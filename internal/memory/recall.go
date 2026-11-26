@@ -106,11 +106,12 @@ func NewLink(rag Rag, project string, notice func(string)) *Link {
 }
 
 // raglitLayer is the raglit daemon's projects API, as the memory notes use
-// it: a document to a layer, and a document out of one. *raglit.Client
-// implements it; a test fake implements it without a daemon.
+// it: a document to a layer, a document out of one, and a search of one.
+// *raglit.Client implements it; a test fake implements it without a daemon.
 type raglitLayer interface {
 	Upload(ctx context.Context, index string, doc raglit.UploadDoc) (raglit.UploadResult, error)
 	Forget(ctx context.Context, index, path string) error
+	Search(ctx context.Context, index, query string, limit int) ([]raglit.SearchHit, error)
 }
 
 // NewLinkWithRaglit is like NewLink, but also uploads each note to the
@@ -449,6 +450,14 @@ func (f *Finder) Find(ctx context.Context, texts []string) ([]agent.DocHit, erro
 	}
 	if !reached {
 		f.l.down()
+		if f.l.raglitClient != nil && f.l.raglitReg.Private != "" {
+			ctx2, cancel2 := context.WithTimeout(context.Background(), ragCallTimeout)
+			hits, err := f.l.raglitClient.Search(ctx2, f.l.raglitReg.Private, q, memSearchLimit)
+			cancel2()
+			if err == nil {
+				return f.raglitHits(q, hits), nil
+			}
+		}
 		return f.local(q), nil
 	}
 	f.l.saw(f.m, nil)
@@ -578,6 +587,34 @@ func (f *Finder) local(q string) []agent.DocHit {
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Score > out[j].Score })
+	return out
+}
+
+// raglitIndex names a hit of the remote layer search.
+const raglitIndex = "remote raglit layer"
+
+// raglitHits converts a remote layer search's hits into DocHits. The hits
+// are documents on the remote layer, not local files: they are not filtered
+// by f.m.Holds (the note may not exist on this machine).
+func (f *Finder) raglitHits(q string, hits []raglit.SearchHit) []agent.DocHit {
+	var out []agent.DocHit
+	seen := map[string]bool{}
+	for _, h := range hits {
+		if seen[h.DocID] {
+			continue
+		}
+		seen[h.DocID] = true
+		m := Measures{Matched: 1, Terms: 1}
+		if h.Similarity > 0 {
+			m.Sim, m.HasSim = h.Similarity, true
+		}
+		f.l.record(h.DocID, Hit{Meta: m, Meaning: true, Index: raglitIndex})
+		title := h.Title
+		if title == "" {
+			title = h.Name
+		}
+		out = append(out, agent.DocHit{DocID: h.DocID, Title: title, Score: h.Score, Line: h.Snippet})
+	}
 	return out
 }
 
