@@ -1,10 +1,18 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/iodesystems/agentkit/llm"
+
 	"github.com/iodesystems/dun/internal/dunconfig"
+	"github.com/iodesystems/dun/internal/harness"
 )
 
 // The reasoning dialect: DUN_REASONING, else the active provider's when it
@@ -45,5 +53,31 @@ func TestFoldUserIntoToolResult(t *testing.T) {
 		if got := foldUserIntoToolResult(fc, u); got != want {
 			t.Errorf("%s: %v, want %v", u, got, want)
 		}
+	}
+}
+
+// /effort max with DUN_REASONING=openai sends reasoning_effort "max" as asked
+// (agentkit v0.43.0; it was rewritten to xhigh before).
+func TestEffortMaxOnTheWire(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	t.Cleanup(harness.WaitCapsStores)
+	t.Setenv("DUN_REASONING", "openai")
+	var sent string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		sent = string(b)
+		io.WriteString(w, `{"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`)
+	}))
+	defer srv.Close()
+	c := llm.NewClient(srv.URL+"/v1", "", "m")
+	tuneClient(dunconfig.DunConfig{}, c, srv.URL+"/v1")
+	if l, ok := harness.NormalizeEffort("max"); !ok || l != harness.EffortMax {
+		t.Fatalf("max is no level: %q", l)
+	}
+	if _, err := c.ChatWithOpts(context.Background(), []llm.Message{{Role: "user", Content: "hi"}}, nil, &llm.ChatOpts{Effort: llm.Effort(harness.EffortMax)}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(sent, `"reasoning_effort":"max"`) {
+		t.Errorf("sent %s, want reasoning_effort max", sent)
 	}
 }

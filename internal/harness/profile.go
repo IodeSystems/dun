@@ -165,14 +165,23 @@ func (h *Harness) declareThinkingOnly(t ServerThinking) {
 	}
 	c, ok := untee(h.client).(interface {
 		Capabilities() llm.Capabilities
+		ProviderCapabilities() []llm.Capabilities
 		SetCapabilities(llm.Capabilities)
 	})
 	if !ok {
 		return
 	}
-	caps := c.Capabilities()
-	if _, known := caps.ThinkingOnly(); known {
+	if _, known := c.Capabilities().ThinkingOnly(); known { // the merged view: any route
 		return
+	}
+	// The fact is the endpoint's: set it on the "" record only. Capabilities()
+	// is every route merged, and set back as "" it would pin each route's
+	// facts onto the endpoint (agentkit v0.43.0).
+	caps := llm.Capabilities{Facts: map[string]llm.Fact{}}
+	for _, r := range c.ProviderCapabilities() {
+		if r.Provider == "" {
+			caps = r
+		}
 	}
 	if caps.Facts == nil {
 		caps.Facts = map[string]llm.Fact{}
