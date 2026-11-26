@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/raglit"
 )
 
@@ -239,5 +240,38 @@ func TestRaglitSavings_ReturnsLayers(t *testing.T) {
 	}
 	if len(sv.Layers) != 2 || sv.Layers[0].Name != "private" || sv.Layers[1].Documents != 7 {
 		t.Errorf("layers = %+v, want 2 layers with the right names and counts", sv.Layers)
+	}
+}
+
+// RegisterDocsServer is the /rag on entry point: it says nothing for a server
+// that is not the keyed docs server, and names the missing login for a keyed
+// one that has no token.
+func TestRegisterDocsServer_Gating(t *testing.T) {
+	_, docs := fakeRaglit(t) // DUN_HOME is an empty temp dir, raglit has keys
+
+	// Not the docs server: nothing to say. The id != ServerDocs check is the
+	// first gate and fires before the spec lookup. (raglitKeyed would also
+	// reject a non-docs spec, so this assertion does not isolate branch 1
+	// from branch 2; all three early returns are exercised, not isolated.)
+	h := testHarness(t)
+	h.specs = []mcpserver.Server{{ID: mcpserver.ServerCode, Command: "raglit"}}
+	if got := h.RegisterDocsServer(context.Background(), mcpserver.ServerCode); got != "" {
+		t.Errorf("non-docs server: %q, want \"\"", got)
+	}
+
+	// The docs server, but its raglit has no keys: left as it was.
+	raglitHasKeys = func(string) bool { return false }
+	h = testHarness(t)
+	h.specs = []mcpserver.Server{docs}
+	if got := h.RegisterDocsServer(context.Background(), mcpserver.ServerDocs); got != "" {
+		t.Errorf("unkeyed docs server: %q, want \"\"", got)
+	}
+
+	// A keyed docs server with no login: the login message.
+	raglitHasKeys = func(string) bool { return true }
+	h = testHarness(t)
+	h.specs = []mcpserver.Server{docs}
+	if got := h.RegisterDocsServer(context.Background(), mcpserver.ServerDocs); !strings.Contains(got, errRaglitLogin.Error()) {
+		t.Errorf("keyed docs server without login: %q, want the login message %q", got, errRaglitLogin.Error())
 	}
 }
