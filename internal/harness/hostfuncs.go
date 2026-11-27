@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -39,12 +40,11 @@ import (
 // its own tree runs its own): a call is run by the session whose shell
 // call is in flight (hostEvals), never by the shell's owner by default.
 
-// shellHostFunctionsMin is the first mcpshell with --host-functions and mcp
-// --limits (mcpshell 4bc75f1, after v0.16.0, untagged). Any build after
-// v0.16.0 passes: a pseudo-version v0.16.1-0.<date>-<hash>, as `go build`
-// on mcpshell's main stamps it, is above it. A build from main between
-// v0.16.0 and 4bc75f1 passes too and refuses the flag; none was released.
-const shellHostFunctionsMin = "v0.16.1-0"
+// shellHostFunctionsMin is the first mcpshell release with --host-functions,
+// mcp --limits, --commands and evalRequestId on host calls (v0.17.0). A
+// build from main after it (v0.17.1-0.<date>-<hash>, as `go build` stamps
+// it) passes; one from before the tag does not.
+const shellHostFunctionsMin = "v0.17.0"
 
 const (
 	hostFunctionsFlag = "--host-functions"
@@ -310,14 +310,16 @@ func (o *Harness) answerHostCall(ctx context.Context, params json.RawMessage) (a
 	tc.Function.Name, tc.Function.Arguments = p.Name, args
 
 	// Under the eval's ctx (an interrupt of the turn ends it), and ended
-	// with the request's.
-	// TODO(agentkit v0.43.1): ctx is then cancelled by mcpshell's
+	// with the request's: agentkit (v0.43.1) cancels that on mcpshell's
 	// notifications/cancelled for this request (its timeoutMs, the eval's
-	// time limit, an eval cancel); until then the call runs on, and exec
-	// hands a long one to a background job after its timeout.
+	// time limit, an eval cancel) and when the connection closes.
+	reqID, _ := mcpmgr.RequestID(ctx)
 	cctx, cancel := context.WithCancel(context.WithValue(ev.ctx, hostCallKey{}, true))
 	defer cancel()
-	defer context.AfterFunc(ctx, cancel)()
+	defer context.AfterFunc(ctx, func() {
+		log.Printf("dun: host call %s (Host.%s, request %s) cancelled: %v", tc.ID, p.Name, reqID, context.Cause(ctx))
+		cancel()
+	})()
 	if ms := hostables[p.Name].timeoutMs; ms > 0 {
 		var c2 context.CancelFunc
 		cctx, c2 = context.WithTimeout(cctx, time.Duration(ms)*time.Millisecond)

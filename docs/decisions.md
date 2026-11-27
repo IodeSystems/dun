@@ -2367,7 +2367,7 @@ model switch or a crash dropped it with no trace.
 
 - **What**: `DUN_HOST_TOOLS=exec` moves exec from the tool list into the
   shell's eval as `Host.exec({command, timeout?, stdin?})` (mcpshell
-  `--host-functions`, after v0.16.0; docs/design.md "Host functions" in
+  `--host-functions`, v0.17.0; docs/design.md "Host functions" in
   mcpshell). A script runs a build or a test and keeps going, instead of
   ending the eval for a tool call and starting a new one. Code:
   internal/harness/hostfuncs.go. Off (unset, the default): the tool list,
@@ -2375,7 +2375,7 @@ model switch or a crash dropped it with no trace.
 - **Fixed per session**: read once at start (Config.HostTools), and the
   hosted set decided once, at the first build that lists the shell's eval
   (hostedTools), for the prompt cache. An mcpshell too old for the flag at
-  that start (gate `v0.16.1-0`: any build after v0.16.0) leaves exec a
+  that start (gate `v0.17.0`, the release with host functions, `--limits`, `--commands` and evalRequestId) leaves exec a
   tool for the session. After that a shell that stops or restarts changes
   no tool list or prompt: Host calls fail, as any eval does then.
 - **Declared**: under `capabilities.experimental["mcpshell/host"]`, merged

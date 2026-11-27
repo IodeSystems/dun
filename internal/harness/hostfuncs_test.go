@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
@@ -33,8 +34,9 @@ func TestParseHostTools(t *testing.T) {
 
 func TestHostFunctionsVersion(t *testing.T) {
 	for v, want := range map[string]bool{
-		"v0.16.1-0.20261127045343-dd4e63dec78e+dirty": true, // go build on main after v0.16.0
+		"v0.17.1-0.20261128000000-abcdef123456+dirty": true, // go build on main after v0.17.0
 		"v0.17.0": true,
+		"v0.16.1-0.20261127045343-dd4e63dec78e+dirty": false, // main before the tag
 		"v0.16.0": false,
 		"v0.15.1": false,
 		"(devel)": false,
@@ -412,13 +414,21 @@ func hostShellBin(t *testing.T) string {
 		p, _ = exec.LookPath("mcpshell")
 	}
 	if p == "" || !hostFunctionsBinary(p) {
-		t.Skip("no mcpshell with host functions (after v0.16.0): set DUN_TEST_MCPSHELL")
+		t.Skip("no mcpshell with host functions (v0.17.0+): set DUN_TEST_MCPSHELL")
 	}
 	abs, err := filepath.Abs(p)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return abs
+}
+
+var eventsMu sync.Mutex
+
+func lockedCopy(events *[]string) []string {
+	eventsMu.Lock()
+	defer eventsMu.Unlock()
+	return slices.Clone(*events)
 }
 
 func shellOn(t *testing.T, hostTools []string, events *[]string) *Harness {
@@ -432,9 +442,8 @@ func shellOn(t *testing.T, hostTools []string, events *[]string) *Harness {
 		Servers:   []mcpserver.Server{{ID: mcpserver.ServerShell, Command: "mcpshell", Args: []string{"mcp", "--files-dir", dir}, Timeout: 30}},
 	}
 	if events != nil {
-		var mu sync.Mutex
-		cfg.OnToolStart = func(s ToolStart) { mu.Lock(); *events = append(*events, "start "+s.Tool); mu.Unlock() }
-		cfg.OnToolEnd = func(e ToolEnd) { mu.Lock(); *events = append(*events, "end "+e.Tool); mu.Unlock() }
+		cfg.OnToolStart = func(s ToolStart) { eventsMu.Lock(); *events = append(*events, "start "+s.Tool); eventsMu.Unlock() }
+		cfg.OnToolEnd = func(e ToolEnd) { eventsMu.Lock(); *events = append(*events, "end "+e.Tool); eventsMu.Unlock() }
 	}
 	h, err := Start(context.Background(), cfg)
 	if err != nil {
@@ -478,7 +487,7 @@ func TestHostExecEndToEnd(t *testing.T) {
 		t.Errorf("eval: %s", out)
 	}
 	// The host call's events are inside the eval's.
-	if got := strings.Join(events, ","); got != "start eval,start exec,end exec,end eval" {
+	if got := strings.Join(lockedCopy(&events), ","); got != "start eval,start exec,end exec,end eval" {
 		t.Errorf("events %s", got)
 	}
 	out = evalCall(t, h, `let f = Host.exec({command: "exit 3"}); f.failed`)
@@ -531,5 +540,56 @@ func TestHostExecOffEndToEnd(t *testing.T) {
 	}
 	if out := evalCall(t, h, `typeof Host`); strings.Contains(out, "object") {
 		t.Errorf("off: Host defined: %s", out)
+	}
+}
+
+// The request's ctx ending (agentkit cancels it on mcpshell's
+// notifications/cancelled) ends the dispatched call's.
+func TestAnswerHostCallCancelReachesDispatch(t *testing.T) {
+	h, _ := hostTestHarness(t, "")
+	started := make(chan struct{})
+	d := agent.ToolDispatcher(func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
+		close(started)
+		<-ctx.Done()
+		return llm.TextResult("cut"), nil
+	})
+	h.hostDispatch.Store(&d)
+	defer h.hostEvalBegin(h, context.Background())()
+	req, cancel := context.WithCancel(context.Background())
+	go func() { <-started; cancel() }()
+	done := make(chan struct{})
+	go func() {
+		_, _ = h.answerHostCall(req, json.RawMessage(`{"name":"exec","arguments":{"command":"sleep 9"}}`))
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the dispatched call did not end with the request")
+	}
+}
+
+// End to end: mcpshell's eval time limit cancels the host call, and dun's
+// exec stops waiting for it (it becomes a background job) at once.
+func TestHostExecCancelledEndToEnd(t *testing.T) {
+	var events []string
+	h := shellOn(t, []string{"exec"}, &events)
+	b, _ := json.Marshal(map[string]any{"code": `Host.exec({command: "sleep 20", timeout: 60})`, "limits": map[string]any{"timeout": 1500}})
+	tc := llm.ToolCall{ID: "e2", Type: "function"}
+	tc.Function.Name, tc.Function.Arguments = "eval", string(b)
+	t0 := time.Now()
+	out, err := h.Session.Dispatch(context.Background(), tc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.Text, "time limit") {
+		t.Errorf("eval: %s", out.Text)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for !slices.Contains(lockedCopy(&events), "end exec") && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !slices.Contains(lockedCopy(&events), "end exec") || time.Since(t0) > 10*time.Second {
+		t.Errorf("the host call did not end on the cancel: %v after %s", lockedCopy(&events), time.Since(t0))
 	}
 }
