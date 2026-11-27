@@ -81,6 +81,9 @@ type subAgent struct {
 	// reply its last run's whole final message (the step's report). Under mu.
 	leanStep string
 	reply    string
+	// leanAskedAt is when it last ran dun ask (leanls.go: waiting-on-ask
+	// while that is in its current run). Under mu.
+	leanAskedAt time.Time
 
 	mu sync.Mutex
 	h  *Harness // nil for a stopped child until it is resumed

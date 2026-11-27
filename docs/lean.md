@@ -96,7 +96,8 @@ store, and the wording ("step", the form expected, `dun plan show`).
 ```
 dun plan add "<title>" --effort low|medium|high --needs 1,2 --done-when "<check>" [--report "<what to report>"] [< body.md]
 dun plan start N | close N --account "…" | block N --reason "…" | drop N --reason "…" | show [N]
-dun agent run --step N | tell N "<msg>" | stop N
+dun agent run --step N | tell N "<msg>" | stop N | ls
+dun bash ls | kill N [--signal TERM] | monitor N [--every 60s] [--every-bytes N] [--mute on|off]
 dun ask "<question>"          (a child to its parent)
 ```
 
@@ -148,7 +149,27 @@ A command still running after its timeout hands off as by default; the
 notice gives its pid (process group) and `/tmp/dun-jobs/<session>/N.out`
 (stdout and stderr together, as the backends capture them) and, with
 `stdin:true`, `N.in` (a FIFO: `echo … > N.in`). The model uses tail, kill and
-echo. The job's end arrives as a notice.
+echo, or `dun bash` (the notice names it). The job's end arrives as a notice.
+
+`dun bash` (Carl, 2026-11-27; internal/harness/leanls.go) works on the
+caller's own jobs, from either token: a child sees its jobs, not its
+parent's.
+
+- `ls`: one line per job; the state is running, `exited N`, killed or
+  `error (…)`:
+
+      1 · pid 4321 · running · 12s · `make test` · out …/1.out · in …/1.in · monitor: end notice
+- `kill N`: the jobs tool's kill (SIGTERM to the process group, SIGKILL
+  after the grace). `--signal INT|HUP|KILL|QUIT|USR1|USR2|STOP|CONT` sends
+  that one to the group instead (host jobs only). The end notice comes as
+  usual, in the same result: the bash running `dun bash kill` is not handed
+  off because the job ended.
+- `monitor N`: the jobs tool's settings and nothing more: `--every`
+  (every_secs: a report of new output at most this often, at least 60s, 0
+  off), `--every-bytes` (every_bytes), `--mute on|off` (mute: no reports, no
+  end notice, no heartbeat). Answers with the job's `ls` line.
+
+There is no `N.err`: see docs/decisions.md.
 
 ## Notices
 
@@ -165,7 +186,10 @@ section (title, fields, body) and what to report. It marks a todo step
 child prompt, the user's and the workspace's rules off unless the step says
 `rules: workspace`, and the step's effort. One child per step;
 `tell N`/`stop N` address it by step, and the step shows `owner: child K`
-while it works (cleared by stop, close or drop).
+while it works (cleared by stop, close or drop). `dun agent ls` (parent
+only): `step 1 · child 1 · running · effort low · 42s · <its report's first
+line>`; the state is running, waiting-on-ask (idle after a `dun ask` in its
+current run), done (idle) or stopped.
 
 **Report back** (Carl, 2026-11-27): the brief ends with `Report back: <the
 step's report>`, or by default "what you changed (files), how you checked

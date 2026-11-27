@@ -1,0 +1,309 @@
+package harness
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/iodesystems/dun/internal/ctl"
+	"github.com/iodesystems/dun/internal/procstat"
+)
+
+// Lean's listing and job verbs (docs/lean.md "Jobs", "Sub-agents"):
+// `dun agent ls` (parent), `dun bash ls|kill|monitor` (any token, the
+// caller's own jobs). The monitor settings are the jobs tool's (jobs.go):
+// every_secs, every_bytes, mute; nothing new.
+
+type lsParams struct {
+	ID         string `json:"id"`
+	Signal     string `json:"signal"`
+	Every      string `json:"every"`
+	EveryBytes string `json:"every_bytes"`
+	Mute       string `json:"mute"`
+}
+
+// leanLsHandlers registers agent.ls and bash.*.
+func (h *Harness) leanLsHandlers(srv *ctl.Server) {
+	srv.Handle("agent.ls", func(_ context.Context, c ctl.Caller, _ json.RawMessage) (any, error) {
+		ph, err := parentOnly(c)
+		if err != nil {
+			return nil, err
+		}
+		return text(ph.leanAgentLs()), nil
+	})
+	bash := func(f func(h *Harness, p lsParams) (string, error)) ctl.Handler {
+		return func(_ context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
+			ch, _ := c.Ref.(*Harness)
+			if ch == nil {
+				return nil, errors.New("no session for this token")
+			}
+			var p lsParams
+			if len(raw) > 0 {
+				if err := json.Unmarshal(raw, &p); err != nil {
+					return nil, err
+				}
+			}
+			out, err := f(ch, p)
+			if err != nil {
+				return nil, err
+			}
+			return text(out), nil
+		}
+	}
+	srv.Handle("bash.ls", bash(func(h *Harness, _ lsParams) (string, error) { return h.leanJobsLs(), nil }))
+	srv.Handle("bash.kill", bash(func(h *Harness, p lsParams) (string, error) {
+		j, err := h.leanJob(p.ID)
+		if err != nil {
+			return "", err
+		}
+		return h.leanKill(j, p.Signal)
+	}))
+	srv.Handle("bash.monitor", bash(func(h *Harness, p lsParams) (string, error) {
+		j, err := h.leanJob(p.ID)
+		if err != nil {
+			return "", err
+		}
+		return h.leanMonitor(j, p)
+	}))
+}
+
+// leanAsked records a dun ask: the child waits on its answer.
+func (s *subAgent) leanAsked() {
+	s.mu.Lock()
+	s.leanAskedAt = time.Now()
+	s.mu.Unlock()
+}
+
+// leanAgentLs is one line per lean child.
+func (h *Harness) leanAgentLs() string {
+	var lines []string
+	for _, sa := range h.agentList() {
+		if sa.leanStep == "" {
+			continue
+		}
+		state, _, final, since := sa.snapshot()
+		sa.mu.Lock()
+		asked := !sa.leanAskedAt.IsZero() && !sa.leanAskedAt.Before(sa.started)
+		report := sa.reply
+		sa.mu.Unlock()
+		st := "stopped"
+		switch state {
+		case agentRunning:
+			st = "running"
+		case agentIdle:
+			st = "done"
+			if asked {
+				st = "waiting-on-ask"
+			}
+		}
+		eff := sa.effective
+		if eff == "" {
+			eff = sa.effort
+		}
+		if eff == "" {
+			eff = "default"
+		}
+		if report == "" {
+			report = final
+		}
+		first, _, _ := strings.Cut(strings.TrimSpace(report), "\n")
+		if first == "" {
+			first = "(no report yet)"
+		}
+		lines = append(lines, fmt.Sprintf("step %s · child %d · %s · effort %s · %s · %s",
+			sa.leanStep, sa.num, st, eff, roundDur(since), oneLine(first, 100)))
+	}
+	if len(lines) == 0 {
+		return "No sub-agents. dun agent run --step N starts one."
+	}
+	return strings.Join(lines, "\n")
+}
+
+// leanJob is the caller's job N.
+func (h *Harness) leanJob(id string) (*bgJob, error) {
+	n, err := strconv.Atoi(strings.TrimPrefix(strings.TrimSpace(id), "#"))
+	if err != nil {
+		return nil, fmt.Errorf("a job number: %q", id)
+	}
+	j := h.bgJobByID(n)
+	if j == nil {
+		return nil, fmt.Errorf("no background job %d (dun bash ls lists yours)", n)
+	}
+	return j, nil
+}
+
+// leanJobsLs is one line per background job of this harness.
+func (h *Harness) leanJobsLs() string {
+	list := h.bgJobList()
+	if len(list) == 0 {
+		return "No background jobs: a bash command that outlives its wait becomes one."
+	}
+	lines := make([]string, len(list))
+	for i, j := range list {
+		lines[i] = j.leanLine()
+	}
+	return strings.Join(lines, "\n")
+}
+
+// leanLine is the job as `dun bash ls` writes it:
+// 1 · pid 4321 · running · 12s · `make test` · out …/1.out · in …/1.in · monitor: end notice
+func (j *bgJob) leanLine() string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	pid := "pid ?"
+	if j.pgid > 0 {
+		pid = fmt.Sprintf("pid %d", j.pgid)
+	}
+	state, run := "running", time.Since(j.started)
+	if j.done {
+		run = j.ended.Sub(j.started)
+		switch r := j.res; {
+		case r.Killed != "":
+			state = "killed"
+		case r.Err != "":
+			state = "error (" + oneLine(r.Err, 60) + ")"
+		default:
+			state = fmt.Sprintf("exited %d", r.Code)
+		}
+	}
+	parts := []string{strconv.Itoa(j.id), pid, state, roundDur(run).String(), "`" + oneLine(j.command, 60) + "`"}
+	if j.logPath != "" {
+		parts = append(parts, "out "+j.logPath)
+	}
+	if j.stdinPath != "" {
+		parts = append(parts, "in "+j.stdinPath)
+	}
+	return strings.Join(append(parts, "monitor: "+leanMonitorLine(j.mon)), " · ")
+}
+
+// leanMonitorLine is a monitor in a few words.
+func leanMonitorLine(m bgMonitor) string {
+	if m.Mute {
+		return "muted"
+	}
+	var every []string
+	if m.EverySecs > 0 {
+		every = append(every, fmt.Sprintf("%ds", m.EverySecs))
+	}
+	if m.EveryBytes > 0 {
+		every = append(every, procstat.Bytes(float64(m.EveryBytes)))
+	}
+	if len(every) == 0 {
+		return "end notice"
+	}
+	return "end notice, report every " + strings.Join(every, " or ")
+}
+
+// leanSignals are the signals `dun bash kill --signal` takes.
+var leanSignals = map[string]syscall.Signal{
+	"TERM": syscall.SIGTERM, "INT": syscall.SIGINT, "HUP": syscall.SIGHUP, "KILL": syscall.SIGKILL,
+	"QUIT": syscall.SIGQUIT, "USR1": syscall.SIGUSR1, "USR2": syscall.SIGUSR2,
+	"STOP": syscall.SIGSTOP, "CONT": syscall.SIGCONT,
+}
+
+// leanKill ends job j (TERM: the jobs tool's kill, KILL after a grace) or
+// sends its process group another signal. The job's end comes as its usual
+// notice, in this call's result: the bash running dun bash kill is not
+// handed off because the job ended (detachEndWait).
+func (h *Harness) leanKill(j *bgJob, signal string) (string, error) {
+	name := strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(signal)), "SIG")
+	if name == "" {
+		name = "TERM"
+	}
+	sig, ok := leanSignals[name]
+	if !ok {
+		return "", fmt.Errorf("signal %q: one of TERM, INT, HUP, KILL, QUIT, USR1, USR2, STOP, CONT", signal)
+	}
+	h.detachEndWait()
+	if sig == syscall.SIGTERM {
+		return j.killAndWait("model"), nil
+	}
+	j.mu.Lock()
+	pgid, done := j.pgid, j.done
+	if !done && sig == syscall.SIGKILL && j.killedBy == "" {
+		j.killedBy, j.killAfter = "model", time.Since(j.started)
+	}
+	j.mu.Unlock()
+	if done {
+		return fmt.Sprintf("job %s already finished: %s", j.name(), j.status()), nil
+	}
+	if pgid <= 0 {
+		return "", fmt.Errorf("job %s has no known process group (in a container): only TERM", j.name())
+	}
+	if err := syscall.Kill(-pgid, sig); err != nil {
+		return "", fmt.Errorf("SIG%s to job %s: %v", name, j.name(), err)
+	}
+	select {
+	case <-j.doneCh:
+		return fmt.Sprintf("Sent SIG%s to job %s (process group %d); it ended: %s", name, j.name(), pgid, j.status()), nil
+	case <-time.After(2 * time.Second):
+		return fmt.Sprintf("Sent SIG%s to job %s (process group %d); it is still running.", name, j.name(), pgid), nil
+	}
+}
+
+// detachEndWait keeps the exec running this call from being handed off
+// when a job ends now: its wait no longer counts that end (workEnded). The
+// end notice is queued all the same and rides the exec's result.
+func (h *Harness) detachEndWait() {
+	h.noteMu.Lock()
+	h.endWaitCh = nil
+	h.noteMu.Unlock()
+}
+
+// leanMonitor applies the flags given (tuneJob, as the jobs tool does) and
+// answers with the job's line.
+func (h *Harness) leanMonitor(j *bgJob, p lsParams) (string, error) {
+	var everySecs, everyBytes *int
+	var mute *bool
+	if p.Every != "" {
+		n, err := leanSecs(p.Every)
+		if err != nil {
+			return "", err
+		}
+		everySecs = &n
+	}
+	if p.EveryBytes != "" {
+		n, err := strconv.Atoi(strings.TrimSpace(p.EveryBytes))
+		if err != nil || n < 0 {
+			return "", fmt.Errorf("--every-bytes %q: a number of bytes, 0 off", p.EveryBytes)
+		}
+		everyBytes = &n
+	}
+	if p.Mute != "" {
+		var m bool
+		switch strings.ToLower(strings.TrimSpace(p.Mute)) {
+		case "on", "true", "yes", "1":
+			m = true
+		case "off", "false", "no", "0":
+		default:
+			return "", fmt.Errorf("--mute %q: on or off", p.Mute)
+		}
+		mute = &m
+	}
+	told := tuneJob(h, j, everyBytes, everySecs, mute)
+	if told != "" {
+		told = strings.Replace(told, "every_secs", "--every", 1) + "\n"
+	}
+	return told + j.leanLine(), nil
+}
+
+// leanSecs is --every: 30s, 2m, 90 (seconds), 0 or off.
+func leanSecs(s string) (int, error) {
+	s = strings.TrimSpace(s)
+	if s == "off" {
+		return 0, nil
+	}
+	if n, err := strconv.Atoi(s); err == nil && n >= 0 {
+		return n, nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil || d < 0 {
+		return 0, fmt.Errorf("--every %q: a duration (60s, 2m), 0 off", s)
+	}
+	return int(d.Round(time.Second) / time.Second), nil
+}

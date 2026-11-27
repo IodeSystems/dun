@@ -2498,3 +2498,8 @@ model switch or a crash dropped it with no trace.
   short form plus the path in the parent's notice. report and result are
   taskgraph's Node.Report/Node.Result (agentkit v0.44.2). A later run on the same step overwrites the
   report. The parent still closes the step.
+- **`dun agent ls`, `dun bash ls|kill|monitor`** (Carl, 2026-11-27): the
+  jobs tool's management as CLI verbs, the caller's own jobs only; monitor
+  mirrors every_secs, every_bytes and mute (no new monitor features). kill
+  detaches the caller's exec from workEnded so its own bash is not handed
+  off by the end it caused. Still no `N.err` (one combined pipe per backend).
