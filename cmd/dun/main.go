@@ -182,6 +182,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "errors" {
 		os.Exit(errorsCmd(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	// `dun nudges`: the nudge registry and its settings in force (nudgescmd.go).
+	if len(os.Args) > 1 && os.Args[1] == "nudges" {
+		os.Exit(nudgesCmd(os.Args[2:], os.Getenv, os.Stdout, os.Stderr))
+	}
 	// `dun trace <id>`: where a request's trace id was logged (tracecmd.go).
 	if len(os.Args) > 1 && os.Args[1] == "trace" {
 		os.Exit(traceCmd(os.Args[2:], os.Stdout, os.Stderr))
