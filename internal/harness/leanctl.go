@@ -103,8 +103,10 @@ func (h *Harness) ctlPaths() []string {
 		out = append(out, filepath.Join(DunHome(), "run", id+".sock"))
 	}
 	// An in-memory session: a dir of its own.
-	if d, err := os.MkdirTemp("", "dun-ctl-"); err == nil {
-		out = append(out, filepath.Join(d, "ctl.sock"))
+	if len(out) == 0 {
+		if d, err := os.MkdirTemp("", "dun-ctl-"); err == nil {
+			out = append(out, filepath.Join(d, "ctl.sock"))
+		}
 	}
 	return out
 }
