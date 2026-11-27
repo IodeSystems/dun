@@ -56,16 +56,51 @@ func Box(s taskgraph.Status) string {
 	return " "
 }
 
-// MetaRules is the Node.Meta key of the rules field.
-const MetaRules = "rules"
+// The fields this layer reads and writes beside taskgraph's, kept in
+// Node.Meta under their names: rules ("workspace": a child reads the
+// workspace's rules), report (what the child's report must contain) and
+// result (where the received report is). report and result move to
+// taskgraph's Node.Report and Node.Result when agentkit has them; these
+// accessors are the one place that changes.
+const (
+	MetaRules  = "rules"
+	MetaReport = "report"
+	MetaResult = "result"
+)
 
-// Rules is the node's rules field ("workspace" or "").
-func Rules(n *taskgraph.Node) string {
+// dunFields are those fields, in the order they are written.
+var dunFields = []string{MetaRules, MetaReport, MetaResult}
+
+func meta(n *taskgraph.Node, k string) string {
 	if n == nil || n.Meta == nil {
 		return ""
 	}
-	return n.Meta[MetaRules]
+	return n.Meta[k]
 }
+
+// SetMeta sets (v "" clears) one of the dun fields on n.
+func SetMeta(n *taskgraph.Node, k, v string) {
+	if v == "" {
+		delete(n.Meta, k)
+		if len(n.Meta) == 0 {
+			n.Meta = nil
+		}
+		return
+	}
+	if n.Meta == nil {
+		n.Meta = map[string]string{}
+	}
+	n.Meta[k] = v
+}
+
+// Rules is the node's rules field ("workspace" or "").
+func Rules(n *taskgraph.Node) string { return meta(n, MetaRules) }
+
+// Report is what the node's report must contain, "" for the default.
+func Report(n *taskgraph.Node) string { return meta(n, MetaReport) }
+
+// Result is where the node's received report is, "" for none yet.
+func Result(n *taskgraph.Node) string { return meta(n, MetaResult) }
 
 // Problems is a plan's problems as one error, in the plan's words.
 type Problems []taskgraph.Problem
@@ -94,12 +129,12 @@ func Problem(p taskgraph.Problem) string {
 }
 
 // strip is text without what taskgraph does not read: comments before the
-// first step (blanked, so lines keep their numbers) and rules field parts
+// first step (blanked, so lines keep their numbers) and the dun fields' parts
 // (taken out; a line left empty is removed, and lines maps the text's lines
-// back). rules is each step's rules value.
-func strip(text string) (out string, lines []int, rules map[string]string, probs []taskgraph.Problem) {
+// back). extra is each step's dun fields.
+func strip(text string) (out string, lines []int, extra map[string]map[string]string, probs []taskgraph.Problem) {
 	in := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-	rules = map[string]string{}
+	extra = map[string]map[string]string{}
 	var kept []string
 	comment, section, fields, fenced := false, false, false, false
 	id := ""
@@ -131,30 +166,36 @@ func strip(text string) (out string, lines []int, rules map[string]string, probs
 			var rest []string
 			for _, part := range strings.Split(l, " · ") {
 				k, v, ok := strings.Cut(part, ":")
-				if ok && strings.ToLower(strings.TrimSpace(k)) == MetaRules {
-					v = strings.ToLower(strings.TrimSpace(v))
-					if v != "workspace" {
-						probs = append(probs, taskgraph.Problem{Line: no, ID: id, Msg: fmt.Sprintf(`rules %q: the only value is "rules: workspace"`, v)})
+				k = strings.ToLower(strings.TrimSpace(k))
+				if ok && slices.Contains(dunFields, k) {
+					v = strings.TrimSpace(v)
+					if k == MetaRules {
+						if v = strings.ToLower(v); v != "workspace" {
+							probs = append(probs, taskgraph.Problem{Line: no, ID: id, Msg: fmt.Sprintf(`rules %q: the only value is "rules: workspace"`, v)})
+						}
 					}
-					rules[id] = v
+					if extra[id] == nil {
+						extra[id] = map[string]string{}
+					}
+					extra[id][k] = v
 					continue
 				}
 				rest = append(rest, part)
 			}
 			if len(rest) == 0 {
-				continue // the line was only rules
+				continue // the line was only dun fields
 			}
 			l = strings.Join(rest, " · ")
 		}
 		kept, lines = append(kept, l), append(lines, no)
 	}
-	return strings.Join(kept, "\n"), lines, rules, probs
+	return strings.Join(kept, "\n"), lines, extra, probs
 }
 
 // Parse reads a plan file: the graph, and every problem of its form and
 // rules (taskgraph's, with the file's line numbers).
 func Parse(text string) (*taskgraph.Graph, []taskgraph.Problem) {
-	clean, lines, rules, probs := strip(text)
+	clean, lines, extra, probs := strip(text)
 	g, tp := taskgraph.ParseMarkdown(clean)
 	for _, p := range tp {
 		if p.Line > 0 && p.Line <= len(lines) {
@@ -163,11 +204,10 @@ func Parse(text string) (*taskgraph.Graph, []taskgraph.Problem) {
 		probs = append(probs, p)
 	}
 	for _, n := range g.Nodes {
-		if r, ok := rules[n.ID]; ok && r != "" {
-			if n.Meta == nil {
-				n.Meta = map[string]string{}
+		for _, k := range dunFields {
+			if v := extra[n.ID][k]; v != "" {
+				SetMeta(n, k, v)
 			}
-			n.Meta[MetaRules] = r
 		}
 	}
 	return g, probs
@@ -196,7 +236,7 @@ func Check(stored *taskgraph.Graph, text string) (*taskgraph.Graph, error) {
 }
 
 // Merge is next with what the text does not hold kept from stored, by id:
-// ClosedAt, ClosedBy and Meta (but the rules field, which the text holds;
+// ClosedAt, ClosedBy and Meta (but the dun fields, which the text holds;
 // owner is a field line since agentkit v0.44.1). A step the text closes gets a ClosedAt; one it reopens loses it.
 // Seq stays at least stored's, so an id is never reused.
 func Merge(stored, next *taskgraph.Graph) *taskgraph.Graph {
@@ -206,10 +246,13 @@ func Merge(stored, next *taskgraph.Graph) *taskgraph.Graph {
 	}
 	out.Seq = max(out.Seq, stored.Seq)
 	for _, n := range out.Nodes {
-		meta := map[string]string{}
-		rules := Rules(n)
+		kept := map[string]string{}
+		text := map[string]string{}
+		for _, k := range dunFields {
+			text[k] = meta(n, k)
+		}
 		if s := stored.Get(n.ID); s != nil {
-			maps.Copy(meta, s.Meta)
+			maps.Copy(kept, s.Meta)
 			closed := n.Status == taskgraph.Done || n.Status == taskgraph.Dropped
 			switch {
 			case closed && s.Status == n.Status:
@@ -220,20 +263,23 @@ func Merge(stored, next *taskgraph.Graph) *taskgraph.Graph {
 		} else if n.Status == taskgraph.Done || n.Status == taskgraph.Dropped {
 			n.ClosedAt = time.Now().UTC()
 		}
-		delete(meta, MetaRules)
-		if rules != "" {
-			meta[MetaRules] = rules
+		for _, k := range dunFields { // the text holds these
+			delete(kept, k)
+			if text[k] != "" {
+				kept[k] = text[k]
+			}
 		}
 		n.Meta = nil
-		if len(meta) > 0 {
-			n.Meta = meta
+		if len(kept) > 0 {
+			n.Meta = kept
 		}
 	}
 	return &out
 }
 
 // Markdown is the plan file for g: the header, then taskgraph's canonical
-// text with each step's rules field after its other fields.
+// text with each step's dun fields (rules, report, result) after its other
+// fields.
 func Markdown(g *taskgraph.Graph) string {
 	text := g.Markdown()
 	switch {
@@ -248,8 +294,10 @@ func Markdown(g *taskgraph.Graph) string {
 	id, fields, fenced := "", false, false
 	flush := func() {
 		if fields {
-			if r := Rules(g.Get(id)); r != "" {
-				out = append(out, MetaRules+": "+r)
+			for _, k := range dunFields {
+				if v := meta(g.Get(id), k); v != "" {
+					out = append(out, k+": "+v)
+				}
 			}
 		}
 		fields = false
@@ -324,10 +372,14 @@ func SetStatus(g *taskgraph.Graph, id string, to taskgraph.Status, why string) e
 	return stepErr(g.SetStatus(id, to, why))
 }
 
-// Add adds a todo step, in the plan's words on an error.
-func Add(g *taskgraph.Graph, title, effort string, needs []string, doneWhen, body string) (*taskgraph.Node, error) {
+// Add adds a todo step, in the plan's words on an error. report is what
+// its report must contain ("" the default).
+func Add(g *taskgraph.Graph, title, effort string, needs []string, doneWhen, report, body string) (*taskgraph.Node, error) {
 	n, err := g.Add(taskgraph.Node{Title: title, Effort: strings.ToLower(strings.TrimSpace(effort)), Needs: needs,
 		DoneWhen: doneWhen, Details: body})
+	if err == nil {
+		SetMeta(n, MetaReport, strings.Join(strings.Fields(report), " "))
+	}
 	return n, stepErr(err)
 }
 

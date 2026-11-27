@@ -2491,3 +2491,11 @@ model switch or a crash dropped it with no trace.
 - **Control socket protocol** for later clients (mcpx, Carl 2026-11-27):
   generic envelope, namespaced methods, internal/ctl imports nothing of
   dun's (docs/lean.md "Control socket").
+- **A step's report back** (Carl, 2026-11-27): `--report` on `dun plan add`
+  (the step's `report:`), `Report back:` ending the child's brief (a default
+  when the step names none), the child's whole final message saved to
+  `.dun/plans/<session>/<N>.report.md` and named by the step's `result:`, a
+  short form plus the path in the parent's notice. report and result are in
+  Node.Meta until agentkit's Node.Report/Node.Result land (the leanplan
+  accessors are the swap point). A later run on the same step overwrites the
+  report. The parent still closes the step.

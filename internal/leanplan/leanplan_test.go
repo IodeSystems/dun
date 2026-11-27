@@ -139,14 +139,14 @@ func TestCheck_AgainstStore(t *testing.T) {
 
 func TestOps(t *testing.T) {
 	g := &taskgraph.Graph{Goal: "goal"}
-	n, err := Add(g, "first", "low", nil, "it runs", "body text")
+	n, err := Add(g, "first", "low", nil, "it runs", "", "body text")
 	if err != nil || n.ID != "1" {
 		t.Fatalf("add: %v %v", n, err)
 	}
-	if _, err := Add(g, "second", "medium", []string{"1"}, "it passes", ""); err != nil {
+	if _, err := Add(g, "second", "medium", []string{"1"}, "it passes", "check it", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Add(g, "bad", "low", []string{"9"}, "x", ""); err == nil || strings.Contains(err.Error(), "node") {
+	if _, err := Add(g, "bad", "low", []string{"9"}, "x", "", ""); err == nil || strings.Contains(err.Error(), "node") {
 		t.Errorf("bad need: %v", err)
 	}
 	if err := SetStatus(g, "2", taskgraph.Doing, ""); err == nil || !strings.Contains(err.Error(), "step 2 cannot start") {

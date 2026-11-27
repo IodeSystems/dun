@@ -50,6 +50,7 @@ var Verbs = []Verb{
 			{Name: "effort", Param: "effort", Value: "low|medium|high", Help: "how hard the step is: its requests think that much"},
 			{Name: "needs", Param: "needs", Value: "1,2", Help: "the steps it waits on", List: true},
 			{Name: "done-when", Param: "done_when", Value: `"<check>"`, Help: "the check that says it is done", Need: true},
+			{Name: "report", Param: "report", Value: `"<what to report>"`, Help: "what a sub-agent's report on it must contain (default: files changed, how done when was checked, what is left)"},
 		}, Stdin: "body", StdinShow: "[< body.md]"},
 	{Group: "plan", Name: "start", Method: "plan.start", Help: "Mark a step [>] doing. Every step it needs must be done.",
 		Args: []Arg{{Name: "id", Show: "N"}}},

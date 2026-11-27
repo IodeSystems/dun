@@ -65,7 +65,8 @@ account: <for done> / reason: <for block or drop>
 Box: `[ ]` todo, `[>]` doing, `[x]` done, `[!]` blocked, `[-]` dropped. Field
 lines run to the first blank line; ` · ` joins fields on one line. Fields:
 effort, owner, needs, done when, account, reason, replaces, rules (`rules:
-workspace`: a child on the step reads the workspace's rules). Only `## <id>
+workspace`: a child on the step reads the workspace's rules), report (what a
+child's report on it must contain), result (where the received report is). Only `## <id>
 [<box>] <title>` starts a step; another `##` line (`## Notes`) is body.
 
 Validation (`internal/leanplan`), every problem at once with its line and the
@@ -86,13 +87,15 @@ The form, the parser, the canonical text and the rules are agentkit's
 taskgraph (v0.44.1: `ParseMarkdown`, `Graph.Markdown`, `Validate`, and the
 status rules: a start needs its needs done, done needs an account).
 `internal/leanplan` is the thin dun layer for what taskgraph does not do: the
-header comment, the `rules` field (`Node.Meta["rules"]`), the merge into the
+header comment, the `rules`, `report` and `result` fields (`Node.Meta`, behind
+`leanplan.Rules/Report/Result`; report and result move to taskgraph's
+`Node.Report`/`Node.Result` when agentkit adds them), the merge into the
 store, and the wording ("step", the form expected, `dun plan show`).
 
 ## Commands (through bash)
 
 ```
-dun plan add "<title>" --effort low|medium|high --needs 1,2 --done-when "<check>" [< body.md]
+dun plan add "<title>" --effort low|medium|high --needs 1,2 --done-when "<check>" [--report "<what to report>"] [< body.md]
 dun plan start N | close N --account "…" | block N --reason "…" | drop N --reason "…" | show [N]
 dun agent run --step N | tell N "<msg>" | stop N
 dun ask "<question>"          (a child to its parent)
@@ -163,9 +166,16 @@ section (title, fields, body) and what to report. It marks a todo step
 child prompt, the user's and the workspace's rules off unless the step says
 `rules: workspace`, and the step's effort. One child per step;
 `tell N`/`stop N` address it by step, and the step shows `owner: child K`
-while it works (cleared by stop, close or drop). Its final message arrives at the parent
-as `step N: child K done after …: <report>`, with the step's done when and how
-to close it. The parent checks and closes the step; dun never closes a step
+while it works (cleared by stop, close or drop).
+
+**Report back** (Carl, 2026-11-27): the brief ends with `Report back: <the
+step's report>`, or by default "what you changed (files), how you checked
+done when (the command and its result), what is left or uncertain". The
+child's whole final message is its report: dun saves it to
+`.dun/plans/<session>/<N>.report.md`, sets the step's `result:` to that path,
+and the parent gets `step N: child K done after …: <the first 6 lines, at most
+600 characters>`, `The whole report: <path>`, the step's done when and how to
+close it. The parent checks and closes the step; dun never closes a step
 from a report. `dun ask` from the child is `step N: child K asks: …` at the
 parent, and the child ends its turn; `dun agent tell N` is the answer.
 

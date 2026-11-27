@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -52,6 +53,7 @@ func (h *Harness) leanAgentRun(id string) (string, error) {
 		if err := h.leanPlanEdit(func(p *taskgraph.Graph) error { return leanplan.SetStatus(p, id, taskgraph.Doing, "") }); err != nil {
 			return "", err
 		}
+		pl = h.leanPlanNow() // the brief shows it [>]
 	}
 	ctx := context.WithValue(context.Background(), leanSpawnKey{}, leanSpawn{step: id, rules: leanplan.Rules(s) == "workspace"})
 	sa, err := h.spawnAgentFor(ctx, leanBrief(pl, id), "", "", "", s.Effort, "", "", "")
@@ -147,9 +149,69 @@ func (h *Harness) leanStepHasChild(id string) bool {
 func leanBrief(pl *taskgraph.Graph, id string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Work step %s of your parent's plan:\n\n%s\n", id, strings.TrimSpace(leanplan.Section(pl, id)))
-	b.WriteString("\nWhen it is done, end your turn with a report against \"done when\": what you did and how you checked it. " +
+	b.WriteString("\nWhen it is done, end your turn with your report: your final message is saved as the step's report. " +
 		"Your parent checks it and closes the step. If you cannot go on without an answer, run dun ask \"<question>\" and end your turn.")
+	report := leanplan.Report(pl.Get(id))
+	if report == "" {
+		report = leanDefaultReport
+	}
+	b.WriteString("\nReport back: " + report)
 	return b.String()
+}
+
+// leanDefaultReport is what a report contains when the step names nothing.
+const leanDefaultReport = "what you changed (files), how you checked done when (the command and its result), what is left or uncertain"
+
+// leanReportShort bounds the report's short form in the notice.
+const (
+	leanReportLines = 6
+	leanReportChars = 600
+)
+
+// setReply keeps the run's whole final message.
+func (s *subAgent) setReply(r string) {
+	s.mu.Lock()
+	s.reply = strings.TrimSpace(r)
+	s.mu.Unlock()
+}
+
+// leanSaveReport writes the child's whole report to
+// .dun/plans/<session>/<step>.report.md and sets the step's result: to it;
+// the path as the plan writes it, "" when there is nothing to save.
+func (s *subAgent) leanSaveReport(step, report string) string {
+	if report == "" {
+		return ""
+	}
+	root := s.parent.leanRoot()
+	rel := filepath.Join(".dun", "plans", strings.TrimSuffix(filepath.Base(root.leanPlanPath()), ".md"), step+".report.md")
+	abs := filepath.Join(root.Workspace(), rel)
+	if writePlanFile(abs, report+"\n") != nil {
+		return ""
+	}
+	_ = root.leanPlanEdit(func(p *taskgraph.Graph) error {
+		if n := p.Get(step); n != nil {
+			leanplan.SetMeta(n, leanplan.MetaResult, rel)
+		}
+		return nil
+	})
+	return rel
+}
+
+// shortReport is the report's first lines, capped.
+func shortReport(r string) string {
+	lines := strings.Split(r, "\n")
+	cut := len(lines) > leanReportLines
+	if cut {
+		lines = lines[:leanReportLines]
+	}
+	out := strings.Join(lines, "\n")
+	if len(out) > leanReportChars {
+		out, cut = safeCut(out[:leanReportChars]), true
+	}
+	if cut {
+		out += " …"
+	}
+	return out
 }
 
 // leanReport is what the parent reads when a lean child goes idle.
@@ -164,10 +226,20 @@ func (s *subAgent) leanReport(step string) string {
 		what = "failed"
 	}
 	fmt.Fprintf(&b, "step %s: child %d %s after %s: ", step, s.num, what, roundDur(since))
-	if final == "" {
-		final = "(no report: it ended without a final message; dun agent tell " + step + " \"…\" asks it)"
+	s.mu.Lock()
+	report := s.reply
+	s.mu.Unlock()
+	if report == "" || strings.HasPrefix(final, "FAILED") {
+		report = final
 	}
-	b.WriteString(final)
+	switch path := s.leanSaveReport(step, report); {
+	case report == "":
+		b.WriteString("(no report: it ended without a final message; dun agent tell " + step + " \"…\" asks it)")
+	case path != "":
+		b.WriteString(shortReport(report) + "\nThe whole report: " + path + " (the step's result).")
+	default:
+		b.WriteString(shortReport(report))
+	}
 	if pl := s.parent.leanPlanNow(); pl != nil {
 		if st := pl.Get(step); st != nil && st.DoneWhen != "" {
 			b.WriteString("\ndone when: " + st.DoneWhen)

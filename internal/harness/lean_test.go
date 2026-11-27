@@ -191,7 +191,7 @@ func TestLean_SocketSecurity(t *testing.T) {
 	if _, msg := ctlCall(t, h, h.lean.token, "ask", map[string]any{"question": "q"}); !strings.Contains(msg, "no parent") {
 		t.Errorf("ask from the root: %q", msg)
 	}
-	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "child work", "effort": "low", "done_when": "it says ok"})
+	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "child work", "effort": "low", "done_when": "it says ok", "report": "the word it said"})
 	out, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"})
 	if msg != "" || !strings.Contains(out, "Started child 1 on step 1") {
 		t.Fatalf("agent run: %q %q", out, msg)
@@ -206,7 +206,11 @@ func TestLean_SocketSecurity(t *testing.T) {
 	sa := h.agentByID(1)
 	sa.mu.Lock()
 	child := sa.h
+	brief := sa.prompt
 	sa.mu.Unlock()
+	if !strings.Contains(brief, "## 1 [>] child work") || !strings.Contains(brief, "\nReport back: the word it said") {
+		t.Errorf("brief:\n%s", brief)
+	}
 	if child == nil || child.lean.token == "" || child.lean.token == h.lean.token || child.lean.sock != h.lean.sock {
 		t.Fatalf("child token/sock: %+v", child)
 	}
@@ -246,6 +250,18 @@ func TestLean_SocketSecurity(t *testing.T) {
 	if s := h.leanPlanNow().Get("1"); s.Status != taskgraph.Doing {
 		t.Errorf("a report closed the step: %+v", s)
 	}
+	// The whole report is saved, the step's result names it, the notice
+	// gives the path.
+	rel := filepath.Join(".dun", "plans", strings.TrimSuffix(filepath.Base(h.leanPlanPath()), ".md"), "1.report.md")
+	if b, err := os.ReadFile(filepath.Join(h.Workspace(), rel)); err != nil || string(b) != "ok\n" {
+		t.Errorf("report file %s: %q %v", rel, b, err)
+	}
+	if got := leanplan.Result(h.leanPlanNow().Get("1")); got != rel || !strings.Contains(queued, "The whole report: "+rel) {
+		t.Errorf("result %q; notices:\n%s", got, queued)
+	}
+	if b, _ := os.ReadFile(h.leanPlanPath()); !strings.Contains(string(b), "result: "+rel) || !strings.Contains(string(b), "report: the word it said") {
+		t.Errorf("plan file:\n%s", b)
+	}
 	if _, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"}); !strings.Contains(msg, "already has child 1") {
 		t.Errorf("second child on a step: %q", msg)
 	}
@@ -264,7 +280,7 @@ func TestLean_EffortPerStep(t *testing.T) {
 		t.Errorf("no step: %q", w)
 	}
 	_ = h.leanPlanEdit(func(p *taskgraph.Graph) error {
-		if _, err := leanplan.Add(p, "a", "low", nil, "x", ""); err != nil {
+		if _, err := leanplan.Add(p, "a", "low", nil, "x", "", ""); err != nil {
 			return err
 		}
 		return leanplan.SetStatus(p, "1", "doing", "")
@@ -290,7 +306,7 @@ func TestLean_EffortPerStep(t *testing.T) {
 	}
 	// A new step resets the step-up.
 	_ = h.leanPlanEdit(func(p *taskgraph.Graph) error {
-		if _, err := leanplan.Add(p, "b", "high", nil, "y", ""); err != nil {
+		if _, err := leanplan.Add(p, "b", "high", nil, "y", "", ""); err != nil {
 			return err
 		}
 		if err := leanplan.SetStatus(p, "1", "done", "ok"); err != nil {

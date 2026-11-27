@@ -256,7 +256,7 @@ func (h *Harness) prepare(ctx context.Context, first bool) {
 	if first {
 		h.planTurnLine() // before flushSilent: it rides this turn (plan.go)
 	}
-	h.planMarkTurn()     // what the idle suggestion call compares (suggestdone.go)
+	h.planMarkTurn() // what the idle suggestion call compares (suggestdone.go)
 	// Lean: the plan file as the turn begins; a change that does not
 	// validate (a job, a child's bash) is put back, and the turn hears it.
 	if h.cfg.Lean && h.parent == nil {

@@ -77,8 +77,10 @@ type subAgent struct {
 	parent               *Harness
 	iso                  isolation // where it works, when not in its parent's tree (subisolation.go)
 	callID               string    // the parent's agent call that spawned it, "" for one from before (agentRecord); under mu
-	// leanStep is the lean plan step it works (leanagents.go), "" for none.
+	// leanStep is the lean plan step it works (leanagents.go), "" for none;
+	// reply its last run's whole final message (the step's report). Under mu.
 	leanStep string
+	reply    string
 
 	mu sync.Mutex
 	h  *Harness // nil for a stopped child until it is resumed
@@ -851,6 +853,7 @@ func (s *subAgent) run(ctx context.Context, prompt string) {
 		// A child that answered in prose, without a plan_close account, still
 		// answered. Silence is distinguished from failure; an unreported answer
 		// is not.
+		s.setReply(res.Reply)
 		if reply := strings.TrimSpace(res.Reply); reply != "" && s.finalIsEmpty() {
 			s.setFinal(oneLine(reply, 2000))
 		}
@@ -1056,8 +1059,8 @@ func (s *subAgent) tellInput(in UserInput) string {
 		res, err := s.work(ctx, h, in)
 		if err != nil {
 			s.setFinal("FAILED: " + err.Error())
-		} else if reply := strings.TrimSpace(res.Reply); reply != "" && s.finalIsEmpty() {
-			s.setFinal(oneLine(reply, 2000))
+		} else if s.setReply(res.Reply); strings.TrimSpace(res.Reply) != "" && s.finalIsEmpty() {
+			s.setFinal(oneLine(strings.TrimSpace(res.Reply), 2000))
 		}
 		s.settleReporting(agentIdle)
 	}()
