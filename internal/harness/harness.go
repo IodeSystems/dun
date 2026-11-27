@@ -338,6 +338,10 @@ type Config struct {
 	// the session (hostedTools decides once, at the first shell start).
 	// Empty: none, and nothing changes.
 	HostTools []string
+	// ShellCommands is mcpshell's declared commands (DUN_SHELL_COMMANDS's
+	// file, read at start; ReadShellCommands), passed as --commands with
+	// host functions only. They run inside mcpshell, not through exec.
+	ShellCommands string
 	// NoUserRules leaves the user's rules files (~/AGENTS.md, ~/CLAUDE.md,
 	// ~/.claude/CLAUDE.md) out of the rules block (rules.go):
 	// DUN_USER_RULES=0, as under the Harbor adapter, where a trial must not

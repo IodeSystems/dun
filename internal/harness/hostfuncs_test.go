@@ -66,7 +66,7 @@ func TestWithHostFunctions(t *testing.T) {
 	base := []string{"mcp", "--files-dir", "/ws"}
 	fns := hostExecFns(t)
 
-	got, decl := withHostFunctions(shell, "/bin/mcpshell", base, fns)
+	got, decl := withHostFunctions(shell, "/bin/mcpshell", base, fns, "")
 	want := append(slices.Clone(base), "--host-functions", "--max-limits", "timeout=20m", "--limits", "timeout=10m")
 	if !slices.Equal(got, want) || len(decl) != 1 {
 		t.Fatalf("on: %v %v", got, decl)
@@ -74,8 +74,13 @@ func TestWithHostFunctions(t *testing.T) {
 	if len(base) != 3 {
 		t.Error("the spec's args were changed")
 	}
+	// Declared commands, with host functions only.
+	got, _ = withHostFunctions(shell, "/bin/mcpshell", base, fns, `{"commands":{"git":{}}}`)
+	if !slices.Equal(got[len(got)-2:], []string{"--commands", `{"commands":{"git":{}}}`}) {
+		t.Errorf("commands: %v", got)
+	}
 	// Limits the config sets stay its own.
-	got, _ = withHostFunctions(shell, "/bin/mcpshell", []string{"mcp", "--limits", "timeout=1m"}, fns)
+	got, _ = withHostFunctions(shell, "/bin/mcpshell", []string{"mcp", "--limits", "timeout=1m"}, fns, "")
 	if !slices.Equal(got, []string{"mcp", "--limits", "timeout=1m", "--host-functions"}) {
 		t.Errorf("own limits: %v", got)
 	}
@@ -90,7 +95,7 @@ func TestWithHostFunctions(t *testing.T) {
 		"not mcpshell":  {mcpserver.Server{ID: mcpserver.ServerShell, Command: "othershell"}, fns, true},
 	} {
 		hostFunctionsBinary = func(string) bool { return c.bin }
-		got, decl := withHostFunctions(c.s, "/bin/x", base, c.fns)
+		got, decl := withHostFunctions(c.s, "/bin/x", base, c.fns, `{"commands":{}}`)
 		if &got[0] != &base[0] || len(got) != len(base) || decl != nil {
 			t.Errorf("%s: %v %v", name, got, decl)
 		}
@@ -436,15 +441,16 @@ func lockedCopy(events *[]string) []string {
 	return slices.Clone(*events)
 }
 
-func shellOn(t *testing.T, hostTools []string, events *[]string) *Harness {
+func shellOn(t *testing.T, hostTools []string, events *[]string, commands ...string) *Harness {
 	t.Helper()
 	t.Setenv(mcpserver.ToolEnv("mcpshell"), hostShellBin(t))
 	dir := t.TempDir()
 	cfg := Config{
-		Workspace: dir,
-		Exec:      &HostShell{Dir: dir},
-		HostTools: hostTools,
-		Servers:   []mcpserver.Server{{ID: mcpserver.ServerShell, Command: "mcpshell", Args: []string{"mcp", "--files-dir", dir}, Timeout: 30}},
+		Workspace:     dir,
+		Exec:          &HostShell{Dir: dir},
+		HostTools:     hostTools,
+		ShellCommands: strings.Join(commands, ""),
+		Servers:       []mcpserver.Server{{ID: mcpserver.ServerShell, Command: "mcpshell", Args: []string{"mcp", "--files-dir", dir}, Timeout: 30}},
 	}
 	if events != nil {
 		cfg.OnToolStart = func(s ToolStart) { eventsMu.Lock(); *events = append(*events, "start "+s.Tool); eventsMu.Unlock() }
@@ -604,5 +610,32 @@ func TestHostExecCancelledEndToEnd(t *testing.T) {
 	}
 	if !slices.Contains(lockedCopy(&events), "end exec") || time.Since(t0) > 10*time.Second {
 		t.Errorf("the host call did not end on the cancel: %v after %s", lockedCopy(&events), time.Since(t0))
+	}
+}
+
+// The starter commands file (examples/harbor/commands.json) is one
+// mcpshell v0.17.0 takes, its namespaces are in eval's description, and a
+// call runs without a shell.
+func TestShellCommandsEndToEnd(t *testing.T) {
+	c, err := ReadShellCommands(filepath.Join("..", "..", "examples", "harbor", "commands.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	h := shellOn(t, []string{"exec"}, nil, c)
+	d := h.Session.Tools[slices.IndexFunc(h.Session.Tools, func(d llm.ToolDef) bool { return d.Function.Name == "eval" })].Function.Description
+	for _, ns := range []string{"git", "python", "pytest", "make", "go", "cargo", "npm"} {
+		if !strings.Contains(d, ns+".") {
+			t.Errorf("eval description lacks %s: %s", ns, d)
+		}
+	}
+	out := evalCall(t, h, `Host.exec({command: "git init -q . && touch a.txt"}); let s = git.status(); s.exit + "|" + s.stdout.trim()`)
+	if !strings.Contains(out, "0|?? a.txt") {
+		t.Errorf("git.status: %s", out)
+	}
+	if _, err := ReadShellCommands(filepath.Join(t.TempDir(), "none.json")); err == nil {
+		t.Error("a missing file read")
 	}
 }

@@ -2414,3 +2414,12 @@ model switch or a crash dropped it with no trace.
   It does not repeat mcpshell's own description (double-escaping, vars,
   raw strings), which the model reads beside it. Default text pinned by
   sha256 (TestHostEvalDocs).
+- **Declared commands** (`DUN_SHELL_COMMANDS=<file.json>`, mcpshell
+  `--commands`): read once at start and passed inline as compact JSON, so
+  the set is fixed for the session; passed only with host functions on.
+  eval calls them as `ns.method({…})` with typed arguments and no shell;
+  mcpshell lists the namespaces in eval's description. They run inside
+  mcpshell, outside dun's exec: no dun tool events, edits, guards or
+  ledger, no Docker or worktree isolation of dun's (the process runs where
+  mcpshell runs). For sandboxed runs only (the Harbor container);
+  examples/harbor/commands.json is the starter set.

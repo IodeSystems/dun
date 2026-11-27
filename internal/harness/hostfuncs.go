@@ -1,11 +1,13 @@
 package harness
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -187,8 +189,9 @@ var hostFunctionsBinary = func(path string) bool {
 // withHostFunctions is mcpshell's args with --host-functions and the time
 // limits, when fns is not empty and the binary at command takes them; the
 // functions returned are those to declare (nil: none). Limits the args set
-// already are left as they are.
-func withHostFunctions(s mcpserver.Server, command string, args []string, fns []hostFunction) ([]string, []hostFunction) {
+// already are left as they are. commands, when not "", is the session's
+// declared commands (DUN_SHELL_COMMANDS), passed as --commands.
+func withHostFunctions(s mcpserver.Server, command string, args []string, fns []hostFunction, commands string) ([]string, []hostFunction) {
 	if len(fns) == 0 || filepath.Base(s.Command) != "mcpshell" || !hostFunctionsBinary(command) {
 		return args, nil
 	}
@@ -199,7 +202,36 @@ func withHostFunctions(s mcpserver.Server, command string, args []string, fns []
 	if !hasFlag(out, "--max-limits") && !hasFlag(out, "--limits") {
 		out = append(out, hostLimitArgs...)
 	}
+	if commands != "" {
+		out = append(out, "--commands", commands)
+	}
 	return out, fns
+}
+
+// ReadShellCommands reads DUN_SHELL_COMMANDS's file, mcpshell's declared
+// commands ({"commands": {…}}; mcpshell docs "Declared commands"), as
+// compact JSON: passed inline as --commands, so the set is the one read at
+// start for the whole session, whatever the file becomes. mcpshell checks
+// the schema when it starts.
+func ReadShellCommands(path string) (string, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	var v struct {
+		Commands map[string]json.RawMessage `json:"commands"`
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return "", fmt.Errorf("%s: %v", path, err)
+	}
+	if len(v.Commands) == 0 {
+		return "", fmt.Errorf("%s: no commands", path)
+	}
+	var c bytes.Buffer
+	if err := json.Compact(&c, b); err != nil {
+		return "", err
+	}
+	return c.String(), nil
 }
 
 // shellCapabilities is what dun declares in initialize to the shell: roots

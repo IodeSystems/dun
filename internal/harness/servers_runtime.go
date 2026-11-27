@@ -479,7 +479,7 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 		env = h.shellEnv(s, env)
 		if cmdErr == nil {
 			args, roots = withClientRoots(s, command, args)
-			args, hostFns = withHostFunctions(s, command, args, h.hostFunctions())
+			args, hostFns = withHostFunctions(s, command, args, h.hostFunctions(), h.cfg.ShellCommands)
 		}
 		h.restartOwner(s.ID).setShellRoots(roots)
 		h.restartOwner(s.ID).setShellHost(hostFns)

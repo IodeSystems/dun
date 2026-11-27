@@ -823,6 +823,15 @@ func main() {
 	if len(refused) > 0 {
 		fmt.Fprintf(os.Stderr, "dun: DUN_HOST_TOOLS: not a tool that can be a host function, ignored: %s\n", strings.Join(refused, ", "))
 	}
+	// mcpshell's declared commands (DUN_SHELL_COMMANDS=<file.json>), with
+	// host functions: read once, fixed for the session.
+	if p := os.Getenv("DUN_SHELL_COMMANDS"); p != "" {
+		if c, err := harness.ReadShellCommands(p); err != nil {
+			fmt.Fprintf(os.Stderr, "dun: DUN_SHELL_COMMANDS: %v; ignored\n", err)
+		} else {
+			cfg.ShellCommands = c
+		}
+	}
 	// The user's rules files are read in every session (dun/rules.go).
 	// DUN_USER_RULES=0: not (the Harbor adapter's default).
 	cfg.NoUserRules = os.Getenv("DUN_USER_RULES") == "0"
