@@ -157,10 +157,11 @@ func (h *Harness) readWhole(ctx context.Context, route *filetools.Toolset, name,
 		return res
 	}
 	h.keepWhole(out)
-	if t := h.meter.Estimate(out); t > wholeSmallTokens {
+	if t, st := h.meter.Estimate(out), h.nudgeAt(nudgeWholeRead); st.On && t > st.Knob("tokens") {
 		// The large-result recap cue (recap.go), raised now instead of once
 		// the model has moved on: the key is the one that cue would claim.
 		if h.claimCue(bigCueKey(id)) {
+			h.fired(nudgeWholeRead)
 			h.AsideWith(fmt.Sprintf(wholeAsideFor(t, room), t), AsideOpts{Key: "recap"})
 		}
 	}

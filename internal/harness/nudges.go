@@ -111,7 +111,11 @@ func envCount(s string) (int, bool) {
 // envMs is ParseEnv for a duration (DUN_SETTLE_DELAY=2m), in ms.
 func envMs(s string) (int, bool) {
 	d, err := time.ParseDuration(s)
-	return int(d / time.Millisecond), err == nil && d >= 0
+	ms := int(d / time.Millisecond)
+	if d > 0 && ms == 0 {
+		ms = 1 // under a millisecond is still on
+	}
+	return ms, err == nil && d >= 0
 }
 
 // flagInt is a Flag for a Config field where 0 is unset and a negative
@@ -259,9 +263,7 @@ var Nudges = []NudgeDef{
 	{Name: "peer-message", Where: "peers.go", Fixed: true,
 		Desc: "a message from another session (under dund)", Trigger: "a peer writes"},
 	{Name: "server-wake", Where: "serverwake.go", Fixed: true,
-		Desc: "a tool server's message, which wakes a turn (rate limited)", Trigger: "a server speaks"},
-	{Name: "retry-repair", Where: "retry.go, repairs.go", Fixed: true,
-		Desc: "a provider retry or a repaired request, as the model needs it", Trigger: "a provider failure or a malformed round"},
+		Desc: "a tool server's message; it starts a turn only with \"wake\": true in mcp.json (rate limited)", Trigger: "a server speaks"},
 	{Name: "lean-plan-revert", Where: "leanplanfile.go", Fixed: true,
 		Desc: "[plan] the plan file was not valid and was put back", Trigger: "lean: the model wrote a bad plan file"},
 	{Name: "lean-job-notice", Where: "leanjobs.go", Fixed: true,
@@ -467,4 +469,13 @@ func (h *Harness) fired(name string) {
 	if cb := h.cfg.OnNudge; cb != nil {
 		cb(name, h.cfg.AgentID)
 	}
+}
+
+// MemoryTriggersOn is the memory-trigger nudge's on/off from the file and
+// the env (DUN_MEMORY_TRIGGERS), for cmd/dun's Config.DisableMemoryTriggers:
+// the harness's own zero Config runs them, so the product's default (off)
+// is set there.
+func MemoryTriggersOn(file map[string]dunconfig.NudgeSetting) bool {
+	d, _ := nudgeDef(NudgeMemoryTrig)
+	return ResolveNudge(d, NudgeInput{File: file}).On
 }

@@ -756,6 +756,7 @@ func (h *Harness) rebuildTools() {
 	// own. Skipped on the first build — the system prompt covers that.
 	if h.toolsInit {
 		if note := toolSetDelta(h.Tools, tools, moved); note != "" {
+			h.fired(nudgeToolSetDelta)
 			h.Aside(note)
 		}
 	}
@@ -803,7 +804,7 @@ func (h *Harness) rebuildTools() {
 			return h.startJobStdin(cfg.Exec, command, stdinPath)
 		}
 		dispatch = withExec(dispatch, cfg.Exec, report, startJob, h.spillExec, h.userWaiting, h.workEnded)
-		dispatch = withCdNudge(dispatch, execStartDir(cfg.Exec))
+		dispatch = h.cdNudged(dispatch, execStartDir(cfg.Exec))
 	}
 	// File tools, rooted at the working tree. Rebuilt with the tool set, so a
 	// worktree switch (Rehoist) moves their root with exec's.
@@ -1036,7 +1037,7 @@ func (h *Harness) rebuildTools() {
 		} else {
 			sys += systemSlots
 		}
-		sys += systemTurnLimit(h.turnLimit())
+		sys += h.systemTurnLimit()
 	}
 	if cfg.Worktree != nil && cfg.Worktree.IsRepo() && cfg.Worktree.Branch != "" {
 		sys += "\n\nYou are working on branch " + cfg.Worktree.Branch + " off " + cfg.Worktree.BaseBranch + ". When you commit, use a descriptive subject line (e.g. 'fix(parser): handle nested quotes' or 'feat(tui): add /clear command') that stands on its own — the branch name is just a timestamp."

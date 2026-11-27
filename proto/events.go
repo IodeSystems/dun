@@ -29,6 +29,7 @@ func init() {
 	event[Recap]("recap")
 	event[Compaction]("compaction")
 	event[Compacting]("compacting")
+	event[Nudge]("nudge")
 	event[Session]("session")
 	event[History]("history")
 	event[Workspace]("workspace")
@@ -539,6 +540,15 @@ type Recap struct {
 	Chars   int    `json:"chars"`
 	Note    string `json:"note"`
 	Detail  string `json:"detail"`
+}
+
+// Nudge is a cue or notice from dun's nudge registry given to an agent
+// (harness/nudges.go, docs/nudges.md): Name is the registry's name, Agent
+// the agent it went to (0: the root). For eval analysis to count what a
+// run received; no client shows it.
+type Nudge struct {
+	Name  string `json:"name"`
+	Agent int    `json:"agent,omitempty"`
 }
 
 // Compaction is history folded into a summary.

@@ -33,19 +33,36 @@ func (h *Harness) turnLimit() int {
 	return defaultTurnLimit
 }
 
-// turnLimitWarnRound is the round at which the warning is given.
-func turnLimitWarnRound(limit int) int {
-	n := limit * turnLimitWarnPct / 100
+// turnLimitWarnRound is the round at which the warning is given, at the
+// default share.
+func turnLimitWarnRound(limit int) int { return turnLimitWarnRoundAt(limit, turnLimitWarnPct) }
+
+// turnLimitWarnRoundAt is the round at pct percent of limit, at least 1.
+func turnLimitWarnRoundAt(limit, pct int) int {
+	n := limit * pct / 100
 	if n < 1 {
 		n = 1
 	}
 	return n
 }
 
-// systemTurnLimit is the system prompt's line for it.
-func systemTurnLimit(limit int) string {
+// systemTurnLimit is the system prompt's line for it, at the default share.
+func systemTurnLimit(limit int) string { return systemTurnLimitAt(limit, turnLimitWarnPct, true) }
+
+// systemTurnLimitAt is the line with the warning at pct percent, or with no
+// warning when warn is false (the turn-limit-warn nudge off).
+func systemTurnLimitAt(limit, pct int, warn bool) string {
+	if !warn {
+		return fmt.Sprintf("\n\nA turn may make at most %d rounds of tool calls; at %d the turn is cut off.", limit, limit)
+	}
 	return fmt.Sprintf("\n\nA turn may make at most %d rounds of tool calls; at %d you are warned, and at %d the turn is cut off.",
-		limit, turnLimitWarnRound(limit), limit)
+		limit, turnLimitWarnRoundAt(limit, pct), limit)
+}
+
+// systemTurnLimit is h's line, the turn-limit-warn nudge in force.
+func (h *Harness) systemTurnLimit() string {
+	st := h.nudgeAt(nudgeTurnLimit)
+	return systemTurnLimitAt(h.turnLimit(), st.Knob("warn_pct"), st.On)
 }
 
 // turnRounds counts this turn's rounds; prepareTurn resets it.
@@ -63,9 +80,11 @@ const turnLimitTag = "[turn limit] "
 func (h *Harness) noteTurnRound() {
 	limit := h.turnLimit()
 	n := int(h.turnRounds.n.Add(1))
-	if n < turnLimitWarnRound(limit) || !h.turnRounds.warned.CompareAndSwap(false, true) {
+	st := h.nudgeAt(nudgeTurnLimit)
+	if !st.On || n < turnLimitWarnRoundAt(limit, st.Knob("warn_pct")) || !h.turnRounds.warned.CompareAndSwap(false, true) {
 		return
 	}
+	h.fired(nudgeTurnLimit)
 	h.AsideWith(fmt.Sprintf(turnLimitTag+"%d of this turn's %d tool-call rounds are used; %d are left before the turn is cut off. "+
 		"Write your result now (the file, the answer, the fix), check it once, and end the turn. Do not start a new approach.",
 		n, limit, limit-n), AsideOpts{Key: "turn-limit", TurnScoped: true})

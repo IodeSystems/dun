@@ -150,6 +150,7 @@ func (h *Harness) StopJobsForClear(by string) int {
 // clear and wakes none. Nothing kept, nothing said.
 func (h *Harness) ClearKept(jobs []JobInfo, items []ClearItem) {
 	if text := ClearKeptNote(jobs, items); text != "" {
+		h.fired(nudgeClearKept)
 		h.AsideWith(text, AsideOpts{Key: "clear-kept", Tag: "clear"})
 	}
 }

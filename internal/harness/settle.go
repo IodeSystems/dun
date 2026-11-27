@@ -81,7 +81,8 @@ func settleFile(sessionFile string) string {
 }
 
 // settleDelay is the wait, 0 when settle is off: Config.SettleDelay
-// (negative: off), else DUN_SETTLE_DELAY, else 2 minutes.
+// (negative: off; taken as it is, not in ms), else the settle nudge
+// (nudges.go): DUN_SETTLE_DELAY, else config.json, else 2 minutes.
 func (h *Harness) settleDelay() time.Duration {
 	switch d := h.cfg.SettleDelay; {
 	case d < 0:
@@ -89,12 +90,11 @@ func (h *Harness) settleDelay() time.Duration {
 	case d > 0:
 		return d
 	}
-	if v := os.Getenv("DUN_SETTLE_DELAY"); v != "" {
-		if d, err := time.ParseDuration(v); err == nil && d >= 0 {
-			return d
-		}
+	st := h.nudgeAt(nudgeSettle)
+	if !st.On {
+		return 0
 	}
-	return defaultSettleDelay
+	return time.Duration(st.Knob("delay_ms")) * time.Millisecond
 }
 
 // settleOn: only the main agent, only where a person may come back.
@@ -211,6 +211,7 @@ func (h *Harness) settleFire(gen uint64) {
 		return
 	}
 	s.armed, s.fired = false, true
+	h.fired(nudgeSettle)
 	h.noteMu.Lock()
 	h.queue = append(h.queue, queued{kind: queuedNotification, text: settlePrompt, tag: settleTag})
 	h.noteMu.Unlock()

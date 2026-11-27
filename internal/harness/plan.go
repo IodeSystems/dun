@@ -478,7 +478,11 @@ func (h *Harness) planTurnLine() {
 		return
 	}
 	h.asksTurnLine() // the open asks, beside the plan (asktool.go)
+	if !h.nudgeOn(nudgePlanLine) {
+		return
+	}
 	if line := h.planOpen(); line != "" {
+		h.fired(nudgePlanLine)
 		h.AsideWith("[plan] "+line, AsideOpts{Key: "plan"})
 	}
 }
@@ -487,6 +491,10 @@ func (h *Harness) planTurnLine() {
 // still queued. With nothing open it says so: a board that silently kept the
 // earlier text would show nodes that are done.
 func (h *Harness) planBoard() {
+	if !h.nudgeOn(nudgePlanLine) {
+		return
+	}
+	h.fired(nudgePlanLine)
 	line := h.planOpen()
 	if line == "" {
 		line = "no open items."

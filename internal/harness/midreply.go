@@ -119,7 +119,8 @@ func (h *Harness) midRound(calls int) {
 		h.mid.waiting = false
 	}
 	h.mid.mu.Unlock()
-	if nudge {
+	if nudge && h.nudgeOn(nudgeMidTurn) {
+		h.fired(nudgeMidTurn)
 		h.noteMu.Lock()
 		h.queue = append(h.queue, queued{kind: queuedServiceQuiet, text: midTurnNudge, key: midTurnKey, turnScoped: true})
 		h.noteMu.Unlock()

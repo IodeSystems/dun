@@ -702,7 +702,7 @@ const repeatCalls = 3
 const repeatWorthRemoving = 4000
 
 // recapNudgeTokens is the window size that earns the fallback reminder, unless
-// /context config --recap-nudge sets another (recapNudgeAt).
+// /context config --recap-nudge sets another (the recap-window nudge, nudges.go).
 const recapNudgeTokens = 20000
 
 // recapNudgeGrowth is how much the window must grow before saying it again.
@@ -716,12 +716,40 @@ const recapMinItem = 4000
 type recapCue struct {
 	key    string // dedupe: the same cue is never raised twice
 	detail string
+	nudge  string // the registry's name: recap-repeat or recap-large
 }
 
-// recapCueFor decides whether what just happened is worth a suggestion. Pure,
+// recapLimits are the two shaped cues' knobs (nudges.go); a cue whose
+// count is 0 is off.
+type recapLimits struct {
+	calls, cost int // recap-repeat
+	chars       int // recap-large
+}
+
+// defaultRecapLimits are the registry's defaults.
+var defaultRecapLimits = recapLimits{calls: repeatCalls, cost: repeatWorthRemoving, chars: largeResultChars}
+
+// recapLimitsOf is h's limits in force.
+func (h *Harness) recapLimitsOf() recapLimits {
+	var l recapLimits
+	if st := h.nudgeAt(nudgeRecapRepeat); st.On {
+		l.calls, l.cost = st.Knob("calls"), st.Knob("cost_chars")
+	}
+	if st := h.nudgeAt(nudgeRecapLarge); st.On {
+		l.chars = st.Knob("chars")
+	}
+	return l
+}
+
+// recapCueFor is recapCueWith at the defaults.
+func recapCueFor(entries []agent.Entry, tool string, size int) (recapCue, bool) {
+	return recapCueWith(entries, tool, size, defaultRecapLimits)
+}
+
+// recapCueWith decides whether what just happened is worth a suggestion. Pure,
 // so the decision is testable without a session: entries is the conversation up
 // to and including the call that just ran, and tool/size describe its result.
-func recapCueFor(entries []agent.Entry, tool string, size int) (recapCue, bool) {
+func recapCueWith(entries []agent.Entry, tool string, size int, lim recapLimits) (recapCue, bool) {
 	// 1. Flailing: this call plus the trailing run of the same tool — but only
 	// when the run is actually COSTING something.
 	//
@@ -732,7 +760,7 @@ func recapCueFor(entries []agent.Entry, tool string, size int) (recapCue, bool) 
 	// the model to ignore suggestions. Repetition is the SHAPE of churn; size is
 	// what makes it worth acting on.
 	run, cost := 1, size
-	for i := len(entries) - 1; i >= 0 && run < repeatCalls+2; i-- {
+	for i := len(entries) - 1; lim.calls > 0 && i >= 0 && run < lim.calls+2; i-- {
 		e := entries[i]
 		if e.Kind == agent.KindToolResult {
 			cost += len(e.Content)
@@ -749,18 +777,19 @@ func recapCueFor(entries []agent.Entry, tool string, size int) (recapCue, bool) 
 		}
 		run++
 	}
-	if run >= repeatCalls && cost >= repeatWorthRemoving {
+	if lim.calls > 0 && run >= lim.calls && cost >= lim.cost {
 		return recapCue{
-			key: fmt.Sprintf("repeat:%s:%d", tool, run),
+			nudge: nudgeRecapRepeat,
+			key:   fmt.Sprintf("repeat:%s:%d", tool, run),
 			detail: fmt.Sprintf("you have called %s %d times in a row. If the earlier attempts are "+
 				"superseded by what you know now, they are pure cost", tool, run),
 		}, true
 	}
 	// 2. Something large that the model has already moved past — moving past it
 	// is exactly what this call proves. In this turn: recap cannot reach before.
-	for i := len(entries) - 1; i > turnStart(entries); i-- {
+	for i := len(entries) - 1; lim.chars > 0 && i > turnStart(entries); i-- {
 		e := entries[i]
-		if e.Kind != agent.KindToolResult || len(e.Content) < largeResultChars {
+		if e.Kind != agent.KindToolResult || len(e.Content) < lim.chars {
 			continue
 		}
 		name := e.ToolName
@@ -768,7 +797,8 @@ func recapCueFor(entries []agent.Entry, tool string, size int) (recapCue, bool) 
 			name = "a tool"
 		}
 		return recapCue{
-			key: bigCueKey(cmp.Or(e.ToolCallID, e.ID)),
+			nudge: nudgeRecapLarge,
+			key:   bigCueKey(cmp.Or(e.ToolCallID, e.ID)),
 			detail: fmt.Sprintf("the %d-character %s result earlier in this turn is still in your "+
 				"context, and you have moved on from it", len(e.Content), name),
 		}, true
@@ -788,20 +818,22 @@ func (h *Harness) watchRecap(tool string, size int) {
 	if err != nil {
 		return
 	}
-	cue, ok := recapCueFor(entries, tool, size)
+	cue, ok := recapCueWith(entries, tool, size, h.recapLimitsOf())
 	if !ok || !h.claimCue(cue.key) {
 		return
 	}
+	h.fired(cue.nudge)
 	h.AsideWith(recapAdvice(cue.detail), AsideOpts{Key: "recap"})
 }
 
 // maybeNudgeRecap is the window-size fallback, for churn with no shape.
 func (h *Harness) maybeNudgeRecap(active int) {
-	if active < recapNudgeAt() { // /context config --recap-nudge
+	st := h.nudgeAt(nudgeRecapWindow)
+	if !st.On || active < st.Knob("tokens") { // /context config --recap-nudge
 		return
 	}
 	h.recapMu.Lock()
-	if h.recapNudged > 0 && active < h.recapNudged+recapNudgeGrowth {
+	if h.recapNudged > 0 && active < h.recapNudged+st.Knob("growth") {
 		h.recapMu.Unlock()
 		return
 	}
@@ -813,7 +845,7 @@ func (h *Harness) maybeNudgeRecap(active int) {
 		return
 	}
 	big := biggestEntry(entries[turnStart(entries)+1:]) // recap cannot reach before the turn
-	if len(big.Content) < 4000 {
+	if len(big.Content) < st.Knob("min_item_chars") {
 		return // nothing specific to point at; that is compaction's problem
 	}
 	what := fmt.Sprintf("your context is now ~%d tokens and the largest single item in it is a "+
@@ -821,6 +853,7 @@ func (h *Harness) maybeNudgeRecap(active int) {
 	if big.ToolName != "" {
 		what += " from " + big.ToolName
 	}
+	h.fired(nudgeRecapWindow)
 	h.AsideWith(recapAdvice(what), AsideOpts{Key: "recap"})
 }
 
