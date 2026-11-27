@@ -4,27 +4,27 @@
   "published": "",
   "artifacts": {
     "mcpshell": {
-      "version": "v0.16.0",
+      "version": "v0.17.0",
       "files": {
         "darwin_amd64": {
-          "url": "https://github.com/IodeSystems/mcpshell/releases/download/v0.16.0/mcpshell_darwin_amd64.tar.gz",
-          "sha256": "9fb8a439f1d4e79dc15607502e0f91beb6cef9a9fb5d438058da504845cc2162",
-          "size": 15596238
+          "url": "https://github.com/IodeSystems/mcpshell/releases/download/v0.17.0/mcpshell_darwin_amd64.tar.gz",
+          "sha256": "f12c31d8551039f586f0c0070049dbfda3539b8d3df2dc890d537e53cd3bdbee",
+          "size": 15676702
         },
         "darwin_arm64": {
-          "url": "https://github.com/IodeSystems/mcpshell/releases/download/v0.16.0/mcpshell_darwin_arm64.tar.gz",
-          "sha256": "8289ee813aeded42adea3160a021ddff00fd7d5b5ef6fc1a38a8f79fd42b6628",
-          "size": 14698582
+          "url": "https://github.com/IodeSystems/mcpshell/releases/download/v0.17.0/mcpshell_darwin_arm64.tar.gz",
+          "sha256": "3c1c741d01976da1c27c2294cbfa76ed79de705f7aa2e397f748c9b6d611cd33",
+          "size": 14769119
         },
         "linux_amd64": {
-          "url": "https://github.com/IodeSystems/mcpshell/releases/download/v0.16.0/mcpshell_linux_amd64.tar.gz",
-          "sha256": "35bc715ad6345289cf361c8def9d667f958e500d0fb8ae9c7d44097f3aaa87d2",
-          "size": 15454959
+          "url": "https://github.com/IodeSystems/mcpshell/releases/download/v0.17.0/mcpshell_linux_amd64.tar.gz",
+          "sha256": "0882486ad0d03e5bc80ed2666decc6344449b6659cc2113ec2641c6c9b3fe1ff",
+          "size": 15536125
         },
         "linux_arm64": {
-          "url": "https://github.com/IodeSystems/mcpshell/releases/download/v0.16.0/mcpshell_linux_arm64.tar.gz",
-          "sha256": "49be13370152088f4fcf666a7830562d0875bae2eeb20ad475edbd2aaf6a5712",
-          "size": 14221397
+          "url": "https://github.com/IodeSystems/mcpshell/releases/download/v0.17.0/mcpshell_linux_arm64.tar.gz",
+          "sha256": "89ef37819cea795bf357a17b96ee2892e4d7793cde74c188db17c52646b57441",
+          "size": 14286747
         }
       }
     },

@@ -99,8 +99,14 @@ var Supported = []Tool{
 	// limits.memory is {type:string} like "64MB"; no additionalProperties, no
 	// type arrays. Old inputs (vars as an object, memory as an integer) are
 	// still accepted. New: mcpshell repl. No breaking change; Min stays.
+	// Recommended v0.17.0 (2026-11-27), tarballs in deps.json: host
+	// functions (--host-functions, Host.<name> calling the client, with
+	// evalRequestId), mcp --limits, declared commands (--commands), the Go
+	// API, and the vars advice said once in eval's description. dun passes
+	// the new flags only with DUN_HOST_TOOLS, to v0.17.0 or later
+	// (shellHostFunctionsMin); no breaking change; Min stays.
 	{Name: "mcpshell", Module: "github.com/iodesystems/mcpshell/cmd/mcpshell",
-		Min: "v0.2.0", Recommended: "v0.16.0"},
+		Min: "v0.2.0", Recommended: "v0.17.0"},
 	// Min 46caee4 (main, 2026-10-24): the first pushed commit with the index
 	// protocol (--exclude, --index-budget), doctor --json, and the pure-Go
 	// tree-sitter, so go install needs Go alone. v0.1.0 (6dab491), its first
