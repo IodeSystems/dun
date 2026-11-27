@@ -60,7 +60,7 @@ func TestNudges_Defaults(t *testing.T) {
 		t.Fatal(unknown)
 	}
 	for _, r := range rows {
-		want := r.Name != NudgeMemoryTrig
+		want := r.Name != NudgeMemoryTrig && r.Name != nudgePlanAdvance // off by default
 		if r.On != want || (r.OnSource != NudgeSrcDefault && r.OnSource != NudgeSrcFixed) {
 			t.Fatalf("%s: on=%v from %s", r.Name, r.On, r.OnSource)
 		}
@@ -120,6 +120,25 @@ func TestNudges_OnEnv(t *testing.T) {
 	}
 	if st := ResolveNudge(d, NudgeInput{Getenv: envOf(map[string]string{"DUN_MEMORY_TRIGGERS": "1"})}); !st.On {
 		t.Fatalf("env on: %+v", st)
+	}
+}
+
+// plan-advance: on in the lean preset only; DUN_PLAN_ADVANCE=0 turns it
+// off over the preset.
+func TestNudges_PlanAdvance(t *testing.T) {
+	d := mustDef(t, nudgePlanAdvance)
+	if st := ResolveNudge(d, NudgeInput{Getenv: noEnv}); st.On {
+		t.Fatalf("off outside lean: %+v", st)
+	}
+	if st := ResolveNudge(d, NudgeInput{Getenv: noEnv, Lean: true}); !st.On || st.OnSource != NudgeSrcLean {
+		t.Fatalf("on in lean: %+v", st)
+	}
+	off := envOf(map[string]string{"DUN_PLAN_ADVANCE": "0"})
+	if st := ResolveNudge(d, NudgeInput{Getenv: off, Lean: true}); st.On || st.OnSource != NudgeSrcEnv {
+		t.Fatalf("DUN_PLAN_ADVANCE=0 in lean: %+v", st)
+	}
+	if st := ResolveNudge(d, NudgeInput{Getenv: envOf(map[string]string{"DUN_PLAN_ADVANCE": "1"}), Lean: true}); !st.On {
+		t.Fatalf("DUN_PLAN_ADVANCE=1 in lean: %+v", st)
 	}
 }
 

@@ -15,11 +15,8 @@ import (
 // step is closed, blocked, dropped or handed off, dun gives the parent the
 // next ready step (leanplan.Next) and says so once, with the next tool
 // result. Effort follows the assignment: the parent's level is saved on
-// assign and restored on hand-off or end. DUN_PLAN_ADVANCE=0 turns it off.
-//
-// TODO(nudges): when the nudge registry (internal/harness/nudges.go, branch
-// nudges) lands, register "plan-advance" there (on in the lean preset,
-// DUN_PLAN_ADVANCE its env) and fire its nudge event beside plan_advance.
+// assign and restored on hand-off or end. It is the plan-advance nudge
+// (nudges.go): on in the lean preset; DUN_PLAN_ADVANCE=0 turns it off.
 
 // EffortNote is a lean effort change (proto.Effort).
 type EffortNote struct {
@@ -197,7 +194,7 @@ func (r *Harness) leanSettle() {
 	case mine != "":
 		r.leanRelease()
 	}
-	if r.cfg.NoPlanAdvance {
+	if r.cfg.NoPlanAdvance || !r.nudgeOn(nudgePlanAdvance) {
 		return
 	}
 	next := leanplan.Next(pl)
@@ -220,6 +217,7 @@ func (r *Harness) leanSettle() {
 	r.leanAssign(next, false)
 	text, rec := leanAdvanceNotice(next)
 	r.leanNotice(text)
+	r.fired(nudgePlanAdvance)
 	if f := r.cfg.OnPlanAdvance; f != nil {
 		f(PlanAdvanceNote{Step: id, Recommend: rec, Text: text})
 	}

@@ -42,7 +42,8 @@ flat object per nudge: `on` and the knob values. Example:
 
 The highest source that says something wins:
 
-- on: fixed notice > lean preset > flag > env var > file > default
+- on: fixed notice > an off env var (`DUN_PLAN_ADVANCE=0`) > lean preset >
+  flag > env var > file > default
 - a knob: flag (or `/context config`, for `recap-window.tokens`) > env var
   > file > default
 
@@ -58,7 +59,9 @@ a session's flags.
 
 Lean mode (docs/lean.md) is a preset over the registry, `leanNudges` in
 nudges.go: `asks-line`, `plan-rounds`, `plan-fails`, `plan-stall` off (they
-name tools lean does not have). Nothing else differs from the default.
+name tools lean does not have), `plan-advance` on (lean's plan auto-advance,
+docs/lean.md "Auto-advance"; `DUN_PLAN_ADVANCE=0` still turns it off).
+Nothing else differs from the default.
 lean.go's leanConfig keeps the tool-set switch (`NoAsks`).
 
 In lean the recap cues (`recap-repeat`, `recap-large`, `recap-window`,
@@ -96,6 +99,7 @@ On: the default. Fixed: a notice, always on, no knobs.
 | `loop-guard` | on | ERROR: this call was NOT run (byte-identical repeat); a refusal in place of the result | repeats identical calls in a row; at repeats+ask_after the person is asked | `repeats` 3 calls (`DUN_LOOP_REPEATS`), `ask_after` 2 calls | loopguard.go |
 | `cd-nudge` | on | Each exec starts in the project dir; cd'ing into it is not needed | an exec command that cd's into the dir it starts in | - | execcd.go |
 | `effort-step-up` | on | (silent) the request's effort one level up; no text is sent | lean mode: after failed tool results in a row, until the step changes | `after` 2 results, `notify` 0 bool | leaneffort.go |
+| `plan-advance` | off | [plan] step N is now yours: <title> · effort; a hand-off recommendation for a low or medium step | lean mode: a plan change leaves the parent with no [>] step and one is ready | - (`DUN_PLAN_ADVANCE=0` off) | leanadvance.go |
 | `memory-trigger` | off | (no model text) runs the memory fork; the person sees a line | a turn's words call for memory | - | memtrigger.go |
 | `overflow-hint` | fixed | your last response was cut off: the request ran out of context | a response cut for length; the retry carries it | - | overflow.go |
 | `exec-clip` | fixed | a result over 20000 chars is clipped to its ends, the gap names the saved file (quoted in the system prompt) | any tool result over execInlineMax | - | exec.go |

@@ -83,7 +83,7 @@ func TestNudgesCmd_LeanAndJSON(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(runNudges(t, map[string]string{"DUN_LEAN": "1"}), "lean preset: asks-line=off plan-fails=off plan-rounds=off plan-stall=off") {
+	if !strings.Contains(runNudges(t, map[string]string{"DUN_LEAN": "1"}), "lean preset: asks-line=off plan-advance=on plan-fails=off plan-rounds=off plan-stall=off") {
 		t.Error("DUN_LEAN=1 shows the preset")
 	}
 }

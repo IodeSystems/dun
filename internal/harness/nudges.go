@@ -73,7 +73,10 @@ type NudgeDef struct {
 	Fixed   bool   // a notice: always on
 	Off     bool   // off by default
 	OnEnv   string // an env var that turns it on at "1", off at any other value
-	Knobs   []NudgeKnob
+	// OffEnv is an env var that turns it off at 0, false, off or no; it
+	// is above the lean preset (DUN_PLAN_ADVANCE=0 in lean).
+	OffEnv string
+	Knobs  []NudgeKnob
 }
 
 // The registry's names, for the call sites.
@@ -100,6 +103,7 @@ const (
 	nudgeToolSetDelta = "tool-set-delta"
 	nudgeSkills       = "skills-changed"
 	nudgeIndexFail    = "index-failure"
+	nudgePlanAdvance  = "plan-advance"
 )
 
 // envCount is ParseEnv for a whole number ≥ 0.
@@ -228,6 +232,9 @@ var Nudges = []NudgeDef{
 		Knobs: []NudgeKnob{
 			{Name: "after", Unit: "results", Default: leanStepUpAfter, Desc: "failed results in a row"},
 			{Name: "notify", Unit: "bool", Default: 0, Desc: "tell the model (not wired: no text yet)"}}},
+	{Name: nudgePlanAdvance, Where: "leanadvance.go", Off: true, OffEnv: "DUN_PLAN_ADVANCE",
+		Desc:    "[plan] step N is now yours: <title> · effort; a hand-off recommendation for a low or medium step",
+		Trigger: "lean mode: a plan change leaves the parent with no [>] step and one is ready"},
 	{Name: NudgeMemoryTrig, Where: "memtrigger.go", Off: true, OnEnv: "DUN_MEMORY_TRIGGERS",
 		Desc:    "(no model text) runs the memory fork; the person sees a line",
 		Trigger: "a turn's words call for memory"},
@@ -272,14 +279,16 @@ var Nudges = []NudgeDef{
 		Desc: "lean's child started and child report notices", Trigger: "lean: a step's child started or reported"},
 }
 
-// leanNudges is lean mode's preset over the registry (docs/lean.md): the
-// cues that name tools lean does not have. The one place lean turns a
+// leanNudges is lean mode's preset over the registry (docs/lean.md): off,
+// the cues that name tools lean does not have; on, plan-advance (lean
+// only). The one place lean turns a
 // nudge on or off; lean.go's leanConfig keeps the tool-set switch (NoAsks).
 var leanNudges = map[string]bool{
-	nudgeAsksLine:   false,
-	nudgePlanRounds: false,
-	nudgePlanFails:  false,
-	nudgePlanStall:  false,
+	nudgeAsksLine:    false,
+	nudgePlanRounds:  false,
+	nudgePlanFails:   false,
+	nudgePlanStall:   false,
+	nudgePlanAdvance: true,
 }
 
 // LeanNudgePreset is leanNudges, sorted by name, for dun nudges and docs.
@@ -403,6 +412,8 @@ func ResolveNudge(d NudgeDef, in NudgeInput) NudgeStatus {
 		if hasFile && file.On != nil {
 			st.Warnings = append(st.Warnings, "on: a fixed notice is always on")
 		}
+	case d.OffEnv != "" && PlanAdvanceOff(getenv(d.OffEnv)):
+		st.On, st.OnSource = false, NudgeSrcEnv
 	case in.Lean && hasLean(d.Name):
 		st.On, st.OnSource = leanNudges[d.Name], NudgeSrcLean
 	case zeroOn != nil:
