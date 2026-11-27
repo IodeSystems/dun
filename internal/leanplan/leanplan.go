@@ -56,20 +56,13 @@ func Box(s taskgraph.Status) string {
 	return " "
 }
 
-// The fields this layer reads and writes beside taskgraph's, kept in
-// Node.Meta under their names: rules ("workspace": a child reads the
-// workspace's rules), report (what the child's report must contain) and
-// result (where the received report is). report and result move to
-// taskgraph's Node.Report and Node.Result when agentkit has them; these
-// accessors are the one place that changes.
-const (
-	MetaRules  = "rules"
-	MetaReport = "report"
-	MetaResult = "result"
-)
+// The rules field is this layer's own, kept in Node.Meta under its name:
+// "rules: workspace" (a child reads the workspace's rules). report and
+// result are taskgraph's Node.Report and Node.Result.
+const MetaRules = "rules"
 
-// dunFields are those fields, in the order they are written.
-var dunFields = []string{MetaRules, MetaReport, MetaResult}
+// dunFields are the fields this layer reads and writes beside taskgraph's.
+var dunFields = []string{MetaRules}
 
 func meta(n *taskgraph.Node, k string) string {
 	if n == nil || n.Meta == nil {
@@ -95,12 +88,6 @@ func SetMeta(n *taskgraph.Node, k, v string) {
 
 // Rules is the node's rules field ("workspace" or "").
 func Rules(n *taskgraph.Node) string { return meta(n, MetaRules) }
-
-// Report is what the node's report must contain, "" for the default.
-func Report(n *taskgraph.Node) string { return meta(n, MetaReport) }
-
-// Result is where the node's received report is, "" for none yet.
-func Result(n *taskgraph.Node) string { return meta(n, MetaResult) }
 
 // Problems is a plan's problems as one error, in the plan's words.
 type Problems []taskgraph.Problem
@@ -376,10 +363,7 @@ func SetStatus(g *taskgraph.Graph, id string, to taskgraph.Status, why string) e
 // its report must contain ("" the default).
 func Add(g *taskgraph.Graph, title, effort string, needs []string, doneWhen, report, body string) (*taskgraph.Node, error) {
 	n, err := g.Add(taskgraph.Node{Title: title, Effort: strings.ToLower(strings.TrimSpace(effort)), Needs: needs,
-		DoneWhen: doneWhen, Details: body})
-	if err == nil {
-		SetMeta(n, MetaReport, strings.Join(strings.Fields(report), " "))
-	}
+		DoneWhen: doneWhen, Report: strings.Join(strings.Fields(report), " "), Details: body})
 	return n, stepErr(err)
 }
 

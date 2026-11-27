@@ -151,7 +151,7 @@ func leanBrief(pl *taskgraph.Graph, id string) string {
 	fmt.Fprintf(&b, "Work step %s of your parent's plan:\n\n%s\n", id, strings.TrimSpace(leanplan.Section(pl, id)))
 	b.WriteString("\nWhen it is done, end your turn with your report: your final message is saved as the step's report. " +
 		"Your parent checks it and closes the step. If you cannot go on without an answer, run dun ask \"<question>\" and end your turn.")
-	report := leanplan.Report(pl.Get(id))
+	report := pl.Get(id).Report
 	if report == "" {
 		report = leanDefaultReport
 	}
@@ -190,7 +190,7 @@ func (s *subAgent) leanSaveReport(step, report string) string {
 	}
 	_ = root.leanPlanEdit(func(p *taskgraph.Graph) error {
 		if n := p.Get(step); n != nil {
-			leanplan.SetMeta(n, leanplan.MetaResult, rel)
+			n.Result = rel
 		}
 		return nil
 	})

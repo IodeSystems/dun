@@ -256,7 +256,7 @@ func TestLean_SocketSecurity(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(h.Workspace(), rel)); err != nil || string(b) != "ok\n" {
 		t.Errorf("report file %s: %q %v", rel, b, err)
 	}
-	if got := leanplan.Result(h.leanPlanNow().Get("1")); got != rel || !strings.Contains(queued, "The whole report: "+rel) {
+	if got := h.leanPlanNow().Get("1").Result; got != rel || !strings.Contains(queued, "The whole report: "+rel) {
 		t.Errorf("result %q; notices:\n%s", got, queued)
 	}
 	if b, _ := os.ReadFile(h.leanPlanPath()); !strings.Contains(string(b), "result: "+rel) || !strings.Contains(string(b), "report: the word it said") {

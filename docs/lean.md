@@ -84,12 +84,11 @@ back to the last valid plan, and the call's result (or the turn's aside) says
 so with the problems.
 
 The form, the parser, the canonical text and the rules are agentkit's
-taskgraph (v0.44.1: `ParseMarkdown`, `Graph.Markdown`, `Validate`, and the
+taskgraph (v0.44.2: `ParseMarkdown`, `Graph.Markdown`, `Validate`, and the
 status rules: a start needs its needs done, done needs an account).
 `internal/leanplan` is the thin dun layer for what taskgraph does not do: the
-header comment, the `rules`, `report` and `result` fields (`Node.Meta`, behind
-`leanplan.Rules/Report/Result`; report and result move to taskgraph's
-`Node.Report`/`Node.Result` when agentkit adds them), the merge into the
+header comment, the `rules` field (`Node.Meta`, behind `leanplan.Rules`;
+`report` and `result` are taskgraph's `Node.Report`/`Node.Result`), the merge into the
 store, and the wording ("step", the form expected, `dun plan show`).
 
 ## Commands (through bash)

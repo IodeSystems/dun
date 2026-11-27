@@ -8,7 +8,7 @@ import (
 // report and result are field lines kept in Meta, and round-trip.
 func TestReportResult(t *testing.T) {
 	g, probs := Parse("# Plan: x\n\n## 1 [>] a\ndone when: ok · report: the diff\nresult: .dun/plans/s/1.report.md\n")
-	if len(probs) > 0 || Report(g.Get("1")) != "the diff" || Result(g.Get("1")) != ".dun/plans/s/1.report.md" {
+	if len(probs) > 0 || g.Get("1").Report != "the diff" || g.Get("1").Result != ".dun/plans/s/1.report.md" {
 		t.Fatalf("%v %+v", probs, g.Get("1"))
 	}
 	md := Markdown(g)

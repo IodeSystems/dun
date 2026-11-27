@@ -2495,7 +2495,6 @@ model switch or a crash dropped it with no trace.
   (the step's `report:`), `Report back:` ending the child's brief (a default
   when the step names none), the child's whole final message saved to
   `.dun/plans/<session>/<N>.report.md` and named by the step's `result:`, a
-  short form plus the path in the parent's notice. report and result are in
-  Node.Meta until agentkit's Node.Report/Node.Result land (the leanplan
-  accessors are the swap point). A later run on the same step overwrites the
+  short form plus the path in the parent's notice. report and result are
+  taskgraph's Node.Report/Node.Result (agentkit v0.44.2). A later run on the same step overwrites the
   report. The parent still closes the step.
