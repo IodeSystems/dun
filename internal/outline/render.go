@@ -141,6 +141,9 @@ func (r renderer) line(n *Node, level, hidden int) string {
 	var b strings.Builder
 	b.WriteString(strings.Repeat("  ", level-1))
 	b.WriteString(n.ID)
+	if n.skipped {
+		return b.String() + "  " + n.Note
+	}
 	b.WriteString(" ")
 	if !n.quiet {
 		b.WriteString(" " + n.Kind)

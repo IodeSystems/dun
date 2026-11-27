@@ -12,6 +12,12 @@ import (
 type Entry struct {
 	Rel  string
 	Size int64
+	// Skipped: Rel is a directory not entered, for this reason (SkipReason);
+	// Dirs, Files and Size are what it holds, More when the count stopped
+	// at its cap.
+	Skipped     string
+	Dirs, Files int
+	More        bool
 }
 
 // Dir is the tree of a directory's files (the caller lists them, ignore
@@ -45,6 +51,11 @@ func Dir(base string, entries []Entry) *Tree {
 		if rel == "" {
 			continue
 		}
+		if e.Skipped != "" {
+			n := dirOf(rel)
+			n.skipped, n.Note, n.Size = true, skipNote(e), e.Size
+			continue
+		}
 		p := dirOf(parentDir(rel))
 		kind := strings.TrimPrefix(path.Ext(rel), ".")
 		if kind == "" {
@@ -55,6 +66,9 @@ func Dir(base string, entries []Entry) *Tree {
 	}
 	var total func(n *Node) (int64, int)
 	total = func(n *Node) (int64, int) {
+		if n.skipped {
+			return 0, 0 // not counted in its parent's: not listed
+		}
 		if n.Kind != "dir" {
 			return n.Size, 1
 		}
@@ -121,7 +135,9 @@ func List(t *Tree, s Settings) string {
 		shown = shown[:s.ShowChildren]
 	}
 	for _, c := range shown {
-		if c.Kind == "dir" {
+		if c.skipped {
+			fmt.Fprintf(&b, "\n%s  %s", c.Seg, c.Note)
+		} else if c.Kind == "dir" {
 			fmt.Fprintf(&b, "\n%s  %s %s", c.Seg, c.Note, humanSize(c.Size))
 		} else {
 			fmt.Fprintf(&b, "\n%s  %s", c.Seg, humanSize(c.Size))

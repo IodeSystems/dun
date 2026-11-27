@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -176,8 +177,8 @@ func withLeanOutline(inner agent.ToolDispatcher, h *Harness, ft *filetools.Tools
 			return llm.TextResult(fmt.Sprintf("ERROR: read: %s is a directory; node names a part of a file. "+
 				"A directory's ids are paths: read one of them", a.Path)), nil
 		case f.dir:
-			tree := outline.Dir(a.Path, dirEntries(f.abs))
-			text = outline.Render(tree, outline.Resolve(layers, f.rel, "dir"))
+			set := dirSettings(layers, f.rel, f.abs)
+			text = outline.Render(outline.Dir(a.Path, dirEntries(f.abs, set)), set)
 		default:
 			tree := outlineTree(a.Path, f, layers)
 			set := outline.Resolve(layers, f.rel, tree.Format)
@@ -210,6 +211,16 @@ func withLeanOutline(inner agent.ToolDispatcher, h *Harness, ft *filetools.Tools
 	}
 }
 
+// dirSettings are the rules for the directory abs. A directory on the skip
+// list, read by its own path, is outlined one level deep.
+func dirSettings(layers []*outline.Rules, rel, abs string) outline.Settings {
+	set := outline.Resolve(layers, rel, "dir")
+	if set.SkipReason(filepath.Base(abs), func(f string) bool { return exists(filepath.Join(abs, f)) }) != "" {
+		set.MaxDepth = 1
+	}
+	return set
+}
+
 // leanList is a plain read of a workspace directory, as ls: one level,
 // the tree's ignore rules and summary (outline.List). ok=false: not that
 // (a file, grep or glob, a path outside the workspace): file_read's.
@@ -229,7 +240,8 @@ func leanList(ft *filetools.Toolset, h *Harness, a outlineArgs) (string, bool) {
 		rel = filepath.ToSlash(r)
 	}
 	layers, note := outlineRules(h.Workspace())
-	out := outline.List(outline.Dir(a.Path, dirEntries(abs)), outline.Resolve(layers, rel, "dir"))
+	set := dirSettings(layers, rel, abs)
+	out := outline.List(outline.Dir(a.Path, dirEntries(abs, set)), set)
 	if note != "" {
 		out += "\n" + note
 	}
@@ -238,18 +250,120 @@ func leanList(ft *filetools.Toolset, h *Harness, a outlineArgs) (string, bool) {
 
 // dirEntries are the files under dir, as git lists them (tracked, and
 // untracked ones .gitignore does not exclude), else a walk that honors
-// .gitignore files; other agents' worktree copies left out.
-func dirEntries(dir string) []outline.Entry {
-	entries, _, ok := gitEntries(dir)
-	if !ok {
-		entries, _, _ = walkEntries(dir, &globRules{}, &globRules{}, &junkJudge{ws: dir, memo: map[string]string{}})
-	}
-	out := make([]outline.Entry, 0, len(entries))
-	for _, e := range entries {
-		if inSkipped(e.rel, workspaceCopies) {
-			continue
+// .gitignore files; other agents' worktree copies left out. A directory
+// below dir on the skip list (set.SkipReason) is one entry: what it holds,
+// counted (the walk stops counting at skipCountMax).
+func dirEntries(dir string, set outline.Settings) []outline.Entry {
+	memo := map[string]string{}
+	reason := func(rel string) string { // rel: a directory below dir, slash
+		if why, ok := memo[rel]; ok {
+			return why
 		}
-		out = append(out, outline.Entry{Rel: e.rel, Size: e.size})
+		abs := filepath.Join(dir, filepath.FromSlash(rel))
+		why := set.SkipReason(filepath.Base(abs), func(f string) bool { return exists(filepath.Join(abs, f)) })
+		memo[rel] = why
+		return why
 	}
+	var out []outline.Entry
+	if entries, _, ok := gitEntries(dir); ok {
+		skipped := map[string]*outline.Entry{}
+		subdirs := map[string]map[string]bool{}
+		for _, e := range entries {
+			if inSkipped(e.rel, workspaceCopies) {
+				continue
+			}
+			top := ""
+			for i := 0; i < len(e.rel); i++ {
+				if e.rel[i] == '/' && reason(e.rel[:i]) != "" {
+					top = e.rel[:i]
+					break
+				}
+			}
+			if top == "" {
+				out = append(out, outline.Entry{Rel: e.rel, Size: e.size})
+				continue
+			}
+			s := skipped[top]
+			if s == nil {
+				s = &outline.Entry{Rel: top, Skipped: reason(top)}
+				skipped[top] = s
+				subdirs[top] = map[string]bool{}
+				out = append(out, outline.Entry{Rel: top}) // its place; filled below
+			}
+			s.Files++
+			s.Size += e.size
+			for d := filepath.ToSlash(filepath.Dir(e.rel)); d != top && d != "."; d = filepath.ToSlash(filepath.Dir(d)) {
+				subdirs[top][d] = true
+			}
+		}
+		for i, e := range out {
+			if s := skipped[e.Rel]; s != nil && e.Size == 0 && e.Skipped == "" {
+				s.Dirs = len(subdirs[e.Rel])
+				out[i] = *s
+			}
+		}
+		return out
+	}
+	ign := &globRules{}
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil // an unreadable corner costs that corner
+		}
+		rel, _ := filepath.Rel(dir, p)
+		rel = filepath.ToSlash(rel)
+		if d.IsDir() {
+			if rel == "." {
+				ign.addFile("", filepath.Join(p, ".gitignore"))
+				return nil
+			}
+			if ign.matches(rel, true) || workspaceCopies[rel] {
+				return filepath.SkipDir
+			}
+			if why := reason(rel); why != "" {
+				e := skipCount(p)
+				e.Rel, e.Skipped = rel, why
+				out = append(out, e)
+				return filepath.SkipDir
+			}
+			ign.addFile(rel, filepath.Join(p, ".gitignore"))
+			return nil
+		}
+		if !d.Type().IsRegular() || ign.matches(rel, false) {
+			return nil
+		}
+		if fi, err := d.Info(); err == nil {
+			out = append(out, outline.Entry{Rel: rel, Size: fi.Size()})
+		}
+		return nil
+	})
 	return out
+}
+
+// skipCountMax bounds the count of a skipped directory: a node_modules can
+// hold a million files.
+const skipCountMax = 10000
+
+// skipCount counts what dir holds, up to skipCountMax entries.
+func skipCount(dir string) outline.Entry {
+	var e outline.Entry
+	n := 0
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || p == dir {
+			return nil
+		}
+		if n++; n > skipCountMax {
+			e.More = true
+			return filepath.SkipAll
+		}
+		if d.IsDir() {
+			e.Dirs++
+			return nil
+		}
+		e.Files++
+		if fi, err := d.Info(); err == nil {
+			e.Size += fi.Size()
+		}
+		return nil
+	})
+	return e
 }

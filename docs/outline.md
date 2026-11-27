@@ -92,6 +92,36 @@ repeated among siblings gets `~2`, `~3`, … from the second on. Ids are stable
 while the named thing keeps its name and its place among same-named
 siblings; an edit elsewhere does not change them.
 
+## Skipped directories
+
+A directory read (ls or tree) does not enter a directory on the skip list;
+it shows as one line with what it holds, counted up to 10,000 entries
+(`+` past that):
+
+```
+node_modules/  skipped (dependencies): 1204 dirs, 18k files, 38M — read it by path to list
+```
+
+Built in: `.git`, `node_modules`, `bower_components`, `vendor`, `.venv`,
+`venv`, `env` (only with a `pyvenv.cfg`), `__pycache__`, `.mypy_cache`,
+`.pytest_cache`, `.tox`, `.nox`, `site-packages`, `*.egg-info`, `target`
+(only beside a `Cargo.toml` or `pom.xml`), `dist`, `build`, `out`, `.next`,
+`.nuxt`, `.cache`, `.gradle`, `.idea`, `.terraform`, `coverage`; and any
+directory holding a `CACHEDIR.TAG`. Names match the base name (a glob is
+allowed). The rules file changes the list per layer:
+`"skipDirs": {"add": ["gen"], "remove": ["dist"]}`.
+
+The list applies below the directory read: `read {path: "node_modules"}`
+lists it, and its outline is one level deep. In a git repo the files are
+git's list (a .gitignored node_modules is not there at all), and a tracked
+skipped directory is counted from that list; outside git the walk honors
+.gitignore files and does not enter a skipped directory beyond the count.
+
+The line budget is breadth first: when the tree is over maxLines, the
+deepest level goes first, so every top-level entry shows before anything
+below it. A level with more than maxChildren entries (400 generated .js) is
+summarized at any depth.
+
 ## Rules file
 
 Built-in defaults, then `$DUN_HOME/read_tree_rules.json`, then the
@@ -132,6 +162,7 @@ and the other layers apply.
 | include | only nodes of these kinds (and their ancestors) |
 | exclude | not nodes of these kinds (nor what is under them) |
 | format (glob only) | parse matching files as this format |
+| skipDirs (top level, not per format) | `{"add": [...], "remove": [...]}` on the skip list |
 
 A glob without a `/` matches the base name; `*` is within a segment, `**`
 across, `?` one character. Paths are relative to the workspace.

@@ -247,14 +247,14 @@ func TestBadInputFallsBack(t *testing.T) {
 func TestDir(t *testing.T) {
 	var es []Entry
 	for i := range 34 {
-		es = append(es, Entry{fmt.Sprintf("internal/pkg/f%02d.go", i), 100})
+		es = append(es, Entry{Rel: fmt.Sprintf("internal/pkg/f%02d.go", i), Size: 100})
 	}
-	es = append(es, Entry{"README.md", 50}, Entry{"cmd/dun/main.go", 10}, Entry{"docs/a.md", 5}, Entry{"docs/b.txt", 5})
+	es = append(es, Entry{Rel: "README.md", Size: 50}, Entry{Rel: "cmd/dun/main.go", Size: 10}, Entry{Rel: "docs/a.md", Size: 5}, Entry{Rel: "docs/b.txt", Size: 5})
 	tr := Dir(".", es)
 	got := Render(tr, Resolve([]*Rules{&Builtin}, ".", "dir"))
 	for _, want := range []string{
 		"./: directory, 38 files, 3.4K",
-		"\ncmd/dun/main.go  10B",          // a chain of one child is one line
+		"\ncmd/dun/main.go  10B",         // a chain of one child is one line
 		"\ninternal/pkg/  3.3K 34 files", // internal/ has one child
 		"\n  internal/pkg/f00.go  100B",
 		"\n  … 14 more: 14 go",
@@ -273,12 +273,52 @@ func TestDir(t *testing.T) {
 func TestList(t *testing.T) {
 	var es []Entry
 	for i := range 32 {
-		es = append(es, Entry{fmt.Sprintf("f%02d.go", i), 10})
+		es = append(es, Entry{Rel: fmt.Sprintf("f%02d.go", i), Size: 10})
 	}
-	es = append(es, Entry{"sub/a.go", 5}, Entry{"sub/deep/b.go", 5}, Entry{"z/c.md", 1})
+	es = append(es, Entry{Rel: "sub/a.go", Size: 5}, Entry{Rel: "sub/deep/b.go", Size: 5}, Entry{Rel: "z/c.md", Size: 1})
 	got := List(Dir("pkg", es), Resolve([]*Rules{&Builtin}, "pkg", "dir"))
 	want := "pkg/: 2 dirs, 32 files (35 files under it, 331B)\nsub/  2 files 10B\nz/  1 file 1B\n"
 	if !strings.HasPrefix(got, want) || !strings.HasSuffix(got, "\nf17.go  10B\n… 14 more: 0 dirs, 14 files") {
 		t.Errorf("list:\n%s", got)
+	}
+}
+
+// The budget is breadth first: every top-level entry shows before any
+// deeper level, and a level of many alike files is summarized at any depth.
+func TestDirBudgetBreadthFirst(t *testing.T) {
+	var es []Entry
+	for i := range 25 {
+		for j := range 12 {
+			es = append(es, Entry{Rel: fmt.Sprintf("d%02d/s%02d/f.go", i, j), Size: 1})
+		}
+	}
+	for i := range 400 {
+		es = append(es, Entry{Rel: fmt.Sprintf("web/dist2/gen/m%03d.js", i), Size: 1})
+	}
+	got := Render(Dir(".", es), Resolve([]*Rules{&Builtin}, ".", "dir"))
+	lines := strings.Split(got, "\n")
+	if len(lines) > 201 || !strings.Contains(got, "\nd24/") || !strings.Contains(got, "\nweb/dist2/gen/") {
+		t.Fatalf("%d lines:\n%s", len(lines), got)
+	}
+	if !strings.Contains(got, "levels (line budget 200)") || strings.Contains(got, "/f.go") {
+		t.Errorf("deeper levels not dropped first:\n%s", got)
+	}
+	// 400 .js at depth 3 when shown: summarized.
+	got = Render(Dir("web", es[300:]), Resolve([]*Rules{&Builtin}, "web", "dir"))
+	if !strings.Contains(got, "… 380 more: 380 js") {
+		t.Errorf("deep summary:\n%s", got)
+	}
+}
+
+func TestSkipReason(t *testing.T) {
+	s := Resolve([]*Rules{&Builtin}, ".", "dir")
+	none := func(string) bool { return false }
+	for name, want := range map[string]string{"node_modules": "dependencies", "x.egg-info": "generated", "env": "", "target": "", "src": ""} {
+		if got := s.SkipReason(name, none); got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+	if got := s.SkipReason("target", func(f string) bool { return f == "../Cargo.toml" }); got != "build output" {
+		t.Errorf("target beside Cargo.toml: %q", got)
 	}
 }

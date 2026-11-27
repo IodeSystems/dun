@@ -29,7 +29,8 @@ type Node struct {
 
 	Children []*Node
 
-	quiet bool // the kind is in Seg already (func X, ## Title): not printed again
+	quiet   bool // the kind is in Seg already (func X, ## Title): not printed again
+	skipped bool // a directory not entered: its line is its note
 }
 
 // Tree is a parsed file (or directory).

@@ -117,3 +117,43 @@ func TestLean_OutlineRulesNotWritten(t *testing.T) {
 		t.Errorf("read def lacks outline/node: %s", defs)
 	}
 }
+
+// A task container: no git, no .gitignore. node_modules is one line;
+// read by its own path, it lists.
+func TestLean_DirSkipList(t *testing.T) {
+	h, ws := leanHarness(t)
+	put := func(f string) {
+		_ = os.MkdirAll(filepath.Join(ws, filepath.Dir(f)), 0o755)
+		_ = os.WriteFile(filepath.Join(ws, f), []byte("xx\n"), 0o644)
+	}
+	put("src/app.js")
+	for i := range 30 {
+		put(fmt.Sprintf("node_modules/pkg%d/index.js", i))
+	}
+	put("node_modules/pkg0/lib/deep/x.js")
+	put("env/lib.py") // env without pyvenv.cfg is not a virtualenv
+	put("cachey/CACHEDIR.TAG")
+	want := "node_modules/  skipped (dependencies): 32 dirs, 31 files, 93B — read it by path to list"
+	for _, outline := range []bool{true, false} {
+		out := fileCall(t, h, "read", map[string]any{"path": ".", "outline": outline})
+		if !strings.Contains(out, "\n"+want) || strings.Contains(out, "index.js") || !strings.Contains(out, "\nenv/") ||
+			!strings.Contains(out, "\ncachey/  skipped (cache)") {
+			t.Errorf("outline %v:\n%s", outline, out)
+		}
+	}
+	out := fileCall(t, h, "read", map[string]any{"path": "node_modules"})
+	if !strings.HasPrefix(out, "node_modules/: 30 dirs, 0 files") || !strings.Contains(out, "\npkg0/  2 files 6B") {
+		t.Errorf("ls node_modules:\n%s", out)
+	}
+	out = fileCall(t, h, "read", map[string]any{"path": "node_modules", "outline": true})
+	if !strings.Contains(out, "\nnode_modules/pkg0/  6B 2 files (+2)") || strings.Contains(out, "\n  ") {
+		t.Errorf("outline node_modules, one level:\n%s", out)
+	}
+	// The rules file's skipDirs: remove node_modules, add src.
+	_ = os.MkdirAll(filepath.Join(ws, ".dun"), 0o755)
+	_ = os.WriteFile(filepath.Join(ws, ".dun", rulesFile), []byte(`{"skipDirs": {"add": ["src"], "remove": ["node_modules"]}}`), 0o644)
+	out = fileCall(t, h, "read", map[string]any{"path": "./"})
+	if !strings.Contains(out, "\nsrc/  skipped (rules): 0 dirs, 1 files") || !strings.Contains(out, "\nnode_modules/  31 files") {
+		t.Errorf("skipDirs override:\n%s", out)
+	}
+}

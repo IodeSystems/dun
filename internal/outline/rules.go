@@ -47,6 +47,9 @@ type Rules struct {
 	Default Rule            `json:"default"`
 	Formats map[string]Rule `json:"formats,omitempty"`
 	Globs   []GlobRule      `json:"globs,omitempty"`
+	// SkipDirs: directories a directory read shows as one line, not
+	// entered (docs/outline.md "Skipped directories").
+	SkipDirs *SkipRule `json:"skipDirs,omitempty"`
 }
 
 // Settings are the resolved values Render uses.
@@ -56,6 +59,7 @@ type Settings struct {
 	CollapseMax               int
 	MaxDepth, MaxLines        int
 	Include, Exclude          []string
+	SkipDirs                  []string // names or base-name globs
 }
 
 func ip(n int) *int   { return &n }
@@ -63,6 +67,7 @@ func bp(b bool) *bool { return &b }
 
 // Builtin are the pretuned defaults (docs/outline.md "Defaults").
 var Builtin = Rules{
+	SkipDirs: &SkipRule{Add: skipBuiltin},
 	Default: Rule{MaxChildren: ip(30), ShowChildren: ip(20), CollapseSingle: bp(true), CollapseMax: ip(4),
 		MaxDepth: ip(4), MaxLines: ip(200)},
 	Formats: map[string]Rule{
@@ -145,6 +150,7 @@ func Resolve(layers []*Rules, rel, format string) Settings {
 			}
 		}
 	}
+	s.SkipDirs = skipList(layers)
 	s.ShowChildren = max(1, min(s.ShowChildren, s.MaxChildren))
 	s.MaxDepth, s.MaxLines, s.CollapseMax = max(1, s.MaxDepth), max(10, s.MaxLines), max(1, s.CollapseMax)
 	return s
