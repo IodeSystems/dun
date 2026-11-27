@@ -108,6 +108,17 @@ func (c *toolCur) frameLocked(match func(*toolFrame) bool) *toolFrame {
 	return nil
 }
 
+// appendShown adds text to call id's shown result, when a reporter gave
+// one: what a wrapper adds after the call (a lean plan notice) is in the
+// tool_result event too, as the model got it.
+func (c *toolCur) appendShown(id, text string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if f := c.frameLocked(func(f *toolFrame) bool { return f.id == id }); f != nil && f.has {
+		f.reported += text
+	}
+}
+
 // report records the shown result of a call of tool: the reporter knows
 // the tool, not the call.
 func (c *toolCur) report(tool, result string) {

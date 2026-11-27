@@ -16,14 +16,18 @@ import (
 )
 
 // leanHarness is a lean root with a persistent shell and a session file.
-func leanHarness(t *testing.T) (*Harness, string) {
+func leanHarness(t *testing.T, opts ...func(*Config)) (*Harness, string) {
 	t.Helper()
 	t.Setenv("DUN_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 	ws := t.TempDir()
 	sess := filepath.Join(t.TempDir(), "lean-"+strings.ReplaceAll(t.Name(), "/", "_")+".jsonl")
-	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: sess, Client: &scriptRunner{},
-		Exec: &HostShell{Dir: ws}, NonInteractive: true, Lean: true})
+	cfg := Config{Workspace: ws, SessionFile: sess, Client: &scriptRunner{},
+		Exec: &HostShell{Dir: ws}, NonInteractive: true, Lean: true}
+	for _, o := range opts {
+		o(&cfg)
+	}
+	h, err := Start(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

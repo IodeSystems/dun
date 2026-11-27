@@ -198,6 +198,7 @@ func withLeanWatch(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher 
 		if err == nil && h.parent == nil {
 			if note := h.leanPlanCheck(); note != "" {
 				out.Text += "\n\n" + note
+				h.toolCur.appendShown(tc.ID, "\n\n"+note) // the tool_result event shows it too
 			}
 		}
 		return out, err
