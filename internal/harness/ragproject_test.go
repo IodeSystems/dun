@@ -280,6 +280,48 @@ func TestRegisterProject_NotAGitRepo(t *testing.T) {
 	}
 }
 
+// The /rag-on entry point decides whether registration is attempted at all:
+// a non-docs server, a raglit without keys, and a keyed raglit with no login
+// each return before the daemon is ever asked.
+func TestRegisterDocsServer_Gating(t *testing.T) {
+	_, docs := fakeRaglit(t)
+	h := testHarness(t)
+	h.specs = []mcpserver.Server{
+		docs,
+		mcpserver.Server{ID: mcpserver.ServerCode, Command: "poly-lsp"},
+	}
+
+	calls := 0
+	orig := raglitRegister
+	raglitRegister = func(ctx context.Context, c *raglit.Client, projectID, label string) (raglit.Registration, error) {
+		calls++
+		return raglit.Registration{ProjectID: projectID, Namespace: "ns-1234"}, nil
+	}
+	t.Cleanup(func() { raglitRegister = orig })
+
+	// Not the docs server: nothing to say, and no registration is attempted.
+	if got := h.RegisterDocsServer(context.Background(), mcpserver.ServerCode); got != "" {
+		t.Errorf("non-docs server: %q, want empty", got)
+	}
+
+	// A raglit without keys is left as it was.
+	oldHas := raglitHasKeys
+	raglitHasKeys = func(string) bool { return false }
+	if got := h.RegisterDocsServer(context.Background(), mcpserver.ServerDocs); got != "" {
+		t.Errorf("not keyed: %q, want empty", got)
+	}
+	raglitHasKeys = oldHas
+
+	// A keyed raglit with no login tells the caller to log in.
+	if got := h.RegisterDocsServer(context.Background(), mcpserver.ServerDocs); got != "  "+errRaglitLogin.Error() {
+		t.Errorf("no login: %q, want %q", got, "  "+errRaglitLogin.Error())
+	}
+
+	if calls != 0 {
+		t.Errorf("register calls = %d, want 0 (gating must not reach the daemon)", calls)
+	}
+}
+
 func TestRaglitSavings_NotRegistered(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	ws := t.TempDir()
