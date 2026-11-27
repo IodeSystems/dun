@@ -2485,16 +2485,20 @@ model switch or a crash dropped it with no trace.
     puts it in a temp dir of its own. A call to one of dun's own tool names
     (exec, file_edit) is refused.
   - Exit codes of the commands: 0 done, 1 refused or failed, 2 usage.
-- **The plan file is in the repo** (`.dun/plans/<session>.md`, the spec's
-  path): the one exception to "dun writes nothing into the repos it works
-  on" (README), in lean mode only.
+- **The plan file is in DUN_HOME, not the repo** (Carl, 2026-11-27; first
+  `.dun/plans/<session>.md`, the spec's path): `<session>.plan/` beside the
+  session file holds plan.md (`$DUN_PLAN`), preamble.md and the reports;
+  the store stays `<session>.plan.json` beside it, where the default mode
+  keeps it. Under --docker the plan dir is mounted read-write at its own
+  path (the isolation tmp is read-only). No migration: lean was not
+  released.
 - **Control socket protocol** for later clients (mcpx, Carl 2026-11-27):
   generic envelope, namespaced methods, internal/ctl imports nothing of
   dun's (docs/lean.md "Control socket").
 - **A step's report back** (Carl, 2026-11-27): `--report` on `dun plan add`
   (the step's `report:`), `Report back:` ending the child's brief (a default
   when the step names none), the child's whole final message saved to
-  `.dun/plans/<session>/<N>.report.md` and named by the step's `result:`, a
+  `<session>.plan/<N>.report.md` and named by the step's `result:`, a
   short form plus the path in the parent's notice. report and result are
   taskgraph's Node.Report/Node.Result (agentkit v0.44.2). A later run on the same step overwrites the
   report. The parent still closes the step.

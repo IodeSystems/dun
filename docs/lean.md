@@ -41,10 +41,12 @@ skill. A call to one of dun's own names (`exec`, `file_edit`) is refused.
 
 ## Plan file
 
-`.dun/plans/<session>.md` in the workspace (`$DUN_SESSION.md` in the
-prompt), written at session start with a header comment that states the
-format; the first message of the person becomes `# Plan: <goal>`. This is the
-one thing dun writes into a repo, and only in lean mode.
+`<session>.plan/plan.md` beside the session file in `$DUN_HOME` (Carl,
+2026-11-27: dun writes nothing into the repos it works on), `$DUN_PLAN` in
+bash's environment and in the prompt; read and write take `$DUN_PLAN` as a
+path too. Written at session start with a header comment that states the
+format; the first message of the person becomes `# Plan: <goal>`. The dir
+also holds the preamble and the children's reports.
 
 The file is the view and the edit surface, not the store (agreed with
 agentkit): the session's `<session>.plan.json` (`internal/harness/plan.go`)
@@ -70,7 +72,7 @@ child's report on it must contain), result (where the received report is). Only 
 [<box>] <title>` starts a step; another `##` line (`## Notes`) is body.
 Free Markdown between `# Plan: <goal>` and the first step is the preamble
 (Carl, 2026-11-27): not a step and not a problem; dun keeps it in
-`.dun/plans/<session>/preamble.md` (the store has no place for it) and
+`<session>.plan/preamble.md` (the store has no place for it) and
 writes it back after the goal line.
 
 Validation (`internal/leanplan`), every problem at once with its line and the
@@ -143,10 +145,11 @@ close; the root's is role `parent` (plan and agent operations), a child's is
 `session` is not the token's is refused, as is an unknown or missing token.
 
 bash's environment (`withExecEnv`): `DUN_SESSION`, `DUN_SESSION_ID`,
-`DUN_CTL=<socket>`, `DUN_SESSION_TOKEN=<token>`; on the host `PATH` begins
+`DUN_CTL=<socket>`, `DUN_SESSION_TOKEN=<token>`, `DUN_PLAN=<plan file>`; on the host `PATH` begins
 with `<isoTmp>/bin`, which links `dun` to the running binary. Under
 `--docker` the binary (static) is mounted read-only as `/usr/local/bin/dun`
-and the jobs dir read-write; the isolation tmp is already mounted (read-only
+and the jobs dir and the plan dir read-write at their own paths (bash in
+the container edits `$DUN_PLAN`); the isolation tmp is already mounted (read-only
 is enough to connect), and the container runs as the host's uid:gid, so the
 0600 socket is reachable (`TestLean_CLIThroughBash_Docker`).
 
@@ -179,7 +182,7 @@ while it works (cleared by stop, close or drop).
 step's report>`, or by default "what you changed (files), how you checked
 done when (the command and its result), what is left or uncertain". The
 child's whole final message is its report: dun saves it to
-`.dun/plans/<session>/<N>.report.md`, sets the step's `result:` to that path,
+`<session>.plan/<N>.report.md`, sets the step's `result:` to that (absolute) path,
 and the parent gets `step N: child K done after …: <the first 6 lines, at most
 600 characters>`, `The whole report: <path>`, the step's done when and how to
 close it. The parent checks and closes the step; dun never closes a step
@@ -257,7 +260,7 @@ workspace`. The lean root keeps the rules as configured.
 Lean replaces the whole default prompt (lean.go `leanSystemWork`), adding
 only the bash start-dir rule, the clipped-output line naming read, the
 non-interactive line, `SystemNote` (`dun -p`'s answer delimiter) and the
-rules block. 1231 bytes for a non-interactive root at `/app` with no rules
+rules block. 1223 bytes for a non-interactive root at `/app` with no rules
 (the default prompt of the same config: 2024; tool definitions about 3830
 bytes against 13055, with no tool servers on either side). It and write's
 description say that output is capped per reply, so a large file is a

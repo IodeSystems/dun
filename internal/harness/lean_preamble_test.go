@@ -2,7 +2,6 @@ package harness
 
 import (
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,8 +11,8 @@ import (
 // A hand-written preamble (text between "# Plan:" and the first step) is
 // kept: dun plan's next write of the file writes it back.
 func TestLean_PlanPreamble(t *testing.T) {
-	h, ws := leanHarness(t)
-	rel, _ := filepath.Rel(ws, h.leanPlanPath())
+	h, _ := leanHarness(t)
+	rel := h.leanPlanPath()
 	text := leanplan.Header + "# Plan: fix it\n\nContext: the cache races.\n\n## 1 [ ] repro\ndone when: the race shows\n"
 	if out := fileCall(t, h, "write", map[string]any{"path": rel, "content": text}); strings.HasPrefix(out, "ERROR") {
 		t.Fatalf("write with a preamble: %s", out)

@@ -12,31 +12,42 @@ import (
 	"github.com/iodesystems/dun/internal/leanplan"
 )
 
-// The lean plan file, .dun/plans/<session>.md in the workspace (docs/lean.md
-// "Plan file"): the view and edit surface of the session's plan. The store is
-// <session>.plan.json (plan.go), which stays authoritative (agreed with
-// agentkit): a text is parsed, validated against the stored graph and merged
-// into it by id (leanplan.Check); dun plan changes the store and writes the
-// file. A change made around write and dun plan (bash) is checked after the
-// call that made it and as each turn begins; one that does not validate is
-// put back from the store, with a notice (leanPlanCheck). The root's.
+// The lean plan file, <session>.plan/plan.md beside the session file in
+// DUN_HOME ($DUN_PLAN in bash; docs/lean.md "Plan file"): dun writes nothing
+// into the workspace. The view and edit surface of the session's plan. The
+// store is <session>.plan.json (plan.go), which stays authoritative (agreed
+// with agentkit): a text is parsed, validated against the stored graph and
+// merged into it by id (leanplan.Check); dun plan changes the store and
+// writes the file. A change made around write and dun plan (bash) is checked
+// after the call that made it and as each turn begins; one that does not
+// validate is put back from the store, with a notice (leanPlanCheck). The
+// root's.
 
-// leanPlanPath is the plan file's path.
-func (h *Harness) leanPlanPath() string {
+// leanPlanDir holds the root's plan file, its preamble and the children's
+// reports: <session>.plan/ beside the session file (an in-memory session's
+// under the temp dir). Mounted read-write at its own path under --docker.
+func (h *Harness) leanPlanDir() string {
 	r := h.leanRoot()
+	if f := r.cfg.SessionFile; f != "" {
+		return strings.TrimSuffix(f, ".jsonl") + ".plan"
+	}
 	id := r.SessionID()
 	if id == "" {
 		id = "session"
 	}
-	return filepath.Join(r.Workspace(), ".dun", "plans", id+".md")
+	return filepath.Join(os.TempDir(), "dun-plans", id)
 }
 
+// leanPlanPath is the plan file's path.
+func (h *Harness) leanPlanPath() string { return filepath.Join(h.leanPlanDir(), "plan.md") }
+
 // leanPreamblePath keeps the plan file's preamble (free text between "#
-// Plan:" and the first step), which the store has no place for:
-// .dun/plans/<session>/preamble.md.
-func (h *Harness) leanPreamblePath() string {
-	p := h.leanPlanPath()
-	return filepath.Join(strings.TrimSuffix(p, ".md"), "preamble.md")
+// Plan:" and the first step), which the store has no place for.
+func (h *Harness) leanPreamblePath() string { return filepath.Join(h.leanPlanDir(), "preamble.md") }
+
+// leanReportPath is where a child's report on step is saved.
+func (h *Harness) leanReportPath(step string) string {
+	return filepath.Join(h.leanPlanDir(), step+".report.md")
 }
 
 // leanSetPreamble keeps pre as the plan's preamble ("" removes it). Caller

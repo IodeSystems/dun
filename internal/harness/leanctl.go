@@ -121,13 +121,14 @@ func (h *Harness) ctlPaths() []string {
 	return out
 }
 
-// leanEnv is the lean part of bash's environment: the session, the socket
-// and this harness's token.
+// leanEnv is the lean part of bash's environment: the session, the socket,
+// this harness's token and the plan file.
 func (h *Harness) leanEnv() []string {
 	if !h.cfg.Lean || h.lean.token == "" {
 		return nil
 	}
-	return []string{"DUN_SESSION=" + h.SessionID(), "DUN_CTL=" + h.lean.sock, "DUN_SESSION_TOKEN=" + h.lean.token}
+	return []string{"DUN_SESSION=" + h.SessionID(), "DUN_CTL=" + h.lean.sock, "DUN_SESSION_TOKEN=" + h.lean.token,
+		"DUN_PLAN=" + h.leanPlanPath()}
 }
 
 // leanBinary is the dun binary bash runs (`dun plan …`): this one. A test

@@ -173,6 +173,11 @@ func (h *Harness) sessionReadDirs() []string {
 	} else {
 		add(h.bgLogDir()) // saveBoth's path then: no isolation tmp
 	}
+	if h.cfg.Lean { // the plan file and the children's reports (leanplanfile.go)
+		d := h.leanPlanDir()
+		_ = os.MkdirAll(d, 0o755)
+		add(d)
+	}
 	over := h.overflowDir()
 	_ = os.MkdirAll(over, 0o700) // mcpshell makes it later; a root must exist
 	add(over)

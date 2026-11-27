@@ -807,6 +807,9 @@ type DockerExec struct {
 	// lean mode's jobs dir, mounted read-write at its own path (its .in
 	// FIFOs take input). "" mounts nothing.
 	LeanBin, JobsDir string
+	// PlanDir is lean mode's plan dir ($DUN_PLAN's, in DUN_HOME), mounted
+	// read-write at its own path, so bash in here edits the plan file.
+	PlanDir string
 }
 
 // runArgs builds the `docker run` argv for one command in a container called
@@ -839,6 +842,9 @@ func (d DockerExec) runArgs(name, command string) []string {
 	}
 	if d.JobsDir != "" {
 		args = append(args, "-v", d.JobsDir+":"+d.JobsDir)
+	}
+	if d.PlanDir != "" {
+		args = append(args, "-v", d.PlanDir+":"+d.PlanDir)
 	}
 	for _, kv := range d.Env {
 		args = append(args, "-e", kv)

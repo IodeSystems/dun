@@ -199,6 +199,8 @@ func (h *Harness) withExecEnv(e ExecBackend) ExecBackend {
 		if lean != nil {
 			b.LeanBin, _ = leanBinary()
 			b.JobsDir = h.leanJobsDir()
+			b.PlanDir = h.leanPlanDir()
+			_ = os.MkdirAll(b.PlanDir, 0o755) // a missing volume source is made by the daemon, as root
 		}
 		return b
 	}

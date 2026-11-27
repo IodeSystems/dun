@@ -1,7 +1,6 @@
 package harness
 
 import (
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -12,10 +11,10 @@ import (
 func TestLean_ToolResultHasPlanNotice(t *testing.T) {
 	var mu sync.Mutex
 	var ends []ToolEnd
-	h, ws := leanHarness(t, func(c *Config) {
+	h, _ := leanHarness(t, func(c *Config) {
 		c.OnToolEnd = func(e ToolEnd) { mu.Lock(); ends = append(ends, e); mu.Unlock() }
 	})
-	rel, _ := filepath.Rel(ws, h.leanPlanPath())
+	rel := h.leanPlanPath()
 	out := fileCall(t, h, "bash", map[string]any{"command": "printf '\\n## 1 [?] bad\\n' >> " + rel})
 	if !strings.Contains(out, "so it was put back") {
 		t.Fatalf("no notice: %s", out)

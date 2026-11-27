@@ -3,7 +3,6 @@ package harness
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -176,25 +175,24 @@ func (s *subAgent) setReply(r string) {
 }
 
 // leanSaveReport writes the child's whole report to
-// .dun/plans/<session>/<step>.report.md and sets the step's result: to it;
-// the path as the plan writes it, "" when there is nothing to save.
+// the plan dir's <step>.report.md and sets the step's result: to it (an
+// absolute path); "" when there is nothing to save.
 func (s *subAgent) leanSaveReport(step, report string) string {
 	if report == "" {
 		return ""
 	}
 	root := s.parent.leanRoot()
-	rel := filepath.Join(".dun", "plans", strings.TrimSuffix(filepath.Base(root.leanPlanPath()), ".md"), step+".report.md")
-	abs := filepath.Join(root.Workspace(), rel)
+	abs := root.leanReportPath(step)
 	if writePlanFile(abs, report+"\n") != nil {
 		return ""
 	}
 	_ = root.leanPlanEdit(func(p *taskgraph.Graph) error {
 		if n := p.Get(step); n != nil {
-			n.Result = rel
+			n.Result = abs
 		}
 		return nil
 	})
-	return rel
+	return abs
 }
 
 // shortReport is the report's first lines, capped.
