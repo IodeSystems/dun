@@ -338,7 +338,16 @@ func TestUpgradeKeepsUndeliveredQueuedMessages(t *testing.T) {
 	_ = svc.Send(alice, busy, proto.NewCommand("", &proto.User{Content: "finish"}))
 	sp2 := &fakeSpawner{fail: errors.New("no engine")}
 	restartInto(t, svc, dir, sp2)
-	time.Sleep(50 * time.Millisecond) // resumeFlagged ran, and failed
+	// resumeFlagged's deliverQueued for idle calls Spawn (which records its
+	// args even when it fails); that is the observable that it has run.
+	waitFor(t, func() bool {
+		for _, args := range sp2.spawnArgs() {
+			if i := slices.Index(args, "--resume"); i >= 0 && args[i+1] == idle {
+				return true
+			}
+		}
+		return false
+	})
 	recs, _ := (&Service{dir: dir}).loadRegistry()
 	for _, r := range recs {
 		if r.ID == idle && !slices.Equal(r.Queued, []string{"one", "two"}) {
