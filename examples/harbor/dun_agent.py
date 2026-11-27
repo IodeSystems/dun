@@ -111,11 +111,21 @@ class Dun(BaseInstalledAgent):
         # (default 25), or K failed tool results in a row (default 4); and when
         # it makes the model update a plan no node of which moved in S rounds
         # (default 30). 0 is off.
+        # DUN_CONTEXT_TOKENS / DUN_MAX_OUTPUT_TOKENS: the model's window and
+        # output cap, when the server does not state them (dun/window.go).
         # DUN_HOST_TOOLS=exec moves exec into the shell's eval as Host.exec
-        # (dun/hostfuncs.go); it needs an mcpshell after v0.16.0 in the bin dir.
-        for var in ("DUN_PLAN_NUDGE_ROUNDS", "DUN_PLAN_NUDGE_FAILS", "DUN_PLAN_STALL_ROUNDS", "DUN_HOST_TOOLS"):
+        # (dun/hostfuncs.go); it needs mcpshell v0.17.0 or later in the bin dir.
+        for var in ("DUN_PLAN_NUDGE_ROUNDS", "DUN_PLAN_NUDGE_FAILS", "DUN_PLAN_STALL_ROUNDS",
+                    "DUN_CONTEXT_TOKENS", "DUN_MAX_OUTPUT_TOKENS", "DUN_HOST_TOOLS"):
             if os.environ.get(var):
                 env[var] = os.environ[var]
+        # DUN_SHELL_COMMANDS=<file name in the bin dir> (make bin copies
+        # commands.json): mcpshell's declared commands, with DUN_HOST_TOOLS.
+        if os.environ.get("DUN_SHELL_COMMANDS"):
+            name = Path(os.environ["DUN_SHELL_COMMANDS"]).name
+            if not (BIN / name).is_file():
+                raise RuntimeError(f"DUN_SHELL_COMMANDS: {BIN / name} missing: run make -C examples/harbor bin")
+            env["DUN_SHELL_COMMANDS"] = f"{REMOTE}/{name}"
         event = json.dumps({"type": "user", "content": instruction})
         await self.exec_as_agent(
             environment,
