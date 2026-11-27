@@ -87,6 +87,9 @@ type DunConfig struct {
 	// SideCalls is the tier (or "session") of each automatic side call, by
 	// kind; a kind not here has DefaultSideCalls'.
 	SideCalls map[string]string `json:"side_calls,omitempty"`
+	// Nudges is each nudge's on and knob values, by the registry's name
+	// (harness/nudges.go, docs/nudges.md). A flag or env var wins over it.
+	Nudges map[string]NudgeSetting `json:"nudges,omitempty"`
 }
 
 // Facet is one model role: the saved provider (ProviderConfig.Name) that

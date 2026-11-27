@@ -1,0 +1,470 @@
+package harness
+
+import (
+	"os"
+	"slices"
+	"sort"
+	"strconv"
+	"time"
+
+	"github.com/iodesystems/dun/internal/dunconfig"
+)
+
+// nudges.go — the registry of every cue dun injects into a conversation
+// (docs/nudges.md, USER 2026-11-27). One table: each nudge's stable name,
+// what it says and when, its knobs and whether it may be turned off. The
+// text stays next to its trigger; this file is the index and the config.
+//
+// Two kinds of entry:
+//   - a cue (Fixed false): advice dun adds on a signal. It has an on/off
+//     and knobs, set by config.json's "nudges" (dunconfig.NudgeSetting), and
+//     the flags and env vars that predate the registry.
+//   - a notice (Fixed true): a fact the model needs to go on (a job ended,
+//     the tool set changed, a fold dropped what was running). Listed so the
+//     table is complete; always on, no knobs here.
+//
+// Precedence, the highest that says something wins:
+//
+//	on:    a fixed notice > the lean preset > a flag > an env var > the file > the default
+//	knobs: a flag (or /context config) > an env var > the file > the default
+//
+// A knob marked ZeroOff turns its nudge off at 0, from any source but the
+// default: --plan-nudge-rounds 0, DUN_PLAN_NUDGE_ROUNDS=0, "rounds": 0.
+// A positive value from a flag or env var turns it on, over the file's
+// "on": false.
+//
+// Each cue's state is resolved at the call (nudgeAt), not once at Start: an
+// env var is read where it was read before the registry, so nothing that
+// set one mid-session (a test) sees a change.
+
+// The sources of a value, as dun nudges prints them.
+const (
+	NudgeSrcDefault = "default"
+	NudgeSrcFile    = "file"
+	NudgeSrcEnv     = "env"
+	NudgeSrcFlag    = "flag"
+	NudgeSrcContext = "context" // /context config, per model (window.go)
+	NudgeSrcLean    = "lean"    // the lean preset (leanNudges)
+	NudgeSrcFixed   = "fixed"   // a notice: always on
+)
+
+// NudgeKnob is one setting of a nudge.
+type NudgeKnob struct {
+	Name    string
+	Unit    string // rounds, chars, tokens, calls, ms, percent, bool
+	Default int
+	Desc    string
+	// Env is the env var that sets it ("" none); ParseEnv reads its value
+	// (nil: a whole number ≥ 0), false when the value is ignored.
+	Env      string
+	ParseEnv func(string) (int, bool)
+	// Flag is the value a flag (or /context config) set on cfg, and its
+	// source; "" when not set.
+	Flag    func(cfg *Config) (int, string)
+	ZeroOff bool // 0 turns the nudge off
+}
+
+// NudgeDef is one nudge.
+type NudgeDef struct {
+	Name    string
+	Desc    string // what the model is told
+	Trigger string // when
+	Where   string // the file that holds its text and trigger
+	Fixed   bool   // a notice: always on
+	Off     bool   // off by default
+	OnEnv   string // an env var that turns it on at "1", off at any other value
+	Knobs   []NudgeKnob
+}
+
+// The registry's names, for the call sites.
+const (
+	nudgePlanRounds   = "plan-rounds"
+	nudgePlanFails    = "plan-fails"
+	nudgePlanStall    = "plan-stall"
+	nudgePlanLine     = "plan-line"
+	nudgeAsksLine     = "asks-line"
+	nudgeRecapRepeat  = "recap-repeat"
+	nudgeRecapLarge   = "recap-large"
+	nudgeRecapWindow  = "recap-window"
+	nudgeWholeRead    = "whole-read"
+	nudgeTurnLimit    = "turn-limit-warn"
+	nudgeBudget       = "budget-notice"
+	nudgeSettle       = "settle"
+	nudgeMidTurn      = "mid-turn-reply"
+	nudgeLoopGuard    = "loop-guard"
+	nudgeCd           = "cd-nudge"
+	nudgeEffortStepUp = "effort-step-up"
+	NudgeMemoryTrig   = "memory-trigger"
+	nudgeFoldRestore  = "fold-restore"
+	nudgeClearKept    = "clear-kept"
+	nudgeToolSetDelta = "tool-set-delta"
+	nudgeSkills       = "skills-changed"
+	nudgeIndexFail    = "index-failure"
+)
+
+// envCount is ParseEnv for a whole number ≥ 0.
+func envCount(s string) (int, bool) {
+	n, err := strconv.Atoi(s)
+	return n, err == nil && n >= 0
+}
+
+// envMs is ParseEnv for a duration (DUN_SETTLE_DELAY=2m), in ms.
+func envMs(s string) (int, bool) {
+	d, err := time.ParseDuration(s)
+	return int(d / time.Millisecond), err == nil && d >= 0
+}
+
+// flagInt is a Flag for a Config field where 0 is unset and a negative
+// value is "given as 0" (cmd/dun intFlagOff).
+func flagInt(v int) (int, string) {
+	switch {
+	case v < 0:
+		return 0, NudgeSrcFlag
+	case v > 0:
+		return v, NudgeSrcFlag
+	}
+	return 0, ""
+}
+
+// Nudges is the registry, in the order dun nudges prints it.
+var Nudges = []NudgeDef{
+	{Name: nudgePlanRounds, Where: "plannudge.go",
+		Desc:    "[plan] this task has run N rounds with no plan; forces a plan call",
+		Trigger: "a turn reaches rounds, the plan has no open node (main agent, once a turn)",
+		Knobs: []NudgeKnob{{Name: "rounds", Unit: "rounds", Default: defaultPlanNudgeRounds, ZeroOff: true,
+			Env: "DUN_PLAN_NUDGE_ROUNDS", Flag: func(c *Config) (int, string) { return flagInt(c.PlanNudgeRounds) },
+			Desc: "rounds in the turn (--plan-nudge-rounds)"}}},
+	{Name: nudgePlanFails, Where: "plannudge.go",
+		Desc:    "[plan] N failed runs in a row and no plan; forces a plan call",
+		Trigger: "the last fails tool results failed, the plan has no open node (main agent, once a turn)",
+		Knobs: []NudgeKnob{{Name: "fails", Unit: "results", Default: defaultPlanNudgeFails, ZeroOff: true,
+			Env: "DUN_PLAN_NUDGE_FAILS", Flag: func(c *Config) (int, string) { return flagInt(c.PlanNudgeFails) },
+			Desc: "failed results in a row (--plan-nudge-fails)"}}},
+	{Name: nudgePlanStall, Where: "plannudge.go",
+		Desc:    "[plan] no plan node has moved in N rounds; forces a plan call",
+		Trigger: "open plan nodes and none moved for rounds (main agent)",
+		Knobs: []NudgeKnob{
+			{Name: "rounds", Unit: "rounds", Default: defaultPlanStallRounds, ZeroOff: true,
+				Env: "DUN_PLAN_STALL_ROUNDS", Flag: func(c *Config) (int, string) { return flagInt(c.PlanStallRounds) },
+				Desc: "rounds with no plan move (--plan-stall-rounds)"},
+			{Name: "max", Unit: "nudges", Default: planStallMax, Desc: "stall nudges per turn"}}},
+	{Name: nudgePlanLine, Where: "plan.go",
+		Desc:    "[plan] the open plan nodes",
+		Trigger: "a turn starts, or the main agent's plan changes (main agent)"},
+	{Name: nudgeAsksLine, Where: "asktool.go",
+		Desc:    "[asks] the open asks, or that none are open",
+		Trigger: "a turn starts (main agent)"},
+	{Name: nudgeRecapRepeat, Where: "recap.go",
+		Desc:    "Context note: you have called a tool N times in a row; recap it",
+		Trigger: "calls identical-tool calls in a row whose results cost cost_chars",
+		Knobs: []NudgeKnob{
+			{Name: "calls", Unit: "calls", Default: repeatCalls, Desc: "calls of one tool in a row"},
+			{Name: "cost_chars", Unit: "chars", Default: repeatWorthRemoving, Desc: "what the run's results must cost"}}},
+	{Name: nudgeRecapLarge, Where: "recap.go",
+		Desc:    "Context note: a large result earlier in this turn is still in context; recap it",
+		Trigger: "a tool call after a result of chars in the same turn",
+		Knobs:   []NudgeKnob{{Name: "chars", Unit: "chars", Default: largeResultChars, Desc: "a result this large"}}},
+	{Name: nudgeRecapWindow, Where: "recap.go",
+		Desc:    "Context note: the context is ~N tokens and its largest item is a large result; recap it",
+		Trigger: "the window reaches tokens, then each growth more, with an item of min_item_chars this turn",
+		Knobs: []NudgeKnob{
+			{Name: "tokens", Unit: "tokens", Default: recapNudgeTokens, Desc: "window size (/context config --recap-nudge)",
+				Flag: func(*Config) (int, string) {
+					if n := ctxOverride.recapNudge.Load(); n > 0 {
+						return int(n), NudgeSrcContext
+					}
+					return 0, ""
+				}},
+			{Name: "growth", Unit: "tokens", Default: recapNudgeGrowth, Desc: "growth before it is said again"},
+			{Name: "min_item_chars", Unit: "chars", Default: recapMinItem, Desc: "the largest item's size, under which nothing is said"}}},
+	{Name: nudgeWholeRead, Where: "wholeread.go",
+		Desc:    "This read is N tokens; take what you need, then recap it",
+		Trigger: "a whole-file read over tokens is served",
+		Knobs: []NudgeKnob{{Name: "tokens", Unit: "tokens", Default: wholeSmallTokens,
+			Desc: "a read this large gets the cue (the refusal's limit stays the default)"}}},
+	{Name: nudgeTurnLimit, Where: "turnlimit.go",
+		Desc:    "[turn limit] N of this turn's rounds are used; write your result now (also a system prompt line)",
+		Trigger: "the turn reaches warn_pct of the tool-call round limit, once a turn",
+		Knobs: []NudgeKnob{{Name: "warn_pct", Unit: "percent", Default: turnLimitWarnPct,
+			Desc: "share of the limit; the system prompt quotes the round"}}},
+	{Name: nudgeBudget, Where: "budget.go",
+		Desc:    "[dun] this turn has used its time budget; finish or checkpoint now",
+		Trigger: "a turn's --budget is spent (the cut comes after the grace either way)"},
+	{Name: nudgeSettle, Where: "settle.go",
+		Desc:    "[settle] the user has been away; compare, finish, then end with a status (a turn of its own)",
+		Trigger: "delay_ms after a turn that used tools, with no reply from the person (main agent, interactive)",
+		Knobs: []NudgeKnob{{Name: "delay_ms", Unit: "ms", Default: int(defaultSettleDelay / time.Millisecond), ZeroOff: true,
+			Env: "DUN_SETTLE_DELAY", ParseEnv: envMs,
+			Flag: func(c *Config) (int, string) {
+				switch d := c.SettleDelay; {
+				case d < 0:
+					return 0, NudgeSrcFlag
+				case d > 0:
+					return max(int(d/time.Millisecond), 1), NudgeSrcFlag
+				}
+				return 0, ""
+			},
+			Desc: "the wait (--settle-delay)"}}},
+	{Name: nudgeMidTurn, Where: "midreply.go",
+		Desc:    "The person asked you something mid-turn; reply to them now.",
+		Trigger: "the round after a mid-turn delivery wrote no text"},
+	{Name: nudgeLoopGuard, Where: "loopguard.go",
+		Desc:    "ERROR: this call was NOT run (byte-identical repeat); a refusal in place of the result",
+		Trigger: "repeats identical calls in a row; at repeats+ask_after the person is asked",
+		Knobs: []NudgeKnob{
+			{Name: "repeats", Unit: "calls", Default: defaultLoopRepeats, ZeroOff: true, Env: "DUN_LOOP_REPEATS",
+				Desc: "identical calls refused at"},
+			{Name: "ask_after", Unit: "calls", Default: loopAskAfter, Desc: "further refusals before the person is asked"}}},
+	{Name: nudgeCd, Where: "execcd.go",
+		Desc:    "Each exec starts in the project dir; cd'ing into it is not needed",
+		Trigger: "an exec command that cd's into the dir it starts in"},
+	{Name: nudgeEffortStepUp, Where: "leaneffort.go",
+		Desc:    "(silent) the request's effort one level up; no text is sent",
+		Trigger: "lean mode: after failed tool results in a row, until the step changes",
+		Knobs: []NudgeKnob{
+			{Name: "after", Unit: "results", Default: leanStepUpAfter, Desc: "failed results in a row"},
+			{Name: "notify", Unit: "bool", Default: 0, Desc: "tell the model (not wired: no text yet)"}}},
+	{Name: NudgeMemoryTrig, Where: "memtrigger.go", Off: true, OnEnv: "DUN_MEMORY_TRIGGERS",
+		Desc:    "(no model text) runs the memory fork; the person sees a line",
+		Trigger: "a turn's words call for memory"},
+
+	// Notices: facts the model needs to go on. Always on.
+	{Name: "overflow-hint", Where: "overflow.go", Fixed: true,
+		Desc: "your last response was cut off: the request ran out of context", Trigger: "a response cut for length; the retry carries it"},
+	{Name: "exec-clip", Where: "exec.go", Fixed: true,
+		Desc:    "a result over 20000 chars is clipped to its ends, the gap names the saved file (quoted in the system prompt)",
+		Trigger: "any tool result over execInlineMax"},
+	{Name: nudgeFoldRestore, Where: "compaction.go, fold.go", Fixed: true,
+		Desc: "what a fold may have dropped: the current ask, jobs and agents in flight", Trigger: "a fold applied"},
+	{Name: nudgeClearKept, Where: "clearwork.go", Fixed: true,
+		Desc: "[clear] jobs, asks and plan items kept across /clear", Trigger: "the first turn after a /clear that kept any"},
+	{Name: "docs-surfacing", Where: "notify.go", Fixed: true,
+		Desc: "documents proactive RAG found for the message", Trigger: "a message whose search clears the floors (its own switches: /rag)"},
+	{Name: nudgeToolSetDelta, Where: "servers_runtime.go", Fixed: true,
+		Desc: "the tools added, removed or moved", Trigger: "the tool set is rebuilt after the first build"},
+	{Name: nudgeSkills, Where: "skills.go", Fixed: true,
+		Desc: "skills added, gone or edited", Trigger: "the skills dir changed"},
+	{Name: nudgeIndexFail, Where: "indexstate.go", Fixed: true,
+		Desc: "[<server> index] the index failed", Trigger: "a code index failed"},
+	{Name: "restored-agents", Where: "subagent.go", Fixed: true,
+		Desc: "the sub-agents a resume restarted", Trigger: "a resumed session with agents"},
+	{Name: "job-notice", Where: "bgjob.go", Fixed: true,
+		Desc: "a job was handed off, or ended, with its tail", Trigger: "a command outlived its wait; a job ended"},
+	{Name: "job-heartbeat", Where: "bgjob.go", Fixed: true,
+		Desc: "a running job's progress", Trigger: "every_secs set on a job"},
+	{Name: "agent-notice", Where: "subagent.go", Fixed: true,
+		Desc: "a sub-agent's report, question or heartbeat", Trigger: "a child settles, asks, or reports progress"},
+	{Name: "aside-escalate", Where: "asidettl.go", Fixed: true,
+		Desc: "an aside that waited too long wakes a turn", Trigger: "--aside-escalate-ms / DUN_ASIDE_ESCALATE_MS"},
+	{Name: "peer-message", Where: "peers.go", Fixed: true,
+		Desc: "a message from another session (under dund)", Trigger: "a peer writes"},
+	{Name: "server-wake", Where: "serverwake.go", Fixed: true,
+		Desc: "a tool server's message, which wakes a turn (rate limited)", Trigger: "a server speaks"},
+	{Name: "retry-repair", Where: "retry.go, repairs.go", Fixed: true,
+		Desc: "a provider retry or a repaired request, as the model needs it", Trigger: "a provider failure or a malformed round"},
+	{Name: "lean-plan-revert", Where: "leanplanfile.go", Fixed: true,
+		Desc: "[plan] the plan file was not valid and was put back", Trigger: "lean: the model wrote a bad plan file"},
+	{Name: "lean-job-notice", Where: "leanjobs.go", Fixed: true,
+		Desc: "lean's job handoff and completion notices", Trigger: "lean: a command outlived its wait; a job ended"},
+	{Name: "lean-agent-notice", Where: "leanagents.go", Fixed: true,
+		Desc: "lean's child started and child report notices", Trigger: "lean: a step's child started or reported"},
+}
+
+// leanNudges is lean mode's preset over the registry (docs/lean.md): the
+// cues that name tools lean does not have. The one place lean turns a
+// nudge on or off; lean.go's leanConfig keeps the tool-set switch (NoAsks).
+var leanNudges = map[string]bool{
+	nudgeAsksLine:   false,
+	nudgePlanRounds: false,
+	nudgePlanFails:  false,
+	nudgePlanStall:  false,
+}
+
+// LeanNudgePreset is leanNudges, sorted by name, for dun nudges and docs.
+func LeanNudgePreset() []string {
+	var out []string
+	for n, on := range leanNudges {
+		out = append(out, n+"="+onOff(on))
+	}
+	sort.Strings(out)
+	return out
+}
+
+// NudgeInput is what a nudge's state is resolved from.
+type NudgeInput struct {
+	File   map[string]dunconfig.NudgeSetting // config.json's "nudges"
+	Getenv func(string) string               // nil: os.Getenv
+	Cfg    *Config                           // the flags; nil: none
+	Lean   bool                              // the lean preset applies
+}
+
+// KnobStatus is one knob's value in force.
+type KnobStatus struct {
+	Name    string `json:"name"`
+	Unit    string `json:"unit"`
+	Default int    `json:"default"`
+	Value   int    `json:"value"`
+	Source  string `json:"source"`
+	Env     string `json:"env,omitempty"`
+	Desc    string `json:"desc"`
+}
+
+// NudgeStatus is one nudge's state in force.
+type NudgeStatus struct {
+	Name     string       `json:"name"`
+	Desc     string       `json:"desc"`
+	Trigger  string       `json:"trigger"`
+	Where    string       `json:"where"`
+	Fixed    bool         `json:"fixed,omitempty"`
+	On       bool         `json:"on"`
+	OnSource string       `json:"on_source"`
+	Knobs    []KnobStatus `json:"knobs,omitempty"`
+	// Warnings are the file's keys that were not used: an unknown knob, a
+	// value not read, an "on" on a fixed notice.
+	Warnings []string `json:"warnings,omitempty"`
+}
+
+// Knob is the value of knob name; 0 when there is no such knob.
+func (s NudgeStatus) Knob(name string) int {
+	for _, k := range s.Knobs {
+		if k.Name == name {
+			return k.Value
+		}
+	}
+	return 0
+}
+
+// nudgeDef is the registry's entry for name.
+func nudgeDef(name string) (NudgeDef, bool) {
+	i := slices.IndexFunc(Nudges, func(d NudgeDef) bool { return d.Name == name })
+	if i < 0 {
+		return NudgeDef{}, false
+	}
+	return Nudges[i], true
+}
+
+// ResolveNudge is d's state from in.
+func ResolveNudge(d NudgeDef, in NudgeInput) NudgeStatus {
+	getenv := in.Getenv
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	st := NudgeStatus{Name: d.Name, Desc: d.Desc, Trigger: d.Trigger, Where: d.Where, Fixed: d.Fixed}
+	file, hasFile := in.File[d.Name]
+	for _, b := range file.Bad {
+		st.Warnings = append(st.Warnings, "not read: "+b)
+	}
+	// The knobs, and the on/off a ZeroOff knob says.
+	var zeroOn *bool
+	var zeroSrc string
+	var fileZeroOff bool
+	for _, k := range d.Knobs {
+		ks := KnobStatus{Name: k.Name, Unit: k.Unit, Default: k.Default, Value: k.Default, Source: NudgeSrcDefault, Env: k.Env, Desc: k.Desc}
+		set := false
+		if k.Flag != nil && in.Cfg != nil {
+			if v, src := k.Flag(in.Cfg); src != "" {
+				ks.Value, ks.Source, set = v, src, true
+			}
+		}
+		if !set && k.Env != "" {
+			if s := getenv(k.Env); s != "" {
+				parse := k.ParseEnv
+				if parse == nil {
+					parse = envCount
+				}
+				if v, ok := parse(s); ok {
+					ks.Value, ks.Source, set = v, NudgeSrcEnv, true
+				}
+			}
+		}
+		if !set {
+			if v, ok := file.Knobs[k.Name]; ok {
+				ks.Value, ks.Source, set = v, NudgeSrcFile, true
+				fileZeroOff = fileZeroOff || (k.ZeroOff && v == 0)
+			}
+		}
+		if k.ZeroOff && (ks.Source == NudgeSrcFlag || ks.Source == NudgeSrcEnv || ks.Source == NudgeSrcContext) && zeroOn == nil {
+			on := ks.Value > 0
+			zeroOn, zeroSrc = &on, ks.Source
+		}
+		st.Knobs = append(st.Knobs, ks)
+	}
+	for k := range file.Knobs {
+		if !slices.ContainsFunc(d.Knobs, func(n NudgeKnob) bool { return n.Name == k }) {
+			st.Warnings = append(st.Warnings, "unknown knob: "+k)
+		}
+	}
+	sort.Strings(st.Warnings)
+	switch {
+	case d.Fixed:
+		st.On, st.OnSource = true, NudgeSrcFixed
+		if hasFile && file.On != nil {
+			st.Warnings = append(st.Warnings, "on: a fixed notice is always on")
+		}
+	case in.Lean && hasLean(d.Name):
+		st.On, st.OnSource = leanNudges[d.Name], NudgeSrcLean
+	case zeroOn != nil:
+		st.On, st.OnSource = *zeroOn, zeroSrc
+	case d.OnEnv != "" && getenv(d.OnEnv) != "":
+		st.On, st.OnSource = getenv(d.OnEnv) == "1", NudgeSrcEnv
+	case file.On != nil:
+		st.On, st.OnSource = *file.On, NudgeSrcFile
+	case fileZeroOff:
+		st.On, st.OnSource = false, NudgeSrcFile
+	default:
+		st.On, st.OnSource = !d.Off, NudgeSrcDefault
+	}
+	return st
+}
+
+func hasLean(name string) bool { _, ok := leanNudges[name]; return ok }
+
+// NudgeTable is every nudge's state, in registry order, and the file's
+// names that are not in the registry.
+func NudgeTable(in NudgeInput) (rows []NudgeStatus, unknown []string) {
+	for _, d := range Nudges {
+		rows = append(rows, ResolveNudge(d, in))
+	}
+	for n := range in.File {
+		if _, ok := nudgeDef(n); !ok {
+			unknown = append(unknown, n)
+		}
+	}
+	sort.Strings(unknown)
+	return rows, unknown
+}
+
+// nudgeAt is nudge name's state in force for this harness. A name not in
+// the registry is a programming error: it reads as on with no knobs.
+func (h *Harness) nudgeAt(name string) NudgeStatus {
+	d, ok := nudgeDef(name)
+	if !ok {
+		return NudgeStatus{Name: name, On: true, OnSource: NudgeSrcDefault}
+	}
+	var cfg *Config
+	if h != nil {
+		cfg = &h.cfg
+	}
+	in := NudgeInput{Cfg: cfg}
+	if cfg != nil {
+		in.File, in.Lean = cfg.Nudges, cfg.Lean
+	}
+	return ResolveNudge(d, in)
+}
+
+// nudgeOn reports whether nudge name is on.
+func (h *Harness) nudgeOn(name string) bool { return h.nudgeAt(name).On }
+
+// nudgeKnob is knob of nudge name, in force.
+func (h *Harness) nudgeKnob(name, knob string) int { return h.nudgeAt(name).Knob(knob) }
+
+// fired reports that nudge name was given (Config.OnNudge: the engine's
+// "nudge" event), for eval analysis to count what each run received.
+func (h *Harness) fired(name string) {
+	if h == nil {
+		return
+	}
+	if cb := h.cfg.OnNudge; cb != nil {
+		cb(name, h.cfg.AgentID)
+	}
+}

@@ -708,6 +708,10 @@ const recapNudgeTokens = 20000
 // recapNudgeGrowth is how much the window must grow before saying it again.
 const recapNudgeGrowth = 15000
 
+// recapMinItem is the largest item's size under which the window-size
+// reminder says nothing: there is nothing specific to point at.
+const recapMinItem = 4000
+
 // recapCue is a reason to recap, and what to say about it.
 type recapCue struct {
 	key    string // dedupe: the same cue is never raised twice

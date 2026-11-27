@@ -15,8 +15,9 @@ import (
 // defaultTurnLimit suits a coding agent working through a large task.
 const defaultTurnLimit = 400
 
-// turnLimitWarnAt is the share of the limit at which the model is warned.
-const turnLimitWarnAt = 0.8
+// turnLimitWarnPct is the share of the limit, in percent, at which the
+// model is warned (the turn-limit-warn nudge's warn_pct).
+const turnLimitWarnPct = 80
 
 // turnLimit is the cap: --tool-call-turn-limit (Config.TurnLimit), else
 // DUN_MAX_TURNS, else 400.
@@ -34,7 +35,7 @@ func (h *Harness) turnLimit() int {
 
 // turnLimitWarnRound is the round at which the warning is given.
 func turnLimitWarnRound(limit int) int {
-	n := int(float64(limit) * turnLimitWarnAt)
+	n := limit * turnLimitWarnPct / 100
 	if n < 1 {
 		n = 1
 	}
