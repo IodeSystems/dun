@@ -86,6 +86,22 @@ func (h *Harness) leanAgentOn(id string) (*subAgent, error) {
 	return sa, nil
 }
 
+// LeanChildrenRunning is how many lean children are working: a driver with
+// no person waits for their reports (cmd/dun engine.go drainStep). 0 when
+// lean is off.
+func (h *Harness) LeanChildrenRunning() int {
+	if !h.cfg.Lean {
+		return 0
+	}
+	n := 0
+	for _, sa := range h.agentList() {
+		if st, _, _, _ := sa.snapshot(); st == agentRunning && sa.leanStep != "" {
+			n++
+		}
+	}
+	return n
+}
+
 // leanStepEnded forgets the step's child (not the child itself).
 func (h *Harness) leanStepEnded(id string) {
 	h.lean.mu.Lock()

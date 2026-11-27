@@ -845,6 +845,17 @@ func drainStep(ctx context.Context, h *harness.Harness, em *emitter) bool {
 	// A failed turn ends the drain rather than being retried. Unlike the
 	// interactive loop there is nobody left to fix anything — stdin is closed —
 	// so the pending work would fail identically forever.
+	//
+	// A lean session's children (dun agent run) are waited for: their
+	// reports are what the model ended its turn to wait on (docs/lean.md).
+	if h.LeanChildrenRunning() > 0 {
+		select {
+		case <-h.Wake():
+		case <-ctx.Done():
+			return false
+		}
+		return continueTurn(ctx, h, em)
+	}
 	if h.BackgroundRunning() > 0 {
 		if h.AllJobsQuiet(bareQuietJobEnd) {
 			return false
