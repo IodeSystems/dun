@@ -111,7 +111,9 @@ class Dun(BaseInstalledAgent):
         # (default 25), or K failed tool results in a row (default 4); and when
         # it makes the model update a plan no node of which moved in S rounds
         # (default 30). 0 is off.
-        for var in ("DUN_PLAN_NUDGE_ROUNDS", "DUN_PLAN_NUDGE_FAILS", "DUN_PLAN_STALL_ROUNDS"):
+        # DUN_HOST_TOOLS=exec moves exec into the shell's eval as Host.exec
+        # (dun/hostfuncs.go); it needs an mcpshell after v0.16.0 in the bin dir.
+        for var in ("DUN_PLAN_NUDGE_ROUNDS", "DUN_PLAN_NUDGE_FAILS", "DUN_PLAN_STALL_ROUNDS", "DUN_HOST_TOOLS"):
             if os.environ.get(var):
                 env[var] = os.environ[var]
         event = json.dumps({"type": "user", "content": instruction})
