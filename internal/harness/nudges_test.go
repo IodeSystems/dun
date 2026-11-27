@@ -1,7 +1,9 @@
 package harness
 
 import (
+	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
@@ -142,6 +144,19 @@ func TestNudges_Warnings(t *testing.T) {
 			if !slices.Equal(r.Warnings, []string{"not read: chars", "unknown knob: char"}) || r.Knob("chars") != largeResultChars {
 				t.Fatalf("%+v", r)
 			}
+		}
+	}
+}
+
+// docs/nudges.md's table names every nudge in the registry.
+func TestNudges_DocListsEvery(t *testing.T) {
+	b, err := os.ReadFile("../../docs/nudges.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range Nudges {
+		if !strings.Contains(string(b), "| `"+d.Name+"` |") {
+			t.Errorf("docs/nudges.md has no row for %s", d.Name)
 		}
 	}
 }

@@ -2498,3 +2498,37 @@ model switch or a crash dropped it with no trace.
   short form plus the path in the parent's notice. report and result are
   taskgraph's Node.Report/Node.Result (agentkit v0.44.2). A later run on the same step overwrites the
   report. The parent still closes the step.
+
+## Nudge registry (Carl 2026-11-27)
+
+- **What** (aw4 i_1m8fkjjp1e66t10r5x499v): one table of every cue and
+  notice dun injects (internal/harness/nudges.go), one `nudges` key in
+  `$DUN_HOME/config.json`, `dun nudges [--json] [--lean]`, and an engine
+  `nudge` event per firing. docs/nudges.md is the table and the config.
+- **Index, not text store**: each nudge's text stays next to its trigger.
+  Moving it would put the wording far from the condition that makes it
+  true (the plan stall text names open nodes the trigger computed), and
+  the registry would hold format strings with call-site arguments.
+- **Cues vs notices**: a cue (advice on a signal) has on/off and knobs; a
+  notice (a job ended, the tools changed, a fold dropped what ran) is
+  listed as fixed: turning one off would leave the model without a fact
+  it acts on.
+- **Precedence**: on: fixed > lean preset > flag > env > file > default;
+  a knob: flag (or /context config) > env > file > default. The flags and
+  env vars from before the registry keep their meaning, 0 = off included.
+  The lean preset sits above the flags because leanConfig overwrote them
+  before (lean's plan nudges were off whatever the flags said).
+- **Resolved at each check**, not once at Start: an env var is read where
+  it was read before, so a test or a process that sets one sees no change.
+- **Defaults unchanged**: the constants became knobs with the same values;
+  with no config the behavior and the system prompt are byte-identical
+  (the prompt sha tests). config.json's nudges never make the file
+  unreadable: a bad value is kept aside and `dun nudges` names it.
+- **Lean**: a preset over the registry (`leanNudges`): asks line and plan
+  nudges off, as before. What else fires in lean is unchanged and open:
+  the recap-window and whole-read cues still fire in lean and name the
+  recap tool, which lean does not have.
+- **Not knobs**: exec-clip's 20000 (quoted in two system prompts),
+  the whole-read room share (quoted in the cue's words), the loop guard's
+  quoted-result length (a format detail), the surfacing floors (a ranker's
+  tuning, /rag's switches), the server wake rate limits.
