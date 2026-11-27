@@ -2,6 +2,8 @@ package harness
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -370,17 +372,28 @@ func TestHostCallKeepsQueue(t *testing.T) {
 }
 
 func TestHostEvalDocs(t *testing.T) {
-	if !strings.Contains(toolDocs["eval"], evalExecLine) {
-		t.Fatal("eval's tool docs lost the line hostEvalDocs replaces")
+	// The default addendum is pinned: host functions must not change it
+	// (sha256 of the agentkit-0.43 text, 1342 bytes).
+	sum := sha256.Sum256([]byte(toolDocs["eval"]))
+	if got := hex.EncodeToString(sum[:]); got != "c67f9dd30327088317ebc5b5b7316d78434330e93651947f6e8cce2db50c5655" || len(toolDocs["eval"]) != 1342 {
+		t.Errorf("eval's default addendum changed: %d bytes, sha256 %s", len(toolDocs["eval"]), got)
 	}
 	defs := mcpToolDefs([]mcpmgr.MCPTool{{Name: "eval", ServerID: mcpserver.ServerShell, Description: "x"}})
-	hostEvalDocs(defs, nil)
-	if !strings.Contains(defs[0].Function.Description, "with the exec tool") {
+	hostEvalDocs(defs, nil, "file_write")
+	if defs[0].Function.Description != "x"+toolDocs["eval"] {
 		t.Error("off: changed")
 	}
-	hostEvalDocs(defs, map[string]bool{"exec": true})
-	if d := defs[0].Function.Description; strings.Contains(d, "exec tool") || !strings.Contains(d, "Host.exec({command})") {
+	hostEvalDocs(defs, map[string]bool{"exec": true}, "file_write")
+	d := defs[0].Function.Description
+	if !strings.HasPrefix(d, "x\n\n") || strings.Contains(d, "exec tool") || !strings.Contains(d, "{output, failed}") ||
+		!strings.Contains(d, "the jobs tool") || !strings.Contains(d, "Write files with file_write") || strings.Contains(d, "double-escaping") {
 		t.Errorf("on: %s", d)
+	}
+	if n := len(hostEvalAddendum(map[string]bool{"exec": true}, "file_write")); n > len(toolDocs["eval"]) {
+		t.Errorf("host addendum %d bytes, over the default's %d", n, len(toolDocs["eval"]))
+	}
+	if a := hostEvalAddendum(map[string]bool{"exec": true, "jobs": true}, ""); !strings.Contains(a, "Host.jobs") || strings.Contains(a, "Write files") {
+		t.Errorf("jobs hosted, no write tool: %s", a)
 	}
 	if !strings.Contains(recapToolDef(true).Function.Parameters.(map[string]any)["properties"].(map[string]any)["keep"].(map[string]any)["description"].(string), "Host.exec") {
 		t.Error("recap's keep does not name Host.exec")
@@ -471,6 +484,19 @@ func TestHostExecEndToEnd(t *testing.T) {
 	out = evalCall(t, h, `let f = Host.exec({command: "exit 3"}); f.failed`)
 	if !strings.Contains(out, "true") {
 		t.Errorf("failed command: %s", out)
+	}
+	// The addendum's two examples run as written (commands swapped).
+	out = evalCall(t, h, `let t = Host.exec({command: "echo '--- FAIL: TestX'; exit 1"})
+t.failed ? t.output.split("\n").filter(l => l.includes("FAIL")) : "ok"`)
+	if !strings.Contains(out, "--- FAIL: TestX") {
+		t.Errorf("example 1: %s", out)
+	}
+	out = evalCall(t, h, `let b = Host.exec({command: "true"}); b.failed ? b.output : Host.exec({command: "echo checked"}).output`)
+	if !strings.Contains(out, "checked") {
+		t.Errorf("example 2: %s", out)
+	}
+	if d := h.Session.Tools[slices.IndexFunc(h.Session.Tools, func(d llm.ToolDef) bool { return d.Function.Name == "eval" })].Function.Description; !strings.Contains(d, "{output, failed}") {
+		t.Errorf("eval description lacks the host addendum: %s", d)
 	}
 	// A shell restart keeps the tool list; Host.exec works again after it.
 	if err := h.StopServer(mcpserver.ServerShell); err != nil {

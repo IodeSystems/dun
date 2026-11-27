@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/agentkit/agent"
+	filetools "github.com/iodesystems/agentkit/files"
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/mcpmgr"
 	"github.com/iodesystems/dun/internal/mcpserver"
@@ -374,22 +375,61 @@ func withoutHosted(defs []llm.ToolDef, hosted map[string]bool) []llm.ToolDef {
 	return out
 }
 
-// evalExecLine is eval's line on shell commands (toolDocs), and
-// evalHostExecLine its form when exec is Host.exec.
-const (
-	evalExecLine     = "eval runs no shell commands (there is no Shell): run git, ls, builds etc. with the exec tool.\n"
-	evalHostExecLine = "Shell commands (git, ls, builds, tests): Host.exec({command}) runs one and returns {output, failed}; a non-zero exit is failed:true, not a throw.\n"
-)
+// hostEvalAddendum is eval's addendum (toolDocs["eval"]) with host
+// functions: chaining with Host.exec first. Not repeated from mcpshell's
+// own eval description: double-escaping, vars, raw strings (its
+// ToolDescription), and Host.exec's first sentence (its Host line; the
+// rest of hostExecDesc is only in Host.help()). writeTool is the file
+// write tool's name, "" without one. Content through vars, files through
+// the write tool: measured on Qwen 27B, plain JSON content 92% byte-exact,
+// vars 85%, JS string literals 68%.
+func hostEvalAddendum(hosted map[string]bool, writeTool string) string {
+	jobs := "the jobs tool"
+	if hosted["jobs"] {
+		jobs = "Host.jobs"
+	}
+	write := ""
+	if writeTool != "" {
+		write = " Write files with " + writeTool + ", not from eval."
+	}
+	return "\n\nmcpshell is a JS subset. Chain the steps in ONE eval; its value is the last expression (console.log is not):\n" +
+		"  let t = Host.exec({command: \"go test ./...\"})   // {output, failed}: a failed command is a value, not a throw\n" +
+		"  t.failed ? t.output.split(\"\\n\").filter(l => l.includes(\"FAIL\")) : \"ok\"\n" +
+		"  let b = Host.exec({command: \"make\"}); b.failed ? b.output : Host.exec({command: \"./app --check\"}).output\n" +
+		"A command still running after its timeout (default 30s, at most 300) becomes background job #N; its output says so. Check it with " + jobs + ".\n" +
+		"File content, regex and paths go in vars, used by name; never as literals in code." + write + "\n" +
+		"A top-level name can't reuse a builtin or command (all, keys, sum, max…). No import, generators, Symbol or Proxy. " +
+		"== compares plain objects by structure; an error mcpshell raises itself is a string in catch. xs.sort() mutates; sort(xs) copies.\n" +
+		"`dun` is bound in every eval (reserved): dun.harness, dun.harness_version, dun.model_id, dun.effort, dun.provider."
+}
 
-// hostEvalDocs swaps eval's shell-command line for Host.exec's, when exec
-// is hosted.
-func hostEvalDocs(defs []llm.ToolDef, hosted map[string]bool) {
+// hostEvalDocs replaces eval's addendum with hostEvalAddendum, when exec is
+// hosted; otherwise defs are left as they are.
+func hostEvalDocs(defs []llm.ToolDef, hosted map[string]bool, writeTool string) {
 	if !hosted["exec"] {
 		return
 	}
 	for i := range defs {
-		if defs[i].Function.Name == "eval" {
-			defs[i].Function.Description = strings.Replace(defs[i].Function.Description, evalExecLine, evalHostExecLine, 1)
+		d := &defs[i].Function
+		if base, ok := strings.CutSuffix(d.Description, toolDocs["eval"]); d.Name == "eval" && ok {
+			d.Description = base + hostEvalAddendum(hosted, writeTool)
 		}
 	}
+}
+
+// hostWriteTool is the file write tool's name, "" without one.
+func hostWriteTool(ft *filetools.Toolset) string {
+	if ft == nil || !ft.Handles(ft.Name(filetools.Write)) {
+		return ""
+	}
+	return ft.Name(filetools.Write)
+}
+
+// systemFilesFor is systemFiles, naming Host.exec when exec is hosted.
+func systemFilesFor(ft *filetools.Toolset, hostExec bool) string {
+	s := systemFiles(ft)
+	if hostExec {
+		s = strings.Replace(s, "in an exec call of their own", "with Host.exec, apart from edits", 1)
+	}
+	return s
 }

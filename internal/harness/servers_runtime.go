@@ -767,7 +767,6 @@ func (h *Harness) rebuildTools() {
 	report := h.cappedReporter(cfg.OnToolCall)
 	toolDefs := mcpToolDefs(tools)
 	hosted := h.hostedTools(tools) // built-ins that are Host.<name> in eval (hostfuncs.go); nil for none
-	hostEvalDocs(toolDefs, hosted)
 	var caller toolCaller = h.mgr
 	if h.ownMgr != nil {
 		caller = childCaller{h}
@@ -805,6 +804,7 @@ func (h *Harness) rebuildTools() {
 	// File tools, rooted at the working tree. Rebuilt with the tool set, so a
 	// worktree switch (Rehoist) moves their root with exec's.
 	ft := h.fileTools()
+	hostEvalDocs(toolDefs, hosted, hostWriteTool(ft))
 	if ft != nil {
 		// An unranged file_read is all of the file, bounded by the context
 		// left (wholeread.go). A dun wrapper; agentkit's caps are unchanged.
@@ -987,7 +987,7 @@ func (h *Harness) rebuildTools() {
 	sys := cfg.System
 	rules, rulesMode, rulesSet := "", "", rulesSet{}
 	if sys == "" {
-		sys = systemBuild(tools, cfg.Exec, cfg.Worktree, systemFiles(ft), cfg.NonInteractive,
+		sys = systemBuild(tools, cfg.Exec, cfg.Worktree, systemFilesFor(ft, hosted["exec"]), cfg.NonInteractive,
 			!cfg.NonInteractive && !cfg.Worker && !h.isChild(), hostedNS...)
 		if hosted["exec"] {
 			sys = strings.Replace(sys, systemExecDir(cfg.Exec), systemHostExecDir(cfg.Exec), 1)

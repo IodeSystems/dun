@@ -2406,3 +2406,11 @@ model switch or a crash dropped it with no trace.
 - **Not yet**: mcpshell's notifications/cancelled (its timeout, the eval's
   limit) ends the call's ctx only with agentkit v0.43.1; until then a call
   runs on, bounded by exec's own hand-off to a job.
+- **Eval addendum**: with exec hosted, eval's addendum (toolDocs["eval"])
+  is replaced whole by hostEvalAddendum (hostfuncs.go): two Host.exec
+  chaining examples first, `{output, failed}`, the job hand-off, content
+  through vars and files through the write tool (measured on Qwen 27B:
+  plain JSON content 92% byte-exact, vars 85%, JS string literals 68%).
+  It does not repeat mcpshell's own description (double-escaping, vars,
+  raw strings), which the model reads beside it. Default text pinned by
+  sha256 (TestHostEvalDocs).
