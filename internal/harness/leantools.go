@@ -70,6 +70,7 @@ func leanWriteDef() llm.ToolDef {
 		"{path, old, new} replaces one exact string, which must occur exactly once; " +
 		"{path, section, content} replaces a Markdown section by its heading id (a plan step's id, else the heading's " +
 		"slug), heading included when content starts with one. Parent directories are created. " +
+		"Output is capped per reply: for a large file, write a skeleton, then fill it with {old, new}. " +
 		"A write to the plan file is checked first; a refused one changes nothing and lists the problems."
 	td.Function.Parameters = map[string]any{
 		"type": "object",

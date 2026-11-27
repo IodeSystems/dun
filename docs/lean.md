@@ -204,9 +204,12 @@ workspace`. The lean root keeps the rules as configured.
 Lean replaces the whole default prompt (lean.go `leanSystemWork`), adding
 only the bash start-dir rule, the clipped-output line naming read, the
 non-interactive line, `SystemNote` (`dun -p`'s answer delimiter) and the
-rules block. 1126 bytes for a non-interactive root at `/app` with no rules
-(the default prompt of the same config: 2024; tool definitions 3734 bytes
-against 13055, with no tool servers on either side).
+rules block. 1231 bytes for a non-interactive root at `/app` with no rules
+(the default prompt of the same config: 2024; tool definitions about 3830
+bytes against 13055, with no tool servers on either side). It and write's
+description say that output is capped per reply, so a large file is a
+skeleton then `{old, new}` fills (Carl, 2026-11-27: a pilot write was cut
+at the cap after 312 s).
 
 ## Harbor
 
