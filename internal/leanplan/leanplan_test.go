@@ -36,7 +36,7 @@ replaces: 3
 `
 
 func TestParse_Good(t *testing.T) {
-	p, probs := Parse(good)
+	p, probs := ParseMarkdown(good)
 	if len(probs) > 0 {
 		t.Fatalf("problems: %v", probs)
 	}
@@ -61,22 +61,22 @@ func TestParse_Good(t *testing.T) {
 // Render, parse, render: the same text, and the canonical text parses to
 // the same plan.
 func TestRoundTrip(t *testing.T) {
-	p, _ := Parse(good)
-	once := p.Render()
+	p, _ := ParseMarkdown(good)
+	once := p.Markdown()
 	if once != good {
 		t.Errorf("render differs from canonical input:\n--- got\n%s\n--- want\n%s", once, good)
 	}
-	q, probs := Parse(once)
-	if len(probs) > 0 || q.Render() != once {
-		t.Errorf("second round: %v\n%s", probs, q.Render())
+	q, probs := ParseMarkdown(once)
+	if len(probs) > 0 || q.Markdown() != once {
+		t.Errorf("second round: %v\n%s", probs, q.Markdown())
 	}
 	// A hand-written plan with fields on separate lines renders the same
 	// each time after the first.
 	hand := "# Plan: x\n\n## 1 [ ] a\neffort: low\nneeds:\ndone when: ok\n\nbody\n"
-	h1, _ := Parse(hand)
-	h2, _ := Parse(h1.Render())
-	if h1.Render() != h2.Render() {
-		t.Errorf("not stable:\n%s\n%s", h1.Render(), h2.Render())
+	h1, _ := ParseMarkdown(hand)
+	h2, _ := ParseMarkdown(h1.Markdown())
+	if h1.Markdown() != h2.Markdown() {
+		t.Errorf("not stable:\n%s\n%s", h1.Markdown(), h2.Markdown())
 	}
 }
 
@@ -115,7 +115,7 @@ func TestValidate_AllAtOnce(t *testing.T) {
 }
 
 func TestValidate_NoDelete(t *testing.T) {
-	prev, _ := Parse("## 1 [ ] a\ndone when: x\n\n## 2 [ ] b\ndone when: y\n")
+	prev, _ := ParseMarkdown("## 1 [ ] a\ndone when: x\n\n## 2 [ ] b\ndone when: y\n")
 	_, err := Check(prev, "## 1 [ ] a\ndone when: x\n")
 	if err == nil || !strings.Contains(err.Error(), "step 2 (b) was deleted — steps are dropped, never deleted") {
 		t.Errorf("got %v", err)
@@ -161,8 +161,8 @@ func TestOps(t *testing.T) {
 	if got := p.Get("2"); got.Box != Doing || got.Reason != "" {
 		t.Errorf("step 2: %+v", got)
 	}
-	if _, err := Check(nil, p.Render()); err != nil {
-		t.Errorf("ops made an invalid plan: %v\n%s", err, p.Render())
+	if _, err := Check(nil, p.Markdown()); err != nil {
+		t.Errorf("ops made an invalid plan: %v\n%s", err, p.Markdown())
 	}
 	if sh := p.Show(); !strings.Contains(sh, "1 [x] first") || !strings.Contains(sh, "2 [>] second · effort: medium · needs: 1") {
 		t.Errorf("show:\n%s", sh)

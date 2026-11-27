@@ -1,8 +1,11 @@
 // Package leanplan is lean mode's plan file (docs/lean.md): a Markdown file,
 // one section per step, parsed, rendered and validated here, and mapped onto
 // agentkit's taskgraph.Graph for its status rules. It is a shim: agentkit
-// taskgraph's own ParseMarkdown, Markdown and validation (asked of agentkit)
-// replace it later.
+// taskgraph's own ParseMarkdown, Graph.Markdown and Validate (agentkit
+// v0.44.0, with Node.Effort and Node.Meta) replace it later. The names and
+// shapes here match those (ParseMarkdown(text) (*Plan, []Problem),
+// Plan.Markdown(), Validate(prev, next) []Problem, Problem{Line, ID, Msg}),
+// so the swap is a delete and a rename of Plan to taskgraph.Graph.
 //
 // A step:
 //
@@ -122,7 +125,9 @@ func New(goal string) *Plan {
 // Problem is one thing wrong with a plan, at a line (0: the whole plan).
 type Problem struct {
 	Line int
-	Msg  string
+	// ID is the step the problem is about, "" for the plan's.
+	ID  string
+	Msg string
 }
 
 func (p Problem) String() string {
@@ -155,9 +160,9 @@ const stepForm = `"## <id> [ ] <title>"`
 
 // Parse reads text. Problems are the ones of form (a heading or a field not
 // in the format); Validate finds the rest. A plan is returned either way.
-func Parse(text string) (*Plan, Problems) {
+func ParseMarkdown(text string) (*Plan, []Problem) {
 	p := &Plan{}
-	var probs Problems
+	var probs []Problem
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	var head []string
 	var cur *Step
@@ -193,7 +198,7 @@ func Parse(text string) (*Plan, Problems) {
 		if !inFence && strings.HasPrefix(l, "## ") {
 			m := headingRe.FindStringSubmatch(l)
 			if m == nil {
-				probs = append(probs, Problem{n, "a step heading is " + stepForm + "; this one is not: " + oneLine(l)})
+				probs = append(probs, Problem{Line: n, Msg: "a step heading is " + stepForm + "; this one is not: " + oneLine(l)})
 				if cur != nil {
 					body = append(body, l)
 				} else {
@@ -204,10 +209,10 @@ func Parse(text string) (*Plan, Problems) {
 			flush()
 			cur = &Step{ID: m[1], Box: m[2], Title: strings.TrimSpace(m[3]), Line: n}
 			if _, ok := boxStatus[cur.Box]; !ok {
-				probs = append(probs, Problem{n, fmt.Sprintf("step %s: box [%s] is not one of [ ] [>] [x] [!] [-]", cur.ID, cur.Box)})
+				probs = append(probs, Problem{Line: n, ID: cur.ID, Msg: fmt.Sprintf("step %s: box [%s] is not one of [ ] [>] [x] [!] [-]", cur.ID, cur.Box)})
 			}
 			if !idRe.MatchString(cur.ID) {
-				probs = append(probs, Problem{n, fmt.Sprintf("step id %q: use letters, digits, '.', '_' or '-'", cur.ID)})
+				probs = append(probs, Problem{Line: n, ID: cur.ID, Msg: fmt.Sprintf("step id %q: use letters, digits, '.', '_' or '-'", cur.ID)})
 			}
 			inFields = true
 			continue
@@ -223,7 +228,7 @@ func Parse(text string) (*Plan, Problems) {
 			}
 			for _, part := range strings.Split(l, " · ") {
 				if pr, ok := setField(cur, part); !ok {
-					probs = append(probs, Problem{n, pr})
+					probs = append(probs, Problem{Line: n, ID: cur.ID, Msg: pr})
 				}
 			}
 			continue
@@ -277,8 +282,8 @@ func splitList(v string) []string {
 	return out
 }
 
-// Render is the plan as text, every step in the canonical form.
-func (p *Plan) Render() string {
+// Markdown is the plan as text, every step in the canonical form.
+func (p *Plan) Markdown() string {
 	var b strings.Builder
 	b.WriteString(p.Head)
 	for _, s := range p.Steps {
@@ -318,12 +323,12 @@ func (s *Step) Render() string {
 
 // Validate is every problem with next, given prev (nil: none before): the
 // rules of docs/lean.md, all at once, with lines and the expected form.
-func Validate(prev, next *Plan) Problems {
-	var probs Problems
+func Validate(prev, next *Plan) []Problem {
+	var probs []Problem
 	at := map[string]int{}
 	for _, s := range next.Steps {
 		if l, ok := at[s.ID]; ok {
-			probs = append(probs, Problem{s.Line, fmt.Sprintf("step id %s is used again (first at line %d); give this step a new id", s.ID, l)})
+			probs = append(probs, Problem{Line: s.Line, ID: s.ID, Msg: fmt.Sprintf("step id %s is used again (first at line %d); give this step a new id", s.ID, l)})
 			continue
 		}
 		at[s.ID] = s.Line
@@ -331,44 +336,44 @@ func Validate(prev, next *Plan) Problems {
 	for _, s := range next.Steps {
 		l := s.Line
 		if s.DoneWhen == "" {
-			probs = append(probs, Problem{l, fmt.Sprintf(`step %s has no "done when:" — add "done when: <a check>"`, s.ID)})
+			probs = append(probs, Problem{Line: l, ID: s.ID, Msg: fmt.Sprintf(`step %s has no "done when:" — add "done when: <a check>"`, s.ID)})
 		}
 		switch s.Box {
 		case Done:
 			if s.Account == "" {
-				probs = append(probs, Problem{l, fmt.Sprintf(`step %s is [x] without "account:" — add "account: <what was done>"`, s.ID)})
+				probs = append(probs, Problem{Line: l, ID: s.ID, Msg: fmt.Sprintf(`step %s is [x] without "account:" — add "account: <what was done>"`, s.ID)})
 			}
 		case Blocked, Dropped:
 			if s.Reason == "" {
-				probs = append(probs, Problem{l, fmt.Sprintf(`step %s is [%s] without "reason:" — add "reason: <why>"`, s.ID, s.Box)})
+				probs = append(probs, Problem{Line: l, ID: s.ID, Msg: fmt.Sprintf(`step %s is [%s] without "reason:" — add "reason: <why>"`, s.ID, s.Box)})
 			}
 		}
 		if s.Effort != "" && !slices.Contains(Efforts, s.Effort) {
-			probs = append(probs, Problem{l, fmt.Sprintf(`step %s: effort %q — write "effort: low", "medium" or "high"`, s.ID, s.Effort)})
+			probs = append(probs, Problem{Line: l, ID: s.ID, Msg: fmt.Sprintf(`step %s: effort %q — write "effort: low", "medium" or "high"`, s.ID, s.Effort)})
 		}
 		if s.Rules != "" && s.Rules != "workspace" {
-			probs = append(probs, Problem{l, fmt.Sprintf(`step %s: rules %q — the only value is "rules: workspace"`, s.ID, s.Rules)})
+			probs = append(probs, Problem{Line: l, ID: s.ID, Msg: fmt.Sprintf(`step %s: rules %q — the only value is "rules: workspace"`, s.ID, s.Rules)})
 		}
 		for _, d := range s.Needs {
 			if _, ok := at[d]; !ok {
-				probs = append(probs, Problem{l, fmt.Sprintf("step %s needs %s, which is not a step", s.ID, d)})
+				probs = append(probs, Problem{Line: l, ID: s.ID, Msg: fmt.Sprintf("step %s needs %s, which is not a step", s.ID, d)})
 			} else if d == s.ID {
-				probs = append(probs, Problem{l, fmt.Sprintf("step %s needs itself", s.ID)})
+				probs = append(probs, Problem{Line: l, ID: s.ID, Msg: fmt.Sprintf("step %s needs itself", s.ID)})
 			}
 		}
 		if s.Replaces != "" {
 			if _, ok := at[s.Replaces]; !ok || s.Replaces == s.ID {
-				probs = append(probs, Problem{l, fmt.Sprintf("step %s replaces %s, which is not another step", s.ID, s.Replaces)})
+				probs = append(probs, Problem{Line: l, ID: s.ID, Msg: fmt.Sprintf("step %s replaces %s, which is not another step", s.ID, s.Replaces)})
 			}
 		}
 	}
 	if c := cycle(next); c != nil {
-		probs = append(probs, Problem{next.Get(c[0]).Line, "the needs make a cycle: " + strings.Join(c, " → ") + "; take one need out"})
+		probs = append(probs, Problem{Line: next.Get(c[0]).Line, ID: c[0], Msg: "the needs make a cycle: " + strings.Join(c, " → ") + "; take one need out"})
 	}
 	if prev != nil {
 		for _, s := range prev.Steps {
 			if _, ok := at[s.ID]; !ok {
-				probs = append(probs, Problem{0, fmt.Sprintf("step %s (%s) was deleted — steps are dropped, never deleted: "+
+				probs = append(probs, Problem{ID: s.ID, Msg: fmt.Sprintf("step %s (%s) was deleted — steps are dropped, never deleted: "+
 					"keep it with [-] and \"reason: <why>\"", s.ID, oneLine(s.Title))})
 			}
 		}
@@ -417,10 +422,10 @@ func cycle(p *Plan) []string {
 // Check parses text and validates it against prev: the plan, or every
 // problem as one error (Problems).
 func Check(prev *Plan, text string) (*Plan, error) {
-	p, probs := Parse(text)
+	p, probs := ParseMarkdown(text)
 	probs = append(probs, Validate(prev, p)...)
 	if len(probs) > 0 {
-		return p, probs
+		return p, Problems(probs)
 	}
 	return p, nil
 }
@@ -454,7 +459,7 @@ func (p *Plan) Add(title, effort string, needs []string, doneWhen, body string) 
 	next := p.clone()
 	next.Steps = append(next.Steps, s)
 	if probs := Validate(p, next.reparsed()); len(probs) > 0 {
-		return nil, probs
+		return nil, Problems(probs)
 	}
 	p.Steps = next.Steps
 	return s, nil
@@ -520,7 +525,7 @@ func (p *Plan) clone() *Plan {
 
 // reparsed is the plan as its text reads back, with lines.
 func (p *Plan) reparsed() *Plan {
-	q, _ := Parse(p.Render())
+	q, _ := ParseMarkdown(p.Markdown())
 	return q
 }
 
