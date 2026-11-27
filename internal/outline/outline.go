@@ -90,6 +90,9 @@ func Parse(name string, src []byte, format string) *Tree {
 		parseText(t, ls)
 		t.Note = strings.TrimSpace(format + " did not parse (" + firstLine(err.Error()) + "); outlined as text. " + t.Note)
 	}
+	if len(t.Root.Children) == 0 && t.Note == "" {
+		t.Note = "no structure found"
+	}
 	t.finish(ls)
 	return t
 }
