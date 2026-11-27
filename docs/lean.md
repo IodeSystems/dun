@@ -25,6 +25,9 @@ mcpshell's args) and exec's environment are as before
 - **bash** is exec: the same job hand-off, cap and spill, `cd` nudge.
   Parameters `command`, `timeout` (default 30 s, at most 300), `stdin`.
 - **read** is file_read, with its access checks and whole-file rule.
+  `outline: true` returns the file's structure (a directory's tree) as ids,
+  `node: <id>` one part's lines, and `write {path, node, content}` replaces
+  that part (docs/outline.md; rules in `.dun/read_tree_rules.json`).
 - **write** has three forms in one schema: `{path, content}` creates or
   replaces (file_write, overwrite); `{path, old, new}` replaces one exact
   string (file_edit: an absent or repeated `old` is an error naming the
