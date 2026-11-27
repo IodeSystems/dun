@@ -1,5 +1,7 @@
 package harness
 
+import "github.com/iodesystems/dun/internal/leanplan"
+
 // Effort per request in lean mode (docs/lean.md "Effort per request"): the
 // main role's effort is the [>] step's (low, medium, high: the model's
 // levels of those names, clamped by sessionOpts like any level); a level
@@ -24,7 +26,7 @@ func (h *Harness) leanStep() (id, effort string) {
 		}
 		return h.cfg.LeanStep, ""
 	}
-	for _, s := range pl.Doing() {
+	for _, s := range leanplan.Doing(pl) {
 		if !h.leanStepHasChild(s.ID) {
 			return s.ID, s.Effort
 		}

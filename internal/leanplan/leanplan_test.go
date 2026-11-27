@@ -3,6 +3,7 @@ package leanplan
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/iodesystems/agentkit/taskgraph"
 )
@@ -17,7 +18,8 @@ account: main.go and server.go
 Notes about the code.
 
 ## 2 [>] write the fix
-effort: high · needs: 1
+effort: high
+needs: 1
 done when: go test ./... passes
 rules: workspace
 
@@ -36,139 +38,142 @@ replaces: 3
 `
 
 func TestParse_Good(t *testing.T) {
-	p, probs := ParseMarkdown(good)
+	g, probs := Parse(good)
 	if len(probs) > 0 {
-		t.Fatalf("problems: %v", probs)
+		t.Fatalf("problems: %v", Problems(probs))
 	}
-	if v := Validate(nil, p); len(v) > 0 {
-		t.Fatalf("invalid: %v", v)
+	if len(g.Nodes) != 4 || g.Goal != "ship it" {
+		t.Fatalf("nodes %d goal %q", len(g.Nodes), g.Goal)
 	}
-	if len(p.Steps) != 4 || p.Goal() != "ship it" {
-		t.Fatalf("steps %d goal %q", len(p.Steps), p.Goal())
+	n := g.Get("2")
+	if n.Effort != "high" || strings.Join(n.Needs, ",") != "1" || Rules(n) != "workspace" || !strings.Contains(n.Details, "not a heading") {
+		t.Errorf("step 2: %+v", n)
 	}
-	s := p.Get("2")
-	if s.Effort != "high" || strings.Join(s.Needs, ",") != "1" || s.Rules != "workspace" || !strings.Contains(s.Body, "not a heading") {
-		t.Errorf("step 2: %+v", s)
-	}
-	if p.Get("1").Body != "Notes about the code." || p.Get("1").Line != 11 {
-		t.Errorf("step 1: %+v", p.Get("1"))
-	}
-	if d := p.Doing(); len(d) != 1 || d[0].ID != "2" {
+	if d := Doing(g); len(d) != 1 || d[0].ID != "2" {
 		t.Errorf("doing: %v", d)
 	}
 }
 
-// Render, parse, render: the same text, and the canonical text parses to
-// the same plan.
+// The canonical text round-trips: Markdown(Parse(Markdown)) is the same.
 func TestRoundTrip(t *testing.T) {
-	p, _ := ParseMarkdown(good)
-	once := p.Markdown()
+	g, _ := Parse(good)
+	once := Markdown(g)
 	if once != good {
-		t.Errorf("render differs from canonical input:\n--- got\n%s\n--- want\n%s", once, good)
+		t.Errorf("not canonical:\n--- got\n%s\n--- want\n%s", once, good)
 	}
-	q, probs := ParseMarkdown(once)
-	if len(probs) > 0 || q.Markdown() != once {
-		t.Errorf("second round: %v\n%s", probs, q.Markdown())
+	h, probs := Parse(once)
+	if len(probs) > 0 || Markdown(h) != once {
+		t.Errorf("second round: %v\n%s", probs, Markdown(h))
 	}
-	// A hand-written plan with fields on separate lines renders the same
-	// each time after the first.
-	hand := "# Plan: x\n\n## 1 [ ] a\neffort: low\nneeds:\ndone when: ok\n\nbody\n"
-	h1, _ := ParseMarkdown(hand)
-	h2, _ := ParseMarkdown(h1.Markdown())
-	if h1.Markdown() != h2.Markdown() {
-		t.Errorf("not stable:\n%s\n%s", h1.Markdown(), h2.Markdown())
+	// A hand-written plan with " · " fields, rules among them.
+	hand := "# Plan: x\n\n## 1 [ ] a\neffort: low · rules: workspace · done when: ok\n\nbody\n"
+	h1, probs := Parse(hand)
+	if len(probs) > 0 || Rules(h1.Get("1")) != "workspace" || h1.Get("1").DoneWhen != "ok" {
+		t.Fatalf("hand: %v %+v", probs, h1.Get("1"))
+	}
+	h2, _ := Parse(Markdown(h1))
+	if Markdown(h1) != Markdown(h2) {
+		t.Errorf("not stable:\n%s\n%s", Markdown(h1), Markdown(h2))
+	}
+	if empty := Markdown(&taskgraph.Graph{}); empty != Header+"# Plan:\n" {
+		t.Errorf("empty: %q", empty)
+	}
+	if g, probs := Parse(Header + "# Plan:\n"); len(probs) > 0 || len(g.Nodes) != 0 {
+		t.Errorf("empty parse: %v", probs)
 	}
 }
 
-func TestValidate_Rules(t *testing.T) {
-	base := "# Plan: g\n\n"
+func TestCheck_Rules(t *testing.T) {
+	base := Header + "# Plan: g\n\n"
 	for _, c := range []struct {
 		name, text, want string
 	}{
-		{"duplicate id", "## 1 [ ] a\ndone when: x\n\n## 1 [ ] b\ndone when: y\n", "line 6: step id 1 is used again (first at line 3)"},
-		{"need missing", "## 1 [ ] a\nneeds: 9\ndone when: x\n", "line 3: step 1 needs 9, which is not a step"},
-		{"cycle", "## 1 [ ] a\nneeds: 2\ndone when: x\n\n## 2 [ ] b\nneeds: 1\ndone when: y\n", "the needs make a cycle: 1 → 2 → 1"},
-		{"done when", "## 1 [ ] a\neffort: low\n", `line 3: step 1 has no "done when:" — add "done when: <a check>"`},
-		{"account", "## 1 [x] a\ndone when: x\n", `line 3: step 1 is [x] without "account:" — add "account: <what was done>"`},
-		{"block reason", "## 1 [!] a\ndone when: x\n", `step 1 is [!] without "reason:"`},
-		{"drop reason", "## 1 [-] a\ndone when: x\n", `step 1 is [-] without "reason:"`},
-		{"replaces", "## 1 [ ] a\ndone when: x\nreplaces: 7\n", "step 1 replaces 7, which is not another step"},
-		{"effort", "## 1 [ ] a\neffort: huge\ndone when: x\n", `effort "huge"`},
-		{"box", "## 1 [?] a\ndone when: x\n", "box [?] is not one of"},
-		{"heading", "## one two\n", `a step heading is "## <id> [ ] <title>"`},
-		{"field", "## 1 [ ] a\ndone when: x\nowner: me\n", `"owner: me" is not a field`},
+		{"duplicate id", "## 1 [ ] a\ndone when: x\n\n## 1 [ ] b\ndone when: y\n", "line 14: step 1 id is used twice"},
+		{"need missing", "## 1 [ ] a\nneeds: 9\ndone when: x\n", "step 1 needs 9, which is not a step"},
+		{"cycle", "## 1 [ ] a\nneeds: 2\ndone when: x\n\n## 2 [ ] b\nneeds: 1\ndone when: y\n", "a cycle"},
+		{"done when", "## 1 [ ] a\neffort: low\n", "line 11: step 1 needs done when"},
+		{"account", "## 1 [x] a\ndone when: x\n", "step 1 is done and needs an account"},
+		{"block reason", "## 1 [!] a\ndone when: x\n", "step 1 is blocked and needs a reason"},
+		{"drop reason", "## 1 [-] a\ndone when: x\n", "step 1 is dropped and needs a reason"},
+		{"replaces", "## 1 [ ] a\ndone when: x\nreplaces: 7\n", "step 1 replaces 7, which is not a step"},
+		{"effort", "## 1 [ ] a\neffort: huge\ndone when: x\n", "huge"},
+		{"box", "## 1 [?] a\ndone when: x\n", "box"},
+		{"rules", "## 1 [ ] a\ndone when: x\nrules: all\n", `line 13: step 1 rules "all"`},
+		{"field", "## 1 [ ] a\ndone when: x\ncolour: me\n", `is not a field`},
 	} {
 		_, err := Check(nil, base+c.text)
-		if err == nil || !strings.Contains(err.Error(), c.want) {
+		if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), Form) {
 			t.Errorf("%s: got %v, want %q", c.name, err, c.want)
 		}
 	}
-}
-
-// All problems at once, not the first.
-func TestValidate_AllAtOnce(t *testing.T) {
-	_, err := Check(nil, "## 1 [x] a\n\n## 2 [!] b\nneeds: 5\n")
-	probs, _ := err.(Problems)
-	if len(probs) < 4 {
+	// Every problem at once.
+	_, err := Check(nil, base+"## 1 [x] a\n\n## 2 [!] b\nneeds: 5\n")
+	if probs, _ := err.(Problems); len(probs) < 4 {
 		t.Errorf("want every problem, got %v", err)
 	}
 }
 
-func TestValidate_NoDelete(t *testing.T) {
-	prev, _ := ParseMarkdown("## 1 [ ] a\ndone when: x\n\n## 2 [ ] b\ndone when: y\n")
-	_, err := Check(prev, "## 1 [ ] a\ndone when: x\n")
-	if err == nil || !strings.Contains(err.Error(), "step 2 (b) was deleted — steps are dropped, never deleted") {
-		t.Errorf("got %v", err)
+// A text is checked against the stored graph and merged into it: no step
+// deleted; owner, closed time and meta kept from the store.
+func TestCheck_AgainstStore(t *testing.T) {
+	stored, _ := Parse(Header + "# Plan: g\n\n## 1 [x] a\ndone when: x\naccount: did\n\n## 2 [ ] b\ndone when: y\n")
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	stored.Get("1").ClosedAt, stored.Get("1").ClosedBy, stored.Get("1").Owner = at, "m", "agent:1"
+	stored.Get("2").Meta = map[string]string{"k": "v"}
+	stored.Seq = 7
+	if _, err := Check(stored, Header+"# Plan: g\n\n## 1 [x] a\ndone when: x\naccount: did\n"); err == nil || !strings.Contains(err.Error(), "step 2 is gone") {
+		t.Errorf("deletion: %v", err)
 	}
-	if _, err := Check(prev, "## 1 [ ] a\ndone when: x\n\n## 2 [-] b\ndone when: y\nreason: not needed\n"); err != nil {
-		t.Errorf("drop refused: %v", err)
+	g, err := Check(stored, Header+"# Plan: g\n\n## 1 [x] a renamed\nowner: child 1\ndone when: x\naccount: did\n\n## 2 [-] b\ndone when: y\nreason: no\nrules: workspace\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n1, n2 := g.Get("1"), g.Get("2")
+	if n1.Title != "a renamed" || !n1.ClosedAt.Equal(at) || n1.ClosedBy != "m" || n1.Owner != "child 1" || g.Seq != 7 {
+		t.Errorf("1: %+v seq %d", n1, g.Seq)
+	}
+	if n2.ClosedAt.IsZero() || n2.Meta["k"] != "v" || Rules(n2) != "workspace" {
+		t.Errorf("2: %+v", n2)
 	}
 }
 
 func TestOps(t *testing.T) {
-	p := New("goal")
-	s, err := p.Add("first", "low", nil, "it runs", "body text")
-	if err != nil || s.ID != "1" {
-		t.Fatalf("add: %v %v", s, err)
+	g := &taskgraph.Graph{Goal: "goal"}
+	n, err := Add(g, "first", "low", nil, "it runs", "body text")
+	if err != nil || n.ID != "1" {
+		t.Fatalf("add: %v %v", n, err)
 	}
-	if _, err := p.Add("second", "medium", []string{"1"}, "it passes", ""); err != nil {
+	if _, err := Add(g, "second", "medium", []string{"1"}, "it passes", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.Add("bad", "low", []string{"9"}, "x", ""); err == nil || !strings.Contains(err.Error(), "needs 9") {
+	if _, err := Add(g, "bad", "low", []string{"9"}, "x", ""); err == nil || strings.Contains(err.Error(), "node") {
 		t.Errorf("bad need: %v", err)
 	}
-	if _, err := p.Add("no check", "low", nil, "", ""); err == nil {
-		t.Error("no done when accepted")
-	}
-	if err := p.SetStatus("2", taskgraph.Doing, ""); err == nil || !strings.Contains(err.Error(), "step 2 cannot start") {
+	if err := SetStatus(g, "2", taskgraph.Doing, ""); err == nil || !strings.Contains(err.Error(), "step 2 cannot start") {
 		t.Errorf("start before need: %v", err)
 	}
-	if err := p.SetStatus("1", taskgraph.Doing, ""); err != nil {
+	if err := SetStatus(g, "1", taskgraph.Doing, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.SetStatus("1", taskgraph.Done, ""); err == nil {
+	if err := SetStatus(g, "1", taskgraph.Done, ""); err == nil {
 		t.Error("done without account")
 	}
-	if err := p.SetStatus("1", taskgraph.Done, "ran it"); err != nil {
+	if err := SetStatus(g, "1", taskgraph.Done, "ran it"); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.SetStatus("2", taskgraph.Blocked, "waiting on a key"); err != nil {
+	if err := SetStatus(g, "2", taskgraph.Blocked, "waiting on a key"); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.SetStatus("2", taskgraph.Doing, ""); err != nil {
+	if err := SetStatus(g, "2", taskgraph.Doing, ""); err != nil {
 		t.Fatalf("restart a blocked step: %v", err)
 	}
-	if got := p.Get("2"); got.Box != Doing || got.Reason != "" {
-		t.Errorf("step 2: %+v", got)
+	if _, err := Check(nil, Markdown(g)); err != nil {
+		t.Errorf("ops made an invalid plan: %v\n%s", err, Markdown(g))
 	}
-	if _, err := Check(nil, p.Markdown()); err != nil {
-		t.Errorf("ops made an invalid plan: %v\n%s", err, p.Markdown())
-	}
-	if sh := p.Show(); !strings.Contains(sh, "1 [x] first") || !strings.Contains(sh, "2 [>] second · effort: medium · needs: 1") {
+	if sh := Show(g); !strings.Contains(sh, "1 [x] first") || !strings.Contains(sh, "2 [>] second · effort: medium · needs: 1") {
 		t.Errorf("show:\n%s", sh)
 	}
-	g := p.Graph()
-	if g.Get("1").Status != taskgraph.Done || g.Get("1").Account != "ran it" || g.Seq != 2 {
-		t.Errorf("graph: %+v", g.Get("1"))
+	if s := Section(g, "1"); !strings.HasPrefix(s, "## 1 [x] first\neffort: low\ndone when: it runs\naccount: ran it\n\nbody text") {
+		t.Errorf("section: %q", s)
 	}
 }

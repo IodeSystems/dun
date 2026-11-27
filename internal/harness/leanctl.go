@@ -29,9 +29,8 @@ type leanState struct {
 	sock  string
 
 	mu sync.Mutex
-	// last is the plan as last validated (lean plan file), lastText its text
-	// as on disk; nil before the file is first read.
-	last     *leanplan.Plan
+	// lastText is the plan file's text as dun last wrote or kept it
+	// (leanplanfile.go); the plan itself is the session's plan store.
 	lastText string
 	// steps maps a step id to the child working it (root).
 	steps map[string]int
@@ -201,9 +200,9 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 		}
 	}
 	srv.Handle("plan.add", plan(func(h *Harness, p planParams) (string, error) {
-		var added *leanplan.Step
-		err := h.leanPlanEdit(func(pl *leanplan.Plan) error {
-			s, err := pl.Add(p.Title, p.Effort, p.Needs, p.DoneWhen, p.Body)
+		var added *taskgraph.Node
+		err := h.leanPlanEdit(func(pl *taskgraph.Graph) error {
+			s, err := leanplan.Add(pl, p.Title, p.Effort, p.Needs, p.DoneWhen, p.Body)
 			added = s
 			return err
 		})
@@ -214,7 +213,7 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 	}))
 	status := func(to taskgraph.Status, why func(planParams) string, done string) ctl.Handler {
 		return plan(func(h *Harness, p planParams) (string, error) {
-			err := h.leanPlanEdit(func(pl *leanplan.Plan) error { return pl.SetStatus(p.ID, to, why(p)) })
+			err := h.leanPlanEdit(func(pl *taskgraph.Graph) error { return leanplan.SetStatus(pl, p.ID, to, why(p)) })
 			if err != nil {
 				return "", err
 			}
@@ -232,13 +231,12 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 	srv.Handle("plan.show", plan(func(h *Harness, p planParams) (string, error) {
 		pl := h.leanPlanNow()
 		if p.ID == "" {
-			return pl.Show(), nil
+			return leanplan.Show(pl), nil
 		}
-		s := pl.Get(p.ID)
-		if s == nil {
+		if pl.Get(p.ID) == nil {
 			return "", fmt.Errorf("no step %s", p.ID)
 		}
-		return s.Render(), nil
+		return leanplan.Section(pl, p.ID), nil
 	}))
 	srv.Handle("agent.run", plan(func(h *Harness, p planParams) (string, error) { return h.leanAgentRun(p.Step) }))
 	srv.Handle("agent.tell", plan(func(h *Harness, p planParams) (string, error) {
@@ -277,14 +275,7 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 
 // leanReadyLine is " Ready: 3, 4." after a change, "" for none.
 func (h *Harness) leanReadyLine() string {
-	pl := h.leanPlanNow()
-	g := pl.Graph()
-	var ready []string
-	for _, s := range pl.Steps {
-		if ok, _ := g.CanStart(s.ID); ok {
-			ready = append(ready, s.ID)
-		}
-	}
+	ready := leanplan.Ready(h.leanPlanNow())
 	if len(ready) == 0 {
 		return ""
 	}

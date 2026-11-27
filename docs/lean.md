@@ -42,13 +42,20 @@ skill. A call to one of dun's own names (`exec`, `file_edit`) is refused.
 ## Plan file
 
 `.dun/plans/<session>.md` in the workspace (`$DUN_SESSION.md` in the
-prompt), made at session start with a header comment that states the format;
-the first message of the person becomes `# Plan: <goal>`. This is the one
-thing dun writes into a repo, and only in lean mode.
+prompt), written at session start with a header comment that states the
+format; the first message of the person becomes `# Plan: <goal>`. This is the
+one thing dun writes into a repo, and only in lean mode.
+
+The file is the view and the edit surface, not the store (agreed with
+agentkit): the session's `<session>.plan.json` (`internal/harness/plan.go`)
+stays authoritative, so `/plan` shows the lean plan and a resume writes the
+file again from it. A text is parsed, validated against the stored graph and
+merged into it by id, keeping ClosedAt, ClosedBy and Meta from the stored
+step (a step the text closes gets a ClosedAt).
 
 ```
 ## <id> [<box>] <title>
-effort: low|medium|high · needs: 1,2
+effort: low|medium|high · owner: child 2 · needs: 1,2
 done when: <a check>
 account: <for done> / reason: <for block or drop>
 
@@ -57,8 +64,9 @@ account: <for done> / reason: <for block or drop>
 
 Box: `[ ]` todo, `[>]` doing, `[x]` done, `[!]` blocked, `[-]` dropped. Field
 lines run to the first blank line; ` · ` joins fields on one line. Fields:
-effort, needs, done when, account, reason, replaces, rules (`rules:
-workspace`: a child on the step reads the workspace's rules).
+effort, owner, needs, done when, account, reason, replaces, rules (`rules:
+workspace`: a child on the step reads the workspace's rules). Only `## <id>
+[<box>] <title>` starts a step; another `##` line (`## Notes`) is body.
 
 Validation (`internal/leanplan`), every problem at once with its line and the
 form expected (`line 9: step 3 is [x] without "account:" — add "account:
@@ -74,10 +82,12 @@ as each turn begins: one that validates is the plan; one that does not is put
 back to the last valid plan, and the call's result (or the turn's aside) says
 so with the problems.
 
-`internal/leanplan` is a shim over agentkit's `taskgraph.Graph` (its status
-rules: a start needs its needs done, done needs an account). Its API has the
-shape of taskgraph's coming `ParseMarkdown`, `Graph.Markdown` and `Validate`
-(agentkit v0.44.0), so the swap is a delete.
+The form, the parser, the canonical text and the rules are agentkit's
+taskgraph (v0.44.1: `ParseMarkdown`, `Graph.Markdown`, `Validate`, and the
+status rules: a start needs its needs done, done needs an account).
+`internal/leanplan` is the thin dun layer for what taskgraph does not do: the
+header comment, the `rules` field (`Node.Meta["rules"]`), the merge into the
+store, and the wording ("step", the form expected, `dun plan show`).
 
 ## Commands (through bash)
 
@@ -152,7 +162,8 @@ section (title, fields, body) and what to report. It marks a todo step
 `[>]` (its needs must be done). The child has bash, read and write, the short
 child prompt, the user's and the workspace's rules off unless the step says
 `rules: workspace`, and the step's effort. One child per step;
-`tell N`/`stop N` address it by step. Its final message arrives at the parent
+`tell N`/`stop N` address it by step, and the step shows `owner: child K`
+while it works (cleared by stop, close or drop). Its final message arrives at the parent
 as `step N: child K done after …: <report>`, with the step's done when and how
 to close it. The parent checks and closes the step; dun never closes a step
 from a report. `dun ask` from the child is `step N: child K asks: …` at the
@@ -195,5 +206,3 @@ through. Rebuild the bins (`make -C examples/harbor bin`) for a run.
   run every command on one combined pipe.
 - A child's `leanStep` is not in its saved record: a resumed child reports in
   the default form.
-- `/plan`'s screen does not show the lean plan file (the JSON plan stays
-  empty in lean).

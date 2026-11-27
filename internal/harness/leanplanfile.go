@@ -1,19 +1,24 @@
 package harness
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 
+	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/leanplan"
 )
 
 // The lean plan file, .dun/plans/<session>.md in the workspace (docs/lean.md
-// "Plan file"). The root's: a child reads it, the parent changes it. Every
-// write is checked against the last valid plan before it is saved (write,
-// dun plan); a change made around that (bash) is checked after the call
-// that made it and, when invalid, reverted with a notice (leanPlanCheck).
+// "Plan file"): the view and edit surface of the session's plan. The store is
+// <session>.plan.json (plan.go), which stays authoritative (agreed with
+// agentkit): a text is parsed, validated against the stored graph and merged
+// into it by id (leanplan.Check); dun plan changes the store and writes the
+// file. A change made around write and dun plan (bash) is checked after the
+// call that made it and as each turn begins; one that does not validate is
+// put back from the store, with a notice (leanPlanCheck). The root's.
 
 // leanPlanPath is the plan file's path.
 func (h *Harness) leanPlanPath() string {
@@ -25,25 +30,21 @@ func (h *Harness) leanPlanPath() string {
 	return filepath.Join(r.Workspace(), ".dun", "plans", id+".md")
 }
 
-// leanPlanInit reads the plan file, or creates it with the header (root,
-// at start). A file that does not validate is kept as it is and the empty
-// plan is the last valid one: the first change replaces it.
+// leanStored is the stored plan, archived steps too.
+func (h *Harness) leanStored() *taskgraph.Graph {
+	g := h.leanRoot().planNow().store.full()
+	return &g
+}
+
+// leanPlanInit writes the plan file from the store (root, at start): a new
+// session's is the header and "# Plan:", a resumed one's its steps.
 func (h *Harness) leanPlanInit() {
-	p := h.leanPlanPath()
 	h.lean.mu.Lock()
 	defer h.lean.mu.Unlock()
-	if b, err := os.ReadFile(p); err == nil {
-		if pl, err := leanplan.Check(nil, string(b)); err == nil {
-			h.lean.last, h.lean.lastText = pl, string(b)
-			return
-		}
-		h.lean.last = leanplan.New("")
-		h.lean.lastText = string(b)
-		return
+	text := leanplan.Markdown(h.leanStored())
+	if writePlanFile(h.leanPlanPath(), text) == nil {
+		h.lean.lastText = text
 	}
-	pl := leanplan.New("")
-	_ = writePlanFile(p, pl.Markdown())
-	h.lean.last, h.lean.lastText = pl, pl.Markdown()
 }
 
 func writePlanFile(path, text string) error {
@@ -53,81 +54,82 @@ func writePlanFile(path, text string) error {
 	return fsutil.WriteAtomic(path, []byte(text), 0o644)
 }
 
-// leanPlanGoal sets the plan's goal from the session's first message, while
-// the plan has none.
-func (h *Harness) leanPlanGoal(goal string) {
-	r := h.leanRoot()
-	if !r.cfg.Lean || r != h {
-		return
-	}
-	r.lean.mu.Lock()
-	defer r.lean.mu.Unlock()
-	if r.lean.last == nil || r.lean.last.Goal() != "" || len(r.lean.last.Steps) > 0 || goal == "" {
-		return
-	}
-	pl := leanplan.New(headLine(goal, 120))
-	if err := writePlanFile(r.leanPlanPath(), pl.Markdown()); err == nil {
-		r.lean.last, r.lean.lastText = pl, pl.Markdown()
-	}
-}
-
-// leanPlanNow is the last valid plan (a copy is not needed: callers read).
-func (h *Harness) leanPlanNow() *leanplan.Plan {
-	r := h.leanRoot()
-	r.lean.mu.Lock()
-	defer r.lean.mu.Unlock()
-	if r.lean.last == nil {
-		return leanplan.New("")
-	}
-	return r.lean.last
-}
-
-// leanPlanEdit changes the plan with f, validates it against the last
-// valid one and saves it; on an error nothing changes.
-func (h *Harness) leanPlanEdit(f func(*leanplan.Plan) error) error {
-	r := h.leanRoot()
-	r.lean.mu.Lock()
-	defer r.lean.mu.Unlock()
-	cur := r.lean.last
-	if cur == nil {
-		cur = leanplan.New("")
-	}
-	next, _ := leanplan.ParseMarkdown(cur.Markdown()) // a copy to change
-	if err := f(next); err != nil {
-		return err
-	}
-	text := next.Markdown()
-	checked, err := leanplan.Check(cur, text)
+// leanSave replaces the stored plan with g (already checked) and, when text
+// is "", writes the file from it; else the file is text as written.
+// Caller holds the root's lean.mu.
+func (r *Harness) leanSave(g *taskgraph.Graph, text string) error {
+	err := planStore{r}.Update(context.Background(), func(cur *taskgraph.Graph) error {
+		*cur = g.Clone()
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	if err := writePlanFile(r.leanPlanPath(), text); err != nil {
-		return err
+	if text == "" {
+		text = leanplan.Markdown(g)
+		if err := writePlanFile(r.leanPlanPath(), text); err != nil {
+			return err
+		}
 	}
-	r.lean.last, r.lean.lastText = checked, text
+	r.lean.lastText = text
 	return nil
 }
 
+// leanPlanGoal sets the plan's goal from the session's first message, while
+// the plan has none and no steps.
+func (h *Harness) leanPlanGoal(goal string) {
+	if !h.cfg.Lean || h.parent != nil || goal == "" {
+		return
+	}
+	h.lean.mu.Lock()
+	defer h.lean.mu.Unlock()
+	g := h.leanStored()
+	if g.Goal != "" || len(g.Nodes) > 0 {
+		return
+	}
+	g.Goal = headLine(goal, 120)
+	_ = h.leanSave(g, "")
+}
+
+// leanPlanNow is the stored plan.
+func (h *Harness) leanPlanNow() *taskgraph.Graph { return h.leanStored() }
+
+// leanPlanEdit changes the plan with f, validates it against the stored one
+// and saves it; on an error nothing changes.
+func (h *Harness) leanPlanEdit(f func(*taskgraph.Graph) error) error {
+	r := h.leanRoot()
+	r.lean.mu.Lock()
+	defer r.lean.mu.Unlock()
+	cur := r.leanStored()
+	next := cur.Clone()
+	if err := f(&next); err != nil {
+		return err
+	}
+	if probs := taskgraph.Validate(cur, &next); len(probs) > 0 {
+		return leanplan.Problems(probs)
+	}
+	return r.leanSave(&next, "")
+}
+
 // leanPlanWrite is a whole new text for the plan file (the write tool): the
-// problems, or nil once it is saved.
+// problems, or nil once it is kept (the file as written).
 func (h *Harness) leanPlanWrite(text string) error {
 	r := h.leanRoot()
 	r.lean.mu.Lock()
 	defer r.lean.mu.Unlock()
-	pl, err := leanplan.Check(r.lean.last, text)
+	g, err := leanplan.Check(r.leanStored(), text)
 	if err != nil {
 		return err
 	}
 	if err := writePlanFile(r.leanPlanPath(), text); err != nil {
 		return err
 	}
-	r.lean.last, r.lean.lastText = pl, text
-	return nil
+	return r.leanSave(g, text)
 }
 
-// leanPlanCheck looks at the plan file after a call: a change that
-// validates becomes the plan; one that does not is reverted to the last
-// valid plan, and the notice says what was wrong. "" when nothing changed.
+// leanPlanCheck looks at the plan file: a change that validates is kept; one
+// that does not is put back from the store, and the notice says what was
+// wrong. "" when nothing changed.
 func (h *Harness) leanPlanCheck() string {
 	r := h.leanRoot()
 	if !r.cfg.Lean {
@@ -140,20 +142,19 @@ func (h *Harness) leanPlanCheck() string {
 	if err == nil && string(b) == r.lean.lastText {
 		return ""
 	}
+	stored := r.leanStored()
 	if err == nil {
-		if pl, cerr := leanplan.Check(r.lean.last, string(b)); cerr == nil {
-			r.lean.last, r.lean.lastText = pl, string(b)
-			return ""
-		} else {
-			err = cerr
+		g, cerr := leanplan.Check(stored, string(b))
+		if cerr == nil {
+			if cerr = r.leanSave(g, string(b)); cerr == nil {
+				return ""
+			}
 		}
+		err = cerr
 	} else {
 		err = fmt.Errorf("the file was removed")
 	}
-	if r.lean.last == nil {
-		return ""
-	}
-	text := r.lean.last.Markdown()
+	text := leanplan.Markdown(stored)
 	if werr := writePlanFile(p, text); werr != nil {
 		return "[plan] " + p + " is not valid and could not be put back: " + werr.Error()
 	}

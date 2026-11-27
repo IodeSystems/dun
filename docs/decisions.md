@@ -2433,6 +2433,12 @@ model switch or a crash dropped it with no trace.
   socket. The spec's decisions are Carl's; docs/lean.md is the whole design.
   Code: internal/harness/lean*.go, internal/leanplan, internal/ctl,
   cmd/dun/leancmd.go.
+- **The plan's store is <session>.plan.json; the file is the view** (agreed
+  with agentkit, 2026-11-27): the form and its rules are agentkit
+  taskgraph's (v0.44.1); a text is validated against the stored graph and
+  merged by id (ClosedAt, ClosedBy, Meta kept). internal/leanplan is the dun
+  layer: the header comment, `rules:` in Meta, the merge, the wording. A
+  child's step shows `owner: child N`.
 - **Fixed per session** for the prompt cache: `--lean` / `DUN_LEAN`, kept in
   the session's meta; a change on a session with history is refused. Off,
   the tool list, the prompt (pinned by sha256 against host-functions 9c48957),
@@ -2458,8 +2464,9 @@ model switch or a crash dropped it with no trace.
     `{path, section, content}` matches a step id or a heading's slug and keeps
     the heading unless content starts with one. A write to the plan file is
     validated and saved by dun, not by the file tools.
-  - `dun plan` operations save the plan in the canonical form
-    (leanplan.Markdown): a hand-formatted step is normalized by the next one.
+  - `dun plan` operations write the file from the store in the canonical
+    form: a hand-formatted step is normalized by the next one. A kept hand
+    edit stays as written until then.
   - The plan file is checked after every tool call (a bash edit, a job, a
     child's bash) and as each turn begins; a valid change is taken, an
     invalid one put back with the problems in that result or the turn's aside.

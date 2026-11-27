@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/leanplan"
 )
@@ -121,7 +122,7 @@ func TestLean_PlanWrites(t *testing.T) {
 	if msg != "" || !strings.Contains(out, "Added step 1") {
 		t.Fatalf("add: %q %q", out, msg)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": "x", "needs": []string{"9"}, "done_when": "y"}); !strings.Contains(msg, "needs 9, which is not a step") {
+	if _, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": "x", "needs": []string{"9"}, "done_when": "y"}); !strings.Contains(msg, "no step 9") {
 		t.Errorf("bad need: %q", msg)
 	}
 	if _, msg := ctlCall(t, h, tok, "plan.close", map[string]any{"id": "1", "account": "done"}); !strings.Contains(msg, "cannot go to done") {
@@ -136,26 +137,26 @@ func TestLean_PlanWrites(t *testing.T) {
 	rel, _ := filepath.Rel(ws, h.leanPlanPath())
 	before, _ := os.ReadFile(h.leanPlanPath())
 	// write: a deletion is refused, the file unchanged.
-	if out := fileCall(t, h, "write", map[string]any{"path": rel, "content": "# Plan: x\n"}); !strings.Contains(out, "step 1 (build) was deleted") {
+	if out := fileCall(t, h, "write", map[string]any{"path": rel, "content": "# Plan: x\n"}); !strings.Contains(out, "step 1 is gone") {
 		t.Errorf("write deleting a step: %s", out)
 	}
 	if after, _ := os.ReadFile(h.leanPlanPath()); string(after) != string(before) {
 		t.Error("a refused write changed the file")
 	}
 	// write by section: close step 1 without an account is refused.
-	if out := fileCall(t, h, "write", map[string]any{"path": rel, "section": "1", "content": "## 1 [x] build\ndone when: go build passes\n"}); !strings.Contains(out, `without "account:"`) {
+	if out := fileCall(t, h, "write", map[string]any{"path": rel, "section": "1", "content": "## 1 [x] build\ndone when: go build passes\n"}); !strings.Contains(out, "needs an account") {
 		t.Errorf("section close without account: %s", out)
 	}
 	if out := fileCall(t, h, "write", map[string]any{"path": rel, "section": "1", "content": "## 1 [x] build\ndone when: go build passes\naccount: it built\n"}); strings.HasPrefix(out, "ERROR") {
 		t.Errorf("section close: %s", out)
 	}
-	if s := h.leanPlanNow().Get("1"); s == nil || s.Box != leanplan.Done || s.Account != "it built" {
+	if s := h.leanPlanNow().Get("1"); s == nil || s.Status != taskgraph.Done || s.Account != "it built" {
 		t.Errorf("step 1: %+v", s)
 	}
 	// bash around write: an invalid change is put back, with a notice.
 	valid, _ := os.ReadFile(h.leanPlanPath())
 	out = fileCall(t, h, "bash", map[string]any{"command": "printf '\\n## 1 [ ] again\\n' >> " + rel})
-	if !strings.Contains(out, "is not valid, so it was put back") || !strings.Contains(out, "step id 1 is used again") {
+	if !strings.Contains(out, "is not valid, so it was put back") || !strings.Contains(out, "step 1 id is used twice") {
 		t.Errorf("bypass: %s", out)
 	}
 	if after, _ := os.ReadFile(h.leanPlanPath()); string(after) != string(valid) {
@@ -194,6 +195,13 @@ func TestLean_SocketSecurity(t *testing.T) {
 	out, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"})
 	if msg != "" || !strings.Contains(out, "Started child 1 on step 1") {
 		t.Fatalf("agent run: %q %q", out, msg)
+	}
+	// The store (<session>.plan.json) has the owner, and the file shows it.
+	if b, _ := os.ReadFile(h.leanPlanPath()); h.leanPlanNow().Get("1").Owner != "child 1" || !strings.Contains(string(b), "owner: child 1") {
+		t.Errorf("owner line:\n%s", b)
+	}
+	if b, _ := os.ReadFile(PlanFile(h.cfg.SessionFile)); !strings.Contains(string(b), `"owner": "child 1"`) {
+		t.Errorf("plan.json:\n%s", b)
 	}
 	sa := h.agentByID(1)
 	sa.mu.Lock()
@@ -235,7 +243,7 @@ func TestLean_SocketSecurity(t *testing.T) {
 		!strings.Contains(queued, "done when: it says ok") || !strings.Contains(queued, "dun plan close 1") {
 		t.Errorf("notices:\n%s", queued)
 	}
-	if s := h.leanPlanNow().Get("1"); s.Box != leanplan.Doing {
+	if s := h.leanPlanNow().Get("1"); s.Status != taskgraph.Doing {
 		t.Errorf("a report closed the step: %+v", s)
 	}
 	if _, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"}); !strings.Contains(msg, "already has child 1") {
@@ -255,11 +263,11 @@ func TestLean_EffortPerStep(t *testing.T) {
 	if w := h.leanEffort("xhigh"); w != "" {
 		t.Errorf("no step: %q", w)
 	}
-	_ = h.leanPlanEdit(func(p *leanplan.Plan) error {
-		if _, err := p.Add("a", "low", nil, "x", ""); err != nil {
+	_ = h.leanPlanEdit(func(p *taskgraph.Graph) error {
+		if _, err := leanplan.Add(p, "a", "low", nil, "x", ""); err != nil {
 			return err
 		}
-		return p.SetStatus("1", "doing", "")
+		return leanplan.SetStatus(p, "1", "doing", "")
 	})
 	if w := h.leanEffort("xhigh"); w != "low" {
 		t.Errorf("[>] low: %q", w)
@@ -281,14 +289,14 @@ func TestLean_EffortPerStep(t *testing.T) {
 		t.Errorf("ceiling: %q", w)
 	}
 	// A new step resets the step-up.
-	_ = h.leanPlanEdit(func(p *leanplan.Plan) error {
-		if _, err := p.Add("b", "high", nil, "y", ""); err != nil {
+	_ = h.leanPlanEdit(func(p *taskgraph.Graph) error {
+		if _, err := leanplan.Add(p, "b", "high", nil, "y", ""); err != nil {
 			return err
 		}
-		if err := p.SetStatus("1", "done", "ok"); err != nil {
+		if err := leanplan.SetStatus(p, "1", "done", "ok"); err != nil {
 			return err
 		}
-		return p.SetStatus("2", "doing", "")
+		return leanplan.SetStatus(p, "2", "doing", "")
 	})
 	if w := h.leanEffort("xhigh"); w != "high" {
 		t.Errorf("new step: %q", w)

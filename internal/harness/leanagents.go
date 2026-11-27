@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/iodesystems/agentkit/taskgraph"
@@ -35,9 +36,9 @@ func (h *Harness) leanAgentRun(id string) (string, error) {
 	if s == nil {
 		return "", fmt.Errorf("no step %s: dun plan show lists them", id)
 	}
-	switch s.Box {
-	case leanplan.Done, leanplan.Dropped:
-		return "", fmt.Errorf("step %s is [%s]: nothing to work", id, s.Box)
+	switch s.Status {
+	case taskgraph.Done, taskgraph.Dropped:
+		return "", fmt.Errorf("step %s is [%s]: nothing to work", id, leanplan.Box(s.Status))
 	}
 	h.lean.mu.Lock()
 	if num, ok := h.lean.steps[id]; ok {
@@ -47,16 +48,23 @@ func (h *Harness) leanAgentRun(id string) (string, error) {
 		}
 	}
 	h.lean.mu.Unlock()
-	if s.Box != leanplan.Doing {
-		if err := h.leanPlanEdit(func(p *leanplan.Plan) error { return p.SetStatus(id, taskgraph.Doing, "") }); err != nil {
+	if s.Status != taskgraph.Doing {
+		if err := h.leanPlanEdit(func(p *taskgraph.Graph) error { return leanplan.SetStatus(p, id, taskgraph.Doing, "") }); err != nil {
 			return "", err
 		}
 	}
-	ctx := context.WithValue(context.Background(), leanSpawnKey{}, leanSpawn{step: id, rules: s.Rules == "workspace"})
-	sa, err := h.spawnAgentFor(ctx, leanBrief(s), "", "", "", s.Effort, "", "", "")
+	ctx := context.WithValue(context.Background(), leanSpawnKey{}, leanSpawn{step: id, rules: leanplan.Rules(s) == "workspace"})
+	sa, err := h.spawnAgentFor(ctx, leanBrief(pl, id), "", "", "", s.Effort, "", "", "")
 	if err != nil {
 		return "", err
 	}
+	// The step shows who works it: "owner: child N" (agentkit v0.44.1).
+	_ = h.leanPlanEdit(func(p *taskgraph.Graph) error {
+		if n := p.Get(id); n != nil {
+			n.Owner = leanChildOwner(sa.num)
+		}
+		return nil
+	})
 	h.lean.mu.Lock()
 	if h.lean.steps == nil {
 		h.lean.steps = map[string]int{}
@@ -102,12 +110,25 @@ func (h *Harness) LeanChildrenRunning() int {
 	return n
 }
 
-// leanStepEnded forgets the step's child (not the child itself).
+// leanStepEnded forgets the step's child (not the child itself), and the
+// step's owner line.
 func (h *Harness) leanStepEnded(id string) {
 	h.lean.mu.Lock()
+	num, ok := h.lean.steps[id]
 	delete(h.lean.steps, id)
 	h.lean.mu.Unlock()
+	if ok {
+		_ = h.leanPlanEdit(func(p *taskgraph.Graph) error {
+			if n := p.Get(id); n != nil && n.Owner == leanChildOwner(num) {
+				n.Owner = ""
+			}
+			return nil
+		})
+	}
 }
+
+// leanChildOwner is a step's owner line for child num.
+func leanChildOwner(num int) string { return "child " + strconv.Itoa(num) }
 
 // leanStepHasChild: a live child works step id.
 func (h *Harness) leanStepHasChild(id string) bool {
@@ -123,9 +144,9 @@ func (h *Harness) leanStepHasChild(id string) bool {
 
 // leanBrief is the child's first message: the step's section, and what to
 // do with it.
-func leanBrief(s *leanplan.Step) string {
+func leanBrief(pl *taskgraph.Graph, id string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Work step %s of your parent's plan:\n\n%s\n", s.ID, strings.TrimSpace(s.Render()))
+	fmt.Fprintf(&b, "Work step %s of your parent's plan:\n\n%s\n", id, strings.TrimSpace(leanplan.Section(pl, id)))
 	b.WriteString("\nWhen it is done, end your turn with a report against \"done when\": what you did and how you checked it. " +
 		"Your parent checks it and closes the step. If you cannot go on without an answer, run dun ask \"<question>\" and end your turn.")
 	return b.String()

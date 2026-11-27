@@ -1,38 +1,33 @@
-// Package leanplan is lean mode's plan file (docs/lean.md): a Markdown file,
-// one section per step, parsed, rendered and validated here, and mapped onto
-// agentkit's taskgraph.Graph for its status rules. It is a shim: agentkit
-// taskgraph's own ParseMarkdown, Graph.Markdown and Validate (agentkit
-// v0.44.0, with Node.Effort and Node.Meta) replace it later. The names and
-// shapes here match those (ParseMarkdown(text) (*Plan, []Problem),
-// Plan.Markdown(), Validate(prev, next) []Problem, Problem{Line, ID, Msg}),
-// so the swap is a delete and a rename of Plan to taskgraph.Graph.
+// Package leanplan is lean mode's plan file (docs/lean.md), a thin layer
+// over agentkit's taskgraph (v0.44.0: ParseMarkdown, Graph.Markdown,
+// Validate). The file is the view and the edit surface; the store is the
+// session's <session>.plan.json (harness plan.go), which stays
+// authoritative: a text is parsed, validated against the stored graph and
+// merged into it by id (Merge).
 //
-// A step:
+// What this layer adds to taskgraph's form:
 //
-//	## <id> [<box>] <title>
-//	effort: low|medium|high · needs: 1,2
-//	done when: <a check>
-//	account: <for done> / reason: <for block or drop>
-//
-//	<free body: context, links, notes>
-//
-// Field lines run up to the first blank line; " · " joins fields on one line.
-// The box is [ ] todo, [>] doing, [x] done, [!] blocked, [-] dropped.
-// Steps are dropped, never deleted.
+//   - the header comment a new file starts with (taskgraph reads only "#
+//     Plan:" outside a section): an HTML comment before the first step is
+//     left out of the parse, and Markdown writes it back;
+//   - the "rules: workspace" field line, kept in Node.Meta["rules"];
+//   - the wording of problems ("step", the form expected) and of `dun plan
+//     show`.
 package leanplan
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
+	"time"
 
 	"github.com/iodesystems/agentkit/taskgraph"
 )
 
-// Header is the comment a new plan file starts with: the format, for the
-// model that edits the file by hand.
+// Header is the comment a plan file starts with: the format, for the model
+// that edits the file by hand.
 const Header = `<!-- One section per step:
 ## <id> [ ] <title>        box: [ ] todo [>] doing [x] done [!] blocked [-] dropped
 effort: low|medium|high · needs: 1,2
@@ -43,533 +38,353 @@ account: <for done> / reason: <for block or drop>
 Steps are dropped, never deleted. -->
 `
 
-// Boxes, as written between the brackets.
-const (
-	Todo    = " "
-	Doing   = ">"
-	Done    = "x"
-	Blocked = "!"
-	Dropped = "-"
-)
+// Form is the form a plan's problems point to.
+const Form = `The form: "## <id> [<box>] <title>", then field lines (effort, needs, done when, account, reason, replaces, rules), a blank line, the body.`
 
-var boxStatus = map[string]taskgraph.Status{Todo: taskgraph.Todo, Doing: taskgraph.Doing, Done: taskgraph.Done,
-	Blocked: taskgraph.Blocked, Dropped: taskgraph.Dropped}
-
-// BoxOf is a status's box.
-func BoxOf(s taskgraph.Status) string {
-	for b, st := range boxStatus {
-		if st == s {
-			return b
-		}
+// Box is a status's box character.
+func Box(s taskgraph.Status) string {
+	switch s {
+	case taskgraph.Doing:
+		return ">"
+	case taskgraph.Done:
+		return "x"
+	case taskgraph.Blocked:
+		return "!"
+	case taskgraph.Dropped:
+		return "-"
 	}
-	return Todo
+	return " "
 }
 
-// Efforts are the levels a step may name.
-var Efforts = []string{"low", "medium", "high"}
+// MetaRules is the Node.Meta key of the rules field.
+const MetaRules = "rules"
 
-// Step is one section.
-type Step struct {
-	ID, Box, Title string
-	Effort         string
-	Needs          []string
-	DoneWhen       string
-	Account        string
-	Reason         string
-	Replaces       string
-	// Rules is "workspace" when a child working the step reads the
-	// workspace's rules files; "" leaves them out (a lean child's default).
-	Rules string
-	// Body is the free Markdown after the field lines, trimmed.
-	Body string
-	// Line is the heading's line, 1-based; 0 for a step not parsed.
-	Line int
-}
-
-// Status is the step's taskgraph status.
-func (s *Step) Status() taskgraph.Status { return boxStatus[s.Box] }
-
-// Plan is the whole file.
-type Plan struct {
-	// Head is everything before the first step: the header comment, the
-	// "# Plan: <goal>" line and any text the model put there, as written.
-	Head  string
-	Steps []*Step
-}
-
-// Get is the step with id, or nil.
-func (p *Plan) Get(id string) *Step {
-	for _, s := range p.Steps {
-		if s.ID == id {
-			return s
-		}
+// Rules is the node's rules field ("workspace" or "").
+func Rules(n *taskgraph.Node) string {
+	if n == nil || n.Meta == nil {
+		return ""
 	}
-	return nil
+	return n.Meta[MetaRules]
 }
 
-// Goal is the "# Plan: <goal>" line's goal, "" when there is none.
-func (p *Plan) Goal() string {
-	for _, l := range strings.Split(p.Head, "\n") {
-		if g, ok := strings.CutPrefix(l, "# Plan:"); ok {
-			return strings.TrimSpace(g)
-		}
-	}
-	return ""
-}
-
-// New is an empty plan for goal.
-func New(goal string) *Plan {
-	return &Plan{Head: Header + "# Plan: " + oneLine(goal) + "\n"}
-}
-
-// Problem is one thing wrong with a plan, at a line (0: the whole plan).
-type Problem struct {
-	Line int
-	// ID is the step the problem is about, "" for the plan's.
-	ID  string
-	Msg string
-}
-
-func (p Problem) String() string {
-	if p.Line > 0 {
-		return fmt.Sprintf("line %d: %s", p.Line, p.Msg)
-	}
-	return p.Msg
-}
-
-// Problems is every problem found, as one error.
-type Problems []Problem
+// Problems is a plan's problems as one error, in the plan's words.
+type Problems []taskgraph.Problem
 
 func (ps Problems) Error() string {
-	lines := make([]string, len(ps))
-	for i, p := range ps {
-		lines[i] = p.String()
+	lines := make([]string, 0, len(ps)+1)
+	for _, p := range ps {
+		lines = append(lines, Problem(p))
 	}
+	lines = append(lines, Form)
 	return strings.Join(lines, "\n")
 }
 
-var (
-	headingRe = regexp.MustCompile(`^##\s+(\S+)\s+\[(.)\]\s*(.*)$`)
-	idRe      = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
-)
-
-// fieldKeys are the field names, as written.
-var fieldKeys = []string{"effort", "needs", "done when", "account", "reason", "replaces", "rules"}
-
-const stepForm = `"## <id> [ ] <title>"`
-
-// Parse reads text. Problems are the ones of form (a heading or a field not
-// in the format); Validate finds the rest. A plan is returned either way.
-func ParseMarkdown(text string) (*Plan, []Problem) {
-	p := &Plan{}
-	var probs []Problem
-	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-	var head []string
-	var cur *Step
-	var body []string
-	inFields, inComment, inFence := false, false, false
-	flush := func() {
-		if cur != nil {
-			cur.Body = strings.TrimSpace(strings.Join(body, "\n"))
-			p.Steps = append(p.Steps, cur)
-		}
-		cur, body = nil, nil
+// Problem is one problem in the plan's words: "line 9: step 3 is done and
+// needs an account: …".
+func Problem(p taskgraph.Problem) string {
+	var b strings.Builder
+	if p.Line > 0 {
+		fmt.Fprintf(&b, "line %d: ", p.Line)
 	}
-	for i, l := range lines {
-		n := i + 1
-		trim := strings.TrimSpace(l)
-		// Inside a comment or a fence a "## " line is text.
-		if inComment || (!inFence && !inFields && strings.HasPrefix(trim, "<!--")) {
-			rest := trim
-			if !inComment {
-				rest = trim[4:]
+	if p.ID != "" {
+		fmt.Fprintf(&b, "step %s ", p.ID)
+	}
+	b.WriteString(stepWords.Replace(p.Msg))
+	return b.String()
+}
+
+// strip is text without what taskgraph does not read: comments before the
+// first step (blanked, so lines keep their numbers) and rules field parts
+// (taken out; a line left empty is removed, and lines maps the text's lines
+// back). rules is each step's rules value.
+func strip(text string) (out string, lines []int, rules map[string]string, probs []taskgraph.Problem) {
+	in := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	rules = map[string]string{}
+	var kept []string
+	comment, section, fields, fenced := false, false, false, false
+	id := ""
+	for i, l := range in {
+		no := i + 1
+		t := strings.TrimSpace(l)
+		if section && !fields && strings.HasPrefix(t, "```") {
+			fenced = !fenced
+		}
+		if !section && (comment || strings.HasPrefix(t, "<!--")) {
+			rest := t
+			if !comment {
+				rest = t[4:]
 			}
-			inComment = !strings.Contains(rest, "-->")
-			if cur == nil {
-				head = append(head, l)
-			} else {
-				body = append(body, l)
-			}
+			comment = !strings.Contains(rest, "-->")
+			kept, lines = append(kept, ""), append(lines, no)
 			continue
 		}
-		if cur != nil && !inFields && strings.HasPrefix(trim, "```") {
-			inFence = !inFence
-		}
-		if !inFence && strings.HasPrefix(l, "## ") {
-			m := headingRe.FindStringSubmatch(l)
-			if m == nil {
-				probs = append(probs, Problem{Line: n, Msg: "a step heading is " + stepForm + "; this one is not: " + oneLine(l)})
-				if cur != nil {
-					body = append(body, l)
-				} else {
-					head = append(head, l)
-				}
-				continue
-			}
-			flush()
-			cur = &Step{ID: m[1], Box: m[2], Title: strings.TrimSpace(m[3]), Line: n}
-			if _, ok := boxStatus[cur.Box]; !ok {
-				probs = append(probs, Problem{Line: n, ID: cur.ID, Msg: fmt.Sprintf("step %s: box [%s] is not one of [ ] [>] [x] [!] [-]", cur.ID, cur.Box)})
-			}
-			if !idRe.MatchString(cur.ID) {
-				probs = append(probs, Problem{Line: n, ID: cur.ID, Msg: fmt.Sprintf("step id %q: use letters, digits, '.', '_' or '-'", cur.ID)})
-			}
-			inFields = true
+		if !fenced && stepHead.MatchString(l) {
+			section, fields = true, true
+			id, _, _ = strings.Cut(strings.TrimSpace(l[3:]), " ")
+			kept, lines = append(kept, l), append(lines, no)
 			continue
 		}
-		if cur == nil {
-			head = append(head, l)
-			continue
+		if fields && t == "" {
+			fields = false
 		}
-		if inFields {
-			if trim == "" {
-				inFields = false
-				continue
-			}
+		if fields {
+			var rest []string
 			for _, part := range strings.Split(l, " · ") {
-				if pr, ok := setField(cur, part); !ok {
-					probs = append(probs, Problem{Line: n, ID: cur.ID, Msg: pr})
+				k, v, ok := strings.Cut(part, ":")
+				if ok && strings.ToLower(strings.TrimSpace(k)) == MetaRules {
+					v = strings.ToLower(strings.TrimSpace(v))
+					if v != "workspace" {
+						probs = append(probs, taskgraph.Problem{Line: no, ID: id, Msg: fmt.Sprintf(`rules %q: the only value is "rules: workspace"`, v)})
+					}
+					rules[id] = v
+					continue
 				}
+				rest = append(rest, part)
 			}
+			if len(rest) == 0 {
+				continue // the line was only rules
+			}
+			l = strings.Join(rest, " · ")
+		}
+		kept, lines = append(kept, l), append(lines, no)
+	}
+	return strings.Join(kept, "\n"), lines, rules, probs
+}
+
+// Parse reads a plan file: the graph, and every problem of its form and
+// rules (taskgraph's, with the file's line numbers).
+func Parse(text string) (*taskgraph.Graph, []taskgraph.Problem) {
+	clean, lines, rules, probs := strip(text)
+	g, tp := taskgraph.ParseMarkdown(clean)
+	for _, p := range tp {
+		if p.Line > 0 && p.Line <= len(lines) {
+			p.Line = lines[p.Line-1]
+		}
+		probs = append(probs, p)
+	}
+	for _, n := range g.Nodes {
+		if r, ok := rules[n.ID]; ok && r != "" {
+			if n.Meta == nil {
+				n.Meta = map[string]string{}
+			}
+			n.Meta[MetaRules] = r
+		}
+	}
+	return g, probs
+}
+
+// Check parses text, validates it against the stored graph (nil: none) and
+// merges it into a copy of stored: the plan to keep, or every problem as one
+// error (Problems).
+func Check(stored *taskgraph.Graph, text string) (*taskgraph.Graph, error) {
+	g, probs := Parse(text)
+	if stored != nil {
+		seen := map[string]bool{}
+		for _, p := range probs {
+			seen[p.String()] = true
+		}
+		for _, p := range taskgraph.Validate(stored, g) {
+			if !seen[p.String()] {
+				probs = append(probs, p)
+			}
+		}
+	}
+	if len(probs) > 0 {
+		return nil, Problems(probs)
+	}
+	return Merge(stored, g), nil
+}
+
+// Merge is next with what the text does not hold kept from stored, by id:
+// ClosedAt, ClosedBy and Meta (but the rules field, which the text holds;
+// owner is a field line since agentkit v0.44.1). A step the text closes gets a ClosedAt; one it reopens loses it.
+// Seq stays at least stored's, so an id is never reused.
+func Merge(stored, next *taskgraph.Graph) *taskgraph.Graph {
+	out := next.Clone()
+	if stored == nil {
+		return &out
+	}
+	out.Seq = max(out.Seq, stored.Seq)
+	for _, n := range out.Nodes {
+		meta := map[string]string{}
+		rules := Rules(n)
+		if s := stored.Get(n.ID); s != nil {
+			maps.Copy(meta, s.Meta)
+			closed := n.Status == taskgraph.Done || n.Status == taskgraph.Dropped
+			switch {
+			case closed && s.Status == n.Status:
+				n.ClosedAt, n.ClosedBy = s.ClosedAt, s.ClosedBy
+			case closed:
+				n.ClosedAt = time.Now().UTC()
+			}
+		} else if n.Status == taskgraph.Done || n.Status == taskgraph.Dropped {
+			n.ClosedAt = time.Now().UTC()
+		}
+		delete(meta, MetaRules)
+		if rules != "" {
+			meta[MetaRules] = rules
+		}
+		n.Meta = nil
+		if len(meta) > 0 {
+			n.Meta = meta
+		}
+	}
+	return &out
+}
+
+// Markdown is the plan file for g: the header, then taskgraph's canonical
+// text with each step's rules field after its other fields.
+func Markdown(g *taskgraph.Graph) string {
+	text := g.Markdown()
+	switch {
+	case g.Goal != "":
+	case len(g.Nodes) > 0:
+		text = "# Plan:\n\n" + text
+	default:
+		text = "# Plan:\n"
+	}
+	lines := strings.Split(text, "\n")
+	var out []string
+	id, fields, fenced := "", false, false
+	flush := func() {
+		if fields {
+			if r := Rules(g.Get(id)); r != "" {
+				out = append(out, MetaRules+": "+r)
+			}
+		}
+		fields = false
+	}
+	for _, l := range lines {
+		if !fields && strings.HasPrefix(strings.TrimSpace(l), "```") {
+			fenced = !fenced
+		}
+		if !fenced && stepHead.MatchString(l) {
+			flush()
+			id, _, _ = strings.Cut(strings.TrimSpace(l[3:]), " ")
+			fields = true
+			out = append(out, l)
 			continue
 		}
-		body = append(body, l)
+		if fields && strings.TrimSpace(l) == "" {
+			flush()
+		}
+		out = append(out, l)
 	}
 	flush()
-	if p.Head = strings.TrimRight(strings.Join(head, "\n"), "\n"); p.Head != "" {
-		p.Head += "\n"
-	}
-	return p, probs
+	return Header + strings.Join(out, "\n")
 }
 
-// setField sets one "key: value" on s; false and the problem when it is not
-// a field.
-func setField(s *Step, part string) (string, bool) {
-	k, v, ok := strings.Cut(part, ":")
-	k = strings.ToLower(strings.TrimSpace(k))
-	v = strings.TrimSpace(v)
-	if !ok || !slices.Contains(fieldKeys, k) {
-		return fmt.Sprintf("step %s: %q is not a field (%s); a blank line ends the fields, then the body", s.ID,
-			oneLine(part), strings.Join(fieldKeys, ", ")), false
+// Section is step id's section, as the file has it.
+func Section(g *taskgraph.Graph, id string) string {
+	n := g.Get(id)
+	if n == nil {
+		return ""
 	}
-	switch k {
-	case "effort":
-		s.Effort = strings.ToLower(v)
-	case "needs":
-		s.Needs = splitList(v)
-	case "done when":
-		s.DoneWhen = v
-	case "account":
-		s.Account = v
-	case "reason":
-		s.Reason = v
-	case "replaces":
-		s.Replaces = v
-	case "rules":
-		s.Rules = strings.ToLower(v)
-	}
-	return "", true
+	one := taskgraph.Graph{Goal: "x", Nodes: []*taskgraph.Node{n}}
+	md := Markdown(&one)
+	_, sec, _ := strings.Cut(md, "# Plan: x\n")
+	return strings.TrimSpace(sec) + "\n"
 }
 
-// splitList is "1, 2,3" as ids.
-func splitList(v string) []string {
-	var out []string
-	for _, x := range strings.Split(v, ",") {
-		if x = strings.TrimSpace(x); x != "" && !slices.Contains(out, x) {
-			out = append(out, x)
+// Doing is the steps marked [>], in order.
+func Doing(g *taskgraph.Graph) []*taskgraph.Node {
+	var out []*taskgraph.Node
+	for _, n := range g.Nodes {
+		if n.Status == taskgraph.Doing {
+			out = append(out, n)
 		}
 	}
 	return out
 }
 
-// Markdown is the plan as text, every step in the canonical form.
-func (p *Plan) Markdown() string {
-	var b strings.Builder
-	b.WriteString(p.Head)
-	for _, s := range p.Steps {
-		if b.Len() > 0 {
-			b.WriteString("\n")
-		}
-		b.WriteString(s.Render())
-	}
-	return b.String()
-}
-
-// Render is the step's section.
-func (s *Step) Render() string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "## %s [%s] %s\n", s.ID, s.Box, s.Title)
-	var first []string
-	if s.Effort != "" {
-		first = append(first, "effort: "+s.Effort)
-	}
-	if len(s.Needs) > 0 {
-		first = append(first, "needs: "+strings.Join(s.Needs, ","))
-	}
-	if len(first) > 0 {
-		b.WriteString(strings.Join(first, " · ") + "\n")
-	}
-	for _, f := range [][2]string{{"done when", s.DoneWhen}, {"account", s.Account}, {"reason", s.Reason},
-		{"replaces", s.Replaces}, {"rules", s.Rules}} {
-		if f[1] != "" {
-			b.WriteString(f[0] + ": " + f[1] + "\n")
+// Ready is the ids that can start now.
+func Ready(g *taskgraph.Graph) []string {
+	var out []string
+	for _, n := range g.Nodes {
+		if ok, _ := g.CanStart(n.ID); ok {
+			out = append(out, n.ID)
 		}
 	}
-	if s.Body != "" {
-		b.WriteString("\n" + s.Body + "\n")
-	}
-	return b.String()
-}
-
-// Validate is every problem with next, given prev (nil: none before): the
-// rules of docs/lean.md, all at once, with lines and the expected form.
-func Validate(prev, next *Plan) []Problem {
-	var probs []Problem
-	at := map[string]int{}
-	for _, s := range next.Steps {
-		if l, ok := at[s.ID]; ok {
-			probs = append(probs, Problem{Line: s.Line, ID: s.ID, Msg: fmt.Sprintf("step id %s is used again (first at line %d); give this step a new id", s.ID, l)})
-			continue
-		}
-		at[s.ID] = s.Line
-	}
-	for _, s := range next.Steps {
-		l := s.Line
-		if s.DoneWhen == "" {
-			probs = append(probs, Problem{Line: l, ID: s.ID, Msg: fmt.Sprintf(`step %s has no "done when:" — add "done when: <a check>"`, s.ID)})
-		}
-		switch s.Box {
-		case Done:
-			if s.Account == "" {
-				probs = append(probs, Problem{Line: l, ID: s.ID, Msg: fmt.Sprintf(`step %s is [x] without "account:" — add "account: <what was done>"`, s.ID)})
-			}
-		case Blocked, Dropped:
-			if s.Reason == "" {
-				probs = append(probs, Problem{Line: l, ID: s.ID, Msg: fmt.Sprintf(`step %s is [%s] without "reason:" — add "reason: <why>"`, s.ID, s.Box)})
-			}
-		}
-		if s.Effort != "" && !slices.Contains(Efforts, s.Effort) {
-			probs = append(probs, Problem{Line: l, ID: s.ID, Msg: fmt.Sprintf(`step %s: effort %q — write "effort: low", "medium" or "high"`, s.ID, s.Effort)})
-		}
-		if s.Rules != "" && s.Rules != "workspace" {
-			probs = append(probs, Problem{Line: l, ID: s.ID, Msg: fmt.Sprintf(`step %s: rules %q — the only value is "rules: workspace"`, s.ID, s.Rules)})
-		}
-		for _, d := range s.Needs {
-			if _, ok := at[d]; !ok {
-				probs = append(probs, Problem{Line: l, ID: s.ID, Msg: fmt.Sprintf("step %s needs %s, which is not a step", s.ID, d)})
-			} else if d == s.ID {
-				probs = append(probs, Problem{Line: l, ID: s.ID, Msg: fmt.Sprintf("step %s needs itself", s.ID)})
-			}
-		}
-		if s.Replaces != "" {
-			if _, ok := at[s.Replaces]; !ok || s.Replaces == s.ID {
-				probs = append(probs, Problem{Line: l, ID: s.ID, Msg: fmt.Sprintf("step %s replaces %s, which is not another step", s.ID, s.Replaces)})
-			}
-		}
-	}
-	if c := cycle(next); c != nil {
-		probs = append(probs, Problem{Line: next.Get(c[0]).Line, ID: c[0], Msg: "the needs make a cycle: " + strings.Join(c, " → ") + "; take one need out"})
-	}
-	if prev != nil {
-		for _, s := range prev.Steps {
-			if _, ok := at[s.ID]; !ok {
-				probs = append(probs, Problem{ID: s.ID, Msg: fmt.Sprintf("step %s (%s) was deleted — steps are dropped, never deleted: "+
-					"keep it with [-] and \"reason: <why>\"", s.ID, oneLine(s.Title))})
-			}
-		}
-	}
-	return probs
-}
-
-// cycle is one cycle of needs as ids (first repeated last), nil for none.
-func cycle(p *Plan) []string {
-	state := map[string]int{} // 1 on the path, 2 done
-	var path []string
-	var found []string
-	var visit func(id string) bool
-	visit = func(id string) bool {
-		switch state[id] {
-		case 1:
-			i := slices.Index(path, id)
-			found = append(slices.Clone(path[i:]), id)
-			return true
-		case 2:
-			return false
-		}
-		s := p.Get(id)
-		if s == nil {
-			return false
-		}
-		state[id] = 1
-		path = append(path, id)
-		for _, d := range s.Needs {
-			if d != id && visit(d) {
-				return true
-			}
-		}
-		path = path[:len(path)-1]
-		state[id] = 2
-		return false
-	}
-	for _, s := range p.Steps {
-		if visit(s.ID) {
-			return found
-		}
-	}
-	return nil
-}
-
-// Check parses text and validates it against prev: the plan, or every
-// problem as one error (Problems).
-func Check(prev *Plan, text string) (*Plan, error) {
-	p, probs := ParseMarkdown(text)
-	probs = append(probs, Validate(prev, p)...)
-	if len(probs) > 0 {
-		return p, Problems(probs)
-	}
-	return p, nil
-}
-
-// Graph is the plan as a taskgraph.Graph: the status rules' input.
-func (p *Plan) Graph() taskgraph.Graph {
-	g := taskgraph.Graph{}
-	for _, s := range p.Steps {
-		g.Nodes = append(g.Nodes, &taskgraph.Node{ID: s.ID, Title: s.Title, Details: s.Body, Status: s.Status(),
-			Needs: slices.Clone(s.Needs), DoneWhen: s.DoneWhen, Replaces: s.Replaces, Why: s.Reason, Account: s.Account})
-		if n, err := strconv.Atoi(s.ID); err == nil && n > g.Seq {
-			g.Seq = n
-		}
-	}
-	return g
-}
-
-// NextID is the id a new step gets: one past the highest number.
-func (p *Plan) NextID() string {
-	g := p.Graph()
-	return strconv.Itoa(g.Seq + 1)
-}
-
-// Add appends a todo step and returns it, or the problems it would make.
-func (p *Plan) Add(title, effort string, needs []string, doneWhen, body string) (*Step, error) {
-	s := &Step{ID: p.NextID(), Box: Todo, Title: oneLine(title), Effort: strings.ToLower(strings.TrimSpace(effort)),
-		Needs: needs, DoneWhen: oneLine(doneWhen), Body: strings.TrimSpace(body)}
-	if s.Title == "" {
-		return nil, fmt.Errorf(`a step needs a title: dun plan add "<title>" --done-when "<check>"`)
-	}
-	next := p.clone()
-	next.Steps = append(next.Steps, s)
-	if probs := Validate(p, next.reparsed()); len(probs) > 0 {
-		return nil, Problems(probs)
-	}
-	p.Steps = next.Steps
-	return s, nil
+	return out
 }
 
 // SetStatus moves step id to status with why (the account for done, the
-// reason for block and drop), by taskgraph's rules: a start needs every need
-// done, done needs an account, and so on.
-func (p *Plan) SetStatus(id string, to taskgraph.Status, why string) error {
-	s := p.Get(id)
-	if s == nil {
-		return fmt.Errorf("no step %s (steps: %s)", id, p.ids())
+// reason for block and drop) by taskgraph's rules; a blocked step starts
+// again through todo. Errors in the plan's words.
+func SetStatus(g *taskgraph.Graph, id string, to taskgraph.Status, why string) error {
+	n := g.Get(id)
+	if n == nil {
+		return fmt.Errorf("no step %s (steps: %s)", id, ids(g))
 	}
-	g := p.Graph()
-	// A blocked step starts again: todo first (the table's only way out of
-	// blocked besides a drop).
-	if s.Box == Blocked && to == taskgraph.Doing {
+	if n.Status == taskgraph.Blocked && to == taskgraph.Doing {
 		if err := g.SetStatus(id, taskgraph.Todo, ""); err != nil {
 			return stepErr(err)
 		}
 	}
-	if err := g.SetStatus(id, to, why); err != nil {
-		return stepErr(err)
-	}
-	n := g.Get(id)
-	s.Box = BoxOf(n.Status)
-	switch to {
-	case taskgraph.Done:
-		s.Account, s.Reason = n.Account, ""
-	case taskgraph.Blocked, taskgraph.Dropped:
-		s.Reason = n.Why
-	case taskgraph.Todo, taskgraph.Doing:
-		s.Reason = ""
-	}
-	return nil
+	return stepErr(g.SetStatus(id, to, why))
 }
 
-// stepErr is a taskgraph error in the plan's words.
+// Add adds a todo step, in the plan's words on an error.
+func Add(g *taskgraph.Graph, title, effort string, needs []string, doneWhen, body string) (*taskgraph.Node, error) {
+	n, err := g.Add(taskgraph.Node{Title: title, Effort: strings.ToLower(strings.TrimSpace(effort)), Needs: needs,
+		DoneWhen: doneWhen, Details: body})
+	return n, stepErr(err)
+}
+
 func stepErr(err error) error {
-	return fmt.Errorf("%s", strings.ReplaceAll(strings.ReplaceAll(err.Error(), "node ", "step "), "done_when", "done when"))
+	if err == nil {
+		return nil
+	}
+	s := stepWords.Replace(err.Error())
+	return fmt.Errorf("%s", s)
 }
 
-func (p *Plan) ids() string {
-	var ids []string
-	for _, s := range p.Steps {
-		ids = append(ids, s.ID)
+func ids(g *taskgraph.Graph) string {
+	var out []string
+	for _, n := range g.Nodes {
+		out = append(out, n.ID)
 	}
-	if len(ids) == 0 {
+	if len(out) == 0 {
 		return "none yet"
 	}
-	return strings.Join(ids, ", ")
-}
-
-func (p *Plan) clone() *Plan {
-	c := &Plan{Head: p.Head}
-	for _, s := range p.Steps {
-		cs := *s
-		cs.Needs = slices.Clone(s.Needs)
-		c.Steps = append(c.Steps, &cs)
-	}
-	return c
-}
-
-// reparsed is the plan as its text reads back, with lines.
-func (p *Plan) reparsed() *Plan {
-	q, _ := ParseMarkdown(p.Markdown())
-	return q
-}
-
-// Doing is the steps marked [>], in order.
-func (p *Plan) Doing() []*Step {
-	var out []*Step
-	for _, s := range p.Steps {
-		if s.Box == Doing {
-			out = append(out, s)
-		}
-	}
-	return out
+	return strings.Join(out, ", ")
 }
 
 // Show is the plan as `dun plan show` prints it: one line per step, then
 // what is ready.
-func (p *Plan) Show() string {
+func Show(g *taskgraph.Graph) string {
 	var b strings.Builder
-	if g := p.Goal(); g != "" {
-		b.WriteString("Plan: " + g + "\n")
+	if g.Goal != "" {
+		b.WriteString("Plan: " + g.Goal + "\n")
 	}
-	if len(p.Steps) == 0 {
+	if len(g.Nodes) == 0 {
 		b.WriteString("No steps yet. Add one: dun plan add \"<title>\" --effort low|medium|high --done-when \"<check>\"\n")
 		return b.String()
 	}
-	g := p.Graph()
-	var ready []string
-	for _, s := range p.Steps {
-		line := fmt.Sprintf("%s [%s] %s", s.ID, s.Box, s.Title)
-		if s.Effort != "" {
-			line += " · effort: " + s.Effort
+	for _, n := range g.Nodes {
+		line := fmt.Sprintf("%s [%s] %s", n.ID, Box(n.Status), n.Title)
+		if n.Effort != "" {
+			line += " · effort: " + n.Effort
 		}
-		if len(s.Needs) > 0 {
-			line += " · needs: " + strings.Join(s.Needs, ",")
+		if len(n.Needs) > 0 {
+			line += " · needs: " + strings.Join(n.Needs, ",")
 		}
 		b.WriteString(line + "\n")
-		if ok, _ := g.CanStart(s.ID); ok {
-			ready = append(ready, s.ID)
-		}
 	}
-	if len(ready) > 0 {
-		b.WriteString("Ready: " + strings.Join(ready, ", ") + "\n")
+	if r := Ready(g); len(r) > 0 {
+		b.WriteString("Ready: " + strings.Join(r, ", ") + "\n")
 	}
 	return b.String()
 }
 
-func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+// stepHead is a line that starts a step (taskgraph's sectionHeading, and a
+// heading with a box it does not know, which it reports): "## <id> [<c>]"
+// then a space or the end.
+var stepHead = regexp.MustCompile(`^## \S+ \[.\]( |$)`)
+
+// stepWords puts taskgraph's words in the plan's.
+var stepWords = strings.NewReplacer("the node is gone", "is gone", "nodes", "steps", "a node", "a step", "node ", "step ",
+	"done_when", "done when")
+
+// Efforts are the levels a step may name (taskgraph's).
+var Efforts = slices.Clone(taskgraph.Efforts)
