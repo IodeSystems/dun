@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<Project Sdk="x">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+  </PropertyGroup>
+  <PropertyGroup><Nullable>enable</Nullable></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="A" />
+    <PackageReference Include="B" />
+  </ItemGroup>
+</Project>

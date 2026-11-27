@@ -109,12 +109,14 @@ func (h *Harness) rebuildLean() {
 	ft := h.fileTools()
 	if ft != nil {
 		if rd, ok := leanReadDef(ft); ok {
+			rd = leanOutlineReadDef(rd)
 			defs = append(defs, rd)
 			rd.Function.Name = ft.Name(filetools.Read)
 			inner = append(inner, rd)
 		}
 		dispatch = withFiles(dispatch, ft, h.tmpReaders(), h, h.readWhole, report)
-		wd := leanWriteDef()
+		dispatch = withLeanOutline(dispatch, h, ft) // read's outline and node (leanoutline.go)
+		wd := leanNodeWriteDef(leanWriteDef())
 		defs, inner = append(defs, wd), append(inner, wd)
 	}
 	dispatch = withLeanWatch(dispatch, h) // the plan file's check, the step-up's count
@@ -126,6 +128,8 @@ func (h *Harness) rebuildLean() {
 	dispatch = withEdits(dispatch, h, ft)
 	if ft != nil {
 		dispatch = withLeanWrite(dispatch, h, ft) // outside the edits record: it sees file_write and file_edit
+		// write's node, as a whole write (leanoutlinewrite.go)
+		dispatch = withLeanNodeWrite(dispatch, h, ft)
 	}
 	dispatch = withToolEvents(dispatch, h)
 	dispatch = withLedger(dispatch, h)

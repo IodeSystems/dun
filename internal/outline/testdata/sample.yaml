@@ -1,0 +1,13 @@
+# config
+name: dun
+services:
+  web:
+    image: nginx
+    ports: [80, 443]
+  db:
+    image: postgres
+
+list:
+  - one
+  - name: two
+    value: 2

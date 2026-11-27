@@ -1,0 +1,7 @@
+sample.xml: xml, 11 lines, 298B
+Project  2-11 276B
+  Project/PropertyGroup/TargetFramework  4 46B
+  Project/PropertyGroup~2/Nullable  6 27B
+  Project/ItemGroup  7-10 103B
+    Project/ItemGroup/PackageReference  8 37B
+    Project/ItemGroup/PackageReference~2  9 37B

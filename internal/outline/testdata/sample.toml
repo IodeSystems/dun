@@ -1,0 +1,18 @@
+title = "x"
+multi = [
+  1,
+  2,
+]
+
+[server]
+host = "localhost" # comment
+"port num" = 8080
+
+[[products]]
+name = "a"
+
+[[products]]
+name = "b"
+desc = """
+line [
+"""

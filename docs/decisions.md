@@ -2424,6 +2424,23 @@ model switch or a crash dropped it with no trace.
   mcpshell runs). For sandboxed runs only (the Harbor container);
   examples/harbor/commands.json is the starter set.
 
+## Lean read and write by outline (USER 2026-11-27)
+
+- **What** (Carl: "I like read outline. As long as it summarizes large
+  items (34 direct children), and collapses single child items and has some
+  pretuned that can be overridden in .dun/read_tree_rules.json"): lean's
+  read takes `outline` and `node`, write takes `node`. docs/outline.md is the
+  design; internal/outline has no dun imports.
+- **Choices**: pure Go parsers only (dun is a static binary: no cgo
+  tree-sitter); go/ast for Go, go.yaml.in/yaml/v3, x/net/html, encoding/xml
+  (already in the module graph, now direct); hand scanners for Markdown,
+  JSON (byte offsets), TOML, Python and JS/TS (heuristic). Ids are full
+  paths on every line (copyable, no assembly) and a unique suffix finds a
+  node. A node read is the ranged file_read of its lines, so caps, checks
+  and format are the usual. A node write is a whole write, so the plan
+  check and the edits record need nothing new. The rules file is read,
+  never written. Outline is lean only; default file_read is unchanged.
+
 ## Lean mode (USER 2026-11-27)
 
 - **What** (Carl: "It's a go", one integrated lean run; aw4

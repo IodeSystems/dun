@@ -1,0 +1,15 @@
+sample.go: go, 36 lines, 402B
+import  3-6 24B
+const Answer  8-9 43B
+const (A…)  11-14 23B
+  const (A…)/A  const 12 10B
+  const (A…)/B  const 13 3B
+type Box  16-21 94B
+  type Box/Items  field 18-19 42B
+  type Box/io.Reader  field 20 11B
+type Shape  23-25 41B
+  type Shape/Area  method 24 16B
+func New  27-28 54B
+func (*Box) Len  30-32 49B
+var x, y  34 16B
+func init  36 34B

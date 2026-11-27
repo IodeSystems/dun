@@ -1,0 +1,9 @@
+{
+  "name": "dun",
+  "version": 3,
+  "deps": [
+    {"name": "a", "ok": true},
+    {"name": "b", "ok": null}
+  ],
+  "a key": {"nested": {"deep": [1, 2]}}
+}
