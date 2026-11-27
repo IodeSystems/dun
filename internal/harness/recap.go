@@ -410,7 +410,11 @@ func (h *Harness) applyRecapText(sp recapSpan, summary string) (string, string, 
 	carried, counts := carriedStubs(sp.Subsumes)
 	lines := append(carried, h.saveRemoved(sp.Removed, recapFileTag(sidecar))...)
 	text := withSaid(summary, sp.Said)
-	if block := stubBlock(lines, counts); block != "" {
+	head := recapStubHead
+	if h.cfg.Lean {
+		head = leanStubHead
+	}
+	if block := stubBlockAs(lines, counts, head); block != "" {
 		text = strings.TrimRight(text, "\n") + "\n\n" + block
 	}
 	now := time.Now().UnixNano()
@@ -944,7 +948,11 @@ func (h *Harness) capOnce(command, out string) string {
 	}
 	h.recapMu.Unlock()
 
-	capped := capExecOutput(out, command, h.spillExec)
+	read := "file_read"
+	if h.cfg.Lean {
+		read = leanRead
+	}
+	capped := capExecOutputAs(out, command, h.spillExec, read)
 
 	h.recapMu.Lock()
 	if h.capped == nil {

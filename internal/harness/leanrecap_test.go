@@ -65,6 +65,9 @@ func TestLean_RecapCLI_FoldAtBashResult(t *testing.T) {
 		switch {
 		case e.Kind == agent.KindAssistant && strings.HasPrefix(e.Content, "the noise was nothing"):
 			sum = i
+			if !strings.Contains(e.Content, leanStubHead) {
+				t.Errorf("lean stubs name read:\n%s", e.Content)
+			}
 		case e.Kind == agent.KindToolCall && e.ToolCallID == "c2":
 			call = i
 		case e.Kind == agent.KindToolResult && e.ToolCallID == "c2":
@@ -114,5 +117,35 @@ func TestLean_RecapCueWording(t *testing.T) {
 	}
 	if wholeAsideLeanIf(wholeAside, true) != wholeAsideLean || wholeAsideLeanIf(wholeAsideBig, true) != wholeAsideBigLean {
 		t.Fatal("lean whole-read wording")
+	}
+}
+
+// In lean the clip note and the recap stubs name read; by default, file_read
+// as before. A lean stub block is still read back by a later recap.
+func TestLean_ReadToolNamed(t *testing.T) {
+	big := strings.Repeat("line\n", 6000)
+	spill := func(string, string) string { return "/tmp/x.out" }
+	def := capExecOutput(big, "cat x", spill)
+	if def != capExecOutputAs(big, "cat x", spill, "file_read") || !strings.Contains(def, "read it with file_read({path:") {
+		t.Fatalf("default clip note changed:\n%s", def[len(def)/2-200:len(def)/2+200])
+	}
+	if l := capExecOutputAs(big, "cat x", spill, leanRead); !strings.Contains(l, "read it with read({path:") || strings.Contains(l, "file_read") {
+		t.Fatal("lean clip note names file_read")
+	}
+	long := strings.Repeat("x", 30000)
+	if l := capExecOutputAs(long, "cat y", spill, leanRead); !strings.Contains(l, "page it with read({path:") {
+		t.Fatal("lean one-line clip note")
+	}
+	lines := []stubLine{{tool: "bash", text: "- bash: {} → ok, 3 chars, /tmp/a.out", path: "/tmp/a.out"}}
+	if stubBlock(lines, nil) != stubBlockAs(lines, nil, recapStubHead) || !strings.HasPrefix(stubBlock(lines, nil), recapStubHead) {
+		t.Fatal("default stub head changed")
+	}
+	lb := stubBlockAs(lines, nil, leanStubHead)
+	if strings.Contains(lb, "file_read") || !strings.Contains(lb, "read it with read") {
+		t.Fatalf("lean stub head: %s", lb)
+	}
+	got, _ := carriedStubs([]agent.Entry{{Kind: agent.KindAssistant, Content: "sum\n\n" + lb}})
+	if len(got) != 1 || got[0].tool != "bash" {
+		t.Fatalf("a lean stub block is carried: %+v", got)
 	}
 }
