@@ -2485,19 +2485,35 @@ model switch or a crash dropped it with no trace.
     puts it in a temp dir of its own. A call to one of dun's own tool names
     (exec, file_edit) is refused.
   - Exit codes of the commands: 0 done, 1 refused or failed, 2 usage.
-- **The plan file is in the repo** (`.dun/plans/<session>.md`, the spec's
-  path): the one exception to "dun writes nothing into the repos it works
-  on" (README), in lean mode only.
+- **The plan file is in DUN_HOME, not the repo** (Carl, 2026-11-27; first
+  `.dun/plans/<session>.md`, the spec's path): `<session>.plan/` beside the
+  session file holds plan.md (`$DUN_PLAN`), preamble.md and the reports;
+  the store stays `<session>.plan.json` beside it, where the default mode
+  keeps it. Under --docker the plan dir is mounted read-write at its own
+  path (the isolation tmp is read-only). No migration: lean was not
+  released.
 - **Control socket protocol** for later clients (mcpx, Carl 2026-11-27):
   generic envelope, namespaced methods, internal/ctl imports nothing of
   dun's (docs/lean.md "Control socket").
 - **A step's report back** (Carl, 2026-11-27): `--report` on `dun plan add`
   (the step's `report:`), `Report back:` ending the child's brief (a default
   when the step names none), the child's whole final message saved to
-  `.dun/plans/<session>/<N>.report.md` and named by the step's `result:`, a
+  `<session>.plan/<N>.report.md` and named by the step's `result:`, a
   short form plus the path in the parent's notice. report and result are
   taskgraph's Node.Report/Node.Result (agentkit v0.44.2). A later run on the same step overwrites the
   report. The parent still closes the step.
+- **Plan auto-advance; effort follows the step** (Carl, 2026-11-27): when the
+  parent has no `[>]` step, dun gives it the next ready one (plan order, not
+  a child's) with a one-time notice that recommends a hand-off for a low or
+  medium step; the model's `dun plan start` wins and dun never moves a step
+  the model started. Effort is saved on assign and restored on hand-off or
+  end. Choices: the trigger is every plan change (not a list of events),
+  since "the parent has no step" is the condition; a saved `/effort` level is
+  the session's level, not "the person's /effort" (only one set in this
+  session overrides step effort); no step means the session's level (the
+  pilot's 104k of 228k tokens came from those rounds; the level is an eval
+  arm's setting). `dun plan close` of a todo step starts it first. Off:
+  DUN_PLAN_ADVANCE=0. docs/lean.md "Auto-advance".
 
 ## Nudge registry (Carl 2026-11-27)
 

@@ -64,6 +64,8 @@ func init() {
 	event[SkillFile]("skill_file")
 	event[Extensions]("extensions")
 	event[Plan]("plan")
+	event[Effort]("effort")
+	event[PlanAdvance]("plan_advance")
 	event[Journal]("journal")
 	event[Until]("until")
 	// The protocol's own.
@@ -180,6 +182,9 @@ type Request struct {
 	Exact         bool    `json:"exact,omitempty"`
 	Ctx           int     `json:"ctx,omitempty"`
 	Window        int     `json:"window,omitempty"`
+	// Effort is the main role's reasoning level the request was sent with,
+	// after the clamp; absent when none was set (the provider's default).
+	Effort string `json:"effort,omitempty"`
 	// Session is the engine's figures over the session so far, on every
 	// request event, so the last one (a snapshot's) is the whole status bar:
 	// a client shows it and adds nothing up. Nil from an older engine.
@@ -1318,6 +1323,26 @@ type ExtVerb struct {
 // whenever the plan changes, whoever changed it (the model's plan tool or a
 // person). Rows are in tree order; a node with several parents has a row
 // under each, the later ones with Repeat set.
+// Effort: lean mode changed the main role's reasoning level (docs/lean.md
+// "Effort follows the step"). Level is the level wanted, after the clamp;
+// Source is why: "step" (a step was assigned), "restore" (the parent's step
+// was handed off or ended: the level from before it), "stepup" (failed
+// results in a row), "user" (/effort). Step is the step it is for, "" none.
+type Effort struct {
+	Level  string `json:"level"`
+	Source string `json:"source"`
+	Step   string `json:"step,omitempty"`
+}
+
+// PlanAdvance: lean mode's auto-advance gave the parent a step (docs/lean.md
+// "Auto-advance"). Recommend is "handoff" or "here"; Text is the notice the
+// model gets with its next tool result.
+type PlanAdvance struct {
+	Step      string `json:"step"`
+	Recommend string `json:"recommend"`
+	Text      string `json:"text,omitempty"`
+}
+
 type Plan struct {
 	Mode     bool       `json:"mode,omitempty"`     // plan mode is on
 	Approved bool       `json:"approved,omitempty"` // the person approved the plan

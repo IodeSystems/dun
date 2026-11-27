@@ -98,9 +98,9 @@ func TestLean_CLIThroughBash_Docker(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	out := fileCall(t, h, "bash", map[string]any{"command": `id -u; test -S "$DUN_CTL" && echo sock; dun plan add "in a box" --done-when "it runs" && dun plan show`, "timeout": 60})
+	out := fileCall(t, h, "bash", map[string]any{"command": `id -u; test -S "$DUN_CTL" && echo sock; test -w "$DUN_PLAN" && echo planw; dun plan add "in a box" --done-when "it runs" && dun plan show`, "timeout": 60})
 	if !strings.Contains(out, strconv.Itoa(os.Getuid())) || !strings.Contains(out, "sock") || !strings.Contains(out, "Added step 1 [ ] in a box.") ||
-		!strings.Contains(out, "1 [ ] in a box") {
+		!strings.Contains(out, "planw") || !strings.Contains(out, "1 [>] in a box") {
 		t.Errorf("in the container:\n%s", out)
 	}
 }

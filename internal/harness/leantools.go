@@ -70,6 +70,7 @@ func leanWriteDef() llm.ToolDef {
 		"{path, old, new} replaces one exact string, which must occur exactly once; " +
 		"{path, section, content} replaces a Markdown section by its heading id (a plan step's id, else the heading's " +
 		"slug), heading included when content starts with one. Parent directories are created. " +
+		"Output is capped per reply: for a large file, write a skeleton, then fill it with {old, new}. " +
 		"A write to the plan file is checked first; a refused one changes nothing and lists the problems."
 	td.Function.Parameters = map[string]any{
 		"type": "object",
@@ -129,7 +130,7 @@ func (h *Harness) rebuildLean() {
 	dispatch = withToolEvents(dispatch, h)
 	dispatch = withLedger(dispatch, h)
 	dispatch = withCallInfo(dispatch, h)
-	dispatch = withLeanNames(dispatch)
+	dispatch = withLeanNames(dispatch, h)
 	h.hostDispatch.Store(nil)
 
 	sys := cfg.System
@@ -156,9 +157,14 @@ func (h *Harness) rebuildLean() {
 	h.Session.Preparer = h.withBudgetNotice(nil)
 }
 
-// withLeanNames runs bash as exec and read as file_read.
-func withLeanNames(inner agent.ToolDispatcher) agent.ToolDispatcher {
+// withLeanNames runs bash as exec and read as file_read, and reads a read
+// or write path of "$DUN_PLAN" (the prompt's name for the plan file) as
+// the plan file's path.
+func withLeanNames(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
+		if n := tc.Function.Name; n == leanRead || n == leanWrite {
+			tc.Function.Arguments = leanExpandPlan(tc.Function.Arguments, h.leanPlanPath())
+		}
 		n, ok := leanNames[tc.Function.Name]
 		switch {
 		case ok:
@@ -169,6 +175,24 @@ func withLeanNames(inner agent.ToolDispatcher) agent.ToolDispatcher {
 		}
 		return inner(ctx, tc)
 	}
+}
+
+// leanExpandPlan is args with a path of $DUN_PLAN or ${DUN_PLAN} as plan.
+func leanExpandPlan(args, plan string) string {
+	var m map[string]any
+	if json.Unmarshal([]byte(args), &m) != nil {
+		return args
+	}
+	p, _ := m["path"].(string)
+	if p != "$DUN_PLAN" && p != "${DUN_PLAN}" {
+		return args
+	}
+	m["path"] = plan
+	b, err := json.Marshal(m)
+	if err != nil {
+		return args
+	}
+	return string(b)
 }
 
 // withLeanCap is the cap of every result (recap.go capOnce), without
@@ -198,6 +222,7 @@ func withLeanWatch(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher 
 		if err == nil && h.parent == nil {
 			if note := h.leanPlanCheck(); note != "" {
 				out.Text += "\n\n" + note
+				h.toolCur.appendShown(tc.ID, "\n\n"+note) // the tool_result event shows it too
 			}
 		}
 		return out, err

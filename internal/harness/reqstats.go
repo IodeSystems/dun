@@ -62,6 +62,10 @@ type RequestStat struct {
 
 	Ctx    int // the context in use, in tokens
 	Window int // the whole window; 0 when unknown
+
+	// Effort is the main role's level this request was sent with, after
+	// the clamp (sessionOpts); "" when none was set (the provider's own).
+	Effort string
 }
 
 // reqLiveEvery is the live update's minimum gap: about 4 a second, which a
@@ -74,6 +78,8 @@ const reqLiveEvery = 250 * time.Millisecond
 type reqMeter struct {
 	mu sync.Mutex
 	on func(RequestStat)
+	// effort is the level the request was sent with (Harness.sentEffort).
+	effort func() string
 	// cpt is the chars-per-token for the live estimate, window the window,
 	// est the estimate of the prompt just built, and floor the prefix
 	// (system prompt and tool schemas) as last measured.
@@ -112,6 +118,9 @@ func (m *reqMeter) begin() {
 		m.base = max(m.base, m.floor())
 	}
 	m.cur = RequestStat{Phase: "start", Ctx: m.base, Window: m.window()}
+	if m.effort != nil {
+		m.cur.Effort = m.effort()
+	}
 	ev := m.cur
 	m.mu.Unlock()
 	m.on(ev)
@@ -238,5 +247,6 @@ func (h *Harness) newReqMeter() *reqMeter {
 		est:    h.meter.LastPromptTokens,
 		floor:  func() int { return h.SystemParts().Total },
 		now:    time.Now,
+		effort: func() string { s, _ := h.sentEffort.Load().(string); return s },
 	}
 }

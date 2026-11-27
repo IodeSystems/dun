@@ -168,6 +168,11 @@ type Config struct {
 	// OnPlanNote is OnPlan with a quiet line for the UI alone (auto-archive:
 	// "archived 2 trees"), never put in the model's context.
 	OnPlanNote func(msg string)
+	// OnEffort says lean mode changed the main role's effort
+	// (leanadvance.go); OnPlanAdvance says auto-advance gave the parent a
+	// step. Lean only.
+	OnEffort      func(EffortNote)
+	OnPlanAdvance func(PlanAdvanceNote)
 	// OnUntil says the stop conditions or their run changed (until.go): a
 	// client reads them again with Until().
 	OnUntil func()
@@ -370,6 +375,9 @@ type Config struct {
 	// LeanStep is a lean child's plan step: its brief, its effort and its
 	// reports name it. "" for a root.
 	LeanStep string
+	// NoPlanAdvance turns lean's plan auto-advance off (DUN_PLAN_ADVANCE=0,
+	// leanadvance.go): the model starts every step itself.
+	NoPlanAdvance bool
 	// Worker (--worker): a session an MCP client started with dun_start. Its
 	// replies go to that client's model: no answer formatting, no thinking
 	// headings, and no dun_list, dun_msg or loop_ctl. ask_user stays: dun_answer
@@ -573,6 +581,12 @@ type Harness struct {
 	// effortSrc is where effort came from, for the role table (roles.go):
 	// "/effort", "facets.main" or "default".
 	effortSrc atomic.Value
+	// sentEffort is the main role's level as the last request was sent
+	// (sessionOpts), for its request events.
+	sentEffort atomic.Value
+	// effortHere: the person set /effort in this session (SetEffort); lean's
+	// step effort does not apply then (leaneffort.go).
+	effortHere atomic.Bool
 	// windows caches the windows of other clients' models (runnerProfile,
 	// profile.go): provider+model to tokens, 0 unknown.
 	windows sync.Map

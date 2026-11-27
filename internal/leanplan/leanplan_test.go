@@ -177,3 +177,70 @@ func TestOps(t *testing.T) {
 		t.Errorf("section: %q", s)
 	}
 }
+
+// Free text between "# Plan:" and the first step is the preamble: not a
+// problem, kept, and written back after the goal.
+func TestPreamble(t *testing.T) {
+	text := Header + "# Plan: fix it\n\nThe bug: a race in the cache.\n\nRepro: go test -race ./cache\n\n## 1 [ ] repro\ndone when: the race shows\n"
+	g, pre, err := CheckPreamble(nil, text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pre != "The bug: a race in the cache.\n\nRepro: go test -race ./cache" {
+		t.Errorf("preamble %q", pre)
+	}
+	if len(g.Nodes) != 1 || g.Goal != "fix it" {
+		t.Errorf("graph %+v", g)
+	}
+	md := MarkdownWith(g, pre)
+	if !strings.Contains(md, "# Plan: fix it\n\nThe bug: a race in the cache.\n\nRepro: go test -race ./cache\n\n## 1 [ ] repro\n") {
+		t.Errorf("written back:\n%s", md)
+	}
+	if g2, pre2, err := CheckPreamble(g, md); err != nil || pre2 != pre || len(g2.Nodes) != 1 {
+		t.Errorf("round trip: %v %q", err, pre2)
+	}
+	// No steps yet: the preamble after the goal.
+	if md := MarkdownWith(&taskgraph.Graph{Goal: "g"}, "notes"); !strings.HasSuffix(md, "# Plan: g\n\nnotes\n") {
+		t.Errorf("no steps:\n%s", md)
+	}
+	// A broken step heading is still a problem, not preamble.
+	if _, _, err := CheckPreamble(nil, "# Plan: x\n\n## 1 [?] bad\ndone when: y\n"); err == nil || !strings.Contains(err.Error(), "box not known") {
+		t.Errorf("broken heading: %v", err)
+	}
+}
+
+// Next: plan order, needs done, not a child's, not one already started.
+func TestNext(t *testing.T) {
+	g := &taskgraph.Graph{}
+	for _, n := range []taskgraph.Node{
+		{Title: "a", DoneWhen: "x"},
+		{Title: "b", DoneWhen: "x", Needs: []string{"1"}},
+		{Title: "c", DoneWhen: "x"},
+		{Title: "d", DoneWhen: "x"},
+	} {
+		if _, err := g.Add(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := Next(g); n == nil || n.ID != "1" {
+		t.Fatalf("first: %+v", n)
+	}
+	_ = g.SetStatus("1", taskgraph.Doing, "")
+	if n := Next(g); n == nil || n.ID != "3" {
+		t.Errorf("1 doing, 2 needs it: %+v", n)
+	}
+	g.Get("3").Owner = "child 1"
+	if n := Next(g); n == nil || n.ID != "4" {
+		t.Errorf("3 a child's: %+v", n)
+	}
+	_ = g.SetStatus("1", taskgraph.Done, "ok")
+	if n := Next(g); n == nil || n.ID != "2" {
+		t.Errorf("1 done: %+v", n)
+	}
+	for _, id := range []string{"2", "4"} {
+		_ = g.SetStatus(id, taskgraph.Doing, "")
+	}
+	if n := Next(g); n != nil {
+		t.Errorf("none ready: %+v", n)
+	}
+}

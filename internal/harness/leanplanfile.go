@@ -5,29 +5,63 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/leanplan"
 )
 
-// The lean plan file, .dun/plans/<session>.md in the workspace (docs/lean.md
-// "Plan file"): the view and edit surface of the session's plan. The store is
-// <session>.plan.json (plan.go), which stays authoritative (agreed with
-// agentkit): a text is parsed, validated against the stored graph and merged
-// into it by id (leanplan.Check); dun plan changes the store and writes the
-// file. A change made around write and dun plan (bash) is checked after the
-// call that made it and as each turn begins; one that does not validate is
-// put back from the store, with a notice (leanPlanCheck). The root's.
+// The lean plan file, <session>.plan/plan.md beside the session file in
+// DUN_HOME ($DUN_PLAN in bash; docs/lean.md "Plan file"): dun writes nothing
+// into the workspace. The view and edit surface of the session's plan. The
+// store is <session>.plan.json (plan.go), which stays authoritative (agreed
+// with agentkit): a text is parsed, validated against the stored graph and
+// merged into it by id (leanplan.Check); dun plan changes the store and
+// writes the file. A change made around write and dun plan (bash) is checked
+// after the call that made it and as each turn begins; one that does not
+// validate is put back from the store, with a notice (leanPlanCheck). The
+// root's.
 
-// leanPlanPath is the plan file's path.
-func (h *Harness) leanPlanPath() string {
+// leanPlanDir holds the root's plan file, its preamble and the children's
+// reports: <session>.plan/ beside the session file (an in-memory session's
+// under the temp dir). Mounted read-write at its own path under --docker.
+func (h *Harness) leanPlanDir() string {
 	r := h.leanRoot()
+	if f := r.cfg.SessionFile; f != "" {
+		return strings.TrimSuffix(f, ".jsonl") + ".plan"
+	}
 	id := r.SessionID()
 	if id == "" {
 		id = "session"
 	}
-	return filepath.Join(r.Workspace(), ".dun", "plans", id+".md")
+	return filepath.Join(os.TempDir(), "dun-plans", id)
+}
+
+// leanPlanPath is the plan file's path.
+func (h *Harness) leanPlanPath() string { return filepath.Join(h.leanPlanDir(), "plan.md") }
+
+// leanPreamblePath keeps the plan file's preamble (free text between "#
+// Plan:" and the first step), which the store has no place for.
+func (h *Harness) leanPreamblePath() string { return filepath.Join(h.leanPlanDir(), "preamble.md") }
+
+// leanReportPath is where a child's report on step is saved.
+func (h *Harness) leanReportPath(step string) string {
+	return filepath.Join(h.leanPlanDir(), step+".report.md")
+}
+
+// leanSetPreamble keeps pre as the plan's preamble ("" removes it). Caller
+// holds the root's lean.mu.
+func (r *Harness) leanSetPreamble(pre string) {
+	if pre == r.lean.preamble {
+		return
+	}
+	r.lean.preamble = pre
+	if pre == "" {
+		_ = os.Remove(r.leanPreamblePath())
+		return
+	}
+	_ = writePlanFile(r.leanPreamblePath(), pre+"\n")
 }
 
 // leanStored is the stored plan, archived steps too.
@@ -41,7 +75,10 @@ func (h *Harness) leanStored() *taskgraph.Graph {
 func (h *Harness) leanPlanInit() {
 	h.lean.mu.Lock()
 	defer h.lean.mu.Unlock()
-	text := leanplan.Markdown(h.leanStored())
+	if b, err := os.ReadFile(h.leanPreamblePath()); err == nil {
+		h.lean.preamble = strings.TrimSpace(string(b))
+	}
+	text := leanplan.MarkdownWith(h.leanStored(), h.lean.preamble)
 	if writePlanFile(h.leanPlanPath(), text) == nil {
 		h.lean.lastText = text
 	}
@@ -66,7 +103,7 @@ func (r *Harness) leanSave(g *taskgraph.Graph, text string) error {
 		return err
 	}
 	if text == "" {
-		text = leanplan.Markdown(g)
+		text = leanplan.MarkdownWith(g, r.lean.preamble)
 		if err := writePlanFile(r.leanPlanPath(), text); err != nil {
 			return err
 		}
@@ -114,16 +151,25 @@ func (h *Harness) leanPlanEdit(f func(*taskgraph.Graph) error) error {
 // leanPlanWrite is a whole new text for the plan file (the write tool): the
 // problems, or nil once it is kept (the file as written).
 func (h *Harness) leanPlanWrite(text string) error {
+	err := h.leanPlanWriteOnce(text)
+	if err == nil {
+		h.leanRoot().leanSettle()
+	}
+	return err
+}
+
+func (h *Harness) leanPlanWriteOnce(text string) error {
 	r := h.leanRoot()
 	r.lean.mu.Lock()
 	defer r.lean.mu.Unlock()
-	g, err := leanplan.Check(r.leanStored(), text)
+	g, pre, err := leanplan.CheckPreamble(r.leanStored(), text)
 	if err != nil {
 		return err
 	}
 	if err := writePlanFile(r.leanPlanPath(), text); err != nil {
 		return err
 	}
+	r.leanSetPreamble(pre)
 	return r.leanSave(g, text)
 }
 
@@ -135,30 +181,41 @@ func (h *Harness) leanPlanCheck() string {
 	if !r.cfg.Lean {
 		return ""
 	}
+	note, changed := r.leanPlanCheckOnce()
+	if changed && note == "" {
+		r.leanSettle()
+	}
+	return note
+}
+
+// leanPlanCheckOnce is leanPlanCheck's look, and whether the file had
+// changed.
+func (r *Harness) leanPlanCheckOnce() (string, bool) {
 	p := r.leanPlanPath()
 	b, err := os.ReadFile(p)
 	r.lean.mu.Lock()
 	defer r.lean.mu.Unlock()
 	if err == nil && string(b) == r.lean.lastText {
-		return ""
+		return "", false
 	}
 	stored := r.leanStored()
 	if err == nil {
-		g, cerr := leanplan.Check(stored, string(b))
+		g, pre, cerr := leanplan.CheckPreamble(stored, string(b))
 		if cerr == nil {
+			r.leanSetPreamble(pre)
 			if cerr = r.leanSave(g, string(b)); cerr == nil {
-				return ""
+				return "", true
 			}
 		}
 		err = cerr
 	} else {
 		err = fmt.Errorf("the file was removed")
 	}
-	text := leanplan.Markdown(stored)
+	text := leanplan.MarkdownWith(stored, r.lean.preamble)
 	if werr := writePlanFile(p, text); werr != nil {
-		return "[plan] " + p + " is not valid and could not be put back: " + werr.Error()
+		return "[plan] " + p + " is not valid and could not be put back: " + werr.Error(), true
 	}
 	r.lean.lastText = text
 	return fmt.Sprintf("[plan] %s was changed outside write and dun plan, and the change is not valid, so it was put back "+
-		"to the last valid plan. Problems:\n%v\nMake the change again with write or dun plan.", p, err)
+		"to the last valid plan. Problems:\n%v\nMake the change again with write or dun plan.", p, err), true
 }

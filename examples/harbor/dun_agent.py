@@ -117,10 +117,11 @@ class Dun(BaseInstalledAgent):
         # (dun/hostfuncs.go); it needs mcpshell v0.17.0 or later in the bin dir.
         # DUN_LEAN=1 is lean mode (docs/lean.md): bash, read and write, the plan
         # a file, dun plan|agent|ask through bash. DUN_WORKSPACE_RULES=0 leaves
-        # the task dir's AGENTS.md/CLAUDE.md out of the prompt.
+        # the task dir's AGENTS.md/CLAUDE.md out of the prompt. DUN_PLAN_ADVANCE=0
+        # turns lean's plan auto-advance off (the model starts every step).
         for var in ("DUN_PLAN_NUDGE_ROUNDS", "DUN_PLAN_NUDGE_FAILS", "DUN_PLAN_STALL_ROUNDS",
                     "DUN_CONTEXT_TOKENS", "DUN_MAX_OUTPUT_TOKENS", "DUN_HOST_TOOLS",
-                    "DUN_LEAN", "DUN_WORKSPACE_RULES"):
+                    "DUN_LEAN", "DUN_WORKSPACE_RULES", "DUN_PLAN_ADVANCE"):
             if os.environ.get(var):
                 env[var] = os.environ[var]
         # DUN_SHELL_COMMANDS=<file name in the bin dir> (make bin copies

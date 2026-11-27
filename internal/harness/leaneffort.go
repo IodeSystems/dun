@@ -1,11 +1,11 @@
 package harness
 
-import "github.com/iodesystems/dun/internal/leanplan"
-
 // Effort per request in lean mode (docs/lean.md "Effort per request"): the
-// main role's effort is the [>] step's (low, medium, high: the model's
-// levels of those names, clamped by sessionOpts like any level); a level
-// the person set with /effort wins. A child's is its step's, set at its
+// main role's effort is the parent's own [>] step's (low, medium, high: the
+// model's levels of those names, clamped by sessionOpts like any level); no
+// such step (planning, waiting on children): the session's level. A level
+// the person set with /effort in this session wins; a saved level from
+// before is the session's level. A child's is its step's, set at its
 // spawn. Step-up: after 2 failed tool results in a row, one level up, to
 // the model's highest at most (the clamp); back to the step's own level
 // when the step changes.
@@ -17,7 +17,8 @@ var leanEffortLadder = []string{EffortMinimal, EffortLow, EffortMedium, EffortHi
 const leanStepUpAfter = 2
 
 // leanStep is the step this harness's requests are for: a child's own; the
-// root's first [>] step that no child works.
+// root's own step (leanOwnStep: the one it was given, else its first [>]
+// step that no child works).
 func (h *Harness) leanStep() (id, effort string) {
 	pl := h.leanPlanNow()
 	if h.cfg.LeanStep != "" {
@@ -26,10 +27,8 @@ func (h *Harness) leanStep() (id, effort string) {
 		}
 		return h.cfg.LeanStep, ""
 	}
-	for _, s := range leanplan.Doing(pl) {
-		if !h.leanStepHasChild(s.ID) {
-			return s.ID, s.Effort
-		}
+	if s := h.leanOwnStep(pl); s != nil {
+		return s.ID, s.Effort
 	}
 	return "", ""
 }
@@ -40,8 +39,8 @@ func (h *Harness) leanEffort(base string) string {
 	if !h.cfg.Lean {
 		return ""
 	}
-	if src, _ := h.effortSrc.Load().(string); src == srcEffort {
-		return ""
+	if h.effortHere.Load() {
+		return "" // the person's /effort in this session wins
 	}
 	id, eff := h.leanStep()
 	h.lean.mu.Lock()
@@ -81,18 +80,28 @@ func (h *Harness) leanNoteResult(failed bool) {
 	// The effort-step-up nudge (nudges.go): off, no step-up; its notify
 	// knob is not wired (the step-up is silent).
 	st := h.nudgeAt(nudgeEffortStepUp)
+	id, _ := h.leanStep()
 	h.lean.mu.Lock()
-	defer h.lean.mu.Unlock()
+	if id != h.lean.bumpStep { // a new step: its own count
+		h.lean.bumpStep, h.lean.bump, h.lean.fails = id, 0, 0
+	}
 	if !failed || !st.On {
 		h.lean.fails = 0
+		h.lean.mu.Unlock()
 		return
 	}
 	h.lean.fails++
-	if after := st.Knob("after"); h.lean.fails >= after {
-		h.lean.fails = 0
-		if h.lean.bump < len(leanEffortLadder) {
-			h.lean.bump++
-			h.fired(nudgeEffortStepUp)
-		}
+	if h.lean.fails < st.Knob("after") {
+		h.lean.mu.Unlock()
+		return
+	}
+	h.lean.fails = 0
+	if h.lean.bump < len(leanEffortLadder) {
+		h.lean.bump++
+		h.fired(nudgeEffortStepUp)
+	}
+	h.lean.mu.Unlock()
+	if w := h.leanEffort(h.leanBase()); w != "" {
+		h.leanEffortNote(w, effortFromStepUp, id)
 	}
 }

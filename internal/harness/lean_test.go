@@ -16,14 +16,18 @@ import (
 )
 
 // leanHarness is a lean root with a persistent shell and a session file.
-func leanHarness(t *testing.T) (*Harness, string) {
+func leanHarness(t *testing.T, opts ...func(*Config)) (*Harness, string) {
 	t.Helper()
 	t.Setenv("DUN_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 	ws := t.TempDir()
 	sess := filepath.Join(t.TempDir(), "lean-"+strings.ReplaceAll(t.Name(), "/", "_")+".jsonl")
-	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: sess, Client: &scriptRunner{},
-		Exec: &HostShell{Dir: ws}, NonInteractive: true, Lean: true})
+	cfg := Config{Workspace: ws, SessionFile: sess, Client: &scriptRunner{},
+		Exec: &HostShell{Dir: ws}, NonInteractive: true, Lean: true}
+	for _, o := range opts {
+		o(&cfg)
+	}
+	h, err := Start(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,8 +72,19 @@ func TestLean_ToolsAndPrompt(t *testing.T) {
 	if err != nil || !strings.HasPrefix(string(b), leanplan.Header) {
 		t.Errorf("plan file: %v\n%s", err, b)
 	}
-	if !strings.HasPrefix(h.leanPlanPath(), filepath.Join(ws, ".dun", "plans")) {
-		t.Errorf("plan path %s", h.leanPlanPath())
+	// Out of the workspace, beside the session; $DUN_PLAN in bash, and as
+	// read's path.
+	if want := strings.TrimSuffix(h.cfg.SessionFile, ".jsonl") + ".plan/plan.md"; h.leanPlanPath() != want {
+		t.Errorf("plan path %s, want %s", h.leanPlanPath(), want)
+	}
+	if _, err := os.Stat(filepath.Join(ws, ".dun")); err == nil {
+		t.Error("dun wrote .dun/ into the workspace")
+	}
+	if out := fileCall(t, h, "bash", map[string]any{"command": `echo "plan=$DUN_PLAN"`}); !strings.Contains(out, "plan="+h.leanPlanPath()) {
+		t.Errorf("DUN_PLAN: %s", out)
+	}
+	if out := fileCall(t, h, "read", map[string]any{"path": "$DUN_PLAN"}); !strings.Contains(out, "# Plan:") {
+		t.Errorf("read $DUN_PLAN: %s", out)
 	}
 	// bash runs as exec, read as file_read.
 	if out := fileCall(t, h, "bash", map[string]any{"command": "echo hi > a.txt && cat a.txt"}); !strings.Contains(out, "hi") {
@@ -116,7 +131,7 @@ func TestLean_WriteModes(t *testing.T) {
 // The plan through the socket, through write (validated, refused whole)
 // and through bash (reverted, with a notice).
 func TestLean_PlanWrites(t *testing.T) {
-	h, ws := leanHarness(t)
+	h, _ := leanHarness(t)
 	tok := h.lean.token
 	out, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": "build", "effort": "high", "done_when": "go build passes", "body": "see main.go"})
 	if msg != "" || !strings.Contains(out, "Added step 1") {
@@ -125,16 +140,13 @@ func TestLean_PlanWrites(t *testing.T) {
 	if _, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": "x", "needs": []string{"9"}, "done_when": "y"}); !strings.Contains(msg, "no step 9") {
 		t.Errorf("bad need: %q", msg)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.close", map[string]any{"id": "1", "account": "done"}); !strings.Contains(msg, "cannot go to done") {
-		t.Errorf("close a todo: %q", msg)
-	}
 	if out, msg := ctlCall(t, h, tok, "plan.start", map[string]any{"id": "1"}); msg != "" || !strings.Contains(out, "[>] doing") {
 		t.Errorf("start: %q %q", out, msg)
 	}
-	if out, _ := ctlCall(t, h, tok, "plan.show", map[string]any{"id": "1"}); !strings.Contains(out, "## 1 [>] build\neffort: high\ndone when: go build passes\n\nsee main.go") {
+	if out, _ := ctlCall(t, h, tok, "plan.show", map[string]any{"id": "1"}); !strings.Contains(out, "## 1 [>] build\neffort: high\nowner: parent\ndone when: go build passes\n\nsee main.go") {
 		t.Errorf("show 1: %q", out)
 	}
-	rel, _ := filepath.Rel(ws, h.leanPlanPath())
+	rel := h.leanPlanPath()
 	before, _ := os.ReadFile(h.leanPlanPath())
 	// write: a deletion is refused, the file unchanged.
 	if out := fileCall(t, h, "write", map[string]any{"path": rel, "content": "# Plan: x\n"}); !strings.Contains(out, "step 1 is gone") {
@@ -252,8 +264,8 @@ func TestLean_SocketSecurity(t *testing.T) {
 	}
 	// The whole report is saved, the step's result names it, the notice
 	// gives the path.
-	rel := filepath.Join(".dun", "plans", strings.TrimSuffix(filepath.Base(h.leanPlanPath()), ".md"), "1.report.md")
-	if b, err := os.ReadFile(filepath.Join(h.Workspace(), rel)); err != nil || string(b) != "ok\n" {
+	rel := h.leanReportPath("1")
+	if b, err := os.ReadFile(rel); err != nil || string(b) != "ok\n" {
 		t.Errorf("report file %s: %q %v", rel, b, err)
 	}
 	if got := h.leanPlanNow().Get("1").Result; got != rel || !strings.Contains(queued, "The whole report: "+rel) {
@@ -317,8 +329,8 @@ func TestLean_EffortPerStep(t *testing.T) {
 	if w := h.leanEffort("xhigh"); w != "high" {
 		t.Errorf("new step: %q", w)
 	}
-	// The person's /effort wins.
-	h.effortSrc.Store(srcEffort)
+	// The person's /effort in this session wins.
+	h.effortHere.Store(true)
 	if w := h.leanEffort("xhigh"); w != "" {
 		t.Errorf("/effort set: %q", w)
 	}
