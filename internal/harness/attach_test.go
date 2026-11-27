@@ -271,6 +271,55 @@ func TestAttachIndex_SearchGetAndSurfacing(t *testing.T) {
 	}
 }
 
+// The full path the two unit tests do not cover together: the workspace's
+// real .raglit/config.json feeds sharedNamespaces, which feeds attachSelector
+// through attachSelectors — a list in force (a foreign index attached) makes
+// the config's shared namespaces come back readable, "ns:*", comma-joined.
+func TestAttachSelectors_SharedNamespacesFromConfig(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	var calls []string
+	var mu sync.Mutex
+	ts := fakeIndexMCP(t, &calls, &mu)
+	// ownIdxCache is keyed by the project name; a name only this test uses
+	// keeps its entry its own.
+	ws := filepath.Join(t.TempDir(), "sharedsel")
+	if err := os.Mkdir(ws, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(ws, ".raglit"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A "project" key: raglitConfigProject reads it and RaglitProject
+	// returns it; without it, an empty project normalizes to "default".
+	own := "sharedsel"
+	if err := os.WriteFile(filepath.Join(ws, ".raglit", "config.json"),
+		[]byte(`{"project":"`+own+`","shared":["Shared", "shared", "`+own+`"]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h, err := Start(context.Background(), Config{Workspace: ws, Servers: []mcpserver.Server{{ID: mcpserver.ServerDocs, URL: ts.URL, Timeout: 10}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	ctx := context.Background()
+	if err := h.StartServer(ctx, mcpserver.ServerDocs); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := h.AttachIndex(ctx, mcpserver.ServerDocs, "other:handbook", mcpserver.ScopeSession, true); err != nil {
+		t.Fatal(err)
+	}
+	// Normalized to lowercase, deduplicated, the own name left out: the
+	// shared namespace is appended once a foreign index puts a list in force.
+	want := own + ":*,other:handbook,shared:*"
+	callTool(t, h, "docs_search", map[string]any{"query": "zzz"})
+	mu.Lock()
+	last := calls[len(calls)-1]
+	mu.Unlock()
+	if !strings.Contains(last, `"index":"`+want+`"`) {
+		t.Errorf("search: %s, want index %s", last, want)
+	}
+}
+
 // /rag watch runs the index CLI: `<cli> watch <abs dir> <store flags>
 // --index <name>`, the name defaulting to the directory's.
 func TestWatchDir_RunsTheIndexCLI(t *testing.T) {

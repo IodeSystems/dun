@@ -328,7 +328,7 @@ func (h *Harness) attachSelectors(exts []mcpserver.Extension, tools []mcpmgr.MCP
 		// is sent in place of "<own>:*" — it expands to own plus shared. A
 		// raglit that cannot be read keeps the old selector.
 		sup, _, _ := RaglitCaps(s.Command)
-		if sel := attachSelector(own, s.Attach, s.Detach, ownIdx, sharedNamespaces(h.cfg.RaglitHome, own), sup.DefaultSet); sel != "" {
+		if sel := attachSelector(own, s.Attach, s.Detach, ownIdx, sharedNamespaces(h.cfg.RaglitHome, h.cfg.Workspace), sup.DefaultSet); sel != "" {
 			out[e.ID] = sel
 		}
 	}
