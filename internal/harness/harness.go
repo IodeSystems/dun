@@ -347,6 +347,20 @@ type Config struct {
 	// DUN_USER_RULES=0, as under the Harbor adapter, where a trial must not
 	// depend on the machine's home directory.
 	NoUserRules bool
+	// NoWorkspaceRules leaves the workspace's rules files (AGENTS.md,
+	// CLAUDE.md and what they import, and /rules add's files) out of the
+	// rules block: DUN_WORKSPACE_RULES=0, and a lean child's default
+	// (lean.go).
+	NoWorkspaceRules bool
+	// Lean is lean mode (lean.go, docs/lean.md): the tools are bash, read
+	// and write, the plan is a file, and plan and agent operations are the
+	// dun CLI over the control socket. Fixed at session start (--lean,
+	// DUN_LEAN=1, kept in the session's meta), so the tool list and the
+	// system prompt never change mid-session. Off: nothing changes.
+	Lean bool
+	// LeanStep is a lean child's plan step: its brief, its effort and its
+	// reports name it. "" for a root.
+	LeanStep string
 	// Worker (--worker): a session an MCP client started with dun_start. Its
 	// replies go to that client's model: no answer formatting, no thinking
 	// headings, and no dun_list, dun_msg or loop_ctl. ask_user stays: dun_answer

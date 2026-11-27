@@ -148,13 +148,15 @@ type rulesLoader struct {
 // loadRules reads the user's rule files (with user set), then the
 // workspace's root rule files, and what each imports.
 func loadRules(workspace string, user bool) rulesSet {
-	return loadRulesAdded(workspace, user, nil)
+	return loadRulesAdded(workspace, user, true, nil)
 }
 
 // loadRulesAdded is loadRules with the files /rules add made root files:
 // each after its group's own root files and their imports, so a file
-// already in the block is not read again.
-func loadRulesAdded(workspace string, user bool, adds []rulesAdd) rulesSet {
+// already in the block is not read again. ws false leaves the workspace's
+// files out (DUN_WORKSPACE_RULES=0): its root files and the workspace's
+// adds; the user's stay.
+func loadRulesAdded(workspace string, user, ws bool, adds []rulesAdd) rulesSet {
 	var set rulesSet
 	if workspace == "" {
 		return set
@@ -184,7 +186,9 @@ func loadRulesAdded(workspace string, user bool, adds []rulesAdd) rulesSet {
 		}
 	}
 	for _, names := range rulesRoots {
-		read(workspace, names, false, false)
+		if ws {
+			read(workspace, names, false, false)
+		}
 	}
 	if user && home != "" {
 		// The user defaults file, after the workspace's rules, so it is the
@@ -250,6 +254,9 @@ func loadRulesAdded(workspace string, user bool, adds []rulesAdd) rulesSet {
 			if (a.Scope == mcpserver.ScopeGlobal) != g.user || a.Scope == mcpserver.ScopeGlobal && !user {
 				continue // DUN_USER_RULES=0 leaves the global adds out with the user files
 			}
+			if a.Scope != mcpserver.ScopeGlobal && !ws {
+				continue // DUN_WORKSPACE_RULES=0 leaves the workspace's adds out
+			}
 			real := project.RealPath(a.Path)
 			if l.seen[real] {
 				continue // already in the block
@@ -298,10 +305,11 @@ func (l *rulesLoader) homeName(p string) string {
 }
 
 // loadRules is the session's rules: the user's files unless NoUserRules,
-// then the workspace's, then the files /rules add made root files. A child
-// has its parent's Config, so the same.
+// then the workspace's unless NoWorkspaceRules, then the files /rules add
+// made root files. A child has its parent's Config, so the same, except a
+// lean child (lean.go: rules off unless its step says rules: workspace).
 func (h *Harness) loadRules() rulesSet {
-	return loadRulesAdded(h.Workspace(), !h.cfg.NoUserRules, h.rulesAdds())
+	return loadRulesAdded(h.Workspace(), !h.cfg.NoUserRules, !h.cfg.NoWorkspaceRules, h.rulesAdds())
 }
 
 // rulesRoots are the root files' names, each a list tried in order (the
@@ -1073,9 +1081,18 @@ func (h *Harness) RulesStatus() string {
 // userRulesLine is /rules' line on the user files: each looked for, its
 // size when it is there, or that they are off.
 func (h *Harness) userRulesLine() string {
-	if h.cfg.NoUserRules {
-		return "\n  user files: off (DUN_USER_RULES=0)"
+	ws := ""
+	if h.cfg.NoWorkspaceRules {
+		ws = "\n  workspace files: off (DUN_WORKSPACE_RULES=0)"
 	}
+	if h.cfg.NoUserRules {
+		return "\n  user files: off (DUN_USER_RULES=0)" + ws
+	}
+	return h.userRulesFound() + ws
+}
+
+// userRulesFound is userRulesLine's user files, each looked for.
+func (h *Harness) userRulesFound() string {
 	home, _ := userHomeDir()
 	if home == "" {
 		return "\n  user files: no home directory"

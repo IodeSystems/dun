@@ -73,6 +73,8 @@ type TuiOpts struct {
 	// through dund (internal/dund allowedFlags). --no-rag and --no-lsp are
 	// here as rag/lsp = "false".
 	NoTools bool
+	// Lean is --lean or DUN_LEAN=1 (harness lean.go): passed to the engine.
+	Lean bool
 	// ItermTabs is --exp-iterm-tabcontrol: title and colour the iTerm2 tab
 	// (iterm.go). This client's terminal only; procArgs leaves it out.
 	ItermTabs bool

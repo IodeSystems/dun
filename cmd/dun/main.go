@@ -270,6 +270,7 @@ func main() {
 	noRag := flag.Bool("no-rag", false, "do not start the docs server (raglit) this run; same as --rag=false")
 	noLsp := flag.Bool("no-lsp", false, "do not start the code server (poly-lsp-mcp) this run; same as --lsp=false")
 	noTools := flag.Bool("no-tools", false, "a plain chat: the model gets no tools at all, and no tool server starts")
+	leanFlag := flag.Bool("lean", false, "lean mode: the tools are bash, read and write; the plan is a file and dun plan|agent|ask run through bash (docs/lean.md). Also DUN_LEAN=1. Fixed for a session")
 	var media mediaFlag
 	flag.Var(&media, "media", "attach the image `file` (png, jpeg, gif, webp) to the task's first message; repeat for more: dun --media shot.png -p \"what is wrong here\"")
 	// `dun completion [shell]` and its `dun __complete sessions`: after the
@@ -529,7 +530,7 @@ func main() {
 	// one mode you had to ask for. `dun -p "task"` runs headless: that is the
 	// scripting path and scripts must not suddenly open a UI.
 	if *tuiFlag || (firstTask == "" && !*prog) {
-		if err := tui.RunTUI(tui.TuiOpts{Workspace: absWS, Model: *model, Url: *url, Key: effKey, Docker: resolveDockerImage(*docker), DockerNetwork: *dockerNetwork, Worktree: *worktree, Cont: *cont, Resume: *resume, DisableExit: *disableExit, Pick: *pick, Suggest: !*noSuggest, Rag: ragFlag.String(), Lsp: lspFlag.String(), Rephrase: *rephrase, Fresh: *fresh, NoDir: *noDir, NoTools: *noTools, ItermTabs: *itermTabs, Flags: modelFlags}); err != nil {
+		if err := tui.RunTUI(tui.TuiOpts{Workspace: absWS, Model: *model, Url: *url, Key: effKey, Docker: resolveDockerImage(*docker), DockerNetwork: *dockerNetwork, Worktree: *worktree, Cont: *cont, Resume: *resume, DisableExit: *disableExit, Pick: *pick, Suggest: !*noSuggest, Rag: ragFlag.String(), Lsp: lspFlag.String(), Rephrase: *rephrase, Fresh: *fresh, NoDir: *noDir, NoTools: *noTools, Lean: tuiLean(*leanFlag), ItermTabs: *itermTabs, Flags: modelFlags}); err != nil {
 			fatal(err)
 		}
 		return
@@ -561,6 +562,15 @@ func main() {
 	// Every command dun runs knows the session it runs in: dun session info
 	// with no id reads it (sessioninfo.go).
 	_ = os.Setenv("DUN_SESSION_ID", sessionID)
+	// Lean mode (dun/lean.go): fixed for the session, kept in its meta; a
+	// change on resume is refused.
+	leanSet := false
+	flag.Visit(func(f *flag.Flag) { leanSet = leanSet || f.Name == "lean" })
+	leanOn, leanAsked := harness.LeanWanted(leanSet, *leanFlag, os.Getenv("DUN_LEAN"))
+	lean, lerr := harness.LeanFor(absWS, sessionID, sessionFile, leanOn, leanAsked)
+	if lerr != nil {
+		fatal(lerr)
+	}
 	// No per-session raglit home. It used to be an os.MkdirTemp deleted on exit,
 	// which re-embedded the whole workspace every session and discarded it —
 	// and made a durable index impossible by construction. raglit now resolves
@@ -605,7 +615,9 @@ func main() {
 		// There is nothing to learn by waiting: the path and branch are known
 		// the moment the worktree exists.
 		if sessionID != "" {
-			_ = harness.SaveSessionMeta(absWS, sessionID, harness.SessionMeta{WorktreePath: wt.Path, Branch: wt.Branch})
+			meta := harness.LoadSessionMeta(absWS, sessionID) // keeps what else it records (lean)
+			meta.WorktreePath, meta.Branch = wt.Path, wt.Branch
+			_ = harness.SaveSessionMeta(absWS, sessionID, meta)
 		}
 		if !isRepo && !*prog {
 			fmt.Fprintf(os.Stderr, "dun: %s is not a git repo — working in place (no isolation)\n", absWS)
@@ -835,6 +847,9 @@ func main() {
 	// The user's rules files are read in every session (dun/rules.go).
 	// DUN_USER_RULES=0: not (the Harbor adapter's default).
 	cfg.NoUserRules = os.Getenv("DUN_USER_RULES") == "0"
+	// The workspace's rules files likewise: DUN_WORKSPACE_RULES=0, not.
+	cfg.NoWorkspaceRules = os.Getenv("DUN_WORKSPACE_RULES") == "0"
+	cfg.Lean = lean
 	// The answer-formatting prompt (bubbleteandmd's directive forms) is in
 	// every session shown to a person. DUN_FORMAT_PROMPT=0: not. A headless
 	// task (no --engine) prints the reply as raw text, so the forms are left out.
@@ -1354,4 +1369,12 @@ func newAskEvent(callID, question string, options []string, multi, noCustom bool
 		a.Recommended = recommended[0]
 	}
 	return a
+}
+
+// tuiLean is --lean or DUN_LEAN for the TUI's engine (harness lean.go).
+func tuiLean(flagOn bool) bool {
+	set := false
+	flag.Visit(func(f *flag.Flag) { set = set || f.Name == "lean" })
+	on, _ := harness.LeanWanted(set, flagOn, os.Getenv("DUN_LEAN"))
+	return on
 }
