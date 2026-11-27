@@ -97,3 +97,44 @@ func plural(n int, w string) string {
 	}
 	return fmt.Sprintf("%d %ss", n, w)
 }
+
+// List is one level of a directory tree, as ls shows it: a line per
+// entry, directories first and ending in /, a file's size, a directory's
+// file count and size. Past MaxChildren entries, ShowChildren of them and
+// "… N more: X dirs, Y files".
+func List(t *Tree, s Settings) string {
+	var b strings.Builder
+	dirs, files := 0, 0
+	for _, c := range t.Root.Children {
+		if c.Kind == "dir" {
+			dirs++
+		} else {
+			files++
+		}
+	}
+	fmt.Fprintf(&b, "%s: %s, %s", t.Path, plural(dirs, "dir"), plural(files, "file"))
+	if t.Root.Size > 0 {
+		fmt.Fprintf(&b, " (%s under it, %s)", t.Root.Note, humanSize(t.Root.Size))
+	}
+	shown := t.Root.Children
+	if len(shown) > s.MaxChildren {
+		shown = shown[:s.ShowChildren]
+	}
+	for _, c := range shown {
+		if c.Kind == "dir" {
+			fmt.Fprintf(&b, "\n%s  %s %s", c.Seg, c.Note, humanSize(c.Size))
+		} else {
+			fmt.Fprintf(&b, "\n%s  %s", c.Seg, humanSize(c.Size))
+		}
+	}
+	if rest := t.Root.Children[len(shown):]; len(rest) > 0 {
+		rd := 0
+		for _, c := range rest {
+			if c.Kind == "dir" {
+				rd++
+			}
+		}
+		fmt.Fprintf(&b, "\n… %d more: %s, %s", len(rest), plural(rd, "dir"), plural(len(rest)-rd, "file"))
+	}
+	return b.String()
+}

@@ -11,6 +11,7 @@ imports); the wiring is `internal/harness/leanoutline.go` and
 
 | call | returns |
 |---|---|
+| `read {path: <dir>}` | the directory as ls: one level, dirs first (ending in /, with file count and size), then files (size); the tree's ignore rules and summary (`… N more: X dirs, Y files`). With grep or glob, file_read's search and listing |
 | `read {path, outline: true}` | the file's outline; a directory's tree |
 | `read {path, outline: true, offset, limit}` | the top-level parts that overlap those lines |
 | `read {path, outline: true, node}` | the outline of that part |

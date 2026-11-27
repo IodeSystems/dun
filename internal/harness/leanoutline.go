@@ -42,7 +42,7 @@ func leanOutlineReadDef(td llm.ToolDef) llm.ToolDef {
 		np[k] = v
 	}
 	np["outline"] = map[string]any{"type": "boolean", "description": "The structure, one line a part: id, kind, lines, size. " +
-		"A directory: its tree. With offset/limit: the parts in those lines; with node: that part's."}
+		"A directory: its tree (without outline: one level, as ls). With offset/limit: the parts in those lines; with node: that part's."}
 	np["node"] = map[string]any{"type": "string", "description": "A part's id from outline: its lines."}
 	pc := make(map[string]any, len(params))
 	for k, v := range params {
@@ -59,6 +59,9 @@ type outlineArgs struct {
 	Node    string          `json:"node"`
 	Offset  json.RawMessage `json:"offset"`
 	Limit   json.RawMessage `json:"limit"`
+	Grep    string          `json:"grep"`
+	Pattern string          `json:"pattern"`
+	Glob    string          `json:"glob"`
 }
 
 // truthy is a boolean argument, as a model sends it: true or "true".
@@ -157,6 +160,9 @@ func withLeanOutline(inner agent.ToolDispatcher, h *Harness, ft *filetools.Tools
 		}
 		wantOutline, node := truthy(a.Outline), strings.TrimSpace(a.Node)
 		if !wantOutline && node == "" {
+			if ls, ok := leanList(ft, h, a); ok {
+				return llm.TextResult(ls), nil
+			}
 			return inner(ctx, tc)
 		}
 		f, err := outlineOpen(ft, a.Path)
@@ -202,6 +208,32 @@ func withLeanOutline(inner agent.ToolDispatcher, h *Harness, ft *filetools.Tools
 		}
 		return llm.TextResult(text), nil
 	}
+}
+
+// leanList is a plain read of a workspace directory, as ls: one level,
+// the tree's ignore rules and summary (outline.List). ok=false: not that
+// (a file, grep or glob, a path outside the workspace): file_read's.
+func leanList(ft *filetools.Toolset, h *Harness, a outlineArgs) (string, bool) {
+	if a.Grep != "" || a.Pattern != "" || a.Glob != "" || strings.TrimSpace(a.Path) == "" {
+		return "", false
+	}
+	abs, err := filetools.Under(ft.Root(), a.Path)
+	if err != nil {
+		return "", false
+	}
+	if st, err := os.Stat(abs); err != nil || !st.IsDir() {
+		return "", false
+	}
+	rel := filepath.ToSlash(a.Path)
+	if r, err := filepath.Rel(resolveExisting(ft.Root()), abs); err == nil {
+		rel = filepath.ToSlash(r)
+	}
+	layers, note := outlineRules(h.Workspace())
+	out := outline.List(outline.Dir(a.Path, dirEntries(abs)), outline.Resolve(layers, rel, "dir"))
+	if note != "" {
+		out += "\n" + note
+	}
+	return out, true
 }
 
 // dirEntries are the files under dir, as git lists them (tracked, and

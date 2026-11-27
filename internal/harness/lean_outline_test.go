@@ -66,6 +66,15 @@ func TestLean_ReadOutlineDir(t *testing.T) {
 	if strings.Contains(out, "junk") {
 		t.Errorf(".gitignore not honored:\n%s", out)
 	}
+	// Without outline: one level, as ls.
+	out = fileCall(t, h, "read", map[string]any{"path": "."})
+	if !strings.HasPrefix(out, "./: 2 dirs, 2 files (5 files under it, 23B)\na/  2 files 4B\ndocs/  1 file 2B\n.gitignore  15B\ntop.txt  2B") || strings.Contains(out, "ignored") {
+		t.Errorf("ls:\n%s", out)
+	}
+	// glob is file_read's.
+	if out := fileCall(t, h, "read", map[string]any{"path": ".", "glob": "*.go"}); !strings.Contains(out, "a/b/c/deep.go") {
+		t.Errorf("glob: %s", out)
+	}
 	if out := fileCall(t, h, "read", map[string]any{"path": "a", "node": "x"}); !strings.Contains(out, "is a directory") {
 		t.Errorf("node on a dir: %s", out)
 	}

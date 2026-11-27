@@ -269,3 +269,16 @@ func TestDir(t *testing.T) {
 		t.Errorf("find file: %v %v", n, err)
 	}
 }
+
+func TestList(t *testing.T) {
+	var es []Entry
+	for i := range 32 {
+		es = append(es, Entry{fmt.Sprintf("f%02d.go", i), 10})
+	}
+	es = append(es, Entry{"sub/a.go", 5}, Entry{"sub/deep/b.go", 5}, Entry{"z/c.md", 1})
+	got := List(Dir("pkg", es), Resolve([]*Rules{&Builtin}, "pkg", "dir"))
+	want := "pkg/: 2 dirs, 32 files (35 files under it, 331B)\nsub/  2 files 10B\nz/  1 file 1B\n"
+	if !strings.HasPrefix(got, want) || !strings.HasSuffix(got, "\nf17.go  10B\n… 14 more: 0 dirs, 14 files") {
+		t.Errorf("list:\n%s", got)
+	}
+}
