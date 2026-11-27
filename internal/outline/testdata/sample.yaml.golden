@@ -1,0 +1,12 @@
+sample.yaml: yaml, 13 lines, 142B
+$.name  string 2 10B dun
+$.services  map 3-8 81B
+  $.services.web  map 4-6 45B
+    $.services.web.image  string 5 17B nginx
+    $.services.web.ports  list 6 21B [2]
+  $.services.db.image  string 8 20B postgres
+$.list  list 10-13 41B [2]
+  $.list[0]  string 11 8B one
+  $.list[1]  map 12-13 27B
+    $.list[1].name  string 12 14B two
+    $.list[1].value  number 13 13B 2

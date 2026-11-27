@@ -1,0 +1,8 @@
+all: build
+	go build
+
+test:
+	go test
+
+Some prose
+continues here.

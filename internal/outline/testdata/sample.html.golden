@@ -1,0 +1,14 @@
+sample.html: html, 19 lines, 315B
+html  2-19 299B
+  html/head  3-6 59B
+    html/head/meta  4 25B
+    html/head/title  5 19B
+  html/body  7-18 225B
+    html/body/div#main  8-16 163B
+      html/body/div#main/ul  9-13 85B
+        html/body/div#main/ul/li  10 14B
+        html/body/div#main/ul/li~2  11 19B
+        html/body/div#main/ul/li.x  12 33B
+      html/body/div#main/img  14 22B
+      html/body/div#main/p  15 16B
+    html/body/script  17 47B

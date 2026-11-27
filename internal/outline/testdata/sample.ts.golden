@@ -1,0 +1,13 @@
+sample.ts: js, 33 lines, 509B
+interface Thing  3-7 76B
+  interface Thing/name  field 5 16B
+  interface Thing/size  field 6 17B
+const re  9 18B
+class Store  11-25 266B
+  class Store/items  field 12 31B
+  class Store/constructor  method 14 47B
+  class Store/count  method 16-19 66B
+  class Store/add  method 21-24 96B
+function helper  27-29 54B
+export default  function 31 30B
+type Id  33 34B
