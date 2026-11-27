@@ -169,6 +169,10 @@ func (s *subAgent) heartbeat() {
 				line += "\nlast status: " + status
 			}
 			switch {
+			case s.leanStep != "":
+				// Lean: the dun CLI, by step (leanagents.go).
+				line = fmt.Sprintf("step %s: child %d %s, quiet for %s. dun agent tell %s \"…\" gives it more; dun agent stop %s ends it.",
+					s.leanStep, s.num, what, roundDur(quiet), s.leanStep, s.leanStep)
 			case state == agentIdle:
 				line += fmt.Sprintf("\nIt is holding its context open. Give it work with "+
 					"agent({id:%d, tell:\"…\"}) or end it with agent({id:%d, dismiss:true}).", s.num, s.num)
