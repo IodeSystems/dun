@@ -11,8 +11,8 @@ import (
 // does by default (exec.go, bgjob.go), and the notice gives its pid and
 // /tmp/dun-jobs/<session>/N.out (stdout and stderr together, as the
 // backends capture them) and N.in (a FIFO, its stdin, when the call set
-// stdin:true). The model uses tail, kill and echo; the job's end comes as a
-// notice. No jobs tool.
+// stdin:true). The model uses tail, kill and echo, or dun bash ls|kill|
+// monitor (leanls.go); the job's end comes as a notice. No jobs tool.
 
 // leanJobsDir is this harness's jobs dir, made.
 func (h *Harness) leanJobsDir() string {
@@ -66,8 +66,8 @@ func (j *bgJob) leanHandoff(waited time.Duration) string {
 		in = "stdin: echo … > " + j.stdinPath
 	}
 	return fmt.Sprintf("`%s` is still running after %s (not failed): background job %d, %s. Output: %s (tail it); %s. "+
-		"Its end arrives as a notice: do other work or end your turn, do not sleep or poll.",
-		j.command, roundDur(waited), j.id, pid, j.logPath, in)
+		"Its end arrives as a notice: do other work or end your turn, do not sleep or poll. dun bash ls|kill|monitor %d manages it.",
+		j.command, roundDur(waited), j.id, pid, j.logPath, in, j.id)
 }
 
 // leanCompletion is the notice for a finished job.

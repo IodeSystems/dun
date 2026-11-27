@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// The commands a model runs through bash: `dun plan …`, `dun agent …` and
-// `dun ask`. One table: parsing and every --help are made from it.
+// The commands a model runs through bash: `dun plan …`, `dun agent …`,
+// `dun bash …` and `dun ask`. One table: parsing and every --help are made from it.
 
 // Arg is a positional argument.
 type Arg struct {
@@ -68,6 +68,17 @@ var Verbs = []Verb{
 		Args: []Arg{{Name: "step", Show: "N"}, {Name: "message", Show: `"<msg>"`}}},
 	{Group: "agent", Name: "stop", Method: "agent.stop", Help: "Stop the sub-agent on step N. The step stays as it is.",
 		Args: []Arg{{Name: "step", Show: "N"}}},
+	{Group: "agent", Name: "ls", Method: "agent.ls", Help: "List the sub-agents: step, child, state (running, waiting-on-ask, done, stopped), effort, runtime, its last report's first line."},
+	{Group: "bash", Name: "ls", Method: "bash.ls", Help: "List your background jobs: id, pid, state, runtime, command, output and stdin paths, monitor."},
+	{Group: "bash", Name: "kill", Method: "bash.kill", Help: "End background job N and everything it started. Its end arrives as a notice.",
+		Args: []Arg{{Name: "id", Show: "N"}}, Flags: []Flag{{Name: "signal", Param: "signal", Value: "TERM|INT|HUP|KILL|…", Help: "the signal (default TERM: then KILL after a grace)"}}},
+	{Group: "bash", Name: "monitor", Method: "bash.monitor", Help: "Set when background job N tells you about itself; with no flags, show it. Reports say how much it wrote to stdout/stderr, not what.",
+		Args: []Arg{{Name: "id", Show: "N"}},
+		Flags: []Flag{
+			{Name: "every", Param: "every", Value: "60s", Help: "a report of new output at most this often, at least 60s; 0 off"},
+			{Name: "every-bytes", Param: "every_bytes", Value: "N", Help: "a report each N more bytes written; 0 off"},
+			{Name: "mute", Param: "mute", Value: "on|off", Help: "on: no reports and no end notice; it keeps running"},
+		}},
 	{Name: "ask", Method: "ask", Help: "A sub-agent's question to the agent that started it. Then end your turn: the answer is your next message.",
 		Args: []Arg{{Name: "question", Show: `"<question>"`}}},
 	{Name: "recap", Method: "recap", Help: "Replace this turn's work, since the latest message to you, with a summary: what happened and what is true now, " +
@@ -82,7 +93,7 @@ var Verbs = []Verb{
 }
 
 // Groups are the verb groups, in order.
-var Groups = []string{"plan", "agent"}
+var Groups = []string{"plan", "agent", "bash"}
 
 // IsCommand: args[0] is a group of Verbs or a top-level verb.
 func IsCommand(name string) bool {

@@ -2514,6 +2514,11 @@ model switch or a crash dropped it with no trace.
   pilot's 104k of 228k tokens came from those rounds; the level is an eval
   arm's setting). `dun plan close` of a todo step starts it first. Off:
   DUN_PLAN_ADVANCE=0. docs/lean.md "Auto-advance".
+- **`dun agent ls`, `dun bash ls|kill|monitor`** (Carl, 2026-11-27): the
+  jobs tool's management as CLI verbs, the caller's own jobs only; monitor
+  mirrors every_secs, every_bytes and mute (no new monitor features). kill
+  detaches the caller's exec from workEnded so its own bash is not handed
+  off by the end it caused. Still no `N.err` (one combined pipe per backend).
 
 ## Nudge registry (Carl 2026-11-27)
 

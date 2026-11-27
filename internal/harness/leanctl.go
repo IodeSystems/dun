@@ -315,9 +315,11 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 		if q == "" {
 			return nil, errors.New(`a question: dun ask "<question>"`)
 		}
+		ch.self.leanAsked()
 		ch.self.notify(fmt.Sprintf("step %s: child %d asks: %s\nAnswer it: dun agent tell %s \"…\"", ch.cfg.LeanStep, ch.self.num, q, ch.cfg.LeanStep))
 		return text("Asked. End your turn now: the answer arrives as your next message."), nil
 	})
+	h.leanLsHandlers(srv) // agent.ls, bash.* (leanls.go)
 }
 
 // leanReadyLine is " Ready: 3, 4." after a change, "" for none.
