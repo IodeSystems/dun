@@ -217,7 +217,19 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 	}))
 	status := func(to taskgraph.Status, why func(planParams) string, done string) ctl.Handler {
 		return plan(func(h *Harness, p planParams) (string, error) {
-			err := h.leanPlanEdit(func(pl *taskgraph.Graph) error { return leanplan.SetStatus(pl, p.ID, to, why(p)) })
+			err := h.leanPlanEdit(func(pl *taskgraph.Graph) error {
+				// Closing a todo step starts it first (the pilot's model closed
+				// todo steps 5 times in 3 of 5 trials); a child's is refused.
+				if n := pl.Get(p.ID); n != nil && to == taskgraph.Done && n.Status == taskgraph.Todo {
+					if strings.HasPrefix(n.Owner, "child ") {
+						return fmt.Errorf("step %s is %s's; its report arrives as a notice", p.ID, n.Owner)
+					}
+					if err := leanplan.SetStatus(pl, p.ID, taskgraph.Doing, ""); err != nil {
+						return err
+					}
+				}
+				return leanplan.SetStatus(pl, p.ID, to, why(p))
+			})
 			if err != nil {
 				return "", err
 			}

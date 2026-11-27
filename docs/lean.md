@@ -104,6 +104,10 @@ dun agent run --step N | tell N "<msg>" | stop N
 dun ask "<question>"          (a child to its parent)
 ```
 
+`close N` on a todo step starts it, then closes it (its needs must be
+done, and it still takes `--account`); a step a child owns is refused.
+`block N` works from todo as from doing.
+
 `--help` on every group and verb, made from the same table as the parser
 (`internal/ctl/cli.go`). A body comes from stdin when stdin is a file or a
 pipe. The session: `--session` > `DUN_SESSION` > `DUN_SESSION_ID`. Exit 0

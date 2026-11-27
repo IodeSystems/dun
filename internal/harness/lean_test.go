@@ -125,9 +125,6 @@ func TestLean_PlanWrites(t *testing.T) {
 	if _, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": "x", "needs": []string{"9"}, "done_when": "y"}); !strings.Contains(msg, "no step 9") {
 		t.Errorf("bad need: %q", msg)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.close", map[string]any{"id": "1", "account": "done"}); !strings.Contains(msg, "cannot go to done") {
-		t.Errorf("close a todo: %q", msg)
-	}
 	if out, msg := ctlCall(t, h, tok, "plan.start", map[string]any{"id": "1"}); msg != "" || !strings.Contains(out, "[>] doing") {
 		t.Errorf("start: %q %q", out, msg)
 	}
