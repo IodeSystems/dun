@@ -170,10 +170,16 @@ func (h *Harness) sessionOpts(opts *llm.ChatOpts, role string) EffortChoice {
 		wanted = rr.side(role, RoleArg{}).Effort.Wanted
 	}
 	if wanted == "" {
+		if role == RoleMain {
+			h.sentEffort.Store("")
+		}
 		return EffortChoice{}
 	}
 	c := efforts.Clamp(h.sessionProfile(), wanted)
 	efforts.Apply(opts, c.Effective)
+	if role == RoleMain {
+		h.sentEffort.Store(c.Effective) // the request event's effort (reqstats.go)
+	}
 	if role == RoleMain && toLLM(wanted) == llm.EffortNone && c.Effective != EffortOff {
 		h.noteOffRefused()
 	}

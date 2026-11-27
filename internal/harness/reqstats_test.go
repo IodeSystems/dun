@@ -212,3 +212,34 @@ func TestHarness_RequestStatsTurnOnly(t *testing.T) {
 		t.Error("a side call was counted as the session's request")
 	}
 }
+
+// Every request event names the effort the request was sent with.
+func TestHarness_RequestStatsEffort(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("DUN_HOME", t.TempDir())
+	log := &reqLog{}
+	h, err := Start(context.Background(), Config{
+		Workspace:   dir,
+		Servers:     []mcpserver.Server{},
+		Client:      &thinkRunner{chunks: thinkingRound()},
+		SessionFile: filepath.Join(dir, "s.jsonl"),
+		OnRequest:   log.on,
+		Effort:      EffortLow,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	if _, err := h.Ask(context.Background(), "say hi"); err != nil {
+		t.Fatal(err)
+	}
+	evs := log.all()
+	if len(evs) < 2 {
+		t.Fatalf("events %+v", evs)
+	}
+	for _, e := range evs {
+		if e.Effort != EffortLow {
+			t.Errorf("%s: effort %q", e.Phase, e.Effort)
+		}
+	}
+}

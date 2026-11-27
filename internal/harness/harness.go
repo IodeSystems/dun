@@ -564,6 +564,9 @@ type Harness struct {
 	// effortSrc is where effort came from, for the role table (roles.go):
 	// "/effort", "facets.main" or "default".
 	effortSrc atomic.Value
+	// sentEffort is the main role's level as the last request was sent
+	// (sessionOpts), for its request events.
+	sentEffort atomic.Value
 	// windows caches the windows of other clients' models (runnerProfile,
 	// profile.go): provider+model to tokens, 0 unknown.
 	windows sync.Map

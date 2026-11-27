@@ -179,6 +179,9 @@ type Request struct {
 	Exact         bool    `json:"exact,omitempty"`
 	Ctx           int     `json:"ctx,omitempty"`
 	Window        int     `json:"window,omitempty"`
+	// Effort is the main role's reasoning level the request was sent with,
+	// after the clamp; absent when none was set (the provider's default).
+	Effort string `json:"effort,omitempty"`
 	// Session is the engine's figures over the session so far, on every
 	// request event, so the last one (a snapshot's) is the whole status bar:
 	// a client shows it and adds nothing up. Nil from an older engine.
