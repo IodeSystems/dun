@@ -208,3 +208,39 @@ func TestPreamble(t *testing.T) {
 		t.Errorf("broken heading: %v", err)
 	}
 }
+
+// Next: plan order, needs done, not a child's, not one already started.
+func TestNext(t *testing.T) {
+	g := &taskgraph.Graph{}
+	for _, n := range []taskgraph.Node{
+		{Title: "a", DoneWhen: "x"},
+		{Title: "b", DoneWhen: "x", Needs: []string{"1"}},
+		{Title: "c", DoneWhen: "x"},
+		{Title: "d", DoneWhen: "x"},
+	} {
+		if _, err := g.Add(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := Next(g); n == nil || n.ID != "1" {
+		t.Fatalf("first: %+v", n)
+	}
+	_ = g.SetStatus("1", taskgraph.Doing, "")
+	if n := Next(g); n == nil || n.ID != "3" {
+		t.Errorf("1 doing, 2 needs it: %+v", n)
+	}
+	g.Get("3").Owner = "child 1"
+	if n := Next(g); n == nil || n.ID != "4" {
+		t.Errorf("3 a child's: %+v", n)
+	}
+	_ = g.SetStatus("1", taskgraph.Done, "ok")
+	if n := Next(g); n == nil || n.ID != "2" {
+		t.Errorf("1 done: %+v", n)
+	}
+	for _, id := range []string{"2", "4"} {
+		_ = g.SetStatus(id, taskgraph.Doing, "")
+	}
+	if n := Next(g); n != nil {
+		t.Errorf("none ready: %+v", n)
+	}
+}

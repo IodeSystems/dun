@@ -470,3 +470,17 @@ var stepWords = strings.NewReplacer("the node is gone", "is gone", "nodes", "ste
 
 // Efforts are the levels a step may name (taskgraph's).
 var Efforts = slices.Clone(taskgraph.Efforts)
+
+// Next is the step auto-advance gives the parent: the first in plan order
+// that can start (todo, its needs done) and that no child owns; nil none.
+func Next(g *taskgraph.Graph) *taskgraph.Node {
+	for _, n := range g.Nodes {
+		if strings.HasPrefix(n.Owner, "child ") {
+			continue
+		}
+		if ok, _ := g.CanStart(n.ID); ok {
+			return n
+		}
+	}
+	return nil
+}
