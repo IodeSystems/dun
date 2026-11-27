@@ -815,6 +815,14 @@ func main() {
 	// too (dun/codesearch.go). DUN_CODE_SEARCH=0: not (the Harbor adapter's
 	// default); DUN_MEMORY=0 turns it off with memory.
 	cfg.NoCodeSearch = os.Getenv("DUN_CODE_SEARCH") == "0"
+	// Built-in tools moved into the shell's eval as Host.<name>
+	// (dun/hostfuncs.go): DUN_HOST_TOOLS=exec. Read once: the tool set is
+	// fixed for the session.
+	var refused []string
+	cfg.HostTools, refused = harness.ParseHostTools(os.Getenv("DUN_HOST_TOOLS"))
+	if len(refused) > 0 {
+		fmt.Fprintf(os.Stderr, "dun: DUN_HOST_TOOLS: not a tool that can be a host function, ignored: %s\n", strings.Join(refused, ", "))
+	}
 	// The user's rules files are read in every session (dun/rules.go).
 	// DUN_USER_RULES=0: not (the Harbor adapter's default).
 	cfg.NoUserRules = os.Getenv("DUN_USER_RULES") == "0"

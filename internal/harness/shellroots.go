@@ -161,8 +161,12 @@ func (h *Harness) shellRoots() []shellRoot {
 
 // answerServerRequest answers a server's request to dun (the manager's
 // request handler, set by the harness that owns it). Only the shell is
-// asked for roots; anything else is not a method dun has.
-func (h *Harness) answerServerRequest(_ context.Context, serverID, method string, _ json.RawMessage) (any, error) {
+// asked for roots, and for host calls when it has host functions
+// (hostfuncs.go); anything else is not a method dun has.
+func (h *Harness) answerServerRequest(ctx context.Context, serverID, method string, params json.RawMessage) (any, error) {
+	if method == hostCallMethod && serverID == mcpserver.ServerShell && len(h.cfg.HostTools) > 0 {
+		return h.answerHostCall(ctx, params)
+	}
 	if method != rootsListMethod || serverID != mcpserver.ServerShell {
 		return nil, mcpmgr.ErrMethodNotFound
 	}

@@ -492,7 +492,13 @@ func writeSidecar(path string, entries []agent.Entry) error {
 // ({from} alone), and a model that did so three times gave up on recap
 // (USER 2026-10-27). Split, each states what it requires.
 
-func recapToolDef() llm.ToolDef {
+// recapToolDef is the recap tool. hostExec: exec is Host.exec in eval (hostfuncs.go), so its runs are in
+// eval calls, and keep names those.
+func recapToolDef(hostExec bool) llm.ToolDef {
+	keepDesc := "results to keep verbatim, by tool name (\"exec\") or a phrase from the call (\"grep -c\"), not by id"
+	if hostExec {
+		keepDesc = "results to keep verbatim, by tool name (\"eval\") or a phrase from the call (\"Host.exec\", \"grep -c\"), not by id"
+	}
 	var td llm.ToolDef
 	td.Type = "function"
 	td.Function.Name = "recap"
@@ -516,7 +522,7 @@ func recapToolDef() llm.ToolDef {
 			"summary": map[string]any{"type": "string", "description": "what happened and what is true now, standing on its own"},
 			"keep": map[string]any{
 				"type": "array", "items": map[string]any{"type": "string"},
-				"description": "results to keep verbatim, by tool name (\"exec\") or a phrase from the call (\"grep -c\"), not by id",
+				"description": keepDesc,
 			},
 			"drop": map[string]any{
 				"type": "array", "items": map[string]any{"type": "string"},

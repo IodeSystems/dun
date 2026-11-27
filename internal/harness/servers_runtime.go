@@ -470,7 +470,8 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 	}
 	env := append(slices.Clone(s.Env), ragEnv...) // appended to below; never the spec's own slice
 	args := s.Args
-	roots := false // the shell asks dun for its file roots (shellroots.go)
+	roots := false             // the shell asks dun for its file roots (shellroots.go)
+	var hostFns []hostFunction // the functions eval calls as Host.<name> (hostfuncs.go)
 	if s.ID == mcpserver.ServerShell {
 		h.shareHosted(ctx, s.ID, phase) // before the login: a shared one is dund's to log in
 		h.loginHosted(ctx, s.ID, phase)
@@ -478,8 +479,10 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 		env = h.shellEnv(s, env)
 		if cmdErr == nil {
 			args, roots = withClientRoots(s, command, args)
+			args, hostFns = withHostFunctions(s, command, args, h.hostFunctions())
 		}
 		h.restartOwner(s.ID).setShellRoots(roots)
+		h.restartOwner(s.ID).setShellHost(hostFns)
 	}
 	err := authErr // a missing command, or a raglit login that failed
 	switch {
@@ -545,8 +548,8 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 		URL: s.URL, Headers: s.Headers,
 		OnStderr: func(line string) { h.addServerLines(s.ID, []string{line}, true) },
 	}
-	if roots {
-		mcfg.ClientCapabilities = rootsCapabilities()
+	if caps := shellCapabilities(roots, hostFns); caps != nil {
+		mcfg.ClientCapabilities = caps
 	}
 	// A shared server is one connection in dund for every session
 	// (servers_share.go): the engine connects to dund's endpoint for it,
@@ -763,6 +766,8 @@ func (h *Harness) rebuildTools() {
 	// CLIPPED result — the one the model actually read.
 	report := h.cappedReporter(cfg.OnToolCall)
 	toolDefs := mcpToolDefs(tools)
+	hosted := h.hostedTools(tools) // built-ins that are Host.<name> in eval (hostfuncs.go); nil for none
+	hostEvalDocs(toolDefs, hosted)
 	var caller toolCaller = h.mgr
 	if h.ownMgr != nil {
 		caller = childCaller{h}
@@ -877,7 +882,7 @@ func (h *Harness) rebuildTools() {
 	// recap is available to BOTH roles, and behaves identically in both: it
 	// applies and then reports. It used to ask a root's human first — see the
 	// rules at the top of recap.go for why that prompt was removed.
-	toolDefs = append(toolDefs, recapToolDef())
+	toolDefs = append(toolDefs, recapToolDef(hosted["exec"]))
 	// read_saved is not listed: saved output is a file in the isolation tmp,
 	// read with file_read (isotmp.go). withRecap still answers a call to it.
 	dispatch = withRecap(dispatch, h, report)
@@ -984,6 +989,9 @@ func (h *Harness) rebuildTools() {
 	if sys == "" {
 		sys = systemBuild(tools, cfg.Exec, cfg.Worktree, systemFiles(ft), cfg.NonInteractive,
 			!cfg.NonInteractive && !cfg.Worker && !h.isChild(), hostedNS...)
+		if hosted["exec"] {
+			sys = strings.Replace(sys, systemExecDir(cfg.Exec), systemHostExecDir(cfg.Exec), 1)
+		}
 		sys += roleSystem(h.isChild())
 		sys += h.identityLine()
 		if h.cfg.NoDir {
@@ -1037,6 +1045,11 @@ func (h *Harness) rebuildTools() {
 	// A call that leaves out a required parameter is answered with its
 	// tool's whole signature (toolargs.go).
 	finalDefs := toolDefs
+	if hosted != nil {
+		// A hosted tool called as a tool is refused, inside the guards and
+		// events below, so the refusal is a call like any other.
+		dispatch = withHostRefuse(dispatch, hosted)
+	}
 	dispatch = withRequiredArgs(dispatch, func() []llm.ToolDef { return finalDefs })
 	// Plan mode (plan.go): outside the wrappers so a refused call never runs,
 	// inside the loop guard so a model that keeps calling it is told to stop.
@@ -1060,6 +1073,16 @@ func (h *Harness) rebuildTools() {
 	// Outside all: the call rides ctx, and a question the engine's stop
 	// suspended ends the turn with no result (replay.go).
 	dispatch = withCallInfo(dispatch, h)
+	// Host functions (hostfuncs.go): a host call runs the whole chain; the
+	// model's tool list leaves the hosted tools out.
+	if hosted != nil {
+		full := dispatch
+		h.hostDispatch.Store(&full)
+		dispatch = withHostCalls(full, h, serverOf)
+		toolDefs = withoutHosted(toolDefs, hosted)
+	} else {
+		h.hostDispatch.Store(nil)
+	}
 
 	h.Session.Tools = toolDefs
 	names := make([]string, len(toolDefs))

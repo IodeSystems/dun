@@ -332,6 +332,11 @@ type Config struct {
 	// NoCodeSearch turns off the code and docs search through dund
 	// (codesearch.go): DUN_CODE_SEARCH=0, as under the Harbor adapter.
 	NoCodeSearch bool
+	// HostTools are the built-in tools moved from the tool list into the
+	// shell's eval as host functions, Host.<name>(args) (hostfuncs.go):
+	// DUN_HOST_TOOLS, read once at start so the tool set stays fixed for
+	// the session. Empty: none, and nothing changes.
+	HostTools []string
 	// NoUserRules leaves the user's rules files (~/AGENTS.md, ~/CLAUDE.md,
 	// ~/.claude/CLAUDE.md) out of the rules block (rules.go):
 	// DUN_USER_RULES=0, as under the Harbor adapter, where a trial must not
@@ -624,6 +629,17 @@ type Harness struct {
 	applyPending atomic.Bool
 	// toolNames is the tool set's names as of the last rebuild, sorted.
 	toolNames atomic.Pointer[[]string]
+
+	// Host functions (hostfuncs.go). hostDispatch is the whole dispatch
+	// chain, hosted tools included, that a host call runs through;
+	// hostDeclared, on the harness that runs the shell, the functions its
+	// running shell was told of; hostEvals, there too, the shell calls in
+	// flight, so a host call is run by the session whose eval made it.
+	hostDispatch atomic.Pointer[agent.ToolDispatcher]
+	hostMu       sync.Mutex
+	hostDeclared []string
+	hostEvals    []*hostEval
+	hostSeq      atomic.Int64
 	// memory is the note store when the session has a RagLink, else nil.
 	// Set by rebuildTools; read by /remember from another goroutine.
 	memory atomic.Pointer[memory.Store]
@@ -887,6 +903,11 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	if len(own) > 0 {
 		h.ownMgr, h.own = mcpmgr.NewManager(), own
 		h.ownMgr.SetNotificationHandler(h.noteServerNotification)
+		// A shell of the child's own tree asks it for host calls; with no
+		// host functions, nothing is set, as before.
+		if own[mcpserver.ServerShell] && len(cfg.HostTools) > 0 {
+			h.ownMgr.SetRequestHandler(h.answerOwnServerRequest)
+		}
 	}
 
 	// Autostart is best-effort by design: a missing binary or a server that
