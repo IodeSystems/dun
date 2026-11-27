@@ -257,6 +257,13 @@ func (h *Harness) prepare(ctx context.Context, first bool) {
 		h.planTurnLine() // before flushSilent: it rides this turn (plan.go)
 	}
 	h.planMarkTurn()     // what the idle suggestion call compares (suggestdone.go)
+	// Lean: the plan file as the turn begins; a change that does not
+	// validate (a job, a child's bash) is put back, and the turn hears it.
+	if h.cfg.Lean && h.parent == nil {
+		if note := h.leanPlanCheck(); note != "" {
+			h.Aside(note)
+		}
+	}
 	h.writeHarnessInfo() // $DUN_HARNESS: the branch may have moved since
 	// The asides before the inbox arrivals: a message of the person's that
 	// was queued is then the last thing the model reads before its round.

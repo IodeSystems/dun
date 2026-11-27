@@ -118,10 +118,14 @@ func (h *Harness) leanEnv() []string {
 	return []string{"DUN_SESSION=" + h.SessionID(), "DUN_CTL=" + h.lean.sock, "DUN_SESSION_TOKEN=" + h.lean.token}
 }
 
+// leanBinary is the dun binary bash runs (`dun plan …`): this one. A test
+// sets a dun it built.
+var leanBinary = os.Executable
+
 // leanBinDir is a dir with `dun` in it (a link to this binary), for bash's
 // PATH on the host: a dev build is not always the dun on PATH.
 func (h *Harness) leanBinDir() string {
-	exe, err := os.Executable()
+	exe, err := leanBinary()
 	if err != nil {
 		return ""
 	}

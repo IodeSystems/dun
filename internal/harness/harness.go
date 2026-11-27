@@ -1182,6 +1182,9 @@ func (h *Harness) AskAs(ctx context.Context, id, task string) (agent.TurnResult,
 		return agent.TurnResult{}, ErrTurnHeld
 	}
 	person := origin == originPerson
+	if person {
+		h.leanPlanGoal(task) // lean: the plan's goal, from the first message (leanplanfile.go)
+	}
 	ctx, end := h.interruptible(ctx)
 	defer end()
 	h.clearBudgetNotes()

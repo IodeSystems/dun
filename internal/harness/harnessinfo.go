@@ -197,7 +197,7 @@ func (h *Harness) withExecEnv(e ExecBackend) ExecBackend {
 	case DockerExec:
 		b.Env, b.Live = append(env, lean...), h.liveEnv
 		if lean != nil {
-			b.LeanBin, _ = os.Executable()
+			b.LeanBin, _ = leanBinary()
 			b.JobsDir = h.leanJobsDir()
 		}
 		return b
