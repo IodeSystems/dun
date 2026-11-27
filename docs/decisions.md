@@ -2423,3 +2423,64 @@ model switch or a crash dropped it with no trace.
   ledger, no Docker or worktree isolation of dun's (the process runs where
   mcpshell runs). For sandboxed runs only (the Harbor container);
   examples/harbor/commands.json is the starter set.
+
+## Lean mode (USER 2026-11-27)
+
+- **What** (Carl: "It's a go", one integrated lean run; aw4
+  i_1m8f8y9z8bb1yrbabtpevh): a per-session mode, off by default, with three
+  tools (bash, read, write), the plan as a Markdown file, and plan and
+  sub-agent operations as `dun plan|agent|ask` through bash over a control
+  socket. The spec's decisions are Carl's; docs/lean.md is the whole design.
+  Code: internal/harness/lean*.go, internal/leanplan, internal/ctl,
+  cmd/dun/leancmd.go.
+- **Fixed per session** for the prompt cache: `--lean` / `DUN_LEAN`, kept in
+  the session's meta; a change on a session with history is refused. Off,
+  the tool list, the prompt (pinned by sha256 against host-functions 9c48957),
+  the servers and exec's env are unchanged (TestLean_OffUnchanged).
+- **Choices where the spec was silent** (the simplest thing; each is
+  catchable here):
+  - No tool server starts in a lean session (withoutDirServers): "nothing
+    else" in the tool list, and a server with no tool listed only costs its
+    start. mcpshell's args are moot in lean.
+  - The lean prompt replaces the default whole: no thinking titles, identity
+    line, slot note, turn-limit line, branch line or recap line. Kept: the
+    bash start-dir rule, the clip line (naming read), the non-interactive
+    line, SystemNote, and the rules block for the root.
+  - No asks ledger and no plan nudges in lean (both name tools it lacks).
+  - bash keeps exec's `stdin` flag: `N.in` exists only for a command started
+    with `stdin:true` (a FIFO renamed to N.in when the job is numbered); the
+    rest get /dev/null, as by default, so a command that reads stdin does not
+    hang. `N.out` holds stdout and stderr together; there is no `N.err` (the
+    backends capture one combined pipe; splitting it is a backend change,
+    not done).
+  - write: `{path, content}` replaces with overwrite (no read-first refusal);
+    `{path, old, new}` is file_edit (agentkit names the match count);
+    `{path, section, content}` matches a step id or a heading's slug and keeps
+    the heading unless content starts with one. A write to the plan file is
+    validated and saved by dun, not by the file tools.
+  - `dun plan` operations save the plan in the canonical form
+    (leanplan.Markdown): a hand-formatted step is normalized by the next one.
+  - The plan file is checked after every tool call (a bash edit, a job, a
+    child's bash) and as each turn begins; a valid change is taken, an
+    invalid one put back with the problems in that result or the turn's aside.
+  - `dun agent tell N` and `stop N` address the child by its step id, as
+    `run --step N` does. `run` marks a todo step `[>]` (its needs must be
+    done); one child per step. Stopping a child leaves the step as it is.
+  - The child's report is its final message (no separate report method);
+    `dun ask` is the child's only socket call.
+  - Effort: low/medium/high map to the model's levels of those names, then
+    the clamp; the step-up climbs minimal … max, the clamp is the ceiling.
+    The root's step is its first `[>]` step with no child working it.
+  - Rules: the lean root keeps the rules as configured
+    (DUN_WORKSPACE_RULES, DUN_USER_RULES); a lean child has both off unless
+    its step says `rules: workspace` (then the workspace's only).
+  - The socket exists only in lean (the off invariant). An in-memory session
+    puts it in a temp dir of its own. A call to one of dun's own tool names
+    (exec, file_edit) is refused.
+  - Exit codes of the commands: 0 done, 1 refused or failed, 2 usage.
+- **The plan file is in the repo** (`.dun/plans/<session>.md`, the spec's
+  path): the one exception to "dun writes nothing into the repos it works
+  on" (README), in lean mode only.
+- **Control socket protocol** for later clients (mcpx, Carl 2026-11-27):
+  generic envelope, namespaced methods, internal/ctl imports nothing of
+  dun's (docs/lean.md "Control socket").

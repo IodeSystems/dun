@@ -161,11 +161,13 @@ it costs you that family, not your session.
 project's: `~/AGENTS.md`, `~/CLAUDE.md` and `~/.claude/CLAUDE.md` (the same
 bytes count once), within their own size budget, so the project's rules refine
 them. `/rules` lists each file and whether it was read. `DUN_USER_RULES=0`
-leaves them out (the Harbor adapter's default, for repeatable runs). See
+leaves them out (the Harbor adapter's default, for repeatable runs);
+`DUN_WORKSPACE_RULES=0` leaves the project's out. See
 `docs/decisions.md`, "User rules files".
 
 **dun writes nothing into the repos it works on** — no `.dun/`, no
-`.gitignore` entry to ask of anyone. What it keeps per project lives in
+`.gitignore` entry to ask of anyone (one exception: lean mode's plan file,
+`.dun/plans/<session>.md`; `docs/lean.md`). What it keeps per project lives in
 `$DUN_HOME/projects/<id>/` (default `~/.dun`):
 
     $DUN_HOME/projects.json                  absolute repo dir → id (minted on first sight)

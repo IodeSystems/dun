@@ -1,0 +1,199 @@
+# Lean mode
+
+A per-session mode (Carl, 2026-11-27; track aw4 i_1m8f8y9z8bb1yrbabtpevh): the
+model gets three tools, the plan is a Markdown file, and plan and sub-agent
+operations are dun commands it runs through bash. Off by default. Why and the
+choices made where the spec was silent: `docs/decisions.md`, "Lean mode".
+
+## Switch
+
+`dun --lean`, or `DUN_LEAN=1` (`0`, `false`, `off`, `no`: off; the flag wins
+over the variable). Fixed when the session starts, so the tool list and the
+system prompt never change in it (the provider's prompt cache). Kept in the
+session's meta (`<id>.meta.json`, `lean`): a resume keeps it, and asking for
+the other mode on a session with history is refused (`harness.LeanFor`). The
+TUI passes `--lean` to its engine.
+
+Off, nothing changes: the tool list, the system prompt, the servers (and so
+mcpshell's args) and exec's environment are as before
+(`TestLean_OffUnchanged` pins the prompt by sha256).
+
+## Tools
+
+`bash`, `read`, `write`; nothing else (`internal/harness/leantools.go`).
+
+- **bash** is exec: the same job hand-off, cap and spill, `cd` nudge.
+  Parameters `command`, `timeout` (default 30 s, at most 300), `stdin`.
+- **read** is file_read, with its access checks and whole-file rule.
+- **write** has three forms in one schema: `{path, content}` creates or
+  replaces (file_write, overwrite); `{path, old, new}` replaces one exact
+  string (file_edit: an absent or repeated `old` is an error naming the
+  count); `{path, section, content}` replaces a Markdown section by its
+  heading id: a plan step's id (`## 3 [ ] …` is `3`), else the heading's
+  GitHub-style slug. Content that starts with a heading replaces the heading
+  too; otherwise the heading stays and content is the body. The section runs
+  to the next heading of its level or above.
+
+No tool server starts in a lean session (no eval, no node_*, no search), so
+the set never changes and there is no "your tools changed" aside. Gone: eval,
+jobs, recap, file_edit, the plan_* tools, agent, ask_user, asks, memory,
+skill. A call to one of dun's own names (`exec`, `file_edit`) is refused.
+
+## Plan file
+
+`.dun/plans/<session>.md` in the workspace (`$DUN_SESSION.md` in the
+prompt), made at session start with a header comment that states the format;
+the first message of the person becomes `# Plan: <goal>`. This is the one
+thing dun writes into a repo, and only in lean mode.
+
+```
+## <id> [<box>] <title>
+effort: low|medium|high · needs: 1,2
+done when: <a check>
+account: <for done> / reason: <for block or drop>
+
+<free Markdown body>
+```
+
+Box: `[ ]` todo, `[>]` doing, `[x]` done, `[!]` blocked, `[-]` dropped. Field
+lines run to the first blank line; ` · ` joins fields on one line. Fields:
+effort, needs, done when, account, reason, replaces, rules (`rules:
+workspace`: a child on the step reads the workspace's rules).
+
+Validation (`internal/leanplan`), every problem at once with its line and the
+form expected (`line 9: step 3 is [x] without "account:" — add "account:
+<what was done>"`): ids unique, needs exist, no cycle, done when on every
+step, account on done, reason on blocked and dropped, a step never deleted
+(dropped instead), replaces names another step, effort one of the three, a
+heading or a field in the format.
+
+Every write through `write` or `dun plan` is checked against the last valid
+plan before it is saved; a refused one leaves the file as it was. A change
+made around them (bash, a job, a child) is checked after each tool call and
+as each turn begins: one that validates is the plan; one that does not is put
+back to the last valid plan, and the call's result (or the turn's aside) says
+so with the problems.
+
+`internal/leanplan` is a shim over agentkit's `taskgraph.Graph` (its status
+rules: a start needs its needs done, done needs an account). Its API has the
+shape of taskgraph's coming `ParseMarkdown`, `Graph.Markdown` and `Validate`
+(agentkit v0.44.0), so the swap is a delete.
+
+## Commands (through bash)
+
+```
+dun plan add "<title>" --effort low|medium|high --needs 1,2 --done-when "<check>" [< body.md]
+dun plan start N | close N --account "…" | block N --reason "…" | drop N --reason "…" | show [N]
+dun agent run --step N | tell N "<msg>" | stop N
+dun ask "<question>"          (a child to its parent)
+```
+
+`--help` on every group and verb, made from the same table as the parser
+(`internal/ctl/cli.go`). A body comes from stdin when stdin is a file or a
+pipe. The session: `--session` > `DUN_SESSION` > `DUN_SESSION_ID`. Exit 0
+done, 1 refused or failed (the reason on stderr), 2 a usage error.
+
+## Control socket
+
+Each lean dun process opens one socket (`internal/ctl`), the root harness's:
+`<isoTmp>/ctl.sock` (`$TMPDIR/dun-<session>/ctl.sock`), else
+`$DUN_HOME/run/<session>.sock` (dir 0700) when the first path is over 104
+bytes or cannot be bound. Mode 0600. It works with no dund, with the engine
+on stdio, and in the Harbor container. The engine link (`--listen`) is not
+reused: it is one connection with a replay ring.
+
+One JSON line request, one JSON line reply, one call per connection:
+
+```
+{"id": 1, "method": "plan.add", "token": "<hex>", "session": "<id>", "params": {…}}
+{"id": 1, "result": {"text": "Added step 1 [ ] build."}}
+{"id": 1, "error": {"message": "…"}}
+```
+
+Methods are namespaced: `plan.add`, `plan.start`, `plan.close`,
+`plan.block`, `plan.drop`, `plan.show`, `agent.run`, `agent.tell`,
+`agent.stop`, `ask`; `mcp.call` and `mcp.list` are reserved for the mcpx
+work. A result for a reader is `{"text": …}`. `internal/ctl` imports nothing
+of dun's, so another binary can be its client.
+
+A token (32 random bytes, hex) names a caller: a harness and its role. Every
+harness of a lean process has one, given at its start and revoked at its
+close; the root's is role `parent` (plan and agent operations), a child's is
+`child` (`ask` only: no plan changes, no grandchildren). A request whose
+`session` is not the token's is refused, as is an unknown or missing token.
+
+bash's environment (`withExecEnv`): `DUN_SESSION`, `DUN_SESSION_ID`,
+`DUN_CTL=<socket>`, `DUN_SESSION_TOKEN=<token>`; on the host `PATH` begins
+with `<isoTmp>/bin`, which links `dun` to the running binary. Under
+`--docker` the binary (static) is mounted read-only as `/usr/local/bin/dun`
+and the jobs dir read-write; the isolation tmp is already mounted (read-only
+is enough to connect), and the container runs as the host's uid:gid, so the
+0600 socket is reachable (`TestLean_CLIThroughBash_Docker`).
+
+## Jobs
+
+A command still running after its timeout hands off as by default; the
+notice gives its pid (process group) and `/tmp/dun-jobs/<session>/N.out`
+(stdout and stderr together, as the backends capture them) and, with
+`stdin:true`, `N.in` (a FIFO: `echo … > N.in`). The model uses tail, kill and
+echo. The job's end arrives as a notice.
+
+## Notices
+
+A child's report, a child's question, a job's end, a person's message: queued
+and lifted into the next tool result (`liftQueued`), once each, in order;
+never in the system prompt. When the turn has ended, the wake that a finish
+always made starts the next turn with them.
+
+## Sub-agents
+
+`dun agent run --step N` starts a child whose first message is step N's
+section (title, fields, body) and what to report. It marks a todo step
+`[>]` (its needs must be done). The child has bash, read and write, the short
+child prompt, the user's and the workspace's rules off unless the step says
+`rules: workspace`, and the step's effort. One child per step;
+`tell N`/`stop N` address it by step. Its final message arrives at the parent
+as `step N: child K done after …: <report>`, with the step's done when and how
+to close it. The parent checks and closes the step; dun never closes a step
+from a report. `dun ask` from the child is `step N: child K asks: …` at the
+parent, and the child ends its turn; `dun agent tell N` is the answer.
+
+## Effort per request
+
+The main role's effort is the `[>]` step's (the root's first doing step that
+no child works): low, medium, high are the model's levels of those names,
+clamped to the model like any level. A level set with `/effort` wins. No
+`[>]` step: the session's level. Step-up: after 2 failed tool results in a
+row, one level up the ladder (minimal … max), at most the model's highest
+(the clamp); back to the step's level when the step changes. A child's base
+is its step's effort, set at spawn.
+
+## Rules switch
+
+`DUN_WORKSPACE_RULES=0` leaves the workspace's rules files (AGENTS.md,
+CLAUDE.md, their imports, project and session `/rules add`s) out, beside
+`DUN_USER_RULES=0`. A lean child has both off unless its step says `rules:
+workspace`. The lean root keeps the rules as configured.
+
+## System prompt
+
+Lean replaces the whole default prompt (lean.go `leanSystemWork`), adding
+only the bash start-dir rule, the clipped-output line naming read, the
+non-interactive line, `SystemNote` (`dun -p`'s answer delimiter) and the
+rules block. 1126 bytes for a non-interactive root at `/app` with no rules
+(the default prompt of the same config: 2024; tool definitions 3734 bytes
+against 13055, with no tool servers on either side).
+
+## Harbor
+
+`examples/harbor/dun_agent.py` passes `DUN_LEAN` and `DUN_WORKSPACE_RULES`
+through. Rebuild the bins (`make -C examples/harbor bin`) for a run.
+
+## Not yet
+
+- `N.err`: stderr is not split from stdout (`N.out` has both); the backends
+  run every command on one combined pipe.
+- A child's `leanStep` is not in its saved record: a resumed child reports in
+  the default form.
+- `/plan`'s screen does not show the lean plan file (the JSON plan stays
+  empty in lean).
