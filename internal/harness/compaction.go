@@ -302,6 +302,7 @@ func (h *Harness) noteCompactionCause(ci agent.CompactionInfo, cause foldCause) 
 	// What the summary may have dropped, from dun's own records.
 	// Keyed: a second fold in the turn replaces the first one's note.
 	if n := h.foldRestoreNote(); n != "" {
+		h.fired(nudgeFoldRestore)
 		h.AsideWith(n, AsideOpts{Key: "fold-restore"})
 	}
 	// The note ends the fold foldBegin opened.

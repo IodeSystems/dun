@@ -153,6 +153,12 @@ const execHeadShare = 3
 // file the model can grep. Applied AFTER Render, so the "[exit: …]" verdict —
 // which lives at the end — is inside the tail that is kept.
 func capExecOutput(out, command string, spill func(command, output string) string) string {
+	return capExecOutputAs(out, command, spill, "file_read")
+}
+
+// capExecOutputAs is capExecOutput whose note names read, the read tool
+// (lean's is read).
+func capExecOutputAs(out, command string, spill func(command, output string) string, read string) string {
 	if len(out) <= execInlineMax {
 		return out
 	}
@@ -188,10 +194,10 @@ func capExecOutput(out, command string, spill func(command, output string) strin
 			// that was the problem; paging by byte offset is the only way in.
 			if longestLine(out) > execInlineMax {
 				where = fmt.Sprintf("saved to %s — ONE long line, so grep and line ranges cannot reach into it: "+
-					"page it with file_read({path:%q, at:0}); each page names the next at", path, path)
+					"page it with %s({path:%q, at:0}); each page names the next at", path, read, path)
 			} else {
-				where = fmt.Sprintf("saved to %s — read it with file_read({path:%q, grep:\"…\"}), or a line range "+
-					"(offset:-50 is the end)", path, path)
+				where = fmt.Sprintf("saved to %s — read it with %s({path:%q, grep:\"…\"}), or a line range "+
+					"(offset:-50 is the end)", path, read, path)
 			}
 		}
 	}

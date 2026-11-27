@@ -38,6 +38,8 @@ type leanState struct {
 	// the step they count for.
 	fails, bump int
 	bumpStep    string
+	// recap is a `dun recap` waiting for its bash call to return (leanrecap.go).
+	recap *recapParams
 }
 
 // leanRoot is the harness that owns the socket and the plan.
@@ -181,6 +183,7 @@ func parentOnly(c ctl.Caller) (*Harness, error) {
 
 // leanHandlers are the socket's methods.
 func (h *Harness) leanHandlers(srv *ctl.Server) {
+	h.leanRecapHandler(srv) // dun recap (leanrecap.go)
 	plan := func(f func(h *Harness, p planParams) (string, error)) ctl.Handler {
 		return func(_ context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
 			ph, err := parentOnly(c)

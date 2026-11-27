@@ -36,8 +36,8 @@ mcpshell's args) and exec's environment are as before
 
 No tool server starts in a lean session (no eval, no node_*, no search), so
 the set never changes and there is no "your tools changed" aside. Gone: eval,
-jobs, recap, file_edit, the plan_* tools, agent, ask_user, asks, memory,
-skill. A call to one of dun's own names (`exec`, `file_edit`) is refused.
+jobs, recap (`dun recap` instead), file_edit, the plan_* tools, agent,
+ask_user, asks, memory, skill. A call to one of dun's own names (`exec`, `file_edit`) is refused.
 
 ## Plan file
 
@@ -98,12 +98,33 @@ dun plan add "<title>" --effort low|medium|high --needs 1,2 --done-when "<check>
 dun plan start N | close N --account "…" | block N --reason "…" | drop N --reason "…" | show [N]
 dun agent run --step N | tell N "<msg>" | stop N
 dun ask "<question>"          (a child to its parent)
+dun recap [--summary "…"] [--from "<phrase>"] [--keep a,b] [--drop c] [< summary.md]
 ```
 
 `--help` on every group and verb, made from the same table as the parser
 (`internal/ctl/cli.go`). A body comes from stdin when stdin is a file or a
 pipe. The session: `--session` > `DUN_SESSION` > `DUN_SESSION_ID`. Exit 0
 done, 1 refused or failed (the reason on stderr), 2 a usage error.
+
+### Recap
+
+`dun recap` is the recap tool's fold (Carl 2026-11-27: "Recap cues should
+be handlable by a dun recap command similar to the agent and plan"): this
+turn's work since the latest message, replaced by the summary (stdin, else
+`--summary`), with each removed call left as a one-line stub. `--from`,
+`--keep`, `--drop` are the tool's `from`, `keep`, `drop` (keep and drop are
+comma lists). It acts on the caller's own context: a parent's token and a
+child's both may use it (method `recap`, internal/harness/leanrecap.go).
+
+The fold is applied when the bash call that ran it returns, before that
+call's result is stored (Carl: "The apply should happen at the bash call
+result such that the result is in the compacted session"). The socket
+call only checks and queues it. The session then reads [before the span]
+[summary] [bash call] [bash result]; the result ends with the recap's
+account (`[recap] Done — …`), and the next request is the folded one. The
+UI gets the recap event, as for the tool. In lean the recap cues
+(docs/nudges.md: recap-repeat, recap-large, recap-window, whole-read) name
+`dun recap` in place of the tool.
 
 ## Control socket
 

@@ -40,6 +40,9 @@ const recapArgsMax = 80
 // an absolute path per line cost ~15-20 of a stub's ~35-50 tokens.
 const recapStubHead = "Calls removed from context (outcome, result size, result file; read it with file_read)"
 
+// leanStubHead is recapStubHead in lean, whose read tool is read.
+const leanStubHead = "Calls removed from context (outcome, result size, result file; read it with read)"
+
 // recapStubDir introduces the one directory all of a list's files are in.
 const recapStubDir = " — files in "
 
@@ -197,7 +200,9 @@ func carriedStubs(subsumed []agent.Entry) (lines []stubLine, counts []string) {
 		}
 		_, rest, ok := strings.Cut(e.Content, recapStubHead)
 		if !ok {
-			continue
+			if _, rest, ok = strings.Cut(e.Content, leanStubHead); !ok {
+				continue
+			}
 		}
 		head, block, _ := strings.Cut(rest, "\n")
 		dir := ""
@@ -232,11 +237,16 @@ func carriedStubs(subsumed []agent.Entry) (lines []stubLine, counts []string) {
 // stubBlock is the list as it goes into the replacement: at most recapStubMax
 // lines of their own, the earlier ones as one count line. "" for no calls.
 func stubBlock(lines []stubLine, counts []string) string {
+	return stubBlockAs(lines, counts, recapStubHead)
+}
+
+// stubBlockAs is stubBlock opened by head.
+func stubBlockAs(lines []stubLine, counts []string, head string) string {
 	if len(lines) == 0 && len(counts) == 0 {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString(recapStubHead)
+	b.WriteString(head)
 	if dir := stubDir(lines); dir != "" {
 		b.WriteString(recapStubDir + dir + "/")
 	}

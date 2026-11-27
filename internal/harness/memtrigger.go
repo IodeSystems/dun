@@ -43,6 +43,7 @@ func (h *Harness) checkMemoryTriggers(ctx context.Context) string {
 	if len(t.Asks) == 0 {
 		why = "the reply said it saved something, with no memory call"
 	}
+	h.fired(NudgeMemoryTrig)
 	msg, err := h.Remember(ctx, what)
 	if err != nil {
 		return "memory (" + why + "): nothing saved — " + err.Error()

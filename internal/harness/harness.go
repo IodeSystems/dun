@@ -22,6 +22,7 @@ import (
 	filetools "github.com/iodesystems/agentkit/files"
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/mcpmgr"
+	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/memory"
 	"github.com/iodesystems/dun/internal/mounttool"
@@ -227,6 +228,14 @@ type Config struct {
 	// (--plan-stall-rounds; 0 is DUN_PLAN_STALL_ROUNDS, else 30; negative is
 	// off; plannudge.go).
 	PlanStallRounds int
+	// Nudges is config.json's "nudges": each nudge's on and knob values
+	// (nudges.go, docs/nudges.md). The flags above and the env vars win
+	// over it. A child inherits it.
+	Nudges map[string]dunconfig.NudgeSetting
+	// OnNudge fires when a cue or notice in the registry is given (nudges.go
+	// fired), with the agent it was given to (0: the root). A child inherits
+	// it: --engine's "nudge" event counts every agent's.
+	OnNudge func(name string, agent int)
 	// NoTools is a plain chat (dun --no-tools): no tool of any kind reaches
 	// the model, no server starts, and a call to a tool is refused.
 	NoTools bool

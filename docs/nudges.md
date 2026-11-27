@@ -1,0 +1,132 @@
+# Nudges
+
+A nudge is text dun adds to the model's conversation that the model did not
+ask for: a cue (advice on a signal: "write the plan now", "recap that
+result") or a notice (a fact it needs: a job ended, the tools changed).
+Every one is in one registry, `internal/harness/nudges.go` (aw4
+i_1m8fkjjp1e66t10r5x499v). The registry is the index and the config; each
+nudge's text stays next to its trigger, in the file the table names.
+
+`dun nudges` prints the table with each value in force and its source;
+`--json` for a script, `--lean` (or `DUN_LEAN=1`) with lean's preset.
+
+## Config
+
+`$DUN_HOME/config.json` (default `~/.dun/config.json`), key `nudges`, one
+flat object per nudge: `on` and the knob values. Example:
+
+```json
+{
+  "nudges": {
+    "plan-rounds":  {"on": false},
+    "recap-large":  {"chars": 30000},
+    "loop-guard":   {"repeats": 4, "ask_after": 3},
+    "settle":       {"delay_ms": 300000},
+    "memory-trigger": {"on": true}
+  }
+}
+```
+
+- A knob is a whole number; a `bool` knob takes `true`/`false` (1/0).
+- A knob marked zero-off (the plan nudges' thresholds, `settle.delay_ms`,
+  `loop-guard.repeats`) turns its nudge off at 0, as the flag and env var do.
+- A value dun cannot read, an unknown knob, an unknown name, or `on` on a
+  fixed notice is not an error (the rest of config.json still loads);
+  `dun nudges` lists them under "not used". A save of config.json by dun
+  (/model, /login) drops a value it could not read.
+- Read when the nudge is checked, not once at start: an env var keeps the
+  timing it had. A change to the file takes effect in a new session (the
+  engine reads config.json at start).
+
+## Precedence
+
+The highest source that says something wins:
+
+- on: fixed notice > lean preset > flag > env var > file > default
+- a knob: flag (or `/context config`, for `recap-window.tokens`) > env var
+  > file > default
+
+A positive value from a flag or env var turns a zero-off nudge on over the
+file's `"on": false`; 0 from either turns it off. Flags: `--plan-nudge-rounds`,
+`--plan-nudge-fails`, `--plan-stall-rounds`, `--settle-delay`. Env vars:
+`DUN_PLAN_NUDGE_ROUNDS`, `DUN_PLAN_NUDGE_FAILS`, `DUN_PLAN_STALL_ROUNDS`,
+`DUN_SETTLE_DELAY` (a duration), `DUN_LOOP_REPEATS`, `DUN_MEMORY_TRIGGERS`
+(`1` on, any other value off). `dun nudges` sees the file and the env, not
+a session's flags.
+
+## Lean preset
+
+Lean mode (docs/lean.md) is a preset over the registry, `leanNudges` in
+nudges.go: `asks-line`, `plan-rounds`, `plan-fails`, `plan-stall` off (they
+name tools lean does not have). Nothing else differs from the default.
+lean.go's leanConfig keeps the tool-set switch (`NoAsks`).
+
+In lean the recap cues (`recap-repeat`, `recap-large`, `recap-window`,
+`whole-read`) name `dun recap` in place of the recap tool
+(`leanRecapAdvice`, `wholeAsideLean*`); the default wording is unchanged.
+
+## Events
+
+`dun --engine` emits `{"type":"nudge","name":"<registry name>","agent":N}`
+each time a nudge is given (agent 0, left out, is the root; a sub-agent's
+are its id), so an eval can count what each run received. Cues emit on
+every firing. Of the fixed notices, `fold-restore`, `clear-kept`,
+`tool-set-delta`, `skills-changed` and `index-failure` emit; the others do
+not yet (their text is built in several places).
+
+## The table
+
+On: the default. Fixed: a notice, always on, no knobs.
+
+| name | on | what the model is told | when | knobs (default, env) | where |
+|------|----|------------------------|------|----------------------|-------|
+| `plan-rounds` | on | [plan] this task has run N rounds with no plan; forces a plan call | a turn reaches rounds, the plan has no open node (main agent, once a turn) | `rounds` 25 rounds (`DUN_PLAN_NUDGE_ROUNDS`) | plannudge.go |
+| `plan-fails` | on | [plan] N failed runs in a row and no plan; forces a plan call | the last fails tool results failed, the plan has no open node (main agent, once a turn) | `fails` 4 results (`DUN_PLAN_NUDGE_FAILS`) | plannudge.go |
+| `plan-stall` | on | [plan] no plan node has moved in N rounds; forces a plan call | open plan nodes and none moved for rounds (main agent) | `rounds` 30 rounds (`DUN_PLAN_STALL_ROUNDS`), `max` 3 nudges | plannudge.go |
+| `plan-line` | on | [plan] the open plan nodes | a turn starts, or the main agent's plan changes (main agent) | - | plan.go |
+| `asks-line` | on | [asks] the open asks, or that none are open | a turn starts (main agent) | - | asktool.go |
+| `recap-repeat` | on | Context note: you have called a tool N times in a row; recap it | calls identical-tool calls in a row whose results cost cost_chars | `calls` 3 calls, `cost_chars` 4000 chars | recap.go |
+| `recap-large` | on | Context note: a large result earlier in this turn is still in context; recap it | a tool call after a result of chars in the same turn | `chars` 20000 chars | recap.go |
+| `recap-window` | on | Context note: the context is ~N tokens and its largest item is a large result; recap it | the window reaches tokens, then each growth more, with an item of min_item_chars this turn | `tokens` 20000 tokens, `growth` 15000 tokens, `min_item_chars` 4000 chars | recap.go |
+| `whole-read` | on | This read is N tokens; take what you need, then recap it | a whole-file read over tokens is served | `tokens` 5000 tokens | wholeread.go |
+| `turn-limit-warn` | on | [turn limit] N of this turn's rounds are used; write your result now (also a system prompt line) | the turn reaches warn_pct of the tool-call round limit, once a turn | `warn_pct` 80 percent | turnlimit.go |
+| `budget-notice` | on | [dun] this turn has used its time budget; finish or checkpoint now | a turn's --budget is spent (the cut comes after the grace either way) | - | budget.go |
+| `settle` | on | [settle] the user has been away; compare, finish, then end with a status (a turn of its own) | delay_ms after a turn that used tools, with no reply from the person (main agent, interactive) | `delay_ms` 120000 ms (`DUN_SETTLE_DELAY`) | settle.go |
+| `mid-turn-reply` | on | The person asked you something mid-turn; reply to them now. | the round after a mid-turn delivery wrote no text | - | midreply.go |
+| `loop-guard` | on | ERROR: this call was NOT run (byte-identical repeat); a refusal in place of the result | repeats identical calls in a row; at repeats+ask_after the person is asked | `repeats` 3 calls (`DUN_LOOP_REPEATS`), `ask_after` 2 calls | loopguard.go |
+| `cd-nudge` | on | Each exec starts in the project dir; cd'ing into it is not needed | an exec command that cd's into the dir it starts in | - | execcd.go |
+| `effort-step-up` | on | (silent) the request's effort one level up; no text is sent | lean mode: after failed tool results in a row, until the step changes | `after` 2 results, `notify` 0 bool | leaneffort.go |
+| `memory-trigger` | off | (no model text) runs the memory fork; the person sees a line | a turn's words call for memory | - | memtrigger.go |
+| `overflow-hint` | fixed | your last response was cut off: the request ran out of context | a response cut for length; the retry carries it | - | overflow.go |
+| `exec-clip` | fixed | a result over 20000 chars is clipped to its ends, the gap names the saved file (quoted in the system prompt) | any tool result over execInlineMax | - | exec.go |
+| `fold-restore` | fixed | what a fold may have dropped: the current ask, jobs and agents in flight | a fold applied | - | compaction.go, fold.go |
+| `clear-kept` | fixed | [clear] jobs, asks and plan items kept across /clear | the first turn after a /clear that kept any | - | clearwork.go |
+| `docs-surfacing` | fixed | documents proactive RAG found for the message | a message whose search clears the floors (its own switches: /rag) | - | notify.go |
+| `tool-set-delta` | fixed | the tools added, removed or moved | the tool set is rebuilt after the first build | - | servers_runtime.go |
+| `skills-changed` | fixed | skills added, gone or edited | the skills dir changed | - | skills.go |
+| `index-failure` | fixed | [<server> index] the index failed | a code index failed | - | indexstate.go |
+| `restored-agents` | fixed | the sub-agents a resume restarted | a resumed session with agents | - | subagent.go |
+| `job-notice` | fixed | a job was handed off, or ended, with its tail | a command outlived its wait; a job ended | - | bgjob.go |
+| `job-heartbeat` | fixed | a running job's progress | every_secs set on a job | - | bgjob.go |
+| `agent-notice` | fixed | a sub-agent's report, question or heartbeat | a child settles, asks, or reports progress | - | subagent.go |
+| `aside-escalate` | fixed | an aside that waited too long wakes a turn | --aside-escalate-ms / DUN_ASIDE_ESCALATE_MS | - | asidettl.go |
+| `peer-message` | fixed | a message from another session (under dund) | a peer writes | - | peers.go |
+| `server-wake` | fixed | a tool server's message; it starts a turn only with "wake": true in mcp.json (rate limited) | a server speaks | - | serverwake.go |
+| `lean-plan-revert` | fixed | [plan] the plan file was not valid and was put back | lean: the model wrote a bad plan file | - | leanplanfile.go |
+| `lean-job-notice` | fixed | lean's job handoff and completion notices | lean: a command outlived its wait; a job ended | - | leanjobs.go |
+| `lean-agent-notice` | fixed | lean's child started and child report notices | lean: a step's child started or reported | - | leanagents.go |
+
+Notes:
+
+- `whole-read.tokens` sets when the cue is given; the whole-read refusal's
+  limit (wholeVerdict) stays 5000 tokens. The cue's "over a quarter of the
+  room" wording is fixed, so its room share is not a knob.
+- `turn-limit-warn` is also a system prompt line ("at N you are warned");
+  `warn_pct` changes the N, and off drops the warning from the line. The
+  turn limit itself (`--tool-call-turn-limit`, `DUN_MAX_TURNS`) is a cut,
+  not a nudge.
+- `effort-step-up` is silent: `notify` is listed, not wired to any text.
+- `memory-trigger` gives the model no text; it runs the memory fork, and
+  the person sees a line.
+- `exec-clip`'s 20000 is quoted in the default and the lean system prompts,
+  so it is fixed here; making it a knob changes both prompts' text paths.

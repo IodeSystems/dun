@@ -345,6 +345,7 @@ func (h *Harness) CheckSkills() bool {
 			gone = append(gone, n)
 		}
 	}
+	h.fired(nudgeSkills)
 	switch {
 	case len(added) > 0 || len(gone) > 0:
 		note := "skills changed:"

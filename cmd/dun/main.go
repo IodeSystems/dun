@@ -182,6 +182,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "errors" {
 		os.Exit(errorsCmd(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	// `dun nudges`: the nudge registry and its settings in force (nudgescmd.go).
+	if len(os.Args) > 1 && os.Args[1] == "nudges" {
+		os.Exit(nudgesCmd(os.Args[2:], os.Getenv, os.Stdout, os.Stderr))
+	}
 	// `dun trace <id>`: where a request's trace id was logged (tracecmd.go).
 	if len(os.Args) > 1 && os.Args[1] == "trace" {
 		os.Exit(traceCmd(os.Args[2:], os.Stdout, os.Stderr))
@@ -797,10 +801,12 @@ func main() {
 		FoldUserIntoToolResult: foldUserIntoToolResult(fc, *url),
 		SessionFile:            sessionFile,
 		Persist:                *persistFlag,
-		// DUN_MEMORY_TRIGGERS=1: memory fork on its own when a turn's words
-		// call for it. Off by default: model calls start only from allowed
-		// triggers (user message, dun message, MCP out-of-band).
-		DisableMemoryTriggers: os.Getenv("DUN_MEMORY_TRIGGERS") != "1",
+		// The memory-trigger nudge (harness/nudges.go): DUN_MEMORY_TRIGGERS=1,
+		// else config.json's nudges, runs the memory fork on its own when a
+		// turn's words call for it. Off by default: model calls start only
+		// from allowed triggers (user message, dun message, MCP out-of-band).
+		DisableMemoryTriggers: !harness.MemoryTriggersOn(fc.Nudges),
+		Nudges:                fc.Nudges,
 		// The workspace's own checkout, not the worktree: /rag auto is a fact
 		// about this machine and this project, and must outlive the throwaway
 		// worktree this session works in.
@@ -1050,6 +1056,9 @@ func main() {
 				TokensBefore: n.TokensBefore, TokensAfter: n.TokensAfter,
 				Turn: n.Turn, SinceLastSecs: n.SinceLastSecs, Cause: n.Cause})
 		}
+		// Each cue or notice the registry knows of, as it is given: what an
+		// eval run received, counted from the stream (harness/nudges.go).
+		cfg.OnNudge = func(name string, agent int) { em.emit(&proto.Nudge{Name: name, Agent: agent}) }
 		cfg.OnCompacting = func(n harness.CompactingNote) {
 			ev := &proto.Compacting{Phase: proto.CompactingStart}
 			if n.Done {

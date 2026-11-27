@@ -78,17 +78,21 @@ func (h *Harness) leanNoteResult(failed bool) {
 	if !h.cfg.Lean {
 		return
 	}
+	// The effort-step-up nudge (nudges.go): off, no step-up; its notify
+	// knob is not wired (the step-up is silent).
+	st := h.nudgeAt(nudgeEffortStepUp)
 	h.lean.mu.Lock()
 	defer h.lean.mu.Unlock()
-	if !failed {
+	if !failed || !st.On {
 		h.lean.fails = 0
 		return
 	}
 	h.lean.fails++
-	if h.lean.fails >= leanStepUpAfter {
+	if after := st.Knob("after"); h.lean.fails >= after {
 		h.lean.fails = 0
 		if h.lean.bump < len(leanEffortLadder) {
 			h.lean.bump++
+			h.fired(nudgeEffortStepUp)
 		}
 	}
 }
