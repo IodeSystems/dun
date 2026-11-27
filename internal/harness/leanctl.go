@@ -1,0 +1,286 @@
+package harness
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/iodesystems/agentkit/taskgraph"
+	"github.com/iodesystems/dun/internal/ctl"
+	"github.com/iodesystems/dun/internal/leanplan"
+)
+
+// The lean session's control socket (docs/lean.md "Control socket"): the
+// root opens it at <isoTmp>/ctl.sock (else $DUN_HOME/run/<sid>.sock), and
+// every harness of the process, the root and its children, has a token on
+// it. The parent's token may change the plan and run sub-agents; a child's
+// may only ask (v1: no plan changes, no grandchildren).
+
+// leanState is a lean harness's: its token, and on the root the socket, the
+// plan's last valid text and which child works which step.
+type leanState struct {
+	srv   *ctl.Server // the root's
+	token string
+	sock  string
+
+	mu sync.Mutex
+	// last is the plan as last validated (lean plan file), lastText its text
+	// as on disk; nil before the file is first read.
+	last     *leanplan.Plan
+	lastText string
+	// steps maps a step id to the child working it (root).
+	steps map[string]int
+	// The step-up (leaneffort.go): failed results in a row, levels up, and
+	// the step they count for.
+	fails, bump int
+	bumpStep    string
+}
+
+// leanRoot is the harness that owns the socket and the plan.
+func (h *Harness) leanRoot() *Harness {
+	r := h
+	for r.parent != nil {
+		r = r.parent
+	}
+	return r
+}
+
+// leanStart opens the socket (root) and gives this harness its token.
+// Before the exec backend's environment is set (withExecEnv).
+func (h *Harness) leanStart() error {
+	if !h.cfg.Lean {
+		return nil
+	}
+	h.lean.token = ctl.NewToken()
+	root := h.leanRoot()
+	role := ctl.RoleParent
+	if h.parent != nil {
+		role = ctl.RoleChild
+	} else {
+		srv, err := ctl.Listen(h.ctlPaths()...)
+		if err != nil {
+			return err
+		}
+		root.lean.srv = srv
+		h.leanHandlers(srv)
+		h.leanPlanInit()
+	}
+	if root.lean.srv == nil {
+		return errors.New("lean: no control socket")
+	}
+	h.lean.sock = root.lean.srv.Path()
+	root.lean.srv.Allow(h.lean.token, ctl.Caller{Session: h.SessionID(), Role: role, Ref: h})
+	return nil
+}
+
+// leanClose revokes the token, and on the root closes the socket.
+func (h *Harness) leanClose() {
+	if !h.cfg.Lean {
+		return
+	}
+	root := h.leanRoot()
+	if root.lean.srv == nil {
+		return
+	}
+	root.lean.srv.Revoke(h.lean.token)
+	if h.parent == nil {
+		root.lean.srv.Close()
+	}
+}
+
+// ctlPaths are where the root's socket may go, in order.
+func (h *Harness) ctlPaths() []string {
+	var out []string
+	if t := h.isoTmp(); t != "" {
+		out = append(out, filepath.Join(t, "ctl.sock"))
+	}
+	if id := h.SessionID(); id != "" {
+		out = append(out, filepath.Join(DunHome(), "run", id+".sock"))
+	}
+	// An in-memory session: a dir of its own.
+	if d, err := os.MkdirTemp("", "dun-ctl-"); err == nil {
+		out = append(out, filepath.Join(d, "ctl.sock"))
+	}
+	return out
+}
+
+// leanEnv is the lean part of bash's environment: the session, the socket
+// and this harness's token.
+func (h *Harness) leanEnv() []string {
+	if !h.cfg.Lean || h.lean.token == "" {
+		return nil
+	}
+	return []string{"DUN_SESSION=" + h.SessionID(), "DUN_CTL=" + h.lean.sock, "DUN_SESSION_TOKEN=" + h.lean.token}
+}
+
+// leanBinDir is a dir with `dun` in it (a link to this binary), for bash's
+// PATH on the host: a dev build is not always the dun on PATH.
+func (h *Harness) leanBinDir() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	base := h.leanRoot().isoTmp()
+	if base == "" {
+		base = filepath.Dir(h.lean.sock)
+	}
+	dir := filepath.Join(base, "bin")
+	if os.MkdirAll(dir, 0o700) != nil {
+		return ""
+	}
+	link := filepath.Join(dir, "dun")
+	if cur, err := os.Readlink(link); err != nil || cur != exe {
+		_ = os.Remove(link)
+		if os.Symlink(exe, link) != nil {
+			return ""
+		}
+	}
+	return dir
+}
+
+// text is a handler's answer for the reader.
+func text(s string) ctl.Text { return ctl.Text{Text: s} }
+
+type planParams struct {
+	ID       string   `json:"id"`
+	Title    string   `json:"title"`
+	Effort   string   `json:"effort"`
+	Needs    []string `json:"needs"`
+	DoneWhen string   `json:"done_when"`
+	Body     string   `json:"body"`
+	Account  string   `json:"account"`
+	Reason   string   `json:"reason"`
+	Step     string   `json:"step"`
+	Message  string   `json:"message"`
+	Question string   `json:"question"`
+}
+
+// parentOnly refuses a child's token on a parent's operation.
+func parentOnly(c ctl.Caller) (*Harness, error) {
+	h, _ := c.Ref.(*Harness)
+	if h == nil {
+		return nil, errors.New("no session for this token")
+	}
+	if c.Role != ctl.RoleParent {
+		return nil, errors.New("not allowed: a sub-agent does not change the plan or start agents; " +
+			"report in your final message, or ask with dun ask \"<question>\"")
+	}
+	return h, nil
+}
+
+// leanHandlers are the socket's methods.
+func (h *Harness) leanHandlers(srv *ctl.Server) {
+	plan := func(f func(h *Harness, p planParams) (string, error)) ctl.Handler {
+		return func(_ context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
+			ph, err := parentOnly(c)
+			if err != nil {
+				return nil, err
+			}
+			var p planParams
+			if len(raw) > 0 {
+				if err := json.Unmarshal(raw, &p); err != nil {
+					return nil, err
+				}
+			}
+			out, err := f(ph, p)
+			if err != nil {
+				return nil, err
+			}
+			return text(out), nil
+		}
+	}
+	srv.Handle("plan.add", plan(func(h *Harness, p planParams) (string, error) {
+		var added *leanplan.Step
+		err := h.leanPlanEdit(func(pl *leanplan.Plan) error {
+			s, err := pl.Add(p.Title, p.Effort, p.Needs, p.DoneWhen, p.Body)
+			added = s
+			return err
+		})
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Added step %s [ ] %s.", added.ID, added.Title), nil
+	}))
+	status := func(to taskgraph.Status, why func(planParams) string, done string) ctl.Handler {
+		return plan(func(h *Harness, p planParams) (string, error) {
+			err := h.leanPlanEdit(func(pl *leanplan.Plan) error { return pl.SetStatus(p.ID, to, why(p)) })
+			if err != nil {
+				return "", err
+			}
+			if to == taskgraph.Done || to == taskgraph.Dropped {
+				h.leanStepEnded(p.ID)
+			}
+			return fmt.Sprintf("Step %s is %s.", p.ID, done) + h.leanReadyLine(), nil
+		})
+	}
+	none := func(planParams) string { return "" }
+	srv.Handle("plan.start", status(taskgraph.Doing, none, "[>] doing"))
+	srv.Handle("plan.close", status(taskgraph.Done, func(p planParams) string { return p.Account }, "[x] done"))
+	srv.Handle("plan.block", status(taskgraph.Blocked, func(p planParams) string { return p.Reason }, "[!] blocked"))
+	srv.Handle("plan.drop", status(taskgraph.Dropped, func(p planParams) string { return p.Reason }, "[-] dropped"))
+	srv.Handle("plan.show", plan(func(h *Harness, p planParams) (string, error) {
+		pl := h.leanPlanNow()
+		if p.ID == "" {
+			return pl.Show(), nil
+		}
+		s := pl.Get(p.ID)
+		if s == nil {
+			return "", fmt.Errorf("no step %s", p.ID)
+		}
+		return s.Render(), nil
+	}))
+	srv.Handle("agent.run", plan(func(h *Harness, p planParams) (string, error) { return h.leanAgentRun(p.Step) }))
+	srv.Handle("agent.tell", plan(func(h *Harness, p planParams) (string, error) {
+		sa, err := h.leanAgentOn(p.Step)
+		if err != nil {
+			return "", err
+		}
+		if strings.TrimSpace(p.Message) == "" {
+			return "", errors.New(`a message: dun agent tell N "<msg>"`)
+		}
+		return sa.tell(p.Message), nil
+	}))
+	srv.Handle("agent.stop", plan(func(h *Harness, p planParams) (string, error) {
+		sa, err := h.leanAgentOn(p.Step)
+		if err != nil {
+			return "", err
+		}
+		h.leanStepEnded(p.Step)
+		return sa.quit() + " Step " + p.Step + " stays as it is.", nil
+	}))
+	srv.Handle("ask", func(_ context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
+		ch, _ := c.Ref.(*Harness)
+		if ch == nil || c.Role != ctl.RoleChild || ch.self == nil {
+			return nil, errors.New("dun ask is a sub-agent's question to its parent; this session has no parent")
+		}
+		var p planParams
+		_ = json.Unmarshal(raw, &p)
+		q := strings.TrimSpace(p.Question)
+		if q == "" {
+			return nil, errors.New(`a question: dun ask "<question>"`)
+		}
+		ch.self.notify(fmt.Sprintf("step %s: child %d asks: %s\nAnswer it: dun agent tell %s \"…\"", ch.cfg.LeanStep, ch.self.num, q, ch.cfg.LeanStep))
+		return text("Asked. End your turn now: the answer arrives as your next message."), nil
+	})
+}
+
+// leanReadyLine is " Ready: 3, 4." after a change, "" for none.
+func (h *Harness) leanReadyLine() string {
+	pl := h.leanPlanNow()
+	g := pl.Graph()
+	var ready []string
+	for _, s := range pl.Steps {
+		if ok, _ := g.CanStart(s.ID); ok {
+			ready = append(ready, s.ID)
+		}
+	}
+	if len(ready) == 0 {
+		return ""
+	}
+	return " Ready: " + strings.Join(ready, ", ") + "."
+}

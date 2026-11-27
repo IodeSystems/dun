@@ -162,6 +162,10 @@ func (h *Harness) sessionOpts(opts *llm.ChatOpts, role string) EffortChoice {
 	var wanted string
 	if role == RoleMain {
 		wanted = rr.main(RoleArg{}).Effort.Wanted
+		// Lean mode: the [>] step's effort, and the step-up (leaneffort.go).
+		if w := h.leanEffort(wanted); w != "" {
+			wanted = w
+		}
 	} else {
 		wanted = rr.side(role, RoleArg{}).Effort.Wanted
 	}

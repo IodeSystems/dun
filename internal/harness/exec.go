@@ -802,6 +802,11 @@ type DockerExec struct {
 	Live func() []string
 	// Env is passed to the container (-e): DUN_HARNESS names a file in TmpDir.
 	Env []string
+	// LeanBin is the host's dun binary (static), mounted read-only as
+	// /usr/local/bin/dun for lean mode's dun plan|agent|ask; JobsDir is
+	// lean mode's jobs dir, mounted read-write at its own path (its .in
+	// FIFOs take input). "" mounts nothing.
+	LeanBin, JobsDir string
 }
 
 // runArgs builds the `docker run` argv for one command in a container called
@@ -828,6 +833,12 @@ func (d DockerExec) runArgs(name, command string) []string {
 	}
 	if d.TmpDir != "" {
 		args = append(args, "-v", d.TmpDir+":"+d.TmpDir+":ro")
+	}
+	if d.LeanBin != "" {
+		args = append(args, "-v", d.LeanBin+":/usr/local/bin/dun:ro")
+	}
+	if d.JobsDir != "" {
+		args = append(args, "-v", d.JobsDir+":"+d.JobsDir)
 	}
 	for _, kv := range d.Env {
 		args = append(args, "-e", kv)

@@ -100,6 +100,11 @@ func main() {
 		dundcli.Version = buildinfo.Version
 		os.Exit(dundcli.Main(os.Args[2:]))
 	}
+	// `dun plan|agent|ask …`: lean mode's commands over the session's
+	// control socket (leancmd.go).
+	if len(os.Args) > 1 && isLeanCmd(os.Args[1]) {
+		os.Exit(leanCmd(os.Args[1:]))
+	}
 	// `dun ps`: every process dun runs, by session (dun dund ps; procps).
 	if len(os.Args) > 1 && os.Args[1] == "ps" {
 		dundcli.Version = buildinfo.Version

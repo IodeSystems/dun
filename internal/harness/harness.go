@@ -392,6 +392,9 @@ var CompactionPause func() (resume func())
 type Harness struct {
 	// media is the session's /media choices (mediapolicy.go).
 	media mediaSettings
+	// lean is lean mode's state (leanctl.go): the control socket, the
+	// token, the plan file's last valid text.
+	lean leanState
 	// recapsSince counts recaps applied since the last main round's stat.
 	recapsSince atomic.Int32
 	// procs samples background jobs' process groups (bgjob.go usage).
@@ -813,6 +816,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// as given: it shares the parent's manager and switches nothing.
 	servers := cfg.Servers
 	var sessSw map[string]mcpserver.SessionServer
+	leanConfig(&cfg) // lean mode's fixed settings (lean.go); off, nothing
 	extDir := cfg.ConfigDir
 	if extDir == "" {
 		extDir = cfg.Workspace
@@ -1095,6 +1099,14 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	}
 	// $DUN_HARNESS in exec's environment, and the file it names written
 	// before the first request (harnessinfo.go).
+	// Lean mode's control socket and token (leanctl.go), before exec's
+	// environment names them.
+	if err := h.leanStart(); err != nil {
+		if ownsMgr {
+			mgr.Close()
+		}
+		return nil, err
+	}
 	h.cfg.Exec = h.withExecEnv(h.cfg.Exec)
 	h.writeHarnessInfo()
 	// Tools, Dispatch, System and Preparer all depend on WHICH servers are
@@ -1253,6 +1265,7 @@ func (h *Harness) Close() {
 	h.netWaitClose()
 	h.asksSessionEnd() // the asks still open get their entry (asks.go)
 	h.closeAgents()
+	h.leanClose() // the control socket (leanctl.go)
 	// A sync of folded history in flight gets a moment, so a one-shot run
 	// that folded does not exit before its spans reach dund.
 	if !h.isChild() && h.sessIdx != nil {

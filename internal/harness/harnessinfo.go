@@ -5,8 +5,10 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -176,14 +178,28 @@ func (h *Harness) withExecEnv(e ExecBackend) ExecBackend {
 	} else if h.cfg.Parent != nil {
 		env = append(env, "DUN_SESSION_ID=")
 	}
+	// Lean mode (leanctl.go): the session, the control socket and the
+	// token; on the host, `dun` first on PATH; in a container, this binary
+	// mounted as /usr/local/bin/dun and the jobs dir (leanjobs.go).
+	lean := h.leanEnv()
+	host := append(slices.Clone(env), lean...)
+	if lean != nil {
+		if dir := h.leanBinDir(); dir != "" {
+			host = append(host, "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		}
+	}
 	switch b := e.(type) {
 	case *HostShell:
-		b.Env, b.Live = env, h.liveEnv
+		b.Env, b.Live = host, h.liveEnv
 	case HostExec:
-		b.Env, b.Live = env, h.liveEnv
+		b.Env, b.Live = host, h.liveEnv
 		return b
 	case DockerExec:
-		b.Env, b.Live = env, h.liveEnv
+		b.Env, b.Live = append(env, lean...), h.liveEnv
+		if lean != nil {
+			b.LeanBin, _ = os.Executable()
+			b.JobsDir = h.leanJobsDir()
+		}
 		return b
 	}
 	return e

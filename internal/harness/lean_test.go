@@ -1,0 +1,332 @@
+package harness
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/iodesystems/dun/internal/ctl"
+	"github.com/iodesystems/dun/internal/leanplan"
+)
+
+// leanHarness is a lean root with a persistent shell and a session file.
+func leanHarness(t *testing.T) (*Harness, string) {
+	t.Helper()
+	t.Setenv("DUN_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	ws := t.TempDir()
+	sess := filepath.Join(t.TempDir(), "lean-"+strings.ReplaceAll(t.Name(), "/", "_")+".jsonl")
+	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: sess, Client: &scriptRunner{},
+		Exec: &HostShell{Dir: ws}, NonInteractive: true, Lean: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(h.Close)
+	return h, ws
+}
+
+// call is one control-socket call with token.
+func ctlCall(t *testing.T, h *Harness, token, method string, params map[string]any) (string, string) {
+	t.Helper()
+	raw, _ := json.Marshal(params)
+	rep, err := ctl.Call(context.Background(), h.lean.sock, ctl.Request{Method: method, Token: token, Params: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Error != nil {
+		return "", rep.Error.Message
+	}
+	var tx ctl.Text
+	_ = json.Unmarshal(rep.Result, &tx)
+	return tx.Text, ""
+}
+
+func TestLean_ToolsAndPrompt(t *testing.T) {
+	h, ws := leanHarness(t)
+	if got := strings.Join(h.ToolNames(), ","); got != "bash,read,write" {
+		t.Fatalf("tools: %s", got)
+	}
+	if len(h.specs) != 0 {
+		t.Errorf("servers in lean: %v", h.specs)
+	}
+	sys := h.Session.System
+	if !strings.HasPrefix(sys, leanSystemWork) || !strings.Contains(sys, "Each bash starts in the project dir "+ws) ||
+		!strings.Contains(sys, "read reads the rest") || strings.Contains(sys, "file_read") {
+		t.Errorf("prompt:\n%s", sys)
+	}
+	if execInlineMax != 20000 {
+		t.Errorf("leanSystemClip says 20000; execInlineMax is %d", execInlineMax)
+	}
+	// The plan file, made at start with the header.
+	b, err := os.ReadFile(h.leanPlanPath())
+	if err != nil || !strings.HasPrefix(string(b), leanplan.Header) {
+		t.Errorf("plan file: %v\n%s", err, b)
+	}
+	if !strings.HasPrefix(h.leanPlanPath(), filepath.Join(ws, ".dun", "plans")) {
+		t.Errorf("plan path %s", h.leanPlanPath())
+	}
+	// bash runs as exec, read as file_read.
+	if out := fileCall(t, h, "bash", map[string]any{"command": "echo hi > a.txt && cat a.txt"}); !strings.Contains(out, "hi") {
+		t.Errorf("bash: %s", out)
+	}
+	if out := fileCall(t, h, "read", map[string]any{"path": "a.txt"}); !strings.Contains(out, "hi") {
+		t.Errorf("read: %s", out)
+	}
+	if out := fileCall(t, h, "exec", map[string]any{"command": "true"}); !strings.Contains(out, `no tool "exec"`) {
+		t.Errorf("exec by its own name: %s", out)
+	}
+}
+
+func TestLean_WriteModes(t *testing.T) {
+	h, ws := leanHarness(t)
+	if out := fileCall(t, h, "write", map[string]any{"path": "d/f.txt", "content": "one two two\n"}); strings.HasPrefix(out, "ERROR") {
+		t.Fatalf("create: %s", out)
+	}
+	if out := fileCall(t, h, "write", map[string]any{"path": "d/f.txt", "old": "two", "new": "2"}); !strings.Contains(out, "appears 2 times") {
+		t.Errorf("ambiguous old: %s", out)
+	}
+	if out := fileCall(t, h, "write", map[string]any{"path": "d/f.txt", "old": "one", "new": "1"}); strings.HasPrefix(out, "ERROR") {
+		t.Errorf("edit: %s", out)
+	}
+	if b, _ := os.ReadFile(filepath.Join(ws, "d/f.txt")); string(b) != "1 two two\n" {
+		t.Errorf("after edit: %q", b)
+	}
+	md := "# Doc\n\n## Setup steps\n\nold body\n\n## Other\n\nkeep\n"
+	fileCall(t, h, "write", map[string]any{"path": "r.md", "content": md})
+	if out := fileCall(t, h, "write", map[string]any{"path": "r.md", "section": "setup-steps", "content": "new body"}); strings.HasPrefix(out, "ERROR") {
+		t.Fatalf("section: %s", out)
+	}
+	if b, _ := os.ReadFile(filepath.Join(ws, "r.md")); string(b) != "# Doc\n\n## Setup steps\nnew body\n\n## Other\n\nkeep\n" {
+		t.Errorf("after section: %q", b)
+	}
+	if out := fileCall(t, h, "write", map[string]any{"path": "r.md", "section": "nope", "content": "x"}); !strings.Contains(out, `no section "nope"`) {
+		t.Errorf("missing section: %s", out)
+	}
+	if out := fileCall(t, h, "write", map[string]any{"path": "r.md"}); !strings.Contains(out, "{path, content}") {
+		t.Errorf("no form: %s", out)
+	}
+}
+
+// The plan through the socket, through write (validated, refused whole)
+// and through bash (reverted, with a notice).
+func TestLean_PlanWrites(t *testing.T) {
+	h, ws := leanHarness(t)
+	tok := h.lean.token
+	out, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": "build", "effort": "high", "done_when": "go build passes", "body": "see main.go"})
+	if msg != "" || !strings.Contains(out, "Added step 1") {
+		t.Fatalf("add: %q %q", out, msg)
+	}
+	if _, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": "x", "needs": []string{"9"}, "done_when": "y"}); !strings.Contains(msg, "needs 9, which is not a step") {
+		t.Errorf("bad need: %q", msg)
+	}
+	if _, msg := ctlCall(t, h, tok, "plan.close", map[string]any{"id": "1", "account": "done"}); !strings.Contains(msg, "cannot go to done") {
+		t.Errorf("close a todo: %q", msg)
+	}
+	if out, msg := ctlCall(t, h, tok, "plan.start", map[string]any{"id": "1"}); msg != "" || !strings.Contains(out, "[>] doing") {
+		t.Errorf("start: %q %q", out, msg)
+	}
+	if out, _ := ctlCall(t, h, tok, "plan.show", map[string]any{"id": "1"}); !strings.Contains(out, "## 1 [>] build\neffort: high\ndone when: go build passes\n\nsee main.go") {
+		t.Errorf("show 1: %q", out)
+	}
+	rel, _ := filepath.Rel(ws, h.leanPlanPath())
+	before, _ := os.ReadFile(h.leanPlanPath())
+	// write: a deletion is refused, the file unchanged.
+	if out := fileCall(t, h, "write", map[string]any{"path": rel, "content": "# Plan: x\n"}); !strings.Contains(out, "step 1 (build) was deleted") {
+		t.Errorf("write deleting a step: %s", out)
+	}
+	if after, _ := os.ReadFile(h.leanPlanPath()); string(after) != string(before) {
+		t.Error("a refused write changed the file")
+	}
+	// write by section: close step 1 without an account is refused.
+	if out := fileCall(t, h, "write", map[string]any{"path": rel, "section": "1", "content": "## 1 [x] build\ndone when: go build passes\n"}); !strings.Contains(out, `without "account:"`) {
+		t.Errorf("section close without account: %s", out)
+	}
+	if out := fileCall(t, h, "write", map[string]any{"path": rel, "section": "1", "content": "## 1 [x] build\ndone when: go build passes\naccount: it built\n"}); strings.HasPrefix(out, "ERROR") {
+		t.Errorf("section close: %s", out)
+	}
+	if s := h.leanPlanNow().Get("1"); s == nil || s.Box != leanplan.Done || s.Account != "it built" {
+		t.Errorf("step 1: %+v", s)
+	}
+	// bash around write: an invalid change is put back, with a notice.
+	valid, _ := os.ReadFile(h.leanPlanPath())
+	out = fileCall(t, h, "bash", map[string]any{"command": "printf '\\n## 1 [ ] again\\n' >> " + rel})
+	if !strings.Contains(out, "is not valid, so it was put back") || !strings.Contains(out, "step id 1 is used again") {
+		t.Errorf("bypass: %s", out)
+	}
+	if after, _ := os.ReadFile(h.leanPlanPath()); string(after) != string(valid) {
+		t.Errorf("not reverted:\n%s", after)
+	}
+	// A valid bash edit is the plan.
+	fileCall(t, h, "bash", map[string]any{"command": "printf '\\n## 2 [ ] test\\ndone when: go test passes\\n' >> " + rel})
+	if h.leanPlanNow().Get("2") == nil {
+		t.Error("a valid bash edit was not taken")
+	}
+}
+
+// The socket: 0600, the env bash gets, a wrong token, a child's token on a
+// parent's operation, and a child's ask.
+func TestLean_SocketSecurity(t *testing.T) {
+	h, _ := leanHarness(t)
+	st, err := os.Stat(h.lean.sock)
+	if err != nil || st.Mode()&os.ModeSocket == 0 || st.Mode().Perm() != 0o600 {
+		t.Fatalf("socket %s: %v %v", h.lean.sock, st, err)
+	}
+	if !strings.HasPrefix(h.lean.sock, IsoTmpDir(h.cfg.SessionFile)) {
+		t.Errorf("socket not in the isolation tmp: %s", h.lean.sock)
+	}
+	// HostShell: bash sees the socket and the token, and dun is on PATH.
+	out := fileCall(t, h, "bash", map[string]any{"command": `test -S "$DUN_CTL" && echo sock; echo "s=$DUN_SESSION t=${#DUN_SESSION_TOKEN}"; command -v dun`})
+	if !strings.Contains(out, "sock") || !strings.Contains(out, "s="+h.SessionID()+" t=64") || !strings.Contains(out, "/bin/dun") {
+		t.Errorf("bash env: %s", out)
+	}
+	if _, msg := ctlCall(t, h, ctl.NewToken(), "plan.show", nil); !strings.Contains(msg, "not allowed") {
+		t.Errorf("wrong token: %q", msg)
+	}
+	if _, msg := ctlCall(t, h, h.lean.token, "ask", map[string]any{"question": "q"}); !strings.Contains(msg, "no parent") {
+		t.Errorf("ask from the root: %q", msg)
+	}
+	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "child work", "effort": "low", "done_when": "it says ok"})
+	out, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"})
+	if msg != "" || !strings.Contains(out, "Started child 1 on step 1") {
+		t.Fatalf("agent run: %q %q", out, msg)
+	}
+	sa := h.agentByID(1)
+	sa.mu.Lock()
+	child := sa.h
+	sa.mu.Unlock()
+	if child == nil || child.lean.token == "" || child.lean.token == h.lean.token || child.lean.sock != h.lean.sock {
+		t.Fatalf("child token/sock: %+v", child)
+	}
+	if got := strings.Join(child.ToolNames(), ","); got != "bash,read,write" || !strings.HasPrefix(child.Session.System, leanSystemChild) {
+		t.Errorf("child tools %s, prompt %q", got, child.Session.System)
+	}
+	if !child.cfg.NoWorkspaceRules || !child.cfg.NoUserRules || child.cfg.LeanStep != "1" {
+		t.Errorf("child rules/step: %v %v %q", child.cfg.NoWorkspaceRules, child.cfg.NoUserRules, child.cfg.LeanStep)
+	}
+	for _, m := range []string{"plan.add", "plan.close", "agent.run", "agent.tell"} {
+		if _, msg := ctlCall(t, h, child.lean.token, m, map[string]any{"id": "1", "step": "1", "title": "x", "done_when": "y", "account": "z", "message": "m"}); !strings.Contains(msg, "not allowed") {
+			t.Errorf("child token on %s: %q", m, msg)
+		}
+	}
+	if out, msg := ctlCall(t, h, child.lean.token, "ask", map[string]any{"question": "which db?"}); msg != "" || !strings.Contains(out, "End your turn") {
+		t.Errorf("child ask: %q %q", out, msg)
+	}
+	// The child's report arrives as a notice; the step is not closed by it.
+	deadline := time.Now().Add(10 * time.Second)
+	var queued string
+	for time.Now().Before(deadline) {
+		h.noteMu.Lock()
+		var b strings.Builder
+		for _, q := range h.queue {
+			b.WriteString(q.text + "\n")
+		}
+		h.noteMu.Unlock()
+		if queued = b.String(); strings.Contains(queued, "step 1: child 1 done") {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !strings.Contains(queued, "step 1: child 1 asks: which db?") || !strings.Contains(queued, "step 1: child 1 done after") ||
+		!strings.Contains(queued, "done when: it says ok") || !strings.Contains(queued, "dun plan close 1") {
+		t.Errorf("notices:\n%s", queued)
+	}
+	if s := h.leanPlanNow().Get("1"); s.Box != leanplan.Doing {
+		t.Errorf("a report closed the step: %+v", s)
+	}
+	if _, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"}); !strings.Contains(msg, "already has child 1") {
+		t.Errorf("second child on a step: %q", msg)
+	}
+	out, _ = ctlCall(t, h, h.lean.token, "agent.stop", map[string]any{"step": "1"})
+	if !strings.Contains(out, "Dismissed agent #1") {
+		t.Errorf("stop: %q", out)
+	}
+	if _, msg := ctlCall(t, h, child.lean.token, "ask", map[string]any{"question": "q"}); !strings.Contains(msg, "not allowed") {
+		t.Errorf("a stopped child's token still works: %q", msg)
+	}
+}
+
+func TestLean_EffortPerStep(t *testing.T) {
+	h, _ := leanHarness(t)
+	if w := h.leanEffort("xhigh"); w != "" {
+		t.Errorf("no step: %q", w)
+	}
+	_ = h.leanPlanEdit(func(p *leanplan.Plan) error {
+		if _, err := p.Add("a", "low", nil, "x", ""); err != nil {
+			return err
+		}
+		return p.SetStatus("1", "doing", "")
+	})
+	if w := h.leanEffort("xhigh"); w != "low" {
+		t.Errorf("[>] low: %q", w)
+	}
+	h.leanNoteResult(true)
+	h.leanNoteResult(false) // not in a row
+	h.leanNoteResult(true)
+	if w := h.leanEffort("xhigh"); w != "low" {
+		t.Errorf("not in a row: %q", w)
+	}
+	h.leanNoteResult(true)
+	if w := h.leanEffort("xhigh"); w != "medium" {
+		t.Errorf("after 2 failed: %q", w)
+	}
+	for range 20 {
+		h.leanNoteResult(true)
+	}
+	if w := h.leanEffort("xhigh"); w != EffortMax {
+		t.Errorf("ceiling: %q", w)
+	}
+	// A new step resets the step-up.
+	_ = h.leanPlanEdit(func(p *leanplan.Plan) error {
+		if _, err := p.Add("b", "high", nil, "y", ""); err != nil {
+			return err
+		}
+		if err := p.SetStatus("1", "done", "ok"); err != nil {
+			return err
+		}
+		return p.SetStatus("2", "doing", "")
+	})
+	if w := h.leanEffort("xhigh"); w != "high" {
+		t.Errorf("new step: %q", w)
+	}
+	// The person's /effort wins.
+	h.effortSrc.Store(srcEffort)
+	if w := h.leanEffort("xhigh"); w != "" {
+		t.Errorf("/effort set: %q", w)
+	}
+}
+
+// A job handed off: pid, N.out, N.in, and its end as a notice.
+func TestLean_Jobs(t *testing.T) {
+	h, _ := leanHarness(t)
+	old := execGraceMax
+	execGraceMax = time.Second
+	t.Cleanup(func() { execGraceMax = old })
+	out := fileCall(t, h, "bash", map[string]any{"command": "read x; echo got $x", "timeout": 1, "stdin": true})
+	dir := h.leanJobsDir()
+	if !strings.Contains(out, "background job 1, pid ") || !strings.Contains(out, filepath.Join(dir, "1.out")) ||
+		!strings.Contains(out, filepath.Join(dir, "1.in")) || strings.Contains(out, "jobs(") {
+		t.Fatalf("handoff: %s", out)
+	}
+	if err := exec.Command("sh", "-c", "echo hello > "+filepath.Join(dir, "1.in")).Run(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if b, _ := os.ReadFile(filepath.Join(dir, "1.out")); strings.Contains(string(b), "got hello") {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	for time.Now().Before(deadline) && h.BackgroundRunning() > 0 {
+		time.Sleep(20 * time.Millisecond)
+	}
+	out = fileCall(t, h, "bash", map[string]any{"command": "true"})
+	if !strings.Contains(out, "background job 1 succeeded") && !strings.Contains(out, "background job 1 ") {
+		t.Errorf("end notice not lifted into the next result: %s", out)
+	}
+}

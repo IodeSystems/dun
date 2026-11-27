@@ -734,6 +734,10 @@ func (h *Harness) rebuildTools() {
 		h.useNoTools()
 		return
 	}
+	if h.cfg.Lean {
+		h.rebuildLean() // bash, read, write (leantools.go)
+		return
+	}
 	h.srvMu.Lock()
 	specs := h.specs // a reload swaps the slice under srvMu
 	h.srvMu.Unlock()

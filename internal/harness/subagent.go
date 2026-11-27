@@ -77,6 +77,8 @@ type subAgent struct {
 	parent               *Harness
 	iso                  isolation // where it works, when not in its parent's tree (subisolation.go)
 	callID               string    // the parent's agent call that spawned it, "" for one from before (agentRecord); under mu
+	// leanStep is the lean plan step it works (leanagents.go), "" for none.
+	leanStep string
 
 	mu sync.Mutex
 	h  *Harness // nil for a stopped child until it is resumed
@@ -248,6 +250,10 @@ func (s *subAgent) settleReporting(state agentState) {
 	s.settleThen(state, func() {
 		if s.hb != nil {
 			s.hb.Spoke()
+		}
+		if s.leanStep != "" {
+			s.parent.notifyEnded(s.leanReport(s.leanStep))
+			return
 		}
 		s.parent.notifyEnded(s.report())
 	})
@@ -571,6 +577,9 @@ func childConfig(parent *Harness, num int, cc childRun, iso isolation) Config {
 	cfg.OnAgents = nil
 	cfg.OnAgentEntry = nil
 	cfg.OnJobs = nil
+	if cc.lean != nil {
+		leanChildConfig(&cfg, *cc.lean)
+	}
 	iso.apply(&cfg) // after the shell: an isolated child's exec is on its own tree
 	return cfg
 }
@@ -584,6 +593,16 @@ type childRun struct {
 	// fellBack is why the model asked for is not the one this runs on
 	// (clientFor fell back to the parent's client); "" when it is.
 	fellBack string
+	// lean is a lean spawn's step and rules (leanagents.go); nil otherwise.
+	lean *leanSpawn
+}
+
+// leanStepOf is the lean step a run works, "" for none.
+func leanStepOf(r childRun) string {
+	if r.lean == nil {
+		return ""
+	}
+	return r.lean.step
 }
 
 // name is the model a child runs on, in words.
@@ -736,6 +755,9 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	} else {
 		run.effort = eff.Effective
 	}
+	if ls, ok := ctx.Value(leanSpawnKey{}).(leanSpawn); ok {
+		run.lean = &ls
+	}
 	iso, err := h.newIsolation(mode, dir)
 	if err != nil {
 		return nil, err
@@ -748,7 +770,7 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	}
 	h.agMu.Unlock()
 
-	sa := &subAgent{num: num, prompt: prompt, tier: tier, note: note, model: run.model, provider: run.provider, effort: run.effort, effective: eff.Effective, effortWhy: eff.Reason, parent: h, hb: heartbeat.New(), iso: iso}
+	sa := &subAgent{leanStep: leanStepOf(run), num: num, prompt: prompt, tier: tier, note: note, model: run.model, provider: run.provider, effort: run.effort, effective: eff.Effective, effortWhy: eff.Reason, parent: h, hb: heartbeat.New(), iso: iso}
 
 	// Start on a background context: a child outlives the TURN that spawned it
 	// (that is the whole point of an async spawn), so tying it to the caller's
