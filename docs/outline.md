@@ -30,8 +30,11 @@ is not an outline id is tried as a `section` id (a plan step's id, a
 heading's slug), with section's rule (the heading stays unless content starts
 with one). `section` works as before.
 
-Only files in the workspace (a path outside it is refused; read it without
-outline), at most 16 MB, not binary.
+Read's outline, node and a directory's ls work wherever a plain read does,
+with its access check: the workspace, a path the person added (/file add,
+Harbor's top-level dirs), the session's tmp dir; an added file's neighbour
+is refused, as read refuses it. write's node is the workspace's only. At
+most 16 MB, not binary.
 
 ## Output
 
@@ -165,7 +168,8 @@ and the other layers apply.
 | skipDirs (top level, not per format) | `{"add": [...], "remove": [...]}` on the skip list |
 
 A glob without a `/` matches the base name; `*` is within a segment, `**`
-across, `?` one character. Paths are relative to the workspace.
+across, `?` one character. Paths are relative to the workspace (an added
+path's or the tmp dir's: relative to that root).
 
 ## Defaults
 

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
 func outlineGoFile(n int) string {
@@ -44,9 +46,60 @@ func TestLean_ReadOutline(t *testing.T) {
 	if out := fileCall(t, h, "read", map[string]any{"path": "p.go", "outline": false}); !strings.Contains(out, "return 33") {
 		t.Errorf("outline false: %s", out[:min(len(out), 200)])
 	}
-	// Outside the workspace: refused.
-	if out := fileCall(t, h, "read", map[string]any{"path": "/etc/hostname", "outline": true}); !strings.HasPrefix(out, "ERROR: read:") {
+	// Outside the workspace, not added: read's refusal.
+	if out := fileCall(t, h, "read", map[string]any{"path": "/etc/hostname", "outline": true}); !strings.HasPrefix(out, "ERROR:") ||
+		!strings.Contains(out, "outside this workspace") {
 		t.Errorf("outside: %s", out)
+	}
+}
+
+// outline, node and a directory's ls work wherever a plain read does: a
+// directory the person added, one added file (not its neighbour), the
+// session's tmp dir.
+func TestLean_OutlineWhereReadIs(t *testing.T) {
+	h, _ := leanHarness(t)
+	added := t.TempDir()
+	_ = os.WriteFile(filepath.Join(added, "p.go"), []byte(outlineGoFile(3)), 0o644)
+	if _, err := h.AddPath(added, mcpserver.ScopeSession, PathOptions{NoIndex: true}); err != nil {
+		t.Fatal(err)
+	}
+	pg := filepath.Join(added, "p.go")
+	if out := fileCall(t, h, "read", map[string]any{"path": pg, "outline": true}); !strings.Contains(out, "func F0  3-6 ") {
+		t.Errorf("added dir, outline:\n%s", out)
+	}
+	if out := fileCall(t, h, "read", map[string]any{"path": pg, "node": "func F1"}); !strings.Contains(out, "func F1() int {") || strings.Contains(out, "F2") {
+		t.Errorf("added dir, node:\n%s", out)
+	}
+	if out := fileCall(t, h, "read", map[string]any{"path": added}); !strings.Contains(out, "p.go") || strings.HasPrefix(out, "ERROR") {
+		t.Errorf("added dir, ls:\n%s", out)
+	}
+	if out := fileCall(t, h, "read", map[string]any{"path": added, "outline": true}); !strings.Contains(out, "p.go") || strings.HasPrefix(out, "ERROR") {
+		t.Errorf("added dir, outline:\n%s", out)
+	}
+
+	files := t.TempDir()
+	one, other := filepath.Join(files, "one.go"), filepath.Join(files, "other.go")
+	_ = os.WriteFile(one, []byte(outlineGoFile(2)), 0o644)
+	_ = os.WriteFile(other, []byte(outlineGoFile(2)), 0o644)
+	if _, err := h.AddPath(one, mcpserver.ScopeSession, PathOptions{NoIndex: true}); err != nil {
+		t.Fatal(err)
+	}
+	if out := fileCall(t, h, "read", map[string]any{"path": one, "outline": true}); !strings.Contains(out, "func F1  ") {
+		t.Errorf("added file, outline:\n%s", out)
+	}
+	plain := fileCall(t, h, "read", map[string]any{"path": other})
+	if out := fileCall(t, h, "read", map[string]any{"path": other, "outline": true}); !strings.HasPrefix(plain, "ERROR") || !strings.HasPrefix(out, "ERROR") {
+		t.Errorf("an added file's neighbour: read %q, outline %q", plain, out)
+	}
+
+	tmp := h.isoTmp()
+	if tmp == "" {
+		t.Fatal("no isolation tmp")
+	}
+	tf := filepath.Join(tmp, "saved.go")
+	_ = os.WriteFile(tf, []byte(outlineGoFile(2)), 0o644)
+	if out := fileCall(t, h, "read", map[string]any{"path": tf, "outline": true}); !strings.Contains(out, "func F0  3-6 ") {
+		t.Errorf("tmp, outline:\n%s", out)
 	}
 }
 

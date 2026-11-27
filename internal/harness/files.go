@@ -239,6 +239,33 @@ func tmpReader(ts *filetools.Toolset, tmp []*filetools.Toolset, name, args strin
 // (Harness.readWhole, wholeread.go).
 type wholeReader func(ctx context.Context, route *filetools.Toolset, name, args, id string) llm.ToolResult
 
+// fileRoute is where withFiles sends file call name: the access check
+// (fileAccess: an outside path may be asked for), then a tmp reader, a
+// path the person added, the same named through a link, else ts. out is
+// a refusal or the outside hint; args are the call's as routed; sets are
+// the added paths in force (read per call, and after a grant).
+func (h *Harness) fileRoute(ctx context.Context, ts *filetools.Toolset, tmp []*filetools.Toolset, name, args string) (route *filetools.Toolset, routed, out, note string, sets *addedSets) {
+	asked := args // tmp is read by an absolute path, not one fileAccess resolved
+	args, out, note = h.fileAccess(ctx, ts, tmp, name, args)
+	sets = h.addedNow() // see Harness.added
+	route = ts
+	if out != "" {
+		return route, args, out, note, sets
+	}
+	if t := tmpReader(ts, tmp, name, asked); t != nil {
+		route = t
+	} else if t := addedRoute(ts, sets.ts, args); t != nil {
+		route = t // a path the person added (/file add, fileadd.go)
+	} else if linked, t := addedViaLink(ts, sets.ts, args); t != nil {
+		// The same, named through a symlink: an added path is kept
+		// resolved, and the model writes the path the person typed.
+		route, args = t, linked
+	} else if hint := outsideHint(ts, name, outsidePath(ts, args, "path")); hint != "" {
+		out = hint
+	}
+	return route, args, out, note, sets
+}
+
 // withFiles routes the file tools to the toolset and reports each call.
 // whole, when set, answers a read with no range: all of the file. A path
 // outside the workspace that is not open is the person's to open, asked in
@@ -248,26 +275,11 @@ func withFiles(inner agent.ToolDispatcher, ts *filetools.Toolset, tmp []*filetoo
 		if !ts.Handles(tc.Function.Name) {
 			return inner(ctx, tc)
 		}
+		var route *filetools.Toolset
 		var out, note string
-		asked := tc.Function.Arguments // tmp is read by an absolute path, not one fileAccess resolved
-		tc.Function.Arguments, out, note = h.fileAccess(ctx, ts, tmp, tc.Function.Name, tc.Function.Arguments)
-		sets := h.addedNow() // read per call (and after a grant): see Harness.added
-		added := sets.ts
-		route := ts
+		var sets *addedSets
+		route, tc.Function.Arguments, out, note, sets = h.fileRoute(ctx, ts, tmp, tc.Function.Name, tc.Function.Arguments)
 		writes := writesFiles(ts, tc.Function.Name)
-		if out == "" {
-			if t := tmpReader(ts, tmp, tc.Function.Name, asked); t != nil {
-				route = t
-			} else if t := addedRoute(ts, added, tc.Function.Arguments); t != nil {
-				route = t // a path the person added (/file add, fileadd.go)
-			} else if args, t := addedViaLink(ts, added, tc.Function.Arguments); t != nil {
-				// The same, named through a symlink: an added path is kept
-				// resolved, and the model writes the path the person typed.
-				route, tc.Function.Arguments = t, args
-			} else if hint := outsideHint(ts, tc.Function.Name, outsidePath(ts, tc.Function.Arguments, "path")); hint != "" {
-				out = hint
-			}
-		}
 		// A path open for reading only (/file, mode read): no edit, no write.
 		// A file set's mode is the file's: the path, and a move's target.
 		if out == "" && writes {

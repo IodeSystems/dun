@@ -87,15 +87,25 @@ type outlineFile struct {
 
 // outlineOpen resolves p inside the workspace and reads it.
 func outlineOpen(ft *filetools.Toolset, p string) (outlineFile, error) {
+	return outlineOpenAt(ft, nil, p, "outline and node work on files in the workspace")
+}
+
+// outlineOpenAt resolves p under route's root and reads it. only, when
+// set, are the files a file set (an added file's directory) holds open:
+// another one there is refused, as route's read refuses it.
+func outlineOpenAt(route *filetools.Toolset, only map[string]bool, p, where string) (outlineFile, error) {
 	if strings.TrimSpace(p) == "" {
 		return outlineFile{}, fmt.Errorf("a path is needed")
 	}
-	abs, err := filetools.Under(ft.Root(), p)
+	abs, err := filetools.Under(route.Root(), p)
 	if err != nil {
-		return outlineFile{}, fmt.Errorf("%v (outline and node work on files in the workspace)", err)
+		return outlineFile{}, fmt.Errorf("%v (%s)", err, where)
+	}
+	if _, open := only[abs]; only != nil && !open {
+		return outlineFile{}, fmt.Errorf("%s: only the files added from %s are open (ask the user: /file add %s)", abs, route.Root(), abs)
 	}
 	f := outlineFile{abs: abs, rel: filepath.ToSlash(p)}
-	if r, err := filepath.Rel(resolveExisting(ft.Root()), abs); err == nil {
+	if r, err := filepath.Rel(resolveExisting(route.Root()), abs); err == nil {
 		f.rel = filepath.ToSlash(r)
 	}
 	st, err := os.Stat(abs)
@@ -148,9 +158,24 @@ func outlineTree(name string, f outlineFile, layers []*outline.Rules) *outline.T
 	return outline.Parse(name, f.src, outline.FormatFor(layers, f.rel))
 }
 
+// readRouted is a read's path where a plain read of it goes (fileRoute:
+// the workspace, the session's tmp dirs, a path the person added), with
+// the same access check, so outline, node and a directory's ls are
+// allowed wherever read is. out is the refusal read would give.
+func readRouted(ctx context.Context, h *Harness, ft *filetools.Toolset, tmp []*filetools.Toolset, tc llm.ToolCall) (route *filetools.Toolset, path string, only map[string]bool, out string) {
+	route, args, out, _, sets := h.fileRoute(ctx, ft, tmp, tc.Function.Name, tc.Function.Arguments)
+	if out != "" {
+		return route, "", nil, out
+	}
+	if sets != nil {
+		only = sets.writable[route] // a file set: its files only
+	}
+	return route, argPath(args, "path"), only, ""
+}
+
 // withLeanOutline answers a read with outline or node. A node read is the
 // file_read of the node's lines; the rest pass through.
-func withLeanOutline(inner agent.ToolDispatcher, h *Harness, ft *filetools.Toolset) agent.ToolDispatcher {
+func withLeanOutline(inner agent.ToolDispatcher, h *Harness, ft *filetools.Toolset, tmp []*filetools.Toolset) agent.ToolDispatcher {
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
 		if tc.Function.Name != ft.Name(filetools.Read) {
 			return inner(ctx, tc)
@@ -161,12 +186,16 @@ func withLeanOutline(inner agent.ToolDispatcher, h *Harness, ft *filetools.Tools
 		}
 		wantOutline, node := truthy(a.Outline), strings.TrimSpace(a.Node)
 		if !wantOutline && node == "" {
-			if ls, ok := leanList(ft, h, a); ok {
+			if ls, ok := leanList(ctx, ft, tmp, h, a, tc); ok {
 				return llm.TextResult(ls), nil
 			}
 			return inner(ctx, tc)
 		}
-		f, err := outlineOpen(ft, a.Path)
+		route, p, only, out := readRouted(ctx, h, ft, tmp, tc)
+		if out != "" {
+			return llm.TextResult(out), nil
+		}
+		f, err := outlineOpenAt(route, only, p, "outline and node work where read does")
 		if err != nil {
 			return llm.TextResult("ERROR: read: " + err.Error()), nil
 		}
@@ -221,27 +250,36 @@ func dirSettings(layers []*outline.Rules, rel, abs string) outline.Settings {
 	return set
 }
 
-// leanList is a plain read of a workspace directory, as ls: one level,
-// the tree's ignore rules and summary (outline.List). ok=false: not that
-// (a file, grep or glob, a path outside the workspace): file_read's.
-func leanList(ft *filetools.Toolset, h *Harness, a outlineArgs) (string, bool) {
+// leanList is a plain read of a directory, as ls: one level, the tree's
+// ignore rules and summary (outline.List). Any directory read may open
+// (readRouted); one it may not is read's refusal. ok=false: not that (a
+// file, grep or glob): file_read's.
+func leanList(ctx context.Context, ft *filetools.Toolset, tmp []*filetools.Toolset, h *Harness, a outlineArgs, tc llm.ToolCall) (string, bool) {
 	if a.Grep != "" || a.Pattern != "" || a.Glob != "" || strings.TrimSpace(a.Path) == "" {
 		return "", false
 	}
-	abs, err := filetools.Under(ft.Root(), a.Path)
-	if err != nil {
+	cand := strings.TrimSpace(a.Path)
+	if !filepath.IsAbs(cand) {
+		cand = filepath.Join(ft.Root(), cand)
+	}
+	if st, err := os.Stat(cand); err != nil || !st.IsDir() {
 		return "", false
 	}
-	if st, err := os.Stat(abs); err != nil || !st.IsDir() {
+	route, p, only, out := readRouted(ctx, h, ft, tmp, tc)
+	if out != "" {
+		return out, true
+	}
+	abs, err := filetools.Under(route.Root(), p)
+	if err != nil || only != nil { // a file set's directory: read refuses it
 		return "", false
 	}
 	rel := filepath.ToSlash(a.Path)
-	if r, err := filepath.Rel(resolveExisting(ft.Root()), abs); err == nil {
+	if r, err := filepath.Rel(resolveExisting(route.Root()), abs); err == nil {
 		rel = filepath.ToSlash(r)
 	}
 	layers, note := outlineRules(h.Workspace())
 	set := dirSettings(layers, rel, abs)
-	out := outline.List(outline.Dir(a.Path, dirEntries(abs, set)), set)
+	out = outline.List(outline.Dir(a.Path, dirEntries(abs, set)), set)
 	if note != "" {
 		out += "\n" + note
 	}

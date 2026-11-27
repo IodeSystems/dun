@@ -114,8 +114,9 @@ func (h *Harness) rebuildLean() {
 			rd.Function.Name = ft.Name(filetools.Read)
 			inner = append(inner, rd)
 		}
-		dispatch = withFiles(dispatch, ft, h.tmpReaders(), h, h.readWhole, report)
-		dispatch = withLeanOutline(dispatch, h, ft) // read's outline and node (leanoutline.go)
+		tmp := h.tmpReaders()
+		dispatch = withFiles(dispatch, ft, tmp, h, h.readWhole, report)
+		dispatch = withLeanOutline(dispatch, h, ft, tmp) // read's outline and node (leanoutline.go)
 		wd := leanNodeWriteDef(leanWriteDef())
 		defs, inner = append(defs, wd), append(inner, wd)
 	}
