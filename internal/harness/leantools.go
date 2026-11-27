@@ -107,11 +107,13 @@ func (h *Harness) rebuildLean() {
 	ft := h.fileTools()
 	if ft != nil {
 		if rd, ok := leanReadDef(ft); ok {
+			rd = leanOutlineReadDef(rd)
 			defs = append(defs, rd)
 			rd.Function.Name = ft.Name(filetools.Read)
 			inner = append(inner, rd)
 		}
 		dispatch = withFiles(dispatch, ft, h.tmpReaders(), h, h.readWhole, report)
+		dispatch = withLeanOutline(dispatch, h, ft) // read's outline and node (leanoutline.go)
 		wd := leanWriteDef()
 		defs, inner = append(defs, wd), append(inner, wd)
 	}
