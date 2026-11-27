@@ -213,7 +213,7 @@ func withEdits(inner agent.ToolDispatcher, h *Harness, ft *filetools.Toolset) ag
 		}
 		if len(edits) > 0 {
 			edits = capCall(edits)
-			h.toolCur.noteEdits(edits)
+			h.toolCur.noteEdits(tc.ID, edits)
 			if h.store != nil {
 				h.store.saveEdits(tc.ID, edits)
 			}

@@ -1605,7 +1605,7 @@ func withAgent(inner agent.ToolDispatcher, h *Harness, onCall func(string, map[s
 			out, num = spawnCall(ctx, h, tc.ID, args.Tier, args.Provider, args.Model, args.Effort, args.Isolation, strings.TrimSpace(args.Dir), args.Node, args.Wait)
 		}
 		if num > 0 {
-			h.toolCur.noteAgent(num)
+			h.toolCur.noteAgent(tc.ID, num)
 		}
 		if onCall != nil {
 			call := map[string]any{"model": args.Model, "wait": args.Wait}

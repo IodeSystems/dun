@@ -924,7 +924,7 @@ func (h *Harness) cappedReporter(onCall func(string, map[string]any, string)) fu
 	}
 	return func(tool string, args map[string]any, result string) {
 		shown := h.capOnce(tool+" "+oneLine(fmt.Sprint(args), 120), result)
-		h.toolCur.report(shown) // the tool_result event's text (toolevents.go)
+		h.toolCur.report(tool, shown) // the tool_result event's text (toolevents.go)
 		if onCall != nil {
 			onCall(tool, args, shown)
 		}

@@ -180,8 +180,9 @@ func TestEdits_OffWithoutToolEnd(t *testing.T) {
 	}
 	tc := llm.ToolCall{ID: "x"}
 	tc.Function.Name, tc.Function.Arguments = "node_edit", `{"file":"a"}`
+	fr := h.toolCur.begin(tc.ID, tc.Function.Name)
 	_, _ = withEdits(inner, h, ts)(context.Background(), tc)
-	if e := h.toolCur.takeEdits(); e != nil {
+	if e := h.toolCur.end(fr).edits; e != nil {
 		t.Errorf("edits noted with no OnToolEnd: %+v", e)
 	}
 }
