@@ -335,7 +335,8 @@ type Config struct {
 	// HostTools are the built-in tools moved from the tool list into the
 	// shell's eval as host functions, Host.<name>(args) (hostfuncs.go):
 	// DUN_HOST_TOOLS, read once at start so the tool set stays fixed for
-	// the session. Empty: none, and nothing changes.
+	// the session (hostedTools decides once, at the first shell start).
+	// Empty: none, and nothing changes.
 	HostTools []string
 	// NoUserRules leaves the user's rules files (~/AGENTS.md, ~/CLAUDE.md,
 	// ~/.claude/CLAUDE.md) out of the rules block (rules.go):
@@ -640,6 +641,11 @@ type Harness struct {
 	hostDeclared []string
 	hostEvals    []*hostEval
 	hostSeq      atomic.Int64
+	// hostFixed, hostSet: the hosted tools, decided at the session's first
+	// shell start and kept (hostedTools), so the tool list and the prompt
+	// do not change when the shell restarts.
+	hostFixed bool
+	hostSet   map[string]bool
 	// memory is the note store when the session has a RagLink, else nil.
 	// Set by rebuildTools; read by /remember from another goroutine.
 	memory atomic.Pointer[memory.Store]

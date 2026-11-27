@@ -162,7 +162,7 @@ func TestAnswerHostCall(t *testing.T) {
 	if m := res.(map[string]any); m["output"] != "hi\n" || m["failed"] != false {
 		t.Errorf("result %v", m)
 	}
-	if len(*calls) != 1 || (*calls)[0].Function.Name != "exec" || (*calls)[0].Function.Arguments != `{"command":"echo hi"}` || !strings.HasPrefix((*calls)[0].ID, "host-") {
+	if len(*calls) != 1 || (*calls)[0].Function.Name != "exec" || (*calls)[0].Function.Arguments != `{"command":"echo hi"}` || !strings.HasPrefix((*calls)[0].ID, "host-"+hostRun+"-") {
 		t.Errorf("calls %+v", *calls)
 	}
 	// Each call has its own id.
@@ -291,6 +291,62 @@ func TestToolEventsNested(t *testing.T) {
 	if len(h.toolCur.frames) != 0 {
 		t.Errorf("frames left: %d", len(h.toolCur.frames))
 	}
+
+	// A host call outlives its eval, and the next eval starts: the host
+	// call's notes stay its own, and a note that matches no open call is
+	// dropped, not put on the next eval's frame.
+	fx = h.toolCur.begin("host-3", "exec")
+	fe = h.toolCur.begin("c3", "eval")
+	h.toolCur.report("exec", "late exec")
+	h.toolCur.noteEdits("host-3", []FileEdit{{Path: "b.go"}})
+	h.toolCur.report("file_read", "stray")
+	h.toolCur.noteEdits("gone", []FileEdit{{Path: "c.go"}})
+	if e := h.toolCur.end(fe); e.has || len(e.edits) != 0 {
+		t.Errorf("the next eval took another call's notes: %+v", e)
+	}
+	if x := h.toolCur.end(fx); x.reported != "late exec" || len(x.edits) != 1 {
+		t.Errorf("host frame %+v", x)
+	}
+	// One call open: its notes are its own, whatever name the reporter uses.
+	f1 := h.toolCur.begin("c4", "read_saved")
+	h.toolCur.report("recap", "shown")
+	if e := h.toolCur.end(f1); e.reported != "shown" {
+		t.Errorf("single frame %+v", e)
+	}
+}
+
+// The hosted set is decided at the first shell start and kept: a restart
+// without host functions, or a shell that is down, changes no tool list.
+func TestHostedToolsFixedAtFirstStart(t *testing.T) {
+	eval := []mcpmgr.MCPTool{{Name: "eval", ServerID: mcpserver.ServerShell}}
+	h := newNoteHarness(t)
+	h.cfg.HostTools, h.cfg.Exec = []string{"exec"}, &HostShell{Dir: t.TempDir()}
+	if got := h.hostedTools(nil); got != nil || h.hostFixed {
+		t.Fatalf("before the shell starts: %v fixed=%v", got, h.hostFixed)
+	}
+	h.setShellHost([]hostFunction{{Name: "exec"}})
+	if got := h.hostedTools(eval); !got["exec"] {
+		t.Fatalf("first start: %v", got)
+	}
+	h.setShellHost(nil) // restarted with an mcpshell too old
+	if got := h.hostedTools(nil); !got["exec"] {
+		t.Errorf("down: %v", got)
+	}
+	if got := h.hostedTools(eval); !got["exec"] {
+		t.Errorf("restarted: %v", got)
+	}
+
+	// First start too old: exec stays a tool, also after a later start
+	// that has host functions.
+	o := newNoteHarness(t)
+	o.cfg.HostTools, o.cfg.Exec = []string{"exec"}, &HostShell{Dir: t.TempDir()}
+	if got := o.hostedTools(eval); got != nil {
+		t.Fatalf("old first start: %v", got)
+	}
+	o.setShellHost([]hostFunction{{Name: "exec"}})
+	if got := o.hostedTools(eval); got != nil {
+		t.Errorf("later start changed the set: %v", got)
+	}
 }
 
 // A queued note is not lifted into a host call's result (a script value):
@@ -415,6 +471,22 @@ func TestHostExecEndToEnd(t *testing.T) {
 	out = evalCall(t, h, `let f = Host.exec({command: "exit 3"}); f.failed`)
 	if !strings.Contains(out, "true") {
 		t.Errorf("failed command: %s", out)
+	}
+	// A shell restart keeps the tool list; Host.exec works again after it.
+	if err := h.StopServer(mcpserver.ServerShell); err != nil {
+		t.Fatal(err)
+	}
+	if toolListed(h, "exec") {
+		t.Error("exec back in the tool list while the shell is down")
+	}
+	if err := h.StartServer(context.Background(), mcpserver.ServerShell); err != nil {
+		t.Fatal(err)
+	}
+	if toolListed(h, "exec") {
+		t.Error("exec back in the tool list after a restart")
+	}
+	if out := evalCall(t, h, `Host.exec({command: "echo again"}).output`); !strings.Contains(out, "again") {
+		t.Errorf("after restart: %s", out)
 	}
 	// Called as a tool: refused.
 	tc := llm.ToolCall{ID: "x1", Type: "function"}

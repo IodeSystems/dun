@@ -2372,17 +2372,18 @@ model switch or a crash dropped it with no trace.
   ending the eval for a tool call and starting a new one. Code:
   internal/harness/hostfuncs.go. Off (unset, the default): the tool list,
   the shell's argv and the initialize capabilities are as before.
-- **Fixed per session**: read once at start (Config.HostTools), for the
-  prompt cache. A tool leaves the list only while the running shell was
-  declared it and its eval is listed: an mcpshell too old for the flag
-  (gate `v0.16.1-0`: any build after v0.16.0), or a shell that is down,
-  leaves exec a tool.
+- **Fixed per session**: read once at start (Config.HostTools), and the
+  hosted set decided once, at the first build that lists the shell's eval
+  (hostedTools), for the prompt cache. An mcpshell too old for the flag at
+  that start (gate `v0.16.1-0`: any build after v0.16.0) leaves exec a
+  tool for the session. After that a shell that stops or restarts changes
+  no tool list or prompt: Host calls fail, as any eval does then.
 - **Declared**: under `capabilities.experimental["mcpshell/host"]`, merged
   with roots; the tool's own input schema and a short description (it is in
   eval's description on every request). With `--host-functions`, dun adds
   `--max-limits timeout=20m --limits timeout=10m` unless the shell's args
   set limits: exec waits up to 5 min before it hands a command to a job.
-- **One dispatch path**: a call is a tool call `host-N` through the whole
+- **One dispatch path**: a call is a tool call `host-<run>-N` (unique across resumes: the edits sidecar is keyed by call id) through the whole
   chain (events, edits, guards, ledger, cap and spill), run by the session
   whose shell call is in flight: the shell is the root's and its sub-agents'
   (a child in its own tree has its own, answered by the child). Calls from
@@ -2391,10 +2392,12 @@ model switch or a crash dropped it with no trace.
   call that could not run a JSON-RPC error (eval throws it). exec called as
   a tool is refused, naming Host.exec.
 - **Events**: the host call's start and end come between the eval's
-  (CallID `host-N`, Tool `exec`); no history item has that id. The
+  (CallID `host-<run>-N`, Tool `exec`); no history item has that id. The
   per-call notes (toolCur) are a frame per call, so the eval's and the host
   call's results, edits and sub-agent do not mix; a report goes to the
-  latest frame of its tool.
+  latest frame of its tool, edits to their call's, and a note that matches
+  no open call is dropped unless only one call is open (a host call that
+  outlived its eval must not write on the next eval's frame).
 - **Queue**: what is buffered during a host call (a job's end, the person's
   message) is not lifted into its result, which a script may drop: it rides
   the eval's.

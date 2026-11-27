@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,7 +29,7 @@ import (
 // capabilities.experimental["mcpshell/host"], with the tool's own input
 // schema and a short description, and passes --host-functions. Each call
 // arrives as the request mcpshell/host/call {name, arguments}; dun runs it
-// as a tool call with its own id (host-N) through the session's whole
+// as a tool call with its own id (host-<run>-N) through the session's whole
 // dispatch chain, so events, edits, guards and the ledger see it, and
 // answers {output, failed}. A failed command is a value; a call that could
 // not run is a JSON-RPC error, which eval throws.
@@ -126,12 +127,24 @@ func (h *Harness) hostFunctions() []hostFunction {
 	return out
 }
 
-// hostedTools is the set of tool names that are host functions now, nil
-// for none: those of this session's that the running shell was told of,
-// while its eval is in tools. A shell that is down, or too old for them,
-// leaves every tool in the tool list.
+// hostedTools is the set of tool names that are host functions, nil for
+// none. It is decided once, at the first build that lists the shell's eval
+// (the first shell start): this session's tools that the shell was told
+// of. An mcpshell too old for them, at that start, leaves every tool in the
+// list. After that it does not change, so the tool list and the prompt stay
+// fixed for the prompt cache: a shell that is down or restarted without
+// them makes Host calls fail, as any eval fails then.
 func (h *Harness) hostedTools(tools []mcpmgr.MCPTool) map[string]bool {
-	if len(h.cfg.HostTools) == 0 || !slices.ContainsFunc(tools, func(t mcpmgr.MCPTool) bool {
+	if len(h.cfg.HostTools) == 0 {
+		return nil
+	}
+	h.hostMu.Lock()
+	fixed, set := h.hostFixed, h.hostSet
+	h.hostMu.Unlock()
+	if fixed {
+		return set
+	}
+	if !slices.ContainsFunc(tools, func(t mcpmgr.MCPTool) bool {
 		return t.ServerID == mcpserver.ServerShell && t.Name == "eval"
 	}) {
 		return nil
@@ -140,16 +153,18 @@ func (h *Harness) hostedTools(tools []mcpmgr.MCPTool) map[string]bool {
 	o.hostMu.Lock()
 	declared := slices.Clone(o.hostDeclared)
 	o.hostMu.Unlock()
-	var m map[string]bool
 	for _, f := range h.hostFunctions() {
 		if slices.Contains(declared, f.Name) {
-			if m == nil {
-				m = map[string]bool{}
+			if set == nil {
+				set = map[string]bool{}
 			}
-			m[f.Name] = true
+			set[f.Name] = true
 		}
 	}
-	return m
+	h.hostMu.Lock()
+	h.hostFixed, h.hostSet = true, set
+	h.hostMu.Unlock()
+	return set
 }
 
 // hostFunctionsVersion reports whether an mcpshell of version v takes
@@ -253,6 +268,10 @@ func (o *Harness) hostEvalNow() (*hostEval, error) {
 	return last, nil
 }
 
+// hostRun makes host call ids unique across processes: the edits sidecar
+// is keyed by call id, and a resumed session counts from 1 again.
+var hostRun = strconv.FormatInt(time.Now().UnixNano(), 36)
+
 // hostCallKey marks a ctx as a host call's.
 type hostCallKey struct{}
 
@@ -286,7 +305,7 @@ func (o *Harness) answerHostCall(ctx context.Context, params json.RawMessage) (a
 	if args == "" || args == "null" {
 		args = "{}"
 	}
-	tc := llm.ToolCall{ID: fmt.Sprintf("host-%d", o.hostSeq.Add(1)), Type: "function"}
+	tc := llm.ToolCall{ID: fmt.Sprintf("host-%s-%d", hostRun, o.hostSeq.Add(1)), Type: "function"}
 	tc.Function.Name, tc.Function.Arguments = p.Name, args
 
 	// Under the eval's ctx (an interrupt of the turn ends it), and ended

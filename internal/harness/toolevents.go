@@ -91,16 +91,19 @@ func (c *toolCur) end(f *toolFrame) toolFrame {
 	return *f
 }
 
-// frameLocked is the frame a note goes to: the latest whose match holds,
-// else the latest; nil with none open.
+// frameLocked is the frame a note goes to: the latest whose match holds;
+// else the one frame open, when only one is (no other call's to take);
+// else nil, and the note is dropped. Never another call's frame: a host
+// call that outlives its eval (mcpshell gave up on it) must not write
+// onto the next eval's.
 func (c *toolCur) frameLocked(match func(*toolFrame) bool) *toolFrame {
 	for i := len(c.frames) - 1; i >= 0; i-- {
 		if match(c.frames[i]) {
 			return c.frames[i]
 		}
 	}
-	if n := len(c.frames); n > 0 {
-		return c.frames[n-1]
+	if len(c.frames) == 1 {
+		return c.frames[0]
 	}
 	return nil
 }
