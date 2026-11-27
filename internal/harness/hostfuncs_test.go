@@ -391,8 +391,13 @@ func TestHostEvalDocs(t *testing.T) {
 		!strings.Contains(d, "the jobs tool") || !strings.Contains(d, "Write files with file_write") || strings.Contains(d, "double-escaping") {
 		t.Errorf("on: %s", d)
 	}
-	if n := len(hostEvalAddendum(map[string]bool{"exec": true}, "file_write")); n > len(toolDocs["eval"]) {
-		t.Errorf("host addendum %d bytes, over the default's %d", n, len(toolDocs["eval"]))
+	if n := len(hostEvalAddendum(map[string]bool{"exec": true}, "file_write")); n > 1200 {
+		t.Errorf("host addendum %d bytes, over 1200", n)
+	}
+	for _, want := range []string{"ONE eval", "never one Host.exec per eval", "Host.exec({command: cmd})", "multi-line shell"} {
+		if !strings.Contains(d, want) {
+			t.Errorf("on: no %q", want)
+		}
 	}
 	if a := hostEvalAddendum(map[string]bool{"exec": true, "jobs": true}, ""); !strings.Contains(a, "Host.jobs") || strings.Contains(a, "Write files") {
 		t.Errorf("jobs hosted, no write tool: %s", a)
@@ -506,6 +511,14 @@ t.failed ? t.output.split("\n").filter(l => l.includes("FAIL")) : "ok"`)
 	}
 	if d := h.Session.Tools[slices.IndexFunc(h.Session.Tools, func(d llm.ToolDef) bool { return d.Function.Name == "eval" })].Function.Description; !strings.Contains(d, "{output, failed}") {
 		t.Errorf("eval description lacks the host addendum: %s", d)
+	}
+	// A multi-line command with quotes, in vars, as the addendum says.
+	vb, _ := json.Marshal(map[string]any{"code": `Host.exec({command: cmd}).output`,
+		"vars": `{"cmd": "cat <<'EOF'\nsay \"hi\"\nEOF"}`})
+	vc := llm.ToolCall{ID: "e3", Type: "function"}
+	vc.Function.Name, vc.Function.Arguments = "eval", string(vb)
+	if res, err := h.Session.Dispatch(context.Background(), vc); err != nil || !strings.Contains(res.Text, `say \"hi\"`) && !strings.Contains(res.Text, `say "hi"`) {
+		t.Errorf("command in vars: %v %s", err, res.Text)
 	}
 	// A shell restart keeps the tool list; Host.exec works again after it.
 	if err := h.StopServer(mcpserver.ServerShell); err != nil {

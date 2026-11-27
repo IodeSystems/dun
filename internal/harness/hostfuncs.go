@@ -378,8 +378,10 @@ func withoutHosted(defs []llm.ToolDef, hosted map[string]bool) []llm.ToolDef {
 }
 
 // hostEvalAddendum is eval's addendum (toolDocs["eval"]) with host
-// functions: chaining with Host.exec first. Not repeated from mcpshell's
-// own eval description: double-escaping, vars, raw strings (its
+// functions: chaining first (pilot, Qwen 27B with exec hosted: 240
+// Host.exec in 255 evals, requests per trial 24.9 to 33.3, and half the eval
+// errors were multi-line shell in a command string literal). Not repeated
+// from mcpshell's own eval description: data in vars, raw strings (its
 // ToolDescription), and Host.exec's first sentence (its Host line; the
 // rest of hostExecDesc is only in Host.help()). writeTool is the file
 // write tool's name, "" without one. Content through vars, files through
@@ -394,14 +396,16 @@ func hostEvalAddendum(hosted map[string]bool, writeTool string) string {
 	if writeTool != "" {
 		write = " Write files with " + writeTool + ", not from eval."
 	}
-	return "\n\nmcpshell is a JS subset. Chain the steps in ONE eval; its value is the last expression (console.log is not):\n" +
+	return "\n\nEach eval is a full model request: do dependent steps in ONE eval (run, check, fix, check again), " +
+		"never one Host.exec per eval when the next step needs its result. The value is the last expression (console.log is not):\n" +
 		"  let t = Host.exec({command: \"go test ./...\"})   // {output, failed}: a failed command is a value, not a throw\n" +
 		"  t.failed ? t.output.split(\"\\n\").filter(l => l.includes(\"FAIL\")) : \"ok\"\n" +
 		"  let b = Host.exec({command: \"make\"}); b.failed ? b.output : Host.exec({command: \"./app --check\"}).output\n" +
-		"A command still running after its timeout (default 30s, at most 300) becomes background job #N; its output says so. Check it with " + jobs + ".\n" +
-		"File content, regex and paths go in vars, used by name; never as literals in code." + write + "\n" +
-		"A top-level name can't reuse a builtin or command (all, keys, sum, max…). No import, generators, Symbol or Proxy. " +
-		"== compares plain objects by structure; an error mcpshell raises itself is a string in catch. xs.sort() mutates; sort(xs) copies.\n" +
+		"A command with quotes, newlines or a heredoc goes in vars (vars {\"cmd\": \"…\"}, then Host.exec({command: cmd})); " +
+		"never multi-line shell in a JS string literal.\n" +
+		"A command still running after its timeout (default 30s) becomes background job #N: check it with " + jobs + "." + write + "\n" +
+		"JS subset: a top-level name can't reuse a builtin or command (all, keys, sum, max…); no import, generators, Symbol or Proxy; " +
+		"== compares plain objects by structure; an error mcpshell raises itself is a string in catch; xs.sort() mutates, sort(xs) copies.\n" +
 		"`dun` is bound in every eval (reserved): dun.harness, dun.harness_version, dun.model_id, dun.effort, dun.provider."
 }
 
