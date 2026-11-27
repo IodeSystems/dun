@@ -132,7 +132,7 @@ func TestLean_PlanWrites(t *testing.T) {
 	if out, msg := ctlCall(t, h, tok, "plan.start", map[string]any{"id": "1"}); msg != "" || !strings.Contains(out, "[>] doing") {
 		t.Errorf("start: %q %q", out, msg)
 	}
-	if out, _ := ctlCall(t, h, tok, "plan.show", map[string]any{"id": "1"}); !strings.Contains(out, "## 1 [>] build\neffort: high\ndone when: go build passes\n\nsee main.go") {
+	if out, _ := ctlCall(t, h, tok, "plan.show", map[string]any{"id": "1"}); !strings.Contains(out, "## 1 [>] build\neffort: high\nowner: parent\ndone when: go build passes\n\nsee main.go") {
 		t.Errorf("show 1: %q", out)
 	}
 	rel, _ := filepath.Rel(ws, h.leanPlanPath())
@@ -318,8 +318,8 @@ func TestLean_EffortPerStep(t *testing.T) {
 	if w := h.leanEffort("xhigh"); w != "high" {
 		t.Errorf("new step: %q", w)
 	}
-	// The person's /effort wins.
-	h.effortSrc.Store(srcEffort)
+	// The person's /effort in this session wins.
+	h.effortHere.Store(true)
 	if w := h.leanEffort("xhigh"); w != "" {
 		t.Errorf("/effort set: %q", w)
 	}

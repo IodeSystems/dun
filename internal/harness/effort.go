@@ -141,7 +141,9 @@ func (h *Harness) SetEffort(level string) error {
 	}
 	h.effort.Store(level)
 	h.effortSrc.Store(srcEffort)
+	h.effortHere.Store(true)
 	h.writeHarnessInfo()
+	h.leanEffortNote(level, effortFromUser, "")
 	return nil
 }
 

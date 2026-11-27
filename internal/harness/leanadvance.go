@@ -1,10 +1,13 @@
 package harness
 
 import (
+	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/iodesystems/agentkit/taskgraph"
+	"github.com/iodesystems/dun/internal/leanplan"
 )
 
 // Lean plan auto-advance (docs/lean.md "Auto-advance", Carl 2026-11-27):
@@ -85,4 +88,196 @@ func leanWaitingNotice(busy [][2]string) string {
 		word = "steps"
 	}
 	return fmt.Sprintf("[plan] waiting on %s %s; nothing else is ready.", word, strings.Join(parts, ", "))
+}
+
+// childOwned: the step's owner line names a child.
+func childOwned(n *taskgraph.Node) bool { return strings.HasPrefix(n.Owner, "child ") }
+
+// leanOwnStep is the parent's own [>] step: the one it was given (lean.mine)
+// while it is [>] and no child works it; else the first [>] step no child
+// works (one the model marked by hand, or took back with agent stop). nil:
+// none.
+func (r *Harness) leanOwnStep(pl *taskgraph.Graph) *taskgraph.Node {
+	r.lean.mu.Lock()
+	mine := r.lean.mine
+	r.lean.mu.Unlock()
+	own := func(s *taskgraph.Node) bool {
+		return s != nil && s.Status == taskgraph.Doing && !childOwned(s) && !r.leanStepHasChild(s.ID)
+	}
+	if s := pl.Get(mine); mine != "" && own(s) {
+		return s
+	}
+	for _, s := range pl.Nodes {
+		if own(s) {
+			return s
+		}
+	}
+	return nil
+}
+
+// leanBase is the main role's level with no step: the session's (/effort's
+// saved level, facets.main, the default), as sessionOpts reads it.
+func (h *Harness) leanBase() string {
+	return h.resolver(context.Background()).main(RoleArg{}).Effort.Wanted
+}
+
+// leanAssign makes step id the parent's: the level before it is saved (once:
+// a switch from one step to another keeps the level from before both), and
+// the effort event says the step's level. byModel: the model started it, so
+// dun never moves it off.
+func (r *Harness) leanAssign(n *taskgraph.Node, byModel bool) {
+	r.lean.mu.Lock()
+	if r.lean.mine == "" {
+		r.lean.saved = r.leanBase()
+	}
+	r.lean.mine, r.lean.mineByModel = n.ID, byModel
+	saved := r.lean.saved
+	r.lean.mu.Unlock()
+	r.leanEffortNote(orStr(n.Effort, saved), effortFromStep, n.ID)
+}
+
+// leanRelease ends the parent's step (handed off, closed, blocked, dropped):
+// the saved level is back.
+func (r *Harness) leanRelease() {
+	r.lean.mu.Lock()
+	had, saved := r.lean.mine, r.lean.saved
+	r.lean.mine, r.lean.mineByModel = "", false
+	r.lean.mu.Unlock()
+	if had != "" {
+		r.leanEffortNote(saved, effortFromRestore, "")
+	}
+}
+
+// leanStartByModel is `dun plan start id`: the model's choice wins. A step
+// dun gave the parent goes back to todo (a step the model started is never
+// moved off); id becomes the parent's.
+func (r *Harness) leanStartByModel(id string) {
+	r.lean.mu.Lock()
+	mine, byModel := r.lean.mine, r.lean.mineByModel
+	r.lean.mu.Unlock()
+	if mine != "" && mine != id && !byModel {
+		_ = r.leanPlanEdit(func(p *taskgraph.Graph) error {
+			n := p.Get(mine)
+			if n == nil || n.Status != taskgraph.Doing || childOwned(n) {
+				return nil
+			}
+			if n.Owner == leanParentOwner {
+				n.Owner = ""
+			}
+			return leanplan.SetStatus(p, mine, taskgraph.Todo, "")
+		})
+	}
+	if n := r.leanPlanNow().Get(id); n != nil {
+		r.leanAssign(n, true)
+	}
+}
+
+// leanParentOwner is the owner line of a step dun gave the parent.
+const leanParentOwner = "parent"
+
+// leanSettle runs after every plan change on the root: it follows the
+// parent's own step (ended: the level is restored; another one [>] by hand:
+// it is the parent's now), and when the parent has none, auto-advance gives
+// it the next ready step, or says it waits on children.
+func (r *Harness) leanSettle() {
+	if !r.cfg.Lean || r.parent != nil {
+		return
+	}
+	pl := r.leanPlanNow()
+	own := r.leanOwnStep(pl)
+	r.lean.mu.Lock()
+	mine := r.lean.mine
+	r.lean.mu.Unlock()
+	switch {
+	case own != nil && own.ID == mine:
+		return
+	case own != nil:
+		r.leanAssign(own, true)
+		return
+	case mine != "":
+		r.leanRelease()
+	}
+	if r.cfg.NoPlanAdvance {
+		return
+	}
+	next := leanplan.Next(pl)
+	if next == nil {
+		r.leanWaiting(pl)
+		return
+	}
+	id := next.ID
+	err := r.leanPlanEdit(func(p *taskgraph.Graph) error {
+		if err := leanplan.SetStatus(p, id, taskgraph.Doing, ""); err != nil {
+			return err
+		}
+		p.Get(id).Owner = leanParentOwner
+		return nil
+	})
+	if err != nil {
+		return
+	}
+	next = r.leanPlanNow().Get(id)
+	r.leanAssign(next, false)
+	text, rec := leanAdvanceNotice(next)
+	r.leanNotice(text)
+	if f := r.cfg.OnPlanAdvance; f != nil {
+		f(PlanAdvanceNote{Step: id, Recommend: rec, Text: text})
+	}
+}
+
+// leanWaiting says, once per change, that nothing is ready for the parent
+// while children work steps.
+func (r *Harness) leanWaiting(pl *taskgraph.Graph) {
+	var busy [][2]string
+	for _, s := range pl.Nodes {
+		if s.Status != taskgraph.Doing {
+			continue
+		}
+		r.lean.mu.Lock()
+		num, ok := r.lean.steps[s.ID]
+		r.lean.mu.Unlock()
+		if ok && r.leanStepHasChild(s.ID) {
+			busy = append(busy, [2]string{s.ID, strconv.Itoa(num)})
+		}
+	}
+	if len(busy) == 0 {
+		return
+	}
+	r.leanNotice(leanWaitingNotice(busy))
+}
+
+// leanNotice queues text for the model's next tool result (an aside: it
+// never starts a turn), once: the same text twice in a row is said once.
+func (r *Harness) leanNotice(text string) {
+	r.lean.mu.Lock()
+	same := text == r.lean.lastNotice
+	r.lean.lastNotice = text
+	r.lean.mu.Unlock()
+	if !same {
+		r.AsideWith(text, AsideOpts{Key: "plan-advance", Tag: "plan"})
+	}
+}
+
+// leanEffortNote is the effort event: level clamped to the model, from
+// source, for step. A change only; the root's only; with the person's
+// /effort set, only its own.
+func (h *Harness) leanEffortNote(level, source, step string) {
+	f := h.cfg.OnEffort
+	if !h.cfg.Lean || h.parent != nil || f == nil {
+		return
+	}
+	if h.effortHere.Load() && source != effortFromUser {
+		return
+	}
+	if level != "" {
+		level = efforts.Clamp(h.sessionProfile(), level).Effective
+	}
+	note := EffortNote{Level: level, Source: source, Step: step}
+	h.lean.mu.Lock()
+	same := note == h.lean.lastEffort
+	h.lean.lastEffort = note
+	h.lean.mu.Unlock()
+	if !same {
+		f(note)
+	}
 }

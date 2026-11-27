@@ -854,6 +854,8 @@ func main() {
 	cfg.NoUserRules = os.Getenv("DUN_USER_RULES") == "0"
 	// The workspace's rules files likewise: DUN_WORKSPACE_RULES=0, not.
 	cfg.NoWorkspaceRules = os.Getenv("DUN_WORKSPACE_RULES") == "0"
+	// Lean's plan auto-advance: on, DUN_PLAN_ADVANCE=0 off (docs/lean.md).
+	cfg.NoPlanAdvance = harness.PlanAdvanceOff(os.Getenv("DUN_PLAN_ADVANCE"))
 	cfg.Lean = lean
 	// The answer-formatting prompt (bubbleteandmd's directive forms) is in
 	// every session shown to a person. DUN_FORMAT_PROMPT=0: not. A headless
@@ -954,6 +956,13 @@ func main() {
 			if h, _ := started.Load().(*harness.Harness); h != nil {
 				em.emit(untilEvent(h))
 			}
+		}
+		// Lean: an effort change and an auto-advance (dun/leanadvance.go).
+		cfg.OnEffort = func(n harness.EffortNote) {
+			em.emit(&proto.Effort{Level: n.Level, Source: n.Source, Step: n.Step})
+		}
+		cfg.OnPlanAdvance = func(n harness.PlanAdvanceNote) {
+			em.emit(&proto.PlanAdvance{Step: n.Step, Recommend: n.Recommend, Text: n.Text})
 		}
 		cfg.OnPlanNote = func(msg string) {
 			if h, _ := started.Load().(*harness.Harness); h != nil {

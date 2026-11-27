@@ -41,6 +41,14 @@ type leanState struct {
 	// the step they count for.
 	fails, bump int
 	bumpStep    string
+	// Auto-advance (leanadvance.go, root): the parent's step, whether the
+	// model started it, the level saved when it was given, the last notice
+	// and the last effort event (each said once).
+	mine        string
+	mineByModel bool
+	saved       string
+	lastNotice  string
+	lastEffort  EffortNote
 }
 
 // leanRoot is the harness that owns the socket and the plan.
@@ -213,10 +221,17 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 		if err != nil {
 			return "", err
 		}
+		h.leanSettle() // the first ready step is the parent's (leanadvance.go)
 		return fmt.Sprintf("Added step %s [ ] %s.", added.ID, added.Title), nil
 	}))
 	status := func(to taskgraph.Status, why func(planParams) string, done string) ctl.Handler {
 		return plan(func(h *Harness, p planParams) (string, error) {
+			// Starting the parent's own [>] step (one dun gave it) is taking it.
+			if n := h.leanPlanNow().Get(p.ID); to == taskgraph.Doing && n != nil && n.Status == taskgraph.Doing &&
+				!childOwned(n) && !h.leanStepHasChild(p.ID) {
+				h.leanStartByModel(p.ID)
+				return fmt.Sprintf("Step %s is %s.", p.ID, done), nil
+			}
 			err := h.leanPlanEdit(func(pl *taskgraph.Graph) error {
 				// Closing a todo step starts it first (the pilot's model closed
 				// todo steps 5 times in 3 of 5 trials); a child's is refused.
@@ -236,6 +251,10 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 			if to == taskgraph.Done || to == taskgraph.Dropped {
 				h.leanStepEnded(p.ID)
 			}
+			if to == taskgraph.Doing {
+				h.leanStartByModel(p.ID) // the model's choice wins
+			}
+			h.leanSettle()
 			return fmt.Sprintf("Step %s is %s.", p.ID, done) + h.leanReadyLine(), nil
 		})
 	}
@@ -254,7 +273,13 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 		}
 		return leanplan.Section(pl, p.ID), nil
 	}))
-	srv.Handle("agent.run", plan(func(h *Harness, p planParams) (string, error) { return h.leanAgentRun(p.Step) }))
+	srv.Handle("agent.run", plan(func(h *Harness, p planParams) (string, error) {
+		out, err := h.leanAgentRun(p.Step)
+		if err == nil {
+			h.leanSettle() // the parent's own step handed off: its level back, the next step
+		}
+		return out, err
+	}))
 	srv.Handle("agent.tell", plan(func(h *Harness, p planParams) (string, error) {
 		sa, err := h.leanAgentOn(p.Step)
 		if err != nil {
@@ -271,7 +296,9 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 			return "", err
 		}
 		h.leanStepEnded(p.Step)
-		return sa.quit() + " Step " + p.Step + " stays as it is.", nil
+		out := sa.quit() + " Step " + p.Step + " stays as it is."
+		h.leanSettle()
+		return out, nil
 	}))
 	srv.Handle("ask", func(_ context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
 		ch, _ := c.Ref.(*Harness)

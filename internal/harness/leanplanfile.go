@@ -140,6 +140,14 @@ func (h *Harness) leanPlanEdit(f func(*taskgraph.Graph) error) error {
 // leanPlanWrite is a whole new text for the plan file (the write tool): the
 // problems, or nil once it is kept (the file as written).
 func (h *Harness) leanPlanWrite(text string) error {
+	err := h.leanPlanWriteOnce(text)
+	if err == nil {
+		h.leanRoot().leanSettle()
+	}
+	return err
+}
+
+func (h *Harness) leanPlanWriteOnce(text string) error {
 	r := h.leanRoot()
 	r.lean.mu.Lock()
 	defer r.lean.mu.Unlock()
@@ -162,12 +170,22 @@ func (h *Harness) leanPlanCheck() string {
 	if !r.cfg.Lean {
 		return ""
 	}
+	note, changed := r.leanPlanCheckOnce()
+	if changed && note == "" {
+		r.leanSettle()
+	}
+	return note
+}
+
+// leanPlanCheckOnce is leanPlanCheck's look, and whether the file had
+// changed.
+func (r *Harness) leanPlanCheckOnce() (string, bool) {
 	p := r.leanPlanPath()
 	b, err := os.ReadFile(p)
 	r.lean.mu.Lock()
 	defer r.lean.mu.Unlock()
 	if err == nil && string(b) == r.lean.lastText {
-		return ""
+		return "", false
 	}
 	stored := r.leanStored()
 	if err == nil {
@@ -175,7 +193,7 @@ func (h *Harness) leanPlanCheck() string {
 		if cerr == nil {
 			r.leanSetPreamble(pre)
 			if cerr = r.leanSave(g, string(b)); cerr == nil {
-				return ""
+				return "", true
 			}
 		}
 		err = cerr
@@ -184,9 +202,9 @@ func (h *Harness) leanPlanCheck() string {
 	}
 	text := leanplan.MarkdownWith(stored, r.lean.preamble)
 	if werr := writePlanFile(p, text); werr != nil {
-		return "[plan] " + p + " is not valid and could not be put back: " + werr.Error()
+		return "[plan] " + p + " is not valid and could not be put back: " + werr.Error(), true
 	}
 	r.lean.lastText = text
 	return fmt.Sprintf("[plan] %s was changed outside write and dun plan, and the change is not valid, so it was put back "+
-		"to the last valid plan. Problems:\n%v\nMake the change again with write or dun plan.", p, err)
+		"to the last valid plan. Problems:\n%v\nMake the change again with write or dun plan.", p, err), true
 }

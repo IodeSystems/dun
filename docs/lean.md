@@ -186,15 +186,64 @@ close it. The parent checks and closes the step; dun never closes a step
 from a report. `dun ask` from the child is `step N: child K asks: …` at the
 parent, and the child ends its turn; `dun agent tell N` is the answer.
 
+## Auto-advance
+
+(Carl, 2026-11-27; `internal/harness/leanadvance.go`.) After every plan
+change (an add, a status change, a hand-off, a stop, a kept write or bash
+edit of the file), when the parent has no `[>]` step of its own, dun gives it
+the next ready step: the first in plan order that is todo, has its needs
+done and is not a child's (`leanplan.Next`). It is marked `[>]` with `owner:
+parent` through the same validated path as `dun plan start`, and the model
+hears it once, with its next tool result:
+
+```
+[plan] step 3 is now yours: <title> · effort: low
+done when: <check>
+Self-contained (clear done when, few files)? Hand it off: dun agent run --step 3. Otherwise work on it here.
+```
+
+A low or medium step with a done when leads with the hand-off; otherwise
+(high, no effort) the last line is "Work on it here; hand off sub-steps if
+they are self-contained." The first add of a plan is the first assignment.
+Nothing ready while children work: `[plan] waiting on step N (child K);
+nothing else is ready.` (said once per change). Child reports stay notices
+and the parent closes their steps; dun never closes a step.
+
+The model's choice wins: `dun plan start M` takes M, and a step dun gave
+goes back to todo; a step the model started (or marked `[>]` by hand) is
+never moved off. `dun plan start` on the step dun gave is taking it (no
+error). A hand-off (`dun agent run --step N` of the parent's step) frees
+the parent, which then advances to the next ready step that does not need
+the child's.
+
+`DUN_PLAN_ADVANCE=0` (`false`, `off`, `no`) turns it off; Harbor passes it
+through. Events: `plan_advance {step, recommend: handoff|here, text}` on
+every assignment.
+
 ## Effort per request
 
-The main role's effort is the `[>]` step's (the root's first doing step that
-no child works): low, medium, high are the model's levels of those names,
-clamped to the model like any level. A level set with `/effort` wins. No
-`[>]` step: the session's level. Step-up: after 2 failed tool results in a
-row, one level up the ladder (minimal … max), at most the model's highest
-(the clamp); back to the step's level when the step changes. A child's base
-is its step's effort, set at spawn.
+The main role's effort is the parent's own `[>]` step's (the step it was
+given or started; else its first doing step that no child works): low,
+medium, high are the model's levels of those names, clamped to the model
+like any level. No such step (planning before the first add, waiting on
+children): the session's level (a saved `/effort` level, facets.main, the
+default); that is deliberate, planning is where thinking pays, and which
+level is an eval arm's setting. A level set with `/effort` in this session
+wins over all of it; a saved one from before is only the session's level
+(before 2026-11-27 a saved level also turned step effort off, so Harbor's
+effort.json made it inert). Step-up: after 2 failed tool results in a row,
+one level up the ladder (minimal … max), at most the model's highest (the
+clamp); back to the step's level when the step changes. A child's base is
+its step's effort, set at spawn.
+
+Effort follows the assignment (Carl: "when a task is assigned, thinking is
+assumed, and when a handoff happens, the previous thinking is restored"):
+assign (auto or start) saves the parent's level and takes the step's; a
+hand-off runs the child at the step's level and restores the parent's; a
+close, block or drop restores it; then an advance takes the next step's.
+Every change is an engine event `effort {level, source: step|restore|stepup|user,
+step}` (level after the clamp), and every `request` event carries the
+`effort` it was sent with.
 
 ## Rules switch
 

@@ -10,7 +10,7 @@ import (
 // Closing a todo step starts it, then closes it: still with an account,
 // still only when its needs are done; a step a child owns is refused.
 func TestLean_CloseTodoStarts(t *testing.T) {
-	h, _ := leanHarness(t)
+	h, _ := leanHarness(t, func(c *Config) { c.NoPlanAdvance = true })
 	tok := h.lean.token
 	add := func(title string, needs ...string) {
 		if _, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": title, "needs": needs, "done_when": "ok"}); msg != "" {

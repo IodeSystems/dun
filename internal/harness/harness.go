@@ -575,6 +575,9 @@ type Harness struct {
 	// sentEffort is the main role's level as the last request was sent
 	// (sessionOpts), for its request events.
 	sentEffort atomic.Value
+	// effortHere: the person set /effort in this session (SetEffort); lean's
+	// step effort does not apply then (leaneffort.go).
+	effortHere atomic.Bool
 	// windows caches the windows of other clients' models (runnerProfile,
 	// profile.go): provider+model to tokens, 0 unknown.
 	windows sync.Map

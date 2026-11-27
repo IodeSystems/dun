@@ -2498,3 +2498,15 @@ model switch or a crash dropped it with no trace.
   short form plus the path in the parent's notice. report and result are
   taskgraph's Node.Report/Node.Result (agentkit v0.44.2). A later run on the same step overwrites the
   report. The parent still closes the step.
+- **Plan auto-advance; effort follows the step** (Carl, 2026-11-27): when the
+  parent has no `[>]` step, dun gives it the next ready one (plan order, not
+  a child's) with a one-time notice that recommends a hand-off for a low or
+  medium step; the model's `dun plan start` wins and dun never moves a step
+  the model started. Effort is saved on assign and restored on hand-off or
+  end. Choices: the trigger is every plan change (not a list of events),
+  since "the parent has no step" is the condition; a saved `/effort` level is
+  the session's level, not "the person's /effort" (only one set in this
+  session overrides step effort); no step means the session's level (the
+  pilot's 104k of 228k tokens came from those rounds; the level is an eval
+  arm's setting). `dun plan close` of a todo step starts it first. Off:
+  DUN_PLAN_ADVANCE=0. docs/lean.md "Auto-advance".
