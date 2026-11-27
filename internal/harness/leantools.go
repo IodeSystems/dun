@@ -103,6 +103,7 @@ func (h *Harness) rebuildLean() {
 		startJob := func(command, stdinPath string) *bgJob { return h.startJobStdin(cfg.Exec, command, stdinPath) }
 		dispatch = withExec(dispatch, cfg.Exec, report, startJob, h.spillExec, h.userWaiting, h.workEnded)
 		dispatch = h.cdNudged(dispatch, execStartDir(cfg.Exec))
+		dispatch = withLeanRecap(dispatch, h) // dun recap, applied as its bash call returns (leanrecap.go)
 	}
 	ft := h.fileTools()
 	if ft != nil {

@@ -823,7 +823,7 @@ func (h *Harness) watchRecap(tool string, size int) {
 		return
 	}
 	h.fired(cue.nudge)
-	h.AsideWith(recapAdvice(cue.detail), AsideOpts{Key: "recap"})
+	h.AsideWith(h.recapAdviceFor(cue.detail), AsideOpts{Key: "recap"})
 }
 
 // maybeNudgeRecap is the window-size fallback, for churn with no shape.
@@ -854,12 +854,29 @@ func (h *Harness) maybeNudgeRecap(active int) {
 		what += " from " + big.ToolName
 	}
 	h.fired(nudgeRecapWindow)
-	h.AsideWith(recapAdvice(what), AsideOpts{Key: "recap"})
+	h.AsideWith(h.recapAdviceFor(what), AsideOpts{Key: "recap"})
 }
 
 // recapAdvice is the one wording, so every trigger says it the same way: the
 // reason, then the call. No `from`: the span defaults to this turn, which is
 // the commonest call and the one that cannot be misquoted.
+// recapAdviceFor is recapAdvice, or in lean (no recap tool) the same advice
+// naming dun recap (leanrecap.go).
+func (h *Harness) recapAdviceFor(detail string) string {
+	if h.cfg.Lean {
+		return leanRecapAdvice(detail)
+	}
+	return recapAdvice(detail)
+}
+
+// leanRecapAdvice is recapAdvice for a lean session.
+func leanRecapAdvice(detail string) string {
+	return fmt.Sprintf("Context note — %s. If you no longer need it verbatim, remove it: "+
+		"dun recap with the summary on stdin (what happened and what is true now), keeping anything "+
+		"still needed with --keep \"<a phrase from the call>\". Nothing is lost; it moves "+
+		"to a file and leaves your context.", detail)
+}
+
 func recapAdvice(detail string) string {
 	return fmt.Sprintf("Context note — %s. If you no longer need it verbatim, remove it: "+
 		"recap({summary: \"…what happened and what is true now…\"}), keeping anything still "+

@@ -70,6 +70,15 @@ var Verbs = []Verb{
 		Args: []Arg{{Name: "step", Show: "N"}}},
 	{Name: "ask", Method: "ask", Help: "A sub-agent's question to the agent that started it. Then end your turn: the answer is your next message.",
 		Args: []Arg{{Name: "question", Show: `"<question>"`}}},
+	{Name: "recap", Method: "recap", Help: "Replace this turn's work, since the latest message to you, with a summary: what happened and what is true now, " +
+		"standing on its own. Your own context only: a parent's or a sub-agent's. Each removed call stays as a one-line stub with the path " +
+		"of its result, to read again. The summary is read from stdin when stdin is a file or a pipe, else from --summary.",
+		Flags: []Flag{
+			{Name: "summary", Param: "summary", Value: `"<what is true now>"`, Help: "the account that replaces the span (or on stdin)"},
+			{Name: "from", Param: "from", Value: `"<phrase>"`, Help: "start later: after the entry in this turn that has this exact phrase"},
+			{Name: "keep", Param: "keep", Value: `"<phrase>,…"`, Help: "results to keep word for word, by a phrase from the call", List: true},
+			{Name: "drop", Param: "drop", Value: `"<phrase>,…"`, Help: "calls to remove with no stub, named as for keep", List: true},
+		}, Stdin: "summary", StdinShow: "[< summary.md]"},
 }
 
 // Groups are the verb groups, in order.

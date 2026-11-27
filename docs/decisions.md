@@ -2525,9 +2525,11 @@ model switch or a crash dropped it with no trace.
   (the prompt sha tests). config.json's nudges never make the file
   unreadable: a bad value is kept aside and `dun nudges` names it.
 - **Lean**: a preset over the registry (`leanNudges`): asks line and plan
-  nudges off, as before. What else fires in lean is unchanged and open:
-  the recap-window and whole-read cues still fire in lean and name the
-  recap tool, which lean does not have.
+  nudges off, as before. The recap cues stay on in lean (Carl: "Recap
+  cues should be handlable by a dun recap command similar to the agent and
+  plan") and name `dun recap` there (docs/lean.md "Recap"); its fold is
+  applied as the bash call that ran it returns, so that call's result is
+  in the folded session (Carl, same day).
 - **Not knobs**: exec-clip's 20000 (quoted in two system prompts),
   the whole-read room share (quoted in the cue's words), the loop guard's
   quoted-result length (a format detail), the surfacing floors (a ranker's

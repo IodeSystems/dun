@@ -61,6 +61,10 @@ nudges.go: `asks-line`, `plan-rounds`, `plan-fails`, `plan-stall` off (they
 name tools lean does not have). Nothing else differs from the default.
 lean.go's leanConfig keeps the tool-set switch (`NoAsks`).
 
+In lean the recap cues (`recap-repeat`, `recap-large`, `recap-window`,
+`whole-read`) name `dun recap` in place of the recap tool
+(`leanRecapAdvice`, `wholeAsideLean*`); the default wording is unchanged.
+
 ## Events
 
 `dun --engine` emits `{"type":"nudge","name":"<registry name>","agent":N}`
