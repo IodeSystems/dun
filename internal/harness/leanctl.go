@@ -32,6 +32,9 @@ type leanState struct {
 	// lastText is the plan file's text as dun last wrote or kept it
 	// (leanplanfile.go); the plan itself is the session's plan store.
 	lastText string
+	// preamble is the plan file's free text before its first step
+	// (leanSetPreamble).
+	preamble string
 	// steps maps a step id to the child working it (root).
 	steps map[string]int
 	// The step-up (leaneffort.go): failed results in a row, levels up, and

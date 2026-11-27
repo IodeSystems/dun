@@ -10,6 +10,9 @@
 //   - the header comment a new file starts with (taskgraph reads only "#
 //     Plan:" outside a section): an HTML comment before the first step is
 //     left out of the parse, and Markdown writes it back;
+//   - a preamble: free Markdown between "# Plan: <goal>" and the first step,
+//     kept beside the graph (taskgraph has no place for it) and written back
+//     by MarkdownWith;
 //   - the "rules: workspace" field line, kept in Node.Meta["rules"];
 //   - the wording of problems ("step", the form expected) and of `dun plan
 //     show`.
@@ -115,15 +118,17 @@ func Problem(p taskgraph.Problem) string {
 	return b.String()
 }
 
-// strip is text without what taskgraph does not read: comments before the
-// first step (blanked, so lines keep their numbers) and the dun fields' parts
-// (taken out; a line left empty is removed, and lines maps the text's lines
-// back). extra is each step's dun fields.
-func strip(text string) (out string, lines []int, extra map[string]map[string]string, probs []taskgraph.Problem) {
+// strip is text without what taskgraph does not read: comments and the
+// preamble before the first step (blanked, so lines keep their numbers) and
+// the dun fields' parts (taken out; a line left empty is removed, and lines
+// maps the text's lines back). extra is each step's dun fields; pre is the
+// preamble: every line before the first step but comments, the first "#
+// Plan:" line and a broken step heading (taskgraph reports it).
+func strip(text string) (out string, lines []int, extra map[string]map[string]string, pre string, probs []taskgraph.Problem) {
 	in := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	extra = map[string]map[string]string{}
-	var kept []string
-	comment, section, fields, fenced := false, false, false, false
+	var kept, preamble []string
+	comment, section, fields, fenced, goal := false, false, false, false, false
 	id := ""
 	for i, l := range in {
 		no := i + 1
@@ -145,6 +150,21 @@ func strip(text string) (out string, lines []int, extra map[string]map[string]st
 			id, _, _ = strings.Cut(strings.TrimSpace(l[3:]), " ")
 			kept, lines = append(kept, l), append(lines, no)
 			continue
+		}
+		if !section {
+			switch {
+			case !goal && strings.HasPrefix(l, "# Plan:"):
+				goal = true
+			case brokenHead.MatchString(l):
+			default:
+				if t != "" {
+					preamble = append(preamble, l)
+				} else if len(preamble) > 0 {
+					preamble = append(preamble, "")
+				}
+				kept, lines = append(kept, ""), append(lines, no)
+				continue
+			}
 		}
 		if fields && t == "" {
 			fields = false
@@ -176,13 +196,19 @@ func strip(text string) (out string, lines []int, extra map[string]map[string]st
 		}
 		kept, lines = append(kept, l), append(lines, no)
 	}
-	return strings.Join(kept, "\n"), lines, extra, probs
+	return strings.Join(kept, "\n"), lines, extra, strings.TrimSpace(strings.Join(preamble, "\n")), probs
 }
 
 // Parse reads a plan file: the graph, and every problem of its form and
 // rules (taskgraph's, with the file's line numbers).
 func Parse(text string) (*taskgraph.Graph, []taskgraph.Problem) {
-	clean, lines, extra, probs := strip(text)
+	g, _, probs := ParsePreamble(text)
+	return g, probs
+}
+
+// ParsePreamble is Parse, and the text's preamble ("" none).
+func ParsePreamble(text string) (*taskgraph.Graph, string, []taskgraph.Problem) {
+	clean, lines, extra, pre, probs := strip(text)
 	g, tp := taskgraph.ParseMarkdown(clean)
 	for _, p := range tp {
 		if p.Line > 0 && p.Line <= len(lines) {
@@ -197,14 +223,20 @@ func Parse(text string) (*taskgraph.Graph, []taskgraph.Problem) {
 			}
 		}
 	}
-	return g, probs
+	return g, pre, probs
 }
 
 // Check parses text, validates it against the stored graph (nil: none) and
 // merges it into a copy of stored: the plan to keep, or every problem as one
 // error (Problems).
 func Check(stored *taskgraph.Graph, text string) (*taskgraph.Graph, error) {
-	g, probs := Parse(text)
+	g, _, err := CheckPreamble(stored, text)
+	return g, err
+}
+
+// CheckPreamble is Check, and the text's preamble.
+func CheckPreamble(stored *taskgraph.Graph, text string) (*taskgraph.Graph, string, error) {
+	g, pre, probs := ParsePreamble(text)
 	if stored != nil {
 		seen := map[string]bool{}
 		for _, p := range probs {
@@ -217,9 +249,9 @@ func Check(stored *taskgraph.Graph, text string) (*taskgraph.Graph, error) {
 		}
 	}
 	if len(probs) > 0 {
-		return nil, Problems(probs)
+		return nil, "", Problems(probs)
 	}
-	return Merge(stored, g), nil
+	return Merge(stored, g), pre, nil
 }
 
 // Merge is next with what the text does not hold kept from stored, by id:
@@ -267,7 +299,10 @@ func Merge(stored, next *taskgraph.Graph) *taskgraph.Graph {
 // Markdown is the plan file for g: the header, then taskgraph's canonical
 // text with each step's dun fields (rules, report, result) after its other
 // fields.
-func Markdown(g *taskgraph.Graph) string {
+func Markdown(g *taskgraph.Graph) string { return MarkdownWith(g, "") }
+
+// MarkdownWith is Markdown with a preamble after the "# Plan:" line.
+func MarkdownWith(g *taskgraph.Graph, preamble string) string {
 	text := g.Markdown()
 	switch {
 	case g.Goal != "":
@@ -275,6 +310,13 @@ func Markdown(g *taskgraph.Graph) string {
 		text = "# Plan:\n\n" + text
 	default:
 		text = "# Plan:\n"
+	}
+	if pre := strings.TrimSpace(preamble); pre != "" {
+		head, rest, _ := strings.Cut(text, "\n")
+		text = head + "\n\n" + pre + "\n" + rest
+		if !strings.HasPrefix(rest, "\n") && rest != "" {
+			text = head + "\n\n" + pre + "\n\n" + rest
+		}
 	}
 	lines := strings.Split(text, "\n")
 	var out []string
@@ -417,6 +459,10 @@ func Show(g *taskgraph.Graph) string {
 // heading with a box it does not know, which it reports): "## <id> [<c>]"
 // then a space or the end.
 var stepHead = regexp.MustCompile(`^## \S+ \[.\]( |$)`)
+
+// brokenHead is a line that tries to be a step heading ("## <id> [", as
+// taskgraph's brokenHeading reads it): never preamble.
+var brokenHead = regexp.MustCompile(`^## \S+ \[[^\]]*\]`)
 
 // stepWords puts taskgraph's words in the plan's.
 var stepWords = strings.NewReplacer("the node is gone", "is gone", "nodes", "steps", "a node", "a step", "node ", "step ",

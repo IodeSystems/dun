@@ -68,6 +68,10 @@ effort, owner, needs, done when, account, reason, replaces, rules (`rules:
 workspace`: a child on the step reads the workspace's rules), report (what a
 child's report on it must contain), result (where the received report is). Only `## <id>
 [<box>] <title>` starts a step; another `##` line (`## Notes`) is body.
+Free Markdown between `# Plan: <goal>` and the first step is the preamble
+(Carl, 2026-11-27): not a step and not a problem; dun keeps it in
+`.dun/plans/<session>/preamble.md` (the store has no place for it) and
+writes it back after the goal line.
 
 Validation (`internal/leanplan`), every problem at once with its line and the
 form expected (`line 9: step 3 is [x] without "account:" — add "account:

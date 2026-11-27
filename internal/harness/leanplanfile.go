@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/fsutil"
@@ -30,6 +31,28 @@ func (h *Harness) leanPlanPath() string {
 	return filepath.Join(r.Workspace(), ".dun", "plans", id+".md")
 }
 
+// leanPreamblePath keeps the plan file's preamble (free text between "#
+// Plan:" and the first step), which the store has no place for:
+// .dun/plans/<session>/preamble.md.
+func (h *Harness) leanPreamblePath() string {
+	p := h.leanPlanPath()
+	return filepath.Join(strings.TrimSuffix(p, ".md"), "preamble.md")
+}
+
+// leanSetPreamble keeps pre as the plan's preamble ("" removes it). Caller
+// holds the root's lean.mu.
+func (r *Harness) leanSetPreamble(pre string) {
+	if pre == r.lean.preamble {
+		return
+	}
+	r.lean.preamble = pre
+	if pre == "" {
+		_ = os.Remove(r.leanPreamblePath())
+		return
+	}
+	_ = writePlanFile(r.leanPreamblePath(), pre+"\n")
+}
+
 // leanStored is the stored plan, archived steps too.
 func (h *Harness) leanStored() *taskgraph.Graph {
 	g := h.leanRoot().planNow().store.full()
@@ -41,7 +64,10 @@ func (h *Harness) leanStored() *taskgraph.Graph {
 func (h *Harness) leanPlanInit() {
 	h.lean.mu.Lock()
 	defer h.lean.mu.Unlock()
-	text := leanplan.Markdown(h.leanStored())
+	if b, err := os.ReadFile(h.leanPreamblePath()); err == nil {
+		h.lean.preamble = strings.TrimSpace(string(b))
+	}
+	text := leanplan.MarkdownWith(h.leanStored(), h.lean.preamble)
 	if writePlanFile(h.leanPlanPath(), text) == nil {
 		h.lean.lastText = text
 	}
@@ -66,7 +92,7 @@ func (r *Harness) leanSave(g *taskgraph.Graph, text string) error {
 		return err
 	}
 	if text == "" {
-		text = leanplan.Markdown(g)
+		text = leanplan.MarkdownWith(g, r.lean.preamble)
 		if err := writePlanFile(r.leanPlanPath(), text); err != nil {
 			return err
 		}
@@ -117,13 +143,14 @@ func (h *Harness) leanPlanWrite(text string) error {
 	r := h.leanRoot()
 	r.lean.mu.Lock()
 	defer r.lean.mu.Unlock()
-	g, err := leanplan.Check(r.leanStored(), text)
+	g, pre, err := leanplan.CheckPreamble(r.leanStored(), text)
 	if err != nil {
 		return err
 	}
 	if err := writePlanFile(r.leanPlanPath(), text); err != nil {
 		return err
 	}
+	r.leanSetPreamble(pre)
 	return r.leanSave(g, text)
 }
 
@@ -144,8 +171,9 @@ func (h *Harness) leanPlanCheck() string {
 	}
 	stored := r.leanStored()
 	if err == nil {
-		g, cerr := leanplan.Check(stored, string(b))
+		g, pre, cerr := leanplan.CheckPreamble(stored, string(b))
 		if cerr == nil {
+			r.leanSetPreamble(pre)
 			if cerr = r.leanSave(g, string(b)); cerr == nil {
 				return ""
 			}
@@ -154,7 +182,7 @@ func (h *Harness) leanPlanCheck() string {
 	} else {
 		err = fmt.Errorf("the file was removed")
 	}
-	text := leanplan.Markdown(stored)
+	text := leanplan.MarkdownWith(stored, r.lean.preamble)
 	if werr := writePlanFile(p, text); werr != nil {
 		return "[plan] " + p + " is not valid and could not be put back: " + werr.Error()
 	}

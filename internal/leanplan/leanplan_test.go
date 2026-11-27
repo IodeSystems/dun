@@ -177,3 +177,34 @@ func TestOps(t *testing.T) {
 		t.Errorf("section: %q", s)
 	}
 }
+
+// Free text between "# Plan:" and the first step is the preamble: not a
+// problem, kept, and written back after the goal.
+func TestPreamble(t *testing.T) {
+	text := Header + "# Plan: fix it\n\nThe bug: a race in the cache.\n\nRepro: go test -race ./cache\n\n## 1 [ ] repro\ndone when: the race shows\n"
+	g, pre, err := CheckPreamble(nil, text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pre != "The bug: a race in the cache.\n\nRepro: go test -race ./cache" {
+		t.Errorf("preamble %q", pre)
+	}
+	if len(g.Nodes) != 1 || g.Goal != "fix it" {
+		t.Errorf("graph %+v", g)
+	}
+	md := MarkdownWith(g, pre)
+	if !strings.Contains(md, "# Plan: fix it\n\nThe bug: a race in the cache.\n\nRepro: go test -race ./cache\n\n## 1 [ ] repro\n") {
+		t.Errorf("written back:\n%s", md)
+	}
+	if g2, pre2, err := CheckPreamble(g, md); err != nil || pre2 != pre || len(g2.Nodes) != 1 {
+		t.Errorf("round trip: %v %q", err, pre2)
+	}
+	// No steps yet: the preamble after the goal.
+	if md := MarkdownWith(&taskgraph.Graph{Goal: "g"}, "notes"); !strings.HasSuffix(md, "# Plan: g\n\nnotes\n") {
+		t.Errorf("no steps:\n%s", md)
+	}
+	// A broken step heading is still a problem, not preamble.
+	if _, _, err := CheckPreamble(nil, "# Plan: x\n\n## 1 [?] bad\ndone when: y\n"); err == nil || !strings.Contains(err.Error(), "box not known") {
+		t.Errorf("broken heading: %v", err)
+	}
+}
