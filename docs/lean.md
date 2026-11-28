@@ -190,6 +190,7 @@ dunctl plan needs N --set 1,3|none      (replace step N's needs)
 dunctl plan import [<file>] [--replace] | result [--path <file>] | reopen N --reason "…"
 dunctl agent run --step N | tell N "<msg>" | stop N | ls
 dunctl bash ls | kill N [--signal TERM] | monitor N [--every 60s] [--every-bytes N] [--mute on|off]
+dunctl skill ls | show <name>   (the skills the session can use: ~/.claude/skills, ~/.dun/skills, MCP, project; /skill off hides one)
 dunctl ask "<question>"          (a child to its parent)
 dunctl recap [--summary "…"] [--from "<phrase>"] [--keep a,b] [--drop c] [< summary.md]
 ```
@@ -207,6 +208,13 @@ one table (`internal/ctl/cli.go`): each method's params are a JSON Schema
 front end (mcpx) can serve the same table as tools. A body comes from stdin when stdin is a file or a
 pipe. The session: `--session` > `DUN_SESSION` > `DUN_SESSION_ID`. Exit 0
 done, 1 refused or failed (the reason on stderr), 2 a usage error.
+
+### Skills
+
+Lean has no skill tool. `dunctl skill ls` prints `name: description` per skill that is on and
+not user-only; `dunctl skill show <name>` prints the skill's text and the paths of its other files.
+Same sources, `/skill` switches and loader as the skill tool (`skills.go`). The system prompt
+names the two commands in one line.
 
 ### Recap
 

@@ -190,6 +190,9 @@ var Verbs = []Verb{
 			{Name: "every_bytes", Type: "string", Desc: "a report each N more bytes written; 0 off", Show: "N"},
 			{Name: "mute", Type: "string", Desc: "on: no reports and no end notice; it keeps running", Enum: []string{"on", "off"}, Show: "on|off"},
 		}},
+	{Group: "skill", Name: "ls", Method: "skill.ls", Help: "List the skills you can use: name and one-line description. Skills the user switched off are not listed."},
+	{Group: "skill", Name: "show", Method: "skill.show", Help: "Print a skill's instructions and the paths of its other files. Follow what it says.",
+		Params: Schema{{Name: "name", Type: "string", Desc: "the skill's name", Required: true, Pos: true, Show: "<name>"}}},
 	{Name: "ask", Method: "ask", Help: "A sub-agent's question to the agent that started it. Then end your turn: the answer is your next message.",
 		Params: Schema{{Name: "question", Type: "string", Desc: "the question", Required: true, Pos: true, Show: `"<question>"`}}},
 	{Name: "recap", Method: "recap", Help: "Replace this turn's work, since the latest message to you, with a summary: what happened and what is true now, " +
@@ -204,7 +207,7 @@ var Verbs = []Verb{
 }
 
 // Groups are the verb groups, in order.
-var Groups = []string{"plan", "agent", "bash"}
+var Groups = []string{"plan", "agent", "bash", "skill"}
 
 func (v Verb) full() string {
 	if v.Group == "" {
@@ -269,7 +272,7 @@ func GroupHelp(group string) string {
 // its help.
 func Help() string {
 	var b strings.Builder
-	b.WriteString(Cmd + ": this dun session's plan, sub-agents, background jobs, ask, recap and MCP servers.\n")
+	b.WriteString(Cmd + ": this dun session's plan, sub-agents, background jobs, skills, ask, recap and MCP servers.\n")
 	for _, v := range Verbs {
 		first, _, _ := strings.Cut(v.Help, ". ")
 		b.WriteString(v.Usage() + "\n  " + strings.TrimSuffix(first, ".") + ".\n")

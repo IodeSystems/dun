@@ -439,8 +439,9 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 		ch.self.notify(fmt.Sprintf("step %s: child %d asks: %s\nAnswer it: dunctl agent tell %s \"…\"", ch.cfg.LeanStep, ch.self.num, q, ch.cfg.LeanStep))
 		return text("Asked. End your turn now: the answer arrives as your next message."), nil
 	})
-	h.leanLsHandlers(srv)  // agent.ls, bash.* (leanls.go)
-	h.leanMCPHandlers(srv) // mcp.* (leanmcp.go, docs/mcpx-protocol.md)
+	h.leanLsHandlers(srv)    // agent.ls, bash.* (leanls.go)
+	h.leanSkillHandlers(srv) // skill.ls, skill.show (leanskill.go)
+	h.leanMCPHandlers(srv)   // mcp.* (leanmcp.go, docs/mcpx-protocol.md)
 }
 
 // leanReadyLine is " Ready: 3, 4." after a change, "" for none.
