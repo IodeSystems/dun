@@ -30,10 +30,20 @@ func TestMain(m *testing.M) {
 		fakeBinMain(persona) // a fake server or CLI (fakebin_test.go), not a test run
 		return
 	}
-	home, err := os.MkdirTemp("", "dun-test-home-")
+	// A temp dir of this process alone: the isolation tmp and the control
+	// socket are <TMPDIR>/dun-<session id>/, and test session ids repeat
+	// ("s"), so concurrent runs in other worktrees would take over each
+	// other's sockets. /tmp when TMPDIR would push the socket path past the
+	// 104-byte unix limit.
+	base := os.TempDir()
+	if len(base) > 40 {
+		base = "/tmp"
+	}
+	home, err := os.MkdirTemp(base, "dun-th-")
 	if err != nil {
 		panic(err)
 	}
+	os.Setenv("TMPDIR", home)
 	os.Setenv("DUN_HOME", home)
 	userHomeDir = func() (string, error) { return home, nil } // and ~/.claude/skills
 	isolateTools(home)
