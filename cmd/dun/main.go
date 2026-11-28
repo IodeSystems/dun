@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -282,6 +283,8 @@ func main() {
 	noTools := flag.Bool("no-tools", false, "a plain chat: the model gets no tools at all, and no tool server starts")
 	leanFlag := flag.Bool("lean", false, "alias of --profile default (--lean=false: --profile legacy). Also DUN_LEAN=1")
 	profileFlag := flag.String("profile", "", "the session's profile: default (lean mode: the tools are bash, read and write; the plan is a file and dunctl plan|agent|bash|ask|recap run through bash, docs/lean.md) or legacy (the old mode, = DUN_LEAN=0, to be removed). Also DUN_PROFILE. Fixed for a session")
+	planFlag := flag.String("plan", "", "start the session with this plan `file` (docs/plan-format.md): it is checked, every problem reported with its line, and becomes the session's plan; its result is written beside it (<name>.result.json, or DUN_PLAN_RESULT) when the session ends. Lean mode; with -p and no task, the task is to carry it out")
+	conductFlag := flag.Bool("conduct", false, "conductor mode (lean): every ready step goes to a sub-agent, the main session joins their reports and closes or reopens each step. Also DUN_CONDUCT=1; DUN_CONDUCT_MAX (1), DUN_SUB_CONTEXT (step|step+notes|step+notes+files)")
 	var media mediaFlag
 	flag.Var(&media, "media", "attach the image `file` (png, jpeg, gif, webp) to the task's first message; repeat for more: dun --media shot.png -p \"what is wrong here\"")
 	// `dun completion [shell]` and its `dun __complete sessions`: after the
@@ -334,7 +337,16 @@ func main() {
 	if stderrIsTTY() {
 		cl.notice = os.Stderr
 	}
-	firstTask, answerMode, err := headlessTask(flag.Args(), *headless, prog, cl)
+	taskArgs := flag.Args()
+	if *planFlag != "" && *headless && len(taskArgs) == 0 {
+		taskArgs = []string{planTask} // -p --plan f: the task is the plan
+	}
+	if *planFlag != "" {
+		if abs, err := filepath.Abs(*planFlag); err == nil {
+			*planFlag = abs
+		}
+	}
+	firstTask, answerMode, err := headlessTask(taskArgs, *headless, prog, cl)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "dun:", err)
 		os.Exit(2)
@@ -541,7 +553,8 @@ func main() {
 	// one mode you had to ask for. `dun -p "task"` runs headless: that is the
 	// scripting path and scripts must not suddenly open a UI.
 	if *tuiFlag || (firstTask == "" && !*prog) {
-		if err := tui.RunTUI(tui.TuiOpts{Workspace: absWS, Model: *model, Url: *url, Key: effKey, Docker: resolveDockerImage(*docker), DockerNetwork: *dockerNetwork, Worktree: *worktree, Cont: *cont, Resume: *resume, DisableExit: *disableExit, Pick: *pick, Suggest: !*noSuggest, Rag: ragFlag.String(), Lsp: lspFlag.String(), Rephrase: *rephrase, Fresh: *fresh, NoDir: *noDir, NoTools: *noTools, Profile: tuiProfile(*leanFlag, *profileFlag), ItermTabs: *itermTabs, Flags: modelFlags}); err != nil {
+		if err := tui.RunTUI(tui.TuiOpts{Workspace: absWS, Model: *model, Url: *url, Key: effKey, Docker: resolveDockerImage(*docker), DockerNetwork: *dockerNetwork, Worktree: *worktree, Cont: *cont, Resume: *resume, DisableExit: *disableExit, Pick: *pick, Suggest: !*noSuggest, Rag: ragFlag.String(), Lsp: lspFlag.String(), Rephrase: *rephrase, Fresh: *fresh || *planFlag != "", NoDir: *noDir, NoTools: *noTools, Profile: tuiProfile(*leanFlag, *profileFlag), ItermTabs: *itermTabs, Flags: modelFlags,
+			Plan: *planFlag, Conduct: *conductFlag}); err != nil {
 			fatal(err)
 		}
 		return
@@ -865,6 +878,26 @@ func main() {
 	cfg.NoWorkspaceRules = os.Getenv("DUN_WORKSPACE_RULES") == "0"
 	// Lean's plan auto-advance: on, DUN_PLAN_ADVANCE=0 off (docs/lean.md).
 	cfg.NoPlanAdvance = harness.PlanAdvanceOff(os.Getenv("DUN_PLAN_ADVANCE"))
+	// Conductor mode and the step sub-agents' context (dun/leanconduct.go):
+	// checked here, so a refused setting stops the run before a session.
+	cfg.Conduct = *conductFlag
+	if v := os.Getenv("DUN_CONDUCT_MAX"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			cfg.ConductMax = n
+		} else {
+			fatal(fmt.Errorf("DUN_CONDUCT_MAX %q: a whole number of at least 1", v))
+		}
+	}
+	if iso, err := harness.ConductSettings(cfg.ConductMax, os.Getenv("DUN_CONDUCT_ISOLATION")); err != nil {
+		fatal(err)
+	} else {
+		cfg.ConductIso = iso
+	}
+	if sc, err := harness.ParseSubContext(os.Getenv("DUN_SUB_CONTEXT")); err != nil {
+		fatal(err)
+	} else {
+		cfg.SubContext = sc
+	}
 	cfg.Lean = lean
 	// The answer-formatting prompt (bubbleteandmd's directive forms) is in
 	// every session shown to a person. DUN_FORMAT_PROMPT=0: not. A headless
@@ -973,6 +1006,7 @@ func main() {
 		cfg.OnPlanAdvance = func(n harness.PlanAdvanceNote) {
 			em.emit(&proto.PlanAdvance{Step: n.Step, Recommend: n.Recommend, Text: n.Text})
 		}
+		cfg.OnPlanStep = func(n harness.PlanStepNote) { em.emit(planStepEvent(n)) }
 		cfg.OnPlanNote = func(msg string) {
 			if h, _ := started.Load().(*harness.Harness); h != nil {
 				ev := planEvent(h, "")
@@ -1209,6 +1243,17 @@ func main() {
 		fatal(err)
 	}
 	defer h.Close()
+
+	// --plan: the session's plan, before the first turn (leanimport.go).
+	if *planFlag != "" {
+		if err := importStartPlan(h, *planFlag); err != nil {
+			if em != nil {
+				em.emit(&proto.Error{Error: err.Error(), Fatal: true})
+			}
+			h.Close()
+			fatal(err)
+		}
+	}
 
 	// The session's totals so far, from the engines before this one: before
 	// the first request, so the first usage and request events carry them

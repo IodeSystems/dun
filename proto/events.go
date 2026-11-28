@@ -66,6 +66,7 @@ func init() {
 	event[Plan]("plan")
 	event[Effort]("effort")
 	event[PlanAdvance]("plan_advance")
+	event[PlanStep]("plan_step")
 	event[Journal]("journal")
 	event[Until]("until")
 	// The protocol's own.
@@ -1349,6 +1350,41 @@ type PlanAdvance struct {
 	Step      string `json:"step"`
 	Recommend string `json:"recommend"`
 	Text      string `json:"text,omitempty"`
+}
+
+// PlanStep: a lean plan step's sub-agent work moved (docs/plan-format.md
+// "Events"). Kind: dispatch (a child started on it), done (the child's run
+// ended), join (dun's join of that run: merge, conformance, deviations),
+// reopen (sent back to a sub-agent), block (reopened too often), finish
+// (every step closed). The rest are set where they apply.
+type PlanStep struct {
+	Kind    string `json:"kind"`
+	Step    string `json:"step,omitempty"`
+	Child   int    `json:"child,omitempty"`
+	Attempt int    `json:"attempt,omitempty"`
+	// Context is the sub-agent's context mode (DUN_SUB_CONTEXT), Isolation
+	// its isolation (shared, worktree, copy).
+	Context   string `json:"context,omitempty"`
+	Isolation string `json:"isolation,omitempty"`
+	Conduct   bool   `json:"conduct,omitempty"`
+	// done: the child's run, cumulative over its life.
+	TokensIn     int `json:"tokens_in,omitempty"`
+	TokensCached int `json:"tokens_cached,omitempty"`
+	TokensOut    int `json:"tokens_out,omitempty"`
+	Rounds       int `json:"rounds,omitempty"`
+	Reads        int `json:"reads,omitempty"`
+	Rereads      int `json:"rereads,omitempty"`
+	// join: the check (done when's command), its exit and output's tail;
+	// OK is the conformance verdict and Problems why not.
+	Command      string   `json:"command,omitempty"`
+	Exit         *int     `json:"exit,omitempty"`
+	Output       string   `json:"output,omitempty"`
+	OK           *bool    `json:"ok,omitempty"`
+	Problems     []string `json:"problems,omitempty"`
+	FilesChanged []string `json:"files_changed,omitempty"`
+	Deviations   []string `json:"deviations,omitempty"`
+	// reopen, block: why.
+	Reason string `json:"reason,omitempty"`
 }
 
 type Plan struct {

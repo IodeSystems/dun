@@ -100,6 +100,7 @@ On: the default. Fixed: a notice, always on, no knobs.
 | `cd-nudge` | on | Each exec starts in the project dir; cd'ing into it is not needed | an exec command that cd's into the dir it starts in, up to max lines a session | `max` 3 lines | execcd.go |
 | `effort-step-up` | on | (silent) the request's effort one level up; no text is sent | lean mode: after failed tool results in a row, until the step changes | `after` 2 results, `notify` 0 bool | leaneffort.go |
 | `plan-advance` | off | [plan] step N is now yours: <title> · effort; a hand-off recommendation for a low or medium step | lean mode: a plan change leaves the parent with no [>] step and one is ready | - (`DUN_PLAN_ADVANCE=0` off) | leanadvance.go |
+| `conduct` | off | [conduct] a step's report with dun's join of it (check, files, deviations) and how to close or reopen; every step closed: verify the goal | lean mode, --conduct or DUN_CONDUCT=1: every ready step goes to a sub-agent; a child's run ends | `max` 1 agents (`DUN_CONDUCT_MAX`) (`DUN_CONDUCT=1` on) | leanconduct.go |
 | `memory-trigger` | off | (no model text) runs the memory fork; the person sees a line | a turn's words call for memory | - | memtrigger.go |
 | `overflow-hint` | fixed | your last response was cut off: the request ran out of context | a response cut for length; the retry carries it | - | overflow.go |
 | `exec-clip` | fixed | a result over 20000 chars is clipped to its ends, the gap names the saved file (quoted in the system prompt) | any tool result over execInlineMax | - | exec.go |

@@ -13,7 +13,9 @@
 //   - a preamble: free Markdown between "# Plan: <goal>" and the first step,
 //     kept beside the graph (taskgraph has no place for it) and written back
 //     by MarkdownWith;
-//   - the "rules: workspace" field line, kept in Node.Meta["rules"];
+//   - the "rules: workspace" field line, kept in Node.Meta["rules"], and the
+//     step contract's lines (risks, files, provides: docs/plan-format.md),
+//     kept in Node.Meta under their names;
 //   - the wording of problems ("step", the form expected) and of `dunctl plan
 //     show`.
 package leanplan
@@ -42,7 +44,7 @@ Steps are dropped, never deleted. -->
 `
 
 // Form is the form a plan's problems point to.
-const Form = `The form: "## <id> [<box>] <title>", then field lines (effort, needs, done when, account, reason, replaces, rules), a blank line, the body.`
+const Form = `The form: "## <id> [<box>] <title>", then field lines (effort, needs, done when, account, reason, replaces, rules, risks, files, provides), a blank line, the body.`
 
 // Box is a status's box character.
 func Box(s taskgraph.Status) string {
@@ -64,8 +66,19 @@ func Box(s taskgraph.Status) string {
 // result are taskgraph's Node.Report and Node.Result.
 const MetaRules = "rules"
 
+// The step contract (docs/plan-format.md), this layer's too, each one line
+// kept in Node.Meta under its name: risks (what could go wrong), files (the
+// paths and globs the step may touch, a comma list) and provides (what
+// other steps rely on it for, a comma list; an item that is a path is
+// checked to exist when a child's report is joined).
+const (
+	MetaRisks    = "risks"
+	MetaFiles    = "files"
+	MetaProvides = "provides"
+)
+
 // dunFields are the fields this layer reads and writes beside taskgraph's.
-var dunFields = []string{MetaRules}
+var dunFields = []string{MetaRules, MetaRisks, MetaFiles, MetaProvides}
 
 func meta(n *taskgraph.Node, k string) string {
 	if n == nil || n.Meta == nil {
@@ -91,6 +104,42 @@ func SetMeta(n *taskgraph.Node, k, v string) {
 
 // Rules is the node's rules field ("workspace" or "").
 func Rules(n *taskgraph.Node) string { return meta(n, MetaRules) }
+
+// Risks is the node's risks field ("" none).
+func Risks(n *taskgraph.Node) string { return meta(n, MetaRisks) }
+
+// Files is the node's files field: the scope it may touch (nil: none given).
+func Files(n *taskgraph.Node) []string { return List(meta(n, MetaFiles)) }
+
+// Provides is the node's provides field (nil: none given).
+func Provides(n *taskgraph.Node) []string { return List(meta(n, MetaProvides)) }
+
+// List is a field's comma list, each item trimmed, empty ones left out.
+func List(v string) []string {
+	var out []string
+	for _, x := range strings.Split(v, ",") {
+		if x = strings.TrimSpace(x); x != "" {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// CheckCommand is the command a done when names: its first `backticked`
+// span (docs/plan-format.md, "done when"); "" when it names none. Only a
+// command dun can run is a check dun runs itself; prose stays the
+// checker's to judge.
+func CheckCommand(doneWhen string) string {
+	_, rest, ok := strings.Cut(doneWhen, "`")
+	if !ok {
+		return ""
+	}
+	cmd, _, ok := strings.Cut(rest, "`")
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(cmd)
+}
 
 // Problems is a plan's problems as one error, in the plan's words.
 type Problems []taskgraph.Problem

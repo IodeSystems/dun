@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/leanplan"
@@ -54,6 +55,19 @@ type leanState struct {
 	// lastStuck is the last stuck-steps notice (leanStuckText), said once
 	// per change.
 	lastStuck string
+	// The steps' records (leanconduct.go, root): each step's runs, reopens
+	// and join; the root's last usage (its rounds count toward its own
+	// step); joins in flight; whether every step closed was said.
+	stats     map[string]*stepStat
+	rootUsage agent.TokenUsage
+	joining   int
+	finished  bool
+	tickAgain bool
+	conductMu sync.Mutex
+	// importPath is the file the plan was imported from (leanimport.go);
+	// endWritten: the session's end wrote the result file.
+	importPath string
+	endWritten bool
 }
 
 // leanRoot is the harness that owns the socket and the plan.
@@ -191,6 +205,9 @@ type planParams struct {
 	Message  string   `json:"message"`
 	Question string   `json:"question"`
 	Set      []string `json:"set"`
+	Text     string   `json:"text"`
+	Path     string   `json:"path"`
+	Replace  bool     `json:"replace"`
 }
 
 // parentOnly refuses a child's token on a parent's operation.
@@ -244,6 +261,12 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 	status := func(to taskgraph.Status, why func(planParams) string, done string) ctl.Handler {
 		return plan(func(h *Harness, p planParams) (string, error) {
 			// Starting the parent's own [>] step (one dun gave it) is taking it.
+			// Under conduct the main session does not work steps: a blocked
+			// one is its to decide, and that one it may start.
+			if n := h.leanPlanNow().Get(p.ID); to == taskgraph.Doing && n != nil && n.Status == taskgraph.Todo && h.leanConductOn() {
+				return "", fmt.Errorf("conductor mode: dun gives ready steps to sub-agents and the main session does not work them; "+
+					"a step is yours to start only when it is blocked (dunctl agent run --step %s gives it to a sub-agent now)", p.ID)
+			}
 			if n := h.leanPlanNow().Get(p.ID); to == taskgraph.Doing && n != nil && n.Status == taskgraph.Doing &&
 				!childOwned(n) && !h.leanStepHasChild(p.ID) {
 				h.leanStartByModel(p.ID)
@@ -307,6 +330,19 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 			return "", fmt.Errorf("no step %s", p.ID)
 		}
 		return leanplan.Section(pl, p.ID), nil
+	}))
+	srv.Handle("plan.import", plan(func(h *Harness, p planParams) (string, error) {
+		return h.LeanPlanImport(p.Text, p.Path, p.Replace)
+	}))
+	srv.Handle("plan.result", plan(func(h *Harness, p planParams) (string, error) {
+		path, err := h.LeanWriteResult("command", p.Path)
+		if err != nil {
+			return "", err
+		}
+		return "Wrote " + path + ".", nil
+	}))
+	srv.Handle("plan.reopen", plan(func(h *Harness, p planParams) (string, error) {
+		return h.leanReopen(p.ID, p.Reason)
 	}))
 	srv.Handle("agent.run", plan(func(h *Harness, p planParams) (string, error) {
 		out, err := h.leanAgentRun(p.Step)

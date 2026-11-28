@@ -129,6 +129,11 @@ const (
 		"Output is capped per reply: write a large file as a skeleton first, then fill it with {old, new} writes.\n" +
 		"Finish the whole task; install what is missing. Back up given data before changing it. Before finishing, " +
 		"run the task's checks against each requirement; keep working until they pass, or say which one cannot be met and why."
+	// leanSystemConduct is the root's line under conduct (leanconduct.go).
+	leanSystemConduct = "\nConductor mode: dun gives every ready step to a sub-agent; you do not work steps. Each report arrives with " +
+		"dun's join of it (the check of done when, the files changed, deviations): close the step (`dunctl plan close N --account \"…\"`) " +
+		"or send it back (`dunctl plan reopen N --reason \"…\"`). While sub-agents work, end your turn: their reports wake you. " +
+		"When every step is closed, verify the goal."
 	leanSystemChild = "You are a dun sub-agent: you work one step of another agent's plan. Be terse in thinking and in " +
 		"messages: no restating, no filler. Do only that step. End your turn with your report against its done when: " +
 		"what you did and how you checked it. To ask your parent, run `dunctl ask \"<question>\"` and end your turn."
@@ -146,6 +151,9 @@ func (h *Harness) leanSystem() string {
 		sys = leanSystemHead + leanFlowAlone + leanSystemTail
 	default:
 		sys = leanSystemHead + leanFlowAsk + leanSystemTail
+	}
+	if h.leanConductOn() {
+		sys += leanSystemConduct
 	}
 	if h.cfg.Exec != nil {
 		sys += execDirRule("bash", h.cfg.Exec)

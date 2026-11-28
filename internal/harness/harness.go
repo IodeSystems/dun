@@ -173,6 +173,9 @@ type Config struct {
 	// step. Lean only.
 	OnEffort      func(EffortNote)
 	OnPlanAdvance func(PlanAdvanceNote)
+	// OnPlanStep says a step's sub-agent work moved: a dispatch, a child
+	// done, a join, a reopen, a block (leanconduct.go). Lean only.
+	OnPlanStep func(PlanStepNote)
 	// OnUntil says the stop conditions or their run changed (until.go): a
 	// client reads them again with Until().
 	OnUntil func()
@@ -378,6 +381,17 @@ type Config struct {
 	// NoPlanAdvance turns lean's plan auto-advance off (DUN_PLAN_ADVANCE=0,
 	// leanadvance.go): the model starts every step itself.
 	NoPlanAdvance bool
+	// Conduct is --conduct (leanconduct.go): every ready step goes to a
+	// sub-agent and the main session only joins their work. DUN_CONDUCT=1
+	// turns it on too (the conduct entry of the nudge registry). ConductMax
+	// is --conduct's concurrency (0: DUN_CONDUCT_MAX, else 1); ConductIso the
+	// isolation every dispatch takes ("": shared).
+	Conduct    bool
+	ConductMax int
+	ConductIso string
+	// SubContext is what a step's sub-agent is given beside its step
+	// (DUN_SUB_CONTEXT; "": step+notes; leanconduct.go).
+	SubContext string
 	// Worker (--worker): a session an MCP client started with dun_start. Its
 	// replies go to that client's model: no answer formatting, no thinking
 	// headings, and no dun_list, dun_msg or loop_ctl. ask_user stays: dun_answer
@@ -1301,6 +1315,7 @@ func (h *Harness) Close() {
 	h.settleClose()
 	h.netWaitClose()
 	h.asksSessionEnd() // the asks still open get their entry (asks.go)
+	h.leanEnd()        // lean: the plan's result file (leanimport.go)
 	h.closeAgents()
 	h.leanClose() // the control socket (leanctl.go)
 	// A sync of folded history in flight gets a moment, so a one-shot run

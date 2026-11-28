@@ -1,7 +1,6 @@
 package harness
 
 import (
-	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -26,58 +25,10 @@ type leanSpawn struct {
 
 type leanSpawnKey struct{}
 
-// leanAgentRun starts a child on step id.
+// leanAgentRun starts a child on step id: a first attempt, in the
+// conduct isolation (leanAgentRunWith, leanconduct.go).
 func (h *Harness) leanAgentRun(id string) (string, error) {
-	if h.parent != nil {
-		return "", fmt.Errorf("a sub-agent does not start agents")
-	}
-	pl := h.leanPlanNow()
-	s := pl.Get(id)
-	if s == nil {
-		return "", fmt.Errorf("no step %s: dunctl plan show lists them", id)
-	}
-	switch s.Status {
-	case taskgraph.Done, taskgraph.Dropped:
-		return "", fmt.Errorf("step %s is [%s]: nothing to work", id, leanplan.Box(s.Status))
-	}
-	h.lean.mu.Lock()
-	if num, ok := h.lean.steps[id]; ok {
-		if sa := h.agentByID(num); sa != nil && !sa.isDismissed() {
-			h.lean.mu.Unlock()
-			return "", fmt.Errorf("step %s already has child %d; dunctl agent tell %s \"…\" or dunctl agent stop %s", id, num, id, id)
-		}
-	}
-	h.lean.mu.Unlock()
-	if s.Status != taskgraph.Doing {
-		if err := h.leanPlanEdit(func(p *taskgraph.Graph) error { return leanplan.SetStatus(p, id, taskgraph.Doing, "") }); err != nil {
-			return "", err
-		}
-		pl = h.leanPlanNow() // the brief shows it [>]
-	}
-	ctx := context.WithValue(context.Background(), leanSpawnKey{}, leanSpawn{step: id, rules: leanplan.Rules(s) == "workspace"})
-	sa, err := h.spawnAgentFor(ctx, leanBrief(pl, id), "", "", "", s.Effort, "", "", "")
-	if err != nil {
-		return "", err
-	}
-	// The step shows who works it: "owner: child N" (agentkit v0.44.1).
-	_ = h.leanPlanEdit(func(p *taskgraph.Graph) error {
-		if n := p.Get(id); n != nil {
-			n.Owner = leanChildOwner(sa.num)
-		}
-		return nil
-	})
-	h.lean.mu.Lock()
-	if h.lean.steps == nil {
-		h.lean.steps = map[string]int{}
-	}
-	h.lean.steps[id] = sa.num
-	h.lean.mu.Unlock()
-	eff := ""
-	if sa.effective != "" {
-		eff = " at effort " + sa.effective
-	}
-	return fmt.Sprintf("Started child %d on step %s%s. Its report arrives as a notice; then check it and close the step "+
-		"(dunctl plan close %s --account \"…\"). Meanwhile do other work, or end your turn: its report wakes you.", sa.num, id, eff, id), nil
+	return h.leanAgentRunWith(id, stepDispatch{})
 }
 
 // leanAgentOn is the child working step id.
@@ -102,7 +53,9 @@ func (h *Harness) LeanChildrenRunning() int {
 	if !h.cfg.Lean {
 		return 0
 	}
-	n := 0
+	h.lean.mu.Lock()
+	n := h.lean.joining // a join in flight ends in a notice (leanconduct.go)
+	h.lean.mu.Unlock()
 	for _, sa := range h.agentList() {
 		if st, _, _, _ := sa.snapshot(); st == agentRunning && sa.leanStep != "" {
 			n++
@@ -150,6 +103,8 @@ func leanBrief(pl *taskgraph.Graph, id string) string {
 	fmt.Fprintf(&b, "Work step %s of your parent's plan:\n\n%s\n", id, strings.TrimSpace(leanplan.Section(pl, id)))
 	b.WriteString("\nWhen it is done, end your turn with your report: your final message is saved as the step's report. " +
 		"Your parent checks it and closes the step. If you cannot go on without an answer, run dunctl ask \"<question>\" and end your turn.")
+	b.WriteString("\nEnd the report with this block, filled in (an empty list for none; a deviation is what differs from the step: " +
+		"a file changed outside its files:, an interface changed, done when changed or not met):\n" + leanStructuredBlock)
 	report := pl.Get(id).Report
 	if report == "" {
 		report = leanDefaultReport
@@ -157,6 +112,9 @@ func leanBrief(pl *taskgraph.Graph, id string) string {
 	b.WriteString("\nReport back: " + report)
 	return b.String()
 }
+
+// leanStructuredBlock is the structured part of a report (parseStructured).
+const leanStructuredBlock = "```json\n{\"files_changed\": [\"<path>\"], \"deviations\": [\"<what differs from the step>\"]}\n```"
 
 // leanDefaultReport is what a report contains when the step names nothing.
 const leanDefaultReport = "what you changed (files), how you checked done when (the command and its result), what is left or uncertain"
@@ -214,6 +172,19 @@ func shortReport(r string) string {
 
 // leanReport is what the parent reads when a lean child goes idle.
 func (s *subAgent) leanReport(step string) string {
+	return s.leanReportBody(step) + leanReportTail(step)
+}
+
+// leanReportTail is how to close the step after a report (conduct says it
+// after the join instead).
+func leanReportTail(step string) string {
+	return "\nCheck it against done when, then close the step: dunctl plan close " + step + " --account \"…\" " +
+		"(or dunctl agent tell " + step + " \"…\" for more; dunctl agent stop " + step + " ends the child)."
+}
+
+// leanReportBody is the report's notice: its short form, the saved
+// report's path and the step's done when.
+func (s *subAgent) leanReportBody(step string) string {
 	state, _, final, since := s.snapshot()
 	var b strings.Builder
 	what := "done"
@@ -243,8 +214,6 @@ func (s *subAgent) leanReport(step string) string {
 			b.WriteString("\ndone when: " + st.DoneWhen)
 		}
 	}
-	b.WriteString("\nCheck it against done when, then close the step: dunctl plan close " + step + " --account \"…\" " +
-		"(or dunctl agent tell " + step + " \"…\" for more; dunctl agent stop " + step + " ends the child).")
 	return b.String()
 }
 

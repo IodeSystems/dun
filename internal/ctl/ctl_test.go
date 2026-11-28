@@ -163,10 +163,10 @@ func TestVerbSchemas(t *testing.T) {
 			if !ok || got.Type != p.Type || got.Description == "" || (p.Type == "array") != (got.Items != nil) {
 				t.Errorf("%s.%s: %s", v.Method, p.Name, b)
 			}
-			if p.Type != "string" && p.Type != "array" {
+			if p.Type != "string" && p.Type != "array" && p.Type != "boolean" {
 				t.Errorf("%s.%s: type %q", v.Method, p.Name, p.Type)
 			}
-			if f := p.flag(); f != "" && !strings.Contains(v.HelpText(), "--"+f+" ") {
+			if f := p.flag(); f != "" && !strings.Contains(v.HelpText(), "  --"+f+" ") {
 				t.Errorf("%s: --%s not in its help", v.Method, f)
 			}
 		}
@@ -230,5 +230,48 @@ func TestParse_GuessedSpellings(t *testing.T) {
 	}
 	if _, _, _, _, err = Parse([]string{"plan", "add", "--effort", "low", "--done-when", "x"}); err == nil || !strings.Contains(err.Error(), "missing") {
 		t.Errorf("no title: %v", err)
+	}
+}
+
+// plan import: the file is positional, --replace takes no value.
+func TestParse_PlanImport(t *testing.T) {
+	v, p, _, _, err := Parse([]string{"plan", "import", "seed.md", "--replace"})
+	if err != nil || v.Method != "plan.import" || p["path"] != "seed.md" || p["replace"] != true {
+		t.Fatalf("%v %v %v", v.Method, p, err)
+	}
+	if _, p, _, _, err := Parse([]string{"plan", "import", "--replace=false", "x.md"}); err != nil || p["replace"] != false || p["path"] != "x.md" {
+		t.Errorf("--replace=false: %v %v", p, err)
+	}
+	if _, p, _, _, err := Parse([]string{"plan", "reopen", "2", "--reason", "fails"}); err != nil || p["id"] != "2" || p["reason"] != "fails" {
+		t.Errorf("reopen: %v %v", p, err)
+	}
+	if !strings.Contains(Help(), "dunctl plan import [<file>] [--replace]") {
+		t.Errorf("help:\n%s", Help())
+	}
+}
+
+// dunctl plan import <file>: the file is read on the caller's side and sent
+// as text, with its absolute path.
+func TestRun_PlanImportReadsFile(t *testing.T) {
+	s, tok := testServer(t)
+	var got map[string]any
+	s.Handle("plan.import", func(_ context.Context, _ Caller, p json.RawMessage) (any, error) {
+		_ = json.Unmarshal(p, &got)
+		return Text{Text: "ok"}, nil
+	})
+	f := filepath.Join(t.TempDir(), "seed.md")
+	if err := os.WriteFile(f, []byte("# Plan: x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{"DUN_CTL": s.Path(), "DUN_SESSION_TOKEN": tok, "DUN_SESSION": "s1"}
+	var out, errb strings.Builder
+	if code := Run([]string{"plan", "import", f}, func(k string) string { return env[k] }, nil, false, &out, &errb); code != 0 {
+		t.Fatalf("exit %d: %s", code, errb.String())
+	}
+	if got["text"] != "# Plan: x\n" || got["path"] != f {
+		t.Errorf("sent %v", got)
+	}
+	if code := Run([]string{"plan", "import", f + ".none"}, func(k string) string { return env[k] }, nil, false, &out, &errb); code != 1 {
+		t.Errorf("a missing file: exit %d", code)
 	}
 }

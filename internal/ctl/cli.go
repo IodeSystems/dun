@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -24,7 +26,7 @@ const Cmd = "dunctl"
 // command line writes it.
 type Param struct {
 	Name     string // the param's key
-	Type     string // "string", or "array" (of strings: a comma list on the command line)
+	Type     string // "string", "array" (of strings: a comma list on the command line), or "boolean" (a --flag with no value)
 	Desc     string
 	Required bool
 	Enum     []string
@@ -91,6 +93,10 @@ type Verb struct {
 	// Stdin is the param stdin fills when it is not a terminal ("" none).
 	Stdin     string
 	StdinShow string
+	// ReadFile names a param whose value is a file the command reads (on the
+	// caller's side: "-" or none is stdin) into ReadInto; the param is sent
+	// as the file's absolute path.
+	ReadFile, ReadInto string
 }
 
 // stepArg is a step number as a positional argument.
@@ -127,6 +133,20 @@ var Verbs = []Verb{
 	{Group: "plan", Name: "needs", Method: "plan.needs", Help: "Set the steps step N waits on, replacing its needs (a dropped or blocked need holds a step forever).",
 		Params: Schema{stepArg("id", "the step"),
 			{Name: "set", Type: "array", Desc: "the steps it waits on now; none for none", Required: true, Show: "1,3|none"}}},
+	{Group: "plan", Name: "import", Method: "plan.import", Help: "Make a plan file the session's plan (docs/plan-format.md). Every problem is reported at once, with its line, and nothing is imported. A plan that has steps already is kept unless --replace. The result file goes beside the file (<name>.result.json).",
+		Params: Schema{
+			{Name: "path", Type: "string", Desc: "the plan file (- or none: stdin)", Pos: true, Show: "<file>"},
+			{Name: "replace", Type: "boolean", Desc: "replace a plan that has steps (refused while a sub-agent works one)", Show: ""},
+			{Name: "text", Type: "string", Desc: "the plan's text (the file's, or stdin)", StdinOnly: true},
+		}, Stdin: "text", ReadFile: "path", ReadInto: "text",
+		Example: "dunctl plan import plan.md"},
+	{Group: "plan", Name: "result", Method: "plan.result", Help: "Write the plan's result file now: per step its status, report, check, tokens, rounds and reopens, and totals (docs/plan-format.md). The session's end writes it too.",
+		Params: Schema{{Name: "path", Type: "string", Desc: "where (default: DUN_PLAN_RESULT, else beside the imported plan, else the plan dir)", Show: "<file>"}}},
+	{Group: "plan", Name: "reopen", Method: "plan.reopen", Help: "Send step N back to a sub-agent with why, and its previous report. After 2 reopens the step is blocked instead, and it is yours to decide.",
+		Params: Schema{stepArg("id", "the step"),
+			{Name: "reason", Type: "string", Desc: "what is wrong with the work", Required: true, Show: `"<why>"`}},
+		FlagAliases: map[string]string{"why": "reason"},
+		Example:     `dunctl plan reopen 2 --reason "go test ./parser fails: TestEmpty"`},
 	{Group: "plan", Name: "show", Method: "plan.show", Help: "Print the plan (one line per step, then what is ready), or step N's whole section.",
 		Params: Schema{{Name: "id", Type: "string", Desc: "the step (default: the whole plan)", Pos: true, Show: "N"}}},
 	{Group: "agent", Name: "run", Method: "agent.run", Help: "Start a sub-agent on step N: its brief is the step's section (title, done when, body). It works with bash, read and write, at the step's effort. Its report arrives as a notice; you check it and close the step.",
@@ -179,6 +199,8 @@ func (v Verb) Usage() string {
 			parts = append(parts, p.Show)
 		case p.Pos:
 			parts = append(parts, "["+p.Show+"]")
+		case p.flag() != "" && p.Type == "boolean":
+			parts = append(parts, "[--"+p.flag()+"]")
 		case p.flag() != "":
 			s := "--" + p.flag() + " " + p.Show
 			if !p.Required {
@@ -198,7 +220,9 @@ func (v Verb) HelpText() string {
 	var b strings.Builder
 	b.WriteString(v.Usage() + "\n  " + v.Help + "\n")
 	for _, p := range v.Params {
-		if f := p.flag(); f != "" {
+		if f := p.flag(); f != "" && p.Type == "boolean" {
+			fmt.Fprintf(&b, "  --%s  %s\n", f, p.Desc)
+		} else if f != "" {
 			fmt.Fprintf(&b, "  --%s %s  %s\n", f, p.Show, p.Desc)
 		}
 	}
@@ -286,6 +310,14 @@ func Parse(args []string) (v Verb, params map[string]any, session, help string, 
 			continue
 		}
 		name, val, hasVal := strings.Cut(strings.TrimPrefix(a, "--"), "=")
+		if bp, ok := v.param(name); ok && bp.Type == "boolean" && !bp.Pos && !bp.StdinOnly {
+			on := true
+			if hasVal {
+				on = val == "true" || val == "1" || val == "yes"
+			}
+			params[bp.Name] = on
+			continue
+		}
 		if !hasVal {
 			if i+1 >= len(rest) {
 				return v, nil, "", "", fmt.Errorf("%s: --%s needs a value\n%s", v.full(), name, v.Usage())
@@ -382,7 +414,22 @@ func Run(args []string, getenv func(string) string, stdin io.Reader, stdinData b
 		fmt.Fprint(stdout, help)
 		return 0
 	}
-	if v.Stdin != "" && stdinData && stdin != nil {
+	if v.ReadFile != "" {
+		if p, _ := params[v.ReadFile].(string); p != "" && p != "-" {
+			b, err := os.ReadFile(p)
+			if err != nil {
+				fmt.Fprintf(stderr, "%s: %v\n", v.full(), err)
+				return 1
+			}
+			params[v.ReadInto] = string(b)
+			if abs, err := filepath.Abs(p); err == nil {
+				params[v.ReadFile] = abs
+			}
+		} else {
+			delete(params, v.ReadFile)
+		}
+	}
+	if _, has := params[v.Stdin]; v.Stdin != "" && !has && stdinData && stdin != nil {
 		if b, err := io.ReadAll(io.LimitReader(stdin, MaxLine/2)); err == nil && strings.TrimSpace(string(b)) != "" {
 			params[v.Stdin] = string(b)
 		}

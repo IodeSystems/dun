@@ -94,10 +94,12 @@ var allowedFlags = map[string]bool{
 	"--docker-network": true, "--pr": true, "--ship": true, "--no-ship": true, "--rag": true,
 	"--lsp": true, "--rephrase": true, "--no-suggest": true, "--no-dir": true,
 	"--no-tools": true, "--settle-delay": true, "--worker": true,
+	"--profile": true, "--plan": true, "--conduct": true,
 }
 
 // takesValue are the allowed flags whose value may be the next argument.
-var takesValue = map[string]bool{"--model": true, "--url": true, "--docker": true, "--settle-delay": true}
+var takesValue = map[string]bool{"--model": true, "--url": true, "--docker": true, "--settle-delay": true,
+	"--profile": true, "--plan": true}
 
 // minSettleDelay: a worker's settle self-prompt is a paid turn; a client may
 // turn it off or leave it at least this long, not make it frequent.

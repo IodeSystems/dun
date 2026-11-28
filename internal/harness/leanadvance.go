@@ -102,7 +102,7 @@ func (r *Harness) leanOwnStep(pl *taskgraph.Graph) *taskgraph.Node {
 	mine := r.lean.mine
 	r.lean.mu.Unlock()
 	own := func(s *taskgraph.Node) bool {
-		return s != nil && s.Status == taskgraph.Doing && !childOwned(s) && !r.leanStepHasChild(s.ID)
+		return s != nil && s.Status == taskgraph.Doing && !childOwned(s) && !r.leanStepHasChild(s.ID) && !r.leanPending(s.ID)
 	}
 	if s := pl.Get(mine); mine != "" && own(s) {
 		return s
@@ -205,6 +205,10 @@ func (r *Harness) leanSettle() {
 		return
 	case mine != "":
 		r.leanRelease()
+	}
+	if r.leanConductOn() { // steps go to sub-agents, not to the parent (leanconduct.go)
+		r.leanConductTick()
+		return
 	}
 	if r.cfg.NoPlanAdvance || !r.nudgeOn(nudgePlanAdvance) {
 		return

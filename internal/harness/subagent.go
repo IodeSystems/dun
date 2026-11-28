@@ -84,6 +84,9 @@ type subAgent struct {
 	// leanAskedAt is when it last ran dunctl ask (leanls.go: waiting-on-ask
 	// while that is in its current run). Under mu.
 	leanAskedAt time.Time
+	// track is its reads, writes and usage for its step's record
+	// (leanconduct.go).
+	track leanTrack
 
 	mu sync.Mutex
 	h  *Harness // nil for a stopped child until it is resumed
@@ -261,7 +264,7 @@ func (s *subAgent) settleReporting(state agentState) {
 			s.hb.Spoke()
 		}
 		if s.leanStep != "" {
-			s.parent.notifyEnded(s.leanReport(s.leanStep))
+			s.leanChildDone(s.leanStep) // recorded, joined under conduct, then the report (leanconduct.go)
 			return
 		}
 		s.parent.notifyEnded(s.report())

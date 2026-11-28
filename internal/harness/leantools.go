@@ -135,6 +135,7 @@ func (h *Harness) rebuildLean() {
 	dispatch = withToolEvents(dispatch, h)
 	dispatch = withLedger(dispatch, h)
 	dispatch = withCallInfo(dispatch, h)
+	dispatch = withLeanTrack(dispatch, h) // a child's reads and writes (leanconduct.go)
 	dispatch = withLeanNames(dispatch, h)
 	h.hostDispatch.Store(nil)
 

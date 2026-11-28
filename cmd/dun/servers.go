@@ -622,6 +622,8 @@ func runControlCmd(ctx context.Context, h *harness.Harness, id, action string) s
 		return "unknown action " + strconv.Quote(action) + " — /docker is /isolate now: /isolate [none|worktree|docker|off]"
 	case "worktree":
 		return runWorktreeCmd(ctx, h, action)
+	case "plan-import":
+		return planImportCmd(h, action)
 	default:
 		return "unknown control target " + strconv.Quote(id) + " — try /isolate or /worktree"
 	}

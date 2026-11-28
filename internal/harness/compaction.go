@@ -144,9 +144,11 @@ func (h *Harness) noteUsage(u agent.TokenUsage) {
 	if h.cfg.OnRound != nil {
 		h.cfg.OnRound(u)
 	}
+	h.leanNoteRound(u) // the root's own step's tokens (leanconduct.go)
 	if h.self == nil {
 		return
 	}
+	h.self.track.noteUsage(u)
 	h.self.setTokens(u.Total)
 	h.self.noteActivity()
 }

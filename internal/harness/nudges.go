@@ -104,6 +104,7 @@ const (
 	nudgeSkills       = "skills-changed"
 	nudgeIndexFail    = "index-failure"
 	nudgePlanAdvance  = "plan-advance"
+	nudgeConduct      = "conduct"
 )
 
 // envCount is ParseEnv for a whole number ≥ 0.
@@ -236,6 +237,17 @@ var Nudges = []NudgeDef{
 	{Name: nudgePlanAdvance, Where: "leanadvance.go", Off: true, OffEnv: "DUN_PLAN_ADVANCE",
 		Desc:    "[plan] step N is now yours: <title> · effort; a hand-off recommendation for a low or medium step",
 		Trigger: "lean mode: a plan change leaves the parent with no [>] step and one is ready"},
+	{Name: nudgeConduct, Where: "leanconduct.go", Off: true, OnEnv: "DUN_CONDUCT",
+		Desc:    "[conduct] a step's report with dun's join of it (check, files, deviations) and how to close or reopen; every step closed: verify the goal",
+		Trigger: "lean mode, --conduct or DUN_CONDUCT=1: every ready step goes to a sub-agent; a child's run ends",
+		Knobs: []NudgeKnob{{Name: "max", Unit: "agents", Default: 1, Env: "DUN_CONDUCT_MAX",
+			Flag: func(c *Config) (int, string) {
+				if c.ConductMax > 0 {
+					return c.ConductMax, NudgeSrcFlag
+				}
+				return 0, ""
+			},
+			Desc: "sub-agents at once (more than 1 needs an isolation other than shared)"}}},
 	{Name: NudgeMemoryTrig, Where: "memtrigger.go", Off: true, OnEnv: "DUN_MEMORY_TRIGGERS",
 		Desc:    "(no model text) runs the memory fork; the person sees a line",
 		Trigger: "a turn's words call for memory"},
