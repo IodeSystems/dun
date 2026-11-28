@@ -98,10 +98,15 @@ func withCdNudge(inner agent.ToolDispatcher, dir string) agent.ToolDispatcher {
 }
 
 // cdNudged is withCdNudge with the cd-nudge nudge (nudges.go): off, no line;
-// each line given is reported (fired).
+// each line given is reported (fired). At most max lines a session (a fold or
+// recap that drops them allows more: forget.go): 133 lines in one eval trial
+// changed nothing, the model kept the cd.
 func (h *Harness) cdNudged(inner agent.ToolDispatcher, dir string) agent.ToolDispatcher {
 	return withCdNudgeIf(inner, dir, func() bool {
 		if !h.nudgeOn(nudgeCd) {
+			return false
+		}
+		if int(h.cdLines.Add(1)) > h.nudgeKnob(nudgeCd, "max") {
 			return false
 		}
 		h.fired(nudgeCd)
@@ -132,3 +137,9 @@ func cdNudge(dir string) string {
 	return "Each exec starts in the project dir " + dir + "; cd'ing into " + dir +
 		" wastes tokens. Only cd if the directory you want is not the project dir."
 }
+
+// cdNudgeMax is the cd-nudge lines a session gets.
+const cdNudgeMax = 3
+
+// forgetCdLines allows the cd-nudge lines again (a fold or recap dropped them).
+func (h *Harness) forgetCdLines() { h.cdLines.Store(0) }

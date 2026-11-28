@@ -142,3 +142,37 @@ func TestSystemPrompt_ExecDirRule(t *testing.T) {
 		t.Error("no exec: no rule")
 	}
 }
+
+// The cd-nudge line is given at most max (3) times a session; a fold or
+// recap that drops them allows more.
+func TestCdNudged_CappedPerSession(t *testing.T) {
+	h := newNoteHarness(t)
+	dir := t.TempDir()
+	inner := func(context.Context, llm.ToolCall) (llm.ToolResult, error) { return llm.TextResult("ok"), nil }
+	d := h.cdNudged(inner, dir)
+	call := func() string {
+		args, _ := json.Marshal(map[string]string{"command": "cd " + dir + " && ls"})
+		var tc llm.ToolCall
+		tc.Function.Name, tc.Function.Arguments = "exec", string(args)
+		out, err := d(context.Background(), tc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.Text
+	}
+	lines := func(n int) (got int) {
+		for i := 0; i < n; i++ {
+			if strings.Contains(call(), "wastes tokens") {
+				got++
+			}
+		}
+		return
+	}
+	if got := lines(10); got != 3 {
+		t.Errorf("%d lines in 10 redundant cds, want 3", got)
+	}
+	h.forgetHints()
+	if got := lines(10); got != 3 {
+		t.Errorf("%d lines after a fold, want 3", got)
+	}
+}

@@ -97,7 +97,7 @@ On: the default. Fixed: a notice, always on, no knobs.
 | `settle` | on | [settle] the user has been away; compare, finish, then end with a status (a turn of its own) | delay_ms after a turn that used tools, with no reply from the person (main agent, interactive) | `delay_ms` 120000 ms (`DUN_SETTLE_DELAY`) | settle.go |
 | `mid-turn-reply` | on | The person asked you something mid-turn; reply to them now. | the round after a mid-turn delivery wrote no text | - | midreply.go |
 | `loop-guard` | on | ERROR: this call was NOT run (byte-identical repeat); a refusal in place of the result | repeats identical calls in a row; at repeats+ask_after the person is asked | `repeats` 3 calls (`DUN_LOOP_REPEATS`), `ask_after` 2 calls | loopguard.go |
-| `cd-nudge` | on | Each exec starts in the project dir; cd'ing into it is not needed | an exec command that cd's into the dir it starts in | - | execcd.go |
+| `cd-nudge` | on | Each exec starts in the project dir; cd'ing into it is not needed | an exec command that cd's into the dir it starts in, up to max lines a session | `max` 3 lines | execcd.go |
 | `effort-step-up` | on | (silent) the request's effort one level up; no text is sent | lean mode: after failed tool results in a row, until the step changes | `after` 2 results, `notify` 0 bool | leaneffort.go |
 | `plan-advance` | off | [plan] step N is now yours: <title> · effort; a hand-off recommendation for a low or medium step | lean mode: a plan change leaves the parent with no [>] step and one is ready | - (`DUN_PLAN_ADVANCE=0` off) | leanadvance.go |
 | `memory-trigger` | off | (no model text) runs the memory fork; the person sees a line | a turn's words call for memory | - | memtrigger.go |
