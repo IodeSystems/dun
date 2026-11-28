@@ -204,6 +204,25 @@ class Behavior(Base):
         with self.assertRaises(dun_mcp.NoSocket):
             dun_mcp.servers()
 
+    def test_dund_socket_in_open_dir_gets_no_token(self):
+        # A dir others may write (no sticky bit): another user could have
+        # bound the socket, so the token is not sent.
+        d = os.path.join(self.tmp, "open")
+        os.mkdir(d)
+        os.environ["DUN_MCP_SOCK"] = os.path.join(d, "mcp.sock")
+        os.environ["DUN_MCP_TOKEN"] = "persontoken"
+        srv = FakeServer(os.environ["DUN_MCP_SOCK"], {"v": 1, "result": {"servers": []}})
+        os.chmod(d, 0o777)
+        try:
+            with self.assertRaises(dun_mcp.NoSocket):
+                dun_mcp.servers()
+            self.assertEqual(srv.requests, [])
+            os.chmod(d, 0o1777)  # sticky (/tmp): taken
+            dun_mcp.servers()
+            self.assertEqual(len(srv.requests), 1)
+        finally:
+            os.chmod(d, 0o700)
+
     def test_stale_warns_once(self):
         res = {"v": 1, "result": {"content": [], "is_error": False, "stale": True, "hash": "h"}}
         self.serve(res)

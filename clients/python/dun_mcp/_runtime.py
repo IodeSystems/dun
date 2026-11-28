@@ -149,8 +149,30 @@ def _find_socket() -> Tuple[str, str, Optional[str]]:
         return ctl, env.get("DUN_SESSION_TOKEN", ""), env.get("DUN_SESSION") or None
     path = env.get("DUN_MCP_SOCK") or _dund_socket(env)
     if path and os.path.exists(path):
+        why = _not_mine(path)
+        if why:
+            raise NoSocket("dund mcp socket " + path + ": " + why)
         return path, env.get("DUN_MCP_TOKEN", ""), None
     raise NoSocket("no socket: no DUN_CTL and no dund mcp socket")
+
+
+def _not_mine(path: str) -> str:
+    """Why the person's token must not go to path ('' when it may): the
+    socket is another user's, or its directory is another user's or
+    writable by every user without the sticky bit (another user could bind the
+    path first)."""
+    import stat
+    st = os.lstat(path)
+    if not stat.S_ISSOCK(st.st_mode):
+        return "not a socket"
+    if st.st_uid != os.getuid():
+        return "owned by another user"
+    d = os.stat(os.path.dirname(path) or ".")
+    if d.st_uid not in (os.getuid(), 0):
+        return "its directory is another user's"
+    if d.st_mode & 0o002 and not d.st_mode & stat.S_ISVTX:
+        return "its directory is writable by others"
+    return ""
 
 
 def _dund_socket(env: Any) -> str:

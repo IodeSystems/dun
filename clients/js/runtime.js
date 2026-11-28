@@ -83,9 +83,32 @@ export function resolveSocket(env = process.env) {
     }
   }
   try {
-    if (fs.existsSync(sock)) return { kind: "dund", sock, token: env.DUN_MCP_TOKEN ?? "", session: undefined };
-  } catch { /* fall through */ }
+    if (fs.existsSync(sock)) {
+      const why = notMine(sock);
+      if (why) throw new NoSocketError(`dund mcp socket ${sock}: ${why}`);
+      return { kind: "dund", sock, token: env.DUN_MCP_TOKEN ?? "", session: undefined };
+    }
+  } catch (e) {
+    if (e instanceof NoSocketError) throw e;
+  }
   return null;
+}
+
+/**
+ * Why the person's token must not go to sock ("" when it may): the socket is
+ * another user's, or its directory is another user's or writable by others
+ * without the sticky bit (another user could bind the path first).
+ */
+export function notMine(sock) {
+  const st = fs.lstatSync(sock);
+  if (!st.isSocket()) return "not a socket";
+  const uid = process.getuid?.();
+  if (uid === undefined) return "";
+  if (st.uid !== uid) return "owned by another user";
+  const d = fs.statSync(path.dirname(sock));
+  if (d.uid !== uid && d.uid !== 0) return "its directory is another user's";
+  if ((d.mode & 0o002) && !(d.mode & 0o1000)) return "its directory is writable by others";
+  return "";
 }
 
 let nextId = 1;
@@ -97,7 +120,12 @@ let nextId = 1;
  */
 export function request(method, params, opts = {}) {
   const env = opts.env ?? process.env;
-  const target = resolveSocket(env);
+  let target;
+  try {
+    target = resolveSocket(env);
+  } catch (e) {
+    return Promise.reject(e);
+  }
   if (!target) {
     return Promise.reject(new NoSocketError("no socket: DUN_CTL is not set and dund's mcp socket does not exist"));
   }

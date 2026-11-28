@@ -154,6 +154,29 @@ test("DUN_CTL set but dead: NoSocketError, no fall through to dund", async () =>
   dund.close();
 });
 
+test("dund socket in a dir others may write: NoSocketError, no token sent", async () => {
+  const d = fs.mkdtempSync(path.join(tmp, "open-"));
+  const sock = path.join(d, "mcp.sock");
+  const seen = [];
+  const srv = net.createServer((c) => {
+    c.on("data", (b) => { seen.push(String(b)); c.end(JSON.stringify({ v: 1, id: 1, result: { servers: [] } }) + "\n"); });
+    c.on("error", () => {});
+  });
+  await new Promise((r) => srv.listen(sock, r));
+  try {
+    fs.chmodSync(d, 0o777);
+    setEnv({ DUN_MCP_SOCK: sock, DUN_MCP_TOKEN: "persontoken" });
+    await assert.rejects(rt.request("mcp.servers", {}), (e) => e instanceof rt.NoSocketError && /writable by others/.test(e.message));
+    assert.equal(seen.length, 0);
+    fs.chmodSync(d, 0o1777); // sticky (/tmp): taken
+    await rt.request("mcp.servers", {});
+    assert.equal(seen.length, 1);
+  } finally {
+    fs.chmodSync(d, 0o700);
+    srv.close();
+  }
+});
+
 test("stale warns once per tool", async () => {
   const srv = await fake((r) => ({ v: 1, id: r.id, result: { content: [], is_error: false, stale: true, hash: "n" } }));
   setEnv({ DUN_CTL: srv.sock });

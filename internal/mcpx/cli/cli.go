@@ -206,7 +206,9 @@ func Lookup(getenv func(string) string) (Socket, bool) {
 	if p == "" {
 		p = DundSocket(getenv)
 	}
-	if st, err := os.Stat(p); err == nil && st.Mode()&os.ModeSocket != 0 {
+	// Before the person's token goes to it: this user's socket, in a dir
+	// no other user can bind in (ctl.CheckSocket).
+	if ctl.CheckSocket(p) == nil {
 		return Socket{Path: p, Token: getenv("DUN_MCP_TOKEN")}, true
 	}
 	return Socket{}, false

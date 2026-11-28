@@ -202,6 +202,11 @@ func (c *mcpCLI) conn() (*mcpConn, error) {
 	if st, err := os.Stat(sock); err != nil || st.Mode()&os.ModeSocket == 0 {
 		return nil, exitWith(protocol.ExitNoSocket, errNoMCPSocket)
 	}
+	// The token goes only to this user's socket (another user could bind
+	// the runtime-dir fallback first).
+	if err := ctlpkg.CheckSocket(sock); err != nil {
+		return nil, exitWith(protocol.ExitNoSocket, fmt.Errorf("dund's mcp socket: %w", err))
+	}
 	tok := c.getenv("DUN_MCP_TOKEN")
 	if tok == "" {
 		b, err := os.ReadFile(dund.MCPTokenFile(filepath.Join(c.home, "dund")))

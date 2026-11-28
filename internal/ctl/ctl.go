@@ -479,7 +479,7 @@ func FromEnv(flagSession string, getenv func(string) string) Env {
 	}
 	if e.Sock == "" && e.Session != "" {
 		for _, p := range SockPaths(e.Session, getenv("DUN_HOME")) {
-			if st, err := os.Stat(p); err == nil && st.Mode()&os.ModeSocket != 0 {
+			if CheckSocket(p) == nil { // found by path: this user's (CheckSocket)
 				e.Sock = p
 				break
 			}

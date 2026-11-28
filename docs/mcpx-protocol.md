@@ -54,6 +54,14 @@ A client takes the first that applies:
 `DUN_MCP_SOCK` overrides the dund mcp socket's path (tests, a second
 dund).
 
+Before a client sends a token to the dund socket (step 2), or to a session
+socket that `ctl.SockPaths` found (step 1 with no `DUN_CTL`), it checks
+the path (`ctl.CheckSocket`; Python `_not_mine`, JS `notMine`): the
+socket must be this uid's, and its directory this uid's or root's and not
+writable by every user unless sticky (`/tmp`). Else exit 4 and no token
+is sent: the long-`DUN_HOME` fallback is in `$XDG_RUNTIME_DIR` or the temp
+dir, where another local user could bind the path first.
+
 ## Envelope
 
 The ctl envelope, one JSON line each way, one call per connection:

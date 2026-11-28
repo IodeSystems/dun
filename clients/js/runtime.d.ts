@@ -54,7 +54,10 @@ export declare class NoSocketError extends McpError {}
 export declare class ToolError extends McpError { result: Result }
 
 export interface Target { kind: "session" | "dund"; sock: string; token: string; session?: string }
+/** Throws NoSocketError when dund's socket is another user's (notMine). */
 export declare function resolveSocket(env?: NodeJS.ProcessEnv): Target | null;
+/** Why a token must not go to sock: another user's socket or dir ("" when it may). */
+export declare function notMine(sock: string): string;
 export declare function request(
   method: string,
   params: Record<string, unknown>,
