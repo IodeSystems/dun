@@ -1079,6 +1079,9 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	shaper.Policy.PinLatestUser = true
 	// Old media: a label, read back by its media:<hex> (mediapolicy.go).
 	setMediaStub(&shaper.Policy)
+	if h.cfg.Lean {
+		shaper.Policy.MediaReadTool = leanRead // lean's read tool; file_read is not one of its tools
+	}
 	sess := &agent.Session{
 		// agentkit derives prompt_cache_key from it: one shared value would put
 		// every dun session on one endpoint in one cache slot.
