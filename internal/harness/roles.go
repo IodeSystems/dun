@@ -166,6 +166,7 @@ func (h *Harness) sessionOpts(opts *llm.ChatOpts, role string) EffortChoice {
 		if w := h.leanEffort(wanted); w != "" {
 			wanted = w
 		}
+		h.leanEffortRefresh()
 	} else {
 		wanted = rr.side(role, RoleArg{}).Effort.Wanted
 	}

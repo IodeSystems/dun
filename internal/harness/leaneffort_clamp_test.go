@@ -168,9 +168,32 @@ func TestEffortMap_KnownRefusalResent(t *testing.T) {
 	}
 }
 
-// Lean: a step's high on a model that takes low, medium, xhigh is sent as
-// the clamp says (medium), and the effort event says both; one step-up goes
-// to xhigh, the model's highest, and no further (no event at the ceiling).
+// A step's word on the model's own ladder: low its lowest, medium its
+// middle, high its highest; before the record knows a refusal, the word.
+func TestLeanStepLevel_PerLadder(t *testing.T) {
+	for _, tc := range []struct {
+		takes []string
+		want  string // low medium high
+	}{
+		{[]string{"low", "medium", "xhigh"}, "low medium xhigh"},
+		{[]string{"low", "medium", "high"}, "low medium high"},
+		{[]string{"minimal", "low", "medium", "high", "xhigh"}, "minimal medium xhigh"},
+		{nil, "low medium high"},
+	} {
+		p := ProfileOf("", "m", levelsClient(tc.takes), 0)
+		var got []string
+		for _, w := range []string{"low", "medium", "high"} {
+			got = append(got, leanStepLevel(p, w))
+		}
+		if g := strings.Join(got, " "); g != tc.want {
+			t.Errorf("%v: %s, want %s", tc.takes, g, tc.want)
+		}
+	}
+}
+
+// Lean: a step's high on a model that takes low, medium, xhigh is xhigh,
+// and the effort event says both; a step-up at the model's highest does not
+// fire.
 func TestEffortMap_LeanStepAndStepUpCeiling(t *testing.T) {
 	rec := &advanceRec{}
 	c := levelsClient([]string{"low", "medium", "xhigh"})
@@ -178,24 +201,57 @@ func TestEffortMap_LeanStepAndStepUpCeiling(t *testing.T) {
 	if _, msg := ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "hard", "effort": "high", "done_when": "it works"}); msg != "" {
 		t.Fatal(msg)
 	}
-	rec.mu.Lock()
-	notes := slices.Clone(rec.efforts)
-	rec.efforts = nil
-	rec.mu.Unlock()
-	if len(notes) != 1 || notes[0].Level != "medium" || notes[0].Asked != "high" || notes[0].Source != effortFromStep {
-		t.Fatalf("effort events %+v, want one {medium, asked high, step}", notes)
+	notes := rec.notes()
+	if len(notes) != 1 || notes[0].Level != "xhigh" || notes[0].Asked != "high" || notes[0].Source != effortFromStep {
+		t.Fatalf("effort events %+v, want one {xhigh, asked high, step}", notes)
 	}
 	opts := &llm.ChatOpts{}
-	if ch := h.sessionOpts(opts, RoleMain); ch.Effective != "medium" || opts.Effort != llm.EffortMedium {
+	if ch := h.sessionOpts(opts, RoleMain); ch.Effective != "xhigh" || opts.Effort != llm.EffortXHigh {
 		t.Errorf("step's request: %+v %q", ch, opts.Effort)
 	}
 	for range 6 {
 		h.leanNoteResult(true)
 	}
-	if eff, _ := rec.take(); !eqs(eff, "stepup:1") {
-		t.Errorf("step-ups: events %v, want one", eff)
+	if eff, _ := rec.take(); len(eff) != 0 {
+		t.Errorf("step-up at the model's highest: events %v", eff)
 	}
 	if w := h.leanEffort(h.leanBase()); w != "xhigh" {
 		t.Errorf("after the failed results: %q, want xhigh", w)
+	}
+}
+
+// notes is the effort events since the last take, taken.
+func (a *advanceRec) notes() []EffortNote {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := a.efforts
+	a.efforts, a.adv = nil, nil
+	return out
+}
+
+// qab-L2's endpoint, its exact 400 (llama.cpp chat template behind
+// corrallm, takes low, medium, xhigh): a step's high gets one 400, agentkit
+// learns the set and resends (its clamp: medium), and the step's next
+// request is xhigh, the model's highest; the run goes on, and the effort
+// event says the new level.
+func TestLean_TemplateRefusalLearnedThenStepHighIsXHigh(t *testing.T) {
+	capsHome(t)
+	srv := newLevelServer(t, []string{"low", "medium", "xhigh"})
+	rec := &advanceRec{}
+	h, _ := leanHarness(t, rec.opt, func(cfg *Config) { cfg.Client = srv.client() })
+	if _, msg := ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "hard", "effort": "high", "done_when": "it works"}); msg != "" {
+		t.Fatal(msg)
+	}
+	if n := rec.notes(); len(n) != 1 || n[0].Level != "high" || n[0].Asked != "high" {
+		t.Fatalf("before the record knows: %+v", n)
+	}
+	before := len(srv.sentEfforts()) // the session's own side calls, no effort
+	round(t, h)
+	round(t, h)
+	if got := strings.Join(srv.sentEfforts()[before:], " "); got != "high medium xhigh" {
+		t.Errorf("sent %s, want high medium xhigh (one 400, agentkit's resend, then the mapped level)", got)
+	}
+	if n := rec.notes(); len(n) != 1 || n[0].Level != "xhigh" || n[0].Asked != "high" || n[0].Source != effortFromStep {
+		t.Errorf("effort event after the learn: %+v, want {xhigh, asked high, step}", n)
 	}
 }

@@ -272,7 +272,11 @@ func (h *Harness) leanEffortNote(level, source, step string) {
 	}
 	asked := level
 	if level != "" {
-		level = efforts.Clamp(h.sessionProfile(), level).Effective
+		p := h.sessionProfile()
+		if source == effortFromStep {
+			level = leanStepLevel(p, level) // a step's word, on the model's ladder
+		}
+		level = efforts.Clamp(p, level).Effective
 	}
 	note := EffortNote{Level: level, Asked: asked, Source: source, Step: step}
 	h.lean.mu.Lock()
@@ -281,5 +285,20 @@ func (h *Harness) leanEffortNote(level, source, step string) {
 	h.lean.mu.Unlock()
 	if !same {
 		f(note)
+	}
+}
+
+// leanEffortRefresh says the last effort event again when what it asked now
+// sends another level: the record learned a refusal since (agentkit, after
+// a 400), and the step's word maps elsewhere.
+func (h *Harness) leanEffortRefresh() {
+	if !h.cfg.Lean || h.parent != nil {
+		return
+	}
+	h.lean.mu.Lock()
+	last := h.lean.lastEffort
+	h.lean.mu.Unlock()
+	if last.Asked != "" {
+		h.leanEffortNote(last.Asked, last.Source, last.Step)
 	}
 }

@@ -280,14 +280,17 @@ every assignment.
 ## Effort per request
 
 The main role's effort is the parent's own `[>]` step's (the step it was
-given or started; else its first doing step that no child works): low,
-medium, high are the model's levels of those names, clamped to the model
-like any level. A level the model refuses is clamped by agentkit's EffortFor from the
-capability record (the nearest lower level it takes, else the nearest
-higher: high on a model with low, medium, xhigh is medium); a refusal
-agentkit knows the wording of is learned and the request sent once more,
-clamped. Every effort a request sends goes through it: a step's, a
-step-up's, a saved `/effort` level, DUN_EFFORT. No such step (planning before the first add, waiting on
+given or started; else its first doing step that no child works). A
+step's word is mapped onto the model's own ladder (Carl, 2026-11-28): low
+is its lowest level above off, medium its middle, high its highest, from
+the capability record (the levels the model takes as asked, once the
+record knows a refused level; before that the word is the level of that
+name). On low, medium, xhigh: low, medium, xhigh. Any other level (a saved
+`/effort` level, DUN_EFFORT, the session's) is agentkit's clamp: a refused
+level goes to the nearest lower level taken. agentkit (v0.44.3) learns a
+refusal that lists the levels taken (llama.cpp's "supported levels: low,
+medium, xhigh") and resends once, clamped; the next request maps the
+step's word on the learned ladder. No such step (planning before the first add, waiting on
 children): the session's level (a saved `/effort` level, facets.main, the
 default); that is deliberate, planning is where thinking pays, and which
 level is an eval arm's setting. A level set with `/effort` in this session
@@ -305,7 +308,7 @@ hand-off runs the child at the step's level and restores the parent's; a
 close, block or drop restores it; then an advance takes the next step's.
 Every change is an engine event `effort {level, asked, source: step|restore|stepup|user,
 step}` (level as sent, after the clamp; asked as asked: `{level:
-"medium", asked: "high"}`), and every `request` event carries the
+"xhigh", asked: "high"}`), and every `request` event carries the
 `effort` it was sent with.
 
 ## Rules switch

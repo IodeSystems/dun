@@ -3,8 +3,8 @@ package harness
 import "slices"
 
 // Effort per request in lean mode (docs/lean.md "Effort per request"): the
-// main role's effort is the parent's own [>] step's (low, medium, high: the
-// model's levels of those names, clamped by sessionOpts like any level); no
+// main role's effort is the parent's own [>] step's (low, medium, high, on
+// the model's own ladder: leanStepLevel); no
 // such step (planning, waiting on children): the session's level. A level
 // the person set with /effort in this session wins; a saved level from
 // before is the session's level. A child's is its step's, set at its
@@ -51,13 +51,55 @@ func (h *Harness) leanEffort(base string) string {
 	}
 	bump := h.lean.bump
 	h.lean.mu.Unlock()
+	p := h.sessionProfile()
 	if eff == "" {
 		if bump == 0 {
 			return ""
 		}
 		eff = base
+	} else {
+		eff = leanStepLevel(p, eff)
 	}
-	return leanStepUp(h.sessionProfile(), eff, bump)
+	return leanStepUp(p, eff, bump)
+}
+
+// leanStepLevel is a step's word (low, medium, high) on p's model's own
+// ladder (Carl, 2026-11-28): low its lowest level above off, medium its
+// middle, high its highest. The ladder is the levels the model takes as
+// asked (agentkit's clamp on the capability record, minimal … max), once the
+// record knows a refused level; before that, and for any other word, the
+// word is the level of that name (agentkit's clamp then applies as to any
+// level). On low, medium, xhigh: low, medium, xhigh; on minimal … xhigh:
+// minimal, medium, xhigh.
+func leanStepLevel(p ModelProfile, word string) string {
+	if word != EffortLow && word != EffortMedium && word != EffortHigh || p.client == nil {
+		return word
+	}
+	if refused, _ := p.client.Capabilities().RefusedEfforts(); len(refused) == 0 {
+		return word
+	}
+	ladder := takenLadder(p)
+	if len(ladder) == 0 {
+		return word
+	}
+	switch word {
+	case EffortLow:
+		return ladder[0]
+	case EffortMedium:
+		return ladder[(len(ladder)-1)/2]
+	}
+	return ladder[len(ladder)-1]
+}
+
+// takenLadder is the ladder levels p's model takes as asked.
+func takenLadder(p ModelProfile) []string {
+	var out []string
+	for _, l := range leanEffortLadder {
+		if eff, _ := clampEffort(p, l); eff == l {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // leanStepUp is level raised n rungs of the ladder of levels p's model
@@ -65,12 +107,7 @@ func (h *Harness) leanEffort(base string) string {
 // highest of them: a step-up never asks for a level the model refuses. A
 // level the model does not take is first mapped onto one it does.
 func leanStepUp(p ModelProfile, level string, n int) string {
-	var ladder []string
-	for _, l := range leanEffortLadder {
-		if eff, _ := clampEffort(p, l); eff == l {
-			ladder = append(ladder, l)
-		}
-	}
+	ladder := takenLadder(p)
 	from := level
 	if eff, _ := clampEffort(p, level); slices.Contains(ladder, eff) {
 		from = eff
@@ -91,10 +128,12 @@ func (h *Harness) leanNoteResult(failed bool) {
 	// knob is not wired (the step-up is silent).
 	st := h.nudgeAt(nudgeEffortStepUp)
 	id, eff := h.leanStep()
+	p := h.sessionProfile()
 	if eff == "" {
 		eff = h.leanBase()
+	} else {
+		eff = leanStepLevel(p, eff)
 	}
-	p := h.sessionProfile()
 	h.lean.mu.Lock()
 	if id != h.lean.bumpStep { // a new step: its own count
 		h.lean.bumpStep, h.lean.bump, h.lean.fails = id, 0, 0
