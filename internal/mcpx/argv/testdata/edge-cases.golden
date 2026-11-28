@@ -1,0 +1,200 @@
+edge-cases <tool> [flags]  (15 tools; <tool> --help lists its flags)
+  ref_cycle           Tree with a self-referencing node, a mutual cycle and root
+                      recursion.
+  oneof_objects       
+  mixed_enum          
+  nested_arrays       
+  additional_props    
+  nullable            
+  deep_nesting        
+  keyword-names       Property names that are keywords, builtins or not
+                      identifiers.
+  all_of              
+  fallbacks           Each property uses a keyword the IR does not support.
+  draft4              
+  no_input_schema     A tool with no inputSchema at all.
+  with_output         With Output
+  injection           Ends a docstring """ and a comment */ and a template
+                      ${process.exit(1)} `rm -rf /` new line # not a comment nul
+  annotations         
+
+=== ref_cycle
+edge-cases ref_cycle --tree.name <string> [flags]
+  Tree with a self-referencing node, a mutual cycle and root recursion.
+  --tree.name <string>  [required]
+  --tree.children-json <json [Node]>
+  --a.b.a-json <json>
+  --again.tree.name <string>  [required with --again.*]
+  --again.tree.children-json <json [Node]>
+  --again.a.b.a-json <json>
+  --again.again-json <json>
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== oneof_objects
+edge-cases oneof_objects --shape-json <json> [flags]
+  --shape-json <json {kind: circle, r: number}|{kind: square, side: number}>  A
+      shape. [required]
+  --target-json <json {id: string, path?: string}|{id?: string, path: string}>
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== mixed_enum
+edge-cases mixed_enum [flags]
+  --v <a|1|true||2.5|{"k":[1]}>
+  --c <42>
+  --typed <x|y>  (default x)
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== nested_arrays
+edge-cases nested_arrays [flags]
+  --grid-json <json [[{x, tags?}]]>
+  --anything-json <json [json]>
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== additional_props
+edge-cases additional_props [flags]
+  --counts-json <json {string: int}>
+  --labels.name <string>
+  --closed.a <string>
+  --open-json <json {}>
+  --keyed-json <json {string: boolean}>
+  --reqOnly.must <number>  [required with --reqOnly.*]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== nullable
+edge-cases nullable [flags]
+  --typeArray <string>  string or null
+  --anyOfNull <light|dark>
+  --openapi <int>
+  --multi-json <json int|string|[boolean]>
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== deep_nesting
+edge-cases deep_nesting [flags]
+  --l1.l2.l3.l4-json <json [{l5?: {l6}}]>
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== keyword-names
+edge-cases keyword-names --class <string> --hyphen-name <string> [flags]
+  Property names that are keywords, builtins or not identifiers.
+  --class <string>  [required]
+  --from <string>
+  --type <string>
+  --[no-]import
+  --def <int>
+  --lambda <number>
+  --None-json <json null>
+  --default <string>
+  --function <string>
+  --hyphen-name <string>  [required]
+  --x.y <string>
+  --$weird <string>
+  --123start <string>
+  --a/b~c <string>
+  --naïve <string>
+  --kwargs-json <json {}>
+  --self <string>
+  --args-json <json [json]>
+  --__proto__ <string>
+  --constructor <string>
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  only through --json: "with space"
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== all_of
+edge-cases all_of [flags]
+  --merged.*  Base plus extra.
+  --merged.id <string>  [required with --merged.*]
+  --merged.extra <int>  [required with --merged.*]
+  --wrapped.*  A single ref wrapped to carry a description.
+  --wrapped.id <string>  [required with --wrapped.*]
+  --bounds <int>
+  --conflict-json <json json>
+  --refSiblings.*  2019-09 $ref with siblings
+  --refSiblings.id <string>  [required with --refSiblings.*]
+  --[no-]refSiblings.more
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== fallbacks
+edge-cases fallbacks [flags]
+  Each property uses a keyword the IR does not support.
+  --tuple-json <json json>
+  --oldTuple-json <json json>
+  --patterned-json <json json>
+  --cond-json <json json>
+  --negated-json <json json>
+  --deps-json <json json>
+  --remote-json <json json>
+  --anchor-json <json json>
+  --missing-json <json json>
+  --uneval-json <json json>
+  --has-json <json json>
+  --lookahead <string>
+  --never-json <json json>
+  --both-json <json json>
+  --untypedMix-json <json json>
+  --badType-json <json json>
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== draft4
+edge-cases draft4 [flags]
+  --n <number>
+  --ref <string>
+  --untypedObject.a <string>
+  --empty-json <json>
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== no_input_schema
+edge-cases no_input_schema [flags]
+  A tool with no inputSchema at all.
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== with_output
+edge-cases with_output [flags]
+  With Output
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== injection
+edge-cases injection [flags]
+  Ends a docstring """ and a comment */ and a template ${process.exit(1)} `rm
+  -rf /` new line # not a comment nul
+  --q"uote <string>  */ alert(1) /*
+  --mode <a'b|c"d|`e`|"""|${x}|\>
+  --__import__('os').system('x') <string>
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  only through --json: "line\nbreak"
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== annotations
+edge-cases annotations [flags]
+  --old <string>  Old (default a) [deprecated]
+  --when <string>
+  --x-ext <string>
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
