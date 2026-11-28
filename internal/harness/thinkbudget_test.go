@@ -1,0 +1,152 @@
+package harness
+
+import (
+	"testing"
+
+	"github.com/iodesystems/agentkit/llm"
+)
+
+// budgetOf is opts' budget, -1 for none.
+func budgetOf(opts *llm.ChatOpts) int {
+	if opts.ReasoningBudgetTokens == nil {
+		return -1
+	}
+	return *opts.ReasoningBudgetTokens
+}
+
+// A request of the default size: window 102400, prompt 1000, so max_tokens
+// is the 32768 cap and high's budget the cap less the answer's room.
+const (
+	tbWindow = 102400
+	tbPrompt = 1000
+	tbHigh   = defaultMaxOutputTokens - thinkAnswerRoom
+)
+
+func TestStepThinkBudget(t *testing.T) {
+	for _, c := range []struct {
+		word      string
+		bump, max int
+		want      int
+		ok        bool
+	}{
+		{"low", 0, 32768, 2048, true},
+		{"medium", 0, 32768, 6144, true},
+		{"high", 0, 32768, 28672, true},
+		{"high", 0, 16384, 12288, true}, // DUN_MAX_OUTPUT_TOKENS=16384
+		{"low", 1, 32768, 6144, true},   // a step-up: one word up
+		{"low", 5, 32768, 28672, true},  // at most high
+		{"medium", 0, 8192, 4096, true}, // at most max_tokens less the answer's room
+		{"low", 0, 4096, 0, false},      // no room
+		{"low", 0, 0, 2048, true},       // uncapped: the word's own number
+		{"high", 0, 0, 0, false},        // uncapped: high has none of its own
+		{"xhigh", 0, 32768, 0, false},   // not a step word
+		{"", 0, 32768, 0, false},
+	} {
+		got, ok := stepThinkBudget(c.word, c.bump, c.max)
+		if got != c.want || ok != c.ok {
+			t.Errorf("%s +%d of %d: %d %v, want %d %v", c.word, c.bump, c.max, got, ok, c.want, c.ok)
+		}
+	}
+	t.Setenv("DUN_THINK_BUDGET", "low=1000, medium=3000,high=9000,bogus=1,low=x")
+	if b := thinkBudgets(); b["low"] != 1000 || b["medium"] != 3000 || b["high"] != 9000 || len(b) != 3 {
+		t.Errorf("override: %v", b)
+	}
+	if n, _ := stepThinkBudget("high", 0, 32768); n != 9000 {
+		t.Errorf("high override: %d", n)
+	}
+}
+
+// The options dun builds per request (roundOpts), lean mode, openai
+// dialect: planning sends no budget; each step word its budget, with the
+// budget message; a step-up raises it; the request event's budget follows.
+func TestRoundOpts_LeanStepBudget(t *testing.T) {
+	capsHome(t)
+	srv := newLevelServer(t, []string{"low", "medium", "xhigh"})
+	c := srv.client()
+	SetReasoningDialect(c, llm.DialectOpenAI)
+	h, _ := leanHarness(t, func(cfg *Config) { cfg.Client = c; cfg.NoPlanAdvance = true })
+	tok := h.lean.token
+	build := func() *llm.ChatOpts {
+		t.Helper()
+		opts := &llm.ChatOpts{}
+		if _, ok := h.roundOpts(opts, tbWindow, tbPrompt); !ok {
+			t.Fatal("no generation budget")
+		}
+		return opts
+	}
+	// Planning: no step. applyGeneration's window budget is not sent.
+	if o := build(); budgetOf(o) != -1 || o.MaxTokens != defaultMaxOutputTokens || h.sentBudget.Load() != 0 {
+		t.Errorf("planning: budget %d max %d sent %d", budgetOf(o), o.MaxTokens, h.sentBudget.Load())
+	}
+	for _, s := range []struct{ effort string }{{"low"}, {"medium"}, {"high"}} {
+		if _, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": s.effort, "effort": s.effort, "done_when": "ok"}); msg != "" {
+			t.Fatal(msg)
+		}
+	}
+	for id, want := range map[string]int{"1": 2048, "2": 6144, "3": tbHigh} {
+		if _, msg := ctlCall(t, h, tok, "plan.start", map[string]any{"id": id}); msg != "" {
+			t.Fatal(msg)
+		}
+		o := build()
+		if budgetOf(o) != want || o.ReasoningBudgetMessage != llm.DefaultBudgetMessage || h.sentBudget.Load() != int64(want) {
+			t.Errorf("step %s: budget %d msg %q sent %d, want %d", id, budgetOf(o), o.ReasoningBudgetMessage, h.sentBudget.Load(), want)
+		}
+		if _, msg := ctlCall(t, h, tok, "plan.close", map[string]any{"id": id, "account": "ok"}); msg != "" {
+			t.Fatal(msg)
+		}
+	}
+	// No step again: none.
+	if o := build(); budgetOf(o) != -1 {
+		t.Errorf("after the steps: %d", budgetOf(o))
+	}
+	// Step-up: a low step after two failed results is one word up.
+	if _, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": "again", "effort": "low", "done_when": "ok"}); msg != "" {
+		t.Fatal(msg)
+	}
+	if _, msg := ctlCall(t, h, tok, "plan.start", map[string]any{"id": "4"}); msg != "" {
+		t.Fatal(msg)
+	}
+	if o := build(); budgetOf(o) != 2048 {
+		t.Fatalf("step 4: %d", budgetOf(o))
+	}
+	h.leanNoteResult(true)
+	h.leanNoteResult(true)
+	if o := build(); budgetOf(o) != 6144 {
+		t.Errorf("step 4 after a step-up: %d, want 6144", budgetOf(o))
+	}
+}
+
+// Default mode (lean off) is as it was on the wire with agentkit v0.44.3:
+// the openai dialect sends no budget (agentkit dropped any then); every
+// other dialect, named or detected, gets the options it got before
+// stepBudgetOpts existed (applyGeneration, then sessionOpts).
+func TestRoundOpts_DefaultModeUnchanged(t *testing.T) {
+	capsHome(t)
+	for _, d := range []string{llm.DialectOpenAI, llm.DialectLlamaCpp, llm.DialectAnthropic, llm.DialectOpenRouter, ""} {
+		for _, eff := range []string{"", EffortMedium} {
+			c := llm.NewClient("http://budget.test/v1", "", "m")
+			SetReasoningDialect(c, d)
+			h, _ := leanHarness(t, func(cfg *Config) { cfg.Lean = false; cfg.Client = c; cfg.Effort = eff })
+			before := &llm.ChatOpts{}
+			applyGeneration(before, tbWindow, tbPrompt, h.outputLimit())
+			h.sessionOpts(before, RoleMain)
+			want := budgetOf(before)
+			if d == llm.DialectOpenAI {
+				want = -1
+			}
+			opts := &llm.ChatOpts{}
+			h.roundOpts(opts, tbWindow, tbPrompt)
+			if got := budgetOf(opts); got != want || opts.Effort != before.Effort || opts.MaxTokens != before.MaxTokens {
+				t.Errorf("dialect %q, effort %q: budget %d effort %q max %d, want %d %q %d", d, eff,
+					got, opts.Effort, opts.MaxTokens, want, before.Effort, before.MaxTokens)
+			}
+		}
+	}
+	// And the window budget itself still reaches a budget dialect with no
+	// effort resolved (setEffort is what clears it).
+	opts := &llm.ChatOpts{}
+	applyGeneration(opts, tbWindow, tbPrompt, 0)
+	if budgetOf(opts) != reasoningBudget(defaultMaxOutputTokens) {
+		t.Errorf("window budget: %d", budgetOf(opts))
+	}
+}

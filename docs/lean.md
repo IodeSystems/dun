@@ -318,6 +318,23 @@ one level up the ladder of levels the model takes (minimal … max), at most
 its highest: never a level outside that set; back to the step's level when the step changes. A child's base is
 its step's effort, set at spawn.
 
+### Thinking budget
+
+The effort word alone barely changes how long Qwen3.8 thinks (eval arm L3,
+2026-11-27: a low step spent 9.4k output tokens in 2 requests), so a step
+that is doing also sends a thinking budget (`reasoning_budget_tokens`, with
+`reasoning_budget_message`): low 2048, medium 6144, high the request's
+whole reserve (max_tokens less 4096, the answer's room after the cut).
+`DUN_THINK_BUDGET="low=2048,medium=6144"` overrides (high too, by number).
+A step-up raises the budget one word per rung. No step doing (planning,
+waiting on children) and lean off: nothing changes — in the openai dialect
+no budget is sent (agentkit before v0.45 dropped one; corrallm then injects
+its own, at most 8192), in the others the request is as it was. Probed
+against corrallm 2026-11-27: a budget of 400 stopped thinking at 409
+tokens, mid-word, the message appended, the think block closed and the full
+answer after it. `internal/harness/thinkbudget.go`; every `request` event
+carries the `thinkBudget` sent.
+
 Effort follows the assignment (Carl: "when a task is assigned, thinking is
 assumed, and when a handoff happens, the previous thinking is restored"):
 assign (auto or start) saves the parent's level and takes the step's; a

@@ -584,6 +584,9 @@ type Harness struct {
 	// sentEffort is the main role's level as the last request was sent
 	// (sessionOpts), for its request events.
 	sentEffort atomic.Value
+	// sentBudget is the thinking budget the last request was sent with
+	// (stepBudgetOpts); 0 none. The request event's budget.
+	sentBudget atomic.Int64
 	// effortHere: the person set /effort in this session (SetEffort); lean's
 	// step effort does not apply then (leaneffort.go).
 	effortHere atomic.Bool

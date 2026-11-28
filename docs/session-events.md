@@ -162,6 +162,9 @@ derive them from `turn`, tokens, tool calls or `done`.
   round was sent with, after the clamp to the model; absent when none was
   set (the provider's default). The log says the level sent, not only the
   one asked for (lean pilot audit, 2026-11-27).
+- `thinkBudget` on every `request` phase: the thinking budget
+  (`reasoning_budget_tokens`) the round was sent with, a lean step's
+  (docs/lean.md "Thinking budget"); absent when none was set.
 - `request` is state: a snapshot keeps the last one, and it is the whole
   status bar. Clients show it and add nothing up, so a reconnect does not
   start the averages again.

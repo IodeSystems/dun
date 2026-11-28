@@ -220,7 +220,7 @@ func doctorRoles(fc dunconfig.DunConfig, set dunconfig.TierSet, sides map[string
 		c := llm.NewClient(url, "", m)
 		harness.TrackCaps(c, effortOff(fc, url))
 		if d, err := reasoningDialect(fc, url); err == nil {
-			c.SetReasoningDialect(d)
+			harness.SetReasoningDialect(c, d)
 		}
 		return harness.ProfileOf(provider, m, c, 0)
 	}

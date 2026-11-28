@@ -66,6 +66,9 @@ type RequestStat struct {
 	// Effort is the main role's level this request was sent with, after
 	// the clamp (sessionOpts); "" when none was set (the provider's own).
 	Effort string
+	// ThinkBudget is the thinking budget (reasoning_budget_tokens) this
+	// request was sent with; 0 none (the endpoint's own).
+	ThinkBudget int
 }
 
 // reqLiveEvery is the live update's minimum gap: about 4 a second, which a
@@ -80,6 +83,8 @@ type reqMeter struct {
 	on func(RequestStat)
 	// effort is the level the request was sent with (Harness.sentEffort).
 	effort func() string
+	// budget is the thinking budget the request was sent with (Harness.sentBudget).
+	budget func() int
 	// cpt is the chars-per-token for the live estimate, window the window,
 	// est the estimate of the prompt just built, and floor the prefix
 	// (system prompt and tool schemas) as last measured.
@@ -120,6 +125,9 @@ func (m *reqMeter) begin() {
 	m.cur = RequestStat{Phase: "start", Ctx: m.base, Window: m.window()}
 	if m.effort != nil {
 		m.cur.Effort = m.effort()
+	}
+	if m.budget != nil {
+		m.cur.ThinkBudget = m.budget()
 	}
 	ev := m.cur
 	m.mu.Unlock()
@@ -248,5 +256,6 @@ func (h *Harness) newReqMeter() *reqMeter {
 		floor:  func() int { return h.SystemParts().Total },
 		now:    time.Now,
 		effort: func() string { s, _ := h.sentEffort.Load().(string); return s },
+		budget: func() int { return int(h.sentBudget.Load()) },
 	}
 }
