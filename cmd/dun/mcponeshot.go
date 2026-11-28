@@ -50,7 +50,8 @@ func newOneShot(_ context.Context, cwd, server string) (*oneShot, error) {
 		if s.ID == server && !mcpserver.IsBuiltin(s.ID) {
 			o := &oneShot{mgr: mcpmgr.NewManager(), s: s, dir: cwd, logOut: log.Writer()}
 			log.SetOutput(io.Discard)
-			o.srv = &mcpxserve.Server{B: o}
+			// The person's own process: --out-dir may be any directory.
+			o.srv = &mcpxserve.Server{B: o, OutRoots: func(string) []string { return []string{"/"} }}
 			return o, nil
 		}
 		known = append(known, s.ID)

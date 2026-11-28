@@ -247,6 +247,9 @@ type spiller struct {
 	o      Options
 	server []File // the files the server wrote (Result.Files)
 	files  []File
+	// root, when set (Spill), is where the writes go: OutDir is rel in it.
+	root *os.Root
+	rel  string
 }
 
 // label labels a block the server spilled to path, its size from the
@@ -272,7 +275,27 @@ func (s *spiller) write(mt string, data []byte) (File, error) {
 	if dir == "" {
 		return File{}, errors.New("out_dir not set: cannot spill content to a file")
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	mkdir := func() error { return os.MkdirAll(dir, 0o700) }
+	open := func(name string) (*os.File, error) {
+		return os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	}
+	remove := func(name string) { os.Remove(filepath.Join(dir, name)) }
+	if s.root != nil {
+		// A path that leaves the root (a symlink out) is ErrOutside.
+		escaped := func(err error) error {
+			if err != nil && strings.Contains(err.Error(), "escapes") {
+				return fmt.Errorf("%w: %v", ErrOutside, err)
+			}
+			return err
+		}
+		mkdir = func() error { return escaped(s.root.MkdirAll(s.rel, 0o700)) }
+		open = func(name string) (*os.File, error) {
+			f, err := s.root.OpenFile(filepath.Join(s.rel, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+			return f, escaped(err)
+		}
+		remove = func(name string) { s.root.Remove(filepath.Join(s.rel, name)) }
+	}
+	if err := mkdir(); err != nil {
 		return File{}, err
 	}
 	base := safeName(s.o.Tool)
@@ -281,8 +304,9 @@ func (s *spiller) write(mt string, data []byte) (File, error) {
 		mt = "application/octet-stream"
 	}
 	for n := 1; n < 1<<20; n++ {
-		p := filepath.Join(dir, fmt.Sprintf("%s-%d%s", base, n, ext))
-		f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		name := fmt.Sprintf("%s-%d%s", base, n, ext)
+		p := filepath.Join(dir, name)
+		f, err := open(name)
 		if errors.Is(err, os.ErrExist) {
 			continue
 		}
@@ -294,7 +318,7 @@ func (s *spiller) write(mt string, data []byte) (File, error) {
 			werr = cerr
 		}
 		if werr != nil {
-			os.Remove(p)
+			remove(name)
 			return File{}, werr
 		}
 		rf := File{Path: p, Mime: mt, Bytes: int64(len(data))}

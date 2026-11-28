@@ -385,6 +385,16 @@ var callGlobals = []argv.Global{
 	{Name: "timeout", Show: "<duration>", Desc: "how long to wait (default 2m; DUN_CTL_TIMEOUT)"},
 }
 
+// within reports whether dir is base or under it (lexically; base "" is
+// never).
+func within(dir, base string) bool {
+	if base == "" {
+		return false
+	}
+	rel, err := filepath.Rel(base, dir)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
 func (c *mcpCLI) call(ctx context.Context, a []string) error {
 	usage := "usage: dun mcp call <server> <tool> [--flags | --json '{…}'] (dun mcp call <server> --help lists its tools)"
 	if len(a) == 0 || a[0] == "--help" || a[0] == "-h" {
@@ -464,7 +474,11 @@ func (c *mcpCLI) call(ctx context.Context, a []string) error {
 		if outDir, err = filepath.Abs(outDir); err != nil {
 			return err
 		}
-		params.OutDir = outDir
+		// A socket's server writes only into the workspace (or its own
+		// dir); elsewhere, the reply comes inline and render writes it here.
+		if _, sock := k.(sockCaller); !sock || within(outDir, k.ws()) {
+			params.OutDir = outDir
+		}
 	}
 	var res protocol.CallResult
 	if err := k.call(ctx, protocol.MethodCall, params, &res); err != nil {

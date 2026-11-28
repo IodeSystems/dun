@@ -377,6 +377,25 @@ bytes}` (`bytes` is the decoded size). Names are `<tool>-<n>.<ext>`,
 never overwritten (the next `n` is taken). The server makes `out_dir`
 (0700) when it is missing; a relative one is `bad_request`.
 
+`out_dir` must be inside a directory the server allows, else
+`bad_request` and nothing is written. The server writes as the person,
+outside any container, so this is checked after symlinks: the path is
+matched against each allowed root (as given and with its symlinks
+resolved), and every write goes through an `os.Root` opened at that root,
+so a symlink under it that leads out is refused too. The allowed roots:
+
+| socket | `out_dir` may be in |
+|---|---|
+| session | the session's `<isoTmp>/mcp-out`, the session's workspace (host paths) |
+| dund mcp | the call's `workspace`, `$DUN_HOME/mcp-out` |
+| one call in `dun mcp` (no socket) | anywhere: the person's own process |
+
+Under `--docker` the container's `/work` is not a host path: name no
+`out_dir` there (the default `mcp-out` is mounted at its own path), or a
+host path in the workspace. `dun mcp call --out-dir` outside the
+workspace over a socket sends no `out_dir`: the reply comes inline and the
+command writes the files itself.
+
 With no `out_dir`, everything is inline (base64 as MCP sent it), but on a
 session socket, which writes into `<isoTmp>/mcp-out` (the isolation tmp, mounted
 read-only at its own path under `--docker`). A

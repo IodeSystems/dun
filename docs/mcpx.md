@@ -137,7 +137,11 @@ stdout is the result; stderr is diagnostics.
 | `--output json` | the whole result as JSON (content, `structured`, `is_error`, `files`, `hash`) |
 
 Out dir: `--out-dir`, else the session's `<isoTmp>/mcp-out`. Files are
-named `<tool>-<n>.<ext>` and never overwrite. Text over 256 KiB is spilled
+named `<tool>-<n>.<ext>` and never overwrite. The server writes only into
+the session's `mcp-out` or its workspace (dund: the workspace or
+`$DUN_HOME/mcp-out`), symlinks resolved; another `out_dir` is
+`bad_request`. Under `--docker`, `/work/...` is not a host path: leave
+`out_dir` unset. Text over 256 KiB is spilled
 (the CLI's own limit without a session is 16 KiB).
 
 | exit | when |

@@ -71,12 +71,15 @@ type Method struct {
 // is refused). BindingPath, when set, turns a cache path into the one the
 // caller reads (a session's lib dir); nil keeps it. OutDir is where a call
 // that names no out_dir writes its files (a session's <isoTmp>/mcp-out);
-// "" keeps them inline.
+// "" keeps them inline. OutRoots are the directories a call's out_dir must
+// be inside, for the call's workspace (OutDir is always one); an out_dir
+// elsewhere, after symlinks, is bad_request.
 type Server struct {
 	B           Backend
 	Cache       *gencache.Cache
 	BindingPath func(b *gencache.Binding) (string, error)
 	OutDir      string
+	OutRoots    func(workspace string) []string
 }
 
 // Methods is every method by name.
@@ -302,7 +305,14 @@ func (s *Server) call(ctx context.Context, params json.RawMessage) (any, error) 
 		p.OutDir = s.OutDir
 	}
 	if p.OutDir != "" {
-		if res, err = render.Spill(res, p.OutDir, p.Tool, p.InlineMax); err != nil {
+		roots := []string{s.OutDir}
+		if s.OutRoots != nil {
+			roots = append(roots, s.OutRoots(p.Workspace)...)
+		}
+		if res, err = render.Spill(res, p.OutDir, roots, p.Tool, p.InlineMax); err != nil {
+			if errors.Is(err, render.ErrOutside) {
+				return nil, Errorf(protocol.CodeBadRequest, nil, "out_dir: %v", err)
+			}
 			return nil, Errorf(protocol.CodeInternal, nil, "out_dir: %v", err)
 		}
 	}

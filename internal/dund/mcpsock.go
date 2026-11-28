@@ -99,7 +99,9 @@ func (s *Service) ServeMCP(path, home string) (*MCPSocket, error) {
 	srv.SetAuth(func(tok string) (ctl.Caller, bool) {
 		return ctl.Caller{Role: ctl.RoleOwner}, s.CheckAPIToken(tok)
 	})
-	sv := &mcpxserve.Server{B: m, Cache: &gencache.Cache{Root: filepath.Join(home, "mcp", "gen")}}
+	// out_dir: the caller's workspace, or dund's own $DUN_HOME/mcp-out.
+	sv := &mcpxserve.Server{B: m, Cache: &gencache.Cache{Root: filepath.Join(home, "mcp", "gen")},
+		OutRoots: func(ws string) []string { return []string{ws, filepath.Join(home, "mcp-out")} }}
 	for name, meth := range sv.Methods() {
 		srv.HandleWith(name, ctl.MethodOpts{Default: meth.Default, Max: meth.Max},
 			func(ctx context.Context, _ ctl.Caller, params json.RawMessage) (any, error) {

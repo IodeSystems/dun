@@ -1,6 +1,7 @@
 package render
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,7 +19,7 @@ func TestSpill(t *testing.T) {
 		{Type: "resource", Resource: &Resource{URI: "f://b", Text: "tiny"}},
 		{Type: "mystery", Text: strings.Repeat("y", 20)},
 	}}
-	out, err := Spill(res, dir, "t/ool", 10)
+	out, err := Spill(res, dir, []string{filepath.Dir(dir)}, "t/ool", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,11 +35,43 @@ func TestSpill(t *testing.T) {
 		t.Errorf("%q", b)
 	}
 	// Never over a file: a second spill takes the next names.
-	again, _ := Spill(res, dir, "t/ool", 10)
+	again, _ := Spill(res, dir, []string{filepath.Dir(dir)}, "t/ool", 10)
 	if again.Files[0].Path == out.Files[0].Path {
 		t.Error("overwrote")
 	}
-	if _, err := Spill(res, "rel", "t", 0); err == nil {
+	if _, err := Spill(res, "rel", []string{"/"}, "t", 0); err == nil {
 		t.Error("relative out_dir taken")
+	}
+}
+
+// out_dir must be inside a root: elsewhere, or by a symlink that leads
+// out, is ErrOutside and writes nothing outside.
+func TestSpill_Confined(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	res := Result{Content: []Block{{Type: "image", MimeType: "image/png", Data: "aGk="}}}
+	if _, err := Spill(res, filepath.Join(outside, "x"), []string{root}, "t", 0); !errors.Is(err, ErrOutside) {
+		t.Errorf("outside: %v", err)
+	}
+	if _, err := Spill(res, root+"/../"+filepath.Base(outside), []string{root}, "t", 0); !errors.Is(err, ErrOutside) {
+		t.Errorf("dot-dot: %v", err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{filepath.Join(root, "link"), filepath.Join(root, "link", "deep")} {
+		if _, err := Spill(res, d, []string{root}, "t", 0); !errors.Is(err, ErrOutside) {
+			t.Errorf("symlink %s: %v", d, err)
+		}
+	}
+	if ents, _ := os.ReadDir(outside); len(ents) != 0 {
+		t.Errorf("written outside: %v", ents)
+	}
+	// A root that is itself a symlink, named by its target: inside.
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := Spill(res, filepath.Join(root, "in"), []string{alias}, "t", 0); err != nil || len(out.Files) != 1 {
+		t.Errorf("via alias: %v %+v", err, out.Files)
 	}
 }

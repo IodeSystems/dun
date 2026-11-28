@@ -12,7 +12,7 @@ dun_mcp.servers()                           # [{"id": "github", "state": "runnin
 dun_mcp.tools("github")                     # [{"name": ..., "input_schema": ..., "hash": ...}]
 res = dun_mcp.call("github", "search_repos", query="dun")   # untyped; always a Result
 res.text, res.structured, res.content, res.files, res.stale, res.hash
-dun_mcp.call("playwright", "screenshot", out_dir="/work/out", timeout=300)
+dun_mcp.call("playwright", "screenshot", timeout=300)  # files: the session's mcp-out (out_dir: a host path in the workspace)
 ```
 
 Connection: `DUN_CTL` (+ `DUN_SESSION_TOKEN`, `DUN_SESSION`) when set, never falling

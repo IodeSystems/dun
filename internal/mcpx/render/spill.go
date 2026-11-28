@@ -3,7 +3,9 @@ package render
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/iodesystems/dun/internal/mcpx/protocol"
 )
@@ -14,15 +16,22 @@ import (
 // is written into outDir as <tool>-<n>.<ext>, never over a file there. A
 // written block keeps its type and mimeType, loses its payload and gains
 // Path; res.Files lists the files in content order. inlineMax 0 is
-// protocol.DefaultInlineMax. outDir must be absolute; it is made 0700.
-func Spill(res Result, outDir, tool string, inlineMax int) (Result, error) {
+// protocol.DefaultInlineMax. outDir must be absolute and inside one of
+// roots (ErrOutside): the writes go through an os.Root at that root, so a
+// symlink under it cannot lead out. outDir is made 0700.
+func Spill(res Result, outDir string, roots []string, tool string, inlineMax int) (Result, error) {
 	if !filepath.IsAbs(outDir) {
 		return res, errors.New("out_dir must be an absolute directory")
 	}
+	root, rel, err := confine(outDir, roots)
+	if err != nil {
+		return res, err
+	}
+	defer root.Close()
 	if inlineMax <= 0 {
 		inlineMax = protocol.DefaultInlineMax
 	}
-	s := &spiller{o: Options{Tool: tool, OutDir: outDir}}
+	s := &spiller{o: Options{Tool: tool, OutDir: filepath.Clean(outDir)}, root: root, rel: rel}
 	blocks := make([]Block, len(res.Content))
 	copy(blocks, res.Content)
 	for i := range blocks {
@@ -87,4 +96,46 @@ func Spill(res Result, outDir, tool string, inlineMax int) (Result, error) {
 	res.Content = blocks
 	res.Files = append(append([]File(nil), res.Files...), s.files...)
 	return res, nil
+}
+
+// ErrOutside is an out_dir that is not inside any allowed root.
+var ErrOutside = errors.New("out_dir is outside the allowed directories")
+
+// confine opens the root of roots that dir is inside (lexically, against
+// the root as given and with its symlinks resolved; dir also with its
+// symlinks resolved when it exists) and returns dir relative to it. The
+// root is made 0700 if missing.
+func confine(dir string, roots []string) (*os.Root, string, error) {
+	dir = filepath.Clean(dir)
+	dirs := []string{dir}
+	if r, err := filepath.EvalSymlinks(dir); err == nil && r != dir {
+		dirs = append(dirs, r)
+	}
+	for _, base := range roots {
+		if base == "" || !filepath.IsAbs(base) {
+			continue
+		}
+		base = filepath.Clean(base)
+		bases := []string{base}
+		if r, err := filepath.EvalSymlinks(base); err == nil && r != base {
+			bases = append(bases, r)
+		}
+		for _, b := range bases {
+			for _, d := range dirs {
+				rel, err := filepath.Rel(b, d)
+				if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+					continue
+				}
+				if err := os.MkdirAll(base, 0o700); err != nil {
+					return nil, "", err
+				}
+				root, err := os.OpenRoot(base)
+				if err != nil {
+					return nil, "", err
+				}
+				return root, rel, nil
+			}
+		}
+	}
+	return nil, "", fmt.Errorf("%w: %s", ErrOutside, dir)
 }

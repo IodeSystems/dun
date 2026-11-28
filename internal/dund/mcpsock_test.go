@@ -289,10 +289,12 @@ func TestMCPSocket_ServersToolsCall(t *testing.T) {
 		t.Errorf("typed: %+v %s", r.Error, cr.Structured)
 	}
 
-	// Files: the image goes into out_dir; without one it is inline.
-	out := filepath.Join(t.TempDir(), "out")
+	// Files: the image goes into out_dir (in the caller's workspace);
+	// without one it is inline.
+	ws := t.TempDir()
+	out := filepath.Join(ws, "out")
 	cr = protocol.CallResult{}
-	r = e.call(t, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "img", OutDir: out})
+	r = e.call(t, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "img", OutDir: out, Workspace: ws})
 	if r.Error != nil || json.Unmarshal(r.Result, &cr) != nil || len(cr.Files) != 1 || cr.Content[0].Data != "" || cr.Content[0].Path != cr.Files[0].Path {
 		t.Fatalf("img: %+v %+v", r.Error, cr)
 	}
@@ -301,6 +303,14 @@ func TestMCPSocket_ServersToolsCall(t *testing.T) {
 	}
 	if r := e.call(t, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "img", OutDir: "rel"}); code(r) != protocol.CodeBadRequest {
 		t.Errorf("relative out_dir: %+v", r.Error)
+	}
+	// Outside the workspace and dund's mcp-out: bad_request, nothing made.
+	outside := filepath.Join(t.TempDir(), "elsewhere")
+	if r := e.call(t, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "img", OutDir: outside, Workspace: ws}); code(r) != protocol.CodeBadRequest {
+		t.Errorf("outside out_dir: %+v", r.Error)
+	}
+	if _, err := os.Stat(outside); !os.IsNotExist(err) {
+		t.Errorf("outside out_dir made: %v", err)
 	}
 
 	for _, c := range []struct {

@@ -238,14 +238,30 @@ func TestLeanMCP_ServersToolsCall(t *testing.T) {
 	} else if b, err := os.ReadFile(cr.Files[0].Path); err != nil || len(b) != int(cr.Files[0].Bytes) || !strings.HasPrefix(string(b), "\x89PNG") {
 		t.Errorf("image file: %v %d", err, len(b))
 	}
-	// out_dir given: there; a relative one is bad_request
-	dir := filepath.Join(t.TempDir(), "o")
+	// out_dir given (in the workspace): there; a relative one, one outside
+	// the workspace and mcp-out, and a symlink out of the workspace are
+	// bad_request, and nothing is written there.
+	outside := t.TempDir()
+	for _, bad := range []string{"rel", filepath.Join(outside, "o"), "/etc/x"} {
+		if e := mcpxCtl(t, h, tok, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "image", OutDir: bad}, nil); e == nil || e.Code != protocol.CodeBadRequest {
+			t.Errorf("out_dir %s: %+v", bad, e)
+		}
+	}
+	if err := os.Symlink(outside, filepath.Join(h.cfg.Workspace, "link")); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{filepath.Join(h.cfg.Workspace, "link"), filepath.Join(h.cfg.Workspace, "link", "sub")} {
+		if e := mcpxCtl(t, h, tok, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "image", OutDir: bad}, nil); e == nil || e.Code != protocol.CodeBadRequest {
+			t.Errorf("symlink out_dir %s: %+v", bad, e)
+		}
+	}
+	if ents, _ := os.ReadDir(outside); len(ents) != 0 {
+		t.Errorf("written outside: %v", ents)
+	}
+	dir := filepath.Join(h.cfg.Workspace, "o")
 	cr = protocol.CallResult{}
 	if e := mcpxCtl(t, h, tok, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "image", OutDir: dir}, &cr); e != nil || len(cr.Files) != 1 || filepath.Dir(cr.Files[0].Path) != dir {
 		t.Errorf("image out_dir: %+v %+v", cr, e)
-	}
-	if e := mcpxCtl(t, h, tok, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "image", OutDir: "rel"}, nil); e == nil || e.Code != protocol.CodeBadRequest {
-		t.Errorf("relative out_dir: %+v", e)
 	}
 
 	// stale: an old hash with args that fit runs, marked; args that do not

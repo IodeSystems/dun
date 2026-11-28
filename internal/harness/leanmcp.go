@@ -111,9 +111,12 @@ func mcpxParams(raw json.RawMessage, v any) error {
 // mcpxServe is the mcpx server for this harness as the caller: its
 // servers (mcpxBackend), the shared bindings cache with each module linked
 // into this harness's lib dir, and its isolation tmp's mcp-out for a call
-// that names no out_dir.
+// that names no out_dir. A named out_dir must be in that mcp-out or the
+// session's workspace (host paths; symlinks resolved, writes through
+// os.Root): the harness writes as the person, outside any container.
 func (h *Harness) mcpxServe() *serve.Server {
-	return &serve.Server{B: mcpxBackend{h}, Cache: mcpxCache(), OutDir: h.mcpxOutDir(), BindingPath: h.mcpxBindingPath}
+	return &serve.Server{B: mcpxBackend{h}, Cache: mcpxCache(), OutDir: h.mcpxOutDir(), BindingPath: h.mcpxBindingPath,
+		OutRoots: func(string) []string { return []string{h.cfg.Workspace} }}
 }
 
 // mcpxBackend is a caller's harness as serve's Backend: its servers (a
