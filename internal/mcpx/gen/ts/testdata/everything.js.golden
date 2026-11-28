@@ -1,0 +1,58 @@
+// generated — do not edit · tools-hash sha256:test · generator v0-test
+// server everything
+import { callTool, McpError } from "@iodesystems/dun-mcp/runtime";
+export { McpError };
+const SERVER = "everything";
+const TOOLS_HASH = "sha256:test";
+
+export async function echo(args) {
+  return callTool(SERVER, "echo", args, TOOLS_HASH);
+}
+
+export async function get_annotated_message(args) {
+  return callTool(SERVER, "get-annotated-message", args, TOOLS_HASH);
+}
+
+export async function get_env(args = {}) {
+  return callTool(SERVER, "get-env", args, TOOLS_HASH);
+}
+
+export async function get_resource_links(args = {}) {
+  return callTool(SERVER, "get-resource-links", args, TOOLS_HASH);
+}
+
+export async function get_resource_reference(args = {}) {
+  return callTool(SERVER, "get-resource-reference", args, TOOLS_HASH);
+}
+
+export async function get_structured_content(args) {
+  return callTool(SERVER, "get-structured-content", args, TOOLS_HASH);
+}
+
+export async function get_sum(args) {
+  return callTool(SERVER, "get-sum", args, TOOLS_HASH);
+}
+
+export async function get_tiny_image(args = {}) {
+  return callTool(SERVER, "get-tiny-image", args, TOOLS_HASH);
+}
+
+export async function gzip_file_as_resource(args = {}) {
+  return callTool(SERVER, "gzip-file-as-resource", args, TOOLS_HASH);
+}
+
+export async function simulate_research_query(args) {
+  return callTool(SERVER, "simulate-research-query", args, TOOLS_HASH);
+}
+
+export async function toggle_simulated_logging(args = {}) {
+  return callTool(SERVER, "toggle-simulated-logging", args, TOOLS_HASH);
+}
+
+export async function toggle_subscriber_updates(args = {}) {
+  return callTool(SERVER, "toggle-subscriber-updates", args, TOOLS_HASH);
+}
+
+export async function trigger_long_running_operation(args = {}) {
+  return callTool(SERVER, "trigger-long-running-operation", args, TOOLS_HASH);
+}
