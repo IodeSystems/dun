@@ -120,8 +120,9 @@ Same rules (`{raw: true}` forces the `Result`; options `timeoutMs`,
   current schema (result `stale: true`; the runtime warns once per tool on
   stderr: regenerate); it fails with `stale`, exit 2, when they do not fit.
   A running script keeps its old module; the next import gets the new one.
-- A server's `list_changed` notice re-lists its tools. In a session the
-  model gets a notice and the modules are linked again.
+- A server's `list_changed` notice re-lists its tools (coalesced: at most
+  one listing per server per 2 s). In a session the model gets a notice
+  and the modules are linked again; old hashes are pruned.
 - `dun mcp gen <python|ts> <server> --out DIR` writes a copy outside the
   cache for your own project. It imports the `dun_mcp` / `@iodesystems/dun-mcp`
   runtime, which must be on the path where it runs. dun does not install it.

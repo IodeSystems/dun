@@ -32,6 +32,8 @@ type leanState struct {
 	// is in, for `dun mcp … --session` from the person's shell: never in
 	// an exec env, never under a container mount.
 	person, personFile string
+	// listChanged coalesces servers' tools/list_changed (root; coalesce.go).
+	listChanged coalescer
 
 	mu sync.Mutex
 	// lastText is the plan file's text as dun last wrote or kept it

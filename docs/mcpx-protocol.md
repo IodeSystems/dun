@@ -173,7 +173,18 @@ A server's `notifications/tools/list_changed` lists its tools again on the
 live connection (agentkit `Manager.RefreshTools`: the process and its
 state are kept): in a session, its cached modules are dropped, the
 session's modules linked again and the model told (a notice); on dund,
-the gateway lists again before it passes the notice on.
+the gateway lists again before it passes the notice on. Both coalesce per
+server (`internal/harness/coalesce.go`): a notice waits 2 s, more notices
+in that time or during the listing make one more listing, and one listing
+at most runs at a time, so a server that sends it in a loop costs one
+listing per 2 s.
+
+The cache keeps the newest 5 tools hashes per server and language
+(`gencache.Prune`), plus the ones the session links: a session prunes
+after each link (its start, a server's start or stop, a listing again),
+and `mcp.bindings` prunes at most once a minute (the dund socket's cache
+too). A session's lib dir holds copies, so a prune never breaks another
+session's imports.
 
 A stopped server is started first, as a turn would start it (bounded by
 the call's timeout). A server that needs a login is `needs_login` at once.

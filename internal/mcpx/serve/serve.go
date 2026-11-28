@@ -235,6 +235,9 @@ func (s *Server) bindings(ctx context.Context, params json.RawMessage) (any, err
 			return nil, Errorf(protocol.CodeInternal, nil, "bindings: %v", err)
 		}
 	}
+	// A server whose tools keep changing makes a new key each time: the
+	// cache keeps the newest few per module (at most one prune a minute).
+	_ = s.Cache.PruneAtMost(time.Minute, []gencache.Ref{{Server: p.Server, Lang: p.Lang, ToolsHash: b.ToolsHash}})
 	return protocol.BindingsResult{Server: p.Server, Lang: p.Lang, ToolsHash: b.ToolsHash, Path: path, Import: b.Import, Generator: b.Generator}, nil
 }
 

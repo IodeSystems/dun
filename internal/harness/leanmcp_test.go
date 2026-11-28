@@ -18,6 +18,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/mcpserver"
+	"github.com/iodesystems/dun/internal/mcpx/gencache"
 	"github.com/iodesystems/dun/internal/mcpx/protocol"
 	"github.com/iodesystems/dun/internal/oauth"
 )
@@ -88,6 +89,7 @@ func serveMcpxFake() {
 			result = map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{"tools": map[string]any{"listChanged": true}},
 				"serverInfo": map[string]any{"name": "fake-mcpx", "version": "1"}, "instructions": "Fake tools for mcpx tests. More text here."}
 		case "tools/list":
+			fakeLogf("list")
 			result = map[string]any{"tools": fakeMcpxTools()}
 		case "tools/call":
 			a := msg.Params.Arguments
@@ -129,7 +131,10 @@ func serveMcpxFake() {
 		}
 		send(resp)
 		if msg.Params.Name == "change" {
-			send(map[string]any{"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+			n, _ := strconv.Atoi(os.Getenv("FAKE_STORM")) // a server that says it again and again
+			for i := 0; i <= n; i++ {
+				send(map[string]any{"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+			}
 		}
 	}
 }
@@ -541,6 +546,61 @@ func TestLeanMCP_ChildToken(t *testing.T) {
 	if e := mcpxCtl(t, h, child.lean.token, protocol.MethodBindings, protocol.BindingsParams{Server: "fake", Lang: "python"}, &br); e != nil ||
 		!strings.HasPrefix(br.Path, child.mcpxLibDir()+string(filepath.Separator)) || filepath.Base(child.mcpxLibDir()) != "lib.1" {
 		t.Errorf("child binding: %+v %+v", br, e)
+	}
+}
+
+// A storm of tools/list_changed is one listing (coalesced), and the cache
+// is pruned to the newest few hashes of a module.
+func TestLeanMCP_ListChangedStorm(t *testing.T) {
+	old := listChangedDelay
+	listChangedDelay = 200 * time.Millisecond
+	defer func() { listChangedDelay = old }()
+	h, logPath := mcpxHarness(t, func(c *Config) { c.Servers[0].Env = append(c.Servers[0].Env, "FAKE_STORM=50") })
+	lists := func() int {
+		n := 0
+		for _, l := range fakeLog(logPath) {
+			if l == "list" {
+				n++
+			}
+		}
+		return n
+	}
+	before := lists()
+	if e := mcpxCtl(t, h, h.lean.token, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "change"}, nil); e != nil {
+		t.Fatal(e)
+	}
+	leanWait(t, "the notice", func() bool { return strings.Contains(queuedText(h), "- fake (6 tools)") })
+	time.Sleep(3 * listChangedDelay)
+	if n := lists() - before; n < 1 || n > 2 {
+		t.Errorf("51 list_changed: %d listings, want 1 (2 at most)", n)
+	}
+	// Prune: stale hashes of fake's module beyond the newest few go at the
+	// next announce; this session's own stays.
+	c := mcpxCache()
+	for i := 0; i < gencache.DefaultKeep+3; i++ {
+		d := filepath.Join(c.Root, gencache.Python, fmt.Sprintf("sha256_old%d@x", i))
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.WriteFile(filepath.Join(d, "fake.py"), []byte("#"), 0o600)
+		_ = os.WriteFile(filepath.Join(d, "fake.ok"), []byte(`{"files":["fake.py"]}`), 0o600)
+		ts := time.Now().Add(-time.Duration(i+1) * time.Hour)
+		_ = os.Chtimes(filepath.Join(d, "fake.ok"), ts, ts)
+	}
+	h.leanMCPAnnounce()
+	leanWait(t, "the prune", func() bool {
+		n := 0
+		ents, _ := os.ReadDir(filepath.Join(c.Root, gencache.Python))
+		for _, e := range ents {
+			if _, err := os.Stat(filepath.Join(c.Root, gencache.Python, e.Name(), "fake.ok")); err == nil {
+				n++
+			}
+		}
+		return n <= gencache.DefaultKeep+1 // the newest few, and the session's own
+	})
+	var br protocol.BindingsResult
+	if e := mcpxCtl(t, h, h.lean.token, protocol.MethodBindings, protocol.BindingsParams{Server: "fake", Lang: "python"}, &br); e != nil {
+		t.Fatalf("bindings after prune: %+v", e)
 	}
 }
 

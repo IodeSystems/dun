@@ -26,6 +26,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/iodesystems/dun/internal/mcpx/gen/python"
@@ -355,6 +356,25 @@ func (c *Cache) Prune(keep []Ref) error {
 		}
 	}
 	return firstErr
+}
+
+var (
+	pruneMu   sync.Mutex
+	lastPrune = map[string]time.Time{}
+)
+
+// PruneAtMost is Prune(keep) unless a PruneAtMost of this Root ran within
+// every (the bindings path of a busy socket calls it per request).
+func (c *Cache) PruneAtMost(every time.Duration, keep []Ref) error {
+	pruneMu.Lock()
+	now := nowFn()
+	if t, ok := lastPrune[c.Root]; ok && now.Sub(t) < every {
+		pruneMu.Unlock()
+		return nil
+	}
+	lastPrune[c.Root] = now
+	pruneMu.Unlock()
+	return c.Prune(keep)
 }
 
 func keyDirs(langDir string) []string {

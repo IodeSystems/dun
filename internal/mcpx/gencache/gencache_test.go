@@ -278,3 +278,28 @@ func TestNodeImportable(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 }
+
+// PruneAtMost prunes once per interval per root.
+func TestPruneAtMost(t *testing.T) {
+	c := &Cache{Root: t.TempDir(), Keep: 1}
+	get := func(v string) *Binding {
+		b, err := c.Get("s", Python, mkDocs(t, v))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	exists := func(b *Binding) bool { _, err := os.Stat(b.Path); return err == nil }
+	a := get("a")
+	old := time.Now().Add(-time.Hour)
+	os.Chtimes(strings.TrimSuffix(a.Path, ".py")+".ok", old, old)
+	get("b")
+	if err := c.PruneAtMost(time.Hour, nil); err != nil || exists(a) {
+		t.Fatalf("first prune: %v, a kept %v", err, exists(a))
+	}
+	a = get("a")
+	os.Chtimes(strings.TrimSuffix(a.Path, ".py")+".ok", old, old)
+	if err := c.PruneAtMost(time.Hour, nil); err != nil || !exists(a) {
+		t.Errorf("second prune within the hour ran: %v", err)
+	}
+}

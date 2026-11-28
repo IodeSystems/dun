@@ -113,6 +113,9 @@ type Gateway struct {
 
 	// afterFunc arms the grace stop: time.AfterFunc, or a test's clock.
 	afterFunc func(time.Duration, func()) gwTimer
+
+	// listChanged coalesces upstreams' tools/list_changed (coalesce.go).
+	listChanged coalescer
 }
 
 // gwTimer is the grace stop's timer: a *time.Timer, or a test's.
@@ -562,29 +565,36 @@ func (g *Gateway) listen() (string, error) {
 // again on its live connection (agentkit does not by itself), so the
 // engines' tools/list, and dund's mcp socket, see the new list.
 func (g *Gateway) notify(n mcpmgr.Notification) {
-	g.mu.Lock()
-	seen := map[any]bool{}
-	var to []func(string, string, map[string]any)
-	for _, c := range g.clients {
-		if c.key != n.ServerID || c.who.Notify == nil || seen[c.who.Engine] {
-			continue
-		}
-		seen[c.who.Engine] = true
-		to = append(to, c.who.Notify)
-	}
-	g.mu.Unlock()
-	go func() {
-		if n.Method == toolsListChanged {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			if _, err := g.mgr.RefreshTools(ctx, n.ServerID); err != nil {
-				log.Printf("dun: gateway: %s: tools/list_changed: listing again: %v", n.ServerID, err)
+	fan := func() {
+		g.mu.Lock()
+		seen := map[any]bool{}
+		var to []func(string, string, map[string]any)
+		for _, c := range g.clients {
+			if c.key != n.ServerID || c.who.Notify == nil || seen[c.who.Engine] {
+				continue
 			}
-			cancel()
+			seen[c.who.Engine] = true
+			to = append(to, c.who.Notify)
 		}
+		g.mu.Unlock()
 		for _, f := range to {
 			f(n.ServerID, n.Method, n.Params)
 		}
-	}()
+	}
+	if n.Method != toolsListChanged {
+		go fan()
+		return
+	}
+	// Coalesced: one listing (and one fan-out to the engines attached
+	// then) per burst.
+	g.listChanged.kick(n.ServerID, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		if _, err := g.mgr.RefreshTools(ctx, n.ServerID); err != nil {
+			log.Printf("dun: gateway: %s: tools/list_changed: listing again: %v", n.ServerID, err)
+		}
+		cancel()
+		fan()
+	})
 }
 
 // toolsListChanged is MCP's notification that a server's tools changed.

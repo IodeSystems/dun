@@ -642,11 +642,19 @@ func (h *Harness) leanMCPAnnounce() {
 		return
 	}
 	go func() {
+		var keep []gencache.Ref
 		for _, lang := range []string{protocol.LangPython, protocol.LangTS} {
-			if _, err := h.mcpxLink(lang); err != nil {
+			bs, err := h.mcpxLink(lang)
+			if err != nil {
 				h.noteServer("mcpx", "lib %s not linked: %s", lang, oneLine(err.Error(), 300))
 			}
+			for _, b := range bs {
+				keep = append(keep, gencache.Ref{Server: b.Server, Lang: b.Lang, ToolsHash: b.ToolsHash})
+			}
 		}
+		// The cache keeps this session's modules and the newest few of
+		// each other (other sessions link copies, which a prune leaves).
+		_ = mcpxCache().Prune(keep)
 		ids, lines := h.mcpxLines()
 		h.lean.mu.Lock()
 		if !h.lean.mcpDone {
