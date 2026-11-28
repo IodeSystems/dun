@@ -166,9 +166,10 @@ class Dun(BaseInstalledAgent):
         # a file, dunctl plan|agent|bash|ask|recap through bash. DUN_WORKSPACE_RULES=0 leaves
         # the task dir's AGENTS.md/CLAUDE.md out of the prompt. DUN_PLAN_ADVANCE=0
         # turns lean's plan auto-advance off (the model starts every step).
+        # DUN_PLAN_HANDOFF=0 drops the hand-off sentence from its notice.
         for var in ("DUN_PLAN_NUDGE_ROUNDS", "DUN_PLAN_NUDGE_FAILS", "DUN_PLAN_STALL_ROUNDS",
                     "DUN_CONTEXT_TOKENS", "DUN_MAX_OUTPUT_TOKENS", "DUN_HOST_TOOLS",
-                    "DUN_LEAN", "DUN_PROFILE", "DUN_WORKSPACE_RULES", "DUN_PLAN_ADVANCE",
+                    "DUN_LEAN", "DUN_PROFILE", "DUN_WORKSPACE_RULES", "DUN_PLAN_ADVANCE", "DUN_PLAN_HANDOFF",
                     "DUN_CONDUCT", "DUN_CONDUCT_MAX", "DUN_CONDUCT_ISOLATION", "DUN_SUB_CONTEXT"):
             if os.environ.get(var):
                 env[var] = os.environ[var]
