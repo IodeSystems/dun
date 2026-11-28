@@ -126,6 +126,7 @@ const (
 		"See `dunctl plan --help`, e.g. `dunctl plan add \"Fix X\" --effort medium --done-when \"tests pass\"`; the plan is the file $DUN_PLAN, which you may also edit. " +
 		"Give well-defined steps to sub-agents (`dunctl agent run --step N`); do small steps yourself. " +
 		"Think hard only on high-effort steps. " +
+		"Skills: `dunctl skill ls`, `dunctl skill show <name>`. " +
 		"Output is capped per reply: write a large file as a skeleton first, then fill it with {old, new} writes.\n" +
 		"Finish the whole task; install what is missing. Back up given data before changing it. Before finishing, " +
 		"run the task's checks against each requirement; keep working until they pass, or say which one cannot be met and why."
