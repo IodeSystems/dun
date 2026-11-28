@@ -25,11 +25,12 @@ func two(h *Harness) string {
 	return "## 2 [" + leanplan.Box(h.leanPlanNow().Get("2").Status) + "] two"
 }
 
-// bash runs a command; a call that the shell sent to the background under
-// load is followed by one more call, whose check sees the file.
-func bash(t *testing.T, h *Harness, cmd string) string {
+// bash runs a command and, while the result lacks want, calls true: under
+// load the shell hands a call to the background, and the plan file's check
+// (after each call) then sees the edit one call later.
+func bash(t *testing.T, h *Harness, cmd, want string) string {
 	out := fileCall(t, h, "bash", map[string]any{"command": cmd})
-	for i := 0; i < 20 && strings.Contains(out, "is still running"); i++ {
+	for i := 0; i < 40 && !strings.Contains(out, want); i++ {
 		time.Sleep(50 * time.Millisecond)
 		out += fileCall(t, h, "bash", map[string]any{"command": "true"})
 	}
@@ -60,7 +61,7 @@ func TestLean_FileEditStatusRefused(t *testing.T) {
 		t.Errorf("write [-]: %s", out)
 	}
 	// bash: closed, put back with the message
-	out := bash(t, h, "sed -i 's/^## 1 \\[>\\] one/## 1 [x] one\\naccount: ok/' "+path)
+	out := bash(t, h, "sed -i 's/^## 1 \\[>\\] one/## 1 [x] one\\naccount: ok/' "+path, "dunctl plan close 1")
 	if !strings.Contains(out, "dunctl plan close 1") || status(h, "1") != taskgraph.Doing {
 		t.Errorf("bash [x]: %s (%s)", out, status(h, "1"))
 	}
@@ -74,7 +75,7 @@ func TestLean_FileEditStatusRefused(t *testing.T) {
 	if out := fileCall(t, h, "write", map[string]any{"path": path, "old": "## 1 [x] one", "new": "## 1 [ ] one"}); !strings.Contains(out, "dunctl plan reopen 1") {
 		t.Errorf("write reopen: %s", out)
 	}
-	out = bash(t, h, "sed -i 's/^## 1 \\[x\\] one/## 1 [ ] one/' "+path)
+	out = bash(t, h, "sed -i 's/^## 1 \\[x\\] one/## 1 [ ] one/' "+path, "dunctl plan reopen 1")
 	if !strings.Contains(out, "dunctl plan reopen 1") || status(h, "1") != taskgraph.Done {
 		t.Errorf("bash reopen: %s (%s)", out, status(h, "1"))
 	}
@@ -115,7 +116,11 @@ func TestLean_ChildOwnedStepFileEditRefused(t *testing.T) {
 		}
 	}
 	// the same by bash: put back.
-	out := bash(t, h, "sed -i 's/^owner: child 1/owner: parent/' "+path)
+	cur, _ := os.ReadFile(path)
+	if err := os.WriteFile(path, []byte(strings.Replace(string(cur), "owner: child 1", "owner: parent", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := h.leanPlanCheck()
 	if !strings.Contains(out, "child 1 works it") {
 		t.Errorf("bash owner: %s", out)
 	}
@@ -141,7 +146,9 @@ func TestLean_ChildPlanWriteOwnStepOnly(t *testing.T) {
 		t.Errorf("child read: %s", out)
 	}
 	// own details: ok
-	if out := fileCall(t, child, "write", map[string]any{"path": path, "old": "done when: ok\n\n## 2", "new": "done when: ok\n\nnote from the child\n\n## 2"}); strings.HasPrefix(out, "ERROR") {
+	cur, _ := os.ReadFile(path)
+	head, tail, _ := strings.Cut(string(cur), two(h))
+	if out := fileCall(t, child, "write", map[string]any{"path": path, "content": head + "note from the child\n\n" + two(h) + tail}); strings.HasPrefix(out, "ERROR") {
 		t.Fatalf("own details: %s", out)
 	}
 	if d := h.leanPlanNow().Get("1").Details; !strings.Contains(d, "note from the child") {
@@ -162,11 +169,11 @@ func TestLean_ChildPlanWriteOwnStepOnly(t *testing.T) {
 		t.Error("a refused child write changed the plan")
 	}
 	// bash edit by the child is put back too.
-	out := bash(t, child, "sed -i 's/^## 2 \\[.\\] two/## 2 [ ] hacked/' "+path)
+	out := bash(t, child, "sed -i 's/^## 2 \\[.\\] two/## 2 [ ] hacked/' "+path, "put back")
 	if !strings.Contains(out, "put back") || h.leanPlanNow().Get("2").Title != "two" {
 		t.Errorf("child bash: %s", out)
 	}
-	if out := bash(t, child, "printf 'more\\n' >> /dev/null; sed -i 's/^note from the child/note b/' "+path); strings.Contains(out, "put back") {
+	if out := bash(t, child, "printf 'more\\n' >> /dev/null; sed -i 's/^note from the child/note b/' "+path, ""); strings.Contains(out, "put back") {
 		t.Errorf("child bash own details: %s", out)
 	}
 	if d := h.leanPlanNow().Get("1").Details; !strings.Contains(d, "note b") {
