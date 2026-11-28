@@ -249,7 +249,7 @@ func main() {
 	planNudgeRounds := flag.Int("plan-nudge-rounds", 0, "after this many rounds in a turn with no open plan node, the main agent is made to write the plan, once per turn (0 is off; unset: DUN_PLAN_NUDGE_ROUNDS, else 25)")
 	planStallRounds := flag.Int("plan-stall-rounds", 0, "after this many rounds in a turn with open plan nodes and no node moved, the main agent is made to update the plan, at most 3 times per turn (0 is off; unset: DUN_PLAN_STALL_ROUNDS, else 30)")
 	planNudgeFails := flag.Int("plan-nudge-fails", 0, "after this many failed tool results in a row with no open plan node, the main agent is made to write the plan, once per turn (0 is off; unset: DUN_PLAN_NUDGE_FAILS, else 4)")
-	nonInteractive := flag.Bool("non-interactive", false, "with --engine: a run no one answers or reads along (a script, a benchmark): no ask_user, and the model is told it is on its own")
+	nonInteractive := flag.Bool("non-interactive", false, "with --engine: a run no one answers or reads along (a script, a benchmark): no ask_user, and the model is told it is on its own; exits 1 when the last turn failed")
 	// Set by dun_start (through dund): a worker's reply goes to the MCP client
 	// model, not to a person, and no other session reaches it.
 	workerFlag := flag.Bool("worker", false, "with --engine, set by dun_start: a worker for an MCP client. The prompt leaves out the person-facing parts (answer formatting, thinking headings) and the peer and loop tools")
@@ -1283,6 +1283,13 @@ func main() {
 
 	if *prog {
 		runProgrammatic(ctx, h, em, in, peers, firstTask, closeCtx{workspace: absWS, sessionID: sessionID, wt: wt, rag: cfg.Rag})
+		if code := engineExit.Load(); code != 0 {
+			// os.Exit skips the defers: what they would do, first.
+			h.Close()
+			fmt.Fprintln(os.Stderr, "dun: the run's last turn failed (its error event says why)")
+			exitLink()
+			os.Exit(int(code))
+		}
 		return
 	}
 	reply := runHuman(ctx, h, firstTask, absWS, media.inputs(), *noTools)

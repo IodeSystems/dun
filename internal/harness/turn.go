@@ -16,6 +16,9 @@ import (
 // Resumed reports how many entries were restored from an existing session file.
 func (h *Harness) Resumed() int { return h.store.Loaded() }
 
+// NonInteractive: the run is --non-interactive (Config.NonInteractive).
+func (h *Harness) NonInteractive() bool { return h != nil && h.cfg.NonInteractive }
+
 // HistoryItem is one replayable conversation entry for a resuming client — the
 // neutral shape the --engine `history` event carries so a TUI can rebuild scrollback
 // without re-running any turn. A tool_call and its result share a CallID so the

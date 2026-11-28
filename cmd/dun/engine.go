@@ -793,6 +793,12 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 		if users == nil { // input is done; finish the background work, then leave
 			if !drainStep(ctx, h, em) {
 				em.emit(&proto.Exit{Reason: "input closed"})
+				// --non-interactive: a run whose last turn failed (a request
+				// refused, the budget cut) exits non-zero, after its error
+				// event; the caller has no one to read the event.
+				if h.NonInteractive() && lastTurnFailed.Load() {
+					engineExit.Store(1)
+				}
 				return
 			}
 			continue
@@ -1136,6 +1142,14 @@ func endTurn(ctx, tctx context.Context, h *harness.Harness, em *emitter, res age
 	return true
 }
 
+// lastTurnFailed: the latest turn ended on an error (emitTurnError);
+// beginTurn clears it.
+var lastTurnFailed atomic.Bool
+
+// engineExit is the engine's exit status once runProgrammatic returned; 0
+// unless a --non-interactive run's last turn failed (main exits with it).
+var engineExit atomic.Int32
+
 // replyID is the id of the turn's reply entry (the message event's id), or
 // "" for a turn with no reply text.
 func replyID(h *harness.Harness, reply string) string {
@@ -1178,6 +1192,7 @@ func emitFailedUsage(h *harness.Harness, em *emitter, res agent.TurnResult) {
 // the record cannot be attached to one of them and not the other; they had
 // already drifted apart once.
 func emitTurnError(sessionCtx context.Context, h *harness.Harness, em *emitter, err error) {
+	lastTurnFailed.Store(true)
 	h.RecordTurnError(err)
 	if e := dunconfig.SetupMissing(err); e != nil {
 		err = e
