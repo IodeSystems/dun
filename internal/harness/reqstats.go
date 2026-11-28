@@ -69,6 +69,8 @@ type RequestStat struct {
 	// ThinkBudget is the thinking budget (reasoning_budget_tokens) this
 	// request was sent with; 0 none (the endpoint's own).
 	ThinkBudget int
+	// ThinkPhase is what that budget was for: step, plan or between; "" none.
+	ThinkPhase string
 }
 
 // reqLiveEvery is the live update's minimum gap: about 4 a second, which a
@@ -85,6 +87,8 @@ type reqMeter struct {
 	effort func() string
 	// budget is the thinking budget the request was sent with (Harness.sentBudget).
 	budget func() int
+	// phase is the budget's phase (Harness.sentPhase).
+	phase func() string
 	// cpt is the chars-per-token for the live estimate, window the window,
 	// est the estimate of the prompt just built, and floor the prefix
 	// (system prompt and tool schemas) as last measured.
@@ -128,6 +132,9 @@ func (m *reqMeter) begin() {
 	}
 	if m.budget != nil {
 		m.cur.ThinkBudget = m.budget()
+	}
+	if m.phase != nil {
+		m.cur.ThinkPhase = m.phase()
 	}
 	ev := m.cur
 	m.mu.Unlock()
@@ -257,5 +264,6 @@ func (h *Harness) newReqMeter() *reqMeter {
 		now:    time.Now,
 		effort: func() string { s, _ := h.sentEffort.Load().(string); return s },
 		budget: func() int { return int(h.sentBudget.Load()) },
+		phase:  func() string { s, _ := h.sentPhase.Load().(string); return s },
 	}
 }

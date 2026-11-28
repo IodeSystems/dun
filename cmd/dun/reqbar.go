@@ -10,7 +10,7 @@ import (
 func requestEvent(f *proto.RequestFold, r harness.RequestStat) *proto.Request {
 	ev := &proto.Request{Phase: r.Phase, TTFTMS: r.TTFTMS, Prompt: r.Prompt, Cached: r.Cached,
 		CacheReported: r.CacheReported, PPS: r.PPS, PPSServer: r.PPSServer, Gen: r.Gen, TGS: r.TGS,
-		TGSServer: r.TGSServer, Exact: r.Exact, Ctx: r.Ctx, Window: r.Window, Effort: r.Effort, ThinkBudget: r.ThinkBudget}
+		TGSServer: r.TGSServer, Exact: r.Exact, Ctx: r.Ctx, Window: r.Window, Effort: r.Effort, ThinkBudget: r.ThinkBudget, ThinkPhase: r.ThinkPhase}
 	f.Note(ev)
 	return ev
 }

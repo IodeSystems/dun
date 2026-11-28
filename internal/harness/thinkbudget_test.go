@@ -48,12 +48,42 @@ func TestStepThinkBudget(t *testing.T) {
 			t.Errorf("%s +%d of %d: %d %v, want %d %v", c.word, c.bump, c.max, got, ok, c.want, c.ok)
 		}
 	}
-	t.Setenv("DUN_THINK_BUDGET", "low=1000, medium=3000,high=9000,bogus=1,low=x")
-	if b := thinkBudgets(); b["low"] != 1000 || b["medium"] != 3000 || b["high"] != 9000 || len(b) != 3 {
+	t.Setenv("DUN_THINK_BUDGET", "low=1000, medium=3000,high=9000,bogus=1,low=x,medium=0")
+	if b := thinkBudgets(); b["low"] != 1000 || b["medium"] != 3000 || b["high"] != 9000 || b["plan"] != 6144 || b["between"] != 4096 || len(b) != 5 {
 		t.Errorf("override: %v", b)
 	}
 	if n, _ := stepThinkBudget("high", 0, 32768); n != 9000 {
 		t.Errorf("high override: %d", n)
+	}
+}
+
+func TestPhaseThinkBudget(t *testing.T) {
+	for _, c := range []struct {
+		phase string
+		max   int
+		want  int
+		ok    bool
+	}{
+		{"plan", 32768, 6144, true},
+		{"between", 32768, 4096, true},
+		{"plan", 8192, 4096, true},  // clamped to max_tokens less the answer's room
+		{"between", 4096, 0, false}, // no room
+		{"plan", 0, 6144, true},     // uncapped
+	} {
+		got, ok := phaseThinkBudget(c.phase, c.max)
+		if got != c.want || ok != c.ok {
+			t.Errorf("%s of %d: %d %v, want %d %v", c.phase, c.max, got, ok, c.want, c.ok)
+		}
+	}
+	t.Setenv("DUN_THINK_BUDGET", "plan=1000,between=0")
+	if n, ok := phaseThinkBudget("plan", 32768); n != 1000 || !ok {
+		t.Errorf("plan override: %d %v", n, ok)
+	}
+	if n, ok := phaseThinkBudget("between", 32768); n != 0 || ok {
+		t.Errorf("between=0: %d %v", n, ok)
+	}
+	if b := thinkBudgets(); b["low"] != 2048 {
+		t.Errorf("step defaults kept: %v", b)
 	}
 }
 
@@ -75,31 +105,41 @@ func TestRoundOpts_LeanStepBudget(t *testing.T) {
 		}
 		return opts
 	}
-	// Planning: no step. applyGeneration's window budget is not sent.
-	if o := build(); budgetOf(o) != -1 || o.MaxTokens != defaultMaxOutputTokens || h.sentBudget.Load() != 0 {
-		t.Errorf("planning: budget %d max %d sent %d", budgetOf(o), o.MaxTokens, h.sentBudget.Load())
+	// Planning: no step, none started. The plan budget.
+	if o := build(); budgetOf(o) != 6144 || o.MaxTokens != defaultMaxOutputTokens || h.sentBudget.Load() != 6144 || h.sentPhase.Load() != "plan" {
+		t.Errorf("planning: budget %d max %d sent %d %v", budgetOf(o), o.MaxTokens, h.sentBudget.Load(), h.sentPhase.Load())
 	}
 	for _, s := range []struct{ effort string }{{"low"}, {"medium"}, {"high"}} {
 		if _, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": s.effort, "effort": s.effort, "done_when": "ok"}); msg != "" {
 			t.Fatal(msg)
 		}
 	}
+	// Steps added, none started: still planning.
+	if o := build(); budgetOf(o) != 6144 || h.sentPhase.Load() != "plan" {
+		t.Errorf("planned, not started: %d %v", budgetOf(o), h.sentPhase.Load())
+	}
 	for id, want := range map[string]int{"1": 2048, "2": 6144, "3": tbHigh} {
 		if _, msg := ctlCall(t, h, tok, "plan.start", map[string]any{"id": id}); msg != "" {
 			t.Fatal(msg)
 		}
 		o := build()
-		if budgetOf(o) != want || o.ReasoningBudgetMessage != llm.DefaultBudgetMessage || h.sentBudget.Load() != int64(want) {
+		if budgetOf(o) != want || o.ReasoningBudgetMessage != llm.DefaultBudgetMessage || h.sentBudget.Load() != int64(want) || h.sentPhase.Load() != "step" {
 			t.Errorf("step %s: budget %d msg %q sent %d, want %d", id, budgetOf(o), o.ReasoningBudgetMessage, h.sentBudget.Load(), want)
 		}
 		if _, msg := ctlCall(t, h, tok, "plan.close", map[string]any{"id": id, "account": "ok"}); msg != "" {
 			t.Fatal(msg)
 		}
 	}
-	// No step again: none.
-	if o := build(); budgetOf(o) != -1 {
-		t.Errorf("after the steps: %d", budgetOf(o))
+	// No step doing again, three done: between steps.
+	if o := build(); budgetOf(o) != 4096 || h.sentPhase.Load() != "between" {
+		t.Errorf("after the steps: %d %v", budgetOf(o), h.sentPhase.Load())
 	}
+	// between=0 and plan=0: nothing sent (openai dialect: no budget at all).
+	t.Setenv("DUN_THINK_BUDGET", "plan=0,between=0")
+	if o := build(); budgetOf(o) != -1 || h.sentBudget.Load() != 0 || h.sentPhase.Load() != "" {
+		t.Errorf("between=0: %d %v", budgetOf(o), h.sentPhase.Load())
+	}
+	t.Setenv("DUN_THINK_BUDGET", "")
 	// Step-up: a low step after two failed results is one word up.
 	if _, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": "again", "effort": "low", "done_when": "ok"}); msg != "" {
 		t.Fatal(msg)
@@ -154,7 +194,7 @@ func TestRoundOpts_DefaultModeUnchanged(t *testing.T) {
 
 // End to end, through the client to a fake server, openai dialect: the
 // body carries reasoning_budget_tokens (and the message) for each step's
-// word, and neither while planning.
+// word, 6144 while planning, 4096 between steps, none with between=0.
 func TestLean_ThinkBudgetOnTheWire(t *testing.T) {
 	capsHome(t)
 	srv := newLevelServer(t, []string{"low", "medium", "xhigh"})
@@ -181,7 +221,7 @@ func TestLean_ThinkBudgetOnTheWire(t *testing.T) {
 		}
 		return int(n)
 	}
-	if b := send(); budget(b) != -1 || b["reasoning_budget_message"] != nil {
+	if b := send(); budget(b) != 6144 || b["reasoning_budget_message"] != llm.DefaultBudgetMessage {
 		t.Errorf("planning: %v", b)
 	}
 	for _, e := range []string{"low", "medium", "high"} {
@@ -204,7 +244,11 @@ func TestLean_ThinkBudgetOnTheWire(t *testing.T) {
 			t.Fatal(msg)
 		}
 	}
-	if b := send(); budget(b) != -1 {
-		t.Errorf("after the steps: %v", b["reasoning_budget_tokens"])
+	if b := send(); budget(b) != 4096 {
+		t.Errorf("between steps: %v", b["reasoning_budget_tokens"])
+	}
+	t.Setenv("DUN_THINK_BUDGET", "between=0")
+	if b := send(); budget(b) != -1 || b["reasoning_budget_message"] != nil {
+		t.Errorf("between=0: %v", b)
 	}
 }

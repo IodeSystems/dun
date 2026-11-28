@@ -164,7 +164,8 @@ derive them from `turn`, tokens, tool calls or `done`.
   one asked for (lean pilot audit, 2026-11-27).
 - `thinkBudget` on every `request` phase: the thinking budget
   (`reasoning_budget_tokens`) the round was sent with, a lean step's
-  (docs/lean.md "Thinking budget"); absent when none was set.
+  (docs/lean.md "Thinking budget"); absent when none was set. `thinkPhase`
+  says what it was for: `step`, `plan` or `between`.
 - `request` is state: a snapshot keeps the last one, and it is the whole
   status bar. Clients show it and add nothing up, so a reconnect does not
   start the averages again.

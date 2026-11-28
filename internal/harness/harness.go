@@ -587,6 +587,9 @@ type Harness struct {
 	// sentBudget is the thinking budget the last request was sent with
 	// (stepBudgetOpts); 0 none. The request event's budget.
 	sentBudget atomic.Int64
+	// sentPhase is the phase that budget was for (thinkStep, thinkPlan,
+	// thinkBetween); "" none.
+	sentPhase atomic.Value
 	// effortHere: the person set /effort in this session (SetEffort); lean's
 	// step effort does not apply then (leaneffort.go).
 	effortHere atomic.Bool

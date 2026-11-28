@@ -188,6 +188,9 @@ type Request struct {
 	// ThinkBudget is the thinking budget (reasoning_budget_tokens) the
 	// request was sent with: a lean step's; absent when none was set.
 	ThinkBudget int `json:"thinkBudget,omitempty"`
+	// ThinkPhase is what that budget was for: "step", "plan" (no step
+	// started yet) or "between" (steps, none doing); absent with no budget.
+	ThinkPhase string `json:"thinkPhase,omitempty"`
 	// Session is the engine's figures over the session so far, on every
 	// request event, so the last one (a snapshot's) is the whole status bar:
 	// a client shows it and adds nothing up. Nil from an older engine.
