@@ -551,3 +551,38 @@ func TestNodeVersionTakesImport(t *testing.T) {
 		}
 	}
 }
+
+// Under --docker, NODE_OPTIONS's --import is set only when the container's
+// node takes it (probed once); an older node gets DUN_MCP_JS and NODE_PATH
+// and the prompt's by-path note; no node, neither.
+func TestLeanMCP_DockerNodeProbe(t *testing.T) {
+	for _, c := range []struct {
+		version         string
+		options, byPath bool
+	}{{"v16.20.0", false, true}, {"v18.18.2", false, true}, {"v22.1.0", true, false}, {"", false, false}} {
+		probes := 0
+		old := nodeProbe
+		nodeProbe = func(context.Context, DockerExec) string { probes++; return c.version }
+		h, _ := mcpxHarness(t, func(cf *Config) {
+			cf.Exec = DockerExec{Dir: cf.Workspace, Image: "dun-test-no-such-image", TmpDir: MkIsoTmp(cf.SessionFile)}
+		})
+		nodeProbe = old
+		d, ok := h.cfg.Exec.(DockerExec)
+		if !ok {
+			t.Fatalf("%s: exec %T", c.version, h.cfg.Exec)
+		}
+		env := strings.Join(d.Env, "\n")
+		if got := strings.Contains(env, "NODE_OPTIONS="); got != c.options {
+			t.Errorf("%q: NODE_OPTIONS %v:\n%s", c.version, got, env)
+		}
+		if !strings.Contains(env, "DUN_MCP_JS=") || !strings.Contains(env, "NODE_PATH=") {
+			t.Errorf("%q: env:\n%s", c.version, env)
+		}
+		if got := strings.Contains(h.Session.System, leanMCPJSByPath); got != c.byPath {
+			t.Errorf("%q: by-path note %v", c.version, got)
+		}
+		if probes != 1 {
+			t.Errorf("%q: %d probes", c.version, probes)
+		}
+	}
+}

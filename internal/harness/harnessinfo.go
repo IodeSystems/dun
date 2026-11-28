@@ -188,7 +188,7 @@ func (h *Harness) withExecEnv(e ExecBackend) ExecBackend {
 		if dir := h.leanBinDir(); dir != "" {
 			host = append(host, "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 		}
-		host = append(host, h.leanMCPEnv(true)...) // dun_mcp, @iodesystems/dun-mcp (leanmcplib.go)
+		host = append(host, h.leanMCPEnv(true, DockerExec{})...) // dun_mcp, @iodesystems/dun-mcp (leanmcplib.go)
 	}
 	switch b := e.(type) {
 	case *HostShell:
@@ -199,7 +199,7 @@ func (h *Harness) withExecEnv(e ExecBackend) ExecBackend {
 	case DockerExec:
 		b.Env, b.Live = append(env, lean...), h.liveEnv
 		if lean != nil {
-			b.Env = append(b.Env, h.leanMCPEnv(false)...) // the lib is in the isolation tmp's mount
+			b.Env = append(b.Env, h.leanMCPEnv(false, b)...) // the lib is in the isolation tmp's mount
 			b.LeanBin, _ = leanBinary()
 			b.JobsDir = h.leanJobsDir()
 			b.PlanDir = h.leanPlanDir()

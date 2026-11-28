@@ -578,6 +578,10 @@ func (h *Harness) mcpxLines() (ids []string, lines map[string]string) {
 const leanMCPHead = "MCP servers: `dunctl mcp <server> --help` lists a server's tools; Python `from dun_mcp.servers import <server>`; " +
 	"JS `@iodesystems/dun-mcp/servers/<server>`."
 
+// leanMCPJSByPath is the section's note when bash's node does not take
+// --import (leanMCPEnv): the package name does not resolve there.
+const leanMCPJSByPath = "JS: import from $DUN_MCP_JS (`$DUN_MCP_JS/servers/<server>.js`); this node does not resolve `@iodesystems/dun-mcp`."
+
 // leanMCPSection is the prompt's section, made once, at the session's
 // start (the prompt cache): "" with no server on. What it listed is what
 // later notices are measured against.
@@ -605,6 +609,9 @@ func (h *Harness) leanMCPSection() string {
 	}
 	var b strings.Builder
 	b.WriteString("\n\n" + leanMCPHead)
+	if h.lean.jsByPath {
+		b.WriteString("\n" + leanMCPJSByPath)
+	}
 	for _, id := range ids {
 		b.WriteString("\n" + lines[id])
 	}

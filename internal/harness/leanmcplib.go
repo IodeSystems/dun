@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"context"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -8,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	jsclient "github.com/iodesystems/dun/clients/js"
 	pyclient "github.com/iodesystems/dun/clients/python"
@@ -84,8 +86,12 @@ func mcpxRelinked(lib, lang string) error {
 }
 
 // leanMCPEnv is the import paths in bash's environment; host: in front of
-// dun's own values, a container: as they are.
-func (h *Harness) leanMCPEnv(host bool) []string {
+// dun's own values, a container (d): as they are. NODE_OPTIONS's --import
+// is set only where the node takes it (Node >= 18.19 on 18, >= 20.6 on
+// 20): an older node refuses to start with it, so there bash gets
+// DUN_MCP_JS and NODE_PATH only, and the prompt says to import by path
+// (leanMCPSection). A container's node is probed once (containerNode).
+func (h *Harness) leanMCPEnv(host bool, d DockerExec) []string {
 	lib := h.mcpxLibDir()
 	if lib == "" {
 		return nil
@@ -102,12 +108,57 @@ func (h *Harness) leanMCPEnv(host bool) []string {
 		join("NODE_PATH", filepath.Join(lib, "node"), string(os.PathListSeparator)),
 		"DUN_MCP_JS=" + js,
 	}
-	// --import is Node >= 18.19 (20.6): an older node refuses to start with
-	// it in NODE_OPTIONS, so a host whose node is older gets DUN_MCP_JS only.
-	if !host || nodeTakesImport() {
+	hasNode, takes := true, nodeTakesImport()
+	if !host {
+		hasNode, takes = h.containerNode(d)
+	}
+	h.lean.mu.Lock()
+	h.lean.jsByPath = hasNode && !takes
+	h.lean.mu.Unlock()
+	if takes {
 		env = append(env, join("NODE_OPTIONS", "--import "+filepath.Join(js, "register.mjs"), " "))
 	}
 	return env
+}
+
+// nodeProbe is `node --version` in d's image ("" when it has no node or
+// the probe failed). A var for tests.
+var nodeProbe = func(ctx context.Context, d DockerExec) string {
+	p := DockerExec{Dir: d.Dir, Image: d.Image}
+	res := p.Run(ctx, "command -v node >/dev/null 2>&1 || exit 0; node --version", nil)
+	if res.Code != 0 {
+		return ""
+	}
+	lines := strings.Split(strings.TrimSpace(res.Output), "\n")
+	if v := strings.TrimSpace(lines[len(lines)-1]); strings.HasPrefix(v, "v") {
+		return v
+	}
+	return ""
+}
+
+// containerNode is whether d's image has node and whether it takes
+// --import: probed once a session (the root's) for each image. A probe
+// that fails counts as no node.
+func (h *Harness) containerNode(d DockerExec) (hasNode, takesImport bool) {
+	r := h.leanRoot()
+	r.lean.mu.Lock()
+	v, ok := r.lean.nodeVersions[d.Image]
+	r.lean.mu.Unlock()
+	if !ok {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		v = nodeProbe(ctx, d)
+		cancel()
+		r.lean.mu.Lock()
+		if r.lean.nodeVersions == nil {
+			r.lean.nodeVersions = map[string]string{}
+		}
+		r.lean.nodeVersions[d.Image] = v
+		r.lean.mu.Unlock()
+	}
+	if v == "" {
+		return false, false
+	}
+	return true, nodeVersionTakesImport(v)
 }
 
 var (

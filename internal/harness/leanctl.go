@@ -62,6 +62,11 @@ type leanState struct {
 	mcpSection string
 	mcpLines   map[string]string
 	relisted   map[string]time.Time
+	// jsByPath: bash's node does not take NODE_OPTIONS's --import, so the
+	// prompt says to import by $DUN_MCP_JS (leanMCPEnv); nodeVersions is a
+	// container image's `node --version` ("" none), probed once (root).
+	jsByPath     bool
+	nodeVersions map[string]string
 }
 
 // leanRoot is the harness that owns the socket and the plan.
