@@ -82,7 +82,7 @@ func TestDeterministic(t *testing.T) {
 // stub runtime so tsc can resolve the import.
 const runtimeStub = `export type Result = { text: string; content: unknown[]; structured?: unknown; files: { path: string; mime: string; bytes: number }[] };
 export declare class McpError extends Error {}
-export declare function callTool(server: string, tool: string, args: object, toolsHash: string): Promise<Result | unknown>;
+export declare function callTool(server: string, tool: string, args: object, toolsHash: string, opts: { typed: boolean }): Promise<Result | unknown>;
 `
 
 // writeOut writes files into a fresh temp project and returns its dir.

@@ -218,7 +218,19 @@ class Behavior(Base):
     def test_call_tool_structured_dict(self):
         self.serve({"v": 1, "result": {"content": [], "structured": {"a": 1},
                                        "is_error": False, "hash": "h"}})
-        self.assertEqual(_runtime.call_tool("g", "t", {}, "h"), {"a": 1})
+        self.assertEqual(_runtime.call_tool("g", "t", {}, "h", typed=True), {"a": 1})
+
+    def test_call_tool_untyped_ignores_structured(self):
+        self.serve({"v": 1, "result": {"content": [], "structured": {"a": 1},
+                                       "is_error": False, "hash": "h"}})
+        r = _runtime.call_tool("g", "t", {}, "h", typed=False)
+        self.assertIsInstance(r, _runtime.Result)
+        self.assertEqual(r.structured, {"a": 1})
+
+    def test_call_tool_typed_falls_back_to_result(self):
+        self.serve({"v": 1, "result": {"content": [{"type": "text", "text": "hi"}],
+                                       "is_error": False, "hash": "h"}})
+        self.assertIsInstance(_runtime.call_tool("g", "t", {}, "h", typed=True), _runtime.Result)
 
     def test_call_tool_result(self):
         self.serve({"v": 1, "result": {"content": [{"type": "text", "text": "hi"}],

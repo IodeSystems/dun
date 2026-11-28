@@ -72,7 +72,7 @@ for (const f of fs.readdirSync(callsDir).filter((f) => f.endsWith(".json")).sort
         case "mcp.call":
           result = await rt.callTool(p.server, p.tool, p.args, p.hash, {
             outDir: p.out_dir, inlineMax: p.inline_max, workspace: p.workspace,
-            timeoutMs: fx.request?.timeout_ms, raw: true,
+            timeoutMs: fx.request?.timeout_ms,
           });
           break;
         case "mcp.servers": case "mcp.tools": case "mcp.bindings": case "nope": default:
@@ -125,10 +125,24 @@ test("session envelope: token, session, timeout_ms, hash", async () => {
   srv.close();
 });
 
+test("untyped returns the Result; typed without structured falls back to it", async () => {
+  const srv = await fake((r) => ({ v: 1, id: r.id, result: { content: [], structured: { x: 1 }, is_error: false } }));
+  setEnv({ DUN_CTL: srv.sock });
+  assert.deepEqual((await rt.callTool("s", "t", {}, undefined, { typed: false })).structured, { x: 1 });
+  assert.deepEqual((await rt.callTool("s", "t")).structured, { x: 1 });
+  srv.close();
+  const s2 = await fake((r) => ({ v: 1, id: r.id, result: { content: [], is_error: false } }));
+  setEnv({ DUN_CTL: s2.sock });
+  const r = await rt.callTool("s", "t", {}, undefined, { typed: true });
+  assert.equal(r.isError, false);
+  assert.ok("content" in r);
+  s2.close();
+});
+
 test("structured content is returned when present", async () => {
   const srv = await fake((r) => ({ v: 1, id: r.id, result: { content: [], structured: { x: 1 }, is_error: false } }));
   setEnv({ DUN_CTL: srv.sock });
-  assert.deepEqual(await rt.callTool("s", "t"), { x: 1 });
+  assert.deepEqual(await rt.callTool("s", "t", {}, undefined, { typed: true }), { x: 1 });
   srv.close();
 });
 

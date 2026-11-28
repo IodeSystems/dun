@@ -68,7 +68,7 @@ def ref_cycle(*, tree: RefCycle_Node, a: Optional[RefCycle_A] = None, again: Opt
     if again is not None:
         _args["again"] = again
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "ref_cycle", _args, "aa86d69cce1f4195f368e8df9de921f906fef1a4b57cf933e3148b3517a2ccf7"))
+    return cast(Result, call_tool(SERVER, "ref_cycle", _args, "aa86d69cce1f4195f368e8df9de921f906fef1a4b57cf933e3148b3517a2ccf7", typed=False))
 
 
 OneofObjects_ShapeV0 = TypedDict("OneofObjects_ShapeV0", {
@@ -116,7 +116,7 @@ def oneof_objects(*, shape: Union[OneofObjects_ShapeV0, OneofObjects_ShapeV1], t
     if target is not None:
         _args["target"] = target
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "oneof_objects", _args, "fde845707cb66de2af56ab5458eca273b07edc0dd02ac7edaad4ee43073976dc"))
+    return cast(Result, call_tool(SERVER, "oneof_objects", _args, "fde845707cb66de2af56ab5458eca273b07edc0dd02ac7edaad4ee43073976dc", typed=False))
 
 
 def mixed_enum(*, v: Any = None, c: Optional[Literal[42]] = None, typed: Optional[Literal["x", "y"]] = None, **extra: Any) -> Result:
@@ -136,7 +136,7 @@ def mixed_enum(*, v: Any = None, c: Optional[Literal[42]] = None, typed: Optiona
     if typed is not None:
         _args["typed"] = typed
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "mixed_enum", _args, "5a5eb92c4d72ffeaed98201468f626c94d23f1072af512bb7da18f6cab91ef1a"))
+    return cast(Result, call_tool(SERVER, "mixed_enum", _args, "5a5eb92c4d72ffeaed98201468f626c94d23f1072af512bb7da18f6cab91ef1a", typed=False))
 
 
 _NestedArrays_GridItemItem_req = TypedDict("_NestedArrays_GridItemItem_req", {
@@ -165,7 +165,7 @@ def nested_arrays(*, grid: Optional[List[List[NestedArrays_GridItemItem]]] = Non
     if anything is not None:
         _args["anything"] = anything
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "nested_arrays", _args, "ab9a6b5ac6d0b1580dfb4028d10dfeb607aeb090047c35c73d4c1cfb94ac988b"))
+    return cast(Result, call_tool(SERVER, "nested_arrays", _args, "ab9a6b5ac6d0b1580dfb4028d10dfeb607aeb090047c35c73d4c1cfb94ac988b", typed=False))
 
 
 AdditionalProps_Labels = TypedDict("AdditionalProps_Labels", {
@@ -208,7 +208,7 @@ def additional_props(*, counts: Optional[Dict[str, int]] = None, labels: Optiona
         _args["keyed"] = keyed
     if reqOnly is not None:
         _args["reqOnly"] = reqOnly
-    return cast(Result, call_tool(SERVER, "additional_props", _args, "4d89bd3e3f6248d43d385880ed6cca006ce210e54c85ef9d4166fec620a2629e"))
+    return cast(Result, call_tool(SERVER, "additional_props", _args, "4d89bd3e3f6248d43d385880ed6cca006ce210e54c85ef9d4166fec620a2629e", typed=False))
 
 
 def nullable(*, typeArray: Optional[str] = None, anyOfNull: Optional[Literal["light", "dark"]] = None, openapi: Optional[int] = None, multi: Optional[Union[int, str, List[bool]]] = None, **extra: Any) -> Result:
@@ -231,7 +231,7 @@ def nullable(*, typeArray: Optional[str] = None, anyOfNull: Optional[Literal["li
     if multi is not None:
         _args["multi"] = multi
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "nullable", _args, "5f2d0072ced4c719bbf196d3e2d19dbda5f67e448df4ae127878a4e04454a0fb"))
+    return cast(Result, call_tool(SERVER, "nullable", _args, "5f2d0072ced4c719bbf196d3e2d19dbda5f67e448df4ae127878a4e04454a0fb", typed=False))
 
 
 DeepNesting_L1L2L3L4ItemL5 = TypedDict("DeepNesting_L1L2L3L4ItemL5", {
@@ -271,7 +271,7 @@ def deep_nesting(*, l1: Optional[DeepNesting_L1] = None, **extra: Any) -> Result
     if l1 is not None:
         _args["l1"] = l1
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "deep_nesting", _args, "0701dea0796fdfae8eef24f180af0579bf6feda9a00ef1b8c3bdc354d1805c01"))
+    return cast(Result, call_tool(SERVER, "deep_nesting", _args, "0701dea0796fdfae8eef24f180af0579bf6feda9a00ef1b8c3bdc354d1805c01", typed=False))
 
 
 def keyword_names(*, class_: str, hyphen_name: str, from_: Optional[str] = None, type_: Optional[str] = None, import_: Optional[bool] = None, def_: Optional[int] = None, lambda_: Optional[float] = None, None_: None = None, default: Optional[str] = None, function: Optional[str] = None, with_space: Optional[str] = None, x_y: Optional[str] = None, _weird: Optional[str] = None, _123start: Optional[str] = None, a_b_c: Optional[str] = None, na_ve: Optional[str] = None, kwargs: Optional[Dict[str, Any]] = None, self: Optional[str] = None, args: Optional[List[Any]] = None, __proto__: Optional[str] = None, constructor: Optional[str] = None, **extra: Any) -> Result:
@@ -341,7 +341,7 @@ def keyword_names(*, class_: str, hyphen_name: str, from_: Optional[str] = None,
     if constructor is not None:
         _args["constructor"] = constructor
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "keyword-names", _args, "2790b1a3523bc928eee529adb60298fd3e313bde30dd946e3eebbb4764470d03"))
+    return cast(Result, call_tool(SERVER, "keyword-names", _args, "2790b1a3523bc928eee529adb60298fd3e313bde30dd946e3eebbb4764470d03", typed=False))
 
 
 AllOf_Base = TypedDict("AllOf_Base", {
@@ -395,7 +395,7 @@ def all_of(*, merged: Optional[AllOf_Merged] = None, wrapped: Optional[AllOf_Bas
     if refSiblings is not None:
         _args["refSiblings"] = refSiblings
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "all_of", _args, "b8aba02d42d7b953d92ba3e0d4ae1260525528e26b4e2f26927ee01033185d3f"))
+    return cast(Result, call_tool(SERVER, "all_of", _args, "b8aba02d42d7b953d92ba3e0d4ae1260525528e26b4e2f26927ee01033185d3f", typed=False))
 
 
 def fallbacks(*, tuple_: Any = None, oldTuple: Any = None, patterned: Any = None, cond: Any = None, negated: Any = None, deps: Any = None, remote: Any = None, anchor: Any = None, missing: Any = None, uneval: Any = None, has: Any = None, lookahead: Optional[str] = None, never: Any = None, both: Any = None, untypedMix: Any = None, badType: Any = None, **extra: Any) -> Result:
@@ -471,7 +471,7 @@ def fallbacks(*, tuple_: Any = None, oldTuple: Any = None, patterned: Any = None
     if badType is not None:
         _args["badType"] = badType
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "fallbacks", _args, "14e701de94c96a9e711f448980708ed5f6f2441f12156d020772f07fcd42d43c"))
+    return cast(Result, call_tool(SERVER, "fallbacks", _args, "14e701de94c96a9e711f448980708ed5f6f2441f12156d020772f07fcd42d43c", typed=False))
 
 
 Draft4_Thing = str
@@ -502,7 +502,7 @@ def draft4(*, n: Optional[float] = None, ref: Optional[Draft4_Thing] = None, unt
     if empty is not None:
         _args["empty"] = empty
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "draft4", _args, "fc857d89d337c6ea2f6eb1e5b26ebf67d9ab12dce128017d7feaee02f3306c53"))
+    return cast(Result, call_tool(SERVER, "draft4", _args, "fc857d89d337c6ea2f6eb1e5b26ebf67d9ab12dce128017d7feaee02f3306c53", typed=False))
 
 
 def no_input_schema(**extra: Any) -> Result:
@@ -513,7 +513,7 @@ def no_input_schema(**extra: Any) -> Result:
     """
     _args: Dict[str, Any] = {}
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "no_input_schema", _args, "08438483966683f93f63673efbdc587bac926f86b19593fa470c3272acc4d316"))
+    return cast(Result, call_tool(SERVER, "no_input_schema", _args, "08438483966683f93f63673efbdc587bac926f86b19593fa470c3272acc4d316", typed=False))
 
 
 WithOutputOutput_Item = TypedDict("WithOutputOutput_Item", {
@@ -540,7 +540,7 @@ def with_output(**extra: Any) -> WithOutputOutput:
     """
     _args: Dict[str, Any] = {}
     _args.update(extra)
-    return cast("WithOutputOutput", call_tool(SERVER, "with_output", _args, "69671ffa94421827219e53963aa569d54a668d2d80b9c86d6f332043fe237276"))
+    return cast("WithOutputOutput", call_tool(SERVER, "with_output", _args, "69671ffa94421827219e53963aa569d54a668d2d80b9c86d6f332043fe237276", typed=True))
 
 
 def injection(*, q_uote: Optional[str] = None, mode: Optional[Literal["a'b", "c\"d", "`e`", "\"\"\"", "${x}", "\\"]] = None, __import____os___system__x__: Optional[str] = None, line_break: Optional[str] = None, **extra: Any) -> Result:
@@ -565,7 +565,7 @@ def injection(*, q_uote: Optional[str] = None, mode: Optional[Literal["a'b", "c\
     if line_break is not None:
         _args["line\nbreak"] = line_break
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "injection", _args, "5a2242236df58046badf3e2b0a75cc550e77e913e6e54a09c0df5aa6f72b7cdd"))
+    return cast(Result, call_tool(SERVER, "injection", _args, "5a2242236df58046badf3e2b0a75cc550e77e913e6e54a09c0df5aa6f72b7cdd", typed=False))
 
 
 def annotations_(*, old: Optional[str] = None, when: Optional[str] = None, x_ext: Optional[str] = None, **extra: Any) -> Result:
@@ -585,4 +585,4 @@ def annotations_(*, old: Optional[str] = None, when: Optional[str] = None, x_ext
     if x_ext is not None:
         _args["x-ext"] = x_ext
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "annotations", _args, "fbbe9f9b50cb13b814d34a3514724da662c8e46a4bc5c3a8904ff701cf9e2cbf"))
+    return cast(Result, call_tool(SERVER, "annotations", _args, "fbbe9f9b50cb13b814d34a3514724da662c8e46a4bc5c3a8904ff701cf9e2cbf", typed=False))

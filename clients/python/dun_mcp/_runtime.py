@@ -250,10 +250,13 @@ def _call(server: str, tool: str, args: Optional[Dict[str, Any]], tool_hash: Opt
     return res
 
 
-def call_tool(server: str, tool: str, args: Dict[str, Any], tool_hash: str) -> Any:
-    """Call a tool for generated bindings: the structuredContent dict when
-    the tool returned one, else a Result. Raises McpError (ToolError for isError)."""
+def call_tool(server: str, tool: str, args: Dict[str, Any], tool_hash: str,
+              typed: bool = False) -> Any:
+    """Call a tool for generated bindings. `typed` is true when the tool has an
+    outputSchema: then the structuredContent dict is returned, or the Result when
+    the server sent none. Untyped: always the Result. Raises McpError
+    (ToolError for isError)."""
     res = _call(server, tool, args, tool_hash)
-    if isinstance(res.structured, dict):
+    if typed and isinstance(res.structured, dict):
         return res.structured
     return res

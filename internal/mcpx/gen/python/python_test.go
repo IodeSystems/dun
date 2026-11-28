@@ -154,7 +154,7 @@ func stub(t *testing.T, dir string) {
 	write(t, filepath.Join(pkg, "_runtime.py"), `
 class McpError(Exception): pass
 class Result(dict): pass
-def call_tool(server, tool, args, tools_hash):
+def call_tool(server, tool, args, tools_hash, typed=False):
     return {"server": server, "tool": tool, "args": args, "hash": tools_hash}
 `)
 }

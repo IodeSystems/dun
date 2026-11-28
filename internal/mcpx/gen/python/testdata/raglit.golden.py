@@ -19,7 +19,7 @@ def branch_diff(*, branch: str, **extra: Any) -> Result:
     """
     _args: Dict[str, Any] = {"branch": branch}
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "branch_diff", _args, "c12ff4a8f0fba2c9d47ec07a53f94820b19e2de8d70143a311448af5a89944e2"))
+    return cast(Result, call_tool(SERVER, "branch_diff", _args, "c12ff4a8f0fba2c9d47ec07a53f94820b19e2de8d70143a311448af5a89944e2", typed=False))
 
 
 def branch_list(*, index: Optional[str] = None, **extra: Any) -> Result:
@@ -33,7 +33,7 @@ def branch_list(*, index: Optional[str] = None, **extra: Any) -> Result:
     if index is not None:
         _args["index"] = index
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "branch_list", _args, "fb4d95417a563a363181834641c202ede66526a7943c7f038d1c4546390cb27d"))
+    return cast(Result, call_tool(SERVER, "branch_list", _args, "fb4d95417a563a363181834641c202ede66526a7943c7f038d1c4546390cb27d", typed=False))
 
 
 def forget(*, paths: List[str], index: Optional[str] = None, **extra: Any) -> Result:
@@ -48,7 +48,7 @@ def forget(*, paths: List[str], index: Optional[str] = None, **extra: Any) -> Re
     if index is not None:
         _args["index"] = index
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "forget", _args, "d5ab26fe5f4cefac11489dad0d68a7afe6b5375133dc0895cbd57734a5bb1360"))
+    return cast(Result, call_tool(SERVER, "forget", _args, "d5ab26fe5f4cefac11489dad0d68a7afe6b5375133dc0895cbd57734a5bb1360", typed=False))
 
 
 def get_document(*, path: str, from_: Optional[float] = None, index: Optional[str] = None, max_chars: Optional[float] = None, offset: Optional[float] = None, page: Optional[float] = None, query: Optional[str] = None, to: Optional[float] = None, **extra: Any) -> Result:
@@ -81,7 +81,7 @@ def get_document(*, path: str, from_: Optional[float] = None, index: Optional[st
     if to is not None:
         _args["to"] = to
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "get_document", _args, "7ea53fee7a7583677130fdf9c78d5f268073db78836eb1052ba8a0ea91964582"))
+    return cast(Result, call_tool(SERVER, "get_document", _args, "7ea53fee7a7583677130fdf9c78d5f268073db78836eb1052ba8a0ea91964582", typed=False))
 
 
 def get_fields(*, path: str, index: Optional[str] = None, **extra: Any) -> Result:
@@ -96,7 +96,7 @@ def get_fields(*, path: str, index: Optional[str] = None, **extra: Any) -> Resul
     if index is not None:
         _args["index"] = index
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "get_fields", _args, "c9028d37407d916d28615c598fbfad695919a883b83a96d0912e3eebc726c137"))
+    return cast(Result, call_tool(SERVER, "get_fields", _args, "c9028d37407d916d28615c598fbfad695919a883b83a96d0912e3eebc726c137", typed=False))
 
 
 def index_status(*, index: Optional[str] = None, **extra: Any) -> Result:
@@ -110,7 +110,7 @@ def index_status(*, index: Optional[str] = None, **extra: Any) -> Result:
     if index is not None:
         _args["index"] = index
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "index_status", _args, "a12455b13025d5170bd2ec2d1c9c9d48d893262a5f037fec5639a2fc3b42a747"))
+    return cast(Result, call_tool(SERVER, "index_status", _args, "a12455b13025d5170bd2ec2d1c9c9d48d893262a5f037fec5639a2fc3b42a747", typed=False))
 
 
 def ingest(*, analyze: Optional[bool] = None, explain: Optional[bool] = None, index: Optional[str] = None, paths: Optional[List[str]] = None, title: Optional[str] = None, url: Optional[str] = None, **extra: Any) -> Result:
@@ -139,7 +139,7 @@ def ingest(*, analyze: Optional[bool] = None, explain: Optional[bool] = None, in
     if url is not None:
         _args["url"] = url
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "ingest", _args, "5e35916af3285e96b5f8a6376e5436df1c21fa31790d74941fe4220b578729b0"))
+    return cast(Result, call_tool(SERVER, "ingest", _args, "5e35916af3285e96b5f8a6376e5436df1c21fa31790d74941fe4220b578729b0", typed=False))
 
 
 def list_documents(*, index: Optional[str] = None, name: Optional[str] = None, **extra: Any) -> Result:
@@ -156,7 +156,7 @@ def list_documents(*, index: Optional[str] = None, name: Optional[str] = None, *
     if name is not None:
         _args["name"] = name
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "list_documents", _args, "498b6b2f1cfc7ed3e158547df16f05c2f51a02772051ef04a2e8b45c29a47ca1"))
+    return cast(Result, call_tool(SERVER, "list_documents", _args, "498b6b2f1cfc7ed3e158547df16f05c2f51a02772051ef04a2e8b45c29a47ca1", typed=False))
 
 
 def list_indexes(**extra: Any) -> Result:
@@ -167,7 +167,7 @@ def list_indexes(**extra: Any) -> Result:
     """
     _args: Dict[str, Any] = {}
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "list_indexes", _args, "cd68b664475857ecfaf3ceac5b501fd99ab191748c1fe950d2ed9081487e7f5c"))
+    return cast(Result, call_tool(SERVER, "list_indexes", _args, "cd68b664475857ecfaf3ceac5b501fd99ab191748c1fe950d2ed9081487e7f5c", typed=False))
 
 
 def manage_index(*, action: Literal["status", "pause", "resume", "ignore", "unignore", "allow", "disallow", "purge", "prune"], confirm: Optional[bool] = None, index: Optional[str] = None, pattern: Optional[str] = None, **extra: Any) -> Result:
@@ -188,7 +188,7 @@ def manage_index(*, action: Literal["status", "pause", "resume", "ignore", "unig
     if pattern is not None:
         _args["pattern"] = pattern
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "manage_index", _args, "7bd074e66a7327df255e9aafba35217bae10797d895943e0c83bc28526b91837"))
+    return cast(Result, call_tool(SERVER, "manage_index", _args, "7bd074e66a7327df255e9aafba35217bae10797d895943e0c83bc28526b91837", typed=False))
 
 
 def ocr(*, data: Optional[str] = None, mime: Optional[str] = None, path: Optional[str] = None, **extra: Any) -> Result:
@@ -208,7 +208,7 @@ def ocr(*, data: Optional[str] = None, mime: Optional[str] = None, path: Optiona
     if path is not None:
         _args["path"] = path
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "ocr", _args, "44c6a9de1c01bce4190353599c93c6109073887af3b7068d62c4129407999f02"))
+    return cast(Result, call_tool(SERVER, "ocr", _args, "44c6a9de1c01bce4190353599c93c6109073887af3b7068d62c4129407999f02", typed=False))
 
 
 def search(*, query: str, index: Optional[str] = None, limit: Optional[float] = None, mode: Optional[Literal["bm25", "vec", "hybrid"]] = None, path: Optional[str] = None, siblings: Optional[bool] = None, **extra: Any) -> Result:
@@ -235,7 +235,7 @@ def search(*, query: str, index: Optional[str] = None, limit: Optional[float] = 
     if siblings is not None:
         _args["siblings"] = siblings
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "search", _args, "331a103963e2b7f650358e0cdd012b8fbec4addb3fe966e750c7f4873a889165"))
+    return cast(Result, call_tool(SERVER, "search", _args, "331a103963e2b7f650358e0cdd012b8fbec4addb3fe966e750c7f4873a889165", typed=False))
 
 
 def search_figures(*, query: str, index: Optional[str] = None, limit: Optional[float] = None, path: Optional[str] = None, **extra: Any) -> Result:
@@ -256,4 +256,4 @@ def search_figures(*, query: str, index: Optional[str] = None, limit: Optional[f
     if path is not None:
         _args["path"] = path
     _args.update(extra)
-    return cast(Result, call_tool(SERVER, "search_figures", _args, "2cb56f3792fb5f6385e4bd28f94c0e6e0311a39cf4d6d6ec49e4c1dc41575077"))
+    return cast(Result, call_tool(SERVER, "search_figures", _args, "2cb56f3792fb5f6385e4bd28f94c0e6e0311a39cf4d6d6ec49e4c1dc41575077", typed=False))

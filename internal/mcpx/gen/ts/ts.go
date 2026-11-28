@@ -6,7 +6,7 @@
 //
 //	import { callTool, McpError } from "@iodesystems/dun-mcp/runtime"
 //
-//	callTool(server: string, tool: string, args: object, toolHash: string):
+//	callTool(server: string, tool: string, args: object, toolHash: string, opts: {typed: boolean}):
 //	    Promise<Result | unknown>
 //	type Result = { text: string; content: unknown[]; structured?: unknown;
 //	                files: { path: string; mime: string; bytes: number }[] }
@@ -113,7 +113,11 @@ func Emit(server string, docs []*schema.Doc, generatorVersion string) []File {
 		if allOpt {
 			jsArg = "args = {}"
 		}
-		fmt.Fprintf(&js, "export async function %s(%s) {\n  return callTool(SERVER, %s, args, %s);\n}\n", fn, jsArg, q(d.Name), q(d.Hash))
+		typed := "false"
+		if outT != "" {
+			typed = "true"
+		}
+		fmt.Fprintf(&js, "export async function %s(%s) {\n  return callTool(SERVER, %s, args, %s, { typed: %s });\n}\n", fn, jsArg, q(d.Name), q(d.Hash), typed)
 	}
 	return []File{
 		{Name: base + ".js", Content: js.Bytes()},

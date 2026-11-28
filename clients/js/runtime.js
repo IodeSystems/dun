@@ -169,10 +169,10 @@ function textOf(content) {
 }
 
 /**
- * Call a tool. Resolves with the tool's structured content when it has some,
- * else a Result. Rejects with ToolError when the tool answered isError.
+ * Call a tool. Resolves with a Result; with opts.typed (the tool has an
+ * outputSchema) resolves with the structured content when the server sent some. Rejects with ToolError when the tool answered isError.
  * @param {string} server @param {string} tool @param {object} [args] @param {string} [toolHash]
- * @param {{timeoutMs?: number, outDir?: string, inlineMax?: number, workspace?: string, raw?: boolean}} [opts]
+ * @param {{timeoutMs?: number, outDir?: string, inlineMax?: number, workspace?: string, typed?: boolean}} [opts]
  */
 export async function callTool(server, tool, args = {}, toolHash = undefined, opts = {}) {
   const params = { server, tool, args: args ?? {} };
@@ -203,7 +203,7 @@ export async function callTool(server, tool, args = {}, toolHash = undefined, op
     e.result = result;
     throw e;
   }
-  if (!opts.raw && result.structured !== undefined) return result.structured;
+  if (opts.typed && result.structured !== undefined) return result.structured;
   return result;
 }
 

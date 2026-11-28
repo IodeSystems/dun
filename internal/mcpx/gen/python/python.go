@@ -3,7 +3,7 @@
 // Assumed runtime API (the dun_mcp runtime is a separate node):
 //
 //	from dun_mcp._runtime import call_tool, Result, McpError
-//	call_tool(server: str, tool: str, args: dict, tool_hash: str) -> Result | dict
+//	call_tool(server: str, tool: str, args: dict, tool_hash: str, typed: bool = False) -> Result | dict
 //
 // call_tool sends mcp.call (docs/mcpx-protocol.md) with the wire names in
 // args and params.hash = tool_hash, the tool's own hash (schema.Doc.Hash),
@@ -378,9 +378,9 @@ func (e *emitter) tool(w *bytes.Buffer, d *schema.Doc) {
 		w.WriteString("    _args.update(extra)\n")
 	}
 	if d.Output != nil {
-		fmt.Fprintf(w, "    return cast(%s, call_tool(SERVER, %s, _args, %s))\n", pyStr(cast), pyStr(d.Name), pyStr(d.Hash))
+		fmt.Fprintf(w, "    return cast(%s, call_tool(SERVER, %s, _args, %s, typed=True))\n", pyStr(cast), pyStr(d.Name), pyStr(d.Hash))
 	} else {
-		fmt.Fprintf(w, "    return cast(Result, call_tool(SERVER, %s, _args, %s))\n", pyStr(d.Name), pyStr(d.Hash))
+		fmt.Fprintf(w, "    return cast(Result, call_tool(SERVER, %s, _args, %s, typed=False))\n", pyStr(d.Name), pyStr(d.Hash))
 	}
 }
 

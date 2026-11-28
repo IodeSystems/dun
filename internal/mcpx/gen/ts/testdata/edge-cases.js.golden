@@ -6,61 +6,61 @@ const SERVER = "edge-cases";
 const TOOLS_HASH = "2bf4049af2a871bba9e345e1443de3ea4708cc6aaab0ff956edbffbba3b53533";
 
 export async function additional_props(args = {}) {
-  return callTool(SERVER, "additional_props", args, "4d89bd3e3f6248d43d385880ed6cca006ce210e54c85ef9d4166fec620a2629e");
+  return callTool(SERVER, "additional_props", args, "4d89bd3e3f6248d43d385880ed6cca006ce210e54c85ef9d4166fec620a2629e", { typed: false });
 }
 
 export async function all_of(args = {}) {
-  return callTool(SERVER, "all_of", args, "b8aba02d42d7b953d92ba3e0d4ae1260525528e26b4e2f26927ee01033185d3f");
+  return callTool(SERVER, "all_of", args, "b8aba02d42d7b953d92ba3e0d4ae1260525528e26b4e2f26927ee01033185d3f", { typed: false });
 }
 
 export async function annotations(args = {}) {
-  return callTool(SERVER, "annotations", args, "fbbe9f9b50cb13b814d34a3514724da662c8e46a4bc5c3a8904ff701cf9e2cbf");
+  return callTool(SERVER, "annotations", args, "fbbe9f9b50cb13b814d34a3514724da662c8e46a4bc5c3a8904ff701cf9e2cbf", { typed: false });
 }
 
 export async function deep_nesting(args = {}) {
-  return callTool(SERVER, "deep_nesting", args, "0701dea0796fdfae8eef24f180af0579bf6feda9a00ef1b8c3bdc354d1805c01");
+  return callTool(SERVER, "deep_nesting", args, "0701dea0796fdfae8eef24f180af0579bf6feda9a00ef1b8c3bdc354d1805c01", { typed: false });
 }
 
 export async function draft4(args = {}) {
-  return callTool(SERVER, "draft4", args, "fc857d89d337c6ea2f6eb1e5b26ebf67d9ab12dce128017d7feaee02f3306c53");
+  return callTool(SERVER, "draft4", args, "fc857d89d337c6ea2f6eb1e5b26ebf67d9ab12dce128017d7feaee02f3306c53", { typed: false });
 }
 
 export async function fallbacks(args = {}) {
-  return callTool(SERVER, "fallbacks", args, "14e701de94c96a9e711f448980708ed5f6f2441f12156d020772f07fcd42d43c");
+  return callTool(SERVER, "fallbacks", args, "14e701de94c96a9e711f448980708ed5f6f2441f12156d020772f07fcd42d43c", { typed: false });
 }
 
 export async function injection(args = {}) {
-  return callTool(SERVER, "injection", args, "5a2242236df58046badf3e2b0a75cc550e77e913e6e54a09c0df5aa6f72b7cdd");
+  return callTool(SERVER, "injection", args, "5a2242236df58046badf3e2b0a75cc550e77e913e6e54a09c0df5aa6f72b7cdd", { typed: false });
 }
 
 export async function keyword_names(args) {
-  return callTool(SERVER, "keyword-names", args, "2790b1a3523bc928eee529adb60298fd3e313bde30dd946e3eebbb4764470d03");
+  return callTool(SERVER, "keyword-names", args, "2790b1a3523bc928eee529adb60298fd3e313bde30dd946e3eebbb4764470d03", { typed: false });
 }
 
 export async function mixed_enum(args = {}) {
-  return callTool(SERVER, "mixed_enum", args, "5a5eb92c4d72ffeaed98201468f626c94d23f1072af512bb7da18f6cab91ef1a");
+  return callTool(SERVER, "mixed_enum", args, "5a5eb92c4d72ffeaed98201468f626c94d23f1072af512bb7da18f6cab91ef1a", { typed: false });
 }
 
 export async function nested_arrays(args = {}) {
-  return callTool(SERVER, "nested_arrays", args, "ab9a6b5ac6d0b1580dfb4028d10dfeb607aeb090047c35c73d4c1cfb94ac988b");
+  return callTool(SERVER, "nested_arrays", args, "ab9a6b5ac6d0b1580dfb4028d10dfeb607aeb090047c35c73d4c1cfb94ac988b", { typed: false });
 }
 
 export async function no_input_schema(args = {}) {
-  return callTool(SERVER, "no_input_schema", args, "08438483966683f93f63673efbdc587bac926f86b19593fa470c3272acc4d316");
+  return callTool(SERVER, "no_input_schema", args, "08438483966683f93f63673efbdc587bac926f86b19593fa470c3272acc4d316", { typed: false });
 }
 
 export async function nullable(args = {}) {
-  return callTool(SERVER, "nullable", args, "5f2d0072ced4c719bbf196d3e2d19dbda5f67e448df4ae127878a4e04454a0fb");
+  return callTool(SERVER, "nullable", args, "5f2d0072ced4c719bbf196d3e2d19dbda5f67e448df4ae127878a4e04454a0fb", { typed: false });
 }
 
 export async function oneof_objects(args) {
-  return callTool(SERVER, "oneof_objects", args, "fde845707cb66de2af56ab5458eca273b07edc0dd02ac7edaad4ee43073976dc");
+  return callTool(SERVER, "oneof_objects", args, "fde845707cb66de2af56ab5458eca273b07edc0dd02ac7edaad4ee43073976dc", { typed: false });
 }
 
 export async function ref_cycle(args) {
-  return callTool(SERVER, "ref_cycle", args, "aa86d69cce1f4195f368e8df9de921f906fef1a4b57cf933e3148b3517a2ccf7");
+  return callTool(SERVER, "ref_cycle", args, "aa86d69cce1f4195f368e8df9de921f906fef1a4b57cf933e3148b3517a2ccf7", { typed: false });
 }
 
 export async function with_output(args = {}) {
-  return callTool(SERVER, "with_output", args, "69671ffa94421827219e53963aa569d54a668d2d80b9c86d6f332043fe237276");
+  return callTool(SERVER, "with_output", args, "69671ffa94421827219e53963aa569d54a668d2d80b9c86d6f332043fe237276", { typed: true });
 }

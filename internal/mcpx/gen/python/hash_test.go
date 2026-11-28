@@ -46,7 +46,7 @@ func TestHashesAreTheProtocols(t *testing.T) {
 	}
 	for _, h := range ins {
 		th, _ := protocol.ToolHash(h)
-		if !strings.Contains(out, "call_tool(SERVER, \""+h.Name+"\", _args, \""+th+"\"))") {
+		if !strings.Contains(out, "call_tool(SERVER, \""+h.Name+"\", _args, \""+th+"\", typed=") {
 			t.Errorf("%s: no call with its hash %s", h.Name, th)
 		}
 	}

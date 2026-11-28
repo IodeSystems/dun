@@ -23,8 +23,8 @@ export interface CallOptions {
   inlineMax?: number;
   /** dund socket only: the project directory (default: the working directory). */
   workspace?: string;
-  /** Return the Result even when the tool has structured content. */
-  raw?: boolean;
+  /** The tool has an outputSchema: resolve with its structured content when the server sent some, else the Result. Default false: always the Result. */
+  typed?: boolean;
 }
 
 export declare class McpError extends Error {
