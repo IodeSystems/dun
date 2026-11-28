@@ -29,6 +29,10 @@ const (
 	// fakeSlowEnv is milliseconds the fake sleeps before it answers
 	// initialize: poly-lsp indexing a big repo before it says anything.
 	fakeSlowEnv = "DUN_FAKE_SLOW_MS"
+	// fakeToolsEnv is milliseconds the fake sleeps before it answers
+	// tools/list: the discovery phase after the handshake, where
+	// waitServerTools sits.
+	fakeToolsEnv = "DUN_FAKE_TOOLS_MS"
 	// fakeIndexEnv makes the fake poly-lsp a build that speaks the index
 	// protocol (indexstate_test.go): its `mcp --help` lists --index-budget
 	// (a "limit" mode: the interim build's --index-max-files), and after
@@ -381,6 +385,9 @@ func serveFake(tools map[string]func(map[string]any) string) {
 			result = map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{"tools": map[string]any{}},
 				"serverInfo": map[string]any{"name": "fake", "version": "1"}}
 		case "tools/list":
+			if ms, err := strconv.Atoi(os.Getenv(fakeToolsEnv)); err == nil {
+				time.Sleep(time.Duration(ms) * time.Millisecond)
+			}
 			var list []map[string]any
 			for name := range tools {
 				list = append(list, map[string]any{"name": name, "description": "fake " + name,

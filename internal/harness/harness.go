@@ -515,14 +515,20 @@ type Harness struct {
 	lastStart   map[string]time.Duration // id → how long its last start took
 	// starting is the servers a start is in flight for, and since when: a
 	// slow one (poly-lsp indexing a big repo takes a minute) is said to be
-	// starting rather than off, and is not started a second time.
-	starting map[string]time.Time
+	// starting rather than off, and is not started a second time. The token
+	// is the start's generation (startGen): a cancelled start's late delete
+	// must not clear the marker of the start that replaced it.
+	starting map[string]startMark
+	// startGen counts starts, giving each a token (servers_runtime.go).
+	startGen atomic.Uint64
 	// srvLogs is each server's activity log (serverlog.go); closed is closed
 	// by Close, which ends the log's stderr readers.
 	srvLogs serverLogs
 	// startStop cancels a start in flight (startServer), with why: a
-	// server switched off while it starts stops starting.
-	startStop map[string]context.CancelCauseFunc
+	// server switched off while it starts stops starting. gen is the
+	// start's token (startMark): a cancelled start's late delete must not
+	// remove the cancel function of the start that replaced it.
+	startStop map[string]startStopEntry
 	// reloads counts reloadServers calls in flight, starts included: what
 	// follows a reload (indexstate.go's retry) waits for none to be.
 	reloads atomic.Int32
@@ -827,7 +833,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	store.onNotify = cfg.OnNotify
 	h := &Harness{mgr: mgr, store: store, client: cfg.Client,
 		onRetry: cfg.OnRetry, wake: make(chan struct{}, 16),
-		cfg: cfg, specs: servers, sessSw: sessSw, exts: exts, extErrs: extErrs, lastErr: map[string]string{}, lastStart: map[string]time.Duration{}, starting: map[string]time.Time{}, closed: make(chan struct{}),
+		cfg: cfg, specs: servers, sessSw: sessSw, exts: exts, extErrs: extErrs, lastErr: map[string]string{}, lastStart: map[string]time.Duration{}, starting: map[string]startMark{}, closed: make(chan struct{}),
 		ownsMgr: ownsMgr, parent: cfg.Parent, agentID: cfg.AgentID,
 		sideCalls: &sideCallStats{}, surfacing: &surfacingStats{}, cache: &cacheStats{}}
 	store.onToolResult = h.deliverLifted

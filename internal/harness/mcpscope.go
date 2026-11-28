@@ -138,6 +138,7 @@ func (h *Harness) reconcileServers(ctx context.Context, restart map[string]bool)
 		return b.String()
 	}
 	// Stops first, so the shell restart and the starts see the new set.
+	freshRestart := map[string]bool{}
 	for id, o := range old {
 		n, ok := now[id]
 		// A changed instance is another connection: the shared one, or this
@@ -149,6 +150,20 @@ func (h *Harness) reconcileServers(ctx context.Context, restart map[string]bool)
 		if direct(o, true) && !direct(n, ok) {
 			h.cancelStart(id, errSwitchedOff)
 		}
+		// A restart of a server whose start is in flight: the process was
+		// just stopped above, and the start block below would skip the
+		// server as starting. Cancel the in-flight start and mark a FRESH
+		// one (a new token the old start's late delete cannot clear) so the
+		// start block starts it again with the new settings — otherwise it
+		// stays down until the old start's timeout, and then it is not
+		// restarted. The fresh mark must precede the cancel's async unwind:
+		// the old start clears its own marker on the way out, and if that
+		// beats the start block the server would be started a second time.
+		if restart[id] && direct(n, ok) && h.isStarting(id) {
+			h.markStartingFresh(id)
+			freshRestart[id] = true
+			h.cancelStart(id, errRestarted)
+		}
 	}
 	var firstErr error
 	if hostedKey(prev) != hostedKey(next) || restart[mcpserver.ServerShell] {
@@ -158,6 +173,12 @@ func (h *Harness) reconcileServers(ctx context.Context, restart map[string]bool)
 	}
 	for _, n := range next {
 		o, had := old[n.ID]
+		// A restart of an in-flight start: it is marked (fresh token)
+		// already, and must be started again.
+		if freshRestart[n.ID] {
+			starts = append(starts, n)
+			continue
+		}
 		if !direct(n, true) || h.mgr.ServerStarted(n.ID) || h.isStarting(n.ID) || (direct(o, had) && !restart[n.ID] && o.Instance == n.Instance) {
 			continue
 		}
