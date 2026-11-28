@@ -1,0 +1,438 @@
+package harness
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/iodesystems/dun/internal/ctl"
+	"github.com/iodesystems/dun/internal/mcpserver"
+	"github.com/iodesystems/dun/internal/mcpx/protocol"
+	"github.com/iodesystems/dun/internal/oauth"
+)
+
+// The fake mcpx server (persona "mcpx"): tools with real schemas, an
+// outputSchema, an isError result, an image, a tool the config switches
+// off, and one that changes the tool list (it writes fakeMcpxMark, and
+// tools/list adds "added" while the file is there).
+const fakeMcpxMark = "DUN_FAKE_MCPX_MARK"
+
+const fakePNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+
+func fakeMcpxTools() []map[string]any {
+	obj := func(props map[string]any, req ...string) map[string]any {
+		m := map[string]any{"type": "object", "properties": props}
+		if len(req) > 0 {
+			m["required"] = req
+		}
+		return m
+	}
+	tools := []map[string]any{
+		{"name": "echo", "description": "Echo x back. Second sentence.", "inputSchema": obj(map[string]any{
+			"x": map[string]any{"type": "integer", "description": "a number"},
+			"s": map[string]any{"type": "string", "description": "a word"}}, "x")},
+		{"name": "sum", "description": "Add a and b.", "inputSchema": obj(map[string]any{
+			"a": map[string]any{"type": "number"}, "b": map[string]any{"type": "number"}}, "a", "b"),
+			"outputSchema": obj(map[string]any{"total": map[string]any{"type": "number"}}, "total")},
+		{"name": "fail", "description": "Always fails.", "inputSchema": obj(map[string]any{})},
+		{"name": "image", "description": "A 1x1 PNG.", "inputSchema": obj(map[string]any{})},
+		{"name": "hidden", "description": "Switched off by the config.", "inputSchema": obj(map[string]any{})},
+		{"name": "change", "description": "Change the tool list.", "inputSchema": obj(map[string]any{})},
+	}
+	if _, err := os.Stat(os.Getenv(fakeMcpxMark)); err == nil {
+		tools = append(tools, map[string]any{"name": "added", "description": "Joined later.", "inputSchema": obj(map[string]any{})})
+	}
+	return tools
+}
+
+func serveMcpxFake() {
+	in := bufio.NewReader(os.Stdin)
+	out := bufio.NewWriter(os.Stdout)
+	send := func(v any) {
+		b, _ := json.Marshal(v)
+		out.Write(append(b, '\n'))
+		out.Flush()
+	}
+	for {
+		line, err := in.ReadBytes('\n')
+		if err != nil {
+			return
+		}
+		var msg struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+			Params struct {
+				Name      string         `json:"name"`
+				Arguments map[string]any `json:"arguments"`
+			} `json:"params"`
+		}
+		if json.Unmarshal(line, &msg) != nil || len(msg.ID) == 0 {
+			continue
+		}
+		var result, rpcErr any
+		text := func(s string) []map[string]any { return []map[string]any{{"type": "text", "text": s}} }
+		switch msg.Method {
+		case "initialize":
+			result = map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{"tools": map[string]any{"listChanged": true}},
+				"serverInfo": map[string]any{"name": "fake-mcpx", "version": "1"}, "instructions": "Fake tools for mcpx tests. More text here."}
+		case "tools/list":
+			result = map[string]any{"tools": fakeMcpxTools()}
+		case "tools/call":
+			a := msg.Params.Arguments
+			b, _ := json.Marshal(a)
+			fakeLogf("call %s %s", msg.Params.Name, b)
+			switch msg.Params.Name {
+			case "echo":
+				if _, ok := a["x"]; !ok {
+					rpcErr = map[string]any{"code": -32602, "message": "x is required"}
+					break
+				}
+				result = map[string]any{"content": text(fmt.Sprintf("x=%v s=%v", a["x"], a["s"]))}
+			case "sum":
+				ta, _ := a["a"].(float64)
+				tb, _ := a["b"].(float64)
+				result = map[string]any{"content": text(fmt.Sprint(ta + tb)), "structuredContent": map[string]any{"total": ta + tb}}
+			case "fail":
+				result = map[string]any{"content": text("it broke"), "isError": true}
+			case "image":
+				result = map[string]any{"content": []map[string]any{{"type": "image", "mimeType": "image/png", "data": fakePNG}}}
+			case "change":
+				_ = os.WriteFile(os.Getenv(fakeMcpxMark), []byte("x"), 0o600)
+				result = map[string]any{"content": text("changed")}
+			case "added":
+				result = map[string]any{"content": text("added ran")}
+			default:
+				rpcErr = map[string]any{"code": -32601, "message": "no tool " + msg.Params.Name}
+			}
+		case "ping":
+			result = map[string]any{}
+		default:
+			rpcErr = map[string]any{"code": -32601, "message": "no method " + msg.Method}
+		}
+		resp := map[string]any{"jsonrpc": "2.0", "id": msg.ID}
+		if rpcErr != nil {
+			resp["error"] = rpcErr
+		} else {
+			resp["result"] = result
+		}
+		send(resp)
+		if msg.Params.Name == "change" {
+			send(map[string]any{"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+		}
+	}
+}
+
+// mcpxHarness is a lean session with the fake server "fake" (tool hidden
+// switched off), and the fake's log.
+func mcpxHarness(t *testing.T, opts ...func(*Config)) (*Harness, string) {
+	t.Helper()
+	mark := filepath.Join(t.TempDir(), "changed")
+	cmd, logPath := fakeBin(t, "fake-mcpx", "mcpx", fakeMcpxMark+"="+mark)
+	srv := []mcpserver.Server{{ID: "fake", Command: cmd, Autostart: true, Disable: []string{"hidden"}, Env: []string{"FAKE_SECRET=s3cr3t-value"}}}
+	h, _ := leanHarness(t, append([]func(*Config){func(c *Config) { c.Servers = srv }}, opts...)...)
+	return h, logPath
+}
+
+// mcpxCtl is one mcp.* call: the result into res, or the error.
+func mcpxCtl(t *testing.T, h *Harness, token, method string, params any, res any) *ctl.Error {
+	t.Helper()
+	raw, _ := json.Marshal(params)
+	rep, err := ctl.Call(context.Background(), h.lean.sock, ctl.Request{ID: 1, Method: method, Token: token, Params: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.V != protocol.Version {
+		t.Errorf("%s: v %d", method, rep.V)
+	}
+	if rep.Error != nil {
+		return rep.Error
+	}
+	if res != nil {
+		if err := json.Unmarshal(rep.Result, res); err != nil {
+			t.Fatalf("%s: %v: %s", method, err, rep.Result)
+		}
+	}
+	return nil
+}
+
+func TestLeanMCP_ServersToolsCall(t *testing.T) {
+	h, logPath := mcpxHarness(t)
+	tok := h.lean.token
+
+	// mcp.tools starts nothing new here (autostart), waits for it, and
+	// leaves the switched-off tool out of the list and the hash.
+	var tr protocol.ToolsResult
+	if e := mcpxCtl(t, h, tok, protocol.MethodTools, protocol.ToolsParams{Server: "fake"}, &tr); e != nil {
+		t.Fatalf("tools: %+v", e)
+	}
+	var names []string
+	for _, tl := range tr.Tools {
+		names = append(names, tl.Name)
+		if tl.Hash == "" {
+			t.Errorf("%s: no hash", tl.Name)
+		}
+	}
+	if got := strings.Join(names, ","); got != "change,echo,fail,image,sum" || strings.Join(tr.Off, ",") != "hidden" || tr.ToolsHash == "" {
+		t.Errorf("tools %s off %v hash %q", got, tr.Off, tr.ToolsHash)
+	}
+	var sr protocol.ServersResult
+	if e := mcpxCtl(t, h, tok, protocol.MethodServers, nil, &sr); e != nil {
+		t.Fatal(e)
+	}
+	if len(sr.Servers) != 1 || sr.Servers[0].ID != "fake" || sr.Servers[0].State != protocol.StateRunning ||
+		sr.Servers[0].Tools != 5 || sr.Servers[0].ToolsHash != tr.ToolsHash || sr.Servers[0].Auth.State != protocol.AuthNone {
+		t.Errorf("servers: %+v", sr.Servers)
+	}
+	raw, _ := json.Marshal(sr)
+	if strings.Contains(string(raw), "s3cr3t") || strings.Contains(string(raw), "fake-mcpx") {
+		t.Errorf("servers carries the env or the command: %s", raw)
+	}
+	hashOf := func(name string) string {
+		for _, tl := range tr.Tools {
+			if tl.Name == name {
+				return tl.Hash
+			}
+		}
+		return ""
+	}
+
+	// text
+	var cr protocol.CallResult
+	if e := mcpxCtl(t, h, tok, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "echo", Args: json.RawMessage(`{"x":1,"s":"hi"}`), Hash: hashOf("echo")}, &cr); e != nil {
+		t.Fatal(e)
+	}
+	if len(cr.Content) != 1 || cr.Content[0].Text != "x=1 s=hi" || cr.IsError || cr.Stale || cr.Hash != hashOf("echo") {
+		t.Errorf("echo: %+v", cr)
+	}
+	// structured
+	cr = protocol.CallResult{}
+	if e := mcpxCtl(t, h, tok, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "sum", Args: json.RawMessage(`{"a":2,"b":3}`)}, &cr); e != nil {
+		t.Fatal(e)
+	}
+	if string(cr.Structured) != `{"total":5}` {
+		t.Errorf("sum structured: %s", cr.Structured)
+	}
+	// is_error is a result
+	cr = protocol.CallResult{}
+	if e := mcpxCtl(t, h, tok, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "fail"}, &cr); e != nil || !cr.IsError || cr.Content[0].Text != "it broke" {
+		t.Errorf("fail: %+v %+v", cr, e)
+	}
+	// image: spilled into the session's out dir
+	cr = protocol.CallResult{}
+	if e := mcpxCtl(t, h, tok, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "image"}, &cr); e != nil {
+		t.Fatal(e)
+	}
+	if len(cr.Files) != 1 || cr.Content[0].Data != "" || cr.Content[0].Path != cr.Files[0].Path || cr.Files[0].Mime != "image/png" ||
+		!strings.HasPrefix(cr.Files[0].Path, h.mcpxOutDir()+string(filepath.Separator)) {
+		t.Errorf("image: %+v (out dir %s)", cr, h.mcpxOutDir())
+	} else if b, err := os.ReadFile(cr.Files[0].Path); err != nil || len(b) != int(cr.Files[0].Bytes) || !strings.HasPrefix(string(b), "\x89PNG") {
+		t.Errorf("image file: %v %d", err, len(b))
+	}
+	// out_dir given: there; a relative one is bad_request
+	dir := filepath.Join(t.TempDir(), "o")
+	cr = protocol.CallResult{}
+	if e := mcpxCtl(t, h, tok, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "image", OutDir: dir}, &cr); e != nil || len(cr.Files) != 1 || filepath.Dir(cr.Files[0].Path) != dir {
+		t.Errorf("image out_dir: %+v %+v", cr, e)
+	}
+	if e := mcpxCtl(t, h, tok, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "image", OutDir: "rel"}, nil); e == nil || e.Code != protocol.CodeBadRequest {
+		t.Errorf("relative out_dir: %+v", e)
+	}
+
+	// stale: an old hash with args that fit runs, marked; args that do not
+	// fit are refused, and nothing reaches the server.
+	cr = protocol.CallResult{}
+	if e := mcpxCtl(t, h, tok, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "echo", Args: json.RawMessage(`{"x":7}`), Hash: "old"}, &cr); e != nil || !cr.Stale || cr.Hash != hashOf("echo") {
+		t.Errorf("stale ok: %+v %+v", cr, e)
+	}
+	before := len(fakeLog(logPath))
+	e := mcpxCtl(t, h, tok, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "echo", Args: json.RawMessage(`{"x":"seven"}`), Hash: "old"}, nil)
+	if e == nil || e.Code != protocol.CodeStale || !strings.Contains(string(e.Data), hashOf("echo")) || !strings.Contains(string(e.Data), `"/x"`) {
+		t.Errorf("stale refused: %+v", e)
+	}
+	if after := len(fakeLog(logPath)); after != before {
+		t.Errorf("a stale refusal reached the server: %d → %d", before, after)
+	}
+	// the server's -32602 is invalid_args
+	if e := mcpxCtl(t, h, tok, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "echo"}, nil); e == nil || e.Code != protocol.CodeInvalidArgs {
+		t.Errorf("-32602: %+v", e)
+	}
+	// tool_off, unknown_tool, unknown_server
+	if e := mcpxCtl(t, h, tok, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "hidden"}, nil); e == nil || e.Code != protocol.CodeToolOff {
+		t.Errorf("hidden: %+v", e)
+	}
+	if strings.Contains(strings.Join(fakeLog(logPath), "\n"), "call hidden") {
+		t.Error("a switched-off tool reached the server")
+	}
+	if e := mcpxCtl(t, h, tok, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "nope"}, nil); e == nil || e.Code != protocol.CodeUnknownTool || !strings.Contains(string(e.Data), `"echo"`) {
+		t.Errorf("nope: %+v", e)
+	}
+	if e := mcpxCtl(t, h, tok, protocol.MethodTools, protocol.ToolsParams{Server: "ghost"}, nil); e == nil || e.Code != protocol.CodeUnknownServer || !strings.Contains(string(e.Data), `"fake"`) {
+		t.Errorf("ghost: %+v", e)
+	}
+	// a wrong token
+	if e := mcpxCtl(t, h, ctl.NewToken(), protocol.MethodServers, nil, nil); e == nil || e.Code != protocol.CodeNotAllowed {
+		t.Errorf("token: %+v", e)
+	}
+	// bindings: both languages, under the lib dir
+	for _, lang := range []string{protocol.LangPython, protocol.LangTS} {
+		var br protocol.BindingsResult
+		if e := mcpxCtl(t, h, tok, protocol.MethodBindings, protocol.BindingsParams{Server: "fake", Lang: lang}, &br); e != nil {
+			t.Fatalf("%s: %+v", lang, e)
+		}
+		b, err := os.ReadFile(br.Path)
+		if err != nil || !strings.HasPrefix(br.Path, h.mcpxLibDir()+string(filepath.Separator)) || br.ToolsHash != tr.ToolsHash ||
+			!strings.Contains(string(b), tr.ToolsHash) || strings.Contains(string(b), "hidden") {
+			t.Errorf("%s binding %+v: %v", lang, br, err)
+		}
+	}
+	if e := mcpxCtl(t, h, tok, protocol.MethodBindings, protocol.BindingsParams{Server: "fake", Lang: "rust"}, nil); e == nil || e.Code != protocol.CodeBadRequest {
+		t.Errorf("rust: %+v", e)
+	}
+}
+
+// A server that needs a login fails at once with needs_login (no wait on
+// the broker); a switched-off one is tool_off.
+func TestLeanMCP_NeedsLoginAndOff(t *testing.T) {
+	h, _ := mcpxHarness(t, func(c *Config) {
+		c.Servers = append(c.Servers,
+			mcpserver.Server{ID: "jira", URL: "http://127.0.0.1:1/mcp?key=abc123secret", OAuth: &oauth.Spec{ClientID: "c"}},
+			mcpserver.Server{ID: "zoff", Command: "true"})
+	})
+	h.srvMu.Lock()
+	for i := range h.specs {
+		if h.specs[i].ID == "jira" {
+			h.specs[i].Autostart = true // on, but never started: its start would log in
+		}
+	}
+	h.srvMu.Unlock()
+	tok := h.lean.token
+	e := mcpxCtl(t, h, tok, protocol.MethodCall, protocol.CallParams{Server: "jira", Tool: "x"}, nil)
+	if e == nil || e.Code != protocol.CodeNeedsLogin || !strings.Contains(string(e.Data), `"login":"dun mcp login jira"`) {
+		t.Errorf("jira: %+v", e)
+	}
+	if e := mcpxCtl(t, h, tok, protocol.MethodTools, protocol.ToolsParams{Server: "zoff"}, nil); e == nil || e.Code != protocol.CodeToolOff {
+		t.Errorf("zoff: %+v", e)
+	}
+	var sr protocol.ServersResult
+	mcpxCtl(t, h, tok, protocol.MethodServers, nil, &sr)
+	got := map[string]protocol.Server{}
+	for _, s := range sr.Servers {
+		got[s.ID] = s
+	}
+	if got["jira"].Auth.State != protocol.AuthNeedsLogin || got["zoff"].State != protocol.StateOff {
+		t.Errorf("servers: %+v", sr.Servers)
+	}
+	raw, _ := json.Marshal(sr)
+	if strings.Contains(string(raw), "abc123secret") {
+		t.Errorf("a URL's query in the reply: %s", raw)
+	}
+	ids := make([]string, 0, len(got))
+	for id := range got {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	if strings.Join(ids, ",") != "fake,jira,zoff" {
+		t.Errorf("ids %v", ids)
+	}
+}
+
+// A secret in an error is redacted.
+func TestLeanMCP_Redact(t *testing.T) {
+	s := mcpserver.Server{ID: "x", Headers: map[string]string{"Authorization": "Bearer tok-123456"}, Env: []string{"K=envsecret"}}
+	got := mcpxRedact(s, "HTTP 401 from https://h/mcp?api_key=zzz: Bearer tok-123456 envsecret")
+	if strings.Contains(got, "zzz") || strings.Contains(got, "tok-123456") || strings.Contains(got, "envsecret") {
+		t.Errorf("redact: %s", got)
+	}
+}
+
+func TestJSONPointer(t *testing.T) {
+	for in, want := range map[string]string{"$": "", "$.x": "/x", "$.a[0].b": "/a/0/b", `$["a/b"]`: "/a~1b", `$.r["x y"][2]`: "/r/x y/2"} {
+		if got := jsonPointer(in); got != want {
+			t.Errorf("%s: %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A child's token: its parent's servers (the same connection), with the
+// same switches; its lib dir is its own.
+func TestLeanMCP_ChildToken(t *testing.T) {
+	h, _ := mcpxHarness(t)
+	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "child work", "effort": "low", "done_when": "ok"})
+	if _, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
+		t.Fatal(msg)
+	}
+	sa := h.agentByID(1)
+	sa.mu.Lock()
+	child := sa.h
+	sa.mu.Unlock()
+	var cr protocol.CallResult
+	if e := mcpxCtl(t, h, child.lean.token, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "echo", Args: json.RawMessage(`{"x":2}`)}, &cr); e != nil || cr.Content[0].Text != "x=2 s=<nil>" {
+		t.Errorf("child call: %+v %+v", cr, e)
+	}
+	if e := mcpxCtl(t, h, child.lean.token, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "hidden"}, nil); e == nil || e.Code != protocol.CodeToolOff {
+		t.Errorf("child hidden: %+v", e)
+	}
+	var br protocol.BindingsResult
+	if e := mcpxCtl(t, h, child.lean.token, protocol.MethodBindings, protocol.BindingsParams{Server: "fake", Lang: "python"}, &br); e != nil ||
+		!strings.HasPrefix(br.Path, filepath.Join(h.isoTmp(), "lib.1")+string(filepath.Separator)) {
+		t.Errorf("child binding: %+v %+v", br, e)
+	}
+}
+
+// tools/list_changed: the server is listed again (restarted), and the
+// model is told in the prompt's one-line form.
+func TestLeanMCP_ListChanged(t *testing.T) {
+	h, _ := mcpxHarness(t)
+	tok := h.lean.token
+	if !strings.Contains(h.Session.System, "\n- fake (5 tools): Fake tools for mcpx tests\n") &&
+		!strings.HasSuffix(h.Session.System, "\n- fake (5 tools): Fake tools for mcpx tests") {
+		t.Fatalf("prompt:\n%s", h.Session.System)
+	}
+	sys := h.Session.System
+	if e := mcpxCtl(t, h, tok, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "change"}, nil); e != nil {
+		t.Fatal(e)
+	}
+	leanWait(t, "the notice", func() bool { return strings.Contains(queuedText(h), "MCP servers changed:\n- fake (6 tools): Fake tools") })
+	var tr protocol.ToolsResult
+	if e := mcpxCtl(t, h, tok, protocol.MethodTools, protocol.ToolsParams{Server: "fake"}, &tr); e != nil || len(tr.Tools) != 6 {
+		t.Errorf("after list_changed: %d tools %+v", len(tr.Tools), e)
+	}
+	if h.Session.System != sys {
+		t.Error("the prompt changed mid-session")
+	}
+	if strings.Contains(queuedText(h), "added") {
+		t.Errorf("a notice names a tool:\n%s", queuedText(h))
+	}
+}
+
+// The prompt's section for two servers, exactly; a blurb from mcp.json's
+// description wins, and is cut to 60 characters.
+func TestLeanMCP_PromptSection(t *testing.T) {
+	cmd, _ := fakeBin(t, "fake-mcpx", "mcpx", fakeMcpxMark+"="+filepath.Join(t.TempDir(), "m"))
+	h, _ := leanHarness(t, func(c *Config) {
+		c.Servers = []mcpserver.Server{
+			{ID: "raglit2", Command: cmd, Autostart: true, Description: "search attached document indexes"},
+			{ID: "playwright", Command: cmd, Autostart: true, Disable: []string{"hidden", "change"},
+				Description: "browser automation, headless and isolated, with a very long description that goes on"},
+			{ID: "offline", Command: cmd},
+		}
+	})
+	want := "\n\n" + leanMCPHead +
+		"\n- playwright (4 tools): browser automation, headless and isolated, with a very…" +
+		"\n- raglit2 (6 tools): search attached document indexes"
+	if !strings.Contains(h.Session.System, want) {
+		t.Errorf("section:\n%s\nwant:\n%s", h.Session.System, want)
+	}
+	if strings.Contains(h.Session.System, "offline") || strings.Contains(h.Session.System, "echo") {
+		t.Errorf("an off server or a tool name in the prompt:\n%s", h.Session.System)
+	}
+	if got := strings.Join(h.ToolNames(), ","); got != "bash,read,write" {
+		t.Errorf("tools: %s", got)
+	}
+}

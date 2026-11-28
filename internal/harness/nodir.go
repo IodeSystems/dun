@@ -46,8 +46,11 @@ func needsDir(s mcpserver.Server, workspace string) bool {
 // withoutDirServers is servers less those that need a directory, for a
 // --no-dir session; servers as they are otherwise.
 func withoutDirServers(servers []mcpserver.Server, cfg Config) []mcpserver.Server {
-	if cfg.NoTools || cfg.Lean {
-		return nil // --no-tools, lean mode: no server starts (see also noToolsSystem, lean.go)
+	if cfg.NoTools {
+		return nil // --no-tools: no server starts (see also noToolsSystem)
+	}
+	if cfg.Lean {
+		return leanServers(servers)
 	}
 	if !cfg.NoDir {
 		return servers

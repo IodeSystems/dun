@@ -49,7 +49,11 @@ func TestLean_OffUnchanged(t *testing.T) {
 	}) {
 		t.Error("lean off changed the servers")
 	}
-	if got := withoutDirServers(servers, Config{Workspace: ws, Lean: true}); len(got) != 0 {
+	// Lean on: every server but the shell; a scripted one is connected
+	// directly (leanServers).
+	scripted := append(slices.Clone(servers), mcpserver.Server{ID: "gh", Command: "gh-mcp", Via: mcpserver.ViaShell})
+	got := withoutDirServers(scripted, Config{Workspace: ws, Lean: true})
+	if len(got) != len(scripted)-1 || slices.ContainsFunc(got, func(s mcpserver.Server) bool { return s.ID == mcpserver.ServerShell || s.Via != "" }) {
 		t.Errorf("lean on: servers %v", got)
 	}
 }

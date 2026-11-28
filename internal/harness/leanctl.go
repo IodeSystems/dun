@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/ctl"
@@ -51,6 +52,15 @@ type leanState struct {
 	saved       string
 	lastNotice  string
 	lastEffort  EffortNote
+	// linkMu orders the writes into this harness's mcpx lib dir (leanmcp.go).
+	linkMu sync.Mutex
+	// The prompt's MCP section, made once (leanMCPSection), the lines the
+	// model was last told, and when each server was last restarted for a
+	// list_changed.
+	mcpDone    bool
+	mcpSection string
+	mcpLines   map[string]string
+	relisted   map[string]time.Time
 }
 
 // leanRoot is the harness that owns the socket and the plan.
@@ -328,7 +338,8 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 		ch.self.notify(fmt.Sprintf("step %s: child %d asks: %s\nAnswer it: dunctl agent tell %s \"…\"", ch.cfg.LeanStep, ch.self.num, q, ch.cfg.LeanStep))
 		return text("Asked. End your turn now: the answer arrives as your next message."), nil
 	})
-	h.leanLsHandlers(srv) // agent.ls, bash.* (leanls.go)
+	h.leanLsHandlers(srv)  // agent.ls, bash.* (leanls.go)
+	h.leanMCPHandlers(srv) // mcp.* (leanmcp.go, docs/mcpx-protocol.md)
 }
 
 // leanReadyLine is " Ready: 3, 4." after a change, "" for none.
