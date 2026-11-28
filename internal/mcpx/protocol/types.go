@@ -277,3 +277,27 @@ type NotFoundData struct {
 	// Known are the ids (or tool names) the caller may use, for a hint.
 	Known []string `json:"known,omitempty"`
 }
+
+// Scope ops (ScopeParams.Op).
+const (
+	ScopeAdd     = "add"
+	ScopeRemove  = "remove"
+	ScopeEnable  = "enable"
+	ScopeDisable = "disable"
+)
+
+// ScopeParams are mcp.scope's params: one edit of the session's own
+// servers. Spec is the server's definition for add, as an entry of
+// mcp.json ({"id", "command", "args", "url", "env", …}); its id is Server.
+type ScopeParams struct {
+	Op     string          `json:"op"`
+	Server string          `json:"server"`
+	Spec   json.RawMessage `json:"spec,omitempty"`
+}
+
+// ScopeResult is mcp.scope's result: what was done, for a reader, and the
+// file written ("" for a session with no file).
+type ScopeResult struct {
+	Message string `json:"message"`
+	Path    string `json:"path,omitempty"`
+}

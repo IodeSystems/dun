@@ -22,7 +22,15 @@ Two servers speak it, with the same methods:
   "mcp")`: a long `$DUN_HOME` puts it in `$XDG_RUNTIME_DIR`), mode 0600,
   served from dund's gateway upstreams (`internal/harness/gateway.go`).
   For a shell with no session. It resolves the global and project server
-  layers for `params.workspace` (the client sends its working directory).
+  layers for `params.workspace` (the client sends its working directory;
+  absent: the global layer only), with no session layer and none of dun's
+  built-in servers (the shell, the code index and raglit need a session).
+  Each server runs as one of the gateway's upstreams, keyed as an engine
+  keys it: a server a session shares through dund is the same connection,
+  and a call finds the one the last call started (it runs on for
+  `GatewayGrace`, 2 min, after its last client). `internal/dund/mcpsock.go`;
+  the method handling is `internal/mcpx/serve`, which a session socket can
+  use too.
 
 ### Client lookup
 
@@ -73,10 +81,22 @@ one it knows prints the reply's message and exits 1.
 | dund mcp | `DUN_MCP_TOKEN`: a dund named API token (`dund token create mcp`) | `owner` | every method, on the person's servers |
 
 The dund socket also checks the peer's uid (`SO_PEERCRED`, as dund's main
-socket does). `DUN_MCP_TOKEN` is never in a model's environment: the
-harness removes it from bash's (`withExecEnv`), and a lean session sets
-`DUN_CTL`, which step 1 of the lookup takes first. A refused token or
-session is `not_allowed`.
+socket does): a peer of another uid is `not_allowed` before its request is
+read. dund makes the token at start: the named token `mcp`, kept for its
+clients in `$DUN_HOME/dund/mcp.token` (0600); one that was revoked is
+replaced at the next start. A client takes `DUN_MCP_TOKEN`, else that
+file. Any live named token is taken (each stands for the owner), and a
+revocation (`dund token revoke`) takes effect at the next call.
+
+`DUN_MCP_TOKEN` is never in a model's environment: a host command's is
+blanked (`internal/harness/exec.go`, `noMCPToken`), and a lean session
+sets `DUN_CTL`, which step 1 of the lookup takes first. A command inside a
+dun session (`DUN_SESSION_ID` set) with no `DUN_CTL` does not go on to the
+dund socket either: exit 4. A refused token or session is `not_allowed`.
+
+This is not a security boundary on the host: a model's command runs as
+the person's uid and can read the token file. Only Docker isolation is a
+boundary, and Docker never mounts dund's socket or `$DUN_HOME`.
 
 Every method honors the caller's switches: a server or tool switched off
 for the caller is listed as off and refused on call (`tool_off`).
@@ -118,7 +138,10 @@ order; `off` names the ones switched off.
 
 `tool`: `{name, title?, description, input_schema, output_schema?,
 annotations?, hash}`. The schemas are the server's JSON, unchanged
-(before agentkit's `normalizeSchema`).
+(before agentkit's `normalizeSchema`). Not yet on the dund socket:
+agentkit's `MCPTool.InputSchema` is the normalized map (its
+`OutputSchema` and `Annotations` are raw), so dund sends that; the hash is
+of what is sent, so a binding and its calls agree.
 
 A stopped server is started first, as a turn would start it (bounded by
 the call's timeout). A server that needs a login is `needs_login` at once.
@@ -164,6 +187,28 @@ dun does not validate `args` against the schema on an ordinary call: the
 client validated them (from the schema IR) before sending, and the MCP
 server validates them again. A JSON-RPC `-32602` from the MCP server is
 `invalid_args`; another JSON-RPC error is `upstream`.
+
+### mcp.scope
+
+A session socket's, for the command lines only (not the runtimes; not in
+`protocol.Methods`): one edit of the session's own servers, from `dun mcp
+add|remove|enable|disable --session` (and `/mcp … --session` in the
+session itself). The session's switches live in the session (in memory
+and its sidecar), so only the session can make the edit. The global and
+project scopes are files: `dun mcp` writes them itself
+(`mcpserver.PutServerAt`, `SetOnAt`, `RemoveAt`), and a running session
+follows them at its next turn.
+
+Params: `{op, server, spec?}`, `op` one of `add`, `remove`, `enable`,
+`disable`; `spec` (add) is the server's `mcp.json` entry (`command`,
+`args`, `url`, `env`, `headers`, `bearer`, …; its `id` is `server`).
+Result: `{message, path?}`: what was done, and the sidecar written.
+
+A server added at session scope is kept in the sidecar's entry
+(`SessionServer.Def`), over any file's definition of that id; remove at
+session scope drops the entry. A sub-agent's token is `not_allowed` (it
+shares its parent's servers). The dund socket has no session: it answers
+`bad_request` (unknown method). The handler is `harness.MCPScope`.
 
 ## Errors
 

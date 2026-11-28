@@ -85,6 +85,7 @@ type Text struct {
 const (
 	RoleParent = "parent" // a session's main agent: plan and agent operations
 	RoleChild  = "child"  // a sub-agent: ask and its own report
+	RoleOwner  = "owner"  // the person, on dund's mcp socket (DUN_MCP_TOKEN)
 )
 
 // Caller is who a token names.
@@ -123,6 +124,12 @@ type Server struct {
 	handlers map[string]Handler
 	opts     map[string]MethodOpts
 	closed   bool
+
+	// peer refuses a connection before its request is read (dund's
+	// uid check); auth names a token Allow did not (a token kept in a
+	// file, read on every check). Both optional.
+	peer func(net.Conn) error
+	auth func(token string) (Caller, bool)
 
 	maxRequest, maxReply int
 
@@ -209,6 +216,22 @@ func (s *Server) Allow(token string, c Caller) {
 	s.mu.Unlock()
 }
 
+// SetPeerCheck refuses, with not_allowed, every connection check
+// returns an error for (the peer's uid, from the kernel).
+func (s *Server) SetPeerCheck(check func(net.Conn) error) {
+	s.mu.Lock()
+	s.peer = check
+	s.mu.Unlock()
+}
+
+// SetAuth names the tokens Allow does not: auth is asked for any token
+// not allowed, on each request (a revocation takes effect at once).
+func (s *Server) SetAuth(auth func(token string) (Caller, bool)) {
+	s.mu.Lock()
+	s.auth = auth
+	s.mu.Unlock()
+}
+
 // Revoke forgets token.
 func (s *Server) Revoke(token string) {
 	s.mu.Lock()
@@ -245,13 +268,19 @@ func (s *Server) accept() {
 func (s *Server) serve(c net.Conn) {
 	defer c.Close()
 	s.mu.Lock()
-	maxReq, maxRep := s.maxRequest, s.maxReply
+	maxReq, maxRep, peer := s.maxRequest, s.maxReply, s.peer
 	s.mu.Unlock()
 	if maxReq <= 0 {
 		maxReq = MaxLine
 	}
 	if maxRep <= 0 {
 		maxRep = MaxReplyLine
+	}
+	if peer != nil {
+		if err := peer(c); err != nil {
+			writeReply(c, Reply{Error: &Error{Message: "not allowed: " + err.Error(), Code: CodeNotAllowed}}, maxRep)
+			return
+		}
 	}
 	_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
 	r := bufio.NewReaderSize(c, 64<<10)
@@ -301,7 +330,11 @@ func (s *Server) Dispatch(ctx context.Context, req Request) Reply {
 	s.mu.Lock()
 	caller, ok := s.tokens[req.Token]
 	h := s.handlers[req.Method]
+	auth := s.auth
 	s.mu.Unlock()
+	if !ok && auth != nil && req.Token != "" {
+		caller, ok = auth(req.Token)
+	}
 	switch {
 	case req.Token == "" || !ok:
 		rep.Error = &Error{Message: "not allowed: the token is not one this session gave (DUN_SESSION_TOKEN)", Code: CodeNotAllowed}

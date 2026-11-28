@@ -25,6 +25,11 @@ const (
 // Methods is every method, in the order the spec gives them.
 var Methods = []string{MethodServers, MethodTools, MethodBindings, MethodCall}
 
+// MethodScope edits the session's own server switches (docs "mcp.scope"):
+// a session socket's, for the command lines (`dun mcp add|remove|enable|
+// disable --session`), not the runtimes; not in Methods.
+const MethodScope = "mcp.scope"
+
 // Request is one call: one JSON line, one per connection.
 type Request struct {
 	ID      int64           `json:"id"`

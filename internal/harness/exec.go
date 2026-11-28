@@ -286,6 +286,11 @@ func notePGID(ctx context.Context, pgid int) {
 	}
 }
 
+// noMCPToken blanks dund's mcp token (docs/mcpx-protocol.md "Roles") in a
+// model's command: it is the person's, and the environment dun runs in may
+// hold it. Docker passes only what it is given, so has none to blank.
+const noMCPToken = "DUN_MCP_TOKEN="
+
 func (h HostExec) Run(ctx context.Context, command string, w io.Writer) ExecResult {
 	cmd := exec.CommandContext(ctx, "sh", shellFlags, command)
 	cmd.Dir = h.Dir
@@ -294,6 +299,7 @@ func (h HostExec) Run(ctx context.Context, command string, w io.Writer) ExecResu
 	// bite: it kills the whole process group, not just the `sh` that spawned it.
 	proc.KillGroup(proc.Detach(cmd))
 	cmd.Env = append(cmd.Env, h.Env...)
+	cmd.Env = append(cmd.Env, noMCPToken)
 	if h.Live != nil {
 		cmd.Env = append(cmd.Env, h.Live()...)
 	}
@@ -602,6 +608,7 @@ func (h *HostShell) start() error {
 	cmd.Dir = h.Dir
 	proc.Detach(cmd)
 	cmd.Env = append(cmd.Env, h.Env...)
+	cmd.Env = append(cmd.Env, noMCPToken)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return err

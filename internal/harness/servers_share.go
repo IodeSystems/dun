@@ -60,6 +60,18 @@ func shareSpec(s mcpserver.Server, command string, args, env []string, timeout t
 	return sp
 }
 
+// ShareRequestFor is the gateway request for a shared instance of s run
+// as command (EnsureCommand's path; "" for a remote one), as an engine
+// would ask for it: the same request is the same upstream, so dund's mcp
+// socket and the sessions share one connection.
+func ShareRequestFor(s mcpserver.Server, command string) ShareRequest {
+	timeout := time.Duration(s.Timeout) * time.Second
+	if timeout <= 0 {
+		timeout = 90 * time.Second
+	}
+	return ShareRequest{Spec: shareSpec(s, command, s.Args, s.Env, timeout), Instance: mcpserver.InstanceShared}
+}
+
 // shareStart asks the gateway for s's endpoint and points mcfg at it.
 func (h *Harness) shareStart(ctx context.Context, s mcpserver.Server, mcfg *mcpmgr.MCPConfig, timeout time.Duration) error {
 	req := ShareRequest{Spec: shareSpec(s, mcfg.Command, mcfg.Args, mcfg.Env, timeout), Instance: s.Instance}

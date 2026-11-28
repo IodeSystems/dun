@@ -318,7 +318,9 @@ func engineCmdsFromEvent(ev evMsg) []engineCmd {
 // is the one exception: it is a form only this TUI has.
 func engineSlash(name string) func(m *tuiModel, args []string) tea.Cmd {
 	return func(m *tuiModel, args []string) tea.Cmd {
-		if name == "mcp" && len(args) > 0 && args[0] == "add" {
+		// /mcp add with an id and a command or url (or a flag) is the
+		// engine's: the words dun mcp add takes (cmd/dun mcpedit.go).
+		if name == "mcp" && len(args) > 0 && args[0] == "add" && len(args) <= 2 && !strings.HasPrefix(strings.Join(args[1:], ""), "-") {
 			return m.openMCPForm(args[1:]...)
 		}
 		if name == "rag" && len(args) == 1 && strings.EqualFold(args[0], "setup") {
