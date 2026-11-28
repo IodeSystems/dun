@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"context"
 	"testing"
 
 	"github.com/iodesystems/agentkit/llm"
@@ -148,5 +149,62 @@ func TestRoundOpts_DefaultModeUnchanged(t *testing.T) {
 	applyGeneration(opts, tbWindow, tbPrompt, 0)
 	if budgetOf(opts) != reasoningBudget(defaultMaxOutputTokens) {
 		t.Errorf("window budget: %d", budgetOf(opts))
+	}
+}
+
+// End to end, through the client to a fake server, openai dialect: the
+// body carries reasoning_budget_tokens (and the message) for each step's
+// word, and neither while planning.
+func TestLean_ThinkBudgetOnTheWire(t *testing.T) {
+	capsHome(t)
+	srv := newLevelServer(t, []string{"low", "medium", "xhigh"})
+	c := srv.client()
+	SetReasoningDialect(c, llm.DialectOpenAI)
+	h, _ := leanHarness(t, func(cfg *Config) { cfg.Client = c; cfg.NoPlanAdvance = true })
+	tok := h.lean.token
+	send := func() map[string]any {
+		t.Helper()
+		opts := &llm.ChatOpts{}
+		h.roundOpts(opts, tbWindow, tbPrompt)
+		text, errMsg, _, err := collectText(context.Background(), h.teeTurn(h.client, nil), []llm.Message{{Role: "user", Content: "hi"}}, nil, opts)
+		if err != nil || errMsg != "" || text != "hi" {
+			t.Fatalf("round: %q %q %v", text, errMsg, err)
+		}
+		srv.mu.Lock()
+		defer srv.mu.Unlock()
+		return srv.bodies[len(srv.bodies)-1]
+	}
+	budget := func(b map[string]any) int {
+		n, ok := b["reasoning_budget_tokens"].(float64)
+		if !ok {
+			return -1
+		}
+		return int(n)
+	}
+	if b := send(); budget(b) != -1 || b["reasoning_budget_message"] != nil {
+		t.Errorf("planning: %v", b)
+	}
+	for _, e := range []string{"low", "medium", "high"} {
+		if _, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": e, "effort": e, "done_when": "ok"}); msg != "" {
+			t.Fatal(msg)
+		}
+	}
+	for _, s := range []struct {
+		id     string
+		budget int
+	}{{"1", 2048}, {"2", 6144}, {"3", tbHigh}} {
+		if _, msg := ctlCall(t, h, tok, "plan.start", map[string]any{"id": s.id}); msg != "" {
+			t.Fatal(msg)
+		}
+		b := send()
+		if budget(b) != s.budget || b["reasoning_budget_message"] != llm.DefaultBudgetMessage || b["max_tokens"] != float64(defaultMaxOutputTokens) {
+			t.Errorf("step %s: budget %v msg %v max %v, want %d", s.id, b["reasoning_budget_tokens"], b["reasoning_budget_message"], b["max_tokens"], s.budget)
+		}
+		if _, msg := ctlCall(t, h, tok, "plan.close", map[string]any{"id": s.id, "account": "ok"}); msg != "" {
+			t.Fatal(msg)
+		}
+	}
+	if b := send(); budget(b) != -1 {
+		t.Errorf("after the steps: %v", b["reasoning_budget_tokens"])
 	}
 }
