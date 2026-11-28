@@ -180,6 +180,27 @@ picks up) is refused whole, and the file put back from the store, when it:
 The file is read under the session's lock when it is checked, so a check
 cannot save an older text over a newer store.
 
+### Revisions
+
+Each step has a rev in the store (`Node.Meta["rev"]`, not in the file): the
+plan's rev at which its section last changed, by any writer (write, bash,
+`dunctl plan`, a join's note, a report's result line). The plan's rev is the
+largest step rev; the file shows it in one comment line after the header,
+`<!-- rev 7: … -->` (one line for the plan, not one per step: less noise in
+a file the model reads whole). dun sets that line on every save, so a text
+it keeps always names the rev it is.
+
+A whole text (write with content alone, or a bash edit) whose rev line is
+older than the plan's is checked against each step changed since: one the
+text does not hold as it is now (it would undo or contradict the change) is
+refused, with a short diff per step (`-` the text's line, `+` the plan's)
+and the plan's rev. A text that holds every such step as it is now is kept.
+write with `old`/`new` or `section` (and a `node` that is a step) is put
+into the file as it is under the session's lock, so it goes on while its
+own step did not change. A text with no rev line (a seed plan, or a model
+that dropped the line) is not checked so; the goal and the preamble have no
+rev.
+
 
 ## Commands (through bash)
 

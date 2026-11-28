@@ -50,7 +50,10 @@ step+notes context modes.>
   U+00B7, space) joins several on one line. Keys are case-insensitive.
 - The body runs to the next step heading. A fenced block in a body may hold
   `## ` lines.
-- An HTML comment before the first step is ignored.
+- An HTML comment before the first step is ignored. In a session's plan
+  file dun keeps one, `<!-- rev N: … -->`: the plan's revision; a whole
+  text with an older one is refused where it would undo a step changed
+  since (docs/lean.md "Revisions"). A plan written outside dun has none.
 
 ## Fields
 

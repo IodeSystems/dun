@@ -353,7 +353,8 @@ func Merge(stored, next *taskgraph.Graph) *taskgraph.Graph {
 // fields.
 func Markdown(g *taskgraph.Graph) string { return MarkdownWith(g, "") }
 
-// MarkdownWith is Markdown with a preamble after the "# Plan:" line.
+// MarkdownWith is Markdown with a preamble after the "# Plan:" line. The
+// header is followed by the plan's rev line (RevLine) once a step has a rev.
 func MarkdownWith(g *taskgraph.Graph, preamble string) string {
 	text := g.Markdown()
 	switch {
@@ -400,7 +401,11 @@ func MarkdownWith(g *taskgraph.Graph, preamble string) string {
 		out = append(out, l)
 	}
 	flush()
-	return Header + strings.Join(out, "\n")
+	rev := ""
+	if r := Rev(g); r > 0 {
+		rev = RevLine(r) + "\n"
+	}
+	return Header + rev + strings.Join(out, "\n")
 }
 
 // Section is step id's section, as the file has it.
