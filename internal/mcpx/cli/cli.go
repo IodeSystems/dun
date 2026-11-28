@@ -289,6 +289,23 @@ func (c *cmd) printJSON(v any) {
 	_ = enc.Encode(v)
 }
 
+// BlurbMax is a server description's length at most, in characters.
+const BlurbMax = 60
+
+// Blurb is a server's description as mcp.servers sends it: one line, no
+// final period, at most BlurbMax characters (cut at a word, with "…").
+func Blurb(b string) string {
+	b = strings.TrimSuffix(strings.Join(strings.Fields(b), " "), ".")
+	if r := []rune(b); len(r) > BlurbMax {
+		cut := string(r[:BlurbMax-1])
+		if i := strings.LastIndexByte(cut, ' '); i > BlurbMax/2 {
+			cut = cut[:i]
+		}
+		b = strings.TrimRight(cut, " ,;:") + "…"
+	}
+	return b
+}
+
 // ServerLine is a server's one line: "- <id> (<n> tools): <description>",
 // the state in place of the count when it does not run. The same form as
 // a lean session's prompt and its notices.

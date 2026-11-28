@@ -18,6 +18,7 @@ import (
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/mcpserver"
+	mcpxcli "github.com/iodesystems/dun/internal/mcpx/cli"
 	"github.com/iodesystems/dun/internal/mcpx/gencache"
 	"github.com/iodesystems/dun/internal/mcpx/protocol"
 	mcpxserve "github.com/iodesystems/dun/internal/mcpx/serve"
@@ -242,7 +243,7 @@ func (m *MCPSocket) Servers(ctx context.Context, workspace string) ([]protocol.S
 	gw := m.svc.gwh.get(false)
 	out := make([]protocol.Server, 0, len(all))
 	for _, s := range all {
-		ps := protocol.Server{ID: s.ID, Auth: auth(ctx, s)}
+		ps := protocol.Server{ID: s.ID, Auth: auth(ctx, s), Description: mcpxcli.Blurb(s.Description)}
 		cmd, cerr := command(s)
 		key := harness.ShareRequestFor(s, cmd).Key("")
 		m.mu.Lock()

@@ -509,9 +509,6 @@ func leanServers(servers []mcpserver.Server) []mcpserver.Server {
 // are at the session's start (leanMCPSection); a change later arrives as a
 // notice in the same form (leanMCPAnnounce). Never a tool's name or schema.
 
-// mcpxBlurbMax is a blurb's length at most, in characters.
-const mcpxBlurbMax = 60
-
 // mcpxLine is s's line (cli.ServerLine: the form `dunctl mcp` prints).
 func (h *Harness) mcpxLine(s mcpserver.Server) string {
 	return cli.ServerLine(h.mcpxServer(s))
@@ -520,7 +517,7 @@ func (h *Harness) mcpxLine(s mcpserver.Server) string {
 // mcpxBlurb is a server's few words: the person's description in mcp.json,
 // else dun's own line (an extension's manifest), else the first sentence
 // of the server's initialize instructions, else its serverInfo title or
-// name; one line, at most mcpxBlurbMax characters.
+// name; one line, at most cli.BlurbMax characters.
 func (h *Harness) mcpxBlurb(s mcpserver.Server) string {
 	b := s.Description
 	if b == "" {
@@ -538,15 +535,7 @@ func (h *Harness) mcpxBlurb(s mcpserver.Server) string {
 			}
 		}
 	}
-	b = strings.TrimSuffix(strings.Join(strings.Fields(b), " "), ".")
-	if r := []rune(b); len(r) > mcpxBlurbMax {
-		cut := string(r[:mcpxBlurbMax-1])
-		if i := strings.LastIndexByte(cut, ' '); i > mcpxBlurbMax/2 {
-			cut = cut[:i]
-		}
-		b = strings.TrimRight(cut, " ,;:") + "…"
-	}
-	return b
+	return cli.Blurb(b)
 }
 
 // firstSentence is s up to its first ". " (or line end), trimmed.

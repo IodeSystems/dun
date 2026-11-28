@@ -107,7 +107,7 @@ func newMCPSock(t *testing.T) *mcpSockEnv {
 	t.Setenv("DUN_HOME", home)
 	on, off := true, false
 	cfg := map[string]any{"servers": []map[string]any{
-		{"id": "fake", "command": os.Args[0], "env": []string{fakeMCPEnv + "=1"}, "autostart": on},
+		{"id": "fake", "command": os.Args[0], "env": []string{fakeMCPEnv + "=1"}, "autostart": on, "description": "Fake tools for the socket."},
 		{"id": "sleepy", "command": os.Args[0], "env": []string{fakeMCPEnv + "=1"}, "autostart": off},
 		{"id": "sso", "url": "http://127.0.0.1:9/mcp", "oauth": map[string]any{"client_id": "x"}, "autostart": on},
 	}}
@@ -443,5 +443,14 @@ func TestMCPSocket_ListChanged(t *testing.T) {
 	}
 	if after := pid(); after != before {
 		t.Errorf("restarted: pid %s, then %s", before, after)
+	}
+}
+
+// mcp.servers carries mcp.json's description, shortened as a session's.
+func TestMCPSocket_Description(t *testing.T) {
+	e := newMCPSock(t)
+	r := e.call(t, protocol.MethodServers, protocol.ServersParams{})
+	if !strings.Contains(string(r.Result), `"description":"Fake tools for the socket"`) {
+		t.Errorf("servers: %s", r.Result)
 	}
 }
