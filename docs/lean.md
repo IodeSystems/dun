@@ -164,9 +164,10 @@ One JSON line request, one JSON line reply, one call per connection:
 
 Methods are namespaced: `plan.add`, `plan.start`, `plan.close`,
 `plan.block`, `plan.drop`, `plan.show`, `agent.run`, `agent.tell`,
-`agent.stop`, `ask`; `mcp.call` and `mcp.list` are reserved for the mcpx
-work. A result for a reader is `{"text": …}`. `internal/ctl` imports nothing
-of dun's, so another binary can be its client.
+`agent.stop`, `ask`; `mcp.servers`, `mcp.tools`, `mcp.bindings` and
+`mcp.call` are mcpx's (`mcpx-protocol.md`). A result for a reader is
+`{"text": …}`. `internal/ctl` imports nothing of dun's, so another
+binary can be its client.
 
 A token (32 random bytes, hex) names a caller: a harness and its role. Every
 harness of a lean process has one, given at its start and revoked at its
