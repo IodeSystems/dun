@@ -1,0 +1,222 @@
+{
+ "_snapshot": {"server": "hand-written", "captured": "2026-11-27", "how": "edge cases for internal/mcpx/schema; not a real server"},
+ "tools": [
+  {
+   "name": "ref_cycle",
+   "description": "Tree with a self-referencing node, a mutual cycle and root recursion.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "tree": {"$ref": "#/$defs/Node"},
+     "a": {"$ref": "#/$defs/A"},
+     "again": {"$ref": "#"}
+    },
+    "required": ["tree"],
+    "$defs": {
+     "Node": {"type": "object", "properties": {"name": {"type": "string"}, "children": {"type": "array", "items": {"$ref": "#/$defs/Node"}}}, "required": ["name"]},
+     "A": {"type": "object", "properties": {"b": {"$ref": "#/$defs/B"}}},
+     "B": {"type": "object", "properties": {"a": {"$ref": "#/$defs/A"}}},
+     "Unused": {"type": "string"}
+    }
+   }
+  },
+  {
+   "name": "oneof_objects",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "shape": {
+      "description": "A shape.",
+      "oneOf": [
+       {"type": "object", "title": "Circle", "properties": {"kind": {"const": "circle"}, "r": {"type": "number", "exclusiveMinimum": 0}}, "required": ["kind", "r"], "additionalProperties": false},
+       {"type": "object", "title": "Square", "properties": {"kind": {"const": "square"}, "side": {"type": "number"}}, "required": ["kind", "side"], "additionalProperties": false}
+      ]
+     },
+     "target": {
+      "type": "object",
+      "properties": {"id": {"type": "string"}, "path": {"type": "string"}},
+      "anyOf": [{"required": ["id"]}, {"required": ["path"]}]
+     }
+    },
+    "required": ["shape"]
+   }
+  },
+  {
+   "name": "mixed_enum",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "v": {"enum": ["a", 1, true, null, 2.5, {"k": [1]}]},
+     "c": {"const": 42},
+     "typed": {"type": "string", "enum": ["x", "y"], "default": "x"}
+    }
+   }
+  },
+  {
+   "name": "nested_arrays",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "grid": {"type": "array", "items": {"type": "array", "items": {"type": "object", "properties": {"x": {"type": "integer"}, "tags": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}}, "required": ["x"]}}, "minItems": 1},
+     "anything": {"type": "array"}
+    }
+   }
+  },
+  {
+   "name": "additional_props",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "counts": {"type": "object", "additionalProperties": {"type": "integer"}},
+     "labels": {"type": "object", "properties": {"name": {"type": "string"}}, "additionalProperties": {"type": "string"}},
+     "closed": {"type": "object", "properties": {"a": {"type": "string"}}, "additionalProperties": false},
+     "open": {"type": "object"},
+     "keyed": {"type": "object", "propertyNames": {"pattern": "^[a-z]+$"}, "additionalProperties": {"type": "boolean"}},
+     "reqOnly": {"type": "object", "required": ["must"], "additionalProperties": {"type": "number"}}
+    },
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "nullable",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "typeArray": {"type": ["string", "null"], "description": "string or null"},
+     "anyOfNull": {"anyOf": [{"type": "string", "enum": ["light", "dark"]}, {"type": "null"}]},
+     "openapi": {"type": "integer", "nullable": true, "minimum": 0},
+     "multi": {"type": ["integer", "string", "array"], "minimum": 1, "maxLength": 3, "items": {"type": "boolean"}}
+    }
+   }
+  },
+  {
+   "name": "deep_nesting",
+   "inputSchema": {
+    "type": "object",
+    "properties": {"l1": {"type": "object", "properties": {"l2": {"type": "object", "properties": {"l3": {"type": "object", "properties": {"l4": {"type": "array", "items": {"type": "object", "properties": {"l5": {"type": "object", "properties": {"l6": {"type": "string", "description": "deep"}}, "required": ["l6"]}}}}}}}}}}}
+   }
+  },
+  {
+   "name": "keyword-names",
+   "description": "Property names that are keywords, builtins or not identifiers.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "class": {"type": "string"},
+     "from": {"type": "string"},
+     "type": {"type": "string"},
+     "import": {"type": "boolean"},
+     "def": {"type": "integer"},
+     "lambda": {"type": "number"},
+     "None": {"type": "null"},
+     "default": {"type": "string"},
+     "function": {"type": "string"},
+     "hyphen-name": {"type": "string"},
+     "with space": {"type": "string"},
+     "x.y": {"type": "string"},
+     "$weird": {"type": "string"},
+     "123start": {"type": "string"},
+     "a/b~c": {"type": "string", "pattern": "^\\d+$"},
+     "naïve": {"type": "string"},
+     "kwargs": {"type": "object"},
+     "self": {"type": "string"},
+     "args": {"type": "array"},
+     "__proto__": {"type": "string"},
+     "constructor": {"type": "string"}
+    },
+    "required": ["class", "hyphen-name"]
+   }
+  },
+  {
+   "name": "all_of",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "merged": {"description": "Base plus extra.", "allOf": [{"$ref": "#/definitions/Base"}, {"type": "object", "properties": {"extra": {"type": "integer", "minimum": 1}, "id": {"type": "string", "minLength": 3}}, "required": ["extra"]}]},
+     "wrapped": {"description": "A single ref wrapped to carry a description.", "allOf": [{"$ref": "#/definitions/Base"}]},
+     "bounds": {"allOf": [{"type": "integer", "minimum": 0, "maximum": 100}, {"type": "number", "minimum": 10}]},
+     "conflict": {"allOf": [{"type": "string"}, {"type": "integer"}]},
+     "refSiblings": {"$ref": "#/definitions/Base", "properties": {"more": {"type": "boolean"}}, "description": "2019-09 $ref with siblings"}
+    },
+    "definitions": {
+     "Base": {"type": "object", "description": "The base.", "properties": {"id": {"type": "string"}}, "required": ["id"]}
+    }
+   }
+  },
+  {
+   "name": "fallbacks",
+   "description": "Each property uses a keyword the IR does not support.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "tuple": {"type": "array", "prefixItems": [{"type": "string"}, {"type": "integer"}]},
+     "oldTuple": {"type": "array", "items": [{"type": "string"}]},
+     "patterned": {"type": "object", "patternProperties": {"^x-": {"type": "string"}}},
+     "cond": {"type": "object", "if": {"properties": {"a": {"const": 1}}}, "then": {"required": ["b"]}},
+     "negated": {"not": {"type": "string"}},
+     "deps": {"type": "object", "properties": {"a": {"type": "string"}}, "dependentRequired": {"a": ["b"]}},
+     "remote": {"$ref": "https://example.com/schema.json"},
+     "anchor": {"$ref": "#thing"},
+     "missing": {"$ref": "#/$defs/Nope"},
+     "uneval": {"type": "object", "unevaluatedProperties": false},
+     "has": {"type": "array", "contains": {"type": "string"}},
+     "lookahead": {"type": "string", "pattern": "^(?!x).*$"},
+     "never": false,
+     "both": {"anyOf": [{"type": "string"}], "oneOf": [{"type": "string"}]},
+     "untypedMix": {"properties": {"a": {}}, "items": {}},
+     "badType": {"type": "date"}
+    }
+   }
+  },
+  {
+   "name": "draft4",
+   "inputSchema": {
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "type": "object",
+    "properties": {
+     "n": {"type": "number", "minimum": 0, "exclusiveMinimum": true, "maximum": 10, "exclusiveMaximum": false, "multipleOf": 0.5},
+     "ref": {"$ref": "#/definitions/Thing"},
+     "untypedObject": {"properties": {"a": {"type": "string"}}},
+     "empty": {}
+    },
+    "definitions": {"Thing": {"type": "string", "minLength": 1, "maxLength": 8}}
+   }
+  },
+  {
+   "name": "no_input_schema",
+   "description": "A tool with no inputSchema at all."
+  },
+  {
+   "name": "with_output",
+   "title": "With Output",
+   "inputSchema": {"type": "object", "properties": {}},
+   "outputSchema": {"type": "object", "properties": {"ok": {"type": "boolean"}, "items": {"type": "array", "items": {"$ref": "#/$defs/Item"}}}, "required": ["ok"], "$defs": {"Item": {"type": "object", "properties": {"id": {"type": "string"}}}}},
+   "annotations": {"readOnlyHint": true}
+  },
+  {
+   "name": "injection",
+   "description": "Ends a docstring \"\"\" and a comment */ and a template ${process.exit(1)} `rm -rf /`\nnew line # not a comment\u0000nul",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "q\"uote": {"type": "string", "description": "*/ alert(1) /*"},
+     "mode": {"enum": ["a'b", "c\"d", "`e`", "\"\"\"", "${x}", "\\"]},
+     "__import__('os').system('x')": {"type": "string"},
+     "line\nbreak": {"type": "string", "default": "\"\"\"\nexit()"}
+    }
+   }
+  },
+  {
+   "name": "annotations",
+   "inputSchema": {
+    "type": "object",
+    "title": "Args",
+    "properties": {
+     "old": {"type": "string", "deprecated": true, "examples": ["a", "b"], "default": "a", "title": "Old", "format": "uri"},
+     "when": {"type": "string", "format": "date-time", "examples": "single-not-array"},
+     "x-ext": {"type": "string", "x-vendor": {"anything": true}, "readOnly": true, "$comment": "ignored"}
+    }
+   }
+  }
+ ]
+}

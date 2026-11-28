@@ -1,0 +1,57 @@
+{
+ "_snapshot": {
+  "captured": "2026-11-27",
+  "how": "stdio initialize + tools/list, local binary or npx cache, no install",
+  "server": "mcpshell",
+  "version": "v0.16.1-0.20261127045343-dd4e63dec78e+dirty"
+ },
+ "tools": [
+  {
+   "description": "Execute mcpshell code (JS subset with pipes). IMPORTANT: LLMs are bad at double-escaping. Never embed complex strings (paths, regex, user data) as literals in code. Instead pass them via vars (a JSON object string, or an object). vars are bound as names for that call only. For inline strings with backslashes use r\"...\" or r`...` (raw strings). Top-level let/const/function/class persist across calls (no export needed). help() lists commands.\nToolkits (Ns.help() describes one): Cp, Db, Geo, Graph, Num, Route, Solver",
+   "inputSchema": {
+    "properties": {
+     "clear": {
+      "description": "Reset the session before code (code is optional then): unload toolkits, drop globals and kept results.",
+      "type": "boolean"
+     },
+     "code": {
+      "description": "mcpshell source code; top-level let/const/function persist to later calls",
+      "type": "string"
+     },
+     "limits": {
+      "description": "Limits for this eval only; a limit-hit error names the value to use. timeout in ms.",
+      "properties": {
+       "callDepth": {
+        "type": "integer"
+       },
+       "memory": {
+        "description": "a size such as \"64MB\" or \"2GB\", or a plain byte count such as \"1048576\"",
+        "type": "string"
+       },
+       "outputBytes": {
+        "type": "integer"
+       },
+       "steps": {
+        "type": "integer"
+       },
+       "timeout": {
+        "type": "integer"
+       }
+      },
+      "type": "object"
+     },
+     "profile": {
+      "description": "Add per-line step costs to the result.",
+      "type": "boolean"
+     },
+     "vars": {
+      "description": "JSON object encoded as a string, e.g. {\"path\":\"a.txt\"}. RECOMMENDED for file paths, regex patterns, and user data. Bound as constants before execution \u2014 avoids double-escaping errors.",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "name": "eval"
+  }
+ ]
+}

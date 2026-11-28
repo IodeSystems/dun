@@ -1,0 +1,217 @@
+{
+ "_snapshot": {
+  "captured": "2026-11-27",
+  "how": "stdio initialize + tools/list, local binary or npx cache, no install",
+  "server": "gmcpail",
+  "version": "0.2.0"
+ },
+ "tools": [
+  {
+   "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "MUTATING. Archive a message: UID MOVE it out of the mailbox into '[Gmail]/All Mail' (removes it from INBOX without deleting). Get the uid from search_messages; mailbox must match the one searched (UIDs are per-mailbox, and change after a move).",
+   "inputSchema": {
+    "properties": {
+     "mailbox": {
+      "description": "Mailbox the UID currently lives in. Defaults to INBOX.",
+      "type": "string"
+     },
+     "uid": {
+      "description": "The message UID to archive.",
+      "type": "number"
+     }
+    },
+    "required": [
+     "uid"
+    ],
+    "type": "object"
+   },
+   "name": "archive_message"
+  },
+  {
+   "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "List every mailbox (Gmail label) on the account, with its IMAP attributes. Use this to discover mailbox names to pass to search_messages (e.g. 'INBOX', '[Gmail]/Sent Mail').",
+   "inputSchema": {
+    "properties": {},
+    "required": [],
+    "type": "object"
+   },
+   "name": "list_mailboxes"
+  },
+  {
+   "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "MUTATING. Set or clear the \\Seen flag on a message via UID STORE (no expunge). read=true marks it read, read=false marks it unread. Get the uid from search_messages; mailbox must match the one searched.",
+   "inputSchema": {
+    "properties": {
+     "mailbox": {
+      "description": "Mailbox the UID belongs to. Defaults to INBOX.",
+      "type": "string"
+     },
+     "read": {
+      "description": "true to mark read (add \\Seen), false to mark unread (remove \\Seen).",
+      "type": "boolean"
+     },
+     "uid": {
+      "description": "The message UID to flag.",
+      "type": "number"
+     }
+    },
+    "required": [
+     "uid",
+     "read"
+    ],
+    "type": "object"
+   },
+   "name": "mark_read"
+  },
+  {
+   "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "Fetch one message by UID and return its envelope plus decoded plain-text body. Uses BODY.PEEK so reading does NOT mark the message as read. Get the uid from search_messages.",
+   "inputSchema": {
+    "properties": {
+     "mailbox": {
+      "description": "Mailbox the UID belongs to. Defaults to INBOX. Must match the mailbox used in search_messages \u2014 UIDs are per-mailbox.",
+      "type": "string"
+     },
+     "uid": {
+      "description": "The message UID returned by search_messages.",
+      "type": "number"
+     }
+    },
+    "required": [
+     "uid"
+    ],
+    "type": "object"
+   },
+   "name": "read_message"
+  },
+  {
+   "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "Search a mailbox read-only and return envelope summaries (uid, date, from, to, subject, unread) of the most recent matches, newest first. All filters AND together; omit them to list the latest messages. Use the returned uid with read_message to fetch a body.",
+   "inputSchema": {
+    "properties": {
+     "from": {
+      "description": "Substring match against the From header.",
+      "type": "string"
+     },
+     "limit": {
+      "description": "Max messages to return (default 25).",
+      "type": "number"
+     },
+     "mailbox": {
+      "description": "Mailbox to search. Defaults to INBOX.",
+      "type": "string"
+     },
+     "since_days": {
+      "description": "Only messages received within the last N days.",
+      "type": "number"
+     },
+     "subject": {
+      "description": "Substring match against the Subject header.",
+      "type": "string"
+     },
+     "text": {
+      "description": "Full-text search across the message.",
+      "type": "string"
+     },
+     "unseen": {
+      "description": "If true, only messages not yet marked read.",
+      "type": "boolean"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "name": "search_messages"
+  },
+  {
+   "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "MUTATING. Send a plain-text email via SMTP (smtp.gmail.com:587, STARTTLS) from the configured account. Set in_reply_to to the Message-Id of the message being replied to so it threads (In-Reply-To + References). cc is optional. This actually sends mail.",
+   "inputSchema": {
+    "properties": {
+     "body": {
+      "description": "Plain-text message body.",
+      "type": "string"
+     },
+     "cc": {
+      "description": "Optional comma-separated cc address list.",
+      "type": "string"
+     },
+     "in_reply_to": {
+      "description": "Optional Message-Id of the message being replied to (with or without angle brackets); threads the reply.",
+      "type": "string"
+     },
+     "subject": {
+      "description": "Subject line.",
+      "type": "string"
+     },
+     "to": {
+      "description": "Comma-separated recipient address list.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "to",
+     "body"
+    ],
+    "type": "object"
+   },
+   "name": "send_reply"
+  },
+  {
+   "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "MUTATING. Move a message to Trash: UID MOVE it from the mailbox into '[Gmail]/Trash'. Get the uid from search_messages; mailbox must match the one searched (UIDs are per-mailbox).",
+   "inputSchema": {
+    "properties": {
+     "mailbox": {
+      "description": "Mailbox the UID currently lives in. Defaults to INBOX.",
+      "type": "string"
+     },
+     "uid": {
+      "description": "The message UID to trash.",
+      "type": "number"
+     }
+    },
+    "required": [
+     "uid"
+    ],
+    "type": "object"
+   },
+   "name": "trash_message"
+  }
+ ]
+}
