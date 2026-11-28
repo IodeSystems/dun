@@ -215,10 +215,18 @@ func (b *Block) UnmarshalJSON(data []byte) error {
 }
 
 // MarshalJSON writes the typed fields, then Extra's (a typed field wins).
+// Text is not HTML-escaped (a tool's "<" stays "<"): json.Encoder's
+// SetEscapeHTML(false) does not reach inside a Marshaler.
 func (b Block) MarshalJSON() ([]byte, error) {
-	typed, err := json.Marshal(blockFields(b))
-	if err != nil || len(b.Extra) == 0 {
-		return typed, err
+	var tb bytes.Buffer
+	enc := json.NewEncoder(&tb)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(blockFields(b)); err != nil {
+		return nil, err
+	}
+	typed := bytes.TrimRight(tb.Bytes(), "\n")
+	if len(b.Extra) == 0 {
+		return typed, nil
 	}
 	var buf bytes.Buffer
 	buf.Write(typed[:len(typed)-1])

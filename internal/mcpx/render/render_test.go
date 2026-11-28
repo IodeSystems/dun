@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/iodesystems/dun/internal/mcpx/protocol"
 )
 
 func b64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
@@ -78,11 +80,11 @@ func TestThresholdSpill(t *testing.T) {
 
 func TestStructuredContent(t *testing.T) {
 	sc := json.RawMessage("{ \"a\": 1,\n \"b\": [1, 2] }")
-	out, _ := Render(Result{StructuredContent: sc}, opts(t))
+	out, _ := Render(Result{Structured: sc}, opts(t))
 	if out.Stdout != "{\"a\":1,\"b\":[1,2]}\n" {
 		t.Fatalf("%q", out.Stdout)
 	}
-	out, _ = Render(Result{Content: []Block{{Type: "text", Text: "hi"}}, StructuredContent: sc}, opts(t))
+	out, _ = Render(Result{Content: []Block{{Type: "text", Text: "hi"}}, Structured: sc}, opts(t))
 	if out.Stdout != "hi\n" {
 		t.Fatalf("%q", out.Stdout)
 	}
@@ -105,13 +107,13 @@ func TestJSONMode(t *testing.T) {
 	out, err := Render(Result{Content: []Block{
 		{Type: "text", Text: "t <&>"},
 		{Type: "image", Data: b64("IMG"), MimeType: "image/png"},
-	}, StructuredContent: json.RawMessage(`{"k":1}`)}, o)
+	}, Structured: json.RawMessage(`{"k":1}`)}, o)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var got struct {
 		Content []map[string]any `json:"content"`
-		SC      map[string]any   `json:"structuredContent"`
+		SC      map[string]any   `json:"structured"`
 		Files   []File           `json:"files"`
 	}
 	if err := json.Unmarshal([]byte(out.Stdout), &got); err != nil {
@@ -129,7 +131,7 @@ func TestJSONModeIsError(t *testing.T) {
 	o := opts(t)
 	o.JSON = true
 	out, _ := Render(Result{IsError: true, Content: []Block{{Type: "text", Text: "bad"}}}, o)
-	if out.Code != 1 || out.Stderr != "bad\n" || !strings.Contains(out.Stdout, `"isError":true`) {
+	if out.Code != 1 || out.Stderr != "bad\n" || !strings.Contains(out.Stdout, `"is_error":true`) {
 		t.Fatalf("%+v", out)
 	}
 }
@@ -201,5 +203,22 @@ func TestExitCodes(t *testing.T) {
 		if got := ExitCode(c.err); got != c.want {
 			t.Errorf("%v: %d want %d", c.err, got, c.want)
 		}
+	}
+}
+
+// The spec's table: docs/mcpx-protocol.md "Errors".
+func TestExitCodesForWireErrors(t *testing.T) {
+	want := map[string]int{
+		"bad_request": 2, "not_allowed": 1, "unknown_server": 2, "unknown_tool": 2, "tool_off": 1,
+		"invalid_args": 2, "stale": 2, "needs_login": 3, "unavailable": 1, "upstream": 1,
+		"timeout": 1, "too_large": 1, "internal": 1, "some_new_code": 1, "": 1,
+	}
+	for code, w := range want {
+		if got := ExitCode(fmt.Errorf("call: %w", &protocol.Error{Message: "m", Code: code})); got != w {
+			t.Errorf("%q: %d want %d", code, got, w)
+		}
+	}
+	if len(protocol.Codes)+2 != len(want) {
+		t.Errorf("table has %d codes, protocol %d", len(want)-2, len(protocol.Codes))
 	}
 }

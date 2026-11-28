@@ -1,8 +1,10 @@
-// Package render turns an MCP tool result into CLI output: text or JSON on
+// Package render turns an mcp.call result into CLI output: text or JSON on
 // stdout, diagnostics on stderr, binary and large content spilled to files.
 //
-// Result and Block mirror MCP's CallToolResult. N1 (internal/mcpx/protocol)
-// owns the wire types; the integrator maps them onto these (or aliases).
+// Result, Block, Resource and File are the wire types of
+// internal/mcpx/protocol (docs/mcpx-protocol.md "mcp.call"). A block the
+// server already spilled (out_dir) has Path and no payload; render labels
+// it from the result's Files and writes nothing.
 package render
 
 import (
@@ -15,44 +17,22 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/iodesystems/dun/internal/mcpx/protocol"
 )
 
-// Result mirrors MCP CallToolResult.
-type Result struct {
-	Content           []Block         `json:"content"`
-	StructuredContent json.RawMessage `json:"structuredContent,omitempty"`
-	IsError           bool            `json:"isError,omitempty"`
-}
+// Result is mcp.call's result.
+type Result = protocol.CallResult
 
 // Block is one content block: type text, image, audio, resource or
-// resource_link.
-type Block struct {
-	Type     string    `json:"type"`
-	Text     string    `json:"text,omitempty"`
-	Data     string    `json:"data,omitempty"` // base64 (image, audio)
-	MimeType string    `json:"mimeType,omitempty"`
-	URI      string    `json:"uri,omitempty"` // resource_link
-	Name     string    `json:"name,omitempty"`
-	Resource *Resource `json:"resource,omitempty"`
-	// Path is set in JSON output where Data was spilled to a file.
-	Path string `json:"path,omitempty"`
-}
+// resource_link (any other passes through in JSON output).
+type Block = protocol.Block
 
 // Resource is an embedded resource: Text or Blob (base64).
-type Resource struct {
-	URI      string `json:"uri"`
-	MimeType string `json:"mimeType,omitempty"`
-	Text     string `json:"text,omitempty"`
-	Blob     string `json:"blob,omitempty"`
-	Path     string `json:"path,omitempty"`
-}
+type Resource = protocol.Resource
 
-// File is a spilled file.
-type File struct {
-	Path  string `json:"path"`
-	Mime  string `json:"mime"`
-	Bytes int    `json:"bytes"`
-}
+// File is a file the server or render wrote.
+type File = protocol.File
 
 // Options control rendering.
 type Options struct {
@@ -87,7 +67,7 @@ func Render(res Result, o Options) (Output, error) {
 	if o.MaxBytes <= 0 {
 		o.MaxBytes = DefaultMaxBytes
 	}
-	s := &spiller{o: o}
+	s := &spiller{o: o, server: res.Files}
 	var out Output
 
 	var lines []string // text mode, one per block
@@ -99,7 +79,9 @@ func Render(res Result, o Options) (Output, error) {
 		switch b.Type {
 		case "text":
 			hasText = true
-			if len(b.Text) > o.Threshold {
+			if b.Path != "" { // spilled by the server
+				lines = append(lines, s.label("text", b.MimeType, b.Path))
+			} else if len(b.Text) > o.Threshold {
 				f, err := s.write("text/plain", []byte(b.Text))
 				if err != nil {
 					return out, err
@@ -110,6 +92,10 @@ func Render(res Result, o Options) (Output, error) {
 				lines = append(lines, b.Text)
 			}
 		case "image", "audio":
+			if b.Path != "" {
+				lines = append(lines, s.label(b.Type, b.MimeType, b.Path))
+				break
+			}
 			raw, err := decode(b.Data, o.MaxBytes)
 			if err != nil {
 				return out, fmt.Errorf("%s block: %w", b.Type, err)
@@ -129,6 +115,8 @@ func Render(res Result, o Options) (Output, error) {
 			cp := *r
 			b.Resource = &cp
 			switch {
+			case cp.Path != "":
+				lines = append(lines, s.label("resource "+cp.URI, cp.MimeType, cp.Path))
 			case cp.Blob != "":
 				raw, err := decode(cp.Blob, o.MaxBytes)
 				if err != nil {
@@ -161,19 +149,15 @@ func Render(res Result, o Options) (Output, error) {
 			lines = append(lines, "[unsupported "+b.Type+"]")
 		}
 	}
-	out.Files = s.files
+	out.Files = append(append([]File(nil), res.Files...), s.files...)
 
 	if res.IsError {
 		out.Code = ExitFailure
 	}
 
 	if o.JSON {
-		doc := struct {
-			Content           []Block         `json:"content"`
-			StructuredContent json.RawMessage `json:"structuredContent,omitempty"`
-			IsError           bool            `json:"isError,omitempty"`
-			Files             []File          `json:"files,omitempty"`
-		}{blocks, res.StructuredContent, res.IsError, s.files}
+		doc := res
+		doc.Content, doc.Files = blocks, out.Files
 		if doc.Content == nil {
 			doc.Content = []Block{}
 		}
@@ -190,9 +174,9 @@ func Render(res Result, o Options) (Output, error) {
 		return out, nil
 	}
 
-	if !hasText && len(res.StructuredContent) > 0 {
+	if !hasText && len(res.Structured) > 0 {
 		var c bytes.Buffer
-		if err := json.Compact(&c, res.StructuredContent); err == nil {
+		if err := json.Compact(&c, res.Structured); err == nil {
 			lines = append(lines, c.String())
 		}
 	}
@@ -225,11 +209,11 @@ func ensureNL(s string) string {
 }
 
 // label is `[image image/png 12KB → /path]`.
-func label(kind, mt string, n int, path string) string {
+func label(kind, mt string, n int64, path string) string {
 	return fmt.Sprintf("[%s %s %s → %s]", kind, mt, size(n), path)
 }
 
-func size(n int) string {
+func size(n int64) string {
 	switch {
 	case n < 1<<10:
 		return fmt.Sprintf("%dB", n)
@@ -260,8 +244,26 @@ func decode(s string, max int) ([]byte, error) {
 }
 
 type spiller struct {
-	o     Options
-	files []File
+	o      Options
+	server []File // the files the server wrote (Result.Files)
+	files  []File
+}
+
+// label labels a block the server spilled to path, its size from the
+// server's Files (unknown: no size).
+func (s *spiller) label(kind, mt, path string) string {
+	for _, f := range s.server {
+		if f.Path == path {
+			if mt == "" {
+				mt = f.Mime
+			}
+			return label(kind, mt, f.Bytes, path)
+		}
+	}
+	if mt == "" {
+		return fmt.Sprintf("[%s → %s]", kind, path)
+	}
+	return fmt.Sprintf("[%s %s → %s]", kind, mt, path)
 }
 
 // write stores data as <tool>-<n>.<ext> in OutDir, never overwriting.
@@ -295,7 +297,7 @@ func (s *spiller) write(mt string, data []byte) (File, error) {
 			os.Remove(p)
 			return File{}, werr
 		}
-		rf := File{Path: p, Mime: mt, Bytes: len(data)}
+		rf := File{Path: p, Mime: mt, Bytes: int64(len(data))}
 		s.files = append(s.files, rf)
 		return rf, nil
 	}
