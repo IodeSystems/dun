@@ -351,15 +351,30 @@ func (h *Harness) mcpxReady(ctx context.Context, id string) (mcpserver.Server, e
 	return s, nil
 }
 
-// mcpxLibDir is where this harness's runtimes and generated modules are,
-// under the root's isolation tmp (mounted read-only under --docker): the
-// root's lib, a child's lib.<path> (its switches are its own).
-func (h *Harness) mcpxLibDir() string {
-	r := h.leanRoot()
-	base := r.isoTmp()
-	if base == "" && r.lean.sock != "" {
-		base = filepath.Dir(r.lean.sock)
+// mcpxBase is the dir this harness's mcpx files go under: the isolation
+// tmp its bash sees (a container's mount, else its own, else the root's).
+func (h *Harness) mcpxBase() string {
+	if d, ok := h.cfg.Exec.(DockerExec); ok && d.TmpDir != "" {
+		return d.TmpDir
 	}
+	if t := h.isoTmp(); t != "" {
+		return t
+	}
+	r := h.leanRoot()
+	if t := r.isoTmp(); t != "" {
+		return t
+	}
+	if r.lean.sock != "" {
+		return filepath.Dir(r.lean.sock)
+	}
+	return ""
+}
+
+// mcpxLibDir is where this harness's runtimes and generated modules are
+// (mounted read-only under --docker with the isolation tmp): lib, a
+// child's lib.<path> (its switches are its own).
+func (h *Harness) mcpxLibDir() string {
+	base := h.mcpxBase()
 	if base == "" {
 		return ""
 	}
@@ -370,14 +385,10 @@ func (h *Harness) mcpxLibDir() string {
 }
 
 // mcpxOutDir is where mcp.call writes binary and long content when the
-// call names no out_dir: the root's isolation tmp, which a container
-// mounts at the same path.
+// call names no out_dir: in the isolation tmp, which a container mounts at
+// the same path.
 func (h *Harness) mcpxOutDir() string {
-	r := h.leanRoot()
-	base := r.isoTmp()
-	if base == "" && r.lean.sock != "" {
-		base = filepath.Dir(r.lean.sock)
-	}
+	base := h.mcpxBase()
 	if base == "" {
 		return ""
 	}
@@ -405,7 +416,11 @@ func (h *Harness) mcpxLink(lang string) ([]*gencache.Binding, error) {
 	}
 	h.lean.linkMu.Lock()
 	defer h.lean.linkMu.Unlock()
-	return mcpxCache().Link(lib, lang, entries)
+	bs, err := mcpxCache().Link(lib, lang, entries)
+	if err != nil {
+		return bs, err
+	}
+	return bs, mcpxRelinked(lib, lang)
 }
 
 // mcpxBinding is mcp.bindings's result: the module, linked into the lib dir.
@@ -718,6 +733,16 @@ const leanMCPHead = "MCP servers: `dunctl mcp <server> --help` lists a server's 
 // start (the prompt cache): "" with no server on. What it listed is what
 // later notices are measured against.
 func (h *Harness) leanMCPSection() string {
+	h.lean.mu.Lock()
+	done := h.lean.mcpDone
+	h.lean.mu.Unlock()
+	if !done && h.lean.token != "" { // the modules, before the first bash
+		for _, lang := range []string{protocol.LangPython, protocol.LangTS} {
+			if _, err := h.mcpxLink(lang); err != nil {
+				h.noteServer("mcpx", "lib %s not linked: %s", lang, oneLine(err.Error(), 300))
+			}
+		}
+	}
 	h.lean.mu.Lock()
 	defer h.lean.mu.Unlock()
 	if h.lean.mcpDone {

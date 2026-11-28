@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/mcpserver"
@@ -380,7 +383,7 @@ func TestLeanMCP_ChildToken(t *testing.T) {
 	}
 	var br protocol.BindingsResult
 	if e := mcpxCtl(t, h, child.lean.token, protocol.MethodBindings, protocol.BindingsParams{Server: "fake", Lang: "python"}, &br); e != nil ||
-		!strings.HasPrefix(br.Path, filepath.Join(h.isoTmp(), "lib.1")+string(filepath.Separator)) {
+		!strings.HasPrefix(br.Path, child.mcpxLibDir()+string(filepath.Separator)) || filepath.Base(child.mcpxLibDir()) != "lib.1" {
 		t.Errorf("child binding: %+v %+v", br, e)
 	}
 }
@@ -434,5 +437,72 @@ func TestLeanMCP_PromptSection(t *testing.T) {
 	}
 	if got := strings.Join(h.ToolNames(), ","); got != "bash,read,write" {
 		t.Errorf("tools: %s", got)
+	}
+}
+
+// End to end on the host: bash runs dunctl mcp, Python and Node against
+// the session's fake server.
+func TestLeanMCP_ThroughBash_Host(t *testing.T) {
+	builtDun(t)
+	// The node binary itself, found before the test's HOME hides a shim's.
+	node := ""
+	if b, err := exec.Command("node", "-p", "process.execPath").Output(); err == nil {
+		node = strings.TrimSpace(string(b))
+	}
+	h, _ := mcpxHarness(t)
+	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl mcp; dunctl mcp fake | head -3; dunctl mcp fake echo --help | head -2; ` +
+		`dunctl mcp fake echo --x 1 --s hi; echo "exit=$?"; dunctl mcp fake fail; echo "exit=$?"; dunctl mcp fake echo --x nope; echo "exit=$?"`, "timeout": 60})
+	for _, want := range []string{"- fake (5 tools): Fake tools for mcpx tests", "dunctl mcp fake <tool> [flags]", "  echo ", "Echo x back.",
+		"dunctl mcp fake echo --x <int> [flags]", "x=1 s=hi\nexit=0", "it broke\nexit=1", "exit=2"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	}
+	if _, err := exec.LookPath("python3"); err == nil {
+		out = fileCall(t, h, "bash", map[string]any{"command": `python3 -c 'from dun_mcp.servers import fake; print(fake.echo(x=3).text); print(fake.sum_(a=1, b=2))'`, "timeout": 60})
+		if !strings.Contains(out, "x=3 s=<nil>") || !strings.Contains(out, "{'total': 3}") {
+			t.Errorf("python:\n%s", out)
+		}
+	}
+	if node != "" && nodeTakesImport() {
+		out = fileCall(t, h, "bash", map[string]any{"command": `cd "$(mktemp -d)" && printf '%s\n' 'import { echo, sum } from "@iodesystems/dun-mcp/servers/fake";' ` +
+			`'console.log((await echo({x: 4})).text); console.log(JSON.stringify(await sum({a: 2, b: 2})));' > t.mjs && '` + node + `' t.mjs`, "timeout": 60})
+		if !strings.Contains(out, "x=4 s=<nil>") || !strings.Contains(out, `{"total":4}`) {
+			t.Errorf("node:\n%s", out)
+		}
+	}
+}
+
+// In a container (python:3.12-alpine): the lib in the isolation tmp's
+// read-only mount, dunctl mounted, the socket reachable.
+func TestLeanMCP_ThroughBash_Docker(t *testing.T) {
+	if _, err := exec.LookPath("docker"); err != nil {
+		t.Skip("no docker")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := exec.CommandContext(ctx, "docker", "image", "inspect", "python:3.12-alpine").Run(); err != nil {
+		t.Skip("no python:3.12-alpine image")
+	}
+	builtDun(t)
+	t.Setenv("UID", strconv.Itoa(os.Getuid()))
+	t.Setenv("GID", strconv.Itoa(os.Getgid()))
+	h, _ := mcpxHarness(t, func(c *Config) {
+		c.Exec = DockerExec{Dir: c.Workspace, Image: "python:3.12-alpine", TmpDir: MkIsoTmp(c.SessionFile)}
+	})
+	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl mcp fake echo --x 5; dunctl mcp fake image; ` +
+		`python3 -c 'from dun_mcp.servers import fake; print(fake.echo(x=6).text); r = fake.image(); print(open(r.files[0]["path"], "rb").read()[:4])'`, "timeout": 120})
+	for _, want := range []string{"x=5 s=<nil>", "[image image/png", "x=6 s=<nil>", `b'\x89PNG'`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	}
+}
+
+func TestNodeVersionTakesImport(t *testing.T) {
+	for v, want := range map[string]bool{"v18.18.2": false, "v18.19.0": true, "v19.9.0": false, "v20.5.1": false, "v20.6.0": true, "v22.1.0": true, "v16.20.0": false, "junk": true} {
+		if got := nodeVersionTakesImport(v); got != want {
+			t.Errorf("%s: %v", v, got)
+		}
 	}
 }

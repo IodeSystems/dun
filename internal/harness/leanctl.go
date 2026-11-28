@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -97,6 +98,9 @@ func (h *Harness) leanStart() error {
 	}
 	h.lean.sock = root.lean.srv.Path()
 	root.lean.srv.Allow(h.lean.token, ctl.Caller{Session: h.SessionID(), Role: role, Ref: h})
+	if err := h.leanMCPLib(); err != nil { // dun_mcp and @iodesystems/dun-mcp (leanmcplib.go)
+		log.Printf("dun: lean: the mcpx runtimes not written: %v", err)
+	}
 	return nil
 }
 
