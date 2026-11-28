@@ -312,7 +312,20 @@ the parent, which then advances to the next ready step that does not need
 the child's.
 
 `DUN_PLAN_ADVANCE=0` (`false`, `off`, `no`) turns it off; Harbor passes it
-through. Events: `plan_advance {step, recommend: handoff|here, text}` on
+through. The `handoff` knob of the `plan-advance` entry (`DUN_PLAN_HANDOFF`,
+default 1) is the hand-off sentence: with `DUN_PLAN_HANDOFF=0` the notice for
+a low or medium step omits "Hand it off: dunctl agent run --step N" and
+recommends `here` (a control arm in which the main session executes every
+step). Conduct is unaffected.
+
+When the main session closes a step (`dunctl plan close N`) and its done when
+has a `command`, dun runs it as a conductor join does, records it (the step's
+`check`, a `plan_step` `join` event with exit, ok and output tail), and a
+failing check refuses the close: the step stays open and the answer says why
+and to fix and close again, or block it. (Refused, not just warned: the
+close is the model's claim that done when holds. `dunctl plan block` is the
+way out of a check that cannot pass.) A step with no command, or with conduct
+on (its join ran), is not checked again. Events: `plan_advance {step, recommend: handoff|here, text}` on
 every assignment.
 
 ## Plan hand-off and conductor

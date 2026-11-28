@@ -150,13 +150,17 @@ type stepRun struct {
 	Reads     int        `json:"reads"`
 	Rereads   int        `json:"rereads"`
 	// Report is the saved report's path; Summary its first line.
-	Report       string    `json:"report,omitempty"`
-	Summary      string    `json:"summary,omitempty"`
-	FilesChanged []string  `json:"files_changed,omitempty"`
-	Deviations   []string  `json:"deviations,omitempty"`
-	Started      time.Time `json:"started"`
-	Ended        time.Time `json:"ended,omitzero"`
-	reportText   string
+	Report       string   `json:"report,omitempty"`
+	Summary      string   `json:"summary,omitempty"`
+	FilesChanged []string `json:"files_changed,omitempty"`
+	Deviations   []string `json:"deviations,omitempty"`
+	// CheckExit and CheckOK are done when's check at this run's join (nil:
+	// no command, or no join yet).
+	CheckExit  *int      `json:"check_exit,omitempty"`
+	CheckOK    *bool     `json:"check_ok,omitempty"`
+	Started    time.Time `json:"started"`
+	Ended      time.Time `json:"ended,omitzero"`
+	reportText string
 }
 
 // stepCheck is a join's check of done when.
@@ -806,6 +810,13 @@ func (r *Harness) leanJoin(jc *joinCtx) {
 	r.leanStat(jc.step).check = &c
 	r.lean.mu.Unlock()
 	ok := jc.check.OK
+	r.lean.mu.Lock()
+	for _, x := range r.leanStat(jc.step).runs {
+		if x.Child == jc.run.Child && x.Attempt == jc.run.Attempt {
+			x.CheckExit, x.CheckOK = jc.check.Exit, &ok
+		}
+	}
+	r.lean.mu.Unlock()
 	r.leanStepNote(PlanStepNote{Kind: stepJoined, Step: jc.step, Child: jc.run.Child, Attempt: jc.run.Attempt,
 		Context: jc.run.Context, Isolation: jc.run.Isolation, Command: jc.check.Command, Exit: jc.check.Exit,
 		Output: jc.check.Output, OK: &ok, Problems: jc.problems, FilesChanged: jc.run.FilesChanged, Deviations: jc.devs})
@@ -834,24 +845,10 @@ func joinConform(jc *joinCtx) {
 		jc.problems = append(jc.problems, "the step is gone from the plan")
 		return
 	}
-	if cmd := leanplan.CheckCommand(n.DoneWhen); cmd != "" {
-		jc.check.Command = cmd
-		ctx, cancel := context.WithTimeout(context.Background(), leanCheckTimeout)
-		res := jc.r.checkBackend().Run(ctx, cmd, nil)
-		cancel()
-		code := res.Code
-		jc.check.Exit = &code
-		out := strings.TrimSpace(res.Output)
-		if len(out) > 1200 {
-			out = "… " + safeCutFront(out[len(out)-1200:])
-		}
-		jc.check.Output = out
-		if res.Failed() {
-			why := fmt.Sprintf("exited %d", code)
-			if res.Err != "" {
-				why = res.Err
-			}
-			jc.problems = append(jc.problems, fmt.Sprintf("done when's check `%s` %s", cmd, why))
+	if c := jc.r.runDoneCheck(n); c.Command != "" {
+		jc.check.Command, jc.check.Exit, jc.check.Output = c.Command, c.Exit, c.Output
+		if c.Problem != "" {
+			jc.problems = append(jc.problems, c.Problem)
 		}
 	}
 	if scope := leanplan.Files(n); len(scope) > 0 {
@@ -875,6 +872,77 @@ func joinConform(jc *joinCtx) {
 			jc.problems = append(jc.problems, "provides "+p+": not found")
 		}
 	}
+}
+
+// doneCheck is the result of done when's command.
+type doneCheck struct {
+	Command string // "": done when names no command
+	Exit    *int
+	Output  string
+	Problem string // "": it passed
+}
+
+// runDoneCheck runs the command in node n's done when (if it has one), for
+// a conductor join and for the main session's own close.
+func (h *Harness) runDoneCheck(n *taskgraph.Node) doneCheck {
+	cmd := leanplan.CheckCommand(n.DoneWhen)
+	if cmd == "" {
+		return doneCheck{}
+	}
+	c := doneCheck{Command: cmd}
+	ctx, cancel := context.WithTimeout(context.Background(), leanCheckTimeout)
+	res := h.checkBackend().Run(ctx, cmd, nil)
+	cancel()
+	code := res.Code
+	c.Exit = &code
+	out := strings.TrimSpace(res.Output)
+	if len(out) > 1200 {
+		out = "… " + safeCutFront(out[len(out)-1200:])
+	}
+	c.Output = out
+	if res.Failed() {
+		why := fmt.Sprintf("exited %d", code)
+		if res.Err != "" {
+			why = res.Err
+		}
+		c.Problem = fmt.Sprintf("done when's check `%s` %s", cmd, why)
+	}
+	return c
+}
+
+// leanCloseCheck is the check of a step the main session closes itself
+// (dunctl plan close N): done when's command runs as a conductor join's
+// does, the result is recorded (the step's check, the plan_step join event),
+// and a failing check refuses the close, so the step stays open. Like
+// reopen's refusals it names why and the next move. A step with no command,
+// a child's, or one already done is let through; with conduct on the join
+// has run already.
+func (h *Harness) leanCloseCheck(id string) error {
+	n := h.leanPlanNow().Get(id)
+	if n == nil || n.Status == taskgraph.Done || childOwned(n) || h.leanStepHasChild(id) || h.leanConductOn() {
+		return nil
+	}
+	c := h.runDoneCheck(n)
+	if c.Command == "" {
+		return nil
+	}
+	ok := c.Problem == ""
+	var problems []string
+	if !ok {
+		problems = []string{c.Problem}
+	}
+	h.lean.mu.Lock()
+	h.leanStat(id).check = &stepCheck{Command: c.Command, Exit: c.Exit, Output: c.Output, OK: ok, Problems: problems, At: time.Now().UTC()}
+	h.lean.mu.Unlock()
+	h.leanStepNote(PlanStepNote{Kind: stepJoined, Step: id, Command: c.Command, Exit: c.Exit, Output: c.Output, OK: &ok, Problems: problems})
+	if ok {
+		return nil
+	}
+	msg := fmt.Sprintf("step %s stays open: %s", id, c.Problem)
+	if c.Output != "" {
+		msg += "\n" + oneLineTail(c.Output, 400)
+	}
+	return errors.New(msg + fmt.Sprintf("\nFix it and close again, or dunctl plan block %s --reason \"…\" if the check cannot pass.", id))
 }
 
 // checkBackend runs a join's check: the session's backend, but never its

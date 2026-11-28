@@ -250,6 +250,11 @@ func TestLean_ConductReopenLimit(t *testing.T) {
 	if res.Steps[0].Reopens != 2 || len(res.Steps[0].Runs) != 3 || res.Totals.Blocked != 1 {
 		t.Errorf("result: %+v", res.Steps[0])
 	}
+	for i, run := range res.Steps[0].Runs {
+		if run.CheckExit == nil || *run.CheckExit == 0 || run.CheckOK == nil || *run.CheckOK {
+			t.Errorf("run %d: check exit/ok not recorded: %+v %+v", i, run.CheckExit, run.CheckOK)
+		}
+	}
 }
 
 // Off: a child's report is the report as before; the run is recorded.
@@ -360,5 +365,52 @@ func TestParseStructuredAndScope(t *testing.T) {
 		if inScope(f, scope) != want {
 			t.Errorf("%s: want %v", f, want)
 		}
+	}
+}
+
+// The main session's own close runs done when's command, records it as a
+// join (event, check), and a failing check keeps the step open.
+func TestLean_MainCloseRunsCheck(t *testing.T) {
+	rec := &stepRec{}
+	h, _ := leanHarness(t, rec.opt, func(c *Config) { c.NoPlanAdvance = true })
+	plan := "# Plan: x\n\n## 1 [ ] a\ndone when: `test -f here.txt`\n\n## 2 [ ] b\ndone when: no command\n"
+	if _, err := h.LeanPlanImport(plan, "", false); err != nil {
+		t.Fatal(err)
+	}
+	_, msg := ctlCall(t, h, h.lean.token, "plan.close", map[string]any{"id": "1", "account": "done"})
+	if !strings.Contains(msg, "step 1 stays open") || !strings.Contains(msg, "exited") {
+		t.Fatalf("failing close: %q", msg)
+	}
+	if s := h.leanPlanNow().Get("1"); s.Status == taskgraph.Done {
+		t.Fatalf("step 1 closed despite a failing check")
+	}
+	j, ok := rec.last(stepJoined)
+	if !ok || j.Step != "1" || j.OK == nil || *j.OK || j.Exit == nil || *j.Exit == 0 || j.Child != 0 {
+		t.Errorf("failing join event: %+v", j)
+	}
+	if err := os.WriteFile(filepath.Join(h.Workspace(), "here.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, msg := ctlCall(t, h, h.lean.token, "plan.close", map[string]any{"id": "1", "account": "done"}); msg != "" {
+		t.Fatalf("passing close: %q", msg)
+	}
+	if s := h.leanPlanNow().Get("1"); s.Status != taskgraph.Done {
+		t.Errorf("step 1: %+v", s)
+	}
+	j, _ = rec.last(stepJoined)
+	if j.OK == nil || !*j.OK || j.Exit == nil || *j.Exit != 0 {
+		t.Errorf("passing join event: %+v", j)
+	}
+	res := h.LeanPlanResult("command")
+	if c := res.Steps[0].Check; c == nil || !c.OK {
+		t.Errorf("result check: %+v", res.Steps[0].Check)
+	}
+	// No command: no check, no event.
+	n := len(rec.kinds())
+	if _, msg := ctlCall(t, h, h.lean.token, "plan.close", map[string]any{"id": "2", "account": "ok"}); msg != "" {
+		t.Fatalf("close 2: %q", msg)
+	}
+	if len(rec.kinds()) != n {
+		t.Errorf("a step with no command emitted an event: %v", rec.kinds())
 	}
 }

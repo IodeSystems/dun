@@ -182,6 +182,7 @@ else `<session>.plan/plan.result.json` in `$DUN_HOME`.
     "runs": [{"child": 1, "attempt": 1, "context": "step+notes", "isolation": "shared",
               "tokens": {…}, "rounds": 4, "reads": 6, "rereads": 1,
               "report": "…", "summary": "…", "files_changed": […], "deviations": […],
+              "check_exit": 0, "check_ok": true,
               "started": "…", "ended": "…"}]
   }],
   "totals": {"steps": 3, "done": 3, "open": 0, "blocked": 0, "dropped": 0,
@@ -194,7 +195,10 @@ else `<session>.plan/plan.result.json` in `$DUN_HOME`.
   `cached` those served from its cache, `out` those generated; a run's are
   its sub-agent's whole life. A step's include the main session's while the
   step was its own. `main_tokens` is the main session's whole run.
-- `check` is the join's (conduct only); without conduct it is absent.
+- `check` is the last check of done when's command: a conductor join's, or the
+  run when the main session closed the step (`dunctl plan close`); absent when
+  done when names no command. A run's `check_exit` and `check_ok` are its
+  join's (absent: no command, or no join).
 - `reads` and `rereads` (a run's): read calls, and those of a path it had
   read already or that its brief listed at the hash it still has.
 - The records live in the process: a resumed session's result has the plan

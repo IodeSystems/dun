@@ -272,6 +272,11 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 				h.leanStartByModel(p.ID)
 				return fmt.Sprintf("Step %s is %s.", p.ID, done), nil
 			}
+			if to == taskgraph.Done {
+				if err := h.leanCloseCheck(p.ID); err != nil {
+					return "", err
+				}
+			}
 			err := h.leanPlanEdit(func(pl *taskgraph.Graph) error {
 				// Closing a todo step starts it first (the pilot's model closed
 				// todo steps 5 times in 3 of 5 trials); a child's is refused.
