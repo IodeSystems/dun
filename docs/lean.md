@@ -1,20 +1,37 @@
 # Lean mode
 
-A per-session mode (Carl, 2026-11-27; track aw4 i_1m8f8y9z8bb1yrbabtpevh): the
-model gets three tools, the plan is a Markdown file, and plan and sub-agent
-operations are dun commands it runs through bash. Off by default. Why and the
-choices made where the spec was silent: `docs/decisions.md`, "Lean mode".
+Lean mode is dun's `default` profile (Carl, 2026-11-28; first built
+2026-11-27, aw4 i_1m8f8y9z8bb1yrbabtpevh): the model gets three tools, the
+plan is a Markdown file, and plan and sub-agent operations are dun commands
+it runs through bash. Why and the choices made where the spec was silent:
+`docs/decisions.md`, "Lean mode" and "Default profile".
 
-## Switch
+## Profiles
 
-`dun --lean`, or `DUN_LEAN=1` (`0`, `false`, `off`, `no`: off; the flag wins
-over the variable). Fixed when the session starts, so the tool list and the
-system prompt never change in it (the provider's prompt cache). Kept in the
-session's meta (`<id>.meta.json`, `lean`): a resume keeps it, and asking for
-the other mode on a session with history is refused (`harness.LeanFor`). The
-TUI passes `--lean` to its engine.
+A session runs under one profile, fixed when it starts (the tool list and
+the system prompt never change in it: the provider's prompt cache).
 
-Off, nothing changes: the tool list, the system prompt, the servers (and so
+- `default`: lean mode, described here. `lean` is an alias.
+- `legacy`: the old mode (the edit/eval/plan tools of before lean). Kept
+  reachable until it is removed. `DUN_LEAN=0` is an alias.
+
+Resolution, first that is set wins: `--profile <name>`, `--lean` (`--lean=false`
+is `legacy`), `DUN_PROFILE`, `DUN_LEAN` (`0`, `false`, `off`, `no`: `legacy`;
+any other value: `default`), then `default`. A bad name is an error. This is
+the same for interactive and non-interactive runs. `dun nudges` resolves it
+the same way from the environment (`--lean` / `--legacy` override).
+
+The profile is kept in the session's meta (`<id>.meta.json`, `lean`): a
+resume keeps it, so a session started in the old mode stays in it, and
+asking for the other profile on a session with history is refused
+(`harness.LeanFor`). The TUI passes `--profile` to its engine only when
+something asked for one.
+
+Harbor: `examples/harbor/dun_agent.py` runs `legacy` when neither
+`DUN_PROFILE` nor `DUN_LEAN` is in the environment, so A2-style arms stay
+reproducible; a lean arm sets either.
+
+Under `legacy`, nothing changes: the tool list, the system prompt, the servers (and so
 mcpshell's args) and exec's environment are as before
 (`TestLean_OffUnchanged` pins the prompt by sha256).
 

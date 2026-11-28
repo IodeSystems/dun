@@ -44,7 +44,7 @@ const (
 	NudgeSrcEnv     = "env"
 	NudgeSrcFlag    = "flag"
 	NudgeSrcContext = "context" // /context config, per model (window.go)
-	NudgeSrcLean    = "lean"    // the lean preset (leanNudges)
+	NudgeSrcProfile = "profile" // the session profile's preset (lean: leanNudges)
 	NudgeSrcFixed   = "fixed"   // a notice: always on
 )
 
@@ -416,7 +416,7 @@ func ResolveNudge(d NudgeDef, in NudgeInput) NudgeStatus {
 	case d.OffEnv != "" && PlanAdvanceOff(getenv(d.OffEnv)):
 		st.On, st.OnSource = false, NudgeSrcEnv
 	case in.Lean && hasLean(d.Name):
-		st.On, st.OnSource = leanNudges[d.Name], NudgeSrcLean
+		st.On, st.OnSource = leanNudges[d.Name], NudgeSrcProfile
 	case zeroOn != nil:
 		st.On, st.OnSource = *zeroOn, zeroSrc
 	case d.OnEnv != "" && getenv(d.OnEnv) != "":

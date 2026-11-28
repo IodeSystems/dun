@@ -2608,3 +2608,22 @@ model switch or a crash dropped it with no trace.
   effects or when no option is clearly better (`leanFlowAsk`, lean.go).
 - Carl, same day: "presenting options should have pros/cons/risks/confidence
   if there's no clear recommendation." Added to `leanFlowAsk`.
+
+## Default profile (Carl 2026-11-28)
+
+- **What**: sessions run under a named profile, fixed at start. `default` is
+  lean mode (docs/lean.md); `legacy` is the old mode, reachable by
+  `--profile legacy` or `DUN_LEAN=0` until it is removed (not yet: Carl
+  confirms the list first, see the inventory of legacy-only code).
+  `--profile lean`, `--lean` and `DUN_LEAN=1` alias `default`. Precedence:
+  `--profile`, `--lean`, `DUN_PROFILE`, `DUN_LEAN`, default. `NudgeSrcLean`
+  became `NudgeSrcProfile` ("profile").
+- **Why**: overnight 2026-11-28, qab-L5 (lean) vs qab-A2x (old mode), 6
+  tasks x 4: 10/24 vs 7/24 passes (p=0.55, not significant); cost per pass
+  $0.061 vs $0.120 at GLM prices; harness-caused call failures 1.4% vs 3.7%.
+  Cheaper and no worse; the pass difference is within noise.
+- **Untested**: interactive use. The default is lean there too because the
+  old mode is going away, not because interactive lean was measured.
+  A session started before this keeps its mode (meta).
+- **Harbor**: the adapter passes `DUN_PROFILE=legacy` when no profile is
+  set, so A2-style arms reproduce.

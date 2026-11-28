@@ -154,15 +154,20 @@ class Dun(BaseInstalledAgent):
         # output cap, when the server does not state them (dun/window.go).
         # DUN_HOST_TOOLS=exec moves exec into the shell's eval as Host.exec
         # (dun/hostfuncs.go); it needs mcpshell v0.17.0 or later in the bin dir.
-        # DUN_LEAN=1 is lean mode (docs/lean.md): bash, read and write, the plan
+        # DUN_PROFILE=default (or DUN_LEAN=1) is lean mode (docs/lean.md): bash, read and write, the plan
         # a file, dunctl plan|agent|bash|ask|recap through bash. DUN_WORKSPACE_RULES=0 leaves
         # the task dir's AGENTS.md/CLAUDE.md out of the prompt. DUN_PLAN_ADVANCE=0
         # turns lean's plan auto-advance off (the model starts every step).
         for var in ("DUN_PLAN_NUDGE_ROUNDS", "DUN_PLAN_NUDGE_FAILS", "DUN_PLAN_STALL_ROUNDS",
                     "DUN_CONTEXT_TOKENS", "DUN_MAX_OUTPUT_TOKENS", "DUN_HOST_TOOLS",
-                    "DUN_LEAN", "DUN_WORKSPACE_RULES", "DUN_PLAN_ADVANCE"):
+                    "DUN_LEAN", "DUN_PROFILE", "DUN_WORKSPACE_RULES", "DUN_PLAN_ADVANCE"):
             if os.environ.get(var):
                 env[var] = os.environ[var]
+        # The default profile is lean mode now. An arm that names neither
+        # DUN_PROFILE nor DUN_LEAN runs the old mode, as A2-style arms did,
+        # so those comparisons stay reproducible until it is removed.
+        if not env.get("DUN_PROFILE") and not env.get("DUN_LEAN"):
+            env["DUN_PROFILE"] = "legacy"
         # DUN_SHELL_COMMANDS=<file name in the bin dir> (make bin copies
         # commands.json): mcpshell's declared commands, with DUN_HOST_TOOLS.
         if os.environ.get("DUN_SHELL_COMMANDS"):
@@ -173,8 +178,14 @@ class Dun(BaseInstalledAgent):
         event = json.dumps({"type": "user", "content": instruction})
         # The image's own PATH (an ENV in its Dockerfile) stays: dun's dir goes in
         # front. In lean mode only dunctl's dir does, and dun runs by absolute path.
-        # (DUN_LEAN as dun reads it: unset, 0, false, off or no is off.)
-        if env.get("DUN_LEAN", "").strip().lower() not in ("", "0", "false", "off", "no"):
+        # (As dun reads it: DUN_PROFILE first, then DUN_LEAN; 0, false, off, no
+        # and legacy are the old mode.)
+        prof = env.get("DUN_PROFILE", "").strip().lower()
+        if prof:
+            is_lean = prof in ("default", "lean")
+        else:
+            is_lean = env.get("DUN_LEAN", "").strip().lower() not in ("", "0", "false", "off", "no")
+        if is_lean:
             path, dun = CTL_DIR, f"{REMOTE}/dun"
         else:
             path, dun = REMOTE, "dun"

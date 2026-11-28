@@ -34,21 +34,34 @@ func TestWorkspaceRules_Off(t *testing.T) {
 	}
 }
 
-func TestLeanWanted(t *testing.T) {
+func TestProfileWanted(t *testing.T) {
 	for _, c := range []struct {
-		set, flag bool
-		env       string
-		on, asked bool
+		name                 string
+		profSet              bool
+		prof                 string
+		leanSet, leanOn      bool
+		envProf, envLean     string
+		lean, asked, wantErr bool
 	}{
-		{false, false, "", false, false},
-		{false, false, "1", true, true},
-		{false, false, "0", false, true},
-		{true, true, "0", true, true}, // the flag wins
-		{true, false, "1", false, true},
+		{name: "default is lean", lean: true},
+		{name: "DUN_LEAN=0 is legacy", envLean: "0", asked: true},
+		{name: "DUN_LEAN=off is legacy", envLean: "off", asked: true},
+		{name: "DUN_LEAN=1 is lean", envLean: "1", lean: true, asked: true},
+		{name: "DUN_PROFILE legacy", envProf: "legacy", asked: true},
+		{name: "DUN_PROFILE default", envProf: "default", lean: true, asked: true},
+		{name: "DUN_PROFILE lean alias", envProf: "lean", lean: true, asked: true},
+		{name: "DUN_PROFILE bad", envProf: "x", wantErr: true, asked: true},
+		{name: "DUN_PROFILE over DUN_LEAN", envProf: "lean", envLean: "0", lean: true, asked: true},
+		{name: "--lean over DUN_PROFILE", leanSet: true, leanOn: true, envProf: "legacy", lean: true, asked: true},
+		{name: "--lean=false is legacy", leanSet: true, asked: true},
+		{name: "--profile legacy", profSet: true, prof: "legacy", asked: true},
+		{name: "--profile over --lean", profSet: true, prof: "legacy", leanSet: true, leanOn: true, asked: true},
+		{name: "--profile over env", profSet: true, prof: "lean", envProf: "legacy", envLean: "0", lean: true, asked: true},
+		{name: "--profile bad", profSet: true, prof: "x", wantErr: true, asked: true},
 	} {
-		on, asked := LeanWanted(c.set, c.flag, c.env)
-		if on != c.on || asked != c.asked {
-			t.Errorf("%+v: got %v %v", c, on, asked)
+		lean, asked, err := ProfileWanted(c.profSet, c.prof, c.leanSet, c.leanOn, c.envProf, c.envLean)
+		if (err != nil) != c.wantErr || (err == nil && lean != c.lean) || asked != c.asked {
+			t.Errorf("%s: got lean=%v asked=%v err=%v", c.name, lean, asked, err)
 		}
 	}
 }

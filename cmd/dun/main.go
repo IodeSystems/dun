@@ -280,7 +280,8 @@ func main() {
 	noRag := flag.Bool("no-rag", false, "do not start the docs server (raglit) this run; same as --rag=false")
 	noLsp := flag.Bool("no-lsp", false, "do not start the code server (poly-lsp-mcp) this run; same as --lsp=false")
 	noTools := flag.Bool("no-tools", false, "a plain chat: the model gets no tools at all, and no tool server starts")
-	leanFlag := flag.Bool("lean", false, "lean mode: the tools are bash, read and write; the plan is a file and dunctl plan|agent|bash|ask|recap run through bash (docs/lean.md). Also DUN_LEAN=1. Fixed for a session")
+	leanFlag := flag.Bool("lean", false, "alias of --profile default (--lean=false: --profile legacy). Also DUN_LEAN=1")
+	profileFlag := flag.String("profile", "", "the session's profile: default (lean mode: the tools are bash, read and write; the plan is a file and dunctl plan|agent|bash|ask|recap run through bash, docs/lean.md) or legacy (the old mode, = DUN_LEAN=0, to be removed). Also DUN_PROFILE. Fixed for a session")
 	var media mediaFlag
 	flag.Var(&media, "media", "attach the image `file` (png, jpeg, gif, webp) to the task's first message; repeat for more: dun --media shot.png -p \"what is wrong here\"")
 	// `dun completion [shell]` and its `dun __complete sessions`: after the
@@ -540,7 +541,7 @@ func main() {
 	// one mode you had to ask for. `dun -p "task"` runs headless: that is the
 	// scripting path and scripts must not suddenly open a UI.
 	if *tuiFlag || (firstTask == "" && !*prog) {
-		if err := tui.RunTUI(tui.TuiOpts{Workspace: absWS, Model: *model, Url: *url, Key: effKey, Docker: resolveDockerImage(*docker), DockerNetwork: *dockerNetwork, Worktree: *worktree, Cont: *cont, Resume: *resume, DisableExit: *disableExit, Pick: *pick, Suggest: !*noSuggest, Rag: ragFlag.String(), Lsp: lspFlag.String(), Rephrase: *rephrase, Fresh: *fresh, NoDir: *noDir, NoTools: *noTools, Lean: tuiLean(*leanFlag), ItermTabs: *itermTabs, Flags: modelFlags}); err != nil {
+		if err := tui.RunTUI(tui.TuiOpts{Workspace: absWS, Model: *model, Url: *url, Key: effKey, Docker: resolveDockerImage(*docker), DockerNetwork: *dockerNetwork, Worktree: *worktree, Cont: *cont, Resume: *resume, DisableExit: *disableExit, Pick: *pick, Suggest: !*noSuggest, Rag: ragFlag.String(), Lsp: lspFlag.String(), Rephrase: *rephrase, Fresh: *fresh, NoDir: *noDir, NoTools: *noTools, Profile: tuiProfile(*leanFlag, *profileFlag), ItermTabs: *itermTabs, Flags: modelFlags}); err != nil {
 			fatal(err)
 		}
 		return
@@ -574,9 +575,10 @@ func main() {
 	_ = os.Setenv("DUN_SESSION_ID", sessionID)
 	// Lean mode (dun/lean.go): fixed for the session, kept in its meta; a
 	// change on resume is refused.
-	leanSet := false
-	flag.Visit(func(f *flag.Flag) { leanSet = leanSet || f.Name == "lean" })
-	leanOn, leanAsked := harness.LeanWanted(leanSet, *leanFlag, os.Getenv("DUN_LEAN"))
+	leanOn, leanAsked, perr := wantedProfile(*leanFlag, *profileFlag)
+	if perr != nil {
+		fatal(perr)
+	}
 	lean, lerr := harness.LeanFor(absWS, sessionID, sessionFile, leanOn, leanAsked)
 	if lerr != nil {
 		fatal(lerr)
@@ -1402,10 +1404,26 @@ func newAskEvent(callID, question string, options []string, multi, noCustom bool
 	return a
 }
 
-// tuiLean is --lean or DUN_LEAN for the TUI's engine (harness lean.go).
-func tuiLean(flagOn bool) bool {
-	set := false
-	flag.Visit(func(f *flag.Flag) { set = set || f.Name == "lean" })
-	on, _ := harness.LeanWanted(set, flagOn, os.Getenv("DUN_LEAN"))
-	return on
+// wantedProfile resolves --profile, --lean, DUN_PROFILE and DUN_LEAN
+// (harness.ProfileWanted): lean or not, and whether anything asked.
+func wantedProfile(leanFlag bool, profile string) (lean, asked bool, err error) {
+	var profSet, leanSet bool
+	flag.Visit(func(f *flag.Flag) {
+		profSet = profSet || f.Name == "profile"
+		leanSet = leanSet || f.Name == "lean"
+	})
+	return harness.ProfileWanted(profSet, profile, leanSet, leanFlag, os.Getenv("DUN_PROFILE"), os.Getenv("DUN_LEAN"))
+}
+
+// tuiProfile is the profile name for the TUI's engine when something asked
+// for one, "" otherwise.
+func tuiProfile(leanFlag bool, profile string) string {
+	lean, asked, err := wantedProfile(leanFlag, profile)
+	if err != nil {
+		fatal(err)
+	}
+	if !asked {
+		return ""
+	}
+	return harness.ProfileName(lean)
 }

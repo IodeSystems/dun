@@ -95,7 +95,7 @@ func TestNudges_Precedence(t *testing.T) {
 		{"file 0 is off", NudgeInput{Getenv: noEnv, File: map[string]dunconfig.NudgeSetting{nudgePlanRounds: {Knobs: map[string]int{"rounds": 0}}}}, false, NudgeSrcFile, 0},
 		{"file off", NudgeInput{Getenv: noEnv, File: map[string]dunconfig.NudgeSetting{nudgePlanRounds: {On: boolp(false)}}}, false, NudgeSrcFile, 25},
 		{"env on over file off", NudgeInput{Getenv: env, File: map[string]dunconfig.NudgeSetting{nudgePlanRounds: {On: boolp(false)}}}, true, NudgeSrcEnv, 50},
-		{"lean over flag", NudgeInput{Getenv: env, Cfg: &Config{PlanNudgeRounds: 60}, Lean: true}, false, NudgeSrcLean, 60},
+		{"lean over flag", NudgeInput{Getenv: env, Cfg: &Config{PlanNudgeRounds: 60}, Lean: true}, false, NudgeSrcProfile, 60},
 	}
 	for _, c := range cases {
 		st := ResolveNudge(d, c.in)
@@ -130,7 +130,7 @@ func TestNudges_PlanAdvance(t *testing.T) {
 	if st := ResolveNudge(d, NudgeInput{Getenv: noEnv}); st.On {
 		t.Fatalf("off outside lean: %+v", st)
 	}
-	if st := ResolveNudge(d, NudgeInput{Getenv: noEnv, Lean: true}); !st.On || st.OnSource != NudgeSrcLean {
+	if st := ResolveNudge(d, NudgeInput{Getenv: noEnv, Lean: true}); !st.On || st.OnSource != NudgeSrcProfile {
 		t.Fatalf("on in lean: %+v", st)
 	}
 	off := envOf(map[string]string{"DUN_PLAN_ADVANCE": "0"})

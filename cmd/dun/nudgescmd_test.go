@@ -44,7 +44,7 @@ func row(t *testing.T, table, name string) string {
 
 func TestNudgesCmd_Table(t *testing.T) {
 	nudgesHome(t, `{"nudges":{"plan-rounds":{"on":false},"recap-large":{"chars":30000},"loop-guard":{"repeats":5},"bogus":{}}}`)
-	out := runNudges(t, map[string]string{"DUN_LOOP_REPEATS": "4"})
+	out := runNudges(t, map[string]string{"DUN_LOOP_REPEATS": "4"}, "--legacy")
 	for name, want := range map[string]string{
 		"plan-rounds":    "plan-rounds | off (file) | rounds=25 rounds | plannudge.go",
 		"recap-large":    "recap-large | on (default) | chars=30000 chars (file) | recap.go",
@@ -74,14 +74,24 @@ func TestNudgesCmd_LeanAndJSON(t *testing.T) {
 	for _, n := range rep.Nudges {
 		switch n.Name {
 		case "plan-rounds", "plan-fails", "plan-stall", "asks-line":
-			if n.On || n.OnSource != "lean" {
-				t.Errorf("%s: on=%v from %s, want off from lean", n.Name, n.On, n.OnSource)
+			if n.On || n.OnSource != "profile" {
+				t.Errorf("%s: on=%v from %s, want off from profile", n.Name, n.On, n.OnSource)
 			}
 		case "plan-line", "recap-large":
 			if !n.On || n.OnSource != "default" {
 				t.Errorf("%s: lean changes only its preset: %+v", n.Name, n)
 			}
 		}
+	}
+	// The profile rule is the session's: lean unless DUN_LEAN=0 / DUN_PROFILE=legacy.
+	if strings.Contains(runNudges(t, map[string]string{"DUN_PROFILE": "legacy"}), "lean preset:") {
+		t.Error("DUN_PROFILE=legacy shows no preset")
+	}
+	if strings.Contains(runNudges(t, map[string]string{"DUN_LEAN": "0"}), "lean preset:") {
+		t.Error("DUN_LEAN=0 shows no preset")
+	}
+	if !strings.Contains(runNudges(t, nil), "lean preset:") {
+		t.Error("the default profile shows the preset")
 	}
 	if !strings.Contains(runNudges(t, map[string]string{"DUN_LEAN": "1"}), "lean preset: asks-line=off plan-advance=on plan-fails=off plan-rounds=off plan-stall=off") {
 		t.Error("DUN_LEAN=1 shows the preset")

@@ -7,25 +7,62 @@ import (
 )
 
 // Lean mode (docs/lean.md, docs/decisions.md "Lean mode"): a per-session
-// mode, off by default, fixed at session start so the tool list and the
+// mode, on by default for non-interactive runs and off for interactive ones, fixed at session start so the tool list and the
 // system prompt never change mid-session (the prompt cache). The tools are
 // bash, read and write; the plan is a Markdown file; plan and sub-agent
 // operations are `dunctl plan …`, `dunctl agent …` and `dunctl ask` through bash,
 // over the control socket (ctlserver.go). Off, nothing here runs.
 
-// LeanWanted is what the flag and DUN_LEAN ask for: on, and whether it was
-// asked at all (set false when neither says).
-func LeanWanted(flagSet, flagOn bool, env string) (on, asked bool) {
-	if flagSet {
-		return flagOn, true
+// Profiles: the named bundle a session runs under, fixed at session start.
+// "default" is lean mode (docs/lean.md "Profiles"; "lean" is an alias). "legacy" is the old mode,
+// kept reachable until it is removed. A profile is stored in the session's
+// meta as before (SessionMeta.Lean: true is lean), so a session started
+// before profiles keeps the mode it has.
+const (
+	ProfileDefault = "default" // lean mode; "lean" is an alias
+	ProfileLegacy  = "legacy"  // the old mode; DUN_LEAN=0 is an alias
+)
+
+// ProfileWanted resolves the session's profile. Order: --profile, --lean
+// (--lean=false is legacy), DUN_PROFILE, DUN_LEAN (0, false, off, no:
+// legacy; anything else set: default), then the default profile. asked is false
+// for the default alone, so a resumed session keeps the profile in its meta.
+// The flags are passed as set-and-value pairs (flag.Visit).
+func ProfileWanted(profSet bool, prof string, leanSet, leanOn bool, envProfile, envLean string) (lean, asked bool, err error) {
+	byName := func(n string) (bool, error) {
+		switch strings.ToLower(strings.TrimSpace(n)) {
+		case ProfileDefault, "lean":
+			return true, nil
+		case ProfileLegacy:
+			return false, nil
+		}
+		return false, fmt.Errorf("unknown profile %q: %s (or lean) or %s", n, ProfileDefault, ProfileLegacy)
 	}
-	switch strings.ToLower(strings.TrimSpace(env)) {
+	switch {
+	case profSet:
+		lean, err = byName(prof)
+		return lean, true, err
+	case leanSet:
+		return leanOn, true, nil
+	case strings.TrimSpace(envProfile) != "":
+		lean, err = byName(envProfile)
+		return lean, true, err
+	}
+	switch strings.ToLower(strings.TrimSpace(envLean)) {
 	case "":
-		return false, false
+		return true, false, nil
 	case "0", "false", "off", "no":
-		return false, true
+		return false, true, nil
 	}
-	return true, true
+	return true, true, nil
+}
+
+// ProfileName is the profile's name for a lean flag.
+func ProfileName(lean bool) string {
+	if lean {
+		return ProfileDefault
+	}
+	return ProfileLegacy
 }
 
 // LeanFor is the session's lean mode: kept in its meta (SessionMeta.Lean).

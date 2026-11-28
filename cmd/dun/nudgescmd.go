@@ -18,7 +18,7 @@ import (
 
 const nudgesHelp = `dun nudges — every cue and notice dun gives the model, and their settings
 
-  dun nudges [--json] [--lean]
+  dun nudges [--json] [--lean|--legacy]
 
 Each row: the name, on or off and why (default, file, env, lean; fixed is a
 notice that is always on), and each knob's value and its source. The file is
@@ -33,7 +33,9 @@ what this prints.
 Flags:
 
   --json      the rows as a JSON object
-  --lean      with lean mode's preset (also DUN_LEAN=1)
+  --lean      with the default profile's preset
+  --legacy    without it (the legacy profile)
+              neither: the session's rule (DUN_PROFILE, DUN_LEAN, else default)
   -h, --help  this text
 `
 
@@ -47,7 +49,8 @@ type nudgesReport struct {
 }
 
 func nudgesCmd(args []string, getenv func(string) string, out, errw io.Writer) int {
-	asJSON, lean := false, getenv("DUN_LEAN") == "1"
+	asJSON := false
+	lean, _, _ := harness.ProfileWanted(false, "", false, false, getenv("DUN_PROFILE"), getenv("DUN_LEAN"))
 	for _, a := range args {
 		switch a {
 		case "-h", "--help", "help":
@@ -57,6 +60,8 @@ func nudgesCmd(args []string, getenv func(string) string, out, errw io.Writer) i
 			asJSON = true
 		case "--lean":
 			lean = true
+		case "--legacy":
+			lean = false
 		default:
 			fmt.Fprintf(errw, "dun nudges: unknown argument %q\n\n%s", a, nudgesHelp)
 			return 2

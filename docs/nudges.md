@@ -8,7 +8,7 @@ i_1m8fkjjp1e66t10r5x499v). The registry is the index and the config; each
 nudge's text stays next to its trigger, in the file the table names.
 
 `dun nudges` prints the table with each value in force and its source;
-`--json` for a script, `--lean` (or `DUN_LEAN=1`) with lean's preset.
+`--json` for a script, `--lean` / `--legacy` to force the default profile's preset on or off (else `DUN_PROFILE` / `DUN_LEAN`, else the default profile's).
 
 ## Config
 
