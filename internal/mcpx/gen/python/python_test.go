@@ -284,7 +284,8 @@ want = json.loads(sys.argv[4])
 assert m.SERVER == want[2], repr(m.SERVER)
 for fn, ev in zip(fns, want):
     typing.get_type_hints(fn)
-    assert ev in fn.__doc__ or ev.strip() in fn.__doc__, (fn.__name__, ev)
+    doc = inspect.getdoc(fn)  # dedented on every version (3.13+ dedents __doc__ itself)
+    assert ev in doc or ev.strip() in doc, (fn.__name__, ev)
     r = fn(**{ev_id: "v" for ev_id in [p for p in inspect.signature(fn).parameters if p not in ("extra",)][:1]})
     assert r["tool"] == ev, (r["tool"], ev)
     assert list(r["args"].keys())[0] == ev, r["args"]
