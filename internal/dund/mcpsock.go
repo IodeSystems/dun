@@ -252,7 +252,7 @@ func (m *MCPSocket) Servers(ctx context.Context, workspace string) ([]protocol.S
 		case !s.Autostart:
 			ps.State = protocol.StateOff
 		case cerr != nil:
-			ps.State, ps.Error = protocol.StateMissing, cerr.Error()
+			ps.State, ps.Error = protocol.StateMissing, mcpserver.Redact(s, cerr.Error())
 		case gw != nil && gw.Running(key):
 			ps.State = protocol.StateRunning
 			on, hash := onTools(s, gw.Tools(key))
@@ -299,13 +299,14 @@ func (m *MCPSocket) grant(ctx context.Context, s mcpserver.Server) (key string, 
 	cmd := ""
 	if s.URL == "" {
 		if cmd, err = mcpserver.EnsureCommand(ctx, s.Command, nil); err != nil {
-			return "", nil, mcpxserve.Errorf(protocol.CodeUnavailable, nil, "%s: %v", s.ID, err)
+			return "", nil, mcpxserve.Errorf(protocol.CodeUnavailable, nil, "%s: %s", s.ID, mcpserver.Redact(s, err.Error()))
 		}
 	}
 	req := harness.ShareRequestFor(s, cmd)
 	key = req.Key("")
 	gw := m.svc.gateway()
 	g, err := gw.Share(ctx, harness.GatewayClient{Engine: mcpEngine{}}, req)
+	err = mcpserver.RedactError(s, err) // a start error may echo the args
 	if err != nil {
 		if ctx.Err() == nil {
 			m.mu.Lock()
@@ -356,7 +357,7 @@ func (m *MCPSocket) Call(ctx context.Context, workspace, server, tool string, ar
 	defer release()
 	res, err := m.svc.gateway().CallRaw(ctx, key, tool, args)
 	if err != nil {
-		return mcpxserve.Raw{}, err
+		return mcpxserve.Raw{}, mcpserver.RedactError(s, err)
 	}
 	out := mcpxserve.Raw{Structured: res.StructuredContent, IsError: res.IsError}
 	for _, b := range res.Content {

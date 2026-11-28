@@ -368,3 +368,26 @@ func TestMCPSocket_Workspace(t *testing.T) {
 		t.Errorf("relative workspace: %+v", r.Error)
 	}
 }
+
+// A server that fails to start with its args in the error: neither the
+// call's error nor mcp.servers's keeps an arg's secret.
+func TestMCPSocket_StartErrorRedacted(t *testing.T) {
+	e := newMCPSock(t)
+	ws := t.TempDir()
+	b, _ := json.Marshal(map[string]any{"servers": []map[string]any{{"id": "leaky", "command": "sh",
+		"args": []string{"-c", `echo "bad flags: $*" >&2; exit 1`, "sh", "--token", "argsecret-9999"}, "autostart": true}}})
+	if err := os.WriteFile(filepath.Join(ws, "dun.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := e.call(t, protocol.MethodTools, protocol.ToolsParams{Server: "leaky", Workspace: ws})
+	if r.Error == nil {
+		t.Fatal("leaky started")
+	}
+	if strings.Contains(r.Error.Message, "argsecret") {
+		t.Errorf("start error: %s", r.Error.Message)
+	}
+	r = e.call(t, protocol.MethodServers, protocol.ServersParams{Workspace: ws})
+	if strings.Contains(string(r.Result), "argsecret") {
+		t.Errorf("servers: %s", r.Result)
+	}
+}

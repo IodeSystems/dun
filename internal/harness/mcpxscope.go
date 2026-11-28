@@ -17,8 +17,8 @@ import (
 // the caller's role: a sub-agent's harness shares its parent's servers and
 // may not change them.
 //
-// The session socket's handler (track A's, beside the other mcp.*
-// methods) calls this; a *protocol.Error carries the code.
+// The session socket's mcp.scope handler (leanMCPHandlers) calls this;
+// a *protocol.Error carries the code.
 func (h *Harness) MCPScope(ctx context.Context, child bool, p protocol.ScopeParams) (protocol.ScopeResult, error) {
 	bad := func(format string, a ...any) error {
 		return &protocol.Error{Code: protocol.CodeBadRequest, Message: fmt.Sprintf(format, a...)}
@@ -47,7 +47,7 @@ func (h *Harness) MCPScope(ctx context.Context, child bool, p protocol.ScopePara
 		}
 		msg := p.Server + " added for this session"
 		if err != nil {
-			msg += ", but did not start: " + oneLine(err.Error(), 400)
+			msg += ", but did not start: " + mcpxRedactAll(h, oneLine(err.Error(), 400))
 		}
 		return protocol.ScopeResult{Message: msg, Path: path}, nil
 	case protocol.ScopeRemove:
@@ -67,7 +67,7 @@ func (h *Harness) MCPScope(ctx context.Context, child bool, p protocol.ScopePara
 		}
 		msg := p.Server + ": session " + map[bool]string{true: "on", false: "off"}[on]
 		if err != nil {
-			msg += ", but did not start: " + oneLine(err.Error(), 400)
+			msg += ", but did not start: " + mcpxRedactAll(h, oneLine(err.Error(), 400))
 		}
 		return protocol.ScopeResult{Message: msg, Path: path}, nil
 	}
