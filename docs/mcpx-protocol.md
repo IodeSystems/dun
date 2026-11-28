@@ -28,9 +28,13 @@ Two servers speak it, with the same methods:
   Each server runs as one of the gateway's upstreams, keyed as an engine
   keys it: a server a session shares through dund is the same connection,
   and a call finds the one the last call started (it runs on for
-  `GatewayGrace`, 2 min, after its last client). `internal/dund/mcpsock.go`;
-  the method handling is `internal/mcpx/serve`, which a session socket can
-  use too.
+  `GatewayGrace`, 2 min, after its last client). `internal/dund/mcpsock.go`.
+
+Both sockets answer the four methods with `internal/mcpx/serve` (params,
+hashes, the stale check, files, bindings); each supplies a `serve.Backend`
+(the session: `internal/harness/leanmcp.go`, `mcpxBackend`; dund:
+`MCPSocket`). Params are decoded strictly: an unknown field is
+`bad_request`.
 
 ### Client lookup
 
@@ -125,10 +129,20 @@ caller may use, in id order, on or off. Read only: it starts nothing.
 - `description`: a few words on what it is for, one line, at most 60
   characters: the person's `description` in mcp.json, else the server's
   initialize `instructions` (first sentence), else its serverInfo title or
-  name. For a listing (`dunctl mcp`); a client decides nothing on it.
+  name (`cli.Blurb` shortens it). The dund socket has the mcp.json
+  `description` only (it holds no server's initialize result for a
+  listing). For a listing (`dunctl mcp`, `dun mcp list`: `cli.ServerLine`);
+  a client decides nothing on it.
 
-It never carries a header, an env value, an argument, a URL's query or a
-token.
+It never carries a header, an env value, an argument's secret, a URL's
+query or a token. Every error message, a start error included, goes
+through `mcpserver.Redact`: header and env values, the bearer, the token
+command, the OAuth client secret, a URL's query, and the secret values in
+the server's args (an env-form `NAME=value`, a header-form value after
+`-H`/`--header`, a bearer token, the value of a flag whose name names a
+secret such as `--token x` or `--api-key=x`, a known token form such as
+`ghp_…` or `sk-…`). A start error that echoes the command line (a
+server's stderr) is redacted the same way.
 
 ### mcp.tools
 
@@ -137,11 +151,17 @@ Params: `{server, workspace?}`. Result: `{server, tools_hash, tools:
 order; `off` names the ones switched off.
 
 `tool`: `{name, title?, description, input_schema, output_schema?,
-annotations?, hash}`. The schemas are the server's JSON, unchanged
-(before agentkit's `normalizeSchema`). Not yet on the dund socket:
-agentkit's `MCPTool.InputSchema` is the normalized map (its
-`OutputSchema` and `Annotations` are raw), so dund sends that; the hash is
-of what is sent, so a binding and its calls agree.
+annotations?, hash}`. `input_schema` is agentkit's normalized form of the
+server's `inputSchema` (`MCPTool.InputSchema`: `normalizeSchema` fills in
+`type`, `properties`, `required`), on both sockets; `output_schema` and
+`annotations` are the server's JSON, unchanged. The hash is of what is
+sent, so a binding and its calls agree.
+
+A server's `notifications/tools/list_changed` lists its tools again on the
+live connection (agentkit `Manager.RefreshTools`: the process and its
+state are kept): in a session, its cached modules are dropped, the
+session's modules linked again and the model told (a notice); on dund,
+the gateway lists again before it passes the notice on.
 
 A stopped server is started first, as a turn would start it (bounded by
 the call's timeout). A server that needs a login is `needs_login` at once.
@@ -160,9 +180,15 @@ read-only under `--docker`); on the dund socket it is in the cache.
 - Python: `PYTHONPATH=<lib>/python`; `from dun_mcp.servers import <server>`.
 - JS: `NODE_OPTIONS="--import <lib>/node/@iodesystems/dun-mcp/register.mjs"`
   lets any script import `@iodesystems/dun-mcp/servers/<server>.js` (Node
-  >= 18.19; ESM ignores `NODE_PATH`). `DUN_MCP_JS=<lib>/node/@iodesystems/dun-mcp`
-  is the fallback (import by path, for Node < 18.19 or a replaced
-  `NODE_OPTIONS`). `NODE_PATH=<lib>/node` serves CJS `require`.
+  >= 18.19 on 18, >= 20.6 on 20; ESM ignores `NODE_PATH`).
+  `DUN_MCP_JS=<lib>/node/@iodesystems/dun-mcp` is the fallback (import by
+  path, for an older Node or a replaced `NODE_OPTIONS`). `NODE_PATH=<lib>/node`
+  serves CJS `require`. `NODE_OPTIONS` is set only where the node takes
+  `--import` (an older node refuses to start with it): the host's node is
+  checked once a process; under `--docker` the container's `node
+  --version` is probed once a session for each image, and no node, or a
+  failed probe, sets none. Where node is there but too old, the prompt's
+  MCP section says to import from `$DUN_MCP_JS`.
 
  `generator` is the version in the
 module's header. The bash front end (`dunctl mcp`) needs no bindings: it
@@ -199,6 +225,8 @@ project scopes are files: `dun mcp` writes them itself
 (`mcpserver.PutServerAt`, `SetOnAt`, `RemoveAt`), and a running session
 follows them at its next turn.
 
+Registered on the session socket beside the other four (not in
+`protocol.Methods`; its errors are `*ctl.Error` with the mcpx code).
 Params: `{op, server, spec?}`, `op` one of `add`, `remove`, `enable`,
 `disable`; `spec` (add) is the server's `mcp.json` entry (`command`,
 `args`, `url`, `env`, `headers`, `bearer`, …; its `id` is `server`).
@@ -262,7 +290,8 @@ canonical JSON of
 
 with all four keys present: `description` is `""` when the server sent
 none, a schema is `null` when the server sent none. The values are the
-server's tools/list entry as received, before any normalization.
+tool as mcp.tools sends it: `inputSchema` in agentkit's normalized form,
+`outputSchema` as the server sent it.
 
 A **tools hash** (a server's) is the SHA-256 of the canonical JSON of the
 array of those objects, sorted by `name` (UTF-16 code units, as keys;
@@ -319,8 +348,8 @@ IR does not model (it falls back to Any) accepts any value.
 ## Files
 
 With `out_dir` (an absolute directory that server and client both see:
-in a session, under the session's jobs dir, which Docker mounts at the
-same path), the server writes into it, and the block keeps its `type`
+in a session, under its isolation tmp, which Docker mounts at the same
+path), the server writes into it, and the block keeps its `type`
 and `mimeType`, loses its payload and gains `path`:
 
 - an `image` or `audio` block's `data`;
@@ -371,15 +400,12 @@ sends the MCP server `notifications/cancelled` for the request in
 flight. No reply is written. A reply already written is not taken back:
 a tool that finished has had its effect.
 
-## What agentkit must add
+## What agentkit provides
 
-agentkit v0.44.3's `mcpmgr` keeps neither part of what this protocol
-returns: tools/list's `outputSchema` (`toolDesc` and `MCPTool` have
-none) and the raw tools/call result (`CallTool` returns rendered text and
-turns `isError` into a Go error). mcp.tools and mcp.call need both: a
-`MCPTool.OutputSchema` and the raw `inputSchema` bytes, and a call that
-returns content blocks, `structuredContent` and `isError` as sent. That
-change goes to agentkit's owner.
+`mcpmgr`'s `MCPTool.OutputSchema` and `Annotations` (raw), `CallToolRaw`
+(content blocks, `structuredContent` and `isError` as sent) and
+`RefreshTools` (list_changed). Until an agentkit tag carries them, the
+branch builds against a local `replace` (drop before merge).
 
 ## Not in v1
 
