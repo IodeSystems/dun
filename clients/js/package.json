@@ -1,0 +1,17 @@
+{
+  "name": "@iodesystems/dun-mcp",
+  "version": "0.1.0",
+  "description": "Call a dun session's MCP tools from JS/TS (mcpx wire protocol v1).",
+  "private": true,
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "engines": { "node": ">=18" },
+  "exports": {
+    ".": { "types": "./index.d.ts", "default": "./index.js" },
+    "./runtime": { "types": "./runtime.d.ts", "default": "./runtime.js" },
+    "./servers/*": { "types": "./servers/*.d.ts", "default": "./servers/*.js" },
+    "./package.json": "./package.json"
+  },
+  "scripts": { "test": "node --test test/*.test.js" }
+}
