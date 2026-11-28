@@ -1,0 +1,33 @@
+{
+  "name": "call-too-large",
+  "about": "With no out_dir, the inline reply would be over the reply limit.",
+  "socket": "session",
+  "env": {
+    "DUN_CTL": "/tmp/dun-s1/ctl.sock",
+    "DUN_SESSION": "s1",
+    "DUN_SESSION_TOKEN": "tok-parent"
+  },
+  "request": {
+    "id": 1,
+    "method": "mcp.call",
+    "token": "tok-parent",
+    "session": "s1",
+    "params": {
+      "server": "github",
+      "tool": "get_file",
+      "args": {
+        "repo": "big/repo",
+        "path": "dump.bin"
+      }
+    }
+  },
+  "reply": {
+    "v": 1,
+    "id": 1,
+    "error": {
+      "message": "reply over 134217728 bytes (201326592): pass out_dir",
+      "code": "too_large"
+    }
+  },
+  "exit": 1
+}

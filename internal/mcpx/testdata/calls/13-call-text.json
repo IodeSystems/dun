@@ -1,0 +1,40 @@
+{
+  "name": "call-text",
+  "about": "A text result.",
+  "socket": "session",
+  "env": {
+    "DUN_CTL": "/tmp/dun-s1/ctl.sock",
+    "DUN_SESSION": "s1",
+    "DUN_SESSION_TOKEN": "tok-parent"
+  },
+  "request": {
+    "id": 1,
+    "method": "mcp.call",
+    "token": "tok-parent",
+    "session": "s1",
+    "params": {
+      "server": "github",
+      "tool": "search_repos",
+      "args": {
+        "query": "mcp gateway",
+        "limit": 2
+      },
+      "hash": "f0d96cf7234e2101e0f80155dd27b7b53a6d269aa70cd934d6ef86bf128da48d"
+    }
+  },
+  "reply": {
+    "v": 1,
+    "id": 1,
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "iodesystems/dun\niodesystems/agentkit"
+        }
+      ],
+      "is_error": false,
+      "hash": "f0d96cf7234e2101e0f80155dd27b7b53a6d269aa70cd934d6ef86bf128da48d"
+    }
+  },
+  "exit": 0
+}

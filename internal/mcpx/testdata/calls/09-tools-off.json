@@ -1,0 +1,31 @@
+{
+  "name": "tools-off",
+  "about": "A server switched off for the caller.",
+  "socket": "session",
+  "env": {
+    "DUN_CTL": "/tmp/dun-s1/ctl.sock",
+    "DUN_SESSION": "s1",
+    "DUN_SESSION_TOKEN": "tok-parent"
+  },
+  "request": {
+    "id": 1,
+    "method": "mcp.tools",
+    "token": "tok-parent",
+    "session": "s1",
+    "params": {
+      "server": "notes"
+    }
+  },
+  "reply": {
+    "v": 1,
+    "id": 1,
+    "error": {
+      "message": "notes is off in this session (/mcp on notes)",
+      "code": "tool_off",
+      "data": {
+        "server": "notes"
+      }
+    }
+  },
+  "exit": 1
+}

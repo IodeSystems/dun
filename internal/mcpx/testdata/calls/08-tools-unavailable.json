@@ -1,0 +1,28 @@
+{
+  "name": "tools-unavailable",
+  "about": "The server is on but its start failed.",
+  "socket": "session",
+  "env": {
+    "DUN_CTL": "/tmp/dun-s1/ctl.sock",
+    "DUN_SESSION": "s1",
+    "DUN_SESSION_TOKEN": "tok-parent"
+  },
+  "request": {
+    "id": 1,
+    "method": "mcp.tools",
+    "token": "tok-parent",
+    "session": "s1",
+    "params": {
+      "server": "postgres"
+    }
+  },
+  "reply": {
+    "v": 1,
+    "id": 1,
+    "error": {
+      "message": "postgres did not start: exit status 1: connection refused",
+      "code": "unavailable"
+    }
+  },
+  "exit": 1
+}

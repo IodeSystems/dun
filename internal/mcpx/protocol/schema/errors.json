@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mcpx/1/errors",
+  "title": "error.data by error.code",
+  "$defs": {
+    "needs_login": {
+      "type": "object",
+      "required": ["server", "login"],
+      "additionalProperties": false,
+      "properties": {"server": {"type": "string"}, "login": {"type": "string"}}
+    },
+    "invalid_args": {"$ref": "#/$defs/args"},
+    "stale": {"$ref": "#/$defs/args"},
+    "args": {
+      "type": "object",
+      "required": ["errors"],
+      "additionalProperties": false,
+      "properties": {
+        "hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "errors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "message"],
+            "additionalProperties": false,
+            "properties": {"path": {"type": "string"}, "message": {"type": "string"}}
+          }
+        }
+      }
+    },
+    "unknown_server": {"$ref": "#/$defs/not_found"},
+    "unknown_tool": {"$ref": "#/$defs/not_found"},
+    "tool_off": {"$ref": "#/$defs/not_found"},
+    "not_found": {
+      "type": "object",
+      "required": ["server"],
+      "additionalProperties": false,
+      "properties": {
+        "server": {"type": "string"},
+        "tool": {"type": "string"},
+        "known": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}

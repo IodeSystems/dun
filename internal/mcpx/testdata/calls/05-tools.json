@@ -1,0 +1,98 @@
+{
+  "name": "tools",
+  "about": "The tools on for the caller, in name order, each with its hash; the list's hash; the tools switched off.",
+  "socket": "session",
+  "env": {
+    "DUN_CTL": "/tmp/dun-s1/ctl.sock",
+    "DUN_SESSION": "s1",
+    "DUN_SESSION_TOKEN": "tok-parent"
+  },
+  "request": {
+    "id": 1,
+    "method": "mcp.tools",
+    "token": "tok-parent",
+    "session": "s1",
+    "params": {
+      "server": "github"
+    }
+  },
+  "reply": {
+    "v": 1,
+    "id": 1,
+    "result": {
+      "server": "github",
+      "tools_hash": "a692789b65c3fbc6e887e47807b72926b778d9569eefa302218b3720b0a36189",
+      "tools": [
+        {
+          "name": "get_file",
+          "title": "Get a file",
+          "description": "A file's contents at a ref.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "repo": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "repo",
+              "path"
+            ]
+          },
+          "output_schema": {
+            "type": "object",
+            "properties": {
+              "content": {
+                "type": "string"
+              },
+              "sha": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "content",
+              "sha"
+            ]
+          },
+          "hash": "0b7317470f9def44fa49cdace846c759c6d1861022b3409e7630963cbe55f7d8"
+        },
+        {
+          "name": "search_repos",
+          "description": "Search repositories by keyword.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string",
+                "description": "the search words"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 10
+              }
+            },
+            "required": [
+              "query"
+            ]
+          },
+          "annotations": {
+            "readOnlyHint": true
+          },
+          "hash": "f0d96cf7234e2101e0f80155dd27b7b53a6d269aa70cd934d6ef86bf128da48d"
+        }
+      ],
+      "off": [
+        "delete_repo"
+      ]
+    }
+  },
+  "exit": 0
+}

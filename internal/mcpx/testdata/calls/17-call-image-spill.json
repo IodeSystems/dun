@@ -1,0 +1,57 @@
+{
+  "name": "call-image-spill",
+  "about": "With out_dir, an image's data goes to a file; the block keeps its type and mimeType and gains path.",
+  "socket": "session",
+  "env": {
+    "DUN_CTL": "/tmp/dun-s1/ctl.sock",
+    "DUN_SESSION": "s1",
+    "DUN_SESSION_TOKEN": "tok-parent"
+  },
+  "request": {
+    "id": 1,
+    "method": "mcp.call",
+    "token": "tok-parent",
+    "session": "s1",
+    "params": {
+      "server": "playwright",
+      "tool": "screenshot",
+      "args": {
+        "full_page": true
+      },
+      "out_dir": "/work/out"
+    }
+  },
+  "reply": {
+    "v": 1,
+    "id": 1,
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "page captured"
+        },
+        {
+          "type": "image",
+          "mimeType": "image/png",
+          "path": "/work/out/screenshot-1.png"
+        }
+      ],
+      "is_error": false,
+      "files": [
+        {
+          "path": "/work/out/screenshot-1.png",
+          "mime": "image/png",
+          "bytes": 70
+        }
+      ],
+      "hash": "c44258e558e4c9e34e71416a23b519d6564f1bafed56bafe97f4363579fb8704"
+    }
+  },
+  "exit": 0,
+  "files": [
+    {
+      "path": "/work/out/screenshot-1.png",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP4z8DwHwAFAAIBofPwpAAAAABJRU5ErkJggg=="
+    }
+  ]
+}

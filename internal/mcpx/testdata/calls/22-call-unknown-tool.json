@@ -1,0 +1,40 @@
+{
+  "name": "call-unknown-tool",
+  "about": "The server has no tool with that name.",
+  "socket": "session",
+  "env": {
+    "DUN_CTL": "/tmp/dun-s1/ctl.sock",
+    "DUN_SESSION": "s1",
+    "DUN_SESSION_TOKEN": "tok-parent"
+  },
+  "request": {
+    "id": 1,
+    "method": "mcp.call",
+    "token": "tok-parent",
+    "session": "s1",
+    "params": {
+      "server": "github",
+      "tool": "search_code",
+      "args": {
+        "q": "x"
+      }
+    }
+  },
+  "reply": {
+    "v": 1,
+    "id": 1,
+    "error": {
+      "message": "github has no tool \"search_code\"",
+      "code": "unknown_tool",
+      "data": {
+        "server": "github",
+        "tool": "search_code",
+        "known": [
+          "get_file",
+          "search_repos"
+        ]
+      }
+    }
+  },
+  "exit": 2
+}

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mcpx/1/mcp.servers",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "workspace": {"type": "string", "description": "the caller's directory (dund socket only)"}
+      }
+    },
+    "result": {
+      "type": "object",
+      "required": ["servers"],
+      "additionalProperties": false,
+      "properties": {
+        "servers": {"type": "array", "items": {"$ref": "#/$defs/server"}}
+      }
+    },
+    "server": {
+      "type": "object",
+      "required": ["id", "state", "auth", "tools"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"},
+        "state": {"type": "string", "enum": ["running", "starting", "stopped", "off", "failed", "missing"]},
+        "auth": {
+          "type": "object",
+          "required": ["state"],
+          "additionalProperties": false,
+          "properties": {
+            "state": {"type": "string", "enum": ["none", "ok", "needs_login", "login_pending"]},
+            "detail": {"type": "string"}
+          }
+        },
+        "tools": {"type": "integer", "minimum": 0},
+        "tools_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "error": {"type": "string"}
+      }
+    }
+  }
+}

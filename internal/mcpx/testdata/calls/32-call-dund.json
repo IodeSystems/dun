@@ -1,0 +1,37 @@
+{
+  "name": "call-dund",
+  "about": "A plain shell's call through dund's mcp socket.",
+  "socket": "dund",
+  "env": {
+    "DUN_HOME": "/home/u/.dun",
+    "DUN_MCP_TOKEN": "tok-dund"
+  },
+  "request": {
+    "id": 1,
+    "method": "mcp.call",
+    "token": "tok-dund",
+    "params": {
+      "server": "github",
+      "tool": "search_repos",
+      "args": {
+        "query": "dun"
+      },
+      "workspace": "/home/u/src/app"
+    }
+  },
+  "reply": {
+    "v": 1,
+    "id": 1,
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "iodesystems/dun"
+        }
+      ],
+      "is_error": false,
+      "hash": "f0d96cf7234e2101e0f80155dd27b7b53a6d269aa70cd934d6ef86bf128da48d"
+    }
+  },
+  "exit": 0
+}
