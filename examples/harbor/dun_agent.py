@@ -23,6 +23,12 @@ Code and docs search through dund is off the same way: DUN_CODE_SEARCH=0 unless
 the worker's environment sets it. So are the user's rules files (~/AGENTS.md,
 ~/CLAUDE.md, ~/.claude/CLAUDE.md in the container): DUN_USER_RULES=0 unless set.
 The answer-formatting prompt is off the same way: DUN_FORMAT_PROMPT=0 unless set.
+
+A seed plan (docs/plan-format.md): with DUN_SEED_PLAN_DIR set, <dir>/<task>.md is
+uploaded and dun starts with --plan on it (lean mode); a task with no file there
+fails. The plan's result file is written to /logs/agent/plan.result.json, in the
+trial's agent logs. DUN_CONDUCT, DUN_CONDUCT_MAX, DUN_CONDUCT_ISOLATION and
+DUN_SUB_CONTEXT pass through.
 """
 
 from __future__ import annotations
@@ -45,6 +51,8 @@ REMOTE = "/installed-agent/dun"
 CTL_DIR = "/installed-agent/dunctl"
 HOME = "/installed-agent/dun-home"
 LOG = "/logs/agent/dun.jsonl"
+SEED_DIR = f"{REMOTE}/seed"
+PLAN_RESULT = "/logs/agent/plan.result.json"
 # dun's own cut. Harbor's per-task agent timeout is the one that decides; this only
 # keeps dun from running forever if Harbor's is unset.
 TIMEOUT = os.environ.get("DUN_HARBOR_TIMEOUT", "3h")
@@ -160,7 +168,8 @@ class Dun(BaseInstalledAgent):
         # turns lean's plan auto-advance off (the model starts every step).
         for var in ("DUN_PLAN_NUDGE_ROUNDS", "DUN_PLAN_NUDGE_FAILS", "DUN_PLAN_STALL_ROUNDS",
                     "DUN_CONTEXT_TOKENS", "DUN_MAX_OUTPUT_TOKENS", "DUN_HOST_TOOLS",
-                    "DUN_LEAN", "DUN_PROFILE", "DUN_WORKSPACE_RULES", "DUN_PLAN_ADVANCE"):
+                    "DUN_LEAN", "DUN_PROFILE", "DUN_WORKSPACE_RULES", "DUN_PLAN_ADVANCE",
+                    "DUN_CONDUCT", "DUN_CONDUCT_MAX", "DUN_CONDUCT_ISOLATION", "DUN_SUB_CONTEXT"):
             if os.environ.get(var):
                 env[var] = os.environ[var]
         # The default profile is lean mode now. An arm that names neither
@@ -175,6 +184,22 @@ class Dun(BaseInstalledAgent):
             if not (BIN / name).is_file():
                 raise RuntimeError(f"DUN_SHELL_COMMANDS: {BIN / name} missing: run make -C examples/harbor bin")
             env["DUN_SHELL_COMMANDS"] = f"{REMOTE}/{name}"
+        # A seed plan: uploaded, then dun starts with it (--plan, lean mode only).
+        plan_arg = ""
+        seed_dir = os.environ.get("DUN_SEED_PLAN_DIR")
+        if seed_dir:
+            seed = Path(seed_dir) / f"{environment.environment_name}.md"
+            if not seed.is_file():
+                raise RuntimeError(f"DUN_SEED_PLAN_DIR: no seed plan {seed}")
+            remote_plan = f"{SEED_DIR}/{environment.environment_name}.md"
+            await self.exec_as_root(environment, f"mkdir -p {SEED_DIR} && chmod a+rwx {SEED_DIR}")
+            await environment.upload_file(seed, remote_plan)
+            await self.exec_as_root(environment, f"chmod a+r {shlex.quote(remote_plan)}")
+            plan_arg = f" --plan {shlex.quote(remote_plan)}"
+            env["DUN_PLAN_RESULT"] = PLAN_RESULT
+            # --plan is lean mode's: an arm that named no profile runs lean.
+            if not os.environ.get("DUN_PROFILE") and not os.environ.get("DUN_LEAN"):
+                env["DUN_PROFILE"] = "default"
         event = json.dumps({"type": "user", "content": instruction})
         # The image's own PATH (an ENV in its Dockerfile) stays: dun's dir goes in
         # front. In lean mode only dunctl's dir does, and dun runs by absolute path.
@@ -203,11 +228,18 @@ class Dun(BaseInstalledAgent):
                 '''p="$p${p:+,}\\"$d\\":{\\"on\\":true,\\"mode\\":\\"write\\",\\"index\\":false}"; done; '''
                 f"printf '{{\"paths\":{{%s}}}}' \"$p\" > {HOME}/paths.json; "
                 f"printf '%s\\n' {shlex.quote(event)} | "
-                f'{dun} --engine --non-interactive --workspace "$PWD" --timeout {TIMEOUT} > {LOG} 2> /logs/agent/dun.stderr; '
+                f'{dun} --engine --non-interactive --workspace "$PWD" --timeout {TIMEOUT}{plan_arg} > {LOG} 2> /logs/agent/dun.stderr; '
                 "echo dun exit $? >> /logs/agent/dun.stderr"
             ),
             env=env,
         )
+        # The result file is written into /logs/agent; a log dir that is not
+        # synced back (another environment) is fetched instead.
+        if seed_dir and not (self.logs_dir / "plan.result.json").is_file():
+            try:
+                await environment.download_file(PLAN_RESULT, self.logs_dir / "plan.result.json")
+            except Exception as e:  # the run's outcome stands; say why the file is missing
+                (self.logs_dir / "plan.result.missing").write_text(f"{type(e).__name__}: {e}\n")
 
     @override
     def populate_context_post_run(self, context: AgentContext) -> None:
