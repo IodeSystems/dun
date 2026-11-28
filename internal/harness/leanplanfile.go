@@ -17,8 +17,8 @@ import (
 // into the workspace. The view and edit surface of the session's plan. The
 // store is <session>.plan.json (plan.go), which stays authoritative (agreed
 // with agentkit): a text is parsed, validated against the stored graph and
-// merged into it by id (leanplan.Check); dun plan changes the store and
-// writes the file. A change made around write and dun plan (bash) is checked
+// merged into it by id (leanplan.Check); dunctl plan changes the store and
+// writes the file. A change made around write and dunctl plan (bash) is checked
 // after the call that made it and as each turn begins; one that does not
 // validate is put back from the store, with a notice (leanPlanCheck). The
 // root's.
@@ -216,6 +216,6 @@ func (r *Harness) leanPlanCheckOnce() (string, bool) {
 		return "[plan] " + p + " is not valid and could not be put back: " + werr.Error(), true
 	}
 	r.lean.lastText = text
-	return fmt.Sprintf("[plan] %s was changed outside write and dun plan, and the change is not valid, so it was put back "+
-		"to the last valid plan. Problems:\n%v\nMake the change again with write or dun plan.", p, err), true
+	return fmt.Sprintf("[plan] %s was changed outside write and dunctl plan, and the change is not valid, so it was put back "+
+		"to the last valid plan. Problems:\n%v\nMake the change again with write or dunctl plan.", p, err), true
 }

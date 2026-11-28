@@ -9,7 +9,7 @@ import (
 )
 
 // A hand-written preamble (text between "# Plan:" and the first step) is
-// kept: dun plan's next write of the file writes it back.
+// kept: dunctl plan's next write of the file writes it back.
 func TestLean_PlanPreamble(t *testing.T) {
 	h, _ := leanHarness(t)
 	rel := h.leanPlanPath()

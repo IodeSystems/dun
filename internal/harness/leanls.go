@@ -15,7 +15,7 @@ import (
 )
 
 // Lean's listing and job verbs (docs/lean.md "Jobs", "Sub-agents"):
-// `dun agent ls` (parent), `dun bash ls|kill|monitor` (any token, the
+// `dunctl agent ls` (parent), `dunctl bash ls|kill|monitor` (any token, the
 // caller's own jobs). The monitor settings are the jobs tool's (jobs.go):
 // every_secs, every_bytes, mute; nothing new.
 
@@ -72,7 +72,7 @@ func (h *Harness) leanLsHandlers(srv *ctl.Server) {
 	}))
 }
 
-// leanAsked records a dun ask: the child waits on its answer.
+// leanAsked records a dunctl ask: the child waits on its answer.
 func (s *subAgent) leanAsked() {
 	s.mu.Lock()
 	s.leanAskedAt = time.Now()
@@ -119,7 +119,7 @@ func (h *Harness) leanAgentLs() string {
 			sa.leanStep, sa.num, st, eff, roundDur(since), oneLine(first, 100)))
 	}
 	if len(lines) == 0 {
-		return "No sub-agents. dun agent run --step N starts one."
+		return "No sub-agents. dunctl agent run --step N starts one."
 	}
 	return strings.Join(lines, "\n")
 }
@@ -132,7 +132,7 @@ func (h *Harness) leanJob(id string) (*bgJob, error) {
 	}
 	j := h.bgJobByID(n)
 	if j == nil {
-		return nil, fmt.Errorf("no background job %d (dun bash ls lists yours)", n)
+		return nil, fmt.Errorf("no background job %d (dunctl bash ls lists yours)", n)
 	}
 	return j, nil
 }
@@ -150,7 +150,7 @@ func (h *Harness) leanJobsLs() string {
 	return strings.Join(lines, "\n")
 }
 
-// leanLine is the job as `dun bash ls` writes it:
+// leanLine is the job as `dunctl bash ls` writes it:
 // 1 · pid 4321 · running · 12s · `make test` · out …/1.out · in …/1.in · monitor: end notice
 func (j *bgJob) leanLine() string {
 	j.mu.Lock()
@@ -199,7 +199,7 @@ func leanMonitorLine(m bgMonitor) string {
 	return "end notice, report every " + strings.Join(every, " or ")
 }
 
-// leanSignals are the signals `dun bash kill --signal` takes.
+// leanSignals are the signals `dunctl bash kill --signal` takes.
 var leanSignals = map[string]syscall.Signal{
 	"TERM": syscall.SIGTERM, "INT": syscall.SIGINT, "HUP": syscall.SIGHUP, "KILL": syscall.SIGKILL,
 	"QUIT": syscall.SIGQUIT, "USR1": syscall.SIGUSR1, "USR2": syscall.SIGUSR2,
@@ -208,7 +208,7 @@ var leanSignals = map[string]syscall.Signal{
 
 // leanKill ends job j (TERM: the jobs tool's kill, KILL after a grace) or
 // sends its process group another signal. The job's end comes as its usual
-// notice, in this call's result: the bash running dun bash kill is not
+// notice, in this call's result: the bash running dunctl bash kill is not
 // handed off because the job ended (detachEndWait).
 func (h *Harness) leanKill(j *bgJob, signal string) (string, error) {
 	name := strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(signal)), "SIG")

@@ -11,7 +11,7 @@ import (
 	"github.com/iodesystems/dun/internal/ctl"
 )
 
-// `dun recap` (docs/lean.md "Recap"): the recap tool's fold, for lean,
+// `dunctl recap` (docs/lean.md "Recap"): the recap tool's fold, for lean,
 // which has no recap tool (Carl 2026-11-27). It acts on the caller's own
 // context, so a parent's token and a child's both may use it.
 //
@@ -44,7 +44,7 @@ func (h *Harness) leanRecapHandler(srv *ctl.Server) {
 			}
 		}
 		if strings.TrimSpace(p.Summary) == "" {
-			return nil, errors.New(`a summary: dun recap --summary "<what is true now>", or the summary on stdin`)
+			return nil, errors.New(`a summary: dunctl recap --summary "<what is true now>", or the summary on stdin`)
 		}
 		ch.lean.mu.Lock()
 		ch.lean.recap = &p // a second one in the same call replaces the first
@@ -53,7 +53,7 @@ func (h *Harness) leanRecapHandler(srv *ctl.Server) {
 	})
 }
 
-// withLeanRecap applies a queued `dun recap` when the call that queued it
+// withLeanRecap applies a queued `dunctl recap` when the call that queued it
 // returns, and adds its account to that call's result.
 func withLeanRecap(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {

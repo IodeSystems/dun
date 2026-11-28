@@ -36,7 +36,7 @@ func leanShortGrace(t *testing.T) {
 	t.Cleanup(func() { execGraceMax = old })
 }
 
-// dun bash ls and monitor through the socket: the line, the jobs tool's
+// dunctl bash ls and monitor through the socket: the line, the jobs tool's
 // settings, their effect; a child sees only its own jobs.
 func TestLean_BashLsMonitor(t *testing.T) {
 	h, _ := leanHarness(t)
@@ -45,7 +45,7 @@ func TestLean_BashLsMonitor(t *testing.T) {
 		t.Fatalf("empty ls: %q %q", out, msg)
 	}
 	out := fileCall(t, h, "bash", map[string]any{"command": "sleep 1.5; for i in $(seq 1 40); do echo 0123456789; sleep 0.05; done", "timeout": 1, "stdin": true})
-	if !strings.Contains(out, "dun bash ls|kill|monitor 1 manages it.") {
+	if !strings.Contains(out, "dunctl bash ls|kill|monitor 1 manages it.") {
 		t.Fatalf("handoff: %s", out)
 	}
 	t.Logf("handoff notice: %d bytes", len(out))
@@ -97,7 +97,7 @@ func TestLean_BashLsMonitor(t *testing.T) {
 	}
 }
 
-// dun bash kill N from bash: the job ends, its end notice rides the same
+// dunctl bash kill N from bash: the job ends, its end notice rides the same
 // result, and the kill's own bash is not handed off for it.
 func TestLean_BashKill(t *testing.T) {
 	builtDun(t)
@@ -105,7 +105,7 @@ func TestLean_BashKill(t *testing.T) {
 	leanShortGrace(t)
 	fileCall(t, h, "bash", map[string]any{"command": "sleep 60", "timeout": 1})
 	fileCall(t, h, "bash", map[string]any{"command": "sleep 60", "timeout": 1})
-	out := fileCall(t, h, "bash", map[string]any{"command": "dun bash kill 1; dun bash kill 2 --signal KILL; dun bash kill 7; dun bash kill 1 --signal BOGUS; dun bash ls"})
+	out := fileCall(t, h, "bash", map[string]any{"command": "dunctl bash kill 1; dunctl bash kill 2 --signal KILL; dunctl bash kill 7; dunctl bash kill 1 --signal BOGUS; dunctl bash ls"})
 	for _, want := range []string{"job #1 killed by the model after", "Sent SIGKILL to job #2", "it ended: #2 was killed by the model",
 		"no background job 7", `signal "BOGUS"`, "1 · pid ", " · killed · ", "background job 1 was killed", "background job 2 was killed"} {
 		if !strings.Contains(out, want) {
@@ -115,15 +115,15 @@ func TestLean_BashKill(t *testing.T) {
 	if strings.Contains(out, "still running after") {
 		t.Errorf("the kill's bash was handed off:\n%s", out)
 	}
-	out = fileCall(t, h, "bash", map[string]any{"command": "dun bash --help; dun bash monitor --help"})
-	for _, want := range []string{"dun bash ls\n", "dun bash kill N [--signal", "dun bash monitor N [--every 60s] [--every-bytes N] [--mute on|off]", "--mute on|off  on: no reports"} {
+	out = fileCall(t, h, "bash", map[string]any{"command": "dunctl bash --help; dunctl bash monitor --help"})
+	for _, want := range []string{"dunctl bash ls\n", "dunctl bash kill N [--signal", "dunctl bash monitor N [--every 60s] [--every-bytes N] [--mute on|off]", "--mute on|off  on: no reports"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in help:\n%s", want, out)
 		}
 	}
 }
 
-// dun agent ls: parent only; a child that asked is waiting-on-ask until
+// dunctl agent ls: parent only; a child that asked is waiting-on-ask until
 // told, then done.
 func TestLean_AgentLs(t *testing.T) {
 	h, _ := leanHarness(t)

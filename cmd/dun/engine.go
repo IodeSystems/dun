@@ -846,7 +846,7 @@ func drainStep(ctx context.Context, h *harness.Harness, em *emitter) bool {
 	// interactive loop there is nobody left to fix anything — stdin is closed —
 	// so the pending work would fail identically forever.
 	//
-	// A lean session's children (dun agent run) are waited for: their
+	// A lean session's children (dunctl agent run) are waited for: their
 	// reports are what the model ended its turn to wait on (docs/lean.md).
 	if h.LeanChildrenRunning() > 0 {
 		select {

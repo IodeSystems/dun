@@ -809,7 +809,7 @@ type DockerExec struct {
 	// Env is passed to the container (-e): DUN_HARNESS names a file in TmpDir.
 	Env []string
 	// LeanBin is the host's dun binary (static), mounted read-only as
-	// /usr/local/bin/dun for lean mode's dun plan|agent|ask; JobsDir is
+	// /usr/local/bin/dunctl (LeanCtlPath) for lean mode's dunctl; JobsDir is
 	// lean mode's jobs dir, mounted read-write at its own path (its .in
 	// FIFOs take input). "" mounts nothing.
 	LeanBin, JobsDir string
@@ -817,6 +817,10 @@ type DockerExec struct {
 	// read-write at its own path, so bash in here edits the plan file.
 	PlanDir string
 }
+
+// LeanCtlPath is where a container has dunctl: on the image's PATH, and
+// under that name only (run as dunctl, the binary is the model-facing CLI).
+const LeanCtlPath = "/usr/local/bin/dunctl"
 
 // runArgs builds the `docker run` argv for one command in a container called
 // name.
@@ -844,7 +848,7 @@ func (d DockerExec) runArgs(name, command string) []string {
 		args = append(args, "-v", d.TmpDir+":"+d.TmpDir+":ro")
 	}
 	if d.LeanBin != "" {
-		args = append(args, "-v", d.LeanBin+":/usr/local/bin/dun:ro")
+		args = append(args, "-v", d.LeanBin+":"+LeanCtlPath+":ro")
 	}
 	if d.JobsDir != "" {
 		args = append(args, "-v", d.JobsDir+":"+d.JobsDir)

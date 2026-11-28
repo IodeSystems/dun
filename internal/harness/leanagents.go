@@ -10,7 +10,7 @@ import (
 	"github.com/iodesystems/dun/internal/leanplan"
 )
 
-// Lean sub-agents (docs/lean.md "Sub-agents"): `dun agent run --step N`
+// Lean sub-agents (docs/lean.md "Sub-agents"): `dunctl agent run --step N`
 // starts a child whose brief is step N's section. It works with bash, read
 // and write, a short system prompt, the workspace's rules off unless the
 // step says rules: workspace, at the step's effort. Its final message comes
@@ -34,7 +34,7 @@ func (h *Harness) leanAgentRun(id string) (string, error) {
 	pl := h.leanPlanNow()
 	s := pl.Get(id)
 	if s == nil {
-		return "", fmt.Errorf("no step %s: dun plan show lists them", id)
+		return "", fmt.Errorf("no step %s: dunctl plan show lists them", id)
 	}
 	switch s.Status {
 	case taskgraph.Done, taskgraph.Dropped:
@@ -44,7 +44,7 @@ func (h *Harness) leanAgentRun(id string) (string, error) {
 	if num, ok := h.lean.steps[id]; ok {
 		if sa := h.agentByID(num); sa != nil && !sa.isDismissed() {
 			h.lean.mu.Unlock()
-			return "", fmt.Errorf("step %s already has child %d; dun agent tell %s \"…\" or dun agent stop %s", id, num, id, id)
+			return "", fmt.Errorf("step %s already has child %d; dunctl agent tell %s \"…\" or dunctl agent stop %s", id, num, id, id)
 		}
 	}
 	h.lean.mu.Unlock()
@@ -77,7 +77,7 @@ func (h *Harness) leanAgentRun(id string) (string, error) {
 		eff = " at effort " + sa.effective
 	}
 	return fmt.Sprintf("Started child %d on step %s%s. Its report arrives as a notice; then check it and close the step "+
-		"(dun plan close %s --account \"…\"). Meanwhile do other work, or end your turn: its report wakes you.", sa.num, id, eff, id), nil
+		"(dunctl plan close %s --account \"…\"). Meanwhile do other work, or end your turn: its report wakes you.", sa.num, id, eff, id), nil
 }
 
 // leanAgentOn is the child working step id.
@@ -86,7 +86,7 @@ func (h *Harness) leanAgentOn(id string) (*subAgent, error) {
 	num, ok := h.lean.steps[id]
 	h.lean.mu.Unlock()
 	if !ok {
-		return nil, fmt.Errorf("no child on step %s (dun agent run --step %s starts one)", id, id)
+		return nil, fmt.Errorf("no child on step %s (dunctl agent run --step %s starts one)", id, id)
 	}
 	sa := h.agentByID(num)
 	if sa == nil || sa.isDismissed() {
@@ -149,7 +149,7 @@ func leanBrief(pl *taskgraph.Graph, id string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Work step %s of your parent's plan:\n\n%s\n", id, strings.TrimSpace(leanplan.Section(pl, id)))
 	b.WriteString("\nWhen it is done, end your turn with your report: your final message is saved as the step's report. " +
-		"Your parent checks it and closes the step. If you cannot go on without an answer, run dun ask \"<question>\" and end your turn.")
+		"Your parent checks it and closes the step. If you cannot go on without an answer, run dunctl ask \"<question>\" and end your turn.")
 	report := pl.Get(id).Report
 	if report == "" {
 		report = leanDefaultReport
@@ -232,7 +232,7 @@ func (s *subAgent) leanReport(step string) string {
 	}
 	switch path := s.leanSaveReport(step, report); {
 	case report == "":
-		b.WriteString("(no report: it ended without a final message; dun agent tell " + step + " \"…\" asks it)")
+		b.WriteString("(no report: it ended without a final message; dunctl agent tell " + step + " \"…\" asks it)")
 	case path != "":
 		b.WriteString(shortReport(report) + "\nThe whole report: " + path + " (the step's result).")
 	default:
@@ -243,8 +243,8 @@ func (s *subAgent) leanReport(step string) string {
 			b.WriteString("\ndone when: " + st.DoneWhen)
 		}
 	}
-	b.WriteString("\nCheck it against done when, then close the step: dun plan close " + step + " --account \"…\" " +
-		"(or dun agent tell " + step + " \"…\" for more; dun agent stop " + step + " ends the child).")
+	b.WriteString("\nCheck it against done when, then close the step: dunctl plan close " + step + " --account \"…\" " +
+		"(or dunctl agent tell " + step + " \"…\" for more; dunctl agent stop " + step + " ends the child).")
 	return b.String()
 }
 

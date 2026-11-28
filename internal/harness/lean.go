@@ -10,7 +10,7 @@ import (
 // mode, off by default, fixed at session start so the tool list and the
 // system prompt never change mid-session (the prompt cache). The tools are
 // bash, read and write; the plan is a Markdown file; plan and sub-agent
-// operations are `dun plan …`, `dun agent …` and `dun ask` through bash,
+// operations are `dunctl plan …`, `dunctl agent …` and `dunctl ask` through bash,
 // over the control socket (ctlserver.go). Off, nothing here runs.
 
 // LeanWanted is what the flag and DUN_LEAN ask for: on, and whether it was
@@ -81,15 +81,15 @@ func leanConfig(cfg *Config) {
 const (
 	leanSystemWork = "You are dun, a coding agent. Be terse in thinking and in messages: no restating, no filler.\n" +
 		"For work of more than a few steps, first write the plan: steps with done when, effort, and the risks you see. " +
-		"Plan with `dun plan` (`dun plan --help`); the plan is the file $DUN_PLAN, which you may also edit. " +
-		"Give well-defined steps to sub-agents (`dun agent run --step N`); do small steps yourself. " +
+		"Plan with `dunctl plan` (`dunctl plan --help`); the plan is the file $DUN_PLAN, which you may also edit. " +
+		"Give well-defined steps to sub-agents (`dunctl agent run --step N`); do small steps yourself. " +
 		"Think hard only on high-effort steps. " +
 		"Output is capped per reply: write a large file as a skeleton first, then fill it with {old, new} writes.\n" +
 		"Finish the whole task; install what is missing. Back up given data before changing it. Before finishing, " +
 		"run the task's checks against each requirement; keep working until they pass, or say which one cannot be met and why."
 	leanSystemChild = "You are a dun sub-agent: you work one step of another agent's plan. Be terse in thinking and in " +
 		"messages: no restating, no filler. Do only that step. End your turn with your report against its done when: " +
-		"what you did and how you checked it. To ask your parent, run `dun ask \"<question>\"` and end your turn."
+		"what you did and how you checked it. To ask your parent, run `dunctl ask \"<question>\"` and end your turn."
 	leanSystemClip = "\n\nA result over 20000 characters reaches you clipped to its start and end; the gap names the file " +
 		"it was saved to, and read reads the rest. Do not claim to have seen the clipped part."
 )

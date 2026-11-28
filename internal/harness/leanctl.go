@@ -41,7 +41,7 @@ type leanState struct {
 	// the step they count for.
 	fails, bump int
 	bumpStep    string
-	// recap is a `dun recap` waiting for its bash call to return (leanrecap.go).
+	// recap is a `dunctl recap` waiting for its bash call to return (leanrecap.go).
 	recap *recapParams
 	// Auto-advance (leanadvance.go, root): the parent's step, whether the
 	// model started it, the level saved when it was given, the last notice
@@ -133,12 +133,13 @@ func (h *Harness) leanEnv() []string {
 		"DUN_PLAN=" + h.leanPlanPath()}
 }
 
-// leanBinary is the dun binary bash runs (`dun plan …`): this one. A test
-// sets a dun it built.
+// leanBinary is the dun binary bash runs as dunctl (`dunctl plan …`):
+// this one. A test sets a dun it built.
 var leanBinary = os.Executable
 
-// leanBinDir is a dir with `dun` in it (a link to this binary), for bash's
-// PATH on the host: a dev build is not always the dun on PATH.
+// leanBinDir is a dir with only `dunctl` in it (a link to this binary: run
+// by that name it is the model-facing CLI alone), for bash's PATH on the
+// host. dun itself is not put on the model's PATH.
 func (h *Harness) leanBinDir() string {
 	exe, err := leanBinary()
 	if err != nil {
@@ -152,7 +153,15 @@ func (h *Harness) leanBinDir() string {
 	if os.MkdirAll(dir, 0o700) != nil {
 		return ""
 	}
-	link := filepath.Join(dir, "dun")
+	// dunctl only: a link an older dun left here (bin/dun) is removed.
+	if ents, err := os.ReadDir(dir); err == nil {
+		for _, e := range ents {
+			if e.Name() != ctl.Cmd {
+				_ = os.Remove(filepath.Join(dir, e.Name()))
+			}
+		}
+	}
+	link := filepath.Join(dir, ctl.Cmd)
 	if cur, err := os.Readlink(link); err != nil || cur != exe {
 		_ = os.Remove(link)
 		if os.Symlink(exe, link) != nil {
@@ -188,14 +197,14 @@ func parentOnly(c ctl.Caller) (*Harness, error) {
 	}
 	if c.Role != ctl.RoleParent {
 		return nil, errors.New("not allowed: a sub-agent does not change the plan or start agents; " +
-			"report in your final message, or ask with dun ask \"<question>\"")
+			"report in your final message, or ask with dunctl ask \"<question>\"")
 	}
 	return h, nil
 }
 
 // leanHandlers are the socket's methods.
 func (h *Harness) leanHandlers(srv *ctl.Server) {
-	h.leanRecapHandler(srv) // dun recap (leanrecap.go)
+	h.leanRecapHandler(srv) // dunctl recap (leanrecap.go)
 	plan := func(f func(h *Harness, p planParams) (string, error)) ctl.Handler {
 		return func(_ context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
 			ph, err := parentOnly(c)
@@ -290,7 +299,7 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 			return "", err
 		}
 		if strings.TrimSpace(p.Message) == "" {
-			return "", errors.New(`a message: dun agent tell N "<msg>"`)
+			return "", errors.New(`a message: dunctl agent tell N "<msg>"`)
 		}
 		return sa.tell(p.Message), nil
 	}))
@@ -307,16 +316,16 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 	srv.Handle("ask", func(_ context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
 		ch, _ := c.Ref.(*Harness)
 		if ch == nil || c.Role != ctl.RoleChild || ch.self == nil {
-			return nil, errors.New("dun ask is a sub-agent's question to its parent; this session has no parent")
+			return nil, errors.New("dunctl ask is a sub-agent's question to its parent; this session has no parent")
 		}
 		var p planParams
 		_ = json.Unmarshal(raw, &p)
 		q := strings.TrimSpace(p.Question)
 		if q == "" {
-			return nil, errors.New(`a question: dun ask "<question>"`)
+			return nil, errors.New(`a question: dunctl ask "<question>"`)
 		}
 		ch.self.leanAsked()
-		ch.self.notify(fmt.Sprintf("step %s: child %d asks: %s\nAnswer it: dun agent tell %s \"…\"", ch.cfg.LeanStep, ch.self.num, q, ch.cfg.LeanStep))
+		ch.self.notify(fmt.Sprintf("step %s: child %d asks: %s\nAnswer it: dunctl agent tell %s \"…\"", ch.cfg.LeanStep, ch.self.num, q, ch.cfg.LeanStep))
 		return text("Asked. End your turn now: the answer arrives as your next message."), nil
 	})
 	h.leanLsHandlers(srv) // agent.ls, bash.* (leanls.go)

@@ -179,8 +179,9 @@ func (h *Harness) withExecEnv(e ExecBackend) ExecBackend {
 		env = append(env, "DUN_SESSION_ID=")
 	}
 	// Lean mode (leanctl.go): the session, the control socket and the
-	// token; on the host, `dun` first on PATH; in a container, this binary
-	// mounted as /usr/local/bin/dun and the jobs dir (leanjobs.go).
+	// token; on the host, a dir with only `dunctl` first on PATH; in a
+	// container, this binary mounted as /usr/local/bin/dunctl and the jobs
+	// dir (leanjobs.go).
 	lean := h.leanEnv()
 	host := append(slices.Clone(env), lean...)
 	if lean != nil {

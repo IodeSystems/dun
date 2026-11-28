@@ -40,7 +40,7 @@ var leanNames = map[string]string{leanBash: "exec", leanRead: "file_read"}
 func leanBashDef(b ExecBackend) llm.ToolDef {
 	td := execToolDef(false, b)
 	td.Function.Name = leanBash
-	td.Function.Description = fmt.Sprintf("Run a shell command: build, test, git, installs, and `dun plan` / `dun agent`. "+
+	td.Function.Description = fmt.Sprintf("Run a shell command: build, test, git, installs, and `dunctl plan` / `dunctl agent`. "+
 		"Returns stdout and stderr together and [exit: N]. A command still running after `timeout` seconds (default %d, "+
 		"at most %d) keeps running as background job N: the notice gives its pid and its files "+
 		"/tmp/dun-jobs/$DUN_SESSION/N.out (output) and N.in (its stdin, with stdin:true); use tail, kill and "+
@@ -104,7 +104,7 @@ func (h *Harness) rebuildLean() {
 		startJob := func(command, stdinPath string) *bgJob { return h.startJobStdin(cfg.Exec, command, stdinPath) }
 		dispatch = withExec(dispatch, cfg.Exec, report, startJob, h.spillExec, h.userWaiting, h.workEnded)
 		dispatch = h.cdNudged(dispatch, execStartDir(cfg.Exec))
-		dispatch = withLeanRecap(dispatch, h) // dun recap, applied as its bash call returns (leanrecap.go)
+		dispatch = withLeanRecap(dispatch, h) // dunctl recap, applied as its bash call returns (leanrecap.go)
 	}
 	ft := h.fileTools()
 	if ft != nil {

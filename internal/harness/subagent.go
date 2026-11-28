@@ -81,7 +81,7 @@ type subAgent struct {
 	// reply its last run's whole final message (the step's report). Under mu.
 	leanStep string
 	reply    string
-	// leanAskedAt is when it last ran dun ask (leanls.go: waiting-on-ask
+	// leanAskedAt is when it last ran dunctl ask (leanls.go: waiting-on-ask
 	// while that is in its current run). Under mu.
 	leanAskedAt time.Time
 
@@ -176,7 +176,7 @@ func (s *subAgent) heartbeat() {
 			switch {
 			case s.leanStep != "":
 				// Lean: the dun CLI, by step (leanagents.go).
-				line = fmt.Sprintf("step %s: child %d %s, quiet for %s. dun agent tell %s \"…\" gives it more; dun agent stop %s ends it.",
+				line = fmt.Sprintf("step %s: child %d %s, quiet for %s. dunctl agent tell %s \"…\" gives it more; dunctl agent stop %s ends it.",
 					s.leanStep, s.num, what, roundDur(quiet), s.leanStep, s.leanStep)
 			case state == agentIdle:
 				line += fmt.Sprintf("\nIt is holding its context open. Give it work with "+

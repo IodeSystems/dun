@@ -13,7 +13,7 @@ import (
 )
 
 // The dun CLI through bash, end to end: a dun built from this tree (static),
-// `dun plan …` over the control socket, on the host and in a container.
+// `dunctl plan …` over the control socket, on the host and in a container.
 
 var (
 	leanDunOnce sync.Once
@@ -54,19 +54,19 @@ func builtDun(t *testing.T) string {
 func TestLean_CLIThroughBash_Host(t *testing.T) {
 	builtDun(t)
 	h, _ := leanHarness(t)
-	out := fileCall(t, h, "bash", map[string]any{"command": `dun plan add "build it" --effort low --done-when "make passes" && ` +
-		`dun plan start 1 && dun plan show && dun plan --help | head -1 && dun plan close 1 --account "it passed" && dun plan show 1`})
+	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl plan add "build it" --effort low --done-when "make passes" && ` +
+		`dunctl plan start 1 && dunctl plan show && dunctl plan --help | head -1 && dunctl plan close 1 --account "it passed" && dunctl plan show 1`})
 	for _, want := range []string{"Added step 1 [ ] build it.", "Step 1 is [>] doing.", "1 [>] build it · effort: low",
-		"dun plan add \"<title>\"", "Step 1 is [x] done.", "account: it passed"} {
+		"dunctl plan add \"<title>\"", "Step 1 is [x] done.", "account: it passed"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}
 	}
-	out = fileCall(t, h, "bash", map[string]any{"command": `echo "the body" | dun plan add "two" --needs 1 --done-when x; dun plan show 2; dun ask "q"; echo code=$?`})
+	out = fileCall(t, h, "bash", map[string]any{"command": `echo "the body" | dunctl plan add "two" --needs 1 --done-when x; dunctl plan show 2; dunctl ask "q"; echo code=$?`})
 	if !strings.Contains(out, "the body") || !strings.Contains(out, "no parent") || !strings.Contains(out, "code=1") {
 		t.Errorf("body from stdin, ask from the root:\n%s", out)
 	}
-	out = fileCall(t, h, "bash", map[string]any{"command": `DUN_SESSION_TOKEN=nope dun plan show; echo code=$?`})
+	out = fileCall(t, h, "bash", map[string]any{"command": `DUN_SESSION_TOKEN=nope dunctl plan show; echo code=$?`})
 	if !strings.Contains(out, "not allowed") || !strings.Contains(out, "code=1") {
 		t.Errorf("wrong token from bash:\n%s", out)
 	}
@@ -98,7 +98,7 @@ func TestLean_CLIThroughBash_Docker(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	out := fileCall(t, h, "bash", map[string]any{"command": `id -u; test -S "$DUN_CTL" && echo sock; test -w "$DUN_PLAN" && echo planw; dun plan add "in a box" --done-when "it runs" && dun plan show`, "timeout": 60})
+	out := fileCall(t, h, "bash", map[string]any{"command": `id -u; test -S "$DUN_CTL" && echo sock; test -w "$DUN_PLAN" && echo planw; dunctl plan add "in a box" --done-when "it runs" && dunctl plan show`, "timeout": 60})
 	if !strings.Contains(out, strconv.Itoa(os.Getuid())) || !strings.Contains(out, "sock") || !strings.Contains(out, "Added step 1 [ ] in a box.") ||
 		!strings.Contains(out, "planw") || !strings.Contains(out, "1 [>] in a box") {
 		t.Errorf("in the container:\n%s", out)

@@ -22,7 +22,7 @@ func TestLeanAdvanceNotice(t *testing.T) {
 	low := &taskgraph.Node{ID: "3", Title: "add the flag", Effort: "low", DoneWhen: "go test ./cmd passes"}
 	text, rec := leanAdvanceNotice(low)
 	want := "[plan] step 3 is now yours: add the flag · effort: low\ndone when: go test ./cmd passes\n" +
-		"Self-contained (clear done when, few files)? Hand it off: dun agent run --step 3. Otherwise work on it here."
+		"Self-contained (clear done when, few files)? Hand it off: dunctl agent run --step 3. Otherwise work on it here."
 	if text != want || rec != recommendHandoff {
 		t.Errorf("low:\n%s\n%s", text, rec)
 	}
@@ -79,7 +79,7 @@ func eqs(a []string, b ...string) bool { return strings.Join(a, ",") == strings.
 // The whole sequence: the first add assigns step 1 (its effort, a notice);
 // a hand-off restores the level and advances to the next ready step that
 // does not need the child's; a close restores and advances; nothing ready
-// while a child works says so; the model's dun plan start wins over dun's
+// while a child works says so; the model's dunctl plan start wins over dun's
 // step; a step-up resets on the step change.
 func TestLean_PlanAdvance(t *testing.T) {
 	rec := &advanceRec{}
@@ -106,7 +106,7 @@ func TestLean_PlanAdvance(t *testing.T) {
 		t.Errorf("step 1: %+v", s)
 	}
 	if note := h.liftQueued(""); !strings.Contains(note, "[plan] step 1 is now yours: flag · effort: low") ||
-		!strings.Contains(note, "Hand it off: dun agent run --step 1") {
+		!strings.Contains(note, "Hand it off: dunctl agent run --step 1") {
 		t.Errorf("notice: %q", note)
 	}
 	if w := h.leanEffort(h.leanBase()); w != "low" {

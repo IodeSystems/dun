@@ -53,9 +53,9 @@ const (
 const (
 	wholeAside    = "This read is %d tokens. Take what you need from it, then recap it on your next turn."
 	wholeAsideBig = "This read is %d tokens, over a quarter of the room left. Take what you need from it and recap it right after, this turn or the next."
-	// In lean, which has no recap tool: the same, naming dun recap.
-	wholeAsideLean    = "This read is %d tokens. Take what you need from it, then recap it with dun recap on your next turn."
-	wholeAsideBigLean = "This read is %d tokens, over a quarter of the room left. Take what you need from it and recap it with dun recap right after, this turn or the next."
+	// In lean, which has no recap tool: the same, naming dunctl recap.
+	wholeAsideLean    = "This read is %d tokens. Take what you need from it, then recap it with dunctl recap on your next turn."
+	wholeAsideBigLean = "This read is %d tokens, over a quarter of the room left. Take what you need from it and recap it with dunctl recap right after, this turn or the next."
 )
 
 // wholeDesc is what an unranged read returns, in file_read's description.

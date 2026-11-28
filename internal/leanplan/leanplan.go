@@ -14,7 +14,7 @@
 //     kept beside the graph (taskgraph has no place for it) and written back
 //     by MarkdownWith;
 //   - the "rules: workspace" field line, kept in Node.Meta["rules"];
-//   - the wording of problems ("step", the form expected) and of `dun plan
+//   - the wording of problems ("step", the form expected) and of `dunctl plan
 //     show`.
 package leanplan
 
@@ -428,7 +428,7 @@ func ids(g *taskgraph.Graph) string {
 	return strings.Join(out, ", ")
 }
 
-// Show is the plan as `dun plan show` prints it: one line per step, then
+// Show is the plan as `dunctl plan show` prints it: one line per step, then
 // what is ready.
 func Show(g *taskgraph.Graph) string {
 	var b strings.Builder
@@ -436,7 +436,7 @@ func Show(g *taskgraph.Graph) string {
 		b.WriteString("Plan: " + g.Goal + "\n")
 	}
 	if len(g.Nodes) == 0 {
-		b.WriteString("No steps yet. Add one: dun plan add \"<title>\" --effort low|medium|high --done-when \"<check>\"\n")
+		b.WriteString("No steps yet. Add one: dunctl plan add \"<title>\" --effort low|medium|high --done-when \"<check>\"\n")
 		return b.String()
 	}
 	for _, n := range g.Nodes {

@@ -192,9 +192,12 @@ func TestLean_SocketSecurity(t *testing.T) {
 	if !strings.HasPrefix(h.lean.sock, IsoTmpDir(h.cfg.SessionFile)) {
 		t.Errorf("socket not in the isolation tmp: %s", h.lean.sock)
 	}
-	// HostShell: bash sees the socket and the token, and dun is on PATH.
-	out := fileCall(t, h, "bash", map[string]any{"command": `test -S "$DUN_CTL" && echo sock; echo "s=$DUN_SESSION t=${#DUN_SESSION_TOKEN}"; command -v dun`})
-	if !strings.Contains(out, "sock") || !strings.Contains(out, "s="+h.SessionID()+" t=64") || !strings.Contains(out, "/bin/dun") {
+	// HostShell: bash sees the socket and the token, and dunctl is first on
+	// PATH, in a dir that holds nothing else (dun itself is not there).
+	out := fileCall(t, h, "bash", map[string]any{"command": `test -S "$DUN_CTL" && echo sock; echo "s=$DUN_SESSION t=${#DUN_SESSION_TOKEN}"; ` +
+		`d=$(dirname "$(command -v dunctl)"); [ "${PATH%%:*}" = "$d" ] && echo first; echo "ls=$(ls -A "$d" | tr '\n' ,)"`})
+	if !strings.Contains(out, "sock") || !strings.Contains(out, "s="+h.SessionID()+" t=64") || !strings.Contains(out, "first") ||
+		!strings.Contains(out, "ls=dunctl,\n") {
 		t.Errorf("bash env: %s", out)
 	}
 	if _, msg := ctlCall(t, h, ctl.NewToken(), "plan.show", nil); !strings.Contains(msg, "not allowed") {
@@ -256,7 +259,7 @@ func TestLean_SocketSecurity(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	if !strings.Contains(queued, "step 1: child 1 asks: which db?") || !strings.Contains(queued, "step 1: child 1 done after") ||
-		!strings.Contains(queued, "done when: it says ok") || !strings.Contains(queued, "dun plan close 1") {
+		!strings.Contains(queued, "done when: it says ok") || !strings.Contains(queued, "dunctl plan close 1") {
 		t.Errorf("notices:\n%s", queued)
 	}
 	if s := h.leanPlanNow().Get("1"); s.Status != taskgraph.Doing {

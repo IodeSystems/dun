@@ -2446,7 +2446,7 @@ model switch or a crash dropped it with no trace.
 - **What** (Carl: "It's a go", one integrated lean run; aw4
   i_1m8f8y9z8bb1yrbabtpevh): a per-session mode, off by default, with three
   tools (bash, read, write), the plan as a Markdown file, and plan and
-  sub-agent operations as `dun plan|agent|ask` through bash over a control
+  sub-agent operations as `dunctl plan|agent|ask` through bash over a control
   socket. The spec's decisions are Carl's; docs/lean.md is the whole design.
   Code: internal/harness/lean*.go, internal/leanplan, internal/ctl,
   cmd/dun/leancmd.go.
@@ -2481,17 +2481,17 @@ model switch or a crash dropped it with no trace.
     `{path, section, content}` matches a step id or a heading's slug and keeps
     the heading unless content starts with one. A write to the plan file is
     validated and saved by dun, not by the file tools.
-  - `dun plan` operations write the file from the store in the canonical
+  - `dunctl plan` operations write the file from the store in the canonical
     form: a hand-formatted step is normalized by the next one. A kept hand
     edit stays as written until then.
   - The plan file is checked after every tool call (a bash edit, a job, a
     child's bash) and as each turn begins; a valid change is taken, an
     invalid one put back with the problems in that result or the turn's aside.
-  - `dun agent tell N` and `stop N` address the child by its step id, as
+  - `dunctl agent tell N` and `stop N` address the child by its step id, as
     `run --step N` does. `run` marks a todo step `[>]` (its needs must be
     done); one child per step. Stopping a child leaves the step as it is.
   - The child's report is its final message (no separate report method);
-    `dun ask` is the child's only socket call.
+    `dunctl ask` is the child's only socket call.
   - Effort: low/medium/high map to the model's levels of those names, then
     the clamp; the step-up climbs minimal … max, the clamp is the ceiling.
     The root's step is its first `[>]` step with no child working it.
@@ -2512,7 +2512,7 @@ model switch or a crash dropped it with no trace.
 - **Control socket protocol** for later clients (mcpx, Carl 2026-11-27):
   generic envelope, namespaced methods, internal/ctl imports nothing of
   dun's (docs/lean.md "Control socket").
-- **A step's report back** (Carl, 2026-11-27): `--report` on `dun plan add`
+- **A step's report back** (Carl, 2026-11-27): `--report` on `dunctl plan add`
   (the step's `report:`), `Report back:` ending the child's brief (a default
   when the step names none), the child's whole final message saved to
   `<session>.plan/<N>.report.md` and named by the step's `result:`, a
@@ -2522,16 +2522,16 @@ model switch or a crash dropped it with no trace.
 - **Plan auto-advance; effort follows the step** (Carl, 2026-11-27): when the
   parent has no `[>]` step, dun gives it the next ready one (plan order, not
   a child's) with a one-time notice that recommends a hand-off for a low or
-  medium step; the model's `dun plan start` wins and dun never moves a step
+  medium step; the model's `dunctl plan start` wins and dun never moves a step
   the model started. Effort is saved on assign and restored on hand-off or
   end. Choices: the trigger is every plan change (not a list of events),
   since "the parent has no step" is the condition; a saved `/effort` level is
   the session's level, not "the person's /effort" (only one set in this
   session overrides step effort); no step means the session's level (the
   pilot's 104k of 228k tokens came from those rounds; the level is an eval
-  arm's setting). `dun plan close` of a todo step starts it first. Off:
+  arm's setting). `dunctl plan close` of a todo step starts it first. Off:
   DUN_PLAN_ADVANCE=0. docs/lean.md "Auto-advance".
-- **`dun agent ls`, `dun bash ls|kill|monitor`** (Carl, 2026-11-27): the
+- **`dunctl agent ls`, `dunctl bash ls|kill|monitor`** (Carl, 2026-11-27): the
   jobs tool's management as CLI verbs, the caller's own jobs only; monitor
   mirrors every_secs, every_bytes and mute (no new monitor features). kill
   detaches the caller's exec from workEnded so its own bash is not handed
@@ -2565,10 +2565,35 @@ model switch or a crash dropped it with no trace.
 - **Lean**: a preset over the registry (`leanNudges`): asks line and plan
   nudges off, as before. The recap cues stay on in lean (Carl: "Recap
   cues should be handlable by a dun recap command similar to the agent and
-  plan") and name `dun recap` there (docs/lean.md "Recap"); its fold is
+  plan") and name `dunctl recap` there (docs/lean.md "Recap"); its fold is
   applied as the bash call that ran it returns, so that call's result is
   in the folded session (Carl, same day).
 - **Not knobs**: exec-clip's 20000 (quoted in two system prompts),
   the whole-read room share (quoted in the cue's words), the loop guard's
   quoted-result length (a format detail), the surfacing floors (a ranker's
   tuning, /rag's switches), the server wake rate limits.
+
+## dunctl: the model-facing CLI (Carl 2026-11-27)
+
+- **What**: lean's commands (`plan`, `agent`, `bash`, `ask`, `recap`) are
+  `dunctl …`, not `dun …`. Carl: the model-facing CLI must not share the
+  root `dun` command; "dunctl … tuned to this". One binary, multi-call:
+  dun run with argv[0]'s base name `dunctl` is those commands only
+  (cmd/dun/leancmd.go). The root `dun` has none of them; lean was
+  unreleased, so no aliases.
+- **PATH**: bash's PATH on the host begins with `<isoTmp>/bin`, which holds
+  only a `dunctl` link to the running binary; in a container the static
+  binary is mounted read-only as `/usr/local/bin/dunctl`. `dun` itself is
+  not put on the model's PATH: the model has no reason to start a session,
+  change config or run `dun nudges`. Harbor (examples/harbor/dun_agent.py)
+  runs dun by absolute path and, with DUN_LEAN, puts a dir with only
+  `dunctl` on PATH in place of dun's upload dir.
+- **Schema-backed table**: each verb's params are a JSON Schema
+  (`ctl.Verb.Params`: names, types, required, descriptions; marshals as an
+  object schema), and the parser, `dunctl --help` and each `--help` are
+  made from it. The mcpx path: an MCP front end serves the same table as
+  tools (name from group and verb, inputSchema from Params, the call is the
+  socket's method). Not built now: the CLI is the one front end.
+- **Types**: every param is a string or a list of strings, as the handlers
+  read them (a step number is a string); the schema says what is sent,
+  not a type the handler does not take.

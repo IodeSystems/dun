@@ -65,7 +65,7 @@ Nothing else differs from the default.
 lean.go's leanConfig keeps the tool-set switch (`NoAsks`).
 
 In lean the recap cues (`recap-repeat`, `recap-large`, `recap-window`,
-`whole-read`) name `dun recap` in place of the recap tool
+`whole-read`) name `dunctl recap` in place of the recap tool
 (`leanRecapAdvice`, `wholeAsideLean*`); the default wording is unchanged.
 
 ## Events

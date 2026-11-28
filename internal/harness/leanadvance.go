@@ -65,7 +65,7 @@ func leanAdvanceNotice(n *taskgraph.Node) (text, recommend string) {
 		b.WriteString("\ndone when: " + n.DoneWhen)
 	}
 	if (n.Effort == "low" || n.Effort == "medium") && n.DoneWhen != "" {
-		fmt.Fprintf(&b, "\nSelf-contained (clear done when, few files)? Hand it off: dun agent run --step %s. Otherwise work on it here.", n.ID)
+		fmt.Fprintf(&b, "\nSelf-contained (clear done when, few files)? Hand it off: dunctl agent run --step %s. Otherwise work on it here.", n.ID)
 		return b.String(), recommendHandoff
 	}
 	b.WriteString("\nWork on it here; hand off sub-steps if they are self-contained.")
@@ -145,7 +145,7 @@ func (r *Harness) leanRelease() {
 	}
 }
 
-// leanStartByModel is `dun plan start id`: the model's choice wins. A step
+// leanStartByModel is `dunctl plan start id`: the model's choice wins. A step
 // dun gave the parent goes back to todo (a step the model started is never
 // moved off); id becomes the parent's.
 func (r *Harness) leanStartByModel(id string) {

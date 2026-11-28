@@ -11,7 +11,7 @@ import (
 	"github.com/iodesystems/dun/internal/ctl"
 )
 
-// dun recap through bash, end to end: the CLI queues it over the socket,
+// dunctl recap through bash, end to end: the CLI queues it over the socket,
 // the fold is applied as that bash call returns, and the session reads
 // [user][summary][bash call][bash result]; the next request has no trace
 // of the folded span.
@@ -20,7 +20,7 @@ func TestLean_RecapCLI_FoldAtBashResult(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 	ws := t.TempDir()
-	cmd, _ := json.Marshal(map[string]string{"command": "echo 'the noise was nothing' | dun recap"})
+	cmd, _ := json.Marshal(map[string]string{"command": "echo 'the noise was nothing' | dunctl recap"})
 	r := &scriptRunner{rounds: []roundFn{
 		callRound("c1", "bash", `{"command":"echo BIGNOISE-MARKER"}`),
 		callRound("c2", "bash", string(cmd)),
@@ -102,14 +102,14 @@ func TestLean_RecapSocket_ChildTokenAndSummary(t *testing.T) {
 	}
 }
 
-// In lean the recap cues name dun recap; the default wording is unchanged.
+// In lean the recap cues name dunctl recap; the default wording is unchanged.
 func TestLean_RecapCueWording(t *testing.T) {
 	def := &Harness{}
 	lean := &Harness{cfg: Config{Lean: true}}
 	if def.recapAdviceFor("d") != recapAdvice("d") || !strings.Contains(recapAdvice("d"), "recap({summary:") {
 		t.Fatal("default wording changed")
 	}
-	if a := lean.recapAdviceFor("d"); !strings.Contains(a, "dun recap") || strings.Contains(a, "recap({") {
+	if a := lean.recapAdviceFor("d"); !strings.Contains(a, "dunctl recap") || strings.Contains(a, "recap({") {
 		t.Fatalf("lean: %s", a)
 	}
 	if wholeAsideLeanIf(wholeAside, false) != wholeAside || wholeAsideLeanIf(wholeAsideBig, false) != wholeAsideBig {

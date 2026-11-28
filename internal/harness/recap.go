@@ -865,7 +865,7 @@ func (h *Harness) maybeNudgeRecap(active int) {
 // reason, then the call. No `from`: the span defaults to this turn, which is
 // the commonest call and the one that cannot be misquoted.
 // recapAdviceFor is recapAdvice, or in lean (no recap tool) the same advice
-// naming dun recap (leanrecap.go).
+// naming dunctl recap (leanrecap.go).
 func (h *Harness) recapAdviceFor(detail string) string {
 	if h.cfg.Lean {
 		return leanRecapAdvice(detail)
@@ -876,7 +876,7 @@ func (h *Harness) recapAdviceFor(detail string) string {
 // leanRecapAdvice is recapAdvice for a lean session.
 func leanRecapAdvice(detail string) string {
 	return fmt.Sprintf("Context note — %s. If you no longer need it verbatim, remove it: "+
-		"dun recap with the summary on stdin (what happened and what is true now), keeping anything "+
+		"dunctl recap with the summary on stdin (what happened and what is true now), keeping anything "+
 		"still needed with --keep \"<a phrase from the call>\". Nothing is lost; it moves "+
 		"to a file and leaves your context.", detail)
 }

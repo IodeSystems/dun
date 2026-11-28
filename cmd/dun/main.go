@@ -92,6 +92,12 @@ func warnShipRemoved() {
 	}
 }
 func main() {
+	// dun run as dunctl (a link named dunctl, bash's PATH in lean mode): the
+	// model-facing commands only, over the session's control socket
+	// (leancmd.go, internal/ctl). Nothing else of dun is reachable as dunctl.
+	if isCtlName(os.Args[0]) {
+		os.Exit(leanCmd(os.Args[1:]))
+	}
 	// `ps --watch` on a terminal is the interactive view (internal/psview).
 	dundcli.Interactive = psview.Run
 	// `dun dund …` is the session service (internal/dundcli), in this binary
@@ -99,11 +105,6 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "dund" {
 		dundcli.Version = buildinfo.Version
 		os.Exit(dundcli.Main(os.Args[2:]))
-	}
-	// `dun plan|agent|ask …`: lean mode's commands over the session's
-	// control socket (leancmd.go).
-	if len(os.Args) > 1 && isLeanCmd(os.Args[1]) {
-		os.Exit(leanCmd(os.Args[1:]))
 	}
 	// `dun ps`: every process dun runs, by session (dun dund ps; procps).
 	if len(os.Args) > 1 && os.Args[1] == "ps" {
@@ -279,7 +280,7 @@ func main() {
 	noRag := flag.Bool("no-rag", false, "do not start the docs server (raglit) this run; same as --rag=false")
 	noLsp := flag.Bool("no-lsp", false, "do not start the code server (poly-lsp-mcp) this run; same as --lsp=false")
 	noTools := flag.Bool("no-tools", false, "a plain chat: the model gets no tools at all, and no tool server starts")
-	leanFlag := flag.Bool("lean", false, "lean mode: the tools are bash, read and write; the plan is a file and dun plan|agent|ask run through bash (docs/lean.md). Also DUN_LEAN=1. Fixed for a session")
+	leanFlag := flag.Bool("lean", false, "lean mode: the tools are bash, read and write; the plan is a file and dunctl plan|agent|bash|ask|recap run through bash (docs/lean.md). Also DUN_LEAN=1. Fixed for a session")
 	var media mediaFlag
 	flag.Var(&media, "media", "attach the image `file` (png, jpeg, gif, webp) to the task's first message; repeat for more: dun --media shot.png -p \"what is wrong here\"")
 	// `dun completion [shell]` and its `dun __complete sessions`: after the

@@ -39,7 +39,7 @@ mcpshell's args) and exec's environment are as before
 
 No tool server starts in a lean session (no eval, no node_*, no search), so
 the set never changes and there is no "your tools changed" aside. Gone: eval,
-jobs, recap (`dun recap` instead), file_edit, the plan_* tools, agent,
+jobs, recap (`dunctl recap` instead), file_edit, the plan_* tools, agent,
 ask_user, asks, memory, skill. A call to one of dun's own names (`exec`, `file_edit`) is refused.
 
 ## Plan file
@@ -85,7 +85,7 @@ step, account on done, reason on blocked and dropped, a step never deleted
 (dropped instead), replaces names another step, effort one of the three, a
 heading or a field in the format.
 
-Every write through `write` or `dun plan` is checked against the last valid
+Every write through `write` or `dunctl plan` is checked against the last valid
 plan before it is saved; a refused one leaves the file as it was. A change
 made around them (bash, a job, a child) is checked after each tool call and
 as each turn begins: one that validates is the plan; one that does not is put
@@ -98,31 +98,36 @@ status rules: a start needs its needs done, done needs an account).
 `internal/leanplan` is the thin dun layer for what taskgraph does not do: the
 header comment, the `rules` field (`Node.Meta`, behind `leanplan.Rules`;
 `report` and `result` are taskgraph's `Node.Report`/`Node.Result`), the merge into the
-store, and the wording ("step", the form expected, `dun plan show`).
+store, and the wording ("step", the form expected, `dunctl plan show`).
 
 ## Commands (through bash)
 
 ```
-dun plan add "<title>" --effort low|medium|high --needs 1,2 --done-when "<check>" [--report "<what to report>"] [< body.md]
-dun plan start N | close N --account "…" | block N --reason "…" | drop N --reason "…" | show [N]
-dun agent run --step N | tell N "<msg>" | stop N | ls
-dun bash ls | kill N [--signal TERM] | monitor N [--every 60s] [--every-bytes N] [--mute on|off]
-dun ask "<question>"          (a child to its parent)
-dun recap [--summary "…"] [--from "<phrase>"] [--keep a,b] [--drop c] [< summary.md]
+dunctl plan add "<title>" --effort low|medium|high --needs 1,2 --done-when "<check>" [--report "<what to report>"] [< body.md]
+dunctl plan start N | close N --account "…" | block N --reason "…" | drop N --reason "…" | show [N]
+dunctl agent run --step N | tell N "<msg>" | stop N | ls
+dunctl bash ls | kill N [--signal TERM] | monitor N [--every 60s] [--every-bytes N] [--mute on|off]
+dunctl ask "<question>"          (a child to its parent)
+dunctl recap [--summary "…"] [--from "<phrase>"] [--keep a,b] [--drop c] [< summary.md]
 ```
 
 `close N` on a todo step starts it, then closes it (its needs must be
 done, and it still takes `--account`); a step a child owns is refused.
 `block N` works from todo as from doing.
 
-`--help` on every group and verb, made from the same table as the parser
-(`internal/ctl/cli.go`). A body comes from stdin when stdin is a file or a
+`dunctl` is dun's binary run by that name (argv[0]'s base name): then it
+is these commands only, and the root `dun` command has none of them.
+`dunctl --help` lists every command (its usage and first sentence);
+`--help` on every group and verb. All of it, and the parser, is made from
+one table (`internal/ctl/cli.go`): each method's params are a JSON Schema
+(names, types, required, descriptions; `Verb.Params`), so a later MCP
+front end (mcpx) can serve the same table as tools. A body comes from stdin when stdin is a file or a
 pipe. The session: `--session` > `DUN_SESSION` > `DUN_SESSION_ID`. Exit 0
 done, 1 refused or failed (the reason on stderr), 2 a usage error.
 
 ### Recap
 
-`dun recap` is the recap tool's fold (Carl 2026-11-27: "Recap cues should
+`dunctl recap` is the recap tool's fold (Carl 2026-11-27: "Recap cues should
 be handlable by a dun recap command similar to the agent and plan"): this
 turn's work since the latest message, replaced by the summary (stdin, else
 `--summary`), with each removed call left as a one-line stub. `--from`,
@@ -138,7 +143,7 @@ call only checks and queues it. The session then reads [before the span]
 account (`[recap] Done — …`), and the next request is the folded one. The
 UI gets the recap event, as for the tool. In lean the recap cues
 (docs/nudges.md: recap-repeat, recap-large, recap-window, whole-read) name
-`dun recap` in place of the tool.
+`dunctl recap` in place of the tool.
 
 ## Control socket
 
@@ -171,8 +176,9 @@ close; the root's is role `parent` (plan and agent operations), a child's is
 
 bash's environment (`withExecEnv`): `DUN_SESSION`, `DUN_SESSION_ID`,
 `DUN_CTL=<socket>`, `DUN_SESSION_TOKEN=<token>`, `DUN_PLAN=<plan file>`; on the host `PATH` begins
-with `<isoTmp>/bin`, which links `dun` to the running binary. Under
-`--docker` the binary (static) is mounted read-only as `/usr/local/bin/dun`
+with `<isoTmp>/bin`, which holds only `dunctl`, a link to the running
+binary (dun itself is not on the model's PATH). Under `--docker` the binary
+(static) is mounted read-only as `/usr/local/bin/dunctl`
 and the jobs dir and the plan dir read-write at their own paths (bash in
 the container edits `$DUN_PLAN`); the isolation tmp is already mounted (read-only
 is enough to connect), and the container runs as the host's uid:gid, so the
@@ -184,9 +190,9 @@ A command still running after its timeout hands off as by default; the
 notice gives its pid (process group) and `/tmp/dun-jobs/<session>/N.out`
 (stdout and stderr together, as the backends capture them) and, with
 `stdin:true`, `N.in` (a FIFO: `echo … > N.in`). The model uses tail, kill and
-echo, or `dun bash` (the notice names it). The job's end arrives as a notice.
+echo, or `dunctl bash` (the notice names it). The job's end arrives as a notice.
 
-`dun bash` (Carl, 2026-11-27; internal/harness/leanls.go) works on the
+`dunctl bash` (Carl, 2026-11-27; internal/harness/leanls.go) works on the
 caller's own jobs, from either token: a child sees its jobs, not its
 parent's.
 
@@ -197,7 +203,7 @@ parent's.
 - `kill N`: the jobs tool's kill (SIGTERM to the process group, SIGKILL
   after the grace). `--signal INT|HUP|KILL|QUIT|USR1|USR2|STOP|CONT` sends
   that one to the group instead (host jobs only). The end notice comes as
-  usual, in the same result: the bash running `dun bash kill` is not handed
+  usual, in the same result: the bash running `dunctl bash kill` is not handed
   off because the job ended.
 - `monitor N`: the jobs tool's settings and nothing more: `--every`
   (every_secs: a report of new output at most this often, at least 60s, 0
@@ -215,15 +221,15 @@ always made starts the next turn with them.
 
 ## Sub-agents
 
-`dun agent run --step N` starts a child whose first message is step N's
+`dunctl agent run --step N` starts a child whose first message is step N's
 section (title, fields, body) and what to report. It marks a todo step
 `[>]` (its needs must be done). The child has bash, read and write, the short
 child prompt, the user's and the workspace's rules off unless the step says
 `rules: workspace`, and the step's effort. One child per step;
 `tell N`/`stop N` address it by step, and the step shows `owner: child K`
-while it works (cleared by stop, close or drop). `dun agent ls` (parent
+while it works (cleared by stop, close or drop). `dunctl agent ls` (parent
 only): `step 1 · child 1 · running · effort low · 42s · <its report's first
-line>`; the state is running, waiting-on-ask (idle after a `dun ask` in its
+line>`; the state is running, waiting-on-ask (idle after a `dunctl ask` in its
 current run), done (idle) or stopped.
 
 **Report back** (Carl, 2026-11-27): the brief ends with `Report back: <the
@@ -234,8 +240,8 @@ child's whole final message is its report: dun saves it to
 and the parent gets `step N: child K done after …: <the first 6 lines, at most
 600 characters>`, `The whole report: <path>`, the step's done when and how to
 close it. The parent checks and closes the step; dun never closes a step
-from a report. `dun ask` from the child is `step N: child K asks: …` at the
-parent, and the child ends its turn; `dun agent tell N` is the answer.
+from a report. `dunctl ask` from the child is `step N: child K asks: …` at the
+parent, and the child ends its turn; `dunctl agent tell N` is the answer.
 
 ## Auto-advance
 
@@ -244,13 +250,13 @@ change (an add, a status change, a hand-off, a stop, a kept write or bash
 edit of the file), when the parent has no `[>]` step of its own, dun gives it
 the next ready step: the first in plan order that is todo, has its needs
 done and is not a child's (`leanplan.Next`). It is marked `[>]` with `owner:
-parent` through the same validated path as `dun plan start`, and the model
+parent` through the same validated path as `dunctl plan start`, and the model
 hears it once, with its next tool result:
 
 ```
 [plan] step 3 is now yours: <title> · effort: low
 done when: <check>
-Self-contained (clear done when, few files)? Hand it off: dun agent run --step 3. Otherwise work on it here.
+Self-contained (clear done when, few files)? Hand it off: dunctl agent run --step 3. Otherwise work on it here.
 ```
 
 A low or medium step with a done when leads with the hand-off; otherwise
@@ -260,10 +266,10 @@ Nothing ready while children work: `[plan] waiting on step N (child K);
 nothing else is ready.` (said once per change). Child reports stay notices
 and the parent closes their steps; dun never closes a step.
 
-The model's choice wins: `dun plan start M` takes M, and a step dun gave
+The model's choice wins: `dunctl plan start M` takes M, and a step dun gave
 goes back to todo; a step the model started (or marked `[>]` by hand) is
-never moved off. `dun plan start` on the step dun gave is taking it (no
-error). A hand-off (`dun agent run --step N` of the parent's step) frees
+never moved off. `dunctl plan start` on the step dun gave is taking it (no
+error). A hand-off (`dunctl agent run --step N` of the parent's step) frees
 the parent, which then advances to the next ready step that does not need
 the child's.
 
