@@ -209,3 +209,26 @@ func TestSockPaths(t *testing.T) {
 		t.Errorf("%v", p)
 	}
 }
+
+// Flags and verbs models guess: --title, --desc, --summary, `plan done`; a
+// missing --done-when shows a whole command.
+func TestParse_GuessedSpellings(t *testing.T) {
+	v, p, _, _, err := Parse([]string{"plan", "add", "--title", "fix it", "--desc", "context", "--effort", "low", "--done-when", "ok"})
+	if err != nil || v.Method != "plan.add" || p["title"] != "fix it" || p["body"] != "context" || p["done_when"] != "ok" {
+		t.Errorf("%v %v %v", v.Method, p, err)
+	}
+	if _, p, _, _, err := Parse([]string{"plan", "add", "t", "--summary", "s", "--done-when", "ok"}); err != nil || p["body"] != "s" || p["title"] != "t" {
+		t.Errorf("%v %v", p, err)
+	}
+	v, p, _, _, err = Parse([]string{"plan", "done", "2", "--account", "x"})
+	if err != nil || v.Method != "plan.close" || p["id"] != "2" {
+		t.Errorf("done: %v %v %v", v.Method, p, err)
+	}
+	_, _, _, _, err = Parse([]string{"plan", "add", "t"})
+	if err == nil || !strings.Contains(err.Error(), "Example: dunctl plan add") || !strings.Contains(err.Error(), "--done-when") {
+		t.Errorf("no example: %v", err)
+	}
+	if _, _, _, _, err = Parse([]string{"plan", "add", "--effort", "low", "--done-when", "x"}); err == nil || !strings.Contains(err.Error(), "missing") {
+		t.Errorf("no title: %v", err)
+	}
+}

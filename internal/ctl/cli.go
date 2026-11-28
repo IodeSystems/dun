@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 )
@@ -80,6 +81,13 @@ type Verb struct {
 	Method string
 	Help   string
 	Params Schema
+	// Aliases are other names for the verb (models guess `plan done`).
+	Aliases []string
+	// FlagAliases map a flag models guess (--title, --desc) to the param
+	// it means, positional or stdin-only included.
+	FlagAliases map[string]string
+	// Example is one complete command, shown with a missing-param error.
+	Example string
 	// Stdin is the param stdin fills when it is not a terminal ("" none).
 	Stdin     string
 	StdinShow string
@@ -100,12 +108,16 @@ var Verbs = []Verb{
 			{Name: "done_when", Type: "string", Desc: "the check that says it is done", Required: true, Show: `"<check>"`},
 			{Name: "report", Type: "string", Desc: "what a sub-agent's report on it must contain (default: files changed, how done when was checked, what is left)", Show: `"<what to report>"`},
 			{Name: "body", Type: "string", Desc: "the step's body: context, links, notes", StdinOnly: true},
-		}, Stdin: "body", StdinShow: "[< body.md]"},
+		}, Stdin: "body", StdinShow: "[< body.md]",
+		FlagAliases: map[string]string{"desc": "body", "description": "body", "summary": "body", "details": "body", "done": "done_when", "check": "done_when"},
+		Example:     `dunctl plan add "Fix the parser" --effort medium --done-when "go test ./parser passes"`},
 	{Group: "plan", Name: "start", Method: "plan.start", Help: "Mark a step [>] doing. Every step it needs must be done.",
 		Params: Schema{stepArg("id", "the step")}},
-	{Group: "plan", Name: "close", Method: "plan.close", Help: "Mark a step [x] done, with an account of how its done-when check was met.",
+	{Group: "plan", Name: "close", Aliases: []string{"done"}, Method: "plan.close", Help: "Mark a step [x] done, with an account of how its done-when check was met.",
 		Params: Schema{stepArg("id", "the step"),
-			{Name: "account", Type: "string", Desc: "how the check was met", Required: true, Show: `"<what was done>"`}}},
+			{Name: "account", Type: "string", Desc: "how the check was met", Required: true, Show: `"<what was done>"`}},
+		FlagAliases: map[string]string{"why": "account", "summary": "account", "result": "account"},
+		Example:     `dunctl plan close 1 --account "go test ./parser passes"`},
 	{Group: "plan", Name: "block", Method: "plan.block", Help: "Mark a step [!] blocked, with why. start takes it back.",
 		Params: Schema{stepArg("id", "the step"),
 			{Name: "reason", Type: "string", Desc: "what it waits on", Required: true, Show: `"<why>"`}}},
@@ -230,7 +242,7 @@ func isGroup(name string) bool {
 
 func find(group, name string) (Verb, bool) {
 	for _, v := range Verbs {
-		if v.Group == group && v.Name == name {
+		if v.Group == group && (v.Name == name || slices.Contains(v.Aliases, name)) {
 			return v, true
 		}
 	}
@@ -289,6 +301,10 @@ func Parse(args []string) (v Verb, params map[string]any, session, help string, 
 		if !ok {
 			return v, nil, "", "", fmt.Errorf("%s: unknown flag --%s\n%s", v.full(), name, v.Usage())
 		}
+		if p.Pos || p.StdinOnly {
+			params[p.Name] = val // --title "x" for the positional title, --desc "x" for the body
+			continue
+		}
 		if p.Type == "array" {
 			var list []string
 			for _, x := range strings.Split(val, ",") {
@@ -306,10 +322,12 @@ func Parse(args []string) (v Verb, params map[string]any, session, help string, 
 		if !p.Pos {
 			continue
 		}
-		if n < len(pos) {
+		if _, given := params[p.Name]; given && n >= len(pos) {
+			// by a flag: --title "x"
+		} else if n < len(pos) {
 			params[p.Name] = pos[n]
 		} else if p.Required {
-			return v, nil, "", "", fmt.Errorf("%s: missing %s\n%s", v.full(), p.Show, v.Usage())
+			return v, nil, "", "", fmt.Errorf("%s: missing %s\n%s%s", v.full(), p.Show, v.Usage(), v.exampleLine())
 		}
 		n++
 	}
@@ -318,16 +336,30 @@ func Parse(args []string) (v Verb, params map[string]any, session, help string, 
 	}
 	for _, p := range v.Params {
 		if _, ok := params[p.Name]; p.Required && !p.Pos && !ok {
-			return v, nil, "", "", fmt.Errorf("%s: --%s is required\n%s", v.full(), p.flag(), v.Usage())
+			return v, nil, "", "", fmt.Errorf("%s: --%s is required\n%s%s", v.full(), p.flag(), v.Usage(), v.exampleLine())
 		}
 	}
 	return v, params, session, "", nil
 }
 
+// exampleLine is the verb's example as an error's last line ("" none).
+func (v Verb) exampleLine() string {
+	if v.Example == "" {
+		return ""
+	}
+	return "\nExample: " + v.Example
+}
+
 // param is the flag param named name (its --flag or its key).
 func (v Verb) param(name string) (Param, bool) {
+	if to, ok := v.FlagAliases[name]; ok {
+		name = to
+	}
 	for _, p := range v.Params {
 		if f := p.flag(); f != "" && (f == name || p.Name == name) {
+			return p, true
+		}
+		if (p.Pos || p.StdinOnly) && p.Name == name {
 			return p, true
 		}
 	}

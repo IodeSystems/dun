@@ -104,3 +104,11 @@ func TestLean_CLIThroughBash_Docker(t *testing.T) {
 		t.Errorf("in the container:\n%s", out)
 	}
 }
+
+// The lean prompt shows one complete `dunctl plan add` (models guessed
+// --title/--desc and left out --done-when without it).
+func TestLeanSystemTail_PlanAddExample(t *testing.T) {
+	if !strings.Contains(leanSystemTail, "dunctl plan add \"Fix X\" --effort medium --done-when") {
+		t.Error("no plan add example")
+	}
+}

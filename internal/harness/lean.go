@@ -86,7 +86,7 @@ const (
 	leanFlowAsk   = "Work in order: research (read only what you need), plan (`dunctl plan add` for every step), execute (step by step). " +
 		"Ask the user only before actions with external effects (pushing, publishing, sending, deleting or overwriting what you did not create, spending money) or when no option is clearly better; otherwise start. When you do ask, recommend one option; if none is clearly better, give each option's pros, cons, risks and your confidence. "
 	leanSystemTail = "Each step has done when, effort, and the risks you see. " +
-		"See `dunctl plan --help`; the plan is the file $DUN_PLAN, which you may also edit. " +
+		"See `dunctl plan --help`, e.g. `dunctl plan add \"Fix X\" --effort medium --done-when \"tests pass\"`; the plan is the file $DUN_PLAN, which you may also edit. " +
 		"Give well-defined steps to sub-agents (`dunctl agent run --step N`); do small steps yourself. " +
 		"Think hard only on high-effort steps. " +
 		"Output is capped per reply: write a large file as a skeleton first, then fill it with {old, new} writes.\n" +
