@@ -18,8 +18,9 @@ import (
 // Path; res.Files lists the files in content order. inlineMax 0 is
 // protocol.DefaultInlineMax. outDir must be absolute and inside one of
 // roots (ErrOutside): the writes go through an os.Root at that root, so a
-// symlink under it cannot lead out. outDir is made 0700.
-func Spill(res Result, outDir string, roots []string, tool string, inlineMax int) (Result, error) {
+// symlink under it cannot lead out. outDir is made 0700. lim bounds the
+// call's files and bytes (ErrTooLarge).
+func Spill(res Result, outDir string, roots []string, tool string, inlineMax int, lim Limits) (_ Result, err error) {
 	if !filepath.IsAbs(outDir) {
 		return res, errors.New("out_dir must be an absolute directory")
 	}
@@ -31,7 +32,20 @@ func Spill(res Result, outDir string, roots []string, tool string, inlineMax int
 	if inlineMax <= 0 {
 		inlineMax = protocol.DefaultInlineMax
 	}
-	s := &spiller{o: Options{Tool: tool, OutDir: filepath.Clean(outDir)}, root: root, rel: rel}
+	if lim.Files <= 0 {
+		lim.Files = protocol.DefaultSpillFiles
+	}
+	if lim.Bytes <= 0 {
+		lim.Bytes = protocol.DefaultSpillBytes
+	}
+	s := &spiller{o: Options{Tool: tool, OutDir: filepath.Clean(outDir)}, root: root, rel: rel, lim: &lim}
+	defer func() { // a failed call leaves none of its files
+		if err != nil {
+			for _, f := range s.files {
+				_ = root.Remove(filepath.Join(rel, filepath.Base(f.Path)))
+			}
+		}
+	}()
 	blocks := make([]Block, len(res.Content))
 	copy(blocks, res.Content)
 	for i := range blocks {
@@ -97,6 +111,16 @@ func Spill(res Result, outDir string, roots []string, tool string, inlineMax int
 	res.Files = append(append([]File(nil), res.Files...), s.files...)
 	return res, nil
 }
+
+// Limits bound one Spill: files written and their decoded bytes (0: the
+// protocol defaults).
+type Limits struct {
+	Files int
+	Bytes int64
+}
+
+// ErrTooLarge is a call whose spill is over its Limits.
+var ErrTooLarge = errors.New("the result's files are over the limit")
 
 // ErrOutside is an out_dir that is not inside any allowed root.
 var ErrOutside = errors.New("out_dir is outside the allowed directories")

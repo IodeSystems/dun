@@ -166,6 +166,10 @@ const (
 	MaxRequest       = 1 << 20   // a request line, args included
 	MaxReply         = 128 << 20 // a reply line
 	DefaultInlineMax = 256 << 10 // text kept inline when out_dir is set
+	// One call's spill into out_dir, at most: files and decoded bytes
+	// (over either: too_large).
+	DefaultSpillFiles = 256
+	DefaultSpillBytes = 256 << 20
 )
 
 // Block is one MCP content block. The fields MCP defines for text, image,

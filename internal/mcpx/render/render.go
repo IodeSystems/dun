@@ -250,6 +250,11 @@ type spiller struct {
 	// root, when set (Spill), is where the writes go: OutDir is rel in it.
 	root *os.Root
 	rel  string
+	// lim, when set (Spill), bounds the files and bytes; bytes is the
+	// count so far; next is the next name number to try, per extension.
+	lim   *Limits
+	bytes int64
+	next  map[string]int
 }
 
 // label labels a block the server spilled to path, its size from the
@@ -295,6 +300,11 @@ func (s *spiller) write(mt string, data []byte) (File, error) {
 		}
 		remove = func(name string) { s.root.Remove(filepath.Join(s.rel, name)) }
 	}
+	if s.lim != nil {
+		if len(s.files)+1 > s.lim.Files || s.bytes+int64(len(data)) > s.lim.Bytes {
+			return File{}, fmt.Errorf("%w: at most %d files and %d bytes in one call", ErrTooLarge, s.lim.Files, s.lim.Bytes)
+		}
+	}
 	if err := mkdir(); err != nil {
 		return File{}, err
 	}
@@ -303,7 +313,7 @@ func (s *spiller) write(mt string, data []byte) (File, error) {
 	if mt == "" {
 		mt = "application/octet-stream"
 	}
-	for n := 1; n < 1<<20; n++ {
+	for n := max(1, s.next[ext]); n < 1<<20; n++ {
 		name := fmt.Sprintf("%s-%d%s", base, n, ext)
 		p := filepath.Join(dir, name)
 		f, err := open(name)
@@ -323,6 +333,11 @@ func (s *spiller) write(mt string, data []byte) (File, error) {
 		}
 		rf := File{Path: p, Mime: mt, Bytes: int64(len(data))}
 		s.files = append(s.files, rf)
+		s.bytes += int64(len(data))
+		if s.next == nil {
+			s.next = map[string]int{}
+		}
+		s.next[ext] = n + 1
 		return rf, nil
 	}
 	return File{}, errors.New("no free file name in out_dir")

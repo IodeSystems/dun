@@ -230,5 +230,7 @@ error (they are redacted).
   CJS `require` uses `NODE_PATH`.
 - Bun: the hook is untested. Import by `$DUN_MCP_JS`.
 - Args over 1 MiB do not fit a request: put them in a file the tool reads.
+- One call writes at most 256 files and 256 MiB into the out dir; more is
+  `too_large` (exit 1).
 - `--session` edits need a session socket and its person token file; a
   bare shell has no socket, a container has no token file.

@@ -430,6 +430,7 @@ client may still spill what it receives (`internal/mcpx/render`).
 | request line, args included | 1 MiB (`ctl.MaxLine`) |
 | reply line | 128 MiB (`ctl.MaxReplyLine`); over it: `too_large` |
 | inline text with `out_dir` set | `inline_max`, default 256 KiB |
+| one call's files in `out_dir` | 256 files and 256 MiB decoded (`DefaultSpillFiles`, `DefaultSpillBytes`; `serve.Server.SpillLimits`); over either: `too_large`, and the call's files are removed |
 
 Args over the request limit go in a file the tool reads, not on the wire.
 

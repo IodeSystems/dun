@@ -80,6 +80,9 @@ type Server struct {
 	BindingPath func(b *gencache.Binding) (string, error)
 	OutDir      string
 	OutRoots    func(workspace string) []string
+	// SpillLimits bound one call's files in out_dir (zero: the protocol's
+	// DefaultSpillFiles, DefaultSpillBytes).
+	SpillLimits render.Limits
 }
 
 // Methods is every method by name.
@@ -312,9 +315,12 @@ func (s *Server) call(ctx context.Context, params json.RawMessage) (any, error) 
 		if s.OutRoots != nil {
 			roots = append(roots, s.OutRoots(p.Workspace)...)
 		}
-		if res, err = render.Spill(res, p.OutDir, roots, p.Tool, p.InlineMax); err != nil {
+		if res, err = render.Spill(res, p.OutDir, roots, p.Tool, p.InlineMax, s.SpillLimits); err != nil {
 			if errors.Is(err, render.ErrOutside) {
 				return nil, Errorf(protocol.CodeBadRequest, nil, "out_dir: %v", err)
+			}
+			if errors.Is(err, render.ErrTooLarge) {
+				return nil, Errorf(protocol.CodeTooLarge, nil, "out_dir: %v", err)
 			}
 			return nil, Errorf(protocol.CodeInternal, nil, "out_dir: %v", err)
 		}
