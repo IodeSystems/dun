@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -54,6 +55,14 @@ func modelsEvent() *proto.Models {
 	}
 	wg.Wait()
 	return &proto.Models{Providers: out}
+}
+
+// scopeFlag is a scope as typed ("" none).
+func scopeFlag(scope string) string {
+	if scope == "" {
+		return ""
+	}
+	return "--" + scope
 }
 
 func lowerAll(in []string) []string {
@@ -183,9 +192,31 @@ func routeSlash(line string, r slashRoutes) {
 		}
 		r.control(name, "")
 	case "mcp":
+		// enable and disable are on and off (mcpedit.go: the words dun mcp
+		// takes from a shell).
+		if a := arg(0); a == "enable" || a == "disable" {
+			args = append([]string{map[string]string{"enable": "on", "disable": "off"}[a]}, args[1:]...)
+		}
 		switch arg(0) {
 		case "add":
-			r.reply("adding an MCP server takes the form in the TUI (/mcp add) for now")
+			if len(args) < 3 {
+				r.reply("usage: /mcp " + mcpAddUsage + " — or /mcp add alone in the TUI for the form")
+				return
+			}
+			e, err := parseMCPEdit("add", args[1:])
+			if err == nil && e.Session != "" {
+				err = fmt.Errorf("--session here is this session: no =<id>")
+			}
+			if err != nil {
+				r.reply("mcp add: " + err.Error())
+				return
+			}
+			b, _ := json.Marshal(e.Spec)
+			scope := e.Scope
+			if scope == "" {
+				scope = mcpserver.ScopeGlobal
+			}
+			r.control("mcp", "add --"+scope+" "+string(b))
 		case "info":
 			if len(args) > 1 {
 				r.reply("usage: /mcp info")
@@ -194,7 +225,17 @@ func routeSlash(line string, r slashRoutes) {
 			r.control("mcpinfo", "")
 		case "help":
 			r.reply(enginecmd.McpHelp())
-		case "remove", "rm", "refresh", "login", "logout":
+		case "remove", "rm":
+			e, err := parseMCPEdit("remove", args[1:])
+			if err == nil && e.Session != "" {
+				err = fmt.Errorf("--session here is this session: no session id")
+			}
+			if err != nil {
+				r.reply("usage: /mcp remove <id> [--global|--project|--session] (bare: --global, every project)")
+				return
+			}
+			r.control("mcp", strings.TrimSpace("remove "+e.ID+" "+scopeFlag(e.Scope)))
+		case "refresh", "login", "logout":
 			if len(args) != 2 {
 				r.reply("usage: /mcp " + arg(0) + " <id>")
 				return
