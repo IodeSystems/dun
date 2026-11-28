@@ -1,10 +1,12 @@
 package mcpserver
 
 import (
+	"context"
 	"os"
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // Redact is msg with s's secrets taken out, for a message a client or a
@@ -15,15 +17,18 @@ import (
 // (ArgSecrets), and any URL's query.
 func Redact(s Server, msg string) string {
 	var secrets []string
+	// Each value as written and as sent ($NAME read from the environment).
 	for _, v := range s.Headers {
-		secrets = append(secrets, v, strings.TrimPrefix(v, "Bearer "))
+		x := os.ExpandEnv(v)
+		secrets = append(secrets, v, strings.TrimPrefix(v, "Bearer "), x, strings.TrimPrefix(x, "Bearer "))
 	}
 	for _, kv := range s.Env {
 		if _, v, ok := strings.Cut(kv, "="); ok {
-			secrets = append(secrets, v)
+			secrets = append(secrets, v, os.ExpandEnv(v))
 		}
 	}
 	secrets = append(secrets, s.Bearer, os.ExpandEnv(s.Bearer), s.TokenCmd)
+	secrets = append(secrets, liveSecrets(s.ID)...)
 	if s.OAuth != nil {
 		secrets = append(secrets, s.OAuth.ClientSecret)
 	}
@@ -36,6 +41,59 @@ func Redact(s Server, msg string) string {
 		}
 	}
 	return urlQuery.ReplaceAllString(msg, "$1?[redacted]")
+}
+
+// The secrets a server got at run time (a token command's output, an
+// OAuth access token), by server id, the last few of each: Redact takes
+// them out too.
+var (
+	liveMu  sync.Mutex
+	liveTok = map[string][]string{}
+)
+
+const liveKeep = 8
+
+// AddSecret records v as a secret of server id for Redact ("Bearer " is
+// dropped; short values are ignored).
+func AddSecret(id, v string) {
+	v = strings.TrimSpace(strings.TrimPrefix(v, "Bearer "))
+	if id == "" || len(v) < 4 {
+		return
+	}
+	liveMu.Lock()
+	defer liveMu.Unlock()
+	l := liveTok[id]
+	for _, x := range l {
+		if x == v {
+			return
+		}
+	}
+	l = append(l, v)
+	if len(l) > liveKeep {
+		l = l[len(l)-liveKeep:]
+	}
+	liveTok[id] = l
+}
+
+// RecordAuth wraps an Authorization hook (a token command's, OAuth's) so
+// each token it returns is a secret of server id for Redact (nil: nil).
+func RecordAuth(id string, f func(context.Context) (string, error)) func(context.Context) (string, error) {
+	if f == nil {
+		return nil
+	}
+	return func(ctx context.Context) (string, error) {
+		v, err := f(ctx)
+		if err == nil {
+			AddSecret(id, v)
+		}
+		return v, err
+	}
+}
+
+func liveSecrets(id string) []string {
+	liveMu.Lock()
+	defer liveMu.Unlock()
+	return append([]string(nil), liveTok[id]...)
 }
 
 var urlQuery = regexp.MustCompile(`(https?://[^\s?#"']+)[?#][^\s"']*`)

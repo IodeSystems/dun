@@ -131,6 +131,7 @@ func (o *oneShot) connect(ctx context.Context) error {
 		tok := "Bearer " + strings.TrimSpace(string(out))
 		cfg.Authorization = func(context.Context) (string, error) { return tok, nil }
 	}
+	cfg.Authorization = mcpserver.RecordAuth(s.ID, cfg.Authorization)
 	if err := o.mgr.StartServer(ctx, cfg); err != nil {
 		return mcpxserve.Errorf(protocol.CodeUnavailable, nil, "%s did not start: %v", s.ID, err)
 	}

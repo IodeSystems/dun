@@ -145,8 +145,11 @@ caller may use, in id order, on or off. Read only: it starts nothing.
 
 It never carries a header, an env value, an argument's secret, a URL's
 query or a token. Every error message, a start error included, goes
-through `mcpserver.Redact`: header and env values, the bearer, the token
-command, the OAuth client secret, a URL's query, and the secret values in
+through `mcpserver.Redact`: header and env values (as written and with
+`$NAME` expanded, as sent), the bearer, the token command and every token
+it printed, every token an OAuth or token-command `Authorization` hook
+returned (`mcpserver.RecordAuth`), the OAuth client secret, a URL's
+query, and the secret values in
 the server's args (an env-form `NAME=value`, a header-form value after
 `-H`/`--header`, a bearer token, the value of a flag whose name names a
 secret such as `--token x` or `--api-key=x`, a known token form such as

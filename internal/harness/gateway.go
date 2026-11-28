@@ -325,6 +325,7 @@ func (g *Gateway) start(up *gwUpstream) {
 		}
 	}
 	if err == nil {
+		cfg.Authorization = mcpserver.RecordAuth(s.ID, cfg.Authorization)
 		err = g.mgr.StartServer(ctx, cfg)
 	}
 	if err == nil {

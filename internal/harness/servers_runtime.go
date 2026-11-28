@@ -613,6 +613,7 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 	if err == nil {
 		phase.set("waiting for the handshake")
 		th := time.Now()
+		mcfg.Authorization = mcpserver.RecordAuth(s.ID, mcfg.Authorization)
 		err = mgr.StartServer(ctx, mcfg)
 		if err != nil && shared {
 			h.unshare(s.ID, true)

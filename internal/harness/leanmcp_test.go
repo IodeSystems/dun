@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -359,6 +361,37 @@ func TestLeanMCP_NeedsLoginAndOff(t *testing.T) {
 	sort.Strings(ids)
 	if strings.Join(ids, ",") != "fake,jira,zoff" {
 		t.Errorf("ids %v", ids)
+	}
+}
+
+// An upstream that echoes the Authorization it got (Bearer $X, expanded;
+// a token command's output) in its error: the reply has neither.
+func TestLeanMCP_RedactEchoedAuth(t *testing.T) {
+	echo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "forbidden for "+r.Header.Get("Authorization"), http.StatusForbidden)
+	}))
+	defer echo.Close()
+	t.Setenv("M1_TOK", "expandedsecret-123")
+	h, _ := mcpxHarness(t, func(c *Config) {
+		c.Servers = append(c.Servers,
+			mcpserver.Server{ID: "hdr", URL: echo.URL, Autostart: true, Headers: map[string]string{"Authorization": "Bearer $M1_TOK"}},
+			mcpserver.Server{ID: "cmd", URL: echo.URL, Autostart: true, TokenCmd: "echo tokcmdsecret-456"})
+	})
+	for _, id := range []string{"hdr", "cmd"} {
+		e := mcpxCtl(t, h, h.lean.token, protocol.MethodTools, protocol.ToolsParams{Server: id}, nil)
+		if e == nil || strings.Contains(e.Message, "secret-") || !strings.Contains(e.Message, "[redacted]") {
+			t.Errorf("%s: %+v", id, e)
+		}
+	}
+	var sr protocol.ServersResult
+	if e := mcpxCtl(t, h, h.lean.token, protocol.MethodServers, nil, &sr); e != nil {
+		t.Fatal(e)
+	}
+	if raw, _ := json.Marshal(sr); strings.Contains(string(raw), "secret-") {
+		t.Errorf("servers: %s", raw)
+	}
+	if q := queuedText(h); strings.Contains(q, "secret-") {
+		t.Errorf("notices: %s", q)
 	}
 }
 

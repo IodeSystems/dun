@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -38,5 +39,27 @@ func TestRedact_Fields(t *testing.T) {
 	got := Redact(s, "HTTP 401 from https://h/mcp?api_key=zzz: Bearer tok-123456 envsecret")
 	if strings.Contains(got, "zzz") || strings.Contains(got, "tok-123456") || strings.Contains(got, "envsecret") {
 		t.Errorf("redact: %s", got)
+	}
+}
+
+// A header or env value with $NAME is sent expanded: the expanded value
+// is redacted too, and so is a token an Authorization hook returned.
+func TestRedact_ExpandedAndLive(t *testing.T) {
+	t.Setenv("M1_TOK", "expanded-secret-123")
+	t.Setenv("M1_ENV", "envsecret-456")
+	s := Server{ID: "m1", Headers: map[string]string{"Authorization": "Bearer $M1_TOK"}, Env: []string{"K=$M1_ENV"}}
+	got := Redact(s, "HTTP 403: you sent Bearer expanded-secret-123 and envsecret-456")
+	if strings.Contains(got, "secret-123") || strings.Contains(got, "envsecret") {
+		t.Errorf("expanded value shown: %s", got)
+	}
+	auth := RecordAuth("m1", func(context.Context) (string, error) { return "Bearer live-token-789", nil })
+	if _, err := auth(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := Redact(s, "echo live-token-789"); strings.Contains(got, "live-token") {
+		t.Errorf("live token shown: %s", got)
+	}
+	if got := Redact(Server{ID: "other"}, "echo live-token-789"); !strings.Contains(got, "live-token") {
+		t.Errorf("another server's token redacted: %s", got)
 	}
 }
