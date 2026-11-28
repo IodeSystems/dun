@@ -26,4 +26,21 @@ errors throw `McpError` subclasses with `.code` (`needs_login`, `stale`, ...),
 Options (last argument of `call`, 5th of `callTool`): `timeoutMs`, `outDir`,
 `inlineMax`, `raw`.
 
+## Wiring (what dun sets)
+
+Layout: the package lives at `<lib>/node/@iodesystems/dun-mcp/` (these files),
+the session links generated modules into its `servers/`.
+Node's ESM ignores `NODE_PATH`, so a script outside that tree needs a hook:
+
+    NODE_OPTIONS="--import <lib>/node/@iodesystems/dun-mcp/register.mjs"
+
+(Node >= 18.19; `register.mjs` installs `hooks.mjs`, which maps
+`@iodesystems/dun-mcp[/...]` to the package. Tested on Node 24.) Also set
+`DUN_MCP_JS=<lib>/node/@iodesystems/dun-mcp` as the fallback: a script may
+`await import(process.env.DUN_MCP_JS + "/index.js")` (Node < 18.19, or when
+NODE_OPTIONS is overridden). Bun: the hook is untested there (Bun was not
+installed to test); tell Bun scripts to use the `DUN_MCP_JS` path. Also set
+`NODE_PATH=<lib>/node` (honored by CJS `require`). Under `--docker`, mount
+`<lib>` read-only at the same path and pass the same env.
+
 Test: `node --test test/*.test.js` (or `go test ./clients/js/`).

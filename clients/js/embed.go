@@ -3,7 +3,7 @@ package jsclient
 
 import "embed"
 
-// FS holds package.json, runtime.js, index.js and their .d.ts files.
+// FS holds the package files (not servers/: the session links those).
 //
-//go:embed package.json runtime.js runtime.d.ts index.js index.d.ts README.md
+//go:embed package.json runtime.js runtime.d.ts index.js index.d.ts register.mjs hooks.mjs README.md
 var FS embed.FS

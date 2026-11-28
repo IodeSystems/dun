@@ -201,3 +201,28 @@ test.after(() => {
   for (const s of all) { s.close(); s.closeAllConnections?.(); }
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+import { spawnSync } from "node:child_process";
+
+test("register.mjs: a script anywhere imports the bare specifier (NODE_OPTIONS --import)", () => {
+  const lib = fs.mkdtempSync(path.join(tmp, "nodelib-"));
+  const pkg = path.join(lib, "node/@iodesystems/dun-mcp");
+  fs.mkdirSync(path.join(pkg, "servers"), { recursive: true });
+  for (const f of ["package.json", "runtime.js", "index.js", "register.mjs", "hooks.mjs"]) {
+    fs.copyFileSync(path.join(here, "..", f), path.join(pkg, f));
+  }
+  fs.writeFileSync(path.join(pkg, "servers/foo.js"), 'import { callTool } from "@iodesystems/dun-mcp/runtime";\nexport const name = typeof callTool;\n');
+  const other = fs.mkdtempSync(path.join(tmp, "script-"));
+  fs.writeFileSync(path.join(other, "s.mjs"),
+    'import { call } from "@iodesystems/dun-mcp";\nimport * as r from "@iodesystems/dun-mcp/runtime";\n' +
+    'import * as foo from "@iodesystems/dun-mcp/servers/foo";\n' +
+    'const m = await import("@iodesystems/dun-mcp"); const s = await m.servers("foo");\n' +
+    'console.log(typeof call, typeof r.callTool, foo.name, s.name);\n');
+  const env = { ...process.env, NODE_OPTIONS: `--import ${path.join(pkg, "register.mjs")}` };
+  const r = spawnSync(process.execPath, [path.join(other, "s.mjs")], { env, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), "function function function function");
+  // without the hook it fails
+  const bad = spawnSync(process.execPath, [path.join(other, "s.mjs")], { encoding: "utf8" });
+  assert.notEqual(bad.status, 0);
+});
