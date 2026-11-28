@@ -50,7 +50,7 @@ export const InternalError = sub("InternalError", "internal");
 /** Client side only: no session socket and no dund mcp socket. */
 export const NoSocketError = sub("NoSocketError", "no_socket");
 /** The tool ran and answered isError. `.result` is the Result. */
-export const ToolError = sub("ToolError", "tool_error");
+export const ToolError = sub("ToolError", "is_error");
 
 const BY_CODE = {
   bad_request: BadRequestError, not_allowed: NotAllowedError, unknown_server: UnknownServerError,
@@ -175,7 +175,8 @@ function textOf(content) {
  * @param {{timeoutMs?: number, outDir?: string, inlineMax?: number, workspace?: string, typed?: boolean}} [opts]
  */
 export async function callTool(server, tool, args = {}, toolHash = undefined, opts = {}) {
-  const params = { server, tool, args: args ?? {} };
+  const params = { server, tool };
+  if (args && Object.keys(args).length) params.args = args; // empty: absent, as in Python
   if (toolHash) params.hash = toolHash;
   if (opts.outDir) params.out_dir = opts.outDir;
   if (opts.inlineMax) params.inline_max = opts.inlineMax;
@@ -199,7 +200,7 @@ export async function callTool(server, tool, args = {}, toolHash = undefined, op
   if (res.structured !== undefined) result.structured = res.structured;
   if (res.stale) result.stale = true;
   if (result.isError) {
-    const e = new ToolError(result.text || `${server}.${tool} failed`, "tool_error");
+    const e = new ToolError(result.text || `${server}.${tool} failed`, "is_error");
     e.result = result;
     throw e;
   }

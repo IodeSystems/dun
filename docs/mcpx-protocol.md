@@ -124,11 +124,20 @@ the call's timeout). A server that needs a login is `needs_login` at once.
 Params: `{server, lang, workspace?}`, `lang` `python` or `ts`. Result:
 `{server, lang, tools_hash, path, import, generator}`: the generated
 module for the server's current tools, made now if the cache
-(`$DUN_HOME/mcp/gen/<lang>/<tools_hash>/`) has none. `path` is readable
+(`$DUN_HOME/mcp/gen/<lang>/<tools-hash>@<generator>/`, path-unsafe bytes of both parts as `_`) has none. `path` is readable
 from the caller's filesystem: on a session socket it is under
 `<isoTmp>/lib/{python,node}` (on `PYTHONPATH` / `NODE_PATH`, mounted
 read-only under `--docker`); on the dund socket it is in the cache.
-`import` is what a program writes. `generator` is the version in the
+`import` is what a program writes. A program finds the module like this:
+
+- Python: `PYTHONPATH=<lib>/python`; `from dun_mcp.servers import <server>`.
+- JS: `NODE_OPTIONS="--import <lib>/node/@iodesystems/dun-mcp/register.mjs"`
+  lets any script import `@iodesystems/dun-mcp/servers/<server>.js` (Node
+  >= 18.19; ESM ignores `NODE_PATH`). `DUN_MCP_JS=<lib>/node/@iodesystems/dun-mcp`
+  is the fallback (import by path, for Node < 18.19 or a replaced
+  `NODE_OPTIONS`). `NODE_PATH=<lib>/node` serves CJS `require`.
+
+ `generator` is the version in the
 module's header. The bash front end (`dunctl mcp`) needs no bindings: it
 parses from the schemas mcp.tools returns.
 
@@ -186,10 +195,10 @@ the Python and JS runtimes raise, map the same way
 | exit | when |
 |---|---|
 | 0 | a result, `is_error` false |
-| 1 | `is_error` true; or `not_allowed`, `tool_off`, `unavailable`, `upstream`, `timeout`, `too_large`, `internal`, an unknown code |
+| 1 | `is_error` true (a runtime raises `ToolError`, whose `.result` is the Result); or `not_allowed`, `tool_off`, `unavailable`, `upstream`, `timeout`, `too_large`, `internal`, an unknown code |
 | 2 | a usage error found by the client; `bad_request`, `unknown_server`, `unknown_tool`, `invalid_args`, `stale` |
 | 3 | `needs_login` |
-| 4 | no socket (client side only; never on the wire) |
+| 4 | no socket (client side only; never on the wire): `NoSocket` / `NoSocketError` |
 
 stdout carries the result; stderr carries diagnostics (CLI-5).
 
@@ -235,6 +244,13 @@ tools/list_changed`, a restart with other tools) or the caller's switches
 change. The generation cache keys on it, so a changed tool set is a new
 module and the old one stays valid for programs still running it.
 
+## Generated calls and return types
+
+A generated function passes whether its tool has an `outputSchema`
+(Python `call_tool(..., typed=bool)`, JS `callTool(..., {typed})`). Untyped:
+the runtime always returns the Result. Typed: it returns `structured` when
+the server sent one, else the Result. Both runtimes behave the same.
+
 ## Stale
 
 A binding is made from one tool hash. On mcp.call with `hash`:
@@ -242,7 +258,7 @@ A binding is made from one tool hash. On mcp.call with `hash`:
 - `hash` is the tool's current hash: the call runs.
 - `hash` differs, and `args` validate against the current input schema:
   the call runs; the result has `stale: true` and the current `hash`.
-  The runtime warns once per tool per process on stderr (`dun_mcp:
+  The runtime warns once per server and tool per process on stderr (`dun_mcp:
   github.search_repos changed since this binding was made; regenerate`).
 - `hash` differs, and `args` do not validate: `stale`, exit 2, with the
   current hash and the validation errors. Nothing is sent to the MCP
