@@ -110,8 +110,8 @@ Same rules (`{raw: true}` forces the `Result`; options `timeoutMs`,
 
 - A module is made from one server's current tools. Its key is the
   tools hash (SHA-256 of each tool's name, description, input and output
-  schema) plus the generator version.
-- Cache: `$DUN_HOME/mcp/gen/<lang>/<tools-hash>@<generator>/`. The newest 5
+  schema), the generator version and the server id.
+- Cache: `$DUN_HOME/mcp/gen/<lang>/<tools-hash>@<generator>@<id-hash>/`. The newest 5
   hashes per server and language are kept. A session links the current
   module under its isolation tmp (`<isoTmp>/lib/{python,node}`, on
   `PYTHONPATH` and `NODE_PATH`; read-only under `--docker`).

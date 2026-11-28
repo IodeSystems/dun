@@ -137,7 +137,7 @@ func TestConcurrentGet(t *testing.T) {
 	for err := range errs {
 		t.Error(err)
 	}
-	des, _ := os.ReadDir(filepath.Join(c.Root, Python, c.key(schema.ToolsHash(docs))))
+	des, _ := os.ReadDir(filepath.Join(c.Root, Python, c.key("s", schema.ToolsHash(docs))))
 	for _, de := range des {
 		if strings.HasPrefix(de.Name(), ".tmp-") {
 			t.Errorf("leftover %s", de.Name())
@@ -301,5 +301,31 @@ func TestPruneAtMost(t *testing.T) {
 	os.Chtimes(strings.TrimSuffix(a.Path, ".py")+".ok", old, old)
 	if err := c.PruneAtMost(time.Hour, nil); err != nil || !exists(a) {
 		t.Errorf("second prune within the hour ran: %v", err)
+	}
+}
+
+// Servers "a-b" and "a_b" share a module name; with the same tools each
+// still gets a module that names itself, not the other.
+func TestKeyHasServer(t *testing.T) {
+	c := &Cache{Root: t.TempDir()}
+	for _, lang := range []string{Python, TS} {
+		docs := mkDocs(t, "v0")
+		x, err := c.Get("a-b", lang, docs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		y, err := c.Get("a_b", lang, docs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if x.Path == y.Path {
+			t.Fatalf("%s: one module for both: %s", lang, x.Path)
+		}
+		for _, b := range []*Binding{x, y} {
+			src, _ := os.ReadFile(b.Path)
+			if !strings.Contains(string(src), `"`+b.Server+`"`) {
+				t.Errorf("%s: %s's module does not name it:\n%s", lang, b.Server, src)
+			}
+		}
 	}
 }

@@ -194,7 +194,7 @@ the call's timeout). A server that needs a login is `needs_login` at once.
 Params: `{server, lang, workspace?}`, `lang` `python` or `ts`. Result:
 `{server, lang, tools_hash, path, import, generator}`: the generated
 module for the server's current tools, made now if the cache
-(`$DUN_HOME/mcp/gen/<lang>/<tools-hash>@<generator>/`, path-unsafe bytes of both parts as `_`) has none. `path` is readable
+(`$DUN_HOME/mcp/gen/<lang>/<tools-hash>@<generator>@<server>/`, path-unsafe bytes of the first two parts as `_`, `<server>` the first 16 hex digits of the server id's SHA-256, so servers `a-b` and `a_b`, one module name, never share a module) has none. `path` is readable
 from the caller's filesystem: on a session socket it is under
 `<isoTmp>/lib/{python,node}` (on `PYTHONPATH` / `NODE_PATH`, mounted
 read-only under `--docker`); on the dund socket it is in the cache.

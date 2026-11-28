@@ -2,9 +2,9 @@
 // into a session's library directory.
 //
 // Cache layout: <root>/<lang>/<key>/<module files>, where key is
-// "<tools-hash>@<generator>" (the hash with ':' and other path-unsafe bytes
-// replaced). One key dir holds the modules of every server whose tools hash
-// to it; a server's files are named by its module name. A new generator
+// "<tools-hash>@<generator>@<server-id hash>" (the hash with ':' and other
+// path-unsafe bytes replaced; the first 16 hex digits of the server id's
+// SHA-256). A key dir holds one server's module, named by its module name. A new generator
 // version is a new key, so it invalidates by construction. Each module is
 // finished by a "<module>.ok" marker (JSON: file list) written last, so a
 // reader that finds the marker finds every file. Writes are tmp file +
@@ -17,6 +17,8 @@
 package gencache
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -82,8 +84,12 @@ func (c *Cache) gen() string {
 
 var unsafeRe = regexp.MustCompile(`[^A-Za-z0-9._+-]`)
 
-func (c *Cache) key(toolsHash string) string {
-	return unsafeRe.ReplaceAllString(toolsHash, "_") + "@" + unsafeRe.ReplaceAllString(c.gen(), "_")
+// key is the key dir of server's module for toolsHash. The server id is in
+// it (a hash of it: "a-b" and "a_b" have one module name, and a module
+// names its server), so two servers never share a module.
+func (c *Cache) key(server, toolsHash string) string {
+	id := sha256.Sum256([]byte(server))
+	return unsafeRe.ReplaceAllString(toolsHash, "_") + "@" + unsafeRe.ReplaceAllString(c.gen(), "_") + "@" + hex.EncodeToString(id[:8])
 }
 
 func checkLang(lang string) error {
@@ -122,7 +128,7 @@ func (c *Cache) Get(server, lang string, docs []*schema.Doc) (*Binding, error) {
 		return nil, err
 	}
 	hash := schema.ToolsHash(docs)
-	dir := filepath.Join(c.Root, lang, c.key(hash))
+	dir := filepath.Join(c.Root, lang, c.key(server, hash))
 	mod := moduleName(lang, server)
 	b := &Binding{Server: server, Lang: lang, ToolsHash: hash, Import: importPath(lang, mod), Generator: c.gen()}
 
@@ -314,7 +320,7 @@ func (c *Cache) Prune(keep []Ref) error {
 	pinned := map[string]bool{}
 	for _, r := range keep {
 		if checkLang(r.Lang) == nil {
-			pinned[r.Lang+"\x00"+moduleName(r.Lang, r.Server)+"\x00"+c.key(r.ToolsHash)] = true
+			pinned[r.Lang+"\x00"+moduleName(r.Lang, r.Server)+"\x00"+c.key(r.Server, r.ToolsHash)] = true
 		}
 	}
 	var firstErr error
