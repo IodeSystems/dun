@@ -222,7 +222,17 @@ func withLeanCap(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
 func withLeanWatch(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
 		o := &execOutcome{}
+		// A child's bash call is counted while it runs: a plan file change
+		// another check finds meanwhile is checked as the child's.
+		bashing := h.parent != nil && h.cfg.Lean && leanNames[leanBash] == tc.Function.Name
+
+		if bashing {
+			h.leanRoot().leanBashing(h, 1)
+		}
 		out, err := inner(context.WithValue(ctx, execOutcomeKey{}, o), tc)
+		if bashing {
+			h.leanRoot().leanBashing(h, -1)
+		}
 		h.leanNoteResult(err != nil || o.failed || strings.HasPrefix(out.Text, "ERROR"))
 		if o.verdict != "" {
 			h.noteExecVerdict(tc.ID, o.verdict)

@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -25,14 +26,16 @@ func two(h *Harness) string {
 	return "## 2 [" + leanplan.Box(h.leanPlanNow().Get("2").Status) + "] two"
 }
 
-// bash runs a command and, while the result lacks want, calls true: under
+// bash runs a command and, while the result lacks want, calls true (a
+// different comment each time: the repeated-exec guard refuses an identical
+// call): under
 // load the shell hands a call to the background, and the plan file's check
 // (after each call) then sees the edit one call later.
 func bash(t *testing.T, h *Harness, cmd, want string) string {
 	out := fileCall(t, h, "bash", map[string]any{"command": cmd})
 	for i := 0; i < 40 && !strings.Contains(out, want); i++ {
 		time.Sleep(50 * time.Millisecond)
-		out += fileCall(t, h, "bash", map[string]any{"command": "true"})
+		out += fileCall(t, h, "bash", map[string]any{"command": fmt.Sprintf("true # poll %d", i)})
 	}
 	return out
 }
@@ -85,11 +88,19 @@ func TestLean_FileEditStatusRefused(t *testing.T) {
 	}
 }
 
-// childOn starts a child on step 1 and returns it.
+// childOn starts a child on step 1 and returns it, once its run has ended
+// and dun has saved its report (the step's result line): a test's text read
+// before that would be stale, and refused as an edit of the result.
 func childOn(t *testing.T, h *Harness) *Harness {
 	t.Helper()
 	if out, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
 		t.Fatalf("agent run: %q %q", out, msg)
+	}
+	for i := 0; h.leanPlanNow().Get("1").Result == ""; i++ {
+		if i == 200 {
+			t.Fatal("the child's report was not saved")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	sa := h.agentByID(1)
 	sa.mu.Lock()
@@ -178,5 +189,47 @@ func TestLean_ChildPlanWriteOwnStepOnly(t *testing.T) {
 	}
 	if d := h.leanPlanNow().Get("1").Details; !strings.Contains(d, "note b") {
 		t.Errorf("details after bash: %q", d)
+	}
+}
+
+// A change in the file that no check has seen yet is not lost when dun
+// writes the file from the store, and one made while a child's bash call
+// runs is the child's, whichever check finds it: never taken as the root's.
+func TestLean_PendingFileEditAttributed(t *testing.T) {
+	h := guardPlan(t)
+	path := h.leanPlanPath()
+	edit := func(old, new string) {
+		t.Helper()
+		b, _ := os.ReadFile(path)
+		if err := os.WriteFile(path, []byte(strings.Replace(string(b), old, new, 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// the root's edit, then a dunctl plan change: the edit is kept.
+	edit(two(h), two(h)+" b")
+	if _, msg := ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "three", "effort": "low", "done_when": "ok"}); msg != "" {
+		t.Fatal(msg)
+	}
+	if ti := h.leanPlanNow().Get("2").Title; ti != "two b" {
+		t.Errorf("root edit lost: %q", ti)
+	}
+	child := childOn(t, h)
+	for name, check := range map[string]func() string{
+		"dun's save":   func() string { _ = h.leanPlanEdit(func(*taskgraph.Graph) error { return nil }); return "" },
+		"root's check": h.leanPlanCheck,
+	} {
+		h.leanBashing(child, 1)
+		edit("## 3 [ ] three", "## 3 [ ] hacked")
+		root := check()
+		h.leanBashing(child, -1)
+		if ti := h.leanPlanNow().Get("3").Title; ti != "three" {
+			t.Errorf("%s: a child's edit kept: %q", name, ti)
+		}
+		if name == "root's check" && !strings.Contains(root, "put back") {
+			t.Errorf("%s: root not told: %q", name, root)
+		}
+		if out := child.leanPlanCheckChild(); !strings.Contains(out, "put back") {
+			t.Errorf("%s: child not told: %q", name, out)
+		}
 	}
 }

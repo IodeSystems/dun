@@ -26,7 +26,7 @@ func TestLean_PlanCheckNoLostSave(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		for i := 0; i < n*3; i++ {
-			h.leanPlanCheckOnce(leanWho{})
+			h.leanPlanCheckOnce(h)
 		}
 	}()
 	wg.Wait()

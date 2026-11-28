@@ -43,6 +43,11 @@ type leanState struct {
 	// preamble is the plan file's free text before its first step
 	// (leanSetPreamble).
 	preamble string
+	// bashing counts each child's bash calls running, and notes is a
+	// plan file notice for a writer that another check found its change
+	// (leanPlanCheckLocked; root).
+	bashing map[*Harness]int
+	notes   map[*Harness]string
 	// steps maps a step id to the child working it (root).
 	steps map[string]int
 	// The step-up (leaneffort.go): failed results in a row, levels up, and
