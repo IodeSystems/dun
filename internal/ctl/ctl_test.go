@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func testServer(t *testing.T) (*Server, string) {
@@ -207,5 +208,136 @@ func TestSockPaths(t *testing.T) {
 	p := SockPaths("20260101-000000.sub3", "/h")
 	if len(p) != 2 || !strings.HasSuffix(p[0], "dun-20260101-000000/ctl.sock") || p[1] != "/h/run/20260101-000000.sock" {
 		t.Errorf("%v", p)
+	}
+}
+
+func TestCancelOnDisconnect(t *testing.T) {
+	s, tok := testServer(t)
+	seen := make(chan error, 1)
+	started := make(chan struct{})
+	s.Handle("slow", func(ctx context.Context, _ Caller, _ json.RawMessage) (any, error) {
+		close(started)
+		select {
+		case <-ctx.Done():
+			seen <- ctx.Err()
+		case <-time.After(5 * time.Second):
+			seen <- nil
+		}
+		return Text{}, nil
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { <-started; cancel() }()
+	_, _ = Call(ctx, s.Path(), Request{Method: "slow", Token: tok})
+	if err := <-seen; err == nil {
+		t.Fatal("handler did not see the disconnect")
+	}
+}
+
+func TestCancelOnClose(t *testing.T) {
+	s, tok := testServer(t)
+	seen := make(chan error, 1)
+	started := make(chan struct{})
+	s.Handle("slow", func(ctx context.Context, _ Caller, _ json.RawMessage) (any, error) {
+		close(started)
+		<-ctx.Done()
+		seen <- ctx.Err()
+		return Text{}, nil
+	})
+	go Call(context.Background(), s.Path(), Request{Method: "slow", Token: tok})
+	<-started
+	s.Close()
+	select {
+	case <-seen:
+	case <-time.After(3 * time.Second):
+		t.Fatal("no cancel on Close")
+	}
+}
+
+func TestMethodTimeouts(t *testing.T) {
+	s, tok := testServer(t)
+	dl := make(chan time.Duration, 3)
+	h := func(ctx context.Context, _ Caller, _ json.RawMessage) (any, error) {
+		d, ok := ctx.Deadline()
+		if !ok {
+			dl <- 0
+		} else {
+			dl <- time.Until(d)
+		}
+		return Text{}, nil
+	}
+	s.HandleWith("m", MethodOpts{Default: 40 * time.Second, Max: 60 * time.Second}, h)
+	call := func(ms int64) time.Duration {
+		if _, err := Call(context.Background(), s.Path(), Request{Method: "m", Token: tok, TimeoutMS: ms}); err != nil {
+			t.Fatal(err)
+		}
+		return <-dl
+	}
+	if d := call(0); d < 30*time.Second || d > 40*time.Second {
+		t.Errorf("default: %v", d)
+	}
+	if d := call(10_000); d < 5*time.Second || d > 10*time.Second {
+		t.Errorf("override: %v", d)
+	}
+	if d := call(600_000); d > 60*time.Second || d < 50*time.Second {
+		t.Errorf("capped: %v", d)
+	}
+}
+
+func TestHandlerDeadlineEnds(t *testing.T) {
+	s, tok := testServer(t)
+	s.HandleWith("w", MethodOpts{Default: 50 * time.Millisecond}, func(ctx context.Context, _ Caller, _ json.RawMessage) (any, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	rep, err := Call(context.Background(), s.Path(), Request{Method: "w", Token: tok})
+	if err != nil || rep.Error == nil || !strings.Contains(rep.Error.Message, "deadline") {
+		t.Fatalf("%+v %v", rep, err)
+	}
+}
+
+func TestVerbWait(t *testing.T) {
+	env := func(v string) func(string) string { return func(string) string { return v } }
+	v := Verb{}
+	if v.Wait(env("")) != DefaultTimeout || (Verb{Timeout: time.Second}).Wait(env("")) != time.Second {
+		t.Error("defaults")
+	}
+	if v.Wait(env("90")) != 90*time.Second || v.Wait(env("5m")) != 5*time.Minute {
+		t.Error("override")
+	}
+}
+
+func TestLargeReply(t *testing.T) {
+	s, tok := testServer(t)
+	big := strings.Repeat("x", 5<<20)
+	s.Handle("big", func(context.Context, Caller, json.RawMessage) (any, error) { return Text{Text: big}, nil })
+	rep, err := Call(context.Background(), s.Path(), Request{Method: "big", Token: tok})
+	if err != nil || rep.Error != nil || rep.V != ProtocolVersion {
+		t.Fatalf("%v %+v", err, rep.Error)
+	}
+	var tx Text
+	if json.Unmarshal(rep.Result, &tx); len(tx.Text) != len(big) {
+		t.Errorf("got %d bytes", len(tx.Text))
+	}
+	// the server's cap: an error reply, not a dropped line
+	s2, tok2 := testServer(t)
+	s2.SetLimits(0, 1<<20)
+	s2.Handle("big", func(context.Context, Caller, json.RawMessage) (any, error) { return Text{Text: big}, nil })
+	rep, err = Call(context.Background(), s2.Path(), Request{Method: "big", Token: tok2})
+	if err != nil || rep.Error == nil || !strings.Contains(rep.Error.Message, "reply over") {
+		t.Fatalf("server cap: %v %+v", err, rep)
+	}
+	// the client's cap
+	_, err = CallMax(context.Background(), s.Path(), Request{Method: "big", Token: tok}, 1<<20)
+	if err == nil || !strings.Contains(err.Error(), "reply over") {
+		t.Fatalf("client cap: %v", err)
+	}
+}
+
+func TestRequestOverLimit(t *testing.T) {
+	s, tok := testServer(t)
+	p, _ := json.Marshal(strings.Repeat("y", 2<<20))
+	rep, err := Call(context.Background(), s.Path(), Request{Method: "echo", Token: tok, Params: p})
+	if err == nil && (rep.Error == nil || !strings.Contains(rep.Error.Message, "request over")) {
+		t.Fatalf("%+v", rep)
 	}
 }

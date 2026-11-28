@@ -35,10 +35,17 @@ type Request struct {
 	Token   string          `json:"token"`
 	Session string          `json:"session,omitempty"`
 	Params  json.RawMessage `json:"params,omitempty"`
+	// TimeoutMS is how long the caller will wait: the handler's context ends
+	// then (capped by the method's Max). 0 uses the method's default.
+	TimeoutMS int64 `json:"timeout_ms,omitempty"`
 }
+
+// ProtocolVersion is the envelope's version, sent as "v" in every reply.
+const ProtocolVersion = 1
 
 // Reply is its answer: Result, or Error.
 type Reply struct {
+	V      int             `json:"v"`
 	ID     int64           `json:"id"`
 	Result json.RawMessage `json:"result,omitempty"`
 	Error  *Error          `json:"error,omitempty"`
@@ -74,8 +81,20 @@ type Caller struct {
 // Handler answers one method for caller.
 type Handler func(ctx context.Context, c Caller, params json.RawMessage) (any, error)
 
-// MaxLine bounds a request line.
+// MaxLine bounds a request line by default (requests stay modest).
 const MaxLine = 1 << 20
+
+// MaxReplyLine bounds a reply line by default: large inline results are a
+// fallback (big content goes to files), but 64 MB+ must work.
+const MaxReplyLine = 128 << 20
+
+// MethodOpts are a method's time limits. Zero values mean none.
+type MethodOpts struct {
+	// Default is the handler's deadline when the request names none.
+	Default time.Duration
+	// Max caps the deadline, whatever the request asks.
+	Max time.Duration
+}
 
 // Server is a listening control socket.
 type Server struct {
@@ -85,7 +104,13 @@ type Server struct {
 	mu       sync.Mutex
 	tokens   map[string]Caller
 	handlers map[string]Handler
+	opts     map[string]MethodOpts
 	closed   bool
+
+	maxRequest, maxReply int
+
+	base   context.Context // ends on Close
+	cancel context.CancelFunc
 }
 
 // NewToken is a random token.
@@ -126,7 +151,8 @@ func Listen(paths ...string) (*Server, error) {
 			errs = append(errs, err)
 			continue
 		}
-		s := &Server{path: p, ln: ln, tokens: map[string]Caller{}, handlers: map[string]Handler{}}
+		s := &Server{path: p, ln: ln, tokens: map[string]Caller{}, handlers: map[string]Handler{}, opts: map[string]MethodOpts{}}
+		s.base, s.cancel = context.WithCancel(context.Background())
 		go s.accept()
 		return s, nil
 	}
@@ -140,6 +166,22 @@ func (s *Server) Path() string { return s.path }
 func (s *Server) Handle(method string, h Handler) {
 	s.mu.Lock()
 	s.handlers[method] = h
+	s.mu.Unlock()
+}
+
+// SetLimits bounds the request and reply lines in bytes (0: MaxLine,
+// MaxReplyLine).
+func (s *Server) SetLimits(maxRequest, maxReply int) {
+	s.mu.Lock()
+	s.maxRequest, s.maxReply = maxRequest, maxReply
+	s.mu.Unlock()
+}
+
+// HandleWith sets method's handler and its time limits.
+func (s *Server) HandleWith(method string, o MethodOpts, h Handler) {
+	s.mu.Lock()
+	s.handlers[method] = h
+	s.opts[method] = o
 	s.mu.Unlock()
 }
 
@@ -166,6 +208,7 @@ func (s *Server) Close() {
 	}
 	s.closed = true
 	s.mu.Unlock()
+	s.cancel()
 	_ = s.ln.Close()
 	_ = os.Remove(s.path)
 }
@@ -180,28 +223,64 @@ func (s *Server) accept() {
 	}
 }
 
-// serve answers the one request on c.
+// serve answers the one request on c. The handler's context ends when the
+// client closes c, the deadline passes, or the server closes.
 func (s *Server) serve(c net.Conn) {
 	defer c.Close()
+	s.mu.Lock()
+	maxReq, maxRep := s.maxRequest, s.maxReply
+	s.mu.Unlock()
+	if maxReq <= 0 {
+		maxReq = MaxLine
+	}
+	if maxRep <= 0 {
+		maxRep = MaxReplyLine
+	}
 	_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
 	r := bufio.NewReaderSize(c, 64<<10)
-	line, err := readLine(r)
+	line, err := readLine(r, maxReq, "request")
 	if err != nil {
-		writeReply(c, Reply{Error: &Error{Message: "bad request: " + err.Error()}})
+		writeReply(c, Reply{Error: &Error{Message: "bad request: " + err.Error()}}, maxRep)
 		return
 	}
 	_ = c.SetReadDeadline(time.Time{})
 	var req Request
 	if err := json.Unmarshal(line, &req); err != nil {
-		writeReply(c, Reply{Error: &Error{Message: "bad request: " + err.Error()}})
+		writeReply(c, Reply{Error: &Error{Message: "bad request: " + err.Error()}}, maxRep)
 		return
 	}
-	writeReply(c, s.Dispatch(context.Background(), req))
+	ctx, cancel := context.WithCancel(s.base)
+	defer cancel()
+	go func() { // the client sends nothing more: any read error is a disconnect
+		var b [512]byte
+		for {
+			if _, err := r.Read(b[:]); err != nil {
+				cancel()
+				return
+			}
+		}
+	}()
+	s.mu.Lock()
+	o := s.opts[req.Method]
+	s.mu.Unlock()
+	d := o.Default
+	if req.TimeoutMS > 0 {
+		d = time.Duration(req.TimeoutMS) * time.Millisecond
+	}
+	if o.Max > 0 && (d <= 0 || d > o.Max) {
+		d = o.Max
+	}
+	if d > 0 {
+		var tc context.CancelFunc
+		ctx, tc = context.WithTimeout(ctx, d)
+		defer tc()
+	}
+	writeReply(c, s.Dispatch(ctx, req), maxRep)
 }
 
 // Dispatch answers req: the token is checked, then the method's handler.
 func (s *Server) Dispatch(ctx context.Context, req Request) Reply {
-	rep := Reply{ID: req.ID}
+	rep := Reply{V: ProtocolVersion, ID: req.ID}
 	s.mu.Lock()
 	caller, ok := s.tokens[req.Token]
 	h := s.handlers[req.Method]
@@ -231,30 +310,44 @@ func (s *Server) Dispatch(ctx context.Context, req Request) Reply {
 	return rep
 }
 
-func readLine(r *bufio.Reader) ([]byte, error) {
+func readLine(r *bufio.Reader, max int, what string) ([]byte, error) {
 	var out []byte
 	for {
 		chunk, isPrefix, err := r.ReadLine()
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, chunk...)
-		if len(out) > MaxLine {
-			return nil, fmt.Errorf("request over %d bytes", MaxLine)
+		if len(out)+len(chunk) > max {
+			return nil, fmt.Errorf("%s over %d bytes", what, max)
 		}
+		out = append(out, chunk...)
 		if !isPrefix {
 			return out, nil
 		}
 	}
 }
 
-func writeReply(c net.Conn, rep Reply) {
+func writeReply(c net.Conn, rep Reply, max int) {
+	rep.V = ProtocolVersion
 	b, _ := json.Marshal(rep)
+	if len(b) > max {
+		b, _ = json.Marshal(Reply{V: ProtocolVersion, ID: rep.ID, Error: &Error{Message: fmt.Sprintf("reply over %d bytes (%d): return less, or a file path", max, len(b))}})
+	}
 	_, _ = c.Write(append(b, '\n'))
 }
 
 // Call sends req to the socket at path and returns the reply.
 func Call(ctx context.Context, path string, req Request) (Reply, error) {
+	return CallMax(ctx, path, req, 0)
+}
+
+// CallMax is Call with a bound on the reply line (0: MaxReplyLine). The
+// context's deadline also goes to the server as the handler's timeout when
+// req names none.
+func CallMax(ctx context.Context, path string, req Request, maxReply int) (Reply, error) {
+	if maxReply <= 0 {
+		maxReply = MaxReplyLine
+	}
 	var d net.Dialer
 	c, err := d.DialContext(ctx, "unix", path)
 	if err != nil {
@@ -263,7 +356,21 @@ func Call(ctx context.Context, path string, req Request) (Reply, error) {
 	defer c.Close()
 	if dl, ok := ctx.Deadline(); ok {
 		_ = c.SetDeadline(dl)
+		if req.TimeoutMS == 0 {
+			if ms := time.Until(dl).Milliseconds(); ms > 0 {
+				req.TimeoutMS = ms
+			}
+		}
 	}
+	done := make(chan struct{})
+	defer close(done)
+	go func() { // the caller gave up: close, so the server sees a disconnect
+		select {
+		case <-ctx.Done():
+			c.Close()
+		case <-done:
+		}
+	}()
 	b, err := json.Marshal(req)
 	if err != nil {
 		return Reply{}, err
@@ -271,7 +378,7 @@ func Call(ctx context.Context, path string, req Request) (Reply, error) {
 	if _, err := c.Write(append(b, '\n')); err != nil {
 		return Reply{}, err
 	}
-	line, err := readLine(bufio.NewReaderSize(c, 64<<10))
+	line, err := readLine(bufio.NewReaderSize(c, 64<<10), maxReply, "reply")
 	if err != nil {
 		return Reply{}, fmt.Errorf("control socket %s: no reply: %w", path, err)
 	}

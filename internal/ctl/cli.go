@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -83,6 +84,28 @@ type Verb struct {
 	// Stdin is the param stdin fills when it is not a terminal ("" none).
 	Stdin     string
 	StdinShow string
+	// Timeout is the client's wait (0: DefaultTimeout). DUN_CTL_TIMEOUT overrides.
+	Timeout time.Duration
+}
+
+// DefaultTimeout is a verb's wait when it names none.
+const DefaultTimeout = 2 * time.Minute
+
+// Wait is how long a call of v waits: DUN_CTL_TIMEOUT (a Go duration, or
+// seconds) over the verb's Timeout over DefaultTimeout.
+func (v Verb) Wait(getenv func(string) string) time.Duration {
+	if e := strings.TrimSpace(getenv("DUN_CTL_TIMEOUT")); e != "" {
+		if d, err := time.ParseDuration(e); err == nil && d > 0 {
+			return d
+		}
+		if n, err := strconv.ParseFloat(e, 64); err == nil && n > 0 {
+			return time.Duration(n * float64(time.Second))
+		}
+	}
+	if v.Timeout > 0 {
+		return v.Timeout
+	}
+	return DefaultTimeout
 }
 
 // stepArg is a step number as a positional argument.
@@ -358,7 +381,7 @@ func Run(args []string, getenv func(string) string, stdin io.Reader, stdinData b
 		return 1
 	}
 	raw, _ := json.Marshal(params)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), v.Wait(getenv))
 	defer cancel()
 	rep, err := Call(ctx, env.Sock, Request{ID: 1, Method: v.Method, Token: env.Token, Session: env.Session, Params: raw})
 	if err != nil {
