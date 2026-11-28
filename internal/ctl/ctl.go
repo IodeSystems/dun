@@ -302,10 +302,13 @@ func (s *Server) serve(c net.Conn) {
 	}
 	ctx, cancel := context.WithCancel(context.WithValue(s.base, connKey{}, c))
 	defer cancel()
-	go func() { // the client sends nothing more: any read error is a disconnect
+	go func() { // the client sends nothing more: a read error is a disconnect
 		var b [512]byte
 		for {
 			if _, err := r.Read(b[:]); err != nil {
+				if errors.Is(err, io.EOF) { // a half-close, or a close: wait for the close
+					waitHangup(ctx, c)
+				}
 				cancel()
 				return
 			}

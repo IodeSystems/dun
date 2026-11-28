@@ -1,11 +1,14 @@
 package ctl
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -339,5 +342,44 @@ func TestRequestOverLimit(t *testing.T) {
 	rep, err := Call(context.Background(), s.Path(), Request{Method: "echo", Token: tok, Params: p})
 	if err == nil && (rep.Error == nil || !strings.Contains(rep.Error.Message, "request over") || rep.Error.Code != CodeBadRequest) {
 		t.Fatalf("%+v", rep)
+	}
+}
+
+// A client that half-closes (shutdown SHUT_WR) after its request still
+// gets the reply: only a full close is a disconnect (Linux; elsewhere a
+// half-close is one, docs "Timeouts and cancellation").
+func TestHalfCloseIsNotDisconnect(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("half-close is a disconnect off Linux")
+	}
+	s, tok := testServer(t)
+	s.Handle("slow", func(ctx context.Context, _ Caller, _ json.RawMessage) (any, error) {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(700 * time.Millisecond):
+			return Text{Text: "done"}, nil
+		}
+	})
+	c, err := net.Dial("unix", s.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	b, _ := json.Marshal(Request{Method: "slow", Token: tok})
+	if _, err := c.Write(append(b, '\n')); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.(*net.UnixConn).CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	line, err := bufio.NewReader(c).ReadBytes('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rep Reply
+	if json.Unmarshal(line, &rep) != nil || rep.Error != nil || !strings.Contains(string(rep.Result), "done") {
+		t.Errorf("reply after a half-close: %s", line)
 	}
 }

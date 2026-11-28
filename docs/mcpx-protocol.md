@@ -456,6 +456,13 @@ sends the MCP server `notifications/cancelled` for the request in
 flight. No reply is written. A reply already written is not taken back:
 a tool that finished has had its effect.
 
+A half-close is not going away: a client may `shutdown(SHUT_WR)` after
+its request line and still read the reply. On Linux the server tells the
+two apart after the read's EOF (`POLLHUP` is a full close; it polls every
+100 ms, `internal/ctl/hangup_linux.go`). Elsewhere (macOS) any EOF is
+taken as a close and cancels the call: do not half-close there. dun's
+clients never half-close.
+
 ## What agentkit provides
 
 `mcpmgr`'s `MCPTool.OutputSchema` and `Annotations` (raw), `CallToolRaw`
