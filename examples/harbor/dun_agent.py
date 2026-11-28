@@ -40,6 +40,9 @@ from harbor.models.agent.context import AgentContext
 HERE = Path(__file__).resolve().parent
 BIN = Path(os.environ.get("DUN_HARBOR_BIN", HERE / "bin"))
 REMOTE = "/installed-agent/dun"
+# Lean mode's PATH dir: only a dunctl link to dun (docs/lean.md). dun's own
+# dir (dun, mcpshell) stays off the model's PATH; dun is run by absolute path.
+CTL_DIR = "/installed-agent/dunctl"
 HOME = "/installed-agent/dun-home"
 LOG = "/logs/agent/dun.jsonl"
 # dun's own cut. Harbor's per-task agent timeout is the one that decides; this only
@@ -68,6 +71,7 @@ class Dun(BaseInstalledAgent):
         await self.exec_as_root(
             environment,
             f"chmod 755 {REMOTE}/dun {REMOTE}/mcpshell && "
+            f"mkdir -p {CTL_DIR} && ln -sf {REMOTE}/dun {CTL_DIR}/dunctl && "
             f"echo {shlex.quote(json.dumps({'level': effort}))} > {HOME}/effort.json && "
             f"chmod -R a+rwX {HOME}",
         )
@@ -116,7 +120,7 @@ class Dun(BaseInstalledAgent):
         # DUN_HOST_TOOLS=exec moves exec into the shell's eval as Host.exec
         # (dun/hostfuncs.go); it needs mcpshell v0.17.0 or later in the bin dir.
         # DUN_LEAN=1 is lean mode (docs/lean.md): bash, read and write, the plan
-        # a file, dun plan|agent|ask through bash. DUN_WORKSPACE_RULES=0 leaves
+        # a file, dunctl plan|agent|bash|ask|recap through bash. DUN_WORKSPACE_RULES=0 leaves
         # the task dir's AGENTS.md/CLAUDE.md out of the prompt. DUN_PLAN_ADVANCE=0
         # turns lean's plan auto-advance off (the model starts every step).
         for var in ("DUN_PLAN_NUDGE_ROUNDS", "DUN_PLAN_NUDGE_FAILS", "DUN_PLAN_STALL_ROUNDS",
@@ -132,12 +136,18 @@ class Dun(BaseInstalledAgent):
                 raise RuntimeError(f"DUN_SHELL_COMMANDS: {BIN / name} missing: run make -C examples/harbor bin")
             env["DUN_SHELL_COMMANDS"] = f"{REMOTE}/{name}"
         event = json.dumps({"type": "user", "content": instruction})
+        # The image's own PATH (an ENV in its Dockerfile) stays: dun's dir goes in
+        # front. In lean mode only dunctl's dir does, and dun runs by absolute path.
+        # (DUN_LEAN as dun reads it: unset, 0, false, off or no is off.)
+        if env.get("DUN_LEAN", "").strip().lower() not in ("", "0", "false", "off", "no"):
+            path, dun = CTL_DIR, f"{REMOTE}/dun"
+        else:
+            path, dun = REMOTE, "dun"
         await self.exec_as_agent(
             environment,
             command=(
                 "mkdir -p /logs/agent; "
-                # The image's own PATH (an ENV in its Dockerfile) stays: dun goes in front.
-                f"export PATH={REMOTE}:$PATH; "
+                f"export PATH={path}:$PATH; "
                 # The container is the sandbox, and no one is there to /file add a
                 # path: open every top-level directory to dun's file tools, for
                 # writing, unindexed. Not / itself (dun refuses it), not the
@@ -147,7 +157,7 @@ class Dun(BaseInstalledAgent):
                 '''p="$p${p:+,}\\"$d\\":{\\"on\\":true,\\"mode\\":\\"write\\",\\"index\\":false}"; done; '''
                 f"printf '{{\"paths\":{{%s}}}}' \"$p\" > {HOME}/paths.json; "
                 f"printf '%s\\n' {shlex.quote(event)} | "
-                f'dun --engine --non-interactive --workspace "$PWD" --timeout {TIMEOUT} > {LOG} 2> /logs/agent/dun.stderr; '
+                f'{dun} --engine --non-interactive --workspace "$PWD" --timeout {TIMEOUT} > {LOG} 2> /logs/agent/dun.stderr; '
                 "echo dun exit $? >> /logs/agent/dun.stderr"
             ),
             env=env,
