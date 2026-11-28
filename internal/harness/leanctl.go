@@ -28,6 +28,10 @@ type leanState struct {
 	srv   *ctl.Server // the root's
 	token string
 	sock  string
+	// person is the root's person token (ctl.RolePerson) and the file it
+	// is in, for `dun mcp … --session` from the person's shell: never in
+	// an exec env, never under a container mount.
+	person, personFile string
 
 	mu sync.Mutex
 	// lastText is the plan file's text as dun last wrote or kept it
@@ -100,6 +104,15 @@ func (h *Harness) leanStart() error {
 	}
 	h.lean.sock = root.lean.srv.Path()
 	root.lean.srv.Allow(h.lean.token, ctl.Caller{Session: h.SessionID(), Role: role, Ref: h})
+	if h.parent == nil && h.cfg.SessionFile != "" {
+		tok := ctl.NewToken()
+		if p, err := ctl.WritePersonToken(h.SessionID(), DunHome(), tok); err != nil {
+			log.Printf("dun: lean: no person token (dun mcp … --session will not work): %v", err)
+		} else {
+			h.lean.person, h.lean.personFile = tok, p
+			root.lean.srv.Allow(tok, ctl.Caller{Session: h.SessionID(), Role: ctl.RolePerson, Ref: h})
+		}
+	}
 	if err := h.leanMCPLib(); err != nil { // dun_mcp and @iodesystems/dun-mcp (leanmcplib.go)
 		log.Printf("dun: lean: the mcpx runtimes not written: %v", err)
 	}
@@ -117,6 +130,10 @@ func (h *Harness) leanClose() {
 	}
 	root.lean.srv.Revoke(h.lean.token)
 	if h.parent == nil {
+		if h.lean.person != "" {
+			root.lean.srv.Revoke(h.lean.person)
+			_ = os.Remove(h.lean.personFile)
+		}
 		root.lean.srv.Close()
 	}
 }

@@ -262,6 +262,22 @@ func TestMCPCLI_Scopes(t *testing.T) {
 		return protocol.ScopeResult{Message: sp.Server + " done"}, nil
 	})
 	senv := map[string]string{"DUN_HOME": home, "DUN_CTL": srv.Path(), "DUN_SESSION_TOKEN": "tok", "DUN_SESSION": "s1"}
+	// No person token file: the model's DUN_SESSION_TOKEN is not sent.
+	if r := runCLI(t, senv, cwd, "add", "--session", "tmp", "https://example.com/mcp"); r.code != 1 || !strings.Contains(r.stderr, "no person token") || len(seen) != 0 {
+		t.Fatalf("add --session with no person token: %+v %v", r, seen)
+	}
+	srv.Allow("ptok", ctlpkg.Caller{Session: "s1", Role: ctlpkg.RolePerson})
+	if _, err := ctlpkg.WritePersonToken("s1", home, "ptok"); err != nil {
+		t.Fatal(err)
+	}
+	var tokens []string
+	srv.Handle(protocol.MethodScope, func(_ context.Context, c ctlpkg.Caller, p json.RawMessage) (any, error) {
+		var sp protocol.ScopeParams
+		_ = json.Unmarshal(p, &sp)
+		seen = append(seen, sp)
+		tokens = append(tokens, c.Role)
+		return protocol.ScopeResult{Message: sp.Server + " done"}, nil
+	})
 	if r := runCLI(t, senv, cwd, "add", "--session", "tmp", "https://example.com/mcp"); r.code != 0 || r.stdout != "tmp done\n" {
 		t.Fatalf("add --session: %+v", r)
 	}
@@ -269,6 +285,9 @@ func TestMCPCLI_Scopes(t *testing.T) {
 		t.Fatalf("disable --session: %+v", r)
 	}
 	var spec mcpserver.Spec
+	if len(tokens) != 2 || tokens[0] != ctlpkg.RolePerson {
+		t.Errorf("mcp.scope roles %v: want the person's token", tokens)
+	}
 	if len(seen) != 2 || seen[0].Op != "add" || json.Unmarshal(seen[0].Spec, &spec) != nil || spec.URL != "https://example.com/mcp" || seen[1].Op != "disable" || seen[1].Server != "fake" {
 		t.Errorf("mcp.scope calls %+v", seen)
 	}

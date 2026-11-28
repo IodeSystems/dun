@@ -617,7 +617,9 @@ func (c *mcpCLI) knownServer(id string) bool {
 }
 
 // sessionEdit sends e to a session: the one this command runs in, or
-// --session=<id>, whose socket takes this environment's token.
+// --session=<id>, with the session's person token
+// (ctl.PersonTokenPath: $DUN_HOME/run/<id>.person), never
+// DUN_SESSION_TOKEN.
 //
 // The session's half is mcp.scope (docs/mcpx-protocol.md), handled by
 // harness.MCPScope (registered in internal/harness/leanmcp.go).
@@ -630,7 +632,12 @@ func (c *mcpCLI) sessionEdit(ctx context.Context, e mcpEdit) error {
 		}
 		return exitWith(protocol.ExitNoSocket, errors.New(who+": --session edits go to the session; use --global or --project here"))
 	}
-	k := &mcpConn{kind: "session", sock: env.Sock, token: env.Token, session: env.Session}
+	// The person's token, not the model's: mcp.scope takes no other.
+	tok, err := ctlpkg.ReadPersonToken(env.Session, c.getenv("DUN_HOME"))
+	if err != nil {
+		return exitWith(protocol.ExitForCode(protocol.CodeNotAllowed), fmt.Errorf("session %s: no person token (%v): --session edits run from the person's shell on the host, not from the model's bash or a container", env.Session, err))
+	}
+	k := &mcpConn{kind: "session", sock: env.Sock, token: tok, session: env.Session}
 	p := protocol.ScopeParams{Op: e.Verb, Server: e.ID}
 	if e.Verb == "add" {
 		p.Spec, _ = json.Marshal(e.Spec)

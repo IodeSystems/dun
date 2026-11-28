@@ -80,8 +80,9 @@ one it knows prints the reply's message and exits 1.
 
 | Socket | Token | Role | May call |
 |---|---|---|---|
-| session | `DUN_SESSION_TOKEN` of the root harness | `parent` | every method, on its harness's servers |
-| session | `DUN_SESSION_TOKEN` of a sub-agent | `child` | every method, on its own harness's servers (`childOwn`: an agent-instance server is its own) |
+| session | `DUN_SESSION_TOKEN` of the root harness | `parent` | the four methods, on its harness's servers; not `mcp.scope` |
+| session | `DUN_SESSION_TOKEN` of a sub-agent | `child` | the four methods, on its own harness's servers (`childOwn`: an agent-instance server is its own); not `mcp.scope` |
+| session | the person token, in `$DUN_HOME/run/<session>.person` (0600) | `person` | every method, `mcp.scope` included |
 | dund mcp | `DUN_MCP_TOKEN`: a dund named API token (`dund token create mcp`) | `owner` | every method, on the person's servers |
 
 The dund socket also checks the peer's uid (`SO_PEERCRED`, as dund's main
@@ -98,9 +99,17 @@ sets `DUN_CTL`, which step 1 of the lookup takes first. A command inside a
 dun session (`DUN_SESSION_ID` set) with no `DUN_CTL` does not go on to the
 dund socket either: exit 4. A refused token or session is `not_allowed`.
 
+The person token is made by the root harness at start, written to
+`$DUN_HOME/run/<session>.person` (0600, dir 0700) and removed at close. It
+is never in an exec environment (host or container) and never under a
+container mount. `DUN_SESSION_TOKEN`, which bash has, cannot call
+`mcp.scope`: under `--docker` an `add` with a command would start that
+command on the host, outside the container.
+
 This is not a security boundary on the host: a model's command runs as
-the person's uid and can read the token file. Only Docker isolation is a
-boundary, and Docker never mounts dund's socket or `$DUN_HOME`.
+the person's uid and can read the token files. Only Docker isolation is a
+boundary, and Docker never mounts dund's socket or `$DUN_HOME` (an extra
+mount or a workspace that contains `$DUN_HOME/run` would undo that).
 
 Every method honors the caller's switches: a server or tool switched off
 for the caller is listed as off and refused on call (`tool_off`).
@@ -234,8 +243,13 @@ Result: `{message, path?}`: what was done, and the sidecar written.
 
 A server added at session scope is kept in the sidecar's entry
 (`SessionServer.Def`), over any file's definition of that id; remove at
-session scope drops the entry. A sub-agent's token is `not_allowed` (it
-shares its parent's servers). The dund socket has no session: it answers
+session scope drops the entry. Only the person token may call it
+(Roles): the parent's and a sub-agent's `DUN_SESSION_TOKEN` are
+`not_allowed`. On Linux a request from a peer in another mount namespace
+than dun (a container, which reaches the socket by its bind mount) is
+`not_allowed` with any token. The client (`dun mcp … --session`) reads the
+person token file and never sends `DUN_SESSION_TOKEN`; with no file it
+exits 1. The dund socket has no session: it answers
 `bad_request` (unknown method). The handler is `harness.MCPScope`.
 
 ## Errors

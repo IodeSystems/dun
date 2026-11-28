@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -86,6 +87,10 @@ const (
 	RoleParent = "parent" // a session's main agent: plan and agent operations
 	RoleChild  = "child"  // a sub-agent: ask and its own report
 	RoleOwner  = "owner"  // the person, on dund's mcp socket (DUN_MCP_TOKEN)
+	// RolePerson is the person on a session's socket: the token in
+	// PersonTokenPath, which no exec env and no container mount carries.
+	// Only it may change the session's servers (mcp.scope).
+	RolePerson = "person"
 )
 
 // Caller is who a token names.
@@ -295,7 +300,7 @@ func (s *Server) serve(c net.Conn) {
 		writeReply(c, Reply{Error: &Error{Message: "bad request: " + err.Error(), Code: CodeBadRequest}}, maxRep)
 		return
 	}
-	ctx, cancel := context.WithCancel(s.base)
+	ctx, cancel := context.WithCancel(context.WithValue(s.base, connKey{}, c))
 	defer cancel()
 	go func() { // the client sends nothing more: any read error is a disconnect
 		var b [512]byte
@@ -322,6 +327,15 @@ func (s *Server) serve(c net.Conn) {
 		defer tc()
 	}
 	writeReply(c, s.Dispatch(ctx, req), maxRep)
+}
+
+type connKey struct{}
+
+// PeerConn is the connection a handler's request came on (nil for a
+// Dispatch with no connection).
+func PeerConn(ctx context.Context) net.Conn {
+	c, _ := ctx.Value(connKey{}).(net.Conn)
+	return c
 }
 
 // Dispatch answers req: the token is checked, then the method's handler.
@@ -472,6 +486,72 @@ func FromEnv(flagSession string, getenv func(string) string) Env {
 		}
 	}
 	return e
+}
+
+// PersonTokenPath is the file with session's person token (RolePerson):
+// $DUN_HOME/run/<session>.person, mode 0600 (dunHome "" is ~/.dun). A
+// child's session names its root's.
+func PersonTokenPath(session, dunHome string) string {
+	if dunHome == "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			dunHome = filepath.Join(home, ".dun")
+		}
+	}
+	if i := strings.Index(session, ".sub"); i > 0 {
+		session = session[:i]
+	}
+	if dunHome == "" || session == "" {
+		return ""
+	}
+	return filepath.Join(dunHome, "run", session+".person")
+}
+
+// ReadPersonToken is session's person token, from PersonTokenPath. The
+// file must be a regular file of this uid, not readable by others.
+func ReadPersonToken(session, dunHome string) (string, error) {
+	p := PersonTokenPath(session, dunHome)
+	if p == "" {
+		return "", errors.New("no session")
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !st.Mode().IsRegular() || st.Mode().Perm()&0o077 != 0 || !OwnedByMe(st) {
+		return "", fmt.Errorf("%s: not a 0600 file of this user", p)
+	}
+	b, err := io.ReadAll(io.LimitReader(f, 256))
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(b)), nil
+}
+
+// WritePersonToken writes tok to session's PersonTokenPath, 0600, its dir
+// 0700; it returns the path.
+func WritePersonToken(session, dunHome, tok string) (string, error) {
+	p := PersonTokenPath(session, dunHome)
+	if p == "" {
+		return "", errors.New("no session")
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return "", err
+	}
+	_ = os.Remove(p) // a stale one, or a link: never written through
+	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return "", err
+	}
+	_, err = f.WriteString(tok + "\n")
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return p, err
 }
 
 // SockPaths are where session's socket is, in order: in its isolation tmp,

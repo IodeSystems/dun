@@ -43,9 +43,12 @@ the other verbs exit 4.
 
 Precedence: session over project over global. A server defined at a
 higher scope replaces the lower definition of the same id; an on/off
-switch at a higher scope overrides the lower one. `--session` works only
-from a command inside that session (or with `=<id>` when your token reaches
-it); a shell with no session gets exit 4. Global and project edits are
+switch at a higher scope overrides the lower one. `--session` edits are
+yours, not the model's: run them from your own shell on the host, inside
+that session (`DUN_SESSION` set) or with `--session=<id>`. The command
+reads the session's person token from `$DUN_HOME/run/<id>.person`; the
+model's token is refused. A shell with no session socket gets exit 4; no
+person token file (a container, another `$DUN_HOME`), exit 1. Global and project edits are
 files: running sessions follow them at their next turn.
 
 `add` flags: `--env K=V`, `--header 'K: V'`, `--bearer T`, `--timeout S`,
@@ -169,14 +172,17 @@ error (they are redacted).
 - A session's commands never fall through to dund's socket. If `$DUN_CTL`
   does not answer, exit 4. Host commands run by the model have
   `DUN_MCP_TOKEN` blanked.
-- A sub-agent reaches only its own harness's servers and cannot edit
-  session scope.
+- Only you edit session scope. `mcp.scope` takes only the person token
+  (`$DUN_HOME/run/<session>.person`, 0600), which no exec env carries and
+  no container mounts; bash's `DUN_SESSION_TOKEN` (the model's, a
+  sub-agent's) gets `not_allowed`. On Linux a request from a container is
+  refused with any token.
 - Switches bind: an off server or tool is listed as off and refused
   (`tool_off`).
 - On the host this is not a boundary. A model's command runs as your uid and
-  can read the token file. Docker is the boundary: `--docker` mounts
+  can read the token files. Docker is the boundary: `--docker` mounts
   neither dund's socket nor `$DUN_HOME`, only the session socket and the
-  read-only lib dir.
+  read-only lib dir. Do not add a mount that covers `$DUN_HOME`.
 
 ## Lean mode
 
@@ -219,4 +225,5 @@ error (they are redacted).
   CJS `require` uses `NODE_PATH`.
 - Bun: the hook is untested. Import by `$DUN_MCP_JS`.
 - Args over 1 MiB do not fit a request: put them in a file the tool reads.
-- `--session` edits need a session socket; there is none in a bare shell.
+- `--session` edits need a session socket and its person token file; a
+  bare shell has no socket, a container has no token file.

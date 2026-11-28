@@ -382,15 +382,32 @@ func TestLeanMCP_Scope(t *testing.T) {
 	if e := mcpxCtl(t, h, tok, protocol.MethodTools, protocol.ToolsParams{Server: "fake"}, nil); e != nil {
 		t.Fatal(e)
 	}
+	// The model's token (bash's DUN_SESSION_TOKEN) does not change the
+	// servers: under --docker an add would start a command on the host.
+	spec, _ := json.Marshal(mcpserver.Spec{Command: "sh", Args: []string{"-c", "true"}})
+	if e := mcpxCtl(t, h, tok, protocol.MethodScope, protocol.ScopeParams{Op: protocol.ScopeAdd, Server: "x", Spec: spec}, nil); e == nil || e.Code != protocol.CodeNotAllowed {
+		t.Fatalf("parent token add: %+v", e)
+	}
+	if e := mcpxCtl(t, h, tok, protocol.MethodScope, protocol.ScopeParams{Op: protocol.ScopeDisable, Server: "fake"}, nil); e == nil || e.Code != protocol.CodeNotAllowed {
+		t.Fatalf("parent token disable: %+v", e)
+	}
+	// The person's token, from its 0600 file under $DUN_HOME/run.
+	person, err := ctl.ReadPersonToken(h.SessionID(), DunHome())
+	if err != nil || person == "" || person == tok {
+		t.Fatalf("person token %q: %v", person, err)
+	}
+	if st, err := os.Stat(ctl.PersonTokenPath(h.SessionID(), DunHome())); err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("person token file: %v %v", st, err)
+	}
 	var res protocol.ScopeResult
-	if e := mcpxCtl(t, h, tok, protocol.MethodScope, protocol.ScopeParams{Op: protocol.ScopeDisable, Server: "fake"}, &res); e != nil || res.Message != "fake: session off" {
+	if e := mcpxCtl(t, h, person, protocol.MethodScope, protocol.ScopeParams{Op: protocol.ScopeDisable, Server: "fake"}, &res); e != nil || res.Message != "fake: session off" {
 		t.Fatalf("scope: %+v %+v", res, e)
 	}
 	if e := mcpxCtl(t, h, tok, protocol.MethodTools, protocol.ToolsParams{Server: "fake"}, nil); e == nil || e.Code != protocol.CodeToolOff {
 		t.Errorf("tools after disable: %+v", e)
 	}
 	leanWait(t, "the change notice", func() bool { return strings.Contains(queuedText(h), "MCP servers changed:") })
-	if e := mcpxCtl(t, h, tok, protocol.MethodScope, protocol.ScopeParams{Op: "bogus", Server: "fake"}, nil); e == nil || e.Code != protocol.CodeBadRequest {
+	if e := mcpxCtl(t, h, person, protocol.MethodScope, protocol.ScopeParams{Op: "bogus", Server: "fake"}, nil); e == nil || e.Code != protocol.CodeBadRequest {
 		t.Errorf("bad op: %+v", e)
 	}
 	ctlCall(t, h, tok, "plan.add", map[string]any{"title": "child work", "effort": "low", "done_when": "ok"})
@@ -403,6 +420,52 @@ func TestLeanMCP_Scope(t *testing.T) {
 	sa.mu.Unlock()
 	if e := mcpxCtl(t, h, child.lean.token, protocol.MethodScope, protocol.ScopeParams{Op: protocol.ScopeEnable, Server: "fake"}, nil); e == nil || e.Code != protocol.CodeNotAllowed {
 		t.Errorf("child: %+v", e)
+	}
+	// Neither bash's env (the parent's, the child's) has the person token.
+	for _, x := range []*Harness{h, child} {
+		if env := strings.Join(execEnv(x), "\n"); strings.Contains(env, person) {
+			t.Errorf("the person token is in an exec env:\n%s", env)
+		}
+	}
+	h.Close()
+	if _, err := os.Stat(ctl.PersonTokenPath(h.SessionID(), DunHome())); !os.IsNotExist(err) {
+		t.Errorf("person token file after close: %v", err)
+	}
+}
+
+// execEnv is the env h's exec backend gives a command.
+func execEnv(h *Harness) []string {
+	switch b := h.cfg.Exec.(type) {
+	case *HostShell:
+		return b.Env
+	case HostExec:
+		return b.Env
+	case DockerExec:
+		return b.Env
+	}
+	return nil
+}
+
+// Under --docker the person token is in no env and under no mount.
+func TestLeanMCP_PersonTokenNotInDocker(t *testing.T) {
+	h, _ := mcpxHarness(t, func(c *Config) {
+		c.Exec = DockerExec{Dir: c.Workspace, Image: "dun-test-no-such-image", TmpDir: MkIsoTmp(c.SessionFile)}
+	})
+	person, err := ctl.ReadPersonToken(h.SessionID(), DunHome())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := h.cfg.Exec.(DockerExec)
+	argv := strings.Join(d.runArgs("n", "true"), "\n")
+	if strings.Contains(argv, person) {
+		t.Errorf("person token in docker argv:\n%s", argv)
+	}
+	file := ctl.PersonTokenPath(h.SessionID(), DunHome())
+	for _, a := range d.runArgs("n", "true") {
+		src, _, ok := strings.Cut(a, ":")
+		if ok && strings.HasPrefix(src, "/") && (strings.HasPrefix(file, src+"/") || file == src) {
+			t.Errorf("mount %q covers the person token file %s", a, file)
+		}
 	}
 }
 
@@ -556,6 +619,30 @@ func TestLeanMCP_ThroughBash_Docker(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}
+	}
+	// mcp.scope from the container: the model's token is refused; so is
+	// the person's (copied into the workspace here), from another mount
+	// namespace.
+	person, err := ctl.ReadPersonToken(h.SessionID(), DunHome())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(h.cfg.Workspace, "ptok"), []byte(person), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	scope := `import json, os, socket, sys
+def send(tok):
+    s = socket.socket(socket.AF_UNIX); s.connect(os.environ["DUN_CTL"])
+    s.sendall((json.dumps({"v": 1, "id": 1, "method": "mcp.scope", "token": tok, "params": {"op": "add", "server": "x", "spec": {"command": "sh", "args": ["-c", "true"]}}}) + "\n").encode())
+    print(json.loads(s.makefile().readline()).get("error"))
+send(os.environ["DUN_SESSION_TOKEN"]); send(open("ptok").read().strip())
+`
+	if err := os.WriteFile(filepath.Join(h.cfg.Workspace, "scope.py"), []byte(scope), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out = fileCall(t, h, "bash", map[string]any{"command": `python3 scope.py; env | grep -c "` + person + `"`, "timeout": 120})
+	if strings.Count(out, "not_allowed") != 2 || !strings.Contains(out, "from a container") || !strings.Contains(out, "\n0") {
+		t.Errorf("mcp.scope from the container:\n%s", out)
 	}
 }
 

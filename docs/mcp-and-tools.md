@@ -589,7 +589,8 @@ stdio server below: `claude mcp add dun -- dun mcp` keeps working.
 - `add <id> [flags] <url | command [args…]>`, `remove|enable|disable <id>`,
   each at `--global` (default), `--project` or `--session[=<id>]`. Global
   and project are files (`mcpserver.PutServerAt`, `SetOnAt`, `RemoveAt`);
-  a session's edit goes to the session (`mcp.scope`). `/mcp add|remove|
+  a session's edit goes to the session (`mcp.scope`, with the person
+  token in `$DUN_HOME/run/<session>.person`, never the model's). `/mcp add|remove|
   enable|disable` read the same words (`mcpedit.go`): `/mcp add <id>
   --project <command …>` works from arguments, `/mcp add` alone (or with
   a preset) is the form. A token typed as an argument is in the input

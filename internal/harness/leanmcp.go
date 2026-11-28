@@ -67,12 +67,34 @@ func (h *Harness) leanMCPHandlers(srv *ctl.Server) {
 	}
 	reg(protocol.MethodScope, ctl.MethodOpts{Default: 60 * time.Second, Max: 5 * time.Minute},
 		func(ctx context.Context, c ctl.Caller, ch *Harness, raw json.RawMessage) (any, error) {
+			if err := scopeAllowed(ctx, c); err != nil {
+				return nil, err
+			}
 			var p protocol.ScopeParams
 			if err := mcpxParams(raw, &p); err != nil {
 				return nil, err
 			}
-			return ch.MCPScope(ctx, c.Role == ctl.RoleChild, p)
+			return ch.MCPScope(ctx, false, p)
 		})
+}
+
+// scopeAllowed is mcp.scope's check: the person's token only (the file
+// ctl.PersonTokenPath names), never a model's (the parent's or a child's
+// DUN_SESSION_TOKEN: bash has it, and under --docker a scope edit would
+// start a command on the host), and never from a peer in another mount
+// namespace (a container: the socket is mounted into it).
+func scopeAllowed(ctx context.Context, c ctl.Caller) error {
+	if c.Role != ctl.RolePerson {
+		msg := "not allowed: the model's token does not change the session's servers; the person runs dun mcp add|remove|enable|disable --session from their shell"
+		if c.Role == ctl.RoleChild {
+			msg = "not allowed: a sub-agent does not change its session's servers"
+		}
+		return mcpxErr(protocol.CodeNotAllowed, msg, nil)
+	}
+	if conn := ctl.PeerConn(ctx); conn != nil && peerInOtherMountNS(conn) {
+		return mcpxErr(protocol.CodeNotAllowed, "not allowed: mcp.scope from a container", nil)
+	}
+	return nil
 }
 
 // mcpxParams reads params; malformed ones are bad_request.
