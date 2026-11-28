@@ -141,13 +141,18 @@ type ResultStep struct {
 	Report  string     `json:"report,omitempty"`
 	Check   *stepCheck `json:"check,omitempty"`
 	// Tokens are its runs' and the parent's while it was the parent's.
-	Tokens        StepTokens `json:"tokens"`
-	Rounds        int        `json:"rounds"`
-	Reopens       int        `json:"reopens"`
-	ReopenReasons []string   `json:"reopen_reasons,omitempty"`
-	FilesChanged  []string   `json:"files_changed,omitempty"`
-	Deviations    []string   `json:"deviations,omitempty"`
-	Runs          []stepRun  `json:"runs,omitempty"`
+	Tokens StepTokens `json:"tokens"`
+	Rounds int        `json:"rounds"`
+	// SincePrev: when the main session closed the step, what it spent since
+	// the previous close (or the import); counts work done before the step
+	// was started. Tokens and Rounds stay the while-doing figures.
+	SincePrev       *StepTokens `json:"since_prev,omitempty"`
+	SincePrevRounds int         `json:"since_prev_rounds,omitempty"`
+	Reopens         int         `json:"reopens"`
+	ReopenReasons   []string    `json:"reopen_reasons,omitempty"`
+	FilesChanged    []string    `json:"files_changed,omitempty"`
+	Deviations      []string    `json:"deviations,omitempty"`
+	Runs            []stepRun   `json:"runs,omitempty"`
 }
 
 // ResultTotals sums the steps, and the session's tokens: the parent's
@@ -212,6 +217,13 @@ func (h *Harness) LeanPlanResult(reason string) PlanResult {
 			rs.Tokens, rs.Rounds = s.main, s.mainRounds
 			if s.mainRounds > 0 {
 				rs.By = "main"
+			}
+			if s.closedMain {
+				sp := s.sincePrev
+				rs.SincePrev, rs.SincePrevRounds = &sp, s.sincePrevRounds
+				if rs.By == "" {
+					rs.By = "main"
+				}
 			}
 			for _, run := range s.runs {
 				rs.By = "sub-agent"

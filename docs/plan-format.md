@@ -177,7 +177,9 @@ else `<session>.plan/plan.result.json` in `$DUN_HOME`.
     "report": "/…/<session>.plan/1.report.md",
     "check": {"command": "go test ./x", "exit": 0, "output": "<tail>", "ok": true, "problems": [], "at": "…"},
     "tokens": {"in": 1200, "cached": 30000, "out": 900},
-    "rounds": 7, "reopens": 1, "reopen_reasons": ["…"],
+    "rounds": 7,
+    "since_prev": {"in": 800, "cached": 9000, "out": 400}, "since_prev_rounds": 3,
+    "reopens": 1, "reopen_reasons": ["…"],
     "files_changed": ["cmd/x.go"], "deviations": ["…"],
     "runs": [{"child": 1, "attempt": 1, "context": "step+notes", "isolation": "shared",
               "tokens": {…}, "rounds": 4, "reads": 6, "rereads": 1,
@@ -195,6 +197,13 @@ else `<session>.plan/plan.result.json` in `$DUN_HOME`.
   `cached` those served from its cache, `out` those generated; a run's are
   its sub-agent's whole life. A step's include the main session's while the
   step was its own. `main_tokens` is the main session's whole run.
+- `by` is `main` for a step the main session worked or closed itself, even
+  one closed straight from todo.
+- `since_prev` (with `since_prev_rounds`) is set when the main session closed
+  the step: the main session's tokens and rounds since the previous close,
+  or since the import. A step closed from todo has `tokens` and `rounds` 0
+  (it was never doing); `since_prev` holds the work done before the close.
+  `tokens` and `rounds` count only while the step was doing.
 - `check` is the last check of done when's command: a conductor join's, or the
   run when the main session closed the step (`dunctl plan close`); absent when
   done when names no command. A run's `check_exit` and `check_ok` are its

@@ -181,6 +181,11 @@ type stepStat struct {
 	// main is the parent's own tokens and rounds while the step was its.
 	main       StepTokens
 	mainRounds int
+	// closedMain: the main session closed it (dunctl plan close). sincePrev
+	// is the root's tokens and rounds since the previous close, or the import.
+	closedMain      bool
+	sincePrev       StepTokens
+	sincePrevRounds int
 	// pending is a reopen waiting for its dispatch.
 	pending *stepDispatch
 }
@@ -314,12 +319,27 @@ func (h *Harness) leanNoteRound(u agent.TokenUsage) {
 	d := tokensOf(u)
 	last := tokensOf(h.lean.rootUsage)
 	h.lean.rootUsage = u
+	h.lean.rootRounds++
 	if h.lean.mine == "" {
 		return
 	}
 	s := h.leanStat(h.lean.mine)
 	s.main = s.main.add(StepTokens{In: d.In - last.In, Cached: d.Cached - last.Cached, Out: d.Out - last.Out})
 	s.mainRounds++
+}
+
+// leanMarkClosed records that the main session closed step id: its since_prev
+// is what the root spent since the previous close (or the import), and the
+// mark moves on.
+func (h *Harness) leanMarkClosed(id string) {
+	h.lean.mu.Lock()
+	defer h.lean.mu.Unlock()
+	now := tokensOf(h.lean.rootUsage)
+	s := h.leanStat(id)
+	s.closedMain = true
+	s.sincePrev = StepTokens{In: now.In - h.lean.closeMark.In, Cached: now.Cached - h.lean.closeMark.Cached, Out: now.Out - h.lean.closeMark.Out}
+	s.sincePrevRounds = h.lean.rootRounds - h.lean.closeRounds
+	h.lean.closeMark, h.lean.closeRounds = now, h.lean.rootRounds
 }
 
 // withLeanTrack counts a child's reads and writes (leanTrack).
