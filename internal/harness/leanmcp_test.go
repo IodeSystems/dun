@@ -2,9 +2,11 @@ package harness
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -377,6 +380,9 @@ func TestLeanMCP_RedactEchoedAuth(t *testing.T) {
 	}))
 	defer echo.Close()
 	t.Setenv("M1_TOK", "expandedsecret-123")
+	var logBuf syncBuf
+	log.SetOutput(&logBuf)
+	defer log.SetOutput(os.Stderr)
 	h, _ := mcpxHarness(t, func(c *Config) {
 		c.Servers = append(c.Servers,
 			mcpserver.Server{ID: "hdr", URL: echo.URL, Autostart: true, Headers: map[string]string{"Authorization": "Bearer $M1_TOK"}},
@@ -398,6 +404,28 @@ func TestLeanMCP_RedactEchoedAuth(t *testing.T) {
 	if q := queuedText(h); strings.Contains(q, "secret-") {
 		t.Errorf("notices: %s", q)
 	}
+	// The log (the start error's line) too.
+	if l := logBuf.String(); strings.Contains(l, "secret-") || !strings.Contains(l, "did not start") {
+		t.Errorf("log:\n%s", l)
+	}
+}
+
+// syncBuf is a bytes.Buffer safe for the log's goroutines.
+type syncBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuf) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuf) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
 }
 
 // A start error that echoes the server's arguments keeps none of their

@@ -992,7 +992,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 			err := h.startServer(ctx, s)
 			var miss *mcpserver.MissingError
 			if err != nil && !errors.As(err, &miss) { // not installed: the UI says it, once
-				log.Printf("dun: %s did not start: %v", s.ID, err)
+				log.Printf("dun: %s did not start: %s", s.ID, mcpserver.Redact(s, err.Error()))
 			}
 			if cfg.OnServerStarted != nil && ownsMgr { // the session's servers, not a child's
 				cfg.OnServerStarted(s.ID, err)

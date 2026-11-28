@@ -48,6 +48,12 @@ type ShareSpec struct {
 	Timeout  int               `json:"timeout,omitempty"`
 }
 
+// redactable is s as an mcpserver.Server, for Redact: its secrets' fields.
+func (s ShareSpec) redactable() mcpserver.Server {
+	return mcpserver.Server{ID: s.ID, Command: s.Command, Args: s.Args, Env: s.Env, URL: s.URL,
+		Headers: s.Headers, OAuth: s.OAuth, TokenCmd: s.TokenCmd}
+}
+
 // ShareRequest is an engine's ask for an endpoint: the spec, its instance,
 // and for InstanceAgent the sub-agent's path in its session ("2", "2.1").
 type ShareRequest struct {
@@ -343,7 +349,7 @@ func (g *Gateway) start(up *gwUpstream) {
 		if g.ups[up.key] == up {
 			delete(g.ups, up.key)
 		}
-		log.Printf("dund: gateway: %s did not start: %v", s.ID, err)
+		log.Printf("dund: gateway: %s did not start: %s", s.ID, mcpserver.Redact(s.redactable(), err.Error()))
 	} else if g.clientsOf(up.key) == 0 {
 		g.graceStop(up) // every asker gave up while it started
 	}
@@ -351,6 +357,17 @@ func (g *Gateway) start(up *gwUpstream) {
 }
 
 // clientsOf counts key's clients. Caller holds mu.
+// redact is err's text with the secrets of key's upstream taken out.
+func (g *Gateway) redact(key string, err error) string {
+	g.mu.Lock()
+	up := g.ups[key]
+	g.mu.Unlock()
+	if up == nil {
+		return mcpserver.Redact(mcpserver.Server{ID: key}, err.Error())
+	}
+	return mcpserver.Redact(up.spec.redactable(), err.Error())
+}
+
 func (g *Gateway) clientsOf(key string) int {
 	n := 0
 	for _, c := range g.clients {
@@ -590,7 +607,7 @@ func (g *Gateway) notify(n mcpmgr.Notification) {
 	g.listChanged.kick(n.ServerID, func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		if _, err := g.mgr.RefreshTools(ctx, n.ServerID); err != nil {
-			log.Printf("dun: gateway: %s: tools/list_changed: listing again: %v", n.ServerID, err)
+			log.Printf("dun: gateway: %s: tools/list_changed: listing again: %s", n.ServerID, g.redact(n.ServerID, err))
 		}
 		cancel()
 		fan()
