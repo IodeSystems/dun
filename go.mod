@@ -97,3 +97,5 @@ require (
 	modernc.org/memory v1.12.1 // indirect
 	modernc.org/sqlite v1.63.0 // indirect
 )
+
+replace github.com/iodesystems/agentkit => /home/nthalk/local/src/iodesystems/agentkit
