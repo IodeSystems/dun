@@ -9,7 +9,8 @@
 //	dund rag         search and fill the retrieval indexes (docs/rag.md)
 //	dund enable|disable web|tui   the HTTP listener and /tui, at runtime (web.go)
 //
-// Paths: $DUN_HOME (default ~/.dun) holds dund.sock (0600), dund.pid, the
+// Paths: $DUN_HOME (default ~/.dun) holds dund.sock (0600), mcp.sock (0600:
+// MCP tools for a shell, docs/mcpx-protocol.md), dund.pid, the
 // registry in dund/, the retrieval indexes in dund/rag/ and, when a client started the service, dund.log.
 package dundcli
 
@@ -71,6 +72,15 @@ func maxSocketPath() int {
 // name derived from home in $XDG_RUNTIME_DIR (per user, 0700), else the temp
 // dir.
 func Socket(home string) string { return SocketFile(home, "dund") }
+
+// MCPSocket is dund's mcp socket (docs/mcpx-protocol.md): $DUN_MCP_SOCK,
+// else SocketFile(home, "mcp").
+func MCPSocket(home string) string {
+	if p := os.Getenv("DUN_MCP_SOCK"); p != "" {
+		return p
+	}
+	return SocketFile(home, "mcp")
+}
 
 // SocketFile is Socket for any of DUN_HOME's sockets: <home>/<name>.sock, or
 // <name>-<hash of home>.sock in the runtime dir when that is too long.
@@ -320,6 +330,12 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string, o dundapi.Optio
 		fmt.Fprintln(os.Stderr, "dund: no local token yet — HTTP clients are refused until `dun dund token`")
 	}
 	srv.SetWeb(web.set)
+	// The mcp socket (dund/mcpsock.go): MCP tools for a shell with no
+	// session. One that does not open costs only itself.
+	mcpSock, merr := svc.ServeMCP(MCPSocket(l.home), l.home)
+	if merr != nil {
+		fmt.Fprintf(os.Stderr, "dund: mcp socket: %v\n", merr)
+	}
 	go func() { errc <- srv.Serve(ln) }()
 	go watchSelf(ctx, svc, self)
 	fmt.Fprintf(os.Stderr, "dund: serving %s (engines: %s)\n", sock, bin)
@@ -367,6 +383,9 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string, o dundapi.Optio
 	web.stop()
 	ln.Close()
 	os.Remove(sock)
+	if mcpSock != nil {
+		mcpSock.Close()
+	}
 	// Before the re-exec too: a job cut off here goes back on the queue for
 	// the next dund, rather than showing as an error.
 	rag.Close(ragd.DrainGrace)

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -81,5 +83,30 @@ func TestErrorCodes(t *testing.T) {
 	var d protocol.LoginData
 	if json.Unmarshal(rep.Error.Data, &d) != nil || d.Login != "dun mcp login jira" || rep.Error.Message != "jira needs a login" {
 		t.Errorf("%+v", rep.Error)
+	}
+}
+
+// SetAuth names tokens Allow did not, each request; SetPeerCheck refuses a
+// connection before its request.
+func TestAuthAndPeerCheck(t *testing.T) {
+	s, tok := testServer(t)
+	live := true
+	s.SetAuth(func(tk string) (Caller, bool) { return Caller{Role: RoleOwner}, tk == "named" && live })
+	ctx := context.Background()
+	rep, err := Call(ctx, s.Path(), Request{Method: "echo", Token: "named"})
+	if err != nil || rep.Error != nil || !strings.HasPrefix(string(rep.Result), `{"text":"owner`) {
+		t.Fatalf("%v %+v %s", err, rep.Error, rep.Result)
+	}
+	live = false
+	if rep, _ := Call(ctx, s.Path(), Request{Method: "echo", Token: "named"}); rep.Error == nil || rep.Error.Code != CodeNotAllowed {
+		t.Errorf("revoked: %+v", rep.Error)
+	}
+	if rep, _ := Call(ctx, s.Path(), Request{Method: "echo", Token: tok}); rep.Error != nil {
+		t.Errorf("allowed token: %+v", rep.Error)
+	}
+	s.SetPeerCheck(func(net.Conn) error { return errors.New("peer 1001 is not dund's user") })
+	rep, err = Call(ctx, s.Path(), Request{Method: "echo", Token: tok})
+	if err != nil || rep.Error == nil || rep.Error.Code != CodeNotAllowed || !strings.Contains(rep.Error.Message, "1001") {
+		t.Errorf("peer: %v %+v", err, rep.Error)
 	}
 }

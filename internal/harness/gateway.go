@@ -470,6 +470,55 @@ func (g *Gateway) Running(key string) bool {
 	return up != nil && !up.failed() && g.mgr.ServerStarted(key)
 }
 
+// Tools is key's upstream's tools, as its manager holds them (none when
+// it does not run).
+func (g *Gateway) Tools(key string) []mcpmgr.MCPTool {
+	var out []mcpmgr.MCPTool
+	for _, t := range g.mgr.GetTools() {
+		if t.ServerID == key {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// CallRaw calls a tool on key's upstream for a client holding a grant of
+// it (dund's mcp socket, internal/dund/mcpsock.go): the result as the
+// server sent it. An upstream whose transport closed is dropped, as a
+// forwarded call drops it.
+func (g *Gateway) CallRaw(ctx context.Context, key, tool string, args map[string]any) (*mcpmgr.CallToolResult, error) {
+	g.mu.Lock()
+	up := g.ups[key]
+	g.mu.Unlock()
+	if up == nil || up.failed() {
+		return nil, errors.New(errNoSuchServer)
+	}
+	res, err := g.mgr.CallToolRaw(ctx, key, tool, args)
+	if err != nil {
+		if msg := err.Error(); strings.Contains(msg, "transport closed") || strings.Contains(msg, "ended the session") {
+			g.drop(up)
+		}
+		return nil, err
+	}
+	return res, nil
+}
+
+// Starting reports whether key's upstream is starting now.
+func (g *Gateway) Starting(key string) bool {
+	g.mu.Lock()
+	up := g.ups[key]
+	g.mu.Unlock()
+	if up == nil {
+		return false
+	}
+	select {
+	case <-up.ready:
+		return false
+	default:
+		return true
+	}
+}
+
 // Close stops every upstream and the listener.
 func (g *Gateway) Close() {
 	g.mu.Lock()
@@ -634,21 +683,25 @@ func (g *Gateway) answer(ctx context.Context, up *gwUpstream, method string, raw
 		tools := []map[string]any{}
 		for _, t := range g.mgr.GetTools() {
 			if t.ServerID == up.key {
-				tools = append(tools, map[string]any{"name": t.Name, "description": t.Description, "inputSchema": t.InputSchema})
+				e := map[string]any{"name": t.Name, "description": t.Description, "inputSchema": t.InputSchema}
+				if len(t.OutputSchema) > 0 {
+					e["outputSchema"] = t.OutputSchema
+				}
+				if len(t.Annotations) > 0 {
+					e["annotations"] = t.Annotations
+				}
+				tools = append(tools, e)
 			}
 		}
 		return map[string]any{"tools": tools}, nil
 	case "tools/call":
-		text, err := g.mgr.CallTool(ctx, up.key, p.Name, p.Arguments)
+		// As the server sent it: images, structuredContent and isError
+		// reach the engine (and a lean session's mcp.call) unrendered.
+		res, err := g.mgr.CallToolRaw(ctx, up.key, p.Name, p.Arguments)
 		if err != nil {
-			msg := err.Error()
-			if m, ok := strings.CutPrefix(msg, "mcp tool error: "); ok {
-				m = strings.TrimSuffix(strings.TrimPrefix(m, "["), "]")
-				return map[string]any{"content": []map[string]any{{"type": "text", "text": m}}, "isError": true}, nil
-			}
-			return nil, fail(errors.New(strings.TrimPrefix(msg, "mcp call "+p.Name+": ")))
+			return nil, fail(errors.New(strings.TrimPrefix(err.Error(), "mcp call "+p.Name+": ")))
 		}
-		return map[string]any{"content": []map[string]any{{"type": "text", "text": text}}}, nil
+		return res.Raw, nil
 	case "resources/list":
 		rs, err := g.mgr.ListResources(ctx, up.key)
 		if err != nil {

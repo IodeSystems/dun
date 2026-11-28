@@ -197,9 +197,13 @@ manager and mcpshell connect to it as to any remote server, with no new
 transport and no change to agentkit. dund holds the one upstream connection
 (agentkit's `mcpmgr`, as an engine does) and answers `initialize` from the
 upstream's handshake, `tools/list` from its tools, and forwards
-`tools/call`, `resources/*`, `prompts/*` and `ping`. A tool's result is the
-text agentkit renders, which is all an engine reads; an image arrives as
-agentkit's `[image: …]` line either way.
+`tools/call`, `resources/*`, `prompts/*` and `ping`. A tool's result is
+forwarded as the upstream sent it (2026-11-27, mcpx: content blocks,
+`structuredContent`, `isError`), and `tools/list` carries each tool's
+`outputSchema` and `annotations`, so a client through the gateway reads
+what it would read from the server. Before, it was the text agentkit
+renders. dund's mcp socket (`docs/mcpx-protocol.md`) calls the same
+upstreams, without the HTTP hop.
 
 **The control path** is the engine's stdio to dund (peer op `mcp_share`):
 the engine sends the resolved spec and the instance; dund answers with the
