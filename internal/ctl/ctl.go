@@ -1,7 +1,7 @@
 // Package ctl is a dun process's control socket (docs/lean.md "Control
 // socket"): one JSON line request, one JSON line reply, over a unix socket
-// (0600). The commands a model runs through bash (`dun plan …`, `dun agent
-// …`, `dun ask`) are its clients; later ones (mcp.call, mcp.list) reuse it.
+// (0600). The commands a model runs through bash (`dunctl plan …`, `dunctl agent
+// …`, `dunctl ask`) are its clients; later ones (mcp.call, mcp.list) reuse it.
 //
 // The envelope is generic: {id, method, token, session, params} and {id,
 // result | error}. Methods are namespaced ("plan.add", "agent.run", "ask").

@@ -118,9 +118,68 @@ func TestParse(t *testing.T) {
 		}
 	}
 	for _, g := range Groups {
-		if _, _, _, help, _ := Parse([]string{g, "--help"}); !strings.Contains(help, "dun "+g+" ") {
+		if _, _, _, help, _ := Parse([]string{g, "--help"}); !strings.Contains(help, "dunctl "+g+" ") {
 			t.Errorf("group %s: %q", g, help)
 		}
+	}
+	// dunctl --help: every verb, one usage line and one sentence each.
+	_, _, _, help, err = Parse([]string{"--help"})
+	if err != nil || strings.Count(help, "\ndunctl ") != len(Verbs) || strings.Contains(help, "dun plan") {
+		t.Errorf("top help (%v):\n%s", err, help)
+	}
+	if _, _, _, _, err := Parse([]string{"frob"}); err == nil || !strings.Contains(err.Error(), `no command "frob"`) {
+		t.Errorf("unknown command: %v", err)
+	}
+	if _, _, _, _, err := Parse(nil); err == nil || !strings.Contains(err.Error(), "dunctl plan add") {
+		t.Errorf("no command: %v", err)
+	}
+}
+
+// Each verb's params are a JSON Schema: names, types, required,
+// descriptions; the command line's flags are made from it.
+func TestVerbSchemas(t *testing.T) {
+	for _, v := range Verbs {
+		b, err := json.Marshal(v.Params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var s struct {
+			Type       string `json:"type"`
+			Properties map[string]struct {
+				Type        string `json:"type"`
+				Description string `json:"description"`
+				Items       *struct {
+					Type string `json:"type"`
+				} `json:"items"`
+			} `json:"properties"`
+			Required []string `json:"required"`
+			Extra    bool     `json:"additionalProperties"`
+		}
+		if err := json.Unmarshal(b, &s); err != nil || s.Type != "object" || s.Extra || s.Required == nil {
+			t.Fatalf("%s: %s %v", v.Method, b, err)
+		}
+		for _, p := range v.Params {
+			got, ok := s.Properties[p.Name]
+			if !ok || got.Type != p.Type || got.Description == "" || (p.Type == "array") != (got.Items != nil) {
+				t.Errorf("%s.%s: %s", v.Method, p.Name, b)
+			}
+			if p.Type != "string" && p.Type != "array" {
+				t.Errorf("%s.%s: type %q", v.Method, p.Name, p.Type)
+			}
+			if f := p.flag(); f != "" && !strings.Contains(v.HelpText(), "--"+f+" ") {
+				t.Errorf("%s: --%s not in its help", v.Method, f)
+			}
+		}
+		if v.Stdin != "" {
+			if _, ok := s.Properties[v.Stdin]; !ok {
+				t.Errorf("%s: stdin fills %q, not in its schema", v.Method, v.Stdin)
+			}
+		}
+	}
+	add, _ := find("plan", "add")
+	b, _ := json.Marshal(add.Params)
+	if !strings.Contains(string(b), `"required":["title","done_when"]`) {
+		t.Errorf("plan.add required: %s", b)
 	}
 }
 

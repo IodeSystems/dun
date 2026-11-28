@@ -9,125 +9,168 @@ import (
 	"time"
 )
 
-// The commands a model runs through bash: `dun plan …`, `dun agent …`,
-// `dun bash …` and `dun ask`. One table: parsing and every --help are made from it.
+// The commands a model runs through bash: `dunctl plan …`, `dunctl agent
+// …`, `dunctl bash …`, `dunctl ask` and `dunctl recap`. One table: each
+// verb's params are a JSON Schema (Schema), and parsing and every --help
+// are made from it, so another front end (an MCP server) can serve the
+// same table as tools.
 
-// Arg is a positional argument.
-type Arg struct {
-	Name     string // the param it sets
-	Show     string // how usage writes it
-	Optional bool
+// Cmd is the model-facing command's name: dun's binary run as dunctl
+// (cmd/dun: argv[0]'s base name), never the root `dun` command.
+const Cmd = "dunctl"
+
+// Param is one param of a verb: a JSON Schema property, and how the
+// command line writes it.
+type Param struct {
+	Name     string // the param's key
+	Type     string // "string", or "array" (of strings: a comma list on the command line)
+	Desc     string
+	Required bool
+	Enum     []string
+	// The command line: Pos is a positional argument (in Schema order);
+	// else a --flag named Flag ("" is Name with _ as -). StdinOnly: no
+	// argument or flag, only stdin fills it (Verb.Stdin). Show is how
+	// usage writes the value.
+	Pos       bool
+	Flag      string
+	StdinOnly bool
+	Show      string
 }
 
-// Flag is a --flag with a value.
-type Flag struct {
-	Name  string // --name
-	Param string // the param it sets
-	Value string // how usage writes the value
-	Help  string
-	List  bool // a comma list
-	Need  bool // required
+// Schema is a verb's params, in command-line order. It marshals as a JSON
+// Schema object.
+type Schema []Param
+
+// MarshalJSON is s as a JSON Schema: {type: object, properties, required,
+// additionalProperties: false}.
+func (s Schema) MarshalJSON() ([]byte, error) {
+	props := map[string]any{}
+	required := []string{}
+	for _, p := range s {
+		m := map[string]any{"type": p.Type, "description": p.Desc}
+		if p.Type == "array" {
+			m["items"] = map[string]any{"type": "string"}
+		}
+		if len(p.Enum) > 0 {
+			m["enum"] = p.Enum
+		}
+		props[p.Name] = m
+		if p.Required {
+			required = append(required, p.Name)
+		}
+	}
+	return json.Marshal(map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false})
+}
+
+// flag is p's --flag name; "" for a positional or stdin-only param.
+func (p Param) flag() string {
+	switch {
+	case p.Pos || p.StdinOnly:
+		return ""
+	case p.Flag != "":
+		return p.Flag
+	}
+	return strings.ReplaceAll(p.Name, "_", "-")
 }
 
 // Verb is one command.
 type Verb struct {
-	Group  string // "plan", "agent"; "" for a top-level one (ask)
+	Group  string // "plan", "agent", "bash"; "" for a top-level one (ask, recap)
 	Name   string
 	Method string
 	Help   string
-	Args   []Arg
-	Flags  []Flag
+	Params Schema
 	// Stdin is the param stdin fills when it is not a terminal ("" none).
 	Stdin     string
 	StdinShow string
 }
 
+// stepArg is a step number as a positional argument.
+func stepArg(name, desc string) Param {
+	return Param{Name: name, Type: "string", Desc: desc, Required: true, Pos: true, Show: "N"}
+}
+
 // Verbs is every command.
 var Verbs = []Verb{
 	{Group: "plan", Name: "add", Method: "plan.add", Help: "Add a step, as todo. The step's body (context, links, notes) is read from stdin when stdin is a file or a pipe.",
-		Args: []Arg{{Name: "title", Show: `"<title>"`}},
-		Flags: []Flag{
-			{Name: "effort", Param: "effort", Value: "low|medium|high", Help: "how hard the step is: its requests think that much"},
-			{Name: "needs", Param: "needs", Value: "1,2", Help: "the steps it waits on", List: true},
-			{Name: "done-when", Param: "done_when", Value: `"<check>"`, Help: "the check that says it is done", Need: true},
-			{Name: "report", Param: "report", Value: `"<what to report>"`, Help: "what a sub-agent's report on it must contain (default: files changed, how done when was checked, what is left)"},
+		Params: Schema{
+			{Name: "title", Type: "string", Desc: "the step's title", Required: true, Pos: true, Show: `"<title>"`},
+			{Name: "effort", Type: "string", Desc: "how hard the step is: its requests think that much", Show: "low|medium|high"},
+			{Name: "needs", Type: "array", Desc: "the steps it waits on", Show: "1,2"},
+			{Name: "done_when", Type: "string", Desc: "the check that says it is done", Required: true, Show: `"<check>"`},
+			{Name: "report", Type: "string", Desc: "what a sub-agent's report on it must contain (default: files changed, how done when was checked, what is left)", Show: `"<what to report>"`},
+			{Name: "body", Type: "string", Desc: "the step's body: context, links, notes", StdinOnly: true},
 		}, Stdin: "body", StdinShow: "[< body.md]"},
 	{Group: "plan", Name: "start", Method: "plan.start", Help: "Mark a step [>] doing. Every step it needs must be done.",
-		Args: []Arg{{Name: "id", Show: "N"}}},
+		Params: Schema{stepArg("id", "the step")}},
 	{Group: "plan", Name: "close", Method: "plan.close", Help: "Mark a step [x] done, with an account of how its done-when check was met.",
-		Args: []Arg{{Name: "id", Show: "N"}}, Flags: []Flag{{Name: "account", Param: "account", Value: `"<what was done>"`, Help: "how the check was met", Need: true}}},
+		Params: Schema{stepArg("id", "the step"),
+			{Name: "account", Type: "string", Desc: "how the check was met", Required: true, Show: `"<what was done>"`}}},
 	{Group: "plan", Name: "block", Method: "plan.block", Help: "Mark a step [!] blocked, with why. start takes it back.",
-		Args: []Arg{{Name: "id", Show: "N"}}, Flags: []Flag{{Name: "reason", Param: "reason", Value: `"<why>"`, Help: "what it waits on", Need: true}}},
+		Params: Schema{stepArg("id", "the step"),
+			{Name: "reason", Type: "string", Desc: "what it waits on", Required: true, Show: `"<why>"`}}},
 	{Group: "plan", Name: "drop", Method: "plan.drop", Help: "Mark a step [-] dropped, with why. Steps are dropped, never deleted.",
-		Args: []Arg{{Name: "id", Show: "N"}}, Flags: []Flag{{Name: "reason", Param: "reason", Value: `"<why>"`, Help: "why it is not needed", Need: true}}},
+		Params: Schema{stepArg("id", "the step"),
+			{Name: "reason", Type: "string", Desc: "why it is not needed", Required: true, Show: `"<why>"`}}},
 	{Group: "plan", Name: "show", Method: "plan.show", Help: "Print the plan (one line per step, then what is ready), or step N's whole section.",
-		Args: []Arg{{Name: "id", Show: "N", Optional: true}}},
+		Params: Schema{{Name: "id", Type: "string", Desc: "the step (default: the whole plan)", Pos: true, Show: "N"}}},
 	{Group: "agent", Name: "run", Method: "agent.run", Help: "Start a sub-agent on step N: its brief is the step's section (title, done when, body). It works with bash, read and write, at the step's effort. Its report arrives as a notice; you check it and close the step.",
-		Flags: []Flag{{Name: "step", Param: "step", Value: "N", Help: "the step it works", Need: true}}},
+		Params: Schema{{Name: "step", Type: "string", Desc: "the step it works", Required: true, Show: "N"}}},
 	{Group: "agent", Name: "tell", Method: "agent.tell", Help: "Send a message to the sub-agent on step N: more work, or the answer to its question.",
-		Args: []Arg{{Name: "step", Show: "N"}, {Name: "message", Show: `"<msg>"`}}},
+		Params: Schema{stepArg("step", "the sub-agent's step"),
+			{Name: "message", Type: "string", Desc: "the message", Required: true, Pos: true, Show: `"<msg>"`}}},
 	{Group: "agent", Name: "stop", Method: "agent.stop", Help: "Stop the sub-agent on step N. The step stays as it is.",
-		Args: []Arg{{Name: "step", Show: "N"}}},
+		Params: Schema{stepArg("step", "the sub-agent's step")}},
 	{Group: "agent", Name: "ls", Method: "agent.ls", Help: "List the sub-agents: step, child, state (running, waiting-on-ask, done, stopped), effort, runtime, its last report's first line."},
 	{Group: "bash", Name: "ls", Method: "bash.ls", Help: "List your background jobs: id, pid, state, runtime, command, output and stdin paths, monitor."},
 	{Group: "bash", Name: "kill", Method: "bash.kill", Help: "End background job N and everything it started. Its end arrives as a notice.",
-		Args: []Arg{{Name: "id", Show: "N"}}, Flags: []Flag{{Name: "signal", Param: "signal", Value: "TERM|INT|HUP|KILL|…", Help: "the signal (default TERM: then KILL after a grace)"}}},
+		Params: Schema{stepArg("id", "the job"),
+			{Name: "signal", Type: "string", Desc: "the signal (default TERM: then KILL after a grace)", Show: "TERM|INT|HUP|KILL|…"}}},
 	{Group: "bash", Name: "monitor", Method: "bash.monitor", Help: "Set when background job N tells you about itself; with no flags, show it. Reports say how much it wrote to stdout/stderr, not what.",
-		Args: []Arg{{Name: "id", Show: "N"}},
-		Flags: []Flag{
-			{Name: "every", Param: "every", Value: "60s", Help: "a report of new output at most this often, at least 60s; 0 off"},
-			{Name: "every-bytes", Param: "every_bytes", Value: "N", Help: "a report each N more bytes written; 0 off"},
-			{Name: "mute", Param: "mute", Value: "on|off", Help: "on: no reports and no end notice; it keeps running"},
+		Params: Schema{stepArg("id", "the job"),
+			{Name: "every", Type: "string", Desc: "a report of new output at most this often, at least 60s; 0 off", Show: "60s"},
+			{Name: "every_bytes", Type: "string", Desc: "a report each N more bytes written; 0 off", Show: "N"},
+			{Name: "mute", Type: "string", Desc: "on: no reports and no end notice; it keeps running", Enum: []string{"on", "off"}, Show: "on|off"},
 		}},
 	{Name: "ask", Method: "ask", Help: "A sub-agent's question to the agent that started it. Then end your turn: the answer is your next message.",
-		Args: []Arg{{Name: "question", Show: `"<question>"`}}},
+		Params: Schema{{Name: "question", Type: "string", Desc: "the question", Required: true, Pos: true, Show: `"<question>"`}}},
 	{Name: "recap", Method: "recap", Help: "Replace this turn's work, since the latest message to you, with a summary: what happened and what is true now, " +
 		"standing on its own. Your own context only: a parent's or a sub-agent's. Each removed call stays as a one-line stub with the path " +
 		"of its result, to read again. The summary is read from stdin when stdin is a file or a pipe, else from --summary.",
-		Flags: []Flag{
-			{Name: "summary", Param: "summary", Value: `"<what is true now>"`, Help: "the account that replaces the span (or on stdin)"},
-			{Name: "from", Param: "from", Value: `"<phrase>"`, Help: "start later: after the entry in this turn that has this exact phrase"},
-			{Name: "keep", Param: "keep", Value: `"<phrase>,…"`, Help: "results to keep word for word, by a phrase from the call", List: true},
-			{Name: "drop", Param: "drop", Value: `"<phrase>,…"`, Help: "calls to remove with no stub, named as for keep", List: true},
+		Params: Schema{
+			{Name: "summary", Type: "string", Desc: "the account that replaces the span (or on stdin)", Show: `"<what is true now>"`},
+			{Name: "from", Type: "string", Desc: "start later: after the entry in this turn that has this exact phrase", Show: `"<phrase>"`},
+			{Name: "keep", Type: "array", Desc: "results to keep word for word, by a phrase from the call", Show: `"<phrase>,…"`},
+			{Name: "drop", Type: "array", Desc: "calls to remove with no stub, named as for keep", Show: `"<phrase>,…"`},
 		}, Stdin: "summary", StdinShow: "[< summary.md]"},
 }
 
 // Groups are the verb groups, in order.
 var Groups = []string{"plan", "agent", "bash"}
 
-// IsCommand: args[0] is a group of Verbs or a top-level verb.
-func IsCommand(name string) bool {
-	for _, v := range Verbs {
-		if v.Group == name || (v.Group == "" && v.Name == name) {
-			return true
-		}
-	}
-	return false
-}
-
 func (v Verb) full() string {
 	if v.Group == "" {
-		return "dun " + v.Name
+		return Cmd + " " + v.Name
 	}
-	return "dun " + v.Group + " " + v.Name
+	return Cmd + " " + v.Group + " " + v.Name
 }
 
 // Usage is the verb's one-line form.
 func (v Verb) Usage() string {
 	parts := []string{v.full()}
-	for _, a := range v.Args {
-		if a.Optional {
-			parts = append(parts, "["+a.Show+"]")
-		} else {
-			parts = append(parts, a.Show)
+	for _, p := range v.Params {
+		switch {
+		case p.Pos && p.Required:
+			parts = append(parts, p.Show)
+		case p.Pos:
+			parts = append(parts, "["+p.Show+"]")
+		case p.flag() != "":
+			s := "--" + p.flag() + " " + p.Show
+			if !p.Required {
+				s = "[" + s + "]"
+			}
+			parts = append(parts, s)
 		}
-	}
-	for _, f := range v.Flags {
-		s := "--" + f.Name + " " + f.Value
-		if !f.Need {
-			s = "[" + s + "]"
-		}
-		parts = append(parts, s)
 	}
 	if v.StdinShow != "" {
 		parts = append(parts, v.StdinShow)
@@ -139,8 +182,10 @@ func (v Verb) Usage() string {
 func (v Verb) HelpText() string {
 	var b strings.Builder
 	b.WriteString(v.Usage() + "\n  " + v.Help + "\n")
-	for _, f := range v.Flags {
-		fmt.Fprintf(&b, "  --%s %s  %s\n", f.Name, f.Value, f.Help)
+	for _, p := range v.Params {
+		if f := p.flag(); f != "" {
+			fmt.Fprintf(&b, "  --%s %s  %s\n", f, p.Show, p.Desc)
+		}
 	}
 	b.WriteString("  --session <id>  the session (default $DUN_SESSION)\n")
 	return b.String()
@@ -158,6 +203,28 @@ func GroupHelp(group string) string {
 	return b.String()
 }
 
+// Help is `dunctl --help`: every verb's usage and the first sentence of
+// its help.
+func Help() string {
+	var b strings.Builder
+	b.WriteString(Cmd + ": this dun session's plan, sub-agents, background jobs, ask and recap.\n")
+	for _, v := range Verbs {
+		first, _, _ := strings.Cut(v.Help, ". ")
+		b.WriteString(v.Usage() + "\n  " + strings.TrimSuffix(first, ".") + ".\n")
+	}
+	b.WriteString("Each command takes --help.\n")
+	return b.String()
+}
+
+func isGroup(name string) bool {
+	for _, g := range Groups {
+		if g == name {
+			return true
+		}
+	}
+	return false
+}
+
 func find(group, name string) (Verb, bool) {
 	for _, v := range Verbs {
 		if v.Group == group && v.Name == name {
@@ -167,22 +234,28 @@ func find(group, name string) (Verb, bool) {
 	return Verb{}, false
 }
 
-// Parse reads args (after "dun") into the verb and its params, the
+// Parse reads args (after "dunctl") into the verb and its params, the
 // --session flag and whether help was asked. A help request returns the
 // text to print in help.
 func Parse(args []string) (v Verb, params map[string]any, session, help string, err error) {
 	if len(args) == 0 {
-		return v, nil, "", "", fmt.Errorf("no command")
+		return v, nil, "", "", fmt.Errorf("no command\n%s", Help())
+	}
+	if isHelp(args[0]) {
+		return v, nil, "", Help(), nil
 	}
 	rest := args[1:]
 	var ok bool
 	if v, ok = find("", args[0]); !ok {
 		group := args[0]
+		if !isGroup(group) {
+			return v, nil, "", "", fmt.Errorf("%s: no command %q\n%s", Cmd, group, Help())
+		}
 		if len(rest) == 0 || isHelp(rest[0]) {
 			return v, nil, "", GroupHelp(group), nil
 		}
 		if v, ok = find(group, rest[0]); !ok {
-			return v, nil, "", "", fmt.Errorf("dun %s: no verb %q\n%s", group, rest[0], GroupHelp(group))
+			return v, nil, "", "", fmt.Errorf("%s %s: no verb %q\n%s", Cmd, group, rest[0], GroupHelp(group))
 		}
 		rest = rest[1:]
 	}
@@ -209,47 +282,53 @@ func Parse(args []string) (v Verb, params map[string]any, session, help string, 
 			session = val
 			continue
 		}
-		f, ok := v.flag(name)
+		p, ok := v.param(name)
 		if !ok {
 			return v, nil, "", "", fmt.Errorf("%s: unknown flag --%s\n%s", v.full(), name, v.Usage())
 		}
-		if f.List {
+		if p.Type == "array" {
 			var list []string
 			for _, x := range strings.Split(val, ",") {
 				if x = strings.TrimSpace(x); x != "" {
 					list = append(list, x)
 				}
 			}
-			params[f.Param] = list
+			params[p.Name] = list
 		} else {
-			params[f.Param] = val
+			params[p.Name] = val
 		}
 	}
-	for i, a := range v.Args {
-		if i < len(pos) {
-			params[a.Name] = pos[i]
-		} else if !a.Optional {
-			return v, nil, "", "", fmt.Errorf("%s: missing %s\n%s", v.full(), a.Show, v.Usage())
+	n := 0
+	for _, p := range v.Params {
+		if !p.Pos {
+			continue
 		}
+		if n < len(pos) {
+			params[p.Name] = pos[n]
+		} else if p.Required {
+			return v, nil, "", "", fmt.Errorf("%s: missing %s\n%s", v.full(), p.Show, v.Usage())
+		}
+		n++
 	}
-	if len(pos) > len(v.Args) {
+	if len(pos) > n {
 		return v, nil, "", "", fmt.Errorf("%s: too many arguments (quote a title or a message)\n%s", v.full(), v.Usage())
 	}
-	for _, f := range v.Flags {
-		if _, ok := params[f.Param]; f.Need && !ok {
-			return v, nil, "", "", fmt.Errorf("%s: --%s is required\n%s", v.full(), f.Name, v.Usage())
+	for _, p := range v.Params {
+		if _, ok := params[p.Name]; p.Required && !p.Pos && !ok {
+			return v, nil, "", "", fmt.Errorf("%s: --%s is required\n%s", v.full(), p.flag(), v.Usage())
 		}
 	}
 	return v, params, session, "", nil
 }
 
-func (v Verb) flag(name string) (Flag, bool) {
-	for _, f := range v.Flags {
-		if f.Name == name || f.Param == name {
-			return f, true
+// param is the flag param named name (its --flag or its key).
+func (v Verb) param(name string) (Param, bool) {
+	for _, p := range v.Params {
+		if f := p.flag(); f != "" && (f == name || p.Name == name) {
+			return p, true
 		}
 	}
-	return Flag{}, false
+	return Param{}, false
 }
 
 func isHelp(a string) bool { return a == "--help" || a == "-h" || a == "help" }
