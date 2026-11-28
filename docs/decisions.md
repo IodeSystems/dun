@@ -2362,3 +2362,312 @@ model switch or a crash dropped it with no trace.
   rounds (act on it, check, read again); past that, an image is resent on
   every request for nothing. agentkit steps the boundary by LODStep, so the
   prompt prefix stays cacheable.
+
+## Host functions: exec inside eval (DUN_HOST_TOOLS, 2026-11-26)
+
+- **What**: `DUN_HOST_TOOLS=exec` moves exec from the tool list into the
+  shell's eval as `Host.exec({command, timeout?, stdin?})` (mcpshell
+  `--host-functions`, v0.17.0; docs/design.md "Host functions" in
+  mcpshell). A script runs a build or a test and keeps going, instead of
+  ending the eval for a tool call and starting a new one. Code:
+  internal/harness/hostfuncs.go. Off (unset, the default): the tool list,
+  the shell's argv and the initialize capabilities are as before.
+- **Fixed per session**: read once at start (Config.HostTools), and the
+  hosted set decided once, at the first build that lists the shell's eval
+  (hostedTools), for the prompt cache. An mcpshell too old for the flag at
+  that start (gate `v0.17.0`, the release with host functions, `--limits`, `--commands` and evalRequestId) leaves exec a
+  tool for the session. After that a shell that stops or restarts changes
+  no tool list or prompt: Host calls fail, as any eval does then.
+- **Declared**: under `capabilities.experimental["mcpshell/host"]`, merged
+  with roots; the tool's own input schema and a short description (it is in
+  eval's description on every request). With `--host-functions`, dun adds
+  `--max-limits timeout=20m --limits timeout=10m` unless the shell's args
+  set limits: exec waits up to 5 min before it hands a command to a job.
+- **One dispatch path**: a call is a tool call `host-<run>-N` (unique across resumes: the edits sidecar is keyed by call id) through the whole
+  chain (events, edits, guards, ledger, cap and spill), run by the session
+  whose shell call is in flight: the shell is the root's and its sub-agents'
+  (a child in its own tree has its own, answered by the child). Calls from
+  two sessions' evals at once are refused: mcpshell does not say which eval
+  asks. The result is `{output, failed}`; a failed command is a value, a
+  call that could not run a JSON-RPC error (eval throws it). exec called as
+  a tool is refused, naming Host.exec.
+- **Events**: the host call's start and end come between the eval's
+  (CallID `host-<run>-N`, Tool `exec`); no history item has that id. The
+  per-call notes (toolCur) are a frame per call, so the eval's and the host
+  call's results, edits and sub-agent do not mix; a report goes to the
+  latest frame of its tool, edits to their call's, and a note that matches
+  no open call is dropped unless only one call is open (a host call that
+  outlived its eval must not write on the next eval's frame).
+- **Queue**: what is buffered during a host call (a job's end, the person's
+  message) is not lifted into its result, which a script may drop: it rides
+  the eval's.
+- **Hostable**: only tools in `hostables` (exec now). agent, recap and eval
+  are not: a host call runs inside an eval inside a turn.
+- **Not yet**: mcpshell's notifications/cancelled (its timeout, the eval's
+  limit) ends the call's ctx only with agentkit v0.43.1; until then a call
+  runs on, bounded by exec's own hand-off to a job.
+- **Eval addendum**: with exec hosted, eval's addendum (toolDocs["eval"])
+  is replaced whole by hostEvalAddendum (hostfuncs.go): two Host.exec
+  chaining examples first, `{output, failed}`, the job hand-off, content
+  through vars and files through the write tool (measured on Qwen 27B:
+  plain JSON content 92% byte-exact, vars 85%, JS string literals 68%).
+  It does not repeat mcpshell's own description (double-escaping, vars,
+  raw strings), which the model reads beside it. Default text pinned by
+  sha256 (TestHostEvalDocs).
+- **Declared commands** (`DUN_SHELL_COMMANDS=<file.json>`, mcpshell
+  `--commands`): read once at start and passed inline as compact JSON, so
+  the set is fixed for the session; passed only with host functions on.
+  eval calls them as `ns.method({…})` with typed arguments and no shell;
+  mcpshell lists the namespaces in eval's description. They run inside
+  mcpshell, outside dun's exec: no dun tool events, edits, guards or
+  ledger, no Docker or worktree isolation of dun's (the process runs where
+  mcpshell runs). For sandboxed runs only (the Harbor container);
+  examples/harbor/commands.json is the starter set.
+
+## Lean read and write by outline (USER 2026-11-27)
+
+- **What** (Carl: "I like read outline. As long as it summarizes large
+  items (34 direct children), and collapses single child items and has some
+  pretuned that can be overridden in .dun/read_tree_rules.json"): lean's
+  read takes `outline` and `node`, write takes `node`. docs/outline.md is the
+  design; internal/outline has no dun imports.
+- **Choices**: pure Go parsers only (dun is a static binary: no cgo
+  tree-sitter); go/ast for Go, go.yaml.in/yaml/v3, x/net/html, encoding/xml
+  (already in the module graph, now direct); hand scanners for Markdown,
+  JSON (byte offsets), TOML, Python and JS/TS (heuristic). Ids are full
+  paths on every line (copyable, no assembly) and a unique suffix finds a
+  node. A node read is the ranged file_read of its lines, so caps, checks
+  and format are the usual. A node write is a whole write, so the plan
+  check and the edits record need nothing new. The rules file is read,
+  never written. Outline is lean only; default file_read is unchanged.
+
+## Lean mode (USER 2026-11-27)
+
+- **What** (Carl: "It's a go", one integrated lean run; aw4
+  i_1m8f8y9z8bb1yrbabtpevh): a per-session mode, off by default, with three
+  tools (bash, read, write), the plan as a Markdown file, and plan and
+  sub-agent operations as `dunctl plan|agent|ask` through bash over a control
+  socket. The spec's decisions are Carl's; docs/lean.md is the whole design.
+  Code: internal/harness/lean*.go, internal/leanplan, internal/ctl,
+  cmd/dun/leancmd.go.
+- **The plan's store is <session>.plan.json; the file is the view** (agreed
+  with agentkit, 2026-11-27): the form and its rules are agentkit
+  taskgraph's (v0.44.1); a text is validated against the stored graph and
+  merged by id (ClosedAt, ClosedBy, Meta kept). internal/leanplan is the dun
+  layer: the header comment, `rules:` in Meta, the merge, the wording. A
+  child's step shows `owner: child N`.
+- **Fixed per session** for the prompt cache: `--lean` / `DUN_LEAN`, kept in
+  the session's meta; a change on a session with history is refused. Off,
+  the tool list, the prompt (pinned by sha256 against host-functions 9c48957),
+  the servers and exec's env are unchanged (TestLean_OffUnchanged).
+- **Choices where the spec was silent** (the simplest thing; each is
+  catchable here):
+  - No tool server starts in a lean session (withoutDirServers): "nothing
+    else" in the tool list, and a server with no tool listed only costs its
+    start. mcpshell's args are moot in lean.
+  - The lean prompt replaces the default whole: no thinking titles, identity
+    line, slot note, turn-limit line, branch line or recap line. Kept: the
+    bash start-dir rule, the clip line (naming read), the non-interactive
+    line, SystemNote, and the rules block for the root.
+  - No asks ledger and no plan nudges in lean (both name tools it lacks).
+  - bash keeps exec's `stdin` flag: `N.in` exists only for a command started
+    with `stdin:true` (a FIFO renamed to N.in when the job is numbered); the
+    rest get /dev/null, as by default, so a command that reads stdin does not
+    hang. `N.out` holds stdout and stderr together; there is no `N.err` (the
+    backends capture one combined pipe; splitting it is a backend change,
+    not done).
+  - write: `{path, content}` replaces with overwrite (no read-first refusal);
+    `{path, old, new}` is file_edit (agentkit names the match count);
+    `{path, section, content}` matches a step id or a heading's slug and keeps
+    the heading unless content starts with one. A write to the plan file is
+    validated and saved by dun, not by the file tools.
+  - `dunctl plan` operations write the file from the store in the canonical
+    form: a hand-formatted step is normalized by the next one. A kept hand
+    edit stays as written until then.
+  - The plan file is checked after every tool call (a bash edit, a job, a
+    child's bash) and as each turn begins; a valid change is taken, an
+    invalid one put back with the problems in that result or the turn's aside.
+  - `dunctl agent tell N` and `stop N` address the child by its step id, as
+    `run --step N` does. `run` marks a todo step `[>]` (its needs must be
+    done); one child per step. Stopping a child leaves the step as it is.
+  - The child's report is its final message (no separate report method);
+    `dunctl ask` is the child's only socket call.
+  - Effort: low/medium/high map to the model's levels of those names, then
+    the clamp; the step-up climbs minimal … max, the clamp is the ceiling.
+    The root's step is its first `[>]` step with no child working it.
+  - Rules: the lean root keeps the rules as configured
+    (DUN_WORKSPACE_RULES, DUN_USER_RULES); a lean child has both off unless
+    its step says `rules: workspace` (then the workspace's only).
+  - The socket exists only in lean (the off invariant). An in-memory session
+    puts it in a temp dir of its own. A call to one of dun's own tool names
+    (exec, file_edit) is refused.
+  - Exit codes of the commands: 0 done, 1 refused or failed, 2 usage.
+- **The plan file is in DUN_HOME, not the repo** (Carl, 2026-11-27; first
+  `.dun/plans/<session>.md`, the spec's path): `<session>.plan/` beside the
+  session file holds plan.md (`$DUN_PLAN`), preamble.md and the reports;
+  the store stays `<session>.plan.json` beside it, where the default mode
+  keeps it. Under --docker the plan dir is mounted read-write at its own
+  path (the isolation tmp is read-only). No migration: lean was not
+  released.
+- **Control socket protocol** for later clients (mcpx, Carl 2026-11-27):
+  generic envelope, namespaced methods, internal/ctl imports nothing of
+  dun's (docs/lean.md "Control socket").
+- **A step's report back** (Carl, 2026-11-27): `--report` on `dunctl plan add`
+  (the step's `report:`), `Report back:` ending the child's brief (a default
+  when the step names none), the child's whole final message saved to
+  `<session>.plan/<N>.report.md` and named by the step's `result:`, a
+  short form plus the path in the parent's notice. report and result are
+  taskgraph's Node.Report/Node.Result (agentkit v0.44.2). A later run on the same step overwrites the
+  report. The parent still closes the step.
+- **Plan auto-advance; effort follows the step** (Carl, 2026-11-27): when the
+  parent has no `[>]` step, dun gives it the next ready one (plan order, not
+  a child's) with a one-time notice that recommends a hand-off for a low or
+  medium step; the model's `dunctl plan start` wins and dun never moves a step
+  the model started. Effort is saved on assign and restored on hand-off or
+  end. Choices: the trigger is every plan change (not a list of events),
+  since "the parent has no step" is the condition; a saved `/effort` level is
+  the session's level, not "the person's /effort" (only one set in this
+  session overrides step effort); no step means the session's level (the
+  pilot's 104k of 228k tokens came from those rounds; the level is an eval
+  arm's setting). `dunctl plan close` of a todo step starts it first. Off:
+  DUN_PLAN_ADVANCE=0. docs/lean.md "Auto-advance".
+- **`dunctl agent ls`, `dunctl bash ls|kill|monitor`** (Carl, 2026-11-27): the
+  jobs tool's management as CLI verbs, the caller's own jobs only; monitor
+  mirrors every_secs, every_bytes and mute (no new monitor features). kill
+  detaches the caller's exec from workEnded so its own bash is not handed
+  off by the end it caused. Still no `N.err` (one combined pipe per backend).
+
+## Nudge registry (Carl 2026-11-27)
+
+- **What** (aw4 i_1m8fkjjp1e66t10r5x499v): one table of every cue and
+  notice dun injects (internal/harness/nudges.go), one `nudges` key in
+  `$DUN_HOME/config.json`, `dun nudges [--json] [--lean]`, and an engine
+  `nudge` event per firing. docs/nudges.md is the table and the config.
+- **Index, not text store**: each nudge's text stays next to its trigger.
+  Moving it would put the wording far from the condition that makes it
+  true (the plan stall text names open nodes the trigger computed), and
+  the registry would hold format strings with call-site arguments.
+- **Cues vs notices**: a cue (advice on a signal) has on/off and knobs; a
+  notice (a job ended, the tools changed, a fold dropped what ran) is
+  listed as fixed: turning one off would leave the model without a fact
+  it acts on.
+- **Precedence**: on: fixed > lean preset > flag > env > file > default;
+  a knob: flag (or /context config) > env > file > default. The flags and
+  env vars from before the registry keep their meaning, 0 = off included.
+  The lean preset sits above the flags because leanConfig overwrote them
+  before (lean's plan nudges were off whatever the flags said).
+- **Resolved at each check**, not once at Start: an env var is read where
+  it was read before, so a test or a process that sets one sees no change.
+- **Defaults unchanged**: the constants became knobs with the same values;
+  with no config the behavior and the system prompt are byte-identical
+  (the prompt sha tests). config.json's nudges never make the file
+  unreadable: a bad value is kept aside and `dun nudges` names it.
+- **Lean**: a preset over the registry (`leanNudges`): asks line and plan
+  nudges off, as before. The recap cues stay on in lean (Carl: "Recap
+  cues should be handlable by a dun recap command similar to the agent and
+  plan") and name `dunctl recap` there (docs/lean.md "Recap"); its fold is
+  applied as the bash call that ran it returns, so that call's result is
+  in the folded session (Carl, same day).
+- **Not knobs**: exec-clip's 20000 (quoted in two system prompts),
+  the whole-read room share (quoted in the cue's words), the loop guard's
+  quoted-result length (a format detail), the surfacing floors (a ranker's
+  tuning, /rag's switches), the server wake rate limits.
+
+## dunctl: the model-facing CLI (Carl 2026-11-27)
+
+- **What**: lean's commands (`plan`, `agent`, `bash`, `ask`, `recap`) are
+  `dunctl …`, not `dun …`. Carl: the model-facing CLI must not share the
+  root `dun` command; "dunctl … tuned to this". One binary, multi-call:
+  dun run with argv[0]'s base name `dunctl` is those commands only
+  (cmd/dun/leancmd.go). The root `dun` has none of them; lean was
+  unreleased, so no aliases.
+- **PATH**: bash's PATH on the host begins with `<isoTmp>/bin`, which holds
+  only a `dunctl` link to the running binary; in a container the static
+  binary is mounted read-only as `/usr/local/bin/dunctl`. `dun` itself is
+  not put on the model's PATH: the model has no reason to start a session,
+  change config or run `dun nudges`. Harbor (examples/harbor/dun_agent.py)
+  runs dun by absolute path and, with DUN_LEAN, puts a dir with only
+  `dunctl` on PATH in place of dun's upload dir.
+- **Schema-backed table**: each verb's params are a JSON Schema
+  (`ctl.Verb.Params`: names, types, required, descriptions; marshals as an
+  object schema), and the parser, `dunctl --help` and each `--help` are
+  made from it. The mcpx path: an MCP front end serves the same table as
+  tools (name from group and verb, inputSchema from Params, the call is the
+  socket's method). Not built now: the CLI is the one front end.
+- **Types**: every param is a string or a list of strings, as the handlers
+  read them (a step number is a string); the schema says what is sent,
+  not a type the handler does not take.
+
+## Lean interactive prompt: no approach confirmation (USER 2026-11-27)
+
+- Carl: "We don't need to confirm with the user, frequently we only want to
+  confirm things with external implications, obvious paths, plans, and
+  options should not be risen for confirmation. If a plan has an obvious
+  direction, just start." The interactive lean flow is research, plan,
+  execute, as non-interactive, plus one rule: ask only before external
+  effects or when no option is clearly better (`leanFlowAsk`, lean.go).
+- Carl, same day: "presenting options should have pros/cons/risks/confidence
+  if there's no clear recommendation." Added to `leanFlowAsk`.
+
+## Default profile (Carl 2026-11-28)
+
+- **What**: sessions run under a named profile, fixed at start. `default` is
+  lean mode (docs/lean.md); `legacy` is the old mode, reachable by
+  `--profile legacy` or `DUN_LEAN=0` until it is removed (not yet: Carl
+  confirms the list first, see the inventory of legacy-only code).
+  `--profile lean`, `--lean` and `DUN_LEAN=1` alias `default`. Precedence:
+  `--profile`, `--lean`, `DUN_PROFILE`, `DUN_LEAN`, default. `NudgeSrcLean`
+  became `NudgeSrcProfile` ("profile").
+- **Why**: overnight 2026-11-28, qab-L5 (lean) vs qab-A2x (old mode), 6
+  tasks x 4: 10/24 vs 7/24 passes (p=0.55, not significant); cost per pass
+  $0.061 vs $0.120 at GLM prices; harness-caused call failures 1.4% vs 3.7%.
+  Cheaper and no worse; the pass difference is within noise.
+- **Untested**: interactive use. The default is lean there too because the
+  old mode is going away, not because interactive lean was measured.
+  A session started before this keeps its mode (meta).
+- **Harbor**: the adapter passes `DUN_PROFILE=legacy` when no profile is
+  set, so A2-style arms reproduce.
+
+## Plan hand-off and conductor mode (Carl 2026-11-28)
+
+- **What**: a plan written outside dun is imported into a lean session
+  (`dun --plan`, `dunctl plan import`, control `plan-import`) and its
+  result written as JSON beside it. Conductor mode gives every ready step
+  to a sub-agent and makes the main session the joiner (close or reopen,
+  2 reopens then blocked). docs/plan-format.md.
+- **Why**: an outside planner (a Claude Code session) plans, dun executes;
+  and fixed seed plans let an eval measure sub-agent execution alone
+  (per-step tokens, rounds, rereads, reopens).
+- **Choices where the ask was silent**:
+  - The format is leanplan's. Added: `risks`, `files`, `provides` as dun
+    fields in `Node.Meta` (no agentkit change), and "the first backticked
+    span of done when is the command dun runs". Prose done whens are not
+    run: the joiner judges them.
+  - The result path strips the plan's extension (`seed.md` →
+    `seed.result.json`).
+  - dun runs the check in the join (a one-off host command, never the
+    persistent shell the model may be using; 2 min cap) and reports it; it
+    never closes a step itself, as before.
+  - A reopen starts a new child (attempt N+1) with the reason and the
+    previous report, not a tell to the old one: each attempt is one run to
+    measure. Reopen works without conduct too, for a step a child ran.
+  - `DUN_CONDUCT_MAX` above 1 is refused while the isolation is `shared`;
+    `worktree` and `copy` are refused until their merge is built (phase 2).
+  - The structured report is a fenced JSON block the brief asks for; the
+    files a child wrote with `write` are added to it.
+  - The step records live in the process (not the plan store): a resume
+    loses the runs before it.
+  - `--profile`, `--plan` and `--conduct` added to dund's allowed engine
+    flags (`--profile` was missing: a TUI's `--profile` through dund was
+    refused).
+
+## mcpx (Carl 2026-11-27)
+
+- **What**: MCP servers' tools are reached from bash, Python and JS, made
+  from each server's tool list by one schema pipeline. User guide:
+  `docs/mcpx.md`; wire protocol: `docs/mcpx-protocol.md`.
+- **Lean**: the servers' tools are not in the model's tool list; the prompt
+  lists servers only (one line each), so the tool list stays short.
+- **Not a host boundary**: a model's command runs as the person's uid;
+  only Docker isolates. A session's commands never fall through to dund's
+  socket.

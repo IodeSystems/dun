@@ -1,0 +1,28 @@
+{
+  "name": "call-bad-request",
+  "about": "Params that are not mcp.call's: no tool.",
+  "socket": "session",
+  "env": {
+    "DUN_CTL": "/tmp/dun-s1/ctl.sock",
+    "DUN_SESSION": "s1",
+    "DUN_SESSION_TOKEN": "tok-parent"
+  },
+  "request": {
+    "id": 1,
+    "method": "mcp.call",
+    "token": "tok-parent",
+    "session": "s1",
+    "params": {
+      "server": "github"
+    }
+  },
+  "reply": {
+    "v": 1,
+    "id": 1,
+    "error": {
+      "message": "mcp.call: tool is required",
+      "code": "bad_request"
+    }
+  },
+  "exit": 2
+}

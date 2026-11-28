@@ -1,0 +1,13 @@
+sample.json: json, 9 lines, 155B
+$.name  string 2 13B "dun"
+$.version  number 3 12B 3
+$.deps  array 4-7 74B [2]
+  $.deps[0]  object 5 25B
+    $.deps[0].name  string 5 11B "a"
+    $.deps[0].ok  bool 5 10B true
+  $.deps[1]  object 6 25B
+    $.deps[1].name  string 6 11B "b"
+    $.deps[1].ok  null 6 10B null
+$["a key"].nested.deep  array 8 14B [2]
+  $["a key"].nested.deep[0]  number 8 1B 1
+  $["a key"].nested.deep[1]  number 8 1B 2

@@ -1,0 +1,242 @@
+// generated — do not edit · tools-hash 4c20af663faaa2891638062f2aa1c20a079b2d334e644fec6822efb123b6d72a · generator v0-test
+// server everything
+import type { Result } from "@iodesystems/dun-mcp/runtime";
+export { McpError } from "@iodesystems/dun-mcp/runtime";
+export type { Result };
+
+export interface EchoArgs {
+  /** Message to echo */
+  message: string;
+}
+
+/**
+ * Echo Tool
+ *
+ * Echoes back the input string
+ *
+ * MCP tool name: echo
+ * @param args.message - Message to echo
+ */
+export declare function echo(args: EchoArgs): Promise<Result>;
+
+export interface GetAnnotatedMessageArgs {
+  /**
+   * Whether to include an example image
+   * @default false
+   */
+  includeImage?: boolean;
+  /** Type of message to demonstrate different annotation patterns */
+  messageType: "error" | "success" | "debug";
+}
+
+/**
+ * Get Annotated Message Tool
+ *
+ * Demonstrates how annotations can be used to provide metadata about content.
+ *
+ * MCP tool name: get-annotated-message
+ * @param args.includeImage - Whether to include an example image
+ * @param args.messageType - Type of message to demonstrate different annotation patterns
+ */
+export declare function get_annotated_message(args: GetAnnotatedMessageArgs): Promise<Result>;
+
+export interface GetEnvArgs {}
+
+/**
+ * Print Environment Tool
+ *
+ * Returns all environment variables, helpful for debugging MCP server configuration
+ *
+ * MCP tool name: get-env
+ */
+export declare function get_env(args?: GetEnvArgs): Promise<Result>;
+
+export interface GetResourceLinksArgs {
+  /**
+   * Number of resource links to return (1-10)
+   * @default 3
+   */
+  count?: number;
+}
+
+/**
+ * Get Resource Links Tool
+ *
+ * Returns up to ten resource links that reference different types of resources
+ *
+ * MCP tool name: get-resource-links
+ * @param args.count - Number of resource links to return (1-10)
+ */
+export declare function get_resource_links(args?: GetResourceLinksArgs): Promise<Result>;
+
+export interface GetResourceReferenceArgs {
+  /**
+   * ID of the text resource to fetch
+   * @default 1
+   */
+  resourceId?: number;
+  /** @default "Text" */
+  resourceType?: "Text" | "Blob";
+}
+
+/**
+ * Get Resource Reference Tool
+ *
+ * Returns a resource reference that can be used by MCP clients
+ *
+ * MCP tool name: get-resource-reference
+ * @param args.resourceId - ID of the text resource to fetch
+ * @param args.resourceType
+ */
+export declare function get_resource_reference(args?: GetResourceReferenceArgs): Promise<Result>;
+
+export interface GetStructuredContentArgs {
+  /** Choose city */
+  location: "New York" | "Chicago" | "Los Angeles";
+}
+
+export interface GetStructuredContentOutput {
+  /** Weather conditions description */
+  conditions: string;
+  /** Humidity percentage */
+  humidity: number;
+  /** Temperature in celsius */
+  temperature: number;
+}
+
+/**
+ * Get Structured Content Tool
+ *
+ * Returns structured content along with an output schema for client data validation
+ *
+ * MCP tool name: get-structured-content
+ * @param args.location - Choose city
+ */
+export declare function get_structured_content(args: GetStructuredContentArgs): Promise<GetStructuredContentOutput | Result>;
+
+export interface GetSumArgs {
+  /** First number */
+  a: number;
+  /** Second number */
+  b: number;
+}
+
+/**
+ * Get Sum Tool
+ *
+ * Returns the sum of two numbers
+ *
+ * MCP tool name: get-sum
+ * @param args.a - First number
+ * @param args.b - Second number
+ */
+export declare function get_sum(args: GetSumArgs): Promise<Result>;
+
+export interface GetTinyImageArgs {}
+
+/**
+ * Get Tiny Image Tool
+ *
+ * Returns a tiny MCP logo image.
+ *
+ * MCP tool name: get-tiny-image
+ */
+export declare function get_tiny_image(args?: GetTinyImageArgs): Promise<Result>;
+
+export interface GzipFileAsResourceArgs {
+  /**
+   * URL or data URI of the file content to compress
+   * @default "https://raw.githubusercontent.com/modelcontextprotocol/servers/refs/heads/main/README.md"
+   * @format uri
+   */
+  data?: string;
+  /**
+   * Name of the output file
+   * @default "README.md.gz"
+   */
+  name?: string;
+  /**
+   * How the resulting gzipped file should be returned. 'resourceLink' returns a link to a resource that can be read later, 'resource' returns a full resource object.
+   * @default "resourceLink"
+   */
+  outputType?: "resourceLink" | "resource";
+}
+
+/**
+ * GZip File as Resource Tool
+ *
+ * Compresses a single file using gzip compression. Depending upon the selected output type, returns either the compressed data as a gzipped resource or a resource link, allowing it to be downloaded in a subsequent request during the current session.
+ *
+ * MCP tool name: gzip-file-as-resource
+ * @param args.data - URL or data URI of the file content to compress
+ * @param args.name - Name of the output file
+ * @param args.outputType - How the resulting gzipped file should be returned. 'resourceLink' returns a link to a resource that can be read later, 'resource' returns a full resource object.
+ */
+export declare function gzip_file_as_resource(args?: GzipFileAsResourceArgs): Promise<Result>;
+
+export interface SimulateResearchQueryArgs {
+  /**
+   * Simulate an ambiguous query that requires clarification (triggers input_required status)
+   * @default false
+   */
+  ambiguous?: boolean;
+  /** The research topic to investigate */
+  topic: string;
+}
+
+/**
+ * Simulate Research Query
+ *
+ * Simulates a deep research operation that gathers, analyzes, and synthesizes information. Demonstrates MCP task-based operations with progress through multiple stages. If 'ambiguous' is true and client supports elicitation, sends an elicitation request for clarification.
+ *
+ * MCP tool name: simulate-research-query
+ * @param args.ambiguous - Simulate an ambiguous query that requires clarification (triggers input_required status)
+ * @param args.topic - The research topic to investigate
+ */
+export declare function simulate_research_query(args: SimulateResearchQueryArgs): Promise<Result>;
+
+export interface ToggleSimulatedLoggingArgs {}
+
+/**
+ * Toggle Simulated Logging
+ *
+ * Toggles simulated, random-leveled logging on or off.
+ *
+ * MCP tool name: toggle-simulated-logging
+ */
+export declare function toggle_simulated_logging(args?: ToggleSimulatedLoggingArgs): Promise<Result>;
+
+export interface ToggleSubscriberUpdatesArgs {}
+
+/**
+ * Toggle Subscriber Updates
+ *
+ * Toggles simulated resource subscription updates on or off.
+ *
+ * MCP tool name: toggle-subscriber-updates
+ */
+export declare function toggle_subscriber_updates(args?: ToggleSubscriberUpdatesArgs): Promise<Result>;
+
+export interface TriggerLongRunningOperationArgs {
+  /**
+   * Duration of the operation in seconds
+   * @default 10
+   */
+  duration?: number;
+  /**
+   * Number of steps in the operation
+   * @default 5
+   */
+  steps?: number;
+}
+
+/**
+ * Trigger Long Running Operation Tool
+ *
+ * Demonstrates a long running operation with progress updates.
+ *
+ * MCP tool name: trigger-long-running-operation
+ * @param args.duration - Duration of the operation in seconds
+ * @param args.steps - Number of steps in the operation
+ */
+export declare function trigger_long_running_operation(args?: TriggerLongRunningOperationArgs): Promise<Result>;

@@ -200,3 +200,47 @@ func TestRagStatus_ShowsSavingsAndRecommend(t *testing.T) {
 		}
 	}
 }
+
+// Under the default profile (lean): /mcp add starts a server and lists it;
+// /skill lists the skills and switches one off.
+func TestDefaultProfile_MCPAndSkillCommands(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("DUN_HOME", filepath.Join(home, ".dun"))
+	sk := filepath.Join(home, ".dun", "skills", "deploy")
+	if err := os.MkdirAll(sk, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sk, "SKILL.md"), []byte("---\nname: deploy\ndescription: ship it\n---\nbody"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	ws := t.TempDir()
+	h, err := harness.Start(ctx, harness.Config{Workspace: ws, Lean: true, NonInteractive: true,
+		SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Exec: &harness.HostShell{Dir: ws}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	if names := strings.Join(h.ToolNames(), ","); !strings.Contains(names, "bash") || strings.Contains(names, "file_edit") {
+		t.Fatalf("not lean: %s", names)
+	}
+	spec, _ := json.Marshal(mcpserver.Spec{ID: "extra", URL: fakeToolServer(t, "ping").URL})
+	if out := runMCPCmd(ctx, h, "add --session "+string(spec)); !strings.Contains(out, "extra added") {
+		t.Fatalf("/mcp add: %s", out)
+	}
+	found := false
+	for _, s := range enginecmd.ServersProto(h.Servers()) {
+		found = found || (s.ID == "extra" && s.Running)
+	}
+	if !found {
+		t.Errorf("/mcp: extra not running: %+v", h.Servers())
+	}
+	ev := switchesEvent(h, "skills")
+	if len(ev.Items) != 1 || ev.Items[0].Name != "deploy" || !ev.Items[0].On {
+		t.Fatalf("/skill: %+v", ev)
+	}
+	if ev = switchesEvent(h, "skills off deploy"); ev.Items[0].On {
+		t.Errorf("/skill off deploy: %+v", ev)
+	}
+}

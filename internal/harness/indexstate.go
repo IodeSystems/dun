@@ -371,6 +371,7 @@ func (h *Harness) afterIndex(id string, n indexNote) {
 		// The model's poly-lsp calls answer with the failure, or a
 		// restart changes what they see: it hears what dun did, once. A
 		// notice on a working index is the person's, not the model's.
+		h.fired(nudgeIndexFail)
 		h.Aside("[" + id + " index] " + msg)
 	}
 	if cb := h.cfg.OnServerIndex; cb != nil {

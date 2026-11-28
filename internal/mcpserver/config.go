@@ -149,6 +149,9 @@ type Spec struct {
 	// Authorization bearer value, and re-runs it after a 401 to retry with
 	// a fresh value. Mutually exclusive with Bearer and OAuth.
 	TokenCmd string `json:"token_cmd,omitempty"`
+	// Description is the person's one line on what the server is for: a
+	// lean session's prompt lists it beside the id (harness/leanmcp.go).
+	Description string `json:"description,omitempty"`
 	// Attach names indexes the server's search role reads ("project:index")
 	// and Detach ones it does not, at this scope; the nearest scope that
 	// names an index decides it (harness/attach.go).
@@ -618,6 +621,9 @@ func mergeSpec(prev, next Spec) Spec {
 	}
 	if next.TokenCmd != "" {
 		out.TokenCmd = next.TokenCmd
+	}
+	if next.Description != "" {
+		out.Description = next.Description
 	}
 	if next.Headers != nil {
 		out.Headers = next.Headers

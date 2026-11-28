@@ -1,0 +1,146 @@
+everything <tool> [flags]  (13 tools; <tool> --help lists its flags)
+  echo                            Echoes back the input string
+  get-annotated-message           Demonstrates how annotations can be used to
+                                  provide metadata about content.
+  get-env                         Returns all environment variables, helpful for
+                                  debugging MCP server configuration
+  get-resource-links              Returns up to ten resource links that
+                                  reference different types of resources
+  get-resource-reference          Returns a resource reference that can be used
+                                  by MCP clients
+  get-structured-content          Returns structured content along with an
+                                  output schema for client data validation
+  get-sum                         Returns the sum of two numbers
+  get-tiny-image                  Returns a tiny MCP logo image.
+  gzip-file-as-resource           Compresses a single file using gzip
+                                  compression.
+  toggle-simulated-logging        Toggles simulated, random-leveled logging on
+                                  or off.
+  toggle-subscriber-updates       Toggles simulated resource subscription
+                                  updates on or off.
+  trigger-long-running-operation  Demonstrates a long running operation with
+                                  progress updates.
+  simulate-research-query         Simulates a deep research operation that
+                                  gathers, analyzes, and synthesizes
+                                  information.
+
+=== echo
+everything echo --message <string> [flags]
+  Echoes back the input string
+  --message <string>  Message to echo [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== get-annotated-message
+everything get-annotated-message --messageType <error|success|debug> [flags]
+  Demonstrates how annotations can be used to provide metadata about content.
+  --[no-]includeImage  Whether to include an example image (default false)
+  --messageType <error|success|debug>  Type of message to demonstrate different
+      annotation patterns [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== get-env
+everything get-env [flags]
+  Returns all environment variables, helpful for debugging MCP server
+  configuration
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== get-resource-links
+everything get-resource-links [flags]
+  Returns up to ten resource links that reference different types of resources
+  --count <number>  Number of resource links to return (1-10) (default 3)
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== get-resource-reference
+everything get-resource-reference [flags]
+  Returns a resource reference that can be used by MCP clients
+  --resourceId <number>  ID of the text resource to fetch (default 1)
+  --resourceType <Text|Blob>  (default Text)
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== get-structured-content
+everything get-structured-content --location <New York|Chicago|Los Angeles>
+    [flags]
+  Returns structured content along with an output schema for client data
+  validation
+  --location <New York|Chicago|Los Angeles>  Choose city [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== get-sum
+everything get-sum --a <number> --b <number> [flags]
+  Returns the sum of two numbers
+  --a <number>  First number [required]
+  --b <number>  Second number [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== get-tiny-image
+everything get-tiny-image [flags]
+  Returns a tiny MCP logo image.
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== gzip-file-as-resource
+everything gzip-file-as-resource [flags]
+  Compresses a single file using gzip compression. Depending upon the selected
+  output type, returns either the compressed data as a gzipped resource or a
+  resource link, allowing it to be downloaded in a subsequent request during the
+  current session.
+  --data <string>  URL or data URI of the file content to compress (default
+      https://raw.githubusercontent.com/modelcontextprotocol/servers/refs/heads/main/README.md)
+  --name <string>  Name of the output file (default README.md.gz)
+  --outputType <resourceLink|resource>  How the resulting gzipped file should be
+      returned. 'resourceLink' returns a link to a resource that can be read
+      later, 'resource' returns a full resource object. (default resourceLink)
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== toggle-simulated-logging
+everything toggle-simulated-logging [flags]
+  Toggles simulated, random-leveled logging on or off.
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== toggle-subscriber-updates
+everything toggle-subscriber-updates [flags]
+  Toggles simulated resource subscription updates on or off.
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== trigger-long-running-operation
+everything trigger-long-running-operation [flags]
+  Demonstrates a long running operation with progress updates.
+  --duration <number>  Duration of the operation in seconds (default 10)
+  --steps <number>  Number of steps in the operation (default 5)
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== simulate-research-query
+everything simulate-research-query --topic <string> [flags]
+  Simulates a deep research operation that gathers, analyzes, and synthesizes
+  information. Demonstrates MCP task-based operations with progress through
+  multiple stages. If 'ambiguous' is true and client supports elicitation, sends
+  an elicitation request for clarification.
+  --[no-]ambiguous  Simulate an ambiguous query that requires clarification
+      (triggers input_required status) (default false)
+  --topic <string>  The research topic to investigate [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.

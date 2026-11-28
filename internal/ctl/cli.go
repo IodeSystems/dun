@@ -1,0 +1,501 @@
+package ctl
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// The commands a model runs through bash: `dunctl plan …`, `dunctl agent
+// …`, `dunctl bash …`, `dunctl ask` and `dunctl recap`. One table: each
+// verb's params are a JSON Schema (Schema), and parsing and every --help
+// are made from it, so another front end (an MCP server) can serve the
+// same table as tools.
+
+// Cmd is the model-facing command's name: dun's binary run as dunctl
+// (cmd/dun: argv[0]'s base name), never the root `dun` command.
+const Cmd = "dunctl"
+
+// Param is one param of a verb: a JSON Schema property, and how the
+// command line writes it.
+type Param struct {
+	Name     string // the param's key
+	Type     string // "string", "array" (of strings: a comma list on the command line), or "boolean" (a --flag with no value)
+	Desc     string
+	Required bool
+	Enum     []string
+	// The command line: Pos is a positional argument (in Schema order);
+	// else a --flag named Flag ("" is Name with _ as -). StdinOnly: no
+	// argument or flag, only stdin fills it (Verb.Stdin). Show is how
+	// usage writes the value.
+	Pos       bool
+	Flag      string
+	StdinOnly bool
+	Show      string
+}
+
+// Schema is a verb's params, in command-line order. It marshals as a JSON
+// Schema object.
+type Schema []Param
+
+// MarshalJSON is s as a JSON Schema: {type: object, properties, required,
+// additionalProperties: false}.
+func (s Schema) MarshalJSON() ([]byte, error) {
+	props := map[string]any{}
+	required := []string{}
+	for _, p := range s {
+		m := map[string]any{"type": p.Type, "description": p.Desc}
+		if p.Type == "array" {
+			m["items"] = map[string]any{"type": "string"}
+		}
+		if len(p.Enum) > 0 {
+			m["enum"] = p.Enum
+		}
+		props[p.Name] = m
+		if p.Required {
+			required = append(required, p.Name)
+		}
+	}
+	return json.Marshal(map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false})
+}
+
+// flag is p's --flag name; "" for a positional or stdin-only param.
+func (p Param) flag() string {
+	switch {
+	case p.Pos || p.StdinOnly:
+		return ""
+	case p.Flag != "":
+		return p.Flag
+	}
+	return strings.ReplaceAll(p.Name, "_", "-")
+}
+
+// Verb is one command.
+type Verb struct {
+	Group  string // "plan", "agent", "bash"; "" for a top-level one (ask, recap)
+	Name   string
+	Method string
+	Help   string
+	Params Schema
+	// Aliases are other names for the verb (models guess `plan done`).
+	Aliases []string
+	// FlagAliases map a flag models guess (--title, --desc) to the param
+	// it means, positional or stdin-only included.
+	FlagAliases map[string]string
+	// Example is one complete command, shown with a missing-param error.
+	Example string
+	// Stdin is the param stdin fills when it is not a terminal ("" none).
+	Stdin     string
+	StdinShow string
+	// ReadFile names a param whose value is a file the command reads (on the
+	// caller's side: "-" or none is stdin) into ReadInto; the param is sent
+	// as the file's absolute path.
+	ReadFile, ReadInto string
+	// Timeout is the client's wait (0: DefaultTimeout). DUN_CTL_TIMEOUT overrides.
+	Timeout time.Duration
+}
+
+// DefaultTimeout is a verb's wait when it names none.
+const DefaultTimeout = 2 * time.Minute
+
+// Wait is how long a call of v waits: DUN_CTL_TIMEOUT (a Go duration, or
+// seconds) over the verb's Timeout over DefaultTimeout.
+func (v Verb) Wait(getenv func(string) string) time.Duration {
+	if e := strings.TrimSpace(getenv("DUN_CTL_TIMEOUT")); e != "" {
+		if d, err := time.ParseDuration(e); err == nil && d > 0 {
+			return d
+		}
+		if n, err := strconv.ParseFloat(e, 64); err == nil && n > 0 {
+			return time.Duration(n * float64(time.Second))
+		}
+	}
+	if v.Timeout > 0 {
+		return v.Timeout
+	}
+	return DefaultTimeout
+}
+
+// stepArg is a step number as a positional argument.
+func stepArg(name, desc string) Param {
+	return Param{Name: name, Type: "string", Desc: desc, Required: true, Pos: true, Show: "N"}
+}
+
+// Verbs is every command.
+var Verbs = []Verb{
+	{Group: "plan", Name: "add", Method: "plan.add", Help: "Add a step, as todo. The step's body (context, links, notes) is read from stdin when stdin is a file or a pipe.",
+		Params: Schema{
+			{Name: "title", Type: "string", Desc: "the step's title", Required: true, Pos: true, Show: `"<title>"`},
+			{Name: "effort", Type: "string", Desc: "how hard the step is: its requests think that much (low, medium, high are mapped onto the model's own levels: its lowest, middle, highest)", Show: "low|medium|high"},
+			{Name: "needs", Type: "array", Desc: "the steps it waits on", Show: "1,2"},
+			{Name: "done_when", Type: "string", Desc: "the check that says it is done", Required: true, Show: `"<check>"`},
+			{Name: "report", Type: "string", Desc: "what a sub-agent's report on it must contain (default: files changed, how done when was checked, what is left)", Show: `"<what to report>"`},
+			{Name: "body", Type: "string", Desc: "the step's body: context, links, notes", StdinOnly: true},
+		}, Stdin: "body", StdinShow: "[< body.md]",
+		FlagAliases: map[string]string{"desc": "body", "description": "body", "summary": "body", "details": "body", "done": "done_when", "check": "done_when"},
+		Example:     `dunctl plan add "Fix the parser" --effort medium --done-when "go test ./parser passes"`},
+	{Group: "plan", Name: "start", Method: "plan.start", Help: "Mark a step [>] doing. Every step it needs must be done.",
+		Params: Schema{stepArg("id", "the step")}},
+	{Group: "plan", Name: "close", Aliases: []string{"done"}, Method: "plan.close", Help: "Mark a step [x] done, with an account of how its done-when check was met.",
+		Params: Schema{stepArg("id", "the step"),
+			{Name: "account", Type: "string", Desc: "how the check was met", Required: true, Show: `"<what was done>"`}},
+		FlagAliases: map[string]string{"why": "account", "summary": "account", "result": "account"},
+		Example:     `dunctl plan close 1 --account "go test ./parser passes"`},
+	{Group: "plan", Name: "block", Method: "plan.block", Help: "Mark a step [!] blocked, with why. start takes it back.",
+		Params: Schema{stepArg("id", "the step"),
+			{Name: "reason", Type: "string", Desc: "what it waits on", Required: true, Show: `"<why>"`}}},
+	{Group: "plan", Name: "drop", Method: "plan.drop", Help: "Mark a step [-] dropped, with why. Steps are dropped, never deleted.",
+		Params: Schema{stepArg("id", "the step"),
+			{Name: "reason", Type: "string", Desc: "why it is not needed", Required: true, Show: `"<why>"`}}},
+	{Group: "plan", Name: "needs", Method: "plan.needs", Help: "Set the steps step N waits on, replacing its needs (a dropped or blocked need holds a step forever).",
+		Params: Schema{stepArg("id", "the step"),
+			{Name: "set", Type: "array", Desc: "the steps it waits on now; none for none", Required: true, Show: "1,3|none"}}},
+	{Group: "plan", Name: "import", Method: "plan.import", Help: "Make a plan file the session's plan (docs/plan-format.md). Every problem is reported at once, with its line, and nothing is imported. A plan that has steps already is kept unless --replace. The result file goes beside the file (<name>.result.json).",
+		Params: Schema{
+			{Name: "path", Type: "string", Desc: "the plan file (- or none: stdin)", Pos: true, Show: "<file>"},
+			{Name: "replace", Type: "boolean", Desc: "replace a plan that has steps (refused while a sub-agent works one)", Show: ""},
+			{Name: "text", Type: "string", Desc: "the plan's text (the file's, or stdin)", StdinOnly: true},
+		}, Stdin: "text", ReadFile: "path", ReadInto: "text",
+		Example: "dunctl plan import plan.md"},
+	{Group: "plan", Name: "result", Method: "plan.result", Help: "Write the plan's result file now: per step its status, report, check, tokens, rounds and reopens, and totals (docs/plan-format.md). The session's end writes it too.",
+		Params: Schema{{Name: "path", Type: "string", Desc: "where (default: DUN_PLAN_RESULT, else beside the imported plan, else the plan dir)", Show: "<file>"}}},
+	{Group: "plan", Name: "reopen", Method: "plan.reopen", Help: "Send step N back to a sub-agent with why, and its previous report. After 2 reopens the step is blocked instead, and it is yours to decide.",
+		Params: Schema{stepArg("id", "the step"),
+			{Name: "reason", Type: "string", Desc: "what is wrong with the work", Required: true, Show: `"<why>"`}},
+		FlagAliases: map[string]string{"why": "reason"},
+		Example:     `dunctl plan reopen 2 --reason "go test ./parser fails: TestEmpty"`},
+	{Group: "plan", Name: "show", Method: "plan.show", Help: "Print the plan (one line per step, then what is ready), or step N's whole section.",
+		Params: Schema{{Name: "id", Type: "string", Desc: "the step (default: the whole plan)", Pos: true, Show: "N"}}},
+	{Group: "agent", Name: "run", Method: "agent.run", Help: "Start a sub-agent on step N: its brief is the step's section (title, done when, body). It works with bash, read and write, at the step's effort. Its report arrives as a notice; you check it and close the step.",
+		Params: Schema{{Name: "step", Type: "string", Desc: "the step it works", Required: true, Show: "N"}}},
+	{Group: "agent", Name: "tell", Method: "agent.tell", Help: "Send a message to the sub-agent on step N: more work, or the answer to its question.",
+		Params: Schema{stepArg("step", "the sub-agent's step"),
+			{Name: "message", Type: "string", Desc: "the message", Required: true, Pos: true, Show: `"<msg>"`}}},
+	{Group: "agent", Name: "stop", Method: "agent.stop", Help: "Stop the sub-agent on step N. The step stays as it is.",
+		Params: Schema{stepArg("step", "the sub-agent's step")}},
+	{Group: "agent", Name: "ls", Method: "agent.ls", Help: "List the sub-agents: step, child, state (running, waiting-on-ask, done, stopped), effort, runtime, its last report's first line."},
+	{Group: "bash", Name: "ls", Method: "bash.ls", Help: "List your background jobs: id, pid, state, runtime, command, output and stdin paths, monitor."},
+	{Group: "bash", Name: "kill", Method: "bash.kill", Help: "End background job N and everything it started. Its end arrives as a notice.",
+		Params: Schema{stepArg("id", "the job"),
+			{Name: "signal", Type: "string", Desc: "the signal (default TERM: then KILL after a grace)", Show: "TERM|INT|HUP|KILL|…"}}},
+	{Group: "bash", Name: "monitor", Method: "bash.monitor", Help: "Set when background job N tells you about itself; with no flags, show it. Reports say how much it wrote to stdout/stderr, not what.",
+		Params: Schema{stepArg("id", "the job"),
+			{Name: "every", Type: "string", Desc: "a report of new output at most this often, at least 60s; 0 off", Show: "60s"},
+			{Name: "every_bytes", Type: "string", Desc: "a report each N more bytes written; 0 off", Show: "N"},
+			{Name: "mute", Type: "string", Desc: "on: no reports and no end notice; it keeps running", Enum: []string{"on", "off"}, Show: "on|off"},
+		}},
+	{Name: "ask", Method: "ask", Help: "A sub-agent's question to the agent that started it. Then end your turn: the answer is your next message.",
+		Params: Schema{{Name: "question", Type: "string", Desc: "the question", Required: true, Pos: true, Show: `"<question>"`}}},
+	{Name: "recap", Method: "recap", Help: "Replace this turn's work, since the latest message to you, with a summary: what happened and what is true now, " +
+		"standing on its own. Your own context only: a parent's or a sub-agent's. Each removed call stays as a one-line stub with the path " +
+		"of its result, to read again. The summary is read from stdin when stdin is a file or a pipe, else from --summary.",
+		Params: Schema{
+			{Name: "summary", Type: "string", Desc: "the account that replaces the span (or on stdin)", Show: `"<what is true now>"`},
+			{Name: "from", Type: "string", Desc: "start later: after the entry in this turn that has this exact phrase", Show: `"<phrase>"`},
+			{Name: "keep", Type: "array", Desc: "results to keep word for word, by a phrase from the call", Show: `"<phrase>,…"`},
+			{Name: "drop", Type: "array", Desc: "calls to remove with no stub, named as for keep", Show: `"<phrase>,…"`},
+		}, Stdin: "summary", StdinShow: "[< summary.md]"},
+}
+
+// Groups are the verb groups, in order.
+var Groups = []string{"plan", "agent", "bash"}
+
+func (v Verb) full() string {
+	if v.Group == "" {
+		return Cmd + " " + v.Name
+	}
+	return Cmd + " " + v.Group + " " + v.Name
+}
+
+// Usage is the verb's one-line form.
+func (v Verb) Usage() string {
+	parts := []string{v.full()}
+	for _, p := range v.Params {
+		switch {
+		case p.Pos && p.Required:
+			parts = append(parts, p.Show)
+		case p.Pos:
+			parts = append(parts, "["+p.Show+"]")
+		case p.flag() != "" && p.Type == "boolean":
+			parts = append(parts, "[--"+p.flag()+"]")
+		case p.flag() != "":
+			s := "--" + p.flag() + " " + p.Show
+			if !p.Required {
+				s = "[" + s + "]"
+			}
+			parts = append(parts, s)
+		}
+	}
+	if v.StdinShow != "" {
+		parts = append(parts, v.StdinShow)
+	}
+	return strings.Join(parts, " ")
+}
+
+// HelpText is the verb's --help.
+func (v Verb) HelpText() string {
+	var b strings.Builder
+	b.WriteString(v.Usage() + "\n  " + v.Help + "\n")
+	for _, p := range v.Params {
+		if f := p.flag(); f != "" && p.Type == "boolean" {
+			fmt.Fprintf(&b, "  --%s  %s\n", f, p.Desc)
+		} else if f != "" {
+			fmt.Fprintf(&b, "  --%s %s  %s\n", f, p.Show, p.Desc)
+		}
+	}
+	b.WriteString("  --session <id>  the session (default $DUN_SESSION)\n")
+	return b.String()
+}
+
+// GroupHelp is a group's --help: each verb's usage and help.
+func GroupHelp(group string) string {
+	var b strings.Builder
+	for _, v := range Verbs {
+		if v.Group == group {
+			b.WriteString(v.Usage() + "\n  " + v.Help + "\n")
+		}
+	}
+	b.WriteString("Each verb takes --help, and --session <id> (default $DUN_SESSION).\n")
+	return b.String()
+}
+
+// Help is `dunctl --help`: every verb's usage and the first sentence of
+// its help.
+func Help() string {
+	var b strings.Builder
+	b.WriteString(Cmd + ": this dun session's plan, sub-agents, background jobs, ask, recap and MCP servers.\n")
+	for _, v := range Verbs {
+		first, _, _ := strings.Cut(v.Help, ". ")
+		b.WriteString(v.Usage() + "\n  " + strings.TrimSuffix(first, ".") + ".\n")
+	}
+	b.WriteString(MCPHelp)
+	b.WriteString("Each command takes --help.\n")
+	return b.String()
+}
+
+func isGroup(name string) bool {
+	for _, g := range Groups {
+		if g == name {
+			return true
+		}
+	}
+	return false
+}
+
+func find(group, name string) (Verb, bool) {
+	for _, v := range Verbs {
+		if v.Group == group && (v.Name == name || slices.Contains(v.Aliases, name)) {
+			return v, true
+		}
+	}
+	return Verb{}, false
+}
+
+// Parse reads args (after "dunctl") into the verb and its params, the
+// --session flag and whether help was asked. A help request returns the
+// text to print in help.
+func Parse(args []string) (v Verb, params map[string]any, session, help string, err error) {
+	if len(args) == 0 {
+		return v, nil, "", "", fmt.Errorf("no command\n%s", Help())
+	}
+	if isHelp(args[0]) {
+		return v, nil, "", Help(), nil
+	}
+	rest := args[1:]
+	var ok bool
+	if v, ok = find("", args[0]); !ok {
+		group := args[0]
+		if !isGroup(group) {
+			return v, nil, "", "", fmt.Errorf("%s: no command %q\n%s", Cmd, group, Help())
+		}
+		if len(rest) == 0 || isHelp(rest[0]) {
+			return v, nil, "", GroupHelp(group), nil
+		}
+		if v, ok = find(group, rest[0]); !ok {
+			return v, nil, "", "", fmt.Errorf("%s %s: no verb %q\n%s", Cmd, group, rest[0], GroupHelp(group))
+		}
+		rest = rest[1:]
+	}
+	params = map[string]any{}
+	var pos []string
+	for i := 0; i < len(rest); i++ {
+		a := rest[i]
+		if isHelp(a) {
+			return v, nil, "", v.HelpText(), nil
+		}
+		if !strings.HasPrefix(a, "--") || a == "--" {
+			pos = append(pos, a)
+			continue
+		}
+		name, val, hasVal := strings.Cut(strings.TrimPrefix(a, "--"), "=")
+		if bp, ok := v.param(name); ok && bp.Type == "boolean" && !bp.Pos && !bp.StdinOnly {
+			on := true
+			if hasVal {
+				on = val == "true" || val == "1" || val == "yes"
+			}
+			params[bp.Name] = on
+			continue
+		}
+		if !hasVal {
+			if i+1 >= len(rest) {
+				return v, nil, "", "", fmt.Errorf("%s: --%s needs a value\n%s", v.full(), name, v.Usage())
+			}
+			i++
+			val = rest[i]
+		}
+		if name == "session" {
+			session = val
+			continue
+		}
+		p, ok := v.param(name)
+		if !ok {
+			return v, nil, "", "", fmt.Errorf("%s: unknown flag --%s\n%s", v.full(), name, v.Usage())
+		}
+		if p.Pos || p.StdinOnly {
+			params[p.Name] = val // --title "x" for the positional title, --desc "x" for the body
+			continue
+		}
+		if p.Type == "array" {
+			var list []string
+			for _, x := range strings.Split(val, ",") {
+				if x = strings.TrimSpace(x); x != "" {
+					list = append(list, x)
+				}
+			}
+			params[p.Name] = list
+		} else {
+			params[p.Name] = val
+		}
+	}
+	n := 0
+	for _, p := range v.Params {
+		if !p.Pos {
+			continue
+		}
+		if _, given := params[p.Name]; given && n >= len(pos) {
+			// by a flag: --title "x"
+		} else if n < len(pos) {
+			params[p.Name] = pos[n]
+		} else if p.Required {
+			return v, nil, "", "", fmt.Errorf("%s: missing %s\n%s%s", v.full(), p.Show, v.Usage(), v.exampleLine())
+		}
+		n++
+	}
+	if len(pos) > n {
+		return v, nil, "", "", fmt.Errorf("%s: too many arguments (quote a title or a message)\n%s", v.full(), v.Usage())
+	}
+	for _, p := range v.Params {
+		if _, ok := params[p.Name]; p.Required && !p.Pos && !ok {
+			return v, nil, "", "", fmt.Errorf("%s: --%s is required\n%s%s", v.full(), p.flag(), v.Usage(), v.exampleLine())
+		}
+	}
+	return v, params, session, "", nil
+}
+
+// exampleLine is the verb's example as an error's last line ("" none).
+func (v Verb) exampleLine() string {
+	if v.Example == "" {
+		return ""
+	}
+	return "\nExample: " + v.Example
+}
+
+// param is the flag param named name (its --flag or its key).
+func (v Verb) param(name string) (Param, bool) {
+	if to, ok := v.FlagAliases[name]; ok {
+		name = to
+	}
+	for _, p := range v.Params {
+		if f := p.flag(); f != "" && (f == name || p.Name == name) {
+			return p, true
+		}
+		if (p.Pos || p.StdinOnly) && p.Name == name {
+			return p, true
+		}
+	}
+	return Param{}, false
+}
+
+func isHelp(a string) bool { return a == "--help" || a == "-h" || a == "help" }
+
+// MCP is `dunctl mcp …` (internal/mcpx/cli, set by the binary): its
+// commands are made at run time from the servers' schemas, not from
+// Verbs. stdin is nil when it holds no data.
+var MCP func(args []string, getenv func(string) string, stdin io.Reader, stdout, stderr io.Writer) int
+
+// MCPHelp is `dunctl --help`'s line for mcp.
+const MCPHelp = Cmd + " mcp [<server> [<tool> [flags]]] [--help]\n  This session's MCP servers: list them, a server's tools, a tool's flags; call a tool.\n"
+
+// Run is the command line: parse args, call the session's socket, print
+// the answer. stdin is read for a verb's Stdin param when stdinData is
+// true (stdin is a file or a pipe). The exit code: 0 done, 1 refused or
+// failed, 2 a usage error.
+func Run(args []string, getenv func(string) string, stdin io.Reader, stdinData bool, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "mcp" && MCP != nil {
+		if !stdinData {
+			stdin = nil
+		}
+		return MCP(args[1:], getenv, stdin, stdout, stderr)
+	}
+	v, params, session, help, err := Parse(args)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	if help != "" {
+		fmt.Fprint(stdout, help)
+		return 0
+	}
+	if v.ReadFile != "" {
+		if p, _ := params[v.ReadFile].(string); p != "" && p != "-" {
+			b, err := os.ReadFile(p)
+			if err != nil {
+				fmt.Fprintf(stderr, "%s: %v\n", v.full(), err)
+				return 1
+			}
+			params[v.ReadInto] = string(b)
+			if abs, err := filepath.Abs(p); err == nil {
+				params[v.ReadFile] = abs
+			}
+		} else {
+			delete(params, v.ReadFile)
+		}
+	}
+	if _, has := params[v.Stdin]; v.Stdin != "" && !has && stdinData && stdin != nil {
+		if b, err := io.ReadAll(io.LimitReader(stdin, MaxLine/2)); err == nil && strings.TrimSpace(string(b)) != "" {
+			params[v.Stdin] = string(b)
+		}
+	}
+	env := FromEnv(session, getenv)
+	if env.Sock == "" {
+		fmt.Fprintf(stderr, "%s: no control socket: run it from a lean dun session's bash (DUN_CTL, DUN_SESSION)\n", v.full())
+		return 1
+	}
+	raw, _ := json.Marshal(params)
+	ctx, cancel := context.WithTimeout(context.Background(), v.Wait(getenv))
+	defer cancel()
+	rep, err := Call(ctx, env.Sock, Request{ID: 1, Method: v.Method, Token: env.Token, Session: env.Session, Params: raw})
+	if err != nil {
+		fmt.Fprintf(stderr, "%s: %v\n", v.full(), err)
+		return 1
+	}
+	if rep.Error != nil {
+		fmt.Fprintf(stderr, "%s: %s\n", v.full(), rep.Error.Message)
+		return 1
+	}
+	if rep.V > ProtocolVersion {
+		fmt.Fprintf(stderr, "%s: the socket speaks protocol v%d; this dunctl knows v%d\n", v.full(), rep.V, ProtocolVersion)
+		return 1
+	}
+	var t Text
+	if json.Unmarshal(rep.Result, &t) == nil && t.Text != "" {
+		fmt.Fprint(stdout, strings.TrimRight(t.Text, "\n")+"\n")
+	}
+	return 0
+}

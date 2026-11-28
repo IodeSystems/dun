@@ -29,6 +29,7 @@ func init() {
 	event[Recap]("recap")
 	event[Compaction]("compaction")
 	event[Compacting]("compacting")
+	event[Nudge]("nudge")
 	event[Session]("session")
 	event[History]("history")
 	event[Workspace]("workspace")
@@ -63,6 +64,9 @@ func init() {
 	event[SkillFile]("skill_file")
 	event[Extensions]("extensions")
 	event[Plan]("plan")
+	event[Effort]("effort")
+	event[PlanAdvance]("plan_advance")
+	event[PlanStep]("plan_step")
 	event[Journal]("journal")
 	event[Until]("until")
 	// The protocol's own.
@@ -179,6 +183,15 @@ type Request struct {
 	Exact         bool    `json:"exact,omitempty"`
 	Ctx           int     `json:"ctx,omitempty"`
 	Window        int     `json:"window,omitempty"`
+	// Effort is the main role's reasoning level the request was sent with,
+	// after the clamp; absent when none was set (the provider's default).
+	Effort string `json:"effort,omitempty"`
+	// ThinkBudget is the thinking budget (reasoning_budget_tokens) the
+	// request was sent with: a lean step's; absent when none was set.
+	ThinkBudget int `json:"thinkBudget,omitempty"`
+	// ThinkPhase is what that budget was for: "step", "plan" (no step
+	// started yet) or "between" (steps, none doing); absent with no budget.
+	ThinkPhase string `json:"thinkPhase,omitempty"`
 	// Session is the engine's figures over the session so far, on every
 	// request event, so the last one (a snapshot's) is the whole status bar:
 	// a client shows it and adds nothing up. Nil from an older engine.
@@ -539,6 +552,15 @@ type Recap struct {
 	Chars   int    `json:"chars"`
 	Note    string `json:"note"`
 	Detail  string `json:"detail"`
+}
+
+// Nudge is a cue or notice from dun's nudge registry given to an agent
+// (harness/nudges.go, docs/nudges.md): Name is the registry's name, Agent
+// the agent it went to (0: the root). For eval analysis to count what a
+// run received; no client shows it.
+type Nudge struct {
+	Name  string `json:"name"`
+	Agent int    `json:"agent,omitempty"`
 }
 
 // Compaction is history folded into a summary.
@@ -1308,6 +1330,63 @@ type ExtVerb struct {
 // whenever the plan changes, whoever changed it (the model's plan tool or a
 // person). Rows are in tree order; a node with several parents has a row
 // under each, the later ones with Repeat set.
+// Effort: lean mode changed the main role's reasoning level (docs/lean.md
+// "Effort follows the step"). Level is the level sent, clamped to
+// the levels the model takes; Asked is the level asked for;
+// Source is why: "step" (a step was assigned), "restore" (the parent's step
+// was handed off or ended: the level from before it), "stepup" (failed
+// results in a row), "user" (/effort). Step is the step it is for, "" none.
+type Effort struct {
+	Level  string `json:"level"`
+	Asked  string `json:"asked,omitempty"`
+	Source string `json:"source"`
+	Step   string `json:"step,omitempty"`
+}
+
+// PlanAdvance: lean mode's auto-advance gave the parent a step (docs/lean.md
+// "Auto-advance"). Recommend is "handoff" or "here"; Text is the notice the
+// model gets with its next tool result.
+type PlanAdvance struct {
+	Step      string `json:"step"`
+	Recommend string `json:"recommend"`
+	Text      string `json:"text,omitempty"`
+}
+
+// PlanStep: a lean plan step's sub-agent work moved (docs/plan-format.md
+// "Events"). Kind: dispatch (a child started on it), done (the child's run
+// ended), join (dun's join of that run: merge, conformance, deviations),
+// reopen (sent back to a sub-agent), block (reopened too often), finish
+// (every step closed). The rest are set where they apply.
+type PlanStep struct {
+	Kind    string `json:"kind"`
+	Step    string `json:"step,omitempty"`
+	Child   int    `json:"child,omitempty"`
+	Attempt int    `json:"attempt,omitempty"`
+	// Context is the sub-agent's context mode (DUN_SUB_CONTEXT), Isolation
+	// its isolation (shared, worktree, copy).
+	Context   string `json:"context,omitempty"`
+	Isolation string `json:"isolation,omitempty"`
+	Conduct   bool   `json:"conduct,omitempty"`
+	// done: the child's run, cumulative over its life.
+	TokensIn     int `json:"tokens_in,omitempty"`
+	TokensCached int `json:"tokens_cached,omitempty"`
+	TokensOut    int `json:"tokens_out,omitempty"`
+	Rounds       int `json:"rounds,omitempty"`
+	Reads        int `json:"reads,omitempty"`
+	Rereads      int `json:"rereads,omitempty"`
+	// join: the check (done when's command), its exit and output's tail;
+	// OK is the conformance verdict and Problems why not.
+	Command      string   `json:"command,omitempty"`
+	Exit         *int     `json:"exit,omitempty"`
+	Output       string   `json:"output,omitempty"`
+	OK           *bool    `json:"ok,omitempty"`
+	Problems     []string `json:"problems,omitempty"`
+	FilesChanged []string `json:"files_changed,omitempty"`
+	Deviations   []string `json:"deviations,omitempty"`
+	// reopen, block: why.
+	Reason string `json:"reason,omitempty"`
+}
+
 type Plan struct {
 	Mode     bool       `json:"mode,omitempty"`     // plan mode is on
 	Approved bool       `json:"approved,omitempty"` // the person approved the plan

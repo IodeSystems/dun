@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -170,4 +171,97 @@ func factKeys(c llm.Capabilities) []string {
 	}
 	sort.Strings(ks)
 	return ks
+}
+
+// maxRefusal is OpenAI's shape for an effort value the model does not take.
+const maxRefusal = `{"error":{"message":"Invalid value: 'max'. Supported values are: 'low', 'medium', and 'high'.","type":"invalid_request_error","param":"reasoning_effort","code":"unsupported_value"}}`
+
+// A refusal through a gateway is stored in the record of the route that
+// served it (agentkit v0.43.0: X-Corrallm-Served), not in the endpoint's ""
+// record, and the next Client is seeded with that route's record.
+func TestCaps_ProviderRecordStoredAndSeeded(t *testing.T) {
+	capsHome(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		w.Header().Set(llm.HeaderServed, "glm-fw")
+		if strings.Contains(string(b), `"reasoning_effort":"max"`) {
+			w.WriteHeader(400)
+			io.WriteString(w, maxRefusal)
+			return
+		}
+		io.WriteString(w, `{"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`)
+	}))
+	defer srv.Close()
+	newClient := func() *llm.Client {
+		c := llm.NewClient(srv.URL+"/v1", "", "glm")
+		c.SetReasoningDialect(llm.DialectOpenAI)
+		c.RetryBudget = time.Millisecond
+		TrackCaps(c, "low")
+		return c
+	}
+	c := newClient()
+	if _, err := c.ChatWithOpts(context.Background(), []llm.Message{{Role: "user", Content: "hi"}}, nil, &llm.ChatOpts{Effort: llm.EffortMax}); err != nil {
+		t.Fatal(err)
+	}
+	WaitCapsStores()
+	snap := c.Capabilities()
+	recs := LoadProviderCapsIn(CapsDir(), snap.Endpoint, snap.Model)
+	if len(recs) != 2 || recs[0].Provider != "" || recs[1].Provider != "glm-fw" {
+		t.Fatalf("stored records %+v, want \"\" and glm-fw", recs)
+	}
+	if r, _ := recs[1].RefusedEfforts(); !slices.Contains(r, "max") {
+		t.Errorf("glm-fw refused = %v, want max", r)
+	}
+	if r, _ := recs[0].RefusedEfforts(); slices.Contains(r, "max") {
+		t.Errorf("the route's refusal was stored as the endpoint's: %+v", recs[0].Facts)
+	}
+	if _, ok := recs[0].Facts[llm.CapReasoningOff]; ok {
+		t.Error("the host pin was stored")
+	}
+
+	c2 := newClient()
+	var got []string
+	for _, r := range c2.ProviderCapabilities() {
+		got = append(got, r.Provider)
+	}
+	if !slices.Equal(got, []string{"", "glm-fw"}) {
+		t.Fatalf("seeded records %v, want \"\" and glm-fw", got)
+	}
+	if r, _ := c2.Capabilities().RefusedEfforts(); !slices.Contains(r, "max") {
+		t.Errorf("the merged view lost the route's refusal: %v", r)
+	}
+	if off, ok := c2.Capabilities().OffEffort(); !ok || off != "low" {
+		t.Errorf("effort_off pin lost: %q %v", off, ok)
+	}
+}
+
+// A file written before agentkit v0.43.0 (endpoint+model, no providers) loads
+// as the "" record; storing keeps it there and adds the routes beside it.
+func TestCaps_LegacyFileIsTheEndpointRecord(t *testing.T) {
+	capsHome(t)
+	c := llm.NewClient("https://llm.example/v1", "", "glm")
+	snap := c.Capabilities()
+	legacy := fmt.Sprintf(`{"Endpoint":%q,"Model":%q,"Facts":{%q:{"Value":"true","Source":"refused"}}}`,
+		snap.Endpoint, snap.Model, llm.CapReasoningThinkingOnly)
+	if err := os.MkdirAll(CapsDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(capsFile(snap.Endpoint, snap.Model), []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	TrackCaps(c, "")
+	recs := c.ProviderCapabilities()
+	if len(recs) != 1 || recs[0].Provider != "" || recs[0].Facts[llm.CapReasoningThinkingOnly].Value != "true" {
+		t.Fatalf("seeded %+v, want the legacy facts as the \"\" record", recs)
+	}
+	if err := StoreCapsIn(CapsDir(), llm.Capabilities{Endpoint: snap.Endpoint, Model: snap.Model, Provider: "a/b",
+		Facts: map[string]llm.Fact{llm.CapReasoningEffortsRefused: {Value: "max", Source: llm.SourceRefused}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := LoadCaps(snap.Endpoint, snap.Model); got.Facts[llm.CapReasoningThinkingOnly].Value != "true" {
+		t.Errorf("storing a route's record lost the endpoint's: %+v", got.Facts)
+	}
+	if recs := LoadProviderCapsIn(CapsDir(), snap.Endpoint, snap.Model); len(recs) != 2 || recs[1].Provider != "a/b" {
+		t.Errorf("records %+v, want \"\" and a/b", recs)
+	}
 }

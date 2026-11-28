@@ -79,6 +79,10 @@ func budgetNotice(budget, grace time.Duration) string {
 // NoteBudget queues the budget notice for the model's next call in the running
 // turn. Safe from any goroutine (the clock's timer calls it).
 func (h *Harness) NoteBudget(budget, grace time.Duration) {
+	if !h.nudgeOn(nudgeBudget) {
+		return
+	}
+	h.fired(nudgeBudget)
 	h.noteMu.Lock()
 	h.budgetNote = budgetNotice(budget, grace)
 	h.noteMu.Unlock()

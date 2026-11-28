@@ -1,0 +1,4 @@
+sample.txt: text, 8 lines, 65B
+block 1  1-2 21B "all: build"
+block 2  4-5 15B "test:"
+block 3  7-8 27B "Some prose"

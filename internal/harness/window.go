@@ -152,14 +152,6 @@ func cacheTTLSeconds() int {
 	return 0
 }
 
-// recapNudgeAt is the recap reminder's size in force.
-func recapNudgeAt() int {
-	if n := ctxOverride.recapNudge.Load(); n > 0 {
-		return int(n)
-	}
-	return recapNudgeTokens
-}
-
 var windowHTTP = &http.Client{Timeout: contextWindowTimeout}
 
 // modelsURLs are where e's model list may be, in order: like agentkit's
@@ -406,13 +398,13 @@ func (h *Harness) ContextStatus() string {
 		ttl = "unset"
 	}
 	return fmt.Sprintf("context: max %s · compact-buffer %s · tool-lod %s chars · recap-nudge %s · ceiling %s · cache-ttl %s",
-		max, numfmt.Grouped(maxOutputTokens()), numfmt.Grouped(lodChars()), numfmt.Grouped(recapNudgeAt()), ceiling, ttl)
+		max, numfmt.Grouped(maxOutputTokens()), numfmt.Grouped(lodChars()), numfmt.Grouped(h.nudgeKnob(nudgeRecapWindow, "tokens")), ceiling, ttl)
 }
 
 // ContextSettings is the settings in force, for a client.
 func (h *Harness) ContextSettings() (max int, maxFrom string, compactBuffer, toolLOD, recapNudge, ceiling, cacheTTL int) {
 	n, src := h.WindowStatus()
-	return n, src, maxOutputTokens(), lodChars(), recapNudgeAt(), ceilingTokens(), cacheTTLSeconds()
+	return n, src, maxOutputTokens(), lodChars(), h.nudgeKnob(nudgeRecapWindow, "tokens"), ceilingTokens(), cacheTTLSeconds()
 }
 
 // NewTestHarness is a harness with only an endpoint, for a client's tests of

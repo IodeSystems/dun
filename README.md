@@ -50,6 +50,10 @@ has them loads and ignores them. `dun doctor` lists each running poly-lsp root
 with its child LSPs, their RSS and indexed files. Detail:
 `docs/mcp-and-tools.md`, "poly-lsp guards".
 
+**MCP from bash, Python and JS:** `dun mcp`, `dunctl mcp`, `dun_mcp` and
+`@iodesystems/dun-mcp` call your servers' tools from a shell or a script
+(`docs/mcpx.md`).
+
 **Every server has three switches** — global (`$DUN_HOME/mcp.json`, every
 workspace), project (`$DUN_HOME/projects/<id>/dun.local.json`) and session
 (the session's `.mcp.json` beside its `.jsonl`). The session's wins if set,
@@ -161,11 +165,13 @@ it costs you that family, not your session.
 project's: `~/AGENTS.md`, `~/CLAUDE.md` and `~/.claude/CLAUDE.md` (the same
 bytes count once), within their own size budget, so the project's rules refine
 them. `/rules` lists each file and whether it was read. `DUN_USER_RULES=0`
-leaves them out (the Harbor adapter's default, for repeatable runs). See
+leaves them out (the Harbor adapter's default, for repeatable runs);
+`DUN_WORKSPACE_RULES=0` leaves the project's out. See
 `docs/decisions.md`, "User rules files".
 
 **dun writes nothing into the repos it works on** — no `.dun/`, no
-`.gitignore` entry to ask of anyone. What it keeps per project lives in
+`.gitignore` entry to ask of anyone (lean mode's plan file is in
+`$DUN_HOME` too; `docs/lean.md`). What it keeps per project lives in
 `$DUN_HOME/projects/<id>/` (default `~/.dun`):
 
     $DUN_HOME/projects.json                  absolute repo dir → id (minted on first sight)

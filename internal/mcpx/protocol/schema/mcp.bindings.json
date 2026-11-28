@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mcpx/1/mcp.bindings",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "required": ["server", "lang"],
+      "additionalProperties": false,
+      "properties": {
+        "server": {"type": "string"},
+        "lang": {"type": "string", "enum": ["python", "ts"]},
+        "workspace": {"type": "string"}
+      }
+    },
+    "result": {
+      "type": "object",
+      "required": ["server", "lang", "tools_hash", "path", "import", "generator"],
+      "additionalProperties": false,
+      "properties": {
+        "server": {"type": "string"},
+        "lang": {"type": "string", "enum": ["python", "ts"]},
+        "tools_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "path": {"type": "string"},
+        "import": {"type": "string"},
+        "generator": {"type": "string"}
+      }
+    }
+  }
+}

@@ -1,0 +1,362 @@
+playwright <tool> [flags]  (25 tools; <tool> --help lists its flags)
+  browser_close               Close the page
+  browser_resize              Resize the browser window
+  browser_console_messages    Returns all console messages
+  browser_handle_dialog       Handle a dialog
+  browser_emulate_media       Emulate CSS media features for the page, for
+                              example switch between the light and dark color
+                              scheme.
+  browser_evaluate            Evaluate JavaScript expression on page or element
+  browser_file_upload         Upload one or multiple files
+  browser_drop                Drop files or MIME-typed data onto an element, as
+                              if dragged from outside the page.
+  browser_find                Search the accessibility snapshot of the current
+                              page for text or a regular expression.
+  browser_fill_form           Fill multiple form fields
+  browser_press_key           Press a key on the keyboard
+  browser_type                Type text into editable element
+  browser_navigate            Navigate to a URL
+  browser_navigate_back       Go back to the previous page in the history
+  browser_network_requests    Returns a numbered list of network requests since
+                              loading the page.
+  browser_network_request     Returns full details (headers and body) of a
+                              single network request, or a single part if `part`
+                              is set.
+  browser_run_code_unsafe     Run a Playwright code snippet.
+  browser_take_screenshot     Take a screenshot of the current page.
+  browser_snapshot            Capture accessibility snapshot of the current
+                              page, this is better than screenshot
+  browser_click               Perform click on a web page
+  browser_drag                Perform drag and drop between two elements
+  browser_hover               Hover over element on page
+  browser_select_option       Select an option in a dropdown
+  browser_tabs                List, create, close, or select a browser tab.
+  browser_wait_for            Wait for text to appear or disappear or a
+                              specified time to pass
+
+=== browser_close
+playwright browser_close [flags]
+  Close the page
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== browser_resize
+playwright browser_resize --height <number> --width <number> [flags]
+  Resize the browser window
+  --height <number>  Height of the browser window [required]
+  --width <number>  Width of the browser window [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== browser_console_messages
+playwright browser_console_messages --level <error|warning|info|debug> [flags]
+  Returns all console messages
+  --[no-]all  Return all console messages since the beginning of the session,
+      not just since the last navigation. Defaults to false.
+  --filename <string>  File name to save the console messages to. Relative file
+      names are resolved against the workspace root. If not provided, messages
+      are returned as text.
+  --level <error|warning|info|debug>  Level of the console messages to return.
+      Each level includes the messages of more severe levels. Defaults to
+      "info". (default info) [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== browser_handle_dialog
+playwright browser_handle_dialog --accept [flags]
+  Handle a dialog
+  --[no-]accept  Whether to accept the dialog. [required]
+  --promptText <string>  The text of the prompt in case of a prompt dialog.
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== browser_emulate_media
+playwright browser_emulate_media [flags]
+  Emulate CSS media features for the page, for example switch between the light
+  and dark color scheme. Omitted parameters are left unchanged; null clears an
+  override.
+  --colorScheme <light|dark>  Emulates the prefers-color-scheme media feature
+  --contrast <more|no-preference>  Emulates the prefers-contrast media feature
+  --forcedColors <active|none>  Emulates the forced-colors media feature
+  --media <screen|print>  Changes the CSS media type of the page
+  --reducedMotion <reduce|no-preference>  Emulates the prefers-reduced-motion
+      media feature
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== browser_evaluate
+playwright browser_evaluate --function <string> [flags]
+  Evaluate JavaScript expression on page or element
+  --element <string>  Human-readable element description used to obtain
+      permission to interact with the element
+  --filename <string>  File name to save the result to. Relative file names are
+      resolved against the workspace root. If not provided, result is returned
+      as text.
+  --function <string>  () => { /* code */ } or (element) => { /* code */ } when
+      element is provided [required]
+  --target <string>  Exact target element reference from the page snapshot, or a
+      unique element selector
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== browser_file_upload
+playwright browser_file_upload [flags]
+  Upload one or multiple files
+  --paths <string>…  The absolute paths to the files to upload. Can be single
+      file or multiple files. If omitted, file chooser is cancelled.
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== browser_drop
+playwright browser_drop --target <string> [flags]
+  Drop files or MIME-typed data onto an element, as if dragged from outside the
+  page. At least one of "paths" or "data" must be provided.
+  --data-json <json {string: string}>  Data to drop, as a map of MIME type to
+      string value (e.g. {"text/plain": "hello", "text/uri-list":
+      "https://example.com"}).
+  --element <string>  Human-readable element description used to obtain
+      permission to interact with the element
+  --paths <string>…  Absolute paths to files to drop onto the element.
+  --target <string>  Exact target element reference from the page snapshot, or a
+      unique element selector [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== browser_find
+playwright browser_find [flags]
+  Search the accessibility snapshot of the current page for text or a regular
+  expression. Returns matching snapshot nodes with a few lines of surrounding
+  context (like search snippets), each shown under its path from the root of the
+  tree, which is cheaper than capturing the whole snapshot when you only need to
+  locate an element and its ref.
+  --filename <string>  Save results to a file instead of returning them in the
+      response. Relative file names are resolved against the workspace root.
+  --regex <string>  Regular expression to search for in the page snapshot.
+      Matching is case-sensitive by default; wrap the pattern in slashes to add
+      flags, e.g. "/error/i" for case-insensitive. Provide either text or regex,
+      not both.
+  --text <string>  Plain text to search for in the page snapshot
+      (case-insensitive substring match). Provide either text or regex, not
+      both.
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== browser_fill_form
+playwright browser_fill_form --fields-json <json> [flags]
+  Fill multiple form fields
+  --fields-json <json [{element?: string, name: string, target: string, type:
+      textbox|checkbox|radio|combobox|slider, value: string}]>  Fields to fill
+      in [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== browser_press_key
+playwright browser_press_key --key <string> [flags]
+  Press a key on the keyboard
+  --key <string>  Name of the key to press or a character to generate, such as
+      `ArrowLeft` or `a` [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== browser_type
+playwright browser_type --target <string> --text <string> [flags]
+  Type text into editable element
+  --element <string>  Human-readable element description used to obtain
+      permission to interact with the element
+  --[no-]slowly  Whether to type one character at a time. Useful for triggering
+      key handlers in the page. By default entire text is filled in at once.
+  --[no-]submit  Whether to submit entered text (press Enter after)
+  --target <string>  Exact target element reference from the page snapshot, or a
+      unique element selector [required]
+  --text <string>  Text to type into the element [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== browser_navigate
+playwright browser_navigate --url <string> [flags]
+  Navigate to a URL
+  --url <string>  The URL to navigate to [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== browser_navigate_back
+playwright browser_navigate_back [flags]
+  Go back to the previous page in the history
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== browser_network_requests
+playwright browser_network_requests --static [flags]
+  Returns a numbered list of network requests since loading the page. Use
+  browser_network_request with the number to get full details.
+  --filename <string>  File name to save the network requests to. Relative file
+      names are resolved against the workspace root. If not provided, requests
+      are returned as text.
+  --filter <string>  Only return requests whose URL matches this regexp (e.g.
+      "/api/.*user").
+  --[no-]static  Whether to include successful static resources like images,
+      fonts, scripts, etc. Defaults to false. (default false) [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== browser_network_request
+playwright browser_network_request --index <int> [flags]
+  Returns full details (headers and body) of a single network request, or a
+  single part if `part` is set. Use the number from browser_network_requests.
+  --filename <string>  File name to save the result to. Relative file names are
+      resolved against the workspace root. If not provided, output is returned
+      as text.
+  --index <int>  1-based index of the request, as printed by
+      browser_network_requests. [required]
+  --part <request-headers|request-body|response-headers|response-body>  Return
+      only this part of the request. Omit to return full details.
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== browser_run_code_unsafe
+playwright browser_run_code_unsafe [flags]
+  Run a Playwright code snippet. Unsafe: executes arbitrary JavaScript in the
+  Playwright server process and is RCE-equivalent.
+  --code <string>  A JavaScript function containing Playwright code to execute.
+      It will be invoked with a single argument, page, which you can use for any
+      page interaction. For example: `async (page) => { await
+      page.getByRole('button', { name: 'Submit' }).click(); return await
+      page.title(); }`
+  --filename <string>  Load code from the specified file. Relative file names
+      are resolved against the workspace root. If both code and filename are
+      provided, code will be ignored.
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== browser_take_screenshot
+playwright browser_take_screenshot --scale <css|device> [flags]
+  Take a screenshot of the current page. You can't perform actions based on the
+  screenshot, use browser_snapshot for actions.
+  --element <string>  Human-readable element description used to obtain
+      permission to interact with the element
+  --filename <string>  File name to save the screenshot to. Relative file names
+      are resolved against the workspace root. If not specified, the screenshot
+      is saved into the output directory as `page-{timestamp}.{png|jpeg|webp}`.
+  --[no-]fullPage  When true, takes a screenshot of the full scrollable page,
+      instead of the currently visible viewport. Cannot be used with element
+      screenshots.
+  --scale <css|device>  Image resolution scale. "css" produces a screenshot
+      sized in CSS pixels (smaller, consistent across devices). "device"
+      produces a high-resolution screenshot using device pixels (larger,
+      accounts for the device pixel ratio). Default is css. (default css)
+      [required]
+  --target <string>  Exact target element reference from the page snapshot, or a
+      unique element selector
+  --type <png|jpeg|webp>  Image format for the screenshot. If unset, inferred
+      from the filename extension, otherwise png.
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== browser_snapshot
+playwright browser_snapshot [flags]
+  Capture accessibility snapshot of the current page, this is better than
+  screenshot
+  --[no-]boxes  Include each element's bounding box as [box=x,y,width,height] in
+      the snapshot. Coordinates are viewport-relative, in CSS pixels
+      (Element.getBoundingClientRect)
+  --depth <number>  Limit the depth of the snapshot tree
+  --filename <string>  Save snapshot to a file instead of returning it in the
+      response. Relative file names are resolved against the workspace root.
+  --target <string>  Exact target element reference from the page snapshot, or a
+      unique element selector
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== browser_click
+playwright browser_click --target <string> [flags]
+  Perform click on a web page
+  --button <left|right|middle>  Button to click, defaults to left
+  --[no-]doubleClick  Whether to perform a double click instead of a single
+      click
+  --element <string>  Human-readable element description used to obtain
+      permission to interact with the element
+  --modifiers <Alt|Control|ControlOrMeta|Meta|Shift,…>  Modifier keys to press
+  --target <string>  Exact target element reference from the page snapshot, or a
+      unique element selector [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== browser_drag
+playwright browser_drag --endTarget <string> --startTarget <string> [flags]
+  Perform drag and drop between two elements
+  --endElement <string>  Human-readable target element description used to
+      obtain the permission to interact with the element
+  --endTarget <string>  Exact target element reference from the page snapshot,
+      or a unique element selector [required]
+  --startElement <string>  Human-readable source element description used to
+      obtain the permission to interact with the element
+  --startTarget <string>  Exact target element reference from the page snapshot,
+      or a unique element selector [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== browser_hover
+playwright browser_hover --target <string> [flags]
+  Hover over element on page
+  --element <string>  Human-readable element description used to obtain
+      permission to interact with the element
+  --target <string>  Exact target element reference from the page snapshot, or a
+      unique element selector [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== browser_select_option
+playwright browser_select_option --target <string> --values <string>… [flags]
+  Select an option in a dropdown
+  --element <string>  Human-readable element description used to obtain
+      permission to interact with the element
+  --target <string>  Exact target element reference from the page snapshot, or a
+      unique element selector [required]
+  --values <string>…  Array of values to select in the dropdown. This can be a
+      single value or multiple values. [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== browser_tabs
+playwright browser_tabs --action <list|new|close|select> [flags]
+  List, create, close, or select a browser tab.
+  --action <list|new|close|select>  Operation to perform [required]
+  --index <number>  Tab index, used for close/select. If omitted for close,
+      current tab is closed.
+  --url <string>  URL to navigate to in the new tab, used for new.
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== browser_wait_for
+playwright browser_wait_for [flags]
+  Wait for text to appear or disappear or a specified time to pass
+  --text <string>  The text to wait for
+  --textGone <string>  The text to wait for to disappear
+  --time <number>  The time to wait in seconds, at most 30
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.

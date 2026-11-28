@@ -93,7 +93,7 @@ func TestSystemRecap_WithTheToolOnly(t *testing.T) {
 	if !strings.Contains(h.Session.System, "While work remains in a turn, recap") {
 		t.Fatal("no recap line in the system prompt")
 	}
-	if strings.Contains(recapToolDef().Function.Description, "not recommended") {
+	if strings.Contains(recapToolDef(false).Function.Description, "not recommended") {
 		t.Error("the recap description still argues against it")
 	}
 	if _, err := h.SetServerOn(context.Background(), "dun:recap", mcpserver.ScopeProject, ptr(false)); err != nil {

@@ -18,7 +18,7 @@ func TestToolEventsBracketTheCall(t *testing.T) {
 	h.cfg.OnToolEnd = func(e ToolEnd) { log = append(log, "end "+e.CallID); end = e }
 	inner := func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
 		log = append(log, "run")
-		h.toolCur.report("shown")
+		h.toolCur.report("exec", "shown")
 		return llm.TextResult("raw"), nil
 	}
 	tc := llm.ToolCall{ID: "c1"}

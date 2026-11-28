@@ -1,0 +1,36 @@
+{
+  "name": "call-needs-login",
+  "about": "A call to a server needing a login fails at once (it never waits on the login broker); exit 3.",
+  "socket": "session",
+  "env": {
+    "DUN_CTL": "/tmp/dun-s1/ctl.sock",
+    "DUN_SESSION": "s1",
+    "DUN_SESSION_TOKEN": "tok-parent"
+  },
+  "request": {
+    "id": 1,
+    "method": "mcp.call",
+    "token": "tok-parent",
+    "session": "s1",
+    "params": {
+      "server": "jira",
+      "tool": "search",
+      "args": {
+        "jql": "project = DUN"
+      }
+    }
+  },
+  "reply": {
+    "v": 1,
+    "id": 1,
+    "error": {
+      "message": "jira needs a login: the person runs `dun mcp login jira`",
+      "code": "needs_login",
+      "data": {
+        "server": "jira",
+        "login": "dun mcp login jira"
+      }
+    }
+  },
+  "exit": 3
+}

@@ -1,0 +1,87 @@
+{
+  "name": "servers",
+  "about": "Every server the caller may use, in id order: running, needing login, off, failed, missing.",
+  "socket": "session",
+  "env": {
+    "DUN_CTL": "/tmp/dun-s1/ctl.sock",
+    "DUN_SESSION": "s1",
+    "DUN_SESSION_TOKEN": "tok-parent"
+  },
+  "request": {
+    "id": 1,
+    "method": "mcp.servers",
+    "token": "tok-parent",
+    "session": "s1"
+  },
+  "reply": {
+    "v": 1,
+    "id": 1,
+    "result": {
+      "servers": [
+        {
+          "id": "filesystem",
+          "state": "stopped",
+          "auth": {
+            "state": "none"
+          },
+          "tools": 0
+        },
+        {
+          "id": "github",
+          "state": "running",
+          "auth": {
+            "state": "ok",
+            "detail": "oauth: logged in as carl until Nov 28 09:00"
+          },
+          "tools": 2,
+          "tools_hash": "a692789b65c3fbc6e887e47807b72926b778d9569eefa302218b3720b0a36189"
+        },
+        {
+          "id": "jira",
+          "state": "stopped",
+          "auth": {
+            "state": "needs_login",
+            "detail": "oauth: needs login (/mcp login)"
+          },
+          "tools": 0
+        },
+        {
+          "id": "notes",
+          "state": "off",
+          "auth": {
+            "state": "none"
+          },
+          "tools": 0
+        },
+        {
+          "id": "playwright",
+          "state": "running",
+          "auth": {
+            "state": "none"
+          },
+          "tools": 1,
+          "tools_hash": "10a2afaf2b0bbc5609037b7d09a5da5261bfcee1ca309a801322cdbeaef32faa"
+        },
+        {
+          "id": "postgres",
+          "state": "failed",
+          "auth": {
+            "state": "none"
+          },
+          "tools": 0,
+          "error": "exit status 1: connection refused"
+        },
+        {
+          "id": "sentry",
+          "state": "missing",
+          "auth": {
+            "state": "none"
+          },
+          "tools": 0,
+          "error": "sentry-mcp: not installed"
+        }
+      ]
+    }
+  },
+  "exit": 0
+}

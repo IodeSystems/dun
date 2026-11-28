@@ -21,12 +21,13 @@ import (
 )
 
 // capstore.go — dun's copy of what agentkit learns about each (endpoint,
-// model): the capability record (agentkit llm/capabilities.go). agentkit keeps
-// only the Client's in-memory record and reports each change through OnLearn;
-// dun keeps the record in $DUN_HOME/capabilities, one file per (endpoint,
-// model), and seeds every Client it makes from it, so a refusal is paid for
-// once, not once per session (USER 2026-11-07: agentkit learns, the host
-// stores).
+// model, provider): the capability record (agentkit llm/capabilities.go;
+// provider since v0.43.0: the gateway route that served the facts). agentkit
+// keeps only the Client's in-memory record and reports each change through
+// OnLearn; dun keeps the records in $DUN_HOME/capabilities, one file per
+// (endpoint, model) holding every provider's record (capsRecordFile), and
+// seeds every Client it makes from it, so a refusal is paid for once, not once
+// per session (USER 2026-11-07: agentkit learns, the host stores).
 //
 // The provider's effort_off (dunconfig.ProviderConfig.EffortOff) is pinned as
 // a host fact: learning never replaces it.
@@ -54,7 +55,21 @@ var capsStores sync.WaitGroup
 // finished. A test calls it before its store directory is removed.
 func WaitCapsStores() { capsStores.Wait() }
 
-// LoadCaps is the stored record for (endpoint, model); empty when none.
+// capsRecordFile is one file of the store: every provider record of one
+// (endpoint, model). The "" record (a direct endpoint, or what is true of the
+// endpoint as a whole) is the top-level Facts, as files before agentkit
+// v0.43.0 wrote it, so an older file loads as the "" record and an older dun
+// reading a newer file sees the "" record and ignores Providers. Providers
+// holds the record of each gateway route (llm.Capabilities.Provider:
+// corrallm's served model, OpenRouter's upstream, or both joined "/").
+type capsRecordFile struct {
+	Endpoint  string
+	Model     string
+	Facts     map[string]llm.Fact
+	Providers map[string]map[string]llm.Fact `json:",omitempty"`
+}
+
+// LoadCaps is the stored "" record for (endpoint, model); empty when none.
 func LoadCaps(endpoint, model string) llm.Capabilities {
 	return LoadCapsIn(CapsDir(), endpoint, model)
 }
@@ -64,54 +79,128 @@ func LoadCaps(endpoint, model string) llm.Capabilities {
 func LoadCapsIn(dir, endpoint, model string) llm.Capabilities {
 	capsMu.Lock()
 	defer capsMu.Unlock()
+	return loadCapsLocked(dir, endpoint, model)[0]
+}
+
+// LoadProviderCapsIn is every stored record for (endpoint, model), "" first
+// then by provider: what a Client is seeded with, one SetCapabilities call
+// each.
+func LoadProviderCapsIn(dir, endpoint, model string) []llm.Capabilities {
+	capsMu.Lock()
+	defer capsMu.Unlock()
 	return loadCapsLocked(dir, endpoint, model)
 }
 
-func loadCapsLocked(dir, endpoint, model string) llm.Capabilities {
-	c := llm.Capabilities{Endpoint: endpoint, Model: model, Facts: map[string]llm.Fact{}}
-	b, err := os.ReadFile(capsFileIn(dir, endpoint, model))
-	if err != nil {
-		return c
+// loadCapsLocked is the stored records, "" first (always present, empty when
+// none) then the providers sorted.
+func loadCapsLocked(dir, endpoint, model string) []llm.Capabilities {
+	recs := []llm.Capabilities{{Endpoint: endpoint, Model: model, Facts: map[string]llm.Fact{}}}
+	f, ok := readCapsFile(dir, endpoint, model)
+	if !ok {
+		return recs
 	}
-	var stored llm.Capabilities
-	if json.Unmarshal(b, &stored) != nil || stored.Endpoint != endpoint || stored.Model != model {
-		return c // a hash collision or a damaged file: start over
+	if f.Facts != nil {
+		recs[0].Facts = f.Facts
 	}
-	if stored.Facts != nil {
-		c.Facts = stored.Facts
+	provs := make([]string, 0, len(f.Providers))
+	for p := range f.Providers {
+		if p != "" {
+			provs = append(provs, p)
+		}
 	}
-	return c
+	sort.Strings(provs)
+	for _, p := range provs {
+		facts := f.Providers[p]
+		if facts == nil {
+			facts = map[string]llm.Fact{}
+		}
+		recs = append(recs, llm.Capabilities{Endpoint: endpoint, Model: model, Provider: p, Facts: facts})
+	}
+	return recs
 }
 
-// storeSnapshot writes c's whole record, as it is now, to the store. Taken
-// under capsMu, so whichever write runs last writes the latest state: two
-// changes to one key in quick succession cannot leave the older value on disk.
-// Host facts are not stored: they come from the config on every start, and a
-// stored one would outlive its config line.
+func readCapsFile(dir, endpoint, model string) (capsRecordFile, bool) {
+	b, err := os.ReadFile(capsFileIn(dir, endpoint, model))
+	if err != nil {
+		return capsRecordFile{}, false
+	}
+	var f capsRecordFile
+	if json.Unmarshal(b, &f) != nil || f.Endpoint != endpoint || f.Model != model {
+		return capsRecordFile{}, false // a hash collision or a damaged file: start over
+	}
+	return f, true
+}
+
+// storeSnapshot writes every provider record of c, as they are now, to the
+// store. Taken under capsMu, so whichever write runs last writes the latest
+// state: two changes to one key in quick succession cannot leave the older
+// value on disk. Host facts are not stored: they come from the config on every
+// start, and a stored one would outlive its config line. The records come from
+// ProviderCapabilities, never Capabilities: that is the merged view, and
+// stored as "" it would pin every route's refusals onto the endpoint.
 func storeSnapshot(c *llm.Client) error {
 	capsMu.Lock()
 	defer capsMu.Unlock()
-	return storeLocked(CapsDir(), c.Capabilities())
+	return storeLocked(CapsDir(), c.ProviderCapabilities(), true)
 }
 
 // StoreCapsIn writes the record snap to the store in dir, replacing the one
-// kept for its (endpoint, model). Host facts are not stored (storeSnapshot).
-// For a record a probe built outside a Client's traffic: dund's model roles
-// (internal/ragd/probe.go).
+// kept for its (endpoint, model, provider) and keeping the other providers'.
+// Host facts are not stored (storeSnapshot). For a record a probe built
+// outside a Client's traffic: dund's model roles (internal/ragd/probe.go).
 func StoreCapsIn(dir string, snap llm.Capabilities) error {
 	capsMu.Lock()
 	defer capsMu.Unlock()
-	return storeLocked(dir, snap)
+	return storeLocked(dir, []llm.Capabilities{snap}, false)
 }
 
-func storeLocked(dir string, snap llm.Capabilities) error {
-	snap.Facts = maps.Clone(snap.Facts)
-	for k, f := range snap.Facts {
-		if f.Source == llm.SourceHost {
-			delete(snap.Facts, k)
+// StoreProviderCapsIn writes recs (one Client's ProviderCapabilities) to the
+// store in dir, replacing every record kept for their (endpoint, model).
+func StoreProviderCapsIn(dir string, recs []llm.Capabilities) error {
+	capsMu.Lock()
+	defer capsMu.Unlock()
+	return storeLocked(dir, recs, true)
+}
+
+// storeLocked writes recs, all of one (endpoint, model), into its file.
+// replace drops the providers recs does not name; otherwise they are kept.
+func storeLocked(dir string, recs []llm.Capabilities, replace bool) error {
+	if len(recs) == 0 {
+		return nil
+	}
+	endpoint, model := recs[0].Endpoint, recs[0].Model
+	f := capsRecordFile{Endpoint: endpoint, Model: model}
+	if !replace {
+		if old, ok := readCapsFile(dir, endpoint, model); ok {
+			f = old
 		}
 	}
-	b, err := json.MarshalIndent(snap, "", "  ")
+	for _, r := range recs {
+		if r.Endpoint != endpoint || r.Model != model {
+			return fmt.Errorf("capabilities: records of %s %s and %s %s in one store call", endpoint, model, r.Endpoint, r.Model)
+		}
+		facts := maps.Clone(r.Facts)
+		if facts == nil {
+			facts = map[string]llm.Fact{}
+		}
+		for k, fact := range facts {
+			if fact.Source == llm.SourceHost {
+				delete(facts, k)
+			}
+		}
+		if r.Provider == "" {
+			f.Facts = facts
+			continue
+		}
+		if f.Providers == nil {
+			f.Providers = map[string]map[string]llm.Fact{}
+		}
+		f.Providers[r.Provider] = facts
+	}
+	if f.Facts == nil {
+		f.Facts = map[string]llm.Fact{}
+	}
+	b, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -122,7 +211,7 @@ func storeLocked(dir string, snap llm.Capabilities) error {
 	// record was never world-readable. WriteAtomic creates the dir 0700 where
 	// it does not already exist (0755 before), a narrowing no reader depends
 	// on.
-	return fsutil.WriteAtomic(capsFileIn(dir, snap.Endpoint, snap.Model), b, 0o600)
+	return fsutil.WriteAtomic(capsFileIn(dir, endpoint, model), b, 0o600)
 }
 
 // TrackCaps seeds c from the store, pins off as the provider's effort_off
@@ -130,12 +219,14 @@ func storeLocked(dir string, snap llm.Capabilities) error {
 // before its first request: the main client and every child client.
 func TrackCaps(c *llm.Client, effortOff string) {
 	snap := c.Capabilities()
-	stored := LoadCaps(snap.Endpoint, snap.Model)
-	if effortOff != "" {
-		stored.Facts[llm.CapReasoningOff] = llm.Fact{Value: effortOff, Source: llm.SourceHost,
+	stored := LoadProviderCapsIn(CapsDir(), snap.Endpoint, snap.Model)
+	if effortOff != "" { // a host fact of the endpoint: the "" record, stored[0]
+		stored[0].Facts[llm.CapReasoningOff] = llm.Fact{Value: effortOff, Source: llm.SourceHost,
 			Evidence: "provider config effort_off (or DUN_EFFORT_OFF)", At: time.Now()}
 	}
-	c.SetCapabilities(stored)
+	for _, rec := range stored {
+		c.SetCapabilities(rec)
+	}
 	c.OnLearn = func(l llm.Learned) {
 		// OnLearn must not block the request, nor re-enter the Client:
 		// the snapshot is taken in the background, under the store's lock.
@@ -146,7 +237,11 @@ func TrackCaps(c *llm.Client, effortOff string) {
 				log.Printf("dun: capabilities: not stored: %v", err)
 			}
 		}()
-		log.Printf("dun: capabilities: %s %s: %s = %q (%s: %s)", l.Endpoint, l.Model, l.Key, l.Fact.Value, l.Fact.Source, l.Fact.Evidence)
+		where := l.Model
+		if l.Provider != "" {
+			where += " via " + l.Provider
+		}
+		log.Printf("dun: capabilities: %s %s: %s = %q (%s: %s)", l.Endpoint, where, l.Key, l.Fact.Value, l.Fact.Source, l.Fact.Evidence)
 		capsChanged()
 	}
 	// A translation changes what goes on the wire; it is never silent. An

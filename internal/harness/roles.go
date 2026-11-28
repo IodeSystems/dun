@@ -162,14 +162,25 @@ func (h *Harness) sessionOpts(opts *llm.ChatOpts, role string) EffortChoice {
 	var wanted string
 	if role == RoleMain {
 		wanted = rr.main(RoleArg{}).Effort.Wanted
+		// Lean mode: the [>] step's effort, and the step-up (leaneffort.go).
+		if w := h.leanEffort(wanted); w != "" {
+			wanted = w
+		}
+		h.leanEffortRefresh()
 	} else {
 		wanted = rr.side(role, RoleArg{}).Effort.Wanted
 	}
 	if wanted == "" {
+		if role == RoleMain {
+			h.sentEffort.Store("")
+		}
 		return EffortChoice{}
 	}
 	c := efforts.Clamp(h.sessionProfile(), wanted)
 	efforts.Apply(opts, c.Effective)
+	if role == RoleMain {
+		h.sentEffort.Store(c.Effective) // the request event's effort (reqstats.go)
+	}
 	if role == RoleMain && toLLM(wanted) == llm.EffortNone && c.Effective != EffortOff {
 		h.noteOffRefused()
 	}

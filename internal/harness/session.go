@@ -432,6 +432,9 @@ func LastAsk(dir, id string) string { return lastUserMessage(filepath.Join(dir, 
 type SessionMeta struct {
 	WorktreePath string `json:"worktreePath,omitempty"`
 	Branch       string `json:"branch,omitempty"`
+	// Lean is lean mode (lean.go), fixed when the session started: a
+	// resume keeps it, and a change is refused (LeanFor).
+	Lean bool `json:"lean,omitempty"`
 }
 
 // MetaFile returns the path for the .meta.json sidecar of a session.

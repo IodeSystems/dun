@@ -1,0 +1,46 @@
+{"commands": {
+  "git": {"program": "git", "args": ["--no-pager"], "env": ["HOME", "GIT_PAGER=cat"], "timeoutMs": 30000,
+    "methods": {
+      "status": {"description": "Changed files, short form.", "args": ["status", "--short"]},
+      "diff": {"description": "Unstaged changes (staged: true for the index).", "args": ["diff"], "dashdash": true,
+        "params": {"staged": {"type": "boolean", "flag": "--cached"},
+                   "paths": {"type": "array", "items": {"type": "string"}, "positional": true}}},
+      "log": {"description": "Recent commits, one per line.", "args": ["log", "--oneline"], "dashdash": true,
+        "params": {"n": {"type": "integer", "flag": "-n"},
+                   "paths": {"type": "array", "items": {"type": "string"}, "positional": true}}}}},
+  "python": {"program": "python3", "env": ["HOME", "PYTHONPATH", "VIRTUAL_ENV"], "timeoutMs": 600000,
+    "methods": {
+      "run": {"description": "Run a script file with arguments.",
+        "params": {"file": {"type": "string", "positional": true, "required": true},
+                   "args": {"type": "array", "items": {"type": "string"}, "positional": true}}},
+      "module": {"description": "Run a module (python3 -m name args).",
+        "params": {"name": {"type": "string", "flag": "-m", "required": true},
+                   "args": {"type": "array", "items": {"type": "string"}, "positional": true}}}}},
+  "pytest": {"program": "python3", "args": ["-m", "pytest"], "env": ["HOME", "PYTHONPATH", "VIRTUAL_ENV"], "timeoutMs": 600000,
+    "methods": {
+      "run": {"description": "Run tests; paths default to the project's.",
+        "params": {"k": {"type": "string", "flag": "-k"}, "x": {"type": "boolean", "flag": "-x"},
+                   "q": {"type": "boolean", "flag": "-q"},
+                   "paths": {"type": "array", "items": {"type": "string"}, "positional": true}}}}},
+  "make": {"program": "make", "env": ["HOME"], "timeoutMs": 600000,
+    "methods": {
+      "run": {"description": "Build targets (none: the default).",
+        "params": {"targets": {"type": "array", "items": {"type": "string"}, "positional": true}}}}},
+  "go": {"program": "go", "env": ["HOME", "GOPATH", "GOCACHE", "GOMODCACHE", "GOFLAGS", "GOPROXY"], "timeoutMs": 600000,
+    "methods": {
+      "build": {"args": ["build"],
+        "params": {"pkgs": {"type": "array", "items": {"type": "string"}, "positional": true}}},
+      "test": {"args": ["test"],
+        "params": {"run": {"type": "string", "flag": "-run"}, "v": {"type": "boolean", "flag": "-v"},
+                   "pkgs": {"type": "array", "items": {"type": "string"}, "positional": true}}}}},
+  "cargo": {"program": "cargo", "env": ["HOME", "CARGO_HOME", "RUSTUP_HOME"], "timeoutMs": 600000,
+    "methods": {
+      "build": {"args": ["build"]},
+      "test": {"args": ["test"],
+        "params": {"filter": {"type": "string", "positional": true}}}}},
+  "npm": {"program": "npm", "env": ["HOME"], "timeoutMs": 600000,
+    "methods": {
+      "test": {"args": ["test"]},
+      "run": {"description": "Run a package.json script.", "args": ["run"],
+        "params": {"script": {"type": "string", "positional": true, "required": true}}}}}
+}}

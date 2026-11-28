@@ -389,6 +389,9 @@ func (j *bgJob) completionNote() string {
 	if j.mon.Mute {
 		return ""
 	}
+	if j.h.cfg.Lean {
+		return j.leanCompletion()
+	}
 	return fmt.Sprintf("background job #%d %s — `%s` (%s)\n%s\n%s",
 		j.id, outcome(j.res), j.command, roundDur(j.ended.Sub(j.started)),
 		j.logLine(), tailOf(j.res.Output, bgTailBytes))
@@ -448,6 +451,10 @@ func (j *bgJob) settle() (ExecResult, bool) {
 //
 // Caller must hold j.mu.
 func (j *bgJob) openLogLocked() {
+	if j.h.cfg.Lean {
+		j.leanOpenLogLocked() // N.out and N.in in the jobs dir (leanjobs.go)
+		return
+	}
 	dir := j.h.bgLogDir()
 	if dir == "" {
 		return
@@ -480,6 +487,9 @@ func (j *bgJob) openLogLocked() {
 // line names the one blind spot: a monitor counts only stdout/stderr, and
 // that run sent its output to files.
 func (j *bgJob) handoffNotice(waited time.Duration) string {
+	if j.h.cfg.Lean {
+		return j.leanHandoff(waited) // no jobs tool (leanjobs.go)
+	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	wait := "Do not sleep or poll for it. Do other work or end your turn: ending your turn is safe, " +
@@ -498,6 +508,9 @@ func (j *bgJob) handoffNotice(waited time.Duration) string {
 func (j *bgJob) logLine() string {
 	if j.logPath == "" {
 		return "(no log file)"
+	}
+	if j.h.cfg.Lean {
+		return "Output: " + j.logPath + " (tail it)."
 	}
 	return "Output: " + j.logPath + " (file_read)."
 }

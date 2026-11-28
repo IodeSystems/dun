@@ -70,7 +70,7 @@ func (h *Harness) planMarkTurn() {
 // mark it checked and the plan as shown to the model. No turn this process
 // ran (a resumed session, idle) is no: there is no last turn to read.
 func (h *Harness) suggestDoneScope(ctx context.Context) (planTurnMark, taskgraph.Graph, bool) {
-	if h.isChild() {
+	if h.isChild() || h.cfg.Lean { // lean: the plan is the model's file (leanplanfile.go)
 		return planTurnMark{}, taskgraph.Graph{}, false
 	}
 	p := h.planNow()

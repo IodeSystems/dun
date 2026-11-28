@@ -74,17 +74,19 @@ const loopAskAfter = 2
 // context as the call would have.
 const loopResultHead = 600
 
-// loopRepeats is the threshold in force.
-func loopRepeats() int {
+// loopRepeats is the threshold in force, 0 when off: the loop-guard nudge
+// (nudges.go), DUN_LOOP_REPEATS > config.json > 3.
+func (h *Harness) loopRepeats() int {
 	if v := os.Getenv("DUN_LOOP_REPEATS"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 0 {
+		if _, ok := envCount(v); !ok {
 			log.Printf("dun: ignoring invalid DUN_LOOP_REPEATS=%q", v)
-		} else {
-			return n
 		}
 	}
-	return defaultLoopRepeats
+	st := h.nudgeAt(nudgeLoopGuard)
+	if !st.On {
+		return 0
+	}
+	return st.Knob("repeats")
 }
 
 // loopGuard is the run of consecutive identical calls seen so far.
@@ -201,7 +203,7 @@ func normalizeToolArgs(args string) string {
 // place in the history to be dropped from later.
 func withLoopGuard(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
-		limit := loopRepeats()
+		limit := h.loopRepeats()
 		name := tc.Function.Name
 		if limit <= 0 {
 			return inner(ctx, tc)
@@ -220,7 +222,7 @@ func withLoopGuard(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher 
 			log.Printf("dun: loop guard — %q called %d times in a row with identical arguments; "+
 				"refusing further identical calls", name, n)
 		}
-		if n >= limit+loopAskAfter && h.cfg.Ask != nil && h.loop.claimAsk() {
+		if n >= limit+h.nudgeKnob(nudgeLoopGuard, "ask_after") && h.cfg.Ask != nil && h.loop.claimAsk() {
 			h.forceLoopAsk(name, n)
 		}
 		// Lift explicitly. This wrapper is OUTSIDE withLiftedQueue so that it
@@ -228,6 +230,7 @@ func withLoopGuard(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher 
 		// being drained — and the queue is where a message the user typed
 		// mid-turn is waiting. Stranding that behind a loop the user is probably
 		// typing ABOUT is the worst possible moment to drop it.
+		h.fired(nudgeLoopGuard)
 		return llm.TextResult(h.liftQueued(loopRefusal(name, h.loop.previous()))), nil
 	}
 }

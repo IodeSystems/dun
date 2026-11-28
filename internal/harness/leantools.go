@@ -1,0 +1,429 @@
+package harness
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/iodesystems/agentkit/agent"
+	filetools "github.com/iodesystems/agentkit/files"
+	"github.com/iodesystems/agentkit/llm"
+)
+
+// Lean mode's tool set (docs/lean.md "Tools"): bash (exec), read
+// (file_read) and write, nothing else. Built once, at the session's start,
+// and never changed: the MCP servers' tools are not in it (bash reaches
+// them through mcpx, leanmcp.go), so nothing joins or leaves, and there is
+// no toolSetDelta aside; a server's change is a notice (leanMCPAnnounce).
+//
+// The calls run through the same chain as the default set: exec's job
+// hand-off, the file tools' access checks, the cap and spill, the lifted
+// queue, the loop guard, the edits record, tool events and the ledger. The
+// model's names are mapped to dun's outermost (withLeanNames), so all of
+// that sees exec and file_read as before.
+
+const (
+	leanBash  = "bash"
+	leanRead  = "read"
+	leanWrite = "write"
+)
+
+// leanNames maps the lean names to the tools that run them.
+var leanNames = map[string]string{leanBash: "exec", leanRead: "file_read"}
+
+// leanBashDef is bash: exec's parameters, a description of its own.
+func leanBashDef(b ExecBackend) llm.ToolDef {
+	td := execToolDef(false, b)
+	td.Function.Name = leanBash
+	td.Function.Description = fmt.Sprintf("Run a shell command: build, test, git, installs, and `dunctl plan` / `dunctl agent`. "+
+		"Returns stdout and stderr together and [exit: N]. A command still running after `timeout` seconds (default %d, "+
+		"at most %d) keeps running as background job N: the notice gives its pid and its files "+
+		"/tmp/dun-jobs/$DUN_SESSION/N.out (output) and N.in (its stdin, with stdin:true); use tail, kill and "+
+		"`echo … > N.in`. Its end arrives as a notice. ", int(execGrace.Seconds()), int(execGraceMax.Seconds())) + execWhere(b)
+	props := td.Function.Parameters.(map[string]any)["properties"].(map[string]any)
+	props["stdin"] = map[string]any{"type": "boolean", "description": "true: the command reads its stdin from the job's N.in FIFO. Default false (/dev/null)"}
+	return td
+}
+
+// leanReadDef is file_read's definition, named read.
+func leanReadDef(ft *filetools.Toolset) (llm.ToolDef, bool) {
+	for _, d := range wholeReadDefs(ft.Defs(), ft.Name(filetools.Read)) {
+		if d.Function.Name == ft.Name(filetools.Read) {
+			d.Function.Name = leanRead
+			return d, true
+		}
+	}
+	return llm.ToolDef{}, false
+}
+
+// leanWriteDef is write's three forms in one schema.
+func leanWriteDef() llm.ToolDef {
+	var td llm.ToolDef
+	td.Type = "function"
+	td.Function.Name = leanWrite
+	td.Function.Description = "Write a file, one of three ways: {path, content} creates or replaces it whole; " +
+		"{path, old, new} replaces one exact string, which must occur exactly once; " +
+		"{path, section, content} replaces a Markdown section by its heading id (a plan step's id, else the heading's " +
+		"slug), heading included when content starts with one. Parent directories are created. " +
+		"Output is capped per reply: for a large file, write a skeleton, then fill it with {old, new}. " +
+		"A write to the plan file is checked first; a refused one changes nothing and lists the problems."
+	td.Function.Parameters = map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"path":    map[string]any{"type": "string", "description": "File, relative to the project dir or absolute."},
+			"content": map[string]any{"type": "string", "description": "The whole file, or with section the section's new text."},
+			"old":     map[string]any{"type": "string", "description": "Exact text to replace (with new)."},
+			"new":     map[string]any{"type": "string", "description": "Its replacement; empty deletes it."},
+			"section": map[string]any{"type": "string", "description": "A Markdown heading's id: a plan step's id (\"3\"), or the heading's slug."},
+		},
+		"required": []string{"path"},
+	}
+	return td
+}
+
+// rebuildLean is rebuildTools for a lean session.
+func (h *Harness) rebuildLean() {
+	h.toolsInit = true
+	h.Tools = nil
+	cfg := h.cfg
+	report := h.cappedReporter(cfg.OnToolCall)
+	var defs, inner []llm.ToolDef // what the model is offered; the same by dun's names
+	var dispatch agent.ToolDispatcher = func(_ context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
+		return llm.TextResult(fmt.Sprintf("ERROR: no tool %q: the tools are bash, read and write", tc.Function.Name)), nil
+	}
+	if cfg.Exec != nil {
+		bd := leanBashDef(cfg.Exec)
+		defs = append(defs, bd)
+		bd.Function.Name = "exec"
+		inner = append(inner, bd)
+		startJob := func(command, stdinPath string) *bgJob { return h.startJobStdin(cfg.Exec, command, stdinPath) }
+		dispatch = withExec(dispatch, cfg.Exec, report, startJob, h.spillExec, h.userWaiting, h.workEnded)
+		dispatch = h.cdNudged(dispatch, execStartDir(cfg.Exec))
+		dispatch = withLeanRecap(dispatch, h) // dunctl recap, applied as its bash call returns (leanrecap.go)
+	}
+	ft := h.fileTools()
+	if ft != nil {
+		if rd, ok := leanReadDef(ft); ok {
+			rd = leanOutlineReadDef(rd)
+			defs = append(defs, rd)
+			rd.Function.Name = ft.Name(filetools.Read)
+			inner = append(inner, rd)
+		}
+		tmp := h.tmpReaders()
+		dispatch = withFiles(dispatch, ft, tmp, h, h.readWhole, report)
+		dispatch = withLeanOutline(dispatch, h, ft, tmp) // read's outline and node (leanoutline.go)
+		wd := leanNodeWriteDef(leanWriteDef())
+		defs, inner = append(defs, wd), append(inner, wd)
+	}
+	dispatch = withLeanWatch(dispatch, h) // the plan file's check, the step-up's count
+	dispatch = withLeanCap(dispatch, h)
+	dispatch = withLiftedQueue(dispatch, h) // notices ride the next result (queue.go)
+	dispatch = withRequiredArgs(dispatch, func() []llm.ToolDef { return inner })
+	dispatch = withLoopGuard(dispatch, h)
+	dispatch = withInterrupt(dispatch)
+	dispatch = withEdits(dispatch, h, ft)
+	if ft != nil {
+		dispatch = withLeanWrite(dispatch, h, ft) // outside the edits record: it sees file_write and file_edit
+		// write's node, as a whole write (leanoutlinewrite.go)
+		dispatch = withLeanNodeWrite(dispatch, h, ft)
+	}
+	dispatch = withToolEvents(dispatch, h)
+	dispatch = withLedger(dispatch, h)
+	dispatch = withCallInfo(dispatch, h)
+	dispatch = withLeanTrack(dispatch, h) // a child's reads and writes (leanconduct.go)
+	dispatch = withLeanNames(dispatch, h)
+	h.hostDispatch.Store(nil)
+
+	sys := cfg.System
+	if sys == "" {
+		sys = h.leanSystem()
+	}
+	h.Session.Tools = defs
+	names := make([]string, len(defs))
+	for i, t := range defs {
+		names[i] = t.Function.Name
+	}
+	sort.Strings(names)
+	h.toolNames.Store(&names)
+	h.builtinMu.Lock()
+	h.builtinDefs = defs
+	h.builtinMu.Unlock()
+	h.Session.Dispatch = dispatch
+	h.Session.System = sys
+	h.Session.OnToolCalls = h.mergeForcedToolCalls
+	est := measureSystem(context.Background(), nil, sys, "", "", defs, nil)
+	h.setSystemBreakdown(est)
+	go h.setSystemBreakdown(measureSystem(context.Background(), h.client, sys, "", "", defs, nil))
+	h.docsPrep = nil
+	h.Session.Preparer = h.withBudgetNotice(nil)
+	h.leanMCPAnnounce() // a server started or stopped: the model is told (leanmcp.go)
+}
+
+// withLeanNames runs bash as exec and read as file_read, and reads a read
+// or write path of "$DUN_PLAN" (the prompt's name for the plan file) as
+// the plan file's path.
+func withLeanNames(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
+	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
+		if n := tc.Function.Name; n == leanRead || n == leanWrite {
+			tc.Function.Arguments = leanExpandPlan(tc.Function.Arguments, h.leanPlanPath())
+		}
+		n, ok := leanNames[tc.Function.Name]
+		switch {
+		case ok:
+			tc.Function.Name = n
+		case tc.Function.Name != leanWrite:
+			// dun's own names (exec, file_edit, …) are not lean's tools.
+			return llm.TextResult(fmt.Sprintf("ERROR: no tool %q: the tools are bash, read and write", tc.Function.Name)), nil
+		}
+		return inner(ctx, tc)
+	}
+}
+
+// leanExpandPlan is args with a path of $DUN_PLAN or ${DUN_PLAN} as plan.
+func leanExpandPlan(args, plan string) string {
+	var m map[string]any
+	if json.Unmarshal([]byte(args), &m) != nil {
+		return args
+	}
+	p, _ := m["path"].(string)
+	if p != "$DUN_PLAN" && p != "${DUN_PLAN}" {
+		return args
+	}
+	m["path"] = plan
+	b, err := json.Marshal(m)
+	if err != nil {
+		return args
+	}
+	return string(b)
+}
+
+// withLeanCap is the cap of every result (recap.go capOnce), without
+// recap's suggestions: lean has no recap.
+func withLeanCap(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
+	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
+		out, err := inner(ctx, tc)
+		if err != nil {
+			return out, err
+		}
+		out.Text = h.capOnce(tc.Function.Name+" "+oneLine(tc.Function.Arguments, 120), out.Text)
+		return out, err
+	}
+}
+
+// withLeanWatch checks the plan file after every call (a bash edit that
+// does not validate is put back, and the result says so), and counts
+// failed results for the effort step-up (leaneffort.go).
+func withLeanWatch(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
+	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
+		o := &execOutcome{}
+		// A child's bash call is counted while it runs: a plan file change
+		// another check finds meanwhile is checked as the child's.
+		bashing := h.parent != nil && h.cfg.Lean && leanNames[leanBash] == tc.Function.Name
+
+		if bashing {
+			h.leanRoot().leanBashing(h, 1)
+		}
+		out, err := inner(context.WithValue(ctx, execOutcomeKey{}, o), tc)
+		if bashing {
+			h.leanRoot().leanBashing(h, -1)
+		}
+		h.leanNoteResult(err != nil || o.failed || strings.HasPrefix(out.Text, "ERROR"))
+		if o.verdict != "" {
+			h.noteExecVerdict(tc.ID, o.verdict)
+		}
+		if err == nil {
+			note := ""
+			if h.parent == nil {
+				note = h.leanPlanCheck()
+			} else if h.cfg.Lean {
+				note = h.leanPlanCheckChild()
+			}
+			if note != "" {
+				out.Text += "\n\n" + note
+				h.toolCur.appendShown(tc.ID, "\n\n"+note) // the tool_result event shows it too
+			}
+		}
+		return out, err
+	}
+}
+
+type leanWriteArgs struct {
+	Path    string  `json:"path"`
+	Content *string `json:"content"`
+	Old     *string `json:"old"`
+	New     *string `json:"new"`
+	Section *string `json:"section"`
+}
+
+// withLeanWrite runs write: content alone as file_write, old/new as
+// file_edit, section as a file_write of the file with the section
+// replaced. A write to the plan file is validated against the last valid
+// plan and saved by dun (leanPlanWrite), never half-applied.
+func withLeanWrite(inner agent.ToolDispatcher, h *Harness, ft *filetools.Toolset) agent.ToolDispatcher {
+	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
+		if tc.Function.Name != leanWrite {
+			return inner(ctx, tc)
+		}
+		var a leanWriteArgs
+		if err := json.Unmarshal([]byte(tc.Function.Arguments), &a); err != nil {
+			return llm.TextResult("ERROR: write: arguments are not JSON: " + err.Error()), nil
+		}
+		if strings.TrimSpace(a.Path) == "" {
+			return llm.TextResult("ERROR: write needs a path"), nil
+		}
+		abs := a.Path
+		if !filepath.IsAbs(abs) {
+			abs = filepath.Join(h.Workspace(), abs)
+		}
+		plan := h.cfg.Lean && filepath.Clean(abs) == filepath.Clean(h.leanPlanPath())
+		mode, err := a.mode()
+		if err != nil {
+			return llm.TextResult("ERROR: write: " + err.Error()), nil
+		}
+		// The new whole text, where dun makes it: a section, or the plan.
+		var whole string
+		switch {
+		case mode == "edit" && !plan:
+			args, _ := json.Marshal(map[string]any{"path": a.Path, "edits": []map[string]string{{"old": *a.Old, "new": *a.New}}})
+			tc.Function.Name, tc.Function.Arguments = ft.Name(filetools.Edit), string(args)
+			return inner(ctx, tc)
+		case mode == "whole" && !plan:
+			args, _ := json.Marshal(map[string]any{"path": a.Path, "content": *a.Content, "overwrite": true})
+			tc.Function.Name, tc.Function.Arguments = ft.Name(filetools.Write), string(args)
+			return inner(ctx, tc)
+		case mode == "whole":
+			whole = *a.Content
+		default:
+			cur, rerr := os.ReadFile(abs)
+			if rerr != nil {
+				return llm.TextResult("ERROR: write: " + rerr.Error()), nil
+			}
+			if mode == "edit" {
+				n := strings.Count(string(cur), *a.Old)
+				if n != 1 {
+					return llm.TextResult(fmt.Sprintf("ERROR: write: old appears %d times in %s; it must occur exactly once — add lines around it", n, a.Path)), nil
+				}
+				whole = strings.Replace(string(cur), *a.Old, *a.New, 1)
+			} else {
+				whole, err = replaceSection(string(cur), *a.Section, *a.Content)
+				if err != nil {
+					return llm.TextResult("ERROR: write: " + err.Error()), nil
+				}
+			}
+		}
+		if plan {
+			if err := h.leanPlanWrite(whole); err != nil {
+				return llm.TextResult("ERROR: write: the plan was not changed:\n" + err.Error()), nil
+			}
+			return llm.TextResult("Wrote the plan " + a.Path + "." + h.leanReadyLine()), nil
+		}
+		args, _ := json.Marshal(map[string]any{"path": a.Path, "content": whole, "overwrite": true})
+		tc.Function.Name, tc.Function.Arguments = ft.Name(filetools.Write), string(args)
+		return inner(ctx, tc)
+	}
+}
+
+// mode is which of write's forms the call is.
+func (a leanWriteArgs) mode() (string, error) {
+	switch {
+	case a.Old != nil:
+		if a.New == nil {
+			return "", errors.New("old needs new (an empty new deletes the text)")
+		}
+		if *a.Old == "" {
+			return "", errors.New("old is empty; it must be text in the file")
+		}
+		return "edit", nil
+	case a.Section != nil:
+		if a.Content == nil {
+			return "", errors.New("section needs content: the section's new text")
+		}
+		return "section", nil
+	case a.Content != nil:
+		return "whole", nil
+	}
+	return "", errors.New("give {path, content}, {path, old, new} or {path, section, content}")
+}
+
+var (
+	mdHeading = regexp.MustCompile(`^(#{1,6})\s+(.*?)\s*#*\s*$`)
+	stepHead  = regexp.MustCompile(`^(\S+)\s+\[.\]`)
+	slugDrop  = regexp.MustCompile(`[^\p{L}\p{N}\s-]`)
+)
+
+// headingID is a heading's id: a plan step's id, else its GitHub-style
+// slug.
+func headingID(text string) (step, slug string) {
+	if m := stepHead.FindStringSubmatch(text); m != nil {
+		step = m[1]
+	}
+	s := strings.ToLower(strings.TrimSpace(slugDrop.ReplaceAllString(text, "")))
+	return step, strings.Join(strings.Fields(s), "-")
+}
+
+// replaceSection replaces the section whose heading has id: from its
+// heading to the next heading of its level or above. Content that starts
+// with a heading replaces the heading too; else the heading stays and the
+// body is content.
+func replaceSection(text, id, content string) (string, error) {
+	id = strings.TrimSpace(id)
+	lines := strings.Split(text, "\n")
+	start, level := -1, 0
+	var ids []string
+	fence := false
+	for i, l := range lines {
+		if strings.HasPrefix(strings.TrimSpace(l), "```") {
+			fence = !fence
+		}
+		if fence {
+			continue
+		}
+		m := mdHeading.FindStringSubmatch(l)
+		if m == nil {
+			continue
+		}
+		if start >= 0 && len(m[1]) <= level {
+			return spliceSection(lines, start, i, content), nil
+		}
+		if start >= 0 {
+			continue
+		}
+		step, slug := headingID(m[2])
+		if step != "" {
+			ids = append(ids, step)
+		} else {
+			ids = append(ids, slug)
+		}
+		if id == step || id == slug || strings.TrimPrefix(id, "#") == slug {
+			start, level = i, len(m[1])
+		}
+	}
+	if start >= 0 {
+		return spliceSection(lines, start, len(lines), content), nil
+	}
+	return "", fmt.Errorf("no section %q (sections: %s)", id, strings.Join(ids, ", "))
+}
+
+func spliceSection(lines []string, from, to int, content string) string {
+	body := strings.TrimRight(content, "\n")
+	var repl []string
+	if !mdHeading.MatchString(strings.SplitN(body, "\n", 2)[0]) {
+		repl = append(repl, lines[from])
+	}
+	repl = append(repl, strings.Split(body, "\n")...)
+	if to < len(lines) {
+		repl = append(repl, "") // a blank line before the next heading
+	}
+	out := append(append(append([]string{}, lines[:from]...), repl...), lines[to:]...)
+	s := strings.Join(out, "\n")
+	if to >= len(lines) && !strings.HasSuffix(s, "\n") {
+		s += "\n"
+	}
+	return s
+}

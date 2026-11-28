@@ -566,6 +566,9 @@ func (h *Harness) asksBlock() string {
 // replaces it. With nothing open it says so once, so an earlier block does
 // not stand.
 func (h *Harness) asksTurnLine() {
+	if !h.nudgeOn(nudgeAsksLine) {
+		return
+	}
 	b := h.asksBlock()
 	h.asks.mu.Lock()
 	was := h.asks.blockSent
@@ -573,8 +576,10 @@ func (h *Harness) asksTurnLine() {
 	h.asks.mu.Unlock()
 	switch {
 	case b != "":
+		h.fired(nudgeAsksLine)
 		h.AsideWith("[asks] "+b, AsideOpts{Key: "asks", Tag: asksTag})
 	case was:
+		h.fired(nudgeAsksLine)
 		h.AsideWith("[asks] no open asks.", AsideOpts{Key: "asks", Tag: asksTag})
 	}
 }

@@ -436,7 +436,12 @@ func (c *conn) handle(cmd proto.Command) {
 				return
 			}
 		}
-		go func() { c.reply(cmd, cmd.Session, svc.OAuth(context.Background(), ses, p.OAuthReq)) }()
+		// With no session (`dun mcp login`), a login's URL goes back to this
+		// connection, the one waiting on it.
+		show := func(id, url string) {
+			c.reply(cmd, "", &proto.McpLogin{Server: id, URL: url, Phase: proto.LoginStarted})
+		}
+		go func() { c.reply(cmd, cmd.Session, svc.oauthShown(context.Background(), ses, p.OAuthReq, show)) }()
 	case *proto.RagSearch, *proto.RagIngest, *proto.RagJobs, *proto.RagReembed, *proto.RagForget, *proto.RagSync, *proto.RagTag, *proto.RagIndex, *proto.RagGC:
 		c.handleRag(cmd)
 	case *proto.Leave:

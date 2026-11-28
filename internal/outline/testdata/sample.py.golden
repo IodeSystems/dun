@@ -1,0 +1,6 @@
+sample.py: python, 28 lines, 357B
+class Greeter  6-18 219B
+  class Greeter/def __init__  13-14 55B
+  class Greeter/def greet  16-18 92B
+def main  21-26 97B
+  def main/def inner  24-25 38B

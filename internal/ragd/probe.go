@@ -187,16 +187,19 @@ func probeRole(ctx context.Context, capsDir, name string, role raglit.ModelRole)
 	c := probeClient(role)
 	traceProbe(c, name)
 	snap := c.Capabilities()
-	rec := harness.LoadCapsIn(capsDir, snap.Endpoint, snap.Model)
 	if name == dunconfig.FacetIdentity {
-		// The chat probes, as /model probe runs them.
-		c.SetCapabilities(rec)
+		// The chat probes, as /model probe runs them. Seeded and stored per
+		// provider record: caps is the merged view, for showing only.
+		for _, r := range harness.LoadProviderCapsIn(capsDir, snap.Endpoint, snap.Model) {
+			c.SetCapabilities(r)
+		}
 		caps, err := llm.ProbeCapabilities(ctx, c, llm.ProbeOpts{})
-		if serr := harness.StoreCapsIn(capsDir, caps); serr != nil && err == nil {
+		if serr := harness.StoreProviderCapsIn(capsDir, c.ProviderCapabilities()); serr != nil && err == nil {
 			err = serr
 		}
 		return caps, err
 	}
+	rec := harness.LoadCapsIn(capsDir, snap.Endpoint, snap.Model)
 	var facts map[string]llm.Fact
 	var err error
 	switch name {

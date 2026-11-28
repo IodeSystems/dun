@@ -322,13 +322,16 @@ func planDescFor(nonInteractive bool) string {
 // call and its result. An argument with a tool call written as text is
 // refused: the plan's text is shown to the person and in the turn-end check
 // (textcall.go).
-func withPlan(inner agent.ToolDispatcher, tg *taskgraph.Tools, onCall func(string, map[string]any, string)) agent.ToolDispatcher {
+func withPlan(inner agent.ToolDispatcher, tg *taskgraph.Tools, st taskgraph.Store, onCall func(string, map[string]any, string)) agent.ToolDispatcher {
 	plan := tg.Wrap(inner)
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
 		if n := tc.Function.Name; tg.Has(n) {
 			if what := argsMarkup(tc.Function.Arguments); what != "" {
 				return llm.TextResult(fmt.Sprintf(textCallRefused, n, what)), nil
 			}
+		}
+		if refusal := closeFromTodo(ctx, st, tc); refusal != "" {
+			return llm.TextResult(refusal), nil
 		}
 		out, err := plan(ctx, tc)
 		if onCall != nil && tg.Has(tc.Function.Name) {
@@ -338,6 +341,36 @@ func withPlan(inner agent.ToolDispatcher, tg *taskgraph.Tools, onCall func(strin
 		}
 		return out, err
 	}
+}
+
+// closeFromTodo makes plan_close done on a todo node start it first, as
+// dunctl plan close does (leanctl.go): the model skipped plan_update doing 15
+// times in the A2 and DS evals. A node that cannot start (a need is not
+// done) is refused with the way out. "" lets the call go on. st nil: no help.
+func closeFromTodo(ctx context.Context, st taskgraph.Store, tc llm.ToolCall) string {
+	if st == nil || tc.Function.Name != taskgraph.ToolClose {
+		return ""
+	}
+	var a struct{ ID, Outcome string }
+	if json.Unmarshal([]byte(tc.Function.Arguments), &a) != nil || a.Outcome != "done" {
+		return ""
+	}
+	g, err := st.View(ctx)
+	if err != nil {
+		return ""
+	}
+	n := g.Get(a.ID)
+	if n == nil || n.Status != taskgraph.Todo {
+		return ""
+	}
+	if ok, why := g.CanStart(a.ID); !ok {
+		return fmt.Sprintf("ERROR: plan: node %s is todo and cannot start yet: %s. Do those first, then plan_update %s status doing, then plan_close it.",
+			a.ID, strings.Join(why, "; "), a.ID)
+	}
+	if err := st.Update(ctx, func(g *taskgraph.Graph) error { return g.SetStatus(a.ID, taskgraph.Doing, "") }); err != nil {
+		return "ERROR: plan: " + err.Error()
+	}
+	return ""
 }
 
 // closerModel is the model this harness's calls run on, for a node it closes
@@ -478,7 +511,11 @@ func (h *Harness) planTurnLine() {
 		return
 	}
 	h.asksTurnLine() // the open asks, beside the plan (asktool.go)
+	if !h.nudgeOn(nudgePlanLine) {
+		return
+	}
 	if line := h.planOpen(); line != "" {
+		h.fired(nudgePlanLine)
 		h.AsideWith("[plan] "+line, AsideOpts{Key: "plan"})
 	}
 }
@@ -487,6 +524,10 @@ func (h *Harness) planTurnLine() {
 // still queued. With nothing open it says so: a board that silently kept the
 // earlier text would show nodes that are done.
 func (h *Harness) planBoard() {
+	if !h.nudgeOn(nudgePlanLine) {
+		return
+	}
+	h.fired(nudgePlanLine)
 	line := h.planOpen()
 	if line == "" {
 		line = "no open items."

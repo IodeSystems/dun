@@ -94,6 +94,28 @@ func redundantCd(command, dir string) bool {
 // The model's view of its own earlier calls stays as it wrote them: a
 // history that differs from what the model wrote is worse than the cd.
 func withCdNudge(inner agent.ToolDispatcher, dir string) agent.ToolDispatcher {
+	return withCdNudgeIf(inner, dir, nil)
+}
+
+// cdNudged is withCdNudge with the cd-nudge nudge (nudges.go): off, no line;
+// each line given is reported (fired). At most max lines a session (a fold or
+// recap that drops them allows more: forget.go): 133 lines in one eval trial
+// changed nothing, the model kept the cd.
+func (h *Harness) cdNudged(inner agent.ToolDispatcher, dir string) agent.ToolDispatcher {
+	return withCdNudgeIf(inner, dir, func() bool {
+		if !h.nudgeOn(nudgeCd) {
+			return false
+		}
+		if int(h.cdLines.Add(1)) > h.nudgeKnob(nudgeCd, "max") {
+			return false
+		}
+		h.fired(nudgeCd)
+		return true
+	})
+}
+
+// withCdNudgeIf is withCdNudge asking give, when not nil, before each line.
+func withCdNudgeIf(inner agent.ToolDispatcher, dir string, give func() bool) agent.ToolDispatcher {
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
 		out, err := inner(ctx, tc)
 		if tc.Function.Name != "exec" || err != nil {
@@ -103,7 +125,7 @@ func withCdNudge(inner agent.ToolDispatcher, dir string) agent.ToolDispatcher {
 			Command string `json:"command"`
 		}
 		_ = json.Unmarshal([]byte(tc.Function.Arguments), &args)
-		if redundantCd(args.Command, dir) {
+		if redundantCd(args.Command, dir) && (give == nil || give()) {
 			out.Text += "\n" + cdNudge(dir)
 		}
 		return out, err
@@ -115,3 +137,9 @@ func cdNudge(dir string) string {
 	return "Each exec starts in the project dir " + dir + "; cd'ing into " + dir +
 		" wastes tokens. Only cd if the directory you want is not the project dir."
 }
+
+// cdNudgeMax is the cd-nudge lines a session gets.
+const cdNudgeMax = 3
+
+// forgetCdLines allows the cd-nudge lines again (a fold or recap dropped them).
+func (h *Harness) forgetCdLines() { h.cdLines.Store(0) }

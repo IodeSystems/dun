@@ -1,0 +1,99 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+func nudgesHome(t *testing.T, cfg string) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("DUN_HOME", home)
+	if cfg != "" {
+		if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(cfg), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func runNudges(t *testing.T, env map[string]string, args ...string) string {
+	t.Helper()
+	var out, errw bytes.Buffer
+	if code := nudgesCmd(args, func(k string) string { return env[k] }, &out, &errw); code != 0 {
+		t.Fatalf("exit %d: %s", code, errw.String())
+	}
+	return out.String()
+}
+
+// row is the table's line for nudge name, spaces collapsed.
+func row(t *testing.T, table, name string) string {
+	t.Helper()
+	for _, l := range strings.Split(table, "\n") {
+		if strings.HasPrefix(l, name+" ") {
+			return regexp.MustCompile(`\s{2,}`).ReplaceAllString(strings.TrimSpace(l), " | ")
+		}
+	}
+	t.Fatalf("no row %s in:\n%s", name, table)
+	return ""
+}
+
+func TestNudgesCmd_Table(t *testing.T) {
+	nudgesHome(t, `{"nudges":{"plan-rounds":{"on":false},"recap-large":{"chars":30000},"loop-guard":{"repeats":5},"bogus":{}}}`)
+	out := runNudges(t, map[string]string{"DUN_LOOP_REPEATS": "4"}, "--legacy")
+	for name, want := range map[string]string{
+		"plan-rounds":    "plan-rounds | off (file) | rounds=25 rounds | plannudge.go",
+		"recap-large":    "recap-large | on (default) | chars=30000 chars (file) | recap.go",
+		"loop-guard":     "loop-guard | on (env) | repeats=4 calls (env), ask_after=2 calls | loopguard.go",
+		"overflow-hint":  "overflow-hint | fixed | - | overflow.go",
+		"memory-trigger": "memory-trigger | off (default) | - | memtrigger.go",
+	} {
+		if got := row(t, out, name); got != want {
+			t.Errorf("%s:\n got %s\nwant %s", name, got, want)
+		}
+	}
+	if !strings.Contains(out, "bogus: not a nudge dun has") {
+		t.Errorf("unknown name not reported:\n%s", out)
+	}
+}
+
+func TestNudgesCmd_LeanAndJSON(t *testing.T) {
+	nudgesHome(t, "")
+	out := runNudges(t, nil, "--json", "--lean")
+	var rep nudgesReport
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatalf("%v:\n%s", err, out)
+	}
+	if !rep.Lean || len(rep.Nudges) == 0 {
+		t.Fatalf("%+v", rep)
+	}
+	for _, n := range rep.Nudges {
+		switch n.Name {
+		case "plan-rounds", "plan-fails", "plan-stall", "asks-line":
+			if n.On || n.OnSource != "profile" {
+				t.Errorf("%s: on=%v from %s, want off from profile", n.Name, n.On, n.OnSource)
+			}
+		case "plan-line", "recap-large":
+			if !n.On || n.OnSource != "default" {
+				t.Errorf("%s: lean changes only its preset: %+v", n.Name, n)
+			}
+		}
+	}
+	// The profile rule is the session's: lean unless DUN_LEAN=0 / DUN_PROFILE=legacy.
+	if strings.Contains(runNudges(t, map[string]string{"DUN_PROFILE": "legacy"}), "lean preset:") {
+		t.Error("DUN_PROFILE=legacy shows no preset")
+	}
+	if strings.Contains(runNudges(t, map[string]string{"DUN_LEAN": "0"}), "lean preset:") {
+		t.Error("DUN_LEAN=0 shows no preset")
+	}
+	if !strings.Contains(runNudges(t, nil), "lean preset:") {
+		t.Error("the default profile shows the preset")
+	}
+	if !strings.Contains(runNudges(t, map[string]string{"DUN_LEAN": "1"}), "lean preset: asks-line=off plan-advance=on plan-fails=off plan-rounds=off plan-stall=off") {
+		t.Error("DUN_LEAN=1 shows the preset")
+	}
+}

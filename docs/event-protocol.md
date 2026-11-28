@@ -32,6 +32,7 @@ The engine emits events as line-delimited JSON objects. Each has a `"type"` fiel
 | `reset` | Store cleared (`/clear`); the queue is kept. Kept jobs and items are told to the new conversation in one `[clear]` aside on its first turn; stopped jobs send no completion notice | `timing` (`total_ms`, `phases[]`) |
 | `control` | Control action done (`/isolate`, `/prompt`) | `id`, `action`, `message` |
 | `compaction` | Context compacted | `text` |
+| `nudge` | A cue or notice from the nudge registry was given to an agent (docs/nudges.md); for eval counts, no client shows it | `name`, `agent` (the child's id; absent for the root) |
 | `compacting` | A fold began (`phase: start`); or ended without a `compaction` (`phase: end`, `error` when it failed or was cancelled, none when nothing was folded). Every start ends with one of the two | `phase`, `error` |
 | `exit` | Engine leaving voluntarily | `reason` |
 | `image_refused` | A message with images not sent (no vision, no `vision_model`; or an unreadable image) | `message`, `content`, `images[]` — the client puts the message back in the composer; `done` follows |

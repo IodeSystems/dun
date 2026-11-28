@@ -49,6 +49,9 @@ func withoutDirServers(servers []mcpserver.Server, cfg Config) []mcpserver.Serve
 	if cfg.NoTools {
 		return nil // --no-tools: no server starts (see also noToolsSystem)
 	}
+	if cfg.Lean {
+		return leanServers(servers)
+	}
 	if !cfg.NoDir {
 		return servers
 	}

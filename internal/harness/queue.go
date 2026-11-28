@@ -458,6 +458,11 @@ func (h *Harness) BackgroundRunning() int {
 // manager already acts on or that mean nothing to a conversation, and
 // forwarding them would train the model to skim what it sees here.
 func (h *Harness) noteServerNotification(n mcpmgr.Notification) {
+	// Lean: a server's tools changed; mcpx lists them again (leanmcp.go).
+	if n.Method == toolsListChanged && h.cfg.Lean {
+		h.lean.listChanged.kick(n.ServerID, func() { h.leanMCPListChanged(n.ServerID) })
+		return
+	}
 	if n.Method != "notifications/message" {
 		return
 	}
@@ -506,10 +511,12 @@ func (h *Harness) noteServerNotification(n mcpmgr.Notification) {
 // result — a background job that finished, a message the user typed. The model is
 // already reading the result, so the news costs no extra turn and, critically, no
 // assistant message is appended after another assistant message.
+// A host call's result (hostfuncs.go) is a value in a script, which may
+// never show it to the model: what is buffered waits for the eval's result.
 func withLiftedQueue(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
 		out, err := inner(ctx, tc)
-		if err != nil {
+		if err != nil || isHostCall(ctx) {
 			return out, err
 		}
 		out.Text = h.liftQueued(out.Text)

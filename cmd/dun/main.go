@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -92,6 +93,12 @@ func warnShipRemoved() {
 	}
 }
 func main() {
+	// dun run as dunctl (a link named dunctl, bash's PATH in lean mode): the
+	// model-facing commands only, over the session's control socket
+	// (leancmd.go, internal/ctl). Nothing else of dun is reachable as dunctl.
+	if isCtlName(os.Args[0]) {
+		os.Exit(leanCmd(os.Args[1:]))
+	}
 	// `ps --watch` on a terminal is the interactive view (internal/psview).
 	dundcli.Interactive = psview.Run
 	// `dun dund …` is the session service (internal/dundcli), in this binary
@@ -177,6 +184,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "errors" {
 		os.Exit(errorsCmd(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	// `dun nudges`: the nudge registry and its settings in force (nudgescmd.go).
+	if len(os.Args) > 1 && os.Args[1] == "nudges" {
+		os.Exit(nudgesCmd(os.Args[2:], os.Getenv, os.Stdout, os.Stderr))
+	}
 	// `dun trace <id>`: where a request's trace id was logged (tracecmd.go).
 	if len(os.Args) > 1 && os.Args[1] == "trace" {
 		os.Exit(traceCmd(os.Args[2:], os.Stdout, os.Stderr))
@@ -239,7 +250,7 @@ func main() {
 	planNudgeRounds := flag.Int("plan-nudge-rounds", 0, "after this many rounds in a turn with no open plan node, the main agent is made to write the plan, once per turn (0 is off; unset: DUN_PLAN_NUDGE_ROUNDS, else 25)")
 	planStallRounds := flag.Int("plan-stall-rounds", 0, "after this many rounds in a turn with open plan nodes and no node moved, the main agent is made to update the plan, at most 3 times per turn (0 is off; unset: DUN_PLAN_STALL_ROUNDS, else 30)")
 	planNudgeFails := flag.Int("plan-nudge-fails", 0, "after this many failed tool results in a row with no open plan node, the main agent is made to write the plan, once per turn (0 is off; unset: DUN_PLAN_NUDGE_FAILS, else 4)")
-	nonInteractive := flag.Bool("non-interactive", false, "with --engine: a run no one answers or reads along (a script, a benchmark): no ask_user, and the model is told it is on its own")
+	nonInteractive := flag.Bool("non-interactive", false, "with --engine: a run no one answers or reads along (a script, a benchmark): no ask_user, and the model is told it is on its own; exits 1 when the last turn failed")
 	// Set by dun_start (through dund): a worker's reply goes to the MCP client
 	// model, not to a person, and no other session reaches it.
 	workerFlag := flag.Bool("worker", false, "with --engine, set by dun_start: a worker for an MCP client. The prompt leaves out the person-facing parts (answer formatting, thinking headings) and the peer and loop tools")
@@ -270,6 +281,10 @@ func main() {
 	noRag := flag.Bool("no-rag", false, "do not start the docs server (raglit) this run; same as --rag=false")
 	noLsp := flag.Bool("no-lsp", false, "do not start the code server (poly-lsp-mcp) this run; same as --lsp=false")
 	noTools := flag.Bool("no-tools", false, "a plain chat: the model gets no tools at all, and no tool server starts")
+	leanFlag := flag.Bool("lean", false, "alias of --profile default (--lean=false: --profile legacy). Also DUN_LEAN=1")
+	profileFlag := flag.String("profile", "", "the session's profile: default (lean mode: the tools are bash, read and write; the plan is a file and dunctl plan|agent|bash|ask|recap run through bash, docs/lean.md) or legacy (the old mode, = DUN_LEAN=0, to be removed). Also DUN_PROFILE. Fixed for a session")
+	planFlag := flag.String("plan", "", "start the session with this plan `file` (docs/plan-format.md): it is checked, every problem reported with its line, and becomes the session's plan; its result is written beside it (<name>.result.json, or DUN_PLAN_RESULT) when the session ends. Lean mode; with -p and no task, the task is to carry it out")
+	conductFlag := flag.Bool("conduct", false, "conductor mode (lean): every ready step goes to a sub-agent, the main session joins their reports and closes or reopens each step. Also DUN_CONDUCT=1; DUN_CONDUCT_MAX (1), DUN_SUB_CONTEXT (step|step+notes|step+notes+files)")
 	var media mediaFlag
 	flag.Var(&media, "media", "attach the image `file` (png, jpeg, gif, webp) to the task's first message; repeat for more: dun --media shot.png -p \"what is wrong here\"")
 	// `dun completion [shell]` and its `dun __complete sessions`: after the
@@ -322,7 +337,16 @@ func main() {
 	if stderrIsTTY() {
 		cl.notice = os.Stderr
 	}
-	firstTask, answerMode, err := headlessTask(flag.Args(), *headless, prog, cl)
+	taskArgs := flag.Args()
+	if *planFlag != "" && *headless && len(taskArgs) == 0 {
+		taskArgs = []string{planTask} // -p --plan f: the task is the plan
+	}
+	if *planFlag != "" {
+		if abs, err := filepath.Abs(*planFlag); err == nil {
+			*planFlag = abs
+		}
+	}
+	firstTask, answerMode, err := headlessTask(taskArgs, *headless, prog, cl)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "dun:", err)
 		os.Exit(2)
@@ -529,7 +553,8 @@ func main() {
 	// one mode you had to ask for. `dun -p "task"` runs headless: that is the
 	// scripting path and scripts must not suddenly open a UI.
 	if *tuiFlag || (firstTask == "" && !*prog) {
-		if err := tui.RunTUI(tui.TuiOpts{Workspace: absWS, Model: *model, Url: *url, Key: effKey, Docker: resolveDockerImage(*docker), DockerNetwork: *dockerNetwork, Worktree: *worktree, Cont: *cont, Resume: *resume, DisableExit: *disableExit, Pick: *pick, Suggest: !*noSuggest, Rag: ragFlag.String(), Lsp: lspFlag.String(), Rephrase: *rephrase, Fresh: *fresh, NoDir: *noDir, NoTools: *noTools, ItermTabs: *itermTabs, Flags: modelFlags}); err != nil {
+		if err := tui.RunTUI(tui.TuiOpts{Workspace: absWS, Model: *model, Url: *url, Key: effKey, Docker: resolveDockerImage(*docker), DockerNetwork: *dockerNetwork, Worktree: *worktree, Cont: *cont, Resume: *resume, DisableExit: *disableExit, Pick: *pick, Suggest: !*noSuggest, Rag: ragFlag.String(), Lsp: lspFlag.String(), Rephrase: *rephrase, Fresh: *fresh || *planFlag != "", NoDir: *noDir, NoTools: *noTools, Profile: tuiProfile(*leanFlag, *profileFlag), ItermTabs: *itermTabs, Flags: modelFlags,
+			Plan: *planFlag, Conduct: *conductFlag}); err != nil {
 			fatal(err)
 		}
 		return
@@ -561,6 +586,16 @@ func main() {
 	// Every command dun runs knows the session it runs in: dun session info
 	// with no id reads it (sessioninfo.go).
 	_ = os.Setenv("DUN_SESSION_ID", sessionID)
+	// Lean mode (dun/lean.go): fixed for the session, kept in its meta; a
+	// change on resume is refused.
+	leanOn, leanAsked, perr := wantedProfile(*leanFlag, *profileFlag)
+	if perr != nil {
+		fatal(perr)
+	}
+	lean, lerr := harness.LeanFor(absWS, sessionID, sessionFile, leanOn, leanAsked)
+	if lerr != nil {
+		fatal(lerr)
+	}
 	// No per-session raglit home. It used to be an os.MkdirTemp deleted on exit,
 	// which re-embedded the whole workspace every session and discarded it —
 	// and made a durable index impossible by construction. raglit now resolves
@@ -605,7 +640,9 @@ func main() {
 		// There is nothing to learn by waiting: the path and branch are known
 		// the moment the worktree exists.
 		if sessionID != "" {
-			_ = harness.SaveSessionMeta(absWS, sessionID, harness.SessionMeta{WorktreePath: wt.Path, Branch: wt.Branch})
+			meta := harness.LoadSessionMeta(absWS, sessionID) // keeps what else it records (lean)
+			meta.WorktreePath, meta.Branch = wt.Path, wt.Branch
+			_ = harness.SaveSessionMeta(absWS, sessionID, meta)
 		}
 		if !isRepo && !*prog {
 			fmt.Fprintf(os.Stderr, "dun: %s is not a git repo — working in place (no isolation)\n", absWS)
@@ -780,10 +817,12 @@ func main() {
 		FoldUserIntoToolResult: foldUserIntoToolResult(fc, *url),
 		SessionFile:            sessionFile,
 		Persist:                *persistFlag,
-		// DUN_MEMORY_TRIGGERS=1: memory fork on its own when a turn's words
-		// call for it. Off by default: model calls start only from allowed
-		// triggers (user message, dun message, MCP out-of-band).
-		DisableMemoryTriggers: os.Getenv("DUN_MEMORY_TRIGGERS") != "1",
+		// The memory-trigger nudge (harness/nudges.go): DUN_MEMORY_TRIGGERS=1,
+		// else config.json's nudges, runs the memory fork on its own when a
+		// turn's words call for it. Off by default: model calls start only
+		// from allowed triggers (user message, dun message, MCP out-of-band).
+		DisableMemoryTriggers: !harness.MemoryTriggersOn(fc.Nudges),
+		Nudges:                fc.Nudges,
 		// The workspace's own checkout, not the worktree: /rag auto is a fact
 		// about this machine and this project, and must outlive the throwaway
 		// worktree this session works in.
@@ -815,9 +854,51 @@ func main() {
 	// too (dun/codesearch.go). DUN_CODE_SEARCH=0: not (the Harbor adapter's
 	// default); DUN_MEMORY=0 turns it off with memory.
 	cfg.NoCodeSearch = os.Getenv("DUN_CODE_SEARCH") == "0"
+	// Built-in tools moved into the shell's eval as Host.<name>
+	// (dun/hostfuncs.go): DUN_HOST_TOOLS=exec. Read once: the tool set is
+	// fixed for the session.
+	var refused []string
+	cfg.HostTools, refused = harness.ParseHostTools(os.Getenv("DUN_HOST_TOOLS"))
+	if len(refused) > 0 {
+		fmt.Fprintf(os.Stderr, "dun: DUN_HOST_TOOLS: not a tool that can be a host function, ignored: %s\n", strings.Join(refused, ", "))
+	}
+	// mcpshell's declared commands (DUN_SHELL_COMMANDS=<file.json>), with
+	// host functions: read once, fixed for the session.
+	if p := os.Getenv("DUN_SHELL_COMMANDS"); p != "" {
+		if c, err := harness.ReadShellCommands(p); err != nil {
+			fmt.Fprintf(os.Stderr, "dun: DUN_SHELL_COMMANDS: %v; ignored\n", err)
+		} else {
+			cfg.ShellCommands = c
+		}
+	}
 	// The user's rules files are read in every session (dun/rules.go).
 	// DUN_USER_RULES=0: not (the Harbor adapter's default).
 	cfg.NoUserRules = os.Getenv("DUN_USER_RULES") == "0"
+	// The workspace's rules files likewise: DUN_WORKSPACE_RULES=0, not.
+	cfg.NoWorkspaceRules = os.Getenv("DUN_WORKSPACE_RULES") == "0"
+	// Lean's plan auto-advance: on, DUN_PLAN_ADVANCE=0 off (docs/lean.md).
+	cfg.NoPlanAdvance = harness.PlanAdvanceOff(os.Getenv("DUN_PLAN_ADVANCE"))
+	// Conductor mode and the step sub-agents' context (dun/leanconduct.go):
+	// checked here, so a refused setting stops the run before a session.
+	cfg.Conduct = *conductFlag
+	if v := os.Getenv("DUN_CONDUCT_MAX"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			cfg.ConductMax = n
+		} else {
+			fatal(fmt.Errorf("DUN_CONDUCT_MAX %q: a whole number of at least 1", v))
+		}
+	}
+	if iso, err := harness.ConductSettings(cfg.ConductMax, os.Getenv("DUN_CONDUCT_ISOLATION")); err != nil {
+		fatal(err)
+	} else {
+		cfg.ConductIso = iso
+	}
+	if sc, err := harness.ParseSubContext(os.Getenv("DUN_SUB_CONTEXT")); err != nil {
+		fatal(err)
+	} else {
+		cfg.SubContext = sc
+	}
+	cfg.Lean = lean
 	// The answer-formatting prompt (bubbleteandmd's directive forms) is in
 	// every session shown to a person. DUN_FORMAT_PROMPT=0: not. A headless
 	// task (no --engine) prints the reply as raw text, so the forms are left out.
@@ -918,6 +999,14 @@ func main() {
 				em.emit(untilEvent(h))
 			}
 		}
+		// Lean: an effort change and an auto-advance (dun/leanadvance.go).
+		cfg.OnEffort = func(n harness.EffortNote) {
+			em.emit(&proto.Effort{Level: n.Level, Asked: n.Asked, Source: n.Source, Step: n.Step})
+		}
+		cfg.OnPlanAdvance = func(n harness.PlanAdvanceNote) {
+			em.emit(&proto.PlanAdvance{Step: n.Step, Recommend: n.Recommend, Text: n.Text})
+		}
+		cfg.OnPlanStep = func(n harness.PlanStepNote) { em.emit(planStepEvent(n)) }
 		cfg.OnPlanNote = func(msg string) {
 			if h, _ := started.Load().(*harness.Harness); h != nil {
 				ev := planEvent(h, "")
@@ -1013,6 +1102,9 @@ func main() {
 				TokensBefore: n.TokensBefore, TokensAfter: n.TokensAfter,
 				Turn: n.Turn, SinceLastSecs: n.SinceLastSecs, Cause: n.Cause})
 		}
+		// Each cue or notice the registry knows of, as it is given: what an
+		// eval run received, counted from the stream (harness/nudges.go).
+		cfg.OnNudge = func(name string, agent int) { em.emit(&proto.Nudge{Name: name, Agent: agent}) }
 		cfg.OnCompacting = func(n harness.CompactingNote) {
 			ev := &proto.Compacting{Phase: proto.CompactingStart}
 			if n.Done {
@@ -1152,6 +1244,17 @@ func main() {
 	}
 	defer h.Close()
 
+	// --plan: the session's plan, before the first turn (leanimport.go).
+	if *planFlag != "" {
+		if err := importStartPlan(h, *planFlag); err != nil {
+			if em != nil {
+				em.emit(&proto.Error{Error: err.Error(), Fatal: true})
+			}
+			h.Close()
+			fatal(err)
+		}
+	}
+
 	// The session's totals so far, from the engines before this one: before
 	// the first request, so the first usage and request events carry them
 	// (tally.go). Saved after every round from here on (cfg.OnRound).
@@ -1227,6 +1330,13 @@ func main() {
 
 	if *prog {
 		runProgrammatic(ctx, h, em, in, peers, firstTask, closeCtx{workspace: absWS, sessionID: sessionID, wt: wt, rag: cfg.Rag})
+		if code := engineExit.Load(); code != 0 {
+			// os.Exit skips the defers: what they would do, first.
+			h.Close()
+			fmt.Fprintln(os.Stderr, "dun: the run's last turn failed (its error event says why)")
+			exitLink()
+			os.Exit(int(code))
+		}
 		return
 	}
 	reply := runHuman(ctx, h, firstTask, absWS, media.inputs(), *noTools)
@@ -1337,4 +1447,28 @@ func newAskEvent(callID, question string, options []string, multi, noCustom bool
 		a.Recommended = recommended[0]
 	}
 	return a
+}
+
+// wantedProfile resolves --profile, --lean, DUN_PROFILE and DUN_LEAN
+// (harness.ProfileWanted): lean or not, and whether anything asked.
+func wantedProfile(leanFlag bool, profile string) (lean, asked bool, err error) {
+	var profSet, leanSet bool
+	flag.Visit(func(f *flag.Flag) {
+		profSet = profSet || f.Name == "profile"
+		leanSet = leanSet || f.Name == "lean"
+	})
+	return harness.ProfileWanted(profSet, profile, leanSet, leanFlag, os.Getenv("DUN_PROFILE"), os.Getenv("DUN_LEAN"))
+}
+
+// tuiProfile is the profile name for the TUI's engine when something asked
+// for one, "" otherwise.
+func tuiProfile(leanFlag bool, profile string) string {
+	lean, asked, err := wantedProfile(leanFlag, profile)
+	if err != nil {
+		fatal(err)
+	}
+	if !asked {
+		return ""
+	}
+	return harness.ProfileName(lean)
 }

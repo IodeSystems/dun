@@ -235,6 +235,15 @@ func ProcArgs(o TuiOpts, mode string) []string {
 	if o.NoTools {
 		args = append(args, "--no-tools")
 	}
+	if o.Profile != "" {
+		args = append(args, "--profile", o.Profile)
+	}
+	if o.Plan != "" {
+		args = append(args, "--plan", o.Plan)
+	}
+	if o.Conduct {
+		args = append(args, "--conduct")
+	}
 	if o.Model != "" {
 		args = append(args, "--model", o.Model)
 	}

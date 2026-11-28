@@ -1,0 +1,160 @@
+package harness
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+// queuedText is the harness's queued notices, one per line.
+func queuedText(h *Harness) string {
+	h.noteMu.Lock()
+	defer h.noteMu.Unlock()
+	var b strings.Builder
+	for _, q := range h.queue {
+		b.WriteString(q.text + "\n")
+	}
+	return b.String()
+}
+
+// leanWait polls f for up to 10s.
+func leanWait(t *testing.T, what string, f func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if f() {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("timed out: %s", what)
+}
+
+func leanShortGrace(t *testing.T) {
+	old := execGraceMax
+	execGraceMax = time.Second
+	t.Cleanup(func() { execGraceMax = old })
+}
+
+// dunctl bash ls and monitor through the socket: the line, the jobs tool's
+// settings, their effect; a child sees only its own jobs.
+func TestLean_BashLsMonitor(t *testing.T) {
+	h, _ := leanHarness(t)
+	leanShortGrace(t)
+	if out, msg := ctlCall(t, h, h.lean.token, "bash.ls", nil); msg != "" || !strings.HasPrefix(out, "No background jobs") {
+		t.Fatalf("empty ls: %q %q", out, msg)
+	}
+	out := fileCall(t, h, "bash", map[string]any{"command": "sleep 1.5; for i in $(seq 1 40); do echo 0123456789; sleep 0.05; done", "timeout": 1, "stdin": true})
+	if !strings.Contains(out, "dunctl bash ls|kill|monitor 1 manages it.") {
+		t.Fatalf("handoff: %s", out)
+	}
+	t.Logf("handoff notice: %d bytes", len(out))
+	dir := h.leanJobsDir()
+	ls, msg := ctlCall(t, h, h.lean.token, "bash.ls", nil)
+	for _, want := range []string{"1 · pid ", " · running · ", "`sleep 1.5; for i", "out " + dir + "/1.out", "in " + dir + "/1.in", "monitor: end notice"} {
+		if !strings.Contains(ls, want) {
+			t.Errorf("no %q in ls: %q %q", want, ls, msg)
+		}
+	}
+	// --every under 60s is raised, as every_secs is.
+	got, msg := ctlCall(t, h, h.lean.token, "bash.monitor", map[string]any{"id": "1", "every": "30s", "every_bytes": "100"})
+	if msg != "" || !strings.Contains(got, "--every 30 raised to 60") || !strings.Contains(got, "monitor: end notice, report every 60s or 100 B") {
+		t.Errorf("monitor: %q %q", got, msg)
+	}
+	j := h.bgJobByID(1)
+	leanWait(t, "a progress report", func() bool { return strings.Contains(queuedText(h), "background job #1 — ") })
+	got, _ = ctlCall(t, h, h.lean.token, "bash.monitor", map[string]any{"id": "1", "mute": "on"})
+	if !strings.HasSuffix(got, "monitor: muted") || !j.mon.Mute {
+		t.Errorf("mute: %q", got)
+	}
+	for _, bad := range []map[string]any{{"id": "1", "mute": "maybe"}, {"id": "1", "every": "soon"}, {"id": "9"}, {"id": "x"}} {
+		if _, msg := ctlCall(t, h, h.lean.token, "bash.monitor", bad); msg == "" {
+			t.Errorf("no error for %v", bad)
+		}
+	}
+	// A child's token: its own jobs (none), not its parent's.
+	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "c", "done_when": "x"})
+	if _, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
+		t.Fatal(msg)
+	}
+	sa := h.agentByID(1)
+	sa.mu.Lock()
+	child := sa.h
+	sa.mu.Unlock()
+	if out, _ := ctlCall(t, h, child.lean.token, "bash.ls", nil); !strings.HasPrefix(out, "No background jobs") {
+		t.Errorf("child ls: %q", out)
+	}
+	if _, msg := ctlCall(t, h, child.lean.token, "bash.kill", map[string]any{"id": "1"}); !strings.Contains(msg, "no background job 1") {
+		t.Errorf("child kill of the parent's job: %q", msg)
+	}
+	// Muted: no end notice.
+	leanWait(t, "the job's end", func() bool { return h.BackgroundRunning() == 0 })
+	if q := queuedText(h); strings.Contains(q, "background job 1 succeeded") {
+		t.Errorf("a muted job's end notice:\n%s", q)
+	}
+	if ls, _ := ctlCall(t, h, h.lean.token, "bash.ls", nil); !strings.Contains(ls, " · exited 0 · ") || strings.Contains(ls, "in "+dir) {
+		t.Errorf("ls after: %q", ls)
+	}
+}
+
+// dunctl bash kill N from bash: the job ends, its end notice rides the same
+// result, and the kill's own bash is not handed off for it.
+func TestLean_BashKill(t *testing.T) {
+	builtDun(t)
+	h, _ := leanHarness(t)
+	leanShortGrace(t)
+	fileCall(t, h, "bash", map[string]any{"command": "sleep 60", "timeout": 1})
+	fileCall(t, h, "bash", map[string]any{"command": "sleep 60", "timeout": 1})
+	out := fileCall(t, h, "bash", map[string]any{"command": "dunctl bash kill 1; dunctl bash kill 2 --signal KILL; dunctl bash kill 7; dunctl bash kill 1 --signal BOGUS; dunctl bash ls"})
+	for _, want := range []string{"job #1 killed by the model after", "Sent SIGKILL to job #2", "it ended: #2 was killed by the model",
+		"no background job 7", `signal "BOGUS"`, "1 · pid ", " · killed · ", "background job 1 was killed", "background job 2 was killed"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "still running after") {
+		t.Errorf("the kill's bash was handed off:\n%s", out)
+	}
+	out = fileCall(t, h, "bash", map[string]any{"command": "dunctl bash --help; dunctl bash monitor --help"})
+	for _, want := range []string{"dunctl bash ls\n", "dunctl bash kill N [--signal", "dunctl bash monitor N [--every 60s] [--every-bytes N] [--mute on|off]", "--mute on|off  on: no reports"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in help:\n%s", want, out)
+		}
+	}
+}
+
+// dunctl agent ls: parent only; a child that asked is waiting-on-ask until
+// told, then done.
+func TestLean_AgentLs(t *testing.T) {
+	h, _ := leanHarness(t)
+	if out, _ := ctlCall(t, h, h.lean.token, "agent.ls", nil); !strings.HasPrefix(out, "No sub-agents.") {
+		t.Errorf("empty: %q", out)
+	}
+	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "c", "effort": "low", "done_when": "x"})
+	if _, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
+		t.Fatal(msg)
+	}
+	sa := h.agentByID(1)
+	sa.mu.Lock()
+	child := sa.h
+	sa.mu.Unlock()
+	if _, msg := ctlCall(t, h, child.lean.token, "agent.ls", nil); !strings.Contains(msg, "not allowed") {
+		t.Errorf("child agent ls: %q", msg)
+	}
+	ctlCall(t, h, child.lean.token, "ask", map[string]any{"question": "which?"})
+	idle := func() bool { st, _, _, _ := sa.snapshot(); return st == agentIdle }
+	leanWait(t, "child idle", idle)
+	out, _ := ctlCall(t, h, h.lean.token, "agent.ls", nil)
+	if !strings.HasPrefix(out, "step 1 · child 1 · waiting-on-ask · effort low · ") || !strings.HasSuffix(out, " · ok") {
+		t.Errorf("asked: %q", out)
+	}
+	ctlCall(t, h, h.lean.token, "agent.tell", map[string]any{"step": "1", "message": "the first"})
+	leanWait(t, "child done", func() bool {
+		out, _ = ctlCall(t, h, h.lean.token, "agent.ls", nil)
+		return strings.Contains(out, " · done · ")
+	})
+	ctlCall(t, h, h.lean.token, "agent.stop", map[string]any{"step": "1"})
+	if out, _ = ctlCall(t, h, h.lean.token, "agent.ls", nil); !strings.Contains(out, "child 1 · stopped · ") {
+		t.Errorf("stopped: %q", out)
+	}
+}

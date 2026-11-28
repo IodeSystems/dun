@@ -140,11 +140,21 @@ var systemExecCap = "\n\nA tool result over " + fmt.Sprintf("%d", execInlineMax)
 // systemExecDir is the rule against a leading `cd <start dir>` (execcd.go).
 // The exec description names the dir; the rule is said here only.
 func systemExecDir(exec ExecBackend) string {
+	return execDirRule("exec", exec)
+}
+
+// systemHostExecDir is systemExecDir when exec is Host.exec in eval
+// (hostfuncs.go).
+func systemHostExecDir(exec ExecBackend) string {
+	return execDirRule("Host.exec", exec)
+}
+
+func execDirRule(name string, exec ExecBackend) string {
 	dir := execStartDir(exec)
 	if dir == "" {
 		dir = "the project root"
 	}
-	return "\n\nEach exec starts in the project dir " + dir + "; never begin a command with `cd " + dir +
+	return "\n\nEach " + name + " starts in the project dir " + dir + "; never begin a command with `cd " + dir +
 		"`. Only cd if the directory you want is not the project dir."
 }
 

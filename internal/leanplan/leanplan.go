@@ -1,0 +1,678 @@
+// Package leanplan is lean mode's plan file (docs/lean.md), a thin layer
+// over agentkit's taskgraph (v0.44.0: ParseMarkdown, Graph.Markdown,
+// Validate). The file is the view and the edit surface; the store is the
+// session's <session>.plan.json (harness plan.go), which stays
+// authoritative: a text is parsed, validated against the stored graph and
+// merged into it by id (Merge).
+//
+// What this layer adds to taskgraph's form:
+//
+//   - the header comment a new file starts with (taskgraph reads only "#
+//     Plan:" outside a section): an HTML comment before the first step is
+//     left out of the parse, and Markdown writes it back;
+//   - a preamble: free Markdown between "# Plan: <goal>" and the first step,
+//     kept beside the graph (taskgraph has no place for it) and written back
+//     by MarkdownWith;
+//   - the "rules: workspace" field line, kept in Node.Meta["rules"], and the
+//     step contract's lines (risks, files, provides: docs/plan-format.md),
+//     kept in Node.Meta under their names;
+//   - the wording of problems ("step", the form expected) and of `dunctl plan
+//     show`.
+package leanplan
+
+import (
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/iodesystems/agentkit/taskgraph"
+)
+
+// Header is the comment a plan file starts with: the format, for the model
+// that edits the file by hand.
+const Header = `<!-- One section per step:
+## <id> [ ] <title>        box: [ ] todo [>] doing [x] done [!] blocked [-] dropped
+effort: low|medium|high · needs: 1,2
+done when: <a check>
+account: <for done> / reason: <for block or drop>
+
+<free body: context, links, notes>
+Steps are dropped, never deleted. -->
+`
+
+// Form is the form a plan's problems point to.
+const Form = `The form: "## <id> [<box>] <title>", then field lines (effort, needs, done when, account, reason, replaces, rules, risks, files, provides), a blank line, the body.`
+
+// Box is a status's box character.
+func Box(s taskgraph.Status) string {
+	switch s {
+	case taskgraph.Doing:
+		return ">"
+	case taskgraph.Done:
+		return "x"
+	case taskgraph.Blocked:
+		return "!"
+	case taskgraph.Dropped:
+		return "-"
+	}
+	return " "
+}
+
+// The rules field is this layer's own, kept in Node.Meta under its name:
+// "rules: workspace" (a child reads the workspace's rules). report and
+// result are taskgraph's Node.Report and Node.Result.
+const MetaRules = "rules"
+
+// The step contract (docs/plan-format.md), this layer's too, each one line
+// kept in Node.Meta under its name: risks (what could go wrong), files (the
+// paths and globs the step may touch, a comma list) and provides (what
+// other steps rely on it for, a comma list; an item that is a path is
+// checked to exist when a child's report is joined).
+const (
+	MetaRisks    = "risks"
+	MetaFiles    = "files"
+	MetaProvides = "provides"
+)
+
+// dunFields are the fields this layer reads and writes beside taskgraph's.
+var dunFields = []string{MetaRules, MetaRisks, MetaFiles, MetaProvides}
+
+func meta(n *taskgraph.Node, k string) string {
+	if n == nil || n.Meta == nil {
+		return ""
+	}
+	return n.Meta[k]
+}
+
+// SetMeta sets (v "" clears) one of the dun fields on n.
+func SetMeta(n *taskgraph.Node, k, v string) {
+	if v == "" {
+		delete(n.Meta, k)
+		if len(n.Meta) == 0 {
+			n.Meta = nil
+		}
+		return
+	}
+	if n.Meta == nil {
+		n.Meta = map[string]string{}
+	}
+	n.Meta[k] = v
+}
+
+// Rules is the node's rules field ("workspace" or "").
+func Rules(n *taskgraph.Node) string { return meta(n, MetaRules) }
+
+// Risks is the node's risks field ("" none).
+func Risks(n *taskgraph.Node) string { return meta(n, MetaRisks) }
+
+// Files is the node's files field: the scope it may touch (nil: none given).
+func Files(n *taskgraph.Node) []string { return List(meta(n, MetaFiles)) }
+
+// Provides is the node's provides field (nil: none given).
+func Provides(n *taskgraph.Node) []string { return List(meta(n, MetaProvides)) }
+
+// List is a field's comma list, each item trimmed, empty ones left out.
+func List(v string) []string {
+	var out []string
+	for _, x := range strings.Split(v, ",") {
+		if x = strings.TrimSpace(x); x != "" {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// CheckCommand is the command a done when names: its first `backticked`
+// span (docs/plan-format.md, "done when"); "" when it names none. Only a
+// command dun can run is a check dun runs itself; prose stays the
+// checker's to judge.
+func CheckCommand(doneWhen string) string {
+	_, rest, ok := strings.Cut(doneWhen, "`")
+	if !ok {
+		return ""
+	}
+	cmd, _, ok := strings.Cut(rest, "`")
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(cmd)
+}
+
+// Problems is a plan's problems as one error, in the plan's words.
+type Problems []taskgraph.Problem
+
+func (ps Problems) Error() string {
+	lines := make([]string, 0, len(ps)+1)
+	for _, p := range ps {
+		lines = append(lines, Problem(p))
+	}
+	lines = append(lines, Form)
+	return strings.Join(lines, "\n")
+}
+
+// Problem is one problem in the plan's words: "line 9: step 3 is done and
+// needs an account: …".
+func Problem(p taskgraph.Problem) string {
+	var b strings.Builder
+	if p.Line > 0 {
+		fmt.Fprintf(&b, "line %d: ", p.Line)
+	}
+	if p.ID != "" {
+		fmt.Fprintf(&b, "step %s ", p.ID)
+	}
+	b.WriteString(stepWords.Replace(p.Msg))
+	return b.String()
+}
+
+// strip is text without what taskgraph does not read: comments and the
+// preamble before the first step (blanked, so lines keep their numbers) and
+// the dun fields' parts (taken out; a line left empty is removed, and lines
+// maps the text's lines back). extra is each step's dun fields; pre is the
+// preamble: every line before the first step but comments, the first "#
+// Plan:" line and a broken step heading (taskgraph reports it).
+func strip(text string) (out string, lines []int, extra map[string]map[string]string, pre string, probs []taskgraph.Problem) {
+	in := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	extra = map[string]map[string]string{}
+	var kept, preamble []string
+	comment, section, fields, fenced, goal := false, false, false, false, false
+	id := ""
+	for i, l := range in {
+		no := i + 1
+		t := strings.TrimSpace(l)
+		if section && !fields && strings.HasPrefix(t, "```") {
+			fenced = !fenced
+		}
+		if !section && (comment || strings.HasPrefix(t, "<!--")) {
+			rest := t
+			if !comment {
+				rest = t[4:]
+			}
+			comment = !strings.Contains(rest, "-->")
+			kept, lines = append(kept, ""), append(lines, no)
+			continue
+		}
+		if !fenced && stepHead.MatchString(l) {
+			section, fields = true, true
+			id, _, _ = strings.Cut(strings.TrimSpace(l[3:]), " ")
+			kept, lines = append(kept, l), append(lines, no)
+			continue
+		}
+		if !section {
+			switch {
+			case !goal && strings.HasPrefix(l, "# Plan:"):
+				goal = true
+			case brokenHead.MatchString(l):
+			default:
+				if t != "" {
+					preamble = append(preamble, l)
+				} else if len(preamble) > 0 {
+					preamble = append(preamble, "")
+				}
+				kept, lines = append(kept, ""), append(lines, no)
+				continue
+			}
+		}
+		if fields && t == "" {
+			fields = false
+		}
+		if fields {
+			var rest []string
+			for _, part := range strings.Split(l, " · ") {
+				k, v, ok := strings.Cut(part, ":")
+				k = strings.ToLower(strings.TrimSpace(k))
+				if ok && slices.Contains(dunFields, k) {
+					v = strings.TrimSpace(v)
+					if k == MetaRules {
+						if v = strings.ToLower(v); v != "workspace" {
+							probs = append(probs, taskgraph.Problem{Line: no, ID: id, Msg: fmt.Sprintf(`rules %q: the only value is "rules: workspace"`, v)})
+						}
+					}
+					if extra[id] == nil {
+						extra[id] = map[string]string{}
+					}
+					extra[id][k] = v
+					continue
+				}
+				rest = append(rest, part)
+			}
+			if len(rest) == 0 {
+				continue // the line was only dun fields
+			}
+			l = strings.Join(rest, " · ")
+		}
+		kept, lines = append(kept, l), append(lines, no)
+	}
+	return strings.Join(kept, "\n"), lines, extra, strings.TrimSpace(strings.Join(preamble, "\n")), probs
+}
+
+// Parse reads a plan file: the graph, and every problem of its form and
+// rules (taskgraph's, with the file's line numbers).
+func Parse(text string) (*taskgraph.Graph, []taskgraph.Problem) {
+	g, _, probs := ParsePreamble(text)
+	return g, probs
+}
+
+// ParsePreamble is Parse, and the text's preamble ("" none).
+func ParsePreamble(text string) (*taskgraph.Graph, string, []taskgraph.Problem) {
+	clean, lines, extra, pre, probs := strip(text)
+	g, tp := taskgraph.ParseMarkdown(clean)
+	for _, p := range tp {
+		if p.Line > 0 && p.Line <= len(lines) {
+			p.Line = lines[p.Line-1]
+		}
+		probs = append(probs, p)
+	}
+	for _, n := range g.Nodes {
+		for _, k := range dunFields {
+			if v := extra[n.ID][k]; v != "" {
+				SetMeta(n, k, v)
+			}
+		}
+	}
+	return g, pre, probs
+}
+
+// Check parses text, validates it against the stored graph (nil: none) and
+// merges it into a copy of stored: the plan to keep, or every problem as one
+// error (Problems).
+func Check(stored *taskgraph.Graph, text string) (*taskgraph.Graph, error) {
+	g, _, err := CheckPreamble(stored, text)
+	return g, err
+}
+
+// CheckPreamble is Check, and the text's preamble.
+func CheckPreamble(stored *taskgraph.Graph, text string) (*taskgraph.Graph, string, error) {
+	g, pre, probs := ParsePreamble(text)
+	if stored != nil {
+		seen := map[string]bool{}
+		for _, p := range probs {
+			seen[p.String()] = true
+		}
+		for _, p := range taskgraph.Validate(stored, g) {
+			if !seen[p.String()] {
+				probs = append(probs, p)
+			}
+		}
+		if len(probs) == 0 { // the moves of a plan whose shape holds
+			probs = append(probs, Transitions(stored, g)...)
+		}
+	}
+	if len(probs) > 0 {
+		return nil, "", Problems(probs)
+	}
+	return Merge(stored, g), pre, nil
+}
+
+// Merge is next with what the text does not hold kept from stored, by id:
+// ClosedAt, ClosedBy and Meta (but the dun fields, which the text holds;
+// owner is a field line since agentkit v0.44.1). A step the text closes gets a ClosedAt; one it reopens loses it.
+// Seq stays at least stored's, so an id is never reused.
+func Merge(stored, next *taskgraph.Graph) *taskgraph.Graph {
+	out := next.Clone()
+	if stored == nil {
+		return &out
+	}
+	out.Seq = max(out.Seq, stored.Seq)
+	for _, n := range out.Nodes {
+		kept := map[string]string{}
+		text := map[string]string{}
+		for _, k := range dunFields {
+			text[k] = meta(n, k)
+		}
+		if s := stored.Get(n.ID); s != nil {
+			maps.Copy(kept, s.Meta)
+			closed := n.Status == taskgraph.Done || n.Status == taskgraph.Dropped
+			switch {
+			case closed && s.Status == n.Status:
+				n.ClosedAt, n.ClosedBy = s.ClosedAt, s.ClosedBy
+			case closed:
+				n.ClosedAt = time.Now().UTC()
+			}
+		} else if n.Status == taskgraph.Done || n.Status == taskgraph.Dropped {
+			n.ClosedAt = time.Now().UTC()
+		}
+		for _, k := range dunFields { // the text holds these
+			delete(kept, k)
+			if text[k] != "" {
+				kept[k] = text[k]
+			}
+		}
+		n.Meta = nil
+		if len(kept) > 0 {
+			n.Meta = kept
+		}
+	}
+	return &out
+}
+
+// Markdown is the plan file for g: the header, then taskgraph's canonical
+// text with each step's dun fields (rules, report, result) after its other
+// fields.
+func Markdown(g *taskgraph.Graph) string { return MarkdownWith(g, "") }
+
+// MarkdownWith is Markdown with a preamble after the "# Plan:" line.
+func MarkdownWith(g *taskgraph.Graph, preamble string) string {
+	text := g.Markdown()
+	switch {
+	case g.Goal != "":
+	case len(g.Nodes) > 0:
+		text = "# Plan:\n\n" + text
+	default:
+		text = "# Plan:\n"
+	}
+	if pre := strings.TrimSpace(preamble); pre != "" {
+		head, rest, _ := strings.Cut(text, "\n")
+		text = head + "\n\n" + pre + "\n" + rest
+		if !strings.HasPrefix(rest, "\n") && rest != "" {
+			text = head + "\n\n" + pre + "\n\n" + rest
+		}
+	}
+	lines := strings.Split(text, "\n")
+	var out []string
+	id, fields, fenced := "", false, false
+	flush := func() {
+		if fields {
+			for _, k := range dunFields {
+				if v := meta(g.Get(id), k); v != "" {
+					out = append(out, k+": "+v)
+				}
+			}
+		}
+		fields = false
+	}
+	for _, l := range lines {
+		if !fields && strings.HasPrefix(strings.TrimSpace(l), "```") {
+			fenced = !fenced
+		}
+		if !fenced && stepHead.MatchString(l) {
+			flush()
+			id, _, _ = strings.Cut(strings.TrimSpace(l[3:]), " ")
+			fields = true
+			out = append(out, l)
+			continue
+		}
+		if fields && strings.TrimSpace(l) == "" {
+			flush()
+		}
+		out = append(out, l)
+	}
+	flush()
+	return Header + strings.Join(out, "\n")
+}
+
+// Section is step id's section, as the file has it.
+func Section(g *taskgraph.Graph, id string) string {
+	n := g.Get(id)
+	if n == nil {
+		return ""
+	}
+	one := taskgraph.Graph{Goal: "x", Nodes: []*taskgraph.Node{n}}
+	md := Markdown(&one)
+	_, sec, _ := strings.Cut(md, "# Plan: x\n")
+	return strings.TrimSpace(sec) + "\n"
+}
+
+// Doing is the steps marked [>], in order.
+func Doing(g *taskgraph.Graph) []*taskgraph.Node {
+	var out []*taskgraph.Node
+	for _, n := range g.Nodes {
+		if n.Status == taskgraph.Doing {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// Ready is the ids that can start now.
+func Ready(g *taskgraph.Graph) []string {
+	var out []string
+	for _, n := range g.Nodes {
+		if ok, _ := g.CanStart(n.ID); ok {
+			out = append(out, n.ID)
+		}
+	}
+	return out
+}
+
+// SetStatus moves step id to status with why (the account for done, the
+// reason for block and drop) by taskgraph's rules; a blocked step starts
+// again through todo. Errors in the plan's words.
+func SetStatus(g *taskgraph.Graph, id string, to taskgraph.Status, why string) error {
+	n := g.Get(id)
+	if n == nil {
+		return fmt.Errorf("no step %s (steps: %s)", id, ids(g))
+	}
+	if n.Status == taskgraph.Blocked && to == taskgraph.Doing {
+		if err := g.SetStatus(id, taskgraph.Todo, ""); err != nil {
+			return stepErr(err)
+		}
+	}
+	return stepErr(g.SetStatus(id, to, why))
+}
+
+// Add adds a todo step, in the plan's words on an error. report is what
+// its report must contain ("" the default).
+func Add(g *taskgraph.Graph, title, effort string, needs []string, doneWhen, report, body string) (*taskgraph.Node, error) {
+	n, err := g.Add(taskgraph.Node{Title: title, Effort: strings.ToLower(strings.TrimSpace(effort)), Needs: needs,
+		DoneWhen: doneWhen, Report: strings.Join(strings.Fields(report), " "), Details: body})
+	return n, stepErr(err)
+}
+
+// SetNeeds replaces step id's needs (empty: none), in the plan's words on
+// an error (a missing step, itself, a cycle).
+func SetNeeds(g *taskgraph.Graph, id string, needs []string) error {
+	if g.Get(id) == nil {
+		return fmt.Errorf("no step %s (steps: %s)", id, ids(g))
+	}
+	needs = slices.Clone(needs)
+	if needs == nil {
+		needs = []string{}
+	}
+	return stepErr(g.Update(id, taskgraph.Patch{Needs: &needs}))
+}
+
+func stepErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	s := stepWords.Replace(err.Error())
+	return fmt.Errorf("%s", s)
+}
+
+func ids(g *taskgraph.Graph) string {
+	var out []string
+	for _, n := range g.Nodes {
+		out = append(out, n.ID)
+	}
+	if len(out) == 0 {
+		return "none yet"
+	}
+	return strings.Join(out, ", ")
+}
+
+// Show is the plan as `dunctl plan show` prints it: one line per step, then
+// what is ready.
+func Show(g *taskgraph.Graph) string {
+	var b strings.Builder
+	if g.Goal != "" {
+		b.WriteString("Plan: " + g.Goal + "\n")
+	}
+	if len(g.Nodes) == 0 {
+		b.WriteString("No steps yet. Add one: dunctl plan add \"<title>\" --effort low|medium|high --done-when \"<check>\"\n")
+		return b.String()
+	}
+	for _, n := range g.Nodes {
+		line := fmt.Sprintf("%s [%s] %s", n.ID, Box(n.Status), n.Title)
+		if n.Effort != "" {
+			line += " · effort: " + n.Effort
+		}
+		if len(n.Needs) > 0 {
+			line += " · needs: " + strings.Join(n.Needs, ",")
+		}
+		b.WriteString(line + "\n")
+	}
+	if r := Ready(g); len(r) > 0 {
+		b.WriteString("Ready: " + strings.Join(r, ", ") + "\n")
+	}
+	return b.String()
+}
+
+// stepHead is a line that starts a step (taskgraph's sectionHeading, and a
+// heading with a box it does not know, which it reports): "## <id> [<c>]"
+// then a space or the end.
+var stepHead = regexp.MustCompile(`^## \S+ \[.\]( |$)`)
+
+// brokenHead is a line that tries to be a step heading ("## <id> [", as
+// taskgraph's brokenHeading reads it): never preamble.
+var brokenHead = regexp.MustCompile(`^## \S+ \[[^\]]*\]`)
+
+// stepWords puts taskgraph's words in the plan's.
+var stepWords = strings.NewReplacer("the node is gone", "is gone", "nodes", "steps", "a node", "a step", "node ", "step ",
+	"done_when", "done when")
+
+// Efforts are the levels a step may name (taskgraph's).
+var Efforts = slices.Clone(taskgraph.Efforts)
+
+// Next is the step auto-advance gives the parent: the first in plan order
+// that can start (todo, its needs done) and that no child owns; nil none.
+func Next(g *taskgraph.Graph) *taskgraph.Node {
+	for _, n := range g.Nodes {
+		if strings.HasPrefix(n.Owner, "child ") {
+			continue
+		}
+		if ok, _ := g.CanStart(n.ID); ok {
+			return n
+		}
+	}
+	return nil
+}
+
+// Transitions are the status changes from stored to next that taskgraph's
+// rules refuse, as problems in the CLI's words. Validate checks a text's
+// shape only, so without this a hand edit could put [>] or [x] on a step
+// whose needs are open. Each changed step is replayed through SetStatus on
+// a copy of next with the changed steps put back to their stored status,
+// in passes until none moves (so the order of the steps in the file does
+// not matter: 1 [x] and 2 [>] in one edit is fine when 2 needs 1). A todo
+// step closed in the text starts first, as `dunctl plan close` does; a
+// child's is refused, as there. A new step starts from todo.
+func Transitions(stored, next *taskgraph.Graph) []taskgraph.Problem {
+	if stored == nil || next == nil {
+		return nil
+	}
+	sim := next.Clone()
+	type change struct {
+		id   string
+		to   taskgraph.Status
+		why  string
+		err  error
+		done bool
+	}
+	var changes []*change
+	for _, n := range sim.Nodes {
+		from := taskgraph.Todo
+		if s := stored.Get(n.ID); s != nil {
+			from = s.Status
+		}
+		if n.Status == from {
+			continue
+		}
+		why := n.Why
+		if n.Status == taskgraph.Done {
+			why = n.Account
+		}
+		changes = append(changes, &change{id: n.ID, to: n.Status, why: why})
+		n.Status = from
+	}
+	for moved := true; moved; {
+		moved = false
+		for _, c := range changes {
+			if c.done {
+				continue
+			}
+			c.err = replay(&sim, c.id, c.to, c.why)
+			if c.err == nil {
+				c.done, moved = true, true
+			}
+		}
+	}
+	var probs []taskgraph.Problem
+	for _, c := range changes {
+		if !c.done {
+			probs = append(probs, taskgraph.Problem{Msg: c.err.Error()})
+		}
+	}
+	return probs
+}
+
+// replay is one status change the way the CLI makes it.
+func replay(g *taskgraph.Graph, id string, to taskgraph.Status, why string) error {
+	n := g.Get(id)
+	started := false
+	if to == taskgraph.Done && n.Status == taskgraph.Todo {
+		if strings.HasPrefix(n.Owner, "child ") {
+			return fmt.Errorf("step %s is %s's; its report arrives as a notice", id, n.Owner)
+		}
+		if err := SetStatus(g, id, taskgraph.Doing, ""); err != nil {
+			return err
+		}
+		started = true
+	}
+	err := SetStatus(g, id, to, why)
+	if err != nil && started {
+		n.Status = taskgraph.Todo // put the start back: the next pass tries again
+	}
+	return err
+}
+
+// Stuck is an open step that cannot go on as the plan stands: a need is
+// dropped or blocked (it can never be ready), or the step is [>] and a need
+// is no longer done (reopened under it).
+type Stuck struct {
+	ID, Need string
+	// NeedStatus is the need's status.
+	NeedStatus taskgraph.Status
+	// Doing: the step is [>] (its need was reopened); else it is todo.
+	Doing bool
+}
+
+// StuckSteps is every Stuck in g, in plan order.
+func StuckSteps(g *taskgraph.Graph) []Stuck {
+	var out []Stuck
+	for _, n := range g.Nodes {
+		if n.Status != taskgraph.Todo && n.Status != taskgraph.Doing {
+			continue
+		}
+		for _, d := range n.Needs {
+			dn := g.Get(d)
+			if dn == nil {
+				continue
+			}
+			switch {
+			case dn.Status == taskgraph.Dropped || dn.Status == taskgraph.Blocked:
+				out = append(out, Stuck{ID: n.ID, Need: d, NeedStatus: dn.Status, Doing: n.Status == taskgraph.Doing})
+			case n.Status == taskgraph.Doing && dn.Status != taskgraph.Done:
+				out = append(out, Stuck{ID: n.ID, Need: d, NeedStatus: dn.Status, Doing: true})
+			}
+		}
+	}
+	return out
+}
+
+// Line is s in the plan's words. who names who works a [>] step ("child 2";
+// "" for the parent).
+func (s Stuck) Line(who string) string {
+	if s.NeedStatus == taskgraph.Dropped || s.NeedStatus == taskgraph.Blocked {
+		return fmt.Sprintf("[plan] step %s waits on %s step %s: change its needs (dunctl plan needs %s --set …) or drop it.",
+			s.ID, s.NeedStatus, s.Need, s.ID)
+	}
+	on := "step " + s.ID + " is [>]"
+	if who != "" {
+		on = who + " works step " + s.ID
+	}
+	return fmt.Sprintf("[plan] %s, but its need %s was reopened (%s): finish %s first, or change step %s's needs (dunctl plan needs %s --set …).",
+		on, s.Need, s.NeedStatus, s.Need, s.ID, s.ID)
+}

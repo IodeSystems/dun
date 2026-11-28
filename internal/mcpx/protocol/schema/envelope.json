@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mcpx/1/envelope",
+  "title": "mcpx v1 envelope (internal/ctl's, with error code and data)",
+  "$defs": {
+    "request": {
+      "type": "object",
+      "required": [
+        "id",
+        "method",
+        "token"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "method": {
+          "type": "string",
+          "pattern": "^[a-z]+(\\.[a-z_]+)*$",
+          "description": "v1: mcp.servers, mcp.tools, mcp.bindings, mcp.call; another gets bad_request"
+        },
+        "token": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "params": {
+          "type": "object"
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "reply": {
+      "type": "object",
+      "required": [
+        "v",
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "id": {
+          "type": "integer"
+        },
+        "result": {
+          "type": "object"
+        },
+        "error": {
+          "$ref": "#/$defs/error"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "result"
+          ]
+        },
+        {
+          "required": [
+            "error"
+          ]
+        }
+      ]
+    },
+    "error": {
+      "type": "object",
+      "required": [
+        "message"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string",
+          "enum": [
+            "bad_request",
+            "not_allowed",
+            "unknown_server",
+            "unknown_tool",
+            "tool_off",
+            "invalid_args",
+            "stale",
+            "needs_login",
+            "unavailable",
+            "upstream",
+            "timeout",
+            "too_large",
+            "internal"
+          ]
+        },
+        "data": {
+          "type": "object"
+        }
+      }
+    }
+  }
+}

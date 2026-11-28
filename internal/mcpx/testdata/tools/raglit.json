@@ -1,0 +1,412 @@
+{
+ "_snapshot": {
+  "captured": "2026-11-27",
+  "how": "stdio initialize + tools/list, local binary or npx cache, no install",
+  "server": "raglit",
+  "version": "0.11.0"
+ },
+ "tools": [
+  {
+   "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "What a branch index changed against its parent (read-only; changes nothing). Returns {name, parent, changes:[{path, change, title}]} where change is \"added\" (new on the branch), \"changed\" (a different copy), \"same\" (a byte-identical copy) or \"deleted\" (removed in the branch). `branch` names the branch index.",
+   "inputSchema": {
+    "properties": {
+     "branch": {
+      "description": "branch index name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "branch"
+    ],
+    "type": "object"
+   },
+   "name": "branch_diff"
+  },
+  {
+   "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "List the BRANCH indexes (read-only; changes nothing). Each entry is {name, parent, created_at, last_accessed_at, documents} where documents is the branch's OWN local diff count, not the overlaid total. `index` restricts the list to the branches of that parent index; omit it for all readable branches. An index with no branches returns an empty list, not an error.",
+   "inputSchema": {
+    "properties": {
+     "index": {
+      "description": "parent index whose branches to list; empty = all readable branches",
+      "type": "string"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "name": "branch_list"
+  },
+  {
+   "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "Drop documents from an index, with their page images. Files on the user's disk are untouched; an uploaded file is deleted with its document. Paths are file paths or file:// URLs; either spelling drops the document however it was ingested. Nothing stops a later ingest from adding a path back. Returns {index, forgotten, paths}.",
+   "inputSchema": {
+    "properties": {
+     "index": {
+      "description": "index (default: the default index)",
+      "type": "string"
+     },
+     "paths": {
+      "description": "documents to drop",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "paths"
+    ],
+    "type": "object"
+   },
+   "name": "forget"
+  },
+  {
+   "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "Get a document's indexed TEXT (reassembled from fragments in page order) as JSON {index,path,title,pages:[{page,text}],text,truncated}. `path` is a document path (the doc_id from a search hit) OR a unique filename substring \u2014 ambiguous matches return an error listing the candidates. Optional `page` (single) or `from`/`to` (inclusive page range); `max_chars` caps the WHOLE response \u2014 `text` and the `pages` array are cut at the same offset, so it bounds what you take back. `offset` starts `text` at a character offset into the page-range text, to page into a long single-page document without re-fetching the head. `query` returns only the fragments of this document whose text contains it, in document order \u2014 where a term appears, without the full text. `index` restricts the lookup; omit to resolve across all indexes. Omit `offset` and `query` for the plain read.",
+   "inputSchema": {
+    "properties": {
+     "from": {
+      "description": "first page of an inclusive range",
+      "type": "number"
+     },
+     "index": {
+      "description": "restrict lookup to this index (or comma-separated set); empty = all",
+      "type": "string"
+     },
+     "max_chars": {
+      "description": "cap on the returned text, pages included (0 = uncapped)",
+      "type": "number"
+     },
+     "offset": {
+      "description": "start `text` at this character offset into the page-range text (0 = from the start)",
+      "type": "number"
+     },
+     "page": {
+      "description": "single page to return (overrides from/to)",
+      "type": "number"
+     },
+     "path": {
+      "description": "document path or a unique filename substring",
+      "type": "string"
+     },
+     "query": {
+      "description": "return only this document's fragments whose text contains this (case-insensitive), in document order; empty = no filter",
+      "type": "string"
+     },
+     "to": {
+      "description": "last page of an inclusive range",
+      "type": "number"
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "type": "object"
+   },
+   "name": "get_document"
+  },
+  {
+   "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "Get a document's EXTRACTED FIELDS as JSON {index,path,type,fields,source,model}. An index may register document TYPES \u2014 receipts, work orders, lab reports, whatever that corpus is made of \u2014 each with a schema; a document that resolves as one has that schema filled out from its text. `fields` is the filled-out record. It is a model's READING of the document, not the document's own words: cite the document, not this. A document that is not one of the index's types returns type=\"\" and no fields, which is the normal case rather than an error. `path` is a document path (the doc_id from a search hit) or a unique filename substring.",
+   "inputSchema": {
+    "properties": {
+     "index": {
+      "description": "index name; empty = the default index",
+      "type": "string"
+     },
+     "path": {
+      "description": "document path, or a unique filename substring",
+      "type": "string"
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "type": "object"
+   },
+   "name": "get_fields"
+  },
+  {
+   "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "Report index + ingest-queue status as JSON: documents/fragments, done/running/pending/failed job counts, a recent rate (jobs/min), and pending items each with an ETA. `index` selects one; omit to aggregate all.",
+   "inputSchema": {
+    "properties": {
+     "index": {
+      "description": "index name; empty = aggregate all",
+      "type": "string"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "name": "index_status"
+  },
+  {
+   "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "Queue a URL for LAZY ingestion into an index (returns a job id; a background worker fetches + segments + indexes it). file://<path> or http(s)://... ; PDFs are OCR'd when a vision model is configured. `index` names the target index (default \"default\", created if new). Poll index_status.",
+   "inputSchema": {
+    "properties": {
+     "analyze": {
+      "description": "post-hoc: dump what is already STORED for the target \u2014 fragments as stored (text, ord, page, page_spans, origin) plus the identity caption/summary and the origin='identity' fragment. The target must be in the index. Mutually exclusive with explain",
+      "type": "boolean"
+     },
+     "explain": {
+      "description": "pre-flight: report what the ingest WOULD do (kind, lane, fragmenter, embedder, identity, index, doc identity, hash short-circuit) without writing anything",
+      "type": "boolean"
+     },
+     "index": {
+      "description": "target index (default \"default\")",
+      "type": "string"
+     },
+     "paths": {
+      "description": "many at once: file paths, directories (walked) or file:// URLs. Returns {index, queued, job_ids, ignored, missing} instead of one job",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "title": {
+      "description": "optional document title",
+      "type": "string"
+     },
+     "url": {
+      "description": "file://<path> or http(s)://<url>; give url or paths",
+      "type": "string"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "name": "ingest"
+  },
+  {
+   "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "List indexed documents (filenames/paths) with their fragment/page counts as JSON {documents:[{index,path,title,fragments,pages,vision,frag_mode}]}. `name` filters to documents whose path or title contains that substring (case-insensitive). `index` selects one index or a comma-separated set; omit to list across ALL. Use this to find a document, then get_document to read its text.",
+   "inputSchema": {
+    "properties": {
+     "index": {
+      "description": "index name, or comma-separated names; empty = all",
+      "type": "string"
+     },
+     "name": {
+      "description": "case-insensitive substring filter over path/title; empty = all",
+      "type": "string"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "name": "list_documents"
+  },
+  {
+   "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "List the available indexes with their document/fragment counts and what each one HOLDS: {name, documents, fragments, about, kinds, content, roles}. `kinds`, `content` and `roles` are counted from the documents themselves \u2014 [{tag,count}], most common first. `about` is a model's paragraph written from the documents' generated captions, so it is a paraphrase of a paraphrase: use it to CHOOSE an index, never to state what the corpus contains. `about_stale` marks one written when the index held materially fewer documents.",
+   "inputSchema": {
+    "properties": {},
+    "required": [],
+    "type": "object"
+   },
+   "name": "list_indexes"
+  },
+  {
+   "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "Operate an index: pause/resume its work, edit the patterns refused at enqueue, or purge indexed documents by pattern. action: status | pause | resume | ignore | unignore | allow | disallow | purge | prune. A paused index runs no imports, captions or embeds; jobs still queue. `ignore PATTERN` refuses matching paths at enqueue on this index. Every index also refuses the builtin list (node_modules, mobile build output); `allow PATTERN` exempts matching paths from the builtin list on this index. Patterns are globs matched against the absolute path: **/dir/** is a directory anywhere, a glob with no / matches the file name. `purge PATTERN` reports what would be removed; pass confirm=true to remove it (cannot be undone; files on the user's disk stay, uploaded files go). `prune` (no pattern) reports the documents whose local file is gone \u2014 a deleted directory or worktree \u2014 grouped by deleted directory: {documents, dirs:[{dir, documents}], removed, orphan_pages, dangling_originals}. They are already out of search; confirm=true removes them and the orphan page images. Dangling originals are removed only by the CLI's --delete-orphan-originals. list_indexes reports `prunable` per index. Every other action returns the index's resulting state.",
+   "inputSchema": {
+    "properties": {
+     "action": {
+      "enum": [
+       "status",
+       "pause",
+       "resume",
+       "ignore",
+       "unignore",
+       "allow",
+       "disallow",
+       "purge",
+       "prune"
+      ],
+      "type": "string"
+     },
+     "confirm": {
+      "description": "purge and prune: true removes; false or omitted reports what would go",
+      "type": "boolean"
+     },
+     "index": {
+      "description": "index name (default \"default\")",
+      "type": "string"
+     },
+     "pattern": {
+      "description": "glob for ignore, unignore, allow, disallow and purge",
+      "type": "string"
+     }
+    },
+    "required": [
+     "action"
+    ],
+    "type": "object"
+   },
+   "name": "manage_index"
+  },
+  {
+   "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "Extract a document to paged text. Give `path` (file://\u2026 or a local path) OR base64 `data` (+ optional `mime`). Handles PDF (text layer where present, OCR the scanned pages), office/markup (docx, odt, epub, html, pptx via pandoc), images (OCR), and plain text. Returns JSON {pages:[{page,text,engine}], engines:{<engine>:count}} where engine is \"text\" (text layer / pandoc / plain), the cheap OCR engine's name, or \"vision\". Owns format detection + extraction \u2014 the caller just sends bytes.",
+   "inputSchema": {
+    "properties": {
+     "data": {
+      "description": "base64-encoded document bytes (alternative to path)",
+      "type": "string"
+     },
+     "mime": {
+      "description": "content type hint, e.g. application/pdf, image/png, or a docx type",
+      "type": "string"
+     },
+     "path": {
+      "description": "file://<path> or a local path to a document",
+      "type": "string"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "name": "ocr"
+  },
+  {
+   "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "Search the document index(es). Returns ranked fragments as JSON {hits:[{index,doc_id,title,page,score,snippet,origin,similarity,matched_terms,query_terms}]}, best first. `score` is per mode (bm25, cosine, or a hybrid rank fusion) and not comparable across modes; `similarity` is the raw cosine when the vector side ranked the hit (use it for a fixed cut-off); `matched_terms` of `query_terms` is how many of the query's words (stopwords out) the fragment contains. A hit with origin=\"identity\" is the document's GENERATED caption/summary, and one with origin=\"fields\" is its document type's schema filled out FROM it \u2014 both are a model's reading, so use them to find the document and cite the document, never them (get_fields returns the whole record). When hits are empty, the response carries a \"covers\" digest per index \u2014 {index, path, documents, kinds, content, roles}, counted from the documents themselves and scoped to the same `path` as the search \u2014 so you can tell the topic is ABSENT from this corpus rather than re-querying. `index` selects one index or a comma-separated set; omit it to search ALL (results merged with reciprocal-rank fusion, each hit tagged by index). Searching a BRANCH also searches its sibling branches you can read; pass siblings=false to search it alone.",
+   "inputSchema": {
+    "properties": {
+     "index": {
+      "description": "index name, or comma-separated names; empty = all",
+      "type": "string"
+     },
+     "limit": {
+      "description": "max results (default 8)",
+      "type": "number"
+     },
+     "mode": {
+      "description": "bm25 = exact words; vec = by meaning (embedding cosine); hybrid = both, rank-fused. Default: hybrid on an index with embeddings (list_indexes `meaning`), else bm25. vec/hybrid on a server with no embedding model is an error.",
+      "enum": [
+       "bm25",
+       "vec",
+       "hybrid"
+      ],
+      "type": "string"
+     },
+     "path": {
+      "description": "constrain to documents whose path starts with this prefix (a subtree; use a trailing / for a clean directory)",
+      "type": "string"
+     },
+     "query": {
+      "description": "natural-language or keyword query",
+      "type": "string"
+     },
+     "siblings": {
+      "description": "also search a branch's readable sibling branches (default true)",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "type": "object"
+   },
+   "name": "search"
+  },
+  {
+   "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "Semantic search over FIGURES (diagrams/charts/tables the VLM described while OCR'ing). Returns ranked figures as JSON {figures:[{index,media_id,path,title,page,description,image_path,fragment_id,score}]}, best first. Each figure is embedded by its description (or its image, when an image embedder is configured). Needs an --embed'd index. `index` selects one/comma-separated set; omit = all.",
+   "inputSchema": {
+    "properties": {
+     "index": {
+      "description": "index name, or comma-separated names; empty = all",
+      "type": "string"
+     },
+     "limit": {
+      "description": "max results (default 8)",
+      "type": "number"
+     },
+     "path": {
+      "description": "constrain to documents whose path starts with this prefix (a subtree)",
+      "type": "string"
+     },
+     "query": {
+      "description": "natural-language query about a figure's content",
+      "type": "string"
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "type": "object"
+   },
+   "name": "search_figures"
+  }
+ ]
+}

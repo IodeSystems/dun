@@ -36,7 +36,7 @@ DUN_BIN := $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/dun/dun
 # Where `make web` installs the built client that dund serves (--web-root).
 WEB_ROOT := $(if $(XDG_DATA_HOME),$(XDG_DATA_HOME),$(HOME)/.local/share)/dun/web
 
-.PHONY: build install install-launcher run test test-pinned test-changed test-pkg clean schema web ux webapp notices release site site-push
+.PHONY: build install install-launcher run test test-clients test-pinned test-changed test-pkg clean schema web ux webapp notices release site site-push
 
 build: ## build ./dun (version + source stamped)
 	go build -ldflags "$(LDFLAGS)" -o dun ./cmd/dun
@@ -72,6 +72,14 @@ test: ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own
 # Run it before a merge or release. Needs jq, curl, sha256sum, tar.
 test-pinned: ## make test against the tools release/deps.json pins (before a merge or release)
 	eval "$$(tools/pinned-tools.sh)" && $(MAKE) test
+
+# make test-clients: mcpx conformance. Go replays the call fixtures and the
+# cross-check (generated Python and TS modules of every tool snapshot through
+# both runtimes against one fake server); then each runtime's own suite.
+test-clients: ## mcpx conformance: fixtures, Python + JS runtimes, generated-module cross-check
+	go test -count=1 ./internal/mcpx/protocol/... ./internal/mcpx/crosscheck/...
+	cd clients/python && python3 -I -B -m unittest discover -s tests -t .
+	cd clients/js && node --test test/*.test.js
 
 # While working: test only what a change touches (tools/test-changed.sh).
 # Run the full `make test` once, before a merge.

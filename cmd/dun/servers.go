@@ -227,12 +227,20 @@ func runMCPCmd(ctx context.Context, h *harness.Harness, action string) string {
 	verb, arg, _ := strings.Cut(action, " ")
 	switch verb {
 	case "add":
+		// "add <spec json>" (the TUI's form: global), or "add --<scope>
+		// <spec json>" (/mcp add's arguments, mcpedit.go).
+		scope := mcpserver.ScopeGlobal
+		if f, rest, ok := strings.Cut(arg, " "); ok && strings.HasPrefix(f, "--") {
+			if sc, ok := mcpserver.ParseScope(f); ok {
+				scope, arg = sc, rest
+			}
+		}
 		var spec mcpserver.Spec
 		if err := json.Unmarshal([]byte(arg), &spec); err != nil {
 			return "mcp add: " + err.Error()
 		}
 		t0 := time.Now()
-		path, err := h.AddServer(ctx, spec)
+		path, err := h.AddServerAt(ctx, spec, scope)
 		if path == "" {
 			return "mcp add: " + err.Error()
 		}
@@ -284,15 +292,41 @@ func runMCPCmd(ctx context.Context, h *harness.Harness, action string) string {
 		}
 		return arg + ": " + msg
 	case "remove", "rm":
-		cleared, err := h.RemoveServer(arg)
+		f := strings.Fields(arg)
+		if len(f) == 0 || len(f) > 2 {
+			return "usage: /mcp remove <id> [--global|--project|--session]"
+		}
+		id, scope := f[0], mcpserver.ScopeGlobal
+		if len(f) == 2 {
+			sc, ok := mcpserver.ParseScope(f[1])
+			if !ok {
+				return "usage: /mcp remove <id> [--global|--project|--session]"
+			}
+			scope = sc
+		}
+		if scope != mcpserver.ScopeGlobal {
+			changed, err := h.RemoveServerAt(ctx, id, scope)
+			if err != nil {
+				return "mcp remove: " + err.Error()
+			}
+			msg := id + ": removed at " + scope + " scope"
+			if len(changed) > 0 {
+				msg += " (" + strings.Join(changed, ", ") + ")"
+			}
+			if st, ok := stateOf(h, id); ok {
+				msg += "\nanother scope still defines it → " + mcptable.StateCell(st)
+			}
+			return msg
+		}
+		cleared, err := h.RemoveServer(id)
 		if err != nil {
 			return "mcp remove: " + err.Error()
 		}
-		msg := arg + ": stopped and removed from " + mcpserver.UserServersFile()
+		msg := id + ": stopped and removed from " + mcpserver.UserServersFile()
 		if len(cleared) > 0 {
 			msg += "\ncleared its switches in " + strings.Join(cleared, ", ")
 		}
-		return msg + "\nother projects' state files are not touched; their entries for " + arg + " are skipped when loaded"
+		return msg + "\nother projects' state files are not touched; their entries for " + id + " are skipped when loaded"
 	}
 	return "unknown /mcp action " + strconv.Quote(verb)
 }
@@ -622,6 +656,8 @@ func runControlCmd(ctx context.Context, h *harness.Harness, id, action string) s
 		return "unknown action " + strconv.Quote(action) + " — /docker is /isolate now: /isolate [none|worktree|docker|off]"
 	case "worktree":
 		return runWorktreeCmd(ctx, h, action)
+	case "plan-import":
+		return planImportCmd(h, action)
 	default:
 		return "unknown control target " + strconv.Quote(id) + " — try /isolate or /worktree"
 	}

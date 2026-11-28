@@ -1,0 +1,36 @@
+{
+  "name": "servers-dund",
+  "about": "A plain shell asks dund's mcp socket: no session, the dund token, its directory for the project layer.",
+  "socket": "dund",
+  "env": {
+    "DUN_HOME": "/home/u/.dun",
+    "DUN_MCP_TOKEN": "tok-dund"
+  },
+  "request": {
+    "id": 1,
+    "method": "mcp.servers",
+    "token": "tok-dund",
+    "params": {
+      "workspace": "/home/u/src/app"
+    }
+  },
+  "reply": {
+    "v": 1,
+    "id": 1,
+    "result": {
+      "servers": [
+        {
+          "id": "github",
+          "state": "running",
+          "auth": {
+            "state": "ok",
+            "detail": "oauth: logged in as carl"
+          },
+          "tools": 2,
+          "tools_hash": "a692789b65c3fbc6e887e47807b72926b778d9569eefa302218b3720b0a36189"
+        }
+      ]
+    }
+  },
+  "exit": 0
+}

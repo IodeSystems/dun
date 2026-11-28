@@ -1,0 +1,234 @@
+# Plan format (for planners outside dun)
+
+A plan written by another agent (a Claude Code session, a script, a seed
+plan of an eval) that a dun session executes (Carl, 2026-11-28). It is the
+format of lean mode's plan file (docs/lean.md "Plan file"), parsed by
+`internal/leanplan` over agentkit's taskgraph. Extended for this hand-off
+with three optional one-line fields, the step contract: `risks`, `files`,
+`provides`; and one convention: a `backticked` command in `done when` is
+the check dun runs.
+
+## Hand it to dun
+
+- `dun --plan plan.md` starts a session with it (TUI). `dun -p --plan
+  plan.md` runs it headless; with no task the task is to carry out the
+  plan. `dun --engine --plan plan.md` (dund, Harbor) the same.
+- `dunctl plan import plan.md [--replace]` gives it to the running session
+  (from its bash, or anywhere with `DUN_CTL` and `DUN_SESSION_TOKEN`).
+  `-` or no file reads stdin.
+- A dund client: `POST /api/v1/sessions/{id}/control` with `{"target":
+  "plan-import", "action": "{\"text\": \"<plan>\", \"path\": \"<file>\",
+  \"replace\": false}"}` (or `"action": "<a path the engine reads>"`).
+
+Every problem is reported at once, each with its line, and nothing is
+imported. A session whose plan has steps keeps it unless `--replace`
+(`"replace": true`); a replace is refused while a sub-agent works a step.
+Lean mode only (the `default` profile).
+
+## Syntax
+
+```
+# Plan: <goal, one line>
+
+<optional notes: free Markdown before the first step (the preamble).
+Research, constraints, links. A step's sub-agent gets them in the
+step+notes context modes.>
+
+## <id> [<box>] <title>
+<field>: <value> · <field>: <value>
+<field>: <value>
+
+<optional body: free Markdown, the step's context>
+```
+
+- A step starts at a line `## <id> [<box>] <title>`: `##`, one space, an id
+  with no spaces (dun's are 1, 2, 3…), one space, a box, one space, the
+  title. Any other `##` line (`## Notes`) is part of a body.
+- Box: `[ ]` todo, `[>]` doing, `[x]` done, `[!]` blocked, `[-]` dropped. A
+  plan to execute has every step `[ ]`; a done one needs `account:`.
+- Field lines follow the heading, up to the first blank line. ` · ` (space,
+  U+00B7, space) joins several on one line. Keys are case-insensitive.
+- The body runs to the next step heading. A fenced block in a body may hold
+  `## ` lines.
+- An HTML comment before the first step is ignored.
+
+## Fields
+
+| field | required | value |
+|---|---|---|
+| `done when` | yes | the check that says the step is done. A `` `command` `` in it (the first backticked span) is what dun runs to check it: exit 0 passes. Prose only: the checker judges. |
+| `effort` | no | `low`, `medium` or `high`: how hard the requests on it think (mapped onto the model's own levels: docs/lean.md "Effort per request") |
+| `needs` | no | comma list of step ids it waits on: it starts only when each is done |
+| `risks` | no | one line: what could go wrong. A sub-agent on a step that needs this one gets it (step+notes) |
+| `files` | no | comma list: the paths it may touch. `dir/` or `dir/**` is everything below dir; `*.md` any base name; `cmd/*/main.go` a glob (Go's `filepath.Match`). A child's changed file outside it is a deviation and the step does not conform |
+| `provides` | no | comma list: what other steps rely on it for. An item that looks like a path (a `.` or `/`, no spaces) must exist when the step's work is joined; others are recorded |
+| `report` | no | what the sub-agent's report must contain (default: files changed, how done when was checked, what is left) |
+| `rules` | no | `workspace`: a sub-agent on it reads the workspace's rules files |
+| `replaces` | no | the id of a step this one replaces |
+| `account` | for `[x]` | how it was done |
+| `reason` | for `[!]`, `[-]` | why |
+
+`owner` and `result` are dun's (who works it; the report's path): leave them
+out.
+
+## Validation
+
+All of these are reported together, with lines (`line 9: step 3 is [x]
+without "account:" — …`):
+
+- ids unique and not empty; at least one step;
+- every step has a title and `done when`;
+- `needs` name other steps and form no cycle;
+- `effort` is low, medium or high; `rules` is `workspace`;
+- done has an account, blocked and dropped a reason; `replaces` names a step;
+- a heading or a field line not in this form.
+
+In lean mode's plan file a few changes are refused, by write and by bash
+alike (docs/lean.md "Refused edits"): `[x]`, `[-]` and a reopen go through
+`dunctl plan close|drop|reopen`; the status and owner of a step a sub-agent
+works are dun's; a sub-agent changes only its own step's details.
+
+## Example
+
+```
+# Plan: add a --json flag to `tally`
+
+tally prints a table today (cmd/tally/main.go, render.go). JSON goes to
+stdout, the table stays the default. No new dependencies.
+
+## 1 [ ] Add the JSON renderer
+effort: low · files: cmd/tally/render.go, cmd/tally/render_test.go
+provides: cmd/tally/render.go
+risks: the table's column order is relied on by a script
+done when: `go test ./cmd/tally -run TestRenderJSON` exits 0
+
+A function renderJSON(rows []Row) ([]byte, error), keys in snake_case.
+
+## 2 [ ] Wire the flag
+effort: low · needs: 1 · files: cmd/tally/main.go
+done when: `go run ./cmd/tally --json testdata/in.csv | jq -e .` exits 0
+
+## 3 [ ] Document it
+effort: low · needs: 2 · files: README.md
+done when: README.md shows a --json example
+```
+
+## Conductor mode
+
+`--conduct` or `DUN_CONDUCT=1` (docs/lean.md "Conductor"): dun gives every
+ready step (todo, each need done) to a sub-agent, at most `DUN_CONDUCT_MAX`
+(default 1) at once. The main session does not work steps; it reads each
+report with dun's join of it and closes the step (`dunctl plan close N
+--account …`) or sends it back (`dunctl plan reopen N --reason …`: a new
+sub-agent with the reason and the previous report). After 2 reopens a
+reopen blocks the step, and the main session decides (`dunctl agent run
+--step N`, `dunctl plan start N`, `dunctl plan drop N`). When every step is
+closed it verifies the goal.
+
+The join, in order: **merge** (nothing in a shared tree), **conformance**
+(done when's command exits 0; the files changed are within `files`; each
+path in `provides` exists), **deviations** (recorded; each dependent open
+step's body gets a note, so its sub-agent reads it; a sub-agent working a
+dependent is told), then the main session's close or reopen.
+
+Settings:
+
+| env | values | default |
+|---|---|---|
+| `DUN_CONDUCT` | `1` on | off |
+| `DUN_CONDUCT_MAX` | sub-agents at once | 1; more than 1 is refused with `shared` |
+| `DUN_CONDUCT_ISOLATION` | `shared` (the session's tree), `worktree`, `copy` | `shared`; the other two are refused until their merge is built |
+| `DUN_SUB_CONTEXT` | `step` (the step's section), `step+notes` (and the plan's notes and the risks of the steps it needs), `step+notes+files` (and each file earlier steps changed, with its sha256 now: one unchanged needs no reread) | `step+notes` |
+| `DUN_PLAN_RESULT` | the result file's path | beside the plan |
+
+`DUN_SUB_CONTEXT` applies to every step sub-agent (`dunctl agent run --step
+N` too), conduct or not. `dun nudges` lists `conduct` and its `max`.
+
+## Sub-agent report
+
+A step's sub-agent ends its turn with its report, which ends with:
+
+    ```json
+    {"files_changed": ["<path>"], "deviations": ["<what differs from the step>"]}
+    ```
+
+A deviation is what differs from the step's contract: a file changed
+outside `files`, an interface changed, done when changed or not met. dun
+adds the files the sub-agent wrote with `write` to `files_changed` (a bash
+edit it knows only from the block).
+
+## Result file
+
+Written when the session ends, when conduct sees every step closed, and on
+`dunctl plan result [--path <file>]`. Path: `DUN_PLAN_RESULT`, else beside the
+imported plan with its extension replaced (`seed.md` → `seed.result.json`),
+else `<session>.plan/plan.result.json` in `$DUN_HOME`.
+
+```jsonc
+{
+  "version": 1,
+  "reason": "end",                // end | finish (every step closed) | command
+  "written_at": "2026-11-28T10:00:00Z",
+  "session": "<id>",
+  "plan": "/abs/seed.md",
+  "goal": "…",
+  "conduct": true, "conduct_max": 1, "isolation": "shared",
+  "sub_context": "step+notes",
+  "steps": [{
+    "id": "1", "title": "…", "status": "done", "effort": "low",
+    "done_when": "…", "account": "…", "reason": "",
+    "by": "sub-agent",            // sub-agent | main | "" (nobody worked it)
+    "summary": "<the last report's first line>",
+    "report": "/…/<session>.plan/1.report.md",
+    "check": {"command": "go test ./x", "exit": 0, "output": "<tail>", "ok": true, "problems": [], "at": "…"},
+    "tokens": {"in": 1200, "cached": 30000, "out": 900},
+    "rounds": 7,
+    "since_prev": {"in": 800, "cached": 9000, "out": 400}, "since_prev_rounds": 3,
+    "reopens": 1, "reopen_reasons": ["…"],
+    "files_changed": ["cmd/x.go"], "deviations": ["…"],
+    "runs": [{"child": 1, "attempt": 1, "context": "step+notes", "isolation": "shared",
+              "tokens": {…}, "rounds": 4, "reads": 6, "rereads": 1,
+              "report": "…", "summary": "…", "files_changed": […], "deviations": […],
+              "check_exit": 0, "check_ok": true,
+              "started": "…", "ended": "…"}]
+  }],
+  "totals": {"steps": 3, "done": 3, "open": 0, "blocked": 0, "dropped": 0,
+             "reopens": 1, "rounds": 19,
+             "main_tokens": {…}, "sub_tokens": {…}, "tokens": {…}}
+}
+```
+
+- tokens: `in` the prompt tokens the provider processed (not cached),
+  `cached` those served from its cache, `out` those generated; a run's are
+  its sub-agent's whole life. A step's include the main session's while the
+  step was its own. `main_tokens` is the main session's whole run.
+- `by` is `main` for a step the main session worked or closed itself, even
+  one closed straight from todo.
+- `since_prev` (with `since_prev_rounds`) is set when the main session closed
+  the step: the main session's tokens and rounds since the previous close,
+  or since the import. A step closed from todo has `tokens` and `rounds` 0
+  (it was never doing); `since_prev` holds the work done before the close.
+  `tokens` and `rounds` count only while the step was doing.
+- `check` is the last check of done when's command: a conductor join's, or the
+  run when the main session closed the step (`dunctl plan close`); absent when
+  done when names no command. A run's `check_exit` and `check_ok` are its
+  join's (absent: no command, or no join).
+- `reads` and `rereads` (a run's): read calls, and those of a path it had
+  read already or that its brief listed at the hash it still has.
+- The records live in the process: a resumed session's result has the plan
+  but not the runs from before.
+
+## Events
+
+Engine mode (`--engine`) emits `plan_step` beside `plan_advance`:
+
+| kind | when | fields |
+|---|---|---|
+| `dispatch` | a sub-agent starts on a step | step, child, attempt, context, isolation |
+| `done` | its run ends | the above, tokens_in/cached/out, rounds, reads, rereads, files_changed, deviations |
+| `join` | dun's join of the run (conduct) | command, exit, output, ok, problems, files_changed, deviations |
+| `reopen` | a step sent back (its new dispatch) | reason, attempt |
+| `block` | a reopen past the limit | reason |
+| `finish` | every step closed (conduct) | |
+
+`conduct` is set on each while conduct is on.

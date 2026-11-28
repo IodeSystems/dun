@@ -1,0 +1,44 @@
+{
+  "name": "call-structured",
+  "about": "A tool with an outputSchema: structuredContent beside its text twin.",
+  "socket": "session",
+  "env": {
+    "DUN_CTL": "/tmp/dun-s1/ctl.sock",
+    "DUN_SESSION": "s1",
+    "DUN_SESSION_TOKEN": "tok-parent"
+  },
+  "request": {
+    "id": 1,
+    "method": "mcp.call",
+    "token": "tok-parent",
+    "session": "s1",
+    "params": {
+      "server": "github",
+      "tool": "get_file",
+      "args": {
+        "repo": "iodesystems/dun",
+        "path": "README.md"
+      },
+      "hash": "0b7317470f9def44fa49cdace846c759c6d1861022b3409e7630963cbe55f7d8"
+    }
+  },
+  "reply": {
+    "v": 1,
+    "id": 1,
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"content\":\"# dun\\n\",\"sha\":\"3f2a\"}"
+        }
+      ],
+      "structured": {
+        "content": "# dun\n",
+        "sha": "3f2a"
+      },
+      "is_error": false,
+      "hash": "0b7317470f9def44fa49cdace846c759c6d1861022b3409e7630963cbe55f7d8"
+    }
+  },
+  "exit": 0
+}

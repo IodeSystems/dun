@@ -5,8 +5,10 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -176,14 +178,33 @@ func (h *Harness) withExecEnv(e ExecBackend) ExecBackend {
 	} else if h.cfg.Parent != nil {
 		env = append(env, "DUN_SESSION_ID=")
 	}
+	// Lean mode (leanctl.go): the session, the control socket and the
+	// token; on the host, a dir with only `dunctl` first on PATH; in a
+	// container, this binary mounted as /usr/local/bin/dunctl and the jobs
+	// dir (leanjobs.go).
+	lean := h.leanEnv()
+	host := append(slices.Clone(env), lean...)
+	if lean != nil {
+		if dir := h.leanBinDir(); dir != "" {
+			host = append(host, "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		}
+		host = append(host, h.leanMCPEnv(true, DockerExec{})...) // dun_mcp, @iodesystems/dun-mcp (leanmcplib.go)
+	}
 	switch b := e.(type) {
 	case *HostShell:
-		b.Env, b.Live = env, h.liveEnv
+		b.Env, b.Live = host, h.liveEnv
 	case HostExec:
-		b.Env, b.Live = env, h.liveEnv
+		b.Env, b.Live = host, h.liveEnv
 		return b
 	case DockerExec:
-		b.Env, b.Live = env, h.liveEnv
+		b.Env, b.Live = append(env, lean...), h.liveEnv
+		if lean != nil {
+			b.Env = append(b.Env, h.leanMCPEnv(false, b)...) // the lib is in the isolation tmp's mount
+			b.LeanBin, _ = leanBinary()
+			b.JobsDir = h.leanJobsDir()
+			b.PlanDir = h.leanPlanDir()
+			_ = os.MkdirAll(b.PlanDir, 0o755) // a missing volume source is made by the daemon, as root
+		}
 		return b
 	}
 	return e

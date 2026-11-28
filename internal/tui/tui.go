@@ -73,6 +73,15 @@ type TuiOpts struct {
 	// through dund (internal/dund allowedFlags). --no-rag and --no-lsp are
 	// here as rag/lsp = "false".
 	NoTools bool
+	// Profile is --profile / --lean / DUN_PROFILE / DUN_LEAN when one of them
+	// says (harness lean.go): passed to the engine. "" leaves it to the
+	// engine (the default, or the resumed session's own).
+	Profile string
+	// Plan is --plan (an absolute path) and Conduct --conduct: passed to the
+	// engine (harness leanimport.go, leanconduct.go). A plan starts a new
+	// session.
+	Plan    string
+	Conduct bool
 	// ItermTabs is --exp-iterm-tabcontrol: title and colour the iTerm2 tab
 	// (iterm.go). This client's terminal only; procArgs leaves it out.
 	ItermTabs bool

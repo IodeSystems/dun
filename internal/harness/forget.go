@@ -24,6 +24,8 @@ import "strings"
 var forgetters = []func(*Harness){
 	// recap.go: a recap cue can be raised again.
 	(*Harness).forgetRecapCues,
+	// execcd.go: the cd-nudge lines can be given again.
+	(*Harness).forgetCdLines,
 }
 
 // forgetHints runs every reset in forgetters.

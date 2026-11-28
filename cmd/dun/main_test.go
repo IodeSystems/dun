@@ -11,6 +11,10 @@ import (
 // worktree registers its temp repo as a project, and that must land in a temp
 // home, not in ~/.dun/projects.json.
 func TestMain(m *testing.M) {
+	if os.Getenv(fakeMCPEnv) != "" {
+		fakeStdioMCP() // a fake MCP server (mcpcli_test.go), not a test run
+		return
+	}
 	home, err := os.MkdirTemp("", "dun-cmd-test-home-")
 	if err != nil {
 		panic(err)

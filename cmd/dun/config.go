@@ -157,7 +157,7 @@ func tuneClient(fc dunconfig.DunConfig, c *llm.Client, url string) {
 	if d, err := reasoningDialect(fc, url); err != nil {
 		log.Printf("dun: %v; detecting it", err)
 	} else {
-		c.SetReasoningDialect(d)
+		harness.SetReasoningDialect(c, d)
 	}
 	if fc.Retry5xxAttempts > 0 {
 		c.Retry5xxAttempts = fc.Retry5xxAttempts // /retry attempts; the env wins, in harness.Start (retry.go)

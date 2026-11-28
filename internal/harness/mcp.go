@@ -50,6 +50,7 @@ var toolDocs = map[string]string{
 	"node_read": "\n\nRead a symbol whole with its address (e.g. #'mcp.go#toolDocs'). For files, startLine/lineLimit browses — but the view may be truncated. To get a complete file in one call, use lineLimit=totalLines. For symbols, there is no truncation — you get the full declaration.",
 	// node_edit: rename is the right tool for renaming; oldText/newText for snippets.
 	"node_edit": "\n\nRENAMING a symbol? Use the rename op — ONE call renames the declaration AND every usage across the WHOLE workspace, atomically. Do NOT rename by hand-editing files one at a time with oldText/newText: that misses usages and leaves the build broken between edits. For snippets, oldText must occur exactly once WITHIN the node — keep it short. Pass the node's whole text to rewrite it entirely.",
+	// With host functions, hostEvalDocs replaces it (hostEvalAddendum).
 	"eval": "\n\nmcpshell is a JS subset — do the whole task in ONE eval that ENDS in the value:\n" +
 		"  let total = [1,2,3].reduce((a,b) => a + b, 0)\n" +
 		"  const c = 1; c = 2                              // error: const is enforced (c++ and c += too); a later eval may redeclare it\n" +

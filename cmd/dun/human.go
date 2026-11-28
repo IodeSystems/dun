@@ -61,7 +61,14 @@ func runHuman(ctx context.Context, h *harness.Harness, task, workspace string, i
 	reply = res.Reply
 
 	for {
-		if h.BackgroundRunning() == 0 {
+		if h.LeanChildrenRunning() > 0 {
+			// A lean session's children report by a wake (docs/lean.md).
+			select {
+			case <-h.Wake():
+			case <-ctx.Done():
+				return
+			}
+		} else if h.BackgroundRunning() == 0 {
 			select {
 			case <-h.Wake(): // a just-finished job's notification
 			default:

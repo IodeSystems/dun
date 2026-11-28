@@ -1,0 +1,32 @@
+{
+  "name": "call-upstream",
+  "about": "The MCP server answered with a JSON-RPC error other than invalid params.",
+  "socket": "session",
+  "env": {
+    "DUN_CTL": "/tmp/dun-s1/ctl.sock",
+    "DUN_SESSION": "s1",
+    "DUN_SESSION_TOKEN": "tok-parent"
+  },
+  "request": {
+    "id": 1,
+    "method": "mcp.call",
+    "token": "tok-parent",
+    "session": "s1",
+    "params": {
+      "server": "github",
+      "tool": "search_repos",
+      "args": {
+        "query": "x"
+      }
+    }
+  },
+  "reply": {
+    "v": 1,
+    "id": 1,
+    "error": {
+      "message": "github search_repos: -32603 rate limit exceeded",
+      "code": "upstream"
+    }
+  },
+  "exit": 1
+}

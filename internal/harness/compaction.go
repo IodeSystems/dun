@@ -144,9 +144,11 @@ func (h *Harness) noteUsage(u agent.TokenUsage) {
 	if h.cfg.OnRound != nil {
 		h.cfg.OnRound(u)
 	}
+	h.leanNoteRound(u) // the root's own step's tokens (leanconduct.go)
 	if h.self == nil {
 		return
 	}
+	h.self.track.noteUsage(u)
 	h.self.setTokens(u.Total)
 	h.self.noteActivity()
 }
@@ -302,6 +304,7 @@ func (h *Harness) noteCompactionCause(ci agent.CompactionInfo, cause foldCause) 
 	// What the summary may have dropped, from dun's own records.
 	// Keyed: a second fold in the turn replaces the first one's note.
 	if n := h.foldRestoreNote(); n != "" {
+		h.fired(nudgeFoldRestore)
 		h.AsideWith(n, AsideOpts{Key: "fold-restore"})
 	}
 	// The note ends the fold foldBegin opened.

@@ -1,0 +1,10 @@
+sample.toml: toml, 18 lines, 163B
+$.title  string 1 12B "x"
+$.multi  array 2-5 22B
+$.server  table 7-9 56B
+  $.server.host  string 8 29B "localhost"
+  $.server["port num"]  number 9 18B 8080
+$.products[0].name  string 12 11B "a"
+$.products[1]  array table 14-18 46B
+  $.products[1].name  string 15 11B "b"
+  $.products[1].desc  string 16-18 22B

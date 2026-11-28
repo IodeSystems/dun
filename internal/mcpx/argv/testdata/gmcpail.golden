@@ -1,0 +1,102 @@
+gmcpail <tool> [flags]  (7 tools; <tool> --help lists its flags)
+  archive_message    MUTATING.
+  list_mailboxes     List every mailbox (Gmail label) on the account, with its
+                     IMAP attributes.
+  mark_read          MUTATING.
+  read_message       Fetch one message by UID and return its envelope plus
+                     decoded plain-text body.
+  search_messages    Search a mailbox read-only and return envelope summaries
+                     (uid, date, from, to, subject, unread) of the most recent
+                     matches, newest first.
+  send_reply         MUTATING.
+  trash_message      MUTATING.
+
+=== archive_message
+gmcpail archive_message --uid <number> [flags]
+  MUTATING. Archive a message: UID MOVE it out of the mailbox into '[Gmail]/All
+  Mail' (removes it from INBOX without deleting). Get the uid from
+  search_messages; mailbox must match the one searched (UIDs are per-mailbox,
+  and change after a move).
+  --mailbox <string>  Mailbox the UID currently lives in. Defaults to INBOX.
+  --uid <number>  The message UID to archive. [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== list_mailboxes
+gmcpail list_mailboxes [flags]
+  List every mailbox (Gmail label) on the account, with its IMAP attributes. Use
+  this to discover mailbox names to pass to search_messages (e.g. 'INBOX',
+  '[Gmail]/Sent Mail').
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== mark_read
+gmcpail mark_read --read --uid <number> [flags]
+  MUTATING. Set or clear the \Seen flag on a message via UID STORE (no expunge).
+  read=true marks it read, read=false marks it unread. Get the uid from
+  search_messages; mailbox must match the one searched.
+  --mailbox <string>  Mailbox the UID belongs to. Defaults to INBOX.
+  --[no-]read  true to mark read (add \Seen), false to mark unread (remove
+      \Seen). [required]
+  --uid <number>  The message UID to flag. [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== read_message
+gmcpail read_message --uid <number> [flags]
+  Fetch one message by UID and return its envelope plus decoded plain-text body.
+  Uses BODY.PEEK so reading does NOT mark the message as read. Get the uid from
+  search_messages.
+  --mailbox <string>  Mailbox the UID belongs to. Defaults to INBOX. Must match
+      the mailbox used in search_messages — UIDs are per-mailbox.
+  --uid <number>  The message UID returned by search_messages. [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== search_messages
+gmcpail search_messages [flags]
+  Search a mailbox read-only and return envelope summaries (uid, date, from, to,
+  subject, unread) of the most recent matches, newest first. All filters AND
+  together; omit them to list the latest messages. Use the returned uid with
+  read_message to fetch a body.
+  --from <string>  Substring match against the From header.
+  --limit <number>  Max messages to return (default 25).
+  --mailbox <string>  Mailbox to search. Defaults to INBOX.
+  --since_days <number>  Only messages received within the last N days.
+  --subject <string>  Substring match against the Subject header.
+  --text <string>  Full-text search across the message.
+  --[no-]unseen  If true, only messages not yet marked read.
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== send_reply
+gmcpail send_reply --body <string> --to <string> [flags]
+  MUTATING. Send a plain-text email via SMTP (smtp.gmail.com:587, STARTTLS) from
+  the configured account. Set in_reply_to to the Message-Id of the message being
+  replied to so it threads (In-Reply-To + References). cc is optional. This
+  actually sends mail.
+  --body <string>  Plain-text message body. [required]
+  --cc <string>  Optional comma-separated cc address list.
+  --in_reply_to <string>  Optional Message-Id of the message being replied to
+      (with or without angle brackets); threads the reply.
+  --subject <string>  Subject line.
+  --to <string>  Comma-separated recipient address list. [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== trash_message
+gmcpail trash_message --uid <number> [flags]
+  MUTATING. Move a message to Trash: UID MOVE it from the mailbox into
+  '[Gmail]/Trash'. Get the uid from search_messages; mailbox must match the one
+  searched (UIDs are per-mailbox).
+  --mailbox <string>  Mailbox the UID currently lives in. Defaults to INBOX.
+  --uid <number>  The message UID to trash. [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.

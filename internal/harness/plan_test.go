@@ -844,3 +844,33 @@ func TestPlan_CloseNamesTheModel(t *testing.T) {
 		t.Errorf("by model: %+v", got)
 	}
 }
+
+// plan_close done on a todo node starts it first when its needs are done;
+// otherwise the error says to start it first. An invented need id lists the
+// valid ids.
+func TestPlan_CloseFromTodo(t *testing.T) {
+	h := planHarness(t, false)
+	d := withPlan(nil, h.planTools(), planStore{h}, nil)
+	call := func(name, args string) string {
+		out, err := d(context.Background(), *nudgeCall("p", name, args))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.Text
+	}
+	call("plan_add", `{"title":"a","done_when":"x"}`)
+	call("plan_add", `{"title":"b","done_when":"y","needs":["1"]}`)
+	if out := call("plan_close", `{"id":"2","outcome":"done","account":"ok"}`); !strings.Contains(out, "cannot start yet") ||
+		!strings.Contains(out, "plan_update 2 status doing") {
+		t.Errorf("close of a waiting todo: %s", out)
+	}
+	if out := call("plan_close", `{"id":"1","outcome":"done","account":"ok"}`); strings.Contains(out, "ERROR") {
+		t.Errorf("close from todo: %s", out)
+	}
+	if g, _ := (planStore{h}).View(context.Background()); g.Get("1").Status != taskgraph.Done {
+		t.Errorf("node 1 is %s", g.Get("1").Status)
+	}
+	if out := call("plan_add", `{"title":"c","done_when":"z","needs":["p1"]}`); !strings.Contains(out, "no node p1") || !strings.Contains(out, "2") {
+		t.Errorf("invented need: %s", out)
+	}
+}

@@ -5,9 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -60,37 +58,26 @@ const (
 	planStallMax           = 3 // stall nudges per turn
 )
 
-// planNudgeRounds is the rounds threshold, 0 when off: Config.PlanNudgeRounds
-// (negative: off), else DUN_PLAN_NUDGE_ROUNDS, else 25.
-func (h *Harness) planNudgeRounds() int {
-	return nudgeSetting(h.cfg.PlanNudgeRounds, "DUN_PLAN_NUDGE_ROUNDS", defaultPlanNudgeRounds)
-}
+// planNudgeRounds is the rounds threshold, 0 when off: the plan-rounds
+// nudge (nudges.go): Config.PlanNudgeRounds (negative: off), else
+// DUN_PLAN_NUDGE_ROUNDS, else config.json, else 25.
+func (h *Harness) planNudgeRounds() int { return planNudgeKnob(h, nudgePlanRounds, "rounds") }
 
-// planNudgeFails is the stall threshold, 0 when off: Config.PlanNudgeFails
-// (negative: off), else DUN_PLAN_NUDGE_FAILS, else 4.
-func (h *Harness) planNudgeFails() int {
-	return nudgeSetting(h.cfg.PlanNudgeFails, "DUN_PLAN_NUDGE_FAILS", defaultPlanNudgeFails)
-}
+// planNudgeFails is the stall threshold, 0 when off: the plan-fails nudge,
+// Config.PlanNudgeFails > DUN_PLAN_NUDGE_FAILS > config.json > 4.
+func (h *Harness) planNudgeFails() int { return planNudgeKnob(h, nudgePlanFails, "fails") }
 
-// planStallRounds is the stalled-plan threshold, 0 when off:
-// Config.PlanStallRounds (negative: off), else DUN_PLAN_STALL_ROUNDS, else 30.
-func (h *Harness) planStallRounds() int {
-	return nudgeSetting(h.cfg.PlanStallRounds, "DUN_PLAN_STALL_ROUNDS", defaultPlanStallRounds)
-}
+// planStallRounds is the stalled-plan threshold, 0 when off: the plan-stall
+// nudge, Config.PlanStallRounds > DUN_PLAN_STALL_ROUNDS > config.json > 30.
+func (h *Harness) planStallRounds() int { return planNudgeKnob(h, nudgePlanStall, "rounds") }
 
-func nudgeSetting(v int, env string, def int) int {
-	switch {
-	case v < 0:
+// planNudgeKnob is knob of nudge name, 0 when the nudge is off.
+func planNudgeKnob(h *Harness, name, knob string) int {
+	st := h.nudgeAt(name)
+	if !st.On {
 		return 0
-	case v > 0:
-		return v
 	}
-	if s := os.Getenv(env); s != "" {
-		if n, err := strconv.Atoi(s); err == nil && n >= 0 {
-			return n
-		}
-	}
-	return def
+	return st.Knob(knob)
 }
 
 // planNudge is one turn's state; prepareTurn resets it.
@@ -168,6 +155,7 @@ func (h *Harness) planNudgeRound() {
 	h.nudge.mu.Lock()
 	defer h.nudge.mu.Unlock()
 	if h.planNudgeOK() {
+		h.fired(nudgePlanRounds)
 		h.planNudgeNow(fmt.Sprintf(planNudgeRoundsText, n))
 	}
 }
@@ -183,7 +171,7 @@ func (h *Harness) planStallRound() {
 	h.nudge.mu.Lock()
 	defer h.nudge.mu.Unlock()
 	still := n - h.nudge.moved
-	if h.nudge.stalls >= planStallMax || still < limit {
+	if h.nudge.stalls >= h.nudgeKnob(nudgePlanStall, "max") || still < limit {
 		return
 	}
 	g, err := planStore{h}.View(context.Background())
@@ -212,6 +200,7 @@ func (h *Harness) planStallRound() {
 		h.nudge.stallEp = &churnEpisode{Stall: still, Open: names, Tried: slices.Clone(h.nudge.recent)}
 	}
 	h.nudge.force = true
+	h.fired(nudgePlanStall)
 	h.AsideWith(fmt.Sprintf(planStallText, still, len(open), strings.Join(names, "; ")),
 		AsideOpts{Key: "plan-stall", TurnScoped: true})
 }
@@ -268,6 +257,7 @@ func (h *Harness) planNudgeResult(failed bool, a churnAttempt) *churnEpisode {
 	h.nudge.fails++
 	h.nudge.churn = churnKeepLast(h.nudge.churn, a)
 	if limit > 0 && h.nudge.fails >= limit && h.planNudgeOK() {
+		h.fired(nudgePlanFails)
 		h.planNudgeNow(fmt.Sprintf(planNudgeFailsText, h.nudge.fails))
 	}
 	return nil

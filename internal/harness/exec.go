@@ -153,6 +153,12 @@ const execHeadShare = 3
 // file the model can grep. Applied AFTER Render, so the "[exit: …]" verdict —
 // which lives at the end — is inside the tail that is kept.
 func capExecOutput(out, command string, spill func(command, output string) string) string {
+	return capExecOutputAs(out, command, spill, "file_read")
+}
+
+// capExecOutputAs is capExecOutput whose note names read, the read tool
+// (lean's is read).
+func capExecOutputAs(out, command string, spill func(command, output string) string, read string) string {
 	if len(out) <= execInlineMax {
 		return out
 	}
@@ -188,10 +194,10 @@ func capExecOutput(out, command string, spill func(command, output string) strin
 			// that was the problem; paging by byte offset is the only way in.
 			if longestLine(out) > execInlineMax {
 				where = fmt.Sprintf("saved to %s — ONE long line, so grep and line ranges cannot reach into it: "+
-					"page it with file_read({path:%q, at:0}); each page names the next at", path, path)
+					"page it with %s({path:%q, at:0}); each page names the next at", path, read, path)
 			} else {
-				where = fmt.Sprintf("saved to %s — read it with file_read({path:%q, grep:\"…\"}), or a line range "+
-					"(offset:-50 is the end)", path, path)
+				where = fmt.Sprintf("saved to %s — read it with %s({path:%q, grep:\"…\"}), or a line range "+
+					"(offset:-50 is the end)", path, read, path)
 			}
 		}
 	}
@@ -280,6 +286,11 @@ func notePGID(ctx context.Context, pgid int) {
 	}
 }
 
+// noMCPToken blanks dund's mcp token (docs/mcpx-protocol.md "Roles") in a
+// model's command: it is the person's, and the environment dun runs in may
+// hold it. Docker passes only what it is given, so has none to blank.
+const noMCPToken = "DUN_MCP_TOKEN="
+
 func (h HostExec) Run(ctx context.Context, command string, w io.Writer) ExecResult {
 	cmd := exec.CommandContext(ctx, "sh", shellFlags, command)
 	cmd.Dir = h.Dir
@@ -288,6 +299,7 @@ func (h HostExec) Run(ctx context.Context, command string, w io.Writer) ExecResu
 	// bite: it kills the whole process group, not just the `sh` that spawned it.
 	proc.KillGroup(proc.Detach(cmd))
 	cmd.Env = append(cmd.Env, h.Env...)
+	cmd.Env = append(cmd.Env, noMCPToken)
 	if h.Live != nil {
 		cmd.Env = append(cmd.Env, h.Live()...)
 	}
@@ -596,6 +608,7 @@ func (h *HostShell) start() error {
 	cmd.Dir = h.Dir
 	proc.Detach(cmd)
 	cmd.Env = append(cmd.Env, h.Env...)
+	cmd.Env = append(cmd.Env, noMCPToken)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -802,7 +815,19 @@ type DockerExec struct {
 	Live func() []string
 	// Env is passed to the container (-e): DUN_HARNESS names a file in TmpDir.
 	Env []string
+	// LeanBin is the host's dun binary (static), mounted read-only as
+	// /usr/local/bin/dunctl (LeanCtlPath) for lean mode's dunctl; JobsDir is
+	// lean mode's jobs dir, mounted read-write at its own path (its .in
+	// FIFOs take input). "" mounts nothing.
+	LeanBin, JobsDir string
+	// PlanDir is lean mode's plan dir ($DUN_PLAN's, in DUN_HOME), mounted
+	// read-write at its own path, so bash in here edits the plan file.
+	PlanDir string
 }
+
+// LeanCtlPath is where a container has dunctl: on the image's PATH, and
+// under that name only (run as dunctl, the binary is the model-facing CLI).
+const LeanCtlPath = "/usr/local/bin/dunctl"
 
 // runArgs builds the `docker run` argv for one command in a container called
 // name.
@@ -828,6 +853,15 @@ func (d DockerExec) runArgs(name, command string) []string {
 	}
 	if d.TmpDir != "" {
 		args = append(args, "-v", d.TmpDir+":"+d.TmpDir+":ro")
+	}
+	if d.LeanBin != "" {
+		args = append(args, "-v", d.LeanBin+":"+LeanCtlPath+":ro")
+	}
+	if d.JobsDir != "" {
+		args = append(args, "-v", d.JobsDir+":"+d.JobsDir)
+	}
+	if d.PlanDir != "" {
+		args = append(args, "-v", d.PlanDir+":"+d.PlanDir)
 	}
 	for _, kv := range d.Env {
 		args = append(args, "-e", kv)
@@ -1110,7 +1144,7 @@ func withExec(inner agent.ToolDispatcher, backend ExecBackend, onCall func(strin
 			if cut {
 				out += "\nHanded over early because other background work finished — its notice follows."
 			}
-			if capped {
+			if capped && args.Timeout != nil {
 				out += fmt.Sprintf("\nYour timeout of %ds was capped at %ds.", *args.Timeout, int(execGraceMax.Seconds()))
 			}
 		}

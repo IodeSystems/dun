@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -55,60 +56,96 @@ func ToolFailed(tool, result string) bool {
 	return strings.HasPrefix(r, "ERROR") || strings.HasPrefix(r, "error:")
 }
 
-// toolCur is the call being dispatched: what the reporter fills with the
-// shown result. Dispatch is one call at a time (agentkit's turn loop).
+// toolCur holds the calls being dispatched, one frame each: what the
+// reporter fills with the shown result, the sub-agent and the edits.
+// Dispatch is one call at a time (agentkit's turn loop), but a host call
+// (hostfuncs.go) runs inside an eval: the eval's frame stays while the
+// host call's is on top, and each call's notes go to its own frame.
 type toolCur struct {
-	mu       sync.Mutex
+	mu     sync.Mutex
+	frames []*toolFrame
+}
+
+// toolFrame is one call's notes.
+type toolFrame struct {
+	id, tool string
 	reported string
 	has      bool
 	agent    int        // the sub-agent the call started or acted on (noteAgent)
 	edits    []FileEdit // the files the call changed (noteEdits)
 }
 
-// noteEdits records the files the call being dispatched changed, for its
-// tool_result event.
-func (c *toolCur) noteEdits(e []FileEdit) {
+// begin opens call id's frame; end closes it, and returns its notes.
+func (c *toolCur) begin(id, tool string) *toolFrame {
+	f := &toolFrame{id: id, tool: tool}
 	c.mu.Lock()
-	c.edits = e
+	c.frames = append(c.frames, f)
 	c.mu.Unlock()
+	return f
 }
 
-func (c *toolCur) takeEdits() []FileEdit {
+func (c *toolCur) end(f *toolFrame) toolFrame {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	e := c.edits
-	c.edits = nil
-	return e
+	c.frames = slices.DeleteFunc(c.frames, func(g *toolFrame) bool { return g == f })
+	return *f
 }
 
-func (c *toolCur) report(result string) {
-	c.mu.Lock()
-	c.reported, c.has = result, true
-	c.mu.Unlock()
+// frameLocked is the frame a note goes to: the latest whose match holds;
+// else the one frame open, when only one is (no other call's to take);
+// else nil, and the note is dropped. Never another call's frame: a host
+// call that outlives its eval (mcpshell gave up on it) must not write
+// onto the next eval's.
+func (c *toolCur) frameLocked(match func(*toolFrame) bool) *toolFrame {
+	for i := len(c.frames) - 1; i >= 0; i-- {
+		if match(c.frames[i]) {
+			return c.frames[i]
+		}
+	}
+	if len(c.frames) == 1 {
+		return c.frames[0]
+	}
+	return nil
 }
 
-// noteAgent records the sub-agent the call being dispatched reached, for
-// its tool_result event.
-func (c *toolCur) noteAgent(n int) {
-	c.mu.Lock()
-	c.agent = n
-	c.mu.Unlock()
-}
-
-func (c *toolCur) takeAgent() int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	n := c.agent
-	c.agent = 0
-	return n
-}
-
-func (c *toolCur) take() (string, bool) {
+// appendShown adds text to call id's shown result, when a reporter gave
+// one: what a wrapper adds after the call (a lean plan notice) is in the
+// tool_result event too, as the model got it.
+func (c *toolCur) appendShown(id, text string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	r, ok := c.reported, c.has
-	c.reported, c.has = "", false
-	return r, ok
+	if f := c.frameLocked(func(f *toolFrame) bool { return f.id == id }); f != nil && f.has {
+		f.reported += text
+	}
+}
+
+// report records the shown result of a call of tool: the reporter knows
+// the tool, not the call.
+func (c *toolCur) report(tool, result string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if f := c.frameLocked(func(f *toolFrame) bool { return f.tool == tool }); f != nil {
+		f.reported, f.has = result, true
+	}
+}
+
+// noteEdits records the files call id changed, for its tool_result event.
+func (c *toolCur) noteEdits(id string, e []FileEdit) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if f := c.frameLocked(func(f *toolFrame) bool { return f.id == id }); f != nil {
+		f.edits = e
+	}
+}
+
+// noteAgent records the sub-agent call id reached, for its tool_result
+// event.
+func (c *toolCur) noteAgent(id string, n int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if f := c.frameLocked(func(f *toolFrame) bool { return f.id == id }); f != nil {
+		f.agent = n
+	}
 }
 
 // withToolEvents is outside every other wrapper: every dispatched call
@@ -125,14 +162,11 @@ func withToolEvents(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher
 			_ = json.Unmarshal([]byte(tc.Function.Arguments), &args)
 			start(ToolStart{CallID: tc.ID, Tool: name, Args: args, Agent: agentArgID(name, args)})
 		}
-		h.toolCur.take() // nothing left over from a call that never ended
-		h.toolCur.takeAgent()
-		h.toolCur.takeEdits()
+		fr := h.toolCur.begin(tc.ID, name)
 		t0 := time.Now()
 		out, err := inner(ctx, tc)
-		shown, ok := h.toolCur.take()
-		agentNum := h.toolCur.takeAgent()
-		edits := h.toolCur.takeEdits()
+		notes := h.toolCur.end(fr)
+		shown, ok, agentNum, edits := notes.reported, notes.has, notes.agent, notes.edits
 		if !ok {
 			shown = resultShown(out)
 		}
