@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dun_mcp"
+version = "0.0.0"  # stamped by dun build
+description = "Call the MCP servers of a dun session from Python"
+requires-python = ">=3.9"
+dependencies = []
+
+[tool.setuptools]
+packages = ["dun_mcp", "dun_mcp.servers"]
