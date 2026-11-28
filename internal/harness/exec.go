@@ -1144,7 +1144,7 @@ func withExec(inner agent.ToolDispatcher, backend ExecBackend, onCall func(strin
 			if cut {
 				out += "\nHanded over early because other background work finished — its notice follows."
 			}
-			if capped {
+			if capped && args.Timeout != nil {
 				out += fmt.Sprintf("\nYour timeout of %ds was capped at %ds.", *args.Timeout, int(execGraceMax.Seconds()))
 			}
 		}
