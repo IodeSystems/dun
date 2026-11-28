@@ -1324,12 +1324,14 @@ type ExtVerb struct {
 // person). Rows are in tree order; a node with several parents has a row
 // under each, the later ones with Repeat set.
 // Effort: lean mode changed the main role's reasoning level (docs/lean.md
-// "Effort follows the step"). Level is the level wanted, after the clamp;
+// "Effort follows the step"). Level is the level sent, clamped to
+// the levels the model takes; Asked is the level asked for;
 // Source is why: "step" (a step was assigned), "restore" (the parent's step
 // was handed off or ended: the level from before it), "stepup" (failed
 // results in a row), "user" (/effort). Step is the step it is for, "" none.
 type Effort struct {
 	Level  string `json:"level"`
+	Asked  string `json:"asked,omitempty"`
 	Source string `json:"source"`
 	Step   string `json:"step,omitempty"`
 }

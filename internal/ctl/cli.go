@@ -95,7 +95,7 @@ var Verbs = []Verb{
 	{Group: "plan", Name: "add", Method: "plan.add", Help: "Add a step, as todo. The step's body (context, links, notes) is read from stdin when stdin is a file or a pipe.",
 		Params: Schema{
 			{Name: "title", Type: "string", Desc: "the step's title", Required: true, Pos: true, Show: `"<title>"`},
-			{Name: "effort", Type: "string", Desc: "how hard the step is: its requests think that much", Show: "low|medium|high"},
+			{Name: "effort", Type: "string", Desc: "how hard the step is: its requests think that much (mapped onto the levels the model takes)", Show: "low|medium|high"},
 			{Name: "needs", Type: "array", Desc: "the steps it waits on", Show: "1,2"},
 			{Name: "done_when", Type: "string", Desc: "the check that says it is done", Required: true, Show: `"<check>"`},
 			{Name: "report", Type: "string", Desc: "what a sub-agent's report on it must contain (default: files changed, how done when was checked, what is left)", Show: `"<what to report>"`},

@@ -1,5 +1,7 @@
 package harness
 
+import "slices"
+
 // Effort per request in lean mode (docs/lean.md "Effort per request"): the
 // main role's effort is the parent's own [>] step's (low, medium, high: the
 // model's levels of those names, clamped by sessionOpts like any level); no
@@ -55,21 +57,29 @@ func (h *Harness) leanEffort(base string) string {
 		}
 		eff = base
 	}
-	return leanStepUp(eff, bump)
+	return leanStepUp(h.sessionProfile(), eff, bump)
 }
 
-// leanStepUp is level raised n rungs of the ladder, at most the top.
-func leanStepUp(level string, n int) string {
-	i := -1
-	for k, l := range leanEffortLadder {
-		if l == level {
-			i = k
+// leanStepUp is level raised n rungs of the ladder of levels p's model
+// takes as asked (its clamp: agentkit's EffortFor on the record), at most the
+// highest of them: a step-up never asks for a level the model refuses. A
+// level the model does not take is first mapped onto one it does.
+func leanStepUp(p ModelProfile, level string, n int) string {
+	var ladder []string
+	for _, l := range leanEffortLadder {
+		if eff, _ := clampEffort(p, l); eff == l {
+			ladder = append(ladder, l)
 		}
 	}
-	if i < 0 {
-		return level // default, none: not on the ladder, left as it is
+	from := level
+	if eff, _ := clampEffort(p, level); slices.Contains(ladder, eff) {
+		from = eff
 	}
-	return leanEffortLadder[min(i+n, len(leanEffortLadder)-1)]
+	i := slices.Index(ladder, from)
+	if i < 0 {
+		return level // default, none, or no level taken as asked: left as it is
+	}
+	return ladder[min(i+n, len(ladder)-1)]
 }
 
 // leanNoteResult counts a tool result for the step-up.
@@ -80,7 +90,11 @@ func (h *Harness) leanNoteResult(failed bool) {
 	// The effort-step-up nudge (nudges.go): off, no step-up; its notify
 	// knob is not wired (the step-up is silent).
 	st := h.nudgeAt(nudgeEffortStepUp)
-	id, _ := h.leanStep()
+	id, eff := h.leanStep()
+	if eff == "" {
+		eff = h.leanBase()
+	}
+	p := h.sessionProfile()
 	h.lean.mu.Lock()
 	if id != h.lean.bumpStep { // a new step: its own count
 		h.lean.bumpStep, h.lean.bump, h.lean.fails = id, 0, 0
@@ -96,11 +110,16 @@ func (h *Harness) leanNoteResult(failed bool) {
 		return
 	}
 	h.lean.fails = 0
-	if h.lean.bump < len(leanEffortLadder) {
+	// At the model's highest level, no further rung (and no nudge fired).
+	raised := leanStepUp(p, eff, h.lean.bump+1) != leanStepUp(p, eff, h.lean.bump)
+	if raised {
 		h.lean.bump++
 		h.fired(nudgeEffortStepUp)
 	}
 	h.lean.mu.Unlock()
+	if !raised {
+		return
+	}
 	if w := h.leanEffort(h.leanBase()); w != "" {
 		h.leanEffortNote(w, effortFromStepUp, id)
 	}

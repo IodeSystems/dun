@@ -20,7 +20,10 @@ import (
 
 // EffortNote is a lean effort change (proto.Effort).
 type EffortNote struct {
-	Level, Source, Step string
+	// Level is what the requests send (after the clamp and the map onto the
+	// model's levels, effortmap.go); Asked is the level the step, the
+	// step-up or the person asked for.
+	Level, Asked, Source, Step string
 }
 
 // PlanAdvanceNote is an auto-advance (proto.PlanAdvance).
@@ -267,10 +270,11 @@ func (h *Harness) leanEffortNote(level, source, step string) {
 	if h.effortHere.Load() && source != effortFromUser {
 		return
 	}
+	asked := level
 	if level != "" {
 		level = efforts.Clamp(h.sessionProfile(), level).Effective
 	}
-	note := EffortNote{Level: level, Source: source, Step: step}
+	note := EffortNote{Level: level, Asked: asked, Source: source, Step: step}
 	h.lean.mu.Lock()
 	same := note == h.lean.lastEffort
 	h.lean.lastEffort = note

@@ -966,7 +966,7 @@ func main() {
 		}
 		// Lean: an effort change and an auto-advance (dun/leanadvance.go).
 		cfg.OnEffort = func(n harness.EffortNote) {
-			em.emit(&proto.Effort{Level: n.Level, Source: n.Source, Step: n.Step})
+			em.emit(&proto.Effort{Level: n.Level, Asked: n.Asked, Source: n.Source, Step: n.Step})
 		}
 		cfg.OnPlanAdvance = func(n harness.PlanAdvanceNote) {
 			em.emit(&proto.PlanAdvance{Step: n.Step, Recommend: n.Recommend, Text: n.Text})

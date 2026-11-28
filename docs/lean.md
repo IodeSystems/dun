@@ -282,15 +282,20 @@ every assignment.
 The main role's effort is the parent's own `[>]` step's (the step it was
 given or started; else its first doing step that no child works): low,
 medium, high are the model's levels of those names, clamped to the model
-like any level. No such step (planning before the first add, waiting on
+like any level. A level the model refuses is clamped by agentkit's EffortFor from the
+capability record (the nearest lower level it takes, else the nearest
+higher: high on a model with low, medium, xhigh is medium); a refusal
+agentkit knows the wording of is learned and the request sent once more,
+clamped. Every effort a request sends goes through it: a step's, a
+step-up's, a saved `/effort` level, DUN_EFFORT. No such step (planning before the first add, waiting on
 children): the session's level (a saved `/effort` level, facets.main, the
 default); that is deliberate, planning is where thinking pays, and which
 level is an eval arm's setting. A level set with `/effort` in this session
 wins over all of it; a saved one from before is only the session's level
 (before 2026-11-27 a saved level also turned step effort off, so Harbor's
 effort.json made it inert). Step-up: after 2 failed tool results in a row,
-one level up the ladder (minimal … max), at most the model's highest (the
-clamp); back to the step's level when the step changes. A child's base is
+one level up the ladder of levels the model takes (minimal … max), at most
+its highest: never a level outside that set; back to the step's level when the step changes. A child's base is
 its step's effort, set at spawn.
 
 Effort follows the assignment (Carl: "when a task is assigned, thinking is
@@ -298,8 +303,9 @@ assumed, and when a handoff happens, the previous thinking is restored"):
 assign (auto or start) saves the parent's level and takes the step's; a
 hand-off runs the child at the step's level and restores the parent's; a
 close, block or drop restores it; then an advance takes the next step's.
-Every change is an engine event `effort {level, source: step|restore|stepup|user,
-step}` (level after the clamp), and every `request` event carries the
+Every change is an engine event `effort {level, asked, source: step|restore|stepup|user,
+step}` (level as sent, after the clamp; asked as asked: `{level:
+"medium", asked: "high"}`), and every `request` event carries the
 `effort` it was sent with.
 
 ## Rules switch
