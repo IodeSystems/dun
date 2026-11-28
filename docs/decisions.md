@@ -2597,3 +2597,14 @@ model switch or a crash dropped it with no trace.
 - **Types**: every param is a string or a list of strings, as the handlers
   read them (a step number is a string); the schema says what is sent,
   not a type the handler does not take.
+
+## mcpx (Carl 2026-11-27)
+
+- **What**: MCP servers' tools are reached from bash, Python and JS, made
+  from each server's tool list by one schema pipeline. User guide:
+  `docs/mcpx.md`; wire protocol: `docs/mcpx-protocol.md`.
+- **Lean**: the servers' tools are not in the model's tool list; the prompt
+  lists servers only (one line each), so the tool list stays short.
+- **Not a host boundary**: a model's command runs as the person's uid;
+  only Docker isolates. A session's commands never fall through to dund's
+  socket.
