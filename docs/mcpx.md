@@ -95,6 +95,10 @@ returns a `Result` (`.text`, `.content`, `.structured`, `.files`,
 `.stale`, `.hash`). `dun_mcp.call` always returns the `Result`. Stdlib
 only, Python 3.9+. Details: `clients/python/README.md`.
 
+A server id that is not a Python name is imported by its module name:
+`my-server` is `from dun_mcp.servers import my_server`, `class` is
+`class_`.
+
 ### TS / JS
 
 ```js

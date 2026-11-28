@@ -288,6 +288,33 @@ class LazyServers(Base):
         self.assertEqual(len(call["hash"]), 64)
         self.assertIs(dun_mcp.servers.raglit, raglit)
 
+    def test_lazy_import_of_dashed_id(self):
+        # Server "a-b" is module a_b: the import asks for a_b, gets
+        # unknown_server, and finds the id whose binding is that module.
+        import sys
+        mod = os.path.join(self.tmp, "a_b.py")
+        with open(mod, "w") as f:
+            f.write('SERVER = "a-b"\n')
+        sock = os.path.join(self.tmp, "l.sock")
+        os.environ.update({"DUN_CTL": sock, "DUN_SESSION": "s1", "DUN_SESSION_TOKEN": "t"})
+
+        def reply(req):
+            m, p = req["method"], req.get("params") or {}
+            if m == "mcp.servers":
+                return {"v": 1, "result": {"servers": [{"id": "a-b"}, {"id": "other"}]}}
+            if m == "mcp.bindings" and p.get("server") == "a-b":
+                return {"v": 1, "result": {"server": "a-b", "lang": "python", "path": mod,
+                                           "import": "dun_mcp.servers.a_b", "tools_hash": "x", "generator": "g"}}
+            return {"v": 1, "error": {"message": "no " + str(p.get("server")), "code": "unknown_server"}}
+
+        srv = FakeServer(sock, reply)
+        self.addCleanup(srv.close)
+        self.addCleanup(sys.modules.pop, "dun_mcp.servers.a_b", None)
+        from dun_mcp.servers import a_b
+        self.assertEqual(a_b.SERVER, "a-b")
+        asked = [q["params"]["server"] for q in srv.requests if q["method"] == "mcp.bindings"]
+        self.assertEqual(asked, ["a_b", "a-b"])
+
     def test_unknown_server_is_import_error(self):
         sock = os.path.join(self.tmp, "l.sock")
         os.environ.update({"DUN_CTL": sock, "DUN_SESSION": "s1"})

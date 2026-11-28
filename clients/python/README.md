@@ -15,6 +15,11 @@ res.text, res.structured, res.content, res.files, res.stale, res.hash
 dun_mcp.call("playwright", "screenshot", timeout=300)  # files: the session's mcp-out (out_dir: a host path in the workspace)
 ```
 
+`from dun_mcp.servers import x` takes the module name: a server id with `-`, `.` or
+another byte Python names cannot hold has `_` there (`my-server` is `my_server`), a
+reserved name gets `_` after it. Over dund (no module on the path) the import asks
+`mcp.bindings` for the id `x`, else for the one listed server whose module is `x`.
+
 Connection: `DUN_CTL` (+ `DUN_SESSION_TOKEN`, `DUN_SESSION`) when set, never falling
 back; else dund's mcp socket (`DUN_MCP_SOCK`, or `$DUN_HOME/mcp.sock`) with
 `DUN_MCP_TOKEN`; else `NoSocket`.

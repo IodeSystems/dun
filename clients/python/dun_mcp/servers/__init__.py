@@ -26,16 +26,9 @@ def __getattr__(name: str) -> Any:
     except ModuleNotFoundError as e:
         if e.name != "dun_mcp.servers." + name:
             raise
-    from dun_mcp import _runtime
-    from dun_mcp._runtime import McpError
-    try:
-        r = _runtime.request("mcp.bindings", dict(
-            ({} if os.environ.get("DUN_CTL") else {"workspace": os.getcwd()}),
-            server=name, lang="python"))
-    except McpError as e:
-        raise ImportError("dun_mcp.servers.%s: %s" % (name, e)) from e
-    path = r["path"]
     full = "dun_mcp.servers." + name
+    r = _bindings(name, full)
+    path = r["path"]
     spec = importlib.util.spec_from_file_location(full, path)
     if spec is None or spec.loader is None:
         raise ImportError("dun_mcp.servers.%s: cannot load %s" % (name, path))
@@ -48,6 +41,55 @@ def __getattr__(name: str) -> Any:
         raise
     _loaded[name] = mod
     return mod
+
+
+def _basic(server: str) -> str:
+    """The module name of a server id, but for the reserved-name suffix:
+    each byte not [A-Za-z0-9_] as '_', a leading digit prefixed '_'
+    (internal/mcpx/gen/python ident)."""
+    out = "".join(c if c.isascii() and (c.isalnum() or c == "_") else "_" for c in server) or "_"
+    return "_" + out if out[0].isdigit() else out
+
+
+def _bindings(name: str, full: str) -> Dict[str, Any]:
+    """mcp.bindings for the server whose module is `name`: the id itself,
+    else (an id with '-' or '.', a reserved name's '_') the one server whose
+    binding's import is `full`."""
+    from dun_mcp import _runtime
+    from dun_mcp._runtime import McpError
+    ws = {} if os.environ.get("DUN_CTL") else {"workspace": os.getcwd()}
+
+    def ask(server: str) -> Dict[str, Any]:
+        return _runtime.request("mcp.bindings", dict(ws, server=server, lang="python"))
+    try:
+        r = ask(name)
+        if r.get("import", full) == full:
+            return r
+    except McpError as e:
+        if getattr(e, "code", "") != "unknown_server":
+            raise ImportError("%s: %s" % (full, e)) from e
+        first: Exception = e
+    else:
+        first = ImportError("%s: server %s's module is %s" % (full, name, r.get("import")))
+    try:
+        ids = [s["id"] for s in _runtime.request("mcp.servers", ws)["servers"]]
+    except McpError as e:
+        raise ImportError("%s: %s" % (full, e)) from e
+    found = []
+    for sid in ids:
+        if sid == name or _basic(sid) not in (name, name[:-1] if name.endswith("_") else None):
+            continue
+        try:
+            r = ask(sid)
+        except McpError:
+            continue
+        if r.get("import") == full:
+            found.append(r)
+    if len(found) == 1:
+        return found[0]
+    if found:
+        raise ImportError("%s: servers %s all have this module name" % (full, ", ".join(f["server"] for f in found)))
+    raise ImportError("%s: %s" % (full, first)) from first
 
 
 class _Callable(ModuleType):
