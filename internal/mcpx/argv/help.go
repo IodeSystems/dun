@@ -3,6 +3,7 @@ package argv
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -56,17 +57,18 @@ func enumTexts(vs []json.RawMessage) []string {
 
 // Help is the tool's --help: usage line, description, one line per flag.
 func Help(server, tool string, doc schema.Doc) string {
-	t := buildTable(doc)
-	cmd := strings.TrimSpace(server + " " + tool)
-	var b strings.Builder
-	use := []string{cmd}
-	for _, f := range t.flags {
-		if f.required && f.kind != kObject {
-			use = append(use, f.syntax())
-		}
+	return HelpWith(doc, Options{Cmd: strings.TrimSpace(server + " " + tool)})
+}
+
+// HelpWith is Help for ParseWith's command line: o.Cmd is the command
+// words; positionals, stdin and globals are shown.
+func HelpWith(doc schema.Doc, o Options) string {
+	if o.Cmd == "" {
+		o.Cmd = doc.Name
 	}
-	use = append(use, "[flags]")
-	b.WriteString(wrap(strings.Join(use, " "), "", "    "))
+	t := buildTable(doc, o)
+	var b strings.Builder
+	b.WriteString(wrap(t.usageLine(o.Cmd), "", "    "))
 	desc := doc.Description
 	if desc == "" {
 		desc = doc.Title
@@ -78,6 +80,12 @@ func Help(server, tool string, doc schema.Doc) string {
 	}
 	for _, f := range t.flags {
 		b.WriteString(f.helpLine(t))
+	}
+	for _, g := range o.Globals {
+		b.WriteString(wrap("--"+g.Name+" "+g.Show+" \x00 "+clean(g.Desc, false), "  ", "      "))
+	}
+	if o.Stdin != "" {
+		b.WriteString(wrap("stdin, when it is a file or a pipe, fills "+strconv.Quote(o.Stdin)+".", "  ", "  "))
 	}
 	b.WriteString(wrap("--json <obj> \x00 whole call as JSON; --args-file <path>: the same, from a file. Later wins: file, --json, flags.", "  ", "      "))
 	if len(t.jsonOnly) > 0 {
@@ -123,6 +131,9 @@ func (f *flag) helpLine(t *table) string {
 	}
 	if f.meta.Deprecated {
 		parts = append(parts, "[deprecated]")
+	}
+	if i := slices.Index(t.o.Positional, f.name); i >= 0 {
+		parts = append(parts, "[or argument "+strconv.Itoa(i+1)+"]")
 	}
 	line := head
 	if len(parts) > 0 {

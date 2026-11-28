@@ -23,11 +23,17 @@
 //     --json; Help says so.
 //   - defaults are shown in help and never sent.
 //
+// ParseWith and HelpWith add the forms of Options, which a static verb
+// table (internal/ctl's dunctl verbs) needs: positional arguments, a
+// property stdin fills, flags passed through (--session), - for _ in flag
+// names, comma lists of strings. The zero Options is Parse's rules.
+//
 // The package has no dun imports.
 package argv
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/iodesystems/dun/internal/mcpx/schema"
@@ -59,15 +65,18 @@ type flag struct {
 	required bool        // required, and so is every ancestor
 	reqWith  string      // required inside an optional object: that object's flag name
 	enum     []json.RawMessage
+	commas   bool // Options.CommaStrings: a string list also takes a comma list
 }
 
 // table is every flag of a tool.
 type table struct {
 	flags    []*flag // schema order
 	byName   map[string]*flag
-	jsonOnly []string // property names without a flag
+	byPath   map[string]*flag // by the property path, dot-joined (flag names may differ: Options.DashNames)
+	jsonOnly []string         // property names without a flag
 	root     *schema.Object
 	schema   *schema.Schema
+	o        Options
 }
 
 func reserved(name string) bool {
@@ -87,8 +96,8 @@ func typable(name string) bool {
 	return true
 }
 
-func buildTable(doc schema.Doc) *table {
-	t := &table{byName: map[string]*flag{}, schema: doc.Input}
+func buildTable(doc schema.Doc, opts Options) *table {
+	t := &table{byName: map[string]*flag{}, byPath: map[string]*flag{}, schema: doc.Input, o: opts}
 	if doc.Input == nil {
 		return t
 	}
@@ -99,7 +108,19 @@ func buildTable(doc schema.Doc) *table {
 	}
 	t.root = o
 	t.walk(o, "", nil, true, "", 1, map[string]bool{})
+	if f := t.byPath[t.o.Stdin]; f != nil && t.o.StdinOnly {
+		delete(t.byName, f.name)
+		t.flags = slices.DeleteFunc(t.flags, func(g *flag) bool { return g == f })
+	}
 	return t
+}
+
+// flagName is a property's flag name: verbatim, or with _ as - (DashNames).
+func (t *table) flagName(prop string) string {
+	if t.o.DashNames {
+		return strings.ReplaceAll(prop, "_", "-")
+	}
+	return prop
 }
 
 // resolve follows Refs and nullable unions to the node a flag is made from.
@@ -131,8 +152,8 @@ func (t *table) walk(o *schema.Object, prefix string, path []string, req bool, r
 			t.jsonOnly = append(t.jsonOnly, prefix+p.Name)
 			continue
 		}
-		name := prefix + p.Name
-		f := &flag{name: name, path: append(append([]string{}, path...), p.Name), meta: *p.Node.Info()}
+		name := prefix + t.flagName(p.Name)
+		f := &flag{name: name, path: append(append([]string{}, path...), p.Name), meta: *p.Node.Info(), commas: t.o.CommaStrings}
 		f.required = req && p.Required
 		if p.Required && !req {
 			f.reqWith = reqWith
@@ -159,7 +180,7 @@ func (t *table) walk(o *schema.Object, prefix string, path []string, req bool, r
 		case *schema.Literal:
 			f.enum = x.Values
 		case *schema.Array:
-			it := &flag{name: name, path: f.path}
+			it := &flag{name: name, path: f.path, commas: f.commas}
 			in, ok := resolve(t.schema, x.Items, copyVisiting(visiting))
 			if ok {
 				it.kind, it.node = leafKind(in), in
@@ -226,10 +247,12 @@ func leafKind(n schema.Node) kind {
 
 func (t *table) add(f *flag) {
 	if _, dup := t.byName[f.name]; dup {
+		t.jsonOnly = append(t.jsonOnly, strings.Join(f.path, "."))
 		return
 	}
 	t.flags = append(t.flags, f)
 	t.byName[f.name] = f
+	t.byPath[strings.Join(f.path, ".")] = f
 }
 
 // literalText is how a user writes an enum value: strings bare, others as JSON.
@@ -246,7 +269,7 @@ func (f *flag) listSplits() bool {
 	it := f.item
 	switch it.kind {
 	case kString:
-		return false
+		return it.commas
 	case kEnum:
 		for _, v := range it.enum {
 			if strings.Contains(literalText(v), ",") {

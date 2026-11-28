@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -40,9 +41,24 @@ func Parse(doc schema.Doc, args []string, stdin io.Reader) (json.RawMessage, err
 
 // ParseCmd is Parse with cmd as the command words used in usage lines.
 func ParseCmd(cmd string, doc schema.Doc, args []string, stdin io.Reader) (json.RawMessage, error) {
-	t := buildTable(doc)
-	p := &parser{t: t, cmd: cmd, stdin: stdin, seen: map[string]bool{}, lists: map[string][]any{}, flags: map[string]any{}}
-	return p.run(args)
+	r, err := ParseWith(doc, args, stdin, Options{Cmd: cmd})
+	return r.Args, err
+}
+
+// ParseWith is Parse with the forms of Options. With Options.Stdin set,
+// stdin must be nil unless it holds data (a file or a pipe, not a
+// terminal): it is read when no "-" took it.
+func ParseWith(doc schema.Doc, args []string, stdin io.Reader, o Options) (Parsed, error) {
+	if o.Cmd == "" {
+		o.Cmd = doc.Name
+	}
+	t := buildTable(doc, o)
+	if err := t.checkOptions(); err != nil {
+		return Parsed{}, err
+	}
+	p := &parser{t: t, cmd: o.Cmd, stdin: stdin, seen: map[string]bool{}, lists: map[string][]any{}, flags: map[string]any{}, globals: map[string]string{}}
+	args2, err := p.run(args)
+	return Parsed{Args: args2, Globals: p.globals}, err
 }
 
 type parser struct {
@@ -53,6 +69,8 @@ type parser struct {
 	seen      map[string]bool
 	lists     map[string][]any
 	flags     map[string]any
+	globals   map[string]string
+	pos       []string
 }
 
 func (p *parser) fail(format string, a ...any) error {
@@ -60,14 +78,7 @@ func (p *parser) fail(format string, a ...any) error {
 }
 
 func (p *parser) usage() string {
-	parts := []string{"usage: " + p.cmd}
-	for _, f := range p.t.flags {
-		if f.required && f.kind != kObject {
-			parts = append(parts, f.syntax())
-		}
-	}
-	parts = append(parts, "[flags]  (--help lists them)")
-	return strings.Join(parts, " ")
+	return "usage: " + p.t.usageLine(p.cmd) + "  (--help lists them)"
 }
 
 func (p *parser) readStdin(what string) (string, error) {
@@ -92,6 +103,14 @@ func (p *parser) run(args []string) (json.RawMessage, error) {
 		if a == "--help" || a == "-h" || (a == "help" && len(args) == 1) {
 			return nil, ErrHelp
 		}
+		if len(p.t.o.Positional) > 0 && a == "--" {
+			p.pos = append(p.pos, args[i+1:]...)
+			break
+		}
+		if len(p.t.o.Positional) > 0 && !strings.HasPrefix(a, "--") {
+			p.pos = append(p.pos, a)
+			continue
+		}
 		if !strings.HasPrefix(a, "--") || a == "--" {
 			return nil, p.fail("unexpected argument %q (flags only; a value that starts with -- goes after its flag)", a)
 		}
@@ -105,6 +124,14 @@ func (p *parser) run(args []string) (json.RawMessage, error) {
 			}
 			i++
 			return args[i], nil
+		}
+		if p.t.global(name) {
+			v, err := need()
+			if err != nil {
+				return nil, err
+			}
+			p.globals[name] = v
+			continue
 		}
 		switch name {
 		case "json", "args-file":
@@ -190,6 +217,12 @@ func (p *parser) run(args []string) (json.RawMessage, error) {
 	for name, l := range p.lists {
 		set(p.flags, p.t.byName[name].path, l)
 	}
+	if err := p.positional(); err != nil {
+		return nil, err
+	}
+	if err := p.fromStdin(); err != nil {
+		return nil, err
+	}
 	merged := map[string]any{}
 	for _, l := range []map[string]any{fileLayer, jsonLayer, p.flags} {
 		deepMerge(merged, l)
@@ -219,6 +252,9 @@ func (p *parser) run(args []string) (json.RawMessage, error) {
 func (p *parser) lookup(name string) (f *flag, asJSON, ok bool) {
 	if f, ok := p.t.byName[name]; ok {
 		return f, false, true
+	}
+	if p.t.o.DashNames && strings.Contains(name, "_") {
+		return p.lookup(strings.ReplaceAll(name, "_", "-"))
 	}
 	if base, cut := strings.CutSuffix(name, "-json"); cut {
 		if f, ok := p.t.byName[base]; ok {
@@ -366,7 +402,7 @@ func (p *parser) missing(o *schema.Object, val map[string]any, prefix string) []
 	for _, pr := range o.Props {
 		name := prefix + pr.Name
 		v, present := val[pr.Name]
-		f := p.t.byName[name]
+		f := p.t.byPath[name]
 		if pr.Required && !present {
 			out = append(out, p.writeAs(name, f, pr.Name))
 			continue
@@ -380,12 +416,16 @@ func (p *parser) missing(o *schema.Object, val map[string]any, prefix string) []
 
 func (p *parser) writeAs(name string, f *flag, prop string) string {
 	switch {
+	case f == nil && prop == p.t.o.Stdin && p.t.o.StdinOnly:
+		return fmt.Sprintf("%q (on stdin)", prop)
 	case f == nil:
 		return fmt.Sprintf("%q (only via --json)", prop)
+	case slices.Contains(p.t.o.Positional, name):
+		return "<" + name + ">"
 	case f.kind == kObject:
 		var sub []string
 		for _, g := range p.t.flags {
-			if g.required && strings.HasPrefix(g.name, name+".") && g.kind != kObject {
+			if g.required && strings.HasPrefix(strings.Join(g.path, "."), name+".") && g.kind != kObject {
 				sub = append(sub, g.syntax())
 			}
 		}

@@ -237,7 +237,7 @@ func TestRoundTrip(t *testing.T) {
 	tools, skipped := 0, 0
 	for _, f := range snapshotFiles(t) {
 		for _, d := range load(t, f) {
-			tb := buildTable(d)
+			tb := buildTable(d, Options{})
 			if tb.root == nil {
 				continue
 			}
