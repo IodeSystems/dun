@@ -192,9 +192,9 @@ func (h *Harness) leanPlanCheck() string {
 // changed.
 func (r *Harness) leanPlanCheckOnce() (string, bool) {
 	p := r.leanPlanPath()
-	b, err := os.ReadFile(p)
 	r.lean.mu.Lock()
 	defer r.lean.mu.Unlock()
+	b, err := os.ReadFile(p) // under the lock: a read before it could be older than a save made since
 	if err == nil && string(b) == r.lean.lastText {
 		return "", false
 	}
