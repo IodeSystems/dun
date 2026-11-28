@@ -163,12 +163,12 @@ func TestLean_PlanWrites(t *testing.T) {
 	if after, _ := os.ReadFile(h.leanPlanPath()); string(after) != string(before) {
 		t.Error("a refused write changed the file")
 	}
-	// write by section: close step 1 without an account is refused.
-	if out := fileCall(t, h, "write", map[string]any{"path": rel, "section": "1", "content": "## 1 [x] build\ndone when: go build passes\n"}); !strings.Contains(out, "needs an account") {
-		t.Errorf("section close without account: %s", out)
-	}
-	if out := fileCall(t, h, "write", map[string]any{"path": rel, "section": "1", "content": "## 1 [x] build\ndone when: go build passes\naccount: it built\n"}); strings.HasPrefix(out, "ERROR") {
+	// write by section: closing step 1 is dunctl plan close's (leanFileGuard).
+	if out := fileCall(t, h, "write", map[string]any{"path": rel, "section": "1", "content": "## 1 [x] build\ndone when: go build passes\naccount: it built\n"}); !strings.Contains(out, "dunctl plan close 1") {
 		t.Errorf("section close: %s", out)
+	}
+	if out, msg := ctlCall(t, h, tok, "plan.close", map[string]any{"id": "1", "account": "it built"}); msg != "" {
+		t.Fatalf("close: %q %q", out, msg)
 	}
 	if s := h.leanPlanNow().Get("1"); s == nil || s.Status != taskgraph.Done || s.Account != "it built" {
 		t.Errorf("step 1: %+v", s)

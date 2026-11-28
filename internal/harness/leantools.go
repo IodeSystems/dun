@@ -227,8 +227,14 @@ func withLeanWatch(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher 
 		if o.verdict != "" {
 			h.noteExecVerdict(tc.ID, o.verdict)
 		}
-		if err == nil && h.parent == nil {
-			if note := h.leanPlanCheck(); note != "" {
+		if err == nil {
+			note := ""
+			if h.parent == nil {
+				note = h.leanPlanCheck()
+			} else if h.cfg.Lean {
+				note = h.leanPlanCheckChild()
+			}
+			if note != "" {
 				out.Text += "\n\n" + note
 				h.toolCur.appendShown(tc.ID, "\n\n"+note) // the tool_result event shows it too
 			}

@@ -151,18 +151,18 @@ func (h *Harness) leanPlanEdit(f func(*taskgraph.Graph) error) error {
 // leanPlanWrite is a whole new text for the plan file (the write tool): the
 // problems, or nil once it is kept (the file as written).
 func (h *Harness) leanPlanWrite(text string) error {
-	err := h.leanPlanWriteOnce(text)
+	err := h.leanPlanWriteOnce(text, h.leanWriter())
 	if err == nil {
 		h.leanRoot().leanSettle()
 	}
 	return err
 }
 
-func (h *Harness) leanPlanWriteOnce(text string) error {
+func (h *Harness) leanPlanWriteOnce(text string, w leanWho) error {
 	r := h.leanRoot()
 	r.lean.mu.Lock()
 	defer r.lean.mu.Unlock()
-	g, pre, err := leanplan.CheckPreamble(r.leanStored(), text)
+	g, pre, err := r.leanFileCheck(r.leanStored(), text, w)
 	if err != nil {
 		return err
 	}
@@ -173,6 +173,24 @@ func (h *Harness) leanPlanWriteOnce(text string) error {
 	return r.leanSave(g, text)
 }
 
+// leanFileCheck is leanplan.CheckPreamble, after leanFileGuard (what a file
+// edit by w may not change; docs/plan-format.md "Refused edits"). Caller holds
+// the root's lean.mu.
+func (r *Harness) leanFileCheck(stored *taskgraph.Graph, text string, w leanWho) (*taskgraph.Graph, string, error) {
+	g, pre, err := leanplan.CheckPreamble(stored, text)
+	g0, pre0, _ := leanplan.ParsePreamble(text)
+	if g0 == nil {
+		return g, pre, err
+	}
+	if gerr := leanFileGuard(stored, leanplan.Merge(stored, g0), pre0, r.lean.preamble, w); gerr != nil {
+		if err != nil { // the guard's words first (they name the command), then the shape's
+			return nil, "", fmt.Errorf("%v\n%v", gerr, err)
+		}
+		return nil, "", gerr
+	}
+	return g, pre, err
+}
+
 // leanPlanCheck looks at the plan file: a change that validates is kept; one
 // that does not is put back from the store, and the notice says what was
 // wrong. "" when nothing changed.
@@ -181,26 +199,40 @@ func (h *Harness) leanPlanCheck() string {
 	if !r.cfg.Lean {
 		return ""
 	}
-	note, changed := r.leanPlanCheckOnce()
+	note, changed := r.leanPlanCheckOnce(leanWho{})
 	if changed && note == "" {
 		r.leanSettle()
 	}
 	return note
 }
 
+// leanPlanCheckChild is leanPlanCheck for a sub-agent's bash call (h is the
+// child): a change to the file that a child may not make is put back. The
+// root's.
+func (h *Harness) leanPlanCheckChild() string {
+	r := h.leanRoot()
+	if !r.cfg.Lean {
+		return ""
+	}
+	note, _ := r.leanPlanCheckOnce(h.leanWriter())
+	return note
+}
+
 // leanPlanCheckOnce is leanPlanCheck's look, and whether the file had
-// changed.
-func (r *Harness) leanPlanCheckOnce() (string, bool) {
+// changed. w is who is looked after (a child's bash edit, or the root's).
+// The file is read under lean.mu: a read made before the lock could be older
+// than a leanSave made since, and its text would be saved over the newer store.
+func (r *Harness) leanPlanCheckOnce(w leanWho) (string, bool) {
 	p := r.leanPlanPath()
-	b, err := os.ReadFile(p)
 	r.lean.mu.Lock()
 	defer r.lean.mu.Unlock()
+	b, err := os.ReadFile(p)
 	if err == nil && string(b) == r.lean.lastText {
 		return "", false
 	}
 	stored := r.leanStored()
 	if err == nil {
-		g, pre, cerr := leanplan.CheckPreamble(stored, string(b))
+		g, pre, cerr := r.leanFileCheck(stored, string(b), w)
 		if cerr == nil {
 			r.leanSetPreamble(pre)
 			if cerr = r.leanSave(g, string(b)); cerr == nil {

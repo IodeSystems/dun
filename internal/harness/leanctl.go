@@ -67,10 +67,15 @@ type leanState struct {
 	// step); joins in flight; whether every step closed was said.
 	stats     map[string]*stepStat
 	rootUsage agent.TokenUsage
-	joining   int
-	finished  bool
-	tickAgain bool
-	conductMu sync.Mutex
+	// closeMark is the root's usage and round count at the last step close
+	// (or the import): the next close's since_prev counts from it.
+	closeMark   StepTokens
+	rootRounds  int
+	closeRounds int
+	joining     int
+	finished    bool
+	tickAgain   bool
+	conductMu   sync.Mutex
 	// importPath is the file the plan was imported from (leanimport.go);
 	// endWritten: the session's end wrote the result file.
 	importPath string
@@ -330,6 +335,9 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 			}
 			if to == taskgraph.Done || to == taskgraph.Dropped {
 				h.leanStepEnded(p.ID)
+			}
+			if to == taskgraph.Done {
+				h.leanMarkClosed(p.ID)
 			}
 			if to == taskgraph.Doing {
 				h.leanStartByModel(p.ID) // the model's choice wins

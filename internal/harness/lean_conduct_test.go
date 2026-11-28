@@ -2,6 +2,7 @@ package harness
 
 import (
 	"encoding/json"
+	"github.com/iodesystems/agentkit/agent"
 	"os"
 	"path/filepath"
 	"strings"
@@ -412,5 +413,40 @@ func TestLean_MainCloseRunsCheck(t *testing.T) {
 	}
 	if len(rec.kinds()) != n {
 		t.Errorf("a step with no command emitted an event: %v", rec.kinds())
+	}
+}
+
+// A step the main session closes from todo is the main session's, and
+// since_prev holds what it spent since the previous close.
+func TestLean_ResultClosedFromTodoIsMain(t *testing.T) {
+	rec := &stepRec{}
+	h, _ := leanHarness(t, rec.opt, func(c *Config) { c.NoPlanAdvance = true })
+	if _, err := h.LeanPlanImport("# Plan: x\n\n## 1 [ ] a\ndone when: y\n\n## 2 [ ] b\ndone when: y\n", "", false); err != nil {
+		t.Fatal(err)
+	}
+	h.leanNoteRound(agent.TokenUsage{Processed: 100, Generated: 10})
+	h.leanNoteRound(agent.TokenUsage{Processed: 250, Generated: 30})
+	if _, msg := ctlCall(t, h, h.lean.token, "plan.close", map[string]any{"id": "1", "account": "ok"}); msg != "" {
+		t.Fatal(msg)
+	}
+	h.leanNoteRound(agent.TokenUsage{Processed: 300, Generated: 35})
+	if _, msg := ctlCall(t, h, h.lean.token, "plan.close", map[string]any{"id": "2", "account": "ok"}); msg != "" {
+		t.Fatal(msg)
+	}
+	res := h.LeanPlanResult("command")
+	for i, want := range []int{2, 1} {
+		s := res.Steps[i]
+		if s.By != "main" || s.SincePrev == nil || s.SincePrevRounds != want {
+			t.Errorf("step %d: by=%q since_prev=%+v rounds=%d", i+1, s.By, s.SincePrev, s.SincePrevRounds)
+		}
+		if s.Rounds != 0 {
+			t.Errorf("step %d: rounds %d, want the while-doing figure (0)", i+1, s.Rounds)
+		}
+	}
+	if sp := res.Steps[0].SincePrev; sp.In != 250 || sp.Out != 30 {
+		t.Errorf("step 1 since_prev: %+v", sp)
+	}
+	if sp := res.Steps[1].SincePrev; sp.In != 50 || sp.Out != 5 {
+		t.Errorf("step 2 since_prev: %+v", sp)
 	}
 }

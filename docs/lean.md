@@ -160,6 +160,27 @@ header comment, the `rules` field (`Node.Meta`, behind `leanplan.Rules`;
 `report` and `result` are taskgraph's `Node.Report`/`Node.Result`), the merge into the
 store, and the wording ("step", the form expected, `dunctl plan show`).
 
+### Refused edits
+
+An edit of the plan file (the write tool, or a bash edit that dun's check
+picks up) is refused whole, and the file put back from the store, when it:
+
+- sets a step to `[x]` or `[-]`, or moves a done step back (`[ ]`): use
+  `dunctl plan close N --account …` (it runs the done-when check and keeps
+  the records), `dunctl plan drop N --reason …`, `dunctl plan reopen N
+  --reason …`. A dropped step stays dropped; add a new step. Other status
+  changes (`[ ]` to `[>]`, `[!]`) stay file edits;
+- changes the status or the `owner:` line of a `[>]` step a sub-agent works
+  (`owner: child N`), or writes an `owner: child N` line dun did not set:
+  those are dun's (conductor, join, `dunctl agent`);
+- is a sub-agent's and changes anything but the details (the text under the
+  fields) of its own step: another step, the goal, the preamble, the set or
+  order of steps, or its own step's fields. A sub-agent reads the whole file.
+
+The file is read under the session's lock when it is checked, so a check
+cannot save an older text over a newer store.
+
+
 ## Commands (through bash)
 
 ```

@@ -178,3 +178,29 @@ func mustEntries(t *testing.T, h *Harness) []agent.Entry {
 	}
 	return es
 }
+
+// A cut at the output cap with room left in the window must not blame the context.
+func TestOverflow_OutputCapIsNotBlamedOnContext(t *testing.T) {
+	h, runner := overflowHarness(t, 188160)
+	seedHistory(t, h, 8)
+	dec := h.onOverflow(context.Background(), agent.Overflow{
+		PromptTokens: 20000, Generated: 32768, Attempt: 1, TruncatedToolCalls: []string{"exec"},
+	})
+	if strings.Contains(dec.Note, "ran out of context") || strings.Contains(dec.Note, "188160") {
+		t.Errorf("output-cap cut blames the context:\n%s", dec.Note)
+	}
+	for _, want := range []string{"output token cap", "smaller writes", "edits"} {
+		if !strings.Contains(dec.Note, want) {
+			t.Errorf("note is missing %q:\n%s", want, dec.Note)
+		}
+	}
+	if runner.calls != 0 {
+		t.Errorf("folded for an output-cap cut; calls = %d", runner.calls)
+	}
+	// Window unknown, generation at the cap: same.
+	h0, _ := overflowHarness(t, 0)
+	dec = h0.onOverflow(context.Background(), agent.Overflow{PromptTokens: 20000, Generated: 32768, Attempt: 1})
+	if !strings.Contains(dec.Note, "output token cap") {
+		t.Errorf("window unknown, at the cap:\n%s", dec.Note)
+	}
+}

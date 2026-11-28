@@ -61,6 +61,7 @@ type OverflowNote struct {
 	Free         int    `json:"free"`         // room the response had
 	InToolCall   bool   `json:"in_tool_call"` // the cut landed mid call, not in prose
 	Folded       int    `json:"folded"`       // entries compacted away, 0 if none
+	OutputCap    bool   `json:"output_cap"`   // cut at the output token cap, the window had room
 	Hint         string `json:"hint"`         // what the model was told
 }
 
@@ -75,6 +76,9 @@ func (n OverflowNote) String() string {
 	where := "the reply"
 	if n.InToolCall {
 		where = "a tool call"
+	}
+	if n.OutputCap {
+		return fmt.Sprintf("%s hit the output token cap after %d tokens (the context window had room); %s", where, n.Generated, what)
 	}
 	if n.Window == 0 {
 		return fmt.Sprintf("the endpoint cut %s after %d tokens (window unknown); %s", where, n.Generated, what)
@@ -138,6 +142,7 @@ func (h *Harness) onOverflow(ctx context.Context, o agent.Overflow) agent.Overfl
 	}
 	h.noteMu.Unlock()
 
+	note.OutputCap = cutAtOutputCap(note)
 	note.Hint = overflowHint(note)
 	log.Printf("dun: overflow: %s (%s)", note, o)
 	h.reportOverflow(note)
@@ -149,6 +154,21 @@ func (h *Harness) onOverflow(ctx context.Context, o agent.Overflow) agent.Overfl
 	// can say yes (MaxOverflowRetries), which is what keeps "always retry" from
 	// meaning "retry forever".
 	return agent.OverflowDecision{Note: note.Hint, Retry: true}
+}
+
+// cutAtOutputCap reports a cut that landed on the response's own token cap
+// (max_tokens), not on the end of the window. With a window: the window still
+// had room beyond the output margin when the cut came. Without one: the
+// response is as long as the cap, which it cannot exceed when the cap was sent.
+func cutAtOutputCap(n OverflowNote) bool {
+	if n.Generated <= 0 {
+		return false
+	}
+	if n.Window > 0 {
+		return n.Free-n.Generated > outputMargin
+	}
+	c := maxOutputTokens()
+	return n.Generated >= c*95/100 && n.Generated <= c
 }
 
 // overflowHint is what the MODEL reads. Three things, in this order, because
@@ -165,7 +185,12 @@ func overflowHint(n OverflowNote) string {
 	if n.InToolCall {
 		what = "Your last tool call"
 	}
-	if n.Window > 0 {
+	if n.OutputCap {
+		b = fmt.Appendf(b, "%s was CUT OFF mid-way: it reached the output token cap (%d tokens) for one "+
+			"response. The context window had room; the single response was too long, not wrong. "+
+			"Make smaller writes: split a large file into several smaller writes, or create it small and "+
+			"grow it with edits. ", what, n.Generated)
+	} else if n.Window > 0 {
 		b = fmt.Appendf(b, "%s was CUT OFF mid-way: the endpoint stopped generating because the "+
 			"request ran out of context, not because anything was wrong with what you were writing. ", what)
 	} else {
@@ -174,7 +199,9 @@ func overflowHint(n OverflowNote) string {
 		b = fmt.Appendf(b, "%s was CUT OFF mid-way: the endpoint stopped generating at a limit, "+
 			"not because anything was wrong with what you were writing. ", what)
 	}
-	if n.Window > 0 {
+	if n.OutputCap {
+		// The window arithmetic is not the cause; do not print it.
+	} else if n.Window > 0 {
 		b = fmt.Appendf(b, "The prompt was %d tokens of a %d-token window, leaving about %d to answer in, "+
 			"and the answer reached %d. ", n.PromptTokens, n.Window, n.Free, n.Generated)
 	} else if n.Generated > 0 && n.PromptTokens > 0 {
