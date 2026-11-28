@@ -2627,3 +2627,36 @@ model switch or a crash dropped it with no trace.
   A session started before this keeps its mode (meta).
 - **Harbor**: the adapter passes `DUN_PROFILE=legacy` when no profile is
   set, so A2-style arms reproduce.
+
+## Plan hand-off and conductor mode (Carl 2026-11-28)
+
+- **What**: a plan written outside dun is imported into a lean session
+  (`dun --plan`, `dunctl plan import`, control `plan-import`) and its
+  result written as JSON beside it. Conductor mode gives every ready step
+  to a sub-agent and makes the main session the joiner (close or reopen,
+  2 reopens then blocked). docs/plan-format.md.
+- **Why**: an outside planner (a Claude Code session) plans, dun executes;
+  and fixed seed plans let an eval measure sub-agent execution alone
+  (per-step tokens, rounds, rereads, reopens).
+- **Choices where the ask was silent**:
+  - The format is leanplan's. Added: `risks`, `files`, `provides` as dun
+    fields in `Node.Meta` (no agentkit change), and "the first backticked
+    span of done when is the command dun runs". Prose done whens are not
+    run: the joiner judges them.
+  - The result path strips the plan's extension (`seed.md` →
+    `seed.result.json`).
+  - dun runs the check in the join (a one-off host command, never the
+    persistent shell the model may be using; 2 min cap) and reports it; it
+    never closes a step itself, as before.
+  - A reopen starts a new child (attempt N+1) with the reason and the
+    previous report, not a tell to the old one: each attempt is one run to
+    measure. Reopen works without conduct too, for a step a child ran.
+  - `DUN_CONDUCT_MAX` above 1 is refused while the isolation is `shared`;
+    `worktree` and `copy` are refused until their merge is built (phase 2).
+  - The structured report is a fenced JSON block the brief asks for; the
+    files a child wrote with `write` are added to it.
+  - The step records live in the process (not the plan store): a resume
+    loses the runs before it.
+  - `--profile`, `--plan` and `--conduct` added to dund's allowed engine
+    flags (`--profile` was missing: a TUI's `--profile` through dund was
+    refused).

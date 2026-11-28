@@ -88,7 +88,9 @@ Box: `[ ]` todo, `[>]` doing, `[x]` done, `[!]` blocked, `[-]` dropped. Field
 lines run to the first blank line; ` · ` joins fields on one line. Fields:
 effort, owner, needs, done when, account, reason, replaces, rules (`rules:
 workspace`: a child on the step reads the workspace's rules), report (what a
-child's report on it must contain), result (where the received report is). Only `## <id>
+child's report on it must contain), result (where the received report is),
+and the step contract: risks, files, provides (docs/plan-format.md, kept in
+`Node.Meta` like rules). Only `## <id>
 [<box>] <title>` starts a step; another `##` line (`## Notes`) is body.
 Free Markdown between `# Plan: <goal>` and the first step is the preamble
 (Carl, 2026-11-27): not a step and not a problem; dun keeps it in
@@ -131,6 +133,7 @@ store, and the wording ("step", the form expected, `dunctl plan show`).
 dunctl plan add "<title>" --effort low|medium|high --needs 1,2 --done-when "<check>" [--report "<what to report>"] [< body.md]
 dunctl plan start N | close N --account "…" | block N --reason "…" | drop N --reason "…" | show [N]
 dunctl plan needs N --set 1,3|none      (replace step N's needs)
+dunctl plan import [<file>] [--replace] | result [--path <file>] | reopen N --reason "…"
 dunctl agent run --step N | tell N "<msg>" | stop N | ls
 dunctl bash ls | kill N [--signal TERM] | monitor N [--every 60s] [--every-bytes N] [--mute on|off]
 dunctl ask "<question>"          (a child to its parent)
@@ -189,7 +192,8 @@ One JSON line request, one JSON line reply, one call per connection:
 ```
 
 Methods are namespaced: `plan.add`, `plan.start`, `plan.close`,
-`plan.block`, `plan.drop`, `plan.show`, `agent.run`, `agent.tell`,
+`plan.block`, `plan.drop`, `plan.show`, `plan.import`, `plan.result`,
+`plan.reopen`, `agent.run`, `agent.tell`,
 `agent.stop`, `ask`; `mcp.call` and `mcp.list` are reserved for the mcpx
 work. A result for a reader is `{"text": …}`. `internal/ctl` imports nothing
 of dun's, so another binary can be its client.
@@ -311,6 +315,32 @@ the child's.
 through. Events: `plan_advance {step, recommend: handoff|here, text}` on
 every assignment.
 
+## Plan hand-off and conductor
+
+(Carl, 2026-11-28; docs/plan-format.md has the format, the settings, the
+result file and the events; `internal/harness/leanimport.go`,
+`leanconduct.go`.) A plan written outside the session is imported (`dun
+--plan`, `dunctl plan import`, the control command `plan-import`), and its
+result is written as JSON when the session ends. Every step a child works
+is recorded: tokens, rounds, reads, rereads, report, files changed,
+deviations; a `plan_step` event says each dispatch, run end, join, reopen
+and block. The child's brief follows `DUN_SUB_CONTEXT` and asks for a
+closing JSON block (`files_changed`, `deviations`).
+
+Conductor (`--conduct`, `DUN_CONDUCT=1`; the `conduct` entry of the nudge
+registry, its knob `max` = `DUN_CONDUCT_MAX`): auto-advance gives no step to
+the parent; every ready step goes to a sub-agent (the `agent run --step`
+path), and `dunctl plan start` of a todo step is refused (a blocked one is
+the parent's to decide). A run's end is joined in stages (merge,
+conformance, deviations), and the report reaches the parent with the join;
+the parent closes or reopens. A join in flight counts as a child working
+for a driver with no person (`LeanChildrenRunning`). The prompt has one more
+line, fixed for the session.
+
+Phase 2 (not built): `worktree` and `copy` isolation per dispatch (the
+hook: `stepDispatch.iso`, `conductSpawnMode`, `joinMerge`), and with it
+more than one child at once; a merge conflict handed back as a reopen.
+
 ## Effort per request
 
 The main role's effort is the parent's own `[>]` step's (the step it was
@@ -393,7 +423,9 @@ There is no confirm-the-approach step.
 ## Harbor
 
 `examples/harbor/dun_agent.py` passes `DUN_LEAN` and `DUN_WORKSPACE_RULES`
-through. Rebuild the bins (`make -C examples/harbor bin`) for a run.
+through, and the conduct and sub-agent settings. With `DUN_SEED_PLAN_DIR`
+set it uploads `<dir>/<task>.md` and runs `--plan` with it; the result file
+lands in the trial's agent logs (`plan.result.json`). Rebuild the bins (`make -C examples/harbor bin`) for a run.
 
 ## Not yet
 
