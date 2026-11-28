@@ -1,16 +1,14 @@
 package harness
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -20,8 +18,8 @@ import (
 	"github.com/iodesystems/dun/internal/mcpx/cli"
 	"github.com/iodesystems/dun/internal/mcpx/gencache"
 	"github.com/iodesystems/dun/internal/mcpx/protocol"
-	"github.com/iodesystems/dun/internal/mcpx/render"
 	"github.com/iodesystems/dun/internal/mcpx/schema"
+	"github.com/iodesystems/dun/internal/mcpx/serve"
 )
 
 // mcpx on the lean session socket (docs/mcpx-protocol.md, "Session
@@ -30,88 +28,51 @@ import (
 // but for its own instances, childOwn), its switches (a server switched
 // off, a tool switched off: listed as off, refused as tool_off), the
 // running manager's connections. A reply never carries a header, an env
-// value, an argument, a URL's query or a token (mcpxRedact).
-
-// mcpxMethodOpts are the methods' time limits (spec "Timeouts").
-var mcpxMethodOpts = map[string]ctl.MethodOpts{
-	protocol.MethodServers:  {Default: 10 * time.Second, Max: time.Minute},
-	protocol.MethodTools:    {Default: 60 * time.Second, Max: 5 * time.Minute},
-	protocol.MethodBindings: {Default: 60 * time.Second, Max: 5 * time.Minute},
-	protocol.MethodCall:     {Default: 120 * time.Second, Max: 30 * time.Minute},
-}
+// value, an argument, a URL's query or a token (mcpserver.Redact).
 
 // mcpxErr is a reply's error with an mcpx code and its data.
-func mcpxErr(code, msg string, data any) *ctl.Error {
-	e := &ctl.Error{Message: msg, Code: code}
-	if data != nil {
-		e.Data, _ = json.Marshal(data)
-	}
-	return e
+func mcpxErr(code, msg string, data any) *protocol.Error {
+	return serve.Errorf(code, data, "%s", msg)
 }
 
-// leanMCPHandlers registers the mcp.* methods on the root's socket.
+// leanMCPHandlers registers the mcp.* methods on the root's socket: the
+// four of internal/mcpx/serve, answered from the caller's harness
+// (mcpxBackend), and mcp.scope (MCPScope). A reply's error message has
+// every server's secrets taken out (mcpxRedactAll).
 func (h *Harness) leanMCPHandlers(srv *ctl.Server) {
-	type method func(ctx context.Context, ch *Harness, raw json.RawMessage) (any, error)
-	reg := func(name string, f method) {
-		srv.HandleWith(name, mcpxMethodOpts[name], func(ctx context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
+	reg := func(name string, opts ctl.MethodOpts, f func(ctx context.Context, c ctl.Caller, ch *Harness, raw json.RawMessage) (any, error)) {
+		srv.HandleWith(name, opts, func(ctx context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
 			ch, _ := c.Ref.(*Harness)
 			if ch == nil {
-				return nil, mcpxErr(protocol.CodeNotAllowed, "not allowed: no session for this token", nil)
+				return nil, &ctl.Error{Code: protocol.CodeNotAllowed, Message: "not allowed: no session for this token"}
 			}
-			out, err := f(ctx, ch, raw)
-			if err != nil {
-				var ce *ctl.Error
-				switch {
-				case errors.As(err, &ce):
-				case ctx.Err() != nil:
-					err = mcpxErr(protocol.CodeTimeout, name+": the call's deadline passed", nil)
-				default:
-					err = mcpxErr(protocol.CodeInternal, mcpxRedactAll(ch, err.Error()), nil)
-				}
+			out, err := f(ctx, c, ch, raw)
+			if err == nil {
+				return out, nil
 			}
-			return out, err
+			var pe *protocol.Error
+			switch {
+			case errors.As(err, &pe):
+				return nil, &ctl.Error{Code: pe.Code, Message: mcpxRedactAll(ch, pe.Message), Data: pe.Data}
+			case ctx.Err() != nil:
+				return nil, &ctl.Error{Code: protocol.CodeTimeout, Message: name + ": the call's deadline passed"}
+			}
+			return nil, &ctl.Error{Code: protocol.CodeInternal, Message: mcpxRedactAll(ch, err.Error())}
 		})
 	}
-	reg(protocol.MethodServers, func(_ context.Context, ch *Harness, raw json.RawMessage) (any, error) {
-		var p protocol.ServersParams
-		if err := mcpxParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return protocol.ServersResult{Servers: ch.mcpxServers()}, nil
-	})
-	reg(protocol.MethodTools, func(ctx context.Context, ch *Harness, raw json.RawMessage) (any, error) {
-		var p protocol.ToolsParams
-		if err := mcpxParams(raw, &p); err != nil {
-			return nil, err
-		}
-		s, err := ch.mcpxReady(ctx, p.Server)
-		if err != nil {
-			return nil, err
-		}
-		tl := ch.mcpxToolList(s)
-		return protocol.ToolsResult{Server: s.ID, ToolsHash: tl.hash, Tools: tl.wire, Off: tl.off}, nil
-	})
-	reg(protocol.MethodBindings, func(ctx context.Context, ch *Harness, raw json.RawMessage) (any, error) {
-		var p protocol.BindingsParams
-		if err := mcpxParams(raw, &p); err != nil {
-			return nil, err
-		}
-		if p.Lang != protocol.LangPython && p.Lang != protocol.LangTS {
-			return nil, mcpxErr(protocol.CodeBadRequest, fmt.Sprintf("lang %q: python or ts", p.Lang), nil)
-		}
-		s, err := ch.mcpxReady(ctx, p.Server)
-		if err != nil {
-			return nil, err
-		}
-		return ch.mcpxBinding(s, p.Lang)
-	})
-	reg(protocol.MethodCall, func(ctx context.Context, ch *Harness, raw json.RawMessage) (any, error) {
-		var p protocol.CallParams
-		if err := mcpxParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return ch.mcpxCall(ctx, p)
-	})
+	for name, m := range (&serve.Server{}).Methods() {
+		reg(name, ctl.MethodOpts{Default: m.Default, Max: m.Max}, func(ctx context.Context, _ ctl.Caller, ch *Harness, raw json.RawMessage) (any, error) {
+			return ch.mcpxServe().Methods()[name].Fn(ctx, raw)
+		})
+	}
+	reg(protocol.MethodScope, ctl.MethodOpts{Default: 60 * time.Second, Max: 5 * time.Minute},
+		func(ctx context.Context, c ctl.Caller, ch *Harness, raw json.RawMessage) (any, error) {
+			var p protocol.ScopeParams
+			if err := mcpxParams(raw, &p); err != nil {
+				return nil, err
+			}
+			return ch.MCPScope(ctx, c.Role == ctl.RoleChild, p)
+		})
 }
 
 // mcpxParams reads params; malformed ones are bad_request.
@@ -123,6 +84,63 @@ func mcpxParams(raw json.RawMessage, v any) error {
 		return mcpxErr(protocol.CodeBadRequest, "bad params: "+err.Error(), nil)
 	}
 	return nil
+}
+
+// mcpxServe is the mcpx server for this harness as the caller: its
+// servers (mcpxBackend), the shared bindings cache with each module linked
+// into this harness's lib dir, and its isolation tmp's mcp-out for a call
+// that names no out_dir.
+func (h *Harness) mcpxServe() *serve.Server {
+	return &serve.Server{B: mcpxBackend{h}, Cache: mcpxCache(), OutDir: h.mcpxOutDir(), BindingPath: h.mcpxBindingPath}
+}
+
+// mcpxBackend is a caller's harness as serve's Backend: its servers (a
+// child's are its parent's, but for its own instances, childOwn), its
+// switches, the running managers' connections. The workspace param is
+// ignored: a session's servers are its own.
+type mcpxBackend struct{ h *Harness }
+
+func (b mcpxBackend) Servers(context.Context, string) ([]protocol.Server, error) {
+	return b.h.mcpxServers(), nil
+}
+
+// Tools starts the server when it is on and stopped; its tools are the
+// manager's (mcpxWireTool), the ones switched off among them.
+func (b mcpxBackend) Tools(ctx context.Context, _, server string) (serve.Listing, error) {
+	s, err := b.h.mcpxReady(ctx, server)
+	if err != nil {
+		return serve.Listing{}, err
+	}
+	tl := b.h.mcpxToolList(s)
+	l := serve.Listing{Tools: append(slices.Clone(tl.wire), tl.offWire...), Off: map[string]bool{}}
+	for _, n := range tl.off {
+		l.Off[n] = true
+	}
+	return l, nil
+}
+
+// Call runs the tool on the server's manager. A content block that is not
+// a JSON object is dropped (nothing a client can read); a null structured
+// result is none.
+func (b mcpxBackend) Call(ctx context.Context, _, server, tool string, args map[string]any) (serve.Raw, error) {
+	s, err := b.h.mcpxReady(ctx, server)
+	if err != nil {
+		return serve.Raw{}, err
+	}
+	res, err := b.h.mcpxOwner(s.ID).mgrFor(s.ID).CallToolRaw(ctx, s.ID, tool, args)
+	if err != nil {
+		return serve.Raw{}, mcpxCallErr(ctx, s, err)
+	}
+	out := serve.Raw{IsError: res.IsError}
+	if len(res.StructuredContent) > 0 && string(res.StructuredContent) != "null" {
+		out.Structured = res.StructuredContent
+	}
+	for _, c := range res.Content {
+		if raw := bytes.TrimSpace(c.Raw); len(raw) > 0 && raw[0] == '{' {
+			out.Content = append(out.Content, c.Raw)
+		}
+	}
+	return out, nil
 }
 
 // mcpxSpecs are the servers the caller may use, in id order: its servers
@@ -238,9 +256,9 @@ func (h *Harness) mcpxServer(s mcpserver.Server) protocol.Server {
 	case o.isStarting(s.ID):
 		st.State = protocol.StateStarting
 	case missing:
-		st.State, st.Error = protocol.StateMissing, mcpxRedact(s, lastErr)
+		st.State, st.Error = protocol.StateMissing, mcpserver.Redact(s, lastErr)
 	case lastErr != "":
-		st.State, st.Error = protocol.StateFailed, mcpxRedact(s, lastErr)
+		st.State, st.Error = protocol.StateFailed, mcpserver.Redact(s, lastErr)
 	default:
 		st.State = protocol.StateStopped
 	}
@@ -249,12 +267,14 @@ func (h *Harness) mcpxServer(s mcpserver.Server) protocol.Server {
 
 // mcpxTools is a server's tools for the caller: the ones on (wire form and
 // IR, in name order), the names switched off, and the tools hash of the
-// ones on.
+// ones on; offWire is the wire form of the ones off (serve refuses a call
+// to one as tool_off, not unknown_tool).
 type mcpxTools struct {
-	wire []protocol.Tool
-	docs []*schema.Doc
-	off  []string
-	hash string
+	wire    []protocol.Tool
+	docs    []*schema.Doc
+	off     []string
+	offWire []protocol.Tool
+	hash    string
 }
 
 func (h *Harness) mcpxToolList(s mcpserver.Server) mcpxTools {
@@ -269,6 +289,9 @@ func (h *Harness) mcpxToolList(s mcpserver.Server) mcpxTools {
 	for _, t := range all {
 		if on, _, _ := s.ToolState(t.Name); !on {
 			tl.off = append(tl.off, t.Name)
+			if pt, _, err := mcpxWireTool(t); err == nil {
+				tl.offWire = append(tl.offWire, pt)
+			}
 			continue
 		}
 		pt, d, err := mcpxWireTool(t)
@@ -339,7 +362,7 @@ func (h *Harness) mcpxReady(ctx context.Context, id string) (mcpserver.Server, e
 		select {
 		case err := <-done:
 			if err != nil {
-				return s, mcpxErr(protocol.CodeUnavailable, fmt.Sprintf("%s did not start: %s", id, mcpxRedact(s, oneLine(err.Error(), 400))), nil)
+				return s, mcpxErr(protocol.CodeUnavailable, fmt.Sprintf("%s did not start: %s", id, mcpserver.Redact(s, oneLine(err.Error(), 400))), nil)
 			}
 		case <-ctx.Done():
 			return s, mcpxErr(protocol.CodeTimeout, id+" is still starting", nil)
@@ -423,215 +446,41 @@ func (h *Harness) mcpxLink(lang string) ([]*gencache.Binding, error) {
 	return bs, mcpxRelinked(lib, lang)
 }
 
-// mcpxBinding is mcp.bindings's result: the module, linked into the lib dir.
-func (h *Harness) mcpxBinding(s mcpserver.Server, lang string) (protocol.BindingsResult, error) {
-	bs, err := h.mcpxLink(lang)
+// mcpxBindingPath is where this harness's bash reads b: its module,
+// linked into the lib dir with every other running server's (mcpxLink).
+func (h *Harness) mcpxBindingPath(b *gencache.Binding) (string, error) {
+	bs, err := h.mcpxLink(b.Lang)
 	if err != nil {
-		return protocol.BindingsResult{}, err
+		return "", err
 	}
-	for _, b := range bs {
-		if b.Server != s.ID {
+	for _, l := range bs {
+		if l.Server != b.Server {
 			continue
 		}
 		dir := filepath.Join(h.mcpxLibDir(), "python", "dun_mcp", "servers")
-		if lang == protocol.LangTS {
+		if b.Lang == protocol.LangTS {
 			dir = filepath.Join(h.mcpxLibDir(), "node", "@iodesystems", "dun-mcp", "servers")
 		}
-		return protocol.BindingsResult{Server: s.ID, Lang: lang, ToolsHash: b.ToolsHash,
-			Path: filepath.Join(dir, filepath.Base(b.Path)), Import: b.Import, Generator: b.Generator}, nil
+		return filepath.Join(dir, filepath.Base(l.Path)), nil
 	}
-	return protocol.BindingsResult{}, mcpxErr(protocol.CodeUnavailable, s.ID+" is not running", nil)
+	return "", mcpxErr(protocol.CodeUnavailable, b.Server+" is not running", nil)
 }
 
-// mcpxCall is mcp.call.
-func (h *Harness) mcpxCall(ctx context.Context, p protocol.CallParams) (any, error) {
-	if p.OutDir != "" && !filepath.IsAbs(p.OutDir) {
-		return nil, mcpxErr(protocol.CodeBadRequest, "out_dir must be absolute: "+p.OutDir, nil)
-	}
-	s, err := h.mcpxReady(ctx, p.Server)
-	if err != nil {
-		return nil, err
-	}
-	tl := h.mcpxToolList(s)
-	var doc *schema.Doc
-	for _, d := range tl.docs {
-		if d.Name == p.Tool {
-			doc = d
-		}
-	}
-	if doc == nil {
-		if slices.Contains(tl.off, p.Tool) {
-			return nil, mcpxErr(protocol.CodeToolOff, fmt.Sprintf("%s.%s is switched off for this session (/mcp tools %s)", s.ID, p.Tool, s.ID),
-				protocol.NotFoundData{Server: s.ID, Tool: p.Tool})
-		}
-		known := make([]string, len(tl.docs))
-		for i, d := range tl.docs {
-			known[i] = d.Name
-		}
-		return nil, mcpxErr(protocol.CodeUnknownTool, fmt.Sprintf("%s has no tool %q", s.ID, p.Tool),
-			protocol.NotFoundData{Server: s.ID, Tool: p.Tool, Known: known})
-	}
-	args := map[string]any{}
-	if len(p.Args) > 0 && string(p.Args) != "null" {
-		if err := json.Unmarshal(p.Args, &args); err != nil {
-			return nil, mcpxErr(protocol.CodeInvalidArgs, "args is not a JSON object",
-				protocol.ArgsData{Errors: []protocol.ArgError{{Path: "", Message: "not a JSON object"}}})
-		}
-	}
-	// Stale: the binding was made from another version of the tool. The
-	// call runs when the args fit the current schema.
-	stale := p.Hash != "" && p.Hash != doc.Hash
-	if stale {
-		if errs := doc.Input.Validate(args); len(errs) > 0 {
-			return nil, mcpxErr(protocol.CodeStale, fmt.Sprintf("%s.%s changed since this binding was made, and the args do not fit it: %s; regenerate",
-				s.ID, p.Tool, errs[0].Error()), protocol.ArgsData{Hash: doc.Hash, Errors: mcpxArgErrors(errs)})
-		}
-	}
-	mgr := h.mcpxOwner(s.ID).mgrFor(s.ID)
-	res, err := mgr.CallToolRaw(ctx, s.ID, p.Tool, args)
-	if err != nil {
-		return nil, mcpxCallErr(ctx, s, err)
-	}
-	out := protocol.CallResult{IsError: res.IsError, Stale: stale, Hash: doc.Hash}
-	if len(res.StructuredContent) > 0 && string(res.StructuredContent) != "null" {
-		out.Structured = res.StructuredContent
-	}
-	for _, b := range res.Content {
-		var pb protocol.Block
-		if err := json.Unmarshal(b.Raw, &pb); err != nil {
-			continue // not an object: nothing a client can read
-		}
-		out.Content = append(out.Content, pb)
-	}
-	if out.Content == nil {
-		out.Content = []protocol.Block{}
-	}
-	dir := p.OutDir
-	if dir == "" {
-		dir = h.mcpxOutDir()
-	}
-	if dir == "" {
-		return out, nil
-	}
-	return mcpxSpill(out, p.Tool, dir, p.InlineMax)
-}
-
-// mcpxSpill writes the result's binary blocks, and text over inlineMax,
-// into dir (render's rules: <tool>-<n>.<ext>, never overwriting), each
-// block keeping its type and mime and gaining its path.
-func mcpxSpill(res protocol.CallResult, tool, dir string, inlineMax int) (protocol.CallResult, error) {
-	if inlineMax <= 0 {
-		inlineMax = protocol.DefaultInlineMax
-	}
-	o, err := render.Render(res, render.Options{Tool: tool, OutDir: dir, Threshold: inlineMax, JSON: true})
-	if err != nil {
-		return res, mcpxErr(protocol.CodeInternal, "writing the result's files: "+err.Error(), nil)
-	}
-	var spilled protocol.CallResult
-	if err := json.Unmarshal([]byte(o.Stdout), &spilled); err != nil {
-		return res, err
-	}
-	return spilled, nil
-}
-
-func mcpxArgErrors(errs []schema.Error) []protocol.ArgError {
-	out := make([]protocol.ArgError, len(errs))
-	for i, e := range errs {
-		out[i] = protocol.ArgError{Path: jsonPointer(e.Path), Message: e.Msg}
-	}
-	return out
-}
-
-// jsonPointer is a validation path ($, $.a, $.a[0], $["a b"]) as a JSON
-// Pointer into args ("", /a, /a/0, /a b), as the spec's errors[].path is.
-func jsonPointer(p string) string {
-	p = strings.TrimPrefix(p, "$")
-	var b strings.Builder
-	for p != "" {
-		var seg string
-		switch {
-		case p[0] == '.':
-			p = p[1:]
-			i := strings.IndexAny(p, ".[")
-			if i < 0 {
-				i = len(p)
-			}
-			seg, p = p[:i], p[i:]
-		case strings.HasPrefix(p, "[\""):
-			q, err := strconv.QuotedPrefix(p[1:])
-			if err != nil {
-				return b.String() + "/" + p
-			}
-			seg, _ = strconv.Unquote(q)
-			p = strings.TrimPrefix(p[1+len(q):], "]")
-		case p[0] == '[':
-			i := strings.IndexByte(p, ']')
-			if i < 0 {
-				return b.String() + "/" + p
-			}
-			seg, p = p[1:i], p[i+1:]
-		default:
-			return b.String() + "/" + p
-		}
-		b.WriteString("/" + strings.ReplaceAll(strings.ReplaceAll(seg, "~", "~0"), "/", "~1"))
-	}
-	return b.String()
-}
-
-// rpcCode finds a JSON-RPC error's code in agentkit's error text
-// ("<message> (code -32602)"): agentkit does not export the type.
-var rpcCode = regexp.MustCompile(`\(code (-?\d+)\)`)
-
-// mcpxCallErr is the reply for a call agentkit failed.
+// mcpxCallErr is the error for a call agentkit failed: past the deadline,
+// timeout; else the error with s's secrets taken out, which serve maps to
+// a code (a JSON-RPC -32602 invalid_args, another upstream, the rest
+// unavailable).
 func mcpxCallErr(ctx context.Context, s mcpserver.Server, err error) error {
-	msg := mcpxRedact(s, oneLine(err.Error(), 2000))
-	switch {
-	case ctx.Err() != nil:
+	if ctx.Err() != nil {
 		return mcpxErr(protocol.CodeTimeout, s.ID+": the call's deadline passed", nil)
-	case strings.Contains(err.Error(), "not connected"):
-		return mcpxErr(protocol.CodeUnavailable, msg, nil)
 	}
-	if m := rpcCode.FindStringSubmatch(err.Error()); m != nil {
-		if m[1] == "-32602" {
-			return mcpxErr(protocol.CodeInvalidArgs, msg, protocol.ArgsData{Errors: []protocol.ArgError{{Path: "", Message: msg}}})
-		}
-		return mcpxErr(protocol.CodeUpstream, msg, nil)
-	}
-	return mcpxErr(protocol.CodeUnavailable, msg, nil)
-}
-
-var urlQuery = regexp.MustCompile(`(https?://[^\s?#"']+)[?#][^\s"']*`)
-
-// mcpxRedact is msg with s's secrets taken out: header values, env
-// values, the bearer, the token command, and any URL's query.
-func mcpxRedact(s mcpserver.Server, msg string) string {
-	var secrets []string
-	for _, v := range s.Headers {
-		secrets = append(secrets, v, strings.TrimPrefix(v, "Bearer "))
-	}
-	for _, kv := range s.Env {
-		if _, v, ok := strings.Cut(kv, "="); ok {
-			secrets = append(secrets, v)
-		}
-	}
-	secrets = append(secrets, s.Bearer, os.ExpandEnv(s.Bearer), s.TokenCmd)
-	if s.OAuth != nil {
-		secrets = append(secrets, s.OAuth.ClientSecret)
-	}
-	// Longest first, so a value inside another is not left half shown.
-	sort.Slice(secrets, func(i, j int) bool { return len(secrets[i]) > len(secrets[j]) })
-	for _, v := range secrets {
-		if len(v) >= 4 {
-			msg = strings.ReplaceAll(msg, v, "[redacted]")
-		}
-	}
-	return urlQuery.ReplaceAllString(msg, "$1?[redacted]")
+	return mcpserver.RedactError(s, err)
 }
 
 // mcpxRedactAll is msg with every server's secrets taken out.
 func mcpxRedactAll(h *Harness, msg string) string {
 	for _, s := range h.mcpxSpecs() {
-		msg = mcpxRedact(s, msg)
+		msg = mcpserver.Redact(s, msg)
 	}
 	return msg
 }

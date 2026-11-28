@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -21,6 +20,7 @@ import (
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/mcpx/argv"
+	mcpxcli "github.com/iodesystems/dun/internal/mcpx/cli"
 	"github.com/iodesystems/dun/internal/mcpx/gen/python"
 	"github.com/iodesystems/dun/internal/mcpx/gen/ts"
 	"github.com/iodesystems/dun/internal/mcpx/gencache"
@@ -320,16 +320,12 @@ func (c *mcpCLI) list(ctx context.Context, id string, asJSON, full bool) error {
 		}
 		return nil
 	}
-	tw := tabwriter.NewWriter(c.stdout, 0, 2, 2, ' ', 0)
-	fmt.Fprintln(tw, "SERVER\tSTATE\tTOOLS\tAUTH")
+	// One line a server, as dunctl mcp and a lean session's prompt print it.
+	fmt.Fprintln(c.stdout, "MCP servers (dun mcp tools <server> lists a server's tools; dun mcp status for state and auth):")
 	for _, s := range r.Servers {
-		tools := "-"
-		if s.State == protocol.StateRunning {
-			tools = fmt.Sprint(s.Tools)
-		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", s.ID, s.State, tools, s.Auth.State)
+		fmt.Fprintln(c.stdout, mcpxcli.ServerLine(s))
 	}
-	return tw.Flush()
+	return nil
 }
 
 // toolDocs is mcp.tools's result and its docs.
@@ -624,10 +620,7 @@ func (c *mcpCLI) knownServer(id string) bool {
 // --session=<id>, whose socket takes this environment's token.
 //
 // The session's half is mcp.scope (docs/mcpx-protocol.md), handled by
-// harness.MCPScope.
-// TODO(mcpx track A): register protocol.MethodScope on the lean session
-// socket (internal/harness/leanctl.go, beside the other mcp.* handlers):
-// h.MCPScope(ctx, caller.Role == ctl.RoleChild, params).
+// harness.MCPScope (registered in internal/harness/leanmcp.go).
 func (c *mcpCLI) sessionEdit(ctx context.Context, e mcpEdit) error {
 	env := ctlpkg.FromEnv(e.Session, c.getenv)
 	if env.Sock == "" {

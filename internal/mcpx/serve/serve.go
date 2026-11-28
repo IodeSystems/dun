@@ -69,11 +69,14 @@ type Method struct {
 
 // Server answers the methods from B; Cache makes bindings (nil: mcp.bindings
 // is refused). BindingPath, when set, turns a cache path into the one the
-// caller reads (a session's lib dir); nil keeps it.
+// caller reads (a session's lib dir); nil keeps it. OutDir is where a call
+// that names no out_dir writes its files (a session's <isoTmp>/mcp-out);
+// "" keeps them inline.
 type Server struct {
 	B           Backend
 	Cache       *gencache.Cache
 	BindingPath func(b *gencache.Binding) (string, error)
+	OutDir      string
 }
 
 // Methods is every method by name.
@@ -222,6 +225,10 @@ func (s *Server) bindings(ctx context.Context, params json.RawMessage) (any, err
 	path := b.Path
 	if s.BindingPath != nil {
 		if path, err = s.BindingPath(b); err != nil {
+			var pe *protocol.Error
+			if errors.As(err, &pe) {
+				return nil, pe
+			}
 			return nil, Errorf(protocol.CodeInternal, nil, "bindings: %v", err)
 		}
 	}
@@ -290,6 +297,9 @@ func (s *Server) call(ctx context.Context, params json.RawMessage) (any, error) 
 			return nil, Errorf(protocol.CodeUpstream, nil, "%s.%s: a content block is not an object: %v", p.Server, p.Tool, err)
 		}
 		res.Content = append(res.Content, b)
+	}
+	if p.OutDir == "" {
+		p.OutDir = s.OutDir
 	}
 	if p.OutDir != "" {
 		if res, err = render.Spill(res, p.OutDir, p.Tool, p.InlineMax); err != nil {

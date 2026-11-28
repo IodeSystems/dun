@@ -345,20 +345,63 @@ func TestLeanMCP_NeedsLoginAndOff(t *testing.T) {
 	}
 }
 
-// A secret in an error is redacted.
-func TestLeanMCP_Redact(t *testing.T) {
-	s := mcpserver.Server{ID: "x", Headers: map[string]string{"Authorization": "Bearer tok-123456"}, Env: []string{"K=envsecret"}}
-	got := mcpxRedact(s, "HTTP 401 from https://h/mcp?api_key=zzz: Bearer tok-123456 envsecret")
-	if strings.Contains(got, "zzz") || strings.Contains(got, "tok-123456") || strings.Contains(got, "envsecret") {
-		t.Errorf("redact: %s", got)
+// A start error that echoes the server's arguments keeps none of their
+// secrets: in mcp.servers's error and in a start's failure.
+func TestLeanMCP_RedactStartError(t *testing.T) {
+	h, _ := mcpxHarness(t, func(c *Config) {
+		c.Servers = append(c.Servers, mcpserver.Server{ID: "broke", Command: "sh",
+			Args: []string{"-c", `echo "bad flags: $*" >&2; exit 1`, "sh", "--token", "argsecret-1234", "--api-key=argsecret-5678"}})
+	})
+	h.srvMu.Lock()
+	for i := range h.specs {
+		if h.specs[i].ID == "broke" {
+			h.specs[i].Autostart = true // on, started by the first mcp.tools
+		}
+	}
+	h.srvMu.Unlock()
+	e := mcpxCtl(t, h, h.lean.token, protocol.MethodTools, protocol.ToolsParams{Server: "broke"}, nil)
+	if e == nil || strings.Contains(e.Message, "argsecret") || !strings.Contains(e.Message, "--token [redacted]") {
+		t.Errorf("start: %+v", e)
+	}
+	var sr protocol.ServersResult
+	if e := mcpxCtl(t, h, h.lean.token, protocol.MethodServers, nil, &sr); e != nil {
+		t.Fatal(e)
+	}
+	raw, _ := json.Marshal(sr)
+	if strings.Contains(string(raw), "argsecret") || !strings.Contains(string(raw), `"failed"`) {
+		t.Errorf("servers: %s", raw)
 	}
 }
 
-func TestJSONPointer(t *testing.T) {
-	for in, want := range map[string]string{"$": "", "$.x": "/x", "$.a[0].b": "/a/0/b", `$["a/b"]`: "/a~1b", `$.r["x y"][2]`: "/r/x y/2"} {
-		if got := jsonPointer(in); got != want {
-			t.Errorf("%s: %q, want %q", in, got, want)
-		}
+// mcp.scope on the session socket: the session's own switch, which mcp.*
+// then honors and the model is told of; a sub-agent's token is refused.
+func TestLeanMCP_Scope(t *testing.T) {
+	h, _ := mcpxHarness(t)
+	tok := h.lean.token
+	if e := mcpxCtl(t, h, tok, protocol.MethodTools, protocol.ToolsParams{Server: "fake"}, nil); e != nil {
+		t.Fatal(e)
+	}
+	var res protocol.ScopeResult
+	if e := mcpxCtl(t, h, tok, protocol.MethodScope, protocol.ScopeParams{Op: protocol.ScopeDisable, Server: "fake"}, &res); e != nil || res.Message != "fake: session off" {
+		t.Fatalf("scope: %+v %+v", res, e)
+	}
+	if e := mcpxCtl(t, h, tok, protocol.MethodTools, protocol.ToolsParams{Server: "fake"}, nil); e == nil || e.Code != protocol.CodeToolOff {
+		t.Errorf("tools after disable: %+v", e)
+	}
+	leanWait(t, "the change notice", func() bool { return strings.Contains(queuedText(h), "MCP servers changed:") })
+	if e := mcpxCtl(t, h, tok, protocol.MethodScope, protocol.ScopeParams{Op: "bogus", Server: "fake"}, nil); e == nil || e.Code != protocol.CodeBadRequest {
+		t.Errorf("bad op: %+v", e)
+	}
+	ctlCall(t, h, tok, "plan.add", map[string]any{"title": "child work", "effort": "low", "done_when": "ok"})
+	if _, msg := ctlCall(t, h, tok, "agent.run", map[string]any{"step": "1"}); msg != "" {
+		t.Fatal(msg)
+	}
+	sa := h.agentByID(1)
+	sa.mu.Lock()
+	child := sa.h
+	sa.mu.Unlock()
+	if e := mcpxCtl(t, h, child.lean.token, protocol.MethodScope, protocol.ScopeParams{Op: protocol.ScopeEnable, Server: "fake"}, nil); e == nil || e.Code != protocol.CodeNotAllowed {
+		t.Errorf("child: %+v", e)
 	}
 }
 

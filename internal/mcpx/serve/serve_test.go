@@ -12,6 +12,7 @@ func TestPointer(t *testing.T) {
 	for in, want := range map[string]string{
 		"$": "", "$.a": "/a", "$.a.b": "/a/b", "$[0]": "/0", "$.a[2].b": "/a/2/b",
 		`$["a b"]`: "/a b", `$["x/y"]`: "/x~1y", `$["q\"r"].s`: `/q"r/s`,
+		`$.r["x y"][2]`: "/r/x y/2",
 	} {
 		if got := Pointer(in); got != want {
 			t.Errorf("%s: %q, want %q", in, got, want)

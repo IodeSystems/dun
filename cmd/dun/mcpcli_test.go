@@ -106,7 +106,7 @@ func TestMCPCLI_DundSocket(t *testing.T) {
 	env := map[string]string{"DUN_HOME": home, "DUN_MCP_SOCK": sock}
 	cwd := t.TempDir()
 
-	if r := runCLI(t, env, cwd, "list"); r.code != 0 || !strings.Contains(r.stdout, "fake") || !strings.Contains(r.stdout, "stopped") {
+	if r := runCLI(t, env, cwd, "list"); r.code != 0 || !strings.Contains(r.stdout, "\n- fake (starts on first use)\n") {
 		t.Fatalf("list: %+v", r)
 	}
 	if r := runCLI(t, env, cwd, "tools", "fake"); r.code != 0 || !strings.Contains(r.stdout, "dun mcp call fake <tool>") || !strings.Contains(r.stdout, "echo") {
