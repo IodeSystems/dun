@@ -1,0 +1,78 @@
+# 7 tools, 0 with a fallback, 0 fallback nodes
+
+tool "archive_message"
+  description "MUTATING. Archive a message: UID MOVE it out of the mailbox into '[Gmail]/All Mail' (removes it from INBOX without deleting). Get the uid from search_messages; mailbox must match the one searched (UIDs are per-mailbox, and change after a move)."
+input:
+  root: object
+    prop "mailbox": string
+        description "Mailbox the UID currently lives in. Defaults to INBOX."
+    prop "uid" required: number
+        description "The message UID to archive."
+
+tool "list_mailboxes"
+  description "List every mailbox (Gmail label) on the account, with its IMAP attributes. Use this to discover mailbox names to pass to search_messages (e.g. 'INBOX', '[Gmail]/Sent Mail')."
+input:
+  root: object
+
+tool "mark_read"
+  description "MUTATING. Set or clear the \\Seen flag on a message via UID STORE (no expunge). read=true marks it read, read=false marks it unread. Get the uid from search_messages; mailbox must match the one searched."
+input:
+  root: object
+    prop "mailbox": string
+        description "Mailbox the UID belongs to. Defaults to INBOX."
+    prop "read" required: boolean
+        description "true to mark read (add \\Seen), false to mark unread (remove \\Seen)."
+    prop "uid" required: number
+        description "The message UID to flag."
+
+tool "read_message"
+  description "Fetch one message by UID and return its envelope plus decoded plain-text body. Uses BODY.PEEK so reading does NOT mark the message as read. Get the uid from search_messages."
+input:
+  root: object
+    prop "mailbox": string
+        description "Mailbox the UID belongs to. Defaults to INBOX. Must match the mailbox used in search_messages — UIDs are per-mailbox."
+    prop "uid" required: number
+        description "The message UID returned by search_messages."
+
+tool "search_messages"
+  description "Search a mailbox read-only and return envelope summaries (uid, date, from, to, subject, unread) of the most recent matches, newest first. All filters AND together; omit them to list the latest messages. Use the returned uid with read_message to fetch a body."
+input:
+  root: object
+    prop "from": string
+        description "Substring match against the From header."
+    prop "limit": number
+        description "Max messages to return (default 25)."
+    prop "mailbox": string
+        description "Mailbox to search. Defaults to INBOX."
+    prop "since_days": number
+        description "Only messages received within the last N days."
+    prop "subject": string
+        description "Substring match against the Subject header."
+    prop "text": string
+        description "Full-text search across the message."
+    prop "unseen": boolean
+        description "If true, only messages not yet marked read."
+
+tool "send_reply"
+  description "MUTATING. Send a plain-text email via SMTP (smtp.gmail.com:587, STARTTLS) from the configured account. Set in_reply_to to the Message-Id of the message being replied to so it threads (In-Reply-To + References). cc is optional. This actually sends mail."
+input:
+  root: object
+    prop "body" required: string
+        description "Plain-text message body."
+    prop "cc": string
+        description "Optional comma-separated cc address list."
+    prop "in_reply_to": string
+        description "Optional Message-Id of the message being replied to (with or without angle brackets); threads the reply."
+    prop "subject": string
+        description "Subject line."
+    prop "to" required: string
+        description "Comma-separated recipient address list."
+
+tool "trash_message"
+  description "MUTATING. Move a message to Trash: UID MOVE it from the mailbox into '[Gmail]/Trash'. Get the uid from search_messages; mailbox must match the one searched (UIDs are per-mailbox)."
+input:
+  root: object
+    prop "mailbox": string
+        description "Mailbox the UID currently lives in. Defaults to INBOX."
+    prop "uid" required: number
+        description "The message UID to trash."

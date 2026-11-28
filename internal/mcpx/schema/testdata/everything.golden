@@ -1,0 +1,129 @@
+# 13 tools, 0 with a fallback, 0 fallback nodes
+
+tool "echo"
+  title "Echo Tool"
+  description "Echoes back the input string"
+input:
+  root: object closed
+    prop "message" required: string
+        description "Message to echo"
+
+tool "get-annotated-message"
+  title "Get Annotated Message Tool"
+  description "Demonstrates how annotations can be used to provide metadata about content."
+input:
+  root: object closed
+    prop "includeImage": boolean
+        description "Whether to include an example image"
+        default false
+    prop "messageType" required: literal "error" | "success" | "debug"
+        description "Type of message to demonstrate different annotation patterns"
+
+tool "get-env"
+  title "Print Environment Tool"
+  description "Returns all environment variables, helpful for debugging MCP server configuration"
+input:
+  root: object
+
+tool "get-resource-links"
+  title "Get Resource Links Tool"
+  description "Returns up to ten resource links that reference different types of resources"
+input:
+  root: object closed
+    prop "count": number min=1 max=10
+        description "Number of resource links to return (1-10)"
+        default 3
+
+tool "get-resource-reference"
+  title "Get Resource Reference Tool"
+  description "Returns a resource reference that can be used by MCP clients"
+input:
+  root: object closed
+    prop "resourceId": number
+        description "ID of the text resource to fetch"
+        default 1
+    prop "resourceType": literal "Text" | "Blob"
+        default "Text"
+
+tool "get-structured-content"
+  title "Get Structured Content Tool"
+  description "Returns structured content along with an output schema for client data validation"
+input:
+  root: object closed
+    prop "location" required: literal "New York" | "Chicago" | "Los Angeles"
+        description "Choose city"
+output:
+  root: object closed
+    prop "conditions" required: string
+        description "Weather conditions description"
+    prop "humidity" required: number
+        description "Humidity percentage"
+    prop "temperature" required: number
+        description "Temperature in celsius"
+
+tool "get-sum"
+  title "Get Sum Tool"
+  description "Returns the sum of two numbers"
+input:
+  root: object closed
+    prop "a" required: number
+        description "First number"
+    prop "b" required: number
+        description "Second number"
+
+tool "get-tiny-image"
+  title "Get Tiny Image Tool"
+  description "Returns a tiny MCP logo image."
+input:
+  root: object
+
+tool "gzip-file-as-resource"
+  title "GZip File as Resource Tool"
+  description "Compresses a single file using gzip compression. Depending upon the selected output type, returns either the compressed data as a gzipped resource or a resource link, allowing it to be downloaded in a subsequent request during the current session."
+input:
+  root: object closed
+    prop "data": string
+        description "URL or data URI of the file content to compress"
+        format "uri"
+        default "https://raw.githubusercontent.com/modelcontextprotocol/servers/refs/heads/main/README.md"
+    prop "name": string
+        description "Name of the output file"
+        default "README.md.gz"
+    prop "outputType": literal "resourceLink" | "resource"
+        description "How the resulting gzipped file should be returned. 'resourceLink' returns a link to a resource that can be read later, 'resource' returns a full resource object."
+        default "resourceLink"
+
+tool "toggle-simulated-logging"
+  title "Toggle Simulated Logging"
+  description "Toggles simulated, random-leveled logging on or off."
+input:
+  root: object
+
+tool "toggle-subscriber-updates"
+  title "Toggle Subscriber Updates"
+  description "Toggles simulated resource subscription updates on or off."
+input:
+  root: object
+
+tool "trigger-long-running-operation"
+  title "Trigger Long Running Operation Tool"
+  description "Demonstrates a long running operation with progress updates."
+input:
+  root: object closed
+    prop "duration": number
+        description "Duration of the operation in seconds"
+        default 10
+    prop "steps": number
+        description "Number of steps in the operation"
+        default 5
+
+tool "simulate-research-query"
+  title "Simulate Research Query"
+  description "Simulates a deep research operation that gathers, analyzes, and synthesizes information. Demonstrates MCP task-based operations with progress through multiple stages. If 'ambiguous' is true and client supports elicitation, sends an elicitation request for clarification."
+input:
+  root: object closed
+    prop "ambiguous": boolean
+        description "Simulate an ambiguous query that requires clarification (triggers input_required status)"
+        default false
+    prop "topic" required: string
+        description "The research topic to investigate"

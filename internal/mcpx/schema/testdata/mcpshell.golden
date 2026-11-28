@@ -1,0 +1,22 @@
+# 1 tools, 0 with a fallback, 0 fallback nodes
+
+tool "eval"
+  description "Execute mcpshell code (JS subset with pipes). IMPORTANT: LLMs are bad at double-escaping. Never embed complex strings (paths, regex, user data) as literals in code. Instead pass them via vars (a JSON object string, or an object). vars are bound as names for that call only. For inline strings with backslashes use r\"...\" or r`...` (raw strings). Top-level let/const/function/class persist across calls (no export needed). help() lists commands.\nToolkits (Ns.help() describes one): Cp, Db, Geo, Graph, Num, Route, Solver"
+input:
+  root: object
+    prop "clear": boolean
+        description "Reset the session before code (code is optional then): unload toolkits, drop globals and kept results."
+    prop "code": string
+        description "mcpshell source code; top-level let/const/function persist to later calls"
+    prop "limits": object
+        description "Limits for this eval only; a limit-hit error names the value to use. timeout in ms."
+      prop "callDepth": integer
+      prop "memory": string
+          description "a size such as \"64MB\" or \"2GB\", or a plain byte count such as \"1048576\""
+      prop "outputBytes": integer
+      prop "steps": integer
+      prop "timeout": integer
+    prop "profile": boolean
+        description "Add per-line step costs to the result."
+    prop "vars": string
+        description "JSON object encoded as a string, e.g. {\"path\":\"a.txt\"}. RECOMMENDED for file paths, regex patterns, and user data. Bound as constants before execution — avoids double-escaping errors."
