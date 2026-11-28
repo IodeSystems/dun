@@ -1,0 +1,34 @@
+// generated — do not edit · tools-hash sha256:test · generator v0-test
+// server gmcpail
+import { callTool, McpError } from "@iodesystems/dun-mcp/runtime";
+export { McpError };
+const SERVER = "gmcpail";
+const TOOLS_HASH = "sha256:test";
+
+export async function archive_message(args) {
+  return callTool(SERVER, "archive_message", args, TOOLS_HASH);
+}
+
+export async function list_mailboxes(args = {}) {
+  return callTool(SERVER, "list_mailboxes", args, TOOLS_HASH);
+}
+
+export async function mark_read(args) {
+  return callTool(SERVER, "mark_read", args, TOOLS_HASH);
+}
+
+export async function read_message(args) {
+  return callTool(SERVER, "read_message", args, TOOLS_HASH);
+}
+
+export async function search_messages(args = {}) {
+  return callTool(SERVER, "search_messages", args, TOOLS_HASH);
+}
+
+export async function send_reply(args) {
+  return callTool(SERVER, "send_reply", args, TOOLS_HASH);
+}
+
+export async function trash_message(args) {
+  return callTool(SERVER, "trash_message", args, TOOLS_HASH);
+}

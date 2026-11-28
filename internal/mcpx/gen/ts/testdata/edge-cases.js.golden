@@ -1,0 +1,66 @@
+// generated — do not edit · tools-hash sha256:test · generator v0-test
+// server edge-cases
+import { callTool, McpError } from "@iodesystems/dun-mcp/runtime";
+export { McpError };
+const SERVER = "edge-cases";
+const TOOLS_HASH = "sha256:test";
+
+export async function additional_props(args = {}) {
+  return callTool(SERVER, "additional_props", args, TOOLS_HASH);
+}
+
+export async function all_of(args = {}) {
+  return callTool(SERVER, "all_of", args, TOOLS_HASH);
+}
+
+export async function annotations(args = {}) {
+  return callTool(SERVER, "annotations", args, TOOLS_HASH);
+}
+
+export async function deep_nesting(args = {}) {
+  return callTool(SERVER, "deep_nesting", args, TOOLS_HASH);
+}
+
+export async function draft4(args = {}) {
+  return callTool(SERVER, "draft4", args, TOOLS_HASH);
+}
+
+export async function fallbacks(args = {}) {
+  return callTool(SERVER, "fallbacks", args, TOOLS_HASH);
+}
+
+export async function injection(args = {}) {
+  return callTool(SERVER, "injection", args, TOOLS_HASH);
+}
+
+export async function keyword_names(args) {
+  return callTool(SERVER, "keyword-names", args, TOOLS_HASH);
+}
+
+export async function mixed_enum(args = {}) {
+  return callTool(SERVER, "mixed_enum", args, TOOLS_HASH);
+}
+
+export async function nested_arrays(args = {}) {
+  return callTool(SERVER, "nested_arrays", args, TOOLS_HASH);
+}
+
+export async function no_input_schema(args = {}) {
+  return callTool(SERVER, "no_input_schema", args, TOOLS_HASH);
+}
+
+export async function nullable(args = {}) {
+  return callTool(SERVER, "nullable", args, TOOLS_HASH);
+}
+
+export async function oneof_objects(args) {
+  return callTool(SERVER, "oneof_objects", args, TOOLS_HASH);
+}
+
+export async function ref_cycle(args) {
+  return callTool(SERVER, "ref_cycle", args, TOOLS_HASH);
+}
+
+export async function with_output(args = {}) {
+  return callTool(SERVER, "with_output", args, TOOLS_HASH);
+}
