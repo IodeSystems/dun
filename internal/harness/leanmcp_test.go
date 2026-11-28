@@ -82,6 +82,7 @@ func serveMcpxFake() {
 		text := func(s string) []map[string]any { return []map[string]any{{"type": "text", "text": s}} }
 		switch msg.Method {
 		case "initialize":
+			fakeLogf("initialize %d", os.Getpid())
 			result = map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{"tools": map[string]any{"listChanged": true}},
 				"serverInfo": map[string]any{"name": "fake-mcpx", "version": "1"}, "instructions": "Fake tools for mcpx tests. More text here."}
 		case "tools/list":
@@ -434,7 +435,7 @@ func TestLeanMCP_ChildToken(t *testing.T) {
 // tools/list_changed: the server is listed again (restarted), and the
 // model is told in the prompt's one-line form.
 func TestLeanMCP_ListChanged(t *testing.T) {
-	h, _ := mcpxHarness(t)
+	h, logPath := mcpxHarness(t)
 	tok := h.lean.token
 	if !strings.Contains(h.Session.System, "\n- fake (5 tools): Fake tools for mcpx tests\n") &&
 		!strings.HasSuffix(h.Session.System, "\n- fake (5 tools): Fake tools for mcpx tests") {
@@ -453,6 +454,20 @@ func TestLeanMCP_ListChanged(t *testing.T) {
 	}
 	if h.Session.System != sys {
 		t.Error("the prompt changed mid-session")
+	}
+	// Listed again on the live connection: one process, its state kept.
+	starts := 0
+	for _, l := range fakeLog(logPath) {
+		if strings.HasPrefix(l, "initialize ") {
+			starts++
+		}
+	}
+	if starts != 1 {
+		t.Errorf("the server started %d times:\n%s", starts, strings.Join(fakeLog(logPath), "\n"))
+	}
+	var cr protocol.CallResult
+	if e := mcpxCtl(t, h, tok, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "added"}, &cr); e != nil || cr.Content[0].Text != "added ran" {
+		t.Errorf("the new tool: %+v %+v", cr, e)
 	}
 	if strings.Contains(queuedText(h), "added") {
 		t.Errorf("a notice names a tool:\n%s", queuedText(h))

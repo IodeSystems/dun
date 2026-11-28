@@ -557,7 +557,9 @@ func (g *Gateway) listen() (string, error) {
 }
 
 // notify fans an upstream's notification out to every engine attached to
-// it, once each.
+// it, once each. A tools/list_changed first lists the upstream's tools
+// again on its live connection (agentkit does not by itself), so the
+// engines' tools/list, and dund's mcp socket, see the new list.
 func (g *Gateway) notify(n mcpmgr.Notification) {
 	g.mu.Lock()
 	seen := map[any]bool{}
@@ -571,11 +573,21 @@ func (g *Gateway) notify(n mcpmgr.Notification) {
 	}
 	g.mu.Unlock()
 	go func() {
+		if n.Method == toolsListChanged {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			if _, err := g.mgr.RefreshTools(ctx, n.ServerID); err != nil {
+				log.Printf("dun: gateway: %s: tools/list_changed: listing again: %v", n.ServerID, err)
+			}
+			cancel()
+		}
 		for _, f := range to {
 			f(n.ServerID, n.Method, n.Params)
 		}
 	}()
 }
+
+// toolsListChanged is MCP's notification that a server's tools changed.
+const toolsListChanged = "notifications/tools/list_changed"
 
 // errNoSuchServer is the gateway's 404 body: an engine whose call gets it
 // asks for the endpoint again.

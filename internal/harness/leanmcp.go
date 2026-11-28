@@ -660,25 +660,12 @@ func (h *Harness) leanMCPAnnounce() {
 	}()
 }
 
-// mcpxRelistGap is how soon after a restart for list_changed another
-// list_changed restarts the server again (a server that says it on every
-// start would otherwise never stop).
-var mcpxRelistGap = 10 * time.Second
-
 // leanMCPListChanged answers a server's tools/list_changed: agentkit does
-// not list again by itself, so the server is restarted (its tools listed
-// anew), its cached modules dropped, and the change announced.
+// not list again by itself, so its tools are listed again on the live
+// connection (RefreshTools: the process and its state are kept), its
+// cached modules dropped, the session's modules linked again and the
+// change announced (leanMCPAnnounce). Off the notification's goroutine.
 func (h *Harness) leanMCPListChanged(id string) {
-	h.lean.mu.Lock()
-	if h.lean.relisted == nil {
-		h.lean.relisted = map[string]time.Time{}
-	}
-	if t, ok := h.lean.relisted[id]; ok && time.Since(t) < mcpxRelistGap {
-		h.lean.mu.Unlock()
-		return
-	}
-	h.lean.relisted[id] = time.Now()
-	h.lean.mu.Unlock()
 	o := h.mcpxOwner(id)
 	o.srvMu.Lock()
 	s, ok := o.spec(id)
@@ -686,12 +673,13 @@ func (h *Harness) leanMCPListChanged(id string) {
 	if !ok || !s.Autostart {
 		return
 	}
-	h.noteServer(id, "tools/list_changed: restarting it to list its tools again")
-	o.mgrFor(id).StopServer(id)
-	_ = mcpxCache().Invalidate(id)
-	if err := o.startServer(context.Background(), s); err != nil {
-		h.noteServer(id, "restart after list_changed: %s", oneLine(err.Error(), 300))
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, err := o.mgrFor(id).RefreshTools(ctx, id); err != nil {
+		h.noteServer(id, "tools/list_changed: listing its tools again: %s", oneLine(mcpserver.Redact(s, err.Error()), 300))
+		return
 	}
+	_ = mcpxCache().Invalidate(id)
 	h.leanMCPAnnounce()
 }
 

@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -20,11 +21,13 @@ const fakeMCPEnv = "DUND_FAKE_MCP"
 
 // fakeStdioMCP serves tools on stdin/stdout, one JSON-RPC message a line:
 // echo (text in, text out), img (a 1-pixel PNG), typed (structuredContent,
-// outputSchema), fail (isError) and bad (a -32602 error).
+// outputSchema), fail (isError), bad (a -32602 error), change (adds the
+// tool "added" and sends tools/list_changed) and pid (the process id).
 func fakeStdioMCP() {
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 1<<20), 1<<24)
 	out := json.NewEncoder(os.Stdout)
+	changed := false // "change" adds the tool "added" and says list_changed
 	for in.Scan() {
 		var msg struct {
 			ID     json.RawMessage `json:"id"`
@@ -52,7 +55,13 @@ func fakeStdioMCP() {
 					"outputSchema": map[string]any{"type": "object", "properties": map[string]any{"n": map[string]any{"type": "integer"}}}},
 				{"name": "fail", "description": "fails", "inputSchema": open},
 				{"name": "bad", "description": "refuses", "inputSchema": open},
+				{"name": "change", "description": "changes the tool list", "inputSchema": open},
+				{"name": "pid", "description": "the process id", "inputSchema": open},
 			}}
+			if changed {
+				tools := rep["result"].(map[string]any)["tools"].([]map[string]any)
+				rep["result"].(map[string]any)["tools"] = append(tools, map[string]any{"name": "added", "description": "joined later", "inputSchema": open})
+			}
 		case "tools/call":
 			switch msg.Params.Name {
 			case "echo":
@@ -65,6 +74,11 @@ func fakeStdioMCP() {
 				rep["result"] = map[string]any{"content": []map[string]any{{"type": "text", "text": `{"n":3}`}}, "structuredContent": map[string]any{"n": 3}}
 			case "fail":
 				rep["result"] = map[string]any{"content": []map[string]any{{"type": "text", "text": "it broke"}}, "isError": true}
+			case "change":
+				changed = true
+				rep["result"] = map[string]any{"content": []map[string]any{{"type": "text", "text": "changed"}}}
+			case "pid", "added":
+				rep["result"] = map[string]any{"content": []map[string]any{{"type": "text", "text": strconv.Itoa(os.Getpid())}}}
 			default:
 				rep["error"] = map[string]any{"code": -32602, "message": "bad arguments"}
 			}
@@ -72,6 +86,9 @@ func fakeStdioMCP() {
 			rep["error"] = map[string]any{"code": -32601, "message": "no " + msg.Method}
 		}
 		_ = out.Encode(rep)
+		if msg.Params.Name == "change" {
+			_ = out.Encode(map[string]any{"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+		}
 	}
 }
 
@@ -225,7 +242,7 @@ func TestMCPSocket_ServersToolsCall(t *testing.T) {
 	if r.Error != nil || json.Unmarshal(r.Result, &tr) != nil {
 		t.Fatalf("%+v", r.Error)
 	}
-	if len(tr.Tools) != 5 || tr.Tools[0].Name != "bad" || tr.ToolsHash == "" || tr.Tools[0].Hash == "" {
+	if len(tr.Tools) != 7 || tr.Tools[0].Name != "bad" || tr.ToolsHash == "" || tr.Tools[0].Hash == "" {
 		t.Fatalf("tools %+v", tr)
 	}
 	var echoHash string
@@ -255,7 +272,7 @@ func TestMCPSocket_ServersToolsCall(t *testing.T) {
 	r = e.call(t, protocol.MethodServers, protocol.ServersParams{})
 	_ = json.Unmarshal(r.Result, &sr)
 	for _, s := range sr.Servers {
-		if s.ID == "fake" && (s.State != protocol.StateRunning || s.Tools != 5 || s.ToolsHash != tr.ToolsHash) {
+		if s.ID == "fake" && (s.State != protocol.StateRunning || s.Tools != 7 || s.ToolsHash != tr.ToolsHash) {
 			t.Errorf("after the calls: %+v", s)
 		}
 	}
@@ -389,5 +406,42 @@ func TestMCPSocket_StartErrorRedacted(t *testing.T) {
 	r = e.call(t, protocol.MethodServers, protocol.ServersParams{Workspace: ws})
 	if strings.Contains(string(r.Result), "argsecret") {
 		t.Errorf("servers: %s", r.Result)
+	}
+}
+
+// tools/list_changed: the gateway lists the upstream's tools again on its
+// live connection, so mcp.tools has the new tool and the process is the
+// same one.
+func TestMCPSocket_ListChanged(t *testing.T) {
+	e := newMCPSock(t)
+	pid := func() string {
+		var cr protocol.CallResult
+		r := e.call(t, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "pid"})
+		if r.Error != nil || json.Unmarshal(r.Result, &cr) != nil || len(cr.Content) == 0 {
+			t.Fatalf("pid: %+v", r.Error)
+		}
+		return cr.Content[0].Text
+	}
+	before := pid()
+	if r := e.call(t, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "change"}); r.Error != nil {
+		t.Fatal(r.Error)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var tr protocol.ToolsResult
+		r := e.call(t, protocol.MethodTools, protocol.ToolsParams{Server: "fake"})
+		if r.Error != nil || json.Unmarshal(r.Result, &tr) != nil {
+			t.Fatalf("tools: %+v", r.Error)
+		}
+		if strings.Contains(string(r.Result), `"name":"added"`) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no new tool: %s", r.Result)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if after := pid(); after != before {
+		t.Errorf("restarted: pid %s, then %s", before, after)
 	}
 }

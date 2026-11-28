@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/ctl"
@@ -55,13 +54,11 @@ type leanState struct {
 	lastEffort  EffortNote
 	// linkMu orders the writes into this harness's mcpx lib dir (leanmcp.go).
 	linkMu sync.Mutex
-	// The prompt's MCP section, made once (leanMCPSection), the lines the
-	// model was last told, and when each server was last restarted for a
-	// list_changed.
+	// The prompt's MCP section, made once (leanMCPSection), and the lines
+	// the model was last told.
 	mcpDone    bool
 	mcpSection string
 	mcpLines   map[string]string
-	relisted   map[string]time.Time
 	// jsByPath: bash's node does not take NODE_OPTIONS's --import, so the
 	// prompt says to import by $DUN_MCP_JS (leanMCPEnv); nodeVersions is a
 	// container image's `node --version` ("" none), probed once (root).
