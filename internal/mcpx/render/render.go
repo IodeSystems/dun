@@ -1,0 +1,362 @@
+// Package render turns an MCP tool result into CLI output: text or JSON on
+// stdout, diagnostics on stderr, binary and large content spilled to files.
+//
+// Result and Block mirror MCP's CallToolResult. N1 (internal/mcpx/protocol)
+// owns the wire types; the integrator maps them onto these (or aliases).
+package render
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"mime"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Result mirrors MCP CallToolResult.
+type Result struct {
+	Content           []Block         `json:"content"`
+	StructuredContent json.RawMessage `json:"structuredContent,omitempty"`
+	IsError           bool            `json:"isError,omitempty"`
+}
+
+// Block is one content block: type text, image, audio, resource or
+// resource_link.
+type Block struct {
+	Type     string    `json:"type"`
+	Text     string    `json:"text,omitempty"`
+	Data     string    `json:"data,omitempty"` // base64 (image, audio)
+	MimeType string    `json:"mimeType,omitempty"`
+	URI      string    `json:"uri,omitempty"` // resource_link
+	Name     string    `json:"name,omitempty"`
+	Resource *Resource `json:"resource,omitempty"`
+	// Path is set in JSON output where Data was spilled to a file.
+	Path string `json:"path,omitempty"`
+}
+
+// Resource is an embedded resource: Text or Blob (base64).
+type Resource struct {
+	URI      string `json:"uri"`
+	MimeType string `json:"mimeType,omitempty"`
+	Text     string `json:"text,omitempty"`
+	Blob     string `json:"blob,omitempty"`
+	Path     string `json:"path,omitempty"`
+}
+
+// File is a spilled file.
+type File struct {
+	Path  string `json:"path"`
+	Mime  string `json:"mime"`
+	Bytes int    `json:"bytes"`
+}
+
+// Options control rendering.
+type Options struct {
+	Tool      string // used in file names
+	OutDir    string // spill directory; created 0700
+	Threshold int    // text blocks larger than this spill; 0 = DefaultThreshold
+	MaxBytes  int    // max decoded size of one binary block; 0 = DefaultMaxBytes
+	JSON      bool   // --output json
+}
+
+const (
+	DefaultThreshold = 16 << 10
+	DefaultMaxBytes  = 64 << 20
+)
+
+// Output is the rendered result. Write Stdout to stdout, Stderr to stderr,
+// exit with Code.
+type Output struct {
+	Stdout string
+	Stderr string
+	Files  []File
+	Code   int
+}
+
+// Render renders res. An error is returned only for rendering failures
+// (bad base64, oversized data, file system); a tool isError is an Output
+// with Code 1, not an error.
+func Render(res Result, o Options) (Output, error) {
+	if o.Threshold <= 0 {
+		o.Threshold = DefaultThreshold
+	}
+	if o.MaxBytes <= 0 {
+		o.MaxBytes = DefaultMaxBytes
+	}
+	s := &spiller{o: o}
+	var out Output
+
+	var lines []string // text mode, one per block
+	hasText := false
+	blocks := make([]Block, len(res.Content))
+	copy(blocks, res.Content)
+	for i := range blocks {
+		b := &blocks[i]
+		switch b.Type {
+		case "text":
+			hasText = true
+			if len(b.Text) > o.Threshold {
+				f, err := s.write("text/plain", []byte(b.Text))
+				if err != nil {
+					return out, err
+				}
+				lines = append(lines, label("text", "text/plain", f.Bytes, f.Path))
+				b.Text, b.Path = "", f.Path
+			} else {
+				lines = append(lines, b.Text)
+			}
+		case "image", "audio":
+			raw, err := decode(b.Data, o.MaxBytes)
+			if err != nil {
+				return out, fmt.Errorf("%s block: %w", b.Type, err)
+			}
+			f, err := s.write(b.MimeType, raw)
+			if err != nil {
+				return out, err
+			}
+			lines = append(lines, label(b.Type, f.Mime, f.Bytes, f.Path))
+			b.Data, b.Path = "", f.Path
+		case "resource":
+			r := b.Resource
+			if r == nil {
+				lines = append(lines, "[resource]")
+				break
+			}
+			cp := *r
+			b.Resource = &cp
+			switch {
+			case cp.Blob != "":
+				raw, err := decode(cp.Blob, o.MaxBytes)
+				if err != nil {
+					return out, fmt.Errorf("resource %s: %w", cp.URI, err)
+				}
+				f, err := s.write(cp.MimeType, raw)
+				if err != nil {
+					return out, err
+				}
+				lines = append(lines, label("resource "+cp.URI, f.Mime, f.Bytes, f.Path))
+				cp.Blob, cp.Path = "", f.Path
+			case len(cp.Text) > o.Threshold:
+				mt := cp.MimeType
+				if mt == "" {
+					mt = "text/plain"
+				}
+				f, err := s.write(mt, []byte(cp.Text))
+				if err != nil {
+					return out, err
+				}
+				lines = append(lines, label("resource "+cp.URI, f.Mime, f.Bytes, f.Path))
+				cp.Text, cp.Path = "", f.Path
+			default:
+				hasText = true
+				lines = append(lines, cp.Text)
+			}
+		case "resource_link":
+			lines = append(lines, strings.TrimSpace("[resource_link "+b.URI+" "+b.MimeType+"]"))
+		default:
+			lines = append(lines, "[unsupported "+b.Type+"]")
+		}
+	}
+	out.Files = s.files
+
+	if res.IsError {
+		out.Code = ExitFailure
+	}
+
+	if o.JSON {
+		doc := struct {
+			Content           []Block         `json:"content"`
+			StructuredContent json.RawMessage `json:"structuredContent,omitempty"`
+			IsError           bool            `json:"isError,omitempty"`
+			Files             []File          `json:"files,omitempty"`
+		}{blocks, res.StructuredContent, res.IsError, s.files}
+		if doc.Content == nil {
+			doc.Content = []Block{}
+		}
+		var buf bytes.Buffer
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(doc); err != nil {
+			return out, err
+		}
+		out.Stdout = buf.String()
+		if res.IsError {
+			out.Stderr = errText(lines)
+		}
+		return out, nil
+	}
+
+	if !hasText && len(res.StructuredContent) > 0 {
+		var c bytes.Buffer
+		if err := json.Compact(&c, res.StructuredContent); err == nil {
+			lines = append(lines, c.String())
+		}
+	}
+	text := strings.Join(lines, "\n")
+	if res.IsError {
+		out.Stderr = text
+		if out.Stderr == "" {
+			out.Stderr = "tool error"
+		}
+		out.Stderr = ensureNL(out.Stderr)
+		return out, nil
+	}
+	out.Stdout = ensureNL(text)
+	return out, nil
+}
+
+func errText(lines []string) string {
+	t := strings.Join(lines, "\n")
+	if t == "" {
+		t = "tool error"
+	}
+	return ensureNL(t)
+}
+
+func ensureNL(s string) string {
+	if s == "" || strings.HasSuffix(s, "\n") {
+		return s
+	}
+	return s + "\n"
+}
+
+// label is `[image image/png 12KB → /path]`.
+func label(kind, mt string, n int, path string) string {
+	return fmt.Sprintf("[%s %s %s → %s]", kind, mt, size(n), path)
+}
+
+func size(n int) string {
+	switch {
+	case n < 1<<10:
+		return fmt.Sprintf("%dB", n)
+	case n < 1<<20:
+		return fmt.Sprintf("%dKB", n>>10)
+	default:
+		return fmt.Sprintf("%.1fMB", float64(n)/(1<<20))
+	}
+}
+
+// decode base64 with a limit on the decoded size, checked before decoding.
+func decode(s string, max int) ([]byte, error) {
+	s = strings.TrimSpace(s)
+	if len(s)/4*3 > max+3 {
+		return nil, fmt.Errorf("data exceeds %d bytes", max)
+	}
+	raw, err := base64.StdEncoding.DecodeString(s)
+	if err != nil {
+		var err2 error
+		if raw, err2 = base64.RawStdEncoding.DecodeString(s); err2 != nil {
+			return nil, fmt.Errorf("invalid base64: %w", err)
+		}
+	}
+	if len(raw) > max {
+		return nil, fmt.Errorf("data exceeds %d bytes", max)
+	}
+	return raw, nil
+}
+
+type spiller struct {
+	o     Options
+	files []File
+}
+
+// write stores data as <tool>-<n>.<ext> in OutDir, never overwriting.
+func (s *spiller) write(mt string, data []byte) (File, error) {
+	dir := s.o.OutDir
+	if dir == "" {
+		return File{}, errors.New("out_dir not set: cannot spill content to a file")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return File{}, err
+	}
+	base := safeName(s.o.Tool)
+	ext := extFor(mt)
+	if mt == "" {
+		mt = "application/octet-stream"
+	}
+	for n := 1; n < 1<<20; n++ {
+		p := filepath.Join(dir, fmt.Sprintf("%s-%d%s", base, n, ext))
+		f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return File{}, err
+		}
+		_, werr := f.Write(data)
+		if cerr := f.Close(); werr == nil {
+			werr = cerr
+		}
+		if werr != nil {
+			os.Remove(p)
+			return File{}, werr
+		}
+		rf := File{Path: p, Mime: mt, Bytes: len(data)}
+		s.files = append(s.files, rf)
+		return rf, nil
+	}
+	return File{}, errors.New("no free file name in out_dir")
+}
+
+// safeName keeps [A-Za-z0-9_-]; anything else (path separators, dots)
+// becomes "_". Empty becomes "mcpx".
+func safeName(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_', r == '-':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	if b.Len() == 0 {
+		return "mcpx"
+	}
+	return b.String()
+}
+
+var extTable = map[string]string{
+	"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif",
+	"image/webp": ".webp", "image/svg+xml": ".svg",
+	"audio/mpeg": ".mp3", "audio/wav": ".wav", "audio/x-wav": ".wav",
+	"audio/ogg": ".ogg", "audio/mp4": ".m4a",
+	"application/pdf": ".pdf", "application/json": ".json",
+	"text/plain": ".txt", "text/markdown": ".md", "text/html": ".html",
+	"text/csv": ".csv",
+}
+
+func extFor(mt string) string {
+	if mt == "" {
+		return ".bin"
+	}
+	base, _, err := mime.ParseMediaType(mt)
+	if err != nil {
+		base = strings.ToLower(strings.TrimSpace(strings.SplitN(mt, ";", 2)[0]))
+	}
+	if e, ok := extTable[base]; ok {
+		return e
+	}
+	if exts, _ := mime.ExtensionsByType(base); len(exts) > 0 {
+		if e := exts[0]; validExt(e) {
+			return e
+		}
+	}
+	return ".bin"
+}
+
+func validExt(e string) bool {
+	if len(e) < 2 || len(e) > 10 || e[0] != '.' {
+		return false
+	}
+	for _, r := range e[1:] {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
+			return false
+		}
+	}
+	return true
+}
