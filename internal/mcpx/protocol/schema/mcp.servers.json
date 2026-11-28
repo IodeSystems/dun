@@ -35,7 +35,8 @@
         },
         "tools": {"type": "integer", "minimum": 0},
         "tools_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-        "error": {"type": "string"}
+        "error": {"type": "string"},
+        "description": {"type": "string", "maxLength": 60}
       }
     }
   }

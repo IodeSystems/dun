@@ -17,6 +17,7 @@ import (
 	"github.com/iodesystems/agentkit/mcpmgr"
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/mcpserver"
+	"github.com/iodesystems/dun/internal/mcpx/cli"
 	"github.com/iodesystems/dun/internal/mcpx/gencache"
 	"github.com/iodesystems/dun/internal/mcpx/protocol"
 	"github.com/iodesystems/dun/internal/mcpx/render"
@@ -223,7 +224,7 @@ func (h *Harness) mcpxServers() []protocol.Server {
 func (h *Harness) mcpxServer(s mcpserver.Server) protocol.Server {
 	o := h.mcpxOwner(s.ID)
 	mgr := o.mgrFor(s.ID)
-	st := protocol.Server{ID: s.ID, Auth: h.mcpxAuth(s)}
+	st := protocol.Server{ID: s.ID, Auth: h.mcpxAuth(s), Description: h.mcpxBlurb(s)}
 	o.srvMu.Lock()
 	lastErr, missing := o.lastErr[s.ID], o.missing[s.ID]
 	o.srvMu.Unlock()
@@ -647,29 +648,9 @@ func leanServers(servers []mcpserver.Server) []mcpserver.Server {
 // mcpxBlurbMax is a blurb's length at most, in characters.
 const mcpxBlurbMax = 60
 
-// mcpxLine is s's line, and whether it is final (running, or not able to run).
+// mcpxLine is s's line (cli.ServerLine: the form `dunctl mcp` prints).
 func (h *Harness) mcpxLine(s mcpserver.Server) string {
-	st := h.mcpxServer(s)
-	var what string
-	switch {
-	case st.Auth.State == protocol.AuthNeedsLogin || st.Auth.State == protocol.AuthLoginPending:
-		what = "needs login"
-	case st.State == protocol.StateRunning && st.Tools == 1:
-		what = "1 tool"
-	case st.State == protocol.StateRunning:
-		what = fmt.Sprintf("%d tools", st.Tools)
-	case st.State == protocol.StateStarting:
-		what = "starting"
-	case st.State == protocol.StateStopped:
-		what = "starts on first use"
-	default:
-		what = "not available"
-	}
-	line := fmt.Sprintf("- %s (%s)", s.ID, what)
-	if b := h.mcpxBlurb(s); b != "" {
-		line += ": " + b
-	}
-	return line
+	return cli.ServerLine(h.mcpxServer(s))
 }
 
 // mcpxBlurb is a server's few words: the person's description in mcp.json,

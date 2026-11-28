@@ -93,7 +93,7 @@ them, in MCP's camelCase.
 Params: `{workspace?}`. Result: `{servers: [server]}`, every server the
 caller may use, in id order, on or off. Read only: it starts nothing.
 
-`server`: `{id, state, auth: {state, detail?}, tools, tools_hash?, error?}`.
+`server`: `{id, state, auth: {state, detail?}, tools, tools_hash?, error?, description?}`.
 
 - `state`: `running`, `starting`, `stopped` (on; the next mcp.tools or
   mcp.call starts it), `off`, `failed`, `missing` (command not
@@ -102,6 +102,10 @@ caller may use, in id order, on or off. Read only: it starts nothing.
   the `/mcp` listing's auth column, for a reader.
 - `tools`: how many tools are on (0 when not running). `tools_hash`: set
   when running.
+- `description`: a few words on what it is for, one line, at most 60
+  characters: the person's `description` in mcp.json, else the server's
+  initialize `instructions` (first sentence), else its serverInfo title or
+  name. For a listing (`dunctl mcp`); a client decides nothing on it.
 
 It never carries a header, an env value, an argument, a URL's query or a
 token.
@@ -285,7 +289,9 @@ bytes}` (`bytes` is the decoded size). Names are `<tool>-<n>.<ext>`,
 never overwritten (the next `n` is taken). The server makes `out_dir`
 (0700) when it is missing; a relative one is `bad_request`.
 
-With no `out_dir`, everything is inline (base64 as MCP sent it). A
+With no `out_dir`, everything is inline (base64 as MCP sent it), but on a
+session socket, which writes into `<isoTmp>/mcp-out` (the isolation tmp, mounted
+read-only at its own path under `--docker`). A
 client may still spill what it receives (`internal/mcpx/render`).
 
 ## Limits

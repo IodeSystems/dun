@@ -230,11 +230,12 @@ func GroupHelp(group string) string {
 // its help.
 func Help() string {
 	var b strings.Builder
-	b.WriteString(Cmd + ": this dun session's plan, sub-agents, background jobs, ask and recap.\n")
+	b.WriteString(Cmd + ": this dun session's plan, sub-agents, background jobs, ask, recap and MCP servers.\n")
 	for _, v := range Verbs {
 		first, _, _ := strings.Cut(v.Help, ". ")
 		b.WriteString(v.Usage() + "\n  " + strings.TrimSuffix(first, ".") + ".\n")
 	}
+	b.WriteString(MCPHelp)
 	b.WriteString("Each command takes --help.\n")
 	return b.String()
 }
@@ -356,11 +357,25 @@ func (v Verb) param(name string) (Param, bool) {
 
 func isHelp(a string) bool { return a == "--help" || a == "-h" || a == "help" }
 
+// MCP is `dunctl mcp …` (internal/mcpx/cli, set by the binary): its
+// commands are made at run time from the servers' schemas, not from
+// Verbs. stdin is nil when it holds no data.
+var MCP func(args []string, getenv func(string) string, stdin io.Reader, stdout, stderr io.Writer) int
+
+// MCPHelp is `dunctl --help`'s line for mcp.
+const MCPHelp = Cmd + " mcp [<server> [<tool> [flags]]] [--help]\n  This session's MCP servers: list them, a server's tools, a tool's flags; call a tool.\n"
+
 // Run is the command line: parse args, call the session's socket, print
 // the answer. stdin is read for a verb's Stdin param when stdinData is
 // true (stdin is a file or a pipe). The exit code: 0 done, 1 refused or
 // failed, 2 a usage error.
 func Run(args []string, getenv func(string) string, stdin io.Reader, stdinData bool, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "mcp" && MCP != nil {
+		if !stdinData {
+			stdin = nil
+		}
+		return MCP(args[1:], getenv, stdin, stdout, stderr)
+	}
 	v, params, session, help, err := Parse(args)
 	if err != nil {
 		fmt.Fprintln(stderr, err)

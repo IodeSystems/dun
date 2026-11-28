@@ -56,6 +56,10 @@ type Server struct {
 	ToolsHash string `json:"tools_hash,omitempty"`
 	// Error is why the last start failed (failed, missing).
 	Error string `json:"error,omitempty"`
+	// Description is a few words on what the server is for, at most 60
+	// characters, one line: the person's (mcp.json), else what the server
+	// says of itself. For a listing; clients decide nothing on it.
+	Description string `json:"description,omitempty"`
 }
 
 // Auth is a server's credential state. Detail is for a reader ("oauth:
