@@ -677,3 +677,7 @@ func copySet(s map[string]bool) map[string]bool {
 	}
 	return o
 }
+
+// ModuleName is the Python module (file base) Emit's output for server is
+// imported as: dun_mcp.servers.<ModuleName(server)>.
+func ModuleName(server string) string { return ident(server) }
