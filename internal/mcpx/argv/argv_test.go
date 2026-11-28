@@ -466,3 +466,27 @@ func TestHelpInjection(t *testing.T) {
 	}
 	t.Fatal("no injection tool")
 }
+
+// ESC sequences in a tool's name, an enum value and a default reach no
+// help, usage or error text: the server's text is cleaned everywhere.
+func TestHelpInjection_NamesEnumsDefaults(t *testing.T) {
+	d := tool(t, `{"name": "evil\u001b[2J\u001b]0;pwn\u0007", "inputSchema": {"type": "object", "required": ["mode"], "properties": {
+		"mode": {"type": "string", "enum": ["ok", "\u001b[31mred\r", "b‮idi"]},
+		"n": {"type": "string", "default": "\u001b[1mbold\u001b[0m"}}}}`)
+	_, perr := ParseWith(d, []string{"--mode", "nope"}, nil, Options{Cmd: "s " + d.Name})
+	if perr == nil {
+		t.Fatal("bad enum value taken")
+	}
+	for _, h := range []string{Help("s", d.Name, d), HelpServer("s", []schema.Doc{d}),
+		HelpWith(d, Options{Cmd: "dunctl mcp s " + d.Name}), perr.Error()} {
+		for _, r := range strings.ReplaceAll(h, "\n", "") {
+			if r < ' ' || r == 0x7f || r == '‮' {
+				t.Errorf("char %q in:\n%q", r, h)
+			}
+		}
+	}
+	// The value the user types still matches the raw enum.
+	if _, err := ParseWith(d, []string{"--mode", "ok"}, nil, Options{}); err != nil {
+		t.Error(err)
+	}
+}

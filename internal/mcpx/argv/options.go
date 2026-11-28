@@ -76,7 +76,7 @@ func (t *table) checkOptions() error {
 
 // usageLine is "cmd <pos> [<opt>] --req <v> … [flags]".
 func (t *table) usageLine(cmd string) string {
-	parts := []string{cmd}
+	parts := []string{clean(cmd, false)} // the tool name is the server's text
 	for _, n := range t.o.Positional {
 		if f := t.byPath[n]; f != nil && f.required {
 			parts = append(parts, "<"+n+">")

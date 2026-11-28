@@ -50,7 +50,7 @@ func (f *flag) valueShow() string {
 func enumTexts(vs []json.RawMessage) []string {
 	out := make([]string, len(vs))
 	for i, v := range vs {
-		out[i] = literalText(v)
+		out[i] = clean(literalText(v), false) // server text: no escapes on a terminal
 	}
 	return out
 }
@@ -143,7 +143,7 @@ func (f *flag) helpLine(t *table) string {
 }
 
 func defaultText(raw []byte) string {
-	s := literalText(raw)
+	s := clean(literalText(raw), false)
 	if s == "" || strings.ContainsAny(s, " \t") {
 		return strconv.Quote(s)
 	}
@@ -206,13 +206,14 @@ func shape(s *schema.Schema, n schema.Node, depth int) string {
 // HelpServer lists a server's tools: name and the first sentence.
 func HelpServer(server string, docs []schema.Doc) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s <tool> [flags]  (%d tools; <tool> --help lists its flags)\n", server, len(docs))
+	fmt.Fprintf(&b, "%s <tool> [flags]  (%d tools; <tool> --help lists its flags)\n", clean(server, false), len(docs))
 	col := 0
 	for _, d := range docs {
-		col = max(col, len(d.Name))
+		col = max(col, len(clean(d.Name, false)))
 	}
 	col = min(col, 28) + 4
 	for _, d := range docs {
+		d.Name = clean(d.Name, false)
 		desc := d.Description
 		if desc == "" {
 			desc = d.Title
@@ -234,6 +235,7 @@ func firstSentence(s string) string {
 }
 
 // clean makes text single-line safe: control characters become spaces,
+// format characters (bidi overrides, zero-width) are dropped,
 // runs of space collapse. keepParas keeps blank-line paragraph breaks.
 func clean(s string, keepParas bool) string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
@@ -247,6 +249,9 @@ func clean(s string, keepParas bool) string {
 		p = strings.Map(func(r rune) rune {
 			if unicode.IsControl(r) || unicode.IsSpace(r) {
 				return ' '
+			}
+			if unicode.Is(unicode.Cf, r) { // bidi overrides, zero-width marks
+				return -1
 			}
 			return r
 		}, p)

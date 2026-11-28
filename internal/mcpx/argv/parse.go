@@ -332,7 +332,7 @@ func (p *parser) scalar(what string, f *flag, s string) (any, error) {
 		}
 		var allowed []string
 		for _, raw := range f.enum {
-			allowed = append(allowed, literalText(raw))
+			allowed = append(allowed, clean(literalText(raw), false))
 		}
 		return nil, p.fail("%s: %q is not one of %s", what, s, strings.Join(allowed, "|"))
 	}
