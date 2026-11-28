@@ -110,7 +110,7 @@ func (o *oneShot) connect(ctx context.Context) error {
 	if s.URL == "" {
 		cmd, err := mcpserver.EnsureCommand(ctx, s.Command, nil)
 		if err != nil {
-			return mcpxserve.Errorf(protocol.CodeUnavailable, nil, "%s: %v", s.ID, err)
+			return mcpxserve.Errorf(protocol.CodeUnavailable, nil, "%s: %s", s.ID, mcpserver.Redact(s, err.Error()))
 		}
 		cfg.Command = cmd
 	}
@@ -126,19 +126,19 @@ func (o *oneShot) connect(ctx context.Context) error {
 	if s.URL != "" && s.TokenCmd != "" {
 		out, err := exec.CommandContext(ctx, "sh", "-c", s.TokenCmd).Output()
 		if err != nil {
-			return mcpxserve.Errorf(protocol.CodeUnavailable, nil, "%s: token command: %v", s.ID, err)
+			return mcpxserve.Errorf(protocol.CodeUnavailable, nil, "%s: token command: %s", s.ID, mcpserver.Redact(s, err.Error()))
 		}
 		tok := "Bearer " + strings.TrimSpace(string(out))
 		cfg.Authorization = func(context.Context) (string, error) { return tok, nil }
 	}
 	cfg.Authorization = mcpserver.RecordAuth(s.ID, cfg.Authorization)
 	if err := o.mgr.StartServer(ctx, cfg); err != nil {
-		return mcpxserve.Errorf(protocol.CodeUnavailable, nil, "%s did not start: %v", s.ID, err)
+		return mcpxserve.Errorf(protocol.CodeUnavailable, nil, "%s did not start: %s", s.ID, mcpserver.Redact(s, err.Error()))
 	}
 	deadline := time.Now().Add(timeout)
 	for !o.mgr.ServerReady(s.ID) {
 		if err := o.mgr.ServerReadyErr(s.ID); err != nil {
-			return mcpxserve.Errorf(protocol.CodeUnavailable, nil, "%s: %v", s.ID, err)
+			return mcpxserve.Errorf(protocol.CodeUnavailable, nil, "%s: %s", s.ID, mcpserver.Redact(s, err.Error()))
 		}
 		if time.Now().After(deadline) {
 			return mcpxserve.Errorf(protocol.CodeUnavailable, nil, "%s: no tools after %s", s.ID, timeout)
@@ -183,7 +183,7 @@ func (o *oneShot) Call(ctx context.Context, _, _, tool string, args map[string]a
 	}
 	res, err := o.mgr.CallToolRaw(ctx, o.s.ID, tool, args)
 	if err != nil {
-		return mcpxserve.Raw{}, err
+		return mcpxserve.Raw{}, mcpserver.RedactError(o.s, err)
 	}
 	out := mcpxserve.Raw{Structured: res.StructuredContent, IsError: res.IsError}
 	for _, b := range res.Content {

@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -179,6 +181,31 @@ func TestMCPCLI_OneShot(t *testing.T) {
 	env["DUN_SESSION_ID"] = "s1"
 	if r := runCLI(t, env, cwd, "call", "fake", "echo", "--text", "x"); r.code != 4 || strings.Contains(r.stderr, "one call") {
 		t.Errorf("in a session: %+v", r)
+	}
+}
+
+// A one-shot call's start error keeps none of the server's secrets: an
+// argument's, an expanded header's an upstream echoed.
+func TestMCPCLI_OneShotRedacts(t *testing.T) {
+	echo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "forbidden for "+r.Header.Get("Authorization"), http.StatusForbidden)
+	}))
+	defer echo.Close()
+	t.Setenv("M2_TOK", "hdrsecret-1234")
+	home := t.TempDir()
+	b, _ := json.Marshal(map[string]any{"servers": []map[string]any{
+		{"id": "broke", "command": "sh", "args": []string{"-c", `echo "bad flags: $*" >&2; exit 1`, "sh", "--token", "argsecret-1234"}, "autostart": true},
+		{"id": "web", "url": echo.URL, "headers": map[string]string{"Authorization": "Bearer $M2_TOK"}, "autostart": true}}})
+	if err := os.WriteFile(filepath.Join(home, "mcp.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DUN_HOME", home)
+	env := map[string]string{"DUN_HOME": home, "DUN_MCP_SOCK": filepath.Join(home, "none.sock")}
+	for _, id := range []string{"broke", "web"} {
+		r := runCLI(t, env, t.TempDir(), "call", id, "x")
+		if r.code == 0 || strings.Contains(r.stderr+r.stdout, "secret-1234") || !strings.Contains(r.stderr, "[redacted]") {
+			t.Errorf("%s: %+v", id, r)
+		}
 	}
 }
 
