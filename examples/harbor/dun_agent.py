@@ -50,6 +50,41 @@ LOG = "/logs/agent/dun.jsonl"
 TIMEOUT = os.environ.get("DUN_HARBOR_TIMEOUT", "3h")
 
 
+def usage_totals(lines) -> "tuple[int, int, int] | None":
+    """(processed, cached, generated) from dun's event lines, or None.
+
+    A usage event carries the session's RUNNING totals (cmd/dun/emit.go
+    usageEvent), so the last one stands for every turn before it: they are not
+    summed. A turn killed before its usage event (an agent timeout) is counted
+    from the request `done` events after the last usage event: those cover the
+    parent's rounds only, not children's.
+    """
+    processed = cached = generated = 0
+    pend = [0, 0, 0]
+    seen = False
+    for line in lines:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        t = e.get("type")
+        if t == "usage":
+            seen = True
+            processed = int(e.get("processed") or 0)
+            cached = int(e.get("cached") or 0)
+            generated = int(e.get("generated") or 0)
+            pend = [0, 0, 0]
+        elif t == "request" and e.get("phase") == "done":
+            seen = True
+            c = int(e.get("cached") or 0)
+            pend[0] += int(e.get("prompt") or 0) - c
+            pend[1] += c
+            pend[2] += int(e.get("gen") or 0)
+    if not seen:
+        return None
+    return processed + pend[0], cached + pend[1], generated + pend[2]
+
+
 class Dun(BaseInstalledAgent):
     @staticmethod
     @override
@@ -168,34 +203,10 @@ class Dun(BaseInstalledAgent):
         log = self.logs_dir / "dun.jsonl"
         if not log.is_file():
             return
-        # usage events are per turn, so they are summed. A turn killed before
-        # its usage event (an agent timeout) is counted from its request
-        # events instead: those cover the parent's rounds only, not children's.
-        processed = cached = generated = 0
-        pend = [0, 0, 0]
-        seen = False
-        for line in log.read_text(errors="replace").splitlines():
-            try:
-                e = json.loads(line)
-            except ValueError:
-                continue
-            t = e.get("type")
-            if t == "usage":
-                seen = True
-                processed += int(e.get("processed") or 0)
-                cached += int(e.get("cached") or 0)
-                generated += int(e.get("generated") or 0)
-                if e.get("turns"):  # a turn with no rounds says nothing about the ones before it
-                    pend = [0, 0, 0]
-            elif t == "request" and e.get("phase") == "done":
-                seen = True
-                c = int(e.get("cached") or 0)
-                pend[0] += int(e.get("prompt") or 0) - c
-                pend[1] += c
-                pend[2] += int(e.get("gen") or 0)
-        if not seen:
+        totals = usage_totals(log.read_text(errors="replace").splitlines())
+        if totals is None:
             return
-        processed, cached, generated = processed + pend[0], cached + pend[1], generated + pend[2]
+        processed, cached, generated = totals
         context.n_input_tokens = processed + cached
         context.n_cache_tokens = cached
         context.n_output_tokens = generated
