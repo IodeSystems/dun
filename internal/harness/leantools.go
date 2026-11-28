@@ -18,8 +18,9 @@ import (
 
 // Lean mode's tool set (docs/lean.md "Tools"): bash (exec), read
 // (file_read) and write, nothing else. Built once, at the session's start,
-// and never changed: no server runs (withoutDirServers), so nothing joins
-// or leaves, and there is no toolSetDelta aside.
+// and never changed: the MCP servers' tools are not in it (bash reaches
+// them through mcpx, leanmcp.go), so nothing joins or leaves, and there is
+// no toolSetDelta aside; a server's change is a notice (leanMCPAnnounce).
 //
 // The calls run through the same chain as the default set: exec's job
 // hand-off, the file tools' access checks, the cap and spill, the lifted
@@ -161,6 +162,7 @@ func (h *Harness) rebuildLean() {
 	go h.setSystemBreakdown(measureSystem(context.Background(), h.client, sys, "", "", defs, nil))
 	h.docsPrep = nil
 	h.Session.Preparer = h.withBudgetNotice(nil)
+	h.leanMCPAnnounce() // a server started or stopped: the model is told (leanmcp.go)
 }
 
 // withLeanNames runs bash as exec and read as file_read, and reads a read

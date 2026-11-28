@@ -1,0 +1,555 @@
+chrome-devtools <tool> [flags]  (32 tools; <tool> --help lists its flags)
+  click                          Clicks on the provided element
+  close_page                     Closes the page by its index.
+  drag                           Drag an element onto another element
+  emulate                        Emulates various features on the target page.
+  evaluate_script                Evaluate JavaScript inside the target page.
+  fill                           Type text into an input, text area or select an
+                                 option from a <select> element.
+  fill_form                      Fill out multiple form elements (inputs,
+                                 selects, checkboxes, radios) at once.
+  get_console_message            Gets a console message by its ID.
+  get_css_styles                 Retrieve matched CSS rules, inline styles
+                                 (element.style), inherited styles, custom
+                                 properties, and cascade wrappers (@layer,
+                                 @media, @container, @scope) for an element
+                                 identified by its UID.
+  get_network_request            Gets a network request by an optional reqid, if
+                                 omitted returns the currently selected request
+                                 in the DevTools Network panel.
+  handle_dialog                  If a browser dialog was opened, use this
+                                 command to handle it
+  hover                          Hover over the provided element
+  lighthouse_audit               Get Lighthouse scores, failing audits, and the
+                                 DOM nodes they flag for accessibility, SEO,
+                                 best practices, and agentic browsing.
+  list_console_messages          List all console messages for the target page
+                                 since the last navigation.
+  list_network_requests          Lists the most recent requests for the target
+                                 page since the last navigation.
+  list_pages                     Get a list of pages open in the browser.
+  navigate_page                  Go to a URL, or back, forward, or reload.
+  new_page                       Open a new tab and load a URL.
+  performance_analyze_insight    Provides more detailed information on a
+                                 specific Performance Insight of an insight set
+                                 that was highlighted in the results of a trace
+                                 recording.
+  performance_start_trace        Start a performance trace on the target
+                                 webpage.
+  performance_stop_trace         Stop the active performance trace recording on
+                                 the target webpage.
+  press_key                      Press a key or key combination.
+  resize_page                    Resizes the page's window so that the page has
+                                 specified dimension
+  screencast_start               Starts recording a screencast (video) of the
+                                 target page.
+  screencast_stop                Stops the active screencast recording on the
+                                 target page.
+  select_page                    Select a page as a context for future tool
+                                 calls.
+  take_heapsnapshot              Capture a heap snapshot of the target page.
+  take_screenshot                Take a screenshot of the page or element.
+  take_snapshot                  Take a text snapshot of the target page based
+                                 on the a11y tree.
+  type_text                      Type text using keyboard into a previously
+                                 focused input
+  upload_file                    Upload a file through a provided element.
+  wait_for                       Wait for the specified text to appear on the
+                                 selected page.
+
+=== click
+chrome-devtools click --pageId <number> --uid <string> [flags]
+  Clicks on the provided element
+  --[no-]dblClick  Set to true for double clicks. Default is false.
+  --[no-]includeSnapshot  Whether to include a snapshot in the response. Default
+      is false.
+  --pageId <number>  Targets a specific page by ID. [required]
+  --uid <string>  The uid of an element on the page from the page content
+      snapshot [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== close_page
+chrome-devtools close_page --pageId <number> [flags]
+  Closes the page by its index. The last open page cannot be closed.
+  --pageId <number>  The ID of the page to close. Call list_pages to list pages.
+      [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== drag
+chrome-devtools drag --from_uid <string> --pageId <number> --to_uid <string>
+    [flags]
+  Drag an element onto another element
+  --from_uid <string>  The uid of the element to drag [required]
+  --[no-]includeSnapshot  Whether to include a snapshot in the response. Default
+      is false.
+  --pageId <number>  Targets a specific page by ID. [required]
+  --to_uid <string>  The uid of the element to drop into [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== emulate
+chrome-devtools emulate --pageId <number> [flags]
+  Emulates various features on the target page. Each call replaces all emulation
+  settings (except extraHttpHeaders), so pass all desired settings in a single
+  call.
+  --colorScheme <dark|light|auto>  Emulate the dark or the light mode. Omit or
+      set to "auto" to reset to the default.
+  --cpuThrottlingRate <number>  Represents the CPU slowdown factor. Omit or set
+      the rate to 1 to disable throttling
+  --extraHttpHeaders <string>  Extra HTTP headers as a JSON string object, e.g.
+      {"X-Custom": "value", "Authorization": "Bearer token"}. Headers are
+      included into every HTTP request originating from the page and persist
+      across navigations until cleared. Pass an empty string to clear all extra
+      headers.
+  --forcedColors <active|none|auto>  Emulate the `forced-colors` CSS media
+      feature. Omit or set to "auto" to reset to the default.
+  --geolocation <string>  Geolocation (`<latitude>,<longitude>`) to emulate.
+      Latitude between -90 and 90. Longitude between -180 and 180. Omit to clear
+      the geolocation override.
+  --networkConditions <Offline|Slow 3G|Fast 3G|Slow 4G|Fast 4G>  Throttle
+      network. Omit to disable throttling.
+  --pageId <number>  Targets a specific page by ID. [required]
+  --prefersContrast <more|less|custom|no-preference|auto>  Emulate the
+      `prefers-contrast` CSS media feature. Omit or set to "auto" to reset to
+      the default.
+  --prefersReducedMotion <reduce|no-preference|auto>  Emulate the
+      `prefers-reduced-motion` CSS media feature. Omit or set to "auto" to reset
+      to the default.
+  --userAgent <string>  User agent to emulate. Omit or set to empty string to
+      clear the user agent override.
+  --viewport <string>  Emulate device viewports
+      '<width>x<height>x<devicePixelRatio>[,mobile][,touch][,landscape]'.
+      'touch' and 'mobile' to emulate mobile devices. 'landscape' to emulate
+      landscape mode. Omit to clear the viewport override.
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== evaluate_script
+chrome-devtools evaluate_script --pageId <number> [flags]
+  Evaluate JavaScript inside the target page. The source can be provided inline
+  or loaded from a local file. Returns the response as JSON, so returned values
+  have to be JSON-serializable.
+  --args <string>…  An optional list of arguments (element uids from the page
+      content snapshot) to pass to the function.
+  --dialogAction <string>  Handle dialogs while execution. "accept", "dismiss",
+      or string for response of window.prompt. Defaults to accept.
+  --filePath <string>  The absolute or relative path to a file to save the
+      script output to. If omitted, the output is returned inline.
+  --format <function|script>  How to interpret the source. "function" treats it
+      as a function declaration and supports args. "script" evaluates it as
+      classic JavaScript and does not support args. Defaults to "function".
+      ECMAScript modules are not supported.
+  --function <string>  JavaScript source to execute in the target page. Provide
+      either this or sourcePath, but not both. The source is interpreted
+      according to format. Example without arguments: `() => document.title` or
+      `async () => await fetch("example.com")`. Example with arguments: `(el) =>
+      el.innerText`
+  --pageId <number>  Targets a specific page by ID. [required]
+  --sourcePath <string>  The absolute or relative path to a JavaScript file on
+      the MCP server's local filesystem. Provide either this or function, but
+      not both.
+  --[no-]waitForStableDom  Whether to wait for the DOM to settle. Pass false if
+      the script only reads data. Defaults to true.
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== fill
+chrome-devtools fill --pageId <number> --uid <string> --value <string> [flags]
+  Type text into an input, text area or select an option from a <select>
+  element.
+  --[no-]includeSnapshot  Whether to include a snapshot in the response. Default
+      is false.
+  --pageId <number>  Targets a specific page by ID. [required]
+  --uid <string>  The uid of an element on the page from the page content
+      snapshot [required]
+  --value <string>  The value to fill in. "true" or "false" for checkboxes and
+      toggles, "true" for radio buttons. [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== fill_form
+chrome-devtools fill_form --elements-json <json> --pageId <number> [flags]
+  Fill out multiple form elements (inputs, selects, checkboxes, radios) at once.
+  ALWAYS prefer this tool over multiple individual 'fill' or 'click' calls when
+  interacting with forms. It is significantly faster, more reliable, and reduces
+  turn count. Example: Fill username, password, and check "Remember Me" in one
+  call.
+  --elements-json <json [{uid: string, value: string}]>  Elements from snapshot
+      to fill out. [required]
+  --[no-]includeSnapshot  Whether to include a snapshot in the response. Default
+      is false.
+  --pageId <number>  Targets a specific page by ID. [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== get_console_message
+chrome-devtools get_console_message --msgid <number> --pageId <number> [flags]
+  Gets a console message by its ID. You can get all messages by calling
+  list_console_messages.
+  --msgid <number>  The msgid of a console message on the page from the listed
+      console messages [required]
+  --pageId <number>  Targets a specific page by ID. [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== get_css_styles
+chrome-devtools get_css_styles --pageId <number> --uid <string> [flags]
+  Retrieve matched CSS rules, inline styles (element.style), inherited styles,
+  custom properties, and cascade wrappers (@layer, @media, @container, @scope)
+  for an element identified by its UID. Rules are ordered from highest to lowest
+  cascade precedence and include source line numbers (e.g. index:196). Active
+  (winning) declarations have no prefix tag, while (losing) overridden
+  declarations are prefixed with [overloaded]. Treat the output as authoritative
+  and complete. Results are paginated (10 rules per page by default); use
+  pageIdx to page through the remaining rules. Requires a UID from
+  take_snapshot.
+  --pageId <number>  Targets a specific page by ID. [required]
+  --pageIdx <int>  Page number to return (0-based). Defaults to 0 (the first
+      page). (default 0)
+  --pageSize <int>  Maximum number of CSS rules to return per page. Defaults to
+      10. (default 10)
+  --uid <string>  The uid of the element on the page from the page content
+      snapshot to inspect CSS styles for [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== get_network_request
+chrome-devtools get_network_request --pageId <number> [flags]
+  Gets a network request by an optional reqid, if omitted returns the currently
+  selected request in the DevTools Network panel. Useful for inspecting request
+  headers (including 'Cookie') and response headers (including 'Set-Cookie' and
+  directives).
+  --pageId <number>  Targets a specific page by ID. [required]
+  --reqid <number>  The reqid of the network request. If omitted returns the
+      currently selected request in the DevTools Network panel.
+  --requestFilePath <string>  The absolute or relative path to a
+      .network-request file to save the request body to. If omitted, the body is
+      returned inline.
+  --responseFilePath <string>  The absolute or relative path to a
+      .network-response file to save the response body to. If omitted, the body
+      is returned inline.
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== handle_dialog
+chrome-devtools handle_dialog --action <accept|dismiss> --pageId <number>
+    [flags]
+  If a browser dialog was opened, use this command to handle it
+  --action <accept|dismiss>  Whether to dismiss or accept the dialog [required]
+  --pageId <number>  Targets a specific page by ID. [required]
+  --promptText <string>  Optional prompt text to enter into the dialog.
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== hover
+chrome-devtools hover --pageId <number> --uid <string> [flags]
+  Hover over the provided element
+  --[no-]includeSnapshot  Whether to include a snapshot in the response. Default
+      is false.
+  --pageId <number>  Targets a specific page by ID. [required]
+  --uid <string>  The uid of an element on the page from the page content
+      snapshot [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== lighthouse_audit
+chrome-devtools lighthouse_audit --pageId <number> [flags]
+  Get Lighthouse scores, failing audits, and the DOM nodes they flag for
+  accessibility, SEO, best practices, and agentic browsing. Full reports are
+  saved to disk. This excludes performance. For performance audits, run
+  performance_start_trace
+  --device <desktop|mobile>  Device to emulate. (default desktop)
+  --mode <navigation|snapshot>  "navigation" reloads & audits. "snapshot"
+      analyzes current state. (default navigation)
+  --outputDirPath <string>  Directory for reports. If omitted, uses temporary
+      files.
+  --pageId <number>  Targets a specific page by ID. [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== list_console_messages
+chrome-devtools list_console_messages --pageId <number> [flags]
+  List all console messages for the target page since the last navigation.
+  --[no-]includePreservedMessages  Set to true to return the preserved messages
+      over the last 3 navigations. (default false)
+  --[no-]includeStackTraces  Set to true to include the stack trace for each
+      message when available. Increases the response size. (default false)
+  --pageId <number>  Targets a specific page by ID. [required]
+  --pageIdx <int>  Page number to return (0-based). When omitted, returns the
+      first page. Ignored unless pageSize is set.
+  --pageSize <int>  Maximum number of messages to return. When omitted, returns
+      all messages.
+  --serviceWorkerId <string>  Filter messages by the service worker ID shown by
+      list_pages (sw-N).
+  --types
+      <log|debug|info|error|warn|dir|dirxml|table|trace|clear|startGroup|startGroupCollapsed|endGroup|assert|profile|profileEnd|count|timeEnd|verbose|issue,…>
+      Filter messages to only return messages of the specified resource types.
+      When omitted or empty, returns all messages.
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== list_network_requests
+chrome-devtools list_network_requests --pageId <number> [flags]
+  Lists the most recent requests for the target page since the last navigation.
+  --[no-]includePreservedRequests  Set to true to return the preserved requests
+      over the last 3 navigations. (default false)
+  --pageId <number>  Targets a specific page by ID. [required]
+  --pageIdx <int>  Page number to return (0-based). When omitted, returns the
+      first page. Ignored unless pageSize is set.
+  --pageSize <int>  Maximum number of requests to return. When omitted, returns
+      all requests.
+  --resourceTypes
+      <document|stylesheet|image|media|font|script|texttrack|xhr|fetch|prefetch|eventsource|manifest|signedexchange|ping|cspviolationreport|preflight|fedcm|other,…>
+      Filter requests to only return requests of the specified resource types.
+      When omitted or empty, returns all requests.
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== list_pages
+chrome-devtools list_pages [flags]
+  Get a list of pages open in the browser.
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== navigate_page
+chrome-devtools navigate_page --pageId <number> [flags]
+  Go to a URL, or back, forward, or reload. Use project URL if not specified
+  otherwise.
+  --handleBeforeUnload <accept|dismiss>  Whether to auto accept or beforeunload
+      dialogs triggered by this navigation. Default is accept.
+  --[no-]ignoreCache  Whether to ignore cache on reload.
+  --initScript <string>  A JavaScript script to be executed on each new document
+      before any other scripts for the next navigation.
+  --pageId <number>  Targets a specific page by ID. [required]
+  --timeout <int>  Maximum wait time in milliseconds. If set to 0, the default
+      timeout will be used.
+  --type <url|back|forward|reload>  Navigate the page by URL, back or forward in
+      history, or reload.
+  --url <string>  Target URL (only type=url)
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== new_page
+chrome-devtools new_page --url <string> [flags]
+  Open a new tab and load a URL. Use project URL if not specified otherwise.
+  --[no-]background  Whether to open the page in the background without bringing
+      it to the front. Default is false (foreground).
+  --isolatedContext <string>  If specified, the page is created in an isolated
+      browser context with the given name. Pages in the same browser context
+      share cookies and storage. Pages in different browser contexts are fully
+      isolated (useful for clean-slate testing of cookies and authentication).
+  --timeout <int>  Maximum wait time in milliseconds. If set to 0, the default
+      timeout will be used.
+  --url <string>  URL to load in a new page. [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== performance_analyze_insight
+chrome-devtools performance_analyze_insight --insightName <string>
+    --insightSetId <string> --pageId <number> [flags]
+  Provides more detailed information on a specific Performance Insight of an
+  insight set that was highlighted in the results of a trace recording.
+  --insightName <string>  The name of the Insight you want more information on.
+      For example: "DocumentLatency" or "LCPBreakdown" [required]
+  --insightSetId <string>  The id for the specific insight set. Only use the ids
+      given in the "Available insight sets" list. [required]
+  --pageId <number>  Targets a specific page by ID. [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== performance_start_trace
+chrome-devtools performance_start_trace --pageId <number> [flags]
+  Start a performance trace on the target webpage. Use to find frontend
+  performance issues, Core Web Vitals (LCP, INP, CLS), and improve page load
+  speed.
+  --[no-]autoStop  Determines if the trace recording should be automatically
+      stopped. (default true)
+  --filePath <string>  The absolute file path, or a file path relative to the
+      current working directory, to save the raw trace data. For example,
+      trace.json.gz (compressed) or trace.json (uncompressed).
+  --[no-]ignoreCache  Whether to bypass the HTTP cache when reloading the page,
+      to measure a cold page load. Only applies if reload is true.
+  --pageId <number>  Targets a specific page by ID. [required]
+  --[no-]reload  Determines if, once tracing has started, the target page should
+      be automatically reloaded. Navigate the page to the right URL using the
+      navigate_page tool BEFORE starting the trace if reload or autoStop is set
+      to true. (default true)
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== performance_stop_trace
+chrome-devtools performance_stop_trace --pageId <number> [flags]
+  Stop the active performance trace recording on the target webpage.
+  --filePath <string>  The absolute file path, or a file path relative to the
+      current working directory, to save the raw trace data. For example,
+      trace.json.gz (compressed) or trace.json (uncompressed).
+  --pageId <number>  Targets a specific page by ID. [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== press_key
+chrome-devtools press_key --key <string> --pageId <number> [flags]
+  Press a key or key combination. Use this when other input methods like fill()
+  cannot be used (e.g., keyboard shortcuts, navigation keys, or special key
+  combinations).
+  --[no-]includeSnapshot  Whether to include a snapshot in the response. Default
+      is false.
+  --key <string>  A key or a combination (e.g., "Enter", "Control+A",
+      "Control++", "Control+Shift+R"). Modifiers: Control, Shift, Alt, Meta
+      [required]
+  --pageId <number>  Targets a specific page by ID. [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== resize_page
+chrome-devtools resize_page --height <int> --pageId <number> --width <int>
+    [flags]
+  Resizes the page's window so that the page has specified dimension
+  --height <int>  Page height [required]
+  --pageId <number>  Targets a specific page by ID. [required]
+  --width <int>  Page width [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== screencast_start
+chrome-devtools screencast_start --pageId <number> [flags]
+  Starts recording a screencast (video) of the target page.
+  --filePath <string>  Output file path (.mp4). Uses mkdtemp to generate a
+      unique path if not provided.
+  --pageId <number>  Targets a specific page by ID. [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== screencast_stop
+chrome-devtools screencast_stop --pageId <number> [flags]
+  Stops the active screencast recording on the target page.
+  --pageId <number>  Targets a specific page by ID. [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== select_page
+chrome-devtools select_page --pageId <number> [flags]
+  Select a page as a context for future tool calls.
+  --[no-]bringToFront  Whether to focus the page and bring it to the top.
+  --pageId <number>  The ID of the page to select. Call list_pages to get
+      available pages. [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== take_heapsnapshot
+chrome-devtools take_heapsnapshot --filePath <string> --pageId <number> [flags]
+  Capture a heap snapshot of the target page. Use to analyze the memory
+  distribution of JavaScript objects and debug memory leaks.
+  --filePath <string>  A path to a .heapsnapshot file to save the heapsnapshot
+      to. [required]
+  --pageId <number>  Targets a specific page by ID. [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== take_screenshot
+chrome-devtools take_screenshot --pageId <number> [flags]
+  Take a screenshot of the page or element.
+  --filePath <string>  The absolute path, or a path relative to the current
+      working directory, to save the screenshot to instead of attaching it to
+      the response.
+  --format <png|jpeg|webp>  Type of format to save the screenshot as. Default is
+      "png" (default png)
+  --[no-]fullPage  If set to true takes a screenshot of the full page instead of
+      the currently visible viewport. Incompatible with uid.
+  --pageId <number>  Targets a specific page by ID. [required]
+  --quality <number>  Compression quality for JPEG and WebP formats (0-100).
+      Higher values mean better quality but larger file sizes. Ignored for PNG
+      format.
+  --uid <string>  The uid of an element on the page from the page content
+      snapshot. If omitted, takes a page screenshot.
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== take_snapshot
+chrome-devtools take_snapshot --pageId <number> [flags]
+  Take a text snapshot of the target page based on the a11y tree. The snapshot
+  lists page elements along with a unique identifier (uid). Always use the
+  latest snapshot. Prefer taking a snapshot over taking a screenshot. The
+  snapshot indicates the element selected in the DevTools Elements panel (if
+  any).
+  --filePath <string>  The absolute path, or a path relative to the current
+      working directory, to save the snapshot to instead of attaching it to the
+      response.
+  --pageId <number>  Targets a specific page by ID. [required]
+  --[no-]verbose  Whether to include all possible information available in the
+      full a11y tree. Default is false.
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== type_text
+chrome-devtools type_text --pageId <number> --text <string> [flags]
+  Type text using keyboard into a previously focused input
+  --pageId <number>  Targets a specific page by ID. [required]
+  --submitKey <string>  Optional key to press after typing. E.g., "Enter",
+      "Tab", "Escape"
+  --text <string>  The text to type [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== upload_file
+chrome-devtools upload_file --filePaths <string>… --pageId <number> --uid
+    <string> [flags]
+  Upload a file through a provided element.
+  --filePaths <string>…  One or more files paths to upload. File paths have to
+      be local to the browser instance (not the MCP). [required]
+  --[no-]includeSnapshot  Whether to include a snapshot in the response. Default
+      is false.
+  --pageId <number>  Targets a specific page by ID. [required]
+  --uid <string>  The uid of the file input element or an element that will open
+      file chooser on the page from the page content snapshot [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== wait_for
+chrome-devtools wait_for --pageId <number> --text <string>… [flags]
+  Wait for the specified text to appear on the selected page. By default, hidden
+  text is also matched. Set visible to true to wait until the matched text is
+  visible.
+  --pageId <number>  Targets a specific page by ID. [required]
+  --text <string>…  Non-empty list of texts. Resolves when any value appears
+      on the page. [required]
+  --timeout <int>  Maximum wait time in milliseconds. If set to 0, the default
+      timeout will be used.
+  --[no-]visible  If true, wait until the matching text is visible. By default,
+      hidden text also counts. (default false)
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.

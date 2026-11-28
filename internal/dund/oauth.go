@@ -36,11 +36,17 @@ func oauthBroker() *oauth.Broker {
 // OAuth runs one OAuth request for session ses (nil: no session to show a
 // login to).
 func (s *Service) OAuth(ctx context.Context, ses *session, req proto.OAuthReq) *proto.OAuthResult {
+	return s.oauthShown(ctx, ses, req, nil)
+}
+
+// oauthShown is OAuth; with no session, a login's URL goes to show (the
+// asking connection: `dun mcp login`).
+func (s *Service) oauthShown(ctx context.Context, ses *session, req proto.OAuthReq, show func(id, url string)) *proto.OAuthResult {
 	spec, err := oauth.UnmarshalSpec(req.Spec)
 	if err != nil {
 		return &proto.OAuthResult{Error: "oauth: the spec: " + err.Error()}
 	}
-	var notify func(id, url string)
+	notify := show
 	var shown atomic.Bool
 	if ses != nil {
 		notify = func(id, url string) {

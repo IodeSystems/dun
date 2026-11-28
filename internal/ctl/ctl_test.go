@@ -1,13 +1,17 @@
 package ctl
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func testServer(t *testing.T) (*Server, string) {
@@ -122,9 +126,9 @@ func TestParse(t *testing.T) {
 			t.Errorf("group %s: %q", g, help)
 		}
 	}
-	// dunctl --help: every verb, one usage line and one sentence each.
+	// dunctl --help: every verb, one usage line and one sentence each, and mcp's.
 	_, _, _, help, err = Parse([]string{"--help"})
-	if err != nil || strings.Count(help, "\ndunctl ") != len(Verbs) || strings.Contains(help, "dun plan") {
+	if err != nil || strings.Count(help, "\ndunctl ") != len(Verbs)+1 || !strings.Contains(help, "\ndunctl mcp ") || strings.Contains(help, "dun plan") {
 		t.Errorf("top help (%v):\n%s", err, help)
 	}
 	if _, _, _, _, err := Parse([]string{"frob"}); err == nil || !strings.Contains(err.Error(), `no command "frob"`) {
@@ -273,5 +277,175 @@ func TestRun_PlanImportReadsFile(t *testing.T) {
 	}
 	if code := Run([]string{"plan", "import", f + ".none"}, func(k string) string { return env[k] }, nil, false, &out, &errb); code != 1 {
 		t.Errorf("a missing file: exit %d", code)
+	}
+}
+
+func TestCancelOnDisconnect(t *testing.T) {
+	s, tok := testServer(t)
+	seen := make(chan error, 1)
+	started := make(chan struct{})
+	s.Handle("slow", func(ctx context.Context, _ Caller, _ json.RawMessage) (any, error) {
+		close(started)
+		select {
+		case <-ctx.Done():
+			seen <- ctx.Err()
+		case <-time.After(5 * time.Second):
+			seen <- nil
+		}
+		return Text{}, nil
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { <-started; cancel() }()
+	_, _ = Call(ctx, s.Path(), Request{Method: "slow", Token: tok})
+	if err := <-seen; err == nil {
+		t.Fatal("handler did not see the disconnect")
+	}
+}
+
+func TestCancelOnClose(t *testing.T) {
+	s, tok := testServer(t)
+	seen := make(chan error, 1)
+	started := make(chan struct{})
+	s.Handle("slow", func(ctx context.Context, _ Caller, _ json.RawMessage) (any, error) {
+		close(started)
+		<-ctx.Done()
+		seen <- ctx.Err()
+		return Text{}, nil
+	})
+	go Call(context.Background(), s.Path(), Request{Method: "slow", Token: tok})
+	<-started
+	s.Close()
+	select {
+	case <-seen:
+	case <-time.After(3 * time.Second):
+		t.Fatal("no cancel on Close")
+	}
+}
+
+func TestMethodTimeouts(t *testing.T) {
+	s, tok := testServer(t)
+	dl := make(chan time.Duration, 3)
+	h := func(ctx context.Context, _ Caller, _ json.RawMessage) (any, error) {
+		d, ok := ctx.Deadline()
+		if !ok {
+			dl <- 0
+		} else {
+			dl <- time.Until(d)
+		}
+		return Text{}, nil
+	}
+	s.HandleWith("m", MethodOpts{Default: 40 * time.Second, Max: 60 * time.Second}, h)
+	call := func(ms int64) time.Duration {
+		if _, err := Call(context.Background(), s.Path(), Request{Method: "m", Token: tok, TimeoutMS: ms}); err != nil {
+			t.Fatal(err)
+		}
+		return <-dl
+	}
+	if d := call(0); d < 30*time.Second || d > 40*time.Second {
+		t.Errorf("default: %v", d)
+	}
+	if d := call(10_000); d < 5*time.Second || d > 10*time.Second {
+		t.Errorf("override: %v", d)
+	}
+	if d := call(600_000); d > 60*time.Second || d < 50*time.Second {
+		t.Errorf("capped: %v", d)
+	}
+}
+
+func TestHandlerDeadlineEnds(t *testing.T) {
+	s, tok := testServer(t)
+	s.HandleWith("w", MethodOpts{Default: 50 * time.Millisecond}, func(ctx context.Context, _ Caller, _ json.RawMessage) (any, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	rep, err := Call(context.Background(), s.Path(), Request{Method: "w", Token: tok})
+	if err != nil || rep.Error == nil || !strings.Contains(rep.Error.Message, "deadline") {
+		t.Fatalf("%+v %v", rep, err)
+	}
+}
+
+func TestVerbWait(t *testing.T) {
+	env := func(v string) func(string) string { return func(string) string { return v } }
+	v := Verb{}
+	if v.Wait(env("")) != DefaultTimeout || (Verb{Timeout: time.Second}).Wait(env("")) != time.Second {
+		t.Error("defaults")
+	}
+	if v.Wait(env("90")) != 90*time.Second || v.Wait(env("5m")) != 5*time.Minute {
+		t.Error("override")
+	}
+}
+
+func TestLargeReply(t *testing.T) {
+	s, tok := testServer(t)
+	big := strings.Repeat("x", 5<<20)
+	s.Handle("big", func(context.Context, Caller, json.RawMessage) (any, error) { return Text{Text: big}, nil })
+	rep, err := Call(context.Background(), s.Path(), Request{Method: "big", Token: tok})
+	if err != nil || rep.Error != nil || rep.V != ProtocolVersion {
+		t.Fatalf("%v %+v", err, rep.Error)
+	}
+	var tx Text
+	if json.Unmarshal(rep.Result, &tx); len(tx.Text) != len(big) {
+		t.Errorf("got %d bytes", len(tx.Text))
+	}
+	// the server's cap: an error reply, not a dropped line
+	s2, tok2 := testServer(t)
+	s2.SetLimits(0, 1<<20)
+	s2.Handle("big", func(context.Context, Caller, json.RawMessage) (any, error) { return Text{Text: big}, nil })
+	rep, err = Call(context.Background(), s2.Path(), Request{Method: "big", Token: tok2})
+	if err != nil || rep.Error == nil || !strings.Contains(rep.Error.Message, "reply over") || rep.Error.Code != CodeTooLarge {
+		t.Fatalf("server cap: %v %+v", err, rep)
+	}
+	// the client's cap
+	_, err = CallMax(context.Background(), s.Path(), Request{Method: "big", Token: tok}, 1<<20)
+	if err == nil || !strings.Contains(err.Error(), "reply over") {
+		t.Fatalf("client cap: %v", err)
+	}
+}
+
+func TestRequestOverLimit(t *testing.T) {
+	s, tok := testServer(t)
+	p, _ := json.Marshal(strings.Repeat("y", 2<<20))
+	rep, err := Call(context.Background(), s.Path(), Request{Method: "echo", Token: tok, Params: p})
+	if err == nil && (rep.Error == nil || !strings.Contains(rep.Error.Message, "request over") || rep.Error.Code != CodeBadRequest) {
+		t.Fatalf("%+v", rep)
+	}
+}
+
+// A client that half-closes (shutdown SHUT_WR) after its request still
+// gets the reply: only a full close is a disconnect (Linux; elsewhere a
+// half-close is one, docs "Timeouts and cancellation").
+func TestHalfCloseIsNotDisconnect(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("half-close is a disconnect off Linux")
+	}
+	s, tok := testServer(t)
+	s.Handle("slow", func(ctx context.Context, _ Caller, _ json.RawMessage) (any, error) {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(700 * time.Millisecond):
+			return Text{Text: "done"}, nil
+		}
+	})
+	c, err := net.Dial("unix", s.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	b, _ := json.Marshal(Request{Method: "slow", Token: tok})
+	if _, err := c.Write(append(b, '\n')); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.(*net.UnixConn).CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	line, err := bufio.NewReader(c).ReadBytes('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rep Reply
+	if json.Unmarshal(line, &rep) != nil || rep.Error != nil || !strings.Contains(string(rep.Result), "done") {
+		t.Errorf("reply after a half-close: %s", line)
 	}
 }

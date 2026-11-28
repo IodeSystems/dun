@@ -1,0 +1,410 @@
+// generated — do not edit · tools-hash 2bf4049af2a871bba9e345e1443de3ea4708cc6aaab0ff956edbffbba3b53533 · generator v0-test
+// server edge-cases
+import type { Result } from "@iodesystems/dun-mcp/runtime";
+export { McpError } from "@iodesystems/dun-mcp/runtime";
+export type { Result };
+
+export interface AdditionalPropsArgs {
+  counts?: Record<string, number>;
+  labels?: {
+    name?: string;
+  } & Record<string, string>;
+  closed?: {
+    a?: string;
+  };
+  open?: {};
+  keyed?: Record<string, boolean>;
+  reqOnly?: {
+    must: number;
+  } & Record<string, number>;
+}
+
+/**
+ * MCP tool additional_props.
+ *
+ * MCP tool name: additional_props
+ * @param args.counts
+ * @param args.labels
+ * @param args.closed
+ * @param args.open
+ * @param args.keyed
+ * @param args.reqOnly
+ */
+export declare function additional_props(args?: AdditionalPropsArgs): Promise<Result>;
+
+export interface AllOfArgs {
+  /** Base plus extra. */
+  merged?: {
+    id: string;
+    extra: number;
+  };
+  /** A single ref wrapped to carry a description. */
+  wrapped?: AllOfArgs_Base;
+  bounds?: number;
+  conflict?: unknown;
+  /** 2019-09 $ref with siblings */
+  refSiblings?: {
+    id: string;
+    more?: boolean;
+  };
+}
+
+/** The base. */
+export interface AllOfArgs_Base {
+  id: string;
+}
+
+/**
+ * MCP tool all_of.
+ *
+ * MCP tool name: all_of
+ * @param args.merged - Base plus extra.
+ * @param args.wrapped - A single ref wrapped to carry a description.
+ * @param args.bounds
+ * @param args.conflict
+ * @param args.refSiblings - 2019-09 $ref with siblings
+ * @remarks schema fallback at inputSchema#/properties/conflict: allOf: members disagree on type ("string" vs "integer")
+ */
+export declare function all_of(args?: AllOfArgs): Promise<Result>;
+
+/** Args */
+export interface AnnotationsArgs {
+  /**
+   * Old
+   * @default "a"
+   * @format uri
+   * @deprecated
+   */
+  old?: string;
+  /** @format date-time */
+  when?: string;
+  "x-ext"?: string;
+}
+
+/**
+ * MCP tool annotations.
+ *
+ * MCP tool name: annotations
+ * @param args.old
+ * @param args.when
+ * @param args.x-ext
+ */
+export declare function annotations(args?: AnnotationsArgs): Promise<Result>;
+
+export interface DeepNestingArgs {
+  l1?: {
+    l2?: {
+      l3?: {
+        l4?: {
+          l5?: {
+            /** deep */
+            l6: string;
+          };
+        }[];
+      };
+    };
+  };
+}
+
+/**
+ * MCP tool deep_nesting.
+ *
+ * MCP tool name: deep_nesting
+ * @param args.l1
+ */
+export declare function deep_nesting(args?: DeepNestingArgs): Promise<Result>;
+
+export interface Draft4Args {
+  n?: number;
+  ref?: Draft4Args_Thing;
+  untypedObject?: {
+    a?: string;
+  };
+  empty?: unknown;
+}
+
+export type Draft4Args_Thing = string;
+
+/**
+ * MCP tool draft4.
+ *
+ * MCP tool name: draft4
+ * @param args.n
+ * @param args.ref
+ * @param args.untypedObject
+ * @param args.empty
+ */
+export declare function draft4(args?: Draft4Args): Promise<Result>;
+
+export interface FallbacksArgs {
+  tuple?: unknown;
+  oldTuple?: unknown;
+  patterned?: unknown;
+  cond?: unknown;
+  negated?: unknown;
+  deps?: unknown;
+  remote?: unknown;
+  anchor?: unknown;
+  missing?: unknown;
+  uneval?: unknown;
+  has?: unknown;
+  lookahead?: string;
+  never?: unknown;
+  both?: unknown;
+  untypedMix?: unknown;
+  badType?: unknown;
+}
+
+/**
+ * Each property uses a keyword the IR does not support.
+ *
+ * MCP tool name: fallbacks
+ * @param args.tuple
+ * @param args.oldTuple
+ * @param args.patterned
+ * @param args.cond
+ * @param args.negated
+ * @param args.deps
+ * @param args.remote
+ * @param args.anchor
+ * @param args.missing
+ * @param args.uneval
+ * @param args.has
+ * @param args.lookahead
+ * @param args.never
+ * @param args.both
+ * @param args.untypedMix
+ * @param args.badType
+ * @remarks schema fallback at inputSchema#/properties/tuple: prefixItems is not supported
+ * @remarks schema fallback at inputSchema#/properties/oldTuple: tuple items (items as an array) are not supported
+ * @remarks schema fallback at inputSchema#/properties/patterned: patternProperties is not supported
+ * @remarks schema fallback at inputSchema#/properties/cond: if is not supported
+ * @remarks schema fallback at inputSchema#/properties/negated: not is not supported
+ * @remarks schema fallback at inputSchema#/properties/deps: dependentRequired is not supported
+ * @remarks schema fallback at inputSchema#/properties/remote: remote $ref "https://example.com/schema.json" is not supported
+ * @remarks schema fallback at inputSchema#/properties/anchor: anchor $ref "#thing" is not supported
+ * @remarks schema fallback at inputSchema#/properties/missing: unresolved $ref "#/$defs/Nope"
+ * @remarks schema fallback at inputSchema#/properties/uneval: unevaluatedProperties is not supported
+ * @remarks schema fallback at inputSchema#/properties/has: contains is not supported
+ * @remarks schema fallback at inputSchema#/properties/lookahead: pattern "^(?!x).*$" is not RE2; not checked
+ * @remarks schema fallback at inputSchema#/properties/never: false schema (no value is valid)
+ * @remarks schema fallback at inputSchema#/properties/both: anyOf and oneOf together are not supported
+ * @remarks schema fallback at inputSchema#/properties/untypedMix: keywords for several types (object, array) and no type
+ * @remarks schema fallback at inputSchema#/properties/badType: unknown type "date"
+ */
+export declare function fallbacks(args?: FallbacksArgs): Promise<Result>;
+
+export interface InjectionArgs {
+  /** *\/ alert(1) /* */
+  "q\"uote"?: string;
+  mode?: "a'b" | "c\"d" | "`e`" | "\"\"\"" | "${x}" | "\\";
+  "__import__('os').system('x')"?: string;
+  /** @default "\"\"\"\nexit()" */
+  "line\nbreak"?: string;
+}
+
+/**
+ * Ends a docstring """ and a comment *\/ and a template ${process.exit(1)} `rm -rf /`
+ * new line # not a comment nul
+ *
+ * MCP tool name: injection
+ * @param args.q"uote - *\/ alert(1) /*
+ * @param args.mode
+ * @param args.__import__('os').system('x')
+ * @param args.line break
+ */
+export declare function injection(args?: InjectionArgs): Promise<Result>;
+
+export interface KeywordNamesArgs {
+  class: string;
+  from?: string;
+  type?: string;
+  import?: boolean;
+  def?: number;
+  lambda?: number;
+  None?: null;
+  default?: string;
+  function?: string;
+  "hyphen-name": string;
+  "with space"?: string;
+  "x.y"?: string;
+  $weird?: string;
+  "123start"?: string;
+  "a/b~c"?: string;
+  "naïve"?: string;
+  kwargs?: {};
+  self?: string;
+  args?: unknown[];
+  __proto__?: string;
+  constructor?: string;
+}
+
+/**
+ * Property names that are keywords, builtins or not identifiers.
+ *
+ * MCP tool name: keyword-names
+ * @param args.class
+ * @param args.from
+ * @param args.type
+ * @param args.import
+ * @param args.def
+ * @param args.lambda
+ * @param args.None
+ * @param args.default
+ * @param args.function
+ * @param args.hyphen-name
+ * @param args.with space
+ * @param args.x.y
+ * @param args.$weird
+ * @param args.123start
+ * @param args.a/b~c
+ * @param args.naïve
+ * @param args.kwargs
+ * @param args.self
+ * @param args.args
+ * @param args.__proto__
+ * @param args.constructor
+ */
+export declare function keyword_names(args: KeywordNamesArgs): Promise<Result>;
+
+export interface MixedEnumArgs {
+  v?: "a" | 1 | true | null | 2.5 | unknown;
+  c?: 42;
+  /** @default "x" */
+  typed?: "x" | "y";
+}
+
+/**
+ * MCP tool mixed_enum.
+ *
+ * MCP tool name: mixed_enum
+ * @param args.v
+ * @param args.c
+ * @param args.typed
+ */
+export declare function mixed_enum(args?: MixedEnumArgs): Promise<Result>;
+
+export interface NestedArraysArgs {
+  grid?: {
+    x: number;
+    tags?: string[];
+  }[][];
+  anything?: unknown[];
+}
+
+/**
+ * MCP tool nested_arrays.
+ *
+ * MCP tool name: nested_arrays
+ * @param args.grid
+ * @param args.anything
+ */
+export declare function nested_arrays(args?: NestedArraysArgs): Promise<Result>;
+
+export interface NoInputSchemaArgs {}
+
+/**
+ * A tool with no inputSchema at all.
+ *
+ * MCP tool name: no_input_schema
+ */
+export declare function no_input_schema(args?: NoInputSchemaArgs): Promise<Result>;
+
+export interface NullableArgs {
+  /** string or null */
+  typeArray?: string | null;
+  anyOfNull?: ("light" | "dark") | null;
+  openapi?: number | null;
+  multi?: number | string | boolean[];
+}
+
+/**
+ * MCP tool nullable.
+ *
+ * MCP tool name: nullable
+ * @param args.typeArray - string or null
+ * @param args.anyOfNull
+ * @param args.openapi
+ * @param args.multi
+ */
+export declare function nullable(args?: NullableArgs): Promise<Result>;
+
+export interface OneofObjectsArgs {
+  /** A shape. */
+  shape: {
+    kind: "circle";
+    r: number;
+  } | {
+    kind: "square";
+    side: number;
+  };
+  target?: {
+    id: string;
+    path?: string;
+  } | {
+    id?: string;
+    path: string;
+  };
+}
+
+/**
+ * MCP tool oneof_objects.
+ *
+ * MCP tool name: oneof_objects
+ * @param args.shape - A shape.
+ * @param args.target
+ */
+export declare function oneof_objects(args: OneofObjectsArgs): Promise<Result>;
+
+export interface RefCycleArgs {
+  tree: RefCycleArgs_Node;
+  a?: RefCycleArgs_A;
+  again?: RefCycleArgs_Root;
+}
+
+export interface RefCycleArgs_A {
+  b?: RefCycleArgs_B;
+}
+
+export interface RefCycleArgs_B {
+  a?: RefCycleArgs_A;
+}
+
+export interface RefCycleArgs_Node {
+  name: string;
+  children?: RefCycleArgs_Node[];
+}
+
+export interface RefCycleArgs_Root {
+  tree: RefCycleArgs_Node;
+  a?: RefCycleArgs_A;
+  again?: RefCycleArgs_Root;
+}
+
+/**
+ * Tree with a self-referencing node, a mutual cycle and root recursion.
+ *
+ * MCP tool name: ref_cycle
+ * @param args.tree
+ * @param args.a
+ * @param args.again
+ */
+export declare function ref_cycle(args: RefCycleArgs): Promise<Result>;
+
+export interface WithOutputArgs {}
+
+export interface WithOutputOutput {
+  ok: boolean;
+  items?: WithOutputOutput_Item[];
+}
+
+export interface WithOutputOutput_Item {
+  id?: string;
+}
+
+/**
+ * With Output
+ *
+ * MCP tool name: with_output
+ */
+export declare function with_output(args?: WithOutputArgs): Promise<WithOutputOutput | Result>;

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -97,6 +98,28 @@ type Verb struct {
 	// caller's side: "-" or none is stdin) into ReadInto; the param is sent
 	// as the file's absolute path.
 	ReadFile, ReadInto string
+	// Timeout is the client's wait (0: DefaultTimeout). DUN_CTL_TIMEOUT overrides.
+	Timeout time.Duration
+}
+
+// DefaultTimeout is a verb's wait when it names none.
+const DefaultTimeout = 2 * time.Minute
+
+// Wait is how long a call of v waits: DUN_CTL_TIMEOUT (a Go duration, or
+// seconds) over the verb's Timeout over DefaultTimeout.
+func (v Verb) Wait(getenv func(string) string) time.Duration {
+	if e := strings.TrimSpace(getenv("DUN_CTL_TIMEOUT")); e != "" {
+		if d, err := time.ParseDuration(e); err == nil && d > 0 {
+			return d
+		}
+		if n, err := strconv.ParseFloat(e, 64); err == nil && n > 0 {
+			return time.Duration(n * float64(time.Second))
+		}
+	}
+	if v.Timeout > 0 {
+		return v.Timeout
+	}
+	return DefaultTimeout
 }
 
 // stepArg is a step number as a positional argument.
@@ -246,11 +269,12 @@ func GroupHelp(group string) string {
 // its help.
 func Help() string {
 	var b strings.Builder
-	b.WriteString(Cmd + ": this dun session's plan, sub-agents, background jobs, ask and recap.\n")
+	b.WriteString(Cmd + ": this dun session's plan, sub-agents, background jobs, ask, recap and MCP servers.\n")
 	for _, v := range Verbs {
 		first, _, _ := strings.Cut(v.Help, ". ")
 		b.WriteString(v.Usage() + "\n  " + strings.TrimSuffix(first, ".") + ".\n")
 	}
+	b.WriteString(MCPHelp)
 	b.WriteString("Each command takes --help.\n")
 	return b.String()
 }
@@ -400,11 +424,25 @@ func (v Verb) param(name string) (Param, bool) {
 
 func isHelp(a string) bool { return a == "--help" || a == "-h" || a == "help" }
 
+// MCP is `dunctl mcp …` (internal/mcpx/cli, set by the binary): its
+// commands are made at run time from the servers' schemas, not from
+// Verbs. stdin is nil when it holds no data.
+var MCP func(args []string, getenv func(string) string, stdin io.Reader, stdout, stderr io.Writer) int
+
+// MCPHelp is `dunctl --help`'s line for mcp.
+const MCPHelp = Cmd + " mcp [<server> [<tool> [flags]]] [--help]\n  This session's MCP servers: list them, a server's tools, a tool's flags; call a tool.\n"
+
 // Run is the command line: parse args, call the session's socket, print
 // the answer. stdin is read for a verb's Stdin param when stdinData is
 // true (stdin is a file or a pipe). The exit code: 0 done, 1 refused or
 // failed, 2 a usage error.
 func Run(args []string, getenv func(string) string, stdin io.Reader, stdinData bool, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "mcp" && MCP != nil {
+		if !stdinData {
+			stdin = nil
+		}
+		return MCP(args[1:], getenv, stdin, stdout, stderr)
+	}
 	v, params, session, help, err := Parse(args)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -440,7 +478,7 @@ func Run(args []string, getenv func(string) string, stdin io.Reader, stdinData b
 		return 1
 	}
 	raw, _ := json.Marshal(params)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), v.Wait(getenv))
 	defer cancel()
 	rep, err := Call(ctx, env.Sock, Request{ID: 1, Method: v.Method, Token: env.Token, Session: env.Session, Params: raw})
 	if err != nil {
@@ -449,6 +487,10 @@ func Run(args []string, getenv func(string) string, stdin io.Reader, stdinData b
 	}
 	if rep.Error != nil {
 		fmt.Fprintf(stderr, "%s: %s\n", v.full(), rep.Error.Message)
+		return 1
+	}
+	if rep.V > ProtocolVersion {
+		fmt.Fprintf(stderr, "%s: the socket speaks protocol v%d; this dunctl knows v%d\n", v.full(), rep.V, ProtocolVersion)
 		return 1
 	}
 	var t Text

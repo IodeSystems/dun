@@ -1,0 +1,32 @@
+{
+  "name": "tools-needs-login",
+  "about": "The server's tools cannot be listed until the person logs in; the call does not wait for a login.",
+  "socket": "session",
+  "env": {
+    "DUN_CTL": "/tmp/dun-s1/ctl.sock",
+    "DUN_SESSION": "s1",
+    "DUN_SESSION_TOKEN": "tok-parent"
+  },
+  "request": {
+    "id": 1,
+    "method": "mcp.tools",
+    "token": "tok-parent",
+    "session": "s1",
+    "params": {
+      "server": "jira"
+    }
+  },
+  "reply": {
+    "v": 1,
+    "id": 1,
+    "error": {
+      "message": "jira needs a login: the person runs `dun mcp login jira`",
+      "code": "needs_login",
+      "data": {
+        "server": "jira",
+        "login": "dun mcp login jira"
+      }
+    }
+  },
+  "exit": 3
+}

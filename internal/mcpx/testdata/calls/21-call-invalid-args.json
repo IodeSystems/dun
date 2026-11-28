@@ -1,0 +1,40 @@
+{
+  "name": "call-invalid-args",
+  "about": "The MCP server refused the args (JSON-RPC -32602).",
+  "socket": "session",
+  "env": {
+    "DUN_CTL": "/tmp/dun-s1/ctl.sock",
+    "DUN_SESSION": "s1",
+    "DUN_SESSION_TOKEN": "tok-parent"
+  },
+  "request": {
+    "id": 1,
+    "method": "mcp.call",
+    "token": "tok-parent",
+    "session": "s1",
+    "params": {
+      "server": "github",
+      "tool": "search_repos",
+      "args": {
+        "limit": 3
+      }
+    }
+  },
+  "reply": {
+    "v": 1,
+    "id": 1,
+    "error": {
+      "message": "search_repos: missing required argument query",
+      "code": "invalid_args",
+      "data": {
+        "errors": [
+          {
+            "path": "",
+            "message": "missing required argument query"
+          }
+        ]
+      }
+    }
+  },
+  "exit": 2
+}

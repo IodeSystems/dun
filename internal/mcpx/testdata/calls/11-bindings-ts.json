@@ -1,0 +1,33 @@
+{
+  "name": "bindings-ts",
+  "about": "The generated JS module and its .d.ts.",
+  "socket": "session",
+  "env": {
+    "DUN_CTL": "/tmp/dun-s1/ctl.sock",
+    "DUN_SESSION": "s1",
+    "DUN_SESSION_TOKEN": "tok-parent"
+  },
+  "request": {
+    "id": 1,
+    "method": "mcp.bindings",
+    "token": "tok-parent",
+    "session": "s1",
+    "params": {
+      "server": "github",
+      "lang": "ts"
+    }
+  },
+  "reply": {
+    "v": 1,
+    "id": 1,
+    "result": {
+      "server": "github",
+      "lang": "ts",
+      "tools_hash": "a692789b65c3fbc6e887e47807b72926b778d9569eefa302218b3720b0a36189",
+      "path": "/tmp/dun-s1/lib/node/@iodesystems/dun-mcp/servers/github.js",
+      "import": "@iodesystems/dun-mcp/servers/github",
+      "generator": "mcpx-gen/1"
+    }
+  },
+  "exit": 0
+}

@@ -613,6 +613,7 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 	if err == nil {
 		phase.set("waiting for the handshake")
 		th := time.Now()
+		mcfg.Authorization = mcpserver.RecordAuth(s.ID, mcfg.Authorization)
 		err = mgr.StartServer(ctx, mcfg)
 		if err != nil && shared {
 			h.unshare(s.ID, true)
@@ -1314,20 +1315,28 @@ func ingestTargets(workspace string) []string {
 // that id is running. It returns the file written; a server that saved but
 // did not start returns both the path and the error.
 func (h *Harness) AddServer(ctx context.Context, spec mcpserver.Spec) (string, error) {
+	return h.AddServerAt(ctx, spec, mcpserver.ScopeGlobal)
+}
+
+// PrepareAddSpec checks a server definition before it is saved and fills
+// in what saving it implies: the mode and instance as stored, and an
+// oauth block for a remote server that answers with an OAuth challenge
+// (internal/oauth/oauthauto.go). `/mcp add` and `dun mcp add` both use it.
+func PrepareAddSpec(ctx context.Context, spec mcpserver.Spec) (mcpserver.Spec, error) {
 	if !mcpserver.IDPattern.MatchString(spec.ID) {
-		return "", fmt.Errorf("an id is lowercase letters, digits, - and _ (got %q)", spec.ID)
+		return spec, fmt.Errorf("an id is lowercase letters, digits, - and _ (got %q)", spec.ID)
 	}
 	if mcpserver.IsBuiltin(spec.ID) {
-		return "", fmt.Errorf("%q is a built-in server; pick another id", spec.ID)
+		return spec, fmt.Errorf("%q is a built-in server; pick another id", spec.ID)
 	}
 	if (spec.URL == "") == (spec.Command == "") {
-		return "", fmt.Errorf("a server has a url or a command, not both")
+		return spec, fmt.Errorf("a server has a url or a command, not both")
 	}
 	// A value the spec names stays explicit ("direct", "shared"): empty
 	// means unspecified, and keeps the stored entry's (PutUserServer).
 	via, err := mcpserver.NormalizeVia(spec.Via)
 	if err != nil {
-		return "", err
+		return spec, err
 	}
 	named := strings.TrimSpace(spec.Via) != ""
 	if spec.Via = via; named && via == "" {
@@ -1335,7 +1344,7 @@ func (h *Harness) AddServer(ctx context.Context, spec mcpserver.Spec) (string, e
 	}
 	namedInstance := strings.TrimSpace(spec.Instance) != ""
 	if spec.Instance, err = mcpserver.NormalizeInstance(spec.Instance); err != nil {
-		return "", err
+		return spec, err
 	}
 	if namedInstance && spec.Instance == "" {
 		spec.Instance = mcpserver.InstanceShared
@@ -1344,10 +1353,10 @@ func (h *Harness) AddServer(ctx context.Context, spec mcpserver.Spec) (string, e
 	// filled in.
 	merged, err := mcpserver.KeepSwitches(spec)
 	if err != nil {
-		return "", err
+		return spec, err
 	}
 	if mv, _ := mcpserver.NormalizeVia(merged.Via); merged.Instance == mcpserver.InstanceAgent && mv == mcpserver.ViaShell {
-		return "", fmt.Errorf("instance agent is for a standalone server: a scripted one runs in the session's shell, which a sub-agent shares")
+		return spec, fmt.Errorf("instance agent is for a standalone server: a scripted one runs in the session's shell, which a sub-agent shares")
 	}
 	// A remote server with no credentials that answers with an OAuth
 	// challenge logs in with OAuth; dun picks the client (internal/oauth/oauthauto.go).
@@ -1355,11 +1364,34 @@ func (h *Harness) AddServer(ctx context.Context, spec mcpserver.Spec) (string, e
 		spec.OAuth = &oauth.Spec{}
 	}
 	if err := mcpserver.CheckOAuth(spec, via); err != nil {
+		return spec, err
+	}
+	return spec, nil
+}
+
+// AddServerAt is AddServer at scope: global (the user list), project
+// (this workspace's machine state) or session (this session's sidecar, a
+// server only it has).
+func (h *Harness) AddServerAt(ctx context.Context, spec mcpserver.Spec, scope string) (string, error) {
+	spec, err := PrepareAddSpec(ctx, spec)
+	if err != nil {
 		return "", err
 	}
-	on := true
-	spec.Autostart = &on
-	path, err := mcpserver.PutUserServer(spec)
+	var path string
+	switch scope {
+	case mcpserver.ScopeGlobal, mcpserver.ScopeProject:
+		path, err = mcpserver.PutServerAt(h.configDir(), scope, spec)
+	case mcpserver.ScopeSession:
+		on := true
+		def := spec
+		def.Autostart = nil
+		path, err = h.editSession(spec.ID, func(s *mcpserver.SessionServer) { s.Def, s.On = &def, &on })
+		if err == nil && path == "" {
+			path = "this session"
+		}
+	default:
+		return "", fmt.Errorf("scope %q: want global, project or session", scope)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -1379,6 +1411,47 @@ func (h *Harness) AddServer(ctx context.Context, spec mcpserver.Spec) (string, e
 		return path, h.startServer(ctx, s)
 	}
 	return path, nil
+}
+
+// RemoveServerAt takes id away at scope: global is RemoveServer; project
+// drops its entry in this workspace's state; session drops this session's
+// entry (a server only it had, and its switches). It returns the files
+// changed.
+func (h *Harness) RemoveServerAt(ctx context.Context, id, scope string) ([]string, error) {
+	var changed []string
+	switch scope {
+	case mcpserver.ScopeGlobal:
+		return h.RemoveServer(id)
+	case mcpserver.ScopeProject:
+		var err error
+		if changed, err = mcpserver.RemoveAt(h.configDir(), scope, id); err != nil {
+			return changed, err
+		}
+	case mcpserver.ScopeSession:
+		h.srvMu.Lock()
+		_, in := h.sessSw[id]
+		h.srvMu.Unlock()
+		if !in {
+			return nil, fmt.Errorf("this session has no entry for %q", id)
+		}
+		path, err := h.editSession(id, func(s *mcpserver.SessionServer) { *s = mcpserver.SessionServer{} })
+		if err != nil {
+			return nil, err
+		}
+		if path != "" {
+			changed = append(changed, path)
+		}
+	default:
+		return nil, fmt.Errorf("scope %q: want global, project or session", scope)
+	}
+	if err := h.reloadServers(ctx, true, nil); err != nil {
+		return changed, err
+	}
+	if _, err := h.knownServer(id); err != nil && h.mgr.ServerStarted(id) {
+		h.mgr.StopServer(id)
+		h.applyTools()
+	}
+	return changed, nil
 }
 
 // RemoveServer stops a server /mcp add saved and deletes it from the user

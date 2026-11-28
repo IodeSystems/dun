@@ -54,10 +54,43 @@ mcpshell's args) and exec's environment are as before
   too; otherwise the heading stays and content is the body. The section runs
   to the next heading of its level or above.
 
-No tool server starts in a lean session (no eval, no node_*, no search), so
+The MCP servers' tools are not in the list: a lean session runs its servers
+(all but the shell; a scripted one is connected directly) and bash reaches
+them through mcpx (`docs/mcpx-protocol.md`): `dunctl mcp`, Python
+`from dun_mcp.servers import <server>`, JS
+`@iodesystems/dun-mcp/servers/<server>` (`internal/harness/leanmcp.go`). So
 the set never changes and there is no "your tools changed" aside. Gone: eval,
 jobs, recap (`dunctl recap` instead), file_edit, the plan_* tools, agent,
 ask_user, asks, memory, skill. A call to one of dun's own names (`exec`, `file_edit`) is refused.
+
+## MCP servers
+
+The prompt ends with one line per server on for the session, as it was when
+the session started (the session waits up to 5 s for its servers first):
+
+```
+MCP servers: `dunctl mcp <server> --help` lists a server's tools; Python `from dun_mcp.servers import <server>`; JS `@iodesystems/dun-mcp/servers/<server>`.
+- playwright (25 tools): browser automation
+- jira (needs login): issues and sprints
+```
+
+The count is the tools on (switches apply); "(needs login)", "(starting)",
+"(not available)" replace it. The blurb, at most 60 characters: the
+server's `description` in mcp.json, else its extension manifest's line,
+else the first sentence of its initialize instructions, else its serverInfo
+title or name. Never a tool's name or schema. A server that starts, stops,
+or changes its tools later (`tools/list_changed`: dun restarts it to list
+them again, at most once per 10 s, since agentkit does not re-list) is a
+notice in the same form (`MCP servers changed:`); `dunctl mcp` prints the
+same lines, off servers too.
+
+The runtimes are written into `<isoTmp>/lib` (a child's `lib.<n>`), and
+each running server's generated module is linked there
+(`internal/mcpx/gencache`); bash has `PYTHONPATH=<lib>/python`,
+`NODE_PATH=<lib>/node`, `NODE_OPTIONS=--import …/register.mjs` (left out on
+a host whose node is older than 18.19 / 20.6: it would refuse to start)
+and `DUN_MCP_JS`. Under `--docker` the isolation tmp's read-only mount
+carries them. mcp.call writes images and long text into `<isoTmp>/mcp-out`.
 
 ## Plan file
 
@@ -194,9 +227,10 @@ One JSON line request, one JSON line reply, one call per connection:
 Methods are namespaced: `plan.add`, `plan.start`, `plan.close`,
 `plan.block`, `plan.drop`, `plan.show`, `plan.import`, `plan.result`,
 `plan.reopen`, `agent.run`, `agent.tell`,
-`agent.stop`, `ask`; `mcp.call` and `mcp.list` are reserved for the mcpx
-work. A result for a reader is `{"text": …}`. `internal/ctl` imports nothing
-of dun's, so another binary can be its client.
+`agent.stop`, `ask`; `mcp.servers`, `mcp.tools`, `mcp.bindings` and
+`mcp.call` are mcpx's (`mcpx-protocol.md`). A result for a reader is
+`{"text": …}`. `internal/ctl` imports nothing of dun's, so another
+binary can be its client.
 
 A token (32 random bytes, hex) names a caller: a harness and its role. Every
 harness of a lean process has one, given at its start and revoked at its
@@ -205,7 +239,8 @@ close; the root's is role `parent` (plan and agent operations), a child's is
 `session` is not the token's is refused, as is an unknown or missing token.
 
 bash's environment (`withExecEnv`): `DUN_SESSION`, `DUN_SESSION_ID`,
-`DUN_CTL=<socket>`, `DUN_SESSION_TOKEN=<token>`, `DUN_PLAN=<plan file>`; on the host `PATH` begins
+`DUN_CTL=<socket>`, `DUN_SESSION_TOKEN=<token>`, `DUN_PLAN=<plan file>`, and
+mcpx's import paths ("MCP servers" above); on the host `PATH` begins
 with `<isoTmp>/bin`, which holds only `dunctl`, a link to the running
 binary (dun itself is not on the model's PATH). Under `--docker` the binary
 (static) is mounted read-only as `/usr/local/bin/dunctl`

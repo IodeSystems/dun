@@ -61,6 +61,8 @@ type Server struct {
 	// TokenCmd is a shell command that prints a bearer token on stdout
 	// (Spec.TokenCmd). The harness runs it on connect and after a 401.
 	TokenCmd string
+	// Description is the person's line for it (Spec.Description).
+	Description string
 	// OAuth, when set, logs in to the server and sends the token it gets
 	// (internal/oauth/mcpoauth.go) instead of a fixed Bearer.
 	OAuth *oauth.Spec

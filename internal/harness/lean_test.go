@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"encoding/json"
+	"github.com/iodesystems/dun/internal/mcpserver"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -56,8 +57,15 @@ func TestLean_ToolsAndPrompt(t *testing.T) {
 	if got := strings.Join(h.ToolNames(), ","); got != "bash,read,write" {
 		t.Fatalf("tools: %s", got)
 	}
-	if len(h.specs) != 0 {
-		t.Errorf("servers in lean: %v", h.specs)
+	// The servers but the shell; none of the defaults starts on its own,
+	// and none is listed in the prompt (leanmcp.go).
+	for _, s := range h.specs {
+		if s.ID == mcpserver.ServerShell || s.Autostart {
+			t.Errorf("server in lean: %s autostart %v", s.ID, s.Autostart)
+		}
+	}
+	if strings.Contains(h.Session.System, "MCP servers") {
+		t.Errorf("an MCP section with no server on:\n%s", h.Session.System)
 	}
 	sys := h.Session.System
 	if sys != leanSystemHead+leanFlowAlone+leanSystemTail+execDirRule("bash", h.cfg.Exec)+leanSystemClip+systemAlone || !strings.Contains(sys, "Each bash starts in the project dir "+ws) ||

@@ -1,0 +1,285 @@
+filesystem <tool> [flags]  (16 tools; <tool> --help lists its flags)
+  read_file                    Read the complete contents of a file as text.
+  read_text_file               Read the complete contents of a file from the
+                               file system as text.
+  read_media_file              Read a file and return it as a base64-encoded
+                               content block with its MIME type.
+  read_multiple_files          Read the contents of multiple files
+                               simultaneously.
+  write_file                   Create a new file or completely overwrite an
+                               existing file with new content.
+  append_file                  Append text to the end of a file, creating the
+                               file if it does not exist.
+  edit_file                    Make line-based edits to a text file.
+  create_directory             Create a new directory or ensure a directory
+                               exists.
+  list_directory               List the files and directories directly inside a
+                               path, each marked [FILE] or [DIR].
+  list_directory_with_sizes    List the files and directories directly inside a
+                               path with each file's size, marked [FILE] or
+                               [DIR], sorted by name or by size, largest first
+                               (sortBy).
+  directory_tree               Get a recursive tree view of files and
+                               directories as a JSON structure.
+  move_file                    Move or rename files and directories.
+  copy_file                    Copy a file to a new location, without reading
+                               its content into the conversation.
+  search_files                 Find files and directories by NAME, not by
+                               content: this tool never reads or searches inside
+                               files.
+  get_file_info                Retrieve detailed metadata about a file or
+                               directory.
+  list_allowed_directories     Returns the list of directories that this server
+                               is allowed to access.
+
+=== read_file
+filesystem read_file --path <string> [flags]
+  Read the complete contents of a file as text. DEPRECATED: Use read_text_file
+  instead.
+  --path <string>  The file to read as text. Absolute, or relative to an allowed
+      directory; it must resolve inside the allowed directories. [required]
+  --tail <int>  If provided, returns only the last N lines of the file
+  --head <int>  If provided, returns only the first N lines of the file
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== read_text_file
+filesystem read_text_file --path <string> [flags]
+  Read the complete contents of a file from the file system as text. Handles
+  various text encodings and provides detailed error messages if the file cannot
+  be read. Use this tool when you need to examine the contents of a single file.
+  Use the 'head' parameter to read only the first N lines of a file, or the
+  'tail' parameter to read only the last N lines of a file. Operates on the file
+  as text regardless of extension. Only works within allowed directories.
+  --path <string>  The file to read as text. Absolute, or relative to an allowed
+      directory; it must resolve inside the allowed directories. [required]
+  --tail <int>  If provided, returns only the last N lines of the file
+  --head <int>  If provided, returns only the first N lines of the file
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== read_media_file
+filesystem read_media_file --path <string> [flags]
+  Read a file and return it as a base64-encoded content block with its MIME
+  type. Image and audio files are returned as image/audio content; any other
+  file type is returned as an embedded resource. Only works within allowed
+  directories.
+  --path <string>  The image, audio or other file to read as base64. Absolute,
+      or relative to an allowed directory; it must resolve inside the allowed
+      directories. [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== read_multiple_files
+filesystem read_multiple_files --paths <string>… [flags]
+  Read the contents of multiple files simultaneously. This is more efficient
+  than reading files one by one when you need to analyze or compare multiple
+  files. Each file's content is returned with its path as a reference. Failed
+  reads for individual files won't stop the entire operation. Only works within
+  allowed directories.
+  --paths <string>…  Array of file paths to read. Each path must be a string
+      pointing to a valid file within allowed directories. [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== write_file
+filesystem write_file --path <string> --content <string> [flags]
+  Create a new file or completely overwrite an existing file with new content.
+  Use with caution as it will overwrite existing files without warning. Handles
+  text content with proper encoding. Only works within allowed directories.
+  --path <string>  The file to create, or to overwrite if it exists; its parent
+      directory must exist. Absolute, or relative to an allowed directory; it
+      must resolve inside the allowed directories. [required]
+  --content <string>  The complete text the file will contain, replacing any it
+      had [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== append_file
+filesystem append_file --path <string> --content <string> [flags]
+  Append text to the end of a file, creating the file if it does not exist. The
+  existing content is never changed or replaced. The text is appended exactly as
+  given, with no newline added before or after it, so end it with a newline if
+  the next append should start on a new line. Only works within allowed
+  directories.
+  --path <string>  The file to append to; it is created if it does not exist.
+      Absolute, or relative to an allowed directory; it must resolve inside the
+      allowed directories. [required]
+  --content <string>  Text to append, exactly as given. No newline is added: end
+      it with \n if the next append should start on a new line. [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== edit_file
+filesystem edit_file --path <string> --edits-json <json> [flags]
+  Make line-based edits to a text file. Edits apply in order, each to the result
+  of the ones before it, and each replaces the first match of its oldText with
+  newText. oldText must match the file's text exactly, except that line endings
+  (LF or CRLF) never matter and, when there is no exact match, a run of whole
+  lines matches if each line is equal once leading and trailing whitespace is
+  ignored (newText then takes the file's indentation). Whitespace inside a line
+  must match. If any edit has no match, nothing is written and the error shows
+  the closest lines of the file, numbered, to copy oldText from. Returns a
+  git-style diff showing the changes made. Only works within allowed
+  directories.
+  --path <string>  The text file to edit. Absolute, or relative to an allowed
+      directory; it must resolve inside the allowed directories. [required]
+  --edits-json <json [{oldText: string, newText: string}]>  The replacements to
+      make, applied in order, each to the result of the ones before it. If any
+      one has no match, none is written. [required]
+  --[no-]dryRun  Preview changes using git-style diff format (default false)
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== create_directory
+filesystem create_directory --path <string> [flags]
+  Create a new directory or ensure a directory exists. Can create multiple
+  nested directories in one operation. If the directory already exists, this
+  operation will succeed silently. Perfect for setting up directory structures
+  for projects or ensuring required paths exist. Only works within allowed
+  directories.
+  --path <string>  The directory to create, with any missing parents; an
+      existing directory is left as is. Absolute, or relative to an allowed
+      directory; it must resolve inside the allowed directories. [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== list_directory
+filesystem list_directory --path <string> [flags]
+  List the files and directories directly inside a path, each marked [FILE] or
+  [DIR]. Use it to see what a directory contains; when you also need each
+  entry's size or want entries sorted by size, use list_directory_with_sizes
+  instead, and for a recursive view use directory_tree. Returns one line per
+  entry. Only works within allowed directories.
+  --path <string>  The directory to list. Absolute, or relative to an allowed
+      directory; it must resolve inside the allowed directories. [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== list_directory_with_sizes
+filesystem list_directory_with_sizes --path <string> [flags]
+  List the files and directories directly inside a path with each file's size,
+  marked [FILE] or [DIR], sorted by name or by size, largest first (sortBy). Use
+  it when sizes matter, such as finding the largest files; for names only, use
+  list_directory, which returns less text. Returns one line per entry, followed
+  by the totals. Only works within allowed directories.
+  --path <string>  The directory to list. Absolute, or relative to an allowed
+      directory; it must resolve inside the allowed directories. [required]
+  --sortBy <name|size>  Sort entries by name or size (default name)
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== directory_tree
+filesystem directory_tree --path <string> [flags]
+  Get a recursive tree view of files and directories as a JSON structure. Each
+  entry includes 'name', 'type' (file/directory), and 'children' for
+  directories. Files have no children array, while directories always have a
+  children array (which may be empty), except at the last level when 'depth'
+  limits the tree: those directories are not read and have no children array.
+  The output is formatted with 2-space indentation for readability. Only works
+  within allowed directories.
+  --path <string>  The directory at the root of the tree. Absolute, or relative
+      to an allowed directory; it must resolve inside the allowed directories.
+      [required]
+  --excludePatterns <string>…  Patterns for entries to leave out, with their
+      contents, matched against each entry's path relative to path. A pattern
+      with no '*' matches that name at any depth ('node_modules' leaves out
+      every node_modules directory); a pattern with '*' is a glob matched as
+      written, and one ending in '/**' also leaves out the directory it names.
+      (default [])
+  --depth <int>  How many levels to descend: 1 lists only the entries directly
+      in path. Directories at the last level have no children array. Omit for
+      the whole tree.
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== move_file
+filesystem move_file --source <string> --destination <string> [flags]
+  Move or rename files and directories. Can move files between directories and
+  rename them in a single operation. If the destination exists, the operation
+  will fail. Works across different directories and can be used for simple
+  renaming within the same directory. Both source and destination must be within
+  allowed directories.
+  --source <string>  The file or directory to move or rename. Absolute, or
+      relative to an allowed directory; it must resolve inside the allowed
+      directories. [required]
+  --destination <string>  Its new path, including the name; nothing may exist
+      there yet. Absolute, or relative to an allowed directory; it must resolve
+      inside the allowed directories. [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== copy_file
+filesystem copy_file --source <string> --destination <string> [flags]
+  Copy a file to a new location, without reading its content into the
+  conversation. Copies one regular file, keeping its permissions and
+  modification time; directories are not copied. If the destination exists, the
+  operation will fail: it never overwrites. Both source and destination must be
+  within allowed directories.
+  --source <string>  The file to copy [required]
+  --destination <string>  Where to create the copy; nothing may exist there yet
+      [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== search_files
+filesystem search_files --path <string> --pattern <string> [flags]
+  Find files and directories by NAME, not by content: this tool never reads or
+  searches inside files. It walks the tree under 'path' and matches a glob
+  pattern against each entry's path relative to 'path' (case-sensitive). Use
+  '*.ext' to match entries directly under 'path', and '**/*.ext' or '**/name' to
+  match at any depth. Returns full paths to all matching items. Great for
+  finding files when you don't know their exact location. Only searches within
+  allowed directories.
+  --path <string>  The directory to search under. Absolute, or relative to an
+      allowed directory; it must resolve inside the allowed directories.
+      [required]
+  --pattern <string>  Glob matched against each entry's path relative to path,
+      never its content: '*.ts' matches directly under path, '**/*.ts' at any
+      depth. [required]
+  --excludePatterns <string>…  Patterns for entries to leave out, with their
+      contents, matched against each entry's path relative to path. A pattern
+      with no '*' matches that name at any depth ('node_modules' leaves out
+      every node_modules directory); a pattern with '*' is a glob matched as
+      written, and one ending in '/**' also leaves out the directory it names.
+      (default [])
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== get_file_info
+filesystem get_file_info --path <string> [flags]
+  Retrieve detailed metadata about a file or directory. Returns comprehensive
+  information including size, creation time, last modified time, permissions,
+  type and hard-link count. This tool is perfect for understanding file
+  characteristics without reading the actual content. Only works within allowed
+  directories.
+  --path <string>  The file or directory to describe. Absolute, or relative to
+      an allowed directory; it must resolve inside the allowed directories.
+      [required]
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.
+
+=== list_allowed_directories
+filesystem list_allowed_directories [flags]
+  Returns the list of directories that this server is allowed to access.
+  Subdirectories within these allowed directories are also accessible. Use this
+  to understand which directories and their nested paths are available before
+  trying to access files.
+  --json <obj>  whole call as JSON; --args-file <path>: the same, from a file.
+      Later wins: file, --json, flags.
+  A value of - reads stdin (once). Defaults are not sent unless given.

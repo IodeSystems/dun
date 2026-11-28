@@ -1,0 +1,47 @@
+# 3 tools, 0 with a fallback, 0 fallback nodes
+
+tool "node_edit"
+  description "Edit one node of the projection. node = an address from node_query's matches[].node, or a selector matching exactly one node (2+ errors and lists candidates).\nExactly ONE op:\nrename:\"NewName\" — ONE call renames the declaration and every usage, workspace-wide, atomically (never hand-edit a rename with oldText); lexical guesses are reported under candidates, never applied.\noldText+newText — replace a snippet inside the node. oldText must occur exactly once in the node; the address scopes it, so it need only be unique WITHIN that node — keep it short. Pass the node's whole text to rewrite it entirely, or that text + a new declaration to ADD one next to it.\nnewText alone — REPLACES a span address (@start-end: ::body/::signature/::grep/a conflict); CREATES a file at a new path; refused on a symbol (use oldText).\ninsert:\"after\"|\"before\" + newText — splice at the anchor's boundary; neighbour unchanged.\ndelete:true — excise the node.\naccept:\"mine\"|\"theirs\" — resolve merge conflicts (whole file, or one block by its @start-end span); markers go too. A conflicted file indexes both sides as PEERS; ::conflict/::mine/::theirs/::base read them apart (sides carry their ref).\nparams [{name,type}] / return — rebuild the parameter list / return type (go/typescript/python).\nformattedText in a result: the file holds that now, not your newText."
+input:
+  root: object
+    prop "accept": literal "mine" | "theirs"
+    prop "commit": boolean
+        description "false stages the edit unvalidated; the next edit without it validates+commits the batch"
+    prop "delete": boolean
+    prop "insert": literal "after" | "before"
+    prop "newText": string
+    prop "node" required: string
+        description "Address or selector."
+    prop "oldText": string
+        description "Snippet to replace; must be unique within the node."
+    prop "params": array
+      items: object
+        prop "name" required: string
+        prop "type" required: string
+    prop "rename": string
+    prop "return": string
+
+tool "node_query"
+  description "EXAMPLE: mcp/tools.go -> #'mcp/tools.go#Fn' (or mcp/tools.go:Fn) -> #'mcp/tools.go#Fn'::in.call\nCSS-inspired selector language over ONE tree — DAG: project > dir > file > symbols (dotted) > argument — plus the reference GRAPH as pseudo-elements.\nTAGS are a FIXED set: project dir file func method type struct interface class const var field enum ctor module import argument, *. Workspace NAMES are NEVER tags, always #ids: #cache, #'store.go#Save' (quote with '). Language as class: file.go. space=descendant >=child ,=union — space is ALWAYS a node boundary. FILTER by bracketing ONTO an element: func[path=a.go] ≠ func path=a.go (things inside a func). In [] | is OR and & AND over whole TESTS — but ONLY before another test: [name=a|name=b] is boolean, [name~=a|b] is one regex.\nGRAPH: X::in who points at X / X::out what X's body points at; kind class .call/.type/.import. The far end is the edge's CHILD — cross with >. X::out = X's own edges, X ::out = nested symbols' too. {m,n} on an edge = edges crossed, {1,} = transitive. A & B = the CANONICAL \"A AND B\": two edge steps from the same node, each landing on its far nodes — answer = the nodes in BOTH (e.g. #'Store'::in.type & #run::out.call).\n::grep('flags pattern') = matched LINES as nodes (-i -w -E -F -v -A/-B/-C<n>; literal unless -E); no ctx by default (hit=the line), -A/-B/-C adds it; per-file rollup; -c = counts.\nFOOTGUNS: * NEVER matches ::edges or ::grep lines — name them or they're invisible. {m,n} elsewhere is regex REPETITION child-joined, NOT depth: func{2} = func>func; within-3-levels = \"> *{0,2} > x\". :not/:is(sel) test the node ITSELF; :where/:any/:all/:empty(sel) test AROUND it (leading tag = a descendant, leading ::/pseudo = the node; bare :any/:all/:empty judge their position). :parents(sel) = ALL upstream (ancestors + incoming refs) — broader than callers. Edge/::grep addresses are file@line: node_read/node_edit hit that exact line.\nRECIPES: START at a name/string: ::grep('needle'), method[name=x] — NOT :root > * (dir listing). #'main'::out.call > * callees | func:not([name^=Test]):empty(::in) dead code | import#huma::in.call::grep('-E (Get|Post)\\(') endpoints."
+input:
+  root: object
+    prop "budget": string
+        description "\"2000\", \"500ms\", \"20ops\"; default 10000ms"
+    prop "include": array
+        description "override excluded path patterns"
+      items: string
+    prop "limit": integer min=1
+        description "Max rows. Default 20."
+    prop "offset": integer min=0
+        description "Skip this many rows. Default 0."
+    prop "selector" required: string
+        description "\"?\" = full grammar"
+
+tool "node_read"
+  description "Read a node whole. node = an address from node_query's matches[].node (\"<file>#<sym>\" or \"<file>\"), or a selector matching exactly one node.\nAn addressed symbol is NEVER truncated: byte-for-byte the span node_edit's newText replaces.\nstartLine/lineLimit on ANY address read a file WINDOW anchored there — not the text oldText matches; it says so."
+input:
+  root: object
+    prop "lineLimit": integer min=1
+    prop "node" required: string
+        description "Address or selector."
+    prop "startLine": integer min=1

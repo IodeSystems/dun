@@ -88,7 +88,7 @@ func (h *Harness) reloadServers(ctx context.Context, wait bool, restart map[stri
 		}
 		go func() {
 			if err := h.startServer(ctx, n); err != nil {
-				log.Printf("dun: %s did not start: %v", n.ID, err)
+				log.Printf("dun: %s did not start: %s", n.ID, mcpserver.Redact(n, err.Error()))
 			}
 		}()
 	}

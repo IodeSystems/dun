@@ -1,0 +1,253 @@
+# 15 tools, 2 with a fallback, 16 fallback nodes
+
+tool "ref_cycle"
+  description "Tree with a self-referencing node, a mutual cycle and root recursion."
+input:
+  root: object
+    prop "tree" required: ref "Node"
+    prop "a": ref "A"
+    prop "again": ref "Root"
+  defs:
+    "A": object
+      prop "b": ref "B"
+    "B": object
+      prop "a": ref "A"
+    "Node": object
+      prop "name" required: string
+      prop "children": array
+        items: ref "Node"
+    "Root": object
+      prop "tree" required: ref "Node"
+      prop "a": ref "A"
+      prop "again": ref "Root"
+
+tool "oneof_objects"
+input:
+  root: object
+    prop "shape" required: union oneOf
+        description "A shape."
+      variant 0: object closed
+          title "Circle"
+        prop "kind" required: literal "circle"
+        prop "r" required: number xmin=0
+      variant 1: object closed
+          title "Square"
+        prop "kind" required: literal "square"
+        prop "side" required: number
+    prop "target": union
+      variant 0: object
+        prop "id" required: string
+        prop "path": string
+      variant 1: object
+        prop "id": string
+        prop "path" required: string
+
+tool "mixed_enum"
+input:
+  root: object
+    prop "v": literal "a" | 1 | true | null | 2.5 | {"k":[1]}
+    prop "c": literal 42
+    prop "typed": literal "x" | "y"
+        default "x"
+
+tool "nested_arrays"
+input:
+  root: object
+    prop "grid": array minItems=1
+      items: array
+        items: object
+          prop "x" required: integer
+          prop "tags": array unique
+            items: string
+    prop "anything": array
+      items: any
+
+tool "additional_props"
+input:
+  root: object closed
+    prop "counts": map
+      values: integer
+    prop "labels": object
+      prop "name": string
+      additional: string
+    prop "closed": object closed
+      prop "a": string
+    prop "open": object
+    prop "keyed": map
+      keys: string pattern="^[a-z]+$"
+      values: boolean
+    prop "reqOnly": object
+      prop "must" required: number
+      additional: number
+
+tool "nullable"
+input:
+  root: object
+    prop "typeArray": union
+        description "string or null"
+      variant 0: string
+      variant 1: null
+    prop "anyOfNull": union
+      variant 0: literal "light" | "dark"
+      variant 1: null
+    prop "openapi": union
+      variant 0: integer min=0
+      variant 1: null
+    prop "multi": union
+      variant 0: integer min=1
+      variant 1: string maxLength=3
+      variant 2: array
+        items: boolean
+
+tool "deep_nesting"
+input:
+  root: object
+    prop "l1": object
+      prop "l2": object
+        prop "l3": object
+          prop "l4": array
+            items: object
+              prop "l5": object
+                prop "l6" required: string
+                    description "deep"
+
+tool "keyword-names"
+  description "Property names that are keywords, builtins or not identifiers."
+input:
+  root: object
+    prop "class" required: string
+    prop "from": string
+    prop "type": string
+    prop "import": boolean
+    prop "def": integer
+    prop "lambda": number
+    prop "None": null
+    prop "default": string
+    prop "function": string
+    prop "hyphen-name" required: string
+    prop "with space": string
+    prop "x.y": string
+    prop "$weird": string
+    prop "123start": string
+    prop "a/b~c": string pattern="^\\d+$"
+    prop "naïve": string
+    prop "kwargs": object
+    prop "self": string
+    prop "args": array
+      items: any
+    prop "__proto__": string
+    prop "constructor": string
+
+tool "all_of"
+input:
+  root: object
+    prop "merged": object
+        description "Base plus extra."
+      prop "id" required: string minLength=3
+      prop "extra" required: integer min=1
+    prop "wrapped": ref "Base"
+        description "A single ref wrapped to carry a description."
+    prop "bounds": integer min=10 max=100
+    prop "conflict": any FALLBACK "allOf: members disagree on type (\"string\" vs \"integer\")"
+    prop "refSiblings": object
+        description "2019-09 $ref with siblings"
+      prop "id" required: string
+      prop "more": boolean
+  defs:
+    "Base": object
+        description "The base."
+      prop "id" required: string
+warning inputSchema#/properties/conflict: "allOf: members disagree on type (\"string\" vs \"integer\")"
+
+tool "fallbacks"
+  description "Each property uses a keyword the IR does not support."
+input:
+  root: object
+    prop "tuple": any FALLBACK "prefixItems is not supported"
+    prop "oldTuple": any FALLBACK "tuple items (items as an array) are not supported"
+    prop "patterned": any FALLBACK "patternProperties is not supported"
+    prop "cond": any FALLBACK "if is not supported"
+    prop "negated": any FALLBACK "not is not supported"
+    prop "deps": any FALLBACK "dependentRequired is not supported"
+    prop "remote": any FALLBACK "remote $ref \"https://example.com/schema.json\" is not supported"
+    prop "anchor": any FALLBACK "anchor $ref \"#thing\" is not supported"
+    prop "missing": any FALLBACK "unresolved $ref \"#/$defs/Nope\""
+    prop "uneval": any FALLBACK "unevaluatedProperties is not supported"
+    prop "has": any FALLBACK "contains is not supported"
+    prop "lookahead": string
+    prop "never": any FALLBACK "false schema (no value is valid)"
+    prop "both": any FALLBACK "anyOf and oneOf together are not supported"
+    prop "untypedMix": any FALLBACK "keywords for several types (object, array) and no type"
+    prop "badType": any FALLBACK "unknown type \"date\""
+warning inputSchema#/properties/tuple: "prefixItems is not supported"
+warning inputSchema#/properties/oldTuple: "tuple items (items as an array) are not supported"
+warning inputSchema#/properties/patterned: "patternProperties is not supported"
+warning inputSchema#/properties/cond: "if is not supported"
+warning inputSchema#/properties/negated: "not is not supported"
+warning inputSchema#/properties/deps: "dependentRequired is not supported"
+warning inputSchema#/properties/remote: "remote $ref \"https://example.com/schema.json\" is not supported"
+warning inputSchema#/properties/anchor: "anchor $ref \"#thing\" is not supported"
+warning inputSchema#/properties/missing: "unresolved $ref \"#/$defs/Nope\""
+warning inputSchema#/properties/uneval: "unevaluatedProperties is not supported"
+warning inputSchema#/properties/has: "contains is not supported"
+warning inputSchema#/properties/lookahead: "pattern \"^(?!x).*$\" is not RE2; not checked"
+warning inputSchema#/properties/never: "false schema (no value is valid)"
+warning inputSchema#/properties/both: "anyOf and oneOf together are not supported"
+warning inputSchema#/properties/untypedMix: "keywords for several types (object, array) and no type"
+warning inputSchema#/properties/badType: "unknown type \"date\""
+
+tool "draft4"
+input:
+  root: object
+    prop "n": number max=10 xmin=0 multipleOf=0.5
+    prop "ref": ref "Thing"
+    prop "untypedObject": object
+      prop "a": string
+    prop "empty": any
+  defs:
+    "Thing": string minLength=1 maxLength=8
+
+tool "no_input_schema"
+  description "A tool with no inputSchema at all."
+input:
+  root: object
+
+tool "with_output"
+  title "With Output"
+input:
+  root: object
+output:
+  root: object
+    prop "ok" required: boolean
+    prop "items": array
+      items: ref "Item"
+  defs:
+    "Item": object
+      prop "id": string
+
+tool "injection"
+  description "Ends a docstring \"\"\" and a comment */ and a template ${process.exit(1)} `rm -rf /`\nnew line # not a comment\x00nul"
+input:
+  root: object
+    prop "q\"uote": string
+        description "*/ alert(1) /*"
+    prop "mode": literal "a'b" | "c\"d" | "`e`" | "\"\"\"" | "${x}" | "\\"
+    prop "__import__('os').system('x')": string
+    prop "line\nbreak": string
+        default "\"\"\"\nexit()"
+
+tool "annotations"
+input:
+  root: object
+      title "Args"
+    prop "old": string
+        title "Old"
+        format "uri"
+        default "a"
+        example "a"
+        example "b"
+        deprecated
+    prop "when": string
+        format "date-time"
+        example "single-not-array"
+    prop "x-ext": string

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,6 +29,12 @@ type leanState struct {
 	srv   *ctl.Server // the root's
 	token string
 	sock  string
+	// person is the root's person token (ctl.RolePerson) and the file it
+	// is in, for `dun mcp … --session` from the person's shell: never in
+	// an exec env, never under a container mount.
+	person, personFile string
+	// listChanged coalesces this harness's servers' tools/list_changed (coalesce.go).
+	listChanged coalescer
 
 	mu sync.Mutex
 	// lastText is the plan file's text as dun last wrote or kept it
@@ -68,6 +75,18 @@ type leanState struct {
 	// endWritten: the session's end wrote the result file.
 	importPath string
 	endWritten bool
+	// linkMu orders the writes into this harness's mcpx lib dir (leanmcp.go).
+	linkMu sync.Mutex
+	// The prompt's MCP section, made once (leanMCPSection), and the lines
+	// the model was last told.
+	mcpDone    bool
+	mcpSection string
+	mcpLines   map[string]string
+	// jsByPath: bash's node does not take NODE_OPTIONS's --import, so the
+	// prompt says to import by $DUN_MCP_JS (leanMCPEnv); nodeVersions is a
+	// container image's `node --version` ("" none), probed once (root).
+	jsByPath     bool
+	nodeVersions map[string]string
 }
 
 // leanRoot is the harness that owns the socket and the plan.
@@ -104,6 +123,18 @@ func (h *Harness) leanStart() error {
 	}
 	h.lean.sock = root.lean.srv.Path()
 	root.lean.srv.Allow(h.lean.token, ctl.Caller{Session: h.SessionID(), Role: role, Ref: h})
+	if h.parent == nil && h.cfg.SessionFile != "" {
+		tok := ctl.NewToken()
+		if p, err := ctl.WritePersonToken(h.SessionID(), DunHome(), tok); err != nil {
+			log.Printf("dun: lean: no person token (dun mcp … --session will not work): %v", err)
+		} else {
+			h.lean.person, h.lean.personFile = tok, p
+			root.lean.srv.Allow(tok, ctl.Caller{Session: h.SessionID(), Role: ctl.RolePerson, Ref: h})
+		}
+	}
+	if err := h.leanMCPLib(); err != nil { // dun_mcp and @iodesystems/dun-mcp (leanmcplib.go)
+		log.Printf("dun: lean: the mcpx runtimes not written: %v", err)
+	}
 	return nil
 }
 
@@ -118,6 +149,10 @@ func (h *Harness) leanClose() {
 	}
 	root.lean.srv.Revoke(h.lean.token)
 	if h.parent == nil {
+		if h.lean.person != "" {
+			root.lean.srv.Revoke(h.lean.person)
+			_ = os.Remove(h.lean.personFile)
+		}
 		root.lean.srv.Close()
 	}
 }
@@ -391,7 +426,8 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 		ch.self.notify(fmt.Sprintf("step %s: child %d asks: %s\nAnswer it: dunctl agent tell %s \"…\"", ch.cfg.LeanStep, ch.self.num, q, ch.cfg.LeanStep))
 		return text("Asked. End your turn now: the answer arrives as your next message."), nil
 	})
-	h.leanLsHandlers(srv) // agent.ls, bash.* (leanls.go)
+	h.leanLsHandlers(srv)  // agent.ls, bash.* (leanls.go)
+	h.leanMCPHandlers(srv) // mcp.* (leanmcp.go, docs/mcpx-protocol.md)
 }
 
 // leanReadyLine is " Ready: 3, 4." after a change, "" for none.

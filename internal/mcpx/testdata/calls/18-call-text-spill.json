@@ -1,0 +1,72 @@
+{
+  "name": "call-text-spill",
+  "about": "With out_dir, a text block over inline_max goes to a file, as does an embedded resource's blob.",
+  "socket": "session",
+  "env": {
+    "DUN_CTL": "/tmp/dun-s1/ctl.sock",
+    "DUN_SESSION": "s1",
+    "DUN_SESSION_TOKEN": "tok-parent"
+  },
+  "request": {
+    "id": 1,
+    "method": "mcp.call",
+    "token": "tok-parent",
+    "session": "s1",
+    "params": {
+      "server": "github",
+      "tool": "get_file",
+      "args": {
+        "repo": "iodesystems/dun",
+        "path": "go.sum"
+      },
+      "out_dir": "/work/out",
+      "inline_max": 16
+    }
+  },
+  "reply": {
+    "v": 1,
+    "id": 1,
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "mimeType": "text/plain",
+          "path": "/work/out/get_file-1.txt"
+        },
+        {
+          "type": "resource",
+          "resource": {
+            "uri": "file:///go.sum.gz",
+            "mimeType": "application/gzip",
+            "path": "/work/out/get_file-2.gz"
+          }
+        }
+      ],
+      "is_error": false,
+      "files": [
+        {
+          "path": "/work/out/get_file-1.txt",
+          "mime": "text/plain",
+          "bytes": 40
+        },
+        {
+          "path": "/work/out/get_file-2.gz",
+          "mime": "application/gzip",
+          "bytes": 4
+        }
+      ],
+      "hash": "0b7317470f9def44fa49cdace846c759c6d1861022b3409e7630963cbe55f7d8"
+    }
+  },
+  "exit": 0,
+  "files": [
+    {
+      "path": "/work/out/get_file-1.txt",
+      "data": "Z2l0aHViLmNvbS9hL2IgdjEuMC4wIGgxOmFiYz0KbW9yZSB0ZXh0Cg=="
+    },
+    {
+      "path": "/work/out/get_file-2.gz",
+      "data": "H4sIAA=="
+    }
+  ]
+}

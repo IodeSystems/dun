@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mcpx/1/mcp.call",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "required": ["server", "tool"],
+      "additionalProperties": false,
+      "properties": {
+        "server": {"type": "string"},
+        "tool": {"type": "string"},
+        "args": {"type": "object"},
+        "hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "out_dir": {"type": "string", "description": "absolute; visible to server and client"},
+        "inline_max": {"type": "integer", "minimum": 0},
+        "workspace": {"type": "string"}
+      }
+    },
+    "result": {
+      "type": "object",
+      "required": ["content", "is_error", "hash"],
+      "additionalProperties": false,
+      "properties": {
+        "content": {"type": "array", "items": {"$ref": "#/$defs/block"}},
+        "structured": {"description": "the tool's structuredContent, as sent"},
+        "is_error": {"type": "boolean"},
+        "files": {"type": "array", "items": {"$ref": "#/$defs/file"}},
+        "stale": {"type": "boolean"},
+        "hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "block": {
+      "type": "object",
+      "required": ["type"],
+      "description": "an MCP content block; fields mcpx does not name pass through",
+      "properties": {
+        "type": {"type": "string"},
+        "text": {"type": "string"},
+        "data": {"type": "string", "contentEncoding": "base64"},
+        "mimeType": {"type": "string"},
+        "uri": {"type": "string"},
+        "name": {"type": "string"},
+        "resource": {
+          "type": "object",
+          "required": ["uri"],
+          "properties": {
+            "uri": {"type": "string"},
+            "mimeType": {"type": "string"},
+            "text": {"type": "string"},
+            "blob": {"type": "string", "contentEncoding": "base64"},
+            "path": {"type": "string"}
+          }
+        },
+        "path": {"type": "string", "description": "the file in out_dir the block's data went to"}
+      }
+    },
+    "file": {
+      "type": "object",
+      "required": ["path", "mime", "bytes"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"type": "string"},
+        "mime": {"type": "string"},
+        "bytes": {"type": "integer", "minimum": 0}
+      }
+    }
+  }
+}

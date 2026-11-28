@@ -48,6 +48,12 @@ type ShareSpec struct {
 	Timeout  int               `json:"timeout,omitempty"`
 }
 
+// redactable is s as an mcpserver.Server, for Redact: its secrets' fields.
+func (s ShareSpec) redactable() mcpserver.Server {
+	return mcpserver.Server{ID: s.ID, Command: s.Command, Args: s.Args, Env: s.Env, URL: s.URL,
+		Headers: s.Headers, OAuth: s.OAuth, TokenCmd: s.TokenCmd}
+}
+
 // ShareRequest is an engine's ask for an endpoint: the spec, its instance,
 // and for InstanceAgent the sub-agent's path in its session ("2", "2.1").
 type ShareRequest struct {
@@ -113,6 +119,9 @@ type Gateway struct {
 
 	// afterFunc arms the grace stop: time.AfterFunc, or a test's clock.
 	afterFunc func(time.Duration, func()) gwTimer
+
+	// listChanged coalesces upstreams' tools/list_changed (coalesce.go).
+	listChanged coalescer
 }
 
 // gwTimer is the grace stop's timer: a *time.Timer, or a test's.
@@ -325,6 +334,7 @@ func (g *Gateway) start(up *gwUpstream) {
 		}
 	}
 	if err == nil {
+		cfg.Authorization = mcpserver.RecordAuth(s.ID, cfg.Authorization)
 		err = g.mgr.StartServer(ctx, cfg)
 	}
 	if err == nil {
@@ -339,7 +349,7 @@ func (g *Gateway) start(up *gwUpstream) {
 		if g.ups[up.key] == up {
 			delete(g.ups, up.key)
 		}
-		log.Printf("dund: gateway: %s did not start: %v", s.ID, err)
+		log.Printf("dund: gateway: %s did not start: %s", s.ID, mcpserver.Redact(s.redactable(), err.Error()))
 	} else if g.clientsOf(up.key) == 0 {
 		g.graceStop(up) // every asker gave up while it started
 	}
@@ -347,6 +357,17 @@ func (g *Gateway) start(up *gwUpstream) {
 }
 
 // clientsOf counts key's clients. Caller holds mu.
+// redact is err's text with the secrets of key's upstream taken out.
+func (g *Gateway) redact(key string, err error) string {
+	g.mu.Lock()
+	up := g.ups[key]
+	g.mu.Unlock()
+	if up == nil {
+		return mcpserver.Redact(mcpserver.Server{ID: key}, err.Error())
+	}
+	return mcpserver.Redact(up.spec.redactable(), err.Error())
+}
+
 func (g *Gateway) clientsOf(key string) int {
 	n := 0
 	for _, c := range g.clients {
@@ -470,6 +491,55 @@ func (g *Gateway) Running(key string) bool {
 	return up != nil && !up.failed() && g.mgr.ServerStarted(key)
 }
 
+// Tools is key's upstream's tools, as its manager holds them (none when
+// it does not run).
+func (g *Gateway) Tools(key string) []mcpmgr.MCPTool {
+	var out []mcpmgr.MCPTool
+	for _, t := range g.mgr.GetTools() {
+		if t.ServerID == key {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// CallRaw calls a tool on key's upstream for a client holding a grant of
+// it (dund's mcp socket, internal/dund/mcpsock.go): the result as the
+// server sent it. An upstream whose transport closed is dropped, as a
+// forwarded call drops it.
+func (g *Gateway) CallRaw(ctx context.Context, key, tool string, args map[string]any) (*mcpmgr.CallToolResult, error) {
+	g.mu.Lock()
+	up := g.ups[key]
+	g.mu.Unlock()
+	if up == nil || up.failed() {
+		return nil, errors.New(errNoSuchServer)
+	}
+	res, err := g.mgr.CallToolRaw(ctx, key, tool, args)
+	if err != nil {
+		if msg := err.Error(); strings.Contains(msg, "transport closed") || strings.Contains(msg, "ended the session") {
+			g.drop(up)
+		}
+		return nil, err
+	}
+	return res, nil
+}
+
+// Starting reports whether key's upstream is starting now.
+func (g *Gateway) Starting(key string) bool {
+	g.mu.Lock()
+	up := g.ups[key]
+	g.mu.Unlock()
+	if up == nil {
+		return false
+	}
+	select {
+	case <-up.ready:
+		return false
+	default:
+		return true
+	}
+}
+
 // Close stops every upstream and the listener.
 func (g *Gateway) Close() {
 	g.mu.Lock()
@@ -508,25 +578,44 @@ func (g *Gateway) listen() (string, error) {
 }
 
 // notify fans an upstream's notification out to every engine attached to
-// it, once each.
+// it, once each. A tools/list_changed first lists the upstream's tools
+// again on its live connection (agentkit does not by itself), so the
+// engines' tools/list, and dund's mcp socket, see the new list.
 func (g *Gateway) notify(n mcpmgr.Notification) {
-	g.mu.Lock()
-	seen := map[any]bool{}
-	var to []func(string, string, map[string]any)
-	for _, c := range g.clients {
-		if c.key != n.ServerID || c.who.Notify == nil || seen[c.who.Engine] {
-			continue
+	fan := func() {
+		g.mu.Lock()
+		seen := map[any]bool{}
+		var to []func(string, string, map[string]any)
+		for _, c := range g.clients {
+			if c.key != n.ServerID || c.who.Notify == nil || seen[c.who.Engine] {
+				continue
+			}
+			seen[c.who.Engine] = true
+			to = append(to, c.who.Notify)
 		}
-		seen[c.who.Engine] = true
-		to = append(to, c.who.Notify)
-	}
-	g.mu.Unlock()
-	go func() {
+		g.mu.Unlock()
 		for _, f := range to {
 			f(n.ServerID, n.Method, n.Params)
 		}
-	}()
+	}
+	if n.Method != toolsListChanged {
+		go fan()
+		return
+	}
+	// Coalesced: one listing (and one fan-out to the engines attached
+	// then) per burst.
+	g.listChanged.kick(n.ServerID, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		if _, err := g.mgr.RefreshTools(ctx, n.ServerID); err != nil {
+			log.Printf("dun: gateway: %s: tools/list_changed: listing again: %s", n.ServerID, g.redact(n.ServerID, err))
+		}
+		cancel()
+		fan()
+	})
 }
+
+// toolsListChanged is MCP's notification that a server's tools changed.
+const toolsListChanged = "notifications/tools/list_changed"
 
 // errNoSuchServer is the gateway's 404 body: an engine whose call gets it
 // asks for the endpoint again.
@@ -634,21 +723,25 @@ func (g *Gateway) answer(ctx context.Context, up *gwUpstream, method string, raw
 		tools := []map[string]any{}
 		for _, t := range g.mgr.GetTools() {
 			if t.ServerID == up.key {
-				tools = append(tools, map[string]any{"name": t.Name, "description": t.Description, "inputSchema": t.InputSchema})
+				e := map[string]any{"name": t.Name, "description": t.Description, "inputSchema": t.InputSchema}
+				if len(t.OutputSchema) > 0 {
+					e["outputSchema"] = t.OutputSchema
+				}
+				if len(t.Annotations) > 0 {
+					e["annotations"] = t.Annotations
+				}
+				tools = append(tools, e)
 			}
 		}
 		return map[string]any{"tools": tools}, nil
 	case "tools/call":
-		text, err := g.mgr.CallTool(ctx, up.key, p.Name, p.Arguments)
+		// As the server sent it: images, structuredContent and isError
+		// reach the engine (and a lean session's mcp.call) unrendered.
+		res, err := g.mgr.CallToolRaw(ctx, up.key, p.Name, p.Arguments)
 		if err != nil {
-			msg := err.Error()
-			if m, ok := strings.CutPrefix(msg, "mcp tool error: "); ok {
-				m = strings.TrimSuffix(strings.TrimPrefix(m, "["), "]")
-				return map[string]any{"content": []map[string]any{{"type": "text", "text": m}}, "isError": true}, nil
-			}
-			return nil, fail(errors.New(strings.TrimPrefix(msg, "mcp call "+p.Name+": ")))
+			return nil, fail(errors.New(strings.TrimPrefix(err.Error(), "mcp call "+p.Name+": ")))
 		}
-		return map[string]any{"content": []map[string]any{{"type": "text", "text": text}}}, nil
+		return res.Raw, nil
 	case "resources/list":
 		rs, err := g.mgr.ListResources(ctx, up.key)
 		if err != nil {

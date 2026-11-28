@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mcpx/1/mcp.tools",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "required": ["server"],
+      "additionalProperties": false,
+      "properties": {
+        "server": {"type": "string"},
+        "workspace": {"type": "string"}
+      }
+    },
+    "result": {
+      "type": "object",
+      "required": ["server", "tools_hash", "tools"],
+      "additionalProperties": false,
+      "properties": {
+        "server": {"type": "string"},
+        "tools_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "tools": {"type": "array", "items": {"$ref": "#/$defs/tool"}},
+        "off": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "tool": {
+      "type": "object",
+      "required": ["name", "description", "input_schema", "hash"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string"},
+        "title": {"type": "string"},
+        "description": {"type": "string"},
+        "input_schema": {"description": "the server's inputSchema, as sent"},
+        "output_schema": {"description": "the server's outputSchema, as sent"},
+        "annotations": {"type": "object"},
+        "hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    }
+  }
+}

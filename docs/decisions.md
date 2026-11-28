@@ -2660,3 +2660,14 @@ model switch or a crash dropped it with no trace.
   - `--profile`, `--plan` and `--conduct` added to dund's allowed engine
     flags (`--profile` was missing: a TUI's `--profile` through dund was
     refused).
+
+## mcpx (Carl 2026-11-27)
+
+- **What**: MCP servers' tools are reached from bash, Python and JS, made
+  from each server's tool list by one schema pipeline. User guide:
+  `docs/mcpx.md`; wire protocol: `docs/mcpx-protocol.md`.
+- **Lean**: the servers' tools are not in the model's tool list; the prompt
+  lists servers only (one line each), so the tool list stays short.
+- **Not a host boundary**: a model's command runs as the person's uid;
+  only Docker isolates. A session's commands never fall through to dund's
+  socket.

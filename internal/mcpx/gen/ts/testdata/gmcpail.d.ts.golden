@@ -1,0 +1,137 @@
+// generated — do not edit · tools-hash 1a36eec5e7ac6bbd4db4881e90b261b32ada4b788477997bf9e93722c440b456 · generator v0-test
+// server gmcpail
+import type { Result } from "@iodesystems/dun-mcp/runtime";
+export { McpError } from "@iodesystems/dun-mcp/runtime";
+export type { Result };
+
+export interface ArchiveMessageArgs {
+  /** Mailbox the UID currently lives in. Defaults to INBOX. */
+  mailbox?: string;
+  /** The message UID to archive. */
+  uid: number;
+}
+
+/**
+ * MUTATING. Archive a message: UID MOVE it out of the mailbox into '[Gmail]/All Mail' (removes it from INBOX without deleting). Get the uid from search_messages; mailbox must match the one searched (UIDs are per-mailbox, and change after a move).
+ *
+ * MCP tool name: archive_message
+ * @param args.mailbox - Mailbox the UID currently lives in. Defaults to INBOX.
+ * @param args.uid - The message UID to archive.
+ */
+export declare function archive_message(args: ArchiveMessageArgs): Promise<Result>;
+
+export interface ListMailboxesArgs {}
+
+/**
+ * List every mailbox (Gmail label) on the account, with its IMAP attributes. Use this to discover mailbox names to pass to search_messages (e.g. 'INBOX', '[Gmail]/Sent Mail').
+ *
+ * MCP tool name: list_mailboxes
+ */
+export declare function list_mailboxes(args?: ListMailboxesArgs): Promise<Result>;
+
+export interface MarkReadArgs {
+  /** Mailbox the UID belongs to. Defaults to INBOX. */
+  mailbox?: string;
+  /** true to mark read (add \Seen), false to mark unread (remove \Seen). */
+  read: boolean;
+  /** The message UID to flag. */
+  uid: number;
+}
+
+/**
+ * MUTATING. Set or clear the \Seen flag on a message via UID STORE (no expunge). read=true marks it read, read=false marks it unread. Get the uid from search_messages; mailbox must match the one searched.
+ *
+ * MCP tool name: mark_read
+ * @param args.mailbox - Mailbox the UID belongs to. Defaults to INBOX.
+ * @param args.read - true to mark read (add \Seen), false to mark unread (remove \Seen).
+ * @param args.uid - The message UID to flag.
+ */
+export declare function mark_read(args: MarkReadArgs): Promise<Result>;
+
+export interface ReadMessageArgs {
+  /** Mailbox the UID belongs to. Defaults to INBOX. Must match the mailbox used in search_messages — UIDs are per-mailbox. */
+  mailbox?: string;
+  /** The message UID returned by search_messages. */
+  uid: number;
+}
+
+/**
+ * Fetch one message by UID and return its envelope plus decoded plain-text body. Uses BODY.PEEK so reading does NOT mark the message as read. Get the uid from search_messages.
+ *
+ * MCP tool name: read_message
+ * @param args.mailbox - Mailbox the UID belongs to. Defaults to INBOX. Must match the mailbox used in search_messages — UIDs are per-mailbox.
+ * @param args.uid - The message UID returned by search_messages.
+ */
+export declare function read_message(args: ReadMessageArgs): Promise<Result>;
+
+export interface SearchMessagesArgs {
+  /** Substring match against the From header. */
+  from?: string;
+  /** Max messages to return (default 25). */
+  limit?: number;
+  /** Mailbox to search. Defaults to INBOX. */
+  mailbox?: string;
+  /** Only messages received within the last N days. */
+  since_days?: number;
+  /** Substring match against the Subject header. */
+  subject?: string;
+  /** Full-text search across the message. */
+  text?: string;
+  /** If true, only messages not yet marked read. */
+  unseen?: boolean;
+}
+
+/**
+ * Search a mailbox read-only and return envelope summaries (uid, date, from, to, subject, unread) of the most recent matches, newest first. All filters AND together; omit them to list the latest messages. Use the returned uid with read_message to fetch a body.
+ *
+ * MCP tool name: search_messages
+ * @param args.from - Substring match against the From header.
+ * @param args.limit - Max messages to return (default 25).
+ * @param args.mailbox - Mailbox to search. Defaults to INBOX.
+ * @param args.since_days - Only messages received within the last N days.
+ * @param args.subject - Substring match against the Subject header.
+ * @param args.text - Full-text search across the message.
+ * @param args.unseen - If true, only messages not yet marked read.
+ */
+export declare function search_messages(args?: SearchMessagesArgs): Promise<Result>;
+
+export interface SendReplyArgs {
+  /** Plain-text message body. */
+  body: string;
+  /** Optional comma-separated cc address list. */
+  cc?: string;
+  /** Optional Message-Id of the message being replied to (with or without angle brackets); threads the reply. */
+  in_reply_to?: string;
+  /** Subject line. */
+  subject?: string;
+  /** Comma-separated recipient address list. */
+  to: string;
+}
+
+/**
+ * MUTATING. Send a plain-text email via SMTP (smtp.gmail.com:587, STARTTLS) from the configured account. Set in_reply_to to the Message-Id of the message being replied to so it threads (In-Reply-To + References). cc is optional. This actually sends mail.
+ *
+ * MCP tool name: send_reply
+ * @param args.body - Plain-text message body.
+ * @param args.cc - Optional comma-separated cc address list.
+ * @param args.in_reply_to - Optional Message-Id of the message being replied to (with or without angle brackets); threads the reply.
+ * @param args.subject - Subject line.
+ * @param args.to - Comma-separated recipient address list.
+ */
+export declare function send_reply(args: SendReplyArgs): Promise<Result>;
+
+export interface TrashMessageArgs {
+  /** Mailbox the UID currently lives in. Defaults to INBOX. */
+  mailbox?: string;
+  /** The message UID to trash. */
+  uid: number;
+}
+
+/**
+ * MUTATING. Move a message to Trash: UID MOVE it from the mailbox into '[Gmail]/Trash'. Get the uid from search_messages; mailbox must match the one searched (UIDs are per-mailbox).
+ *
+ * MCP tool name: trash_message
+ * @param args.mailbox - Mailbox the UID currently lives in. Defaults to INBOX.
+ * @param args.uid - The message UID to trash.
+ */
+export declare function trash_message(args: TrashMessageArgs): Promise<Result>;
