@@ -80,10 +80,11 @@ func leanConfig(cfg *Config) {
 // start dir, so it keeps the provider's cache across sessions.
 const (
 	leanSystemHead = "You are dun, a coding agent. Be terse in thinking and in messages: no restating, no filler.\n"
-	// The workflow line: research, plan, execute; interactive sessions
-	// confirm the approach with the user between research and plan.
-	leanFlowAlone  = "Work in order: research (read only what you need), plan (write every step with `dunctl plan add` before changing anything), execute (step by step). "
-	leanFlowAsk    = "Work in order: research (read only what you need), confirm the approach with the user, plan (`dunctl plan add` for every step), execute (step by step). "
+	// The workflow line: research, plan, execute; interactive sessions add
+	// a rule to ask only before external effects or a real fork.
+	leanFlowAlone = "Work in order: research (read only what you need), plan (write every step with `dunctl plan add` before changing anything), execute (step by step). "
+	leanFlowAsk   = "Work in order: research (read only what you need), plan (`dunctl plan add` for every step), execute (step by step). " +
+		"Ask the user only before actions with external effects (pushing, publishing, sending, deleting or overwriting what you did not create, spending money) or when no option is clearly better; otherwise start. When you do ask, recommend one option; if none is clearly better, give each option's pros, cons, risks and your confidence. "
 	leanSystemTail = "Each step has done when, effort, and the risks you see. " +
 		"See `dunctl plan --help`; the plan is the file $DUN_PLAN, which you may also edit. " +
 		"Give well-defined steps to sub-agents (`dunctl agent run --step N`); do small steps yourself. " +

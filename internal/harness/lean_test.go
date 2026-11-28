@@ -376,7 +376,8 @@ func TestLean_PromptFlowPerMode(t *testing.T) {
 	if s := alone.Session.System; !strings.Contains(s, leanFlowAlone) || strings.Contains(s, "confirm the approach") {
 		t.Errorf("non-interactive prompt:\n%s", s)
 	}
-	if s := ask.Session.System; !strings.Contains(s, leanFlowAsk) || strings.Contains(s, "no one reads your messages") {
+	if s := ask.Session.System; !strings.Contains(s, leanFlowAsk) || strings.Contains(s, "no one reads your messages") ||
+		strings.Contains(s, "confirm the approach") || !strings.Contains(s, "Ask the user only before actions with external effects") {
 		t.Errorf("interactive prompt:\n%s", s)
 	}
 	for _, s := range []string{alone.Session.System, ask.Session.System} {

@@ -2597,3 +2597,14 @@ model switch or a crash dropped it with no trace.
 - **Types**: every param is a string or a list of strings, as the handlers
   read them (a step number is a string); the schema says what is sent,
   not a type the handler does not take.
+
+## Lean interactive prompt: no approach confirmation (USER 2026-11-27)
+
+- Carl: "We don't need to confirm with the user, frequently we only want to
+  confirm things with external implications, obvious paths, plans, and
+  options should not be risen for confirmation. If a plan has an obvious
+  direction, just start." The interactive lean flow is research, plan,
+  execute, as non-interactive, plus one rule: ask only before external
+  effects or when no option is clearly better (`leanFlowAsk`, lean.go).
+- Carl, same day: "presenting options should have pros/cons/risks/confidence
+  if there's no clear recommendation." Added to `leanFlowAsk`.

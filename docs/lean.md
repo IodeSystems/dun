@@ -330,6 +330,12 @@ description say that output is capped per reply, so a large file is a
 skeleton then `{old, new}` fills (Carl, 2026-11-27: a pilot write was cut
 at the cap after 312 s).
 
+An interactive root has the same research, plan, execute order plus one rule:
+ask the user only before actions with external effects or when no option is
+clearly better; otherwise start. When it asks, it recommends one option, or
+with no clear one gives each option's pros, cons, risks and its confidence.
+There is no confirm-the-approach step.
+
 ## Harbor
 
 `examples/harbor/dun_agent.py` passes `DUN_LEAN` and `DUN_WORKSPACE_RULES`
