@@ -392,6 +392,10 @@ func Run(args []string, getenv func(string) string, stdin io.Reader, stdinData b
 		fmt.Fprintf(stderr, "%s: %s\n", v.full(), rep.Error.Message)
 		return 1
 	}
+	if rep.V > ProtocolVersion {
+		fmt.Fprintf(stderr, "%s: the socket speaks protocol v%d; this dunctl knows v%d\n", v.full(), rep.V, ProtocolVersion)
+		return 1
+	}
 	var t Text
 	if json.Unmarshal(rep.Result, &t) == nil && t.Text != "" {
 		fmt.Fprint(stdout, strings.TrimRight(t.Text, "\n")+"\n")

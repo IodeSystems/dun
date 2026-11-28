@@ -323,7 +323,7 @@ func TestLargeReply(t *testing.T) {
 	s2.SetLimits(0, 1<<20)
 	s2.Handle("big", func(context.Context, Caller, json.RawMessage) (any, error) { return Text{Text: big}, nil })
 	rep, err = Call(context.Background(), s2.Path(), Request{Method: "big", Token: tok2})
-	if err != nil || rep.Error == nil || !strings.Contains(rep.Error.Message, "reply over") {
+	if err != nil || rep.Error == nil || !strings.Contains(rep.Error.Message, "reply over") || rep.Error.Code != CodeTooLarge {
 		t.Fatalf("server cap: %v %+v", err, rep)
 	}
 	// the client's cap
@@ -337,7 +337,7 @@ func TestRequestOverLimit(t *testing.T) {
 	s, tok := testServer(t)
 	p, _ := json.Marshal(strings.Repeat("y", 2<<20))
 	rep, err := Call(context.Background(), s.Path(), Request{Method: "echo", Token: tok, Params: p})
-	if err == nil && (rep.Error == nil || !strings.Contains(rep.Error.Message, "request over")) {
+	if err == nil && (rep.Error == nil || !strings.Contains(rep.Error.Message, "request over") || rep.Error.Code != CodeBadRequest) {
 		t.Fatalf("%+v", rep)
 	}
 }

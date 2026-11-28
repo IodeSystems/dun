@@ -1,10 +1,12 @@
 // Package ctl is a dun process's control socket (docs/lean.md "Control
 // socket"): one JSON line request, one JSON line reply, over a unix socket
 // (0600). The commands a model runs through bash (`dunctl plan …`, `dunctl agent
-// …`, `dunctl ask`) are its clients; later ones (mcp.call, mcp.list) reuse it.
+// …`, `dunctl ask`) are its clients; the mcp.* methods (docs/mcpx-protocol.md)
+// reuse it.
 //
-// The envelope is generic: {id, method, token, session, params} and {id,
-// result | error}. Methods are namespaced ("plan.add", "agent.run", "ask").
+// The envelope is generic: {id, method, token, session, params, timeout_ms}
+// and {v, id, result | error {message, code, data}}. Methods are namespaced
+// ("plan.add", "agent.run", "ask").
 // A token names who calls (a harness and its role); the server keeps the
 // tokens, the handlers decide what a role may do.
 //
@@ -51,10 +53,25 @@ type Reply struct {
 	Error  *Error          `json:"error,omitempty"`
 }
 
-// Error is a refused or failed call.
+// Error is a refused or failed call. Code is for a program (the mcpx
+// codes, docs/mcpx-protocol.md "Errors"; a client that does not know one
+// treats it as internal); Message is for a reader. Data is the code's
+// detail. A handler sets Code and Data by returning an *Error; plan, agent
+// and bash methods leave them empty.
 type Error struct {
-	Message string `json:"message"`
+	Message string          `json:"message"`
+	Code    string          `json:"code,omitempty"`
+	Data    json.RawMessage `json:"data,omitempty"`
 }
+
+// The codes the envelope itself sets (the rest are the handlers').
+const (
+	CodeBadRequest = "bad_request" // a line that is not a request, an unknown method
+	CodeNotAllowed = "not_allowed" // the token or the session refuses the call
+	CodeTimeout    = "timeout"     // the handler's deadline passed
+	CodeTooLarge   = "too_large"   // the reply is over the reply limit
+	CodeInternal   = "internal"    // a result that does not marshal
+)
 
 func (e *Error) Error() string { return e.Message }
 
@@ -240,13 +257,13 @@ func (s *Server) serve(c net.Conn) {
 	r := bufio.NewReaderSize(c, 64<<10)
 	line, err := readLine(r, maxReq, "request")
 	if err != nil {
-		writeReply(c, Reply{Error: &Error{Message: "bad request: " + err.Error()}}, maxRep)
+		writeReply(c, Reply{Error: &Error{Message: "bad request: " + err.Error(), Code: CodeBadRequest}}, maxRep)
 		return
 	}
 	_ = c.SetReadDeadline(time.Time{})
 	var req Request
 	if err := json.Unmarshal(line, &req); err != nil {
-		writeReply(c, Reply{Error: &Error{Message: "bad request: " + err.Error()}}, maxRep)
+		writeReply(c, Reply{Error: &Error{Message: "bad request: " + err.Error(), Code: CodeBadRequest}}, maxRep)
 		return
 	}
 	ctx, cancel := context.WithCancel(s.base)
@@ -287,23 +304,31 @@ func (s *Server) Dispatch(ctx context.Context, req Request) Reply {
 	s.mu.Unlock()
 	switch {
 	case req.Token == "" || !ok:
-		rep.Error = &Error{Message: "not allowed: the token is not one this session gave (DUN_SESSION_TOKEN)"}
+		rep.Error = &Error{Message: "not allowed: the token is not one this session gave (DUN_SESSION_TOKEN)", Code: CodeNotAllowed}
 		return rep
 	case req.Session != "" && req.Session != caller.Session:
-		rep.Error = &Error{Message: fmt.Sprintf("not allowed: the token is not for session %s", req.Session)}
+		rep.Error = &Error{Message: fmt.Sprintf("not allowed: the token is not for session %s", req.Session), Code: CodeNotAllowed}
 		return rep
 	case h == nil:
-		rep.Error = &Error{Message: fmt.Sprintf("unknown method %q", req.Method)}
+		rep.Error = &Error{Message: fmt.Sprintf("unknown method %q", req.Method), Code: CodeBadRequest}
 		return rep
 	}
 	res, err := h(ctx, caller, req.Params)
 	if err != nil {
-		rep.Error = &Error{Message: err.Error()}
+		var e *Error
+		switch {
+		case errors.As(err, &e):
+			rep.Error = e
+		case errors.Is(err, context.DeadlineExceeded) && ctx.Err() != nil:
+			rep.Error = &Error{Message: err.Error(), Code: CodeTimeout}
+		default:
+			rep.Error = &Error{Message: err.Error()}
+		}
 		return rep
 	}
 	b, err := json.Marshal(res)
 	if err != nil {
-		rep.Error = &Error{Message: err.Error()}
+		rep.Error = &Error{Message: err.Error(), Code: CodeInternal}
 		return rep
 	}
 	rep.Result = b
@@ -331,7 +356,7 @@ func writeReply(c net.Conn, rep Reply, max int) {
 	rep.V = ProtocolVersion
 	b, _ := json.Marshal(rep)
 	if len(b) > max {
-		b, _ = json.Marshal(Reply{V: ProtocolVersion, ID: rep.ID, Error: &Error{Message: fmt.Sprintf("reply over %d bytes (%d): return less, or a file path", max, len(b))}})
+		b, _ = json.Marshal(Reply{V: ProtocolVersion, ID: rep.ID, Error: &Error{Message: fmt.Sprintf("reply over %d bytes (%d): return less, or a file path", max, len(b)), Code: CodeTooLarge}})
 	}
 	_, _ = c.Write(append(b, '\n'))
 }
