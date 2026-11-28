@@ -959,7 +959,7 @@ func (h *Harness) rebuildTools() {
 	if !h.isChild() {
 		tg := h.planTools()
 		toolDefs = append(toolDefs, h.planDefs(tg)...)
-		dispatch = withPlan(dispatch, tg, report)
+		dispatch = withPlan(dispatch, tg, planStore{h}, report)
 		// asks: the person's asks, where they are kept (asktool.go): the
 		// condition asksOn reads back as the tool in the set.
 		if h.asksWanted() {
@@ -969,7 +969,7 @@ func (h *Harness) rebuildTools() {
 	} else if h.cfg.Parent != nil && h.cfg.Parent.planOwns(planOwner(h.cfg.AgentID)) {
 		tg := h.childPlanTool()
 		toolDefs = append(toolDefs, childPlanDefs(tg)...)
-		dispatch = withPlan(dispatch, tg, report)
+		dispatch = withPlan(dispatch, tg, nil, report)
 	}
 	// Watches what every OTHER tool call produces, so a suggestion arrives at
 	// the moment churn is created rather than whenever usage is next measured.

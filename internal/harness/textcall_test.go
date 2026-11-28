@@ -117,7 +117,7 @@ func TestTextCall_CodeIgnored(t *testing.T) {
 // is added; a tag named in prose or in inline code is accepted.
 func TestTextCall_PlanArgRefused(t *testing.T) {
 	h := planHarness(t, false)
-	d := withPlan(nil, h.planTools(), nil)
+	d := withPlan(nil, h.planTools(), planStore{h}, nil)
 	args := `{"title":"build","details":` + strconv.Quote(dsmlSample) + `}`
 	out, err := d(context.Background(), *nudgeCall("p1", "plan_add", args))
 	if err != nil {
