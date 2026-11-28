@@ -237,6 +237,9 @@ func TestMCPCLI_Scopes(t *testing.T) {
 	if s := ids(); len(s) != 1 || !s["fake"] {
 		t.Errorf("after removes: %v", s)
 	}
+	if r := runCLI(t, env, cwd, "login", "fake"); r.code != 2 || !strings.Contains(r.stderr, "does not log in with OAuth") {
+		t.Errorf("login a stdio server: %+v", r)
+	}
 	if r := runCLI(t, env, cwd, "add", "x"); r.code != 2 {
 		t.Errorf("add with no command: %+v", r)
 	}
