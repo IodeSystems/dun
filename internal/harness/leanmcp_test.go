@@ -401,7 +401,9 @@ func TestLeanMCP_ListChanged(t *testing.T) {
 	if e := mcpxCtl(t, h, tok, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "change"}, nil); e != nil {
 		t.Fatal(e)
 	}
-	leanWait(t, "the notice", func() bool { return strings.Contains(queuedText(h), "MCP servers changed:\n- fake (6 tools): Fake tools") })
+	leanWait(t, "the notice", func() bool {
+		return strings.Contains(queuedText(h), "MCP servers changed:\n- fake (6 tools): Fake tools")
+	})
 	var tr protocol.ToolsResult
 	if e := mcpxCtl(t, h, tok, protocol.MethodTools, protocol.ToolsParams{Server: "fake"}, &tr); e != nil || len(tr.Tools) != 6 {
 		t.Errorf("after list_changed: %d tools %+v", len(tr.Tools), e)
