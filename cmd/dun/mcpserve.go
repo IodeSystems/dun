@@ -33,6 +33,16 @@ import (
 // library: these four methods are all of it.
 
 const mcpHelp = `dun mcp — dun's sessions as an MCP server, on stdin/stdout
+(dun mcp serve is the same)
+
+Your own MCP servers from a shell are dun mcp's verbs (dun mcp <verb> --help):
+
+  list | status [server]           every server: state, tools, auth
+  tools <server>                   its tools
+  call <server> <tool> [--flags]   call one; <tool> --help lists its flags
+  gen python|ts <server> [--out d] a module of its tools
+  add | remove | enable | disable  at --global (default), --project or --session
+  login | logout <server>          an OAuth server's login
 
 Another agent (Claude Code, or any MCP client) starts dun sessions, gives
 them work and reads the replies. The work runs on the dun session's model
@@ -97,6 +107,14 @@ The provider keys stay with dun: a client sees provider names, never keys.
 `
 
 func mcpCmd(args []string, in io.Reader, out, errw io.Writer) int {
+	// dun mcp <verb>: your servers from a shell (mcpcli.go). serve, or no
+	// verb, is this stdio server.
+	if len(args) > 0 && mcpCLIVerbs[args[0]] {
+		return runMCPCLI(newMCPCLI(in, out, errw), args)
+	}
+	if len(args) > 0 && args[0] == "serve" {
+		args = args[1:]
+	}
 	var pos, neg []string
 	for _, a := range args {
 		switch a {

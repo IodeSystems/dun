@@ -184,6 +184,28 @@ client validated them (from the schema IR) before sending, and the MCP
 server validates them again. A JSON-RPC `-32602` from the MCP server is
 `invalid_args`; another JSON-RPC error is `upstream`.
 
+### mcp.scope
+
+A session socket's, for the command lines only (not the runtimes; not in
+`protocol.Methods`): one edit of the session's own servers, from `dun mcp
+add|remove|enable|disable --session` (and `/mcp … --session` in the
+session itself). The session's switches live in the session (in memory
+and its sidecar), so only the session can make the edit. The global and
+project scopes are files: `dun mcp` writes them itself
+(`mcpserver.PutServerAt`, `SetOnAt`, `RemoveAt`), and a running session
+follows them at its next turn.
+
+Params: `{op, server, spec?}`, `op` one of `add`, `remove`, `enable`,
+`disable`; `spec` (add) is the server's `mcp.json` entry (`command`,
+`args`, `url`, `env`, `headers`, `bearer`, …; its `id` is `server`).
+Result: `{message, path?}`: what was done, and the sidecar written.
+
+A server added at session scope is kept in the sidecar's entry
+(`SessionServer.Def`), over any file's definition of that id; remove at
+session scope drops the entry. A sub-agent's token is `not_allowed` (it
+shares its parent's servers). The dund socket has no session: it answers
+`bad_request` (unknown method). The handler is `harness.MCPScope`.
+
 ## Errors
 
 | code | meaning | exit | data (`schema/errors.json`) |

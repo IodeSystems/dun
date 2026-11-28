@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mcpx/1/mcp.scope",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "required": ["op", "server"],
+      "additionalProperties": false,
+      "properties": {
+        "op": {"type": "string", "enum": ["add", "remove", "enable", "disable"]},
+        "server": {"type": "string"},
+        "spec": {"type": "object", "description": "add: the server's mcp.json entry"}
+      }
+    },
+    "result": {
+      "type": "object",
+      "required": ["message"],
+      "additionalProperties": false,
+      "properties": {
+        "message": {"type": "string"},
+        "path": {"type": "string"}
+      }
+    }
+  }
+}

@@ -568,6 +568,36 @@ guards, which hold with or without those fixes:
 - `dun doctor` shows `poly-lsp-mcp status --json`: per root, the child LSPs
   running, their RSS, and the index's files.
 
+## Your servers from a shell: `dun mcp <verb>` (2026-11-27)
+
+`dun mcp list | status | tools <srv> | call <srv> <tool> [--flags | --json]
+| gen python|ts <srv> [--out dir] | add | remove | enable | disable | login
+| logout` (`cmd/dun/mcpcli.go`; protocol and lookup in
+`docs/mcpx-protocol.md`). With no verb, or `serve`, `dun mcp` is still the
+stdio server below: `claude mcp add dun -- dun mcp` keeps working.
+
+- The socket: `$DUN_CTL` (the session's), else dund's mcp socket, else
+  none (exit 4). Only `call` goes on with none: the server runs in the
+  command's own process for the one call (`mcponeshot.go`), said on
+  stderr. A dun session's command with no `$DUN_CTL` never uses dund's.
+- `call`'s flags are made from the tool's schema (`internal/mcpx/argv`);
+  `<tool> --help` lists them. `--output json`, `--out-dir`, `--timeout`.
+  Images, audio and long text go to `--out-dir`, else a temp dir.
+- `gen` without `--out` prints the module's path in dun's cache and
+  writes nothing else; `--out` writes there and only there (dun writes
+  nothing into a repo unasked).
+- `add <id> [flags] <url | command [args…]>`, `remove|enable|disable <id>`,
+  each at `--global` (default), `--project` or `--session[=<id>]`. Global
+  and project are files (`mcpserver.PutServerAt`, `SetOnAt`, `RemoveAt`);
+  a session's edit goes to the session (`mcp.scope`). `/mcp add|remove|
+  enable|disable` read the same words (`mcpedit.go`): `/mcp add <id>
+  --project <command …>` works from arguments, `/mcp add` alone (or with
+  a preset) is the form. A token typed as an argument is in the input
+  history: write `$NAME` (`--bearer '$TOKEN'`, `--env K=$V`), read when the
+  server starts.
+- `login|logout` go through dund's broker when dund answers (the URL comes
+  back to the command), else this process's own client on the token file.
+
 ## dun as an MCP server: `dun mcp` (2026-11-04)
 
 USER 2026-11-04: "interface claude<->dun for making things cheaper". `dun mcp`

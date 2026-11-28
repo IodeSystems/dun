@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 
@@ -110,10 +111,13 @@ type SessionServer struct {
 	Tools    map[string]bool `json:"tools,omitempty"`
 	Attach   []string        `json:"attach,omitempty"`
 	Detach   []string        `json:"detach,omitempty"`
+	// Def is a server this session alone has (`/mcp add --session`, `dun
+	// mcp add --session`): its definition, over any file's of that id.
+	Def *Spec `json:"def,omitempty"`
 }
 
 func (s SessionServer) Empty() bool {
-	return s.On == nil && s.Via == "" && s.Instance == "" && len(s.Tools) == 0 && len(s.Attach) == 0 && len(s.Detach) == 0
+	return s.On == nil && s.Via == "" && s.Instance == "" && len(s.Tools) == 0 && len(s.Attach) == 0 && len(s.Detach) == 0 && s.Def == nil
 }
 
 // SessionServersFile is the session's switch sidecar, "" for an in-memory
@@ -461,6 +465,7 @@ func Resolve(dir, workspace, raglitHome string, base []Server, sess map[string]S
 	if err != nil {
 		return nil, err
 	}
+	cat = withSessionDefs(cat, sess)
 	defVia, err := LoadDefaultVia()
 	if err != nil { // a bad value must not take every server down with it
 		warnOnce(err.Error())
@@ -481,6 +486,30 @@ func Resolve(dir, workspace, raglitHome string, base []Server, sess map[string]S
 		}
 	}
 	return out, nil
+}
+
+// withSessionDefs lays the session's own definitions (SessionServer.Def)
+// over the catalog: the definition wins over a file's; the switches stay
+// the files' (its on switch is the session's, On).
+func withSessionDefs(cat []catalogEntry, sess map[string]SessionServer) []catalogEntry {
+	ids := make([]string, 0, len(sess))
+	for id, s := range sess {
+		if s.Def != nil {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		d := *sess[id].Def
+		d.ID = id
+		i := slices.IndexFunc(cat, func(e catalogEntry) bool { return e.def.ID == id })
+		if i < 0 {
+			cat = append(cat, catalogEntry{def: d, global: Spec{ID: id}, project: Spec{ID: id}})
+			continue
+		}
+		cat[i].def = mergeSpec(cat[i].def, d)
+	}
+	return cat
 }
 
 // ToolState is whether a tool is on, the scope that decided, and the
