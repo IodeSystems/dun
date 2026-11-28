@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/iodesystems/agentkit/taskgraph"
+	"github.com/iodesystems/dun/internal/leanplan"
 )
 
 // The plan guards (docs/lean.md): start and agent run need every need done;
@@ -124,14 +125,19 @@ func TestLean_ReopenedNeedNotice(t *testing.T) {
 		t.Fatal(msg)
 	}
 	h.liftQueued("")
-	// Reopen 1 by hand: a move the table allows.
+	// Reopen 1 under step 2: a file edit may not (it is dunctl plan reopen's);
+	// the store is changed directly.
 	rel := h.leanPlanPath()
 	b, _ := os.ReadFile(rel)
 	text := strings.Replace(string(b), "## 1 [x] a", "## 1 [ ] a", 1)
 	text = strings.Replace(text, "account: did it\n", "", 1)
-	if out := fileCall(t, h, "write", map[string]any{"path": rel, "content": text}); strings.HasPrefix(out, "ERROR") {
-		t.Fatalf("reopen: %s", out)
+	if out := fileCall(t, h, "write", map[string]any{"path": rel, "content": text}); !strings.Contains(out, "dunctl plan reopen 1") {
+		t.Fatalf("reopen by file: %s", out)
 	}
+	if err := h.leanPlanEdit(func(g *taskgraph.Graph) error { return leanplan.SetStatus(g, "1", taskgraph.Todo, "") }); err != nil {
+		t.Fatal(err)
+	}
+	h.leanSettle()
 	if s := h.leanPlanNow().Get("1"); s.Status != taskgraph.Todo {
 		t.Fatalf("step 1: %s", s.Status)
 	}

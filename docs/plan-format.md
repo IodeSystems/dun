@@ -83,6 +83,11 @@ without "account:" — …`):
 - done has an account, blocked and dropped a reason; `replaces` names a step;
 - a heading or a field line not in this form.
 
+In lean mode's plan file a few changes are refused, by write and by bash
+alike (docs/lean.md "Refused edits"): `[x]`, `[-]` and a reopen go through
+`dunctl plan close|drop|reopen`; the status and owner of a step a sub-agent
+works are dun's; a sub-agent changes only its own step's details.
+
 ## Example
 
 ```
