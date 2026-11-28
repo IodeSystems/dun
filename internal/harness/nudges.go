@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
@@ -111,6 +112,18 @@ const (
 func envCount(s string) (int, bool) {
 	n, err := strconv.Atoi(s)
 	return n, err == nil && n >= 0
+}
+
+// envBool is ParseEnv for a switch: 1, true, on, yes are 1; 0, false, off,
+// no are 0.
+func envBool(s string) (int, bool) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "1", "true", "on", "yes":
+		return 1, true
+	case "0", "false", "off", "no":
+		return 0, true
+	}
+	return 0, false
 }
 
 // envMs is ParseEnv for a duration (DUN_SETTLE_DELAY=2m), in ms.
@@ -236,7 +249,9 @@ var Nudges = []NudgeDef{
 			{Name: "notify", Unit: "bool", Default: 0, Desc: "tell the model (not wired: no text yet)"}}},
 	{Name: nudgePlanAdvance, Where: "leanadvance.go", Off: true, OffEnv: "DUN_PLAN_ADVANCE",
 		Desc:    "[plan] step N is now yours: <title> · effort; a hand-off recommendation for a low or medium step",
-		Trigger: "lean mode: a plan change leaves the parent with no [>] step and one is ready"},
+		Trigger: "lean mode: a plan change leaves the parent with no [>] step and one is ready",
+		Knobs: []NudgeKnob{{Name: "handoff", Unit: "bool", Default: 1, Env: "DUN_PLAN_HANDOFF", ParseEnv: envBool,
+			Desc: "1: the notice for a low or medium step offers the hand-off (dunctl agent run --step N); 0: it does not (the parent works every step)"}}},
 	{Name: nudgeConduct, Where: "leanconduct.go", Off: true, OnEnv: "DUN_CONDUCT",
 		Desc:    "[conduct] a step's report with dun's join of it (check, files, deviations) and how to close or reopen; every step closed: verify the goal",
 		Trigger: "lean mode, --conduct or DUN_CONDUCT=1: every ready step goes to a sub-agent; a child's run ends",

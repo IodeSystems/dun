@@ -57,8 +57,9 @@ func PlanAdvanceOff(env string) bool {
 
 // leanAdvanceNotice is the notice for step n, now the parent's, and what it
 // recommends: a low or medium step with a done when is one to hand off;
-// otherwise the parent works on it.
-func leanAdvanceNotice(n *taskgraph.Node) (text, recommend string) {
+// otherwise the parent works on it. handoff false (DUN_PLAN_HANDOFF=0): no
+// step is recommended for hand-off.
+func leanAdvanceNotice(n *taskgraph.Node, handoff bool) (text, recommend string) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "[plan] step %s is now yours: %s", n.ID, n.Title)
 	if n.Effort != "" {
@@ -67,7 +68,7 @@ func leanAdvanceNotice(n *taskgraph.Node) (text, recommend string) {
 	if n.DoneWhen != "" {
 		b.WriteString("\ndone when: " + n.DoneWhen)
 	}
-	if (n.Effort == "low" || n.Effort == "medium") && n.DoneWhen != "" {
+	if handoff && (n.Effort == "low" || n.Effort == "medium") && n.DoneWhen != "" {
 		fmt.Fprintf(&b, "\nSelf-contained (clear done when, few files)? Hand it off: dunctl agent run --step %s. Otherwise work on it here.", n.ID)
 		return b.String(), recommendHandoff
 	}
@@ -231,7 +232,7 @@ func (r *Harness) leanSettle() {
 	}
 	next = r.leanPlanNow().Get(id)
 	r.leanAssign(next, false)
-	text, rec := leanAdvanceNotice(next)
+	text, rec := leanAdvanceNotice(next, r.nudgeKnob(nudgePlanAdvance, "handoff") != 0)
 	r.leanNotice(text)
 	r.fired(nudgePlanAdvance)
 	if f := r.cfg.OnPlanAdvance; f != nil {

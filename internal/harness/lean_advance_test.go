@@ -20,23 +20,23 @@ func TestPlanAdvanceOff(t *testing.T) {
 // hand-off; high (or no effort) says work on it here.
 func TestLeanAdvanceNotice(t *testing.T) {
 	low := &taskgraph.Node{ID: "3", Title: "add the flag", Effort: "low", DoneWhen: "go test ./cmd passes"}
-	text, rec := leanAdvanceNotice(low)
+	text, rec := leanAdvanceNotice(low, true)
 	want := "[plan] step 3 is now yours: add the flag · effort: low\ndone when: go test ./cmd passes\n" +
 		"Self-contained (clear done when, few files)? Hand it off: dunctl agent run --step 3. Otherwise work on it here."
 	if text != want || rec != recommendHandoff {
 		t.Errorf("low:\n%s\n%s", text, rec)
 	}
 	high := &taskgraph.Node{ID: "4", Title: "redesign", Effort: "high", DoneWhen: "the bench is 2x"}
-	text, rec = leanAdvanceNotice(high)
+	text, rec = leanAdvanceNotice(high, true)
 	want = "[plan] step 4 is now yours: redesign · effort: high\ndone when: the bench is 2x\n" +
 		"Work on it here; hand off sub-steps if they are self-contained."
 	if text != want || rec != recommendHere {
 		t.Errorf("high:\n%s\n%s", text, rec)
 	}
-	if _, rec := leanAdvanceNotice(&taskgraph.Node{ID: "5", Title: "x", Effort: "medium", DoneWhen: "y"}); rec != recommendHandoff {
+	if _, rec := leanAdvanceNotice(&taskgraph.Node{ID: "5", Title: "x", Effort: "medium", DoneWhen: "y"}, true); rec != recommendHandoff {
 		t.Errorf("medium: %s", rec)
 	}
-	if _, rec := leanAdvanceNotice(&taskgraph.Node{ID: "6", Title: "x", DoneWhen: "y"}); rec != recommendHere {
+	if _, rec := leanAdvanceNotice(&taskgraph.Node{ID: "6", Title: "x", DoneWhen: "y"}, true); rec != recommendHere {
 		t.Errorf("no effort: %s", rec)
 	}
 	if got := leanWaitingNotice([][2]string{{"2", "1"}}); got != "[plan] waiting on step 2 (child 1); nothing else is ready." {
@@ -201,5 +201,29 @@ func TestLean_PlanAdvanceOff(t *testing.T) {
 	}
 	if eff, adv := rec.take(); !eqs(eff, "step:1") || len(adv) != 0 {
 		t.Errorf("start: %v %v", eff, adv)
+	}
+}
+
+// handoff off (DUN_PLAN_HANDOFF=0): the notice has no hand-off sentence and
+// recommends working on the step.
+func TestLeanAdvanceNotice_HandoffOff(t *testing.T) {
+	low := &taskgraph.Node{ID: "3", Title: "add the flag", Effort: "low", DoneWhen: "go test ./cmd passes"}
+	text, rec := leanAdvanceNotice(low, false)
+	if strings.Contains(text, "Hand it off") || strings.Contains(text, "dunctl agent run") || rec != recommendHere {
+		t.Errorf("handoff off:\n%s\n%s", text, rec)
+	}
+	d, _ := nudgeDef(nudgePlanAdvance)
+	env := func(v string) func(string) string {
+		return func(k string) string {
+			if k == "DUN_PLAN_HANDOFF" {
+				return v
+			}
+			return ""
+		}
+	}
+	for v, want := range map[string]int{"": 1, "1": 1, "0": 0, "off": 0} {
+		if got := ResolveNudge(d, NudgeInput{Getenv: env(v), Lean: true}).Knob("handoff"); got != want {
+			t.Errorf("DUN_PLAN_HANDOFF=%q: handoff %d, want %d", v, got, want)
+		}
 	}
 }
