@@ -166,6 +166,8 @@ func fakeBinMain(persona string) {
 		serveFake(map[string]func(map[string]any) string{
 			"node_query": func(map[string]any) string { return "[]" },
 		})
+	case "mcpx": // tools with schemas, structured, error and image results (leanmcp_test.go)
+		serveMcpxFake()
 	case "exiter": // a server that dies on a call (serverrestart_test.go)
 		fakeLogf("start pid=%d", os.Getpid())
 		serveFake(map[string]func(map[string]any) string{

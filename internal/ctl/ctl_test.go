@@ -123,9 +123,9 @@ func TestParse(t *testing.T) {
 			t.Errorf("group %s: %q", g, help)
 		}
 	}
-	// dunctl --help: every verb, one usage line and one sentence each.
+	// dunctl --help: every verb, one usage line and one sentence each, and mcp's.
 	_, _, _, help, err = Parse([]string{"--help"})
-	if err != nil || strings.Count(help, "\ndunctl ") != len(Verbs) || strings.Contains(help, "dun plan") {
+	if err != nil || strings.Count(help, "\ndunctl ") != len(Verbs)+1 || !strings.Contains(help, "\ndunctl mcp ") || strings.Contains(help, "dun plan") {
 		t.Errorf("top help (%v):\n%s", err, help)
 	}
 	if _, _, _, _, err := Parse([]string{"frob"}); err == nil || !strings.Contains(err.Error(), `no command "frob"`) {

@@ -981,7 +981,9 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 		}
 		h.markStarting(s.ID)
 		wg := &sync.WaitGroup{}                     // an added server's: nobody waits on it
-		if mcpserver.IsBuiltin(s.ID) || own[s.ID] { // a child's own: its first turn wants them
+		// a child's own: its first turn wants them; lean: the prompt lists
+		// the servers as they are once the session starts (leanmcp.go)
+		if mcpserver.IsBuiltin(s.ID) || own[s.ID] || cfg.Lean {
 			wg = &builtins
 		}
 		wg.Add(1)
@@ -1002,7 +1004,11 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// 1.76s start. Not moved to the first turn: code that runs while a
 	// built-in starts (the code guard, index-anyway) counts on the session
 	// not existing until the grace is over.
-	waitGrace(&builtins, serverStartGrace)
+	grace := serverStartGrace
+	if cfg.Lean {
+		grace = leanServerGrace
+	}
+	waitGrace(&builtins, grace)
 	cfg.StartClock.Mark("built-in servers")
 	// Carry the client's own retry narration out to the UI. Without this the
 	// waiting is only ever logged, and a TUI's log is not on screen.

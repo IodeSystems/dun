@@ -1,15 +1,24 @@
 package main
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
 	ctlpkg "github.com/iodesystems/dun/internal/ctl"
+	mcpcli "github.com/iodesystems/dun/internal/mcpx/cli"
 )
 
+// dunctl mcp … is the mcpx command line (internal/mcpx/cli).
+func init() {
+	ctlpkg.MCP = func(args []string, getenv func(string) string, stdin io.Reader, stdout, stderr io.Writer) int {
+		return mcpcli.Run(ctlpkg.Cmd+" mcp", args, mcpcli.IO{Getenv: getenv, Stdin: stdin, Stdout: stdout, Stderr: stderr})
+	}
+}
+
 // leanCmd is dunctl: `dunctl plan …`, `dunctl agent …`, `dunctl bash …`,
-// `dunctl ask` and `dunctl recap`, lean mode's commands, run through bash,
+// `dunctl ask`, `dunctl recap` and `dunctl mcp`, lean mode's commands, run through bash,
 // over the session's control socket (internal/ctl, docs/lean.md). stdin is
 // a step's body when it is a file or a pipe, not a terminal or /dev/null.
 func leanCmd(args []string) int {
