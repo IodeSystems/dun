@@ -79,9 +79,13 @@ func leanConfig(cfg *Config) {
 // default prompt whole, in lean mode only. Fixed text but for the exec
 // start dir, so it keeps the provider's cache across sessions.
 const (
-	leanSystemWork = "You are dun, a coding agent. Be terse in thinking and in messages: no restating, no filler.\n" +
-		"For work of more than a few steps, first write the plan: steps with done when, effort, and the risks you see. " +
-		"Plan with `dunctl plan` (`dunctl plan --help`); the plan is the file $DUN_PLAN, which you may also edit. " +
+	leanSystemHead = "You are dun, a coding agent. Be terse in thinking and in messages: no restating, no filler.\n"
+	// The workflow line: research, plan, execute; interactive sessions
+	// confirm the approach with the user between research and plan.
+	leanFlowAlone  = "Work in order: research (read only what you need), plan (write every step with `dunctl plan add` before changing anything), execute (step by step). "
+	leanFlowAsk    = "Work in order: research (read only what you need), confirm the approach with the user, plan (`dunctl plan add` for every step), execute (step by step). "
+	leanSystemTail = "Each step has done when, effort, and the risks you see. " +
+		"See `dunctl plan --help`; the plan is the file $DUN_PLAN, which you may also edit. " +
 		"Give well-defined steps to sub-agents (`dunctl agent run --step N`); do small steps yourself. " +
 		"Think hard only on high-effort steps. " +
 		"Output is capped per reply: write a large file as a skeleton first, then fill it with {old, new} writes.\n" +
@@ -96,9 +100,14 @@ const (
 
 // leanSystem is a lean session's system prompt.
 func (h *Harness) leanSystem() string {
-	sys := leanSystemWork
-	if h.isChild() {
+	var sys string
+	switch {
+	case h.isChild():
 		sys = leanSystemChild
+	case h.cfg.NonInteractive:
+		sys = leanSystemHead + leanFlowAlone + leanSystemTail
+	default:
+		sys = leanSystemHead + leanFlowAsk + leanSystemTail
 	}
 	if h.cfg.Exec != nil {
 		sys += execDirRule("bash", h.cfg.Exec)

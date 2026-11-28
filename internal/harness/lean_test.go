@@ -60,7 +60,7 @@ func TestLean_ToolsAndPrompt(t *testing.T) {
 		t.Errorf("servers in lean: %v", h.specs)
 	}
 	sys := h.Session.System
-	if !strings.HasPrefix(sys, leanSystemWork) || !strings.Contains(sys, "Each bash starts in the project dir "+ws) ||
+	if sys != leanSystemHead+leanFlowAlone+leanSystemTail+execDirRule("bash", h.cfg.Exec)+leanSystemClip+systemAlone || !strings.Contains(sys, "Each bash starts in the project dir "+ws) ||
 		!strings.Contains(sys, "read reads the rest") || strings.Contains(sys, "file_read") {
 		t.Errorf("prompt:\n%s", sys)
 	}
@@ -367,5 +367,24 @@ func TestLean_Jobs(t *testing.T) {
 	out = fileCall(t, h, "bash", map[string]any{"command": "true"})
 	if !strings.Contains(out, "background job 1 succeeded") && !strings.Contains(out, "background job 1 ") {
 		t.Errorf("end notice not lifted into the next result: %s", out)
+	}
+}
+
+func TestLean_PromptFlowPerMode(t *testing.T) {
+	alone, _ := leanHarness(t)
+	ask, _ := leanHarness(t, func(c *Config) { c.NonInteractive = false })
+	if s := alone.Session.System; !strings.Contains(s, leanFlowAlone) || strings.Contains(s, "confirm the approach") {
+		t.Errorf("non-interactive prompt:\n%s", s)
+	}
+	if s := ask.Session.System; !strings.Contains(s, leanFlowAsk) || strings.Contains(s, "no one reads your messages") {
+		t.Errorf("interactive prompt:\n%s", s)
+	}
+	for _, s := range []string{alone.Session.System, ask.Session.System} {
+		if strings.Contains(s, "more than a few steps") {
+			t.Errorf("plan is not optional:\n%s", s)
+		}
+	}
+	if strings.Contains(leanSystemChild, "plan add") || strings.Contains(leanSystemChild, "Work in order") {
+		t.Errorf("child prompt tells the child to plan:\n%s", leanSystemChild)
 	}
 }
