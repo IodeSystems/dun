@@ -247,6 +247,9 @@ func CheckPreamble(stored *taskgraph.Graph, text string) (*taskgraph.Graph, stri
 				probs = append(probs, p)
 			}
 		}
+		if len(probs) == 0 { // the moves of a plan whose shape holds
+			probs = append(probs, Transitions(stored, g)...)
+		}
 	}
 	if len(probs) > 0 {
 		return nil, "", Problems(probs)
@@ -409,6 +412,19 @@ func Add(g *taskgraph.Graph, title, effort string, needs []string, doneWhen, rep
 	return n, stepErr(err)
 }
 
+// SetNeeds replaces step id's needs (empty: none), in the plan's words on
+// an error (a missing step, itself, a cycle).
+func SetNeeds(g *taskgraph.Graph, id string, needs []string) error {
+	if g.Get(id) == nil {
+		return fmt.Errorf("no step %s (steps: %s)", id, ids(g))
+	}
+	needs = slices.Clone(needs)
+	if needs == nil {
+		needs = []string{}
+	}
+	return stepErr(g.Update(id, taskgraph.Patch{Needs: &needs}))
+}
+
 func stepErr(err error) error {
 	if err == nil {
 		return nil
@@ -483,4 +499,131 @@ func Next(g *taskgraph.Graph) *taskgraph.Node {
 		}
 	}
 	return nil
+}
+
+// Transitions are the status changes from stored to next that taskgraph's
+// rules refuse, as problems in the CLI's words. Validate checks a text's
+// shape only, so without this a hand edit could put [>] or [x] on a step
+// whose needs are open. Each changed step is replayed through SetStatus on
+// a copy of next with the changed steps put back to their stored status,
+// in passes until none moves (so the order of the steps in the file does
+// not matter: 1 [x] and 2 [>] in one edit is fine when 2 needs 1). A todo
+// step closed in the text starts first, as `dunctl plan close` does; a
+// child's is refused, as there. A new step starts from todo.
+func Transitions(stored, next *taskgraph.Graph) []taskgraph.Problem {
+	if stored == nil || next == nil {
+		return nil
+	}
+	sim := next.Clone()
+	type change struct {
+		id   string
+		to   taskgraph.Status
+		why  string
+		err  error
+		done bool
+	}
+	var changes []*change
+	for _, n := range sim.Nodes {
+		from := taskgraph.Todo
+		if s := stored.Get(n.ID); s != nil {
+			from = s.Status
+		}
+		if n.Status == from {
+			continue
+		}
+		why := n.Why
+		if n.Status == taskgraph.Done {
+			why = n.Account
+		}
+		changes = append(changes, &change{id: n.ID, to: n.Status, why: why})
+		n.Status = from
+	}
+	for moved := true; moved; {
+		moved = false
+		for _, c := range changes {
+			if c.done {
+				continue
+			}
+			c.err = replay(&sim, c.id, c.to, c.why)
+			if c.err == nil {
+				c.done, moved = true, true
+			}
+		}
+	}
+	var probs []taskgraph.Problem
+	for _, c := range changes {
+		if !c.done {
+			probs = append(probs, taskgraph.Problem{Msg: c.err.Error()})
+		}
+	}
+	return probs
+}
+
+// replay is one status change the way the CLI makes it.
+func replay(g *taskgraph.Graph, id string, to taskgraph.Status, why string) error {
+	n := g.Get(id)
+	started := false
+	if to == taskgraph.Done && n.Status == taskgraph.Todo {
+		if strings.HasPrefix(n.Owner, "child ") {
+			return fmt.Errorf("step %s is %s's; its report arrives as a notice", id, n.Owner)
+		}
+		if err := SetStatus(g, id, taskgraph.Doing, ""); err != nil {
+			return err
+		}
+		started = true
+	}
+	err := SetStatus(g, id, to, why)
+	if err != nil && started {
+		n.Status = taskgraph.Todo // put the start back: the next pass tries again
+	}
+	return err
+}
+
+// Stuck is an open step that cannot go on as the plan stands: a need is
+// dropped or blocked (it can never be ready), or the step is [>] and a need
+// is no longer done (reopened under it).
+type Stuck struct {
+	ID, Need string
+	// NeedStatus is the need's status.
+	NeedStatus taskgraph.Status
+	// Doing: the step is [>] (its need was reopened); else it is todo.
+	Doing bool
+}
+
+// StuckSteps is every Stuck in g, in plan order.
+func StuckSteps(g *taskgraph.Graph) []Stuck {
+	var out []Stuck
+	for _, n := range g.Nodes {
+		if n.Status != taskgraph.Todo && n.Status != taskgraph.Doing {
+			continue
+		}
+		for _, d := range n.Needs {
+			dn := g.Get(d)
+			if dn == nil {
+				continue
+			}
+			switch {
+			case dn.Status == taskgraph.Dropped || dn.Status == taskgraph.Blocked:
+				out = append(out, Stuck{ID: n.ID, Need: d, NeedStatus: dn.Status, Doing: n.Status == taskgraph.Doing})
+			case n.Status == taskgraph.Doing && dn.Status != taskgraph.Done:
+				out = append(out, Stuck{ID: n.ID, Need: d, NeedStatus: dn.Status, Doing: true})
+			}
+		}
+	}
+	return out
+}
+
+// Line is s in the plan's words. who names who works a [>] step ("child 2";
+// "" for the parent).
+func (s Stuck) Line(who string) string {
+	if s.NeedStatus == taskgraph.Dropped || s.NeedStatus == taskgraph.Blocked {
+		return fmt.Sprintf("[plan] step %s waits on %s step %s: change its needs (dunctl plan needs %s --set …) or drop it.",
+			s.ID, s.NeedStatus, s.Need, s.ID)
+	}
+	on := "step " + s.ID + " is [>]"
+	if who != "" {
+		on = who + " works step " + s.ID
+	}
+	return fmt.Sprintf("[plan] %s, but its need %s was reopened (%s): finish %s first, or change step %s's needs (dunctl plan needs %s --set …).",
+		on, s.Need, s.NeedStatus, s.Need, s.ID, s.ID)
 }

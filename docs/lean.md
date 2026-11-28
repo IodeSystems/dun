@@ -92,6 +92,14 @@ as each turn begins: one that validates is the plan; one that does not is put
 back to the last valid plan, and the call's result (or the turn's aside) says
 so with the problems.
 
+A text's status changes are held to the same moves as `dunctl plan`
+(`leanplan.Transitions`): taskgraph's `Validate` checks a text's shape only,
+so dun replays each changed step through `SetStatus` on a copy of the plan.
+A `[>]` or `[x]` on a step whose needs are open is refused with the CLI's
+words ("step 2 cannot start: needs 1 (todo)"); todo to `[x]` starts the step
+first, as `dunctl plan close` does; done to `[>]` has no edge. The order of
+the steps in the text does not matter.
+
 The form, the parser, the canonical text and the rules are agentkit's
 taskgraph (v0.44.2: `ParseMarkdown`, `Graph.Markdown`, `Validate`, and the
 status rules: a start needs its needs done, done needs an account).
@@ -105,6 +113,7 @@ store, and the wording ("step", the form expected, `dunctl plan show`).
 ```
 dunctl plan add "<title>" --effort low|medium|high --needs 1,2 --done-when "<check>" [--report "<what to report>"] [< body.md]
 dunctl plan start N | close N --account "…" | block N --reason "…" | drop N --reason "…" | show [N]
+dunctl plan needs N --set 1,3|none      (replace step N's needs)
 dunctl agent run --step N | tell N "<msg>" | stop N | ls
 dunctl bash ls | kill N [--signal TERM] | monitor N [--every 60s] [--every-bytes N] [--mute on|off]
 dunctl ask "<question>"          (a child to its parent)
@@ -265,6 +274,14 @@ they are self-contained." The first add of a plan is the first assignment.
 Nothing ready while children work: `[plan] waiting on step N (child K);
 nothing else is ready.` (said once per change). Child reports stay notices
 and the parent closes their steps; dun never closes a step.
+
+Stuck steps (`leanplan.StuckSteps`), said once per change after every plan
+change: a step whose need is dropped or blocked can never be ready —
+`[plan] step N waits on dropped step M: change its needs (dunctl plan needs N
+--set …) or drop it.`; a `[>]` step whose need was reopened (done to todo,
+which taskgraph allows) — `[plan] child K works step N, but its need M was
+reopened (todo): …`. With nothing ready and no child working, the notice is
+`[plan] nothing is ready.` followed by those lines.
 
 The model's choice wins: `dunctl plan start M` takes M, and a step dun gave
 goes back to todo; a step the model started (or marked `[>]` by hand) is

@@ -184,6 +184,15 @@ func (r *Harness) leanSettle() {
 		return
 	}
 	pl := r.leanPlanNow()
+	// A step a dropped or blocked need holds, or a [>] step whose need was
+	// reopened: said once per change, with the nothing-ready notice when
+	// that one is said.
+	stuck, said := r.leanStuckText(pl), false
+	defer func() {
+		if !said {
+			r.leanStuckNotice(stuck)
+		}
+	}()
 	own := r.leanOwnStep(pl)
 	r.lean.mu.Lock()
 	mine := r.lean.mine
@@ -202,7 +211,7 @@ func (r *Harness) leanSettle() {
 	}
 	next := leanplan.Next(pl)
 	if next == nil {
-		r.leanWaiting(pl)
+		said = r.leanWaiting(pl, stuck)
 		return
 	}
 	id := next.ID
@@ -227,8 +236,9 @@ func (r *Harness) leanSettle() {
 }
 
 // leanWaiting says, once per change, that nothing is ready for the parent
-// while children work steps.
-func (r *Harness) leanWaiting(pl *taskgraph.Graph) {
+// while children work steps, or because steps are stuck (stuck, from
+// leanStuckText, is then part of it). Reports whether it said stuck.
+func (r *Harness) leanWaiting(pl *taskgraph.Graph, stuck string) bool {
 	var busy [][2]string
 	for _, s := range pl.Nodes {
 		if s.Status != taskgraph.Doing {
@@ -241,10 +251,51 @@ func (r *Harness) leanWaiting(pl *taskgraph.Graph) {
 			busy = append(busy, [2]string{s.ID, strconv.Itoa(num)})
 		}
 	}
-	if len(busy) == 0 {
-		return
+	var text string
+	switch {
+	case len(busy) > 0:
+		text = leanWaitingNotice(busy)
+	case stuck != "":
+		text = "[plan] nothing is ready."
+	default:
+		return false
 	}
-	r.leanNotice(leanWaitingNotice(busy))
+	if stuck == "" {
+		r.leanNotice(text)
+		return false
+	}
+	r.lean.mu.Lock()
+	r.lean.lastStuck = stuck
+	r.lean.mu.Unlock()
+	r.leanNotice(text + "\n" + stuck)
+	return true
+}
+
+// leanStuckText is a line per stuck step (leanplan.StuckSteps), with the
+// child that works a [>] one; "" none.
+func (r *Harness) leanStuckText(pl *taskgraph.Graph) string {
+	var lines []string
+	for _, s := range leanplan.StuckSteps(pl) {
+		who := ""
+		if s.Doing && r.leanStepHasChild(s.ID) {
+			r.lean.mu.Lock()
+			who = fmt.Sprintf("child %d", r.lean.steps[s.ID])
+			r.lean.mu.Unlock()
+		}
+		lines = append(lines, s.Line(who))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// leanStuckNotice says text (leanStuckText) when it changed and is not "".
+func (r *Harness) leanStuckNotice(text string) {
+	r.lean.mu.Lock()
+	same := text == r.lean.lastStuck
+	r.lean.lastStuck = text
+	r.lean.mu.Unlock()
+	if !same && text != "" {
+		r.AsideWith(text, AsideOpts{Key: "plan-stuck", Tag: "plan"})
+	}
 }
 
 // leanNotice queues text for the model's next tool result (an aside: it

@@ -51,6 +51,9 @@ type leanState struct {
 	saved       string
 	lastNotice  string
 	lastEffort  EffortNote
+	// lastStuck is the last stuck-steps notice (leanStuckText), said once
+	// per change.
+	lastStuck string
 }
 
 // leanRoot is the harness that owns the socket and the plan.
@@ -187,6 +190,7 @@ type planParams struct {
 	Step     string   `json:"step"`
 	Message  string   `json:"message"`
 	Question string   `json:"question"`
+	Set      []string `json:"set"`
 }
 
 // parentOnly refuses a child's token on a parent's operation.
@@ -276,6 +280,24 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 	srv.Handle("plan.close", status(taskgraph.Done, func(p planParams) string { return p.Account }, "[x] done"))
 	srv.Handle("plan.block", status(taskgraph.Blocked, func(p planParams) string { return p.Reason }, "[!] blocked"))
 	srv.Handle("plan.drop", status(taskgraph.Dropped, func(p planParams) string { return p.Reason }, "[-] dropped"))
+	srv.Handle("plan.needs", plan(func(h *Harness, p planParams) (string, error) {
+		needs := p.Set
+		if len(needs) == 1 && strings.EqualFold(needs[0], "none") {
+			needs = nil
+		}
+		err := h.leanPlanEdit(func(pl *taskgraph.Graph) error {
+			return leanplan.SetNeeds(pl, p.ID, needs)
+		})
+		if err != nil {
+			return "", err
+		}
+		h.leanSettle()
+		list := "none"
+		if len(needs) > 0 {
+			list = strings.Join(needs, ",")
+		}
+		return fmt.Sprintf("Step %s needs: %s.", p.ID, list) + h.leanReadyLine(), nil
+	}))
 	srv.Handle("plan.show", plan(func(h *Harness, p planParams) (string, error) {
 		pl := h.leanPlanNow()
 		if p.ID == "" {
