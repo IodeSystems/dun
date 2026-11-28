@@ -14,10 +14,7 @@ import (
 
 var update = flag.Bool("update", false, "rewrite testdata/*.golden.py")
 
-const (
-	testHash = "0123abcd"
-	testGen  = "test-1"
-)
+const testGen = "test-1"
 
 func snapshots(t *testing.T) map[string][]*schema.Doc {
 	t.Helper()
@@ -44,7 +41,7 @@ func TestGolden(t *testing.T) {
 	snaps := snapshots(t)
 	for _, name := range []string{"edge-cases", "everything", "raglit"} {
 		t.Run(name, func(t *testing.T) {
-			got := Emit(name, snaps[name], testHash, testGen)
+			got := Emit(name, snaps[name], testGen)
 			path := filepath.Join("testdata", name+".golden.py")
 			if *update {
 				if err := os.MkdirAll("testdata", 0o755); err != nil {
@@ -68,8 +65,8 @@ func TestGolden(t *testing.T) {
 
 func TestDeterministic(t *testing.T) {
 	for name, docs := range snapshots(t) {
-		a := Emit(name, docs, testHash, testGen)
-		b := Emit(name, docs, testHash, testGen)
+		a := Emit(name, docs, testGen)
+		b := Emit(name, docs, testGen)
 		if string(a) != string(b) {
 			t.Errorf("%s: output differs between runs", name)
 		}
@@ -77,9 +74,9 @@ func TestDeterministic(t *testing.T) {
 }
 
 func TestHeader(t *testing.T) {
-	out := string(Emit("s", nil, "h\nx", "v1"))
+	out := string(Emit("s", nil, "v\nx"))
 	first := strings.SplitN(out, "\n", 2)[0]
-	if first != "# generated — do not edit · tools-hash h?x · generator v1" {
+	if first != "# generated — do not edit · tools-hash "+schema.ToolsHash(nil)+" · generator v?x" {
 		t.Errorf("header %q", first)
 	}
 }
@@ -117,7 +114,7 @@ func TestCollisions(t *testing.T) {
 	 {"name":"a-b","inputSchema":{"type":"object","properties":{"x-y":{"type":"string"},"x.y":{"type":"string"},"x_y":{"type":"string"},"extra":{"type":"string"}}}},
 	 {"name":"a.b","inputSchema":{"type":"object"}},
 	 {"name":"a_b","inputSchema":{"type":"object"}}]}`)
-	out := string(Emit("s", docs, testHash, testGen))
+	out := string(Emit("s", docs, testGen))
 	for _, w := range []string{"def a_b(*, x_y: ", "x_y_2: ", "x_y_3: ", "extra_: ", "def a_b_2(", "def a_b_3("} {
 		if !strings.Contains(out, w) {
 			t.Errorf("missing %q in\n%s", w, out)
@@ -196,7 +193,7 @@ func TestSnapshotsCompileAndImport(t *testing.T) {
 	for name, docs := range snapshots(t) {
 		t.Run(name, func(t *testing.T) {
 			mod := filepath.Join(dir, strings.ReplaceAll(name, "-", "_")+".py")
-			write(t, mod, string(Emit(name, docs, testHash, testGen)))
+			write(t, mod, string(Emit(name, docs, testGen)))
 			for _, args := range [][]string{
 				{"-I", "-m", "py_compile", mod},
 				{"-I", "-c", "import ast,sys; ast.parse(open(sys.argv[1],encoding='utf-8').read())", mod},
@@ -259,7 +256,7 @@ func TestInjection(t *testing.T) {
 	docs := mustDocs(t, raw)
 	// Server name is hostile too.
 	srv := evil[2]
-	out := Emit(srv, docs, testHash, testGen)
+	out := Emit(srv, docs, testGen)
 	mod := filepath.Join(dir, "inj.py")
 	write(t, mod, string(out))
 

@@ -1,58 +1,58 @@
-// generated — do not edit · tools-hash sha256:test · generator v0-test
+// generated — do not edit · tools-hash 4c20af663faaa2891638062f2aa1c20a079b2d334e644fec6822efb123b6d72a · generator v0-test
 // server everything
 import { callTool, McpError } from "@iodesystems/dun-mcp/runtime";
 export { McpError };
 const SERVER = "everything";
-const TOOLS_HASH = "sha256:test";
+const TOOLS_HASH = "4c20af663faaa2891638062f2aa1c20a079b2d334e644fec6822efb123b6d72a";
 
 export async function echo(args) {
-  return callTool(SERVER, "echo", args, TOOLS_HASH);
+  return callTool(SERVER, "echo", args, "1c74f1c34bca70a41e392b90c96109a90463415caf3025277031a4ac658cdf4c");
 }
 
 export async function get_annotated_message(args) {
-  return callTool(SERVER, "get-annotated-message", args, TOOLS_HASH);
+  return callTool(SERVER, "get-annotated-message", args, "441bccefbb28b4ca8227d64e019ae6e5a1777305ccf27928e1e76261c2d0e668");
 }
 
 export async function get_env(args = {}) {
-  return callTool(SERVER, "get-env", args, TOOLS_HASH);
+  return callTool(SERVER, "get-env", args, "caedd6eb8c77795bab2728f0a24e6d4a4273fcc7dfb23ca80d77b6e8e0cfab2a");
 }
 
 export async function get_resource_links(args = {}) {
-  return callTool(SERVER, "get-resource-links", args, TOOLS_HASH);
+  return callTool(SERVER, "get-resource-links", args, "8bfee0dca56a9d5d75f800da5259fe2ce651164ceae0026b7e82b0fe9c6dfed5");
 }
 
 export async function get_resource_reference(args = {}) {
-  return callTool(SERVER, "get-resource-reference", args, TOOLS_HASH);
+  return callTool(SERVER, "get-resource-reference", args, "cc7058a474f7c90d3532b00077993fb4c7d59be3873655c1a1432641826578cb");
 }
 
 export async function get_structured_content(args) {
-  return callTool(SERVER, "get-structured-content", args, TOOLS_HASH);
+  return callTool(SERVER, "get-structured-content", args, "8a2eff08713bb99aafd1aec81d58f28675b9068dd32de010256a49cb7cb062db");
 }
 
 export async function get_sum(args) {
-  return callTool(SERVER, "get-sum", args, TOOLS_HASH);
+  return callTool(SERVER, "get-sum", args, "29cc54093f4d5998939a8f222adb13eb7603d8d3fc031dac6350c34d078cdfe3");
 }
 
 export async function get_tiny_image(args = {}) {
-  return callTool(SERVER, "get-tiny-image", args, TOOLS_HASH);
+  return callTool(SERVER, "get-tiny-image", args, "e4d4c695f875960fd938c73662500ce014b8b171717502c47ef9bcb0dea01d93");
 }
 
 export async function gzip_file_as_resource(args = {}) {
-  return callTool(SERVER, "gzip-file-as-resource", args, TOOLS_HASH);
+  return callTool(SERVER, "gzip-file-as-resource", args, "c8f286f8bc64e53154cb0684972879f9890394e36c377d843b2b7e2d77405635");
 }
 
 export async function simulate_research_query(args) {
-  return callTool(SERVER, "simulate-research-query", args, TOOLS_HASH);
+  return callTool(SERVER, "simulate-research-query", args, "2ad840d7e4bf61bfa0f043aca0ec0fa781bcd98ec19ef3c7163ce88bc270e498");
 }
 
 export async function toggle_simulated_logging(args = {}) {
-  return callTool(SERVER, "toggle-simulated-logging", args, TOOLS_HASH);
+  return callTool(SERVER, "toggle-simulated-logging", args, "9e86676fe6ebbd6aa14fdb166773a48eaa01b47b1614a70f87060d5ab526af9c");
 }
 
 export async function toggle_subscriber_updates(args = {}) {
-  return callTool(SERVER, "toggle-subscriber-updates", args, TOOLS_HASH);
+  return callTool(SERVER, "toggle-subscriber-updates", args, "a486f9611fb528aa23813cbf82f93baf7e6c0a1d054145f1572e3b207b4840f2");
 }
 
 export async function trigger_long_running_operation(args = {}) {
-  return callTool(SERVER, "trigger-long-running-operation", args, TOOLS_HASH);
+  return callTool(SERVER, "trigger-long-running-operation", args, "05553428ac5ac8bc17d872e86b4df5deadb9562bf504cb0bd5692029c6fec429");
 }

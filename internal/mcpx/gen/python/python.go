@@ -3,9 +3,11 @@
 // Assumed runtime API (the dun_mcp runtime is a separate node):
 //
 //	from dun_mcp._runtime import call_tool, Result, McpError
-//	call_tool(server: str, tool: str, args: dict, tools_hash: str) -> Result | dict
+//	call_tool(server: str, tool: str, args: dict, tool_hash: str) -> Result | dict
 //
-// call_tool sends tools/call with the wire names in args. It returns a dict
+// call_tool sends mcp.call (docs/mcpx-protocol.md) with the wire names in
+// args and params.hash = tool_hash, the tool's own hash (schema.Doc.Hash),
+// so a changed tool is caught per tool ("Stale"). It returns a dict
 // (the structuredContent) when the tool declares an outputSchema, else a
 // Result. McpError is raised for isError results and protocol errors. The
 // generated functions only build the args dict and cast the return value;
@@ -53,8 +55,9 @@ import (
 )
 
 // Emit renders the module for one server. docs keep their order; the output
-// is deterministic.
-func Emit(server string, docs []*schema.Doc, toolsHash, generatorVersion string) []byte {
+// is deterministic. The header's tools hash is schema.ToolsHash(docs).
+func Emit(server string, docs []*schema.Doc, generatorVersion string) []byte {
+	toolsHash := schema.ToolsHash(docs)
 	e := &emitter{used: map[string]bool{}}
 	for _, r := range reserved {
 		e.used[r] = true
@@ -375,9 +378,9 @@ func (e *emitter) tool(w *bytes.Buffer, d *schema.Doc) {
 		w.WriteString("    _args.update(extra)\n")
 	}
 	if d.Output != nil {
-		fmt.Fprintf(w, "    return cast(%s, call_tool(SERVER, %s, _args, TOOLS_HASH))\n", pyStr(cast), pyStr(d.Name))
+		fmt.Fprintf(w, "    return cast(%s, call_tool(SERVER, %s, _args, %s))\n", pyStr(cast), pyStr(d.Name), pyStr(d.Hash))
 	} else {
-		fmt.Fprintf(w, "    return cast(Result, call_tool(SERVER, %s, _args, TOOLS_HASH))\n", pyStr(d.Name))
+		fmt.Fprintf(w, "    return cast(Result, call_tool(SERVER, %s, _args, %s))\n", pyStr(d.Name), pyStr(d.Hash))
 	}
 }
 

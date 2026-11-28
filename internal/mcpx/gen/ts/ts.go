@@ -6,10 +6,14 @@
 //
 //	import { callTool, McpError } from "@iodesystems/dun-mcp/runtime"
 //
-//	callTool(server: string, tool: string, args: object, toolsHash: string):
+//	callTool(server: string, tool: string, args: object, toolHash: string):
 //	    Promise<Result | unknown>
 //	type Result = { text: string; content: unknown[]; structured?: unknown;
 //	                files: { path: string; mime: string; bytes: number }[] }
+//
+// callTool sends mcp.call (docs/mcpx-protocol.md) with params.hash =
+// toolHash, the tool's own hash (schema.Doc.Hash), so a changed tool is
+// caught per tool ("Stale").
 //
 // Each tool becomes an exported async function taking the tool's arguments
 // object. Property names in the generated interfaces are the original wire
@@ -46,8 +50,10 @@ type File struct {
 }
 
 // Emit generates <server>.js and <server>.d.ts for docs. Output is
-// deterministic: tools are ordered by name, definitions by name.
-func Emit(server string, docs []*schema.Doc, toolsHash, generatorVersion string) []File {
+// deterministic: tools are ordered by name, definitions by name. The
+// header's tools hash is schema.ToolsHash(docs).
+func Emit(server string, docs []*schema.Doc, generatorVersion string) []File {
+	toolsHash := schema.ToolsHash(docs)
 	docs = append([]*schema.Doc(nil), docs...)
 	sort.SliceStable(docs, func(i, j int) bool { return docs[i].Name < docs[j].Name })
 
@@ -107,7 +113,7 @@ func Emit(server string, docs []*schema.Doc, toolsHash, generatorVersion string)
 		if allOpt {
 			jsArg = "args = {}"
 		}
-		fmt.Fprintf(&js, "export async function %s(%s) {\n  return callTool(SERVER, %s, args, TOOLS_HASH);\n}\n", fn, jsArg, q(d.Name))
+		fmt.Fprintf(&js, "export async function %s(%s) {\n  return callTool(SERVER, %s, args, %s);\n}\n", fn, jsArg, q(d.Name), q(d.Hash))
 	}
 	return []File{
 		{Name: base + ".js", Content: js.Bytes()},

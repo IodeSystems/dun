@@ -45,7 +45,7 @@ func snapshotNames(t *testing.T) []string {
 func TestGolden(t *testing.T) {
 	for _, name := range []string{"edge-cases", "everything", "gmcpail"} {
 		t.Run(name, func(t *testing.T) {
-			files := Emit(name, load(t, name), "sha256:test", "v0-test")
+			files := Emit(name, load(t, name), "v0-test")
 			for _, f := range files {
 				path := filepath.Join("testdata", f.Name+".golden")
 				if *update {
@@ -69,8 +69,8 @@ func TestGolden(t *testing.T) {
 
 func TestDeterministic(t *testing.T) {
 	for _, name := range snapshotNames(t) {
-		a := Emit(name, load(t, name), "h", "v")
-		b := Emit(name, load(t, name), "h", "v")
+		a := Emit(name, load(t, name), "v")
+		b := Emit(name, load(t, name), "v")
 		for i := range a {
 			if string(a[i].Content) != string(b[i].Content) {
 				t.Errorf("%s: nondeterministic %s", name, a[i].Name)
@@ -139,7 +139,7 @@ func checkToolchain(t *testing.T, name string, files []File) {
 func TestToolchainSnapshots(t *testing.T) {
 	for _, name := range snapshotNames(t) {
 		t.Run(name, func(t *testing.T) {
-			checkToolchain(t, name, Emit(name, load(t, name), "h", "v"))
+			checkToolchain(t, name, Emit(name, load(t, name), "v"))
 		})
 	}
 }
@@ -158,7 +158,7 @@ func TestInjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files := Emit(evil, docs, evil, evil)
+	files := Emit(evil, docs, evil)
 	checkToolchain(t, "injection", files)
 
 	str := regexp.MustCompile(`"(\\.|[^"\\])*"`)
@@ -234,7 +234,7 @@ func TestCollisionsInEmit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files := Emit("srv", docs, "h", "v")
+	files := Emit("srv", docs, "v")
 	js := string(files[0].Content)
 	for _, w := range []string{"function a_b(", "function a_b_2(", "function a_b_3(", "function class_(", "function callTool_2("} {
 		if !strings.Contains(js, w) {

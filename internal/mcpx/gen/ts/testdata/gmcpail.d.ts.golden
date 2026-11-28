@@ -1,4 +1,4 @@
-// generated — do not edit · tools-hash sha256:test · generator v0-test
+// generated — do not edit · tools-hash 1a36eec5e7ac6bbd4db4881e90b261b32ada4b788477997bf9e93722c440b456 · generator v0-test
 // server gmcpail
 import type { Result } from "@iodesystems/dun-mcp/runtime";
 export { McpError } from "@iodesystems/dun-mcp/runtime";

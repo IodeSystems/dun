@@ -1,34 +1,34 @@
-// generated — do not edit · tools-hash sha256:test · generator v0-test
+// generated — do not edit · tools-hash 1a36eec5e7ac6bbd4db4881e90b261b32ada4b788477997bf9e93722c440b456 · generator v0-test
 // server gmcpail
 import { callTool, McpError } from "@iodesystems/dun-mcp/runtime";
 export { McpError };
 const SERVER = "gmcpail";
-const TOOLS_HASH = "sha256:test";
+const TOOLS_HASH = "1a36eec5e7ac6bbd4db4881e90b261b32ada4b788477997bf9e93722c440b456";
 
 export async function archive_message(args) {
-  return callTool(SERVER, "archive_message", args, TOOLS_HASH);
+  return callTool(SERVER, "archive_message", args, "ee799dfa647494a7369c3c9d88e8238a87e2411404f17eeaaf16b9581a3fc51f");
 }
 
 export async function list_mailboxes(args = {}) {
-  return callTool(SERVER, "list_mailboxes", args, TOOLS_HASH);
+  return callTool(SERVER, "list_mailboxes", args, "17e3bf0bdb8a931d857aaf966364c4231167b1661f5ad98e0e364ba806f2d714");
 }
 
 export async function mark_read(args) {
-  return callTool(SERVER, "mark_read", args, TOOLS_HASH);
+  return callTool(SERVER, "mark_read", args, "934d192455e64f63ced9bb5fdb216f23fcc13610c17d6ee3aaf5c4c8df973096");
 }
 
 export async function read_message(args) {
-  return callTool(SERVER, "read_message", args, TOOLS_HASH);
+  return callTool(SERVER, "read_message", args, "b1e7f18ab6a8ee6861962998cf883505c1e5826ed713dfcccb39002480fac0fa");
 }
 
 export async function search_messages(args = {}) {
-  return callTool(SERVER, "search_messages", args, TOOLS_HASH);
+  return callTool(SERVER, "search_messages", args, "39e754c4e4a53b94e619998deaf545382f79723f11740f4a4ad0e22a9ebdcc80");
 }
 
 export async function send_reply(args) {
-  return callTool(SERVER, "send_reply", args, TOOLS_HASH);
+  return callTool(SERVER, "send_reply", args, "be5b40d7d927119c05fafcec36984a03c09114997097d25fbc571424888e05b1");
 }
 
 export async function trash_message(args) {
-  return callTool(SERVER, "trash_message", args, TOOLS_HASH);
+  return callTool(SERVER, "trash_message", args, "857b2a06211aa544a32ed8729eee2d038f4185d978bd15d7a9ea310c47e766fa");
 }

@@ -1,4 +1,4 @@
-// generated — do not edit · tools-hash sha256:test · generator v0-test
+// generated — do not edit · tools-hash 4c20af663faaa2891638062f2aa1c20a079b2d334e644fec6822efb123b6d72a · generator v0-test
 // server everything
 import type { Result } from "@iodesystems/dun-mcp/runtime";
 export { McpError } from "@iodesystems/dun-mcp/runtime";

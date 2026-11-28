@@ -1,4 +1,4 @@
-// generated — do not edit · tools-hash sha256:test · generator v0-test
+// generated — do not edit · tools-hash 2bf4049af2a871bba9e345e1443de3ea4708cc6aaab0ff956edbffbba3b53533 · generator v0-test
 // server edge-cases
 import type { Result } from "@iodesystems/dun-mcp/runtime";
 export { McpError } from "@iodesystems/dun-mcp/runtime";
