@@ -1,0 +1,25 @@
+{
+  "name": "not-allowed",
+  "about": "A token the session did not give.",
+  "socket": "session",
+  "env": {
+    "DUN_CTL": "/tmp/dun-s1/ctl.sock",
+    "DUN_SESSION": "s1",
+    "DUN_SESSION_TOKEN": "tok-wrong"
+  },
+  "request": {
+    "id": 1,
+    "method": "mcp.servers",
+    "token": "tok-wrong",
+    "session": "s1"
+  },
+  "reply": {
+    "v": 1,
+    "id": 1,
+    "error": {
+      "message": "not allowed: the token is not one this session gave (DUN_SESSION_TOKEN)",
+      "code": "not_allowed"
+    }
+  },
+  "exit": 1
+}

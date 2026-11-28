@@ -1,0 +1,11 @@
+{
+  "name": "no-socket",
+  "about": "No DUN_CTL and no dund mcp socket: nothing is sent; exit 4 (dun mcp call alone may fall back to a one-shot start).",
+  "socket": "none",
+  "env": {
+    "DUN_HOME": "/nonexistent"
+  },
+  "request": null,
+  "reply": null,
+  "exit": 4
+}

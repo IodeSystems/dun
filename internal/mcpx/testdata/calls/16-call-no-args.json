@@ -1,0 +1,36 @@
+{
+  "name": "call-no-args",
+  "about": "args absent is {}; no hash: no stale check.",
+  "socket": "session",
+  "env": {
+    "DUN_CTL": "/tmp/dun-s1/ctl.sock",
+    "DUN_SESSION": "s1",
+    "DUN_SESSION_TOKEN": "tok-parent"
+  },
+  "request": {
+    "id": 1,
+    "method": "mcp.call",
+    "token": "tok-parent",
+    "session": "s1",
+    "params": {
+      "server": "playwright",
+      "tool": "screenshot"
+    }
+  },
+  "reply": {
+    "v": 1,
+    "id": 1,
+    "result": {
+      "content": [
+        {
+          "type": "image",
+          "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP4z8DwHwAFAAIBofPwpAAAAABJRU5ErkJggg==",
+          "mimeType": "image/png"
+        }
+      ],
+      "is_error": false,
+      "hash": "c44258e558e4c9e34e71416a23b519d6564f1bafed56bafe97f4363579fb8704"
+    }
+  },
+  "exit": 0
+}

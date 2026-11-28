@@ -1,0 +1,36 @@
+{
+  "name": "call-tool-off",
+  "about": "The tool exists and is switched off for the caller.",
+  "socket": "session",
+  "env": {
+    "DUN_CTL": "/tmp/dun-s1/ctl.sock",
+    "DUN_SESSION": "s1",
+    "DUN_SESSION_TOKEN": "tok-parent"
+  },
+  "request": {
+    "id": 1,
+    "method": "mcp.call",
+    "token": "tok-parent",
+    "session": "s1",
+    "params": {
+      "server": "github",
+      "tool": "delete_repo",
+      "args": {
+        "repo": "x/y"
+      }
+    }
+  },
+  "reply": {
+    "v": 1,
+    "id": 1,
+    "error": {
+      "message": "github delete_repo is off in this session (/mcp tool github delete_repo on)",
+      "code": "tool_off",
+      "data": {
+        "server": "github",
+        "tool": "delete_repo"
+      }
+    }
+  },
+  "exit": 1
+}

@@ -1,0 +1,40 @@
+{
+  "name": "call-stale-ran",
+  "about": "The binding's hash is old, the args match the current schema: the call ran, marked stale, with the current hash.",
+  "socket": "session",
+  "env": {
+    "DUN_CTL": "/tmp/dun-s1/ctl.sock",
+    "DUN_SESSION": "s1",
+    "DUN_SESSION_TOKEN": "tok-parent"
+  },
+  "request": {
+    "id": 1,
+    "method": "mcp.call",
+    "token": "tok-parent",
+    "session": "s1",
+    "params": {
+      "server": "github",
+      "tool": "search_repos",
+      "args": {
+        "query": "dun"
+      },
+      "hash": "c4dbd7f2f8e7d49ee2a36690c11bdfd42711877828771e58984a1229b7594d34"
+    }
+  },
+  "reply": {
+    "v": 1,
+    "id": 1,
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "iodesystems/dun"
+        }
+      ],
+      "is_error": false,
+      "stale": true,
+      "hash": "f0d96cf7234e2101e0f80155dd27b7b53a6d269aa70cd934d6ef86bf128da48d"
+    }
+  },
+  "exit": 0
+}

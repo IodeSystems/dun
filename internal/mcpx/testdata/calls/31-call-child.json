@@ -1,0 +1,38 @@
+{
+  "name": "call-child",
+  "about": "A sub-agent's token (role child) may call its own harness's servers.",
+  "socket": "session",
+  "env": {
+    "DUN_CTL": "/tmp/dun-s1/ctl.sock",
+    "DUN_SESSION": "s1.sub1",
+    "DUN_SESSION_TOKEN": "tok-child"
+  },
+  "request": {
+    "id": 1,
+    "method": "mcp.call",
+    "token": "tok-child",
+    "session": "s1.sub1",
+    "params": {
+      "server": "github",
+      "tool": "search_repos",
+      "args": {
+        "query": "dun"
+      }
+    }
+  },
+  "reply": {
+    "v": 1,
+    "id": 1,
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "iodesystems/dun"
+        }
+      ],
+      "is_error": false,
+      "hash": "f0d96cf7234e2101e0f80155dd27b7b53a6d269aa70cd934d6ef86bf128da48d"
+    }
+  },
+  "exit": 0
+}
