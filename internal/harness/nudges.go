@@ -269,7 +269,7 @@ var Nudges = []NudgeDef{
 
 	// Notices: facts the model needs to go on. Always on.
 	{Name: "overflow-hint", Where: "overflow.go", Fixed: true,
-		Desc: "your last response was cut off: the request ran out of context", Trigger: "a response cut for length; the retry carries it"},
+		Desc: "your last response was cut off: the request ran out of context, or the response reached the output token cap (the hint says which)", Trigger: "a response cut for length; the retry carries it"},
 	{Name: "exec-clip", Where: "exec.go", Fixed: true,
 		Desc:    "a result over 20000 chars is clipped to its ends, the gap names the saved file (quoted in the system prompt)",
 		Trigger: "any tool result over execInlineMax"},
