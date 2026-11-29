@@ -88,6 +88,9 @@ type leanState struct {
 	// endWritten: the session's end wrote the result file.
 	importPath string
 	endWritten bool
+	// linted: the plan-check warnings already said (leanlint.go), so a
+	// step that did not change is not warned about again.
+	linted map[string]bool
 	// linkMu orders the writes into this harness's mcpx lib dir (leanmcp.go).
 	linkMu sync.Mutex
 	// The prompt's MCP section, made once (leanMCPSection), and the lines
@@ -304,7 +307,7 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 			return "", err
 		}
 		h.leanSettle() // the first ready step is the parent's (leanadvance.go)
-		return fmt.Sprintf("Added step %s [ ] %s.", added.ID, added.Title), nil
+		return fmt.Sprintf("Added step %s [ ] %s.", added.ID, added.Title) + h.leanLint(), nil
 	}))
 	status := func(to taskgraph.Status, why func(planParams) string, done string) ctl.Handler {
 		return plan(func(h *Harness, p planParams) (string, error) {

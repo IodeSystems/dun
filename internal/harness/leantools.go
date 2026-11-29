@@ -407,7 +407,7 @@ func withLeanWrite(inner agent.ToolDispatcher, h *Harness, ft *filetools.Toolset
 			if err := h.leanPlanWriteEdit(build); err != nil {
 				return llm.TextResult("ERROR: write: the plan was not changed:\n" + err.Error()), nil
 			}
-			return llm.TextResult("Wrote the plan " + a.Path + "." + h.leanReadyLine()), nil
+			return llm.TextResult("Wrote the plan " + a.Path + "." + h.leanReadyLine() + h.leanLint()), nil
 		default:
 			cur, rerr := os.ReadFile(abs)
 			if rerr != nil {
@@ -434,7 +434,7 @@ func withLeanWrite(inner agent.ToolDispatcher, h *Harness, ft *filetools.Toolset
 			if e, ok := diffSnap(abs, before, snapFile(abs)); ok {
 				h.noteCallEdits(tc.ID, []FileEdit{e})
 			}
-			return llm.TextResult("Wrote the plan " + a.Path + "." + h.leanReadyLine()), nil
+			return llm.TextResult("Wrote the plan " + a.Path + "." + h.leanReadyLine() + h.leanLint()), nil
 		}
 		args, _ := json.Marshal(map[string]any{"path": a.Path, "content": whole, "overwrite": true})
 		tc.Function.Name, tc.Function.Arguments = ft.Name(filetools.Write), string(args)

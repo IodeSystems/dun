@@ -573,6 +573,11 @@ a low or medium step omits "Hand it off: dunctl agent run --step N" and
 recommends `here` (a control arm in which the main session executes every
 step). Conduct is unaffected.
 
+The plan check (leanplan.Lint, docs/plan-format.md "Warnings") warns, never
+refuses, at `plan add`, plan file writes and import: no done when, prose only,
+vague, existence-only, marker or self-attested checks; each once per unchanged
+step.
+
 Done when is a `command` in backticks (single-quoted in bash, else the shell
 runs it): the examples in the prompt and in `dunctl plan add --help` show it,
 and one prompt line says "a command in backticks that fails until the step is
