@@ -229,16 +229,16 @@
         <p>In a <code>--non-interactive</code> run, before a turn that did work can end, the model lists each requirement the task states (paths, names, formats, values) and checks each against what it produced, by running it where it can. If one is not met and it can still work on it, it keeps working.</p>
         <p class="why">Interactive: no extra round, unless the plan still has open steps.</p></div>
       <div class="card"><h3>A plan that says what it is for</h3>
-        <p>The plan tool's description leads with its purpose: the plan is kept outside the conversation, so cutting context does not cut it, and each turn starts with its open steps. Each step has a goal and a <code>done_when</code>.</p>
+        <p>The plan is a Markdown file kept outside the conversation, so cutting context does not cut it. The model edits it with <code>write</code> and <code>dunctl plan</code>; dun checks every change and puts the last valid plan back when one is refused. Each step has a goal and a <code>done when</code> check, and dun warns on one that is weak. Each step has a revision: a write that would undo a newer change is refused.</p>
         <p class="why">No plan after 25 rounds, or 4 failures in a row: the model is made to write one. A plan with no step moved for 30 rounds: it is made to update it (at most 3 times a turn).</p></div>
       <div class="card"><h3>Background jobs that report back</h3>
-        <p>A long command becomes a background job. dun tells the model when the job finishes, so it does not sleep or poll. A command the model is waiting on is cut short when another job finishes, so the news arrives at once.</p></div>
+        <p>A long command becomes a background job (at most 8 at once, <code>/limits jobs</code>). dun tells the model when the job finishes, so it does not sleep or poll. A command the model is waiting on is cut short when another job finishes, so the news arrives at once.</p></div>
       <div class="card"><h3>Loud, not silent</h3>
-        <p>A command that printed nothing returns <code>(no output; exit 0)</code>, not an empty string a model reads as a pass. A file edit whose text matches only when whitespace is ignored is applied, and the result says so.</p></div>
+        <p>A command that printed nothing returns <code>(no output; exit 0)</code>, not an empty string a model reads as a pass. A <code>write</code> whose <code>old</code> text does not match exactly is an error that names the closest lines.</p></div>
       <div class="card"><h3>Recap that leaves a trail</h3>
-        <p>The model can replace its own churn with a summary. Each removed call stays as one line: the tool, its arguments, the outcome, the result size, and the file that holds the full result. The model can read that file again.</p></div>
+        <p>The model can replace its own churn with a summary (<code>dunctl recap</code>). Each removed call stays as one line: the tool, its arguments, the outcome, the result size, and the file that holds the full result. The model can read that file again.</p></div>
       <div class="card"><h3>Sub-agents with their own context</h3>
-        <p>Work that costs a lot of context for a small answer, such as reading a long log, goes to a sub-agent. It has the same tools, spends its own context, and returns the answer; what it read never enters the parent's context. It can run in its own worktree or container.</p></div>
+        <p>Work that costs a lot of context for a small answer, such as reading a long log, goes to a sub-agent. It has the same tools, spends its own context, and returns the answer; what it read never enters the parent's context. It can run in its own worktree or container. Sub-agents are one level: a sub-agent starts no others. At most 2 run at once (<code>/limits agents</code>); more wait in a queue. In conductor mode, dun gives each ready plan step to a sub-agent, and steps whose files do not overlap run in parallel.</p></div>
     </div>
   </div>
 </section>
@@ -338,7 +338,7 @@
       <div class="card"><h3>Extended metrics</h3>
         <p><code>/usage</code> shows cache hits by kind of request and whether a miss was dun's (it rewrote the prompt, and why) or the server's. Spend and key budget as the gateway reports them. <code>dun --usage</code> reads a per-response log kept in <code>~/.dun/stats</code>.</p></div>
       <div class="card"><h3>Context kept small</h3>
-        <p>Output over 20,000 characters is cut, the whole kept in a file. MCP tools can run scripted, their schemas out of every request. A tool is listed only once it has a use.</p></div>
+        <p>Output over 20,000 characters is cut, the whole kept in a file. The model has three tools, <code>bash</code>, <code>read</code> and <code>write</code>; everything else, including MCP servers, is reached from bash with <code>dunctl</code> or generated Python and JS modules, so no schema is in the request. <code>--deadline</code> gives the model a time budget, with warnings as it runs out.</p></div>
       <div class="card"><h3>Works with any other harness</h3>
         <p>Another agent can hand dun the long, cheap part of a job: <code>dun mcp</code> serves dun's sessions over MCP (<code>claude mcp add dun -- dun mcp</code>). Anything with a shell can join in too: <code>dun msg --name b</code> listens and prints <code>FROM&gt;MESSAGE</code> lines, <code>dun msg b "…"</code> sends, and sessions reach listeners with <code>dun_msg</code>.</p></div>
     </div>
@@ -377,7 +377,7 @@
         </tbody>
       </table>
     </div>
-    <p class="fine">✓ yes · ◐ partial, or by plugin or extension · – no · ? not found in its docs. Tokens measured 2026-10-27: dun v0.1.8, Claude Code 2.1.311, opencode 1.15.3, pi 1.4.0. Features checked 2026-10-28 against each agent's docs (Claude Code 2.1.312, opencode 1.19.5, pi 1.4.0); <a href="https://github.com/IodeSystems/dun/blob/main/docs/measured/feature-matrix-2026-10-28.md">sources for every cell</a>. The task benchmark is short: no agent reached ten requests, so it does not show how a long session grows.</p>
+    <p class="fine">These are v0.1.8 numbers: since v0.13.0 the default profile has three tools, and this table has not been re-measured. ✓ yes · ◐ partial, or by plugin or extension · – no · ? not found in its docs. Tokens measured 2026-10-27: dun v0.1.8, Claude Code 2.1.311, opencode 1.15.3, pi 1.4.0. Features checked 2026-10-28 against each agent's docs (Claude Code 2.1.312, opencode 1.19.5, pi 1.4.0); <a href="https://github.com/IodeSystems/dun/blob/main/docs/measured/feature-matrix-2026-10-28.md">sources for every cell</a>. The task benchmark is short: no agent reached ten requests, so it does not show how a long session grows.</p>
   </div>
 </section>
 
