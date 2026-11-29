@@ -219,7 +219,7 @@ func (m *tuiModel) replayItems(items []any) int {
 			if b, ok := im["is_error"].(bool); ok {
 				failed = &b
 			}
-			m.callResult(str(im["call_id"]), str(im["tool"]), str(im["content"]), failed)
+			m.callResult(str(im["call_id"]), str(im["tool"]), str(im["content"]), failed, editList(im))
 			n++
 		case "notification":
 			m.endRun()

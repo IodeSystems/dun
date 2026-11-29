@@ -345,7 +345,7 @@ func (m tuiModel) applyEvent(ev evMsg) tuiModel {
 			failed = &no
 		}
 		if str(ev["tool"]) != "ask_user" {
-			m.callResult(str(ev["call_id"]), str(ev["tool"]), result, failed)
+			m.callResult(str(ev["call_id"]), str(ev["tool"]), result, failed, editList(ev))
 		}
 		m.activeTool = ""
 		// Track tool result stats for /context

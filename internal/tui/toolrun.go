@@ -53,6 +53,9 @@ type runItem struct {
 	think   *thinkBlock
 	wrap    boxState // a thought's wrapped rows (box.go's line-at-a-time cache)
 	callID  string   // the call's id: its tool_result names it (dun/toolevents.go)
+	// diff is the diff of the files the call changed, from the result's
+	// edits (editsDiff); "" for none, or for a result that is a diff itself.
+	diff string
 }
 
 type toolRun struct {
@@ -402,10 +405,10 @@ func (r *toolRun) page() pageDoc {
 			} else {
 				// The call in its own form and the result as its renderer
 				// draws it (stepbody.go); a failure's result in red.
-				tool, args, result, output, failed := it.tool, it.args, it.result, it.output, it.failed
-				n.rows = func(w int) []string { return stepRows(tool, args, result, output, failed, w) }
+				tool, args, result, diff, output, failed := it.tool, it.args, it.result, it.diff, it.output, it.failed
+				n.rows = func(w int) []string { return stepRows(tool, args, result, diff, output, failed, w) }
 			}
-			n.body = stepText(it.tool, it.args, it.result, it.output, it.failed)
+			n.body = stepText(it.tool, it.args, it.result, it.diff, it.output, it.failed)
 			n.insp = &inspSource{name: it.tool, input: argFull(it.args), output: it.result}
 		}
 		doc.nodes = append(doc.nodes, n)
@@ -497,7 +500,7 @@ func (m *tuiModel) findCall(id, tool string) (int, *runItem) {
 // callResult gives call id its result, in its run or its message's box; a
 // result with no call seen is shown on its own. failed is the engine's
 // is_error; nil (an event log from before it) reads the result.
-func (m *tuiModel) callResult(id, tool, result string, failed *bool) {
+func (m *tuiModel) callResult(id, tool, result string, failed *bool, edits []any) {
 	i, it := m.findCall(id, tool)
 	if i >= 0 && it == nil {
 		m.convo[i].msg.setResult(result)
@@ -515,6 +518,13 @@ func (m *tuiModel) callResult(id, tool, result string, failed *bool) {
 		it.failed = *failed
 	} else {
 		it.failed = toolFailed(it.tool, result)
+	}
+	// The edits the engine recorded are the call's diff when the result is
+	// not one: a lean write of a section, a node or the plan file answers
+	// in words.
+	if d := editsDiff(edits); d != "" && !it.failed && !isDiff(result) {
+		it.diff, it.output = d, colorizeDiff(d)
+		preview = StDim.Render("  → ") + stSecondary.Render(diffStat(d))
 	}
 	it.warned = !it.failed && toolWarned(it.tool, result)
 	it.preview = strings.ReplaceAll(preview, "\n", " ")
