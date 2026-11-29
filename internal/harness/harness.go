@@ -707,6 +707,9 @@ type Harness struct {
 	applyPending atomic.Bool
 	// toolNames is the tool set's names as of the last rebuild, sorted.
 	toolNames atomic.Pointer[[]string]
+	// leanAlias is call id -> the alias name the model sent (leanAliases),
+	// held from withLeanNames to withToolEvents.
+	leanAlias sync.Map
 
 	// Host functions (hostfuncs.go). hostDispatch is the whole dispatch
 	// chain, hosted tools included, that a host call runs through;

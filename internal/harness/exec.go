@@ -1051,12 +1051,10 @@ func withExec(inner agent.ToolDispatcher, backend ExecBackend, onCall func(strin
 		if tc.Function.Name != "exec" {
 			return inner(ctx, tc)
 		}
-		var args struct {
-			Command string `json:"command"`
-			Timeout *int   `json:"timeout"`
-			Stdin   bool   `json:"stdin"`
+		args, perr := parseExecArgs(tc.Function.Arguments)
+		if perr != nil {
+			return llm.TextResult("ERROR: " + perr.Error()), nil
 		}
-		_ = json.Unmarshal([]byte(tc.Function.Arguments), &args)
 		if strings.TrimSpace(args.Command) == "" {
 			return llm.TextResult("ERROR: exec requires a non-empty command"), nil
 		}
@@ -1193,4 +1191,65 @@ func exportLive(live func() []string) string {
 		b.WriteString("export " + k + "=" + shellQuote(v) + "\n")
 	}
 	return b.String()
+}
+
+type execArgs struct {
+	Command string
+	Timeout *int
+	Stdin   bool
+}
+
+// parseExecArgs reads exec's arguments, tolerating what models send:
+// cmd or script for command, a timeout as a number or numeric string, a
+// stdin of "true". Arguments that are not a JSON object, or a field of
+// the wrong kind, are an error that names the shape.
+func parseExecArgs(raw string) (execArgs, error) {
+	const shape = `expected a JSON object {"command": string, "timeout": seconds (number), "stdin": boolean}`
+	var a execArgs
+	if strings.TrimSpace(raw) == "" {
+		return a, nil
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		return a, fmt.Errorf("exec arguments are not valid: %v; %s", err, shape)
+	}
+	for _, k := range []string{"command", "cmd", "script"} {
+		v, ok := m[k]
+		if !ok {
+			continue
+		}
+		var s string
+		if err := json.Unmarshal(v, &s); err != nil {
+			return a, fmt.Errorf("exec %s must be a string; %s", k, shape)
+		}
+		a.Command = s
+		break
+	}
+	if v, ok := m["timeout"]; ok && string(v) != "null" {
+		var f float64
+		if err := json.Unmarshal(v, &f); err != nil {
+			var s string
+			if json.Unmarshal(v, &s) != nil {
+				return a, fmt.Errorf("exec timeout must be a number of seconds; %s", shape)
+			}
+			f, err = strconv.ParseFloat(strings.TrimSpace(s), 64)
+			if err != nil {
+				return a, fmt.Errorf("exec timeout %q is not a number of seconds; %s", s, shape)
+			}
+		}
+		t := int(f)
+		a.Timeout = &t
+	}
+	if v, ok := m["stdin"]; ok {
+		var b bool
+		if json.Unmarshal(v, &b) != nil {
+			var s string
+			if json.Unmarshal(v, &s) != nil || (s != "true" && s != "false") {
+				return a, fmt.Errorf("exec stdin must be true or false; %s", shape)
+			}
+			b = s == "true"
+		}
+		a.Stdin = b
+	}
+	return a, nil
 }

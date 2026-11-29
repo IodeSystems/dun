@@ -26,6 +26,9 @@ type ToolStart struct {
 	// Agent is the sub-agent an agent call acts on (args.id); 0 for a
 	// spawn, whose number ToolEnd carries, and for any other tool.
 	Agent int
+	// Alias is the name the model sent when lean ran the call as another
+	// tool (shell as bash): Tool is lean's name. "" otherwise.
+	Alias string
 }
 
 // ToolEnd is a tool call's result, as the person is shown it (the capped
@@ -160,7 +163,10 @@ func withToolEvents(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher
 		_ = json.Unmarshal([]byte(tc.Function.Arguments), &args)
 		// The client's name (lean's write as file_write or file_edit); the
 		// frame keeps the dispatched one, which the reporters name.
-		name := tc.Function.Name
+		name, alias := tc.Function.Name, ""
+		if v, ok := h.leanAlias.LoadAndDelete(tc.ID); ok { // withLeanNames ran it as another tool
+			alias = v.(string)
+		}
 		if name == leanWrite {
 			name = clientToolName(name, args, h.leanPlanPath())
 		}
@@ -168,7 +174,7 @@ func withToolEvents(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher
 			name, args = "ask_user", a // the ask panel is its row (leanask.go)
 		}
 		if start != nil {
-			start(ToolStart{CallID: tc.ID, Tool: name, Args: args, Agent: agentArgID(name, args)})
+			start(ToolStart{CallID: tc.ID, Tool: name, Args: args, Agent: agentArgID(name, args), Alias: alias})
 		}
 		fr := h.toolCur.begin(tc.ID, tc.Function.Name)
 		t0 := time.Now()
