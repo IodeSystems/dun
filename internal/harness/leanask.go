@@ -1,0 +1,299 @@
+package harness
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/iodesystems/agentkit/agent"
+	"github.com/iodesystems/agentkit/llm"
+	"github.com/iodesystems/dun/internal/ctl"
+)
+
+// `dunctl ask` (docs/lean.md "Asking the user"): the lean model's question
+// to the user, the same question ask_user asked (Config.Ask), so every
+// client shows its own panel: the TUI's, the web AskPanel, MCP dun_answer,
+// ACP's request_permission or form.
+//
+// Two paths. A bash call that is only `dunctl ask …` (no pipe, no
+// redirect, no expansion: leanAskWords) is answered in this process
+// (withLeanAsk): no subprocess, no bash timeout, and the call is
+// replayable (replay.go): a stop of the engine while the question is open
+// suspends it, and the next engine asks it again with the same ask id, the
+// answer being that bash call's result. Any other form reaches the socket
+// (the "ask" method): the same question, but a stop while it is open ends
+// it, and dunctl prints that the ask was lost and to ask again; the bash
+// timeout also applies to it.
+//
+// A sub-agent's `dunctl ask` is a question to its parent, as ask_parent
+// was in the default set: a notice at the parent, the child ends its turn,
+// and `dunctl agent tell` is the answer.
+
+// leanAskParams are `dunctl ask`'s params (ctl.Verbs "ask").
+type leanAskParams struct {
+	Question    string   `json:"question"`
+	Options     []string `json:"options"`
+	Recommended []string `json:"recommended"`
+	Multi       bool     `json:"multi"`
+	Timeout     string   `json:"timeout"`
+}
+
+// errAskLost is the socket path's answer when the engine stops while the
+// question is open.
+var errAskLost = errors.New("the ask was lost: dun stopped while it waited (a restart or an upgrade). " +
+	"Ask again: run dunctl ask alone as the bash command and a restart asks it again")
+
+// leanAskWording turns checkAsk's ask_user words into dunctl ask's.
+var leanAskWording = strings.NewReplacer("ask_user", "dunctl ask", "`recommended`", "--recommend",
+	"`multi` is false", "--multi is not given", "set `multi` to true", "add --multi",
+	"(the user can still type their own answer)", "(--option, once per option; the user can still type their own answer)")
+
+// leanAskAutoRefused is dunctl ask's answer in a round dun added (autoRound).
+const leanAskAutoRefused = "not available in this round: dun started it, not the user, so no one may be there to answer. " +
+	"Do not wait for an answer: block the step it is about with the question (dunctl plan block N --reason \"<question>\") " +
+	"and go on with what needs no answer."
+
+// leanAsk asks the user (root): the answer as dunctl prints it.
+func (h *Harness) leanAsk(ctx context.Context, p leanAskParams) (string, error) {
+	ask := h.askFunc()
+	if ask == nil {
+		return "", errors.New("no one to ask: this session runs without a user (non-interactive). " +
+			"Decide yourself, and say what you decided and why in your report")
+	}
+	if h.autoRound() {
+		return "", errors.New(leanAskAutoRefused)
+	}
+	q := strings.TrimSpace(p.Question)
+	if msg := checkAsk(q, p.Options, p.Multi, p.Recommended); msg != "" {
+		return "", errors.New(leanAskWording.Replace(msg))
+	}
+	if p.Timeout != "" {
+		d, err := ctl.ParseWait(p.Timeout)
+		if err != nil {
+			return "", fmt.Errorf("--timeout: %v", err)
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, d)
+		defer cancel()
+	}
+	ans, err := ask(ctx, q, p.Options, p.Multi, false, p.Recommended)
+	switch {
+	case err == nil:
+	case errors.Is(err, ErrSuspended):
+		return "", err
+	case interrupted(ctx):
+		return "", errors.New("the user interrupted the question instead of answering. " +
+			"Do not ask it again unless their next message wants it")
+	case errors.Is(ctx.Err(), context.DeadlineExceeded) && p.Timeout != "":
+		return "", fmt.Errorf("no answer in %s. Decide yourself, or ask again later", p.Timeout)
+	default:
+		return "", fmt.Errorf("no answer: %v", err)
+	}
+	if !p.Multi {
+		return ans, nil
+	}
+	return strings.Join(splitPicks(ans, p.Options), "\n"), nil
+}
+
+// splitPicks is a multi answer's picks: the clients join them with ", "
+// (and an option may hold a comma), so the options are matched from the
+// start, longest first; what matches none is one line of the user's own
+// words.
+func splitPicks(ans string, options []string) []string {
+	byLen := slices.Clone(options)
+	slices.SortFunc(byLen, func(a, b string) int { return len(b) - len(a) })
+	var out []string
+	rest := strings.TrimSpace(ans)
+	for rest != "" {
+		found := false
+		for _, o := range byLen {
+			if o == "" || !strings.HasPrefix(rest, o) {
+				continue
+			}
+			after := rest[len(o):]
+			if after != "" && !strings.HasPrefix(after, ",") {
+				continue
+			}
+			out = append(out, o)
+			rest = strings.TrimSpace(strings.TrimPrefix(after, ","))
+			found = true
+			break
+		}
+		if !found {
+			out = append(out, rest)
+			break
+		}
+	}
+	return out
+}
+
+// leanAskHandler is the socket's "ask" method: the root asks the user, a
+// child its parent.
+func (h *Harness) leanAskHandler(srv *ctl.Server) {
+	srv.Handle("ask", func(ctx context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
+		ch, _ := c.Ref.(*Harness)
+		var p leanAskParams
+		_ = json.Unmarshal(raw, &p)
+		switch {
+		case ch == nil:
+			return nil, errors.New("no session for this token")
+		case c.Role == ctl.RoleParent:
+			out, err := ch.leanAsk(ctx, p)
+			if errors.Is(err, ErrSuspended) {
+				return nil, errAskLost
+			}
+			if err != nil {
+				return nil, err
+			}
+			return text(out), nil
+		case c.Role != ctl.RoleChild || ch.self == nil:
+			return nil, errors.New("dunctl ask is the model's question, from a session's bash")
+		}
+		q := strings.TrimSpace(p.Question)
+		if q == "" {
+			return nil, errors.New(`a question: dunctl ask "<question>"`)
+		}
+		if len(p.Options) > 0 {
+			q += "\nOptions: " + strings.Join(p.Options, " | ")
+			if len(p.Recommended) > 0 {
+				q += "\nRecommended: " + strings.Join(p.Recommended, ", ")
+			}
+		}
+		ch.self.leanAsked()
+		ch.self.notify(fmt.Sprintf("step %s: child %d asks: %s\nAnswer it: dunctl agent tell %s \"…\"", ch.cfg.LeanStep, ch.self.num, q, ch.cfg.LeanStep))
+		return text("Asked. End your turn now: the answer arrives as your next message."), nil
+	})
+}
+
+// withLeanAsk answers a root bash call that is only `dunctl ask …` here,
+// with the call's ctx (CallFrom), so the question is replayable.
+func withLeanAsk(inner agent.ToolDispatcher, h *Harness, onCall func(string, map[string]any, string)) agent.ToolDispatcher {
+	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
+		if tc.Function.Name != "exec" || h.isChild() {
+			return inner(ctx, tc)
+		}
+		words, ok := leanAskCall(tc.Function.Arguments)
+		if !ok {
+			return inner(ctx, tc)
+		}
+		res := h.leanAskRun(ctx, words)
+		out := res.Render()
+		if onCall != nil {
+			var args struct {
+				Command string `json:"command"`
+			}
+			_ = json.Unmarshal([]byte(tc.Function.Arguments), &args)
+			onCall("exec", map[string]any{"command": args.Command}, out)
+		}
+		return llm.TextResult(out), nil
+	}
+}
+
+// leanAskRun runs `dunctl ask` words (after "dunctl") as the command would:
+// its output and exit code.
+func (h *Harness) leanAskRun(ctx context.Context, words []string) ExecResult {
+	_, params, _, help, err := ctl.Parse(words)
+	if err != nil {
+		return ExecResult{Output: err.Error() + "\n", Code: 2}
+	}
+	if help != "" {
+		return ExecResult{Output: help}
+	}
+	raw, _ := json.Marshal(params)
+	var p leanAskParams
+	_ = json.Unmarshal(raw, &p)
+	out, err := h.leanAsk(ctx, p)
+	if errors.Is(err, ErrSuspended) {
+		// Replayable (a session file): withCallInfo ends the turn with no
+		// result, and the next engine asks again. Else it is lost.
+		err = errAskLost
+	}
+	if err != nil {
+		return ExecResult{Output: ctl.Cmd + " ask: " + err.Error() + "\n", Code: 1}
+	}
+	return ExecResult{Output: strings.TrimRight(out, "\n") + "\n"}
+}
+
+// leanAskCall is an exec call's command as words after "dunctl", when the
+// command is only `dunctl ask …`.
+func leanAskCall(args string) ([]string, bool) {
+	var a struct {
+		Command string `json:"command"`
+		Stdin   bool   `json:"stdin"`
+	}
+	if json.Unmarshal([]byte(args), &a) != nil || a.Stdin {
+		return nil, false
+	}
+	w, ok := leanAskWords(a.Command)
+	if !ok || len(w) < 2 || w[0] != ctl.Cmd || w[1] != "ask" {
+		return nil, false
+	}
+	return w[1:], true
+}
+
+// leanAskWords splits a command into words as sh would, for a plain
+// command only: single and double quotes and backslash escapes. Anything
+// the shell would do more with (a pipe, a list, a redirect, an expansion,
+// a glob, a comment, a second line) is not plain: ok false, and bash runs
+// it.
+func leanAskWords(cmd string) (words []string, ok bool) {
+	var cur strings.Builder
+	inWord := false
+	rs := []rune(strings.TrimSpace(cmd))
+	for i := 0; i < len(rs); i++ {
+		r := rs[i]
+		switch {
+		case r == ' ' || r == '\t':
+			if inWord {
+				words, inWord = append(words, cur.String()), false
+				cur.Reset()
+			}
+			continue
+		case r == '\'':
+			j := i + 1
+			for j < len(rs) && rs[j] != '\'' {
+				j++
+			}
+			if j == len(rs) {
+				return nil, false
+			}
+			cur.WriteString(string(rs[i+1 : j]))
+			i = j
+		case r == '"':
+			j := i + 1
+			for ; j < len(rs) && rs[j] != '"'; j++ {
+				switch rs[j] {
+				case '$', '`':
+					return nil, false
+				case '\\':
+					if j+1 < len(rs) && strings.ContainsRune("$`\"\\", rs[j+1]) {
+						j++
+					}
+				}
+				cur.WriteRune(rs[j])
+			}
+			if j == len(rs) {
+				return nil, false
+			}
+			i = j
+		case r == '\\':
+			if i+1 == len(rs) || rs[i+1] == '\n' {
+				return nil, false
+			}
+			i++
+			cur.WriteRune(rs[i])
+		case strings.ContainsRune(";&|<>()$`*?[]{}~#\n\r", r):
+			return nil, false
+		default:
+			cur.WriteRune(r)
+		}
+		inWord = true
+	}
+	if inWord {
+		words = append(words, cur.String())
+	}
+	return words, len(words) > 0
+}

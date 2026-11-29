@@ -1136,6 +1136,11 @@ func main() {
 				// again (harness replay.go).
 				a, err := awaitAnswerOrStop(actx, in.answers, in.quit, ask.AskID)
 				if err != nil {
+					if errors.Is(actx.Err(), context.DeadlineExceeded) {
+						// Its own timeout (dunctl ask --timeout): every
+						// client closes the question, as for an answer.
+						em.emit(&proto.Answered{Value: askTimedOut, AskID: ask.AskID, By: "timeout"})
+					}
 					return "", err
 				}
 				em.emit(&proto.Answered{Value: a.Value, AskID: ask.AskID, By: a.By})
@@ -1433,6 +1438,10 @@ func settleDelayFlag(d time.Duration) time.Duration {
 
 // newAskEvent builds the proto.Ask the engine closure emits. Extracted so a
 // unit test can assert the NoCustom field is set from the parameter.
+// askTimedOut is the answered event's value for a question whose own
+// timeout passed: nobody answered it.
+const askTimedOut = "(no answer: the question timed out)"
+
 func newAskEvent(callID, question string, options []string, multi, noCustom bool, recommended []string) *proto.Ask {
 	a := &proto.Ask{
 		AskID:          harness.NewMessageID(),

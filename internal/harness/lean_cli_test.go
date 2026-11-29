@@ -63,7 +63,7 @@ func TestLean_CLIThroughBash_Host(t *testing.T) {
 		}
 	}
 	out = fileCall(t, h, "bash", map[string]any{"command": `echo "the body" | dunctl plan add "two" --needs 1 --done-when x; dunctl plan show 2; dunctl ask "q"; echo code=$?`})
-	if !strings.Contains(out, "the body") || !strings.Contains(out, "no parent") || !strings.Contains(out, "code=1") {
+	if !strings.Contains(out, "the body") || !strings.Contains(out, "non-interactive") || !strings.Contains(out, "code=1") {
 		t.Errorf("body from stdin, ask from the root:\n%s", out)
 	}
 	out = fileCall(t, h, "bash", map[string]any{"command": `DUN_SESSION_TOKEN=nope dunctl plan show; echo code=$?`})

@@ -1,0 +1,283 @@
+package harness
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/iodesystems/dun/internal/mcpserver"
+)
+
+// gotAsk is one question Config.Ask was given.
+type gotAsk struct {
+	q, callID string
+	opts, rec []string
+	multi     bool
+}
+
+// leanAskHarness is an interactive lean root whose Ask records and answers ans.
+func leanAskHarness(t *testing.T, ans string) (*Harness, *[]gotAsk) {
+	t.Helper()
+	var mu sync.Mutex
+	var got []gotAsk
+	h, _ := leanHarness(t, func(c *Config) {
+		c.NonInteractive = false
+		c.Ask = func(ctx context.Context, q string, opts []string, multi, _ bool, rec []string) (string, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			g := gotAsk{q: q, opts: opts, rec: rec, multi: multi}
+			if tc := CallFrom(ctx); tc != nil {
+				g.callID = tc.ID
+			}
+			got = append(got, g)
+			return ans, nil
+		}
+	})
+	return h, &got
+}
+
+func TestLeanAskWords(t *testing.T) {
+	for _, c := range []struct {
+		cmd  string
+		want []string
+	}{
+		{`dunctl ask "Which db?" --option 'Postgres, managed' --option SQLite`, []string{"dunctl", "ask", "Which db?", "--option", "Postgres, managed", "--option", "SQLite"}},
+		{`dunctl ask "say \"hi\" \$x" --multi`, []string{"dunctl", "ask", `say "hi" $x`, "--multi"}},
+		{`dunctl ask it\'s`, []string{"dunctl", "ask", "it's"}},
+		{`dunctl ask "q" && rm -rf x`, nil},
+		{`dunctl ask "$Q"`, nil},
+		{"dunctl ask q\ndunctl ask r", nil},
+		{`dunctl ask q > out`, nil},
+		{`dunctl ask 'open`, nil},
+		{`dunctl ask *`, nil},
+	} {
+		got, ok := leanAskWords(c.cmd)
+		if ok != (c.want != nil) || (ok && !reflect.DeepEqual(got, c.want)) {
+			t.Errorf("%q: %q %v, want %q", c.cmd, got, ok, c.want)
+		}
+	}
+	if _, ok := leanAskCall(`{"command":"echo dunctl ask q"}`); ok {
+		t.Error("not dunctl ask, taken")
+	}
+	if _, ok := leanAskCall(`{"command":"dunctl plan show"}`); ok {
+		t.Error("another verb, taken")
+	}
+}
+
+// A bash call that is only dunctl ask is the person's question, asked with
+// the call (its id rides ctx); the answer is the call's output.
+func TestLeanAsk_RootBash(t *testing.T) {
+	h, got := leanAskHarness(t, "Postgres, managed")
+	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which db?" --option 'Postgres, managed' --option SQLite --recommend SQLite`})
+	if out != "Postgres, managed\n" {
+		t.Errorf("output %q", out)
+	}
+	want := gotAsk{q: "Which db?", opts: []string{"Postgres, managed", "SQLite"}, rec: []string{"SQLite"}}
+	if len(*got) != 1 {
+		t.Fatalf("asked %+v", *got)
+	}
+	g := (*got)[0]
+	g.callID = ""
+	if !reflect.DeepEqual(g, want) {
+		t.Errorf("asked %+v, want %+v", g, want)
+	}
+	// Not fit to show: back to the model, the person sees nothing.
+	for cmd, msg := range map[string]string{
+		`dunctl ask "Which?"`:                                          "--option",
+		`dunctl ask "Which?" --option a --option b`:                    "--recommend",
+		`dunctl ask "Which?" --option a --option b --recommend c`:      "exactly as written",
+		`dunctl ask "Which?" --option a --option b --recommend a --recommend b`: "--multi",
+	} {
+		out := fileCall(t, h, "bash", map[string]any{"command": cmd})
+		if !strings.Contains(out, msg) || !strings.Contains(out, "[exit: status 1]") {
+			t.Errorf("%s: %q, want %q", cmd, out, msg)
+		}
+	}
+	if out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask --help`}); !strings.Contains(out, "--option") {
+		t.Errorf("help: %q", out)
+	}
+	if len(*got) != 1 {
+		t.Errorf("an unfit question reached the person: %+v", *got)
+	}
+}
+
+// --multi: one line per pick (an option may hold a comma), then the
+// person's own words.
+func TestLeanAsk_Multi(t *testing.T) {
+	h, got := leanAskHarness(t, "lint, fix, tests, and the docs too")
+	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which to run?" --multi --option "lint, fix" --option lint --option tests --recommend tests --recommend lint`})
+	if out != "lint, fix\ntests\nand the docs too\n" {
+		t.Errorf("output %q", out)
+	}
+	if g := (*got)[0]; !g.multi || !reflect.DeepEqual(g.rec, []string{"tests", "lint"}) {
+		t.Errorf("asked %+v", g)
+	}
+}
+
+// The socket (dunctl run inside a longer command): the same question, not
+// replayable; a stop while it is open says the ask was lost.
+func TestLeanAsk_Socket(t *testing.T) {
+	h, got := leanAskHarness(t, "b")
+	out, msg := ctlCall(t, h, h.lean.token, "ask", map[string]any{"question": "q?", "options": []string{"a", "b"}, "recommended": []string{"a"}})
+	if msg != "" || out != "b" || len(*got) != 1 || (*got)[0].callID != "" {
+		t.Fatalf("socket ask: %q %q %+v", out, msg, *got)
+	}
+	h.cfg.Ask = func(context.Context, string, []string, bool, bool, []string) (string, error) { return "", ErrSuspended }
+	if _, msg := ctlCall(t, h, h.lean.token, "ask", map[string]any{"question": "q?", "options": []string{"a", "b"}, "recommended": []string{"a"}}); !strings.Contains(msg, "the ask was lost") {
+		t.Errorf("suspended over the socket: %q", msg)
+	}
+}
+
+// --timeout: no answer in time is the call's failure, and says so.
+func TestLeanAsk_Timeout(t *testing.T) {
+	h, _ := leanHarness(t, func(c *Config) {
+		c.NonInteractive = false
+		c.Ask = func(ctx context.Context, _ string, _ []string, _, _ bool, _ []string) (string, error) {
+			<-ctx.Done()
+			return "", ctx.Err()
+		}
+	})
+	start := time.Now()
+	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "q?" --option a --option b --recommend a --timeout 100ms`})
+	if !strings.Contains(out, "no answer in 100ms") || time.Since(start) > 5*time.Second {
+		t.Errorf("timeout: %q after %s", out, time.Since(start))
+	}
+}
+
+// A non-interactive session has no one to ask: the model is told to decide.
+func TestLeanAsk_NonInteractive(t *testing.T) {
+	h, _ := leanHarness(t)
+	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "q?" --option a --option b --recommend a`})
+	if !strings.Contains(out, "non-interactive") {
+		t.Errorf("%q", out)
+	}
+}
+
+const leanAskCmd = `{"command":"dunctl ask \"which one?\" --option a --option b --recommend a"}`
+
+func startLeanReplay(t *testing.T, r *replayRunner, ws, sf string, ask AskFunc) *Harness {
+	t.Helper()
+	cfg := Config{Workspace: ws, Servers: []mcpserver.Server{}, Client: r, Exec: &HostShell{Dir: ws},
+		SessionFile: sf, SettleDelay: -1, Ask: ask, Lean: true}
+	h, err := Start(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+// dund's restart (the engine's stop) while dunctl ask waits: the bash call
+// gets no result, the next engine asks the same question again (same ask
+// id, same call id), and the answer is that bash call's result.
+func TestLeanAsk_AcrossRestart(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	ws := t.TempDir()
+	r := &replayRunner{call: nudgeCall("q1", "bash", leanAskCmd)}
+	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	var seen []seenAsk
+	h := startLeanReplay(t, r, ws, sf, suspendAsk(&seen))
+	if _, err := h.Ask(context.Background(), "go now"); !errors.Is(err, ErrSuspended) {
+		t.Fatalf("turn ended %v, want ErrSuspended", err)
+	}
+	if got := resultFor(t, h, "q1"); len(got) != 0 {
+		t.Fatalf("the suspended call has a result: %+v", got)
+	}
+	h.Close()
+	if len(seen) != 1 || seen[0].callID != "q1" || seen[0].askID == "" || seen[0].q != "which one?" {
+		t.Fatalf("asked %+v", seen)
+	}
+	if !QuestionPending(sf) {
+		t.Fatal("QuestionPending false after the stop")
+	}
+	first := seen[0]
+
+	seen = nil
+	h = startLeanReplay(t, r, ws, sf, answerAsk(&seen, "b"))
+	defer h.Close()
+	if p := h.PendingReplay(); p == nil || p.Tool != "bash" || p.AskID != first.askID {
+		t.Fatalf("pending %+v", p)
+	}
+	res, ran, err := h.Replay(context.Background())
+	if !ran || err != nil {
+		t.Fatalf("replay ran %v err %v", ran, err)
+	}
+	if len(seen) != 1 || seen[0] != first {
+		t.Fatalf("asked again %+v, want %+v", seen, first)
+	}
+	if got := resultFor(t, h, "q1"); len(got) != 1 || got[0].Content != "b\n" || got[0].ToolName != "bash" {
+		t.Fatalf("result %+v", got)
+	}
+	if res.Reply != "got: b\n" {
+		t.Errorf("reply %q", res.Reply)
+	}
+	if QuestionPending(sf) {
+		t.Error("still pending after the answer")
+	}
+}
+
+// An interrupt while dunctl ask waits cancels it: the call's result says
+// so, and the question is not pending.
+func TestLeanAsk_InterruptCancels(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	ws := t.TempDir()
+	r := &replayRunner{call: nudgeCall("q1", "bash", leanAskCmd)}
+	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	asked := make(chan struct{})
+	var h *Harness
+	h = startLeanReplay(t, r, ws, sf, func(ctx context.Context, _ string, _ []string, _, _ bool, _ []string) (string, error) {
+		close(asked)
+		<-ctx.Done()
+		return "", ctx.Err()
+	})
+	defer h.Close()
+	go func() {
+		<-asked
+		h.Interrupt("")
+	}()
+	if _, err := h.Ask(context.Background(), "go now"); !errors.Is(err, ErrInterrupted) {
+		t.Fatalf("turn ended %v, want ErrInterrupted", err)
+	}
+	got := resultFor(t, h, "q1")
+	if len(got) != 1 || !strings.Contains(strings.ToLower(got[0].Content), "interrupt") {
+		t.Fatalf("result %+v", got)
+	}
+	if QuestionPending(sf) {
+		t.Error("pending after the cancel")
+	}
+}
+
+func TestSplitPicks(t *testing.T) {
+	opts := []string{"a", "a, b", "c"}
+	for ans, want := range map[string][]string{
+		"a, b":         {"a, b"},
+		"a, c":         {"a", "c"},
+		"a, b, c, zzz": {"a, b", "c", "zzz"},
+		"my own words": {"my own words"},
+		"":             nil,
+	} {
+		if got := splitPicks(ans, opts); !reflect.DeepEqual(got, want) {
+			t.Errorf("%q: %q, want %q", ans, got, want)
+		}
+	}
+}
+
+// dunctl ask inside a longer command runs the binary: the socket asks the
+// same question and the command prints the answer.
+func TestLeanAsk_ThroughBinary(t *testing.T) {
+	builtDun(t)
+	h, got := leanAskHarness(t, "x, y")
+	out := fileCall(t, h, "bash", map[string]any{"command": `echo start; dunctl ask "q?" --multi --option "x, y" --option z --recommend z; echo code=$?`})
+	if !strings.Contains(out, "start\nx, y\ncode=0") {
+		t.Errorf("output %q", out)
+	}
+	if len(*got) != 1 || !reflect.DeepEqual((*got)[0].opts, []string{"x, y", "z"}) || !(*got)[0].multi || (*got)[0].callID != "" {
+		t.Errorf("asked %+v", *got)
+	}
+}

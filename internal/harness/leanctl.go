@@ -424,21 +424,7 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 		h.leanSettle()
 		return out, nil
 	}))
-	srv.Handle("ask", func(_ context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
-		ch, _ := c.Ref.(*Harness)
-		if ch == nil || c.Role != ctl.RoleChild || ch.self == nil {
-			return nil, errors.New("dunctl ask is a sub-agent's question to its parent; this session has no parent")
-		}
-		var p planParams
-		_ = json.Unmarshal(raw, &p)
-		q := strings.TrimSpace(p.Question)
-		if q == "" {
-			return nil, errors.New(`a question: dunctl ask "<question>"`)
-		}
-		ch.self.leanAsked()
-		ch.self.notify(fmt.Sprintf("step %s: child %d asks: %s\nAnswer it: dunctl agent tell %s \"…\"", ch.cfg.LeanStep, ch.self.num, q, ch.cfg.LeanStep))
-		return text("Asked. End your turn now: the answer arrives as your next message."), nil
-	})
+	h.leanAskHandler(srv)  // dunctl ask (leanask.go)
 	h.leanLsHandlers(srv)  // agent.ls, bash.* (leanls.go)
 	h.leanMCPHandlers(srv) // mcp.* (leanmcp.go, docs/mcpx-protocol.md)
 }
