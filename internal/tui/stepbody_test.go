@@ -206,7 +206,7 @@ func TestStepBody_LeanWriteDiff(t *testing.T) {
 		if h := callText(it.tool, it.args, 80); h != "edit main.go" {
 			t.Errorf("%s: head %q", name, h)
 		}
-		rows := stepRows(it.tool, it.args, it.result, it.output, it.failed, 100)
+		rows := stepRows(it.tool, it.args, it.result, it.diff, it.output, it.failed, 100)
 		got := plainRows(rows)
 		if !strings.Contains(got, `+    fmt.Println("hi")`) || strings.Contains(got, "-hello") {
 			t.Errorf("%s: body:\n%s", name, got)
@@ -215,5 +215,40 @@ func TestStepBody_LeanWriteDiff(t *testing.T) {
 	_, body := stepPage("file_edit", args, "ERROR: write: old appears 0 times in main.go", true, 100)
 	if got := plainRows(body); !strings.Contains(got, "-hello") || !strings.Contains(got, "+hi") {
 		t.Errorf("refused: body lacks the call's old and new:\n%s", got)
+	}
+}
+
+// A lean section, node or plan-file write answers in words; its diff is the
+// result's edits[], drawn live and on a resume (as ACP draws them).
+func TestStepBody_EditsDiff(t *testing.T) {
+	args := map[string]any{"path": "plan.md", "section": "2", "content": "new body\n"}
+	edits := []any{map[string]any{"path": "/ws/plan.md", "old_text": "# P\nkeep\nold body\nend\n", "new_text": "# P\nkeep\nnew body\nend\n"}}
+	res := "wrote section 2"
+	live := newTUIModel(&dunProc{}, "/ws")
+	live = resized(live, 100, 30)
+	live = live.feed(evMsg{"type": "tool_call", "tool": "file_edit", "call_id": "w", "args": args})
+	live = live.feed(evMsg{"type": "tool_result", "tool": "file_edit", "call_id": "w", "result": res, "edits": edits})
+	resumed := newTUIModel(&dunProc{}, "/ws")
+	resumed = resized(resumed, 100, 30)
+	resumed = resumed.feed(evMsg{"type": "history", "items": []any{
+		map[string]any{"kind": "tool_call", "tool": "file_edit", "call_id": "w", "args": args},
+		map[string]any{"kind": "tool_result", "tool": "file_edit", "call_id": "w", "content": res, "edits": edits},
+	}})
+	for name, m := range map[string]tuiModel{"live": live, "resumed": resumed} {
+		i := m.openRun()
+		if i < 0 {
+			i = runIdx(m)
+		}
+		if i < 0 {
+			t.Fatalf("%s: no run", name)
+		}
+		it := m.convo[i].run.items[0]
+		got := plainRows(stepRows(it.tool, it.args, it.result, it.diff, it.output, it.failed, 100))
+		if !strings.Contains(got, "@@ /ws/plan.md") || !strings.Contains(got, "-old body") || !strings.Contains(got, "+new body") || strings.Contains(got, "keep") {
+			t.Errorf("%s: body:\n%s", name, got)
+		}
+		if strings.Contains(got, "content") {
+			t.Errorf("%s: the section's text is dumped beside its diff:\n%s", name, got)
+		}
 	}
 }

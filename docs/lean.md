@@ -290,6 +290,8 @@ Two paths, one behaviour while dun runs:
   and call id) and the answer is that bash call's result. dund treats it as
   any held question (`QuestionPending`): it does not hold the upgrade. An
   interrupt cancels it (the call's result says the user interrupted it).
+  Clients are told the call as `ask_user` (`leanAskClient`, events and
+  history), so no bash row shows beside the question; a refused ask stays bash.
 - Any other form (`dunctl ask … && x`, inside a script) runs the binary,
   which calls the socket's `ask`: the same question, but not replayable.
   A stop while it waits ends it: dunctl exits 1 with "the ask was lost …

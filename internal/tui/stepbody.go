@@ -9,6 +9,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 	xansi "github.com/charmbracelet/x/ansi"
+
+	"github.com/iodesystems/dun/internal/leanplan"
 )
 
 // A step opened in the pager (toolrun.go's page), other than exec
@@ -295,10 +297,49 @@ func editDiffLines(pairs [][2]string) []stepLine {
 	return out
 }
 
+// editList is the edits[] of a tool_result event or history item.
+func editList(ev map[string]any) []any {
+	l, _ := ev["edits"].([]any)
+	return l
+}
+
+// diffCellsMax bounds a line diff (lines of old times lines of new): its
+// table is that big. A larger change is shown as a size, not a diff.
+const diffCellsMax = 4_000_000
+
+// editsDiff is a result's edits[] (proto.FileEdit: path, old_text,
+// new_text, created, deleted, skipped) as a diff: a hunk line per file,
+// then its changed lines, as ACP's diff shows them (internal/acp). "" for
+// none.
+func editsDiff(edits []any) string {
+	var b strings.Builder
+	for _, e := range edits {
+		m, _ := e.(map[string]any)
+		path := str(m["path"])
+		if m == nil || path == "" {
+			continue
+		}
+		oldT, newT := str(m["old_text"]), str(m["new_text"])
+		fmt.Fprintf(&b, "@@ %s\n", path)
+		switch {
+		case str(m["skipped"]) != "":
+			fmt.Fprintf(&b, "changed; no diff (%s)\n", str(m["skipped"]))
+			continue
+		case strings.Count(oldT, "\n")*strings.Count(newT, "\n") > diffCellsMax:
+			b.WriteString("changed; too large for a diff\n")
+			continue
+		}
+		for _, ln := range leanplan.LineDiff(oldT, newT) {
+			b.WriteString(ln[:1] + ln[2:] + "\n") // "- x" is "-x"
+		}
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
 // stepCallLines is the call's part of a step's body: what the head does not
 // already say. Where the renderer's body draws part of the call (a
 // successful edit's diff, an ask's question) that part is left to it.
-func stepCallLines(tool string, args map[string]any, result string, failed bool) []stepLine {
+func stepCallLines(tool string, args map[string]any, result, diff string, failed bool) []stepLine {
 	switch tool {
 	case "eval":
 		if code := evalCode(args); strings.Contains(code, "\n") {
@@ -329,9 +370,13 @@ func stepCallLines(tool string, args map[string]any, result string, failed bool)
 	rest := without(args, "path")
 	if tool == filePrefix+"edit" {
 		rest = without(rest, "edits", "old", "new")
-		// A successful edit's result is the diff, with its context lines;
-		// otherwise (refused, or not applied) the call's own old and new.
-		if failed || !isDiff(result) {
+		if diff != "" && !failed {
+			rest = without(rest, "content") // a section's or node's text: the diff of the edits has it
+		}
+		// A successful edit's result is the diff, with its context lines, or
+		// the result's edits are (editsDiff); otherwise (refused, or not
+		// applied) the call's own old and new.
+		if failed || (!isDiff(result) && diff == "") {
 			if pairs, ok := editPairs(args); ok {
 				out = append(out, editDiffLines(pairs)...)
 			} else {
@@ -367,9 +412,9 @@ func stepResultLines(result, output string, failed bool) []string {
 }
 
 // stepRows is a step's body at w columns.
-func stepRows(tool string, args map[string]any, result, output string, failed bool, w int) []string {
+func stepRows(tool string, args map[string]any, result, diff, output string, failed bool, w int) []string {
 	var rows []string
-	for _, l := range stepCallLines(tool, args, result, failed) {
+	for _, l := range stepCallLines(tool, args, result, diff, failed) {
 		rows = append(rows, l.rows(w)...)
 	}
 	res := stepResultLines(result, output, failed)
@@ -386,9 +431,9 @@ func stepRows(tool string, args map[string]any, result, output string, failed bo
 }
 
 // stepText is a step's body unwrapped, for a reader of the node's body text.
-func stepText(tool string, args map[string]any, result, output string, failed bool) string {
+func stepText(tool string, args map[string]any, result, diff, output string, failed bool) string {
 	var lines []string
-	for _, l := range stepCallLines(tool, args, result, failed) {
+	for _, l := range stepCallLines(tool, args, result, diff, failed) {
 		lines = append(lines, l.render())
 	}
 	res := stepResultLines(result, output, failed)

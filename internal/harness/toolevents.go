@@ -164,6 +164,9 @@ func withToolEvents(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher
 		if name == leanWrite {
 			name = clientToolName(name, args, h.leanPlanPath())
 		}
+		if a, ok := h.leanAskClient(name, tc.Function.Arguments); ok {
+			name, args = "ask_user", a // the ask panel is its row (leanask.go)
+		}
 		if start != nil {
 			start(ToolStart{CallID: tc.ID, Tool: name, Args: args, Agent: agentArgID(name, args)})
 		}
