@@ -2,8 +2,10 @@ package harness
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/mcpserver"
@@ -95,6 +97,67 @@ func TestRestart_ExitedServer(t *testing.T) {
 	}
 	if strings.Join(outcomes, ",") != "restarted,restarted,gave_up" {
 		t.Errorf("ledger outcomes %v", outcomes)
+	}
+}
+
+// A restart issued while the server's start is in flight cancels that start
+// and starts it again with the new settings: the server is up promptly (not
+// after the old start's timeout), exactly one fresh process ran, and the
+// cancelled start's late bookkeeping did not clear the new start's marker
+// (which would start it a second time). The trigger is the real one:
+// SetIndexExclude through the wait path, a project-scope change a running
+// session must follow.
+func TestRestart_DuringInFlightStart(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	ws := t.TempDir()
+	lsp, log := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeToolsEnv+"=2000", fakeIndexEnv+"=ready")
+	h, err := Start(context.Background(), Config{
+		Workspace: ws, Client: &scriptRunner{},
+		Servers: []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Args: []string{"mcp", "--root", ws}, Timeout: 20, Autostart: true}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	ctx := context.Background()
+	// The handshake is fast, so the window is: running, tools not listed yet
+	// (the in-flight start is in waitServerTools). Take it as soon as it is.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the server never came up")
+		}
+		if h.mgr.ServerStarted(mcpserver.ServerCode) && h.isStarting(mcpserver.ServerCode) {
+			break
+		}
+	}
+	t0 := time.Now()
+	if _, changed, err := h.SetIndexExclude(ctx, mcpserver.ServerCode, ".claude/worktrees/", true); err != nil || !changed {
+		t.Fatalf("SetIndexExclude: changed=%v %v", changed, err)
+	}
+	// The restart must end with the server running its new settings, promptly.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("server not running with the new settings: starts=%d\n%s",
+				countStarts(log), strings.Join(fakeLog(log), "\n"))
+		}
+		st := codeState(h)
+		if st.Running && slices.Contains(st.Exclude, ".claude/worktrees") {
+			break
+		}
+	}
+	if d := time.Since(t0); d > 3*time.Second {
+		t.Errorf("the restart took %s: the old start's timeout (20s) was not cancelled", d)
+	}
+	// One initial start, one restart: no duplicate from a cleared marker, no
+	// leftover from the cancelled start.
+	if n := countStarts(log); n != 2 {
+		t.Fatalf("starts: %d, want 2\n%s", n, strings.Join(fakeLog(log), "\n"))
+	}
+	if a := argLines(log); len(a) != 2 || strings.Contains(a[0], "--exclude") || !strings.HasSuffix(a[1], "--exclude .claude/worktrees") {
+		t.Errorf("spawns: %q", a)
+	}
+	if h.isStarting(mcpserver.ServerCode) {
+		t.Error("the marker of the new start was cleared: a further restart would start it again")
 	}
 }
 

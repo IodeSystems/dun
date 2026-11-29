@@ -4,6 +4,14 @@
 #
 #   HARBOR=<venv>/bin/harbor TASKS=<terminal-bench-2-1>/tasks ./run.sh task1 task2 ...
 #
+#   HARBOR=<venv>/bin/harbor TASKS=<tasks> ./run.sh preflight
+#
+# preflight checks the env in one command — the harbor binary and its version,
+# the docker daemon, ~/.dun/config.json (url and key), and the TASKS dir — and
+# exits 0 only if every check passes. A failed check is printed by name. It
+# is the sweep-dispatch gate's proof (docs/decisions.md "The harbor sweep is
+# gated on a proven env"), run before a sweep subtask is dispatched.
+#
 # DUN_URL / DUN_LLM_KEY / DUN_MODEL (default: ~/.dun/config.json's url and key),
 # DUN_EFFORT (low), DUN_PRICE_IN/CACHED/OUT (USD per 1M tokens), BUDGET (0.80),
 # ATTEMPTS (1, harbor -k), OUT (a jobs dir to add to; default a new one),
@@ -20,6 +28,88 @@
 # RewardFileNotFoundError is a harness failure (broken shim), not a model outcome.
 set -euo pipefail
 cd "$(dirname "$0")"
+
+# preflight checks the env in one command and exits 0 only if every check
+# passes: the harbor binary and its version (it must answer `harbor --version`),
+# the docker daemon (the trial's environment type is docker), ~/.dun/config.json
+# (url and key present), and the TASKS dir (usable: at least one task dir with
+# a task.toml, or a task.yaml that convert_task_yaml.py can convert). Each
+# failed check is printed by name. This is the sweep-dispatch gate's proof
+# (docs/decisions.md "The harbor sweep is gated on a proven env").
+preflight() {
+	local fails=0
+
+	# harbor: binary exists, is executable, and reports a version.
+	local harbor="${HARBOR:-}"
+	if [ -n "$harbor" ] && [ -x "$harbor" ]; then
+		local ver
+		if ver=$("$harbor" --version 2>&1); then
+			echo "ok: harbor $harbor ($ver)"
+		else
+			echo "FAIL harbor: $harbor is executable but --version failed: $ver"
+			fails=$((fails+1))
+		fi
+	else
+		echo "FAIL harbor: ${harbor:-<unset>} is not an executable file"
+		fails=$((fails+1))
+	fi
+
+	# docker: the daemon is reachable.
+	if docker info >/dev/null 2>&1; then
+		echo "ok: docker daemon reachable"
+	else
+		echo "FAIL docker: daemon not reachable (docker info failed)"
+		fails=$((fails+1))
+	fi
+
+	# config: ~/.dun/config.json has a url and a key.
+	if python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); assert c.get("url") and c.get("key")' \
+		"$HOME/.dun/config.json" 2>/dev/null; then
+		echo "ok: ~/.dun/config.json has url and key"
+	else
+		echo "FAIL config: ~/.dun/config.json missing, unreadable, or has no url/key"
+		fails=$((fails+1))
+	fi
+
+	# tasks: dir exists and holds at least one usable task (task.toml, or a
+	# task.yaml that convert_task_yaml.py converts).
+	local tasks="${TASKS:-}"
+	if [ -n "$tasks" ] && [ -d "$tasks" ]; then
+		local usable=0 d
+		for d in "$tasks"/*/; do
+			[ -f "${d}task.toml" ] && { usable=1; break; }
+		done
+		if [ "$usable" -eq 0 ]; then
+			for d in "$tasks"/*/; do
+				if [ -f "${d}task.yaml" ] && \
+					python3 "$(dirname "$0")/convert_task_yaml.py" "${d}task.yaml" /dev/null 2>/dev/null; then
+					usable=1; break
+				fi
+			done
+		fi
+		if [ "$usable" -eq 1 ]; then
+			echo "ok: TASKS $tasks has a usable task"
+		else
+			echo "FAIL tasks: $tasks has no usable task (task.toml, or a convertible task.yaml)"
+			fails=$((fails+1))
+		fi
+	else
+		echo "FAIL tasks: ${tasks:-<unset>} is not a directory"
+		fails=$((fails+1))
+	fi
+
+	if [ "$fails" -gt 0 ]; then
+		echo "preflight: $fails check(s) failed"
+		return 1
+	fi
+	echo "preflight: all checks passed"
+}
+
+if [ "${1:-}" = "preflight" ]; then
+	preflight
+	exit $?
+fi
+
 : "${HARBOR:?path to the harbor CLI}" "${TASKS:?path to the tasks directory}"
 cfg=~/.dun/config.json
 export DUN_URL=${DUN_URL:-$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["url"])' "$cfg")}

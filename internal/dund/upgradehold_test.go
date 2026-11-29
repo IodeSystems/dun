@@ -338,7 +338,12 @@ func TestUpgradeKeepsUndeliveredQueuedMessages(t *testing.T) {
 	_ = svc.Send(alice, busy, proto.NewCommand("", &proto.User{Content: "finish"}))
 	sp2 := &fakeSpawner{fail: errors.New("no engine")}
 	restartInto(t, svc, dir, sp2)
-	time.Sleep(50 * time.Millisecond) // resumeFlagged ran, and failed
+	waitFor(t, func() bool { // resumeFlagged ran, and its spawn failed
+		return slices.ContainsFunc(sp2.spawnArgs(), func(a []string) bool {
+			i := slices.Index(a, "--resume")
+			return i >= 0 && a[i+1] == idle
+		})
+	})
 	recs, _ := (&Service{dir: dir}).loadRegistry()
 	for _, r := range recs {
 		if r.ID == idle && !slices.Equal(r.Queued, []string{"one", "two"}) {

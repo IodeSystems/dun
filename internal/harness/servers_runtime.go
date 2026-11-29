@@ -229,8 +229,8 @@ func (h *Harness) serversLocked() ([]ServerState, []mcpserver.Server) {
 		if info, ok := h.mgr.ServerInfo(s.ID); ok && st.Running {
 			st.Title, st.Version, st.Instructions = info.Title, info.Version, strings.TrimSpace(info.Instructions)
 		}
-		if t, ok := h.starting[s.ID]; ok {
-			st.Starting, st.StartingSeconds = true, time.Since(t).Seconds()
+		if m, ok := h.starting[s.ID]; ok {
+			st.Starting, st.StartingSeconds = true, time.Since(m.since).Seconds()
 		}
 		if s.ID == h.ingestID {
 			st.Ingest = h.ingestNote
@@ -314,26 +314,86 @@ func waitGrace(wg *sync.WaitGroup, d time.Duration) {
 // cancelStart stops a start of id in flight, saying why; false when none is.
 func (h *Harness) cancelStart(id string, why error) bool {
 	h.srvMu.Lock()
-	stop, ok := h.startStop[id]
+	e, ok := h.startStop[id]
 	h.srvMu.Unlock()
 	if ok {
-		stop(why)
+		e.stop(why)
 	}
 	return ok
+}
+
+// isStartOwner reports whether gen still owns id's marker: the start that
+// set it has not been replaced by a restart.
+func (h *Harness) isStartOwner(id string, gen uint64) bool {
+	h.srvMu.Lock()
+	defer h.srvMu.Unlock()
+	m, ok := h.starting[id]
+	return ok && m.gen == gen
 }
 
 // errSwitchedOff is why a start stops when its server is switched off.
 var errSwitchedOff = errors.New("switched off while it started")
 
+// errRestarted is why a start stops when its server is restarted while it
+// runs: the in-flight start is cancelled and a fresh one takes its place, so
+// the old one is not a failure to report.
+var errRestarted = errors.New("restarted while it started")
+
+// startMark is a start in flight: when it began, and the token that owns it.
+// A token is the start's generation: a start that is cancelled and replaced
+// (a restart while it runs) is stale, and its late delete of the marker must
+// not clear the marker the new start set.
+type startMark struct {
+	since time.Time
+	gen   uint64
+}
+
+// startStopEntry is the cancel of a start in flight, owned by the token that
+// set it.
+type startStopEntry struct {
+	gen  uint64
+	stop context.CancelCauseFunc
+}
+
 // markStarting records that a start of id is in flight, from now unless one
-// already was.
-func (h *Harness) markStarting(id string) {
+// already was. It returns the token that owns the marker it set, for the
+// start to match at the end.
+func (h *Harness) markStarting(id string) uint64 {
 	h.srvMu.Lock()
 	if h.starting == nil {
-		h.starting = map[string]time.Time{}
+		h.starting = map[string]startMark{}
 	}
 	if _, ok := h.starting[id]; !ok {
-		h.starting[id] = time.Now()
+		h.starting[id] = startMark{since: time.Now(), gen: h.startGen.Add(1)}
+	}
+	gen := h.starting[id].gen
+	h.srvMu.Unlock()
+	return gen
+}
+
+// markStartingFresh records a start of id in flight with a NEW token,
+// replacing any marker already set. Used by a restart of a server whose
+// start is in flight: the cancelled start's token may still be set (its
+// unwind is async), and the fresh start must own a token the old start's
+// late delete cannot match.
+func (h *Harness) markStartingFresh(id string) uint64 {
+	h.srvMu.Lock()
+	if h.starting == nil {
+		h.starting = map[string]startMark{}
+	}
+	h.starting[id] = startMark{since: time.Now(), gen: h.startGen.Add(1)}
+	gen := h.starting[id].gen
+	h.srvMu.Unlock()
+	return gen
+}
+
+// unmarkStarting clears id's marker, only if the start that set it (gen)
+// still owns it. A cancelled start's gen is stale: its marker was replaced
+// by the start that restarted the server.
+func (h *Harness) unmarkStarting(id string, gen uint64) {
+	h.srvMu.Lock()
+	if m, ok := h.starting[id]; ok && m.gen == gen {
+		delete(h.starting, id)
 	}
 	h.srvMu.Unlock()
 }
@@ -403,7 +463,7 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 	}
 	t0 := time.Now()
 	mgr := h.mgrFor(s.ID) // a child's own instance is in its own manager
-	h.markStarting(s.ID)
+	gen := h.markStarting(s.ID)
 	// A start can be stopped (cancelStart): switched off while it starts,
 	// it does not hold anything up for the rest of its timeout.
 	parent := ctx
@@ -411,9 +471,9 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 	defer stop(nil)
 	h.srvMu.Lock()
 	if h.startStop == nil {
-		h.startStop = map[string]context.CancelCauseFunc{}
+		h.startStop = map[string]startStopEntry{}
 	}
-	h.startStop[s.ID] = stop
+	h.startStop[s.ID] = startStopEntry{gen: gen, stop: stop}
 	h.srvMu.Unlock()
 	timeout := time.Duration(s.Timeout) * time.Second
 	if timeout <= 0 {
@@ -630,9 +690,11 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 	if err == nil {
 		phase.set("waiting for its tools")
 		err = waitServerTools(ctx, mgr, s.ID, timeout)
-		if err != nil {
+		if err != nil && h.isStartOwner(s.ID, gen) {
 			mgr.StopServer(s.ID) // half-started is worse than not started
 		}
+		// Not the owner: a restart replaced this start, and its process is
+		// the new one's to keep — this start's failure is the cancel.
 	}
 	// Skills and prompts are read once, at start, so the tool rebuild below
 	// can list them. Only for an added server: the built-ins serve neither.
@@ -646,7 +708,9 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 		err = fmt.Errorf("start stopped: %w", why)
 	}
 	h.srvMu.Lock()
-	delete(h.startStop, s.ID)
+	if e, ok := h.startStop[s.ID]; ok && e.gen == gen {
+		delete(h.startStop, s.ID)
+	}
 	if h.missing == nil {
 		h.missing = map[string]bool{}
 	}
@@ -663,9 +727,7 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 	// The tools join before the start stops counting as in flight: WaitServers
 	// returns once nothing is starting, and its caller wants the tools in.
 	h.applyTools()
-	h.srvMu.Lock()
-	delete(h.starting, s.ID)
-	h.srvMu.Unlock()
+	h.unmarkStarting(s.ID, gen)
 	return err
 }
 

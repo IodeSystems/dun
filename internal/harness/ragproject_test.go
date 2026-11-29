@@ -2,12 +2,14 @@ package harness
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/raglit"
 )
 
@@ -36,6 +38,103 @@ func gitRepoOrigin(t *testing.T, dir, remote string) string {
 		t.Fatal(err)
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// TestRegisterDocsServer_Gating pins what /rag on says for each gate of
+// RegisterDocsServer: the server id, the spec, keyed-ness, the login, and the
+// registration's two outcomes.
+func TestRegisterDocsServer_Gating(t *testing.T) {
+	newHarness := func(t *testing.T, specs ...mcpserver.Server) *Harness {
+		t.Helper()
+		ws := t.TempDir()
+		gitRepoOrigin(t, ws, "git@github.com:org/repo.git")
+		return &Harness{cfg: Config{Workspace: ws, SessionFile: "20261030-120000.jsonl"}, specs: specs}
+	}
+	run := func(h *Harness, id string) string {
+		t.Helper()
+		return h.RegisterDocsServer(context.Background(), id)
+	}
+
+	t.Run("not the docs server says nothing", func(t *testing.T) {
+		_, docs := fakeRaglit(t)
+		h := newHarness(t, docs)
+		if got := run(h, mcpserver.ServerCode); got != "" {
+			t.Errorf("RegisterDocsServer(code) = %q, want empty", got)
+		}
+	})
+
+	t.Run("docs not configured says nothing", func(t *testing.T) {
+		_, docs := fakeRaglit(t)
+		h := newHarness(t) // no specs at all
+		if got := run(h, mcpserver.ServerDocs); got != "" {
+			t.Errorf("RegisterDocsServer(docs, not configured) = %q, want empty", got)
+		}
+		_ = docs
+	})
+
+	t.Run("a raglit without keys is left as it was", func(t *testing.T) {
+		_, docs := fakeRaglit(t)
+		raglitHasKeys = func(string) bool { return false }
+		h := newHarness(t, docs)
+		if got := run(h, mcpserver.ServerDocs); got != "" {
+			t.Errorf("RegisterDocsServer(docs, not keyed) = %q, want empty", got)
+		}
+	})
+
+	t.Run("a keyed raglit without a login says to log in", func(t *testing.T) {
+		_, docs := fakeRaglit(t)
+		h := newHarness(t, docs)
+		want := "  " + errRaglitLogin.Error()
+		if got := run(h, mcpserver.ServerDocs); got != want {
+			t.Errorf("RegisterDocsServer(docs, no login) = %q, want %q", got, want)
+		}
+	})
+
+	loggedIn := func(t *testing.T) {
+		t.Helper() // /rag login done: the principal token is on disk
+		if err := os.MkdirAll(filepath.Dir(RaglitTokenFile()), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(RaglitTokenFile(), []byte("tok-dun\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("a registration lands in the message", func(t *testing.T) {
+		_, docs := fakeRaglit(t)
+		loggedIn(t)
+		h := newHarness(t, docs)
+
+		orig := raglitRegister
+		raglitRegister = func(ctx context.Context, c *raglit.Client, projectID, label string) (raglit.Registration, error) {
+			return raglit.Registration{ProjectID: projectID, Namespace: "ns-1234"}, nil
+		}
+		t.Cleanup(func() { raglitRegister = orig })
+
+		if got := run(h, mcpserver.ServerDocs); got != "  project: ns-1234" {
+			t.Errorf("RegisterDocsServer = %q, want %q", got, "  project: ns-1234")
+		}
+	})
+
+	t.Run("a registration failure is a note", func(t *testing.T) {
+		_, docs := fakeRaglit(t)
+		loggedIn(t)
+		h := newHarness(t, docs)
+
+		orig := raglitRegister
+		raglitRegister = func(ctx context.Context, c *raglit.Client, projectID, label string) (raglit.Registration, error) {
+			return raglit.Registration{}, fmt.Errorf("no such project")
+		}
+		t.Cleanup(func() { raglitRegister = orig })
+
+		got := run(h, mcpserver.ServerDocs)
+		if !strings.HasPrefix(got, "  project: not registered — ") {
+			t.Fatalf("RegisterDocsServer = %q, want a not-registered note", got)
+		}
+		if !strings.Contains(got, "no such project") {
+			t.Errorf("note %q does not carry the daemon's error", got)
+		}
+	})
 }
 
 func TestRegisterProject_RegistersAndPersists(t *testing.T) {
@@ -241,3 +340,5 @@ func TestRaglitSavings_ReturnsLayers(t *testing.T) {
 		t.Errorf("layers = %+v, want 2 layers with the right names and counts", sv.Layers)
 	}
 }
+
+

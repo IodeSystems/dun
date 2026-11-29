@@ -258,7 +258,8 @@ func waitFor(t *testing.T, limit time.Duration, ok func() bool) {
 }
 
 // fakeRaglitClient records the layer a document went to and serves forgets;
-// down makes every call fail (daemon unreachable).
+// down makes every call fail (daemon unreachable). hits serves canned
+// search results per layer.
 type fakeRaglitClient struct {
 	mu      sync.Mutex
 	down    bool
@@ -266,6 +267,7 @@ type fakeRaglitClient struct {
 		index, name, text string
 	}
 	forgets []struct{ index, path string }
+	hits    map[string][]raglit.SearchHit // by index name
 }
 
 func (f *fakeRaglitClient) Upload(_ context.Context, index string, doc raglit.UploadDoc) (raglit.UploadResult, error) {
@@ -288,6 +290,15 @@ func (f *fakeRaglitClient) Forget(_ context.Context, index, path string) error {
 	}
 	f.forgets = append(f.forgets, struct{ index, path string }{index, path})
 	return nil
+}
+
+func (f *fakeRaglitClient) Search(_ context.Context, index, query string, limit int) ([]raglit.SearchHit, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.down {
+		return nil, raglit.ErrUnavailable
+	}
+	return f.hits[index], nil
 }
 
 // memWithRaglit is memWith plus a raglit registration: the link uploads
@@ -365,5 +376,110 @@ func TestMemRecall_RaglitLayers(t *testing.T) {
 	out, err := m.apply(toolArgs{Action: "add", Content: "The queue drains on restart.", Question: "drain?"}, NoteMeta{})
 	if err != nil || !strings.HasPrefix(out, "saved ") {
 		t.Fatalf("a layer failure failed the write: %q %v", out, err)
+	}
+}
+
+// dund is down, the remote raglit layer is reachable: a later session on a
+// different machine retrieves the note from the remote layer.
+func TestFinderFindRetrievesFromRemoteRaglitLayer(t *testing.T) {
+	f := &fakeRag{down: true}
+	rc := &fakeRaglitClient{
+		hits: map[string][]raglit.SearchHit{
+			"ns__u1-priv": {
+				{DocID: "note-123.md", Snippet: "The build needs CGO off.", Score: 0.42, Title: "how to build?", Index: "ns__u1-priv", Name: "how-to-build.md", Kind: "memory", Similarity: 0.88},
+				{DocID: "note-456.md", Snippet: "Deploys go through the canary lane.", Score: 0.31, Title: "where do deploys go?", Index: "ns__u1-priv", Name: "where-do-deploys-go.md", Kind: "memory", Similarity: 0.74},
+			},
+		},
+	}
+	t.Setenv("DUN_HOME", t.TempDir())
+	reg := raglit.Registration{ProjectID: "r", Namespace: "ns", Base: "ns__base", Private: "ns__u1-priv", Public: "ns__u1-pub"}
+	l := NewLinkWithRaglit(f, "proj", func(s string) {}, rc, reg)
+	m := NotesFor(l, t.TempDir())
+	m.dir = memoryDir("proj")
+	finder := &Finder{l: l, m: m}
+
+	hits, err := finder.Find(context.Background(), []string{"how to build"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 2 {
+		t.Fatalf("hits %+v, want 2 remote hits", hits)
+	}
+	if hits[0].DocID != "note-123.md" || hits[0].Title != "how to build?" || hits[0].Score != 0.42 || hits[0].Line != "The build needs CGO off." {
+		t.Errorf("hit[0] %+v", hits[0])
+	}
+	if hits[1].DocID != "note-456.md" || hits[1].Title != "where do deploys go?" {
+		t.Errorf("hit[1] %+v", hits[1])
+	}
+	// The hit's measures carry the similarity from the remote layer.
+	h, ok := l.hit("note-123.md")
+	if !ok || !h.Meaning || !h.Meta.HasSim || h.Meta.Sim != 0.88 || h.Index != raglitIndex {
+		t.Errorf("measures for note-123 %+v, want meaning with sim 0.88 from %s", h, raglitIndex)
+	}
+}
+
+// dund is down and the remote layer is also unreachable: the local file scan
+// is the last resort.
+func TestFinderFindFallsBackToLocalWhenRemoteLayerDown(t *testing.T) {
+	f := &fakeRag{down: true}
+	rc := &fakeRaglitClient{down: true}
+	t.Setenv("DUN_HOME", t.TempDir())
+	reg := raglit.Registration{ProjectID: "r", Namespace: "ns", Base: "ns__base", Private: "ns__u1-priv", Public: "ns__u1-pub"}
+	l := NewLinkWithRaglit(f, "proj", func(s string) {}, rc, reg)
+	m := NotesFor(l, t.TempDir())
+	m.dir = memoryDir("proj")
+	finder := &Finder{l: l, m: m}
+
+	// A note on disk; dund down, remote layer down.
+	if _, err := m.apply(toolArgs{Action: "add", Content: "The build needs CGO off.", Question: "how to build?"}, NoteMeta{}); err != nil {
+		t.Fatal(err)
+	}
+	hits, err := finder.Find(context.Background(), []string{"how to build"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 {
+		t.Fatalf("hits %+v, want 1 local hit", hits)
+	}
+	if !strings.Contains(hits[0].DocID, "how-to-build") {
+		t.Errorf("hit %+v, want the local note", hits[0])
+	}
+}
+
+// dund is up: the remote layer is not consulted; local dund results come first.
+func TestFinderFindDoesNotConsultRemoteWhenDundIsUp(t *testing.T) {
+	f := &fakeRag{mode: "hybrid"}
+	rc := &fakeRaglitClient{
+		hits: map[string][]raglit.SearchHit{
+			"ns__u1-priv": {
+				{DocID: "remote-note.md", Snippet: "should not appear", Score: 0.99, Title: "remote", Index: "ns__u1-priv"},
+			},
+		},
+	}
+	t.Setenv("DUN_HOME", t.TempDir())
+	reg := raglit.Registration{ProjectID: "r", Namespace: "ns", Base: "ns__base", Private: "ns__u1-priv", Public: "ns__u1-pub"}
+	l := NewLinkWithRaglit(f, "proj", func(s string) {}, rc, reg)
+	m := NotesFor(l, t.TempDir())
+	m.dir = memoryDir("proj")
+	finder := &Finder{l: l, m: m}
+
+	// dund is up and returns a hit for a local note.
+	if err := os.MkdirAll(m.dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	notePath := filepath.Join(m.dir, "local-note.md")
+	if err := os.WriteFile(notePath, []byte("---\nquestion: how to build?\n---\nThe build needs CGO off.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sim := 0.9
+	f.hits = map[string][]proto.RagHit{"proj": {
+		{Path: "file://" + notePath, Title: "how to build?", Text: "The build needs CGO off.", Score: 0.5, Similarity: &sim},
+	}}
+	hits, err := finder.Find(context.Background(), []string{"how to build"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 || hits[0].DocID != notePath {
+		t.Fatalf("hits %+v, want only the local dund hit", hits)
 	}
 }
