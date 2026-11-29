@@ -15,6 +15,14 @@ type leanWho struct {
 	step  string
 }
 
+// own is the step whose child w is ("" the root).
+func (w leanWho) own() string {
+	if w.child {
+		return w.step
+	}
+	return ""
+}
+
 // leanWriter is who h's file edits are: a child's are its own step's only.
 func (h *Harness) leanWriter() leanWho {
 	if h.parent != nil {

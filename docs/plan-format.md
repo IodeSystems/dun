@@ -135,7 +135,8 @@ The join, in order: **merge** (nothing in a shared tree), **conformance**
 (done when's command exits 0; the files changed are within `files`; each
 path in `provides` exists), **deviations** (recorded; each dependent open
 step's body gets a note, so its sub-agent reads it; a sub-agent working a
-dependent is told), then the main session's close or reopen.
+dependent is told, as it is of any change of its step: docs/lean.md "A
+changed step"), then the main session's close or reopen.
 
 Settings:
 

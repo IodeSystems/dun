@@ -50,6 +50,9 @@ type leanState struct {
 	notes   map[*Harness]string
 	// steps maps a step id to the child working it (root).
 	steps map[string]int
+	// tells are changes of a step a child works, for that child, sent once
+	// lean.mu is let go (leanplantell.go; root).
+	tells []leanTell
 	// The step-up (leaneffort.go): failed results in a row, levels up, and
 	// the step they count for.
 	fails, bump int

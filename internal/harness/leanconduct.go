@@ -1012,7 +1012,8 @@ func looksLikePath(p string) bool {
 
 // joinDeviations records the run's deviations and notes them on every
 // dependent step: an open one's body gets the note (so its brief carries
-// it when it starts), and a child working one is told.
+// it when it starts), and a child working one is told (by the save:
+// leanQueueTells).
 func joinDeviations(jc *joinCtx) {
 	jc.devs = append(slices.Clone(jc.run.Deviations), jc.devs...)
 	if len(jc.devs) == 0 {
@@ -1020,7 +1021,6 @@ func joinDeviations(jc *joinCtx) {
 	}
 	note := fmt.Sprintf(leanplan.NotePrefix+"%s (child %d): its work differs from its contract:\n- %s",
 		jc.step, jc.run.Child, strings.Join(jc.devs, "\n- "))
-	var tell []string
 	_ = jc.r.leanPlanEdit(func(p *taskgraph.Graph) error {
 		for _, n := range p.Nodes {
 			if !slices.Contains(n.Needs, jc.step) || (n.Status != taskgraph.Todo && n.Status != taskgraph.Doing) {
@@ -1031,17 +1031,9 @@ func joinDeviations(jc *joinCtx) {
 			}
 			n.Details = strings.TrimSpace(n.Details + "\n\n" + note)
 			jc.noted = append(jc.noted, n.ID)
-			if n.Status == taskgraph.Doing {
-				tell = append(tell, n.ID)
-			}
 		}
 		return nil
 	})
-	for _, id := range tell { // phase 2 runs dependents at once; today none is running
-		if sa, err := jc.r.leanAgentOn(id); err == nil {
-			sa.tell(note)
-		}
-	}
 }
 
 // notice is the join for the parent, after the report: what the stages

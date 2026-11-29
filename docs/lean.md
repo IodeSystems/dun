@@ -367,6 +367,26 @@ close it. The parent checks and closes the step; dun never closes a step
 from a report. `dunctl ask` from the child is `step N: child K asks: …` at the
 parent, and the child ends its turn; `dunctl agent tell N` is the answer.
 
+### A changed step
+
+The brief is the step as it was when the child started. When the step
+changes while a running child works it (`[>]`, `owner: child K`, before and
+after the change), dun tells that child through `tell`, the path `dunctl
+agent tell` takes: `[plan] Step N, which you work, changed in the plan while
+you work it (- before, + now):` and the lines of its section that changed
+(title, done when, needs, files, the body, at most 20), and a line for each
+need that was done and is not now (reopened). Any writer's change counts
+(write, bash, `dunctl plan`, a join's deviation note on a dependent), but the
+child's own edit of its details and the `result:` line dun sets as the run
+ends. An idle child (it has reported) is not told: the main session reads
+the report against the step as it is. The tells are queued at the save
+(`leanQueueTells`, under the session's lock) and sent after it
+(`leanSendTells`).
+
+`/plan tell <step> <text>` (the person) reaches the child that works a lean
+step (`owner: child K`), as it does an `agent:N` node's owner; with no child
+it goes to the main session.
+
 ## Auto-advance
 
 (Carl, 2026-11-27; `internal/harness/leanadvance.go`.) After every plan
