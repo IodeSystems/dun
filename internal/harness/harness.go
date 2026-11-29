@@ -429,6 +429,8 @@ type Harness struct {
 	// that from a child would stop the servers out from under the parent.
 	agMu  sync.Mutex
 	agSeq int
+	// triggerWg waits for the turn-end memory-trigger goroutines (turnThenTriggers).
+	triggerWg sync.WaitGroup
 
 	// trace names each model request (trace.go). nil in a bare test harness.
 	trace *tracer
@@ -1189,7 +1191,9 @@ func (h *Harness) turnThenTriggers(ctx context.Context) (agent.TurnResult, error
 		// which is before the fork has started (live, every trigger failed
 		// "context canceled").
 		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), triggerTimeout)
+		h.triggerWg.Add(1)
 		go func() {
+			defer h.triggerWg.Done()
 			defer cancel()
 			if msg := h.checkMemoryTriggers(fctx); msg != "" {
 				h.Aside("[memory] " + msg)
@@ -1200,6 +1204,12 @@ func (h *Harness) turnThenTriggers(ctx context.Context) (agent.TurnResult, error
 		}()
 	}
 	return res, err
+}
+
+// WaitTriggers blocks until every turn-end memory-trigger goroutine has
+// finished. Safe to call: each goroutine is bounded by triggerTimeout.
+func (h *Harness) WaitTriggers() {
+	h.triggerWg.Wait()
 }
 
 // Close shuts down the MCP servers.

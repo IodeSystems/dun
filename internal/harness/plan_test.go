@@ -811,6 +811,7 @@ func TestPlan_AutoArchiveWiring(t *testing.T) {
 	}
 	// A child: its own plan view is the parent's; it must not archive.
 	planFinished(t, h, "")
+	h.WaitTriggers()
 	h.parent = &Harness{}
 	h.planAutoArchive(context.Background())
 	h.parent = nil
