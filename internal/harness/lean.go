@@ -70,9 +70,20 @@ func ProfileName(lean bool) string {
 // other one is refused, since the tool list and the system prompt are fixed
 // for a session. A new session (no history yet) takes what was asked, and
 // the choice is saved.
+//
+// With DUN_RESUME_DEFAULT=1 (off by default; legacyresume.go) a legacy
+// session with history moves to the default profile instead, unless legacy
+// was asked: its meta is rewritten (Lean, and FromLegacy for the next Start).
 func LeanFor(root, id, sessionFile string, on, asked bool) (bool, error) {
 	meta := LoadSessionMeta(root, id)
 	if sessionHasHistory(sessionFile) {
+		if !meta.Lean && resumeDefaultOn() && (on || !asked) {
+			meta.Lean, meta.FromLegacy = true, true
+			if err := SaveSessionMeta(root, id, meta); err != nil {
+				return false, err
+			}
+			return true, nil
+		}
 		if asked && on != meta.Lean {
 			return meta.Lean, fmt.Errorf("lean mode is %s for session %s and is fixed when a session starts; "+
 				"start a new session to change it", onOff(meta.Lean), id)

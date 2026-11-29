@@ -27,6 +27,44 @@ asking for the other profile on a session with history is refused
 (`harness.LeanFor`). The TUI passes `--profile` to its engine only when
 something asked for one.
 
+### Resuming an old session
+
+Behind a switch, off by default: `DUN_RESUME_DEFAULT=1` (also `true`, `on`,
+`yes`). Off, the rule above holds: a session started under `legacy` resumes
+under `legacy`. The switch is Carl's call to turn on (or to make the
+default); it changes what happens to users' existing sessions.
+
+On, a `legacy` session with history resumes under `default`, unless
+`legacy` is asked for (`--profile legacy`, `--lean=false`, `DUN_PROFILE`,
+`DUN_LEAN=0`). Once, on that resume (`harness/legacyresume.go`):
+
+- the meta is rewritten (`lean: true`, and `from_legacy: true` until the
+  engine has done the rest);
+- the legacy plan (`<id>.plan.json`, owners `agent:N`) becomes the plan
+  file through the plan-import path (`LeanPlanImport`, replace): archived
+  steps are left out, a step a sub-agent owned loses its owner and a doing
+  one is todo again (the child's process is gone), and a closed step with
+  no account or reason gets one ("closed in the legacy session"); a plan
+  the import refuses stays as it was, and the note and the line say why;
+- one note for the model, appended to the session at once (a
+  notification entry, `[profile] …`; a later replay shows it as a notice):
+  the session continued under the default profile, the older tools its
+  earlier calls used (by name, in order of first use), the plan line, and
+  the stopped sub-agents;
+- one UI line: a `notification` event of kind `profile` (stderr without
+  `-p`); the TUI draws it dim (`↻ …`);
+- the legacy sub-agents come back stopped, also in a session that
+  persists (their transcripts use the old tools), and the old children
+  note (it names the `agent` tool) is not sent.
+
+The history is not rewritten. agentkit sends calls to tools the request
+does not declare unchanged, and the body stays valid by each dialect's
+rules (llamacpp, openai, openrouter, anthropic-compat, the Messages API:
+`TestLegacyHistory_WireEveryDialect`, a fake provider; not run against a
+live provider). Clients draw the old calls with their legacy renderers
+(TUI, web, ACP kinds). The first request after the move misses the prompt
+cache (the tools and the system prompt changed), once.
+
 Harbor: `examples/harbor/dun_agent.py` runs `legacy` when neither
 `DUN_PROFILE` nor `DUN_LEAN` is in the environment, so A2-style arms stay
 reproducible; a lean arm sets either.

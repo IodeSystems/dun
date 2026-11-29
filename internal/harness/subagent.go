@@ -1192,7 +1192,9 @@ func (h *Harness) restoreAgents() (resumed []*subAgent, cut map[int]bool) {
 		case agentDismissed:
 			sa.state = agentDismissed
 		case agentRunning, agentIdle:
-			if h.cfg.Persist {
+			// A session moved from legacy: its children's transcripts use the
+			// old tools, so they stay stopped (legacyresume.go).
+			if h.cfg.Persist && !h.fromLegacy {
 				wake = append(wake, sa)
 				cut[num] = agentState(rec.State) == agentRunning
 			}

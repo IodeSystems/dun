@@ -426,6 +426,10 @@ type Harness struct {
 	// lean is lean mode's state (leanctl.go): the control socket, the
 	// token, the plan file's last valid text.
 	lean leanState
+	// fromLegacy: this Start moves the session from the legacy profile
+	// (legacyresume.go); legacyNote is the UI's line for it.
+	fromLegacy bool
+	legacyNote string
 	// recapsSince counts recaps applied since the last main round's stat.
 	recapsSince atomic.Int32
 	// cdLines counts cd-nudge lines asked for (execcd.go).
@@ -1155,6 +1159,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// before the first request (harnessinfo.go).
 	// Lean mode's control socket and token (leanctl.go), before exec's
 	// environment names them.
+	h.fromLegacy = h.cfg.Lean && h.parent == nil && legacyResumePending(h.cfg.SessionFile)
 	if err := h.leanStart(); err != nil {
 		if ownsMgr {
 			mgr.Close()
@@ -1198,10 +1203,15 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 		return h, nil // a child does not have children: depth stays at 1
 	}
 	// Once, at start: which children came back, and how.
+	// A session moved from legacy says it in its own note (its wording
+	// names the legacy agent tool).
 	if note := h.restoredAgentsNote(h.restoreAgents()); note != "" {
-		h.Aside(note)
+		if !h.fromLegacy {
+			h.Aside(note)
+		}
 		h.agentsChanged()
 	}
+	h.leanFromLegacy() // an old session's move to the default profile, once (legacyresume.go)
 	// What dun is in this session, for dun session <id> info (harnessinfo.go).
 	// Not on a goroutine: a write landing after the caller closed the session
 	// (a test's temp dir removed) fails its cleanup.

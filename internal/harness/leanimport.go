@@ -31,6 +31,12 @@ import (
 // already is kept unless replace; a replace is refused while a child works
 // a step.
 func (h *Harness) LeanPlanImport(text, path string, replace bool) (string, error) {
+	return h.leanImport(text, path, replace, false)
+}
+
+// leanImport is LeanPlanImport; quiet leaves out its aside (a caller that
+// tells the model itself: legacyresume.go).
+func (h *Harness) leanImport(text, path string, replace, quiet bool) (string, error) {
 	r := h.leanRoot()
 	if !r.cfg.Lean {
 		return "", errors.New("plan import is lean mode's (the default profile); this session runs legacy")
@@ -87,7 +93,9 @@ func (h *Harness) LeanPlanImport(text, path string, replace bool) (string, error
 		how = "Conductor mode: dun gives each ready step to a sub-agent; their reports arrive as notices."
 	}
 	out := fmt.Sprintf("Imported %d step(s) from %s as this session's plan ($DUN_PLAN). %s", len(next.Nodes), from, how)
-	r.AsideWith("[plan] "+out, AsideOpts{Key: "plan-import", Tag: "plan"})
+	if !quiet {
+		r.AsideWith("[plan] "+out, AsideOpts{Key: "plan-import", Tag: "plan"})
+	}
 	r.leanSettle()
 	return out + r.leanReadyLine(), nil
 }

@@ -1284,6 +1284,15 @@ func main() {
 	} else {
 		fmt.Fprintf(os.Stderr, "dun: session %s\n", sessionID)
 	}
+	// A legacy session moved to the default profile (DUN_RESUME_DEFAULT=1,
+	// harness/legacyresume.go): one line, after the scrollback.
+	if n := h.ResumeNote(); n != "" {
+		if *prog {
+			em.emit(&proto.Notification{Kind: "profile", Text: n})
+		} else {
+			fmt.Fprintln(os.Stderr, "dun: "+n)
+		}
+	}
 
 	if wt != nil && wt.Branch != "" {
 		if *prog {

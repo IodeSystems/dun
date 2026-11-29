@@ -1,0 +1,146 @@
+{
+ "items": [
+  {
+   "kind": "user",
+   "id": "e1",
+   "content": "Fix the parser bug in a.go, plan it first."
+  },
+  {
+   "kind": "tool_call",
+   "tool": "plan_add",
+   "call_id": "c1",
+   "args": {
+    "done_when": "cause named with file:line",
+    "title": "Find the parser bug"
+   }
+  },
+  {
+   "kind": "tool_result",
+   "content": "added step 1",
+   "tool": "plan_add",
+   "call_id": "c1"
+  },
+  {
+   "kind": "tool_call",
+   "tool": "plan_add",
+   "call_id": "c2",
+   "args": {
+    "done_when": "go test ./... passes",
+    "needs": [
+     "1"
+    ],
+    "title": "Fix the parser bug"
+   }
+  },
+  {
+   "kind": "tool_result",
+   "content": "added step 2",
+   "tool": "plan_add",
+   "call_id": "c2"
+  },
+  {
+   "kind": "tool_call",
+   "tool": "agent",
+   "call_id": "c3",
+   "args": {
+    "node": "1",
+    "task": "Find the parser bug in a.go"
+   },
+   "agent": 1
+  },
+  {
+   "kind": "tool_result",
+   "content": "agent #1 started on step 1",
+   "tool": "agent",
+   "call_id": "c3",
+   "agent": 1
+  },
+  {
+   "kind": "tool_call",
+   "tool": "file_edit",
+   "call_id": "c4",
+   "args": {
+    "edits": [
+     {
+      "new": "x := 2",
+      "old": "x := 1"
+     }
+    ],
+    "path": "a.go"
+   }
+  },
+  {
+   "kind": "tool_result",
+   "content": "edited a.go: +1 -1",
+   "tool": "file_edit",
+   "call_id": "c4"
+  },
+  {
+   "kind": "tool_call",
+   "tool": "eval",
+   "call_id": "c5",
+   "args": {
+    "code": "1+1"
+   }
+  },
+  {
+   "kind": "tool_result",
+   "content": "2",
+   "tool": "eval",
+   "call_id": "c5"
+  },
+  {
+   "kind": "tool_call",
+   "tool": "ask_user",
+   "call_id": "c6",
+   "args": {
+    "options": [
+     "yes",
+     "no"
+    ],
+    "question": "Keep the old API?"
+   }
+  },
+  {
+   "kind": "tool_result",
+   "content": "yes",
+   "tool": "ask_user",
+   "call_id": "c6"
+  },
+  {
+   "kind": "tool_call",
+   "tool": "memory",
+   "call_id": "c7",
+   "args": {
+    "action": "save",
+    "text": "parser tests live in a_test.go"
+   }
+  },
+  {
+   "kind": "tool_result",
+   "content": "saved",
+   "tool": "memory",
+   "call_id": "c7"
+  },
+  {
+   "kind": "tool_call",
+   "tool": "plan_update",
+   "call_id": "c8",
+   "args": {
+    "id": "2",
+    "status": "doing"
+   }
+  },
+  {
+   "kind": "tool_result",
+   "content": "step 2: doing",
+   "tool": "plan_update",
+   "call_id": "c8"
+  },
+  {
+   "kind": "assistant",
+   "id": "e18",
+   "content": "Step 1 is with agent #1; I started step 2."
+  }
+ ]
+}
