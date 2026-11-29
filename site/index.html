@@ -130,19 +130,6 @@
   .after { max-width:640px; margin:var(--s3) 0 0; color:var(--text2); font-size:14px; }
   .shot { max-width:960px; margin:var(--s8) 0 0; border:1px solid var(--border2); border-radius:var(--r); overflow:hidden; }
 
-  .matrix { overflow-x:auto; border:1px solid var(--border); border-radius:var(--r); background:var(--surface); }
-  table { border-collapse:collapse; width:100%; font:14px/1.35 var(--sans); }
-  th, td { padding:var(--s2) var(--s3); border-bottom:1px solid var(--border); text-align:center; }
-  th:first-child, td:first-child { text-align:left; }
-  thead th { font:600 13px/1.3 var(--mono); color:var(--text2); background:var(--surface2); }
-  thead th.us { color:var(--accent); }
-  td.us { background:var(--accent-soft); }
-  td small { display:block; color:var(--text3); font-size:12px; }
-  tr.group td { font:600 12px/1 var(--mono); color:var(--text3); text-transform:uppercase; letter-spacing:.08em; background:var(--surface2); text-align:left; }
-  td.n { font-family:var(--mono); text-align:right; font-variant-numeric:tabular-nums; }
-  .y { color:var(--ok); } .h { color:var(--warn); } .x { color:var(--text3); }
-  tbody tr:last-child td { border-bottom:0; }
-  .fine { color:var(--text3); font-size:13px; margin:var(--s3) 0 0; }
 
   footer { border-top:1px solid var(--border); padding:var(--s8) 0 var(--s12); color:var(--text2); font-size:14px; }
   footer .wrap { display:flex; flex-wrap:wrap; gap:var(--s3); justify-content:space-between; }
@@ -165,7 +152,7 @@
 <div class="top">
   <div class="wrap">
     <a class="brand" href="#">dun</a>
-    <nav><a href="#how">how</a><a href="#matrix">measured</a><a href="#install">install</a><a href="https://github.com/IodeSystems/dun">github</a></nav>
+    <nav><a href="#how">how</a><a href="#install">install</a><a href="https://github.com/IodeSystems/dun">github</a></nav>
   </div>
 </div>
 
@@ -181,11 +168,7 @@
       <cite>— the author of dun</cite>
     </blockquote>
     <p class="lede">The point is reliability on cheap models and modest hardware, not peak capability.</p>
-
-
-      <a class="btn" href="#matrix">See the measurements</a>
       <a class="btn primary" href="#install">Install dun</a>
-    </div>
   </div>
 </header>
 
@@ -275,47 +258,11 @@
   </div>
 </section>
 
-<section id="matrix" aria-labelledby="matrix-h">
-  <div class="wrap">
-    <h2 id="matrix-h">Compared: tokens and features</h2>
-    <p class="intro">Measured with the same model for every agent (Qwen 27B on llama.cpp), dun v0.1.8, not re-measured on the current release. Each benchmark page has the setup, the prompt, every run, and the scripts.</p>
-    <div class="matrix">
-      <table>
-        <thead><tr><th scope="col"></th><th scope="col" class="us">dun</th><th scope="col">Claude Code</th><th scope="col">opencode</th><th scope="col">pi</th></tr></thead>
-        <tbody>
-          <tr class="group"><td colspan="5">tokens · lower is better</td></tr>
-          <tr><td><a href="bench/first-request.html">Before you type</a><small>first request, no MCP servers</small></td>
-            <td class="n us">2,911</td><td class="n">11,366</td><td class="n">13,704</td><td class="n">1,783</td></tr>
-          <tr><td><a href="bench/first-request.html">Before you type, with MCP</a><small>Playwright + poly-lsp</small></td>
-            <td class="n us">4,909<small>scripted</small></td><td class="n">11,643<small>tool search</small></td><td class="n">19,959</td><td class="n">2,448<small>codemode</small></td></tr>
-          <tr><td><a href="bench/whole-task.html">A whole task</a><small>find a CI error in a 218 KB log, fix it; median</small></td>
-            <td class="n us">26.3k<small>8 of 8 done</small></td><td class="n">68.2k<small>3 of 3</small></td><td class="n">87.7k<small>3 of 3</small></td><td class="n">16.4k<small>3 of 3</small></td></tr>
-
-          <tr class="group"><td colspan="5">features</td></tr>
-          <tr><td>Any OpenAI-compatible model, local included</td><td class="us y">✓</td><td class="x">–<small>Anthropic-format only</small></td><td class="y">✓</td><td class="y">✓</td></tr>
-          <tr><td>Open source</td><td class="us y">MIT</td><td class="x">–</td><td class="y">MIT</td><td class="y">MIT</td></tr>
-          <tr><td>MCP schemas kept out of each request</td><td class="us y">✓<small>scripted</small></td><td class="y">✓<small>tool search</small></td><td class="x">–</td><td class="y">✓<small>codemode</small></td></tr>
-          <tr><td>Model trims its own context mid-task</td><td class="us y">✓<small>recap</small></td><td class="x">?</td><td class="h">◐<small>plugin</small></td><td class="h">◐<small>extension API</small></td></tr>
-          <tr><td>Long output cut, whole kept in a file</td><td class="us y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="h">◐<small>MCP, codemode</small></td></tr>
-          <tr><td>Loop detection</td><td class="us y">✓</td><td class="x">?</td><td class="y">✓</td><td class="x">?</td></tr>
-          <tr><td>Parallel sub-agents</td><td class="us y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="h">◐<small>extension</small></td></tr>
-          <tr><td>Sub-agent in its own worktree or container</td><td class="us y">✓<small>both</small></td><td class="y">✓<small>worktree</small></td><td class="x">?</td><td class="x">?</td></tr>
-          <tr><td>Sessions survive closing the terminal</td><td class="us y">✓</td><td class="y">✓</td><td class="h">◐<small>serve mode</small></td><td class="x">?</td></tr>
-          <tr><td>Resume from a browser or phone</td><td class="us h">◐<small>experimental</small></td><td class="y">✓</td><td class="y">✓</td><td class="x">?</td></tr>
-          <tr><td>Scheduled messages and <code>/loop</code></td><td class="us y">✓</td><td class="y">✓</td><td class="h">◐<small>plugin</small></td><td class="x">?</td></tr>
-          <tr><td>Thinking and every tool call on screen</td><td class="us y">✓</td><td class="h">◐<small>collapsed by default</small></td><td class="y">✓</td><td class="y">✓</td></tr>
-        </tbody>
-      </table>
-    </div>
-    <p class="fine">These are v0.1.8 numbers: since v0.13.0 the default profile has three tools, and this table has not been re-measured. ✓ yes · ◐ partial, or by plugin or extension · – no · ? not found in its docs. Tokens measured 2026-10-27: dun v0.1.8, Claude Code 2.1.311, opencode 1.15.3, pi 1.4.0. Features checked 2026-10-28 against each agent's docs (Claude Code 2.1.312, opencode 1.19.5, pi 1.4.0); <a href="https://github.com/IodeSystems/dun/blob/main/docs/measured/feature-matrix-2026-10-28.md">sources for every cell</a>. The task benchmark is short: no agent reached ten requests, so it does not show how a long session grows.</p>
-  </div>
-</section>
-
 </main>
 
 <footer>
   <div class="wrap">
-    <div><strong>dun</strong> · MIT · <a href="https://github.com/IodeSystems/dun">source</a> · <a href="https://github.com/IodeSystems/dun/releases/latest">releases</a> · <a href="bench/first-request.html">bench</a> · <a href="harness.json">harness.json</a></div>
+    <div><strong>dun</strong> · MIT · <a href="https://github.com/IodeSystems/dun">source</a> · <a href="https://github.com/IodeSystems/dun/releases/latest">releases</a> · <a href="harness.json">harness.json</a></div>
     <div class="mono">IodeSystems</div>
   </div>
 </footer>
