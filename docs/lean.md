@@ -390,12 +390,29 @@ parent's.
 
 There is no `N.err`: see docs/decisions.md.
 
+At most `jobs.max` (default 8; `DUN_JOBS_MAX`, `/limits jobs N`) background
+jobs run per session (each sub-agent counts its own). A command that
+outlives its wait while that many run is not handed off: it stays in the
+foreground until it ends, a job ends (then it is handed off), or the turn
+is interrupted, and its result ends with a `[jobs] it stayed in the
+foreground …` line. Held, not refused: the command has already run, and a
+refusal would kill its work.
+
 ## Notices
 
 A child's report, a child's question, a job's end, a person's message: queued
 and lifted into the next tool result (`liftQueued`), once each, in order;
 never in the system prompt. When the turn has ended, the wake that a finish
 always made starts the next turn with them.
+
+Sub-agent reports (a lean child's, with its join under conduct, and a
+legacy agent's) share a budget per parent turn, `agents.notice_chars`
+(default 4000; `DUN_AGENTS_NOTICE_CHARS`, `/limits notice N`, 0 for none):
+in order, each that fits is delivered (the turn's first always is), and the
+rest become one line in place of the first of them, `K more sub-agents
+finished: dunctl agent ls (children #4, #5; each report is its step's result
+file)`. Other notices are not counted or folded. The reports stay saved (the
+step's `result:` file; `agent({id})` in legacy).
 
 ## Sub-agents
 
@@ -420,6 +437,36 @@ and the parent gets `step N: child K done after …: <the first 6 lines, at most
 close it. The parent checks and closes the step; dun never closes a step
 from a report. `dunctl ask` from the child is `step N: child K asks: …` at the
 parent, and the child ends its turn; `dunctl agent tell N` is the answer.
+
+### One level, and limits
+
+(Carl, 2026-11-28; `internal/harness/agentlimits.go`, docs/decisions.md
+"One level of sub-agents; limits with defaults".)
+
+- **One level.** A child does not start children or add steps. Its
+  `dunctl agent run` and `dunctl plan add` (every parent verb) are refused:
+  "sub-agents are one level: … Propose the split as plan steps in your result
+  (a title, effort and done when for each); your parent adds them (dunctl plan
+  add …) and runs them." Checked on the socket, in the lean run and in every
+  spawn (`spawnAgentFor`, the legacy agent call), not only by the child's
+  tool set. A child edits only the details of its own step (Refused edits).
+- **agents.max** (default 2; `DUN_AGENTS_MAX`, config `nudges.agents.max`,
+  `/limits agents N`): children running at once, for `dunctl agent run`, the
+  legacy agent tool and the conductor. A live child is one running or
+  starting; an idle (finished) one is not. A run over the limit is queued,
+  not refused: the answer is `Step N is queued: 2 running (limit 2); it
+  starts when one finishes (…, 1st in the queue)`, the step goes `[>]` (out
+  of the ready lists), `agent ls` lists it (`· queued (1st) ·`), `agent stop
+  N` takes it out, and the start is a notice, `[agents] the queued sub-agent
+  on step N started (it waited 40s): …`. First in, first out. A tell that
+  gives an idle child more work is not a spawn and is not held.
+- **agents.budget** (default 0: none; `DUN_AGENTS_BUDGET`, `/limits budget
+  N`): sub-agent tokens a session spends (every child's total); at it a
+  spawn, or a queued start, is refused with the count. Running children go on.
+- `/limits` shows each limit in force and its source (default, file, env,
+  session); `/limits <agents|jobs|notice|budget> N` sets one for this
+  session, `… default` reverts. `dun nudges set agents.max 4` / `dun nudges
+  reset agents.max` save to config.json.
 
 ### A changed step
 
@@ -518,9 +565,33 @@ the parent closes or reopens. A join in flight counts as a child working
 for a driver with no person (`LeanChildrenRunning`). The prompt has one more
 line, fixed for the session.
 
+How many at once: `conduct.max` (`DUN_CONDUCT_MAX`, `--conduct` with a
+count; default 1), clamped to `agents.max` (so `conduct.max` 5 with
+`agents.max` 2 runs 2). The conductor dispatches only into a free slot: it
+never queues, and children started by hand count against the same limit.
+
+Parallel steps in one shared tree (Carl, 2026-11-28: "a project with two
+modules, API and client: as soon as the stubs exist, both can be worked
+on"): with `conduct.max` above 1 the conductor runs ready steps at once when
+their `files:` do not overlap, and runs overlapping ones one after the other
+(serialized, not refused). `files:` is the step's WRITE set: reads are free
+("out of file reads are ok"), so a read outside it is never a deviation or a
+conflict. Two entries overlap when one is the other or a directory above it
+(`api/` and `api/x.go`); a glob is compared by its part before the first
+wildcard, and a bare `*.go` overlaps everything. A step with no `files:`
+writes anywhere, so it runs alone. A busy step is one with a live or queued
+child until it is closed, dropped or stopped (a joined step waiting for the
+main session's close still holds its files). At the join, a write outside
+the step's `files:` is a problem as before (conformance); one that lands in
+another busy step's `files:` is a deviation for both: the join's notice
+names the other step, the other step's run records it in its deviations,
+and its child is told at once to read the file again. `dunctl agent run
+--step N` by hand is warned, not refused, when its files overlap a busy
+step's ("Note: its files overlap step 1's, worked now in the same tree").
+
 Phase 2 (not built): `worktree` and `copy` isolation per dispatch (the
-hook: `stepDispatch.iso`, `conductSpawnMode`, `joinMerge`), and with it
-more than one child at once; a merge conflict handed back as a reopen.
+hook: `stepDispatch.iso`, `conductSpawnMode`, `joinMerge`), so overlapping
+steps can run at once too; a merge conflict handed back as a reopen.
 
 ## Effort per request
 
