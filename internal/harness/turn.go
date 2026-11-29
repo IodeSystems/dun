@@ -277,6 +277,11 @@ func (h *Harness) prepareTurn(ctx context.Context) { h.prepare(ctx, true) }
 func (h *Harness) prepareAttempt(ctx context.Context) { h.prepare(ctx, false) }
 
 func (h *Harness) prepare(ctx context.Context, first bool) {
+	if first {
+		h.noteMu.Lock()
+		h.childNoticeUsed = 0 // agents.notice_chars is per turn (queue.go)
+		h.noteMu.Unlock()
+	}
 	// A hint from a cut in a PREVIOUS turn is stale by definition: it is written
 	// in the present tense about the last response, and the last response is now
 	// the one that recovered. See clearOverflowHints.

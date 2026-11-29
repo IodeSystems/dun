@@ -118,8 +118,13 @@ func (h *Harness) leanAgentLs() string {
 		lines = append(lines, fmt.Sprintf("step %s · child %d · %s · effort %s · %s · %s",
 			sa.leanStep, sa.num, st, eff, roundDur(since), oneLine(first, 100)))
 	}
+	queued := h.queuedSpawns()
+	lines = append(lines, queued...)
 	if len(lines) == 0 {
 		return "No sub-agents. dunctl agent run --step N starts one."
+	}
+	if len(queued) > 0 {
+		lines = append(lines, fmt.Sprintf("running %d of %d at once (agents.max)", h.agentsLive(), h.agentsMax()))
 	}
 	return strings.Join(lines, "\n")
 }

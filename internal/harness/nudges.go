@@ -47,6 +47,8 @@ const (
 	NudgeSrcContext = "context" // /context config, per model (window.go)
 	NudgeSrcProfile = "profile" // the session profile's preset (lean: leanNudges)
 	NudgeSrcFixed   = "fixed"   // a notice: always on
+	NudgeSrcLimit   = "limit"   // a limit: always in force, its knobs set it
+	NudgeSrcSession = "session" // /limits in this session (agentlimits.go)
 )
 
 // NudgeKnob is one setting of a nudge.
@@ -72,8 +74,12 @@ type NudgeDef struct {
 	Trigger string // when
 	Where   string // the file that holds its text and trigger
 	Fixed   bool   // a notice: always on
-	Off     bool   // off by default
-	OnEnv   string // an env var that turns it on at "1", off at any other value
+	// Limit: a limit (agents, jobs; agentlimits.go), not a cue: always in
+	// force, its knobs are the setting; "on" is not used. /limits sets a
+	// knob for the session, above every other source.
+	Limit bool
+	Off   bool   // off by default
+	OnEnv string // an env var that turns it on at "1", off at any other value
 	// OffEnv is an env var that turns it off at 0, false, off or no; it
 	// is above the lean preset (DUN_PLAN_ADVANCE=0 in lean).
 	OffEnv string
@@ -106,6 +112,8 @@ const (
 	nudgeIndexFail    = "index-failure"
 	nudgePlanAdvance  = "plan-advance"
 	nudgeConduct      = "conduct"
+	nudgeAgents       = "agents"
+	nudgeJobs         = "jobs"
 )
 
 // envCount is ParseEnv for a whole number ≥ 0.
@@ -263,6 +271,22 @@ var Nudges = []NudgeDef{
 				return 0, ""
 			},
 			Desc: "sub-agents at once (more than 1 needs an isolation other than shared)"}}},
+	{Name: nudgeAgents, Where: "agentlimits.go", Limit: true,
+		Desc: "queued: N running (limit M); it starts when one finishes (then the start is a notice); past notice_chars, " +
+			"K more sub-agents finished: dunctl agent ls; at budget a spawn is refused",
+		Trigger: "a sub-agent spawn (dunctl agent run, the agent tool, the conductor); a parent turn's sub-agent notices",
+		Knobs: []NudgeKnob{
+			{Name: "max", Unit: "agents", Default: defaultAgentsMax, Env: "DUN_AGENTS_MAX",
+				Desc: "sub-agents running at once (0 is read as 1); conduct.max is clamped to it"},
+			{Name: "notice_chars", Unit: "chars", Default: defaultNoticeChars, Env: "DUN_AGENTS_NOTICE_CHARS",
+				Desc: "sub-agent report notices a parent turn reads, in chars; the rest fold into one line (0: no fold)"},
+			{Name: "budget", Unit: "tokens", Default: 0, Env: "DUN_AGENTS_BUDGET",
+				Desc: "sub-agent tokens a session spends before new spawns are refused (0: none); running ones go on"}}},
+	{Name: nudgeJobs, Where: "agentlimits.go", Limit: true,
+		Desc:    "a command past its wait with max jobs in the background stays in the foreground, with a note, until it ends or one ends",
+		Trigger: "a command outlives its wait",
+		Knobs: []NudgeKnob{{Name: "max", Unit: "jobs", Default: defaultJobsMax, Env: "DUN_JOBS_MAX",
+			Desc: "background jobs at once, per session (0 is read as 1)"}}},
 	{Name: NudgeMemoryTrig, Where: "memtrigger.go", Off: true, OnEnv: "DUN_MEMORY_TRIGGERS",
 		Desc:    "(no model text) runs the memory fork; the person sees a line",
 		Trigger: "a turn's words call for memory"},
@@ -355,6 +379,7 @@ type NudgeStatus struct {
 	Trigger  string       `json:"trigger"`
 	Where    string       `json:"where"`
 	Fixed    bool         `json:"fixed,omitempty"`
+	Limit    bool         `json:"limit,omitempty"`
 	On       bool         `json:"on"`
 	OnSource string       `json:"on_source"`
 	Knobs    []KnobStatus `json:"knobs,omitempty"`
@@ -382,13 +407,16 @@ func nudgeDef(name string) (NudgeDef, bool) {
 	return Nudges[i], true
 }
 
+// NudgeByName is the registry's entry for name.
+func NudgeByName(name string) (NudgeDef, bool) { return nudgeDef(name) }
+
 // ResolveNudge is d's state from in.
 func ResolveNudge(d NudgeDef, in NudgeInput) NudgeStatus {
 	getenv := in.Getenv
 	if getenv == nil {
 		getenv = os.Getenv
 	}
-	st := NudgeStatus{Name: d.Name, Desc: d.Desc, Trigger: d.Trigger, Where: d.Where, Fixed: d.Fixed}
+	st := NudgeStatus{Name: d.Name, Desc: d.Desc, Trigger: d.Trigger, Where: d.Where, Fixed: d.Fixed, Limit: d.Limit}
 	file, hasFile := in.File[d.Name]
 	for _, b := range file.Bad {
 		st.Warnings = append(st.Warnings, "not read: "+b)
@@ -440,6 +468,11 @@ func ResolveNudge(d NudgeDef, in NudgeInput) NudgeStatus {
 		if hasFile && file.On != nil {
 			st.Warnings = append(st.Warnings, "on: a fixed notice is always on")
 		}
+	case d.Limit:
+		st.On, st.OnSource = true, NudgeSrcLimit
+		if hasFile && file.On != nil {
+			st.Warnings = append(st.Warnings, "on: a limit is always in force; set its knobs")
+		}
 	case d.OffEnv != "" && PlanAdvanceOff(getenv(d.OffEnv)):
 		st.On, st.OnSource = false, NudgeSrcEnv
 	case in.Lean && hasLean(d.Name):
@@ -490,7 +523,11 @@ func (h *Harness) nudgeAt(name string) NudgeStatus {
 	if cfg != nil {
 		in.File, in.Lean = cfg.Nudges, cfg.Lean
 	}
-	return ResolveNudge(d, in)
+	st := ResolveNudge(d, in)
+	if h != nil {
+		h.leanRoot().limits.apply(&st) // /limits, this session (agentlimits.go)
+	}
+	return st
 }
 
 // nudgeOn reports whether nudge name is on.

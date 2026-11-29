@@ -61,7 +61,7 @@ func TestNudges_Defaults(t *testing.T) {
 	}
 	for _, r := range rows {
 		want := r.Name != NudgeMemoryTrig && r.Name != nudgePlanAdvance && r.Name != nudgeConduct // off by default
-		if r.On != want || (r.OnSource != NudgeSrcDefault && r.OnSource != NudgeSrcFixed) {
+		if r.On != want || (r.OnSource != NudgeSrcDefault && r.OnSource != NudgeSrcFixed && r.OnSource != NudgeSrcLimit) {
 			t.Fatalf("%s: on=%v from %s", r.Name, r.On, r.OnSource)
 		}
 		for _, k := range r.Knobs {

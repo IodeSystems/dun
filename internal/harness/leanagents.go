@@ -2,6 +2,8 @@ package harness
 
 import (
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -84,16 +86,106 @@ func (h *Harness) leanStepEnded(id string) {
 // leanChildOwner is a step's owner line for child num.
 func leanChildOwner(num int) string { return "child " + strconv.Itoa(num) }
 
-// leanStepHasChild: a live child works step id.
+// leanStepHasChild: a live child works step id, or one is queued for it
+// (agentlimits.go).
 func (h *Harness) leanStepHasChild(id string) bool {
 	h.lean.mu.Lock()
 	num, ok := h.lean.steps[id]
 	h.lean.mu.Unlock()
 	if !ok {
-		return false
+		return h.spawnQueuedFor(id, "")
 	}
 	sa := h.agentByID(num)
 	return sa != nil && !sa.isDismissed()
+}
+
+// leanOverlapping is the busy steps (a live or queued child; not id) whose
+// files: overlap step id's (scopesOverlap), in plan order. In a shared tree
+// the conductor runs such steps one after the other (Carl 2026-11-28: "as
+// soon as the stubs exist, both can be worked on").
+func (h *Harness) leanOverlapping(pl *taskgraph.Graph, id string) []string {
+	n := pl.Get(id)
+	if n == nil {
+		return nil
+	}
+	mine := leanplan.Files(n)
+	var out []string
+	for _, o := range pl.Nodes {
+		if o.ID == id || o.Status == taskgraph.Done || o.Status == taskgraph.Dropped || !h.leanStepHasChild(o.ID) {
+			continue
+		}
+		if scopesOverlap(mine, leanplan.Files(o)) {
+			out = append(out, o.ID)
+		}
+	}
+	return out
+}
+
+// scopesOverlap: two steps' files: may touch one file. A step with none
+// touches everything. Two entries overlap when one is the other or a
+// directory above it; a glob is compared by its part before the first
+// wildcard (a bare "*.go" matches anywhere, so it overlaps every entry).
+func scopesOverlap(a, b []string) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return true
+	}
+	for _, x := range a {
+		for _, y := range b {
+			if scopeEntriesOverlap(x, y) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func scopeEntriesOverlap(x, y string) bool {
+	norm := func(s string) string {
+		s = filepath.ToSlash(strings.TrimPrefix(strings.TrimSpace(s), "./"))
+		s = strings.TrimSuffix(strings.TrimSuffix(s, "/**"), "/")
+		if i := strings.IndexAny(s, "*?["); i >= 0 {
+			s = s[:i]
+			if j := strings.LastIndex(s, "/"); j >= 0 {
+				s = s[:j]
+			} else {
+				s = "" // a glob with no dir: anywhere
+			}
+		}
+		return s
+	}
+	x, y = norm(x), norm(y)
+	if x == "" || y == "" || x == y {
+		return true
+	}
+	return strings.HasPrefix(x, y+"/") || strings.HasPrefix(y, x+"/")
+}
+
+// leanCrossWrite: a child changed f outside its step's files, and f is in
+// another busy step's files: a deviation for both. The join's notice says
+// it (jc.problems), and the other step's child is told now.
+func (r *Harness) leanCrossWrite(jc *joinCtx, f string) {
+	pl := r.leanPlanNow()
+	for _, o := range pl.Nodes {
+		if o.ID == jc.step || !r.leanStepHasChild(o.ID) {
+			continue
+		}
+		scope := leanplan.Files(o)
+		if len(scope) == 0 || !inScope(f, scope) {
+			continue
+		}
+		jc.problems = append(jc.problems, fmt.Sprintf("changed %s, which is in step %s's files (worked at the same time)", f, o.ID))
+		jc.devs = append(jc.devs, fmt.Sprintf("changed %s, in step %s's files", f, o.ID))
+		r.lean.mu.Lock()
+		st, dev := r.leanStat(o.ID), "step "+jc.step+"'s child changed "+f+", in this step's files"
+		if !slices.Contains(st.crossed, dev) {
+			st.crossed = append(st.crossed, dev)
+		}
+		r.lean.mu.Unlock()
+		if sa, err := r.leanAgentOn(o.ID); err == nil {
+			sa.tell(fmt.Sprintf("[conduct] step %s's sub-agent changed %s, which is in your step's files. Read it again before you change it, "+
+				"and name it in your report's deviations.", jc.step, f))
+		}
+	}
 }
 
 // leanBrief is the child's first message: the step's section, and what to

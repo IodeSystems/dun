@@ -265,8 +265,8 @@ func parentOnly(c ctl.Caller) (*Harness, error) {
 		return nil, errors.New("no session for this token")
 	}
 	if c.Role != ctl.RoleParent {
-		return nil, errors.New("not allowed: a sub-agent does not change the plan or start agents; " +
-			"report in your final message, or ask with dunctl ask \"<question>\"")
+		return nil, errors.New("not allowed: " + depthRefusal(true) + ". A sub-agent edits only the details of its own step " +
+			"in the plan file; to ask, dunctl ask \"<question>\"")
 	}
 	return h, nil
 }
@@ -418,6 +418,10 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 		return sa.tell(p.Message), nil
 	}))
 	srv.Handle("agent.stop", plan(func(h *Harness, p planParams) (string, error) {
+		if h.unqueueStep(p.Step) {
+			h.leanSettle()
+			return "Step " + p.Step + "'s queued sub-agent will not start. Step " + p.Step + " stays as it is.", nil
+		}
 		sa, err := h.leanAgentOn(p.Step)
 		if err != nil {
 			return "", err

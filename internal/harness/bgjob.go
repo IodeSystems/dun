@@ -585,8 +585,19 @@ func (h *Harness) notifyAndWake(text string) {
 // (liftQueued), and that is the only delivery. The note is drained there, so
 // flushQueued never publishes it a second time; the leftover wake runs a
 // Continue with nothing pending, which is a no-op.
-func (h *Harness) notifyEnded(text string) {
-	h.Notify(text)
+func (h *Harness) notifyEnded(text string) { h.notifyEndedOf(0, text) }
+
+// notifyChildEnded is notifyEnded for sub-agent num's report: it counts
+// toward the turn's agents.notice_chars (foldChildNotices).
+func (h *Harness) notifyChildEnded(num int, text string) { h.notifyEndedOf(num, text) }
+
+func (h *Harness) notifyEndedOf(child int, text string) {
+	h.noteMu.Lock()
+	h.queue = append(h.queue, queued{kind: queuedNotification, text: text, child: child})
+	h.noteMu.Unlock()
+	if cb := h.store.notifyCallback(); cb != nil {
+		cb(text)
+	}
 	h.noteMu.Lock()
 	if h.endWaitCh != nil {
 		close(h.endWaitCh)

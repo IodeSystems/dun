@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -270,7 +271,7 @@ func (s *subAgent) settleReporting(state agentState) {
 			s.leanChildDone(s.leanStep) // recorded, joined under conduct, then the report (leanconduct.go)
 			return
 		}
-		s.parent.notifyEnded(s.report())
+		s.parent.notifyChildEnded(s.num, s.report())
 	})
 }
 
@@ -308,6 +309,7 @@ func (s *subAgent) settleThen(state agentState, before func()) {
 	}
 	s.mu.Unlock()
 	s.parent.agentsChanged()
+	s.parent.spawnDrain() // a slot may be free (agentlimits.go)
 }
 
 func (s *subAgent) waitCh() <-chan struct{} {
@@ -675,6 +677,11 @@ func (h *Harness) clientFor(provider, model string) (childRun, error) {
 // always names a node (USER 2026-11-10); a child with no node is the tests'.
 // dir is where it works ("" is h's workspace; subisolation.go).
 func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, model, effort, mode, dir, node string) (*subAgent, error) {
+	// One level, on every path (agentlimits.go): not only because a child's
+	// tool set has no agent tool.
+	if h.parent != nil {
+		return nil, errors.New(depthRefusal(h.cfg.Lean))
+	}
 	if node != "" {
 		// Before the record is made, so the prompt kept (the agents pane,
 		// a resume) is the brief the child got.
@@ -1729,20 +1736,45 @@ func spawnCall(ctx context.Context, h *Harness, callID, tier, provider, model, e
 	case node == "":
 		return agentNoNode, 0
 	}
+	if h.parent != nil {
+		return "ERROR: " + depthRefusal(false) + ". No agent was started.", 0
+	}
 	// Checked before the spawn too, so a bad node starts no child.
 	if err := h.planCanAssign(node); err != nil {
 		return "ERROR: " + strings.TrimSuffix(err.Error(), ".") + ". No agent was started.", 0
 	}
-	sa, err := h.spawnAgentFor(ctx, "Work this plan node.", tier, provider, model, effort, isolation, dir, node)
-	if err != nil {
-		return "ERROR: could not start the agent: " + err.Error(), 0
+	if h.spawnQueuedFor("", node) {
+		return "ERROR: plan node " + node + " already has a queued agent; it starts when a running one finishes. No agent was started.", 0
 	}
-	if callID != "" {
-		sa.mu.Lock()
-		sa.callID = callID
-		sa.mu.Unlock()
-		sa.saveState()
+	// agents.max (agentlimits.go): over it the spawn waits its turn and the
+	// call returns now, wait or not; the start is a notice.
+	var sa *subAgent
+	start := func(bool) (string, error) {
+		if err := h.planCanAssign(node); err != nil {
+			return "", err
+		}
+		// A queued start runs after this call returned: not on its ctx.
+		var err error
+		sa, err = h.spawnAgentFor(context.WithoutCancel(ctx), "Work this plan node.", tier, provider, model, effort, isolation, dir, node)
+		if err != nil {
+			return "", fmt.Errorf("could not start the agent: %w", err)
+		}
+		if callID != "" {
+			sa.mu.Lock()
+			sa.callID = callID
+			sa.mu.Unlock()
+			sa.saveState()
+		}
+		return fmt.Sprintf("agent #%d works plan node %s; you are told when it publishes.", sa.num, node), nil
 	}
+	out, queued, err := h.spawnGated(&queuedSpawn{what: "agent on plan node " + node, node: node, start: start})
+	switch {
+	case err != nil:
+		return "ERROR: " + strings.TrimSuffix(err.Error(), ".") + ". No agent was started.", 0
+	case queued:
+		return "Not started yet: " + out, 0
+	}
+	_ = out
 	owns := fmt.Sprintf(" It owns plan node %s, out of your ready list, and owes you a publish of it; "+
 		"you are told when it publishes, with what became ready. Dismissing it gives back what it did not finish.", node)
 	if !wait {

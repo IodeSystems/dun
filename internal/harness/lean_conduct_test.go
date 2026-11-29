@@ -288,7 +288,8 @@ func TestConductSettings(t *testing.T) {
 	if iso, err := ConductSettings(0, ""); err != nil || iso != ConductShared {
 		t.Errorf("default: %s %v", iso, err)
 	}
-	if _, err := ConductSettings(2, "shared"); err == nil || !strings.Contains(err.Error(), "isolation") {
+	// More than 1 in a shared tree: steps with disjoint files: (agentlimits_test.go).
+	if _, err := ConductSettings(2, "shared"); err != nil {
 		t.Errorf("max 2 shared: %v", err)
 	}
 	for _, iso := range []string{"worktree", "copy"} {
