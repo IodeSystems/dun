@@ -2,6 +2,7 @@ package acp
 
 import (
 	"net/url"
+	"path/filepath"
 	"strings"
 
 	sdk "github.com/coder/acp-go-sdk"
@@ -118,10 +119,19 @@ func availableCommands(c *proto.Commands) []sdk.AvailableCommand {
 // replayItems is a conversation's history as the updates session/load
 // streams before it answers: the messages, the thinking, and each tool call
 // with its result. Notifications and command lines are dun's own and are
-// left out.
+// left out. A result with no edits recorded (a session from before the
+// edits sidecar, or one an engine with no client wrote) has its diff made
+// from its call's arguments (argEdits).
 func replayItems(items []proto.HistoryItem, cwd string) []sdk.SessionUpdate {
 	var out []sdk.SessionUpdate
+	args := map[string]map[string]any{}
 	for _, it := range items {
+		if it.Kind == "tool_call" && it.CallID != "" {
+			args[it.CallID] = it.Args
+		}
+		if it.Kind == "tool_result" && len(it.Edits) == 0 && !it.IsError {
+			it.Edits = argEdits(it.Tool, args[it.CallID], cwd)
+		}
 		switch it.Kind {
 		case "user":
 			out = append(out, sdk.UpdateUserMessageText(it.Content))
@@ -138,4 +148,54 @@ func replayItems(items []proto.HistoryItem, cwd string) []sdk.SessionUpdate {
 		}
 	}
 	return out
+}
+
+// argEdits are the edits a file tool's arguments say it made: each {old,
+// new} of file_edit (edits[], or old and new; lean's write with old and
+// new) as a diff of the two texts, and a whole-file write's content as a
+// new file's. None for any other call, or a path that is not a file's
+// ("$DUN_PLAN"): a section or node write's content is a part of the file.
+func argEdits(tool string, args map[string]any, cwd string) []proto.FileEdit {
+	path, _ := args["path"].(string)
+	path = strings.TrimSpace(path)
+	if path == "" || strings.HasPrefix(path, "$") {
+		return nil
+	}
+	if !filepath.IsAbs(path) {
+		if cwd == "" {
+			return nil
+		}
+		path = filepath.Join(cwd, path)
+	}
+	switch tool {
+	case "file_edit", "write":
+		var out []proto.FileEdit
+		pair := func(m map[string]any) {
+			o, okO := m["old"].(string)
+			n, okN := m["new"].(string)
+			if okO && okN {
+				out = append(out, proto.FileEdit{Path: path, OldText: o, NewText: n})
+			}
+		}
+		if list, ok := args["edits"].([]any); ok {
+			for _, e := range list {
+				if m, ok := e.(map[string]any); ok {
+					pair(m)
+				}
+			}
+		} else {
+			pair(args)
+		}
+		if len(out) > 0 || tool == "file_edit" {
+			return out
+		}
+		fallthrough
+	case "file_write":
+		_, section := args["section"]
+		_, node := args["node"]
+		if c, ok := args["content"].(string); ok && !section && !node {
+			return []proto.FileEdit{{Path: path, NewText: c, Created: true}}
+		}
+	}
+	return nil
 }

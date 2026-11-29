@@ -116,22 +116,45 @@ shows the editor's default icon. No change to `internal/acp` helps.
 |---|---|
 | `token` | `agent_message_chunk`; a final `message` is sent only when its text came whole |
 | `reasoning` | `agent_thought_chunk` |
-| `tool_call` | `tool_call`, `in_progress`, kind from the table below, `title` the tool and its main argument, `locations` the files its arguments name, `rawInput` the arguments |
+| `tool_call` | `tool_call`, `in_progress`, kind from the table below, `title` the tool and its main argument (exec as `bash: <command>`, first line, 80 characters), `locations` the files its arguments name, `rawInput` the arguments |
 | `tool_result` | `tool_call_update`, `completed` or `failed` (`is_error`); content: the result text, then a `diff` per `edits[]` file (`oldText` absent for a created file); a `skipped` edit is a text line naming the file and why |
 | `plan` | `plan`: the tree in order, a repeat row once, dropped rows left out; todo and blocked are `pending` (ACP has no blocked), doing `in_progress`, done `completed`; a ready todo is priority `high`, the rest `medium`. An editor that advertises `clientCapabilities.plan` (or JetBrains Air's `planContentDelta` or `planFile` in `_meta.jetbrains.air.capabilities`) gets the same entries as the unstable `plan_update` instead (`plan.type` `items`, `planId` `dun-<session id>`: a session has one plan), as the plan-operations RFD says to. The plan persists: the engine says it once at start when it has rows (so dund's snapshot and `session/load` carry it), and the bridge keeps the last plan sent and sends it again at the start and at the end of each prompt (an editor may clear its plan per turn; each update replaces the plan, so a resend is harmless) |
 | `commands` | `available_commands_update`; a command's usage (or its choices) is the input hint |
 | `user` (another client's) | `user_message_chunk` |
 | `request` (done) and `usage` | `usage_update`, see "Usage, context and cost" |
 
-Tool kinds: `read` file_read, file_list, node_read; `edit` file_edit,
-file_write, node_edit, node_refactor; `delete` file_delete, node_delete;
-`move` file_move, node_rename_file; `search` file_grep, node_query,
-search, docs_search, lookup; `execute` exec, eval; `think` recap, asks,
-plan_*; `fetch` fetch, web_fetch; anything else `other`. An MCP server's
-tool (`<server>__<tool>`) is looked up by its own name. Only the tools
-`event-protocol.md` "File edits" lists carry diffs: exec, eval,
-node_refactor and node_rename_file change files the editor is not shown a
-diff for.
+Tool kinds:
+
+| kind | tools |
+|---|---|
+| `read` | file_read, file_list, node_read; `read` |
+| `edit` | file_edit, file_write, node_edit, node_refactor; `write` |
+| `delete` | file_delete, node_delete |
+| `move` | file_move, node_rename_file |
+| `search` | file_grep, node_query, search, docs_search, lookup, any `*_search` |
+| `execute` | exec, eval; `bash` |
+| `think` | recap, asks, plan_* |
+| `fetch` | fetch, web_fetch |
+| `other` | anything else |
+
+An MCP server's tool (`<server>__<tool>`) is looked up by its own name.
+The default profile's `bash`, `read` and `write` reach the bridge as exec,
+file_read and file_write/file_edit (`session-events.md` "Tool calls"); the
+lean names in the table are for an older engine. An exec (or bash) call
+whose command is a dunctl command takes that command's kind:
+`dunctl plan …`, `dunctl recap`, `dunctl agent …` are `think`;
+`dunctl bash …` is `execute`; `dunctl mcp <server> <tool> …` is the
+tool's kind by the table (node_edit `edit`, docs_search `search`), else
+`other`. Code: `internal/acp/tools.go` (`toolKind`, `dunctlKind`).
+
+Only the tools `event-protocol.md` "File edits" lists carry diffs, and a
+plan-file write (dun writes the plan itself and records its edit): exec,
+eval, node_refactor and node_rename_file change files the editor is not
+shown a diff for. On `session/load` a result with no recorded edits (a
+session from before the edits sidecar) gets its diff from its call's
+arguments: each `{old, new}` of file_edit (or lean's write) as a diff of
+the two texts, a whole-file write's `content` as a new file's; a section
+or node write has none (`convert.go` `argEdits`).
 
 ### Usage, context and cost
 

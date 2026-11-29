@@ -211,14 +211,21 @@ func withEdits(inner agent.ToolDispatcher, h *Harness, ft *filetools.Toolset) ag
 				edits = append(edits, e)
 			}
 		}
-		if len(edits) > 0 {
-			edits = capCall(edits)
-			h.toolCur.noteEdits(tc.ID, edits)
-			if h.store != nil {
-				h.store.saveEdits(tc.ID, edits)
-			}
-		}
+		h.noteCallEdits(tc.ID, edits)
 		return out, err
+	}
+}
+
+// noteCallEdits hands a call's edits to its tool_result event and the
+// edits sidecar, when a client hears tool results (see withEdits).
+func (h *Harness) noteCallEdits(id string, edits []FileEdit) {
+	if h.cfg.OnToolEnd == nil || len(edits) == 0 {
+		return
+	}
+	edits = capCall(edits)
+	h.toolCur.noteEdits(id, edits)
+	if h.store != nil {
+		h.store.saveEdits(id, edits)
 	}
 }
 

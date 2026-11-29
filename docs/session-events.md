@@ -41,6 +41,13 @@ makes the right thing obvious"). Wire format and the full type list:
   is); `is_error` is the engine's verdict (an error, `ERROR…`, exec's
   `[exit: …]`), omitted when false. History's `tool_call`/`tool_result`
   items carry the same `call_id`, and `tool_result` items `is_error`.
+- `tool` is the name clients draw, not always the model's: the default
+  (lean) profile's `bash`, `read` and `write` go out as `exec`, `file_read`
+  and, by the arguments, `file_write` (`{path, content}`) or `file_edit`
+  (`{path, old, new}`, a `section`, a `node`, or a write of the plan file),
+  live and in history alike (`harness.clientToolName`). The session file
+  keeps the model's names; the arguments are the model's. An older engine
+  sent `bash`/`read`/`write`; the ACP bridge still maps those.
 - A client pairs by `call_id`. Fallback, marked in both clients, for an
   event log from before ids only: a result with no `call_id` goes to the
   newest pending call of the same tool.

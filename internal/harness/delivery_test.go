@@ -33,7 +33,7 @@ func TestLiftedMessageDeliveredAfterItsResult(t *testing.T) {
 	if len(got) != 1 || got[0].CallID != "c1" || len(got[0].IDs) != 1 || got[0].IDs[0] != "m1" {
 		t.Fatalf("delivered %+v; want m1 by c1", got)
 	}
-	items := historyItems(h.store.History())
+	items := historyItems(h.store.History(), newClientNames(""))
 	last := items[len(items)-1]
 	if last.Kind != "user" || last.ID != "m1" || !last.Queued || last.Content != "skip the tests" {
 		t.Errorf("history ends %+v; want the delivered message", last)
@@ -66,7 +66,7 @@ func TestFlushedMessageDelivered(t *testing.T) {
 	if len(got) != 1 || got[0].CallID != "" || len(got[0].IDs) != 1 || got[0].IDs[0] != "m2" {
 		t.Fatalf("delivered %+v; want m2 alone", got)
 	}
-	items := historyItems(h.store.History())
+	items := historyItems(h.store.History(), newClientNames(""))
 	if items[0].Kind != "user" || items[0].ID != "m2" || items[0].Queued {
 		t.Errorf("history %+v; want the message as a turn's input with its id", items)
 	}
@@ -80,7 +80,7 @@ func TestOldLogReplaysWithoutDelivered(t *testing.T) {
 		{ID: "t1", Kind: agent.KindToolCall, ToolCallID: "c", ToolName: "exec", Content: `{}`, CreatedAt: 2},
 		{ID: "t2", Kind: agent.KindToolResult, ToolCallID: "c", ToolName: "exec", Content: "ok\n\n[user] more", CreatedAt: 3},
 	}
-	items := historyItems(entries)
+	items := historyItems(entries, newClientNames(""))
 	if len(items) != 3 || items[0].ID != "u1" || items[2].Kind != "tool_result" {
 		t.Errorf("old log replayed as %+v", items)
 	}

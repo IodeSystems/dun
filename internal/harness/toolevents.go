@@ -156,13 +156,18 @@ func withToolEvents(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher
 		return inner
 	}
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
+		var args map[string]any
+		_ = json.Unmarshal([]byte(tc.Function.Arguments), &args)
+		// The client's name (lean's write as file_write or file_edit); the
+		// frame keeps the dispatched one, which the reporters name.
 		name := tc.Function.Name
+		if name == leanWrite {
+			name = clientToolName(name, args, h.leanPlanPath())
+		}
 		if start != nil {
-			var args map[string]any
-			_ = json.Unmarshal([]byte(tc.Function.Arguments), &args)
 			start(ToolStart{CallID: tc.ID, Tool: name, Args: args, Agent: agentArgID(name, args)})
 		}
-		fr := h.toolCur.begin(tc.ID, name)
+		fr := h.toolCur.begin(tc.ID, tc.Function.Name)
 		t0 := time.Now()
 		out, err := inner(ctx, tc)
 		notes := h.toolCur.end(fr)

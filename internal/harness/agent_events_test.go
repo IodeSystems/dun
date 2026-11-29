@@ -126,7 +126,7 @@ func TestNoticeAgent(t *testing.T) {
 			t.Errorf("NoticeAgent(%q) = %d, want %d", text, got, want)
 		}
 	}
-	items := historyItems([]agent.Entry{{Kind: agent.KindNotification, Content: "agent #5: done"}})
+	items := historyItems([]agent.Entry{{Kind: agent.KindNotification, Content: "agent #5: done"}}, newClientNames(""))
 	if len(items) != 1 || items[0].Agent != 5 {
 		t.Errorf("a replayed notice: %+v", items)
 	}
