@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"github.com/iodesystems/dun/internal/ctl"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -110,5 +111,18 @@ func TestLean_CLIThroughBash_Docker(t *testing.T) {
 func TestLeanSystemTail_PlanAddExample(t *testing.T) {
 	if !strings.Contains(leanSystemTail, "dunctl plan add \"Fix X\" --effort medium --done-when") {
 		t.Error("no plan add example")
+	}
+}
+
+// Both examples and the prompt rule use a backticked command: models copy
+// the example, and a done when with no backticked command is never run.
+func TestLeanSystemTail_BacktickedDoneWhen(t *testing.T) {
+	if !strings.Contains(leanSystemTail, "--done-when '`go test ./x` passes'") || !strings.Contains(leanSystemTail, "a command in backticks") {
+		t.Error("prompt example or rule has no backticked command")
+	}
+	for _, v := range ctl.Verbs {
+		if v.Group == "plan" && v.Name == "add" && !strings.Contains(v.Example, "'`go test ./parser` passes'") {
+			t.Errorf("plan add example: %s", v.Example)
+		}
 	}
 }

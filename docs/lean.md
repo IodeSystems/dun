@@ -265,7 +265,7 @@ rev.
 ## Commands (through bash)
 
 ```
-dunctl plan add "<title>" --effort low|medium|high --needs 1,2 --done-when "<check>" [--report "<what to report>"] [< body.md]
+dunctl plan add "<title>" --effort low|medium|high --needs 1,2 --done-when '`<command>` <check>' [--report "<what to report>"] [< body.md]
 dunctl plan start N | close N --account "…" | block N --reason "…" | drop N --reason "…" | show [N]
 dunctl plan needs N --set 1,3|none      (replace step N's needs)
 dunctl plan import [<file>] [--replace] | result [--path <file>] | reopen N --reason "…"
@@ -572,6 +572,12 @@ default 1) is the hand-off sentence: with `DUN_PLAN_HANDOFF=0` the notice for
 a low or medium step omits "Hand it off: dunctl agent run --step N" and
 recommends `here` (a control arm in which the main session executes every
 step). Conduct is unaffected.
+
+Done when is a `command` in backticks (single-quoted in bash, else the shell
+runs it): the examples in the prompt and in `dunctl plan add --help` show it,
+and one prompt line says "a command in backticks that fails until the step is
+done; test behaviour, not that a file exists". Self-written plans had none
+(0 of 52 done-whens), so no close was ever checked.
 
 When the main session closes a step (`dunctl plan close N`) and its done when
 has a `command`, dun runs it as a conductor join does, records it (the step's

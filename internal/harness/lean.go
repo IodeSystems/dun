@@ -135,7 +135,8 @@ const (
 		"Ask the user only before actions with external effects (pushing, publishing, sending, deleting or overwriting what you did not create, spending money) or when no option is clearly better; otherwise start. When you do ask, recommend one option; if none is clearly better, give each option's pros, cons, risks and your confidence. " +
 		"Ask with `dunctl ask \"<question>\" --option A --option B --recommend A` (--multi: several picks) as the whole bash command; it prints the answer. "
 	leanSystemTail = "Each step has done when, effort, and the risks you see. " +
-		"See `dunctl plan --help`, e.g. `dunctl plan add \"Fix X\" --effort medium --done-when \"tests pass\"`; the plan is the file $DUN_PLAN, which you may also edit. " +
+		"Done when = a command in backticks (single-quote it in bash) that fails until the step is done; test behaviour, not that a file exists. " +
+		"See `dunctl plan --help`, e.g. `dunctl plan add \"Fix X\" --effort medium --done-when '\x60go test ./x\x60 passes'`; the plan is the file $DUN_PLAN, which you may also edit. " +
 		"Give well-defined steps to sub-agents (`dunctl agent run --step N`); do small steps yourself. " +
 		"Think hard only on high-effort steps. " +
 		"Skills: `dunctl skill ls`, `dunctl skill show <name>`. " +
