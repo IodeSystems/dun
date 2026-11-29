@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/iodesystems/agentkit/agent"
@@ -46,6 +47,7 @@ var leanNames = map[string]string{leanBash: "exec", leanRead: "file_read"}
 // none; "$DUN_PLAN" is the plan too). Any other name is unchanged: the
 // model's own names stay in the session file (docs/lean.md "Tools").
 func clientToolName(tool string, args map[string]any, plan string) string {
+	tool = leanCanon(tool, args)
 	if n, ok := leanNames[tool]; ok {
 		return n
 	}
@@ -63,6 +65,61 @@ func clientToolName(tool string, args map[string]any, plan string) string {
 	return "file_write"
 }
 
+// leanAliases are names models use for lean's tools (seen in the logs of
+// other tools' prompts). A call by one runs as the lean tool; the session
+// file keeps the name as the model sent it.
+var leanAliases = map[string]string{
+	"shell": leanBash, "exec": leanBash, "run": leanBash, "terminal": leanBash,
+	"file_read": leanRead, "cat": leanRead, "view": leanRead,
+	"file_write": leanWrite, "file_edit": leanWrite, "edit": leanWrite, "str_replace": leanWrite,
+}
+
+// leanCanon is tool as lean's name for it: an alias is mapped when it can
+// be (a write alias only with args that fit write's shapes), else tool.
+func leanCanon(tool string, args map[string]any) string {
+	c, ok := leanAliases[tool]
+	if !ok {
+		return tool
+	}
+	if c == leanWrite {
+		if p, _ := args["path"].(string); p == "" {
+			return tool
+		}
+		_, content := args["content"]
+		_, section := args["section"]
+		_, old := args["old"]
+		_, nw := args["new"]
+		if !(content || section || (old && nw)) {
+			return tool
+		}
+	}
+	return c
+}
+
+// leanBashArgs is args with cmd or script as command, when command is
+// not sent: the required-argument check runs before exec's own parsing.
+func leanBashArgs(args string) string {
+	var m map[string]any
+	if json.Unmarshal([]byte(args), &m) != nil {
+		return args
+	}
+	if _, ok := m["command"]; ok {
+		return args
+	}
+	for _, k := range []string{"cmd", "script"} {
+		if v, ok := m[k]; ok {
+			m["command"] = v
+			delete(m, k)
+			b, err := json.Marshal(m)
+			if err != nil {
+				return args
+			}
+			return string(b)
+		}
+	}
+	return args
+}
+
 // leanBashDef is bash: exec's parameters, a description of its own.
 func leanBashDef(b ExecBackend) llm.ToolDef {
 	td := execToolDef(false, b)
@@ -71,7 +128,7 @@ func leanBashDef(b ExecBackend) llm.ToolDef {
 		"Returns stdout and stderr together and [exit: N]. A command still running after `timeout` seconds (default %d, "+
 		"at most %d) keeps running as background job N: the notice gives its pid and its files "+
 		"/tmp/dun-jobs/$DUN_SESSION/N.out (output) and N.in (its stdin, with stdin:true); use tail, kill and "+
-		"`echo … > N.in`. Its end arrives as a notice. ", int(execGrace.Seconds()), int(execGraceMax.Seconds())) + execWhere(b)
+		"`echo … > N.in`. Its end arrives as a notice: do not sleep, poll or re-run the command to check. ", int(execGrace.Seconds()), int(execGraceMax.Seconds())) + execWhere(b)
 	props := td.Function.Parameters.(map[string]any)["properties"].(map[string]any)
 	props["stdin"] = map[string]any{"type": "boolean", "description": "true: the command reads its stdin from the job's N.in FIFO. Default false (/dev/null)"}
 	return td
@@ -197,6 +254,17 @@ func (h *Harness) rebuildLean() {
 // the plan file's path.
 func withLeanNames(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
+		if tc.Function.Name != leanBash && tc.Function.Name != leanRead && tc.Function.Name != leanWrite {
+			var m map[string]any
+			_ = json.Unmarshal([]byte(tc.Function.Arguments), &m)
+			if c := leanCanon(tc.Function.Name, m); c != tc.Function.Name {
+				h.leanAlias.Store(tc.ID, tc.Function.Name) // read by withToolEvents
+				tc.Function.Name = c
+			}
+		}
+		if tc.Function.Name == leanBash {
+			tc.Function.Arguments = leanBashArgs(tc.Function.Arguments)
+		}
 		if n := tc.Function.Name; n == leanRead || n == leanWrite {
 			tc.Function.Arguments = leanExpandPlan(tc.Function.Arguments, h.leanPlanPath())
 		}
@@ -375,7 +443,7 @@ func withLeanWrite(inner agent.ToolDispatcher, h *Harness, ft *filetools.Toolset
 // replaceOnce is cur with old, which must occur once, replaced by new.
 func replaceOnce(cur, old, new, path string) (string, error) {
 	if n := strings.Count(cur, old); n != 1 {
-		return "", fmt.Errorf("old appears %d times in %s; it must occur exactly once — add lines around it", n, path)
+		return "", errors.New(editMissHint(path, old, cur, n))
 	}
 	return strings.Replace(cur, old, new, 1), nil
 }
@@ -477,4 +545,53 @@ func spliceSection(lines []string, from, to int, content string) string {
 		s += "\n"
 	}
 	return s
+}
+
+// editMissHint says why old did not match exactly once in body (n
+// matches): for several, their line numbers; for none, the closest lines
+// with theirs. agentkit's editMiss is not exported; this is its short form.
+func editMissHint(path, old, body string, n int) string {
+	fl := strings.Split(body, "\n")
+	ol := strings.Split(strings.TrimRight(old, "\n"), "\n")
+	norm := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	if n > 1 {
+		var at []string
+		for off := 0; len(at) < 20; {
+			i := strings.Index(body[off:], old)
+			if i < 0 {
+				break
+			}
+			at = append(at, strconv.Itoa(1+strings.Count(body[:off+i], "\n")))
+			off += i + max(1, len(old))
+		}
+		return fmt.Sprintf("old appears %d times in %s (lines %s); it must occur exactly once — add lines around it", n, path, strings.Join(at, ", "))
+	}
+	// The window of len(ol) lines with the most lines equal modulo whitespace.
+	best, bestAt := 0, -1
+	for i := range fl {
+		m := 0
+		for j := range ol {
+			if i+j < len(fl) && norm(fl[i+j]) == norm(ol[j]) && norm(ol[j]) != "" {
+				m++
+			}
+		}
+		if m > best {
+			best, bestAt = m, i
+		}
+	}
+	if bestAt < 0 {
+		return fmt.Sprintf("old does not appear in %s. Re-read the file and copy a short anchor from it.", path)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "old does not appear in %s exactly. Closest: lines %d-%d, %d of %d lines equal (ignoring whitespace):\n",
+		path, bestAt+1, min(len(fl), bestAt+len(ol)), best, len(ol))
+	for i := bestAt; i < min(len(fl), bestAt+len(ol), bestAt+12); i++ {
+		l := fl[i]
+		if len(l) > 200 {
+			l = l[:200]
+		}
+		fmt.Fprintf(&b, "%d\t%s\n", i+1, l)
+	}
+	b.WriteString("Copy the anchor exactly as read shows it.")
+	return b.String()
 }

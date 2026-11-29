@@ -101,8 +101,8 @@ func TestLean_ToolsAndPrompt(t *testing.T) {
 	if out := fileCall(t, h, "read", map[string]any{"path": "a.txt"}); !strings.Contains(out, "hi") {
 		t.Errorf("read: %s", out)
 	}
-	if out := fileCall(t, h, "exec", map[string]any{"command": "true"}); !strings.Contains(out, `no tool "exec"`) {
-		t.Errorf("exec by its own name: %s", out)
+	if out := fileCall(t, h, "jobs", map[string]any{"command": "true"}); !strings.Contains(out, `no tool "jobs"`) {
+		t.Errorf("a dun tool by its own name: %s", out)
 	}
 }
 
