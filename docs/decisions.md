@@ -2041,7 +2041,7 @@ rescue), and agentkit's capability record on the wire. Code:
 
 ## The harbor sweep is gated on a proven env (2026-11-25)
 
-- **No sweep subtask is dispatched into an unproven env (draft).** The
+- **No sweep subtask is dispatched into an unproven env.** The
   rule a dispatcher reads, for the `examples/harbor` sweep:
   1. `run.sh preflight` (below) has PASSED on the host the sweep will run
      on, since the last change to any of its inputs (harbor build,
@@ -2078,11 +2078,11 @@ rescue), and agentkit's capability record on the wire. Code:
   human-side rule: a dispatcher reads it. The structural "no dispatch
   without proof" gate is i_1m7zc0nq22f0zrs4dkn55y and belongs there, not
   here.
-- **Provenance.** This section is a draft: its acceptance row (an F16 spec
-  "sweep env proven before dispatch") is pending RFX
-  x_1m87aaybx5hqmjwtktqy99 to the PM. When the spec lands, `run.sh
-  preflight` becomes a dev subtask judged against that row and this
-  section's wording is conformed to it.
+- **Provenance.** RFX x_1m87aaybx5hqmjwtktqy99 is approved; the F16 spec
+  row `sp_1m8h7ghz33tqv2ydrrd33z` ("sweep env proven before dispatch") is
+  in the tree. This section is the documented rule that row is judged
+  against; the `run.sh preflight` subcommand is the sibling subtask's
+  deliverable.
 
 ## File edits on tool results (USER 2026-11-24)
 
