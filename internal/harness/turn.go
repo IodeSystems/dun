@@ -56,7 +56,11 @@ func (h *Harness) History() []HistoryItem {
 		}
 		sa.mu.Unlock()
 	}
-	return attachEdits(withSpawns(historyItems(h.store.History()), spawns), h.store.edits())
+	plan := ""
+	if h.cfg.Lean {
+		plan = h.leanPlanPath()
+	}
+	return attachEdits(withSpawns(historyItems(h.store.History(), newClientNames(plan)), spawns), h.store.edits())
 }
 
 // RoundUsages is the saved cost of each model round in the conversation, in
@@ -88,7 +92,8 @@ func SessionHistory(sessionFile string) []HistoryItem {
 	if err != nil {
 		return nil
 	}
-	return attachEdits(withSpawns(historyItems(st.History()), agentSpawns(sessionFile)), st.edits())
+	plan := strings.TrimSuffix(sessionFile, ".jsonl") + ".plan/plan.md" // leanPlanDir
+	return attachEdits(withSpawns(historyItems(st.History(), newClientNames(plan)), agentSpawns(sessionFile)), st.edits())
 }
 
 // withSpawns names the child on each agent call that spawned one: the call
@@ -104,7 +109,37 @@ func withSpawns(items []HistoryItem, spawns map[string]int) []HistoryItem {
 	}
 	return items
 }
-func historyItems(entries []agent.Entry) []HistoryItem {
+
+// clientNames gives each tool_call and its tool_result the client's name
+// for the call (clientToolName): a result is named by its call's arguments.
+type clientNames struct {
+	plan   string
+	byCall map[string]string
+}
+
+func newClientNames(plan string) *clientNames {
+	return &clientNames{plan: plan, byCall: map[string]string{}}
+}
+
+func (c *clientNames) call(tool, id string, args map[string]any) string {
+	n := clientToolName(tool, args, c.plan)
+	if id != "" && n != tool {
+		c.byCall[id] = n
+	}
+	return n
+}
+
+// result is a tool_result's name: its call's, else lean's name mapped as
+// far as it can be without the arguments.
+func (c *clientNames) result(tool, id string) string {
+	if n, ok := c.byCall[id]; ok {
+		delete(c.byCall, id)
+		return n
+	}
+	return clientToolName(tool, nil, "")
+}
+
+func historyItems(entries []agent.Entry, names *clientNames) []HistoryItem {
 	sort.SliceStable(entries, func(i, j int) bool {
 		if entries[i].CreatedAt != entries[j].CreatedAt {
 			return entries[i].CreatedAt < entries[j].CreatedAt
@@ -135,14 +170,15 @@ func historyItems(entries []agent.Entry) []HistoryItem {
 		case agent.KindToolCall:
 			var args map[string]any
 			_ = json.Unmarshal([]byte(e.Content), &args)
-			out = append(out, HistoryItem{Kind: "tool_call", Tool: e.ToolName, CallID: e.ToolCallID, Args: args,
+			out = append(out, HistoryItem{Kind: "tool_call", Tool: names.call(e.ToolName, e.ToolCallID, args), CallID: e.ToolCallID, Args: args,
 				Agent: agentArgID(e.ToolName, args)})
 			if n := out[len(out)-1].Agent; n > 0 {
 				byCall[e.ToolCallID] = n
 			}
 		case agent.KindToolResult:
-			out = append(out, HistoryItem{Kind: "tool_result", Tool: e.ToolName, CallID: e.ToolCallID, Content: withMediaLabels(e.Content, e.Parts),
-				IsError: ToolFailed(e.ToolName, e.Content), Agent: byCall[e.ToolCallID]})
+			tool := names.result(e.ToolName, e.ToolCallID)
+			out = append(out, HistoryItem{Kind: "tool_result", Tool: tool, CallID: e.ToolCallID, Content: withMediaLabels(e.Content, e.Parts),
+				IsError: ToolFailed(tool, e.Content), Agent: byCall[e.ToolCallID]})
 		case agent.KindNotification:
 			// The model's own turn-end check and empty-reply repair, not
 			// news for the person; the model still reads them

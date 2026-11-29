@@ -177,3 +177,43 @@ func TestArgForms_NoGoDump(t *testing.T) {
 		t.Errorf("callTarget = %q", v)
 	}
 }
+
+// Lean's write {path, old, new}, which the engine names file_edit: its
+// diff drawn live and on a resume. Refused, its old and new are drawn from
+// the call's top-level old and new.
+func TestStepBody_LeanWriteDiff(t *testing.T) {
+	args := map[string]any{"path": "main.go", "old": "hello", "new": "hi"}
+	res := "edited main.go: +1 -1\n@@ -4,5 +4,5 @@\n func main() {\n-\tfmt.Println(\"hello\")\n+\tfmt.Println(\"hi\")\n }"
+	live := newTUIModel(&dunProc{}, "/ws")
+	live = resized(live, 100, 30)
+	live = live.feed(evMsg{"type": "tool_call", "tool": "file_edit", "call_id": "w", "args": args})
+	live = live.feed(evMsg{"type": "tool_result", "tool": "file_edit", "call_id": "w", "result": res})
+	resumed := newTUIModel(&dunProc{}, "/ws")
+	resumed = resized(resumed, 100, 30)
+	resumed = resumed.feed(evMsg{"type": "history", "items": []any{
+		map[string]any{"kind": "tool_call", "tool": "file_edit", "call_id": "w", "args": args},
+		map[string]any{"kind": "tool_result", "tool": "file_edit", "call_id": "w", "content": res},
+	}})
+	for name, m := range map[string]tuiModel{"live": live, "resumed": resumed} {
+		i := m.openRun()
+		if i < 0 {
+			i = runIdx(m)
+		}
+		if i < 0 {
+			t.Fatalf("%s: no run", name)
+		}
+		it := m.convo[i].run.items[0]
+		if h := callText(it.tool, it.args, 80); h != "edit main.go" {
+			t.Errorf("%s: head %q", name, h)
+		}
+		rows := stepRows(it.tool, it.args, it.result, it.output, it.failed, 100)
+		got := plainRows(rows)
+		if !strings.Contains(got, `+    fmt.Println("hi")`) || strings.Contains(got, "-hello") {
+			t.Errorf("%s: body:\n%s", name, got)
+		}
+	}
+	_, body := stepPage("file_edit", args, "ERROR: write: old appears 0 times in main.go", true, 100)
+	if got := plainRows(body); !strings.Contains(got, "-hello") || !strings.Contains(got, "+hi") {
+		t.Errorf("refused: body lacks the call's old and new:\n%s", got)
+	}
+}

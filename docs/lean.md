@@ -54,6 +54,11 @@ mcpshell's args) and exec's environment are as before
   too; otherwise the heading stays and content is the body. The section runs
   to the next heading of its level or above.
 
+Clients (TUI, web, ACP) are sent the names of the tools that run the calls:
+exec, file_read, and file_write or file_edit by write's form (a plan-file
+write is file_edit), live and in history; the session file keeps bash, read
+and write (`docs/session-events.md` "Tool calls").
+
 The MCP servers' tools are not in the list: a lean session runs its servers
 (all but the shell; a scripted one is connected directly) and bash reaches
 them through mcpx (`docs/mcpx-protocol.md`): `dunctl mcp`, Python

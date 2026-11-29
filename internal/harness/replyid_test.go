@@ -28,7 +28,7 @@ func TestReplyIDIsTheEntrys(t *testing.T) {
 		t.Fatalf("second reply id %q", id)
 	}
 	var ids []string
-	for _, it := range historyItems(h.store.History()) {
+	for _, it := range historyItems(h.store.History(), newClientNames("")) {
 		if it.Kind == "assistant" {
 			ids = append(ids, it.ID)
 		}

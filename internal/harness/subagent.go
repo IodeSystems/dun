@@ -135,6 +135,9 @@ type subAgent struct {
 	watchMu   sync.Mutex
 	watchers  int
 	watchFrom uint64
+	// watchNames names the forwarded entries' calls (clientNames): a
+	// result's name is its call's, sent before it.
+	watchNames *clientNames
 }
 
 // notify is every word this child says to its parent, and the ONE place the
@@ -1989,6 +1992,16 @@ func (h *Harness) agentsChanged() {
 	h.cfg.OnAgents(h.Agents())
 }
 
+// childNames names a child's calls; a lean child writes its parent's
+// plan file.
+func (h *Harness) childNames() *clientNames {
+	plan := ""
+	if h.cfg.Lean {
+		plan = h.leanPlanPath()
+	}
+	return newClientNames(plan)
+}
+
 // AgentHistory returns a child's conversation as replayable items — the same
 // neutral shape the resuming client already knows how to render, so the TUI
 // gets a child's scrollback without a second protocol.
@@ -2024,6 +2037,7 @@ func (h *Harness) AgentHistory(id int) ([]HistoryItem, bool) {
 func (s *subAgent) hook(child *Harness) {
 	s.watchMu.Lock()
 	s.watchFrom = 0
+	s.watchNames = s.parent.childNames()
 	s.watchMu.Unlock()
 	child.store.setOnEntry(func(e agent.Entry, seq uint64) {
 		s.watchMu.Lock()
@@ -2032,7 +2046,7 @@ func (s *subAgent) hook(child *Harness) {
 			return
 		}
 		cb := s.parent.cfg.OnAgentEntry
-		if items := historyItems([]agent.Entry{e}); cb != nil && len(items) > 0 {
+		if items := historyItems([]agent.Entry{e}, s.watchNames); cb != nil && len(items) > 0 {
 			cb(s.num, items)
 		}
 	})
@@ -2056,7 +2070,8 @@ func (h *Harness) AgentWatch(id int, send func([]HistoryItem)) bool {
 	if child := sa.harness(); child != nil {
 		entries, seq := child.store.contextAt()
 		sa.watchFrom = seq
-		send(historyItems(entries))
+		sa.watchNames = h.childNames()
+		send(historyItems(entries, sa.watchNames))
 	} else {
 		items, _ := h.AgentHistory(id)
 		send(items)

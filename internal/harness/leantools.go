@@ -37,6 +37,32 @@ const (
 // leanNames maps the lean names to the tools that run them.
 var leanNames = map[string]string{leanBash: "exec", leanRead: "file_read"}
 
+// clientToolName is the name clients are shown for a call (the live tool
+// events and the history's items): lean's bash, read and write as the
+// tools that ran them, so the TUI, the web client and an ACP editor draw
+// them as they draw exec, file_read, file_write and file_edit. write is
+// file_write for {path, content}; file_edit for {path, old, new}, a
+// section, a node, and any write of the plan file (plan: its path, "" for
+// none; "$DUN_PLAN" is the plan too). Any other name is unchanged: the
+// model's own names stay in the session file (docs/lean.md "Tools").
+func clientToolName(tool string, args map[string]any, plan string) string {
+	if n, ok := leanNames[tool]; ok {
+		return n
+	}
+	if tool != leanWrite {
+		return tool
+	}
+	for _, k := range []string{"old", "new", "section", "node"} {
+		if _, ok := args[k]; ok {
+			return "file_edit"
+		}
+	}
+	if p, _ := args["path"].(string); p == "$DUN_PLAN" || p == "${DUN_PLAN}" || (plan != "" && filepath.Clean(p) == filepath.Clean(plan)) {
+		return "file_edit"
+	}
+	return "file_write"
+}
+
 // leanBashDef is bash: exec's parameters, a description of its own.
 func leanBashDef(b ExecBackend) llm.ToolDef {
 	td := execToolDef(false, b)
@@ -318,8 +344,14 @@ func withLeanWrite(inner agent.ToolDispatcher, h *Harness, ft *filetools.Toolset
 			}
 		}
 		if plan {
+			// dun writes the plan, not the file tools: its edit is recorded
+			// here, as withEdits records theirs.
+			before := snapFile(abs)
 			if err := h.leanPlanWrite(whole); err != nil {
 				return llm.TextResult("ERROR: write: the plan was not changed:\n" + err.Error()), nil
+			}
+			if e, ok := diffSnap(abs, before, snapFile(abs)); ok {
+				h.noteCallEdits(tc.ID, []FileEdit{e})
 			}
 			return llm.TextResult("Wrote the plan " + a.Path + "." + h.leanReadyLine()), nil
 		}
