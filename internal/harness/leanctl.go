@@ -249,6 +249,8 @@ type planParams struct {
 	Needs    []string `json:"needs"`
 	DoneWhen string   `json:"done_when"`
 	Report   string   `json:"report"`
+	Files    []string `json:"files"`
+	Risks    string   `json:"risks"`
 	Body     string   `json:"body"`
 	Account  string   `json:"account"`
 	Reason   string   `json:"reason"`
@@ -300,6 +302,10 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 		var added *taskgraph.Node
 		err := h.leanPlanEdit(func(pl *taskgraph.Graph) error {
 			s, err := leanplan.Add(pl, p.Title, p.Effort, p.Needs, p.DoneWhen, p.Report, p.Body)
+			if err == nil {
+				leanplan.SetMeta(s, leanplan.MetaFiles, strings.Join(leanplan.List(strings.Join(p.Files, ",")), ", "))
+				leanplan.SetMeta(s, leanplan.MetaRisks, strings.Join(strings.Fields(p.Risks), " "))
+			}
 			added = s
 			return err
 		})

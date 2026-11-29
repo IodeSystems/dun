@@ -119,6 +119,10 @@ effort: low · needs: 2 · files: README.md
 done when: README.md shows a --json example
 ```
 
+`dunctl plan add` sets `files` and `risks` with `--files a.go,pkg/` and
+`--risks "<one line>"` (`--note` is the body; `--file`, `--risk`, `--desc`,
+`--summary` are accepted).
+
 ## Warnings
 
 `dunctl plan add`, a write to the plan file and `plan import` end with a

@@ -265,7 +265,7 @@ rev.
 ## Commands (through bash)
 
 ```
-dunctl plan add "<title>" --effort low|medium|high --needs 1,2 --done-when '`<command>` <check>' [--report "<what to report>"] [< body.md]
+dunctl plan add "<title>" --effort low|medium|high --needs 1,2 --done-when '`<command>` <check>' [--files a.go,pkg/] [--risks "<risk>"] [--report "<what to report>"] [< body.md|--note "<text>"]
 dunctl plan start N | close N --account "…" | block N --reason "…" | drop N --reason "…" | show [N]
 dunctl plan needs N --set 1,3|none      (replace step N's needs)
 dunctl plan import [<file>] [--replace] | result [--path <file>] | reopen N --reason "…"
