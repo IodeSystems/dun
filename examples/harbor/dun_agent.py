@@ -29,12 +29,18 @@ uploaded and dun starts with --plan on it (lean mode); a task with no file there
 fails. The plan's result file is written to /logs/agent/plan.result.json, in the
 trial's agent logs. DUN_CONDUCT, DUN_CONDUCT_MAX, DUN_CONDUCT_ISOLATION and
 DUN_SUB_CONTEXT pass through.
+
+Sub-agents (conductor mode) are separate sessions: after the run their transcripts
+are copied to /logs/agent/children/<child-id>.jsonl (see CHILDREN below), with
+children/index.json (step, child, attempt, path, tokens). The token totals reported
+are the parent's last usage event plus each child's last tally.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 from pathlib import Path
 from typing import override
@@ -53,6 +59,22 @@ HOME = "/installed-agent/dun-home"
 LOG = "/logs/agent/dun.jsonl"
 SEED_DIR = f"{REMOTE}/seed"
 PLAN_RESULT = "/logs/agent/plan.result.json"
+# A sub-agent (lean child) is its own session: its transcript is
+# $DUN_HOME/sessions/<project>/<parent-id>.sub<N>.jsonl with a sidecar
+# <parent-id>.sub<N>.agent.json beside the parent's (internal/harness/subagent.go
+# childSessionFile, agentFile). It has no event log of its own: the transcript is
+# the record, and each assistant entry carries that round's usage. After the run
+# they are copied to /logs/agent/children/<child-id>.jsonl (child-id =
+# <parent-id>.sub<N>); the index children/index.json is built host-side.
+CHILDREN = "/logs/agent/children"
+COPY_CHILDREN = (
+    f"mkdir -p {CHILDREN}; "
+    f'for f in "$DUN_HOME"/sessions/*/*.sub[0-9]*; do '
+    '[ -f "$f" ] || continue; '
+    'case "$f" in *.recap*) continue;; esac; '  # folded-history files, not the transcript
+    f'cp "$f" {CHILDREN}/ 2>/dev/null; done; '
+)
+CHILD_RE = re.compile(r"^(?P<id>.+\.sub(?P<num>\d+))\.jsonl$")
 # dun's own cut. Harbor's per-task agent timeout is the one that decides; this only
 # keeps dun from running forever if Harbor's is unset.
 TIMEOUT = os.environ.get("DUN_HARBOR_TIMEOUT", "3h")
@@ -91,6 +113,87 @@ def usage_totals(lines) -> "tuple[int, int, int] | None":
     if not seen:
         return None
     return processed + pend[0], cached + pend[1], generated + pend[2]
+
+
+def _json(path: Path):
+    try:
+        return json.loads(path.read_text(errors="replace"))
+    except (OSError, ValueError):
+        return None
+
+
+def transcript_usage(path: Path) -> "tuple[int, int, int, int]":
+    """(processed, cached, generated, rounds) of a child's transcript.
+
+    Entries carry PER-ROUND usage (agentkit Entry.Usage), so summing them is
+    right here, unlike usage events. A fold or recap removes the rounds it
+    summarized from the transcript, so this can undercount: it is the fallback
+    for a child the result file does not list.
+    """
+    p = c = g = n = 0
+    try:
+        lines = path.read_text(errors="replace").splitlines()
+    except OSError:
+        return 0, 0, 0, 0
+    for line in lines:
+        try:
+            u = json.loads(line).get("Usage")
+        except (ValueError, AttributeError):
+            continue
+        if isinstance(u, dict):
+            p += int(u.get("processed") or 0)
+            c += int(u.get("cached") or 0)
+            g += int(u.get("generated") or 0)
+            n += 1
+    return p, c, g, n
+
+
+def children_index(logs: Path) -> list:
+    """One row per copied child transcript in logs/children, by child number:
+    {child_id, child, step, attempt, path, bytes, tokens {in,cached,out},
+    rounds, source}. step and attempt come from plan.result.json's runs (none
+    without a seed plan or if the result was never written: step is null).
+    tokens are the result's run for that child (its last tally) when listed,
+    else summed from the transcript (source "transcript"). A child the result
+    lists with no transcript copied still gets a row (path null)."""
+    runs: dict[int, tuple[str, dict]] = {}
+    res = _json(logs / "plan.result.json")
+    if isinstance(res, dict):
+        for st in res.get("steps") or []:
+            for r in st.get("runs") or []:
+                if isinstance(r, dict) and "child" in r:
+                    runs[int(r["child"])] = (st.get("id"), r)  # a later run of a child replaces
+    rows: dict[int, dict] = {}
+    cdir = logs / "children"
+    for f in sorted(cdir.glob("*.jsonl")) if cdir.is_dir() else []:
+        m = CHILD_RE.match(f.name)
+        if not m:
+            continue
+        rows[int(m["num"])] = {"child_id": m["id"], "child": int(m["num"]), "path": f"children/{f.name}",
+                               "bytes": f.stat().st_size}
+    for num in runs:
+        rows.setdefault(num, {"child_id": None, "child": num, "path": None, "bytes": 0})
+    out = []
+    for num in sorted(rows):
+        row = rows[num]
+        step, run = runs.get(num, (None, None))
+        row["step"], row["attempt"] = step, (run or {}).get("attempt")
+        if run is not None:
+            t = run.get("tokens") or {}
+            row["tokens"] = {"in": int(t.get("in") or 0), "cached": int(t.get("cached") or 0), "out": int(t.get("out") or 0)}
+            row["rounds"], row["source"] = int(run.get("rounds") or 0), "result"
+        else:
+            p, c, g, n = transcript_usage(logs / row["path"])
+            row["tokens"], row["rounds"], row["source"] = {"in": p, "cached": c, "out": g}, n, "transcript"
+        out.append(row)
+    return out
+
+
+def children_totals(index: list) -> "tuple[int, int, int]":
+    """(processed, cached, generated) over every child: one tally per child
+    (never per event), so a child counts once however many runs it had."""
+    return (sum(r["tokens"]["in"] for r in index), sum(r["tokens"]["cached"] for r in index),
+            sum(r["tokens"]["out"] for r in index))
 
 
 class Dun(BaseInstalledAgent):
@@ -215,25 +318,33 @@ class Dun(BaseInstalledAgent):
             path, dun = CTL_DIR, f"{REMOTE}/dun"
         else:
             path, dun = REMOTE, "dun"
-        await self.exec_as_agent(
-            environment,
-            command=(
-                "mkdir -p /logs/agent; "
-                f"export PATH={path}:$PATH; "
-                # The container is the sandbox, and no one is there to /file add a
-                # path: open every top-level directory to dun's file tools, for
-                # writing, unindexed. Not / itself (dun refuses it), not the
-                # kernel's or harbor's own, and not the workspace (already open).
-                "p=; for d in /*/; do d=${d%/}; [ -L \"$d\" ] && continue; "
-                'case "$d" in /proc|/sys|/dev|/logs|/installed-agent|"$PWD") continue;; esac; '
-                '''p="$p${p:+,}\\"$d\\":{\\"on\\":true,\\"mode\\":\\"write\\",\\"index\\":false}"; done; '''
-                f"printf '{{\"paths\":{{%s}}}}' \"$p\" > {HOME}/paths.json; "
-                f"printf '%s\\n' {shlex.quote(event)} | "
-                f'{dun} --engine --non-interactive --workspace "$PWD" --timeout {TIMEOUT}{plan_arg} > {LOG} 2> /logs/agent/dun.stderr; '
-                "echo dun exit $? >> /logs/agent/dun.stderr"
-            ),
-            env=env,
-        )
+        try:
+            await self.exec_as_agent(
+                environment,
+                command=(
+                    "mkdir -p /logs/agent; "
+                    f"export PATH={path}:$PATH; "
+                    # The container is the sandbox, and no one is there to /file add a
+                    # path: open every top-level directory to dun's file tools, for
+                    # writing, unindexed. Not / itself (dun refuses it), not the
+                    # kernel's or harbor's own, and not the workspace (already open).
+                    "p=; for d in /*/; do d=${d%/}; [ -L \"$d\" ] && continue; "
+                    'case "$d" in /proc|/sys|/dev|/logs|/installed-agent|"$PWD") continue;; esac; '
+                    '''p="$p${p:+,}\\"$d\\":{\\"on\\":true,\\"mode\\":\\"write\\",\\"index\\":false}"; done; '''
+                    f"printf '{{\"paths\":{{%s}}}}' \"$p\" > {HOME}/paths.json; "
+                    f"printf '%s\\n' {shlex.quote(event)} | "
+                    f'{dun} --engine --non-interactive --workspace "$PWD" --timeout {TIMEOUT}{plan_arg} > {LOG} 2> /logs/agent/dun.stderr; '
+                    "echo dun exit $? >> /logs/agent/dun.stderr"
+                ),
+                env=env,
+            )
+        finally:
+            # Also when Harbor cut the run: children's transcripts are the only
+            # per-sub-agent record. A failed copy leaves the run's outcome alone.
+            try:
+                await self.exec_as_agent(environment, command=COPY_CHILDREN + "true", env={"DUN_HOME": HOME})
+            except Exception as e:
+                (self.logs_dir / "children.missing").write_text(f"{type(e).__name__}: {e}\n")
         # The result file is written into /logs/agent; a log dir that is not
         # synced back (another environment) is fetched instead.
         if seed_dir and not (self.logs_dir / "plan.result.json").is_file():
@@ -248,9 +359,17 @@ class Dun(BaseInstalledAgent):
         if not log.is_file():
             return
         totals = usage_totals(log.read_text(errors="replace").splitlines())
+        # Children are separate sessions: dun's usage events cover the parent only.
+        kids = children_index(self.logs_dir)
+        if kids:
+            try:
+                (self.logs_dir / "children").mkdir(exist_ok=True)
+                (self.logs_dir / "children" / "index.json").write_text(json.dumps(kids, indent=1) + "\n")
+            except OSError:
+                pass
         if totals is None:
             return
-        processed, cached, generated = totals
+        processed, cached, generated = (a + b for a, b in zip(totals, children_totals(kids)))
         context.n_input_tokens = processed + cached
         context.n_cache_tokens = cached
         context.n_output_tokens = generated
