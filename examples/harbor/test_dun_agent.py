@@ -46,6 +46,28 @@ class T(unittest.TestCase):
         (sess / "S1.sub2.jsonl").write_text(entry(7, 3, 2) + "\n" + entry(0, 0, 0, usage=False) + "\n")
         return self.root / "home"
 
+    def test_deadline(self):
+        task = {"agent": {"timeout_sec": 900}}
+        self.assertEqual(da.agent_timeout_sec({"timeout_multiplier": 1.0}, task), 900)
+        self.assertEqual(da.agent_timeout_sec({"timeout_multiplier": 1.0, "agent_timeout_multiplier": 2.0}, task), 1800)
+        self.assertEqual(da.agent_timeout_sec({"agent": {"override_timeout_sec": 600, "max_timeout_sec": 300},
+                                               "timeout_multiplier": 2.0}, task), 600)
+        self.assertIsNone(da.agent_timeout_sec({}, {}))
+        self.assertEqual(da.deadline_value(900, {}), "840s")
+        self.assertEqual(da.deadline_value(40, {}), "20s")
+        self.assertIsNone(da.deadline_value(None, {}))
+        self.assertIsNone(da.deadline_value(900, {"DUN_DEADLINE": "0"}))
+        self.assertEqual(da.deadline_value(900, {"DUN_DEADLINE": "30m"}), "30m")
+        # from files: trial_dir/config.json, task_dir/task.toml
+        trial = self.root / "trial"
+        (trial / "agent").mkdir(parents=True)
+        (trial / "config.json").write_text(json.dumps({"timeout_multiplier": 1.0, "agent_timeout_multiplier": 3.0}))
+        (self.root / "task" / "environment").mkdir(parents=True)
+        (self.root / "task" / "task.toml").write_text("[agent]\ntimeout_sec = 600.0\n")
+        env = types.SimpleNamespace(environment_dir=self.root / "task" / "environment")
+        self.assertEqual(da.trial_agent_timeout(trial / "agent", env), 1800)
+        self.assertIsNone(da.trial_agent_timeout(self.root / "nope" / "agent", env))
+
     def test_shell_copy(self):
         home = self.fake_home()
         out = self.root / "logs" / "children"
