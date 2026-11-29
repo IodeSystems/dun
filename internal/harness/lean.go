@@ -172,7 +172,6 @@ func (h *Harness) leanSystem() string {
 		sys += execDirRule("bash", h.cfg.Exec)
 	}
 	sys += leanSystemClip
-	sys += h.systemDeadline()
 	sys += h.leanMCPSection() // the MCP servers, as they are now (leanmcp.go)
 	if h.cfg.NonInteractive && !h.isChild() {
 		sys += systemAlone

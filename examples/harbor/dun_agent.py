@@ -30,11 +30,6 @@ fails. The plan's result file is written to /logs/agent/plan.result.json, in the
 trial's agent logs. DUN_CONDUCT, DUN_CONDUCT_MAX, DUN_CONDUCT_ISOLATION and
 DUN_SUB_CONTEXT pass through.
 
-Deadline (docs/nudges.md `deadline`): DUN_DEADLINE is the trial's agent timeout (task
-timeout, override/max and multiplier as Harbor computes it, read from the trial's
-config.json and the task's task.toml) less 60 s. DUN_DEADLINE=0 in the worker's
-environment turns it off; another value replaces the computed one.
-
 Sub-agents (conductor mode) are separate sessions: after the run their transcripts
 are copied to /logs/agent/children/<child-id>.jsonl (see CHILDREN below), with
 children/index.json (step, child, attempt, path, tokens). The token totals reported
@@ -83,53 +78,6 @@ CHILD_RE = re.compile(r"^(?P<id>.+\.sub(?P<num>\d+))\.jsonl$")
 # dun's own cut. Harbor's per-task agent timeout is the one that decides; this only
 # keeps dun from running forever if Harbor's is unset.
 TIMEOUT = os.environ.get("DUN_HARBOR_TIMEOUT", "3h")
-
-
-DEADLINE_MARGIN_SEC = 60
-
-
-def agent_timeout_sec(trial_cfg: dict, task_cfg: dict) -> "float | None":
-    """The agent timeout Harbor gives the trial, as Trial._compute_agent_timeout_sec
-    does: (override_timeout_sec or task [agent] timeout_sec), capped by max_timeout_sec,
-    times agent_timeout_multiplier (else timeout_multiplier). None when unknown."""
-    agent = trial_cfg.get("agent") or {}
-    base = agent.get("override_timeout_sec") or (task_cfg.get("agent") or {}).get("timeout_sec")
-    if not base:
-        return None
-    mult = trial_cfg.get("agent_timeout_multiplier")
-    if mult is None:
-        mult = trial_cfg.get("timeout_multiplier")
-    if mult is None:
-        mult = 1.0
-    cap = agent.get("max_timeout_sec")
-    return min(base, cap or float("inf")) * mult
-
-
-def deadline_value(timeout: "float | None", environ=os.environ) -> "str | None":
-    """DUN_DEADLINE for the trial: DUN_DEADLINE in the worker's environment wins
-    (0 is the opt-out: none is passed); else the agent timeout less a safety margin,
-    as seconds ("1740s"). None: pass none."""
-    v = environ.get("DUN_DEADLINE")
-    if v is not None and v != "":
-        return None if v.strip() == "0" else v
-    if not timeout or timeout <= 0:
-        return None
-    d = timeout - DEADLINE_MARGIN_SEC
-    if d < 30:  # a very short timeout: the margin would eat it
-        d = timeout / 2
-    return f"{int(d)}s"
-
-
-def trial_agent_timeout(logs_dir, environment) -> "float | None":
-    """Read the trial's config.json (beside logs_dir, the trial's agent dir) and the
-    task's task.toml (beside the environment dir). None when either is unreadable."""
-    import tomllib
-    try:
-        trial_cfg = json.loads((Path(logs_dir).parent / "config.json").read_text())
-        task_cfg = tomllib.loads((Path(environment.environment_dir).parent / "task.toml").read_text())
-    except Exception:
-        return None
-    return agent_timeout_sec(trial_cfg, task_cfg)
 
 
 def usage_totals(lines) -> "tuple[int, int, int] | None":
@@ -333,12 +281,6 @@ class Dun(BaseInstalledAgent):
         # so those comparisons stay reproducible until it is removed.
         if not env.get("DUN_PROFILE") and not env.get("DUN_LEAN"):
             env["DUN_PROFILE"] = "legacy"
-        # The wall time dun is told (--deadline via DUN_DEADLINE): the trial's agent
-        # timeout less 60 s. DUN_DEADLINE=0 in the worker's environment is the opt-out;
-        # another value is passed as given.
-        dl = deadline_value(trial_agent_timeout(self.logs_dir, environment))
-        if dl:
-            env["DUN_DEADLINE"] = dl
         # DUN_SHELL_COMMANDS=<file name in the bin dir> (make bin copies
         # commands.json): mcpshell's declared commands, with DUN_HOST_TOOLS.
         if os.environ.get("DUN_SHELL_COMMANDS"):

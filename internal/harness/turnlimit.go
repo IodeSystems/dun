@@ -78,7 +78,6 @@ const turnLimitTag = "[turn limit] "
 
 // noteTurnRound counts one round (noteUsage) and warns once at the 80% mark.
 func (h *Harness) noteTurnRound() {
-	h.noteDeadline()
 	limit := h.turnLimit()
 	n := int(h.turnRounds.n.Add(1))
 	st := h.nudgeAt(nudgeTurnLimit)

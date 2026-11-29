@@ -124,7 +124,6 @@ On: the default. Fixed: a notice, always on, no knobs. Limit: always in force, s
 | `turn-limit-warn` | on | [turn limit] N of this turn's rounds are used; write your result now (also a system prompt line) | the turn reaches warn_pct of the tool-call round limit, once a turn | `warn_pct` 80 percent | turnlimit.go |
 | `budget-notice` | on | [dun] this turn has used its time budget; finish or checkpoint now | a turn's --budget is spent (the cut comes after the grace either way) | - | budget.go |
 | `settle` | on | [settle] the user has been away; compare, finish, then end with a status (a turn of its own) | delay_ms after a turn that used tools, with no reply from the person (main agent, interactive) | `delay_ms` 120000 ms (`DUN_SETTLE_DELAY`) | settle.go |
-| `deadline` | on | [deadline] <X> left of <D>. advice (50%: keep to the plan; 75%: finish the current step, skip optional work; 90%: stop exploring, make the deliverable pass its checks now and stop); also a system prompt line "You have <D> of wall time" | `--deadline` / `DUN_DEADLINE` is set and the clock crosses a warn percentage; at the next round boundary; once each (a jump says the highest only) | `warn1` 50 percent, `warn2` 75 percent, `warn3` 90 percent (0: skip that one) | deadline.go |
 | `mid-turn-reply` | on | The person asked you something mid-turn; reply to them now. | the round after a mid-turn delivery wrote no text | - | midreply.go |
 | `loop-guard` | on | ERROR: this call was NOT run (byte-identical repeat); a refusal in place of the result | repeats identical calls in a row; at repeats+ask_after the person is asked | `repeats` 3 calls (`DUN_LOOP_REPEATS`), `ask_after` 2 calls | loopguard.go |
 | `cd-nudge` | on | Each exec starts in the project dir; cd'ing into it is not needed | an exec command that cd's into the dir it starts in, up to max lines a session | `max` 3 lines | execcd.go |
@@ -155,12 +154,6 @@ On: the default. Fixed: a notice, always on, no knobs. Limit: always in force, s
 
 Notes:
 
-- `deadline` is in effect only when a deadline is set: `--deadline <RFC3339|duration>`
-  or `DUN_DEADLINE` (a duration counts from session start; `0` is off). A
-  sub-agent's deadline is the parent's remaining time less 10%. The Harbor
-  adapter (examples/harbor/dun_agent.py) sets it to the trial's agent
-  timeout less 60 s. The notice is an aside under one key: an undelivered
-  one is replaced by the next.
 - `whole-read.tokens` sets when the cue is given; the whole-read refusal's
   limit (wholeVerdict) stays 5000 tokens. The cue's "over a quarter of the
   room" wording is fixed, so its room share is not a knob.
