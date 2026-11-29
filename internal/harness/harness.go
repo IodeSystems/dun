@@ -217,6 +217,12 @@ type Config struct {
 	// TurnLimit caps tool-call rounds per turn (--tool-call-turn-limit);
 	// 0 is DUN_MAX_TURNS, else 400 (turnlimit.go).
 	TurnLimit int
+	// Deadline is the wall-clock time the session must finish by
+	// (--deadline, DUN_DEADLINE; deadline.go); zero is none. DeadlineStart
+	// is when the clock began; DeadlineNow is the clock (nil: time.Now).
+	Deadline      time.Time
+	DeadlineStart time.Time
+	DeadlineNow   func() time.Time
 	// AsideEscalate is how long a silent job's or child's heartbeat waits
 	// for a turn to carry it before it wakes the agent (--aside-escalate-ms;
 	// 0 is DUN_ASIDE_ESCALATE_MS, else 5s; negative is off; asidettl.go).
@@ -511,6 +517,7 @@ type Harness struct {
 	agentID    int          // this harness's id within its parent; 0 for a root
 	self       *subAgent    // this harness's own record IN its parent; nil for a root
 	turnRounds turnRounds   // this turn's tool-call rounds, for the turn limit
+	deadline   deadlineState // the wall-time deadline's warnings said (deadline.go)
 	nudge      planNudge    // this turn's plan nudge (plannudge.go)
 	idle       idleState    // changes since this turn's last check (idlecheck.go)
 	mid        midReply     // the reply a mid-turn message is owed (midreply.go)

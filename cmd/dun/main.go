@@ -245,6 +245,7 @@ func main() {
 	// (enginelink.go, docs/engine-adoption.md).
 	listen := flag.String("listen", "", "with --engine, set by dund: talk over <dir>/<pid>.sock instead of stdin/stdout")
 	asideEscalateMS := flag.Int("aside-escalate-ms", 0, "how long a heartbeat about a silent background job or child waits for a turn to carry it before it wakes the agent (0 is off: heartbeats stay asides; unset: DUN_ASIDE_ESCALATE_MS, else 5000; at most 3 wakes per job or child)")
+	deadlineFlag := flag.String("deadline", "", "wall time the session must finish by: an RFC3339 time, or a duration counted from start (unset: DUN_DEADLINE; 0 is off); the model is told it and warned at 50/75/90%")
 	turnLimit := flag.Int("tool-call-turn-limit", 0, "the most tool-call rounds one turn may make (0: DUN_MAX_TURNS, else 400); the model is told it, and warned at 80%")
 	settleDelay := flag.Duration("settle-delay", 0, "interactive: how long after a turn that used tools, with no reply and no sign of the person at the TUI, the agent is woken to report what is done, left, or needs them (0 is off; unset: DUN_SETTLE_DELAY, else 2m)")
 	planNudgeRounds := flag.Int("plan-nudge-rounds", 0, "after this many rounds in a turn with no open plan node, the main agent is made to write the plan, once per turn (0 is off; unset: DUN_PLAN_NUDGE_ROUNDS, else 25)")
@@ -769,6 +770,16 @@ func main() {
 	// said now, as facets.main's is.
 	tiers, sideTiers := startTiers(fc, absWS, *noDir, os.Stderr)
 	engineTiers = tiers
+	deadlineStart := time.Now()
+	deadlineSpec := *deadlineFlag
+	if deadlineSpec == "" {
+		deadlineSpec = os.Getenv("DUN_DEADLINE")
+	}
+	deadline, err := harness.ParseDeadline(deadlineSpec, deadlineStart)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "dun: --deadline: %v\n", err)
+		os.Exit(2)
+	}
 	cfg := harness.Config{
 		// The context window set for this model is filed under it, and an
 		// OpenAI-compatible model list is asked with it (dun/window.go).
@@ -808,6 +819,8 @@ func main() {
 		NonInteractive:    *nonInteractive && *prog,
 		Worker:            *workerFlag && *prog,
 		TurnLimit:         *turnLimit,
+		Deadline:          deadline,
+		DeadlineStart:     deadlineStart,
 		AsideEscalate:     time.Duration(intFlagOff("aside-escalate-ms", *asideEscalateMS)) * time.Millisecond,
 		SettleDelay:       settleDelayFlag(*settleDelay),
 		PlanNudgeRounds:   intFlagOff("plan-nudge-rounds", *planNudgeRounds),
