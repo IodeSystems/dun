@@ -270,10 +270,13 @@ class Dun(BaseInstalledAgent):
         # the task dir's AGENTS.md/CLAUDE.md out of the prompt. DUN_PLAN_ADVANCE=0
         # turns lean's plan auto-advance off (the model starts every step).
         # DUN_PLAN_HANDOFF=0 drops the hand-off sentence from its notice.
+        # DUN_RETRY_BUDGET / DUN_TURN_RETRY_BUDGET: how long a request and a turn
+        # keep retrying transient errors such as a gateway 429 (default 5m each).
         for var in ("DUN_PLAN_NUDGE_ROUNDS", "DUN_PLAN_NUDGE_FAILS", "DUN_PLAN_STALL_ROUNDS",
                     "DUN_CONTEXT_TOKENS", "DUN_MAX_OUTPUT_TOKENS", "DUN_HOST_TOOLS",
                     "DUN_LEAN", "DUN_PROFILE", "DUN_WORKSPACE_RULES", "DUN_PLAN_ADVANCE", "DUN_PLAN_HANDOFF",
-                    "DUN_CONDUCT", "DUN_CONDUCT_MAX", "DUN_CONDUCT_ISOLATION", "DUN_SUB_CONTEXT"):
+                    "DUN_CONDUCT", "DUN_CONDUCT_MAX", "DUN_CONDUCT_ISOLATION", "DUN_SUB_CONTEXT",
+                    "DUN_RETRY_BUDGET", "DUN_TURN_RETRY_BUDGET"):
             if os.environ.get(var):
                 env[var] = os.environ[var]
         # The default profile is lean mode now. An arm that names neither
