@@ -272,6 +272,11 @@ func newRig(t *testing.T) *rig {
 }
 
 // newRigCaps is a rig whose editor advertises caps at initialize.
+// If a -race flake ever names acp-go-sdk's registerPrompt vs
+// NewAgentSideConnection, it is the SDK publishing conn after its receive
+// goroutines start — docs/notes/acp-sdk-v0.20.0-registerprompt-race.md has the
+// verdict and the upstream report; the rig's immediate Initialize below only
+// makes the window likely, it does not cause it.
 func newRigCaps(t *testing.T, caps sdk.ClientCapabilities) *rig {
 	t.Helper()
 	r := &rig{t: t, d: newFakeDund(t), ed: &fakeEditor{}, cwd: t.TempDir()}
