@@ -50,7 +50,10 @@ step+notes context modes.>
   U+00B7, space) joins several on one line. Keys are case-insensitive.
 - The body runs to the next step heading. A fenced block in a body may hold
   `## ` lines.
-- An HTML comment before the first step is ignored.
+- An HTML comment before the first step is ignored. In a session's plan
+  file dun keeps one, `<!-- rev N: … -->`: the plan's revision; a whole
+  text with an older one is refused where it would undo a step changed
+  since (docs/lean.md "Revisions"). A plan written outside dun has none.
 
 ## Fields
 
@@ -69,7 +72,10 @@ step+notes context modes.>
 | `reason` | for `[!]`, `[-]` | why |
 
 `owner` and `result` are dun's (who works it; the report's path): leave them
-out.
+out. In a session's plan file a text that leaves out a dun value (result, a
+done step's account, a child's owner line, a join's "Note from step N" in a
+body) keeps it, and one that changes the result or a done step's account
+is refused (docs/lean.md "Dun's fields").
 
 ## Validation
 
@@ -129,7 +135,8 @@ The join, in order: **merge** (nothing in a shared tree), **conformance**
 (done when's command exits 0; the files changed are within `files`; each
 path in `provides` exists), **deviations** (recorded; each dependent open
 step's body gets a note, so its sub-agent reads it; a sub-agent working a
-dependent is told), then the main session's close or reopen.
+dependent is told, as it is of any change of its step: docs/lean.md "A
+changed step"), then the main session's close or reopen.
 
 Settings:
 

@@ -180,10 +180,48 @@ picks up) is refused whole, and the file put back from the store, when it:
   those are dun's (conductor, join, `dunctl agent`);
 - is a sub-agent's and changes anything but the details (the text under the
   fields) of its own step: another step, the goal, the preamble, the set or
-  order of steps, or its own step's fields. A sub-agent reads the whole file.
+  order of steps, or its own step's fields. A sub-agent reads the whole file;
+- changes one of dun's fields (below): a `result:` line, or the account of
+  a done step.
+
+### Dun's fields
+
+Some values in the file are dun's: `result:` (the path of a sub-agent's
+report, set when it is saved), the `account:` of a done step (`dunctl plan
+close`), `owner: child N` (the conductor, `dunctl agent`), and the notes a
+join puts in a dependent step's body (a paragraph starting "Note from step
+N"). ClosedAt and ClosedBy are not in the file and are kept from the store.
+A text that leaves one of them out keeps it (`leanplan.Keep`, before the
+text is validated, so a done step whose account line was dropped is not a
+problem), and the file is then written from the plan so it shows them. A
+text that changes the result or a done step's account is refused (owner:
+"Refused edits" above). A note is append-only, not refused: the text may
+add to the body, and a note it removed or reworded is put back word for
+word at the end of the body.
 
 The file is read under the session's lock when it is checked, so a check
 cannot save an older text over a newer store.
+
+### Revisions
+
+Each step has a rev in the store (`Node.Meta["rev"]`, not in the file): the
+plan's rev at which its section last changed, by any writer (write, bash,
+`dunctl plan`, a join's note, a report's result line). The plan's rev is the
+largest step rev; the file shows it in one comment line after the header,
+`<!-- rev 7: … -->` (one line for the plan, not one per step: less noise in
+a file the model reads whole). dun sets that line on every save, so a text
+it keeps always names the rev it is.
+
+A whole text (write with content alone, or a bash edit) whose rev line is
+older than the plan's is checked against each step changed since: one the
+text does not hold as it is now (it would undo or contradict the change) is
+refused, with a short diff per step (`-` the text's line, `+` the plan's)
+and the plan's rev. A text that holds every such step as it is now is kept.
+write with `old`/`new` or `section` (and a `node` that is a step) is put
+into the file as it is under the session's lock, so it goes on while its
+own step did not change. A text with no rev line (a seed plan, or a model
+that dropped the line) is not checked so; the goal and the preamble have no
+rev.
 
 
 ## Commands (through bash)
@@ -382,6 +420,26 @@ and the parent gets `step N: child K done after …: <the first 6 lines, at most
 close it. The parent checks and closes the step; dun never closes a step
 from a report. `dunctl ask` from the child is `step N: child K asks: …` at the
 parent, and the child ends its turn; `dunctl agent tell N` is the answer.
+
+### A changed step
+
+The brief is the step as it was when the child started. When the step
+changes while a running child works it (`[>]`, `owner: child K`, before and
+after the change), dun tells that child through `tell`, the path `dunctl
+agent tell` takes: `[plan] Step N, which you work, changed in the plan while
+you work it (- before, + now):` and the lines of its section that changed
+(title, done when, needs, files, the body, at most 20), and a line for each
+need that was done and is not now (reopened). Any writer's change counts
+(write, bash, `dunctl plan`, a join's deviation note on a dependent), but the
+child's own edit of its details and the `result:` line dun sets as the run
+ends. An idle child (it has reported) is not told: the main session reads
+the report against the step as it is. The tells are queued at the save
+(`leanQueueTells`, under the session's lock) and sent after it
+(`leanSendTells`).
+
+`/plan tell <step> <text>` (the person) reaches the child that works a lean
+step (`owner: child K`), as it does an `agent:N` node's owner; with no child
+it goes to the main session.
 
 ## Auto-advance
 

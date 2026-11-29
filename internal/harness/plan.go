@@ -447,7 +447,7 @@ func (h *Harness) planTellKeyed(cs []taskgraph.Change, who, note, key string) {
 		for _, o := range c.Tell {
 			if o == "" {
 				main = true
-			} else if k, ok := planAgentNum(o); ok && !slices.Contains(kids[k], c.ID) {
+			} else if k, _, ok := planChildNum(o); ok && !slices.Contains(kids[k], c.ID) {
 				kids[k] = append(kids[k], c.ID)
 			}
 		}
@@ -461,8 +461,12 @@ func (h *Harness) planTellKeyed(cs []taskgraph.Change, who, note, key string) {
 	for k, ids := range kids {
 		if sa := h.agentByID(k); sa != nil {
 			if child := sa.harness(); child != nil {
+				show := "plan_show has them"
+				if child.cfg.Lean {
+					show = "$DUN_PLAN has them"
+				}
 				child.Notify(fmt.Sprintf("[control/plan] %s changed plan node(s) %s, which you own. "+
-					"plan_show has them as they are now; carry on to match.", who, strings.Join(ids, ", ")))
+					"%s as they are now; carry on to match.", who, strings.Join(ids, ", "), show))
 			}
 		}
 	}
@@ -912,7 +916,17 @@ func (h *Harness) planTellOwner(id, text string) (string, error) {
 	}
 	msg := fmt.Sprintf("[control/plan] The user, about plan node %s (%q): %s\n"+
 		"Change the plan to match with the plan tools (this node, or the nodes under it), then carry on.", id, n.Title, text)
-	k, isAgent := planAgentNum(n.Owner)
+	if h.cfg.Lean {
+		msg = fmt.Sprintf("[control/plan] The user, about plan step %s (%q): %s\n"+
+			"Change the plan to match (write $DUN_PLAN, or dunctl plan), then carry on.", id, n.Title, text)
+	}
+	k, lean, isAgent := planChildNum(n.Owner)
+	cmsg := msg // the child's
+	if lean {
+		cmsg = fmt.Sprintf("[control/plan] The user, about step %s (%q), which you work: %s\n"+
+			"Work to it. Your step's details in $DUN_PLAN are yours to change; for anything else, say so in your report "+
+			"or ask with dunctl ask \"<question>\".", id, n.Title, text)
+	}
 	var sa *subAgent
 	var child *Harness
 	if isAgent {
@@ -928,11 +942,11 @@ func (h *Harness) planTellOwner(id, text string) (string, error) {
 		return fmt.Sprintf("told the main agent about node %s", id), nil
 	}
 	if state, _, _, _ := sa.snapshot(); state == agentRunning {
-		child.Say(msg)
+		child.Say(cmsg)
 		h.Aside(fmt.Sprintf("The user told agent #%d about plan node %s: %q.", k, id, oneLine(text, 300)))
 		return fmt.Sprintf("told agent #%d about node %s (it is working; it reads this in its turn)", k, id), nil
 	}
-	out := h.AgentTell(k, msg)
+	out := h.AgentTell(k, cmsg)
 	if !strings.HasPrefix(out, "Told agent") {
 		return "", fmt.Errorf("%s", out)
 	}
@@ -977,6 +991,16 @@ func (h *Harness) planModeSuffix(p *planState) string {
 
 // planOwner is a child as a node's owner: "agent:N".
 func planOwner(num int) string { return "agent:" + strconv.Itoa(num) }
+
+// planChildNum is the child an owner names: "agent:N", or a lean step's
+// "child N" (lean true).
+func planChildNum(owner string) (num int, lean, ok bool) {
+	if k, ok := leanOwnerNum(owner); ok {
+		return k, true, true
+	}
+	k, ok := planAgentNum(owner)
+	return k, false, ok
+}
 
 // planAgentNum is the child an owner names ("agent:N").
 func planAgentNum(owner string) (int, bool) {

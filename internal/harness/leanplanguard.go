@@ -15,6 +15,14 @@ type leanWho struct {
 	step  string
 }
 
+// own is the step whose child w is ("" the root).
+func (w leanWho) own() string {
+	if w.child {
+		return w.step
+	}
+	return ""
+}
+
 // leanWriter is who h's file edits are: a child's are its own step's only.
 func (h *Harness) leanWriter() leanWho {
 	if h.parent != nil {
@@ -35,6 +43,8 @@ func (h *Harness) leanWriter() leanWho {
 //     the edit again without it.
 //   - Status and owner of a [>] step that a child owns are dun's (the
 //     conductor, the join, dunctl agent), for every writer.
+//   - Dun's fields (result, a done step's account) are not a file edit's to
+//     change; left out they are kept (leanplan.Keep).
 //   - A child changes the details of its own step and nothing else.
 func leanFileGuard(stored, next *taskgraph.Graph, pre, storedPre string, w leanWho) error {
 	if stored == nil || next == nil {
@@ -55,6 +65,20 @@ func leanFileGuard(stored, next *taskgraph.Graph, pre, storedPre string, w leanW
 		}
 		if strings.HasPrefix(n.Owner, "child ") && n.Owner != fromOwner {
 			msgs = append(msgs, fmt.Sprintf("step %s: the owner line %q is dun's to set (dunctl agent run --step %s)", n.ID, n.Owner, n.ID))
+			continue
+		}
+		// Dun's fields: a text that leaves them out keeps them (leanplan.Keep);
+		// one that changes them is refused.
+		if s != nil && n.Result != s.Result {
+			msgs = append(msgs, fmt.Sprintf("step %s: the result line is dun's (the path of the sub-agent's report): leave it as it is", n.ID))
+			continue
+		} else if s == nil && n.Result != "" {
+			msgs = append(msgs, fmt.Sprintf("step %s: the result line is dun's (the path of the sub-agent's report): leave it out", n.ID))
+			continue
+		}
+		if s != nil && from == taskgraph.Done && n.Status == taskgraph.Done && n.Account != s.Account {
+			msgs = append(msgs, fmt.Sprintf("step %s: the account of a done step is dunctl plan close's: leave it as it is "+
+				"(dunctl plan reopen %s --reason \"…\" sends the step back)", n.ID, n.ID))
 			continue
 		}
 		if n.Status == from {

@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -94,10 +95,23 @@ func writePlanFile(path, text string) error {
 // leanSave replaces the stored plan with g (already checked) and, when text
 // is "", writes the file from it first; else the file is text as written.
 // Caller holds the root's lean.mu.
-func (r *Harness) leanSave(g *taskgraph.Graph, text string) error {
+// Each step g changes gets the plan's next rev (leanplan.Stamp), and a text's
+// rev line is set to the plan's rev (the file is written again for it). The
+// child working a changed step hears it (leanQueueTells).
+func (r *Harness) leanSave(g *taskgraph.Graph, text string) error { return r.leanSaveAs(g, text, "") }
+
+// leanSaveAs is leanSave for a change made by the child working step skip
+// ("" none): that child is not told of its own change.
+func (r *Harness) leanSaveAs(g *taskgraph.Graph, text, skip string) error {
+	stored := r.leanStored()
+	leanplan.Stamp(stored, g)
 	wrote := text == ""
 	if wrote {
 		text = leanplan.MarkdownWith(g, r.lean.preamble)
+	} else if t := leanplan.SetRev(text, leanplan.Rev(g)); t != text {
+		text, wrote = t, true
+	}
+	if wrote {
 		if err := writePlanFile(r.leanPlanPath(), text); err != nil {
 			return err
 		}
@@ -113,6 +127,7 @@ func (r *Harness) leanSave(g *taskgraph.Graph, text string) error {
 		return err
 	}
 	r.lean.lastText = text
+	r.leanQueueTells(stored, g, skip)
 	return nil
 }
 
@@ -139,6 +154,7 @@ func (h *Harness) leanPlanNow() *taskgraph.Graph { return h.leanStored() }
 // and saves it; on an error nothing changes.
 func (h *Harness) leanPlanEdit(f func(*taskgraph.Graph) error) error {
 	r := h.leanRoot()
+	defer r.leanSendTells() // after the unlock
 	r.lean.mu.Lock()
 	defer r.lean.mu.Unlock()
 	// A change in the file not yet checked (a bash edit) is checked first:
@@ -166,33 +182,68 @@ func (h *Harness) leanPlanEdit(f func(*taskgraph.Graph) error) error {
 
 // leanPlanWrite is a whole new text for the plan file (the write tool): the
 // problems, or nil once it is kept (the file as written).
-func (h *Harness) leanPlanWrite(text string) error {
-	err := h.leanPlanWriteOnce(text, h.leanWriter())
+func (h *Harness) leanPlanWrite(text string) error { return h.leanPlanWriteWith(text, nil) }
+
+// leanPlanWriteEdit is a write of one part of the plan file (write's old/new
+// and section): build makes the whole text from the file as it is, under the
+// root's lean.mu, so a change made since the model read the file (a step
+// rev'd since) is kept.
+func (h *Harness) leanPlanWriteEdit(build func(cur string) (string, error)) error {
+	return h.leanPlanWriteWith("", build)
+}
+
+func (h *Harness) leanPlanWriteWith(text string, build func(string) (string, error)) error {
+	err := h.leanPlanWriteOnce(text, build, h.leanWriter())
 	if err == nil {
 		h.leanRoot().leanSettle()
 	}
 	return err
 }
 
-func (h *Harness) leanPlanWriteOnce(text string, w leanWho) error {
+func (h *Harness) leanPlanWriteOnce(text string, build func(string) (string, error), w leanWho) error {
 	r := h.leanRoot()
+	defer r.leanSendTells() // after the unlock
 	r.lean.mu.Lock()
 	defer r.lean.mu.Unlock()
-	// text was made from the file as it was: a change in it not yet checked
-	// (another writer's bash) is checked first, and the write is made again
-	// on what is there now, so it does not carry that change as w's.
-	if _, changed := r.leanPlanCheckLocked(nil); changed {
+	// A whole text was made from the file as it was: a change in it not yet
+	// checked (another writer's bash) is checked first, and the write is made
+	// again on what is there now, so it does not carry that change as w's. A
+	// part is put into the file as it is after that check.
+	if _, changed := r.leanPlanCheckLocked(nil); changed && build == nil {
 		return fmt.Errorf("the plan file was changed meanwhile, outside write (a command's edit: checked now); read it again and make the write again")
 	}
-	g, pre, err := r.leanFileCheck(r.leanStored(), text, w)
+	if build != nil {
+		cur, err := os.ReadFile(r.leanPlanPath())
+		if err != nil {
+			return err
+		}
+		if text, err = build(string(cur)); err != nil {
+			return err
+		}
+	}
+	stored := r.leanStored()
+	g, pre, err := r.leanFileCheck(stored, text, w)
 	if err != nil {
 		return err
 	}
-	if err := writePlanFile(r.leanPlanPath(), text); err != nil {
-		return err
+	save := leanKeptText(stored, text)
+	if save != "" {
+		if err := writePlanFile(r.leanPlanPath(), save); err != nil {
+			return err
+		}
 	}
 	r.leanSetPreamble(pre)
-	return r.leanSave(g, text)
+	return r.leanSaveAs(g, save, w.own())
+}
+
+// leanKeptText is the text to save for a kept file edit: text as written,
+// or "" (written from the plan) when dun's fields were put back into it
+// (leanplan.Keep), so the file shows them.
+func leanKeptText(stored *taskgraph.Graph, text string) string {
+	if leanplan.Kept(stored, text) {
+		return ""
+	}
+	return text
 }
 
 // leanFileCheck is leanplan.CheckPreamble, after leanFileGuard (what a file
@@ -204,7 +255,11 @@ func (r *Harness) leanFileCheck(stored *taskgraph.Graph, text string, w leanWho)
 	if g0 == nil {
 		return g, pre, err
 	}
-	if gerr := leanFileGuard(stored, leanplan.Merge(stored, g0), pre0, r.lean.preamble, w); gerr != nil {
+	merged := leanplan.Merge(stored, g0)
+	if stale := leanplan.Stale(stored, merged, text); stale != "" { // before the rest: they may be its effects
+		return nil, "", errors.New(stale)
+	}
+	if gerr := leanFileGuard(stored, merged, pre0, r.lean.preamble, w); gerr != nil {
 		if err != nil { // the guard's words first (they name the command), then the shape's
 			return nil, "", fmt.Errorf("%v\n%v", gerr, err)
 		}
@@ -244,6 +299,7 @@ func (h *Harness) leanPlanCheckChild() string {
 // or a child's bash call): the notice, with one put aside for by by another
 // check, and whether a change was kept.
 func (r *Harness) leanPlanCheckOnce(by *Harness) (string, bool) {
+	defer r.leanSendTells() // after the unlock
 	r.lean.mu.Lock()
 	defer r.lean.mu.Unlock()
 	note, changed := r.leanPlanCheckLocked(by)
@@ -281,7 +337,7 @@ func (r *Harness) leanPlanCheckLocked(by *Harness) (string, bool) {
 			g, pre, cerr := r.leanFileCheck(stored, string(b), w.leanWriter())
 			if cerr == nil {
 				r.leanSetPreamble(pre)
-				if cerr = r.leanSave(g, string(b)); cerr == nil {
+				if cerr = r.leanSaveAs(g, leanKeptText(stored, string(b)), w.leanWriter().own()); cerr == nil {
 					return "", true
 				}
 			}

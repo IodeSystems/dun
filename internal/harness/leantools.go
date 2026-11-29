@@ -326,17 +326,27 @@ func withLeanWrite(inner agent.ToolDispatcher, h *Harness, ft *filetools.Toolset
 			return inner(ctx, tc)
 		case mode == "whole":
 			whole = *a.Content
+		case plan:
+			// A part: put into the file as it is when dun keeps it.
+			build := func(cur string) (string, error) {
+				if mode == "edit" {
+					return replaceOnce(cur, *a.Old, *a.New, a.Path)
+				}
+				return replaceSection(cur, *a.Section, *a.Content)
+			}
+			if err := h.leanPlanWriteEdit(build); err != nil {
+				return llm.TextResult("ERROR: write: the plan was not changed:\n" + err.Error()), nil
+			}
+			return llm.TextResult("Wrote the plan " + a.Path + "." + h.leanReadyLine()), nil
 		default:
 			cur, rerr := os.ReadFile(abs)
 			if rerr != nil {
 				return llm.TextResult("ERROR: write: " + rerr.Error()), nil
 			}
 			if mode == "edit" {
-				n := strings.Count(string(cur), *a.Old)
-				if n != 1 {
-					return llm.TextResult(fmt.Sprintf("ERROR: write: old appears %d times in %s; it must occur exactly once — add lines around it", n, a.Path)), nil
+				if whole, err = replaceOnce(string(cur), *a.Old, *a.New, a.Path); err != nil {
+					return llm.TextResult("ERROR: write: " + err.Error()), nil
 				}
-				whole = strings.Replace(string(cur), *a.Old, *a.New, 1)
 			} else {
 				whole, err = replaceSection(string(cur), *a.Section, *a.Content)
 				if err != nil {
@@ -360,6 +370,14 @@ func withLeanWrite(inner agent.ToolDispatcher, h *Harness, ft *filetools.Toolset
 		tc.Function.Name, tc.Function.Arguments = ft.Name(filetools.Write), string(args)
 		return inner(ctx, tc)
 	}
+}
+
+// replaceOnce is cur with old, which must occur once, replaced by new.
+func replaceOnce(cur, old, new, path string) (string, error) {
+	if n := strings.Count(cur, old); n != 1 {
+		return "", fmt.Errorf("old appears %d times in %s; it must occur exactly once — add lines around it", n, path)
+	}
+	return strings.Replace(cur, old, new, 1), nil
 }
 
 // mode is which of write's forms the call is.
