@@ -258,7 +258,9 @@ func withLeanNames(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher 
 			var m map[string]any
 			_ = json.Unmarshal([]byte(tc.Function.Arguments), &m)
 			if c := leanCanon(tc.Function.Name, m); c != tc.Function.Name {
-				h.leanAlias.Store(tc.ID, tc.Function.Name) // read by withToolEvents
+				if h.cfg.OnToolStart != nil || h.cfg.OnToolEnd != nil {
+					h.leanAlias.Store(tc.ID, tc.Function.Name) // read (and deleted) by withToolEvents
+				}
 				tc.Function.Name = c
 			}
 		}
