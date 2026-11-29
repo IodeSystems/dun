@@ -1,7 +1,7 @@
 # Cues dun injects into a conversation
 
 Inventory for the nudge registry (one table of every cue, one `nudges`
-config section, `dun nudges`). Verified against base main@f7566269d,
+config section, `dun nudges`). Verified against base main@05003f710,
 2026-11-29. Cues are advice the model hears on a signal; notices are facts
 appended to events. "Off" semantics are each file's own (usually 0 or
 negative, per the file's doc).
@@ -31,7 +31,7 @@ surface.
 | 13 | mid-turn reply | Person typed mid-turn and the following round wrote no text, only tool calls; once per delivered message | none | state set only by a delivery | midreply.go `midTurnNudge`, aside key "mid-turn-reply" |
 | 14 | loop guard | Same tool + byte-identical args N consecutive (catches cross-round loops llm/repetition.go misses) | `defaultLoopRepeats` (3 · calls · DUN_LOOP_REPEATS · env only) | 0 disables | loopguard.go (refuses the call; after 2 more, escalates to the person) |
 | 15 | cd nudge | exec whose command cds into the dir it already starts in | none (line on every redundant cd) | always on | execcd.go `withCdNudge`/`cdNudge` |
-| 16 | memory trigger | After a turn: user clause-initial "remember/keep in mind/don't forget/from now on/going forward", or reply claims a save with no memory call; a turn that called memory fires nothing | OFF by default: DUN_MEMORY_TRIGGERS (=1 enables · bool · env only, cmd/dun/main.go); patterns const in internal/memory/trigger.go, `triggerMax` (1200 chars · const) | env-gated off | memtrigger.go + internal/memory/trigger.go |
+| 16 | memory trigger | After a turn: user clause-initial "remember/keep in mind/don't forget/from now on/going forward", or reply claims a save with no memory call; a turn that called memory fires nothing | OFF by default: DUN_MEMORY_TRIGGERS (=1 enables · bool · env only, cmd/dun/main.go); patterns `userRememberRx`/`assistantClaimRx` in internal/memory/trigger.go; `triggerMax` (1200 chars · const, memtrigger.go:19) caps the user message fed to the fork; `memoryMaxChars` (1200 chars · const, internal/memory/memory.go:75) caps a memory NOTE's text | env-gated off | memtrigger.go + internal/memory/trigger.go |
 
 ## Notices (facts, fixed — no knobs; marked in the registry as fixed)
 
