@@ -473,3 +473,17 @@ func TestParse_Ask(t *testing.T) {
 		t.Errorf("usage %s", u)
 	}
 }
+
+// plan add takes --files, --risks and --note (aliases: --risk, --file).
+func TestParse_PlanAddContract(t *testing.T) {
+	_, p, _, _, err := Parse([]string{"plan", "add", "--title", "t", "--note", "ctx", "--risks", "slow", "--files", "a.go,pkg/", "--done-when", "`go test`"})
+	if err != nil || p["body"] != "ctx" || p["risks"] != "slow" || p["title"] != "t" {
+		t.Fatalf("%v %v", p, err)
+	}
+	if f, _ := p["files"].([]string); len(f) != 2 || f[0] != "a.go" {
+		t.Errorf("files: %#v", p["files"])
+	}
+	if _, p, _, _, err = Parse([]string{"plan", "add", "t", "--risk", "r", "--file", "x.go", "--done-when", "ok"}); err != nil || p["risks"] != "r" {
+		t.Errorf("aliases: %v %v", p, err)
+	}
+}

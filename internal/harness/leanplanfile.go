@@ -279,6 +279,9 @@ func (h *Harness) leanPlanCheck() string {
 	note, kept := r.leanPlanCheckOnce(r)
 	if kept {
 		r.leanSettle()
+		if note == "" { // a bash edit that was kept: its warnings
+			note = strings.TrimSpace(r.leanLint())
+		}
 	}
 	return note
 }

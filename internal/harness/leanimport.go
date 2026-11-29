@@ -78,6 +78,7 @@ func (h *Harness) leanImport(text, path string, replace, quiet bool) (string, er
 		r.lean.importPath = path
 		r.lean.stats, r.lean.finished, r.lean.endWritten = nil, false, false
 		r.lean.steps = nil
+		r.lean.linted = nil
 	}
 	r.lean.mu.Unlock()
 	if err != nil {
@@ -97,7 +98,7 @@ func (h *Harness) leanImport(text, path string, replace, quiet bool) (string, er
 		r.AsideWith("[plan] "+out, AsideOpts{Key: "plan-import", Tag: "plan"})
 	}
 	r.leanSettle()
-	return out + r.leanReadyLine(), nil
+	return out + r.leanReadyLine() + r.leanLint(), nil
 }
 
 // leanResultPath is where the result file goes: DUN_PLAN_RESULT, else beside

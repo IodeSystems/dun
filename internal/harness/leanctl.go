@@ -88,6 +88,9 @@ type leanState struct {
 	// endWritten: the session's end wrote the result file.
 	importPath string
 	endWritten bool
+	// linted: the plan-check warnings already said (leanlint.go), so a
+	// step that did not change is not warned about again.
+	linted map[string]bool
 	// linkMu orders the writes into this harness's mcpx lib dir (leanmcp.go).
 	linkMu sync.Mutex
 	// The prompt's MCP section, made once (leanMCPSection), and the lines
@@ -246,6 +249,8 @@ type planParams struct {
 	Needs    []string `json:"needs"`
 	DoneWhen string   `json:"done_when"`
 	Report   string   `json:"report"`
+	Files    []string `json:"files"`
+	Risks    string   `json:"risks"`
 	Body     string   `json:"body"`
 	Account  string   `json:"account"`
 	Reason   string   `json:"reason"`
@@ -297,6 +302,10 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 		var added *taskgraph.Node
 		err := h.leanPlanEdit(func(pl *taskgraph.Graph) error {
 			s, err := leanplan.Add(pl, p.Title, p.Effort, p.Needs, p.DoneWhen, p.Report, p.Body)
+			if err == nil {
+				leanplan.SetMeta(s, leanplan.MetaFiles, strings.Join(leanplan.List(strings.Join(p.Files, ",")), ", "))
+				leanplan.SetMeta(s, leanplan.MetaRisks, strings.Join(strings.Fields(p.Risks), " "))
+			}
 			added = s
 			return err
 		})
@@ -304,7 +313,7 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 			return "", err
 		}
 		h.leanSettle() // the first ready step is the parent's (leanadvance.go)
-		return fmt.Sprintf("Added step %s [ ] %s.", added.ID, added.Title), nil
+		return fmt.Sprintf("Added step %s [ ] %s.", added.ID, added.Title) + h.leanLint(), nil
 	}))
 	status := func(to taskgraph.Status, why func(planParams) string, done string) ctl.Handler {
 		return plan(func(h *Harness, p planParams) (string, error) {

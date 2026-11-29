@@ -119,6 +119,25 @@ effort: low · needs: 2 · files: README.md
 done when: README.md shows a --json example
 ```
 
+`dunctl plan add` sets `files` and `risks` with `--files a.go,pkg/` and
+`--risks "<one line>"` (`--note` is the body; `--file`, `--risk`, `--desc`,
+`--summary` are accepted).
+
+## Warnings
+
+`dunctl plan add`, a write to the plan file and `plan import` end with a
+"Plan check" list of warnings, one line per problem, for each open step. Never
+a refusal. Each line is said once: a step whose done when did not change is
+not warned about again.
+
+- no `done when`;
+- prose only, no backticked command, so dun runs nothing (a command-like string
+  such as `go test ./parser passes` is named, to put in backticks);
+- vague words (works, correct, equivalent) with no command;
+- an existence-only check (`test -f`, `ls`, `[ -e`);
+- a marker check (`grep PASS file`);
+- a self-attested check (`cat`/`grep` of a file the step writes itself).
+
 ## Conductor mode
 
 `--conduct` or `DUN_CONDUCT=1` (docs/lean.md "Conductor"): dun gives every
