@@ -16,7 +16,9 @@ import (
 
 // toolKinds maps dun's tool names to ACP's kinds. A name not here is
 // "other"; an MCP server's tool ("<server>__<tool>") is looked up by its own
-// name.
+// name. bash, read and write are lean's names, which the engine sends as
+// exec, file_read and file_write/file_edit (harness clientToolName); an
+// older engine sent them as they are.
 var toolKinds = map[string]sdk.ToolKind{
 	"file_read": sdk.ToolKindRead, "node_read": sdk.ToolKindRead, "file_list": sdk.ToolKindRead,
 	"file_edit": sdk.ToolKindEdit, "file_write": sdk.ToolKindEdit, "node_edit": sdk.ToolKindEdit, "node_refactor": sdk.ToolKindEdit,
@@ -28,23 +30,72 @@ var toolKinds = map[string]sdk.ToolKind{
 	"recap": sdk.ToolKindThink, "asks": sdk.ToolKindThink, "plan_add": sdk.ToolKindThink, "plan_update": sdk.ToolKindThink,
 	"plan_close": sdk.ToolKindThink, "plan_show": sdk.ToolKindThink,
 	"fetch": sdk.ToolKindFetch, "web_fetch": sdk.ToolKindFetch,
+	"bash": sdk.ToolKindExecute, "read": sdk.ToolKindRead, "write": sdk.ToolKindEdit,
 }
 
-func toolKind(name string) sdk.ToolKind {
+// toolKind is a call's kind: its tool's, and for a shell command that runs
+// dunctl, the dunctl command's (dunctlKind).
+func toolKind(name string, args map[string]any) sdk.ToolKind {
+	if name == "exec" || name == "bash" {
+		if k, ok := dunctlKind(argCommand(args)); ok {
+			return k
+		}
+	}
+	return nameKind(name)
+}
+
+func nameKind(name string) sdk.ToolKind {
 	if i := strings.LastIndex(name, "__"); i >= 0 {
 		name = name[i+2:]
 	}
 	if k, ok := toolKinds[name]; ok {
 		return k
 	}
+	if strings.HasSuffix(name, "_search") {
+		return sdk.ToolKindSearch
+	}
 	return sdk.ToolKindOther
+}
+
+func argCommand(args map[string]any) string {
+	s, _ := args["command"].(string)
+	return s
+}
+
+// dunctlKind is the kind of a command line that is a dunctl command (docs/
+// lean.md "Commands"): plan, recap and agent are dun's bookkeeping
+// (think); bash works on jobs (execute); mcp <server> <tool> is its tool's
+// kind. ok=false: not dunctl, or a dunctl command not named here.
+func dunctlKind(cmd string) (sdk.ToolKind, bool) {
+	f := strings.Fields(cmd)
+	if len(f) < 2 || filepath.Base(f[0]) != "dunctl" {
+		return "", false
+	}
+	switch f[1] {
+	case "plan", "recap", "agent":
+		return sdk.ToolKindThink, true
+	case "bash":
+		return sdk.ToolKindExecute, true
+	case "mcp":
+		if len(f) < 4 || strings.HasPrefix(f[3], "-") {
+			return sdk.ToolKindOther, true
+		}
+		return nameKind(f[3]), true
+	}
+	return "", false
 }
 
 // titleArgs are the arguments a title shows, the first one present.
 var titleArgs = []string{"command", "path", "file", "node", "query", "pattern", "to", "question", "code"}
 
+// titleNames are the names a title gives tools: exec runs bash.
+var titleNames = map[string]string{"exec": "bash"}
+
 // toolTitle is the tool's name and its main argument, on one line.
 func toolTitle(tool string, args map[string]any, cwd string) string {
+	if n, ok := titleNames[tool]; ok {
+		tool = n
+	}
 	for _, k := range titleArgs {
 		s, _ := args[k].(string)
 		s = strings.TrimSpace(s)
@@ -100,7 +151,7 @@ func toolLocations(args map[string]any, cwd string) []sdk.ToolCallLocation {
 // startCall is a tool_call update for a call that began.
 func startCall(c *proto.ToolCall, cwd string) sdk.SessionUpdate {
 	opts := []sdk.ToolCallStartOpt{
-		sdk.WithStartKind(toolKind(c.Tool)),
+		sdk.WithStartKind(toolKind(c.Tool, c.Args)),
 		sdk.WithStartName(c.Tool),
 		sdk.WithStartStatus(sdk.ToolCallStatusInProgress),
 	}

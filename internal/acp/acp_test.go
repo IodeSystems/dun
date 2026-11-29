@@ -273,10 +273,135 @@ func TestToolKind(t *testing.T) {
 		"file_move": sdk.ToolKindMove, "file_grep": sdk.ToolKindSearch, "exec": sdk.ToolKindExecute,
 		"plan_add": sdk.ToolKindThink, "chrome__fetch": sdk.ToolKindFetch, "agent": sdk.ToolKindOther,
 	} {
-		if got := toolKind(name); got != want {
+		if got := toolKind(name, nil); got != want {
 			t.Errorf("%s: %s, want %s", name, got, want)
 		}
 	}
+}
+
+// Lean's names (an older engine sent them as they are) and the dunctl
+// commands a shell call runs.
+func TestToolKindLean(t *testing.T) {
+	for _, c := range []struct {
+		tool, cmd string
+		want      sdk.ToolKind
+	}{
+		{"bash", "go test ./...", sdk.ToolKindExecute},
+		{"read", "", sdk.ToolKindRead},
+		{"write", "", sdk.ToolKindEdit},
+		{"exec", "dunctl plan add x", sdk.ToolKindThink},
+		{"exec", "dunctl recap --summary s", sdk.ToolKindThink},
+		{"bash", "dunctl agent run --step 2", sdk.ToolKindThink},
+		{"exec", "dunctl bash kill 3", sdk.ToolKindExecute},
+		{"exec", "dunctl mcp code node_edit --node a.go#F", sdk.ToolKindEdit},
+		{"exec", "dunctl mcp docs docs_search --query q", sdk.ToolKindSearch},
+		{"exec", "dunctl mcp web brave_search --q x", sdk.ToolKindSearch},
+		{"exec", "dunctl mcp fs write_thing", sdk.ToolKindOther},
+		{"exec", "dunctl mcp fs --help", sdk.ToolKindOther},
+		{"exec", "/tmp/x/dunctl plan show", sdk.ToolKindThink},
+		{"exec", "echo dunctl plan", sdk.ToolKindExecute},
+	} {
+		if got := toolKind(c.tool, map[string]any{"command": c.cmd}); got != c.want {
+			t.Errorf("%s %q: %s, want %s", c.tool, c.cmd, got, c.want)
+		}
+	}
+	if got := toolTitle("exec", map[string]any{"command": "go test ./...\nmore"}, ""); got != "bash: go test ./..." {
+		t.Errorf("exec title %q", got)
+	}
+}
+
+// A default-profile session as the engine sends it: bash as exec (title
+// "bash: …", execute; dunctl plan as think), read as file_read, write as
+// file_edit with its diff, live and on session/load; a replay whose
+// results have no edits recorded gets its diffs from the calls' arguments,
+// lean's write and an old file_edit alike.
+func TestLeanCallsLiveAndLoad(t *testing.T) {
+	r := newRig(t)
+	sid := r.newSession()
+	<-r.d.creates
+	r.ed.take()
+	file := filepath.Join(r.cwd, "a.go")
+	ch := r.prompt(sid, "go")
+	r.d.next()
+	r.d.emit(&proto.UserEcho{ID: "m1", Content: "go"}, &proto.Turn{Kind: "user"},
+		&proto.ToolCall{CallID: "b", Tool: "exec", Args: map[string]any{"command": "go test ./..."}},
+		&proto.ToolResult{CallID: "b", Tool: "exec", Result: "ok"},
+		&proto.ToolCall{CallID: "p", Tool: "exec", Args: map[string]any{"command": "dunctl plan show"}},
+		&proto.ToolResult{CallID: "p", Tool: "exec", Result: "plan"},
+		&proto.ToolCall{CallID: "r", Tool: "file_read", Args: map[string]any{"path": "a.go"}},
+		&proto.ToolResult{CallID: "r", Tool: "file_read", Result: "a.go: 1 line"},
+		&proto.ToolCall{CallID: "w", Tool: "file_edit", Args: map[string]any{"path": "a.go", "old": "a", "new": "b"}},
+		&proto.ToolResult{CallID: "w", Tool: "file_edit", Result: "edited a.go: +1 -1", Edits: []proto.FileEdit{{Path: file, OldText: "a\n", NewText: "b\n"}}},
+		&proto.Done{})
+	if res := waitPrompt(t, ch); res.err != nil {
+		t.Fatal(res.err)
+	}
+	live := callsSeen(r.ed.take())
+	want := map[string]string{"b": "execute|bash: go test ./...", "p": "think|bash: dunctl plan show", "r": "read|file_read: a.go", "w": "edit|file_edit: a.go"}
+	for id, w := range want {
+		if live.calls[id] != w {
+			t.Errorf("live %s: %q, want %q", id, live.calls[id], w)
+		}
+	}
+	if d := live.diffs["w"]; len(d) != 1 || d[0].Path != file || d[0].NewText != "b\n" {
+		t.Errorf("live diff %+v", d)
+	}
+
+	r.d.items = []proto.HistoryItem{
+		{Kind: "tool_call", Tool: "file_edit", CallID: "w", Args: map[string]any{"path": "a.go", "old": "a", "new": "b"}},
+		{Kind: "tool_result", Tool: "file_edit", CallID: "w", Content: "edited a.go: +1 -1"},
+		{Kind: "tool_call", Tool: "file_write", CallID: "n", Args: map[string]any{"path": "n.go", "content": "package n\n"}},
+		{Kind: "tool_result", Tool: "file_write", CallID: "n", Content: "wrote n.go"},
+		{Kind: "tool_call", Tool: "file_edit", CallID: "s", Args: map[string]any{"path": "r.md", "section": "x", "content": "y"}},
+		{Kind: "tool_result", Tool: "file_edit", CallID: "s", Content: "wrote r.md"},
+		{Kind: "tool_call", Tool: "file_edit", CallID: "old", Args: map[string]any{"path": file, "edits": []any{map[string]any{"old": "x", "new": "y"}}}},
+		{Kind: "tool_result", Tool: "file_edit", CallID: "old", Content: "edited"},
+		{Kind: "tool_call", Tool: "bash", CallID: "ob", Args: map[string]any{"command": "dunctl agent ls"}},
+		{Kind: "tool_result", Tool: "bash", CallID: "ob", Content: "none"},
+	}
+	if _, err := r.cc.LoadSession(context.Background(), sdk.LoadSessionRequest{SessionId: "s1", Cwd: r.cwd, McpServers: []sdk.McpServer{}}); err != nil {
+		t.Fatal(err)
+	}
+	load := callsSeen(r.ed.take())
+	if d := load.diffs["w"]; len(d) != 1 || d[0].Path != file || d[0].NewText != "b" || d[0].OldText == nil || *d[0].OldText != "a" {
+		t.Errorf("load write diff %+v", d)
+	}
+	if d := load.diffs["n"]; len(d) != 1 || d[0].NewText != "package n\n" || d[0].OldText != nil {
+		t.Errorf("load whole write %+v", d)
+	}
+	if d := load.diffs["s"]; len(d) != 0 {
+		t.Errorf("a section's content is not the file: %+v", d)
+	}
+	if d := load.diffs["old"]; len(d) != 1 || d[0].NewText != "y" {
+		t.Errorf("legacy file_edit replay %+v", d)
+	}
+	if load.calls["w"] != "edit|file_edit: a.go" || load.calls["ob"] != "think|bash: dunctl agent ls" {
+		t.Errorf("load calls %+v", load.calls)
+	}
+}
+
+type seenCalls struct {
+	calls map[string]string // id: kind|title
+	diffs map[string][]*sdk.ToolCallContentDiff
+}
+
+func callsSeen(us []sdk.SessionUpdate) seenCalls {
+	s := seenCalls{calls: map[string]string{}, diffs: map[string][]*sdk.ToolCallContentDiff{}}
+	for _, u := range us {
+		switch {
+		case u.ToolCall != nil:
+			s.calls[string(u.ToolCall.ToolCallId)] = string(u.ToolCall.Kind) + "|" + u.ToolCall.Title
+		case u.ToolCallUpdate != nil:
+			c, _ := u.ToolCallUpdate.Content.Value()
+			for _, x := range c {
+				if x.Diff != nil {
+					id := string(u.ToolCallUpdate.ToolCallId)
+					s.diffs[id] = append(s.diffs[id], x.Diff)
+				}
+			}
+		}
+	}
+	return s
 }
 
 func TestPromptText(t *testing.T) {
