@@ -81,6 +81,8 @@ BENCHES = [
             "pi 1.4.0 keeps MCP schemas out by default (codemode), like dun's scripted mode.",
             "dun's poly-lsp cannot be scripted (its file guard needs it direct), so it stays direct in both dun MCP rows.",
             "Not measured: Codex, Gemini CLI, aider.",
+            "The dun rows are v0.1.8 (mcpshell, file_edit and plan tools). Since v0.13.0 the default profile has three tools "
+            "(bash, read, write), so these dun numbers are not the current ones; they have not been re-measured.",
         ],
     },
     {
@@ -104,6 +106,7 @@ BENCHES = [
         "notes": [
             "A short task: no agent reached ten requests, so how a long session grows is not measured here.",
             "\"Cached\" is what the server's prompt cache served; it depends on the server reporting it.",
+            "The dun rows are v0.1.8, not the v0.13.0 default profile; they have not been re-measured.",
         ],
     },
 ]
