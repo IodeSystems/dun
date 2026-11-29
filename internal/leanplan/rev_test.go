@@ -78,3 +78,23 @@ func TestLineDiff(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+func TestKeepDunFields(t *testing.T) {
+	note := NotePrefix + "1 (child 1): differs:\n- x"
+	stored, _ := Parse(Header + "# Plan: g\n\n## 1 [x] a\ndone when: x\naccount: did\n\n## 2 [>] b\nowner: child 3\ndone when: y\nresult: /r.md\n\nbody\n\n" + note + "\n")
+	text := Header + "# Plan: g\n\n## 1 [x] a\ndone when: x\n\n## 2 [>] b\ndone when: y\n\nbody, more\n"
+	g, err := Check(stored, text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := g.Get("1"); n.Account != "did" {
+		t.Errorf("account %q", n.Account)
+	}
+	n := g.Get("2")
+	if n.Owner != "child 3" || n.Result != "/r.md" || !strings.Contains(n.Details, note) || !strings.HasPrefix(n.Details, "body, more") {
+		t.Errorf("step 2: %+v", n)
+	}
+	if !Kept(stored, text) || Kept(stored, Markdown(stored)) {
+		t.Error("Kept")
+	}
+}

@@ -72,7 +72,10 @@ step+notes context modes.>
 | `reason` | for `[!]`, `[-]` | why |
 
 `owner` and `result` are dun's (who works it; the report's path): leave them
-out.
+out. In a session's plan file a text that leaves out a dun value (result, a
+done step's account, a child's owner line, a join's "Note from step N" in a
+body) keeps it, and one that changes the result or a done step's account
+is refused (docs/lean.md "Dun's fields").
 
 ## Validation
 

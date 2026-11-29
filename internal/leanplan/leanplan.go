@@ -286,6 +286,13 @@ func Check(stored *taskgraph.Graph, text string) (*taskgraph.Graph, error) {
 // CheckPreamble is Check, and the text's preamble.
 func CheckPreamble(stored *taskgraph.Graph, text string) (*taskgraph.Graph, string, error) {
 	g, pre, probs := ParsePreamble(text)
+	if stored != nil && Keep(stored, g) {
+		// A done step's account put back: the parse's "needs an account" is moot.
+		probs = slices.DeleteFunc(probs, func(p taskgraph.Problem) bool {
+			n := g.Get(p.ID)
+			return n != nil && n.Account != "" && strings.Contains(p.Msg, "needs an account")
+		})
+	}
 	if stored != nil {
 		seen := map[string]bool{}
 		for _, p := range probs {
@@ -306,15 +313,64 @@ func CheckPreamble(stored *taskgraph.Graph, text string) (*taskgraph.Graph, stri
 	return Merge(stored, g), pre, nil
 }
 
+// NotePrefix starts a note dun puts in a step's body (a join's deviations,
+// "Note from step 2 (child 1): …"): one paragraph, kept by Keep.
+const NotePrefix = "Note from step "
+
+// Keep puts back into next, by id, the dun-owned values a text left out
+// (docs/lean.md "Dun's fields"): the result (the report's path), the
+// account of a step done in both, the owner line of a step a child owns
+// ("child N"), and each dun note in the body (a paragraph starting
+// NotePrefix) that the body no longer holds word for word, appended. A
+// value the text changes is left as written: the file guard refuses it (a
+// note is never refused: the text may add to the body, and a note it
+// removed or reworded comes back). Whether it put anything back.
+func Keep(stored, next *taskgraph.Graph) bool {
+	if stored == nil || next == nil {
+		return false
+	}
+	kept := false
+	for _, n := range next.Nodes {
+		s := stored.Get(n.ID)
+		if s == nil {
+			continue
+		}
+		if n.Result == "" && s.Result != "" {
+			n.Result, kept = s.Result, true
+		}
+		if n.Account == "" && s.Account != "" && s.Status == taskgraph.Done && n.Status == taskgraph.Done {
+			n.Account, kept = s.Account, true
+		}
+		if n.Owner == "" && strings.HasPrefix(s.Owner, "child ") {
+			n.Owner, kept = s.Owner, true
+		}
+		for _, p := range strings.Split(s.Details, "\n\n") {
+			if p = strings.TrimSpace(p); strings.HasPrefix(p, NotePrefix) && !strings.Contains(n.Details, p) {
+				n.Details, kept = strings.TrimSpace(n.Details+"\n\n"+p), true
+			}
+		}
+	}
+	return kept
+}
+
+// Kept: Keep puts something of stored's back into text's plan (the text as
+// written would not show the plan as kept).
+func Kept(stored *taskgraph.Graph, text string) bool {
+	g, _, _ := ParsePreamble(text)
+	return Keep(stored, g)
+}
+
 // Merge is next with what the text does not hold kept from stored, by id:
 // ClosedAt, ClosedBy and Meta (but the dun fields, which the text holds;
-// owner is a field line since agentkit v0.44.1). A step the text closes gets a ClosedAt; one it reopens loses it.
-// Seq stays at least stored's, so an id is never reused.
+// owner is a field line since agentkit v0.44.1), and the dun-owned values
+// the text left out (Keep). A step the text closes gets a ClosedAt; one it
+// reopens loses it. Seq stays at least stored's, so an id is never reused.
 func Merge(stored, next *taskgraph.Graph) *taskgraph.Graph {
 	out := next.Clone()
 	if stored == nil {
 		return &out
 	}
+	Keep(stored, &out)
 	out.Seq = max(out.Seq, stored.Seq)
 	for _, n := range out.Nodes {
 		kept := map[string]string{}

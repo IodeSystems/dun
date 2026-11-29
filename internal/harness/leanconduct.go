@@ -1018,7 +1018,7 @@ func joinDeviations(jc *joinCtx) {
 	if len(jc.devs) == 0 {
 		return
 	}
-	note := fmt.Sprintf("Note from step %s (child %d): its work differs from its contract:\n- %s",
+	note := fmt.Sprintf(leanplan.NotePrefix+"%s (child %d): its work differs from its contract:\n- %s",
 		jc.step, jc.run.Child, strings.Join(jc.devs, "\n- "))
 	var tell []string
 	_ = jc.r.leanPlanEdit(func(p *taskgraph.Graph) error {

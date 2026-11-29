@@ -212,15 +212,29 @@ func (h *Harness) leanPlanWriteOnce(text string, build func(string) (string, err
 			return err
 		}
 	}
-	g, pre, err := r.leanFileCheck(r.leanStored(), text, w)
+	stored := r.leanStored()
+	g, pre, err := r.leanFileCheck(stored, text, w)
 	if err != nil {
 		return err
 	}
-	if err := writePlanFile(r.leanPlanPath(), text); err != nil {
-		return err
+	save := leanKeptText(stored, text)
+	if save != "" {
+		if err := writePlanFile(r.leanPlanPath(), save); err != nil {
+			return err
+		}
 	}
 	r.leanSetPreamble(pre)
-	return r.leanSave(g, text)
+	return r.leanSave(g, save)
+}
+
+// leanKeptText is the text to save for a kept file edit: text as written,
+// or "" (written from the plan) when dun's fields were put back into it
+// (leanplan.Keep), so the file shows them.
+func leanKeptText(stored *taskgraph.Graph, text string) string {
+	if leanplan.Kept(stored, text) {
+		return ""
+	}
+	return text
 }
 
 // leanFileCheck is leanplan.CheckPreamble, after leanFileGuard (what a file
@@ -313,7 +327,7 @@ func (r *Harness) leanPlanCheckLocked(by *Harness) (string, bool) {
 			g, pre, cerr := r.leanFileCheck(stored, string(b), w.leanWriter())
 			if cerr == nil {
 				r.leanSetPreamble(pre)
-				if cerr = r.leanSave(g, string(b)); cerr == nil {
+				if cerr = r.leanSave(g, leanKeptText(stored, string(b))); cerr == nil {
 					return "", true
 				}
 			}

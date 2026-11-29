@@ -175,7 +175,24 @@ picks up) is refused whole, and the file put back from the store, when it:
   those are dun's (conductor, join, `dunctl agent`);
 - is a sub-agent's and changes anything but the details (the text under the
   fields) of its own step: another step, the goal, the preamble, the set or
-  order of steps, or its own step's fields. A sub-agent reads the whole file.
+  order of steps, or its own step's fields. A sub-agent reads the whole file;
+- changes one of dun's fields (below): a `result:` line, or the account of
+  a done step.
+
+### Dun's fields
+
+Some values in the file are dun's: `result:` (the path of a sub-agent's
+report, set when it is saved), the `account:` of a done step (`dunctl plan
+close`), `owner: child N` (the conductor, `dunctl agent`), and the notes a
+join puts in a dependent step's body (a paragraph starting "Note from step
+N"). ClosedAt and ClosedBy are not in the file and are kept from the store.
+A text that leaves one of them out keeps it (`leanplan.Keep`, before the
+text is validated, so a done step whose account line was dropped is not a
+problem), and the file is then written from the plan so it shows them. A
+text that changes the result or a done step's account is refused (owner:
+"Refused edits" above). A note is append-only, not refused: the text may
+add to the body, and a note it removed or reworded is put back word for
+word at the end of the body.
 
 The file is read under the session's lock when it is checked, so a check
 cannot save an older text over a newer store.
