@@ -410,3 +410,35 @@ test('a reconnect (snapshot, twice) repeats no note: replayed state adds no rows
     expect(v.busy).toBe(true);
   }
 });
+
+test("a lean session's dunctl ask: the bash call's ask opens the panel; answered closes it", () => {
+  const cmd = 'dunctl ask "Which db?" --option Postgres --option SQLite --recommend SQLite';
+  const v = run([
+    { type: 'tool_call', tool: 'exec', call_id: 'c1', args: { command: cmd } },
+    {
+      type: 'ask',
+      ask_id: 'a1',
+      call_id: 'c1',
+      question: 'Which db?',
+      options: ['Postgres', 'SQLite'],
+      recommended: 'SQLite',
+      recommended_all: ['SQLite'],
+    },
+  ]);
+  expect(v.ask).toMatchObject({
+    askId: 'a1',
+    question: 'Which db?',
+    options: ['Postgres', 'SQLite'],
+    recommended: 'SQLite',
+  });
+  expect(v.items.map((i) => i.kind)).toEqual(['tools', 'question']);
+  const w = run(
+    [
+      { type: 'answered', ask_id: 'a1', value: 'SQLite' },
+      { type: 'tool_result', tool: 'exec', call_id: 'c1', result: 'SQLite\n' },
+    ],
+    v,
+  );
+  expect(w.ask).toBeNull();
+  expect(w.items.map((i) => i.kind)).toEqual(['tools', 'question', 'user']);
+});

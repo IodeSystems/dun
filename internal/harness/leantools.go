@@ -131,7 +131,8 @@ func (h *Harness) rebuildLean() {
 		startJob := func(command, stdinPath string) *bgJob { return h.startJobStdin(cfg.Exec, command, stdinPath) }
 		dispatch = withExec(dispatch, cfg.Exec, report, startJob, h.spillExec, h.userWaiting, h.workEnded)
 		dispatch = h.cdNudged(dispatch, execStartDir(cfg.Exec))
-		dispatch = withLeanRecap(dispatch, h) // dunctl recap, applied as its bash call returns (leanrecap.go)
+		dispatch = withLeanRecap(dispatch, h)       // dunctl recap, applied as its bash call returns (leanrecap.go)
+		dispatch = withLeanAsk(dispatch, h, report) // a bash call that is only dunctl ask (leanask.go)
 	}
 	ft := h.fileTools()
 	if ft != nil {

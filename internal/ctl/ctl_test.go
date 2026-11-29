@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -447,5 +448,28 @@ func TestHalfCloseIsNotDisconnect(t *testing.T) {
 	var rep Reply
 	if json.Unmarshal(line, &rep) != nil || rep.Error != nil || !strings.Contains(string(rep.Result), "done") {
 		t.Errorf("reply after a half-close: %s", line)
+	}
+}
+
+// dunctl ask: --option and --recommend repeat, each value whole (commas
+// kept); --timeout is the client's wait.
+func TestParse_Ask(t *testing.T) {
+	v, p, _, _, err := Parse([]string{"ask", "Which?", "--option", "Yes, for this project", "--option", "No", "--recommend", "No", "--multi", "--timeout", "5m"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Method != "ask" || p["question"] != "Which?" || p["multi"] != true ||
+		!slices.Equal(p["options"].([]string), []string{"Yes, for this project", "No"}) || !slices.Equal(p["recommended"].([]string), []string{"No"}) {
+		t.Errorf("params %#v", p)
+	}
+	none := func(string) string { return "" }
+	if w := v.WaitFor(p, none); w != 5*time.Minute+waitMargin {
+		t.Errorf("wait %s", w)
+	}
+	if w := v.WaitFor(map[string]any{}, none); w != AskWait {
+		t.Errorf("wait with no --timeout %s", w)
+	}
+	if u := v.Usage(); !strings.Contains(u, `[--option "<choice>"]…`) || !strings.Contains(u, "[--multi]") {
+		t.Errorf("usage %s", u)
 	}
 }

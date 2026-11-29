@@ -111,12 +111,31 @@ func withCallInfo(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
 
 // replayable reports whether a call of tool name that was waiting on the
 // person's answer may be dispatched again after a restart.
-func (h *Harness) replayable(name string) bool {
+func (h *Harness) replayable(name, args string) bool {
 	if name == "ask_user" {
 		return true
 	}
+	if name == "exec" && h.cfg.Lean {
+		_, ok := leanAskCall(args) // only `dunctl ask …` (leanask.go)
+		return ok
+	}
 	ft := h.fileTools()
 	return ft != nil && ft.Handles(name)
+}
+
+// modelToolName is the name the model called a tool by: a lean call's
+// (bash, read) where dun runs it as exec or file_read (withLeanNames). The
+// replay dispatches it by that name, as the model's call did.
+func (h *Harness) modelToolName(name string) string {
+	if !h.cfg.Lean {
+		return name
+	}
+	for model, dun := range leanNames {
+		if dun == name {
+			return model
+		}
+	}
+	return name
 }
 
 // pendingWrapAsk keeps each question a replayable call asks in the
@@ -128,11 +147,11 @@ func (h *Harness) pendingWrapAsk() {
 	}
 	h.cfg.Ask = func(ctx context.Context, q string, opts []string, multi, noCustom bool, rec []string) (string, error) {
 		tc := CallFrom(ctx)
-		if tc == nil || !h.replayable(tc.Function.Name) {
+		if tc == nil || !h.replayable(tc.Function.Name, tc.Function.Arguments) {
 			return ask(ctx, q, opts, multi, noCustom, rec)
 		}
 		o, _ := h.turnOriginNow()
-		p := PendingAsk{CallID: tc.ID, Tool: tc.Function.Name, Args: tc.Function.Arguments, Question: q,
+		p := PendingAsk{CallID: tc.ID, Tool: h.modelToolName(tc.Function.Name), Args: tc.Function.Arguments, Question: q,
 			Options: opts, Multi: multi, NoCustom: noCustom, Recommended: rec, Origin: int(o), At: time.Now()}
 		// The same call asking the same question again (a replay): the same id.
 		if old := h.pendingRead(); old != nil && old.CallID == tc.ID && old.Question == q {

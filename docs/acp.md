@@ -289,8 +289,11 @@ a prompt sent but not yet echoed when the cancel comes is answered
 
 ## Questions
 
-dun's `ask` (an `ask_user` call, or a file tool's question about a path
-outside the workspace, `harness/fileaccess.go`):
+dun's `ask` (an `ask_user` call, a lean session's `dunctl ask` bash call,
+or a file tool's question about a path outside the workspace,
+`harness/fileaccess.go`). A `dunctl ask` question is on its bash call
+(`call_id`), so the request or form names that tool call; its
+`--recommend` is the form's default, `--multi` the multiple-choice form:
 
 - **Options, one answer**: `session/request_permission`, one option per
   answer (id = its index), on the tool call that asked. Kinds are read from

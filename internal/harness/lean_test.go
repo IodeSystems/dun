@@ -211,8 +211,8 @@ func TestLean_SocketSecurity(t *testing.T) {
 	if _, msg := ctlCall(t, h, ctl.NewToken(), "plan.show", nil); !strings.Contains(msg, "not allowed") {
 		t.Errorf("wrong token: %q", msg)
 	}
-	if _, msg := ctlCall(t, h, h.lean.token, "ask", map[string]any{"question": "q"}); !strings.Contains(msg, "no parent") {
-		t.Errorf("ask from the root: %q", msg)
+	if _, msg := ctlCall(t, h, h.lean.token, "ask", map[string]any{"question": "q"}); !strings.Contains(msg, "non-interactive") {
+		t.Errorf("ask from a non-interactive root: %q", msg)
 	}
 	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "child work", "effort": "low", "done_when": "it says ok", "report": "the word it said"})
 	out, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"})

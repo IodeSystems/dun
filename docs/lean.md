@@ -196,7 +196,7 @@ dunctl plan import [<file>] [--replace] | result [--path <file>] | reopen N --re
 dunctl agent run --step N | tell N "<msg>" | stop N | ls
 dunctl bash ls | kill N [--signal TERM] | monitor N [--every 60s] [--every-bytes N] [--mute on|off]
 dunctl skill ls | show <name>   (the skills the session can use: ~/.claude/skills, ~/.dun/skills, MCP, project; /skill off hides one)
-dunctl ask "<question>"          (a child to its parent)
+dunctl ask "<question>" --option A --option B [--recommend A] [--multi] [--timeout 5m]   (root: the user; a child: its parent)
 dunctl recap [--summary "…"] [--from "<phrase>"] [--keep a,b] [--drop c] [< summary.md]
 ```
 
@@ -220,6 +220,47 @@ Lean has no skill tool. `dunctl skill ls` prints `name: description` per skill t
 not user-only; `dunctl skill show <name>` prints the skill's text and the paths of its other files.
 Same sources, `/skill` switches and loader as the skill tool (`skills.go`). The system prompt
 names the two commands in one line.
+
+### Asking the user
+
+`dunctl ask` (`internal/harness/leanask.go`) is ask_user's question from
+bash: the root's goes to `Config.Ask`, the same `proto.Ask` (TUI ask panel,
+web AskPanel, MCP `dun_answer`, ACP `session/request_permission` or an
+elicitation form, text otherwise). The bash call waits and prints the
+answer: the picked option, one line per pick with `--multi` (the clients
+join picks with ", "; dun splits them back by the options, longest first,
+and what matches no option is one line of the user's own words), or the
+user's own text. The checks are ask_user's (USER 2026-10-21): at least two
+`--option`s and the `--recommend`ed one (with `--multi`, any number of
+them), each as written; a failed check is exit 1 and the user sees nothing.
+`--option` and `--recommend` repeat, each value whole (commas kept).
+`--timeout <dur>` ends the wait: exit 1, "no answer in <dur>", and an
+`answered` event (by `timeout`, value "(no answer: the question timed
+out)") closes the question in every client. With no `--timeout` the client
+waits a week (`ctl.AskWait`). A non-interactive session has no one to ask:
+exit 1, decide yourself. A round dun added (`autoRound`) refuses it, as it
+refused ask_user.
+
+Two paths, one behaviour while dun runs:
+
+- A bash command that is only `dunctl ask …` (no pipe, list, redirect,
+  expansion, glob or second line: `leanAskWords`) is answered in the
+  engine (`withLeanAsk`), no subprocess: bash's timeout and job hand-off do
+  not apply, and the call is replayable (`replay.go`). A stop of the engine
+  while it waits (dund's restart or upgrade, a model switch, `/exit`)
+  suspends it; the next engine asks the same question again (same ask id
+  and call id) and the answer is that bash call's result. dund treats it as
+  any held question (`QuestionPending`): it does not hold the upgrade. An
+  interrupt cancels it (the call's result says the user interrupted it).
+- Any other form (`dunctl ask … && x`, inside a script) runs the binary,
+  which calls the socket's `ask`: the same question, but not replayable.
+  A stop while it waits ends it: dunctl exits 1 with "the ask was lost …
+  ask again". bash's timeout applies (a long wait becomes a background job).
+
+The prompt says to run it as the whole bash command. A sub-agent's
+`dunctl ask` is a question to its parent (`step N: child K asks: …`, with
+the options and the recommendation when given), as ask_parent was: the
+child ends its turn and `dunctl agent tell N` is the answer.
 
 ### Recap
 
@@ -499,7 +540,8 @@ at the cap after 312 s).
 An interactive root has the same research, plan, execute order plus one rule:
 ask the user only before actions with external effects or when no option is
 clearly better; otherwise start. When it asks, it recommends one option, or
-with no clear one gives each option's pros, cons, risks and its confidence.
+with no clear one gives each option's pros, cons, risks and its confidence,
+and it asks with `dunctl ask` as the whole bash command ("Asking the user").
 There is no confirm-the-approach step.
 
 ## Harbor

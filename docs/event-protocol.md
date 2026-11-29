@@ -20,7 +20,7 @@ The engine emits events as line-delimited JSON objects. Each has a `"type"` fiel
 | `message` | Turn reply finalized | `role`, `content`, `id` (the reply's history item id) |
 | `suggestions` | Predicted next messages | `items[]` |
 | `notification` | Proactive notification (RAG, background) | `kind`, `text` |
-| `ask` | Agent waiting on user input | `ask_id`, `call_id` (the ask_user or file call asking), `question`, `options[]`, `multi`, `recommended_all[]`, `no_custom` (answer must be an option). Sent again, same `ask_id` and `call_id`, by the next engine when the last one stopped with it open (see Questions across a restart) |
+| `ask` | Agent waiting on user input | `ask_id`, `call_id` (the ask_user, `dunctl ask` bash or file call asking), `question`, `options[]`, `multi`, `recommended_all[]`, `no_custom` (answer must be an option). Sent again, same `ask_id` and `call_id`, by the next engine when the last one stopped with it open (see Questions across a restart) |
 | `queued` | Message buffered mid-turn | `text`, `count` |
 | `usage` | Token accounting | `total`, `active`, `cached`, `processed`, `generated`, `turns` |
 | `done` | Turn completed | `reason` (`interrupted` when the user stopped it; `suspended` when the engine's stop cut an open question, which the next engine asks again) |
@@ -124,6 +124,10 @@ call's result (`tool_result`), and the turn goes on. An `interrupt`
 cancels it: the result says the user cancelled it, and the turn ends
 (`done` `interrupted`). A client that matched the first `ask` by
 `ask_id` shows the second as the same question.
+The questions that survive: ask_user's, the file-access question, and a
+lean bash call that is only `dunctl ask …` (docs/lean.md "Asking the
+user"). A question whose own timeout passes (`dunctl ask --timeout`) is
+closed with `answered` `{"by":"timeout"}`.
 
 ### Interrupting a turn
 
