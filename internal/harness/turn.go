@@ -60,7 +60,7 @@ func (h *Harness) History() []HistoryItem {
 	if h.cfg.Lean {
 		plan = h.leanPlanPath()
 	}
-	return attachEdits(withSpawns(historyItems(h.store.History(), newClientNames(plan)), spawns), h.store.edits())
+	return attachEdits(withSpawns(historyItems(h.store.History(), h.clientNames(plan)), spawns), h.store.edits())
 }
 
 // RoundUsages is the saved cost of each model round in the conversation, in
@@ -115,6 +115,16 @@ func withSpawns(items []HistoryItem, spawns map[string]int) []HistoryItem {
 type clientNames struct {
 	plan   string
 	byCall map[string]string
+	// ask is a lean root's leanAskClient: a bash call that is only
+	// `dunctl ask` is told to clients as ask_user. nil: none.
+	ask func(tool, rawArgs string) (map[string]any, bool)
+}
+
+// clientNames is newClientNames for this session's history.
+func (h *Harness) clientNames(plan string) *clientNames {
+	c := newClientNames(plan)
+	c.ask = h.leanAskClient
+	return c
 }
 
 func newClientNames(plan string) *clientNames {
@@ -170,6 +180,13 @@ func historyItems(entries []agent.Entry, names *clientNames) []HistoryItem {
 		case agent.KindToolCall:
 			var args map[string]any
 			_ = json.Unmarshal([]byte(e.Content), &args)
+			if names.ask != nil {
+				if a, ok := names.ask(e.ToolName, e.Content); ok {
+					names.byCall[e.ToolCallID] = "ask_user"
+					out = append(out, HistoryItem{Kind: "tool_call", Tool: "ask_user", CallID: e.ToolCallID, Args: a})
+					continue
+				}
+			}
 			out = append(out, HistoryItem{Kind: "tool_call", Tool: names.call(e.ToolName, e.ToolCallID, args), CallID: e.ToolCallID, Args: args,
 				Agent: agentArgID(e.ToolName, args)})
 			if n := out[len(out)-1].Agent; n > 0 {

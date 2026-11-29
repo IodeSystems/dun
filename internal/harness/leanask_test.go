@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
@@ -279,5 +280,47 @@ func TestLeanAsk_ThroughBinary(t *testing.T) {
 	}
 	if len(*got) != 1 || !reflect.DeepEqual((*got)[0].opts, []string{"x, y", "z"}) || !(*got)[0].multi || (*got)[0].callID != "" {
 		t.Errorf("asked %+v", *got)
+	}
+}
+
+// The clients are told a lone `dunctl ask` as an ask_user call (the ask
+// panel and the question row are its row, no bash row), live and in
+// history; any other bash call, and an ask that is refused, stay bash.
+func TestLeanAsk_ToldAsAskUser(t *testing.T) {
+	var mu sync.Mutex
+	var starts []ToolStart
+	var ends []ToolEnd
+	h, _ := leanHarness(t, func(c *Config) {
+		c.NonInteractive = false
+		c.Ask = func(context.Context, string, []string, bool, bool, []string) (string, error) { return "SQLite", nil }
+		c.OnToolStart = func(s ToolStart) { mu.Lock(); starts = append(starts, s); mu.Unlock() }
+		c.OnToolEnd = func(e ToolEnd) { mu.Lock(); ends = append(ends, e); mu.Unlock() }
+	})
+	fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which db?" --option Postgres --option SQLite --recommend SQLite`})
+	fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which?"`}) // refused: needs options
+	fileCall(t, h, "bash", map[string]any{"command": `echo hi`})
+	mu.Lock()
+	defer mu.Unlock()
+	if len(starts) != 3 || len(ends) != 3 {
+		t.Fatalf("starts %+v ends %+v", starts, ends)
+	}
+	if starts[0].Tool != "ask_user" || ends[0].Tool != "ask_user" || starts[0].Args["question"] != "Which db?" ||
+		!reflect.DeepEqual(starts[0].Args["options"], []string{"Postgres", "SQLite"}) || !reflect.DeepEqual(starts[0].Args["recommended"], []string{"SQLite"}) {
+		t.Errorf("lone ask: %+v %+v", starts[0], ends[0])
+	}
+	if starts[1].Tool != "exec" || starts[2].Tool != "exec" {
+		t.Errorf("other calls: %+v %+v", starts[1], starts[2])
+	}
+	// History (a resume) tells it the same way, and its result by its call.
+	names := h.clientNames("")
+	items := historyItems([]agent.Entry{
+		{Kind: agent.KindToolCall, ToolName: "bash", ToolCallID: "c1", Content: `{"command":"dunctl ask \"Which db?\" --option a --option b --recommend a"}`},
+		{Kind: agent.KindToolResult, ToolName: "bash", ToolCallID: "c1", Content: "a\n"},
+		{Kind: agent.KindToolCall, ToolName: "bash", ToolCallID: "c2", Content: `{"command":"echo hi"}`},
+		{Kind: agent.KindToolResult, ToolName: "bash", ToolCallID: "c2", Content: "hi\n"},
+	}, names)
+	if len(items) != 4 || items[0].Tool != "ask_user" || items[0].Args["question"] != "Which db?" ||
+		items[1].Tool != "ask_user" || items[2].Tool != "exec" || items[3].Tool != "exec" {
+		t.Errorf("history: %+v", items)
 	}
 }

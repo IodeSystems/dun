@@ -234,6 +234,44 @@ func leanAskCall(args string) ([]string, bool) {
 	return w[1:], true
 }
 
+// leanAskClient is how the clients see a root bash call that is only a
+// `dunctl ask` the person will be shown: an ask_user call with the
+// question as its args, so the ask panel and the question row are all they
+// draw (no bash row beside them), and old clients, which know ask_user,
+// need no change. ok false (the call stays bash) for a call that is not
+// plain `dunctl ask`, that asks nothing (help, a parse error, a question
+// checkAsk refuses, no one to ask), or a child's.
+func (h *Harness) leanAskClient(tool, rawArgs string) (map[string]any, bool) {
+	if !h.cfg.Lean || clientToolName(tool, nil, "") != "exec" || h.isChild() || h.askFunc() == nil || h.autoRound() {
+		return nil, false
+	}
+	words, ok := leanAskCall(rawArgs)
+	if !ok {
+		return nil, false
+	}
+	_, params, _, help, err := ctl.Parse(words)
+	if err != nil || help != "" {
+		return nil, false
+	}
+	raw, _ := json.Marshal(params)
+	var p leanAskParams
+	_ = json.Unmarshal(raw, &p)
+	if checkAsk(strings.TrimSpace(p.Question), p.Options, p.Multi, p.Recommended) != "" {
+		return nil, false
+	}
+	args := map[string]any{"question": strings.TrimSpace(p.Question)}
+	if len(p.Options) > 0 {
+		args["options"] = p.Options
+	}
+	if len(p.Recommended) > 0 {
+		args["recommended"] = p.Recommended
+	}
+	if p.Multi {
+		args["multi"] = true
+	}
+	return args, true
+}
+
 // leanAskWords splits a command into words as sh would, for a plain
 // command only: single and double quotes and backslash escapes. Anything
 // the shell would do more with (a pipe, a list, a redirect, an expansion,
