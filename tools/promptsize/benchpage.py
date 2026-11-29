@@ -47,11 +47,6 @@ TASK_NOW = [
     ("session-short-v0.1.8-2026-10-27.json", {"dun": "dun v0.1.8"}),
     ("session-short-2026-10-27.json", {"pi": "pi 1.4.0", "claude": "Claude Code 2.1.311", "opencode": "opencode 1.15.3"}),
 ]
-TASK_BEFORE = [
-    ("session-short-2026-10-27.json", {"dun": "dun v0.1.5 + skill reader"}),
-    ("session-short-dun-file_read-2026-10-27.json", {"dun": "dun 137bd56 (file_read took grep)"}),
-    ("session-short-recap-split-2026-10-27.json", {"dun": "dun, first recap-split build (description later changed)"}),
-]
 
 BENCHES = [
     {
@@ -215,9 +210,6 @@ def page(b, others):
         parts.append('<h2>Results</h2><div class="scroll">' + task_summary(now) + "</div>")
         parts.append('<h2>Every run</h2><div class="scroll">' + task_table(now) + "</div>")
         parts.append(f'<p class="fine">Data: {files_of(TASK_NOW)}. Measured 2026-10-27.</p>')
-        before = rows_of(TASK_BEFORE)
-        parts.append('<details><summary>earlier dun builds, same task</summary><div class="scroll">'
-                     + task_table(before) + f'</div><p class="fine">Data: {files_of(TASK_BEFORE)}.</p></details>')
     parts.append("<h2>Notes</h2><ul>" + "".join(f"<li>{s}</li>" for s in b["notes"]) + "</ul>")
     parts.append("<h2>The scripts</h2>")
     for s in b["scripts"]:
