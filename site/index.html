@@ -96,10 +96,6 @@
   .clunker p { margin:0; font-size:16px; }
   .clunker cite { display:block; margin-top:var(--s2); font:400 13px/1.4 var(--mono); color:var(--text3); font-style:normal; }
 
-  .headline { margin:var(--s8) 0 0; display:flex; flex-wrap:wrap; align-items:baseline; gap:var(--s2) var(--s4); }
-  .headline .num { font:600 24px/1.2 var(--mono); }
-  .headline .num b { color:var(--accent); font-weight:600; }
-  .headline .ctx { color:var(--text2); font-size:14px; flex:1 1 280px; }
 
   .actions { margin:var(--s6) 0 0; display:flex; flex-wrap:wrap; gap:var(--s3); }
   .btn { display:inline-block; font:500 14px/1 var(--sans); padding:var(--s3) var(--s4); border-radius:var(--r); border:1px solid var(--border2); color:var(--text); }
@@ -116,27 +112,8 @@
   .card p { margin:0; color:var(--text2); font-size:14px; }
   .card p + p { margin-top:var(--s2); }
   .card .why { font-size:13px; color:var(--text3); }
-  .card .gap { margin-top:var(--s6); }
 
-  .setup { font:500 13px/1.5 var(--mono); color:var(--text2); background:var(--surface); border:1px solid var(--border); border-radius:var(--r); padding:var(--s3) var(--s4); margin:0 0 var(--s6); max-width:none; }
-  .ev { display:grid; gap:var(--s4); grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr)); }
-  .bars { list-style:none; margin:var(--s4) 0 0; padding:0; display:grid; gap:var(--s2); }
-  .bars li { display:grid; grid-template-columns:minmax(0,1fr) 4.5em; gap:var(--s1) var(--s3); align-items:center; font-size:13px; }
-  .bars .lab { color:var(--text2); min-width:0; }
-  .bars .lab small { color:var(--text3); font-size:12px; }
-  .bars .val { font-family:var(--mono); text-align:right; font-variant-numeric:tabular-nums; }
-  .bars .track, .bars .fill { display:block; }
-  .bars .track { grid-column:1 / -1; height:8px; background:var(--surface2); border-radius:999px; overflow:hidden; }
-  .bars .fill { height:100%; background:var(--bar); border-radius:999px; }
-  .bars li.us .lab { color:var(--text); font-weight:500; }
-  .bars li.us .fill { background:var(--accent); }
-  .card .big { font:600 32px/1.1 var(--mono); margin:var(--s2) 0 var(--s1); color:var(--text); }
-  .big span { color:var(--text3); font-weight:400; }
 
-  .limits { margin:var(--s6) 0 0; background:var(--surface); border:1px solid var(--border); border-radius:var(--r); padding:var(--s6); }
-  .limits ul { margin:var(--s2) 0 0; padding-left:var(--s6); color:var(--text2); font-size:14px; }
-  .limits li + li { margin-top:var(--s2); }
-  .limits li { max-width:var(--measure); }
 
   .install { max-width:640px; text-align:left; background:var(--term); border:1px solid var(--border2); border-radius:var(--r); overflow:hidden; }
   .tabs { display:flex; border-bottom:1px solid var(--border); background:var(--surface2); }
@@ -177,8 +154,7 @@
     h1 { font-size:24px; }
     .lede { font-size:16px; }
     .clunker { padding:var(--s3) var(--s4); }
-    .card, .limits { padding:var(--s4); }
-    .card .big { font-size:24px; }
+    .card { padding:var(--s4); }
     th, td { padding:var(--s2) var(--s1); font-size:12px; }
     pre { font-size:12px; }
   }
@@ -189,7 +165,7 @@
 <div class="top">
   <div class="wrap">
     <a class="brand" href="#">dun</a>
-    <nav><a href="#how">how</a><a href="#evidence">evidence</a><a href="#install">install</a><a href="https://github.com/IodeSystems/dun">github</a></nav>
+    <nav><a href="#how">how</a><a href="#matrix">measured</a><a href="#install">install</a><a href="https://github.com/IodeSystems/dun">github</a></nav>
   </div>
 </div>
 
@@ -206,13 +182,8 @@
     </blockquote>
     <p class="lede">The point is reliability on cheap models and modest hardware, not peak capability.</p>
 
-    <div class="headline">
-      <span class="num">7% → <b>33%</b></span>
-      <span class="ctx">(1 attempt per task → 2) on the 15 Terminal-Bench 2.1 tasks where dun ran longest, GLM-5.3-Flash at low effort. <a href="#evidence">What that does and does not show.</a></span>
-    </div>
 
-    <div class="actions">
-      <a class="btn" href="#evidence">See the evidence</a>
+      <a class="btn" href="#matrix">See the measurements</a>
       <a class="btn primary" href="#install">Install dun</a>
     </div>
   </div>
@@ -230,7 +201,7 @@
         <p class="why">Interactive: no extra round, unless the plan still has open steps.</p></div>
       <div class="card"><h3>A plan that says what it is for</h3>
         <p>The plan is a Markdown file kept outside the conversation, so cutting context does not cut it. The model edits it with <code>write</code> and <code>dunctl plan</code>; dun checks every change and puts the last valid plan back when one is refused. Each step has a goal and a <code>done when</code> check, and dun warns on one that is weak. Each step has a revision: a write that would undo a newer change is refused.</p>
-        <p class="why">No plan after 25 rounds, or 4 failures in a row: the model is made to write one. A plan with no step moved for 30 rounds: it is made to update it (at most 3 times a turn).</p></div>
+</div>
       <div class="card"><h3>Background jobs that report back</h3>
         <p>A long command becomes a background job (at most 8 at once, <code>/limits jobs</code>). dun tells the model when the job finishes, so it does not sleep or poll. A command the model is waiting on is cut short when another job finishes, so the news arrives at once.</p></div>
       <div class="card"><h3>Loud, not silent</h3>
@@ -239,47 +210,6 @@
         <p>The model can replace its own churn with a summary (<code>dunctl recap</code>). Each removed call stays as one line: the tool, its arguments, the outcome, the result size, and the file that holds the full result. The model can read that file again.</p></div>
       <div class="card"><h3>Sub-agents with their own context</h3>
         <p>Work that costs a lot of context for a small answer, such as reading a long log, goes to a sub-agent. It has the same tools, spends its own context, and returns the answer; what it read never enters the parent's context. It can run in its own worktree or container. Sub-agents are one level: a sub-agent starts no others. At most 2 run at once (<code>/limits agents</code>); more wait in a queue. In conductor mode, dun gives each ready plan step to a sub-agent, and steps whose files do not overlap run in parallel.</p></div>
-    </div>
-  </div>
-</section>
-
-<section id="evidence" aria-labelledby="ev-h">
-  <div class="wrap">
-    <h2 id="ev-h">The evidence, and its limits</h2>
-    <p class="intro">The limits are part of the claim. Read them with the numbers.</p>
-    <p class="setup">Every number here: GLM-5.3-Flash at low effort, through Fireworks · Terminal-Bench 2.1 · run with Harbor</p>
-
-    <div class="ev">
-      <div class="card">
-        <h3>The 15 tasks where dun ran longest</h3>
-        <p>9 rated hard and 6 rated medium by Terminal-Bench. Pass rate on these 15 tasks:</p>
-        <ul class="bars">
-          <li><span class="lab">dun, older build <small>1/15, 1 attempt per task</small></span><span class="val">7%</span><span class="track"><span class="fill" style="width:7%"></span></span></li>
-          <li><span class="lab">pi, our control run, same setup <small>1/15, 1 attempt per task</small></span><span class="val">7%</span><span class="track"><span class="fill" style="width:7%"></span></span></li>
-          <li><span class="lab">public leaderboard, average of 9 harnesses <small>3 attempts per task (6 for codex, opencode)</small></span><span class="val">31%</span><span class="track"><span class="fill" style="width:31%"></span></span></li>
-          <li class="us"><span class="lab">dun now <small>10/30, 2 attempts per task</small></span><span class="val">33%</span><span class="track"><span class="fill" style="width:33%"></span></span></li>
-          <li><span class="lab">claude-code, public leaderboard <small>45 trials, 3 attempts per task</small></span><span class="val">38%</span><span class="track"><span class="fill" style="width:38%"></span></span></li>
-          <li><span class="lab">hermes, public leaderboard (top) <small>45 trials, 3 attempts per task</small></span><span class="val">40%</span><span class="track"><span class="fill" style="width:40%"></span></span></li>
-        </ul>
-        <p class="why gap">Mid-pack among the public harnesses for this model, not the top.</p>
-      </div>
-      <div class="card">
-        <h3>The model started to plan</h3>
-        <p>On long tasks, before and after the plan tool's description was rewritten to lead with its purpose. Trials in which the model used the plan without being forced:</p>
-        <p class="big">0<span>/72</span> → 26<span>/30</span></p>
-        <h3 class="gap">First passes on very hard tasks</h3>
-        <p>dun's first passes on <code>dna-assembly</code> and on <code>path-tracing-reverse</code>, which has a 3% pass rate on the leaderboard.</p>
-      </div>
-    </div>
-
-    <div class="limits">
-      <h3>What this does not show</h3>
-      <ul>
-        <li>Across the whole suite, the gain is within noise: 18 → 19 of 37 matched tasks, one attempt each.</li>
-        <li>dun is not yet frugal with tokens: it spends about 3× the tokens per passed task of the leading harnesses.</li>
-        <li>Some tasks are bound by the model, not the harness (vision, crypto math). A harness does not fix those.</li>
-        <li>The 15 tasks were picked as the ones where dun had run longest (60+ rounds).</li>
-      </ul>
     </div>
   </div>
 </section>
@@ -348,7 +278,7 @@
 <section id="matrix" aria-labelledby="matrix-h">
   <div class="wrap">
     <h2 id="matrix-h">Compared: tokens and features</h2>
-    <p class="intro">An earlier, separate measurement: the same model for every agent (Qwen 27B on llama.cpp), dun v0.1.8. Each benchmark page has the setup, the prompt, every run, and the scripts.</p>
+    <p class="intro">Measured with the same model for every agent (Qwen 27B on llama.cpp), dun v0.1.8, not re-measured on the current release. Each benchmark page has the setup, the prompt, every run, and the scripts.</p>
     <div class="matrix">
       <table>
         <thead><tr><th scope="col"></th><th scope="col" class="us">dun</th><th scope="col">Claude Code</th><th scope="col">opencode</th><th scope="col">pi</th></tr></thead>
