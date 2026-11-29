@@ -481,6 +481,10 @@ func (m tuiModel) applyEvent(ev evMsg) tuiModel {
 			// A media limit applied to a file read: scaled, or not sent
 			// (harness/mediapolicy.go). The machinery, dim.
 			m.append(StDim.Render("▣ " + textfmt.OneLine(str(ev["text"]))))
+		case "profile":
+			// The session moved to another profile on resume
+			// (harness/legacyresume.go): the machinery, dim.
+			m.append(StDim.Render("↻ " + textfmt.OneLine(str(ev["text"]))))
 		case "schedule":
 			// The scheduler speaking (a loop paced, or defaulted): dim, as
 			// the machinery is.

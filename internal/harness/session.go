@@ -435,6 +435,10 @@ type SessionMeta struct {
 	// Lean is lean mode (lean.go), fixed when the session started: a
 	// resume keeps it, and a change is refused (LeanFor).
 	Lean bool `json:"lean,omitempty"`
+	// FromLegacy: LeanFor moved the session from the legacy profile to the
+	// default (DUN_RESUME_DEFAULT=1) and the next Start has not told it yet
+	// (legacyresume.go).
+	FromLegacy bool `json:"from_legacy,omitempty"`
 }
 
 // MetaFile returns the path for the .meta.json sidecar of a session.
@@ -450,20 +454,25 @@ func StatsFile(root, id string) string {
 
 // SaveSessionMeta writes the worktree metadata for a session.
 func SaveSessionMeta(root, id string, meta SessionMeta) error {
-	dir := RootDir(root)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	return saveMetaFile(MetaFile(root, id), meta)
+}
+
+func saveMetaFile(path string, meta SessionMeta) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 	data, err := json.Marshal(meta)
 	if err != nil {
 		return err
 	}
-	return fsutil.WriteAtomic(MetaFile(root, id), data, 0o600)
+	return fsutil.WriteAtomic(path, data, 0o600)
 }
 
 // LoadSessionMeta reads the worktree metadata for a session, or zero if none.
-func LoadSessionMeta(root, id string) SessionMeta {
-	data, err := os.ReadFile(MetaFile(root, id))
+func LoadSessionMeta(root, id string) SessionMeta { return loadMetaFile(MetaFile(root, id)) }
+
+func loadMetaFile(path string) SessionMeta {
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return SessionMeta{}
 	}

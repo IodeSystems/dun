@@ -1,0 +1,18 @@
+{"ID":"e1","Kind":"user","Content":"Fix the parser bug in a.go, plan it first.","Parts":null,"ToolCallID":"","ToolName":"","Tag":"","Origin":"","CreatedAt":1764000000000001000}
+{"ID":"e2","Kind":"tool_call","Content":"{\"title\": \"Find the parser bug\", \"done_when\": \"cause named with file:line\"}","Parts":null,"ToolCallID":"c1","ToolName":"plan_add","Tag":"","Origin":"","CreatedAt":1764000000000002000}
+{"ID":"e3","Kind":"tool_result","Content":"added step 1","Parts":null,"ToolCallID":"c1","ToolName":"plan_add","Tag":"","Origin":"","CreatedAt":1764000000000003000}
+{"ID":"e4","Kind":"tool_call","Content":"{\"title\": \"Fix the parser bug\", \"done_when\": \"go test ./... passes\", \"needs\": [\"1\"]}","Parts":null,"ToolCallID":"c2","ToolName":"plan_add","Tag":"","Origin":"","CreatedAt":1764000000000004000}
+{"ID":"e5","Kind":"tool_result","Content":"added step 2","Parts":null,"ToolCallID":"c2","ToolName":"plan_add","Tag":"","Origin":"","CreatedAt":1764000000000005000}
+{"ID":"e6","Kind":"tool_call","Content":"{\"task\": \"Find the parser bug in a.go\", \"node\": \"1\"}","Parts":null,"ToolCallID":"c3","ToolName":"agent","Tag":"","Origin":"","CreatedAt":1764000000000006000}
+{"ID":"e7","Kind":"tool_result","Content":"agent #1 started on step 1","Parts":null,"ToolCallID":"c3","ToolName":"agent","Tag":"","Origin":"","CreatedAt":1764000000000007000}
+{"ID":"e8","Kind":"tool_call","Content":"{\"path\": \"a.go\", \"edits\": [{\"old\": \"x := 1\", \"new\": \"x := 2\"}]}","Parts":null,"ToolCallID":"c4","ToolName":"file_edit","Tag":"","Origin":"","CreatedAt":1764000000000008000}
+{"ID":"e9","Kind":"tool_result","Content":"edited a.go: +1 -1","Parts":null,"ToolCallID":"c4","ToolName":"file_edit","Tag":"","Origin":"","CreatedAt":1764000000000009000}
+{"ID":"e10","Kind":"tool_call","Content":"{\"code\": \"1+1\"}","Parts":null,"ToolCallID":"c5","ToolName":"eval","Tag":"","Origin":"","CreatedAt":1764000000000010000}
+{"ID":"e11","Kind":"tool_result","Content":"2","Parts":null,"ToolCallID":"c5","ToolName":"eval","Tag":"","Origin":"","CreatedAt":1764000000000011000}
+{"ID":"e12","Kind":"tool_call","Content":"{\"question\": \"Keep the old API?\", \"options\": [\"yes\", \"no\"]}","Parts":null,"ToolCallID":"c6","ToolName":"ask_user","Tag":"","Origin":"","CreatedAt":1764000000000012000}
+{"ID":"e13","Kind":"tool_result","Content":"yes","Parts":null,"ToolCallID":"c6","ToolName":"ask_user","Tag":"","Origin":"","CreatedAt":1764000000000013000}
+{"ID":"e14","Kind":"tool_call","Content":"{\"action\": \"save\", \"text\": \"parser tests live in a_test.go\"}","Parts":null,"ToolCallID":"c7","ToolName":"memory","Tag":"","Origin":"","CreatedAt":1764000000000014000}
+{"ID":"e15","Kind":"tool_result","Content":"saved","Parts":null,"ToolCallID":"c7","ToolName":"memory","Tag":"","Origin":"","CreatedAt":1764000000000015000}
+{"ID":"e16","Kind":"tool_call","Content":"{\"id\": \"2\", \"status\": \"doing\"}","Parts":null,"ToolCallID":"c8","ToolName":"plan_update","Tag":"","Origin":"","CreatedAt":1764000000000016000}
+{"ID":"e17","Kind":"tool_result","Content":"step 2: doing","Parts":null,"ToolCallID":"c8","ToolName":"plan_update","Tag":"","Origin":"","CreatedAt":1764000000000017000}
+{"ID":"e18","Kind":"assistant","Content":"Step 1 is with agent #1; I started step 2.","Parts":null,"ToolCallID":"","ToolName":"","Tag":"","Origin":"","CreatedAt":1764000000000018000}

@@ -1,0 +1,43 @@
+{
+ "graph": {
+  "goal": "Fix the parser bug",
+  "nodes": [
+   {
+    "id": "1",
+    "title": "Find the parser bug",
+    "details": "Look in a.go.",
+    "status": "doing",
+    "owner": "agent:1",
+    "done_when": "cause named with file:line"
+   },
+   {
+    "id": "2",
+    "title": "Fix the parser bug",
+    "status": "doing",
+    "needs": [
+     "1"
+    ],
+    "done_when": "go test ./... passes"
+   },
+   {
+    "id": "3",
+    "title": "Old setup step",
+    "status": "done",
+    "done_when": "set up",
+    "account": "done earlier",
+    "closed_at": "2026-11-01T11:00:00Z"
+   },
+   {
+    "id": "4",
+    "title": "Read the old notes",
+    "status": "done",
+    "done_when": "notes read",
+    "closed_at": "2026-11-01T11:30:00Z"
+   }
+  ],
+  "seq": 5
+ },
+ "archived": [
+  "3"
+ ]
+}
