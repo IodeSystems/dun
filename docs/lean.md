@@ -713,12 +713,17 @@ with no clear one gives each option's pros, cons, risks and its confidence,
 and it asks with `dunctl ask` as the whole bash command ("Asking the user").
 There is no confirm-the-approach step.
 
+Wall-time deadline (docs/nudges.md `deadline`): with `--deadline` or
+`DUN_DEADLINE` set, the prompt ends with "You have <D> of wall time;
+check-ins will tell you what's left." (a child's prompt too, with its own
+share). Unset: no line.
+
 ## Harbor
 
 `examples/harbor/dun_agent.py` passes `DUN_LEAN` and `DUN_WORKSPACE_RULES`
 through, and the conduct and sub-agent settings. With `DUN_SEED_PLAN_DIR`
 set it uploads `<dir>/<task>.md` and runs `--plan` with it; the result file
-lands in the trial's agent logs (`plan.result.json`). Rebuild the bins (`make -C examples/harbor bin`) for a run.
+lands in the trial's agent logs (`plan.result.json`). It sets `DUN_DEADLINE` to the trial's agent timeout less 60 s (`DUN_DEADLINE=0` opts out; another value replaces it). Rebuild the bins (`make -C examples/harbor bin`) for a run.
 
 ## Not yet
 
