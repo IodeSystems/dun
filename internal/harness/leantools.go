@@ -210,7 +210,7 @@ func (h *Harness) rebuildLean() {
 	dispatch = withLiftedQueue(dispatch, h) // notices ride the next result (queue.go)
 	dispatch = withRequiredArgs(dispatch, func() []llm.ToolDef { return inner })
 	dispatch = withLoopGuard(dispatch, h)
-	dispatch = withInterrupt(dispatch)
+	dispatch = withInterrupt(h.withDeadline(dispatch))
 	dispatch = withEdits(dispatch, h, ft)
 	if ft != nil {
 		dispatch = withLeanWrite(dispatch, h, ft) // outside the edits record: it sees file_write and file_edit

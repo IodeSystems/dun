@@ -1040,6 +1040,7 @@ func (h *Harness) rebuildTools() {
 		}
 		sys += h.systemTurnLimit()
 	}
+	sys += h.systemDeadline()
 	if cfg.Worktree != nil && cfg.Worktree.IsRepo() && cfg.Worktree.Branch != "" {
 		sys += "\n\nYou are working on branch " + cfg.Worktree.Branch + " off " + cfg.Worktree.BaseBranch + ". When you commit, use a descriptive subject line (e.g. 'fix(parser): handle nested quotes' or 'feat(tui): add /clear command') that stands on its own — the branch name is just a timestamp."
 	}
@@ -1067,7 +1068,7 @@ func (h *Harness) rebuildTools() {
 	dispatch = withLoopGuard(dispatch, h)
 	// Outside everything: a call the turn reaches after an interrupt is not
 	// run at all (interrupt.go).
-	dispatch = withInterrupt(dispatch)
+	dispatch = withInterrupt(h.withDeadline(dispatch))
 	// The files a call changed, read before and after it, for its
 	// tool_result (fileedits.go). Inside the interrupt: a call not run
 	// changed nothing.

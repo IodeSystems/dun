@@ -304,8 +304,11 @@ func (h *Harness) LimitsCmd(action string) (string, error) {
 	if len(f) == 0 {
 		return r.limitsShow(), nil
 	}
+	if len(f) == 2 && f[0] == "deadline" {
+		return h.DeadlineCmd(f[1])
+	}
 	if len(f) != 2 {
-		return "", errors.New("usage: /limits [agents|jobs|notice|budget <n>|default]")
+		return "", errors.New("usage: /limits [agents|jobs|notice|budget <n>|default] | deadline <45m|RFC3339|off|default>")
 	}
 	i := -1
 	for j, k := range limitKeys {
@@ -314,7 +317,7 @@ func (h *Harness) LimitsCmd(action string) (string, error) {
 		}
 	}
 	if i < 0 {
-		return "", fmt.Errorf("no limit %q: agents, jobs, notice or budget", f[0])
+		return "", fmt.Errorf("no limit %q: agents, jobs, notice, budget or deadline", f[0])
 	}
 	k := limitKeys[i]
 	if f[1] == "default" || f[1] == "reset" {
@@ -353,6 +356,7 @@ func (h *Harness) limitsShow() string {
 	for _, k := range limitKeys {
 		fmt.Fprintf(&b, "  %-7s %-16s %s\n", k.word, h.limitLine(k.key), k.desc)
 	}
+	fmt.Fprintf(&b, "  %-7s %-16s %s\n", "deadline", h.deadlineLine(), "wall-time budget for the session (--deadline)")
 	fmt.Fprintf(&b, "  conduct %-16s conductor sub-agents at once: conduct.max %s, clamped to agents (conduct %s)\n",
 		strconv.Itoa(h.leanConductMax()), h.limitLine(nudgeConduct+".max"), onOff(h.leanConductOn()))
 	running, queued := h.agentsLive(), len(h.queuedSpawns())
@@ -361,7 +365,7 @@ func (h *Harness) limitsShow() string {
 	if bud := h.agentsBudget(); bud > 0 {
 		fmt.Fprintf(&b, "; sub-agent tokens %s of %s", tokenCount(h.childTokens()), tokenCount(bud))
 	}
-	b.WriteString("\n/limits <agents|jobs|notice|budget> <n> sets one for this session; <name> default reverts. " +
+	b.WriteString("\n/limits <agents|jobs|notice|budget> <n> or /limits deadline <45m|off> sets one for this session; <name> default reverts. " +
 		"dun nudges set agents.max 4 saves it to config.json.")
 	return b.String()
 }

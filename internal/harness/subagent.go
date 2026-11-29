@@ -560,6 +560,7 @@ func childConfig(parent *Harness, num int, cc childRun, iso isolation) Config {
 	}
 	cfg.Parent = parent
 	cfg.AgentID = num
+	cfg.Deadline, cfg.DeadlineStart = deadlineForChild(parent) // deadline.go
 	cfg.Client = cc.client
 	cfg.ChildModel = cc.model
 	cfg.Effort = cc.effort

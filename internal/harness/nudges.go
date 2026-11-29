@@ -100,6 +100,7 @@ const (
 	nudgeTurnLimit    = "turn-limit-warn"
 	nudgeBudget       = "budget-notice"
 	nudgeSettle       = "settle"
+	nudgeDeadline     = "deadline"
 	nudgeMidTurn      = "mid-turn-reply"
 	nudgeLoopGuard    = "loop-guard"
 	nudgeCd           = "cd-nudge"
@@ -235,6 +236,13 @@ var Nudges = []NudgeDef{
 				return 0, ""
 			},
 			Desc: "the wait (--settle-delay)"}}},
+	{Name: nudgeDeadline, Where: "deadline.go",
+		Desc:    "[deadline] <X> left of <D>, with advice (also a system prompt line); in effect only with a deadline (--deadline, DUN_DEADLINE, /limits deadline)",
+		Trigger: "the session's clock crosses a warn percentage of the deadline, at the next round boundary, once each; past it, one notice, then calls are not run (sub-agents get the parent's remaining time less 10%)",
+		Knobs: []NudgeKnob{
+			{Name: "warn1", Unit: "percent", Default: 50, Desc: "first warning, share of the time used (0: none)"},
+			{Name: "warn2", Unit: "percent", Default: 75, Desc: "second warning: finish the step"},
+			{Name: "warn3", Unit: "percent", Default: 90, Desc: "third warning: stop exploring"}}},
 	{Name: nudgeMidTurn, Where: "midreply.go",
 		Desc:    "The person asked you something mid-turn; reply to them now.",
 		Trigger: "the round after a mid-turn delivery wrote no text"},
