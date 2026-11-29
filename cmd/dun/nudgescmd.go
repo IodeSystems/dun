@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
@@ -19,15 +20,18 @@ import (
 const nudgesHelp = `dun nudges — every cue and notice dun gives the model, and their settings
 
   dun nudges [--json] [--lean|--legacy]
+  dun nudges set <name>.<knob> <value>     save a knob (or <name>.on true|false) in config.json
+  dun nudges reset <name>.<knob>           remove it from config.json (the default, or the env)
 
 Each row: the name, on or off and why (default, file, env, lean; fixed is a
-notice that is always on), and each knob's value and its source. The file is
+notice that is always on, limit is a limit whose knobs are the setting:
+agents.max, jobs.max), and each knob's value and its source. The file is
 $DUN_HOME/config.json's "nudges":
 
   "nudges": {"plan-rounds": {"on": false}, "recap-large": {"chars": 30000}}
 
-Precedence: on — lean preset > flag > env > file > default; a knob — flag
-(or /context config) > env > file > default. A session's flags win over
+Precedence: on — lean preset > flag > env > file > default; a knob — a
+session's /limits > flag (or /context config) > env > file > default. A session's flags win over
 what this prints.
 
 Flags:
@@ -49,6 +53,15 @@ type nudgesReport struct {
 }
 
 func nudgesCmd(args []string, getenv func(string) string, out, errw io.Writer) int {
+	if len(args) > 0 && (args[0] == "set" || args[0] == "reset") {
+		msg, err := nudgesEdit(args[0], args[1:])
+		if err != nil {
+			fmt.Fprintf(errw, "dun nudges %s: %v\n", args[0], err)
+			return 2
+		}
+		fmt.Fprintln(out, msg)
+		return 0
+	}
 	asJSON := false
 	lean, _, _ := harness.ProfileWanted(false, "", false, false, getenv("DUN_PROFILE"), getenv("DUN_LEAN"))
 	for _, a := range args {
@@ -98,10 +111,13 @@ func writeNudges(out io.Writer, rep nudgesReport) {
 		if r.On {
 			on = "on"
 		}
-		if r.OnSource != harness.NudgeSrcFixed {
-			on += " (" + r.OnSource + ")"
-		} else {
+		switch r.OnSource {
+		case harness.NudgeSrcFixed:
 			on = "fixed"
+		case harness.NudgeSrcLimit:
+			on = "limit"
+		default:
+			on += " (" + r.OnSource + ")"
 		}
 		var knobs []string
 		for _, k := range r.Knobs {
@@ -130,4 +146,105 @@ func writeNudges(out io.Writer, rep nudgesReport) {
 	if len(warn) > 0 {
 		fmt.Fprintf(out, "\nconfig.json's nudges, not used:\n  %s\n", strings.Join(warn, "\n  "))
 	}
+}
+
+// nudgesEdit is dun nudges set|reset: one knob (or "on") of one registry
+// entry in config.json. reset removes the key, and the entry when it is
+// left empty. A change takes effect in a new session (as the file's do).
+func nudgesEdit(verb string, args []string) (string, error) {
+	want := 2
+	if verb == "reset" {
+		want = 1
+	}
+	if len(args) != want {
+		return "", fmt.Errorf("usage: dun nudges set <name>.<knob> <value> | reset <name>.<knob>")
+	}
+	name, knob, ok := strings.Cut(args[0], ".")
+	if !ok || name == "" || knob == "" {
+		return "", fmt.Errorf("%q: want <name>.<knob>, e.g. agents.max", args[0])
+	}
+	d, ok := harness.NudgeByName(name)
+	if !ok {
+		return "", fmt.Errorf("no nudge %q (dun nudges lists them)", name)
+	}
+	var unit string
+	if knob == "on" {
+		if d.Fixed || d.Limit {
+			return "", fmt.Errorf("%s is always in force: it has no on", name)
+		}
+	} else {
+		found := false
+		for _, k := range d.Knobs {
+			if k.Name == knob {
+				found, unit = true, k.Unit
+			}
+		}
+		if !found {
+			var names []string
+			for _, k := range d.Knobs {
+				names = append(names, k.Name)
+			}
+			return "", fmt.Errorf("%s has no knob %q (its knobs: %s)", name, knob, orNone(strings.Join(names, ", ")))
+		}
+	}
+	path := dunconfig.ConfigPath()
+	cfg := dunconfig.LoadConfigFile(path)
+	set := cfg.Nudges[name]
+	if verb == "reset" {
+		if knob == "on" {
+			set.On = nil
+		} else {
+			delete(set.Knobs, knob)
+		}
+		set.Bad = nil
+		if set.On == nil && len(set.Knobs) == 0 {
+			delete(cfg.Nudges, name)
+		} else {
+			cfg.Nudges[name] = set
+		}
+		if err := dunconfig.SaveConfig(cfg); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("removed %s from %s; a new session uses the env or the default", args[0], path), nil
+	}
+	v := strings.ToLower(strings.TrimSpace(args[1]))
+	if knob == "on" {
+		on, ok := map[string]bool{"true": true, "on": true, "1": true, "false": false, "off": false, "0": false}[v]
+		if !ok {
+			return "", fmt.Errorf("on: want true or false, not %q", args[1])
+		}
+		set.On = &on
+	} else {
+		n, err := strconv.Atoi(v)
+		if unit == "bool" {
+			b, ok := map[string]int{"true": 1, "on": 1, "1": 1, "false": 0, "off": 0, "0": 0}[v]
+			n, err = b, nil
+			if !ok {
+				err = fmt.Errorf("bad")
+			}
+		}
+		if err != nil || n < 0 {
+			return "", fmt.Errorf("%s: want a whole number ≥ 0, not %q", args[0], args[1])
+		}
+		if set.Knobs == nil {
+			set.Knobs = map[string]int{}
+		}
+		set.Knobs[knob] = n
+	}
+	set.Bad = nil
+	if cfg.Nudges == nil {
+		cfg.Nudges = map[string]dunconfig.NudgeSetting{}
+	}
+	cfg.Nudges[name] = set
+	if err := dunconfig.SaveConfig(cfg); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("saved %s = %s in %s; a new session uses it (an env var or a flag still wins; /limits sets the session)", args[0], v, path), nil
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "none"
+	}
+	return s
 }

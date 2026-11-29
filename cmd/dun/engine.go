@@ -181,6 +181,15 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			em.emit(&proto.ControlEvent{ID: id, Action: action, Message: msg})
 			return
 		}
+		// /limits: sub-agent and job limits for this session (harness/agentlimits.go).
+		if id == "limits" {
+			msg, err := h.LimitsCmd(action)
+			if err != nil {
+				msg = "limits: " + err.Error()
+			}
+			em.emit(&proto.ControlEvent{ID: id, Action: action, Message: msg})
+			return
+		}
 		// /media: media in tool results (harness/toolmedia.go).
 		if id == "media" {
 			msg, err := h.MediaCmd(action)
