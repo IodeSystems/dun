@@ -713,6 +713,11 @@ with no clear one gives each option's pros, cons, risks and its confidence,
 and it asks with `dunctl ask` as the whole bash command ("Asking the user").
 There is no confirm-the-approach step.
 
+Wall-time budget (docs/nudges.md `deadline`): with `--deadline`,
+`DUN_DEADLINE` or `/limits deadline` set, the prompt ends with a line that
+names the budget <D> (a child's prompt too, with its own share). Unset: no
+line.
+
 ## Harbor
 
 `examples/harbor/dun_agent.py` passes `DUN_LEAN` and `DUN_WORKSPACE_RULES`
