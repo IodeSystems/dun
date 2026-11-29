@@ -39,6 +39,9 @@ type Param struct {
 	Flag      string
 	StdinOnly bool
 	Show      string
+	// Repeat: an array flag given once per value (--option A --option B),
+	// each value whole (commas kept), not a comma list.
+	Repeat bool
 }
 
 // Schema is a verb's params, in command-line order. It marshals as a JSON
@@ -100,6 +103,9 @@ type Verb struct {
 	ReadFile, ReadInto string
 	// Timeout is the client's wait (0: DefaultTimeout). DUN_CTL_TIMEOUT overrides.
 	Timeout time.Duration
+	// WaitParam names a duration param that, when given, is the call's own
+	// wait (the client waits that and a margin more).
+	WaitParam string
 }
 
 // DefaultTimeout is a verb's wait when it names none.
@@ -121,6 +127,39 @@ func (v Verb) Wait(getenv func(string) string) time.Duration {
 	}
 	return DefaultTimeout
 }
+
+// waitMargin is how much longer than a WaitParam's duration the client
+// waits: the server's own end of the wait answers first.
+const waitMargin = 10 * time.Second
+
+// WaitFor is Wait for a call with params: a WaitParam's duration, given,
+// over Wait.
+func (v Verb) WaitFor(params map[string]any, getenv func(string) string) time.Duration {
+	if v.WaitParam != "" {
+		if s, _ := params[v.WaitParam].(string); s != "" {
+			if d, err := ParseWait(s); err == nil {
+				return d + waitMargin
+			}
+		}
+	}
+	return v.Wait(getenv)
+}
+
+// ParseWait reads a wait: a Go duration (90s, 5m), or seconds.
+func ParseWait(s string) (time.Duration, error) {
+	s = strings.TrimSpace(s)
+	if d, err := time.ParseDuration(s); err == nil && d > 0 {
+		return d, nil
+	}
+	if n, err := strconv.ParseFloat(s, 64); err == nil && n > 0 {
+		return time.Duration(n * float64(time.Second)), nil
+	}
+	return 0, fmt.Errorf("not a duration: %q (e.g. 90s, 5m, 1h)", s)
+}
+
+// AskWait is how long `dunctl ask` waits with no --timeout: in practice
+// until the person answers.
+const AskWait = 7 * 24 * time.Hour
 
 // stepArg is a step number as a positional argument.
 func stepArg(name, desc string) Param {
@@ -190,8 +229,19 @@ var Verbs = []Verb{
 			{Name: "every_bytes", Type: "string", Desc: "a report each N more bytes written; 0 off", Show: "N"},
 			{Name: "mute", Type: "string", Desc: "on: no reports and no end notice; it keeps running", Enum: []string{"on", "off"}, Show: "on|off"},
 		}},
-	{Name: "ask", Method: "ask", Help: "A sub-agent's question to the agent that started it. Then end your turn: the answer is your next message.",
-		Params: Schema{{Name: "question", Type: "string", Desc: "the question", Required: true, Pos: true, Show: `"<question>"`}}},
+	{Name: "ask", Method: "ask", Help: "Ask the user a question and wait for the answer, which is printed: the option picked (with --multi one line per pick) or the user's own words. " +
+		"Give at least two options and the one you recommend. Run it alone as the bash command: then a dun restart while it waits asks it again. " +
+		"From a sub-agent it is a question to the agent that started it (options and flags are sent with it): then end your turn, the answer is your next message.",
+		Params: Schema{
+			{Name: "question", Type: "string", Desc: "the question", Required: true, Pos: true, Show: `"<question>"`},
+			{Name: "options", Type: "array", Flag: "option", Repeat: true, Desc: "a choice; once per option, at least two", Show: `"<choice>"`},
+			{Name: "recommended", Type: "array", Flag: "recommend", Repeat: true, Desc: "the option you recommend, as written (with --multi: once per option to check)", Show: `"<choice>"`},
+			{Name: "multi", Type: "boolean", Desc: "the user may pick several options", Show: ""},
+			{Name: "timeout", Type: "string", Desc: "stop waiting after this long (default: until answered)", Show: "5m"},
+		},
+		FlagAliases: map[string]string{"options": "options", "opt": "options", "recommended": "recommended", "rec": "recommended"},
+		Example:     `dunctl ask "Which database?" --option Postgres --option SQLite --recommend SQLite`,
+		Timeout:     AskWait, WaitParam: "timeout"},
 	{Name: "recap", Method: "recap", Help: "Replace this turn's work, since the latest message to you, with a summary: what happened and what is true now, " +
 		"standing on its own. Your own context only: a parent's or a sub-agent's. Each removed call stays as a one-line stub with the path " +
 		"of its result, to read again. The summary is read from stdin when stdin is a file or a pipe, else from --summary.",
@@ -228,6 +278,9 @@ func (v Verb) Usage() string {
 			s := "--" + p.flag() + " " + p.Show
 			if !p.Required {
 				s = "[" + s + "]"
+			}
+			if p.Repeat {
+				s += "…"
 			}
 			parts = append(parts, s)
 		}
@@ -361,7 +414,10 @@ func Parse(args []string) (v Verb, params map[string]any, session, help string, 
 			params[p.Name] = val // --title "x" for the positional title, --desc "x" for the body
 			continue
 		}
-		if p.Type == "array" {
+		if p.Type == "array" && p.Repeat {
+			list, _ := params[p.Name].([]string)
+			params[p.Name] = append(list, val)
+		} else if p.Type == "array" {
 			var list []string
 			for _, x := range strings.Split(val, ",") {
 				if x = strings.TrimSpace(x); x != "" {
@@ -478,7 +534,7 @@ func Run(args []string, getenv func(string) string, stdin io.Reader, stdinData b
 		return 1
 	}
 	raw, _ := json.Marshal(params)
-	ctx, cancel := context.WithTimeout(context.Background(), v.Wait(getenv))
+	ctx, cancel := context.WithTimeout(context.Background(), v.WaitFor(params, getenv))
 	defer cancel()
 	rep, err := Call(ctx, env.Sock, Request{ID: 1, Method: v.Method, Token: env.Token, Session: env.Session, Params: raw})
 	if err != nil {
