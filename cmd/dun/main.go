@@ -284,7 +284,7 @@ func main() {
 	leanFlag := flag.Bool("lean", false, "alias of --profile default (--lean=false: --profile legacy). Also DUN_LEAN=1")
 	profileFlag := flag.String("profile", "", "the session's profile: default (lean mode: the tools are bash, read and write; the plan is a file and dunctl plan|agent|bash|ask|recap run through bash, docs/lean.md) or legacy (the old mode, = DUN_LEAN=0, to be removed). Also DUN_PROFILE. Fixed for a session")
 	planFlag := flag.String("plan", "", "start the session with this plan `file` (docs/plan-format.md): it is checked, every problem reported with its line, and becomes the session's plan; its result is written beside it (<name>.result.json, or DUN_PLAN_RESULT) when the session ends. Lean mode; with -p and no task, the task is to carry it out")
-	conductFlag := flag.Bool("conduct", false, "conductor mode (lean): every ready step goes to a sub-agent, the main session joins their reports and closes or reopens each step. Also DUN_CONDUCT=1; DUN_CONDUCT_MAX (1), DUN_SUB_CONTEXT (step|step+notes|step+notes+files)")
+	conductFlag := flag.Bool("conduct", false, "conductor mode (lean): every ready step goes to a sub-agent, the main session joins their reports and closes or reopens each step. Also DUN_CONDUCT=1; DUN_CONDUCT_MAX (1, clamped to DUN_AGENTS_MAX), DUN_SUB_CONTEXT (step|step+notes|step+notes+files)")
 	var media mediaFlag
 	flag.Var(&media, "media", "attach the image `file` (png, jpeg, gif, webp) to the task's first message; repeat for more: dun --media shot.png -p \"what is wrong here\"")
 	// `dun completion [shell]` and its `dun __complete sessions`: after the

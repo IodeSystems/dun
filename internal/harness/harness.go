@@ -493,6 +493,10 @@ type Harness struct {
 	// that from a child would stop the servers out from under the parent.
 	agMu  sync.Mutex
 	agSeq int
+	// spawnQ holds the spawns over agents.max, limits /limits's values
+	// (agentlimits.go; the root's).
+	spawnQ spawnQueue
+	limits sessionLimits
 
 	// trace names each model request (trace.go). nil in a bare test harness.
 	trace *tracer
@@ -519,6 +523,9 @@ type Harness struct {
 	gate       TurnGate     // how a message enters while a turn runs (turngate.go)
 	noteMu     sync.Mutex
 	queue      []queued // messages not yet delivered to the model
+	// childNoticeUsed is the chars of sub-agent report notices this turn
+	// delivered (foldChildNotices, agents.notice_chars). Under noteMu.
+	childNoticeUsed int
 	// lifted are the person's messages the next stored tool result carries
 	// (delivery.go). Guarded by noteMu.
 	lifted []queued
@@ -1006,7 +1013,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 			continue
 		}
 		h.markStarting(s.ID)
-		wg := &sync.WaitGroup{}                     // an added server's: nobody waits on it
+		wg := &sync.WaitGroup{} // an added server's: nobody waits on it
 		// a child's own: its first turn wants them; lean: the prompt lists
 		// the servers as they are once the session starts (leanmcp.go)
 		if mcpserver.IsBuiltin(s.ID) || own[s.ID] || cfg.Lean {
@@ -1330,8 +1337,9 @@ func (h *Harness) Close() {
 	h.markClosed()
 	h.settleClose()
 	h.netWaitClose()
-	h.asksSessionEnd() // the asks still open get their entry (asks.go)
-	h.leanEnd()        // lean: the plan's result file (leanimport.go)
+	h.asksSessionEnd()  // the asks still open get their entry (asks.go)
+	h.leanEnd()         // lean: the plan's result file (leanimport.go)
+	h.spawnQueueClose() // nothing queued starts now (agentlimits.go)
 	h.closeAgents()
 	h.leanClose() // the control socket (leanctl.go)
 	// A sync of folded history in flight gets a moment, so a one-shot run

@@ -136,6 +136,8 @@ func TestRouteSlash(t *testing.T) {
 		`until goal "Tests  Pass" turns 3`:     {"control", "until", `goal "Tests  Pass" turns 3`},
 		"until":                                {"control", "until", ""},
 		"media":                                {"control", "media", ""},
+		"limits":                               {"control", "limits", ""},
+		"limits agents 4":                      {"control", "limits", "agents 4"},
 		"media cap 20MB":                       {"control", "media", "cap 20MB"},
 		"mcp tools el":                         {"control", "mcptools", "el"},
 		"mcp tools":                            {"control", "mcptools", ""},

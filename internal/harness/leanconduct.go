@@ -45,8 +45,9 @@ import (
 // Isolation per dispatch (stepDispatch.iso): shared (the parent's tree, the
 // only one built), worktree and copy. Phase 2 fills in joinMerge for the
 // two others (merge the child's tree back, a conflict sent back as a
-// reopen); until then they are refused at start (ConductSettings), and so is
-// more than one child at once in a shared tree.
+// reopen); until then they are refused at start (ConductSettings). In a
+// shared tree more than one child runs at once only on steps whose files:
+// (write sets) do not overlap (leanOverlapping, agentlimits.go).
 
 // The context modes of a step's sub-agent (DUN_SUB_CONTEXT).
 const (
@@ -57,7 +58,7 @@ const (
 
 // The isolations a dispatch takes (DUN_CONDUCT_ISOLATION).
 const (
-	ConductShared   = "shared"   // the parent's tree: one child at a time
+	ConductShared   = "shared"   // the parent's tree: children at once only on disjoint files:
 	ConductWorktree = "worktree" // a git worktree per step (subisolation.go); phase 2
 	ConductCopy     = "copy"     // a snapshot dir, for a workspace not in git; phase 2
 )
@@ -99,9 +100,9 @@ func ConductSettings(max int, iso string) (string, error) {
 	default:
 		return "", fmt.Errorf("conduct isolation %q: want %s, %s or %s", iso, ConductShared, ConductWorktree, ConductCopy)
 	}
-	if max > 1 && iso == ConductShared {
-		return "", fmt.Errorf("DUN_CONDUCT_MAX=%d: sub-agents in one shared tree overwrite each other's work; more than 1 needs an isolation other than %s", max, ConductShared)
-	}
+	// max > 1 in a shared tree: steps run at once only when their files:
+	// do not overlap (leanConductNext); others wait (Carl 2026-11-28).
+	_ = max
 	return iso, nil
 }
 
@@ -188,6 +189,9 @@ type stepStat struct {
 	sincePrevRounds int
 	// pending is a reopen waiting for its dispatch.
 	pending *stepDispatch
+	// crossed are other steps' children's writes into this step's files
+	// while its child ran (leanCrossWrite): its run's deviations at its end.
+	crossed []string
 }
 
 // stepDispatch is how a step is given to a child: its attempt, the
@@ -263,12 +267,14 @@ func (h *Harness) leanConductOn() bool {
 	return h.cfg.Conduct || h.nudgeOn(nudgeConduct)
 }
 
-// leanConductMax is how many children conduct runs at once.
+// leanConductMax is how many children conduct runs at once: conduct.max,
+// clamped to agents.max (agentlimits.go).
 func (h *Harness) leanConductMax() int {
-	if n := h.cfg.ConductMax; n > 0 {
-		return n
+	n := h.cfg.ConductMax
+	if n <= 0 {
+		n = max(h.nudgeKnob(nudgeConduct, "max"), 1)
 	}
-	return max(h.nudgeKnob(nudgeConduct, "max"), 1)
+	return min(n, h.agentsMax())
 }
 
 func (h *Harness) leanConductIso() string { return orStr(h.cfg.ConductIso, ConductShared) }
@@ -414,7 +420,7 @@ func (r *Harness) leanConductTick() {
 			r.leanConductTick()
 		}
 	}()
-	for r.leanBusy() < r.leanConductMax() {
+	for r.leanBusy() < r.leanConductMax() && r.agentSlotFree() {
 		id, d := r.leanConductNext()
 		if id == "" {
 			break
@@ -439,7 +445,7 @@ func (r *Harness) leanConductNext() (string, stepDispatch) {
 		if s := r.lean.stats[n.ID]; s != nil && s.pending != nil && (n.Status == taskgraph.Todo || n.Status == taskgraph.Doing) {
 			d := *s.pending
 			r.lean.mu.Unlock()
-			if !r.leanStepHasChild(n.ID) {
+			if !r.leanStepHasChild(n.ID) && len(r.leanOverlapping(pl, n.ID)) == 0 {
 				return n.ID, d
 			}
 			r.lean.mu.Lock()
@@ -449,6 +455,11 @@ func (r *Harness) leanConductNext() (string, stepDispatch) {
 	for _, id := range leanplan.Ready(pl) {
 		n := pl.Get(id)
 		if childOwned(n) || r.leanStepHasChild(id) {
+			continue
+		}
+		// Shared tree: overlapping files wait for the busy step (serialized,
+		// not refused); a step with no files: runs alone.
+		if r.leanConductIso() == ConductShared && len(r.leanOverlapping(pl, id)) > 0 {
 			continue
 		}
 		return id, stepDispatch{}
@@ -495,11 +506,57 @@ func (r *Harness) leanConductState() {
 }
 
 // leanAgentRunWith starts a child on step id as d says (leanAgentRun is d's
-// zero value: a first attempt, shared).
+// zero value: a first attempt, shared), or queues it over agents.max
+// (agentlimits.go): the answer says so, and the start is a notice.
 func (h *Harness) leanAgentRunWith(id string, d stepDispatch) (string, error) {
 	if h.parent != nil {
-		return "", fmt.Errorf("a sub-agent does not start agents")
+		return "", errors.New(depthRefusal(true))
 	}
+	pl := h.leanPlanNow()
+	s := pl.Get(id)
+	if s == nil {
+		return "", fmt.Errorf("no step %s: dunctl plan show lists them", id)
+	}
+	switch s.Status {
+	case taskgraph.Done, taskgraph.Dropped:
+		return "", fmt.Errorf("step %s is [%s]: nothing to work", id, leanplan.Box(s.Status))
+	}
+	if h.spawnQueuedFor(id, "") {
+		return "", fmt.Errorf("step %s is queued already: it starts when a running sub-agent finishes (dunctl agent ls; dunctl agent stop %s takes it out)", id, id)
+	}
+	// Shared tree: a step whose files overlap a busy step's may overwrite
+	// its work. The conductor never dispatches such a pair (leanConductNext);
+	// a manual run is warned, not refused.
+	warn := ""
+	if over := h.leanOverlapping(pl, id); len(over) > 0 && orStr(d.iso, h.leanConductIso()) == ConductShared {
+		warn = fmt.Sprintf(" Note: its files overlap step %s's, worked now in the same tree; the two may overwrite each other's changes.", strings.Join(over, ", "))
+	}
+	e := &queuedSpawn{what: "sub-agent on step " + id, step: id,
+		start: func(later bool) (string, error) {
+			out, err := h.leanAgentStart(id, d)
+			if err == nil && later {
+				h.leanSettle() // started from the queue: the plan moves as agent.run's does
+			}
+			return out, err
+		},
+		// Out of every ready list while it waits (leanStepHasChild counts it).
+		onQueue: func() {
+			if s.Status != taskgraph.Doing {
+				_ = h.leanPlanEdit(func(p *taskgraph.Graph) error { return leanplan.SetStatus(p, id, taskgraph.Doing, "") })
+			}
+		}}
+	out, queued, err := h.spawnGated(e)
+	if err != nil {
+		return "", err
+	}
+	if queued {
+		return "Step " + id + " is " + out + warn, nil
+	}
+	return out + warn, nil
+}
+
+// leanAgentStart starts the child on step id (the slot is the caller's).
+func (h *Harness) leanAgentStart(id string, d stepDispatch) (string, error) {
 	if d.iso == "" {
 		d.iso = h.leanConductIso()
 	}
@@ -756,7 +813,8 @@ func (s *subAgent) leanChildDone(step string) {
 		st.runs = append(st.runs, run)
 	}
 	run.Tokens, run.Rounds, run.Reads, run.Rereads = tokensOf(u), rounds, reads, rereads
-	run.FilesChanged, run.Deviations = changed, sr.Deviations
+	run.FilesChanged, run.Deviations = changed, append(sr.Deviations, st.crossed...)
+	st.crossed = nil
 	run.Ended = time.Now().UTC()
 	run.reportText = report
 	if node != nil {
@@ -767,9 +825,9 @@ func (s *subAgent) leanChildDone(step string) {
 	r.lean.mu.Unlock()
 	r.leanStepNote(PlanStepNote{Kind: stepDone, Step: step, Child: s.num, Attempt: snap.Attempt, Context: snap.Context,
 		Isolation: snap.Isolation, Tokens: snap.Tokens, Rounds: rounds, Reads: reads, Rereads: rereads,
-		FilesChanged: changed, Deviations: sr.Deviations})
+		FilesChanged: changed, Deviations: snap.Deviations})
 	if !r.leanConductOn() {
-		s.parent.notifyEnded(body + leanReportTail(step))
+		s.parent.notifyChildEnded(s.num, body+leanReportTail(step))
 		return
 	}
 	r.lean.mu.Lock()
@@ -779,7 +837,7 @@ func (s *subAgent) leanChildDone(step string) {
 		defer RecoverSide("lean_join")
 		jc := &joinCtx{r: r, step: step, node: node, run: &snap, report: report}
 		r.leanJoin(jc)
-		s.parent.notifyEnded(body + jc.notice())
+		s.parent.notifyChildEnded(s.num, body+jc.notice())
 		r.lean.mu.Lock()
 		r.lean.joining--
 		r.lean.mu.Unlock()
@@ -876,6 +934,7 @@ func joinConform(jc *joinCtx) {
 			if !inScope(f, scope) {
 				jc.problems = append(jc.problems, fmt.Sprintf("changed %s, outside the step's files: %s", f, strings.Join(scope, ", ")))
 				jc.devs = append(jc.devs, "changed "+f+" outside files: "+strings.Join(scope, ", "))
+				jc.r.leanCrossWrite(jc, f)
 			}
 		}
 	}

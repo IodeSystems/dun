@@ -97,3 +97,30 @@ func TestNudgesCmd_LeanAndJSON(t *testing.T) {
 		t.Error("DUN_LEAN=1 shows the preset")
 	}
 }
+
+// dun nudges set|reset: one knob in config.json; the rest of the file kept;
+// a limit's row reads "limit".
+func TestNudgesCmd_SetReset(t *testing.T) {
+	nudgesHome(t, `{"nudges":{"recap-large":{"chars":30000}}}`)
+	if out := runNudges(t, nil, "set", "agents.max", "4"); !strings.Contains(out, "saved agents.max = 4") {
+		t.Errorf("set: %s", out)
+	}
+	out := runNudges(t, nil, "--legacy")
+	if got := row(t, out, "agents"); !strings.HasPrefix(got, "agents | limit | max=4 agents (file), notice_chars=4000 chars, budget=0 tokens") {
+		t.Errorf("agents row: %s", got)
+	}
+	if got := row(t, out, "recap-large"); !strings.Contains(got, "chars=30000 chars (file)") {
+		t.Errorf("other nudge lost: %s", got)
+	}
+	runNudges(t, nil, "reset", "agents.max")
+	b, _ := os.ReadFile(filepath.Join(os.Getenv("DUN_HOME"), "config.json"))
+	if strings.Contains(string(b), `"agents"`) || !strings.Contains(string(b), "30000") {
+		t.Errorf("after reset:\n%s", b)
+	}
+	for _, bad := range [][]string{{"set", "agents.bogus", "1"}, {"set", "agents.on", "false"}, {"set", "nope.max", "1"}, {"set", "jobs.max", "x"}, {"reset"}} {
+		var o, e bytes.Buffer
+		if code := nudgesCmd(bad, func(string) string { return "" }, &o, &e); code == 0 {
+			t.Errorf("%v taken: %s", bad, o.String())
+		}
+	}
+}

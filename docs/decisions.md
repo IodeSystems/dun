@@ -2651,8 +2651,10 @@ model switch or a crash dropped it with no trace.
   - A reopen starts a new child (attempt N+1) with the reason and the
     previous report, not a tell to the old one: each attempt is one run to
     measure. Reopen works without conduct too, for a step a child ran.
-  - `DUN_CONDUCT_MAX` above 1 is refused while the isolation is `shared`;
-    `worktree` and `copy` are refused until their merge is built (phase 2).
+  - `DUN_CONDUCT_MAX` above 1 was refused while the isolation is `shared`
+    (until "One level of sub-agents; limits with defaults": now steps with
+    disjoint `files:` run at once); `worktree` and `copy` are refused until
+    their merge is built (phase 2).
   - The structured report is a fenced JSON block the brief asks for; the
     files a child wrote with `write` are added to it.
   - The step records live in the process (not the plan store): a resume
@@ -2660,6 +2662,51 @@ model switch or a crash dropped it with no trace.
   - `--profile`, `--plan` and `--conduct` added to dund's allowed engine
     flags (`--profile` was missing: a TUI's `--profile` through dund was
     refused).
+
+## One level of sub-agents; limits with defaults (Carl 2026-11-28)
+
+- **Depth: one level, always.** Carl: "more than one level is the
+  description of work, not parallel execution." A child that wants to split
+  its work proposes the steps in its result; the root adds and runs them.
+  Enforced at every spawn (`spawnAgentFor`, the lean run, the legacy agent
+  call, the socket's parent verbs), not only by the child's tool set, so a
+  new path cannot forget it. The refusal says what to do instead.
+- **Parallelism has a default the user can raise and revert.** `agents.max`
+  2 for every spawn path; `jobs.max` 8 background jobs per session;
+  `agents.notice_chars` 4000 per parent turn; `agents.budget` 0 (off).
+  They are registry entries (kind `limit`), so config.json, env vars and
+  `dun nudges set|reset` reach them; `/limits` changes one for the session
+  and `default` reverts.
+- **Queue, not refuse, over agents.max.** A refusal makes the model retry
+  or poll; a queue keeps the order it asked for and the start arrives as a
+  notice. Live = running or starting; an idle child holds no slot (it costs
+  nothing until told). A tell to an idle child is not held: it is the
+  parent continuing work it already started.
+- **conduct.max is clamped to agents.max**, not replaced: the conductor's
+  own knob stays for eval arms; the conductor fills free slots and never
+  queues.
+- **Shared-tree parallelism by declared files** (Carl, same day: "We should
+  be allowed to run more than one even if we don't have isolation … as soon
+  as the stubs exist, both can be worked on"; "Out of file reads are ok").
+  The refusal of conduct.max > 1 in a shared tree is gone. `files:` is a
+  step's write set; steps whose write sets do not overlap run at once, the
+  rest are serialized; no `files:` means it writes anywhere, so it runs
+  alone. Reads are never checked. A write outside `files:` into another busy
+  step's `files:` is a deviation for both (the join's notice, the other
+  run's record, a tell to the other child). A manual `agent run` on an
+  overlapping step is warned, not refused: the person or the model chose it.
+  conduct.max stays 1 by default: the measured arms ran 1, and a parallel
+  default changes what an eval measures; raise it per run.
+- **jobs.max holds in the foreground, does not refuse.** At the hand-off
+  the command has already run for its wait; refusing would kill that work.
+  Holding costs the turn's time, not its tokens, and an interrupt ends it.
+- **Notice budget folds, keeps order, loses nothing.** The reports are
+  saved (result files, `agent({id})`); the fold line names the children.
+  The turn's first report always goes through, so one long join is never
+  folded away.
+- **Not built**: the TUI status line "agents r/M". The activity strip lists
+  running agents already; a count against the limit needs the limit in an
+  engine event and a place in the status rows: a design call.
 
 ## mcpx (Carl 2026-11-27)
 

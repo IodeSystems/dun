@@ -143,7 +143,7 @@ Settings:
 | env | values | default |
 |---|---|---|
 | `DUN_CONDUCT` | `1` on | off |
-| `DUN_CONDUCT_MAX` | sub-agents at once | 1; more than 1 is refused with `shared` |
+| `DUN_CONDUCT_MAX` | sub-agents at once | 1; clamped to `agents.max` (2); with `shared`, only steps whose `files:` do not overlap run at once (docs/lean.md "Plan hand-off and conductor") |
 | `DUN_CONDUCT_ISOLATION` | `shared` (the session's tree), `worktree`, `copy` | `shared`; the other two are refused until their merge is built |
 | `DUN_SUB_CONTEXT` | `step` (the step's section), `step+notes` (and the plan's notes and the risks of the steps it needs), `step+notes+files` (and each file earlier steps changed, with its sha256 now: one unchanged needs no reread) | `step+notes` |
 | `DUN_PLAN_RESULT` | the result file's path | beside the plan |

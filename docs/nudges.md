@@ -55,6 +55,35 @@ file's `"on": false`; 0 from either turns it off. Flags: `--plan-nudge-rounds`,
 (`1` on, any other value off). `dun nudges` sees the file and the env, not
 a session's flags.
 
+## Limits
+
+`agents` and `jobs` are limits, not cues (`Limit` in the registry): always
+in force, `on` is not used (a file's `"on"` is listed under "not used"), the
+knobs are the setting; `dun nudges` shows `limit` in the on column.
+internal/harness/agentlimits.go; docs/lean.md "One level, and limits".
+
+```json
+{"nudges": {"agents": {"max": 4, "notice_chars": 6000, "budget": 2000000}, "jobs": {"max": 12}}}
+```
+
+- `agents.max` (2, `DUN_AGENTS_MAX`): sub-agents running at once; over it a
+  spawn is queued and its start is a notice. 0 is read as 1. `conduct.max`
+  is clamped to it.
+- `agents.notice_chars` (4000, `DUN_AGENTS_NOTICE_CHARS`): sub-agent report
+  notices a parent turn reads; the rest fold into one line. 0: no fold.
+- `agents.budget` (0 = none, `DUN_AGENTS_BUDGET`): sub-agent tokens a
+  session spends before a spawn is refused.
+- `jobs.max` (8, `DUN_JOBS_MAX`): background jobs per session; at it a
+  command past its wait stays in the foreground. 0 is read as 1.
+
+Precedence for a limit's knob: `/limits` in this session (source
+`session`) > flag > env var > file > default. `/limits agents 4` sets it
+for the session, `/limits agents default` drops the session's value (the
+file, env or default again). `dun nudges set <name>.<knob> <value>` writes
+a knob (or `<name>.on true|false` for a cue) into config.json; `dun nudges
+reset <name>.<knob>` removes it (and the entry when it is left empty). Both
+take effect in a new session; they work for every entry, not only limits.
+
 ## Lean preset
 
 Lean mode (docs/lean.md) is a preset over the registry, `leanNudges` in
@@ -79,7 +108,7 @@ not yet (their text is built in several places).
 
 ## The table
 
-On: the default. Fixed: a notice, always on, no knobs.
+On: the default. Fixed: a notice, always on, no knobs. Limit: always in force, set by its knobs.
 
 | name | on | what the model is told | when | knobs (default, env) | where |
 |------|----|------------------------|------|----------------------|-------|
@@ -100,7 +129,9 @@ On: the default. Fixed: a notice, always on, no knobs.
 | `cd-nudge` | on | Each exec starts in the project dir; cd'ing into it is not needed | an exec command that cd's into the dir it starts in, up to max lines a session | `max` 3 lines | execcd.go |
 | `effort-step-up` | on | (silent) the request's effort one level up; no text is sent | lean mode: after failed tool results in a row, until the step changes | `after` 2 results, `notify` 0 bool | leaneffort.go |
 | `plan-advance` | off | [plan] step N is now yours: <title> · effort; a hand-off recommendation for a low or medium step | lean mode: a plan change leaves the parent with no [>] step and one is ready | `handoff` 1 (`DUN_PLAN_HANDOFF`; 0 drops the hand-off sentence) (`DUN_PLAN_ADVANCE=0` off) | leanadvance.go |
-| `conduct` | off | [conduct] a step's report with dun's join of it (check, files, deviations) and how to close or reopen; every step closed: verify the goal | lean mode, --conduct or DUN_CONDUCT=1: every ready step goes to a sub-agent; a child's run ends | `max` 1 agents (`DUN_CONDUCT_MAX`) (`DUN_CONDUCT=1` on) | leanconduct.go |
+| `conduct` | off | [conduct] a step's report with dun's join of it (check, files, deviations) and how to close or reopen; every step closed: verify the goal | lean mode, --conduct or DUN_CONDUCT=1: every ready step goes to a sub-agent; a child's run ends | `max` 1 agents (`DUN_CONDUCT_MAX`; clamped to `agents.max`; in a shared tree only steps whose `files:` do not overlap run at once) (`DUN_CONDUCT=1` on) | leanconduct.go |
+| `agents` | limit | queued: N running (limit M), the queued start; K more sub-agents finished: dunctl agent ls; the budget refusal | a sub-agent spawn (dunctl agent run, the agent tool, the conductor); a parent turn's sub-agent notices | `max` 2 agents (`DUN_AGENTS_MAX`), `notice_chars` 4000 chars (`DUN_AGENTS_NOTICE_CHARS`), `budget` 0 tokens (`DUN_AGENTS_BUDGET`) | agentlimits.go |
+| `jobs` | limit | [jobs] it stayed in the foreground past its wait: N background jobs were running | a command outlives its wait at the limit | `max` 8 jobs (`DUN_JOBS_MAX`) | agentlimits.go |
 | `memory-trigger` | off | (no model text) runs the memory fork; the person sees a line | a turn's words call for memory | - | memtrigger.go |
 | `overflow-hint` | fixed | your last response was cut off: the request ran out of context | a response cut for length; the retry carries it | - | overflow.go |
 | `exec-clip` | fixed | a result over 20000 chars is clipped to its ends, the gap names the saved file (quoted in the system prompt) | any tool result over execInlineMax | - | exec.go |

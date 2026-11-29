@@ -1127,6 +1127,8 @@ func withExec(inner agent.ToolDispatcher, backend ExecBackend, onCall func(strin
 			}
 			t.Stop()
 		}
+		// jobs.max (agentlimits.go): at the limit the command stays here.
+		held, running, limit := j.holdForJobSlot(ctx)
 		res, done := j.settle()
 		if res.Failed() || !done {
 			markExecFailed(ctx) // failed, or ran past its timeout (plannudge.go)
@@ -1147,6 +1149,9 @@ func withExec(inner agent.ToolDispatcher, backend ExecBackend, onCall func(strin
 			if capped && args.Timeout != nil {
 				out += fmt.Sprintf("\nYour timeout of %ds was capped at %ds.", *args.Timeout, int(execGraceMax.Seconds()))
 			}
+		}
+		if held > 0 {
+			out += "\n" + jobHeldNote(held, running, limit, done, j.h.cfg.Lean)
 		}
 		if onCall != nil {
 			onCall("exec", map[string]any{"command": args.Command}, out)
