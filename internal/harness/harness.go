@@ -618,6 +618,10 @@ type Harness struct {
 	// reloads counts reloadServers calls in flight, starts included: what
 	// follows a reload (indexstate.go's retry) waits for none to be.
 	reloads atomic.Int32
+	// churn counts what switching servers cost this session: connections
+	// stopped and started, and shell restarts (a lean mode change must cost
+	// none of them).
+	churn struct{ stops, starts, shellRestarts atomic.Int32 }
 	// effort is /effort's level (effort.go), applied on every request.
 	effort atomic.Value
 	// offNoted is set once the person was told their model cannot turn

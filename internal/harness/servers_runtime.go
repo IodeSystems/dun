@@ -481,6 +481,7 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 			s.ID, ShellNamespace(s.ID), s.ID)
 	}
 	t0 := time.Now()
+	h.churn.starts.Add(1)
 	mgr := h.mgrFor(s.ID) // a child's own instance is in its own manager
 	gen := h.markStarting(s.ID)
 	// A start can be stopped (cancelStart): switched off while it starts,

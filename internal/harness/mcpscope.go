@@ -140,6 +140,7 @@ func (h *Harness) reconcileServers(ctx context.Context, restart map[string]bool)
 		// session's own.
 		if h.mgr.ServerStarted(id) && direct(o, true) && (!direct(n, ok) || restart[id] || o.Instance != n.Instance) {
 			h.mgr.StopServer(id)
+			h.churn.stops.Add(1)
 			h.noteServer(id, "stopped")
 		}
 		if direct(o, true) && !direct(n, ok) {
@@ -359,7 +360,7 @@ func (h *Harness) SetServerInstance(ctx context.Context, id, scope, instance str
 	case mcpserver.InstanceAgent:
 		// Scripted by the default alone gives way: the server stays
 		// standalone (ViaFromDefaultAgent). A mode set at a scope refuses.
-		if s.Via == mcpserver.ViaShell && s.Scopes.ViaFrom != mcpserver.ViaFromDefault {
+		if !h.cfg.Lean && s.Via == mcpserver.ViaShell && s.Scopes.ViaFrom != mcpserver.ViaFromDefault {
 			return "", fmt.Errorf("%s is scripted: it runs in the session's shell, which a sub-agent shares — agent is for a standalone server", id)
 		}
 	default:
