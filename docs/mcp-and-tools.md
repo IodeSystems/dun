@@ -164,6 +164,14 @@ write at a broader scope cannot change what the row does, because a project's
 or session's value still decides, the flash names that value and the keys that
 unset it.
 
+**Lean mode.** In the `default` (lean) profile every server is scripted
+through mcpx (`docs/lean.md`): the mode column reads `scripted (mcpx)`, `m`
+flashes that, and `/mcp mode` changes nothing (scripted: "already scripted";
+standalone or unset: "nothing to switch"). Scripted means the eval shell
+(mcpshell) only in the legacy profile. A mode or instance no scope sets reads
+`(default)`, not `(global)`; `/mcp mode` that changes nothing says
+"mode unchanged"; the panel flashes the engine's reply.
+
 **Default mode** (2026-11-16). A server no scope sets a mode for takes the
 global default: `/mcp default standalone|scripted`, stored as `"default_via"`
 at the top of `$DUN_HOME/mcp.json` (beside `servers`; a project file's is

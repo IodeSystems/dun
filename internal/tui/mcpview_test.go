@@ -364,3 +364,23 @@ func TestMCPServersView_ReplyFlash(t *testing.T) {
 		t.Errorf("error flash %q", m.flashText)
 	}
 }
+
+// In a lean session the mode column reads scripted (mcpx) and m only
+// explains.
+func TestMCPServersView_LeanMode(t *testing.T) {
+	m, buf := openedTable(t)
+	st := harness.ServerState{ID: "vay", Proto: "https", Via: "", ViaFrom: mcpserver.ScopeGlobal, Lean: true}
+	if got := mcptable.ViaCell(st); got != "scripted (mcpx)" {
+		t.Errorf("lean cell %q", got)
+	}
+	legacy := st
+	legacy.Lean, legacy.Via, legacy.ViaGlobal = false, mcpserver.ViaShell, mcpserver.ViaShell
+	if got := mcptable.ViaCell(legacy); got != "scripted (global)" {
+		t.Errorf("legacy cell %q", got)
+	}
+	m.serversPaging().rows[0].Lean = true
+	m.pg.cur = 0
+	if got := pressKey(m, buf, "m"); got != "" || !strings.Contains(m.flashText, "already scripted") {
+		t.Errorf("lean m: sent %q flash %q", got, m.flashText)
+	}
+}
