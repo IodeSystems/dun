@@ -223,6 +223,17 @@ func routeSlash(line string, r slashRoutes) {
 				scope = mcpserver.ScopeGlobal
 			}
 			r.control("mcp", "add --"+scope+" "+string(b))
+		case "map", "unmap":
+			// An editor server's name keeps its case (/acp lists them);
+			// the scope flag is lower-cased.
+			rest := make([]string, len(args)-1)
+			for i, a := range args[1:] {
+				if strings.HasPrefix(a, "-") {
+					a = strings.ToLower(a)
+				}
+				rest[i] = a
+			}
+			r.control("mcp", strings.TrimSpace(arg(0)+" "+strings.Join(rest, " ")))
 		case "info":
 			if len(args) > 1 {
 				r.reply("usage: /mcp info")

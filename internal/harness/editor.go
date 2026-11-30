@@ -20,6 +20,7 @@ type editorState struct {
 	mu    sync.Mutex
 	offer *proto.EditorOffer
 	at    time.Time
+	sess  editorPrefs // this session's mapping choices, for a session with no file (editormap.go)
 }
 
 // SetEditorOffer records what the editor offered. It returns a log line
@@ -118,16 +119,16 @@ func (h *Harness) EditorView() string {
 	if len(o.Other) > 0 {
 		fmt.Fprintf(&b, "  %-9s %s\n", "other", strings.Join(o.Other, ", "))
 	}
-	if len(o.Servers) == 0 {
-		b.WriteString("MCP servers: none offered")
-		return b.String()
+	b.WriteString(h.editorServerLines(o))
+	auto, from := true, "default"
+	for _, sc := range editorScopes {
+		if p := h.loadEditorPrefs(sc); p.Auto != nil {
+			auto, from = *p.Auto, sc
+			break
+		}
 	}
-	fmt.Fprintf(&b, "MCP servers (%d)\n", len(o.Servers))
-	for _, s := range o.Servers {
-		fmt.Fprintf(&b, "  %s · %s\n", s.Name, editorServerWhat(s))
-		b.WriteString("      not connected\n")
-	}
-	return strings.TrimRight(b.String(), "\n")
+	fmt.Fprintf(&b, "\nnew editor servers connect: %s (%s) · /mcp map auto on|off [--session|--project|--global]", textOnOff(auto), from)
+	return b.String()
 }
 
 func offered(on bool) string {
@@ -135,4 +136,11 @@ func offered(on bool) string {
 		return "offered"
 	}
 	return "not offered"
+}
+
+func textOnOff(b bool) string {
+	if b {
+		return "on"
+	}
+	return "off"
 }

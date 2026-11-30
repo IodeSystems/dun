@@ -27,12 +27,7 @@ func (h *Harness) baseServers() []mcpserver.Server {
 
 // resolveSpecs re-reads every layer.
 func (h *Harness) resolveSpecs() ([]mcpserver.Server, error) {
-	h.srvMu.Lock()
-	sess := make(map[string]mcpserver.SessionServer, len(h.sessSw))
-	for id, s := range h.sessSw {
-		sess[id] = s
-	}
-	h.srvMu.Unlock()
+	sess := h.sessionLayer() // with the editor's servers (editormap.go)
 	servers, err := mcpserver.Resolve(h.configDir(), h.cfg.Workspace, h.cfg.RaglitHome, h.baseServers(), sess, h.cfg.AutostartOverride)
 	return withoutDirServers(servers, h.cfg), err
 }

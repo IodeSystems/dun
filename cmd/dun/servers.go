@@ -262,6 +262,8 @@ func runMCPCmd(ctx context.Context, h *harness.Harness, action string) string {
 			msg += "\n" + docs
 		}
 		return msg
+	case "map", "unmap":
+		return h.EditorMapCmd(ctx, verb, strings.Fields(arg))
 	case "mode", "via", "move":
 		return runViaCmd(ctx, h, strings.Fields(arg))
 	case "default":

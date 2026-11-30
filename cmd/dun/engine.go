@@ -174,7 +174,7 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 		// The ACP bridge's own messages (editor.go): no reply event, so no
 		// slash prompt of the editor's takes one for its answer.
 		if id == "editor" {
-			go editorCmd(h, action)
+			go editorCmd(ctx, h, action)
 			return
 		}
 		// /acp: what the ACP editor offered and what dun does with it.
