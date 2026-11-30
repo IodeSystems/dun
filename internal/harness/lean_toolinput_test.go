@@ -1,9 +1,93 @@
 package harness
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
+
+func TestParseExecArgs(t *testing.T) {
+	ok := []struct {
+		in, cmd string
+		timeout int
+		stdin   bool
+	}{
+		{`{"command":"ls"}`, "ls", -1, false},
+		{`{"cmd":"ls","timeout":"90"}`, "ls", 90, false},
+		{`{"script":"ls","timeout":12.0,"stdin":"true"}`, "ls", 12, true},
+		{`{"command":"ls","timeout":null}`, "ls", -1, false},
+	}
+	for _, c := range ok {
+		a, err := parseExecArgs(c.in)
+		if err != nil || a.Command != c.cmd || a.Stdin != c.stdin || (c.timeout < 0) != (a.Timeout == nil) || (a.Timeout != nil && *a.Timeout != c.timeout) {
+			t.Errorf("%s: %+v, %v", c.in, a, err)
+		}
+	}
+	for _, in := range []string{`not json`, `[1]`, `{"command":5}`, `{"command":"x","timeout":"soon"}`, `{"command":"x","timeout":{}}`} {
+		if _, err := parseExecArgs(in); err == nil || !strings.Contains(err.Error(), `"command": string`) {
+			t.Errorf("%s: err %v, want one naming the shape", in, err)
+		}
+	}
+}
+
+func TestLean_BashDescriptionNoPolling(t *testing.T) {
+	d := leanBashDef(nil).Function.Description
+	if !strings.Contains(d, "do not sleep, poll or re-run") {
+		t.Errorf("description: %s", d)
+	}
+}
+
+func TestLean_ToolAliases(t *testing.T) {
+	var mu sync.Mutex
+	starts := map[string]ToolStart{}
+	h, ws := leanHarness(t, func(c *Config) {
+		c.OnToolStart = func(e ToolStart) { mu.Lock(); starts[e.CallID] = e; mu.Unlock() }
+	})
+	_ = os.WriteFile(filepath.Join(ws, "a.txt"), []byte("hello\n"), 0o644)
+	if out := leanCall(t, h, "s1", "shell", map[string]any{"cmd": "echo viaalias"}); !strings.Contains(out, "viaalias") {
+		t.Errorf("shell: %s", out)
+	}
+	if out := leanCall(t, h, "s2", "cat", map[string]any{"path": "a.txt"}); !strings.Contains(out, "hello") {
+		t.Errorf("cat: %s", out)
+	}
+	if out := leanCall(t, h, "s3", "str_replace", map[string]any{"path": "a.txt", "old": "hello", "new": "bye"}); strings.HasPrefix(out, "ERROR") {
+		t.Errorf("str_replace: %s", out)
+	}
+	if b, _ := os.ReadFile(filepath.Join(ws, "a.txt")); string(b) != "bye\n" {
+		t.Errorf("file: %q", b)
+	}
+	// Args that do not fit write: the existing error.
+	if out := leanCall(t, h, "s4", "edit", map[string]any{"path": "a.txt", "old_str": "x"}); !strings.Contains(out, "no tool") {
+		t.Errorf("edit misfit: %s", out)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if s := starts["s1"]; s.Alias != "shell" {
+		t.Errorf("alias not recorded: %+v", s)
+	}
+	if s := starts["s3"]; s.Alias != "str_replace" || s.Tool != "file_edit" {
+		t.Errorf("write alias: %+v", s)
+	}
+	if clientToolName("shell", nil, "") != "exec" || clientToolName("cat", nil, "") != "file_read" {
+		t.Error("clientToolName does not map aliases")
+	}
+}
+
+func TestEditMissHint(t *testing.T) {
+	body := "alpha\nbeta\n  gamma\nbeta\n"
+	if got := editMissHint("f", "beta", body, 2); !strings.Contains(got, "lines 2, 4") {
+		t.Errorf("multi: %s", got)
+	}
+	got := editMissHint("f", "gamma\ndelta", body, 0)
+	if !strings.Contains(got, "3\t  gamma") || !strings.Contains(got, "1 of 2") {
+		t.Errorf("near: %s", got)
+	}
+	if got := editMissHint("f", "zzz", body, 0); !strings.Contains(got, "does not appear") {
+		t.Errorf("none: %s", got)
+	}
+}
 
 // TestPlanEdit_ToleratesWhitespaceDifferences is the spec's proof: a
 // plan-file edit whose old-string differs from the file only by internal
