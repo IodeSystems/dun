@@ -777,6 +777,11 @@ func (h *Harness) UntilCmd(action string) (string, error) {
 	u.mu.Unlock()
 	h.untilChanged()
 	msg := "until: " + untilWords(conds)
+	if untilHas(conds, UntilPlan) != nil {
+		if open, _ := h.untilPlanCounts(context.Background()); open == 0 {
+			msg += " · no plan yet: stops after each turn"
+		}
+	}
 	if untilHas(conds, UntilTurns) == nil {
 		msg += fmt.Sprintf(" · at most %d turns", untilDefaultCap)
 	}

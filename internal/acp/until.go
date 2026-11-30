@@ -230,7 +230,7 @@ func (s *session) onUntil(u *proto.Until) {
 	switch {
 	case u.Running && u.Turn > 1 && (prev == nil || prev.Turn != u.Turn):
 		s.text(fmt.Sprintf("\n\n_until: turn %d of %d_\n\n", u.Turn, u.Cap))
-	case !u.Running && wasRunning && u.Stopped != "":
+	case !u.Running && wasRunning && u.Stopped != "" && !idlePlanStop(u.Stopped):
 		s.text("\n\n_until: stopped · " + u.Stopped + "_\n")
 	}
 	if !u.Running && held {
@@ -243,6 +243,13 @@ func (s *session) onUntil(u *proto.Until) {
 		}
 		s.endTurn(stop, nil)
 	}
+}
+
+// idlePlanStop reports whether a run stopped after its first turn on an
+// empty or drained plan: the run did nothing past a normal turn, so it
+// needs no line. Matches harness.untilStep's "<stop> (turn N of M)".
+func idlePlanStop(stopped string) bool {
+	return strings.HasPrefix(stopped, "plan empty (turn 1 ") || strings.HasPrefix(stopped, "plan drained (turn 1 ")
 }
 
 // ownUntilReply reports whether a /until reply answers a line the bridge

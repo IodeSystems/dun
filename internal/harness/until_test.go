@@ -182,6 +182,20 @@ func TestUntil_PlanEmpty(t *testing.T) {
 	}
 }
 
+// /until plan with no plan says the run stops after each turn.
+func TestUntil_PlanEmptyNote(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	h := startUntil(t, &untilRunner{}, t.TempDir(), nil)
+	defer h.Close()
+	msg, err := h.UntilCmd("plan")
+	if err != nil || !strings.Contains(msg, "no plan yet: stops after each turn") {
+		t.Fatalf("plan: %q, %v", msg, err)
+	}
+	if msg, _ := h.UntilCmd("turns 5"); strings.Contains(msg, "no plan yet") {
+		t.Fatalf("turns: %q", msg)
+	}
+}
+
 func TestUntil_GoalJudge(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	r := &untilRunner{act: func(k int) *llm.ToolCall { return untilExec(k, "true") },

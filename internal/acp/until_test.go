@@ -147,3 +147,38 @@ func TestUntilCancelled(t *testing.T) {
 		t.Fatalf("prompt: %+v", res)
 	}
 }
+
+// A run that stopped after turn 1 on an empty or drained plan adds no
+// line; the held prompt is still answered. Other stops print.
+func TestUntilIdlePlanStopQuiet(t *testing.T) {
+	for _, c := range []struct {
+		stopped string
+		line    bool
+	}{
+		{"plan empty (turn 1 of 20)", false},
+		{"plan drained (turn 1 of 20)", false},
+		{"plan drained (turn 2 of 20)", true},
+		{"goal met: ok (turn 1 of 20)", true},
+	} {
+		r, res := configRig(t)
+		ch := r.prompt(res.SessionId, "work")
+		r.d.next()
+		conds := []proto.UntilCond{{Kind: "plan"}}
+		r.d.emit(&proto.UserEcho{ID: "m1", Content: "work"}, &proto.Turn{Kind: "user"},
+			&proto.Until{Conds: conds, Cap: 20, Turn: 1, Running: true}, &proto.Done{})
+		pending(t, ch, "run goes on")
+		r.d.emit(&proto.Until{Conds: conds, Cap: 20, Turn: 1, Stopped: c.stopped})
+		if res := waitPrompt(t, ch); res.stop != sdk.StopReasonEndTurn {
+			t.Fatalf("%s: prompt %+v", c.stopped, res)
+		}
+		var text strings.Builder
+		for _, u := range r.ed.take() {
+			if u.AgentMessageChunk != nil && u.AgentMessageChunk.Content.Text != nil {
+				text.WriteString(u.AgentMessageChunk.Content.Text.Text)
+			}
+		}
+		if got := strings.Contains(text.String(), "until: stopped"); got != c.line {
+			t.Errorf("%s: line %v, text %q", c.stopped, got, text.String())
+		}
+	}
+}
