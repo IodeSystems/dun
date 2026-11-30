@@ -428,6 +428,7 @@ func (m *tuiModel) serverKey(v *mcpServersView, k string) bool {
 		m.flashText, m.flashUntil = "no engine right now — /reconnect first", time.Now().Add(flashFor)
 		return true
 	}
+	m.mcpAwait = true // the engine's reply replaces this echo (mcpReplyFlash)
 	m.flashText, m.flashUntil = "/"+line, time.Now().Add(flashFor)
 	if note != "" {
 		m.flashText += " — " + note
@@ -554,4 +555,26 @@ func instanceSentence(st harness.ServerState) string {
 		mcpserver.InstanceAgent:   "this session's own connection, and one more for each sub-agent",
 	}[st.Instance]
 	return s + " (set " + map[string]string{mcpserver.ScopeGlobal: "for every project", mcpserver.ScopeProject: "for this project", mcpserver.ScopeSession: "for this session"}[st.InstanceFrom] + ") — i changes it"
+}
+
+// mcpReplyFlash shows the first line of the engine's reply to a command the
+// /mcp panel sent, in the flash: the transcript line is behind the panel, so
+// a refusal or a no-op would otherwise be invisible. The note about a scope
+// that still decides (overrideNote) is kept after it.
+func (m *tuiModel) mcpReplyFlash(msg string) {
+	if !m.mcpAwait {
+		return
+	}
+	m.mcpAwait = false
+	first, rest, _ := strings.Cut(strings.TrimSpace(msg), "\n")
+	if first == "" {
+		return
+	}
+	if _, note, ok := strings.Cut(m.flashText, " — "); ok {
+		first += " — " + note
+	}
+	if strings.TrimSpace(rest) != "" {
+		first += " (more in the transcript)"
+	}
+	m.flashText, m.flashUntil = first, time.Now().Add(flashFor*2)
 }

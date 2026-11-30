@@ -270,6 +270,7 @@ type tuiModel struct {
 	curMaxKey    int
 	askParked    bool   // a question is open but its picker was put away (askpark.go)
 	flashText    string // a short status-line note (askpark.go)
+	mcpAwait     bool   // the /mcp panel sent a command: the engine's reply goes to the flash too (mcpview.go)
 	// slashLine is the slash line being run, as typed: /schedule and /loop
 	// send their text with its spacing and newlines, which the fields every
 	// command gets have lost. schedEditAsk is the entry a bare

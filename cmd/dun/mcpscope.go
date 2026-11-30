@@ -119,11 +119,27 @@ func runViaCmd(ctx context.Context, h *harness.Harness, f []string) string {
 	} else {
 		via = map[string]string{"": mcpserver.ViaDirect, mcpserver.ViaShell: mcpserver.ViaShell}[v]
 	}
+	before, _ := stateOf(h, id)
 	restarted, err := h.MoveServer(ctx, id, scope, via)
 	if err != nil {
 		return "mcp mode: " + err.Error()
 	}
 	st, _ := stateOf(h, id)
+	if viaUnchanged(before, st, restarted) {
+		// Said first: a no-op reads as a refusal otherwise.
+		return id + ": mode unchanged (" + mcptable.ViaCell(st) + ")" + "\n" + modeReply(id, scope, via, st, restarted, h)
+	}
+	return modeReply(id, scope, via, st, restarted, h)
+}
+
+// viaUnchanged reports a /mcp mode that left the row's mode and its deciding
+// scope as they were, without restarting the shell.
+func viaUnchanged(before, after harness.ServerState, restarted bool) bool {
+	return before.Via == after.Via && before.ViaFrom == after.ViaFrom && !restarted
+}
+
+// modeReply is the line (and notes) /mcp mode answers with.
+func modeReply(id, scope, via string, st harness.ServerState, restarted bool, h *harness.Harness) string {
 	word := "unset"
 	if via != "" {
 		word = mcpserver.ModeWord(via)

@@ -342,3 +342,25 @@ func TestCells_DefaultIsNotGlobal(t *testing.T) {
 		t.Errorf("instance %q", got)
 	}
 }
+
+// The engine's reply to a command the panel sent shows in the flash (the
+// transcript line is behind the panel); a reply nobody there asked for does not.
+func TestMCPServersView_ReplyFlash(t *testing.T) {
+	m, buf := openedTable(t)
+	m.pg.cur = 0
+	pressKey(m, buf, "m")
+	*m = m.feed(evMsg{"type": "control", "id": "slash", "message": "playwright: mode unchanged (standalone, default)\nmore"})
+	if !strings.HasPrefix(m.flashText, "playwright: mode unchanged (standalone, default)") || !strings.Contains(m.flashText, "more in the transcript") {
+		t.Errorf("flash %q", m.flashText)
+	}
+	m.flashText = ""
+	*m = m.feed(evMsg{"type": "control", "id": "slash", "message": "mcp mode: some error"})
+	if m.flashText != "" {
+		t.Errorf("an unasked reply flashed: %q", m.flashText)
+	}
+	pressKey(m, buf, "m")
+	*m = m.feed(evMsg{"type": "control", "id": "slash", "message": "mcp mode: playwright has instance agent"})
+	if m.flashText != "mcp mode: playwright has instance agent" {
+		t.Errorf("error flash %q", m.flashText)
+	}
+}
