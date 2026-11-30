@@ -574,6 +574,48 @@ func TestPlanScreen_EveryOccurrenceNamesAllBlockersAndParents(t *testing.T) {
 	}
 }
 
+// The selection stays on the selected node by id when a live update finishes
+// that node's own tree: the node's key leaves the live keys (it becomes body
+// text in the ≡ row), so the selection moves to the ≡ row, and the next key
+// acts on it.
+func TestPlanScreen_SelectionSurvivesFinishedTree(t *testing.T) {
+	// Two trees: the finished one (node 1) and the open one (2, 3 under it).
+	ev := func() evMsg {
+		return evMsg{"type": "plan", "mode": true, "total": 3.0, "done": 1.0, "rows": []any{
+			map[string]any{"id": "1", "title": "Old work", "status": "done"},
+			map[string]any{"id": "2", "title": "Decide", "status": "doing"},
+			map[string]any{"id": "3", "title": "Do it", "status": "todo", "needs": []any{"2"}, "depth": 1.0},
+		}}
+	}
+	m, _ := planModel(t, 100, 30)
+	m = m.notePlan(ev())
+	m.planPaging().view = planOrder
+	m.syncPager()
+	// Live rows are 2 and 3; select 2 (cur 0).
+	m.pg.cur = 0
+	if got := m.planPaging().keys[m.pg.cur]; got != "2#1" {
+		t.Fatalf("selected key %q", got)
+	}
+	// The selected node's own tree finishes: 2 and 3 both done.
+	e := ev()
+	e["done"] = 3.0
+	e["rows"].([]any)[1].(map[string]any)["status"] = "done"
+	e["rows"].([]any)[2].(map[string]any)["status"] = "done"
+	m = m.notePlan(e)
+	v := m.planPaging()
+	// 2's key is gone from the live keys; the selection is on the ≡ row.
+	if v.keys[m.pg.cur] != "≡" {
+		t.Fatalf("selection on key %q, want the finished row; keys %v", v.keys[m.pg.cur], v.keys)
+	}
+	// enter on the finished row opens to its trees, where node 2 is.
+	nm, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	m = nm.(tuiModel)
+	plain := ansi.Strip(m.drawView())
+	if !strings.Contains(plain, "2 ✓ Decide") || !strings.Contains(plain, "3 ✓ Do it") {
+		t.Errorf("the finished row does not open to the finished tree:\n%s", plain)
+	}
+}
+
 // d, e and m lend the composer and /plan comes back where it was once the
 // line is sent, or put aside with esc: dropping several nodes is d, enter
 // for each, not a reopen and a walk back to the node each time.

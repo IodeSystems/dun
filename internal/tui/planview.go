@@ -65,6 +65,10 @@ type planView struct {
 	// so the selection follows a node when the rows move (keepPlace).
 	order []int
 	keys  []string
+	// finished is the node ids in the finished section (the ≡ row's body)
+	// from the last layout: keepPlace moves the selection there when the
+	// selected node's own tree finishes and its key leaves the live keys.
+	finished map[string]bool
 	// animating: the last layout has a row in motion, so the pulse runs.
 	animating bool
 	// view is how the rows are laid out (planOutline, planOrder, planFlat),
@@ -346,7 +350,13 @@ func (v *planView) page() pageDoc {
 	// Finished trees, out of the way: one row at the end that opens to them
 	// (USER 2026-11-05: "clear done trees and move them out"). The graph
 	// keeps them; this is the view.
+	v.finished = nil
 	if len(done) > 0 {
+		ids := map[string]bool{} // a repeat is not another node
+		for _, d := range done {
+			ids[v.rows[d.i].id] = true
+		}
+		v.finished = ids
 		var body []string
 		for _, d := range done {
 			r := v.rows[d.i]
@@ -355,10 +365,6 @@ func (v *planView) page() pageDoc {
 				line += fmt.Sprintf("  · agent %d", n)
 			}
 			body = append(body, line)
-		}
-		ids := map[string]bool{} // a repeat is not another node
-		for _, d := range done {
-			ids[v.rows[d.i].id] = true
 		}
 		head := fmt.Sprintf("≡ %s finished · %s", textfmt.Plural(units, "tree"), textfmt.Plural(len(ids), "node"))
 		nodes = append(nodes, pageNode{head: head, body: strings.Join(body, "\n"), pre: true, style: &StDim})
@@ -775,6 +781,11 @@ func (v *planView) keepPlace(p *pager, before []string) {
 	if p.cur >= 0 && p.cur < len(before) {
 		if i, ok := at[before[p.cur]]; ok {
 			p.cur = i
+		} else if id, _, ok := strings.Cut(before[p.cur], "#"); ok && v.finished[id] {
+			// The selected node's own tree finished: its key is gone from
+			// the live keys (it is body text in the ≡ row now), so the
+			// selection moves to that row.
+			p.cur = len(v.keys) - 1
 		}
 	}
 	open := map[int]bool{}
