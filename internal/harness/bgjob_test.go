@@ -16,6 +16,7 @@ import (
 // reads its callback) and the wake channel.
 func testHarness(t *testing.T) *Harness {
 	t.Helper()
+	t.Setenv("TMPDIR", t.TempDir())
 	st, err := openSessionStore("")
 	if err != nil {
 		t.Fatal(err)
