@@ -306,3 +306,19 @@ func TestServerBody_InWords(t *testing.T) {
 		}
 	}
 }
+
+// m at global never lands on unset: with a standalone default that step
+// changes nothing and the row looks refused.
+func TestNextViaGlobalSkipsUnset(t *testing.T) {
+	for _, c := range []struct{ cur, scope, want string }{
+		{mcpserver.ViaDirect, mcpserver.ScopeGlobal, mcpserver.ViaShell},
+		{mcpserver.ViaShell, mcpserver.ScopeGlobal, mcpserver.ViaDirect},
+		{"", mcpserver.ScopeGlobal, mcpserver.ViaShell},
+		{mcpserver.ViaDirect, mcpserver.ScopeProject, "unset"},
+		{mcpserver.ViaDirect, mcpserver.ScopeSession, "unset"},
+	} {
+		if got := nextVia(c.cur, c.scope); got != c.want {
+			t.Errorf("nextVia(%q,%q)=%q want %q", c.cur, c.scope, got, c.want)
+		}
+	}
+}

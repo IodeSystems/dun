@@ -21,8 +21,8 @@ import (
 //	p  project  unset → on → off → unset
 //	s  session  unset → on → off → unset
 //	m  mode     scripted → standalone → unset, at the scope that decides the
-//	            row's mode now (global when none does); unset at global
-//	            follows the default mode (/mcp default)
+//	            row's mode now (global when none does); global has no
+//	            unset step: it cycles scripted ↔ standalone
 //	i  instance shared → session → agent → unset, likewise at the scope that
 //	            decides the row's instance; global has no unset
 //	M  then g/p/s chooses one scope for m and i on every row, until changed
@@ -312,13 +312,18 @@ func nextTri(v string) string {
 	return "unset"
 }
 
-// nextVia is scripted → standalone → unset → scripted, at every scope: unset
-// at global follows the default mode.
-func nextVia(v string) string {
+// nextVia is scripted → standalone → unset → scripted at project and session.
+// At global standalone goes straight to scripted: unset there follows the
+// default mode, which is standalone when /mcp default says so, so the step
+// changed nothing and the row looked refused.
+func nextVia(v, scope string) string {
 	switch v {
 	case mcpserver.ViaShell:
 		return mcpserver.ViaDirect
 	case mcpserver.ViaDirect:
+		if scope == mcpserver.ScopeGlobal {
+			return mcpserver.ViaShell
+		}
 		return "unset"
 	}
 	return mcpserver.ViaShell
@@ -393,7 +398,7 @@ func (m *tuiModel) serverKey(v *mcpServersView, k string) bool {
 		if scope == mcpserver.ScopeGlobal && cur == "" && st.ViaFrom == mcpserver.ViaFromDefault {
 			cur = mcpserver.ViaShell // nothing set globally: the scripted default is the value shown
 		}
-		next := nextVia(cur)
+		next := nextVia(cur, scope)
 		if next != "unset" {
 			next = mcpserver.ModeWord(next)
 			note = overrideNote(scope, "mode", st.ViaProject, st.ViaSession)
