@@ -18,17 +18,16 @@ import (
 // A file the server does not cover gets a parse-only answer (no diagnostics,
 // no validated), which reads as "no diagnostic line" — as it should.
 
-const (
-	// leanDiagMaxLines caps how many diagnostic lines ride the write result:
-	// enough for a broken edit to be seen in the same round, short enough to
-	// never out-weigh the edit itself.
-	leanDiagMaxLines = 5
-	// leanDiagTimeout bounds the whole check. It runs after the write has
-	// already landed and the result is otherwise complete, so a slow or hung
-	// server never delays the model — the cap and the timeout both end in "no
-	// diagnostic line".
-	leanDiagTimeout = 3 * time.Second
-)
+// leanDiagMaxLines caps how many diagnostic lines ride the write result:
+// enough for a broken edit to be seen in the same round, short enough to
+// never out-weigh the edit itself.
+const leanDiagMaxLines = 5
+
+// leanDiagTimeout bounds the whole check. It runs after the write has
+// already landed and the result is otherwise complete, so a slow or hung
+// server never delays the model — the cap and the timeout both end in "no
+// diagnostic line". A test swaps it to a short constant.
+var leanDiagTimeout = 3 * time.Second
 
 type fetchDiagClient interface {
 	CallTool(ctx context.Context, serverID, toolName string, args map[string]any) (string, error)

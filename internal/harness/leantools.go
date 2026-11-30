@@ -389,11 +389,25 @@ func withLeanWrite(inner agent.ToolDispatcher, h *Harness, ft *filetools.Toolset
 		case mode == "edit" && !plan:
 			args, _ := json.Marshal(map[string]any{"path": a.Path, "edits": []map[string]string{{"old": *a.Old, "new": *a.New}}})
 			tc.Function.Name, tc.Function.Arguments = ft.Name(filetools.Edit), string(args)
-			return inner(ctx, tc)
+			out, err := inner(ctx, tc)
+			if err == nil && !strings.HasPrefix(out.Text, "ERROR") {
+				if b, rerr := os.ReadFile(abs); rerr == nil {
+					if d := h.postWriteDiag(ctx, abs, string(b)); d != "" {
+						out.Text += "\n" + d
+					}
+				}
+			}
+			return out, err
 		case mode == "whole" && !plan:
 			args, _ := json.Marshal(map[string]any{"path": a.Path, "content": *a.Content, "overwrite": true})
 			tc.Function.Name, tc.Function.Arguments = ft.Name(filetools.Write), string(args)
-			return inner(ctx, tc)
+			out, err := inner(ctx, tc)
+			if err == nil && !strings.HasPrefix(out.Text, "ERROR") {
+				if d := h.postWriteDiag(ctx, abs, *a.Content); d != "" {
+					out.Text += "\n" + d
+				}
+			}
+			return out, err
 		case mode == "whole":
 			whole = *a.Content
 		case plan:
@@ -438,7 +452,13 @@ func withLeanWrite(inner agent.ToolDispatcher, h *Harness, ft *filetools.Toolset
 		}
 		args, _ := json.Marshal(map[string]any{"path": a.Path, "content": whole, "overwrite": true})
 		tc.Function.Name, tc.Function.Arguments = ft.Name(filetools.Write), string(args)
-		return inner(ctx, tc)
+		out, err := inner(ctx, tc)
+		if err == nil && !strings.HasPrefix(out.Text, "ERROR") {
+			if d := h.postWriteDiag(ctx, abs, whole); d != "" {
+				out.Text += "\n" + d
+			}
+		}
+		return out, err
 	}
 }
 

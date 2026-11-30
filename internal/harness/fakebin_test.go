@@ -70,6 +70,10 @@ const (
 	// applies); a file outside it answers parse-only, like editOutside does
 	// for a file no child LSP serves (no diagnostics, no validated).
 	fakeDiagRootEnv = "DUN_FAKE_DIAG_ROOT"
+	// fakeDiagSlowMs is milliseconds the fake poly-lsp sleeps before it
+	// answers a node_edit: a child LSP that hangs past the diagnostic
+	// timeout.
+	fakeDiagSlowMs = "DUN_FAKE_DIAG_SLOW_MS"
 )
 
 // fakeBin writes dir/name, a wrapper that runs this test binary as persona,
@@ -445,6 +449,9 @@ func serveFake(tools map[string]func(map[string]any) string) {
 func fakeNodeEdit(a map[string]any) string {
 	node, _ := a["node"].(string)
 	newText, _ := a["newText"].(string)
+	if ms, err := strconv.Atoi(os.Getenv(fakeDiagSlowMs)); err == nil && ms > 0 {
+		time.Sleep(time.Duration(ms) * time.Millisecond)
+	}
 	root := os.Getenv(fakeDiagRootEnv)
 	resp := map[string]any{"node": node, "note": "fake node_edit"}
 	if root == "" {
