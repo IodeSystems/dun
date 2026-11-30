@@ -125,3 +125,38 @@ func TestAddUsageSumsHeldTurns(t *testing.T) {
 		t.Fatal("nil side should return the other")
 	}
 }
+
+// Two rounds in one prompt: each round's spend event moves the cost before
+// the prompt response (the second round's own update still shows the first
+// cost until its spend lands), and the turn's usage event adds no new total.
+func TestUsageCostPerRound(t *testing.T) {
+	r := newRig(t)
+	sid := r.newSession()
+	<-r.d.creates
+	r.ed.take()
+	done := make(chan sdk.PromptResponse, 1)
+	go func() {
+		res, _ := r.cc.Prompt(context.Background(), sdk.PromptRequest{SessionId: sid, Prompt: []sdk.ContentBlock{sdk.TextBlock("hi")}})
+		done <- res
+	}()
+	r.d.next()
+	spend := func(c float64) *proto.Spend { return &proto.Spend{Currency: "USD", Session: &c} }
+	r.d.emit(&proto.UserEcho{ID: "m1", Content: "hi"}, &proto.Turn{Kind: "user"},
+		&proto.Request{Phase: "done", Prompt: 900, Gen: 100, Window: 32000}, spend(0.1),
+		&proto.Request{Phase: "done", Prompt: 1500, Gen: 100, Window: 32000}, spend(0.25),
+		usageEvent(1600, 0.25, "USD"), &proto.Done{})
+	<-done
+	ups := usageUpdates(r.ed.take())
+	var costs []float64
+	for _, u := range ups {
+		if u.Cost != nil && (len(costs) == 0 || costs[len(costs)-1] != u.Cost.Amount) {
+			costs = append(costs, u.Cost.Amount)
+		}
+	}
+	if len(costs) != 2 || costs[0] != 0.1 || costs[1] != 0.25 {
+		t.Fatalf("costs %v from %+v", costs, ups)
+	}
+	if last := ups[len(ups)-1]; last.Used != 1600 || last.Cost.Amount != 0.25 {
+		t.Errorf("last %+v", last)
+	}
+}

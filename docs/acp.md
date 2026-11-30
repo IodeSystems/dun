@@ -124,7 +124,7 @@ shows the editor's default icon. No change to `internal/acp` helps.
 | `plan` | `plan`: the tree in order, a repeat row once, dropped rows left out; todo and blocked are `pending` (ACP has no blocked), doing `in_progress`, done `completed`; a ready todo is priority `high`, the rest `medium`. An editor that advertises `clientCapabilities.plan` (or JetBrains Air's `planContentDelta` or `planFile` in `_meta.jetbrains.air.capabilities`) gets the same entries as the unstable `plan_update` instead (`plan.type` `items`, `planId` `dun-<session id>`: a session has one plan), as the plan-operations RFD says to. The plan persists: the engine says it once at start when it has rows (so dund's snapshot and `session/load` carry it), and the bridge keeps the last plan sent and sends it again at the start and at the end of each prompt (an editor may clear its plan per turn; each update replaces the plan, so a resend is harmless) |
 | `commands` | `available_commands_update`; a command's usage (or its choices) is the input hint |
 | `user` (another client's) | `user_message_chunk` |
-| `request` (done) and `usage` | `usage_update`, see "Usage, context and cost" |
+| `request` (done), `spend` and `usage` | `usage_update`, see "Usage, context and cost" |
 
 Tool kinds:
 
@@ -163,7 +163,9 @@ or node write has none (`convert.go` `argEdits`).
 
 `usage_update {size, used, cost}` goes out after each model round
 (`request` `done`: `used` = its prompt + generated tokens, `size` its
-window) and at each turn's end (`usage`: `used` = `active`, the context now;
+window), after each round's cost lands (the engine sends a `spend` event
+after every round; its `session_cost` moves `cost`, so the cost grows per
+round, not per settle) and at each turn's end (`usage`: `used` = `active`, the context now;
 `size` = `window`). An update equal to the last one is not sent.
 `session/load` sends one with the session's last `usage`. Nothing is sent
 until a window size is known.
@@ -503,7 +505,7 @@ and process-group kill need dun's own process; `/acp` says so.
   (`/login` in the TUI); the bridge is the user's own process and dund
   checks the socket's peer. `agentCapabilities.auth` is the SDK's zero
   value (`{}`), not set by dun.
-- Audio in prompts; usage and cost updates.
+- Audio in prompts.
 - An image in a tool result as an `image` content block: the
   `tool_call_update` carries the result's text with a label where the image
   was (`[image/png, 412 KiB]`, `event-protocol.md`). `proto.ToolResult`

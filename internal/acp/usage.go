@@ -15,7 +15,8 @@ import (
 // (turn_stats). The editor gets:
 //
 //   - usage_update {size, used, cost}: after each model round (its request
-//     done: the context grew) and at the turn's end; cost is the session's
+//     done: the context grew; the spend event the engine sends after the
+//     round: the cost grew) and at the turn's end; cost is the session's
 //     cumulative spend and is left out when unknown;
 //   - the prompt response's usage: the turn's totals, sent with the stop
 //     reason of the turn's end (an unstable ACP field).
@@ -115,6 +116,18 @@ func (s *session) onUsage(u *proto.Usage) {
 	s.mu.Lock()
 	s.usage.turn = addUsage(s.usage.turn, turnUsage(u.TurnStats))
 	s.setContext(u)
+	s.mu.Unlock()
+	s.sendUsage()
+}
+
+// onSpend: the engine's spend after a model round (or a budget poll between
+// turns). Sends the new cumulative cost. A spend with no session cost keeps
+// the last one.
+func (s *session) onSpend(sp *proto.Spend) {
+	s.mu.Lock()
+	if sp.Session != nil {
+		s.usage.cost = usageCost(sp)
+	}
 	s.mu.Unlock()
 	s.sendUsage()
 }

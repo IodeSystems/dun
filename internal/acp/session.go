@@ -268,6 +268,8 @@ func (s *session) handle(ev proto.Event) {
 		s.onRound(p)
 	case *proto.Usage:
 		s.onUsage(p)
+	case *proto.Spend:
+		s.onSpend(p)
 	case *proto.Turn:
 		s.onTurn()
 	case *proto.Done:
