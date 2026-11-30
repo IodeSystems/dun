@@ -1071,6 +1071,61 @@ func (h *Harness) planAssign(id string, num int) error {
 	return nil
 }
 
+// planSubtreeAssign gives child num the subtree of id: id plus its own
+// dependents, the nodes that need it, transitively. A finished node is never
+// re-owned — it keeps the agent that did it — so a finished node in the
+// subtree is left as it is, and a finished root is refused. A node in the
+// subtree with a live owner refuses the assign, naming that owner: a shared
+// dependent is the seam where two branches' subtrees meet, and the branch
+// that took it keeps it, so the other branch waits. The whole set is
+// assigned in one store update.
+func (h *Harness) planSubtreeAssign(id string, num int) error {
+	if h.isChild() {
+		return fmt.Errorf("a sub-agent has no plan of its own; only the main agent gives nodes to children")
+	}
+	g, _ := h.planNow().store.View(context.Background())
+	root := g.Get(id)
+	switch {
+	case root == nil:
+		return fmt.Errorf("no plan node %s. %s", id, planFix)
+	case !planOpen(root):
+		return fmt.Errorf("node %s is %s; it keeps the agent that did it. %s", id, root.Status, planFix)
+	case root.Owner != "":
+		return fmt.Errorf("node %s is owned by %s", id, root.Owner)
+	}
+	for _, n := range g.Subtree(id) {
+		switch {
+		case !planOpen(n):
+			continue // a finished node keeps its owner
+		case n.Owner == "" || n.Owner == planOwner(num):
+			continue
+		}
+		if k, ok := planAgentNum(n.Owner); ok {
+			if sa := h.agentByID(k); sa != nil && !sa.isDismissed() {
+				return fmt.Errorf("node %s is owned by agent #%d; one child per node, and a shared dependent goes to one branch", n.ID, k)
+			}
+		}
+		return fmt.Errorf("node %s is owned by %s", n.ID, n.Owner)
+	}
+	if err := h.planNow().store.Update(context.Background(), func(g *taskgraph.Graph) error {
+		for _, n := range g.Subtree(id) {
+			if planOpen(n) && n.Owner == "" {
+				n.Owner = planOwner(num)
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	h.planChanged()
+	if sa := h.agentByID(num); sa != nil {
+		if child := sa.harness(); child != nil {
+			child.applyTools() // the plan tool, now that it owns nodes
+		}
+	}
+	return nil
+}
+
 // giveNode gives ready node id to idle child num: what agent({id:N, node:})
 // does. It returns the child's next message — the node's brief, then tell.
 func (h *Harness) giveNode(num int, id, tell string) (string, error) {

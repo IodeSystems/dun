@@ -1044,3 +1044,97 @@ func TestPlanRelease_CrashSafeAssign(t *testing.T) {
 		t.Errorf("released node should be ready; ready=%v", row.Ready)
 	}
 }
+
+// A subtree assign is the node plus its own dependents. Branches A and B meet
+// at shared dependent M: assigning A's subtree takes M, so assigning B's
+// subtree is refused, naming M's current owner, and A's branch stays put so
+// the two branches run in parallel. A finished node in a subtree keeps the
+// agent that did it and is not re-owned by the assign.
+func TestPlanSubtreeAssign_SharedDependentRefused(t *testing.T) {
+	h := startParentOf(t, &scriptRunner{})
+	// Diamond A→M, B→M: A and B are independent branch roots; M is the shared
+	// dependent that needs both.
+	if out := planCall(t, h, "plan_add", `{"title":"a","done_when":"x"}`); strings.Contains(out, "ERROR") {
+		t.Fatalf("plan_add a: %s", out)
+	}
+	if out := planCall(t, h, "plan_add", `{"title":"b","done_when":"x"}`); strings.Contains(out, "ERROR") {
+		t.Fatalf("plan_add b: %s", out)
+	}
+	ids := planIDs(h)
+	idA, idB := ids["a"], ids["b"]
+	if out := planCall(t, h, "plan_add", fmt.Sprintf(`{"title":"m","needs":["%s","%s"],"done_when":"x"}`, idA, idB)); strings.Contains(out, "ERROR") {
+		t.Fatalf("plan_add m: %s", out)
+	}
+	idM := planIDs(h)["m"]
+
+	h.agents[1] = &subAgent{num: 1, parent: h, state: agentIdle}
+	h.agents[2] = &subAgent{num: 2, parent: h, state: agentIdle}
+
+	// Agent 1 takes A's subtree: A and its dependent M, in one update.
+	if err := h.planSubtreeAssign(idA, 1); err != nil {
+		t.Fatalf("assign A's subtree to agent 1: %v", err)
+	}
+	snap := h.Plan()
+	ownerOf := func(id string) string {
+		for i := range snap.Rows {
+			if snap.Rows[i].ID == id {
+				return snap.Rows[i].Owner
+			}
+		}
+		t.Fatalf("node %s not in plan rows", id)
+		return ""
+	}
+	if ownerOf(idA) != planOwner(1) || ownerOf(idM) != planOwner(1) {
+		t.Errorf("after the assign: A owner %q, M owner %q; want both %q", ownerOf(idA), ownerOf(idM), planOwner(1))
+	}
+	if ownerOf(idB) != "" {
+		t.Errorf("B was taken with A's subtree: %q", ownerOf(idB))
+	}
+
+	// Agent 2 takes B's subtree: refused, because its dependent M is owned by
+	// a live child, and the refusal names that child. Nothing moves.
+	err := h.planSubtreeAssign(idB, 2)
+	if err == nil {
+		t.Fatal("assigning B's subtree to agent 2 was not refused")
+	}
+	if !strings.Contains(err.Error(), "agent #1") {
+		t.Errorf("refusal does not name the current owner: %v", err)
+	}
+	snap = h.Plan()
+	if ownerOf(idB) != "" || ownerOf(idM) != planOwner(1) {
+		t.Errorf("after the refused assign: B owner %q, M owner %q; want %q and %q",
+			ownerOf(idB), ownerOf(idM), "", planOwner(1))
+	}
+
+	// A finished node in a subtree keeps the agent that did it: the assign
+	// takes the open nodes of the subtree and leaves the finished one alone.
+	if out := planCall(t, h, "plan_add", `{"title":"p","done_when":"x"}`); strings.Contains(out, "ERROR") {
+		t.Fatalf("plan_add p: %s", out)
+	}
+	idP := planIDs(h)["p"]
+	// f needs p (a dependent of p) and is finished.
+	if out := planCall(t, h, "plan_add", fmt.Sprintf(`{"title":"f","needs":["%s"],"done_when":"x"}`, idP)); strings.Contains(out, "ERROR") {
+		t.Fatalf("plan_add f: %s", out)
+	}
+	idF := planIDs(h)["f"]
+	// Mark f done and owned directly: SetStatus would refuse while its need
+	// (p) is open, and the point is only that a finished node is skipped.
+	_ = h.planNow().store.Update(context.Background(), func(g *taskgraph.Graph) error {
+		f := g.Get(idF)
+		f.Owner = planOwner(5)
+		f.Status = taskgraph.Done
+		return nil
+	})
+	h.agents[5] = &subAgent{num: 5, parent: h, state: agentIdle}
+
+	if err := h.planSubtreeAssign(idP, 9); err != nil {
+		t.Fatalf("assign P's subtree: %v", err)
+	}
+	snap = h.Plan()
+	if ownerOf(idP) != planOwner(9) {
+		t.Errorf("P owner %q; want %q", ownerOf(idP), planOwner(9))
+	}
+	if ownerOf(idF) != planOwner(5) {
+		t.Errorf("finished node F re-owned: %q; it keeps the agent that did it", ownerOf(idF))
+	}
+}
