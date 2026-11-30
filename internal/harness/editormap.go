@@ -31,6 +31,9 @@ type editorPrefs struct {
 	// Auto: an editor server no scope names is connected (nil: unset; the
 	// default is on).
 	Auto *bool `json:"auto,omitempty"`
+	// FS is what of dun's read and write goes through the editor's fs: off,
+	// read, write or both ("": unset; the default is off; editorfs.go).
+	FS string `json:"fs,omitempty"`
 	// Servers are the editor's servers by their name in the offer.
 	Servers map[string]editorPref `json:"servers,omitempty"`
 }
@@ -42,7 +45,7 @@ type editorPref struct {
 	Off bool `json:"off,omitempty"`
 }
 
-func (p editorPrefs) empty() bool { return p.Auto == nil && len(p.Servers) == 0 }
+func (p editorPrefs) empty() bool { return p.Auto == nil && p.FS == "" && len(p.Servers) == 0 }
 
 var editorScopes = []string{mcpserver.ScopeSession, mcpserver.ScopeProject, mcpserver.ScopeGlobal}
 
@@ -306,7 +309,7 @@ func (h *Harness) ApplyEditorOffer(ctx context.Context, o proto.EditorOffer) (st
 }
 
 const mapUsage = "usage: /mcp map <editor server> [as <id>] [--session|--project|--global] · /mcp map <editor server> unset [--scope] · " +
-	"/mcp unmap <editor server> [--scope] · /mcp map auto on|off|unset [--scope] (bare scope: this session; /acp lists the editor's servers)"
+	"/mcp unmap <editor server> [--scope] · /mcp map auto on|off|unset [--scope] · /mcp map fs read|write|both|unset [--scope] · /mcp unmap fs [--scope] (bare scope: this session; /acp lists the editor's servers)"
 
 // EditorMapCmd is /mcp map and /mcp unmap: args after the verb.
 func (h *Harness) EditorMapCmd(ctx context.Context, verb string, args []string) string {
@@ -323,6 +326,9 @@ func (h *Harness) EditorMapCmd(ctx context.Context, verb string, args []string) 
 	}
 	if len(args) == 0 {
 		return mapUsage
+	}
+	if args[0] == "fs" {
+		return h.editorFSCmd(verb, scope, args[1:])
 	}
 	o, offered := h.EditorOffer()
 	before := h.editorSpecs()

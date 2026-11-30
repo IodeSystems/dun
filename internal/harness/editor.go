@@ -105,17 +105,8 @@ func (h *Harness) EditorView() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "editor: %s · cwd %s · offered %s\n", cmp.Or(o.Client, "(no clientInfo)"), o.Cwd, at.Format("15:04:05"))
 	b.WriteString("capabilities\n")
-	for _, c := range []struct {
-		name string
-		on   bool
-		use  string
-	}{
-		{"fs read", o.ReadText, "not used: dun's read reads the disk"},
-		{"fs write", o.WriteText, "not used: dun's write writes the disk"},
-		{"terminal", o.Terminal, "not used: dun runs commands itself (bash's background jobs, output caps, process-group kill)"},
-	} {
-		fmt.Fprintf(&b, "  %-9s %-11s %s\n", c.name, offered(c.on), c.use)
-	}
+	b.WriteString(h.editorFSLines() + "\n")
+	fmt.Fprintf(&b, "  %-9s %-11s %s\n", "terminal", offered(o.Terminal), "not used: dun runs commands itself (bash's background jobs, output caps, process-group kill)")
 	if len(o.Other) > 0 {
 		fmt.Fprintf(&b, "  %-9s %s\n", "other", strings.Join(o.Other, ", "))
 	}

@@ -179,6 +179,9 @@ type Config struct {
 	// OnUntil says the stop conditions or their run changed (until.go): a
 	// client reads them again with Until().
 	OnUntil func()
+	// EditorFS reads (op "read") or writes (op "write") a file through the
+	// ACP editor that opened the session (editorfs.go); nil: no way to.
+	EditorFS func(ctx context.Context, op, path, content string) (string, error)
 	// OnMediaNote is a quiet line for the UI alone when a media limit
 	// applied to a file read ("scaled shot.png 4032→1568 px (magick)";
 	// mediapolicy.go). Never in the model's context.

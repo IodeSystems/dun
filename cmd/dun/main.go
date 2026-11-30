@@ -919,6 +919,8 @@ func main() {
 	var peers *peerLink
 	if *prog {
 		em = &emitter{}
+		em.fs = newEditorFS(em.emit)
+		cfg.EditorFS = em.fs.call // an ACP editor's fs (harness/editorfs.go)
 		em.turn = newTurnTracker(em, func() *harness.Harness { h, _ := started.Load().(*harness.Harness); return h })
 		cfg.OnNetWait = em.turn.netWaitChanged
 		in = newInputStream()

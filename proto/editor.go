@@ -1,5 +1,9 @@
 package proto
 
+func init() {
+	event[EditorFs]("editor_fs")
+}
+
 // EditorOffer is what an ACP editor offered the session: its capabilities
 // at initialize and the MCP servers of session/new or session/load. dun acp
 // sends it as the control command "editor" with the action "offer <json>",
@@ -40,4 +44,22 @@ type EditorServer struct {
 type NamedVal struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
+}
+
+// EditorFs asks the ACP bridge to read or write a file through the editor
+// (fs/read_text_file, fs/write_text_file). The bridge answers with the
+// control command "editor", action "fs <EditorFsReply json>"; an engine
+// that gets no answer in time uses the disk.
+type EditorFs struct {
+	ID      string `json:"id"`
+	Op      string `json:"op"` // read | write
+	Path    string `json:"path"`
+	Content string `json:"content,omitempty"`
+}
+
+// EditorFsReply answers an EditorFs: the text read, or the error.
+type EditorFsReply struct {
+	ID      string `json:"id"`
+	Content string `json:"content,omitempty"`
+	Error   string `json:"error,omitempty"`
 }

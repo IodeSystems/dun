@@ -3,6 +3,7 @@ package acp
 import (
 	"encoding/json"
 	"strings"
+	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
 
@@ -102,5 +103,48 @@ func (s *session) sendOffer() {
 	}
 	if err := s.send("", &proto.ControlCmd{ID: "editor", Action: "offer " + string(b)}); err != nil {
 		s.log.Debug("acp: editor offer", "session", s.id, "err", err)
+	}
+}
+
+// editorFsStale: an editor_fs request older than this is from before the
+// link dropped (a resubscribe replays it) and is not run: its engine has
+// stopped waiting, and a replayed write would put old text in a buffer.
+const editorFsStale = 30 * time.Second
+
+// onEditorFs runs the engine's fs request on the editor and answers it
+// (control "editor", "fs <json>").
+func (s *session) onEditorFs(ev proto.Event, r *proto.EditorFs) {
+	if !ev.TS.IsZero() && time.Since(ev.TS) > editorFsStale {
+		return
+	}
+	s.mu.Lock()
+	o := s.offer
+	s.mu.Unlock()
+	reply := proto.EditorFsReply{ID: r.ID}
+	switch {
+	case o == nil:
+		reply.Error = "no editor offer"
+	case r.Op == "read" && o.ReadText:
+		res, err := s.peer.ReadTextFile(s.ctx, sdk.ReadTextFileRequest{SessionId: sdk.SessionId(s.id), Path: r.Path})
+		if err != nil {
+			reply.Error = err.Error()
+		}
+		reply.Content = res.Content
+	case r.Op == "write" && o.WriteText:
+		if _, err := s.peer.WriteTextFile(s.ctx, sdk.WriteTextFileRequest{SessionId: sdk.SessionId(s.id), Path: r.Path, Content: r.Content}); err != nil {
+			reply.Error = err.Error()
+		}
+	default:
+		reply.Error = "the editor did not offer fs " + r.Op
+	}
+	if reply.Error != "" {
+		s.log.Info("acp: editor fs", "session", s.id, "op", r.Op, "path", r.Path, "err", reply.Error)
+	}
+	b, err := json.Marshal(reply)
+	if err != nil {
+		return
+	}
+	if err := s.send("", &proto.ControlCmd{ID: "editor", Action: "fs " + string(b)}); err != nil {
+		s.log.Debug("acp: editor fs reply", "session", s.id, "err", err)
 	}
 }

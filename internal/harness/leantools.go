@@ -202,6 +202,7 @@ func (h *Harness) rebuildLean() {
 		tmp := h.tmpReaders()
 		dispatch = withFiles(dispatch, ft, tmp, h, h.readWhole, report)
 		dispatch = withLeanOutline(dispatch, h, ft, tmp) // read's outline and node (leanoutline.go)
+		dispatch = withEditorFS(dispatch, h, ft)         // read and write through an ACP editor (editorfs.go)
 		wd := leanNodeWriteDef(leanWriteDef())
 		defs, inner = append(defs, wd), append(inner, wd)
 	}

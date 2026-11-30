@@ -458,11 +458,41 @@ space cannot be typed as one argument). `auto` names the switch: an editor
 server named `auto` follows the switch and has no choice of its own.
 `/acp` prints the command that changes each server.
 
+### read and write through the editor (`/mcp map fs`)
+
+`/mcp map fs read|write|both|unset [--scope]` and `/mcp unmap fs [--scope]`
+(`fs` in the same `acp.json`, nearest scope wins) route dun's read and
+write tools through the editor's `fs/read_text_file` and
+`fs/write_text_file`, for the capabilities the editor offered and only for
+paths in the session's cwd. **Off by default**: a read through the editor
+shows a buffer's unsaved text, which bash, the tests and write's
+`{old, new}` (on the disk) do not see; a write the editor takes replaces
+a buffer the person has not saved. Not checked against a real editor.
+
+The disk stays the truth:
+
+- read runs as before (file access grants, the overwrite guard's record).
+  When the editor's text differs from the disk's, the result is the
+  editor's text, numbered as a read is, with a note that it is not saved.
+  A read with grep, `at`, an outline or a node reads the disk.
+- write (whole, `{old, new}`, a section) runs as before: dun's checks, the
+  disk, then the post-edit diagnostics. Then the editor is sent the new
+  whole text, so the IDE has it in its buffer and history.
+- The engine asks the bridge with the event `editor_fs` (proto.EditorFs);
+  the bridge answers with control `editor`, `fs <json>`. No answer in 10s,
+  or an error: the disk's result stands, with a note in the tool result. A
+  request older than 30s (replayed after a dropped link) is not run.
+  A file over 1 MiB stays on the disk only: its text would ride one event
+  line.
+
+`terminal/*` is not mapped: bash's background-job hand-off, output caps
+and process-group kill need dun's own process; `/acp` says so.
+
 ## Not supported
 
 - The editor's sse and acp MCP servers: shown by `/acp`, not connected.
-- Client `fs/*` and `terminal/*`: dun reads and writes the disk and runs
-  commands itself; the editor sees the files change on disk.
+- Client `terminal/*`: dun runs commands itself. Client `fs/*` only by
+  `/mcp map fs` (above); off, the editor sees the files change on disk.
 - Session modes, boolean config options, the unstable model selection
   (`models`, `session/set_model`: not in SDK v0.20.0), `session/list`,
   `session/resume`, `session/delete`.

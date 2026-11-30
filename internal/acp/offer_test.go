@@ -3,7 +3,9 @@ package acp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -62,5 +64,79 @@ func TestEditorOffer(t *testing.T) {
 	r.d.emit(&proto.EngineState{State: "started"})
 	if again := r.d.nextOffer(); len(again.Servers) != 2 {
 		t.Errorf("resent %+v", again)
+	}
+}
+
+// nextFsReply is the next fs answer the bridge sent its engine.
+func (f *fakeDund) nextFsReply() proto.EditorFsReply {
+	f.t.Helper()
+	for {
+		select {
+		case c := <-f.editor:
+			verb, arg, _ := strings.Cut(c.Action, " ")
+			if verb != "fs" {
+				continue // an offer
+			}
+			var r proto.EditorFsReply
+			if err := json.Unmarshal([]byte(arg), &r); err != nil {
+				f.t.Fatal(err)
+			}
+			return r
+		case <-time.After(5 * time.Second):
+			f.t.Fatal("no fs reply")
+		}
+	}
+}
+
+// The engine's editor_fs requests run on the editor; a capability the
+// editor did not offer is an error; an old request is not run.
+func TestEditorFs(t *testing.T) {
+	r := newRigCaps(t, sdk.ClientCapabilities{Fs: sdk.FileSystemCapabilities{ReadTextFile: true, WriteTextFile: true}})
+	var wrote []sdk.WriteTextFileRequest
+	var mu sync.Mutex
+	r.ed.readFile = func(q sdk.ReadTextFileRequest) (sdk.ReadTextFileResponse, error) {
+		if q.Path != "/w/a.go" {
+			return sdk.ReadTextFileResponse{}, errors.New("no such buffer")
+		}
+		return sdk.ReadTextFileResponse{Content: "unsaved\n"}, nil
+	}
+	r.ed.writeFile = func(q sdk.WriteTextFileRequest) error {
+		mu.Lock()
+		defer mu.Unlock()
+		wrote = append(wrote, q)
+		return nil
+	}
+	sid := r.newSession()
+	r.d.nextOffer()
+	r.d.emit(&proto.EditorFs{ID: "fs1", Op: "read", Path: "/w/a.go"})
+	if got := r.d.nextFsReply(); got.ID != "fs1" || got.Content != "unsaved\n" || got.Error != "" {
+		t.Errorf("read: %+v", got)
+	}
+	r.d.emit(&proto.EditorFs{ID: "fs2", Op: "read", Path: "/w/b.go"})
+	if got := r.d.nextFsReply(); got.ID != "fs2" || !strings.Contains(got.Error, "no such buffer") {
+		t.Errorf("read error: %+v", got)
+	}
+	r.d.emit(&proto.EditorFs{ID: "fs3", Op: "write", Path: "/w/a.go", Content: "new\n"})
+	if got := r.d.nextFsReply(); got.ID != "fs3" || got.Error != "" {
+		t.Errorf("write: %+v", got)
+	}
+	mu.Lock()
+	if len(wrote) != 1 || wrote[0].Content != "new\n" || wrote[0].SessionId != sid {
+		t.Errorf("wrote %+v", wrote)
+	}
+	mu.Unlock()
+	r.d.emit(&proto.EditorFs{ID: "fs4", Op: "delete", Path: "/w/a.go"})
+	if got := r.d.nextFsReply(); got.ID != "fs4" || got.Error == "" {
+		t.Errorf("unknown op: %+v", got)
+	}
+}
+
+func TestEditorFsNotOffered(t *testing.T) {
+	r := newRig(t)
+	r.newSession()
+	r.d.nextOffer()
+	r.d.emit(&proto.EditorFs{ID: "fs1", Op: "read", Path: "/w/a.go"})
+	if got := r.d.nextFsReply(); !strings.Contains(got.Error, "did not offer fs read") {
+		t.Errorf("reply %+v", got)
 	}
 }

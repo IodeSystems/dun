@@ -20,6 +20,8 @@ type peer interface {
 	SessionUpdate(ctx context.Context, n sdk.SessionNotification) error
 	RequestPermission(ctx context.Context, r sdk.RequestPermissionRequest) (sdk.RequestPermissionResponse, error)
 	CreateElicitation(ctx context.Context, r sdk.CreateElicitationRequest) (sdk.CreateElicitationResponse, error)
+	ReadTextFile(ctx context.Context, r sdk.ReadTextFileRequest) (sdk.ReadTextFileResponse, error)
+	WriteTextFile(ctx context.Context, r sdk.WriteTextFileRequest) (sdk.WriteTextFileResponse, error)
 }
 
 // session is one ACP session: a dund session the bridge follows over its
@@ -278,6 +280,8 @@ func (s *session) handle(ev proto.Event) {
 		if p.Text != "" {
 			s.update(sdk.UpdateAgentThoughtText(p.Text + "\n"))
 		}
+	case *proto.EditorFs:
+		go s.onEditorFs(ev, p)
 	case *proto.ImageRefused:
 		s.onImageRefused(p)
 	case *proto.Until:

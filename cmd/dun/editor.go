@@ -11,8 +11,9 @@ import (
 )
 
 // editorCmd is the control command "editor" from dun acp: "offer <json>"
-// (proto.EditorOffer). It answers nothing: the bridge sent no prompt.
-func editorCmd(ctx context.Context, h *harness.Harness, action string) {
+// (proto.EditorOffer) or "fs <json>" (proto.EditorFsReply, editorfs.go).
+// It answers nothing: the bridge sent no prompt.
+func editorCmd(ctx context.Context, h *harness.Harness, fs *editorFS, action string) {
 	verb, arg, _ := strings.Cut(action, " ")
 	switch verb {
 	case "offer":
@@ -25,6 +26,15 @@ func editorCmd(ctx context.Context, h *harness.Harness, action string) {
 		log.Printf("dun: %s", line)
 		if err != nil {
 			log.Printf("dun: editor servers: %v", err)
+		}
+	case "fs":
+		var r proto.EditorFsReply
+		if err := json.Unmarshal([]byte(arg), &r); err != nil {
+			log.Printf("dun: editor fs reply: %v", err)
+			return
+		}
+		if fs != nil {
+			fs.reply(r)
 		}
 	default:
 		log.Printf("dun: editor: unknown action %q", verb)

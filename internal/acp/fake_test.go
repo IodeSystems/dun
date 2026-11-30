@@ -179,6 +179,9 @@ type fakeEditor struct {
 	elicit    func(sdk.CreateElicitationRequest) sdk.CreateElicitationResponse
 	elicited  chan sdk.CreateElicitationRequest
 	withdrawn chan struct{} // closed when a blocked request is withdrawn
+	// readFile and writeFile answer fs/*; nil: method not found.
+	readFile  func(sdk.ReadTextFileRequest) (sdk.ReadTextFileResponse, error)
+	writeFile func(sdk.WriteTextFileRequest) error
 }
 
 func (e *fakeEditor) SessionUpdate(ctx context.Context, n sdk.SessionNotification) error {
@@ -245,10 +248,16 @@ func (e *fakeEditor) CreateElicitation(ctx context.Context, r sdk.CreateElicitat
 	}
 	return sdk.CreateElicitationResponse{}, sdk.NewMethodNotFound("elicitation/create")
 }
-func (e *fakeEditor) ReadTextFile(context.Context, sdk.ReadTextFileRequest) (sdk.ReadTextFileResponse, error) {
+func (e *fakeEditor) ReadTextFile(_ context.Context, r sdk.ReadTextFileRequest) (sdk.ReadTextFileResponse, error) {
+	if e.readFile != nil {
+		return e.readFile(r)
+	}
 	return sdk.ReadTextFileResponse{}, sdk.NewMethodNotFound("fs/read_text_file")
 }
-func (e *fakeEditor) WriteTextFile(context.Context, sdk.WriteTextFileRequest) (sdk.WriteTextFileResponse, error) {
+func (e *fakeEditor) WriteTextFile(_ context.Context, r sdk.WriteTextFileRequest) (sdk.WriteTextFileResponse, error) {
+	if e.writeFile != nil {
+		return sdk.WriteTextFileResponse{}, e.writeFile(r)
+	}
 	return sdk.WriteTextFileResponse{}, sdk.NewMethodNotFound("fs/write_text_file")
 }
 func (e *fakeEditor) CreateTerminal(context.Context, sdk.CreateTerminalRequest) (sdk.CreateTerminalResponse, error) {
