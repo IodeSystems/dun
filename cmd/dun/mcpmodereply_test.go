@@ -1,8 +1,6 @@
 package main
 
 import (
-	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -27,27 +25,5 @@ func TestViaUnchanged(t *testing.T) {
 	}
 	if got := modeReply("vay", mcpserver.ScopeGlobal, "", def, false, nil); !strings.Contains(got, "standalone (default)") {
 		t.Errorf("%q", got)
-	}
-}
-
-// A lean session answers a mode change and stores nothing.
-func TestRunViaCmd_Lean(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
-	ctx := context.Background()
-	h, err := harness.Start(ctx, harness.Config{Workspace: t.TempDir(), Lean: true,
-		Servers:     []mcpserver.Server{{ID: "vay", URL: "https://127.0.0.1:1/mcp"}},
-		SessionFile: filepath.Join(t.TempDir(), "s.jsonl")})
-	if err != nil {
-		t.Skipf("no lean harness here: %v", err)
-	}
-	t.Cleanup(h.Close)
-	if got := runViaCmd(ctx, h, []string{"vay", "scripted", "--global"}); !strings.HasPrefix(got, "vay: already scripted") || !strings.Contains(got, "mcpx") {
-		t.Errorf("scripted: %q", got)
-	}
-	if got := runViaCmd(ctx, h, []string{"vay", "standalone", "--global"}); !strings.Contains(got, "nothing to switch") {
-		t.Errorf("standalone: %q", got)
-	}
-	if f, _ := mcpserver.ReadConfig(mcpserver.UserServersFile()); f != nil && len(f.Servers) > 0 {
-		t.Errorf("lean stored a mode: %+v", f.Servers)
 	}
 }

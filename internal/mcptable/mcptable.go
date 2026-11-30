@@ -51,9 +51,6 @@ func ViaCell(st harness.ServerState) string {
 	if strings.HasPrefix(st.ID, harness.BuiltinPrefix) {
 		return "dun's own tools"
 	}
-	if st.Lean {
-		return "scripted (mcpx)"
-	}
 	if st.Via == "" {
 		return "standalone (built-in)"
 	}

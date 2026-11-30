@@ -239,7 +239,7 @@ func serverStates(list []any) ([]harness.ServerState, []string) {
 			Starting: starting, StartingSeconds: evNum(o["startingSeconds"]),
 			Via: str(o["via"]), Proto: str(o["proto"]), Global: str(o["global"]), Project: str(o["project"]), Session: str(o["session"]),
 			From: str(o["from"]), ViaGlobal: str(o["viaGlobal"]), ViaProject: str(o["viaProject"]),
-			ViaSession: str(o["viaSession"]), ViaFrom: str(o["viaFrom"]), Lean: o["lean"] == true,
+			ViaSession: str(o["viaSession"]), ViaFrom: str(o["viaFrom"]),
 			Instance: str(o["instance"]), InstanceGlobal: str(o["instanceGlobal"]), InstanceProject: str(o["instanceProject"]),
 			InstanceSession: str(o["instanceSession"]), InstanceFrom: str(o["instanceFrom"]),
 			Tools: int(evNum(o["tools"])), Slash: str(o["slash"]),
@@ -383,10 +383,6 @@ func (m *tuiModel) serverKey(v *mcpServersView, k string) bool {
 	case "m":
 		if strings.HasPrefix(st.ID, harness.BuiltinPrefix) {
 			m.flashText, m.flashUntil = st.ID+" is dun's own tools: they have no mode — t lists them", time.Now().Add(flashFor)
-			return true
-		}
-		if st.Lean {
-			m.flashText, m.flashUntil = st.ID+": "+harness.LeanModeNote, time.Now().Add(flashFor*2)
 			return true
 		}
 		if st.Via == "" {

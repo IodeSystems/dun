@@ -119,12 +119,6 @@ func runViaCmd(ctx context.Context, h *harness.Harness, f []string) string {
 	} else {
 		via = map[string]string{"": mcpserver.ViaDirect, mcpserver.ViaShell: mcpserver.ViaShell}[v]
 	}
-	if h.LeanMode() && !mcpserver.IsBuiltin(id) { // nothing is stored: legacy sessions share the file, but a mode set here would read as if it applied
-		if via == mcpserver.ViaShell {
-			return id + ": " + harness.LeanModeNote
-		}
-		return id + ": " + harness.LeanStandaloneNote
-	}
 	before, _ := stateOf(h, id)
 	restarted, err := h.MoveServer(ctx, id, scope, via)
 	if err != nil {

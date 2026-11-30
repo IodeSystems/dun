@@ -510,15 +510,6 @@ func mcpxRedactAll(h *Harness, msg string) string {
 	return msg
 }
 
-// LeanModeNote is what /mcp mode and the panel's m answer in a lean session.
-const LeanModeNote = "already scripted: lean mode reaches every server through mcpx (dunctl mcp …)"
-
-// LeanStandaloneNote answers /mcp mode standalone|unset in a lean session.
-const LeanStandaloneNote = "lean has no direct MCP tools (bash, read and write only): every server is scripted through mcpx, so there is nothing to switch"
-
-// LeanMode reports a lean session: its servers have no mode.
-func (h *Harness) LeanMode() bool { return h.cfg.Lean }
-
 // leanServers is a lean session's servers: every one but the shell (lean
 // has no eval), a scripted one connected directly (no shell hosts it).
 // Their tools are not the model's tools: bash reaches them through mcpx

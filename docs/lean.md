@@ -102,16 +102,7 @@ The MCP servers' tools are not in the list: a lean session runs its servers
 them through mcpx (`docs/mcpx-protocol.md`): `dunctl mcp`, Python
 `from dun_mcp.servers import <server>`, JS
 `@iodesystems/dun-mcp/servers/<server>` (`internal/harness/leanmcp.go`). So
-the set never changes and there is no "your tools changed" aside.
-
-Modes in lean: every server is scripted, reached through mcpx. `/mcp`'s mode
-column reads `scripted (mcpx)` for every row and `m` only says so;
-`/mcp mode <id> scripted` answers "already scripted", and `standalone` or
-`unset` answers that lean has no direct MCP tools (bash, read and write
-only). Nothing is stored. In the legacy profile scripted is the eval shell
-(mcpshell) and the modes work as `docs/mcp-and-tools.md` says.
-
-(Lean, continued.) Gone: eval,
+the set never changes and there is no "your tools changed" aside. Gone: eval,
 jobs, recap (`dunctl recap` instead), file_edit, the plan_* tools, agent,
 ask_user, asks, memory, skill. A call to one of dun's own names (`exec`, `file_edit`) is refused.
 

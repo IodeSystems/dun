@@ -111,9 +111,6 @@ type ServerState struct {
 	ViaProject string `json:"viaProject,omitempty"`
 	ViaSession string `json:"viaSession,omitempty"`
 	ViaFrom    string `json:"viaFrom,omitempty"`
-	// Lean: a lean session reaches every server through mcpx; a mode does
-	// not apply (Via reads standalone, nothing hosts it).
-	Lean bool `json:"lean,omitempty"`
 	// Instance is the resolved instance (InstanceShared, InstanceSession,
 	// InstanceAgent; a built-in's fixed one), InstanceGlobal, InstanceProject
 	// and InstanceSession the switch at each scope ("" unset), InstanceFrom
@@ -220,7 +217,6 @@ func (h *Harness) serversLocked() ([]ServerState, []mcpserver.Server) {
 			ViaProject:   s.Scopes.ViaProject,
 			ViaSession:   s.Scopes.ViaSession,
 			ViaFrom:      s.Scopes.ViaFrom,
-			Lean:         h.cfg.Lean,
 
 			Instance:        s.Instance,
 			InstanceGlobal:  s.Scopes.InstanceGlobal,
