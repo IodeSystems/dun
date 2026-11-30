@@ -114,6 +114,15 @@ type ServerState struct {
 	// Lean: a lean session, whose servers are reached through mcpx; the
 	// legacy mode (Via) does not apply.
 	Lean bool `json:"lean,omitempty"`
+	// LeanMode is a lean session's resolved mode (mcpserver.LeanScripted or
+	// LeanDirect), LeanModeGlobal/Project/Session the switch at each scope
+	// ("" unset), LeanModeFrom the deciding scope or "default". All "" in a
+	// legacy session.
+	LeanMode        string `json:"leanMode,omitempty"`
+	LeanModeGlobal  string `json:"leanModeGlobal,omitempty"`
+	LeanModeProject string `json:"leanModeProject,omitempty"`
+	LeanModeSession string `json:"leanModeSession,omitempty"`
+	LeanModeFrom    string `json:"leanModeFrom,omitempty"`
 	// Instance is the resolved instance (InstanceShared, InstanceSession,
 	// InstanceAgent; a built-in's fixed one), InstanceGlobal, InstanceProject
 	// and InstanceSession the switch at each scope ("" unset), InstanceFrom
@@ -221,6 +230,12 @@ func (h *Harness) serversLocked() ([]ServerState, []mcpserver.Server) {
 			ViaSession:   s.Scopes.ViaSession,
 			ViaFrom:      s.Scopes.ViaFrom,
 			Lean:         h.cfg.Lean,
+
+			LeanMode:        s.LeanMode,
+			LeanModeGlobal:  s.Scopes.LeanModeGlobal,
+			LeanModeProject: s.Scopes.LeanModeProject,
+			LeanModeSession: s.Scopes.LeanModeSession,
+			LeanModeFrom:    s.Scopes.LeanModeFrom,
 
 			Instance:        s.Instance,
 			InstanceGlobal:  s.Scopes.InstanceGlobal,

@@ -87,6 +87,11 @@ type Scopes struct {
 	// built-in, whose instance is fixed (builtinInstances).
 	InstanceGlobal, InstanceProject, InstanceSession string
 	InstanceFrom                                     string
+	// The lean mode at each scope ("", LeanScripted, LeanDirect) and the
+	// scope that decided Server.LeanMode, or ViaFromDefault; all "" in a
+	// legacy resolve.
+	LeanModeGlobal, LeanModeProject, LeanModeSession string
+	LeanModeFrom                                     string
 	// Indexes switched on (attached) and off (detached) at each scope
 	// (harness/attach.go); Server.Attach and Server.Detach are the result.
 	AttachGlobal, AttachProject, AttachSession []string
@@ -94,7 +99,9 @@ type Scopes struct {
 }
 
 // GlobalOn is the global switch as shown: unset is off, except for a server
-// placed in the shell, which the shell always hosted.
+// placed in the shell, which the shell always hosted. In lean (D6 of the
+// lean-mode issue) the mode does not decide on or off: pass via "" and
+// unset is off (MigrateLeanGlobalOn kept the servers this turned off on).
 func (s Scopes) GlobalOn(via string) bool {
 	if s.Global != nil {
 		return *s.Global
@@ -107,7 +114,9 @@ type SessionServer struct {
 	On  *bool  `json:"on,omitempty"`
 	Via string `json:"via,omitempty"`
 	// Instance is Spec.Instance at this scope.
-	Instance string          `json:"instance,omitempty"`
+	Instance string `json:"instance,omitempty"`
+	// LeanMode is Spec.LeanMode at this scope.
+	LeanMode string          `json:"lean_mode,omitempty"`
 	Tools    map[string]bool `json:"tools,omitempty"`
 	Attach   []string        `json:"attach,omitempty"`
 	Detach   []string        `json:"detach,omitempty"`
@@ -117,7 +126,7 @@ type SessionServer struct {
 }
 
 func (s SessionServer) Empty() bool {
-	return s.On == nil && s.Via == "" && s.Instance == "" && len(s.Tools) == 0 && len(s.Attach) == 0 && len(s.Detach) == 0 && s.Def == nil
+	return s.On == nil && s.Via == "" && s.Instance == "" && s.LeanMode == "" && len(s.Tools) == 0 && len(s.Attach) == 0 && len(s.Detach) == 0 && s.Def == nil
 }
 
 // SessionServersFile is the session's switch sidecar, "" for an in-memory
@@ -242,14 +251,18 @@ func loadCatalog(dir string, base []Server) ([]catalogEntry, error) {
 func switchesOnly(s Spec) bool {
 	return s.Command == "" && s.URL == "" && s.Args == nil && s.Env == nil && s.Headers == nil &&
 		s.Bearer == "" && s.TokenCmd == "" && s.OAuth == nil && s.Timeout == 0 &&
-		(s.Wake || s.Autostart != nil || s.Via != "" || s.Instance != "" || s.Disable != nil || s.Tools != nil || s.Attach != nil || s.Detach != nil || s.Exclude != nil || s.IndexBudget != "" || s.IndexAnyway ||
+		(s.Wake || s.Autostart != nil || s.Via != "" || s.Instance != "" || s.LeanMode != "" || s.Disable != nil || s.Tools != nil || s.Attach != nil || s.Detach != nil || s.Exclude != nil || s.IndexBudget != "" || s.IndexAnyway ||
 			s.LSPRoots != "")
 }
 
 // resolve turns a catalog entry and this session's switches into the Server
 // it runs as. ok=false: the server is not in this workspace (disabled, or
 // only switches name it).
-func (e catalogEntry) resolve(sess SessionServer, flag *bool, workspace, raglitHome, defVia string) (Server, bool, error) {
+//
+// lean is the lean profile's resolve: the legacy mode (Via) is read only to
+// be shown and places nothing (Server.Via ""), the lean mode is resolved,
+// and the global on switch unset is off whatever the mode.
+func (e catalogEntry) resolve(sess SessionServer, flag *bool, workspace, raglitHome, defVia string, lean bool) (Server, bool, error) {
 	s := e.def
 	if s.Disabled {
 		return Server{}, false, nil
@@ -286,7 +299,7 @@ func (e catalogEntry) resolve(sess SessionServer, flag *bool, workspace, raglitH
 		via, sc.ViaFrom = sc.ViaProject, ScopeProject
 	case sc.ViaGlobal != "":
 		via, sc.ViaFrom = sc.ViaGlobal, ScopeGlobal
-	case defVia == ViaShell && !IsBuiltin(s.ID):
+	case defVia == ViaShell && !IsBuiltin(s.ID) && !lean:
 		// The global default places it. A server whose instance is agent
 		// cannot be scripted (a sub-agent has no shell of its own): it stays
 		// standalone, and the cell says why.
@@ -303,8 +316,14 @@ func (e catalogEntry) resolve(sess SessionServer, flag *bool, workspace, raglitH
 			return Server{}, false, fmt.Errorf("dun: server %q is built in and cannot be scripted (remove its \"via\")", s.ID)
 		}
 	}
-	if via == ViaDirect {
+	if via == ViaDirect || lean {
 		via = ""
+	}
+	var leanMode string
+	if lean {
+		if leanMode, err = resolveLeanMode(s.ID, &sc, e.global.LeanMode, e.project.LeanMode, sess.LeanMode); err != nil {
+			return Server{}, false, err
+		}
 	}
 	instance, err := resolveInstance(s.ID, &sc, e.global.Instance, e.project.Instance, sess.Instance, via)
 	if err != nil {
@@ -342,6 +361,7 @@ func (e catalogEntry) resolve(sess SessionServer, flag *bool, workspace, raglitH
 		SessionTools:   sess.Tools,
 		Via:            via,
 		Instance:       instance,
+		LeanMode:       leanMode,
 		PerWorkspace:   workspaceKeyed(s),
 		Shell:          s.Shell,
 		Bearer:         s.Bearer,
@@ -391,6 +411,34 @@ func workspaceKeyed(s Spec) bool {
 		raw = slices.Concat(raw, es.Args, es.Env)
 	}
 	return slices.ContainsFunc(raw, func(a string) bool { return strings.Contains(a, "{{workspace}}") })
+}
+
+// resolveLeanMode is the nearest scope's lean mode, recorded in sc:
+// LeanScripted when none sets it (ViaFromDefault). A built-in may be direct
+// as well (D4).
+func resolveLeanMode(id string, sc *Scopes, global, project, session string) (string, error) {
+	var err error
+	for _, v := range []struct {
+		in  string
+		out *string
+	}{{global, &sc.LeanModeGlobal}, {project, &sc.LeanModeProject}, {session, &sc.LeanModeSession}} {
+		if *v.out, err = NormalizeLeanMode(v.in); err != nil {
+			return "", fmt.Errorf("dun: server %q: %w", id, err)
+		}
+	}
+	switch {
+	case sc.LeanModeSession != "":
+		sc.LeanModeFrom = ScopeSession
+		return sc.LeanModeSession, nil
+	case sc.LeanModeProject != "":
+		sc.LeanModeFrom = ScopeProject
+		return sc.LeanModeProject, nil
+	case sc.LeanModeGlobal != "":
+		sc.LeanModeFrom = ScopeGlobal
+		return sc.LeanModeGlobal, nil
+	}
+	sc.LeanModeFrom = ViaFromDefault
+	return LeanScripted, nil
 }
 
 // resolveInstance is the nearest scope's instance switch, recorded in sc:
@@ -460,8 +508,14 @@ func envRefs(env []string) []string {
 }
 
 // Resolve is the server list for a workspace, with a session's
-// switches and this run's flags on top.
+// switches and this run's flags on top, as the legacy profile reads them.
 func Resolve(dir, workspace, raglitHome string, base []Server, sess map[string]SessionServer, flags map[string]bool) ([]Server, error) {
+	return ResolveFor(false, dir, workspace, raglitHome, base, sess, flags)
+}
+
+// ResolveFor is Resolve for a profile: lean (the default profile) or legacy
+// (catalogEntry.resolve).
+func ResolveFor(lean bool, dir, workspace, raglitHome string, base []Server, sess map[string]SessionServer, flags map[string]bool) ([]Server, error) {
 	cat, err := loadCatalog(dir, base)
 	if err != nil {
 		return nil, err
@@ -478,7 +532,7 @@ func Resolve(dir, workspace, raglitHome string, base []Server, sess map[string]S
 		if v, ok := flags[e.def.ID]; ok {
 			flag = &v
 		}
-		s, ok, err := e.resolve(sess[e.def.ID], flag, workspace, raglitHome, defVia)
+		s, ok, err := e.resolve(sess[e.def.ID], flag, workspace, raglitHome, defVia, lean)
 		if err != nil {
 			return nil, err
 		}

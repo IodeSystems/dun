@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -920,8 +921,15 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 		}
 		base = mcpserver.ExtServers(base, exts)
 		sessSw = mcpserver.LoadSessionServers(cfg.SessionFile)
+		if cfg.Lean { // unset global is off in lean now; once, keep what was on for being scripted
+			if on, path, err := mcpserver.MigrateLeanGlobalOn(base); err != nil {
+				log.Printf("dun: lean: servers' global switches not migrated: %v", err)
+			} else if len(on) > 0 {
+				log.Printf("dun: lean: %s on at global in %s (they were on for being scripted)", strings.Join(on, ", "), path)
+			}
+		}
 		var err error
-		servers, err = mcpserver.Resolve(dir, cfg.Workspace, cfg.RaglitHome, base, sessSw, cfg.AutostartOverride)
+		servers, err = mcpserver.ResolveFor(cfg.Lean, dir, cfg.Workspace, cfg.RaglitHome, base, sessSw, cfg.AutostartOverride)
 		servers = withoutDirServers(servers, cfg)
 		if err != nil {
 			return nil, err

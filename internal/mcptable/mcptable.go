@@ -52,6 +52,9 @@ func ViaCell(st harness.ServerState) string {
 		return "dun's own tools"
 	}
 	if st.Lean {
+		if st.LeanMode == mcpserver.LeanDirect {
+			return "direct (+mcpx)"
+		}
 		return "scripted (mcpx)"
 	}
 	if st.Via == "" {

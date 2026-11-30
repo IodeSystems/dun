@@ -137,6 +137,12 @@ type Spec struct {
 	// same), "session" (the engine's own) or "agent" (one more per
 	// sub-agent). A built-in server's is fixed (builtinInstances).
 	Instance string `json:"instance,omitempty"`
+	// LeanMode is the server's mode in the lean profile (lean.go):
+	// LeanScripted ("" at every scope: the default) — reached through mcpx
+	// only — or LeanDirect — its tools also in the model's tool list. Apart
+	// from Via, which is the legacy profile's: neither profile reads the
+	// other's.
+	LeanMode string `json:"lean_mode,omitempty"`
 	// Shell is passed to mcpshell for a server it hosts (Via "shell") and
 	// ignored for a direct one. A later layer's block replaces a lower one's.
 	Shell *ShellOptions `json:"shell,omitempty"`
@@ -320,6 +326,23 @@ func NormalizeVia(via string) (string, error) {
 	return "", fmt.Errorf("mode %q: want %s or %s", via, ModeStandalone, ModeScripted)
 }
 
+// Lean modes a Spec.LeanMode may name. "" is unset; unset at every scope
+// is LeanScripted.
+const (
+	LeanScripted = "scripted"
+	LeanDirect   = "direct"
+)
+
+// NormalizeLeanMode reads a LeanMode value: "", LeanScripted or LeanDirect,
+// or an error naming what is accepted.
+func NormalizeLeanMode(v string) (string, error) {
+	switch m := strings.ToLower(strings.TrimSpace(v)); m {
+	case "", LeanScripted, LeanDirect:
+		return m, nil
+	}
+	return "", fmt.Errorf("lean mode %q: want %s or %s", v, LeanScripted, LeanDirect)
+}
+
 // Instances a Spec.Instance may name (docs/mcp-and-tools.md, "One
 // connection per server"). "" means InstanceShared. InstanceWorkspace is no
 // switch value: it is poly-lsp's fixed one (builtinInstances).
@@ -378,6 +401,9 @@ type ConfigFile struct {
 	// ViaDirect (standalone), or ViaShell (scripted). Read from
 	// $DUN_HOME/mcp.json only (LoadDefaultVia); a project file's is ignored.
 	DefaultVia string `json:"default_via,omitempty"`
+	// LeanMigrated records the lean profile's one-time migration
+	// (MigrateLeanGlobalOn): 1 once it ran. $DUN_HOME/mcp.json only.
+	LeanMigrated int `json:"lean_migrated,omitempty"`
 	// Tools overrides where dun's own tools come from: tools.<name>.path is
 	// the binary run instead of the pinned copy (tools.go). Read from
 	// $DUN_HOME/mcp.json only; a project file's is ignored.
@@ -666,6 +692,9 @@ func mergeSpec(prev, next Spec) Spec {
 	if next.Instance != "" {
 		out.Instance = next.Instance
 	}
+	if next.LeanMode != "" {
+		out.LeanMode = next.LeanMode
+	}
 	if next.Shell != nil {
 		out.Shell = next.Shell
 	}
@@ -765,6 +794,9 @@ func KeepSwitches(spec Spec) (Spec, error) {
 		}
 		if spec.Instance == "" {
 			spec.Instance = old.Instance
+		}
+		if spec.LeanMode == "" {
+			spec.LeanMode = old.LeanMode
 		}
 	}
 	return spec, nil

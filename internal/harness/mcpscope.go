@@ -28,7 +28,7 @@ func (h *Harness) baseServers() []mcpserver.Server {
 // resolveSpecs re-reads every layer.
 func (h *Harness) resolveSpecs() ([]mcpserver.Server, error) {
 	sess := h.sessionLayer() // with the editor's servers (editormap.go)
-	servers, err := mcpserver.Resolve(h.configDir(), h.cfg.Workspace, h.cfg.RaglitHome, h.baseServers(), sess, h.cfg.AutostartOverride)
+	servers, err := mcpserver.ResolveFor(h.cfg.Lean, h.configDir(), h.cfg.Workspace, h.cfg.RaglitHome, h.baseServers(), sess, h.cfg.AutostartOverride)
 	return withoutDirServers(servers, h.cfg), err
 }
 
@@ -301,6 +301,35 @@ func (h *Harness) SetServerVia(ctx context.Context, id, scope, via string) (stri
 // ViaDirect. It returns the file written (mcp.json, every workspace).
 func (h *Harness) SetDefaultMode(ctx context.Context, via string) (string, error) {
 	path, err := mcpserver.SetDefaultVia(via)
+	if err != nil {
+		return "", err
+	}
+	return path, h.reloadServers(ctx, true, nil)
+}
+
+// SetServerLeanMode sets id's lean mode at scope: mcpserver.LeanScripted,
+// LeanDirect, or "" to unset (at global too: unset is scripted). A built-in
+// may be direct (D4). Only the exposure changes: the server is not stopped,
+// started or reconnected; the tool list follows at the rebuild. It returns
+// the file written.
+func (h *Harness) SetServerLeanMode(ctx context.Context, id, scope, mode string) (string, error) {
+	if !h.cfg.Lean {
+		return "", fmt.Errorf("the lean mode is the lean profile's: this session runs the legacy one (/mcp mode)")
+	}
+	if _, ok := builtinID(id); ok {
+		return "", fmt.Errorf("%s is dun's own: it has no mode", id)
+	}
+	if _, err := h.knownServer(id); err != nil {
+		return "", err
+	}
+	m, err := mcpserver.NormalizeLeanMode(mode)
+	if err != nil {
+		return "", err
+	}
+	path, err := h.writeScope(id, scope,
+		func(s *mcpserver.Spec) { s.LeanMode = m },
+		func(s *mcpserver.Spec) { s.LeanMode = m },
+		func(s *mcpserver.SessionServer) { s.LeanMode = m })
 	if err != nil {
 		return "", err
 	}
