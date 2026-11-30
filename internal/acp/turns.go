@@ -332,7 +332,7 @@ func (s *session) slashReply(msg string) {
 		return
 	}
 	if strings.TrimSpace(msg) != "" {
-		s.text(msg)
+		s.text(slashText(msg))
 	}
 	s.slashDone(p)
 }
