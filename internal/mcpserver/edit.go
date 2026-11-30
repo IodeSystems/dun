@@ -37,9 +37,6 @@ func PutServerAt(dir, scope string, spec Spec) (string, error) {
 			if n.Instance == "" {
 				n.Instance = s.Instance
 			}
-			if n.LeanMode == "" {
-				n.LeanMode = s.LeanMode
-			}
 			if n.Tools == nil {
 				n.Tools = s.Tools
 			}

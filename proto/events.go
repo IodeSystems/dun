@@ -706,15 +706,8 @@ type ServerState struct {
 	ViaProject string `json:"viaProject,omitempty"`
 	ViaSession string `json:"viaSession,omitempty"`
 	ViaFrom    string `json:"viaFrom,omitempty"`
-	Lean       bool   `json:"lean,omitempty"` // a lean session: servers are reached through mcpx, Via does not apply
-	// LeanMode is a lean session's mode ("scripted" or "direct"),
-	// LeanModeGlobal/Project/Session its switch at each scope, LeanModeFrom
-	// the deciding scope or "default".
-	LeanMode        string `json:"leanMode,omitempty"`
-	LeanModeGlobal  string `json:"leanModeGlobal,omitempty"`
-	LeanModeProject string `json:"leanModeProject,omitempty"`
-	LeanModeSession string `json:"leanModeSession,omitempty"`
-	LeanModeFrom    string `json:"leanModeFrom,omitempty"`
+	Lean       bool   `json:"lean,omitempty"`     // a lean session: servers are reached through mcpx, Via does not apply
+	LeanMode   string `json:"leanMode,omitempty"` // a lean session's mode, "scripted" or "direct", read from the Via switches
 	// Instance is "shared", "session" or "agent" (a built-in's fixed one,
 	// "workspace" too); InstanceGlobal/InstanceProject/InstanceSession its
 	// switch at each scope, InstanceFrom the deciding scope ("" for a

@@ -39,13 +39,13 @@ func TestLeanMode_ExposureOnlyNoChurn(t *testing.T) {
 	}
 	before := now()
 	for _, scope := range []string{mcpserver.ScopeGlobal, mcpserver.ScopeProject, mcpserver.ScopeSession} {
-		for _, m := range []string{mcpserver.LeanDirect, mcpserver.LeanScripted, ""} {
-			if _, err := h.SetServerLeanMode(ctx, "vay", scope, m); err != nil {
+		for _, m := range []string{mcpserver.ViaDirect, mcpserver.ViaShell, ""} {
+			if _, err := h.SetServerVia(ctx, "vay", scope, m); err != nil {
 				t.Fatalf("%s %q: %v", scope, m, err)
 			}
-			want := m
-			if want == "" {
-				want = mcpserver.LeanScripted
+			want := mcpserver.LeanScripted
+			if m == mcpserver.ViaDirect {
+				want = mcpserver.LeanDirect
 			}
 			if got := mode(); got != want {
 				t.Errorf("%s %q: mode %q", scope, m, got)
@@ -70,7 +70,7 @@ func TestLeanMode_ExposureOnlyNoChurn(t *testing.T) {
 }
 
 // In lean a scripted server may be agent (no shell holds it), and a built-in
-// may be direct (D4). A legacy session cannot set a lean mode.
+// may be scripted or direct (D4). Legacy keeps its refusals.
 func TestLeanMode_NoShellOnlyRefusals(t *testing.T) {
 	ts := fakeMCPTools(t, "ping")
 	h, _ := leanHarness(t, func(c *Config) {
@@ -80,14 +80,15 @@ func TestLeanMode_NoShellOnlyRefusals(t *testing.T) {
 	if _, err := h.SetServerInstance(ctx, "vay", mcpserver.ScopeGlobal, mcpserver.InstanceAgent); err != nil {
 		t.Errorf("agent: %v", err)
 	}
-	if _, err := h.SetServerLeanMode(ctx, mcpserver.ServerDocs, mcpserver.ScopeSession, mcpserver.LeanDirect); err != nil {
-		t.Errorf("built-in direct: %v", err)
+	for _, via := range []string{mcpserver.ViaDirect, mcpserver.ViaShell} {
+		if _, err := h.SetServerVia(ctx, mcpserver.ServerDocs, mcpserver.ScopeSession, via); err != nil {
+			t.Errorf("built-in %s: %v", via, err)
+		}
 	}
-	if _, err := h.SetServerLeanMode(ctx, "vay", mcpserver.ScopeSession, "sideways"); err == nil {
+	if _, err := h.SetServerVia(ctx, "vay", mcpserver.ScopeSession, mcpserver.ViaShell); err != nil {
+		t.Errorf("agent scripted: %v", err)
+	}
+	if _, err := h.SetServerVia(ctx, "vay", mcpserver.ScopeSession, "sideways"); err == nil {
 		t.Error("a bad mode was taken")
-	}
-	legacy := newServerHarness(t, mcpserver.Server{ID: "vay", URL: ts.URL})
-	if _, err := legacy.SetServerLeanMode(ctx, "vay", mcpserver.ScopeSession, mcpserver.LeanDirect); err == nil {
-		t.Error("a legacy session set a lean mode")
 	}
 }

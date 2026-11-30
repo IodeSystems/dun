@@ -45,8 +45,8 @@ type Server struct {
 	// InstanceSession or InstanceAgent; a built-in's fixed one
 	// (builtinInstances). See Spec.Instance.
 	Instance string
-	// LeanMode is the resolved lean mode, LeanScripted or LeanDirect, in a
-	// lean resolve (ResolveFor); "" in a legacy one. See Spec.LeanMode.
+	// LeanMode is the lean mode, LeanScripted or LeanDirect, in a lean
+	// resolve (ResolveFor), where Via is then ""; "" in a legacy one.
 	LeanMode string
 	// PerWorkspace: its args or env name {{workspace}}, so a child isolated
 	// in a tree of its own gets an instance of its own for that tree

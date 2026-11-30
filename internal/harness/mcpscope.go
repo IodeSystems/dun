@@ -267,6 +267,11 @@ func (h *Harness) SetServerOn(ctx context.Context, id, scope string, on *bool) (
 
 // SetServerVia places id at scope: ViaShell, ViaDirect, or "" to unset (not
 // at global, where unset follows the default mode, SetDefaultMode). It returns the file written.
+//
+// In lean the same switch is the lean mode: ViaShell scripted (mcpx only),
+// ViaDirect direct (also in the model's tool list), unset scripted. It only
+// changes what the model is offered: nothing is stopped, started or
+// reconnected, and a built-in or an agent instance may take either.
 func (h *Harness) SetServerVia(ctx context.Context, id, scope, via string) (string, error) {
 	if _, ok := builtinID(id); ok {
 		return "", fmt.Errorf("%s is dun's own: it has no mode", id)
@@ -274,7 +279,7 @@ func (h *Harness) SetServerVia(ctx context.Context, id, scope, via string) (stri
 	if _, err := h.knownServer(id); err != nil {
 		return "", err
 	}
-	if mcpserver.IsBuiltin(id) {
+	if mcpserver.IsBuiltin(id) && !h.cfg.Lean {
 		return "", fmt.Errorf("%q is a built-in server: it is always standalone", id)
 	}
 	switch via {
@@ -283,7 +288,7 @@ func (h *Harness) SetServerVia(ctx context.Context, id, scope, via string) (stri
 	default:
 		return "", fmt.Errorf("mode %q: want standalone or scripted", via)
 	}
-	if s, _ := h.knownServer(id); via == mcpserver.ViaShell && s.Instance == mcpserver.InstanceAgent {
+	if s, _ := h.knownServer(id); !h.cfg.Lean && via == mcpserver.ViaShell && s.Instance == mcpserver.InstanceAgent {
 		return "", fmt.Errorf("%s has instance agent: a scripted server runs in the session's shell, which a sub-agent shares — set its instance to session or shared first", id)
 	}
 	// Global standalone is stored as "direct", not as absence: with a
@@ -302,35 +307,6 @@ func (h *Harness) SetServerVia(ctx context.Context, id, scope, via string) (stri
 // ViaDirect. It returns the file written (mcp.json, every workspace).
 func (h *Harness) SetDefaultMode(ctx context.Context, via string) (string, error) {
 	path, err := mcpserver.SetDefaultVia(via)
-	if err != nil {
-		return "", err
-	}
-	return path, h.reloadServers(ctx, true, nil)
-}
-
-// SetServerLeanMode sets id's lean mode at scope: mcpserver.LeanScripted,
-// LeanDirect, or "" to unset (at global too: unset is scripted). A built-in
-// may be direct (D4). Only the exposure changes: the server is not stopped,
-// started or reconnected; the tool list follows at the rebuild. It returns
-// the file written.
-func (h *Harness) SetServerLeanMode(ctx context.Context, id, scope, mode string) (string, error) {
-	if !h.cfg.Lean {
-		return "", fmt.Errorf("the lean mode is the lean profile's: this session runs the legacy one (/mcp mode)")
-	}
-	if _, ok := builtinID(id); ok {
-		return "", fmt.Errorf("%s is dun's own: it has no mode", id)
-	}
-	if _, err := h.knownServer(id); err != nil {
-		return "", err
-	}
-	m, err := mcpserver.NormalizeLeanMode(mode)
-	if err != nil {
-		return "", err
-	}
-	path, err := h.writeScope(id, scope,
-		func(s *mcpserver.Spec) { s.LeanMode = m },
-		func(s *mcpserver.Spec) { s.LeanMode = m },
-		func(s *mcpserver.SessionServer) { s.LeanMode = m })
 	if err != nil {
 		return "", err
 	}

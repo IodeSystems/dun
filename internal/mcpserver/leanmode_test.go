@@ -6,30 +6,29 @@ import (
 	"testing"
 )
 
-// leanFixture writes x's global, project and session switches: on/off/unset
-// at global, a legacy via and a lean mode at the scope given, and a default
-// mode.
+// leanFixture writes x's switches: on/off/unset at global, a mode (via) at
+// the scope given, and a default mode.
 type leanFixture struct {
-	global       *bool
-	via, defVia  string
-	mode, modeAt string
+	global     *bool
+	via, viaAt string
+	defVia     string
 }
 
 func (f leanFixture) resolve(t *testing.T, lean bool) Server {
 	t.Helper()
 	t.Setenv("DUN_HOME", t.TempDir())
 	dir := t.TempDir()
-	spec := Spec{ID: "x", Command: "x-mcp", Autostart: f.global, Via: f.via}
+	spec := Spec{ID: "x", Command: "x-mcp", Autostart: f.global}
 	sess := map[string]SessionServer{}
-	switch f.modeAt {
+	switch f.viaAt {
 	case ScopeGlobal:
-		spec.LeanMode = f.mode
+		spec.Via = f.via
 	case ScopeProject:
-		if _, err := UpdateLocalServer(dir, "x", func(s *Spec) { s.LeanMode = f.mode }); err != nil {
+		if _, err := UpdateLocalServer(dir, "x", func(s *Spec) { s.Via = f.via }); err != nil {
 			t.Fatal(err)
 		}
 	case ScopeSession:
-		sess["x"] = SessionServer{LeanMode: f.mode}
+		sess["x"] = SessionServer{Via: f.via}
 	}
 	if _, err := PutUserServer(spec); err != nil {
 		t.Fatal(err)
@@ -46,36 +45,34 @@ func (f leanFixture) resolve(t *testing.T, lean bool) Server {
 	return byID(got)["x"]
 }
 
-// In lean the mode never decides on or off: every on switch × legacy via ×
-// default mode × lean mode at each scope resolves the on switch the mode
-// does not change; unset global is off. The mode resolves at the nearest
-// scope, scripted by default, and nothing is placed in the shell.
+// In lean the mode never decides on or off: every on switch × mode at each
+// scope × default mode resolves the on switch alone; unset global is off.
+// The mode is the nearest scope's via: shell scripted, direct direct, unset
+// scripted whatever default_via says. Nothing is placed in the shell.
 func TestResolveLean_ModeNeverDecidesOn(t *testing.T) {
 	for _, g := range []*bool{nil, boolp(true), boolp(false)} {
-		for _, via := range []string{"", ViaDirect, ViaShell} {
-			for _, defVia := range []string{"", ViaShell} {
-				wantOn := g != nil && *g
-				for _, at := range []string{"", ScopeGlobal, ScopeProject, ScopeSession} {
-					for _, mode := range []string{"", LeanScripted, LeanDirect} {
-						f := leanFixture{global: g, via: via, defVia: defVia, mode: mode, modeAt: at}
-						name := fmt.Sprintf("global=%v via=%q def=%q mode=%q@%s", g != nil && *g, via, defVia, mode, at)
-						if g == nil {
-							name = fmt.Sprintf("global=unset via=%q def=%q mode=%q@%s", via, defVia, mode, at)
+		for _, defVia := range []string{"", ViaShell, ViaDirect} {
+			wantOn := g != nil && *g
+			for _, at := range []string{"", ScopeGlobal, ScopeProject, ScopeSession} {
+				for _, via := range []string{"", ViaShell, ViaDirect} {
+					f := leanFixture{global: g, via: via, viaAt: at, defVia: defVia}
+					name := fmt.Sprintf("global=%s def=%q via=%q@%s", tri3(g), defVia, via, at)
+					s := f.resolve(t, true)
+					if s.Autostart != wantOn {
+						t.Errorf("%s: on %v, want %v", name, s.Autostart, wantOn)
+					}
+					if s.Via != "" {
+						t.Errorf("%s: via %q in lean", name, s.Via)
+					}
+					wantMode, wantFrom := LeanScripted, ViaFromDefault
+					if via != "" && at != "" {
+						wantFrom = at
+						if via == ViaDirect {
+							wantMode = LeanDirect
 						}
-						s := f.resolve(t, true)
-						if s.Autostart != wantOn {
-							t.Errorf("%s: on %v, want %v", name, s.Autostart, wantOn)
-						}
-						if s.Via != "" {
-							t.Errorf("%s: via %q in lean", name, s.Via)
-						}
-						wantMode, wantFrom := LeanScripted, ViaFromDefault
-						if mode != "" && at != "" {
-							wantMode, wantFrom = mode, at
-						}
-						if s.LeanMode != wantMode || s.Scopes.LeanModeFrom != wantFrom {
-							t.Errorf("%s: mode %q from %q, want %q from %q", name, s.LeanMode, s.Scopes.LeanModeFrom, wantMode, wantFrom)
-						}
+					}
+					if s.LeanMode != wantMode || s.Scopes.ViaFrom != wantFrom {
+						t.Errorf("%s: mode %q from %q, want %q from %q", name, s.LeanMode, s.Scopes.ViaFrom, wantMode, wantFrom)
 					}
 				}
 			}
@@ -83,24 +80,17 @@ func TestResolveLean_ModeNeverDecidesOn(t *testing.T) {
 	}
 }
 
-// A lean mode in any file changes nothing in a legacy resolve: the server is
-// what it is with no lean mode anywhere.
-func TestResolveLegacy_LeanModeIgnored(t *testing.T) {
-	for _, g := range []*bool{nil, boolp(true), boolp(false)} {
-		for _, via := range []string{"", ViaShell} {
-			for _, defVia := range []string{"", ViaShell} {
-				base := leanFixture{global: g, via: via, defVia: defVia}.resolve(t, false)
-				for _, at := range []string{ScopeGlobal, ScopeProject, ScopeSession} {
-					for _, mode := range []string{LeanScripted, LeanDirect} {
-						got := leanFixture{global: g, via: via, defVia: defVia, mode: mode, modeAt: at}.resolve(t, false)
-						got.Args, base.Args = nil, nil
-						if !reflect.DeepEqual(got, base) {
-							t.Errorf("via=%q def=%q mode=%q@%s:\n got %+v\nwant %+v", via, defVia, mode, at, got, base)
-						}
-					}
-				}
-			}
-		}
+func tri3(b *bool) string {
+	if b == nil {
+		return "unset"
+	}
+	return OnOffWord(*b)
+}
+
+// A legacy resolve has no lean mode.
+func TestResolveLegacy_NoLeanMode(t *testing.T) {
+	if s := (leanFixture{global: boolp(true), via: ViaDirect, viaAt: ScopeGlobal}).resolve(t, false); s.LeanMode != "" {
+		t.Errorf("legacy lean mode %q", s.LeanMode)
 	}
 }
 
@@ -124,11 +114,12 @@ func TestResolveLean_AgentNotRewritten(t *testing.T) {
 	}
 }
 
-// A built-in may be direct in lean (D4).
+// A built-in is scripted by default in lean and may be direct (D4); a
+// built-in's via is refused only in legacy.
 func TestResolveLean_BuiltinDirect(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	dir := t.TempDir()
-	if _, err := UpsertUserServer(ServerDocs, func(s *Spec) { s.LeanMode = LeanDirect }); err != nil {
+	if _, err := UpsertUserServer(ServerDocs, func(s *Spec) { s.Via = ViaDirect }); err != nil {
 		t.Fatal(err)
 	}
 	got, err := ResolveFor(true, dir, dir, "", DefaultServers(dir, ""), nil, nil)
@@ -137,6 +128,18 @@ func TestResolveLean_BuiltinDirect(t *testing.T) {
 	}
 	if s := byID(got)[ServerDocs]; s.LeanMode != LeanDirect {
 		t.Errorf("%s: %q", ServerDocs, s.LeanMode)
+	}
+	if s := byID(got)[ServerCode]; s.LeanMode != LeanScripted {
+		t.Errorf("%s: %q", ServerCode, s.LeanMode)
+	}
+	if _, err := UpsertUserServer(ServerDocs, func(s *Spec) { s.Via = ViaShell }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ResolveFor(true, dir, dir, "", DefaultServers(dir, ""), nil, nil); err != nil {
+		t.Errorf("lean refused a scripted built-in: %v", err)
+	}
+	if _, err := ResolveFor(false, dir, dir, "", DefaultServers(dir, ""), nil, nil); err == nil {
+		t.Error("legacy took a scripted built-in")
 	}
 }
 
