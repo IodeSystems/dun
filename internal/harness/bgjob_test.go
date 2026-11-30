@@ -849,3 +849,94 @@ func TestBGMonitorInputWait(t *testing.T) {
 		}
 	})
 }
+
+// TestBGMonitorPeriodicStat is the composition test for the periodic stat
+// report: a job configured with --every D fires a report at interval D even
+// without new output, carrying procstat Usage.Line, Verdict, cumulative CPU
+// time, and peak RSS.
+//
+// It composes three parts: the bgMonitor.Every field (jobs tool, below),
+// the statReport goroutine (bgjob.go), and the procstat sampler (procstat
+// package). The sampler is a fixed reading so the test cannot flake on a
+// real process's sampling gaps.
+func TestBGMonitorPeriodicStat(t *testing.T) {
+	h := testHarness(t)
+	s := &statSampler{
+		rated: procstat.Usage{
+			Rated:   true,
+			Procs:   []procstat.Proc{{PID: 42, State: "S", RSS: 1 << 20}},
+			CPU:     0,
+			RSS:     1 << 20,
+			CPUTime: 2.5,
+		},
+	}
+	h.procs = s
+
+	j := testJob(h, 1, "sleep 30")
+	s.pgid = 100
+	j.mu.Lock()
+	j.pgid = 100
+	j.mon.Every = 100 * time.Millisecond
+	j.started = time.Now()
+	j.mu.Unlock()
+	addLiveJob(h, j)
+
+	go j.statReport()
+	defer j.finish(ExecResult{})
+
+	// The report arrives even though the job produced no output: pendBytes
+	// is 0 the whole time, so the periodic report is the only thing sent.
+	// notes() drains the queue, so capture the report as it is seen.
+	var report string
+	waitFor(t, 3*time.Second, func() bool {
+		for _, n := range h.notes() {
+			if strings.Contains(n, "stat report") {
+				report = n
+				return true
+			}
+		}
+		return false
+	})
+	if report == "" {
+		t.Fatal("no stat report arrived within 3s")
+	}
+
+	// No output was written; the report must still have been sent.
+	j.mu.Lock()
+	pend := j.pendBytes
+	j.mu.Unlock()
+	if pend != 0 {
+		t.Fatalf("the job must have produced no output for this test to be about sending without output: pendBytes=%d", pend)
+	}
+	// Usage.Line: "N procs (S1) · 1.0 MB"
+	if !strings.Contains(report, "proc") {
+		t.Errorf("stat report must carry Usage.Line (procs): %q", report)
+	}
+	// Verdict: a sleeping process gets a verdict about being idle
+	if !strings.Contains(report, "sleeping") && !strings.Contains(report, "idle") {
+		t.Errorf("stat report must carry procstat Verdict: %q", report)
+	}
+	// Cumulative CPU time
+	if !strings.Contains(report, "CPU time") {
+		t.Errorf("stat report must include cumulative CPU time: %q", report)
+	}
+	// Peak RSS
+	if !strings.Contains(report, "peak RSS") {
+		t.Errorf("stat report must include peak RSS: %q", report)
+	}
+}
+
+// statSampler is a deterministic procstat reading for the periodic stat
+// report test: a fixed rated reading for one pgid, so the test cannot flake
+// on a real process's sampling gaps.
+type statSampler struct {
+	pgid  int
+	rated procstat.Usage
+}
+
+func (s *statSampler) Sample(pgid int) procstat.Usage {
+	if pgid == s.pgid {
+		return s.rated
+	}
+	return procstat.Usage{Rated: false}
+}

@@ -45,6 +45,7 @@ func jobsToolDef(commands, agents bool) llm.ToolDef {
 		props["every_secs"] = map[string]any{"type": "integer", "description": "report new output at most this often, at least 60; 0 = off"}
 		props["match"] = map[string]any{"type": "string", "description": "Go regex: notice when a complete output line matches; 0 or empty = off"}
 		props["input"] = map[string]any{"type": "string", "description": "text to write to the job's stdin (only for jobs started with exec stdin:true)"}
+		props["every"] = map[string]any{"type": "string", "description": "periodic stat report interval (Go duration, e.g. \"30s\", \"1m\"); empty = off"}
 		desc = "Manage a command that outlived its exec timeout (job:N). " +
 			"Its output is its log; read it with file_read. Reports as " +
 			"output grows are off until you set every_bytes or every_secs (whichever comes first); they say how " +
@@ -69,11 +70,12 @@ type jobsArgs struct {
 	EverySecs  *int   `json:"every_secs"`
 	Match      string `json:"match"`
 	Input      string `json:"input"`
+	Every      string `json:"every"`
 	// unknown is what else the call sent: refused, naming what jobs takes.
 	unknown []string
 }
 
-var jobsParams = map[string]bool{"job": true, "kill": true, "mute": true, "every_bytes": true, "every_secs": true, "match": true, "input": true}
+var jobsParams = map[string]bool{"job": true, "kill": true, "mute": true, "every_bytes": true, "every_secs": true, "match": true, "input": true, "every": true}
 
 func withJobs(inner agent.ToolDispatcher, h *Harness, onCall func(string, map[string]any, string)) agent.ToolDispatcher {
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
@@ -222,7 +224,7 @@ func runJobs(h *Harness, a jobsArgs) string {
 			return msg + "\n" + jobReport(j)
 		}
 	}
-	if note := tuneJob(h, j, a.EveryBytes, a.EverySecs, a.Match, a.Mute); note != "" {
+	if note := tuneJob(h, j, a.EveryBytes, a.EverySecs, a.Match, a.Mute, a.Every); note != "" {
 		return note + "\n" + jobReport(j)
 	}
 	return jobReport(j)
@@ -354,8 +356,8 @@ func (j *bgJob) waitChange(ctx context.Context, h *Harness) string {
 // tuneJob applies the monitor settings given. It returns what the model is
 // told about a setting it did not get as asked: every_secs under
 // minReportSecs is raised to it, an invalid match regex is refused.
-func tuneJob(h *Harness, j *bgJob, everyBytes, everySecs *int, match string, mute *bool) (told string) {
-	if everyBytes == nil && everySecs == nil && match == "" && mute == nil {
+func tuneJob(h *Harness, j *bgJob, everyBytes, everySecs *int, match string, mute *bool, every string) (told string) {
+	if everyBytes == nil && everySecs == nil && match == "" && mute == nil && every == "" {
 		return ""
 	}
 	j.mu.Lock()
@@ -380,6 +382,15 @@ func tuneJob(h *Harness, j *bgJob, everyBytes, everySecs *int, match string, mut
 	}
 	if mute != nil {
 		j.mon.Mute = *mute
+	}
+	if every != "" {
+		d, err := time.ParseDuration(every)
+		if err != nil {
+			j.mu.Unlock()
+			return fmt.Sprintf("ERROR: every %q is not a valid Go duration: %v", every, err)
+		}
+		j.mon.Every = d
+		told = fmt.Sprintf("stat report every %s", d)
 	}
 	note := j.reportLocked(false)
 	j.armReportLocked()

@@ -300,7 +300,7 @@ func (h *Harness) leanMonitor(j *bgJob, p lsParams) (string, error) {
 		}
 		mute = &m
 	}
-	told := tuneJob(h, j, everyBytes, everySecs, p.Match, mute)
+	told := tuneJob(h, j, everyBytes, everySecs, p.Match, mute, "")
 	if told != "" {
 		told = strings.Replace(told, "every_secs", "--every", 1) + "\n"
 	}

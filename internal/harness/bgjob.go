@@ -57,6 +57,12 @@ type bgMonitor struct {
 	// EverySecs reports new output at most this often; 0 = no time threshold.
 	// With neither set, nothing is reported until the job finishes.
 	EverySecs int
+	// Every is the interval for the periodic stat report: a sample of the
+	// job's process group (procstat Usage.Line, Verdict, cumulative CPU
+	// time, peak RSS) sent at every tick of this duration, even when no
+	// new output has been written since the last report. 0 = off.
+	// Unlike EverySecs it does not depend on new output and has no floor.
+	Every time.Duration
 	// Mute silences the job completely, INCLUDING its completion. For a job
 	// whose answer stopped mattering — the model moved on, the check was
 	// superseded — where the notification is pure noise.
@@ -157,6 +163,10 @@ type bgJob struct {
 	// moment the block is over (the sample no longer shows a pipe_read), so a
 	// job that blocks, unblocks, blocks again is told again. Under mu.
 	inputWaitSent bool
+
+	// peakRSS is the highest resident-set size seen across the stat samples
+	// the periodic stat report takes. Under mu.
+	peakRSS int64
 }
 
 // bgEarlyMax bounds the in-memory buffer a not-yet-promoted job keeps. Its
@@ -633,6 +643,7 @@ func (j *bgJob) settle() (ExecResult, bool) {
 	close(j.promoteCh)
 	j.h.jobsChanged()
 	go j.heartbeat()
+	go j.statReport()
 	return ExecResult{}, false
 }
 
@@ -1013,6 +1024,71 @@ func (j *bgJob) heartbeat() {
 				j.h.heartbeatOpts(fmt.Sprintf("job:%d:quiet", j.id), &j.escalations, true))
 		},
 	)
+}
+
+// statReport sends a periodic stat report at mon.Every elapsing, even when
+// no new output has been written. The report carries the procstat Usage line,
+// verdict, cumulative CPU time, and peak RSS. mon.Every is 0 until the model
+// sets it via jobs({job: N, every: "30s"}); the goroutine polls for that and
+// starts ticking when it appears.
+func (j *bgJob) statReport() {
+	for {
+		j.mu.Lock()
+		every, done := j.mon.Every, j.done
+		j.mu.Unlock()
+		if done {
+			return
+		}
+		if every <= 0 {
+			time.Sleep(500 * time.Millisecond)
+			continue
+		}
+		time.Sleep(every)
+		j.mu.Lock()
+		done, muted := j.done, j.mon.Mute
+		j.mu.Unlock()
+		if done || muted {
+			continue
+		}
+		if note := j.statReportNote(); note != "" {
+			j.sendReport(note)
+		}
+	}
+}
+
+// statReportNote builds one periodic stat report from a fresh sample of the
+// job's process group. Returns "" when the group is unknown or the job is
+// done. The peak RSS is updated from this sample.
+func (j *bgJob) statReportNote() string {
+	j.mu.Lock()
+	done := j.done
+	j.mu.Unlock()
+	if done {
+		return ""
+	}
+	u, ok := j.sampleUsage()
+	if !ok {
+		return ""
+	}
+	j.mu.Lock()
+	if u.RSS > j.peakRSS {
+		j.peakRSS = u.RSS
+	}
+	peak, id, command := j.peakRSS, j.id, j.command
+	outAt := j.outAt
+	j.mu.Unlock()
+	if outAt.IsZero() {
+		outAt = j.started
+	}
+	line, verdict := u.Line(), u.Verdict(time.Since(outAt))
+	note := fmt.Sprintf("background job #%d — `%s` — stat report (still running, %s): %s.",
+		id, command, roundDur(time.Since(j.started)), line)
+	if verdict != "" {
+		note += " " + verdict + "."
+	}
+	note += fmt.Sprintf(" CPU time: %s, peak RSS: %s.",
+		roundDur(time.Duration(u.CPUTime*float64(time.Second))), procstat.Bytes(float64(peak)))
+	return note
 }
 
 // JobInfo is one background job as the UI sees it. The counterpart of

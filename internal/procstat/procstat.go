@@ -53,6 +53,10 @@ type Usage struct {
 	FDs     int     `json:"fds"`
 	ReadBps float64 `json:"read_bps"`
 	WritBps float64 `json:"write_bps"`
+	// CPUTime is the total CPU seconds across all processes in the group
+	// (utime+stime from /proc/pid/stat). Cumulative since process start,
+	// unlike CPU which is a rate since the last sample.
+	CPUTime float64 `json:"cpu_time"`
 }
 
 // raw is one process's counters, for the next rate.
@@ -109,10 +113,11 @@ func (s *Sampler) Sample(pgid int) Usage {
 	}
 	u.Procs = procs
 	fdsKnown, ioKnown := true, true
-	for _, p := range procs {
+	for i, p := range procs {
 		if p.CPU > 0 {
 			u.CPU += p.CPU
 		}
+		u.CPUTime += raws[i].cpu // cumulative seconds, not a rate
 		u.RSS += p.RSS
 		u.Threads += p.Threads
 		if p.FDs < 0 {
