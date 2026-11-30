@@ -64,6 +64,16 @@ const (
 	// fakeNoHelpAllEnv makes the fake an older build: --help-all is an
 	// unknown flag (exit 1).
 	fakeNoHelpAllEnv = "DUN_FAKE_NO_HELP_ALL"
+	// fakeDiagRootEnv names a directory the fake poly-lsp "covers": a
+	// node_edit of a file under it answers like a child LSP did (the file's
+	// "ERR:" lines as diagnostics, the file's content back as the newText it
+	// applies); a file outside it answers parse-only, like editOutside does
+	// for a file no child LSP serves (no diagnostics, no validated).
+	fakeDiagRootEnv = "DUN_FAKE_DIAG_ROOT"
+	// fakeDiagSlowMs is milliseconds the fake poly-lsp sleeps before it
+	// answers a node_edit: a child LSP that hangs past the diagnostic
+	// timeout.
+	fakeDiagSlowMs = "DUN_FAKE_DIAG_SLOW_MS"
 )
 
 // fakeBin writes dir/name, a wrapper that runs this test binary as persona,
@@ -169,6 +179,7 @@ func fakeBinMain(persona string) {
 		}
 		serveFake(map[string]func(map[string]any) string{
 			"node_query": func(map[string]any) string { return "[]" },
+			"node_edit":  fakeNodeEdit,
 		})
 	case "mcpx": // tools with schemas, structured, error and image results (leanmcp_test.go)
 		serveMcpxFake()
@@ -425,4 +436,51 @@ func serveFake(tools map[string]func(map[string]any) string) {
 			fakeAfterInit = nil
 		}
 	}
+}
+
+// fakeNodeEdit is the fake poly-lsp's node_edit, as the real one behaves for
+// a plain file (docs/notes/poly-lsp-plain-file-diagnostics.md): it applies
+// newText and answers with the diagnostics. Under $DUN_FAKE_DIAG_ROOT a
+// child LSP "covers" the file: every "ERR:" line of its content becomes a
+// diagnostic (severity error), validated is true, and the edit's newText is
+// written to disk — so the fake's answer is the file's NEW errors. Outside
+// the root no child LSP serves it: parse-only, no diagnostics, no validated,
+// nothing written.
+func fakeNodeEdit(a map[string]any) string {
+	node, _ := a["node"].(string)
+	newText, _ := a["newText"].(string)
+	if ms, err := strconv.Atoi(os.Getenv(fakeDiagSlowMs)); err == nil && ms > 0 {
+		time.Sleep(time.Duration(ms) * time.Millisecond)
+	}
+	root := os.Getenv(fakeDiagRootEnv)
+	resp := map[string]any{"node": node, "note": "fake node_edit"}
+	if root == "" {
+		return string(mustJSON(resp))
+	}
+	rel, err := filepath.Rel(root, node)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		// outside the root: parse-only, as editOutside answers.
+		resp["validation"] = "parse-only"
+		resp["diagnostics"] = []any{}
+		resp["diagnosticsAvailable"] = false
+		return string(mustJSON(resp))
+	}
+	var diags []map[string]any
+	for i, line := range strings.Split(newText, "\n") {
+		// "// ERR:" is the marker in the test content (a Go comment with a
+		// severity tag), as the real LSP would report for a broken line.
+		if m, ok := strings.CutPrefix(line, "// ERR: "); ok {
+			diags = append(diags, map[string]any{"file": node, "severity": "error", "code": "fake",
+				"message": m, "startLine": i + 1})
+		}
+	}
+	if diags == nil {
+		diags = []map[string]any{}
+	}
+	resp["diagnostics"] = diags
+	resp["validated"] = true
+	if err := os.WriteFile(node, []byte(newText), 0o644); err == nil {
+		resp["bytesAdded"] = len(newText)
+	}
+	return string(mustJSON(resp))
 }

@@ -1849,6 +1849,61 @@ func agentOp(h *Harness, id int, tell, node string, resume, dismiss bool) string
 	return b.String()
 }
 
+// planAssignToolDef is the plan_assign tool a child agent gets while it owns
+// nodes of its parent's plan. It lets a child request that a node (and its
+// dependents, with subtree) be assigned to it by the parent.
+func planAssignToolDef() llm.ToolDef {
+	var td llm.ToolDef
+	td.Type = "function"
+	td.Function.Name = "plan_assign"
+	td.Function.Description = "Ask the parent to assign a plan node to you. " +
+		"`id` is the node. With `subtree` set, the node's dependents (the nodes that need it, transitively) come with it. " +
+		"Only an open, unowned node can be given; a finished node keeps the agent that did it."
+	td.Function.Parameters = map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"id":      map[string]any{"type": "string", "description": "the plan node id to assign to you"},
+			"subtree": map[string]any{"type": "boolean", "description": "also assign the node's dependents (the nodes that need it, transitively)"},
+		},
+		"required": []string{"id"},
+	}
+	return td
+}
+
+func withPlanAssign(inner agent.ToolDispatcher, h *Harness, onCall func(string, map[string]any, string)) agent.ToolDispatcher {
+	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
+		if tc.Function.Name != "plan_assign" {
+			return inner(ctx, tc)
+		}
+		var args struct {
+			ID      string `json:"id"`
+			Subtree bool   `json:"subtree"`
+		}
+		_ = json.Unmarshal([]byte(tc.Function.Arguments), &args)
+		var out string
+		switch {
+		case h.parent == nil:
+			out = "ERROR: plan_assign is for a child agent; this session has no parent."
+		case args.Subtree:
+			if err := h.parent.planSubtreeAssign(args.ID, h.cfg.AgentID); err != nil {
+				out = "ERROR: " + err.Error()
+			} else {
+				out = "Subtree of node " + args.ID + " assigned to you (agent #" + strconv.Itoa(h.cfg.AgentID) + ")."
+			}
+		default:
+			if err := h.parent.planAssign(args.ID, h.cfg.AgentID); err != nil {
+				out = "ERROR: " + err.Error()
+			} else {
+				out = "Node " + args.ID + " assigned to you (agent #" + strconv.Itoa(h.cfg.AgentID) + ")."
+			}
+		}
+		if onCall != nil {
+			onCall("plan_assign", map[string]any{"id": args.ID, "subtree": args.Subtree}, out)
+		}
+		return llm.TextResult(out), nil
+	}
+}
+
 func tellParentToolDef() llm.ToolDef {
 	var td llm.ToolDef
 	td.Type = "function"

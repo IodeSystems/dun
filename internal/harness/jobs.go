@@ -43,12 +43,15 @@ func jobsToolDef(commands, agents bool) llm.ToolDef {
 		props["mute"] = map[string]any{"type": "boolean", "description": "true: no more reports about it, its finish included; it keeps running"}
 		props["every_bytes"] = map[string]any{"type": "integer", "description": "report each time this many more bytes are written; 0 = off"}
 		props["every_secs"] = map[string]any{"type": "integer", "description": "report new output at most this often, at least 60; 0 = off"}
+		props["match"] = map[string]any{"type": "string", "description": "Go regex: notice when a complete output line matches; 0 or empty = off"}
 		props["input"] = map[string]any{"type": "string", "description": "text to write to the job's stdin (only for jobs started with exec stdin:true)"}
+		props["every"] = map[string]any{"type": "string", "description": "periodic stat report interval (Go duration, e.g. \"30s\", \"1m\"); empty = off"}
 		desc = "Manage a command that outlived its exec timeout (job:N). " +
 			"Its output is its log; read it with file_read. Reports as " +
 			"output grows are off until you set every_bytes or every_secs (whichever comes first); they say how " +
 			"much was written, not what, and count only what the command prints to stdout/stderr: progress it " +
-			"writes to a file is not seen. With no job, lists background work"
+			"writes to a file is not seen. Set match to a regex to be notified when a line matches (with 2 " +
+			"lines of context), independently of the progress-report rate cap. With no job, lists background work"
 	}
 	if agents {
 		desc += "; sub-agents are listed here and managed with agent({id, …})"
@@ -65,12 +68,14 @@ type jobsArgs struct {
 	Mute       *bool  `json:"mute"`
 	EveryBytes *int   `json:"every_bytes"`
 	EverySecs  *int   `json:"every_secs"`
+	Match      string `json:"match"`
 	Input      string `json:"input"`
+	Every      string `json:"every"`
 	// unknown is what else the call sent: refused, naming what jobs takes.
 	unknown []string
 }
 
-var jobsParams = map[string]bool{"job": true, "kill": true, "mute": true, "every_bytes": true, "every_secs": true, "input": true}
+var jobsParams = map[string]bool{"job": true, "kill": true, "mute": true, "every_bytes": true, "every_secs": true, "match": true, "input": true, "every": true}
 
 func withJobs(inner agent.ToolDispatcher, h *Harness, onCall func(string, map[string]any, string)) agent.ToolDispatcher {
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
@@ -182,17 +187,20 @@ func (a jobsArgs) reported() map[string]any {
 	if a.EverySecs != nil {
 		m["every_secs"] = *a.EverySecs
 	}
+	if a.Match != "" {
+		m["match"] = a.Match
+	}
 	return m
 }
 
 func runJobs(h *Harness, a jobsArgs) string {
 	if len(a.unknown) > 0 {
 		sort.Strings(a.unknown)
-		return "ERROR: jobs takes job, kill, mute, every_bytes, every_secs (not " + strings.Join(a.unknown, ", ") +
+		return "ERROR: jobs takes job, kill, mute, every_bytes, every_secs, match (not " + strings.Join(a.unknown, ", ") +
 			"). A job's output is its log: read it with file_read. Sub-agents: agent({id, …})."
 	}
 	if a.Job == nil {
-		if a.Kill || a.Mute != nil || a.EveryBytes != nil || a.EverySecs != nil {
+		if a.Kill || a.Mute != nil || a.EveryBytes != nil || a.EverySecs != nil || a.Match != "" {
 			// The model sent kill with no job three times in 54 Terminal-Bench
 			// trials and retried with job:1 each time: give it the running jobs
 			// to choose from in the same answer.
@@ -216,7 +224,7 @@ func runJobs(h *Harness, a jobsArgs) string {
 			return msg + "\n" + jobReport(j)
 		}
 	}
-	if note := tuneJob(h, j, a.EveryBytes, a.EverySecs, a.Mute); note != "" {
+	if note := tuneJob(h, j, a.EveryBytes, a.EverySecs, a.Match, a.Mute, a.Every); note != "" {
 		return note + "\n" + jobReport(j)
 	}
 	return jobReport(j)
@@ -347,9 +355,9 @@ func (j *bgJob) waitChange(ctx context.Context, h *Harness) string {
 
 // tuneJob applies the monitor settings given. It returns what the model is
 // told about a setting it did not get as asked: every_secs under
-// minReportSecs is raised to it.
-func tuneJob(h *Harness, j *bgJob, everyBytes, everySecs *int, mute *bool) (told string) {
-	if everyBytes == nil && everySecs == nil && mute == nil {
+// minReportSecs is raised to it, an invalid match regex is refused.
+func tuneJob(h *Harness, j *bgJob, everyBytes, everySecs *int, match string, mute *bool, every string) (told string) {
+	if everyBytes == nil && everySecs == nil && match == "" && mute == nil && every == "" {
 		return ""
 	}
 	j.mu.Lock()
@@ -364,8 +372,25 @@ func tuneJob(h *Harness, j *bgJob, everyBytes, everySecs *int, mute *bool) (told
 		}
 		j.mon.EverySecs = s
 	}
+	if match != "" {
+		re, err := regexp.Compile(match)
+		if err != nil {
+			j.mu.Unlock()
+			return fmt.Sprintf("ERROR: match %q is not a valid Go regex: %v", match, err)
+		}
+		j.mon.Match = re
+	}
 	if mute != nil {
 		j.mon.Mute = *mute
+	}
+	if every != "" {
+		d, err := time.ParseDuration(every)
+		if err != nil {
+			j.mu.Unlock()
+			return fmt.Sprintf("ERROR: every %q is not a valid Go duration: %v", every, err)
+		}
+		j.mon.Every = d
+		told = fmt.Sprintf("stat report every %s", d)
 	}
 	note := j.reportLocked(false)
 	j.armReportLocked()

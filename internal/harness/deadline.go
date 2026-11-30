@@ -202,8 +202,11 @@ func (h *Harness) noteDeadline() {
 	}
 	h.fired(nudgeDeadline)
 	pct := st.Knob([]string{"warn1", "warn2", "warn3"}[crossed])
-	h.AsideWith(fmt.Sprintf("[deadline] %s left of %s. %s", fmtDeadline(h.deadlineLeft()), fmtDeadline(total), deadlineAdvice(pct)),
-		AsideOpts{Key: "deadline", Tag: "deadline"})
+	text := fmt.Sprintf("[deadline] %s left of %s. %s", fmtDeadline(h.deadlineLeft()), fmtDeadline(total), deadlineAdvice(pct))
+	if jobs := h.leanJobsLs(); jobs != noJobsLine {
+		text += "\n" + jobs
+	}
+	h.AsideWith(text, AsideOpts{Key: "deadline", Tag: "deadline"})
 }
 
 // noteDeadlinePast says the deadline has passed, once a turn, at the round
@@ -214,9 +217,12 @@ func (h *Harness) noteDeadlinePast(total time.Duration) {
 		return
 	}
 	h.fired(nudgeDeadline)
-	h.AsideWith(fmt.Sprintf("[deadline] The %s time budget is spent. Tool calls from here on are not run. "+
-		"Write a short status now: what is done, what is left, and where it stands; then end the turn.", fmtDeadline(total)),
-		AsideOpts{Key: "deadline", Tag: "deadline", TurnScoped: true})
+	text := fmt.Sprintf("[deadline] The %s time budget is spent. Tool calls from here on are not run. "+
+		"Write a short status now: what is done, what is left, and where it stands; then end the turn.", fmtDeadline(total))
+	if jobs := h.leanJobsLs(); jobs != noJobsLine {
+		text += "\nStill running:\n" + jobs
+	}
+	h.AsideWith(text, AsideOpts{Key: "deadline", Tag: "deadline", TurnScoped: true})
 }
 
 // withDeadline is the dispatcher inside withInterrupt: after the deadline's

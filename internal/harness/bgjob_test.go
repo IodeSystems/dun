@@ -3,6 +3,7 @@ package harness
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -10,12 +11,14 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/heartbeat"
+	"github.com/iodesystems/dun/internal/procstat"
 )
 
 // testHarness is the smallest Harness a background job needs: a store (Notify
 // reads its callback) and the wake channel.
 func testHarness(t *testing.T) *Harness {
 	t.Helper()
+	t.Setenv("TMPDIR", t.TempDir())
 	st, err := openSessionStore("")
 	if err != nil {
 		t.Fatal(err)
@@ -24,6 +27,7 @@ func testHarness(t *testing.T) *Harness {
 		store: st,
 		wake:  make(chan struct{}, 1),
 		cfg:   Config{SessionFile: filepath.Join(t.TempDir(), "s.jsonl")},
+		procs: &procstat.Sampler{},
 	}
 }
 
@@ -102,6 +106,105 @@ func TestBgJob_MuteSilencesCompletionToo(t *testing.T) {
 	}
 	if n := h.notes(); len(n) != 0 {
 		t.Errorf("a muted job must not report progress: %q", n)
+	}
+}
+
+// A job configured with match: a complete line that matches the regex
+// produces a notice carrying the matching line plus 2 lines of surrounding
+// context. The rate cap is independent of the progress-report floor.
+func TestBGMonitorPatternMatch(t *testing.T) {
+	h := testHarness(t)
+	j := testJob(h, 1, "build")
+	re, err := regexp.Compile(`error|fail|panic`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j.mon = bgMonitor{Match: re}
+
+	// No match: context lines accumulate, no notice.
+	j.Write([]byte("step 1\nstep 2\nstep 3\n"))
+	if n := h.notes(); len(n) != 0 {
+		t.Fatalf("non-matching lines must not produce a notice: %q", n)
+	}
+
+	// A match: the notice carries the matching line plus 2 preceding lines.
+	j.Write([]byte("step 4\nbuild failed: exit 1\n"))
+	n := h.notes()
+	if len(n) != 1 {
+		t.Fatalf("a matching line should produce exactly one notice, got %d: %q", len(n), n)
+	}
+	notice := n[0]
+	// The notice must contain the matching line.
+	if !strings.Contains(notice, "build failed: exit 1") {
+		t.Errorf("notice must contain the matching line: %q", notice)
+	}
+	// The 2 lines of context are step 3 and step 4 (immediately preceding).
+	if !strings.Contains(notice, "step 3") || !strings.Contains(notice, "step 4") {
+		t.Errorf("notice must include 2 lines of context (step 3, step 4): %q", notice)
+	}
+	// step 1 and step 2 are outside the 2-line window.
+	if strings.Contains(notice, "step 1") || strings.Contains(notice, "step 2") {
+		t.Errorf("context must be exactly 2 lines, not more: %q", notice)
+	}
+
+	// Independence from the progress-report floor: no EveryBytes/EverySecs
+	// set, so no progress report is due; the match notice is independent.
+	// Also verify a second match works (the ring has moved on).
+	j.Write([]byte("step 5\nstep 6\nanother failure here\n"))
+	n = h.notes()
+	if len(n) != 1 {
+		t.Fatalf("second match should produce one notice, got %d: %q", len(n), n)
+	}
+	if !strings.Contains(n[0], "another failure here") {
+		t.Errorf("second notice must contain the matching line: %q", n[0])
+	}
+	if !strings.Contains(n[0], "step 5") || !strings.Contains(n[0], "step 6") {
+		t.Errorf("second notice must include 2 lines of context: %q", n[0])
+	}
+
+	// Rate cap independence: set EveryBytes to a tiny value so a progress
+	// report IS due. Both should fire: the progress report and the match
+	// notice are independent.
+	h2 := testHarness(t)
+	j2 := testJob(h2, 2, "build")
+	j2.mon = bgMonitor{Match: re, EveryBytes: 1}
+	j2.Write([]byte("line a\nline b\npanic: bad thing\n"))
+	n2 := h2.notes()
+	// Expect at least 2 notices: one progress report, one match notice.
+	if len(n2) < 2 {
+		t.Fatalf("expected progress report AND match notice, got %d: %q", len(n2), n2)
+	}
+	foundProgress, foundMatch := false, false
+	for _, s := range n2 {
+		if strings.Contains(s, "since the last report") {
+			foundProgress = true
+		}
+		if strings.Contains(s, "pattern match") {
+			foundMatch = true
+		}
+	}
+	if !foundProgress {
+		t.Errorf("expected a progress report among notices: %q", n2)
+	}
+	if !foundMatch {
+		t.Errorf("expected a match notice among notices: %q", n2)
+	}
+
+	// Mute suppresses match notices too.
+	h3 := testHarness(t)
+	j3 := testJob(h3, 3, "build")
+	j3.mon = bgMonitor{Match: re, Mute: true}
+	j3.Write([]byte("x\ny\na panic occurs\n"))
+	if n := h3.notes(); len(n) != 0 {
+		t.Fatalf("a muted job must not send match notices: %q", n)
+	}
+
+	// No match pattern: no notice.
+	h4 := testHarness(t)
+	j4 := testJob(h4, 4, "build")
+	j4.Write([]byte("error: something\n"))
+	if n := h4.notes(); len(n) != 0 {
+		t.Fatalf("a job without a match pattern must not send match notices: %q", n)
 	}
 }
 
@@ -656,4 +759,184 @@ func TestHandoffNotice_SaysEndingTheTurnIsSafe(t *testing.T) {
 	if !strings.Contains(out, "ending your turn is safe") {
 		t.Errorf("a sub-agent must be told ending its turn is safe:\n%s", out)
 	}
+}
+
+// blockedUsage is a procstat sample of a group whose process is asleep on a
+// pipe read — the /proc signature of a command waiting on stdin.
+func blockedUsage() procstat.Usage {
+	return procstat.Usage{
+		Rated: true,
+		Procs: []procstat.Proc{{PID: 1, Name: "bash", State: "S", CPU: 0, WChan: "pipe_read"}},
+	}
+}
+
+// busyUsage is the same group doing honest work: sleeping on a timer, not a
+// pipe read. The input-wait check must not fire for this.
+func busyUsage() procstat.Usage {
+	return procstat.Usage{
+		Rated: true,
+		Procs: []procstat.Proc{{PID: 1, Name: "bash", State: "S", CPU: 0, WChan: "hrtimer_nanosleep"}},
+	}
+}
+
+// A job blocked reading stdin says so once, and the notice names the input
+// file for a FIFO job and advises stdin:true (or `yes |`) for a non-FIFO job.
+// The composition here is inputWaitFromSample: it calls stdinWait on the
+// sample, builds the notice, and notifies — so this test is what proves the
+// model hears about the block, for both FIFO and non-FIFO, and that a non-block
+// sample neither notifies nor leaves a stale flag behind.
+func TestBGMonitorInputWait(t *testing.T) {
+	t.Run("FIFO names the input file", func(t *testing.T) {
+		h := testHarness(t)
+		j := testJob(h, 1, "cat")
+		j.stdinPath = "/tmp/fifo-1" // a FIFO job: stdin is this file
+
+		j.inputWaitFromSample(blockedUsage())
+		n := h.notes()
+		if len(n) != 1 {
+			t.Fatalf("a blocked FIFO job must notify exactly once, got %d: %q", len(n), n)
+		}
+		if !strings.Contains(n[0], "1.in") && !strings.Contains(n[0], j.stdinPath) {
+			t.Errorf("a FIFO job's notice must name its input file:\n%s", n[0])
+		}
+		// Staying blocked on the next sample must not re-notify: the flag is
+		// set for the duration of this continuous block.
+		j.inputWaitFromSample(blockedUsage())
+		if n := h.notes(); len(n) != 0 {
+			t.Errorf("a still-blocked job must not re-notify on the next sample: %q", n)
+		}
+	})
+
+	t.Run("non-FIFO advises stdin:true or yes", func(t *testing.T) {
+		h := testHarness(t)
+		j := testJob(h, 2, "build")
+		// No stdinPath: the job was not started with exec stdin:true.
+
+		j.inputWaitFromSample(blockedUsage())
+		n := h.notes()
+		if len(n) != 1 {
+			t.Fatalf("a blocked non-FIFO job must notify exactly once, got %d: %q", len(n), n)
+		}
+		if !strings.Contains(n[0], "stdin:true") {
+			t.Errorf("a non-FIFO job's notice must advise restarting with stdin:true:\n%s", n[0])
+		}
+		if !strings.Contains(n[0], "yes |") && !strings.Contains(n[0], `yes |`) {
+			t.Errorf("a non-FIFO job's notice must offer `yes |` as an alternative:\n%s", n[0])
+		}
+	})
+
+	t.Run("a non-blocked sample notifies nothing and clears the flag", func(t *testing.T) {
+		h := testHarness(t)
+		j := testJob(h, 3, "build")
+		j.stdinPath = "/tmp/fifo-3"
+
+		// A busy sample must not fire at all.
+		j.inputWaitFromSample(busyUsage())
+		if n := h.notes(); len(n) != 0 {
+			t.Fatalf("a busy (non pipe-read) job must not notify: %q", n)
+		}
+
+		// Once a block has been reported, a busy sample clears the flag, so a
+		// later re-block is told again.
+		j.inputWaitFromSample(blockedUsage())
+		if n := h.notes(); len(n) != 1 {
+			t.Fatalf("a first block must notify once, got %d: %q", len(n), n)
+		}
+		j.inputWaitFromSample(busyUsage()) // the block ends
+		j.inputWaitFromSample(blockedUsage()) // blocks again
+		if n := h.notes(); len(n) != 1 {
+			t.Errorf("a re-block after the flag cleared must notify again, got %d: %q", len(n), n)
+		}
+	})
+}
+
+// TestBGMonitorPeriodicStat is the composition test for the periodic stat
+// report: a job configured with --every D fires a report at interval D even
+// without new output, carrying procstat Usage.Line, Verdict, cumulative CPU
+// time, and peak RSS.
+//
+// It composes three parts: the bgMonitor.Every field (jobs tool, below),
+// the statReport goroutine (bgjob.go), and the procstat sampler (procstat
+// package). The sampler is a fixed reading so the test cannot flake on a
+// real process's sampling gaps.
+func TestBGMonitorPeriodicStat(t *testing.T) {
+	h := testHarness(t)
+	s := &statSampler{
+		rated: procstat.Usage{
+			Rated:   true,
+			Procs:   []procstat.Proc{{PID: 42, State: "S", RSS: 1 << 20}},
+			CPU:     0,
+			RSS:     1 << 20,
+			CPUTime: 2.5,
+		},
+	}
+	h.procs = s
+
+	j := testJob(h, 1, "sleep 30")
+	s.pgid = 100
+	j.mu.Lock()
+	j.pgid = 100
+	j.mon.Every = 100 * time.Millisecond
+	j.started = time.Now()
+	j.mu.Unlock()
+	addLiveJob(h, j)
+
+	go j.statReport()
+	defer j.finish(ExecResult{})
+
+	// The report arrives even though the job produced no output: pendBytes
+	// is 0 the whole time, so the periodic report is the only thing sent.
+	// notes() drains the queue, so capture the report as it is seen.
+	var report string
+	waitFor(t, 3*time.Second, func() bool {
+		for _, n := range h.notes() {
+			if strings.Contains(n, "stat report") {
+				report = n
+				return true
+			}
+		}
+		return false
+	})
+	if report == "" {
+		t.Fatal("no stat report arrived within 3s")
+	}
+
+	// No output was written; the report must still have been sent.
+	j.mu.Lock()
+	pend := j.pendBytes
+	j.mu.Unlock()
+	if pend != 0 {
+		t.Fatalf("the job must have produced no output for this test to be about sending without output: pendBytes=%d", pend)
+	}
+	// Usage.Line: "N procs (S1) · 1.0 MB"
+	if !strings.Contains(report, "proc") {
+		t.Errorf("stat report must carry Usage.Line (procs): %q", report)
+	}
+	// Verdict: a sleeping process gets a verdict about being idle
+	if !strings.Contains(report, "sleeping") && !strings.Contains(report, "idle") {
+		t.Errorf("stat report must carry procstat Verdict: %q", report)
+	}
+	// Cumulative CPU time
+	if !strings.Contains(report, "CPU time") {
+		t.Errorf("stat report must include cumulative CPU time: %q", report)
+	}
+	// Peak RSS
+	if !strings.Contains(report, "peak RSS") {
+		t.Errorf("stat report must include peak RSS: %q", report)
+	}
+}
+
+// statSampler is a deterministic procstat reading for the periodic stat
+// report test: a fixed rated reading for one pgid, so the test cannot flake
+// on a real process's sampling gaps.
+type statSampler struct {
+	pgid  int
+	rated procstat.Usage
+}
+
+func (s *statSampler) Sample(pgid int) procstat.Usage {
+	if pgid == s.pgid {
+		return s.rated
+	}
+	return procstat.Usage{Rated: false}
 }

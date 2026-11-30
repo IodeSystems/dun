@@ -440,8 +440,10 @@ type Harness struct {
 	recapsSince atomic.Int32
 	// cdLines counts cd-nudge lines asked for (execcd.go).
 	cdLines atomic.Int32
-	// procs samples background jobs' process groups (bgjob.go usage).
-	procs procstat.Sampler
+	// procs samples background jobs' process groups (bgjob.go usage). A
+	// zero value is unusable, so Start sets &procstat.Sampler{} (see
+	// Start); a test may stand in a deterministic reading.
+	procs procSampler
 	// The last plain jobs read and its answer (jobs.go): a repeat that
 	// answered the same is turned into a wait.
 	jobsPollMu  sync.Mutex
@@ -947,7 +949,8 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 		onRetry: cfg.OnRetry, wake: make(chan struct{}, 16),
 		cfg: cfg, specs: servers, sessSw: sessSw, exts: exts, extErrs: extErrs, lastErr: map[string]string{}, lastStart: map[string]time.Duration{}, starting: map[string]startMark{}, closed: make(chan struct{}),
 		ownsMgr: ownsMgr, parent: cfg.Parent, agentID: cfg.AgentID,
-		sideCalls: &sideCallStats{}, surfacing: &surfacingStats{}, cache: &cacheStats{}}
+		sideCalls: &sideCallStats{}, surfacing: &surfacingStats{}, cache: &cacheStats{},
+		procs: &procstat.Sampler{}}
 	store.onToolResult = h.deliverLifted
 	// Every request's trace id (trace.go): a child's are its parent's ids.
 	if cfg.Parent != nil {

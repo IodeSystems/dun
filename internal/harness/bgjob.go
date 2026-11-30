@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -48,9 +49,20 @@ type bgMonitor struct {
 	// EveryBytes reports once this many unreported bytes are written; 0 = no
 	// byte threshold.
 	EveryBytes int
+	// Match is the compiled regex for a pattern-match notice. When a
+	// complete output line matches, the model gets a notice with the line
+	// plus matchContextLines of context. Rate-capped independently of
+	// the progress-report floor.
+	Match *regexp.Regexp
 	// EverySecs reports new output at most this often; 0 = no time threshold.
 	// With neither set, nothing is reported until the job finishes.
 	EverySecs int
+	// Every is the interval for the periodic stat report: a sample of the
+	// job's process group (procstat Usage.Line, Verdict, cumulative CPU
+	// time, peak RSS) sent at every tick of this duration, even when no
+	// new output has been written since the last report. 0 = off.
+	// Unlike EverySecs it does not depend on new output and has no floor.
+	Every time.Duration
 	// Mute silences the job completely, INCLUDING its completion. For a job
 	// whose answer stopped mattering — the model moved on, the check was
 	// superseded — where the notification is pure noise.
@@ -134,6 +146,27 @@ type bgJob struct {
 	reportWakes  []time.Time
 	reportCapped bool
 	reportGen    uint64
+
+	// recentLines is a ring of the last matchContextLines*2+1 complete lines,
+	// for context around a match. Under mu.
+	recentLines []string
+	// matchWakes is when each match notice woke the agent, within the last
+	// hour; matchCapped is set when they reach maxMatchWakesPerHour, until
+	// the person's next message (matchGen). Under mu.
+	matchWakes  []time.Time
+	matchCapped bool
+	matchGen    uint64
+
+	// inputWaitSent is set when the input-wait notice has gone out for the
+	// CURRENT continuous block: a job that is blocked on stdin says so once,
+	// and not again on every heartbeat while it stays blocked. It clears the
+	// moment the block is over (the sample no longer shows a pipe_read), so a
+	// job that blocks, unblocks, blocks again is told again. Under mu.
+	inputWaitSent bool
+
+	// peakRSS is the highest resident-set size seen across the stat samples
+	// the periodic stat report takes. Under mu.
+	peakRSS int64
 }
 
 // bgEarlyMax bounds the in-memory buffer a not-yet-promoted job keeps. Its
@@ -161,11 +194,22 @@ func (j *bgJob) Write(p []byte) (int, error) {
 	j.pendLines += nl
 
 	j.partial = append(j.partial, p...)
+	matchNote := ""
 	if i := lastNewline(j.partial); i >= 0 {
-		if l := lastLine(j.partial[:i+1]); l != "" {
-			j.last = l
-		}
+		// Extract ALL complete lines from partial, not just the last:
+		// a single Write can carry many lines.
+		completed := j.partial[:i+1]
 		j.partial = append([]byte(nil), j.partial[i+1:]...)
+		for _, l := range strings.Split(string(completed), "\n") {
+			if l == "" {
+				continue
+			}
+			j.last = l
+			j.pushRecentLine(l)
+			if matchNote == "" {
+				matchNote = j.matchNoteLocked(l)
+			}
+		}
 	}
 	note := j.reportLocked(false)
 	j.armReportLocked()
@@ -177,7 +221,156 @@ func (j *bgJob) Write(p []byte) (int, error) {
 	if note != "" {
 		j.sendReport(note)
 	}
+	if matchNote != "" {
+		j.sendMatch(matchNote)
+	}
 	return len(p), nil
+}
+
+// pushRecentLine adds l to the ring of recent complete lines, keeping at
+// most matchContextLines+1 entries. Caller holds mu.
+func (j *bgJob) pushRecentLine(l string) {
+	j.recentLines = append(j.recentLines, l)
+	if len(j.recentLines) > matchContextLines+1 {
+		j.recentLines = j.recentLines[len(j.recentLines)-(matchContextLines+1):]
+	}
+}
+
+// matchNoteLocked returns the pattern-match notice if line matches the
+// monitor's regex and the match cap is not exhausted. Caller holds mu.
+func (j *bgJob) matchNoteLocked(line string) string {
+	if j.mon.Match == nil || j.mon.Mute || !j.bg {
+		return ""
+	}
+	if !j.mon.Match.MatchString(line) {
+		return ""
+	}
+	if !j.matchMayWakeLocked(time.Now()) {
+		return ""
+	}
+	// Build the notice: up to matchContextLines preceding lines, then the
+	// matching line.
+	var ctx []string
+	if len(j.recentLines) > 1 {
+		ctx = j.recentLines[:len(j.recentLines)-1]
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "background job #%d — `%s` — pattern match:", j.id, j.command)
+	for _, c := range ctx {
+		fmt.Fprintf(&b, "\n  %s", c)
+	}
+	fmt.Fprintf(&b, "\n  %s", line)
+	return b.String()
+}
+
+// matchMayWake records a match notice that wakes the agent at now, or says it
+// may not: the job reached maxMatchWakesPerHour, and no person message came
+// since. Mirrors reportMayWake but with its own budget. Caller holds mu.
+func (j *bgJob) matchMayWakeLocked(now time.Time) bool {
+	if g := j.h.personMsgs.Load(); g != j.matchGen {
+		j.matchGen, j.matchCapped, j.matchWakes = g, false, nil
+	}
+	if j.matchCapped {
+		return false
+	}
+	keep := j.matchWakes[:0]
+	for _, t := range j.matchWakes {
+		if now.Sub(t) < time.Hour {
+			keep = append(keep, t)
+		}
+	}
+	j.matchWakes = keep
+	if len(j.matchWakes) >= maxMatchWakesPerHour {
+		j.matchCapped = true
+		return false
+	}
+	j.matchWakes = append(j.matchWakes, now)
+	return true
+}
+
+// sendMatch delivers a pattern-match notice. It always wakes the agent (the
+// rate cap is enforced in matchMayWakeLocked before the notice is built).
+func (j *bgJob) sendMatch(text string) {
+	j.notify(text)
+}
+
+// stdinWait reports whether a group sample shows a process blocked reading
+// stdin: sleeping (state S) in the kernel's pipe_read. A process reading fd 0
+// from a pipe (a FIFO, a pipe, or the inherited stdin) parks in pipe_read; a
+// process reading from a regular file does not, so this is the /proc signal
+// the spec calls for. It reads ONLY the sample: the procstat package has
+// already done the /proc work (state from /proc/<pid>/stat, wchan from
+// /proc/<pid>/wchan), and keeping this a pure function of the sample is what
+// makes it testable without a live process group.
+func stdinWait(u procstat.Usage) bool {
+	for _, p := range u.Procs {
+		if p.State == "S" && strings.Contains(p.WChan, "pipe_read") {
+			return true
+		}
+	}
+	return false
+}
+
+// inputWaitNoticeLocked returns the notice for a job blocked reading stdin,
+// or "" when none is due. Due: the job is promoted (a provisional job's
+// answer is the tool call's own return value), not muted, and not already
+// told for THIS continuous block (inputWaitSent). It does NOT clear the flag
+// here; checkInputWait owns that, because only it knows whether the block has
+// ended and the flag should reset. Caller holds mu.
+func (j *bgJob) inputWaitNoticeLocked() string {
+	if !j.bg || j.mon.Mute || j.inputWaitSent {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "background job #%d — `%s` — is blocked reading its stdin (a process in its group is sleeping in pipe_read).",
+		j.id, j.command)
+	if j.stdinPath != "" {
+		// FIFO job: name the input file and how to feed it.
+		fmt.Fprintf(&b, " Its stdin is %s; feed it with jobs({job: %d, input: \"…\"]), or pipe input in. "+
+			"It will unblock as soon as it reads a line.", j.stdinPath, j.id)
+	} else {
+		// No FIFO: it is reading fd 0 with nothing behind it (typically
+		// /dev/null), so no notice is the right default — it is not going to
+		// get input. Advise the model how to restart it so it can.
+		fmt.Fprintf(&b, " It was not started with a stdin pipe (exec stdin:true); it cannot be fed. "+
+			"To give it input, restart it with exec stdin:true, or pipe input in (e.g. `yes | %s`).", j.command)
+	}
+	return b.String()
+}
+
+// inputWaitFromSample looks at ONE process-group sample and, if a process in
+// it is blocked reading stdin, sends the input-wait notice. It is called from
+// the heartbeat ONCE PER SAMPLE, on the same sample the usage line is built
+// from — a stdin-blocked job prints nothing, so no output ever reaches Write,
+// and only a periodic /proc sample sees the block. Taking the sample as an
+// argument (rather than sampling again here) keeps the heartbeat to a single
+// Sample per tick.
+//
+// The flag reset is the important part: inputWaitSent is cleared whenever the
+// sample no longer shows a pipe_read, so the notice fires once per CONTINUOUS
+// block, and a block → unblock → re-block cycle is reported again.
+func (j *bgJob) inputWaitFromSample(u procstat.Usage) {
+	if !stdinWait(u) {
+		// The block is over: clear the flag so a later re-block is reported.
+		j.mu.Lock()
+		j.inputWaitSent = false
+		j.mu.Unlock()
+		return
+	}
+	j.mu.Lock()
+	note := j.inputWaitNoticeLocked()
+	if note != "" {
+		j.inputWaitSent = true
+	}
+	j.mu.Unlock()
+	// notify OUTSIDE the lock, as Write does: it takes the harness's queue
+	// lock and may call the UI callback, and nothing good comes of holding a
+	// job's lock across either. This is news the model should act on (feed
+	// the job), and it resets the heartbeat's debounce so the block is not
+	// reported twice in back-to-back samples.
+	if note != "" {
+		j.notify(note)
+	}
 }
 
 // notify is every word this job says to the model, and the ONE place the
@@ -256,6 +449,15 @@ const minReportSecs = 60
 // the agent in an hour. Past it they are asides until the person's next
 // message: the agent still reads them in the next turn that runs anyway.
 const maxReportWakesPerHour = 12
+
+// maxMatchWakesPerHour is the independent cap on pattern-match notices.
+// A match is signal (the line the person asked to be told about), not
+// progress reporting, so it gets its own budget: 30 per hour.
+const maxMatchWakesPerHour = 30
+
+// matchContextLines is how many lines of surrounding context a match notice
+// carries on each side of the matching line.
+const matchContextLines = 2
 
 // sendReport delivers a progress report: a notify that wakes the agent while
 // the job is under its hourly cap, an aside past it. Either way it is the job
@@ -441,6 +643,7 @@ func (j *bgJob) settle() (ExecResult, bool) {
 	close(j.promoteCh)
 	j.h.jobsChanged()
 	go j.heartbeat()
+	go j.statReport()
 	return ExecResult{}, false
 }
 
@@ -795,15 +998,21 @@ func (j *bgJob) heartbeat() {
 			if written > 0 {
 				out = fmt.Sprintf("%d bytes of output, none new", written)
 			}
-			// What its processes are doing tells working from wedged better
-			// than silence does (USER 2026-10-28): busy on CPU, waiting on
-			// IO, or every process asleep.
+			// ONE sample serves both readings: the usage line and the
+			// input-wait check. A stdin-blocked job is exactly the case the
+			// usage line is silent about (every process sleeping, no CPU),
+			// so the two are read from the same /proc reading, not two.
 			read := "Nothing is necessarily wrong; this is so a wedged job does not look like a working one."
-			if line, verdict, ok := j.usage(quiet); ok {
+			if u, ok := j.sampleUsage(); ok {
+				line, verdict := u.Line(), u.Verdict(quiet)
 				read = "Its processes: " + line + "."
 				if verdict != "" {
 					read += " " + verdict + "."
 				}
+				// A stdin-blocked job is real news (the model can feed it),
+				// not a "still running" reminder, so it is checked HERE on
+				// the same sample and sent on its own path.
+				j.inputWaitFromSample(u)
 			}
 			// notifyQuietly, NOT j.notify: the reminder must not reset the
 			// silence it is reporting on. It is an aside; it buys a turn only
@@ -815,6 +1024,71 @@ func (j *bgJob) heartbeat() {
 				j.h.heartbeatOpts(fmt.Sprintf("job:%d:quiet", j.id), &j.escalations, true))
 		},
 	)
+}
+
+// statReport sends a periodic stat report at mon.Every elapsing, even when
+// no new output has been written. The report carries the procstat Usage line,
+// verdict, cumulative CPU time, and peak RSS. mon.Every is 0 until the model
+// sets it via jobs({job: N, every: "30s"}); the goroutine polls for that and
+// starts ticking when it appears.
+func (j *bgJob) statReport() {
+	for {
+		j.mu.Lock()
+		every, done := j.mon.Every, j.done
+		j.mu.Unlock()
+		if done {
+			return
+		}
+		if every <= 0 {
+			time.Sleep(500 * time.Millisecond)
+			continue
+		}
+		time.Sleep(every)
+		j.mu.Lock()
+		done, muted := j.done, j.mon.Mute
+		j.mu.Unlock()
+		if done || muted {
+			continue
+		}
+		if note := j.statReportNote(); note != "" {
+			j.sendReport(note)
+		}
+	}
+}
+
+// statReportNote builds one periodic stat report from a fresh sample of the
+// job's process group. Returns "" when the group is unknown or the job is
+// done. The peak RSS is updated from this sample.
+func (j *bgJob) statReportNote() string {
+	j.mu.Lock()
+	done := j.done
+	j.mu.Unlock()
+	if done {
+		return ""
+	}
+	u, ok := j.sampleUsage()
+	if !ok {
+		return ""
+	}
+	j.mu.Lock()
+	if u.RSS > j.peakRSS {
+		j.peakRSS = u.RSS
+	}
+	peak, id, command := j.peakRSS, j.id, j.command
+	outAt := j.outAt
+	j.mu.Unlock()
+	if outAt.IsZero() {
+		outAt = j.started
+	}
+	line, verdict := u.Line(), u.Verdict(time.Since(outAt))
+	note := fmt.Sprintf("background job #%d — `%s` — stat report (still running, %s): %s.",
+		id, command, roundDur(time.Since(j.started)), line)
+	if verdict != "" {
+		note += " " + verdict + "."
+	}
+	note += fmt.Sprintf(" CPU time: %s, peak RSS: %s.",
+		roundDur(time.Duration(u.CPUTime*float64(time.Second))), procstat.Bytes(float64(peak)))
+	return note
 }
 
 // JobInfo is one background job as the UI sees it. The counterpart of
@@ -943,6 +1217,9 @@ func describeMonitor(m bgMonitor) string {
 	} else {
 		parts = append(parts, "no progress reports")
 	}
+	if m.Match != nil {
+		parts = append(parts, "match /"+m.Match.String()+"/")
+	}
 	return "monitor: " + strings.Join(parts, ", ")
 }
 
@@ -951,16 +1228,29 @@ func describeMonitor(m bgMonitor) string {
 // nothing. A first sample has no rates, so it samples again a moment later.
 // ok is false when the group is unknown (a docker job) or the job is done.
 func (j *bgJob) usage(quiet time.Duration) (line, verdict string, ok bool) {
+	u, ok := j.sampleUsage()
+	if !ok {
+		return "", "", false
+	}
+	return u.Line(), u.Verdict(quiet), true
+}
+
+// sampleUsage reads the job's process group once, resampling a moment later
+// when the first sample has no rates (the first-tick case). ok is false when
+// the group is unknown (a docker job) or the job is done. The heartbeat uses
+// this to build BOTH its usage line and its input-wait check from a single
+// sample, so a tick is one Sample, not two.
+func (j *bgJob) sampleUsage() (procstat.Usage, bool) {
 	j.mu.Lock()
 	pgid, done := j.pgid, j.done
 	j.mu.Unlock()
 	if pgid == 0 || done {
-		return "", "", false
+		return procstat.Usage{}, false
 	}
 	u := j.h.procs.Sample(pgid)
 	if !u.Rated && len(u.Procs) > 0 {
 		time.Sleep(300 * time.Millisecond)
 		u = j.h.procs.Sample(pgid)
 	}
-	return u.Line(), u.Verdict(quiet), true
+	return u, true
 }

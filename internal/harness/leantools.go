@@ -389,18 +389,32 @@ func withLeanWrite(inner agent.ToolDispatcher, h *Harness, ft *filetools.Toolset
 		case mode == "edit" && !plan:
 			args, _ := json.Marshal(map[string]any{"path": a.Path, "edits": []map[string]string{{"old": *a.Old, "new": *a.New}}})
 			tc.Function.Name, tc.Function.Arguments = ft.Name(filetools.Edit), string(args)
-			return inner(ctx, tc)
+			out, err := inner(ctx, tc)
+			if err == nil && !strings.HasPrefix(out.Text, "ERROR") {
+				if b, rerr := os.ReadFile(abs); rerr == nil {
+					if d := h.postWriteDiag(ctx, abs, string(b)); d != "" {
+						out.Text += "\n" + d
+					}
+				}
+			}
+			return out, err
 		case mode == "whole" && !plan:
 			args, _ := json.Marshal(map[string]any{"path": a.Path, "content": *a.Content, "overwrite": true})
 			tc.Function.Name, tc.Function.Arguments = ft.Name(filetools.Write), string(args)
-			return inner(ctx, tc)
+			out, err := inner(ctx, tc)
+			if err == nil && !strings.HasPrefix(out.Text, "ERROR") {
+				if d := h.postWriteDiag(ctx, abs, *a.Content); d != "" {
+					out.Text += "\n" + d
+				}
+			}
+			return out, err
 		case mode == "whole":
 			whole = *a.Content
 		case plan:
 			// A part: put into the file as it is when dun keeps it.
 			build := func(cur string) (string, error) {
 				if mode == "edit" {
-					return replaceOnce(cur, *a.Old, *a.New, a.Path)
+					return replaceOnceWS(cur, *a.Old, *a.New, a.Path)
 				}
 				return replaceSection(cur, *a.Section, *a.Content)
 			}
@@ -438,7 +452,13 @@ func withLeanWrite(inner agent.ToolDispatcher, h *Harness, ft *filetools.Toolset
 		}
 		args, _ := json.Marshal(map[string]any{"path": a.Path, "content": whole, "overwrite": true})
 		tc.Function.Name, tc.Function.Arguments = ft.Name(filetools.Write), string(args)
-		return inner(ctx, tc)
+		out, err := inner(ctx, tc)
+		if err == nil && !strings.HasPrefix(out.Text, "ERROR") {
+			if d := h.postWriteDiag(ctx, abs, whole); d != "" {
+				out.Text += "\n" + d
+			}
+		}
+		return out, err
 	}
 }
 
@@ -448,6 +468,46 @@ func replaceOnce(cur, old, new, path string) (string, error) {
 		return "", errors.New(editMissHint(path, old, cur, n))
 	}
 	return strings.Replace(cur, old, new, 1), nil
+}
+
+// replaceOnceWS is replaceOnce for the plan file: old may differ from the
+// file only by line whitespace — indentation, runs of spaces/tabs within
+// a line, trailing whitespace. An exact occurrence, which replaceOnce
+// already accepts (including an old that ends mid-line), wins unchanged;
+// only when there is none are each line normalised (runs of whitespace to
+// one space, ends trimmed) and the unique line-range of cur matching old
+// spliced with new in place of those lines. The contract is replaceOnce's:
+// 0 or >1 matches is an error with the same hint, and non-plan file edits
+// keep exact match.
+func replaceOnceWS(cur, old, new, path string) (string, error) {
+	if s, err := replaceOnce(cur, old, new, path); err == nil {
+		return s, nil
+	}
+	fl := strings.Split(cur, "\n")
+	ol := strings.Split(strings.TrimRight(old, "\n"), "\n")
+	norm := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	var at []int
+	for i := 0; i+len(ol) <= len(fl); i++ {
+		ok := true
+		for j := range ol {
+			if norm(fl[i+j]) != norm(ol[j]) {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			at = append(at, i)
+		}
+	}
+	if len(at) != 1 {
+		return "", errors.New(editMissHint(path, old, cur, len(at)))
+	}
+	var nl []string
+	if new != "" {
+		nl = strings.Split(new, "\n")
+	}
+	out := append(append(append([]string{}, fl[:at[0]]...), nl...), fl[at[0]+len(ol):]...)
+	return strings.Join(out, "\n"), nil
 }
 
 // mode is which of write's forms the call is.

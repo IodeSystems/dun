@@ -81,7 +81,7 @@ func TestJobs_RefusesWhatItNoLongerTakes(t *testing.T) {
 	for _, args := range []string{`{"job":1,"tail":5}`, `{"job":1,"wait":true}`, `{"job":1,"grep":"x"}`,
 		`{"agent":1,"tell":"hi"}`, `{"job":1,"buffer_bytes":10}`, `{"job":1,"ignore":true}`} {
 		out := jobsCall(t, h, "jobs", args)
-		if !strings.HasPrefix(out, "ERROR: jobs takes job, kill, mute, every_bytes, every_secs") {
+		if !strings.HasPrefix(out, "ERROR: jobs takes job, kill, mute, every_bytes, every_secs, match") {
 			t.Errorf("%s: %q", args, out)
 		}
 	}
@@ -104,7 +104,7 @@ func TestJobs_SchemaIsManagementOnly(t *testing.T) {
 		slices.Sort(ks)
 		return ks
 	}
-	want := []string{"every_bytes", "every_secs", "input", "job", "kill", "mute"}
+	want := []string{"every", "every_bytes", "every_secs", "input", "job", "kill", "match", "mute"}
 	for _, agents := range []bool{true, false} {
 		if got := props(jobsToolDef(true, agents)); !slices.Equal(got, want) {
 			t.Errorf("agents=%v: %v", agents, got)

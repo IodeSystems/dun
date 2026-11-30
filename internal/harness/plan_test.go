@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
@@ -873,5 +874,338 @@ func TestPlan_CloseFromTodo(t *testing.T) {
 	}
 	if out := call("plan_add", `{"title":"c","done_when":"z","needs":["p1"]}`); !strings.Contains(out, "no node p1") || !strings.Contains(out, "2") {
 		t.Errorf("invented need: %s", out)
+	}
+}
+
+// A plan tell that arrives in the child's last automatic round (the
+// auto-continue budget is exhausted) is still read: Say queues it as a
+// user message, which bypasses the budget. Composition: planTellKeyed
+// delivers as queuedUser (the fix here) + queuedUser bypasses
+// autoContinues (tested in TestSubAgent_TellAfterTheAutoBoundStartsATurn).
+func TestPlanTell_ReadInChildLastRound(t *testing.T) {
+	h := startParentOf(t, &scriptRunner{})
+	planCall(t, h, "plan_add", `{"title":"build","done_when":"x"}`)
+	id := planIDs(h)["build"]
+	spawnTool(context.Background(), h, "", "", "", "", id, false)
+	sa := h.agentList()[0]
+	waitIdle(t, sa)
+	child := sa.harness()
+	ctx := context.Background()
+
+	// The parent edits the child's node: the tell reaches the child.
+	if _, err := h.PlanCmd(ctx, "edit "+id+" details changed"); err != nil {
+		t.Fatal(err)
+	}
+	// The tell is queued as a user message (Say), not a notification
+	// (Notify): it bypasses the auto-continue budget.
+	h.noteMu.Lock()
+	var isUser bool
+	for _, q := range child.queue {
+		if q.kind == queuedUser && strings.Contains(q.text, "changed plan node(s) "+id) {
+			isUser = true
+		}
+	}
+	h.noteMu.Unlock()
+	if !isUser {
+		t.Errorf("the tell is not queued as a user message; queue: %v", queuedTexts(child))
+	}
+	// It is not a notification: a notification would be gated by the
+	// auto-continue budget and lost in the child's last tool-free round.
+	h.noteMu.Lock()
+	var isNotif bool
+	for _, q := range child.queue {
+		if q.kind == queuedNotification && strings.Contains(q.text, "changed plan node(s) "+id) {
+			isNotif = true
+		}
+	}
+	h.noteMu.Unlock()
+	if isNotif {
+		t.Error("the tell is also queued as a notification")
+	}
+}
+
+// A node owned by a stopped (or dismissed) child is released back to the
+// main agent's ready list the moment the main agent views the plan, not only
+// on restore. A dismissed agent is not offered as the node's resumer because
+// the owner is cleared to "".
+func TestPlanRelease_StoppedAgentOnView(t *testing.T) {
+	h := startParentOf(t, &scriptRunner{})
+	planCall(t, h, "plan_add", `{"title":"a","done_when":"x"}`)
+	id := planIDs(h)["a"]
+	_ = h.planNow().store.Update(context.Background(), func(g *taskgraph.Graph) error {
+		g.Get(id).Owner = planOwner(1)
+		return nil
+	})
+	// A stopped child: its process is gone, the transcript survived.
+	h.agents[1] = &subAgent{num: 1, parent: h, state: agentStopped}
+
+	h.ReleaseOnView()
+	snap := h.Plan()
+	var row *PlanRow
+	for i := range snap.Rows {
+		if snap.Rows[i].ID == id {
+			row = &snap.Rows[i]
+			break
+		}
+	}
+	if row == nil {
+		t.Fatal("node not in plan rows")
+	}
+	if row.Owner != "" {
+		t.Errorf("stopped agent's node still owned: %q", row.Owner)
+	}
+	if !row.Ready {
+		t.Errorf("released node should be ready; ready=%v", row.Ready)
+	}
+
+	// A dismissed child is released too, and no agent is named.
+	planCall(t, h, "plan_add", `{"title":"b","done_when":"y"}`)
+	id2 := planIDs(h)["b"]
+	_ = h.planNow().store.Update(context.Background(), func(g *taskgraph.Graph) error {
+		g.Get(id2).Owner = planOwner(2)
+		return nil
+	})
+	h.agents[2] = &subAgent{num: 2, parent: h, state: agentDismissed}
+
+	h.ReleaseOnView()
+	snap = h.Plan()
+	var row2 *PlanRow
+	for i := range snap.Rows {
+		if snap.Rows[i].ID == id2 {
+			row2 = &snap.Rows[i]
+			break
+		}
+	}
+	if row2 == nil {
+		t.Fatal("node b not in plan rows")
+	}
+	if row2.Owner != "" {
+		t.Errorf("dismissed agent's node still owned: %q (a dismissed agent is not offered as resumer)", row2.Owner)
+	}
+
+	// A running child keeps its node.
+	planCall(t, h, "plan_add", `{"title":"c","done_when":"z"}`)
+	id3 := planIDs(h)["c"]
+	_ = h.planNow().store.Update(context.Background(), func(g *taskgraph.Graph) error {
+		g.Get(id3).Owner = planOwner(3)
+		return nil
+	})
+	h.agents[3] = &subAgent{num: 3, parent: h, state: agentRunning}
+
+	h.ReleaseOnView()
+	snap = h.Plan()
+	var row3 *PlanRow
+	for i := range snap.Rows {
+		if snap.Rows[i].ID == id3 {
+			row3 = &snap.Rows[i]
+			break
+		}
+	}
+	if row3 == nil {
+		t.Fatal("node c not in plan rows")
+	}
+	if row3.Owner != planOwner(3) {
+		t.Errorf("running agent's node was released: owner %q", row3.Owner)
+	}
+}
+
+// A crash between spawnAgentFor assigning a node (and saving .plan.json) and
+// the agent appearing in h.agents leaves the node owned by a number with no
+// agent. Viewing the plan releases it back to the main agent's ready list.
+func TestPlanRelease_CrashSafeAssign(t *testing.T) {
+	h := startParentOf(t, &scriptRunner{})
+	planCall(t, h, "plan_add", `{"title":"a","done_when":"x"}`)
+	id := planIDs(h)["a"]
+	// Simulate the crash: the sidecar has the assignment but h.agents has
+	// no entry for agent 7.
+	_ = h.planNow().store.Update(context.Background(), func(g *taskgraph.Graph) error {
+		g.Get(id).Owner = planOwner(7)
+		return nil
+	})
+	if _, exists := h.agents[7]; exists {
+		t.Fatal("agent 7 should not exist (crash scenario)")
+	}
+
+	h.ReleaseOnView()
+	snap := h.Plan()
+	var row *PlanRow
+	for i := range snap.Rows {
+		if snap.Rows[i].ID == id {
+			row = &snap.Rows[i]
+			break
+		}
+	}
+	if row == nil {
+		t.Fatal("node not in plan rows")
+	}
+	if row.Owner != "" {
+		t.Errorf("crashed agent's node still owned: %q", row.Owner)
+	}
+	if !row.Ready {
+		t.Errorf("released node should be ready; ready=%v", row.Ready)
+	}
+}
+
+// A subtree assign is the node plus its own dependents. Branches A and B meet
+// at shared dependent M: assigning A's subtree takes M, so assigning B's
+// subtree is refused, naming M's current owner, and A's branch stays put so
+// the two branches run in parallel. A finished node in a subtree keeps the
+// agent that did it and is not re-owned by the assign.
+func TestPlanSubtreeAssign_SharedDependentRefused(t *testing.T) {
+	h := startParentOf(t, &scriptRunner{})
+	// Diamond A→M, B→M: A and B are independent branch roots; M is the shared
+	// dependent that needs both.
+	if out := planCall(t, h, "plan_add", `{"title":"a","done_when":"x"}`); strings.Contains(out, "ERROR") {
+		t.Fatalf("plan_add a: %s", out)
+	}
+	if out := planCall(t, h, "plan_add", `{"title":"b","done_when":"x"}`); strings.Contains(out, "ERROR") {
+		t.Fatalf("plan_add b: %s", out)
+	}
+	ids := planIDs(h)
+	idA, idB := ids["a"], ids["b"]
+	if out := planCall(t, h, "plan_add", fmt.Sprintf(`{"title":"m","needs":["%s","%s"],"done_when":"x"}`, idA, idB)); strings.Contains(out, "ERROR") {
+		t.Fatalf("plan_add m: %s", out)
+	}
+	idM := planIDs(h)["m"]
+
+	h.agents[1] = &subAgent{num: 1, parent: h, state: agentIdle}
+	h.agents[2] = &subAgent{num: 2, parent: h, state: agentIdle}
+
+	// Agent 1 takes A's subtree: A and its dependent M, in one update.
+	if err := h.planSubtreeAssign(idA, 1); err != nil {
+		t.Fatalf("assign A's subtree to agent 1: %v", err)
+	}
+	snap := h.Plan()
+	ownerOf := func(id string) string {
+		for i := range snap.Rows {
+			if snap.Rows[i].ID == id {
+				return snap.Rows[i].Owner
+			}
+		}
+		t.Fatalf("node %s not in plan rows", id)
+		return ""
+	}
+	if ownerOf(idA) != planOwner(1) || ownerOf(idM) != planOwner(1) {
+		t.Errorf("after the assign: A owner %q, M owner %q; want both %q", ownerOf(idA), ownerOf(idM), planOwner(1))
+	}
+	if ownerOf(idB) != "" {
+		t.Errorf("B was taken with A's subtree: %q", ownerOf(idB))
+	}
+
+	// Agent 2 takes B's subtree: refused, because its dependent M is owned by
+	// a live child, and the refusal names that child. Nothing moves.
+	err := h.planSubtreeAssign(idB, 2)
+	if err == nil {
+		t.Fatal("assigning B's subtree to agent 2 was not refused")
+	}
+	if !strings.Contains(err.Error(), "agent #1") {
+		t.Errorf("refusal does not name the current owner: %v", err)
+	}
+	snap = h.Plan()
+	if ownerOf(idB) != "" || ownerOf(idM) != planOwner(1) {
+		t.Errorf("after the refused assign: B owner %q, M owner %q; want %q and %q",
+			ownerOf(idB), ownerOf(idM), "", planOwner(1))
+	}
+
+	// A finished node in a subtree keeps the agent that did it: the assign
+	// takes the open nodes of the subtree and leaves the finished one alone.
+	if out := planCall(t, h, "plan_add", `{"title":"p","done_when":"x"}`); strings.Contains(out, "ERROR") {
+		t.Fatalf("plan_add p: %s", out)
+	}
+	idP := planIDs(h)["p"]
+	// f needs p (a dependent of p) and is finished.
+	if out := planCall(t, h, "plan_add", fmt.Sprintf(`{"title":"f","needs":["%s"],"done_when":"x"}`, idP)); strings.Contains(out, "ERROR") {
+		t.Fatalf("plan_add f: %s", out)
+	}
+	idF := planIDs(h)["f"]
+	// Mark f done and owned directly: SetStatus would refuse while its need
+	// (p) is open, and the point is only that a finished node is skipped.
+	_ = h.planNow().store.Update(context.Background(), func(g *taskgraph.Graph) error {
+		f := g.Get(idF)
+		f.Owner = planOwner(5)
+		f.Status = taskgraph.Done
+		return nil
+	})
+	h.agents[5] = &subAgent{num: 5, parent: h, state: agentIdle}
+
+	if err := h.planSubtreeAssign(idP, 9); err != nil {
+		t.Fatalf("assign P's subtree: %v", err)
+	}
+	snap = h.Plan()
+	if ownerOf(idP) != planOwner(9) {
+		t.Errorf("P owner %q; want %q", ownerOf(idP), planOwner(9))
+	}
+	if ownerOf(idF) != planOwner(5) {
+		t.Errorf("finished node F re-owned: %q; it keeps the agent that did it", ownerOf(idF))
+	}
+}
+
+// A child agent that owns a node calls plan_assign with the subtree flag.
+// The parent's planSubtreeAssign runs, the subtree is assigned to the child,
+// and the result text is returned in the tool result the child sees.
+func TestPlanAssignSubtree_ChildAgentCallsTool(t *testing.T) {
+	// The child's first round calls plan_assign with subtree; the second ends.
+	var secondMsgs []llm.Message
+	var nodeB string
+	child := &scriptRunner{rounds: []roundFn{
+		func(_ context.Context, _ []llm.Message, out chan<- llm.StreamChunk) {
+			tc := &llm.ToolCall{ID: "pa1", Type: "function"}
+			tc.Function.Name, tc.Function.Arguments = "plan_assign", `{"id":"` + nodeB + `","subtree":true}`
+			out <- llm.StreamChunk{ToolCall: tc}
+			out <- llm.StreamChunk{Done: true, Usage: &llm.Usage{}}
+		},
+		func(_ context.Context, msgs []llm.Message, out chan<- llm.StreamChunk) {
+			secondMsgs = msgs
+			textRound("done")(context.Background(), msgs, out)
+		},
+	}}
+	h := startParentOf(t, child)
+	// a: the node the child is spawned on (owned from the start).
+	// b: a free node the child will request.
+	// c: a dependent of b (needs b), so the subtree of b includes c.
+	planCall(t, h, "plan_add", `{"title":"a","done_when":"x"}`)
+	planCall(t, h, "plan_add", `{"title":"b","done_when":"x"}`)
+	ids := planIDs(h)
+	planCall(t, h, "plan_add", fmt.Sprintf(`{"title":"c","done_when":"x","needs":["%s"]}`, ids["b"]))
+	ids = planIDs(h)
+	nodeB = ids["b"]
+
+	// Spawn on node a: the child owns a from the start.
+	// A model name is passed so clientFor resolves to ClientFor (the child runner),
+	// not the parent's own client.
+	out := spawnTool(context.Background(), h, "", "child-model", "", "", ids["a"], false)
+	if !strings.Contains(out, "owns plan node "+ids["a"]) {
+		t.Fatalf("spawn: %q", out)
+	}
+	sa := h.agentList()[0]
+	waitIdle(t, sa)
+
+	// The subtree assign executed: b and its dependent c are now owned by the child.
+	snap := h.Plan()
+	want := planOwner(sa.num)
+	for _, title := range []string{"b", "c"} {
+		id := ids[title]
+		var row *PlanRow
+		for i := range snap.Rows {
+			if snap.Rows[i].ID == id {
+				row = &snap.Rows[i]
+			}
+		}
+		if row == nil {
+			t.Fatalf("node %s not in plan rows", title)
+		}
+		if row.Owner != want {
+			t.Errorf("node %s owner %q, want %q (subtree assign did not run)", title, row.Owner, want)
+		}
+	}
+
+	// The result was returned to the agent: the second round's messages
+	// include the tool result with the assign confirmation.
+	if len(secondMsgs) == 0 {
+		t.Fatal("child did not run a second round")
+	}
+	last := secondMsgs[len(secondMsgs)-1]
+	if !strings.Contains(last.Content, "assigned to you") {
+		t.Errorf("tool result not in child's history: %q", last.Content)
 	}
 }

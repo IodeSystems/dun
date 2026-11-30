@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/proc"
+	"github.com/iodesystems/dun/internal/procstat"
 )
 
 // Killing a background job.
@@ -122,10 +123,21 @@ func (h *Harness) KillAllJobs(by string) string {
 // for d: 0 when they already have (and when none run). A job that has not
 // printed anything counts from its start, so a build that has been silent
 // longer than the threshold is quiet — it is indistinguishable from a job
-// that will never print.
+// that will never print, IF it is only silent. A job that is measurable-busy
+// (CPU% > 0 or read/write B/s > 0 in its process group) or has a monitor
+// event pending is not quiet at all: its work or its news is still in
+// flight, and ending the session would be ending it before the model heard
+// it. Such a job returns the full d so a driver re-checks after a while,
+// not now.
 func (h *Harness) QuietIn(d time.Duration) time.Duration {
 	var in time.Duration
 	for _, j := range h.liveJobs() {
+		if j.busyOrPending() {
+			if d > in {
+				in = d
+			}
+			continue
+		}
 		j.mu.Lock()
 		last := j.outAt
 		if j.started.After(last) {
@@ -140,8 +152,39 @@ func (h *Harness) QuietIn(d time.Duration) time.Duration {
 	return in
 }
 
+// procSampler is the harness's view of internal/procstat's Sampler: the one
+// method the harness calls. A test stands a deterministic reading in for the
+// live /proc read.
+type procSampler interface {
+	Sample(pgid int) procstat.Usage
+}
+
+// busyOrPending says the job keeps the session alive for reasons that have
+// nothing to do with its output: it is measurable-busy, or a monitor event
+// is waiting for the model. Unknown process group (docker, or not reported
+// yet) reads as not busy — there is nothing to measure there.
+func (j *bgJob) busyOrPending() bool {
+	j.mu.Lock()
+	pgid, done := j.pgid, j.done
+	j.mu.Unlock()
+	if done {
+		return false
+	}
+	if h := j.h; h.Pending() > 0 {
+		// Any pending event (a completion, a match, an input-wait notice)
+		// keeps the run alive; it will wake the driver on its own.
+		return true
+	}
+	if pgid == 0 {
+		return false
+	}
+	u := j.h.procs.Sample(pgid)
+	return u.Rated && (u.CPU > 0 || u.ReadBps > 0 || u.WritBps > 0)
+}
+
 // AllJobsQuiet reports whether every job still running is quiet (see QuietIn),
 // for a driver that ends the session when there is nothing left to wait for.
+// A quiet-but-busy job, or one with a monitor event pending, is not quiet.
 func (h *Harness) AllJobsQuiet(d time.Duration) bool { return h.QuietIn(d) <= 0 }
 
 // liveJobs is every job not yet finished, numbered ones first in id order,

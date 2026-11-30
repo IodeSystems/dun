@@ -1058,6 +1058,11 @@ func withExec(inner agent.ToolDispatcher, backend ExecBackend, onCall func(strin
 		if strings.TrimSpace(args.Command) == "" {
 			return llm.TextResult("ERROR: exec requires a non-empty command"), nil
 		}
+		if _, _, reason, ok := selfKillGuard(args.Command); !ok {
+			// The self-kill guard (selfkillguard.go): a kill-by-pattern that
+			// matches dun's own process tree is refused before it runs.
+			return llm.TextResult(reason), nil
+		}
 
 		// NOT capped here: the cap is applied once, around every tool, in
 		// withRecapWatch. Capping twice would spill the same output twice.

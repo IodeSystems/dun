@@ -24,6 +24,7 @@ type lsParams struct {
 	Signal     string `json:"signal"`
 	Every      string `json:"every"`
 	EveryBytes string `json:"every_bytes"`
+	Match      string `json:"match"`
 	Mute       string `json:"mute"`
 }
 
@@ -142,11 +143,14 @@ func (h *Harness) leanJob(id string) (*bgJob, error) {
 	return j, nil
 }
 
+// noJobsLine is what leanJobsLs says when there is nothing to list.
+const noJobsLine = "No background jobs: a bash command that outlives its wait becomes one."
+
 // leanJobsLs is one line per background job of this harness.
 func (h *Harness) leanJobsLs() string {
 	list := h.bgJobList()
 	if len(list) == 0 {
-		return "No background jobs: a bash command that outlives its wait becomes one."
+		return noJobsLine
 	}
 	lines := make([]string, len(list))
 	for i, j := range list {
@@ -191,6 +195,7 @@ func leanMonitorLine(m bgMonitor) string {
 	if m.Mute {
 		return "muted"
 	}
+	var parts []string
 	var every []string
 	if m.EverySecs > 0 {
 		every = append(every, fmt.Sprintf("%ds", m.EverySecs))
@@ -199,9 +204,14 @@ func leanMonitorLine(m bgMonitor) string {
 		every = append(every, procstat.Bytes(float64(m.EveryBytes)))
 	}
 	if len(every) == 0 {
-		return "end notice"
+		parts = append(parts, "end notice")
+	} else {
+		parts = append(parts, "end notice, report every "+strings.Join(every, " or "))
 	}
-	return "end notice, report every " + strings.Join(every, " or ")
+	if m.Match != nil {
+		parts = append(parts, "match /"+m.Match.String()+"/")
+	}
+	return strings.Join(parts, ", ")
 }
 
 // leanSignals are the signals `dunctl bash kill --signal` takes.
@@ -290,7 +300,7 @@ func (h *Harness) leanMonitor(j *bgJob, p lsParams) (string, error) {
 		}
 		mute = &m
 	}
-	told := tuneJob(h, j, everyBytes, everySecs, mute)
+	told := tuneJob(h, j, everyBytes, everySecs, p.Match, mute, "")
 	if told != "" {
 		told = strings.Replace(told, "every_secs", "--every", 1) + "\n"
 	}

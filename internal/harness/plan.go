@@ -465,7 +465,7 @@ func (h *Harness) planTellKeyed(cs []taskgraph.Change, who, note, key string) {
 				if child.cfg.Lean {
 					show = "$DUN_PLAN has them"
 				}
-				child.Notify(fmt.Sprintf("[control/plan] %s changed plan node(s) %s, which you own. "+
+				child.Say(fmt.Sprintf("[control/plan] %s changed plan node(s) %s, which you own. "+
 					"%s as they are now; carry on to match.", who, strings.Join(ids, ", "), show))
 			}
 		}
@@ -1071,6 +1071,61 @@ func (h *Harness) planAssign(id string, num int) error {
 	return nil
 }
 
+// planSubtreeAssign gives child num the subtree of id: id plus its own
+// dependents, the nodes that need it, transitively. A finished node is never
+// re-owned — it keeps the agent that did it — so a finished node in the
+// subtree is left as it is, and a finished root is refused. A node in the
+// subtree with a live owner refuses the assign, naming that owner: a shared
+// dependent is the seam where two branches' subtrees meet, and the branch
+// that took it keeps it, so the other branch waits. The whole set is
+// assigned in one store update.
+func (h *Harness) planSubtreeAssign(id string, num int) error {
+	if h.isChild() {
+		return fmt.Errorf("a sub-agent has no plan of its own; only the main agent gives nodes to children")
+	}
+	g, _ := h.planNow().store.View(context.Background())
+	root := g.Get(id)
+	switch {
+	case root == nil:
+		return fmt.Errorf("no plan node %s. %s", id, planFix)
+	case !planOpen(root):
+		return fmt.Errorf("node %s is %s; it keeps the agent that did it. %s", id, root.Status, planFix)
+	case root.Owner != "":
+		return fmt.Errorf("node %s is owned by %s", id, root.Owner)
+	}
+	for _, n := range g.Subtree(id) {
+		switch {
+		case !planOpen(n):
+			continue // a finished node keeps its owner
+		case n.Owner == "" || n.Owner == planOwner(num):
+			continue
+		}
+		if k, ok := planAgentNum(n.Owner); ok {
+			if sa := h.agentByID(k); sa != nil && !sa.isDismissed() {
+				return fmt.Errorf("node %s is owned by agent #%d; one child per node, and a shared dependent goes to one branch", n.ID, k)
+			}
+		}
+		return fmt.Errorf("node %s is owned by %s", n.ID, n.Owner)
+	}
+	if err := h.planNow().store.Update(context.Background(), func(g *taskgraph.Graph) error {
+		for _, n := range g.Subtree(id) {
+			if planOpen(n) && n.Owner == "" {
+				n.Owner = planOwner(num)
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	h.planChanged()
+	if sa := h.agentByID(num); sa != nil {
+		if child := sa.harness(); child != nil {
+			child.applyTools() // the plan tool, now that it owns nodes
+		}
+	}
+	return nil
+}
+
 // giveNode gives ready node id to idle child num: what agent({id:N, node:})
 // does. It returns the child's next message — the node's brief, then tell.
 func (h *Harness) giveNode(num int, id, tell string) (string, error) {
@@ -1130,9 +1185,29 @@ func (h *Harness) planRelease(num int) {
 	}
 }
 
+// planShouldRelease says whether node owner named by agent k should be
+// released back to the main agent: the agent is gone (a crash between the
+// spawn and the child being in the engine's agent list), dismissed, or
+// stopped. A running or idle child keeps its nodes.
+func (h *Harness) planShouldRelease(k int) bool {
+	sa := h.agentByID(k)
+	if sa == nil {
+		return true
+	}
+	state, _, _, _ := sa.snapshot()
+	switch state {
+	case agentRunning, agentIdle:
+		return false
+	default:
+		return true
+	}
+}
+
 // planReleaseOrphans gives back the unfinished nodes of children this session
 // no longer has, or has dismissed (a resume after a crash that kept no record
-// of one).
+// of one). Called from restoreAgents; it does not release stopped agents,
+// because a legacy import (leanFromLegacy) needs the owner intact to reset
+// statuses. ReleaseOnView uses the extended condition for the TUI path.
 func (h *Harness) planReleaseOrphans() {
 	g, _ := h.planNow().store.View(context.Background())
 	seen := map[int]bool{}
@@ -1143,6 +1218,29 @@ func (h *Harness) planReleaseOrphans() {
 		}
 		seen[k] = true
 		if sa := h.agentByID(k); sa == nil || sa.isDismissed() {
+			h.planRelease(k)
+		}
+	}
+}
+
+// ReleaseOnView runs the extended release pass on the main agent's view of
+// the plan: a node owned by a stopped, dismissed, or dead agent is offered to
+// the main agent the moment it is looked at. It is a store mutation and must
+// not be called from Plan() (a read path); the TUI's plan event handler calls
+// it before reading.
+func (h *Harness) ReleaseOnView() {
+	if h.isChild() {
+		return
+	}
+	g, _ := h.planNow().store.View(context.Background())
+	seen := map[int]bool{}
+	for _, n := range g.Nodes {
+		k, ok := planAgentNum(n.Owner)
+		if !ok || seen[k] || !planOpen(n) {
+			continue
+		}
+		seen[k] = true
+		if h.planShouldRelease(k) {
 			h.planRelease(k)
 		}
 	}
