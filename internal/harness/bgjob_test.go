@@ -3,6 +3,7 @@ package harness
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -103,6 +104,105 @@ func TestBgJob_MuteSilencesCompletionToo(t *testing.T) {
 	}
 	if n := h.notes(); len(n) != 0 {
 		t.Errorf("a muted job must not report progress: %q", n)
+	}
+}
+
+// A job configured with match: a complete line that matches the regex
+// produces a notice carrying the matching line plus 2 lines of surrounding
+// context. The rate cap is independent of the progress-report floor.
+func TestBGMonitorPatternMatch(t *testing.T) {
+	h := testHarness(t)
+	j := testJob(h, 1, "build")
+	re, err := regexp.Compile(`error|fail|panic`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j.mon = bgMonitor{Match: re}
+
+	// No match: context lines accumulate, no notice.
+	j.Write([]byte("step 1\nstep 2\nstep 3\n"))
+	if n := h.notes(); len(n) != 0 {
+		t.Fatalf("non-matching lines must not produce a notice: %q", n)
+	}
+
+	// A match: the notice carries the matching line plus 2 preceding lines.
+	j.Write([]byte("step 4\nbuild failed: exit 1\n"))
+	n := h.notes()
+	if len(n) != 1 {
+		t.Fatalf("a matching line should produce exactly one notice, got %d: %q", len(n), n)
+	}
+	notice := n[0]
+	// The notice must contain the matching line.
+	if !strings.Contains(notice, "build failed: exit 1") {
+		t.Errorf("notice must contain the matching line: %q", notice)
+	}
+	// The 2 lines of context are step 3 and step 4 (immediately preceding).
+	if !strings.Contains(notice, "step 3") || !strings.Contains(notice, "step 4") {
+		t.Errorf("notice must include 2 lines of context (step 3, step 4): %q", notice)
+	}
+	// step 1 and step 2 are outside the 2-line window.
+	if strings.Contains(notice, "step 1") || strings.Contains(notice, "step 2") {
+		t.Errorf("context must be exactly 2 lines, not more: %q", notice)
+	}
+
+	// Independence from the progress-report floor: no EveryBytes/EverySecs
+	// set, so no progress report is due; the match notice is independent.
+	// Also verify a second match works (the ring has moved on).
+	j.Write([]byte("step 5\nstep 6\nanother failure here\n"))
+	n = h.notes()
+	if len(n) != 1 {
+		t.Fatalf("second match should produce one notice, got %d: %q", len(n), n)
+	}
+	if !strings.Contains(n[0], "another failure here") {
+		t.Errorf("second notice must contain the matching line: %q", n[0])
+	}
+	if !strings.Contains(n[0], "step 5") || !strings.Contains(n[0], "step 6") {
+		t.Errorf("second notice must include 2 lines of context: %q", n[0])
+	}
+
+	// Rate cap independence: set EveryBytes to a tiny value so a progress
+	// report IS due. Both should fire: the progress report and the match
+	// notice are independent.
+	h2 := testHarness(t)
+	j2 := testJob(h2, 2, "build")
+	j2.mon = bgMonitor{Match: re, EveryBytes: 1}
+	j2.Write([]byte("line a\nline b\npanic: bad thing\n"))
+	n2 := h2.notes()
+	// Expect at least 2 notices: one progress report, one match notice.
+	if len(n2) < 2 {
+		t.Fatalf("expected progress report AND match notice, got %d: %q", len(n2), n2)
+	}
+	foundProgress, foundMatch := false, false
+	for _, s := range n2 {
+		if strings.Contains(s, "since the last report") {
+			foundProgress = true
+		}
+		if strings.Contains(s, "pattern match") {
+			foundMatch = true
+		}
+	}
+	if !foundProgress {
+		t.Errorf("expected a progress report among notices: %q", n2)
+	}
+	if !foundMatch {
+		t.Errorf("expected a match notice among notices: %q", n2)
+	}
+
+	// Mute suppresses match notices too.
+	h3 := testHarness(t)
+	j3 := testJob(h3, 3, "build")
+	j3.mon = bgMonitor{Match: re, Mute: true}
+	j3.Write([]byte("x\ny\na panic occurs\n"))
+	if n := h3.notes(); len(n) != 0 {
+		t.Fatalf("a muted job must not send match notices: %q", n)
+	}
+
+	// No match pattern: no notice.
+	h4 := testHarness(t)
+	j4 := testJob(h4, 4, "build")
+	j4.Write([]byte("error: something\n"))
+	if n := h4.notes(); len(n) != 0 {
+		t.Fatalf("a job without a match pattern must not send match notices: %q", n)
 	}
 }
 

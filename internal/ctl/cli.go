@@ -231,6 +231,7 @@ var Verbs = []Verb{
 			{Name: "every", Type: "string", Desc: "a report of new output at most this often, at least 60s; 0 off", Show: "60s"},
 			{Name: "every_bytes", Type: "string", Desc: "a report each N more bytes written; 0 off", Show: "N"},
 			{Name: "mute", Type: "string", Desc: "on: no reports and no end notice; it keeps running", Enum: []string{"on", "off"}, Show: "on|off"},
+			{Name: "match", Type: "string", Desc: "a notice when a complete output line matches this regex, with 2 lines of context", Show: "RE"},
 		}},
 	{Group: "skill", Name: "ls", Method: "skill.ls", Help: "List the skills you can use: name and one-line description. Skills the user switched off are not listed."},
 	{Group: "skill", Name: "show", Method: "skill.show", Help: "Print a skill's instructions and the paths of its other files. Follow what it says.",

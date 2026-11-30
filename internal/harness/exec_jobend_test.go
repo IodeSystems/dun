@@ -55,7 +55,7 @@ func TestExec_MutedJobFinishDoesNotCut(t *testing.T) {
 	t.Cleanup(be.Close)
 	j := h.newJobStarted(be, "sleep 0.3")
 	mute := true
-	tuneJob(h, j, nil, nil, &mute)
+	tuneJob(h, j, nil, nil, "", &mute)
 
 	start := time.Now()
 	out, _ := d(context.Background(), execCall(`{"command":"sleep 2; echo waited-out","timeout":600}`))
@@ -79,7 +79,7 @@ func TestExec_ProgressReportDoesNotCut(t *testing.T) {
 	j := h.newJobStarted(be, "for i in 1 2 3 4 5 6; do echo tick $i; sleep 0.3; done; sleep 30")
 	t.Cleanup(func() { j.killAndWait("test") })
 	every := 1
-	tuneJob(h, j, &every, nil, nil)
+	tuneJob(h, j, &every, nil, "", nil)
 
 	start := time.Now()
 	out, _ := d(context.Background(), execCall(`{"command":"sleep 2; echo waited-out","timeout":600}`))

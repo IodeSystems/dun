@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -48,6 +49,11 @@ type bgMonitor struct {
 	// EveryBytes reports once this many unreported bytes are written; 0 = no
 	// byte threshold.
 	EveryBytes int
+	// Match is the compiled regex for a pattern-match notice. When a
+	// complete output line matches, the model gets a notice with the line
+	// plus matchContextLines of context. Rate-capped independently of
+	// the progress-report floor.
+	Match *regexp.Regexp
 	// EverySecs reports new output at most this often; 0 = no time threshold.
 	// With neither set, nothing is reported until the job finishes.
 	EverySecs int
@@ -134,6 +140,16 @@ type bgJob struct {
 	reportWakes  []time.Time
 	reportCapped bool
 	reportGen    uint64
+
+	// recentLines is a ring of the last matchContextLines*2+1 complete lines,
+	// for context around a match. Under mu.
+	recentLines []string
+	// matchWakes is when each match notice woke the agent, within the last
+	// hour; matchCapped is set when they reach maxMatchWakesPerHour, until
+	// the person's next message (matchGen). Under mu.
+	matchWakes  []time.Time
+	matchCapped bool
+	matchGen    uint64
 }
 
 // bgEarlyMax bounds the in-memory buffer a not-yet-promoted job keeps. Its
@@ -161,11 +177,22 @@ func (j *bgJob) Write(p []byte) (int, error) {
 	j.pendLines += nl
 
 	j.partial = append(j.partial, p...)
+	matchNote := ""
 	if i := lastNewline(j.partial); i >= 0 {
-		if l := lastLine(j.partial[:i+1]); l != "" {
-			j.last = l
-		}
+		// Extract ALL complete lines from partial, not just the last:
+		// a single Write can carry many lines.
+		completed := j.partial[:i+1]
 		j.partial = append([]byte(nil), j.partial[i+1:]...)
+		for _, l := range strings.Split(string(completed), "\n") {
+			if l == "" {
+				continue
+			}
+			j.last = l
+			j.pushRecentLine(l)
+			if matchNote == "" {
+				matchNote = j.matchNoteLocked(l)
+			}
+		}
 	}
 	note := j.reportLocked(false)
 	j.armReportLocked()
@@ -177,7 +204,77 @@ func (j *bgJob) Write(p []byte) (int, error) {
 	if note != "" {
 		j.sendReport(note)
 	}
+	if matchNote != "" {
+		j.sendMatch(matchNote)
+	}
 	return len(p), nil
+}
+
+// pushRecentLine adds l to the ring of recent complete lines, keeping at
+// most matchContextLines+1 entries. Caller holds mu.
+func (j *bgJob) pushRecentLine(l string) {
+	j.recentLines = append(j.recentLines, l)
+	if len(j.recentLines) > matchContextLines+1 {
+		j.recentLines = j.recentLines[len(j.recentLines)-(matchContextLines+1):]
+	}
+}
+
+// matchNoteLocked returns the pattern-match notice if line matches the
+// monitor's regex and the match cap is not exhausted. Caller holds mu.
+func (j *bgJob) matchNoteLocked(line string) string {
+	if j.mon.Match == nil || j.mon.Mute || !j.bg {
+		return ""
+	}
+	if !j.mon.Match.MatchString(line) {
+		return ""
+	}
+	if !j.matchMayWakeLocked(time.Now()) {
+		return ""
+	}
+	// Build the notice: up to matchContextLines preceding lines, then the
+	// matching line.
+	var ctx []string
+	if len(j.recentLines) > 1 {
+		ctx = j.recentLines[:len(j.recentLines)-1]
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "background job #%d — `%s` — pattern match:", j.id, j.command)
+	for _, c := range ctx {
+		fmt.Fprintf(&b, "\n  %s", c)
+	}
+	fmt.Fprintf(&b, "\n  %s", line)
+	return b.String()
+}
+
+// matchMayWake records a match notice that wakes the agent at now, or says it
+// may not: the job reached maxMatchWakesPerHour, and no person message came
+// since. Mirrors reportMayWake but with its own budget. Caller holds mu.
+func (j *bgJob) matchMayWakeLocked(now time.Time) bool {
+	if g := j.h.personMsgs.Load(); g != j.matchGen {
+		j.matchGen, j.matchCapped, j.matchWakes = g, false, nil
+	}
+	if j.matchCapped {
+		return false
+	}
+	keep := j.matchWakes[:0]
+	for _, t := range j.matchWakes {
+		if now.Sub(t) < time.Hour {
+			keep = append(keep, t)
+		}
+	}
+	j.matchWakes = keep
+	if len(j.matchWakes) >= maxMatchWakesPerHour {
+		j.matchCapped = true
+		return false
+	}
+	j.matchWakes = append(j.matchWakes, now)
+	return true
+}
+
+// sendMatch delivers a pattern-match notice. It always wakes the agent (the
+// rate cap is enforced in matchMayWakeLocked before the notice is built).
+func (j *bgJob) sendMatch(text string) {
+	j.notify(text)
 }
 
 // notify is every word this job says to the model, and the ONE place the
@@ -256,6 +353,15 @@ const minReportSecs = 60
 // the agent in an hour. Past it they are asides until the person's next
 // message: the agent still reads them in the next turn that runs anyway.
 const maxReportWakesPerHour = 12
+
+// maxMatchWakesPerHour is the independent cap on pattern-match notices.
+// A match is signal (the line the person asked to be told about), not
+// progress reporting, so it gets its own budget: 30 per hour.
+const maxMatchWakesPerHour = 30
+
+// matchContextLines is how many lines of surrounding context a match notice
+// carries on each side of the matching line.
+const matchContextLines = 2
 
 // sendReport delivers a progress report: a notify that wakes the agent while
 // the job is under its hourly cap, an aside past it. Either way it is the job
@@ -942,6 +1048,9 @@ func describeMonitor(m bgMonitor) string {
 		parts = append(parts, "a report of how much was written every "+strings.Join(every, " or "))
 	} else {
 		parts = append(parts, "no progress reports")
+	}
+	if m.Match != nil {
+		parts = append(parts, "match /"+m.Match.String()+"/")
 	}
 	return "monitor: " + strings.Join(parts, ", ")
 }
