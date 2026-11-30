@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/heartbeat"
+	"github.com/iodesystems/dun/internal/procstat"
 )
 
 // testHarness is the smallest Harness a background job needs: a store (Notify
@@ -757,4 +758,93 @@ func TestHandoffNotice_SaysEndingTheTurnIsSafe(t *testing.T) {
 	if !strings.Contains(out, "ending your turn is safe") {
 		t.Errorf("a sub-agent must be told ending its turn is safe:\n%s", out)
 	}
+}
+
+// blockedUsage is a procstat sample of a group whose process is asleep on a
+// pipe read — the /proc signature of a command waiting on stdin.
+func blockedUsage() procstat.Usage {
+	return procstat.Usage{
+		Rated: true,
+		Procs: []procstat.Proc{{PID: 1, Name: "bash", State: "S", CPU: 0, WChan: "pipe_read"}},
+	}
+}
+
+// busyUsage is the same group doing honest work: sleeping on a timer, not a
+// pipe read. The input-wait check must not fire for this.
+func busyUsage() procstat.Usage {
+	return procstat.Usage{
+		Rated: true,
+		Procs: []procstat.Proc{{PID: 1, Name: "bash", State: "S", CPU: 0, WChan: "hrtimer_nanosleep"}},
+	}
+}
+
+// A job blocked reading stdin says so once, and the notice names the input
+// file for a FIFO job and advises stdin:true (or `yes |`) for a non-FIFO job.
+// The composition here is inputWaitFromSample: it calls stdinWait on the
+// sample, builds the notice, and notifies — so this test is what proves the
+// model hears about the block, for both FIFO and non-FIFO, and that a non-block
+// sample neither notifies nor leaves a stale flag behind.
+func TestBGMonitorInputWait(t *testing.T) {
+	t.Run("FIFO names the input file", func(t *testing.T) {
+		h := testHarness(t)
+		j := testJob(h, 1, "cat")
+		j.stdinPath = "/tmp/fifo-1" // a FIFO job: stdin is this file
+
+		j.inputWaitFromSample(blockedUsage())
+		n := h.notes()
+		if len(n) != 1 {
+			t.Fatalf("a blocked FIFO job must notify exactly once, got %d: %q", len(n), n)
+		}
+		if !strings.Contains(n[0], "1.in") && !strings.Contains(n[0], j.stdinPath) {
+			t.Errorf("a FIFO job's notice must name its input file:\n%s", n[0])
+		}
+		// Staying blocked on the next sample must not re-notify: the flag is
+		// set for the duration of this continuous block.
+		j.inputWaitFromSample(blockedUsage())
+		if n := h.notes(); len(n) != 0 {
+			t.Errorf("a still-blocked job must not re-notify on the next sample: %q", n)
+		}
+	})
+
+	t.Run("non-FIFO advises stdin:true or yes", func(t *testing.T) {
+		h := testHarness(t)
+		j := testJob(h, 2, "build")
+		// No stdinPath: the job was not started with exec stdin:true.
+
+		j.inputWaitFromSample(blockedUsage())
+		n := h.notes()
+		if len(n) != 1 {
+			t.Fatalf("a blocked non-FIFO job must notify exactly once, got %d: %q", len(n), n)
+		}
+		if !strings.Contains(n[0], "stdin:true") {
+			t.Errorf("a non-FIFO job's notice must advise restarting with stdin:true:\n%s", n[0])
+		}
+		if !strings.Contains(n[0], "yes |") && !strings.Contains(n[0], `yes |`) {
+			t.Errorf("a non-FIFO job's notice must offer `yes |` as an alternative:\n%s", n[0])
+		}
+	})
+
+	t.Run("a non-blocked sample notifies nothing and clears the flag", func(t *testing.T) {
+		h := testHarness(t)
+		j := testJob(h, 3, "build")
+		j.stdinPath = "/tmp/fifo-3"
+
+		// A busy sample must not fire at all.
+		j.inputWaitFromSample(busyUsage())
+		if n := h.notes(); len(n) != 0 {
+			t.Fatalf("a busy (non pipe-read) job must not notify: %q", n)
+		}
+
+		// Once a block has been reported, a busy sample clears the flag, so a
+		// later re-block is told again.
+		j.inputWaitFromSample(blockedUsage())
+		if n := h.notes(); len(n) != 1 {
+			t.Fatalf("a first block must notify once, got %d: %q", len(n), n)
+		}
+		j.inputWaitFromSample(busyUsage()) // the block ends
+		j.inputWaitFromSample(blockedUsage()) // blocks again
+		if n := h.notes(); len(n) != 1 {
+			t.Errorf("a re-block after the flag cleared must notify again, got %d: %q", len(n), n)
+		}
+	})
 }
