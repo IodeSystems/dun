@@ -185,6 +185,12 @@ func routeSlash(line string, r slashRoutes) {
 		return
 	}
 	switch name {
+	case "acp":
+		if len(args) > 0 {
+			r.reply("usage: /acp — what the ACP editor offered this session and what dun does with each offer")
+			return
+		}
+		r.control(name, "")
 	case "ext":
 		if len(args) > 1 || (len(args) == 1 && arg(0) != "info") {
 			r.reply("usage: /ext [info] — lists the extensions")

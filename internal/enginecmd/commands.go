@@ -147,6 +147,10 @@ func OwnCommands(iso string) []proto.CommandSpec {
 			Help: "/mcp alone opens a table of every server: on or off, and where that is set (this session, this project, every project).\n" +
 				"/mcp add opens a form: a name, and the command or web address you were given. A preset fills the server in from its name: " + PresetIDs() + ".\n" +
 				"The same name again replaces it."},
+		{Name: "acp", Group: "tools",
+			Description: "what the ACP editor offered this session (capabilities, MCP servers) and what dun does with each",
+			Help: "/acp lists what the editor that opened this session (through dun acp) offered: its file and terminal capabilities and its MCP servers, with the env and header names only, never their values.\n" +
+				"Beside each offer: what dun does with it now."},
 		{Name: "ext", Usage: "[info]", Group: "tools", Choices: choices("info", "the same list"),
 			Description: "extensions: where each comes from, its server, commands and hooks"},
 		// /docker and /worktree new are /isolate's old words: still routed

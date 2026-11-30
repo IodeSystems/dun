@@ -34,13 +34,16 @@ type fakeDund struct {
 	epoch   string              // the log's epoch, on every event (restart sets a new one)
 	// subscribes gets each subscribe the bridge sends, when set.
 	subscribes chan proto.Subscribe
+	// editor gets the bridge's control "editor" commands (offer.go): not
+	// in cmds, so the tests that do not look for them do not see them.
+	editor chan proto.ControlCmd
 }
 
 // The tests that do not set the config's events wait for them briefly.
 func init() { configWait = 50 * time.Millisecond }
 
 func newFakeDund(t *testing.T) *fakeDund {
-	return &fakeDund{t: t, cmds: make(chan proto.Command, 64), creates: make(chan proto.Create, 8)}
+	return &fakeDund{t: t, cmds: make(chan proto.Command, 64), creates: make(chan proto.Create, 8), editor: make(chan proto.ControlCmd, 64)}
 }
 
 func (f *fakeDund) dial() (net.Conn, error) {
@@ -99,6 +102,13 @@ func (f *fakeDund) serve(c net.Conn) {
 			f.subs = append(f.subs, c)
 			f.mu.Unlock()
 		case *proto.ControlCmd:
+			if p.ID == "editor" {
+				select {
+				case f.editor <- *p:
+				default:
+				}
+				continue
+			}
 			if p.ID != "models" {
 				f.cmds <- cmd
 				continue

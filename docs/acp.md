@@ -402,10 +402,25 @@ No `modes`: `session/set_mode` is method-not-found; the stop conditions are
 the `mode` config option. Plan mode (`/plan mode on|off`) gates file
 changes until approval; it is not a run type and is not shown.
 
+## What the editor offers (`/acp`)
+
+At each session/new and session/load the bridge sends the engine the
+editor's offer (control `editor`, `offer <json>`, proto.EditorOffer): the
+clientInfo, `fs.readTextFile`, `fs.writeTextFile`, `terminal`, the other
+capabilities by name, the session's cwd and each `mcpServers` entry. It
+sends it again after each later snapshot and at each engine start: a new
+engine has none. The engine keeps it in memory; the servers' env and header
+values are never shown, logged or saved, only their names. The control
+command `editor` gets no reply event, so it cannot answer an editor's
+slash prompt.
+
+`/acp` (in the editor, and in the TUI on a session an editor opened) lists
+the offer and, beside each item, what dun does with it.
+
 ## Not supported
 
-- The editor's MCP servers (`mcpServers` in session/new and load): ignored,
-  with a log line. dun runs its own servers (`dun.json`, `/mcp`).
+- The editor's MCP servers (`mcpServers` in session/new and load): shown
+  by `/acp`, not connected. dun runs its own servers (`dun.json`, `/mcp`).
 - Client `fs/*` and `terminal/*`: dun reads and writes the disk and runs
   commands itself; the editor sees the files change on disk.
 - Session modes, boolean config options, the unstable model selection

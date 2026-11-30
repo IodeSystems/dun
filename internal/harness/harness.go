@@ -675,6 +675,8 @@ type Harness struct {
 	// reloads that apply a switch change.
 	sessSw  map[string]mcpserver.SessionServer
 	reconMu sync.Mutex
+	// editor is what an ACP editor offered this session (editor.go).
+	editor editorState
 	// oauth is each OAuth server's login, kept across restarts of the server
 	// so a cached token and a running login are not lost. Its own lock:
 	// Servers() reads it while holding srvMu.
