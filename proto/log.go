@@ -65,7 +65,8 @@ func NewLog(session string, capacity int) *Log {
 }
 
 // Append numbers ev, stamps it and sends it to every subscriber. The event
-// returned is the one sent.
+// returned is the one sent. An editor_fs event's file text goes to the
+// subscribers and not into the kept events (EditorFs).
 func (l *Log) Append(ev Event) Event {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -76,9 +77,15 @@ func (l *Log) Append(ev Event) Event {
 		ev.TS = l.now()
 	}
 	l.next++
-	l.ring[(ev.Seq-1)%uint64(l.cap)] = ev
+	kept := ev
+	if fs, ok := ev.Payload.(*EditorFs); ok {
+		// File text is for the live subscribers only: the ring (replay,
+		// State) holds the metadata.
+		kept.Payload = fs.redacted()
+	}
+	l.ring[(ev.Seq-1)%uint64(l.cap)] = kept
 	if stateTypes[ev.Type] {
-		l.latest[ev.Type] = ev
+		l.latest[ev.Type] = kept
 	}
 	for s := range l.subs {
 		select {

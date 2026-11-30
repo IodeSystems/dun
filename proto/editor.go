@@ -1,5 +1,10 @@
 package proto
 
+import (
+	"crypto/sha256"
+	"encoding/hex"
+)
+
 func init() {
 	event[EditorFs]("editor_fs")
 }
@@ -50,11 +55,30 @@ type NamedVal struct {
 // (fs/read_text_file, fs/write_text_file). The bridge answers with the
 // control command "editor", action "fs <EditorFsReply json>"; an engine
 // that gets no answer in time uses the disk.
+//
+// Content is transient: the Log delivers it to live subscribers and keeps
+// (and replays) only a copy without it: Redacted, with Size (bytes) and
+// SHA256 (hex) of the text. A replayed request is not run.
 type EditorFs struct {
-	ID      string `json:"id"`
-	Op      string `json:"op"` // read | write
-	Path    string `json:"path"`
-	Content string `json:"content,omitempty"`
+	ID       string `json:"id"`
+	Op       string `json:"op"` // read | write
+	Path     string `json:"path"`
+	Content  string `json:"content,omitempty"`
+	Size     int    `json:"size,omitempty"`
+	SHA256   string `json:"sha256,omitempty"`
+	Redacted bool   `json:"redacted,omitempty"`
+}
+
+// redacted is the form of e the Log keeps: the text replaced by its size
+// and hash.
+func (e *EditorFs) redacted() *EditorFs {
+	c := *e
+	if c.Content != "" {
+		sum := sha256.Sum256([]byte(c.Content))
+		c.Size, c.SHA256 = len(c.Content), hex.EncodeToString(sum[:])
+	}
+	c.Content, c.Redacted = "", true
+	return &c
 }
 
 // EditorFsReply answers an EditorFs: the text read, or the error.

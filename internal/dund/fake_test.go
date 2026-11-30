@@ -140,6 +140,11 @@ func (e *fakeEngine) run(id string) {
 				e.emit(enc, &proto.ToolCall{CallID: "c1", Tool: "exec", Args: map[string]any{"cmd": "make deploy"}})
 				slow = true
 				continue
+			case "editorfs": // an fs read and write through the editor (file text in the events)
+				e.emit(enc, &proto.EditorFs{ID: "fs1", Op: "read", Path: "/w/a.go"})
+				e.emit(enc, &proto.EditorFs{ID: "fs2", Op: "write", Path: "/w/a.go", Content: fsMarker})
+				e.emit(enc, &proto.Done{})
+				continue
 			case "toolpair": // one user message, one tool call and its result, one reply
 				e.emit(enc, &proto.UserEcho{ID: "u-" + id, Content: p.Content})
 				e.emit(enc, &proto.Turn{Kind: "user"})
