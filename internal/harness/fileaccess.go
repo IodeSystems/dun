@@ -18,13 +18,18 @@ import (
 // call for a path outside the workspace that no scope opens, or for one open
 // for reading only when the call writes, pauses the turn and asks the
 // person: yes for this session, this project or everywhere, or no — in
-// their own words, which the model gets as the reason. A yes opens the path
-// the call named (the file, or the directory) at that scope, for writing
-// when the call writes, and unindexed: raglit watching a directory is not
+// their own words, which the model gets as the reason. A yes asks a second
+// question, how much to open: the path the call named, its parent
+// directory, its git root, or another directory typed in (fileperm.Expand;
+// Carl 2026-11-30). The pick opens at that scope, for writing when the call
+// writes, and unindexed: raglit watching a directory is not
 // what a file call asked for (/file index turns it on). The call then runs
 // once and its result is the answer. Before, the model was told to ask for
 // /file add, and in 17 sessions it edited through exec instead. A move asks
 // about its target too.
+//
+// The questions' text, options and answers are internal/fileperm's; this
+// file asks them and applies the grant.
 //
 // Nobody to ask (a sub-agent, --non-interactive: no Ask) and the refusal is
 // as before. In a round dun added (autoRound) the refusal also says to
@@ -253,11 +258,51 @@ func (h *Harness) accessOne(ctx context.Context, ts *filetools.Toolset, name, ar
 		if _, err = h.SetPathMode(e.Path, scope, "write"); err == nil {
 			err = h.clearNearer(e.Path, scope, false, true)
 		}
-	} else if _, err = h.AddPath(abs, scope, PathOptions{Write: writes, NoIndex: true}); err == nil {
-		err = h.clearNearer(abs, scope, true, writes)
+		if err != nil {
+			return args, "ERROR: the user said " + ans + ", and opening " + target + " failed: " + err.Error(), ""
+		}
+		return args, "", note
 	}
-	if err != nil {
-		return args, "ERROR: the user said " + ans + ", and opening " + target + " failed: " + err.Error(), ""
+	// A yes: the second question, how much to open (fileperm.Expand).
+	grant := fileperm.Choice{Path: abs, Dir: req.Dir}
+	home, _ := os.UserHomeDir()
+	if choices, rec := fileperm.Expand(abs, req.Dir, home); len(choices) > 1 {
+		labels := make([]string, len(choices))
+		for i, c := range choices {
+			labels[i] = c.Label
+		}
+		ans2, err := ask(ctx, fileperm.ExpandQuestion(abs, writes), labels, false, false, []string{labels[rec]})
+		if err != nil {
+			return args, "ERROR: the user opened " + abs + " and gave no answer to how much to open (" + err.Error() + "); nothing was opened. Do not work around this with exec.", ""
+		}
+		var note2 string
+		grant, note2 = fileperm.ParseExpand(ans2, choices)
+		note = joinNotes(note, note2)
+	}
+	for _, p := range grantPaths(grant, abs) {
+		if _, err = h.AddPath(p, scope, PathOptions{Write: writes, NoIndex: true}); err == nil {
+			err = h.clearNearer(p, scope, true, writes)
+		}
+		if err != nil {
+			return args, "ERROR: the user said " + ans + ", and opening " + p + " failed: " + err.Error(), ""
+		}
 	}
 	return args, "", note
+}
+
+// grantPaths is what to open for a grant the person chose: its path, and
+// abs too when another directory they typed does not hold it (the call
+// was allowed either way).
+func grantPaths(grant fileperm.Choice, abs string) []string {
+	if fileperm.Covers(grant.Path, grant.Dir, abs) {
+		return []string{grant.Path}
+	}
+	return []string{grant.Path, abs}
+}
+
+func joinNotes(a, b string) string {
+	if a == "" || b == "" {
+		return a + b
+	}
+	return a + "; " + b
 }

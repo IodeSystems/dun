@@ -12,14 +12,25 @@ import (
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
-// accessAsker is an Ask that answers with ans and keeps what it was asked.
+// accessAsker is an Ask that answers the allow question with ans and the
+// expand question with expand ("": the narrowest), and keeps what it was
+// asked: the allow questions in asks, the expand ones in expands.
 type accessAsker struct {
-	ans  string
-	asks []string
-	opts [][]string
+	ans, expand string
+	asks        []string
+	opts        [][]string
+	expands     []string
+	expandOpts  [][]string
+	expandRec   [][]string
 }
 
-func (a *accessAsker) ask(_ context.Context, q string, opts []string, _ bool, _ bool, _ []string) (string, error) {
+func (a *accessAsker) ask(_ context.Context, q string, opts []string, _ bool, _ bool, rec []string) (string, error) {
+	if strings.HasPrefix(q, "Expand access?") {
+		a.expands = append(a.expands, q)
+		a.expandOpts = append(a.expandOpts, opts)
+		a.expandRec = append(a.expandRec, rec)
+		return a.expand, nil
+	}
 	a.asks = append(a.asks, q)
 	a.opts = append(a.opts, opts)
 	return a.ans, nil

@@ -1391,6 +1391,35 @@ exec edits followed an "outside the root" refusal. `internal/harness/fileaccess.
   listed: `--files-dir` already makes it a read-write root, and a second
   entry showed twice in mcpshell's refusal. dun's read-only workspace mode
   does not reach mcpshell (as before).
+- **A yes asks how much to open (Carl 2026-11-30).** Carl: "it keeps
+  asking for specific files to be added, when perhaps a parent directory
+  is better, or a git root is better." A yes opened only the path the call
+  named, so each sibling asked again. After a yes a second question,
+  "Expand access?", offers: just this file, its parent directory, its git
+  root (the nearest directory above with a `.git`, a worktree's file
+  included), each as a concrete path, and another directory typed in. The
+  pick opens at the scope the first answer chose, with the same mode (a
+  read opens read only, a write read and write): the two questions keep
+  "how long" and "how much" apart, so the scope list does not grow by
+  three. The recommendation is the git root, else the parent, else the
+  file: in a repository the next call is most likely another file of it.
+  It is a recommendation only; the cursor starts there and nothing opens
+  wider than the pick. Not offered: `/`, `$HOME`, or a directory holding
+  `$HOME` (a dotfiles repo in `$HOME` gives no git root); the parent when
+  it does not exist (a new file in a new directory); the git root when it
+  is the parent; the second question when only one choice is left. A
+  directory the call named gets "just this directory" and the git root.
+  A typed directory that does not hold the file opens with the file. A
+  glob is not supported (a grant is a path, matched by prefix with a
+  separator boundary, `fileperm.Covers`): it opens the file only, and the
+  model reads why. A read-only grant asked for writing is not expanded:
+  the grant it changes is already chosen. A replayed call asks both again.
+  The questions, options, answer parsing and coverage live in
+  `internal/fileperm`; the harness asks and grants, and every surface
+  renders the options as it does any ask. On ACP's
+  `session/request_permission` the second question is a second request on
+  the same tool call, and has no typed directory; a form has it as
+  `other` (docs/acp.md, "Questions").
 
 ## Tool calls sent as text are retried (USER 2026-11-18)
 

@@ -8,6 +8,7 @@ package fileperm
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -112,4 +113,140 @@ func OptionKind(o string) string {
 		return KindAllowAlways
 	}
 	return KindAllowOnce
+}
+
+// Choice is one answer to the expand question: the path a grant opens.
+type Choice struct {
+	Label string
+	Path  string
+	Dir   bool
+}
+
+// The expand question's choices, before their paths.
+const (
+	ExpandFile   = "just this file"
+	ExpandThis   = "just this directory"
+	ExpandParent = "parent directory"
+	ExpandRoot   = "git root"
+)
+
+// Expand is the expand question's choices for a grant of target (a
+// directory when dir), narrowest first, and the index of the one to
+// recommend: the git root when target is in a repository, else the parent
+// directory, else target. home is the person's home directory: neither it,
+// nor a directory holding it, nor / is offered. One choice means there is
+// nothing to ask.
+func Expand(target string, dir bool, home string) (choices []Choice, recommended int) {
+	home = realPath(home)
+	if dir {
+		choices = []Choice{{ExpandThis + ": " + slash(target), target, true}}
+	} else {
+		choices = []Choice{{ExpandFile + ": " + target, target, false}}
+		if p := filepath.Dir(target); offerable(p, home) && isDir(p) {
+			choices = append(choices, Choice{ExpandParent + ": " + slash(p), p, true})
+		}
+	}
+	if r := GitRoot(target, home); r != "" && r != target && (dir || r != filepath.Dir(target)) {
+		choices = append(choices, Choice{ExpandRoot + ": " + slash(r), r, true})
+	}
+	return choices, len(choices) - 1
+}
+
+// GitRoot is the nearest directory at or above p that holds a .git (a
+// directory, or a worktree's file), p's missing tail skipped; "" when there
+// is none, or when it is home, a directory holding home, or /.
+func GitRoot(p, home string) string {
+	home = realPath(home)
+	for cur := p; ; {
+		if isDir(cur) {
+			if _, err := os.Lstat(filepath.Join(cur, ".git")); err == nil {
+				if offerable(cur, home) {
+					return cur
+				}
+				return ""
+			}
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return ""
+		}
+		cur = parent
+	}
+}
+
+// ExpandQuestion is the expand question's text, asked after a yes to the
+// allow question for target.
+func ExpandQuestion(target string, writes bool) string {
+	return fmt.Sprintf("Expand access? dun may now %s %s. Open more with it, at the same scope: its parent directory or git root, "+
+		"or type another directory (an absolute path).", map[bool]string{true: "read and write", false: "read"}[writes], target)
+}
+
+// ParseExpand reads the person's answer to the expand question: the path
+// to open (a choice's, or another directory they typed) and what they said
+// besides. A yes to the allow question (the same words again) is the
+// narrowest choice. Words that name no path, a glob (not supported) or a
+// path that does not exist are the narrowest choice, and the words are
+// the note.
+func ParseExpand(ans string, choices []Choice) (c Choice, note string) {
+	a := strings.TrimSpace(ans)
+	for _, o := range choices {
+		if strings.EqualFold(a, o.Label) {
+			return o, ""
+		}
+		if p := o.Label + " — "; len(a) > len(p) && strings.EqualFold(a[:len(p)], p) {
+			return o, strings.TrimSpace(a[len(p):])
+		}
+	}
+	narrow := choices[0]
+	if scope, n := ParseAllow(a); scope != "" {
+		return narrow, n
+	}
+	if !strings.HasPrefix(a, "/") && !strings.HasPrefix(a, "~/") {
+		return narrow, a
+	}
+	if strings.ContainsAny(a, "*?[") {
+		return narrow, a + " (a glob: dun opens a path, not a pattern; opened " + narrow.Path + " only)"
+	}
+	p := a
+	if strings.HasPrefix(p, "~/") {
+		h, _ := os.UserHomeDir()
+		p = filepath.Join(h, p[2:])
+	}
+	p = realPath(filepath.Clean(p))
+	st, err := os.Stat(p)
+	if err != nil {
+		return narrow, a + " (" + err.Error() + "; opened " + narrow.Path + " only)"
+	}
+	if p == string(filepath.Separator) {
+		return narrow, a + " (not the whole filesystem; opened " + narrow.Path + " only)"
+	}
+	return Choice{Label: a, Path: p, Dir: st.IsDir()}, ""
+}
+
+// offerable: d is a directory a choice may open: not /, home or above it.
+func offerable(d, home string) bool {
+	if d == string(filepath.Separator) {
+		return false
+	}
+	return home == "" || !Covers(d, true, home)
+}
+
+func isDir(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && st.IsDir()
+}
+
+func realPath(p string) string {
+	if p == "" {
+		return ""
+	}
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return p
+}
+
+// slash is a directory's path with a separator after it, so it reads as one.
+func slash(d string) string {
+	return strings.TrimSuffix(d, string(filepath.Separator)) + string(filepath.Separator)
 }
