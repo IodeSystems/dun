@@ -20,6 +20,8 @@ type peer interface {
 	SessionUpdate(ctx context.Context, n sdk.SessionNotification) error
 	RequestPermission(ctx context.Context, r sdk.RequestPermissionRequest) (sdk.RequestPermissionResponse, error)
 	CreateElicitation(ctx context.Context, r sdk.CreateElicitationRequest) (sdk.CreateElicitationResponse, error)
+	ReadTextFile(ctx context.Context, r sdk.ReadTextFileRequest) (sdk.ReadTextFileResponse, error)
+	WriteTextFile(ctx context.Context, r sdk.WriteTextFileRequest) (sdk.WriteTextFileResponse, error)
 }
 
 // session is one ACP session: a dund session the bridge follows over its
@@ -33,6 +35,8 @@ type session struct {
 	ctx  context.Context // ends with the ACP connection
 	peer peer
 	caps caps // what the editor can take (caps.go)
+	// offer is what the editor offered (offer.go); set before run, under mu.
+	offer *proto.EditorOffer
 	log  *slog.Logger
 	dial func() (net.Conn, error)
 
@@ -276,6 +280,8 @@ func (s *session) handle(ev proto.Event) {
 		if p.Text != "" {
 			s.update(sdk.UpdateAgentThoughtText(p.Text + "\n"))
 		}
+	case *proto.EditorFs:
+		go s.onEditorFs(ev, p)
 	case *proto.ImageRefused:
 		s.onImageRefused(p)
 	case *proto.Until:
@@ -293,6 +299,9 @@ func (s *session) handle(ev proto.Event) {
 			s.slashReply(p.Message)
 		}
 	case *proto.EngineState:
+		if p.State == "started" {
+			go s.sendOffer() // a new engine has none
+		}
 		if p.State == "gave_up" {
 			s.failAll(errors.New("dun's engine for this session keeps crashing: " + p.Reason))
 		}
@@ -372,6 +381,7 @@ func (s *session) onSnapshot(ev proto.Event, sn *proto.Snapshot) {
 		close(s.ready)
 		return
 	}
+	go s.sendOffer() // the engine may be a new one, which has none
 	s.afterGap(sn, turn, engine, newLog, until)
 }
 

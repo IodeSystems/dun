@@ -130,7 +130,7 @@ func OwnCommands(iso string) []proto.CommandSpec {
 	// In the order a client lists them within a group: /mcp, which a new
 	// user adds a server with, before /ext, which explains extensions.
 	return []proto.CommandSpec{
-		{Name: "mcp", Usage: "[info | help | add [preset] | tools [id] | on|off|enable|disable <id> [--global|--project|--session] | unset <id> --project|--session | mode <id> standalone|scripted|unset [--scope] | default standalone|scripted | instance <id> shared|session|agent|unset [--scope] | toggle <id> <tool> on|off|unset [--scope] | add <id> [--scope] <url | command [args]> | remove <id> [--scope] | refresh <id> | login|logout <id> | restart [id]]", Group: "tools", Text: true,
+		{Name: "mcp", Usage: "[info | help | add [preset] | tools [id] | on|off|enable|disable <id> [--global|--project|--session] | unset <id> --project|--session | mode <id> standalone|scripted|unset [--scope] | default standalone|scripted | instance <id> shared|session|agent|unset [--scope] | toggle <id> <tool> on|off|unset [--scope] | add <id> [--scope] <url | command [args]> | remove <id> [--scope] | refresh <id> | login|logout <id> | restart [id] | map [<editor server> [as <id>] | auto on|off] [--scope] | unmap <editor server> [--scope]]", Group: "tools", Text: true,
 			Choices: choices("info", "each server's state, mode, tools and tokens; the shell; what scripting a heavy one saves",
 				"help", "these actions, one line each",
 				"add", "add a server: a form — a preset, or an id and a URL or a local command; or add <id> [--project|--session] <url | command args>",
@@ -142,11 +142,17 @@ func OwnCommands(iso string) []proto.CommandSpec {
 				"instance", "shared (one connection in dund for every session), session (this session's own) or agent (one more per sub-agent), at a scope",
 				"toggle", "turn one tool on or off, at a scope",
 				"tools", "what each server's tools cost; with an id, list them and turn some off",
-				"login", "log in to an oauth server in the browser", "logout", "delete (and revoke) an oauth server's token"),
+				"login", "log in to an oauth server in the browser", "logout", "delete (and revoke) an oauth server's token",
+				"map", "connect an ACP editor's MCP server as a dun server (as <id> names it), or auto on|off for the ones no scope names; alone: /acp",
+				"unmap", "do not connect an ACP editor's MCP server, at a scope"),
 			Description: "tool servers (MCP): see them and turn them on or off; /mcp add adds one",
 			Help: "/mcp alone opens a table of every server: on or off, and where that is set (this session, this project, every project).\n" +
 				"/mcp add opens a form: a name, and the command or web address you were given. A preset fills the server in from its name: " + PresetIDs() + ".\n" +
 				"The same name again replaces it."},
+		{Name: "acp", Group: "tools",
+			Description: "what the ACP editor offered this session (capabilities, MCP servers) and what dun does with each",
+			Help: "/acp lists what the editor that opened this session (through dun acp) offered: its file and terminal capabilities and its MCP servers, with the env and header names only, never their values.\n" +
+				"Beside each offer: what dun does with it now."},
 		{Name: "ext", Usage: "[info]", Group: "tools", Choices: choices("info", "the same list"),
 			Description: "extensions: where each comes from, its server, commands and hooks"},
 		// /docker and /worktree new are /isolate's old words: still routed

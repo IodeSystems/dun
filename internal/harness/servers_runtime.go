@@ -878,6 +878,7 @@ func (h *Harness) rebuildTools() {
 		// left (wholeread.go). A dun wrapper; agentkit's caps are unchanged.
 		toolDefs = append(toolDefs, wholeReadDefs(ft.Defs(), ft.Name(filetools.Read))...)
 		dispatch = withFiles(dispatch, ft, h.tmpReaders(), h, h.readWhole, report)
+		dispatch = withEditorFS(dispatch, h, ft) // read and write through an ACP editor (editorfs.go)
 	}
 	if cfg.Ask != nil {
 		toolDefs = append(toolDefs, askToolDef())

@@ -50,6 +50,9 @@ reads the session's person token from `$DUN_HOME/run/<id>.person`; the
 model's token is refused. A shell with no session socket gets exit 4; no
 person token file (a container, another `$DUN_HOME`), exit 1. Global and project edits are
 files: running sessions follow them at their next turn.
+An ACP editor's MCP servers are session-scope definitions held in the
+engine's memory, not in the sidecar: `/mcp map` and `/mcp unmap`
+(docs/acp.md "The editor's MCP servers").
 
 `add` flags: `--env K=V`, `--header 'K: V'`, `--bearer T`, `--timeout S`,
 `--mode M`, `--instance I`. The rest is a URL or a command with args.

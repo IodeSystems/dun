@@ -41,6 +41,8 @@ type Agent struct {
 	sessions    map[string]*session
 	initialized bool
 	caps        caps // the editor's, from initialize
+	// offer is the editor's offer as initialize gave it (offer.go).
+	offer proto.EditorOffer
 }
 
 // sessionFileExists says whether dun has a session file for id in the
@@ -115,6 +117,7 @@ func (a *Agent) Initialize(ctx context.Context, p sdk.InitializeRequest) (sdk.In
 	a.mu.Lock()
 	a.initialized = true
 	a.caps = readCaps(p.ClientCapabilities)
+	a.offer = clientOffer(p.ClientInfo, p.ClientCapabilities)
 	a.mu.Unlock()
 	return sdk.InitializeResponse{
 		ProtocolVersion: sdk.ProtocolVersionNumber,
@@ -136,7 +139,7 @@ func (a *Agent) NewSession(ctx context.Context, p sdk.NewSessionRequest) (sdk.Ne
 	if err := a.ready(); err != nil {
 		return sdk.NewSessionResponse{}, err
 	}
-	s, err := a.open(ctx, p.Cwd, "", len(p.McpServers))
+	s, err := a.open(ctx, p.Cwd, "", p.McpServers)
 	if err != nil {
 		return sdk.NewSessionResponse{}, err
 	}
@@ -152,7 +155,7 @@ func (a *Agent) LoadSession(ctx context.Context, p sdk.LoadSessionRequest) (sdk.
 	if p.SessionId == "" {
 		return sdk.LoadSessionResponse{}, sdk.NewInvalidParams(map[string]any{"error": "sessionId is required"})
 	}
-	s, err := a.open(ctx, p.Cwd, string(p.SessionId), len(p.McpServers))
+	s, err := a.open(ctx, p.Cwd, string(p.SessionId), p.McpServers)
 	if err != nil {
 		return sdk.LoadSessionResponse{}, err
 	}
@@ -165,7 +168,7 @@ const readyWait = time.Minute
 // open creates (resume "") or attaches to a dund session in cwd and follows
 // it; it returns once the session's state is in (and, for a load, its
 // history streamed).
-func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers int) (*session, error) {
+func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.McpServer) (*session, error) {
 	if !filepath.IsAbs(cwd) {
 		return nil, sdk.NewInvalidParams(map[string]any{"error": "cwd must be an absolute path", "cwd": cwd})
 	}
@@ -173,11 +176,6 @@ func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers int) (*
 		return nil, sdk.NewInvalidParams(map[string]any{"error": "cwd is not a directory", "cwd": cwd})
 	}
 	<-a.started
-	if mcpServers > 0 {
-		// dun runs its own tool servers (dun.json); the editor's are not
-		// passed to the engine (docs/acp.md).
-		a.log.Info("acp: ignoring the editor's MCP servers", "count", mcpServers)
-	}
 	c, err := a.dial()
 	if err != nil {
 		return nil, fmt.Errorf("dund: %w", err)
@@ -219,6 +217,8 @@ func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers int) (*
 	s.link = l
 	a.mu.Lock()
 	s.caps = a.caps
+	o := sessionOffer(a.offer, cwd, mcpServers)
+	s.offer = &o
 	if old := a.sessions[id]; old != nil {
 		old.close()
 	}
@@ -227,6 +227,9 @@ func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers int) (*
 	go s.run(l)
 	select {
 	case <-s.ready:
+		// What the editor offered, for the engine to decide on (offer.go).
+		a.log.Info("acp: editor offer", append([]any{"session", id}, offerLog(o)...)...)
+		s.sendOffer()
 		// The model list, for the model option: the engine asks each saved
 		// provider (control "models", as the web app's picker).
 		_ = s.send("", &proto.ControlCmd{ID: "models"})

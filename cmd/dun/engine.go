@@ -171,6 +171,17 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			interruptCmd("")
 			return
 		}
+		// The ACP bridge's own messages (editor.go): no reply event, so no
+		// slash prompt of the editor's takes one for its answer.
+		if id == "editor" {
+			go editorCmd(ctx, h, em.fs, action)
+			return
+		}
+		// /acp: what the ACP editor offered and what dun does with it.
+		if id == "acp" {
+			em.emit(&proto.ControlEvent{ID: id, Action: action, Message: h.EditorView()})
+			return
+		}
 		// /until: the stop conditions (harness/until.go). The until event
 		// follows from the harness (Config.OnUntil).
 		if id == "until" {
@@ -670,7 +681,7 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 		}
 	}
 	in.setCtrlCmd(func(id, action string) {
-		if id != "slash" { // a slash line starts its own clock (above)
+		if id != "slash" && id != "editor" { // a slash line starts its own clock (above); editor is no command
 			clock.start(ctrlCmdName(id, action), time.Now(), id)
 		}
 		ctrlCmd(id, action)

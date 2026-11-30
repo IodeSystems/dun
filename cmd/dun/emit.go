@@ -200,6 +200,8 @@ type emitter struct {
 	// and sends reasoning_end where a round's thinking ends (proto.StepRound),
 	// in the order the events are written.
 	rounds proto.RoundState
+	// fs is the editor_fs requests waiting for the ACP bridge (editorfs.go).
+	fs *editorFS
 }
 
 func (e *emitter) emit(payload any) {

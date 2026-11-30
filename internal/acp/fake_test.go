@@ -34,13 +34,16 @@ type fakeDund struct {
 	epoch   string              // the log's epoch, on every event (restart sets a new one)
 	// subscribes gets each subscribe the bridge sends, when set.
 	subscribes chan proto.Subscribe
+	// editor gets the bridge's control "editor" commands (offer.go): not
+	// in cmds, so the tests that do not look for them do not see them.
+	editor chan proto.ControlCmd
 }
 
 // The tests that do not set the config's events wait for them briefly.
 func init() { configWait = 50 * time.Millisecond }
 
 func newFakeDund(t *testing.T) *fakeDund {
-	return &fakeDund{t: t, cmds: make(chan proto.Command, 64), creates: make(chan proto.Create, 8)}
+	return &fakeDund{t: t, cmds: make(chan proto.Command, 64), creates: make(chan proto.Create, 8), editor: make(chan proto.ControlCmd, 64)}
 }
 
 func (f *fakeDund) dial() (net.Conn, error) {
@@ -99,6 +102,13 @@ func (f *fakeDund) serve(c net.Conn) {
 			f.subs = append(f.subs, c)
 			f.mu.Unlock()
 		case *proto.ControlCmd:
+			if p.ID == "editor" {
+				select {
+				case f.editor <- *p:
+				default:
+				}
+				continue
+			}
 			if p.ID != "models" {
 				f.cmds <- cmd
 				continue
@@ -169,6 +179,9 @@ type fakeEditor struct {
 	elicit    func(sdk.CreateElicitationRequest) sdk.CreateElicitationResponse
 	elicited  chan sdk.CreateElicitationRequest
 	withdrawn chan struct{} // closed when a blocked request is withdrawn
+	// readFile and writeFile answer fs/*; nil: method not found.
+	readFile  func(sdk.ReadTextFileRequest) (sdk.ReadTextFileResponse, error)
+	writeFile func(sdk.WriteTextFileRequest) error
 }
 
 func (e *fakeEditor) SessionUpdate(ctx context.Context, n sdk.SessionNotification) error {
@@ -235,10 +248,16 @@ func (e *fakeEditor) CreateElicitation(ctx context.Context, r sdk.CreateElicitat
 	}
 	return sdk.CreateElicitationResponse{}, sdk.NewMethodNotFound("elicitation/create")
 }
-func (e *fakeEditor) ReadTextFile(context.Context, sdk.ReadTextFileRequest) (sdk.ReadTextFileResponse, error) {
+func (e *fakeEditor) ReadTextFile(_ context.Context, r sdk.ReadTextFileRequest) (sdk.ReadTextFileResponse, error) {
+	if e.readFile != nil {
+		return e.readFile(r)
+	}
 	return sdk.ReadTextFileResponse{}, sdk.NewMethodNotFound("fs/read_text_file")
 }
-func (e *fakeEditor) WriteTextFile(context.Context, sdk.WriteTextFileRequest) (sdk.WriteTextFileResponse, error) {
+func (e *fakeEditor) WriteTextFile(_ context.Context, r sdk.WriteTextFileRequest) (sdk.WriteTextFileResponse, error) {
+	if e.writeFile != nil {
+		return sdk.WriteTextFileResponse{}, e.writeFile(r)
+	}
 	return sdk.WriteTextFileResponse{}, sdk.NewMethodNotFound("fs/write_text_file")
 }
 func (e *fakeEditor) CreateTerminal(context.Context, sdk.CreateTerminalRequest) (sdk.CreateTerminalResponse, error) {
