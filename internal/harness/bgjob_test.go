@@ -27,6 +27,7 @@ func testHarness(t *testing.T) *Harness {
 		store: st,
 		wake:  make(chan struct{}, 1),
 		cfg:   Config{SessionFile: filepath.Join(t.TempDir(), "s.jsonl")},
+		procs: &procstat.Sampler{},
 	}
 }
 

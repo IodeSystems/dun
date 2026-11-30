@@ -3,6 +3,8 @@ package harness
 import (
 	"testing"
 	"time"
+
+	"github.com/iodesystems/dun/internal/procstat"
 )
 
 // addLiveJob puts a job into the harness's live set the way production does.
@@ -162,4 +164,88 @@ func TestQuietIn_LargeThreshold(t *testing.T) {
 	if !h.AllJobsQuiet(5 * time.Second) {
 		t.Error("AllJobsQuiet(5s) = false, want true (job silent for 10s)")
 	}
+}
+
+// TestQuietIn_BusyJob is the run-lifecycle guarantee: a job that has been
+// silent for longer than the threshold is NOT quiet when it is
+// measurable-busy (CPU% > 0 or read/write B/s > 0 in its process group) or
+// when a monitor event is pending for the model. Without this check, `dun
+// run` ends the session the moment a quiet build stops printing — before the
+// model ever hears what the job is doing.
+//
+// It is a composition test on top of the two parts: QuietIn/AllJobsQuiet
+// (silence, above) and the procstat sampler (measurability,
+// procstat/procstat_test.go). What it composes is the job's answer to "am I
+// quiet?", through busyOrPending. The sampler is a fake that returns a fixed
+// reading for the job's group: a REAL busy loop reads CPU-busy on some samples
+// and not others (its child restarts every iteration), which is exactly the
+// flake a test of this check must not have.
+func TestQuietIn_BusyJob(t *testing.T) {
+	h := testHarness(t)
+	s := &busySampler{rated: procstat.Usage{Rated: true, CPU: 95}}
+	h.procs = s
+
+	// Busy, so not quiet even though it has printed nothing for 2 min: the
+	// session stays alive.
+	j := testJob(h, 1, "make")
+	s.pgid = 100
+	j.mu.Lock()
+	j.pgid = 100
+	j.started = time.Now().Add(-2 * time.Minute)
+	j.outAt = time.Now().Add(-2 * time.Minute)
+	j.mu.Unlock()
+	addLiveJob(h, j)
+	if h.AllJobsQuiet(30 * time.Second) {
+		t.Error("AllJobsQuiet(30s) = true, want false (job silent 2 min but measurable-busy)")
+	}
+	// QuietIn holds the driver at the full threshold: re-check in 30s, do not
+	// end now.
+	if d := h.QuietIn(30 * time.Second); d <= 0 {
+		t.Errorf("QuietIn(30s) = %v, want the full 30s (busy job re-checks later)", d)
+	}
+
+	// The absence case: the SAME job, with a rated reading of nothing busy, is
+	// quiet for its silence. A rated reading with no CPU and no IO is the
+	// absence of measurable-busy.
+	s.rated = procstat.Usage{Rated: true, CPU: 0, ReadBps: -1, WritBps: -1}
+	if !h.AllJobsQuiet(30 * time.Second) {
+		t.Error("AllJobsQuiet(30s) = false, want true (job silent 2 min, not busy, nothing pending)")
+	}
+	if d := h.QuietIn(30 * time.Second); d != 0 {
+		t.Errorf("QuietIn(30s) = %v, want 0 (job already quiet)", d)
+	}
+
+	// The pending case: a quiet job with a monitor event in the queue is not
+	// quiet — the model still has to read it.
+	h.Notify("background job #1 — pattern match:\n  failed: boom")
+	if h.AllJobsQuiet(30 * time.Second) {
+		t.Error("AllJobsQuiet(30s) = true, want false (a monitor event is pending)")
+	}
+	if d := h.QuietIn(30 * time.Second); d <= 0 {
+		t.Errorf("QuietIn(30s) = %v, want the full 30s (pending event re-checks later)", d)
+	}
+
+	// The empty case: nothing running and nothing pending is quiet.
+	j.finish(ExecResult{Output: "done\n"})
+	if !h.AllJobsQuiet(30 * time.Second) {
+		t.Error("AllJobsQuiet(30s) = false, want true (no live jobs, nothing pending)")
+	}
+	if d := h.QuietIn(30 * time.Second); d != 0 {
+		t.Errorf("QuietIn(30s) = %v, want 0 (no live jobs)", d)
+	}
+}
+
+// busySampler is a deterministic procstat reading: whatever `rated` is, for
+// whatever pgid. It stands in for the live /proc read so a test of the
+// quiet-busy check cannot flake on a real process's sampling gaps.
+type busySampler struct {
+	pgid  int
+	rated procstat.Usage
+}
+
+func (s *busySampler) Sample(pgid int) procstat.Usage {
+	if pgid == s.pgid {
+		return s.rated
+	}
+	return procstat.Usage{Rated: false}
 }
