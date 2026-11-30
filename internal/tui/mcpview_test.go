@@ -17,7 +17,7 @@ import (
 func tableStates() []harness.ServerState {
 	return []harness.ServerState{
 		{ID: "playwright", Proto: "stdio", Auto: true, Via: mcpserver.ViaShell, ViaFrom: mcpserver.ScopeGlobal, ViaGlobal: mcpserver.ViaShell,
-			Global: "on", From: mcpserver.ScopeGlobal, Instance: mcpserver.InstanceShared, InstanceFrom: mcpserver.ScopeGlobal},
+			Global: "on", From: mcpserver.ScopeGlobal, Instance: mcpserver.InstanceShared, InstanceFrom: mcpserver.ScopeGlobal, InstanceGlobal: mcpserver.InstanceShared},
 		{ID: "figma", Proto: "http", Auto: true, Running: true, Tools: 3, Via: mcpserver.ViaDirect, ViaFrom: mcpserver.ScopeSession,
 			ViaSession: mcpserver.ViaDirect, Global: "off", Project: "on", From: mcpserver.ScopeProject,
 			Instance: mcpserver.InstanceAgent, InstanceSession: mcpserver.InstanceAgent, InstanceFrom: mcpserver.ScopeSession},
@@ -320,5 +320,25 @@ func TestNextViaGlobalSkipsUnset(t *testing.T) {
 		if got := nextVia(c.cur, c.scope); got != c.want {
 			t.Errorf("nextVia(%q,%q)=%q want %q", c.cur, c.scope, got, c.want)
 		}
+	}
+}
+
+// A mode or instance no scope sets reads "default", not "global": the
+// global switch may be off while nothing is stored at global.
+func TestCells_DefaultIsNotGlobal(t *testing.T) {
+	st := harness.ServerState{ID: "vay", Via: mcpserver.ViaDirect, ViaFrom: mcpserver.ScopeGlobal,
+		Instance: mcpserver.InstanceShared, InstanceFrom: mcpserver.ScopeGlobal}
+	if got := mcptable.ViaCell(st); got != "standalone (default)" {
+		t.Errorf("mode %q", got)
+	}
+	if got := mcptable.InstanceCell(st); got != "shared (default)" {
+		t.Errorf("instance %q", got)
+	}
+	st.ViaGlobal, st.InstanceGlobal = mcpserver.ViaDirect, mcpserver.InstanceShared
+	if got := mcptable.ViaCell(st); got != "standalone (global)" {
+		t.Errorf("mode %q", got)
+	}
+	if got := mcptable.InstanceCell(st); got != "shared (global)" {
+		t.Errorf("instance %q", got)
 	}
 }
