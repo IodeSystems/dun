@@ -579,30 +579,36 @@ func TestPlanScreen_EveryOccurrenceNamesAllBlockersAndParents(t *testing.T) {
 // text in the ≡ row), so the selection moves to the ≡ row, and the next key
 // acts on it.
 func TestPlanScreen_SelectionSurvivesFinishedTree(t *testing.T) {
-	// Two trees: the finished one (node 1) and the open one (2, 3 under it).
+	// Three trees: the finished one (node 1), the tree that finishes live
+	// (2, 3 under it), and an independent node 4 that stays live, so the ≡
+	// row is NOT at index 0 and the test fails without the fix.
 	ev := func() evMsg {
-		return evMsg{"type": "plan", "mode": true, "total": 3.0, "done": 1.0, "rows": []any{
+		return evMsg{"type": "plan", "mode": true, "total": 4.0, "done": 1.0, "rows": []any{
 			map[string]any{"id": "1", "title": "Old work", "status": "done"},
 			map[string]any{"id": "2", "title": "Decide", "status": "doing"},
 			map[string]any{"id": "3", "title": "Do it", "status": "todo", "needs": []any{"2"}, "depth": 1.0},
+			map[string]any{"id": "4", "title": "Unrelated", "status": "todo"},
 		}}
 	}
 	m, _ := planModel(t, 100, 30)
 	m = m.notePlan(ev())
 	m.planPaging().view = planOrder
 	m.syncPager()
-	// Live rows are 2 and 3; select 2 (cur 0).
+	// Live rows are 2, 3 and 4; select 2 (cur 0).
 	m.pg.cur = 0
 	if got := m.planPaging().keys[m.pg.cur]; got != "2#1" {
 		t.Fatalf("selected key %q", got)
 	}
-	// The selected node's own tree finishes: 2 and 3 both done.
+	// The selected node's own tree finishes: 2 and 3 both done, 4 stays live.
 	e := ev()
 	e["done"] = 3.0
 	e["rows"].([]any)[1].(map[string]any)["status"] = "done"
 	e["rows"].([]any)[2].(map[string]any)["status"] = "done"
 	m = m.notePlan(e)
 	v := m.planPaging()
+	if len(v.keys) != 2 || v.keys[0] != "4#1" || v.keys[1] != "≡" {
+		t.Fatalf("live keys %v, want [4#1 ≡]", v.keys)
+	}
 	// 2's key is gone from the live keys; the selection is on the ≡ row.
 	if v.keys[m.pg.cur] != "≡" {
 		t.Fatalf("selection on key %q, want the finished row; keys %v", v.keys[m.pg.cur], v.keys)
