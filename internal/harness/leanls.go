@@ -142,11 +142,14 @@ func (h *Harness) leanJob(id string) (*bgJob, error) {
 	return j, nil
 }
 
+// noJobsLine is what leanJobsLs says when there is nothing to list.
+const noJobsLine = "No background jobs: a bash command that outlives its wait becomes one."
+
 // leanJobsLs is one line per background job of this harness.
 func (h *Harness) leanJobsLs() string {
 	list := h.bgJobList()
 	if len(list) == 0 {
-		return "No background jobs: a bash command that outlives its wait becomes one."
+		return noJobsLine
 	}
 	lines := make([]string, len(list))
 	for i, j := range list {

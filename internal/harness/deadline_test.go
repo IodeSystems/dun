@@ -56,6 +56,39 @@ func TestDeadline_OncePerThreshold(t *testing.T) {
 	step(99, 3, "")
 }
 
+// With a background job running, the warn notice carries its line from
+// leanJobsLs; with none, it does not.
+func TestDeadline_NoticeNamesRunningJobs(t *testing.T) {
+	h, now := deadlineHarness(t, 100*time.Minute)
+	j := testJob(h, 1, "make test")
+	h.bgMu.Lock()
+	h.bgJobs = map[int]*bgJob{1: j}
+	h.bgMu.Unlock()
+	*now = now.Add(60 * time.Minute) // past warn1 (50%)
+	h.noteTurnRound()
+	n := deadlineNotices(h)
+	if len(n) != 1 {
+		t.Fatalf("want 1 notice, got %d: %v", len(n), n)
+	}
+	if !strings.Contains(n[0], "make test") {
+		t.Fatalf("notice should name the running job: %q", n[0])
+	}
+	if !strings.Contains(n[0], "running") {
+		t.Fatalf("notice should show the job state: %q", n[0])
+	}
+	// Absence case: no jobs, notice has no job table.
+	h2, now2 := deadlineHarness(t, 100*time.Minute)
+	*now2 = now2.Add(60 * time.Minute)
+	h2.noteTurnRound()
+	n2 := deadlineNotices(h2)
+	if len(n2) != 1 {
+		t.Fatalf("want 1 notice, got %d: %v", len(n2), n2)
+	}
+	if strings.Contains(n2[0], "No background jobs") || strings.Contains(n2[0], "monitor:") {
+		t.Fatalf("no-jobs notice must not carry a job table: %q", n2[0])
+	}
+}
+
 // A jump past two thresholds says the highest only.
 func TestDeadline_JumpSaysTopOnly(t *testing.T) {
 	h, now := deadlineHarness(t, 100*time.Minute)
