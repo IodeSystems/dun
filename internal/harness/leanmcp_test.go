@@ -742,7 +742,7 @@ func TestLeanMCP_ThroughBash_CodeServer(t *testing.T) {
 		c.Servers = []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Args: []string{"mcp", "--root", c.Workspace}, Timeout: 20, Autostart: true}}
 	})
 	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl mcp; dunctl mcp poly-lsp node_query; echo "exit=$?"`, "timeout": 60})
-	for _, want := range []string{"- poly-lsp (1 tool): semantic code navigation", "[]\nexit=0"} {
+	for _, want := range []string{"- poly-lsp (2 tools): semantic code navigation and edits", "[]\nexit=0"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}
