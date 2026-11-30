@@ -465,7 +465,7 @@ func (h *Harness) planTellKeyed(cs []taskgraph.Change, who, note, key string) {
 				if child.cfg.Lean {
 					show = "$DUN_PLAN has them"
 				}
-				child.Notify(fmt.Sprintf("[control/plan] %s changed plan node(s) %s, which you own. "+
+				child.Say(fmt.Sprintf("[control/plan] %s changed plan node(s) %s, which you own. "+
 					"%s as they are now; carry on to match.", who, strings.Join(ids, ", "), show))
 			}
 		}

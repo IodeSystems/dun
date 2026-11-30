@@ -875,3 +875,50 @@ func TestPlan_CloseFromTodo(t *testing.T) {
 		t.Errorf("invented need: %s", out)
 	}
 }
+
+// A plan tell that arrives in the child's last automatic round (the
+// auto-continue budget is exhausted) is still read: Say queues it as a
+// user message, which bypasses the budget. Composition: planTellKeyed
+// delivers as queuedUser (the fix here) + queuedUser bypasses
+// autoContinues (tested in TestSubAgent_TellAfterTheAutoBoundStartsATurn).
+func TestPlanTell_ReadInChildLastRound(t *testing.T) {
+	h := startParentOf(t, &scriptRunner{})
+	planCall(t, h, "plan_add", `{"title":"build","done_when":"x"}`)
+	id := planIDs(h)["build"]
+	spawnTool(context.Background(), h, "", "", "", "", id, false)
+	sa := h.agentList()[0]
+	waitIdle(t, sa)
+	child := sa.harness()
+	ctx := context.Background()
+
+	// The parent edits the child's node: the tell reaches the child.
+	if _, err := h.PlanCmd(ctx, "edit "+id+" details changed"); err != nil {
+		t.Fatal(err)
+	}
+	// The tell is queued as a user message (Say), not a notification
+	// (Notify): it bypasses the auto-continue budget.
+	h.noteMu.Lock()
+	var isUser bool
+	for _, q := range child.queue {
+		if q.kind == queuedUser && strings.Contains(q.text, "changed plan node(s) "+id) {
+			isUser = true
+		}
+	}
+	h.noteMu.Unlock()
+	if !isUser {
+		t.Errorf("the tell is not queued as a user message; queue: %v", queuedTexts(child))
+	}
+	// It is not a notification: a notification would be gated by the
+	// auto-continue budget and lost in the child's last tool-free round.
+	h.noteMu.Lock()
+	var isNotif bool
+	for _, q := range child.queue {
+		if q.kind == queuedNotification && strings.Contains(q.text, "changed plan node(s) "+id) {
+			isNotif = true
+		}
+	}
+	h.noteMu.Unlock()
+	if isNotif {
+		t.Error("the tell is also queued as a notification")
+	}
+}
