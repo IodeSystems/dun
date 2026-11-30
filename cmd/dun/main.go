@@ -855,7 +855,15 @@ func main() {
 		cfg.OpenBrowser = openurl.Open
 	}
 	// The stats file the next engine on this session seeds from (tally.go).
-	cfg.OnRound = func(u agent.TokenUsage) { tally.save(lastUsage.total(u)) }
+	// The session's spend after each round, for a client that shows the cost
+	// as it grows (the ACP bridge's usage_update); the turn's end sends it
+	// again with the usage event.
+	cfg.OnRound = func(u agent.TokenUsage) {
+		tally.save(lastUsage.total(u))
+		if h, _ := started.Load().(*harness.Harness); *prog && em != nil && h != nil {
+			em.emit(spendProto(h.Spend(), time.Now()))
+		}
+	}
 	// Memory notes are indexed and recalled through dund's retrieval, dialed
 	// on its socket per call: under dund or standalone alike, and with dund
 	// down from the note files (dun/memrecall.go). DUN_MEMORY=0: no memory
