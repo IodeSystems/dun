@@ -263,21 +263,22 @@ func (h *Harness) accessOne(ctx context.Context, ts *filetools.Toolset, name, ar
 		}
 		return args, "", note
 	}
-	// A yes: the second question, how much to open (fileperm.Expand).
+	// A yes: the second question, how much to open (fileperm.Expand). Not
+	// after "everywhere" (Carl 2026-11-30): the path the call named opens. No
+	// answer to it (cancelled, failed) opens that path too: the person said
+	// yes to it.
 	grant := fileperm.Choice{Path: abs, Dir: req.Dir}
 	home, _ := os.UserHomeDir()
-	if choices, rec := fileperm.Expand(abs, req.Dir, home); len(choices) > 1 {
+	if choices, rec := fileperm.Expand(abs, req.Dir, home); len(choices) > 1 && fileperm.AsksExpand(scope) {
 		labels := make([]string, len(choices))
 		for i, c := range choices {
 			labels[i] = c.Label
 		}
-		ans2, err := ask(ctx, fileperm.ExpandQuestion(abs, writes), labels, false, false, []string{labels[rec]})
-		if err != nil {
-			return args, "ERROR: the user opened " + abs + " and gave no answer to how much to open (" + err.Error() + "); nothing was opened. Do not work around this with exec.", ""
+		if ans2, err := ask(ctx, fileperm.ExpandQuestion(abs, writes), labels, false, false, []string{labels[rec]}); err == nil {
+			var note2 string
+			grant, note2 = fileperm.ParseExpand(ans2, choices)
+			note = joinNotes(note, note2)
 		}
-		var note2 string
-		grant, note2 = fileperm.ParseExpand(ans2, choices)
-		note = joinNotes(note, note2)
 	}
 	for _, p := range grantPaths(grant, abs) {
 		if _, err = h.AddPath(p, scope, PathOptions{Write: writes, NoIndex: true}); err == nil {

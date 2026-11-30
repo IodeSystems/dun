@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -119,5 +120,30 @@ func TestFileAccess_ExpandOther(t *testing.T) {
 	}
 	if e := entryFor(h2, filepath.Dir(outside2)); e != nil {
 		t.Errorf("a glob opened the directory: %+v", e)
+	}
+}
+
+// A yes for everywhere opens the file with no second question; a second
+// question with no answer opens the file too.
+func TestFileAccess_ExpandSkippedOrUnanswered(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	a := &accessAsker{ans: fileperm.AllowEverywhere, expand: "parent directory: never"}
+	h, _, outside := accessHarness(t, a)
+	if out := editAlpha(t, h, outside); strings.Contains(out, "ERROR") || len(a.expands) != 0 {
+		t.Fatalf("everywhere: %s (%d expands)", out, len(a.expands))
+	}
+	if e := entryFor(h, outside); e == nil || e.From != mcpserver.ScopeGlobal || !e.Write {
+		t.Errorf("everywhere entry: %+v", e)
+	}
+	a2 := &accessAsker{ans: fileperm.AllowSession, expandErr: errors.New("interrupted")}
+	h2, _, outside2 := accessHarness(t, a2)
+	if out := fileCall(t, h2, "file_read", map[string]any{"path": outside2}); !strings.Contains(out, "alpha") || len(a2.expands) != 1 {
+		t.Fatalf("unanswered: %s (%d expands)", out, len(a2.expands))
+	}
+	if e := entryFor(h2, outside2); e == nil || e.From != mcpserver.ScopeSession {
+		t.Errorf("unanswered entry: %+v", e)
+	}
+	if e := entryFor(h2, filepath.Dir(outside2)); e != nil {
+		t.Errorf("unanswered opened the directory: %+v", e)
 	}
 }

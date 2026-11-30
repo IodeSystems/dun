@@ -22,6 +22,7 @@ type accessAsker struct {
 	expands     []string
 	expandOpts  [][]string
 	expandRec   [][]string
+	expandErr   error
 }
 
 func (a *accessAsker) ask(_ context.Context, q string, opts []string, _ bool, _ bool, rec []string) (string, error) {
@@ -29,7 +30,7 @@ func (a *accessAsker) ask(_ context.Context, q string, opts []string, _ bool, _ 
 		a.expands = append(a.expands, q)
 		a.expandOpts = append(a.expandOpts, opts)
 		a.expandRec = append(a.expandRec, rec)
-		return a.expand, nil
+		return a.expand, a.expandErr
 	}
 	a.asks = append(a.asks, q)
 	a.opts = append(a.opts, opts)

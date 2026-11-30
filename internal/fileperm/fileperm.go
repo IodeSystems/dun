@@ -152,6 +152,10 @@ func Expand(target string, dir bool, home string) (choices []Choice, recommended
 	return choices, len(choices) - 1
 }
 
+// AsksExpand reports whether a yes at scope asks the expand question: not
+// for everywhere (Carl 2026-11-30), which opens the path the call named.
+func AsksExpand(scope string) bool { return scope != ScopeGlobal }
+
 // GitRoot is the nearest directory at or above p that holds a .git (a
 // directory, or a worktree's file), p's missing tail skipped; "" when there
 // is none, or when it is home, a directory holding home, or /.
