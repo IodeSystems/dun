@@ -936,6 +936,11 @@ func (h *Harness) rebuildTools() {
 		// ask_parent is not listed: a child asks by ending its turn. The
 		// dispatch stays as a hidden alias for old transcripts and habit.
 		dispatch = withAskParent(dispatch, h, report)
+		// plan_assign: a child that owns nodes can request more (or a subtree).
+		if h.cfg.Parent != nil {
+			toolDefs = append(toolDefs, planAssignToolDef())
+			dispatch = withPlanAssign(dispatch, h, report)
+		}
 	} else {
 		toolDefs = append(toolDefs, agentToolDef(cfg.ChildModel, cfg.ChildProvider, cfg.ChildEffort, cfg.Providers, cfg.Tiers, cfg.DefaultTier))
 		dispatch = withAgent(dispatch, h, report)

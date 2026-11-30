@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
@@ -1136,5 +1137,75 @@ func TestPlanSubtreeAssign_SharedDependentRefused(t *testing.T) {
 	}
 	if ownerOf(idF) != planOwner(5) {
 		t.Errorf("finished node F re-owned: %q; it keeps the agent that did it", ownerOf(idF))
+	}
+}
+
+// A child agent that owns a node calls plan_assign with the subtree flag.
+// The parent's planSubtreeAssign runs, the subtree is assigned to the child,
+// and the result text is returned in the tool result the child sees.
+func TestPlanAssignSubtree_ChildAgentCallsTool(t *testing.T) {
+	// The child's first round calls plan_assign with subtree; the second ends.
+	var secondMsgs []llm.Message
+	var nodeB string
+	child := &scriptRunner{rounds: []roundFn{
+		func(_ context.Context, _ []llm.Message, out chan<- llm.StreamChunk) {
+			tc := &llm.ToolCall{ID: "pa1", Type: "function"}
+			tc.Function.Name, tc.Function.Arguments = "plan_assign", `{"id":"` + nodeB + `","subtree":true}`
+			out <- llm.StreamChunk{ToolCall: tc}
+			out <- llm.StreamChunk{Done: true, Usage: &llm.Usage{}}
+		},
+		func(_ context.Context, msgs []llm.Message, out chan<- llm.StreamChunk) {
+			secondMsgs = msgs
+			textRound("done")(context.Background(), msgs, out)
+		},
+	}}
+	h := startParentOf(t, child)
+	// a: the node the child is spawned on (owned from the start).
+	// b: a free node the child will request.
+	// c: a dependent of b (needs b), so the subtree of b includes c.
+	planCall(t, h, "plan_add", `{"title":"a","done_when":"x"}`)
+	planCall(t, h, "plan_add", `{"title":"b","done_when":"x"}`)
+	ids := planIDs(h)
+	planCall(t, h, "plan_add", fmt.Sprintf(`{"title":"c","done_when":"x","needs":["%s"]}`, ids["b"]))
+	ids = planIDs(h)
+	nodeB = ids["b"]
+
+	// Spawn on node a: the child owns a from the start.
+	// A model name is passed so clientFor resolves to ClientFor (the child runner),
+	// not the parent's own client.
+	out := spawnTool(context.Background(), h, "", "child-model", "", "", ids["a"], false)
+	if !strings.Contains(out, "owns plan node "+ids["a"]) {
+		t.Fatalf("spawn: %q", out)
+	}
+	sa := h.agentList()[0]
+	waitIdle(t, sa)
+
+	// The subtree assign executed: b and its dependent c are now owned by the child.
+	snap := h.Plan()
+	want := planOwner(sa.num)
+	for _, title := range []string{"b", "c"} {
+		id := ids[title]
+		var row *PlanRow
+		for i := range snap.Rows {
+			if snap.Rows[i].ID == id {
+				row = &snap.Rows[i]
+			}
+		}
+		if row == nil {
+			t.Fatalf("node %s not in plan rows", title)
+		}
+		if row.Owner != want {
+			t.Errorf("node %s owner %q, want %q (subtree assign did not run)", title, row.Owner, want)
+		}
+	}
+
+	// The result was returned to the agent: the second round's messages
+	// include the tool result with the assign confirmation.
+	if len(secondMsgs) == 0 {
+		t.Fatal("child did not run a second round")
+	}
+	last := secondMsgs[len(secondMsgs)-1]
+	if !strings.Contains(last.Content, "assigned to you") {
+		t.Errorf("tool result not in child's history: %q", last.Content)
 	}
 }
