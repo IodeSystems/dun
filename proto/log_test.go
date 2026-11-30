@@ -3,6 +3,7 @@ package proto
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -176,5 +177,35 @@ func TestLogEpoch(t *testing.T) {
 	var back Event
 	if err := json.Unmarshal(raw, &back); err != nil || back.Epoch != a.Epoch() || back.Seq != 1 {
 		t.Fatalf("round trip %s: %+v %v", raw, back, err)
+	}
+}
+
+// An editor_fs event's file text reaches live subscribers; the kept events
+// (replay, a late subscriber) hold only size and hash, marked redacted.
+func TestLogRedactsEditorFsContent(t *testing.T) {
+	const marker = "SECRET-MARKER-7f3a"
+	l := NewLog("s", 10)
+	_, live, err := l.Subscribe(0, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer live.Close()
+	l.Append(NewEvent(&EditorFs{ID: "fs1", Op: "write", Path: "/w/a", Content: marker}))
+	got := (<-live.C()).Payload.(*EditorFs)
+	if got.Content != marker || got.Redacted {
+		t.Errorf("live: %+v", got)
+	}
+	replay, sub, err := l.Subscribe(0, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub.Close()
+	b, _ := json.Marshal(replay[0])
+	if strings.Contains(string(b), marker) {
+		t.Errorf("kept event has the text: %s", b)
+	}
+	kept := replay[0].Payload.(*EditorFs)
+	if !kept.Redacted || kept.Size != len(marker) || len(kept.SHA256) != 64 || kept.Path != "/w/a" {
+		t.Errorf("kept: %+v", kept)
 	}
 }

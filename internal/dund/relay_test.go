@@ -1,6 +1,8 @@
 package dund
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/iodesystems/dun/proto"
@@ -68,5 +70,50 @@ func TestRelayQueuedMessageThenDelivery(t *testing.T) {
 	p := d.Payload.(*proto.Delivered)
 	if len(p.IDs) != 1 || p.IDs[0] != e.ID || p.CallID == "" {
 		t.Fatalf("delivered %+v, want ids [%s] for a call", p, e.ID)
+	}
+}
+
+const fsMarker = "FILE-TEXT-MARKER-9c1e"
+
+// editor_fs carries file text to the live clients and not into the kept
+// events: a client that subscribes afterwards (a replay) gets size and hash.
+func TestRelayEditorFsTextIsNotKept(t *testing.T) {
+	svc, _, _ := newSvc(t)
+	id, _ := svc.Create(alice, t.TempDir(), nil, "")
+	ses, _ := svc.Get(alice, id)
+	_, sub, _ := ses.log.Subscribe(ses.log.Last(), 100)
+	defer sub.Close()
+	if err := ses.send(proto.NewCommand("", &proto.User{Content: "editorfs"})); err != nil {
+		t.Fatal(err)
+	}
+	next(t, sub, "editor_fs")
+	w := next(t, sub, "editor_fs").Payload.(*proto.EditorFs)
+	if w.Content != fsMarker || w.Redacted {
+		t.Errorf("live write: %+v", w)
+	}
+	next(t, sub, "done")
+	replay, rsub, err := ses.log.Subscribe(0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rsub.Close()
+	n := 0
+	for _, ev := range replay {
+		b, _ := json.Marshal(ev)
+		if strings.Contains(string(b), fsMarker) {
+			t.Errorf("kept event has the file text: %s", b)
+		}
+		if fs, ok := ev.Payload.(*proto.EditorFs); ok {
+			n++
+			if !fs.Redacted || fs.Path != "/w/a.go" {
+				t.Errorf("kept: %+v", fs)
+			}
+			if fs.Op == "write" && (fs.Size != len(fsMarker) || fs.SHA256 == "") {
+				t.Errorf("kept write has no size/hash: %+v", fs)
+			}
+		}
+	}
+	if n != 2 {
+		t.Errorf("kept %d editor_fs events, want 2", n)
 	}
 }

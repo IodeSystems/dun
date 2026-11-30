@@ -131,6 +131,26 @@ func TestEditorFs(t *testing.T) {
 	}
 }
 
+// A replayed (redacted) request is not run: no reply, no write.
+func TestEditorFsRedactedNotRun(t *testing.T) {
+	r := newRigCaps(t, sdk.ClientCapabilities{Fs: sdk.FileSystemCapabilities{WriteTextFile: true}})
+	wrote := make(chan struct{}, 1)
+	r.ed.writeFile = func(sdk.WriteTextFileRequest) error { wrote <- struct{}{}; return nil }
+	r.newSession()
+	r.d.nextOffer()
+	r.d.emit(&proto.EditorFs{ID: "fs1", Op: "write", Path: "/w/a.go", Redacted: true, Size: 3})
+	r.d.emit(&proto.EditorFs{ID: "fs2", Op: "write", Path: "/w/a.go", Content: "x"})
+	if got := r.d.nextFsReply(); got.ID != "fs2" { // fs1 answered nothing
+		t.Errorf("reply %+v", got)
+	}
+	<-wrote
+	select {
+	case <-wrote:
+		t.Error("the redacted write ran")
+	default:
+	}
+}
+
 func TestEditorFsNotOffered(t *testing.T) {
 	r := newRig(t)
 	r.newSession()

@@ -114,8 +114,8 @@ const editorFsStale = 30 * time.Second
 // onEditorFs runs the engine's fs request on the editor and answers it
 // (control "editor", "fs <json>").
 func (s *session) onEditorFs(ev proto.Event, r *proto.EditorFs) {
-	if !ev.TS.IsZero() && time.Since(ev.TS) > editorFsStale {
-		return
+	if r.Redacted || (!ev.TS.IsZero() && time.Since(ev.TS) > editorFsStale) {
+		return // a replay: the log keeps no file text, and its engine stopped waiting
 	}
 	s.mu.Lock()
 	o := s.offer
