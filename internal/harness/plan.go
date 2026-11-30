@@ -1130,9 +1130,29 @@ func (h *Harness) planRelease(num int) {
 	}
 }
 
+// planShouldRelease says whether node owner named by agent k should be
+// released back to the main agent: the agent is gone (a crash between the
+// spawn and the child being in the engine's agent list), dismissed, or
+// stopped. A running or idle child keeps its nodes.
+func (h *Harness) planShouldRelease(k int) bool {
+	sa := h.agentByID(k)
+	if sa == nil {
+		return true
+	}
+	state, _, _, _ := sa.snapshot()
+	switch state {
+	case agentRunning, agentIdle:
+		return false
+	default:
+		return true
+	}
+}
+
 // planReleaseOrphans gives back the unfinished nodes of children this session
 // no longer has, or has dismissed (a resume after a crash that kept no record
-// of one).
+// of one). Called from restoreAgents; it does not release stopped agents,
+// because a legacy import (leanFromLegacy) needs the owner intact to reset
+// statuses. ReleaseOnView uses the extended condition for the TUI path.
 func (h *Harness) planReleaseOrphans() {
 	g, _ := h.planNow().store.View(context.Background())
 	seen := map[int]bool{}
@@ -1143,6 +1163,29 @@ func (h *Harness) planReleaseOrphans() {
 		}
 		seen[k] = true
 		if sa := h.agentByID(k); sa == nil || sa.isDismissed() {
+			h.planRelease(k)
+		}
+	}
+}
+
+// ReleaseOnView runs the extended release pass on the main agent's view of
+// the plan: a node owned by a stopped, dismissed, or dead agent is offered to
+// the main agent the moment it is looked at. It is a store mutation and must
+// not be called from Plan() (a read path); the TUI's plan event handler calls
+// it before reading.
+func (h *Harness) ReleaseOnView() {
+	if h.isChild() {
+		return
+	}
+	g, _ := h.planNow().store.View(context.Background())
+	seen := map[int]bool{}
+	for _, n := range g.Nodes {
+		k, ok := planAgentNum(n.Owner)
+		if !ok || seen[k] || !planOpen(n) {
+			continue
+		}
+		seen[k] = true
+		if h.planShouldRelease(k) {
 			h.planRelease(k)
 		}
 	}

@@ -10,6 +10,9 @@ import (
 // asks ledger: the asks, the intake, and the ask each node serves
 // (harness asktool.go).
 func planEvent(h *harness.Harness, msg string) *proto.Plan {
+	// Release nodes owned by stopped, dismissed, or dead agents before
+	// reading the plan, so the view shows them as ready for the main agent.
+	h.ReleaseOnView()
 	s := h.Plan()
 	ev := &proto.Plan{Mode: s.Mode, Approved: s.Approved, Total: s.Total, Done: s.Done, Rows: []proto.PlanNode{}, Message: msg}
 	for _, r := range s.Rows {

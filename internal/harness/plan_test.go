@@ -922,3 +922,125 @@ func TestPlanTell_ReadInChildLastRound(t *testing.T) {
 		t.Error("the tell is also queued as a notification")
 	}
 }
+
+// A node owned by a stopped (or dismissed) child is released back to the
+// main agent's ready list the moment the main agent views the plan, not only
+// on restore. A dismissed agent is not offered as the node's resumer because
+// the owner is cleared to "".
+func TestPlanRelease_StoppedAgentOnView(t *testing.T) {
+	h := startParentOf(t, &scriptRunner{})
+	planCall(t, h, "plan_add", `{"title":"a","done_when":"x"}`)
+	id := planIDs(h)["a"]
+	_ = h.planNow().store.Update(context.Background(), func(g *taskgraph.Graph) error {
+		g.Get(id).Owner = planOwner(1)
+		return nil
+	})
+	// A stopped child: its process is gone, the transcript survived.
+	h.agents[1] = &subAgent{num: 1, parent: h, state: agentStopped}
+
+	h.ReleaseOnView()
+	snap := h.Plan()
+	var row *PlanRow
+	for i := range snap.Rows {
+		if snap.Rows[i].ID == id {
+			row = &snap.Rows[i]
+			break
+		}
+	}
+	if row == nil {
+		t.Fatal("node not in plan rows")
+	}
+	if row.Owner != "" {
+		t.Errorf("stopped agent's node still owned: %q", row.Owner)
+	}
+	if !row.Ready {
+		t.Errorf("released node should be ready; ready=%v", row.Ready)
+	}
+
+	// A dismissed child is released too, and no agent is named.
+	planCall(t, h, "plan_add", `{"title":"b","done_when":"y"}`)
+	id2 := planIDs(h)["b"]
+	_ = h.planNow().store.Update(context.Background(), func(g *taskgraph.Graph) error {
+		g.Get(id2).Owner = planOwner(2)
+		return nil
+	})
+	h.agents[2] = &subAgent{num: 2, parent: h, state: agentDismissed}
+
+	h.ReleaseOnView()
+	snap = h.Plan()
+	var row2 *PlanRow
+	for i := range snap.Rows {
+		if snap.Rows[i].ID == id2 {
+			row2 = &snap.Rows[i]
+			break
+		}
+	}
+	if row2 == nil {
+		t.Fatal("node b not in plan rows")
+	}
+	if row2.Owner != "" {
+		t.Errorf("dismissed agent's node still owned: %q (a dismissed agent is not offered as resumer)", row2.Owner)
+	}
+
+	// A running child keeps its node.
+	planCall(t, h, "plan_add", `{"title":"c","done_when":"z"}`)
+	id3 := planIDs(h)["c"]
+	_ = h.planNow().store.Update(context.Background(), func(g *taskgraph.Graph) error {
+		g.Get(id3).Owner = planOwner(3)
+		return nil
+	})
+	h.agents[3] = &subAgent{num: 3, parent: h, state: agentRunning}
+
+	h.ReleaseOnView()
+	snap = h.Plan()
+	var row3 *PlanRow
+	for i := range snap.Rows {
+		if snap.Rows[i].ID == id3 {
+			row3 = &snap.Rows[i]
+			break
+		}
+	}
+	if row3 == nil {
+		t.Fatal("node c not in plan rows")
+	}
+	if row3.Owner != planOwner(3) {
+		t.Errorf("running agent's node was released: owner %q", row3.Owner)
+	}
+}
+
+// A crash between spawnAgentFor assigning a node (and saving .plan.json) and
+// the agent appearing in h.agents leaves the node owned by a number with no
+// agent. Viewing the plan releases it back to the main agent's ready list.
+func TestPlanRelease_CrashSafeAssign(t *testing.T) {
+	h := startParentOf(t, &scriptRunner{})
+	planCall(t, h, "plan_add", `{"title":"a","done_when":"x"}`)
+	id := planIDs(h)["a"]
+	// Simulate the crash: the sidecar has the assignment but h.agents has
+	// no entry for agent 7.
+	_ = h.planNow().store.Update(context.Background(), func(g *taskgraph.Graph) error {
+		g.Get(id).Owner = planOwner(7)
+		return nil
+	})
+	if _, exists := h.agents[7]; exists {
+		t.Fatal("agent 7 should not exist (crash scenario)")
+	}
+
+	h.ReleaseOnView()
+	snap := h.Plan()
+	var row *PlanRow
+	for i := range snap.Rows {
+		if snap.Rows[i].ID == id {
+			row = &snap.Rows[i]
+			break
+		}
+	}
+	if row == nil {
+		t.Fatal("node not in plan rows")
+	}
+	if row.Owner != "" {
+		t.Errorf("crashed agent's node still owned: %q", row.Owner)
+	}
+	if !row.Ready {
+		t.Errorf("released node should be ready; ready=%v", row.Ready)
+	}
+}
