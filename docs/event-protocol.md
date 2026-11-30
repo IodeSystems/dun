@@ -100,7 +100,11 @@ conversation, where it already was (`internal/tui/tui_scroll.go` drawOrder).
 `{"type":"editor_fs","id":"fs1","op":"read|write","path":"/abs","content":"…"}`:
 the engine asks an ACP bridge to read or write a file through the editor
 (docs/acp.md "read and write through the editor"). Other clients ignore
-it. The bridge answers with `{"type":"control","id":"editor","action":"fs {\"id\":\"fs1\",\"content\":\"…\",\"error\":\"…\"}"}`.
+it. Live delivery carries `content` (file text). dund's log ring, which
+serves replay, resubscribe and state, keeps a copy without it: `size`
+(bytes), `sha256` (hex) and `"redacted":true`. The bridge never runs a
+`redacted` request, so a replay does not re-read, re-write or re-send text.
+The bridge answers with `{"type":"control","id":"editor","action":"fs {\"id\":\"fs1\",\"content\":\"…\",\"error\":\"…\"}"}`.
 
 ## Direction: TUI → Engine (stdin, line-delimited JSON)
 
