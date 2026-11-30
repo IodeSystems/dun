@@ -706,6 +706,7 @@ type ServerState struct {
 	ViaProject string `json:"viaProject,omitempty"`
 	ViaSession string `json:"viaSession,omitempty"`
 	ViaFrom    string `json:"viaFrom,omitempty"`
+	Lean       bool   `json:"lean,omitempty"` // a lean session: servers are reached through mcpx, Via does not apply
 	// Instance is "shared", "session" or "agent" (a built-in's fixed one,
 	// "workspace" too); InstanceGlobal/InstanceProject/InstanceSession its
 	// switch at each scope, InstanceFrom the deciding scope ("" for a

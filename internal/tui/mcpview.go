@@ -239,7 +239,7 @@ func serverStates(list []any) ([]harness.ServerState, []string) {
 			Starting: starting, StartingSeconds: evNum(o["startingSeconds"]),
 			Via: str(o["via"]), Proto: str(o["proto"]), Global: str(o["global"]), Project: str(o["project"]), Session: str(o["session"]),
 			From: str(o["from"]), ViaGlobal: str(o["viaGlobal"]), ViaProject: str(o["viaProject"]),
-			ViaSession: str(o["viaSession"]), ViaFrom: str(o["viaFrom"]),
+			ViaSession: str(o["viaSession"]), ViaFrom: str(o["viaFrom"]), Lean: o["lean"] == true,
 			Instance: str(o["instance"]), InstanceGlobal: str(o["instanceGlobal"]), InstanceProject: str(o["instanceProject"]),
 			InstanceSession: str(o["instanceSession"]), InstanceFrom: str(o["instanceFrom"]),
 			Tools: int(evNum(o["tools"])), Slash: str(o["slash"]),

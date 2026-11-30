@@ -364,3 +364,17 @@ func TestMCPServersView_ReplyFlash(t *testing.T) {
 		t.Errorf("error flash %q", m.flashText)
 	}
 }
+
+// In a lean session the mode column reads scripted (mcpx); legacy is
+// unchanged.
+func TestMCPServersView_LeanCell(t *testing.T) {
+	st := harness.ServerState{ID: "vay", Proto: "https", ViaFrom: mcpserver.ScopeGlobal, Lean: true}
+	if got := mcptable.ViaCell(st); got != "scripted (mcpx)" {
+		t.Errorf("lean cell %q", got)
+	}
+	legacy := st
+	legacy.Lean, legacy.Via, legacy.ViaGlobal = false, mcpserver.ViaShell, mcpserver.ViaShell
+	if got := mcptable.ViaCell(legacy); got != "scripted (global)" {
+		t.Errorf("legacy cell %q", got)
+	}
+}
