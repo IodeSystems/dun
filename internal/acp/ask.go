@@ -7,6 +7,7 @@ import (
 
 	sdk "github.com/coder/acp-go-sdk"
 
+	"github.com/iodesystems/dun/internal/fileperm"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -98,15 +99,13 @@ func permissionRequest(session string, a *proto.Ask) sdk.RequestPermissionReques
 	return r
 }
 
-// optionKind reads an answer's words for ACP's kind (the editor's button
-// style): a no rejects, a yes scoped beyond the session allows always, and
-// anything else allows once.
+// optionKind is an answer's ACP kind (the editor's button style), as
+// fileperm reads its words.
 func optionKind(o string) sdk.PermissionOptionKind {
-	l := strings.ToLower(strings.TrimSpace(o))
-	switch {
-	case l == "no" || l == "n" || strings.HasPrefix(l, "no,") || strings.HasPrefix(l, "no "):
+	switch fileperm.OptionKind(o) {
+	case fileperm.KindRejectOnce:
 		return sdk.PermissionOptionKindRejectOnce
-	case strings.HasPrefix(l, "yes, for this project"), strings.HasPrefix(l, "yes, everywhere"):
+	case fileperm.KindAllowAlways:
 		return sdk.PermissionOptionKindAllowAlways
 	}
 	return sdk.PermissionOptionKindAllowOnce

@@ -13,6 +13,7 @@ import (
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
 
+	"github.com/iodesystems/dun/internal/fileperm"
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
@@ -252,7 +253,7 @@ func TestReplay_FileAccess(t *testing.T) {
 	}
 
 	var again []seenAsk
-	h2 := startReplay(t, r, ws, sf, answerAsk(&again, accessSession))
+	h2 := startReplay(t, r, ws, sf, answerAsk(&again, fileperm.AllowSession))
 	defer h2.Close()
 	if _, ran, err := h2.Replay(context.Background()); !ran || err != nil {
 		t.Fatalf("replay ran %v err %v", ran, err)

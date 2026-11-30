@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/iodesystems/dun/internal/fileperm"
 )
 
 // sessionDirsHarness is a session with a session file of a name no other
@@ -58,7 +60,7 @@ func otherSessionLog(t *testing.T) string {
 // The path a background job's notice cites (logLine) is read by file_read
 // as printed, with no question.
 func TestSessionDirs_LogLinePathReadable(t *testing.T) {
-	a := &accessAsker{ans: accessNo}
+	a := &accessAsker{ans: fileperm.Deny}
 	h, _ := sessionDirsHarness(t, a)
 	j := h.newJobStarted(HostExec{Dir: t.TempDir()}, "echo hello-log")
 	waitFor(t, 10*time.Second, func() bool { return strings.Contains(j.status(), "in ") })
@@ -98,7 +100,7 @@ func TestSessionDirs_TmpRootThroughLink(t *testing.T) {
 // question; a write there is not opened (it asks, and a no refuses);
 // another session's dun-* dir asks, and a no refuses.
 func TestSessionDirs_JobLogReadable(t *testing.T) {
-	a := &accessAsker{ans: accessNo}
+	a := &accessAsker{ans: fileperm.Deny}
 	h, _ := sessionDirsHarness(t, a)
 	log := h.saveBoth("job-18.log", []byte("built ok\n"))
 	if log == "" || !strings.HasPrefix(log, h.isoTmp()) {
@@ -135,12 +137,12 @@ func TestSessionDirs_TempDirClosed(t *testing.T) {
 	if err := os.WriteFile(plain, []byte("plain tmp\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a := &accessAsker{ans: accessNo}
+	a := &accessAsker{ans: fileperm.Deny}
 	h2, _ := sessionDirsHarness(t, a)
 	if out := fileCall(t, h2, "file_read", map[string]any{"path": plain}); strings.Contains(out, "plain tmp") || len(a.asks) != 1 {
 		t.Fatalf("plain temp file, no: %s (%d asks)", out, len(a.asks))
 	}
-	a.ans = accessSession
+	a.ans = fileperm.AllowSession
 	if out := fileCall(t, h2, "file_read", map[string]any{"path": plain}); !strings.Contains(out, "plain tmp") || len(a.asks) != 2 {
 		t.Errorf("plain temp file, yes: %s (%d asks)", out, len(a.asks))
 	}

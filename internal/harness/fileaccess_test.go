@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/iodesystems/dun/internal/fileperm"
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
@@ -66,7 +67,7 @@ func entryFor(h *Harness, p string) *AddedPath {
 // A yes at each scope opens the file there, for writing (the call writes)
 // and unindexed, and the edit that asked goes through in the same call.
 func TestFileAccess_YesAtEachScopeRetries(t *testing.T) {
-	for ans, scope := range map[string]string{accessSession: mcpserver.ScopeSession, accessProject: mcpserver.ScopeProject, accessGlobal: mcpserver.ScopeGlobal} {
+	for ans, scope := range map[string]string{fileperm.AllowSession: mcpserver.ScopeSession, fileperm.AllowProject: mcpserver.ScopeProject, fileperm.AllowEverywhere: mcpserver.ScopeGlobal} {
 		t.Run(scope, func(t *testing.T) {
 			a := &accessAsker{ans: ans}
 			h, _, outside := accessHarness(t, a)
@@ -77,7 +78,7 @@ func TestFileAccess_YesAtEachScopeRetries(t *testing.T) {
 			if len(a.asks) != 1 || !strings.Contains(a.asks[0], outside) || !strings.Contains(a.asks[0], "read and write") {
 				t.Fatalf("asks: %q", a.asks)
 			}
-			if want := []string{accessSession, accessProject, accessGlobal, accessNo}; !slices.Equal(a.opts[0], want) {
+			if want := []string{fileperm.AllowSession, fileperm.AllowProject, fileperm.AllowEverywhere, fileperm.Deny}; !slices.Equal(a.opts[0], want) {
 				t.Errorf("options %q, want %q", a.opts[0], want)
 			}
 			if b, _ := os.ReadFile(outside); !strings.Contains(string(b), "gamma") {
@@ -109,7 +110,7 @@ func TestFileAccess_NoWithReason(t *testing.T) {
 	if b, _ := os.ReadFile(outside); strings.Contains(string(b), "gamma") {
 		t.Error("edited on a no")
 	}
-	a.ans = accessNo
+	a.ans = fileperm.Deny
 	if out := editAlpha(t, h, outside); !strings.HasPrefix(out, "ERROR: the user did not open") || strings.Contains(out, "They said") {
 		t.Errorf("a bare no: %s", out)
 	}
@@ -118,7 +119,7 @@ func TestFileAccess_NoWithReason(t *testing.T) {
 // A path that climbs out with `..` is asked about by its real path, and a
 // read opens it read only.
 func TestFileAccess_RelativeEscapeAsks(t *testing.T) {
-	a := &accessAsker{ans: accessSession}
+	a := &accessAsker{ans: fileperm.AllowSession}
 	h, ws, outside := accessHarness(t, a)
 	rel, err := filepath.Rel(ws, outside)
 	if err != nil || !strings.HasPrefix(rel, "..") {
@@ -146,7 +147,7 @@ func TestFileAccess_RelativeEscapeAsks(t *testing.T) {
 // Open for reading only and the call writes: the person is asked, and a yes
 // sets the path's mode to write at that scope.
 func TestFileAccess_ReadOnlyGrantAsksForWrite(t *testing.T) {
-	a := &accessAsker{ans: accessSession}
+	a := &accessAsker{ans: fileperm.AllowSession}
 	h, _, outside := accessHarness(t, a)
 	dir := filepath.Dir(outside)
 	if _, err := h.AddPath(dir, mcpserver.ScopeGlobal, PathOptions{NoIndex: true}); err != nil {
@@ -166,7 +167,7 @@ func TestFileAccess_ReadOnlyGrantAsksForWrite(t *testing.T) {
 // In a round dun added the person is not asked: the refusal names the
 // command and says to block the ask with it, as ask_user's does.
 func TestFileAccess_AutomaticRoundRefusedWithBlockedAsk(t *testing.T) {
-	a := &accessAsker{ans: accessSession}
+	a := &accessAsker{ans: fileperm.AllowSession}
 	h, _, outside := accessHarness(t, a)
 	if !h.asksOn() {
 		t.Fatal("this session keeps no asks")
@@ -190,7 +191,7 @@ func TestFileAccess_AutomaticRoundRefusedWithBlockedAsk(t *testing.T) {
 // A sub-agent, and a session with no Ask (--non-interactive), refuse as
 // before, with the command.
 func TestFileAccess_NobodyToAskRefuses(t *testing.T) {
-	a := &accessAsker{ans: accessSession}
+	a := &accessAsker{ans: fileperm.AllowSession}
 	h, _, outside := accessHarness(t, a)
 	h.parent = &Harness{}
 	out := editAlpha(t, h, outside)
@@ -248,17 +249,17 @@ func TestFileTools_ReadOnlyRefusesAndMultiEdit(t *testing.T) {
 // a no with them as the reason.
 func TestFileAccess_AnswerWithANote(t *testing.T) {
 	for _, c := range []struct{ ans, scope, note string }{
-		{accessProject + " — only the README", mcpserver.ScopeProject, "only the README"},
+		{fileperm.AllowProject + " — only the README", mcpserver.ScopeProject, "only the README"},
 		{"Yes, for this session — careful", mcpserver.ScopeSession, "careful"},
 		{"yes", mcpserver.ScopeSession, ""}, {"y", mcpserver.ScopeSession, ""}, {"OK", mcpserver.ScopeSession, ""},
-		{accessNo + " — use docs/ instead", "", "use docs/ instead"},
+		{fileperm.Deny + " — use docs/ instead", "", "use docs/ instead"},
 		{"not that one", "", "not that one"},
 	} {
-		if scope, note := accessScope(c.ans); scope != c.scope || note != c.note {
+		if scope, note := fileperm.ParseAllow(c.ans); scope != c.scope || note != c.note {
 			t.Errorf("%q: %q %q, want %q %q", c.ans, scope, note, c.scope, c.note)
 		}
 	}
-	a := &accessAsker{ans: accessSession + " — keep the header"}
+	a := &accessAsker{ans: fileperm.AllowSession + " — keep the header"}
 	h, _, outside := accessHarness(t, a)
 	out := editAlpha(t, h, outside)
 	if strings.Contains(out, "ERROR") || !strings.Contains(out, "keep the header") {
@@ -272,7 +273,7 @@ func TestFileAccess_AnswerWithANote(t *testing.T) {
 // The scope the person picks decides, though a nearer one said otherwise:
 // a session's read under a project's yes, and a session's off.
 func TestFileAccess_ChosenScopeOutranksNearer(t *testing.T) {
-	a := &accessAsker{ans: accessProject}
+	a := &accessAsker{ans: fileperm.AllowProject}
 	h, _, outside := accessHarness(t, a)
 	if _, err := h.AddPath(outside, mcpserver.ScopeSession, PathOptions{}); err != nil {
 		t.Fatal(err)
@@ -322,7 +323,7 @@ func TestFileAccess_WriteIsPerFile(t *testing.T) {
 // A move of an outside file asks about its target too, and a yes to both
 // lets it run.
 func TestFileAccess_MoveAsksForItsTarget(t *testing.T) {
-	a := &accessAsker{ans: accessSession}
+	a := &accessAsker{ans: fileperm.AllowSession}
 	h, _, outside := accessHarnessFiles(t, a, &mcpserver.FilesConfig{Tools: []string{"read", "edit", "write", "move"}})
 	to := filepath.Join(filepath.Dir(outside), "renamed.txt")
 	out := fileCall(t, h, "file_move", map[string]any{"path": outside, "to": to})
