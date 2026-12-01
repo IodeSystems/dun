@@ -218,6 +218,20 @@ Code: `internal/harness/spend.go`, `ledger.go`. Source: agentkit reads what a ga
   spend" is the budget period's when a reset is stated, else all time
   (agentkit's `KeyBudget.Spend`).
 
+- **Where a price comes from.** dun has no price table: a cost is what the
+  gateway put on the response (`llm.Usage.Cost`; agentkit's Claude shim marks
+  one it computed from its own list as "USD estimate"). One in-tree consumer
+  per view, same figure: the session total and ledger (spend meter), `/usage`
+  Spend tab (this month by model in dollars from the ledger, and tokens by
+  model; nothing to add there), and a lean step run (`stepRun.Cost`, summed from the
+  child's rounds in its runner tee, `reasoning.go`). A model whose gateway
+  reports nothing has tokens and no cost: unknown, never $0. A step run
+  records its model, provider, tier and effort beside its cost (docs/lean.md,
+  plan-format.md), so a mixed-model run reads per model. The Harbor adapter
+  takes `spend.session_cost` from the last usage event when every call
+  reported one, else prices per model from `DUN_PRICES` and leaves the cost
+  unset for a model with no price (`examples/harbor/dun_agent.py`).
+
 ## Tracing a request
 
 Code: `internal/harness/trace.go`, `cmd/dun/tracecmd.go`. The question

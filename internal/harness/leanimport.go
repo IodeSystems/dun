@@ -149,6 +149,13 @@ type ResultStep struct {
 	// Tokens are its runs' and the parent's while it was the parent's.
 	Tokens StepTokens `json:"tokens"`
 	Rounds int        `json:"rounds"`
+	// Cost is its runs' reported costs summed (nil: no run has one; the
+	// runs' own cost fields say which). CostCurrency is theirs, "mixed"
+	// with a nil Cost when they differ; CostUnknown counts the runs with no
+	// reported cost.
+	Cost         *float64 `json:"cost,omitempty"`
+	CostCurrency string   `json:"cost_currency,omitempty"`
+	CostUnknown  int      `json:"cost_unknown_runs,omitempty"`
 	// SincePrev: when the main session closed the step, what it spent since
 	// the previous close (or the import); counts work done before the step
 	// was started. Tokens and Rounds stay the while-doing figures.
@@ -174,6 +181,56 @@ type ResultTotals struct {
 	Main    StepTokens `json:"main_tokens"`
 	Sub     StepTokens `json:"sub_tokens"`
 	Tokens  StepTokens `json:"tokens"`
+	// Cost sums the children's reported costs (Sub's tokens' price); nil
+	// when none reported one. CostUnknown counts the runs that reported
+	// none: their tokens are in Sub and not in Cost. ByModel splits the same
+	// by model, "provider/model" ("model" with no provider).
+	Cost         *float64          `json:"cost,omitempty"`
+	CostCurrency string            `json:"cost_currency,omitempty"`
+	CostUnknown  int               `json:"cost_unknown_runs,omitempty"`
+	ByModel      []ModelStepTotals `json:"by_model,omitempty"`
+}
+
+// ModelStepTotals is the children's work on one model.
+type ModelStepTotals struct {
+	Model       string     `json:"model"`
+	Runs        int        `json:"runs"`
+	Tokens      StepTokens `json:"tokens"`
+	Cost        *float64   `json:"cost,omitempty"`
+	CostUnknown int        `json:"cost_unknown_runs,omitempty"`
+}
+
+// costSum adds run costs in one currency; a second currency makes the sum
+// unknown ("mixed").
+type costSum struct {
+	amount  float64
+	cur     string
+	have    bool
+	mixed   bool
+	unknown int
+}
+
+func (c *costSum) add(r *stepRun) {
+	if r.Cost == nil {
+		c.unknown++
+		return
+	}
+	if c.have && c.cur != r.CostCurrency {
+		c.mixed = true
+	}
+	c.have, c.cur = true, r.CostCurrency
+	c.amount += *r.Cost
+}
+
+func (c *costSum) value() (*float64, string) {
+	switch {
+	case c.mixed:
+		return nil, "mixed"
+	case c.have:
+		v := c.amount
+		return &v, c.cur
+	}
+	return nil, ""
 }
 
 // LeanPlanResult is the result as it stands.
@@ -197,10 +254,12 @@ func (h *Harness) LeanPlanResult(reason string) PlanResult {
 		if sa := r.agentByID(l.num); sa != nil {
 			sa.track.mu.Lock()
 			u, rounds, reads, rereads := sa.track.usage, sa.track.rounds, sa.track.reads, sa.track.rereads
+			cost := sa.track.stepCost()
 			sa.track.mu.Unlock()
 			r.lean.mu.Lock()
 			if rounds >= l.run.Rounds {
 				l.run.Tokens, l.run.Rounds, l.run.Reads, l.run.Rereads = tokensOf(u), rounds, reads, rereads
+				l.run.setCost(cost)
 			}
 			r.lean.mu.Unlock()
 		}
@@ -213,6 +272,9 @@ func (h *Harness) LeanPlanResult(reason string) PlanResult {
 		out.ConductMax, out.Isolation = r.leanConductMax(), r.leanConductIso()
 	}
 	out.Totals.Main = tokensOf(r.lean.rootUsage)
+	var all costSum
+	byModel := map[string]*ModelStepTotals{}
+	var modelOrder []string
 	for _, n := range pl.Nodes {
 		rs := ResultStep{ID: n.ID, Title: n.Title, Status: string(n.Status), Effort: n.Effort, DoneWhen: n.DoneWhen,
 			Account: n.Account, Report: n.Result}
@@ -231,7 +293,31 @@ func (h *Harness) LeanPlanResult(reason string) PlanResult {
 					rs.By = "main"
 				}
 			}
+			var sc costSum
 			for _, run := range s.runs {
+				sc.add(run)
+				all.add(run)
+				key := run.Model
+				if run.Provider != "" {
+					key = run.Provider + "/" + run.Model
+				}
+				m := byModel[key]
+				if m == nil {
+					m = &ModelStepTotals{Model: key}
+					byModel[key] = m
+					modelOrder = append(modelOrder, key)
+				}
+				m.Runs++
+				m.Tokens = m.Tokens.add(run.Tokens)
+				if run.Cost == nil {
+					m.CostUnknown++
+				} else {
+					v := *run.Cost
+					if m.Cost != nil {
+						v += *m.Cost
+					}
+					m.Cost = &v
+				}
 				rs.By = "sub-agent"
 				rs.Tokens = rs.Tokens.add(run.Tokens)
 				rs.Rounds += run.Rounds
@@ -241,6 +327,8 @@ func (h *Harness) LeanPlanResult(reason string) PlanResult {
 				rs.Runs = append(rs.Runs, *run)
 				out.Totals.Sub = out.Totals.Sub.add(run.Tokens)
 			}
+			rs.Cost, rs.CostCurrency = sc.value()
+			rs.CostUnknown = sc.unknown
 			rs.Reopens, rs.ReopenReasons = len(s.reopens), append([]string(nil), s.reopens...)
 			if s.check != nil {
 				c := *s.check
@@ -263,6 +351,11 @@ func (h *Harness) LeanPlanResult(reason string) PlanResult {
 		out.Steps = append(out.Steps, rs)
 	}
 	out.Totals.Tokens = out.Totals.Main.add(out.Totals.Sub)
+	out.Totals.Cost, out.Totals.CostCurrency = all.value()
+	out.Totals.CostUnknown = all.unknown
+	for _, k := range modelOrder {
+		out.Totals.ByModel = append(out.Totals.ByModel, *byModel[k])
+	}
 	return out
 }
 

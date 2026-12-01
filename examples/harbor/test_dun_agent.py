@@ -95,6 +95,37 @@ class T(unittest.TestCase):
                  for p, c, g in ((10, 5, 1), (30, 15, 3))]
         self.assertEqual(da.usage_totals(lines), (30, 15, 3))
 
+    def test_dun_cost_only_when_whole(self):
+        sp = {"currency": "USD", "session_cost": 1.5, "calls": 4, "costed_calls": 4}
+        self.assertEqual(da.dun_cost(sp), 1.5)
+        self.assertIsNone(da.dun_cost({**sp, "costed_calls": 3}))  # partial: not the run's cost
+        self.assertIsNone(da.dun_cost({**sp, "mixed": True}))
+        self.assertIsNone(da.dun_cost({**sp, "currency": "credits"}))
+        self.assertIsNone(da.dun_cost({"calls": 4, "costed_calls": 0}))
+        self.assertEqual(da.dun_cost({**sp, "currency": "USD estimate"}), 1.5)
+        lines = [json.dumps({"type": "usage", "spend": {"session_cost": 1}}), json.dumps({"type": "usage"})]
+        self.assertIsNone(da.usage_spend(lines))  # the last usage event stands
+
+    def test_priced_per_model(self):
+        env = {"DUN_MODEL": "big", "DUN_PRICE_IN": "2", "DUN_PRICE_CACHED": "1", "DUN_PRICE_OUT": "8",
+               "DUN_PRICES": json.dumps({"small": {"in": 0.5, "cached": 0.1, "out": 1}})}
+        prices = da.model_prices(env)
+        cost, detail = da.priced_cost([("big", 1_000_000, 0, 0), ("small", 0, 0, 2_000_000)], prices)
+        self.assertAlmostEqual(cost, 2.0 + 2.0)
+        self.assertEqual([d["model"] for d in detail], ["big", "small"])
+        cost, detail = da.priced_cost([("big", 1, 0, 0), ("other", 1, 0, 0)], prices)
+        self.assertIsNone(cost)  # no price for a model: unknown, not another model's rate
+        self.assertIsNone(detail[1]["cost"])
+
+    def test_index_carries_model_and_cost(self):
+        logs = self.root / "logs"
+        logs.mkdir()
+        (logs / "plan.result.json").write_text(json.dumps({"steps": [{"id": "1", "runs": [
+            {"child": 1, "model": "small", "provider": "gw", "tier": "fast", "effort": "low", "cost": 0.25,
+             "cost_currency": "USD", "tokens": {"in": 5, "cached": 1, "out": 2}}]}]}))
+        r = da.children_index(logs)[0]
+        self.assertEqual((r["model"], r["provider"], r["tier"], r["effort"], r["cost"]), ("small", "gw", "fast", "low", 0.25))
+
 
 if __name__ == "__main__":
     unittest.main()

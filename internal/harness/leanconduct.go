@@ -123,11 +123,31 @@ func tokensOf(u agent.TokenUsage) StepTokens {
 	return StepTokens{In: u.Processed, Cached: u.Cached, Out: u.Generated}
 }
 
+// StepCost is what a run's responses cost, as the gateway reported them
+// (llm.Usage.Cost, the same figure the spend meter sums). Amount is nil
+// when no response of the run reported a cost: unknown, never $0. Rounds is
+// how many responses did, against the run's own rounds (fewer: partial).
+// Currency is the reported one ("USD", "USD estimate"); "mixed" with a nil
+// Amount when a run saw two currencies.
+type StepCost struct {
+	Amount   *float64
+	Currency string
+	Rounds   int
+}
+
+// StepWho is what a child ran on: its model, provider, the tier that picked
+// the model ("" none did) and the effort its requests send.
+type StepWho struct {
+	Model, Provider, Tier, Effort string
+}
+
 // PlanStepNote is a step's sub-agent work moving (proto.PlanStep).
 type PlanStepNote struct {
 	Kind, Step               string
 	Child, Attempt           int
 	Context, Isolation       string
+	Who                      StepWho
+	Cost                     StepCost
 	Conduct                  bool
 	Tokens                   StepTokens
 	Rounds, Reads, Rereads   int
@@ -150,6 +170,17 @@ type stepRun struct {
 	Rounds    int        `json:"rounds"`
 	Reads     int        `json:"reads"`
 	Rereads   int        `json:"rereads"`
+	// What it ran on, set at dispatch (a resumed child: at its end).
+	Model    string `json:"model,omitempty"`
+	Provider string `json:"provider,omitempty"`
+	Tier     string `json:"tier,omitempty"`
+	Effort   string `json:"effort,omitempty"`
+	// Cost is the sum of the costs its responses reported, in CostCurrency;
+	// absent: none reported (unknown, not free). CostRounds is how many
+	// responses reported one, against Rounds.
+	Cost         *float64 `json:"cost,omitempty"`
+	CostCurrency string   `json:"cost_currency,omitempty"`
+	CostRounds   int      `json:"cost_rounds,omitempty"`
 	// Report is the saved report's path; Summary its first line.
 	Report       string   `json:"report,omitempty"`
 	Summary      string   `json:"summary,omitempty"`
@@ -205,12 +236,16 @@ type stepDispatch struct {
 // leanTrack is a lean child's reads and writes, for its run's measures and
 // its report's files.
 type leanTrack struct {
-	mu      sync.Mutex
-	usage   agent.TokenUsage
-	rounds  int
-	reads   int
-	rereads int
-	seen    map[string]bool
+	mu     sync.Mutex
+	usage  agent.TokenUsage
+	rounds int
+	// cost sums the reported response costs by currency; costRounds counts
+	// the responses that reported one.
+	cost       map[string]float64
+	costRounds int
+	reads      int
+	rereads    int
+	seen       map[string]bool
 	// told are the files its brief listed with their hash (step+notes+files):
 	// reading one still at that hash is a reread.
 	told    map[string]string
@@ -222,6 +257,64 @@ func (t *leanTrack) noteUsage(u agent.TokenUsage) {
 	t.usage = u
 	t.rounds++
 	t.mu.Unlock()
+}
+
+// noteCost adds one response's reported cost; one with none is left out
+// (not reported is never $0).
+func (t *leanTrack) noteCost(u llm.Usage) {
+	if !u.Cost.Reported {
+		return
+	}
+	t.mu.Lock()
+	if t.cost == nil {
+		t.cost = map[string]float64{}
+	}
+	t.cost[u.Cost.Currency] += u.Cost.Amount
+	t.costRounds++
+	t.mu.Unlock()
+}
+
+// stepCost is the run's cost so far. Callers hold t.mu.
+func (t *leanTrack) stepCost() StepCost {
+	c := StepCost{Rounds: t.costRounds}
+	switch len(t.cost) {
+	case 0:
+	case 1:
+		for cur, v := range t.cost {
+			v := v
+			c.Amount, c.Currency = &v, cur
+		}
+	default:
+		c.Currency = "mixed"
+	}
+	return c
+}
+
+// setCost keeps c on the run.
+func (r *stepRun) setCost(c StepCost) {
+	r.Cost, r.CostCurrency, r.CostRounds = c.Amount, c.Currency, c.Rounds
+}
+
+// who is what the child runs on; an empty model or provider is the
+// session's, named from its endpoint.
+func (s *subAgent) who() StepWho {
+	w := StepWho{Model: s.model, Provider: s.provider, Tier: s.tier, Effort: s.effective}
+	if w.Effort == "" {
+		w.Effort = s.effort
+	}
+	if p := s.parent; p != nil {
+		if w.Model == "" {
+			w.Model = p.cfg.Endpoint.Model
+		}
+		if w.Provider == "" {
+			w.Provider = p.cfg.Provider
+		}
+	}
+	return w
+}
+
+func (r *stepRun) setWho(w StepWho) {
+	r.Model, r.Provider, r.Tier, r.Effort = w.Model, w.Provider, w.Tier, w.Effort
 }
 
 func (t *leanTrack) noteRead(abs string) {
@@ -614,13 +707,16 @@ func (h *Harness) leanAgentStart(id string, d stepDispatch) (string, error) {
 		h.lean.steps = map[string]int{}
 	}
 	h.lean.steps[id] = sa.num
-	st.runs = append(st.runs, &stepRun{Child: sa.num, Attempt: d.attempt, Context: mode2, Isolation: d.iso, Started: time.Now().UTC()})
+	who := sa.who()
+	nr := &stepRun{Child: sa.num, Attempt: d.attempt, Context: mode2, Isolation: d.iso, Started: time.Now().UTC()}
+	nr.setWho(who)
+	st.runs = append(st.runs, nr)
 	h.lean.mu.Unlock()
 	kind := stepDispatched
 	if d.reason != "" {
 		kind = stepReopened
 	}
-	h.leanStepNote(PlanStepNote{Kind: kind, Step: id, Child: sa.num, Attempt: d.attempt, Context: mode2, Isolation: d.iso, Reason: d.reason})
+	h.leanStepNote(PlanStepNote{Kind: kind, Step: id, Child: sa.num, Attempt: d.attempt, Context: mode2, Isolation: d.iso, Who: who, Reason: d.reason})
 	eff := ""
 	if sa.effective != "" {
 		eff = " at effort " + sa.effective
@@ -792,6 +888,7 @@ func (s *subAgent) leanChildDone(step string) {
 		add(w)
 	}
 	u, rounds, reads, rereads := s.track.usage, s.track.rounds, s.track.reads, s.track.rereads
+	cost := s.track.stepCost()
 	s.track.mu.Unlock()
 	for _, f := range sr.FilesChanged {
 		add(f)
@@ -813,6 +910,10 @@ func (s *subAgent) leanChildDone(step string) {
 		st.runs = append(st.runs, run)
 	}
 	run.Tokens, run.Rounds, run.Reads, run.Rereads = tokensOf(u), rounds, reads, rereads
+	run.setCost(cost)
+	if run.Model == "" {
+		run.setWho(s.who())
+	}
 	run.FilesChanged, run.Deviations = changed, append(sr.Deviations, st.crossed...)
 	st.crossed = nil
 	run.Ended = time.Now().UTC()
@@ -825,6 +926,7 @@ func (s *subAgent) leanChildDone(step string) {
 	r.lean.mu.Unlock()
 	r.leanStepNote(PlanStepNote{Kind: stepDone, Step: step, Child: s.num, Attempt: snap.Attempt, Context: snap.Context,
 		Isolation: snap.Isolation, Tokens: snap.Tokens, Rounds: rounds, Reads: reads, Rereads: rereads,
+		Who: StepWho{Model: snap.Model, Provider: snap.Provider, Tier: snap.Tier, Effort: snap.Effort}, Cost: cost,
 		FilesChanged: changed, Deviations: snap.Deviations})
 	if !r.leanConductOn() {
 		s.parent.notifyChildEnded(s.num, body+leanReportTail(step))

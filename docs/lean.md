@@ -545,8 +545,10 @@ child prompt, the user's and the workspace's rules off unless the step says
 `rules: workspace`, and the step's effort. One child per step;
 `tell N`/`stop N` address it by step, and the step shows `owner: child K`
 while it works (cleared by stop, close or drop). `dunctl agent ls` (parent
-only): `step 1 · child 1 · running · effort low · 42s · <its report's first
-line>`; the state is running, waiting-on-ask (idle after a `dunctl ask` in its
+only): `step 1 · child 1 · running · effort low · fast: m (gw) · $0.0123 ·
+42s · <its report's first line>` (the cost is `~$` for an estimate the gateway
+computed, `partial` when only some rounds reported one, `cost unknown` when
+none did); the state is running, waiting-on-ask (idle after a `dunctl ask` in its
 current run), done (idle) or stopped.
 
 **Report back** (Carl, 2026-11-27): the brief ends with `Report back: <the
@@ -683,8 +685,9 @@ result file and the events; `internal/harness/leanimport.go`,
 `leanconduct.go`.) A plan written outside the session is imported (`dun
 --plan`, `dunctl plan import`, the control command `plan-import`), and its
 result is written as JSON when the session ends. Every step a child works
-is recorded: tokens, rounds, reads, rereads, report, files changed,
-deviations; a `plan_step` event says each dispatch, run end, join, reopen
+is recorded: model, provider, tier, effort, tokens, the cost the gateway
+reported (unknown when it reported none, never priced by dun), rounds, reads,
+rereads, report, files changed, deviations; a `plan_step` event says each dispatch, run end, join, reopen
 and block. The child's brief follows `DUN_SUB_CONTEXT` and asks for a
 closing JSON block (`files_changed`, `deviations`).
 

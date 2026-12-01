@@ -36,6 +36,9 @@ type reasoningTee struct {
 	offRefused func()
 	// trace names each round's request (trace.go); nil sends none.
 	trace *tracer
+	// usage, when set, gets each round's usage once its stream ended: a
+	// child's own track of what its rounds cost (leanconduct.go).
+	usage func(llm.Usage)
 }
 
 // teeTurn is the turn's runner: teed for live reasoning (when on is set) and
@@ -45,7 +48,12 @@ func (h *Harness) teeTurn(r agent.LLMRunner, on func(string)) agent.LLMRunner {
 		return r
 	}
 	h.req = h.newReqMeter()
-	return &reasoningTee{LLMRunner: r, on: on, round: &h.round, req: h.req, offRefused: h.noteOffRefused, trace: h.trace}
+	return &reasoningTee{LLMRunner: r, on: on, round: &h.round, req: h.req, offRefused: h.noteOffRefused, trace: h.trace,
+		usage: func(u llm.Usage) {
+			if h.self != nil {
+				h.self.track.noteCost(u)
+			}
+		}}
 }
 
 // untee is the runner under a tee, for a call that is not the turn's.
@@ -91,10 +99,21 @@ func (t *reasoningTee) ChatStream(ctx context.Context, msgs []llm.Message, tools
 		defer close(out)
 		defer t.req.end()
 		defer call.close()
+		var lastU *llm.Usage
+		if t.usage != nil {
+			defer func() {
+				if lastU != nil {
+					t.usage(*lastU)
+				}
+			}()
+		}
 		sawDone := false
 		var held []llm.StreamChunk
 		for c := range in {
 			call.see(c)
+			if c.Usage != nil {
+				lastU = c.Usage // a stream may send two: the last is what the client bills
+			}
 			if t.round != nil {
 				t.round.add(c)
 			}
