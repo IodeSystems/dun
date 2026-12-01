@@ -2711,10 +2711,11 @@ model switch or a crash dropped it with no trace.
 ## Lean per-server MCP mode (Carl 2026-11-30; aw4 i_1m8qd8bnp4rj3a7acxwx5v)
 
 - **Carl**: "Let's go B" — in lean, a per-server mode: scripted (mcpx only)
-  or direct (tools also in the model's list); the switches own connections,
-  the mode never reconnects. Issue title: "Lean per-server MCP mode
-  (scripted=mcpx / direct=+tool list); switches own connections, mode never
-  reconnects". User guide: `docs/lean.md`; lifecycle:
+  or direct (tools also in the model's list). His lifecycle model: "turning
+  on global should be one connection, regardless of mode, instance selection
+  only allows selecting enabled instance), and then project and session
+  would turn on/off their own connections". Why: "a lot of churn as a user
+  cycles through modes". User guide: `docs/lean.md`; lifecycle:
   `docs/mcp-and-tools.md` "Lean: switches own connections".
 - **D1 (superseded)**: mode in a field of its own, apart from `via`
   (`lean_mode`, built then removed). Now `via` is the lean mode (shell or
@@ -2729,8 +2730,10 @@ model switch or a crash dropped it with no trace.
   being scripted.
 - **Effects**: a mode change is 0 stops, 0 starts; an instance change is a
   stop and a start; the model gets one "Your tools changed" notice.
-- **Not recorded here**: D2 and D5 (their text is not in the repo or the
-  issue's summary).
+- **D2**: a mode change reaches the model at the next turn boundary with
+  one "Your tools changed" notice; the control states the cost (the tool
+  list changes, the prompt cache resets).
+- **D5**: editor (ACP) servers default to scripted, like every server.
 
 ## mcpx (Carl 2026-11-27)
 
