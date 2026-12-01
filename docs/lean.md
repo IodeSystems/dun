@@ -304,6 +304,7 @@ dunctl plan start N | close N --account "…" | block N --reason "…" | drop N 
 dunctl plan needs N --set 1,3|none      (replace step N's needs)
 dunctl plan import [<file>] [--replace] | result [--path <file>] | reopen N --reason "…"
 dunctl plan go [--dry]                  (every step that can go, to a sub-agent; --dry: the list only)
+dunctl plan set-agent-max [n]           (agents.max for this session, as /limits agents; no n: show it)
 dunctl agent run --step N [--tier low|medium|high] [--model <id>] [--effort 1.0-3.9|low|medium|high|…] | tell N "<msg>" | stop N | ls
 dunctl bash ls | kill N [--signal TERM] | monitor N [--every 60s] [--every-bytes N] [--mute on|off]
 dunctl skill ls | show <name>   (the skills the session can use: ~/.claude/skills, ~/.dun/skills, MCP, project; /skill off hides one)
@@ -674,15 +675,21 @@ its needs done, or the `[>]` step auto-advance gave the parent (`owner:
 parent`) that the parent has not worked yet (dun chose it, not the model,
 and at most one root round has passed since: the one that reads the notice,
 which may be the one that calls go). A step the model started, or one dun
-gave it longer ago, stays the parent's. In a shared tree, as under conduct,
-a step whose `files:` overlap a busy step's or an earlier pick's waits (a
-step with no `files:` runs alone). It starts at most the free agents.max
-slots (it never queues) through the agent run path, then the plan settles
+gave it longer ago, stays the parent's. Overlapping `files:` do not hold a
+step back (Carl, 2026-12-01): go starts it and prints `Note: steps 3 and 5
+both touch internal/x.go` per collision with a busy step or an earlier pick
+(a step with no `files:` is no information, not a collision). The conductor
+keeps its own rule (a step whose files overlap a busy step's waits); it does
+not share this code. If no open step has `needs:` or `files:`, the plan says
+nothing on what may run together: go keeps one child running, starts one,
+and prints `started 1 sub-agent: the plan has no needs:/files: to order or
+separate steps; raise with `dunctl plan set-agent-max <n>``. It starts at
+most the free agents.max slots (it never queues) through the agent run path, then the plan settles
 once (the parent's step handed off: the next ready step is its). Each line:
 `step 4 · <title> · 2.5 → medium: <model>, effort high` (the step's effort,
 the tier, its model and the level it asks for: the tier table below, with no
 call choices), then the agent run answer; the steps left are
-listed with why (`agents.max 2 reached`, `files overlap step 4`). `--dry`
+listed with why (`agents.max 2 reached`). `--dry`
 prints the same list and starts nothing. Under conduct, go says conduct is
 on and does nothing.
 

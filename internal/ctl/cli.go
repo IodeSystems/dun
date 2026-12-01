@@ -238,9 +238,13 @@ var Verbs = []Verb{
 		Params: Schema{{Name: "id", Type: "string", Desc: "the step (default: the whole plan)", Pos: true, Show: "N"}}},
 	{Group: "plan", Name: "go", Method: "plan.go", Help: "Start a sub-agent on every step that can go now: ready (todo, needs done) or the [>] step dun just gave you, with an effort, and no sub-agent on it. " +
 		"Prints each step with the tier, model and effort its sub-agent gets, as agent run --step N would start it; at most agents.max at once, the rest listed as left. " +
+		"Steps whose files: overlap still start, with a note per collision. A plan with no needs: or files: starts one sub-agent (it has nothing to order or separate steps by); raise the limit with plan set-agent-max. " +
 		"Nothing else starts sub-agents: writing effort: or owner: in the plan starts nothing (owner: is dun's).",
 		Params:  Schema{{Name: "dry", Type: "boolean", Desc: "print the list only; start nothing", Show: ""}},
 		Example: "dunctl plan go --dry"},
+	{Group: "plan", Name: "set-agent-max", Method: "plan.set-agent-max", Help: "Set how many sub-agents run at once (agents.max) for this session; with no number, show the limit and where it comes from. The same limit as /limits agents.",
+		Params:  Schema{{Name: "n", Type: "string", Desc: "the limit, at least 1 (default: show it)", Pos: true, Show: "<n>"}},
+		Example: "dunctl plan set-agent-max 4"},
 	{Group: "agent", Name: "run", Method: "agent.run", Help: "Start a sub-agent on step N: its brief is the step's section (title, done when, body). It works with bash, read and write, at the step's effort. Its report arrives as a notice; you check it and close the step.",
 		Params: Schema{{Name: "step", Type: "string", Desc: "the step it works", Required: true, Show: "N"},
 			{Name: "tier", Type: "string", Desc: "the model tier (default: the step's effort picks it; the old names fast, work, think are read)", Show: "low|medium|high"},

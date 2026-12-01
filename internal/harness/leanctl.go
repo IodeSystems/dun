@@ -280,6 +280,7 @@ type planParams struct {
 	CheckTimeout string `json:"check_timeout"`
 	// ctx is the request's: it ends when the client goes (not from JSON).
 	ctx context.Context
+	N   string `json:"n"`
 }
 
 // parentOnly refuses a child's token on a parent's operation.
@@ -457,6 +458,9 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 	}))
 	srv.Handle("plan.go", plan(func(h *Harness, p planParams) (string, error) {
 		return h.leanGo(p.Dry) // leango.go
+	}))
+	srv.Handle("plan.set-agent-max", plan(func(h *Harness, p planParams) (string, error) {
+		return h.leanSetAgentMax(p.N) // leango.go
 	}))
 	srv.Handle("agent.tell", plan(func(h *Harness, p planParams) (string, error) {
 		sa, err := h.leanAgentOn(p.Step)

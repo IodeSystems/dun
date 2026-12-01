@@ -2881,6 +2881,17 @@ history.
   leaves it to the parent. go never queues: it starts what has a slot now
   and says what is left, as the conductor does.
 
+## plan go: DAG order, files: overlap is a note (USER 2026-12-01)
+
+- **What**: `plan go` starts every eligible step (needs done) up to
+  agents.max; overlapping `files:` print a note and do not block. A plan
+  with no `needs:`/`files:` starts one child and says to raise the limit.
+  `dunctl plan set-agent-max [n]` sets/shows the session's agents.max (the
+  `/limits agents` override). Conduct is unchanged (own rule, own code).
+- **Why**: model-written plans rarely carry `files:`, so the shared-tree
+  rule ran one child per go. Without ordering information, one child is the
+  safe default; the user raises it knowingly.
+
 ## Tiers low, medium, high; the effort scale (USER 2026-12-01)
 
 - **What**: the tiers fast, work and think are named low, medium and high.
