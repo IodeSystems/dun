@@ -65,6 +65,27 @@ appends one line per JSON-RPC message, in and out, to `~/.dun/logs/acp-trace.log
 `action=queued|started|cancelled-running|nothing`. Use it to see whether an
 editor sends `session/cancel` before a new `session/prompt`. Code: `trace.go`.
 
+The bridge numbers each prompt of a session (`id=N`, the bridge's own, not the
+JSON-RPC id) and logs its life:
+
+- `prompt id=N queued_behind=k`: sent; k prompts of the session still wait.
+- `prompt resolved id=N stop=end_turn|cancelled|- err="…"|- age=…`: every
+  answer, whatever ended it (the turn's done, an error, a cancel, a gap). `-`:
+  none. `prompt dropped id=N`: the send to dund failed.
+- `STUCK id=N echoed= inTurn= gap= slash= age= untilHeld= suspended= ask=
+  cancel=`: once per prompt, when it is older than 60s and dun's last
+  `turn_state` was idle. The fields are the bridge's state that keeps it
+  unanswered: `echoed` (dun named the message), `inTurn` (its turn's end
+  answers it), `gap` (held by a snapshot gap), `slash` (a command),
+  `untilHeld` (a stop condition's run holds it), `suspended` (the engine
+  stopped with a question open), `ask` (a question waits for the next prompt),
+  `cancel` (a session/cancel waits). The watchdog looks every 10s. Code:
+  `watch.go`.
+
+Independent of the trace, the bridge tells dund how many prompts wait
+(`client_state`, docs/sessions-and-dund.md, "Client state"); `/sessions` and
+`dun sessions` show it, and `SPINNING` where dun is not busy.
+
 ## Icon
 
 Files in `release/acp/`:
