@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/iodesystems/dun/internal/heartbeat"
 )
 
 // spawnAgent starts a child with a free prompt and no plan node: the engine
@@ -116,47 +114,6 @@ func TestSubAgent_HeartbeatRemindsAboutAnIdleChild(t *testing.T) {
 	}
 }
 
-// Debounced by anything the child says — including a status, which never
-// notifies but is still proof of life. A child narrating its progress is
-// exactly the one that should never be asked whether it is alive.
-func TestSubAgent_HeartbeatIsDebouncedByStatus(t *testing.T) {
-	h, sa := testAgent(t, 6, "long job")
-	// A window 20x the status cadence: with fastHeartbeat's 10 ms against a
-	// 5 ms sleep, one sleep stretched by a loaded machine fired a reminder
-	// (aw4 i_1m5zvaep308gaan8x30pkw).
-	sa.hb = &heartbeat.Beat{Sched: []time.Duration{100 * time.Millisecond}, Every: 100 * time.Millisecond}
-	sa.mu.Lock()
-	sa.startRunLocked()
-	sa.mu.Unlock()
-
-	// Spoken before the loop starts, so its first window opens now, not
-	// when the agent was built.
-	sa.setStatus("starting")
-	go sa.heartbeat()
-	defer sa.settle(agentDismissed)
-
-	deadline := time.Now().Add(300 * time.Millisecond)
-	for time.Now().Before(deadline) {
-		sa.setStatus("still reading")
-		time.Sleep(5 * time.Millisecond)
-	}
-	for _, n := range h.notes() {
-		if strings.Contains(n, "still running") {
-			t.Fatalf("a child reporting status must not also be reminded about: %q", n)
-		}
-	}
-
-	// Go quiet and it comes back.
-	waitFor(t, 3*time.Second, func() bool {
-		for _, n := range h.notes() {
-			if strings.Contains(n, "#6") {
-				return true
-			}
-		}
-		return false
-	})
-}
-
 // A dismissed child stops being reminded about — otherwise every agent a
 // session ever spawned would keep talking for the life of the session.
 func TestSubAgent_HeartbeatStopsWhenDismissed(t *testing.T) {
@@ -204,25 +161,6 @@ func TestOneLine_FlattensAndClips(t *testing.T) {
 	}
 	if got := oneLine(strings.Repeat("x", 50), 10); len([]rune(got)) != 11 || !strings.HasSuffix(got, "…") {
 		t.Errorf("long text must be clipped and marked, got %q", got)
-	}
-}
-
-// Role decides the tool set, and that IS the depth-1 enforcement.
-func TestRoleSystem_TellsEachSideWhatItMayDo(t *testing.T) {
-	child := roleSystem(true)
-	if !strings.Contains(child, "tell_parent") || !strings.Contains(child, "cannot spawn agents") {
-		t.Errorf("a child must be told how to report and that it cannot delegate: %q", child)
-	}
-	if strings.Contains(child, "ask_user") {
-		t.Error("a child must not be told about a tool it does not have")
-	}
-	// A root's side is said once, in the agent tool's description.
-	if root := roleSystem(false); root != "" {
-		t.Errorf("a root's role is the agent tool's description, not the prompt: %q", root)
-	}
-	desc := agentToolDef("", "", "", nil, nil, "").Function.Description
-	if !strings.Contains(desc, "dismiss:true ends it") || !strings.Contains(desc, "nothing cleans it up") {
-		t.Errorf("agent must say how to clean up a child: %q", desc)
 	}
 }
 

@@ -46,25 +46,6 @@ func turnLimitWarnRoundAt(limit, pct int) int {
 	return n
 }
 
-// systemTurnLimit is the system prompt's line for it, at the default share.
-func systemTurnLimit(limit int) string { return systemTurnLimitAt(limit, turnLimitWarnPct, true) }
-
-// systemTurnLimitAt is the line with the warning at pct percent, or with no
-// warning when warn is false (the turn-limit-warn nudge off).
-func systemTurnLimitAt(limit, pct int, warn bool) string {
-	if !warn {
-		return fmt.Sprintf("\n\nA turn may make at most %d rounds of tool calls; at %d the turn is cut off.", limit, limit)
-	}
-	return fmt.Sprintf("\n\nA turn may make at most %d rounds of tool calls; at %d you are warned, and at %d the turn is cut off.",
-		limit, turnLimitWarnRoundAt(limit, pct), limit)
-}
-
-// systemTurnLimit is h's line, the turn-limit-warn nudge in force.
-func (h *Harness) systemTurnLimit() string {
-	st := h.nudgeAt(nudgeTurnLimit)
-	return systemTurnLimitAt(h.turnLimit(), st.Knob("warn_pct"), st.On)
-}
-
 // turnRounds counts this turn's rounds; prepareTurn resets it.
 type turnRounds struct {
 	n      atomic.Int64

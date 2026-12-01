@@ -18,7 +18,6 @@ flat object per nudge: `on` and the knob values. Example:
 ```json
 {
   "nudges": {
-    "plan-rounds":  {"on": false},
     "recap-large":  {"chars": 30000},
     "loop-guard":   {"repeats": 4, "ask_after": 3},
     "settle":       {"delay_ms": 300000},
@@ -48,10 +47,8 @@ The highest source that says something wins:
   > file > default
 
 A positive value from a flag or env var turns a zero-off nudge on over the
-file's `"on": false`; 0 from either turns it off. Flags: `--plan-nudge-rounds`,
-`--plan-nudge-fails`, `--plan-stall-rounds`, `--settle-delay`. Env vars:
-`DUN_PLAN_NUDGE_ROUNDS`, `DUN_PLAN_NUDGE_FAILS`, `DUN_PLAN_STALL_ROUNDS`,
-`DUN_SETTLE_DELAY` (a duration), `DUN_LOOP_REPEATS`, `DUN_MEMORY_TRIGGERS`
+file's `"on": false`; 0 from either turns it off. Flags: `--settle-delay`.
+Env vars: `DUN_SETTLE_DELAY` (a duration), `DUN_LOOP_REPEATS`, `DUN_MEMORY_TRIGGERS`
 (`1` on, any other value off). `dun nudges` sees the file and the env, not
 a session's flags.
 
@@ -87,11 +84,11 @@ take effect in a new session; they work for every entry, not only limits.
 ## Lean preset
 
 Lean mode (docs/lean.md) is a preset over the registry, `leanNudges` in
-nudges.go: `asks-line`, `plan-rounds`, `plan-fails`, `plan-stall` off (they
-name tools lean does not have), `plan-advance` on (lean's plan auto-advance,
-docs/lean.md "Auto-advance"; `DUN_PLAN_ADVANCE=0` still turns it off).
-Nothing else differs from the default.
-lean.go's leanConfig keeps the tool-set switch (`NoAsks`).
+nudges.go: `plan-advance` on (lean's plan auto-advance, docs/lean.md
+"Auto-advance"; `DUN_PLAN_ADVANCE=0` still turns it off). Nothing else
+differs from the default. The plan nudges (`plan-rounds`, `plan-fails`,
+`plan-stall`) and `asks-line` went with the legacy profile: a config entry
+for them is reported as not a nudge dun has.
 
 In lean the recap cues (`recap-repeat`, `recap-large`, `recap-window`,
 `whole-read`) name `dunctl recap` in place of the recap tool
@@ -112,11 +109,7 @@ On: the default. Fixed: a notice, always on, no knobs. Limit: always in force, s
 
 | name | on | what the model is told | when | knobs (default, env) | where |
 |------|----|------------------------|------|----------------------|-------|
-| `plan-rounds` | on | [plan] this task has run N rounds with no plan; forces a plan call | a turn reaches rounds, the plan has no open node (main agent, once a turn) | `rounds` 25 rounds (`DUN_PLAN_NUDGE_ROUNDS`) | plannudge.go |
-| `plan-fails` | on | [plan] N failed runs in a row and no plan; forces a plan call | the last fails tool results failed, the plan has no open node (main agent, once a turn) | `fails` 4 results (`DUN_PLAN_NUDGE_FAILS`) | plannudge.go |
-| `plan-stall` | on | [plan] no plan node has moved in N rounds; forces a plan call | open plan nodes and none moved for rounds (main agent) | `rounds` 30 rounds (`DUN_PLAN_STALL_ROUNDS`), `max` 3 nudges | plannudge.go |
 | `plan-line` | on | [plan] the open plan nodes | a turn starts, or the main agent's plan changes (main agent) | - | plan.go |
-| `asks-line` | on | [asks] the open asks, or that none are open | a turn starts (main agent) | - | asktool.go |
 | `recap-repeat` | on | Context note: you have called a tool N times in a row; recap it | calls identical-tool calls in a row whose results cost cost_chars | `calls` 3 calls, `cost_chars` 4000 chars | recap.go |
 | `recap-large` | on | Context note: a large result earlier in this turn is still in context; recap it | a tool call after a result of chars in the same turn | `chars` 20000 chars | recap.go |
 | `recap-window` | on | Context note: the context is ~N tokens and its largest item is a large result; recap it | the window reaches tokens, then each growth more, with an item of min_item_chars this turn | `tokens` 20000 tokens, `growth` 15000 tokens, `min_item_chars` 4000 chars | recap.go |

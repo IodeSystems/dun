@@ -70,10 +70,10 @@ func TestExec_SlowCommandBecomesAJob(t *testing.T) {
 	if el := time.Since(start); el > 1500*time.Millisecond {
 		t.Fatalf("the call must return at the grace, not at the command: %s", el)
 	}
-	if !strings.Contains(out.Text, "still running") || !strings.Contains(out.Text, "not killed") {
+	if !strings.Contains(out.Text, "still running") || !strings.Contains(out.Text, "not failed") {
 		t.Fatalf("the notice must say the command is alive: %q", out.Text)
 	}
-	if !strings.Contains(out.Text, "background job #1") || !strings.Contains(out.Text, "job-1.log (file_read)") {
+	if !strings.Contains(out.Text, "background job 1,") || !strings.Contains(out.Text, "1.out (tail it)") {
 		t.Fatalf("the notice must name the job and where to look: %q", out.Text)
 	}
 
@@ -208,7 +208,7 @@ func TestExec_TimeoutIsCapped(t *testing.T) {
 	if el := time.Since(start); el > 5*time.Second {
 		t.Fatalf("the wait must stop at the cap: %s", el)
 	}
-	if !strings.Contains(out.Text, "background job #1") || !strings.Contains(out.Text, "timeout of 900s was capped at 1s") {
+	if !strings.Contains(out.Text, "background job 1,") || !strings.Contains(out.Text, "timeout of 900s was capped at 1s") {
 		t.Fatalf("want the handoff and the cap: %q", out.Text)
 	}
 	if _, err := h.KillJob(1, "test"); err != nil {

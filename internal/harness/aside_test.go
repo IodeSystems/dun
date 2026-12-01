@@ -11,8 +11,6 @@ import (
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
-	"github.com/iodesystems/agentkit/mcpmgr"
-	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
 // The load-bearing property: an aside must not make a driver run a turn.
@@ -106,52 +104,5 @@ func TestAside_DoesNotSwallowRealNews(t *testing.T) {
 	// The aside is still waiting for a free ride.
 	if got := h.liftQueued("tool output"); !strings.Contains(got, "[session]") {
 		t.Errorf("aside was lost by the flush: %q", got)
-	}
-}
-
-// The delta is what the tools block cannot say: names that appeared and names
-// that went away, grouped by the server the user turned on or off.
-func TestToolSetDelta(t *testing.T) {
-	code := []mcpmgr.MCPTool{{Name: "node_query", ServerID: mcpserver.ServerCode}}
-	docs := []mcpmgr.MCPTool{{Name: "search", ServerID: mcpserver.ServerDocs}, {Name: "ingest", ServerID: mcpserver.ServerDocs}}
-
-	if got := toolSetDelta(code, code, nil); got != "" {
-		t.Errorf("no change should say nothing, got %q", got)
-	}
-	added := toolSetDelta(code, append(append([]mcpmgr.MCPTool{}, code...), docs...), nil)
-	if !strings.Contains(added, "raglit is now available") || !strings.Contains(added, "search") {
-		t.Errorf("start not described: %q", added)
-	}
-	if strings.Contains(added, "node_query") {
-		t.Errorf("unchanged server should not be mentioned: %q", added)
-	}
-	removed := toolSetDelta(append(append([]mcpmgr.MCPTool{}, code...), docs...), code, nil)
-	if !strings.Contains(removed, "turned off") || !strings.Contains(removed, "search") {
-		t.Errorf("stop not described: %q", removed)
-	}
-}
-
-// End to end: turning a server on mid-session leaves an aside waiting, and
-// still nothing for a driver to run a turn about.
-func TestStartServer_QueuesAnAsideNotATurn(t *testing.T) {
-	toolFromPath(t, "mcpshell")
-	dir := t.TempDir()
-	h, err := Start(context.Background(), Config{
-		Workspace: dir,
-		Servers:   []mcpserver.Server{{ID: mcpserver.ServerShell, Command: "mcpshell", Args: []string{"mcp", "--files-dir", dir}, Timeout: 30}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer h.Close()
-	if err := h.StartServer(context.Background(), mcpserver.ServerShell); err != nil {
-		t.Fatal(err)
-	}
-	if h.Pending() != 0 {
-		t.Errorf("turning a server on must not schedule a turn: Pending()=%d", h.Pending())
-	}
-	out := h.liftQueued("some tool output")
-	if !strings.Contains(out, "[session] your tools changed") || !strings.Contains(out, "eval") {
-		t.Errorf("no aside was queued for the new tools: %q", out)
 	}
 }

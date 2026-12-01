@@ -233,8 +233,8 @@ func (h *Harness) liveEnv() []string {
 }
 
 // identityLine says where dun's harness info is (USER 2026-10-27: asked for
-// a one-character icon, the model answered 👷). The icon itself is in the
-// preamble (systemPreamble), so "You are dun" is said once.
+// a one-character icon, the model answered 👷). "You are dun" is said once,
+// in the prompt's head.
 func (h *Harness) identityLine() string {
 	// A file named by an env var, not a tool (USER 2026-11-06): no schema on
 	// every request. No session id or version in the line itself, so the

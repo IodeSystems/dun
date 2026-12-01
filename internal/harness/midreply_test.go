@@ -67,35 +67,19 @@ func (r *midRunner) count(i int, text string) int {
 	return n
 }
 
-func (r *midRunner) forcedAt() []int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	var at []int
-	for i, c := range r.choice {
-		if strings.Contains(c, `"plan_`) {
-			at = append(at, i)
-		}
-	}
-	return at
-}
-
-func startMid(t *testing.T, r *midRunner, rounds int) *Harness {
+func startMid(t *testing.T, r *midRunner) *Harness {
 	t.Helper()
-	return startMidWith(t, r, func(c *Config) { c.PlanNudgeRounds = rounds })
+	return startMidWith(t, r, func(*Config) {})
 }
 
 // startMidWith is startMid with set applied to the config.
 func startMidWith(t *testing.T, r *midRunner, set func(*Config)) *Harness {
 	t.Helper()
 	t.Setenv("DUN_HOME", t.TempDir())
-	t.Setenv("DUN_PLAN_NUDGE_ROUNDS", "")
-	t.Setenv("DUN_PLAN_NUDGE_FAILS", "")
-	t.Setenv("DUN_PLAN_STALL_ROUNDS", "")
 	dir := t.TempDir()
 	cfg := Config{
 		Workspace: dir, Servers: []mcpserver.Server{}, Client: r, Exec: &HostShell{Dir: dir},
-		SessionFile:     filepath.Join(dir, "s.jsonl"),
-		PlanNudgeRounds: -1, PlanNudgeFails: -1, PlanStallRounds: -1, NoAsks: true,
+		SessionFile: filepath.Join(dir, "s.jsonl"),
 	}
 	set(&cfg)
 	h, err := Start(context.Background(), cfg)
@@ -151,7 +135,7 @@ func roles(msgs []llm.Message) string {
 func TestMidTurnUserAfterResults(t *testing.T) {
 	var h *Harness
 	r := midSayOnce(&h)
-	h = startMid(t, r, -1)
+	h = startMid(t, r)
 	askOK(t, h)
 	msgs := r.sent[1]
 	n := len(msgs)
@@ -184,14 +168,13 @@ func TestMidTurnFoldIntoToolResult(t *testing.T) {
 }
 
 // Delivered once: one user entry with the message's id, once in the next
-// request and in every later one, once on the intake, nothing left pending
+// request and in every later one, nothing left pending
 // to start a turn, and no second copy (a delivered entry, the queue).
 func TestMidTurnNoDoubleDelivery(t *testing.T) {
 	var h *Harness
 	r := midSayOnce(&h)
 	var got []Delivery
 	h = startMidWith(t, r, func(c *Config) {
-		c.NoAsks = false
 		c.OnDelivered = func(d Delivery) { got = append(got, d) }
 	})
 	askOK(t, h)
@@ -223,17 +206,6 @@ func TestMidTurnNoDoubleDelivery(t *testing.T) {
 	if q := h.QueuedUser(); len(q) != 0 {
 		t.Errorf("still queued after the turn: %+v", q)
 	}
-	h.asks.mu.Lock()
-	intake := 0
-	for _, m := range h.asksLocked().Intake {
-		if m.Text == midAsk {
-			intake++
-		}
-	}
-	h.asks.mu.Unlock()
-	if intake != 1 {
-		t.Errorf("the intake holds the message %d times, want 1", intake)
-	}
 	if items := h.History(); !historyQueued(items, midAsk) {
 		t.Error("History does not show the message as typed mid-turn")
 	}
@@ -262,7 +234,7 @@ func TestMidTurnMissedReplyOnce(t *testing.T) {
 		}
 		return "done", nil
 	}}
-	h = startMid(t, r, -1)
+	h = startMid(t, r)
 	askOK(t, h)
 	if r.count(1, "what are you doing?") != 1 {
 		t.Fatal("request 1 does not carry the message")
@@ -293,32 +265,10 @@ func TestMidTurnRepliedNoAside(t *testing.T) {
 		}
 		return "done", nil
 	}}
-	h = startMid(t, r, -1)
+	h = startMid(t, r)
 	askOK(t, h)
 	if n := r.count(r.calls()-1, midTurnNudge); n != 0 {
 		t.Errorf("the aside was given after a reply (%d times)", n)
-	}
-}
-
-// The plan force due on the reply's round waits one request, armed.
-func TestMidTurnPlanForceWaits(t *testing.T) {
-	var h *Harness
-	r := &midRunner{step: func(i int) (string, *llm.ToolCall) {
-		switch {
-		case i == 1:
-			h.Say("what are you doing?")
-			return "", midExec(i)
-		case i == 2:
-			return "Fixing the build.", midExec(i)
-		case i < 6:
-			return "", midExec(i)
-		}
-		return "done", nil
-	}}
-	h = startMid(t, r, 2) // without the message, request 2 is forced
-	askOK(t, h)
-	if at := r.forcedAt(); len(at) != 1 || at[0] != 3 {
-		t.Errorf("forced at %v, want [3]: not on the reply's round", at)
 	}
 }
 
@@ -331,16 +281,17 @@ func TestMidTurnIdleAcceptsReply(t *testing.T) {
 		r := &midRunner{step: func(i int) (string, *llm.ToolCall) {
 			switch i {
 			case 0:
-				return "", nudgeCall("p", "plan_add", `{"title":"the work","done_when":"it works"}`)
+				return "", midExec(i)
 			case 1:
 				if say {
 					h.Say("what are you doing?")
 				}
 				return "", midExec(i)
 			}
-			return "I am working on the plan's node.", nil
+			return "I am working on the plan's step.", nil
 		}}
-		h = startMid(t, r, -1)
+		h = startMidWith(t, r, func(c *Config) { c.NoPlanAdvance = true })
+		addSteps(t, h, "the work")
 		askOK(t, h)
 		checked := r.calls() > 3 && r.count(3, "Open plan nodes") > 0
 		if checked == say {
@@ -395,7 +346,6 @@ func TestMidTurnKeepsOneTurnStart(t *testing.T) {
 	}
 
 	h := newNoteHarness(t)
-	h.cfg.NoAsks = true // the fold's own ask (no ledger)
 	for _, e := range entries[:7] {
 		h.store.appendSilent(e)
 	}

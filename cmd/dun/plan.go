@@ -6,9 +6,7 @@ import (
 )
 
 // planEvent is the session's task plan for a client's /plan screen
-// (dun/plan.go), with the last /plan summary (dun/plansummary.go) and the
-// asks ledger: the asks, the intake, and the ask each node serves
-// (harness asktool.go).
+// (dun/plan.go), with the last /plan summary (dun/plansummary.go).
 func planEvent(h *harness.Harness, msg string) *proto.Plan {
 	// Release nodes owned by stopped, dismissed, or dead agents before
 	// reading the plan, so the view shows them as ready for the main agent.
@@ -18,17 +16,7 @@ func planEvent(h *harness.Harness, msg string) *proto.Plan {
 	for _, r := range s.Rows {
 		ev.Rows = append(ev.Rows, proto.PlanNode{ID: r.ID, Title: r.Title, Details: r.Details, Status: r.Status, DoneWhen: r.DoneWhen,
 			Needs: r.Needs, Owner: r.Owner, Replaces: r.Replaces, Why: r.Why, Account: r.Account,
-			Waiting: r.Waiting, Ready: r.Ready, Depth: r.Depth, Repeat: r.Repeat, By: r.By, Ask: r.Ask})
-	}
-	for _, a := range s.Asks {
-		ev.Asks = append(ev.Asks, proto.PlanAsk{N: a.N, Title: a.Title, State: a.State, Why: a.Why, At: a.At.Unix(),
-			Working: a.Working, Nodes: a.Nodes})
-	}
-	if in := s.Intake; in != nil {
-		ev.Intake = &proto.PlanIntake{Messages: []proto.PlanMessage{}, Working: in.Working}
-		for _, m := range in.Msgs {
-			ev.Intake.Messages = append(ev.Intake.Messages, proto.PlanMessage{At: m.At.Unix(), Text: m.Text})
-		}
+			Waiting: r.Waiting, Ready: r.Ready, Depth: r.Depth, Repeat: r.Repeat, By: r.By})
 	}
 	if sum := h.PlanSummaryNow(); sum.Running || sum.Text != "" || sum.Err != "" {
 		ev.Summary = &proto.PlanSummary{Text: sum.Text, Made: sum.Made(), Running: sum.Running, Error: sum.Err,

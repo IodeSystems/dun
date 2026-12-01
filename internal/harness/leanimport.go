@@ -38,9 +38,6 @@ func (h *Harness) LeanPlanImport(text, path string, replace bool) (string, error
 // tells the model itself: legacyresume.go).
 func (h *Harness) leanImport(text, path string, replace, quiet bool) (string, error) {
 	r := h.leanRoot()
-	if !r.cfg.Lean {
-		return "", errors.New("plan import is lean mode's (the default profile); this session runs legacy")
-	}
 	if strings.TrimSpace(text) == "" {
 		return "", errors.New("plan import: the plan is empty")
 	}
@@ -286,9 +283,6 @@ func mergeList(a, b []string) []string {
 // returns its path.
 func (h *Harness) LeanWriteResult(reason, path string) (string, error) {
 	r := h.leanRoot()
-	if !r.cfg.Lean {
-		return "", errors.New("the plan result is lean mode's (the default profile)")
-	}
 	if path == "" {
 		path = r.leanResultPath()
 	} else if abs, err := filepath.Abs(path); err == nil {
@@ -310,7 +304,7 @@ func (h *Harness) LeanWriteResult(reason, path string) (string, error) {
 // leanEnd writes the result file as the session ends (Close), once, when
 // the plan has steps.
 func (h *Harness) leanEnd() {
-	if !h.cfg.Lean || h.parent != nil {
+	if h.parent != nil {
 		return
 	}
 	h.lean.mu.Lock()

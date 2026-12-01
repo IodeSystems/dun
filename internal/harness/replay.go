@@ -115,7 +115,7 @@ func (h *Harness) replayable(name, args string) bool {
 	if name == "ask_user" {
 		return true
 	}
-	if name == "exec" && h.cfg.Lean {
+	if name == "exec" {
 		_, ok := leanAskCall(args) // only `dunctl ask …` (leanask.go)
 		return ok
 	}
@@ -127,9 +127,6 @@ func (h *Harness) replayable(name, args string) bool {
 // (bash, read) where dun runs it as exec or file_read (withLeanNames). The
 // replay dispatches it by that name, as the model's call did.
 func (h *Harness) modelToolName(name string) string {
-	if !h.cfg.Lean {
-		return name
-	}
 	for model, dun := range leanNames {
 		if dun == name {
 			return model

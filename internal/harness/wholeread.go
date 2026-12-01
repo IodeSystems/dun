@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/iodesystems/agentkit/llm"
-	"github.com/iodesystems/agentkit/taskgraph"
 
 	filetools "github.com/iodesystems/agentkit/files"
 )
@@ -51,11 +50,8 @@ const (
 // wholeAside is the cue on a large whole read; wholeAsideBig on one over
 // 1/wholeRoomShare of the room.
 const (
-	wholeAside    = "This read is %d tokens. Take what you need from it, then recap it on your next turn."
-	wholeAsideBig = "This read is %d tokens, over a quarter of the room left. Take what you need from it and recap it right after, this turn or the next."
-	// In lean, which has no recap tool: the same, naming dunctl recap.
-	wholeAsideLean    = "This read is %d tokens. Take what you need from it, then recap it with dunctl recap on your next turn."
-	wholeAsideBigLean = "This read is %d tokens, over a quarter of the room left. Take what you need from it and recap it with dunctl recap right after, this turn or the next."
+	wholeAside    = "This read is %d tokens. Take what you need from it, then recap it with dunctl recap on your next turn."
+	wholeAsideBig = "This read is %d tokens, over a quarter of the room left. Take what you need from it and recap it with dunctl recap right after, this turn or the next."
 )
 
 // wholeDesc is what an unranged read returns, in file_read's description.
@@ -117,8 +113,6 @@ type wholeRoom struct {
 	known bool
 	free  int // window - prompt - reserve
 	inUse int // the prompt less its fixed overhead: what a recap can free
-	empty int // the room of a context holding only the fixed overhead: a child's
-	agent bool
 }
 
 // wholeRoom is this session's wholeRoom now. A child's window is taken to be
@@ -126,16 +120,13 @@ type wholeRoom struct {
 // otherwise, and its own window is not known until it starts.
 func (h *Harness) wholeRoom() wholeRoom {
 	b := h.Window()
-	// A child starts only on a plan node (USER 2026-11-10), so delegating
-	// needs both tools.
-	r := wholeRoom{known: b.Known(), agent: h.hasTool("agent") && h.hasTool(taskgraph.ToolAdd)}
+	r := wholeRoom{known: b.Known()}
 	if !r.known {
 		return r
 	}
 	prompt := max(b.Prompt, b.Overhead)
 	r.free = b.Window - prompt - b.Reserved
 	r.inUse = prompt - b.Overhead
-	r.empty = b.Window - b.Overhead - b.Reserved
 	return r
 }
 
@@ -165,21 +156,10 @@ func (h *Harness) readWhole(ctx context.Context, route *filetools.Toolset, name,
 		// the model has moved on: the key is the one that cue would claim.
 		if h.claimCue(bigCueKey(id)) {
 			h.fired(nudgeWholeRead)
-			h.AsideWith(fmt.Sprintf(wholeAsideLeanIf(wholeAsideFor(t, room), h.cfg.Lean), t), AsideOpts{Key: "recap"})
+			h.AsideWith(fmt.Sprintf(wholeAsideFor(t, room), t), AsideOpts{Key: "recap"})
 		}
 	}
 	return res
-}
-
-// wholeAsideLeanIf is the cue's lean wording when lean is set.
-func wholeAsideLeanIf(cue string, lean bool) string {
-	switch {
-	case !lean:
-		return cue
-	case cue == wholeAsideBig:
-		return wholeAsideBigLean
-	}
-	return wholeAsideLean
 }
 
 // wholeAsideFor is the cue's wording for a read of n tokens against r.
@@ -214,13 +194,6 @@ func wholeVerdict(path string, n int, r wholeRoom) string {
 	// the room is n.
 	if need := n - r.free; need <= r.inUse {
 		line("Recap what is settled to free at least %d tokens, then read it again.", need)
-	}
-	if r.agent {
-		if n <= r.empty {
-			line(`Add a plan node "read %s and report …", then agent({node: "<id>"}): a child spends its own context and returns the findings.`, path)
-		} else {
-			line("It is larger than a child's whole window: narrow it.")
-		}
 	}
 	line("Grep it first, or read a range.")
 	return b.String()

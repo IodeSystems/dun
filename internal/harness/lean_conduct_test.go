@@ -115,14 +115,6 @@ func TestLean_PlanImportGuards(t *testing.T) {
 	if _, msg := ctlCall(t, h, h.lean.token, "plan.import", map[string]any{"text": seedPlan}); !strings.Contains(msg, "--replace") {
 		t.Errorf("socket import: %q", msg)
 	}
-	leg, err := Start(t.Context(), Config{Workspace: t.TempDir(), Client: &scriptRunner{}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer leg.Close()
-	if _, err := leg.LeanPlanImport(seedPlan, "", false); err == nil || !strings.Contains(err.Error(), "legacy") {
-		t.Errorf("legacy: %v", err)
-	}
 }
 
 // Conduct: an import dispatches step 1 only (2 needs it); the child's run is

@@ -2,7 +2,6 @@ package harness_test
 
 import (
 	"context"
-	"encoding/json"
 	"net"
 	"os"
 	"path/filepath"
@@ -108,18 +107,11 @@ func (d *dundRag) none(project, query string, tags ...string) {
 
 func memoryCall(t *testing.T, h *harness.Harness, args map[string]any) string {
 	t.Helper()
-	b, _ := json.Marshal(args)
-	var tc llm.ToolCall
-	tc.Function.Name, tc.Function.Arguments = "memory", string(b)
-	out, err := h.Session.Dispatch(context.Background(), tc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out.Text
+	return h.MemoryCall(args)
 }
 
-// End to end over dund's socket (docs/rag.md, slice 5): a note the memory
-// tool writes is found in dund's memories index of its scope, its tags
+// End to end over dund's socket (docs/rag.md, slice 5): a note dunctl memory
+// writes is found in dund's memories index of its scope, its tags
 // filter, and a note written while dund was down is indexed on the next
 // contact.
 func TestMemoryNotesGoToDund(t *testing.T) {
@@ -183,7 +175,7 @@ func TestMemoryNotesGoToDund(t *testing.T) {
 }
 
 // Strategies and constraints over dund's socket: they go to the
-// strategies index of their scope (not memories), and file_read reads one
+// strategies index of their scope (not memories), and read reads one
 // by its path.
 func TestStrategiesGoToDund(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
@@ -210,8 +202,8 @@ func TestStrategiesGoToDund(t *testing.T) {
 	d.findIn("strategies", "", "wombat", "constraint-no-wombat")
 	d.none(proj, "quokka")
 	var tc llm.ToolCall
-	tc.Function.Name, tc.Function.Arguments = "file_read", `{"path":"constraint:no-wombat"}`
+	tc.Function.Name, tc.Function.Arguments = "read", `{"path":"constraint:no-wombat"}`
 	if out, _ := h.Session.Dispatch(context.Background(), tc); !strings.Contains(out.Text, "wombat config") {
-		t.Fatalf("file_read constraint: %q", out.Text)
+		t.Fatalf("read constraint: %q", out.Text)
 	}
 }

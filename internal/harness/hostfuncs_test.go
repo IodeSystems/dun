@@ -2,8 +2,6 @@ package harness
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -251,79 +249,6 @@ func TestWithHostRefuse(t *testing.T) {
 	}
 }
 
-// A host call inside an eval has its own tool events, and neither call's
-// shown result, sub-agent or edits land on the other's.
-func TestToolEventsNested(t *testing.T) {
-	h := newNoteHarness(t)
-	ends := map[string]ToolEnd{}
-	var order []string
-	h.cfg.OnToolStart = func(s ToolStart) { order = append(order, "start "+s.CallID) }
-	h.cfg.OnToolEnd = func(e ToolEnd) { order = append(order, "end "+e.CallID); ends[e.CallID] = e }
-	execD := withToolEvents(func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
-		h.toolCur.report("exec", "exec shown")
-		h.toolCur.noteEdits(tc.ID, []FileEdit{{Path: "a.go"}})
-		return llm.TextResult("exec raw"), nil
-	}, h)
-	evalD := withToolEvents(func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
-		h.toolCur.report("eval", "eval early") // before the host call
-		host := llm.ToolCall{ID: "host-1"}
-		host.Function.Name = "exec"
-		_, _ = execD(ctx, host)
-		return llm.TextResult("eval raw"), nil
-	}, h)
-	tc := llm.ToolCall{ID: "c1"}
-	tc.Function.Name = "eval"
-	_, _ = evalD(context.Background(), tc)
-
-	if strings.Join(order, ",") != "start c1,start host-1,end host-1,end c1" {
-		t.Fatalf("order %v", order)
-	}
-	if e := ends["host-1"]; e.Result != "exec shown" || len(e.Edits) != 1 {
-		t.Errorf("host call end %+v", e)
-	}
-	if e := ends["c1"]; e.Result != "eval early" || len(e.Edits) != 0 {
-		t.Errorf("eval end %+v", e)
-	}
-
-	// The eval reports while the host call is still open (it ran past
-	// mcpshell's wait): the report is the eval's, by its tool.
-	fe := h.toolCur.begin("c2", "eval")
-	fx := h.toolCur.begin("host-2", "exec")
-	h.toolCur.report("eval", "eval late")
-	h.toolCur.noteAgent("c2", 3)
-	if x := h.toolCur.end(fx); x.has || x.agent != 0 {
-		t.Errorf("host frame took the eval's notes: %+v", x)
-	}
-	if e := h.toolCur.end(fe); e.reported != "eval late" || e.agent != 3 {
-		t.Errorf("eval frame %+v", e)
-	}
-	if len(h.toolCur.frames) != 0 {
-		t.Errorf("frames left: %d", len(h.toolCur.frames))
-	}
-
-	// A host call outlives its eval, and the next eval starts: the host
-	// call's notes stay its own, and a note that matches no open call is
-	// dropped, not put on the next eval's frame.
-	fx = h.toolCur.begin("host-3", "exec")
-	fe = h.toolCur.begin("c3", "eval")
-	h.toolCur.report("exec", "late exec")
-	h.toolCur.noteEdits("host-3", []FileEdit{{Path: "b.go"}})
-	h.toolCur.report("file_read", "stray")
-	h.toolCur.noteEdits("gone", []FileEdit{{Path: "c.go"}})
-	if e := h.toolCur.end(fe); e.has || len(e.edits) != 0 {
-		t.Errorf("the next eval took another call's notes: %+v", e)
-	}
-	if x := h.toolCur.end(fx); x.reported != "late exec" || len(x.edits) != 1 {
-		t.Errorf("host frame %+v", x)
-	}
-	// One call open: its notes are its own, whatever name the reporter uses.
-	f1 := h.toolCur.begin("c4", "read_saved")
-	h.toolCur.report("recap", "shown")
-	if e := h.toolCur.end(f1); e.reported != "shown" {
-		t.Errorf("single frame %+v", e)
-	}
-}
-
 // The hosted set is decided at the first shell start and kept: a restart
 // without host functions, or a shell that is down, changes no tool list.
 func TestHostedToolsFixedAtFirstStart(t *testing.T) {
@@ -375,43 +300,6 @@ func TestHostCallKeepsQueue(t *testing.T) {
 	}, h)(context.Background(), llm.ToolCall{})
 	if !strings.Contains(out.Text, "job #1 finished") {
 		t.Errorf("not lifted into the eval's: %q", out.Text)
-	}
-}
-
-func TestHostEvalDocs(t *testing.T) {
-	// The default addendum is pinned: host functions must not change it
-	// (sha256 of the agentkit-0.43 text, 1342 bytes).
-	sum := sha256.Sum256([]byte(toolDocs["eval"]))
-	if got := hex.EncodeToString(sum[:]); got != "c67f9dd30327088317ebc5b5b7316d78434330e93651947f6e8cce2db50c5655" || len(toolDocs["eval"]) != 1342 {
-		t.Errorf("eval's default addendum changed: %d bytes, sha256 %s", len(toolDocs["eval"]), got)
-	}
-	defs := mcpToolDefs([]mcpmgr.MCPTool{{Name: "eval", ServerID: mcpserver.ServerShell, Description: "x"}})
-	hostEvalDocs(defs, nil, "file_write")
-	if defs[0].Function.Description != "x"+toolDocs["eval"] {
-		t.Error("off: changed")
-	}
-	hostEvalDocs(defs, map[string]bool{"exec": true}, "file_write")
-	d := defs[0].Function.Description
-	if !strings.HasPrefix(d, "x\n\n") || strings.Contains(d, "exec tool") || !strings.Contains(d, "{output, failed}") ||
-		!strings.Contains(d, "the jobs tool") || !strings.Contains(d, "Write files with file_write") || strings.Contains(d, "double-escaping") {
-		t.Errorf("on: %s", d)
-	}
-	if n := len(hostEvalAddendum(map[string]bool{"exec": true}, "file_write")); n > 1200 {
-		t.Errorf("host addendum %d bytes, over 1200", n)
-	}
-	for _, want := range []string{"ONE eval", "never one Host.exec per eval", "Host.exec({command: cmd})", "multi-line shell"} {
-		if !strings.Contains(d, want) {
-			t.Errorf("on: no %q", want)
-		}
-	}
-	if a := hostEvalAddendum(map[string]bool{"exec": true, "jobs": true}, ""); !strings.Contains(a, "Host.jobs") || strings.Contains(a, "Write files") {
-		t.Errorf("jobs hosted, no write tool: %s", a)
-	}
-	if !strings.Contains(recapToolDef(true).Function.Parameters.(map[string]any)["properties"].(map[string]any)["keep"].(map[string]any)["description"].(string), "Host.exec") {
-		t.Error("recap's keep does not name Host.exec")
-	}
-	if !strings.Contains(systemHostExecDir(nil), "Each Host.exec starts") || !strings.Contains(systemExecDir(nil), "Each exec starts") {
-		t.Error("exec dir rule")
 	}
 }
 

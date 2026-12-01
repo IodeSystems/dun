@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/iodesystems/agentkit/llm"
-	"github.com/iodesystems/dun/internal/memory"
 )
 
 // Forks — one side call that continues the conversation with a single
@@ -124,14 +123,5 @@ func (h *Harness) Remember(ctx context.Context, what string) (string, error) {
 	if m == nil {
 		return "", fmt.Errorf("memory needs dund's project index, and DUN_MEMORY=0 turns it off (a note nothing can search for is never read again)")
 	}
-	if h.cfg.Lean {
-		return h.leanRemember(ctx, what) // leanmemory.go
-	}
-	results, err := h.fork(ctx, "remember", rememberInstruction(what), memory.ToolDef(), func(args string) string {
-		return h.memoryCall(m, args)
-	})
-	if err != nil {
-		return "", err
-	}
-	return strings.Join(results, "; "), nil
+	return h.leanRemember(ctx, what) // leanmemory.go
 }

@@ -2,19 +2,14 @@ package harness
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
 
 	"github.com/iodesystems/agentkit/agent"
-	"github.com/iodesystems/agentkit/llm"
-	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
 // convo builds a conversation: a user message, then churn, then the live recap
@@ -210,41 +205,6 @@ func TestPlanRecap_StaysInTheCurrentTurn(t *testing.T) {
 	}
 }
 
-// Words the user typed mid-turn ride a tool result (liftQueued). When that
-// result is recapped they go into the summary word for word, in order, and
-// nothing else lifted with them does.
-func TestRecap_KeepsWhatTheUserSaidMidTurnVerbatim(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir()) // the stubs' result files
-	path := filepath.Join(t.TempDir(), "s.jsonl")
-	st, _ := openSessionStore(path)
-	h := &Harness{store: st, cfg: Config{SessionFile: path}}
-	entries := convo()
-	entries[3].Content += "\n\n[user] not the lexer — the parser\nline two" +
-		"\n\n[background] job 2 finished" +
-		"\n\n[user] and keep it under 100 lines"
-	for _, e := range entries {
-		st.appendSilent(e)
-	}
-	out := h.runRecap(context.Background(), "", "Switched to a stack; tests pass.", nil, nil)
-	if strings.Contains(out, "ERROR") {
-		t.Fatal(out)
-	}
-	after, _ := st.Context(context.Background(), "dun")
-	var summary string
-	for _, e := range after {
-		if strings.Contains(e.Content, "Switched to a stack") {
-			summary = e.Content
-		}
-	}
-	want := "Switched to a stack; tests pass.\n\nThe user said, during this span (verbatim):\n" +
-		"1. \"not the lexer — the parser\\nline two\"\n2. \"and keep it under 100 lines\""
-	// The stub list follows the user's words (recapstub.go).
-	summary, _, _ = strings.Cut(summary, "\n\n"+recapStubHead)
-	if summary != want {
-		t.Fatalf("summary as stored:\n%s\nwant:\n%s", summary, want)
-	}
-}
-
 // After the task is done, a recap result that says "continue" sent the model
 // back to check its work again (USER 2026-10-27 benchmark).
 func TestRecap_ResultSaysToAnswerWhenDone(t *testing.T) {
@@ -394,116 +354,6 @@ func TestPlanRecap_KeepDoesNotMatchTheRecapCallItself(t *testing.T) {
 	}
 }
 
-// The two shapes worth catching, named by the USER: a big result just landed,
-// or the same tool is being hammered. Both are churn at the moment it is made,
-// which is when a suggestion is worth anything.
-func TestRecapCue_FiresOnTheShapeOfTheChurn(t *testing.T) {
-	call := func(tool string) agent.Entry {
-		return agent.Entry{Kind: agent.KindToolCall, ToolName: tool, Content: "{}"}
-	}
-	result := func(tool string, n int) agent.Entry {
-		return agent.Entry{ID: "r" + tool + fmt.Sprint(n), Kind: agent.KindToolResult,
-			ToolName: tool, Content: strings.Repeat("x", n)}
-	}
-
-	// Flailing that COSTS something: three exec calls in a row whose results are
-	// worth removing.
-	cue, ok := recapCueFor([]agent.Entry{call("exec"), result("exec", 5000), call("exec"), result("exec", 5000)}, "exec", 10)
-	if !ok || !strings.Contains(cue.detail, "3 times in a row") {
-		t.Fatalf("repetition should be caught: %+v ok=%v", cue, ok)
-	}
-
-	// …but cheap repetition is not churn. Found by dogfooding on a real task:
-	// three node_query calls returning 44, 112 and 375 characters fired the cue,
-	// and the model was RIGHT to ignore it. A suggestion that is correct to
-	// ignore teaches the model to ignore suggestions.
-	if _, ok := recapCueFor([]agent.Entry{call("node_query"), result("node_query", 44),
-		call("node_query"), result("node_query", 112)}, "node_query", 375); ok {
-		t.Error("repetition with nothing to reclaim must stay silent")
-	}
-
-	// Two in a row is still a plan.
-	if _, ok := recapCueFor([]agent.Entry{call("exec"), result("exec", 10)}, "exec", 10); ok {
-		t.Error("two calls of the same tool must not read as flailing")
-	}
-
-	// A large result the model has since moved past — moving past it is what
-	// the current call proves.
-	big := []agent.Entry{call("exec"), result("exec", 300000), call("eval"), result("eval", 20)}
-	cue, ok = recapCueFor(big, "eval", 20)
-	if !ok || !strings.Contains(cue.detail, "300000-character exec result") {
-		t.Fatalf("a superseded large result should be named: %+v ok=%v", cue, ok)
-	}
-
-	// Nothing large, nothing repeated: say nothing.
-	if _, ok := recapCueFor([]agent.Entry{call("exec"), result("exec", 50)}, "eval", 20); ok {
-		t.Error("an ordinary exchange must not be nudged")
-	}
-}
-
-// A suggestion is made once. Repeating it every call is how a useful signal
-// becomes something the model learns to skip.
-func TestRecapCue_NeverRepeatsItself(t *testing.T) {
-	st, _ := openSessionStore("")
-	h := &Harness{store: st, wake: make(chan struct{}, 1)}
-	st.appendSilent(agent.Entry{Kind: agent.KindUser, Content: "count the errors in big.log please"})
-	st.appendSilent(agent.Entry{ID: "big1", Kind: agent.KindToolResult, ToolName: "exec",
-		Content: strings.Repeat("x", 300000)})
-
-	h.watchRecap("eval", 20)
-	first := h.notes()
-	if len(first) != 1 {
-		t.Fatalf("the first superseded large result should be raised, got %d", len(first))
-	}
-	if !strings.Contains(first[0], "recap({summary:") || strings.Contains(first[0], "from:") {
-		t.Errorf("the suggestion must carry the call, with no anchor to misquote: %q", first[0])
-	}
-	h.watchRecap("eval", 20)
-	if n := h.notes(); len(n) != 0 {
-		t.Errorf("the same cue must not be raised twice: %q", n)
-	}
-}
-
-// The window-size fallback, for churn with no shape.
-func TestRecapNudge_ArrivesWhenItIsExpensiveAndNamesTheOffender(t *testing.T) {
-	st, _ := openSessionStore("")
-	h := &Harness{store: st, wake: make(chan struct{}, 1)}
-	st.appendSilent(agent.Entry{Kind: agent.KindUser, Content: "how many lines in big.log contain ERROR and why"})
-	st.appendSilent(agent.Entry{Kind: agent.KindToolResult, ToolName: "exec", Content: strings.Repeat("log line ", 30000)})
-
-	// Below the threshold: a small session is never nagged.
-	h.maybeNudgeRecap(1000)
-	if n := h.notes(); len(n) != 0 {
-		t.Fatalf("a small window must not be nudged: %q", n)
-	}
-
-	h.maybeNudgeRecap(40000)
-	notes := h.notes()
-	if len(notes) != 1 {
-		t.Fatalf("a large window should earn exactly one reminder, got %d", len(notes))
-	}
-	msg := notes[0]
-	if !strings.Contains(msg, "from exec") {
-		t.Errorf("the reminder must name what is filling the window: %q", msg)
-	}
-	if !strings.Contains(msg, "~40000 tokens") {
-		t.Errorf("the fallback is about SIZE, so it must say the size: %q", msg)
-	}
-	if !strings.Contains(msg, "recap({summary:") {
-		t.Errorf("it must show the call, not just mention the idea: %q", msg)
-	}
-
-	// Repeating it every chat round past the threshold would be nagging.
-	h.maybeNudgeRecap(41000)
-	if n := h.notes(); len(n) != 0 {
-		t.Errorf("the same reminder must not repeat without real growth: %q", n)
-	}
-	h.maybeNudgeRecap(60000)
-	if n := h.notes(); len(n) != 1 {
-		t.Errorf("real growth should earn a fresh reminder, got %d", len(n))
-	}
-}
-
 // A big window with no single offender is compaction's problem, not recap's:
 // there is nothing specific to point at, and vague advice is what already
 // failed.
@@ -519,43 +369,6 @@ func TestRecapNudge_SilentWithNoSingleOffender(t *testing.T) {
 	}
 }
 
-// The cap is universal (USER): nothing about the harm is specific to exec. A
-// node_read of a big file, a search with many hits and an eval returning a big
-// structure all cost the same window, so the cap lives around EVERY tool.
-func TestRecapWatch_CapsEveryTool(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
-	dir := t.TempDir()
-	st, _ := openSessionStore(filepath.Join(dir, "s.jsonl"))
-	h := &Harness{store: st, wake: make(chan struct{}, 1), cfg: Config{SessionFile: filepath.Join(dir, "s.jsonl")}}
-
-	huge := strings.Repeat("{\"hit\": \"result line\"},\n", 20000)
-	inner := func(context.Context, llm.ToolCall) (llm.ToolResult, error) { return llm.TextResult(huge), nil }
-	d := withRecapWatch(inner, h)
-
-	var tc llm.ToolCall
-	tc.Function.Name, tc.Function.Arguments = "search", "{}"
-	out, err := d(context.Background(), tc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(out.Text) > execInlineMax+400 {
-		t.Fatalf("a non-exec tool went uncapped: %d characters", len(out.Text))
-	}
-	// Structured output is clipped too, knowingly: an unbounded result would
-	// only have to start with "{" to reopen the hole.
-	if !strings.Contains(out.Text, "characters elided") {
-		t.Errorf("the gap must say what happened: %q", out.Text[:200])
-	}
-	// A PATH in the isolation tmp, read with file_read (isotmp.go).
-	m := regexp.MustCompile(`saved to (\S+) — read it with file_read`).FindStringSubmatch(out.Text)
-	if m == nil {
-		t.Fatalf("the gap must name the saved file and how to read it: %q", out.Text[len(out.Text)-300:])
-	}
-	if b, err := os.ReadFile(m[1]); err != nil || !strings.Contains(string(b), "result line") {
-		t.Errorf("the named file does not hold the result: %v", err)
-	}
-}
-
 // A byte-boundary cut on multibyte text produces invalid UTF-8 — corruption
 // that can break the transport, not merely read badly. The line-boundary trim
 // does not help when there are no lines.
@@ -567,74 +380,5 @@ func TestCapExecOutput_NeverSplitsARune(t *testing.T) {
 	}
 	if len(got) > execInlineMax+400 {
 		t.Errorf("unlined output must still be clipped, got %d", len(got))
-	}
-}
-
-// The -p stream used to carry the RAW result while the model got the clipped
-// one, so the TUI rendered a quarter-megabyte the model had never read. Both
-// sides must see the same text — and it must spill ONCE, or the human is told
-// to read a copy the model has never heard of.
-func TestCappedReporter_ShowsTheHumanWhatTheModelSaw(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
-	dir := t.TempDir()
-	st, _ := openSessionStore(filepath.Join(dir, "s.jsonl"))
-	h := &Harness{store: st, wake: make(chan struct{}, 1), cfg: Config{SessionFile: filepath.Join(dir, "s.jsonl")}}
-
-	var reported string
-	report := h.cappedReporter(func(_ string, _ map[string]any, result string) { reported = result })
-
-	huge := strings.Repeat("output line\n", 30000)
-	inner := func(_ context.Context, _ llm.ToolCall) (llm.ToolResult, error) {
-		report("exec", map[string]any{"command": "cat big"}, huge) // as each wrapper does
-		return llm.TextResult(huge), nil
-	}
-	var tc llm.ToolCall
-	tc.Function.Name, tc.Function.Arguments = "exec", `{"command":"cat big"}`
-	toModel, err := withRecapWatch(inner, h)(context.Background(), tc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if reported != toModel.Text {
-		t.Fatalf("the human and the model must see the same text (%d vs %d chars)", len(reported), len(toModel.Text))
-	}
-	saved, _ := filepath.Glob(filepath.Join(h.bgLogDir(), "exec-*.out"))
-	if len(saved) != 1 {
-		t.Fatalf("capping twice must not spill twice, got %d saved files", len(saved))
-	}
-}
-
-// read_saved is retired: saved output is a file read with file_read. It is not
-// listed, and a call to it (an old transcript's habit) says where things are.
-func TestReadSaved_Retired(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
-	h, err := Start(context.Background(), Config{Workspace: t.TempDir(), Servers: []mcpserver.Server{}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer h.Close()
-	if slices.Contains(h.ToolNames(), "read_saved") {
-		t.Fatalf("still listed: %v", h.ToolNames())
-	}
-	d := withRecap(nil, h, nil)
-	for _, args := range []string{`{}`, `{"ref":"r1","grep":"x"}`} {
-		var tc llm.ToolCall
-		tc.Function.Name, tc.Function.Arguments = "read_saved", args
-		if out, _ := d(context.Background(), tc); !strings.Contains(out.Text, "file_read") {
-			t.Errorf("%s: %q", args, out.Text)
-		}
-	}
-}
-
-// A suggestion names only what recap can reach: a big result from an earlier
-// turn is compaction's, so it raises nothing.
-func TestRecapCue_OnlyForThisTurn(t *testing.T) {
-	entries := []agent.Entry{
-		{Kind: agent.KindUser, Content: "read big.log"},
-		{ID: "old", Kind: agent.KindToolResult, ToolName: "exec", Content: strings.Repeat("x", 300000)},
-		{Kind: agent.KindUser, Content: "now fix the test"},
-		{Kind: agent.KindToolCall, ToolName: "exec", Content: "{}"},
-	}
-	if cue, ok := recapCueFor(entries, "exec", 20); ok {
-		t.Errorf("a big result from an earlier turn raised %q", cue.detail)
 	}
 }

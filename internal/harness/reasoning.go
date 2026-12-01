@@ -30,9 +30,6 @@ type reasoningTee struct {
 	round *roundCapture
 	// req, when set, measures each round's speed (reqstats.go).
 	req *reqMeter
-	// force, when set, may force a plan call on this request: it returns the
-	// options to send, nil for as they are (plannudge.go).
-	force func(tools []llm.ToolDef, opts *llm.ChatOpts) *llm.ChatOpts
 	// offRefused, when set, is told when a round asked for off on a model
 	// that cannot stop reasoning: agentkit sent it at the lowest effort
 	// instead (reasoningoff.go).
@@ -48,7 +45,7 @@ func (h *Harness) teeTurn(r agent.LLMRunner, on func(string)) agent.LLMRunner {
 		return r
 	}
 	h.req = h.newReqMeter()
-	return &reasoningTee{LLMRunner: r, on: on, round: &h.round, req: h.req, force: h.planForceOpts, offRefused: h.noteOffRefused, trace: h.trace}
+	return &reasoningTee{LLMRunner: r, on: on, round: &h.round, req: h.req, offRefused: h.noteOffRefused, trace: h.trace}
 }
 
 // untee is the runner under a tee, for a call that is not the turn's.
@@ -76,11 +73,7 @@ func (t *reasoningTee) ChatStream(ctx context.Context, msgs []llm.Message, tools
 	if t.trace != nil {
 		opts, call = t.trace.open(t.trace.mainRole(), opts)
 	}
-	if forced := t.forced(tools, opts); forced != nil {
-		in, err = planForcedStream(ctx, r, msgs, tools, opts, forced)
-	} else {
-		in, err = r.ChatStream(ctx, msgs, tools, opts)
-	}
+	in, err = r.ChatStream(ctx, msgs, tools, opts)
 	if err != nil || in == nil {
 		t.req.end()
 		call.failed(err)
@@ -152,13 +145,6 @@ func (t *reasoningTee) ChatStream(ctx context.Context, msgs []llm.Message, tools
 		}
 	}()
 	return out, nil
-}
-
-func (t *reasoningTee) forced(tools []llm.ToolDef, opts *llm.ChatOpts) *llm.ChatOpts {
-	if t.force == nil {
-		return nil
-	}
-	return t.force(tools, opts)
 }
 
 // teeGrace is how long the tee offers a cancelled stream's error to a reader

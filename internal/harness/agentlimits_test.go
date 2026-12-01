@@ -11,7 +11,6 @@ import (
 
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/taskgraph"
-	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
 // gateRunner answers each request "ok" once a token is sent on release
@@ -134,77 +133,6 @@ func TestLimits_SessionSetAndDefault(t *testing.T) {
 	}
 	if _, err := h.LimitsCmd("bogus 3"); err == nil {
 		t.Error("bogus taken")
-	}
-}
-
-// One level on every path: the socket (agent.run, plan.add), the lean run,
-// spawnAgentFor and the legacy agent call, each with the reason and what to do.
-func TestAgents_OneLevelOnEveryPath(t *testing.T) {
-	g := newGate()
-	h, _ := leanHarness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
-	addSteps(t, h, "a")
-	ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"})
-	sa := h.agentByID(1)
-	sa.mu.Lock()
-	child := sa.h
-	sa.mu.Unlock()
-	for _, m := range []string{"agent.run", "plan.add"} {
-		_, msg := ctlCall(t, h, child.lean.token, m, map[string]any{"step": "1", "title": "x", "done_when": "y"})
-		if !strings.Contains(msg, "sub-agents are one level") || !strings.Contains(msg, "dunctl plan add") || !strings.Contains(msg, "in your result") {
-			t.Errorf("%s from a child: %q", m, msg)
-		}
-	}
-	if _, err := child.leanAgentRunWith("1", stepDispatch{}); err == nil || !strings.Contains(err.Error(), "sub-agents are one level") {
-		t.Errorf("lean run from a child: %v", err)
-	}
-	if _, err := child.spawnAgentFor(context.Background(), "x", "", "", "", "", "", "", ""); err == nil || !strings.Contains(err.Error(), "one level") {
-		t.Errorf("spawnAgentFor from a child: %v", err)
-	}
-	if out, _ := spawnCall(context.Background(), child, "", "", "", "", "", "", "", "n1", false); !strings.HasPrefix(out, "ERROR: sub-agents are one level") {
-		t.Errorf("legacy spawn from a child: %q", out)
-	}
-	if n := len(h.agentList()); n != 1 {
-		t.Errorf("%d agents", n)
-	}
-}
-
-// The legacy agent tool queues past agents.max too.
-func TestAgentsMax_LegacyQueues(t *testing.T) {
-	g := newGate()
-	t.Setenv("DUN_HOME", t.TempDir())
-	dir := t.TempDir()
-	h, err := Start(context.Background(), Config{
-		Workspace: dir, Servers: []mcpserver.Server{}, Client: &scriptRunner{},
-		ClientFor:   func(string, string) (ChildClient, error) { return ChildClient{Runner: g}, nil },
-		SessionFile: filepath.Join(dir, "s.jsonl"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(h.Close)
-	for _, n := range []string{"a", "b", "c"} {
-		planCall(t, h, "plan_add", `{"title":"`+n+`","done_when":"x"}`)
-	}
-	ids := planIDs(h)
-	for i, n := range []string{"a", "b"} {
-		if out := callTool(t, h, "agent", map[string]any{"node": ids[n], "model": n}); !strings.HasPrefix(out, "Started agent #") {
-			t.Fatalf("%d: %q", i, out)
-		}
-	}
-	out := callTool(t, h, "agent", map[string]any{"node": ids["c"], "model": "c"})
-	if !strings.HasPrefix(out, "Not started yet: queued: 2 running (limit 2)") {
-		t.Fatalf("third: %q", out)
-	}
-	if out := callTool(t, h, "agent", map[string]any{"node": ids["c"], "model": "c2"}); !strings.Contains(out, "already has a queued agent") {
-		t.Errorf("queued twice: %q", out)
-	}
-	g.open(4) // a node child's run is its turn and a reminder of the publish it owes; which child takes which is not fixed
-	deadline := time.Now().Add(10 * time.Second)
-	for !strings.Contains(queuedText(h), "[agents] the queued agent on plan node "+ids["c"]+" started") {
-		if time.Now().After(deadline) {
-			t.Fatalf("no queued start; calls %d, live %d, agents %d; notices:\n%s", g.calls.Load(), h.agentsLive(), len(h.agentList()), queuedText(h))
-		}
-		time.Sleep(20 * time.Millisecond)
 	}
 }
 

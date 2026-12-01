@@ -216,7 +216,7 @@ func TestDefaultProfile_MCPAndSkillCommands(t *testing.T) {
 	}
 	ctx := context.Background()
 	ws := t.TempDir()
-	h, err := harness.Start(ctx, harness.Config{Workspace: ws, Lean: true, NonInteractive: true,
+	h, err := harness.Start(ctx, harness.Config{Workspace: ws, NonInteractive: true,
 		SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Exec: &harness.HostShell{Dir: ws}})
 	if err != nil {
 		t.Fatal(err)

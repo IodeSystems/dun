@@ -157,41 +157,6 @@ func TestRoundOpts_LeanStepBudget(t *testing.T) {
 	}
 }
 
-// Default mode (lean off) is as it was on the wire with agentkit v0.44.3:
-// the openai dialect sends no budget (agentkit dropped any then); every
-// other dialect, named or detected, gets the options it got before
-// stepBudgetOpts existed (applyGeneration, then sessionOpts).
-func TestRoundOpts_DefaultModeUnchanged(t *testing.T) {
-	capsHome(t)
-	for _, d := range []string{llm.DialectOpenAI, llm.DialectLlamaCpp, llm.DialectAnthropic, llm.DialectOpenRouter, ""} {
-		for _, eff := range []string{"", EffortMedium} {
-			c := llm.NewClient("http://budget.test/v1", "", "m")
-			SetReasoningDialect(c, d)
-			h, _ := leanHarness(t, func(cfg *Config) { cfg.Lean = false; cfg.Client = c; cfg.Effort = eff })
-			before := &llm.ChatOpts{}
-			applyGeneration(before, tbWindow, tbPrompt, h.outputLimit())
-			h.sessionOpts(before, RoleMain)
-			want := budgetOf(before)
-			if d == llm.DialectOpenAI {
-				want = -1
-			}
-			opts := &llm.ChatOpts{}
-			h.roundOpts(opts, tbWindow, tbPrompt)
-			if got := budgetOf(opts); got != want || opts.Effort != before.Effort || opts.MaxTokens != before.MaxTokens {
-				t.Errorf("dialect %q, effort %q: budget %d effort %q max %d, want %d %q %d", d, eff,
-					got, opts.Effort, opts.MaxTokens, want, before.Effort, before.MaxTokens)
-			}
-		}
-	}
-	// And the window budget itself still reaches a budget dialect with no
-	// effort resolved (setEffort is what clears it).
-	opts := &llm.ChatOpts{}
-	applyGeneration(opts, tbWindow, tbPrompt, 0)
-	if budgetOf(opts) != reasoningBudget(defaultMaxOutputTokens) {
-		t.Errorf("window budget: %d", budgetOf(opts))
-	}
-}
-
 // End to end, through the client to a fake server, openai dialect: the
 // body carries reasoning_budget_tokens (and the message) for each step's
 // word, 6144 while planning, 4096 between steps, none with between=0.

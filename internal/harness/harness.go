@@ -26,7 +26,6 @@ import (
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/memory"
-	"github.com/iodesystems/dun/internal/mounttool"
 	"github.com/iodesystems/dun/internal/oauth"
 	"github.com/iodesystems/dun/internal/procstat"
 	"github.com/iodesystems/dun/internal/raglit"
@@ -115,11 +114,10 @@ type Config struct {
 	Parent *Harness
 	// AgentID is this child's id within its parent. Zero for a root.
 	AgentID  int
-	System   string         // nil → defaultSystem
-	Exec     ExecBackend    // nil → no exec tool; else adds the built-in exec tool
-	Ask      AskFunc        // nil → no ask_user tool; else adds the human-in-the-loop tool
-	Mount    mounttool.Func // nil → no mount tool; else adds the mount (host path → container) tool
-	Worktree *Worktree      // the session worktree
+	System   string      // nil → defaultSystem
+	Exec     ExecBackend // nil → no exec tool; else adds the built-in exec tool
+	Ask      AskFunc     // nil → no ask_user tool; else adds the human-in-the-loop tool
+	Worktree *Worktree   // the session worktree
 	// CommitCfg is how /worktree commit writes its message. nil = the
 	// conventional-commits default.
 	CommitCfg   *mcpserver.CommitConfig
@@ -215,9 +213,6 @@ type Config struct {
 	// template that refuses a user message after tool results
 	// (dunconfig.ProviderConfig.FoldUserIntoToolResult, midreply.go).
 	FoldUserIntoToolResult bool
-	// NoAsks: the person's messages do not become ask nodes (asks.go). For
-	// an embedder with no person, and tests of other things.
-	NoAsks bool
 	// TurnLimit caps tool-call rounds per turn (--tool-call-turn-limit);
 	// 0 is DUN_MAX_TURNS, else 400 (turnlimit.go).
 	TurnLimit int
@@ -235,17 +230,6 @@ type Config struct {
 	// tools before dun makes the agent report (--settle-delay; 0 is
 	// DUN_SETTLE_DELAY, else 2m; negative is off; settle.go).
 	SettleDelay time.Duration
-	// PlanNudgeRounds and PlanNudgeFails are when the main agent is made to
-	// write the plan: after this many rounds in a turn, or this many failed
-	// tool results in a row, with no open plan node (--plan-nudge-rounds,
-	// --plan-nudge-fails; 0 is DUN_PLAN_NUDGE_ROUNDS / DUN_PLAN_NUDGE_FAILS,
-	// else 25 and 4; negative is off; plannudge.go).
-	PlanNudgeRounds, PlanNudgeFails int
-	// PlanStallRounds is when the main agent is made to update a plan that has
-	// open nodes but no node moved in this many rounds, at most 3 times a turn
-	// (--plan-stall-rounds; 0 is DUN_PLAN_STALL_ROUNDS, else 30; negative is
-	// off; plannudge.go).
-	PlanStallRounds int
 	// Nudges is config.json's "nudges": each nudge's on and knob values
 	// (nudges.go, docs/nudges.md). The flags above and the env vars win
 	// over it. A child inherits it.
@@ -379,12 +363,6 @@ type Config struct {
 	// rules block: DUN_WORKSPACE_RULES=0, and a lean child's default
 	// (lean.go).
 	NoWorkspaceRules bool
-	// Lean is lean mode (lean.go, docs/lean.md): the tools are bash, read
-	// and write, the plan is a file, and plan and agent operations are the
-	// dun CLI over the control socket. Fixed at session start (--lean,
-	// DUN_LEAN=1, kept in the session's meta), so the tool list and the
-	// system prompt never change mid-session. Off: nothing changes.
-	Lean bool
 	// LeanStep is a lean child's plan step: its brief, its effort and its
 	// reports name it. "" for a root.
 	LeanStep string
@@ -447,11 +425,7 @@ type Harness struct {
 	// procs samples background jobs' process groups (bgjob.go usage). A
 	// zero value is unusable, so Start sets &procstat.Sampler{} (see
 	// Start); a test may stand in a deterministic reading.
-	procs procSampler
-	// The last plain jobs read and its answer (jobs.go): a repeat that
-	// answered the same is turned into a wait.
-	jobsPollMu  sync.Mutex
-	jobsPollSig string
+	procs       procSampler
 	jobsPollOut string
 	// The turn in flight's cancel and what its round has streamed (interrupt.go).
 	interruptState
@@ -459,21 +433,11 @@ type Harness struct {
 	// (plansummary.go).
 	journal journalState
 	planSum planSummaryState
-	// The person's asks and the turn ledger (asks.go, ledger.go). The
-	// root session's only.
-	asks   askState
+	// The turn ledger (ledger.go). The root session's only.
 	ledger ledgerState
 	// The session's task plan (plan.go), read from its sidecar on first use.
 	planMu sync.Mutex
 	plan   *planState
-	// planTurn is the plan as the last turn began, for the idle suggestion
-	// call (suggestdone.go). Guarded by planMu.
-	planTurn planTurnMark
-	// doneAsks is the open asks the idle suggestion call last added done
-	// nodes for, doneAsked whether it has (suggestdone.go: once per ask).
-	// Guarded by planMu.
-	doneAsks  string
-	doneAsked bool
 	// idleSug is the idle suggestion call, once per idle (suggest.go).
 	idleSug idleSuggest
 
@@ -526,10 +490,8 @@ type Harness struct {
 	self       *subAgent     // this harness's own record IN its parent; nil for a root
 	turnRounds turnRounds    // this turn's tool-call rounds, for the turn limit
 	deadline   deadlineState // the wall-time deadline's warnings said (deadline.go)
-	nudge      planNudge     // this turn's plan nudge (plannudge.go)
 	idle       idleState     // changes since this turn's last check (idlecheck.go)
 	mid        midReply      // the reply a mid-turn message is owed (midreply.go)
-	learn      learnState    // resolved churn waiting for its lesson (learn.go)
 	settle     settleState   // the delayed end-of-turn report (settle.go)
 	until      untilState    // the stop conditions and their run (until.go)
 	pending    pendingState  // the question a restart asks again (replay.go)
@@ -902,7 +864,6 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// as given: it shares the parent's manager and switches nothing.
 	servers := cfg.Servers
 	var sessSw map[string]mcpserver.SessionServer
-	leanConfig(&cfg) // lean mode's fixed settings (lean.go); off, nothing
 	extDir := cfg.ConfigDir
 	if extDir == "" {
 		extDir = cfg.Workspace
@@ -925,15 +886,14 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 		}
 		base = mcpserver.ExtServers(base, exts)
 		sessSw = mcpserver.LoadSessionServers(cfg.SessionFile)
-		if cfg.Lean { // unset global is off in lean now; once, keep what was on for being scripted
-			if on, path, err := mcpserver.MigrateLeanGlobalOn(base); err != nil {
-				log.Printf("dun: lean: servers' global switches not migrated: %v", err)
-			} else if len(on) > 0 {
-				log.Printf("dun: lean: %s on at global in %s (they were on for being scripted)", strings.Join(on, ", "), path)
-			}
+		// unset global is off in lean; once, keep what was on for being scripted
+		if on, path, err := mcpserver.MigrateLeanGlobalOn(base); err != nil {
+			log.Printf("dun: lean: servers' global switches not migrated: %v", err)
+		} else if len(on) > 0 {
+			log.Printf("dun: lean: %s on at global in %s (they were on for being scripted)", strings.Join(on, ", "), path)
 		}
 		var err error
-		servers, err = mcpserver.ResolveFor(cfg.Lean, dir, cfg.Workspace, cfg.RaglitHome, base, sessSw, cfg.AutostartOverride)
+		servers, err = mcpserver.ResolveFor(true, dir, cfg.Workspace, cfg.RaglitHome, base, sessSw, cfg.AutostartOverride)
 		servers = withoutDirServers(servers, cfg)
 		if err != nil {
 			return nil, err
@@ -1038,28 +998,23 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// user can fix the binary and /rag on without losing the session.
 	//
 	// Every server starts in the background, all at once. The session waits
-	// for the built-ins only up to serverStartGrace, and for an added server
-	// (often remote, now and then behind a login gate that burns the whole
-	// discovery timeout) not at all: a built-in that answers by then is in
-	// the first tool set, and one that does not — poly-lsp indexing a big
-	// repo took a minute — does not hold the session up. Its tools join the
-	// tool set when it is up (between turns, applyTools), and
-	// OnServerStarted reports it. Servers() says it is starting until then.
-	var builtins sync.WaitGroup
+	// for them up to leanServerGrace: one that answers by then is in the
+	// first prompt's server list, and one that does not — poly-lsp indexing
+	// a big repo took a minute, a remote server behind a login gate burns
+	// its whole discovery timeout — does not hold the session up. It joins
+	// when it is up (leanMCPAnnounce), and OnServerStarted reports it.
+	// Servers() says it is starting until then.
+	var starting sync.WaitGroup
 	for _, s := range servers {
-		if !s.Autostart || (!ownsMgr && !own[s.ID]) || s.Via == mcpserver.ViaShell { // the shell starts it
+		if !s.Autostart || (!ownsMgr && !own[s.ID]) {
 			continue
 		}
 		h.markStarting(s.ID)
-		wg := &sync.WaitGroup{} // an added server's: nobody waits on it
-		// a child's own: its first turn wants them; lean: the prompt lists
-		// the servers as they are once the session starts (leanmcp.go)
-		if mcpserver.IsBuiltin(s.ID) || own[s.ID] || cfg.Lean {
-			wg = &builtins
-		}
-		wg.Add(1)
+		// Every one, up to the grace: the prompt lists the servers as they
+		// are once the session starts (leanmcp.go).
+		starting.Add(1)
 		go func() {
-			defer wg.Done()
+			defer starting.Done()
 			err := h.startServer(ctx, s)
 			var miss *mcpserver.MissingError
 			if err != nil && !errors.As(err, &miss) { // not installed: the UI says it, once
@@ -1075,11 +1030,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// 1.76s start. Not moved to the first turn: code that runs while a
 	// built-in starts (the code guard, index-anyway) counts on the session
 	// not existing until the grace is over.
-	grace := serverStartGrace
-	if cfg.Lean {
-		grace = leanServerGrace
-	}
-	waitGrace(&builtins, grace)
+	waitGrace(&starting, leanServerGrace)
 	cfg.StartClock.Mark("built-in servers")
 	// Carry the client's own retry narration out to the UI. Without this the
 	// waiting is only ever logged, and a TUI's log is not on screen.
@@ -1156,9 +1107,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	shaper.Policy.PinLatestUser = true
 	// Old media: a label, read back by its media:<hex> (mediapolicy.go).
 	setMediaStub(&shaper.Policy)
-	if h.cfg.Lean {
-		shaper.Policy.MediaReadTool = leanRead // lean's read tool; file_read is not one of its tools
-	}
+	shaper.Policy.MediaReadTool = leanRead // lean's read tool; file_read is not one of its tools
 	sess := &agent.Session{
 		// agentkit derives prompt_cache_key from it: one shared value would put
 		// every dun session on one endpoint in one cache slot.
@@ -1204,7 +1153,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// before the first request (harnessinfo.go).
 	// Lean mode's control socket and token (leanctl.go), before exec's
 	// environment names them.
-	h.fromLegacy = h.cfg.Lean && h.parent == nil && legacyResumePending(h.cfg.SessionFile)
+	h.fromLegacy = h.parent == nil && legacyResumePending(h.cfg.SessionFile)
 	if err := h.leanStart(); err != nil {
 		if ownsMgr {
 			mgr.Close()
@@ -1281,17 +1230,11 @@ func (h *Harness) Ask(ctx context.Context, task string) (agent.TurnResult, error
 // event's): the entry it becomes keeps it, so history names it the same.
 func (h *Harness) AskAs(ctx context.Context, id, task string) (agent.TurnResult, error) {
 	// A message dun or dund sent in the person's place ("[automatic] …")
-	// is an automatic turn: under the budget (autoturn.go). Held, it is a
-	// note for the next turn. A [loop] or [scheduled] firing is the
-	// person's earlier word: never held, but no ask and no settle.
+	// is an automatic turn. A [loop] or [scheduled] firing is the person's
+	// earlier word: no settle.
 	origin := textOrigin(task)
-	if origin == originUserSet && h.cfg.Lean {
+	if origin == originUserSet {
 		task = leanLoopText(task) // a loop's bracket names dunctl loop (leanloop.go)
-	}
-	if origin == originAuto && !h.autoAllow() {
-		h.store.appendSilent(agent.Entry{ID: id, Kind: agent.KindNotification, Content: task, CreatedAt: time.Now().UnixNano()})
-		h.autoHold(1)
-		return agent.TurnResult{}, ErrTurnHeld
 	}
 	person := origin == originPerson
 	if person {
@@ -1310,9 +1253,6 @@ func (h *Harness) AskAs(ctx context.Context, id, task string) (agent.TurnResult,
 	st := h.settleBegin(person)
 	h.turnBegin(origin)
 	h.planAutoArchive(ctx)
-	// Before prepareTurn: the turn's plan mark (suggestdone.go) reads the
-	// intake with the message on it (asks.go).
-	h.intakeAdd(task)
 	h.prepareTurn(ctx)
 	h.ledgerBegin()
 	h.store.publish(agent.Entry{
@@ -1339,9 +1279,6 @@ func (h *Harness) turnThenTriggers(ctx context.Context) (agent.TurnResult, error
 	err = h.describeTurnError(err) // an empty reply or a stall, said plainly (turnerrors.go)
 	h.noteEmptyReply(err)
 	h.noteTurnError(ctx, err) // <session>.errors.jsonl, for dun errors (turnerrors.go)
-	// Held churn episodes become candidate lessons once the task verifies
-	// (learn.go): after the turn, so no request of the turn waits on it.
-	h.learnAfterTurn(ctx, err)
 	// The turn's edits into the code and docs indexes (codesearch.go), with
 	// or without an error: a failed turn can have written files too.
 	h.codeReindex()
@@ -1386,7 +1323,6 @@ func (h *Harness) Close() {
 	h.markClosed()
 	h.settleClose()
 	h.netWaitClose()
-	h.asksSessionEnd()  // the asks still open get their entry (asks.go)
 	h.leanEnd()         // lean: the plan's result file (leanimport.go)
 	h.spawnQueueClose() // nothing queued starts now (agentlimits.go)
 	h.closeAgents()

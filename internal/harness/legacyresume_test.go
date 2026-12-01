@@ -94,7 +94,7 @@ func bodiesServer(t *testing.T) (*httptest.Server, func() []map[string]any) {
 func startLegacy(t *testing.T, ws, sess string, c *llm.Client) *Harness {
 	t.Helper()
 	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: sess, Client: c,
-		Exec: &HostShell{Dir: ws}, NonInteractive: true, Lean: true, Persist: true})
+		Exec: &HostShell{Dir: ws}, NonInteractive: true, Persist: true})
 	if err != nil {
 		t.Fatal(err)
 	}

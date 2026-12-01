@@ -16,9 +16,9 @@ import (
 )
 
 // Memory in lean (docs/lean.md "Memory"): the same stores, standing list and
-// recall as the default set's memory tool (servers_runtime.go, memories.go),
-// reached through `dunctl memory search|add|rm` instead of a tool. The
-// learning phase (learn.go, strategy candidates) is not run in lean.
+// recall as the legacy profile's memory tool had (memories.go), reached
+// through `dunctl memory search|add|rm`. The learning phase (strategy
+// candidates) went with the legacy profile.
 
 // leanMemoryParams are `dunctl memory …`'s params (ctl.Verbs).
 type leanMemoryParams struct {

@@ -186,7 +186,7 @@ func (h *Harness) stepBudgetOpts(opts *llm.ChatOpts) (int, string) {
 // dropped, or doing in another agent's name); "" when lean is off, the
 // person set /effort, or a step of this harness is doing (leanBudgetWord).
 func (h *Harness) leanPhase() string {
-	if !h.cfg.Lean || h.effortHere.Load() {
+	if h.effortHere.Load() {
 		return ""
 	}
 	if id, _ := h.leanStep(); id != "" {
@@ -204,7 +204,7 @@ func (h *Harness) leanPhase() string {
 // step-up's rungs: lean on, no /effort of the person's in this session, a
 // step of this harness's that is doing with an effort word.
 func (h *Harness) leanBudgetWord() (word string, bump int, ok bool) {
-	if !h.cfg.Lean || h.effortHere.Load() {
+	if h.effortHere.Load() {
 		return "", 0, false
 	}
 	id, eff := h.leanStep()

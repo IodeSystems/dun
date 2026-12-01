@@ -8,7 +8,8 @@ import (
 )
 
 // A remote server whose global switch is off and whose session switch is on,
-// running standalone, moves to scripted at global and at session scope.
+// running direct, moves to scripted at global and at session scope, and
+// keeps its connection.
 func TestSetServerVia_RunningRemoteOffGlobalOnSession(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	ts := fakeMCP(t, "tok")
@@ -45,8 +46,8 @@ func TestSetServerVia_RunningRemoteOffGlobalOnSession(t *testing.T) {
 			t.Fatalf("%s: %v", scope, err)
 		}
 		st := state()
-		if st.Via != mcpserver.ViaShell || h.mgr.ServerStarted("vay") {
-			t.Errorf("%s: want scripted and not direct: started %v %+v", scope, h.mgr.ServerStarted("vay"), st)
+		if st.LeanMode != mcpserver.LeanScripted || !h.mgr.ServerStarted("vay") {
+			t.Errorf("%s: want scripted and still running: started %v %+v", scope, h.mgr.ServerStarted("vay"), st)
 		}
 	}
 }

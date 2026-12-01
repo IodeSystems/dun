@@ -1,7 +1,6 @@
 package harness
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"slices"
@@ -134,63 +133,6 @@ func TestShellArgs_McpOnlyWhenHosted(t *testing.T) {
 	}
 }
 
-// A shell-placed server is never started by dun, at add or on request; /mcp
-// move takes it out and back; a built-in cannot be moved; /mcp refresh on it
-// says why there is nothing to index.
-func TestMoveServer_BothWays(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
-	ts := fakeMCP(t, "tok")
-	defer ts.Close()
-	h := newServerHarness(t)
-	ctx := context.Background()
-
-	if _, err := h.AddServer(ctx, mcpserver.Spec{ID: "corp", URL: ts.URL, Bearer: "tok", Via: mcpserver.ViaShell}); err != nil {
-		t.Fatal(err)
-	}
-	if h.mgr.ServerStarted("corp") {
-		t.Fatal("a shell-placed server must not be started directly")
-	}
-	if err := h.StartServer(ctx, "corp"); err == nil || !strings.Contains(err.Error(), "is scripted") {
-		t.Errorf("start on request: %v", err)
-	}
-	if _, err := h.SyncMCPDocs(ctx, "corp"); err == nil || !strings.Contains(err.Error(), "is scripted") {
-		t.Errorf("refresh: %v", err)
-	}
-	st := h.Servers()[0]
-	if st.Via != mcpserver.ViaShell || st.Namespace != "corp" || st.Running {
-		t.Errorf("state %+v", st)
-	}
-
-	if _, err := h.MoveServer(ctx, "corp", mcpserver.ScopeGlobal, mcpserver.ViaDirect); err != nil {
-		t.Fatal(err)
-	}
-	if !h.mgr.ServerStarted("corp") || !slices.Contains(h.ToolNames(), "corp__search") {
-		t.Fatalf("direct: started %v tools %v", h.mgr.ServerStarted("corp"), h.ToolNames())
-	}
-	if f, _ := mcpserver.ReadConfig(mcpserver.UserServersFile()); f.Servers[0].Via != mcpserver.ViaDirect {
-		t.Errorf("saved %+v", f.Servers[0])
-	}
-
-	if _, err := h.MoveServer(ctx, "corp", mcpserver.ScopeGlobal, mcpserver.ViaShell); err != nil {
-		t.Fatal(err)
-	}
-	if h.mgr.ServerStarted("corp") || slices.Contains(h.ToolNames(), "corp__search") {
-		t.Errorf("shell: started %v tools %v", h.mgr.ServerStarted("corp"), h.ToolNames())
-	}
-	if f, _ := mcpserver.ReadConfig(mcpserver.UserServersFile()); f.Servers[0].Via != mcpserver.ViaShell {
-		t.Errorf("saved %+v", f.Servers[0])
-	}
-
-	h.cfg.Servers = append(h.cfg.Servers, mcpserver.Server{ID: mcpserver.ServerCode, Command: "poly-lsp-mcp"})
-	_ = h.reloadServers(ctx, true, nil)
-	if _, err := h.MoveServer(ctx, mcpserver.ServerCode, mcpserver.ScopeGlobal, mcpserver.ViaShell); err == nil || !strings.Contains(err.Error(), "built-in") {
-		t.Errorf("built-in: %v", err)
-	}
-	if _, err := h.MoveServer(ctx, "corp", mcpserver.ScopeGlobal, "sideways"); err == nil {
-		t.Error("a bad placement must be refused")
-	}
-}
-
 // mcpshell's stderr says per upstream whether it connected; the lines are
 // mcpshell's own (mcp/toolkit.go InstallClients).
 func TestParseHosted(t *testing.T) {
@@ -216,23 +158,6 @@ mcpshell mcp: serving on stdio`
 	}
 	if _, ok := got["quiet"]; ok {
 		t.Error("no line is no state")
-	}
-}
-
-// The model learns a hosted namespace from the system prompt — mcpshell's
-// eval description names none — and a move reads as a move.
-func TestShellHosted_ModelView(t *testing.T) {
-	sys := systemFor([]mcpmgr.MCPTool{{Name: "eval", ServerID: mcpserver.ServerShell}}, nil, nil, "", false, "corp_docs")
-	if !strings.Contains(sys, "corp_docs") || !strings.Contains(sys, `help("corp_docs")`) {
-		t.Errorf("system:\n%s", sys)
-	}
-	if strings.Contains(systemFor([]mcpmgr.MCPTool{{Name: "eval", ServerID: mcpserver.ServerShell}}, nil, nil, "", false), "hosted") {
-		t.Error("no hosted line without hosted servers")
-	}
-	before := []mcpmgr.MCPTool{{Name: "search", ServerID: "corp-docs"}}
-	note := toolSetDelta(before, nil, map[string]string{"corp-docs": "corp_docs"})
-	if !strings.Contains(note, "moved into the shell") || strings.Contains(note, "turned off") {
-		t.Errorf("delta: %q", note)
 	}
 }
 

@@ -337,7 +337,7 @@ func withLeanWatch(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher 
 		o := &execOutcome{}
 		// A child's bash call is counted while it runs: a plan file change
 		// another check finds meanwhile is checked as the child's.
-		bashing := h.parent != nil && h.cfg.Lean && leanNames[leanBash] == tc.Function.Name
+		bashing := h.parent != nil && leanNames[leanBash] == tc.Function.Name
 
 		if bashing {
 			h.leanRoot().leanBashing(h, 1)
@@ -354,7 +354,7 @@ func withLeanWatch(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher 
 			note := ""
 			if h.parent == nil {
 				note = h.leanPlanCheck()
-			} else if h.cfg.Lean {
+			} else {
 				note = h.leanPlanCheckChild()
 			}
 			if note != "" {
@@ -394,7 +394,7 @@ func withLeanWrite(inner agent.ToolDispatcher, h *Harness, ft *filetools.Toolset
 		if !filepath.IsAbs(abs) {
 			abs = filepath.Join(h.Workspace(), abs)
 		}
-		plan := h.cfg.Lean && filepath.Clean(abs) == filepath.Clean(h.leanPlanPath())
+		plan := filepath.Clean(abs) == filepath.Clean(h.leanPlanPath())
 		mode, err := a.mode()
 		if err != nil {
 			return llm.TextResult("ERROR: write: " + err.Error()), nil

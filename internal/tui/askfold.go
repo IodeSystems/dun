@@ -9,7 +9,8 @@ import (
 
 // The person's asks (USER 2026-11-18): a ledger of their own, not plan
 // nodes, listed at the top of /plan from what dund sends (the plan event's
-// asks and intake, harness asktool.go). The intake (the messages the model
+// asks and intake). An older engine's: the asks ledger went with the legacy
+// profile, and a current engine sends none. The intake (the messages the model
 // has not acknowledged) is one row; only the ask the turn works shows
 // working, the other open ones "open · <age>"; done and filed asks fold
 // into one row, "▸ N done · M filed", opened to list them. A plan node

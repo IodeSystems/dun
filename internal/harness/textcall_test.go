@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/iodesystems/agentkit/agent"
@@ -28,9 +26,7 @@ func textCallHarness(t *testing.T, text func(int) string) (*Harness, *nudgeRunne
 	t.Setenv("DUN_HOME", t.TempDir())
 	h, err := Start(context.Background(), Config{
 		Workspace: dir, Servers: []mcpserver.Server{}, Client: r, Exec: &HostShell{Dir: dir},
-		SessionFile:     filepath.Join(dir, "s.jsonl"),
-		PlanNudgeRounds: -1, PlanNudgeFails: -1,
-		NoAsks: true, // no ask node, so no turn-end check: the requests counted are the corrections
+		SessionFile: filepath.Join(dir, "s.jsonl"), // no ask node, so no turn-end check: the requests counted are the corrections
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -110,31 +106,5 @@ func TestTextCall_CodeIgnored(t *testing.T) {
 	}
 	if n := r.calls(); n != 1 {
 		t.Fatalf("%d requests, want 1", n)
-	}
-}
-
-// A plan argument with the markup is refused with the guidance and nothing
-// is added; a tag named in prose or in inline code is accepted.
-func TestTextCall_PlanArgRefused(t *testing.T) {
-	h := planHarness(t, false)
-	d := withPlan(nil, h.planTools(), planStore{h}, nil)
-	args := `{"title":"build","details":` + strconv.Quote(dsmlSample) + `}`
-	out, err := d(context.Background(), *nudgeCall("p1", "plan_add", args))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(out.Text, "ERROR: plan_add refused") || !strings.Contains(out.Text, "tool API") {
-		t.Errorf("not refused: %s", out.Text)
-	}
-	if g, _ := (planStore{h}).View(context.Background()); len(g.Nodes) != 0 {
-		t.Errorf("node added: %+v", g.Nodes)
-	}
-	for _, ok := range []string{
-		`{"title":"document ` + "`<tool_call>`" + ` tags","done_when":"written"}`,
-		`{"title":"parser","details":"fix <tool_call> parsing","done_when":"tests pass"}`,
-	} {
-		if out, _ := d(context.Background(), *nudgeCall("p2", "plan_add", ok)); strings.HasPrefix(out.Text, "ERROR") {
-			t.Errorf("a tag named in text refused: %s", out.Text)
-		}
 	}
 }

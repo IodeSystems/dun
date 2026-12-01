@@ -114,14 +114,10 @@ func raglitDocsSink(docs mcpserver.Server, env []string) *mcpDocsSink {
 const NoResources = "serves no resources — nothing to index"
 
 // SyncMCPDocs copies server id's text resources into raglit's index and
-// returns a line for the user.
+// returns a line for the user. A scripted server is indexed like any: dun
+// connects every server itself, and the mode only changes what the model
+// is offered.
 func (h *Harness) SyncMCPDocs(ctx context.Context, id string) (string, error) {
-	h.srvMu.Lock()
-	s, _ := h.spec(id)
-	h.srvMu.Unlock()
-	if s.Via == mcpserver.ViaShell {
-		return "", fmt.Errorf("%s is scripted (hosted in the shell), and dun indexes the docs only of a server it connects to itself — /mcp mode %s standalone to index them", id, id)
-	}
 	if !h.mgr.ServerStarted(id) {
 		return "", fmt.Errorf("%s is not running — /mcp on %s first", id, id)
 	}

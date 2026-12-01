@@ -19,9 +19,9 @@ func TestStart_SlowServerJoinsAfterReady(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	ws := t.TempDir()
 	lsp, lspLog := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeSlowEnv+"=3000")
-	old := serverStartGrace
-	serverStartGrace = 200 * time.Millisecond
-	t.Cleanup(func() { serverStartGrace = old })
+	old := leanServerGrace
+	leanServerGrace = 200 * time.Millisecond
+	t.Cleanup(func() { leanServerGrace = old })
 	reported := make(chan error, 1)
 	t0 := time.Now()
 	h, err := Start(context.Background(), Config{
@@ -41,7 +41,7 @@ func TestStart_SlowServerJoinsAfterReady(t *testing.T) {
 		t.Fatalf("Start waited %s for a slow server", d)
 	}
 	hasTool := func() bool {
-		return slices.ContainsFunc(h.ToolNames(), func(n string) bool { return strings.Contains(n, "node_query") })
+		return slices.ContainsFunc(modelTools(h), func(n string) bool { return strings.Contains(n, "node_query") })
 	}
 	state := func() ServerState {
 		for _, st := range h.Servers() {
@@ -80,7 +80,7 @@ func TestStart_SlowServerJoinsAfterReady(t *testing.T) {
 		t.Fatalf("after it answered: %+v", st)
 	}
 	if !hasTool() {
-		t.Fatalf("its tools did not join: %v", h.ToolNames())
+		t.Fatalf("its tools did not join: %v", modelTools(h))
 	}
 	starts := 0
 	for _, l := range fakeLog(lspLog) {
@@ -98,9 +98,9 @@ func TestWaitServers_WaitsForTheStartInFlight(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	ws := t.TempDir()
 	lsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeSlowEnv+"=1500")
-	old := serverStartGrace
-	serverStartGrace = 100 * time.Millisecond
-	t.Cleanup(func() { serverStartGrace = old })
+	old := leanServerGrace
+	leanServerGrace = 100 * time.Millisecond
+	t.Cleanup(func() { leanServerGrace = old })
 	h, err := Start(context.Background(), Config{
 		Workspace: ws, Client: &scriptRunner{},
 		Servers: []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Args: []string{"mcp", "--root", ws}, Timeout: 20, Autostart: true}},
@@ -115,7 +115,7 @@ func TestWaitServers_WaitsForTheStartInFlight(t *testing.T) {
 	if ctx.Err() != nil {
 		t.Fatal("WaitServers did not return")
 	}
-	if !slices.ContainsFunc(h.ToolNames(), func(n string) bool { return strings.Contains(n, "node_query") }) {
-		t.Fatalf("after WaitServers the tools are not in: %v", h.ToolNames())
+	if !slices.ContainsFunc(modelTools(h), func(n string) bool { return strings.Contains(n, "node_query") }) {
+		t.Fatalf("after WaitServers the tools are not in: %v", modelTools(h))
 	}
 }

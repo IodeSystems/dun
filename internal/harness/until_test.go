@@ -2,7 +2,9 @@ package harness
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"github.com/iodesystems/dun/internal/ctl"
 	"os"
 	"path/filepath"
 	"strings"
@@ -75,7 +77,7 @@ func untilExec(k int, cmd string) *llm.ToolCall {
 func startUntil(t *testing.T, r *untilRunner, dir string, mut func(*Config)) *Harness {
 	t.Helper()
 	cfg := Config{Workspace: dir, Servers: []mcpserver.Server{}, Client: r, Exec: &HostShell{Dir: dir},
-		SessionFile: filepath.Join(dir, "s.jsonl"), PlanNudgeRounds: -1, PlanNudgeFails: -1, PlanStallRounds: -1, SettleDelay: -1}
+		SessionFile: filepath.Join(dir, "s.jsonl"), SettleDelay: -1}
 	if mut != nil {
 		mut(&cfg)
 	}
@@ -151,19 +153,24 @@ func TestUntil_NoProgress(t *testing.T) {
 
 func TestUntil_PlanDrained(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
 	r := &untilRunner{}
-	h := startUntil(t, r, t.TempDir(), nil)
+	h := startUntil(t, r, t.TempDir(), func(c *Config) { c.NoPlanAdvance = true })
 	defer h.Close()
-	planCall(t, h, "plan_add", `{"title":"one","done_when":"done"}`)
-	planCall(t, h, "plan_add", `{"title":"two","done_when":"done"}`)
-	planCall(t, h, "plan_update", `{"id":"1","status":"doing"}`)
-	planCall(t, h, "plan_update", `{"id":"2","status":"doing"}`)
+	addSteps(t, h, "one", "two")
+	for _, id := range []string{"1", "2"} {
+		if _, msg := ctlCall(t, h, h.lean.token, "plan.start", map[string]any{"id": id}); msg != "" {
+			t.Fatal(msg)
+		}
+	}
 	r.act = func(k int) *llm.ToolCall {
 		if k > 2 {
 			return nil
 		}
-		id := string(rune('0' + k))
-		return nudgeCall("p"+id, "plan_close", `{"outcome":"done","id":"`+id+`","account":"done it"}`)
+		// The model's dunctl plan close, as the turn's round runs.
+		raw, _ := json.Marshal(map[string]any{"id": string(rune('0' + k)), "account": "done it"})
+		_, _ = ctl.Call(context.Background(), h.lean.sock, ctl.Request{Method: "plan.close", Token: h.lean.token, Params: raw})
+		return untilExec(k, "true")
 	}
 	untilSet(t, h, "plan")
 	if got := drive(t, h); got != "plan drained (turn 2 of 20)" {
@@ -240,9 +247,9 @@ func TestUntil_GoalCheck(t *testing.T) {
 	}
 }
 
-// ask_user in a run's turn pauses it while open, and the run goes on when
-// it is answered, its counters kept; the continue turns are user-set, so
-// ask_user is not refused there.
+// dunctl ask in a run's turn pauses it while open, and the run goes on
+// when it is answered, its counters kept; the continue turns are user-set,
+// so the question is not refused there.
 func TestUntil_AskPauses(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	asked := 0
@@ -250,10 +257,11 @@ func TestUntil_AskPauses(t *testing.T) {
 	var during UntilSnapshot
 	r := &untilRunner{act: func(k int) *llm.ToolCall {
 		if k == 2 {
-			return nudgeCall("q", "ask_user", `{"question":"which?","options":["a","b"],"recommended":"a"}`)
+			return nudgeCall("q", "bash", leanAskCmd)
 		}
 		return untilExec(k, "true")
 	}}
+	t.Setenv("HOME", t.TempDir())
 	h = startUntil(t, r, t.TempDir(), func(c *Config) {
 		c.Ask = func(context.Context, string, []string, bool, bool, []string) (string, error) {
 			asked++

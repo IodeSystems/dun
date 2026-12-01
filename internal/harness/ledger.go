@@ -3,7 +3,9 @@ package harness
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"github.com/iodesystems/dun/internal/fsutil"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,15 +17,13 @@ import (
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
-	"github.com/iodesystems/agentkit/taskgraph"
 
 	"github.com/iodesystems/dun/internal/numfmt"
 )
 
 // ledger.go — the turn ledger (USER 2026-11-17): what each turn did, from
-// its own tool events, with no model call. The facts of a turn go to the
-// asks open during it (asks.go); a turn that served no ask and made a tool
-// call is its own /journal entry (kind "turn").
+// its own tool events, with no model call. A turn that made a tool call is
+// its own /journal entry (kind "turn").
 //
 // Recorded per tool call, at the outermost dispatcher (withLedger), for the
 // root and its sub-agents alike (a child's calls carry its number):
@@ -337,17 +337,17 @@ func (f LedgerFacts) Text() string {
 // ledgerState is the root's open turn. Events that arrive between turns (a
 // job or a sub-agent ending while idle) go into the next turn.
 type ledgerState struct {
-	mu      sync.Mutex
-	open    bool
-	turn    int // the session's turn number (asks.go counts them)
-	start   time.Time
-	stats0  TurnStats         // the round stats as the turn began
-	heads   map[string]string // workspace → HEAD as the turn began
-	facts   LedgerFacts
-	touched []string // plan node ids changed during the turn
-	// asked are the asks open during the turn: open at its start, or opened
-	// in it (asks.go).
-	asked []int
+	mu     sync.Mutex
+	open   bool
+	turn   int // the session's turn number (ledgerNextTurn)
+	start  time.Time
+	stats0 TurnStats         // the round stats as the turn began
+	heads  map[string]string // workspace → HEAD as the turn began
+	facts  LedgerFacts
+	// count is the session's turns so far, and counted whether it was
+	// read from its sidecar (turnsFile).
+	count   int
+	counted bool
 	// pendingOutcome is a finished turn's outcome, not yet written to the
 	// rounds ledger: it is written when the NEXT user message arrives, which
 	// is also when the user's correction or acceptance is recorded (the
@@ -556,21 +556,9 @@ func (h *Harness) ledgerAgent(n int, title, event, outcome string) {
 	}
 }
 
-// ledgerTouched notes plan nodes a change touched, for attribution (asks.go).
-func (h *Harness) ledgerTouched(cs []taskgraph.Change) {
-	if h.isChild() {
-		return
-	}
-	h.ledger.mu.Lock()
-	defer h.ledger.mu.Unlock()
-	for _, c := range cs {
-		h.ledger.touched = append(h.ledger.touched, c.ID)
-	}
-}
-
 // ── the turn ────────────────────────────────────────────────────────────
 
-// ledgerBegin opens the turn: HEADs, round stats, the asks open now.
+// ledgerBegin opens the turn: HEADs, round stats, its number.
 func (h *Harness) ledgerBegin() {
 	if h.isChild() {
 		return
@@ -579,29 +567,58 @@ func (h *Harness) ledgerBegin() {
 	h.rounds.mu.Lock()
 	s0 := h.rounds.turn
 	h.rounds.mu.Unlock()
-	open := h.asksOpenNow()
-	turn := h.askTurnBegin()
 	h.ledger.mu.Lock()
-	h.ledger.turn = turn
+	h.ledger.turn = h.ledgerNextTurnLocked()
 	h.ledger.open, h.ledger.start, h.ledger.stats0, h.ledger.heads = true, time.Now(), s0, heads
-	h.ledger.touched, h.ledger.asked = nil, open
 	h.ledger.mu.Unlock()
 }
 
-// ledgerTake closes the turn and returns its facts, and the plan nodes and
-// asks it touched; ok false when no turn was open.
-func (h *Harness) ledgerTake(err error, interrupted bool) (f LedgerFacts, start time.Time, turn int, touched []string, asked []int, ok bool) {
+// turnsFile keeps the session's turn count, in the file the asks ledger
+// kept it in (an older session's count goes on).
+func turnsFile(sessionFile string) string {
+	return strings.TrimSuffix(sessionFile, ".jsonl") + ".asks.json"
+}
+
+// ledgerNextTurnLocked counts a turn and returns its number. Under
+// ledger.mu.
+func (h *Harness) ledgerNextTurnLocked() int {
+	var d struct {
+		Turn int `json:"turn"`
+	}
+	f := h.cfg.SessionFile
+	if !h.ledger.counted {
+		h.ledger.counted = true
+		if f != "" {
+			if b, err := os.ReadFile(turnsFile(f)); err == nil {
+				_ = json.Unmarshal(b, &d)
+				h.ledger.count = d.Turn
+			}
+		}
+	}
+	h.ledger.count++
+	if f != "" {
+		d.Turn = h.ledger.count
+		if b, err := json.Marshal(d); err == nil {
+			_ = fsutil.WriteAtomic(turnsFile(f), append(b, '\n'), 0o600)
+		}
+	}
+	return h.ledger.count
+}
+
+// ledgerTake closes the turn and returns its facts; ok false when no turn
+// was open.
+func (h *Harness) ledgerTake(err error, interrupted bool) (f LedgerFacts, start time.Time, turn int, ok bool) {
 	h.ledger.mu.Lock()
 	if !h.ledger.open {
 		h.ledger.mu.Unlock()
-		return LedgerFacts{}, time.Time{}, 0, nil, nil, false
+		return LedgerFacts{}, time.Time{}, 0, false
 	}
 	turn = h.ledger.turn
 	heads0 := h.ledger.heads
-	start, touched, asked = h.ledger.start, h.ledger.touched, h.ledger.asked
+	start = h.ledger.start
 	s0 := h.ledger.stats0
 	f = h.ledger.facts
-	h.ledger.facts, h.ledger.open, h.ledger.touched, h.ledger.asked = LedgerFacts{}, false, nil, nil
+	h.ledger.facts, h.ledger.open = LedgerFacts{}, false
 	h.ledger.mu.Unlock()
 
 	h.rounds.mu.Lock()
@@ -628,11 +645,11 @@ func (h *Harness) ledgerTake(err error, interrupted bool) (f LedgerFacts, start 
 		f.Commits = append(f.Commits, c)
 	}
 	f.capLists()
-	return f, start, turn, touched, asked, true
+	return f, start, turn, true
 }
 
-// ledgerEnd closes the turn and files its facts: to the asks open during
-// it, or, with none and a tool call made, as a turn entry (asks.go). The
+// ledgerEnd closes the turn and files its facts: with a tool call made,
+// as a turn entry (/journal). The
 // turn's outcome (commits, last test verdict) is stashed as pending for the
 // rounds ledger: it is written when the NEXT user message arrives, which is
 // also when the user's correction or acceptance is recorded.
@@ -640,13 +657,21 @@ func (h *Harness) ledgerEnd(ctx context.Context, err error) {
 	if h.isChild() {
 		return
 	}
-	interrupted := err != nil && (interruptedErr(err) || interrupted(ctx))
-	f, start, turn, touched, asked, ok := h.ledgerTake(err, interrupted)
+	interrupted := err != nil && (errors.Is(err, ErrInterrupted) || interrupted(ctx))
+	f, start, turn, ok := h.ledgerTake(err, interrupted)
 	if !ok {
 		return
 	}
 	h.noteTurnOutcome(f, turn)
-	h.asksFile(ctx, f, start, turn, touched, asked)
+	if f.ToolCalls > 0 {
+		end := time.Now()
+		t := TurnLedger{N: turn, Start: start, End: end, Facts: f}
+		e := JournalEntry{At: end, Kind: JournalTurn, Title: fmt.Sprintf("turn %d", turn), Turn: &t}
+		e.Tokens = h.estimate(e.Body())
+		if h.journalAdd(e) == nil {
+			h.ledgerIndex(ctx, e, "ledger", fmt.Sprintf("turn-%d-%d", turn, end.UnixNano()))
+		}
+	}
 }
 
 // noteTurnOutcome stashes a finished turn's outcome for the rounds ledger.
@@ -831,4 +856,14 @@ func lineDiff(a, b string) (added, removed int) {
 		}
 	}
 	return m, n
+}
+
+// ledgerIndex puts a ledger entry in the sessions index (kind:<kind>), so
+// session_search finds "which turn changed X".
+func (h *Harness) ledgerIndex(ctx context.Context, e JournalEntry, kind, key string) {
+	x := h.sessionIndex()
+	if x == nil {
+		return
+	}
+	_ = x.Put(ctx, agent.SessionDoc{Key: key, Kind: kind, Name: e.Line(0), Summary: e.Body()})
 }

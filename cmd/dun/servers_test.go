@@ -222,7 +222,7 @@ func TestRunAllServersCmd_RestartsRunningOnesAndSkipsTheRest(t *testing.T) {
 	h, err := harness.Start(ctx, harness.Config{
 		Workspace: dir,
 		Servers: []mcpserver.Server{
-			{ID: mcpserver.ServerShell, Command: "mcpshell", Args: []string{"mcp", "--files-dir", dir}, Timeout: 30},
+			{ID: "probe", Command: "mcpshell", Args: []string{"mcp", "--files-dir", dir}, Timeout: 30},
 			{ID: mcpserver.ServerDocs, Command: "definitely-not-a-real-binary-xyz", Timeout: 5},
 		},
 	})
@@ -231,12 +231,12 @@ func TestRunAllServersCmd_RestartsRunningOnesAndSkipsTheRest(t *testing.T) {
 	}
 	defer h.Close()
 
-	if err := h.StartServer(ctx, mcpserver.ServerShell); err != nil {
+	if err := h.StartServer(ctx, "probe"); err != nil {
 		t.Fatal(err)
 	}
-	before, _ := stateOf(h, mcpserver.ServerShell)
+	before, _ := stateOf(h, "probe")
 	if !before.Running || before.Tools == 0 {
-		t.Fatalf("shell should be up with tools before the restart: %+v", before)
+		t.Fatalf("probe should be up with tools before the restart: %+v", before)
 	}
 
 	out := runServerCmd(ctx, h, enginecmd.AllServers, "restart")
@@ -249,9 +249,9 @@ func TestRunAllServersCmd_RestartsRunningOnesAndSkipsTheRest(t *testing.T) {
 	}
 	// The point of a restart is a WORKING server on the other side, not just a
 	// dead one: the tools have to come back.
-	after, _ := stateOf(h, mcpserver.ServerShell)
+	after, _ := stateOf(h, "probe")
 	if !after.Running || after.Tools != before.Tools {
-		t.Errorf("shell should be back with its tools: before=%+v after=%+v", before, after)
+		t.Errorf("probe should be back with its tools: before=%+v after=%+v", before, after)
 	}
 }
 
@@ -264,21 +264,21 @@ func TestRunServerCmd_RestartNamedStartsAStoppedServer(t *testing.T) {
 	dir := t.TempDir()
 	h, err := harness.Start(ctx, harness.Config{
 		Workspace: dir,
-		Servers:   []mcpserver.Server{{ID: mcpserver.ServerShell, Command: "mcpshell", Args: []string{"mcp", "--files-dir", dir}, Timeout: 30}},
+		Servers:   []mcpserver.Server{{ID: "probe", Command: "mcpshell", Args: []string{"mcp", "--files-dir", dir}, Timeout: 30}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer h.Close()
 
-	if st, _ := stateOf(h, mcpserver.ServerShell); st.Running {
-		t.Fatal("nothing autostarts, so shell should be down")
+	if st, _ := stateOf(h, "probe"); st.Running {
+		t.Fatal("nothing autostarts, so probe should be down")
 	}
-	out := runServerCmd(ctx, h, mcpserver.ServerShell, "restart")
+	out := runServerCmd(ctx, h, "probe", "restart")
 	if !strings.Contains(out, "started") || strings.Contains(out, "restarted") {
 		t.Errorf("a stopped server that was NAMED should report a start, not a restart: %q", out)
 	}
-	if st, _ := stateOf(h, mcpserver.ServerShell); !st.Running {
+	if st, _ := stateOf(h, "probe"); !st.Running {
 		t.Error("naming a stopped server should start it")
 	}
 }

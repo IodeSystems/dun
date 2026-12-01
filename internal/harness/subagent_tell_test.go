@@ -87,7 +87,7 @@ func TestSubAgent_TellMidRunRidesTheToolResult(t *testing.T) {
 	var mu sync.Mutex
 	var second []llm.Message
 	child := &scriptRunner{rounds: []roundFn{
-		gated(callRound("c1", "tell_parent", `{"status":"reading"}`), started, release),
+		gated(callRound("c1", "read", `{"path":"notes.txt"}`), started, release),
 		seen(&mu, &second, textRound("done, the other way")),
 	}}
 	h := startParentOf(t, child)

@@ -168,7 +168,7 @@ func startFolding(t *testing.T, r *modeRunner) (*Harness, *[]string) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	dir := t.TempDir()
 	cfg := Config{Workspace: dir, Servers: []mcpserver.Server{}, Client: r, Exec: &HostShell{Dir: dir},
-		SessionFile: filepath.Join(dir, "20261120-120000.jsonl"), PlanNudgeRounds: -1, PlanNudgeFails: -1, PlanStallRounds: -1}
+		SessionFile: filepath.Join(dir, "20261120-120000.jsonl")}
 	h, err := Start(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)

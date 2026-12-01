@@ -43,7 +43,7 @@ func legacyResumePending(sessionFile string) bool {
 // leanFromLegacy runs the move once, on a root at Start. The plan import,
 // the model's note and the UI line; then the mark is cleared.
 func (h *Harness) leanFromLegacy() {
-	if !h.cfg.Lean || h.parent != nil || !h.fromLegacy {
+	if h.parent != nil || !h.fromLegacy {
 		return
 	}
 	tools := legacyToolsUsed(h.store.History())

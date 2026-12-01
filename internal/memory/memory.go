@@ -1,7 +1,6 @@
 package memory
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -17,8 +16,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/iodesystems/agentkit/agent"
-	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/dunhome"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/project"
@@ -134,45 +131,6 @@ func migrateFrom(old, new string) {
 			log.Printf("dun: memory: migrating %s: %v", e.Name(), err)
 		}
 	}
-}
-
-func ToolDef() llm.ToolDef {
-	var td llm.ToolDef
-	td.Type = "function"
-	td.Function.Name = "memory"
-	td.Function.Description = "Save a note for later sessions on this project, or fix one. A saved note comes back " +
-		"to you unasked when a later conversation is about it. Save ONLY what a later session would need and could " +
-		"not get from the code, the git history or the docs: the user's preferences and corrections, decisions and " +
-		"their reasons, pitfalls found the hard way. Do NOT save code facts, file contents or task progress. One " +
-		"fact per note, written to stand alone — the reader will not see this conversation. action add writes a " +
-		"new note. A note records what was true when it was written: when the user says otherwise or the code " +
-		"shows otherwise, refine it (new content) or void it (no longer applies), with why and source; confirm " +
-		"one you checked against the code and found right. refine, void and confirm find the note by old_text, a " +
-		"phrase copied from it or its question, or its path (memory:<name>). kind strategy saves an approach that " +
-		"worked and will work again (name: a short slug; content: the detail, optional); kind constraint saves a " +
-		"rule the user set for how to work, only when the user states it. Read any by its path with file_read: " +
-		"memory:<name>, strategy:<name>, constraint:<name>."
-	td.Function.Parameters = map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"action": map[string]any{"type": "string", "enum": []string{"add", "refine", "void", "confirm"}},
-			"kind": map[string]any{"type": "string", "enum": []string{KindMemory, KindStrategy, KindConstraint},
-				"description": "memory (default): a fact; strategy: an approach; constraint: a rule the user set"},
-			"name":     map[string]any{"type": "string", "description": "add: a short name, a few words (made a slug); required for strategy and constraint"},
-			"content":  map[string]any{"type": "string", "description": "add/refine: the note — the fact and where it applies, and why it holds only if that was said; never add a reason or consequence nobody stated, and no dates (dun records when)"},
-			"question": map[string]any{"type": "string", "description": "add/refine: the question this note answers, in the words a later user would ask it"},
-			"old_text": map[string]any{"type": "string", "description": "refine/void/confirm: a phrase copied exactly from the note or its question, or its path (strategy:<name>)"},
-			"why":      map[string]any{"type": "string", "description": "refine/void/confirm: the evidence — the user's own words, or the file you read and what it says. A confirm needs that check done first: \"the user asked me to check\" is not evidence. No dates — dun records when"},
-			"source":   map[string]any{"type": "string", "enum": []string{"user", "code"}, "description": "refine/void/confirm: who says so — the user, or the code as it is now"},
-			"public":   map[string]any{"type": "boolean", "description": "add: share with everyone on this project (default: private to you)"},
-			"scope": map[string]any{"type": "string", "enum": []string{"project", "global"},
-				"description": "add: project (default) for a fact about this project; global for one that holds in every project, such as how the user works"},
-			"tags": map[string]any{"type": "array", "items": map[string]any{"type": "string"},
-				"description": "add/refine: a few short topic words, such as build or deploy (refine: replaces them)"},
-		},
-		"required": []string{"action"},
-	}
-	return td
 }
 
 type toolArgs struct {
@@ -665,24 +623,6 @@ func (m *Store) Holds(path string) bool {
 		}
 	}
 	return false
-}
-
-// WithTool handles the memory tool locally; everything else routes onward.
-// call parses and applies one call's arguments and returns the result the
-// model reads (Stores.Call).
-func WithTool(inner agent.ToolDispatcher, call func(rawArgs string) string, onCall func(string, map[string]any, string)) agent.ToolDispatcher {
-	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
-		if tc.Function.Name != "memory" {
-			return inner(ctx, tc)
-		}
-		out := call(tc.Function.Arguments)
-		if onCall != nil {
-			var a map[string]any
-			_ = json.Unmarshal([]byte(tc.Function.Arguments), &a)
-			onCall("memory", a, out)
-		}
-		return llm.TextResult(out), nil
-	}
 }
 
 // Call parses and applies one memory call on m (the notes store), rendering

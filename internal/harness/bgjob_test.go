@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -241,10 +240,9 @@ func TestStartBackground_LogsAndReportsTheExitCode(t *testing.T) {
 	if !strings.Contains(notes[0], "FAILED (exit 2)") {
 		t.Errorf("the notice must carry the exit code: %q", notes[0])
 	}
-	// The log's path in the isolation tmp, read with file_read: the same
-	// file on the host and under --docker (isotmp.go). Not "grep it with
-	// exec", which needs a shell that may not see the file.
-	if !strings.Contains(notes[0], "job-1.log") || !strings.Contains(notes[0], "(file_read)") {
+	// The log's path in the isolation tmp: the same file on the host and
+	// under --docker (isotmp.go).
+	if !strings.Contains(notes[0], "Output: "+j.logPath) || !strings.HasSuffix(j.logPath, "1.out") {
 		t.Errorf("the notice must name the log and how to read it: %q", notes[0])
 	}
 	if strings.Contains(notes[0], "grep it with exec") {
@@ -403,56 +401,6 @@ func TestJobs_MutedJobIsStillPushed(t *testing.T) {
 	})
 	if n := h.notes(); len(n) != 0 {
 		t.Errorf("a muted job must still say nothing to the model: %q", n)
-	}
-}
-
-// jobs(job:N, …) tunes a command's job and reports on it.
-func TestJobs_TuneACommandsJob(t *testing.T) {
-	h := testHarness(t)
-	j := testJob(h, 9, "build")
-	h.bgMu.Lock()
-	h.bgJobs = map[int]*bgJob{9: j}
-	h.bgMu.Unlock()
-
-	out := jobsCall(t, h, "jobs", `{"job":9,"every_bytes":100,"every_secs":90,"mute":false}`)
-	if !strings.Contains(out, "#9 RUNNING") || !strings.Contains(out, "every 100 B or 90s") {
-		t.Errorf("the report should lead with the job's state and say its monitor: %q", out)
-	}
-	j.mu.Lock()
-	mon := j.mon
-	j.mu.Unlock()
-	if mon.EveryBytes != 100 || mon.EverySecs != 90 || mon.Mute {
-		t.Errorf("settings were not applied: %+v", mon)
-	}
-}
-
-// every_secs under 60 is raised to 60, and the tool result says so; 0 stays
-// off.
-func TestJobs_EverySecsFloor(t *testing.T) {
-	h := testHarness(t)
-	j := testJob(h, 9, "build")
-	h.bgMu.Lock()
-	h.bgJobs = map[int]*bgJob{9: j}
-	h.bgMu.Unlock()
-
-	out := jobsCall(t, h, "jobs", `{"job":9,"every_secs":5}`)
-	if !strings.Contains(out, "every_secs 5 raised to 60") || !strings.Contains(out, "#9 RUNNING") {
-		t.Errorf("the clamp must be told, before the report: %q", out)
-	}
-	j.mu.Lock()
-	got := j.mon.EverySecs
-	j.mu.Unlock()
-	if got != minReportSecs {
-		t.Errorf("EverySecs = %d, want %d", got, minReportSecs)
-	}
-	if out := jobsCall(t, h, "jobs", `{"job":9,"every_secs":0}`); strings.Contains(out, "raised") {
-		t.Errorf("0 (off) must not be raised: %q", out)
-	}
-	j.mu.Lock()
-	got = j.mon.EverySecs
-	j.mu.Unlock()
-	if got != 0 {
-		t.Errorf("every_secs 0 = %d, want off", got)
 	}
 }
 
@@ -687,67 +635,17 @@ func TestBgJob_CompletionStillWakesATurn(t *testing.T) {
 	}
 }
 
-// A running job's reply says what its processes are doing (USER 2026-10-28):
-// a sleeping command reads as idle, with its fds and where it waits.
-func TestJobs_ReplyCarriesProcessUsage(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the full set is read from /proc")
-	}
-	h := testHarness(t)
-	be := &HostShell{Dir: t.TempDir()}
-	t.Cleanup(be.Close)
-	j := h.newJobStarted(be, "sleep 30")
-	t.Cleanup(func() { j.killAndWait("test") })
-	// The group is reported by the exec backend once it exists (notePGID);
-	// wait on that signal. The cap is absolute, so a backend that never
-	// reports fails loudly instead of the test waiting forever.
-	select {
-	case <-j.pgidCh:
-	case <-time.After(30 * time.Second):
-		t.Fatal("the job never learned its process group")
-	}
-	// The shell may still fork the sleep after the first sample, and a
-	// process with no earlier sample is unrated (no "cpu N%"). Sample until
-	// the group is rated with the same size as the sample before, so the
-	// report's own samples are rated too.
-	prev := -1
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
-		u := h.procs.Sample(j.info().PGID)
-		if u.Rated && len(u.Procs) == prev {
-			break
-		}
-		prev = len(u.Procs)
-	}
-	// The settled reading of a sleep group is cpu 0% and an idle verdict.
-	// Trusting the first sample is the flake: under load its first tick can
-	// read nonzero utime, so the line says "cpu N%". Sample within a window
-	// and require the settled reading to APPEAR (TestSample_BusyAndIdle does
-	// the same for the live read).
-	var last string
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
-		last = jobReport(j)
-		if strings.Contains(last, "processes: cpu 0%") && strings.Contains(last, "fds") && strings.Contains(last, "idle") {
-			break
-		}
-	}
-	if !strings.Contains(last, "processes: cpu 0%") || !strings.Contains(last, "fds") || !strings.Contains(last, "idle") {
-		t.Fatalf("no usage in the reply:\n%s", last)
-	}
-	t.Log(last)
-}
-
 // The handoff says ending the turn is safe (every driver — root and
-// sub-agent — waits for a running job and wakes the model), names the
-// progress report, and says the monitor sees only stdout/stderr
-// (Terminal-Bench: a model slept beside a job whose output went to files).
-// A sub-agent's work loop now waits for its jobs too, so it gets the same
-// "safe" message as a root.
+// sub-agent — waits for a running job and wakes the model with its end),
+// not to sleep or poll, and names the commands that manage the job
+// (Terminal-Bench: a model slept beside its job). A sub-agent's work loop
+// waits for its jobs too, so it gets the same message as a root.
 func TestHandoffNotice_SaysEndingTheTurnIsSafe(t *testing.T) {
 	h := testHarness(t)
 	j := &bgJob{id: 3, command: "make", h: h}
 	out := j.handoffNotice(15 * time.Minute)
-	for _, want := range []string{"background job #3", "Do not sleep or poll", "ending your turn is safe",
-		"wakes you when it finishes", "jobs({job: 3, every_secs: 60})", "every_bytes", "stdout/stderr", "written to a file"} {
+	for _, want := range []string{"background job 3", "do not sleep or poll", "end your turn",
+		"Its end arrives as a notice", "dunctl bash ls|kill|monitor 3"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("handoff missing %q:\n%s", want, out)
 		}
@@ -756,7 +654,7 @@ func TestHandoffNotice_SaysEndingTheTurnIsSafe(t *testing.T) {
 	// jobs and wakes on completion, just like the root drivers.
 	child := &bgJob{id: 1, command: "make", h: &Harness{parent: h}}
 	out = child.handoffNotice(time.Minute)
-	if !strings.Contains(out, "ending your turn is safe") {
+	if !strings.Contains(out, "end your turn") {
 		t.Errorf("a sub-agent must be told ending its turn is safe:\n%s", out)
 	}
 }
@@ -842,7 +740,7 @@ func TestBGMonitorInputWait(t *testing.T) {
 		if n := h.notes(); len(n) != 1 {
 			t.Fatalf("a first block must notify once, got %d: %q", len(n), n)
 		}
-		j.inputWaitFromSample(busyUsage()) // the block ends
+		j.inputWaitFromSample(busyUsage())    // the block ends
 		j.inputWaitFromSample(blockedUsage()) // blocks again
 		if n := h.notes(); len(n) != 1 {
 			t.Errorf("a re-block after the flag cleared must notify again, got %d: %q", len(n), n)

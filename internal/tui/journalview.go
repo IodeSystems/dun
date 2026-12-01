@@ -18,7 +18,7 @@ func entryCount(n int) string {
 
 // /journal in the TUI: a screen (panes.go) with a status pane over the
 // entries, newest first: time, kind (fold, now, ask, turn), title,
-// tokens; an ask or turn row is its ledger line (harness/asks.go).
+// tokens; an ask or turn row is its ledger line (harness/ledgerentries.go).
 // enter opens one. The engine sends them (control "journal" "screen", a
 // journal event) and again after a /journal now; other clients get
 // /journal's text listing and /journal view <n> (dun/journal.go).

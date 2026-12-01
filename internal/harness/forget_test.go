@@ -47,15 +47,13 @@ func TestForget_FoldAndRecapForgetRecapCues(t *testing.T) {
 	}
 }
 
-// What the person sees once per session, and the learn cost cap, stay set.
+// What the person sees once per session stays set.
 func TestForget_KeepsUserFacingOnce(t *testing.T) {
 	h := newNoteHarness(t)
 	h.setupSaid = map[string]bool{"lsp": true}
 	h.indexAsked = map[string]bool{"lsp": true}
-	h.learn.calls = 2
 	h.noteCompactionCause(agent.CompactionInfo{SubsumedCount: 4}, foldByOverflow)
-	if !h.setupSaid["lsp"] || !h.indexAsked["lsp"] || h.learn.calls != 2 {
-		t.Errorf("a fold reset user-facing state: setupSaid=%v indexAsked=%v learn.calls=%d",
-			h.setupSaid, h.indexAsked, h.learn.calls)
+	if !h.setupSaid["lsp"] || !h.indexAsked["lsp"] {
+		t.Errorf("a fold reset user-facing state: setupSaid=%v indexAsked=%v", h.setupSaid, h.indexAsked)
 	}
 }

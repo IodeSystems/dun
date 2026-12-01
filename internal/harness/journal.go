@@ -33,10 +33,9 @@ import (
 //     session's entries since the last journal entry. Its text is written to
 //     <session>.journal/<n>.md, so the sessions index can hold it as it holds
 //     the folds.
-//   - ask: a message the person typed, closed (done, dropped) or still open
-//     as the session ended, with what the turns that served it did (asks.go,
-//     ledger.go). Open asks are listed after the kept entries, as open.
-//   - turn: a turn that served no ask and made a tool call: its facts.
+//   - ask: an older session's: the asks ledger (removed with the legacy
+//     profile) wrote one per ask, with what the turns that served it did.
+//   - turn: a turn that made a tool call: its facts (ledger.go).
 //
 // Kept in <session>.journal.jsonl, one entry per line, append-only, so a
 // resumed session keeps its journal. The root session's only.
@@ -122,13 +121,11 @@ func (h *Harness) journalAdd(e JournalEntry) error {
 	return f.Close()
 }
 
-// Journal is the session's entries, oldest first: entry n is [n-1]. The
-// open asks come last, not kept (asks.go).
+// Journal is the session's entries, oldest first: entry n is [n-1].
 func (h *Harness) Journal() []JournalEntry {
 	h.journal.mu.Lock()
-	out := h.journalLocked()
-	h.journal.mu.Unlock()
-	return append(out, h.openAskEntries()...)
+	defer h.journal.mu.Unlock()
+	return h.journalLocked()
 }
 
 func (h *Harness) journalLocked() []JournalEntry {

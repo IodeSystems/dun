@@ -69,7 +69,6 @@ func (t *turnTracker) change(queue bool, f func(*proto.TurnState)) {
 	if queue && t.h != nil {
 		if h := t.h(); h != nil {
 			t.st.Queued = queuedProto(h.QueuedUser())
-			t.st.NotesWaiting = h.NotesWaiting()
 			t.st.NetWait = netWaitProto(h.NetWait())
 		}
 	}

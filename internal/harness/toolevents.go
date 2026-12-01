@@ -39,8 +39,8 @@ type ToolEnd struct {
 	Result  string
 	IsError bool
 	Elapsed time.Duration
-	// Agent is the sub-agent an agent call started or acted on (withAgent
-	// notes it); 0 for any other call and for one that reached no agent.
+	// Agent is the sub-agent an agent call acted on (the legacy agent tool's,
+	// by its id argument); 0 for any other call.
 	Agent int
 	// Edits are the files the call changed (withEdits, fileedits.go).
 	Edits []FileEdit
@@ -138,16 +138,6 @@ func (c *toolCur) noteEdits(id string, e []FileEdit) {
 	defer c.mu.Unlock()
 	if f := c.frameLocked(func(f *toolFrame) bool { return f.id == id }); f != nil {
 		f.edits = e
-	}
-}
-
-// noteAgent records the sub-agent call id reached, for its tool_result
-// event.
-func (c *toolCur) noteAgent(id string, n int) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if f := c.frameLocked(func(f *toolFrame) bool { return f.id == id }); f != nil {
-		f.agent = n
 	}
 }
 

@@ -12,9 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,8 +21,6 @@ import (
 	"github.com/iodesystems/agentkit/llm"
 
 	"github.com/iodesystems/dun/internal/mcpserver"
-	"github.com/iodesystems/dun/internal/memory"
-	"github.com/iodesystems/dun/proto"
 )
 
 // startFakeRaglit starts a harness on ws whose raglit is the fake, with the
@@ -86,18 +82,6 @@ func containsAll(s string, parts []string) bool {
 	return true
 }
 
-func writeHits(t *testing.T, path string, ids ...string) {
-	t.Helper()
-	var hits []map[string]any
-	for _, id := range ids {
-		hits = append(hits, map[string]any{"doc_id": id, "title": filepath.Base(id), "score": 1.0, "snippet": "a fragment"})
-	}
-	b, _ := json.Marshal(hits)
-	if err := os.WriteFile(path, b, 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // surfaceOnce appends a user message and runs the preparer the turn would,
 // returning the aside it appended ("" for none).
 func surfaceOnce(t *testing.T, h *Harness, text string) string {
@@ -154,137 +138,6 @@ func TestRaglitStart_IngestsTheWorkspace(t *testing.T) {
 	}
 	if st, _ := serverState(h, mcpserver.ServerDocs); st.ID != mcpserver.ServerDocs {
 		t.Fatal("raglit is not listed")
-	}
-}
-
-// Before a turn, raglit's search and dund's memories are asked about the
-// conversation and each group's clear winner comes back as one aside: a
-// memory note from dund (with the refine cue), a skill (as a load cue naming
-// the skill), an MCP server's documentation, and the workspace's own file
-// (inlined, being short).
-func TestRaglit_SurfacesMemorySkillMCPAndWorkspaceHitsBeforeATurn(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("DUN_HOME", home)
-	writeSkill(t, filepath.Join(home, "skills"), "zebra-deploy", "---\nname: zebra-deploy\ndescription: deploy to the zebra cluster\n---\nuse --frostbite")
-	ws := t.TempDir()
-	rag := &fakeRag{}
-	h, logPath, hits := startFakeRaglitRag(t, ws, true, rag)
-	skillMD := filepath.Join(home, "skills", "zebra-deploy", "SKILL.md")
-	waitFor(t, 10*time.Second, func() bool { _, ok := h.skillForDoc(skillMD); return ok })
-
-	m := h.memoryStore()
-	if m == nil {
-		t.Fatal("no memory store with a RagLink")
-	}
-	note := filepath.Join(m.Dir(), "zebra.md")
-	mcpDoc := filepath.Join(mcpDocsRoot(), "corp", "runbook.md")
-	wsDoc := filepath.Join(ws, "notes.md")
-	writeRule(t, note, "Zebra deploys need --frostbite.")
-	writeRule(t, mcpDoc, "# Runbook\nzebra nodes run the old kernel")
-	writeRule(t, wsDoc, "zebra notes from the workspace")
-	writeHits(t, hits, skillMD, mcpDoc, wsDoc)
-	rag.mu.Lock()
-	rag.hits = map[string][]proto.RagHit{memory.KeyFor(ws): {{Path: "file://" + note, Title: "zebra.md",
-		Text: "Zebra deploys need --frostbite.", Score: 3, Matched: 2, Terms: 2}}}
-	rag.mu.Unlock()
-
-	aside := surfaceOnce(t, h, "how do I deploy to zebra?")
-	for _, want := range []string{
-		"A note an earlier session on this project saved may apply", "Zebra deploys need --frostbite.",
-		"A skill matches what you are working on", `call skill name="zebra-deploy"`,
-		"From the documentation of an MCP server you have:", "zebra nodes run the old kernel",
-		"zebra notes from the workspace",
-	} {
-		if !strings.Contains(aside, want) {
-			t.Errorf("the aside lacks %q:\n%s", want, aside)
-		}
-	}
-	logHas(t, logPath, "call search", "deploy to zebra")
-	if surfaceOnce(t, h, "and zebra again") != "" {
-		t.Error("what surfaced once must not surface again")
-	}
-
-	if err := h.StopServer(mcpserver.ServerDocs); err != nil {
-		t.Fatal(err)
-	}
-	// The memories are dund's: their search stays.
-	if h.docsPrep == nil {
-		t.Error("the memory search went with raglit")
-	}
-}
-
-// Memory moved to dund (docs/rag.md, slice 5): raglit up does not bring the
-// memory tool, and its going does not take it away.
-func TestRaglit_MemoryIsNotTheDocsServers(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
-	ws := t.TempDir()
-	h, _, _ := startFakeRaglit(t, ws, true)
-	if slices.Contains(modelToolNames(h), "memory") || h.memoryStore() != nil {
-		t.Fatal("raglit brought the memory tool")
-	}
-	servers := []mcpserver.Server{{ID: mcpserver.ServerDocs, Command: h.cfg.Servers[0].Command, Timeout: 20, Args: h.cfg.Servers[0].Args}}
-	h2, err := Start(context.Background(), Config{Workspace: ws, Servers: servers, Rag: &fakeRag{}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(h2.Close)
-	if err := h2.StartServer(context.Background(), mcpserver.ServerDocs); err != nil {
-		t.Fatal(err)
-	}
-	if err := h2.StopServer(mcpserver.ServerDocs); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Contains(modelToolNames(h2), "memory") || h2.docsPrep == nil {
-		t.Error("memory or its recall went with raglit")
-	}
-}
-
-// With raglit up, the local skills go into index skills: each SKILL.md and
-// its reference files, and a hit on either maps back to the skill.
-func TestRaglit_SkillsIndexTakesSkillMDAndReferenceFiles(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("DUN_HOME", home)
-	writeSkill(t, filepath.Join(home, "skills"), "release", "---\nname: release\ndescription: cut a release\n---\nsee checklist.md")
-	ref := filepath.Join(home, "skills", "release", "checklist.md")
-	writeRule(t, ref, "- tag it")
-	ws := t.TempDir()
-	h, logPath, _ := startFakeRaglit(t, ws, true)
-	skillMD := filepath.Join(home, "skills", "release", "SKILL.md")
-	logHas(t, logPath, "raglit ingest --project "+mcpserver.RaglitProject(ws)+" --index skills --now", skillMD, ref)
-	waitFor(t, 10*time.Second, func() bool { hit, ok := h.skillForDoc(ref); return ok && hit.File == "checklist.md" })
-}
-
-// /rules index puts the root rules' imports into index rules, and a hit on
-// one surfaces under the rules cue.
-func TestRaglit_RulesIndexModeIngestsTheImportsAndSurfacesThem(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
-	ws := t.TempDir()
-	writeRule(t, filepath.Join(ws, "AGENTS.md"), "root rules\n@docs/zebra.md")
-	imp := filepath.Join(ws, "docs", "zebra.md")
-	writeRule(t, imp, "the zebra fact: always pass --frostbite")
-	h, logPath, hits := startFakeRaglit(t, ws, false)
-	if _, err := h.SetRulesMode(context.Background(), RulesIndex); err == nil || !strings.Contains(err.Error(), "/rag on") {
-		t.Errorf("index mode without raglit: %v", err)
-	}
-	if err := h.StartServer(context.Background(), mcpserver.ServerDocs); err != nil {
-		t.Fatal(err)
-	}
-	msg, err := h.SetRulesMode(context.Background(), RulesIndex)
-	if err != nil || !strings.Contains(msg, `going into index "rules"`) {
-		t.Fatalf("index mode: %q %v", msg, err)
-	}
-	logHas(t, logPath, "raglit ingest --project "+mcpserver.RaglitProject(ws)+" --index rules --now", imp)
-	waitFor(t, 10*time.Second, func() bool { return h.isRulesDoc(imp) })
-	if strings.Contains(h.Session.System, "the zebra fact") {
-		t.Error("an indexed import is still in the system prompt")
-	}
-	writeHits(t, hits, imp)
-	aside := surfaceOnce(t, h, "what about zebra?")
-	if !strings.Contains(aside, "From a file the project's rules import") || !strings.Contains(aside, "the zebra fact") {
-		t.Errorf("the rules hit: %q", aside)
-	}
-	if !strings.Contains(h.RulesStatus(), "mode index") {
-		t.Errorf("status: %q", h.RulesStatus())
 	}
 }
 

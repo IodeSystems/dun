@@ -261,36 +261,6 @@ func TestKillJob_AlreadyFinished(t *testing.T) {
 	}
 }
 
-// The model kills a job with jobs kill:true (or the old exec_monitor); the
-// job says the model did it.
-func TestJobs_KillCommand(t *testing.T) {
-	h := testHarness(t)
-	be := &HostShell{Dir: t.TempDir()}
-	t.Cleanup(be.Close)
-	j := h.newJobStarted(be, "sleep 30")
-	mon := withJobs(nil, h, nil)
-	call := func(args string) string {
-		var tc llm.ToolCall
-		tc.Function.Name, tc.Function.Arguments = "jobs", args
-		out, err := mon(context.Background(), tc)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return out.Text
-	}
-	if out := call(`{"kill":true}`); !strings.HasPrefix(out, "ERROR") {
-		t.Errorf("kill without a job: %q", out)
-	}
-	out := call(fmt.Sprintf(`{"job":%d,"kill":true}`, j.id))
-	if !strings.Contains(out, "killed by the model after") {
-		t.Errorf("jobs kill: %q", out)
-	}
-	kill := jobsToolDef(true, false).Function.Parameters.(map[string]any)["properties"].(map[string]any)["kill"].(map[string]any)
-	if !strings.Contains(kill["description"].(string), "ends the command and everything it started") {
-		t.Error("the tool definition must say what kill does")
-	}
-}
-
 // An interrupt does NOT kill the cut turn's jobs; it lists them, for the
 // model in the marker and for the user in InterruptedJobs, with the kill hint.
 // A job still inside its grace gets its number then.

@@ -26,13 +26,13 @@ func TestExec_JobFinishCutsAWaitingExec(t *testing.T) {
 	if el := time.Since(start); el > 5*time.Second {
 		t.Fatalf("job #1 finishing must end the wait: %s", el)
 	}
-	for _, want := range []string{"background job #2", "other background work finished",
-		"[background] background job #1 succeeded", "key-found"} {
+	for _, want := range []string{"background job 2", "other background work finished",
+		"[background] background job 1 succeeded", "key-found"} {
 		if !strings.Contains(out.Text, want) {
 			t.Errorf("result missing %q:\n%s", want, out.Text)
 		}
 	}
-	if n := strings.Count(out.Text, "background job #1 succeeded"); n != 1 {
+	if n := strings.Count(out.Text, "background job 1 succeeded"); n != 1 {
 		t.Errorf("the notice must be in the result once, got %d:\n%s", n, out.Text)
 	}
 	// Not delivered again: nothing is left to lift or to flush.

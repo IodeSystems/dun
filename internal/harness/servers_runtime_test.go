@@ -13,60 +13,6 @@ import (
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
-// Describing a tool family whose tools are absent is worse than saying nothing:
-// the model plans around node_query, calls it, and gets "unknown tool".
-func TestSystemFor_OnlyDescribesRunningFamilies(t *testing.T) {
-	shellOnly := systemFor([]mcpmgr.MCPTool{{Name: "eval", ServerID: mcpserver.ServerShell}}, HostExec{Dir: "/tmp"}, nil, "", false)
-	if strings.Contains(shellOnly, "node_query") {
-		t.Error("described code tools with no code server running")
-	}
-	if strings.Contains(shellOnly, "raglit") {
-		t.Error("described docs tools with no docs server running")
-	}
-	if !strings.Contains(shellOnly, "mcpshell") {
-		t.Error("dropped the family that IS running")
-	}
-	// dun's own tools are described by their definitions, once: the system
-	// prompt does not repeat them. What is not about one tool stays: the clip.
-	for _, own := range []string{"ask_user", "- exec:", "- recap:", "jobs"} {
-		if strings.Contains(shellOnly, own) {
-			t.Errorf("the system prompt repeats a tool's description (%q)", own)
-		}
-	}
-	if !strings.Contains(shellOnly, "file_read reads the rest") {
-		t.Error("with exec, the prompt must say a large result is clipped and where the rest is")
-	}
-	// No worktree or Docker → no containment line.
-	if strings.Contains(shellOnly, "Containment:") {
-		t.Error("should not mention containment with no worktree or Docker")
-	}
-
-	all := systemFor([]mcpmgr.MCPTool{
-		{Name: "node_query", ServerID: mcpserver.ServerCode},
-		{Name: "eval", ServerID: mcpserver.ServerShell},
-		{Name: "search", ServerID: mcpserver.ServerDocs},
-	}, DockerExec{Dir: "/work", Image: "golang:1.23"}, &Worktree{Path: "/tmp/wt", Branch: "feat"}, "", false)
-	for _, want := range []string{"node_query", "mcpshell", "raglit", "[docs] notes"} {
-		if !strings.Contains(all, want) {
-			t.Errorf("full tool set: missing %q", want)
-		}
-	}
-	// Should mention both worktree and Docker containment.
-	if !strings.Contains(all, "git worktree at /tmp/wt") {
-		t.Error("should mention worktree path")
-	}
-	if !strings.Contains(all, "Docker container") {
-		t.Error("should mention Docker containment")
-	}
-
-	// No backend, no exec tool — so describing one invites a call to something
-	// that is not there. Same rule as the MCP families.
-	none := systemFor([]mcpmgr.MCPTool{{Name: "eval", ServerID: mcpserver.ServerShell}}, nil, nil, "", false)
-	if strings.Contains(none, "clipped") {
-		t.Errorf("described exec with no backend configured:\n%s", none)
-	}
-}
-
 // A server that refuses to run must cost you that tool family and nothing else.
 // Losing a session because raglit is misconfigured is a worse outcome than
 // losing search.
@@ -84,7 +30,7 @@ func TestStart_FailingAutostartIsNotFatal(t *testing.T) {
 		t.Fatalf("a failing server should not fail Start: %v", err)
 	}
 	defer h.Close()
-	// Start waits only serverStartGrace for an autostart server; a loaded
+	// Start waits only leanServerGrace for an autostart server; a loaded
 	// machine can spend longer spawning sh. Wait for the start to settle.
 	h.WaitServers(context.Background())
 
@@ -124,46 +70,6 @@ func TestStartServer_FailureLeavesSessionUsable(t *testing.T) {
 	}
 	if st, _ := serverState(h, mcpserver.ServerDocs); st.Err == "" || !st.Missing {
 		t.Errorf("a command that is not installed was not recorded as missing for the UI: %+v", st)
-	}
-}
-
-// Starting and stopping a server rewrites the tool set, the system prompt and
-// the proactive-docs preparer together — they are all derived from the same
-// fact and drift apart if any one of them is updated on its own.
-func TestStartStopServer_RebuildsToolSet(t *testing.T) {
-	toolFromPath(t, "mcpshell")
-	dir := t.TempDir()
-	h, err := Start(context.Background(), Config{
-		Workspace: dir,
-		Servers:   []mcpserver.Server{{ID: mcpserver.ServerShell, Command: "mcpshell", Args: []string{"mcp", "--files-dir", dir}, Timeout: 30}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer h.Close()
-
-	// Built-ins (agent, and exec/ask when configured) are dispatcher-side and
-	// always present — what a server start/stop moves is the MCP families.
-	if n := serverToolNames(h); len(n) != 0 {
-		t.Fatalf("nothing autostarted, so there should be no server tools: %v", n)
-	}
-	if err := h.StartServer(context.Background(), mcpserver.ServerShell); err != nil {
-		t.Fatal(err)
-	}
-	if len(serverToolNames(h)) == 0 {
-		t.Fatal("tools did not appear after a start")
-	}
-	if !strings.Contains(h.Session.System, "mcpshell") {
-		t.Error("system prompt did not pick up the new family")
-	}
-	if err := h.StopServer(mcpserver.ServerShell); err != nil {
-		t.Fatal(err)
-	}
-	if n := serverToolNames(h); len(n) != 0 {
-		t.Errorf("tools survived a stop: %v", n)
-	}
-	if strings.Contains(h.Session.System, "mcpshell") {
-		t.Error("system prompt still advertises a stopped family")
 	}
 }
 
@@ -355,23 +261,6 @@ func mustRunGit(t *testing.T, dir string, args ...string) {
 	}
 }
 
-// serverToolNames is the harness's tools minus the dispatcher-side built-ins,
-// which do not come and go with a server.
-func serverToolNames(h *Harness) []string {
-	builtin := map[string]bool{
-		"exec": true, "jobs": true, "ask_user": true, "agent": true,
-		"tell_parent": true, "ask_parent": true, "recap": true, "session": true,
-		"dun_list": true, "dun_msg": true, "loop_ctl": true, "plan_add": true, "plan_update": true, "plan_close": true, "plan_show": true, "asks": true,
-	}
-	var out []string
-	for _, n := range h.ToolNames() {
-		if !builtin[n] && !strings.HasPrefix(n, "file_") {
-			out = append(out, n)
-		}
-	}
-	return out
-}
-
 func TestFilterTools_NoFilter(t *testing.T) {
 	tools := []mcpmgr.MCPTool{
 		{Name: "search", ServerID: mcpserver.ServerDocs},
@@ -423,10 +312,13 @@ func TestFilterTools_EmptyDenyPassesAll(t *testing.T) {
 }
 
 // An added server that hangs (a login gate answering with a page, say) does
-// not hold up the session: Start returns at once, and the failure arrives
-// later through OnServerStarted.
+// not hold up the session past the grace: Start returns, and the failure
+// arrives later through OnServerStarted.
 func TestStart_AddedServerStartsInTheBackground(t *testing.T) {
 	dir := t.TempDir()
+	old := leanServerGrace
+	leanServerGrace = 200 * time.Millisecond
+	t.Cleanup(func() { leanServerGrace = old })
 	reported := make(chan error, 1)
 	t0 := time.Now()
 	h, err := Start(context.Background(), Config{

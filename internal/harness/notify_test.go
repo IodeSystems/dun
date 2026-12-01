@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/iodesystems/agentkit/agent"
-	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
 // The notification surface: onNotify fires for KindNotification appends (the
@@ -25,12 +24,5 @@ func TestMemStore_OnNotifyFiresForNotifications(t *testing.T) {
 	s.Append(ctx, "x", agent.Entry{Kind: agent.KindNotification, Content: "relevant doc: README"})
 	if len(got) != 1 || got[0] != "relevant doc: README" {
 		t.Fatalf("onNotify should fire once for a notification: %v", got)
-	}
-}
-
-// No search tool, no proactive search.
-func TestDocsFinder_NilWithoutSearch(t *testing.T) {
-	if newSurfacer(nil, searchExts(mcpserver.BundledExtensions(), nil), nil) != nil {
-		t.Fatal("no tools → no finder")
 	}
 }

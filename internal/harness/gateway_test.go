@@ -378,7 +378,7 @@ func TestGateway_OAuthLogsInOnce(t *testing.T) {
 			br.Notify(id, url)
 		}
 	}
-	spec := mcpserver.Spec{ID: "snow", URL: w.MCPURL(), OAuth: &oauth.Spec{ClientID: w.ClientID, RedirectPort: oauthtest.FreePort(t)}}
+	spec := mcpserver.Spec{ID: "snow", URL: w.MCPURL(), Autostart: boolp(true), OAuth: &oauth.Spec{ClientID: w.ClientID, RedirectPort: oauthtest.FreePort(t)}}
 	ctx := context.Background()
 	for _, s := range []string{"s1", "s2"} {
 		h := gatewayHarness(t, g, s, login(s))

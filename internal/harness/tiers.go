@@ -42,17 +42,6 @@ type Tier struct {
 // on says the tier names a model.
 func (t Tier) on() bool { return t.Model != "" }
 
-// tiered says some tier names a model: only then does the agent tool offer
-// the tier param, so a config with no tiers sends the tool as before.
-func tiered(tiers []Tier) bool {
-	for _, t := range tiers {
-		if t.on() {
-			return true
-		}
-	}
-	return false
-}
-
 func isTierName(s string) bool {
 	for _, n := range TierNames {
 		if n == s {

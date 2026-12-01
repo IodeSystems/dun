@@ -9,17 +9,11 @@ import (
 	"github.com/iodesystems/agentkit/taskgraph"
 )
 
-// ClearItems lists the open asks and the open plan nodes; the intake
-// (unacknowledged messages), the fold's ask node and closed items are not
-// listed. DropOpenWork drops each and empties the intake.
+// ClearItems lists the open plan steps; closed ones are not listed.
+// DropOpenWork drops each.
 func TestClearItemsAndDrop(t *testing.T) {
-	h, _, _ := startAsks(t)
-	if !h.askOpen("fix the flaky test") {
-		t.Fatal("ask not opened")
-	}
-	h.intakeAdd("and the docs")
-	h.addPlanNode(t, "write the docs")
-	h.addPlanNode(t, "done already")
+	h, _ := leanHarness(t, func(c *Config) { c.NoPlanAdvance = true })
+	addSteps(t, h, "write the docs", "done already")
 	_ = planStore{h}.Update(context.Background(), func(g *taskgraph.Graph) error {
 		for _, n := range g.Nodes {
 			if n.Title == "done already" {
@@ -28,56 +22,17 @@ func TestClearItemsAndDrop(t *testing.T) {
 		}
 		return nil
 	})
-	h.planAsk(context.Background(), foldAsk{text: "the fold's ask"}) // the conversation's, not listed
-
 	var lines []string
 	for _, it := range h.ClearItems() {
 		lines = append(lines, ClearItemLine(it))
 	}
 	got := strings.Join(lines, "\n")
-	for _, want := range []string{"ask 1 ", "write the docs"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("ClearItems lacks %q:\n%s", want, got)
-		}
+	if len(lines) != 1 || !strings.Contains(got, "write the docs") {
+		t.Errorf("ClearItems, want the open step alone:\n%s", got)
 	}
-	if len(lines) != 2 || strings.Contains(got, "done already") || strings.Contains(got, "fold") || strings.Contains(got, "and the docs") {
-		t.Errorf("ClearItems lists more than the open items:\n%s", got)
-	}
-
 	h.DropOpenWork(ClearDroppedWhy)
 	if items := h.ClearItems(); len(items) != 0 {
 		t.Errorf("after the drop: %+v", items)
-	}
-	if a := askRecOf(t, h, 1); a.Outcome != "dropped" || a.Note != ClearDroppedWhy {
-		t.Errorf("ask 1 = %s (%s), want dropped", a.Outcome, a.Note)
-	}
-	if b := h.asksBlock(); b != "" {
-		t.Errorf("the model is still shown asks: %q", b)
-	}
-}
-
-// DropIntake empties the intake and leaves the acknowledged asks; an intake
-// alone is no item.
-func TestDropIntake(t *testing.T) {
-	h, _, _ := startAsks(t)
-	h.intakeAdd("never acknowledged")
-	if items := h.ClearItems(); len(items) != 0 {
-		t.Errorf("intake listed: %+v", items)
-	}
-	if !h.askOpen("fix the flaky test") {
-		t.Fatal("ask not opened")
-	}
-	h.intakeAdd("another, unacknowledged")
-	h.DropIntake()
-	items := h.ClearItems()
-	if len(items) != 1 || items[0].Kind != "ask" {
-		t.Errorf("items = %+v, want the ask alone", items)
-	}
-	h.asks.mu.Lock()
-	n := len(h.asksLocked().Intake)
-	h.asks.mu.Unlock()
-	if n != 0 {
-		t.Errorf("intake still has %d messages", n)
 	}
 }
 

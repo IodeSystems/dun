@@ -58,11 +58,12 @@ func TestAddServer_ExplicitStandaloneOverScripted(t *testing.T) {
 	if _, err := h.AddServer(ctx, spec); err != nil || via() != mcpserver.ViaShell {
 		t.Fatalf("unspecified keeps scripted: %q %v", via(), err)
 	}
-	// The conflict is checked on what will be stored.
+	// Scripted with instance agent is a lean server like any (mcpx reaches
+	// a child's own connection).
 	agent := spec
 	agent.Instance = mcpserver.InstanceAgent
-	if _, err := h.AddServer(ctx, agent); err == nil || !strings.Contains(err.Error(), "instance agent") {
-		t.Errorf("merged shell+agent must be refused: %v", err)
+	if _, err := h.AddServer(ctx, agent); err != nil {
+		t.Errorf("scripted with agent: %v", err)
 	}
 	standalone := spec
 	standalone.Via = "standalone"
@@ -71,51 +72,5 @@ func TestAddServer_ExplicitStandaloneOverScripted(t *testing.T) {
 	}
 	if _, err := h.SetServerVia(ctx, "corp", mcpserver.ScopeGlobal, ""); err != nil || via() != "" {
 		t.Errorf("unset at global: %q %v", via(), err)
-	}
-}
-
-// Under the scripted default, instance agent is allowed: the server stays
-// standalone. A mode set at a scope still refuses it.
-func TestSetServerInstance_AgentUnderScriptedDefault(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
-	ts := fakeMCP(t, "tok")
-	defer ts.Close()
-	h := newServerHarness(t)
-	ctx := context.Background()
-	if _, err := h.AddServer(ctx, mcpserver.Spec{ID: "corp", URL: ts.URL, Bearer: "tok"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.SetDefaultMode(ctx, mcpserver.ViaShell); err != nil {
-		t.Fatal(err)
-	}
-	state := func() ServerState {
-		for _, st := range h.Servers() {
-			if st.ID == "corp" {
-				return st
-			}
-		}
-		t.Fatal("no corp")
-		return ServerState{}
-	}
-	if st := state(); st.Via != mcpserver.ViaShell || st.ViaFrom != mcpserver.ViaFromDefault {
-		t.Fatalf("default scripted: %+v", st)
-	}
-	if _, err := h.SetServerInstance(ctx, "corp", mcpserver.ScopeSession, mcpserver.InstanceAgent); err != nil {
-		t.Fatalf("agent under the default: %v", err)
-	}
-	if st := state(); st.Via != mcpserver.ViaDirect || st.ViaFrom != mcpserver.ViaFromDefaultAgent || st.Instance != mcpserver.InstanceAgent {
-		t.Errorf("standalone, and why: %+v", st)
-	}
-	if _, err := h.SetServerVia(ctx, "corp", mcpserver.ScopeSession, mcpserver.ViaShell); err == nil {
-		t.Error("an explicit scripted with agent is refused")
-	}
-	if _, err := h.SetServerInstance(ctx, "corp", mcpserver.ScopeSession, ""); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.SetServerVia(ctx, "corp", mcpserver.ScopeSession, mcpserver.ViaShell); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.SetServerInstance(ctx, "corp", mcpserver.ScopeProject, mcpserver.InstanceAgent); err == nil {
-		t.Error("agent over an explicit scripted is refused")
 	}
 }

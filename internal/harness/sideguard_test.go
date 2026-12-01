@@ -65,9 +65,6 @@ func TestSideGuard_LengthAndEmptyFailEveryCall(t *testing.T) {
 					t.Errorf("askOnce %s: no error", kind)
 				}
 			}
-			if _, err := h.learnCall(ctx, "a lesson"); err == nil {
-				t.Error("learn: no error")
-			}
 			set := rulesSet{Imports: []rulesDoc{{Name: "a.md", Text: "rule one"}}}
 			if _, err := h.summarizeRules(ctx, set); err == nil {
 				t.Error("rules: no error")

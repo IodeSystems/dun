@@ -38,9 +38,6 @@ func (h *Harness) leanStep() (id, effort string) {
 // leanEffort is the level this request wants in lean mode, "" to leave the
 // role's own (lean off, the person's /effort, or no step and no step-up).
 func (h *Harness) leanEffort(base string) string {
-	if !h.cfg.Lean {
-		return ""
-	}
 	if h.effortHere.Load() {
 		return "" // the person's /effort in this session wins
 	}
@@ -121,9 +118,6 @@ func leanStepUp(p ModelProfile, level string, n int) string {
 
 // leanNoteResult counts a tool result for the step-up.
 func (h *Harness) leanNoteResult(failed bool) {
-	if !h.cfg.Lean {
-		return
-	}
 	// The effort-step-up nudge (nudges.go): off, no step-up; its notify
 	// knob is not wired (the step-up is silent).
 	st := h.nudgeAt(nudgeEffortStepUp)

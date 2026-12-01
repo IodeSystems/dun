@@ -33,9 +33,9 @@ func TestHarnessInfo(t *testing.T) {
 	if !strings.Contains(line, "$DUN_HARNESS") || strings.Contains(line, "20261027") {
 		t.Errorf("identity line: %s", line)
 	}
-	// "You are dun" is said once, in the preamble, with the icon.
-	if strings.Contains(line, "You are dun") || !strings.Contains(systemPreamble, "You are dun (👷)") {
-		t.Errorf("identity said twice or icon missing: %q / %q", line, systemPreamble)
+	// "You are dun" is said once, in the prompt's head.
+	if strings.Contains(line, "You are dun") {
+		t.Errorf("identity said twice: %q", line)
 	}
 	h.writeHarnessInfo()
 	b, err := os.ReadFile(HarnessInfoFile(sf))

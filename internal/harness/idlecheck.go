@@ -2,14 +2,10 @@ package harness
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 
-	"github.com/iodesystems/agentkit/agent"
-	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/taskgraph"
 )
 
@@ -38,10 +34,6 @@ import (
 // turn's, not the attempt's (turnBegin), so a retried turn gets no new
 // checks. A text-only reply right after a person's mid-turn message ends
 // the turn with no check (midreply.go).
-//
-// Asks (asktool.go, USER 2026-11-18): in a turn the person started, the
-// intake while it has messages and each ask the turn touched and did not
-// mark; asks are not among the open nodes listed.
 
 // idleChecklist is the --non-interactive check.
 // The wording keeps the turn open when a requirement fails: TB2.1
@@ -80,11 +72,7 @@ func (h *Harness) idleOpenNodes() string {
 		lines = append(lines, fmt.Sprintf("- %s %s; done_when: %s", n.ID, n.Title, n.DoneWhen))
 	}
 	if more > 0 {
-		rest := "plan_show"
-		if h.cfg.Lean {
-			rest = "$DUN_PLAN" // lean has no plan tools
-		}
-		lines = append(lines, fmt.Sprintf("- and %d more (%s)", more, rest))
+		lines = append(lines, fmt.Sprintf("- and %d more ($DUN_PLAN)", more))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -160,14 +148,6 @@ func (h *Harness) idleNote(rounds int) (string, planRev) {
 				}
 				note += fmt.Sprintf(idlePlanOpen, open)
 			}
-		}
-		// The asks: not bound to the plan's revision, since the intake
-		// grows outside it; only what is left to acknowledge or mark.
-		if a := h.idleAsks(); a != "" {
-			if note != "" {
-				note += "\n\n"
-			}
-			note += a
 		}
 	}
 	return note, rev
@@ -247,25 +227,6 @@ func (s *idleState) wasChecked() bool {
 	return s.checked
 }
 
-// note records one tool call, if a check came before it.
-func (s *idleState) note(tool, args string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.checked {
-		return
-	}
-	switch tool {
-	case "file_edit", "file_write":
-		var a struct {
-			Path string `json:"path"`
-		}
-		_ = json.Unmarshal([]byte(args), &a)
-		if p := strings.TrimSpace(a.Path); p != "" && !slices.Contains(s.paths, p) {
-			s.paths = append(s.paths, p)
-		}
-	}
-}
-
 // idlePathsMax is how many changed paths the second check names.
 const idlePathsMax = 5
 
@@ -287,12 +248,4 @@ func (s *idleState) change() string {
 		parts = append(parts, what)
 	}
 	return strings.Join(parts, " and ")
-}
-
-// withIdleRearm records the calls that re-arm the check.
-func withIdleRearm(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
-	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
-		h.idle.note(tc.Function.Name, tc.Function.Arguments)
-		return inner(ctx, tc)
-	}
 }

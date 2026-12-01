@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
@@ -72,26 +71,6 @@ func TestSubAgent_OnAnotherProvider(t *testing.T) {
 	}
 }
 
-// Another provider has no fallback to the parent's client: a mistake there
-// would run, and bill, somewhere the parent did not ask for.
-func TestSubAgent_AnotherProviderFailsInsteadOfFallingBack(t *testing.T) {
-	var asked []askedFor
-	h := startParentOn(t, &scriptRunner{}, &asked)
-	if _, err := h.spawnAgent(context.Background(), "x", "gone", "m", "", ""); err == nil || !strings.Contains(err.Error(), "not logged in") {
-		t.Errorf("unknown provider: %v", err)
-	}
-	if _, err := h.spawnAgent(context.Background(), "x", "local", "", "", ""); err == nil || !strings.Contains(err.Error(), "needs a model") {
-		t.Errorf("provider with no model: %v", err)
-	}
-	planCall(t, h, "plan_add", `{"title":"x","done_when":"x"}`)
-	if out := spawnTool(context.Background(), h, "gone", "m", "", "", planIDs(h)["x"], false); !strings.HasPrefix(out, "ERROR:") {
-		t.Errorf("the tool must report the failure: %q", out)
-	}
-	if n := len(h.Agents()); n != 0 {
-		t.Errorf("%d children registered for failed spawns", n)
-	}
-}
-
 // The defaults (--child-model, --child-provider) apply only to a spawn that
 // names neither: a model named alone is on the session's provider.
 func TestSubAgent_ChildProviderDefault(t *testing.T) {
@@ -111,25 +90,6 @@ func TestSubAgent_ChildProviderDefault(t *testing.T) {
 	want := []askedFor{{"local", "qwen3-8b"}, {"", "haiku"}}
 	if len(asked) != 2 || asked[0] != want[0] || asked[1] != want[1] {
 		t.Errorf("ClientFor was asked %v, want %v", asked, want)
-	}
-}
-
-// The provider argument is offered only when there is another provider to
-// name, and lists them.
-func TestAgentToolDef_ProviderOnlyWithSeveral(t *testing.T) {
-	props := func(td llm.ToolDef) map[string]any {
-		return td.Function.Parameters.(map[string]any)["properties"].(map[string]any)
-	}
-	if _, ok := props(agentToolDef("", "", "", []string{"claude"}, nil, ""))["provider"]; ok {
-		t.Error("one provider: nothing to choose")
-	}
-	td := agentToolDef("qwen3-8b", "local", "", []string{"claude", "local"}, nil, "")
-	p, ok := props(td)["provider"].(map[string]any)
-	if !ok || strings.Join(p["enum"].([]string), ",") != "claude,local" {
-		t.Errorf("provider argument %v", props(td)["provider"])
-	}
-	if !strings.Contains(td.Function.Description, "Default model: qwen3-8b on provider local.") {
-		t.Errorf("description %q", td.Function.Description)
 	}
 }
 
@@ -171,16 +131,5 @@ func TestSubAgent_OwnEffort(t *testing.T) {
 	}
 	if _, err := h.spawnAgent(context.Background(), "c", "", "", "huge", ""); err == nil || !strings.Contains(err.Error(), "want default, none") {
 		t.Errorf("bad effort: %v", err)
-	}
-}
-
-func TestAgentToolDef_Effort(t *testing.T) {
-	td := agentToolDef("", "", EffortLow, nil, nil, "")
-	p := td.Function.Parameters.(map[string]any)["properties"].(map[string]any)["effort"].(map[string]any)
-	if strings.Join(p["enum"].([]string), ",") != "default,none,minimal,low,medium,high,xhigh,max,lowest" {
-		t.Errorf("effort enum %v", p["enum"])
-	}
-	if !strings.Contains(td.Function.Description, "Default effort: low.") {
-		t.Errorf("description %q", td.Function.Description)
 	}
 }

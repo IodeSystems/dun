@@ -13,13 +13,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
-	"github.com/iodesystems/agentkit/agent"
-	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/fsutil"
-	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/textfmt"
 )
 
@@ -45,9 +41,9 @@ func PlanFile(sessionFile string) string {
 // planFileData is the sidecar's content: the graph, the host's two flags, and
 // the ids of archived nodes (/plan clear): finished trees the graph keeps, so
 // edges stay valid, and every view of the plan leaves out (hideArchived).
-// By is who wrote a node when it was not the agent: id → planBySuggest for a
-// done node the idle suggestion call recorded (suggestdone.go). taskgraph's
-// node has no such field, so the host keeps it beside the graph, as Archived.
+// By is who wrote a node when it was not the agent: an older session's done
+// nodes the idle suggestion call recorded ("suggest"). taskgraph's node has
+// no such field, so the host keeps it beside the graph, as Archived.
 type planFileData struct {
 	Graph    taskgraph.Graph   `json:"graph"`
 	Mode     bool              `json:"mode,omitempty"`
@@ -186,9 +182,7 @@ type planMemStore struct {
 	// function still sees the whole graph. Nil: nothing is archived.
 	hide func(g *taskgraph.Graph)
 	// rev counts the kept changes that changed the graph (an archive changes
-	// only the host's list, not the graph). A turn notes it as it begins, so
-	// the idle suggestion call can tell whether the turn changed the plan
-	// (suggestdone.go).
+	// only the host's list, not the graph): the idle check's revision.
 	rev int
 }
 
@@ -289,157 +283,7 @@ func (h *Harness) planBlockedByAgent(n int) map[int]string {
 	return out
 }
 
-// planDesc is the root's plan_add description, in place of taskgraph's own:
-// purpose first, then the mechanics (USER 2026-11-07: in 72 Terminal-Bench
-// trials, 20 ran 60 or more rounds and none used the plan). The purpose is
-// checkable: the plan is a sidecar (planNow), not entries, so recap and a
-// fold never cut it; a fold is given it (foldTask) and each turn starts with
-// its open nodes (planTurnLine).
-const planDesc = "Add a node to the plan. The plan is what survives: recap and context folds do not cut it, and each turn " +
-	"starts with its open nodes. Make nodes for work with several steps; a one-step task needs none. Keep it current: " +
-	"add a node when work appears, plan_update it to doing when you begin, plan_close it when it is done. " +
-	"needs: ids it waits on; the node is ready when they are done. A dropped node keeps its dependents waiting: " +
-	"plan_add a node with replaces, then plan_update their needs."
-
-// planNote is the interactive part: the person. Left out under
-// --non-interactive, where no one reads or edits the plan. Plan mode is not
-// here: it can change mid-session, and the tool definition must not (the
-// prompt cache). The gate's refusal (withPlanGate) says what to do.
-const planNote = "The user can read and edit the plan. " +
-	"When the user asks about Y while you do X, stop and decide. If Y changes X, plan_update X or replace it. If Y is separate, plan_add Y, then finish or park X. Never drop X or ignore Y without saying so. If unclear, ask."
-
-// planDescFor is the plan_add description for this session. It depends only on
-// Config.NonInteractive, which a session never changes, so the tool def is
-// the same on every request (the provider's prompt cache).
-func planDescFor(nonInteractive bool) string {
-	if nonInteractive {
-		return planDesc
-	}
-	return planDesc + " " + planNote
-}
-
-// withPlan adds the plan tools to the dispatcher. onCall hears every plan
-// call and its result. An argument with a tool call written as text is
-// refused: the plan's text is shown to the person and in the turn-end check
-// (textcall.go).
-func withPlan(inner agent.ToolDispatcher, tg *taskgraph.Tools, st taskgraph.Store, onCall func(string, map[string]any, string)) agent.ToolDispatcher {
-	plan := tg.Wrap(inner)
-	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
-		if n := tc.Function.Name; tg.Has(n) {
-			if what := argsMarkup(tc.Function.Arguments); what != "" {
-				return llm.TextResult(fmt.Sprintf(textCallRefused, n, what)), nil
-			}
-		}
-		if refusal := closeFromTodo(ctx, st, tc); refusal != "" {
-			return llm.TextResult(refusal), nil
-		}
-		out, err := plan(ctx, tc)
-		if onCall != nil && tg.Has(tc.Function.Name) {
-			var a map[string]any
-			_ = json.Unmarshal([]byte(tc.Function.Arguments), &a)
-			onCall(tc.Function.Name, a, out.Text)
-		}
-		return out, err
-	}
-}
-
-// closeFromTodo makes plan_close done on a todo node start it first, as
-// dunctl plan close does (leanctl.go): the model skipped plan_update doing 15
-// times in the A2 and DS evals. A node that cannot start (a need is not
-// done) is refused with the way out. "" lets the call go on. st nil: no help.
-func closeFromTodo(ctx context.Context, st taskgraph.Store, tc llm.ToolCall) string {
-	if st == nil || tc.Function.Name != taskgraph.ToolClose {
-		return ""
-	}
-	var a struct{ ID, Outcome string }
-	if json.Unmarshal([]byte(tc.Function.Arguments), &a) != nil || a.Outcome != "done" {
-		return ""
-	}
-	g, err := st.View(ctx)
-	if err != nil {
-		return ""
-	}
-	n := g.Get(a.ID)
-	if n == nil || n.Status != taskgraph.Todo {
-		return ""
-	}
-	if ok, why := g.CanStart(a.ID); !ok {
-		return fmt.Sprintf("ERROR: plan: node %s is todo and cannot start yet: %s. Do those first, then plan_update %s status doing, then plan_close it.",
-			a.ID, strings.Join(why, "; "), a.ID)
-	}
-	if err := st.Update(ctx, func(g *taskgraph.Graph) error { return g.SetStatus(a.ID, taskgraph.Doing, "") }); err != nil {
-		return "ERROR: plan: " + err.Error()
-	}
-	return ""
-}
-
-// closerModel is the model this harness's calls run on, for a node it closes
-// (taskgraph.WithClosedBy): the session's own model for a root, and for a
-// child the model it was spawned on. A /model switch restarts the engine
-// (dund SwitchModel), so a harness never changes model; the tool call's ctx
-// is not needed to tell. A child's Endpoint is the parent's unless the child
-// is on another endpoint, so its ChildModel (set to its own model by
-// childConfig) comes first.
-func (h *Harness) closerModel(context.Context) string {
-	if h.isChild() && h.cfg.ChildModel != "" {
-		return h.cfg.ChildModel
-	}
-	return h.cfg.Endpoint.Model
-}
-
-// noteClosed records each node a tool call just made done, with the model
-// that did it, in the stats ledger (StatsLedger.AppendClosed). A node closed
-// before ClosedBy was kept, or by the host, has none and is not recorded.
-func (h *Harness) noteClosed(cs []taskgraph.Change) {
-	l := h.cfg.StatsLedger
-	if l == nil {
-		return
-	}
-	for _, c := range cs {
-		if a := c.After; a != nil && a.Status == taskgraph.Done && a.ClosedBy != "" && (c.Before == nil || c.Before.Status != taskgraph.Done) {
-			_ = l.AppendClosed(h.sessionName(), a.ClosedBy, time.Now())
-		}
-	}
-}
-
-// planTools is the plan tools for a root session.
-func (h *Harness) planTools() *taskgraph.Tools {
-	return taskgraph.New(planStore{h}, "",
-		taskgraph.WithClosedBy(h.closerModel),
-		taskgraph.WithOnChange(func(_ context.Context, _ string, cs []taskgraph.Change) {
-			h.noteClosed(cs)    // the closed column of /usage (roundstats.go)
-			h.planMoved(cs)     // the stall window (plannudge.go)
-			h.ledgerTouched(cs) // which ask the turn worked on (asks.go)
-			h.planTell(cs, "the main agent", "")
-		}))
-}
-
-// planDefs is the plan tools' defs for a root session: agentkit's, with
-// plan_add's description replaced by planDescFor.
-func (h *Harness) planDefs(tg *taskgraph.Tools) []llm.ToolDef {
-	defs := tg.Defs()
-	for i := range defs {
-		if defs[i].Function.Name == taskgraph.ToolAdd {
-			defs[i].Function.Description = planDescFor(h.cfg.NonInteractive)
-		}
-	}
-	return defs
-}
-
-// planTell routes a kept change to the owners it names, without the actor
-// (taskgraph.Change.Tell); who is the actor, in words. Owner "" is this
-// session's main agent: it hears the board as it stands now, ONE aside keyed
-// "plan" that every change replaces, never a pile of change notes
-// (docs/attention.md, "The plan board"). note is an EVENT the board cannot
-// show, said once beside it: the user's edit, or a drop and what waits on it
-// (a dropped node only disappears from the board). "" adds nothing. A child
-// that owns a changed node hears which nodes and who changed them, inside its
-// running turn or at its next one.
-func (h *Harness) planTell(cs []taskgraph.Change, who, note string) {
-	h.planTellKeyed(cs, who, note, "")
-}
-
-// planTellKeyed is planTell with the event note keyed: a later edit of the same
+// planTellKeyed tells the owners of the changed nodes, the event note keyed: a later edit of the same
 // node and field replaces the queued one instead of piling on it.
 func (h *Harness) planTellKeyed(cs []taskgraph.Change, who, note, key string) {
 	main, kids := false, map[int][]string{}
@@ -461,12 +305,8 @@ func (h *Harness) planTellKeyed(cs []taskgraph.Change, who, note, key string) {
 	for k, ids := range kids {
 		if sa := h.agentByID(k); sa != nil {
 			if child := sa.harness(); child != nil {
-				show := "plan_show has them"
-				if child.cfg.Lean {
-					show = "$DUN_PLAN has them"
-				}
 				child.Say(fmt.Sprintf("[control/plan] %s changed plan node(s) %s, which you own. "+
-					"%s as they are now; carry on to match.", who, strings.Join(ids, ", "), show))
+					"$DUN_PLAN has them as they are now; carry on to match.", who, strings.Join(ids, ", ")))
 			}
 		}
 	}
@@ -514,7 +354,6 @@ func (h *Harness) planTurnLine() {
 	if h.isChild() {
 		return
 	}
-	h.asksTurnLine() // the open asks, beside the plan (asktool.go)
 	if !h.nudgeOn(nudgePlanLine) {
 		return
 	}
@@ -541,61 +380,9 @@ func (h *Harness) planBoard() {
 
 // ── plan mode ───────────────────────────────────────────────────────────
 
-// planLocked reports whether plan mode refuses workspace changes now.
-func (h *Harness) planLocked() bool {
-	p := h.planNow()
-	h.planMu.Lock()
-	defer h.planMu.Unlock()
-	return p.mode && !p.approved
-}
-
 // writeVerb finds an MCP tool's name saying it changes something. A guess:
 // MCP tools do not say whether they are read-only.
 var writeVerb = regexp.MustCompile(`(?i)(^|_|-)(write|edit|delete|remove|rename|move|create|apply|commit|push|exec|run|replace|insert|patch|install|kill|format|fix|refactor)(_|-|$)`)
-
-// changesWorkspace reports whether a tool changes the workspace or reaches
-// beyond the session, which plan mode refuses until the plan is approved.
-// server is the MCP server a tool is from, "" for dun's own.
-//
-// Refused: exec (a command cannot be told read-only), the file tools that
-// write (edit, write, delete, move), agent (a sub-agent has them all), mount,
-// loop_ctl (schedules runs of its own), dun_msg (acts in another session),
-// every tool of the shell server, and an MCP tool whose name has a write verb.
-// Allowed: file read, grep and list, plan, ask_user,
-// recap, skill, memory, jobs, tell_parent, dun_list, and the other MCP tools.
-func changesWorkspace(name, server string) bool {
-	switch name {
-	case "exec", "agent", "mount", "loop_ctl", "dun_msg":
-		return true
-	case "file_edit", "file_write", "file_delete", "file_move":
-		return true
-	}
-	if server == "" {
-		return false
-	}
-	if server == mcpserver.ServerShell {
-		return true
-	}
-	bare := name
-	if i := strings.LastIndex(name, "__"); i >= 0 {
-		bare = name[i+2:]
-	}
-	return writeVerb.MatchString(bare)
-}
-
-// withPlanGate refuses the calls changesWorkspace names while plan mode is
-// on and the plan is not approved. The refusal is a result the model reads,
-// and says what to do.
-func withPlanGate(inner agent.ToolDispatcher, h *Harness, serverOf map[string]string) agent.ToolDispatcher {
-	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
-		if n := tc.Function.Name; changesWorkspace(n, serverOf[n]) && h.planLocked() {
-			return llm.TextResult("ERROR: plan mode is on and the plan is not approved, so " + n + " is refused: it changes things. " +
-				"Write the plan with plan_add (nodes with done_when), tell the user, and wait for them to run /plan approve. " +
-				"Reading, searching and the plan tools work meanwhile."), nil
-		}
-		return inner(ctx, tc)
-	}
-}
 
 // ── the person's side ───────────────────────────────────────────────────
 
@@ -609,10 +396,8 @@ type PlanRow struct {
 	Repeat bool
 	// Ready: it can start now (the graph's own answer).
 	Ready bool
-	// By: who wrote it when not the agent: planBySuggest, or "".
+	// By: who wrote it when not the agent ("suggest", an older session's), or "".
 	By string
-	// Ask: the number of the ask the node serves (asktool.go), 0 for none.
-	Ask int
 }
 
 // PlanSnapshot is the plan for a screen.
@@ -620,10 +405,6 @@ type PlanSnapshot struct {
 	Mode, Approved bool
 	Rows           []PlanRow
 	Total, Done    int
-	// Asks and Intake: the asks ledger (asktool.go), for the screens' ask
-	// list; Intake nil with none.
-	Asks   []PlanAsk
-	Intake *PlanIntake
 }
 
 // Plan is the session's plan as the tree a person reads.
@@ -639,14 +420,12 @@ func (h *Harness) Plan() PlanSnapshot {
 			s.Done++
 		}
 	}
-	var serves map[string]int
-	s.Asks, s.Intake, serves = h.asksView()
 	for _, r := range g.Tree() {
 		n := r.Node
 		ready, _ := g.CanStart(n.ID)
 		row := PlanRow{ID: n.ID, Title: n.Title, Details: n.Details, Status: string(n.Status), DoneWhen: n.DoneWhen, Owner: n.Owner,
 			Why: n.Why, Account: n.Account, Replaces: n.Replaces, Needs: n.Needs,
-			Depth: r.Depth, Repeat: r.Repeat, Ready: ready, By: by[n.ID], Ask: serves[n.ID]}
+			Depth: r.Depth, Repeat: r.Repeat, Ready: ready, By: by[n.ID]}
 		if n.Status == taskgraph.Todo {
 			row.Waiting = g.Waiting(n.ID)
 		}
@@ -656,9 +435,9 @@ func (h *Harness) Plan() PlanSnapshot {
 }
 
 // PlanCmd runs a /plan action other than the screen: "" (the plan as text),
-// "mode [on|off]", "approve", "edit <id> title|details <text>", "drop <id>
-// [why]". What the person changes reaches the model as a note: the approval
-// wakes it (it was told to wait), the rest ride its next turn.
+// "edit <id> title|details <text>", "drop <id> [why]". What the person
+// changes reaches the model as a note at its next turn. "mode" and
+// "approve" (plan mode) answer that it was removed.
 func (h *Harness) PlanCmd(ctx context.Context, action string) (string, error) {
 	verb, rest, _ := strings.Cut(strings.TrimSpace(action), " ")
 	rest = strings.TrimSpace(rest)
@@ -666,46 +445,9 @@ func (h *Harness) PlanCmd(ctx context.Context, action string) (string, error) {
 	switch strings.ToLower(verb) {
 	case "", "view":
 		g, _ := p.store.View(ctx)
-		h.planMu.Lock()
-		by := maps.Clone(p.by)
-		h.planMu.Unlock()
-		return planListBy(g.List(), by) + h.planModeSuffix(p), nil
-	case "mode":
-		switch strings.ToLower(rest) {
-		case "":
-			return "plan mode: " + h.planModeWord(p), nil
-		case "on", "off":
-			on := strings.EqualFold(rest, "on")
-			h.planMu.Lock()
-			if on && !p.mode {
-				p.approved = false
-			}
-			p.mode = on
-			h.planMu.Unlock()
-			if err := p.store.Update(ctx, func(*taskgraph.Graph) error { return nil }); err != nil { // writes the flags
-				return "", err
-			}
-			h.planChanged()
-			if on {
-				return "plan mode: on · the model plans first; /plan approve lets it change things", nil
-			}
-			return "plan mode: off", nil
-		}
-		return "", fmt.Errorf("usage: /plan mode on|off")
-	case "approve":
-		g, _ := p.store.View(ctx)
-		if len(g.Nodes) == 0 {
-			return "", fmt.Errorf("the plan is empty: nothing to approve")
-		}
-		h.planMu.Lock()
-		p.approved = true
-		h.planMu.Unlock()
-		if err := p.store.Update(ctx, func(*taskgraph.Graph) error { return nil }); err != nil {
-			return "", err
-		}
-		h.planChanged()
-		h.Notify("[control/plan] The user approved the plan. You may change files and run commands now; work the ready nodes.")
-		return "plan approved", nil
+		return g.List(), nil
+	case "mode", "approve":
+		return "plan mode was removed with the legacy profile: the plan is $DUN_PLAN, and the model asks before external effects", nil
 	case "edit":
 		id, tail, _ := strings.Cut(rest, " ")
 		field, text, _ := strings.Cut(strings.TrimSpace(tail), " ")
@@ -778,7 +520,7 @@ func (h *Harness) PlanCmd(ctx context.Context, action string) (string, error) {
 		}
 		return h.planTellOwner(id, strings.TrimSpace(text))
 	}
-	return "", fmt.Errorf("usage: /plan [mode on|off | approve | edit <id> title|details <text> | drop <id> [why] | tell <id> <text> | clear | unarchive]")
+	return "", fmt.Errorf("usage: /plan [edit <id> title|details <text> | drop <id> [why] | tell <id> <text> | clear | unarchive]")
 }
 
 // planClear archives every finished tree: a connected component of the graph
@@ -914,12 +656,8 @@ func (h *Harness) planTellOwner(id, text string) (string, error) {
 	if n == nil {
 		return "", fmt.Errorf("no plan node %s", id)
 	}
-	msg := fmt.Sprintf("[control/plan] The user, about plan node %s (%q): %s\n"+
-		"Change the plan to match with the plan tools (this node, or the nodes under it), then carry on.", id, n.Title, text)
-	if h.cfg.Lean {
-		msg = fmt.Sprintf("[control/plan] The user, about plan step %s (%q): %s\n"+
-			"Change the plan to match (write $DUN_PLAN, or dunctl plan), then carry on.", id, n.Title, text)
-	}
+	msg := fmt.Sprintf("[control/plan] The user, about plan step %s (%q): %s\n"+
+		"Change the plan to match (write $DUN_PLAN, or dunctl plan), then carry on.", id, n.Title, text)
 	k, lean, isAgent := planChildNum(n.Owner)
 	cmsg := msg // the child's
 	if lean {
@@ -956,25 +694,6 @@ func (h *Harness) planTellOwner(id, text string) (string, error) {
 // planActorUser is the person, as an actor in taskgraph.Apply: never an owner,
 // so a change they make is told to every owner it touches.
 const planActorUser = "user"
-
-func (h *Harness) planModeWord(p *planState) string {
-	h.planMu.Lock()
-	defer h.planMu.Unlock()
-	switch {
-	case !p.mode:
-		return "off"
-	case p.approved:
-		return "on, approved"
-	}
-	return "on, not approved"
-}
-
-func (h *Harness) planModeSuffix(p *planState) string {
-	if w := h.planModeWord(p); w != "off" {
-		return "\nplan mode: " + w
-	}
-	return ""
-}
 
 // ── nodes a child works ─────────────────────────────────────────────────
 
@@ -1069,84 +788,6 @@ func (h *Harness) planAssign(id string, num int) error {
 		}
 	}
 	return nil
-}
-
-// planSubtreeAssign gives child num the subtree of id: id plus its own
-// dependents, the nodes that need it, transitively. A finished node is never
-// re-owned — it keeps the agent that did it — so a finished node in the
-// subtree is left as it is, and a finished root is refused. A node in the
-// subtree with a live owner refuses the assign, naming that owner: a shared
-// dependent is the seam where two branches' subtrees meet, and the branch
-// that took it keeps it, so the other branch waits. The whole set is
-// assigned in one store update.
-func (h *Harness) planSubtreeAssign(id string, num int) error {
-	if h.isChild() {
-		return fmt.Errorf("a sub-agent has no plan of its own; only the main agent gives nodes to children")
-	}
-	g, _ := h.planNow().store.View(context.Background())
-	root := g.Get(id)
-	switch {
-	case root == nil:
-		return fmt.Errorf("no plan node %s. %s", id, planFix)
-	case !planOpen(root):
-		return fmt.Errorf("node %s is %s; it keeps the agent that did it. %s", id, root.Status, planFix)
-	case root.Owner != "":
-		return fmt.Errorf("node %s is owned by %s", id, root.Owner)
-	}
-	for _, n := range g.Subtree(id) {
-		switch {
-		case !planOpen(n):
-			continue // a finished node keeps its owner
-		case n.Owner == "" || n.Owner == planOwner(num):
-			continue
-		}
-		if k, ok := planAgentNum(n.Owner); ok {
-			if sa := h.agentByID(k); sa != nil && !sa.isDismissed() {
-				return fmt.Errorf("node %s is owned by agent #%d; one child per node, and a shared dependent goes to one branch", n.ID, k)
-			}
-		}
-		return fmt.Errorf("node %s is owned by %s", n.ID, n.Owner)
-	}
-	if err := h.planNow().store.Update(context.Background(), func(g *taskgraph.Graph) error {
-		for _, n := range g.Subtree(id) {
-			if planOpen(n) && n.Owner == "" {
-				n.Owner = planOwner(num)
-			}
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-	h.planChanged()
-	if sa := h.agentByID(num); sa != nil {
-		if child := sa.harness(); child != nil {
-			child.applyTools() // the plan tool, now that it owns nodes
-		}
-	}
-	return nil
-}
-
-// giveNode gives ready node id to idle child num: what agent({id:N, node:})
-// does. It returns the child's next message — the node's brief, then tell.
-func (h *Harness) giveNode(num int, id, tell string) (string, error) {
-	sa := h.agentByID(num)
-	if sa == nil {
-		return "", fmt.Errorf("no agent #%d", num)
-	}
-	switch state, _, _, _ := sa.snapshot(); {
-	case state == agentRunning:
-		return "", fmt.Errorf("agent #%d is still running; give it node %s once it reports, or start a new agent with agent(node:%q)", num, id, id)
-	case sa.harness() == nil:
-		return "", fmt.Errorf("agent #%d is %s; resume it first, or start a new agent with agent(node:%q)", num, state, id)
-	}
-	if err := h.planAssign(id, num); err != nil {
-		return "", err
-	}
-	msg := "Work this plan node next." + h.planBrief(id)
-	if tell = strings.TrimSpace(tell); tell != "" {
-		msg += "\n\n" + tell
-	}
-	return msg, nil
 }
 
 // planBrief is what a child is told of a node it is given.
@@ -1251,17 +892,6 @@ func planOpen(n *taskgraph.Node) bool {
 	return n.Status != taskgraph.Done && n.Status != taskgraph.Dropped
 }
 
-// planOwns says whether owner owns any node of this session's plan.
-func (h *Harness) planOwns(owner string) bool {
-	g, _ := h.planNow().store.View(context.Background())
-	for _, n := range g.Nodes {
-		if n.Owner == owner {
-			return true
-		}
-	}
-	return false
-}
-
 // planOwed is the nodes owner has not published yet.
 func (h *Harness) planOwed(owner string) []*taskgraph.Node {
 	g, _ := h.planNow().store.View(context.Background())
@@ -1279,70 +909,3 @@ func (h *Harness) planOwed(owner string) []*taskgraph.Node {
 const childPlanNote = "This is your parent's plan. You own some of its nodes and may change, add under and " +
 	"finish only those; the rest are shown so you can see what yours wait on and what waits on yours. " +
 	"You owe a publish for each node you own: plan_close done with an account of what you found or made, or drop with why."
-
-// childPlanDefs is tg's defs with childPlanNote on plan_add.
-func childPlanDefs(tg *taskgraph.Tools) []llm.ToolDef {
-	defs := tg.Defs()
-	for i := range defs {
-		if defs[i].Function.Name == taskgraph.ToolAdd {
-			defs[i].Function.Description += " " + childPlanNote
-		}
-	}
-	return defs
-}
-
-// childPlanTool is a child's plan tools: its parent's graph, as its owner
-// ("agent:N"), changing only that owner's nodes. What it changes reaches the
-// parent's screen at once; a publish (done or dropped) wakes the parent's
-// main agent, with what became ready, and any other change rides its next turn.
-func (h *Harness) childPlanTool() *taskgraph.Tools {
-	parent, actor := h.cfg.Parent, planOwner(h.cfg.AgentID)
-	return taskgraph.New(planStore{parent}, actor,
-		taskgraph.WithMayChange(func(a string, n *taskgraph.Node) bool { return n != nil && n.Owner == a }),
-		taskgraph.WithClosedBy(h.closerModel),
-		taskgraph.WithOnChange(func(_ context.Context, _ string, cs []taskgraph.Change) {
-			h.noteClosed(cs)
-			parent.planFromChild(h.cfg.AgentID, cs)
-		}))
-}
-
-// planAccountLine is a published node as the child's answer: the account of a
-// done node, the reason of a dropped one.
-func planAccountLine(n *taskgraph.Node) string {
-	if n.Status == taskgraph.Dropped {
-		return fmt.Sprintf("node %s dropped: %s", n.ID, n.Why)
-	}
-	return fmt.Sprintf("node %s done: %s", n.ID, n.Account)
-}
-
-// planFromChild tells the main agent what child num changed.
-func (h *Harness) planFromChild(num int, cs []taskgraph.Change) {
-	var ids, published, ready []string
-	for _, c := range cs {
-		if !slices.Contains(ids, c.ID) {
-			ids = append(ids, c.ID)
-		}
-		if c.After != nil && !planOpen(c.After) && (c.Before == nil || planOpen(c.Before)) {
-			published = append(published, fmt.Sprintf("%s %s", c.ID, c.After.Status))
-			// The account is the child's answer (subAgent.account).
-			if sa := h.agentByID(num); sa != nil {
-				sa.addAccount(planAccountLine(c.After))
-			}
-		}
-		if c.Ready && c.After != nil && c.After.Owner == "" {
-			ready = append(ready, c.ID)
-		}
-	}
-	h.ledgerTouched(cs)
-	who := fmt.Sprintf("agent #%d", num)
-	if len(published) == 0 {
-		h.planTell(cs, who, "") // the board says it; a child's change is not news
-		return
-	}
-	msg := fmt.Sprintf("[control/plan] %s published plan node(s) %s (plan_show with the id has the node).", who, strings.Join(published, ", "))
-	if len(ready) > 0 {
-		msg += " Now ready: " + strings.Join(ready, ", ") + " — give them to an idle agent (agent({id:N, node:…})), a new one (agent({node:…})), or do them."
-	}
-	h.planTell(cs, who, "")
-	h.Notify(msg)
-}

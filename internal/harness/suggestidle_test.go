@@ -6,8 +6,48 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
 )
+
+// replyRunner answers every request with reply, and keeps the last request.
+type replyRunner struct {
+	reply string
+	calls int
+	last  []llm.Message
+}
+
+func (r *replyRunner) ChatStream(_ context.Context, msgs []llm.Message, _ []llm.ToolDef, _ *llm.ChatOpts) (<-chan llm.StreamChunk, error) {
+	r.calls++
+	r.last = append([]llm.Message(nil), msgs...)
+	ch := make(chan llm.StreamChunk, 2)
+	ch <- llm.StreamChunk{Content: r.reply}
+	ch <- llm.StreamChunk{Done: true}
+	close(ch)
+	return ch, nil
+}
+
+// idleHarness is a session with one turn begun: a user message and, with
+// tools, one tool call and its result.
+func idleHarness(t *testing.T, reply string, tools bool) (*Harness, *replyRunner) {
+	t.Helper()
+	h := newNoteHarness(t)
+	r := &replyRunner{reply: reply}
+	h.Session = &agent.Session{SessionID: "dun", Store: h.store, Runner: r, System: "You are dun.",
+		Build: func(ctx context.Context, sid, system string) ([]llm.Message, error) {
+			return agent.DefaultContextBuilder(ctx, h.store, sid, system)
+		}}
+	ctx := context.Background()
+	_ = h.store.Append(ctx, "dun", agent.Entry{ID: "u1", Kind: agent.KindUser, Content: "write the parser tests", CreatedAt: 1})
+	if tools {
+		_ = h.store.Append(ctx, "dun", agent.Entry{ID: "c1", Kind: agent.KindToolCall, ToolCallID: "x1", ToolName: "exec", Content: `{}`, CreatedAt: 2})
+		_ = h.store.Append(ctx, "dun", agent.Entry{ID: "r1", Kind: agent.KindToolResult, ToolCallID: "x1", ToolName: "exec", Content: "ok", CreatedAt: 3})
+	}
+	_ = h.store.Append(ctx, "dun", agent.Entry{ID: "a1", Kind: agent.KindAssistant, Content: "Done.", CreatedAt: 4})
+	return h, r
+}
+
+const sugsOnly = `"suggestions":[{"text":"run the tests","prob":0.5}]`
 
 // countRunner answers every request with reply after a pause, counting.
 type countRunner struct {
@@ -40,7 +80,7 @@ func (r *countRunner) count() int {
 // idle makes another; after a turn the person did not start, none until
 // the person is seen.
 func TestIdleSuggestions_OncePerIdleAcrossClients(t *testing.T) {
-	h, _ := idleHarness(t, "", nil, false)
+	h, _ := idleHarness(t, "", false)
 	r := &countRunner{reply: `{` + sugsOnly + `}`}
 	h.Session.Runner = r
 	h.turnBegin(originPerson)

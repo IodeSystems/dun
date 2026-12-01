@@ -175,7 +175,7 @@ func (h *Harness) mcpxSpecs() []mcpserver.Server {
 	specs := slices.Clone(h.specs)
 	h.srvMu.Unlock()
 	specs = slices.DeleteFunc(specs, func(s mcpserver.Server) bool {
-		return s.ID == mcpserver.ServerShell || s.Via == mcpserver.ViaShell
+		return s.ID == mcpserver.ServerShell
 	})
 	sort.Slice(specs, func(i, j int) bool { return specs[i].ID < specs[j].ID })
 	return specs
@@ -218,6 +218,11 @@ func (h *Harness) mcpxAuth(s mcpserver.Server) protocol.Auth {
 			return protocol.Auth{State: protocol.AuthNeedsLogin, Detail: "needs /rag login"}
 		}
 		return protocol.Auth{State: protocol.AuthOK, Detail: "dun token"}
+	}
+	// One connection in dund for every session (servers_share.go): dund
+	// logs in, and the engine asks it for no token.
+	if s.OAuth != nil && h.shareable(s) {
+		return protocol.Auth{State: protocol.AuthOK, Detail: "dund's login"}
 	}
 	if src := h.oauthFor(s); src != nil {
 		st := src.Status()
@@ -651,10 +656,12 @@ func (h *Harness) leanMCPSection() string {
 // same notice; and links the modules again. Asynchronous: called where a
 // start, a stop or a mode change rebuilds the tools.
 func (h *Harness) leanMCPAnnounce(tools string) {
-	if !h.cfg.Lean || h.lean.token == "" {
+	if h.lean.token == "" {
 		return
 	}
+	h.lean.announcing.Add(1)
 	go func() {
+		defer h.lean.announcing.Done()
 		var keep []gencache.Ref
 		for _, lang := range []string{protocol.LangPython, protocol.LangTS} {
 			bs, err := h.mcpxLink(lang)

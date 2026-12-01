@@ -248,9 +248,6 @@ func main() {
 	deadlineFlag := flag.String("deadline", "", "wall-time budget for the session: an RFC3339 time, or a duration counted from start (unset: DUN_DEADLINE; 0 is off); the model is told it, warned at 50/75/90%, and stops at it")
 	turnLimit := flag.Int("tool-call-turn-limit", 0, "the most tool-call rounds one turn may make (0: DUN_MAX_TURNS, else 400); the model is told it, and warned at 80%")
 	settleDelay := flag.Duration("settle-delay", 0, "interactive: how long after a turn that used tools, with no reply and no sign of the person at the TUI, the agent is woken to report what is done, left, or needs them (0 is off; unset: DUN_SETTLE_DELAY, else 2m)")
-	planNudgeRounds := flag.Int("plan-nudge-rounds", 0, "after this many rounds in a turn with no open plan node, the main agent is made to write the plan, once per turn (0 is off; unset: DUN_PLAN_NUDGE_ROUNDS, else 25)")
-	planStallRounds := flag.Int("plan-stall-rounds", 0, "after this many rounds in a turn with open plan nodes and no node moved, the main agent is made to update the plan, at most 3 times per turn (0 is off; unset: DUN_PLAN_STALL_ROUNDS, else 30)")
-	planNudgeFails := flag.Int("plan-nudge-fails", 0, "after this many failed tool results in a row with no open plan node, the main agent is made to write the plan, once per turn (0 is off; unset: DUN_PLAN_NUDGE_FAILS, else 4)")
 	nonInteractive := flag.Bool("non-interactive", false, "with --engine: a run no one answers or reads along (a script, a benchmark): no ask_user, and the model is told it is on its own; exits 1 when the last turn failed")
 	// Set by dun_start (through dund): a worker's reply goes to the MCP client
 	// model, not to a person, and no other session reaches it.
@@ -587,14 +584,13 @@ func main() {
 	// Every command dun runs knows the session it runs in: dun session info
 	// with no id reads it (sessioninfo.go).
 	_ = os.Setenv("DUN_SESSION_ID", sessionID)
-	// Lean mode (dun/lean.go): fixed for the session, kept in its meta; a
-	// change on resume is refused.
+	// The profile (dun/lean.go): a legacy spelling is refused; the session's
+	// meta records lean, and a legacy session's move to it (legacyresume.go).
 	leanOn, leanAsked, perr := wantedProfile(*leanFlag, *profileFlag)
 	if perr != nil {
 		fatal(perr)
 	}
-	lean, lerr := harness.LeanFor(absWS, sessionID, sessionFile, leanOn, leanAsked)
-	if lerr != nil {
+	if _, lerr := harness.LeanFor(absWS, sessionID, sessionFile, leanOn, leanAsked); lerr != nil {
 		fatal(lerr)
 	}
 	// No per-session raglit home. It used to be an os.MkdirTemp deleted on exit,
@@ -823,9 +819,6 @@ func main() {
 		DeadlineStart:     deadlineStart,
 		AsideEscalate:     time.Duration(intFlagOff("aside-escalate-ms", *asideEscalateMS)) * time.Millisecond,
 		SettleDelay:       settleDelayFlag(*settleDelay),
-		PlanNudgeRounds:   intFlagOff("plan-nudge-rounds", *planNudgeRounds),
-		PlanNudgeFails:    intFlagOff("plan-nudge-fails", *planNudgeFails),
-		PlanStallRounds:   intFlagOff("plan-stall-rounds", *planStallRounds),
 		// A template that refuses a user message after tool results.
 		FoldUserIntoToolResult: foldUserIntoToolResult(fc, *url),
 		SessionFile:            sessionFile,
@@ -919,7 +912,6 @@ func main() {
 	} else {
 		cfg.SubContext = sc
 	}
-	cfg.Lean = lean
 	// The answer-formatting prompt (bubbleteandmd's directive forms) is in
 	// every session shown to a person. DUN_FORMAT_PROMPT=0: not. A headless
 	// task (no --engine) prints the reply as raw text, so the forms are left out.
@@ -1174,21 +1166,7 @@ func main() {
 		if !cfg.NonInteractive {
 			cfg.Ask = ask
 		}
-		cfg.Mount = func(actx context.Context, source, name string) (bool, error) {
-			askMu.Lock()
-			defer askMu.Unlock()
-			return withoutClock(func() (bool, error) {
-				id := harness.NewMessageID()
-				em.emit(&proto.Mount{AskID: id, Source: source, Name: name})
-				a, err := awaitAnswer(actx, in.answers, id)
-				if err != nil {
-					return false, err
-				}
-				em.emit(&proto.Answered{Value: a.Value, AskID: id, By: a.By})
-				v := strings.TrimSpace(strings.ToLower(a.Value))
-				return v == "yes" || v == "y", nil
-			})
-		}
+
 	} else {
 		cfg.OnToken = func(s string) { fmt.Print(safeOut(s)) }
 		if answerMode {
@@ -1218,17 +1196,7 @@ func main() {
 		cfg.Ask = func(actx context.Context, q string, opts []string, multi bool, noCustom bool, rec []string) (string, error) {
 			return withoutClock(func() (string, error) { return humanAsk(actx, q, opts, multi, noCustom, rec) })
 		}
-		cfg.Mount = func(actx context.Context, source, name string) (bool, error) {
-			return withoutClock(func() (bool, error) {
-				ans, err := humanAsk(actx,
-					fmt.Sprintf("Mount %s as /%s inside the container?", source, name),
-					[]string{"yes", "no"}, false, false, nil)
-				if err != nil {
-					return false, err
-				}
-				return strings.TrimSpace(strings.ToLower(ans)) == "yes", nil
-			})
-		}
+
 		fmt.Fprintf(os.Stderr, "dun: spawning tool servers for %s …\n", absWS)
 	}
 
@@ -1447,7 +1415,7 @@ func filesConfig(ws string, noDir bool) *mcpserver.FilesConfig {
 }
 
 // intFlagOff is an int flag for a Config field where 0 means "unset" and a
-// negative value is off: a flag given as 0 is off (dun/plannudge.go).
+// negative value is off: a flag given as 0 is off.
 func intFlagOff(name string, v int) int {
 	set := false
 	flag.Visit(func(f *flag.Flag) { set = set || f.Name == name })

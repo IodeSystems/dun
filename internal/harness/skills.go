@@ -2,10 +2,7 @@ package harness
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io/fs"
-	"log"
 	"os"
 	"path"
 	"path/filepath"
@@ -13,10 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"unicode"
 
-	"github.com/iodesystems/agentkit/agent"
-	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/mcpmgr"
 	"github.com/iodesystems/dun/internal/frontmatter"
 	"github.com/iodesystems/dun/internal/mcpserver"
@@ -379,86 +373,11 @@ const (
 
 var skillRefExt = map[string]bool{".md": true, ".markdown": true, ".txt": true, ".rst": true}
 
-// skillRefs lists a local skill's reference files, relative to its dir.
-func skillRefs(dir string) []string {
-	var out []string
-	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if len(out) >= skillRefsPerSkill {
-			return filepath.SkipAll
-		}
-		name := d.Name()
-		if d.IsDir() {
-			if p != dir && (strings.HasPrefix(name, ".") || name == "scripts" || name == "node_modules") {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !d.Type().IsRegular() || !skillRefExt[strings.ToLower(filepath.Ext(name))] {
-			return nil
-		}
-		rel, _ := filepath.Rel(dir, p)
-		if rel == "SKILL.md" {
-			return nil
-		}
-		if st, err := d.Info(); err != nil || st.Size() > skillRefMax {
-			return nil
-		}
-		out = append(out, rel)
-		return nil
-	})
-	return out
-}
-
 // skillHit is an indexed file of a skill: its SKILL.md (File "") or a
 // reference file (File relative to the skill's dir).
 type skillHit struct {
 	Skill
 	File string
-}
-
-// syncSkillIndex brings the skills index in step with the local skills the
-// model may use: a SKILL.md or reference file new or changed since the last
-// sync is ingested, one that is gone is forgotten. Called whenever the tool
-// set is rebuilt with the docs server running — that is, when /rag starts
-// and when a skill changes. MCP servers' skills stay in their servers.
-func (h *Harness) syncSkillIndex(sink *mcpDocsSink) {
-	if sink == nil {
-		return
-	}
-	h.skillIdxMu.Lock()
-	defer h.skillIdxMu.Unlock()
-	cur := map[string]string{}
-	docs := map[string]skillHit{}
-	add := func(s Skill, rel string) {
-		p := filepath.Join(s.Dir, rel)
-		if st, err := os.Stat(p); err == nil {
-			cur[p] = fmt.Sprintf("%d %d", st.Size(), st.ModTime().UnixNano())
-			hit := skillHit{Skill: s}
-			if rel != "SKILL.md" {
-				hit.File = rel
-			}
-			docs[p] = hit
-		}
-	}
-	// A skill that is off is not surfaced: it leaves the index.
-	for _, s := range h.enabledSkills() {
-		if s.Dir == "" || s.UserOnly {
-			continue
-		}
-		add(s, "SKILL.md")
-		for _, rel := range skillRefs(s.Dir) {
-			add(s, rel)
-		}
-	}
-	h.skillDocs = docs
-	now, err := syncIndex(sink, skillsIndex, h.skillIdx, cur)
-	if err != nil {
-		log.Printf("dun: skills index: %v", err)
-	}
-	h.skillIdx = now
 }
 
 // skillForDoc names the skill a surfaced document belongs to, so the
@@ -523,18 +442,6 @@ func (h *Harness) RenderPrompt(ctx context.Context, server, name string, args ma
 // form, mcp__<server>__<tool> or mcp__<server>__*; the match is the server.
 var skillToolRef = regexp.MustCompile(`mcp__([A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*?)__`)
 
-// skillNorm compares server names: letters and digits only, without case
-// ("claude.ai X", "claude_ai_X" and "claude-ai-x" are one).
-func skillNorm(s string) string {
-	var b strings.Builder
-	for _, r := range strings.ToLower(s) {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
-}
-
 // skillDesc cuts a description to skillDescMax runes at a word boundary,
 // marked with "…".
 func skillDesc(d string) string {
@@ -554,33 +461,6 @@ func skillDesc(d string) string {
 	return strings.TrimRight(string(cut), " ,;:.") + "…"
 }
 
-// skillsUsable drops the skills whose description names MCP tools of servers
-// this session has none of: the skill would send the model to tools that are
-// not there. Rule: a description with mcp__<server>__ names stays when at least
-// one of those servers is among tools (compared without case, `-` and `_`);
-// a description with none stays. Only the description is read, not the body.
-func skillsUsable(skills []Skill, tools []mcpmgr.MCPTool, hosted ...string) []Skill {
-	have := map[string]bool{}
-	for _, t := range tools {
-		have[skillNorm(t.ServerID)] = true
-	}
-	for _, ns := range hosted {
-		have[skillNorm(ns)] = true
-	}
-	var out []Skill
-	for _, s := range skills {
-		refs := skillToolRef.FindAllStringSubmatch(s.Description, -1)
-		ok := len(refs) == 0
-		for _, r := range refs {
-			ok = ok || have[skillNorm(r[1])]
-		}
-		if ok {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
 // skillList renders the model's skills as "- name: description" lines, or
 // "" when there are none it may use.
 func skillList(skills []Skill) string {
@@ -598,27 +478,6 @@ func skillList(skills []Skill) string {
 		n++
 	}
 	return b.String()
-}
-
-// skillToolDef carries the skill list in its own description. The list
-// was in the system prompt at first; live, the model matched a task to the
-// tools it had and never to a skill listed there (plan item 12).
-func skillToolDef(list string) llm.ToolDef {
-	var td llm.ToolDef
-	td.Type = "function"
-	td.Function.Name = "skill"
-	td.Function.Description = "Load a skill: instructions for one kind of task, which tell you how this user " +
-		"wants it done. When the task in front of you matches a skill below, call this FIRST — before any " +
-		"other tool — and follow what it says. Pass file to read a file the skill mentions. Skills:" + list
-	td.Function.Parameters = map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"name": map[string]any{"type": "string", "description": "the skill's name"},
-			"file": map[string]any{"type": "string", "description": "optional: a file the skill mentions, relative to the skill"},
-		},
-		"required": []string{"name"},
-	}
-	return td
 }
 
 // loadSkill renders the skill tool's result: the SKILL.md body, or one of
@@ -687,25 +546,6 @@ func clipSkill(s string) string {
 	return s
 }
 
-// withSkill handles the skill tool locally; everything else routes onward.
-func withSkill(inner agent.ToolDispatcher, h *Harness, onCall func(string, map[string]any, string)) agent.ToolDispatcher {
-	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
-		if tc.Function.Name != "skill" {
-			return inner(ctx, tc)
-		}
-		var a struct {
-			Name string `json:"name"`
-			File string `json:"file"`
-		}
-		_ = json.Unmarshal([]byte(tc.Function.Arguments), &a)
-		out := h.loadSkill(ctx, strings.TrimSpace(a.Name), strings.TrimSpace(a.File))
-		if onCall != nil {
-			onCall("skill", map[string]any{"name": a.Name, "file": a.File}, out)
-		}
-		return llm.TextResult(out), nil
-	}
-}
-
 // skillKind is skills as a kind of scoped switches (switches.go): each skill
 // on or off, and the list listed in the skill tool's description or left to
 // the proactive search.
@@ -750,12 +590,6 @@ const (
 	SkillsListed   = "listed"
 	SkillsSurfaced = "surfaced"
 )
-
-// skillMode is the skills' mode in force.
-func (h *Harness) skillMode() string {
-	m, _ := h.switchSet("skills").mode(SkillsListed)
-	return m
-}
 
 // enabledSkills is the skills that are on.
 func (h *Harness) enabledSkills() []Skill {

@@ -9,13 +9,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/iodesystems/agentkit/agent"
-	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/mcpmgr"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/project"
@@ -82,57 +79,6 @@ func fakeMCP(t *testing.T, token string) *httptest.Server {
 		out, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": result})
 		fmt.Fprint(w, string(out))
 	}))
-}
-
-func TestAddServer_RemoteToolsAreNamespacedAndRemovable(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
-	ts := fakeMCP(t, "tok")
-	defer ts.Close()
-	h := newNoteHarness(t)
-	h.mgr, h.lastErr, h.lastStart = mcpmgr.NewManager(), map[string]string{}, map[string]time.Duration{}
-	defer h.mgr.Close()
-	h.Session = &agent.Session{}
-	h.cfg.Servers = []mcpserver.Server{}
-	ctx := context.Background()
-
-	if _, err := h.AddServer(ctx, mcpserver.Spec{ID: "docs", URL: ts.URL}); err == nil {
-		t.Error("a built-in id must be refused")
-	}
-	path, err := h.AddServer(ctx, mcpserver.Spec{ID: "corp", URL: ts.URL, Bearer: "wrong"})
-	if path == "" || err == nil || !strings.Contains(err.Error(), "401") {
-		t.Fatalf("a bad token saves but does not start: %q %v", path, err)
-	}
-	if _, err := h.AddServer(ctx, mcpserver.Spec{ID: "corp", URL: ts.URL, Bearer: "tok"}); err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for _, td := range h.Session.Tools {
-		names = append(names, td.Function.Name)
-	}
-	if !slices.Contains(names, "corp__search") || slices.Contains(names, "search") {
-		t.Fatalf("tools = %v; an added server's tools carry its id", names)
-	}
-	if len(searchExts(mcpserver.BundledExtensions(), h.mgr.GetTools())) != 0 {
-		t.Error("an added server's search must not be taken for raglit's")
-	}
-	tc := llm.ToolCall{}
-	tc.Function.Name, tc.Function.Arguments = "corp__search", `{"q":"x"}`
-	if out, _ := h.Session.Dispatch(ctx, tc); !strings.HasPrefix(out.Text, "corp result") || !strings.Contains(out.Text, "available: corp__search") {
-		t.Errorf("dispatch through the namespace: %q", out.Text)
-	}
-	if _, err := h.RemoveServer("corp"); err != nil {
-		t.Fatal(err)
-	}
-	names = nil
-	for _, td := range h.Session.Tools {
-		names = append(names, td.Function.Name)
-	}
-	if h.mgr.ServerStarted("corp") || slices.Contains(names, "corp__search") {
-		t.Error("remove must stop it and drop its tools")
-	}
-	if f, _ := mcpserver.ReadConfig(mcpserver.UserServersFile()); f == nil || len(f.Servers) != 0 {
-		t.Errorf("remove must delete it from the user list: %+v", f)
-	}
 }
 
 // /mcp remove takes the server's entries in this project's state and this

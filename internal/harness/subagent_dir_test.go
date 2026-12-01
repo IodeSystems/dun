@@ -165,24 +165,6 @@ func TestSubAgent_DirNotARepo(t *testing.T) {
 	}
 }
 
-// dir is a spawn's: with id it is refused, unless it is where the agent
-// already works. The spawn result names the directory.
-func TestAgentTool_DirIsASpawns(t *testing.T) {
-	h := startParentOf(t, &scriptRunner{})
-	dir := t.TempDir()
-	planCall(t, h, "plan_add", `{"title":"scan","done_when":"x"}`)
-	out := callTool(t, h, "agent", map[string]any{"node": planIDs(h)["scan"], "dir": dir})
-	if !strings.Contains(out, "in "+dir+", in place") {
-		t.Fatalf("spawn result: %q", out)
-	}
-	if out := callTool(t, h, "agent", map[string]any{"id": 1, "dir": t.TempDir()}); !strings.HasPrefix(out, "ERROR: dir is a new agent's") {
-		t.Errorf("another dir: %q", out)
-	}
-	if out := callTool(t, h, "agent", map[string]any{"id": 1, "dir": dir}); strings.HasPrefix(out, "ERROR") {
-		t.Errorf("its own dir: %q", out)
-	}
-}
-
 // A resumed child goes back to the same worktree, in its subdirectory.
 func TestSubAgent_DirWorktreeResumes(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())

@@ -22,7 +22,7 @@ import (
 //
 // Two wakes fire: one at promotion (timeout exceeded) and one at finish.
 // Round 1 starts the job, round 2 is the promotion wake, round 3 is the
-// finish wake — the one that must see "job #1".
+// finish wake — the one that must see "background job 1".
 func TestSubAgent_WokenWhenBackgroundJobFinishes(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	dir := t.TempDir()
@@ -58,7 +58,7 @@ func TestSubAgent_WokenWhenBackgroundJobFinishes(t *testing.T) {
 	if len(finishMsgs) == 0 {
 		t.Fatal("the finish-wake turn was never called — the child was not woken by its own job")
 	}
-	if !strings.Contains(got, "job #1") {
+	if !strings.Contains(got, "background job 1 ") {
 		t.Errorf("the finish-wake turn must see the job completion notice; got: %q", got)
 	}
 	if n := child.calls(); n != 3 {

@@ -58,7 +58,7 @@ func startEmpty(t *testing.T, r *emptyRunner, notes *[]string) *Harness {
 	dir := t.TempDir()
 	var mu sync.Mutex
 	cfg := Config{Workspace: dir, Servers: []mcpserver.Server{}, Client: r, Exec: &HostShell{Dir: dir},
-		SessionFile: filepath.Join(dir, "20261119-120000.jsonl"), PlanNudgeRounds: -1, PlanNudgeFails: -1, PlanStallRounds: -1,
+		SessionFile: filepath.Join(dir, "20261119-120000.jsonl"),
 		StatsLedger: NewStatsLedger(filepath.Join(dir, "stats"))}
 	cfg.Endpoint.Model = "gemini-4"
 	cfg.OnNotify = func(s string) {
@@ -83,7 +83,6 @@ func TestEmptyReply_NoticeAndErrorsEntry(t *testing.T) {
 	r := &emptyRunner{}
 	var notes []string
 	h := startEmpty(t, r, &notes)
-	h.askOpen("fix the stubs dir")
 
 	res, err := h.Ask(context.Background(), "please fix it")
 	if !errors.Is(err, agent.ErrEmptyReply) || res.FinishReason != "stop" {
@@ -146,56 +145,4 @@ func TestEmptyReply_NotForAReply(t *testing.T) {
 	if recs, _ := ReadTurnErrors(TurnErrorsFile(h.cfg.SessionFile)); len(recs) != 0 {
 		t.Errorf("records %+v", recs)
 	}
-}
-
-// The person's message is the last thing the model reads before its first
-// round: the turn's one asks block comes before it, as "[asks] …", and a
-// retried attempt adds no second block.
-func TestAsksBlock_OncePerTurnBeforeTheMessage(t *testing.T) {
-	instantRetries(t)
-	for _, fails := range []int{0, 2} {
-		r := &emptyRunner{text: "ok", fails: fails}
-		var notes []string
-		h := startEmpty(t, r, &notes)
-		h.askOpen("fix the stubs dir")
-
-		if _, err := h.Ask(context.Background(), "and the docs too"); err != nil {
-			t.Fatalf("fails %d: %v", fails, err)
-		}
-		rq := r.requests()
-		// Each attempt's first round; the turn-end check adds a round after.
-		if len(rq) < fails+1 {
-			t.Fatalf("fails %d: %d requests", fails, len(rq))
-		}
-		for i, msgs := range rq[:fails+1] {
-			last := msgs[len(msgs)-1]
-			if last.Role != "user" || last.Content != "and the docs too" {
-				t.Errorf("fails %d, request %d ends on %s %q, not the message", fails, i, last.Role, last.Content)
-			}
-			blocks := 0
-			for _, m := range msgs {
-				if strings.Contains(m.Content, "Open asks:") {
-					blocks++
-					if !strings.HasPrefix(m.Content, "[asks] Open asks:") {
-						t.Errorf("fails %d: block rendered %q", fails, m.Content)
-					}
-				}
-			}
-			if blocks != 1 {
-				t.Errorf("fails %d, request %d: %d asks blocks, want 1", fails, i, blocks)
-			}
-		}
-		if hs := h.History(); !historyHas(hs, "[asks] Open asks:") {
-			t.Errorf("fails %d: the history shows no [asks] block", fails)
-		}
-	}
-}
-
-func historyHas(items []HistoryItem, prefix string) bool {
-	for _, it := range items {
-		if it.Kind == "notification" && strings.HasPrefix(it.Content, prefix) {
-			return true
-		}
-	}
-	return false
 }

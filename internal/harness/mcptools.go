@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/iodesystems/agentkit/mcpmgr"
-	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
 // Per-tool cost and on/off.
@@ -57,9 +56,6 @@ func (h *Harness) ServerTools(id string) ([]ToolInfo, error) {
 	switch {
 	case !ok:
 		return nil, fmt.Errorf("no server %q", id)
-	case s.Via == mcpserver.ViaShell:
-		return nil, fmt.Errorf("%s is scripted: the shell lists its tools itself, help(%q) in eval — /mcp mode %s standalone to manage them here",
-			id, ShellNamespace(id), id)
 	case !h.mgr.ServerStarted(id):
 		return nil, fmt.Errorf("%s is not running — /mcp on %s first", id, id)
 	}

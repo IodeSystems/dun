@@ -47,18 +47,3 @@ func TestRequiredArgs(t *testing.T) {
 		t.Errorf("a complete call: %q", out)
 	}
 }
-
-// recap with from and no summary: its shape, where reading went, and what
-// was sent.
-func TestRecap_SaysItsShape(t *testing.T) {
-	h := &Harness{}
-	d := withRecap(func(context.Context, llm.ToolCall) (llm.ToolResult, error) { return llm.TextResult(""), nil }, h, nil)
-	var tc llm.ToolCall
-	tc.Function.Name, tc.Function.Arguments = "recap", `{"from": "was reported towed", "keep": null}`
-	out, _ := d(context.Background(), tc)
-	for _, want := range []string{"without summary", "{summary: string, from?: string, keep?: string[], drop?: string[]}", "use file_read on the path", "You sent {from, keep}"} {
-		if !strings.Contains(out.Text, want) {
-			t.Errorf("lacks %q:\n%s", want, out.Text)
-		}
-	}
-}

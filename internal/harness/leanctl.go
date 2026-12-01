@@ -35,6 +35,9 @@ type leanState struct {
 	person, personFile string
 	// listChanged coalesces this harness's servers' tools/list_changed (coalesce.go).
 	listChanged coalescer
+	// announcing is the leanMCPAnnounce runs in flight: they write the lib
+	// dir, so Close waits for them (leanClose).
+	announcing sync.WaitGroup
 
 	mu sync.Mutex
 	// lastText is the plan file's text as dun last wrote or kept it
@@ -121,9 +124,6 @@ func (h *Harness) leanRoot() *Harness {
 // leanStart opens the socket (root) and gives this harness its token.
 // Before the exec backend's environment is set (withExecEnv).
 func (h *Harness) leanStart() error {
-	if !h.cfg.Lean {
-		return nil
-	}
 	h.lean.token = ctl.NewToken()
 	root := h.leanRoot()
 	role := ctl.RoleParent
@@ -160,9 +160,7 @@ func (h *Harness) leanStart() error {
 
 // leanClose revokes the token, and on the root closes the socket.
 func (h *Harness) leanClose() {
-	if !h.cfg.Lean {
-		return
-	}
+	h.lean.announcing.Wait() // a relink in flight writes the lib dir
 	root := h.leanRoot()
 	if root.lean.srv == nil {
 		return
@@ -198,7 +196,7 @@ func (h *Harness) ctlPaths() []string {
 // leanEnv is the lean part of bash's environment: the session, the socket,
 // this harness's token and the plan file.
 func (h *Harness) leanEnv() []string {
-	if !h.cfg.Lean || h.lean.token == "" {
+	if h.lean.token == "" {
 		return nil
 	}
 	return []string{"DUN_SESSION=" + h.SessionID(), "DUN_CTL=" + h.lean.sock, "DUN_SESSION_TOKEN=" + h.lean.token,
@@ -274,7 +272,7 @@ func parentOnly(c ctl.Caller) (*Harness, error) {
 		return nil, errors.New("no session for this token")
 	}
 	if c.Role != ctl.RoleParent {
-		return nil, errors.New("not allowed: " + depthRefusal(true) + ". A sub-agent edits only the details of its own step " +
+		return nil, errors.New("not allowed: " + depthRefusal() + ". A sub-agent edits only the details of its own step " +
 			"in the plan file; to ask, dunctl ask \"<question>\"")
 	}
 	return h, nil

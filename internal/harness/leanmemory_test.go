@@ -36,9 +36,6 @@ func TestLeanMemory_OnWithARagLinkOnly(t *testing.T) {
 	if !strings.Contains(h.Session.System, leanSystemMemory) {
 		t.Errorf("no memory line:\n%s", h.Session.System)
 	}
-	if h.learnOn() {
-		t.Error("lean learns")
-	}
 	off, _ := leanHarness(t)
 	if off.Remembering() || off.docsPrep != nil || strings.Contains(off.Session.System, "dunctl memory") {
 		t.Error("memory with no RagLink")
@@ -138,10 +135,11 @@ func TestLeanMemory_RecallWording(t *testing.T) {
 type leanForkRunner struct {
 	tools [][]llm.ToolDef
 	opts  []*llm.ChatOpts
+	msgs  [][]llm.Message
 }
 
-func (r *leanForkRunner) ChatStream(_ context.Context, _ []llm.Message, tools []llm.ToolDef, opts *llm.ChatOpts) (<-chan llm.StreamChunk, error) {
-	r.tools, r.opts = append(r.tools, tools), append(r.opts, opts)
+func (r *leanForkRunner) ChatStream(_ context.Context, msgs []llm.Message, tools []llm.ToolDef, opts *llm.ChatOpts) (<-chan llm.StreamChunk, error) {
+	r.tools, r.opts, r.msgs = append(r.tools, tools), append(r.opts, opts), append(r.msgs, msgs)
 	ch := make(chan llm.StreamChunk, 3)
 	call := func(id, cmd string) *llm.ToolCall {
 		tc := &llm.ToolCall{ID: id}

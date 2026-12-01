@@ -15,7 +15,7 @@ import (
 	"github.com/iodesystems/dun/internal/textfmt"
 )
 
-// A lesson: what the learning phase (harness learn.go, docs/strategies.md
+// A lesson: what the learning phase (removed from the harness with the legacy profile; docs/strategies.md
 // "Learning phase") proposes from a resolved episode, checked here and
 // kept as a candidate strategy, tagged candidate until the user accepts it.
 // The episodes, the gate and the lesson call are the harness's; the check

@@ -46,18 +46,22 @@ func TestLeanDirect_ToolsJoinAndRoute(t *testing.T) {
 	h, _ := mcpxHarness(t)
 	ctx := context.Background()
 	before := leanToolsHash(t, h)
-	if got := strings.Join(modelTools(h), ","); got != "bash,read,write" {
+	if got := strings.Join(listedTools(h), ","); got != "bash,read,write" {
 		t.Fatalf("scripted: %s", got)
 	}
 	if _, err := h.SetServerVia(ctx, "fake", mcpserver.ScopeSession, mcpserver.ViaDirect); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := strings.Join(modelTools(h), ","), "bash,read,write,fake__change,fake__echo,fake__fail,fake__image,fake__sum"; got != want {
+	if got, want := strings.Join(listedTools(h), ","), "bash,read,write,fake__change,fake__echo,fake__fail,fake__image,fake__sum"; got != want {
 		t.Fatalf("direct: %s\nwant %s", got, want)
 	}
 	if got := strings.Join(h.ToolNames(), ","); !strings.Contains(got, "fake__echo") || strings.Contains(got, "hidden") {
 		t.Errorf("ToolNames: %s", got)
 	}
+	// The change's notice is said asynchronously (leanMCPAnnounce); let it
+	// land and drain it, so it does not ride the call's result below.
+	h.lean.announcing.Wait()
+	h.notes()
 	if out := leanCall(t, h, "c1", "fake__echo", map[string]any{"x": 2}); out != "x=2 s=<nil>" {
 		t.Errorf("fake__echo: %q", out)
 	}
@@ -68,7 +72,7 @@ func TestLeanDirect_ToolsJoinAndRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := leanToolsHash(t, h); got != before {
-		t.Errorf("back to scripted: the list differs:\n%s", strings.Join(modelTools(h), ","))
+		t.Errorf("back to scripted: the list differs:\n%s", strings.Join(listedTools(h), ","))
 	}
 	if out := leanCall(t, h, "c3", "fake__echo", map[string]any{"x": 2}); out != `ERROR: no tool "fake__echo": the tools are bash, read and write` {
 		t.Errorf("scripted fake__echo: %q", out)
@@ -112,7 +116,7 @@ func TestLeanDirect_PromptMark(t *testing.T) {
 	if !strings.Contains(d.Session.System, "\n- fake (5 tools): Fake tools for mcpx tests"+leanDirectMark) {
 		t.Errorf("direct section:\n%s", d.Session.System)
 	}
-	if got := strings.Join(modelTools(d), ","); !strings.Contains(got, "fake__echo") {
+	if got := strings.Join(listedTools(d), ","); !strings.Contains(got, "fake__echo") {
 		t.Errorf("direct from the start: %s", got)
 	}
 }

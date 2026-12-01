@@ -39,20 +39,20 @@ func TestFileAdd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := fileCall(t, h, "file_read", map[string]any{"path": agents})
+	out := fileCall(t, h, "read", map[string]any{"path": agents})
 	if !strings.Contains(out, "Ask the user to add it: /file add "+agents) {
 		t.Fatalf("outside: %s", out)
 	}
 	if _, err := h.AddPath(agents, mcpserver.ScopeSession, PathOptions{Write: true}); err != nil {
 		t.Fatal(err)
 	}
-	if out := fileCall(t, h, "file_read", map[string]any{"path": agents}); !strings.Contains(out, "keep tests green") {
+	if out := fileCall(t, h, "read", map[string]any{"path": agents}); !strings.Contains(out, "keep tests green") {
 		t.Errorf("added file: %s", out)
 	}
-	if out := fileCall(t, h, "file_read", map[string]any{"path": filepath.Join(other, "secret.txt")}); strings.Contains(out, "no\n") || !strings.Contains(out, "only the files added") {
+	if out := fileCall(t, h, "read", map[string]any{"path": filepath.Join(other, "secret.txt")}); strings.Contains(out, "no\n") || !strings.Contains(out, "only the files added") {
 		t.Errorf("its neighbour: %s", out)
 	}
-	if out := fileCall(t, h, "file_edit", map[string]any{"path": agents, "edits": []map[string]any{{"old": "keep tests green", "new": "keep tests fast"}}}); strings.Contains(out, "ERROR") {
+	if out := fileCall(t, h, "write", map[string]any{"path": agents, "old": "keep tests green", "new": "keep tests fast"}); strings.Contains(out, "ERROR") {
 		t.Errorf("edit: %s", out)
 	}
 	if b, _ := os.ReadFile(agents); !strings.Contains(string(b), "keep tests fast") {
@@ -72,13 +72,13 @@ func TestFileAdd(t *testing.T) {
 	if _, err := h2.AddPath(other, mcpserver.ScopeSession, PathOptions{Write: true, NoIndex: true}); err != nil {
 		t.Fatal(err)
 	}
-	if out := fileCall(t, h2, "file_read", map[string]any{"path": filepath.Join(other, "secret.txt")}); !strings.Contains(out, "no") || strings.Contains(out, "ERROR") {
+	if out := fileCall(t, h2, "read", map[string]any{"path": filepath.Join(other, "secret.txt")}); !strings.Contains(out, "no") || strings.Contains(out, "ERROR") {
 		t.Errorf("directory: %s", out)
 	}
 	if _, err := h2.RemovePath(other, mcpserver.ScopeSession); err != nil {
 		t.Fatal(err)
 	}
-	if out := fileCall(t, h2, "file_read", map[string]any{"path": filepath.Join(other, "secret.txt")}); !strings.Contains(out, "only the files added") {
+	if out := fileCall(t, h2, "read", map[string]any{"path": filepath.Join(other, "secret.txt")}); !strings.Contains(out, "only the files added") {
 		t.Errorf("removed: %s", out)
 	}
 }
@@ -105,17 +105,17 @@ func TestFileAdd_ThroughASymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	deep := filepath.Join(link, "a", "b", "deep.txt")
-	if out := fileCall(t, h, "file_read", map[string]any{"path": deep}); !strings.Contains(out, "deep line") {
+	if out := fileCall(t, h, "read", map[string]any{"path": deep}); !strings.Contains(out, "deep line") {
 		t.Errorf("read through the link: %s", out)
 	}
-	if out := fileCall(t, h, "file_edit", map[string]any{"path": deep, "edits": []map[string]any{{"old": "deep line", "new": "deeper"}}}); strings.Contains(out, "ERROR") {
+	if out := fileCall(t, h, "write", map[string]any{"path": deep, "old": "deep line", "new": "deeper"}); strings.Contains(out, "ERROR") {
 		t.Errorf("edit through the link: %s", out)
 	}
 	if b, _ := os.ReadFile(filepath.Join(other, "a", "b", "deep.txt")); !strings.Contains(string(b), "deeper") {
 		t.Errorf("not edited: %s", b)
 	}
 	fresh := filepath.Join(link, "a", "new.txt")
-	if out := fileCall(t, h, "file_write", map[string]any{"path": fresh, "content": "made\n"}); strings.Contains(out, "ERROR") {
+	if out := fileCall(t, h, "write", map[string]any{"path": fresh, "content": "made\n"}); strings.Contains(out, "ERROR") {
 		t.Errorf("write through the link: %s", out)
 	}
 	if b, _ := os.ReadFile(filepath.Join(other, "a", "new.txt")); string(b) != "made\n" {
@@ -145,17 +145,17 @@ func TestFilePaths_ScopesModeAndPrecedence(t *testing.T) {
 	if !strings.Contains(msg, "read only") || !strings.Contains(msg, "not indexed") {
 		t.Errorf("add: %s", msg)
 	}
-	if out := fileCall(t, h, "file_read", map[string]any{"path": f}); !strings.Contains(out, "first") {
+	if out := fileCall(t, h, "read", map[string]any{"path": f}); !strings.Contains(out, "first") {
 		t.Errorf("read: %s", out)
 	}
-	edit := map[string]any{"path": f, "edits": []map[string]any{{"old": "first", "new": "second"}}}
-	if out := fileCall(t, h, "file_edit", edit); !strings.Contains(out, "for reading only") || !strings.Contains(out, "/file mode") {
+	edit := map[string]any{"path": f, "old": "first", "new": "second"}
+	if out := fileCall(t, h, "write", edit); !strings.Contains(out, "for reading only") || !strings.Contains(out, "/file mode") {
 		t.Errorf("a read-only edit: %s", out)
 	}
 	if _, err := h.SetPathOn(other, mcpserver.ScopeSession, false); err != nil {
 		t.Fatal(err)
 	}
-	if out := fileCall(t, h, "file_read", map[string]any{"path": f}); !strings.Contains(out, "outside this workspace") {
+	if out := fileCall(t, h, "read", map[string]any{"path": f}); !strings.Contains(out, "outside this workspace") {
 		t.Errorf("off at the session: %s", out)
 	}
 	if _, err := h.RemovePath(other, mcpserver.ScopeSession); err != nil {
@@ -164,7 +164,7 @@ func TestFilePaths_ScopesModeAndPrecedence(t *testing.T) {
 	if _, err := h.SetPathMode(other, mcpserver.ScopeProject, "write"); err != nil {
 		t.Fatal(err)
 	}
-	if out := fileCall(t, h, "file_edit", edit); strings.Contains(out, "ERROR") {
+	if out := fileCall(t, h, "write", edit); strings.Contains(out, "ERROR") {
 		t.Errorf("write mode at the project: %s", out)
 	}
 	if b, _ := os.ReadFile(f); string(b) != "second\n" {
@@ -269,13 +269,13 @@ func TestFilePaths_WorkspaceRow(t *testing.T) {
 	if v := h.pathsView(); !strings.HasPrefix(v.Items[0].Source, "read · this workspace") || v.Items[0].From != mcpserver.ScopeProject {
 		t.Errorf("after read at project: %+v", v.Items[0])
 	}
-	if out := fileCall(t, h, "file_edit", map[string]any{"path": "a.txt", "edits": []map[string]any{{"old": "one", "new": "two"}}}); !strings.Contains(out, "ERROR") {
+	if out := fileCall(t, h, "write", map[string]any{"path": "a.txt", "old": "one", "new": "two"}); !strings.Contains(out, "ERROR") {
 		t.Errorf("a read-only workspace took an edit: %s", out)
 	}
 	if _, err := h.SetPathMode(ws, mcpserver.ScopeSession, "write"); err != nil { // the nearer scope wins
 		t.Fatal(err)
 	}
-	if out := fileCall(t, h, "file_edit", map[string]any{"path": "a.txt", "edits": []map[string]any{{"old": "one", "new": "two"}}}); strings.Contains(out, "ERROR") {
+	if out := fileCall(t, h, "write", map[string]any{"path": "a.txt", "old": "one", "new": "two"}); strings.Contains(out, "ERROR") {
 		t.Errorf("write at session: %s", out)
 	}
 }
@@ -297,19 +297,19 @@ func TestFileAdd_DuringATurn(t *testing.T) {
 	defer h.Close()
 	h.turnMu.Lock() // a turn is running
 	defer h.turnMu.Unlock()
-	if out := fileCall(t, h, "file_write", map[string]any{"path": notes, "content": "new\n", "overwrite": true}); !strings.Contains(out, "/file add "+notes+" --write") {
+	if out := fileCall(t, h, "write", map[string]any{"path": notes, "content": "new\n"}); !strings.Contains(out, "/file add "+notes+" --write") {
 		t.Fatalf("outside: want the command with --write: %s", out)
 	}
 	if _, err := h.AddPath(notes, mcpserver.ScopeSession, PathOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if out := fileCall(t, h, "file_write", map[string]any{"path": notes, "content": "new\n", "overwrite": true}); !strings.Contains(out, "reading only") {
+	if out := fileCall(t, h, "write", map[string]any{"path": notes, "content": "new\n"}); !strings.Contains(out, "reading only") {
 		t.Errorf("added read only, in the turn: want the read-only refusal: %s", out)
 	}
 	if _, err := h.SetPathMode(notes, mcpserver.ScopeSession, "write"); err != nil {
 		t.Fatal(err)
 	}
-	if out := fileCall(t, h, "file_write", map[string]any{"path": notes, "content": "new\n", "overwrite": true}); strings.Contains(out, "ERROR") {
+	if out := fileCall(t, h, "write", map[string]any{"path": notes, "content": "new\n"}); strings.Contains(out, "ERROR") {
 		t.Errorf("made writable, in the turn: %s", out)
 	}
 	if b, _ := os.ReadFile(notes); string(b) != "new\n" {
@@ -328,17 +328,17 @@ func TestFileAdd_ANewFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	out := fileCall(t, h, "file_write", map[string]any{"path": fresh, "content": "x\n"})
+	out := fileCall(t, h, "write", map[string]any{"path": fresh, "content": "x\n"})
 	if !strings.Contains(out, "/file add "+fresh+" --write") || !strings.Contains(out, "/file add "+other+" --write") {
 		t.Fatalf("outside, not there yet: want the file and its directory: %s", out)
 	}
 	if _, err := h.AddPath(fresh, mcpserver.ScopeSession, PathOptions{Write: true}); err != nil {
 		t.Fatalf("a file not there yet, in a directory that is: %v", err)
 	}
-	if out := fileCall(t, h, "file_write", map[string]any{"path": fresh, "content": "x\n"}); strings.Contains(out, "ERROR") {
+	if out := fileCall(t, h, "write", map[string]any{"path": fresh, "content": "x\n"}); strings.Contains(out, "ERROR") {
 		t.Errorf("write: %s", out)
 	}
-	if out := fileCall(t, h, "file_write", map[string]any{"path": filepath.Join(other, "else.md"), "content": "x\n"}); !strings.Contains(out, "only the files added") {
+	if out := fileCall(t, h, "write", map[string]any{"path": filepath.Join(other, "else.md"), "content": "x\n"}); !strings.Contains(out, "only the files added") {
 		t.Errorf("its neighbour: %s", out)
 	}
 	if _, err := h.AddPath(filepath.Join(t.TempDir(), "no", "such", "dir.md"), mcpserver.ScopeSession, PathOptions{}); err == nil {

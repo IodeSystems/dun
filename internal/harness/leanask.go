@@ -242,7 +242,7 @@ func leanAskCall(args string) ([]string, bool) {
 // plain `dunctl ask`, that asks nothing (help, a parse error, a question
 // checkAsk refuses, no one to ask), or a child's.
 func (h *Harness) leanAskClient(tool, rawArgs string) (map[string]any, bool) {
-	if !h.cfg.Lean || clientToolName(tool, nil, "") != "exec" || h.isChild() || h.askFunc() == nil || h.autoRound() {
+	if clientToolName(tool, nil, "") != "exec" || h.isChild() || h.askFunc() == nil || h.autoRound() {
 		return nil, false
 	}
 	words, ok := leanAskCall(rawArgs)
