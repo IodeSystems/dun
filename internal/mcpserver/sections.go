@@ -1,13 +1,18 @@
 package mcpserver
 
 import (
+	"encoding/json"
+	"fmt"
 	"log"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
+	"github.com/iodesystems/dun/internal/fsutil"
+	"github.com/iodesystems/dun/internal/project"
 )
 
 // The sections of dun.json beside its servers: how /worktree commit writes
@@ -112,7 +117,15 @@ type RagConfig struct {
 	Pinned           []string `json:"pinned,omitempty"`             // project roots indexed at start and hourly
 	AutoloadEveryMin int      `json:"autoload_every_min,omitempty"` // default 60
 	AutoloadMaxMB    int      `json:"autoload_max_mb,omitempty"`    // skip a pinned project whose index is larger; default 1024
+
+	// SessionKeepDays is how long a closed session's folded history stays in
+	// the sessions index before dun prunes it (docs/rag.md, "Retention").
+	// Global, and a project may set its own. Zero: SessionKeepDefault.
+	SessionKeepDays int `json:"session_keep_days,omitempty"`
 }
+
+// SessionKeepDefault is SessionKeepDays when no file sets it.
+const SessionKeepDefault = 30
 
 // globalOnly clears the keys that only the user file may set, and names
 // the ones that were set.
@@ -190,7 +203,64 @@ func mergeRag(prev, next RagConfig) RagConfig {
 	if next.MaxDirMB != 0 {
 		prev.MaxDirMB = next.MaxDirMB
 	}
+	if next.SessionKeepDays != 0 {
+		prev.SessionKeepDays = next.SessionKeepDays
+	}
 	return prev
+}
+
+// SessionKeepDays is how many days dir's closed sessions' folded history is
+// kept: the project's own value, else the user's, else SessionKeepDefault.
+func SessionKeepDays(dir string) int {
+	if c := LoadRag(dir); c != nil && c.SessionKeepDays > 0 {
+		return c.SessionKeepDays
+	}
+	return SessionKeepDefault
+}
+
+// EditUserRag edits the rag section of the user file and returns the file
+// written: where the global keys live.
+func EditUserRag(edit func(*RagConfig)) (string, error) {
+	path := UserServersFile()
+	f, err := ReadConfig(path)
+	if err != nil {
+		return "", err
+	}
+	if f == nil {
+		f = &ConfigFile{}
+	}
+	if f.Rag == nil {
+		f.Rag = &RagConfig{}
+	}
+	edit(f.Rag)
+	return path, writeUserServers(path, f)
+}
+
+// EditLocalRag edits the rag section of dir's machine-state dun.local.json
+// (where a project's own settings are written, as UpdateLocalServer) and
+// returns the file written.
+func EditLocalRag(dir string, edit func(*RagConfig)) (string, error) {
+	p, err := project.Ensure(dir)
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(p.WriteDir(), project.LocalServersFile)
+	f, err := ReadConfig(path)
+	if err != nil {
+		return "", err
+	}
+	if f == nil {
+		f = &ConfigFile{}
+	}
+	if f.Rag == nil {
+		f.Rag = &RagConfig{}
+	}
+	edit(f.Rag)
+	b, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		return "", fmt.Errorf("dun: encode %s: %w", path, err)
+	}
+	return path, fsutil.WriteAtomic(path, append(b, '\n'), 0o600)
 }
 
 // RepoTier is a tier in dun.json. Only Use is honored.

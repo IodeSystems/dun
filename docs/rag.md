@@ -564,6 +564,65 @@ raglit's indexes. With the code link up, the status line says "dund reads
 this workspace (always)", and `/rag workspace` says its switch has no
 effect.
 
+## /rag projects
+
+Built 2026-11-30 (B6). `/rag projects` is one screen over dund's project sets;
+bare `/rag` keeps the index list (attach, `/rag setup` is the model roles) and
+its dund row points here. Code: `cmd/dun/ragprojects.go` (the engine side, for
+every client), `internal/ragtable` (the columns and the text),
+`internal/tui/ragview.go` (the panel), `ragd.Host.projectsLocked` (the rows,
+in `dun ps --json` `rag.sets.projects`). Tests: `cmd/dun/ragprojects_test.go`,
+`internal/tui/ragview_test.go`, `internal/ragtable`, `internal/ragd/caps_test.go`.
+
+```
+/rag projects · dund up · 1 of 4 sets open · dund uses 410 MB of its 3,900 MB budget
+caps, read-only - set in ~/.dun/mcp.json under "rag": max_open 4 · idle_close_min 10 · ...
+closed sessions' history is kept 30 days, then pruned (the default)
+─ projects ──────────────────────────────────────────────────────────────────────────
+   project  pin     state   files    size  last index
+ > dun      pinned  open    3,120   48 MB  2m ago        ← this session
+   aw4      –       closed      –    7 MB  never
+─ keys ──────────────────────────────────────────────────────────────────────────────
+enter  index dun now: scans its files and queues the changed ones; ...
+p      unpin: dund stops indexing it on a schedule; its index stays on disk ...
+d      closed sessions' history: 30 → 60 days for every project; ...
+```
+
+- **Columns.** project (slug), pin, state, files, size, last index. State:
+  `open` (a job, search or backfill runs in the set), `idle` (open, nothing
+  running), `closed` (on disk only). `files` is the documents of the main
+  checkout's code and docs indexes, counted while the set is open (at most
+  every 30 s); a closed set shows `–`: it is not opened to count. `size` is
+  the set's bytes on disk. `last index` is the last `rag_index` call since
+  dund started, else the newest index file's change time. Order: this
+  session's project, then open and idle, then closed. This session's project
+  is listed even when it has no index (enter indexes it). Not built: `hits
+  read` (the meter of "Metrics" does not exist yet).
+- **A project's directory** is known from the pinned list, a running session
+  or this workspace. A row with none can be neither pinned nor indexed from
+  here; the panel says so on the row's keys.
+- **Keys.** `enter` index now (a `rag_index` of the directory through dund:
+  the walk is immediate, the jobs run after it); `p` pin or unpin (writes
+  `rag.pinned` in the user file `$DUN_HOME/mcp.json`; dund reads it within 30
+  s); `d` and `D` cycle closed-session history 7, 14, 30, 60, 90 days for
+  every project (user file) or the selected project (its `dun.local.json`);
+  `r` reads dund again. The pane under the table states each key's effect for
+  the selected row (LEN-9).
+- **Read-only.** The caps (`max_open`, `idle_close_min`, `rss_budget_pct`,
+  `autoload_every_min`, `autoload_max_mb`) are shown with the file that sets
+  them: the user `mcp.json` (the decision above; "config.json" was a slip).
+  Sources (code, docs, sessions, memory) and the search boost factors are
+  shown as read-only: neither is a config key. Making a source switchable
+  needs a decision on what off means (stop updating, stop searching, or drop
+  the index) and gates in the ingest, search and memory paths.
+- **Retention.** New key `rag.session_keep_days` (default 30), global with a
+  project override (`mcpserver.SessionKeepDays`); dun prunes with it at its
+  start (`PruneClosedFolds`).
+- **Text.** Every other client (ACP, `dun` one-shots) gets the same table as
+  text from `/rag projects` (ACP puts it in a code block), and the operations
+  as words: `/rag projects pin|unpin|index <project>`, `keep <days|unset>
+  [--global | --project <project>]`.
+
 ## Built: worktree branches
 
 USER 2026-11-09: worktrees are raglit branches. Code: `internal/ragd/branch.go`,
@@ -750,8 +809,8 @@ its next due time.
 **Metrics** (`dun ps --json`, `rag.sets`): open and max sets, `rss_mb`,
 `ram_mb`, `budget_mb`, closes by reason, skipped sweeps, and per project the
 last `rag_index` call's duration (walk and queue; the jobs run after it).
-Not built: a `/rag` pane for the caps (read-only there per the decision), the
-priority boosts, sources and session retention of the design.
+The `/rag projects` panel shows the caps (read-only there per the decision;
+"/rag projects" below). Not built: sources as config.
 
 ### Measured: dund RSS by open sets
 
@@ -778,8 +837,8 @@ Re-measure with an embed model before lowering `max_open` for memory.
 ## Design: auto-load, caps and priority
 
 Partly built: the caps and pinned auto-load (above), the search boost and
-session retention ("Search priority", sessions) are in; the `/rag` TUI is
-not. The design as agreed: USER 2026-11-30 (roadmap item 4): "configure project auto load
+session retention ("Search priority", sessions) and `/rag projects` are in;
+sources are not config keys yet. The design as agreed: USER 2026-11-30 (roadmap item 4): "configure project auto load
 (consider poly-lsp for strategies of not overloading), we[b] and files read
 get bumped priority for ragging, yeah, symbols, docs, and even past sessions
 would be great (configurable of course within a /rag tui)". Decisions for
@@ -894,7 +953,8 @@ global because one dund serves every project; a project cannot raise them.
 
 ### /rag
 
-One screen. Under dund's row (unchanged), a table of project sets, the
+Built as `/rag projects` ("/rag projects" above), with differences recorded
+there. One screen. Under dund's row (unchanged), a table of project sets, the
 current project first, then open, then closed:
 
 `project · pin · state · files · size · last index · hits read`

@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -213,4 +214,10 @@ func (h *Harness) probeOutside(ctx context.Context, l *codeLink, q proto.RagSear
 func isUnder(ws, p string) bool {
 	rel, err := filepath.Rel(filepath.Clean(ws), p)
 	return err == nil && rel != ".." && !(len(rel) > 2 && rel[:3] == "../")
+}
+
+// BoostSummary is the search boost as /rag shows it: constants today, not
+// config keys.
+func BoostSummary() string {
+	return fmt.Sprintf("file read ×%.1f · file written ×%.1f · the excess halves every %.0f turns", ragBoostRead, ragBoostWritten, ragBoostHalfLife)
 }

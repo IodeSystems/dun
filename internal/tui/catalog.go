@@ -326,6 +326,12 @@ func engineSlash(name string) func(m *tuiModel, args []string) tea.Cmd {
 		if name == "rag" && len(args) == 1 && strings.EqualFold(args[0], "setup") {
 			return m.openRagSetup()
 		}
+		// Bare /rag projects: the table (ragview.go). With an operation it
+		// goes to the engine like any other, and the answer is a line.
+		if name == "rag" && len(args) == 1 && strings.EqualFold(args[0], "projects") {
+			m.openRagProjects()
+			return nil
+		}
 		// /interrupt: the same command ctrl+g sends, so the status line says
 		// "interrupting…" for it too.
 		if name == "interrupt" && m.turnRunning() {

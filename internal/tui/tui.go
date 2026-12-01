@@ -438,6 +438,7 @@ type tuiModel struct {
 	mcpAuto      string // the name filled in from the server row; follows it while unedited (mcpFollowName)
 	mcpToolsWant string // the server whose /mcp tools this TUI asked for (mcptools.go)
 	switchesWant string // the kind whose switch list this TUI asked for (switchlist.go)
+	ragWant      bool   // this TUI asked for /rag projects (ragview.go)
 	// mcpServersWant: this TUI asked for the /mcp table (mcpview.go).
 	mcpServersWant bool
 	keys           keyMap                // keymap.go: the key pressed → the key the handlers match

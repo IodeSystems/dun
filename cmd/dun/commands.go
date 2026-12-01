@@ -151,6 +151,11 @@ func routeSlash(line string, r slashRoutes) {
 		}
 		return ""
 	}
+	// /rag projects: dund's project sets and their settings (ragprojects.go).
+	if name == "rag" && arg(0) == "projects" {
+		r.control("ragprojects", strings.Join(args[1:], " "))
+		return
+	}
 	exts := r.exts
 	if exts == nil {
 		exts = mcpserver.BundledExtensions()

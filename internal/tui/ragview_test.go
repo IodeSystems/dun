@@ -1,0 +1,151 @@
+package tui
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/iodesystems/dun/proto"
+)
+
+func ragEvent(msg string) evMsg {
+	rep := proto.RagProjects{Current: "dun", Open: 1, MaxOpen: 4, IdleMin: 10, BudgetPct: 25, RSSMB: 410, BudgetMB: 3900,
+		EveryMin: 60, AutoMaxMB: 1024, CapsFile: "/h/mcp.json", Keep: 30, Message: msg,
+		Sources: []string{"code on", "docs on"}, Boosts: []string{"file read ×1.3"},
+		Rows: []proto.RagProjectRow{
+			{Project: "dun", Root: "/w/dun", Pinned: true, State: "open", Files: 3120, Bytes: 48 << 20, LastIndex: time.Now().Add(-2 * time.Minute).Unix()},
+			{Project: "aw4", Root: "/w/aw4", State: "closed", Files: -1, Bytes: 7 << 20},
+			{Project: "ghost", State: "closed", Files: -1},
+		}}
+	b, _ := json.Marshal(rep)
+	var ev evMsg
+	_ = json.Unmarshal(b, &ev)
+	ev["type"] = "rag_projects"
+	return ev
+}
+
+func openedRag(t *testing.T, width int) (*tuiModel, *bytes.Buffer) {
+	t.Helper()
+	var buf bytes.Buffer
+	m := newTUIModel(&dunProc{stdin: bufCloser{&buf}}, "/ws")
+	nm, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: 30})
+	m = nm.(tuiModel)
+	m.openRagProjects()
+	var sent map[string]string
+	_ = json.Unmarshal(buf.Bytes(), &sent)
+	if sent["id"] != "ragprojects" || sent["action"] != "view" {
+		t.Fatalf("asked the engine for %q", buf.String())
+	}
+	m = m.feed(ragEvent(""))
+	if m.ragPaging() == nil {
+		t.Fatal("the table did not open")
+	}
+	return &m, &buf
+}
+
+// The panel shows every project with its columns, this session's first, the
+// caps read-only with where they are set, and what each key does.
+func TestRagView_Panel(t *testing.T) {
+	m, _ := openedRag(t, 120)
+	v := m.ragPaging()
+	head := stripANSI(strings.Join(v.lines(m, 120), "\n"))
+	for _, want := range []string{"/rag projects", "1 of 4 sets open", "caps, read-only — set in /h/mcp.json", "max_open 4", "kept 30 days", "not configurable yet"} {
+		if !strings.Contains(head, want) {
+			t.Errorf("status pane lacks %q:\n%s", want, head)
+		}
+	}
+	rows := stripANSI(m.pg.view(120, 10))
+	for _, want := range []string{"project  pin", "dun", "pinned", "open", "3,120", "48 MB", "aw4", "closed", "never", "← this session"} {
+		if !strings.Contains(rows, want) {
+			t.Errorf("table lacks %q:\n%s", want, rows)
+		}
+	}
+	eff := stripANSI(strings.Join(v.effects(v.row(0), 120), "\n"))
+	for _, want := range []string{"enter  index dun now: scans its files", "unpin: dund stops indexing it on a schedule", "30 → 60 days for every project", "saved in /h/mcp.json"} {
+		if !strings.Contains(eff, want) {
+			t.Errorf("effects lack %q:\n%s", want, eff)
+		}
+	}
+}
+
+// Each key sends the command a person could type, with the effect in the
+// control's own words; a project with no known directory sends nothing for
+// pin or index.
+func TestRagView_Keys(t *testing.T) {
+	m, buf := openedRag(t, 120)
+	send := func(k string) string {
+		t.Helper()
+		buf.Reset()
+		var cur tea.Model = *m
+		cur, _ = cur.Update(runesKey([]rune(k)))
+		*m = cur.(tuiModel)
+		var got map[string]string
+		_ = json.Unmarshal(buf.Bytes(), &got)
+		return got["id"] + " " + got["action"]
+	}
+	for _, c := range []struct{ key, want string }{
+		{"p", "ragprojects view unpin dun"},
+		{"d", "ragprojects view keep 60 --global"},
+		{"D", "ragprojects view keep 60 --project dun"},
+		{"r", "ragprojects view"},
+		{"j", " "},
+		{"p", "ragprojects view pin aw4"},
+	} {
+		if got := send(c.key); got != c.want {
+			t.Errorf("%s sent %q, want %q", c.key, got, c.want)
+		}
+	}
+	buf.Reset()
+	var cur tea.Model = *m
+	cur, _ = cur.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	*m = cur.(tuiModel)
+	var got map[string]string
+	_ = json.Unmarshal(buf.Bytes(), &got)
+	if !strings.Contains(got["action"], "index aw4") {
+		t.Errorf("enter sent %q", buf.String())
+	}
+	if v := m.ragPaging(); !strings.Contains(stripANSI(strings.Join(v.effects(v.row(2), 120), "\n")), "no directory is known") {
+		t.Error("a project with no directory must say why it cannot be pinned")
+	}
+}
+
+// A fresh table keeps the selection on its project and flashes the outcome.
+func TestRagView_RefreshKeepsSelection(t *testing.T) {
+	m, _ := openedRag(t, 120)
+	m.pg.cur = 1
+	*m = m.feed(ragEvent("pinned aw4: dund indexes it at its start"))
+	if r := m.ragPaging().row(m.pg.cur); r == nil || r.Project != "aw4" {
+		t.Fatalf("selection moved: %+v", r)
+	}
+	if !strings.Contains(m.flashText, "pinned aw4") {
+		t.Errorf("outcome not shown: %q", m.flashText)
+	}
+}
+
+// On a phone a row is two lines and the sources/boost lines are dropped.
+func TestRagView_Narrow(t *testing.T) {
+	m, _ := openedRag(t, 60)
+	rows := stripANSI(m.pg.view(60, 12))
+	if !strings.Contains(rows, "3,120 files · 48 MB") || strings.Contains(rows, "project  pin") {
+		t.Errorf("narrow rows:\n%s", rows)
+	}
+}
+
+// An empty set of projects and a dund that does not answer are designed.
+func TestRagView_EmptyAndDown(t *testing.T) {
+	var buf bytes.Buffer
+	m := newTUIModel(&dunProc{stdin: bufCloser{&buf}}, "/ws")
+	nm, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	m = nm.(tuiModel)
+	m.openRagProjects()
+	m = m.feed(evMsg{"type": "rag_projects", "down": true, "note": "dund did not answer (EOF): start it with `dun dund service restart`", "rows": []any{}})
+	v := m.ragPaging()
+	if v == nil || !strings.Contains(stripANSI(strings.Join(v.lines(&m, 100), "\n")), "dund is not answering") ||
+		!strings.Contains(stripANSI(m.pg.view(100, 8)), "no project indexed yet") {
+		t.Fatalf("down/empty:\n%s", stripANSI(m.pg.view(100, 8)))
+	}
+}

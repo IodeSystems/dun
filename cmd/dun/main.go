@@ -666,7 +666,7 @@ func main() {
 		// span files stay, as its other archives do (dun.pruneTranscript).
 		if link := sessionRag(); link != nil {
 			// Closed sessions' folded history is kept 30 days (/discard).
-			harness.PruneClosedFolds(link, absWS, time.Now(), harness.SessionKeepDays)
+			harness.PruneClosedFolds(link, absWS, time.Now(), mcpserver.SessionKeepDays(absWS))
 			for _, id := range gone {
 				if err := harness.ForgetSessionFolds(link, absWS, id); err != nil {
 					fmt.Fprintf(os.Stderr, "dun: session %s: folded history not yet removed from dund: %v\n", id, err)

@@ -34,7 +34,7 @@ var engineSends atomic.Int64
 // cmdAnswers are the engine events that answer a command. The ambient ones
 // (token, usage, catalog, commands, settings, …) answer none.
 var cmdAnswers = map[string]bool{
-	"control": true, "server": true, "mcp_tools": true, "switches": true, "skill_file": true,
+	"control": true, "server": true, "mcp_tools": true, "switches": true, "rag_projects": true, "skill_file": true,
 	"extensions": true, "plan": true, "until": true, "journal": true, "schedule": true,
 	"jobs": true, "agents": true, "agent_history": true, "spend_report": true, "context_cost": true,
 	"history": true, "reset": true, "clear_confirm": true, "clearing": true, "docs": true,
