@@ -15,7 +15,7 @@ const Built = true
 var PublicKey string
 
 // Deps is the manifest of the tools this release was tested with
-// (mcpshell, poly-lsp-mcp), pinned when the build was made: `dun doctor
+// (poly-lsp-mcp, raglit), pinned when the build was made: `dun doctor
 // --fix` installs them from it, checked against these checksums. dun's own
 // entry cannot be in it (a binary cannot carry its own checksum); updates
 // use the remote manifest.

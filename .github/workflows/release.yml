@@ -43,7 +43,7 @@ jobs:
           if grep -q PLACEHOLDER release/minisign.pub; then echo "release/minisign.pub is the placeholder: see aw4 issue i_1m5r9bx5a53x000taq6xar"; exit 1; fi
           sudo apt-get update && sudo apt-get install -y minisign
           umask 077 && printf '%s\n' "$MINISIGN_SECRET_KEY" > "$RUNNER_TEMP/minisign.key"
-      # The tests start the tools (mcpshell above all), so they run against
+      # The tests start the tools (poly-lsp-mcp, raglit), so they run against
       # the versions this release ships: deps.json's tarballs
       # (tools/pinned-tools.sh), checked against its sha256.
       - name: the tools

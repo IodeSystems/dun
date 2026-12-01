@@ -36,7 +36,6 @@ pushed, signed and published only when Carl asks for it in this conversation
 | agentkit | Go module (engine) | `go.mod` | agentkit-f2 |
 | openai-claude-api-shim | Go module (dun imports it directly; also under agentkit) | `go.mod` | agentkit-f2 |
 | gwag | Go module | `go.mod` | — (ask Carl) |
-| mcpshell | spawned binary | `release/supported.go` + `release/deps.json` | mcpshell-5c |
 | poly-lsp-mcp | spawned binary (shared daemon) | same | poly-lsp-mcp-1c |
 | raglit | spawned binary (bundled extension) | same | raglit-a4 |
 | corrallm | the LLM gateway (runtime, not pinned) | — | corrallm-2c |
@@ -82,8 +81,7 @@ answer; record them (versions, commits, breaking notes) before going on.
    Carl's OK. Then in dun: `go get github.com/iodesystems/agentkit@vX.Y.Z` and
    the shim if dun imports it directly; `go mod tidy`.
 2. **The tools** (independent of each other). The owner tags and uploads the
-   tarballs (mcpshell: `make release` + `gh release upload` from a clean
-   checkout of the tag; its CI only tests). Then in dun:
+   tarballs. Then in dun:
    - `Recommended` in `release/supported.go`, with a comment saying what the
      version brings and any break; raise `Min` only if dun now depends on a
      flag or behaviour;
@@ -92,8 +90,8 @@ answer; record them (versions, commits, breaking notes) before going on.
      copy a hash you did not compute;
    - the tool's registry entry (`site/registry/v1/tools/<tool>/*.json`)
      `recommended`;
-   - dun's notes on the tool's surface if it changed (e.g. `internal/harness/mcp.go`'s eval
-     notes for mcpshell).
+   - dun's notes on the tool's surface if it changed (e.g. `internal/harness/mcp.go`'s
+     node_query notes for poly-lsp-mcp).
 3. **dun.** All pins committed as `chore(release): …`. Then:
    - `GOWORK=off go build ./... && GOWORK=off go vet ./...`;
    - `make test` and `go test ./release/` (check exit codes; never pipe a

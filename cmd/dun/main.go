@@ -1,5 +1,5 @@
-// Command dun (Slice 1): compose poly-lsp-mcp + mcpshell + raglit into an
-// agentkit loop and work a task in a workspace.
+// Command dun (Slice 1): compose poly-lsp-mcp, raglit and the user's MCP
+// servers into an agentkit loop and work a task in a workspace.
 //
 //	dun -p [--workspace DIR] [--model M] "your task"  one task headless
 //	dun --engine [--workspace DIR] ["first task"]     programmatic: line-delimited

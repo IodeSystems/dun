@@ -2,10 +2,10 @@
 # Build the dun Docker image with all required binaries.
 # Usage: tools/build-docker.sh [image-tag]
 #
-# Copies dun (from PATH or ~/go/bin) and dun's own copies of mcpshell,
-# poly-lsp-mcp and raglit into a build context, and runs docker build.
+# Copies dun (from PATH or ~/go/bin) and dun's own copies of poly-lsp-mcp
+# and raglit into a build context, and runs docker build.
 # Each tool resolves as dun resolves it (internal/mcpserver/tools.go):
-#   1. $DUN_MCPSHELL, $DUN_POLY_LSP_MCP, $DUN_RAGLIT
+#   1. $DUN_POLY_LSP_MCP, $DUN_RAGLIT
 #   2. the pinned copy for the image's linux arch:
 #      $DUN_HOME/tools/<tool>/<pin>/linux-<arch>/<tool>
 #      (<pin> is the version `dun tools --json` reports)
@@ -43,7 +43,7 @@ esac
 TOOLS_JSON="$("$DUN" tools --json 2>/dev/null || true)"
 HOME_DIR="${DUN_HOME:-$HOME/.dun}"
 
-for bin in poly-lsp-mcp mcpshell raglit; do
+for bin in poly-lsp-mcp raglit; do
     var="DUN_$(echo "$bin" | tr 'a-z-' 'A-Z_')"
     src="${!var:-}"
     if [ -n "$src" ]; then

@@ -28,7 +28,7 @@ import (
 func main() {
 	version := flag.String("version", "", "the release version, vX.Y.Z")
 	dist := flag.String("dist", "", "the directory holding dun_<os>_<arch>.tar.gz")
-	deps := flag.String("deps", "release/deps.json", "the tools manifest (mcpshell, poly-lsp-mcp)")
+	deps := flag.String("deps", "release/deps.json", "the tools manifest (poly-lsp-mcp, raglit)")
 	base := flag.String("url", "", "the release's download URL; each archive is <url>/<archive>")
 	keyNext := flag.String("key-next", "release/key_next.json", "a next-key endorsement {key, signature}, when the file exists")
 	summary := flag.String("summary", "", "one line on what changed")

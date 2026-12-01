@@ -14,7 +14,7 @@ import (
 
 // A manifest is what one dun release publishes beside its archives
 // (dun-manifest.json, signed as a whole by dun-manifest.json.minisig): the
-// downloads of dun, mcpshell and poly-lsp-mcp at the versions tested
+// downloads of dun and its tools (poly-lsp-mcp, raglit) at the versions tested
 // together. Each file names its URL, sha256 and size per os_arch:
 //
 //	{"schema": 1, "version": "v0.4.0", "published": "2026-11-02T10:00:00Z",

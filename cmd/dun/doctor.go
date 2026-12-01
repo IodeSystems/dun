@@ -44,8 +44,8 @@ import (
 // pinned in the build (release.Deps, mcpserver.FetchPinned: the same code a
 // session's first need runs); any other build runs `go install
 // <module>@<the version this dun supports>` (release.Supported; built from
-// source, checked against the Go checksum database) for mcpshell and
-// poly-lsp-mcp when Go is on PATH. Nothing is downloaded from anywhere else.
+// source, checked against the Go checksum database) for poly-lsp-mcp when
+// Go is on PATH. Nothing is downloaded from anywhere else.
 //
 // Each binary's origin is said too (release, go install, a checkout), read
 // from its build info, and whether it is dun's pinned copy or the person's
@@ -96,7 +96,7 @@ func doctorCmd() *cobra.Command {
 
 // fixableNames are the fixes --fix runs, for --help.
 var fixableNames = []string{
-	"mcpshell, poly-lsp-mcp missing or a kept copy behind this dun: go install the version it pins into $DUN_HOME/tools (when Go is here)",
+	"poly-lsp-mcp missing or a kept copy behind this dun: go install the version it pins into $DUN_HOME/tools (when Go is here)",
 	"a config file others can read: chmod 600",
 	"a service on another build: dun dund service restart",
 	"no media scaling tools, on macOS with brew: brew install imagemagick ffmpeg (Linux and Windows: the sudo or winget command is printed, not run)",
@@ -107,7 +107,7 @@ func fixNames() []string {
 	if !buildinfo.IsRelease() {
 		return fixableNames
 	}
-	return append([]string{"mcpshell, poly-lsp-mcp, raglit missing, or a kept copy behind: download the release this build pins into $DUN_HOME/tools (sha256 in the build)"}, fixableNames...)
+	return append([]string{"poly-lsp-mcp, raglit missing, or a kept copy behind: download the release this build pins into $DUN_HOME/tools (sha256 in the build)"}, fixableNames...)
 }
 
 // fixable is the action that applies f's fix, or nil when the fix needs the
@@ -252,15 +252,14 @@ func (d *doctor) providers() {
 // works without it, minus a tool), or what needs them.
 var doctorTools = []struct{ name, level, need string }{
 	{"git", "fail", ""},
-	{"mcpshell", "warn", ""},
 	{"poly-lsp-mcp", "warn", "/lsp"},
 	{"raglit", "warn", "/rag"},
 }
 
-// fixTools are the tools a non-release --fix go-installs: both build with
-// Go alone. raglit is opt-in and needs more than its binary (an embedder).
-// A release build's --fix downloads every tool its manifest pins.
-var fixTools = map[string]bool{"mcpshell": true, "poly-lsp-mcp": true}
+// fixTools are the tools a non-release --fix go-installs: poly-lsp-mcp
+// builds with Go alone. raglit is opt-in and needs more than its binary (an
+// embedder). A release build's --fix downloads every tool its manifest pins.
+var fixTools = map[string]bool{"poly-lsp-mcp": true}
 
 // goInstall installs a module with the go command into dir (a test
 // replaces it). It returns dir.

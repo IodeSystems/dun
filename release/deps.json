@@ -3,31 +3,6 @@
   "version": "",
   "published": "",
   "artifacts": {
-    "mcpshell": {
-      "version": "v0.17.0",
-      "files": {
-        "darwin_amd64": {
-          "url": "https://github.com/IodeSystems/mcpshell/releases/download/v0.17.0/mcpshell_darwin_amd64.tar.gz",
-          "sha256": "f12c31d8551039f586f0c0070049dbfda3539b8d3df2dc890d537e53cd3bdbee",
-          "size": 15676702
-        },
-        "darwin_arm64": {
-          "url": "https://github.com/IodeSystems/mcpshell/releases/download/v0.17.0/mcpshell_darwin_arm64.tar.gz",
-          "sha256": "3c1c741d01976da1c27c2294cbfa76ed79de705f7aa2e397f748c9b6d611cd33",
-          "size": 14769119
-        },
-        "linux_amd64": {
-          "url": "https://github.com/IodeSystems/mcpshell/releases/download/v0.17.0/mcpshell_linux_amd64.tar.gz",
-          "sha256": "0882486ad0d03e5bc80ed2666decc6344449b6659cc2113ec2641c6c9b3fe1ff",
-          "size": 15536125
-        },
-        "linux_arm64": {
-          "url": "https://github.com/IodeSystems/mcpshell/releases/download/v0.17.0/mcpshell_linux_arm64.tar.gz",
-          "sha256": "89ef37819cea795bf357a17b96ee2892e4d7793cde74c188db17c52646b57441",
-          "size": 14286747
-        }
-      }
-    },
     "poly-lsp-mcp": {
       "version": "v0.5.5",
       "files": {

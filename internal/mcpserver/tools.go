@@ -22,10 +22,10 @@ import (
 )
 
 // Where a server's command comes from. dun manages its own tools
-// (release.Supported: mcpshell, poly-lsp-mcp, raglit) under DUN_HOME (USER
+// (release.Supported: poly-lsp-mcp, raglit) under DUN_HOME (USER
 // 2026-11-18, docs/decisions.md):
 //
-//	an override      $DUN_MCPSHELL ($DUN_POLY_LSP_MCP, $DUN_RAGLIT), else
+//	an override      $DUN_POLY_LSP_MCP ($DUN_RAGLIT), else
 //	                 tools.<name>.path in $DUN_HOME/mcp.json (env wins, as
 //	                 env does over every config file); a server entry whose
 //	                 command is a path is used as it is, before either
@@ -36,7 +36,7 @@ import (
 //
 // The user's PATH and dun's own directory are not searched for these: a
 // copy found there was whatever the shell had first (a Mac ran a stale
-// mcpshell checkout from ~/.local/bin for weeks). A release build fetches
+// tool checkout from ~/.local/bin for weeks). A release build fetches
 // a missing pinned copy the first time a session needs it (EnsureCommand);
 // any other build does not, and `dun doctor --fix` go-installs it there.
 //
@@ -53,7 +53,6 @@ import (
 // with (release.Supported), never @latest: the proxy caches @latest, and a
 // cached one can be a build that no longer works.
 var ToolInstall = map[string]struct{ Module, Lost string }{
-	"mcpshell":     {pinned("mcpshell"), "no eval tool (sandboxed calculations, data, SQL)"},
 	"poly-lsp-mcp": {pinned("poly-lsp-mcp"), "no semantic code tools (/lsp)"},
 	"raglit":       {pinned("raglit"), "no docs search or memories (/rag)"},
 }
@@ -110,8 +109,8 @@ type Resolved struct {
 	Name   string `json:"name"`
 	Source string `json:"source"`         // SourcePinned, SourceOverride or SourceMissing
 	Path   string `json:"path,omitempty"` // "" when missing
-	// Via is the override's origin: "$DUN_MCPSHELL" or "tools.mcpshell.path
-	// in <file>".
+	// Via is the override's origin: "$DUN_RAGLIT" or "tools.raglit.path in
+	// <file>".
 	Via string `json:"via,omitempty"`
 	Pin string `json:"pin,omitempty"` // the version this dun pins
 	// Version is a pinned copy's version (its directory): Pin, or an older
@@ -129,8 +128,7 @@ func IsManaged(name string) bool {
 	return ok
 }
 
-// ToolEnv is name's override variable: DUN_MCPSHELL, DUN_POLY_LSP_MCP,
-// DUN_RAGLIT.
+// ToolEnv is name's override variable: DUN_POLY_LSP_MCP, DUN_RAGLIT.
 func ToolEnv(name string) string {
 	return "DUN_" + strings.ToUpper(strings.ReplaceAll(name, "-", "_"))
 }

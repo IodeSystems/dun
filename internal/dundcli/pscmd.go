@@ -123,8 +123,8 @@ type PSView struct {
 	Tools []mcpserver.Resolved `json:"tools,omitempty"`
 }
 
-// toolLines are PSView.Tools as the table's footer: "tools: mcpshell
-// pinned v0.14.0 <path>", a line each.
+// toolLines are PSView.Tools as the table's footer: "tools: poly-lsp-mcp
+// pinned v0.5.5 <path>", a line each.
 func toolLines(ts []mcpserver.Resolved) string {
 	var b strings.Builder
 	for i, r := range ts {

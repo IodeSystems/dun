@@ -588,8 +588,8 @@ func (s *session) ensureRunning() error {
 		return err
 	}
 	// A workspace deleted since the session started: an engine there has
-	// no tree to work in, and its tools fail one by one (mcpshell's
-	// --files-dir panicked before v0.15.0). Say so once, plainly.
+	// no tree to work in, and its tools fail one by one. Say so once,
+	// plainly.
 	if st, err := os.Stat(s.workspace); err != nil || !st.IsDir() {
 		return fmt.Errorf("the workspace %s no longer exists: this session cannot start there", s.workspace)
 	}

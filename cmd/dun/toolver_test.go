@@ -237,7 +237,8 @@ func TestToolInstallIsPinned(t *testing.T) {
 // copy behind the pin says so on a build that does not fetch; a release
 // build fetches the pin itself. A version with no tag is unknown, not old.
 func TestToolWarning(t *testing.T) {
-	s, _ := release.SupportedTool("mcpshell")
+	// A tool of its own, so the test does not move with the pins.
+	s := release.Tool{Name: "mcpshell", Module: "github.com/iodesystems/mcpshell/cmd/mcpshell", Min: "v0.2.0", Recommended: "v0.17.0"}
 	const p = "/home/u/.local/bin/mcpshell"
 	mine := mcpserver.Resolved{Name: "mcpshell", Source: mcpserver.SourceOverride, Path: p, Via: "$DUN_MCPSHELL", Pin: s.Recommended}
 	const old = "v0.1.2-0.20261030062958-886d6f12c3e4"

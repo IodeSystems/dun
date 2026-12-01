@@ -124,7 +124,7 @@ func (systemd) logs(name, _ string) error {
 // withPATH adds the installer's PATH to envs unless one is given: a service
 // does not inherit a login shell's PATH (launchd's has no /opt/homebrew/bin;
 // systemd's user manager's is whatever it was started with), and the
-// engines run git, mcpshell, poly-lsp-mcp and raglit from it.
+// engines run git, poly-lsp-mcp and raglit from it.
 func withPATH(envs []string) []string {
 	for _, e := range envs {
 		if strings.HasPrefix(e, "PATH=") {
