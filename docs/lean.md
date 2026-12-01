@@ -295,7 +295,7 @@ dunctl plan add "<title>" --effort low|medium|high --needs 1,2 --done-when '`<co
 dunctl plan start N | close N --account "…" | block N --reason "…" | drop N --reason "…" | show [N]
 dunctl plan needs N --set 1,3|none      (replace step N's needs)
 dunctl plan import [<file>] [--replace] | result [--path <file>] | reopen N --reason "…"
-dunctl agent run --step N | tell N "<msg>" | stop N | ls
+dunctl agent run --step N [--tier fast|work|think] [--model <id>] [--effort low|medium|high] | tell N "<msg>" | stop N | ls
 dunctl bash ls | kill N [--signal TERM] | monitor N [--every 60s] [--every-bytes N] [--mute on|off]
 dunctl skill ls | show <name>   (the skills the session can use: ~/.claude/skills, ~/.dun/skills, MCP, project; /skill off hides one)
 dunctl loop [ls] | next <interval> [--reason "…"] | stop [--reason "…"]   (this session's /loop; next and stop: the loop that fired last; docs/scheduling.md)
@@ -626,6 +626,42 @@ the report against the step as it is. The tells are queued at the save
 `/plan tell <step> <text>` (the person) reaches the child that works a lean
 step (`owner: child K`), as it does an `agent:N` node's owner; with no child
 it goes to the main session.
+
+
+### Which model a step's child runs on
+
+A step's `effort:` is its complexity and picks the child's tier: low is
+`fast`, medium `work`, high `think` (a step with no effort: the default
+tier). The tier's model comes from `config.json`'s `tiers`; with none
+configured, a tier has no model and the child runs on the child default, the
+session's model, as before. Per field, the call beats the step beats the
+config:
+
+| field | call | step | config |
+|---|---|---|---|
+| tier | `--tier` | its effort | default tier |
+| model | `--model` (`[provider/]model`) | the tier's | child default |
+| effort | `--effort` | its effort | the tier's effort |
+
+The effort word goes to the chosen model's own ladder, so a high step on
+`think` asks think's model for its highest level (and a step's effort beats
+the tier's configured effort; the tier's applies to a step with none). The
+step-up on a fail streak (nudge `effort-step-up`) raises the level only; the
+tier is fixed at spawn. A tier that cannot run (provider logged out, no tool
+support) falls back to the child default, said in the result.
+
+Carl's setup:
+
+```json
+"tiers": {
+  "think": {"provider": "neon",     "model": "<model>", "effort": "high"},
+  "work":  {"provider": "deepseek",  "model": "<model>", "effort": "high"},
+  "fast":  {"provider": "deepseek",  "model": "<model>", "effort": "low"}
+}
+```
+
+A local Swift-27B behind corrallm is a fast (bulk) option: point `fast` at
+its provider and model instead.
 
 ## Auto-advance
 

@@ -263,6 +263,8 @@ type planParams struct {
 	Text     string   `json:"text"`
 	Path     string   `json:"path"`
 	Replace  bool     `json:"replace"`
+	Tier     string   `json:"tier"`
+	Model    string   `json:"model"`
 }
 
 // parentOnly refuses a child's token on a parent's operation.
@@ -412,7 +414,7 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 		return h.leanReopen(p.ID, p.Reason)
 	}))
 	srv.Handle("agent.run", plan(func(h *Harness, p planParams) (string, error) {
-		out, err := h.leanAgentRun(p.Step)
+		out, err := h.leanAgentRunWith(p.Step, stepDispatch{tier: p.Tier, model: p.Model, effort: p.Effort})
 		if err == nil {
 			h.leanSettle() // the parent's own step handed off: its level back, the next step
 		}
