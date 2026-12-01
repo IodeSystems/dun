@@ -2708,6 +2708,30 @@ model switch or a crash dropped it with no trace.
   running agents already; a count against the limit needs the limit in an
   engine event and a place in the status rows: a design call.
 
+## Lean per-server MCP mode (Carl 2026-11-30; aw4 i_1m8qd8bnp4rj3a7acxwx5v)
+
+- **Carl**: "Let's go B" — in lean, a per-server mode: scripted (mcpx only)
+  or direct (tools also in the model's list); the switches own connections,
+  the mode never reconnects. Issue title: "Lean per-server MCP mode
+  (scripted=mcpx / direct=+tool list); switches own connections, mode never
+  reconnects". User guide: `docs/lean.md`; lifecycle:
+  `docs/mcp-and-tools.md` "Lean: switches own connections".
+- **D1 (superseded)**: mode in a field of its own, apart from `via`
+  (`lean_mode`, built then removed). Now `via` is the lean mode (shell or
+  unset = scripted, direct = direct) since the legacy profile is retired;
+  `default_via` is not read in lean.
+- **D3**: instance validity follows the enabling scope. On at global:
+  shared (default), session, agent. On at project, session or run flag:
+  session (default), agent; shared is refused.
+- **D4**: built-ins may be direct.
+- **D6**: unset global is off in lean; a one-time migration
+  (`lean_migrated`) turns on, at global, the servers that were on only for
+  being scripted.
+- **Effects**: a mode change is 0 stops, 0 starts; an instance change is a
+  stop and a start; the model gets one "Your tools changed" notice.
+- **Not recorded here**: D2 and D5 (their text is not in the repo or the
+  issue's summary).
+
 ## mcpx (Carl 2026-11-27)
 
 - **What**: MCP servers' tools are reached from bash, Python and JS, made

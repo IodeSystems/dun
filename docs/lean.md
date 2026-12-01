@@ -97,14 +97,39 @@ exec, file_read, and file_write or file_edit by write's form (a plan-file
 write is file_edit), live and in history; the session file keeps bash, read
 and write (`docs/session-events.md` "Tool calls").
 
-The MCP servers' tools are not in the list: a lean session runs its servers
-(all but the shell; a scripted one is connected directly) and bash reaches
-them through mcpx (`docs/mcpx-protocol.md`): `dunctl mcp`, Python
-`from dun_mcp.servers import <server>`, JS
-`@iodesystems/dun-mcp/servers/<server>` (`internal/harness/leanmcp.go`). So
-the set never changes and there is no "your tools changed" aside. Gone: eval,
-jobs, recap (`dunctl recap` instead), file_edit, the plan_* tools, agent,
-ask_user, asks, memory, skill. A call to one of dun's own names (`exec`, `file_edit`) is refused.
+Each server has a mode, per scope (the `via` switch; the legacy profile is
+being retired, so lean reads it as its own):
+
+- **scripted** (default; `via` shell or unset at every scope): the server's
+  tools are not in the list. bash reaches them through mcpx
+  (`docs/mcpx-protocol.md`): `dunctl mcp`, Python
+  `from dun_mcp.servers import <server>`, JS
+  `@iodesystems/dun-mcp/servers/<server>` (`internal/harness/leanmcp.go`).
+  `default_via` is not read in lean.
+- **direct** (`via` direct, set at a scope): its tools are also in the
+  model's list, after bash, read and write, and bash still reaches them
+  through mcpx. Names as in the default profile: a built-in's bare, any
+  other server's `<id>__<tool>`. Built-ins may be direct. A server that is
+  off adds nothing. With no server direct the list is bash, read and write,
+  byte for byte. (`internal/harness/leandirect.go`.)
+
+A mode change reconnects nothing: the server stays up and only the list
+changes, at the next rebuild (after the turn ends). Prompt cache resets. The
+model gets one notice naming each server and the tools that joined or left,
+merged with the `MCP servers changed:` lines:
+
+```
+Your tools changed: vay is direct: its tools joined your list: vay__ping; jira is scripted: its tools left your list (`dunctl mcp jira` still reaches them): jira__search.
+```
+
+Also `X is off: its tools left your list`, `X gained:` / `X lost:`; nothing
+when nothing changed, and not on the first build. A call to a name that is
+not in the list is refused, naming the tools there are. Children: a
+sub-agent's list follows its parent's direct servers at the spawn; the call
+goes through the parent's connection, or the child's own with instance
+`agent`. Gone: eval, jobs, recap (`dunctl recap` instead), file_edit, the
+plan_* tools, agent, ask_user, asks, memory, skill. A call to one of dun's
+own names (`exec`, `file_edit`) is refused.
 
 ## MCP servers
 
@@ -116,6 +141,8 @@ MCP servers: `dunctl mcp <server> --help` lists a server's tools; Python `from d
 - playwright (25 tools): browser automation
 - jira (needs login): issues and sprints
 ```
+
+A direct server's line ends ` (direct: tools in your list)`.
 
 The count is the tools on (switches apply); "(needs login)", "(starting)",
 "(not available)" replace it. The blurb, at most 60 characters: the

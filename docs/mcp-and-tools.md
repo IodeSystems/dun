@@ -95,6 +95,40 @@ servers cannot be moved. Code: `internal/harness/shellhost.go`, `internal/mcpser
 - Direct servers other than the built-ins get tool names `<id>__<tool>`
   (two servers may share a tool name). Built-in names stay unprefixed.
 
+## Lean: switches own connections, mode only exposes (2026-11-30)
+
+Lean per-server mode: `docs/lean.md`, `docs/decisions.md`. The legacy
+profile is being retired; this is the model lean follows.
+
+- **on/off owns the connection.** The switch at each scope (global, project,
+  session, run flag) starts and stops it. Unset global is off in lean (D6);
+  the mode no longer feeds on/off.
+- **Mode never reconnects.** `via` in lean: shell or unset = scripted (mcpx
+  only), direct = also in the model's tool list. Changing it is 0 stops, 0
+  starts, no shell restart (`TestLeanMode_ExposureOnlyNoChurn`); only the
+  list and the prompt change. Built-ins take either mode (D4); an agent
+  instance takes either mode.
+- **Instance change = stop + start.** Another connection.
+- **Instance validity (D3)**, by the scope that switched the server on
+  (`mcpserver.LeanInstanceValid`):
+
+  | on at | shared | session | agent |
+  |---|---|---|---|
+  | global | yes (default) | yes | yes |
+  | project, session, run flag | no: runs as session | yes (default) | yes |
+
+  The setter refuses shared for a server on below global and says why. A
+  stored shared runs as session. A built-in keeps its fixed instance.
+- **D6 migration.** Lean once read unset global as on for a scripted
+  server. It now reads unset as off. `MigrateLeanGlobalOn` runs once at a
+  lean root's start: each server on at global only for being scripted gets
+  an explicit global on; `lean_migrated: 1` in `$DUN_HOME/mcp.json` records
+  it and it never runs again. Only the global layer is read.
+- **`/mcp mode`** in lean takes `direct|scripted|unset` and replies with the
+  effect, or that the mode is unchanged. TUI `m` cycles scripted and direct
+  where the mode is decided; `i` cycles only the instances valid for the
+  enabling scope.
+
 ## One connection per server: dund's gateway (2026-11-06)
 
 USER 2026-11-06: "global/shared mcp servers actually init as many times as
