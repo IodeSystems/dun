@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	filetools "github.com/iodesystems/agentkit/files"
+	"github.com/iodesystems/dun/internal/fileperm"
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
@@ -17,45 +18,22 @@ import (
 // call for a path outside the workspace that no scope opens, or for one open
 // for reading only when the call writes, pauses the turn and asks the
 // person: yes for this session, this project or everywhere, or no — in
-// their own words, which the model gets as the reason. A yes opens the path
-// the call named (the file, or the directory) at that scope, for writing
-// when the call writes, and unindexed: raglit watching a directory is not
+// their own words, which the model gets as the reason. A yes asks a second
+// question, how much to open: the path the call named, its parent
+// directory, its git root, or another directory typed in (fileperm.Expand;
+// Carl 2026-11-30). The pick opens at that scope, for writing when the call
+// writes, and unindexed: raglit watching a directory is not
 // what a file call asked for (/file index turns it on). The call then runs
 // once and its result is the answer. Before, the model was told to ask for
 // /file add, and in 17 sessions it edited through exec instead. A move asks
 // about its target too.
 //
+// The questions' text, options and answers are internal/fileperm's; this
+// file asks them and applies the grant.
+//
 // Nobody to ask (a sub-agent, --non-interactive: no Ask) and the refusal is
 // as before. In a round dun added (autoRound) the refusal also says to
 // block the ask with the question, as ask_user's does.
-
-const (
-	accessSession = "yes, for this session"
-	accessProject = "yes, for this project"
-	accessGlobal  = "yes, everywhere"
-	accessNo      = "no"
-)
-
-// accessScope reads the person's answer: a scope ("" for no) and what they
-// said besides. An option may carry a note after it (the TUI sends
-// "<option> — <note>"); anything else in their own words is a no, and the
-// words are the note. A bare yes, y or ok is this session.
-func accessScope(ans string) (scope, note string) {
-	a := strings.TrimSpace(ans)
-	for _, o := range []struct{ label, scope string }{
-		{accessSession, mcpserver.ScopeSession}, {accessProject, mcpserver.ScopeProject}, {accessGlobal, mcpserver.ScopeGlobal},
-		{"yes", mcpserver.ScopeSession}, {"ok", mcpserver.ScopeSession}, {"y", mcpserver.ScopeSession},
-		{accessNo, ""}, {"n", ""},
-	} {
-		if strings.EqualFold(a, o.label) {
-			return o.scope, ""
-		}
-		if p := o.label + " — "; len(a) > len(p) && strings.EqualFold(a[:len(p)], p) {
-			return o.scope, strings.TrimSpace(a[len(p):])
-		}
-	}
-	return "", a
-}
 
 // outsideHint is the answer to a file call for a path outside the
 // workspace that dun has not been given (abs: outsidePath's): the model is
@@ -158,7 +136,7 @@ func (h *Harness) coveringEntry(abs string) *AddedPath {
 		if a.Path == abs {
 			return &a
 		}
-		if a.Dir && strings.HasPrefix(abs, a.Path+string(filepath.Separator)) && (best == nil || len(a.Path) > len(best.Path)) {
+		if a.Dir && fileperm.Covers(a.Path, true, abs) && (best == nil || len(a.Path) > len(best.Path)) {
 			best = &a
 		}
 	}
@@ -258,25 +236,17 @@ func (h *Harness) accessOne(ctx context.Context, ts *filetools.Toolset, name, ar
 			"and the file tools did not ask. Do not wait for an answer and do not work around this with exec. " +
 			"The question for the user: " + cmd + ". " + askBlockHow, ""
 	}
-	kind := "the file"
-	if st, err := os.Stat(target); err == nil && st.IsDir() {
-		kind = "the directory, and everything under it,"
-	}
-	var q string
+	st, err := os.Stat(target)
+	opts, rec := fileperm.AllowOptions()
+	req := fileperm.Request{Tool: name, Path: abs, Workspace: ts.Root(), Writes: writes, Dir: err == nil && st.IsDir(), Target: target}
 	if e != nil {
-		q = fmt.Sprintf("%s wants to change %s, which is open to dun for reading only (%s). Let dun's file tools change %s %s?",
-			name, abs, e.Path, kind, target)
-	} else {
-		q = fmt.Sprintf("%s wants to %s %s, outside this workspace (%s). Open %s to dun's file tools, %s?",
-			name, map[bool]string{true: "change", false: "read"}[writes], abs, ts.Root(), kind,
-			map[bool]string{true: "to read and write", false: "to read only"}[writes])
+		req.ReadOnly = e.Path
 	}
-	q += " Or answer in your own words: the model gets them as the reason."
-	ans, err := ask(ctx, q, []string{accessSession, accessProject, accessGlobal, accessNo}, false, false, []string{accessSession})
+	ans, err := ask(ctx, fileperm.AllowQuestion(req), opts, false, false, rec)
 	if err != nil {
 		return args, "ERROR: " + what + " The user was asked and gave no answer (" + err.Error() + "). Do not work around this with exec.", ""
 	}
-	scope, note := accessScope(ans)
+	scope, note := fileperm.ParseAllow(ans)
 	if scope == "" {
 		out := "ERROR: the user did not open " + target + " to dun's file tools"
 		if note != "" {
@@ -288,11 +258,52 @@ func (h *Harness) accessOne(ctx context.Context, ts *filetools.Toolset, name, ar
 		if _, err = h.SetPathMode(e.Path, scope, "write"); err == nil {
 			err = h.clearNearer(e.Path, scope, false, true)
 		}
-	} else if _, err = h.AddPath(abs, scope, PathOptions{Write: writes, NoIndex: true}); err == nil {
-		err = h.clearNearer(abs, scope, true, writes)
+		if err != nil {
+			return args, "ERROR: the user said " + ans + ", and opening " + target + " failed: " + err.Error(), ""
+		}
+		return args, "", note
 	}
-	if err != nil {
-		return args, "ERROR: the user said " + ans + ", and opening " + target + " failed: " + err.Error(), ""
+	// A yes: the second question, how much to open (fileperm.Expand). Not
+	// after "everywhere" (Carl 2026-11-30): the path the call named opens. No
+	// answer to it (cancelled, failed) opens that path too: the person said
+	// yes to it.
+	grant := fileperm.Choice{Path: abs, Dir: req.Dir}
+	home, _ := os.UserHomeDir()
+	if choices, rec := fileperm.Expand(abs, req.Dir, home); len(choices) > 1 && fileperm.AsksExpand(scope) {
+		labels := make([]string, len(choices))
+		for i, c := range choices {
+			labels[i] = c.Label
+		}
+		if ans2, err := ask(ctx, fileperm.ExpandQuestion(abs, writes), labels, false, false, []string{labels[rec]}); err == nil {
+			var note2 string
+			grant, note2 = fileperm.ParseExpand(ans2, choices)
+			note = joinNotes(note, note2)
+		}
+	}
+	for _, p := range grantPaths(grant, abs) {
+		if _, err = h.AddPath(p, scope, PathOptions{Write: writes, NoIndex: true}); err == nil {
+			err = h.clearNearer(p, scope, true, writes)
+		}
+		if err != nil {
+			return args, "ERROR: the user said " + ans + ", and opening " + p + " failed: " + err.Error(), ""
+		}
 	}
 	return args, "", note
+}
+
+// grantPaths is what to open for a grant the person chose: its path, and
+// abs too when another directory they typed does not hold it (the call
+// was allowed either way).
+func grantPaths(grant fileperm.Choice, abs string) []string {
+	if fileperm.Covers(grant.Path, grant.Dir, abs) {
+		return []string{grant.Path}
+	}
+	return []string{grant.Path, abs}
+}
+
+func joinNotes(a, b string) string {
+	if a == "" || b == "" {
+		return a + b
+	}
+	return a + "; " + b
 }

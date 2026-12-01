@@ -307,7 +307,13 @@ or a file tool's question about a path outside the workspace,
   `ask_user` choice the kind is only the button's look). The chosen option
   is sent as the `answer`. `cancelled` sends nothing: the editor cancels
   the turn with `session/cancel`, and the interrupt ends the question. A
-  question answered by another client withdraws the request.
+  question answered by another client withdraws the request. The
+  file-access question has two stages (`internal/fileperm`): after an
+  allow comes a second request on the same tool call, "Expand access?",
+  with an `allow_once` button per path (just this file, parent directory,
+  git root). Another directory is typed text: a request has no field for
+  it, so on this path it is not offered; a form (below) has `other`.
+  Kinds are `fileperm.OptionKind`.
 - **Multiple choice, no options, or a request the editor failed**: the
   question and its options as the agent's text; the next prompt is sent as
   the `answer`, not as a message, and is answered with the turn it
@@ -322,8 +328,8 @@ question; its fields:
   the enum (multiple choice), the recommended option(s) as its `default`;
   with no options, a required text field.
 - `other`: a text field for the person's own words, when the question has
-  options and takes other answers (an `ask_user`; not the file-access
-  question). Its `_meta` is `{"_askUserQuestionCustomAnswer": true,
+  options and takes other answers (an `ask_user`, and the file-access
+  expand question, where it is another directory). Its `_meta` is `{"_askUserQuestionCustomAnswer": true,
   "jetbrains": {"air": {"customAnswer": true}}}`, the keys JetBrains Air's
   own agent puts on its custom-answer field (seen in an Air debug bundle,
   2026-11-24; the spec names no such field). With it neither field is

@@ -13,6 +13,7 @@ import (
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
 
+	"github.com/iodesystems/dun/internal/fileperm"
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
@@ -130,12 +131,13 @@ func TestReplay_FileAccess(t *testing.T) {
 	}
 
 	var again []seenAsk
-	h2 := startReplay(t, r, ws, sf, answerAsk(&again, accessSession))
+	h2 := startReplay(t, r, ws, sf, answerAsk(&again, fileperm.AllowSession))
 	defer h2.Close()
 	if _, ran, err := h2.Replay(context.Background()); !ran || err != nil {
 		t.Fatalf("replay ran %v err %v", ran, err)
 	}
-	if len(again) != 1 || again[0] != seen[0] {
+	// The allow question again, then the expand question after its yes.
+	if len(again) != 2 || again[0] != seen[0] || !strings.HasPrefix(again[1].q, "Expand access?") {
 		t.Fatalf("asked again %+v, want %+v", again, seen)
 	}
 	got := resultFor(t, h2, "f1")
