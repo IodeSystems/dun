@@ -332,8 +332,9 @@ func (h *Harness) leanSearchNotes(ctx context.Context, q string, limit int) ([]s
 	return lines, nil
 }
 
-// leanSearchSessions is this session's folded history (the current session
-// only). A hit names its span file, which read takes.
+// leanSearchSessions is this session's folded history, then the project's
+// other sessions' (closed ones too, until pruned): below this session's own.
+// A hit names its span file, which read takes.
 func (h *Harness) leanSearchSessions(ctx context.Context, q string, limit int) ([]string, error) {
 	x := h.sessionIndex()
 	if x == nil {
@@ -347,6 +348,20 @@ func (h *Harness) leanSearchSessions(ctx context.Context, q string, limit int) (
 	for _, hit := range hits {
 		out = append(out, fmt.Sprintf("%s %s [%.2f]%s", filepath.Join(x.dir, foldFileName(hit.Key)),
 			oneLine(hit.Name, 80), hit.Score, snippet(hit.Snippet)))
+	}
+	if len(out) >= limit {
+		return out, nil
+	}
+	others, err := x.searchOthers(ctx, q, limit-len(out))
+	if err != nil {
+		if len(out) > 0 {
+			return out, nil // this session's hits stand; the rest is a bonus
+		}
+		return nil, err
+	}
+	for _, hit := range others {
+		out = append(out, fmt.Sprintf("%s %s (past session) [%.2f]%s", strings.TrimPrefix(hit.Path, "file://"),
+			oneLine(hit.Title, 80), hit.Score, snippet(hit.Text)))
 	}
 	return out, nil
 }

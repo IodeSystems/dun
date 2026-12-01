@@ -517,9 +517,39 @@ USER 2026-11-17. Code: `internal/harness/sessionindex_dund.go`, `internal/ragd/r
 - **Search.** `session_search` (agentkit `SessionSearchTool`): `rag_search`
   of the sessions index filtered to `session:<id>`. Offered with a dund link
   (`Config.Rag`) and a session log; one system prompt line names it.
-- **Retention.** `/close` removes the documents (`ForgetSessionFolds`,
-  `rag_sync` gone) and then the files (`ForgetSession`); a prune removes the
-  documents only (`decisions.md`).
+- **Other sessions.** `dunctl search --in sessions` also searches the
+  project's other sessions (the index without the `session:<id>` filter),
+  listed after this session's own hits and marked `(past session)`; a
+  proactive search keeps them below code and docs.
+- **Retention.** Decided (USER 2026-11-30, rag-autoload-design). `/discard`
+  keeps the session's span files and documents: `CloseSession` removes the
+  transcript and the rest, stamps `<session>.folds/.closed` with the unix
+  time (the sync's `*.md` glob skips it) and sends the spans to dund
+  (`KeepSessionFolds`). `PruneClosedFolds` removes those closed more than 30
+  days (`SessionKeepDays`): documents (`rag_sync` gone, queued to retry when
+  dund is down) and files. It runs at each start of dun, with the other
+  housekeeping (`cmd/dun/main.go`), not in dund: dund does not know the
+  session directories, so a project not started again for 30 days keeps its
+  closed spans until it is. `/discard --forget` removes documents and files
+  at once (`ForgetSessionFolds`, `ForgetSession`). A prune by rule removes
+  the documents only (`decisions.md`). The 30 days is a constant, not yet a
+  `rag` key.
+
+## Built: search priority (session set)
+
+Decided (USER 2026-11-30); `internal/harness/ragboost.go`. The root and every
+child note the files they read or write (`withLeanTrack`) in one set on the
+root. `dunctl search` (code and docs) asks raglit for 3x the hits, multiplies
+a touched file's hits by 1.5 (written) or 1.3 (read), the excess over 1
+halving every 10 turns, sorts (stable) and cuts: no raglit change. Not yet:
+the proactive search does not boost; the set is not in the session log (a
+resume starts empty); the factors are constants, not `rag` keys.
+`Harness.BoostStats` counts searches, those with a touched set, those where
+a touched hit moved into the shown ones, and, with `DUN_RAG_BOOST_PROBE=1`,
+touched files that match the query yet were outside the 3x pool (one probe
+search each, at most 3); the root logs the counts at close. Decision rule:
+ask raglit's owner for a query-time boost only if outside is over 10% of
+probed searches.
 - **Not done.** No removal of documents a session left when dund was down at
   its `/close`; `/clear` does not split the history (same id).
 

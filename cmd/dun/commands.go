@@ -410,8 +410,12 @@ func routeSlash(line string, r slashRoutes) {
 		r.control(name, rest)
 	case "interrupt":
 		r.control(name, "")
-	case "discard": // the engine's control is still "close"
-		r.control("close", "")
+	case "discard": // the engine's control is still "close"; --forget removes the folded history now
+		if arg(0) == "--forget" {
+			r.control("close", "--forget")
+		} else {
+			r.control("close", "")
+		}
 	case "remember":
 		r.control(name, strings.Join(args, " "))
 	case "schedule", "loop", "until":

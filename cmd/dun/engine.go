@@ -281,7 +281,7 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 		// the session id, which only this scope has.
 		if id == "close" {
 			em.emit(&proto.ControlEvent{ID: id, Action: action,
-				Message: closeSession(cc.workspace, cc.sessionID, cc.wt, cc.rag)})
+				Message: closeSession(cc.workspace, cc.sessionID, cc.wt, cc.rag, strings.TrimSpace(action) == "--forget")})
 			return
 		}
 		// /suggest: the ONLY thing that asks for suggestions now. The engine no
@@ -1241,7 +1241,7 @@ func emitSuggestions(ctx context.Context, h *harness.Harness, em *emitter) {
 // the startup prune, which refuses to delete anything holding work. This is how
 // a human says "that work is finished with", which is the only way that call
 // can safely be made.
-func closeSession(workspace, sessionID string, wt *harness.Worktree, rag harness.RagLink) string {
+func closeSession(workspace, sessionID string, wt *harness.Worktree, rag harness.RagLink, forget bool) string {
 	var parts []string
 	if wt != nil && wt.Branch != "" {
 		root := harness.RepoRoot(workspace)
@@ -1252,13 +1252,23 @@ func closeSession(workspace, sessionID string, wt *harness.Worktree, rag harness
 		}
 	}
 	if sessionID != "" {
-		// Its folded history's documents first: ForgetSession removes the
-		// files that name them.
-		if err := harness.ForgetSessionFolds(rag, workspace, sessionID); err != nil {
-			parts = append(parts, "folded history not yet removed from dund: "+err.Error())
+		if forget {
+			// Its folded history's documents first: ForgetSession removes the
+			// files that name them.
+			if err := harness.ForgetSessionFolds(rag, workspace, sessionID); err != nil {
+				parts = append(parts, "folded history not yet removed from dund: "+err.Error())
+			}
+			harness.ForgetSession(workspace, sessionID)
+			parts = append(parts, "forgot session "+sessionID)
+		} else {
+			// The folded history stays for 30 days, searchable from the
+			// project's other sessions (--forget removes it now).
+			if err := harness.KeepSessionFolds(rag, workspace, sessionID); err != nil {
+				parts = append(parts, "folded history not sent to dund: "+err.Error())
+			}
+			harness.CloseSession(workspace, sessionID, time.Now())
+			parts = append(parts, "closed session "+sessionID+" (folded history kept 30 days; /discard --forget removes it now)")
 		}
-		harness.ForgetSession(workspace, sessionID)
-		parts = append(parts, "forgot session "+sessionID)
 	}
 	if len(parts) == 0 {
 		return "nothing to close — this session has no worktree and no transcript"

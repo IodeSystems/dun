@@ -79,6 +79,9 @@ func (f *fakeRag) sessionHits(q proto.RagSearch) []proto.RagHit {
 	var out []proto.RagHit
 	seen := map[string]bool{}
 	for i := len(f.syncs) - 1; i >= 0; i-- {
+		for _, g := range f.syncs[i].Gone {
+			seen[g] = true
+		}
 		for _, sf := range f.syncs[i].Files {
 			if seen[sf.Path] || slices.ContainsFunc(q.Filter.Tags, func(t string) bool { return !slices.Contains(sf.Tags, t) }) {
 				continue

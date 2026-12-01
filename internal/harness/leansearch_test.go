@@ -43,7 +43,7 @@ func TestLeanSearch_Compact(t *testing.T) {
 	}
 	rag.mu.Lock()
 	defer rag.mu.Unlock()
-	if len(rag.searches) != 3 || rag.searches[0].Limit != leanSearchDefault*ragBoostPool || rag.searches[0].Root == "" {
+	if len(rag.searches) != 4 || rag.searches[0].Limit != leanSearchDefault*ragBoostPool || rag.searches[0].Root == "" {
 		t.Errorf("searches: %+v", rag.searches)
 	}
 }

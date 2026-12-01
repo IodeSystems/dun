@@ -340,8 +340,11 @@ What the model gets:
   `code` and `docs` are a rag_search of dund's indexes under the workspace
   (codeLink; poly-lsp segments give the symbol; in a linked worktree the
   worktree's branch); `memory` the notes and strategies (as `memory
-  search`); `sessions` this session's folded history (current session only,
-  a hit is the span file to `read`). Each source gives at most 6 hits
+  search`); `sessions` this session's folded history, then the project's other
+  sessions' (closed ones kept 30 days; marked `(past session)`; a hit is the
+  span file to `read`). `code` and `docs` hits of files the session read or
+  wrote rank higher (written x1.5, read x1.3, halving every 10 turns;
+  `ragboost.go`, rag.md "search priority"). Each source gives at most 6 hits
   (`--limit`, 20 at most), each at most 3 snippet lines of 110 characters,
   the reply at most 7000 bytes; a hit's `read` takes the rest. `--path` is a
   glob over the workspace-relative path (`**`, `*`, `?`; with no `/` it

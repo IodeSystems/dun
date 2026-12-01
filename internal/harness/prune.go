@@ -501,13 +501,25 @@ func pruneTranscript(root, id string) bool {
 // ForgetSession removes one session outright — transcript, children, archives,
 // metadata, saved output — so it cannot come back from /resume. Used by
 // /close only: a person's call. Automatic cleanup uses pruneTranscript.
-func ForgetSession(root, id string) {
+func ForgetSession(root, id string) { forgetSession(root, id, false) }
+
+// CloseSession is ForgetSession that keeps the session's folded history: the
+// span files stay, stamped closed at now, for sessions search until
+// PruneClosedFolds takes them (sessionindex_closed.go).
+func CloseSession(root, id string, now time.Time) {
+	forgetSession(root, id, true)
+	markFoldsClosed(foldsDir(SessionFile(root, id)), now)
+}
+
+func forgetSession(root, id string, keepFolds bool) {
 	_ = os.Remove(filepath.Join(RootDir(root), id+".jsonl"))
 	_ = os.Remove(MetaFile(root, id))
 	removeSidecars(root, id)
 	// Its folded history's span files (sessionindex_dund.go); their dund
 	// documents go first, with ForgetSessionFolds.
-	_ = os.RemoveAll(foldsDir(SessionFile(root, id)))
+	if !keepFolds {
+		_ = os.RemoveAll(foldsDir(SessionFile(root, id)))
+	}
 	// /journal now's entries.
 	_ = os.RemoveAll(JournalDir(SessionFile(root, id)))
 	_ = os.Remove(turnsFile(SessionFile(root, id))) // the turn count (ledger.go)
