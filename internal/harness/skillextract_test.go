@@ -7,10 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/leanplan"
+	"github.com/iodesystems/dun/internal/repairs"
 )
 
 // skillHarness is a lean harness with extraction set to mode, whose model
@@ -194,5 +196,38 @@ func TestSkillPrompt_NoTaskText(t *testing.T) {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, p)
 		}
+	}
+}
+
+// Each extraction and review is a line in the stats ledger, and the month's
+// report counts them with their tokens and cost.
+func TestSkillLedger(t *testing.T) {
+	dir := t.TempDir()
+	sr := &scriptRunner{}
+	for _, r := range []string{goodDraft, `{"skip": true}`} {
+		sr.rounds = append(sr.rounds, func(_ context.Context, _ []llm.Message, out chan<- llm.StreamChunk) {
+			out <- llm.StreamChunk{Content: r}
+			out <- llm.StreamChunk{Done: true, Usage: &llm.Usage{PromptTokens: 500, CompletionTokens: 100,
+				Cost: llm.Cost{Amount: 0.002, Currency: "USD", Reported: true}}}
+		})
+	}
+	h, _ := leanHarness(t, func(c *Config) { c.SkillExtract = "task"; c.Client = sr; c.StatsLedger = NewStatsLedger(dir) })
+	h.skillHold(skillEpisode{Trigger: "task", Step: "s", Tried: []skillCall{{Tool: "exec"}}})
+	h.skillHold(skillEpisode{Trigger: "task", Step: "s", Tried: []skillCall{{Tool: "exec"}}})
+	h.skillFlush(context.Background())
+	if _, err := h.SkillDraftsCommand("approve bisect-failing-build"); err != nil {
+		t.Fatal(err)
+	}
+	rep := repairs.Read(dir, time.Now())
+	s := rep.Skills
+	if s == nil || s.Fired != 2 || s.ByOutcome["drafted"] != 1 || s.ByOutcome["skipped"] != 1 || s.ByTrigger["task"] != 2 ||
+		s.Tokens != 1200 || s.CostCalls != 2 || s.Approved != 1 {
+		t.Fatalf("month: %+v", s)
+	}
+	if side := h.SideCalls()["learn"]; side["cost_calls"] != 2 || side["cur"] != "USD" {
+		t.Errorf("learn side-call cost: %v", side)
+	}
+	if got := repairs.RenderSkills(s, repairs.Plain); !strings.Contains(got, "2 extraction calls") || !strings.Contains(got, "1 approved") {
+		t.Errorf("render: %q", got)
 	}
 }

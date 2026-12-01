@@ -402,6 +402,19 @@ func (h *Harness) SkillStats() *SkillStats {
 	return &s
 }
 
+// SkillStatsMap is SkillStats for the usage event (proto.Usage.Skills);
+// nil when there is nothing to say.
+func (h *Harness) SkillStatsMap() map[string]any {
+	s := h.SkillStats()
+	if s == nil {
+		return nil
+	}
+	b, _ := json.Marshal(s)
+	var m map[string]any
+	_ = json.Unmarshal(b, &m)
+	return m
+}
+
 // skillAsk is the extraction call: kind learn, outside the conversation.
 func (h *Harness) skillAsk(ctx context.Context, prompt string) (string, *llm.Usage, error) {
 	if h.Session == nil || h.Session.Runner == nil {

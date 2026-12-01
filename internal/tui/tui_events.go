@@ -729,6 +729,7 @@ func (m tuiModel) applyEvent(ev evMsg) tuiModel {
 		m.ctxStats.readWindow(ev)
 		m.ctxStats.readSideCalls(ev)
 		m.ctxStats.readSurfacing(ev)
+		m.ctxStats.readSkills(ev)
 		m.ctxStats.readCache(ev)
 		m.ctxStats.readSpend(ev)
 		m.noteTurnStats(ev)

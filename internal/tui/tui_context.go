@@ -8,9 +8,11 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/numfmt"
+	"github.com/iodesystems/dun/internal/repairs"
 	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/proto"
 )
@@ -103,6 +105,11 @@ type contextStats struct {
 	// The prompt cache and prefix churn, from the usage event's "cache" map
 	// (a session total — the read replaces). nil until the first build.
 	cache map[string]any
+
+	// Skill extraction's session totals, from the usage event's "skills"
+	// map (harness SkillStats; the read replaces). nil while it is off and
+	// nothing happened.
+	skills map[string]any
 }
 
 // sideCallStats is one /context row: the per-kind totals for the calls that
@@ -116,6 +123,9 @@ type sideCallStats struct {
 	generated int
 	avgMS     int64
 	tokPerS   float64
+	cost      float64 // the reported costs; costCalls of the calls reported one
+	cur       string
+	costCalls int
 }
 
 // showConfig appends the running session's LLM settings to the conversation.
@@ -184,6 +194,7 @@ func sideCallBlock(s *contextStats) string {
 		"rescue":   "context rescue compaction",
 		"fold":     "context budget compaction",
 		"repaint":  "bug report redaction (/repaint report)",
+		"learn":    "skill extraction (skills.extract)",
 	}
 
 	var b strings.Builder
@@ -203,6 +214,9 @@ func sideCallBlock(s *contextStats) string {
 		tok := StDim.Render(numfmt.Commaf(" · %d proc / %d cached / %d gen", r.processed, r.cached, r.generated))
 		if r.tokPerS > 0 {
 			tok += numfmt.Commaf(" · %.0f tok/s", r.tokPerS)
+		}
+		if r.costCalls > 0 {
+			tok += " · " + smallMoney(r.cost, r.cur)
 		}
 		b.WriteString(tok)
 	}
@@ -299,6 +313,11 @@ func (m *tuiModel) usageText() string {
 	b.WriteString("\n  " + StDim.Render("turns:      ") + numfmt.Commaf("%d", s.turns))
 
 	b.WriteString(sideCallBlock(s))
+	b.WriteString(skillBlock(s))
+	if m.repairsRep != nil && m.repairsRep.Skills != nil {
+		b.WriteString("\n\n  " + stHeader.Render("skill extraction this month") + StDim.Render(" — every session, from the stats ledger") + "\n")
+		b.WriteString(repairs.RenderSkills(m.repairsRep.Skills, tuiStyle))
+	}
 	b.WriteString(surfacingBlock(s))
 	b.WriteString(cacheBlock(s))
 	b.WriteString(costBlock(s, time.Now()))
@@ -551,6 +570,60 @@ func (s *contextStats) readSideCalls(ev map[string]any) {
 			generated: int(evNum(rm["generated"])),
 			avgMS:     int64(evNum(rm["avg_ms"])),
 			tokPerS:   evNum(rm["tok_per_s"]),
+			cost:      evNum(rm["cost"]),
+			cur:       str(rm["cur"]),
+			costCalls: int(evNum(rm["cost_calls"])),
 		}
 	}
+}
+
+// smallMoney is an amount that may be under a cent: four decimals below $1
+// (a side call costs fractions of a cent), else numfmt.MoneyOf.
+func smallMoney(v float64, cur string) string {
+	if v < 1 && (cur == llm.CurrencyUSD || cur == llm.CurrencyUSDEstimate) {
+		s := fmt.Sprintf("$%.4f", v)
+		if cur == llm.CurrencyUSDEstimate {
+			s = "~" + s + " est"
+		}
+		return s
+	}
+	return numfmt.MoneyOf(v, cur)
+}
+
+// readSkills keeps skill extraction's totals off a usage event; a missing
+// field keeps the last snapshot.
+func (s *contextStats) readSkills(ev map[string]any) {
+	if v, ok := ev["skills"].(map[string]any); ok {
+		s.skills = v
+	}
+}
+
+// skillBlock is the Usage tab's skill extraction: the setting, how often it
+// ran and what came of it, what it cost, and the review. Empty while it is
+// off and nothing happened.
+func skillBlock(s *contextStats) string {
+	k := s.skills
+	if k == nil {
+		return ""
+	}
+	n := func(key string) int { return int(evNum(k[key])) }
+	var b strings.Builder
+	b.WriteString("\n\n  " + stHeader.Render("skill extraction"))
+	b.WriteString(StDim.Render(" — skills.extract " + str(k["mode"]) + "; drafts await /skill drafts"))
+	b.WriteString("\n  " + StDim.Render("episodes:   ") + numfmt.Commaf("%d held", n("episodes")))
+	if d := n("dropped"); d > 0 {
+		b.WriteString(StDim.Render(numfmt.Commaf(" · %d dropped (cap or hold)", d)))
+	}
+	b.WriteString("\n  " + StDim.Render("calls:      ") + numfmt.Commaf("%d fired · %d drafted · %d rejected", n("fired"), n("drafted"), n("rejected")))
+	b.WriteString(StDim.Render(numfmt.Commaf(" · %d duplicate · %d skipped · %d failed", n("duplicate"), n("skipped"), n("failed"))))
+	b.WriteString("\n  " + StDim.Render("tokens:     ") + numfmt.Commaf("%d proc / %d cached / %d gen", n("prompt"), n("cached"), n("generated")))
+	if n("cost_calls") > 0 {
+		b.WriteString("\n  " + StDim.Render("cost:       ") + smallMoney(evNum(k["cost"]), str(k["cur"])) +
+			StDim.Render(numfmt.Commaf(" · reported by %d of %d calls", n("cost_calls"), n("fired"))))
+	}
+	b.WriteString("\n  " + StDim.Render("review:     ") + numfmt.Commaf("%d approved · %d rejected", n("approved"), n("declined")))
+	if a := n("agent_approved"); a > 0 {
+		b.WriteString(StDim.Render(numfmt.Commaf(" · %d approved by the agent", a)))
+	}
+	return b.String()
 }

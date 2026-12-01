@@ -132,6 +132,25 @@ type Report struct {
 	Tools     []Tool    `json:"tools,omitempty"`
 	Latency   []Latency `json:"latency,omitempty"`
 	Cmds      []Cmd     `json:"cmds,omitempty"`
+	// Skills is the month's skill extraction (skill_extract and
+	// skill_review lines); nil when there were none.
+	Skills *Skills `json:"skills,omitempty"`
+}
+
+// Skills is the month's skill extraction: the calls by outcome and by
+// trigger, their tokens and reported cost, and the reviews.
+type Skills struct {
+	Fired     int            `json:"fired"`
+	Today     int            `json:"today"`
+	ByOutcome map[string]int `json:"by_outcome"` // drafted, rejected, duplicate, skipped, failed
+	ByTrigger map[string]int `json:"by_trigger"` // churn, task
+	Tokens    int            `json:"tokens"`     // prompt and completion
+	Cost      float64        `json:"cost,omitempty"`
+	Currency  string         `json:"cur,omitempty"`
+	CostCalls int            `json:"cost_calls,omitempty"`
+	Approved  int            `json:"approved,omitempty"` // by the user (an agent's are counted apart)
+	Agent     int            `json:"agent_approved,omitempty"`
+	Declined  int            `json:"declined,omitempty"`
 }
 
 // Read reads dir's ledger for the month now is in.
@@ -258,6 +277,11 @@ func Read(dir string, now time.Time) Report {
 				}
 				t.N++
 				t.ByCause[l.Cause]++
+			case "skill_extract", "skill_review":
+				if r.Skills == nil {
+					r.Skills = &Skills{ByOutcome: map[string]int{}, ByTrigger: map[string]int{}}
+				}
+				addSkill(r.Skills, l, today)
 			case "cmd_time":
 				k := l.Cmd + "\x00" + l.Surface
 				a := cmds[k]
@@ -404,4 +428,35 @@ func pctF(xs []float64, p int) float64 {
 	s := append([]float64(nil), xs...)
 	sort.Float64s(s)
 	return s[min(len(s)*p/100, len(s)-1)]
+}
+
+// addSkill counts one skill_extract or skill_review line.
+func addSkill(s *Skills, l line, today bool) {
+	if l.Kind == "skill_review" {
+		switch {
+		case l.Outcome == "approved" && l.Cause == "agent":
+			s.Agent++
+		case l.Outcome == "approved":
+			s.Approved++
+		default:
+			s.Declined++
+		}
+		return
+	}
+	s.Fired++
+	if today {
+		s.Today++
+	}
+	s.ByOutcome[l.Outcome]++
+	s.ByTrigger[l.Cause]++
+	s.Tokens += l.Prompt + l.Completion
+	if l.Cost > 0 {
+		if s.Currency != "" && s.Currency != l.Currency {
+			s.Currency = "mixed"
+		} else {
+			s.Currency = l.Currency
+		}
+		s.Cost += l.Cost
+		s.CostCalls++
+	}
 }

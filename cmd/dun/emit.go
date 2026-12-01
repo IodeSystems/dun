@@ -45,6 +45,9 @@ func usageEvent(h *harness.Harness, u agent.TokenUsage) *proto.Usage {
 		// Proactive RAG's cost — what it appended and what it has been re-sent
 		// as. See dun.surfacing.go.
 		Surfacing: h.Surfacing(),
+		// Skill extraction: how often it ran, what came of it, what it
+		// cost (dun/skillextract.go).
+		Skills: h.SkillStatsMap(),
 		// What the prompt cache did, by the kind of build before each round,
 		// and how often the prefix was rewritten. See dun.cachestats.go.
 		Cache: h.CacheStats(),
