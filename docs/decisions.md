@@ -1670,6 +1670,9 @@ weeks; the version was checked only in `dun doctor` and `dun tools`.
 
 ## Model tiers (USER 2026-11-18)
 
+(Renamed low, medium, high on 2026-12-01: "Tiers low, medium, high; the
+effort scale". The names below are the old ones.)
+
 The `agent` tool took a raw model id per child, with no guidance on which
 model fits which work, and every side call ran on the session's model.
 Code: `internal/dunconfig/tiers.go` (resolution), `internal/harness/tiers.go`
@@ -2877,3 +2880,55 @@ history.
 - **Effort is the delegate signal**: a step with none has no tier, so go
   leaves it to the parent. go never queues: it starts what has a slot now
   and says what is left, as the conductor does.
+
+## Tiers low, medium, high; the effort scale (USER 2026-12-01)
+
+- **What**: the tiers fast, work and think are named low, medium and high,
+  and a step's effort is one scale: `low`/`medium`/`high` or `1`/`2`/`3`
+  pick the tier at its default effort; `N.F` (1.0-3.9) picks tier N and
+  the thinking level F on its model, `.0` its lowest level and `.9` its
+  highest, spread over the levels the model takes. `/model` has a row per
+  tier (main, high, medium, low, then the retrieval roles) that edits its
+  provider, model (enter) and default effort (e); the child row is gone.
+  Code: `internal/dunconfig/tiers.go`, `internal/leanplan/effort.go`,
+  `internal/harness/effortscale.go`, `leantier.go`, `internal/tui/roles.go`.
+  Design: docs/lean.md "Which model a step's child runs on".
+- **Why**: the step's effort words and the tier names said the same thing
+  twice (low → fast); one name per tier, and a number that also sets how
+  hard the tier's model thinks, without naming a provider's level.
+- **Old names are aliases, never written**: `fast`, `work`, `think` are read
+  as config keys, `default_tier`, `side_calls` values, `--tier-fast`,
+  `DUN_TIER_FAST`, `dunctl agent run --tier`; LoadConfigFile renames the
+  keys, so the next save writes the new names. A key under both names keeps
+  the new one's fields, the old one's filling the empty ones. `/model use`
+  takes only the new names (a provider may be named `fast` or `work`).
+- **The decimal's mapping**: the ladder is the levels agentkit's clamp
+  passes as asked (minimal … max, over the capability record); a model
+  with no client that clamps uses low, medium, high, xhigh. Ten decimals
+  in one run per level, the end runs no shorter than the inner (four
+  levels: .0-.2, .3-.4, .5-.6, .7-.9). A level the endpoint refuses is
+  learned from its 400 and resent one lower by agentkit; the record then
+  narrows the ladder. No per-provider table in dun: agentkit's dialect rows
+  are the knowledge, and the refusal is the correction.
+- **A word picks the tier only**: a step's `high` no longer also asks for
+  the level high; the child runs at the tier's default effort
+  (`tiers.<t>.effort`, else low `lowest`, high `high`, medium the saved
+  `/effort` level; with the tier unconfigured, the child default's). A
+  decimal is how a step asks for a level. The parent's own `[>]` step
+  keeps the word on the session model's ladder (it has no tier).
+- **`--effort` disambiguation**: on `dunctl agent run` (and a spawn's
+  effort), a value starting with a digit is the scale, a word is a
+  provider level (`high`, `xhigh`, `lowest`) as before. A step's
+  `effort:` is always the scale. A scale `--effort` names the tier unless
+  `--tier` does; then only its decimal applies.
+- **The validator**: agentkit's taskgraph checks a node's effort against
+  its exported `Efforts` list; leanplan widens that list to the scale at
+  init and rewrites the refusal into the scale's words, so no agentkit
+  change was needed. The plan tools' effort description (agentkit's) still
+  names low, medium, high.
+- **Child row removed**: a child runs on its tier, a spawn that names none
+  on `default_tier` (medium). `facets.child` and `--child-model`,
+  `--child-provider`, `--child-effort` are kept as the child default (the
+  model of a tier with none), marked legacy in `--help`; `/model` notes a
+  saved facets.child. Main is unchanged: the session model (`/model main`,
+  `--model`, ACP).

@@ -187,7 +187,7 @@ starts nothing. `dunctl plan add|start|block|needs` still work.
 
 ```
 ## <id> [<box>] <title>
-effort: low|medium|high · owner: child 2 · needs: 1,2
+effort: low|medium|high|1.0-3.9 · owner: child 2 · needs: 1,2
 done when: <a check>
 account: <for done> / reason: <for block or drop>
 
@@ -299,12 +299,12 @@ rev.
 ## Commands (through bash)
 
 ```
-dunctl plan add "<title>" --effort low|medium|high --needs 1,2 --done-when '`<command>` <check>' [--files a.go,pkg/] [--risks "<risk>"] [--report "<what to report>"] [< body.md|--note "<text>"]
+dunctl plan add "<title>" --effort low|medium|high|1.0-3.9 --needs 1,2 --done-when '`<command>` <check>' [--files a.go,pkg/] [--risks "<risk>"] [--report "<what to report>"] [< body.md|--note "<text>"]
 dunctl plan start N | close N --account "…" | block N --reason "…" | drop N --reason "…" | show [N]
 dunctl plan needs N --set 1,3|none      (replace step N's needs)
 dunctl plan import [<file>] [--replace] | result [--path <file>] | reopen N --reason "…"
 dunctl plan go [--dry]                  (every step that can go, to a sub-agent; --dry: the list only)
-dunctl agent run --step N [--tier fast|work|think] [--model <id>] [--effort low|medium|high] | tell N "<msg>" | stop N | ls
+dunctl agent run --step N [--tier low|medium|high] [--model <id>] [--effort 1.0-3.9|<level>] | tell N "<msg>" | stop N | ls
 dunctl bash ls | kill N [--signal TERM] | monitor N [--every 60s] [--every-bytes N] [--mute on|off]
 dunctl skill ls | show <name>   (the skills the session can use: ~/.claude/skills, ~/.dun/skills, MCP, project; /skill off hides one)
 dunctl loop [ls] | next <interval> [--reason "…"] | stop [--reason "…"]   (this session's /loop; next and stop: the loop that fired last; docs/scheduling.md)
@@ -359,7 +359,7 @@ it happens." Off by default; churn is the recommended setting.
     it; its title, done-when, account and last 6 calls.
 - **Gate.** Held in memory (12 at most, the oldest go) until a root turn
   ends without an error with the plan verified: a step done and none open.
-  Then, in the background, one `learn` side call per episode (fast tier by
+  Then, in the background, one `learn` side call per episode (low tier by
   default: `side_calls.learn`), at most 3 a session; the rest are dropped.
   No tools, no history, 900 tokens out; the task's own text is not in the
   prompt. The answer is `{name, description, when, steps}` or skip.
@@ -641,7 +641,7 @@ child prompt, the user's and the workspace's rules off unless the step says
 `rules: workspace`, and the step's effort. One child per step;
 `tell N`/`stop N` address it by step, and the step shows `owner: child K`
 while it works (cleared by stop, close or drop). `dunctl agent ls` (parent
-only): `step 1 · child 1 · running · effort low · fast: m (gw) · $0.0123 ·
+only): `step 1 · child 1 · running · effort low · low: m (gw) · $0.0123 ·
 42s · <its report's first line>` (the cost is `~$` for an estimate the gateway
 computed, `partial` when only some rounds reported one, `cost unknown` when
 none did); the state is running, waiting-on-ask (idle after a `dunctl ask` in its
@@ -673,8 +673,9 @@ a step whose `files:` overlap a busy step's or an earlier pick's waits (a
 step with no `files:` runs alone). It starts at most the free agents.max
 slots (it never queues) through the agent run path, then the plan settles
 once (the parent's step handed off: the next ready step is its). Each line:
-`step 4 · <title> · tier work · model <m> · effort medium` (the tier table
-above, with no call choices), then the agent run answer; the steps left are
+`step 4 · <title> · 2.5 → medium: <model>, effort high` (the step's effort,
+the tier, its model and the level it asks for: the tier table below, with no
+call choices), then the agent run answer; the steps left are
 listed with why (`agents.max 2 reached`, `files overlap step 4`). `--dry`
 prints the same list and starts nothing. Under conduct, go says conduct is
 on and does nothing.
@@ -739,38 +740,75 @@ it goes to the main session.
 
 ### Which model a step's child runs on
 
-A step's `effort:` is its complexity and picks the child's tier: low is
-`fast`, medium `work`, high `think` (a step with no effort: the default
-tier). The tier's model comes from `config.json`'s `tiers`; with none
-configured, a tier has no model and the child runs on the child default, the
-session's model, as before. Per field, the call beats the step beats the
-config:
+(USER 2026-12-01; `internal/harness/leantier.go`, `effortscale.go`,
+`internal/leanplan/effort.go`.) A step's `effort:` is on one scale:
+
+- `low`, `medium`, `high`, or `1`, `2`, `3`: the tier the child runs on, at
+  the tier's default effort (`tiers.<t>.effort`, else the tier's built-in:
+  low `lowest`, medium the saved `/effort` level, high `high`).
+- `N.F`, 1.0 to 3.9: tier N (1 low, 2 medium, 3 high) and F the thinking
+  level on that tier's model: `.0` its lowest level, `.9` its highest,
+  spread evenly over the levels the model takes. The ten decimals are cut
+  into one run per level, the runs at the ends no shorter than the inner
+  ones:
+
+| levels the model takes | .0 | .1 | .2 | .3 | .4 | .5 | .6 | .7 | .8 | .9 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| low medium high xhigh | low | low | low | medium | medium | high | high | xhigh | xhigh | xhigh |
+| minimal … max (6) | minimal | minimal | low | low | medium | high | xhigh | xhigh | max | max |
+| low medium high | low | low | low | low | medium | medium | high | high | high | high |
+
+  The levels a model takes are agentkit's clamp over its capability record
+  (minimal … max, less the ones its dialect does not express and the ones
+  the endpoint refused); a model with no client that clamps uses low,
+  medium, high, xhigh. A level the endpoint then refuses (xhigh, max) is
+  learned from its 400 and sent one lower (agentkit), and the record
+  narrows the ladder from then on. `dun doctor` prints each configured
+  tier's runs (`high scale 3.x: .0-.2 low · …`).
+- Anything else (`4`, `0.5`, `2.55`, `huge`) is refused, in the plan file
+  and by `dunctl plan add`, with the scale's words.
+
+A step with no effort runs on the default tier (`default_tier`, else
+medium). The tier's model comes from `config.json`'s `tiers` (`/model`
+edits them); with none configured, a tier has no model and the child runs on
+the child default (`facets.child`, `--child-model`, else the session's
+model), as before tiers; a decimal then is on that model's ladder. Per
+field, the call beats the step beats the config:
 
 | field | call | step | config |
 |---|---|---|---|
-| tier | `--tier` | its effort | default tier |
+| tier | `--tier`, else a scale `--effort`'s integer | its effort's tier | default tier |
 | model | `--model` (`[provider/]model`) | the tier's | child default |
-| effort | `--effort` | its effort | the tier's effort |
+| effort | `--effort` | its decimal | the tier's effort |
 
-The effort word goes to the chosen model's own ladder, so a high step on
-`think` asks think's model for its highest level (and a step's effort beats
-the tier's configured effort; the tier's applies to a step with none). The
-step-up on a fail streak (nudge `effort-step-up`) raises the level only; the
-tier is fixed at spawn. A tier that cannot run (provider logged out, no tool
-support) falls back to the child default, said in the result.
+`dunctl agent run --effort`: a value that starts with a digit is the scale
+(`--effort 2.5` is the medium tier at its model's .5 level, unless `--tier`
+names another tier); a word is the level as the provider names it (`high`,
+`xhigh`, `lowest`), on the step's tier, as before the scale. A step's
+`effort:` is always the scale: there `high` is the tier. The parent's own
+`[>]` step's effort sets its own level the same way (a word on the
+session model's ladder: lowest, middle, highest; a decimal its rung). The
+step-up on a fail streak (nudge `effort-step-up`) raises the level only;
+the tier is fixed at spawn. A tier that cannot run (provider logged out,
+no tool support) falls back to the child default, said in the result.
+
+The tiers were named fast, work and think before 2026-12-01; the old names
+are read everywhere a tier is named (config keys, `default_tier`,
+`side_calls`, `--tier-fast`, `DUN_TIER_FAST`, `--tier fast`) and a save
+writes the new ones.
 
 Carl's setup:
 
 ```json
 "tiers": {
-  "think": {"provider": "neon",     "model": "<model>", "effort": "high"},
-  "work":  {"provider": "deepseek",  "model": "<model>", "effort": "high"},
-  "fast":  {"provider": "deepseek",  "model": "<model>", "effort": "low"}
+  "high":   {"provider": "neon",     "model": "<model>", "effort": "high"},
+  "medium": {"provider": "deepseek", "model": "<model>", "effort": "high"},
+  "low":    {"provider": "deepseek", "model": "<model>", "effort": "low"}
 }
 ```
 
-A local Swift-27B behind corrallm is a fast (bulk) option: point `fast` at
-its provider and model instead.
+A local Swift-27B behind corrallm is a bulk option: point `low` at its
+provider and model instead.
 
 ## Auto-advance
 

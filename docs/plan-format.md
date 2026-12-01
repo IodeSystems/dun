@@ -214,7 +214,7 @@ else `<session>.plan/plan.result.json` in `$DUN_HOME`.
     "files_changed": ["cmd/x.go"], "deviations": ["…"],
     "runs": [{"child": 1, "attempt": 1, "context": "step+notes", "isolation": "shared",
               "tokens": {…}, "rounds": 4, "reads": 6, "rereads": 1,
-              "model": "m", "provider": "gw", "tier": "fast", "effort": "low",
+              "model": "m", "provider": "gw", "tier": "low", "effort": "low",
               "cost": 0.0123, "cost_currency": "USD", "cost_rounds": 4,
               "report": "…", "summary": "…", "files_changed": […], "deviations": […],
               "check_exit": 0, "check_ok": true,
