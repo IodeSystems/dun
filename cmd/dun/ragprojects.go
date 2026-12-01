@@ -3,16 +3,19 @@ package main
 import (
 	"context"
 	"fmt"
+	"os/exec"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/dundcli"
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/numfmt"
+	"github.com/iodesystems/dun/internal/ragd"
 	"github.com/iodesystems/dun/internal/ragtable"
 	"github.com/iodesystems/dun/proto"
 )
@@ -200,6 +203,7 @@ func ragProjectsReport(ws string) *proto.RagProjects {
 		CapsFile: mcpserver.UserServersFile(), KeepGlobal: g.SessionKeepDays, Keep: mcpserver.SessionKeepDays(ws),
 		Sources: []string{"code on", "docs on", "sessions on", "memory on (DUN_MEMORY=0 turns it off)"},
 		Boosts:  []string{harness.BoostSummary()}}
+	rep.StagesFile = dunconfig.ConfigPath()
 	if rep.Keep != orDefault(g.SessionKeepDays, mcpserver.SessionKeepDefault) {
 		rep.KeepProject = rep.Keep
 	}
@@ -229,6 +233,7 @@ func ragProjectsReport(ws string) *proto.RagProjects {
 		rep.Down, rep.Note = true, "dund did not answer ("+err.Error()+"): start it with `dun dund service restart`"
 	} else {
 		s := list.Rag.Sets
+		rep.Stages = list.Rag.Stages
 		rep.Open, rep.MaxOpen, rep.IdleMin, rep.BudgetPct = s.Open, s.Max, s.IdleCloseMin, s.BudgetPct
 		rep.RSSMB, rep.BudgetMB = s.RSSMB, s.BudgetMB
 		for _, se := range list.Sessions {
@@ -253,6 +258,9 @@ func ragProjectsReport(ws string) *proto.RagProjects {
 	add(rep.Current) // the project this session is in, indexed or not
 	for p := range pinned {
 		add(p)
+	}
+	if len(rep.Stages) == 0 { // dund down or older: what a dund started now would run
+		rep.Stages = ragd.Stages(dunconfig.LoadConfig(), tesseractOn())
 	}
 	for i := range rep.Rows {
 		r := &rep.Rows[i]
@@ -283,3 +291,6 @@ func orDefault(n, d int) int {
 	}
 	return d
 }
+
+// tesseractOn says tesseract is installed (a variable for tests).
+var tesseractOn = func() bool { _, err := exec.LookPath("tesseract"); return err == nil }

@@ -114,6 +114,8 @@ type Host struct {
 	meterOf       map[*raglit.Store]*meter
 	embedInFlight atomic.Int64 // embed requests in flight, every index's and searches'
 	now           func() time.Time
+
+	stages []proto.RagStage // the model stages as resolved at start (Roles.Stages)
 }
 
 // metaEmbedDim is raglit's index_meta key of the vectors' dimension. raglit
@@ -141,6 +143,7 @@ func Open(root string, r Roles, logf func(string, ...any)) (*Host, error) {
 		meters: map[string]*meter{}, meterOf: map[*raglit.Store]*meter{}, now: time.Now,
 		caps: DefaultCaps(), sets: map[string]*setUse{},
 		stats: capStats{closed: map[string]int{}, indexed: map[string]indexStat{}, files: map[string]fileStat{}, rssSource: ProcessRSS, ramSource: MachineRAM}}
+	h.stages = r.Stages
 	h.bg, h.stopBg = context.WithCancel(context.Background())
 	if m.Embed.Model != "" {
 		if r.EmbedDefault {

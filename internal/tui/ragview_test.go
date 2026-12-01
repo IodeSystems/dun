@@ -15,6 +15,9 @@ import (
 func ragEvent(msg string) evMsg {
 	rep := proto.RagProjects{Current: "dun", Open: 1, MaxOpen: 4, IdleMin: 10, BudgetPct: 25, RSSMB: 410, BudgetMB: 3900,
 		EveryMin: 60, AutoMaxMB: 1024, CapsFile: "/h/mcp.json", Keep: 30, Message: msg,
+		Stages: []proto.RagStage{{Name: "embed", On: true, Model: "local-nomic-embed-text", Key: "facets.embed"},
+			{Name: "segment", Effect: "rule-based", Key: "facets.segment"}, {Name: "identity", Effect: "no summaries", Key: "facets.identity"},
+			{Name: "vision", Stand: "tesseract", Key: "facets.vision"}}, StagesFile: "/h/config.json",
 		Sources: []string{"code on", "docs on"}, Boosts: []string{"file read ×1.3"},
 		Rows: []proto.RagProjectRow{
 			{Project: "dun", Root: "/w/dun", Pinned: true, State: "open", Files: 3120, Bytes: 48 << 20, LastIndex: time.Now().Add(-2 * time.Minute).Unix()},
@@ -147,5 +150,18 @@ func TestRagView_EmptyAndDown(t *testing.T) {
 	if v == nil || !strings.Contains(stripANSI(strings.Join(v.lines(&m, 100), "\n")), "dund is not answering") ||
 		!strings.Contains(stripANSI(m.pg.view(100, 8)), "no project indexed yet") {
 		t.Fatalf("down/empty:\n%s", stripANSI(m.pg.view(100, 8)))
+	}
+}
+
+// The status pane shows each model stage with its state and model, and a
+// line with the key for every stage that is off.
+func TestRagView_Stages(t *testing.T) {
+	m, _ := openedRag(t, 140)
+	head := stripANSI(strings.Join(m.ragPaging().lines(m, 140), "\n"))
+	for _, want := range []string{"embed: local-nomic-embed-text · segment: off (rule-based) · identity: off (no summaries) · vision: tesseract",
+		"segment off:", "set facets.segment in /h/config.json", "set facets.identity in /h/config.json"} {
+		if !strings.Contains(head, want) {
+			t.Errorf("status pane lacks %q:\n%s", want, head)
+		}
 	}
 }

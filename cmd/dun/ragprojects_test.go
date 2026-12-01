@@ -183,3 +183,22 @@ func TestRagProjectsDundDown(t *testing.T) {
 		t.Fatalf("down report: %+v", rep)
 	}
 }
+
+// The report carries the model stages: dund's when it reports them, else
+// what the config resolves to; the text form names each off stage's key.
+func TestRagProjectsStages(t *testing.T) {
+	ws, _, _ := ragFixture(t)
+	old := tesseractOn
+	tesseractOn = func() bool { return true }
+	t.Cleanup(func() { tesseractOn = old })
+	ev := ragProjectsReply(context.Background(), ws, "").(*proto.ControlEvent)
+	for _, want := range []string{"embed: ", "segment: off (rule-based)", "identity: off (no summaries)", "vision: tesseract",
+		"segment off:", "set facets.segment in", "set facets.identity in"} {
+		if !strings.Contains(ev.Message, want) {
+			t.Errorf("text lacks %q:\n%s", want, ev.Message)
+		}
+	}
+	if !strings.Contains(ev.Message, "(tesseract reads text in images)") {
+		t.Errorf("the vision hint names the stand-in\n%s", ev.Message)
+	}
+}

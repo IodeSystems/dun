@@ -109,6 +109,14 @@ func (v *ragView) lines(_ *tuiModel, w int) []string {
 	}
 	out = append(out, wrapToRows(StDim.Render("caps, read-only — set in "+ragFile(r.CapsFile)+" under \"rag\": "+ragtable.CapsLine(r)), w)...)
 	out = append(out, wrapToRows(ragtable.KeepLine(r), w)...)
+	if len(r.Stages) > 0 {
+		out = append(out, wrapToRows(StDim.Render("model stages, explicit: ")+ragtable.StageLine(r.Stages), w)...)
+		if w >= narrowW {
+			for _, h := range ragtable.StageHints(r.Stages, ragFile(r.StagesFile)) {
+				out = append(out, wrapToRows(StDim.Render("  "+h), w)...)
+			}
+		}
+	}
 	if w >= narrowW {
 		out = append(out, wrapToRows(StDim.Render("sources: "+strings.Join(r.Sources, " · ")+" — not configurable yet"), w)...)
 		out = append(out, wrapToRows(StDim.Render("search boost: "+strings.Join(r.Boosts, " · ")+" — not configurable yet"), w)...)

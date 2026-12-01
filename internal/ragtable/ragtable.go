@@ -109,6 +109,60 @@ func KeepLine(p *proto.RagProjects) string {
 	return s
 }
 
+// stageWhat is what an off stage costs, and what turns it on.
+var stageWhat = map[string]string{
+	"embed":    "no vectors: search matches words only",
+	"segment":  "fragments are cut by rules (headings, declarations), not by a model",
+	"identity": "documents get no summary or caption",
+	"vision":   "no model reads images",
+}
+
+// StageLine is the model stages in one line: each stage's model, or off
+// with what happens instead.
+func StageLine(stages []proto.RagStage) string {
+	parts := make([]string, len(stages))
+	for i, s := range stages {
+		parts[i] = s.Name + ": " + stageLabel(s)
+	}
+	return strings.Join(parts, " · ")
+}
+
+func stageLabel(s proto.RagStage) string {
+	switch {
+	case s.On:
+		return s.Model
+	case s.Stand != "":
+		return s.Stand
+	case s.Effect != "":
+		return "off (" + s.Effect + ")"
+	}
+	return "off"
+}
+
+// StageHints is one line per stage that is off: what it costs and the key
+// that sets it, in file.
+func StageHints(stages []proto.RagStage, file string) []string {
+	var out []string
+	for _, s := range stages {
+		if s.On {
+			continue
+		}
+		h := s.Name + " off: " + stageWhat[s.Name]
+		if s.Stand != "" {
+			h += " (" + s.Stand + " reads text in images)"
+		}
+		if s.Why != "" {
+			h += " [" + s.Why + "]"
+		}
+		h += "; set " + s.Key
+		if file != "" {
+			h += " in " + file
+		}
+		out = append(out, h+" (provider + model), or /model use "+s.Name+" <provider>/<model>")
+	}
+	return out
+}
+
 // Text is the whole report as plain text, for a client with no panel: the
 // table, then the settings. now is for tests.
 func Text(p *proto.RagProjects) string {
@@ -128,6 +182,12 @@ func Text(p *proto.RagProjects) string {
 	}
 	b.WriteString("caps, read-only (set in " + p.CapsFile + ", \"rag\"): " + CapsLine(p) + "\n")
 	b.WriteString(KeepLine(p) + "\n")
+	if len(p.Stages) > 0 {
+		b.WriteString("model stages, each explicit (no automatic fallback): " + StageLine(p.Stages) + "\n")
+		for _, h := range StageHints(p.Stages, p.StagesFile) {
+			b.WriteString("  " + h + "\n")
+		}
+	}
 	if len(p.Sources) > 0 {
 		b.WriteString("sources, not configurable yet: " + strings.Join(p.Sources, " · ") + "\n")
 	}

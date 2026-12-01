@@ -256,6 +256,26 @@ roles (main, child) are in the same map, and vision is one role for chat
 images and OCR; one resolver serves all of them (`dunconfig.Resolve`,
 `providers-and-cost.md`, Model facets).
 
+**Stages are explicit.** The four retrieval stages (embed, segment, identity,
+vision) are on only where a facet names a model; there is no automatic
+fallback to a tier or to the chat model (Carl, 2026-12-01). They are made
+visible instead: `dun ps --json` `rag.stages` (`proto.RagStage`: name, on,
+model, provider, why, effect, stand, key) holds what dund resolved at its
+start; `/rag projects` (TUI and text clients) shows
+
+```
+embed: local-nomic-embed-text · segment: off (rule-based) · identity: off (no summaries) · vision: tesseract
+```
+
+with one line per stage that is off (what it costs, `set facets.<name> in
+<config.json>`, or `/model use <name> <provider>/<model>`); `dun doctor` gives
+the same hint lines under area `rag`. A vision stage that is off shows
+`tesseract` when it is installed, else `off (no OCR)`. A default embed model the
+provider does not serve shows `off (text search only)`. When dund does not
+answer, `/rag projects` shows what a dund started now would resolve
+(`ragd.Stages`). Code: `internal/ragd/facets.go` (`Stages`),
+`internal/ragtable` (`StageLine`, `StageHints`), `cmd/dun/doctor.go`.
+
 **Socket commands** (no session id; `proto/rag.go`):
 
 | command → reply | fields |

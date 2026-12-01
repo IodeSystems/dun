@@ -1291,6 +1291,10 @@ type RagProjects struct {
 	KeepGlobal  int `json:"keep_global,omitempty"`
 	KeepProject int `json:"keep_project,omitempty"`
 	Keep        int `json:"keep"`
+	// Stages are the model stages (embed, segment, identity, vision), each
+	// with its state and model: explicit, never a fallback to a tier.
+	Stages     []RagStage `json:"stages,omitempty"`
+	StagesFile string     `json:"stages_file,omitempty"` // the file whose "facets" sets them
 	// Sources and Boosts are shown, not edited: they are not config keys.
 	Sources []string `json:"sources,omitempty"`
 	Boosts  []string `json:"boosts,omitempty"`
