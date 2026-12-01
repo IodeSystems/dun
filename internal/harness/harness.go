@@ -359,6 +359,10 @@ type Config struct {
 	// LeanEffort is the level the call that started the child asked for
 	// (dunctl agent run --effort): it stands in for the step's effort.
 	LeanEffort string
+	// SkillExtract is when the session drafts skills (skillextract.go):
+	// "" or off, churn, task. The skills section of dun.json, else
+	// DUN_SKILL_EXTRACT; cmd/dun resolves it.
+	SkillExtract string
 	// NoPlanAdvance turns lean's plan auto-advance off (DUN_PLAN_ADVANCE=0,
 	// leanadvance.go): the model starts every step itself.
 	NoPlanAdvance bool

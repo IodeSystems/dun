@@ -285,7 +285,8 @@ var WindowSideCalls = []string{"suggest", "fold", "remember", "rescue"}
 
 // DefaultSideCalls is the tier of each side call no side_calls entry
 // names: the WindowSideCalls on the session's model, the ones that send a
-// prompt of their own on fast, but learn and until, which judge, and repaint on
+// prompt of their own on fast (learn too: skill extraction is a draft the
+// user reviews, so it runs cheap), but until, which judges, and repaint on
 // work. A tier with no model is the session's model, as before tiers; a
 // tier call that fails is asked once more on the session's model.
 var DefaultSideCalls = map[string]string{
@@ -298,7 +299,7 @@ var DefaultSideCalls = map[string]string{
 	"commit":       TierFast,
 	"rephrase":     TierFast,
 	"rules":        TierFast,
-	"learn":        TierWork,
+	"learn":        TierFast,
 	"repaint":      TierWork,
 	"until":        TierWork,
 }
