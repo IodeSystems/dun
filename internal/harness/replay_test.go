@@ -61,7 +61,7 @@ type seenAsk struct {
 func startReplay(t *testing.T, r *replayRunner, ws, sf string, ask AskFunc) *Harness {
 	t.Helper()
 	cfg := Config{Workspace: ws, Servers: []mcpserver.Server{}, Client: r, Exec: &HostShell{Dir: ws},
-		SessionFile: sf, PlanNudgeRounds: -1, PlanNudgeFails: -1, PlanStallRounds: -1, SettleDelay: -1, Ask: ask}
+		SessionFile: sf, SettleDelay: -1, Ask: ask}
 	h, err := Start(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)

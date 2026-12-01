@@ -122,13 +122,11 @@ func (h *Harness) journalAdd(e JournalEntry) error {
 	return f.Close()
 }
 
-// Journal is the session's entries, oldest first: entry n is [n-1]. The
-// open asks come last, not kept (asks.go).
+// Journal is the session's entries, oldest first: entry n is [n-1].
 func (h *Harness) Journal() []JournalEntry {
 	h.journal.mu.Lock()
-	out := h.journalLocked()
-	h.journal.mu.Unlock()
-	return append(out, h.openAskEntries()...)
+	defer h.journal.mu.Unlock()
+	return h.journalLocked()
 }
 
 func (h *Harness) journalLocked() []JournalEntry {

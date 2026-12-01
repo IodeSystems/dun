@@ -35,7 +35,7 @@ func TestExec_NoOutputThroughTheTool(t *testing.T) {
 	dir := t.TempDir()
 	bare := withExec(nil, &HostShell{Dir: dir}, nil, nil, nil, nil, nil)
 	t.Setenv("DUN_HOME", t.TempDir())
-	h := startNudge(t, &nudgeRunner{}, -1, -1)
+	h := startRunner(t, &nudgeRunner{})
 	for name, d := range map[string]func(string) string{
 		"bare": func(cmd string) string {
 			out, _ := bare(context.Background(), *nudgeCall("c", "exec", `{"command":"`+cmd+`"}`))

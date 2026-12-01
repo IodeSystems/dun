@@ -200,9 +200,6 @@ func historyItems(entries []agent.Entry, names *clientNames) []HistoryItem {
 				continue
 			}
 			content := e.Content
-			if e.Tag == asksTag { // shown as the model reads it (AsideOpts.Tag)
-				content = "[" + asksTag + "] " + content
-			}
 			out = append(out, HistoryItem{Kind: "notification", Content: content, Agent: NoticeAgent(content)})
 		case kindCommand:
 			out = append(out, HistoryItem{Kind: "command", Content: e.Content})
@@ -239,13 +236,6 @@ func (h *Harness) Continue(ctx context.Context) (agent.TurnResult, error) {
 		// following request. A duplicate wake is a no-op, not a turn.
 		h.settleEnd(false, st, nil)
 		return agent.TurnResult{}, nil
-	}
-	// No ask open and the hour's automatic turns used: what came is in the
-	// conversation now, as notes the next turn reads; no turn runs for it.
-	if origin == originAuto && !h.autoAllow() {
-		h.holdPending()
-		h.settleEnd(false, st, ErrTurnHeld)
-		return agent.TurnResult{}, ErrTurnHeld
 	}
 	if origin == originPerson {
 		h.netWaitCancel() // the person's message, typed mid-turn or by dun msg
@@ -301,7 +291,6 @@ func (h *Harness) prepare(ctx context.Context, first bool) {
 	h.clearOverflowHints()
 	h.turnRounds.reset()   // the turn limit counts this turn's rounds (turnlimit.go)
 	h.deadline.resetTurn() // the deadline's stop is per turn (deadline.go)
-	h.nudge.reset()        // one plan nudge per turn (plannudge.go)
 	h.mid.reset()          // no reply owed from a turn before (midreply.go)
 	// The end-of-turn checks are reset once per turn, not per attempt
 	// (turnBegin, autoturn.go): a retried turn keeps its caps.
@@ -314,7 +303,6 @@ func (h *Harness) prepare(ctx context.Context, first bool) {
 	if first {
 		h.planTurnLine() // before flushSilent: it rides this turn (plan.go)
 	}
-	h.planMarkTurn() // what the idle suggestion call compares (suggestdone.go)
 	// Lean: the plan file as the turn begins; a change that does not
 	// validate (a job, a child's bash) is put back, and the turn hears it.
 	if h.parent == nil {

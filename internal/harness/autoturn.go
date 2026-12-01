@@ -1,11 +1,8 @@
 package harness
 
 import (
-	"context"
-	"errors"
 	"strings"
 	"sync"
-	"time"
 )
 
 // autoturn.go — turns nobody asked for (USER 2026-11-18: "don't stop work
@@ -18,29 +15,9 @@ import (
 // escalated, a child's report, a server's or a peer's wake, the settle, an
 // upgrade's "[automatic] continue").
 //
-//   - The budget. While an ask (asks.go) is open — the intake, or an ask
-//     not blocked and touched in the person's last askStaleTurns turns —
-//     automatic turns run as before. With none open, a
-//     session starts at most autoTurnsPerHour automatic turns in a rolling
-//     hour; past that a wake does not start a turn: what it brought is
-//     written into the conversation as a note (no inbox arrival), counted,
-//     and shown (`idle: N notes waiting`: turn_state's notes_waiting). The
-//     person's next message resets the count; the notes are in its context.
-//     A user-set firing is not counted and is never held.
 //   - No questions in a round dun added (autoRound): the rounds after the
-//     turn-end check (idlecheck.go), the round after a plan nudge or stall
-//     (plannudge.go), and every round of an automatic turn with no open
-//     ask. ask_user there is refused with a tool error that says to block
-//     the ask with the question instead (the tool stays in the set: a tool
-//     set that changes per round re-reads the prompt).
-//
-// Only where asks are kept (asksOn): a sub-agent, a --non-interactive run
-// and Config.NoAsks run every wake as before.
-
-const (
-	autoTurnsPerHour = 3
-	autoTurnWindow   = time.Hour
-)
+//     turn-end check (idlecheck.go). dunctl ask there is not shown to the
+//     person, and a file-access question is refused with the command.
 
 // turnOrigin is who started a turn.
 type turnOrigin int
@@ -51,30 +28,16 @@ const (
 	originAuto                      // dun's or dund's own
 )
 
-// ErrTurnHeld is a turn not started: no ask is open and the hour's
-// automatic turns are used. What it would have read waits as notes.
-var ErrTurnHeld = errors.New("not started: no ask is open and this hour's automatic turns are used; the news waits for the person's next message")
-
 // autoState is the session's automatic-turn bookkeeping.
 type autoState struct {
 	mu     sync.Mutex
-	origin turnOrigin  // the turn running now, or the last one
-	starts []time.Time // automatic turns started with no ask open, in the window
-	held   int         // notes written without a turn since the person's last message
+	origin turnOrigin // the turn running now, or the last one
 	// gen counts turns begun; calls is the tool calls as the turn began.
 	gen   uint64
 	calls uint64
 	// presence: the person was seen (control "presence") since the last
 	// turn began.
 	presence bool
-	now      func() time.Time // tests
-}
-
-func (a *autoState) clock() time.Time {
-	if a.now != nil {
-		return a.now()
-	}
-	return time.Now()
 }
 
 // userSetText is a [loop] or [scheduled] firing (dund schedule.go).
@@ -102,63 +65,6 @@ func textOrigin(text string) turnOrigin {
 	return originAuto
 }
 
-// asksOn: this session keeps asks (asks.go), so the budget applies.
-func (h *Harness) asksOn() bool {
-	return h.asksWanted() && h.hasTool(asksToolName)
-}
-
-// openAskNow reports whether an ask holds the budget off: the intake has
-// messages, or an ask is open, not blocked (it waits on the person), and
-// touched lately (asktool.go asksLiftBudget).
-func (h *Harness) openAskNow() bool { return h.asksLiftBudget() }
-
-// autoAllow reports whether an automatic turn may start now, and counts it
-// when it does and no ask is open.
-func (h *Harness) autoAllow() bool {
-	if !h.asksOn() || h.openAskNow() {
-		return true
-	}
-	a := &h.auto
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	now := a.clock()
-	var kept []time.Time
-	for _, t := range a.starts {
-		if now.Sub(t) < autoTurnWindow {
-			kept = append(kept, t)
-		}
-	}
-	if len(kept) >= autoTurnsPerHour {
-		a.starts = kept
-		return false
-	}
-	a.starts = append(kept, now)
-	return true
-}
-
-// autoHold counts n notes written without a turn.
-func (h *Harness) autoHold(n int) {
-	h.auto.mu.Lock()
-	h.auto.held += n
-	h.auto.mu.Unlock()
-}
-
-// autoPersonReset: the person wrote. The count starts again, and the notes
-// are in the context the message is read with.
-func (h *Harness) autoPersonReset() {
-	h.auto.mu.Lock()
-	h.auto.starts, h.auto.held = nil, 0
-	h.auto.mu.Unlock()
-}
-
-// NotesWaiting is how many notes arrived without starting a turn since the
-// person's last message: turn_state's notes_waiting.
-func (h *Harness) NotesWaiting() int {
-	h.auto.mu.Lock()
-	defer h.auto.mu.Unlock()
-	return h.auto.held
-}
-
 // turnBegin notes a turn starting: its origin, the tool calls so far, and
 // the turn-end check's state (once per turn, not per attempt: a retried
 // turn keeps its checks, retry.go).
@@ -176,9 +82,6 @@ func (h *Harness) turnBegin(o turnOrigin) {
 		if e, ok := h.store.lastRoundEntry(); ok {
 			h.idle.textCallSeen(e.ID)
 		}
-	}
-	if o == originPerson {
-		h.autoPersonReset()
 	}
 	h.untilTurnBegin()
 }
@@ -214,15 +117,4 @@ func (h *Harness) queuedPersonText() (string, bool) {
 		}
 	}
 	return "", false
-}
-
-// holdPending writes what is pending into the conversation without a turn:
-// the inbox arrivals are claimed, so nothing runs for them; the next turn
-// reads them. Returns how many.
-func (h *Harness) holdPending() int {
-	n, _ := h.store.ClaimPending(context.Background(), "", 0)
-	if n > 0 {
-		h.autoHold(n)
-	}
-	return n
 }

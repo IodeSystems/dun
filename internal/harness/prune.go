@@ -510,7 +510,7 @@ func ForgetSession(root, id string) {
 	_ = os.RemoveAll(foldsDir(SessionFile(root, id)))
 	// /journal now's entries.
 	_ = os.RemoveAll(JournalDir(SessionFile(root, id)))
-	_ = os.Remove(AsksFile(SessionFile(root, id))) // the asks and the turn count (asks.go)
+	_ = os.Remove(turnsFile(SessionFile(root, id))) // the turn count (ledger.go)
 	// The shell's saved output (Harness.overflowDir), the children's too.
 	over, _ := filepath.Glob(filepath.Join(RootDir(root), "overflow", id+".*"))
 	for _, d := range append(over, filepath.Join(RootDir(root), "overflow", id)) {

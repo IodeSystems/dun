@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"strconv"
 	"strings"
 	"time"
 
@@ -30,26 +29,13 @@ type ClearItem struct {
 // ClearDroppedWhy is the reason an ask or plan node dropped by /clear gives.
 const ClearDroppedWhy = "the conversation was cleared"
 
-// ClearItems is the open asks and the open plan nodes, what the model is
-// shown in the [asks] and [plan] blocks. Not the intake (messages the model
-// never acknowledged; USER 2026-11-24: always dropped on /clear, never
-// asked about: DropIntake). The fold's ask node is not one either: it is
+// ClearItems is the open plan nodes. The fold's ask node is not one: it is
 // the cleared conversation's, and Reset drops it.
 func (h *Harness) ClearItems() []ClearItem {
 	if h.isChild() {
 		return nil
 	}
 	var out []ClearItem
-	if h.asksOn() {
-		h.asks.mu.Lock()
-		d := h.asksLocked()
-		for _, r := range d.Asks {
-			if r.Outcome == "" {
-				out = append(out, ClearItem{Kind: "ask", ID: strconv.Itoa(r.N), Title: r.Title})
-			}
-		}
-		h.asks.mu.Unlock()
-	}
 	g, err := planStore{h}.View(context.Background())
 	if err != nil {
 		return out
@@ -62,54 +48,11 @@ func (h *Harness) ClearItems() []ClearItem {
 	return out
 }
 
-// DropIntake empties the intake: the person's messages the model never
-// acknowledged. /clear always does this, whatever else it keeps.
-func (h *Harness) DropIntake() {
-	if h.isChild() {
-		return
-	}
-	h.asks.mu.Lock()
-	defer h.asks.mu.Unlock()
-	d := h.asksLocked()
-	if len(d.Intake) > 0 {
-		d.Intake = nil
-		h.asksSaveLocked()
-	}
-	if h.asks.cur == askIntakeID {
-		h.asks.cur = ""
-	}
-}
-
-// DropOpenWork drops what ClearItems lists (and the intake): each open
-// ask is closed as dropped (its /journal entry written), each open plan node
-// is dropped, all with why.
+// DropOpenWork drops what ClearItems lists: each open plan node, with why.
 func (h *Harness) DropOpenWork(why string) {
 	if h.isChild() {
 		return
 	}
-	now := time.Now()
-	var closed []AskLedger
-	h.asks.mu.Lock()
-	d := h.asksLocked()
-	changed := len(d.Intake) > 0
-	d.Intake = nil
-	for _, r := range d.Asks {
-		if r.Outcome != "" {
-			continue
-		}
-		r.Outcome, r.Note, r.Closed, r.Blocked, r.Journaled = "dropped", why, now, "", true
-		closed = append(closed, r.AskLedger)
-		changed = true
-	}
-	h.asks.cur = ""
-	if changed {
-		h.asksSaveLocked()
-	}
-	h.asks.mu.Unlock()
-	for _, a := range closed {
-		h.askJournal(context.Background(), a)
-	}
-
 	dropped := 0
 	err := h.planNow().store.Update(context.Background(), func(g *taskgraph.Graph) error {
 		for _, n := range g.Nodes {

@@ -135,24 +135,17 @@ func TestWholeRead_BlowsContext(t *testing.T) {
 }
 
 func TestWholeRead_RefusalVariants(t *testing.T) {
-	// Recap can free enough; no agent tool (a child): recap, then narrow.
-	out := wholeVerdict("x.log", 80000, wholeRoom{known: true, free: 65000, inUse: 100000, empty: 165000})
+	// Recap can free enough: recap, then narrow.
+	out := wholeVerdict("x.log", 80000, wholeRoom{known: true, free: 65000, inUse: 100000})
 	if !strings.Contains(out, "ERROR: x.log is 80000 tokens; 65000 are free. Ways out:") ||
 		!strings.Contains(out, "1. Recap what is settled to free at least 15000 tokens") ||
-		!strings.Contains(out, "2. Grep it first") || strings.Contains(out, "agent(") {
-		t.Errorf("no agent tool:\n%s", out)
+		!strings.Contains(out, "2. Grep it first") {
+		t.Errorf("recap:\n%s", out)
 	}
-	// With the agent tool.
-	out = wholeVerdict("x.log", 80000, wholeRoom{known: true, free: 65000, inUse: 100000, empty: 165000, agent: true})
-	if !strings.Contains(out, `2. Add a plan node "read x.log and report …", then agent({node: "<id>"})`) || !strings.Contains(out, "3. Grep") {
-		t.Errorf("agent tool:\n%s", out)
-	}
-	// Larger than a child's window: no recap (it cannot free enough), no
-	// delegation, narrow.
-	out = wholeVerdict("x.log", 200000, wholeRoom{known: true, free: 65000, inUse: 100000, empty: 165000, agent: true})
-	if strings.Contains(out, "Recap") || strings.Contains(out, "agent(") ||
-		!strings.Contains(out, "1. It is larger than a child's whole window: narrow it.") || !strings.Contains(out, "2. Grep") {
-		t.Errorf("larger than a child:\n%s", out)
+	// Larger than a recap can free: narrow.
+	out = wholeVerdict("x.log", 200000, wholeRoom{known: true, free: 65000, inUse: 100000})
+	if strings.Contains(out, "Recap") || !strings.Contains(out, "1. Grep") {
+		t.Errorf("larger than a recap frees:\n%s", out)
 	}
 	// Unknown window: large is refused, small is not.
 	if out := wholeVerdict("x.log", 6000, wholeRoom{}); !strings.Contains(out, "the context window is unknown") {

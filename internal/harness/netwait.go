@@ -145,10 +145,11 @@ func gatewayStatus(s string) string {
 	return ""
 }
 
-// netWaitOn: asks are kept and there is a provider to probe.
-func (h *Harness) netWaitOn() bool {
-	return h.asksOn() && h.cfg.Endpoint.URL != ""
-}
+// netWaitOn: the wait resumes open asks, and no session keeps asks since
+// the legacy profile went (lean has no asks ledger), so it never starts.
+// Kept, with its state and turn_state's net_wait, until it resumes
+// something lean has (its plan's step).
+func (h *Harness) netWaitOn() bool { return false }
 
 func netWaitPath(sessionFile string) string {
 	return strings.TrimSuffix(sessionFile, ".jsonl") + ".netwait.json"
@@ -211,9 +212,8 @@ func (h *Harness) noteRetry(n RetryNote) {
 	}
 }
 
-// openAsks is what the network wait resumes: the intake, one id per
-// intake, and the open asks not blocked (asktool.go asksWaiting).
-func (h *Harness) openAsks() (ids, titles []string) { return h.asksWaiting() }
+// openAsks is what the network wait resumes: none (netWaitOn).
+func (h *Harness) openAsks() (ids, titles []string) { return nil, nil }
 
 // resumesLocked is ask id's resumes in the last 24 hours, pruned.
 func (h *Harness) resumesLocked(id string, now time.Time) int {

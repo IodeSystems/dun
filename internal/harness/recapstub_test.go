@@ -40,7 +40,7 @@ func stubHarness(t *testing.T, entries []agent.Entry) (*Harness, *sessionStore) 
 	for _, e := range entries {
 		st.appendSilent(e)
 	}
-	return &Harness{store: st, cfg: Config{SessionFile: path, PlanNudgeFails: -1}}, st
+	return &Harness{store: st, cfg: Config{SessionFile: path}}, st
 }
 
 // recapText runs a recap and returns the replacement as stored.

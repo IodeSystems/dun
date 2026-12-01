@@ -39,8 +39,11 @@ func queuedTexts(h *Harness) []string {
 func TestPlan_PersistsBesideTheSession(t *testing.T) {
 	h := planHarness(t, true)
 	planCall(t, h, "plan_add", `{"title":"a","done_when":"x"}`)
-	if _, err := h.PlanCmd(context.Background(), "mode on"); err != nil {
-		t.Fatal(err)
+	// Plan mode went with the legacy profile: /plan mode says so.
+	for _, cmd := range []string{"mode on", "approve"} {
+		if out, err := h.PlanCmd(context.Background(), cmd); err != nil || !strings.Contains(out, "removed") {
+			t.Errorf("%s: %q %v", cmd, out, err)
+		}
 	}
 	if _, err := os.Stat(PlanFile(h.cfg.SessionFile)); err != nil {
 		t.Fatalf("no sidecar: %v", err)
@@ -48,11 +51,11 @@ func TestPlan_PersistsBesideTheSession(t *testing.T) {
 	if !strings.HasSuffix(PlanFile("/x/s1.jsonl"), "/x/s1.plan.json") {
 		t.Errorf("PlanFile: %s", PlanFile("/x/s1.jsonl"))
 	}
-	// A new process: the plan and the mode come back.
+	// A new process: the plan comes back.
 	h2 := newNoteHarness(t)
 	h2.cfg.SessionFile = h.cfg.SessionFile
 	s := h2.Plan()
-	if len(s.Rows) != 1 || !s.Mode || s.Approved {
+	if len(s.Rows) != 1 || s.Mode || s.Approved {
 		t.Errorf("resumed: %+v", s)
 	}
 	// The session's file changed (a fork): its own plan, read again.
@@ -130,10 +133,6 @@ func TestPlan_PersonsChangesReachTheModel(t *testing.T) {
 		{"edit 1 title Parse it", "changed node 1's title to: Parse it", false},
 		{"edit 1 details Read the file", "details to: Read the file", false},
 		{"drop 1 wrong way", "dropped node 1 (wrong way). 1 node(s) wait on it", false},
-		// A setting, not a request: no echo (USER 2026-11-07). The plan
-		// gate's refusal says what plan mode means when a call hits it.
-		{"mode on", "", false},
-		{"approve", "approved the plan", true},
 	} {
 		h.queue = nil
 		if _, err := h.PlanCmd(ctx, tc.cmd); err != nil {
@@ -159,10 +158,10 @@ func TestPlan_PersonsChangesReachTheModel(t *testing.T) {
 			t.Errorf("%s: wakes %v", tc.cmd, !tc.wakes)
 		}
 	}
-	if changed != 5 {
+	if changed != 3 {
 		t.Errorf("OnPlan fired %d times", changed)
 	}
-	for _, bad := range []string{"edit", "edit 1 title", "edit 1 colour red", "edit 9 title x", "drop", "drop 9", "mode maybe", "frob"} {
+	for _, bad := range []string{"edit", "edit 1 title", "edit 1 colour red", "edit 9 title x", "drop", "drop 9", "frob"} {
 		h.queue = nil
 		if _, err := h.PlanCmd(ctx, bad); err == nil {
 			t.Errorf("%q was accepted", bad)

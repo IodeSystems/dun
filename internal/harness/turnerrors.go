@@ -84,11 +84,11 @@ func TurnErrorsFile(sessionFile string) string {
 }
 
 // noteTurnError keeps err, the error a turn ended with, in the session's
-// errors file. A turn the caller canceled (an interrupt, a closed session) or
-// held is not an error of the provider's and is not kept; nor is anything for
+// errors file. A turn the caller canceled (an interrupt, a closed session)
+// is not an error of the provider's and is not kept; nor is anything for
 // an in-memory session.
 func (h *Harness) noteTurnError(ctx context.Context, err error) {
-	if err == nil || h.cfg.SessionFile == "" || ctx.Err() != nil || errors.Is(err, ErrTurnHeld) {
+	if err == nil || h.cfg.SessionFile == "" || ctx.Err() != nil {
 		return
 	}
 	rec := turnErrorRecord(err, h.cfg.Provider, h.cfg.Endpoint, time.Now())

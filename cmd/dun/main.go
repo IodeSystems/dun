@@ -248,9 +248,6 @@ func main() {
 	deadlineFlag := flag.String("deadline", "", "wall-time budget for the session: an RFC3339 time, or a duration counted from start (unset: DUN_DEADLINE; 0 is off); the model is told it, warned at 50/75/90%, and stops at it")
 	turnLimit := flag.Int("tool-call-turn-limit", 0, "the most tool-call rounds one turn may make (0: DUN_MAX_TURNS, else 400); the model is told it, and warned at 80%")
 	settleDelay := flag.Duration("settle-delay", 0, "interactive: how long after a turn that used tools, with no reply and no sign of the person at the TUI, the agent is woken to report what is done, left, or needs them (0 is off; unset: DUN_SETTLE_DELAY, else 2m)")
-	planNudgeRounds := flag.Int("plan-nudge-rounds", 0, "after this many rounds in a turn with no open plan node, the main agent is made to write the plan, once per turn (0 is off; unset: DUN_PLAN_NUDGE_ROUNDS, else 25)")
-	planStallRounds := flag.Int("plan-stall-rounds", 0, "after this many rounds in a turn with open plan nodes and no node moved, the main agent is made to update the plan, at most 3 times per turn (0 is off; unset: DUN_PLAN_STALL_ROUNDS, else 30)")
-	planNudgeFails := flag.Int("plan-nudge-fails", 0, "after this many failed tool results in a row with no open plan node, the main agent is made to write the plan, once per turn (0 is off; unset: DUN_PLAN_NUDGE_FAILS, else 4)")
 	nonInteractive := flag.Bool("non-interactive", false, "with --engine: a run no one answers or reads along (a script, a benchmark): no ask_user, and the model is told it is on its own; exits 1 when the last turn failed")
 	// Set by dun_start (through dund): a worker's reply goes to the MCP client
 	// model, not to a person, and no other session reaches it.
@@ -822,9 +819,6 @@ func main() {
 		DeadlineStart:     deadlineStart,
 		AsideEscalate:     time.Duration(intFlagOff("aside-escalate-ms", *asideEscalateMS)) * time.Millisecond,
 		SettleDelay:       settleDelayFlag(*settleDelay),
-		PlanNudgeRounds:   intFlagOff("plan-nudge-rounds", *planNudgeRounds),
-		PlanNudgeFails:    intFlagOff("plan-nudge-fails", *planNudgeFails),
-		PlanStallRounds:   intFlagOff("plan-stall-rounds", *planStallRounds),
 		// A template that refuses a user message after tool results.
 		FoldUserIntoToolResult: foldUserIntoToolResult(fc, *url),
 		SessionFile:            sessionFile,

@@ -26,9 +26,7 @@ func textCallHarness(t *testing.T, text func(int) string) (*Harness, *nudgeRunne
 	t.Setenv("DUN_HOME", t.TempDir())
 	h, err := Start(context.Background(), Config{
 		Workspace: dir, Servers: []mcpserver.Server{}, Client: r, Exec: &HostShell{Dir: dir},
-		SessionFile:     filepath.Join(dir, "s.jsonl"),
-		PlanNudgeRounds: -1, PlanNudgeFails: -1,
-		NoAsks: true, // no ask node, so no turn-end check: the requests counted are the corrections
+		SessionFile: filepath.Join(dir, "s.jsonl"), // no ask node, so no turn-end check: the requests counted are the corrections
 	})
 	if err != nil {
 		t.Fatal(err)

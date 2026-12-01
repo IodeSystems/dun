@@ -99,35 +99,25 @@ func nudgeCall(id, name, args string) *llm.ToolCall {
 	return tc
 }
 
-// startNudge starts a session with the stalled-plan nudge off, so these tests
-// see the no-plan nudge alone.
-func startNudge(t *testing.T, r *nudgeRunner, rounds, fails int) *Harness {
+func askOK(t *testing.T, h *Harness) {
 	t.Helper()
-	return startStall(t, r, rounds, fails, -1)
+	if _, err := h.Ask(context.Background(), "do the task"); err != nil {
+		t.Fatal(err)
+	}
 }
 
-func startStall(t *testing.T, r *nudgeRunner, rounds, fails, stall int) *Harness {
+// startRunner is a root session on r, with a shell, in a temp dir.
+func startRunner(t *testing.T, r *nudgeRunner) *Harness {
 	t.Helper()
 	t.Setenv("DUN_HOME", t.TempDir())
-	t.Setenv("DUN_PLAN_NUDGE_ROUNDS", "")
-	t.Setenv("DUN_PLAN_NUDGE_FAILS", "")
-	t.Setenv("DUN_PLAN_STALL_ROUNDS", "")
 	dir := t.TempDir()
 	h, err := Start(context.Background(), Config{
 		Workspace: dir, Servers: []mcpserver.Server{}, Client: r, Exec: &HostShell{Dir: dir},
-		SessionFile:     filepath.Join(dir, "s.jsonl"),
-		PlanNudgeRounds: rounds, PlanNudgeFails: fails, PlanStallRounds: stall, NoAsks: true,
+		SessionFile: filepath.Join(dir, "s.jsonl"),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(h.Close)
 	return h
-}
-
-func askOK(t *testing.T, h *Harness) {
-	t.Helper()
-	if _, err := h.Ask(context.Background(), "do the task"); err != nil {
-		t.Fatal(err)
-	}
 }

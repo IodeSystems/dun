@@ -36,9 +36,6 @@ func TestLeanMemory_OnWithARagLinkOnly(t *testing.T) {
 	if !strings.Contains(h.Session.System, leanSystemMemory) {
 		t.Errorf("no memory line:\n%s", h.Session.System)
 	}
-	if h.learnOn() {
-		t.Error("lean learns")
-	}
 	off, _ := leanHarness(t)
 	if off.Remembering() || off.docsPrep != nil || strings.Contains(off.Session.System, "dunctl memory") {
 		t.Error("memory with no RagLink")

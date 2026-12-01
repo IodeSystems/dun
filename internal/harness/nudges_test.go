@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
 )
@@ -74,9 +75,10 @@ func TestNudges_Defaults(t *testing.T) {
 
 // flag > env > file > default, for a knob and for on.
 func TestNudges_Precedence(t *testing.T) {
-	d := mustDef(t, nudgePlanRounds)
-	file := map[string]dunconfig.NudgeSetting{nudgePlanRounds: {Knobs: map[string]int{"rounds": 40}}}
-	env := envOf(map[string]string{"DUN_PLAN_NUDGE_ROUNDS": "50"})
+	d := mustDef(t, nudgeSettle)
+	file := map[string]dunconfig.NudgeSetting{nudgeSettle: {Knobs: map[string]int{"delay_ms": 40000}}}
+	env := envOf(map[string]string{"DUN_SETTLE_DELAY": "50s"})
+	def := int(defaultSettleDelay / time.Millisecond)
 
 	cases := []struct {
 		name string
@@ -85,22 +87,21 @@ func TestNudges_Precedence(t *testing.T) {
 		src  string
 		val  int
 	}{
-		{"default", NudgeInput{Getenv: noEnv}, true, NudgeSrcDefault, 25},
-		{"file", NudgeInput{Getenv: noEnv, File: file}, true, NudgeSrcDefault, 40},
-		{"env over file", NudgeInput{Getenv: env, File: file}, true, NudgeSrcEnv, 50},
-		{"flag over env", NudgeInput{Getenv: env, File: file, Cfg: &Config{PlanNudgeRounds: 60}}, true, NudgeSrcFlag, 60},
-		{"flag 0 is off", NudgeInput{Getenv: env, File: file, Cfg: &Config{PlanNudgeRounds: -1}}, false, NudgeSrcFlag, 0},
-		{"env 0 is off", NudgeInput{Getenv: envOf(map[string]string{"DUN_PLAN_NUDGE_ROUNDS": "0"})}, false, NudgeSrcEnv, 0},
-		{"bad env ignored", NudgeInput{Getenv: envOf(map[string]string{"DUN_PLAN_NUDGE_ROUNDS": "x"}), File: file}, true, NudgeSrcDefault, 40},
-		{"file 0 is off", NudgeInput{Getenv: noEnv, File: map[string]dunconfig.NudgeSetting{nudgePlanRounds: {Knobs: map[string]int{"rounds": 0}}}}, false, NudgeSrcFile, 0},
-		{"file off", NudgeInput{Getenv: noEnv, File: map[string]dunconfig.NudgeSetting{nudgePlanRounds: {On: boolp(false)}}}, false, NudgeSrcFile, 25},
-		{"env on over file off", NudgeInput{Getenv: env, File: map[string]dunconfig.NudgeSetting{nudgePlanRounds: {On: boolp(false)}}}, true, NudgeSrcEnv, 50},
-		{"lean over flag", NudgeInput{Getenv: env, Cfg: &Config{PlanNudgeRounds: 60}, Lean: true}, false, NudgeSrcProfile, 60},
+		{"default", NudgeInput{Getenv: noEnv}, true, NudgeSrcDefault, def},
+		{"file", NudgeInput{Getenv: noEnv, File: file}, true, NudgeSrcDefault, 40000},
+		{"env over file", NudgeInput{Getenv: env, File: file}, true, NudgeSrcEnv, 50000},
+		{"flag over env", NudgeInput{Getenv: env, File: file, Cfg: &Config{SettleDelay: time.Minute}}, true, NudgeSrcFlag, 60000},
+		{"flag negative is off", NudgeInput{Getenv: env, File: file, Cfg: &Config{SettleDelay: -1}}, false, NudgeSrcFlag, 0},
+		{"env 0 is off", NudgeInput{Getenv: envOf(map[string]string{"DUN_SETTLE_DELAY": "0"})}, false, NudgeSrcEnv, 0},
+		{"bad env ignored", NudgeInput{Getenv: envOf(map[string]string{"DUN_SETTLE_DELAY": "x"}), File: file}, true, NudgeSrcDefault, 40000},
+		{"file 0 is off", NudgeInput{Getenv: noEnv, File: map[string]dunconfig.NudgeSetting{nudgeSettle: {Knobs: map[string]int{"delay_ms": 0}}}}, false, NudgeSrcFile, 0},
+		{"file off", NudgeInput{Getenv: noEnv, File: map[string]dunconfig.NudgeSetting{nudgeSettle: {On: boolp(false)}}}, false, NudgeSrcFile, def},
+		{"env on over file off", NudgeInput{Getenv: env, File: map[string]dunconfig.NudgeSetting{nudgeSettle: {On: boolp(false)}}}, true, NudgeSrcEnv, 50000},
 	}
 	for _, c := range cases {
 		st := ResolveNudge(d, c.in)
-		if st.On != c.on || st.OnSource != c.src || st.Knob("rounds") != c.val {
-			t.Errorf("%s: on=%v from %s, rounds %d; want %v from %s, %d", c.name, st.On, st.OnSource, st.Knob("rounds"), c.on, c.src, c.val)
+		if st.On != c.on || st.OnSource != c.src || st.Knob("delay_ms") != c.val {
+			t.Errorf("%s: on=%v from %s, delay_ms %d; want %v from %s, %d", c.name, st.On, st.OnSource, st.Knob("delay_ms"), c.on, c.src, c.val)
 		}
 	}
 }

@@ -6,15 +6,10 @@ import (
 	"strings"
 )
 
-// Human-in-the-loop — the ask_user tool.
-//
-// When the task is ambiguous or a decision is the user's to make, the agent
-// calls ask_user{question, options}; the turn PAUSES at that tool call until the
-// answer comes back (over the --engine `ask` event → a UI picker → an `answer` event,
-// or a terminal prompt), and the answer becomes the tool result so the turn
-// continues. Synchronous by design: nothing should proceed until the user
-// decides. (agentkit's lifting primitive could make this async/background; a
-// blocking Ask is simpler and correct for interactive clarification.)
+// Human-in-the-loop: `dunctl ask` (leanask.go). The turn PAUSES at that
+// call until the answer comes back (over the --engine `ask` event → a UI
+// picker → an `answer` event, or a terminal prompt), and the answer becomes
+// the call's result so the turn continues.
 
 // AskFunc presents a question and its choices to the user and returns their
 // answer. It blocks until answered or ctx is done. multi = the user may pick
@@ -60,26 +55,16 @@ func checkAsk(question string, options []string, multi bool, recommended []strin
 
 // No questions in a round dun added (USER 2026-11-18; autoturn.go).
 
-// askAutoRefused is ask_user's result in a round dun added.
-const askAutoRefused = "ERROR: ask_user is not available in this round: dun started it, not the user, so no one may be " +
-	"there to answer. Do not wait for an answer. " + askBlockHow
-
 // askBlockHow is what to do with a question no one may be there to answer:
-// ask_user's refusal and the file tools' (fileaccess.go) both end with it.
-const askBlockHow = "Mark the ask blocked with the question — asks {\"asks\":[{\"id\":<n>,\"state\":\"blocked\",\"note\":\"<the question>\"}]} — " +
-	`or the plan node it is about — plan_close {"id":"<id>","outcome":"block","reason":"<the question>"} — and go on ` +
-	"with what needs no answer. The user sees the question with the asks or in the plan."
+// the file tools' refusal (fileaccess.go) ends with it.
+const askBlockHow = "Block the plan step it is about with the question (dunctl plan block N --reason \"<the question>\") " +
+	"and go on with what needs no answer. The user sees the question in the plan."
 
 // autoRound reports whether the round running now is one dun added: after
-// the turn-end check, right after a plan nudge, or in an automatic turn
-// with no open ask. The main agent only.
+// the turn-end check. The main agent only.
 func (h *Harness) autoRound() bool {
 	if h.isChild() {
 		return false
 	}
-	if h.idle.wasChecked() || h.nudgeRoundNow() {
-		return true
-	}
-	o, _ := h.turnOriginNow()
-	return o == originAuto && h.asksOn() && !h.openAskNow()
+	return h.idle.wasChecked()
 }

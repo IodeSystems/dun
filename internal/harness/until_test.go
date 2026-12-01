@@ -77,7 +77,7 @@ func untilExec(k int, cmd string) *llm.ToolCall {
 func startUntil(t *testing.T, r *untilRunner, dir string, mut func(*Config)) *Harness {
 	t.Helper()
 	cfg := Config{Workspace: dir, Servers: []mcpserver.Server{}, Client: r, Exec: &HostShell{Dir: dir},
-		SessionFile: filepath.Join(dir, "s.jsonl"), PlanNudgeRounds: -1, PlanNudgeFails: -1, PlanStallRounds: -1, SettleDelay: -1}
+		SessionFile: filepath.Join(dir, "s.jsonl"), SettleDelay: -1}
 	if mut != nil {
 		mut(&cfg)
 	}

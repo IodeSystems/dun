@@ -58,7 +58,7 @@ func startEmpty(t *testing.T, r *emptyRunner, notes *[]string) *Harness {
 	dir := t.TempDir()
 	var mu sync.Mutex
 	cfg := Config{Workspace: dir, Servers: []mcpserver.Server{}, Client: r, Exec: &HostShell{Dir: dir},
-		SessionFile: filepath.Join(dir, "20261119-120000.jsonl"), PlanNudgeRounds: -1, PlanNudgeFails: -1, PlanStallRounds: -1,
+		SessionFile: filepath.Join(dir, "20261119-120000.jsonl"),
 		StatsLedger: NewStatsLedger(filepath.Join(dir, "stats"))}
 	cfg.Endpoint.Model = "gemini-4"
 	cfg.OnNotify = func(s string) {

@@ -375,7 +375,6 @@ func (h *Harness) planTurnLine() {
 	if h.isChild() {
 		return
 	}
-	h.asksTurnLine() // the open asks, beside the plan (asktool.go)
 	if !h.nudgeOn(nudgePlanLine) {
 		return
 	}
@@ -420,8 +419,6 @@ type PlanRow struct {
 	Ready bool
 	// By: who wrote it when not the agent: planBySuggest, or "".
 	By string
-	// Ask: the number of the ask the node serves (asktool.go), 0 for none.
-	Ask int
 }
 
 // PlanSnapshot is the plan for a screen.
@@ -429,10 +426,6 @@ type PlanSnapshot struct {
 	Mode, Approved bool
 	Rows           []PlanRow
 	Total, Done    int
-	// Asks and Intake: the asks ledger (asktool.go), for the screens' ask
-	// list; Intake nil with none.
-	Asks   []PlanAsk
-	Intake *PlanIntake
 }
 
 // Plan is the session's plan as the tree a person reads.
@@ -448,14 +441,12 @@ func (h *Harness) Plan() PlanSnapshot {
 			s.Done++
 		}
 	}
-	var serves map[string]int
-	s.Asks, s.Intake, serves = h.asksView()
 	for _, r := range g.Tree() {
 		n := r.Node
 		ready, _ := g.CanStart(n.ID)
 		row := PlanRow{ID: n.ID, Title: n.Title, Details: n.Details, Status: string(n.Status), DoneWhen: n.DoneWhen, Owner: n.Owner,
 			Why: n.Why, Account: n.Account, Replaces: n.Replaces, Needs: n.Needs,
-			Depth: r.Depth, Repeat: r.Repeat, Ready: ready, By: by[n.ID], Ask: serves[n.ID]}
+			Depth: r.Depth, Repeat: r.Repeat, Ready: ready, By: by[n.ID]}
 		if n.Status == taskgraph.Todo {
 			row.Waiting = g.Waiting(n.ID)
 		}
@@ -465,9 +456,9 @@ func (h *Harness) Plan() PlanSnapshot {
 }
 
 // PlanCmd runs a /plan action other than the screen: "" (the plan as text),
-// "mode [on|off]", "approve", "edit <id> title|details <text>", "drop <id>
-// [why]". What the person changes reaches the model as a note: the approval
-// wakes it (it was told to wait), the rest ride its next turn.
+// "edit <id> title|details <text>", "drop <id> [why]". What the person
+// changes reaches the model as a note at its next turn. "mode" and
+// "approve" (plan mode) answer that it was removed.
 func (h *Harness) PlanCmd(ctx context.Context, action string) (string, error) {
 	verb, rest, _ := strings.Cut(strings.TrimSpace(action), " ")
 	rest = strings.TrimSpace(rest)
@@ -475,46 +466,9 @@ func (h *Harness) PlanCmd(ctx context.Context, action string) (string, error) {
 	switch strings.ToLower(verb) {
 	case "", "view":
 		g, _ := p.store.View(ctx)
-		h.planMu.Lock()
-		by := maps.Clone(p.by)
-		h.planMu.Unlock()
-		return planListBy(g.List(), by) + h.planModeSuffix(p), nil
-	case "mode":
-		switch strings.ToLower(rest) {
-		case "":
-			return "plan mode: " + h.planModeWord(p), nil
-		case "on", "off":
-			on := strings.EqualFold(rest, "on")
-			h.planMu.Lock()
-			if on && !p.mode {
-				p.approved = false
-			}
-			p.mode = on
-			h.planMu.Unlock()
-			if err := p.store.Update(ctx, func(*taskgraph.Graph) error { return nil }); err != nil { // writes the flags
-				return "", err
-			}
-			h.planChanged()
-			if on {
-				return "plan mode: on · the model plans first; /plan approve lets it change things", nil
-			}
-			return "plan mode: off", nil
-		}
-		return "", fmt.Errorf("usage: /plan mode on|off")
-	case "approve":
-		g, _ := p.store.View(ctx)
-		if len(g.Nodes) == 0 {
-			return "", fmt.Errorf("the plan is empty: nothing to approve")
-		}
-		h.planMu.Lock()
-		p.approved = true
-		h.planMu.Unlock()
-		if err := p.store.Update(ctx, func(*taskgraph.Graph) error { return nil }); err != nil {
-			return "", err
-		}
-		h.planChanged()
-		h.Notify("[control/plan] The user approved the plan. You may change files and run commands now; work the ready nodes.")
-		return "plan approved", nil
+		return g.List(), nil
+	case "mode", "approve":
+		return "plan mode was removed with the legacy profile: the plan is $DUN_PLAN, and the model asks before external effects", nil
 	case "edit":
 		id, tail, _ := strings.Cut(rest, " ")
 		field, text, _ := strings.Cut(strings.TrimSpace(tail), " ")
@@ -587,7 +541,7 @@ func (h *Harness) PlanCmd(ctx context.Context, action string) (string, error) {
 		}
 		return h.planTellOwner(id, strings.TrimSpace(text))
 	}
-	return "", fmt.Errorf("usage: /plan [mode on|off | approve | edit <id> title|details <text> | drop <id> [why] | tell <id> <text> | clear | unarchive]")
+	return "", fmt.Errorf("usage: /plan [edit <id> title|details <text> | drop <id> [why] | tell <id> <text> | clear | unarchive]")
 }
 
 // planClear archives every finished tree: a connected component of the graph
@@ -761,25 +715,6 @@ func (h *Harness) planTellOwner(id, text string) (string, error) {
 // planActorUser is the person, as an actor in taskgraph.Apply: never an owner,
 // so a change they make is told to every owner it touches.
 const planActorUser = "user"
-
-func (h *Harness) planModeWord(p *planState) string {
-	h.planMu.Lock()
-	defer h.planMu.Unlock()
-	switch {
-	case !p.mode:
-		return "off"
-	case p.approved:
-		return "on, approved"
-	}
-	return "on, not approved"
-}
-
-func (h *Harness) planModeSuffix(p *planState) string {
-	if w := h.planModeWord(p); w != "off" {
-		return "\nplan mode: " + w
-	}
-	return ""
-}
 
 // ── nodes a child works ─────────────────────────────────────────────────
 

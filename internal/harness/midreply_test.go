@@ -67,23 +67,19 @@ func (r *midRunner) count(i int, text string) int {
 	return n
 }
 
-func startMid(t *testing.T, r *midRunner, rounds int) *Harness {
+func startMid(t *testing.T, r *midRunner) *Harness {
 	t.Helper()
-	return startMidWith(t, r, func(c *Config) { c.PlanNudgeRounds = rounds })
+	return startMidWith(t, r, func(*Config) {})
 }
 
 // startMidWith is startMid with set applied to the config.
 func startMidWith(t *testing.T, r *midRunner, set func(*Config)) *Harness {
 	t.Helper()
 	t.Setenv("DUN_HOME", t.TempDir())
-	t.Setenv("DUN_PLAN_NUDGE_ROUNDS", "")
-	t.Setenv("DUN_PLAN_NUDGE_FAILS", "")
-	t.Setenv("DUN_PLAN_STALL_ROUNDS", "")
 	dir := t.TempDir()
 	cfg := Config{
 		Workspace: dir, Servers: []mcpserver.Server{}, Client: r, Exec: &HostShell{Dir: dir},
-		SessionFile:     filepath.Join(dir, "s.jsonl"),
-		PlanNudgeRounds: -1, PlanNudgeFails: -1, PlanStallRounds: -1, NoAsks: true,
+		SessionFile: filepath.Join(dir, "s.jsonl"),
 	}
 	set(&cfg)
 	h, err := Start(context.Background(), cfg)
@@ -139,7 +135,7 @@ func roles(msgs []llm.Message) string {
 func TestMidTurnUserAfterResults(t *testing.T) {
 	var h *Harness
 	r := midSayOnce(&h)
-	h = startMid(t, r, -1)
+	h = startMid(t, r)
 	askOK(t, h)
 	msgs := r.sent[1]
 	n := len(msgs)
@@ -179,7 +175,6 @@ func TestMidTurnNoDoubleDelivery(t *testing.T) {
 	r := midSayOnce(&h)
 	var got []Delivery
 	h = startMidWith(t, r, func(c *Config) {
-		c.NoAsks = false
 		c.OnDelivered = func(d Delivery) { got = append(got, d) }
 	})
 	askOK(t, h)
@@ -239,7 +234,7 @@ func TestMidTurnMissedReplyOnce(t *testing.T) {
 		}
 		return "done", nil
 	}}
-	h = startMid(t, r, -1)
+	h = startMid(t, r)
 	askOK(t, h)
 	if r.count(1, "what are you doing?") != 1 {
 		t.Fatal("request 1 does not carry the message")
@@ -270,7 +265,7 @@ func TestMidTurnRepliedNoAside(t *testing.T) {
 		}
 		return "done", nil
 	}}
-	h = startMid(t, r, -1)
+	h = startMid(t, r)
 	askOK(t, h)
 	if n := r.count(r.calls()-1, midTurnNudge); n != 0 {
 		t.Errorf("the aside was given after a reply (%d times)", n)
@@ -351,7 +346,6 @@ func TestMidTurnKeepsOneTurnStart(t *testing.T) {
 	}
 
 	h := newNoteHarness(t)
-	h.cfg.NoAsks = true // the fold's own ask (no ledger)
 	for _, e := range entries[:7] {
 		h.store.appendSilent(e)
 	}

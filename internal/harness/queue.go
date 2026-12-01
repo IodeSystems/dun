@@ -156,11 +156,7 @@ func (h *Harness) SayAs(id, text string) {
 	if PersonText(text) {
 		h.settleCancel() // the user answered: no settle (settle.go)
 		h.personMsgs.Add(1)
-		h.autoPersonReset() // the automatic-turn budget (autoturn.go)
 	}
-	// A message typed mid-turn grows the intake (asks.go): the model reads
-	// it with the message itself, so no board is queued.
-	h.intakeAdd(text)
 	h.noteMu.Lock()
 	h.queue = append(h.queue, queued{kind: queuedUser, text: text, id: id})
 	if h.userWaitCh != nil {

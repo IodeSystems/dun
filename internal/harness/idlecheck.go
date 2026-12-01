@@ -153,14 +153,6 @@ func (h *Harness) idleNote(rounds int) (string, planRev) {
 				note += fmt.Sprintf(idlePlanOpen, open)
 			}
 		}
-		// The asks: not bound to the plan's revision, since the intake
-		// grows outside it; only what is left to acknowledge or mark.
-		if a := h.idleAsks(); a != "" {
-			if note != "" {
-				note += "\n\n"
-			}
-			note += a
-		}
 	}
 	return note, rev
 }

@@ -78,9 +78,6 @@ func (h *Harness) PeerMessageAs(fromID, fromName, text string, wake, human bool)
 	if !wake {
 		kind = queuedPeerQuiet
 	}
-	if human && wake {
-		h.autoPersonReset()
-	}
 	h.noteMu.Lock()
 	h.queue = append(h.queue, queued{kind: kind, text: PeerLabel(fromID, fromName, text), person: human && wake})
 	if wake && h.userWaitCh != nil {

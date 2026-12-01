@@ -40,7 +40,7 @@ func ledgerRepo(t *testing.T) string {
 func startLedger(t *testing.T, r *nudgeRunner, dir, sessionFile string, mut func(*Config)) *Harness {
 	t.Helper()
 	cfg := Config{Workspace: dir, Servers: []mcpserver.Server{}, Client: r, Exec: &HostShell{Dir: dir},
-		SessionFile: sessionFile, PlanNudgeRounds: -1, PlanNudgeFails: -1, PlanStallRounds: -1}
+		SessionFile: sessionFile}
 	if mut != nil {
 		mut(&cfg)
 	}
@@ -77,7 +77,7 @@ func TestLedger_TurnEntries(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	dir := t.TempDir()
 	r := &nudgeRunner{}
-	h := startLedger(t, r, dir, filepath.Join(dir, "s.jsonl"), func(c *Config) { c.NoAsks = true })
+	h := startLedger(t, r, dir, filepath.Join(dir, "s.jsonl"), nil)
 	t.Cleanup(h.Close)
 	if _, err := h.Ask(context.Background(), "hi"); err != nil {
 		t.Fatal(err)

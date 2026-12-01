@@ -108,14 +108,6 @@ func onOff(b bool) string {
 	return "off"
 }
 
-// leanConfig is lean mode's fixed settings, applied at Start: no asks
-// ledger (a tool lean does not have). The nudges lean turns off (the asks
-// line, the plan nudges) are its preset over the registry, leanNudges in
-// nudges.go.
-func leanConfig(cfg *Config) {
-	cfg.NoAsks = true
-}
-
 // The lean system prompt (docs/lean.md "System prompt"): it replaces the
 // default prompt whole, in lean mode only. Fixed text but for the exec
 // start dir, so it keeps the provider's cache across sessions.

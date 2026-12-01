@@ -88,13 +88,6 @@ func (m *midReply) reset() {
 	m.mu.Unlock()
 }
 
-// midWaiting reports whether the request about to be sent is the reply's.
-func (h *Harness) midWaiting() bool {
-	h.mid.mu.Lock()
-	defer h.mid.mu.Unlock()
-	return h.mid.waiting
-}
-
 // midRound is told of each round's response (OnToolCalls, which agentkit
 // calls for every round, with no calls too): calls is how many tool calls
 // it made. The round's text is what the tee captured (roundCapture).

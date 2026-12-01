@@ -88,11 +88,7 @@ type NudgeDef struct {
 
 // The registry's names, for the call sites.
 const (
-	nudgePlanRounds   = "plan-rounds"
-	nudgePlanFails    = "plan-fails"
-	nudgePlanStall    = "plan-stall"
 	nudgePlanLine     = "plan-line"
-	nudgeAsksLine     = "asks-line"
 	nudgeRecapRepeat  = "recap-repeat"
 	nudgeRecapLarge   = "recap-large"
 	nudgeRecapWindow  = "recap-window"
@@ -145,46 +141,11 @@ func envMs(s string) (int, bool) {
 	return ms, err == nil && d >= 0
 }
 
-// flagInt is a Flag for a Config field where 0 is unset and a negative
-// value is "given as 0" (cmd/dun intFlagOff).
-func flagInt(v int) (int, string) {
-	switch {
-	case v < 0:
-		return 0, NudgeSrcFlag
-	case v > 0:
-		return v, NudgeSrcFlag
-	}
-	return 0, ""
-}
-
 // Nudges is the registry, in the order dun nudges prints it.
 var Nudges = []NudgeDef{
-	{Name: nudgePlanRounds, Where: "plannudge.go",
-		Desc:    "[plan] this task has run N rounds with no plan; forces a plan call",
-		Trigger: "a turn reaches rounds, the plan has no open node (main agent, once a turn)",
-		Knobs: []NudgeKnob{{Name: "rounds", Unit: "rounds", Default: defaultPlanNudgeRounds, ZeroOff: true,
-			Env: "DUN_PLAN_NUDGE_ROUNDS", Flag: func(c *Config) (int, string) { return flagInt(c.PlanNudgeRounds) },
-			Desc: "rounds in the turn (--plan-nudge-rounds)"}}},
-	{Name: nudgePlanFails, Where: "plannudge.go",
-		Desc:    "[plan] N failed runs in a row and no plan; forces a plan call",
-		Trigger: "the last fails tool results failed, the plan has no open node (main agent, once a turn)",
-		Knobs: []NudgeKnob{{Name: "fails", Unit: "results", Default: defaultPlanNudgeFails, ZeroOff: true,
-			Env: "DUN_PLAN_NUDGE_FAILS", Flag: func(c *Config) (int, string) { return flagInt(c.PlanNudgeFails) },
-			Desc: "failed results in a row (--plan-nudge-fails)"}}},
-	{Name: nudgePlanStall, Where: "plannudge.go",
-		Desc:    "[plan] no plan node has moved in N rounds; forces a plan call",
-		Trigger: "open plan nodes and none moved for rounds (main agent)",
-		Knobs: []NudgeKnob{
-			{Name: "rounds", Unit: "rounds", Default: defaultPlanStallRounds, ZeroOff: true,
-				Env: "DUN_PLAN_STALL_ROUNDS", Flag: func(c *Config) (int, string) { return flagInt(c.PlanStallRounds) },
-				Desc: "rounds with no plan move (--plan-stall-rounds)"},
-			{Name: "max", Unit: "nudges", Default: planStallMax, Desc: "stall nudges per turn"}}},
 	{Name: nudgePlanLine, Where: "plan.go",
 		Desc:    "[plan] the open plan nodes",
 		Trigger: "a turn starts, or the main agent's plan changes (main agent)"},
-	{Name: nudgeAsksLine, Where: "asktool.go",
-		Desc:    "[asks] the open asks, or that none are open",
-		Trigger: "a turn starts (main agent)"},
 	{Name: nudgeRecapRepeat, Where: "recap.go",
 		Desc:    "Context note: you have called a tool N times in a row; recap it",
 		Trigger: "calls identical-tool calls in a row whose results cost cost_chars",
@@ -339,15 +300,9 @@ var Nudges = []NudgeDef{
 		Desc: "lean's child started and child report notices", Trigger: "lean: a step's child started or reported"},
 }
 
-// leanNudges is lean mode's preset over the registry (docs/lean.md): off,
-// the cues that name tools lean does not have; on, plan-advance (lean
-// only). The one place lean turns a
-// nudge on or off; lean.go's leanConfig keeps the tool-set switch (NoAsks).
+// leanNudges is lean mode's preset over the registry (docs/lean.md): on,
+// plan-advance (lean only). The one place lean turns a nudge on or off.
 var leanNudges = map[string]bool{
-	nudgeAsksLine:    false,
-	nudgePlanRounds:  false,
-	nudgePlanFails:   false,
-	nudgePlanStall:   false,
 	nudgePlanAdvance: true,
 }
 

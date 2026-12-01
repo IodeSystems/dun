@@ -213,9 +213,6 @@ type Config struct {
 	// template that refuses a user message after tool results
 	// (dunconfig.ProviderConfig.FoldUserIntoToolResult, midreply.go).
 	FoldUserIntoToolResult bool
-	// NoAsks: the person's messages do not become ask nodes (asks.go). For
-	// an embedder with no person, and tests of other things.
-	NoAsks bool
 	// TurnLimit caps tool-call rounds per turn (--tool-call-turn-limit);
 	// 0 is DUN_MAX_TURNS, else 400 (turnlimit.go).
 	TurnLimit int
@@ -233,17 +230,6 @@ type Config struct {
 	// tools before dun makes the agent report (--settle-delay; 0 is
 	// DUN_SETTLE_DELAY, else 2m; negative is off; settle.go).
 	SettleDelay time.Duration
-	// PlanNudgeRounds and PlanNudgeFails are when the main agent is made to
-	// write the plan: after this many rounds in a turn, or this many failed
-	// tool results in a row, with no open plan node (--plan-nudge-rounds,
-	// --plan-nudge-fails; 0 is DUN_PLAN_NUDGE_ROUNDS / DUN_PLAN_NUDGE_FAILS,
-	// else 25 and 4; negative is off; plannudge.go).
-	PlanNudgeRounds, PlanNudgeFails int
-	// PlanStallRounds is when the main agent is made to update a plan that has
-	// open nodes but no node moved in this many rounds, at most 3 times a turn
-	// (--plan-stall-rounds; 0 is DUN_PLAN_STALL_ROUNDS, else 30; negative is
-	// off; plannudge.go).
-	PlanStallRounds int
 	// Nudges is config.json's "nudges": each nudge's on and knob values
 	// (nudges.go, docs/nudges.md). The flags above and the env vars win
 	// over it. A child inherits it.
@@ -451,21 +437,11 @@ type Harness struct {
 	// (plansummary.go).
 	journal journalState
 	planSum planSummaryState
-	// The person's asks and the turn ledger (asks.go, ledger.go). The
-	// root session's only.
-	asks   askState
+	// The turn ledger (ledger.go). The root session's only.
 	ledger ledgerState
 	// The session's task plan (plan.go), read from its sidecar on first use.
 	planMu sync.Mutex
 	plan   *planState
-	// planTurn is the plan as the last turn began, for the idle suggestion
-	// call (suggestdone.go). Guarded by planMu.
-	planTurn planTurnMark
-	// doneAsks is the open asks the idle suggestion call last added done
-	// nodes for, doneAsked whether it has (suggestdone.go: once per ask).
-	// Guarded by planMu.
-	doneAsks  string
-	doneAsked bool
 	// idleSug is the idle suggestion call, once per idle (suggest.go).
 	idleSug idleSuggest
 
@@ -518,10 +494,8 @@ type Harness struct {
 	self       *subAgent     // this harness's own record IN its parent; nil for a root
 	turnRounds turnRounds    // this turn's tool-call rounds, for the turn limit
 	deadline   deadlineState // the wall-time deadline's warnings said (deadline.go)
-	nudge      planNudge     // this turn's plan nudge (plannudge.go)
 	idle       idleState     // changes since this turn's last check (idlecheck.go)
 	mid        midReply      // the reply a mid-turn message is owed (midreply.go)
-	learn      learnState    // resolved churn waiting for its lesson (learn.go)
 	settle     settleState   // the delayed end-of-turn report (settle.go)
 	until      untilState    // the stop conditions and their run (until.go)
 	pending    pendingState  // the question a restart asks again (replay.go)
@@ -894,7 +868,6 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// as given: it shares the parent's manager and switches nothing.
 	servers := cfg.Servers
 	var sessSw map[string]mcpserver.SessionServer
-	leanConfig(&cfg) // lean mode's fixed settings (lean.go); off, nothing
 	extDir := cfg.ConfigDir
 	if extDir == "" {
 		extDir = cfg.Workspace
@@ -1261,17 +1234,11 @@ func (h *Harness) Ask(ctx context.Context, task string) (agent.TurnResult, error
 // event's): the entry it becomes keeps it, so history names it the same.
 func (h *Harness) AskAs(ctx context.Context, id, task string) (agent.TurnResult, error) {
 	// A message dun or dund sent in the person's place ("[automatic] …")
-	// is an automatic turn: under the budget (autoturn.go). Held, it is a
-	// note for the next turn. A [loop] or [scheduled] firing is the
-	// person's earlier word: never held, but no ask and no settle.
+	// is an automatic turn. A [loop] or [scheduled] firing is the person's
+	// earlier word: no settle.
 	origin := textOrigin(task)
 	if origin == originUserSet {
 		task = leanLoopText(task) // a loop's bracket names dunctl loop (leanloop.go)
-	}
-	if origin == originAuto && !h.autoAllow() {
-		h.store.appendSilent(agent.Entry{ID: id, Kind: agent.KindNotification, Content: task, CreatedAt: time.Now().UnixNano()})
-		h.autoHold(1)
-		return agent.TurnResult{}, ErrTurnHeld
 	}
 	person := origin == originPerson
 	if person {
@@ -1290,9 +1257,6 @@ func (h *Harness) AskAs(ctx context.Context, id, task string) (agent.TurnResult,
 	st := h.settleBegin(person)
 	h.turnBegin(origin)
 	h.planAutoArchive(ctx)
-	// Before prepareTurn: the turn's plan mark (suggestdone.go) reads the
-	// intake with the message on it (asks.go).
-	h.intakeAdd(task)
 	h.prepareTurn(ctx)
 	h.ledgerBegin()
 	h.store.publish(agent.Entry{
@@ -1321,7 +1285,6 @@ func (h *Harness) turnThenTriggers(ctx context.Context) (agent.TurnResult, error
 	h.noteTurnError(ctx, err) // <session>.errors.jsonl, for dun errors (turnerrors.go)
 	// Held churn episodes become candidate lessons once the task verifies
 	// (learn.go): after the turn, so no request of the turn waits on it.
-	h.learnAfterTurn(ctx, err)
 	// The turn's edits into the code and docs indexes (codesearch.go), with
 	// or without an error: a failed turn can have written files too.
 	h.codeReindex()
@@ -1366,7 +1329,6 @@ func (h *Harness) Close() {
 	h.markClosed()
 	h.settleClose()
 	h.netWaitClose()
-	h.asksSessionEnd()  // the asks still open get their entry (asks.go)
 	h.leanEnd()         // lean: the plan's result file (leanimport.go)
 	h.spawnQueueClose() // nothing queued starts now (agentlimits.go)
 	h.closeAgents()
