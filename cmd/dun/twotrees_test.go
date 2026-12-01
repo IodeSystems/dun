@@ -31,14 +31,15 @@ func TestTwoWorktreesRunTheSuiteAtOnceAndBothPass(t *testing.T) {
 		t.Skip("two concurrent suite runs do not belong in CI")
 	}
 
-	branch := "dun-twotrees-" + time.Now().UTC().Format("20060102T150405")
+	// Detached: no branch is created in the real repo, so a killed run
+	// leaks at most a prunable worktree registration, never a branch.
 	wt2 := filepath.Join(t.TempDir(), "wt2")
-	if out, err := exec.Command("git", "worktree", "add", "-b", branch, wt2, "HEAD").CombinedOutput(); err != nil {
+	if out, err := exec.Command("git", "worktree", "add", "--detach", wt2, "HEAD").CombinedOutput(); err != nil {
 		t.Fatalf("git worktree add: %v\n%s", err, out)
 	}
 	t.Cleanup(func() {
 		exec.Command("git", "worktree", "remove", "--force", wt2).Run()
-		exec.Command("git", "branch", "-D", branch).Run()
+		exec.Command("git", "worktree", "prune").Run()
 	})
 
 	// The bounded subset. internal/dund is ~6s wall, touches worktree and
