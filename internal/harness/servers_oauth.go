@@ -93,27 +93,71 @@ func (h *Harness) fillAuth(out []ServerState, specs []mcpserver.Server) {
 	wg.Wait()
 }
 
+// authWait is how long Servers waits on a refresh of an OAuth server's auth
+// state (a dund round trip, up to 2s when dund is slow). Past it the list
+// shows the last state seen, or authPending; the refresh goes on and the
+// next call has its answer. A var for tests.
+var authWait = 300 * time.Millisecond
+
+// authPending is the column before any answer: a refresh is in flight.
+const authPending = "oauth: checking…"
+
+// cachedAuth is s's auth state: a fresh one from the cache, else a refresh
+// (one per server at a time, shared by every caller) waited on for authWait,
+// else the stale state.
 func (h *Harness) cachedAuth(s mcpserver.Server) string {
 	h.authMu.Lock()
 	e, ok := h.authCache[s.ID]
-	h.authMu.Unlock()
 	if ok && time.Since(e.at) < authTTL {
+		h.authMu.Unlock()
 		return e.state
 	}
-	st := h.authState(s)
-	h.authMu.Lock()
-	if h.authCache == nil {
-		h.authCache = map[string]authEntry{}
+	done, running := h.authFlight[s.ID]
+	if !running {
+		done = make(chan struct{})
+		if h.authFlight == nil {
+			h.authFlight = map[string]chan struct{}{}
+		}
+		h.authFlight[s.ID] = done
+		gen := h.authGen
+		go func() {
+			st := h.authState(s)
+			h.authMu.Lock()
+			if gen == h.authGen { // a login or logout since: this answer is from before it
+				if h.authCache == nil {
+					h.authCache = map[string]authEntry{}
+				}
+				h.authCache[s.ID] = authEntry{st, time.Now()}
+			}
+			delete(h.authFlight, s.ID)
+			h.authMu.Unlock()
+			close(done)
+		}()
 	}
-	h.authCache[s.ID] = authEntry{st, time.Now()}
 	h.authMu.Unlock()
-	return st
+	t := time.NewTimer(authWait)
+	defer t.Stop()
+	select {
+	case <-done:
+		h.authMu.Lock()
+		defer h.authMu.Unlock()
+		if e, ok := h.authCache[s.ID]; ok {
+			return e.state
+		}
+	case <-t.C:
+	}
+	if ok {
+		return e.state
+	}
+	return authPending
 }
 
 // forgetAuth drops the kept auth states: a login or logout changed one.
 func (h *Harness) forgetAuth() {
 	h.authMu.Lock()
 	h.authCache = nil
+	h.authGen++
+	h.authFlight = nil
 	h.authMu.Unlock()
 }
 

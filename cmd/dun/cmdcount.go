@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/iodesystems/dun/internal/cmdstats"
+	"github.com/iodesystems/dun/internal/enginecmd"
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/proto"
 )
@@ -12,7 +13,10 @@ import (
 // name, when the engine lists it, never its arguments. A command the TUI ran
 // itself is counted there, so a line is counted once.
 func recordSlash(h *harness.Harness, line string) {
-	recordSlashIn(line, commandsEvent(h).Items)
+	// Names only: no server state, so no Servers() (an OAuth status round
+	// trip) on the engine reader before every slash.
+	exts, _ := engineExtensions(h.Extensions())
+	recordSlashIn(line, enginecmd.CommandList(nil, "", exts...).Items)
 }
 
 func recordSlashIn(line string, known []proto.CommandSpec) {
