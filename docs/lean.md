@@ -177,6 +177,14 @@ file again from it. A text is parsed, validated against the stored graph and
 merged into it by id, keeping ClosedAt, ClosedBy and Meta from the stored
 step (a step the text closes gets a ClosedAt).
 
+Who uses what (Carl, 2026-12-01; docs/decisions.md "plan go"): the model
+adds, changes, starts (`[ ]` to `[>]`) and blocks (`[!]`) steps by editing
+the file; close, drop and reopen are `dunctl plan` verbs only (Refused
+edits); sub-agents start only with `dunctl plan go` or `dunctl agent run
+--step N`. `owner:` is dun's (a file edit may not write `owner: child N`),
+and `effort:` picks a child's tier when a child starts: writing either
+starts nothing. `dunctl plan add|start|block|needs` still work.
+
 ```
 ## <id> [<box>] <title>
 effort: low|medium|high · owner: child 2 · needs: 1,2
@@ -295,6 +303,7 @@ dunctl plan add "<title>" --effort low|medium|high --needs 1,2 --done-when '`<co
 dunctl plan start N | close N --account "…" | block N --reason "…" | drop N --reason "…" | show [N]
 dunctl plan needs N --set 1,3|none      (replace step N's needs)
 dunctl plan import [<file>] [--replace] | result [--path <file>] | reopen N --reason "…"
+dunctl plan go [--dry]                  (every step that can go, to a sub-agent; --dry: the list only)
 dunctl agent run --step N [--tier fast|work|think] [--model <id>] [--effort low|medium|high] | tell N "<msg>" | stop N | ls
 dunctl bash ls | kill N [--signal TERM] | monitor N [--every 60s] [--every-bytes N] [--mute on|off]
 dunctl skill ls | show <name>   (the skills the session can use: ~/.claude/skills, ~/.dun/skills, MCP, project; /skill off hides one)
@@ -649,6 +658,34 @@ close it. The parent checks and closes the step; dun never closes a step
 from a report. `dunctl ask` from the child is `step N: child K asks: …` at the
 parent, and the child ends its turn; `dunctl agent tell N` is the answer.
 
+### Plan go
+
+(Carl, 2026-12-01; `internal/harness/leango.go`.) Outside conduct nothing
+starts a sub-agent but `dunctl agent run --step N` and `dunctl plan go`.
+`go` takes the eligible steps, in plan order: a step with an effort (the
+delegate signal), no child working or queued on it, and either todo with
+its needs done, or the `[>]` step auto-advance gave the parent (`owner:
+parent`) that the parent has not worked yet (dun chose it, not the model,
+and at most one root round has passed since: the one that reads the notice,
+which may be the one that calls go). A step the model started, or one dun
+gave it longer ago, stays the parent's. In a shared tree, as under conduct,
+a step whose `files:` overlap a busy step's or an earlier pick's waits (a
+step with no `files:` runs alone). It starts at most the free agents.max
+slots (it never queues) through the agent run path, then the plan settles
+once (the parent's step handed off: the next ready step is its). Each line:
+`step 4 · <title> · tier work · model <m> · effort medium` (the tier table
+above, with no call choices), then the agent run answer; the steps left are
+listed with why (`agents.max 2 reached`, `files overlap step 4`). `--dry`
+prints the same list and starts nothing. Under conduct, go says conduct is
+on and does nothing.
+
+After every plan change outside conduct (a write, a bash edit, a verb), when
+a todo step can go that the last such notice did not name, the next tool
+result says ``[plan] steps 3, 5 can go to sub-agents; none runs them until
+`dunctl plan go` (--dry: the list).`` A set that only shrank, or the same
+set, says nothing; the parent's own step is named by the advance notice
+instead. Off with `DUN_PLAN_HANDOFF=0`.
+
 ### One level, and limits
 
 (Carl, 2026-11-28; `internal/harness/agentlimits.go`, docs/decisions.md
@@ -920,7 +957,9 @@ only the bash start-dir rule, the clipped-output line naming read, the
 non-interactive line, `SystemNote` (`dun -p`'s answer delimiter) and the
 rules block. 1223 bytes for a non-interactive root at `/app` with no rules
 (the default prompt of the same config: 2024; tool definitions about 3830
-bytes against 13055, with no tool servers on either side). It and write's
+bytes against 13055, with no tool servers on either side); the plan rule
+(2026-12-01: edit the file, close/drop/reopen by verb, `dunctl plan go`,
+owner is dun's) added 132. It and write's
 description say that output is capped per reply, so a large file is a
 skeleton then `{old, new}` fills (Carl, 2026-11-27: a pilot write was cut
 at the cap after 312 s).

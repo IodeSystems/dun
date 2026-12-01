@@ -2859,3 +2859,21 @@ history.
 - **Cheap**: the `learn` side call defaults to the fast tier (was work,
   for the removed learning phase); at most 3 calls a session.
 
+## plan go: the one way a plan starts sub-agents (Carl 2026-12-01)
+
+- **What**: `dunctl plan go [--dry]` gives every eligible step (an effort,
+  ready, no child; or the step dun just gave the parent and it has not
+  worked) to a sub-agent through the agent run path, up to agents.max, and
+  lists the rest with why. A notice after a plan change names new eligible
+  todo steps, once. Design: docs/lean.md "Plan go".
+- **Why**: lean agents wrote `owner:` and `effort:` on steps and waited for
+  a sub-agent that nothing started (auto-dispatch is conduct only), and the
+  prompt named both the file and `dunctl plan add` as the way to plan. The
+  prompt now says one rule: edit the file to add, change, start or block;
+  close, drop, reopen by verb; go or agent run to start sub-agents.
+- **Owner is dun's**: it records which child works a step, so dun can
+  tell, stop and join that child; a model-written owner would claim a child
+  that does not exist. A file edit may not write `owner: child N`.
+- **Effort is the delegate signal**: a step with none has no tier, so go
+  leaves it to the parent. go never queues: it starts what has a slot now
+  and says what is left, as the conductor does.

@@ -217,6 +217,11 @@ var Verbs = []Verb{
 		Example:     `dunctl plan reopen 2 --reason "go test ./parser fails: TestEmpty"`},
 	{Group: "plan", Name: "show", Method: "plan.show", Help: "Print the plan (one line per step, then what is ready), or step N's whole section.",
 		Params: Schema{{Name: "id", Type: "string", Desc: "the step (default: the whole plan)", Pos: true, Show: "N"}}},
+	{Group: "plan", Name: "go", Method: "plan.go", Help: "Start a sub-agent on every step that can go now: ready (todo, needs done) or the [>] step dun just gave you, with an effort, and no sub-agent on it. " +
+		"Prints each step with the tier, model and effort its sub-agent gets, as agent run --step N would start it; at most agents.max at once, the rest listed as left. " +
+		"Nothing else starts sub-agents: writing effort: or owner: in the plan starts nothing (owner: is dun's).",
+		Params:  Schema{{Name: "dry", Type: "boolean", Desc: "print the list only; start nothing", Show: ""}},
+		Example: "dunctl plan go --dry"},
 	{Group: "agent", Name: "run", Method: "agent.run", Help: "Start a sub-agent on step N: its brief is the step's section (title, done when, body). It works with bash, read and write, at the step's effort. Its report arrives as a notice; you check it and close the step.",
 		Params: Schema{{Name: "step", Type: "string", Desc: "the step it works", Required: true, Show: "N"},
 			{Name: "tier", Type: "string", Desc: "the model tier (default: the step's effort picks it: low fast, medium work, high think)", Show: "fast|work|think"},
@@ -363,9 +368,17 @@ func (v Verb) HelpText() string {
 	return b.String()
 }
 
+// PlanFileNote heads `dunctl plan --help`: the file is the edit surface,
+// the verbs are for what the file may not do (docs/lean.md "Plan file").
+const PlanFileNote = "The plan is the file $DUN_PLAN: edit it to add, change, start [>] or block [!] steps. " +
+	"close, drop and reopen are verbs only; go (or agent run --step N) starts sub-agents."
+
 // GroupHelp is a group's --help: each verb's usage and help.
 func GroupHelp(group string) string {
 	var b strings.Builder
+	if group == "plan" {
+		b.WriteString(PlanFileNote + "\n")
+	}
 	for _, v := range Verbs {
 		if v.Group == group {
 			b.WriteString(v.Usage() + "\n  " + v.Help + "\n")
