@@ -43,7 +43,7 @@ import (
 //	                           2,523 bytes apiece, all of them nothing.
 //
 // No tool is exempt (USER 2026-10-31: a model in a poll loop wastes a round per
-// poll). A wait costs no round: jobs blocks until the answer changes (jobs.go).
+// poll).
 //
 // Consecutiveness is what makes it precise. The same session called `ship` with
 // identical arguments 8 times and `git log …` 3 times, all legitimate, and all

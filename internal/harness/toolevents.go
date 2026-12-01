@@ -39,8 +39,8 @@ type ToolEnd struct {
 	Result  string
 	IsError bool
 	Elapsed time.Duration
-	// Agent is the sub-agent an agent call started or acted on (withAgent
-	// notes it); 0 for any other call and for one that reached no agent.
+	// Agent is the sub-agent an agent call acted on (the legacy agent tool's,
+	// by its id argument); 0 for any other call.
 	Agent int
 	// Edits are the files the call changed (withEdits, fileedits.go).
 	Edits []FileEdit

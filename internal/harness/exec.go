@@ -1070,7 +1070,7 @@ func withExec(inner agent.ToolDispatcher, backend ExecBackend, onCall func(strin
 			// No job machinery (a bare dispatcher in a test): run it straight.
 			res := backend.Run(ctx, args.Command, nil)
 			if res.Failed() {
-				markExecFailed(ctx) // a stall's failure (plannudge.go)
+				markExecFailed(ctx) // a failure (execoutcome.go)
 			}
 			markExecVerdict(ctx, execVerdict(res, true, 0))
 			markExecLedger(ctx, res, true, 0)
@@ -1134,7 +1134,7 @@ func withExec(inner agent.ToolDispatcher, backend ExecBackend, onCall func(strin
 		held, running, limit := j.holdForJobSlot(ctx)
 		res, done := j.settle()
 		if res.Failed() || !done {
-			markExecFailed(ctx) // failed, or ran past its timeout (plannudge.go)
+			markExecFailed(ctx) // failed, or ran past its timeout (execoutcome.go)
 		}
 		markExecVerdict(ctx, execVerdict(res, done, j.id))
 		markExecLedger(ctx, res, done, j.id)

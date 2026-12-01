@@ -16,8 +16,8 @@ import (
 
 // Lean's listing and job verbs (docs/lean.md "Jobs", "Sub-agents"):
 // `dunctl agent ls` (parent), `dunctl bash ls|kill|monitor` (any token, the
-// caller's own jobs). The monitor settings are the jobs tool's (jobs.go):
-// every_secs, every_bytes, mute; nothing new.
+// caller's own jobs). The monitor settings (jobmonitor.go): every_secs,
+// every_bytes, mute.
 
 type lsParams struct {
 	ID         string `json:"id"`

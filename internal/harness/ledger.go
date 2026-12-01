@@ -22,9 +22,8 @@ import (
 )
 
 // ledger.go — the turn ledger (USER 2026-11-17): what each turn did, from
-// its own tool events, with no model call. The facts of a turn go to the
-// asks open during it (asks.go); a turn that served no ask and made a tool
-// call is its own /journal entry (kind "turn").
+// its own tool events, with no model call. A turn that made a tool call is
+// its own /journal entry (kind "turn").
 //
 // Recorded per tool call, at the outermost dispatcher (withLedger), for the
 // root and its sub-agents alike (a child's calls carry its number):

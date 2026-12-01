@@ -41,7 +41,7 @@ type sessionStore struct {
 	entries   []agent.Entry
 	unclaimed int
 	// toolCalls counts the tool calls appended since open; never goes back
-	// (a fold does not lower it). Whether a turn made any (suggestdone.go).
+	// (a fold does not lower it). Whether a turn made any (autoturn.go, until.go).
 	toolCalls uint64
 	path      string // "" = memory only
 	onNotify  func(string)

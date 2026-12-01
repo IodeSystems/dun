@@ -41,9 +41,9 @@ func PlanFile(sessionFile string) string {
 // planFileData is the sidecar's content: the graph, the host's two flags, and
 // the ids of archived nodes (/plan clear): finished trees the graph keeps, so
 // edges stay valid, and every view of the plan leaves out (hideArchived).
-// By is who wrote a node when it was not the agent: id → planBySuggest for a
-// done node the idle suggestion call recorded (suggestdone.go). taskgraph's
-// node has no such field, so the host keeps it beside the graph, as Archived.
+// By is who wrote a node when it was not the agent: an older session's done
+// nodes the idle suggestion call recorded ("suggest"). taskgraph's node has
+// no such field, so the host keeps it beside the graph, as Archived.
 type planFileData struct {
 	Graph    taskgraph.Graph   `json:"graph"`
 	Mode     bool              `json:"mode,omitempty"`
@@ -182,9 +182,7 @@ type planMemStore struct {
 	// function still sees the whole graph. Nil: nothing is archived.
 	hide func(g *taskgraph.Graph)
 	// rev counts the kept changes that changed the graph (an archive changes
-	// only the host's list, not the graph). A turn notes it as it begins, so
-	// the idle suggestion call can tell whether the turn changed the plan
-	// (suggestdone.go).
+	// only the host's list, not the graph): the idle check's revision.
 	rev int
 }
 
@@ -285,26 +283,7 @@ func (h *Harness) planBlockedByAgent(n int) map[int]string {
 	return out
 }
 
-// planDesc is the root's plan_add description, in place of taskgraph's own:
-// purpose first, then the mechanics (USER 2026-11-07: in 72 Terminal-Bench
-// trials, 20 ran 60 or more rounds and none used the plan). The purpose is
-// checkable: the plan is a sidecar (planNow), not entries, so recap and a
-// fold never cut it; a fold is given it (foldTask) and each turn starts with
-// its open nodes (planTurnLine).
-const planDesc = "Add a node to the plan. The plan is what survives: recap and context folds do not cut it, and each turn " +
-	"starts with its open nodes. Make nodes for work with several steps; a one-step task needs none. Keep it current: " +
-	"add a node when work appears, plan_update it to doing when you begin, plan_close it when it is done. " +
-	"needs: ids it waits on; the node is ready when they are done. A dropped node keeps its dependents waiting: " +
-	"plan_add a node with replaces, then plan_update their needs."
-
-// planNote is the interactive part: the person. Left out under
-// --non-interactive, where no one reads or edits the plan. Plan mode is not
-// here: it can change mid-session, and the tool definition must not (the
-// prompt cache). The gate's refusal (withPlanGate) says what to do.
-const planNote = "The user can read and edit the plan. " +
-	"When the user asks about Y while you do X, stop and decide. If Y changes X, plan_update X or replace it. If Y is separate, plan_add Y, then finish or park X. Never drop X or ignore Y without saying so. If unclear, ask."
-
-// planTellKeyed is planTell with the event note keyed: a later edit of the same
+// planTellKeyed tells the owners of the changed nodes, the event note keyed: a later edit of the same
 // node and field replaces the queued one instead of piling on it.
 func (h *Harness) planTellKeyed(cs []taskgraph.Change, who, note, key string) {
 	main, kids := false, map[int][]string{}
@@ -417,7 +396,7 @@ type PlanRow struct {
 	Repeat bool
 	// Ready: it can start now (the graph's own answer).
 	Ready bool
-	// By: who wrote it when not the agent: planBySuggest, or "".
+	// By: who wrote it when not the agent ("suggest", an older session's), or "".
 	By string
 }
 

@@ -1415,7 +1415,7 @@ func filesConfig(ws string, noDir bool) *mcpserver.FilesConfig {
 }
 
 // intFlagOff is an int flag for a Config field where 0 means "unset" and a
-// negative value is off: a flag given as 0 is off (dun/plannudge.go).
+// negative value is off: a flag given as 0 is off.
 func intFlagOff(name string, v int) int {
 	set := false
 	flag.Visit(func(f *flag.Flag) { set = set || f.Name == name })

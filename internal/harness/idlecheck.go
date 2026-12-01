@@ -34,10 +34,6 @@ import (
 // turn's, not the attempt's (turnBegin), so a retried turn gets no new
 // checks. A text-only reply right after a person's mid-turn message ends
 // the turn with no check (midreply.go).
-//
-// Asks (asktool.go, USER 2026-11-18): in a turn the person started, the
-// intake while it has messages and each ask the turn touched and did not
-// mark; asks are not among the open nodes listed.
 
 // idleChecklist is the --non-interactive check.
 // The wording keeps the turn open when a requirement fails: TB2.1

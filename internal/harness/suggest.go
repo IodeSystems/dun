@@ -47,9 +47,6 @@ import (
 // the prompt. json_object together with tools is a 400 there ("failed to
 // parse grammar"), so JSON mode is asked for only when no tools are sent.
 
-// The same call also records what the last turn finished as done plan nodes
-// (USER 2026-11-17, "idle plans"): suggestdone.go.
-
 // Once per idle, in the engine (USER 2026-11-18): every attached client asks
 // when its person sits still, so two clients asked twice. IdleSuggestions
 // makes the call once per idle (between two turns) and gives a later ask

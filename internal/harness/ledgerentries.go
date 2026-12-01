@@ -48,7 +48,7 @@ type AskLedger struct {
 	// Ended: the session ended with the ask open (the entry's only).
 	Ended bool `json:"ended,omitempty"`
 	// Source is the intake the ask was made from, word for word: Title and
-	// Text are the model's (asktool.go).
+	// Text were the model's (the asks tool's).
 	Source []askMsg `json:"source,omitempty"`
 	// Continued is what the person wrote later that the model merged into it.
 	Continued []askMsg `json:"continued,omitempty"`

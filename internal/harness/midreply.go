@@ -22,8 +22,7 @@ import (
 //   - Missed reply: if the round after the delivery writes no text and only
 //     calls tools, one aside (midTurnNudge) rides that round's results.
 //     Once per delivered message.
-//   - Nothing pushes back: the forced plan call waits while a reply is due
-//     (planForceOpts), and a text-only reply right after the delivery ends
+//   - Nothing pushes back: a text-only reply right after the delivery ends
 //     the turn with no turn-end check (onIdle).
 //
 // All of it costs nothing when nobody typed: the state is set only by a
