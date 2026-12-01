@@ -204,3 +204,53 @@ func TestOverflow_OutputCapIsNotBlamedOnContext(t *testing.T) {
 		t.Errorf("window unknown, at the cap:\n%s", dec.Note)
 	}
 }
+
+// agentkit's MaxTokens decides when it reported one: at the cap is the cap,
+// below it is the window, whatever the estimate says.
+func TestOverflow_UsesReportedMaxTokens(t *testing.T) {
+	h, _ := overflowHarness(t, 188160)
+	seedHistory(t, h, 8)
+	// Window has plenty of room by the estimate, but the cap was 4096 and hit.
+	dec := h.onOverflow(context.Background(), agent.Overflow{
+		PromptTokens: 20000, Generated: 4096, MaxTokens: 4096, FinishReason: "length", Attempt: 1,
+	})
+	if !strings.Contains(dec.Note, "output token cap") {
+		t.Errorf("Generated at MaxTokens not read as the cap:\n%s", dec.Note)
+	}
+	// Generated 32768 would pass the old estimate; below a 100k cap it is the window.
+	h2, _ := overflowHarness(t, 188160)
+	seedHistory(t, h2, 8)
+	dec = h2.onOverflow(context.Background(), agent.Overflow{
+		PromptTokens: 20000, Generated: 32768, MaxTokens: 100000, FinishReason: "length", Attempt: 1,
+	})
+	if strings.Contains(dec.Note, "output token cap") {
+		t.Errorf("Generated below MaxTokens read as the cap:\n%s", dec.Note)
+	}
+	if !strings.Contains(dec.Note, "ran out of context") {
+		t.Errorf("context branch missing:\n%s", dec.Note)
+	}
+}
+
+func TestCutAtOutputCap_FinishReasonAndFallback(t *testing.T) {
+	n := OverflowNote{Generated: 1000, Window: 188160, Free: 100000}
+	cases := []struct {
+		name string
+		o    agent.Overflow
+		n    OverflowNote
+		want bool
+	}{
+		{"native max_tokens", agent.Overflow{NativeFinishReason: "max_tokens"}, n, true},
+		{"finish max_output_tokens", agent.Overflow{FinishReason: "max_output_tokens"}, n, true},
+		{"context window exceeded", agent.Overflow{FinishReason: "model_context_window_exceeded", MaxTokens: 10}, n, false},
+		{"plain length, under cap", agent.Overflow{FinishReason: "length", MaxTokens: 5000}, n, false},
+		{"at cap", agent.Overflow{MaxTokens: 1000}, n, true},
+		{"fallback: room left", agent.Overflow{}, n, true},
+		{"fallback: window crowded", agent.Overflow{}, OverflowNote{Generated: 1000, Window: 188160, Free: 1500}, false},
+		{"fallback: nothing generated", agent.Overflow{}, OverflowNote{}, false},
+	}
+	for _, c := range cases {
+		if got := cutAtOutputCap(c.o, c.n); got != c.want {
+			t.Errorf("%s: got %v want %v", c.name, got, c.want)
+		}
+	}
+}

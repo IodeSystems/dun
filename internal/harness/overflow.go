@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 
 	"github.com/iodesystems/agentkit/agent"
 )
@@ -142,7 +143,7 @@ func (h *Harness) onOverflow(ctx context.Context, o agent.Overflow) agent.Overfl
 	}
 	h.noteMu.Unlock()
 
-	note.OutputCap = cutAtOutputCap(note)
+	note.OutputCap = cutAtOutputCap(o, note)
 	note.Hint = overflowHint(note)
 	log.Printf("dun: overflow: %s (%s)", note, o)
 	h.reportOverflow(note)
@@ -157,10 +158,28 @@ func (h *Harness) onOverflow(ctx context.Context, o agent.Overflow) agent.Overfl
 }
 
 // cutAtOutputCap reports a cut that landed on the response's own token cap
-// (max_tokens), not on the end of the window. With a window: the window still
-// had room beyond the output margin when the cut came. Without one: the
-// response is as long as the cap, which it cannot exceed when the cap was sent.
-func cutAtOutputCap(n OverflowNote) bool {
+// (max_tokens), not on the end of the window. In order of trust:
+//
+//  1. The provider's stop reason, when it names the ceiling: max_tokens /
+//     max_output_tokens is the cap; model_context_window_exceeded or
+//     context_length_exceeded is the window. Plain "length" names neither.
+//  2. The cap that was on the wire (o.MaxTokens, from agentkit): Generated at
+//     or past it is the cap, below it is the window.
+//  3. Neither reported: the old estimate. With a window: the window still had
+//     room beyond the output margin. Without one: the response is as long as
+//     the cap dun would have sent.
+func cutAtOutputCap(o agent.Overflow, n OverflowNote) bool {
+	for _, r := range []string{o.NativeFinishReason, o.FinishReason} {
+		switch strings.ToLower(r) {
+		case "max_tokens", "max_output_tokens":
+			return true
+		case "model_context_window_exceeded", "context_length_exceeded":
+			return false
+		}
+	}
+	if o.MaxTokens > 0 {
+		return n.Generated >= o.MaxTokens
+	}
 	if n.Generated <= 0 {
 		return false
 	}
