@@ -2745,3 +2745,20 @@ model switch or a crash dropped it with no trace.
 - **Not a host boundary**: a model's command runs as the person's uid;
   only Docker isolates. A session's commands never fall through to dund's
   socket.
+
+## Legacy profile removed (Carl 2026-11-30)
+
+- **What**: the legacy profile is gone from selection. `--profile legacy`,
+  `--lean=false`, `DUN_PROFILE=legacy`, `DUN_LEAN=0` (`false`, `off`, `no`),
+  `dun nudges --legacy` and dund's `--profile legacy` are refused: "the
+  legacy profile was removed (2026-11-30); dun has one mode: drop the flag"
+  (`harness.ErrLegacyRemoved`). `--profile default|lean`, `--lean`,
+  `DUN_LEAN=1` stay as no-ops. A session whose meta says legacy always
+  resumes in lean (`DUN_RESUME_DEFAULT` is gone); `SessionMeta.Lean` and
+  `FromLegacy` stay read-only. The legacy code paths are still in the tree
+  and unreachable; a later node deletes them.
+- **Why**: Carl: "I think we can drop out legacy now." On the notice
+  period (D3): "drop": the spellings are an error now, no deprecation
+  window. The measurement is in "Default profile" above.
+- **Harbor**: the adapter no longer defaults `DUN_PROFILE=legacy`. A
+  baseline arm is a pinned old binary (`DUN_HARBOR_BIN`).
