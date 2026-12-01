@@ -23,6 +23,9 @@ import (
 //     (finish_reason "length") or a reply with nothing in it is a FAILED
 //     call, an error chunk, not a short answer. Before, every reader took a
 //     cut reply as complete: a fold committed a truncated summary.
+//     Except fold and rescue (keepsCut): a cut summary is better than none,
+//     so the cut passes through and the caller retries or keeps it and says
+//     so (foldRunner.call, rescue).
 //
 // Each failure is logged once per kind and reason; a failed fold or rescue
 // is also a notice (OnNotify), since the person loses history to it.
@@ -69,7 +72,10 @@ func (g sideGuard) ChatStream(ctx context.Context, msgs []llm.Message, tools []l
 			}
 			if c.Done {
 				switch {
-				case c.StopReason == llm.StopReasonLength || c.FinishReason == "length":
+				case isCut(c) && keepsCut(g.kind):
+					// passes through; the caller decides (an empty cut
+					// reply included)
+				case isCut(c):
 					fail(c, "the reply was cut at the length limit (finish_reason length)")
 					return
 				case !got:
@@ -86,6 +92,16 @@ func (g sideGuard) ChatStream(ctx context.Context, msgs []llm.Message, tools []l
 	}()
 	return out, nil
 }
+
+// isCut says whether c is a finish at the provider's length ceiling.
+func isCut(c llm.StreamChunk) bool {
+	return c.StopReason == llm.StopReasonLength || c.FinishReason == "length"
+}
+
+// keepsCut is the side calls that take a reply cut at the length ceiling as
+// it is: the summarizers (USER 2026-12-01). A fold or rescue that fails
+// loses the turn; a cut summary loses its tail.
+func keepsCut(kind string) bool { return kind == "fold" || kind == "rescue" }
 
 // sideInputLimit is the most a side call may send, in tokens: 90% of the
 // window less the reply's cap (an eighth of the window when it sets none).

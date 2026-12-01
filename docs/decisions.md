@@ -2946,3 +2946,25 @@ history.
   `--help`; `/model` notes a saved facets.child. Main is unchanged.
 - **Leftovers removed**: `harness/testdata/agent_tool_notier.golden.json`
   and `agentEffortEnum`, unused since the agent tool went (09768cad).
+
+## Summarizers run at 1.0, and a cut summary is kept (USER 2026-12-01)
+
+A turn failed on DeepSeek at medium effort: "summarize: the reply was cut
+at the length limit". The fold's cap is `SummaryCap(budget)` (about 12.5k
+for a big fold) and thinking shares max_tokens on OpenAI-style APIs; the
+failure was dun's own (`sideguard.go` fails any side call on a length stop).
+
+- **fold and rescue default to the low tier** (`DefaultSideCalls`), at the
+  role intent `lowest` (scale 1.0, the tier's .0). With no low model, or
+  low off, they stay on the session's model at its lowest. A `side_calls`
+  entry still moves them; one to `session` or `low` is not warned about.
+  The window check (`tierRetry`) still sends a fold to the session's model
+  when the low model's window cannot hold the input.
+- **A cut fold is asked once more** (`foldRunner.call`): thinking off
+  (the tier clamps it to its lowest) and twice MaxTokens, held to the
+  session model's output limit when known (never under the first cap).
+- **A summary cut twice is kept**, with the notice "compaction summary was
+  cut at N tokens; kept as is". `sideGuard` passes a length stop through
+  for fold and rescue (`keepsCut`); every other side call still fails on
+  it. A cut reply with nothing in it still fails. Rescue does not retry:
+  it keeps the cut summary and says so.

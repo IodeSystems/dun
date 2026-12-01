@@ -99,10 +99,14 @@ func TestSideCallTiers(t *testing.T) {
 		t.Fatalf("defaults: %v %v", got, warn)
 	}
 	// The ones on the session's prompt cache stay on the session's model.
-	for _, k := range WindowSideCalls {
+	for _, k := range []string{"suggest", "remember"} {
 		if got[k] != TierSession {
 			t.Errorf("%s defaults to %q, want session", k, got[k])
 		}
+	}
+	// The summarizers run on low, at its lowest thinking (USER 2026-12-01).
+	if got["fold"] != TierLow || got["rescue"] != TierLow {
+		t.Errorf("fold and rescue default to %q and %q, want low", got["fold"], got["rescue"])
 	}
 	if got["plan_summary"] != TierLow || got["journal"] != TierLow {
 		t.Errorf("summaries: %v", got)

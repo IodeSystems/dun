@@ -267,6 +267,7 @@ func (h *Harness) summarizeRescue(ctx context.Context, older []agent.Entry, budg
 	}
 	var out strings.Builder
 	var usage *llm.Usage
+	cut := false
 	for chunk := range ch {
 		if chunk.Error != "" {
 			h.noteSideCall("rescue", start, nil)
@@ -277,6 +278,7 @@ func (h *Harness) summarizeRescue(ctx context.Context, older []agent.Entry, budg
 			usage = chunk.Usage
 		}
 		if chunk.Done {
+			cut = isCut(chunk)
 			go func() {
 				for range ch {
 				}
@@ -288,6 +290,9 @@ func (h *Harness) summarizeRescue(ctx context.Context, older []agent.Entry, budg
 	s := strings.TrimSpace(out.String())
 	if s == "" {
 		return "", fmt.Errorf("model returned empty summary")
+	}
+	if cut {
+		h.noteCutSummary("rescue", opts.MaxTokens) // sideGuard lets a cut summary through
 	}
 	return s, nil
 }

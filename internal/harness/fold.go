@@ -614,19 +614,89 @@ func sessionPrefix(s *agent.Session, system string) agent.SessionPrefix {
 // 2026-11-18): a shaper fold stage is up to two calls (the first and its
 // retry), and neither showed in /usage or any spend view before.
 func (r foldRunner) call(ctx context.Context, msgs []llm.Message, tools []llm.ToolDef, opts *llm.ChatOpts) (string, string, error) {
+	text, errMsg, cut, err := r.once(ctx, msgs, tools, opts)
+	if err != nil || errMsg != "" || !cut {
+		return text, errMsg, err
+	}
+	// Cut at the length ceiling (thinking shares max_tokens on OpenAI-style
+	// APIs, so a thinking model can spend the cap before it writes): once
+	// more with thinking off and a larger cap. The first reply stays if the
+	// retry fails, is empty, or is cut again.
+	retry := cutRetryOpts(opts, r.h.outputLimit())
+	log.Printf("dun: fold summary was cut at %d tokens; once more with thinking off and %d", optsMax(opts), optsMax(retry))
+	t2, e2, cut2, err2 := r.once(ctx, msgs, tools, retry)
+	if err2 == nil && e2 == "" && strings.TrimSpace(t2) != "" {
+		text, opts, cut = t2, retry, cut2
+	}
+	if cut {
+		if strings.TrimSpace(text) == "" {
+			return "", "the reply was cut at the length limit and had nothing in it", nil
+		}
+		r.h.noteCutSummary("fold", optsMax(opts))
+	}
+	return text, "", nil
+}
+
+// once is one request of call, measured as side-call kind "fold"; cut says
+// the reply ended at the length ceiling (sideGuard lets that through).
+func (r foldRunner) once(ctx context.Context, msgs []llm.Message, tools []llm.ToolDef, opts *llm.ChatOpts) (string, string, bool, error) {
 	start := time.Now()
-	text, errMsg, usage, err := collectText(ctx, r.h.sideRunner("fold", r.inner), msgs, tools, opts)
+	text, errMsg, usage, cut, err := collectReply(ctx, r.h.sideRunner("fold", r.inner), msgs, tools, opts)
 	r.h.noteSideCall("fold", start, usage)
-	return text, errMsg, err
+	return text, errMsg, cut, err
+}
+
+func optsMax(o *llm.ChatOpts) int {
+	if o == nil {
+		return 0
+	}
+	return o.MaxTokens
+}
+
+// cutRetryOpts are opts for the second try of a cut summary: thinking off
+// (a tier's runner clamps it to its model, so a model that cannot turn it
+// off gets its lowest) and twice the cap, held to limit when that is known.
+// A cap that is unset stays unset.
+func cutRetryOpts(opts *llm.ChatOpts, limit int) *llm.ChatOpts {
+	o := llm.ChatOpts{}
+	if opts != nil {
+		o = *opts
+	}
+	efforts.Apply(&o, EffortOff)
+	if o.MaxTokens > 0 {
+		first := o.MaxTokens
+		o.MaxTokens *= 2
+		if limit > 0 && o.MaxTokens > limit {
+			o.MaxTokens = max(limit, first)
+		}
+	}
+	return &o
+}
+
+// noteCutSummary logs and tells the person that a summary was kept cut: the
+// tail of it is missing.
+func (h *Harness) noteCutSummary(kind string, tokens int) {
+	msg := fmt.Sprintf("compaction summary was cut at %d tokens; kept as is", tokens)
+	log.Printf("dun: %s: %s", kind, msg)
+	if h.cfg.OnNotify != nil {
+		h.cfg.OnNotify(msg)
+	}
 }
 
 // collectText reads one reply whole. After the finish it reads on to the
 // close, as askOnce does: the usage can arrive after it, in a usage-only
 // chunk, and usage is the last one any chunk carried (nil if none did).
 func collectText(ctx context.Context, r agent.LLMRunner, msgs []llm.Message, tools []llm.ToolDef, opts *llm.ChatOpts) (text, errMsg string, usage *llm.Usage, err error) {
+	text, errMsg, usage, _, err = collectReply(ctx, r, msgs, tools, opts)
+	return
+}
+
+// collectReply is collectText and whether the reply was cut at the length
+// ceiling.
+func collectReply(ctx context.Context, r agent.LLMRunner, msgs []llm.Message, tools []llm.ToolDef, opts *llm.ChatOpts) (text, errMsg string, usage *llm.Usage, cut bool, err error) {
 	ch, err := r.ChatStream(ctx, msgs, tools, opts)
 	if err != nil {
-		return "", "", nil, err
+		return "", "", nil, false, err
 	}
 	var b strings.Builder
 	done := false
@@ -646,9 +716,11 @@ func collectText(ctx context.Context, r agent.LLMRunner, msgs []llm.Message, too
 			break
 		}
 		b.WriteString(c.Content)
-		done = c.Done
+		if c.Done {
+			done, cut = true, isCut(c)
+		}
 	}
-	return b.String(), errMsg, usage, nil
+	return b.String(), errMsg, usage, cut, nil
 }
 
 // replay is a finished reply as a stream.
