@@ -18,6 +18,7 @@ import (
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/taskgraph"
+	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/leanplan"
 )
 
@@ -1027,8 +1028,10 @@ func joinMerge(jc *joinCtx) {
 	}
 }
 
-// leanCheckTimeout bounds a join's check command.
-const leanCheckTimeout = 2 * time.Minute
+// leanCheckTimeout is the default bound of a done-when check (a join's, and
+// dunctl plan close's unless --check-timeout or DUN_CHECK_TIMEOUT says
+// otherwise). The ctl client waits this and a margin (internal/ctl).
+const leanCheckTimeout = ctl.DefaultCheckTimeout
 
 // joinConform checks the run against the step's contract: done when's
 // command exits 0; the files changed are within files: (when given); each
@@ -1039,7 +1042,7 @@ func joinConform(jc *joinCtx) {
 		jc.problems = append(jc.problems, "the step is gone from the plan")
 		return
 	}
-	if c := jc.r.runDoneCheck(n); c.Command != "" {
+	if c := jc.r.runDoneCheck(context.Background(), n, checkTimeoutDefault()); c.Command != "" {
 		jc.check.Command, jc.check.Exit, jc.check.Output = c.Command, c.Exit, c.Output
 		if c.Problem != "" {
 			jc.problems = append(jc.problems, c.Problem)
@@ -1075,18 +1078,23 @@ type doneCheck struct {
 	Exit    *int
 	Output  string
 	Problem string // "": it passed
+	// TimedOut: the deadline ended it (the step stays open).
+	TimedOut bool
 }
 
 // runDoneCheck runs the command in node n's done when (if it has one), for
-// a conductor join and for the main session's own close.
-func (h *Harness) runDoneCheck(n *taskgraph.Node) doneCheck {
+// a conductor join and for the main session's own close. ctx ends it (its
+// process group is killed); timeout bounds it.
+func (h *Harness) runDoneCheck(ctx context.Context, n *taskgraph.Node, timeout time.Duration) doneCheck {
 	cmd := leanplan.CheckCommand(n.DoneWhen)
 	if cmd == "" {
 		return doneCheck{}
 	}
 	c := doneCheck{Command: cmd}
-	ctx, cancel := context.WithTimeout(context.Background(), leanCheckTimeout)
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	res := h.checkBackend().Run(ctx, cmd, nil)
+	cause := ctx.Err()
 	cancel()
 	code := res.Code
 	c.Exit = &code
@@ -1095,7 +1103,13 @@ func (h *Harness) runDoneCheck(n *taskgraph.Node) doneCheck {
 		out = "… " + safeCutFront(out[len(out)-1200:])
 	}
 	c.Output = out
-	if res.Failed() {
+	switch {
+	case errors.Is(cause, context.DeadlineExceeded):
+		c.Problem = fmt.Sprintf("done when's check `%s` timed out after %s (limit %s) and was killed", cmd, time.Since(start).Round(time.Second), timeout)
+		c.TimedOut = true
+	case errors.Is(cause, context.Canceled):
+		c.Problem = fmt.Sprintf("done when's check `%s` was cancelled after %s and killed", cmd, time.Since(start).Round(time.Second))
+	case res.Failed():
 		why := fmt.Sprintf("exited %d", code)
 		if res.Err != "" {
 			why = res.Err
@@ -1112,16 +1126,22 @@ func (h *Harness) runDoneCheck(n *taskgraph.Node) doneCheck {
 // reopen's refusals it names why and the next move. A step with no command,
 // a child's, or one already done is let through; with conduct on the join
 // has run already.
-func (h *Harness) leanCloseCheck(id string) error {
+func (h *Harness) leanCloseCheck(ctx context.Context, id string, timeout time.Duration) (ran bool, err error) {
 	n := h.leanPlanNow().Get(id)
 	if n == nil || n.Status == taskgraph.Done || childOwned(n) || h.leanStepHasChild(id) || h.leanConductOn() {
-		return nil
+		return false, nil
 	}
-	c := h.runDoneCheck(n)
+	c, attached := h.leanFlightCheck(ctx, n, timeout)
 	if c.Command == "" {
-		return nil
+		return false, nil
+	}
+	if c.Problem != "" && ctx.Err() != nil {
+		return true, errors.New(c.Problem) // the client left: nobody reads it, nothing recorded
 	}
 	ok := c.Problem == ""
+	if attached && ok {
+		return true, nil // the check's starter records it
+	}
 	var problems []string
 	if !ok {
 		problems = []string{c.Problem}
@@ -1131,13 +1151,16 @@ func (h *Harness) leanCloseCheck(id string) error {
 	h.lean.mu.Unlock()
 	h.leanStepNote(PlanStepNote{Kind: stepJoined, Step: id, Command: c.Command, Exit: c.Exit, Output: c.Output, OK: &ok, Problems: problems})
 	if ok {
-		return nil
+		return true, nil
 	}
 	msg := fmt.Sprintf("step %s stays open: %s", id, c.Problem)
 	if c.Output != "" {
 		msg += "\n" + oneLineTail(c.Output, 400)
 	}
-	return errors.New(msg + fmt.Sprintf("\nFix it and close again, or dunctl plan block %s --reason \"…\" if the check cannot pass.", id))
+	if c.TimedOut {
+		return true, errors.New(msg + fmt.Sprintf("\nThe step stays open. Close again with `dunctl plan close %s --check-timeout 10m --account \"…\"`, or make done when's command faster or narrower (a single package, -run). Do not wrap close in `timeout`: dun bounds it.", id))
+	}
+	return true, errors.New(msg + fmt.Sprintf("\nFix it and close again, or dunctl plan block %s --reason \"…\" if the check cannot pass.", id))
 }
 
 // checkBackend runs a join's check: the session's backend, but never its

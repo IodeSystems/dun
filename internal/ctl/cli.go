@@ -109,7 +109,19 @@ type Verb struct {
 	// WaitParam names a duration param that, when given, is the call's own
 	// wait (the client waits that and a margin more).
 	WaitParam string
+	// WaitEnv names an env var holding the wait when WaitParam is not given
+	// (a duration or seconds); it too gets the margin.
+	WaitEnv string
+	// Progress: while waiting, print a line to stderr every ProgressEvery
+	// (the call has no streamed reply; this only shows the client is alive).
+	Progress bool
 }
+
+// ProgressEvery is how often a Progress verb says it still waits.
+const ProgressEvery = 30 * time.Second
+
+// DefaultCheckTimeout bounds a done-when check (plan close, a conductor join).
+const DefaultCheckTimeout = 5 * time.Minute
 
 // DefaultTimeout is a verb's wait when it names none.
 const DefaultTimeout = 2 * time.Minute
@@ -143,6 +155,11 @@ func (v Verb) WaitFor(params map[string]any, getenv func(string) string) time.Du
 			if d, err := ParseWait(s); err == nil {
 				return d + waitMargin
 			}
+		}
+	}
+	if v.WaitEnv != "" {
+		if d, err := ParseWait(getenv(v.WaitEnv)); err == nil {
+			return d + waitMargin
 		}
 	}
 	return v.Wait(getenv)
@@ -189,7 +206,9 @@ var Verbs = []Verb{
 		Params: Schema{stepArg("id", "the step")}},
 	{Group: "plan", Name: "close", Aliases: []string{"done"}, Method: "plan.close", Help: "Mark a step [x] done, with an account of how its done-when check was met.",
 		Params: Schema{stepArg("id", "the step"),
-			{Name: "account", Type: "string", Desc: "how the check was met", Required: true, Show: `"<what was done>"`}},
+			{Name: "account", Type: "string", Desc: "how the check was met", Required: true, Show: `"<what was done>"`},
+			{Name: "check_timeout", Type: "string", Desc: "how long the done-when check may run (default 5m, DUN_CHECK_TIMEOUT); dun bounds it: do not wrap close in timeout", Show: "10m"}},
+		Timeout: DefaultCheckTimeout + waitMargin, WaitParam: "check_timeout", WaitEnv: "DUN_CHECK_TIMEOUT", Progress: true,
 		FlagAliases: map[string]string{"why": "account", "summary": "account", "result": "account"},
 		Example:     `dunctl plan close 1 --account "go test ./parser passes"`},
 	{Group: "plan", Name: "block", Method: "plan.block", Help: "Mark a step [!] blocked, with why. start takes it back.",
@@ -625,6 +644,10 @@ func Run(args []string, getenv func(string) string, stdin io.Reader, stdinData b
 	raw, _ := json.Marshal(params)
 	ctx, cancel := context.WithTimeout(context.Background(), v.WaitFor(params, getenv))
 	defer cancel()
+	if v.Progress {
+		stop := progress(v, params, stderr)
+		defer stop()
+	}
 	rep, err := Call(ctx, env.Sock, Request{ID: 1, Method: v.Method, Token: env.Token, Session: env.Session, Params: raw})
 	if err != nil {
 		fmt.Fprintf(stderr, "%s: %v\n", v.full(), err)
@@ -643,4 +666,25 @@ func Run(args []string, getenv func(string) string, stdin io.Reader, stdinData b
 		fmt.Fprint(stdout, strings.TrimRight(t.Text, "\n")+"\n")
 	}
 	return 0
+}
+
+// progress prints a line to stderr every ProgressEvery until stop: a long
+// call (a close's check) is seen to be alive.
+func progress(v Verb, params map[string]any, stderr io.Writer) (stop func()) {
+	done := make(chan struct{})
+	id, _ := params["id"].(string)
+	go func() {
+		t := time.NewTicker(ProgressEvery)
+		defer t.Stop()
+		start := time.Now()
+		for {
+			select {
+			case <-done:
+				return
+			case <-t.C:
+				fmt.Fprintf(stderr, "%s %s: still checking (%ds); dun bounds the check, do not wrap this in timeout\n", v.full(), id, int(time.Since(start).Seconds()))
+			}
+		}
+	}()
+	return func() { close(done) }
 }

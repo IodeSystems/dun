@@ -318,6 +318,12 @@ dunctl recap [--summary "…"] [--from "<phrase>"] [--keep a,b] [--drop c] [< su
 
 `close N` on a todo step starts it, then closes it (its needs must be
 done, and it still takes `--account`); a step a child owns is refused.
+`close N` runs done when's command and bounds it: 5 minutes by default
+(`--check-timeout 10m` or `DUN_CHECK_TIMEOUT` for one close or all), then
+the check is killed, the step stays open, and the refusal names the command
+and the time. A check runs under the call: the client leaving kills it, and
+a second close of a step whose check is running waits on that one. Do not
+wrap close in `timeout`; it prints a line to stderr every 30s while it waits.
 `block N` works from todo as from doing.
 
 `dunctl` is dun's binary run by that name (argv[0]'s base name): then it
