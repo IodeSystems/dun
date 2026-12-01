@@ -273,6 +273,15 @@ var Verbs = []Verb{
 	{Group: "session", Name: "show", Default: true, Method: "session.show", Help: "This session: id, name, workspace, profile, model, state, task; a sub-agent's parent and step; background jobs. Also: dunctl session."},
 	{Group: "session", Name: "parent", Method: "session.parent", Help: "A sub-agent's parent: the session that started it, its task and state, and the plan step this sub-agent works."},
 	{Name: "sessions", Method: "sessions", Help: "The user's other live root sessions under dund (not sub-agents): name, id, idle or busy, last activity, workspace, task. Read only."},
+	{Name: "search", Method: "search", Help: "Search this project's code and docs, the saved notes and this session's folded history: ranked hits, each its file:lines, symbol, score and up to 3 snippet lines. read <path> takes the rest. " +
+		"With dund down, code, docs and history say so (use grep); notes still answer.",
+		Params: Schema{
+			{Name: "query", Type: "string", Desc: "what to look for, in words or an identifier", Required: true, Pos: true, Show: `"<query>"`},
+			{Name: "in", Type: "string", Desc: "where to look, a comma list (default: all)", Show: "code,docs,sessions,memory"},
+			{Name: "limit", Type: "string", Desc: "hits per source (default 6, at most 20)", Show: "N"},
+			{Name: "path", Type: "string", Desc: "only files matching this glob under the workspace: src/**/*.go, or a bare *_test.go for any directory", Show: "<glob>"},
+		},
+		Example: `dunctl search "retry backoff" --in code --path 'internal/**/*.go'`},
 	{Name: "ask", Method: "ask", Help: "Ask the user a question and wait for the answer, which is printed: the option picked (with --multi one line per pick) or the user's own words. " +
 		"Give at least two options and the one you recommend. Run it alone as the bash command: then a dun restart while it waits asks it again. " +
 		"From a sub-agent it is a question to the agent that started it (options and flags are sent with it): then end your turn, the answer is your next message.",
@@ -366,7 +375,7 @@ func GroupHelp(group string) string {
 // its help.
 func Help() string {
 	var b strings.Builder
-	b.WriteString(Cmd + ": this dun session's plan, sub-agents, background jobs, skills, memory, loops, session info, ask, recap and MCP servers.\n")
+	b.WriteString(Cmd + ": this dun session's plan, sub-agents, background jobs, skills, memory, loops, session info, search, ask, recap and MCP servers.\n")
 	for _, v := range Verbs {
 		first, _, _ := strings.Cut(v.Help, ". ")
 		b.WriteString(v.Usage() + "\n  " + strings.TrimSuffix(first, ".") + ".\n")

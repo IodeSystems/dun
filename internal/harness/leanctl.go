@@ -447,6 +447,7 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 	h.leanSkillHandlers(srv)   // skill.ls, skill.show (leanskill.go)
 	h.leanMCPHandlers(srv)     // mcp.* (leanmcp.go, docs/mcpx-protocol.md)
 	h.leanMemoryHandlers(srv)  // memory.* (leanmemory.go)
+	h.leanSearchHandler(srv)   // search (leansearch.go)
 	h.leanLoopHandlers(srv)    // loop.* (leanloop.go)
 	h.leanSessionHandlers(srv) // session.*, sessions (leansession.go)
 }

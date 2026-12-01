@@ -159,6 +159,7 @@ func (h *Harness) leanSystem() string {
 	}
 	sys += leanSystemClip
 	sys += h.leanMemoryLine() // leanmemory.go
+	sys += h.leanSearchLine() // leansearch.go
 	sys += h.systemDeadline()
 	sys += h.leanMCPSection() // the MCP servers, as they are now (leanmcp.go)
 	if h.cfg.NonInteractive && !h.isChild() {
