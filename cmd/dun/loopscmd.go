@@ -106,9 +106,9 @@ func (l *loopWatcher) line() string {
 	var b strings.Builder
 	switch cfg.EffectiveMode() {
 	case dunconfig.LoopsOff:
-		b.WriteString("loops: off · only the same bytes back to back are cut")
+		b.WriteString("loops: off · only the same bytes back to back, and output that compresses past 20x, are cut")
 	case dunconfig.LoopsCount:
-		b.WriteString("loops: counting · only the same bytes back to back are cut")
+		b.WriteString("loops: counting · only the same bytes back to back, and output that compresses past 20x, are cut")
 	case loopsCut:
 		fmt.Fprintf(&b, "loops: cutting at %s · tool calls at %s", tolerance(cfg.Tolerance, 3), toolTolerance(cfg))
 	}
@@ -140,7 +140,7 @@ func toolTolerance(cfg dunconfig.LoopConfig) string {
 // kinds is a counter by kind, the ones above zero, in agentkit's order.
 func kinds(m map[string]int64) string {
 	var out []string
-	for _, k := range []string{loopdetector.KindExact, loopdetector.KindCycle, loopdetector.KindPhrase, loopdetector.KindTool} {
+	for _, k := range []string{loopdetector.KindExact, loopdetector.KindCycle, loopdetector.KindPhrase, loopdetector.KindTool, loopdetector.KindCompress, loopdetector.KindLetterless} {
 		if m[k] > 0 {
 			out = append(out, fmt.Sprintf("%s %d", k, m[k]))
 		}
