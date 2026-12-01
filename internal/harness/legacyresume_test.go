@@ -46,41 +46,21 @@ func legacyFixture(t *testing.T) (string, string) {
 	return ws, sess
 }
 
-// Switch off (today's behaviour): the legacy session keeps legacy, the
-// default asked for is refused, and the meta is not written.
-func TestLegacyResume_SwitchOff(t *testing.T) {
-	t.Setenv(ResumeDefaultEnv, "")
-	ws, sess := legacyFixture(t)
-	if lean, err := LeanFor(ws, legacyFixtureID, sess, true, false); lean || err != nil {
-		t.Fatalf("not asked: lean %v err %v, want legacy", lean, err)
-	}
-	if _, err := LeanFor(ws, legacyFixtureID, sess, true, true); err == nil {
-		t.Fatal("default asked on a legacy session: no error")
-	}
-	if _, err := os.Stat(MetaFile(ws, legacyFixtureID)); !os.IsNotExist(err) {
-		t.Fatalf("meta written: %v", err)
-	}
-}
-
-// Switch on: the default profile, the meta rewritten and marked; legacy
-// asked for keeps legacy.
-func TestLegacyResume_SwitchOnMeta(t *testing.T) {
-	t.Setenv(ResumeDefaultEnv, "1")
-	ws, sess := legacyFixture(t)
-	if lean, err := LeanFor(ws, legacyFixtureID, sess, false, true); lean || err != nil {
-		t.Fatalf("legacy asked: lean %v err %v", lean, err)
-	}
-	if m := LoadSessionMeta(ws, legacyFixtureID); m.Lean || m.FromLegacy {
-		t.Fatalf("legacy asked: meta %+v", m)
-	}
-	if lean, err := LeanFor(ws, legacyFixtureID, sess, true, false); !lean || err != nil {
-		t.Fatalf("lean %v err %v, want default", lean, err)
-	}
-	if m := LoadSessionMeta(ws, legacyFixtureID); !m.Lean || !m.FromLegacy {
-		t.Fatalf("meta %+v, want lean and from_legacy", m)
-	}
-	if lean, err := LeanFor(ws, legacyFixtureID, sess, true, false); !lean || err != nil {
-		t.Fatalf("second resume: lean %v err %v", lean, err)
+// A legacy session resumes in the default profile whatever was asked (no
+// switch): the meta is rewritten and marked, once. Asking for the default
+// or nothing gives the same.
+func TestLegacyResume_Meta(t *testing.T) {
+	for _, asked := range []bool{false, true} {
+		ws, sess := legacyFixture(t)
+		if lean, err := LeanFor(ws, legacyFixtureID, sess, true, asked); !lean || err != nil {
+			t.Fatalf("asked=%v: lean %v err %v, want default", asked, lean, err)
+		}
+		if m := LoadSessionMeta(ws, legacyFixtureID); !m.Lean || !m.FromLegacy {
+			t.Fatalf("meta %+v, want lean and from_legacy", m)
+		}
+		if lean, err := LeanFor(ws, legacyFixtureID, sess, true, false); !lean || err != nil {
+			t.Fatalf("second resume: lean %v err %v", lean, err)
+		}
 	}
 }
 
@@ -127,7 +107,6 @@ func startLegacy(t *testing.T, ws, sess string, c *llm.Client) *Harness {
 // the old calls by their names beside the default tools, and the note
 // once; a second start says nothing more.
 func TestLegacyResume_StartAndTurn(t *testing.T) {
-	t.Setenv(ResumeDefaultEnv, "1")
 	ws, sess := legacyFixture(t)
 	if lean, err := LeanFor(ws, legacyFixtureID, sess, true, false); !lean || err != nil {
 		t.Fatalf("lean %v err %v", lean, err)
@@ -223,28 +202,5 @@ func TestLegacyResume_StartAndTurn(t *testing.T) {
 	raw, _ := json.Marshal(all[len(all)-1]["messages"])
 	if n := strings.Count(string(raw), "continued under the default profile"); n != 1 {
 		t.Errorf("second start: the note %d times in the request, want 1", n)
-	}
-}
-
-// Switch off, a legacy session started in legacy: no import, no note.
-func TestLegacyResume_OffStartsLegacy(t *testing.T) {
-	t.Setenv(ResumeDefaultEnv, "")
-	ws, sess := legacyFixture(t)
-	lean, err := LeanFor(ws, legacyFixtureID, sess, true, false)
-	if err != nil || lean {
-		t.Fatalf("lean %v err %v", lean, err)
-	}
-	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: sess, Client: &scriptRunner{},
-		Exec: &HostShell{Dir: ws}, NonInteractive: true, Lean: lean})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer h.Close()
-	if n := h.ResumeNote(); n != "" {
-		t.Errorf("UI line %q", n)
-	}
-	b, _ := os.ReadFile(PlanFile(sess))
-	if !strings.Contains(string(b), `"owner": "agent:1"`) {
-		t.Errorf("legacy plan changed:\n%s", b)
 	}
 }

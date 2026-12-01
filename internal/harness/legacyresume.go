@@ -2,7 +2,6 @@ package harness
 
 import (
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -14,10 +13,9 @@ import (
 )
 
 // An old session resumed in the default profile (docs/lean.md "Resuming an
-// old session"). Behind a switch, off by default: DUN_RESUME_DEFAULT=1. Off,
-// a session that started under the legacy profile keeps it (LeanFor).
-//
-// On, LeanFor rewrites the session's meta to the default profile and marks
+// old session"). A session that started under the legacy profile always
+// resumes in the default profile (the legacy profile was removed).
+// LeanFor rewrites the session's meta to the default profile and marks
 // it (SessionMeta.FromLegacy); the next Start of the session then, once:
 //   - imports the legacy plan graph (owners agent:N, a child that no longer
 //     runs) through the plan-import path (LeanPlanImport) as the plan file;
@@ -30,18 +28,6 @@ import (
 // does not declare unchanged, and every dialect takes them
 // (legacy_wire_test.go). The legacy sub-agents come back stopped (their
 // transcripts use the old tools), said in the same note.
-
-// ResumeDefaultEnv is the switch.
-const ResumeDefaultEnv = "DUN_RESUME_DEFAULT"
-
-// resumeDefaultOn: DUN_RESUME_DEFAULT is 1, true, on or yes.
-func resumeDefaultOn() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(ResumeDefaultEnv))) {
-	case "1", "true", "on", "yes":
-		return true
-	}
-	return false
-}
 
 // sessionMetaFile is the meta sidecar beside a session file (MetaFile).
 func sessionMetaFile(sessionFile string) string {

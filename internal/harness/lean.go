@@ -13,37 +13,42 @@ import (
 // operations are `dunctl plan …`, `dunctl agent …` and `dunctl ask` through bash,
 // over the control socket (ctlserver.go). Off, nothing here runs.
 
-// Profiles: the named bundle a session runs under, fixed at session start.
-// "default" is lean mode (docs/lean.md "Profiles"; "lean" is an alias). "legacy" is the old mode,
-// kept reachable until it is removed. A profile is stored in the session's
-// meta as before (SessionMeta.Lean: true is lean), so a session started
-// before profiles keeps the mode it has.
+// Profiles: dun has one mode, the default profile (lean mode; "lean" is an
+// alias). The legacy profile was removed 2026-11-30 (docs/decisions.md
+// "Legacy profile removed"): asking for it is an error. A session whose meta
+// says legacy resumes in lean (LeanFor, legacyresume.go).
 const (
 	ProfileDefault = "default" // lean mode; "lean" is an alias
-	ProfileLegacy  = "legacy"  // the old mode; DUN_LEAN=0 is an alias
+	ProfileLegacy  = "legacy"  // removed; only named to refuse it
 )
 
+// ErrLegacyRemoved is the refusal of every spelling of the legacy profile.
+var ErrLegacyRemoved = fmt.Errorf("the legacy profile was removed (2026-11-30); dun has one mode: drop the flag")
+
 // ProfileWanted resolves the session's profile. Order: --profile, --lean
-// (--lean=false is legacy), DUN_PROFILE, DUN_LEAN (0, false, off, no:
-// legacy; anything else set: default), then the default profile. asked is false
-// for the default alone, so a resumed session keeps the profile in its meta.
-// The flags are passed as set-and-value pairs (flag.Visit).
+// (--lean=false is refused), DUN_PROFILE, DUN_LEAN (0, false, off, no:
+// refused; anything else set: default), then the default profile. Every
+// spelling of legacy returns ErrLegacyRemoved. asked is false for the
+// default alone. The flags are passed as set-and-value pairs (flag.Visit).
 func ProfileWanted(profSet bool, prof string, leanSet, leanOn bool, envProfile, envLean string) (lean, asked bool, err error) {
 	byName := func(n string) (bool, error) {
 		switch strings.ToLower(strings.TrimSpace(n)) {
 		case ProfileDefault, "lean":
 			return true, nil
 		case ProfileLegacy:
-			return false, nil
+			return false, ErrLegacyRemoved
 		}
-		return false, fmt.Errorf("unknown profile %q: %s (or lean) or %s", n, ProfileDefault, ProfileLegacy)
+		return false, fmt.Errorf("unknown profile %q: %s (or lean)", n, ProfileDefault)
 	}
 	switch {
 	case profSet:
 		lean, err = byName(prof)
 		return lean, true, err
 	case leanSet:
-		return leanOn, true, nil
+		if !leanOn {
+			return false, true, ErrLegacyRemoved
+		}
+		return true, true, nil
 	case strings.TrimSpace(envProfile) != "":
 		lean, err = byName(envProfile)
 		return lean, true, err
@@ -52,7 +57,7 @@ func ProfileWanted(profSet bool, prof string, leanSet, leanOn bool, envProfile, 
 	case "":
 		return true, false, nil
 	case "0", "false", "off", "no":
-		return false, true, nil
+		return false, true, ErrLegacyRemoved
 	}
 	return true, true, nil
 }
@@ -66,29 +71,20 @@ func ProfileName(lean bool) string {
 }
 
 // LeanFor is the session's lean mode: kept in its meta (SessionMeta.Lean).
-// A session with history keeps the mode it started with; asking for the
-// other one is refused, since the tool list and the system prompt are fixed
-// for a session. A new session (no history yet) takes what was asked, and
-// the choice is saved.
-//
-// With DUN_RESUME_DEFAULT=1 (off by default; legacyresume.go) a legacy
-// session with history moves to the default profile instead, unless legacy
-// was asked: its meta is rewritten (Lean, and FromLegacy for the next Start).
+// A session with history that started under legacy (meta Lean false) always
+// moves to lean: its meta is rewritten (Lean, and FromLegacy for the next
+// Start; legacyresume.go). A lean session stays lean. A new session (no
+// history yet) takes on, and the choice is saved.
 func LeanFor(root, id, sessionFile string, on, asked bool) (bool, error) {
 	meta := LoadSessionMeta(root, id)
 	if sessionHasHistory(sessionFile) {
-		if !meta.Lean && resumeDefaultOn() && (on || !asked) {
+		if !meta.Lean {
 			meta.Lean, meta.FromLegacy = true, true
 			if err := SaveSessionMeta(root, id, meta); err != nil {
 				return false, err
 			}
-			return true, nil
 		}
-		if asked && on != meta.Lean {
-			return meta.Lean, fmt.Errorf("lean mode is %s for session %s and is fixed when a session starts; "+
-				"start a new session to change it", onOff(meta.Lean), id)
-		}
-		return meta.Lean, nil
+		return true, nil
 	}
 	if meta.Lean != on {
 		meta.Lean = on

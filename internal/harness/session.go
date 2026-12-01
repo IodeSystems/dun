@@ -432,11 +432,11 @@ func LastAsk(dir, id string) string { return lastUserMessage(filepath.Join(dir, 
 type SessionMeta struct {
 	WorktreePath string `json:"worktreePath,omitempty"`
 	Branch       string `json:"branch,omitempty"`
-	// Lean is lean mode (lean.go), fixed when the session started: a
-	// resume keeps it, and a change is refused (LeanFor).
+	// Lean is lean mode (lean.go), fixed when the session started; a legacy
+	// session (false) resumes in lean (LeanFor).
 	Lean bool `json:"lean,omitempty"`
 	// FromLegacy: LeanFor moved the session from the legacy profile to the
-	// default (DUN_RESUME_DEFAULT=1) and the next Start has not told it yet
+	// default and the next Start has not told it yet
 	// (legacyresume.go).
 	FromLegacy bool `json:"from_legacy,omitempty"`
 }

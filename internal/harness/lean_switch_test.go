@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,32 +43,37 @@ func TestProfileWanted(t *testing.T) {
 		leanSet, leanOn      bool
 		envProf, envLean     string
 		lean, asked, wantErr bool
+		legacy               bool // the error is ErrLegacyRemoved
 	}{
 		{name: "default is lean", lean: true},
-		{name: "DUN_LEAN=0 is legacy", envLean: "0", asked: true},
-		{name: "DUN_LEAN=off is legacy", envLean: "off", asked: true},
+		{name: "DUN_LEAN=0 refused", envLean: "0", asked: true, wantErr: true, legacy: true},
+		{name: "DUN_LEAN=false refused", envLean: "false", asked: true, wantErr: true, legacy: true},
+		{name: "DUN_LEAN=off refused", envLean: "off", asked: true, wantErr: true, legacy: true},
+		{name: "DUN_LEAN=no refused", envLean: "no", asked: true, wantErr: true, legacy: true},
 		{name: "DUN_LEAN=1 is lean", envLean: "1", lean: true, asked: true},
-		{name: "DUN_PROFILE legacy", envProf: "legacy", asked: true},
+		{name: "DUN_PROFILE legacy refused", envProf: "legacy", asked: true, wantErr: true, legacy: true},
+		{name: "DUN_PROFILE LEGACY refused", envProf: " LEGACY ", asked: true, wantErr: true, legacy: true},
 		{name: "DUN_PROFILE default", envProf: "default", lean: true, asked: true},
 		{name: "DUN_PROFILE lean alias", envProf: "lean", lean: true, asked: true},
 		{name: "DUN_PROFILE bad", envProf: "x", wantErr: true, asked: true},
 		{name: "DUN_PROFILE over DUN_LEAN", envProf: "lean", envLean: "0", lean: true, asked: true},
 		{name: "--lean over DUN_PROFILE", leanSet: true, leanOn: true, envProf: "legacy", lean: true, asked: true},
-		{name: "--lean=false is legacy", leanSet: true, asked: true},
-		{name: "--profile legacy", profSet: true, prof: "legacy", asked: true},
-		{name: "--profile over --lean", profSet: true, prof: "legacy", leanSet: true, leanOn: true, asked: true},
+		{name: "--lean=false refused", leanSet: true, asked: true, wantErr: true, legacy: true},
+		{name: "--profile legacy refused", profSet: true, prof: "legacy", asked: true, wantErr: true, legacy: true},
+		{name: "--profile default", profSet: true, prof: "default", lean: true, asked: true},
+		{name: "--profile legacy over --lean", profSet: true, prof: "legacy", leanSet: true, leanOn: true, asked: true, wantErr: true, legacy: true},
 		{name: "--profile over env", profSet: true, prof: "lean", envProf: "legacy", envLean: "0", lean: true, asked: true},
 		{name: "--profile bad", profSet: true, prof: "x", wantErr: true, asked: true},
 	} {
 		lean, asked, err := ProfileWanted(c.profSet, c.prof, c.leanSet, c.leanOn, c.envProf, c.envLean)
-		if (err != nil) != c.wantErr || (err == nil && lean != c.lean) || asked != c.asked {
+		if (err != nil) != c.wantErr || (err == nil && lean != c.lean) || asked != c.asked || (c.legacy && err != ErrLegacyRemoved) || (!c.legacy && errors.Is(err, ErrLegacyRemoved)) {
 			t.Errorf("%s: got lean=%v asked=%v err=%v", c.name, lean, asked, err)
 		}
 	}
 }
 
-// Lean is kept in the session's meta: a resume keeps it, a change on a
-// session with history is refused, a new session takes what was asked.
+// Lean is kept in the session's meta: a resume keeps it, a new session
+// takes what was asked.
 func TestLeanFor_FixedPerSession(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	root := t.TempDir()
@@ -82,11 +88,8 @@ func TestLeanFor_FixedPerSession(t *testing.T) {
 	if err := os.WriteFile(file, []byte(`{"x":1}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if on, err := LeanFor(root, id, file, false, false); err != nil || !on {
+	if on, err := LeanFor(root, id, file, true, false); err != nil || !on {
 		t.Errorf("resume, not asked: %v %v", on, err)
-	}
-	if _, err := LeanFor(root, id, file, false, true); err == nil || !strings.Contains(err.Error(), "fixed when a session starts") {
-		t.Errorf("change refused: %v", err)
 	}
 	// The worktree's save keeps it (main.go loads, then sets the tree).
 	meta := LoadSessionMeta(root, id)

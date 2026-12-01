@@ -11,32 +11,30 @@ it runs through bash. Why and the choices made where the spec was silent:
 A session runs under one profile, fixed when it starts (the tool list and
 the system prompt never change in it: the provider's prompt cache).
 
-- `default`: lean mode, described here. `lean` is an alias.
-- `legacy`: the old mode (the edit/eval/plan tools of before lean). Kept
-  reachable until it is removed. `DUN_LEAN=0` is an alias.
+- `default`: lean mode, described here. `lean` is an alias. The only mode.
+- `legacy`: removed 2026-11-30. Every spelling is refused with "the legacy
+  profile was removed (2026-11-30); dun has one mode: drop the flag":
+  `--profile legacy`, `--lean=false`, `DUN_PROFILE=legacy`, `DUN_LEAN=0`
+  (also `false`, `off`, `no`), `dun nudges --legacy`, and dund's `--profile
+  legacy`. `--profile default|lean`, `--lean` and `DUN_LEAN=1` stay as
+  no-ops. A bad name is an error.
 
-Resolution, first that is set wins: `--profile <name>`, `--lean` (`--lean=false`
-is `legacy`), `DUN_PROFILE`, `DUN_LEAN` (`0`, `false`, `off`, `no`: `legacy`;
-any other value: `default`), then `default`. A bad name is an error. This is
-the same for interactive and non-interactive runs. `dun nudges` resolves it
-the same way from the environment (`--lean` / `--legacy` override).
+Resolution, first that is set wins: `--profile <name>`, `--lean`,
+`DUN_PROFILE`, `DUN_LEAN`, then `default`. This is the same for interactive
+and non-interactive runs. `dun nudges` resolves it the same way from the
+environment.
 
-The profile is kept in the session's meta (`<id>.meta.json`, `lean`): a
-resume keeps it, so a session started in the old mode stays in it, and
-asking for the other profile on a session with history is refused
-(`harness.LeanFor`). The TUI passes `--profile` to its engine only when
-something asked for one.
+The profile is kept in the session's meta (`<id>.meta.json`, `lean`). It is
+read-only history now: a session whose meta says legacy resumes in lean
+(below). The TUI passes `--profile` to its engine only when something asked
+for one.
 
 ### Resuming an old session
 
-Behind a switch, off by default: `DUN_RESUME_DEFAULT=1` (also `true`, `on`,
-`yes`). Off, the rule above holds: a session started under `legacy` resumes
-under `legacy`. The switch is Carl's call to turn on (or to make the
-default); it changes what happens to users' existing sessions.
+No switch: a session started under the removed legacy profile, with
+history, always resumes under `default` (`harness.LeanFor`).
 
-On, a `legacy` session with history resumes under `default`, unless
-`legacy` is asked for (`--profile legacy`, `--lean=false`, `DUN_PROFILE`,
-`DUN_LEAN=0`). Once, on that resume (`harness/legacyresume.go`):
+On that resume (`harness/legacyresume.go`), once:
 
 - the meta is rewritten (`lean: true`, and `from_legacy: true` until the
   engine has done the rest);
@@ -65,9 +63,9 @@ live provider). Clients draw the old calls with their legacy renderers
 (TUI, web, ACP kinds). The first request after the move misses the prompt
 cache (the tools and the system prompt changed), once.
 
-Harbor: `examples/harbor/dun_agent.py` runs `legacy` when neither
-`DUN_PROFILE` nor `DUN_LEAN` is in the environment, so A2-style arms stay
-reproducible; a lean arm sets either.
+Harbor: `examples/harbor/dun_agent.py` defaults no profile; runs are lean. A
+baseline arm in the old mode is a pinned old binary (`DUN_HARBOR_BIN`) with
+`DUN_PROFILE=legacy` passed through.
 
 Under `legacy`, nothing changes: the tool list, the system prompt, the servers (and so
 mcpshell's args) and exec's environment are as before

@@ -37,9 +37,7 @@ what this prints.
 Flags:
 
   --json      the rows as a JSON object
-  --lean      with the default profile's preset
-  --legacy    without it (the legacy profile)
-              neither: the session's rule (DUN_PROFILE, DUN_LEAN, else default)
+  --lean      with the default profile's preset (the only mode; the default)
   -h, --help  this text
 `
 
@@ -63,7 +61,11 @@ func nudgesCmd(args []string, getenv func(string) string, out, errw io.Writer) i
 		return 0
 	}
 	asJSON := false
-	lean, _, _ := harness.ProfileWanted(false, "", false, false, getenv("DUN_PROFILE"), getenv("DUN_LEAN"))
+	lean, _, perr := harness.ProfileWanted(false, "", false, false, getenv("DUN_PROFILE"), getenv("DUN_LEAN"))
+	if perr != nil {
+		fmt.Fprintf(errw, "dun nudges: %v\n", perr)
+		return 2
+	}
 	for _, a := range args {
 		switch a {
 		case "-h", "--help", "help":
@@ -74,7 +76,8 @@ func nudgesCmd(args []string, getenv func(string) string, out, errw io.Writer) i
 		case "--lean":
 			lean = true
 		case "--legacy":
-			lean = false
+			fmt.Fprintf(errw, "dun nudges: --legacy: %v\n", harness.ErrLegacyRemoved)
+			return 2
 		default:
 			fmt.Fprintf(errw, "dun nudges: unknown argument %q\n\n%s", a, nudgesHelp)
 			return 2

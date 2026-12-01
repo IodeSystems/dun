@@ -780,8 +780,12 @@ func TestOAuth_ScriptedIsAllowed(t *testing.T) {
 // default; anything else, and a built-in in the shell, is refused by name.
 // The legacy profile's placement (LoadServers follows the profile in use).
 func TestServerSpec_ViaRoundTrip(t *testing.T) {
+	// LoadServers is lean only now; the legacy placement stays in Resolve
+	// until its code is deleted.
+	legacyLoad := func(dir string) ([]Server, error) {
+		return Resolve(dir, "/ws", "", DefaultServers("/ws", ""), nil, nil)
+	}
 	t.Setenv("DUN_HOME", t.TempDir())
-	t.Setenv("DUN_PROFILE", "legacy")
 	if _, err := PutUserServer(Spec{ID: "corp", Command: "corp-mcp", Via: ViaShell}); err != nil {
 		t.Fatal(err)
 	}
@@ -793,7 +797,7 @@ func TestServerSpec_ViaRoundTrip(t *testing.T) {
 		t.Errorf("file: %+v", f.Servers)
 	}
 	dir := t.TempDir()
-	got, err := LoadServers(dir, "/ws", "")
+	got, err := legacyLoad(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -802,47 +806,40 @@ func TestServerSpec_ViaRoundTrip(t *testing.T) {
 	}
 	// A project file can move it back with an explicit "direct".
 	writeJSON(t, dir, project.ProjectServersFile, `{"servers":[{"id":"corp","via":"direct"}]}`)
-	if got, _ := LoadServers(dir, "/ws", ""); byID(got)["corp"].Via != "" {
+	if got, _ := legacyLoad(dir); byID(got)["corp"].Via != "" {
 		t.Errorf("direct over shell: %+v", byID(got)["corp"])
 	}
 	writeJSON(t, dir, project.ProjectServersFile, `{"servers":[{"id":"corp","via":"sideways"}]}`)
-	if _, err := LoadServers(dir, "/ws", ""); err == nil || !strings.Contains(err.Error(), "sideways") {
+	if _, err := legacyLoad(dir); err == nil || !strings.Contains(err.Error(), "sideways") {
 		t.Errorf("bad via: %v", err)
 	}
 	writeJSON(t, dir, project.ProjectServersFile, `{"servers":[{"id":"code","via":"shell"}]}`)
-	if _, err := LoadServers(dir, "/ws", ""); err == nil || !strings.Contains(err.Error(), "built in") {
+	if _, err := legacyLoad(dir); err == nil || !strings.Contains(err.Error(), "built in") {
 		t.Errorf("a built-in in the shell: %v", err)
 	}
 }
 
-// LoadServers follows the profile in use: in lean (the default) via is the
-// lean mode, nothing is placed in the shell, and a via:shell server whose
-// global switch is unset is off; legacy (DUN_PROFILE or DUN_LEAN=0) places
-// it in the shell and has it on.
+// LoadServers is lean (the default profile) whatever DUN_PROFILE or DUN_LEAN
+// say (the legacy profile was removed; a session start refuses them): via is
+// the lean mode, nothing is placed in the shell, and a via:shell server whose
+// global switch is unset is off.
 func TestLoadServers_Profile(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	if _, err := PutUserServer(Spec{ID: "corp", Command: "corp-mcp", Via: ViaShell}); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []struct {
-		profile, lean string
-		want         bool
-	}{{"", "", true}, {"default", "", true}, {"legacy", "", false}, {"", "0", false}, {"", "1", true}} {
+	for _, c := range []struct{ profile, lean string }{{"", ""}, {"default", ""}, {"legacy", ""}, {"", "0"}, {"", "1"}} {
 		t.Setenv("DUN_PROFILE", c.profile)
 		t.Setenv("DUN_LEAN", c.lean)
-		if LeanProfile() != c.want {
-			t.Errorf("profile %q lean %q: lean %v", c.profile, c.lean, !c.want)
+		if !LeanProfile() {
+			t.Errorf("profile %q lean %q: not lean", c.profile, c.lean)
 		}
 		got, err := LoadServers(t.TempDir(), "/ws", "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		corp := byID(got)["corp"]
-		if c.want && (corp.Via != "" || corp.LeanMode != LeanScripted || corp.Autostart) {
+		if corp := byID(got)["corp"]; corp.Via != "" || corp.LeanMode != LeanScripted || corp.Autostart {
 			t.Errorf("lean corp: %+v", corp)
-		}
-		if !c.want && (corp.Via != ViaShell || !corp.Autostart) {
-			t.Errorf("legacy corp: %+v", corp)
 		}
 	}
 }

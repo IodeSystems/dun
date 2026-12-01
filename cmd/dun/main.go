@@ -282,8 +282,8 @@ func main() {
 	noRag := flag.Bool("no-rag", false, "do not start the docs server (raglit) this run; same as --rag=false")
 	noLsp := flag.Bool("no-lsp", false, "do not start the code server (poly-lsp-mcp) this run; same as --lsp=false")
 	noTools := flag.Bool("no-tools", false, "a plain chat: the model gets no tools at all, and no tool server starts")
-	leanFlag := flag.Bool("lean", false, "alias of --profile default (--lean=false: --profile legacy). Also DUN_LEAN=1")
-	profileFlag := flag.String("profile", "", "the session's profile: default (lean mode: the tools are bash, read and write; the plan is a file and dunctl plan|agent|bash|ask|recap run through bash, docs/lean.md) or legacy (the old mode, = DUN_LEAN=0, to be removed). Also DUN_PROFILE. Fixed for a session")
+	leanFlag := flag.Bool("lean", false, "alias of --profile default (a no-op: dun has one mode; --lean=false is refused). Also DUN_LEAN=1")
+	profileFlag := flag.String("profile", "", "the session's profile: default (lean mode: the tools are bash, read and write; the plan is a file and dunctl plan|agent|bash|ask|recap run through bash, docs/lean.md) (\"lean\" is an alias; the legacy profile was removed 2026-11-30 and is refused). Also DUN_PROFILE. Fixed for a session")
 	planFlag := flag.String("plan", "", "start the session with this plan `file` (docs/plan-format.md): it is checked, every problem reported with its line, and becomes the session's plan; its result is written beside it (<name>.result.json, or DUN_PLAN_RESULT) when the session ends. Lean mode; with -p and no task, the task is to carry it out")
 	conductFlag := flag.Bool("conduct", false, "conductor mode (lean): every ready step goes to a sub-agent, the main session joins their reports and closes or reopens each step. Also DUN_CONDUCT=1; DUN_CONDUCT_MAX (1, clamped to DUN_AGENTS_MAX), DUN_SUB_CONTEXT (step|step+notes|step+notes+files)")
 	var media mediaFlag
@@ -1307,7 +1307,7 @@ func main() {
 	} else {
 		fmt.Fprintf(os.Stderr, "dun: session %s\n", sessionID)
 	}
-	// A legacy session moved to the default profile (DUN_RESUME_DEFAULT=1,
+	// A legacy session moved to the default profile (
 	// harness/legacyresume.go): one line, after the scrollback.
 	if n := h.ResumeNote(); n != "" {
 		if *prog {
