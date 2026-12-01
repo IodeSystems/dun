@@ -367,7 +367,7 @@ func (r RoleResolver) clamp(c *RoleChoice) {
 	}
 	switch {
 	case c.Effort.Wanted != "":
-		c.Effort = efforts.Clamp(p, c.Effort.Wanted)
+		c.Effort = efforts.Clamp(p, tierLevel(p, c.Effort.Wanted))
 	case strings.HasPrefix(c.Role, "child:"):
 		in := efforts.Clamp(p, orStr(r.Saved, EffortDefault))
 		c.Effort = EffortChoice{Effective: in.Effective, Reason: in.Reason}

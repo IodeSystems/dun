@@ -98,7 +98,7 @@ func TestSubAgent_ChildProviderDefault(t *testing.T) {
 func TestSubAgent_OwnEffort(t *testing.T) {
 	var asked []askedFor
 	h := startParentOn(t, &scriptRunner{rounds: []roundFn{textRound("a"), textRound("b")}}, &asked)
-	sa, err := h.spawnAgent(context.Background(), "a", "local", "qwen3-8b", "Low", "")
+	sa, err := h.spawnAgent(context.Background(), "a", "local", "qwen3-8b", "Low-Low", "") // 1.0: low's lowest rung
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,11 @@ func TestSubAgent_OwnEffort(t *testing.T) {
 	if got := b.h.Effort(); got != EffortOff {
 		t.Errorf("default child effort %q", got)
 	}
-	if _, err := h.spawnAgent(context.Background(), "c", "", "", "huge", ""); err == nil || !strings.Contains(err.Error(), "want default, none") {
+	if _, err := h.spawnAgent(context.Background(), "c", "", "", "huge", ""); err == nil || !strings.Contains(err.Error(), "1.0 to 3.9") {
 		t.Errorf("bad effort: %v", err)
+	}
+	// A provider level is no effort here (USER 2026-12-01: the scale only).
+	if _, err := h.spawnAgent(context.Background(), "c", "", "", "xhigh", ""); err == nil || !strings.Contains(err.Error(), "is a provider level") {
+		t.Errorf("raw level: %v", err)
 	}
 }

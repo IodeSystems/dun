@@ -35,10 +35,29 @@ func TestScaleIndex(t *testing.T) {
 	if r := ScaleRuns(ModelProfile{}); r != ".0-.2 low · .3-.4 medium · .5-.6 high · .7-.9 xhigh" {
 		t.Errorf("runs %q", r)
 	}
-	for in, want := range map[string]string{"2.5": "high", "1.0": "low", "3.9": "xhigh", "2": "medium", "3": "high", "low": "low", "xhigh": "xhigh"} {
+	// The parent's own step: low, medium, high keep their word; another
+	// point is cut over the whole scale; a bare integer names no level.
+	for in, want := range map[string]string{"2.5": "high", "1.0": "low", "lowest": "low", "3.9": "xhigh", "highest": "xhigh",
+		"medium-low": "medium", "2": "", "3": "", "low": "low", "high": "high", "xhigh": "xhigh"} {
 		if got := leanStepLevel(ModelProfile{}, in); got != want {
 			t.Errorf("leanStepLevel(%q) = %q, want %q", in, got, want)
 		}
+	}
+	// A provider level is refused where an effort is asked for.
+	if err := checkScale("xhigh"); err == nil || !strings.Contains(err.Error(), "provider level") {
+		t.Errorf("xhigh: %v", err)
+	}
+	for _, ok := range []string{"high", "low-high", "2.5", "1"} {
+		if err := checkScale(ok); err != nil {
+			t.Errorf("%s: %v", ok, err)
+		}
+	}
+	// A tier's default effort is the decimal on its model.
+	if got := tierLevel(ModelProfile{}, ".7"); got != "xhigh" {
+		t.Errorf("tier .7: %q", got)
+	}
+	if got := tierLevel(ModelProfile{}, EffortLowest); got != EffortLowest {
+		t.Errorf("built-in lowest: %q", got)
 	}
 }
 
@@ -68,7 +87,7 @@ func TestSpawn_ScaleEffort(t *testing.T) {
 	if sa.tierName() != TierLow || sa.effective != EffortMinimal {
 		t.Errorf("1: tier %q effective %q, want low's lowest", sa.tierName(), sa.effective)
 	}
-	for _, bad := range []string{"4.2", "0.5", "2.55", "1.x"} {
+	for _, bad := range []string{"4.2", "0.5", "2.55", "1.x", "huge"} {
 		if _, err := h.spawnAgentFor(context.Background(), "x", "", "", "", bad, "", "", ""); err == nil || !strings.Contains(err.Error(), "1.0 to 3.9") {
 			t.Errorf("%s: %v", bad, err)
 		}

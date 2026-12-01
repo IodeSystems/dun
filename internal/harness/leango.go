@@ -110,18 +110,16 @@ func overlapsAny(n *taskgraph.Node, picked []*taskgraph.Node) string {
 // decimal is shown as the level it asks of the tier's model (scaleLevel).
 func (r *Harness) leanGoPick(n *taskgraph.Node) goPick {
 	tier, prov, model, eff := r.leanSpawnChoice(n.Effort, stepDispatch{})
+	// A decimal (the step's, a tier's) is a level on the model's ladder:
+	// its client is built, no request is made.
 	ctx := context.Background()
 	rr := r.resolver(ctx)
-	rr.Profile = nil // the words, not a clamp: no client is built for a list
 	frac := -1
-	if isScale(eff) {
+	if eff != "" {
 		_, frac, _ = parseScale(eff)
-		eff = ""
 	}
-	c := rr.Resolve(ChildRole(tier), RoleArg{Provider: prov, Model: model, Effort: eff})
+	c := rr.Resolve(ChildRole(tier), RoleArg{Provider: prov, Model: model})
 	if frac >= 0 {
-		// The decimal's level needs the model's ladder: its client is built
-		// (no request is made).
 		c.Effort.Wanted = scaleLevel(r.profileOf(ctx, c.Provider, c.Model), frac)
 	}
 	t := orStr(c.Tier, orStr(tier, "default"))

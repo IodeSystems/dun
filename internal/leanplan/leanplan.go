@@ -35,7 +35,7 @@ import (
 // that edits the file by hand.
 const Header = `<!-- One section per step:
 ## <id> [ ] <title>        box: [ ] todo [>] doing [x] done [!] blocked [-] dropped
-effort: low|medium|high, or 1.0-3.9 · needs: 1,2
+effort: 1.0-3.9, or low|medium|high (1.5, 2.5, 3.5) · needs: 1,2
 done when: <a check>
 account: <for done> / reason: <for block or drop>
 

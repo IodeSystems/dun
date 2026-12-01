@@ -2883,56 +2883,66 @@ history.
 
 ## Tiers low, medium, high; the effort scale (USER 2026-12-01)
 
-- **What**: the tiers fast, work and think are named low, medium and high,
-  and a step's effort is one scale: `low`/`medium`/`high` or `1`/`2`/`3`
-  pick the tier at its default effort; `N.F` (1.0-3.9) picks tier N and
-  the thinking level F on its model, `.0` its lowest level and `.9` its
-  highest, spread over the levels the model takes. `/model` has a row per
-  tier (main, high, medium, low, then the retrieval roles) that edits its
-  provider, model (enter) and default effort (e); the child row is gone.
-  Code: `internal/dunconfig/tiers.go`, `internal/leanplan/effort.go`,
-  `internal/harness/effortscale.go`, `leantier.go`, `internal/tui/roles.go`.
-  Design: docs/lean.md "Which model a step's child runs on".
+- **What**: the tiers fast, work and think are named low, medium and high.
+  Effort is one scale, N.F from 1.0 to 3.9: N the tier, F the thinking
+  level on its model, `.0` its lowest level and `.9` its highest, spread
+  over the levels the model takes. Words are named points: lowest 1.0,
+  highest 3.9, low 1.5, medium 2.5, high 3.5, `<tier>-low|-medium|-high`
+  N.0, N.5, N.9. A bare 1/2/3, or no effort (the default tier), is the
+  tier at its default effort. `/model` has a row per tier (main, high,
+  medium, low, then the retrieval roles) that edits its provider, model
+  (enter) and default effort (e); the child row is gone. Code:
+  `internal/dunconfig/tiers.go`, `internal/leanplan/effort.go`,
+  `internal/harness/effortscale.go`, `leantier.go`, `leaneffort.go`,
+  `internal/tui/roles.go`. Design: docs/lean.md "Which model a step's
+  child runs on".
 - **Why**: the step's effort words and the tier names said the same thing
-  twice (low → fast); one name per tier, and a number that also sets how
+  twice (low → fast); one name per tier, and one number that also sets how
   hard the tier's model thinks, without naming a provider's level.
-- **Old names are aliases, never written**: `fast`, `work`, `think` are read
-  as config keys, `default_tier`, `side_calls` values, `--tier-fast`,
-  `DUN_TIER_FAST`, `dunctl agent run --tier`; LoadConfigFile renames the
-  keys, so the next save writes the new names. A key under both names keeps
-  the new one's fields, the old one's filling the empty ones. `/model use`
-  takes only the new names (a provider may be named `fast` or `work`).
+- **The scale is the only effort language** of a step, `dunctl plan add`,
+  `dunctl agent run --effort`, plan go and conduct. A provider level word
+  (none, minimal, xhigh, max) is refused there with the scale's words; low,
+  medium, high and lowest are scale points, no longer raw levels (the
+  words collide; the scale wins). Provider levels stay internal: the
+  ladder, the clamp, logs, doctor. The session's `/effort`, facets.main's
+  and facets.child's effort, `--child-effort` and the ACP thinking option
+  are unchanged (asked separately).
+- **A tier's default effort is the decimal alone**, a string: `"effort":
+  ".5"` (`"0.5"` read as it). A provider word there is legacy: the config
+  load writes it as a decimal (lowest/none/minimal/low .0, medium .3, high
+  .5, xhigh .7, max .9: its place on low, medium, high, xhigh), so the
+  next save writes the decimal. `/model` `e` cycles .0, .3, .5, .7, .9,
+  unset, and shows the level beside it (`.7 (xhigh)`, from the model's
+  stored record). With no effort set, a tier's built-in default applies,
+  with or without a model (low the model's lowest, high `high`, medium the
+  saved /effort level), below the child default's own effort.
 - **The decimal's mapping**: the ladder is the levels agentkit's clamp
-  passes as asked (minimal … max, over the capability record); a model
-  with no client that clamps uses low, medium, high, xhigh. Ten decimals
-  in one run per level, the end runs no shorter than the inner (four
-  levels: .0-.2, .3-.4, .5-.6, .7-.9). A level the endpoint refuses is
-  learned from its 400 and resent one lower by agentkit; the record then
-  narrows the ladder. No per-provider table in dun: agentkit's dialect rows
-  are the knowledge, and the refusal is the correction.
-- **A word picks the tier only**: a step's `high` no longer also asks for
-  the level high; the child runs at the tier's default effort
-  (`tiers.<t>.effort`, else the child default's effort if one is set, else
-  the built-in: low `lowest`, high `high`, medium the saved `/effort`
-  level), with or without a model: a low or high step with no tiers
-  configured still thinks little or much. A
-  decimal is how a step asks for a level. The parent's own `[>]` step
-  keeps the word on the session model's ladder (it has no tier).
-- **`--effort` disambiguation**: on `dunctl agent run` (and a spawn's
-  effort), a value starting with a digit is the scale, a word is a
-  provider level (`high`, `xhigh`, `lowest`) as before. A step's
-  `effort:` is always the scale. A scale `--effort` names the tier unless
-  `--tier` does; then only its decimal applies.
+  passes as asked. Until the record knows a refused level, only low,
+  medium, high, xhigh and the levels it has seen served count: a guess
+  never asks max. A model with no client that clamps: low, medium, high,
+  xhigh. Ten decimals in one run per level, the end runs no shorter than
+  the inner (four levels: .0-.2, .3-.4, .5-.6, .7-.9). A refused level is
+  resent one lower by agentkit and narrows the ladder. No per-provider
+  table in dun.
+- **The parent's own step** has no tier: low, medium and high keep the
+  2026-11-28 rule (lowest, middle, highest of the model's ladder once a
+  refusal is known, else the level of that name); another point is cut
+  over the whole scale (30 points) on the session model's ladder; a bare
+  integer leaves the session's level.
+- **Old tier names are aliases, never written**: `fast`, `work`, `think`
+  are read as config keys, `default_tier`, `side_calls` values,
+  `--tier-fast`, `DUN_TIER_FAST`, `dunctl agent run --tier`; the config
+  load renames the keys. A key under both names keeps the new one's fields,
+  the old one's filling the empty ones. `/model use` takes only the new
+  names (a provider may be named `fast` or `work`).
+- **The validator**: agentkit's taskgraph checks a node's effort against
+  its exported `Efforts` list; leanplan widens it to the scale at init and
+  rewrites the refusal into the scale's words: no agentkit change. The
+  plan tools' effort description (agentkit's) still names low, medium,
+  high.
+- **Child row removed**: a child runs on its tier. `facets.child`,
+  `--child-model`, `--child-provider`, `--child-effort` are kept as the
+  child default (the model of a tier with none), marked legacy in
+  `--help`; `/model` notes a saved facets.child. Main is unchanged.
 - **Leftovers removed**: `harness/testdata/agent_tool_notier.golden.json`
   and `agentEffortEnum`, unused since the agent tool went (09768cad).
-- **The validator**: agentkit's taskgraph checks a node's effort against
-  its exported `Efforts` list; leanplan widens that list to the scale at
-  init and rewrites the refusal into the scale's words, so no agentkit
-  change was needed. The plan tools' effort description (agentkit's) still
-  names low, medium, high.
-- **Child row removed**: a child runs on its tier, a spawn that names none
-  on `default_tier` (medium). `facets.child` and `--child-model`,
-  `--child-provider`, `--child-effort` are kept as the child default (the
-  model of a tier with none), marked legacy in `--help`; `/model` notes a
-  saved facets.child. Main is unchanged: the session model (`/model main`,
-  `--model`, ACP).

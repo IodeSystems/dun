@@ -518,7 +518,7 @@ func TestRoles_ListsTiers(t *testing.T) {
 }
 
 // The tier rows (USER 2026-12-01): main, high, medium, low after it; enter
-// saves tiers.<tier>'s model, e cycles its default effort, x resets it and
+// saves tiers.<tier>'s model, e cycles its default effort (a decimal), x resets it and
 // keeps its use text; an old-name key is written under the new name.
 func TestRoles_TierRows(t *testing.T) {
 	m, _ := rolesModel(t, nil)
@@ -549,11 +549,12 @@ func TestRoles_TierRows(t *testing.T) {
 	if !m.rolesPicking || m.rolesSel != 1 {
 		t.Fatalf("back on high: %v %d", m.rolesPicking, m.rolesSel)
 	}
-	m = pick(m, "e", "e")
-	if e := dunconfig.LoadConfig().Tiers[dunconfig.TierHigh].Effort; e != "low" {
-		t.Errorf("e twice: %q", e)
+	m = pick(m, "e", "e", "e") // .0, .3, .5: the decimal within the tier
+	if e := dunconfig.LoadConfig().Tiers[dunconfig.TierHigh].Effort; e != ".5" {
+		t.Errorf("e three times: %q", e)
 	}
-	if p := stripANSI(m.rolesPanel()); !strings.Contains(p, "high      big on fast, effort low · config") {
+	// Its level on the model beside it (the clamp of a fresh client).
+	if p := stripANSI(m.rolesPanel()); !strings.Contains(p, "high      big on fast, effort .5 (") {
 		t.Errorf("row:\n%s", p)
 	}
 	m = pick(m, "x")

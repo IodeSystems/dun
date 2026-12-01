@@ -174,7 +174,7 @@ var Verbs = []Verb{
 	{Group: "plan", Name: "add", Method: "plan.add", Help: "Add a step, as todo. The step's body (context, links, notes) is read from stdin when stdin is a file or a pipe.",
 		Params: Schema{
 			{Name: "title", Type: "string", Desc: "the step's title", Required: true, Pos: true, Show: `"<title>"`},
-			{Name: "effort", Type: "string", Desc: "how hard the step is: low, medium, high (or 1, 2, 3) picks the tier its sub-agent runs on, at the tier's default effort; N.F (1.0-3.9) also picks the thinking level on that tier's model, .0 its lowest, .9 its highest", Show: "low|medium|high|1.0-3.9"},
+			{Name: "effort", Type: "string", Desc: "how hard the step is, on the scale N.F (1.0-3.9): N the tier its sub-agent runs on (1 low, 2 medium, 3 high), F the thinking level on that tier's model (.0 lowest, .9 highest); words are points: lowest 1.0, low 1.5, medium 2.5, high 3.5, highest 3.9, <tier>-low N.0, <tier>-medium N.5, <tier>-high N.9; a bare 1, 2 or 3 is the tier at its default effort", Show: "1.0-3.9|low|medium|high|…"},
 			{Name: "needs", Type: "array", Desc: "the steps it waits on", Show: "1,2"},
 			{Name: "done_when", Type: "string", Desc: "the check that says it is done: a `command` in backticks that fails until the step is done (single-quote the flag in bash); dun runs it on close", Required: true, Show: `'<check>'`},
 			{Name: "report", Type: "string", Desc: "what a sub-agent's report on it must contain (default: files changed, how done when was checked, what is left)", Show: `"<what to report>"`},
@@ -226,7 +226,7 @@ var Verbs = []Verb{
 		Params: Schema{{Name: "step", Type: "string", Desc: "the step it works", Required: true, Show: "N"},
 			{Name: "tier", Type: "string", Desc: "the model tier (default: the step's effort picks it; the old names fast, work, think are read)", Show: "low|medium|high"},
 			{Name: "model", Type: "string", Desc: "a model, above the tier ([provider/]model)", Show: "<id>"},
-			{Name: "effort", Type: "string", Desc: "a number is the scale, as a step's effort (2.5: the medium tier, its model's level at .5); a word is that level as the provider names it (high, xhigh), on the step's tier (default: the step's effort)", Show: "1.0-3.9|<level>"}}},
+			{Name: "effort", Type: "string", Desc: "on the scale, as a step's effort (2.5: the medium tier at its model's .5 level; --tier, when given, wins over the integer); provider level words (xhigh) are refused (default: the step's effort)", Show: "1.0-3.9|low|medium|high|…"}}},
 	{Group: "agent", Name: "tell", Method: "agent.tell", Help: "Send a message to the sub-agent on step N: more work, or the answer to its question.",
 		Params: Schema{stepArg("step", "the sub-agent's step"),
 			{Name: "message", Type: "string", Desc: "the message", Required: true, Pos: true, Show: `"<msg>"`}}},

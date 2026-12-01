@@ -187,7 +187,7 @@ starts nothing. `dunctl plan add|start|block|needs` still work.
 
 ```
 ## <id> [<box>] <title>
-effort: low|medium|high|1.0-3.9 · owner: child 2 · needs: 1,2
+effort: 1.0-3.9|low|medium|high|… · owner: child 2 · needs: 1,2
 done when: <a check>
 account: <for done> / reason: <for block or drop>
 
@@ -299,12 +299,12 @@ rev.
 ## Commands (through bash)
 
 ```
-dunctl plan add "<title>" --effort low|medium|high|1.0-3.9 --needs 1,2 --done-when '`<command>` <check>' [--files a.go,pkg/] [--risks "<risk>"] [--report "<what to report>"] [< body.md|--note "<text>"]
+dunctl plan add "<title>" --effort 1.0-3.9|low|medium|high|… --needs 1,2 --done-when '`<command>` <check>' [--files a.go,pkg/] [--risks "<risk>"] [--report "<what to report>"] [< body.md|--note "<text>"]
 dunctl plan start N | close N --account "…" | block N --reason "…" | drop N --reason "…" | show [N]
 dunctl plan needs N --set 1,3|none      (replace step N's needs)
 dunctl plan import [<file>] [--replace] | result [--path <file>] | reopen N --reason "…"
 dunctl plan go [--dry]                  (every step that can go, to a sub-agent; --dry: the list only)
-dunctl agent run --step N [--tier low|medium|high] [--model <id>] [--effort 1.0-3.9|<level>] | tell N "<msg>" | stop N | ls
+dunctl agent run --step N [--tier low|medium|high] [--model <id>] [--effort 1.0-3.9|low|medium|high|…] | tell N "<msg>" | stop N | ls
 dunctl bash ls | kill N [--signal TERM] | monitor N [--every 60s] [--every-bytes N] [--mute on|off]
 dunctl skill ls | show <name>   (the skills the session can use: ~/.claude/skills, ~/.dun/skills, MCP, project; /skill off hides one)
 dunctl loop [ls] | next <interval> [--reason "…"] | stop [--reason "…"]   (this session's /loop; next and stop: the loop that fired last; docs/scheduling.md)
@@ -741,17 +741,33 @@ it goes to the main session.
 ### Which model a step's child runs on
 
 (USER 2026-12-01; `internal/harness/leantier.go`, `effortscale.go`,
-`internal/leanplan/effort.go`.) A step's `effort:` is on one scale:
+`internal/leanplan/effort.go`.) Effort is one scale, N.F from 1.0 to 3.9:
+N is the tier the child runs on (1 low, 2 medium, 3 high), F the thinking
+level on that tier's model, `.0` its lowest level and `.9` its highest. It
+is the only effort language of a step's `effort:`, `dunctl plan add
+--effort`, `dunctl agent run --effort`, plan go and conduct. Words are named
+points on it:
 
-- `low`, `medium`, `high`, or `1`, `2`, `3`: the tier the child runs on, at
-  the tier's default effort (`tiers.<t>.effort`, else the child default's
-  effort if set, else the tier's built-in: low `lowest`, medium the saved
-  `/effort` level, high `high`), whether or not the tier has a model.
-- `N.F`, 1.0 to 3.9: tier N (1 low, 2 medium, 3 high) and F the thinking
-  level on that tier's model: `.0` its lowest level, `.9` its highest,
-  spread evenly over the levels the model takes. The ten decimals are cut
-  into one run per level, the runs at the ends no shorter than the inner
-  ones:
+| word | point | word | point |
+|---|---|---|---|
+| `lowest` | 1.0 | `highest` | 3.9 |
+| `low` | 1.5 | `low-low`, `low-medium`, `low-high` | 1.0, 1.5, 1.9 |
+| `medium` | 2.5 | `medium-low`, `medium-medium`, `medium-high` | 2.0, 2.5, 2.9 |
+| `high` | 3.5 | `high-low`, `high-medium`, `high-high` | 3.0, 3.5, 3.9 |
+
+A bare `1`, `2` or `3`, or no effort (the default tier: `default_tier`, else
+medium), names no level: the child runs at the tier's default effort
+(`tiers.<t>.effort`, else the child default's effort if set, else the
+built-in: low the model's lowest, high `high`, medium the saved `/effort`
+level). Anything else (`4`, `0.5`, `2.55`, `huge`) is refused, in the plan
+file and by `dunctl`, with the scale's words. A provider level word
+(`xhigh`, `minimal`, `none`) is no effort here: it is refused, pointing to
+the scale. Provider levels stay internal: the ladder below, the clamp, logs,
+`dun doctor`.
+
+The decimal is spread evenly over the levels the tier's model takes: the
+ten decimals cut into one run per level, the runs at the ends no shorter
+than the inner ones.
 
 | levels the model takes | .0 | .1 | .2 | .3 | .4 | .5 | .6 | .7 | .8 | .9 |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -759,39 +775,45 @@ it goes to the main session.
 | minimal … max (6) | minimal | minimal | low | low | medium | high | xhigh | xhigh | max | max |
 | low medium high | low | low | low | low | medium | medium | high | high | high | high |
 
-  The levels a model takes are agentkit's clamp over its capability record
-  (minimal … max, less the ones its dialect does not express and the ones
-  the endpoint refused); a model with no client that clamps uses low,
-  medium, high, xhigh. A level the endpoint then refuses (xhigh, max) is
-  learned from its 400 and sent one lower (agentkit), and the record
-  narrows the ladder from then on. `dun doctor` prints each configured
-  tier's runs (`high scale 3.x: .0-.2 low · …`).
-- Anything else (`4`, `0.5`, `2.55`, `huge`) is refused, in the plan file
-  and by `dunctl plan add`, with the scale's words.
+The levels are agentkit's clamp over the model's capability record (minimal
+… max, less the ones its dialect does not express). Until the record knows
+a refused level, only low, medium, high, xhigh and the levels the record
+has seen served count, so a guess never asks for max; after a refusal, the
+levels the record says it takes. A model with no client that clamps uses
+low, medium, high, xhigh. A level the endpoint refuses is learned from its
+400 and resent one lower (agentkit). `dun doctor` prints each configured
+tier's runs (`high scale 3.x: .0-.2 low · …`); `dunctl plan go` prints a
+step's point as tier, model and level (`2.5 → medium: m on gw, effort
+high`).
 
-A step with no effort runs on the default tier (`default_tier`, else
-medium). The tier's model comes from `config.json`'s `tiers` (`/model`
-edits them); with none configured, a tier has no model and the child runs on
-the child default (`facets.child`, `--child-model`, else the session's
-model), as before tiers; a decimal then is on that model's ladder. Per
-field, the call beats the step beats the config:
+A tier's default effort is the decimal alone, a string in config.json
+(`"effort": ".5"`; `"0.5"` is read as it), set in `/model` with `e` on the
+tier's row (`.0`, `.3`, `.5`, `.7`, `.9`, then unset), which shows the level
+it is on the model (`.7 (xhigh)`). A provider word there (the form before)
+is read as legacy and written as its decimal on the next save (lowest,
+none, minimal, low `.0`; medium `.3`; high `.5`; xhigh `.7`; max `.9`).
+
+The tier's model comes from `config.json`'s `tiers` (`/model` edits them);
+with none configured, a tier has no model and the child runs on the child
+default (`facets.child`, `--child-model`, else the session's model), as
+before tiers; a decimal is then on that model's ladder. Per field, the call
+beats the step beats the config:
 
 | field | call | step | config |
 |---|---|---|---|
-| tier | `--tier`, else a scale `--effort`'s integer | its effort's tier | default tier |
+| tier | `--tier`, else `--effort`'s N | its effort's N | default tier |
 | model | `--model` (`[provider/]model`) | the tier's | child default |
-| effort | `--effort` | its decimal | the tier's effort |
+| effort | `--effort`'s F | its F | the tier's effort |
 
-`dunctl agent run --effort`: a value that starts with a digit is the scale
-(`--effort 2.5` is the medium tier at its model's .5 level, unless `--tier`
-names another tier); a word is the level as the provider names it (`high`,
-`xhigh`, `lowest`), on the step's tier, as before the scale. A step's
-`effort:` is always the scale: there `high` is the tier. The parent's own
-`[>]` step's effort sets its own level the same way (a word on the
-session model's ladder: lowest, middle, highest; a decimal its rung). The
-step-up on a fail streak (nudge `effort-step-up`) raises the level only;
-the tier is fixed at spawn. A tier that cannot run (provider logged out,
-no tool support) falls back to the child default, said in the result.
+The parent's own `[>]` step sets its own level: it has no tier, so `low`,
+`medium` and `high` keep their rule (the session model's lowest level above
+off, its middle, its highest, once the record knows a refused level; before
+that the level of that name), and any other point is cut over the whole
+scale, 1.0 to 3.9, on the session model's ladder. A bare integer leaves the
+session's level. The session's own `/effort` is unchanged (not the scale).
+The step-up on a fail streak (nudge `effort-step-up`) raises the level
+only; the tier is fixed at spawn. A tier that cannot run (provider logged
+out, no tool support) falls back to the child default, said in the result.
 
 The tiers were named fast, work and think before 2026-12-01; the old names
 are read everywhere a tier is named (config keys, `default_tier`,
@@ -802,9 +824,9 @@ Carl's setup:
 
 ```json
 "tiers": {
-  "high":   {"provider": "neon",     "model": "<model>", "effort": "high"},
-  "medium": {"provider": "deepseek", "model": "<model>", "effort": "high"},
-  "low":    {"provider": "deepseek", "model": "<model>", "effort": "low"}
+  "high":   {"provider": "neon",     "model": "<model>", "effort": ".5"},
+  "medium": {"provider": "deepseek", "model": "<model>", "effort": ".5"},
+  "low":    {"provider": "deepseek", "model": "<model>", "effort": ".0"}
 }
 ```
 

@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
+	"github.com/iodesystems/dun/internal/harness"
 )
 
 // The roles window (/model): every role with its model and where it came
@@ -41,9 +42,10 @@ var rolePurpose = map[string]string{
 	dunconfig.FacetIdentity: "captions and tags what is indexed; off: no captions or tags",
 }
 
-// tierEfforts are the default efforts e cycles a tier row through; ""
-// is none set (the tier's built-in default).
-var tierEfforts = []string{"", "lowest", "low", "medium", "high", "xhigh", "max"}
+// tierEfforts are the default efforts e cycles a tier row through: the
+// thinking decimal within the tier (USER 2026-12-01); "" is none set (the
+// tier's built-in default).
+var tierEfforts = []string{"", ".0", ".3", ".5", ".7", ".9"}
 
 // tierPick is tier name as config.json and the environment give it (the
 // engine's flags and the repo's dun.json are not this window's).
@@ -52,13 +54,31 @@ func (m tuiModel) tierPick(cfg dunconfig.DunConfig, name string) dunconfig.TierP
 	return t
 }
 
-// tierLine is a tier row, aligned with dunconfig.Resolved.Line.
-func tierLine(t dunconfig.TierPick) string {
-	what := "no model: the child default"
-	if t.On() {
-		what = t.What()
+// tierWhat is a tier in words: "big on fast, effort .7 (xhigh)", the
+// decimal's level on the model as its stored record knows it.
+func (m tuiModel) tierWhat(cfg dunconfig.DunConfig, t dunconfig.TierPick) string {
+	if !t.On() {
+		return "no model: the child default"
 	}
-	return fmt.Sprintf("%-9s %s · %s", t.Name, what, dunconfig.FirstNonEmpty(t.Source, dunconfig.SourceDefault))
+	frac, dec := dunconfig.TierEffortFrac(t.Effort)
+	eff := t.Effort
+	t.Effort = ""
+	what := t.What()
+	if dec {
+		url, dialect := m.url, ""
+		if p, ok := cfg.Named(t.Provider); ok {
+			url, dialect = p.URL, p.Reasoning
+		}
+		what += ", effort " + eff + " (" + harness.StoredScaleLevel(url, t.Model, dialect, frac) + ")"
+	} else if eff != "" {
+		what += ", effort " + eff
+	}
+	return what
+}
+
+// tierLine is a tier row, aligned with dunconfig.Resolved.Line.
+func (m tuiModel) tierLine(cfg dunconfig.DunConfig, t dunconfig.TierPick) string {
+	return fmt.Sprintf("%-9s %s · %s", t.Name, m.tierWhat(cfg, t), dunconfig.FirstNonEmpty(t.Source, dunconfig.SourceDefault))
 }
 
 // roleLines are the window's rows, in roleOrder.
@@ -70,7 +90,7 @@ func (m tuiModel) roleLines(cfg dunconfig.DunConfig) []string {
 	out := make([]string, 0, len(roleOrder))
 	for _, n := range roleOrder {
 		if isTierRow(n) {
-			out = append(out, tierLine(m.tierPick(cfg, n)))
+			out = append(out, m.tierLine(cfg, m.tierPick(cfg, n)))
 			continue
 		}
 		out = append(out, facets[n].Line())
@@ -86,11 +106,7 @@ func (m *tuiModel) saveTier(cfg dunconfig.DunConfig, name, provider, model, effo
 		return nil
 	}
 	t := m.tierPick(cfg, name)
-	what := "no model: the child default"
-	if t.On() {
-		what = t.What()
-	}
-	m.roleSaid(t.Name+": "+what+" · saved (new sessions)", true)
+	m.roleSaid(t.Name+": "+m.tierWhat(cfg, t)+" · saved (new sessions)", true)
 	return nil
 }
 

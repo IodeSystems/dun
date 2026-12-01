@@ -253,20 +253,21 @@ func TestParseEffort_Scale(t *testing.T) {
 		tier string
 		frac int
 	}{
-		"": {"", -1}, "low": {"low", -1}, " High ": {"high", -1}, "1": {"low", -1}, "2": {"medium", -1}, "3": {"high", -1},
-		"1.0": {"low", 0}, "2.5": {"medium", 5}, "3.9": {"high", 9},
+		"": {"", -1}, "low": {"low", 5}, " High ": {"high", 5}, "medium": {"medium", 5}, "1": {"low", -1}, "2": {"medium", -1}, "3": {"high", -1},
+		"1.0": {"low", 0}, "2.5": {"medium", 5}, "3.9": {"high", 9}, "lowest": {"low", 0}, "highest": {"high", 9},
+		"medium-low": {"medium", 0}, "low-high": {"low", 9}, "high-high": {"high", 9}, "high-medium": {"high", 5},
 	} {
 		tier, frac, err := ParseEffort(in)
 		if err != nil || tier != want.tier || frac != want.frac {
 			t.Errorf("%q: %q %d %v", in, tier, frac, err)
 		}
 	}
-	for _, bad := range []string{"0", "4", "0.5", "4.0", "2.55", "2.", ".5", "huge", "xhigh", "1,5"} {
+	for _, bad := range []string{"0", "4", "0.5", "4.0", "2.55", "2.", ".5", "huge", "xhigh", "minimal", "none", "1,5", "low-", "mid-low"} {
 		if _, _, err := ParseEffort(bad); err == nil {
 			t.Errorf("%q taken", bad)
 		}
 	}
-	ok := "## 1 [ ] a\neffort: 2.5\ndone when: x\n\n## 2 [ ] b\neffort: 3\ndone when: x\n"
+	ok := "## 1 [ ] a\neffort: 2.5\ndone when: x\n\n## 2 [ ] b\neffort: 3\ndone when: x\n\n## 3 [ ] c\neffort: low-high\ndone when: x\n"
 	if _, probs := Parse(ok); len(probs) != 0 {
 		t.Errorf("scale refused: %v", probs)
 	}

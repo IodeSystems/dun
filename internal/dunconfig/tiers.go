@@ -24,7 +24,8 @@ import (
 //
 // An old name (fast, work, think) is read wherever a tier is named: a key
 // of tiers, default_tier, a side_calls value, --tier-fast, DUN_TIER_FAST.
-// LoadConfigFile renames the keys, so a save writes the new names.
+// LoadConfigFile renames the keys, so a save writes the new names, and
+// writes a tier's legacy effort word as its decimal (TierEffortFrac).
 //
 // A repo's dun.json may set a tier's use text and default_tier, nothing else
 // (RepoTiers): a committed file does not pick what this machine pays for.
@@ -81,6 +82,16 @@ func oldName(t string) string {
 // values to the new names (LoadConfigFile), so a save writes them.
 func (c *DunConfig) canonTiers() {
 	c.canonTierKeys()
+	// A legacy level word as a tier's effort is written as its decimal.
+	for n, t := range c.Tiers {
+		if f, ok := LegacyTierEffortFrac(t.Effort); ok {
+			t.Effort = TierEffortString(f)
+			c.Tiers[n] = t
+		} else if f, ok := TierEffortFrac(t.Effort); ok {
+			t.Effort = TierEffortString(f)
+			c.Tiers[n] = t
+		}
+	}
 	if IsTier(c.DefaultTier) {
 		c.DefaultTier = CanonTier(c.DefaultTier)
 	}
@@ -284,8 +295,10 @@ func (c DunConfig) ResolveTiers(flags TierFlags, env func(string) string, repo R
 		}
 		if t.Model != "" {
 			t.Effort = strings.TrimSpace(f.Effort)
-			if t.Effort != "" && !ValidEffort(t.Effort) {
-				set.Warnings = append(set.Warnings, fmt.Sprintf("tiers.%s.effort %q is not a level (%s); ignored", name, t.Effort, EffortWords))
+			if f, ok := TierEffortFrac(t.Effort); ok {
+				t.Effort = TierEffortString(f)
+			} else if t.Effort != "" && !ValidEffort(t.Effort) {
+				set.Warnings = append(set.Warnings, fmt.Sprintf("tiers.%s.effort %q is not a thinking decimal (%s); ignored", name, t.Effort, TierEffortWords))
 				t.Effort = ""
 			}
 			if t.Provider != "" {
@@ -331,6 +344,47 @@ func (c DunConfig) ResolveTiers(flags TierFlags, env func(string) string, repo R
 		break
 	}
 	return set
+}
+
+// A tier's default effort (USER 2026-12-01) is the thinking decimal within
+// the tier, as a string: ".0" its model's lowest level … ".9" its highest
+// (the decimal of the scale N.F; harness effortscale.go maps it onto the
+// model's ladder). "0.5" is read as ".5"; a save writes ".5". A provider
+// level word (low, xhigh: the form before) is read as legacy, sent as that
+// level; /model writes the decimal in its place (LegacyTierEffortFrac).
+
+// TierEffortWords names the values a tier's effort takes.
+const TierEffortWords = ".0 (its model's lowest level) to .9 (its highest)"
+
+// TierEffortFrac reads a tier's effort decimal: ".5" or "0.5" is 5.
+func TierEffortFrac(s string) (int, bool) {
+	s = strings.TrimPrefix(strings.TrimSpace(s), "0")
+	if len(s) == 2 && s[0] == '.' && s[1] >= '0' && s[1] <= '9' {
+		return int(s[1] - '0'), true
+	}
+	return 0, false
+}
+
+// TierEffortString is decimal f as written: ".5".
+func TierEffortString(f int) string { return fmt.Sprintf(".%d", f) }
+
+// LegacyTierEffortFrac is the decimal a legacy level word is written as:
+// its place on the ladder low, medium, high, xhigh (lowest, none, minimal
+// and low .0, medium .3, high .5, xhigh .7, max .9). false: not a level.
+func LegacyTierEffortFrac(s string) (int, bool) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "lowest", "none", "off", "minimal", "low":
+		return 0, true
+	case "medium":
+		return 3, true
+	case "high":
+		return 5, true
+	case "xhigh":
+		return 7, true
+	case "max":
+		return 9, true
+	}
+	return 0, false
 }
 
 // EffortWords names the effort values config.json and the flags take.

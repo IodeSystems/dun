@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/iodesystems/dun/internal/dunconfig"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -657,26 +658,19 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	if tier != "" && !isTierName(tier) {
 		return nil, fmt.Errorf("tier %q: want %s", tier, strings.Join(TierNames, ", "))
 	}
-	// A scale value (effortscale.go: it starts with a digit) names the tier
-	// when the call names none, and its decimal the level on the model the
+	// The effort is the scale (effortscale.go): its integer names the tier
+	// when the call names none, its decimal the level on the model the
 	// child gets, set below; a bare integer leaves the tier's default.
 	scaleFrac := -1
-	if isScale(strings.TrimSpace(effort)) {
-		t, frac, err := parseScale(effort)
-		if err != nil {
+	if effort != "" {
+		if err := checkScale(effort); err != nil {
 			return nil, err
 		}
+		t, frac, _ := parseScale(effort)
 		if tier == "" {
 			tier = t
 		}
 		scaleFrac, effort = frac, ""
-	}
-	if effort != "" {
-		e, ok := NormalizeEffort(effort)
-		if !ok {
-			return nil, fmt.Errorf("effort %q: want %s", effort, EffortChoices)
-		}
-		effort = e
 	}
 	rr := h.resolver(ctx)
 	rr.Profile = nil // clamped below, to the model the child gets
@@ -688,6 +682,9 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	// start, and a typo must not quietly mean the saved level.
 	checkEffort := func(c RoleChoice) error {
 		if w := c.Effort.Wanted; w != "" {
+			if _, dec := dunconfig.TierEffortFrac(w); dec {
+				return nil // a tier's decimal, on its model below
+			}
 			if _, ok := NormalizeEffort(w); !ok {
 				return fmt.Errorf("effort %q (%s): want %s", w, c.EffortSource, EffortChoices)
 			}
@@ -751,6 +748,7 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	if scaleFrac >= 0 {
 		role.Effort.Wanted, role.EffortSource = scaleLevel(prof, scaleFrac), srcCall
 	}
+	role.Effort.Wanted = tierLevel(prof, role.Effort.Wanted)
 	eff := efforts.Clamp(prof, role.Effort.Wanted)
 	if role.Effort.Wanted == "" {
 		eff = efforts.Clamp(prof, LoadEffort())

@@ -121,19 +121,21 @@ Code: `internal/dunconfig/tiers.go`; the decision is "Model tiers" in
 medium and high (before 2026-12-01 fast, work and think; the old names are
 read everywhere, a save writes the new ones), set in `config.json` beside
 `facets`, and in `/model` (a row per tier: enter its model, e its default
-effort, x reset):
+effort, x reset). A tier's effort is the thinking decimal within the tier
+(`.0` its model's lowest level … `.9` its highest; a provider word there is
+legacy, written as a decimal on save; `lean.md`):
 
 ```json
 "tiers": {
-  "low":  {"provider": "local", "model": "chat-fast", "effort": "low"},
-  "high": {"provider": "work", "model": "chat-big", "effort": "high"}
+  "low":  {"provider": "local", "model": "chat-fast", "effort": ".0"},
+  "high": {"provider": "work", "model": "chat-big", "effort": ".5"}
 },
 "default_tier": "medium",
 "side_calls": {"suggest": "low"}
 ```
 
-- A plan step's effort picks its child's tier (low/1, medium/2, high/3; a
-  decimal also the level: `lean.md` "Which model a step's child runs on");
+- A plan step's effort (the scale 1.0-3.9, or low 1.5, medium 2.5, high
+  3.5 …) picks its child's tier and the level on it: `lean.md` "Which model a step's child runs on");
   `dunctl agent run --tier`, `--model` override it. A tier with no model
   (here: medium) is the child default: `facets.child` (legacy: no longer a
   `/model` row, still read), `--child-model` (legacy), else the session's

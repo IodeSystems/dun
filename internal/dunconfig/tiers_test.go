@@ -158,7 +158,7 @@ func TestValidEffort(t *testing.T) {
 	c := tierCfg()
 	c.Tiers[TierHigh] = Tier{Model: "big", Effort: "huge"}
 	set := c.ResolveTiers(TierFlags{}, nil, RepoTiers{})
-	if th, _ := set.Get(TierHigh); th.Effort != "" || !strings.Contains(strings.Join(set.Warnings, "\n"), `tiers.high.effort "huge" is not a level`) {
+	if th, _ := set.Get(TierHigh); th.Effort != "" || !strings.Contains(strings.Join(set.Warnings, "\n"), `tiers.high.effort "huge" is not a thinking decimal`) {
 		t.Errorf("think %+v, warnings %q", th, set.Warnings)
 	}
 }
@@ -211,5 +211,30 @@ func TestTierAliases(t *testing.T) {
 	c.SetTier(TierLow, "", "", "")
 	if c.Tiers[TierLow] != (Tier{Use: "old use"}) {
 		t.Errorf("SetTier empty: %+v", c.Tiers)
+	}
+}
+
+// A tier's effort is the decimal within the tier (USER 2026-12-01); a
+// legacy level word is read and written as its decimal.
+func TestTierEffortDecimal(t *testing.T) {
+	for in, want := range map[string]int{".5": 5, "0.7": 7, " .0 ": 0, ".9": 9} {
+		if f, ok := TierEffortFrac(in); !ok || f != want {
+			t.Errorf("%q: %d %v", in, f, ok)
+		}
+	}
+	for _, bad := range []string{"", "5", ".55", "1.5", "high", ".x"} {
+		if _, ok := TierEffortFrac(bad); ok {
+			t.Errorf("%q taken", bad)
+		}
+	}
+	c := facetCfg()
+	c.Tiers = map[string]Tier{"fast": {Model: "s", Effort: "low"}, TierMedium: {Model: "m", Effort: "0.3"}, TierHigh: {Model: "b", Effort: "xhigh"}}
+	c.canonTiers()
+	if c.Tiers[TierLow].Effort != ".0" || c.Tiers[TierMedium].Effort != ".3" || c.Tiers[TierHigh].Effort != ".7" {
+		t.Errorf("legacy written as decimals: %+v", c.Tiers)
+	}
+	set := c.ResolveTiers(TierFlags{}, nil, RepoTiers{})
+	if h, _ := set.Get(TierHigh); h.Effort != ".7" || len(set.Warnings) != 0 {
+		t.Errorf("resolved %+v %v", h, set.Warnings)
 	}
 }

@@ -87,20 +87,20 @@ func TestLeanTier_Precedence(t *testing.T) {
 		d                          stepDispatch
 		tier, provider, model, eff string
 	}{
-		{"step only: the tier, its default effort", "low", stepDispatch{}, TierLow, "", "", ""},
-		{"medium", "medium", stepDispatch{}, TierMedium, "", "", ""},
-		{"bare integer", "3", stepDispatch{}, TierHigh, "", "", ""},
+		{"step word: its tier, its point", "low", stepDispatch{}, TierLow, "", "", "low"},
+		{"medium", "medium-high", stepDispatch{}, TierMedium, "", "", "medium-high"},
+		{"bare integer: the tier's default", "3", stepDispatch{}, TierHigh, "", "", ""},
 		{"decimal: tier and level", "2.5", stepDispatch{}, TierMedium, "", "", "2.5"},
 		{"no effort: config", "", stepDispatch{}, "", "", "", ""},
-		{"call tier over step", "low", stepDispatch{tier: "think"}, TierHigh, "", "", ""},
+		{"call tier over step", "low", stepDispatch{tier: "think"}, TierHigh, "", "", "low"},
 		{"call tier keeps the step's decimal", "1.9", stepDispatch{tier: "high"}, TierHigh, "", "", "1.9"},
-		{"call raw effort over step", "low", stepDispatch{effort: "high"}, TierLow, "", "", "high"},
+		{"call effort over step, its tier too", "low", stepDispatch{effort: "high"}, TierHigh, "", "", "high"},
 		{"call scale effort picks the tier", "low", stepDispatch{effort: "3.0"}, TierHigh, "", "", "3.0"},
 		{"call tier over call scale", "", stepDispatch{tier: "fast", effort: "3.9"}, TierLow, "", "", "3.9"},
-		{"call model", "high", stepDispatch{model: "m1"}, TierHigh, "", "m1", ""},
-		{"call provider/model", "high", stepDispatch{model: "local/m1"}, TierHigh, "local", "m1", ""},
+		{"call model", "3", stepDispatch{model: "m1"}, TierHigh, "", "m1", ""},
+		{"call provider/model", "3", stepDispatch{model: "local/m1"}, TierHigh, "local", "m1", ""},
 		{"unknown head stays whole", "", stepDispatch{model: "org/m1"}, "", "", "org/m1", ""},
-		{"all three", "low", stepDispatch{tier: "work", model: "m", effort: "medium"}, TierMedium, "", "m", "medium"},
+		{"all three", "low", stepDispatch{tier: "work", model: "m", effort: "lowest"}, TierMedium, "", "m", "lowest"},
 	} {
 		tier, prov, model, eff := h.leanSpawnChoice(c.stepEffort, c.d)
 		if tier != c.tier || prov != c.provider || model != c.model || eff != c.eff {
@@ -115,7 +115,7 @@ func TestLeanTier_BadCallRefused(t *testing.T) {
 	if _, msg := ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "s", "effort": "low", "done_when": "ok"}); msg != "" {
 		t.Fatal(msg)
 	}
-	for _, p := range []map[string]any{{"step": "1", "tier": "huge"}, {"step": "1", "effort": "loud"}, {"step": "1", "effort": "4.2"}, {"step": "1", "effort": "2.55"}, {"step": "1", "effort": "0.5"}} {
+	for _, p := range []map[string]any{{"step": "1", "tier": "huge"}, {"step": "1", "effort": "loud"}, {"step": "1", "effort": "4.2"}, {"step": "1", "effort": "2.55"}, {"step": "1", "effort": "0.5"}, {"step": "1", "effort": "xhigh"}, {"step": "1", "effort": "minimal"}} {
 		if _, msg := ctlCall(t, h, h.lean.token, "agent.run", p); msg == "" {
 			t.Errorf("%v: no refusal", p)
 		}

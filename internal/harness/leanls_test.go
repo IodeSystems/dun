@@ -145,7 +145,7 @@ func TestLean_AgentLs(t *testing.T) {
 	idle := func() bool { st, _, _, _ := sa.snapshot(); return st == agentIdle }
 	leanWait(t, "child idle", idle)
 	out, _ := ctlCall(t, h, h.lean.token, "agent.ls", nil)
-	if !strings.HasPrefix(out, "step 1 · child 1 · waiting-on-ask · effort none · ") || !strings.HasSuffix(out, " · ok") {
+	if !strings.HasPrefix(out, "step 1 · child 1 · waiting-on-ask · effort high · ") || !strings.HasSuffix(out, " · ok") {
 		t.Errorf("asked: %q", out)
 	}
 	ctlCall(t, h, h.lean.token, "agent.tell", map[string]any{"step": "1", "message": "the first"})

@@ -128,7 +128,7 @@ func TestHarnessInfo_ChildCommandsNameTheChild(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(h.Close)
-	sa, err := h.spawnAgent(context.Background(), "say done", "local", "qwen3-8b", EffortLow, "")
+	sa, err := h.spawnAgent(context.Background(), "say done", "local", "qwen3-8b", "low-low", "") // 1.0: low on the default ladder
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestHarnessInfo_LiveEnvFollowsTheSession(t *testing.T) {
 		t.Errorf("HostExec: %+v", r)
 	}
 	// A child's own.
-	sa, err := h.spawnAgent(context.Background(), "x", "local", "qwen3-8b", EffortLow, "")
+	sa, err := h.spawnAgent(context.Background(), "x", "local", "qwen3-8b", "low-low", "")
 	if err != nil {
 		t.Fatal(err)
 	}
