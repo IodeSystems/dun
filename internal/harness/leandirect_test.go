@@ -58,6 +58,10 @@ func TestLeanDirect_ToolsJoinAndRoute(t *testing.T) {
 	if got := strings.Join(h.ToolNames(), ","); !strings.Contains(got, "fake__echo") || strings.Contains(got, "hidden") {
 		t.Errorf("ToolNames: %s", got)
 	}
+	// The change's notice is said asynchronously (leanMCPAnnounce); let it
+	// land and drain it, so it does not ride the call's result below.
+	h.lean.announcing.Wait()
+	h.notes()
 	if out := leanCall(t, h, "c1", "fake__echo", map[string]any{"x": 2}); out != "x=2 s=<nil>" {
 		t.Errorf("fake__echo: %q", out)
 	}
