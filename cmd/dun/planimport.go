@@ -63,7 +63,8 @@ func planImportCmd(h *harness.Harness, action string) string {
 // planStepEvent is a plan_step event for a harness note.
 func planStepEvent(n harness.PlanStepNote) *proto.PlanStep {
 	return &proto.PlanStep{Kind: n.Kind, Step: n.Step, Child: n.Child, Attempt: n.Attempt, Context: n.Context,
-		Isolation: n.Isolation, Conduct: n.Conduct, TokensIn: n.Tokens.In, TokensCached: n.Tokens.Cached,
+		Isolation: n.Isolation, Conduct: n.Conduct, Model: n.Who.Model, Provider: n.Who.Provider, Tier: n.Who.Tier, Effort: n.Who.Effort,
+		Cost: n.Cost.Amount, CostCurrency: n.Cost.Currency, CostRounds: n.Cost.Rounds, TokensIn: n.Tokens.In, TokensCached: n.Tokens.Cached,
 		TokensOut: n.Tokens.Out, Rounds: n.Rounds, Reads: n.Reads, Rereads: n.Rereads, Command: n.Command,
 		Exit: n.Exit, Output: n.Output, OK: n.OK, Problems: n.Problems, FilesChanged: n.FilesChanged,
 		Deviations: n.Deviations, Reason: n.Reason}

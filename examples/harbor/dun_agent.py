@@ -13,9 +13,17 @@ from the worker's environment). The reasoning effort is dun's own /effort level,
 written to $DUN_HOME/effort.json and sent as reasoning_effort (DUN_REASONING=openai).
 
 dun runs in engine mode (--engine): the JSON event log goes to /logs/agent/dun.jsonl,
-and its usage event gives the token counts. cost_usd is priced from those counts
-with DUN_PRICE_IN / DUN_PRICE_CACHED / DUN_PRICE_OUT (USD per 1M tokens); without
-them it is left unset.
+and its usage event gives the token counts. cost_usd is dun's own figure when it has
+one: the usage event's spend.session_cost is the sum of the costs the gateway
+reported per response, children and side calls included, so a run on mixed models
+is priced per response by whoever served it. When the gateway reported a cost for
+only some responses, the run was killed before a usage event, or the currency is
+not USD, cost_usd is priced per model from the token counts instead: the parent's
+at DUN_PRICE_IN / DUN_PRICE_CACHED / DUN_PRICE_OUT (USD per 1M tokens, the price
+of DUN_MODEL), each child's at its own model's entry in DUN_PRICES (a JSON object,
+or a path to one: {"model-id": {"in": 1.0, "cached": 0.1, "out": 4.0}}, USD per
+1M). A model with no price leaves cost_usd unset: the run's cost is unknown, never
+priced at another model's rate. /logs/agent/cost.json records how it was priced.
 
 Memory (dun's memory tool and recall of notes) is off: DUN_MEMORY=0 unless the
 worker's environment sets DUN_MEMORY, e.g. DUN_MEMORY=1 for a run that wants it.
@@ -119,6 +127,68 @@ def usage_totals(lines) -> "tuple[int, int, int] | None":
     return processed + pend[0], cached + pend[1], generated + pend[2]
 
 
+def usage_spend(lines) -> "dict | None":
+    """The last usage event's spend (proto.Spend: the session's summed
+    gateway-reported cost over every model it used), or None."""
+    spend = None
+    for line in lines:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if e.get("type") == "usage":
+            spend = e.get("spend")
+    return spend if isinstance(spend, dict) else None
+
+
+def dun_cost(spend: "dict | None") -> "float | None":
+    """The session's cost in USD as dun's gateway reported it, or None when
+    unknown: none reported, another currency or mixed currencies, or only
+    some responses carried a cost (a partial sum is not the run's cost)."""
+    if not spend or spend.get("session_cost") is None or spend.get("mixed"):
+        return None
+    if spend.get("currency") not in ("USD", "USD estimate"):
+        return None
+    if int(spend.get("costed_calls") or 0) < int(spend.get("calls") or 0):
+        return None
+    return float(spend["session_cost"])
+
+
+def model_prices(env=None) -> "dict[str, tuple[float, float, float]]":
+    """Per-model prices (USD per token) in, cached, out: DUN_PRICES (a JSON
+    object or the path of one) and DUN_PRICE_* for DUN_MODEL."""
+    env = os.environ if env is None else env
+    out: dict = {}
+    raw = env.get("DUN_PRICES") or ""
+    if raw:
+        try:
+            tab = json.loads(raw if raw.lstrip().startswith("{") else Path(raw).read_text())
+        except (OSError, ValueError):
+            tab = {}
+        for m, p in (tab.items() if isinstance(tab, dict) else []):
+            try:
+                out[m] = (float(p["in"]) / 1e6, float(p["cached"]) / 1e6, float(p["out"]) / 1e6)
+            except (KeyError, TypeError, ValueError):
+                pass
+    legacy = [env.get(k) for k in ("DUN_PRICE_IN", "DUN_PRICE_CACHED", "DUN_PRICE_OUT")]
+    if all(legacy) and env.get("DUN_MODEL"):
+        out.setdefault(env["DUN_MODEL"], tuple(float(x) / 1e6 for x in legacy))  # type: ignore[arg-type]
+    return out
+
+
+def priced_cost(parts: "list[tuple[str, int, int, int]]", prices: dict) -> "tuple[float | None, list]":
+    """(cost, detail) of (model, processed, cached, generated) parts, each at
+    its own model's price. None when any part's model has no price."""
+    total, detail, missing = 0.0, [], False
+    for model, pr, ca, ge in parts:
+        p = prices.get(model)
+        cost = None if p is None else pr * p[0] + ca * p[1] + ge * p[2]
+        missing = missing or cost is None
+        total += cost or 0.0
+        detail.append({"model": model, "in": pr, "cached": ca, "out": ge, "cost": cost})
+    return (None if missing else total), detail
+
+
 def _json(path: Path):
     try:
         return json.loads(path.read_text(errors="replace"))
@@ -182,6 +252,8 @@ def children_index(logs: Path) -> list:
         row = rows[num]
         step, run = runs.get(num, (None, None))
         row["step"], row["attempt"] = step, (run or {}).get("attempt")
+        for k in ("model", "provider", "tier", "effort", "cost", "cost_currency"):
+            row[k] = (run or {}).get(k)
         if run is not None:
             t = run.get("tokens") or {}
             row["tokens"] = {"in": int(t.get("in") or 0), "cached": int(t.get("cached") or 0), "out": int(t.get("out") or 0)}
@@ -380,7 +452,19 @@ class Dun(BaseInstalledAgent):
         context.n_input_tokens = processed + cached
         context.n_cache_tokens = cached
         context.n_output_tokens = generated
-        prices = [os.environ.get(k) for k in ("DUN_PRICE_IN", "DUN_PRICE_CACHED", "DUN_PRICE_OUT")]
-        if all(prices):
-            pin, pcached, pout = (float(p) / 1e6 for p in prices)  # type: ignore[arg-type]
-            context.cost_usd = processed * pin + cached * pcached + generated * pout
+        cost = dun_cost(usage_spend(log.read_text(errors="replace").splitlines()))
+        source, detail = "dun", None
+        if cost is None:
+            # Per model: the parent on DUN_MODEL, each child on its own model.
+            main = os.environ.get("DUN_MODEL") or self.model_name or ""
+            parts = [(main, *totals)] + [(r.get("model") or main, r["tokens"]["in"], r["tokens"]["cached"], r["tokens"]["out"])
+                                         for r in kids]
+            cost, detail = priced_cost(parts, model_prices())
+            source = "prices" if cost is not None else "unknown"
+        context.cost_usd = cost
+        try:
+            (self.logs_dir / "cost.json").write_text(json.dumps({"cost_usd": cost, "source": source, "parts": detail,
+                                                                  "children": [{k: r.get(k) for k in ("child", "step", "model", "cost", "cost_currency")}
+                                                                               for r in kids]}, indent=1) + "\n")
+        except OSError:
+            pass

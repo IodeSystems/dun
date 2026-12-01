@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/procstat"
 )
@@ -116,8 +117,12 @@ func (h *Harness) leanAgentLs() string {
 		if first == "" {
 			first = "(no report yet)"
 		}
-		lines = append(lines, fmt.Sprintf("step %s · child %d · %s · effort %s · %s · %s",
-			sa.leanStep, sa.num, st, eff, roundDur(since), oneLine(first, 100)))
+		sa.track.mu.Lock()
+		cost := sa.track.stepCost()
+		rounds := sa.track.rounds
+		sa.track.mu.Unlock()
+		lines = append(lines, fmt.Sprintf("step %s · child %d · %s · effort %s · %s · %s · %s · %s",
+			sa.leanStep, sa.num, st, eff, sa.who().label(), costLabel(cost, rounds), roundDur(since), oneLine(first, 100)))
 	}
 	queued := h.queuedSpawns()
 	lines = append(lines, queued...)
@@ -321,4 +326,43 @@ func leanSecs(s string) (int, error) {
 		return 0, fmt.Errorf("--every %q: a duration (60s, 2m), 0 off", s)
 	}
 	return int(d.Round(time.Second) / time.Second), nil
+}
+
+// label is "tier: model (provider)", parts left out when empty.
+func (w StepWho) label() string {
+	l := w.Model
+	if l == "" {
+		l = "session model"
+	}
+	if w.Tier != "" {
+		l = w.Tier + ": " + l
+	}
+	if w.Provider != "" {
+		l += " (" + w.Provider + ")"
+	}
+	return l
+}
+
+// costLabel is a run's cost for a line: "$0.0123", "~$0.0123" (an estimate
+// dun's gateway computed), "$0.0123 partial" (not every round reported one),
+// "cost unknown" (none did).
+func costLabel(c StepCost, rounds int) string {
+	if c.Amount == nil {
+		if c.Currency == "mixed" {
+			return "cost mixed currencies"
+		}
+		return "cost unknown"
+	}
+	s := fmt.Sprintf("$%.4f", *c.Amount)
+	switch c.Currency {
+	case llm.CurrencyUSD:
+	case llm.CurrencyUSDEstimate:
+		s = "~" + s
+	default:
+		s = fmt.Sprintf("%.4f %s", *c.Amount, c.Currency)
+	}
+	if rounds > c.Rounds {
+		s += " partial"
+	}
+	return s
 }

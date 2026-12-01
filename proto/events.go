@@ -1365,6 +1365,17 @@ type PlanStep struct {
 	Context   string `json:"context,omitempty"`
 	Isolation string `json:"isolation,omitempty"`
 	Conduct   bool   `json:"conduct,omitempty"`
+	// dispatch, reopen, done: what the child runs on.
+	Model    string `json:"model,omitempty"`
+	Provider string `json:"provider,omitempty"`
+	Tier     string `json:"tier,omitempty"`
+	Effort   string `json:"effort,omitempty"`
+	// done: the sum of the costs the gateway reported for the child's
+	// responses (absent: none did, so unknown, not $0), their currency and
+	// how many responses had one.
+	Cost         *float64 `json:"cost,omitempty"`
+	CostCurrency string   `json:"cost_currency,omitempty"`
+	CostRounds   int      `json:"cost_rounds,omitempty"`
 	// done: the child's run, cumulative over its life.
 	TokensIn     int `json:"tokens_in,omitempty"`
 	TokensCached int `json:"tokens_cached,omitempty"`

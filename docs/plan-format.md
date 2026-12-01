@@ -214,13 +214,17 @@ else `<session>.plan/plan.result.json` in `$DUN_HOME`.
     "files_changed": ["cmd/x.go"], "deviations": ["…"],
     "runs": [{"child": 1, "attempt": 1, "context": "step+notes", "isolation": "shared",
               "tokens": {…}, "rounds": 4, "reads": 6, "rereads": 1,
+              "model": "m", "provider": "gw", "tier": "fast", "effort": "low",
+              "cost": 0.0123, "cost_currency": "USD", "cost_rounds": 4,
               "report": "…", "summary": "…", "files_changed": […], "deviations": […],
               "check_exit": 0, "check_ok": true,
               "started": "…", "ended": "…"}]
   }],
   "totals": {"steps": 3, "done": 3, "open": 0, "blocked": 0, "dropped": 0,
              "reopens": 1, "rounds": 19,
-             "main_tokens": {…}, "sub_tokens": {…}, "tokens": {…}}
+             "main_tokens": {…}, "sub_tokens": {…}, "tokens": {…},
+             "cost": 0.05, "cost_currency": "USD", "cost_unknown_runs": 0,
+             "by_model": [{"model": "gw/m", "runs": 3, "tokens": {…}, "cost": 0.05}]}
 }
 ```
 
@@ -228,6 +232,17 @@ else `<session>.plan/plan.result.json` in `$DUN_HOME`.
   `cached` those served from its cache, `out` those generated; a run's are
   its sub-agent's whole life. A step's include the main session's while the
   step was its own. `main_tokens` is the main session's whole run.
+- A run's `model`, `provider`, `tier` and `effort` are what its child ran on
+  (a model or provider the spawn did not name is the session's). `cost` is
+  the sum of the costs the gateway reported for the child's responses
+  (`cost_currency` "USD", or "USD estimate" for a price the gateway computed),
+  `cost_rounds` how many responses had one against `rounds`. No `cost` means
+  none reported one: unknown, never 0, and dun prices nothing itself (it has
+  no per-model price table). The child's own rounds only: its side calls
+  (fold, recap) are in the session's spend, not the run's. A step's and the
+  totals' `cost` sum the runs that have one; `cost_unknown_runs` counts those
+  that do not, so their tokens are in `sub_tokens` and not in the cost.
+  `by_model` splits the children's runs by model.
 - `by` is `main` for a step the main session worked or closed itself, even
   one closed straight from todo.
 - `since_prev` (with `since_prev_rounds`) is set when the main session closed
@@ -250,8 +265,8 @@ Engine mode (`--engine`) emits `plan_step` beside `plan_advance`:
 
 | kind | when | fields |
 |---|---|---|
-| `dispatch` | a sub-agent starts on a step | step, child, attempt, context, isolation |
-| `done` | its run ends | the above, tokens_in/cached/out, rounds, reads, rereads, files_changed, deviations |
+| `dispatch` | a sub-agent starts on a step | step, child, attempt, context, isolation, model, provider, tier, effort |
+| `done` | its run ends | the above, tokens_in/cached/out, rounds, reads, rereads, cost, cost_currency, cost_rounds, files_changed, deviations |
 | `join` | dun's join of the run (conduct) | command, exit, output, ok, problems, files_changed, deviations |
 | `reopen` | a step sent back (its new dispatch) | reason, attempt |
 | `block` | a reopen past the limit | reason |
