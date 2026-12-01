@@ -365,16 +365,85 @@ func TestMCPServersView_ReplyFlash(t *testing.T) {
 	}
 }
 
-// In a lean session the mode column reads scripted (mcpx); legacy is
-// unchanged.
+// In a lean session the mode column reads scripted (mcpx) or direct
+// (+mcpx); legacy is unchanged.
 func TestMCPServersView_LeanCell(t *testing.T) {
-	st := harness.ServerState{ID: "vay", Proto: "https", ViaFrom: mcpserver.ScopeGlobal, Lean: true}
+	st := harness.ServerState{ID: "vay", Proto: "https", ViaFrom: mcpserver.ScopeGlobal, Lean: true, LeanMode: mcpserver.LeanScripted}
 	if got := mcptable.ViaCell(st); got != "scripted (mcpx)" {
 		t.Errorf("lean cell %q", got)
 	}
+	st.LeanMode = mcpserver.LeanDirect
+	if got := mcptable.ViaCell(st); got != "direct (+mcpx)" {
+		t.Errorf("lean direct cell %q", got)
+	}
 	legacy := st
-	legacy.Lean, legacy.Via, legacy.ViaGlobal = false, mcpserver.ViaShell, mcpserver.ViaShell
+	legacy.Lean, legacy.LeanMode, legacy.Via, legacy.ViaGlobal = false, "", mcpserver.ViaShell, mcpserver.ViaShell
 	if got := mcptable.ViaCell(legacy); got != "scripted (global)" {
 		t.Errorf("legacy cell %q", got)
+	}
+}
+
+// leanTable is the /mcp table on lean rows.
+func leanTable(t *testing.T, states []harness.ServerState) (*tuiModel, *bytes.Buffer) {
+	t.Helper()
+	var buf bytes.Buffer
+	m := newTUIModel(&dunProc{stdin: bufCloser{&buf}}, "/ws")
+	nm, _ := m.Update(tea.WindowSizeMsg{Width: 140, Height: 30})
+	m = nm.(tuiModel)
+	m.openMCPServers()
+	list := []any{}
+	for _, st := range states {
+		b, _ := json.Marshal(enginecmd.ServersProto([]harness.ServerState{st})[0])
+		var o map[string]any
+		_ = json.Unmarshal(b, &o)
+		list = append(list, o)
+	}
+	m = m.feed(evMsg{"type": "server", "id": enginecmd.AllServers, "message": "mcp servers …", "servers": list})
+	return &m, &buf
+}
+
+// In lean, m cycles scripted ↔ direct where the mode is decided and the
+// flash says what that does; i cycles only the instances valid for the
+// scope that switched the server on (D3); the detail says what m does.
+func TestMCPServersView_LeanKeys(t *testing.T) {
+	scripted := harness.ServerState{ID: "vay", Proto: "https", Auto: true, Lean: true, LeanMode: mcpserver.LeanScripted,
+		ViaFrom: mcpserver.ViaFromDefault, From: mcpserver.ScopeGlobal, Global: "on", Instance: mcpserver.InstanceShared, InstanceFrom: mcpserver.ScopeGlobal}
+	direct := scripted
+	direct.ID, direct.LeanMode, direct.ViaFrom, direct.ViaSession = "wex", mcpserver.LeanDirect, mcpserver.ScopeSession, mcpserver.ViaDirect
+	direct.From, direct.Session, direct.Global = mcpserver.ScopeProject, "", "off"
+	direct.Project, direct.Instance, direct.InstanceFrom = "on", mcpserver.InstanceSession, mcpserver.ViaFromDefault
+	m, buf := leanTable(t, []harness.ServerState{scripted, direct})
+	m.pg.cur = 0
+	if got := pressKey(m, buf, "m"); got != "mcp mode vay direct --global" {
+		t.Errorf("m on scripted: %q", got)
+	}
+	if !strings.Contains(m.flashText, "join the model's list next turn; prompt cache resets") {
+		t.Errorf("flash %q", m.flashText)
+	}
+	if got := pressKey(m, buf, "i"); got != "mcp instance vay session --global" {
+		t.Errorf("i on at global: %q", got)
+	}
+	m.pg.cur = 1
+	if got := pressKey(m, buf, "m"); got != "mcp mode wex scripted --session" {
+		t.Errorf("m on direct: %q", got)
+	}
+	if !strings.Contains(m.flashText, "leave the model's list next turn; prompt cache resets") {
+		t.Errorf("flash %q", m.flashText)
+	}
+	// On at project: session, agent; never shared.
+	for cur, want := range map[string]string{"": mcpserver.InstanceSession, mcpserver.InstanceSession: mcpserver.InstanceAgent,
+		mcpserver.InstanceAgent: mcpserver.InstanceSession, mcpserver.InstanceShared: mcpserver.InstanceSession} {
+		if got := nextLeanInstance(cur, mcpserver.ScopeGlobal, mcpserver.ScopeProject); got != want {
+			t.Errorf("on at project, %q at global: %q, want %q", cur, got, want)
+		}
+	}
+	if got := nextLeanInstance(mcpserver.InstanceAgent, mcpserver.ScopeSession, mcpserver.ScopeSession); got != "unset" {
+		t.Errorf("agent at session: %q", got)
+	}
+	if got := nextLeanInstance(mcpserver.InstanceAgent, mcpserver.ScopeGlobal, mcpserver.ScopeGlobal); got != mcpserver.InstanceShared {
+		t.Errorf("agent on at global: %q", got)
+	}
+	if b := serverBody(direct, ""); !strings.Contains(b, "mode: direct: its tools are in the model's tool list") || !strings.Contains(b, "prompt cache resets") {
+		t.Errorf("detail:\n%s", b)
 	}
 }
