@@ -54,6 +54,17 @@ Not run in any JetBrains product yet.
 adapter config; give it the command `dun` and the args `["acp"]`.
 **Unverified.**
 
+## Trace (`DUN_ACP_TRACE=1`)
+
+Off by default. With `DUN_ACP_TRACE=1` in the bridge's environment, `dun acp`
+appends one line per JSON-RPC message, in and out, to `~/.dun/logs/acp-trace.log`
+(`$DUN_HOME/logs/`) and prints that path once to stderr. A line has the UTC time
+(ms), `pid=`, `in`/`out`, the method (`result`/`error` for answers), `id=` and
+`session=`. Never params, prompt text or tool args. `session/prompt` and
+`session/cancel` also get a `--` line from the bridge: `turn_running=` and
+`action=queued|started|cancelled-running|nothing`. Use it to see whether an
+editor sends `session/cancel` before a new `session/prompt`. Code: `trace.go`.
+
 ## Icon
 
 Files in `release/acp/`:

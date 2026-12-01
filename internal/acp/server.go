@@ -29,6 +29,7 @@ import (
 type Agent struct {
 	dial    func() (net.Conn, error)
 	log     *slog.Logger
+	trace   *tracer // DUN_ACP_TRACE=1 (trace.go); nil when off
 	version string
 	// args are the engine flags a session/new creates with.
 	args []string
@@ -85,7 +86,9 @@ var engineArgs = []string{"--no-suggest"}
 func Serve(in io.Reader, out io.Writer, dial func() (net.Conn, error), log *slog.Logger, version string) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	a := &Agent{dial: dial, log: log, version: version, args: engineArgs, sessions: map[string]*session{},
+	tr := openTrace(os.Stderr)
+	in, out = wrapTrace(tr, in, out)
+	a := &Agent{trace: tr, dial: dial, log: log, version: version, args: engineArgs, sessions: map[string]*session{},
 		ctx: ctx, started: make(chan struct{})}
 	conn := sdk.NewAgentSideConnection(a, out, in)
 	conn.SetLogger(log)
@@ -266,6 +269,16 @@ func (a *Agent) Prompt(_ context.Context, p sdk.PromptRequest) (sdk.PromptRespon
 		return sdk.PromptResponse{}, sdk.NewInvalidParams(map[string]any{"error": "the prompt has no text"})
 	}
 	s.resendPlan()
+	if a.trace != nil {
+		s.mu.Lock()
+		running := len(s.prompts) > 0
+		s.mu.Unlock()
+		if running {
+			a.trace.note(string(p.SessionId), "session/prompt turn_running=true action=queued")
+		} else {
+			a.trace.note(string(p.SessionId), "session/prompt turn_running=false action=started")
+		}
+	}
 	pr, err := s.submit(text, imgs...)
 	if err != nil {
 		return sdk.PromptResponse{}, err
@@ -277,6 +290,16 @@ func (a *Agent) Cancel(ctx context.Context, p sdk.CancelNotification) error {
 	s, err := a.session(p.SessionId)
 	if err != nil {
 		return err
+	}
+	if a.trace != nil {
+		s.mu.Lock()
+		running := len(s.prompts) > 0
+		s.mu.Unlock()
+		if running {
+			a.trace.note(string(p.SessionId), "session/cancel turn_running=true action=cancelled-running")
+		} else {
+			a.trace.note(string(p.SessionId), "session/cancel turn_running=false action=nothing")
+		}
 	}
 	s.stop()
 	return nil
