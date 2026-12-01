@@ -15,6 +15,7 @@ func init() {
 	command[RagTag]("rag_tag")
 	command[RagIndex]("rag_index")
 	command[RagGC]("rag_gc")
+	command[RagDrop]("rag_drop")
 	event[RagHits]("rag_hits")
 	event[RagIngested]("rag_ingested")
 	event[RagJobList]("rag_jobs")
@@ -24,6 +25,7 @@ func init() {
 	event[RagTagged]("rag_tagged")
 	event[RagIndexed]("rag_indexed")
 	event[RagGCed]("rag_gced")
+	event[RagDropped]("rag_dropped")
 }
 
 // RagFilter limits a search before ranking. Every constraint must hold.
@@ -239,6 +241,24 @@ type RagIndex struct {
 	Project string   `json:"project,omitempty"`
 	Root    string   `json:"root"`
 	Paths   []string `json:"paths,omitempty"`
+}
+
+// RagDrop deletes a project's index from disk: Index is code, docs,
+// sessions, memories or strategies (its worktree branches go with it).
+// Nothing else is touched; the next ingest of that source builds it again
+// from scratch. Refused while a job runs in it. Answered with RagDropped.
+type RagDrop struct {
+	Project string `json:"project"`
+	Index   string `json:"index"`
+}
+
+// RagDropped answers RagDrop: Removed is false when there was no index;
+// Bytes is what it held on disk.
+type RagDropped struct {
+	Project string `json:"project"`
+	Index   string `json:"index"`
+	Removed bool   `json:"removed"`
+	Bytes   int64  `json:"bytes"`
 }
 
 // RagGC removes the index branches of worktrees that no longer exist.

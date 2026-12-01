@@ -71,7 +71,8 @@ func ragFixture(t *testing.T) (ws, other string, link *fakeIndexLink) {
 	list := &proto.ProcsList{Sessions: []proto.ProcSession{{ID: "s1", Workspace: other, Project: harness.ProjectSlug(other)}},
 		Rag: &proto.ProcRag{Sets: &proto.ProcRagSets{Open: 1, Max: 4, IdleCloseMin: 10, BudgetPct: 25, RSSMB: 400, BudgetMB: 3900,
 			Projects: []proto.ProcRagProject{
-				{Project: "alpha", State: "open", Files: 3120, Bytes: 48 << 20, LastIndex: now.Add(-2 * time.Minute)},
+				{Project: "alpha", State: "open", Files: 3120, Bytes: 48 << 20, LastIndex: now.Add(-2 * time.Minute),
+					SourceBytes: map[string]int64{"code": 40 << 20, "docs": 8 << 20, "memory": 1 << 20}},
 				{Project: "beta", State: "closed", Files: -1, Bytes: 7 << 20, LastIndex: now.Add(-3 * time.Hour)},
 				{Project: "gamma", State: "closed", Files: -1, Bytes: 1 << 20},
 			}}}}
@@ -181,5 +182,105 @@ func TestRagProjectsDundDown(t *testing.T) {
 	rep := ragProjectsReport(ws)
 	if !rep.Down || !strings.Contains(rep.Note, "dun dund service restart") || len(rep.Rows) != 1 || rep.Rows[0].Root == "" {
 		t.Fatalf("down report: %+v", rep)
+	}
+}
+
+// The report carries the model stages: dund's when it reports them, else
+// what the config resolves to; the text form names each off stage's key.
+func TestRagProjectsStages(t *testing.T) {
+	ws, _, _ := ragFixture(t)
+	old := tesseractOn
+	tesseractOn = func() bool { return true }
+	t.Cleanup(func() { tesseractOn = old })
+	ev := ragProjectsReply(context.Background(), ws, "").(*proto.ControlEvent)
+	for _, want := range []string{"embed: ", "segment: off (rule-based)", "identity: off (no summaries)", "vision: tesseract",
+		"segment off:", "set facets.segment in", "set facets.identity in"} {
+		if !strings.Contains(ev.Message, want) {
+			t.Errorf("text lacks %q:\n%s", want, ev.Message)
+		}
+	}
+	if !strings.Contains(ev.Message, "(tesseract reads text in images)") {
+		t.Errorf("the vision hint names the stand-in\n%s", ev.Message)
+	}
+}
+
+type fakeDropper struct{ got []proto.RagDrop }
+
+func (f *fakeDropper) Drop(_ context.Context, q proto.RagDrop) (*proto.RagDropped, error) {
+	f.got = append(f.got, q)
+	return &proto.RagDropped{Project: q.Project, Index: q.Index, Removed: true, Bytes: 4 << 20}, nil
+}
+
+// Sources are config: the op writes the user file or the project's, the
+// report reads them back with the scope and the size the off index keeps.
+func TestRagProjectsSources(t *testing.T) {
+	ws, other, _ := ragFixture(t)
+	ctx := context.Background()
+	if msg := ragProjectsOp(ctx, ws, []string{"source", "docs", "off", "--project", "alpha"}); !strings.Contains(msg, "docs is off for alpha") || !strings.Contains(msg, "stays on disk until dropped") {
+		t.Errorf("project off: %q", msg)
+	}
+	if mcpserver.SourceOn(ws, "docs") || !mcpserver.SourceOn(other, "docs") {
+		t.Fatalf("docs off leaked: alpha %v beta %v", mcpserver.SourceOn(ws, "docs"), mcpserver.SourceOn(other, "docs"))
+	}
+	if msg := ragProjectsOp(ctx, ws, []string{"source", "memory", "off"}); !strings.Contains(msg, "DUN_MEMORY=0") {
+		t.Errorf("memory off must say how it relates to DUN_MEMORY=0: %q", msg)
+	}
+	rep := ragProjectsReport(ws)
+	src := map[string]proto.RagSourceRow{}
+	for _, s := range rep.Rows[0].Sources {
+		src[s.Name] = s
+	}
+	if d := src["docs"]; d.On || d.Scope != "project" || d.Bytes != 8<<20 {
+		t.Errorf("docs row: %+v", d)
+	}
+	if m := src["memory"]; m.On || m.Scope != "global" {
+		t.Errorf("memory row: %+v", m)
+	}
+	if c := src["code"]; !c.On || c.Scope != "default" || c.Bytes != 40<<20 {
+		t.Errorf("code row: %+v", c)
+	}
+	if rep.SourcesGlobal["memory"] != false || len(rep.SourcesGlobal) != 1 {
+		t.Errorf("global: %+v", rep.SourcesGlobal)
+	}
+	text := ragProjectsReply(ctx, ws, "").(*proto.ControlEvent).Message
+	for _, want := range []string{"alpha: code on · docs off (8 MB kept) · sessions on · memory off (1 MB kept)", "drop <project> [source]"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("text lacks %q:\n%s", want, text)
+		}
+	}
+	ragProjectsOp(ctx, ws, []string{"source", "docs", "unset", "--project", "alpha"})
+	if !mcpserver.SourceOn(ws, "docs") {
+		t.Error("unset must fall back to on")
+	}
+	for _, bad := range [][]string{{"source", "web", "off"}, {"source", "docs", "maybe"}, {"source", "docs", "off", "--project", "gamma"}} {
+		msg := ragProjectsOp(ctx, ws, bad)
+		if !strings.Contains(msg, "usage") && !strings.Contains(msg, "no directory") {
+			t.Errorf("%v: %q", bad, msg)
+		}
+	}
+}
+
+// Drop deletes the index of a source that is off, says what it freed, and
+// refuses one that is on.
+func TestRagProjectsDrop(t *testing.T) {
+	ws, _, _ := ragFixture(t)
+	d := &fakeDropper{}
+	old := ragDropFor
+	ragDropFor = func() harness.RagDropper { return d }
+	t.Cleanup(func() { ragDropFor = old })
+	ctx := context.Background()
+	if msg := ragProjectsOp(ctx, ws, []string{"drop", "alpha", "docs"}); !strings.Contains(msg, "switch it off first") || len(d.got) != 0 {
+		t.Fatalf("on: %q %v", msg, d.got)
+	}
+	ragProjectsOp(ctx, ws, []string{"source", "docs", "off", "--project", "alpha"})
+	ragProjectsOp(ctx, ws, []string{"source", "memory", "off", "--project", "alpha"})
+	msg := ragProjectsOp(ctx, ws, []string{"drop", "alpha"})
+	if len(d.got) != 3 || d.got[0].Index != "docs" || d.got[1].Index != "memories" || d.got[2].Index != "strategies" ||
+		!strings.Contains(msg, "dropped docs, memory of alpha") || !strings.Contains(msg, "from scratch") {
+		t.Errorf("drop all off: %v %q", d.got, msg)
+	}
+	d.got = nil
+	if msg := ragProjectsOp(ctx, ws, []string{"drop", "beta"}); !strings.Contains(msg, "no source that is off") || len(d.got) != 0 {
+		t.Errorf("nothing off: %q %v", msg, d.got)
 	}
 }

@@ -26,6 +26,25 @@ type ProcRag struct {
 	Indexes []ProcRagIndex `json:"indexes"`
 	// Sets is the project-set caps' state; nil from a dund before them.
 	Sets *ProcRagSets `json:"sets,omitempty"`
+	// Stages are the model stages as dund resolved them at its start
+	// (RagStage); nil from a dund before them.
+	Stages []RagStage `json:"stages,omitempty"`
+}
+
+// RagStage is one model stage of retrieval: embed, segment, identity or
+// vision (the facets of ~/.dun/config.json). On: a model serves it. Off: not
+// set (or its provider is not saved); Detail then says what happens instead
+// (Effect) or what stands in for it ("tesseract"). Key is the config key
+// that sets it.
+type RagStage struct {
+	Name     string `json:"name"`
+	On       bool   `json:"on"`
+	Model    string `json:"model,omitempty"`
+	Provider string `json:"provider,omitempty"`
+	Why      string `json:"why,omitempty"`    // off: why a named model cannot be served
+	Effect   string `json:"effect,omitempty"` // off: what happens without it
+	Stand    string `json:"stand,omitempty"`  // off: what stands in for it (vision: tesseract)
+	Key      string `json:"key"`
 }
 
 // ProcRagSets is the open project sets against their caps (docs/rag.md,
@@ -61,6 +80,9 @@ type ProcRagProject struct {
 	Files     int64     `json:"files"`
 	Bytes     int64     `json:"bytes"`
 	LastIndex time.Time `json:"last_index,omitzero"`
+	// SourceBytes is the size on disk of each source's index (code, docs,
+	// sessions, memory), branches included; a source with none is absent.
+	SourceBytes map[string]int64 `json:"source_bytes,omitempty"`
 }
 
 // ProcRagSetIndexed is how long the project's last rag_index call took (the

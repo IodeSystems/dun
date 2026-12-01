@@ -141,3 +141,46 @@ func TestEmbedGuardOtherErrorsKept(t *testing.T) {
 		t.Fatalf("calls = %d", v2.calls.Load())
 	}
 }
+
+// Stages: each retrieval stage is on a model or off with its effect; vision
+// off falls to tesseract only when it is installed; nothing falls back to a tier.
+func TestStages(t *testing.T) {
+	cfg := cfgFor("http://x")
+	cfg.Facets = map[string]dunconfig.Facet{"segment": {Model: "seg-1"}}
+	by := func(tess bool) map[string]string {
+		out := map[string]string{}
+		for _, s := range Stages(cfg, tess) {
+			switch {
+			case s.On:
+				out[s.Name] = "on " + s.Model
+			case s.Stand != "":
+				out[s.Name] = "stand " + s.Stand
+			default:
+				out[s.Name] = "off " + s.Effect
+			}
+		}
+		return out
+	}
+	got := by(true)
+	want := map[string]string{"embed": "on " + dunconfig.DefaultEmbedModel, "segment": "on seg-1", "identity": "off no summaries", "vision": "stand tesseract"}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %q, want %q", k, got[k], v)
+		}
+	}
+	if v := by(false)["vision"]; v != "off no OCR" {
+		t.Errorf("vision without tesseract = %q", v)
+	}
+}
+
+// A default embed model the provider does not serve is shown off.
+func TestResolveServedStageOff(t *testing.T) {
+	var hits atomic.Int32
+	s := modelsServer(t, `{"id":"other"}`, &hits)
+	r := ResolveServed(context.Background(), cfgFor(s.URL), t.TempDir())
+	for _, st := range r.Stages {
+		if st.Name == "embed" && (st.On || st.Effect != "text search only") {
+			t.Errorf("embed stage %+v", st)
+		}
+	}
+}

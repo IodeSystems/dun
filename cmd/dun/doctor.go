@@ -24,6 +24,8 @@ import (
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/numfmt"
+	"github.com/iodesystems/dun/internal/ragd"
+	"github.com/iodesystems/dun/internal/ragtable"
 	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/internal/tui"
 	"github.com/iodesystems/dun/internal/update"
@@ -223,6 +225,7 @@ func (d *doctor) providers() {
 		}
 		d.add(level, "facet", r.Line(), fix)
 	}
+	d.ragStages(cfg)
 	for _, n := range cfg.UnknownFacets() {
 		d.add("warn", "facet", "facets."+n+" is not a role ("+strings.Join(dunconfig.FacetNames, ", ")+"); ignored", "remove it from "+dunconfig.ConfigPath())
 	}
@@ -245,6 +248,17 @@ func (d *doctor) providers() {
 			}
 			d.add("ok", "provider", detail, "")
 		}
+	}
+}
+
+// ragStages says each retrieval stage that is off, one line each with what
+// it costs and the key that sets it. Stages are explicit: dun never falls
+// back to a tier for one.
+func (d *doctor) ragStages(cfg dunconfig.DunConfig) {
+	stages := ragd.Stages(cfg, tesseractOn())
+	d.add("ok", "rag", "model stages: "+ragtable.StageLine(stages), "")
+	for _, h := range ragtable.StageHints(stages, dunconfig.ConfigPath()) {
+		d.add("warn", "rag", h, "")
 	}
 }
 

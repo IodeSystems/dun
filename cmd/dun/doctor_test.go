@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/iodesystems/dun/internal/dunconfig"
 )
 
 func TestVersionLess(t *testing.T) {
@@ -100,5 +102,29 @@ func TestPolyStatusLines(t *testing.T) {
 	}
 	if _, ok := polyStatusLines([]byte("Error: unknown command")); ok {
 		t.Fatal("not JSON read as status")
+	}
+}
+
+// One hint line per retrieval stage that is off, naming the key that sets it.
+func TestDoctorRagStages(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	old := tesseractOn
+	tesseractOn = func() bool { return false }
+	t.Cleanup(func() { tesseractOn = old })
+	d := &doctor{}
+	d.ragStages(dunconfig.DunConfig{})
+	var hints []string
+	for _, f := range d.found {
+		if f.level == "warn" {
+			hints = append(hints, f.detail)
+		}
+	}
+	if len(hints) != 4 {
+		t.Fatalf("hints %q", hints)
+	}
+	for i, k := range []string{"facets.embed", "facets.segment", "facets.identity", "facets.vision"} {
+		if !strings.Contains(hints[i], "set "+k+" in ") {
+			t.Errorf("hint %d lacks %s: %s", i, k, hints[i])
+		}
 	}
 }

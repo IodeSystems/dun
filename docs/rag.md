@@ -256,6 +256,26 @@ roles (main, child) are in the same map, and vision is one role for chat
 images and OCR; one resolver serves all of them (`dunconfig.Resolve`,
 `providers-and-cost.md`, Model facets).
 
+**Stages are explicit.** The four retrieval stages (embed, segment, identity,
+vision) are on only where a facet names a model; there is no automatic
+fallback to a tier or to the chat model (Carl, 2026-12-01). They are made
+visible instead: `dun ps --json` `rag.stages` (`proto.RagStage`: name, on,
+model, provider, why, effect, stand, key) holds what dund resolved at its
+start; `/rag projects` (TUI and text clients) shows
+
+```
+embed: local-nomic-embed-text · segment: off (rule-based) · identity: off (no summaries) · vision: tesseract
+```
+
+with one line per stage that is off (what it costs, `set facets.<name> in
+<config.json>`, or `/model use <name> <provider>/<model>`); `dun doctor` gives
+the same hint lines under area `rag`. A vision stage that is off shows
+`tesseract` when it is installed, else `off (no OCR)`. A default embed model the
+provider does not serve shows `off (text search only)`. When dund does not
+answer, `/rag projects` shows what a dund started now would resolve
+(`ragd.Stages`). Code: `internal/ragd/facets.go` (`Stages`),
+`internal/ragtable` (`StageLine`, `StageHints`), `cmd/dun/doctor.go`.
+
 **Socket commands** (no session id; `proto/rag.go`):
 
 | command → reply | fields |
@@ -636,6 +656,105 @@ d      closed sessions' history: 30 → 60 days for every project; ...
 - **Read-only.** The caps (`max_open`, `idle_close_min`, `rss_budget_pct`,
   `autoload_every_min`, `autoload_max_mb`) are shown with the file that sets
   them: the user `mcp.json` (the decision above; "config.json" was a slip).
+  The search boost factors are shown as read-only: they are not config keys.
+- **Sources** (built 2026-12-01, "Sources: on and off" below). `1`-`4` flip
+  code, docs, sessions, memory for the selected project (written to its
+  `dun.local.json`; the key is removed again when the new value is what every
+  project has), `!` `@` `#` `$` flip them for every project (user file), `x`
+  drops the indexes of the sources that are off. A row with off sources ends
+  with `off: docs 3 MB`; the pane under the table states each key's effect.
+  Text clients: `/rag projects source <code|docs|sessions|memory> <on|off|unset>
+  [--global | --project <project>]` and `drop <project> [source]`.
+- **Model stages** are shown in the status pane (see "Stages are explicit").
+- **Retention.** Decided (USER 2026-11-30, rag-autoload-design). `/discard`
+  keeps the session's span files and documents: `CloseSession` removes the
+  transcript and the rest, stamps `<session>.folds/.closed` with the unix
+  time (the sync's `*.md` glob skips it) and sends the spans to dund
+  (`KeepSessionFolds`). `PruneClosedFolds` removes those closed more than 30
+  days (`SessionKeepDays`): documents (`rag_sync` gone, queued to retry when
+  dund is down) and files. It runs at each start of dun, with the other
+  housekeeping (`cmd/dun/main.go`), not in dund: dund does not know the
+  session directories, so a project not started again for 30 days keeps its
+  closed spans until it is. `/discard --forget` removes documents and files
+  at once (`ForgetSessionFolds`, `ForgetSession`). A prune by rule removes
+  the documents only (`decisions.md`). The 30 days is a constant, not yet a
+  `rag` key.
+
+## Built: search priority (session set)
+
+Decided (USER 2026-11-30); `internal/harness/ragboost.go`. The root and every
+child note the files they read or write (`withLeanTrack`) in one set on the
+root. `dunctl search` (code and docs) asks raglit for 3x the hits, multiplies
+a touched file's hits by 1.5 (written) or 1.3 (read), the excess over 1
+halving every 10 turns, sorts (stable) and cuts: no raglit change. Not yet:
+the proactive search does not boost; the set is not in the session log (a
+resume starts empty); the factors are constants, not `rag` keys.
+`Harness.BoostStats` counts searches, those with a touched set, those where
+a touched hit moved into the shown ones, and, with `DUN_RAG_BOOST_PROBE=1`,
+touched files that match the query yet were outside the 3x pool (one probe
+search each, at most 3); the root logs the counts at close. Decision rule:
+ask raglit's owner for a query-time boost only if outside is over 10% of
+probed searches.
+- **Not done.** No removal of documents a session left when dund was down at
+  its `/close`; `/clear` does not split the history (same id).
+
+## /rag
+
+The first row is dund's project index: `project index (dund) · up | dund
+down | off (DUN_MEMORY=0) · code, docs, memories, strategies, sessions`. It
+has no switch. Below it, raglit's provider row (`rag add-on (docs_search) ·
+running | starting… | stopped | off · N indexes`, `ServerStateWord`) and
+raglit's indexes. With the code link up, the status line says "dund reads
+this workspace (always)", and `/rag workspace` says its switch has no
+effect.
+
+## /rag projects
+
+Built 2026-11-30 (B6). `/rag projects` is one screen over dund's project sets;
+bare `/rag` keeps the index list (attach, `/rag setup` is the model roles) and
+its dund row points here. Code: `cmd/dun/ragprojects.go` (the engine side, for
+every client), `internal/ragtable` (the columns and the text),
+`internal/tui/ragview.go` (the panel), `ragd.Host.projectsLocked` (the rows,
+in `dun ps --json` `rag.sets.projects`). Tests: `cmd/dun/ragprojects_test.go`,
+`internal/tui/ragview_test.go`, `internal/ragtable`, `internal/ragd/caps_test.go`.
+
+```
+/rag projects · dund up · 1 of 4 sets open · dund uses 410 MB of its 3,900 MB budget
+caps, read-only - set in ~/.dun/mcp.json under "rag": max_open 4 · idle_close_min 10 · ...
+closed sessions' history is kept 30 days, then pruned (the default)
+─ projects ──────────────────────────────────────────────────────────────────────────
+   project  pin     state   files    size  last index
+ > dun      pinned  open    3,120   48 MB  2m ago        ← this session
+   aw4      –       closed      –    7 MB  never
+─ keys ──────────────────────────────────────────────────────────────────────────────
+enter  index dun now: scans its files and queues the changed ones; ...
+p      unpin: dund stops indexing it on a schedule; its index stays on disk ...
+d      closed sessions' history: 30 → 60 days for every project; ...
+```
+
+- **Columns.** project (slug), pin, state, files, size, last index. State:
+  `open` (a job, search or backfill runs in the set), `idle` (open, nothing
+  running), `closed` (on disk only). `files` is the documents of the main
+  checkout's code and docs indexes, counted while the set is open (at most
+  every 30 s); a closed set shows `–`: it is not opened to count. `size` is
+  the set's bytes on disk. `last index` is the last `rag_index` call since
+  dund started, else the newest index file's change time. Order: this
+  session's project, then open and idle, then closed. This session's project
+  is listed even when it has no index (enter indexes it). Not built: `hits
+  read` (the meter of "Metrics" does not exist yet).
+- **A project's directory** is known from the pinned list, a running session
+  or this workspace. A row with none can be neither pinned nor indexed from
+  here; the panel says so on the row's keys.
+- **Keys.** `enter` index now (a `rag_index` of the directory through dund:
+  the walk is immediate, the jobs run after it); `p` pin or unpin (writes
+  `rag.pinned` in the user file `$DUN_HOME/mcp.json`; dund reads it within 30
+  s); `d` and `D` cycle closed-session history 7, 14, 30, 60, 90 days for
+  every project (user file) or the selected project (its `dun.local.json`);
+  `r` reads dund again. The pane under the table states each key's effect for
+  the selected row (LEN-9).
+- **Read-only.** The caps (`max_open`, `idle_close_min`, `rss_budget_pct`,
+  `autoload_every_min`, `autoload_max_mb`) are shown with the file that sets
+  them: the user `mcp.json` (the decision above; "config.json" was a slip).
   Sources (code, docs, sessions, memory) and the search boost factors are
   shown as read-only: neither is a config key. Making a source switchable
   needs a decision on what off means (stop updating, stop searching, or drop
@@ -950,6 +1069,48 @@ existing `max_file_kb`.
 Recommendation: yes, as a second group in proactive search ranked below
 code and docs (`surfacing.md`), and `session_search scope: project`.
 
+### Sources: on and off
+
+Built 2026-12-01 (Carl's decision B). "Off" means "do not index these
+things": for a project, a source (code, docs, sessions, memory) set to false
+under `rag.sources` (`mcpserver.RagConfig.Sources`, global in the user file,
+a project overrides per source in its `dun.json` or `dun.local.json`; absent
+is on).
+
+| Where | Effect when off |
+|---|---|
+| dund `rag_index` (`ragd.Host.Index`) | the source's files are not walked or queued, and what is already indexed is not pruned |
+| dund `rag_ingest`, `rag_sync` | ingest is refused (error); sync is a no-op (nothing queued, nothing removed) |
+| dund `rag_search` | no hits, a note says the source is off |
+| `dunctl search`, the prompt line naming it | the source is not in `--in`'s list and is not asked; `--in <source>` says it is off |
+| proactive recall | code and docs come through dund search (above); sessions: no session index in the session; memory: no memory link |
+| `/rag projects` | shows per source on/off, where it is set (`project`, `global`, `default`) and the size an off index keeps |
+
+dund asks the config, so a switch takes effect at once for dund (a 3 s
+cache, `dund.SourceGate`); a running session's own links (memory, session
+index, code link) follow at its next start. dund finds a project's
+directory from the last `rag_index` call or a running session's workspace;
+with neither, only the user file's value applies.
+
+The existing index stays on disk and is shown with its size. `/rag projects
+drop <project> [source]` (key `x`) deletes the indexes of the sources that
+are off (`rag_drop`, `ragd.Host.Drop`: refused while a job runs in the
+index); turning the source on after a drop builds the index from scratch,
+and after no drop resumes from the kept index (stale until the next index).
+A source that is on is not dropped (switch it off first), so dund does not
+rebuild it at once.
+
+**Memory off and `DUN_MEMORY=0`.** The same effect for the memory source, in
+a smaller scope. `DUN_MEMORY=0` is one session's env: no dund link, so no
+memory tool, no recall, no code or session search either. `rag.sources.memory
+= false` is persistent config for one project (or all): `memLink` and
+`stratLink` return nil, which is what the missing link does, so the memory
+tool and recall are absent in sessions of that project; dund does not ingest
+or search the notes and strategies indexes. Code, docs and sessions are
+unaffected. Notes already written stay on disk; `memory` off does not delete
+them (drop deletes only dund's index of them, which re-enabling rebuilds from
+the files).
+
 ### Retention of session documents
 
 Decided (USER 2026-12-01, roadmap decision 3): "past-session index kept 30
@@ -969,7 +1130,7 @@ divergence, not new here. `pinned` holds machine paths: user file only.
 |---|---|---|
 | `max_open`, `idle_close_min`, `rss_budget_pct` | global (dund-wide; a project value is ignored, logged) | 4, 10, 25 |
 | `pinned`, `recent_days`, `autoload_every_min`, `autoload_max_mb` | global | [], 0, 60, 1024 |
-| `sources` {code, docs, symbols, web, sessions} | global, project overrides | all true |
+| `sources` {code, docs, sessions, memory} (built; `symbols` and `web` are not sources, "Sources" above) | global, project overrides per source | all true |
 | `boost_read`, `boost_written`, `boost_symbol`, `boost_halflife` | global, project overrides | 1.3, 1.5, 1.2, 10 |
 | `session_keep_days` | global, project overrides | 30 (decided) |
 

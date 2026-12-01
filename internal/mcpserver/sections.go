@@ -122,6 +122,32 @@ type RagConfig struct {
 	// the sessions index before dun prunes it (docs/rag.md, "Retention").
 	// Global, and a project may set its own. Zero: SessionKeepDefault.
 	SessionKeepDays int `json:"session_keep_days,omitempty"`
+
+	// Sources switches a source of the project index off (false) or on
+	// (true), by name: code, docs, sessions, memory (docs/rag.md, "Sources").
+	// Off: dund does not ingest that source for the project, and search and
+	// recall skip it; the index stays on disk until it is dropped. A key
+	// that is absent is on. Global, and a project overrides per key.
+	Sources map[string]bool `json:"sources,omitempty"`
+}
+
+// RagSources are the sources of the project index, in the order shown.
+var RagSources = []string{"code", "docs", "sessions", "memory"}
+
+// IsRagSource says whether name is a source.
+func IsRagSource(name string) bool { return slices.Contains(RagSources, name) }
+
+// SourceOfIndex is the source a dund index belongs to: code, docs and
+// sessions are their own; the notes and the strategies are memory. "" for
+// an index that is no source.
+func SourceOfIndex(index string) string {
+	switch index {
+	case "code", "docs", "sessions":
+		return index
+	case "memories", "strategies":
+		return "memory"
+	}
+	return ""
 }
 
 // SessionKeepDefault is SessionKeepDays when no file sets it.
@@ -206,6 +232,12 @@ func mergeRag(prev, next RagConfig) RagConfig {
 	if next.SessionKeepDays != 0 {
 		prev.SessionKeepDays = next.SessionKeepDays
 	}
+	if len(next.Sources) > 0 {
+		m := make(map[string]bool, len(prev.Sources)+len(next.Sources))
+		maps.Copy(m, prev.Sources)
+		maps.Copy(m, next.Sources) // the nearer layer wins, per source
+		prev.Sources = m
+	}
 	return prev
 }
 
@@ -216,6 +248,57 @@ func SessionKeepDays(dir string) int {
 		return c.SessionKeepDays
 	}
 	return SessionKeepDefault
+}
+
+// SourceOn says whether source name is on for the project at dir: the
+// project's setting, else the user's, else on.
+func SourceOn(dir, name string) bool {
+	c := LoadRagGlobal() // no directory: the user file alone
+	if dir != "" {
+		c = LoadRag(dir)
+	}
+	if c != nil {
+		if on, ok := c.Sources[name]; ok {
+			return on
+		}
+	}
+	return true
+}
+
+// SourceScope says where SourceOn's answer for name comes from: "project"
+// (the project's own file), "global" (the user file) or "default" (nothing
+// sets it).
+func SourceScope(dir, name string) string {
+	if dir != "" {
+		var own *RagConfig
+		for _, p := range serverConfigPaths(dir) {
+			if f, err := ReadConfig(p); err == nil && f != nil && f.Rag != nil {
+				if _, ok := f.Rag.Sources[name]; ok {
+					own = f.Rag
+				}
+			}
+		}
+		if own != nil {
+			return "project"
+		}
+	}
+	if g := LoadRagGlobal(); g != nil {
+		if _, ok := g.Sources[name]; ok {
+			return "global"
+		}
+	}
+	return "default"
+}
+
+// SourcesOff are the sources that are off for the project at dir.
+func SourcesOff(dir string) []string {
+	var out []string
+	for _, n := range RagSources {
+		if !SourceOn(dir, n) {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // EditUserRag edits the rag section of the user file and returns the file

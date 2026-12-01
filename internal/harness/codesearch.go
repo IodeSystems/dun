@@ -211,7 +211,8 @@ func (h *Harness) codeLink() *codeLink {
 			h.codeLinkV = p.codeLink()
 			return
 		}
-		if h.cfg.Rag == nil || h.cfg.NoCodeSearch || h.cfg.NoDir || !codeSearchRoot(h.cfg.Workspace) {
+		if h.cfg.Rag == nil || h.cfg.NoCodeSearch || h.cfg.NoDir || !codeSearchRoot(h.cfg.Workspace) ||
+			!h.sourceOn("code") && !h.sourceOn("docs") { // both switched off: nothing to index or search
 			return
 		}
 		h.codeLinkV = newCodeLink(h.cfg.Rag, h.cfg.OnNotify)

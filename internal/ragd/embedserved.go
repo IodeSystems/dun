@@ -50,6 +50,12 @@ func ResolveServed(ctx context.Context, cfg dunconfig.DunConfig, capsDir string)
 	r.EmbedDefault = true
 	if served, known := embedServed(ctx, capsDir, r.Models.Embed); known && !served {
 		r.Models.Embed = raglit.ModelRole{}
+		for i := range r.Stages {
+			if r.Stages[i].Name == dunconfig.FacetEmbed {
+				r.Stages[i].On, r.Stages[i].Model, r.Stages[i].Why = false, "", "the provider does not serve it"
+				r.Stages[i].Effect = "text search only"
+			}
+		}
 		for i, s := range r.Said {
 			if strings.HasPrefix(s, dunconfig.FacetEmbed+":") {
 				r.Said[i] = embedOffSaid(f.Provider)

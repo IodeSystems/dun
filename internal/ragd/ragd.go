@@ -114,6 +114,11 @@ type Host struct {
 	meterOf       map[*raglit.Store]*meter
 	embedInFlight atomic.Int64 // embed requests in flight, every index's and searches'
 	now           func() time.Time
+
+	gate  func(project, index string) bool // a source that is off (sources.go)
+	roots map[string]string                // project → the directory its config is read from
+
+	stages []proto.RagStage // the model stages as resolved at start (Roles.Stages)
 }
 
 // metaEmbedDim is raglit's index_meta key of the vectors' dimension. raglit
@@ -137,10 +142,11 @@ func Open(root string, r Roles, logf func(string, ...any)) (*Host, error) {
 		m.Channels = raglit.NewChannels()
 	}
 	h := &Host{root: root, models: m, code: newCodeSeg(), logf: logf, stores: map[string]*raglit.Store{},
-		stale: map[string]string{}, filling: map[string]bool{}, trees: map[string]string{},
+		stale: map[string]string{}, filling: map[string]bool{}, trees: map[string]string{}, roots: map[string]string{},
 		meters: map[string]*meter{}, meterOf: map[*raglit.Store]*meter{}, now: time.Now,
 		caps: DefaultCaps(), sets: map[string]*setUse{},
 		stats: capStats{closed: map[string]int{}, indexed: map[string]indexStat{}, files: map[string]fileStat{}, rssSource: ProcessRSS, ramSource: MachineRAM}}
+	h.stages = r.Stages
 	h.bg, h.stopBg = context.WithCancel(context.Background())
 	if m.Embed.Model != "" {
 		if r.EmbedDefault {
@@ -515,6 +521,10 @@ func (h *Host) Search(ctx context.Context, q proto.RagSearch) (*proto.RagHits, e
 		limit = 10
 	}
 	out := &proto.RagHits{Mode: mode, Hits: []proto.RagHit{}}
+	if h.sourceOff(q.Project, q.Index) {
+		out.Note = "the " + sourceOfIndex(q.Index) + " source is off for this project: not searched"
+		return out, nil
+	}
 	var st *raglit.Store
 	if main, tree := h.searchTree(q); tree {
 		root := fsutil.Canon(q.Root)
@@ -570,6 +580,9 @@ func (h *Host) Ingest(q proto.RagIngest) (*proto.RagIngested, error) {
 	name, err := Name(q.Project, q.Index)
 	if err != nil {
 		return nil, err
+	}
+	if h.sourceOff(q.Project, q.Index) {
+		return nil, errSourceOff(q.Project, q.Index)
 	}
 	defer h.hold(q.Project, q.Index)()
 	src, err := source(q.Path, q.URL)
@@ -769,8 +782,11 @@ func (h *Host) Sync(q proto.RagSync) (*proto.RagSynced, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer h.hold(q.Project, q.Index)()
 	out := &proto.RagSynced{}
+	if h.sourceOff(q.Project, q.Index) {
+		return out, nil // off: not ingested, and its index is not pruned either
+	}
+	defer h.hold(q.Project, q.Index)()
 	st, err := h.store(name, len(q.Files) > 0)
 	if err != nil || st == nil {
 		return out, err

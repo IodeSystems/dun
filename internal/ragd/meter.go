@@ -410,7 +410,7 @@ func (h *Host) meteredWorker(st *raglit.Store, models raglit.Models) *raglit.Wor
 // backend, and each open index's state, queue and counters.
 func (h *Host) Status() *proto.ProcRag {
 	now := h.now()
-	out := &proto.ProcRag{Indexes: []proto.ProcRagIndex{}}
+	out := &proto.ProcRag{Indexes: []proto.ProcRagIndex{}, Stages: h.stages}
 	chilled := false
 	if h.embed != nil {
 		out.Embed = proto.ProcRagEmbed{Model: h.embed.Model, Where: where(h.models.Embed.BaseURL)}

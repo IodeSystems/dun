@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"github.com/iodesystems/agentkit/llm"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -187,5 +188,40 @@ func TestRagBoost_RootAndChildReadsJoinTheSet(t *testing.T) {
 	defer h.touched.mu.Unlock()
 	if h.touched.files[ws+"/r.go"].read == 0 || h.touched.files[ws+"/w.go"].written == 0 {
 		t.Errorf("%+v", h.touched.files)
+	}
+}
+
+// A source switched off for the project (rag.sources) is not in the prompt
+// line, is not asked of dund, and says so when named; memory off removes the
+// notes as DUN_MEMORY=0 does, for this project.
+func TestLeanSearch_SourceOff(t *testing.T) {
+	h, rag, _ := leanSearchHarness(t, func(*Config) { // after leanHarness set DUN_HOME
+		if err := os.WriteFile(filepath.Join(os.Getenv("DUN_HOME"), "mcp.json"), []byte(`{"rag":{"sources":{"docs":false,"memory":false}}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if got := h.leanSearchAvail(); strings.Join(got, ",") != "code,sessions" {
+		t.Fatalf("avail %v, want code,sessions", got)
+	}
+	if line := h.leanSearchLine(); strings.Contains(line, "docs") || strings.Contains(line, "notes") {
+		t.Errorf("line names an off source: %q", line)
+	}
+	out, _ := ctlCall(t, h, h.lean.token, "search", map[string]any{"query": "retry"})
+	if strings.Contains(out, "docs/retry.md") || !strings.Contains(out, "retry.go") {
+		t.Errorf("search: %q", out)
+	}
+	rag.mu.Lock()
+	for _, s := range rag.searches {
+		if s.Index == "docs" {
+			t.Errorf("docs asked of dund while off: %+v", s)
+		}
+	}
+	rag.mu.Unlock()
+	out, _ = ctlCall(t, h, h.lean.token, "search", map[string]any{"query": "retry", "in": "docs"})
+	if !strings.Contains(out, "docs: off for this project") {
+		t.Errorf("named: %q", out)
+	}
+	if h.memLink() != nil {
+		t.Error("memory off must leave no memory link")
 	}
 }

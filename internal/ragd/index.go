@@ -62,6 +62,7 @@ func (h *Host) Index(q proto.RagIndex, files []string) (*proto.RagIndexed, error
 	partial := len(q.Paths) > 0 // a paths job: add and refresh only, never remove
 	raw := filepath.Clean(q.Root)
 	root := fsutil.Canon(raw)
+	h.NoteRoot(q.Project, root)
 	files = canonFiles(raw, root, files)
 	main, tree := h.Worktree(root)
 	if tree && !h.Indexed(q.Project) {
@@ -77,6 +78,9 @@ func (h *Host) Index(q proto.RagIndex, files []string) (*proto.RagIndexed, error
 	}
 	out := &proto.RagIndexed{Project: q.Project}
 	for _, ix := range []string{"code", "docs"} {
+		if h.sourceOff(q.Project, ix) {
+			continue // off: nothing queued, and nothing already indexed removed
+		}
 		n, err := h.indexOne(q.Project, ix, root, main, split[ix], partial)
 		if err != nil {
 			return nil, err

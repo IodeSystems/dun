@@ -1291,9 +1291,14 @@ type RagProjects struct {
 	KeepGlobal  int `json:"keep_global,omitempty"`
 	KeepProject int `json:"keep_project,omitempty"`
 	Keep        int `json:"keep"`
-	// Sources and Boosts are shown, not edited: they are not config keys.
-	Sources []string `json:"sources,omitempty"`
-	Boosts  []string `json:"boosts,omitempty"`
+	// Stages are the model stages (embed, segment, identity, vision), each
+	// with its state and model: explicit, never a fallback to a tier.
+	Stages     []RagStage `json:"stages,omitempty"`
+	StagesFile string     `json:"stages_file,omitempty"` // the file whose "facets" sets them
+	// Boosts are shown, not edited: they are not config keys.
+	Boosts []string `json:"boosts,omitempty"`
+	// SourcesGlobal is the user file's setting per source (absent: unset).
+	SourcesGlobal map[string]bool `json:"sources_global,omitempty"`
 }
 
 // RagProjectRow is one project of RagProjects. Root is "" when no pinned
@@ -1308,6 +1313,20 @@ type RagProjectRow struct {
 	Files     int64  `json:"files"`
 	Bytes     int64  `json:"bytes"`
 	LastIndex int64  `json:"last_index,omitempty"`
+	// Sources are the project's four sources, in order: code, docs,
+	// sessions, memory.
+	Sources []RagSourceRow `json:"sources,omitempty"`
+}
+
+// RagSourceRow is one source of a project: On says dund ingests and search
+// reads it. Scope is where that is set: "project", "global" or "default".
+// Bytes is its index on disk, which stays when the source is off until it is
+// dropped.
+type RagSourceRow struct {
+	Name  string `json:"name"`
+	On    bool   `json:"on"`
+	Scope string `json:"scope"`
+	Bytes int64  `json:"bytes,omitempty"`
 }
 
 // SkillFile answers the control command "skillfile", whose action is JSON

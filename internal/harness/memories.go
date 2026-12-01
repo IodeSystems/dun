@@ -129,7 +129,9 @@ func (h *Harness) stratLink() *memory.Link {
 }
 
 func (h *Harness) newStoreLink(parent func(*Harness) *memory.Link, store func(*memory.Link, string) *memory.Store, notice func(string)) *memory.Link {
-	if h.cfg.Rag == nil {
+	// rag.sources.memory off: the same as DUN_MEMORY=0 (no link, so no memory
+	// tool, no recall), for this project only.
+	if h.cfg.Rag == nil || !h.sourceOn("memory") {
 		return nil
 	}
 	if p := h.cfg.Parent; p != nil {
