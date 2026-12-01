@@ -592,6 +592,11 @@ func (h *Harness) mcpxLines() (ids []string, lines map[string]string) {
 const leanMCPHead = "MCP servers: `dunctl mcp <server> --help` lists a server's tools; Python `from dun_mcp.servers import <server>`; " +
 	"JS `@iodesystems/dun-mcp/servers/<server>`."
 
+// leanDirectMark ends a direct server's line in the section: its tools are
+// also in the model's list (leandirect.go). Not in the lines a notice is
+// measured against: a mode change is told as a tool list change.
+const leanDirectMark = " (direct: tools in your list)"
+
 // leanMCPJSByPath is the section's note when bash's node does not take
 // --import (leanMCPEnv): the package name does not resolve there.
 const leanMCPJSByPath = "JS: import from $DUN_MCP_JS (`$DUN_MCP_JS/servers/<server>.js`); this node does not resolve `@iodesystems/dun-mcp`."
@@ -621,6 +626,10 @@ func (h *Harness) leanMCPSection() string {
 	if len(ids) == 0 {
 		return ""
 	}
+	direct := map[string]bool{}
+	for _, s := range h.mcpxSpecs() {
+		direct[s.ID] = s.LeanMode == mcpserver.LeanDirect
+	}
 	var b strings.Builder
 	b.WriteString("\n\n" + leanMCPHead)
 	if h.lean.jsByPath {
@@ -628,6 +637,9 @@ func (h *Harness) leanMCPSection() string {
 	}
 	for _, id := range ids {
 		b.WriteString("\n" + lines[id])
+		if direct[id] {
+			b.WriteString(leanDirectMark)
+		}
 	}
 	h.lean.mcpSection = b.String()
 	return h.lean.mcpSection
@@ -635,9 +647,10 @@ func (h *Harness) leanMCPSection() string {
 
 // leanMCPAnnounce tells the model which servers changed since it was last
 // told: a notice with each changed line ("(removed)" for one gone), and
-// links the modules again. Asynchronous: called where a start or a stop
-// rebuilds the tools.
-func (h *Harness) leanMCPAnnounce() {
+// tools, the direct servers' tool list change (leanDirectDelta), in the
+// same notice; and links the modules again. Asynchronous: called where a
+// start, a stop or a mode change rebuilds the tools.
+func (h *Harness) leanMCPAnnounce(tools string) {
 	if !h.cfg.Lean || h.lean.token == "" {
 		return
 	}
@@ -676,8 +689,15 @@ func (h *Harness) leanMCPAnnounce() {
 		sort.Strings(gone)
 		h.lean.mcpLines = lines
 		h.lean.mu.Unlock()
+		var parts []string
 		if all := append(changed, gone...); len(all) > 0 {
-			h.Notify("MCP servers changed:\n" + strings.Join(all, "\n"))
+			parts = append(parts, "MCP servers changed:\n"+strings.Join(all, "\n"))
+		}
+		if tools != "" {
+			parts = append(parts, tools)
+		}
+		if len(parts) > 0 {
+			h.Notify(strings.Join(parts, "\n"))
 		}
 	}()
 }
@@ -702,7 +722,7 @@ func (h *Harness) leanMCPListChanged(id string) {
 		return
 	}
 	_ = mcpxCache().Invalidate(id)
-	h.leanMCPAnnounce()
+	h.leanMCPAnnounce("")
 }
 
 // leanServerGrace is how long a lean session waits for its servers before

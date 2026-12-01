@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
@@ -19,7 +20,7 @@ import (
 // With no server direct the tool list is bash, read and write, byte for
 // byte as before. A mode change costs no connection (the server stays
 // up): the list changes at the next rebuild, which waits for a turn to
-// end (applyTools).
+// end (applyTools), and the model is told once (leanDirectDelta).
 
 // leanDirectTools is the tools of the servers on and direct, the ones
 // switched off left out, in model-name order (a stable list keeps the
@@ -82,4 +83,51 @@ func leanToolNameSet(tools []mcpmgr.MCPTool) map[string]bool {
 		out[modelToolName(t)] = true
 	}
 	return out
+}
+
+// leanDirectDelta is the notice for what changed in the direct servers'
+// tools since the last rebuild: per server, what changed (a mode change
+// is named) and the tools that joined or left the list; "" when nothing
+// did, and on the first build (the prompt and the list say it all).
+func (h *Harness) leanDirectDelta(tools []mcpmgr.MCPTool) string {
+	now := toolsByServer(tools)
+	h.srvMu.Lock()
+	modes := map[string]string{}
+	for _, s := range h.specs {
+		modes[s.ID] = s.LeanMode
+	}
+	h.srvMu.Unlock()
+	h.lean.mu.Lock()
+	prev, first := h.lean.directTools, !h.lean.directInit
+	h.lean.directTools, h.lean.directInit = now, true
+	h.lean.mu.Unlock()
+	if first {
+		return ""
+	}
+	var lines []string
+	for _, id := range serverOrder(prev, now) {
+		added, removed := missing(now[id], prev[id]), missing(prev[id], now[id])
+		switch {
+		case len(added) == 0 && len(removed) == 0:
+			continue
+		case len(prev[id]) == 0 && modes[id] == mcpserver.LeanDirect:
+			lines = append(lines, fmt.Sprintf("%s is direct: its tools joined your list: %s", id, strings.Join(added, ", ")))
+		case len(now[id]) == 0 && modes[id] == mcpserver.LeanScripted:
+			lines = append(lines, fmt.Sprintf("%s is scripted: its tools left your list (`dunctl mcp %s` still reaches them): %s",
+				id, id, strings.Join(removed, ", ")))
+		case len(now[id]) == 0:
+			lines = append(lines, fmt.Sprintf("%s is off: its tools left your list: %s", id, strings.Join(removed, ", ")))
+		default:
+			if len(added) > 0 {
+				lines = append(lines, fmt.Sprintf("%s gained: %s", id, strings.Join(added, ", ")))
+			}
+			if len(removed) > 0 {
+				lines = append(lines, fmt.Sprintf("%s lost: %s", id, strings.Join(removed, ", ")))
+			}
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "Your tools changed: " + strings.Join(lines, "; ") + "."
 }

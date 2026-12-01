@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/mcpmgr"
@@ -93,5 +94,65 @@ func TestLeanDirect_NamesNotRerouted(t *testing.T) {
 	_, _ = d(context.Background(), tc)
 	if hit != "view" {
 		t.Errorf("a direct tool named view ran as %q", hit)
+	}
+}
+
+// The prompt's MCP section marks a direct server's line, and only that
+// one; with none direct it is as before.
+func TestLeanDirect_PromptMark(t *testing.T) {
+	h, _ := mcpxHarness(t)
+	if strings.Contains(h.Session.System, leanDirectMark) {
+		t.Errorf("a mark with no direct server:\n%s", h.Session.System)
+	}
+	if !strings.HasSuffix(h.Session.System, "\n- fake (5 tools): Fake tools for mcpx tests") &&
+		!strings.Contains(h.Session.System, "\n- fake (5 tools): Fake tools for mcpx tests\n") {
+		t.Errorf("section:\n%s", h.Session.System)
+	}
+	d, _ := mcpxHarness(t, func(c *Config) { c.Servers[0].Via = mcpserver.ViaDirect })
+	if !strings.Contains(d.Session.System, "\n- fake (5 tools): Fake tools for mcpx tests"+leanDirectMark) {
+		t.Errorf("direct section:\n%s", d.Session.System)
+	}
+	if got := strings.Join(modelTools(d), ","); !strings.Contains(got, "fake__echo") {
+		t.Errorf("direct from the start: %s", got)
+	}
+}
+
+// A mode change is one notice naming the server, the change and the
+// tools; a change that leaves the list as it was says nothing.
+func TestLeanDirect_ModeNotice(t *testing.T) {
+	h, _ := mcpxHarness(t)
+	ctx := context.Background()
+	notices := func() []string {
+		var out []string
+		for _, q := range queuedTexts(h) {
+			if strings.Contains(q, "Your tools changed") || strings.Contains(q, "MCP servers changed") {
+				out = append(out, q)
+			}
+		}
+		return out
+	}
+	if _, err := h.SetServerVia(ctx, "fake", mcpserver.ScopeSession, mcpserver.ViaDirect); err != nil {
+		t.Fatal(err)
+	}
+	joined := "Your tools changed: fake is direct: its tools joined your list: fake__change, fake__echo, fake__fail, fake__image, fake__sum."
+	leanWait(t, "the direct notice", func() bool { return len(notices()) == 1 })
+	if got := notices()[0]; got != joined {
+		t.Errorf("notice:\n%s\nwant:\n%s", got, joined)
+	}
+	// Direct at project too: the session still decides, nothing changed.
+	if _, err := h.SetServerVia(ctx, "fake", mcpserver.ScopeProject, mcpserver.ViaDirect); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SetServerVia(ctx, "fake", mcpserver.ScopeSession, mcpserver.ViaShell); err != nil {
+		t.Fatal(err)
+	}
+	left := "Your tools changed: fake is scripted: its tools left your list (`dunctl mcp fake` still reaches them): fake__change, fake__echo, fake__fail, fake__image, fake__sum."
+	leanWait(t, "the scripted notice", func() bool { return len(notices()) == 2 })
+	if got := notices()[1]; got != left {
+		t.Errorf("notice:\n%s\nwant:\n%s", got, left)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if n := len(notices()); n != 2 {
+		t.Errorf("%d notices, want 2:\n%s", n, strings.Join(notices(), "\n"))
 	}
 }

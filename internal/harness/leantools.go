@@ -254,7 +254,9 @@ func (h *Harness) rebuildLean() {
 	go h.setSystemBreakdown(measureSystem(context.Background(), h.client, sys, "", "", defs, nil))
 	h.docsPrep = nil
 	h.Session.Preparer = h.withBudgetNotice(nil)
-	h.leanMCPAnnounce() // a server started or stopped: the model is told (leanmcp.go)
+	// A server started or stopped, or a direct server's tools joined or
+	// left the list: the model is told, once (leanmcp.go, leandirect.go).
+	h.leanMCPAnnounce(h.leanDirectDelta(mcpTools))
 }
 
 // withLeanNames runs bash as exec and read as file_read, and reads a read

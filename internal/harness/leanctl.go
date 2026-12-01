@@ -98,6 +98,10 @@ type leanState struct {
 	mcpDone    bool
 	mcpSection string
 	mcpLines   map[string]string
+	// directTools is the direct servers' tools in the model's list at the
+	// last rebuild, by server (leandirect.go); directInit: one was made.
+	directTools map[string][]string
+	directInit  bool
 	// jsByPath: bash's node does not take NODE_OPTIONS's --import, so the
 	// prompt says to import by $DUN_MCP_JS (leanMCPEnv); nodeVersions is a
 	// container image's `node --version` ("" none), probed once (root).
