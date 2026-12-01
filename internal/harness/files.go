@@ -151,8 +151,7 @@ func (h *Harness) tmpReaders() []*filetools.Toolset {
 
 // sessionReadDirs are the directories where dun saves files for this session
 // and gives the model their paths: the isolation tmp (job logs, clipped exec
-// output, harness.json; isotmp.go) and the shell's overflow dir
-// (shellhost.go). Read, grep and list open them with no grant and no
+// output, harness.json; isotmp.go) and the plan dir. Read, grep and list open them with no grant and no
 // question: the model was refused the log of a job dun started for it
 // (macOS, /var/folders/…/dun-<id>/job-18.log). A sub-agent gets its
 // ancestors' dirs too, so it can read a parent's job log by the path it was
@@ -177,12 +176,8 @@ func (h *Harness) sessionReadDirs() []string {
 	d := h.leanPlanDir()
 	_ = os.MkdirAll(d, 0o755)
 	add(d)
-	over := h.overflowDir()
-	_ = os.MkdirAll(over, 0o700) // mcpshell makes it later; a root must exist
-	add(over)
 	for f := parentSessionFile(h.cfg.SessionFile); f != ""; f = parentSessionFile(f) {
 		add(IsoTmpDir(f))
-		add(filepath.Join(filepath.Dir(f), "overflow", strings.TrimSuffix(filepath.Base(f), ".jsonl")))
 	}
 	return out
 }

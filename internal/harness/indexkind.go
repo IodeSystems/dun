@@ -106,7 +106,7 @@ func (h *Harness) indexesView() SwitchView {
 	// same as /mcp's, the indexes under it.
 	provider := SwitchState{SwitchItem: SwitchItem{Name: mcpserver.ServerDocs, Description: h.describe(mcpserver.ServerDocs)},
 		On: s.Autostart, From: s.Scopes.OnFrom,
-		Global: mcpserver.OnOffWord(s.Scopes.GlobalOn(s.Via)), Project: tri(s.Scopes.Project), Session: tri(s.Scopes.Session)}
+		Global: mcpserver.OnOffWord(s.Scopes.GlobalOn()), Project: tri(s.Scopes.Project), Session: tri(s.Scopes.Session)}
 	v.Items = append(v.Items, provider)
 	pi := len(v.Items) - 1
 	scopes := map[string]map[string]string{}

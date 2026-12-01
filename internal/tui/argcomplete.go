@@ -248,8 +248,8 @@ func mcpArgCands(m *tuiModel, kind string) ([]argChoice, string) {
 		}
 		return out, "presets"
 	case "mode":
-		add(mcpserver.ModeStandalone, "its own tools, schemas in every request")
-		add(mcpserver.ModeScripted, "in mcpshell, called through eval, schemas out of the prompt")
+		add(mcpserver.LeanScripted, "bash reaches it through mcpx, schemas out of the prompt (the default)")
+		add(mcpserver.LeanDirect, "its tools also in the model's list, schemas in every request")
 		add("unset", "clear this scope's mode")
 		return out, "modes"
 	case "instance":

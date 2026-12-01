@@ -7,28 +7,20 @@ import (
 	"github.com/iodesystems/agentkit/mcpmgr"
 )
 
-// The eval tool's bridged definition carries the example-first cheat sheet folded
-// onto mcpshell's own description — so the essentials are inline.
-func TestMcpToolDefs_EnrichesEval(t *testing.T) {
+// A bridged tool's definition carries its cheat sheet after the server's
+// own description; a tool without one is untouched.
+func TestMcpToolDefs_Enriches(t *testing.T) {
 	defs := mcpToolDefs([]mcpmgr.MCPTool{
-		{Name: "eval", Description: "Execute mcpshell code."},
+		{Name: "node_query", Description: "Query nodes."},
 		{Name: "search", Description: "Search docs."},
 	})
 	byName := map[string]string{}
 	for _, d := range defs {
 		byName[d.Function.Name] = d.Function.Description
 	}
-
-	eval := byName["eval"]
-	if !strings.HasPrefix(eval, "Execute mcpshell code.") {
-		t.Fatal("original description should be preserved")
+	if q := byName["node_query"]; !strings.HasPrefix(q, "Query nodes.") || !strings.HasSuffix(q, toolDocs["node_query"]) {
+		t.Fatalf("node_query: %q", q)
 	}
-	for _, want := range []string{"reuse a builtin", "LAST expression", "|> unique()", "class/this/new/instanceof", "No import, generators"} {
-		if !strings.Contains(eval, want) {
-			t.Fatalf("eval doc missing %q:\n%s", want, eval)
-		}
-	}
-	// Tools without an entry are untouched.
 	if byName["search"] != "Search docs." {
 		t.Fatalf("non-enriched tool changed: %q", byName["search"])
 	}

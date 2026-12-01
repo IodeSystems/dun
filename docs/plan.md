@@ -136,8 +136,8 @@ owner's call before work starts.
 - [~] `/rag workspace on|off [--scope]`: raglit for other indexes without
   reading the workspace; bare `/rag attach` is every index of every
   project, searchable, attached per scope (needs raglit v0.3.0).
-- [~] `/status`: a server scripted in mcpshell reads "scripted in the
-  shell", not off; the effort is shown.
+- [~] `/status`: the effort is shown. (A server scripted in mcpshell read
+  "scripted in the shell"; mcpshell was removed 2026-11-30.)
 
 - [~] `/docker` becomes `/isolate` (worktree and Docker together):
   `/isolate [none|worktree|docker|off]` (cmd/dun/isolate.go); `/docker`,

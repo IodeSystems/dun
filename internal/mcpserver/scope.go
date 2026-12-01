@@ -10,7 +10,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 
 	"github.com/iodesystems/dun/internal/fsutil"
 )
@@ -66,20 +65,16 @@ func ParseScope(s string) (string, bool) {
 	return "", false
 }
 
-// ViaFrom values beside the scope names: no scope set a mode, and the global
-// default (LoadDefaultVia) is scripted. The second is that default overruled:
-// the server's instance is agent, which a scripted server cannot be.
-const (
-	ViaFromDefault      = "default"
-	ViaFromDefaultAgent = "default, instance agent"
-)
+// ViaFromDefault is the ViaFrom value beside the scope names: no scope set a
+// mode, and the server is scripted. InstanceFrom takes it too (leanInstance).
+const ViaFromDefault = "default"
 
 // Scopes is one server's switches at each scope, and which one
 // decided. nil and "" are unset.
 type Scopes struct {
 	Global, Project, Session *bool
 	OnFrom                   string // the scope that decided Autostart
-	ViaGlobal, ViaProject    string // "", ViaDirect, ViaShell
+	ViaGlobal, ViaProject    string // "", ViaDirect, ViaScripted
 	ViaSession               string
 	ViaFrom                  string // the scope that decided Via, or ViaFromDefault*; "" for a built-in
 	// The instance switch at each scope ("", InstanceShared, InstanceSession,
@@ -93,15 +88,11 @@ type Scopes struct {
 	DetachGlobal, DetachProject, DetachSession []string
 }
 
-// GlobalOn is the global switch as shown: unset is off, except for a server
-// placed in the shell, which the shell always hosted. In lean (D6 of the
-// lean-mode issue) the mode does not decide on or off: pass via "" and
-// unset is off (MigrateLeanGlobalOn kept the servers this turned off on).
-func (s Scopes) GlobalOn(via string) bool {
-	if s.Global != nil {
-		return *s.Global
-	}
-	return via == ViaShell
+// GlobalOn is the global switch as shown: unset is off. The mode does not
+// decide on or off (D6 of the lean-mode issue; MigrateLeanGlobalOn kept on
+// the servers that rule turned off).
+func (s Scopes) GlobalOn() bool {
+	return s.Global != nil && *s.Global
 }
 
 // SessionServer is one server's switches in a session's sidecar.
@@ -189,7 +180,7 @@ type catalogEntry struct {
 func specOf(s Server) Spec {
 	auto := s.Autostart
 	return Spec{ID: s.ID, Command: s.Command, Args: s.Args, URL: s.URL, Headers: s.Headers, Bearer: s.Bearer,
-		TokenCmd: s.TokenCmd, Description: s.Description, Env: s.Env, Timeout: s.Timeout, Autostart: &auto, Disable: s.Disable, Via: s.Via, Instance: s.Instance, Shell: s.Shell, OAuth: s.OAuth}
+		TokenCmd: s.TokenCmd, Description: s.Description, Env: s.Env, Timeout: s.Timeout, Autostart: &auto, Disable: s.Disable, Via: s.Via, Instance: s.Instance, OAuth: s.OAuth}
 }
 
 // loadCatalog merges base (the built-ins, or a caller's Go-level servers),
@@ -252,12 +243,11 @@ func switchesOnly(s Spec) bool {
 // it runs as. ok=false: the server is not in this workspace (disabled, or
 // only switches name it).
 //
-// lean is the lean profile's resolve: the mode (Via) at the nearest scope
-// is the lean mode (Server.LeanMode; unset is scripted, default_via is not
-// read), nothing is placed in the shell (Server.Via ""), the mode does not
-// decide on or off (unset global is off), and a built-in may be scripted or
-// direct.
-func (e catalogEntry) resolve(sess SessionServer, flag *bool, workspace, raglitHome, defVia string, lean bool) (Server, bool, error) {
+// The mode (Via) at the nearest scope is Server.LeanMode (unset is
+// scripted), and Server.Via is "": dun connects to every server. The mode
+// does not decide on or off (unset global is off), and a built-in may be
+// scripted or direct.
+func (e catalogEntry) resolve(sess SessionServer, flag *bool, workspace, raglitHome string) (Server, bool, error) {
 	s := e.def
 	if s.Disabled {
 		return Server{}, false, nil
@@ -286,7 +276,7 @@ func (e catalogEntry) resolve(sess SessionServer, flag *bool, workspace, raglitH
 			*v.out = ViaDirect
 		}
 	}
-	via := ViaDirect
+	via := ViaScripted
 	switch {
 	case sc.ViaSession != "":
 		via, sc.ViaFrom = sc.ViaSession, ScopeSession
@@ -294,44 +284,21 @@ func (e catalogEntry) resolve(sess SessionServer, flag *bool, workspace, raglitH
 		via, sc.ViaFrom = sc.ViaProject, ScopeProject
 	case sc.ViaGlobal != "":
 		via, sc.ViaFrom = sc.ViaGlobal, ScopeGlobal
-	case defVia == ViaShell && !IsBuiltin(s.ID) && !lean:
-		// The global default places it. A server whose instance is agent
-		// cannot be scripted (a sub-agent has no shell of its own): it stays
-		// standalone, and the cell says why.
-		via, sc.ViaFrom = ViaShell, ViaFromDefault
-		if agentInstance(e.global.Instance, e.project.Instance, sess.Instance) {
-			via, sc.ViaFrom = ViaDirect, ViaFromDefaultAgent
-		}
-	case lean:
-		via, sc.ViaFrom = ViaShell, ViaFromDefault
 	default:
-		sc.ViaFrom = ScopeGlobal
+		sc.ViaFrom = ViaFromDefault
 	}
-	if IsBuiltin(s.ID) && !lean {
-		sc.ViaFrom = ""
-		if via == ViaShell {
-			return Server{}, false, fmt.Errorf("dun: server %q is built in and cannot be scripted (remove its \"via\")", s.ID)
-		}
+	leanMode := LeanDirect
+	if via == ViaScripted {
+		leanMode = LeanScripted
 	}
-	var leanMode string
-	if lean {
-		leanMode = LeanDirect
-		if via == ViaShell {
-			leanMode = LeanScripted
-		}
-		via = ""
-	}
-	if via == ViaDirect {
-		via = ""
-	}
-	instance, err := resolveInstance(s.ID, &sc, e.global.Instance, e.project.Instance, sess.Instance, via)
+	instance, err := resolveInstance(s.ID, &sc, e.global.Instance, e.project.Instance, sess.Instance)
 	if err != nil {
 		return Server{}, false, err
 	}
-	if err := CheckOAuth(s, via); err != nil {
+	if err := CheckOAuth(s); err != nil {
 		return Server{}, false, fmt.Errorf("dun: server %q: %w", s.ID, err)
 	}
-	if err := CheckTokenCmd(s, via); err != nil {
+	if err := CheckTokenCmd(s); err != nil {
 		return Server{}, false, fmt.Errorf("dun: server %q: %w", s.ID, err)
 	}
 	var on bool
@@ -343,11 +310,9 @@ func (e catalogEntry) resolve(sess SessionServer, flag *bool, workspace, raglitH
 	case e.project.Autostart != nil:
 		on, sc.OnFrom = *e.project.Autostart, ScopeProject
 	default:
-		on, sc.OnFrom = sc.GlobalOn(via), ScopeGlobal
+		on, sc.OnFrom = sc.GlobalOn(), ScopeGlobal
 	}
-	if lean {
-		instance = leanInstance(s.ID, &sc, on, instance)
-	}
+	instance = leanInstance(s.ID, &sc, on, instance)
 	return Server{
 		ID:             s.ID,
 		URL:            s.URL,
@@ -361,11 +326,9 @@ func (e catalogEntry) resolve(sess SessionServer, flag *bool, workspace, raglitH
 		ProjectDisable: e.project.Disable,
 		ProjectTools:   e.project.Tools,
 		SessionTools:   sess.Tools,
-		Via:            via,
 		Instance:       instance,
 		LeanMode:       leanMode,
 		PerWorkspace:   workspaceKeyed(s),
-		Shell:          s.Shell,
 		Bearer:         s.Bearer,
 		TokenCmd:       s.TokenCmd,
 		Description:    s.Description,
@@ -379,15 +342,6 @@ func (e catalogEntry) resolve(sess SessionServer, flag *bool, workspace, raglitH
 		LSPRoots:       s.LSPRoots,
 		Wake:           s.Wake,
 	}, true, nil
-}
-
-var warned sync.Map
-
-// warnOnce logs msg the first time only: the servers resolve every turn.
-func warnOnce(msg string) {
-	if _, seen := warned.LoadOrStore(msg, true); !seen {
-		log.Printf("%s — using standalone until it is fixed (/mcp default standalone|scripted)", msg)
-	}
 }
 
 // agentInstance reports whether the nearest scope that sets an instance says
@@ -441,10 +395,7 @@ func leanInstance(id string, sc *Scopes, on bool, instance string) string {
 
 // resolveInstance is the nearest scope's instance switch, recorded in sc:
 // shared when none sets it; a built-in's fixed one, which no scope may set.
-// A scripted server set to agent runs as session: it runs in the session's
-// shell, and a child has no shell of its own (the setters refuse that pair;
-// a hand-edited file may still hold it).
-func resolveInstance(id string, sc *Scopes, global, project, session, via string) (string, error) {
+func resolveInstance(id string, sc *Scopes, global, project, session string) (string, error) {
 	var err error
 	for _, v := range []struct {
 		in  string
@@ -477,9 +428,6 @@ func resolveInstance(id string, sc *Scopes, global, project, session, via string
 	default:
 		sc.InstanceFrom = ScopeGlobal
 	}
-	if inst == InstanceAgent && via == ViaShell {
-		inst = InstanceSession
-	}
 	return inst, nil
 }
 
@@ -505,43 +453,32 @@ func envRefs(env []string) []string {
 	return out
 }
 
-// Resolve is the server list for a workspace, with a session's
-// switches and this run's flags on top, as the legacy profile reads them.
-func Resolve(dir, workspace, raglitHome string, base []Server, sess map[string]SessionServer, flags map[string]bool) ([]Server, error) {
-	return ResolveFor(false, dir, workspace, raglitHome, base, sess, flags)
-}
-
 // LeanProfile reports whether the profile in use outside a session (the
 // dun CLI, dund, LoadServers) is lean. Always: the legacy profile was
 // removed, and a session start refuses DUN_PROFILE=legacy and DUN_LEAN=0
 // (harness.ProfileWanted).
 func LeanProfile() bool { return true }
 
-// ResolveProfile is ResolveFor the profile in use (LeanProfile).
+// ResolveProfile is Resolve for the profile in use (LeanProfile).
 func ResolveProfile(dir, workspace, raglitHome string, base []Server, sess map[string]SessionServer, flags map[string]bool) ([]Server, error) {
-	return ResolveFor(LeanProfile(), dir, workspace, raglitHome, base, sess, flags)
+	return Resolve(dir, workspace, raglitHome, base, sess, flags)
 }
 
-// ResolveFor is Resolve for a profile: lean (the default profile) or legacy
-// (catalogEntry.resolve).
-func ResolveFor(lean bool, dir, workspace, raglitHome string, base []Server, sess map[string]SessionServer, flags map[string]bool) ([]Server, error) {
+// Resolve is the server list for a workspace, with a session's switches and
+// this run's flags on top (catalogEntry.resolve).
+func Resolve(dir, workspace, raglitHome string, base []Server, sess map[string]SessionServer, flags map[string]bool) ([]Server, error) {
 	cat, err := loadCatalog(dir, base)
 	if err != nil {
 		return nil, err
 	}
 	cat = withSessionDefs(cat, sess)
-	defVia, err := LoadDefaultVia()
-	if err != nil { // a bad value must not take every server down with it
-		warnOnce(err.Error())
-		defVia = ViaDirect
-	}
 	out := make([]Server, 0, len(cat))
 	for _, e := range cat {
 		var flag *bool
 		if v, ok := flags[e.def.ID]; ok {
 			flag = &v
 		}
-		s, ok, err := e.resolve(sess[e.def.ID], flag, workspace, raglitHome, defVia, lean)
+		s, ok, err := e.resolve(sess[e.def.ID], flag, workspace, raglitHome)
 		if err != nil {
 			return nil, err
 		}

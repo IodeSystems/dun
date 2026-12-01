@@ -74,25 +74,13 @@ type ServerState struct {
 	StartSeconds    float64 `json:"startSeconds,omitempty"` // how long the last start took, in seconds
 	// Log is the newest of its activity log (serverlog.go), oldest first.
 	Log []ServerLogLine `json:"log,omitempty"`
-	// Via is an added server's placement: ViaDirect or ViaShell; "" for a
-	// built-in, which has no choice.
+	// Via is an added server's placement: ViaDirect; "" for a built-in,
+	// which has no choice. A lean session's mode is LeanMode.
 	Via string `json:"via,omitempty"`
-	// For a shell-placed server: Hosted is true when the running shell
-	// connected it (Tools is then its tool count, Err why it did not), and
-	// Namespace is what the model calls it by.
-	Hosted    bool   `json:"hosted,omitempty"`
-	Namespace string `json:"namespace,omitempty"`
 	// Cost is what the enabled tools' schemas cost in every request (see
 	// toolTokens); Hidden is how many discovered tools Disable hides.
 	Cost   int `json:"cost,omitempty"`
 	Hidden int `json:"hidden,omitempty"`
-	// For a hosted server, in tokens at the session's measured ratio:
-	// Standalone is what its schemas would cost in every request were it not
-	// scripted (what scripting saves), Help what help("<ns>") costs once,
-	// when the model asks. 0 when the shell does not say (before mcpshell
-	// v0.5.1).
-	Standalone int `json:"standalone,omitempty"`
-	Help       int `json:"help,omitempty"`
 	// Global, Project and Session are the on/off switch at each scope
 	// ("on", "off", "" unset; Global is never unset); From is the scope that
 	// decided Auto. ViaGlobal, ViaProject and ViaSession are the placement at
@@ -165,9 +153,6 @@ type ServerState struct {
 	Instructions string `json:"instructions,omitempty"`
 }
 
-// shellDescription is the shell's line: it is a built-in with no manifest.
-const shellDescription = "sandboxed scripting (mcpshell): one eval tool for calculations, data, files and SQL, and the host for scripted servers"
-
 // Servers reports every configured server and whether it is up, in config
 // order. Servers a config file disabled outright are not listed — they are not
 // something a session can turn on.
@@ -211,7 +196,7 @@ func (h *Harness) serversLocked() ([]ServerState, []mcpserver.Server) {
 			Cost:         cost[s.ID],
 			Hidden:       hidden[s.ID],
 			Proto:        serverProto(s),
-			Global:       mcpserver.OnOffWord(s.Scopes.GlobalOn(s.Via)),
+			Global:       mcpserver.OnOffWord(s.Scopes.GlobalOn()),
 			Project:      tri(s.Scopes.Project),
 			Session:      tri(s.Scopes.Session),
 			From:         s.Scopes.OnFrom,
@@ -518,20 +503,6 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 	}
 	env := append(slices.Clone(s.Env), ragEnv...) // appended to below; never the spec's own slice
 	args := s.Args
-	roots := false             // the shell asks dun for its file roots (shellroots.go)
-	var hostFns []hostFunction // the functions eval calls as Host.<name> (hostfuncs.go)
-	if s.ID == mcpserver.ServerShell {
-		h.shareHosted(ctx, s.ID, phase) // before the login: a shared one is dund's to log in
-		h.loginHosted(ctx, s.ID, phase)
-		args = h.shellArgs(s) // + --mcp <file> when servers are placed in it
-		env = h.shellEnv(s, env)
-		if cmdErr == nil {
-			args, roots = withClientRoots(s, command, args)
-			args, hostFns = withHostFunctions(s, command, args, h.hostFunctions(), h.cfg.ShellCommands)
-		}
-		h.restartOwner(s.ID).setShellRoots(roots)
-		h.restartOwner(s.ID).setShellHost(hostFns)
-	}
 	err := authErr // a missing command, or a raglit login that failed
 	switch {
 	case err != nil:
@@ -595,9 +566,6 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 		Env: env, Timeout: int(timeout / time.Second),
 		URL: s.URL, Headers: s.Headers,
 		OnStderr: func(line string) { h.addServerLines(s.ID, []string{line}, true) },
-	}
-	if caps := shellCapabilities(roots, hostFns); caps != nil {
-		mcfg.ClientCapabilities = caps
 	}
 	// A shared server is one connection in dund for every session
 	// (servers_share.go): the engine connects to dund's endpoint for it,
@@ -688,9 +656,6 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 	// can list them. Only for an added server: the built-ins serve neither.
 	if err == nil && !mcpserver.IsBuiltin(s.ID) && h.parent == nil { // a child's catalog is its parent's
 		h.discoverCatalog(ctx, s.ID)
-	}
-	if err == nil && s.ID == mcpserver.ServerShell {
-		h.readHosted()
 	}
 	if why := context.Cause(ctx); err != nil && parent.Err() == nil && why != nil && why != context.Canceled {
 		err = fmt.Errorf("start stopped: %w", why)
@@ -942,7 +907,7 @@ func PrepareAddSpec(ctx context.Context, spec mcpserver.Spec) (mcpserver.Spec, e
 	if spec.OAuth == nil && wantsOAuth(ctx, spec) {
 		spec.OAuth = &oauth.Spec{}
 	}
-	if err := mcpserver.CheckOAuth(spec, via); err != nil {
+	if err := mcpserver.CheckOAuth(spec); err != nil {
 		return spec, err
 	}
 	return spec, nil
@@ -1088,13 +1053,10 @@ func underHome(dir string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
 }
 
-// describe is dun's own line for a server: the shell's, or its extension
-// manifest's description; "" for a server added with /mcp add (what it says
+// describe is dun's own line for a server: its extension manifest's
+// description; "" for a server added with /mcp add (what it says
 // about itself in the handshake is its description then).
 func (h *Harness) describe(id string) string {
-	if id == mcpserver.ServerShell {
-		return shellDescription
-	}
 	for _, e := range h.exts {
 		if e.ID == id {
 			return e.Description

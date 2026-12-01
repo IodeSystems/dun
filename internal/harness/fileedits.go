@@ -24,9 +24,9 @@ import (
 // not sent them: its result is the tool's own text, as before. The tools read:
 // dun's own file tools that write (edit, write, delete, move: path, and a
 // move's to) and poly-lsp's node_edit and node_delete (file, or the file of
-// node "<file>#<sym>"). Not read: exec and mcpshell's eval (a command or a
-// script can change any file), node_refactor and node_rename_file (they
-// rewrite files across the workspace that their arguments do not name).
+// node "<file>#<sym>"). Not read: exec (a command can change any file),
+// node_refactor and node_rename_file (they rewrite files across the
+// workspace that their arguments do not name).
 // docs/event-protocol.md, "File edits".
 
 const (

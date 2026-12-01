@@ -15,22 +15,20 @@ import (
 )
 
 func tableStates() []harness.ServerState {
+	d, sc := mcpserver.LeanDirect, mcpserver.LeanScripted
 	return []harness.ServerState{
-		{ID: "playwright", Proto: "stdio", Auto: true, Via: mcpserver.ViaShell, ViaFrom: mcpserver.ScopeGlobal, ViaGlobal: mcpserver.ViaShell,
+		{ID: "playwright", Proto: "stdio", Auto: true, Via: mcpserver.ViaDirect, LeanMode: sc, ViaFrom: mcpserver.ScopeGlobal, ViaGlobal: mcpserver.ViaScripted,
 			Global: "on", From: mcpserver.ScopeGlobal, Instance: mcpserver.InstanceShared, InstanceFrom: mcpserver.ScopeGlobal, InstanceGlobal: mcpserver.InstanceShared},
-		{ID: "figma", Proto: "http", Auto: true, Running: true, Tools: 3, Via: mcpserver.ViaDirect, ViaFrom: mcpserver.ScopeSession,
+		{ID: "figma", Proto: "http", Auto: true, Running: true, Tools: 3, Via: mcpserver.ViaDirect, LeanMode: d, ViaFrom: mcpserver.ScopeSession,
 			ViaSession: mcpserver.ViaDirect, Global: "off", Project: "on", From: mcpserver.ScopeProject,
 			Instance: mcpserver.InstanceAgent, InstanceSession: mcpserver.InstanceAgent, InstanceFrom: mcpserver.ScopeSession},
-		{ID: mcpserver.ServerShell, Proto: "stdio", Global: "on", Session: "off", From: mcpserver.ScopeSession, Instance: mcpserver.InstanceSession},
+		{ID: mcpserver.ServerDocs, Proto: "stdio", Global: "on", Session: "off", From: mcpserver.ScopeSession, Instance: mcpserver.InstanceShared},
 		// Mode set at global and overridden by the project; instance set at global.
-		{ID: "acme", Proto: "http", Auto: true, Via: mcpserver.ViaDirect, ViaFrom: mcpserver.ScopeProject, ViaGlobal: mcpserver.ViaShell, ViaProject: mcpserver.ViaDirect,
+		{ID: "acme", Proto: "http", Auto: true, Via: mcpserver.ViaDirect, LeanMode: d, ViaFrom: mcpserver.ScopeProject, ViaGlobal: mcpserver.ViaScripted, ViaProject: mcpserver.ViaDirect,
 			Global: "on", From: mcpserver.ScopeGlobal, Instance: mcpserver.InstanceSession, InstanceGlobal: mcpserver.InstanceSession, InstanceFrom: mcpserver.ScopeGlobal},
-		// Nothing sets a mode: the scripted global default decides.
-		{ID: "dflt", Proto: "http", Auto: true, Via: mcpserver.ViaShell, ViaFrom: mcpserver.ViaFromDefault,
+		// Nothing sets a mode: scripted.
+		{ID: "dflt", Proto: "http", Auto: true, Via: mcpserver.ViaDirect, LeanMode: sc, ViaFrom: mcpserver.ViaFromDefault,
 			Global: "on", From: mcpserver.ScopeGlobal, Instance: mcpserver.InstanceShared, InstanceFrom: mcpserver.ScopeGlobal},
-		// The default is scripted, but its instance is agent: standalone, and why.
-		{ID: "dagent", Proto: "http", Auto: true, Via: mcpserver.ViaDirect, ViaFrom: mcpserver.ViaFromDefaultAgent,
-			Global: "on", From: mcpserver.ScopeGlobal, Instance: mcpserver.InstanceAgent, InstanceGlobal: mcpserver.InstanceAgent, InstanceFrom: mcpserver.ScopeGlobal},
 	}
 }
 
@@ -39,13 +37,13 @@ func tableStates() []harness.ServerState {
 func TestServerTable_Plain(t *testing.T) {
 	out := mcptable.ServerTable(tableStates()[:3], mcptable.PlainKey)
 	lines := strings.Split(out, "\n")
-	if want := "  server      proto  global   project  session  mode                   instance            → state"; lines[0] != want {
+	if want := "  server      proto  global   project  session  mode             instance           → state"; lines[0] != want {
 		t.Errorf("header:\n%q\n%q", lines[0], want)
 	}
 	for i, want := range []string{
-		"playwright  stdio     ●        –        –     scripted (global)      shared (global)     on (global)",
-		"figma       http      ○        ●        –     standalone (session)   agent (session)     on (project)",
-		"shell       stdio     ●        –        ○     standalone (built-in)  session (built-in)  off (session)",
+		"playwright  stdio     ●        –        –     scripted (mcpx)  shared (global)    on (global)",
+		"figma       http      ○        ●        –     direct (+mcpx)   agent (session)    on (project)",
+		"raglit      stdio     ●        –        ○     scripted (mcpx)  shared (built-in)  off (session)",
 	} {
 		if !strings.HasPrefix(lines[i+1], "  "+want) {
 			t.Errorf("row %d:\n%q\nwant prefix\n%q", i, lines[i+1], "  "+want)
@@ -93,7 +91,7 @@ func TestMCPServersView_Keys(t *testing.T) {
 	if h := stripANSI(m.serversPaging().hint(m.pg.cur)); !strings.Contains(h, "mode at global · instance at global") {
 		t.Errorf("hint names the mode scope: %q", h)
 	}
-	if v := stripANSI(m.pg.view(140, 10)); !strings.Contains(v, "playwright  stdio     ●        –        –     scripted (global)") {
+	if v := stripANSI(m.pg.view(140, 10)); !strings.Contains(v, "playwright  stdio     ●        –        –     scripted (mcpx)") {
 		t.Errorf("the rows keep their columns:\n%s", v)
 	}
 	sent := func(k string) string {
@@ -113,18 +111,18 @@ func TestMCPServersView_Keys(t *testing.T) {
 		{"g", "mcp off playwright --global"},
 		{"p", "mcp on playwright --project"},
 		{"s", "mcp on playwright --session"},
-		{"m", "mcp mode playwright standalone --global"},
+		{"m", "mcp mode playwright direct --global"},
 		{"i", "mcp instance playwright session --global"},
 		{"j", ""},
 		{"i", "mcp instance figma unset --session"},
 		{"p", "mcp off figma --project"},
-		{"m", "mcp mode figma unset --session"},
+		{"m", "mcp mode figma scripted --session"},
 		{"M", ""},
 		{"g", ""},
 		{"m", "mcp mode figma scripted --global"},
 		{"i", "mcp instance figma session --global"},
 		{"j", ""},
-		{"i", ""}, // the shell: built in, fixed
+		{"i", ""}, // raglit: built in, fixed
 	} {
 		if got := sent(c.key); got != c.want {
 			t.Errorf("%s: sent %q, want %q", c.key, got, c.want)
@@ -186,9 +184,9 @@ func TestMCPServersView_AutoScope(t *testing.T) {
 		key, want  string
 		flashWords string
 	}{
-		{3, "m", "mcp mode acme unset --project", ""},      // the project decides: standalone there cycles to unset
+		{3, "m", "mcp mode acme scripted --project", ""},   // the project decides: direct there toggles to scripted
 		{3, "i", "mcp instance acme agent --global", ""},   // set at global
-		{4, "m", "mcp mode dflt standalone --global", ""},  // the scripted default reads as global scripted: next is standalone, stored explicitly
+		{4, "m", "mcp mode dflt direct --global", ""},      // unset reads as global scripted: next is direct, stored explicitly
 		{4, "i", "mcp instance dflt session --global", ""}, // nothing set: global
 	} {
 		m.pg.cur = c.row
@@ -200,22 +198,11 @@ func TestMCPServersView_AutoScope(t *testing.T) {
 		}
 	}
 
-	// The default-agent row: m is not sent, and says why; i still is.
-	m.pg.cur = 5
-	if h := at(5); !strings.Contains(h, "mode at global · instance at global") {
-		t.Errorf("default-agent hint: %q", h)
-	}
-	if got := pressKey(m, buf, "m"); got != "" || !strings.Contains(m.flashText, "press i to change the instance first") {
-		t.Errorf("default-agent m: sent %q, flash %q", got, m.flashText)
-	}
-	if got := pressKey(m, buf, "i"); got != "mcp instance dagent unset --global" && got != "mcp instance dagent shared --global" {
-		t.Errorf("default-agent i: %q", got)
-	}
-	// Global unset follows the default: standalone at global cycles to unset.
+	// Global scripted cycles to direct.
 	m.pg.cur = 0
 	pressKey(m, buf, "M")
 	pressKey(m, buf, "g")
-	if got := pressKey(m, buf, "m"); got != "mcp mode playwright standalone --global" {
+	if got := pressKey(m, buf, "m"); got != "mcp mode playwright direct --global" {
 		t.Errorf("global scripted: %q", got)
 	}
 	pressKey(m, buf, "M") // back to the row's own scope for the checks below
@@ -227,7 +214,7 @@ func TestMCPServersView_AutoScope(t *testing.T) {
 	pressKey(m, buf, "M")
 	pressKey(m, buf, "p")
 	m.pg.cur = 3
-	if got := pressKey(m, buf, "m"); got != "mcp mode acme unset --project" {
+	if got := pressKey(m, buf, "m"); got != "mcp mode acme scripted --project" {
 		t.Errorf("sticky project: %q", got)
 	}
 	m.pg.cur = 1
@@ -295,12 +282,12 @@ func TestServerBody_InWords(t *testing.T) {
 		}
 	}
 	st = harness.ServerState{ID: "vay", Auto: true, Running: true, Global: "off", Session: "on", From: mcpserver.ScopeSession,
-		Via: mcpserver.ViaShell, ViaFrom: mcpserver.ScopeProject, Tools: 112, Standalone: 38000,
+		Via: mcpserver.ViaDirect, LeanMode: mcpserver.LeanScripted, ViaFrom: mcpserver.ScopeProject, Tools: 112,
 		Title: "Vay Platform", Version: "2.3.1", Instructions: "Use vay to query orders.\nPrefer batch calls."}
 	b = serverBody(st, "")
 	for _, want := range []string{"Vay Platform", "version 2.3.1", "it says: Use vay to query orders.\n  Prefer batch calls.",
-		"on: switched on for this session", "mode: scripted: its tools are called inside the shell's eval as vay.<tool>(…)",
-		"(set for this project) — m changes it", "112 tools inside the shell's eval, 0 tokens in every request (~38.0k standalone) — t lists them, type to filter"} {
+		"on: switched on for this session", "mode: scripted: bash reaches its tools through mcpx (dunctl mcp vay)",
+		"112 tools — t lists them, type to filter"} {
 		if !strings.Contains(b, want) {
 			t.Errorf("lacks %q:\n%s", want, b)
 		}
@@ -308,36 +295,15 @@ func TestServerBody_InWords(t *testing.T) {
 }
 
 // m at global never lands on unset: with a standalone default that step
-// changes nothing and the row looks refused.
-func TestNextViaGlobalSkipsUnset(t *testing.T) {
-	for _, c := range []struct{ cur, scope, want string }{
-		{mcpserver.ViaDirect, mcpserver.ScopeGlobal, mcpserver.ViaShell},
-		{mcpserver.ViaShell, mcpserver.ScopeGlobal, mcpserver.ViaDirect},
-		{"", mcpserver.ScopeGlobal, mcpserver.ViaShell},
-		{mcpserver.ViaDirect, mcpserver.ScopeProject, "unset"},
-		{mcpserver.ViaDirect, mcpserver.ScopeSession, "unset"},
-	} {
-		if got := nextVia(c.cur, c.scope); got != c.want {
-			t.Errorf("nextVia(%q,%q)=%q want %q", c.cur, c.scope, got, c.want)
-		}
-	}
-}
-
-// A mode or instance no scope sets reads "default", not "global": the
-// global switch may be off while nothing is stored at global.
+// An instance no scope sets reads "default", not "global": the global
+// switch may be off while nothing is stored at global.
 func TestCells_DefaultIsNotGlobal(t *testing.T) {
 	st := harness.ServerState{ID: "vay", Via: mcpserver.ViaDirect, ViaFrom: mcpserver.ScopeGlobal,
 		Instance: mcpserver.InstanceShared, InstanceFrom: mcpserver.ScopeGlobal}
-	if got := mcptable.ViaCell(st); got != "standalone (default)" {
-		t.Errorf("mode %q", got)
-	}
 	if got := mcptable.InstanceCell(st); got != "shared (default)" {
 		t.Errorf("instance %q", got)
 	}
-	st.ViaGlobal, st.InstanceGlobal = mcpserver.ViaDirect, mcpserver.InstanceShared
-	if got := mcptable.ViaCell(st); got != "standalone (global)" {
-		t.Errorf("mode %q", got)
-	}
+	st.InstanceGlobal = mcpserver.InstanceShared
 	if got := mcptable.InstanceCell(st); got != "shared (global)" {
 		t.Errorf("instance %q", got)
 	}
@@ -360,13 +326,12 @@ func TestMCPServersView_ReplyFlash(t *testing.T) {
 	}
 	pressKey(m, buf, "m")
 	*m = m.feed(evMsg{"type": "control", "id": "slash", "message": "mcp mode: playwright has instance agent"})
-	if m.flashText != "mcp mode: playwright has instance agent" {
+	if !strings.HasPrefix(m.flashText, "mcp mode: playwright has instance agent") {
 		t.Errorf("error flash %q", m.flashText)
 	}
 }
 
-// In a lean session the mode column reads scripted (mcpx) or direct
-// (+mcpx); legacy is unchanged.
+// The mode column reads scripted (mcpx) or direct (+mcpx).
 func TestMCPServersView_LeanCell(t *testing.T) {
 	st := harness.ServerState{ID: "vay", Proto: "https", ViaFrom: mcpserver.ScopeGlobal, Lean: true, LeanMode: mcpserver.LeanScripted}
 	if got := mcptable.ViaCell(st); got != "scripted (mcpx)" {
@@ -375,11 +340,6 @@ func TestMCPServersView_LeanCell(t *testing.T) {
 	st.LeanMode = mcpserver.LeanDirect
 	if got := mcptable.ViaCell(st); got != "direct (+mcpx)" {
 		t.Errorf("lean direct cell %q", got)
-	}
-	legacy := st
-	legacy.Lean, legacy.LeanMode, legacy.Via, legacy.ViaGlobal = false, "", mcpserver.ViaShell, mcpserver.ViaShell
-	if got := mcptable.ViaCell(legacy); got != "scripted (global)" {
-		t.Errorf("legacy cell %q", got)
 	}
 }
 

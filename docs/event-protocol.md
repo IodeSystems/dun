@@ -68,7 +68,7 @@ The engine reads the files itself, before and after the call
 the model is not sent the texts. Read: dun's file tools that write (`edit`,
 `write`, `delete`, `move`: a move is the old path deleted and the new one
 created) and poly-lsp's `node_edit` and `node_delete` (`file`, or the file of
-`node`). Not read, so no `edits`: `exec`, mcpshell's `eval`, `node_refactor`
+`node`). Not read, so no `edits`: `exec`, `eval` (an old session's), `node_refactor`
 and `node_rename_file` (they change files their arguments do not name), any
 other MCP server's tools, and a sub-agent's calls. A file another process
 changed during the call is in its edit too. A lean write of the plan file is

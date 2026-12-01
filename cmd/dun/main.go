@@ -1,5 +1,5 @@
-// Command dun (Slice 1): compose poly-lsp-mcp + mcpshell + raglit into an
-// agentkit loop and work a task in a workspace.
+// Command dun (Slice 1): compose poly-lsp-mcp, raglit and the user's MCP
+// servers into an agentkit loop and work a task in a workspace.
 //
 //	dun -p [--workspace DIR] [--model M] "your task"  one task headless
 //	dun --engine [--workspace DIR] ["first task"]     programmatic: line-delimited
@@ -120,8 +120,8 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "session" {
 		os.Exit(sessionCmd(os.Args[2:]))
 	}
-	// `dun oauth token --spec …`: an OAuth MCP server's bearer, for
-	// mcpshell's auth_cmd (oauthcmd.go).
+	// `dun oauth token --spec …`: an OAuth MCP server's bearer, for a
+	// program that runs a command for one (oauthcmd.go).
 	if len(os.Args) > 1 && os.Args[1] == "oauth" {
 		os.Exit(oauthCmd(os.Args[2:], os.Stdout, os.Stderr))
 	}
@@ -868,23 +868,6 @@ func main() {
 	// too (dun/codesearch.go). DUN_CODE_SEARCH=0: not (the Harbor adapter's
 	// default); DUN_MEMORY=0 turns it off with memory.
 	cfg.NoCodeSearch = os.Getenv("DUN_CODE_SEARCH") == "0"
-	// Built-in tools moved into the shell's eval as Host.<name>
-	// (dun/hostfuncs.go): DUN_HOST_TOOLS=exec. Read once: the tool set is
-	// fixed for the session.
-	var refused []string
-	cfg.HostTools, refused = harness.ParseHostTools(os.Getenv("DUN_HOST_TOOLS"))
-	if len(refused) > 0 {
-		fmt.Fprintf(os.Stderr, "dun: DUN_HOST_TOOLS: not a tool that can be a host function, ignored: %s\n", strings.Join(refused, ", "))
-	}
-	// mcpshell's declared commands (DUN_SHELL_COMMANDS=<file.json>), with
-	// host functions: read once, fixed for the session.
-	if p := os.Getenv("DUN_SHELL_COMMANDS"); p != "" {
-		if c, err := harness.ReadShellCommands(p); err != nil {
-			fmt.Fprintf(os.Stderr, "dun: DUN_SHELL_COMMANDS: %v; ignored\n", err)
-		} else {
-			cfg.ShellCommands = c
-		}
-	}
 	// The user's rules files are read in every session (dun/rules.go).
 	// DUN_USER_RULES=0: not (the Harbor adapter's default).
 	cfg.NoUserRules = os.Getenv("DUN_USER_RULES") == "0"

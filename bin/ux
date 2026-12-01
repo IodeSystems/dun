@@ -37,9 +37,8 @@
 #     that is what a person who "looks after a program" has; an empty folder
 #     would put dun's "not a repository" path on screen, which nobody arrives at.
 #   - dun is installed and has never run: no ~/.dun at all.
-#   - mcpshell is on PATH when this machine has it, because dun's README says
-#     an install must put it there; raglit and poly-lsp-mcp are not, because
-#     the README says they are only for /rag and /poly-lsp.
+#   - raglit and poly-lsp-mcp are not on PATH: the README says they are only
+#     for /rag and /poly-lsp.
 #   - the walk types a provider address and key (the stub's) and the server
 #     command notes-mcp, which is what the scenario's colleague wrote down.
 #   - the build is stamped with this checkout's version but no source dir, as
@@ -111,12 +110,6 @@ go build -o "$SCRATCH/ux" ./tools/ux || die "could not build tools/ux"
 (cd tools/ttyrec && go build -o "$SCRATCH/ttyrec" .) || die "could not build tools/ttyrec"
 ln -s "$SCRATCH/ux" "$BIN/notes-mcp"
 BASE_NOTES=()
-if MS="$(command -v mcpshell)"; then
-  ln -s "$MS" "$BIN/mcpshell"
-  BASE_NOTES+=("mcpshell is on PATH (from this machine: $MS), as dun's README requires of an install")
-else
-  BASE_NOTES+=("mcpshell is NOT on PATH (this machine has none); dun's README requires it, so its absence is the harness's, not the product's")
-fi
 
 SIZES="$("$SCRATCH/ux" sizes -walk "$WALKFILE" "${SIZE_ARGS[@]}")" || die "bad sizes"
 STAMP="$(date +%Y%m%d-%H%M%S)"

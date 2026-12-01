@@ -221,7 +221,9 @@ error (they are redacted).
   server's `mcp.json` entry; dun's own text for built-in extensions; the
   first sentence of the server's `instructions`; its title or name. Write a
   `description` for any server whose own text is vague.
-- dun's shell server is not offered (lean has no eval).
+- There is no shell server: mcpshell and `eval` were removed
+  (`decisions.md`, "mcpshell and eval removed"). A server stored with
+  `"via": "shell"` is scripted, reached here like any other.
 
 ## Limits and known gaps
 

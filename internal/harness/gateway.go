@@ -25,7 +25,7 @@ import (
 // server: dund's gateway"). dund runs one Gateway: for each shared server
 // it holds one upstream connection (an mcpmgr.Manager entry, as an engine
 // does) and serves it as a Streamable HTTP endpoint on a loopback listener.
-// Every engine's manager, and mcpshell, connects to that endpoint as to any
+// Every engine's manager connects to that endpoint as to any
 // remote server, each with its own bearer. The control path (the engine
 // asking for an endpoint, its exit releasing it) is dund's: internal/dund
 // mcpgw.go. The gateway lives here, beside the OAuth broker and the

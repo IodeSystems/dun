@@ -16,7 +16,7 @@ import (
 
 // Isolation, tier 1 — the git worktree.
 //
-// The agent's FILE changes (poly-lsp node_edit, mcpshell file writes) land in a
+// The agent's FILE changes (poly-lsp node_edit, dun's file tools) land in a
 // throwaway worktree on a fresh branch, never on the repo's checked-out branch.
 // At the end the diff is reviewable and the branch can become a PR (Slice 4).
 // If the workspace isn't a git repo, dun works in place (no isolation) with a

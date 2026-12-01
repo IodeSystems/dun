@@ -1,10 +1,5 @@
 package harness
 
-import (
-	"fmt"
-	"strings"
-)
-
 // SessionStats returns the session-level counters for /context display.
 // setSystemBreakdown replaces the context breakdown. Called twice per rebuild:
 // once with estimates (immediate) and once with exact counts (when the
@@ -43,15 +38,4 @@ func execDirRule(name string, exec ExecBackend) string {
 	}
 	return "\n\nEach " + name + " starts in the project dir " + dir + "; never begin a command with `cd " + dir +
 		"`. Only cd if the directory you want is not the project dir."
-}
-
-// HostedLine is the system prompt's sentence naming the servers hosted in
-// the shell, "" for none: what scripting a server costs in every request
-// (/mcp info prices it).
-func HostedLine(hosted []string) string {
-	if len(hosted) == 0 {
-		return ""
-	}
-	return fmt.Sprintf(" MCP servers hosted in the shell, called inside eval as <ns>.<tool>({…}): %s — help(%q) lists one's commands.",
-		strings.Join(hosted, ", "), hosted[0])
 }

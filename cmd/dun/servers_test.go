@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -43,11 +44,11 @@ func TestTristate_UnsetIsNotFalse(t *testing.T) {
 // the command, from the server's Slash.
 func TestServerHint_NamesWhatFailedNotWhatIsOff(t *testing.T) {
 	hint := enginecmd.ServerHint([]harness.ServerState{
-		{ID: mcpserver.ServerShell, Running: true},
+		{ID: "probe", Running: true},
 		{ID: mcpserver.ServerDocs},
 		{ID: mcpserver.ServerCode, Err: "mcp: initialize code: transport closed\nsome-lsp: bad flag"},
 	})
-	if strings.Contains(hint, mcpserver.ServerShell) {
+	if strings.Contains(hint, "probe") {
 		t.Error("a running server should not be in the hint")
 	}
 	if strings.Contains(hint, "raglit") || strings.Contains(hint, "off:") {
@@ -69,7 +70,7 @@ func TestServerHint_NamesWhatFailedNotWhatIsOff(t *testing.T) {
 func TestServerHint_CarriesIngestSummary(t *testing.T) {
 	sum := `docs: indexing 12 files · skipped node_modules/ (dependencies) — to include one: "rag": {"include": ["node_modules/"]} in dun.json`
 	hint := enginecmd.ServerHint([]harness.ServerState{
-		{ID: mcpserver.ServerShell, Running: true},
+		{ID: "probe", Running: true},
 		{ID: mcpserver.ServerDocs, Running: true, Ingest: sum},
 	})
 	if hint != sum {
@@ -189,11 +190,11 @@ func decodeEvent(t *testing.T, line string) map[string]any {
 // line — an absent one reads as "not configured", which is a different fact.
 func TestServerListing_ShowsEveryServerNotJustRunningOnes(t *testing.T) {
 	out := serverListing([]harness.ServerState{
-		{ID: mcpserver.ServerShell, Running: true, Tools: 4},
+		{ID: "probe", Running: true, Tools: 4},
 		{ID: mcpserver.ServerDocs, Auto: true, Global: "off", Project: "on", From: mcpserver.ScopeProject},
 		{ID: mcpserver.ServerCode, Err: "mcp: initialize code: transport closed\nsome-lsp: bad flag"},
 	})
-	for _, id := range []string{mcpserver.ServerShell, mcpserver.ServerDocs, mcpserver.ServerCode} {
+	for _, id := range []string{"probe", mcpserver.ServerDocs, mcpserver.ServerCode} {
 		if !strings.Contains(out, id) {
 			t.Errorf("%s missing from the listing: %q", id, out)
 		}
@@ -216,13 +217,12 @@ func TestServerListing_ShowsEveryServerNotJustRunningOnes(t *testing.T) {
 // are opt-in by design (see harness.DefaultServers), so silently starting one that
 // this session left off would cost a spawn and an index build nobody asked for.
 func TestRunAllServersCmd_RestartsRunningOnesAndSkipsTheRest(t *testing.T) {
-	toolFromPath(t, "mcpshell")
 	ctx := context.Background()
 	dir := t.TempDir()
 	h, err := harness.Start(ctx, harness.Config{
 		Workspace: dir,
 		Servers: []mcpserver.Server{
-			{ID: "probe", Command: "mcpshell", Args: []string{"mcp", "--files-dir", dir}, Timeout: 30},
+			probeServer(),
 			{ID: mcpserver.ServerDocs, Command: "definitely-not-a-real-binary-xyz", Timeout: 5},
 		},
 	})
@@ -259,12 +259,11 @@ func TestRunAllServersCmd_RestartsRunningOnesAndSkipsTheRest(t *testing.T) {
 // refused — and the message has to say which happened, because "restarted" and
 // "started" mean different things about what you were just looking at.
 func TestRunServerCmd_RestartNamedStartsAStoppedServer(t *testing.T) {
-	toolFromPath(t, "mcpshell")
 	ctx := context.Background()
 	dir := t.TempDir()
 	h, err := harness.Start(ctx, harness.Config{
 		Workspace: dir,
-		Servers:   []mcpserver.Server{{ID: "probe", Command: "mcpshell", Args: []string{"mcp", "--files-dir", dir}, Timeout: 30}},
+		Servers:   []mcpserver.Server{probeServer()},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -293,13 +292,10 @@ func TestRunServerCmd_UnknownActionListsRestart(t *testing.T) {
 
 // toolFromPath points dun at the PATH's copy of one of its own tools
 // ($DUN_<TOOL>: dun does not look on PATH for them), or skips the test.
-func toolFromPath(t *testing.T, name string) {
-	t.Helper()
-	p, err := exec.LookPath(name)
-	if err != nil {
-		t.Skip(name + " not on PATH")
-	}
-	t.Setenv(mcpserver.ToolEnv(name), p)
+// probeServer is the fake stdio MCP server in this test binary
+// (fakeStdioMCP), as a server spec.
+func probeServer() mcpserver.Server {
+	return mcpserver.Server{ID: "probe", Command: os.Args[0], Env: []string{fakeMCPEnv + "=1"}, Timeout: 30}
 }
 
 func runGit(t *testing.T, dir string, args ...string) {
@@ -389,16 +385,14 @@ func TestTurnErr_LiveTurnIsUntouched(t *testing.T) {
 	}
 }
 
-// /mcp says what the tool definitions cost per request in total, and that a
-// server in the shell adds none.
+// /mcp says what the tool definitions cost per request in total.
 func TestServerListing_ShowsDefinitionCost(t *testing.T) {
 	out := serverListing([]harness.ServerState{
 		{ID: "a", Running: true, Via: mcpserver.ViaDirect, Tools: 10, Cost: 3000},
 		{ID: "b", Running: true, Via: mcpserver.ViaDirect, Tools: 2, Cost: 1200},
-		{ID: "c", Via: mcpserver.ViaShell, Auto: true, Hosted: true, Tools: 40, Namespace: "c"},
 		{ID: "d"},
 	})
-	for _, want := range []string{"~3.0k tokens", "~1.2k tokens", "tool definitions: ~4.2k tokens in every request, from 2 running servers", "40 tools · 0 tokens per request"} {
+	for _, want := range []string{"~3.0k tokens", "~1.2k tokens", "tool definitions: ~4.2k tokens in every request, from 2 running servers"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}

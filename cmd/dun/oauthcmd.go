@@ -20,13 +20,14 @@ import (
 )
 
 // `dun oauth token --spec <b64> [--session <id>]` prints an OAuth MCP
-// server's bearer token: mcpshell's auth_cmd for a scripted OAuth server
-// (shellhost.go). It asks dund, which holds the token and refreshes it
-// (internal/oauth/oauthbroker.go); with no dund, it refreshes from the token file
-// itself. MCPSHELL_AUTH_RETRY=1 is mcpshell saying the server refused the
-// last token: refresh, else log in.
+// server's bearer token, for a program that runs a command for its bearer
+// (mcpshell's auth_cmd ran it when mcpshell hosted scripted servers). It
+// asks dund, which holds the token and refreshes it
+// (internal/oauth/oauthbroker.go); with no dund, it refreshes from the token
+// file itself. MCPSHELL_AUTH_RETRY=1 (the variable mcpshell set, kept as the
+// interface) says the server refused the last token: refresh, else log in.
 
-// oauthTokenTimeout stays under mcpshell's 30 s for one auth_cmd run.
+// oauthTokenTimeout stays under 30 s, the limit mcpshell gave one auth_cmd run.
 const oauthTokenTimeout = 25 * time.Second
 
 func oauthCmd(args []string, stdout, stderr io.Writer) int {

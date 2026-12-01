@@ -12,7 +12,7 @@ export function McpForm({ add, close }: { add: (specJSON: string) => void; close
   const [id, setId] = useState('');
   const [target, setTarget] = useState('');
   const [bearer, setBearer] = useState('');
-  const [placement, setPlacement] = useState<Placement>('direct');
+  const [placement, setPlacement] = useState<Placement>('scripted');
   const [err, setErr] = useState('');
   const isURL = /^https?:\/\//.test(target.trim());
   function submit() {
@@ -53,8 +53,8 @@ export function McpForm({ add, close }: { add: (specJSON: string) => void; close
         />
       ) : null}
       <View style={{ flexDirection: 'row', gap: space.sm }}>
+        <Button title="Scripted" primary={placement === 'scripted'} onPress={() => setPlacement('scripted')} />
         <Button title="Direct" primary={placement === 'direct'} onPress={() => setPlacement('direct')} />
-        <Button title="In the shell" primary={placement === 'shell'} onPress={() => setPlacement('shell')} />
       </View>
       <Muted>{placementNote[placement]}</Muted>
       <Muted>

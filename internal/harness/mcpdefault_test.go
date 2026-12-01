@@ -8,7 +8,7 @@ import (
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
-// A global standalone is stored as "direct": absence would mean the default.
+// A global direct is stored as "direct": absence means scripted.
 func TestSetServerVia_GlobalStandaloneIsExplicit(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	ts := fakeMCPTools(t, "a")
@@ -31,14 +31,13 @@ func TestSetServerVia_GlobalStandaloneIsExplicit(t *testing.T) {
 	if f, _ = mcpserver.ReadConfig(mcpserver.UserServersFile()); f.Servers[0].Via != mcpserver.ViaDirect {
 		t.Errorf("re-add dropped it: %q", f.Servers[0].Via)
 	}
-	if _, err := h.SetDefaultMode(ctx, "bogus"); err == nil || !strings.Contains(err.Error(), "bogus") {
-		t.Errorf("bad default: %v", err)
+	if _, err := h.SetServerVia(ctx, "el", mcpserver.ScopeGlobal, "bogus"); err == nil || !strings.Contains(err.Error(), "bogus") {
+		t.Errorf("bad mode: %v", err)
 	}
 }
 
-// An explicit standalone in a re-add replaces a stored scripted; an
-// unspecified mode keeps it. Global unset clears the mode: the default
-// decides again. A re-add that would store scripted with agent is refused.
+// An explicit standalone (direct) in a re-add replaces a stored scripted; an
+// unspecified mode keeps it. Global unset clears the mode: scripted again.
 func TestAddServer_ExplicitStandaloneOverScripted(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	ts := fakeMCP(t, "tok")
@@ -51,11 +50,11 @@ func TestAddServer_ExplicitStandaloneOverScripted(t *testing.T) {
 		return f.Servers[0].Via
 	}
 	scripted := spec
-	scripted.Via = mcpserver.ViaShell
+	scripted.Via = mcpserver.ViaScripted
 	if _, err := h.AddServer(ctx, scripted); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.AddServer(ctx, spec); err != nil || via() != mcpserver.ViaShell {
+	if _, err := h.AddServer(ctx, spec); err != nil || via() != mcpserver.ViaScripted {
 		t.Fatalf("unspecified keeps scripted: %q %v", via(), err)
 	}
 	// Scripted with instance agent is a lean server like any (mcpx reaches

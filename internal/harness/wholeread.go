@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"regexp"
 	"strconv"
@@ -254,3 +255,13 @@ func readPages(ctx context.Context, route *filetools.Toolset, name, path string)
 }
 
 func atoi(s string) int { n, _ := strconv.Atoi(s); return n }
+
+// bytesToTokens is n bytes of JSON or text in tokens, at the session's
+// measured chars-per-token ratio (the meter's prior until a round has
+// measured it).
+func (h *Harness) bytesToTokens(n int) int {
+	if n <= 0 {
+		return 0
+	}
+	return int(math.Ceil(float64(n) / h.meter.CharsPerToken()))
+}

@@ -270,16 +270,10 @@ func routeSlash(line string, r slashRoutes) {
 			r.control("mcptools", id)
 		case "mode", "via", "move":
 			if _, err := mcpserver.NormalizeVia(arg(2)); len(args) < 3 || len(args) > 4 || (err != nil && arg(2) != "unset") {
-				r.reply("usage: /mcp mode <id> standalone|scripted|unset [--global|--project|--session] (bare: this session; via and move, shell and direct are the same)")
+				r.reply("usage: /mcp mode <id> direct|scripted|unset [--global|--project|--session] (bare: this session; via and move are the same)")
 				return
 			}
 			r.control("mcp", "mode "+strings.Join(lowerAll(args[1:]), " "))
-		case "default":
-			if _, err := mcpserver.NormalizeVia(arg(1)); len(args) != 2 || err != nil {
-				r.reply("usage: /mcp default standalone|scripted — the mode of a server no scope sets one for (every project)")
-				return
-			}
-			r.control("mcp", "default "+arg(1))
 		case "instance":
 			if _, err := mcpserver.NormalizeInstance(arg(2)); len(args) < 3 || len(args) > 4 || (err != nil && arg(2) != "unset") {
 				r.reply("usage: /mcp instance <id> shared|session|agent|unset [--global|--project|--session] (bare: this session)")

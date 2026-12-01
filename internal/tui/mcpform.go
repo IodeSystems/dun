@@ -27,13 +27,13 @@ import (
 // follow the name, also by tab: for a URL, a bearer token and, with no
 // token, an OAuth login (client id, scopes, issuer, which token to send);
 // for a command, environment variables. The engine saves it to
-// $DUN_HOME/mcp.json, there in every workspace, and starts it standalone;
+// $DUN_HOME/mcp.json, there in every workspace, and starts it;
 // the result comes back as a server event. (Run 5: Lenny's sticky note said
 // "it's called notes-mcp"; a name asked first, then "a command or an
 // address", stopped him.)
 //
-// Scripted (hosted in mcpshell) is not asked here: it is a later choice —
-// /mcp mode <id> scripted, or m in /mcp — and a first server's user cannot
+// The mode (scripted or direct) is not asked here: it is a later choice —
+// /mcp mode <id> direct, or m in /mcp — and a first server's user cannot
 // answer it.
 //
 // A preset (harness.Presets()) fills the name and the server row; typing a

@@ -33,7 +33,7 @@ const toolsHelp = `dun tools — the tools dun runs, against the versions it pin
   --json                 one JSON array of the rows
 
 The pin is this build's release/deps.json, raised by the registry (fetched
-first). An override is $DUN_MCPSHELL, $DUN_POLY_LSP_MCP or $DUN_RAGLIT, else
+first). An override is $DUN_POLY_LSP_MCP or $DUN_RAGLIT, else
 tools.<name>.path in $DUN_HOME/mcp.json. A running engine keeps the tool it
 started; /upgrade now restarts them.
 `

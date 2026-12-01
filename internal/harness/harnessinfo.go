@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -247,63 +246,4 @@ func (h *Harness) identityLine() string {
 	}
 	return "\n\nHarness info (dun version, session, model, effort, branch) is the JSON file $DUN_HARNESS; " +
 		"copy from it when a project's rules ask a commit, PR or report to name the agent, model or version."
-}
-
-// dunVars is the `dun` constant every shell eval carries: the same facts as
-// liveEnv, read when the call is made, so a child's are its own.
-func (h *Harness) dunVars() map[string]any {
-	v := h.cfg.Version
-	if v == "" {
-		v = "dev"
-	}
-	m := map[string]any{"harness": "dun", "harness_version": v, "model_id": h.cfg.Endpoint.Model, "effort": h.Effort()}
-	if h.cfg.Provider != "" {
-		m["provider"] = h.cfg.Provider
-	}
-	return m
-}
-
-// dunVarsCaller binds `dun` into the shell server's eval calls (mcpshell's
-// eval takes `vars`, per-call constants). Reserved: a `dun` the model passes
-// is overwritten. The other vars and the model's args are left alone.
-type dunVarsCaller struct {
-	toolCaller
-	h *Harness
-}
-
-func (c dunVarsCaller) CallTool(ctx context.Context, serverID, toolName string, args map[string]any) (string, error) {
-	if serverID == "shell" && toolName == "eval" {
-		out := make(map[string]any, len(args)+1)
-		for k, v := range args {
-			out[k] = v
-		}
-		vars := map[string]any{}
-		if raw, present := out["vars"]; present && raw != nil {
-			// mcpshell v0.16.0's schema: vars is a string holding a
-			// JSON-encoded object (Gemini-safe). An object is the older
-			// form, still accepted. Forwarded as an object, which every
-			// mcpshell since v0.2.0 takes.
-			if s, isStr := raw.(string); isStr {
-				raw = map[string]any{}
-				if strings.TrimSpace(s) != "" {
-					var dec any
-					if err := json.Unmarshal([]byte(s), &dec); err != nil {
-						return "", fmt.Errorf("eval: vars is a JSON-encoded object of name: value: %v", err)
-					}
-					raw = dec
-				}
-			}
-			old, ok := raw.(map[string]any)
-			if !ok {
-				return "", fmt.Errorf("eval: vars is a JSON-encoded object of name: value; got %T", raw)
-			}
-			for k, v := range old {
-				vars[k] = v
-			}
-		}
-		vars["dun"] = c.h.dunVars()
-		out["vars"] = vars
-		args = out
-	}
-	return c.toolCaller.CallTool(ctx, serverID, toolName, args)
 }

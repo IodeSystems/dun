@@ -230,7 +230,6 @@ func (h *Harness) rebuildLean() {
 	dispatch = withLeanTrack(dispatch, h)            // a child's reads and writes (leanconduct.go)
 	dispatch, memF, stratF := h.leanMemory(dispatch) // the notes' stores; read memory:<name> (leanmemory.go)
 	dispatch = withLeanNames(dispatch, h, mcpNames)
-	h.hostDispatch.Store(nil)
 	h.Tools = mcpTools
 
 	sys := cfg.System

@@ -68,7 +68,7 @@ test: ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own
 # make test-pinned: make test against the tools release/deps.json pins, not the
 # ones on this box. tools/pinned-tools.sh downloads them for this os/arch into
 # $(XDG_CACHE_HOME or ~/.cache)/dun/pinned (sha256-checked, cached) and exports
-# DUN_MCPSHELL, DUN_POLY_LSP_MCP, DUN_RAGLIT and PATH. CI runs the same script.
+# DUN_POLY_LSP_MCP, DUN_RAGLIT and PATH. CI runs the same script.
 # Run it before a merge or release. Needs jq, curl, sha256sum, tar.
 test-pinned: ## make test against the tools release/deps.json pins (before a merge or release)
 	eval "$$(tools/pinned-tools.sh)" && $(MAKE) test
@@ -118,7 +118,7 @@ web: ## build the client (mobile/, react-native-web) and install it for dund's -
 # the minisign CLI is here, its signature. Publishing (a tag, a GitHub
 # release, CI) is the owner's: nothing here uploads anything.
 #
-# release/deps.json is filled by hand from mcpshell's and poly-lsp-mcp's own
+# release/deps.json is filled by hand from poly-lsp-mcp's and raglit's own
 # releases: per tool {"version": "vX.Y.Z", "files": {"linux_amd64": {"url",
 # "sha256", "size"}, …}}, the sha256 and size of each tool's
 # <name>_<os>_<arch>.tar.gz as published (sha256sum, stat -c %s). The release

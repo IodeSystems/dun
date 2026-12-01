@@ -735,13 +735,9 @@ type ServerState struct {
 	IndexErr     string   `json:"indexErr,omitempty"`
 	Exclude      []string `json:"exclude,omitempty"`
 	// What /mcp's detail says of it: its schemas' cost in every request
-	// (Cost), what they would cost were it not scripted (Standalone), dun's
-	// line for it (Description) and what it says of itself while it runs
-	// (Title, Version, Instructions).
-	// Hosted: a scripted server the running shell connected.
-	Hosted       bool   `json:"hosted,omitempty"`
+	// (Cost), dun's line for it (Description) and what it says of itself
+	// while it runs (Title, Version, Instructions).
 	Cost         int    `json:"cost,omitempty"`
-	Standalone   int    `json:"standalone,omitempty"`
 	Description  string `json:"description,omitempty"`
 	Title        string `json:"title,omitempty"`
 	Version      string `json:"version,omitempty"`

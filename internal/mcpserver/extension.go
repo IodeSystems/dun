@@ -228,11 +228,10 @@ func (e *Extension) validate() error {
 	if (e.Server.URL == "") == (e.Server.Command == "") {
 		return fmt.Errorf("server: has a command or a url, not both and not neither")
 	}
-	via, err := NormalizeVia(e.Server.Via)
-	if err != nil {
+	if _, err := NormalizeVia(e.Server.Via); err != nil {
 		return fmt.Errorf("server.via: %w", err)
 	}
-	if err := CheckOAuth(e.Server, via); err != nil {
+	if err := CheckOAuth(e.Server); err != nil {
 		return fmt.Errorf("server.oauth: %w", err)
 	}
 	if _, err := NormalizeInstance(e.Server.Instance); err != nil {
@@ -340,7 +339,7 @@ func (e Extension) server() Server {
 	s := e.spec()
 	auto := s.Autostart != nil && *s.Autostart
 	return Server{ID: s.ID, Command: s.Command, Args: s.Args, URL: s.URL, Headers: requestHeaders(s), Bearer: s.Bearer,
-		Env: s.Env, Timeout: s.Timeout, Autostart: auto, Disable: s.Disable, Via: s.Via, Instance: s.Instance, Shell: s.Shell, OAuth: s.OAuth}
+		Env: s.Env, Timeout: s.Timeout, Autostart: auto, Disable: s.Disable, Via: s.Via, Instance: s.Instance, OAuth: s.OAuth}
 }
 
 // SkillsDir is e's skills directory, or "".

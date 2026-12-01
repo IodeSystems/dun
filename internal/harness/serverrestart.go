@@ -15,9 +15,9 @@ import (
 
 // A local stdio server that exits during a call stays dead for the rest of
 // the session unless something starts it again: every later call fails at
-// once with "transport closed" (a macOS session, dun v0.2.8: an mcpshell
-// that died in one eval made every eval after it fail, even 1+1, and the
-// model gave up on eval). dun restarts such a server once per failed call,
+// once with "transport closed" (a macOS session, dun v0.2.8: a server that
+// died in one call made every call after it fail, and the model gave up on
+// it). dun restarts such a server once per failed call,
 // and does NOT repeat the call: it may be what killed the server. The
 // model is told the server exited, that it was restarted, that its state
 // is gone, and what the server said on stderr last.
@@ -155,9 +155,6 @@ func (h *Harness) restartExited(ctx context.Context, id string, callErr error) s
 	log.Printf("dun: %s exited during a call; restarting it (restart %d of %d in %s)", id, n, restartLimit, restartWindow)
 	mgr.StopServer(id)
 	state := "Its state from earlier calls is gone."
-	if mcpserver.CanonicalID(id) == mcpserver.ServerShell {
-		state = "Its state from earlier calls is gone (session variables, loaded toolkits)."
-	}
 	var msg string
 	if err := o.startServer(ctx, s); err != nil {
 		h.noteRoundEvent(RoundEvent{Kind: "server_restart", Server: id, Outcome: "restart_failed", Attempt: n, Reason: oneLine(err.Error(), 200)})

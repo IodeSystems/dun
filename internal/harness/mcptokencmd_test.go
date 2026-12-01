@@ -110,16 +110,16 @@ func TestTokenCmd_RunsCommandAndRetriesOn401(t *testing.T) {
 
 // TokenCmd is mutually exclusive with Bearer and OAuth.
 func TestTokenCmd_MutualExclusion(t *testing.T) {
-	if err := mcpserver.CheckTokenCmd(mcpserver.Spec{URL: "http://x", TokenCmd: "echo t", Bearer: "b"}, "project"); err == nil {
+	if err := mcpserver.CheckTokenCmd(mcpserver.Spec{URL: "http://x", TokenCmd: "echo t", Bearer: "b"}); err == nil {
 		t.Error("TokenCmd + Bearer must be refused")
 	}
-	if err := mcpserver.CheckTokenCmd(mcpserver.Spec{URL: "http://x", TokenCmd: "echo t", OAuth: &oauth.Spec{}}, "project"); err == nil {
+	if err := mcpserver.CheckTokenCmd(mcpserver.Spec{URL: "http://x", TokenCmd: "echo t", OAuth: &oauth.Spec{}}); err == nil {
 		t.Error("TokenCmd + OAuth must be refused")
 	}
-	if err := mcpserver.CheckTokenCmd(mcpserver.Spec{TokenCmd: "echo t"}, "project"); err == nil {
+	if err := mcpserver.CheckTokenCmd(mcpserver.Spec{TokenCmd: "echo t"}); err == nil {
 		t.Error("TokenCmd without URL must be refused")
 	}
-	if err := mcpserver.CheckTokenCmd(mcpserver.Spec{URL: "http://x", TokenCmd: "echo t"}, "project"); err != nil {
+	if err := mcpserver.CheckTokenCmd(mcpserver.Spec{URL: "http://x", TokenCmd: "echo t"}); err != nil {
 		t.Errorf("TokenCmd alone is valid: %v", err)
 	}
 }
@@ -131,7 +131,7 @@ func TestTokenCmd_SpecConversion(t *testing.T) {
 	if spec.TokenCmd != "echo token" {
 		t.Fatal("Spec.TokenCmd not set")
 	}
-	if err := mcpserver.CheckTokenCmd(spec, "project"); err != nil {
+	if err := mcpserver.CheckTokenCmd(spec); err != nil {
 		t.Fatalf("CheckTokenCmd: %v", err)
 	}
 }

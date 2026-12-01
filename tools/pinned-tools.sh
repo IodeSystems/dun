@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install the tools release/deps.json pins (mcpshell, poly-lsp-mcp, raglit) for
+# Install the tools release/deps.json pins (poly-lsp-mcp, raglit) for
 # THIS os/arch, so the tests run against the versions a release ships.
 # The one place the jq / sha256 logic lives: `make test-pinned`, ci.yml and
 # release.yml all call it.
@@ -11,8 +11,8 @@
 # whose sha256 matches deps.json is not downloaded again; a download whose
 # sha256 differs fails. CACHE_DIR/bin/ holds a symlink per tool.
 #
-# Output (stdout): shell lines to eval, which export DUN_MCPSHELL,
-# DUN_POLY_LSP_MCP, DUN_RAGLIT (dun does not look on PATH for its own tools)
+# Output (stdout): shell lines to eval, which export DUN_POLY_LSP_MCP,
+# DUN_RAGLIT (dun does not look on PATH for its own tools)
 # and PATH. With --github: append them to $GITHUB_ENV and $GITHUB_PATH instead.
 # Needs jq, curl, sha256sum (or shasum -a 256), tar.
 set -euo pipefail
@@ -22,7 +22,7 @@ if [ "${1:-}" = "--github" ]; then github=1; shift; fi
 cache=${1:-${XDG_CACHE_HOME:-$HOME/.cache}/dun/pinned}
 root=$(cd "$(dirname "$0")/.." && pwd)
 deps=$root/release/deps.json
-tools="mcpshell poly-lsp-mcp raglit"
+tools="poly-lsp-mcp raglit"
 
 for c in jq curl tar; do
 	command -v "$c" >/dev/null || { echo "pinned-tools: $c is required and not on PATH" >&2; exit 1; }

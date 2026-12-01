@@ -4,7 +4,7 @@ benchmarks (huggingface.co/spaces/joelniklaus/harness-leaderboard) locally.
     harbor run --agent dun_agent:Dun -m fireworks-glm-5p3-flash -p <tasks> ...
 
 Install uploads prebuilt static binaries (make -C examples/harbor bin) instead of
-building in the trial container: dun and mcpshell, plus the host's CA bundle,
+building in the trial container: dun, plus the host's CA bundle,
 because many task images have no ca-certificates and dun is a static Go binary.
 poly-lsp and raglit stay off, as with dun's defaults.
 
@@ -50,13 +50,14 @@ from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
 
 HERE = Path(__file__).resolve().parent
-# DUN_HARBOR_BIN: the dir with dun, mcpshell and dunctl to upload. A baseline
-# arm (the old legacy mode) is a pinned old binary there, with DUN_PROFILE=legacy
-# passed through; this tree's dun is lean only.
+# DUN_HARBOR_BIN: the dir with dun to upload. A baseline arm (the old legacy
+# mode) is a pinned old binary there, with mcpshell beside it and
+# DUN_PROFILE=legacy passed through; this tree's dun is lean only and runs no
+# mcpshell.
 BIN = Path(os.environ.get("DUN_HARBOR_BIN", HERE / "bin"))
 REMOTE = "/installed-agent/dun"
 # Lean mode's PATH dir: only a dunctl link to dun (docs/lean.md). dun's own
-# dir (dun, mcpshell) stays off the model's PATH; dun is run by absolute path.
+# dir stays off the model's PATH; dun is run by absolute path.
 CTL_DIR = "/installed-agent/dunctl"
 HOME = "/installed-agent/dun-home"
 LOG = "/logs/agent/dun.jsonl"
@@ -211,15 +212,16 @@ class Dun(BaseInstalledAgent):
 
     @override
     async def install(self, environment: BaseEnvironment) -> None:
-        for f in ("dun", "mcpshell", "ca.crt"):
+        for f in ("dun", "ca.crt"):
             if not (BIN / f).is_file():
                 raise RuntimeError(f"{BIN / f} missing: run make -C examples/harbor bin")
+        shell = " ".join(f"{REMOTE}/{f}" for f in ("mcpshell",) if (BIN / f).is_file())
         await self.exec_as_root(environment, f"mkdir -p {REMOTE} {HOME}")
         await environment.upload_dir(BIN, REMOTE)
         effort = os.environ.get("DUN_EFFORT", "low")
         await self.exec_as_root(
             environment,
-            f"chmod 755 {REMOTE}/dun {REMOTE}/mcpshell && "
+            f"chmod 755 {REMOTE}/dun {shell} && "
             f"mkdir -p {CTL_DIR} && ln -sf {REMOTE}/dun {CTL_DIR}/dunctl && "
             f"echo {shlex.quote(json.dumps({'level': effort}))} > {HOME}/effort.json && "
             f"chmod -R a+rwX {HOME}",
@@ -239,9 +241,6 @@ class Dun(BaseInstalledAgent):
             # "none", so a fold (effort off) is sent as low instead.
             "DUN_EFFORT_OFF": os.environ.get("DUN_EFFORT_OFF", "low"),
             "DUN_NO_AUTOBUILD": "1",
-            # dun runs its own tools from DUN_HOME, not PATH or its directory:
-            # point it at the mcpshell uploaded beside it.
-            "DUN_MCPSHELL": f"{REMOTE}/mcpshell",
             # Evals run with no memory (USER 2026-11-08): no notes carried
             # between trials. A run that wants memory sets DUN_MEMORY.
             "DUN_MEMORY": os.environ.get("DUN_MEMORY", "0"),
@@ -266,8 +265,8 @@ class Dun(BaseInstalledAgent):
         # (default 30). 0 is off.
         # DUN_CONTEXT_TOKENS / DUN_MAX_OUTPUT_TOKENS: the model's window and
         # output cap, when the server does not state them (dun/window.go).
-        # DUN_HOST_TOOLS=exec moves exec into the shell's eval as Host.exec
-        # (dun/hostfuncs.go); it needs mcpshell v0.17.0 or later in the bin dir.
+        # DUN_HOST_TOOLS (and DUN_SHELL_COMMANDS below) are for an older dun in
+        # the bin dir: this tree's dun has no eval and ignores them.
         # DUN_PROFILE=default (or DUN_LEAN=1) is lean mode (docs/lean.md): bash, read and write, the plan
         # a file, dunctl plan|agent|bash|ask|recap through bash. DUN_WORKSPACE_RULES=0 leaves
         # the task dir's AGENTS.md/CLAUDE.md out of the prompt. DUN_PLAN_ADVANCE=0
@@ -282,12 +281,17 @@ class Dun(BaseInstalledAgent):
                     "DUN_RETRY_BUDGET", "DUN_TURN_RETRY_BUDGET"):
             if os.environ.get(var):
                 env[var] = os.environ[var]
+        # An older dun runs its own tools from DUN_HOME, not PATH or its
+        # directory: point it at the mcpshell uploaded beside it.
+        if (BIN / "mcpshell").is_file():
+            env["DUN_MCPSHELL"] = f"{REMOTE}/mcpshell"
         # No profile is defaulted: dun has one mode (lean), and a run names none.
         # The legacy profile was removed (2026-11-30). A baseline arm that needs
         # the old mode points DUN_HARBOR_BIN at a pinned old binary and passes
         # DUN_PROFILE=legacy (or DUN_LEAN=0) itself; a current binary refuses it.
         # DUN_SHELL_COMMANDS=<file name in the bin dir> (make bin copies
-        # commands.json): mcpshell's declared commands, with DUN_HOST_TOOLS.
+        # commands.json with MCPSHELL_VERSION): an older dun's mcpshell
+        # declared commands, with DUN_HOST_TOOLS.
         if os.environ.get("DUN_SHELL_COMMANDS"):
             name = Path(os.environ["DUN_SHELL_COMMANDS"]).name
             if not (BIN / name).is_file():

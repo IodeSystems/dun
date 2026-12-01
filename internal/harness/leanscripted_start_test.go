@@ -16,7 +16,7 @@ func TestLeanScripted_GlobalViaShellStartsAtStart(t *testing.T) {
 	h, _ := leanHarness(t, func(c *Config) {
 		on := true
 		if _, err := mcpserver.UpsertUserServer("corp", func(s *mcpserver.Spec) {
-			s.URL, s.Via, s.Autostart = ts.URL, mcpserver.ViaShell, &on
+			s.URL, s.Via, s.Autostart = ts.URL, mcpserver.ViaScripted, &on
 		}); err != nil {
 			t.Fatal(err)
 		}

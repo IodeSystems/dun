@@ -61,9 +61,8 @@ func ToolFailed(tool, result string) bool {
 
 // toolCur holds the calls being dispatched, one frame each: what the
 // reporter fills with the shown result, the sub-agent and the edits.
-// Dispatch is one call at a time (agentkit's turn loop), but a host call
-// (hostfuncs.go) runs inside an eval: the eval's frame stays while the
-// host call's is on top, and each call's notes go to its own frame.
+// Dispatch is one call at a time (agentkit's turn loop); frames stack so a
+// call made from inside another keeps each call's notes in its own frame.
 type toolCur struct {
 	mu     sync.Mutex
 	frames []*toolFrame
@@ -96,9 +95,8 @@ func (c *toolCur) end(f *toolFrame) toolFrame {
 
 // frameLocked is the frame a note goes to: the latest whose match holds;
 // else the one frame open, when only one is (no other call's to take);
-// else nil, and the note is dropped. Never another call's frame: a host
-// call that outlives its eval (mcpshell gave up on it) must not write
-// onto the next eval's.
+// else nil, and the note is dropped. Never another call's frame: a call
+// that outlives its caller must not write onto the next call's.
 func (c *toolCur) frameLocked(match func(*toolFrame) bool) *toolFrame {
 	for i := len(c.frames) - 1; i >= 0; i-- {
 		if match(c.frames[i]) {

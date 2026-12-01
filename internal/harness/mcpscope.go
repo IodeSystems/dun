@@ -27,7 +27,7 @@ func (h *Harness) baseServers() []mcpserver.Server {
 // resolveSpecs re-reads every layer.
 func (h *Harness) resolveSpecs() ([]mcpserver.Server, error) {
 	sess := h.sessionLayer() // with the editor's servers (editormap.go)
-	servers, err := mcpserver.ResolveFor(true, h.configDir(), h.cfg.Workspace, h.cfg.RaglitHome, h.baseServers(), sess, h.cfg.AutostartOverride)
+	servers, err := mcpserver.Resolve(h.configDir(), h.cfg.Workspace, h.cfg.RaglitHome, h.baseServers(), sess, h.cfg.AutostartOverride)
 	return withoutDirServers(servers, h.cfg), err
 }
 
@@ -248,13 +248,11 @@ func (h *Harness) SetServerOn(ctx context.Context, id, scope string, on *bool) (
 	return path, nil
 }
 
-// SetServerVia places id at scope: ViaShell, ViaDirect, or "" to unset (not
-// at global, where unset follows the default mode, SetDefaultMode). It returns the file written.
-//
-// In lean the same switch is the lean mode: ViaShell scripted (mcpx only),
-// ViaDirect direct (also in the model's tool list), unset scripted. It only
-// changes what the model is offered: nothing is stopped, started or
-// reconnected, and a built-in or an agent instance may take either.
+// SetServerVia sets id's mode at scope: ViaScripted (mcpx only), ViaDirect
+// (also in the model's tool list), or "" to unset (scripted when no scope
+// sets it). It returns the file written. It only changes what the model is
+// offered: nothing is stopped, started or reconnected, and an agent
+// instance may take either.
 func (h *Harness) SetServerVia(ctx context.Context, id, scope, via string) (string, error) {
 	if _, ok := builtinID(id); ok {
 		return "", fmt.Errorf("%s is dun's own: it has no mode", id)
@@ -263,27 +261,15 @@ func (h *Harness) SetServerVia(ctx context.Context, id, scope, via string) (stri
 		return "", err
 	}
 	switch via {
-	case "": // unset: the next scope down, at global the default mode
-	case mcpserver.ViaDirect, mcpserver.ViaShell:
+	case "": // unset: the next scope down; at global, scripted
+	case mcpserver.ViaDirect, mcpserver.ViaScripted:
 	default:
-		return "", fmt.Errorf("mode %q: want standalone or scripted", via)
+		return "", fmt.Errorf("mode %q: want %s or %s", via, mcpserver.LeanDirect, mcpserver.LeanScripted)
 	}
-	// Global standalone is stored as "direct", not as absence: with a
-	// scripted default (SetDefaultVia) absence means scripted.
 	path, err := h.writeScope(id, scope,
 		func(s *mcpserver.Spec) { s.Via = via },
 		func(s *mcpserver.Spec) { s.Via = via },
 		func(s *mcpserver.SessionServer) { s.Via = via })
-	if err != nil {
-		return "", err
-	}
-	return path, h.reloadServers(ctx, true, nil)
-}
-
-// SetDefaultMode sets the mode of a server no scope sets one for: ViaShell or
-// ViaDirect. It returns the file written (mcp.json, every workspace).
-func (h *Harness) SetDefaultMode(ctx context.Context, via string) (string, error) {
-	path, err := mcpserver.SetDefaultVia(via)
 	if err != nil {
 		return "", err
 	}

@@ -56,7 +56,7 @@ func ServerHint(states []harness.ServerState) string {
 			}
 			continue
 		}
-		if st.Via == mcpserver.ViaShell {
+		if st.Via == mcpserver.ViaScripted {
 			if st.Err != "" {
 				lines = append(lines, fmt.Sprintf("%s (scripted) did not connect: %s", st.ID, textfmt.OneLine(st.Err)))
 			}
@@ -88,7 +88,7 @@ func ServersProto(states []harness.ServerState) []proto.ServerState {
 			Instance: st.Instance, InstanceGlobal: st.InstanceGlobal, InstanceProject: st.InstanceProject, InstanceSession: st.InstanceSession, InstanceFrom: st.InstanceFrom,
 			Detail: mcptable.ServerDetail(st), Slash: SlashOf(st), Starting: st.Starting, StartingSeconds: st.StartingSeconds,
 			Index: st.Index, IndexSeconds: st.IndexSeconds, IndexErr: st.IndexErr, Exclude: st.Exclude,
-			Hosted: st.Hosted, Cost: st.Cost, Standalone: st.Standalone, Description: st.Description, Title: st.Title,
+			Cost: st.Cost, Description: st.Description, Title: st.Title,
 			Version: st.Version, Instructions: st.Instructions, Log: logProto(st.Log)})
 	}
 	return out

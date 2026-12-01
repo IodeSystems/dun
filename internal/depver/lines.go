@@ -54,8 +54,8 @@ type Tool struct {
 	Source string `json:"source,omitempty"`
 }
 
-// Line is the tool's version line: "mcpshell v0.12.0 at /p (release); pinned
-// v0.12.0", with "older than the pin", "differs from the pin" or
+// Line is the tool's version line: "raglit v0.11.0 at /p (release); pinned
+// v0.11.0", with "older than the pin", "differs from the pin" or
 // "unknown version" after it. A build past the pin (a pseudo-version after the
 // tag, +dirty) is not flagged for not being a release.
 func (t Tool) Line() string {

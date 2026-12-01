@@ -707,13 +707,13 @@ UI rules are in `ui-decisions.md`, retrieval in `surfacing.md`.
   `ingest`/`forget` tools when the server has them, else a CLI fallback; when
   raglit adds both, dun switches with no code change. A slash name taken by an
   earlier extension or by dun itself is dropped from the later one.
-- **mcpshell is dun's pinned copy under DUN_HOME** (`internal/mcpserver/tools.go`;
+- (Removed 2026-11-30, "mcpshell and eval removed".) **mcpshell is dun's pinned copy under DUN_HOME** (`internal/mcpserver/tools.go`;
   it was looked for on PATH, then beside dun's executable, until "dun manages
   its tools under DUN_HOME" below); absent, dun runs with one tool less and
   says how to install it (`dun doctor --fix`). Installation by `go install`
   was chosen over bundling because it builds from source and is checked by
   sum.golang.org; release builds download the pinned tarballs.
-- **Hosted-server shell options replace, not merge** (`internal/harness/shellhost.go`): a later
+- (Removed 2026-11-30.) **Hosted-server shell options replace, not merge** (`internal/harness/shellhost.go`): a later
   layer's `shell` block replaces a lower one's. Bad globs are dropped with a log
   line, because mcpshell exits on one and would take the shell down.
 - **Project rules are read like Claude Code** (`internal/harness/rules.go`): root AGENTS.md and
@@ -1372,7 +1372,7 @@ exec edits followed an "outside the root" refusal. `internal/harness/fileaccess.
   making several replacements and running `go build` in one python or sed
   call. `file_edit` already takes `edits: [{old, new}, …]`; the prompt line
   says to use it and to run builds and tests in an exec call of their own.
-- **mcpshell's Files roots follow file-access (USER).** mcpshell v0.15.0
+- (Removed 2026-11-30.) **mcpshell's Files roots follow file-access (USER).** mcpshell v0.15.0
   refuses an absolute path outside its roots, so a grant the person gave
   the file tools did not reach `Files.*` in eval. dun now declares the MCP
   `roots` capability (`listChanged`) to an mcpshell whose build info says
@@ -2365,6 +2365,9 @@ model switch or a crash dropped it with no trace.
 
 ## Host functions: exec inside eval (DUN_HOST_TOOLS, 2026-11-26)
 
+Removed 2026-11-30 with mcpshell ("mcpshell and eval removed"); kept as
+history.
+
 - **What**: `DUN_HOST_TOOLS=exec` moves exec from the tool list into the
   shell's eval as `Host.exec({command, timeout?, stdin?})` (mcpshell
   `--host-functions`, v0.17.0; docs/design.md "Host functions" in
@@ -2755,10 +2758,42 @@ model switch or a crash dropped it with no trace.
   (`harness.ErrLegacyRemoved`). `--profile default|lean`, `--lean`,
   `DUN_LEAN=1` stay as no-ops. A session whose meta says legacy always
   resumes in lean (`DUN_RESUME_DEFAULT` is gone); `SessionMeta.Lean` and
-  `FromLegacy` stay read-only. The legacy code paths are still in the tree
-  and unreachable; a later node deletes them.
+  `FromLegacy` stay read-only. The legacy code paths were deleted after
+  (retire-delete; then "mcpshell and eval removed" below).
 - **Why**: Carl: "I think we can drop out legacy now." On the notice
   period (D3): "drop": the spellings are an error now, no deprecation
   window. The measurement is in "Default profile" above.
 - **Harbor**: the adapter no longer defaults `DUN_PROFILE=legacy`. A
   baseline arm is a pinned old binary (`DUN_HARBOR_BIN`).
+
+## mcpshell and eval removed (Carl 2026-11-30)
+
+- **What**: the `eval` tool and mcpshell are gone. The `shell` built-in
+  server (`mcpserver.ServerShell`), hosting servers inside it (`--mcp
+  shell-mcp.json`, `Spec.Shell`, hosted state, shell shares, auth_cmd
+  logins), its file roots (`shellroots.go`), host functions
+  (`hostfuncs.go`, `DUN_HOST_TOOLS`, `DUN_SHELL_COMMANDS`), the overflow
+  read dir, `dun`'s eval vars, the eval tool docs, round stats' scripted
+  savings, and mcpshell's pin (`release/supported.go`, `release/deps.json`,
+  the site registry entry, doctor, Dockerfile, pinned-tools.sh).
+- **Why**: the legacy profile was the only user of eval and of scripted
+  servers hosted in the shell; lean reaches every server through mcpx and
+  connects to it itself. aw4 i_1m8hhkk0t0t41sdseejrm7.
+- **`via` keeps its stored value.** `ViaShell` is now `ViaScripted`, and
+  its value is still `"shell"`: existing mcp.json, dun.json and session
+  sidecars load as scripted, and an older dun reads what this one writes
+  (`TestResolve_ViaShellLoadsAsScripted`). `"scripted"` and `"standalone"`
+  are read as synonyms; `/mcp mode` takes `direct|scripted|unset`.
+- **`/mcp default` removed.** Lean never read `default_via` (unset is
+  scripted). Honouring it would turn every server of a user who once set
+  `/mcp default standalone` direct, which is not what lean showed them. The
+  field stays only for the one-time lean migration (`MigrateLeanGlobalOn`).
+- **Kept for old sessions**: the renderers of an `eval` call in history
+  (TUI `evalrender.go`, ACP tool kinds, the web registry) and
+  `modelToolName`; a session with eval calls loads and renders.
+  `procps` still names an orphaned mcpshell process an older dun left.
+  `dun oauth token` stays (it prints a bearer for any program; mcpshell
+  ran it as `auth_cmd`).
+- **Harbor**: a baseline arm with an older dun needs mcpshell in the bin dir
+  (`make -C examples/harbor bin MCPSHELL_VERSION=v0.17.0`); the adapter
+  uploads and points at it only when it is there.

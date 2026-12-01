@@ -47,7 +47,7 @@ func buildDunImage() error {
 
 	// The required binaries: dun on PATH, its tools as the engines resolve
 	// them (mcpserver/tools.go)
-	bins := []string{"dun", "poly-lsp-mcp", "mcpshell", "raglit"}
+	bins := []string{"dun", "poly-lsp-mcp", "raglit"}
 	binPaths := make(map[string]string)
 	for _, bin := range bins {
 		p, err := mcpserver.FindCommand(bin)

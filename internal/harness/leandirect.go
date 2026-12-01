@@ -31,7 +31,7 @@ func (h *Harness) leanDirectTools() []mcpmgr.MCPTool {
 	h.srvMu.Unlock()
 	direct := map[string]bool{}
 	for _, s := range specs {
-		if s.Autostart && s.LeanMode == mcpserver.LeanDirect && s.ID != mcpserver.ServerShell {
+		if s.Autostart && s.LeanMode == mcpserver.LeanDirect {
 			direct[s.ID] = true
 		}
 	}
@@ -62,7 +62,7 @@ func (h *Harness) leanMCPDispatch(tools []mcpmgr.MCPTool, report func(string, ma
 	if h.ownMgr != nil {
 		caller = childCaller{h}
 	}
-	return mcpDispatcher(dunVarsCaller{caller, h}, tools, report, h.regain)
+	return mcpDispatcher(caller, tools, report, h.regain)
 }
 
 // leanNoTool is the reply to a call of a name that is not a tool here.

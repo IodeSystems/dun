@@ -1,8 +1,8 @@
 // Adding an MCP server: the spec the engine's `/mcp add` takes, built as the
 // TUI's form builds it (cmd/dun mcpform.go: mcpFormSpec, mcpIDOK).
 
-/** Where a server runs: direct (dun connects to it; the default) or in the shell (mcpshell hosts it inside eval). */
-export type Placement = 'direct' | 'shell';
+/** A server's mode: scripted (bash reaches it through mcpx; the default) or direct (its tools also in the model's list). */
+export type Placement = 'scripted' | 'direct';
 
 export type ServerSpec = {
   id: string;
@@ -10,14 +10,13 @@ export type ServerSpec = {
   bearer?: string;
   command?: string;
   args?: string[];
-  via?: 'shell';
+  via?: 'direct';
 };
 
-/** What each placement costs and keeps — said where the choice is made (cmd/dun mcpform.go, servers.go). */
+/** What each mode costs — said where the choice is made. */
 export const placementNote: Record<Placement, string> = {
-  direct: "Direct: each tool's schema rides every request; docs indexing, prompts, skills and tool views work.",
-  shell:
-    'In the shell: one eval namespace, no tool schemas in every request — but no docs indexing, no prompts or skills, no tool deny-list, and its calls show as eval.',
+  scripted: 'Scripted: bash reaches its tools through mcpx; no tool schemas in every request.',
+  direct: "Direct: its tools are also in the model's list; each tool's schema rides every request.",
 };
 
 /** One tool of a server, as the engine's mcp_tools event lists it (proto.McpTool). */
@@ -58,7 +57,7 @@ export function mcpIdOk(id: string): boolean {
 }
 
 /** A URL is an HTTP server (a bearer applies); anything else is a command. */
-export function mcpSpec(id: string, target: string, bearer: string, placement: Placement = 'direct'): ServerSpec {
+export function mcpSpec(id: string, target: string, bearer: string, placement: Placement = 'scripted'): ServerSpec {
   const t = target.trim();
   const spec: ServerSpec = { id: id.trim() };
   if (/^https?:\/\//.test(t)) {
@@ -69,6 +68,6 @@ export function mcpSpec(id: string, target: string, bearer: string, placement: P
     if (command) spec.command = command;
     if (args.length) spec.args = args;
   }
-  if (placement === 'shell') spec.via = 'shell';
+  if (placement === 'direct') spec.via = 'direct';
   return spec;
 }

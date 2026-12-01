@@ -254,9 +254,6 @@ func runMCPCmd(ctx context.Context, h *harness.Harness, action string) string {
 		if elapsed := time.Since(t0); elapsed > time.Second {
 			msg += fmt.Sprintf(" · %s", elapsed.Round(time.Second))
 		}
-		if st, _ := stateOf(h, spec.ID); st.Via == mcpserver.ViaShell {
-			return msg + "\n" + shellPlacementNote
-		}
 		// No docs to index is nothing to say here (/mcp refresh still says it).
 		if docs := mcpDocsLine(ctx, h, spec.ID); docs != harness.NoResources {
 			msg += "\n" + docs
@@ -266,8 +263,6 @@ func runMCPCmd(ctx context.Context, h *harness.Harness, action string) string {
 		return h.EditorMapCmd(ctx, verb, strings.Fields(arg))
 	case "mode", "via", "move":
 		return runViaCmd(ctx, h, strings.Fields(arg))
-	case "default":
-		return runDefaultViaCmd(ctx, h, arg)
 	case "instance":
 		return runInstanceCmd(ctx, h, strings.Fields(arg))
 	case "refresh":
@@ -382,11 +377,11 @@ func toolCostListing(states []harness.ServerState) string {
 
 // heavyHint names the two ways to make a heavy server cheaper.
 func heavyHint(st harness.ServerState) string {
-	if st.Cost < harness.HeavyServerTokens || st.Via == mcpserver.ViaShell {
+	if st.Cost < harness.HeavyServerTokens {
 		return ""
 	}
 	hint := "heavy: /mcp tools " + st.ID + " to hide some"
-	if st.Via == mcpserver.ViaDirect {
+	if st.LeanMode == mcpserver.LeanDirect && !mcpserver.IsBuiltin(st.ID) {
 		hint += ", or /mcp mode " + st.ID + " scripted"
 	}
 	return hint
@@ -488,7 +483,7 @@ func serverListing(states []harness.ServerState) string {
 	b.WriteString("\n" + mcptable.ServerTable(states, mcptable.PlainKey))
 	total, direct := 0, 0
 	for _, st := range states {
-		if st.Running && st.Via != mcpserver.ViaShell {
+		if st.Running {
 			total += st.Cost
 			direct++
 		}
@@ -500,7 +495,7 @@ func serverListing(states []harness.ServerState) string {
 		b.WriteString("\n  tool definitions: ~" + numfmt.KTokens(total) + " tokens in every request, from " +
 			textfmt.Plural(direct, "running server") + " (/context shows the whole prompt)")
 	}
-	b.WriteString("\n  /mcp on|off <id> [--global|--project|--session] (bare: this session) · /mcp unset <id> --project|--session · /mcp mode <id> standalone|scripted")
+	b.WriteString("\n  /mcp on|off <id> [--global|--project|--session] (bare: this session) · /mcp unset <id> --project|--session · /mcp mode <id> direct|scripted")
 	return b.String()
 }
 
@@ -611,9 +606,6 @@ func ingestLine(h *harness.Harness, id string) string {
 
 func runningSummary(h *harness.Harness, id string) string {
 	st, ok := stateOf(h, id)
-	if ok && st.Via == mcpserver.ViaShell {
-		return mcptable.HostedSummary(st)
-	}
 	if ok && st.Starting {
 		return "starting… (its tools join when it is up)"
 	}
@@ -622,11 +614,6 @@ func runningSummary(h *harness.Harness, id string) string {
 	}
 	return "running · " + textfmt.Plural(st.Tools, "tool")
 }
-
-// shellPlacementNote is what a server gives up in the shell; said where the
-// choice is made.
-const shellPlacementNote = "scripted, its schemas leave every request, but dun no longer indexes its docs (/mcp refresh), " +
-	"lists its prompts or skills, applies its tool deny-list, or renders its calls — they show as eval"
 
 func stateOf(h *harness.Harness, id string) (harness.ServerState, bool) {
 	for _, st := range append(h.Servers(), h.BuiltinGroups()...) {

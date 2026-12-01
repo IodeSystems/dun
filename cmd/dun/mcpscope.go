@@ -14,15 +14,14 @@ import (
 
 // The server switches as commands and as a table (dun mcpscope.go has the
 // model): on/off at global, project or session scope, unset at the last two,
-// and the mode at each — standalone (dun connects to it; "direct" in the
-// files) or scripted (hosted in mcpshell, called through eval; "shell").
+// and the mode at each — scripted (reached through mcpx only; "shell" in the
+// files, as older dun wrote it) or direct (its tools also in the model's list).
 //
 //	/mcp on|off <id> [--global|--project|--session]   bare: this session
 //	/mcp unset <id> --project|--session
-//	/mcp mode <id> standalone|scripted|unset [--scope]
-//	                                   via, move and shell|direct are synonyms;
-//	                                   lean: direct|scripted (runLeanModeCmd)
-//	/mcp default standalone|scripted   the mode no scope sets (mcp.json "default_via")
+//	/mcp mode <id> direct|scripted|unset [--scope]
+//	                                   via and move are synonyms; standalone
+//	                                   is direct, shell is scripted
 //	/mcp instance <id> shared|session|agent|unset [--scope]
 //	/mcp toggle <id> <tool> on|off|unset [--scope]
 
@@ -104,7 +103,7 @@ func runSwitchCmd(ctx context.Context, h *harness.Harness, alias, verb string, f
 
 // runViaCmd sets a server's mode: mode <id> standalone|scripted|unset [--scope].
 func runViaCmd(ctx context.Context, h *harness.Harness, f []string) string {
-	const usage = "usage: /mcp mode <id> standalone|scripted|unset [--global|--project|--session] (bare: this session)"
+	const usage = "usage: /mcp mode <id> direct|scripted|unset [--global|--project|--session] (bare: this session)"
 	if len(f) < 2 {
 		return usage
 	}
@@ -113,27 +112,8 @@ func runViaCmd(ctx context.Context, h *harness.Harness, f []string) string {
 	if err != nil {
 		return "mcp mode: " + err.Error()
 	}
-	if before, ok := stateOf(h, id); ok && before.Lean {
-		return runLeanModeCmd(ctx, h, id, via, scope, before)
-	}
-	if via == "unset" {
-		via = ""
-	} else if v, err := mcpserver.NormalizeVia(via); err != nil {
-		return usage
-	} else {
-		via = map[string]string{"": mcpserver.ViaDirect, mcpserver.ViaShell: mcpserver.ViaShell}[v]
-	}
 	before, _ := stateOf(h, id)
-	restarted, err := h.MoveServer(ctx, id, scope, via)
-	if err != nil {
-		return "mcp mode: " + err.Error()
-	}
-	st, _ := stateOf(h, id)
-	if viaUnchanged(before, st, restarted) {
-		// Said first: a no-op reads as a refusal otherwise.
-		return id + ": mode unchanged (" + mcptable.ViaCell(st) + ")" + "\n" + modeReply(id, scope, via, st, restarted, h)
-	}
-	return modeReply(id, scope, via, st, restarted, h)
+	return runLeanModeCmd(ctx, h, id, via, scope, before)
 }
 
 // runLeanModeCmd is /mcp mode in a lean session: scripted (reached
@@ -146,8 +126,8 @@ func runLeanModeCmd(ctx context.Context, h *harness.Harness, id, word, scope str
 	case "unset":
 	case mcpserver.ViaDirect, mcpserver.ModeStandalone:
 		via = mcpserver.ViaDirect
-	case mcpserver.ViaShell, mcpserver.ModeScripted:
-		via = mcpserver.ViaShell
+	case mcpserver.ViaScripted, mcpserver.ModeScripted:
+		via = mcpserver.ViaScripted
 	default:
 		return usage
 	}
@@ -163,7 +143,7 @@ func runLeanModeCmd(ctx context.Context, h *harness.Harness, id, word, scope str
 func leanModeReply(before, st harness.ServerState, scope, via string) string {
 	set := "unset at " + scope
 	if via != "" {
-		set = "set " + map[string]string{mcpserver.ViaDirect: mcpserver.LeanDirect, mcpserver.ViaShell: mcpserver.LeanScripted}[via] + " at " + scope
+		set = "set " + map[string]string{mcpserver.ViaDirect: mcpserver.LeanDirect, mcpserver.ViaScripted: mcpserver.LeanScripted}[via] + " at " + scope
 	}
 	if before.LeanMode == st.LeanMode {
 		return st.ID + ": mode unchanged (" + mcptable.ViaCell(st) + ") — " + set + "; the tool list and the prompt cache are as they were"
@@ -184,57 +164,6 @@ func leanModeReply(before, st harness.ServerState, scope, via string) string {
 		effect = tools + " leave the model's list next turn (bash still reaches them: dunctl mcp " + st.ID + "); prompt cache resets"
 	}
 	return st.ID + ": " + st.LeanMode + " (" + set + ") — " + effect
-}
-
-// viaUnchanged reports a /mcp mode that left the row's mode and its deciding
-// scope as they were, without restarting the shell.
-func viaUnchanged(before, after harness.ServerState, restarted bool) bool {
-	return before.Via == after.Via && before.ViaFrom == after.ViaFrom && !restarted
-}
-
-// modeReply is the line (and notes) /mcp mode answers with.
-func modeReply(id, scope, via string, st harness.ServerState, restarted bool, h *harness.Harness) string {
-	word := "unset"
-	if via != "" {
-		word = mcpserver.ModeWord(via)
-	}
-	msg := id + ": mode " + scope + " " + word + " → " + mcptable.ViaCell(st) + " · " + mcptable.ServerDetail(st)
-	if restarted {
-		msg += " · shell restarted"
-	}
-	if st.Via == mcpserver.ViaShell {
-		if sh, _ := stateOf(h, mcpserver.ServerShell); !sh.Running && st.Auto {
-			msg += "\nthe shell is not running — it hosts " + id + " when it starts (/mcp on shell)"
-		}
-		msg += "\n" + shellPlacementNote
-	}
-	return msg
-}
-
-// runDefaultViaCmd sets the mode of a server no scope sets one for:
-// default standalone|scripted. A server whose instance is agent stays
-// standalone, a built-in always is.
-func runDefaultViaCmd(ctx context.Context, h *harness.Harness, arg string) string {
-	const usage = "usage: /mcp default standalone|scripted"
-	via, err := mcpserver.NormalizeVia(arg)
-	if err != nil || strings.TrimSpace(arg) == "" {
-		return usage
-	}
-	if via == "" {
-		via = mcpserver.ViaDirect
-	}
-	path, err := h.SetDefaultMode(ctx, via)
-	if path == "" && err != nil {
-		return "mcp default: " + textfmt.OneLine(err.Error())
-	}
-	msg := "default mode: " + mcpserver.ModeWord(via) + " (saved to " + path + ") — for a server no scope sets a mode for; /mcp mode <id> overrides it (unset follows it); other running sessions pick it up when they are next idle"
-	if via == mcpserver.ViaShell {
-		msg += "; a server with instance agent, and the built-ins, stay standalone"
-	}
-	if err != nil {
-		msg += "\nsome servers did not come up — " + textfmt.OneLine(err.Error())
-	}
-	return msg
 }
 
 // runInstanceCmd sets a server's instance: instance <id>

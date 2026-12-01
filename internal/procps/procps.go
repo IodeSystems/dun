@@ -7,7 +7,7 @@
 // trees the session and its sub-agents work in, its jobs' process groups.
 // This package reads the process table twice, a second apart, and
 //
-//   - walks each engine's process tree: the engine, its shell (mcpshell),
+//   - walks each engine's process tree: the engine, an older dun's shell (mcpshell),
 //     its poly-lsp proxy, its other tool servers, its background jobs, the
 //     commands they run;
 //   - finds the shared poly-lsp-mcp daemon (one per machine, an LSP fleet

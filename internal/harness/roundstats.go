@@ -76,11 +76,9 @@ type RoundStat struct {
 
 	// Prefix is the system prompt plus tool schemas in tokens, as dun last
 	// measured them, and Schemas each MCP server's share ("mcp: <id>"
-	// parts); Scripted is what each server hosted in the shell would have
-	// added standalone. Main-session rounds only.
-	Prefix   int            `json:"prefix,omitempty"`
-	Schemas  map[string]int `json:"schemas,omitempty"`
-	Scripted map[string]int `json:"scripted,omitempty"`
+	// parts). Main-session rounds only.
+	Prefix  int            `json:"prefix,omitempty"`
+	Schemas map[string]int `json:"schemas,omitempty"`
 	// Recaps is how many recaps were applied since the session's previous
 	// round: this round's prompt is after them, the previous one's before.
 	// When a session first recaps, and at what size (USER 2026-10-27: keep
@@ -247,7 +245,6 @@ func (h *Harness) noteRound(src spendmeter.Source, u llm.Usage) {
 				r.Schemas[id] = p.Tokens
 			}
 		}
-		r.Scripted = h.scriptedStandalone()
 		r.Recaps = int(h.recapsSince.Swap(0))
 		shrink = h.shrinkOf(r)
 	}
@@ -404,24 +401,6 @@ func (h *Harness) sessionName() string {
 		return ""
 	}
 	return strings.TrimSuffix(filepath.Base(h.cfg.SessionFile), filepath.Ext(h.cfg.SessionFile))
-}
-
-// scriptedStandalone is each running hosted server's standalone schema cost:
-// what it would add to this request were it not scripted.
-func (h *Harness) scriptedStandalone() map[string]int {
-	h.srvMu.Lock()
-	defer h.srvMu.Unlock()
-	var out map[string]int
-	for id, hs := range h.hosted {
-		if !hs.Connected || hs.SchemaBytes == 0 {
-			continue
-		}
-		if out == nil {
-			out = map[string]int{}
-		}
-		out[id] = h.bytesToTokens(hs.SchemaBytes)
-	}
-	return out
 }
 
 // StatsLedger appends round stats under dir ($DUN_HOME/stats), one file a
@@ -603,10 +582,6 @@ type ServerUsage struct {
 	Rounds    int // main rounds whose request carried the server's schemas
 	Processed int // of them, rounds that processed the prefix (not cached)
 	Tokens    int // schema tokens in those processed rounds
-	// For a scripted server: what it would have cost standalone over the
-	// processed rounds — what scripting saved.
-	SavedRounds int
-	Saved       int
 }
 
 // StatsSummary is the ledger since a time: per server, and the totals a
@@ -696,13 +671,6 @@ func (l *StatsLedger) Summary(since time.Time) (s StatsSummary) {
 				if proc {
 					u.Processed++
 					u.Tokens += tok
-				}
-			}
-			for id, tok := range r.Scripted {
-				u := use(id)
-				if proc {
-					u.SavedRounds++
-					u.Saved += tok
 				}
 			}
 		}

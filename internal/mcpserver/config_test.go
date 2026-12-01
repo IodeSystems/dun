@@ -28,15 +28,15 @@ func byID(servers []Server) map[string]Server {
 	return m
 }
 
-// No config files: the built-in trio is a working default, and most projects
+// No config files: the built-ins are a working default, and most projects
 // should never need to write a config at all.
 func TestLoadServers_DefaultsWithNoFiles(t *testing.T) {
 	got, err := LoadServers(t.TempDir(), "/ws", "/rag")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 {
-		t.Fatalf("want the 3 built-ins, got %d: %v", len(got), IDs(got))
+	if len(got) != 2 {
+		t.Fatalf("want the 2 built-ins, got %d: %v", len(got), IDs(got))
 	}
 	m := byID(got)
 	if m["poly-lsp"].Command != "poly-lsp-mcp" {
@@ -52,7 +52,7 @@ func TestLoadServers_DefaultsWithNoFiles(t *testing.T) {
 	}
 }
 
-// Overriding one binary's path must not require restating the other two — that
+// Overriding one binary's path must not require restating the other — that
 // is how a config silently forks from the defaults it copied.
 func TestLoadServers_OverrideByIDKeepsSiblings(t *testing.T) {
 	dir := t.TempDir()
@@ -69,12 +69,12 @@ func TestLoadServers_OverrideByIDKeepsSiblings(t *testing.T) {
 	if len(m["poly-lsp"].Args) == 0 {
 		t.Error("omitted args should INHERIT, not clear")
 	}
-	if len(got) != 3 {
+	if len(got) != 2 {
 		t.Errorf("siblings must survive an override: %v", IDs(got))
 	}
 }
 
-// A project adding a fourth server is the motivating case.
+// A project adding a server of its own is the motivating case.
 func TestLoadServers_AddsProjectServer(t *testing.T) {
 	dir := t.TempDir()
 	writeJSON(t, dir, project.ProjectServersFile,
@@ -83,8 +83,8 @@ func TestLoadServers_AddsProjectServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 4 {
-		t.Fatalf("want 4, got %v", IDs(got))
+	if len(got) != 3 {
+		t.Fatalf("want 3, got %v", IDs(got))
 	}
 	db := byID(got)["db"]
 	if db.Args[2] != "/ws" {
@@ -121,7 +121,7 @@ func TestLoadServers_Disable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 {
+	if len(got) != 1 {
 		t.Fatalf("docs should be gone: %v", IDs(got))
 	}
 	for _, s := range got {
@@ -141,7 +141,7 @@ func TestLoadServers_LocalCannotUndisable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(byID(got)) != 2 {
+	if len(byID(got)) != 1 {
 		t.Errorf("disabled must stay disabled: %v", IDs(got))
 	}
 }
@@ -170,17 +170,14 @@ func TestLoadServers_RejectsCommandlessServer(t *testing.T) {
 	}
 }
 
-// Only shell autostarts. code and docs cost real startup time and a machine
+// No built-in autostarts. code and docs cost real startup time and a machine
 // may not even have their binaries — a session must not depend on them.
-func TestLoadServers_OnlyShellAutostartsByDefault(t *testing.T) {
+func TestLoadServers_NoBuiltinAutostartsByDefault(t *testing.T) {
 	got, err := LoadServers(t.TempDir(), "/ws", "/rag")
 	if err != nil {
 		t.Fatal(err)
 	}
 	m := byID(got)
-	if !m["shell"].Autostart {
-		t.Error("shell should autostart")
-	}
 	if m["poly-lsp"].Autostart || m["raglit"].Autostart {
 		t.Errorf("poly-lsp/raglit must be opt-in: poly-lsp=%v raglit=%v", m["poly-lsp"].Autostart, m["raglit"].Autostart)
 	}
@@ -644,28 +641,18 @@ func TestServerWake_SpecMerges(t *testing.T) {
 	}
 }
 
-func TestMergeSpec_ShellReplaced(t *testing.T) {
-	low := Spec{ID: "x", Shell: &ShellOptions{Unchecked: []string{"a"}}}
-	if got := mergeSpec(low, Spec{ID: "x"}); got.Shell == nil || !slices.Equal(got.Shell.Unchecked, []string{"a"}) {
-		t.Errorf("a layer without a shell block keeps the lower one: %+v", got.Shell)
-	}
-	if got := mergeSpec(low, Spec{ID: "x", Shell: &ShellOptions{Unchecked: []string{"*"}}}); !slices.Equal(got.Shell.Unchecked, []string{"*"}) {
-		t.Errorf("a later shell block replaces: %+v", got.Shell)
-	}
-}
-
 // Re-adding a server replaces its definition but keeps the mode and instance
 // it had: they are switches, and the add form does not ask for them.
 func TestPutUserServer_KeepsModeAndInstance(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
-	if _, err := PutUserServer(Spec{ID: "corp", Command: "corp-mcp", Via: ViaShell, Instance: InstanceSession}); err != nil {
+	if _, err := PutUserServer(Spec{ID: "corp", Command: "corp-mcp", Via: ViaScripted, Instance: InstanceSession}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := PutUserServer(Spec{ID: "corp", Command: "corp-mcp2"}); err != nil {
 		t.Fatal(err)
 	}
 	f, _ := ReadConfig(UserServersFile())
-	if len(f.Servers) != 1 || f.Servers[0].Command != "corp-mcp2" || f.Servers[0].Via != ViaShell || f.Servers[0].Instance != InstanceSession {
+	if len(f.Servers) != 1 || f.Servers[0].Command != "corp-mcp2" || f.Servers[0].Via != ViaScripted || f.Servers[0].Instance != InstanceSession {
 		t.Errorf("re-add: %+v", f.Servers)
 	}
 	// A value the new spec names wins.
@@ -756,76 +743,65 @@ func TestOAuthSpec_ConfigRoundTripAndMerge(t *testing.T) {
 	}
 	for _, c := range []struct {
 		s    Spec
-		via  string
 		want string
 	}{
-		{Spec{ID: "x", Command: "x", OAuth: &oauth.Spec{ClientID: "c"}}, "", "remote server"},
-		{Spec{ID: "x", URL: "https://x", Bearer: "t", OAuth: &oauth.Spec{ClientID: "c"}}, "", "both bearer and oauth"},
-		{Spec{ID: "x", URL: "https://x", OAuth: &oauth.Spec{ClientID: "c", Send: "jwt"}}, "", "send"},
+		{Spec{ID: "x", Command: "x", OAuth: &oauth.Spec{ClientID: "c"}}, "remote server"},
+		{Spec{ID: "x", URL: "https://x", Bearer: "t", OAuth: &oauth.Spec{ClientID: "c"}}, "both bearer and oauth"},
+		{Spec{ID: "x", URL: "https://x", OAuth: &oauth.Spec{ClientID: "c", Send: "jwt"}}, "send"},
 	} {
-		if err := CheckOAuth(c.s, c.via); err == nil || !strings.Contains(err.Error(), c.want) {
+		if err := CheckOAuth(c.s); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%+v: %v, want %q", c.s, err, c.want)
 		}
 	}
 }
 
-// Setting an OAuth server scripted is allowed now.
-func TestOAuth_ScriptedIsAllowed(t *testing.T) {
-	if err := CheckOAuth(Spec{ID: "x", URL: "https://x/mcp", OAuth: &oauth.Spec{ClientID: "c"}}, ViaShell); err != nil {
-		t.Errorf("checkOAuth: %v", err)
-	}
-}
-
-// Via survives the user file and the layered load; "direct" reads as the
-// default; anything else, and a built-in in the shell, is refused by name.
-// The legacy profile's placement (LoadServers follows the profile in use).
+// Via survives the user file and the layered load as the mode: "shell" is
+// scripted, "direct" direct; a project file can set it back; anything else
+// is refused by name. A built-in may be scripted.
 func TestServerSpec_ViaRoundTrip(t *testing.T) {
-	// LoadServers is lean only now; the legacy placement stays in Resolve
-	// until its code is deleted.
-	legacyLoad := func(dir string) ([]Server, error) {
+	load := func(dir string) ([]Server, error) {
 		return Resolve(dir, "/ws", "", DefaultServers("/ws", ""), nil, nil)
 	}
 	t.Setenv("DUN_HOME", t.TempDir())
-	if _, err := PutUserServer(Spec{ID: "corp", Command: "corp-mcp", Via: ViaShell}); err != nil {
+	if _, err := PutUserServer(Spec{ID: "corp", Command: "corp-mcp", Via: ViaScripted}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := PutUserServer(Spec{ID: "db", Command: "db-mcp", Via: ViaDirect}); err != nil {
 		t.Fatal(err)
 	}
 	f, _ := ReadConfig(UserServersFile())
-	if f.Servers[0].Via != ViaShell {
+	if f.Servers[0].Via != ViaScripted {
 		t.Errorf("file: %+v", f.Servers)
 	}
 	dir := t.TempDir()
-	got, err := legacyLoad(dir)
+	got, err := load(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if byID(got)["corp"].Via != ViaShell || byID(got)["db"].Via != "" {
+	if byID(got)["corp"].LeanMode != LeanScripted || byID(got)["db"].LeanMode != LeanDirect {
 		t.Errorf("corp %+v db %+v", byID(got)["corp"], byID(got)["db"])
 	}
 	// A project file can move it back with an explicit "direct".
 	writeJSON(t, dir, project.ProjectServersFile, `{"servers":[{"id":"corp","via":"direct"}]}`)
-	if got, _ := legacyLoad(dir); byID(got)["corp"].Via != "" {
+	if got, _ := load(dir); byID(got)["corp"].LeanMode != LeanDirect {
 		t.Errorf("direct over shell: %+v", byID(got)["corp"])
 	}
 	writeJSON(t, dir, project.ProjectServersFile, `{"servers":[{"id":"corp","via":"sideways"}]}`)
-	if _, err := legacyLoad(dir); err == nil || !strings.Contains(err.Error(), "sideways") {
+	if _, err := load(dir); err == nil || !strings.Contains(err.Error(), "sideways") {
 		t.Errorf("bad via: %v", err)
 	}
 	writeJSON(t, dir, project.ProjectServersFile, `{"servers":[{"id":"code","via":"shell"}]}`)
-	if _, err := legacyLoad(dir); err == nil || !strings.Contains(err.Error(), "built in") {
-		t.Errorf("a built-in in the shell: %v", err)
+	if got, err := load(dir); err != nil || byID(got)[ServerCode].LeanMode != LeanScripted {
+		t.Errorf("a scripted built-in: %v", err)
 	}
 }
 
 // LoadServers is lean (the default profile) whatever DUN_PROFILE or DUN_LEAN
 // say (the legacy profile was removed; a session start refuses them): via is
-// the lean mode, nothing is placed in the shell, and a via:shell server whose
-// global switch is unset is off.
+// the mode, and a via:shell server whose global switch is unset is off.
 func TestLoadServers_Profile(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
-	if _, err := PutUserServer(Spec{ID: "corp", Command: "corp-mcp", Via: ViaShell}); err != nil {
+	if _, err := PutUserServer(Spec{ID: "corp", Command: "corp-mcp", Via: ViaScripted}); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct{ profile, lean string }{{"", ""}, {"default", ""}, {"legacy", ""}, {"", "0"}, {"", "1"}} {
