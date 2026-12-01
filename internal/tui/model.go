@@ -64,7 +64,7 @@ func (m tuiModel) providerNamed(name string) (dunconfig.ProviderConfig, bool) {
 
 // modelSlash implements /model — picking among the logged-in providers'
 // models (/login and /logout manage the providers), and the model of each
-// role (dunconfig.FacetNames):
+// role (roleOrder):
 //
 //	/model                      the roles window: every role and where it came
 //	                            from; enter picks its model, x resets it
@@ -75,7 +75,8 @@ func (m tuiModel) providerNamed(name string) (dunconfig.ProviderConfig, bool) {
 //	                            not list its models
 //	/model use <provider>/<id>  the same
 //	/model use <facet> <provider>/<id>   set one role's model (facets.<facet>);
-//	                            main is the switch above
+//	                            main is the switch above; a tier (high,
+//	                            medium, low) is saved to tiers.<tier>
 //	/model probe [<facet>]      the capability probes for a role
 //
 // Every form saves the pick as the default, as enter in the picker does;
@@ -96,13 +97,13 @@ func modelSlash(m *tuiModel, args []string) tea.Cmd {
 		// role, that role's probe (cmd/dun/capscmd.go, internal/ragd/probe.go).
 		// A provider named "probe" is reached with /model use.
 		return engineSlash("model")(m, args)
-	case len(args) == 3 && args[0] == "use" && dunconfig.IsFacet(args[1]):
+	case len(args) == 3 && args[0] == "use" && (dunconfig.IsFacet(args[1]) || isTierRow(args[1])):
 		return m.useFacet(args[1], args[2], persist)
 	case len(args) == 2 && args[0] == "use":
 		return m.useFacet(dunconfig.FacetMain, args[1], persist)
 	case len(args) >= 1 && args[0] == "use":
 		if len(args) != 3 {
-			m.append(StErr.Render("usage: /model use [<facet>] <provider>/<model-id> [--session] · /model use <provider> <model-id> · facets: " + strings.Join(dunconfig.FacetNames, ", ")))
+			m.append(StErr.Render("usage: /model use [<role>] <provider>/<model-id> [--session] · /model use <provider> <model-id> · roles: " + strings.Join(roleOrder, ", ")))
 			return nil
 		}
 		p, ok := dunconfig.LoadConfig().Named(args[1])
@@ -154,6 +155,9 @@ func (m *tuiModel) useFacet(facet, pick string, persist bool) tea.Cmd {
 	if !persist {
 		m.append(StErr.Render("only main has a session-only pick: /model use " + facet + " " + pick + " saves it"))
 		return nil
+	}
+	if isTierRow(facet) {
+		return m.saveTier(cfg, facet, provider, model, cfg.Tiers[dunconfig.CanonTier(facet)].Effort)
 	}
 	f := cfg.Facets[facet]
 	f.Provider, f.Model = provider, model
@@ -422,6 +426,13 @@ func (m tuiModel) pickCurrent() modelRow {
 	if !m.rolePick() {
 		return modelRow{m.provider, m.model}
 	}
+	if isTierRow(m.pickFacet) {
+		t := m.tierPick(dunconfig.LoadConfig(), m.pickFacet)
+		if t.Model == "" {
+			return modelRow{}
+		}
+		return modelRow{dunconfig.FirstNonEmpty(t.Provider, m.provider), t.Model}
+	}
 	r := dunconfig.LoadConfig().Resolve(m.pickFacet, m.opts.Flags, os.Getenv)
 	if r.Model == "" {
 		return modelRow{}
@@ -467,7 +478,7 @@ func (m tuiModel) updateModelPicking(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc", "ctrl+c":
 		if m.pickFacet != "" { // back to the roles window
-			m.openRoles(slices.Index(dunconfig.FacetNames, m.pickFacet))
+			m.openRoles(slices.Index(roleOrder, m.pickFacet))
 			return m, nil
 		}
 		m.closeModelPicker()
@@ -498,7 +509,7 @@ func (m tuiModel) updateModelPicking(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			facet := m.pickFacet
 			cmd := m.useFacet(facet, r.provider+"/"+r.id, true)
-			m.openRoles(slices.Index(dunconfig.FacetNames, facet))
+			m.openRoles(slices.Index(roleOrder, facet))
 			return m, cmd
 		}
 		m.closeModelPicker()

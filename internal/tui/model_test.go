@@ -300,7 +300,7 @@ func TestModelSlash_ListsEveryFacetAndItsSource(t *testing.T) {
 	all := stripANSI(m.rolesPanel())
 	for _, want := range []string{
 		"main      chat on work · config",
-		"child     kid on fast · flag",
+		"high      no model: the child default · default",
 		"vision    old-vl on work · config, old field",
 		"embed     local-nomic-embed-text on work · default",
 		"segment   off · default",

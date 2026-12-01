@@ -44,10 +44,13 @@ func TestRoles_BareModelOpensWindow(t *testing.T) {
 		t.Fatal("bare /model did not open the roles window")
 	}
 	p := stripANSI(m.rolesPanel())
-	for _, role := range dunconfig.FacetNames {
+	for _, role := range roleOrder {
 		if !strings.Contains(p, role+" ") {
 			t.Errorf("no row for %s:\n%s", role, p)
 		}
+	}
+	if strings.Contains(p, "child     ") {
+		t.Errorf("a child row (USER 2026-12-01: none; a child runs on its tier):\n%s", p)
 	}
 	for _, want := range []string{
 		"main      chat on work · config",
@@ -67,7 +70,7 @@ func TestRoles_BareModelOpensWindow(t *testing.T) {
 	if h := stripANSI(m.View().Content); !strings.Contains(h, "p test it") || !strings.Contains(h, "x reset") {
 		t.Errorf("hints missing from the screen:\n%s", h)
 	}
-	m = pick(m, "down", "down")
+	m = pick(m, "down", "down", "down", "down")
 	if p := stripANSI(m.rolesPanel()); !strings.Contains(p, "vision: reads images and does OCR; off: basic OCR (tesseract) if installed") {
 		t.Errorf("purpose of the highlighted role:\n%s", p)
 	}
@@ -82,7 +85,7 @@ func TestRoles_BareModelOpensWindow(t *testing.T) {
 func TestRoles_PickForRole(t *testing.T) {
 	m, _ := rolesModel(t, nil)
 	modelSlash(&m, nil)
-	m = pick(m, "down", "down", "enter") // vision
+	m = pick(m, "down", "down", "down", "down", "enter") // vision
 	if m.rolesPicking || !m.modelPicking || m.pickFacet != dunconfig.FacetVision {
 		t.Fatalf("picker for vision: roles %v picking %v facet %q", m.rolesPicking, m.modelPicking, m.pickFacet)
 	}
@@ -94,7 +97,7 @@ func TestRoles_PickForRole(t *testing.T) {
 		t.Errorf("a session-only pick offered for a role:\n%s", h)
 	}
 	m = pick(m, "esc")
-	if !m.rolesPicking || m.rolesSel != 2 {
+	if !m.rolesPicking || m.rolesSel != 4 {
 		t.Fatalf("esc must return to the roles window on vision: %v %d", m.rolesPicking, m.rolesSel)
 	}
 	if f := dunconfig.LoadConfig().Facets; len(f) != 0 {
@@ -107,7 +110,7 @@ func TestRoles_PickForRole(t *testing.T) {
 	if f := dunconfig.LoadConfig().Facets["vision"]; f != (dunconfig.Facet{Provider: "fast", Model: "qwen-vl"}) {
 		t.Fatalf("vision saved: %+v", f)
 	}
-	if !m.rolesPicking || m.rolesSel != 2 {
+	if !m.rolesPicking || m.rolesSel != 4 {
 		t.Error("saving must return to the roles window")
 	}
 	if p := stripANSI(m.rolesPanel()); !strings.Contains(p, "vision    qwen-vl on fast · config") {
@@ -122,7 +125,7 @@ func TestRoles_PickForRole(t *testing.T) {
 func TestRoles_PickerMarksTheRolesModel(t *testing.T) {
 	m, _ := rolesModel(t, map[string]dunconfig.Facet{dunconfig.FacetVision: {Provider: "fast", Model: "qwen-vl"}})
 	modelSlash(&m, nil)
-	m = pick(m, "down", "down", "enter")
+	m = pick(m, "down", "down", "down", "down", "enter")
 	m.modelRows = []modelRow{{"work", "chat"}, {"fast", "other"}, {"fast", "qwen-vl"}}
 	if got := m.pickCurrent(); got != (modelRow{"fast", "qwen-vl"}) {
 		t.Fatalf("current %+v", got)
@@ -183,7 +186,7 @@ func TestRoles_AltEnterRefusedForRole(t *testing.T) {
 func TestRoles_ResetFallsBack(t *testing.T) {
 	m, _ := rolesModel(t, map[string]dunconfig.Facet{dunconfig.FacetEmbed: {Provider: "fast", Model: "e5"}})
 	modelSlash(&m, nil)
-	m = pick(m, "down", "down", "down") // embed
+	m = pick(m, "down", "down", "down", "down", "down") // embed
 	if p := stripANSI(m.rolesPanel()); !strings.Contains(p, "embed     e5 on fast · config") {
 		t.Fatalf("before:\n%s", p)
 	}
@@ -230,7 +233,7 @@ func TestRoles_ResultsMoveNothing(t *testing.T) {
 			return strings.Split(stripANSI(m.View().Content), "\n")[1]
 		}
 		before := top(m)
-		m = pick(m, "down", "down", "enter") // vision's picker
+		m = pick(m, "down", "down", "down", "down", "enter") // vision's picker
 		m.modelRows = []modelRow{{"fast", "qwen-vl"}, {"work", "chat"}}
 		m = pick(m, "enter", "down", "x") // save vision, reset embed
 		if got := top(m); got != before {
@@ -256,7 +259,7 @@ func TestRoles_ResultsMoveNothing(t *testing.T) {
 func TestRoles_ProbeDispatches(t *testing.T) {
 	m, buf := rolesModel(t, nil)
 	modelSlash(&m, nil)
-	m = pick(m, "down", "down", "p")
+	m = pick(m, "down", "down", "down", "down", "p")
 	if m.modelPicking || m.rolesPicking {
 		t.Error("the window stays open")
 	}
@@ -302,7 +305,7 @@ func TestModelCompletion(t *testing.T) {
 	}
 	m = typeStr(m, "use ")
 	got := labelsOf(t, m)
-	for _, want := range append([]string{"fast/", "work/", "fast/qwen-vl"}, dunconfig.FacetNames...) {
+	for _, want := range append([]string{"fast/", "work/", "fast/qwen-vl"}, roleOrder...) {
 		if !slices.Contains(got, want) {
 			t.Errorf("/model use : no %q in %v", want, got)
 		}
@@ -329,7 +332,7 @@ func TestModelCompletion(t *testing.T) {
 
 	m, _ = rolesModel(t, nil)
 	m = typeStr(m, "/model probe ")
-	if got := strings.Join(labelsOf(t, m), " "); got != strings.Join(dunconfig.FacetNames, " ") {
+	if got := strings.Join(labelsOf(t, m), " "); got != "main vision embed segment identity" {
 		t.Errorf("/model probe : %q", got)
 	}
 	m = typeStr(m, "vis")
@@ -363,7 +366,7 @@ func TestModelCompletion_SkipsLoggedOutProviders(t *testing.T) {
 // enter and esc.
 func TestRoles_FitsSmallHeights(t *testing.T) {
 	for _, h := range []int{10, 12, 14, 24} {
-		for sel := range dunconfig.FacetNames {
+		for sel := range roleOrder {
 			m, _ := rolesModel(t, nil)
 			m = resized(m, 48, h)
 			m.openRoles(sel)
@@ -371,7 +374,7 @@ func TestRoles_FitsSmallHeights(t *testing.T) {
 			if n := strings.Count(p, "\n") + 1; n > max(5, h/2) {
 				t.Errorf("h=%d sel=%d: %d rows > %d:\n%s", h, sel, n, max(5, h/2), p)
 			}
-			want := "\u258e " + dunconfig.FacetNames[sel]
+			want := "\u258e " + roleOrder[sel]
 			if !strings.Contains(p, want) {
 				t.Errorf("h=%d sel=%d: highlighted row not shown:\n%s", h, sel, p)
 			}
@@ -455,12 +458,12 @@ func TestRoles_Round3(t *testing.T) {
 	m.modelRows = []modelRow{{"work", "chat"}}
 	m = typeStr(m, "/model use ")
 	_, l, _ := m.paletteArgs()
-	for i, c := range l.choices[:len(dunconfig.FacetNames)] {
-		if c.label != dunconfig.FacetNames[i] || c.source != "role" || ansi.StringWidth(c.label+"  role  "+c.desc) > 46 {
+	for i, c := range l.choices[:len(roleOrder)] {
+		if c.label != roleOrder[i] || c.source != "role" || ansi.StringWidth(c.label+"  role  "+c.desc) > 46 {
 			t.Errorf("role choice %d: %+v", i, c)
 		}
 	}
-	if c := l.choices[len(dunconfig.FacetNames)]; !strings.HasPrefix(c.desc, "pick a model of") {
+	if c := l.choices[len(roleOrder)]; !strings.HasPrefix(c.desc, "pick a model of") {
 		t.Errorf("provider row: %+v", c)
 	}
 }
@@ -481,9 +484,10 @@ func settingsWithTiers(t *testing.T, tiers []proto.TierInfo) evMsg {
 	return ev
 }
 
-// /model lists the tiers as the ENGINE resolved them (the settings event),
-// not as the config now says: a config.json change applies from the next
-// engine start. With none set, one row; from an older engine, none.
+// /model's note lists the tiers as the ENGINE resolved them (the settings
+// event): a config.json change applies from the next engine start. The
+// tier rows are the config's, which the window edits. With none set, one
+// note row; from an older engine, none.
 func TestRoles_ListsTiers(t *testing.T) {
 	m, _ := rolesModel(t, nil)
 	if n := m.tierNote(); n != nil {
@@ -495,19 +499,71 @@ func TestRoles_ListsTiers(t *testing.T) {
 	}
 	// The config says another model: not what this engine runs.
 	cfg := dunconfig.LoadConfig()
-	cfg.Tiers = map[string]dunconfig.Tier{dunconfig.TierFast: {Model: "config-only"}}
+	cfg.Tiers = map[string]dunconfig.Tier{dunconfig.TierLow: {Model: "config-only"}}
 	if err := dunconfig.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
 	m = m.handleEvent(settingsWithTiers(t, []proto.TierInfo{{Name: "fast", Provider: "fast", Model: "small", Effort: "low", Source: "config"}, {Name: "work"}, {Name: "think"}}))
 	modelSlash(&m, nil)
 	p := stripANSI(m.rolesPanel())
-	for _, want := range []string{"tiers (sub-agents; default work", "fast   small on fast, effort low · config", "work   the child default (no model set)"} {
+	for _, want := range []string{"engine tiers (default work", "fast   small on fast, effort low · config", "work   the child default (no model set)",
+		"low       config-only · config"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("panel lacks %q:\n%s", want, p)
 		}
 	}
-	if strings.Contains(p, "config-only") {
-		t.Errorf("the panel re-read the config:\n%s", p)
+	if strings.Count(p, "config-only") != 1 {
+		t.Errorf("the config's model is the row's, not the engine note's:\n%s", p)
+	}
+}
+
+// The tier rows (USER 2026-12-01): main, high, medium, low after it; enter
+// saves tiers.<tier>'s model, e cycles its default effort, x resets it and
+// keeps its use text; an old-name key is written under the new name.
+func TestRoles_TierRows(t *testing.T) {
+	m, _ := rolesModel(t, nil)
+	cfg := dunconfig.LoadConfig()
+	cfg.Tiers = map[string]dunconfig.Tier{"think": {Use: "my use"}}
+	if err := dunconfig.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	modelSlash(&m, nil)
+	p := stripANSI(m.rolesPanel())
+	if a, b, c, d := strings.Index(p, "main "), strings.Index(p, "high "), strings.Index(p, "medium "), strings.Index(p, "low "); !(a < b && b < c && c < d) {
+		t.Fatalf("order main, high, medium, low:\n%s", p)
+	}
+	m = pick(m, "down", "e") // high, no model yet
+	if h := stripANSI(m.View().Content); !strings.Contains(h, "high has no model") {
+		t.Errorf("e with no model:\n%s", h)
+	}
+	m = pick(m, "enter")
+	if m.pickFacet != dunconfig.TierHigh {
+		t.Fatalf("picker for %q", m.pickFacet)
+	}
+	m.modelRows = []modelRow{{"fast", "big"}, {"work", "chat"}}
+	m = pick(m, "enter")
+	got := dunconfig.LoadConfig().Tiers
+	if _, old := got["think"]; old || got[dunconfig.TierHigh] != (dunconfig.Tier{Provider: "fast", Model: "big", Use: "my use"}) {
+		t.Fatalf("saved: %+v", got)
+	}
+	if !m.rolesPicking || m.rolesSel != 1 {
+		t.Fatalf("back on high: %v %d", m.rolesPicking, m.rolesSel)
+	}
+	m = pick(m, "e", "e")
+	if e := dunconfig.LoadConfig().Tiers[dunconfig.TierHigh].Effort; e != "low" {
+		t.Errorf("e twice: %q", e)
+	}
+	if p := stripANSI(m.rolesPanel()); !strings.Contains(p, "high      big on fast, effort low · config") {
+		t.Errorf("row:\n%s", p)
+	}
+	m = pick(m, "x")
+	if got := dunconfig.LoadConfig().Tiers[dunconfig.TierHigh]; got != (dunconfig.Tier{Use: "my use"}) {
+		t.Errorf("reset: %+v", got)
+	}
+	// /model use <tier> saves it too; a provider named like an old tier
+	// name stays a provider.
+	modelSlash(&m, []string{"use", "low", "work/chat"})
+	if got := dunconfig.LoadConfig().Tiers[dunconfig.TierLow]; got.Model != "chat" || got.Provider != "work" {
+		t.Errorf("/model use low: %+v", got)
 	}
 }

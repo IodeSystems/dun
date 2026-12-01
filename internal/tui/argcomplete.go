@@ -171,10 +171,13 @@ func modelChoices(m *tuiModel, arg string) *argList {
 	add := func(v, d string, more bool) {
 		cands = append(cands, argChoice{value: v, label: v, desc: d, more: more})
 	}
-	roles := func(more bool) {
+	// roles are the roles window's rows (roleOrder); probe takes no tier.
+	roles := func(more, tiers bool) {
 		noun = "roles"
-		for _, f := range dunconfig.FacetNames {
-			cands = append(cands, argChoice{value: f, label: f, source: "role", desc: roleShort[f], more: more})
+		for _, f := range roleOrder {
+			if tiers || !isTierRow(f) {
+				cands = append(cands, argChoice{value: f, label: f, source: "role", desc: roleShort[f], more: more})
+			}
 		}
 	}
 	picks := func() {
@@ -198,13 +201,13 @@ func modelChoices(m *tuiModel, arg string) *argList {
 		add("probe", "what a role's model can do: probe [<role>]", true)
 		add("caps", "what the model is known to do", false)
 	case words[0] == "use" && len(words) == 1:
-		roles(true)
+		roles(true, true)
 		picks()
 		noun = "roles and models"
-	case words[0] == "use" && len(words) == 2 && dunconfig.IsFacet(words[1]):
+	case words[0] == "use" && len(words) == 2 && (dunconfig.IsFacet(words[1]) || isTierRow(words[1])):
 		picks()
 	case words[0] == "probe" && len(words) == 1:
-		roles(false)
+		roles(false, false)
 	default:
 		return nil
 	}
