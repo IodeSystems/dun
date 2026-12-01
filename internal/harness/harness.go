@@ -693,6 +693,9 @@ type Harness struct {
 	applyPending atomic.Bool
 	// toolNames is the tool set's names as of the last rebuild, sorted.
 	toolNames atomic.Pointer[[]string]
+	// handDispatch is the last rebuild's dispatch, for a call the person
+	// makes by hand (byhand.go); nil with no tools.
+	handDispatch atomic.Pointer[agent.ToolDispatcher]
 	// leanAlias is call id -> the alias name the model sent (leanAliases),
 	// held from withLeanNames to withToolEvents.
 	leanAlias sync.Map

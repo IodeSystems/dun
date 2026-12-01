@@ -269,6 +269,12 @@ func (m tuiModel) applyEvent(ev evMsg) tuiModel {
 				break
 			}
 		}
+		// /mcpx's answer: the pager, in the client that asked (mcpxpage.go).
+		if str(ev["id"]) == "mcpx" && m.mcpxWant > 0 {
+			m.mcpxWant--
+			m.openMCPXPage(str(ev["action"]), str(ev["message"]))
+			break
+		}
 		// /repaint report's answer: the TUI finishes it (repaintreport.go).
 		if str(ev["id"]) == "repaint" {
 			m.reportEvent(str(ev["action"]), str(ev["message"]))

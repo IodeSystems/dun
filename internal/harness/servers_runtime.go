@@ -1094,6 +1094,7 @@ func (h *Harness) useNoTools() {
 	h.Session.Dispatch = func(_ context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
 		return llm.TextResult(""), fmt.Errorf("no tool %q: this session has no tools", tc.Function.Name)
 	}
+	h.handDispatch.Store(nil)
 	h.Session.System = sys
 	names := []string{}
 	h.toolNames.Store(&names)

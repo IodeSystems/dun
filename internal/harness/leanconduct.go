@@ -451,7 +451,7 @@ func withLeanTrack(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher 
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
 		out, err := inner(ctx, tc)
 		sa := h.self
-		if err != nil || strings.HasPrefix(out.Text, "ERROR") {
+		if err != nil || byHand(ctx) || strings.HasPrefix(out.Text, "ERROR") {
 			return out, err
 		}
 		name := tc.Function.Name

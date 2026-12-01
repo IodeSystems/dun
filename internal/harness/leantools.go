@@ -249,6 +249,7 @@ func (h *Harness) rebuildLean() {
 	h.builtinDefs = builtin
 	h.builtinMu.Unlock()
 	h.Session.Dispatch = dispatch
+	h.handDispatch.Store(&dispatch)
 	h.Session.System = sys
 	h.Session.OnToolCalls = h.mergeForcedToolCalls
 	est := measureSystem(context.Background(), nil, sys, "", "", defs, nil)
@@ -348,10 +349,12 @@ func withLeanWatch(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher 
 			h.leanRoot().leanBashing(h, -1)
 		}
 		failed := err != nil || o.failed || strings.HasPrefix(out.Text, "ERROR")
-		h.leanNoteResult(failed)
-		h.skillNoteCall(tc, out.Text, failed) // skill extraction's episodes (skillextract.go)
-		if o.verdict != "" {
-			h.noteExecVerdict(tc.ID, o.verdict)
+		if !byHand(ctx) { // the model's counts (byhand.go)
+			h.leanNoteResult(failed)
+			h.skillNoteCall(tc, out.Text, failed) // skill extraction's episodes (skillextract.go)
+			if o.verdict != "" {
+				h.noteExecVerdict(tc.ID, o.verdict)
+			}
 		}
 		if err == nil {
 			note := ""

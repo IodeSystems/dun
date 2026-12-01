@@ -190,6 +190,11 @@ func routeSlash(line string, r slashRoutes) {
 		return
 	}
 	switch name {
+	case "mcpx":
+		// The rest of the line as typed: a tool's values keep their case
+		// and quotes (mcpxslash.go).
+		_, rest := textfmt.CutFields(strings.TrimPrefix(strings.TrimSpace(line), "/"), 1)
+		r.control("mcpx", rest)
 	case "acp":
 		if len(args) > 0 {
 			r.reply("usage: /acp — what the ACP editor offered this session and what dun does with each offer")

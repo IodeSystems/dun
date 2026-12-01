@@ -380,6 +380,15 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			}()
 			return
 		}
+		// /mcpx: a tool called by hand (mcpxslash.go). Detached: the call
+		// runs as long as the tool does.
+		if id == "mcpx" {
+			go func() {
+				defer harness.RecoverSide("mcpx")
+				em.emit(&proto.ControlEvent{ID: id, Action: action, Message: mcpxSlash(ctx, h, action)})
+			}()
+			return
+		}
 		// /mcp tools: one server's tools, hidden ones included, or a toggle.
 		// Detached: a toggle writes a file and may rebuild the tool set.
 		if id == "mcptools" {

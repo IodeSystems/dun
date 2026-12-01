@@ -59,6 +59,27 @@ engine's memory, not in the sidecar: `/mcp map` and `/mcp unmap`
 Add `"description": "<a few words>"` to an `mcp.json` entry to say what the
 server is for (see Lean mode).
 
+### By hand, in the TUI: `/mcpx`
+
+```
+/mcpx --list                                    # dun's tools, then each server's
+/mcpx fs                                        # one server's tools (starts it)
+/mcpx dun read --path=./ --outline=true         # dun's own read
+/mcpx fs read_text_file --path /work/a.txt --help
+```
+
+The result opens in the pager: the call as JSON, a flags line (`[ok]`,
+`[error]`, media, files written), then the text. Flags are `dun mcp call`'s
+(typed by the tool's schema; `--k v` and `--json '{…}'` too); a bad one
+shows the tool's flags. Server `dun` is dun's own tools (bash, read,
+write): they run through the model's dispatch, so the text is what the
+model would read (caps, notes, a file-access question), but the call is
+the person's: it is not in the conversation or the transcript, and a
+notice waiting for the model stays for the model. Other servers go
+through the session's mcpx server, as `dun mcp call` in its bash does.
+From a shell, `dun mcp call` is the same for MCP servers; dun's own tools
+have no shell form (cmd/dun mcpxslash.go, harness/byhand.go).
+
 ## From inside a dun session
 
 The model's bash has the same servers, no setup. Which servers: the

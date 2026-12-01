@@ -440,6 +440,7 @@ type tuiModel struct {
 	mcpErr       string
 	mcpAuto      string // the name filled in from the server row; follows it while unedited (mcpFollowName)
 	mcpToolsWant string // the server whose /mcp tools this TUI asked for (mcptools.go)
+	mcpxWant     int    // /mcpx answers this TUI asked for, still to come (mcpxpage.go)
 	switchesWant string // the kind whose switch list this TUI asked for (switchlist.go)
 	ragWant      bool   // this TUI asked for /rag projects (ragview.go)
 	// mcpServersWant: this TUI asked for the /mcp table (mcpview.go).
