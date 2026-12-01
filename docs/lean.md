@@ -887,9 +887,15 @@ Main's effort picks a tier and a thinking level, as a child's does:
 | value | `/effort` in this session > the saved `/effort` value > `facets.main.effort` > default |
 
 The model is chosen when the engine starts. When main's model came from a
-tier and `/effort` names another tier, the reply says the other tier's model
-is the next start's; this session keeps its model and takes only the
-decimal. A child with no effort of its own takes the saved value's decimal
+tier and `/effort` (or ACP Thinking) names another tier, the session
+switches to that tier's model at its next idle: the engine asks dund
+(`move_request`) to restart it on the same flags and conversation, so the
+model, its window, caps, URL and key are resolved as at any start, and a
+running turn, question, job or sub-agent ends first. The reply says
+`now on <tier>: <model>, effort <level>`; ACP's Model and Thinking options
+update from the new engine's settings. A tier with no model, or whose
+provider is off, keeps the current model and the reply says so. A main with
+a model of its own takes only the decimal. A child with no effort of its own takes the saved value's decimal
 on its own model.
 
 The `/effort` picker and the ACP thinking option list `default` and nine

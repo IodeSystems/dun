@@ -764,3 +764,29 @@ func TestUpgradeWaitsFollowTurnState(t *testing.T) {
 		t.Error("answered without turn_state closed the question")
 	}
 }
+
+// An engine's MoveRequest (/effort naming another tier, main on a tier's
+// model) restarts it on the same flags: at once when idle, at the turn's
+// end when one runs. The request is not an event clients see.
+func TestMoveRequestRestartsAtIdle(t *testing.T) {
+	svc, sp, _ := newSvc(t)
+	idle, err := svc.Create(alice, t.TempDir(), nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return len(sp.spawnArgs()) == 1 })
+	ses, _ := svc.Get(alice, idle)
+	ses.requestMove("effort names tier low")
+	waitFor(t, func() bool { return len(sp.spawnArgs()) == 2 })
+
+	busy := working(t, svc, false)
+	before := len(sp.spawnArgs())
+	bses, _ := svc.Get(alice, busy)
+	bses.requestMove("effort names tier low")
+	time.Sleep(100 * time.Millisecond)
+	if n := len(sp.spawnArgs()); n != before {
+		t.Fatalf("moved during a turn: %d spawns, was %d", n, before)
+	}
+	_ = svc.Send(alice, busy, proto.NewCommand("", &proto.User{Content: "finish"}))
+	waitFor(t, func() bool { return len(sp.spawnArgs()) == before+1 })
+}

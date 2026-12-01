@@ -99,6 +99,17 @@ func (s *session) checkStale() {
 	}
 }
 
+// requestMove is the engine's MoveRequest: it moves to a new engine at its
+// next idle, as a stale one does (checkStale).
+func (s *session) requestMove(why string) {
+	s.actMu.Lock()
+	if !s.moving {
+		s.stale, s.live = why, true
+	}
+	s.actMu.Unlock()
+	s.checkStale()
+}
+
 // moveEngine stops the engine and starts a new one on the conversation
 // (--resume), as an idle stop and the next command would.
 func (s *session) moveEngine(why string) {
