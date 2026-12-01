@@ -120,7 +120,7 @@ func TestUntilGoalFromPrompt(t *testing.T) {
 	pending(t, ch, "answered while the run goes on")
 	r.d.emit(&proto.Turn{Kind: "continue"}, run(2, true, ""), &proto.Done{})
 	pending(t, ch, "answered while the run goes on")
-	r.d.emit(run(2, false, "goal met: it passes (turn 2 of 20)"))
+	r.d.emit(run(2, false, "goal met: it passes (until step 2 of 20)"))
 	if res := waitPrompt(t, ch); res.stop != sdk.StopReasonEndTurn {
 		t.Fatalf("prompt: %+v", res)
 	}
@@ -130,7 +130,7 @@ func TestUntilGoalFromPrompt(t *testing.T) {
 			text.WriteString(u.AgentMessageChunk.Content.Text.Text)
 		}
 	}
-	if s := text.String(); !strings.Contains(s, "until: turn 2 of 20") || !strings.Contains(s, "until: stopped · goal met") || strings.Contains(s, "until: goal") {
+	if s := text.String(); !strings.Contains(s, "until: step 2 of 20") || !strings.Contains(s, "until: stopped · goal met") || strings.Contains(s, "until: goal") {
 		t.Errorf("text %q", s)
 	}
 }
@@ -155,10 +155,10 @@ func TestUntilIdlePlanStopQuiet(t *testing.T) {
 		stopped string
 		line    bool
 	}{
-		{"plan empty (turn 1 of 20)", false},
-		{"plan drained (turn 1 of 20)", false},
-		{"plan drained (turn 2 of 20)", true},
-		{"goal met: ok (turn 1 of 20)", true},
+		{"plan empty (until step 1 of 20)", false},
+		{"plan drained (until step 1 of 20)", false},
+		{"plan drained (until step 2 of 20)", true},
+		{"goal met: ok (until step 1 of 20)", true},
 	} {
 		r, res := configRig(t)
 		ch := r.prompt(res.SessionId, "work")

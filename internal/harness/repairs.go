@@ -134,6 +134,9 @@ func (h *Harness) noteTurnEnd(te agent.TurnEnd) {
 		h.noteRoundEvent(e)
 	}
 	if te.Reason == agent.TurnMaxTurns {
+		h.until.mu.Lock()
+		h.until.sawLimit = true
+		h.until.mu.Unlock()
 		h.noteRoundEvent(RoundEvent{Kind: "turn_cap", Cause: "max_turns", Attempt: te.Rounds, Max: h.turnLimit()})
 	}
 }

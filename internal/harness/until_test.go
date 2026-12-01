@@ -124,7 +124,7 @@ func TestUntil_TurnCap(t *testing.T) {
 	h := startUntil(t, r, t.TempDir(), nil)
 	defer h.Close()
 	untilSet(t, h, "turns 3")
-	if got := drive(t, h); got != "turn cap 3 reached (turn 3 of 3)" {
+	if got := drive(t, h); got != "turn cap 3 reached (until step 3 of 3)" {
 		t.Fatalf("stopped %q", got)
 	}
 	if r.turnCount() != 3 {
@@ -146,7 +146,7 @@ func TestUntil_NoProgress(t *testing.T) {
 	h := startUntil(t, r, t.TempDir(), nil)
 	defer h.Close()
 	untilSet(t, h, "turns 10")
-	if got := drive(t, h); got != "no progress in 2 turns (turn 2 of 10)" {
+	if got := drive(t, h); got != "no progress in 2 turns (until step 2 of 10)" {
 		t.Fatalf("stopped %q", got)
 	}
 }
@@ -173,7 +173,7 @@ func TestUntil_PlanDrained(t *testing.T) {
 		return untilExec(k, "true")
 	}
 	untilSet(t, h, "plan")
-	if got := drive(t, h); got != "plan drained (turn 2 of 20)" {
+	if got := drive(t, h); got != "plan drained (until step 2 of 20)" {
 		t.Fatalf("stopped %q", got)
 	}
 }
@@ -184,7 +184,7 @@ func TestUntil_PlanEmpty(t *testing.T) {
 	h := startUntil(t, &untilRunner{}, t.TempDir(), nil)
 	defer h.Close()
 	untilSet(t, h, "plan turns 5")
-	if got := drive(t, h); got != "plan empty (turn 1 of 5)" {
+	if got := drive(t, h); got != "plan empty (until step 1 of 5)" {
 		t.Fatalf("stopped %q", got)
 	}
 }
@@ -215,7 +215,7 @@ func TestUntil_GoalJudge(t *testing.T) {
 	h := startUntil(t, r, t.TempDir(), nil)
 	defer h.Close()
 	untilSet(t, h, `goal "the tests pass"`)
-	if got := drive(t, h); got != "goal met: the tests pass (turn 2 of 20)" {
+	if got := drive(t, h); got != "goal met: the tests pass (until step 2 of 20)" {
 		t.Fatalf("stopped %q", got)
 	}
 	if r.judged != 2 {
@@ -236,7 +236,7 @@ func TestUntil_GoalCheck(t *testing.T) {
 	h := startUntil(t, r, dir, nil)
 	defer h.Close()
 	untilSet(t, h, `goal "a done file" --check "test -f done.txt" turns 6`)
-	if got := drive(t, h); got != "goal met: the check passed (turn 2 of 6)" {
+	if got := drive(t, h); got != "goal met: the check passed (until step 2 of 6)" {
 		t.Fatalf("stopped %q", got)
 	}
 	if r.judged != 0 {
@@ -271,13 +271,13 @@ func TestUntil_AskPauses(t *testing.T) {
 	})
 	defer h.Close()
 	untilSet(t, h, "turns 4")
-	if got := drive(t, h); got != "turn cap 4 reached (turn 4 of 4)" {
+	if got := drive(t, h); got != "turn cap 4 reached (until step 4 of 4)" {
 		t.Fatalf("stopped %q", got)
 	}
 	if asked != 1 || r.turnCount() != 4 {
 		t.Errorf("asked %d, turns %d", asked, r.turnCount())
 	}
-	if !during.Paused || !during.Running || during.Turn != 2 || during.Line != "until: paused (question) · turn 2/4" {
+	if !during.Paused || !during.Running || during.Turn != 2 || during.Line != "until: paused (question) · step 2/4" {
 		t.Errorf("while asking: %+v", during)
 	}
 	if s := h.Until(); s.Paused {
@@ -298,7 +298,7 @@ func TestUntil_InterruptWhilePaused(t *testing.T) {
 	}
 	h.untilAsking(-1) // the ask's context was cancelled
 	h.untilTurnEnd(agent.TurnResult{}, ErrInterrupted)
-	if st := h.UntilNext(context.Background()); st.Stopped != "interrupted (turn 1 of 5)" {
+	if st := h.UntilNext(context.Background()); st.Stopped != "interrupted (until step 1 of 5)" {
 		t.Errorf("step %+v", st)
 	}
 	if s := h.Until(); s.Running || s.Paused {
@@ -335,7 +335,7 @@ func TestUntil_PausedPersists(t *testing.T) {
 	h2 := startUntil(t, r, dir, nil)
 	defer h2.Close()
 	s := h2.Until()
-	if !s.Running || !s.Paused || s.Turn != 2 || s.Line != "until: paused (question) · turn 2/5" {
+	if !s.Running || !s.Paused || s.Turn != 2 || s.Line != "until: paused (question) · step 2/5" {
 		t.Fatalf("resumed %+v", s)
 	}
 	if st := h2.UntilNext(context.Background()); st.Continue || st.Stopped != "" {
@@ -384,7 +384,7 @@ func TestUntil_TurnEnds(t *testing.T) {
 		h.untilTurnEnd(agent.TurnResult{}, err)
 		return h.UntilNext(ctx)
 	}
-	if st := end(ErrInterrupted, ""); st.Stopped != "interrupted (turn 1 of 5)" {
+	if st := end(ErrInterrupted, ""); st.Stopped != "interrupted (until step 1 of 5)" {
 		t.Errorf("person's interrupt: %+v", st)
 	}
 	if st := end(ErrInterrupted, "dund is restarting"); st.Continue || st.Stopped != "" || !h.Until().Running {
@@ -393,12 +393,12 @@ func TestUntil_TurnEnds(t *testing.T) {
 	if st := h.UntilNext(ctx); !st.Continue {
 		t.Errorf("owed after the cut: %+v", st)
 	}
-	if st := end(errors.New("provider down"), ""); st.Stopped != "the turn failed: provider down (turn 2 of 5)" {
+	if st := end(errors.New("provider down"), ""); st.Stopped != "the turn failed: provider down (until step 2 of 5)" {
 		t.Errorf("error: %+v", st)
 	}
 	h.untilTurnBegin()
 	h.untilTurnEnd(agent.TurnResult{}, nil)
-	if why := h.UntilInterrupt(); why != "interrupted (after turn 1 of 5)" || h.Until().Running {
+	if why := h.UntilInterrupt(); why != "interrupted (after until step 1 of 5)" || h.Until().Running {
 		t.Errorf("between turns: %q %+v", why, h.Until())
 	}
 	if st := h.UntilNext(ctx); st.Continue || st.Stopped != "" {
@@ -471,7 +471,7 @@ func TestUntil_Note(t *testing.T) {
 			t.Errorf("note lacks %q: %s", want, n)
 		}
 	}
-	if l := h.Until().Line; l != "until: turn 1/20 · plan 1 open, 1 ready · goal not met" {
+	if l := h.Until().Line; l != "until: step 1/20 · plan 1 open, 1 ready · goal not met" {
 		t.Errorf("line %q", l)
 	}
 }
@@ -531,5 +531,22 @@ func TestParseUntilVerdict(t *testing.T) {
 		if got, _ := parseUntilVerdict(s); got != want {
 			t.Errorf("%q: %v", s, got)
 		}
+	}
+}
+
+// A turn that hit the round limit stops the run with a line in round units,
+// not until-step units (detected from OnTurnEnd's TurnMaxTurns).
+func TestUntil_RoundLimitStop(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	t.Setenv("DUN_MAX_TURNS", "37")
+	h := startUntil(t, &untilRunner{}, t.TempDir(), nil)
+	defer h.Close()
+	untilSet(t, h, "turns 5")
+	h.untilTurnBegin()
+	h.noteTurnEnd(agent.TurnEnd{Reason: agent.TurnMaxTurns, Rounds: 37})
+	h.untilTurnEnd(agent.TurnResult{}, errors.New("agent: max turns (37) exceeded"))
+	want := "37 model rounds in one prompt (round limit). Send 'continue' to resume. (until step 1 of 5)"
+	if st := h.UntilNext(context.Background()); st.Stopped != want {
+		t.Errorf("round limit: %q want %q", st.Stopped, want)
 	}
 }

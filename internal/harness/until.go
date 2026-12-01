@@ -93,6 +93,8 @@ type untilState struct {
 	inTurn      bool
 	pendingEval bool // a turn of the run ended and was not looked at
 	endErr      string
+	endLimit    bool // the turn ended on the round limit (agent.TurnMaxTurns)
+	sawLimit    bool // noteTurnEnd saw TurnMaxTurns; untilTurnEnd takes it
 	endCut      bool // interrupted with a reason (a restart, a clear): not the person
 	endInt      bool // the person interrupted it
 	reply       string
@@ -278,17 +280,22 @@ func (h *Harness) untilTurnEnd(res agent.TurnResult, err error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.inTurn = false
+	hitLimit := u.sawLimit
+	u.sawLimit = false
 	if !u.running {
 		return
 	}
 	u.pendingEval = true
-	u.endErr, u.endCut, u.endInt = "", false, false
+	u.endErr, u.endCut, u.endInt, u.endLimit = "", false, false, false
 	switch {
 	case err == nil:
 	case errors.Is(err, ErrInterrupted) && reason != "":
 		u.endCut = true
 	case errors.Is(err, ErrInterrupted):
 		u.endInt = true
+	case hitLimit:
+		u.endLimit = true
+		u.endErr = textfmt.OneLine(err.Error())
 	default:
 		u.endErr = textfmt.OneLine(err.Error())
 	}
@@ -321,7 +328,7 @@ func (h *Harness) UntilInterrupt() string {
 		return ""
 	}
 	u.running, u.owed, u.pendingEval = false, false, false
-	u.stopped = fmt.Sprintf("interrupted (after turn %d of %d)", u.turn, untilCap(u.conds))
+	u.stopped = fmt.Sprintf("interrupted (after until step %d of %d)", u.turn, untilCap(u.conds))
 	stopped := u.stopped
 	h.untilSave(u)
 	u.mu.Unlock()
@@ -369,7 +376,7 @@ func (h *Harness) UntilNext(ctx context.Context) UntilStep {
 	u.pendingEval = false
 	conds := append([]UntilCond(nil), u.conds...)
 	turn, capN := u.turn, untilCap(u.conds)
-	endErr, endCut, endInt, reply := u.endErr, u.endCut, u.endInt, u.reply
+	endErr, endCut, endInt, endLimit, reply := u.endErr, u.endCut, u.endInt, u.endLimit, u.reply
 	calls0, plan0 := u.calls0, u.plan0
 	u.mu.Unlock()
 
@@ -384,6 +391,8 @@ func (h *Harness) UntilNext(ctx context.Context) UntilStep {
 	switch {
 	case endInt:
 		stop = "interrupted"
+	case endLimit:
+		stop = fmt.Sprintf("%d model rounds in one prompt (round limit). Send 'continue' to resume.", h.turnLimit())
 	case endErr != "":
 		stop = "the turn failed: " + endErr
 	}
@@ -442,7 +451,7 @@ func (h *Harness) UntilNext(ctx context.Context) UntilStep {
 	}
 	if stop != "" {
 		u.running, u.owed = false, false
-		u.stopped = fmt.Sprintf("%s (turn %d of %d)", stop, turn, capN)
+		u.stopped = fmt.Sprintf("%s (until step %d of %d)", stop, turn, capN)
 		return UntilStep{Stopped: u.stopped}
 	}
 	u.owed = true
@@ -667,7 +676,7 @@ func (h *Harness) Until() UntilSnapshot {
 		return s
 	}
 	s.Cap = untilCap(s.Conds)
-	parts := []string{fmt.Sprintf("turn %d/%d", s.Turn, s.Cap)}
+	parts := []string{fmt.Sprintf("step %d/%d", s.Turn, s.Cap)}
 	for _, c := range s.Conds {
 		p := ""
 		switch c.Kind {
@@ -693,7 +702,7 @@ func (h *Harness) Until() UntilSnapshot {
 	}
 	switch {
 	case s.Paused:
-		s.Line = fmt.Sprintf("until: paused (question) · turn %d/%d", s.Turn, s.Cap)
+		s.Line = fmt.Sprintf("until: paused (question) · step %d/%d", s.Turn, s.Cap)
 	case s.Running:
 		s.Line = "until: " + strings.Join(parts, " · ")
 	default:
@@ -809,9 +818,9 @@ func (h *Harness) untilStatus() string {
 	}
 	switch {
 	case s.Paused:
-		lines = append(lines, fmt.Sprintf("  run: paused at turn %d of at most %d · waiting for your answer", s.Turn, s.Cap))
+		lines = append(lines, fmt.Sprintf("  run: paused at step %d of at most %d · waiting for your answer", s.Turn, s.Cap))
 	case s.Running:
-		lines = append(lines, fmt.Sprintf("  run: turn %d of at most %d", s.Turn, s.Cap))
+		lines = append(lines, fmt.Sprintf("  run: step %d of at most %d", s.Turn, s.Cap))
 	case s.Stopped != "":
 		lines = append(lines, "  last run stopped: "+s.Stopped+" · the next message starts a new run")
 	default:
