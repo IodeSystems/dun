@@ -2,8 +2,10 @@ package harness
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/iodesystems/agentkit/agent"
@@ -72,8 +74,8 @@ func TestLeanMemory_AddSearchReadRm(t *testing.T) {
 	if out, msg = ctlCall(t, h, child, "memory.search", map[string]any{"query": "deploy"}); msg != "" || !strings.Contains(out, id) {
 		t.Errorf("child search: %q %q", out, msg)
 	}
-	if _, msg = ctlCall(t, h, child, "memory.add", map[string]any{"content": "x"}); !strings.Contains(msg, "sub-agent does not save") {
-		t.Errorf("child add: %q", msg)
+	if _, msg = ctlCall(t, h, child, "memory.rm", map[string]any{"id": id, "why": "x", "source": "code"}); !strings.Contains(msg, "sub-agent cannot remove") {
+		t.Errorf("child rm: %q", msg)
 	}
 
 	if _, msg = ctlCall(t, h, tok, "memory.rm", map[string]any{"id": id}); !strings.Contains(msg, "why is required") {
@@ -172,5 +174,102 @@ func TestLeanMemory_RememberForksOnBash(t *testing.T) {
 	}
 	if got := h.Memories(); len(got) != 1 || got[0].Question != "how terse should answers be?" {
 		t.Errorf("memories: %+v", got)
+	}
+}
+
+// A child adds notes (project and global), reads them, and its notes carry
+// who wrote them; rm is refused; its prompt has the add line and no
+// standing list.
+func TestLeanMemory_ChildAddsWithProvenance(t *testing.T) {
+	h, _, _ := leanMemHarness(t)
+	h.cfg.LeanStep = "3"
+	child := ctl.NewToken()
+	h.lean.srv.Allow(child, ctl.Caller{Session: "kid1", Role: ctl.RoleChild, Ref: h})
+	out, msg := ctlCall(t, h, child, "memory.add", map[string]any{"content": "The linter runs in make check.",
+		"question": "how do I lint?", "name": "lint-cmd"})
+	if msg != "" || !strings.Contains(out, "(memory:lint-cmd)") {
+		t.Fatalf("child add: %q %q", out, msg)
+	}
+	if out, msg = ctlCall(t, h, child, "memory.add", map[string]any{"content": "Always UTC.", "question": "which timezone?", "global": true}); msg != "" || !strings.Contains(out, "(global)") {
+		t.Errorf("child global add: %q %q", out, msg)
+	}
+	if out, _ = ctlCall(t, h, child, "memory.search", map[string]any{"query": "lint"}); !strings.Contains(out, "memory:lint-cmd") {
+		t.Errorf("child search: %q", out)
+	}
+	if got := callTool(t, h, "read", map[string]any{"path": "memory:lint-cmd"}); !strings.Contains(got, "by: child kid1 step 3") || !strings.Contains(got, "from-child") {
+		t.Errorf("provenance: %q", got)
+	}
+	// the root's note has none
+	if _, msg = ctlCall(t, h, h.lean.token, "memory.add", map[string]any{"content": "Root note.", "question": "root?", "name": "root-note"}); msg != "" {
+		t.Fatal(msg)
+	}
+	if got := callTool(t, h, "read", map[string]any{"path": "memory:root-note"}); strings.Contains(got, "by:") || strings.Contains(got, "from-child") {
+		t.Errorf("root note tagged: %q", got)
+	}
+	if _, msg = ctlCall(t, h, child, "memory.rm", map[string]any{"id": "memory:lint-cmd", "why": "x", "source": "code"}); !strings.Contains(msg, "cannot remove") {
+		t.Errorf("child rm: %q", msg)
+	}
+}
+
+// A child's prompt has a short add/search line and no standing list.
+func TestLeanMemory_ChildPrompt(t *testing.T) {
+	h, _, _ := leanMemHarness(t)
+	if _, err := h.MemoriesCommand("add constraint no-force-push Never force-push main."); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.MemoriesCommand("important constraint:no-force-push"); err != nil {
+		t.Fatal(err)
+	}
+	kid := &Harness{parent: h}
+	kid.memory.Store(h.memoryStore())
+	kid.strategies.Store(h.strategyStore())
+	if got := h.leanStanding(); !strings.Contains(got, "no-force-push") {
+		t.Fatalf("root standing list: %q", got)
+	}
+	if got := kid.leanMemoryLine(); got != leanSystemMemoryChild || strings.Contains(got, "memory rm") {
+		t.Errorf("child line: %q", got)
+	}
+	if got := kid.leanStanding(); got != "" {
+		t.Errorf("child standing list: %q", got)
+	}
+	if n := len(leanSystemMemoryChild) / 4; n > 90 {
+		t.Errorf("child memory line ~%d tokens", n)
+	}
+}
+
+// Two children adding the same name at once: both saved, the second under a
+// suffixed name; none overwritten.
+func TestLeanMemory_ConcurrentSameName(t *testing.T) {
+	h, _, _ := leanMemHarness(t)
+	var toks [2]string
+	for i := range toks {
+		toks[i] = ctl.NewToken()
+		h.lean.srv.Allow(toks[i], ctl.Caller{Session: fmt.Sprintf("k%d", i), Role: ctl.RoleChild, Ref: h})
+	}
+	var wg sync.WaitGroup
+	outs := make([]string, 2)
+	for i := range toks {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			outs[i], _ = ctlCall(t, h, toks[i], "memory.add", map[string]any{"name": "dup", "content": fmt.Sprintf("Fact number %d.", i), "question": fmt.Sprintf("q%d?", i)})
+		}()
+	}
+	wg.Wait()
+	files, _ := filepath.Glob(filepath.Join(h.memoryStore().Dir(), "*.md"))
+	if len(files) != 2 {
+		t.Fatalf("notes %v; outs %q", files, outs)
+	}
+	plain, suffixed := 0, 0
+	for _, o := range outs {
+		switch {
+		case strings.Contains(o, "(memory:dup)"):
+			plain++
+		case strings.Contains(o, "(memory:dup-"):
+			suffixed++
+		}
+	}
+	if plain != 1 || suffixed != 1 {
+		t.Errorf("one plain, one suffixed: %q", outs)
 	}
 }
