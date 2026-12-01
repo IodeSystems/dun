@@ -33,9 +33,16 @@ func (h *Harness) memStores() memory.Stores {
 // memoryCall parses and applies one memory call, rendering any error as the
 // result the model reads.
 func (h *Harness) memoryCall(m *memory.Store, rawArgs string) string {
+	return h.memoryCallBy(m, rawArgs, "")
+}
+
+// memoryCallBy is memoryCall with the note's provenance (NoteMeta.By).
+func (h *Harness) memoryCallBy(m *memory.Store, rawArgs, by string) string {
 	s := h.memStores()
 	before := s.ImportantKey()
-	out := s.Call(m, rawArgs, h.noteMeta())
+	meta := h.noteMeta()
+	meta.By = by
+	out := s.Call(m, rawArgs, meta)
 	// An important item changed or went: the standing list in the system
 	// prompt is rebuilt (after the turn, applyTools).
 	if s.ImportantKey() != before {

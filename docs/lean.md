@@ -335,16 +335,27 @@ or with dund down the notes on disk) lean opens the same stores as the
 default set (`leanmemory.go`), so `/memories` lists and `/remember` saves.
 What the model gets:
 
-- `dunctl memory add|search|rm` (root; a child may only search, as it had
-  no memory tool). add is the memory tool's add; rm is its void, with the
+- `dunctl memory add|search|rm` (a child may add and search, project or
+  `--global` as the root; rm is the parent's: a child's rm is refused, and
+  it tells its parent in its report). add is the memory tool's add; rm is its void, with the
   same required evidence (`--why`, `--source user|code`), and takes the id
   search prints (`memory:<name>`) or a note's file path (what recall shows).
   To correct a note: rm, then add.
 - `read memory:<name>` (and `strategy:`, `constraint:`) reads an item.
 - Recall: the default set's proactive search over the notes only (no docs
   server, no code index), its notices worded for read and dunctl.
-- The standing list of important items, at the prompt's end (root and
-  child), and one line on the root naming the commands.
+- The standing list of important items, at the root's prompt end, and one
+  line naming the commands (the root's; a child's is shorter: add and
+  search, "you cannot remove notes", ~75 tokens). A child gets no standing
+  list: it costs ~64 tokens plus ~10 per item (up to 12) on every child,
+  children are short and scoped, and with nothing listed recall surfaces
+  the important items by relevance (it skips only the ones a list shows).
+- A note a child adds carries `by: child <session> step <N>` in its
+  frontmatter and the tag `from-child`, so the parent reviews them
+  (`dunctl memory search from-child`) and rm's the wrong ones. Notes are
+  added one at a time per process: two children adding the same `--name`
+  at once both save, the second under `<name>-<hash of its text>` (a
+  strategy or constraint name taken is refused, as for the root).
 - `/remember` forks forced to bash (the turn's own tool set, so the prefix
   stays cached) and runs only a plain `dunctl memory add` from it. A
   `dunctl memory add` through bash counts as a memory call for the memory

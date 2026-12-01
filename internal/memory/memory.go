@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -151,6 +152,9 @@ type toolArgs struct {
 type NoteMeta struct {
 	Session string
 	Commit  string
+	// By says a sub-agent wrote the note ("child <session> step <N>"); ""
+	// for the root. Kept over a rewrite, as session and commit are.
+	By string
 	// extra is a rewritten note's existing frontmatter, kept over the above.
 	extra map[string]string
 	// tagOnly: the rewrite leaves the note's text as it was (important,
@@ -158,6 +162,9 @@ type NoteMeta struct {
 	// (retag) and no ingest.
 	tagOnly bool
 }
+
+// addMu serializes note adds (apply, "add").
+var addMu sync.Mutex
 
 // Store writes, replaces and removes notes in two directories (the
 // project's and the global one), and keeps the index in step. ingest and
@@ -254,11 +261,19 @@ func (m *Store) apply(a toolArgs, meta NoteMeta) (string, error) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return "", err
 		}
+		// One add at a time in the process: two children adding the same
+		// name would both see it free (newPath), and the second would
+		// overwrite the first. Serialized, the second sees the first's note
+		// and takes the suffixed name (memory) or is refused (strategy,
+		// constraint).
+		addMu.Lock()
 		path, err := m.newPath(dir, &a)
 		if err != nil {
+			addMu.Unlock()
 			return "", err
 		}
 		down, err := m.write(path, a, meta)
+		addMu.Unlock()
 		if err != nil {
 			return "", err
 		}
@@ -410,6 +425,9 @@ func (m *Store) write(path string, a toolArgs, meta NoteMeta) (down string, err 
 	}
 	if v := field("commit", meta.Commit); v != "" {
 		b.WriteString("commit: " + v + "\n")
+	}
+	if v := field("by", meta.By); v != "" {
+		b.WriteString("by: " + v + "\n")
 	}
 	for _, k := range []string{"refined", "confirmed"} {
 		if v := meta.extra[k]; v != "" {

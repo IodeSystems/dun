@@ -81,20 +81,32 @@ func (h *Harness) leanRecall(memF, stratF *memory.Finder) agent.NotificationPrep
 // leanMemoryLine is the root's prompt line naming the memory commands, ""
 // for a child or a session that keeps no notes.
 func (h *Harness) leanMemoryLine() string {
-	if h.memoryStore() == nil || h.isChild() {
+	if h.memoryStore() == nil {
 		return ""
+	}
+	if h.isChild() {
+		return leanSystemMemoryChild
 	}
 	return leanSystemMemory
 }
+
+// leanSystemMemoryChild is a sub-agent's line: add and search, no rm. The
+// notes it adds are tagged for its parent's review.
+const leanSystemMemoryChild = "\nMemory: notes saved for this project come back when relevant. " +
+	"`dunctl memory add \"<fact>\" --question \"<question it answers>\"` saves one (only what the code and docs cannot tell; --global for all projects); " +
+	"`dunctl memory search \"<words>\"`. You cannot remove notes."
 
 const leanSystemMemory = "\nMemory: notes saved for this project come back to you when relevant. " +
 	"`dunctl memory add \"<fact>\" --question \"<question it answers>\"` saves one (only what the code and docs cannot tell; see --help); " +
 	"`dunctl memory search \"<words>\"`; `dunctl memory rm <id> --why \"…\" --source user|code`."
 
-// leanStanding is the standing list (memories.go) on root and child alike,
-// worded for read; "" when there is none.
+// leanStanding is the standing list (memories.go) on the root, worded for
+// read; "" when there is none, and for a child: the list costs ~64 tokens
+// plus ~10 per item (up to 12) on every child, and a child is short and
+// scoped, so it gets recall (which then also surfaces the important items,
+// as none is listed) and search, not the list.
 func (h *Harness) leanStanding() string {
-	if h.memoryStore() == nil {
+	if h.memoryStore() == nil || h.isChild() {
 		return ""
 	}
 	return strings.Replace(h.standingBlock(), "with file_read on its path", "with read on its path", 1)
@@ -102,16 +114,16 @@ func (h *Harness) leanStanding() string {
 
 // leanMemoryHandlers registers memory.search, memory.add and memory.rm.
 func (h *Harness) leanMemoryHandlers(srv *ctl.Server) {
-	handler := func(curate bool, f func(ctx context.Context, h *Harness, p leanMemoryParams) (string, error)) ctl.Handler {
+	handler := func(curate bool, f func(ctx context.Context, h *Harness, c ctl.Caller, p leanMemoryParams) (string, error)) ctl.Handler {
 		return func(ctx context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
 			ch, _ := c.Ref.(*Harness)
 			if ch == nil {
 				return nil, errors.New("no session for this token")
 			}
-			// A child reads and searches notes; it does not curate them (as
-			// the default set: no memory tool for a child).
+			// A child reads, searches and adds notes; voiding stays with
+			// the parent.
 			if curate && c.Role != ctl.RoleParent {
-				return nil, errors.New("not allowed: a sub-agent does not save or void notes; put what should be kept in your report")
+				return nil, errors.New("not allowed: a sub-agent cannot remove notes; tell your parent in your report which note is wrong and why")
 			}
 			if ch.memoryStore() == nil {
 				return nil, errMemoryOff
@@ -122,20 +134,28 @@ func (h *Harness) leanMemoryHandlers(srv *ctl.Server) {
 					return nil, err
 				}
 			}
-			out, err := f(ctx, ch, p)
+			out, err := f(ctx, ch, c, p)
 			if err != nil {
 				return nil, err
 			}
 			return text(out), nil
 		}
 	}
-	srv.Handle("memory.search", handler(false, func(ctx context.Context, h *Harness, p leanMemoryParams) (string, error) {
+	srv.Handle("memory.search", handler(false, func(ctx context.Context, h *Harness, _ ctl.Caller, p leanMemoryParams) (string, error) {
 		return h.leanMemorySearch(ctx, p.Query)
 	}))
-	srv.Handle("memory.add", handler(true, func(_ context.Context, h *Harness, p leanMemoryParams) (string, error) {
-		return h.leanMemoryAdd(p)
+	srv.Handle("memory.add", handler(false, func(_ context.Context, h *Harness, c ctl.Caller, p leanMemoryParams) (string, error) {
+		by := ""
+		if c.Role == ctl.RoleChild {
+			by = "child " + c.Session
+			if h.cfg.LeanStep != "" {
+				by += " step " + h.cfg.LeanStep
+			}
+			p.Tags = append(p.Tags, childNoteTag)
+		}
+		return h.leanMemoryAdd(p, by)
 	}))
-	srv.Handle("memory.rm", handler(true, func(_ context.Context, h *Harness, p leanMemoryParams) (string, error) {
+	srv.Handle("memory.rm", handler(true, func(_ context.Context, h *Harness, _ ctl.Caller, p leanMemoryParams) (string, error) {
 		return h.leanMemoryRm(p)
 	}))
 }
@@ -185,14 +205,19 @@ func (h *Harness) leanFinders() []*memory.Finder {
 	return out
 }
 
-// leanMemoryAdd is the memory tool's add (memory.Stores.Call).
-func (h *Harness) leanMemoryAdd(p leanMemoryParams) (string, error) {
+// childNoteTag marks a note a sub-agent wrote (its frontmatter `by:` says
+// which); the parent finds them with `dunctl memory search from-child`.
+const childNoteTag = "from-child"
+
+// leanMemoryAdd is the memory tool's add (memory.Stores.Call). by is the
+// note's provenance for a sub-agent's note, "" for the root's.
+func (h *Harness) leanMemoryAdd(p leanMemoryParams, by string) (string, error) {
 	a := map[string]any{"action": "add", "content": p.Content, "question": p.Question, "kind": p.Kind,
 		"name": p.Name, "tags": p.Tags, "public": p.Public}
 	if p.Global {
 		a["scope"] = "global"
 	}
-	return h.leanMemoryCall(a)
+	return h.leanMemoryCallBy(a, by)
 }
 
 // leanMemoryRm is the memory tool's void. The id is kind:name, or a note's
@@ -214,12 +239,17 @@ func (h *Harness) leanMemoryRm(p leanMemoryParams) (string, error) {
 
 // leanMemoryCall applies one memory call; a refusal is an error.
 func (h *Harness) leanMemoryCall(a map[string]any) (string, error) {
+	return h.leanMemoryCallBy(a, "")
+}
+
+// leanMemoryCallBy is leanMemoryCall with the note's provenance.
+func (h *Harness) leanMemoryCallBy(a map[string]any, by string) (string, error) {
 	m := h.memoryStore()
 	if m == nil {
 		return "", errMemoryOff
 	}
 	raw, _ := json.Marshal(a)
-	out := h.memoryCall(m, string(raw))
+	out := h.memoryCallBy(m, string(raw), by)
 	if msg, bad := strings.CutPrefix(out, "memory: "); bad {
 		return "", errors.New(msg)
 	}
@@ -274,7 +304,7 @@ func (h *Harness) leanRememberRun(args string) string {
 	raw, _ := json.Marshal(params)
 	var p leanMemoryParams
 	_ = json.Unmarshal(raw, &p)
-	out, err := h.leanMemoryAdd(p)
+	out, err := h.leanMemoryAdd(p, "")
 	if err != nil {
 		return "not saved: " + err.Error()
 	}

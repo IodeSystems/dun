@@ -88,6 +88,13 @@ dun's decisions:
   session, commit, tags, important, public), indexed in dund's `memories` index of the
   project or of the global set. Local first (USER 2026-10-21); `public` is
   recorded and changes nothing yet.
+- **Sub-agents (lean; Carl 2026-11-30)** add and search notes, project or
+  global as the root does; only the parent removes (a child's rm is
+  refused). A child's note has `by: child <session> step <N>` and the tag
+  `from-child` for the parent's review. Adds are serialized per process:
+  the same name from two children saves both, the second suffixed with a
+  hash of its text (a strategy/constraint name taken is refused). A child
+  gets no standing list (cost ~64 + ~10/item tokens each), only recall.
 - **The fork shares the turn's prefix.** Measured by replaying a captured
   6 592-token turn (M1, 2026-10-21): no tools, 0 cached of 3 878; the turn's
   tools, 6 426 cached and 166 processed. `tool_choice` `none`, `required` and a
