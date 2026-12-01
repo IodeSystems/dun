@@ -29,6 +29,7 @@ type fakeRag struct {
 	code     map[string][]proto.RagHit
 	indexes  []proto.RagIndex
 	searches []proto.RagSearch
+	queued   int // Queued of each rag_index answer: files dund did not hold yet
 }
 
 func (f *fakeRag) isDown() bool {
@@ -102,7 +103,7 @@ func (f *fakeRag) Index(_ context.Context, q proto.RagIndex) (*proto.RagIndexed,
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.indexes = append(f.indexes, q)
-	return &proto.RagIndexed{Project: q.Project}, nil
+	return &proto.RagIndexed{Project: q.Project, RagIndexCounts: proto.RagIndexCounts{Queued: f.queued}}, nil
 }
 
 func (f *fakeRag) indexCalls() []proto.RagIndex {

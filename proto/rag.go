@@ -230,9 +230,15 @@ type RagTagged struct {
 // branch of each index, over the main checkout's (which is indexed first
 // when it is not yet): the branch holds only the files that differ.
 // Answered with RagIndexed.
+//
+// Paths, when set, makes the call a small job: only those files (absolute,
+// under Root; those the workspace ingest rules would index) are checked and
+// queued, ahead of whatever a later full call queues. Nothing is removed:
+// a document not in Paths is left alone.
 type RagIndex struct {
-	Project string `json:"project,omitempty"`
-	Root    string `json:"root"`
+	Project string   `json:"project,omitempty"`
+	Root    string   `json:"root"`
+	Paths   []string `json:"paths,omitempty"`
 }
 
 // RagGC removes the index branches of worktrees that no longer exist.

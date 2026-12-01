@@ -198,3 +198,36 @@ func TestIndexFailedFileWaitsForAChange(t *testing.T) {
 		t.Fatalf("after bundle.js changed: %+v, want it queued again", r)
 	}
 }
+
+// A paths job (RagIndex.Paths) queues only those files and removes nothing,
+// though other documents are gone from the walk.
+func TestIndexPathsJobAddsAndNeverRemoves(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	h := open(t, t.TempDir())
+	root := indexRepo(t)
+	runIndex(t, h, root)
+	if err := os.Remove(filepath.Join(root, "guide.md")); err != nil {
+		t.Fatal(err)
+	}
+	fresh := filepath.Join(root, "fresh.go")
+	if err := os.WriteFile(fresh, []byte("package demo\n\n// Quokka is new.\nfunc Quokka() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	demo := filepath.Join(root, "demo.go")
+	paths := []string{fresh, demo}
+	r, err := h.Index(proto.RagIndex{Project: "dun", Root: root, Paths: paths}, paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Queued != 1 || r.Current != 1 || r.Removed != 0 {
+		t.Fatalf("paths job: %+v, want fresh.go queued, demo.go current, nothing removed", r)
+	}
+	waitIdle(t, h, "dun", "code")
+	if oneHit(t, h, "code", "quokka").Path != "file://"+fresh {
+		t.Error("fresh.go not found after its paths job")
+	}
+	// guide.md is still in the index: the next full walk is the one to remove it.
+	if r := runIndex(t, h, root); r.Docs.Removed != 1 {
+		t.Errorf("full walk after the paths job: %+v, want guide.md removed now", r)
+	}
+}

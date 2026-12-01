@@ -247,10 +247,18 @@ func (h *Harness) leanSearchIndex(ctx context.Context, index, q string, limit in
 	if err != nil {
 		return nil, err
 	}
+	// Touched files dund may not hold yet: read from disk, ahead of the rest;
+	// the index's older hits of those files are dropped.
 	var out []string
+	skip := map[string]bool{}
+	for _, hit := range h.scanFresh(index, q, limit, pm) {
+		path := strings.TrimPrefix(hit.Path, "file://")
+		skip[path] = true
+		out = append(out, searchHitNote(h.displayWS(path), hit, " (not yet indexed)"))
+	}
 	for _, hit := range hits {
 		path := strings.TrimPrefix(hit.Path, "file://")
-		if !pm.ok(path) {
+		if !pm.ok(path) || skip[path] {
 			continue
 		}
 		out = append(out, searchHit(h.displayWS(path), hit))
@@ -270,7 +278,10 @@ func (h *Harness) displayWS(path string) string {
 }
 
 // searchHit is "path:12-30 Symbol [0.83]" and up to 3 indented snippet lines.
-func searchHit(path string, hit proto.RagHit) string {
+func searchHit(path string, hit proto.RagHit) string { return searchHitNote(path, hit, "") }
+
+// searchHitNote is searchHit with note after the score.
+func searchHitNote(path string, hit proto.RagHit, note string) string {
 	where := path
 	switch {
 	case hit.StartLine > 0 && hit.EndLine > hit.StartLine+1: // end is half-open
@@ -283,7 +294,7 @@ func searchHit(path string, hit proto.RagHit) string {
 	if hit.Symbol != "" {
 		where += " " + oneLine(hit.Symbol, 80)
 	}
-	return where + fmt.Sprintf(" [%.2f]", hit.Score) + snippet(hit.Text)
+	return where + fmt.Sprintf(" [%.2f]", hit.Score) + note + snippet(hit.Text)
 }
 
 // snippet is the first leanSearchLines non-blank lines of s, clipped, each

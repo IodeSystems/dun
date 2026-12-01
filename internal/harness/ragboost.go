@@ -33,6 +33,9 @@ type touchSet struct {
 	mu    sync.Mutex
 	files map[string]touch
 	stats BoostStats
+	// indexed is, by file, the mtime (ns) of the bytes dund last said it
+	// holds (settle).
+	indexed map[string]int64
 }
 
 type touch struct{ read, written int }
@@ -220,4 +223,46 @@ func isUnder(ws, p string) bool {
 // config keys.
 func BoostSummary() string {
 	return fmt.Sprintf("file read ×%.1f · file written ×%.1f · the excess halves every %.0f turns", ragBoostRead, ragBoostWritten, ragBoostHalfLife)
+}
+
+// touchedFirstMax bounds the files sent ahead of a walk.
+const touchedFirstMax = 64
+
+// touchedFirst is the session's touched files under root in the order they
+// should be indexed: written before read, the latest turn first, at most
+// touchedFirstMax. Only files that exist.
+func (h *Harness) touchedFirst(root string) []string {
+	t := &h.ragRoot().touched
+	t.mu.Lock()
+	type ent struct {
+		path string
+		e    touch
+	}
+	var es []ent
+	for f, e := range t.files {
+		if isUnder(root, f) {
+			es = append(es, ent{f, e})
+		}
+	}
+	t.mu.Unlock()
+	sort.Slice(es, func(i, j int) bool {
+		a, b := es[i], es[j]
+		if (a.e.written > 0) != (b.e.written > 0) {
+			return a.e.written > 0
+		}
+		if ta, tb := max(a.e.written, a.e.read), max(b.e.written, b.e.read); ta != tb {
+			return ta > tb
+		}
+		return a.path < b.path
+	})
+	var out []string
+	for _, x := range es {
+		if fi, err := os.Stat(x.path); err == nil && fi.Mode().IsRegular() {
+			out = append(out, x.path)
+			if len(out) == touchedFirstMax {
+				break
+			}
+		}
+	}
+	return out
 }
