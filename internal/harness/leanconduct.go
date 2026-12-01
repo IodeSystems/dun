@@ -1124,19 +1124,22 @@ func (h *Harness) runDoneCheck(ctx context.Context, n *taskgraph.Node, timeout t
 // reopen's refusals it names why and the next move. A step with no command,
 // a child's, or one already done is let through; with conduct on the join
 // has run already.
-func (h *Harness) leanCloseCheck(ctx context.Context, id string, timeout time.Duration) error {
+func (h *Harness) leanCloseCheck(ctx context.Context, id string, timeout time.Duration) (ran bool, err error) {
 	n := h.leanPlanNow().Get(id)
 	if n == nil || n.Status == taskgraph.Done || childOwned(n) || h.leanStepHasChild(id) || h.leanConductOn() {
-		return nil
+		return false, nil
 	}
-	c := h.leanFlightCheck(ctx, n, timeout)
+	c, attached := h.leanFlightCheck(ctx, n, timeout)
 	if c.Command == "" {
-		return nil
+		return false, nil
 	}
 	if c.Problem != "" && ctx.Err() != nil {
-		return errors.New(c.Problem) // the client left: nobody reads it, nothing recorded
+		return true, errors.New(c.Problem) // the client left: nobody reads it, nothing recorded
 	}
 	ok := c.Problem == ""
+	if attached && ok {
+		return true, nil // the check's starter records it
+	}
 	var problems []string
 	if !ok {
 		problems = []string{c.Problem}
@@ -1146,16 +1149,16 @@ func (h *Harness) leanCloseCheck(ctx context.Context, id string, timeout time.Du
 	h.lean.mu.Unlock()
 	h.leanStepNote(PlanStepNote{Kind: stepJoined, Step: id, Command: c.Command, Exit: c.Exit, Output: c.Output, OK: &ok, Problems: problems})
 	if ok {
-		return nil
+		return true, nil
 	}
 	msg := fmt.Sprintf("step %s stays open: %s", id, c.Problem)
 	if c.Output != "" {
 		msg += "\n" + oneLineTail(c.Output, 400)
 	}
 	if c.TimedOut {
-		return errors.New(msg + fmt.Sprintf("\nThe step stays open. Close again with `dunctl plan close %s --check-timeout 10m --account \"…\"`, or make done when's command faster or narrower (a single package, -run). Do not wrap close in `timeout`: dun bounds it.", id))
+		return true, errors.New(msg + fmt.Sprintf("\nThe step stays open. Close again with `dunctl plan close %s --check-timeout 10m --account \"…\"`, or make done when's command faster or narrower (a single package, -run). Do not wrap close in `timeout`: dun bounds it.", id))
 	}
-	return errors.New(msg + fmt.Sprintf("\nFix it and close again, or dunctl plan block %s --reason \"…\" if the check cannot pass.", id))
+	return true, errors.New(msg + fmt.Sprintf("\nFix it and close again, or dunctl plan block %s --reason \"…\" if the check cannot pass.", id))
 }
 
 // checkBackend runs a join's check: the session's backend, but never its

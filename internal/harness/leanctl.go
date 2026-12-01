@@ -349,6 +349,7 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 				h.leanStartByModel(p.ID)
 				return fmt.Sprintf("Step %s is %s.", p.ID, done), nil
 			}
+			ran := false
 			if to == taskgraph.Done {
 				timeout, err := checkTimeoutFor(p.CheckTimeout)
 				if err != nil {
@@ -357,11 +358,19 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 				if p.ctx == nil {
 					p.ctx = context.Background()
 				}
-				if err := h.leanCloseCheck(p.ctx, p.ID, timeout); err != nil {
+				ran, err = h.leanCloseCheck(p.ctx, p.ID, timeout)
+				if err != nil {
 					return "", err
 				}
 			}
+			// Another close that waited on the same check may apply it first:
+			// the step is closed by that check, and this close succeeded too.
+			already := false
 			err := h.leanPlanEdit(func(pl *taskgraph.Graph) error {
+				if n := pl.Get(p.ID); ran && n != nil && n.Status == taskgraph.Done {
+					already = true
+					return nil
+				}
 				// Closing a todo step starts it first (the pilot's model closed
 				// todo steps 5 times in 3 of 5 trials); a child's is refused.
 				if n := pl.Get(p.ID); n != nil && to == taskgraph.Done && n.Status == taskgraph.Todo {
@@ -376,6 +385,9 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 			})
 			if err != nil {
 				return "", err
+			}
+			if already {
+				return fmt.Sprintf("Step %s is %s.", p.ID, done) + h.leanReadyLine(), nil
 			}
 			if to == taskgraph.Done || to == taskgraph.Dropped {
 				h.leanStepEnded(p.ID)

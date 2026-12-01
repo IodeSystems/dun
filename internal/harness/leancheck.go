@@ -51,17 +51,19 @@ type checkFlight struct {
 // leanFlightCheck runs n's check for a close under ctx (the request's: its
 // end kills the check's process group), single-flight per step: a second
 // close while the check runs waits on it and gets its result. The check
-// stops when every waiter has gone.
-func (h *Harness) leanFlightCheck(ctx context.Context, n *taskgraph.Node, timeout time.Duration) doneCheck {
+// stops when every waiter has gone. attached: the check was another close's.
+func (h *Harness) leanFlightCheck(ctx context.Context, n *taskgraph.Node, timeout time.Duration) (doneCheck, bool) {
 	id := n.ID
+	attached := true
 	h.lean.mu.Lock()
 	f := h.lean.checks[id]
 	if f == nil {
 		cmd := leanplan.CheckCommand(n.DoneWhen)
 		if cmd == "" {
 			h.lean.mu.Unlock()
-			return doneCheck{}
+			return doneCheck{}, false
 		}
+		attached = false
 		fctx, cancel := context.WithCancel(context.Background())
 		f = &checkFlight{cmd: cmd, start: time.Now(), cancel: cancel, done: make(chan struct{})}
 		if h.lean.checks == nil {
@@ -82,7 +84,7 @@ func (h *Harness) leanFlightCheck(ctx context.Context, n *taskgraph.Node, timeou
 	h.lean.mu.Unlock()
 	select {
 	case <-f.done:
-		return f.res
+		return f.res, attached
 	case <-ctx.Done():
 		h.lean.mu.Lock()
 		f.refs--
@@ -92,6 +94,6 @@ func (h *Harness) leanFlightCheck(ctx context.Context, n *taskgraph.Node, timeou
 			f.cancel()
 			<-f.done // the process group is gone before the handler returns
 		}
-		return doneCheck{Command: f.cmd, Problem: "the client went away: check cancelled"}
+		return doneCheck{Command: f.cmd, Problem: "the client went away: check cancelled"}, attached
 	}
 }

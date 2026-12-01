@@ -99,8 +99,10 @@ func TestLean_CloseCheckSingleFlight(t *testing.T) {
 	if n := strings.Count(string(b), "x"); n != 1 {
 		t.Errorf("check ran %d times", n)
 	}
-	if msgs[0] != "" {
-		t.Errorf("first close: %q", msgs[0])
+	for i, m := range msgs {
+		if m != "" {
+			t.Errorf("close %d: %q", i, m)
+		}
 	}
 	if s := h.leanPlanNow().Get("1"); s.Status != taskgraph.Done {
 		t.Errorf("status %v", s.Status)
