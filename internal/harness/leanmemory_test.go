@@ -211,6 +211,29 @@ func TestLeanMemory_ChildAddsWithProvenance(t *testing.T) {
 	}
 }
 
+// A child may add memory notes and strategies, not constraints: the user
+// sets constraints, and a child never hears the user.
+func TestLeanMemory_ChildNoConstraint(t *testing.T) {
+	h, _, _ := leanMemHarness(t)
+	child := ctl.NewToken()
+	h.lean.srv.Allow(child, ctl.Caller{Session: "kid2", Role: ctl.RoleChild, Ref: h})
+	if _, msg := ctlCall(t, h, child, "memory.add", map[string]any{"kind": "constraint", "name": "no-force", "content": "Never force-push.", "question": "may I force-push?"}); !strings.Contains(msg, "cannot add constraints") || !strings.Contains(msg, "tell your parent") {
+		t.Errorf("child constraint: %q", msg)
+	}
+	if got := callTool(t, h, "read", map[string]any{"path": "constraint:no-force"}); strings.Contains(got, "Never force-push") {
+		t.Errorf("refused constraint was saved: %q", got)
+	}
+	if out, msg := ctlCall(t, h, child, "memory.add", map[string]any{"content": "Child note.", "question": "child?", "name": "kid-note"}); msg != "" || !strings.Contains(out, "memory:kid-note") {
+		t.Errorf("child note: %q %q", out, msg)
+	}
+	if out, msg := ctlCall(t, h, child, "memory.add", map[string]any{"kind": "strategy", "content": "Run the targeted tests first.", "question": "how to test?", "name": "kid-strategy"}); msg != "" || !strings.Contains(out, "strategy:kid-strategy") {
+		t.Errorf("child strategy: %q %q", out, msg)
+	}
+	if out, msg := ctlCall(t, h, h.lean.token, "memory.add", map[string]any{"kind": "constraint", "name": "root-rule", "content": "Ask before pushing.", "question": "push?"}); msg != "" || !strings.Contains(out, "constraint:root-rule") {
+		t.Errorf("root constraint: %q %q", out, msg)
+	}
+}
+
 // A child's prompt has a short add/search line and no standing list.
 func TestLeanMemory_ChildPrompt(t *testing.T) {
 	h, _, _ := leanMemHarness(t)

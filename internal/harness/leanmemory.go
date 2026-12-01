@@ -147,6 +147,10 @@ func (h *Harness) leanMemoryHandlers(srv *ctl.Server) {
 	srv.Handle("memory.add", handler(false, func(_ context.Context, h *Harness, c ctl.Caller, p leanMemoryParams) (string, error) {
 		by := ""
 		if c.Role == ctl.RoleChild {
+			// Constraints are the user's rules: a child never hears the user.
+			if strings.EqualFold(strings.TrimSpace(p.Kind), memory.KindConstraint) {
+				return "", errors.New("not allowed: a sub-agent cannot add constraints; constraints come from the user — tell your parent in your report")
+			}
 			by = "child " + c.Session
 			if h.cfg.LeanStep != "" {
 				by += " step " + h.cfg.LeanStep
