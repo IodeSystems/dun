@@ -21,7 +21,7 @@ import (
 	"github.com/iodesystems/dun/internal/project"
 )
 
-// skillextract.go — skill extraction (docs/skills.md "Skill extraction";
+// skillextract.go — skill extraction (docs/lean.md "Skill extraction";
 // Carl 2026-11-30: "configurable - either it's post churn, or post task - we
 // need stats on how much tokens/spend is on skill extraction, and how often
 // it happens"). Off by default; skills.extract in dun.json (or

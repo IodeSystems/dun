@@ -128,7 +128,14 @@ is not indexed yet; recall is a word search of the files; the next
 contact syncs the set. The standing list reads the files, so it does not
 depend on dund.
 
-## Learning phase (first slice, built)
+## Learning phase (removed; succeeded by skill extraction)
+
+The learning phase went with the legacy profile (`dce0ae23`). Its episode,
+gate, cap and genericity filter were taken up by skill extraction
+(`docs/lean.md` "Skill extraction", 2026-11-30): the result is a SKILL.md
+draft the user approves, not a candidate strategy. `lesson.go`'s checks
+are shared (`SkillSpecific`). The text below is the learning phase as it
+was built.
 
 Code: `internal/harness/learn.go` (episodes, gate, the lesson call), `internal/memory/lesson.go`
 (the genericity check, duplicates, the candidate and its review); the streak is

@@ -2797,3 +2797,27 @@ history.
 - **Harbor**: a baseline arm with an older dun needs mcpshell in the bin dir
   (`make -C examples/harbor bin MCPSHELL_VERSION=v0.17.0`); the adapter
   uploads and points at it only when it is there.
+
+## Skill extraction (Carl 2026-11-30)
+
+- **What**: dun drafts a skill (SKILL.md: name, description, when to use,
+  steps) from a resolved fail streak (`skills.extract: churn`) or a plan
+  step closed done (`task`), once the plan verifies; the user approves or
+  rejects each draft (`/skill drafts|approve|reject`). Design:
+  `docs/lean.md` "Skill extraction".
+- **Why**: Carl: "configurable - either it's post churn, or post task - we
+  need stats on how much tokens/spend is on skill extraction, and how often
+  it happens." Decisions (2026-12-01): default off; when on, post-churn is
+  the recommended setting.
+- **Stats are first-class**: every extraction is counted by outcome with
+  its tokens and reported cost (the usage event's `skills`, `/usage`) and
+  is a `skill_extract` line in the stats ledger, so the month's rate and
+  spend are read back without a model call (`dun usage --repairs`).
+- **Drafts, not skills**: a draft is outside every skill root until the
+  user approves it, so a task-specific draft that slips past the checks
+  costs nothing until a person reads it. Drafts sit in the project's state
+  dir, not the repo (dun never creates `.dun`; an approve, the person's
+  command, does).
+- **Cheap**: the `learn` side call defaults to the fast tier (was work,
+  for the removed learning phase); at most 3 calls a session.
+

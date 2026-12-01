@@ -151,7 +151,10 @@ Code: `internal/dunconfig/tiers.go`; the decision is "Model tiers" in
   (its capability record, else its model list) holds the input; otherwise
   on the session's model, logged. A tier call refused before it replies is
   asked once more on the session's model. Spend from a side call on a tier
-  is filed under the role `model`, as a child's is.
+  is filed under the role `model`, as a child's is. `learn` (skill
+  extraction, `lean.md` "Skill extraction") defaults to fast. Each side
+  call's row in the usage event carries the cost the endpoint reported
+  (`cost`, `cur`, `cost_calls`).
 - `/model` lists the tiers the engine runs (its settings event); `dun doctor` the tiers, the side calls and the
   warnings.
 
@@ -309,6 +312,8 @@ ledger under the sub-agent's own model). The kinds:
 | `cancel` | a turn was stopped before it finished | `cause` `user` (TUI, web and ACP session/cancel all reach `Interrupt("")`), `budget`, `restart`, `other`; `reason` |
 | `turn_cap` | the Turn hit MaxTurns | `attempt` rounds, `max` |
 | `tool_error` | a tool result was an error | `tool`, `cause` `error`, `malformed_json`, `truncated`, `unknown_tool`, `warned` (node_edit landed incomplete or unvalidated). A call an interrupt cut or skipped is not one |
+| `skill_extract` | a skill extraction call ended (`lean.md` "Skill extraction") | `cause` the trigger (`churn`, `task`), `outcome` (`drafted`, `rejected`, `duplicate`, `skipped`, `failed`), `key` the draft's name, `reason`, `prompt`, `completion`, `cost`, `cur` |
+| `skill_review` | a draft was approved or rejected | `outcome` (`approved`, `rejected`), `key`, `cause` who: `user` (`/skill`) or `agent` (`dunctl`) |
 | `cmd_time` | a command finished | `cmd`, `ms`, `surface`: `tui` is keypress to the first frame that shows the result (`internal/tui/cmdtime.go`); `engine` is the control line's arrival to the first event that answers it (`cmd/dun/cmdtime.go`) |
 | `media` | a media limit applied to a file_read (agentkit `OnMedia`, `harness/mediapolicy.go`): scaled, or not sent | `outcome` `scaled`, `unscaled` (sent as is, the scaler failed), `off` or `refused`; `tool` the scaler (`magick`, `convert`, `ffmpeg`, `vipsthumbnail`, `stdlib`, `host` = dun's x/image, `none`); `cause` the kind (`image`, `audio`, `video`, `pdf`); `key` the file's type, `sent` what was sent; `before`, `after` bytes; `reason` |
 
