@@ -218,6 +218,7 @@ func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.M
 	}
 	s := newSession(a.ctx, id, cwd, a.peer, a.log, a.dial, resume != "")
 	s.link = l
+	s.trace = a.trace
 	a.mu.Lock()
 	s.caps = a.caps
 	o := sessionOffer(a.offer, cwd, mcpServers)
@@ -233,6 +234,9 @@ func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.M
 		// What the editor offered, for the engine to decide on (offer.go).
 		a.log.Info("acp: editor offer", append([]any{"session", id}, offerLog(o)...)...)
 		s.sendOffer()
+		go s.reporter()
+		s.reportClient(true)
+		go s.watch()
 		// The model list, for the model option: the engine asks each saved
 		// provider (control "models", as the web app's picker).
 		_ = s.send("", &proto.ControlCmd{ID: "models"})

@@ -31,14 +31,14 @@ type peer interface {
 type session struct {
 	id   string
 	cwd  string
-	imgN int // images numbered so far (images.go); under mu
+	imgN int             // images numbered so far (images.go); under mu
 	ctx  context.Context // ends with the ACP connection
 	peer peer
 	caps caps // what the editor can take (caps.go)
 	// offer is what the editor offered (offer.go); set before run, under mu.
 	offer *proto.EditorOffer
-	log  *slog.Logger
-	dial func() (net.Conn, error)
+	log   *slog.Logger
+	dial  func() (net.Conn, error)
 
 	mu       sync.Mutex
 	link     *link
@@ -85,11 +85,21 @@ type session struct {
 	// or dropped the link), and the prompts in a turn may have lost their
 	// turn's done. The engine's idle state ends them (gapIdle).
 	gap bool
+
+	// trace is the bridge's trace (trace.go); nil when off. pn numbers the
+	// prompts for it; engineIdle: dun's last turn_state was idle (watch.go).
+	trace      *tracer
+	pn         int
+	engineIdle bool
+	// told is the last client_state sent to dund; reportCh asks the
+	// reporter to send the current one (watch.go).
+	told     string
+	reportCh chan struct{}
 }
 
 func newSession(ctx context.Context, id, cwd string, p peer, log *slog.Logger, dial func() (net.Conn, error), replay bool) *session {
 	return &session{id: id, cwd: cwd, ctx: ctx, peer: p, log: log, dial: dial,
-		replay: replay, ready: make(chan struct{}), commands: map[string]bool{},
+		replay: replay, ready: make(chan struct{}), commands: map[string]bool{}, reportCh: make(chan struct{}, 1),
 		cfgAcks: map[string]chan string{}, cfgWake: make(chan struct{})}
 }
 
@@ -184,6 +194,7 @@ func (s *session) reconnect() *link {
 		s.mu.Lock()
 		s.link = l
 		s.mu.Unlock()
+		s.reportClient(true) // a new connection: dund knows nothing of this one
 		return l
 	}
 	return nil
@@ -195,6 +206,7 @@ func (s *session) close() {
 	s.closed = true
 	l := s.link
 	s.mu.Unlock()
+	s.reportClient(false) // the reporter sees closed and ends
 	if l != nil {
 		_ = l.send(s.id, "", &proto.Detach{})
 		l.close()
@@ -254,6 +266,7 @@ func (s *session) handle(ev proto.Event) {
 	case *proto.Answered:
 		s.onAnswered(p)
 	case *proto.TurnState:
+		s.noteTurnState(p)
 		if p.Phase == proto.PhaseWaitingAnswer && p.Ask != nil {
 			s.onAsk(p.Ask)
 		}
@@ -374,6 +387,7 @@ func (s *session) onSnapshot(ev proto.Event, sn *proto.Snapshot) {
 			engine = p
 		case *proto.TurnState:
 			turn = p
+			s.noteTurnState(p)
 			if p.Phase == proto.PhaseWaitingAnswer && p.Ask != nil {
 				s.onAsk(p.Ask)
 			}
