@@ -13,6 +13,7 @@ import (
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/procstat"
+	"github.com/iodesystems/dun/internal/textfmt"
 )
 
 // Lean's listing and job verbs (docs/lean.md "Jobs", "Sub-agents"):
@@ -27,6 +28,7 @@ type lsParams struct {
 	EveryBytes string `json:"every_bytes"`
 	Match      string `json:"match"`
 	Mute       string `json:"mute"`
+	Heartbeat  string `json:"heartbeat"`
 }
 
 // leanLsHandlers registers agent.ls and bash.*.
@@ -97,6 +99,9 @@ func (h *Harness) leanAgentLs() string {
 		switch state {
 		case agentRunning:
 			st = "running"
+			if w := sa.waitingJob(); !w.IsZero() {
+				st = fmt.Sprintf("%s (%s)", agentStateWaitingJob, textfmt.ShortDur(time.Since(w)))
+			}
 		case agentIdle:
 			st = "done"
 			if asked {
@@ -192,7 +197,11 @@ func (j *bgJob) leanLine() string {
 	if j.stdinPath != "" {
 		parts = append(parts, "in "+j.stdinPath)
 	}
-	return strings.Join(append(parts, "monitor: "+leanMonitorLine(j.mon)), " · ")
+	mon := leanMonitorLine(j.mon)
+	if j.hb != nil && !j.done && !j.mon.Mute {
+		mon += ", heartbeat " + textfmt.ShortDur(j.hb.Interval())
+	}
+	return strings.Join(append(parts, "monitor: "+mon), " · ")
 }
 
 // leanMonitorLine is a monitor in a few words.
@@ -308,6 +317,13 @@ func (h *Harness) leanMonitor(j *bgJob, p lsParams) (string, error) {
 	told := tuneJob(h, j, everyBytes, everySecs, p.Match, mute, "")
 	if told != "" {
 		told = strings.Replace(told, "every_secs", "--every", 1) + "\n"
+	}
+	if p.Heartbeat != "" {
+		hb, err := j.setHeartbeat(p.Heartbeat)
+		if err != nil {
+			return "", err
+		}
+		told += hb + "\n"
 	}
 	return told + j.leanLine(), nil
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -74,6 +75,11 @@ type session struct {
 	usage usageState // usage.go
 
 	plan []sdk.PlanEntry // the last plan sent: resent at each prompt's start and end
+	// lastPlan is the last plan event and agents the last agents event's
+	// children by id: a doing step a child owns says its state, so a new
+	// agents event sends the plan again (planEntries).
+	lastPlan *proto.Plan
+	agents   map[int]proto.AgentInfo
 
 	// untilSent counts the /until lines the bridge sent whose replies are
 	// not shown; untilHeld: a turn ended while its run goes on, and its
@@ -113,11 +119,38 @@ func (s *session) update(u sdk.SessionUpdate) {
 
 // sendPlan sends dun's plan to the editor and keeps its entries.
 func (s *session) sendPlan(p *proto.Plan) {
-	e := planEntries(p)
 	s.mu.Lock()
+	s.lastPlan = p
+	e := planEntries(p, s.agents, time.Now())
 	s.plan = e
 	s.mu.Unlock()
 	s.update(planUpdate(s.caps, s.id, e))
+}
+
+// onAgents keeps the children's states and sends the plan again when an
+// entry it shows changed.
+func (s *session) onAgents(a *proto.Agents) {
+	m := make(map[int]proto.AgentInfo, len(a.Agents))
+	for _, ag := range a.Agents {
+		m[ag.ID] = ag
+	}
+	s.mu.Lock()
+	s.agents = m
+	p, old := s.lastPlan, s.plan
+	var e []sdk.PlanEntry
+	if p != nil {
+		e = planEntries(p, m, time.Now())
+	}
+	same := p == nil || slices.EqualFunc(e, old, func(a, b sdk.PlanEntry) bool {
+		return a.Content == b.Content && a.Status == b.Status && a.Priority == b.Priority
+	})
+	if !same {
+		s.plan = e
+	}
+	s.mu.Unlock()
+	if !same {
+		s.update(planUpdate(s.caps, s.id, e))
+	}
 }
 
 // resendPlan sends the last plan again, when there is one: an editor that
@@ -255,6 +288,8 @@ func (s *session) handle(ev proto.Event) {
 	case *proto.Plan:
 		s.sendPlan(p)
 		s.slashReply(p.Message)
+	case *proto.Agents:
+		s.onAgents(p)
 	case *proto.Commands:
 		s.onCommands(p)
 	case *proto.Settings:
@@ -380,6 +415,8 @@ func (s *session) onSnapshot(ev proto.Event, sn *proto.Snapshot) {
 			s.loadUsage(p, replay)
 		case *proto.Plan:
 			s.sendPlan(p)
+		case *proto.Agents:
+			s.onAgents(p)
 		case *proto.Until:
 			until = true
 			s.onConfig(func(c *config) { c.until = p })

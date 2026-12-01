@@ -304,6 +304,7 @@ func (s *subAgent) leanReportBody(step string) string {
 			b.WriteString("\ndone when: " + st.DoneWhen)
 		}
 	}
+	b.WriteString(s.jobsLeftNote(fmt.Sprintf("dunctl agent tell %s \"…\" can have it kill them; dunctl agent stop %s kills them.", step, step)))
 	return b.String()
 }
 

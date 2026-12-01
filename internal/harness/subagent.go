@@ -128,6 +128,18 @@ type subAgent struct {
 	// child's state, so nothing more is saved (saveState).
 	closed bool
 
+	// jobWait is when the run began waiting on its background jobs with no
+	// turn running (waiting-job); zero when it is not. jobsLeft is the hung
+	// jobs the last run settled with, for its report (childmon.go).
+	jobWait  time.Time
+	jobsLeft string
+	// The idle-open-step monitor (childmon.go): what it did this idle
+	// episode (0 nothing, 1 nudged, 2 woke the parent), its clock, and
+	// whether the next tell is its own nudge.
+	idlePhase   int
+	idleTimer   *time.Timer
+	idleNudging bool
+
 	// A person reading this child's conversation (AgentWatch): its entries
 	// are forwarded while watchers > 0, from after watchFrom (the store seq
 	// the history they were sent is current to). watchMu orders the history
@@ -240,6 +252,7 @@ func (s *subAgent) startRunLocked() {
 		s.h.Gate().Begin()
 	}
 	s.state = agentRunning
+	s.idleOpenStopLocked()
 	s.started, s.ended = time.Now(), time.Time{}
 	s.lastActivity = time.Now()
 	s.done = make(chan struct{})
@@ -268,6 +281,9 @@ func (s *subAgent) settleReporting(state agentState) {
 		}
 		if s.leanStep != "" {
 			s.leanChildDone(s.leanStep) // recorded, joined under conduct, then the report (leanconduct.go)
+			if state == agentIdle {
+				s.idleOpenArm() // its step still open later: nudge, then the parent (childmon.go)
+			}
 			return
 		}
 		s.parent.notifyChildEnded(s.num, s.report())
@@ -416,6 +432,7 @@ func (s *subAgent) report() string {
 			strconv.Itoa(s.num) + ", tell:\"…\"}))")
 	}
 	b.WriteString(s.iso.status())
+	b.WriteString(s.jobsLeftNote(fmt.Sprintf("agent({id:%d, tell:\"…\"}) can have it kill them; dismiss:true kills them.", s.num)))
 	b.WriteString("\nIt is still resident and keeps its context. agent({id:" + strconv.Itoa(s.num) +
 		", tell:\"…\"}) is its next message: your answer, if it asked you something, or more work. " +
 		"dismiss:true ends it.")
@@ -770,7 +787,7 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	}
 	h.agMu.Unlock()
 
-	sa := &subAgent{leanStep: leanStepOf(run), num: num, prompt: prompt, tier: tier, note: note, model: run.model, provider: run.provider, effort: run.effort, effective: eff.Effective, effortWhy: eff.Reason, parent: h, hb: heartbeat.New(), iso: iso}
+	sa := &subAgent{leanStep: leanStepOf(run), num: num, prompt: prompt, tier: tier, note: note, model: run.model, provider: run.provider, effort: run.effort, effective: eff.Effective, effortWhy: eff.Reason, parent: h, hb: heartbeat.New(h.agentHeartbeat()), iso: iso}
 
 	// Start on a background context: a child outlives the TURN that spawned it
 	// (that is the whole point of an async spawn), so tying it to the caller's
@@ -862,10 +879,6 @@ func (s *subAgent) run(ctx context.Context, prompt string) {
 // parent is never counted: it always gets its turn.
 const autoContinues = 8
 
-// jobQuietEnd is how long every remaining job must stay quiet before a
-// sub-agent's wake loop gives up on it (mirrors bareQuietJobEnd in cmd/dun).
-const jobQuietEnd = 30 * time.Second
-
 // work is one run of the child, driven as the engine's loop drives the
 // main session (cmd/dun/engine.go): first's turn, then a turn for each
 // message with images held meanwhile, then a turn for what is queued (a
@@ -928,26 +941,70 @@ func (s *subAgent) work(ctx context.Context, h *Harness, first UserInput) (agent
 	}
 	// A child with running jobs stays resident and runs a turn on its own
 	// job completion, as the root driver does (drainStep). These wakes are
-	// external news, not self-looping, so they bypass autoContinues.
-	for ctx.Err() == nil && h.BackgroundRunning() > 0 {
-		if h.AllJobsQuiet(jobQuietEnd) {
-			break
+	// external news, not self-looping, so they bypass autoContinues. While
+	// it waits it is waiting-job, not idle; it settles idle only when every
+	// job it runs looks hung or is blocked on stdin, and its report names
+	// them (childmon.go). A job's heartbeat that escalates wakes it.
+	//
+	// The gate stays open while it waits, so a tell is queued for it and
+	// wakes it (userWaiting) instead of meeting a run that is neither
+	// turning nor settled; it closes only through Settle, as above.
+	s.setJobsLeft("")
+	for ctx.Err() == nil {
+		if m, ok := g.TakeHeld(); ok {
+			g.Begin() // a turn runs: a tell is queued for it
+			mark = g.News()
+			keep(s.ask(ctx, h, m))
+			continue
 		}
-		select {
-		case <-h.Wake():
-		case <-ctx.Done():
-		case <-time.After(h.QuietIn(jobQuietEnd)):
-			if h.AllJobsQuiet(jobQuietEnd) {
+		if len(h.QueuedUser()) > 0 {
+			g.Begin()
+			mark = g.News()
+			keep(h.Continue(ctx))
+			continue
+		}
+		if h.BackgroundRunning() == 0 {
+			if g.Settle(queued) {
 				break
 			}
+			if len(h.QueuedUser()) == 0 {
+				autos++
+			}
+			g.Begin()
+			mark = g.News()
+			keep(h.Continue(ctx))
+			continue
 		}
+		if hung := h.jobsAllStuck(); hung != "" {
+			if g.Settle(func(uint64) bool { return len(h.QueuedUser()) > 0 }) {
+				s.setJobsLeft(hung)
+				break
+			}
+			continue // a message came in: its turn first
+		}
+		s.setJobWait(true)
 		g.Begin()
+		woke := false
+		select {
+		case <-h.Wake():
+			woke = true
+		case <-h.userWaiting(): // its turn is the top of the loop
+		case <-g.Held():
+		case <-ctx.Done():
+			continue
+		case <-time.After(childJobPoll):
+			continue // look at the jobs again; no turn for nothing
+		}
+		s.setJobWait(false)
+		if !woke {
+			continue
+		}
 		var next agent.TurnResult
 		if next, err = h.Continue(ctx); err == nil && strings.TrimSpace(next.Reply) != "" {
 			res = next
 		}
-		g.End()
 	}
+	s.setJobWait(false)
 	if owed := s.owed(); len(owed) > 0 && err == nil && ctx.Err() == nil {
 		res.Reply = strings.TrimSpace(res.Reply + "\n\n(Still owes a publish for plan node(s) " + strings.Join(owed, ", ") + ".)")
 	}
@@ -1006,6 +1063,7 @@ func (s *subAgent) tell(msg string) string { return s.tellInput(UserInput{Text: 
 func (s *subAgent) tellInput(in UserInput) string {
 	s.mu.Lock()
 	h := s.h
+	s.idleOpenResetLocked() // a tell from anyone but the monitor ends its idle episode (childmon.go)
 	s.mu.Unlock()
 	if h != nil {
 		switch h.Gate().Offer(h, in, nil) {
@@ -1074,16 +1132,19 @@ func (s *subAgent) quit() string {
 		s.restore = h.cfg.SessionFile
 	}
 	s.h = nil
+	s.idleOpenStopLocked()
 	s.mu.Unlock()
 	s.stop()
+	killed := ""
 	if h != nil {
+		killed = h.killJobsOnQuit() // a job does not outlive its child (childmon.go)
 		h.Close()
 	}
 	s.settle(agentDismissed)
 	if s.parent != nil {
 		s.parent.planRelease(s.num)
 	}
-	rel := s.iso.release()
+	rel := s.iso.release() + killed
 	if path := s.transcript(); path != "" {
 		return fmt.Sprintf("Dismissed agent #%d. Its transcript is at %s.%s", s.num, path, rel)
 	}
@@ -1404,6 +1465,7 @@ func (h *Harness) closeAgents() {
 	for _, sa := range agents {
 		sa.mu.Lock()
 		sa.closed = true
+		sa.idleOpenStopLocked()
 		sa.mu.Unlock()
 		sa.stop()
 		// The run goroutine writes the child's transcript and sidecars until
@@ -1510,6 +1572,17 @@ type AgentInfo struct {
 	// Blocked is why the child is stuck: the reason on a plan node it owns
 	// that it closed as blocked (plan_close outcome block). "" none is.
 	Blocked string `json:"blocked,omitempty"`
+	// WaitSince is when a waiting-job child began waiting on its jobs (unix
+	// seconds); 0 in any other state.
+	WaitSince int64 `json:"wait_since,omitempty"`
+}
+
+// unixOrZero is t in unix seconds, 0 for the zero time.
+func unixOrZero(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.Unix()
 }
 
 // Agents is every child of this session, oldest first.
@@ -1525,10 +1598,14 @@ func (h *Harness) Agents() []AgentInfo {
 		if hide {
 			continue
 		}
+		st, wait := string(state), sa.waitingJob()
+		if !wait.IsZero() {
+			st = agentStateWaitingJob
+		}
 		out = append(out, AgentInfo{
-			ID: sa.num, Model: sa.where(), Tier: sa.tierName(), Effort: sa.effective, State: string(state), Status: status,
+			ID: sa.num, Model: sa.where(), Tier: sa.tierName(), Effort: sa.effective, State: st, Status: status,
 			Prompt: sa.prompt, Tokens: sa.spent(), Seconds: int(since.Seconds()),
-			Dir: sa.iso.workspace(), Blocked: blocked[sa.num],
+			Dir: sa.iso.workspace(), Blocked: blocked[sa.num], WaitSince: unixOrZero(wait),
 		})
 	}
 	return out

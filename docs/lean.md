@@ -611,7 +611,11 @@ parent's.
 - `monitor N`: the jobs tool's settings and nothing more: `--every`
   (every_secs: a report of new output at most this often, at least 60s, 0
   off), `--every-bytes` (every_bytes), `--mute on|off` (mute: no reports, no
-  end notice, no heartbeat). Answers with the job's `ls` line.
+  end notice, no heartbeat), `--heartbeat 10m` (the still-running reminder
+  after this much silence, 1m to 60m, default `jobs.heartbeat` 5m; outside,
+  clamped with a note; from the next reminder). Answers with the job's `ls`
+  line, which shows the heartbeat. bash's `heartbeat: "10m"` sets it when the
+  command becomes a job.
 
 There is no `N.err`: see docs/decisions.md.
 
@@ -651,8 +655,9 @@ while it works (cleared by stop, close or drop). `dunctl agent ls` (parent
 only): `step 1 · child 1 · running · effort low · low: m (gw) · $0.0123 ·
 42s · <its report's first line>` (the cost is `~$` for an estimate the gateway
 computed, `partial` when only some rounds reported one, `cost unknown` when
-none did); the state is running, waiting-on-ask (idle after a `dunctl ask` in its
-current run), done (idle) or stopped.
+none did); the state is running, `waiting-job (12m)` (its turn ended and its
+background jobs run: it is still working), waiting-on-ask (idle after a
+`dunctl ask` in its current run), done (idle) or stopped.
 
 **Report back** (Carl, 2026-11-27): the brief ends with `Report back: <the
 step's report>`, or by default "what you changed (files), how you checked
@@ -664,6 +669,39 @@ and the parent gets `step N: child K done after …: <the first 6 lines, at most
 close it. The parent checks and closes the step; dun never closes a step
 from a report. `dunctl ask` from the child is `step N: child K asks: …` at the
 parent, and the child ends its turn; `dunctl agent tell N` is the answer.
+
+### Children that stop working
+
+(USER 2026-12-01; `internal/harness/childmon.go`, docs/decisions.md
+"Monitors, not a held prompt".) The parent's turn, and an ACP prompt, may
+end while children work; these keep that honest.
+
+- **Jobs keep a child working.** A child whose turn ends while its
+  background jobs run stays running (`waiting-job`): a job's end, or its
+  heartbeat when that escalates, starts a turn; a tell is queued for it. It
+  settles idle only when every job it runs looks hung, read from /proc as
+  the heartbeat reads it (asleep with no CPU, IO or network and no output
+  for 2m, nothing left in its group, only zombies, or asleep on a pipe read:
+  its stdin), on two samples 2s apart. Its report then names each job
+  (`job #1 `cat` is still running but looks hung: blocked reading its
+  stdin …`) and how to have it killed. Quiet output alone does not end it.
+- **A stopped child takes its jobs with it.** `dunctl agent stop N` (and
+  `agent({dismiss})`) kills the child's running jobs and the answer lists
+  them.
+- **Idle with its step open.** A child that settles idle while its step is
+  still `[>]` and `owner: child K`: after `agents.idle_open` (120s; 0 off)
+  it is told once, `[plan] Your step N is still open … finish it, or end your
+  turn saying what blocks it` (a child cannot close its step; the parent
+  does). Idle again with the step still open, after the same wait the parent
+  is woken once: `[agents] step N: child K is idle, and the step is still
+  open ([>], owner child K). Close it …, give the child more …, take it
+  over, or end the child (dunctl agent stop N).` A child waiting on its
+  question goes straight to the parent's line. Once each per idle episode: a
+  tell from the parent starts a new one. A close, drop or stop, or a join in
+  flight (it is waited for), ends or defers it.
+- **The plan says it.** In ACP a doing step a child owns reads `build
+  (child 2: working)`, `(child 2: waiting on job, 12m)` or `(child 2:
+  idle)`; an agents event sends the plan again when a child's state changes.
 
 ### Plan go
 

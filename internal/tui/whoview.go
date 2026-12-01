@@ -226,7 +226,7 @@ func (v *whoView) page() pageDoc {
 func (v *whoView) lines(_ *tuiModel, w int) []string {
 	live := 0
 	for _, a := range v.agents {
-		if a.state == "running" || a.state == "idle" {
+		if proto.AgentBusy(a.state) || a.state == "idle" {
 			live++
 		}
 	}

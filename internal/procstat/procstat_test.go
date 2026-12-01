@@ -142,3 +142,51 @@ func TestSample_Gone(t *testing.T) {
 		t.Errorf("%+v %q", u, u.Line())
 	}
 }
+
+// Hung is Verdict's "stuck" reading as a bool: nothing left, only zombies,
+// or asleep with no CPU, IO or network for 2m. Busy, on disk, on the
+// network, not measured, or quiet under 2m is not hung.
+func TestUsage_Hung(t *testing.T) {
+	idle := Usage{Rated: true, ReadBps: -1, Procs: []Proc{{State: "S", WChan: "hrtimer_nanosleep"}}}
+	for _, c := range []struct {
+		name  string
+		u     Usage
+		quiet time.Duration
+		want  bool
+	}{
+		{"empty group", Usage{}, 0, true},
+		{"zombies", Usage{Rated: true, Procs: []Proc{{State: "Z"}}}, 0, true},
+		{"idle 3m", idle, 3 * time.Minute, true},
+		{"idle 1m", idle, time.Minute, false},
+		{"not rated", Usage{Procs: []Proc{{State: "S"}}}, time.Hour, false},
+		{"busy", Usage{Rated: true, CPU: 90, Procs: []Proc{{State: "R"}}}, time.Hour, false},
+		{"disk", Usage{Rated: true, Procs: []Proc{{State: "D"}}}, time.Hour, false},
+		{"network", Usage{Rated: true, ReadBps: -1, Procs: []Proc{{State: "S", WChan: "tcp_recvmsg"}}}, time.Hour, false},
+		{"io", Usage{Rated: true, ReadBps: 1 << 20, Procs: []Proc{{State: "S"}}}, time.Hour, false},
+	} {
+		if got := c.u.Hung(c.quiet); got != c.want {
+			t.Errorf("%s: Hung = %v, want %v (verdict %q)", c.name, got, c.want, c.u.Verdict(c.quiet))
+		}
+	}
+}
+
+// StdinBlocked: asleep on a pipe read (either kernel's name) with nothing
+// else working; a pipeline whose writer runs is not.
+func TestUsage_StdinBlocked(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		u    Usage
+		want bool
+	}{
+		{"pipe_read", Usage{Rated: true, Procs: []Proc{{State: "S", WChan: "pipe_read"}}}, true},
+		{"pipe_wait_readable", Usage{Rated: true, Procs: []Proc{{State: "S", WChan: "pipe_wait_readable"}}}, true},
+		{"writer running", Usage{Rated: true, CPU: 80, Procs: []Proc{{State: "R"}, {State: "S", WChan: "pipe_wait_readable"}}}, false},
+		{"writer on network", Usage{Rated: true, Procs: []Proc{{State: "S", WChan: "tcp_recvmsg"}, {State: "S", WChan: "pipe_read"}}}, false},
+		{"sleep", Usage{Rated: true, Procs: []Proc{{State: "S", WChan: "hrtimer_nanosleep"}}}, false},
+		{"not rated", Usage{Procs: []Proc{{State: "S", WChan: "pipe_read"}}}, false},
+	} {
+		if got := c.u.StdinBlocked(); got != c.want {
+			t.Errorf("%s: StdinBlocked = %v, want %v", c.name, got, c.want)
+		}
+	}
+}

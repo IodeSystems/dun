@@ -866,7 +866,7 @@ func (h *Harness) newJobStarted(backend ExecBackend, command string) *bgJob {
 func (h *Harness) newJob(command string) *bgJob {
 	ctx, cancel := context.WithCancel(context.Background())
 	j := &bgJob{
-		command: command, started: time.Now(), h: h, hb: heartbeat.New(),
+		command: command, started: time.Now(), h: h, hb: heartbeat.New(h.jobHeartbeat()),
 		promoteCh: make(chan struct{}), doneCh: make(chan struct{}),
 		pgidCh: make(chan struct{}),
 		cancel: cancel,

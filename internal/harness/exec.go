@@ -1116,6 +1116,14 @@ func withExec(inner agent.ToolDispatcher, backend ExecBackend, onCall func(strin
 			}
 		}
 		j := startJob(args.Command, stdinPath)
+		hbNote := ""
+		if args.Heartbeat != "" {
+			n, err := j.setHeartbeat(args.Heartbeat)
+			if err != nil {
+				n = err.Error() + "; the session's interval applies."
+			}
+			hbNote = "\n[jobs] " + n
+		}
 		woken, cut := false, false
 		if grace > 0 {
 			t := time.NewTimer(grace)
@@ -1152,6 +1160,7 @@ func withExec(inner agent.ToolDispatcher, backend ExecBackend, onCall func(strin
 			if capped && args.Timeout != nil {
 				out += fmt.Sprintf("\nYour timeout of %ds was capped at %ds.", *args.Timeout, int(execGraceMax.Seconds()))
 			}
+			out += hbNote // said only when it became a job: a heartbeat is a job's
 		}
 		if held > 0 {
 			out += "\n" + jobHeldNote(held, running, limit, done)
@@ -1202,6 +1211,9 @@ type execArgs struct {
 	Command string
 	Timeout *int
 	Stdin   bool
+	// Heartbeat is the job's reminder interval if it becomes one (lean's
+	// bash; childmon.go), "" the session's.
+	Heartbeat string
 }
 
 // parseExecArgs reads exec's arguments, tolerating what models send:
@@ -1255,6 +1267,17 @@ func parseExecArgs(raw string) (execArgs, error) {
 			b = s == "true"
 		}
 		a.Stdin = b
+	}
+	if v, ok := m["heartbeat"]; ok && string(v) != "null" {
+		var hs string
+		if json.Unmarshal(v, &hs) != nil {
+			var n float64
+			if json.Unmarshal(v, &n) != nil {
+				return a, fmt.Errorf("exec heartbeat must be a duration such as \"10m\"; %s", shape)
+			}
+			hs = strconv.Itoa(int(n)) // whole minutes
+		}
+		a.Heartbeat = hs
 	}
 	return a, nil
 }

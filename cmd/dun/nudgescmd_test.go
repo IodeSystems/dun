@@ -126,12 +126,16 @@ func TestNudgesCmd_SetReset(t *testing.T) {
 	if got := row(t, out, "recap-large"); !strings.Contains(got, "chars=30000 chars (file)") {
 		t.Errorf("other nudge lost: %s", got)
 	}
+	if out := runNudges(t, nil, "set", "jobs.heartbeat", "10"); !strings.Contains(out, "saved jobs.heartbeat = 10") {
+		t.Errorf("set heartbeat: %s", out)
+	}
 	runNudges(t, nil, "reset", "agents.max")
 	b, _ := os.ReadFile(filepath.Join(os.Getenv("DUN_HOME"), "config.json"))
 	if strings.Contains(string(b), `"agents"`) || !strings.Contains(string(b), "30000") {
 		t.Errorf("after reset:\n%s", b)
 	}
-	for _, bad := range [][]string{{"set", "agents.bogus", "1"}, {"set", "agents.on", "false"}, {"set", "nope.max", "1"}, {"set", "jobs.max", "x"}, {"reset"}} {
+	for _, bad := range [][]string{{"set", "agents.bogus", "1"}, {"set", "agents.on", "false"}, {"set", "nope.max", "1"}, {"set", "jobs.max", "x"}, {"reset"},
+		{"set", "jobs.heartbeat", "0"}, {"set", "jobs.heartbeat", "61"}} {
 		var o, e bytes.Buffer
 		if code := nudgesCmd(bad, func(string) string { return "" }, &o, &e); code == 0 {
 			t.Errorf("%v taken: %s", bad, o.String())

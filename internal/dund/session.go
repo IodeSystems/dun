@@ -257,10 +257,10 @@ func (s *session) track(ev proto.Event) {
 	case *proto.Agents:
 		s.agents, s.agentDirs = nil, nil
 		for _, a := range p.Agents {
-			if a.State == "running" {
+			if proto.AgentBusy(a.State) { // waiting on its jobs is working too
 				s.agents = append(s.agents, a)
 			}
-			if (a.State == "running" || a.State == "idle") && (a.Dir != "" || a.Tier != "" || a.Effort != "") {
+			if (proto.AgentBusy(a.State) || a.State == "idle") && (a.Dir != "" || a.Tier != "" || a.Effort != "") {
 				s.agentDirs = append(s.agentDirs, proto.ProcAgent{ID: a.ID, Dir: a.Dir, Tier: a.Tier, Effort: a.Effort})
 			}
 		}
@@ -303,6 +303,10 @@ func (s *session) holders() []string {
 		out = append(out, fmt.Sprintf("%d jobs running", n))
 	}
 	for _, a := range s.agents {
+		if a.State == proto.AgentWaitingJob {
+			out = append(out, fmt.Sprintf("agent #%d waiting on its jobs", a.ID))
+			continue
+		}
 		out = append(out, fmt.Sprintf("agent #%d working", a.ID))
 	}
 	return out

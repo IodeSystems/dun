@@ -887,7 +887,18 @@ type AgentInfo struct {
 	// Blocked is why the child is stuck: the reason on a plan node it owns
 	// that it closed as blocked. "" none is, and from an older engine.
 	Blocked string `json:"blocked,omitempty"`
+	// WaitSince is when a waiting-job child (State AgentWaitingJob) began
+	// waiting on its background jobs, unix seconds; 0 otherwise.
+	WaitSince int64 `json:"wait_since,omitempty"`
 }
+
+// AgentWaitingJob is AgentInfo.State for a running child with no turn in
+// flight while its background jobs run: it is still working.
+const AgentWaitingJob = "waiting-job"
+
+// AgentBusy reports whether a child in state is working: running a turn,
+// or waiting on its jobs.
+func AgentBusy(state string) bool { return state == "running" || state == AgentWaitingJob }
 
 // Jobs is every background job, the whole list each time. Times are unix
 // seconds.

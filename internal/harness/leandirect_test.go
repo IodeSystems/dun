@@ -29,8 +29,8 @@ func leanToolsHash(t *testing.T, h *Harness) string {
 
 // leanToolsGolden is leanToolsHash of a lean root with no server on, as
 // it was before direct mode (commit 80094cc7), with write's plan go
-// sentence (2026-12-01).
-const leanToolsGolden = "ed5697119b5937d1428b76279813bd187eb1e41ece96518931094ed6fa5a0e48"
+// sentence and bash's heartbeat (2026-12-01).
+const leanToolsGolden = "fb052fbf7e0fb260429647fa0767c37c22a9659999400e0f2bc55dad924b8861"
 
 // With no direct server the tool list is what it was, byte for byte.
 func TestLeanDirect_NoDirectUnchanged(t *testing.T) {

@@ -72,6 +72,17 @@ internal/harness/agentlimits.go; docs/lean.md "One level, and limits".
   session spends before a spawn is refused.
 - `jobs.max` (8, `DUN_JOBS_MAX`): background jobs per session; at it a
   command past its wait stays in the foreground. 0 is read as 1.
+- `jobs.heartbeat` (5, `DUN_JOBS_HEARTBEAT`): minutes of silence between a
+  running job's still-running reminders, a fixed interval, 1 to 60 (outside,
+  clamped with a warning in `dun nudges`; `dun nudges set` refuses it). A
+  job's own wins: bash `heartbeat: "10m"`, `dunctl bash monitor N
+  --heartbeat 10m` (a duration or whole minutes, clamped with a note).
+- `agents.heartbeat` (5, `DUN_AGENTS_HEARTBEAT`): the same for a quiet
+  sub-agent's reminder.
+- `agents.idle_open` (120 seconds, `DUN_AGENTS_IDLE_OPEN`, 0 off): a lean
+  child idle with its step still open is nudged after this long, once; idle
+  again with the step open, the parent is woken after this long, once
+  (docs/lean.md "Children that stop working").
 
 Precedence for a limit's knob: `/limits` in this session (source
 `session`) > flag > env var > file > default. `/limits agents 4` sets it
@@ -124,8 +135,8 @@ On: the default. Fixed: a notice, always on, no knobs. Limit: always in force, s
 | `effort-step-up` | on | (silent) the request's effort one level up; no text is sent | lean mode: after failed tool results in a row, until the step changes | `after` 2 results, `notify` 0 bool | leaneffort.go |
 | `plan-advance` | off | [plan] step N is now yours: <title> · effort; a hand-off recommendation for a low or medium step | lean mode: a plan change leaves the parent with no [>] step and one is ready | `handoff` 1 (`DUN_PLAN_HANDOFF`; 0 drops the hand-off sentence) (`DUN_PLAN_ADVANCE=0` off) | leanadvance.go |
 | `conduct` | off | [conduct] a step's report with dun's join of it (check, files, deviations) and how to close or reopen; every step closed: verify the goal | lean mode, --conduct or DUN_CONDUCT=1: every ready step goes to a sub-agent; a child's run ends | `max` 1 agents (`DUN_CONDUCT_MAX`; clamped to `agents.max`; in a shared tree only steps whose `files:` do not overlap run at once) (`DUN_CONDUCT=1` on) | leanconduct.go |
-| `agents` | limit | queued: N running (limit M), the queued start; K more sub-agents finished: dunctl agent ls; the budget refusal | a sub-agent spawn (dunctl agent run, the agent tool, the conductor); a parent turn's sub-agent notices | `max` 2 agents (`DUN_AGENTS_MAX`), `notice_chars` 4000 chars (`DUN_AGENTS_NOTICE_CHARS`), `budget` 0 tokens (`DUN_AGENTS_BUDGET`) | agentlimits.go |
-| `jobs` | limit | [jobs] it stayed in the foreground past its wait: N background jobs were running | a command outlives its wait at the limit | `max` 8 jobs (`DUN_JOBS_MAX`) | agentlimits.go |
+| `agents` | limit | queued: N running (limit M), the queued start; K more sub-agents finished: dunctl agent ls; the budget refusal | a sub-agent spawn (dunctl agent run, the agent tool, the conductor); a parent turn's sub-agent notices | `max` 2 agents (`DUN_AGENTS_MAX`), `notice_chars` 4000 chars (`DUN_AGENTS_NOTICE_CHARS`), `budget` 0 tokens (`DUN_AGENTS_BUDGET`), `heartbeat` 5 minutes (`DUN_AGENTS_HEARTBEAT`, 1 to 60), `idle_open` 120 seconds (`DUN_AGENTS_IDLE_OPEN`, 0 off) | agentlimits.go, childmon.go |
+| `jobs` | limit | [jobs] it stayed in the foreground past its wait: N background jobs were running | a command outlives its wait at the limit | `max` 8 jobs (`DUN_JOBS_MAX`), `heartbeat` 5 minutes (`DUN_JOBS_HEARTBEAT`, 1 to 60) | agentlimits.go, childmon.go |
 | `memory-trigger` | off | (no model text) runs the memory fork; the person sees a line | a turn's words call for memory | - | memtrigger.go |
 | `overflow-hint` | fixed | your last response was cut off: the request ran out of context, or the response reached the output token cap (agentkit's finish reason and `MaxTokens` pick which) | a response cut for length; the retry carries it | - | overflow.go |
 | `exec-clip` | fixed | a result over 20000 chars is clipped to its ends, the gap names the saved file (quoted in the system prompt) | any tool result over execInlineMax | - | exec.go |

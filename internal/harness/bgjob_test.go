@@ -298,13 +298,12 @@ func TestBgJob_HeartbeatRespectsMute(t *testing.T) {
 	}
 }
 
-// fastHeartbeat is the real schedule compressed, so a reminder test runs in
+// fastHeartbeat is the real interval compressed, so a reminder test runs in
 // milliseconds. Per-instance, never a global: writing the package schedule
 // while a loop reads it is a data race, which is how the first version failed.
 func fastHeartbeat() *heartbeat.Beat {
 	return &heartbeat.Beat{
-		Sched: []time.Duration{10 * time.Millisecond},
-		Every: 20 * time.Millisecond,
+		Every: 10 * time.Millisecond,
 		Last:  time.Now(),
 	}
 }
@@ -480,7 +479,7 @@ func TestBgJob_HeartbeatIsDebouncedByTheJobsOwnOutput(t *testing.T) {
 	j := testJob(h, 10, "chatty")
 	j.mon = bgMonitor{EveryBytes: 1}
 	clk := newStepClock()
-	j.hb = &heartbeat.Beat{Sched: []time.Duration{10 * time.Millisecond}, Every: 20 * time.Millisecond,
+	j.hb = &heartbeat.Beat{Every: 10 * time.Millisecond,
 		Last: clk.Now(), Now: clk.Now, Sleep: clk.Sleep}
 	go j.heartbeat()
 	defer clk.release()

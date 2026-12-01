@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"fmt"
 	"os"
 	"slices"
 	"sort"
@@ -65,6 +66,9 @@ type NudgeKnob struct {
 	// source; "" when not set.
 	Flag    func(cfg *Config) (int, string)
 	ZeroOff bool // 0 turns the nudge off
+	// Min and Max bound a set value (0: no bound): one outside is clamped,
+	// with a warning, and dun nudges set refuses it.
+	Min, Max int
 }
 
 // NudgeDef is one nudge.
@@ -250,12 +254,18 @@ var Nudges = []NudgeDef{
 			{Name: "notice_chars", Unit: "chars", Default: defaultNoticeChars, Env: "DUN_AGENTS_NOTICE_CHARS",
 				Desc: "sub-agent report notices a parent turn reads, in chars; the rest fold into one line (0: no fold)"},
 			{Name: "budget", Unit: "tokens", Default: 0, Env: "DUN_AGENTS_BUDGET",
-				Desc: "sub-agent tokens a session spends before new spawns are refused (0: none); running ones go on"}}},
+				Desc: "sub-agent tokens a session spends before new spawns are refused (0: none); running ones go on"},
+			{Name: "heartbeat", Unit: "minutes", Default: defaultHeartbeatMin, Env: "DUN_AGENTS_HEARTBEAT", Min: 1, Max: 60,
+				Desc: "a quiet sub-agent's still-there reminder, every this many minutes (1 to 60; outside, clamped)"},
+			{Name: "idle_open", Unit: "seconds", Default: defaultIdleOpenSecs, Env: "DUN_AGENTS_IDLE_OPEN",
+				Desc: "a lean child idle with its step still open: after this long it is nudged once, then the parent is woken once (0: off)"}}},
 	{Name: nudgeJobs, Where: "agentlimits.go", Limit: true,
 		Desc:    "a command past its wait with max jobs in the background stays in the foreground, with a note, until it ends or one ends",
 		Trigger: "a command outlives its wait",
 		Knobs: []NudgeKnob{{Name: "max", Unit: "jobs", Default: defaultJobsMax, Env: "DUN_JOBS_MAX",
-			Desc: "background jobs at once, per session (0 is read as 1)"}}},
+			Desc: "background jobs at once, per session (0 is read as 1)"},
+			{Name: "heartbeat", Unit: "minutes", Default: defaultHeartbeatMin, Env: "DUN_JOBS_HEARTBEAT", Min: 1, Max: 60,
+				Desc: "a quiet job's still-running reminder, every this many minutes (1 to 60; outside, clamped); a job's own (bash heartbeat, dunctl bash monitor --heartbeat) wins"}}},
 	{Name: NudgeMemoryTrig, Where: "memtrigger.go", Off: true, OnEnv: "DUN_MEMORY_TRIGGERS",
 		Desc:    "(no model text) runs the memory fork; the person sees a line",
 		Trigger: "a turn's words call for memory"},
@@ -361,6 +371,17 @@ func (s NudgeStatus) Knob(name string) int {
 	return 0
 }
 
+// clampKnob is v within k's Min and Max (a 0 bound is none).
+func clampKnob(k NudgeKnob, v int) int {
+	if k.Min > 0 && v < k.Min {
+		return k.Min
+	}
+	if k.Max > 0 && v > k.Max {
+		return k.Max
+	}
+	return v
+}
+
 // nudgeDef is the registry's entry for name.
 func nudgeDef(name string) (NudgeDef, bool) {
 	i := slices.IndexFunc(Nudges, func(d NudgeDef) bool { return d.Name == name })
@@ -416,6 +437,10 @@ func ResolveNudge(d NudgeDef, in NudgeInput) NudgeStatus {
 		if k.ZeroOff && (ks.Source == NudgeSrcFlag || ks.Source == NudgeSrcEnv || ks.Source == NudgeSrcContext) && zeroOn == nil {
 			on := ks.Value > 0
 			zeroOn, zeroSrc = &on, ks.Source
+		}
+		if v := clampKnob(k, ks.Value); v != ks.Value {
+			st.Warnings = append(st.Warnings, fmt.Sprintf("%s %d (%s) is outside %d to %d: %d is used", k.Name, ks.Value, ks.Source, k.Min, k.Max, v))
+			ks.Value = v
 		}
 		st.Knobs = append(st.Knobs, ks)
 	}
