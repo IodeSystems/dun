@@ -58,8 +58,9 @@ func TestLean_GoEligible(t *testing.T) {
 	}
 }
 
-// go --dry lists and starts nothing; go starts the picks through agent run,
-// leaves an overlapping step and the ones over agents.max, and says why.
+// go --dry lists and starts nothing; go starts the picks through agent run
+// (DAG order), notes a files: collision and starts both, and leaves the ones
+// over agents.max with why.
 func TestLean_PlanGo(t *testing.T) {
 	g := newGate()
 	h, _ := leanHarness(t, func(c *Config) { c.Client = g })
@@ -74,10 +75,14 @@ func TestLean_PlanGo(t *testing.T) {
 		}
 		return out
 	}
+	// agents.max 3: 1, 4 and 5 all fit; 5 overlaps 4 and starts anyway.
+	if out, msg := ctlCall(t, h, h.lean.token, "plan.set-agent-max", map[string]any{"n": "3"}); msg != "" || !strings.Contains(out, "agents.max 3 (session)") {
+		t.Fatalf("set-agent-max: %q %q", out, msg)
+	}
 	dry := call(map[string]any{"dry": true})
 	for _, want := range []string{"Would start:", "step 1 · one · low → low (no model: child default): ",
 		"step 4 · four · 2.5 → medium (no model: child default): ", ", effort high", // no client: the default ladder
-		"step 5: files overlap step 4"} {
+		"step 5 · five", "Note: steps 4 and 5 both touch d/ and d/x.go"} {
 		if !strings.Contains(dry, want) {
 			t.Errorf("dry: no %q in\n%s", want, dry)
 		}
@@ -86,19 +91,75 @@ func TestLean_PlanGo(t *testing.T) {
 		t.Fatalf("dry started something:\n%s", dry)
 	}
 	out := call(map[string]any{})
-	if !strings.Contains(out, "Started:") || !strings.Contains(out, "Started child 1 on step 1") || !strings.Contains(out, "on step 4") ||
-		!strings.Contains(out, "step 5: files overlap step 4") {
+	if !strings.Contains(out, "Started child 1 on step 1") || !strings.Contains(out, "on step 4") || !strings.Contains(out, "on step 5") ||
+		!strings.Contains(out, "Note: steps 4 and 5 both touch d/ and d/x.go") {
 		t.Errorf("go:\n%s", out)
 	}
 	pl := h.leanPlanNow()
-	if !childOwned(pl.Get("1")) || !childOwned(pl.Get("4")) || pl.Get("5").Status != taskgraph.Todo {
-		t.Errorf("after go: 1 %q, 4 %q, 5 %v", pl.Get("1").Owner, pl.Get("4").Owner, pl.Get("5").Status)
+	if !childOwned(pl.Get("1")) || !childOwned(pl.Get("4")) || !childOwned(pl.Get("5")) || len(h.agentList()) != 3 {
+		t.Errorf("after go: 1 %q, 4 %q, 5 %q", pl.Get("1").Owner, pl.Get("4").Owner, pl.Get("5").Owner)
 	}
-	// Both slots (agents.max 2) are taken: nothing more starts; 2 (no effort)
-	// is the parent's now.
-	out = call(map[string]any{})
-	if !strings.Contains(out, "step 5: files overlap busy step 4") || len(h.agentList()) != 2 {
-		t.Errorf("second go:\n%s", out)
+	// Step 3 needs 1 (not done): DAG order keeps it out.
+	if pl.Get("3").Status != taskgraph.Todo || childOwned(pl.Get("3")) {
+		t.Errorf("step 3 started before its needs")
+	}
+	g.open(64)
+}
+
+// set-agent-max: no argument shows the limit; a number sets it for the
+// session; junk and 0 are refused.
+func TestLean_SetAgentMax(t *testing.T) {
+	h, _ := leanHarness(t, func(c *Config) { c.Client = newGate() })
+	call := func(n string) (string, string) {
+		p := map[string]any{}
+		if n != "" {
+			p["n"] = n
+		}
+		return ctlCall(t, h, h.lean.token, "plan.set-agent-max", p)
+	}
+	if out, _ := call(""); !strings.Contains(out, "agents.max 2 (default)") {
+		t.Errorf("show: %q", out)
+	}
+	if out, msg := call("5"); msg != "" || !strings.Contains(out, "agents.max 5 (session)") || h.agentsMax() != 5 {
+		t.Errorf("set: %q %q max %d", out, msg, h.agentsMax())
+	}
+	if out, _ := call(""); !strings.Contains(out, "agents.max 5 (session)") {
+		t.Errorf("show after set: %q", out)
+	}
+	for _, bad := range []string{"0", "x", "-1"} {
+		if _, msg := call(bad); msg == "" {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+// No needs: and no files: anywhere: no information on what may run at once.
+// One child, a message, the rest left; a second go starts none while it runs.
+func TestLean_PlanGoNoInfo(t *testing.T) {
+	g := newGate()
+	h, _ := leanHarness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
+	plan := "# Plan: x\n\n"
+	for _, n := range []string{"1", "2", "3"} {
+		plan += "## " + n + " [ ] s" + n + "\neffort: low\ndone when: `true`\n\n"
+	}
+	if _, err := h.LeanPlanImport(plan, "", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, msg := ctlCall(t, h, h.lean.token, "plan.set-agent-max", map[string]any{"n": "4"}); msg != "" {
+		t.Fatal(msg)
+	}
+	out, msg := ctlCall(t, h, h.lean.token, "plan.go", map[string]any{})
+	if msg != "" {
+		t.Fatal(msg)
+	}
+	if !strings.Contains(out, "on step 1") || len(h.agentList()) != 1 ||
+		!strings.Contains(out, "started 1 sub-agent: the plan has no needs:/files: to order or separate steps; raise with `dunctl plan set-agent-max <n>`") ||
+		!strings.Contains(out, "step 2: no needs:/files:") {
+		t.Errorf("no info:\n%s", out)
+	}
+	out, _ = ctlCall(t, h, h.lean.token, "plan.go", map[string]any{})
+	if len(h.agentList()) != 1 {
+		t.Errorf("second go started more:\n%s", out)
 	}
 	g.open(64)
 }

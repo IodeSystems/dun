@@ -3,6 +3,8 @@ package harness
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/iodesystems/agentkit/taskgraph"
@@ -23,8 +25,9 @@ import (
 // it, not the model, and at most one round of the parent's has passed since
 // (the one that reads the notice, which may be the one that calls go). A
 // step the model started, or one dun gave it longer ago, stays the parent's.
-// In a shared tree, as under conduct, a step whose files: overlap a busy
-// step's or an earlier pick's waits (a step with no files: runs alone).
+// Overlapping files: of busy steps or earlier picks do not hold a step back:
+// go prints a note per collision (Carl 2026-12-01). The conductor keeps its
+// own rule (leanconduct.go); it does not share leanGoPlan.
 
 // goPick is a step go gives a child, and the child it gets.
 type goPick struct {
@@ -62,9 +65,14 @@ func (r *Harness) leanGoEligible(pl *taskgraph.Graph, todoOnly bool) []*taskgrap
 	return out
 }
 
-// leanGoPlan is what go would do now: the picks, at most the free slots,
-// and the eligible steps left, each with why.
-func (r *Harness) leanGoPlan() (picks []goPick, left []goLeft) {
+// leanGoPlan is what go would do now: the picks, at most the free slots, the
+// eligible steps left each with why, and notes (files: collisions, the
+// no-information message). Eligible steps start in plan order, which is DAG
+// order (a step is eligible only when its needs are done). A files: overlap
+// with a busy step or an earlier pick does not hold a step back: it is a
+// note (Carl 2026-12-01). A plan with no needs: and no files: anywhere has
+// no information on what is safe in parallel: one child at a time.
+func (r *Harness) leanGoPlan() (picks []goPick, left []goLeft, notes []string) {
 	pl := r.leanPlanNow()
 	slots := 0
 	r.spawnQ.mu.Lock()
@@ -72,34 +80,68 @@ func (r *Harness) leanGoPlan() (picks []goPick, left []goLeft) {
 		slots = r.agentsMax() - r.runningAgents() - r.spawnQ.starting
 	}
 	r.spawnQ.mu.Unlock()
-	shared := r.leanConductIso() == ConductShared
+	noInfo := !planHasOrdering(pl)
+	if noInfo {
+		slots = min(slots, max(0, 1-r.runningAgents()))
+	}
 	var picked []*taskgraph.Node
+	held := false
 	for _, n := range r.leanGoEligible(pl, false) {
-		if shared {
-			if over := r.leanOverlapping(pl, n.ID); len(over) > 0 {
-				left = append(left, goLeft{n.ID, "files overlap busy step " + strings.Join(over, ", ")})
-				continue
-			}
-			if p := overlapsAny(n, picked); p != "" {
-				left = append(left, goLeft{n.ID, "files overlap step " + p + " (shared tree: one after the other)"})
-				continue
-			}
-		}
 		if len(picks) >= slots {
-			left = append(left, goLeft{n.ID, fmt.Sprintf("agents.max %d reached", r.agentsMax())})
+			if noInfo {
+				held = true
+				left = append(left, goLeft{n.ID, "no needs:/files: in the plan to order or separate steps"})
+			} else {
+				left = append(left, goLeft{n.ID, fmt.Sprintf("agents.max %d reached", r.agentsMax())})
+			}
 			continue
+		}
+		for _, o := range pl.Nodes {
+			if o.ID == n.ID || o.Status == taskgraph.Done || o.Status == taskgraph.Dropped {
+				continue
+			}
+			if !r.leanStepHasChild(o.ID) && !slices.Contains(picked, o) {
+				continue
+			}
+			if e := filesCollision(o, n); e != "" {
+				notes = append(notes, fmt.Sprintf("steps %s and %s both touch %s", o.ID, n.ID, e))
+			}
 		}
 		picked = append(picked, n)
 		picks = append(picks, r.leanGoPick(n))
 	}
-	return picks, left
+	if held {
+		notes = append(notes, "started 1 sub-agent: the plan has no needs:/files: to order or separate steps; raise with `dunctl plan set-agent-max <n>`")
+	}
+	return picks, left, notes
 }
 
-// overlapsAny is the first of picked whose files: overlap n's, "" none.
-func overlapsAny(n *taskgraph.Node, picked []*taskgraph.Node) string {
-	for _, p := range picked {
-		if scopesOverlap(leanplan.Files(n), leanplan.Files(p)) {
-			return p.ID
+// planHasOrdering: some open step has needs: or files:, the information on
+// which steps may run at the same time.
+func planHasOrdering(pl *taskgraph.Graph) bool {
+	for _, n := range pl.Nodes {
+		if n.Status == taskgraph.Dropped {
+			continue
+		}
+		if len(n.Needs) > 0 || len(leanplan.Files(n)) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// filesCollision is what steps a and b both touch ("d/ and d/x.go"), "" when
+// either names no files: (that is no information, not a collision).
+func filesCollision(a, b *taskgraph.Node) string {
+	fa, fb := leanplan.Files(a), leanplan.Files(b)
+	for _, x := range fa {
+		for _, y := range fb {
+			if scopeEntriesOverlap(x, y) {
+				if x == y {
+					return x
+				}
+				return x + " and " + y
+			}
 		}
 	}
 	return ""
@@ -141,7 +183,7 @@ func (r *Harness) leanGo(dry bool) (string, error) {
 	if r.leanConductOn() {
 		return "Conduct is on: dun gives every ready step to a sub-agent itself. Nothing to do.", nil
 	}
-	picks, left := r.leanGoPlan()
+	picks, left, notes := r.leanGoPlan()
 	var b strings.Builder
 	if len(picks) == 0 && len(left) == 0 {
 		return "No step can go to a sub-agent: a step goes when it is ready (todo, needs done), has an effort, and no child works it. " +
@@ -177,6 +219,9 @@ func (r *Harness) leanGo(dry bool) (string, error) {
 			b.WriteString("Started:\n  " + strings.Join(started, "\n  ") + "\n")
 			r.leanSettle() // the parent's own step handed off: its level back, the next step
 		}
+	}
+	for _, n := range notes {
+		b.WriteString("Note: " + n + "\n")
 	}
 	if len(left) > 0 {
 		b.WriteString("Left:\n")
@@ -225,4 +270,22 @@ func leanGoNoticeText(ids []string) string {
 		word = "steps"
 	}
 	return fmt.Sprintf("[plan] %s %s can go to sub-agents; none runs them until `dunctl plan go` (--dry: the list).", word, strings.Join(ids, ", "))
+}
+
+// leanSetAgentMax is `dunctl plan set-agent-max [n]`: alone, agents.max and
+// its source; with n, the session's override (the same one /limits agents
+// sets, above every other source; config.json is not written).
+func (h *Harness) leanSetAgentMax(arg string) (string, error) {
+	r := h.leanRoot()
+	arg = strings.TrimSpace(arg)
+	if arg == "" {
+		return "agents.max " + r.limitLine(nudgeAgents+".max") + ": sub-agents running at once", nil
+	}
+	n, err := strconv.Atoi(arg)
+	if err != nil || n < 1 {
+		return "", fmt.Errorf("set-agent-max %q: want a whole number, at least 1", arg)
+	}
+	r.limits.set(nudgeAgents+".max", n)
+	r.spawnDrain() // a higher agents.max starts what waits
+	return "agents.max " + r.limitLine(nudgeAgents+".max") + " for this session", nil
 }
