@@ -88,9 +88,11 @@ dun's decisions:
   session, commit, tags, important, public), indexed in dund's `memories` index of the
   project or of the global set. Local first (USER 2026-10-21); `public` is
   recorded and changes nothing yet.
-- **Sub-agents (lean; Carl 2026-11-30)** add and search notes, project or
-  global as the root does; only the parent removes (a child's rm is
-  refused). A child's note has `by: child <session> step <N>` and the tag
+- **Sub-agents (lean; Carl 2026-11-30)** add and search notes and
+  strategies, project or global as the root does; only the parent removes
+  (a child's rm is refused). A child cannot add a constraint (refused:
+  constraints come from the user, and a child never hears the user); it
+  names the rule it needs in its report, and the parent adds it. A child's note has `by: child <session> step <N>` and the tag
   `from-child` for the parent's review. Adds are serialized per process:
   the same name from two children saves both, the second suffixed with a
   hash of its text (a strategy/constraint name taken is refused). A child

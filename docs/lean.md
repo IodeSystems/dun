@@ -354,8 +354,10 @@ What the model gets:
   from the prompt line; with no source left (also `DUN_MEMORY=0`) the verb
   line is not in the prompt.
 - `dunctl memory add|search|rm` (a child may add and search, project or
-  `--global` as the root; rm is the parent's: a child's rm is refused, and
-  it tells its parent in its report). add is the memory tool's add; rm is its void, with the
+  `--global` as the root, and add a memory or a strategy; rm is the
+  parent's: a child's rm is refused, and it tells its parent in its
+  report. A child's `--kind constraint` is refused: constraints come from
+  the user, and the child names the rule in its report). add is the memory tool's add; rm is its void, with the
   same required evidence (`--why`, `--source user|code`), and takes the id
   search prints (`memory:<name>`) or a note's file path (what recall shows).
   To correct a note: rm, then add.
