@@ -124,7 +124,9 @@ func (s *Service) Peers(principal, self string) []proto.PeerSession {
 		if !ses.isMember(principal) || !ses.loaded() {
 			continue
 		}
-		out = append(out, ses.peerRow(self))
+		row := ses.peerRow(self)
+		row.Shared = ses.owner != principal
+		out = append(out, row)
 	}
 	nameSessions(out)
 	return out
@@ -389,8 +391,11 @@ func (s *session) busy() bool {
 // peerRow is the session's row, unnamed (nameSessions names the list).
 func (s *session) peerRow(self string) proto.PeerSession {
 	s.actMu.Lock()
-	wt, branch, last := s.worktree, s.branch, s.lastUser
+	wt, branch, last, active := s.worktree, s.branch, s.lastUser, s.lastActive
 	s.actMu.Unlock()
+	if mt, ok := transcriptTime(s.workspace, s.id); ok {
+		active = mt
+	}
 	if branch == "" {
 		branch = gitBranch(s.workspace)
 	}
@@ -398,7 +403,7 @@ func (s *session) peerRow(self string) proto.PeerSession {
 	// also when the engine works in a dun worktree — so the name never
 	// becomes a dun-worktree-XXXX directory's.
 	row := proto.PeerSession{ID: s.id, Workspace: s.workspace, Worktree: wt, Branch: branch, State: "idle",
-		Attached: s.log.Subscribers(), You: s.id == self}
+		Attached: s.log.Subscribers(), You: s.id == self, LastActive: rfc3339(active)}
 	if s.busy() {
 		row.State = "busy"
 	}

@@ -225,7 +225,7 @@ func OwnCommands(iso string) []proto.CommandSpec {
 			Choices:     choices("stop", "end this session's loop, or loop <id>"),
 			Description: "run a prompt again and again: /loop 10m <prompt>; no interval, the model paces it; alone lists",
 			Help: "/loop 10m <prompt> runs <prompt> now and then every 10 minutes (1m to 24h), until stopped.\n" +
-				"/loop <prompt>, with no interval, lets the model pace it: while a loop runs it has a loop_ctl tool to set the next run or stop; a run that ends without it waits 20m.\n" +
+				"/loop <prompt>, with no interval, lets the model pace it: it sets the next run or stops the loop (`dunctl loop next|stop`; loop_ctl in the legacy profile); a run that ends without it waits 20m.\n" +
 				"A run waits while the session is in a turn. /loop lists the loops, /loop stop [id] ends one; /schedule push|edit|cancel work on loops too."},
 		{Name: "until", Usage: `[turns <N>] [goal <text> [--check "<cmd>"]] [plan] | off`, Group: "session", Text: true,
 			Choices: choices("turns", "stop after N turns: turns 10", "goal", `stop when the goal is met: goal "the tests pass", judged by the model after each turn, or --check "make test" (exit 0 is met)`,

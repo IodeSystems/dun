@@ -189,8 +189,9 @@ func (p *peerLink) List(ctx context.Context) ([]harness.PeerSession, error) {
 	}
 	out := make([]harness.PeerSession, 0, len(rep.Sessions))
 	for _, s := range rep.Sessions {
+		last, _ := time.Parse(time.RFC3339, s.LastActive)
 		out = append(out, harness.PeerSession{ID: s.ID, Name: s.Name, Workspace: s.Workspace, Branch: s.Branch, Worktree: s.Worktree,
-			State: s.State, Task: s.Task, Attached: s.Attached, You: s.You})
+			State: s.State, Task: s.Task, Attached: s.Attached, You: s.You, LastActive: last, Shared: s.Shared})
 	}
 	return out, nil
 }

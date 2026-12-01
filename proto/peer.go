@@ -142,6 +142,11 @@ type PeerSession struct {
 	Attached int    `json:"attached"`
 	Task     string `json:"task,omitempty"`
 	You      bool   `json:"you,omitempty"`
+	// LastActive is as SessionSummary's (RFC3339, UTC; "" unknown).
+	LastActive string `json:"last_active,omitempty"`
+	// Shared: another principal owns it and shared it with the asker
+	// (a member). `dunctl sessions` lists only the asker's own.
+	Shared bool `json:"shared,omitempty"`
 }
 
 // PeerMsg is a message from another session, delivered by dund. Wake: start

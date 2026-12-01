@@ -14,7 +14,8 @@ import (
 )
 
 // The commands a model runs through bash: `dunctl plan …`, `dunctl agent
-// …`, `dunctl bash …`, `dunctl ask` and `dunctl recap`. One table: each
+// …`, `dunctl bash …`, `dunctl memory …`, `dunctl loop …`, `dunctl
+// session …`, `dunctl sessions`, `dunctl ask` and `dunctl recap`. One table: each
 // verb's params are a JSON Schema (Schema), and parsing and every --help
 // are made from it, so another front end (an MCP server) can serve the
 // same table as tools.
@@ -89,6 +90,8 @@ type Verb struct {
 	Params Schema
 	// Aliases are other names for the verb (models guess `plan done`).
 	Aliases []string
+	// Default: the group's verb when none is named (`dunctl loop`).
+	Default bool
 	// FlagAliases map a flag models guess (--title, --desc) to the param
 	// it means, positional or stdin-only included.
 	FlagAliases map[string]string
@@ -236,6 +239,40 @@ var Verbs = []Verb{
 	{Group: "skill", Name: "ls", Method: "skill.ls", Help: "List the skills you can use: name and one-line description. Skills the user switched off are not listed."},
 	{Group: "skill", Name: "show", Method: "skill.show", Help: "Print a skill's instructions and the paths of its other files. Follow what it says.",
 		Params: Schema{{Name: "name", Type: "string", Desc: "the skill's name", Required: true, Pos: true, Show: "<name>"}}},
+	{Group: "memory", Name: "search", Method: "memory.search", Help: "Search the notes saved for this project and every project (and the strategies and constraints): one line per hit, its id (kind:name) and question. read memory:<name> prints a note.",
+		Params:  Schema{{Name: "query", Type: "string", Desc: "what to look for, in words", Required: true, Pos: true, Show: `"<query>"`}},
+		Example: `dunctl memory search "how to deploy"`},
+	{Group: "memory", Name: "add", Method: "memory.add", Help: "Save a note for later sessions on this project; it comes back unasked when a later conversation is about it. " +
+		"Save ONLY what a later session needs and cannot get from the code, the git history or the docs: the user's preferences and corrections, " +
+		"decisions and their reasons, pitfalls found the hard way. Not code facts, file contents or task progress. One fact per note, written to stand alone; " +
+		"no reason or consequence nobody stated, no dates. Prints the note's id.",
+		Params: Schema{
+			{Name: "content", Type: "string", Desc: "the note: the fact and where it applies", Required: true, Pos: true, Show: `"<note>"`},
+			{Name: "question", Type: "string", Desc: "the question it answers, in the words a later user would ask it", Show: `"<question>"`},
+			{Name: "kind", Type: "string", Desc: "memory (a fact, default); strategy (an approach that worked); constraint (a rule the user set, only when the user states it)", Enum: []string{"memory", "strategy", "constraint"}, Show: "memory|strategy|constraint"},
+			{Name: "name", Type: "string", Desc: "a short name, a few words (required for strategy and constraint)", Show: `"<name>"`},
+			{Name: "tags", Type: "array", Desc: "a few short topic words", Show: "build,deploy"},
+			{Name: "global", Type: "boolean", Desc: "holds in every project (how the user works), not just this one", Show: ""},
+			{Name: "public", Type: "boolean", Desc: "share with everyone on this project (default: private to you)", Show: ""},
+		},
+		FlagAliases: map[string]string{"text": "content", "note": "content", "tag": "tags"},
+		Example:     `dunctl memory add "Deploys go through make site-push, never a manual copy" --question "how do I deploy the site?"`},
+	{Group: "memory", Name: "rm", Aliases: []string{"void"}, Method: "memory.rm", Help: "Void a note that no longer holds, with the evidence. It is kept on disk, out of search. To correct one: rm it, then add the corrected note.",
+		Params: Schema{{Name: "id", Type: "string", Desc: "the note: memory:<name> (strategy:<name>, constraint:<name>) as search prints it, or its file path", Required: true, Pos: true, Show: "<id>"},
+			{Name: "why", Type: "string", Desc: "the evidence: the user's own words, or the file you read and what it says", Required: true, Show: `"<evidence>"`},
+			{Name: "source", Type: "string", Desc: "who says so: the user, or the code as it is now", Required: true, Enum: []string{"user", "code"}, Show: "user|code"},
+		},
+		Example: `dunctl memory rm memory:deploy-path --why "the Makefile has no site-push target now" --source code`},
+	{Group: "loop", Name: "ls", Default: true, Method: "loop.ls", Help: "List this session's loops (/loop): id, pace, runs, next run, prompt. Also: dunctl loop."},
+	{Group: "loop", Name: "stop", Method: "loop.stop", Help: "Stop this session's loop that fired last (the one whose prompt you are answering).",
+		Params: Schema{{Name: "reason", Type: "string", Desc: "a few words for the user", Show: `"<why>"`}}},
+	{Group: "loop", Name: "next", Method: "loop.next", Help: "Set when this session's loop that fired last runs next, from now (1m to 24h; outside that it is clamped).",
+		Params: Schema{{Name: "interval", Type: "string", Desc: "time until the next run, e.g. 15m, 2h", Required: true, Pos: true, Show: "<interval>"},
+			{Name: "reason", Type: "string", Desc: "a few words for the user", Show: `"<why>"`}},
+		Example: `dunctl loop next 30m --reason "the build takes about that long"`},
+	{Group: "session", Name: "show", Default: true, Method: "session.show", Help: "This session: id, name, workspace, profile, model, state, task; a sub-agent's parent and step; background jobs. Also: dunctl session."},
+	{Group: "session", Name: "parent", Method: "session.parent", Help: "A sub-agent's parent: the session that started it, its task and state, and the plan step this sub-agent works."},
+	{Name: "sessions", Method: "sessions", Help: "The user's other live root sessions under dund (not sub-agents): name, id, idle or busy, last activity, workspace, task. Read only."},
 	{Name: "ask", Method: "ask", Help: "Ask the user a question and wait for the answer, which is printed: the option picked (with --multi one line per pick) or the user's own words. " +
 		"Give at least two options and the one you recommend. Run it alone as the bash command: then a dun restart while it waits asks it again. " +
 		"From a sub-agent it is a question to the agent that started it (options and flags are sent with it): then end your turn, the answer is your next message.",
@@ -261,7 +298,7 @@ var Verbs = []Verb{
 }
 
 // Groups are the verb groups, in order.
-var Groups = []string{"plan", "agent", "bash", "skill"}
+var Groups = []string{"plan", "agent", "bash", "skill", "memory", "loop", "session"}
 
 func (v Verb) full() string {
 	if v.Group == "" {
@@ -329,7 +366,7 @@ func GroupHelp(group string) string {
 // its help.
 func Help() string {
 	var b strings.Builder
-	b.WriteString(Cmd + ": this dun session's plan, sub-agents, background jobs, skills, ask, recap and MCP servers.\n")
+	b.WriteString(Cmd + ": this dun session's plan, sub-agents, background jobs, skills, memory, loops, session info, ask, recap and MCP servers.\n")
 	for _, v := range Verbs {
 		first, _, _ := strings.Cut(v.Help, ". ")
 		b.WriteString(v.Usage() + "\n  " + strings.TrimSuffix(first, ".") + ".\n")
@@ -346,6 +383,16 @@ func isGroup(name string) bool {
 		}
 	}
 	return false
+}
+
+// groupDefault is the group's Default verb.
+func groupDefault(group string) (Verb, bool) {
+	for _, v := range Verbs {
+		if v.Group == group && v.Default {
+			return v, true
+		}
+	}
+	return Verb{}, false
 }
 
 func find(group, name string) (Verb, bool) {
@@ -374,13 +421,22 @@ func Parse(args []string) (v Verb, params map[string]any, session, help string, 
 		if !isGroup(group) {
 			return v, nil, "", "", fmt.Errorf("%s: no command %q\n%s", Cmd, group, Help())
 		}
-		if len(rest) == 0 || isHelp(rest[0]) {
+		if len(rest) > 0 && isHelp(rest[0]) {
 			return v, nil, "", GroupHelp(group), nil
 		}
-		if v, ok = find(group, rest[0]); !ok {
+		if len(rest) == 0 || strings.HasPrefix(rest[0], "--") {
+			// `dunctl loop`, `dunctl session --session X`: the group's default verb.
+			if v, ok = groupDefault(group); !ok {
+				if len(rest) == 0 {
+					return v, nil, "", GroupHelp(group), nil
+				}
+				return v, nil, "", "", fmt.Errorf("%s %s: no verb %q\n%s", Cmd, group, rest[0], GroupHelp(group))
+			}
+		} else if v, ok = find(group, rest[0]); !ok {
 			return v, nil, "", "", fmt.Errorf("%s %s: no verb %q\n%s", Cmd, group, rest[0], GroupHelp(group))
+		} else {
+			rest = rest[1:]
 		}
-		rest = rest[1:]
 	}
 	params = map[string]any{}
 	var pos []string

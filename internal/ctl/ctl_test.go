@@ -487,3 +487,36 @@ func TestParse_PlanAddContract(t *testing.T) {
 		t.Errorf("aliases: %v %v", p, err)
 	}
 }
+
+// A group with a Default verb runs it when no verb is named (`dunctl
+// loop`); --help is still the group's, and a group without one still asks
+// for a verb.
+func TestParse_GroupDefault(t *testing.T) {
+	v, _, sess, help, err := Parse([]string{"loop"})
+	if err != nil || help != "" || v.Method != "loop.ls" {
+		t.Fatalf("dunctl loop: %s %q %v", v.Method, help, err)
+	}
+	if v, _, sess, _, err = Parse([]string{"loop", "--session", "s2"}); err != nil || v.Method != "loop.ls" || sess != "s2" {
+		t.Errorf("dunctl loop --session: %s %q %v", v.Method, sess, err)
+	}
+	if _, _, _, help, _ = Parse([]string{"loop", "--help"}); !strings.Contains(help, "dunctl loop next <interval>") {
+		t.Errorf("group help: %q", help)
+	}
+	if v, p, _, _, err := Parse([]string{"loop", "next", "15m", "--reason", "build"}); err != nil || v.Method != "loop.next" || p["interval"] != "15m" || p["reason"] != "build" {
+		t.Errorf("loop next: %s %v %v", v.Method, p, err)
+	}
+	if _, _, _, _, err := Parse([]string{"loop", "next"}); err == nil || !strings.Contains(err.Error(), "missing <interval>") {
+		t.Errorf("loop next alone: %v", err)
+	}
+	for line, want := range map[string]string{"session": "session.show", "session parent": "session.parent", "sessions": "sessions"} {
+		if v, _, _, _, err := Parse(strings.Fields(line)); err != nil || v.Method != want {
+			t.Errorf("%s: %s %v", line, v.Method, err)
+		}
+	}
+	if _, _, _, help, err := Parse([]string{"plan"}); err != nil || !strings.Contains(help, "dunctl plan add") {
+		t.Errorf("plan alone: %q %v", help, err)
+	}
+	if _, _, _, _, err := Parse([]string{"plan", "--id", "1"}); err == nil || !strings.Contains(err.Error(), `no verb "--id"`) {
+		t.Errorf("plan --id: %v", err)
+	}
+}

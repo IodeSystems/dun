@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
@@ -26,6 +27,10 @@ type PeerSession struct {
 	Worktree string
 	Attached int
 	You      bool
+	// LastActive is its last activity (zero: unknown); Shared: another
+	// principal owns it (dund's member list).
+	LastActive time.Time
+	Shared     bool
 }
 
 // PeerSent is what a delivery did: the target's id and name, whether it was

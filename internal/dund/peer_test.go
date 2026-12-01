@@ -66,6 +66,36 @@ func TestPeersListOnlyTheOwnersLoadedSessions(t *testing.T) {
 	}
 }
 
+// A row carries the last activity, and marks a session another principal
+// owns and shares with the asker (dunctl sessions lists only the asker's).
+func TestPeerRowLastActiveAndShared(t *testing.T) {
+	svc, _, _ := newSvc(t)
+	a1, _ := svc.Create(alice, t.TempDir(), nil, "")
+	b1, _ := svc.Create(bob, t.TempDir(), nil, "")
+	ses, err := svc.Get(bob, b1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ses.mu.Lock()
+	ses.members = append(ses.members, alice)
+	ses.mu.Unlock()
+	ses.actMu.Lock()
+	ses.lastActive = time.Now()
+	ses.actMu.Unlock()
+	ps := svc.Peers(alice, a1)
+	if len(ps) != 2 {
+		t.Fatalf("rows %v", peerIDs(ps))
+	}
+	for _, p := range ps {
+		if p.Shared != (p.ID == b1) {
+			t.Errorf("%s shared %v", p.ID, p.Shared)
+		}
+		if p.ID == b1 && p.LastActive == "" {
+			t.Errorf("no last active: %+v", p)
+		}
+	}
+}
+
 func TestPeerRowShowsBusyAndTheLastMessage(t *testing.T) {
 	svc, _, _ := newSvc(t)
 	a1, _ := svc.Create(alice, t.TempDir(), nil, "")

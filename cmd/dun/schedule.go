@@ -23,7 +23,7 @@ import (
 const (
 	schedUsage = "usage: /schedule <when> [--to <session>] <text> | list | push <id> <when>|+<dur> | edit <id> [text] | cancel <id>" +
 		" — when: 10m, 2h30m, 15:00, tomorrow 9:00, or an RFC3339 time"
-	loopUsage = "usage: /loop [interval] <prompt> | /loop (lists) | /loop stop [id] — no interval: the model paces it with loop_ctl"
+	loopUsage = "usage: /loop [interval] <prompt> | /loop (lists) | /loop stop [id] — no interval: the model paces it (dunctl loop next)"
 )
 
 // noDund is the answer when the engine has no dund on its stdio (dun --engine).
@@ -232,7 +232,7 @@ func loopCmd(ctx context.Context, ask schedAsk, action string, now time.Time) st
 	if err != nil {
 		return "loop: " + err.Error()
 	}
-	pace := "self-paced: the model sets each next run with loop_ctl"
+	pace := "self-paced: the model sets each next run (dunctl loop next)"
 	if every > 0 {
 		pace = "every " + textfmt.ShortDur(every)
 	}
@@ -311,7 +311,7 @@ func schedListing(es []proto.SchedEntry, now time.Time, loops bool) string {
 // 42m)"; a self-paced loop in its turn has none yet.
 func whenShown(e proto.SchedEntry, now time.Time) string {
 	if e.At.IsZero() {
-		return "running; next run when its turn ends (loop_ctl)"
+		return "running; next run when its turn ends (dunctl loop next)"
 	}
 	abs := e.At.Local().Format("15:04")
 	if y, m, d := e.At.Local().Date(); y != now.Year() || m != now.Month() || d != now.Day() {
@@ -348,6 +348,21 @@ func (p *peerLink) sched(ctx context.Context, req proto.SchedReq) (proto.SchedRe
 		return proto.SchedReply{}, errors.New("dund answered without a schedule (an older dund? restart it: /upgrade)")
 	}
 	return *rep.Sched, nil
+}
+
+// LoopList is this session's loops, for `dunctl loop` (lean).
+func (p *peerLink) LoopList(ctx context.Context) ([]harness.LoopInfo, error) {
+	rep, err := p.sched(ctx, proto.SchedReq{Action: "list"})
+	if err != nil {
+		return nil, err
+	}
+	var out []harness.LoopInfo
+	for _, e := range rep.Entries {
+		if e.Session == rep.Self && e.Loop() {
+			out = append(out, harness.LoopInfo{ID: e.ID, Next: e.At, Every: e.Every, Runs: e.Iteration, Text: e.Text})
+		}
+	}
+	return out, nil
 }
 
 // LoopCtl is loop_ctl through dund. The reason is the person's to read: it

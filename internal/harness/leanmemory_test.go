@@ -1,0 +1,178 @@
+package harness
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/iodesystems/agentkit/agent"
+	"github.com/iodesystems/agentkit/llm"
+	"github.com/iodesystems/dun/internal/ctl"
+	"github.com/iodesystems/dun/internal/memory"
+	"github.com/iodesystems/dun/proto"
+)
+
+// leanMemHarness is a lean root with a RagLink: dund down, so notes are
+// searched on disk.
+func leanMemHarness(t *testing.T) (*Harness, *fakeRag, string) {
+	t.Helper()
+	rag := &fakeRag{down: true}
+	h, ws := leanHarness(t, func(c *Config) { c.Rag = rag })
+	return h, rag, ws
+}
+
+// Lean keeps the tools bash, read and write, and with a RagLink opens the
+// stores, arms recall and names the commands in the prompt; with none,
+// nothing of it.
+func TestLeanMemory_OnWithARagLinkOnly(t *testing.T) {
+	h, _, _ := leanMemHarness(t)
+	if got := strings.Join(h.ToolNames(), ","); got != "bash,read,write" {
+		t.Fatalf("tools: %s", got)
+	}
+	if !h.Remembering() || h.strategyStore() == nil || h.docsPrep == nil {
+		t.Fatalf("remembering %v, strategies %v, recall %v", h.Remembering(), h.strategyStore() != nil, h.docsPrep != nil)
+	}
+	if !strings.Contains(h.Session.System, leanSystemMemory) {
+		t.Errorf("no memory line:\n%s", h.Session.System)
+	}
+	if h.learnOn() {
+		t.Error("lean learns")
+	}
+	off, _ := leanHarness(t)
+	if off.Remembering() || off.docsPrep != nil || strings.Contains(off.Session.System, "dunctl memory") {
+		t.Error("memory with no RagLink")
+	}
+	if _, msg := ctlCall(t, off, off.lean.token, "memory.search", map[string]any{"query": "x"}); !strings.Contains(msg, "memory is off") {
+		t.Errorf("off: %q", msg)
+	}
+}
+
+// add, search, read by id, rm; a child may search and not curate.
+func TestLeanMemory_AddSearchReadRm(t *testing.T) {
+	h, _, _ := leanMemHarness(t)
+	tok := h.lean.token
+	out, msg := ctlCall(t, h, tok, "memory.add", map[string]any{"content": "Deploys go through make site-push.",
+		"question": "how do I deploy the site?", "tags": []string{"deploy"}})
+	if msg != "" || !strings.HasPrefix(out, "saved ") || !strings.Contains(out, "(memory:") {
+		t.Fatalf("add: %q %q", out, msg)
+	}
+	id := out[strings.Index(out, "(memory:")+1 : strings.Index(out, ")")]
+
+	out, msg = ctlCall(t, h, tok, "memory.search", map[string]any{"query": "deploy site"})
+	if msg != "" || !strings.Contains(out, id+" — how do I deploy the site?") {
+		t.Fatalf("search: %q %q", out, msg)
+	}
+	if out, _ = ctlCall(t, h, tok, "memory.search", map[string]any{"query": "zebra"}); out != "No notes match." {
+		t.Errorf("no match: %q", out)
+	}
+	if got := callTool(t, h, "read", map[string]any{"path": id}); !strings.Contains(got, "make site-push") {
+		t.Errorf("read %s: %q", id, got)
+	}
+
+	child := ctl.NewToken()
+	h.lean.srv.Allow(child, ctl.Caller{Session: "c1", Role: ctl.RoleChild, Ref: h})
+	if out, msg = ctlCall(t, h, child, "memory.search", map[string]any{"query": "deploy"}); msg != "" || !strings.Contains(out, id) {
+		t.Errorf("child search: %q %q", out, msg)
+	}
+	if _, msg = ctlCall(t, h, child, "memory.add", map[string]any{"content": "x"}); !strings.Contains(msg, "sub-agent does not save") {
+		t.Errorf("child add: %q", msg)
+	}
+
+	if _, msg = ctlCall(t, h, tok, "memory.rm", map[string]any{"id": id}); !strings.Contains(msg, "why is required") {
+		t.Errorf("rm without why: %q", msg)
+	}
+	out, msg = ctlCall(t, h, tok, "memory.rm", map[string]any{"id": id, "why": "the user said so", "source": "user"})
+	if msg != "" || !strings.HasPrefix(out, "voided ") {
+		t.Fatalf("rm: %q %q", out, msg)
+	}
+	if out, _ = ctlCall(t, h, tok, "memory.search", map[string]any{"query": "deploy site"}); out != "No notes match." {
+		t.Errorf("voided note still found: %q", out)
+	}
+	if _, msg = ctlCall(t, h, tok, "memory.rm", map[string]any{"id": "deploy", "why": "x", "source": "user"}); !strings.Contains(msg, "not a note id") {
+		t.Errorf("bad id: %q", msg)
+	}
+}
+
+// An important note is in the standing list, worded for read; /memories
+// and its listing work in lean.
+func TestLeanMemory_StandingList(t *testing.T) {
+	h, _, _ := leanMemHarness(t)
+	out, err := h.MemoriesCommand("add constraint no-force-push Never force-push main.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.MemoriesCommand("important constraint:no-force-push"); err != nil {
+		t.Fatalf("%s: %v", out, err)
+	}
+	h.turnMu.Lock()
+	h.rebuildTools()
+	h.turnMu.Unlock()
+	sys := h.Session.System
+	if !strings.Contains(sys, "## Standing constraints") || !strings.Contains(sys, "- constraint:no-force-push") ||
+		!strings.Contains(sys, "with read on its path") || strings.Contains(sys, "file_read") {
+		t.Errorf("standing list:\n%s", sys)
+	}
+	if len(h.Memories()) != 1 {
+		t.Errorf("memories: %+v", h.Memories())
+	}
+}
+
+// A recalled note names lean's commands, not the memory tool or file_read.
+func TestLeanMemory_RecallWording(t *testing.T) {
+	h, rag, ws := leanMemHarness(t)
+	rag.setDown(false)
+	p := filepath.Join(h.memoryStore().Dir(), "zebra.md")
+	writeRule(t, p, "---\nquestion: how do zebra deploys work?\n---\nZebra deploys in this repo need --frostbite.")
+	rag.mu.Lock()
+	rag.hits = map[string][]proto.RagHit{memory.KeyFor(ws): {{Path: "file://" + p, Title: "zebra", Text: "x", Score: 1, Matched: 2, Terms: 2}}}
+	rag.mu.Unlock()
+	aside := surfaceOnce(t, h, "zebra deploys")
+	if !strings.Contains(aside, "--frostbite") || !strings.Contains(aside, "dunctl memory rm") || strings.Contains(aside, "memory action=") {
+		t.Errorf("recall:\n%s", aside)
+	}
+}
+
+// leanForkRunner answers the memory fork with two bash calls: one is
+// dunctl memory add, the other must not run.
+type leanForkRunner struct {
+	tools [][]llm.ToolDef
+	opts  []*llm.ChatOpts
+}
+
+func (r *leanForkRunner) ChatStream(_ context.Context, _ []llm.Message, tools []llm.ToolDef, opts *llm.ChatOpts) (<-chan llm.StreamChunk, error) {
+	r.tools, r.opts = append(r.tools, tools), append(r.opts, opts)
+	ch := make(chan llm.StreamChunk, 3)
+	call := func(id, cmd string) *llm.ToolCall {
+		tc := &llm.ToolCall{ID: id}
+		tc.Function.Name, tc.Function.Arguments = "bash", `{"command":`+jsonString(cmd)+`}`
+		return tc
+	}
+	ch <- llm.StreamChunk{ToolCall: call("a", "touch /tmp/dun-lean-fork-must-not-run")}
+	ch <- llm.StreamChunk{ToolCall: call("b", `dunctl memory add "The user wants fragments, not prose." --question "how terse should answers be?"`)}
+	ch <- llm.StreamChunk{Done: true}
+	close(ch)
+	return ch, nil
+}
+
+// /remember in lean forces bash (the turn's own tool set, for the cache)
+// and runs only the dunctl memory add.
+func TestLeanMemory_RememberForksOnBash(t *testing.T) {
+	h, _, _ := leanMemHarness(t)
+	r := &leanForkRunner{}
+	h.Session.Runner = r
+	_ = h.store.Append(context.Background(), h.Session.SessionID, agent.Entry{ID: "u1", Kind: agent.KindUser, Content: "short answers please"})
+	out, err := h.Remember(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "not run") || !strings.Contains(out, "saved ") {
+		t.Errorf("results: %q", out)
+	}
+	if len(r.opts) != 1 || !strings.Contains(r.opts[0].ToolChoice, `"name":"bash"`) || len(r.tools[0]) != len(h.Session.Tools) {
+		t.Fatalf("fork: %d calls, choice %+v", len(r.opts), r.opts)
+	}
+	if got := h.Memories(); len(got) != 1 || got[0].Question != "how terse should answers be?" {
+		t.Errorf("memories: %+v", got)
+	}
+}

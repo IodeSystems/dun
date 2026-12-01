@@ -130,7 +130,16 @@ type hitSources struct {
 	// extension's document by its id (raglit's get_document,
 	// modelToolName); "" without one.
 	reader string
+	// lean: the notice names lean's commands (read, dunctl memory), not
+	// file_read and the memory tool (leanmemory.go).
+	lean bool
 }
+
+// leanHitWording is a recall notice's wording for lean.
+var leanHitWording = strings.NewReplacer(
+	"memory action=refine (or void if it no longer applies) with why and source", "dunctl memory rm <id> --why \"…\" --source user|code, then add the corrected note",
+	"memory action=refine or void fixes one that is wrong, with why and source", "dunctl memory rm <path> --why \"…\" --source user|code voids one that is wrong",
+	"Read it with file_read if it helps.", "Read it with read if it helps.")
 
 // hitMeta is what raglit says about a hit besides its score (e66a3df on):
 // the best cosine among the document's fragments in this search (HasSim
@@ -670,6 +679,9 @@ func docsPreparer(store *sessionStore, finder agent.DocFinder, opts agent.Finder
 				}
 			}
 			content := b.String()
+			if src != nil && src.lean {
+				content = leanHitWording.Replace(content)
+			}
 			if err := store.Append(ctx, sessionID, agent.Entry{
 				ID: uuid.New().String(), Kind: agent.KindNotification, Tag: tagDocs,
 				Content: content, CreatedAt: time.Now().UnixNano(),

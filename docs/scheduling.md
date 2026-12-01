@@ -1,9 +1,11 @@
 # Scheduled messages and loops
 
-Why `/schedule`, `/loop` and `loop_ctl` are built the way they are. Code:
+Why `/schedule`, `/loop` and `dunctl loop` (the legacy profile's
+`loop_ctl` tool) are built the way they are. Code:
 `internal/dund/schedule.go` (the scheduler), `cmd/dun/schedule.go` (the
-commands, the time parser), `internal/harness/loopctl.go` (the tool), `proto/schedule.go`
-(the wire types).
+commands, the time parser), `internal/harness/leanloop.go` (`dunctl loop`),
+`internal/harness/loopctl.go` (the legacy tool), `proto/schedule.go` (the
+wire types).
 
 Request (USER, 2026-10-27): "managers might need to push scheduled events or
 change messaging if needed" → "Push the send date, alter message"; "same
@@ -74,7 +76,7 @@ with /loop (like claude it installs a loop_ctl() tool)".
   one message nobody wants. A one-shot message goes anyway; it is news.
 - **Self-paced**: a run leaves the entry with no time (`Awaiting`) until the
   session's turn ends (dund sees `done`/`error` in the event reader). If the
-  model called `loop_ctl` in that turn, its time is set already; if not, the
+  model ran `dunctl loop next` (legacy: `loop_ctl`) in that turn, its time is set already; if not, the
   default (`selfPaceDefault`, 20m) applies and a `schedule` notification in
   the session says so. A dund restart while one is awaiting applies the
   default, since the new dund will never see that turn end. So does an
@@ -84,10 +86,33 @@ with /loop (like claude it installs a loop_ctl() tool)".
   and an engine stopped mid-turn sends no `done`; found live, a loop was
   deferred twice for a session with no engine.
 - Interval bounds 1m..24h (`loopMin`, `loopMax`), also the clamp on
-  `loop_ctl`'s `next_in`: faster is a busy-wait paid in model calls, slower
+  `dunctl loop next <interval>` (`loop_ctl`'s `next_in`): faster is a busy-wait paid in model calls, slower
   is a reminder, which `/schedule` is for.
 
-## loop_ctl
+## dunctl loop
+
+Lean (the default profile) has no loop_ctl tool; the model runs (aw4
+i_1m8qf95g0f3arfwb6kwye5, D4):
+
+```
+dunctl loop [ls]                          this session's loops: id, pace, runs, next run, prompt
+dunctl loop next <interval> [--reason …]  the loop that fired last runs next <interval> from now (clamped 1m..24h)
+dunctl loop stop [--reason …]             the loop that fired last ends
+```
+
+- Same link (`Config.Loops`, the engine's peer link) and the same dund
+  operation as loop_ctl (`loop_ctl` in `SchedReq`): next and stop act on the
+  session's loop that fired last, no id. ls is the `list` operation, kept to
+  the asking session's loops (`peerLink.LoopList`).
+- The root's: a child may list (its root's loops), not pace or stop, as a
+  child never had loop_ctl.
+- Nothing in the system prompt. dund does not know the session's profile,
+  so a lean engine rewrites the firing's bracket as it takes the message
+  (`leanLoopText`): ``[loop 3, run 2, self-paced: `dunctl loop next
+  <interval>` sets the next run (else 20m), `dunctl loop stop` ends it]``,
+  ``[loop 3, run 2, every 10m: `dunctl loop stop` ends it]``.
+
+## loop_ctl (legacy profile)
 
 - **Listed only while the session has a loop.** Every first request is
   measured; a tool nobody can use is tokens in every one. The same rule as

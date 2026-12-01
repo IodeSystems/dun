@@ -227,7 +227,8 @@ func (h *Harness) rebuildLean() {
 	dispatch = withToolEvents(dispatch, h)
 	dispatch = withLedger(dispatch, h)
 	dispatch = withCallInfo(dispatch, h)
-	dispatch = withLeanTrack(dispatch, h) // a child's reads and writes (leanconduct.go)
+	dispatch = withLeanTrack(dispatch, h)            // a child's reads and writes (leanconduct.go)
+	dispatch, memF, stratF := h.leanMemory(dispatch) // the notes' stores; read memory:<name> (leanmemory.go)
 	dispatch = withLeanNames(dispatch, h, mcpNames)
 	h.hostDispatch.Store(nil)
 	h.Tools = mcpTools
@@ -252,8 +253,9 @@ func (h *Harness) rebuildLean() {
 	est := measureSystem(context.Background(), nil, sys, "", "", defs, nil)
 	h.setSystemBreakdown(est)
 	go h.setSystemBreakdown(measureSystem(context.Background(), h.client, sys, "", "", defs, nil))
-	h.docsPrep = nil
-	h.Session.Preparer = h.withBudgetNotice(nil)
+	docs := h.leanRecall(memF, stratF) // nil with no notes
+	h.docsPrep = docs
+	h.Session.Preparer = h.withBudgetNotice(docs)
 	// A server started or stopped, or a direct server's tools joined or
 	// left the list: the model is told, once (leanmcp.go, leandirect.go).
 	h.leanMCPAnnounce(h.leanDirectDelta(mcpTools))
