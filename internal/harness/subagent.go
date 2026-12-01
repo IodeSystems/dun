@@ -952,11 +952,13 @@ func (s *subAgent) work(ctx context.Context, h *Harness, first UserInput) (agent
 	s.setJobsLeft("")
 	for ctx.Err() == nil {
 		if m, ok := g.TakeHeld(); ok {
+			g.Begin() // a turn runs: a tell is queued for it
 			mark = g.News()
 			keep(s.ask(ctx, h, m))
 			continue
 		}
 		if len(h.QueuedUser()) > 0 {
+			g.Begin()
 			mark = g.News()
 			keep(h.Continue(ctx))
 			continue
@@ -968,6 +970,7 @@ func (s *subAgent) work(ctx context.Context, h *Harness, first UserInput) (agent
 			if len(h.QueuedUser()) == 0 {
 				autos++
 			}
+			g.Begin()
 			mark = g.News()
 			keep(h.Continue(ctx))
 			continue
