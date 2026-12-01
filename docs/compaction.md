@@ -127,7 +127,10 @@ without a fold) only the bounding rungs ever run.
   on.
 - **Rescue and overflow [D].** `internal/harness/rescue.go` folds when the endpoint refuses a
   prompt (≤2 passes, each entry's head only); `internal/harness/overflow.go` folds on a
-  length cut only when the room left is under one reservation.
+  length cut only when the room left is under one reservation. A cut at the output cap
+  (not the window) never folds and says so in the hint: agentkit's `Overflow.FinishReason`
+  (`max_tokens`) and `Overflow.MaxTokens` (Generated at the cap on the wire) decide it;
+  with neither reported, the old room-left estimate decides.
 - **Sub-agents [D].** Context offloading first (`internal/harness/subagent.go:23-34`): the
   child's tokens die with it.
 
