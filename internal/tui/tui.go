@@ -73,7 +73,7 @@ type TuiOpts struct {
 	// through dund (internal/dund allowedFlags). --no-rag and --no-lsp are
 	// here as rag/lsp = "false".
 	NoTools bool
-	// Profile is --profile / --lean / DUN_PROFILE / DUN_LEAN when one of them
+	// Profile is --profile / --lean / DUN_PROFILE / DUN_LEAN (never legacy: refused) when one of them
 	// says (harness lean.go): passed to the engine. "" leaves it to the
 	// engine (the default, or the resumed session's own).
 	Profile string

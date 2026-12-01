@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/iodesystems/dun/internal/harness"
 )
 
 // Engine is one running `dun --engine`: commands go in on Stdin, events come out on
@@ -135,6 +137,9 @@ func checkArgs(args []string) error {
 			}
 		} else if hasEq {
 			_, val, _ = strings.Cut(args[i], "=")
+		}
+		if name == "--profile" && strings.EqualFold(strings.TrimSpace(val), harness.ProfileLegacy) {
+			return fmt.Errorf("engine flag --profile: %w", harness.ErrLegacyRemoved)
 		}
 		if name == "--settle-delay" {
 			if err := checkSettleDelay(val); err != nil {

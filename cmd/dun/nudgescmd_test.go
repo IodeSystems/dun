@@ -30,6 +30,18 @@ func runNudges(t *testing.T, env map[string]string, args ...string) string {
 	return out.String()
 }
 
+// runNudgesArgs is runNudges for a run that may fail: stderr and the exit code.
+func runNudgesArgs(t *testing.T, env map[string]string, args ...string) (string, int) {
+	t.Helper()
+	var out, errw bytes.Buffer
+	code := nudgesCmd(args, func(k string) string { return env[k] }, &out, &errw)
+	return errw.String(), code
+}
+
+func runNudgesCode(t *testing.T, env map[string]string) (string, int) {
+	return runNudgesArgs(t, env)
+}
+
 // row is the table's line for nudge name, spaces collapsed.
 func row(t *testing.T, table, name string) string {
 	t.Helper()
@@ -44,9 +56,9 @@ func row(t *testing.T, table, name string) string {
 
 func TestNudgesCmd_Table(t *testing.T) {
 	nudgesHome(t, `{"nudges":{"plan-rounds":{"on":false},"recap-large":{"chars":30000},"loop-guard":{"repeats":5},"bogus":{}}}`)
-	out := runNudges(t, map[string]string{"DUN_LOOP_REPEATS": "4"}, "--legacy")
+	out := runNudges(t, map[string]string{"DUN_LOOP_REPEATS": "4"})
 	for name, want := range map[string]string{
-		"plan-rounds":    "plan-rounds | off (file) | rounds=25 rounds | plannudge.go",
+		"plan-rounds":    "plan-rounds | off (profile) | rounds=25 rounds | plannudge.go",
 		"recap-large":    "recap-large | on (default) | chars=30000 chars (file) | recap.go",
 		"loop-guard":     "loop-guard | on (env) | repeats=4 calls (env), ask_after=2 calls | loopguard.go",
 		"overflow-hint":  "overflow-hint | fixed | - | overflow.go",
@@ -83,12 +95,15 @@ func TestNudgesCmd_LeanAndJSON(t *testing.T) {
 			}
 		}
 	}
-	// The profile rule is the session's: lean unless DUN_LEAN=0 / DUN_PROFILE=legacy.
-	if strings.Contains(runNudges(t, map[string]string{"DUN_PROFILE": "legacy"}), "lean preset:") {
-		t.Error("DUN_PROFILE=legacy shows no preset")
+	// Legacy spellings are refused (the legacy profile was removed).
+	for _, env := range []map[string]string{{"DUN_PROFILE": "legacy"}, {"DUN_LEAN": "0"}} {
+		out, code := runNudgesCode(t, env)
+		if code != 2 || !strings.Contains(out, "legacy profile was removed") {
+			t.Errorf("%v: code %d out %q", env, code, out)
+		}
 	}
-	if strings.Contains(runNudges(t, map[string]string{"DUN_LEAN": "0"}), "lean preset:") {
-		t.Error("DUN_LEAN=0 shows no preset")
+	if out, code := runNudgesArgs(t, nil, "--legacy"); code != 2 || !strings.Contains(out, "legacy profile was removed") {
+		t.Errorf("--legacy: code %d out %q", code, out)
 	}
 	if !strings.Contains(runNudges(t, nil), "lean preset:") {
 		t.Error("the default profile shows the preset")
@@ -105,7 +120,7 @@ func TestNudgesCmd_SetReset(t *testing.T) {
 	if out := runNudges(t, nil, "set", "agents.max", "4"); !strings.Contains(out, "saved agents.max = 4") {
 		t.Errorf("set: %s", out)
 	}
-	out := runNudges(t, nil, "--legacy")
+	out := runNudges(t, nil)
 	if got := row(t, out, "agents"); !strings.HasPrefix(got, "agents | limit | max=4 agents (file), notice_chars=4000 chars, budget=0 tokens") {
 		t.Errorf("agents row: %s", got)
 	}

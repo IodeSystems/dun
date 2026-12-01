@@ -512,23 +512,10 @@ func Resolve(dir, workspace, raglitHome string, base []Server, sess map[string]S
 }
 
 // LeanProfile reports whether the profile in use outside a session (the
-// dun CLI, dund, LoadServers) is lean: DUN_PROFILE, else DUN_LEAN, read as
-// a session's start reads them (harness.ProfileWanted). Unset is lean, the
-// default profile.
-func LeanProfile() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("DUN_PROFILE"))) {
-	case "legacy":
-		return false
-	case "":
-	default:
-		return true
-	}
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("DUN_LEAN"))) {
-	case "0", "false", "off", "no":
-		return false
-	}
-	return true
-}
+// dun CLI, dund, LoadServers) is lean. Always: the legacy profile was
+// removed, and a session start refuses DUN_PROFILE=legacy and DUN_LEAN=0
+// (harness.ProfileWanted).
+func LeanProfile() bool { return true }
 
 // ResolveProfile is ResolveFor the profile in use (LeanProfile).
 func ResolveProfile(dir, workspace, raglitHome string, base []Server, sess map[string]SessionServer, flags map[string]bool) ([]Server, error) {
