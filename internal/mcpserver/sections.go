@@ -1,9 +1,11 @@
 package mcpserver
 
 import (
+	"log"
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
 )
@@ -100,23 +102,76 @@ type RagConfig struct {
 	MaxFileKB   int      `json:"max_file_kb,omitempty"`
 	MaxDirFiles int      `json:"max_dir_files,omitempty"`
 	MaxDirMB    int      `json:"max_dir_mb,omitempty"`
+
+	// The dund-wide caps and the pinned list (docs/rag.md, "Caps"). Global
+	// only: read from the user file (LoadRagGlobal); a project's dun.json
+	// that sets one has it ignored. Zero: the default.
+	MaxOpen          int      `json:"max_open,omitempty"`           // open project sets, LRU close; default 4
+	IdleCloseMin     int      `json:"idle_close_min,omitempty"`     // close a set unused this long; default 10
+	RSSBudgetPct     int      `json:"rss_budget_pct,omitempty"`     // percent of RAM for dund's RSS; default 25
+	Pinned           []string `json:"pinned,omitempty"`             // project roots indexed at start and hourly
+	AutoloadEveryMin int      `json:"autoload_every_min,omitempty"` // default 60
+	AutoloadMaxMB    int      `json:"autoload_max_mb,omitempty"`    // skip a pinned project whose index is larger; default 1024
+}
+
+// globalOnly clears the keys that only the user file may set, and names
+// the ones that were set.
+func (c *RagConfig) globalOnly() (set []string) {
+	for k, on := range map[string]bool{"max_open": c.MaxOpen != 0, "idle_close_min": c.IdleCloseMin != 0,
+		"rss_budget_pct": c.RSSBudgetPct != 0, "pinned": len(c.Pinned) > 0,
+		"autoload_every_min": c.AutoloadEveryMin != 0, "autoload_max_mb": c.AutoloadMaxMB != 0} {
+		if on {
+			set = append(set, k)
+		}
+	}
+	slices.Sort(set)
+	c.MaxOpen, c.IdleCloseMin, c.RSSBudgetPct, c.Pinned, c.AutoloadEveryMin, c.AutoloadMaxMB = 0, 0, 0, nil, 0, 0
+	return set
+}
+
+// LoadRagGlobal is the user file's rag section: where the global keys are
+// read. nil when there is none.
+func LoadRagGlobal() *RagConfig {
+	f, err := ReadConfig(UserServersFile())
+	if err != nil || f == nil || f.Rag == nil {
+		return nil
+	}
+	cp := *f.Rag
+	return &cp
+}
+
+var ignoredWarned sync.Map
+
+// warnIgnored logs once per file and key that a project file set a
+// global-only key.
+func warnIgnored(path string, keys []string) {
+	for _, k := range keys {
+		if _, dup := ignoredWarned.LoadOrStore(path+"\x00"+k, true); !dup {
+			log.Printf("dun: %s: rag.%s is global (the user file); ignored here", path, k)
+		}
+	}
 }
 
 // LoadRag resolves the effective rag config across the same layers as
 // LoadFiles. nil means no section anywhere: the defaults.
 func LoadRag(dir string) *RagConfig {
 	var out *RagConfig
-	for _, p := range append([]string{UserServersFile()}, serverConfigPaths(dir)...) {
+	user := UserServersFile()
+	for _, p := range append([]string{user}, serverConfigPaths(dir)...) {
 		f, err := ReadConfig(p)
 		if err != nil || f == nil || f.Rag == nil {
 			continue
 		}
+		layer := *f.Rag
+		if p != user {
+			warnIgnored(p, layer.globalOnly())
+		}
 		if out == nil {
-			cp := *f.Rag
+			cp := layer
 			out = &cp
 			continue
 		}
-		merged := mergeRag(*out, *f.Rag)
+		merged := mergeRag(*out, layer)
 		out = &merged
 	}
 	return out

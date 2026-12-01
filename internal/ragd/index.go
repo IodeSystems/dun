@@ -58,6 +58,7 @@ func (h *Host) Index(q proto.RagIndex, files []string) (*proto.RagIndexed, error
 	if !filepath.IsAbs(q.Root) {
 		return nil, fmt.Errorf("rag: %q is not an absolute path", q.Root)
 	}
+	defer h.holdIndex(q.Project)()
 	raw := filepath.Clean(q.Root)
 	root := fsutil.Canon(raw)
 	files = canonFiles(raw, root, files)

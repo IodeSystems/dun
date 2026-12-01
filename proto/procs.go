@@ -24,6 +24,34 @@ type ProcsList struct {
 type ProcRag struct {
 	Embed   ProcRagEmbed   `json:"embed"`
 	Indexes []ProcRagIndex `json:"indexes"`
+	// Sets is the project-set caps' state; nil from a dund before them.
+	Sets *ProcRagSets `json:"sets,omitempty"`
+}
+
+// ProcRagSets is the open project sets against their caps (docs/rag.md,
+// "Caps"). Closed counts closes by reason: lru, idle, memory. Skipped counts
+// sweeps over max_open that found every other set busy. RSSMB, RAMMB and
+// BudgetMB are 0 where dund cannot read them (not Linux).
+type ProcRagSets struct {
+	Open         int                 `json:"open"`
+	Max          int                 `json:"max_open"`
+	IdleCloseMin int                 `json:"idle_close_min"`
+	BudgetPct    int                 `json:"rss_budget_pct"`
+	RSSMB        int64               `json:"rss_mb"`
+	RAMMB        int64               `json:"ram_mb"`
+	BudgetMB     int64               `json:"budget_mb"`
+	Closed       map[string]int      `json:"closed"`
+	Skipped      int                 `json:"skipped"`
+	Sweeps       int64               `json:"sweeps"`
+	Indexed      []ProcRagSetIndexed `json:"indexed,omitempty"`
+}
+
+// ProcRagSetIndexed is how long the project's last rag_index call took (the
+// walk and the queueing; the jobs run after it).
+type ProcRagSetIndexed struct {
+	Project string    `json:"project"`
+	Ms      int64     `json:"ms"`
+	At      time.Time `json:"at"`
 }
 
 // ProcRagEmbed is the embed backend. Model "" is no embed model (search by

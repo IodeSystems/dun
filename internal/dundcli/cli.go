@@ -303,6 +303,7 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string, o dundapi.Optio
 		return err
 	}
 	srv.SetRag(rag)
+	stopRagAuto := dund.StartRagAuto(rag)
 	// The HTTP listener (web.go): web.json decides; the flag seeds it.
 	webSt, seeded, err := effectiveWeb(l.home, httpAddr)
 	if err != nil {
@@ -388,6 +389,7 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string, o dundapi.Optio
 	}
 	// Before the re-exec too: a job cut off here goes back on the queue for
 	// the next dund, rather than showing as an error.
+	stopRagAuto()
 	rag.Close(ragd.DrainGrace)
 	if !detached {
 		svc.Close() // a stop: every engine ends (PrepareStop recorded the work)

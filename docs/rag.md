@@ -702,6 +702,78 @@ Code: `internal/ragd/meter.go`, `proto/procs.go` (`ProcRag`),
   under the raglit daemon's row, from `raglit status --json --all`, which
   raglit does not have yet. nil: not read.
 
+## Built: caps and pinned auto-load
+
+USER 2026-11-30 (roadmap item 4): do not overload the machine with open
+indexes. Design from poly-lsp-mcp's fleet caps (`docs/rag.md` at d9123d4f,
+"Design: auto-load, caps and priority"); Carl accepted: a pinned list, no
+recent-project auto-index, caps read-only in `/rag`, set in dun.json,
+global only. Code: `internal/ragd/caps.go`, `internal/dund/ragauto.go`,
+`mcpserver.RagConfig`. Tests: `internal/ragd/caps_test.go`,
+`internal/dund/ragauto_test.go`, `internal/mcpserver/raglobal_test.go`.
+
+The unit is the **project set**: a project's `code` and `docs` Stores and
+their worktree branches. Memories, strategies and sessions are not capped.
+A close frees memory only; the next search or `rag_index` reopens the set
+from disk (`store`), with no re-index. At dund start every set on disk opens
+(its queued jobs resume), then the caps apply with each set's last use set
+to its index file's mtime.
+
+| Key (user `mcp.json`, `rag` section) | Default | Effect |
+|---|---|---|
+| `max_open` | 4 | sets open at once; over it the least recently used closes (`lru`) |
+| `idle_close_min` | 10 | a set with no search and no job this long closes (`idle`) |
+| `rss_budget_pct` | 25 | over this share of RAM for dund's RSS, the largest set (index bytes on disk) closes, one per sweep (`memory`); Linux only |
+| `pinned` | [] | project roots indexed at start and every `autoload_every_min` |
+| `autoload_every_min` | 60 | |
+| `autoload_max_mb` | 1024 | a pinned project whose index on disk is larger is skipped, logged |
+
+A project's dun.json that sets one of these has it ignored and logged once
+(`LoadRag`). The dund re-reads the user file every 30 s (`ragAutoTick`), so
+a change applies without a restart.
+
+**Busy is never closed.** A set is busy while a search, ingest, tag, forget,
+sync, jobs or index call holds it (`Host.hold`), while a vector backfill
+runs, or while a job is pending or running in any of its Stores. Over
+`max_open` with every other set busy, the set stays open and the sweep logs
+it (`skipped`). One race remains: the runner may take a Store pointer in the
+instant before a close of an idle set; its claim then fails and the job is
+retried on the next open.
+
+**Pinned schedule.** One pinned project per tick, in list order, when it is
+due and no job is queued or running in any open code or docs index (a
+session's job, or the previous pinned project's). A pinned project is a set
+like any other: it idles out 10 minutes after its jobs finish and reopens at
+its next due time.
+
+**Metrics** (`dun ps --json`, `rag.sets`): open and max sets, `rss_mb`,
+`ram_mb`, `budget_mb`, closes by reason, skipped sweeps, and per project the
+last `rag_index` call's duration (walk and queue; the jobs run after it).
+Not built: a `/rag` pane for the caps (read-only there per the decision), the
+priority boosts, sources and session retention of the design.
+
+### Measured: dund RSS by open sets
+
+2026-11-30, a test dund (own temp rag root, FTS only: no embed model, so no
+vectors), Linux, `VmRSS` after a GC and `FreeOSMemory`, each row a fresh
+process opening k of eight real repos under `~/local/src/iodesystems` (raglit,
+corrallm, gwag, zdx-go, homelab-horizon, emuni, zest, autowork3; read-only
+sources) and running 10 searches in each set's code and docs:
+
+| Open sets | Index bytes on disk | dund RSS | Over empty |
+|---|---|---|---|
+| 0 | 0 | 23 MB | 0 |
+| 1 | 25 MB | 38 MB | +15 MB |
+| 4 | 144 MB | 69 MB | +46 MB |
+| 8 | 247 MB | 99 MB | +76 MB |
+
+About 10 MB per set, 30-45% of the set's index bytes on disk. Closing
+back to one set freed 29 MB of 99 (RSS after `FreeOSMemory`, same process).
+The defaults stand: 4 sets cost about 50 MB, so `rss_budget_pct` 25 binds
+only on a small machine (it is 1 GB at 4 GB RAM). Not measured: vectors
+(an index with an embed model holds more per set) and a set mid-ingest.
+Re-measure with an embed model before lowering `max_open` for memory.
+
 ## Slices
 
 1. raglit: split attest into types and service; semver tags (raglit's call).

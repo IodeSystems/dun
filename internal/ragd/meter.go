@@ -439,6 +439,7 @@ func (h *Host) Status() *proto.ProcRag {
 		out.Indexes = append(out.Indexes, ix.m.snapshot(now, p, r, je, jeAt, chilled))
 	}
 	sort.Slice(out.Indexes, func(i, j int) bool { return out.Indexes[i].Name < out.Indexes[j].Name })
+	out.Sets = h.capsStatus()
 	return out
 }
 
