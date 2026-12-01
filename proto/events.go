@@ -61,6 +61,7 @@ func init() {
 	event[McpTools]("mcp_tools")
 	event[McpLogin]("mcp_login")
 	event[Switches]("switches")
+	event[RagProjects]("rag_projects")
 	event[SkillFile]("skill_file")
 	event[Extensions]("extensions")
 	event[Plan]("plan")
@@ -1261,6 +1262,52 @@ type Switches struct {
 	// Search is where the kind looks, a line each, for a pane under the
 	// list (the rules: the root files' names, the import rule, the caps).
 	Search []string `json:"search,omitempty"`
+}
+
+// RagProjects is /rag projects for a TUI: the control command "ragprojects"
+// with the action "view" (then an operation, if any: "pin|unpin|index
+// <project>", "keep <days|unset> [--global|--project]") answers with it.
+// Message is the operation's outcome. Every other client gets the same
+// facts as text in a ControlEvent.
+type RagProjects struct {
+	// Down: dund did not answer (Rows empty); Note says why.
+	Down    bool            `json:"down,omitempty"`
+	Note    string          `json:"note,omitempty"`
+	Message string          `json:"message,omitempty"`
+	Current string          `json:"current,omitempty"` // this session's project
+	Rows    []RagProjectRow `json:"rows"`
+	// The caps, read-only: set in the user file (CapsFile).
+	Open      int    `json:"open"`
+	MaxOpen   int    `json:"max_open"`
+	IdleMin   int    `json:"idle_close_min"`
+	BudgetPct int    `json:"rss_budget_pct"`
+	RSSMB     int64  `json:"rss_mb"`
+	BudgetMB  int64  `json:"budget_mb"`
+	EveryMin  int    `json:"autoload_every_min"`
+	AutoMaxMB int    `json:"autoload_max_mb"`
+	CapsFile  string `json:"caps_file"`
+	// Retention: days a closed session's folded history is kept, as set at
+	// each scope (0 unset) and in force.
+	KeepGlobal  int `json:"keep_global,omitempty"`
+	KeepProject int `json:"keep_project,omitempty"`
+	Keep        int `json:"keep"`
+	// Sources and Boosts are shown, not edited: they are not config keys.
+	Sources []string `json:"sources,omitempty"`
+	Boosts  []string `json:"boosts,omitempty"`
+}
+
+// RagProjectRow is one project of RagProjects. Root is "" when no pinned
+// entry or session of this machine names the project's directory. Files and
+// LastIndex as ProcRagProject (Files -1: closed, not counted; LastIndex is
+// Unix seconds, 0 never).
+type RagProjectRow struct {
+	Project   string `json:"project"`
+	Root      string `json:"root,omitempty"`
+	Pinned    bool   `json:"pinned,omitempty"`
+	State     string `json:"state"`
+	Files     int64  `json:"files"`
+	Bytes     int64  `json:"bytes"`
+	LastIndex int64  `json:"last_index,omitempty"`
 }
 
 // SkillFile answers the control command "skillfile", whose action is JSON

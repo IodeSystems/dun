@@ -113,6 +113,7 @@ func ExtOwnCommands(e mcpserver.Extension) []string {
 	}
 	if _, own := e.Slash.Commands["setup"]; !own && e.ID == mcpserver.ServerDocs {
 		pairs = append(pairs, ragSetupHelp...)
+		pairs = append(pairs, ragProjectsHelp...)
 	}
 	if _, own := e.Slash.Commands["attach"]; !own && ExtIndexVerb(e, "attach") {
 		pairs = append(pairs, "attach", "search another index too: attach <index>|<project>:<index> [--project|--global]; bare lists",
@@ -372,6 +373,9 @@ func PresetIDs() string {
 
 // ragSetupHelp is setup's line in the palette and in bare /rag.
 var ragSetupHelp = []string{"setup", "pick a model for each role (embeddings, summaries, vision, segment, audio) from your providers; none turns one off"}
+
+// ragProjectsHelp is projects' line in the palette and in bare /rag.
+var ragProjectsHelp = []string{"projects", "dund's project indexes: state, size, last index; pin a project, index it now, how long closed sessions' history is kept"}
 
 type retryPreset struct {
 	Name, about  string

@@ -44,6 +44,23 @@ type ProcRagSets struct {
 	Skipped      int                 `json:"skipped"`
 	Sweeps       int64               `json:"sweeps"`
 	Indexed      []ProcRagSetIndexed `json:"indexed,omitempty"`
+	// Projects is every project with a code or docs index on disk (or open):
+	// what /rag shows as its table.
+	Projects []ProcRagProject `json:"projects,omitempty"`
+}
+
+// ProcRagProject is one project set. State is "open" (a job, search or
+// backfill is running in it), "idle" (open, nothing running) or "closed"
+// (on disk only). Files is the documents in its code and docs indexes, -1
+// while closed (a closed set is not opened to count). Bytes is its size on
+// disk, branches included. LastIndex is its last rag_index call, else the
+// newest index file's change time; zero: never.
+type ProcRagProject struct {
+	Project   string    `json:"project"`
+	State     string    `json:"state"`
+	Files     int64     `json:"files"`
+	Bytes     int64     `json:"bytes"`
+	LastIndex time.Time `json:"last_index,omitzero"`
 }
 
 // ProcRagSetIndexed is how long the project's last rag_index call took (the

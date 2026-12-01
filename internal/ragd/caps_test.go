@@ -131,3 +131,25 @@ func TestCapsMemoryBudgetClosesLargest(t *testing.T) {
 		t.Fatalf("status budget %d rss %d MB", st.BudgetMB, st.RSSMB)
 	}
 }
+
+// capsStatus lists every project with an index on disk: open with its
+// document count, closed (not counted) after a close, never indexed absent.
+func TestCapsProjectsTable(t *testing.T) {
+	c := newCapsHost(t, Caps{MaxOpen: 1})
+	c.set("a", 10)
+	c.advance(time.Minute)
+	c.set("b", 10) // over max_open 1: a closes
+	byName := map[string]proto.ProcRagProject{}
+	for _, p := range c.capsStatus().Projects {
+		byName[p.Project] = p
+	}
+	if len(byName) != 2 {
+		t.Fatalf("projects %+v; want a and b", byName)
+	}
+	if a := byName["a"]; a.State != "closed" || a.Files != -1 || a.Bytes == 0 || a.LastIndex.IsZero() {
+		t.Errorf("a (closed): %+v", a)
+	}
+	if b := byName["b"]; b.State == "closed" || b.Files != 1 || b.Bytes == 0 {
+		t.Errorf("b (open, one document): %+v", b)
+	}
+}

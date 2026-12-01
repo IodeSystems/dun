@@ -21,7 +21,7 @@ import (
 )
 
 // SessionKeepDays is how long a closed session's folded history is kept.
-const SessionKeepDays = 30
+const SessionKeepDays = mcpserver.SessionKeepDefault
 
 const closedMark = ".closed"
 

@@ -229,7 +229,7 @@ func (h *Harness) projectIndexRow() SwitchState {
 	return SwitchState{SwitchItem: SwitchItem{Name: projectIndexName,
 		Description: "project index (dund): this project's code and docs, notes, strategies and constraints, and folded session history; always on",
 		Source:      "project index (dund) · " + state + " · " + strings.Join(dundIndexes, ", "),
-		Detail:      "search reads code and docs; session_search reads this session's folded history; the memory tool keeps the notes"},
+		Detail:      "search reads code and docs; session_search reads this session's folded history; the memory tool keeps the notes\n/rag projects: every project set, its size and last index; pin one, index it now"},
 		On: h.cfg.Rag != nil}
 }
 

@@ -197,6 +197,8 @@ func (m tuiModel) applyEvent(ev evMsg) tuiModel {
 		m = m.noteMCPTools(ev)
 	case "switches":
 		m = m.noteSwitches(ev)
+	case "rag_projects":
+		m = m.noteRagProjects(ev)
 	case "skill_file":
 		m = m.noteSkillFile(ev)
 	case "request":

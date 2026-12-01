@@ -140,7 +140,7 @@ func Open(root string, r Roles, logf func(string, ...any)) (*Host, error) {
 		stale: map[string]string{}, filling: map[string]bool{}, trees: map[string]string{},
 		meters: map[string]*meter{}, meterOf: map[*raglit.Store]*meter{}, now: time.Now,
 		caps: DefaultCaps(), sets: map[string]*setUse{},
-		stats: capStats{closed: map[string]int{}, indexed: map[string]indexStat{}, rssSource: ProcessRSS, ramSource: MachineRAM}}
+		stats: capStats{closed: map[string]int{}, indexed: map[string]indexStat{}, files: map[string]fileStat{}, rssSource: ProcessRSS, ramSource: MachineRAM}}
 	h.bg, h.stopBg = context.WithCancel(context.Background())
 	if m.Embed.Model != "" {
 		if r.EmbedDefault {

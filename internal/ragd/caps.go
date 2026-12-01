@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -55,10 +56,20 @@ type capStats struct {
 	closed    map[string]int // by reason: lru, idle, memory
 	skipped   int            // sweeps that wanted a close and found every set busy
 	indexed   map[string]indexStat
-	rssSource func() uint64 // dund's resident set size in bytes; 0 unknown
-	ramSource func() uint64 // the machine's RAM in bytes; 0 unknown
+	files     map[string]fileStat // document counts of open sets, refreshed at most every filesEvery
+	rssSource func() uint64       // dund's resident set size in bytes; 0 unknown
+	ramSource func() uint64       // the machine's RAM in bytes; 0 unknown
 	sweeps    atomic.Int64
 }
+
+type fileStat struct {
+	n  int64
+	at time.Time
+}
+
+// filesEvery bounds how often a set's documents are counted for dun ps: the
+// count lists every path of its code and docs indexes.
+const filesEvery = 30 * time.Second
 
 type indexStat struct {
 	took time.Duration
@@ -336,6 +347,7 @@ func (h *Host) capsStatus() *proto.ProcRagSets {
 		out.Indexed = append(out.Indexed, proto.ProcRagSetIndexed{Project: p, Ms: s.took.Milliseconds(), At: s.at})
 	}
 	sort.Slice(out.Indexed, func(i, j int) bool { return out.Indexed[i].Project < out.Indexed[j].Project })
+	out.Projects = h.projectsLocked()
 	return out
 }
 
@@ -364,4 +376,53 @@ func (h *Host) setMtime(project string) time.Time {
 		return now
 	}
 	return t
+}
+
+// projectsLocked is every project with a code or docs index on disk or open,
+// sorted by name, for /rag. The caller holds h.mu.
+func (h *Host) projectsLocked() []proto.ProcRagProject {
+	names := map[string]bool{}
+	for _, n := range onDisk(h.root) {
+		if p, ok := capped(n); ok {
+			names[p] = true
+		}
+	}
+	open := map[string]bool{}
+	for _, p := range h.openSetsLocked() {
+		names[p], open[p] = true, true
+	}
+	out := make([]proto.ProcRagProject, 0, len(names))
+	now := h.now()
+	for p := range names {
+		r := proto.ProcRagProject{Project: p, State: "closed", Files: -1, Bytes: h.setBytes(p)}
+		if open[p] {
+			r.State = "idle"
+			if h.setBusyLocked(p) {
+				r.State = "open"
+			}
+			fs, ok := h.stats.files[p]
+			if !ok || now.Sub(fs.at) >= filesEvery {
+				fs = fileStat{at: now}
+				for _, n := range h.setNamesLocked(p) {
+					if paths, err := h.stores[n].DocumentPaths(); err == nil && !strings.Contains(n, branchesDir) {
+						fs.n += int64(len(paths))
+					}
+				}
+				h.stats.files[p] = fs
+			}
+			r.Files = fs.n
+		}
+		if s, ok := h.stats.indexed[p]; ok {
+			r.LastIndex = s.at
+		} else {
+			for _, ix := range []string{"code", "docs"} {
+				if fi, err := os.Stat(raglit.Home(filepath.Join(h.root, p, ix)).IndexPath()); err == nil && fi.ModTime().After(r.LastIndex) {
+					r.LastIndex = fi.ModTime()
+				}
+			}
+		}
+		out = append(out, r)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Project < out[j].Project })
+	return out
 }

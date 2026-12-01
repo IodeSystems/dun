@@ -96,6 +96,8 @@ func answerKey(payload any) string {
 		return "mcptools"
 	case *proto.Switches:
 		return "switches"
+	case *proto.RagProjects:
+		return "ragprojects"
 	case *proto.SkillFile:
 		return "skillfile"
 	case *proto.Extensions:

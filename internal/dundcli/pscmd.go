@@ -434,10 +434,14 @@ func stopSession(l *loader, id string) error {
 }
 
 // fetchProcs asks dund for its running sessions.
-func fetchProcs(l *loader) (*proto.ProcsList, error) {
-	c, err := net.DialTimeout("unix", l.socket(), 2*time.Second)
+func fetchProcs(l *loader) (*proto.ProcsList, error) { return FetchProcs(l.socket()) }
+
+// FetchProcs asks the dund at socket for its running sessions and its
+// retrieval's state (what dun ps shows).
+func FetchProcs(socket string) (*proto.ProcsList, error) {
+	c, err := net.DialTimeout("unix", socket, 2*time.Second)
 	if err != nil {
-		return nil, fmt.Errorf("no service at %s", l.socket())
+		return nil, fmt.Errorf("no service at %s", socket)
 	}
 	defer c.Close()
 	if err := json.NewEncoder(c).Encode(proto.NewCommand("ps", &proto.Procs{})); err != nil {

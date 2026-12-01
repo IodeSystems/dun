@@ -32,3 +32,25 @@ func TestRagGlobalKeysOnlyFromUserFile(t *testing.T) {
 		t.Fatalf("project-only: %+v", eff)
 	}
 }
+
+// session_keep_days is global with a project override: the project's file
+// wins, the user's file is next, 30 when neither sets it.
+func TestSessionKeepDaysLayers(t *testing.T) {
+	home, proj := t.TempDir(), t.TempDir()
+	t.Setenv("DUN_HOME", home)
+	if got := SessionKeepDays(proj); got != SessionKeepDefault {
+		t.Fatalf("default: %d", got)
+	}
+	if err := os.WriteFile(UserServersFile(), []byte(`{"rag":{"session_keep_days":14}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := SessionKeepDays(proj); got != 14 {
+		t.Fatalf("user file: %d", got)
+	}
+	if err := os.WriteFile(filepath.Join(proj, "dun.json"), []byte(`{"rag":{"session_keep_days":90}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := SessionKeepDays(proj); got != 90 {
+		t.Fatalf("project file: %d", got)
+	}
+}

@@ -392,6 +392,13 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			go func() { em.emit(switchesEvent(h, action)) }()
 			return
 		}
+		// /rag projects: dund's project sets and their settings, after an
+		// operation when the action has one (ragprojects.go). Detached: it
+		// asks dund, and an index call can take a while.
+		if id == "ragprojects" {
+			go func() { em.emit(ragProjectsReply(ctx, h.Workspace(), action)) }()
+			return
+		}
 		// One file of a skill, for the /skill browser (skillpane.go).
 		// Detached: the skill list waits on the server lock.
 		if id == "skillfile" {
