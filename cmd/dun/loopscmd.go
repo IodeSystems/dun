@@ -66,6 +66,8 @@ func (l *loopWatcher) load(cfg dunconfig.LoopConfig) {
 // install makes c's streams ask l what to watch with.
 func (l *loopWatcher) install(c *llm.Client, cfg dunconfig.LoopConfig) {
 	l.load(cfg)
+	// agentkit v0.46.0 only: compress cut off (Carl reversed it); delete this line at the next agentkit pin — the field is removed there
+	c.Repetition.CompressRatio = -1
 	c.Watch = func(history []llm.Message) llm.StreamWatcher { return l.begin(c, history) }
 }
 
@@ -106,9 +108,9 @@ func (l *loopWatcher) line() string {
 	var b strings.Builder
 	switch cfg.EffectiveMode() {
 	case dunconfig.LoopsOff:
-		b.WriteString("loops: off · only the same bytes back to back, and output that compresses past 20x, are cut")
+		b.WriteString("loops: off · only the same bytes back to back are cut")
 	case dunconfig.LoopsCount:
-		b.WriteString("loops: counting · only the same bytes back to back, and output that compresses past 20x, are cut")
+		b.WriteString("loops: counting · only the same bytes back to back are cut")
 	case loopsCut:
 		fmt.Fprintf(&b, "loops: cutting at %s · tool calls at %s", tolerance(cfg.Tolerance, 3), toolTolerance(cfg))
 	}
