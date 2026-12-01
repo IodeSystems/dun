@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/iodesystems/dun/internal/dunconfig"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -471,7 +472,7 @@ func childSessionFile(parent string, num int) string {
 
 // where is what the child runs on: its model, its provider when that is not
 // the session's, and its effort when it was given one; led by its tier when
-// a tier picked the model ("fast: m (gw)").
+// a tier picked the model ("low: m (gw)").
 func (s *subAgent) where() string {
 	w := s.model
 	if s.tier != "" {
@@ -653,16 +654,23 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	// The role (roles.go): child:<tier>, its model and effort by one
 	// precedence; a model given overrides the tier, a tier with no model is
 	// the child default.
-	tier = strings.ToLower(strings.TrimSpace(tier))
+	tier = canonTier(tier)
 	if tier != "" && !isTierName(tier) {
 		return nil, fmt.Errorf("tier %q: want %s", tier, strings.Join(TierNames, ", "))
 	}
+	// The effort is the scale (effortscale.go): its integer names the tier
+	// when the call names none, its decimal the level on the model the
+	// child gets, set below; a bare integer leaves the tier's default.
+	scaleFrac := -1
 	if effort != "" {
-		e, ok := NormalizeEffort(effort)
-		if !ok {
-			return nil, fmt.Errorf("effort %q: want %s", effort, EffortChoices)
+		if err := checkScale(effort); err != nil {
+			return nil, err
 		}
-		effort = e
+		t, frac, _ := parseScale(effort)
+		if tier == "" {
+			tier = t
+		}
+		scaleFrac, effort = frac, ""
 	}
 	rr := h.resolver(ctx)
 	rr.Profile = nil // clamped below, to the model the child gets
@@ -674,6 +682,9 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	// start, and a typo must not quietly mean the saved level.
 	checkEffort := func(c RoleChoice) error {
 		if w := c.Effort.Wanted; w != "" {
+			if _, dec := dunconfig.TierEffortFrac(w); dec {
+				return nil // a tier's decimal, on its model below
+			}
 			if _, ok := NormalizeEffort(w); !ok {
 				return fmt.Errorf("effort %q (%s): want %s", w, c.EffortSource, EffortChoices)
 			}
@@ -734,6 +745,10 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	// the session's). Unset: the child loads the saved /effort level, as
 	// before roles; shown clamped to its model.
 	prof := h.runProfile(run)
+	if scaleFrac >= 0 {
+		role.Effort.Wanted, role.EffortSource = scaleLevel(prof, scaleFrac), srcCall
+	}
+	role.Effort.Wanted = tierLevel(prof, role.Effort.Wanted)
 	eff := efforts.Clamp(prof, role.Effort.Wanted)
 	if role.Effort.Wanted == "" {
 		eff = efforts.Clamp(prof, LoadEffort())
@@ -1461,10 +1476,6 @@ func (h *Harness) restoredAgentsNote(resumed []*subAgent, cut map[int]bool) stri
 }
 
 // ── the tools ───────────────────────────────────────────────────────
-
-// agentEffortEnum is the agent tool's effort enum: every level, and lowest
-// (the least the child's model allows). off, the old name, is still read.
-var agentEffortEnum = append(append([]string(nil), EffortLevels...), EffortLowest)
 
 // The refusals of a spawn that names no usable node (USER 2026-11-10:
 // "Subagents should only be launchable via plan nodes!"). Each says the fix.

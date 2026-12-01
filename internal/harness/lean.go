@@ -122,7 +122,7 @@ const (
 	leanSystemTail = "Each step has done when, effort, and the risks you see. " +
 		"Done when = a command in backticks that fails until the step is done (done when: `go test ./x` passes); test behaviour, not that a file exists. " +
 		"Edit $DUN_PLAN (format in its header) to add, change, start [>] or block [!] steps; `dunctl plan close|drop|reopen N` finishes, drops or reopens one. " +
-		"`dunctl plan go` gives the ready steps that have an effort to sub-agents (one step: `dunctl agent run --step N`); effort picks the child's tier. " +
+		"`dunctl plan go` gives the ready steps that have an effort to sub-agents (one step: `dunctl agent run --step N`); effort is 1.0-3.9 (integer the child's tier, decimal its thinking level; low 1.5, medium 2.5, high 3.5). " +
 		"Writing effort or owner starts nothing; owner is dun's, never write it. Do small steps yourself. " +
 		"Think hard only on high-effort steps. " +
 		"Skills: `dunctl skill ls`, `dunctl skill show <name>`. " +

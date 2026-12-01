@@ -41,7 +41,7 @@ import (
 // Gate: episodes are held in memory (at most skillHoldMax, the oldest go)
 // until a root turn ends without an error with the plan verified: at least
 // one step done and none open (todo, doing, blocked). Then, in the
-// background, one side call per episode (kind "learn", on its tier: fast by
+// background, one side call per episode (kind "learn", on its tier: low by
 // default), at most skillCap per session. A session that never verifies
 // drops its episodes.
 //

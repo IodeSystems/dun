@@ -13,7 +13,7 @@ const goPlan = "# Plan: x\n\n" +
 	"## 1 [ ] one\neffort: low · files: a/\ndone when: `true`\n\n" +
 	"## 2 [ ] two\nfiles: b/\ndone when: `true`\n\n" +
 	"## 3 [ ] three\neffort: low · needs: 1 · files: c/\ndone when: `true`\n\n" +
-	"## 4 [ ] four\neffort: medium · files: d/\ndone when: `true`\n\n" +
+	"## 4 [ ] four\neffort: 2.5 · files: d/\ndone when: `true`\n\n" +
 	"## 5 [ ] five\neffort: high · files: d/x.go\ndone when: `true`\n"
 
 func goIDs(ns []*taskgraph.Node) string {
@@ -75,7 +75,8 @@ func TestLean_PlanGo(t *testing.T) {
 		return out
 	}
 	dry := call(map[string]any{"dry": true})
-	for _, want := range []string{"Would start:", "step 1 · one · tier fast", "step 4 · four · tier work", "effort medium",
+	for _, want := range []string{"Would start:", "step 1 · one · low → low (no model: child default): ",
+		"step 4 · four · 2.5 → medium (no model: child default): ", ", effort high", // no client: the default ladder
 		"step 5: files overlap step 4"} {
 		if !strings.Contains(dry, want) {
 			t.Errorf("dry: no %q in\n%s", want, dry)

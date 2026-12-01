@@ -117,22 +117,29 @@ effort" below).
 ## Model tiers
 
 Code: `internal/dunconfig/tiers.go`; the decision is "Model tiers" in
-`decisions.md`. Sub-agents and side calls run on one of three tiers, set in
-`config.json` beside `facets`:
+`decisions.md`. Sub-agents and side calls run on one of three tiers, low,
+medium and high (before 2026-12-01 fast, work and think; the old names are
+read everywhere, a save writes the new ones), set in `config.json` beside
+`facets`, and in `/model` (a row per tier: enter its model, e its default
+effort, x reset). A tier's effort is the thinking decimal within the tier
+(`.0` its model's lowest level … `.9` its highest; a provider word there is
+legacy, written as a decimal on save; `lean.md`):
 
 ```json
 "tiers": {
-  "fast":  {"provider": "local", "model": "chat-fast", "effort": "low"},
-  "think": {"provider": "work", "model": "chat-big", "effort": "high"}
+  "low":  {"provider": "local", "model": "chat-fast", "effort": ".0"},
+  "high": {"provider": "work", "model": "chat-big", "effort": ".5"}
 },
-"default_tier": "work",
-"side_calls": {"suggest": "fast"}
+"default_tier": "medium",
+"side_calls": {"suggest": "low"}
 ```
 
-- `agent{node, tier}` starts a child on a tier; `model` overrides it. A tier
-  with no model (here: work) is the child default: `facets.child`,
-  `--child-model`, else the session's model. With no tier set the agent
-  tool is as it was.
+- A plan step's effort (the scale 1.0-3.9, or low 1.5, medium 2.5, high
+  3.5 …) picks its child's tier and the level on it: `lean.md` "Which model a step's child runs on");
+  `dunctl agent run --tier`, `--model` override it. A tier with no model
+  (here: medium) is the child default: `facets.child` (legacy: no longer a
+  `/model` row, still read), `--child-model` (legacy), else the session's
+  model.
 - `use` (the agent tool's guidance per tier) and `default_tier` may also be
   set in a repo's dun.json; a provider, model or effort there is ignored
   and doctor warns. A repo's `default_tier` decides which of this
@@ -141,8 +148,9 @@ Code: `internal/dunconfig/tiers.go`; the decision is "Model tiers" in
   applies from the next engine start. A tier on a provider that is not
   logged in is warned about then; its spawns run on the child default and
   say so in the result.
-- Flags `--tier-fast`/`--tier-work`/`--tier-think` (`[provider/]model`) and
-  `--default-tier`; env `DUN_TIER_FAST`… and `DUN_DEFAULT_TIER`.
+- Flags `--tier-low`/`--tier-medium`/`--tier-high` (`[provider/]model`) and
+  `--default-tier`; env `DUN_TIER_LOW`… and `DUN_DEFAULT_TIER`. The old
+  `--tier-fast`… and `DUN_TIER_FAST`… are still read; the new one wins.
 - `side_calls` maps a side call (suggest, fold, remember, rescue,
   plan_summary, journal, commit, rephrase, rules, learn, repaint)
   to a tier or `session`. The defaults keep the calls sized from the
@@ -152,11 +160,12 @@ Code: `internal/dunconfig/tiers.go`; the decision is "Model tiers" in
   on the session's model, logged. A tier call refused before it replies is
   asked once more on the session's model. Spend from a side call on a tier
   is filed under the role `model`, as a child's is. `learn` (skill
-  extraction, `lean.md` "Skill extraction") defaults to fast. Each side
+  extraction, `lean.md` "Skill extraction") defaults to low. Each side
   call's row in the usage event carries the cost the endpoint reported
   (`cost`, `cur`, `cost_calls`).
-- `/model` lists the tiers the engine runs (its settings event); `dun doctor` the tiers, the side calls and the
-  warnings.
+- `/model` shows each tier as config.json has it (the rows) and the tiers
+  the engine runs (a note, from its settings event); `dun doctor` the tiers,
+  each configured tier's effort scale, the side calls and the warnings.
 
 ## Roles and effort
 
@@ -164,15 +173,15 @@ Code: `internal/harness/roles.go` (resolver), `profile.go` (model
 profiles), `effortclamp.go` (the clamp, over agentkit's `EffortFor`); the
 decision is "Roles and model profiles" in `decisions.md`.
 
-- Every request is for a role: `main`, `child:fast|work|think`, or a side
+- Every request is for a role: `main`, `child:low|medium|high`, or a side
   call kind. Each resolves to a model and a wanted effort by one order:
   the call's argument > a flag or env var > the repo's dun.json (only
   `use`, `default_tier`) > `$DUN_HOME` (tiers, facets, side_calls,
   `/effort`) > the role's default.
-- Defaults: main unset (nothing sent), fast `lowest`, work unset (the
-  child loads the saved `/effort` level), think `high`, fold and rescue
-  `lowest`, every other side call unset. A tier's default applies only
-  when the tier names a model.
+- Defaults: main unset (nothing sent), low `lowest`, medium unset (the
+  child loads the saved `/effort` level), high `high`, fold and rescue
+  `lowest`, every other side call unset. A tier's default applies with or
+  without a model (a tier with none runs on the child default at it).
 - Levels: `default`, `none` (`off` is read as it), `minimal`, `low`,
   `medium`, `high`, `xhigh`, `max`; config and flags also take `lowest`,
   the lowest level the model accepts (none, or minimal and up on a model

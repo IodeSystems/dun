@@ -214,13 +214,17 @@ func main() {
 	docker := flag.String("docker", "", "run the entire process in the bundled Docker image (--docker=true); for commands in your own image, start a session and use /isolate docker image <image|Dockerfile>")
 	dockerNetwork := flag.Bool("docker-network", true, "give the Docker container network access (default: on, so Go toolchain downloads work)")
 	worktree := flag.Bool("worktree", false, "create a git worktree for isolation (default: work in place); in a session, /isolate worktree")
-	childModel := flag.String("child-model", "", "model for spawned sub-agents (default: facets.child, else same as --model)")
-	childProvider := flag.String("child-provider", "", "logged-in provider --child-model is on (default: facets.child's, else this session's)")
-	childEffort := flag.String("child-effort", "", "effort for spawned sub-agents, over a tier's: "+dunconfig.EffortWords+" (default: the tier's, facets.child's, else the saved /effort level)")
-	tierFast := flag.String("tier-fast", "", "[provider/]model of the fast tier (default: $DUN_TIER_FAST, else tiers.fast in config.json)")
-	tierWork := flag.String("tier-work", "", "[provider/]model of the work tier (default: $DUN_TIER_WORK, else tiers.work in config.json)")
-	tierThink := flag.String("tier-think", "", "[provider/]model of the think tier (default: $DUN_TIER_THINK, else tiers.think in config.json)")
-	defaultTier := flag.String("default-tier", "", "tier a sub-agent that names none runs on: fast, work, think (default: $DUN_DEFAULT_TIER, else the repo's default_tier, else config.json's, else work)")
+	childModel := flag.String("child-model", "", "legacy: model for sub-agents whose tier has no model (default: facets.child, else same as --model); set a tier instead (--tier-medium, /model)")
+	childProvider := flag.String("child-provider", "", "legacy: logged-in provider --child-model is on (default: facets.child's, else this session's)")
+	childEffort := flag.String("child-effort", "", "legacy: effort for spawned sub-agents, over a tier's: "+dunconfig.EffortWords+" (default: the tier's, facets.child's, else the saved /effort level)")
+	tierLow := flag.String("tier-low", "", "[provider/]model of the low tier (default: $DUN_TIER_LOW, else tiers.low in config.json)")
+	tierMedium := flag.String("tier-medium", "", "[provider/]model of the medium tier (default: $DUN_TIER_MEDIUM, else tiers.medium in config.json)")
+	tierHigh := flag.String("tier-high", "", "[provider/]model of the high tier (default: $DUN_TIER_HIGH, else tiers.high in config.json)")
+	// The tiers' old names (USER 2026-12-01): still taken, the new flag wins.
+	tierFast := flag.String("tier-fast", "", "old name of --tier-low")
+	tierWork := flag.String("tier-work", "", "old name of --tier-medium")
+	tierThink := flag.String("tier-think", "", "old name of --tier-high")
+	defaultTier := flag.String("default-tier", "", "tier a sub-agent that names none runs on: low, medium, high (default: $DUN_DEFAULT_TIER, else the repo's default_tier, else config.json's, else medium)")
 	// ship was removed 2026-10-27: repos state their own shipping rules. The
 	// flags stay accepted and do nothing, because an older TUI or dund passes
 	// them to this engine and a script may too.
@@ -467,7 +471,8 @@ func main() {
 		dunconfig.FacetChild: {Provider: *childProvider, Model: *childModel, Effort: *childEffort},
 	}
 	tierFlags = dunconfig.TierFlags{
-		Picks:   map[string]string{dunconfig.TierFast: *tierFast, dunconfig.TierWork: *tierWork, dunconfig.TierThink: *tierThink},
+		Picks: map[string]string{dunconfig.TierLow: dunconfig.FirstNonEmpty(*tierLow, *tierFast),
+			dunconfig.TierMedium: dunconfig.FirstNonEmpty(*tierMedium, *tierWork), dunconfig.TierHigh: dunconfig.FirstNonEmpty(*tierHigh, *tierThink)},
 		Default: *defaultTier,
 	}
 	mainRole := fc.Resolve(dunconfig.FacetMain, modelFlags, os.Getenv)

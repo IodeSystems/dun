@@ -68,7 +68,7 @@ func leanAdvanceNotice(n *taskgraph.Node, handoff bool) (text, recommend string)
 	if n.DoneWhen != "" {
 		b.WriteString("\ndone when: " + n.DoneWhen)
 	}
-	if handoff && (n.Effort == "low" || n.Effort == "medium") && n.DoneWhen != "" {
+	if t := leanTierOfEffort(n.Effort); handoff && (t == TierLow || t == TierMedium) && n.DoneWhen != "" {
 		fmt.Fprintf(&b, "\nSelf-contained (clear done when, few files)? Hand it off: dunctl agent run --step %s. Otherwise work on it here.", n.ID)
 		return b.String(), recommendHandoff
 	}

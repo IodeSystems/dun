@@ -4,13 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"slices"
+	"strings"
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
 )
 
 // Model tiers (USER 2026-11-18, dunconfig/tiers.go): a spawn names the kind
-// of work (fast, work, think) and the tier names the model; an explicit
+// of work (low, medium, high; USER 2026-12-01, before fast, work, think,
+// still read) and the tier names the model; an explicit
 // model overrides it. Each automatic side call has a tier too. cmd/dun
 // resolves the tiers from the config and hands them here as Config.Tiers;
 // this package does not read the config. Which tier, model and effort a
@@ -18,14 +21,14 @@ import (
 
 // The tier names, as dunconfig has them.
 const (
-	TierFast    = "fast"
-	TierWork    = "work"
-	TierThink   = "think"
+	TierLow     = "low"
+	TierMedium  = "medium"
+	TierHigh    = "high"
 	TierSession = "session" // a side call on the session's own model
 )
 
 // TierNames are the tiers in order: the agent tool's tier enum.
-var TierNames = []string{TierFast, TierWork, TierThink}
+var TierNames = []string{TierLow, TierMedium, TierHigh}
 
 // Tier is one resolved tier. No Model: the child default.
 type Tier struct {
@@ -42,14 +45,21 @@ type Tier struct {
 // on says the tier names a model.
 func (t Tier) on() bool { return t.Model != "" }
 
-func isTierName(s string) bool {
-	for _, n := range TierNames {
-		if n == s {
-			return true
-		}
+// tierAliases are the tiers' old names, as dunconfig.TierAliases.
+var tierAliases = map[string]string{"fast": TierLow, "work": TierMedium, "think": TierHigh}
+
+// canonTier is s as a tier name: trimmed, lower case, an old name as its
+// new one.
+func canonTier(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if t, ok := tierAliases[s]; ok {
+		return t
 	}
-	return false
+	return s
 }
+
+// isTierName says whether s is a tier, by its name or its old name.
+func isTierName(s string) bool { return slices.Contains(TierNames, canonTier(s)) }
 
 // sideRunner is the runner side call kind runs on: its role's model
 // (roles.go: its side_calls tier's), else fallback, the runner it used

@@ -698,8 +698,10 @@ func (h *Harness) leanAgentStart(id string, d stepDispatch) (string, error) {
 	h.lean.mu.Unlock()
 	mode2 := h.leanSubContext()
 	brief, told := h.leanBriefFor(pl, id, mode2, d)
-	ctx := context.WithValue(context.Background(), leanSpawnKey{}, leanSpawn{step: id, rules: leanplan.Rules(s) == "workspace", effort: d.effort})
 	tier, prov, model, spawnEff := h.leanSpawnChoice(s.Effort, d)
+	// The child's rounds take spawnEff (the call's, else the step's
+	// decimal) on its own model; "" leaves its tier's default.
+	ctx := context.WithValue(context.Background(), leanSpawnKey{}, leanSpawn{step: id, rules: leanplan.Rules(s) == "workspace", effort: spawnEff})
 	sa, err := h.spawnAgentFor(ctx, brief, tier, prov, model, spawnEff, mode, "", "")
 	if err != nil {
 		return "", err

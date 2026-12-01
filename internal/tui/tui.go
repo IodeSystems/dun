@@ -406,7 +406,7 @@ type tuiModel struct {
 	// The roles window (/model): every role and its model; enter opens the
 	// picker for the role (pickFacet), esc there comes back here.
 	rolesPicking bool   // the roles window owns the keys; modelPicking is set with it
-	rolesSel     int    // its highlighted row, an index of dunconfig.FacetNames
+	rolesSel     int    // its highlighted row, an index of roleOrder
 	pickFacet    string // the role the picker picks for, "" = not opened from the window
 	// What the window did (saved, reset, already the default): said on its
 	// hint row while it is open, and put in the conversation when it closes

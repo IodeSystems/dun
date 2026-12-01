@@ -171,6 +171,13 @@ func (d *doctor) tiers() {
 	main := cfg.Resolve(dunconfig.FacetMain, modelFlags, os.Getenv)
 	var bad strings.Builder
 	rr := doctorRoles(cfg, set, sides, &bad)
+	// The effort scale (N.F: tier N, level F on its model) per tier with a
+	// model: the level each decimal asks for.
+	for i, t := range set.Tiers {
+		if t.On() && t.Off == "" {
+			d.add("ok", "tier", fmt.Sprintf("%s scale %d.x: %s", t.Name, i+1, harness.ScaleRuns(rr.Profile(t.Provider, t.Model))), "")
+		}
+	}
 	for _, r := range rr.All() {
 		d.add("ok", "role", r.Line(main.Model), "")
 	}

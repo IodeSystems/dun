@@ -3,26 +3,125 @@ package tui
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
+	"github.com/iodesystems/dun/internal/harness"
 )
 
-// The roles window (/model): every role (dunconfig.FacetNames) with its
-// model and where it came from. It is the model picker's first screen; enter
-// opens the picker for the highlighted role (pickFacet).
+// The roles window (/model): every role with its model and where it came
+// from: main, the three tiers high to low, then the retrieval roles
+// (roleOrder). It is the model picker's first screen; enter opens the
+// picker for the highlighted role (pickFacet). A tier row is
+// tiers.<tier> in config.json: its provider and model (enter), its default
+// effort (e). There is no child row (USER 2026-12-01): a child runs on its
+// tier; facets.child, kept, is the model of a tier with none.
+
+// isTierRow says whether name is a tier by its new name: the old names
+// (fast, work) are not taken here, where a provider may have one.
+func isTierRow(name string) bool { return slices.Contains(dunconfig.TierNames, name) }
+
+// roleOrder is the window's rows.
+var roleOrder = []string{dunconfig.FacetMain, dunconfig.TierHigh, dunconfig.TierMedium, dunconfig.TierLow,
+	dunconfig.FacetVision, dunconfig.FacetEmbed, dunconfig.FacetSegment, dunconfig.FacetIdentity}
 
 // rolePurpose is what a role does and what it does when it has no model.
 var rolePurpose = map[string]string{
 	dunconfig.FacetMain:     "answers you in the conversation",
 	dunconfig.FacetChild:    "the sub-agents main starts; with no model, main's",
+	dunconfig.TierHigh:      "sub-agents on high (3.x) steps: " + dunconfig.DefaultTierUse[dunconfig.TierHigh] + "; with no model, the child default",
+	dunconfig.TierMedium:    "sub-agents on medium (2.x) steps and those that name no tier: " + dunconfig.DefaultTierUse[dunconfig.TierMedium] + "; with no model, the child default",
+	dunconfig.TierLow:       "sub-agents on low (1.x) steps and most side calls: " + dunconfig.DefaultTierUse[dunconfig.TierLow] + "; with no model, the child default",
 	dunconfig.FacetVision:   "reads images and does OCR; off: basic OCR (tesseract) if installed",
 	dunconfig.FacetEmbed:    "turns text into vectors for search; off: search by text only",
 	dunconfig.FacetSegment:  "splits documents into parts; off: the vision model, else rules",
 	dunconfig.FacetIdentity: "captions and tags what is indexed; off: no captions or tags",
+}
+
+// tierEfforts are the default efforts e cycles a tier row through: the
+// thinking decimal within the tier (USER 2026-12-01); "" is none set (the
+// tier's built-in default).
+var tierEfforts = []string{"", ".0", ".3", ".5", ".7", ".9"}
+
+// tierPick is tier name as config.json and the environment give it (the
+// engine's flags and the repo's dun.json are not this window's).
+func (m tuiModel) tierPick(cfg dunconfig.DunConfig, name string) dunconfig.TierPick {
+	t, _ := cfg.ResolveTiers(dunconfig.TierFlags{}, os.Getenv, dunconfig.RepoTiers{}).Get(name)
+	return t
+}
+
+// tierWhat is a tier in words: "big on fast, effort .7 (xhigh)", the
+// decimal's level on the model as its stored record knows it.
+func (m tuiModel) tierWhat(cfg dunconfig.DunConfig, t dunconfig.TierPick) string {
+	if !t.On() {
+		return "no model: the child default"
+	}
+	frac, dec := dunconfig.TierEffortFrac(t.Effort)
+	eff := t.Effort
+	t.Effort = ""
+	what := t.What()
+	if dec {
+		url, dialect := m.url, ""
+		if p, ok := cfg.Named(t.Provider); ok {
+			url, dialect = p.URL, p.Reasoning
+		}
+		what += ", effort " + eff + " (" + harness.StoredScaleLevel(url, t.Model, dialect, frac) + ")"
+	} else if eff != "" {
+		what += ", effort " + eff
+	}
+	return what
+}
+
+// tierLine is a tier row, aligned with dunconfig.Resolved.Line.
+func (m tuiModel) tierLine(cfg dunconfig.DunConfig, t dunconfig.TierPick) string {
+	return fmt.Sprintf("%-9s %s · %s", t.Name, m.tierWhat(cfg, t), dunconfig.FirstNonEmpty(t.Source, dunconfig.SourceDefault))
+}
+
+// roleLines are the window's rows, in roleOrder.
+func (m tuiModel) roleLines(cfg dunconfig.DunConfig) []string {
+	facets := map[string]dunconfig.Resolved{}
+	for _, r := range m.resolvedRoles(cfg) {
+		facets[r.Facet] = r
+	}
+	out := make([]string, 0, len(roleOrder))
+	for _, n := range roleOrder {
+		if isTierRow(n) {
+			out = append(out, m.tierLine(cfg, m.tierPick(cfg, n)))
+			continue
+		}
+		out = append(out, facets[n].Line())
+	}
+	return out
+}
+
+// saveTier saves tiers.<name>'s provider, model and effort and says so.
+func (m *tuiModel) saveTier(cfg dunconfig.DunConfig, name, provider, model, effort string) tea.Cmd {
+	cfg.SetTier(name, provider, model, effort)
+	if err := dunconfig.SaveConfig(cfg); err != nil {
+		m.append(StErr.Render("failed to save config: " + err.Error()))
+		return nil
+	}
+	t := m.tierPick(cfg, name)
+	m.roleSaid(t.Name+": "+m.tierWhat(cfg, t)+" · saved (new sessions)", true)
+	return nil
+}
+
+// cycleTierEffort is e on a tier row: its default effort, the next of
+// tierEfforts. A tier with no model takes none (it would be ignored).
+func (m *tuiModel) cycleTierEffort(name string) {
+	cfg := dunconfig.LoadConfig()
+	f := cfg.Tiers[dunconfig.CanonTier(name)]
+	if f.Model == "" {
+		m.roleSaid(name+" has no model: enter picks one, then e sets its effort", false)
+		return
+	}
+	i := slices.Index(tierEfforts, f.Effort)
+	next := tierEfforts[(i+1)%len(tierEfforts)]
+	m.saveTier(cfg, name, f.Provider, f.Model, next)
 }
 
 // openRoles opens the roles window with the cursor on row sel.
@@ -66,9 +165,9 @@ func (m tuiModel) tierNote() []string {
 		any = any || t.On()
 	}
 	if !any {
-		return wholeRows("tiers fast, work, think: no model set; sub-agents run as child (tiers in config.json)", m.w, listIndent, StDim)
+		return wholeRows("engine tiers low, medium, high: no model set; sub-agents run on the child default", m.w, listIndent, StDim)
 	}
-	out := wholeRows("tiers (sub-agents; default "+m.engineDefaultTier+"; from the engine's start; dun doctor: the side calls'):", m.w, listIndent, StDim)
+	out := wholeRows("engine tiers (default "+m.engineDefaultTier+"; from the engine's start; dun doctor: the side calls'):", m.w, listIndent, StDim)
 	for _, t := range m.engineTiers {
 		l := fmt.Sprintf("%-6s %s", t.Name, t.What())
 		if t.Source != "" {
@@ -166,7 +265,7 @@ func (m tuiModel) mainRole() (roleRow, bool) {
 
 // updateRoles owns the keys while the roles window is open.
 func (m tuiModel) updateRoles(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	facet := dunconfig.FacetNames[min(m.rolesSel, len(dunconfig.FacetNames)-1)]
+	facet := roleOrder[min(m.rolesSel, len(roleOrder)-1)]
 	switch msg.String() {
 	case "esc", "ctrl+c":
 		m.closeModelPicker()
@@ -176,13 +275,21 @@ func (m tuiModel) updateRoles(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.refresh()
 	case "down", "ctrl+n":
 		m.rolesSaid = ""
-		m.rolesSel = min(len(dunconfig.FacetNames)-1, m.rolesSel+1)
+		m.rolesSel = min(len(roleOrder)-1, m.rolesSel+1)
 		m.refresh()
 	case "enter":
 		return m, m.openRolePicker(facet)
 	case "x":
 		m.resetRole(facet)
+	case "e":
+		if isTierRow(facet) {
+			m.cycleTierEffort(facet)
+		}
 	case "p":
+		if isTierRow(facet) {
+			m.roleSaid("p tests main and the retrieval roles; a tier's model: /model probe after /model use main <it>", false)
+			return m, nil
+		}
 		// The probe says its answer in the conversation: the window closes.
 		m.closeModelPicker()
 		return m, engineSlash("model")(&m, []string{"probe", facet})
@@ -196,9 +303,24 @@ func (m *tuiModel) openRolePicker(facet string) tea.Cmd {
 	return m.openModelPicker("")
 }
 
-// resetRole removes facets.<facet>: the role is what it falls back to.
+// resetRole removes facets.<facet>, or a tier's provider, model and
+// effort: the role is what it falls back to.
 func (m *tuiModel) resetRole(facet string) {
 	cfg := dunconfig.LoadConfig()
+	if isTierRow(facet) {
+		f := cfg.Tiers[dunconfig.CanonTier(facet)]
+		if f.Provider == "" && f.Model == "" && f.Effort == "" {
+			m.roleSaid(facet+" already uses its default (the child default)", false)
+			return
+		}
+		cfg.SetTier(facet, "", "", "")
+		if err := dunconfig.SaveConfig(cfg); err != nil {
+			m.append(StErr.Render("failed to save config: " + err.Error()))
+			return
+		}
+		m.roleSaid(facet+" reset to its default: the child default", true)
+		return
+	}
 	if _, ok := cfg.Facets[facet]; !ok {
 		r := cfg.Resolve(facet, m.opts.Flags, os.Getenv)
 		m.roleSaid(facet+" already uses its default ("+roleWhat(r)+")", false)
@@ -287,6 +409,9 @@ const restartNote = "chat images: new sessions · search and page OCR: after the
 var roleShort = map[string]string{
 	dunconfig.FacetMain:     "the conversation",
 	dunconfig.FacetChild:    "sub-agents",
+	dunconfig.TierHigh:      "sub-agents: hard steps",
+	dunconfig.TierMedium:    "sub-agents: the default",
+	dunconfig.TierLow:       "sub-agents: mechanical",
 	dunconfig.FacetVision:   "images and OCR",
 	dunconfig.FacetEmbed:    "search vectors",
 	dunconfig.FacetSegment:  "splits documents",
@@ -309,7 +434,7 @@ func roleWhat(r dunconfig.Resolved) string {
 // highlighted one in view; the notes go first, then the rows scroll.
 func (m tuiModel) rolesPanel() string {
 	cfg := dunconfig.LoadConfig()
-	roles := m.resolvedRoles(cfg)
+	roles := m.roleLines(cfg)
 	budget := 1 << 30
 	if m.h > 0 {
 		budget = max(5, m.h/2)
@@ -321,12 +446,15 @@ func (m tuiModel) rolesPanel() string {
 		start = min(max(0, m.rolesSel-avail+1), len(roles)-avail)
 	}
 	for i := start; i < len(roles) && i < start+avail; i++ {
-		rows = append(rows, listRow("", roles[i].Line(), "", i == m.rolesSel))
+		rows = append(rows, listRow("", roles[i], "", i == m.rolesSel))
 	}
 	var notes [][]string
-	if i := m.rolesSel; i >= 0 && i < len(dunconfig.FacetNames) {
-		f := dunconfig.FacetNames[i]
+	if i := m.rolesSel; i >= 0 && i < len(roleOrder) {
+		f := roleOrder[i]
 		notes = append(notes, wholeRows(f+": "+rolePurpose[f], m.w, listIndent, StDim))
+	}
+	if c, ok := cfg.Facets[dunconfig.FacetChild]; ok && c.Model != "" {
+		notes = append(notes, wholeRows("the child default (facets.child, legacy): "+c.Model+"; a tier with no model runs there", m.w, listIndent, StDim))
 	}
 	notes = append(notes, wholeRows(restartNote, m.w, listIndent, StDim))
 	notes = append(notes, wholeRows("the raglit server has its own roles: /rag setup", m.w, listIndent, StDim))
@@ -375,9 +503,9 @@ func rolesKeys(w int) (string, bool) {
 		order int
 		text  string
 	}{
-		{0, "↑/↓ move"}, {1, "enter pick a model"}, {2, "p test it"}, {3, "x reset"}, {4, "esc close"},
+		{0, "↑/↓ move"}, {1, "enter pick a model"}, {2, "e effort"}, {3, "p test it"}, {4, "x reset"}, {5, "esc close"},
 	}
-	priority := []int{1, 4, 3, 2, 0}
+	priority := []int{1, 5, 4, 2, 3, 0}
 	for n := len(priority); n >= 1; n-- {
 		keep := map[int]bool{}
 		for _, o := range priority[:n] {

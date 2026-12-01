@@ -1,6 +1,9 @@
 package harness
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // Effort per request in lean mode (docs/lean.md "Effort per request"): the
 // main role's effort is the parent's own [>] step's (low, medium, high, on
@@ -24,9 +27,9 @@ const leanStepUpAfter = 2
 func (h *Harness) leanStep() (id, effort string) {
 	pl := h.leanPlanNow()
 	if h.cfg.LeanStep != "" {
-		if s := pl.Get(h.cfg.LeanStep); s != nil {
-			return s.ID, orStr(h.cfg.LeanEffort, s.Effort)
-		}
+		// A child: the effort its spawn named (the call's, or the step's
+		// decimal), not the step's word, which picked its tier and leaves
+		// the tier's default effort (leantier.go).
 		return h.cfg.LeanStep, h.cfg.LeanEffort
 	}
 	if s := h.leanOwnStep(pl); s != nil {
@@ -49,27 +52,48 @@ func (h *Harness) leanEffort(base string) string {
 	bump := h.lean.bump
 	h.lean.mu.Unlock()
 	p := h.sessionProfile()
+	if eff != "" {
+		eff = h.stepLevel(p, eff)
+	}
 	if eff == "" {
 		if bump == 0 {
 			return ""
 		}
 		eff = base
-	} else {
-		eff = leanStepLevel(p, eff)
 	}
 	return leanStepUp(p, eff, bump)
 }
 
-// leanStepLevel is a step's word (low, medium, high) on p's model's own
-// ladder (Carl, 2026-11-28): low its lowest level above off, medium its
-// middle, high its highest. The ladder is the levels the model takes as
-// asked (agentkit's clamp on the capability record, minimal … max), once the
-// record knows a refused level; before that, and for any other word, the
-// word is the level of that name (agentkit's clamp then applies as to any
-// level). On low, medium, xhigh: low, medium, xhigh; on minimal … xhigh:
-// minimal, medium, xhigh.
+// leanStepLevel is a step's effort (the scale, effortscale.go) as a level
+// on p's model, for the parent's own step. The session has no tier. low,
+// medium and high (1.5, 2.5, 3.5) keep their rule (Carl, 2026-11-28): the
+// model's lowest level above off, its middle, its highest, on the ladder of
+// levels it takes as asked once the record knows a refused level; before
+// that, the level of that name. Any other point (2.7, lowest, high-low) is
+// cut over the whole scale, 1.0 to 3.9, on scaleLadder (lowest 1.0 its
+// first rung, highest 3.9 its last). A bare integer names no level: ""
+// (the session's own). A value off the scale is returned as it is.
 func leanStepLevel(p ModelProfile, word string) string {
-	if word != EffortLow && word != EffortMedium && word != EffortHigh || p.client == nil {
+	tier, frac, err := parseScale(word)
+	switch {
+	case err != nil || tier == "":
+		return word
+	case frac < 0:
+		return ""
+	}
+	w := strings.ToLower(strings.TrimSpace(word))
+	if w == EffortLow || w == EffortMedium || w == EffortHigh {
+		return leanWordLevel(p, w)
+	}
+	n := slices.Index(TierNames, tier)
+	l := scaleLadder(p)
+	return l[spanIndex(n*10+frac, 30, len(l))]
+}
+
+// leanWordLevel is low, medium or high on p's model's own ladder (the rule
+// above).
+func leanWordLevel(p ModelProfile, word string) string {
+	if p.client == nil {
 		return word
 	}
 	if refused, _ := p.client.Capabilities().RefusedEfforts(); len(refused) == 0 {
@@ -86,6 +110,23 @@ func leanStepLevel(p ModelProfile, word string) string {
 		return ladder[(len(ladder)-1)/2]
 	}
 	return ladder[len(ladder)-1]
+}
+
+// stepLevel is leanStepLevel for this harness: a child's effort is its
+// spawn's (the call's or the step's decimal), on its tier, so only the
+// decimal counts (scaleLevel); the root's is the whole scale.
+func (h *Harness) stepLevel(p ModelProfile, eff string) string {
+	if h.parent == nil {
+		return leanStepLevel(p, eff)
+	}
+	tier, frac, err := parseScale(eff)
+	switch {
+	case err != nil || tier == "":
+		return eff
+	case frac < 0:
+		return ""
+	}
+	return scaleLevel(p, frac)
 }
 
 // takenLadder is the ladder levels p's model takes as asked.
@@ -123,10 +164,11 @@ func (h *Harness) leanNoteResult(failed bool) {
 	st := h.nudgeAt(nudgeEffortStepUp)
 	id, eff := h.leanStep()
 	p := h.sessionProfile()
+	if eff != "" {
+		eff = h.stepLevel(p, eff)
+	}
 	if eff == "" {
 		eff = h.leanBase()
-	} else {
-		eff = leanStepLevel(p, eff)
 	}
 	h.lean.mu.Lock()
 	if id != h.lean.bumpStep { // a new step: its own count
