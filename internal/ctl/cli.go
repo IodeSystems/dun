@@ -14,8 +14,8 @@ import (
 )
 
 // The commands a model runs through bash: `dunctl plan …`, `dunctl agent
-// …`, `dunctl bash …`, `dunctl memory …`, `dunctl ask` and `dunctl
-// recap`. One table: each
+// …`, `dunctl bash …`, `dunctl memory …`, `dunctl loop …`, `dunctl ask`
+// and `dunctl recap`. One table: each
 // verb's params are a JSON Schema (Schema), and parsing and every --help
 // are made from it, so another front end (an MCP server) can serve the
 // same table as tools.
@@ -263,6 +263,13 @@ var Verbs = []Verb{
 			{Name: "source", Type: "string", Desc: "who says so: the user, or the code as it is now", Required: true, Enum: []string{"user", "code"}, Show: "user|code"},
 		},
 		Example: `dunctl memory rm memory:deploy-path --why "the Makefile has no site-push target now" --source code`},
+	{Group: "loop", Name: "ls", Default: true, Method: "loop.ls", Help: "List this session's loops (/loop): id, pace, runs, next run, prompt. Also: dunctl loop."},
+	{Group: "loop", Name: "stop", Method: "loop.stop", Help: "Stop this session's loop that fired last (the one whose prompt you are answering).",
+		Params: Schema{{Name: "reason", Type: "string", Desc: "a few words for the user", Show: `"<why>"`}}},
+	{Group: "loop", Name: "next", Method: "loop.next", Help: "Set when this session's loop that fired last runs next, from now (1m to 24h; outside that it is clamped).",
+		Params: Schema{{Name: "interval", Type: "string", Desc: "time until the next run, e.g. 15m, 2h", Required: true, Pos: true, Show: "<interval>"},
+			{Name: "reason", Type: "string", Desc: "a few words for the user", Show: `"<why>"`}},
+		Example: `dunctl loop next 30m --reason "the build takes about that long"`},
 	{Name: "ask", Method: "ask", Help: "Ask the user a question and wait for the answer, which is printed: the option picked (with --multi one line per pick) or the user's own words. " +
 		"Give at least two options and the one you recommend. Run it alone as the bash command: then a dun restart while it waits asks it again. " +
 		"From a sub-agent it is a question to the agent that started it (options and flags are sent with it): then end your turn, the answer is your next message.",
@@ -288,7 +295,7 @@ var Verbs = []Verb{
 }
 
 // Groups are the verb groups, in order.
-var Groups = []string{"plan", "agent", "bash", "skill", "memory"}
+var Groups = []string{"plan", "agent", "bash", "skill", "memory", "loop"}
 
 func (v Verb) full() string {
 	if v.Group == "" {
@@ -356,7 +363,7 @@ func GroupHelp(group string) string {
 // its help.
 func Help() string {
 	var b strings.Builder
-	b.WriteString(Cmd + ": this dun session's plan, sub-agents, background jobs, skills, memory, ask, recap and MCP servers.\n")
+	b.WriteString(Cmd + ": this dun session's plan, sub-agents, background jobs, skills, memory, loops, ask, recap and MCP servers.\n")
 	for _, v := range Verbs {
 		first, _, _ := strings.Cut(v.Help, ". ")
 		b.WriteString(v.Usage() + "\n  " + strings.TrimSuffix(first, ".") + ".\n")

@@ -272,6 +272,7 @@ dunctl plan import [<file>] [--replace] | result [--path <file>] | reopen N --re
 dunctl agent run --step N | tell N "<msg>" | stop N | ls
 dunctl bash ls | kill N [--signal TERM] | monitor N [--every 60s] [--every-bytes N] [--mute on|off]
 dunctl skill ls | show <name>   (the skills the session can use: ~/.claude/skills, ~/.dun/skills, MCP, project; /skill off hides one)
+dunctl loop [ls] | next <interval> [--reason "…"] | stop [--reason "…"]   (this session's /loop; next and stop: the loop that fired last; docs/scheduling.md)
 dunctl memory search "<query>" | add "<note>" [--question "…"] [--kind memory|strategy|constraint] [--name …] [--tags a,b] [--global] [--public] | rm <id> --why "…" --source user|code
 dunctl ask "<question>" --option A --option B [--recommend A] [--multi] [--timeout 5m]   (root: the user; a child: its parent)
 dunctl recap [--summary "…"] [--from "<phrase>"] [--keep a,b] [--drop c] [< summary.md]

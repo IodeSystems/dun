@@ -1,0 +1,154 @@
+package harness
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/iodesystems/dun/internal/ctl"
+	"github.com/iodesystems/dun/internal/textfmt"
+)
+
+// `dunctl loop [ls] | stop | next <interval>` (docs/scheduling.md "dunctl
+// loop"): lean's hand on a /loop, the legacy loop_ctl tool's job. Same link
+// (Config.Loops, dund's scheduler), same semantics: stop and next act on the
+// session's loop that fired last, and dund clamps next to 1m..24h. ls lists
+// this session's loops.
+
+// LoopInfo is one loop of this session, as dund lists it.
+type LoopInfo struct {
+	ID int
+	// Next is the next run; zero while a self-paced loop's run is in its
+	// turn (the turn's end sets it).
+	Next time.Time
+	// Every is the interval; negative (proto.SelfPaced) for a loop the
+	// model paces.
+	Every time.Duration
+	Runs  int
+	Text  string
+}
+
+// LoopLister is a LoopLink that lists the session's loops (dund's; a link
+// that cannot is told by `dunctl loop` to the model).
+type LoopLister interface {
+	LoopList(ctx context.Context) ([]LoopInfo, error)
+}
+
+type leanLoopParams struct {
+	Interval string `json:"interval"`
+	Reason   string `json:"reason"`
+}
+
+// errNoLoops is the loop verbs' answer with no scheduler.
+var errNoLoops = errors.New("no loops here: /loop needs dund, and this session runs without it")
+
+// leanLoopHandlers registers loop.ls, loop.stop and loop.next. A loop fires
+// into the root: its link is the root's. A child may list; stop and next are
+// the root's (as loop_ctl was).
+func (h *Harness) leanLoopHandlers(srv *ctl.Server) {
+	handler := func(pace bool, f func(ctx context.Context, h *Harness, link LoopLink, p leanLoopParams) (string, error)) ctl.Handler {
+		return func(ctx context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
+			ch, _ := c.Ref.(*Harness)
+			if ch == nil {
+				return nil, errors.New("no session for this token")
+			}
+			if pace && c.Role != ctl.RoleParent {
+				return nil, errors.New("not allowed: a loop fires into the main session, and only it paces or stops it")
+			}
+			link := ch.leanRoot().cfg.Loops
+			if link == nil {
+				return nil, errNoLoops
+			}
+			var p leanLoopParams
+			if len(raw) > 0 {
+				if err := json.Unmarshal(raw, &p); err != nil {
+					return nil, err
+				}
+			}
+			out, err := f(ctx, ch, link, p)
+			if err != nil {
+				return nil, err
+			}
+			return text(out), nil
+		}
+	}
+	srv.Handle("loop.ls", handler(false, func(ctx context.Context, _ *Harness, link LoopLink, _ leanLoopParams) (string, error) {
+		return leanLoopLs(ctx, link, time.Now())
+	}))
+	srv.Handle("loop.stop", handler(true, func(ctx context.Context, _ *Harness, link LoopLink, p leanLoopParams) (string, error) {
+		st, err := link.LoopCtl(ctx, 0, true, p.Reason)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Loop %d stopped.", st.ID), nil
+	}))
+	srv.Handle("loop.next", handler(true, func(ctx context.Context, _ *Harness, link LoopLink, p leanLoopParams) (string, error) {
+		d, err := ctl.ParseWait(p.Interval)
+		if err != nil {
+			return "", fmt.Errorf("%v: dunctl loop next 15m", err)
+		}
+		st, err := link.LoopCtl(ctx, d, false, p.Reason)
+		if err != nil {
+			return "", err
+		}
+		now := time.Now()
+		return fmt.Sprintf("Loop %d: next run in %s, at %s.", st.ID, st.Next.Sub(now).Round(time.Second), st.Next.Local().Format("15:04")), nil
+	}))
+}
+
+// leanLoopLs is one line per loop of this session.
+func leanLoopLs(ctx context.Context, link LoopLink, now time.Time) (string, error) {
+	l, ok := link.(LoopLister)
+	if !ok {
+		return "", errors.New("this dund link cannot list loops")
+	}
+	loops, err := l.LoopList(ctx)
+	if err != nil {
+		return "", err
+	}
+	if len(loops) == 0 {
+		return "No loops in this session. The user starts one with /loop.", nil
+	}
+	var lines []string
+	for _, lp := range loops {
+		pace := "self-paced"
+		if lp.Every > 0 {
+			pace = "every " + textfmt.ShortDur(lp.Every)
+		}
+		next := "running now; its next run is set when this turn ends (dunctl loop next <interval>, else dund's default)"
+		if !lp.Next.IsZero() {
+			next = "next " + lp.Next.Local().Format("15:04")
+			if d := lp.Next.Sub(now); d > 0 {
+				next += " (in " + textfmt.ShortDur(d.Round(time.Minute)) + ")"
+			} else {
+				next += " (due now)"
+			}
+		}
+		first, _, _ := strings.Cut(strings.TrimSpace(lp.Text), "\n")
+		lines = append(lines, fmt.Sprintf("loop %d · %s · run %d · %s · %s", lp.ID, pace, lp.Runs, next, oneLine(first, 80)))
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
+// leanLoopWording turns a loop firing's bracket (dund scheduledText) from
+// loop_ctl's words to dunctl's, in lean: dund does not know the profile.
+var leanLoopWording = strings.NewReplacer(
+	"loop_ctl sets the next run (else ", "`dunctl loop next <interval>` sets the next run (else ",
+	") or stops it]", "), `dunctl loop stop` ends it]",
+	"loop_ctl can stop it]", "`dunctl loop stop` ends it]")
+
+// leanLoopText is a [loop …] firing with its bracket in dunctl's words; any
+// other text as it is.
+func leanLoopText(task string) string {
+	if !strings.HasPrefix(task, "[loop ") {
+		return task
+	}
+	end := strings.Index(task, "]")
+	if end < 0 {
+		return task
+	}
+	return leanLoopWording.Replace(task[:end+1]) + task[end+1:]
+}

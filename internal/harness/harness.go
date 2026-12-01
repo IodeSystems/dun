@@ -1273,6 +1273,9 @@ func (h *Harness) AskAs(ctx context.Context, id, task string) (agent.TurnResult,
 	// note for the next turn. A [loop] or [scheduled] firing is the
 	// person's earlier word: never held, but no ask and no settle.
 	origin := textOrigin(task)
+	if origin == originUserSet && h.cfg.Lean {
+		task = leanLoopText(task) // a loop's bracket names dunctl loop (leanloop.go)
+	}
 	if origin == originAuto && !h.autoAllow() {
 		h.store.appendSilent(agent.Entry{ID: id, Kind: agent.KindNotification, Content: task, CreatedAt: time.Now().UnixNano()})
 		h.autoHold(1)

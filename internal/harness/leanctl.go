@@ -445,6 +445,7 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 	h.leanSkillHandlers(srv)  // skill.ls, skill.show (leanskill.go)
 	h.leanMCPHandlers(srv)    // mcp.* (leanmcp.go, docs/mcpx-protocol.md)
 	h.leanMemoryHandlers(srv) // memory.* (leanmemory.go)
+	h.leanLoopHandlers(srv)   // loop.* (leanloop.go)
 }
 
 // leanReadyLine is " Ready: 3, 4." after a change, "" for none.

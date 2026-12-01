@@ -102,3 +102,39 @@ func (w lockedWriter) Write(p []byte) (int, error) {
 	defer w.mu.Unlock()
 	return w.b.Write(p)
 }
+
+// answerPeer answers link's next peer_request with rep (its rid set).
+func answerPeer(link *peerLink, out *bytes.Buffer, outMu *sync.Mutex, rep proto.PeerReply) {
+	for {
+		outMu.Lock()
+		line := out.String()
+		outMu.Unlock()
+		if strings.Contains(line, "peer_request") {
+			var ev proto.Event
+			_ = json.Unmarshal([]byte(strings.TrimSpace(line)), &ev)
+			rep.RID = ev.Payload.(*proto.PeerRequest).RID
+			link.reply(rep)
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// dunctl loop lists the asking session's loops only, not its one-shot
+// messages or another session's loops.
+func TestPeerLinkLoopList(t *testing.T) {
+	var out bytes.Buffer
+	var outMu sync.Mutex
+	link := newPeerLink(&emitter{w: lockedWriter{&out, &outMu}})
+	at := time.Now().Add(time.Hour)
+	go answerPeer(link, &out, &outMu, proto.PeerReply{Sched: &proto.SchedReply{Self: "me", Entries: []proto.SchedEntry{
+		{ID: 1, Session: "me", Every: proto.SelfPaced, Text: "watch", Iteration: 2},
+		{ID: 2, Session: "me", At: at, Text: "one shot"},
+		{ID: 3, Session: "other", Every: time.Hour},
+		{ID: 4, Session: "me", Every: 10 * time.Minute, At: at, Text: "poll"},
+	}}})
+	ls, err := link.LoopList(context.Background())
+	if err != nil || len(ls) != 2 || ls[0].ID != 1 || ls[0].Runs != 2 || !ls[0].Next.IsZero() || ls[1].ID != 4 || !ls[1].Next.Equal(at) {
+		t.Fatalf("%+v %v", ls, err)
+	}
+}
