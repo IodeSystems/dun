@@ -483,6 +483,12 @@ wiring), `internal/harness/notify.go` (the groups' kind and pointer).
 - **`/rag on`.** The docs server no longer ingests the workspace
   (`workspace.open` is skipped while code search is on): the workspace is
   dund's. `/rag workspace` matters only with code search off.
+- **Lean: `dunctl search`.** The lean profile's search over code, docs, notes
+  and the session's folds (`internal/harness/leansearch.go`, docs/lean.md):
+  one rag_search per index with the workspace as `Root`, `--path` as a
+  `PathPrefix` of its literal directory head plus a glob filter, hits shown
+  as `path:start-(end-1) symbol [score] snippet`. `DUN_CODE_SEARCH=0` takes
+  code and docs out of it.
 - **Off.** `DUN_CODE_SEARCH=0` (`Config.NoCodeSearch`), and `DUN_MEMORY=0`
   (no RagLink). The Harbor adapter sets `DUN_CODE_SEARCH=0` by default.
 - **dund down.** Once per outage the session says search is degraded

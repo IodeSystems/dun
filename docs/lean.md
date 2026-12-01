@@ -302,6 +302,7 @@ dunctl loop [ls] | next <interval> [--reason "…"] | stop [--reason "…"]   (t
 dunctl session [show] | parent   (this session's facts; a sub-agent's parent and step)
 dunctl sessions                  (the user's other live root sessions under dund; read only)
 dunctl memory search "<query>" | add "<note>" [--question "…"] [--kind memory|strategy|constraint] [--name …] [--tags a,b] [--global] [--public] | rm <id> --why "…" --source user|code
+dunctl search "<query>" [--in code,docs,memory,sessions] [--limit N] [--path <glob>]   (root and child; ranked hits: file:lines, symbol, score, 3 snippet lines)
 dunctl ask "<question>" --option A --option B [--recommend A] [--multi] [--timeout 5m]   (root: the user; a child: its parent)
 dunctl recap [--summary "…"] [--from "<phrase>"] [--keep a,b] [--drop c] [< summary.md]
 ```
@@ -335,6 +336,20 @@ or with dund down the notes on disk) lean opens the same stores as the
 default set (`leanmemory.go`), so `/memories` lists and `/remember` saves.
 What the model gets:
 
+- `dunctl search` (`leansearch.go`; root and child) is the one search verb.
+  `code` and `docs` are a rag_search of dund's indexes under the workspace
+  (codeLink; poly-lsp segments give the symbol; in a linked worktree the
+  worktree's branch); `memory` the notes and strategies (as `memory
+  search`); `sessions` this session's folded history (current session only,
+  a hit is the span file to `read`). Each source gives at most 6 hits
+  (`--limit`, 20 at most), each at most 3 snippet lines of 110 characters,
+  the reply at most 7000 bytes; a hit's `read` takes the rest. `--path` is a
+  glob over the workspace-relative path (`**`, `*`, `?`; with no `/` it
+  matches the name in any directory). dund down: code, docs and sessions say
+  "use grep"; notes are searched on disk. `DUN_CODE_SEARCH=0` (Harbor)
+  removes code and docs from the verb (said when asked with `--in`) and
+  from the prompt line; with no source left (also `DUN_MEMORY=0`) the verb
+  line is not in the prompt.
 - `dunctl memory add|search|rm` (root; a child may only search, as it had
   no memory tool). add is the memory tool's add; rm is its void, with the
   same required evidence (`--why`, `--source user|code`), and takes the id
