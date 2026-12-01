@@ -29,6 +29,7 @@ func init() {
 	command[ServiceNotice]("service_notice")
 	command[UpgradeHold]("upgrade_hold")
 	command[WebSet]("web_set")
+	command[ClientState]("client_state")
 
 	event[SessionList]("sessions")
 	event[EngineState]("engine")
@@ -326,6 +327,75 @@ type SessionSummary struct {
 	// transcript's modification time (it survives a dund restart), else the
 	// moment dund last touched the session. "" when neither is known.
 	LastActive string `json:"last_active,omitempty"`
+	// State is what the engine does, from its turn_state: busy (a turn
+	// runs), asking (a question or approval waits for a person) or idle.
+	// "" when no engine runs.
+	State string `json:"state,omitempty"`
+	// LastEvent is the type of the engine's last event and LastEventAt when
+	// dund read it (RFC3339, UTC). "" when no event came since dund started.
+	LastEvent   string `json:"last_event,omitempty"`
+	LastEventAt string `json:"last_event_at,omitempty"`
+	// Clients are the clients attached now: each one's own client_state, and
+	// a "headless" entry for each attached client that sent none.
+	Clients []ClientState `json:"clients,omitempty"`
+}
+
+// Session states (SessionSummary.State).
+const (
+	SessionBusy   = "busy"
+	SessionAsking = "asking"
+	SessionIdle   = "idle"
+)
+
+// ClientState says what client a connection is, for one session, and for an
+// ACP bridge how many editor prompts wait for their answer. A client sends
+// it after it subscribes and again whenever it changes; dund keeps the last
+// one per connection and session, drops it when the connection detaches,
+// leaves or closes, and shows it in the session list
+// (SessionSummary.Clients). No answer unless it has a cid.
+type ClientState struct {
+	// Kind is tui, acp or headless (a client that says nothing).
+	Kind string `json:"kind"`
+	// Name is an ACP editor's clientInfo, "name version".
+	Name string `json:"name,omitempty"`
+	// Pending is how many editor prompts wait for their answer;
+	// PendingSince is when the oldest was sent (RFC3339, UTC).
+	Pending      int    `json:"pending,omitempty"`
+	PendingSince string `json:"pending_since,omitempty"`
+}
+
+// Client kinds (ClientState.Kind).
+const (
+	ClientTUI      = "tui"
+	ClientACP      = "acp"
+	ClientHeadless = "headless"
+)
+
+// SpinAfter is how long a session with prompts pending, an engine not busy
+// and no event may go before it counts as spinning (Spinning).
+const SpinAfter = 30 * time.Second
+
+// Pending is the prompts the session's clients wait on, and since when the
+// oldest waits (zero when unknown).
+func (s SessionSummary) Pending() (n int, since time.Time) {
+	for _, c := range s.Clients {
+		n += c.Pending
+		if t, err := time.Parse(time.RFC3339, c.PendingSince); err == nil && (since.IsZero() || t.Before(since)) {
+			since = t
+		}
+	}
+	return n, since
+}
+
+// Spinning: a client waits on prompts while the engine is neither busy nor
+// asking, and nothing came from it for SpinAfter. The editor shows a turn
+// that dun does not run.
+func (s SessionSummary) Spinning(now time.Time) bool {
+	if n, _ := s.Pending(); n == 0 || s.State == SessionBusy || s.State == SessionAsking {
+		return false
+	}
+	t, err := time.Parse(time.RFC3339, s.LastEventAt)
+	return err != nil || now.Sub(t) >= SpinAfter
 }
 
 // SessionBefore is the one session order: running first, then the most
