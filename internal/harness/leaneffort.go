@@ -25,9 +25,9 @@ func (h *Harness) leanStep() (id, effort string) {
 	pl := h.leanPlanNow()
 	if h.cfg.LeanStep != "" {
 		if s := pl.Get(h.cfg.LeanStep); s != nil {
-			return s.ID, s.Effort
+			return s.ID, orStr(h.cfg.LeanEffort, s.Effort)
 		}
-		return h.cfg.LeanStep, ""
+		return h.cfg.LeanStep, h.cfg.LeanEffort
 	}
 	if s := h.leanOwnStep(pl); s != nil {
 		return s.ID, s.Effort

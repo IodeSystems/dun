@@ -21,8 +21,9 @@ import (
 // leanSpawn rides the spawn's ctx to childConfig: the step, and whether the
 // child reads the workspace's rules.
 type leanSpawn struct {
-	step  string
-	rules bool
+	step   string
+	rules  bool
+	effort string // the call's own level (dunctl agent run --effort): "" none
 }
 
 type leanSpawnKey struct{}
@@ -310,6 +311,7 @@ func (s *subAgent) leanReportBody(step string) string {
 // the rules off unless the step says rules: workspace.
 func leanChildConfig(cfg *Config, ls leanSpawn) {
 	cfg.LeanStep = ls.step
+	cfg.LeanEffort = ls.effort
 	cfg.NoUserRules = true
 	cfg.NoWorkspaceRules = !ls.rules
 }

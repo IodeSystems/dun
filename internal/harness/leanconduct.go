@@ -200,6 +200,9 @@ type stepDispatch struct {
 	attempt      int
 	iso          string
 	reason, prev string
+	// tier, model, effort are a call's own choice (dunctl agent run
+	// --tier, --model, --effort; leantier.go): above the step's effort.
+	tier, model, effort string
 }
 
 // leanTrack is a lean child's reads and writes, for its run's measures and
@@ -521,6 +524,9 @@ func (h *Harness) leanAgentRunWith(id string, d stepDispatch) (string, error) {
 	case taskgraph.Done, taskgraph.Dropped:
 		return "", fmt.Errorf("step %s is [%s]: nothing to work", id, leanplan.Box(s.Status))
 	}
+	if err := leanCheckCall(d); err != nil {
+		return "", err
+	}
 	if h.spawnQueuedFor(id, "") {
 		return "", fmt.Errorf("step %s is queued already: it starts when a running sub-agent finishes (dunctl agent ls; dunctl agent stop %s takes it out)", id, id)
 	}
@@ -594,8 +600,9 @@ func (h *Harness) leanAgentStart(id string, d stepDispatch) (string, error) {
 	h.lean.mu.Unlock()
 	mode2 := h.leanSubContext()
 	brief, told := h.leanBriefFor(pl, id, mode2, d)
-	ctx := context.WithValue(context.Background(), leanSpawnKey{}, leanSpawn{step: id, rules: leanplan.Rules(s) == "workspace"})
-	sa, err := h.spawnAgentFor(ctx, brief, "", "", "", s.Effort, mode, "", "")
+	ctx := context.WithValue(context.Background(), leanSpawnKey{}, leanSpawn{step: id, rules: leanplan.Rules(s) == "workspace", effort: d.effort})
+	tier, prov, model, spawnEff := h.leanSpawnChoice(s.Effort, d)
+	sa, err := h.spawnAgentFor(ctx, brief, tier, prov, model, spawnEff, mode, "", "")
 	if err != nil {
 		return "", err
 	}

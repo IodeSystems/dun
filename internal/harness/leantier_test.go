@@ -1,0 +1,118 @@
+package harness
+
+import (
+	"sync"
+	"testing"
+	"time"
+)
+
+// leanTierHarness is a lean session whose ClientFor records what a child
+// was asked for; tiers are cfg.Tiers.
+func leanTierHarness(t *testing.T, tiers []Tier) (*Harness, *[]askedFor, *sync.Mutex) {
+	t.Helper()
+	var asked []askedFor
+	mu := &sync.Mutex{}
+	h, _ := leanHarness(t, func(c *Config) {
+		c.Tiers = tiers
+		c.Providers = []string{"local"}
+		c.ClientFor = func(provider, model string) (ChildClient, error) {
+			mu.Lock()
+			asked = append(asked, askedFor{provider, model})
+			mu.Unlock()
+			return ChildClient{Runner: &scriptRunner{rounds: []roundFn{textRound("done")}}, Endpoint: Endpoint{URL: "http://x.test/v1", Model: model}}, nil
+		}
+	})
+	return h, &asked, mu
+}
+
+func runStep(t *testing.T, h *Harness, effort string, extra map[string]any) {
+	t.Helper()
+	if _, msg := ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "s", "effort": effort, "done_when": "ok"}); msg != "" {
+		t.Fatal(msg)
+	}
+	params := map[string]any{"step": "1"}
+	for k, v := range extra {
+		params[k] = v
+	}
+	if out, msg := ctlCall(t, h, h.lean.token, "agent.run", params); msg != "" {
+		t.Fatalf("agent run: %q %q", out, msg)
+	}
+}
+
+func askedOnce(t *testing.T, asked *[]askedFor, mu *sync.Mutex) []askedFor {
+	t.Helper()
+	for range 500 {
+		mu.Lock()
+		n := len(*asked)
+		mu.Unlock()
+		if n > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	return append([]askedFor(nil), *asked...)
+}
+
+// A low step runs on fast's model; a high one on think's.
+func TestLeanTier_StepEffortPicksTheTier(t *testing.T) {
+	for effort, want := range map[string]askedFor{"low": {"local", "small"}, "high": {"", "big-think"}} {
+		h, asked, mu := leanTierHarness(t, tierSet())
+		runStep(t, h, effort, nil)
+		if got := askedOnce(t, asked, mu); len(got) != 1 || got[0] != want {
+			t.Errorf("%s step: ClientFor asked %v, want %v", effort, got, want)
+		}
+	}
+}
+
+// No tiers: the child default, as before (no model named).
+func TestLeanTier_NoTiersUnchanged(t *testing.T) {
+	h, asked, mu := leanTierHarness(t, nil)
+	runStep(t, h, "high", nil)
+	got := askedOnce(t, asked, mu)
+	for _, a := range got {
+		if a.model != "" {
+			t.Errorf("no tiers: a model %v was asked for", a)
+		}
+	}
+}
+
+// The call beats the step beats the config.
+func TestLeanTier_Precedence(t *testing.T) {
+	h := &Harness{cfg: Config{Providers: []string{"local"}}}
+	for _, c := range []struct {
+		name                       string
+		stepEffort                 string
+		d                          stepDispatch
+		tier, provider, model, eff string
+	}{
+		{"step only", "low", stepDispatch{}, TierFast, "", "", "low"},
+		{"medium", "medium", stepDispatch{}, TierWork, "", "", "medium"},
+		{"no effort: config", "", stepDispatch{}, "", "", "", ""},
+		{"call tier over step", "low", stepDispatch{tier: "think"}, TierThink, "", "", "low"},
+		{"call effort over step", "low", stepDispatch{effort: "high"}, TierFast, "", "", "high"},
+		{"call model", "high", stepDispatch{model: "m1"}, TierThink, "", "m1", "high"},
+		{"call provider/model", "high", stepDispatch{model: "local/m1"}, TierThink, "local", "m1", "high"},
+		{"unknown head stays whole", "", stepDispatch{model: "org/m1"}, "", "", "org/m1", ""},
+		{"all three", "low", stepDispatch{tier: "work", model: "m", effort: "medium"}, TierWork, "", "m", "medium"},
+	} {
+		tier, prov, model, eff := h.leanSpawnChoice(c.stepEffort, c.d)
+		if tier != c.tier || prov != c.provider || model != c.model || eff != c.eff {
+			t.Errorf("%s: got %q %q %q %q, want %q %q %q %q", c.name, tier, prov, model, eff, c.tier, c.provider, c.model, c.eff)
+		}
+	}
+}
+
+// A bad call choice is refused before the step moves.
+func TestLeanTier_BadCallRefused(t *testing.T) {
+	h, _, _ := leanTierHarness(t, tierSet())
+	if _, msg := ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "s", "effort": "low", "done_when": "ok"}); msg != "" {
+		t.Fatal(msg)
+	}
+	for _, p := range []map[string]any{{"step": "1", "tier": "huge"}, {"step": "1", "effort": "loud"}} {
+		if _, msg := ctlCall(t, h, h.lean.token, "agent.run", p); msg == "" {
+			t.Errorf("%v: no refusal", p)
+		}
+	}
+}
