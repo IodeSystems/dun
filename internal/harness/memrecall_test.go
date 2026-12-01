@@ -65,6 +65,9 @@ func (f *fakeRag) Search(_ context.Context, q proto.RagSearch) (*proto.RagHits, 
 				out = append(out, h)
 			}
 		}
+		if q.Limit > 0 && len(out) > q.Limit {
+			out = out[:q.Limit]
+		}
 		return &proto.RagHits{Mode: mode, Hits: out}, nil
 	}
 	return &proto.RagHits{Mode: mode, Hits: f.hits[q.Project]}, nil
@@ -76,6 +79,9 @@ func (f *fakeRag) sessionHits(q proto.RagSearch) []proto.RagHit {
 	var out []proto.RagHit
 	seen := map[string]bool{}
 	for i := len(f.syncs) - 1; i >= 0; i-- {
+		for _, g := range f.syncs[i].Gone {
+			seen[g] = true
+		}
 		for _, sf := range f.syncs[i].Files {
 			if seen[sf.Path] || slices.ContainsFunc(q.Filter.Tags, func(t string) bool { return !slices.Contains(sf.Tags, t) }) {
 				continue

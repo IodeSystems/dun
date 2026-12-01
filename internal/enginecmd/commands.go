@@ -267,7 +267,7 @@ func OwnCommands(iso string) []proto.CommandSpec {
 				"jobs=keep (they run on; the new conversation is told which ones, and hears when each ends) or jobs=stop (killed);\n" +
 				"plan=keep (carried over; the new conversation is told about them) or plan=drop (dropped with the conversation).\n" +
 				"/clear keep keeps both, /clear drop stops and drops both. With nothing running or open it clears at once. A turn running is stopped once you answer."},
-		{Name: "discard", Group: "session", Description: "discard this session for good: remove its worktree and branch, forget its transcript (it was /close; /close now exits, USER 2026-10-27)"},
+		{Name: "discard", Group: "session", Description: "discard this session for good: remove its worktree and branch, forget its transcript; its folded history stays 30 days for the project's other sessions, /discard --forget removes it now (it was /close; /close now exits, USER 2026-10-27)"},
 	}
 }
 

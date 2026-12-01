@@ -230,3 +230,65 @@ func TestForgetSessionFolds_RetriedWhenDundIsBack(t *testing.T) {
 		t.Errorf("the pending list stayed: %v", err)
 	}
 }
+
+// A closed session's span is found from another session of the project,
+// below this session's own; a prune 30 days on takes it; --forget takes it now.
+func TestSessionIndex_ClosedSessionFoundThenPruned(t *testing.T) {
+	rag := &fakeRag{}
+	h, ws := leanHarness(t, func(c *Config) { c.Rag = rag })
+	old := foldsDir(SessionFile(ws, "old"))
+	writeRule(t, filepath.Join(old, "fold-1.md"), "# older\n\nkey: fold-1\n\nzebra crossing")
+	writeRule(t, SessionFile(ws, "old"), "{}\n")
+	if err := KeepSessionFolds(rag, ws, "old"); err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	CloseSession(ws, "old", t0)
+	if _, err := os.Stat(SessionFile(ws, "old")); !os.IsNotExist(err) {
+		t.Errorf("transcript stays: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(old, "fold-1.md")); err != nil {
+		t.Fatalf("span gone: %v", err)
+	}
+	out, msg := ctlCall(t, h, h.lean.token, "search", map[string]any{"query": "zebra", "in": "sessions"})
+	if msg != "" || !strings.Contains(out, filepath.Join(old, "fold-1.md")) || !strings.Contains(out, "(past session)") {
+		t.Fatalf("not found: %q %q", out, msg)
+	}
+	// 29 days: kept. 31 days: pruned from dund and disk.
+	if g := PruneClosedFolds(rag, ws, t0.AddDate(0, 0, 29), SessionKeepDays); len(g) != 0 {
+		t.Fatalf("pruned early: %v", g)
+	}
+	if g := PruneClosedFolds(rag, ws, t0.AddDate(0, 0, 31), SessionKeepDays); !slices.Equal(g, []string{"old"}) {
+		t.Fatalf("pruned: %v", g)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Errorf("folds dir stays: %v", err)
+	}
+	q := rag.syncCalls()
+	if last := q[len(q)-1]; !slices.Equal(last.Gone, []string{filepath.Join(old, "fold-1.md")}) {
+		t.Errorf("dund not told: %+v", last)
+	}
+	out, _ = ctlCall(t, h, h.lean.token, "search", map[string]any{"query": "zebra", "in": "sessions"})
+	if strings.Contains(out, "fold-1.md") {
+		t.Errorf("found after prune: %q", out)
+	}
+}
+
+func TestSessionIndex_ForgetNow(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	ws := t.TempDir()
+	rag := &fakeRag{}
+	dir := foldsDir(SessionFile(ws, "s9"))
+	span := filepath.Join(dir, "fold-1.md")
+	writeRule(t, span, "# x\n\nkey: fold-1\n\nzebra")
+	if err := ForgetSessionFolds(rag, ws, "s9"); err != nil {
+		t.Fatal(err)
+	}
+	ForgetSession(ws, "s9")
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("dir stays: %v", err)
+	}
+	if q := rag.syncCalls(); len(q) != 1 || !slices.Equal(q[0].Gone, []string{span}) {
+		t.Errorf("%+v", q)
+	}
+}

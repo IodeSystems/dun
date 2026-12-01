@@ -670,6 +670,8 @@ type Harness struct {
 	ragSession, ragKey string
 	// sessIdx is where folds and recaps put what left the context
 	// (sessionindex_dund.go), on the root; nil without a dund link.
+	// touched is the files the session read and wrote, on the root (ragboost.go).
+	touched     touchSet
 	sessIdxOnce sync.Once
 	sessIdx     *dundSessionIndex
 	// turnMu is held for the length of a turn. A server command arrives on
