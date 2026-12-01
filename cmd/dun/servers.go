@@ -377,8 +377,8 @@ func toolCostListing(states []harness.ServerState) string {
 
 // heavyHint names the two ways to make a heavy server cheaper.
 func heavyHint(st harness.ServerState) string {
-	if st.Cost < harness.HeavyServerTokens {
-		return ""
+	if st.DirectCost < harness.HeavyServerTokens || st.LeanMode == mcpserver.LeanScripted && !mcpserver.IsBuiltin(st.ID) {
+		return "" // a scripted server sends no schemas: nothing to hide
 	}
 	hint := "heavy: /mcp tools " + st.ID + " to hide some"
 	if st.LeanMode == mcpserver.LeanDirect && !mcpserver.IsBuiltin(st.ID) {
@@ -492,7 +492,7 @@ func serverListing(states []harness.ServerState) string {
 		}
 	}
 	if direct > 0 {
-		b.WriteString("\n  tool definitions: ~" + numfmt.KTokens(total) + " tokens in every request, from " +
+		b.WriteString("\n  added to every request: ~" + numfmt.KTokens(total) + " tokens, from " +
 			textfmt.Plural(direct, "running server") + " (/context shows the whole prompt)")
 	}
 	b.WriteString("\n  /mcp on|off <id> [--global|--project|--session] (bare: this session) · /mcp unset <id> --project|--session · /mcp mode <id> direct|scripted")

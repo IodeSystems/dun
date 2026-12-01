@@ -88,7 +88,7 @@ func ServersProto(states []harness.ServerState) []proto.ServerState {
 			Instance: st.Instance, InstanceGlobal: st.InstanceGlobal, InstanceProject: st.InstanceProject, InstanceSession: st.InstanceSession, InstanceFrom: st.InstanceFrom,
 			Detail: mcptable.ServerDetail(st), Slash: SlashOf(st), Starting: st.Starting, StartingSeconds: st.StartingSeconds,
 			Index: st.Index, IndexSeconds: st.IndexSeconds, IndexErr: st.IndexErr, Exclude: st.Exclude,
-			Cost: st.Cost, Description: st.Description, Title: st.Title,
+			Cost: st.Cost, DirectCost: st.DirectCost, Description: st.Description, Title: st.Title,
 			Version: st.Version, Instructions: st.Instructions, Log: logProto(st.Log)})
 	}
 	return out

@@ -743,7 +743,10 @@ type ServerState struct {
 	// What /mcp's detail says of it: its schemas' cost in every request
 	// (Cost), dun's line for it (Description) and what it says of itself
 	// while it runs (Title, Version, Instructions).
-	Cost         int    `json:"cost,omitempty"`
+	Cost int `json:"cost,omitempty"`
+	// DirectCost is what its tools' schemas would cost if the server were
+	// direct; equal to Cost for a direct server. Cost is what is sent.
+	DirectCost   int    `json:"directCost,omitempty"`
 	Description  string `json:"description,omitempty"`
 	Title        string `json:"title,omitempty"`
 	Version      string `json:"version,omitempty"`

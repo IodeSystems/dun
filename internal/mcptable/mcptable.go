@@ -148,9 +148,21 @@ func ServerTable(states []harness.ServerState, key keyStyle) string {
 // protoW is the proto column: stdio, https, http.
 const protoW = 5
 
-// ToolCost is "160 tools · ~38k tokens · 12 hidden".
+// CostSentence is a server's tool count and what it adds to a request, by
+// mode: "15 tools · direct: ~6.8k tokens in every request", or "15 tools ·
+// scripted: ~25 tokens per request (direct would add ~6.8k)". A scripted
+// server's tools are not in the model's list: only its prompt line is sent.
+func CostSentence(st harness.ServerState) string {
+	n := textfmt.Plural(st.Tools, "tool")
+	if st.LeanMode == mcpserver.LeanScripted && !mcpserver.IsBuiltin(st.ID) {
+		return n + " · scripted: ~" + numfmt.KTokens(st.Cost) + " tokens per request (direct would add ~" + numfmt.KTokens(st.DirectCost) + ")"
+	}
+	return n + " · direct: ~" + numfmt.KTokens(st.Cost) + " tokens in every request"
+}
+
+// ToolCost is CostSentence, then "· 12 hidden".
 func ToolCost(st harness.ServerState) string {
-	s := textfmt.Plural(st.Tools, "tool") + " · ~" + numfmt.KTokens(st.Cost) + " tokens"
+	s := CostSentence(st)
 	if st.Hidden > 0 {
 		s += fmt.Sprintf(" · %d hidden", st.Hidden)
 	}

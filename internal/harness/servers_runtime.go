@@ -77,10 +77,14 @@ type ServerState struct {
 	// Via is an added server's placement: ViaDirect; "" for a built-in,
 	// which has no choice. A lean session's mode is LeanMode.
 	Via string `json:"via,omitempty"`
-	// Cost is what the enabled tools' schemas cost in every request (see
-	// toolTokens); Hidden is how many discovered tools Disable hides.
-	Cost   int `json:"cost,omitempty"`
-	Hidden int `json:"hidden,omitempty"`
+	// Cost is what the server adds to every request: for a direct server
+	// its enabled tools' schemas (see toolTokens), for a scripted one its
+	// one prompt line (fillCost). DirectCost is those schemas either way:
+	// what making a scripted server direct would add. Hidden is how many
+	// discovered tools Disable hides.
+	Cost       int `json:"cost,omitempty"`
+	DirectCost int `json:"directCost,omitempty"`
+	Hidden     int `json:"hidden,omitempty"`
 	// Global, Project and Session are the on/off switch at each scope
 	// ("on", "off", "" unset; Global is never unset); From is the scope that
 	// decided Auto. ViaGlobal, ViaProject and ViaSession are the placement at
@@ -164,6 +168,7 @@ func (h *Harness) Servers() []ServerState {
 	h.srvMu.Lock()
 	out, specs := h.serversLocked()
 	h.srvMu.Unlock()
+	h.fillCost(out, specs)
 	h.fillAuth(out, specs)
 	return out
 }
@@ -194,6 +199,7 @@ func (h *Harness) serversLocked() ([]ServerState, []mcpserver.Server) {
 			Missing:      h.missing[s.ID],
 			StartSeconds: h.lastStart[s.ID].Seconds(),
 			Cost:         cost[s.ID],
+			DirectCost:   cost[s.ID],
 			Hidden:       hidden[s.ID],
 			Proto:        serverProto(s),
 			Global:       mcpserver.OnOffWord(s.Scopes.GlobalOn()),
