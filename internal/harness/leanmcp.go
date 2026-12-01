@@ -659,7 +659,9 @@ func (h *Harness) leanMCPAnnounce(tools string) {
 	if !h.cfg.Lean || h.lean.token == "" {
 		return
 	}
+	h.lean.announcing.Add(1)
 	go func() {
+		defer h.lean.announcing.Done()
 		var keep []gencache.Ref
 		for _, lang := range []string{protocol.LangPython, protocol.LangTS} {
 			bs, err := h.mcpxLink(lang)

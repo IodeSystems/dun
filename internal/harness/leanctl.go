@@ -35,6 +35,9 @@ type leanState struct {
 	person, personFile string
 	// listChanged coalesces this harness's servers' tools/list_changed (coalesce.go).
 	listChanged coalescer
+	// announcing is the leanMCPAnnounce runs in flight: they write the lib
+	// dir, so Close waits for them (leanClose).
+	announcing sync.WaitGroup
 
 	mu sync.Mutex
 	// lastText is the plan file's text as dun last wrote or kept it
@@ -163,6 +166,7 @@ func (h *Harness) leanClose() {
 	if !h.cfg.Lean {
 		return
 	}
+	h.lean.announcing.Wait() // a relink in flight writes the lib dir
 	root := h.leanRoot()
 	if root.lean.srv == nil {
 		return
