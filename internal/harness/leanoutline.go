@@ -43,7 +43,7 @@ func leanOutlineReadDef(td llm.ToolDef) llm.ToolDef {
 		np[k] = v
 	}
 	np["outline"] = map[string]any{"type": "boolean", "description": "The structure, one line a part: id, kind, lines, size. " +
-		"A directory: its tree (without outline: one level, as ls). With offset/limit: the parts in those lines; with node: that part's."}
+		"A directory: its tree (without outline: one level, as ls). With offset/limit: the parts in those lines; with node: that part's. With grep: only the parts/files that match."}
 	np["node"] = map[string]any{"type": "string", "description": "A part's id from outline: its lines."}
 	pc := make(map[string]any, len(params))
 	for k, v := range params {
@@ -63,6 +63,9 @@ type outlineArgs struct {
 	Grep    string          `json:"grep"`
 	Pattern string          `json:"pattern"`
 	Glob    string          `json:"glob"`
+	Context json.RawMessage `json:"context"`
+
+	IgnoreCase json.RawMessage `json:"ignore_case"`
 }
 
 // truthy is a boolean argument, as a model sends it: true or "true".
@@ -200,6 +203,10 @@ func withLeanOutline(inner agent.ToolDispatcher, h *Harness, ft *filetools.Tools
 			return llm.TextResult("ERROR: read: " + err.Error()), nil
 		}
 		layers, note := outlineRules(h.Workspace())
+		g, err := newOutlineGrep(a)
+		if err != nil {
+			return llm.TextResult("ERROR: read: " + err.Error()), nil
+		}
 		var text string
 		switch {
 		case f.dir && node != "":
@@ -207,11 +214,16 @@ func withLeanOutline(inner agent.ToolDispatcher, h *Harness, ft *filetools.Tools
 				"A directory's ids are paths: read one of them", a.Path)), nil
 		case f.dir:
 			set := dirSettings(layers, f.rel, f.abs)
+			if g != nil && wantOutline {
+				text = g.dir(a.Path, f.abs, dirEntries(f.abs, set), set)
+				break
+			}
 			text = outline.Render(outline.Dir(a.Path, dirEntries(f.abs, set)), set)
 		default:
 			tree := outlineTree(a.Path, f, layers)
 			set := outline.Resolve(layers, f.rel, tree.Format)
 			view := tree
+			from, to := 0, 0
 			if node != "" {
 				n, err := tree.Find(node)
 				if err != nil {
@@ -224,12 +236,18 @@ func withLeanOutline(inner agent.ToolDispatcher, h *Harness, ft *filetools.Tools
 					return inner(ctx, tc)
 				}
 				view = tree.Sub(n)
+				from, to = n.Start, n.End
 			} else if off := intArg(a.Offset); off > 0 {
 				end := 0
 				if lim := intArg(a.Limit); lim > 0 {
 					end = off + lim - 1
 				}
 				view = tree.Window(off, end)
+				from, to = off, end
+			}
+			if g != nil {
+				text = g.file(view, set, f.src, from, to)
+				break
 			}
 			text = outline.Render(view, set)
 		}

@@ -82,6 +82,10 @@ MCPSHELL_VERSION=v0.17.0`): this tree's dun runs no mcpshell and has no
   `outline: true` returns the file's structure (a directory's tree) as ids,
   `node: <id>` one part's lines, and `write {path, node, content}` replaces
   that part (docs/outline.md; rules in `.dun/read_tree_rules.json`).
+  `outline` with `grep` filters the outline: a directory's tree is the files
+  with matches, each with its count (`glob` narrows); a file's (or `node`'s)
+  is the parts holding matches, the matching lines under them (`context`,
+  at most 10). Matching as grep alone (`internal/harness/leanoutlinegrep.go`).
 - **write** has three forms in one schema: `{path, content}` creates or
   replaces (file_write, overwrite); `{path, old, new}` replaces one exact
   string (file_edit: an absent or repeated `old` is an error naming the
