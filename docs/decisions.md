@@ -302,8 +302,10 @@ UI rules are in `ui-decisions.md`, retrieval in `surfacing.md`.
   buffer: asking is not a scheduled report.
 - **Anything unbounded must say it is still there, debounced by whatever it
   already says (`heartbeat.go`).** Background jobs and resident sub-agents are
-  unkillable by policy, so they announce themselves: 1m, 5m, 10m, 30m, 1h,
-  then hourly (most wedges are immediate; late reminders cost the most). Every
+  unkillable by policy, so they announce themselves at a fixed interval,
+  every 5m by default (USER 2026-12-01; it was a backoff, 1m, 5m, 10m, 30m,
+  1h, then hourly; now jobs.heartbeat / agents.heartbeat, 1m to 60m, and a
+  job's own via bash heartbeat or dunctl bash monitor --heartbeat). Every
   notification the thing sends resets the clock, hooked at the one place
   notifications leave (`bgJob.notify`, `subAgent.notify`). The reminder itself
   must not go through there, or it resets the silence it reports. It carries
@@ -2946,3 +2948,24 @@ history.
   `--help`; `/model` notes a saved facets.child. Main is unchanged.
 - **Leftovers removed**: `harness/testdata/agent_tool_notier.golden.json`
   and `agentEffortEnum`, unused since the agent tool went (09768cad).
+
+## Monitors, not a held prompt (USER 2026-12-01)
+
+- **What**: an ACP prompt ends with the parent's turn, even while children
+  work; the plan's doing steps may stay in progress. Monitors make "in
+  progress" true: a child whose turn ended while its jobs run is
+  `waiting-job` (agent ls, the agents event, dund counts it busy, the ACP
+  entry says "(child 2: waiting on job, 12m)"); it settles idle only when
+  every job looks hung (the heartbeat's /proc verdict, held over two samples)
+  or is blocked on stdin, and its report names them; a lean child idle with
+  its step open is nudged once, then the parent woken once
+  (agents.idle_open, 2m); a stopped child's jobs are killed. Design:
+  docs/lean.md "Children that stop working"; internal/harness/childmon.go.
+- **Why**: holding the prompt open until every child ended would block the
+  editor for as long as the slowest child, and still not say which child
+  stopped working. A child that went idle after 30s of quiet output left a
+  long build unwatched, and a child idle with its step open left the plan
+  showing work nobody did.
+- **Rejected**: settling on quiet output (a build prints nothing for
+  minutes); nudging in a loop (once per step per idle episode; a tell from
+  the parent starts a new episode).
