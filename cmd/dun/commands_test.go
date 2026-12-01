@@ -117,6 +117,9 @@ func TestRouteSlash(t *testing.T) {
 	}
 	for line, want := range map[string]call{
 		"rag on":                               {"server", "raglit", "on"},
+		"skill drafts":                         {"control", "skilldrafts", "drafts"},
+		"skill approve x --global":             {"control", "skilldrafts", "approve x --global"},
+		"skill reject x":                       {"control", "skilldrafts", "reject x"},
 		"/poly-lsp":                            {"server", "poly-lsp", ""},
 		"mcp refresh docs":                     {"control", "mcp", "refresh docs"},
 		"mcp login snow":                       {"control", "mcp", "login snow"},

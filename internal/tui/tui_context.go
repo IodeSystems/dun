@@ -622,8 +622,5 @@ func skillBlock(s *contextStats) string {
 			StDim.Render(numfmt.Commaf(" · reported by %d of %d calls", n("cost_calls"), n("fired"))))
 	}
 	b.WriteString("\n  " + StDim.Render("review:     ") + numfmt.Commaf("%d approved · %d rejected", n("approved"), n("declined")))
-	if a := n("agent_approved"); a > 0 {
-		b.WriteString(StDim.Render(numfmt.Commaf(" · %d approved by the agent", a)))
-	}
 	return b.String()
 }

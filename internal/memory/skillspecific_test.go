@@ -33,3 +33,27 @@ func TestSkillSpecific(t *testing.T) {
 		t.Errorf("overlap %v", o)
 	}
 }
+
+// A generic command's argument (`./...`, `../..`, `./*`) is not a path of
+// the repo's; a concrete path or file name in the same command still is.
+func TestSkillSpecific_GenericCommandArgs(t *testing.T) {
+	ws := t.TempDir()
+	for _, ok := range []string{
+		"Run `go test ./...` before and after the change.",
+		"Run make test, then git bisect between the two commits.",
+		"List what is there with ls ./* first.",
+	} {
+		if err := SkillSpecific(ok, "", "", ws); err != nil {
+			t.Errorf("generic command rejected: %q: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{
+		"Run `go test ./internal/store/...` before and after.",
+		"Run make -C ./tools test.",
+		"Run `go test ./...` and check main.go.",
+	} {
+		if SkillSpecific(bad, "", "", ws) == nil {
+			t.Errorf("concrete path accepted: %q", bad)
+		}
+	}
+}

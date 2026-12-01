@@ -148,8 +148,7 @@ type Skills struct {
 	Cost      float64        `json:"cost,omitempty"`
 	Currency  string         `json:"cur,omitempty"`
 	CostCalls int            `json:"cost_calls,omitempty"`
-	Approved  int            `json:"approved,omitempty"` // by the user (an agent's are counted apart)
-	Agent     int            `json:"agent_approved,omitempty"`
+	Approved  int            `json:"approved,omitempty"` // by the person: the only reviewer
 	Declined  int            `json:"declined,omitempty"`
 }
 
@@ -433,12 +432,9 @@ func pctF(xs []float64, p int) float64 {
 // addSkill counts one skill_extract or skill_review line.
 func addSkill(s *Skills, l line, today bool) {
 	if l.Kind == "skill_review" {
-		switch {
-		case l.Outcome == "approved" && l.Cause == "agent":
-			s.Agent++
-		case l.Outcome == "approved":
+		if l.Outcome == "approved" {
 			s.Approved++
-		default:
+		} else {
 			s.Declined++
 		}
 		return

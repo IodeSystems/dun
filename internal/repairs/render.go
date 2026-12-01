@@ -220,8 +220,5 @@ func RenderSkills(s *Skills, st Style) string {
 		b.WriteString(" · " + cost + st.Dim(fmt.Sprintf(" (reported by %d of %d calls)", s.CostCalls, s.Fired)))
 	}
 	fmt.Fprintf(&b, "\n  reviewed: %d approved · %d rejected", s.Approved, s.Declined)
-	if s.Agent > 0 {
-		b.WriteString(st.Dim(fmt.Sprintf(" · %d approved by an agent", s.Agent)))
-	}
 	return b.String()
 }

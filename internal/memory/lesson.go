@@ -230,6 +230,9 @@ func specificError(text, detail, task, episode string, names map[string]bool) er
 			if r.re == lessonHashRe && (!strings.ContainsAny(m, "0123456789") || strings.Trim(m, "0123456789") == "") {
 				continue
 			}
+			if r.re == lessonPathRe && genericPathArg(m) {
+				continue
+			}
 			return fmt.Errorf("it holds %s (%s)", r.what, strings.TrimSpace(m))
 		}
 	}
@@ -255,6 +258,14 @@ func specificError(text, detail, task, episode string, names map[string]bool) er
 		return fmt.Errorf("it repeats the task (%q)", s)
 	}
 	return nil
+}
+
+// genericPathArg reports whether a path match names no place: only dots,
+// slashes and globs, as a command's argument writes "every package here"
+// (`go test ./...`, `./*`, `../..`). A path with a name in it is the repo's.
+func genericPathArg(m string) bool {
+	m = strings.TrimLeft(m, " \t\n\"'(`=:~")
+	return strings.Trim(m, "./*") == ""
 }
 
 // identLike reports whether t looks like a name in code: it has _ (not an

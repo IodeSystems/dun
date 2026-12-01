@@ -16,12 +16,10 @@ import (
 // but one line naming the two commands.
 
 type skillParams struct {
-	Name   string `json:"name"`
-	Global bool   `json:"global"`
+	Name string `json:"name"`
 }
 
-// leanSkillHandlers registers skill.ls, skill.show, and the drafts'
-// skill.drafts, skill.approve and skill.reject.
+// leanSkillHandlers registers skill.ls, skill.show and skill.drafts.
 func (h *Harness) leanSkillHandlers(srv *ctl.Server) {
 	handler := func(f func(ctx context.Context, h *Harness, p skillParams) (string, error)) ctl.Handler {
 		return func(ctx context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
@@ -48,19 +46,14 @@ func (h *Harness) leanSkillHandlers(srv *ctl.Server) {
 	srv.Handle("skill.show", handler(func(ctx context.Context, h *Harness, p skillParams) (string, error) {
 		return h.leanSkillShow(ctx, p.Name)
 	}))
-	// The drafts (skilldrafts.go): the main session's, by the agent.
+	// The drafts (skilldrafts.go): the main session's listing only.
+	// Approving and rejecting are the person's (/skill approve|reject).
 	srv.Handle("skill.drafts", handler(func(_ context.Context, h *Harness, _ skillParams) (string, error) {
-		return h.skillDraftsDo(nil, skillByAgent)
+		if h.parent != nil {
+			return "", errors.New("skill drafts are the main session's")
+		}
+		return h.skillDraftsListing(), nil
 	}))
-	for _, verb := range []string{"approve", "reject"} {
-		srv.Handle("skill."+verb, handler(func(_ context.Context, h *Harness, p skillParams) (string, error) {
-			args := []string{verb, p.Name}
-			if p.Global {
-				args = append(args, "--global")
-			}
-			return h.skillDraftsDo(args, skillByAgent)
-		}))
-	}
 }
 
 // leanSkillLs is one "name: description" line per skill that is on and not

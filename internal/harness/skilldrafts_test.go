@@ -56,14 +56,15 @@ func TestSkillDrafts_Review(t *testing.T) {
 		t.Errorf("again: %v", outs)
 	}
 	st := h.SkillStats()
-	if st.Approved != 1 || st.Declined != 1 || st.AgentApproved != 0 || st.Duplicate != 1 {
+	if st.Approved != 1 || st.Declined != 1 || st.Duplicate != 1 {
 		t.Errorf("stats %+v", *st)
 	}
 }
 
-// dunctl skill drafts|approve: the main session's, by the agent; --global
-// goes to $DUN_HOME/skills. A sub-agent is refused.
-func TestSkillDrafts_Dunctl(t *testing.T) {
+// dunctl skill drafts lists the drafts for the model; it cannot approve
+// or reject them (no such verbs): that is the person's /skill. A sub-agent
+// cannot list them.
+func TestSkillDrafts_DunctlListsOnly(t *testing.T) {
 	h, _ := skillHarness(t, "churn", goodDraft)
 	h.skillHold(skillEpisode{Trigger: "churn", Fails: 3, Fix: skillCall{Tool: "exec"}})
 	h.skillFlush(context.Background())
@@ -71,17 +72,22 @@ func TestSkillDrafts_Dunctl(t *testing.T) {
 	if out, msg := ctlCall(t, h, tok, "skill.drafts", nil); msg != "" || !strings.Contains(out, "bisect-failing-build") {
 		t.Fatalf("drafts: %q %q", out, msg)
 	}
-	if _, msg := ctlCall(t, h, tok, "skill.approve", map[string]any{"name": "bisect-failing-build", "global": true}); msg != "" {
-		t.Fatalf("approve: %q", msg)
+	for _, m := range []string{"skill.approve", "skill.reject"} {
+		if _, msg := ctlCall(t, h, tok, m, map[string]any{"name": "bisect-failing-build"}); msg == "" {
+			t.Errorf("%s answered: the model approved or rejected a draft", m)
+		}
+	}
+	if d := h.skillDrafts(false); len(d) != 1 {
+		t.Errorf("drafts after the model's tries: %+v", d)
+	}
+	if out, err := h.SkillDraftsCommand("approve bisect-failing-build --global"); err != nil {
+		t.Fatalf("person's approve --global: %q %v", out, err)
 	}
 	if _, err := os.Stat(filepath.Join(DunHome(), "skills", "bisect-failing-build", "SKILL.md")); err != nil {
 		t.Errorf("global approve: %v", err)
 	}
-	if st := h.SkillStats(); st.AgentApproved != 1 || st.Approved != 0 {
-		t.Errorf("stats %+v", *st)
-	}
 	child := &Harness{parent: h}
-	if _, err := child.skillDraftsDo(nil, skillByAgent); err == nil {
+	if _, err := child.skillDraftsDo(nil); err == nil {
 		t.Error("a sub-agent listed the drafts")
 	}
 }

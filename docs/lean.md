@@ -358,7 +358,8 @@ it happens." Off by default; churn is the recommended setting.
   steps of 240, a name of 6 words); then the lesson checks over the whole
   draft (`docs/strategies.md` "Genericity filter": paths, file names, URLs,
   hashes, the task's marked words, the episode's identifiers, the
-  workspace's file names); then duplicates: a loaded skill, a draft, or a
+  workspace's file names; a path of only dots and globs, `./...`, `./*`,
+  is a generic command argument and passes); then duplicates: a loaded skill, a draft, or a
   rejected draft of the same name or 70% of the words of name and
   description. dund does not index skills, so the check runs over the
   loaded list, not `dunctl search`.
@@ -366,16 +367,18 @@ it happens." Off by default; churn is the recommended setting.
   (no project: `$DUN_HOME/skill-drafts`), never in the repo, and are not
   loaded. Frontmatter `extracted: <trigger> <date>` and `extracted-from:
   <session>`; body "When to use" and numbered "Steps".
-- **Review**, main session only: `/skill drafts`, `/skill show|approve|reject
-  <name> [--global]`, and `dunctl skill drafts|approve|reject` (the model
-  is told to approve or reject only when the user asks). Approve moves the
+- **Review** is the person's act (Carl 2026-12-01): `/skill drafts`,
+  `/skill show|approve|reject <name> [--global]`, in the TUI and through the
+  engine's slash router (ACP and other clients). The model has only
+  `dunctl skill drafts` (main session, read-only) to tell the person drafts
+  exist; there is no dunctl approve or reject. Approve moves the
   draft to the project's `.dun/skills` (the person's command creates it)
   or with `--global` to `$DUN_HOME/skills`; `skills.go` lists it from the
   next request. Reject moves it under `skill-drafts/.rejected/`, where the
   duplicate check finds it.
 - **Stats.** The usage event's `skills` (harness `SkillStats`): episodes,
   dropped, fired, drafted, rejected, duplicate, skipped, failed, tokens,
-  reported cost, approved (by the user; an agent's apart), declined.
+  reported cost, approved, declined (both the person's).
   `/usage` shows them, the `learn` side-call row (with its reported cost),
   and the month's: each extraction is a `skill_extract` stats-ledger line
   (trigger, outcome, name, tokens, cost), each review a `skill_review`

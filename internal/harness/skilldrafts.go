@@ -14,8 +14,9 @@ import (
 )
 
 // skilldrafts.go — the drafts skill extraction writes (skillextract.go),
-// and the user's review of them: /skill drafts|approve|reject and dunctl
-// skill drafts|approve|reject (root only). A draft lives in
+// and the person's review of them: /skill drafts|show|approve|reject (TUI,
+// and the engine's slash router for other clients). The model only lists
+// them (dunctl skill drafts, root only): approval is the person's act. A draft lives in
 // skillDraftsDir()/<name>/SKILL.md and is not loaded (no skill root holds
 // it). Approve moves it into a skill root: the project's .dun/skills (the
 // user's command creates the directory), or with --global $DUN_HOME/skills;
@@ -69,20 +70,16 @@ func readSkillDrafts(dir string, rejected bool) []SkillDraft {
 	return out
 }
 
-// Who reviewed a draft: the person (/skill), or the root agent (dunctl).
-const (
-	skillByUser  = "user"
-	skillByAgent = "agent"
-)
-
 // SkillDraftsCommand is /skill drafts|show|approve|reject (the engine's
 // control "skilldrafts"): action is the words after /skill.
+// The person's only: the model lists drafts (dunctl skill drafts) and
+// cannot approve or reject them (Carl 2026-12-01).
 func (h *Harness) SkillDraftsCommand(action string) (string, error) {
-	return h.skillDraftsDo(strings.Fields(action), skillByUser)
+	return h.skillDraftsDo(strings.Fields(action))
 }
 
-// skillDraftsDo runs one review verb for by.
-func (h *Harness) skillDraftsDo(args []string, by string) (string, error) {
+// skillDraftsDo runs one review verb.
+func (h *Harness) skillDraftsDo(args []string) (string, error) {
 	if h.parent != nil {
 		return "", errors.New("skill drafts are the main session's: a sub-agent cannot review them")
 	}
@@ -126,7 +123,7 @@ func (h *Harness) skillDraftsDo(args []string, by string) (string, error) {
 		if err := os.Rename(d.Dir, to); err != nil {
 			return "", err
 		}
-		h.skillReviewed("rejected", d.Name, by)
+		h.skillReviewed("rejected", d.Name)
 		return d.Name + ": rejected; not drafted again", nil
 	}
 	to := h.skillApproveDir(global)
@@ -143,7 +140,7 @@ func (h *Harness) skillDraftsDo(args []string, by string) (string, error) {
 	if err := os.Rename(d.Dir, to); err != nil {
 		return "", err
 	}
-	h.skillReviewed("approved", d.Name, by)
+	h.skillReviewed("approved", d.Name)
 	return d.Name + ": approved, in " + to + "; listed by dunctl skill ls from the next request", nil
 }
 
@@ -170,19 +167,17 @@ func (h *Harness) skillApproveDir(global bool) string {
 	return ""
 }
 
-// skillReviewed counts a review and writes its skill_review line.
-func (h *Harness) skillReviewed(outcome, name, by string) {
+// skillReviewed counts the person's review and writes its skill_review
+// line.
+func (h *Harness) skillReviewed(outcome, name string) {
 	h.skill.mu.Lock()
-	switch {
-	case outcome == "approved" && by == skillByUser:
+	if outcome == "approved" {
 		h.skill.stats.Approved++
-	case outcome == "approved":
-		h.skill.stats.AgentApproved++
-	default:
+	} else {
 		h.skill.stats.Declined++
 	}
 	h.skill.mu.Unlock()
-	h.noteRoundEvent(RoundEvent{Kind: "skill_review", Outcome: outcome, Key: name, Cause: by})
+	h.noteRoundEvent(RoundEvent{Kind: "skill_review", Outcome: outcome, Key: name, Cause: "user"})
 }
 
 // skillDraftsListing is /skill drafts.

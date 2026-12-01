@@ -2802,8 +2802,10 @@ history.
 
 - **What**: dun drafts a skill (SKILL.md: name, description, when to use,
   steps) from a resolved fail streak (`skills.extract: churn`) or a plan
-  step closed done (`task`), once the plan verifies; the user approves or
-  rejects each draft (`/skill drafts|approve|reject`). Design:
+  step closed done (`task`), once the plan verifies; the person approves or
+  rejects each draft (`/skill drafts|approve|reject`). The model can only
+  list drafts (`dunctl skill drafts`): approval is the person's act, never
+  the model's own (2026-12-01). Design:
   `docs/lean.md` "Skill extraction".
 - **Why**: Carl: "configurable - either it's post churn, or post task - we
   need stats on how much tokens/spend is on skill extraction, and how often

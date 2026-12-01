@@ -105,25 +105,23 @@ type skillEpisode struct {
 // /usage: the episodes held, the extraction calls made and what came of
 // them, what the calls cost, and the user's review.
 type SkillStats struct {
-	Mode      string `json:"mode"`
-	Episodes  int    `json:"episodes"`            // held for extraction
-	Dropped   int    `json:"dropped,omitempty"`   // over the hold or the cap
-	Fired     int    `json:"fired"`               // extraction calls made
-	Drafted   int    `json:"drafted"`             // passed the checks: a draft written
-	Rejected  int    `json:"rejected"`            // too specific to the task, or the wrong shape
-	Duplicate int    `json:"duplicate,omitempty"` // repeats a skill or a draft
-	Skipped   int    `json:"skipped,omitempty"`   // the model found nothing general
-	Failed    int    `json:"failed,omitempty"`    // the call failed or did not parse
-	Approved  int    `json:"approved,omitempty"`  // by the user, this session
-	// AgentApproved are approvals the root agent made (dunctl skill approve).
-	AgentApproved int     `json:"agent_approved,omitempty"`
-	Declined      int     `json:"declined,omitempty"` // rejected by the user, this session
-	Prompt        int     `json:"prompt,omitempty"`   // the calls' prompt tokens
-	Cached        int     `json:"cached,omitempty"`
-	Generated     int     `json:"generated,omitempty"`
-	Cost          float64 `json:"cost,omitempty"` // reported by the endpoint; 0 is not reported
-	Currency      string  `json:"cur,omitempty"`
-	CostCalls     int     `json:"cost_calls,omitempty"` // calls that reported a cost
+	Mode      string  `json:"mode"`
+	Episodes  int     `json:"episodes"`            // held for extraction
+	Dropped   int     `json:"dropped,omitempty"`   // over the hold or the cap
+	Fired     int     `json:"fired"`               // extraction calls made
+	Drafted   int     `json:"drafted"`             // passed the checks: a draft written
+	Rejected  int     `json:"rejected"`            // too specific to the task, or the wrong shape
+	Duplicate int     `json:"duplicate,omitempty"` // repeats a skill or a draft
+	Skipped   int     `json:"skipped,omitempty"`   // the model found nothing general
+	Failed    int     `json:"failed,omitempty"`    // the call failed or did not parse
+	Approved  int     `json:"approved,omitempty"`  // by the person, this session
+	Declined  int     `json:"declined,omitempty"`  // rejected by the user, this session
+	Prompt    int     `json:"prompt,omitempty"`    // the calls' prompt tokens
+	Cached    int     `json:"cached,omitempty"`
+	Generated int     `json:"generated,omitempty"`
+	Cost      float64 `json:"cost,omitempty"` // reported by the endpoint; 0 is not reported
+	Currency  string  `json:"cur,omitempty"`
+	CostCalls int     `json:"cost_calls,omitempty"` // calls that reported a cost
 }
 
 // skillState is the root's: the episodes held, the calls by step, the
