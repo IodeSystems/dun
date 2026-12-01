@@ -132,6 +132,7 @@ func (r *Harness) leanAssign(n *taskgraph.Node, byModel bool) {
 		r.lean.saved = r.leanBase()
 	}
 	r.lean.mine, r.lean.mineByModel = n.ID, byModel
+	r.lean.mineAt = r.lean.rootRounds
 	saved := r.lean.saved
 	r.lean.mu.Unlock()
 	r.leanEffortNote(orStr(n.Effort, saved), effortFromStep, n.ID)
@@ -184,6 +185,7 @@ func (r *Harness) leanSettle() {
 	if r.parent != nil {
 		return
 	}
+	defer r.leanGoNotice() // last: after the assignment below (leango.go)
 	pl := r.leanPlanNow()
 	// A step a dropped or blocked need holds, or a [>] step whose need was
 	// reopened: said once per change, with the nothing-ready notice when

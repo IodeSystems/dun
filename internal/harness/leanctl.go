@@ -70,6 +70,11 @@ type leanState struct {
 	saved       string
 	lastNotice  string
 	lastEffort  EffortNote
+	// mineAt is rootRounds when mine was given (leango.go: a step dun gave
+	// and the parent has not worked yet can still go to a sub-agent).
+	mineAt int
+	// goSaid is the steps the last plan-go notice named (leanGoNotice).
+	goSaid map[string]bool
 	// lastStuck is the last stuck-steps notice (leanStuckText), said once
 	// per change.
 	lastStuck string
@@ -268,6 +273,7 @@ type planParams struct {
 	Replace  bool     `json:"replace"`
 	Tier     string   `json:"tier"`
 	Model    string   `json:"model"`
+	Dry      bool     `json:"dry"`
 }
 
 // parentOnly refuses a child's token on a parent's operation.
@@ -422,6 +428,9 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 			h.leanSettle() // the parent's own step handed off: its level back, the next step
 		}
 		return out, err
+	}))
+	srv.Handle("plan.go", plan(func(h *Harness, p planParams) (string, error) {
+		return h.leanGo(p.Dry) // leango.go
 	}))
 	srv.Handle("agent.tell", plan(func(h *Harness, p planParams) (string, error) {
 		sa, err := h.leanAgentOn(p.Step)

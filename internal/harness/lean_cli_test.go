@@ -56,9 +56,9 @@ func TestLean_CLIThroughBash_Host(t *testing.T) {
 	builtDun(t)
 	h, _ := leanHarness(t)
 	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl plan add "build it" --effort low --done-when "make passes" && ` +
-		`dunctl plan start 1 && dunctl plan show && dunctl plan --help | head -1 && dunctl plan close 1 --account "it passed" && dunctl plan show 1`})
+		`dunctl plan start 1 && dunctl plan show && dunctl plan --help | head -2 && dunctl plan close 1 --account "it passed" && dunctl plan show 1`})
 	for _, want := range []string{"Added step 1 [ ] build it.", "Step 1 is [>] doing.", "1 [>] build it · effort: low",
-		"dunctl plan add \"<title>\"", "Step 1 is [x] done.", "account: it passed"} {
+		"The plan is the file $DUN_PLAN", "dunctl plan add \"<title>\"", "Step 1 is [x] done.", "account: it passed"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}
@@ -106,18 +106,26 @@ func TestLean_CLIThroughBash_Docker(t *testing.T) {
 	}
 }
 
-// The lean prompt shows one complete `dunctl plan add` (models guessed
-// --title/--desc and left out --done-when without it).
-func TestLeanSystemTail_PlanAddExample(t *testing.T) {
-	if !strings.Contains(leanSystemTail, "dunctl plan add \"Fix X\" --effort medium --done-when") {
-		t.Error("no plan add example")
+// The lean prompt says one rule for the plan: the file is the edit surface,
+// close/drop/reopen are verbs, go (or agent run) starts sub-agents, and
+// writing effort or owner starts nothing (models wrote owner: and effort:
+// and waited for a sub-agent).
+func TestLeanSystemTail_PlanRule(t *testing.T) {
+	for _, want := range []string{"Edit $DUN_PLAN", "`dunctl plan close|drop|reopen N`", "`dunctl plan go`",
+		"`dunctl agent run --step N`", "Writing effort or owner starts nothing", "owner is dun's"} {
+		if !strings.Contains(leanSystemTail, want) {
+			t.Errorf("no %q", want)
+		}
+	}
+	if strings.Contains(leanSystemTail, "dunctl plan add") || strings.Contains(leanFlowAlone, "dunctl plan add") {
+		t.Error("two ways to add a step")
 	}
 }
 
 // Both examples and the prompt rule use a backticked command: models copy
 // the example, and a done when with no backticked command is never run.
 func TestLeanSystemTail_BacktickedDoneWhen(t *testing.T) {
-	if !strings.Contains(leanSystemTail, "--done-when '`go test ./x` passes'") || !strings.Contains(leanSystemTail, "a command in backticks") {
+	if !strings.Contains(leanSystemTail, "done when: `go test ./x` passes") || !strings.Contains(leanSystemTail, "a command in backticks") {
 		t.Error("prompt example or rule has no backticked command")
 	}
 	for _, v := range ctl.Verbs {
