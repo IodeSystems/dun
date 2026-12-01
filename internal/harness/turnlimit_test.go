@@ -1,11 +1,8 @@
 package harness
 
 import (
-	"context"
 	"strings"
 	"testing"
-
-	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
 // The limit: the flag, else DUN_MAX_TURNS, else 400.
@@ -68,23 +65,6 @@ func TestTurnLimit_WarnsOnceAt80Percent(t *testing.T) {
 	}
 	if n, _ := warnings(); n != 1 {
 		t.Errorf("a new turn was not warned again: %d", n)
-	}
-}
-
-// A started harness with tools says its limit in the system prompt.
-func TestTurnLimit_InSystemPrompt(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
-	ws := t.TempDir()
-	h, err := Start(context.Background(), Config{Workspace: ws, Servers: []mcpserver.Server{}, Exec: &HostShell{Dir: ws}, TurnLimit: 150})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer h.Close()
-	if !strings.Contains(h.Session.System, "at most 150 rounds of tool calls; at 120 you are warned") {
-		t.Errorf("no turn limit line in the system prompt")
-	}
-	if h.Session.MaxTurns != 150 {
-		t.Errorf("session MaxTurns %d", h.Session.MaxTurns)
 	}
 }
 

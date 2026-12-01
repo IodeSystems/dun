@@ -151,29 +151,6 @@ func (f *fakeRag) syncCalls() []proto.RagSync {
 	return slices.Clone(f.syncs)
 }
 
-// The memory tool is there with a RagLink and no docs server, and goes with
-// DUN_MEMORY's nil link.
-func TestMemRecall_ToolNeedsOnlyARagLink(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
-	ws := t.TempDir()
-	h, err := Start(context.Background(), Config{Workspace: ws, Rag: &fakeRag{}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(h.Close)
-	if !slices.Contains(modelToolNames(h), "memory") || h.docsPrep == nil {
-		t.Fatalf("tools %v, preparer %v: want memory and a proactive search", modelToolNames(h), h.docsPrep != nil)
-	}
-	h2, err := Start(context.Background(), Config{Workspace: ws})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(h2.Close)
-	if slices.Contains(modelToolNames(h2), "memory") || h2.memoryStore() != nil {
-		t.Error("memory with no RagLink")
-	}
-}
-
 // Project and global notes are separate groups (USER 2026-11-08): each is
 // ranked in its own index and passes the coverage rule on its own, and a
 // pass that surfaces both puts the project's first.

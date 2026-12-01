@@ -26,7 +26,7 @@ func testHarness(t *testing.T) *Harness {
 	return &Harness{
 		store: st,
 		wake:  make(chan struct{}, 1),
-		cfg:   Config{SessionFile: filepath.Join(t.TempDir(), "s.jsonl")},
+		cfg:   Config{SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Lean: true},
 		procs: &procstat.Sampler{},
 	}
 }
@@ -241,10 +241,9 @@ func TestStartBackground_LogsAndReportsTheExitCode(t *testing.T) {
 	if !strings.Contains(notes[0], "FAILED (exit 2)") {
 		t.Errorf("the notice must carry the exit code: %q", notes[0])
 	}
-	// The log's path in the isolation tmp, read with file_read: the same
-	// file on the host and under --docker (isotmp.go). Not "grep it with
-	// exec", which needs a shell that may not see the file.
-	if !strings.Contains(notes[0], "job-1.log") || !strings.Contains(notes[0], "(file_read)") {
+	// The log's path in the isolation tmp: the same file on the host and
+	// under --docker (isotmp.go).
+	if !strings.Contains(notes[0], "Output: "+j.logPath) || !strings.HasSuffix(j.logPath, "1.out") {
 		t.Errorf("the notice must name the log and how to read it: %q", notes[0])
 	}
 	if strings.Contains(notes[0], "grep it with exec") {
@@ -737,26 +736,25 @@ func TestJobs_ReplyCarriesProcessUsage(t *testing.T) {
 }
 
 // The handoff says ending the turn is safe (every driver — root and
-// sub-agent — waits for a running job and wakes the model), names the
-// progress report, and says the monitor sees only stdout/stderr
-// (Terminal-Bench: a model slept beside a job whose output went to files).
-// A sub-agent's work loop now waits for its jobs too, so it gets the same
-// "safe" message as a root.
+// sub-agent — waits for a running job and wakes the model with its end),
+// not to sleep or poll, and names the commands that manage the job
+// (Terminal-Bench: a model slept beside its job). A sub-agent's work loop
+// waits for its jobs too, so it gets the same message as a root.
 func TestHandoffNotice_SaysEndingTheTurnIsSafe(t *testing.T) {
 	h := testHarness(t)
 	j := &bgJob{id: 3, command: "make", h: h}
 	out := j.handoffNotice(15 * time.Minute)
-	for _, want := range []string{"background job #3", "Do not sleep or poll", "ending your turn is safe",
-		"wakes you when it finishes", "jobs({job: 3, every_secs: 60})", "every_bytes", "stdout/stderr", "written to a file"} {
+	for _, want := range []string{"background job 3", "do not sleep or poll", "end your turn",
+		"Its end arrives as a notice", "dunctl bash ls|kill|monitor 3"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("handoff missing %q:\n%s", want, out)
 		}
 	}
 	// A sub-agent gets the same "safe" message: its work loop waits for
 	// jobs and wakes on completion, just like the root drivers.
-	child := &bgJob{id: 1, command: "make", h: &Harness{parent: h}}
+	child := &bgJob{id: 1, command: "make", h: &Harness{parent: h, cfg: Config{Lean: true}}}
 	out = child.handoffNotice(time.Minute)
-	if !strings.Contains(out, "ending your turn is safe") {
+	if !strings.Contains(out, "end your turn") {
 		t.Errorf("a sub-agent must be told ending its turn is safe:\n%s", out)
 	}
 }
@@ -842,7 +840,7 @@ func TestBGMonitorInputWait(t *testing.T) {
 		if n := h.notes(); len(n) != 1 {
 			t.Fatalf("a first block must notify once, got %d: %q", len(n), n)
 		}
-		j.inputWaitFromSample(busyUsage()) // the block ends
+		j.inputWaitFromSample(busyUsage())    // the block ends
 		j.inputWaitFromSample(blockedUsage()) // blocks again
 		if n := h.notes(); len(n) != 1 {
 			t.Errorf("a re-block after the flag cleared must notify again, got %d: %q", len(n), n)

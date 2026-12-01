@@ -46,40 +46,6 @@ func putFold(t *testing.T, h *Harness, key, text string) {
 	}
 }
 
-// A fold's span is a file beside the session log, synced into dund's
-// sessions index with the session's tag; session_search finds it there.
-func TestSessionIndex_FoldThenSessionSearch(t *testing.T) {
-	rag := &fakeRag{}
-	h, ws, _ := sessHarness(t, rag)
-	if !slices.Contains(modelToolNames(h), agent.SessionSearchName) {
-		t.Fatalf("no session_search: %v", modelToolNames(h))
-	}
-	if !strings.Contains(h.Session.System, "session_search") {
-		t.Error("the system prompt does not name session_search")
-	}
-	putFold(t, h, "fold-1", "port 7420 is the walrus service")
-	file := filepath.Join(foldsDir(h.cfg.SessionFile), "fold-1.md")
-	if b, err := os.ReadFile(file); err != nil || !strings.Contains(string(b), "7420") || !strings.Contains(string(b), "Found it.") {
-		t.Fatalf("span file: %q %v", b, err)
-	}
-	waitFor(t, 5*time.Second, func() bool { return len(rag.syncCalls()) == 1 })
-	q := rag.syncCalls()[0]
-	if q.Index != sessionsIndex || q.Project != mcpserver.RaglitProject(ws) || len(q.Files) != 1 || q.Files[0].Path != file ||
-		!slices.Equal(q.Files[0].Tags, []string{"session:s1", "kind:fold"}) || q.Files[0].Title != "find the port" {
-		t.Fatalf("sync %+v", q)
-	}
-	out := callTool(t, h, agent.SessionSearchName, map[string]any{"query": "walrus"})
-	if !strings.Contains(out, "## fold-1 — find the port") || !strings.Contains(out, "7420") {
-		t.Errorf("session_search: %q", out)
-	}
-	rag.mu.Lock()
-	last := rag.searches[len(rag.searches)-1]
-	rag.mu.Unlock()
-	if !slices.Equal(last.Filter.Tags, []string{"session:s1"}) {
-		t.Errorf("search filter %+v, want the session's tag", last.Filter)
-	}
-}
-
 // No dund link (DUN_MEMORY=0): no session_search, and a fold puts nothing.
 func TestSessionIndex_OffWithoutARagLink(t *testing.T) {
 	h, _, _ := sessHarness(t, nil)
@@ -129,19 +95,6 @@ func (r refusingRag) Sync(context.Context, proto.RagSync) (*proto.RagSynced, err
 
 func (r refusingRag) Search(context.Context, proto.RagSearch) (*proto.RagHits, error) {
 	return nil, errors.New(oldDundRefusal)
-}
-
-// An older dund: the notice and session_search each say it in one line.
-func TestSessionIndex_RefusalIsSaid(t *testing.T) {
-	h, _, notices := sessHarness(t, refusingRag{&fakeRag{}})
-	putFold(t, h, "fold-1", "x")
-	waitFor(t, 5*time.Second, func() bool {
-		return slices.ContainsFunc(notices(), func(s string) bool { return strings.Contains(s, "not indexed: "+errOldDund.Error()) })
-	})
-	out := callTool(t, h, agent.SessionSearchName, map[string]any{"query": "x"})
-	if out != "ERROR: session_search: "+errOldDund.Error() {
-		t.Errorf("session_search: %q", out)
-	}
 }
 
 // Spans already on disk (written while dund was down, or a resume) are
@@ -221,30 +174,6 @@ func TestSessionIndex_VanishedSpanDoesNotAbortTheSync(t *testing.T) {
 	}
 	if tmp, _ := filepath.Glob(filepath.Join(x.dir, ".*.tmp-*")); len(tmp) != 0 {
 		t.Errorf("temp files left: %v", tmp)
-	}
-}
-
-// Keys that sanitise alike stay apart, and a search returns the key as
-// agentkit named it.
-func TestSessionIndex_KeysStayDistinct(t *testing.T) {
-	names := map[string]string{}
-	for _, k := range []string{"a/b", "a-b", "a%2Fb", "a\\b", "", ".x", "%empty", "fold-1"} {
-		n := foldFileName(k)
-		if o, ok := names[n]; ok {
-			t.Errorf("%q and %q both are %q", o, k, n)
-		}
-		if strings.ContainsAny(strings.TrimSuffix(n, ".md"), "/\\") || strings.HasPrefix(n, ".") {
-			t.Errorf("%q is %q", k, n)
-		}
-		names[n] = k
-	}
-	rag := &fakeRag{}
-	h, _, _ := sessHarness(t, rag)
-	putFold(t, h, "fold/1", "the walrus port")
-	waitFor(t, 5*time.Second, func() bool { return len(rag.syncCalls()) == 1 })
-	out := callTool(t, h, agent.SessionSearchName, map[string]any{"query": "walrus"})
-	if !strings.Contains(out, "## fold/1 — ") {
-		t.Errorf("session_search: %q", out)
 	}
 }
 

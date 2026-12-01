@@ -48,54 +48,27 @@ func dispatchFile(t *testing.T, h *Harness, name, args string) string {
 	return out.Text
 }
 
+// Lean's read and write are the file tools; a files config that turns
+// them off leaves bash alone, and read only keeps write listed (it refuses,
+// TestFileTools_ReadOnlyRefuses).
 func TestFileTools_Config(t *testing.T) {
 	yes, no := true, false
 	cases := []struct {
-		name     string
-		files    *mcpserver.FilesConfig
-		want     []string
-		inSystem []string
-		notSys   []string
+		name  string
+		files *mcpserver.FilesConfig
+		want  []string
 	}{
-		// grep and list are not defaults: file_read lists and, with grep, searches.
-		{"defaults", nil,
-			[]string{"file_edit", "file_read", "file_write"},
-			[]string{"Edit files with file_edit: it says when the text did not match; sed -i does not."},
-			[]string{"file_grep", "file_list", "not cat", "also open", "absolute path under /tmp"}},
-		{"off", &mcpserver.FilesConfig{Tools: []string{}}, nil, nil, []string{"file_read"}},
-		// Read only keeps the edit tools listed; they refuse
-		// (TestFileTools_ReadOnlyRefuses). Without them the model edited
-		// through exec (USER 2026-11-18).
-		{"read-only", &mcpserver.FilesConfig{ReadOnly: &yes},
-			[]string{"file_edit", "file_read", "file_write"},
-			[]string{"Edit files with file_edit"}, nil},
-		{"read-only false is the default", &mcpserver.FilesConfig{ReadOnly: &no},
-			[]string{"file_edit", "file_read", "file_write"}, nil, nil},
-		{"a config that names grep and list gets them", &mcpserver.FilesConfig{Tools: []string{"read", "edit", "write", "grep", "list"}},
-			[]string{"file_edit", "file_grep", "file_list", "file_read", "file_write"},
-			[]string{"Edit files with file_edit"},
-			[]string{"file_read with grep", "not grep/rg/find"}},
-		{"read-only with grep named", &mcpserver.FilesConfig{Tools: []string{"read", "grep", "edit"}, ReadOnly: &yes},
-			[]string{"file_edit", "file_grep", "file_read"}, nil, nil},
-		{"delete and move opt in", &mcpserver.FilesConfig{Tools: []string{"read", "delete", "move"}},
-			[]string{"file_delete", "file_move", "file_read"}, nil, []string{"file_grep"}},
-		{"unknown tool turns them off, not the session", &mcpserver.FilesConfig{Tools: []string{"chmod"}}, nil, nil, []string{"file_read"}},
+		{"defaults", nil, []string{"bash", "read", "write"}},
+		{"off", &mcpserver.FilesConfig{Tools: []string{}}, []string{"bash"}},
+		{"read-only", &mcpserver.FilesConfig{ReadOnly: &yes}, []string{"bash", "read", "write"}},
+		{"read-only false", &mcpserver.FilesConfig{ReadOnly: &no}, []string{"bash", "read", "write"}},
+		{"unknown tool: off", &mcpserver.FilesConfig{Tools: []string{"chmod"}}, []string{"bash"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			h := startFiles(t, Config{Files: c.files})
-			if got := fileToolNames(h); !reflect.DeepEqual(got, c.want) {
-				t.Fatalf("file tools = %v, want %v", got, c.want)
-			}
-			for _, w := range c.inSystem {
-				if !strings.Contains(h.Session.System, w) {
-					t.Errorf("system prompt lacks %q", w)
-				}
-			}
-			for _, w := range c.notSys {
-				if strings.Contains(h.Session.System, w) {
-					t.Errorf("system prompt mentions %q", w)
-				}
+			h, _ := leanHarness(t, func(cfg *Config) { cfg.Files = c.files })
+			if got := h.ToolNames(); !reflect.DeepEqual(got, c.want) {
+				t.Fatalf("tools = %v, want %v", got, c.want)
 			}
 		})
 	}

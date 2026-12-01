@@ -72,8 +72,8 @@ func TestOAuth_DiscoveryLoginThroughTheHarness(t *testing.T) {
 	if !slices.Contains(w.MCPAuth, "Bearer "+tok.AccessToken) {
 		t.Errorf("no MCP request carried the token: %v", w.MCPAuth)
 	}
-	if !slices.Contains(h.ToolNames(), "snow__query") {
-		t.Errorf("tools %v", h.ToolNames())
+	if !slices.Contains(modelTools(h), "snow__query") {
+		t.Errorf("tools %v", modelTools(h))
 	}
 	var auth string
 	for _, s := range h.Servers() {

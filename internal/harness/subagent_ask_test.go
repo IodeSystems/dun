@@ -30,7 +30,7 @@ func startParentOf(t *testing.T, child *scriptRunner) *Harness {
 	h, err := Start(context.Background(), Config{
 		Workspace: dir, Servers: []mcpserver.Server{}, Client: &scriptRunner{},
 		ClientFor:   func(string, string) (ChildClient, error) { return ChildClient{Runner: child}, nil },
-		SessionFile: filepath.Join(dir, "s.jsonl"),
+		SessionFile: filepath.Join(dir, "s.jsonl"), Exec: &HostShell{Dir: dir}, Lean: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -54,22 +54,6 @@ func toolNamesOf(h *Harness) []string {
 		out = append(out, d.Function.Name)
 	}
 	return out
-}
-
-func TestSubAgent_ToolListHasTellParentNotAskParent(t *testing.T) {
-	h := startParentOf(t, &scriptRunner{rounds: []roundFn{textRound("done")}})
-	sa := spawnKid(t, h, "say done")
-	waitIdle(t, sa)
-	names := strings.Join(toolNamesOf(sa.h), " ")
-	if !strings.Contains(names, "tell_parent") {
-		t.Errorf("a child must have tell_parent: %s", names)
-	}
-	if strings.Contains(names, "ask_parent") {
-		t.Errorf("ask_parent must not be listed: %s", names)
-	}
-	if role := roleSystem(true); !strings.Contains(role, "end your turn with the question") {
-		t.Errorf("the child's role must say how to ask: %q", role)
-	}
 }
 
 // The whole exchange: the child's turn ends with a question, the question
@@ -116,39 +100,5 @@ func TestSubAgent_QuestionIsATurnEndAndTellAnswersIt(t *testing.T) {
 	}
 	if !strings.Contains(sentText(second), "Which season should the haiku be about?") {
 		t.Errorf("the child must keep its context across the answer: %s", sentText(second))
-	}
-}
-
-// ask_parent is a hidden alias: an old-style call makes the question the
-// child's report and tells it to end its turn. It does not block.
-func TestSubAgent_AskParentAliasReportsTheQuestion(t *testing.T) {
-	var after []llm.Message
-	child := &scriptRunner{rounds: []roundFn{
-		func(_ context.Context, _ []llm.Message, out chan<- llm.StreamChunk) {
-			tc := &llm.ToolCall{ID: "q1", Type: "function"}
-			tc.Function.Name, tc.Function.Arguments = "ask_parent", `{"question":"Which season?"}`
-			out <- llm.StreamChunk{ToolCall: tc}
-			out <- llm.StreamChunk{Done: true, Usage: &llm.Usage{}}
-		},
-		func(ctx context.Context, msgs []llm.Message, out chan<- llm.StreamChunk) {
-			after = msgs
-			textRound("")(ctx, msgs, out)
-		},
-	}}
-	h := startParentOf(t, child)
-	sa := spawnKid(t, h, "write a haiku")
-	waitIdle(t, sa)
-
-	if len(after) == 0 || !strings.Contains(after[len(after)-1].Content, "End your turn now") {
-		t.Errorf("the alias's result must tell the child to end its turn: %v", after)
-	}
-	var note string
-	for _, n := range h.notes() {
-		if strings.Contains(n, "agent #1 is idle") {
-			note = n
-		}
-	}
-	if !strings.Contains(note, "answer: Which season?") {
-		t.Errorf("the alias's question must be the child's report: %q", note)
 	}
 }

@@ -11,7 +11,6 @@ import (
 
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/taskgraph"
-	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
 // gateRunner answers each request "ok" once a token is sent on release
@@ -165,46 +164,6 @@ func TestAgents_OneLevelOnEveryPath(t *testing.T) {
 	}
 	if n := len(h.agentList()); n != 1 {
 		t.Errorf("%d agents", n)
-	}
-}
-
-// The legacy agent tool queues past agents.max too.
-func TestAgentsMax_LegacyQueues(t *testing.T) {
-	g := newGate()
-	t.Setenv("DUN_HOME", t.TempDir())
-	dir := t.TempDir()
-	h, err := Start(context.Background(), Config{
-		Workspace: dir, Servers: []mcpserver.Server{}, Client: &scriptRunner{},
-		ClientFor:   func(string, string) (ChildClient, error) { return ChildClient{Runner: g}, nil },
-		SessionFile: filepath.Join(dir, "s.jsonl"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(h.Close)
-	for _, n := range []string{"a", "b", "c"} {
-		planCall(t, h, "plan_add", `{"title":"`+n+`","done_when":"x"}`)
-	}
-	ids := planIDs(h)
-	for i, n := range []string{"a", "b"} {
-		if out := callTool(t, h, "agent", map[string]any{"node": ids[n], "model": n}); !strings.HasPrefix(out, "Started agent #") {
-			t.Fatalf("%d: %q", i, out)
-		}
-	}
-	out := callTool(t, h, "agent", map[string]any{"node": ids["c"], "model": "c"})
-	if !strings.HasPrefix(out, "Not started yet: queued: 2 running (limit 2)") {
-		t.Fatalf("third: %q", out)
-	}
-	if out := callTool(t, h, "agent", map[string]any{"node": ids["c"], "model": "c2"}); !strings.Contains(out, "already has a queued agent") {
-		t.Errorf("queued twice: %q", out)
-	}
-	g.open(4) // a node child's run is its turn and a reminder of the publish it owes; which child takes which is not fixed
-	deadline := time.Now().Add(10 * time.Second)
-	for !strings.Contains(queuedText(h), "[agents] the queued agent on plan node "+ids["c"]+" started") {
-		if time.Now().After(deadline) {
-			t.Fatalf("no queued start; calls %d, live %d, agents %d; notices:\n%s", g.calls.Load(), h.agentsLive(), len(h.agentList()), queuedText(h))
-		}
-		time.Sleep(20 * time.Millisecond)
 	}
 }
 

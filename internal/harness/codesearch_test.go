@@ -2,16 +2,13 @@ package harness
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/iodesystems/dun/internal/mcpserver"
-	"github.com/iodesystems/dun/proto"
 )
 
 // codeHarness is a root session over a fake dund in a temp workspace, with
@@ -59,120 +56,6 @@ func TestCodeSearch_OffWithNoCodeSearch(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if n := len(rag.indexCalls()); n != 0 {
 		t.Errorf("%d rag_index calls with NoCodeSearch", n)
-	}
-}
-
-// The search tool asks both indexes under the workspace only, and shows
-// each hit as path:start-end and its symbol.
-func TestCodeSearch_ToolShowsPathLinesAndSymbol(t *testing.T) {
-	rag := &fakeRag{mode: "hybrid"}
-	h, ws, _ := codeHarness(t, rag, Config{})
-	if !slices.Contains(modelToolNames(h), "search") {
-		t.Fatalf("no search tool: %v", modelToolNames(h))
-	}
-	rag.mu.Lock()
-	rag.code = map[string][]proto.RagHit{
-		"code": {{Path: "file://" + filepath.Join(ws, "zebra.go"), StartLine: 10, EndLine: 25, Symbol: "func Deploy",
-			Text: "func Deploy() {\n\tfrostbite()\n}", Score: 0.03, Similarity: sim(0.7)},
-			{Path: "file:///elsewhere/zebra.go", StartLine: 1, EndLine: 2, Text: "other worktree"}},
-		"docs": {{Path: "file://" + filepath.Join(ws, "README.md"), StartLine: 3, EndLine: 10, Symbol: "## Zebra",
-			Text: "Deploy with care.", Score: 0.02, Similarity: sim(0.6)}},
-	}
-	rag.mu.Unlock()
-	out := callTool(t, h, "search", map[string]any{"query": "zebra deploy"})
-	for _, want := range []string{"zebra.go:10-24 func Deploy", "\tfrostbite()", "README.md:3-9 ## Zebra"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("result lacks %q:\n%s", want, out)
-		}
-	}
-	if strings.Contains(out, "other worktree") {
-		t.Errorf("a hit outside the workspace:\n%s", out)
-	}
-	if i, j := strings.Index(out, "zebra.go"), strings.Index(out, "README.md"); i > j {
-		t.Errorf("want the higher similarity first:\n%s", out)
-	}
-	rag.mu.Lock()
-	defer rag.mu.Unlock()
-	if len(rag.searches) != 2 || rag.searches[0].Filter.PathPrefix != "file://"+filepath.Clean(ws)+"/" {
-		t.Errorf("searches %+v", rag.searches)
-	}
-}
-
-// dund down: the tool says search is degraded and what to use instead, and
-// the session says so once.
-func TestCodeSearch_DundDownIsSaidOnce(t *testing.T) {
-	rag := &fakeRag{down: true}
-	h, _, notices := codeHarness(t, rag, Config{})
-	out := callTool(t, h, "search", map[string]any{"query": "zebra"})
-	if !strings.Contains(out, "degraded") || !strings.Contains(out, "grep") || !strings.Contains(out, "node_query") {
-		t.Errorf("result %q", out)
-	}
-	callTool(t, h, "search", map[string]any{"query": "zebra"})
-	waitFor(t, 5*time.Second, func() bool { return len(notices()) >= 1 })
-	time.Sleep(50 * time.Millisecond)
-	n := 0
-	for _, s := range notices() {
-		if strings.Contains(s, "code search") {
-			n++
-		}
-	}
-	if n != 1 {
-		t.Errorf("degraded said %d times: %q", n, notices())
-	}
-}
-
-// The proactive search surfaces a code fragment as path:start-end and
-// symbol, inlined from the file's lines.
-func TestCodeSearch_SurfacesAFragment(t *testing.T) {
-	rag := &fakeRag{}
-	h, ws, _ := codeHarness(t, rag, Config{})
-	src := filepath.Join(ws, "zebra.go")
-	writeRule(t, src, "package z\n\n// Deploy ships to zebra.\nfunc Deploy() {\n\tfrostbite()\n}\n")
-	rag.mu.Lock()
-	rag.code = map[string][]proto.RagHit{"code": {{Path: "file://" + src, StartLine: 3, EndLine: 7,
-		Symbol: "func Deploy", Text: "// Deploy ships to zebra.", Score: 3, Matched: 2, Terms: 2}}}
-	rag.mu.Unlock()
-	aside := surfaceOnce(t, h, "zebra deploy")
-	for _, want := range []string{"zebra.go:3-6 func Deploy", "\tfrostbite()", "code · zebra.go:3-6"} {
-		if !strings.Contains(aside, want) {
-			t.Errorf("aside lacks %q:\n%s", want, aside)
-		}
-	}
-	if strings.Contains(aside, "package z") {
-		t.Errorf("inlined more than the fragment's lines:\n%s", aside)
-	}
-}
-
-// With the docs server (/rag on), there is one `search`, dund's over the
-// code and docs, and raglit's search is docs_search: each answers from its
-// own indexes (USER 2026-11-17: "dund default, raglit add-on").
-func TestCodeSearch_DocsServerSearchIsDocsSearch(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("DUN_HOME", home)
-	ws := t.TempDir()
-	rag := &fakeRag{}
-	rag.code = map[string][]proto.RagHit{"code": {{Path: "file://" + filepath.Join(ws, "zebra.go"), StartLine: 1, EndLine: 5,
-		Symbol: "func Deploy", Text: "func Deploy() {}"}}}
-	h, logPath, _ := startFakeRaglitRag(t, ws, true, rag)
-	names := modelToolNames(h)
-	for _, tool := range []string{"search", "docs_search"} {
-		if n := len(slices.DeleteFunc(slices.Clone(names), func(s string) bool { return s != tool })); n != 1 {
-			t.Fatalf("%d %s tools: %v", n, tool, names)
-		}
-	}
-	out := callTool(t, h, "search", map[string]any{"query": "zebra"})
-	if !strings.Contains(out, "zebra.go:1-4 func Deploy") {
-		t.Errorf("search lacks the code hits:\n%s", out)
-	}
-	out = callTool(t, h, "docs_search", map[string]any{"query": "walrus"})
-	logHas(t, logPath, "call search", "walrus")
-	if strings.Contains(out, "zebra.go") {
-		t.Errorf("docs_search has dund's code hits:\n%s", out)
-	}
-	// The workspace is dund's: raglit does not ingest it.
-	b, _ := os.ReadFile(logPath)
-	if strings.Contains(string(b), "raglit ingest") {
-		t.Errorf("raglit ingested the workspace:\n%s", b)
 	}
 }
 

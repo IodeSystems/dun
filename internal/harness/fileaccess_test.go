@@ -38,7 +38,7 @@ func accessHarnessFiles(t *testing.T, a *accessAsker, files *mcpserver.FilesConf
 	if err := os.WriteFile(outside, []byte("alpha\nbeta\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg := Config{Workspace: ws, SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Client: &scriptRunner{}, Files: files}
+	cfg := Config{Workspace: ws, SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Client: &scriptRunner{}, Files: files, Lean: true}
 	if a != nil {
 		cfg.Ask = a.ask
 	}
@@ -51,7 +51,7 @@ func accessHarnessFiles(t *testing.T, a *accessAsker, files *mcpserver.FilesConf
 }
 
 func editAlpha(t *testing.T, h *Harness, path string) string {
-	return fileCall(t, h, "file_edit", map[string]any{"path": path, "edits": []map[string]any{{"old": "alpha", "new": "gamma"}}})
+	return fileCall(t, h, "write", map[string]any{"path": path, "old": "alpha", "new": "gamma"})
 }
 
 func entryFor(h *Harness, p string) *AddedPath {
@@ -88,7 +88,7 @@ func TestFileAccess_YesAtEachScopeRetries(t *testing.T) {
 				t.Fatalf("entry: %+v", e)
 			}
 			// Open now: the next call asks nothing.
-			if out := fileCall(t, h, "file_read", map[string]any{"path": outside}); !strings.Contains(out, "gamma") || len(a.asks) != 1 {
+			if out := fileCall(t, h, "read", map[string]any{"path": outside}); !strings.Contains(out, "gamma") || len(a.asks) != 1 {
 				t.Errorf("read after: %s (%d asks)", out, len(a.asks))
 			}
 		})
@@ -124,7 +124,7 @@ func TestFileAccess_RelativeEscapeAsks(t *testing.T) {
 	if err != nil || !strings.HasPrefix(rel, "..") {
 		t.Fatalf("rel %q: %v", rel, err)
 	}
-	out := fileCall(t, h, "file_read", map[string]any{"path": rel})
+	out := fileCall(t, h, "read", map[string]any{"path": rel})
 	if !strings.Contains(out, "alpha") {
 		t.Fatalf("read after yes: %s", out)
 	}
@@ -163,25 +163,26 @@ func TestFileAccess_ReadOnlyGrantAsksForWrite(t *testing.T) {
 	}
 }
 
-// In a round dun added the person is not asked: the refusal names the
-// command and says to block the ask with it, as ask_user's does.
-func TestFileAccess_AutomaticRoundRefusedWithBlockedAsk(t *testing.T) {
+// In a round dun added (the end-of-turn check's) the person is not asked:
+// the refusal names the command.
+func TestFileAccess_AutomaticRoundRefused(t *testing.T) {
 	a := &accessAsker{ans: accessSession}
 	h, _, outside := accessHarness(t, a)
-	if !h.asksOn() {
-		t.Fatal("this session keeps no asks")
-	}
-	h.turnBegin(originAuto)
+	h.idle.mu.Lock()
+	h.idle.checked = true
+	h.idle.mu.Unlock()
 	out := editAlpha(t, h, outside)
 	if len(a.asks) != 0 {
 		t.Fatalf("asked in an automatic round: %q", a.asks)
 	}
-	for _, w := range []string{"ERROR", "/file add " + outside + " --write", askBlockHow} {
+	for _, w := range []string{"ERROR", "/file add " + outside + " --write"} {
 		if !strings.Contains(out, w) {
 			t.Errorf("refusal lacks %q: %s", w, out)
 		}
 	}
-	h.turnBegin(originPerson)
+	h.idle.mu.Lock()
+	h.idle.checked = false
+	h.idle.mu.Unlock()
 	if out := editAlpha(t, h, outside); strings.Contains(out, "ERROR") || len(a.asks) != 1 {
 		t.Errorf("the person's turn: %s (%d asks)", out, len(a.asks))
 	}
@@ -204,38 +205,26 @@ func TestFileAccess_NobodyToAskRefuses(t *testing.T) {
 	}
 }
 
-// A read-only workspace keeps its edit tools, and they refuse with the
-// command; several edits go in one call.
-func TestFileTools_ReadOnlyRefusesAndMultiEdit(t *testing.T) {
+// A read-only workspace keeps write, and it refuses with the command.
+func TestFileTools_ReadOnlyRefuses(t *testing.T) {
 	h, ws, _ := accessHarness(t, nil)
 	p := filepath.Join(ws, "a.txt")
 	os.WriteFile(p, []byte("one\ntwo\nthree\n"), 0o644)
-	out := fileCall(t, h, "file_edit", map[string]any{"path": "a.txt", "edits": []map[string]any{
-		{"old": "one", "new": "1"}, {"old": "three", "new": "3"}}})
-	if strings.Contains(out, "ERROR") {
-		t.Fatalf("multi-edit: %s", out)
-	}
-	if b, _ := os.ReadFile(p); string(b) != "1\ntwo\n3\n" {
-		t.Errorf("after multi-edit: %q", b)
-	}
-	if !strings.Contains(h.Session.System, "Several changes to one file go in one file_edit call") {
-		t.Error("the prompt line does not say to batch edits")
+	if out := fileCall(t, h, "write", map[string]any{"path": "a.txt", "old": "one", "new": "1"}); strings.Contains(out, "ERROR") {
+		t.Fatalf("edit: %s", out)
 	}
 	if _, err := h.SetWorkspaceMode(mcpserver.ScopeSession, "read"); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(fileToolNames(h), "file_edit") {
-		t.Fatalf("read only took file_edit off the list: %v", fileToolNames(h))
+	if !slices.Contains(h.ToolNames(), "write") {
+		t.Fatalf("read only took write off the list: %v", h.ToolNames())
 	}
-	for _, c := range []struct {
-		name string
-		args map[string]any
-	}{
-		{"file_edit", map[string]any{"path": "a.txt", "edits": []map[string]any{{"old": "two", "new": "2"}}}},
-		{"file_write", map[string]any{"path": "b.txt", "content": "x\n"}},
+	for _, args := range []map[string]any{
+		{"path": "a.txt", "old": "two", "new": "2"},
+		{"path": "b.txt", "content": "x\n"},
 	} {
-		if out := fileCall(t, h, c.name, c.args); !strings.Contains(out, "reading only") || !strings.Contains(out, "/file mode . write") {
-			t.Errorf("%s in a read-only workspace: %s", c.name, out)
+		if out := fileCall(t, h, "write", args); !strings.Contains(out, "reading only") || !strings.Contains(out, "/file mode . write") {
+			t.Errorf("write %v in a read-only workspace: %s", args, out)
 		}
 	}
 	if b, _ := os.ReadFile(p); strings.Contains(string(b), "2") {
@@ -314,25 +303,7 @@ func TestFileAccess_WriteIsPerFile(t *testing.T) {
 	if out := editAlpha(t, h, outside); strings.Contains(out, "ERROR") {
 		t.Errorf("the write file: %s", out)
 	}
-	if out := fileCall(t, h, "file_read", map[string]any{"path": ro}); !strings.Contains(out, "alpha") {
+	if out := fileCall(t, h, "read", map[string]any{"path": ro}); !strings.Contains(out, "alpha") {
 		t.Errorf("read the read-only file: %s", out)
-	}
-}
-
-// A move of an outside file asks about its target too, and a yes to both
-// lets it run.
-func TestFileAccess_MoveAsksForItsTarget(t *testing.T) {
-	a := &accessAsker{ans: accessSession}
-	h, _, outside := accessHarnessFiles(t, a, &mcpserver.FilesConfig{Tools: []string{"read", "edit", "write", "move"}})
-	to := filepath.Join(filepath.Dir(outside), "renamed.txt")
-	out := fileCall(t, h, "file_move", map[string]any{"path": outside, "to": to})
-	if strings.Contains(out, "ERROR") {
-		t.Fatalf("move: %s", out)
-	}
-	if len(a.asks) != 2 || !strings.Contains(a.asks[0], outside) || !strings.Contains(a.asks[1], to) {
-		t.Fatalf("asks: %q", a.asks)
-	}
-	if _, err := os.Stat(to); err != nil {
-		t.Errorf("not moved: %v", err)
 	}
 }

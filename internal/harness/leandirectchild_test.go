@@ -31,7 +31,7 @@ func TestLeanDirect_Child(t *testing.T) {
 				c.Servers[0].Instance = inst
 			})
 			child := leanSpawnChild(t, h)
-			if got := strings.Join(modelTools(child), ","); !strings.Contains(got, "fake__echo") || strings.Contains(got, "fake__hidden") {
+			if got := strings.Join(listedTools(child), ","); !strings.Contains(got, "fake__echo") || strings.Contains(got, "fake__hidden") {
 				t.Fatalf("child tools: %s", got)
 			}
 			if out := leanCall(t, child, "c1", "fake__echo", map[string]any{"x": 3}); out != "x=3 s=<nil>" {

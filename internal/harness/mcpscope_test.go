@@ -85,15 +85,13 @@ func TestFollowServers_GlobalChangeReachesARunningSession(t *testing.T) {
 	if !h.mgr.ServerStarted("el") {
 		t.Error("the session switch must hold over the global one")
 	}
-	// Placement too: a session switch to the shell stops the direct one.
-	if _, err := h.SetServerVia(ctx, "el", mcpserver.ScopeSession, mcpserver.ViaShell); err != nil {
-		t.Fatal(err)
-	}
-	if h.mgr.ServerStarted("el") {
-		t.Error("in the shell, but still started directly")
+	// The mode switches the connection's use, never the connection: scripted
+	// keeps it running (docs/lean.md).
+	if _, err := h.SetServerVia(ctx, "el", mcpserver.ScopeSession, mcpserver.ViaShell); err != nil || !h.mgr.ServerStarted("el") {
+		t.Errorf("scripted: still running: %v", err)
 	}
 	if _, err := h.SetServerVia(ctx, "el", mcpserver.ScopeSession, ""); err != nil || !h.mgr.ServerStarted("el") {
-		t.Errorf("via unset: back to direct and started: %v", err)
+		t.Errorf("via unset: still running: %v", err)
 	}
 	if _, err := h.SetServerVia(ctx, mcpserver.ServerCode, mcpserver.ScopeSession, mcpserver.ViaShell); err == nil {
 		t.Error("a built-in has no placement")

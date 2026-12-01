@@ -54,25 +54,6 @@ func TestJobs_ListsBothKinds(t *testing.T) {
 	}
 }
 
-// jobs manages, it does not read: a job's report says its state and how
-// much it wrote, and where the log is; the output itself is not in it.
-func TestJobs_ReportsNoOutput(t *testing.T) {
-	h := testHarness(t)
-	be := &HostShell{Dir: t.TempDir()}
-	t.Cleanup(be.Close)
-	j := h.newJobStarted(be, "for i in 1 2 3; do echo line-$i; done")
-	<-j.doneCh
-	out := jobsCall(t, h, "jobs", fmt.Sprintf(`{"job":%d}`, j.id))
-	for _, want := range []string{"succeeded", "written: 21 B, 3 lines", "Output: ", "(file_read)"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("lacks %q: %s", want, out)
-		}
-	}
-	if strings.Contains(out, "line-2") {
-		t.Errorf("the report carries output: %s", out)
-	}
-}
-
 // What jobs no longer takes (tail, wait, grep, the agent ops, the old names)
 // is refused with what it does take; nothing is silently ignored into a
 // different call.
@@ -245,24 +226,6 @@ func TestJobs_AMessageEndsTheRun(t *testing.T) {
 	}
 	if n := h.loop.observe("jobs", q); n != 1 {
 		t.Errorf("run is %d after the message, want 1", n)
-	}
-}
-
-// jobs is listed from the first request (a tool joining at the first
-// background job changed the prompt's prefix — USER 2026-10-28); with
-// nothing running it says so.
-func TestJobs_ListedFromTheStart(t *testing.T) {
-	ws := t.TempDir()
-	h, err := Start(context.Background(), Config{Workspace: ws, Client: &scriptRunner{}, Exec: &HostShell{Dir: ws}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer h.Close()
-	if !slices.Contains(h.ToolNames(), "jobs") {
-		t.Fatalf("jobs not listed: %v", h.ToolNames())
-	}
-	if out := jobsCall(t, h, "jobs", `{}`); out != "No background jobs or sub-agents." {
-		t.Errorf("with nothing running: %q", out)
 	}
 }
 

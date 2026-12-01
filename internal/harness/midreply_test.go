@@ -184,7 +184,7 @@ func TestMidTurnFoldIntoToolResult(t *testing.T) {
 }
 
 // Delivered once: one user entry with the message's id, once in the next
-// request and in every later one, once on the intake, nothing left pending
+// request and in every later one, nothing left pending
 // to start a turn, and no second copy (a delivered entry, the queue).
 func TestMidTurnNoDoubleDelivery(t *testing.T) {
 	var h *Harness
@@ -222,17 +222,6 @@ func TestMidTurnNoDoubleDelivery(t *testing.T) {
 	// finishing is news of its own.
 	if q := h.QueuedUser(); len(q) != 0 {
 		t.Errorf("still queued after the turn: %+v", q)
-	}
-	h.asks.mu.Lock()
-	intake := 0
-	for _, m := range h.asksLocked().Intake {
-		if m.Text == midAsk {
-			intake++
-		}
-	}
-	h.asks.mu.Unlock()
-	if intake != 1 {
-		t.Errorf("the intake holds the message %d times, want 1", intake)
 	}
 	if items := h.History(); !historyQueued(items, midAsk) {
 		t.Error("History does not show the message as typed mid-turn")
@@ -300,28 +289,6 @@ func TestMidTurnRepliedNoAside(t *testing.T) {
 	}
 }
 
-// The plan force due on the reply's round waits one request, armed.
-func TestMidTurnPlanForceWaits(t *testing.T) {
-	var h *Harness
-	r := &midRunner{step: func(i int) (string, *llm.ToolCall) {
-		switch {
-		case i == 1:
-			h.Say("what are you doing?")
-			return "", midExec(i)
-		case i == 2:
-			return "Fixing the build.", midExec(i)
-		case i < 6:
-			return "", midExec(i)
-		}
-		return "done", nil
-	}}
-	h = startMid(t, r, 2) // without the message, request 2 is forced
-	askOK(t, h)
-	if at := r.forcedAt(); len(at) != 1 || at[0] != 3 {
-		t.Errorf("forced at %v, want [3]: not on the reply's round", at)
-	}
-}
-
 // A text-only reply right after the lift ends the turn: no "Open plan
 // nodes" check sends it back to its tools. Without the message, the check
 // runs.
@@ -331,16 +298,17 @@ func TestMidTurnIdleAcceptsReply(t *testing.T) {
 		r := &midRunner{step: func(i int) (string, *llm.ToolCall) {
 			switch i {
 			case 0:
-				return "", nudgeCall("p", "plan_add", `{"title":"the work","done_when":"it works"}`)
+				return "", midExec(i)
 			case 1:
 				if say {
 					h.Say("what are you doing?")
 				}
 				return "", midExec(i)
 			}
-			return "I am working on the plan's node.", nil
+			return "I am working on the plan's step.", nil
 		}}
-		h = startMid(t, r, -1)
+		h = startMidWith(t, r, func(c *Config) { c.Lean = true; c.NoPlanAdvance = true })
+		addSteps(t, h, "the work")
 		askOK(t, h)
 		checked := r.calls() > 3 && r.count(3, "Open plan nodes") > 0
 		if checked == say {

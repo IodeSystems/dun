@@ -2,13 +2,8 @@ package harness
 
 import (
 	"context"
-	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/iodesystems/agentkit/llm"
-	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
 // --non-interactive: a turn that did work is checked once before it ends; a
@@ -112,47 +107,5 @@ func TestOnIdle_RearmsAfterALateChange(t *testing.T) {
 	h.idle.note("file_write", `{"path":"/app/a"}`)
 	if got := h.onIdle(ctx, 6, 1); !strings.HasPrefix(got, "You changed /app/a after the last check:") {
 		t.Errorf("write after exec: %q", got)
-	}
-}
-
-// Through a session: check, write, second check naming the file, write,
-// end. Six requests; the rearm text first rides the fifth.
-func TestOnIdle_RearmInATurn(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "out.html")
-	write := func(i int) *llm.ToolCall {
-		return nudgeCall(fmt.Sprintf("w%d", i), "file_write", fmt.Sprintf(`{"path":%q,"content":"v%d"}`, path, i))
-	}
-	r := &nudgeRunner{reply: func(i int, _ bool) *llm.ToolCall {
-		switch i {
-		case 0, 2, 4:
-			return write(i)
-		}
-		return nil
-	}}
-	t.Setenv("DUN_HOME", t.TempDir())
-	h, err := Start(context.Background(), Config{
-		Workspace: dir, Servers: []mcpserver.Server{}, Client: r, Exec: &HostShell{Dir: dir},
-		SessionFile: filepath.Join(dir, "s.jsonl"), NonInteractive: true,
-		PlanNudgeRounds: -1, PlanNudgeFails: -1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(h.Close)
-	if _, err := h.Ask(context.Background(), "write out.html"); err != nil {
-		t.Fatal(err)
-	}
-	if n := r.calls(); n != 6 {
-		t.Fatalf("%d requests, want 6", n)
-	}
-	rearm := "You changed " + path + " after the last check"
-	for i := range 6 {
-		if has := r.sentHas(i, rearm); has != (i >= 4) {
-			t.Errorf("request %d: rearm text present %v", i, has)
-		}
-	}
-	if !r.sentHas(2, "list each requirement") {
-		t.Error("the first check is missing")
 	}
 }

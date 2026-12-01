@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/iodesystems/agentkit/llm"
-	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
 // manyRepos makes n git repositories (a .git directory and two files each)
@@ -145,83 +144,4 @@ func calls(log string) []string {
 		}
 	}
 	return out
-}
-
-// A directory of 20 repositories: poly-lsp starts on the empty placeholder,
-// not the root; a call that names no repository is refused with the list; a
-// call with a path in one starts poly-lsp on that repository and runs with
-// the path made relative to it; a call naming two is refused; a call that
-// names none runs where the server is.
-func TestCodeGuard_ScopedStart(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
-	ws := manyRepos(t, 20)
-	h, log := startGuarded(t, ws)
-	args := argLines(log)
-	if len(args) != 1 || spawnRoot(args[0]) != filepath.Join(DunHome(), "poly-lsp-empty-root") {
-		t.Fatalf("first spawn: %q", args)
-	}
-
-	out := dispatchTool(t, h, "node_query", `{"query":"#Start"}`)
-	want := "ERROR: this folder holds 20 git repos (40 files); poly-lsp works on one repo: give path= inside one of: " +
-		"r00, r01, r02, r03, r04, r05, r06, r07, … (12 more)"
-	if out != want {
-		t.Fatalf("refusal:\n%s\nwant:\n%s", out, want)
-	}
-	if len(calls(log)) != 0 {
-		t.Fatalf("a refused call reached poly-lsp: %q", calls(log))
-	}
-
-	out = dispatchTool(t, h, "node_query", `{"query":"path=r03/pkg/b.go func"}`)
-	if !strings.HasPrefix(out, "[poly-lsp now runs on r03/ (this folder holds 20 git repos (40 files))") || !strings.HasSuffix(out, "[]") {
-		t.Fatalf("scoped call: %q", out)
-	}
-	args = argLines(log)
-	if len(args) != 2 || spawnRoot(args[1]) != filepath.Join(ws, "r03") {
-		t.Fatalf("scoped spawn: %q", args)
-	}
-	if c := calls(log); len(c) != 1 || c[0] != `{"query":"path=pkg/b.go func"}` {
-		t.Fatalf("the call poly-lsp got: %q", c)
-	}
-
-	if out := dispatchTool(t, h, "node_query", `{"query":"path=r03/a.go , path=`+ws+`/r04/a.go"}`); !strings.Contains(out, "names paths in 2 repos (r03, r04)") {
-		t.Fatalf("two repos: %q", out)
-	}
-	if out := dispatchTool(t, h, "node_query", `{"query":"#Start"}`); out != "[]" {
-		t.Fatalf("a call with no path, scoped: %q", out)
-	}
-	if c := calls(log); len(c) != 2 || len(argLines(log)) != 2 {
-		t.Fatalf("calls %q, spawns %q", c, argLines(log))
-	}
-}
-
-// The person's index-anyway lifts the guard: poly-lsp gets the root.
-func TestCodeGuard_IndexAnywayLifts(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
-	ws := manyRepos(t, 4)
-	if _, err := mcpserver.UpdateLocalServer(ws, mcpserver.ServerCode, func(s *mcpserver.Spec) { s.IndexAnyway = true }); err != nil {
-		t.Fatal(err)
-	}
-	h, log := startGuarded(t, ws, fakeAnywayEnv+"=1")
-	if args := argLines(log); len(args) != 1 || spawnRoot(args[0]) != ws || !strings.HasSuffix(args[0], "--index-anyway") {
-		t.Fatalf("spawn: %q", args)
-	}
-	if out := dispatchTool(t, h, "node_query", `{"query":"#Start"}`); out != "[]" {
-		t.Fatalf("call: %q", out)
-	}
-}
-
-// A small root is not guarded at all.
-func TestCodeGuard_SmallRoot(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
-	ws := manyRepos(t, 2)
-	h, log := startGuarded(t, ws)
-	if args := argLines(log); len(args) != 1 || spawnRoot(args[0]) != ws {
-		t.Fatalf("spawn: %q", args)
-	}
-	if out := dispatchTool(t, h, "node_query", `{"query":"path=r01/a.go"}`); out != "[]" {
-		t.Fatalf("call: %q", out)
-	}
-	if c := calls(log); len(c) != 1 || c[0] != `{"query":"path=r01/a.go"}` {
-		t.Fatalf("calls %q", c)
-	}
 }

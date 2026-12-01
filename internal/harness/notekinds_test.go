@@ -21,7 +21,7 @@ func itemHarness(t *testing.T, f *fakeRag) (*Harness, string) {
 	t.Helper()
 	t.Setenv("DUN_HOME", t.TempDir())
 	ws := t.TempDir()
-	cfg := Config{Workspace: ws}
+	cfg := Config{Workspace: ws, Lean: true}
 	if f != nil {
 		cfg.Rag = f
 	}
@@ -31,6 +31,17 @@ func itemHarness(t *testing.T, f *fakeRag) (*Harness, string) {
 	}
 	t.Cleanup(h.Close)
 	return h, ws
+}
+
+// memCall is one dunctl memory call's core (leanMemoryCall); a refusal
+// comes back as its text.
+func memCall(t *testing.T, h *Harness, a map[string]any) string {
+	t.Helper()
+	out, err := h.leanMemoryCall(a)
+	if err != nil {
+		return "memory: " + err.Error()
+	}
+	return out
 }
 
 func ingestsOf(f *fakeRag) []proto.RagIngest {
@@ -44,20 +55,20 @@ func ingestsOf(f *fakeRag) []proto.RagIngest {
 func TestStrategies_ScopeAndIndexAreSeparate(t *testing.T) {
 	f := &fakeRag{}
 	h, ws := itemHarness(t, f)
-	out := callTool(t, h, "memory", map[string]any{"action": "add", "kind": "strategy", "name": "Bisect flaky tests",
+	out := memCall(t, h, map[string]any{"action": "add", "kind": "strategy", "name": "Bisect flaky tests",
 		"content": "Run the flaky test alone with -count=20 before changing it."})
 	if !strings.Contains(out, "(strategy:bisect-flaky-tests)") {
 		t.Fatalf("strategy add: %q", out)
 	}
-	out = callTool(t, h, "memory", map[string]any{"action": "add", "kind": "constraint", "name": "no push unless asked", "scope": "global"})
+	out = memCall(t, h, map[string]any{"action": "add", "kind": "constraint", "name": "no push unless asked", "scope": "global"})
 	if !strings.Contains(out, "(constraint:no-push-unless-asked)") || !strings.Contains(out, "(global)") {
 		t.Fatalf("constraint add: %q", out)
 	}
-	callTool(t, h, "memory", map[string]any{"action": "add", "question": "how to build?", "content": "Builds need CGO off."})
-	if out := callTool(t, h, "memory", map[string]any{"action": "add", "kind": "strategy", "name": "bisect flaky tests"}); !strings.Contains(out, "exists") {
+	memCall(t, h, map[string]any{"action": "add", "question": "how to build?", "content": "Builds need CGO off."})
+	if out := memCall(t, h, map[string]any{"action": "add", "kind": "strategy", "name": "bisect flaky tests"}); !strings.Contains(out, "exists") {
 		t.Errorf("a second strategy of one name: %q", out)
 	}
-	if out := callTool(t, h, "memory", map[string]any{"action": "add", "kind": "constraint", "content": "x"}); !strings.Contains(out, "name is required") {
+	if out := memCall(t, h, map[string]any{"action": "add", "kind": "constraint", "content": "x"}); !strings.Contains(out, "name is required") {
 		t.Errorf("a constraint with no name: %q", out)
 	}
 	in := ingestsOf(f)
@@ -80,12 +91,12 @@ func TestStrategies_ScopeAndIndexAreSeparate(t *testing.T) {
 		t.Errorf("constraint file:\n%s", b)
 	}
 	// Refine and void by path.
-	out = callTool(t, h, "memory", map[string]any{"action": "refine", "old_text": "strategy:bisect-flaky-tests",
+	out = memCall(t, h, map[string]any{"action": "refine", "old_text": "strategy:bisect-flaky-tests",
 		"content": "Run it alone with -count=50.", "why": "the user said 50", "source": "user"})
 	if !strings.HasPrefix(out, "refined ") {
 		t.Fatalf("refine by path: %q", out)
 	}
-	out = callTool(t, h, "memory", map[string]any{"action": "void", "old_text": "constraint:no-push-unless-asked", "why": "the user lifted it", "source": "user"})
+	out = memCall(t, h, map[string]any{"action": "void", "old_text": "constraint:no-push-unless-asked", "why": "the user lifted it", "source": "user"})
 	if !strings.HasPrefix(out, "voided ") {
 		t.Fatalf("void by path: %q", out)
 	}
@@ -128,7 +139,7 @@ func TestStrategies_ImportantAlwaysShown(t *testing.T) {
 		t.Fatalf("standing list (constraints, strategies, memories; names only):\n%s", sys)
 	}
 	// A new session on the project shows it too.
-	h2, err := Start(context.Background(), Config{Workspace: ws, Rag: f})
+	h2, err := Start(context.Background(), Config{Workspace: ws, Rag: f, Lean: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +192,7 @@ func TestStrategies_NonImportantIsRetrieved(t *testing.T) {
 	f.mu.Lock()
 	f.hits = map[string][]proto.RagHit{
 		memory.KeyFor(ws): {{Path: "file://" + sp, Title: "strategy:bisect-flaky", Text: "x", Score: 1, Matched: 2, Terms: 2}},
-		"":                 {{Path: "file://" + cp, Title: "constraint:frozen-api", Text: "x", Score: 9, Matched: 2, Terms: 2}},
+		"":                {{Path: "file://" + cp, Title: "constraint:frozen-api", Text: "x", Score: 9, Matched: 2, Terms: 2}},
 	}
 	f.mu.Unlock()
 	aside := surfaceOnce(t, h, "flaky test")
@@ -191,7 +202,7 @@ func TestStrategies_NonImportantIsRetrieved(t *testing.T) {
 	}
 }
 
-// file_read takes memory:, strategy: and constraint: paths; any other path
+// read takes memory:, strategy: and constraint: paths; any other path
 // goes to the files server.
 func TestStrategies_FileReadTakesItemPaths(t *testing.T) {
 	f := &fakeRag{}
@@ -199,21 +210,21 @@ func TestStrategies_FileReadTakesItemPaths(t *testing.T) {
 	if _, err := h.MemoriesCommand("add strategy bisect-flaky Run the flaky test alone with -count=20."); err != nil {
 		t.Fatal(err)
 	}
-	callTool(t, h, "memory", map[string]any{"action": "add", "name": "cgo", "question": "how to build?", "content": "Builds need CGO off."})
-	if out := callTool(t, h, "file_read", map[string]any{"path": "strategy:bisect-flaky"}); !strings.Contains(out, "-count=20") {
+	memCall(t, h, map[string]any{"action": "add", "name": "cgo", "question": "how to build?", "content": "Builds need CGO off."})
+	if out := callTool(t, h, "read", map[string]any{"path": "strategy:bisect-flaky"}); !strings.Contains(out, "-count=20") {
 		t.Errorf("strategy read: %q", out)
 	}
-	if out := callTool(t, h, "file_read", map[string]any{"path": "memory:cgo"}); !strings.Contains(out, "CGO off") {
+	if out := callTool(t, h, "read", map[string]any{"path": "memory:cgo"}); !strings.Contains(out, "CGO off") {
 		t.Errorf("memory read: %q", out)
 	}
-	if out := callTool(t, h, "file_read", map[string]any{"path": "strategy:nope"}); !strings.HasPrefix(out, "ERROR") || !strings.Contains(out, "strategy:bisect-flaky") {
+	if out := callTool(t, h, "read", map[string]any{"path": "strategy:nope"}); !strings.HasPrefix(out, "ERROR") || !strings.Contains(out, "strategy:bisect-flaky") {
 		t.Errorf("unknown name: %q", out)
 	}
-	if out := callTool(t, h, "file_read", map[string]any{"path": "constraint:nope"}); !strings.Contains(out, "there are none") {
+	if out := callTool(t, h, "read", map[string]any{"path": "constraint:nope"}); !strings.Contains(out, "there are none") {
 		t.Errorf("unknown constraint: %q", out)
 	}
 	writeRule(t, filepath.Join(ws, "a.txt"), "plain file\n")
-	if out := callTool(t, h, "file_read", map[string]any{"path": "a.txt"}); !strings.Contains(out, "plain file") {
+	if out := callTool(t, h, "read", map[string]any{"path": "a.txt"}); !strings.Contains(out, "plain file") {
 		t.Errorf("a file: %q", out)
 	}
 }
@@ -223,7 +234,7 @@ func TestStrategies_FileReadTakesItemPaths(t *testing.T) {
 func TestStrategies_DundDownDegrades(t *testing.T) {
 	f := &fakeRag{down: true}
 	h, _ := itemHarness(t, f)
-	out := callTool(t, h, "memory", map[string]any{"action": "add", "kind": "strategy", "name": "warm cache",
+	out := memCall(t, h, map[string]any{"action": "add", "kind": "strategy", "name": "warm cache",
 		"content": "The narwhal job needs a warm cache before timing."})
 	if !strings.Contains(out, "dund is not reachable") {
 		t.Fatalf("add with dund down: %q", out)
@@ -241,7 +252,7 @@ func TestStrategies_OffWithoutARagLink(t *testing.T) {
 	h, ws := itemHarness(t, nil)
 	dir := filepath.Join(dunhome.Dir(), "strategies", memory.KeyFor(ws))
 	writeRule(t, filepath.Join(dir, "constraint-x.md"), "---\nname: x\nkind: constraint\nimportant: true\n---\nX.\n")
-	h2, err := Start(context.Background(), Config{Workspace: ws})
+	h2, err := Start(context.Background(), Config{Workspace: ws, Lean: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +301,7 @@ func TestStrategies_UserAddReplaces(t *testing.T) {
 	if out, err := h.MemoriesCommand("add constraint global no-push Never push."); err != nil || strings.HasPrefix(out, "replaced") {
 		t.Errorf("global add: %q %v", out, err)
 	}
-	if out := callTool(t, h, "memory", map[string]any{"action": "add", "kind": "constraint", "name": "no-push"}); !strings.Contains(out, "exists") {
+	if out := memCall(t, h, map[string]any{"action": "add", "kind": "constraint", "name": "no-push"}); !strings.Contains(out, "exists") {
 		t.Errorf("the model's add of an existing name: %q", out)
 	}
 }

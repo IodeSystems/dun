@@ -111,8 +111,11 @@ func TestRestart_DuringInFlightStart(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	ws := t.TempDir()
 	lsp, log := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeToolsEnv+"=2000", fakeIndexEnv+"=ready")
+	old := leanServerGrace
+	leanServerGrace = 1500 * time.Millisecond // Start returns inside the window (the legacy grace)
+	t.Cleanup(func() { leanServerGrace = old })
 	h, err := Start(context.Background(), Config{
-		Workspace: ws, Client: &scriptRunner{},
+		Workspace: ws, Client: &scriptRunner{}, Lean: true,
 		Servers: []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Args: []string{"mcp", "--root", ws}, Timeout: 20, Autostart: true}},
 	})
 	if err != nil {

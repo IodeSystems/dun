@@ -130,28 +130,3 @@ func TestToolSetDelta(t *testing.T) {
 		t.Errorf("stop not described: %q", removed)
 	}
 }
-
-// End to end: turning a server on mid-session leaves an aside waiting, and
-// still nothing for a driver to run a turn about.
-func TestStartServer_QueuesAnAsideNotATurn(t *testing.T) {
-	toolFromPath(t, "mcpshell")
-	dir := t.TempDir()
-	h, err := Start(context.Background(), Config{
-		Workspace: dir,
-		Servers:   []mcpserver.Server{{ID: mcpserver.ServerShell, Command: "mcpshell", Args: []string{"mcp", "--files-dir", dir}, Timeout: 30}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer h.Close()
-	if err := h.StartServer(context.Background(), mcpserver.ServerShell); err != nil {
-		t.Fatal(err)
-	}
-	if h.Pending() != 0 {
-		t.Errorf("turning a server on must not schedule a turn: Pending()=%d", h.Pending())
-	}
-	out := h.liftQueued("some tool output")
-	if !strings.Contains(out, "[session] your tools changed") || !strings.Contains(out, "eval") {
-		t.Errorf("no aside was queued for the new tools: %q", out)
-	}
-}

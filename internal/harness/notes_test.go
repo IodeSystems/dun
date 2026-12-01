@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -15,7 +16,10 @@ func newNoteHarness(t *testing.T) *Harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Harness{store: s, wake: make(chan struct{}, 1)}
+	h := &Harness{store: s, wake: make(chan struct{}, 1),
+		cfg: Config{SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Lean: true}}
+	h.leanPlanInit() // as a started session's: the plan file is there
+	return h
 }
 
 // A note that arrives while a tool is running rides back inside that tool's

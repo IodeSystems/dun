@@ -50,10 +50,32 @@ func fakeMCPTools(t *testing.T, names ...string) *httptest.Server {
 	return ts
 }
 
+// listedTools is the model's tool list.
+func listedTools(h *Harness) []string {
+	var out []string
+	for _, td := range h.Session.Tools {
+		out = append(out, td.Function.Name)
+	}
+	return out
+}
+
+// modelTools is what the model can call: its tool list, and each running
+// server's tools as mcpx lists them (by their model names).
 func modelTools(h *Harness) []string {
 	var out []string
 	for _, td := range h.Session.Tools {
 		out = append(out, td.Function.Name)
+	}
+	h.srvMu.Lock()
+	specs := slices.Clone(h.specs)
+	h.srvMu.Unlock()
+	for _, s := range specs {
+		if s.LeanMode == mcpserver.LeanDirect {
+			continue // in the tool list
+		}
+		for _, w := range h.mcpxToolList(s).wire {
+			out = append(out, modelToolName(mcpmgr.MCPTool{ServerID: s.ID, Name: w.Name}))
+		}
 	}
 	return out
 }

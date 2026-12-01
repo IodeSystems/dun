@@ -29,7 +29,7 @@ func TestExec_SayDuringWaitHandsOverAtOnce(t *testing.T) {
 	if el := time.Since(start); el > 3*time.Second {
 		t.Fatalf("the message must end the wait, not the timeout: %s", el)
 	}
-	for _, want := range []string{"still running", "background job #1", "user wrote"} {
+	for _, want := range []string{"still running", "background job 1,", "user wrote"} {
 		if !strings.Contains(out.Text, want) {
 			t.Errorf("result missing %q:\n%s", want, out.Text)
 		}
@@ -59,7 +59,7 @@ func TestExec_MessageQueuedBeforeTheCallReleasesIt(t *testing.T) {
 	if el := time.Since(start); el > 3*time.Second {
 		t.Fatalf("a queued message must not wait out the grace: %s", el)
 	}
-	if !strings.Contains(out.Text, "background job #1") || !slices.Contains(liftedTexts(h), "stop and look") {
+	if !strings.Contains(out.Text, "background job 1,") || !slices.Contains(liftedTexts(h), "stop and look") {
 		t.Fatalf("want the handoff and the message: %q", out.Text)
 	}
 	if _, err := h.KillJob(1, "test"); err != nil {

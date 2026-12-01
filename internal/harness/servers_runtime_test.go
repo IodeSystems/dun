@@ -127,46 +127,6 @@ func TestStartServer_FailureLeavesSessionUsable(t *testing.T) {
 	}
 }
 
-// Starting and stopping a server rewrites the tool set, the system prompt and
-// the proactive-docs preparer together — they are all derived from the same
-// fact and drift apart if any one of them is updated on its own.
-func TestStartStopServer_RebuildsToolSet(t *testing.T) {
-	toolFromPath(t, "mcpshell")
-	dir := t.TempDir()
-	h, err := Start(context.Background(), Config{
-		Workspace: dir,
-		Servers:   []mcpserver.Server{{ID: mcpserver.ServerShell, Command: "mcpshell", Args: []string{"mcp", "--files-dir", dir}, Timeout: 30}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer h.Close()
-
-	// Built-ins (agent, and exec/ask when configured) are dispatcher-side and
-	// always present — what a server start/stop moves is the MCP families.
-	if n := serverToolNames(h); len(n) != 0 {
-		t.Fatalf("nothing autostarted, so there should be no server tools: %v", n)
-	}
-	if err := h.StartServer(context.Background(), mcpserver.ServerShell); err != nil {
-		t.Fatal(err)
-	}
-	if len(serverToolNames(h)) == 0 {
-		t.Fatal("tools did not appear after a start")
-	}
-	if !strings.Contains(h.Session.System, "mcpshell") {
-		t.Error("system prompt did not pick up the new family")
-	}
-	if err := h.StopServer(mcpserver.ServerShell); err != nil {
-		t.Fatal(err)
-	}
-	if n := serverToolNames(h); len(n) != 0 {
-		t.Errorf("tools survived a stop: %v", n)
-	}
-	if strings.Contains(h.Session.System, "mcpshell") {
-		t.Error("system prompt still advertises a stopped family")
-	}
-}
-
 func haveBinary(name string) bool {
 	_, err := exec.LookPath(name)
 	return err == nil
@@ -423,14 +383,17 @@ func TestFilterTools_EmptyDenyPassesAll(t *testing.T) {
 }
 
 // An added server that hangs (a login gate answering with a page, say) does
-// not hold up the session: Start returns at once, and the failure arrives
-// later through OnServerStarted.
+// not hold up the session past the grace: Start returns, and the failure
+// arrives later through OnServerStarted.
 func TestStart_AddedServerStartsInTheBackground(t *testing.T) {
 	dir := t.TempDir()
+	old := leanServerGrace
+	leanServerGrace = 200 * time.Millisecond
+	t.Cleanup(func() { leanServerGrace = old })
 	reported := make(chan error, 1)
 	t0 := time.Now()
 	h, err := Start(context.Background(), Config{
-		Workspace: dir,
+		Workspace: dir, Lean: true,
 		Servers: []mcpserver.Server{{
 			ID: "slow", Command: "sh", Timeout: 2, Autostart: true,
 			Args: []string{"-c", "sleep 30"}, // never speaks MCP

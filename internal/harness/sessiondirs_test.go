@@ -27,7 +27,7 @@ func sessionDirsHarness(t *testing.T, a *accessAsker) (*Harness, string) {
 // startSessionDirs starts a session on sf whose Ask is a (none when nil).
 func startSessionDirs(t *testing.T, sf string, a *accessAsker) *Harness {
 	t.Helper()
-	cfg := Config{Workspace: t.TempDir(), SessionFile: sf, Client: &scriptRunner{}}
+	cfg := Config{Workspace: t.TempDir(), SessionFile: sf, Client: &scriptRunner{}, Lean: true}
 	if a != nil {
 		cfg.Ask = a.ask
 	}
@@ -55,8 +55,8 @@ func otherSessionLog(t *testing.T) string {
 	return theirs
 }
 
-// The path a background job's notice cites (logLine) is read by file_read
-// as printed, with no question.
+// The path a background job's notice cites (logLine) is the job's output,
+// as printed (the notice says to tail it, with bash).
 func TestSessionDirs_LogLinePathReadable(t *testing.T) {
 	a := &accessAsker{ans: accessNo}
 	h, _ := sessionDirsHarness(t, a)
@@ -64,12 +64,12 @@ func TestSessionDirs_LogLinePathReadable(t *testing.T) {
 	waitFor(t, 10*time.Second, func() bool { return strings.Contains(j.status(), "in ") })
 	line := j.logLine()
 	path, ok := strings.CutPrefix(line, "Output: ")
-	path, ok2 := strings.CutSuffix(path, " (file_read).")
+	path, ok2 := strings.CutSuffix(path, " (tail it).")
 	if !ok || !ok2 {
 		t.Fatalf("logLine: %q", line)
 	}
-	if out := fileCall(t, h, "file_read", map[string]any{"path": path}); !strings.Contains(out, "hello-log") || len(a.asks) != 0 {
-		t.Fatalf("file_read %s: %s (%d asks)", path, out, len(a.asks))
+	if b, err := os.ReadFile(path); err != nil || !strings.Contains(string(b), "hello-log") {
+		t.Fatalf("%s: %q %v", path, b, err)
 	}
 }
 

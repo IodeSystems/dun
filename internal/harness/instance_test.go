@@ -39,9 +39,6 @@ func TestSetServerInstance(t *testing.T) {
 	if got := mcpserver.LoadSessionServers(h.cfg.SessionFile)["el"].Instance; h.cfg.SessionFile != "" && got != mcpserver.InstanceAgent {
 		t.Errorf("sidecar: %q", got)
 	}
-	if _, err := h.SetServerVia(ctx, "el", mcpserver.ScopeSession, mcpserver.ViaShell); err == nil {
-		t.Error("scripted with agent must be refused")
-	}
 	if _, err := h.SetServerInstance(ctx, "el", mcpserver.ScopeSession, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -59,12 +56,6 @@ func TestSetServerInstance(t *testing.T) {
 	}
 	if _, err := h.SetServerInstance(ctx, "el", mcpserver.ScopeGlobal, ""); err == nil {
 		t.Error("global has no unset")
-	}
-	if _, err := h.SetServerVia(ctx, "el", mcpserver.ScopeSession, mcpserver.ViaShell); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.SetServerInstance(ctx, "el", mcpserver.ScopeSession, mcpserver.InstanceAgent); err == nil {
-		t.Error("agent for a scripted server must be refused")
 	}
 	if _, err := h.SetServerInstance(ctx, mcpserver.ServerCode, mcpserver.ScopeSession, mcpserver.InstanceSession); err == nil || !strings.Contains(err.Error(), "fixed") {
 		t.Errorf("a built-in: %v", err)

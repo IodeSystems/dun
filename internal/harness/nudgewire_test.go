@@ -10,27 +10,6 @@ import (
 	"github.com/iodesystems/dun/internal/dunconfig"
 )
 
-// The harness's own reads go through the registry: the file sets them,
-// the flag still wins, lean turns the plan nudges off.
-func TestNudges_HarnessReads(t *testing.T) {
-	t.Setenv("DUN_PLAN_NUDGE_FAILS", "")
-	h := &Harness{cfg: Config{Nudges: map[string]dunconfig.NudgeSetting{
-		nudgePlanRounds: {Knobs: map[string]int{"rounds": 7}},
-		nudgePlanFails:  {On: boolp(false)},
-	}}}
-	if h.planNudgeRounds() != 7 || h.planNudgeFails() != 0 {
-		t.Fatalf("rounds %d fails %d", h.planNudgeRounds(), h.planNudgeFails())
-	}
-	h.cfg.PlanNudgeRounds = 9
-	if h.planNudgeRounds() != 9 {
-		t.Fatal("the flag wins over the file")
-	}
-	h.cfg.Lean = true
-	if h.planNudgeRounds() != 0 || h.planStallRounds() != 0 {
-		t.Fatal("lean turns the plan nudges off")
-	}
-}
-
 // A cue given is reported with the agent it went to; off, it is not given.
 func TestNudges_FiredAndOff(t *testing.T) {
 	var got []string

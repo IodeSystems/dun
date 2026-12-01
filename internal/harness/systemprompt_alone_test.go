@@ -1,8 +1,6 @@
 package harness
 
 import (
-	"context"
-	"slices"
 	"strings"
 	"testing"
 
@@ -52,54 +50,5 @@ func TestSystemFor_FinishAlwaysAloneOnlyNonInteractive(t *testing.T) {
 		if strings.Contains(s, "You are on your own") != alone {
 			t.Errorf("alone=%v: on-your-own line present=%v", alone, !alone)
 		}
-	}
-}
-
-// What --non-interactive is, end to end: no ask_user (no Ask), no thinking titles or
-// Markdown note, and the {OUTPUT} note KEPT, since the engine expands slots
-// and a script gets the output without the model retyping it.
-func TestBare_KeepsOutputSlotsDropsClientNotes(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
-	h, err := Start(context.Background(), Config{Workspace: t.TempDir(), Servers: []mcpserver.Server{}, NonInteractive: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer h.Close()
-	sys := h.Session.System
-	if !strings.Contains(sys, "{OUTPUT}") {
-		t.Error("--non-interactive dropped the {OUTPUT} note")
-	}
-	for _, gone := range []string{"**<what", "shown as Markdown"} {
-		if strings.Contains(sys, gone) {
-			t.Errorf("--non-interactive kept %q", gone)
-		}
-	}
-	if slices.Contains(h.ToolNames(), "ask_user") {
-		t.Error("ask_user listed with no Ask")
-	}
-}
-
-// When to recap is said once, in the system prompt, and only while recap is
-// a tool: switched off, the line goes with it. The tool's own description no
-// longer argues against it.
-func TestSystemRecap_WithTheToolOnly(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
-	ws := t.TempDir()
-	h, err := Start(context.Background(), Config{Workspace: ws, Servers: []mcpserver.Server{}, Exec: &HostShell{Dir: ws}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer h.Close()
-	if !strings.Contains(h.Session.System, "While work remains in a turn, recap") {
-		t.Fatal("no recap line in the system prompt")
-	}
-	if strings.Contains(recapToolDef(false).Function.Description, "not recommended") {
-		t.Error("the recap description still argues against it")
-	}
-	if _, err := h.SetServerOn(context.Background(), "dun:recap", mcpserver.ScopeProject, ptr(false)); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(h.Session.System, "recap what is settled") {
-		t.Error("the recap line outlived the tool")
 	}
 }

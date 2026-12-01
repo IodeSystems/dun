@@ -8,7 +8,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/iodesystems/agentkit/mcpmgr"
-	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
 type stubPeers struct{}
@@ -28,88 +27,6 @@ func sessionHas(h *Harness, name string) bool {
 		}
 	}
 	return false
-}
-
-// A worker (dun_start's session) is read by a model: no thinking titles, no
-// reply formatting, no peer or loop tools. ask_user stays. A root has all.
-func TestWorker_PromptAndToolSet(t *testing.T) {
-	start := func(worker bool) *Harness {
-		t.Setenv("DUN_HOME", t.TempDir())
-		dir := t.TempDir()
-		h, err := Start(context.Background(), Config{
-			Workspace: dir, Servers: []mcpserver.Server{}, Client: &scriptRunner{}, Worker: worker,
-			Peers: stubPeers{}, Loops: stubPeers{},
-			Ask: func(context.Context, string, []string, bool, bool, []string) (string, error) { return "", nil },
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(h.Close)
-		return h
-	}
-	root, w := start(false), start(true)
-	for _, want := range []string{"**<what", "Your replies are shown as Markdown"} {
-		if !strings.Contains(root.Session.System, want) {
-			t.Errorf("a root prompt lacks %q", want)
-		}
-		if strings.Contains(w.Session.System, want) {
-			t.Errorf("a worker prompt has %q", want)
-		}
-	}
-	for _, name := range []string{"dun_list", "dun_msg", "loop_ctl"} {
-		if !sessionHas(root, name) {
-			t.Errorf("a root lacks %s", name)
-		}
-		if sessionHas(w, name) {
-			t.Errorf("a worker has %s", name)
-		}
-	}
-	if !sessionHas(w, "ask_user") {
-		t.Error("a worker lacks ask_user")
-	}
-}
-
-// A child lacks the memory tool and the formatting and thinking text; its plan_add
-// has childPlanNote and its plan_show does not.
-func TestChild_PromptAndTools(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
-	dir := t.TempDir()
-	h, err := Start(context.Background(), Config{
-		Workspace: dir, Servers: []mcpserver.Server{}, Client: &scriptRunner{}, Rag: &fakeRag{},
-		ClientFor:   func(string, string) (ChildClient, error) { return ChildClient{Runner: &scriptRunner{}}, nil },
-		SessionFile: dir + "/s.jsonl",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(h.Close)
-	if !sessionHas(h, "memory") {
-		t.Fatal("the root lacks memory (the test premise)")
-	}
-	planCall(t, h, "plan_add", `{"title":"scan","done_when":"x"}`)
-	callTool(t, h, "agent", map[string]any{"node": planIDs(h)["scan"]})
-	sa := h.agentList()[0]
-	waitIdle(t, sa)
-	if sessionHas(sa.h, "memory") {
-		t.Error("a child has the memory tool")
-	}
-	for _, not := range []string{"**<what", "Your replies are shown as Markdown"} {
-		if strings.Contains(sa.h.Session.System, not) {
-			t.Errorf("a child prompt has %q", not)
-		}
-	}
-	for _, d := range sa.h.Session.Tools {
-		switch d.Function.Name {
-		case "plan_add":
-			if !strings.Contains(d.Function.Description, childPlanNote) {
-				t.Error("plan_add lacks the child note")
-			}
-		case "plan_show":
-			if strings.Contains(d.Function.Description, childPlanNote) {
-				t.Error("plan_show has the child note")
-			}
-		}
-	}
 }
 
 func TestExecToolDef_PersonNote(t *testing.T) {
@@ -153,35 +70,6 @@ func TestSkillDesc_CutsByRuneAtAWord(t *testing.T) {
 	}
 	if got := skillDesc(strings.Repeat("é", 300)); utf8.RuneCountInString(got) != skillDescMax {
 		t.Errorf("no space to cut at: %d runes", utf8.RuneCountInString(got))
-	}
-}
-
-// The child's answer is what it published on its node: the account of a done
-// node, the reason of a dropped one; it wins over the prose the turn ended
-// with. A child that publishes nothing answers with its reply.
-func TestAgentAnswer_PlanAccountWinsOverProse(t *testing.T) {
-	spawn := func(title string) (*Harness, *subAgent, string) {
-		h := startParentOf(t, &scriptRunner{rounds: []roundFn{textRound("the prose"), textRound("the prose")}})
-		planCall(t, h, "plan_add", `{"title":"`+title+`","done_when":"x"}`)
-		id := planIDs(h)[title]
-		callTool(t, h, "agent", map[string]any{"node": id, "model": "m"})
-		sa := h.agentList()[0]
-		waitIdle(t, sa)
-		return h, sa, id
-	}
-	_, sa, id := spawn("a")
-	if r := sa.report(); !strings.Contains(r, "answer: the prose the prose") {
-		t.Errorf("fallback to the reply: %s", r)
-	}
-	_, sa, id = spawn("b")
-	closeNode(t, sa, `{"outcome":"done","id":"`+id+`","account":"found it at main.go:12"}`)
-	if r := sa.report(); !strings.Contains(r, "answer: node "+id+" done: found it at main.go:12") || strings.Contains(r, "the prose") {
-		t.Errorf("account: %s", r)
-	}
-	_, sa, id = spawn("c")
-	closeNode(t, sa, `{"outcome":"drop","id":"`+id+`","reason":"missing tools: file_read"}`)
-	if r := sa.report(); !strings.Contains(r, "node "+id+" dropped: missing tools: file_read") || strings.Contains(r, "the prose") {
-		t.Errorf("drop: %s", r)
 	}
 }
 

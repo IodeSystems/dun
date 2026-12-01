@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -62,67 +61,6 @@ func recapText(t *testing.T, h *Harness, st *sessionStore, summary string, keep,
 }
 
 var stubRe = regexp.MustCompile(`(?m)^- (\S+): (.*) → (.+), ([0-9]+) chars, (\S+)$`)
-
-// Each removed call stays as one line: tool, arguments, outcome, size and a
-// file that holds the result.
-func TestRecapStub_ListsEachRemovedCallWithAReadablePath(t *testing.T) {
-	big := strings.Repeat("FAIL line\n", 300) + "[exit: status 2]"
-	h, st := stubHarness(t, stubConvo([][3]string{
-		{"exec", `{"command":"go test ./...\necho more"}`, big},
-		{"file_read", `{"path":"/src/main.go"}`, "package main"},
-		{"node_query", `{"q":"x"}`, "ERROR: no such node"},
-	}))
-	text := recapText(t, h, st, "Build fixed.", nil, nil)
-	if !strings.Contains(text, recapStubHead) {
-		t.Fatalf("no stub list:\n%s", text)
-	}
-	if strings.Contains(text, "FAIL line") {
-		t.Error("a stub must not carry the result itself")
-	}
-	m := stubRe.FindAllStringSubmatch(text, -1)
-	if len(m) != 3 {
-		t.Fatalf("want 3 stubs, got %d:\n%s", len(m), text)
-	}
-	want := []struct{ tool, args, outcome, result string }{
-		{"exec", "go test ./... …", "exit 2", big},
-		{"file_read", `{"path":"/src/main.go"}`, "ok", "package main"},
-		{"node_query", `{"q":"x"}`, "ERROR", "ERROR: no such node"},
-	}
-	// One directory, stated once in the header; each line names only its file.
-	dir := IsoTmpDir(h.cfg.SessionFile)
-	if !strings.Contains(text, recapStubHead+recapStubDir+dir+"/:") {
-		t.Fatalf("the header does not name the files' directory %q:\n%s", dir, text)
-	}
-	for i := range m {
-		if strings.Contains(m[i][5], "/") {
-			t.Errorf("stub %d repeats a path, want a bare file name: %q", i, m[i][5])
-		}
-		m[i][5] = filepath.Join(dir, m[i][5])
-	}
-	for i, w := range want {
-		g := m[i]
-		if g[1] != w.tool || g[2] != w.args || g[3] != w.outcome || g[4] != fmt.Sprint(len(w.result)) {
-			t.Errorf("stub %d: %q, want %s %q %s %d", i, g[0], w.tool, w.args, w.outcome, len(w.result))
-		}
-		if !filepath.IsAbs(g[5]) || !strings.HasPrefix(g[5], IsoTmpDir(h.cfg.SessionFile)) {
-			t.Errorf("stub %d: path %q is not in the isolation tmp", i, g[5])
-		}
-		data, err := os.ReadFile(g[5])
-		if err != nil {
-			t.Fatalf("stub %d: %v", i, err)
-		}
-		if !strings.HasSuffix(string(data), "\n\n"+w.result) {
-			t.Errorf("stub %d: file does not hold the full result:\n%.200s", i, data)
-		}
-	}
-	if data, _ := os.ReadFile(m[0][5]); !strings.HasPrefix(string(data), "$ go test ./...\necho more\n\n") {
-		t.Errorf("an exec's file starts with its command:\n%.80s", data)
-	}
-	// The audit sidecar is still written.
-	if _, err := os.Stat(filepath.Join(filepath.Dir(h.cfg.SessionFile), "s.recap1.jsonl")); err != nil {
-		t.Error(err)
-	}
-}
 
 // keep is unchanged: the kept pair stays whole and gets no stub.
 func TestRecapStub_KeepHoldsTheResultAndHasNoStub(t *testing.T) {

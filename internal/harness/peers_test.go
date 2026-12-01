@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/iodesystems/agentkit/llm"
-	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
 type fakePeers struct {
@@ -32,32 +31,6 @@ func peerCall(name, args string) llm.ToolCall {
 	var tc llm.ToolCall
 	tc.Function.Name, tc.Function.Arguments = name, args
 	return tc
-}
-
-func TestPeerTools_OnlyForARootWithALink(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
-	start := func(p PeerLink) []string {
-		h, err := Start(context.Background(), Config{Workspace: t.TempDir(), Servers: []mcpserver.Server{}, Peers: p})
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer h.Close()
-		return h.ToolNames()
-	}
-	// Under dund: listed from the first request, alone or not (a tool that
-	// joined later changed the prompt's prefix — USER 2026-10-28).
-	if names := start(&fakePeers{}); !slices.Contains(names, "dun_list") || !slices.Contains(names, "dun_msg") {
-		t.Errorf("under dund: %v", names)
-	}
-	if names := start(nil); slices.Contains(names, "dun_list") || slices.Contains(names, "dun_msg") {
-		t.Errorf("standalone: %v", names)
-	}
-	// A sub-agent never gets them: the link is the root's.
-	parent := testHarness(t)
-	parent.cfg.Peers = &fakePeers{}
-	if childConfig(parent, 1, childRun{}, isolation{}).Peers != nil {
-		t.Error("a child inherits the peer link")
-	}
 }
 
 func TestDunList_Renders(t *testing.T) {

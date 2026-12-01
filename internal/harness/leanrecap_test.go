@@ -102,18 +102,11 @@ func TestLean_RecapSocket_ChildTokenAndSummary(t *testing.T) {
 	}
 }
 
-// In lean the recap cues name dunctl recap; the default wording is unchanged.
+// In lean the recap cues name dunctl recap.
 func TestLean_RecapCueWording(t *testing.T) {
-	def := &Harness{}
 	lean := &Harness{cfg: Config{Lean: true}}
-	if def.recapAdviceFor("d") != recapAdvice("d") || !strings.Contains(recapAdvice("d"), "recap({summary:") {
-		t.Fatal("default wording changed")
-	}
 	if a := lean.recapAdviceFor("d"); !strings.Contains(a, "dunctl recap") || strings.Contains(a, "recap({") {
 		t.Fatalf("lean: %s", a)
-	}
-	if wholeAsideLeanIf(wholeAside, false) != wholeAside || wholeAsideLeanIf(wholeAsideBig, false) != wholeAsideBig {
-		t.Fatal("default whole-read wording changed")
 	}
 	if wholeAsideLeanIf(wholeAside, true) != wholeAsideLean || wholeAsideLeanIf(wholeAsideBig, true) != wholeAsideBigLean {
 		t.Fatal("lean whole-read wording")

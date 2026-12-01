@@ -102,7 +102,8 @@ func TestAddServer_RemoteToolsAreNamespacedAndRemovable(t *testing.T) {
 	if path == "" || err == nil || !strings.Contains(err.Error(), "401") {
 		t.Fatalf("a bad token saves but does not start: %q %v", path, err)
 	}
-	if _, err := h.AddServer(ctx, mcpserver.Spec{ID: "corp", URL: ts.URL, Bearer: "tok"}); err != nil {
+	// direct: its tools in the model's list (lean's direct mode).
+	if _, err := h.AddServer(ctx, mcpserver.Spec{ID: "corp", URL: ts.URL, Bearer: "tok", Via: mcpserver.ViaDirect}); err != nil {
 		t.Fatal(err)
 	}
 	var names []string
@@ -117,7 +118,7 @@ func TestAddServer_RemoteToolsAreNamespacedAndRemovable(t *testing.T) {
 	}
 	tc := llm.ToolCall{}
 	tc.Function.Name, tc.Function.Arguments = "corp__search", `{"q":"x"}`
-	if out, _ := h.Session.Dispatch(ctx, tc); !strings.HasPrefix(out.Text, "corp result") || !strings.Contains(out.Text, "available: corp__search") {
+	if out, _ := h.Session.Dispatch(ctx, tc); !strings.HasPrefix(out.Text, "corp result") {
 		t.Errorf("dispatch through the namespace: %q", out.Text)
 	}
 	if _, err := h.RemoveServer("corp"); err != nil {

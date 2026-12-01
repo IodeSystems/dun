@@ -10,7 +10,7 @@ import (
 	"github.com/iodesystems/dun/internal/memory"
 )
 
-// forkRunner answers a fork with one memory call and one other call.
+// forkRunner answers a fork with a dunctl memory add and one other bash call.
 type forkRunner struct {
 	prefixRunner
 	opts []*llm.ChatOpts
@@ -24,35 +24,27 @@ func (r *forkRunner) ChatStream(ctx context.Context, msgs []llm.Message, tools [
 	r.msgs = append(r.msgs, msgs)
 	r.tools = append(r.tools, tools)
 	ch := make(chan llm.StreamChunk, 4)
-	call := func(name, args string) *llm.ToolCall {
-		tc := &llm.ToolCall{ID: name}
-		tc.Function.Name, tc.Function.Arguments = name, args
+	call := func(id, cmd string) *llm.ToolCall {
+		tc := &llm.ToolCall{ID: id}
+		tc.Function.Name, tc.Function.Arguments = "bash", `{"command":`+jsonString(cmd)+`}`
 		return tc
 	}
-	ch <- llm.StreamChunk{ToolCall: call("exec", `{"command":"rm -rf /"}`)}
-	ch <- llm.StreamChunk{ToolCall: call("memory", `{"action":"add","content":"The user wants fragments, not prose."}`)}
+	ch <- llm.StreamChunk{ToolCall: call("a", "touch /tmp/dun-fork-must-not-run")}
+	ch <- llm.StreamChunk{ToolCall: call("b", `dunctl memory add "The user wants fragments, not prose."`)}
 	ch <- llm.StreamChunk{Done: true}
 	close(ch)
 	return ch, nil
 }
 
-// The fork starts with the turn's prefix, forces the memory tool, and runs
-// only the memory call — every tool rides along for the cache, none of the
-// others may run.
+// The fork starts with the turn's prefix, forces bash, and runs only the
+// dunctl memory add — every tool rides along for the cache, no other call
+// may run.
 func TestRemember_ForksWithTheTurnsPrefixAndRunsOnlyMemory(t *testing.T) {
-	defs := []llm.ToolDef{{Type: "function"}, memory.ToolDef()}
-	defs[0].Function.Name = "exec"
-	h := newNoteHarness(t)
+	h, _, _ := leanMemHarness(t)
 	r := &forkRunner{}
-	h.Session = &agent.Session{SessionID: "dun", Store: h.store, Runner: r,
-		System: "You are dun.", Tools: defs,
-		Build: func(ctx context.Context, sid, system string) ([]llm.Message, error) {
-			return agent.DefaultContextBuilder(ctx, h.store, sid, system)
-		}}
-	m := testNotes(t)
-	h.memory.Store(m)
+	h.Session.Runner = r
 	ctx := context.Background()
-	_ = h.store.Append(ctx, "dun", agent.Entry{ID: "u1", Kind: agent.KindUser, Content: "short answers please"})
+	_ = h.store.Append(ctx, h.Session.SessionID, agent.Entry{ID: "u1", Kind: agent.KindUser, Content: "short answers please"})
 	if _, err := h.Session.Turn(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -61,8 +53,8 @@ func TestRemember_ForksWithTheTurnsPrefixAndRunsOnlyMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(out, "saved ") || strings.Contains(out, ";") {
-		t.Errorf("want exactly the memory call's result, got %q", out)
+	if !strings.Contains(out, "saved ") || !strings.Contains(out, "not run") {
+		t.Errorf("want the memory call's result and the other call refused, got %q", out)
 	}
 	turn, fork := r.msgs[0], r.msgs[1]
 	if len(fork) != len(turn)+2 { // + the turn's reply + the instruction
@@ -73,11 +65,11 @@ func TestRemember_ForksWithTheTurnsPrefixAndRunsOnlyMemory(t *testing.T) {
 			t.Errorf("message %d differs from the turn's", i)
 		}
 	}
-	if len(r.tools[1]) != len(defs) {
-		t.Errorf("fork sent %d tools; the cache needs all %d", len(r.tools[1]), len(defs))
+	if len(r.tools[1]) != len(h.Session.Tools) {
+		t.Errorf("fork sent %d tools; the cache needs all %d", len(r.tools[1]), len(h.Session.Tools))
 	}
-	if got := r.opts[1].ToolChoice; !strings.Contains(got, `"name":"memory"`) {
-		t.Errorf("tool_choice %q does not force memory", got)
+	if got := r.opts[1].ToolChoice; !strings.Contains(got, `"name":"bash"`) {
+		t.Errorf("tool_choice %q does not force bash", got)
 	}
 }
 
