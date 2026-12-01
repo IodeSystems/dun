@@ -50,6 +50,9 @@ from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
 
 HERE = Path(__file__).resolve().parent
+# DUN_HARBOR_BIN: the dir with dun, mcpshell and dunctl to upload. A baseline
+# arm (the old legacy mode) is a pinned old binary there, with DUN_PROFILE=legacy
+# passed through; this tree's dun is lean only.
 BIN = Path(os.environ.get("DUN_HARBOR_BIN", HERE / "bin"))
 REMOTE = "/installed-agent/dun"
 # Lean mode's PATH dir: only a dunctl link to dun (docs/lean.md). dun's own
@@ -279,11 +282,10 @@ class Dun(BaseInstalledAgent):
                     "DUN_RETRY_BUDGET", "DUN_TURN_RETRY_BUDGET"):
             if os.environ.get(var):
                 env[var] = os.environ[var]
-        # The default profile is lean mode now. An arm that names neither
-        # DUN_PROFILE nor DUN_LEAN runs the old mode, as A2-style arms did,
-        # so those comparisons stay reproducible until it is removed.
-        if not env.get("DUN_PROFILE") and not env.get("DUN_LEAN"):
-            env["DUN_PROFILE"] = "legacy"
+        # No profile is defaulted: dun has one mode (lean), and a run names none.
+        # The legacy profile was removed (2026-11-30). A baseline arm that needs
+        # the old mode points DUN_HARBOR_BIN at a pinned old binary and passes
+        # DUN_PROFILE=legacy (or DUN_LEAN=0) itself; a current binary refuses it.
         # DUN_SHELL_COMMANDS=<file name in the bin dir> (make bin copies
         # commands.json): mcpshell's declared commands, with DUN_HOST_TOOLS.
         if os.environ.get("DUN_SHELL_COMMANDS"):
@@ -304,14 +306,12 @@ class Dun(BaseInstalledAgent):
             await self.exec_as_root(environment, f"chmod a+r {shlex.quote(remote_plan)}")
             plan_arg = f" --plan {shlex.quote(remote_plan)}"
             env["DUN_PLAN_RESULT"] = PLAN_RESULT
-            # --plan is lean mode's: an arm that named no profile runs lean.
-            if not os.environ.get("DUN_PROFILE") and not os.environ.get("DUN_LEAN"):
-                env["DUN_PROFILE"] = "default"
         event = json.dumps({"type": "user", "content": instruction})
         # The image's own PATH (an ENV in its Dockerfile) stays: dun's dir goes in
         # front. In lean mode only dunctl's dir does, and dun runs by absolute path.
         # (As dun reads it: DUN_PROFILE first, then DUN_LEAN; 0, false, off, no
-        # and legacy are the old mode.)
+        # and legacy are the old mode: only a pinned old DUN_HARBOR_BIN takes
+        # them; this checks which dir goes on PATH.)
         prof = env.get("DUN_PROFILE", "").strip().lower()
         if prof:
             is_lean = prof in ("default", "lean")
