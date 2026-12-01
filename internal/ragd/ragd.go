@@ -103,6 +103,12 @@ type Host struct {
 	trees   map[string]string        // canonical root → its main checkout; "" not a worktree (Worktree)
 	closed  bool
 
+	// The caps (caps.go): the limits, each open project set's use, and the
+	// counters.
+	caps  Caps
+	sets  map[string]*setUse
+	stats capStats
+
 	// The rag meters (meter.go): by index key, and by open store.
 	meters        map[string]*meter
 	meterOf       map[*raglit.Store]*meter
@@ -132,7 +138,9 @@ func Open(root string, r Roles, logf func(string, ...any)) (*Host, error) {
 	}
 	h := &Host{root: root, models: m, code: newCodeSeg(), logf: logf, stores: map[string]*raglit.Store{},
 		stale: map[string]string{}, filling: map[string]bool{}, trees: map[string]string{},
-		meters: map[string]*meter{}, meterOf: map[*raglit.Store]*meter{}, now: time.Now}
+		meters: map[string]*meter{}, meterOf: map[*raglit.Store]*meter{}, now: time.Now,
+		caps: DefaultCaps(), sets: map[string]*setUse{},
+		stats: capStats{closed: map[string]int{}, indexed: map[string]indexStat{}, rssSource: ProcessRSS, ramSource: MachineRAM}}
 	h.bg, h.stopBg = context.WithCancel(context.Background())
 	if m.Embed.Model != "" {
 		if r.EmbedDefault {
@@ -156,6 +164,14 @@ func Open(root string, r Roles, logf func(string, ...any)) (*Host, error) {
 		}
 	}
 	h.openBranches()
+	// Every set was opened for its queued jobs; one's last use is its index
+	// file's mtime, and the caps close the sets that are over them and idle.
+	h.mu.Lock()
+	for _, p := range h.openSetsLocked() {
+		h.sets[p] = &setUse{last: h.setMtime(p)}
+	}
+	h.sweepLocked("", h.stats.rssSource(), h.stats.ramSource())
+	h.mu.Unlock()
 	// The code+docs runner cuts files at declarations and headings
 	// (Models.Code); the memory runner's models have no segmenter. A folded
 	// span is prose and small, so sessions rides the memory runner: a bulk
@@ -332,6 +348,10 @@ func (h *Host) openLocked(name string) (*raglit.Store, error) {
 	h.attachEmbed(name, st)
 	st.SetIdentifier(h.ident)
 	h.stores[name] = st
+	if p, ok := capped(name); ok {
+		h.useLocked(p)
+		h.sweepLocked(p, h.stats.rssSource(), h.stats.ramSource())
+	}
 	return st, nil
 }
 
@@ -429,6 +449,7 @@ func (h *Host) Reembed(q proto.RagReembed) (*proto.RagReembedding, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer h.hold(q.Project, q.Index)()
 	if h.embed == nil {
 		return nil, errNoEmbed
 	}
@@ -477,6 +498,7 @@ func (h *Host) Search(ctx context.Context, q proto.RagSearch) (*proto.RagHits, e
 	if err != nil {
 		return nil, err
 	}
+	defer h.hold(q.Project, q.Index)()
 	if strings.TrimSpace(q.Query) == "" {
 		return nil, errors.New("rag: an empty query")
 	}
@@ -549,6 +571,7 @@ func (h *Host) Ingest(q proto.RagIngest) (*proto.RagIngested, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer h.hold(q.Project, q.Index)()
 	src, err := source(q.Path, q.URL)
 	if err != nil {
 		return nil, err
@@ -641,6 +664,7 @@ func (h *Host) Tag(q proto.RagTag) (*proto.RagTagged, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer h.hold(q.Project, q.Index)()
 	src, err := forgetSource(q.Path, q.URL)
 	if err != nil {
 		return nil, err
@@ -662,6 +686,7 @@ func (h *Host) Forget(q proto.RagForget) (*proto.RagForgotten, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer h.hold(q.Project, q.Index)()
 	src, err := forgetSource(q.Path, q.URL)
 	if err != nil {
 		return nil, err
@@ -744,6 +769,7 @@ func (h *Host) Sync(q proto.RagSync) (*proto.RagSynced, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer h.hold(q.Project, q.Index)()
 	out := &proto.RagSynced{}
 	st, err := h.store(name, len(q.Files) > 0)
 	if err != nil || st == nil {
@@ -847,6 +873,7 @@ func (h *Host) Jobs(q proto.RagJobs) (*proto.RagJobList, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer h.hold(q.Project, q.Index)()
 	out := &proto.RagJobList{Jobs: []proto.RagJob{}}
 	st, err := h.store(name, false)
 	if err != nil || st == nil {
