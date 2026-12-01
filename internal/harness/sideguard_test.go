@@ -69,21 +69,25 @@ func TestSideGuard_LengthAndEmptyFailEveryCall(t *testing.T) {
 			if _, err := h.summarizeRules(ctx, set); err == nil {
 				t.Error("rules: no error")
 			}
-			fr := foldRunner{inner: r, h: h}
-			text, errMsg, err := fr.call(ctx, []llm.Message{{Role: "user", Content: "fold this"}}, nil, nil)
-			if err == nil && errMsg == "" {
-				t.Errorf("fold: a %s reply was taken as a summary: %q", mode, text)
-			}
-			for _, kind := range []string{"suggest", "remember", "commit", "repaint", "rescue"} {
+			for _, kind := range []string{"suggest", "remember", "commit", "repaint"} {
 				_, errMsg, _, err := collectText(ctx, h.sideRunner(kind, r), []llm.Message{{Role: "user", Content: "x"}}, nil, nil)
 				if err == nil && errMsg == "" {
 					t.Errorf("%s: no failure", kind)
 				}
 			}
-			// One notice each for the fold and the rescue, the calls that
-			// lose history; the others are logged only.
-			if len(told) != 2 || !strings.Contains(told[0], "fold failed") {
-				t.Errorf("notices: %q, want the fold's and the rescue's", told)
+			// fold and rescue keep a cut reply (below); an empty one fails
+			// them, and is a notice (the calls that lose history).
+			if mode == "empty" {
+				fr := foldRunner{inner: r, h: h}
+				if _, errMsg, err := fr.call(ctx, []llm.Message{{Role: "user", Content: "fold this"}}, nil, nil); err == nil && errMsg == "" {
+					t.Error("fold: an empty reply was taken as a summary")
+				}
+				if _, errMsg, _, err := collectText(ctx, h.sideRunner("rescue", r), []llm.Message{{Role: "user", Content: "x"}}, nil, nil); err == nil && errMsg == "" {
+					t.Error("rescue: no failure")
+				}
+				if len(told) != 2 || !strings.Contains(told[0], "fold failed") {
+					t.Errorf("notices: %q, want the fold's and the rescue's", told)
+				}
 			}
 		})
 	}
@@ -192,4 +196,96 @@ func TestRecoverSide_StopsAPanic(t *testing.T) {
 		_ = s[0]
 	}()
 	<-done
+}
+
+// optsRunner replies per request: modes[i] ("length", "ok") for the i-th,
+// and keeps each request's options.
+type optsRunner struct {
+	modes []string
+	opts  []*llm.ChatOpts
+}
+
+func (r *optsRunner) ChatStream(_ context.Context, _ []llm.Message, _ []llm.ToolDef, opts *llm.ChatOpts) (<-chan llm.StreamChunk, error) {
+	i := len(r.opts)
+	r.opts = append(r.opts, opts)
+	mode := r.modes[min(i, len(r.modes)-1)]
+	ch := make(chan llm.StreamChunk, 3)
+	if mode == "length" {
+		ch <- llm.StreamChunk{Content: "## Task\ncut summ"}
+		ch <- llm.StreamChunk{Done: true, StopReason: llm.StopReasonLength, FinishReason: "length"}
+	} else {
+		ch <- llm.StreamChunk{Content: "## Task\nwhole"}
+		ch <- llm.StreamChunk{Done: true, FinishReason: "stop"}
+	}
+	close(ch)
+	return ch, nil
+}
+
+// A fold cut at the length limit is asked once more, thinking off and twice
+// the cap, and the second reply stands.
+func TestFoldRunner_CutRetriesOnce(t *testing.T) {
+	r := &optsRunner{modes: []string{"length", "ok"}}
+	h := rephraseHarness(t, r)
+	var told []string
+	h.cfg.OnNotify = func(s string) { told = append(told, s) }
+	first := &llm.ChatOpts{MaxTokens: 1000, Effort: llm.EffortMinimal}
+	text, errMsg, err := foldRunner{inner: r, h: h}.call(context.Background(), []llm.Message{{Role: "user", Content: "fold"}}, nil, first)
+	if err != nil || errMsg != "" || text != "## Task\nwhole" {
+		t.Fatalf("got %q %q %v", text, errMsg, err)
+	}
+	if len(r.opts) != 2 || r.opts[1].MaxTokens != 2000 || r.opts[1].Effort != llm.EffortNone {
+		t.Errorf("retry opts %+v", r.opts)
+	}
+	if first.MaxTokens != 1000 || first.Effort != llm.EffortMinimal {
+		t.Errorf("the caller's options changed: %+v", first)
+	}
+	if len(told) != 0 {
+		t.Errorf("notices %q", told)
+	}
+}
+
+// A fold cut twice is kept as it is, with a notice, not failed.
+func TestFoldRunner_CutTwiceIsKept(t *testing.T) {
+	r := &optsRunner{modes: []string{"length"}}
+	h := rephraseHarness(t, r)
+	var told []string
+	h.cfg.OnNotify = func(s string) { told = append(told, s) }
+	text, errMsg, err := foldRunner{inner: r, h: h}.call(context.Background(), []llm.Message{{Role: "user", Content: "fold"}}, nil, &llm.ChatOpts{MaxTokens: 1000})
+	if err != nil || errMsg != "" || !strings.Contains(text, "cut summ") {
+		t.Fatalf("got %q %q %v", text, errMsg, err)
+	}
+	if len(r.opts) != 2 {
+		t.Errorf("%d requests, want 2", len(r.opts))
+	}
+	if len(told) != 1 || told[0] != "compaction summary was cut at 2000 tokens; kept as is" {
+		t.Errorf("notices %q", told)
+	}
+}
+
+// cutRetryOpts holds the larger cap to the output limit, never below the first.
+func TestCutRetryOpts(t *testing.T) {
+	if o := cutRetryOpts(&llm.ChatOpts{MaxTokens: 12500}, 16000); o.MaxTokens != 16000 {
+		t.Errorf("bounded: %d", o.MaxTokens)
+	}
+	if o := cutRetryOpts(&llm.ChatOpts{MaxTokens: 12500}, 8000); o.MaxTokens != 12500 {
+		t.Errorf("limit under the first: %d", o.MaxTokens)
+	}
+	if o := cutRetryOpts(&llm.ChatOpts{}, 8000); o.MaxTokens != 0 || o.Effort != llm.EffortNone {
+		t.Errorf("unset cap: %+v", o)
+	}
+}
+
+// The guard lets rescue's cut summary through, marked; rescue says so.
+func TestRescue_KeepsACutSummary(t *testing.T) {
+	r := &optsRunner{modes: []string{"length"}}
+	h := rephraseHarness(t, r)
+	var told []string
+	h.cfg.OnNotify = func(s string) { told = append(told, s) }
+	text, errMsg, _, cut, err := collectReply(context.Background(), h.sideRunner("rescue", r), []llm.Message{{Role: "user", Content: "x"}}, nil, &llm.ChatOpts{MaxTokens: 500})
+	if err != nil || errMsg != "" || !cut || !strings.Contains(text, "cut summ") {
+		t.Fatalf("got %q %q %v cut=%v", text, errMsg, err, cut)
+	}
+	if len(told) != 0 {
+		t.Errorf("the guard told %q", told)
+	}
 }

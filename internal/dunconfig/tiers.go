@@ -422,22 +422,25 @@ var SideCallKinds = []string{
 // session's window: suggest, fold and remember send the session's history
 // (and its prompt-cache prefix, which hits only on the model that wrote
 // it); rescue sends up to half the window to recover a session that is
-// over it. A smaller tier model may refuse them, so they default to the
+// over it. A smaller tier model may refuse them, so suggest and remember default to the
 // session's model, and a side_calls entry that puts one on a tier is
 // warned about.
 var WindowSideCalls = []string{"suggest", "fold", "remember", "rescue"}
 
 // DefaultSideCalls is the tier of each side call no side_calls entry
-// names: the WindowSideCalls on the session's model, the ones that send a
-// prompt of their own on low (learn too: skill extraction is a draft the
+// names: suggest and remember (WindowSideCalls) on the session's model; fold
+// and rescue on low, at its lowest thinking (USER 2026-12-01: summarizers
+// run at scale 1.0; with no low model, they run on the session's, same
+// effort; a tier whose window cannot hold the input falls back to the
+// session's model, tierRetry); the ones that send a prompt of their own on low (learn too: skill extraction is a draft the
 // user reviews, so it runs cheap), but until, which judges, and repaint on
 // medium. A tier with no model is the session's model, as before tiers; a
 // tier call that fails is asked once more on the session's model.
 var DefaultSideCalls = map[string]string{
 	"suggest":      TierSession,
-	"fold":         TierSession,
+	"fold":         TierLow,
 	"remember":     TierSession,
-	"rescue":       TierSession,
+	"rescue":       TierLow,
 	"plan_summary": TierLow,
 	"journal":      TierLow,
 	"commit":       TierLow,
@@ -474,7 +477,7 @@ func (c DunConfig) SideCallTiers() (map[string]string, []string) {
 			warn = append(warn, fmt.Sprintf("side_calls.%s %q is not a tier (%s, or %s); ignored", k, v, strings.Join(TierNames, ", "), TierSession))
 		default:
 			out[k] = v
-			if v != TierSession && slices.Contains(WindowSideCalls, k) {
+			if v != TierSession && v != DefaultSideCalls[k] && slices.Contains(WindowSideCalls, k) {
 				warn = append(warn, fmt.Sprintf("side_calls.%s %q: %s sends up to the session's window, and runs on %s only when its model's window holds the input (else on the session's model, logged); it loses the session's prompt cache, and a refusal is asked again on the session's model", k, v, k, v))
 			}
 		}

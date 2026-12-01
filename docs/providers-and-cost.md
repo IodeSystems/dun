@@ -154,8 +154,10 @@ legacy, written as a decimal on save; `lean.md`):
 - `side_calls` maps a side call (suggest, fold, remember, rescue,
   plan_summary, journal, commit, rephrase, rules, learn, repaint)
   to a tier or `session`. The defaults keep the calls sized from the
-  session's window (suggest, fold, remember, rescue) on the session's
-  model. One put on a tier runs there only when the tier model's window
+  session's window (suggest, remember) on the session's model; fold and
+  rescue default to low, at its lowest thinking (the session's model when
+  low has none), and keep a summary cut at the length limit (decisions.md,
+  "Summarizers run at 1.0"). One put on a tier runs there only when the tier model's window
   (its capability record, else its model list) holds the input; otherwise
   on the session's model, logged. A tier call refused before it replies is
   asked once more on the session's model. Spend from a side call on a tier

@@ -114,7 +114,10 @@ without a fold) only the bounding rungs ever run.
   (agentkit v0.29.0 has no hook between summary and commit, so the check
   wraps the Shaper's Runner); `foldRestoreNote` always carries the ask
   verbatim (cap 8000) and the open plan, keyed so a second fold in the turn
-  replaces the first note. Open: pin the latest user entry in the Shaper
+  replaces the first note. A summary cut at the length limit is asked once
+  more (thinking off, twice the cap, bounded by the output limit) and, cut
+  again, kept with a notice (`decisions.md`, "Summarizers run at 1.0").
+  Open: pin the latest user entry in the Shaper
   itself (request to the agentkit owner). A fold's first request sends the
   session's prefix (agentkit v0.33.1 `Shaper.SessionPrefix`, set per build
   by `measuredBuild`): the round's system, tools and PromptCacheKey, then

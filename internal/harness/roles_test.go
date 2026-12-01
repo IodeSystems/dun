@@ -354,3 +354,34 @@ func TestTierDefaultNotes(t *testing.T) {
 		t.Errorf("no tiers: %q", n)
 	}
 }
+
+// fold and rescue default to the low tier's model at its lowest thinking
+// (USER 2026-12-01); with no low model they stay on the session's model, at
+// its lowest; a side_calls entry still moves them.
+func TestRoles_FoldAndRescueDefaultToLowAtLowest(t *testing.T) {
+	var c dunconfig.DunConfig
+	sides, _ := c.SideCallTiers()
+	for _, k := range []string{"fold", "rescue"} {
+		cfg := Config{Tiers: tierSet(), SideCallTiers: sides}
+		got := RoleResolver{Cfg: cfg}.Resolve(k, RoleArg{})
+		if got.Tier != TierLow || got.Model != "small" || got.Effort.Wanted != EffortLowest {
+			t.Errorf("%s: %+v", k, got)
+		}
+		cfg.Tiers = []Tier{{Name: TierLow}, {Name: TierMedium}, {Name: TierHigh}} // no models
+		got = RoleResolver{Cfg: cfg}.Resolve(k, RoleArg{})
+		if got.Tier != "" || got.Model != "" || got.Effort.Wanted != EffortLowest {
+			t.Errorf("%s with no low model: %+v", k, got)
+		}
+		cfg.Tiers = tierSet()
+		cfg.Tiers[0].Off = "no saved provider local"
+		got = RoleResolver{Cfg: cfg}.Resolve(k, RoleArg{})
+		if got.Tier != "" || got.Model != "" || got.Note == "" {
+			t.Errorf("%s with low off: %+v", k, got)
+		}
+		cfg.Tiers = tierSet()
+		cfg.SideCallTiers = map[string]string{k: TierSession}
+		if got = (RoleResolver{Cfg: cfg}).Resolve(k, RoleArg{}); got.Tier != "" || got.Model != "" {
+			t.Errorf("%s override to session: %+v", k, got)
+		}
+	}
+}
