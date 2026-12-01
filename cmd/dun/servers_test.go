@@ -385,6 +385,25 @@ func TestTurnErr_LiveTurnIsUntouched(t *testing.T) {
 	}
 }
 
+// A scripted server costs its prompt line, not its schemas: the row, the
+// total and the heavy hint say so.
+func TestServerListing_ScriptedCostIsItsLine(t *testing.T) {
+	out := serverListing([]harness.ServerState{
+		{ID: "gdrive", Running: true, Via: mcpserver.ViaDirect, LeanMode: mcpserver.LeanScripted, Tools: 15, Cost: 25, DirectCost: 6800},
+		{ID: "dir", Running: true, Via: mcpserver.ViaDirect, LeanMode: mcpserver.LeanDirect, Tools: 15, Cost: 6800, DirectCost: 6800},
+	})
+	for _, want := range []string{"15 tools · scripted: ~25 tokens per request (direct would add ~6.8k)",
+		"15 tools · direct: ~6.8k tokens in every request", "added to every request: ~6.8k tokens, from 2 running servers",
+		"dir: heavy: /mcp tools dir to hide some, or /mcp mode dir scripted"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "gdrive: heavy") {
+		t.Errorf("a scripted server sends no schemas to hide:\n%s", out)
+	}
+}
+
 // /mcp says what the tool definitions cost per request in total.
 func TestServerListing_ShowsDefinitionCost(t *testing.T) {
 	out := serverListing([]harness.ServerState{
@@ -392,7 +411,7 @@ func TestServerListing_ShowsDefinitionCost(t *testing.T) {
 		{ID: "b", Running: true, Via: mcpserver.ViaDirect, Tools: 2, Cost: 1200},
 		{ID: "d"},
 	})
-	for _, want := range []string{"~3.0k tokens", "~1.2k tokens", "tool definitions: ~4.2k tokens in every request, from 2 running servers"} {
+	for _, want := range []string{"~3.0k tokens", "~1.2k tokens", "added to every request: ~4.2k tokens, from 2 running servers"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}

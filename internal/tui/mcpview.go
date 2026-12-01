@@ -72,7 +72,7 @@ func (v *mcpServersView) selectedServer(cur int) (harness.ServerState, bool) {
 func (v *mcpServersView) lines(_ *tuiModel, w int) []string {
 	up, starting, failed, cost, scripted, servers, groups := 0, 0, 0, 0, 0, 0, 0
 	for _, st := range v.rows {
-		cost += st.Cost
+		cost += st.Cost // what is sent: a scripted server's line, a direct server's schemas
 		if strings.HasPrefix(st.ID, harness.BuiltinPrefix) { // dun's own tools: a group, not a server
 			groups++
 			continue
@@ -97,9 +97,9 @@ func (v *mcpServersView) lines(_ *tuiModel, w int) []string {
 	if starting > 0 {
 		head += fmt.Sprintf(" · %d starting", starting)
 	}
-	costLine := fmt.Sprintf("tool schemas: ~%s tokens in every request", numfmt.TokN(cost))
+	costLine := fmt.Sprintf("added to every request: ~%s tokens", numfmt.TokN(cost))
 	if scripted > 0 {
-		costLine += fmt.Sprintf(" · %d scripted, 0 in every request", scripted)
+		costLine += fmt.Sprintf(" · %d scripted: a prompt line each, no tool schemas", scripted)
 	}
 	out := wrapToRows(stHeader.Render("/mcp")+StDim.Render(" · ")+head, w)
 	out = append(out, wrapToRows(costLine, w)...)
@@ -247,7 +247,7 @@ func serverStates(list []any) ([]harness.ServerState, []string) {
 			InstanceSession: str(o["instanceSession"]), InstanceFrom: str(o["instanceFrom"]),
 			Tools: int(evNum(o["tools"])), Slash: str(o["slash"]),
 			Index: str(o["index"]), IndexSeconds: evNum(o["indexSeconds"]), IndexErr: str(o["indexErr"]),
-			Cost:        int(evNum(o["cost"])),
+			Cost: int(evNum(o["cost"])), DirectCost: int(evNum(o["directCost"])),
 			Description: str(o["description"]), Title: str(o["title"]), Version: str(o["version"]), Instructions: str(o["instructions"])})
 		details = append(details, str(o["detail"]))
 	}
@@ -501,9 +501,8 @@ func serverBody(st harness.ServerState, detail string) string {
 	}
 	if st.Tools > 0 {
 		t := textfmt.Plural(st.Tools, "tool")
-		switch {
-		case st.Cost > 0:
-			t += ", ~" + numfmt.TokN(st.Cost) + " tokens in every request"
+		if st.Cost > 0 || st.DirectCost > 0 {
+			t = mcptable.CostSentence(st)
 		}
 		rows = append(rows, t+" — t lists them, type to filter")
 	}

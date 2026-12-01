@@ -292,6 +292,16 @@ func TestServerBody_InWords(t *testing.T) {
 			t.Errorf("lacks %q:\n%s", want, b)
 		}
 	}
+	// With a cost known, the detail says what is really sent, by mode.
+	st.Tools, st.Cost, st.DirectCost = 15, 25, 6800
+	if b = serverBody(st, ""); !strings.Contains(b, "15 tools · scripted: ~25 tokens per request (direct would add ~6.8k) — t lists them, type to filter") {
+		t.Errorf("scripted detail:\n%s", b)
+	}
+	st.LeanMode, st.Cost = mcpserver.LeanDirect, 6800
+	if b = serverBody(st, ""); !strings.Contains(b, "15 tools · direct: ~6.8k tokens in every request — t lists them, type to filter") ||
+		strings.Contains(b, "scripted: ~") {
+		t.Errorf("direct detail:\n%s", b)
+	}
 }
 
 // m at global never lands on unset: with a standalone default that step

@@ -65,8 +65,9 @@ func McpInfo(in McpInfoIn) string {
 		}
 		switch {
 		case !in.Counted || !st.Running:
-		case cost[st.ID] == 0 && st.LeanMode == mcpserver.LeanScripted:
-			f = append(f, fact("0 tokens"))
+		case st.LeanMode == mcpserver.LeanScripted && !mcpserver.IsBuiltin(st.ID):
+			// no schemas in the request: its prompt line, and what direct would add
+			f = append(f, fact("~"+numfmt.TokN(st.Cost)+" tokens per request")+" (direct would add "+fact("~"+numfmt.TokN(st.DirectCost))+")")
 		default:
 			f = append(f, fact(est+numfmt.TokN(cost[st.ID])+" tokens"))
 		}

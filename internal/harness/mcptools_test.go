@@ -106,10 +106,10 @@ func TestSetToolOn_GlobalWritesDisableAndRebuilds(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := h.Servers()[0]
-	if st.Tools != 3 || st.Cost <= 0 || st.Hidden != 0 {
+	if st.Tools != 3 || st.DirectCost <= 0 || st.Hidden != 0 {
 		t.Fatalf("state %+v", st)
 	}
-	full := st.Cost
+	full := st.DirectCost
 
 	off, on := false, true
 	path, _, err := h.SetToolOn("el", "tts_list", mcpserver.ScopeGlobal, &off)
@@ -123,7 +123,7 @@ func TestSetToolOn_GlobalWritesDisableAndRebuilds(t *testing.T) {
 		t.Errorf("model tools %v", modelTools(h))
 	}
 	st = h.Servers()[0]
-	if st.Tools != 2 || st.Hidden != 1 || st.Cost >= full {
+	if st.Tools != 2 || st.Hidden != 1 || st.DirectCost >= full {
 		t.Errorf("after: %+v (full %d)", st, full)
 	}
 	tools, _ := h.ServerTools("el")

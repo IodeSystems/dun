@@ -19,7 +19,7 @@ func infoServers() []harness.ServerState {
 		{ID: "code", Running: true, Auto: true, Tools: 1},
 		{ID: "notes", Running: true, Auto: true, Tools: 12, Via: mcpserver.ViaDirect, LeanMode: d},
 		{ID: "tiny", Running: true, Auto: true, Tools: 2, Via: mcpserver.ViaDirect, LeanMode: d},
-		{ID: "corp", Running: true, Auto: true, Tools: 30, Via: mcpserver.ViaDirect, LeanMode: sc},
+		{ID: "corp", Running: true, Auto: true, Tools: 30, Via: mcpserver.ViaDirect, LeanMode: sc, Cost: 25, DirectCost: 9000},
 		{ID: "figma", Auto: true, Via: mcpserver.ViaDirect, LeanMode: d, Err: "connect: connection refused"},
 		{ID: "raglit", Slash: "raglit"},
 	}
@@ -44,7 +44,7 @@ func TestMCPInfo_Rows(t *testing.T) {
 		"  code    running · built-in · 1 tool · ~1.1k tokens\n",
 		"  notes   running · direct · 12 tools · ~5.2k tokens\n",
 		"  tiny    running · direct · 2 tools · ~300 tokens\n",
-		"  corp    running · scripted · 30 tools · 0 tokens\n",
+		"  corp    running · scripted · 30 tools · ~25 tokens per request (direct would add ~9.0k)\n",
 		"  figma   did not start: connect: connection refused · direct\n",
 		"  raglit  off · built-in\n",
 		"  total ~6.6k tokens in every request, 21% of the 32k window\n",
