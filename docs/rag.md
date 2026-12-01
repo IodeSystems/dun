@@ -551,6 +551,31 @@ touched files that match the query yet were outside the 3x pool (one probe
 search each, at most 3); the root logs the counts at close. Decision rule:
 ask raglit's owner for a query-time boost only if outside is over 10% of
 probed searches.
+### Ingest order and the not-yet-indexed window (2026-12-01)
+
+The boost is query-time only; a file written this turn is queued at turn end
+and raglit's runner (FIFO by job id, code and docs together; no priority in
+v0.11.0) reaches it later. Two parts:
+
+- **Touched files first.** `rag_index` takes `paths` (`proto.RagIndex.Paths`):
+  a small job that checks and queues only those files (the ones the
+  workspace ingest rules choose), in the order given, and removes nothing.
+  At each turn end, and at start, the session sends one such call (written
+  files, latest turn first, then read; at most 64; `touchedFirst`) and then
+  the full walk, so the touched jobs get lower ids than the walk's. They still
+  wait behind a backlog queued earlier.
+- **Not-yet-indexed window.** A touched file is "pending" until a `rag_index`
+  that looked at it queued nothing (so dund holds its current bytes; recorded
+  by mtime, `touchSet.settle`) or it changes again. `dunctl search` reads
+  pending files from disk (at most 24 files, 256 KiB each), matches the
+  query's words (a line with at least half of them), and lists one hit per
+  file, ahead of the index's hits, as `path:12-14 [0.67] (not yet indexed)`.
+  The index's own hits of those files are dropped (stale lines). Output
+  stays under the same hit limit and byte cap.
+- **Raglit request** (raglit-7f, not required): an enqueue priority (a
+  `Priority` on `EnqueueItem`, `claim` ordering by it before id), so a paths
+  job overtakes a backlog.
+
 - **Not done.** No removal of documents a session left when dund was down at
   its `/close`; `/clear` does not split the history (same id).
 

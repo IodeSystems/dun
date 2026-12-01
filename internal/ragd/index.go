@@ -59,6 +59,7 @@ func (h *Host) Index(q proto.RagIndex, files []string) (*proto.RagIndexed, error
 		return nil, fmt.Errorf("rag: %q is not an absolute path", q.Root)
 	}
 	defer h.holdIndex(q.Project)()
+	partial := len(q.Paths) > 0 // a paths job: add and refresh only, never remove
 	raw := filepath.Clean(q.Root)
 	root := fsutil.Canon(raw)
 	files = canonFiles(raw, root, files)
@@ -76,7 +77,7 @@ func (h *Host) Index(q proto.RagIndex, files []string) (*proto.RagIndexed, error
 	}
 	out := &proto.RagIndexed{Project: q.Project}
 	for _, ix := range []string{"code", "docs"} {
-		n, err := h.indexOne(q.Project, ix, root, main, split[ix])
+		n, err := h.indexOne(q.Project, ix, root, main, split[ix], partial)
 		if err != nil {
 			return nil, err
 		}
@@ -97,7 +98,7 @@ func (h *Host) Index(q proto.RagIndex, files []string) (*proto.RagIndexed, error
 // indexOne brings one index in step with files under root. main is the
 // main checkout when root is a worktree ("" when not): the index is then
 // the worktree's branch, opened when the parent is on disk.
-func (h *Host) indexOne(project, index, root, main string, files []string) (*proto.RagIndexCounts, error) {
+func (h *Host) indexOne(project, index, root, main string, files []string, partial bool) (*proto.RagIndexCounts, error) {
 	name, err := Name(project, index)
 	if err != nil {
 		return nil, err
@@ -109,7 +110,9 @@ func (h *Host) indexOne(project, index, root, main string, files []string) (*pro
 	}
 	var parent *raglit.Store
 	if main == "" {
-		if err := h.dropOutside(name, st, root, out); err != nil {
+		if partial {
+			// no cleanup: not a full walk
+		} else if err := h.dropOutside(name, st, root, out); err != nil {
 			return nil, fmt.Errorf("rag: index %s: %w", name, err)
 		}
 	} else {
@@ -119,7 +122,7 @@ func (h *Host) indexOne(project, index, root, main string, files []string) (*pro
 		}
 		name = branchName(project, index, root)
 	}
-	n, err := h.walk(st, parent, root, main, files, out)
+	n, err := h.walk(st, parent, root, main, files, out, partial)
 	if err != nil {
 		if errors.Is(err, raglit.ErrParentOnly) {
 			// A branch write raglit refused: dund wrote to a document only the
@@ -178,7 +181,7 @@ func (h *Host) dropOutside(name string, st *raglit.Store, root string, out *prot
 
 // walk is indexOne on st, the index or (parent != nil) the worktree's
 // branch over parent.
-func (h *Host) walk(st, parent *raglit.Store, root, main string, files []string, out *proto.RagIndexCounts) (*proto.RagIndexCounts, error) {
+func (h *Host) walk(st, parent *raglit.Store, root, main string, files []string, out *proto.RagIndexCounts, partial bool) (*proto.RagIndexCounts, error) {
 	docs, err := documents(st) // a branch: its own, then the parent's at worktree paths
 	if err != nil {
 		return nil, err
@@ -238,7 +241,7 @@ func (h *Host) walk(st, parent *raglit.Store, root, main string, files []string,
 	// walk's jobs meanwhile.
 	under := "file://" + root + "/"
 	for src := range docs {
-		if !strings.HasPrefix(src, under) || want[src] {
+		if partial || !strings.HasPrefix(src, under) || want[src] {
 			continue
 		}
 		// A branch: removing a document only the parent holds tombstones it

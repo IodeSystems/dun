@@ -39,11 +39,13 @@ import (
 // harness; a child uses its parent's.
 type codeLink struct {
 	link   RagLink
-	notice func(string) // says, once per outage, that search is degraded
+	notice func(string)           // says, once per outage, that search is degraded
+	settle func(map[string]int64) // dund holds these files' bytes (mtime ns by path)
 
 	mu      sync.Mutex
 	running bool // an index call is in flight
 	again   string
+	againP  []string // the touched files of the folded run
 	said    bool
 	meta    map[string]codeHitMeta // per DocID, from the latest proactive searches
 }
@@ -70,13 +72,17 @@ const codeIndexTimeout = 2 * time.Minute
 // The seam for raglit's tree watcher: when raglit watches a root, the
 // session start sends one rag_index (or a watch request) and the turn-end
 // call goes.
-func (l *codeLink) reindex(root string) {
+//
+// first are the session's touched files, written first (touchedFirst): they
+// go to dund as their own small rag_index (Paths) before the walk, so their
+// jobs are queued ahead of the walk's.
+func (l *codeLink) reindex(root string, first []string) {
 	if l == nil || root == "" {
 		return
 	}
 	l.mu.Lock()
 	if l.running {
-		l.again = root
+		l.again, l.againP = root, first
 		l.mu.Unlock()
 		return
 	}
@@ -84,22 +90,62 @@ func (l *codeLink) reindex(root string) {
 	l.mu.Unlock()
 	go func() {
 		for {
-			l.indexOnce(root)
+			l.indexFirst(root, first)
+			l.indexOnce(root, first)
 			l.mu.Lock()
-			next := l.again
-			l.again = ""
+			next, nextP := l.again, l.againP
+			l.again, l.againP = "", nil
 			if next == "" {
 				l.running = false
 				l.mu.Unlock()
 				return
 			}
 			l.mu.Unlock()
-			root = next
+			root, first = next, nextP
 		}
 	}()
 }
 
-func (l *codeLink) indexOnce(root string) {
+// indexFirst queues the touched files alone, a small job ahead of the bulk
+// walk. A failure is the walk's to report: it follows at once.
+func (l *codeLink) indexFirst(root string, first []string) {
+	if len(first) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), codeIndexTimeout)
+	defer cancel()
+	mt := mtimes(first)
+	r, err := l.link.Index(ctx, proto.RagIndex{Project: mcpserver.RaglitProject(root), Root: root, Paths: first})
+	switch {
+	case err != nil && !errors.Is(err, ErrRagDown):
+		log.Printf("dun: code search: index touched files of %s: %v", root, err)
+	case err == nil:
+		l.settleIf(r, mt)
+	}
+}
+
+// mtimes is the modified time, in ns, of each file that can be read.
+func mtimes(files []string) map[string]int64 {
+	out := make(map[string]int64, len(files))
+	for _, f := range files {
+		if fi, err := os.Stat(f); err == nil {
+			out[f] = fi.ModTime().UnixNano()
+		}
+	}
+	return out
+}
+
+// settleIf records mt as in the index when r queued, failed and deferred
+// nothing: every file the call looked at was current. (Files a call queued
+// stay unsettled until a later call finds them current.)
+func (l *codeLink) settleIf(r *proto.RagIndexed, mt map[string]int64) {
+	if l.settle != nil && r != nil && r.Queued == 0 && r.Failed == 0 && r.Deferred == 0 {
+		l.settle(mt)
+	}
+}
+
+func (l *codeLink) indexOnce(root string, first []string) {
+	mt := mtimes(first)
 	ctx, cancel := context.WithTimeout(context.Background(), codeIndexTimeout)
 	defer cancel()
 	r, err := l.link.Index(ctx, proto.RagIndex{Project: mcpserver.RaglitProject(root), Root: root})
@@ -110,6 +156,7 @@ func (l *codeLink) indexOnce(root string) {
 		log.Printf("dun: code search: index %s: %v", root, err)
 	default:
 		l.up()
+		l.settleIf(r, mt)
 		if r.Queued > 0 || r.Removed > 0 {
 			log.Printf("dun: code search: %s: %d files queued, %d removed, %d current", root, r.Queued, r.Removed, r.Current)
 		}
@@ -168,6 +215,7 @@ func (h *Harness) codeLink() *codeLink {
 			return
 		}
 		h.codeLinkV = newCodeLink(h.cfg.Rag, h.cfg.OnNotify)
+		h.codeLinkV.settle = h.ragRoot().touched.settle
 	})
 	return h.codeLinkV
 }
@@ -198,7 +246,7 @@ func (h *Harness) codeReindex() {
 	if l := h.codeLink(); l != nil {
 		go func() {
 			if root := h.codeIndexRoot(); root != "" {
-				l.reindex(root)
+				l.reindex(root, h.touchedFirst(root))
 			}
 		}()
 	}

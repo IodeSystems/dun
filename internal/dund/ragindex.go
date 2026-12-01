@@ -35,10 +35,43 @@ func ragIndex(h *ragd.Host, q proto.RagIndex) (*proto.RagIndexed, error) {
 		}
 	}
 	files, summary := harness.IndexFiles(q.Root)
+	if len(q.Paths) > 0 {
+		files = intersectPaths(files, q.Paths)
+		if len(files) == 0 {
+			return &proto.RagIndexed{Project: q.Project, Summary: summary}, nil
+		}
+		q.Paths = files
+	}
 	out, err := h.Index(q, files)
 	if err != nil {
 		return nil, err
 	}
 	out.Summary = summary
 	return out, nil
+}
+
+// intersectPaths is the files of the walk that paths name, in paths' order
+// (the caller's priority). paths are spelled as given or as fsutil.Canon.
+func intersectPaths(files, paths []string) []string {
+	have := make(map[string]bool, len(files))
+	for _, f := range files {
+		have[f] = true
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, p := range paths {
+		if !filepath.IsAbs(p) {
+			continue
+		}
+		p = filepath.Clean(p)
+		c := fsutil.Canon(p)
+		for _, x := range []string{p, c} {
+			if have[x] && !seen[x] {
+				seen[x] = true
+				out = append(out, x)
+				break
+			}
+		}
+	}
+	return out
 }
