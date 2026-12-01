@@ -99,7 +99,7 @@ func (h *Harness) restartExited(ctx context.Context, id string, callErr error) s
 	s, known := o.spec(id)
 	_, shared := o.shared[id]
 	o.srvMu.Unlock()
-	if !known || shared || s.URL != "" || s.Via == mcpserver.ViaShell || s.Command == "" {
+	if !known || shared || s.URL != "" || s.Command == "" {
 		return ""
 	}
 	r := &o.restarts

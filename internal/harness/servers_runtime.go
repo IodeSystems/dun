@@ -198,7 +198,6 @@ func (h *Harness) serversLocked() ([]ServerState, []mcpserver.Server) {
 		counts[t.ServerID]++
 		cost[t.ServerID] += h.toolTokens(t)
 	}
-	shellUp := h.mgr.ServerStarted(mcpserver.ServerShell)
 	out := make([]ServerState, 0, len(h.specs))
 	for _, s := range h.specs {
 		st := ServerState{
@@ -248,14 +247,7 @@ func (h *Harness) serversLocked() ([]ServerState, []mcpserver.Server) {
 			st.Setup = h.setup[s.ID]
 		}
 		st.Exclude, st.IndexBudget, st.IndexAnyway = s.Exclude, s.IndexBudget, s.IndexAnyway
-		switch {
-		case s.Via == mcpserver.ViaShell:
-			st.Via, st.Namespace, st.Err, st.Tools = mcpserver.ViaShell, ShellNamespace(s.ID), "", 0
-			if hs, ok := h.hosted[s.ID]; ok && shellUp {
-				st.Hosted, st.Tools, st.Err = hs.Connected, hs.Tools, hs.Err
-				st.Standalone, st.Help = h.bytesToTokens(hs.SchemaBytes), h.bytesToTokens(hs.HelpBytes)
-			}
-		case !mcpserver.IsBuiltin(s.ID):
+		if !mcpserver.IsBuiltin(s.ID) {
 			st.Via = mcpserver.ViaDirect
 		}
 		out = append(out, st)
@@ -456,10 +448,6 @@ func (h *Harness) spec(id string) (mcpserver.Server, bool) {
 // set. The error it returns is also recorded, so a UI can show why a family is
 // missing long after the attempt.
 func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
-	if s.Via == mcpserver.ViaShell {
-		return fmt.Errorf("%s is scripted — the model calls it through eval as %s; /mcp mode %s standalone to run it on its own",
-			s.ID, ShellNamespace(s.ID), s.ID)
-	}
 	t0 := time.Now()
 	h.churn.starts.Add(1)
 	mgr := h.mgrFor(s.ID) // a child's own instance is in its own manager
@@ -946,12 +934,8 @@ func PrepareAddSpec(ctx context.Context, spec mcpserver.Spec) (mcpserver.Spec, e
 	}
 	// Validate what will be stored: the spec with the old entry's switches
 	// filled in.
-	merged, err := mcpserver.KeepSwitches(spec)
-	if err != nil {
+	if _, err := mcpserver.KeepSwitches(spec); err != nil {
 		return spec, err
-	}
-	if mv, _ := mcpserver.NormalizeVia(merged.Via); merged.Instance == mcpserver.InstanceAgent && mv == mcpserver.ViaShell {
-		return spec, fmt.Errorf("instance agent is for a standalone server: a scripted one runs in the session's shell, which a sub-agent shares")
 	}
 	// A remote server with no credentials that answers with an OAuth
 	// challenge logs in with OAuth; dun picks the client (internal/oauth/oauthauto.go).
@@ -990,19 +974,13 @@ func (h *Harness) AddServerAt(ctx context.Context, spec mcpserver.Spec, scope st
 	if err != nil {
 		return "", err
 	}
-	// Same id replaces: bounce it (or the shell hosting it) for the new
-	// definition. The other scopes' switches for it still apply.
-	h.srvMu.Lock()
-	old, had := h.spec(spec.ID)
-	h.srvMu.Unlock()
+	// Same id replaces: bounce it for the new definition. The other
+	// scopes' switches for it still apply.
 	restart := map[string]bool{spec.ID: true}
-	if had && old.Via == mcpserver.ViaShell {
-		restart[mcpserver.ServerShell] = true
-	}
 	if err := h.reloadServers(ctx, true, restart); err != nil {
 		return path, err
 	}
-	if s, err := h.knownServer(spec.ID); err == nil && s.Autostart && s.Via != mcpserver.ViaShell && !h.mgr.ServerStarted(s.ID) && !h.isStarting(s.ID) {
+	if s, err := h.knownServer(spec.ID); err == nil && s.Autostart && !h.mgr.ServerStarted(s.ID) && !h.isStarting(s.ID) {
 		return path, h.startServer(ctx, s)
 	}
 	return path, nil

@@ -425,11 +425,7 @@ type Harness struct {
 	// procs samples background jobs' process groups (bgjob.go usage). A
 	// zero value is unusable, so Start sets &procstat.Sampler{} (see
 	// Start); a test may stand in a deterministic reading.
-	procs procSampler
-	// The last plain jobs read and its answer (jobs.go): a repeat that
-	// answered the same is turned into a wait.
-	jobsPollMu  sync.Mutex
-	jobsPollSig string
+	procs       procSampler
 	jobsPollOut string
 	// The turn in flight's cancel and what its round has streamed (interrupt.go).
 	interruptState
@@ -1010,7 +1006,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// Servers() says it is starting until then.
 	var starting sync.WaitGroup
 	for _, s := range servers {
-		if !s.Autostart || (!ownsMgr && !own[s.ID]) || s.Via == mcpserver.ViaShell { // the shell starts it
+		if !s.Autostart || (!ownsMgr && !own[s.ID]) {
 			continue
 		}
 		h.markStarting(s.ID)
@@ -1283,8 +1279,6 @@ func (h *Harness) turnThenTriggers(ctx context.Context) (agent.TurnResult, error
 	err = h.describeTurnError(err) // an empty reply or a stall, said plainly (turnerrors.go)
 	h.noteEmptyReply(err)
 	h.noteTurnError(ctx, err) // <session>.errors.jsonl, for dun errors (turnerrors.go)
-	// Held churn episodes become candidate lessons once the task verifies
-	// (learn.go): after the turn, so no request of the turn waits on it.
 	// The turn's edits into the code and docs indexes (codesearch.go), with
 	// or without an error: a failed turn can have written files too.
 	h.codeReindex()

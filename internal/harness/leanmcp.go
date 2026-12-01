@@ -175,7 +175,7 @@ func (h *Harness) mcpxSpecs() []mcpserver.Server {
 	specs := slices.Clone(h.specs)
 	h.srvMu.Unlock()
 	specs = slices.DeleteFunc(specs, func(s mcpserver.Server) bool {
-		return s.ID == mcpserver.ServerShell || s.Via == mcpserver.ViaShell
+		return s.ID == mcpserver.ServerShell
 	})
 	sort.Slice(specs, func(i, j int) bool { return specs[i].ID < specs[j].ID })
 	return specs

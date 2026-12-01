@@ -58,11 +58,12 @@ func TestAddServer_ExplicitStandaloneOverScripted(t *testing.T) {
 	if _, err := h.AddServer(ctx, spec); err != nil || via() != mcpserver.ViaShell {
 		t.Fatalf("unspecified keeps scripted: %q %v", via(), err)
 	}
-	// The conflict is checked on what will be stored.
+	// Scripted with instance agent is a lean server like any (mcpx reaches
+	// a child's own connection).
 	agent := spec
 	agent.Instance = mcpserver.InstanceAgent
-	if _, err := h.AddServer(ctx, agent); err == nil || !strings.Contains(err.Error(), "instance agent") {
-		t.Errorf("merged shell+agent must be refused: %v", err)
+	if _, err := h.AddServer(ctx, agent); err != nil {
+		t.Errorf("scripted with agent: %v", err)
 	}
 	standalone := spec
 	standalone.Via = "standalone"

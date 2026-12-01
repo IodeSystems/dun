@@ -2,7 +2,6 @@ package harness
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 	"reflect"
@@ -118,21 +117,10 @@ func (h *Harness) reconcileServers(ctx context.Context, restart map[string]bool)
 	for _, s := range next {
 		now[s.ID] = s
 	}
-	direct := func(s mcpserver.Server, ok bool) bool { return ok && s.Autostart && s.Via != mcpserver.ViaShell }
-	hostedKey := func(list []mcpserver.Server) string {
-		var b strings.Builder
-		for _, s := range list {
-			if s.Via == mcpserver.ViaShell && s.Autostart {
-				j, _ := json.Marshal(s)
-				b.Write(j)
-				if restart[s.ID] {
-					b.WriteString("!")
-				}
-			}
-		}
-		return b.String()
-	}
-	// Stops first, so the shell restart and the starts see the new set.
+	// dun connects every server that is on, whatever its lean mode: the
+	// mode changes only what the model is offered (leanmcp.go).
+	direct := func(s mcpserver.Server, ok bool) bool { return ok && s.Autostart }
+	// Stops first, so the starts see the new set.
 	freshRestart := map[string]bool{}
 	for id, o := range old {
 		n, ok := now[id]
@@ -162,11 +150,6 @@ func (h *Harness) reconcileServers(ctx context.Context, restart map[string]bool)
 		}
 	}
 	var firstErr error
-	if hostedKey(prev) != hostedKey(next) || restart[mcpserver.ServerShell] {
-		if _, err := h.restartShell(ctx); err != nil {
-			firstErr = fmt.Errorf("the shell did not come back: %w", err)
-		}
-	}
 	for _, n := range next {
 		o, had := old[n.ID]
 		// A restart of an in-flight start: it is marked (fresh token)
@@ -259,7 +242,7 @@ func (h *Harness) SetServerOn(ctx context.Context, id, scope string, on *bool) (
 	}
 	// Asked for by name: a server that is on but not up (it failed before)
 	// is tried again.
-	if s, err := h.knownServer(id); err == nil && s.Autostart && s.Via != mcpserver.ViaShell && !h.mgr.ServerStarted(id) && !h.isStarting(id) {
+	if s, err := h.knownServer(id); err == nil && s.Autostart && !h.mgr.ServerStarted(id) && !h.isStarting(id) {
 		return path, h.startServer(ctx, s)
 	}
 	return path, nil

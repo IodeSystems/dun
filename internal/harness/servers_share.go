@@ -22,7 +22,7 @@ import (
 // shareable reports whether a standalone server s is reached through dund's
 // gateway (sharedInstance).
 func (h *Harness) shareable(s mcpserver.Server) bool {
-	return s.Via != mcpserver.ViaShell && h.sharedInstance(s)
+	return h.sharedInstance(s)
 }
 
 // sharedInstance reports whether s is one connection in dund: under dund,
@@ -248,7 +248,7 @@ func childOwn(parent *Harness, cfg Config, specs []mcpserver.Server) ([]mcpserve
 	out := slices.Clone(specs)
 	own := map[string]bool{}
 	for i, s := range out {
-		if !s.Autostart || s.Via == mcpserver.ViaShell {
+		if !s.Autostart {
 			continue
 		}
 		if r, ok := mine[s.ID]; ok && s.PerWorkspace {
