@@ -233,12 +233,13 @@ func (h *Harness) leanSearchIndex(ctx context.Context, index, q string, limit in
 	if pm != nil {
 		ask = min(limit*leanSearchFetch, leanSearchPathCap)
 	}
+	ask = max(ask, limit*ragBoostPool)
 	prefix := ws
 	if pm != nil && pm.prefix != "" {
 		prefix = pm.prefix
 	}
-	r, err := l.link.Search(ctx, proto.RagSearch{Project: mcpserver.RaglitProject(ws), Index: index, Query: q, Limit: ask,
-		Root: ws, Filter: proto.RagFilter{PathPrefix: "file://" + prefix}})
+	hits, err := h.boostSearch(ctx, l, proto.RagSearch{Project: mcpserver.RaglitProject(ws), Index: index, Query: q, Limit: ask,
+		Root: ws, Filter: proto.RagFilter{PathPrefix: "file://" + prefix}}, limit)
 	if errors.Is(err, ErrRagDown) {
 		l.down()
 		return nil, errors.New("dund is not reachable; use grep through bash")
@@ -247,7 +248,7 @@ func (h *Harness) leanSearchIndex(ctx context.Context, index, q string, limit in
 		return nil, err
 	}
 	var out []string
-	for _, hit := range r.Hits {
+	for _, hit := range hits {
 		path := strings.TrimPrefix(hit.Path, "file://")
 		if !pm.ok(path) {
 			continue

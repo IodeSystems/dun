@@ -444,12 +444,13 @@ func (h *Harness) leanMarkClosed(id string) {
 	h.lean.closeMark, h.lean.closeRounds = now, h.lean.rootRounds
 }
 
-// withLeanTrack counts a child's reads and writes (leanTrack).
+// withLeanTrack counts a child's reads and writes (leanTrack), and notes
+// every session's in the root's touched set (ragboost.go).
 func withLeanTrack(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
 		out, err := inner(ctx, tc)
 		sa := h.self
-		if sa == nil || err != nil || strings.HasPrefix(out.Text, "ERROR") {
+		if err != nil || strings.HasPrefix(out.Text, "ERROR") {
 			return out, err
 		}
 		name := tc.Function.Name
@@ -467,6 +468,10 @@ func withLeanTrack(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher 
 			abs = filepath.Join(h.Workspace(), abs)
 		}
 		abs = filepath.Clean(abs)
+		h.noteTouch(abs, name == leanWrite) // the session set, for search (ragboost.go)
+		if sa == nil {
+			return out, err
+		}
 		if name == leanWrite {
 			sa.track.noteWrite(abs)
 		} else {

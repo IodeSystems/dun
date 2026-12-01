@@ -1,6 +1,8 @@
 package harness
 
 import (
+	"context"
+	"github.com/iodesystems/agentkit/llm"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -41,7 +43,7 @@ func TestLeanSearch_Compact(t *testing.T) {
 	}
 	rag.mu.Lock()
 	defer rag.mu.Unlock()
-	if len(rag.searches) != 3 || rag.searches[0].Limit != leanSearchDefault || rag.searches[0].Root == "" {
+	if len(rag.searches) != 3 || rag.searches[0].Limit != leanSearchDefault*ragBoostPool || rag.searches[0].Root == "" {
 		t.Errorf("searches: %+v", rag.searches)
 	}
 }
@@ -119,5 +121,71 @@ func TestLeanSearch_NotesAndBound(t *testing.T) {
 	out, _ = ctlCall(t, h, h.lean.token, "search", map[string]any{"query": "word", "in": "code", "limit": 20})
 	if len(out) > leanSearchBytes+100 || !strings.Contains(out, "clipped") {
 		t.Errorf("unbounded: %d bytes", len(out))
+	}
+}
+
+func TestLeanSearch_TouchedOutranksEqual(t *testing.T) {
+	h, rag, ws := leanSearchHarness(t)
+	rag.code["code"] = []proto.RagHit{
+		{Path: "file://" + ws + "/a.go", StartLine: 1, EndLine: 3, Score: 0.50, Text: "alpha"},
+		{Path: "file://" + ws + "/b.go", StartLine: 1, EndLine: 3, Score: 0.50, Text: "beta"},
+	}
+	pos := func() (int, int) {
+		out, _ := ctlCall(t, h, h.lean.token, "search", map[string]any{"query": "x", "in": "code"})
+		return strings.Index(out, "a.go"), strings.Index(out, "b.go")
+	}
+	if a, b := pos(); a > b {
+		t.Fatalf("untouched: ties keep raglit order, a=%d b=%d", a, b)
+	}
+	h.noteTouch(ws+"/b.go", false)
+	if a, b := pos(); b > a {
+		t.Fatalf("read b.go should outrank equal a.go: a=%d b=%d", a, b)
+	}
+	if st := h.BoostStats(); st.Touched < 1 || st.Rescued != 0 {
+		t.Errorf("stats %+v", st)
+	}
+}
+
+func TestRagBoost_DecayAndPool(t *testing.T) {
+	var ts touchSet
+	ts.files = map[string]touch{"/w/a": {read: 1}, "/w/w": {written: 1}}
+	if g := ts.boost("/w/a", 1); g < 1.299 || g > 1.301 {
+		t.Errorf("read boost %v", g)
+	}
+	if g := ts.boost("/w/w", 1); g < 1.499 || g > 1.501 {
+		t.Errorf("written boost %v", g)
+	}
+	if g := ts.boost("/w/w", 11); g < 1.249 || g > 1.251 { // 10 turns: the excess halves
+		t.Errorf("decayed %v", g)
+	}
+	if g := ts.boost("/w/none", 1); g != 1 {
+		t.Errorf("untouched %v", g)
+	}
+	// A touched hit beyond the limit moves into it: rescued.
+	hits := []proto.RagHit{
+		{Path: "file:///w/x", Score: 0.60}, {Path: "file:///w/y", Score: 0.55},
+		{Path: "file:///w/w", Score: 0.50},
+	}
+	out, rescued := ts.rerank(hits, 2, 1)
+	if !rescued || out[0].Path != "file:///w/w" {
+		t.Errorf("%v %+v", rescued, out)
+	}
+}
+
+func TestRagBoost_RootAndChildReadsJoinTheSet(t *testing.T) {
+	h, _, ws := leanSearchHarness(t)
+	ok := func(context.Context, llm.ToolCall) (llm.ToolResult, error) { return llm.ToolResult{Text: "fine"}, nil }
+	call := func(name, path string) llm.ToolCall {
+		tc := llm.ToolCall{}
+		tc.Function.Name, tc.Function.Arguments = name, `{"path":"`+path+`"}`
+		return tc
+	}
+	d := withLeanTrack(ok, h)
+	_, _ = d(context.Background(), call("read", "r.go"))
+	_, _ = d(context.Background(), call("write", ws+"/w.go"))
+	h.touched.mu.Lock()
+	defer h.touched.mu.Unlock()
+	if h.touched.files[ws+"/r.go"].read == 0 || h.touched.files[ws+"/w.go"].written == 0 {
+		t.Errorf("%+v", h.touched.files)
 	}
 }

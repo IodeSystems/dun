@@ -65,6 +65,9 @@ func (f *fakeRag) Search(_ context.Context, q proto.RagSearch) (*proto.RagHits, 
 				out = append(out, h)
 			}
 		}
+		if q.Limit > 0 && len(out) > q.Limit {
+			out = out[:q.Limit]
+		}
 		return &proto.RagHits{Mode: mode, Hits: out}, nil
 	}
 	return &proto.RagHits{Mode: mode, Hits: f.hits[q.Project]}, nil

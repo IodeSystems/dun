@@ -167,6 +167,9 @@ func (h *Harness) leanClose() {
 	}
 	root.lean.srv.Revoke(h.lean.token)
 	if h.parent == nil {
+		if st := h.BoostStats(); st.Searches > 0 {
+			log.Printf("dun: search boost: %+v", st)
+		}
 		if h.lean.person != "" {
 			root.lean.srv.Revoke(h.lean.person)
 			_ = os.Remove(h.lean.personFile)
