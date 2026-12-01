@@ -3,9 +3,6 @@ package harness
 import (
 	"fmt"
 	"strings"
-
-	"github.com/iodesystems/agentkit/mcpmgr"
-	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
 // SessionStats returns the session-level counters for /context display.
@@ -137,18 +134,6 @@ var systemExecCap = "\n\nA tool result over " + fmt.Sprintf("%d", execInlineMax)
 	"to its start and end; the gap names the file it was saved to, and file_read reads the rest. That is not a failure, and re-running " +
 	"only clips it again. Do not claim to have seen the clipped part."
 
-// systemExecDir is the rule against a leading `cd <start dir>` (execcd.go).
-// The exec description names the dir; the rule is said here only.
-func systemExecDir(exec ExecBackend) string {
-	return execDirRule("exec", exec)
-}
-
-// systemHostExecDir is systemExecDir when exec is Host.exec in eval
-// (hostfuncs.go).
-func systemHostExecDir(exec ExecBackend) string {
-	return execDirRule("Host.exec", exec)
-}
-
 func execDirRule(name string, exec ExecBackend) string {
 	dir := execStartDir(exec)
 	if dir == "" {
@@ -167,83 +152,4 @@ func HostedLine(hosted []string) string {
 	}
 	return fmt.Sprintf(" MCP servers hosted in the shell, called inside eval as <ns>.<tool>({…}): %s — help(%q) lists one's commands.",
 		strings.Join(hosted, ", "), hosted[0])
-}
-
-// systemFor describes only the tool families actually present. files is the
-// file tools' line (systemFiles), "" when they are off. dun's own tools
-// (exec, ask_user, recap, agent, jobs, session) are described by their
-// definitions alone.
-//
-// hosted are the MCP servers the shell carries as eval namespaces. mcpshell's
-// eval description is fixed text that names none of them, so without this
-// line the model has no way to know they exist.
-//
-// alone (--non-interactive): no one answers or reads along, which systemAlone
-// says, and no client shows the thinking, so the heading convention for the
-// TUI's thought line is left out.
-func systemFor(tools []mcpmgr.MCPTool, exec ExecBackend, wt *Worktree, files string, alone bool, hosted ...string) string {
-	return systemBuild(tools, exec, wt, files, alone, !alone, hosted...)
-}
-
-// systemBuild is systemFor with the thinking titles chosen apart from
-// alone: a sub-agent and an MCP worker are read by a model, so they have
-// neither (their reasoning reaches no TUI).
-func systemBuild(tools []mcpmgr.MCPTool, exec ExecBackend, wt *Worktree, files string, alone, thinking bool, hosted ...string) string {
-	have := map[string]bool{}
-	for _, t := range tools {
-		have[t.ServerID] = true
-	}
-	var b strings.Builder
-	b.WriteString(systemPreamble)
-	// Tell the agent about its containment so it knows what it's working with.
-	// Only a real worktree (one with a branch of its own) isolates anything:
-	// the pass-through one dun makes without --worktree is the directory
-	// itself, and calling it a worktree told the model it was isolated when
-	// it worked in place.
-	var containment []string
-	if wt != nil && wt.Path != "" && wt.Branch != "" {
-		containment = append(containment, "git worktree at "+wt.Path)
-	}
-	if _, ok := exec.(DockerExec); ok {
-		containment = append(containment, "Docker container")
-	}
-	if len(containment) > 0 {
-		b.WriteString(", working inside an isolated workspace. Containment: " + strings.Join(containment, " + ") + ".")
-	} else {
-		b.WriteString(".")
-	}
-	if thinking {
-		b.WriteString(systemThinking)
-	}
-	var fam strings.Builder
-	if have[mcpserver.ServerCode] {
-		fam.WriteString(systemCode)
-	}
-	if have[mcpserver.ServerShell] {
-		fam.WriteString(systemShell)
-		fam.WriteString(HostedLine(hosted))
-	}
-	if have[mcpserver.ServerDocs] {
-		fam.WriteString(systemDocs)
-	}
-	if fam.Len() > 0 {
-		b.WriteString("\n\nTool servers:" + fam.String())
-	}
-	b.WriteString(files)
-	if exec != nil {
-		b.WriteString(systemExecDir(exec))
-		b.WriteString(systemExecCap)
-	}
-	if have[mcpserver.ServerDocs] {
-		b.WriteString(systemDocsNote)
-	}
-	if have[mcpserver.ServerCode] {
-		b.WriteString(systemWorkCode)
-	} else {
-		b.WriteString(systemWork)
-	}
-	if alone {
-		b.WriteString(systemAlone)
-	}
-	return b.String()
 }

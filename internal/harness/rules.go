@@ -9,12 +9,10 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
-	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -643,48 +641,6 @@ func outside(rel string) bool {
 	return rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// files is each context file's share of the block in mode, estimated: the
-// root files and, in full mode, each import; in summary or index mode the
-// imports are one row (the list, with the condensed text or the pointer to
-// the index). Nil when there is no root file.
-func (s rulesSet) files(mode string) []ContextPart {
-	if len(s.Roots) == 0 {
-		return nil
-	}
-	var out []ContextPart
-	for _, d := range s.Roots {
-		text := d.heading() + "\n\n" + d.Text
-		if d.missing() {
-			text = d.noteLine()
-		}
-		out = append(out, ContextPart{Name: d.Name, Tokens: estimateTokens(text)})
-	}
-	if len(s.Imports) == 0 {
-		return out
-	}
-	switch mode {
-	case RulesSummary, RulesIndex:
-		what := "imports, condensed"
-		if mode == RulesIndex {
-			what = "imports, in the index"
-		}
-		n := 0
-		for _, d := range s.Imports {
-			n += estimateTokens("\n- " + d.Name)
-		}
-		out = append(out, ContextPart{Name: fmt.Sprintf("%d %s", len(s.Imports), what), Tokens: n})
-	default:
-		for _, d := range s.Imports {
-			text := d.noteLine()
-			if d.Text != "" {
-				text = d.heading() + "\n\n" + d.Text
-			}
-			out = append(out, ContextPart{Name: d.Name, Tokens: estimateTokens(text)})
-		}
-	}
-	return out
-}
-
 // render is the system-prompt block in mode: full, summary (with the cached
 // summary text) or index. The user's files are a section before the
 // project's, so the project's, read later, refine them. "" when there is no
@@ -916,86 +872,11 @@ func rulesIndexWant(set rulesSet, mode string) map[string]string {
 	return want
 }
 
-// syncRulesIndex brings the rules index in step with the mode: in index mode
-// the imports are ingested (again when changed), otherwise whatever an
-// earlier session put there is forgotten. What is indexed is saved, so a
-// later process can forget it.
-func (h *Harness) syncRulesIndex(sink *mcpDocsSink, set rulesSet, mode string) {
-	if sink == nil {
-		return
-	}
-	h.rulesIdxMu.Lock()
-	defer h.rulesIdxMu.Unlock()
-	h.rulesMu.Lock()
-	have := h.readRulesState().Indexed
-	h.rulesMu.Unlock()
-	want := rulesIndexWant(set, mode)
-	now, err := syncIndex(sink, rulesIndex, have, want)
-	if err != nil {
-		log.Printf("dun: rules index: %v", err)
-	}
-	if !maps.Equal(have, now) {
-		if len(now) == 0 {
-			now = nil
-		}
-		if err := h.updateRulesState(func(s *rulesState) { s.Indexed = now }); err != nil {
-			log.Printf("dun: rules index: %v", err)
-		}
-	}
-	h.rulesDocsMu.Lock()
-	h.rulesDocs = map[string]bool{}
-	for p := range now {
-		h.rulesDocs[p] = true
-	}
-	h.rulesDocsMu.Unlock()
-}
-
 // isRulesDoc says a surfaced document is an imported rules file.
 func (h *Harness) isRulesDoc(docID string) bool {
 	h.rulesDocsMu.Lock()
 	defer h.rulesDocsMu.Unlock()
 	return h.rulesDocs[docID]
-}
-
-// syncIndex makes index hold want (path → signature) given that it holds
-// have: what is gone is forgotten, what is new or changed is ingested. It
-// returns what the index holds afterwards, which on an error is have with the
-// steps that succeeded applied.
-func syncIndex(sink *mcpDocsSink, index string, have, want map[string]string) (map[string]string, error) {
-	now := map[string]string{}
-	for p, s := range have {
-		now[p] = s
-	}
-	var gone, changed []string
-	for p := range have {
-		if _, ok := want[p]; !ok {
-			gone = append(gone, p)
-		}
-	}
-	for p, s := range want {
-		if have[p] != s {
-			changed = append(changed, p)
-		}
-	}
-	sort.Strings(gone)
-	sort.Strings(changed)
-	if len(gone) > 0 {
-		if err := sink.forget(index, gone); err != nil {
-			return now, err
-		}
-		for _, p := range gone {
-			delete(now, p)
-		}
-	}
-	if len(changed) > 0 {
-		if err := sink.ingest(index, changed); err != nil {
-			return now, err
-		}
-		for _, p := range changed {
-			now[p] = want[p]
-		}
-	}
-	return now, nil
 }
 
 // RulesStatus is bare /rules: the files, their sizes and cost, and the mode.

@@ -146,12 +146,3 @@ func TestEmptyReply_NotForAReply(t *testing.T) {
 		t.Errorf("records %+v", recs)
 	}
 }
-
-func historyHas(items []HistoryItem, prefix string) bool {
-	for _, it := range items {
-		if it.Kind == "notification" && strings.HasPrefix(it.Content, prefix) {
-			return true
-		}
-	}
-	return false
-}

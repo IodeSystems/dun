@@ -124,54 +124,6 @@ func fakeIndexMCP(t *testing.T, calls *[]string, mu *sync.Mutex) *httptest.Serve
 	return ts
 }
 
-// fakeSearchMCP is a raglit-shaped server for the proactive search: search
-// answers hits, list_indexes the indexes and whether each has embeddings.
-// It counts the list calls.
-func fakeSearchMCP(t *testing.T, hits, indexes string, lists *int, mu *sync.Mutex) *httptest.Server {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var msg struct {
-			ID     json.RawMessage `json:"id"`
-			Method string          `json:"method"`
-			Params struct {
-				Name string `json:"name"`
-			} `json:"params"`
-		}
-		b, _ := io.ReadAll(r.Body)
-		_ = json.Unmarshal(b, &msg)
-		if len(msg.ID) == 0 {
-			w.WriteHeader(http.StatusAccepted)
-			return
-		}
-		obj := map[string]any{"type": "object", "properties": map[string]any{"query": map[string]any{"type": "string"}}}
-		var result any = map[string]any{}
-		switch msg.Method {
-		case "initialize":
-			result = map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{"tools": map[string]any{}}}
-		case "tools/list":
-			result = map[string]any{"tools": []map[string]any{
-				{"name": "search", "inputSchema": obj}, {"name": "get_document", "inputSchema": obj},
-				{"name": "list_indexes", "inputSchema": obj}}}
-		case "tools/call":
-			text := "{}"
-			switch msg.Params.Name {
-			case "search":
-				text = hits
-			case "list_indexes":
-				mu.Lock()
-				*lists++
-				mu.Unlock()
-				text = indexes
-			}
-			result = map[string]any{"content": []map[string]any{{"type": "text", "text": text}}}
-		}
-		w.Header().Set("Content-Type", "application/json")
-		out, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": result})
-		fmt.Fprint(w, string(out))
-	}))
-	t.Cleanup(ts.Close)
-	return ts
-}
-
 // When the index tool takes `paths` and a forget tool exists, documents go
 // through MCP; raglit's ingest does not (one url), so it uses the CLI.
 func TestIndexSink_MCPWhenTheToolTakesPathsElseTheCLI(t *testing.T) {

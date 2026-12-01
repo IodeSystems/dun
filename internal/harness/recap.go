@@ -1,7 +1,6 @@
 package harness
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -16,7 +15,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/iodesystems/agentkit/agent"
-	"github.com/iodesystems/agentkit/llm"
 
 	"github.com/iodesystems/dun/internal/numfmt"
 )
@@ -492,107 +490,10 @@ func writeSidecar(path string, entries []agent.Entry) error {
 // ({from} alone), and a model that did so three times gave up on recap
 // (USER 2026-10-27). Split, each states what it requires.
 
-// recapToolDef is the recap tool. hostExec: exec is Host.exec in eval (hostfuncs.go), so its runs are in
-// eval calls, and keep names those.
-func recapToolDef(hostExec bool) llm.ToolDef {
-	keepDesc := "results to keep verbatim, by tool name (\"exec\") or a phrase from the call (\"grep -c\"), not by id"
-	if hostExec {
-		keepDesc = "results to keep verbatim, by tool name (\"eval\") or a phrase from the call (\"Host.exec\", \"grep -c\"), not by id"
-	}
-	var td llm.ToolDef
-	td.Type = "function"
-	td.Function.Name = "recap"
-	// A recap at the end of a turn costs a request and pays back on every later
-	// one, so it is worth it only when the conversation goes on: in 2 of 8
-	// one-shot benchmark runs it cost 3-6 requests for nothing (USER 2026-10-27
-	// benchmark); in a long conversation it is the turn's last chance, since a
-	// span cannot reach back past a user message (USER 2026-10-28).
-	// When to recap is the system prompt's (systemRecap), said once.
-	td.Function.Description = "Replace a span of this conversation with a summary once it stops being worth its " +
-		"context. It covers this turn only, from the user's latest message; what the " +
-		"user typed in it is kept word for word. Each removed tool call stays as a one-line stub: the tool, its " +
-		"arguments, the outcome, and the path of a file with its result, to read with file_read. keep holds " +
-		"results in full; drop removes calls with no stub. All other text is replaced by your summary, so make " +
-		"it accurate: do not round numbers or guess at what you did not read."
-	td.Function.Parameters = map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"from": map[string]any{"type": "string", "description": "only to start later than the user's latest " +
-				"message: an exact phrase from the entry in this turn the span starts after"},
-			"summary": map[string]any{"type": "string", "description": "what happened and what is true now, standing on its own"},
-			"keep": map[string]any{
-				"type": "array", "items": map[string]any{"type": "string"},
-				"description": keepDesc,
-			},
-			"drop": map[string]any{
-				"type": "array", "items": map[string]any{"type": "string"},
-				"description": "calls to remove with no stub, named as for keep: noise such as repeated status " +
-					"checks, or a long failed output you are done with",
-			},
-		},
-		"required": []string{"summary"},
-	}
-	return td
-}
-
 // readSavedRetired answers a call to the retired read_saved (an old
 // transcript's habit, or recap given a ref): where saved output is now.
 const readSavedRetired = "ERROR: read_saved is retired: saved output is a file now, and the note where a " +
 	"result was clipped names its path. Read it with file_read (grep, a line range, or at for a byte page)."
-
-func withRecap(inner agent.ToolDispatcher, h *Harness, onCall func(string, map[string]any, string)) agent.ToolDispatcher {
-	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
-		if tc.Function.Name != "recap" && tc.Function.Name != "read_saved" {
-			return inner(ctx, tc)
-		}
-		var args struct {
-			Ref     string   `json:"ref"`
-			From    string   `json:"from"`
-			Summary string   `json:"summary"`
-			Keep    []string `json:"keep"`
-			Drop    []string `json:"drop"`
-		}
-		_ = json.Unmarshal([]byte(tc.Function.Arguments), &args)
-		// A ref, or read_saved at all, was a READ: answered with where saved
-		// output is now, not run as a recap.
-		var out string
-		switch {
-		case tc.Function.Name == "read_saved" || strings.TrimSpace(args.Ref) != "":
-			out = readSavedRetired
-		case strings.TrimSpace(args.Summary) == "":
-			// Say the shape and what was sent, not one missing word (USER
-			// 2026-10-27: three failed calls on "needs a summary", then the
-			// model gave up on recap).
-			var sent map[string]any
-			_ = json.Unmarshal([]byte(tc.Function.Arguments), &sent)
-			out = "ERROR: recap was called without summary.\n" +
-				"recap {summary: string, from?: string, keep?: string[], drop?: string[]} — summary is the " +
-				"account that replaces this turn's work since the user's latest message; from starts the span " +
-				"later, after an exact phrase from this turn; keep names tool results in the span to keep word " +
-				"for word; drop names calls to remove with no stub. " +
-				"To read a saved result, use file_read on the path its clip note names.\n" +
-				"You sent " + sentSig(sent) + "."
-		default:
-			out = h.runRecap(ctx, args.From, args.Summary, args.Keep, args.Drop)
-		}
-		if onCall != nil {
-			// Report what was actually ASKED. Read-mode calls used to display as
-			// from:"" summary:"" — an empty rewrite — because only the rewrite
-			// fields were passed on, so the UI showed a call nobody made.
-			a := map[string]any{}
-			if strings.TrimSpace(args.Ref) != "" {
-				a["ref"] = args.Ref
-			} else {
-				a["from"], a["summary"], a["keep"] = args.From, args.Summary, args.Keep
-				if len(args.Drop) > 0 {
-					a["drop"] = args.Drop
-				}
-			}
-			onCall(tc.Function.Name, a, out)
-		}
-		return llm.TextResult(out), nil
-	}
-}
 
 func (h *Harness) runRecap(ctx context.Context, from, summary string, keep, drop []string) string {
 	if strings.TrimSpace(summary) == "" {
@@ -729,102 +630,9 @@ type recapLimits struct {
 // defaultRecapLimits are the registry's defaults.
 var defaultRecapLimits = recapLimits{calls: repeatCalls, cost: repeatWorthRemoving, chars: largeResultChars}
 
-// recapLimitsOf is h's limits in force.
-func (h *Harness) recapLimitsOf() recapLimits {
-	var l recapLimits
-	if st := h.nudgeAt(nudgeRecapRepeat); st.On {
-		l.calls, l.cost = st.Knob("calls"), st.Knob("cost_chars")
-	}
-	if st := h.nudgeAt(nudgeRecapLarge); st.On {
-		l.chars = st.Knob("chars")
-	}
-	return l
-}
-
-// recapCueFor is recapCueWith at the defaults.
-func recapCueFor(entries []agent.Entry, tool string, size int) (recapCue, bool) {
-	return recapCueWith(entries, tool, size, defaultRecapLimits)
-}
-
-// recapCueWith decides whether what just happened is worth a suggestion. Pure,
-// so the decision is testable without a session: entries is the conversation up
-// to and including the call that just ran, and tool/size describe its result.
-func recapCueWith(entries []agent.Entry, tool string, size int, lim recapLimits) (recapCue, bool) {
-	// 1. Flailing: this call plus the trailing run of the same tool — but only
-	// when the run is actually COSTING something.
-	//
-	// Found by dogfooding this on a real task: three node_query calls in a row
-	// returned 44, 112 and 375 characters, the cue fired, and the model ignored
-	// it. It was right to. Recapping a few hundred characters saves nothing and
-	// costs a tool call, and a suggestion that is correct to ignore is training
-	// the model to ignore suggestions. Repetition is the SHAPE of churn; size is
-	// what makes it worth acting on.
-	run, cost := 1, size
-	for i := len(entries) - 1; lim.calls > 0 && i >= 0 && run < lim.calls+2; i-- {
-		e := entries[i]
-		if e.Kind == agent.KindToolResult {
-			cost += len(e.Content)
-			continue
-		}
-		if turnInput(e) {
-			break // recap cannot reach before it
-		}
-		if e.Kind != agent.KindToolCall {
-			continue
-		}
-		if e.ToolName != tool {
-			break
-		}
-		run++
-	}
-	if lim.calls > 0 && run >= lim.calls && cost >= lim.cost {
-		return recapCue{
-			nudge: nudgeRecapRepeat,
-			key:   fmt.Sprintf("repeat:%s:%d", tool, run),
-			detail: fmt.Sprintf("you have called %s %d times in a row. If the earlier attempts are "+
-				"superseded by what you know now, they are pure cost", tool, run),
-		}, true
-	}
-	// 2. Something large that the model has already moved past — moving past it
-	// is exactly what this call proves. In this turn: recap cannot reach before.
-	for i := len(entries) - 1; lim.chars > 0 && i > turnStart(entries); i-- {
-		e := entries[i]
-		if e.Kind != agent.KindToolResult || len(e.Content) < lim.chars {
-			continue
-		}
-		name := e.ToolName
-		if name == "" {
-			name = "a tool"
-		}
-		return recapCue{
-			nudge: nudgeRecapLarge,
-			key:   bigCueKey(cmp.Or(e.ToolCallID, e.ID)),
-			detail: fmt.Sprintf("the %d-character %s result earlier in this turn is still in your "+
-				"context, and you have moved on from it", len(e.Content), name),
-		}, true
-	}
-	_ = size
-	return recapCue{}, false
-}
-
 // bigCueKey is the large-result cue's key for the result of call id. A
 // whole read raises it when it lands (wholeread.go) and so claims it.
 func bigCueKey(id string) string { return "big:" + id }
-
-// watchRecap is called after every tool call: it raises at most one suggestion,
-// and never the same one twice.
-func (h *Harness) watchRecap(tool string, size int) {
-	entries, err := h.store.Context(context.Background(), "dun")
-	if err != nil {
-		return
-	}
-	cue, ok := recapCueWith(entries, tool, size, h.recapLimitsOf())
-	if !ok || !h.claimCue(cue.key) {
-		return
-	}
-	h.fired(cue.nudge)
-	h.AsideWith(h.recapAdviceFor(cue.detail), AsideOpts{Key: "recap"})
-}
 
 // maybeNudgeRecap is the window-size fallback, for churn with no shape.
 func (h *Harness) maybeNudgeRecap(active int) {
@@ -874,13 +682,6 @@ func leanRecapAdvice(detail string) string {
 		"to a file and leaves your context.", detail)
 }
 
-func recapAdvice(detail string) string {
-	return fmt.Sprintf("Context note — %s. If you no longer need it verbatim, remove it: "+
-		"recap({summary: \"…what happened and what is true now…\"}), keeping anything still "+
-		"needed with keep:[\"<tool name or a phrase from the call>\"]. Nothing is lost; it moves "+
-		"to a file and leaves your context.", detail)
-}
-
 // claimCue reports whether this suggestion has not been made before.
 func (h *Harness) claimCue(key string) bool {
 	h.recapMu.Lock()
@@ -893,28 +694,6 @@ func (h *Harness) claimCue(key string) bool {
 	}
 	h.recapSeen[key] = true
 	return true
-}
-
-// withRecapWatch runs after every tool call, so a suggestion lands at the moment
-// the churn is created rather than whenever the window happens to be measured.
-func withRecapWatch(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
-	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
-		out, err := inner(ctx, tc)
-		if err != nil || tc.Function.Name == "recap" {
-			// recap bounds its own reads; clipping them again would clip the
-			// thing the model just asked to see.
-			return out, err
-		}
-		// The cap is UNIVERSAL (USER). It began exec-only, but nothing about
-		// the harm is specific to exec: node_read on a large file, a search with
-		// many hits, an eval returning a big structure all cost the same window.
-		// Structured results are clipped too, and knowingly — a clipped JSON is
-		// still readable prose to a model, while an unbounded one only has to
-		// start with "{" to reopen the hole.
-		out.Text = h.capOnce(tc.Function.Name+" "+oneLine(tc.Function.Arguments, 120), out.Text)
-		h.watchRecap(tc.Function.Name, len(out.Text))
-		return out, err
-	}
 }
 
 // capOnce is the cap, memoized by content.

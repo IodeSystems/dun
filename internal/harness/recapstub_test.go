@@ -3,7 +3,6 @@ package harness
 import (
 	"context"
 	"fmt"
-	"io"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -172,35 +171,6 @@ func TestRecapStub_CollapsesPastTheLimit(t *testing.T) {
 }
 
 type codeBackend struct{ res ExecResult }
-
-func (b codeBackend) Run(context.Context, string, io.Writer) ExecResult { return b.res }
-
-// A failed exec's stub shows its exit code, from the recorded ExecResult.
-func TestRecapStub_FailedExecShowsItsExitCode(t *testing.T) {
-	h, st := stubHarness(t, nil)
-	d := withPlanNudge(withExec(nil, codeBackend{ExecResult{Output: "no rule", Code: 3}}, nil, nil, nil, nil, nil), h)
-	out, _ := d(context.Background(), *nudgeCall("c1", "exec", `{"command":"make all"}`))
-	if got := h.execVerdictOf("c1"); got != "exit 3" {
-		t.Fatalf("recorded verdict %q", got)
-	}
-	for _, e := range stubConvo([][3]string{{"exec", `{"command":"make all"}`, out.Text}})[1:] {
-		st.appendSilent(e)
-	}
-	// The recorded verdict wins over the text: here they agree, so make the
-	// text say otherwise.
-	h.noteExecVerdict("c1", "exit 4")
-	text := recapText(t, h, st, "make fails.", nil, nil)
-	if !strings.Contains(text, "- exec: make all → exit 4, ") {
-		t.Errorf("stub:\n%s", text)
-	}
-	// With no record (a resumed session), the exit line is read.
-	if got := h.callOutcome(removedCall{
-		Call:   agent.Entry{ToolName: "exec", ToolCallID: "gone"},
-		Result: agent.Entry{Content: out.Text + "\n\n" + queuedPolicies[queuedUser].prefix + "stop"},
-	}); got != "exit 3" {
-		t.Errorf("from the text: %q", got)
-	}
-}
 
 // The replacement is one assistant entry: every call left in context still has
 // its result, and every result its call.

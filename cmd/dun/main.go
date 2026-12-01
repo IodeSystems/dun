@@ -1172,21 +1172,7 @@ func main() {
 		if !cfg.NonInteractive {
 			cfg.Ask = ask
 		}
-		cfg.Mount = func(actx context.Context, source, name string) (bool, error) {
-			askMu.Lock()
-			defer askMu.Unlock()
-			return withoutClock(func() (bool, error) {
-				id := harness.NewMessageID()
-				em.emit(&proto.Mount{AskID: id, Source: source, Name: name})
-				a, err := awaitAnswer(actx, in.answers, id)
-				if err != nil {
-					return false, err
-				}
-				em.emit(&proto.Answered{Value: a.Value, AskID: id, By: a.By})
-				v := strings.TrimSpace(strings.ToLower(a.Value))
-				return v == "yes" || v == "y", nil
-			})
-		}
+
 	} else {
 		cfg.OnToken = func(s string) { fmt.Print(safeOut(s)) }
 		if answerMode {
@@ -1216,17 +1202,7 @@ func main() {
 		cfg.Ask = func(actx context.Context, q string, opts []string, multi bool, noCustom bool, rec []string) (string, error) {
 			return withoutClock(func() (string, error) { return humanAsk(actx, q, opts, multi, noCustom, rec) })
 		}
-		cfg.Mount = func(actx context.Context, source, name string) (bool, error) {
-			return withoutClock(func() (bool, error) {
-				ans, err := humanAsk(actx,
-					fmt.Sprintf("Mount %s as /%s inside the container?", source, name),
-					[]string{"yes", "no"}, false, false, nil)
-				if err != nil {
-					return false, err
-				}
-				return strings.TrimSpace(strings.ToLower(ans)) == "yes", nil
-			})
-		}
+
 		fmt.Fprintf(os.Stderr, "dun: spawning tool servers for %s …\n", absWS)
 	}
 

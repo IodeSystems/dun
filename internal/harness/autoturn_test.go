@@ -2,19 +2,8 @@ package harness
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 )
-
-// startAuto is an interactive root session that keeps asks, settle off.
-func startAuto(t *testing.T, r *nudgeRunner) *Harness {
-	t.Helper()
-	t.Setenv("DUN_HOME", t.TempDir())
-	dir := t.TempDir()
-	h := startLedger(t, r, dir, filepath.Join(dir, "s.jsonl"), func(c *Config) { c.SettleDelay = -1 })
-	t.Cleanup(h.Close)
-	return h
-}
 
 // wakeTurn is one automatic turn: a note and the Continue it wakes.
 func wakeTurn(h *Harness, text string) error {

@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -62,34 +61,12 @@ func newFakeProvider(t *testing.T) *fakeProvider {
 
 func (p *fakeProvider) url() string { return "http://" + p.addr }
 
-func (p *fakeProvider) up(t *testing.T) {
-	t.Helper()
-	ln, err := net.Listen("tcp", p.addr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p.srv = &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusUnauthorized)
-	})}
-	go p.srv.Serve(ln)
-}
-
 type netNotes struct {
 	mu sync.Mutex
 	ns []RetryNote
 }
 
 func (n *netNotes) add(r RetryNote) { n.mu.Lock(); n.ns = append(n.ns, r); n.mu.Unlock() }
-func (n *netNotes) has(s string) bool {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	for _, r := range n.ns {
-		if strings.Contains(r.Reason, s) {
-			return true
-		}
-	}
-	return false
-}
 
 // startNet is startAuto with a provider to probe, no turn-scope retry and
 // a fast probe schedule.
@@ -109,16 +86,6 @@ func startNet(t *testing.T, r *netRunner, p *fakeProvider, dir string, notes *ne
 	})
 	t.Cleanup(h.Close)
 	return h
-}
-
-func waitWake(t *testing.T, h *Harness, d time.Duration) bool {
-	t.Helper()
-	select {
-	case <-h.Wake():
-		return true
-	case <-time.After(d):
-		return false
-	}
 }
 
 // A provider that answered with an error, or a budget, is not the network:

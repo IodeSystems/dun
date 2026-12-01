@@ -7,7 +7,6 @@ import (
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
-	"github.com/iodesystems/dun/internal/memory"
 )
 
 // forkRunner answers a fork with a dunctl memory add and one other bash call.
@@ -90,11 +89,4 @@ func TestRaglitStoreFlags_KeepsTheStoreNotTheIndex(t *testing.T) {
 	if got != "--embedded --home=/h" {
 		t.Errorf("embedded config: got %q", got)
 	}
-}
-
-// testNotes is a notes store with no index, in a temp DUN_HOME.
-func testNotes(t *testing.T) *memory.Store {
-	t.Helper()
-	t.Setenv("DUN_HOME", t.TempDir())
-	return memory.NotesFor(nil, t.TempDir())
 }

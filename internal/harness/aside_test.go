@@ -11,8 +11,6 @@ import (
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
-	"github.com/iodesystems/agentkit/mcpmgr"
-	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
 // The load-bearing property: an aside must not make a driver run a turn.
@@ -106,27 +104,5 @@ func TestAside_DoesNotSwallowRealNews(t *testing.T) {
 	// The aside is still waiting for a free ride.
 	if got := h.liftQueued("tool output"); !strings.Contains(got, "[session]") {
 		t.Errorf("aside was lost by the flush: %q", got)
-	}
-}
-
-// The delta is what the tools block cannot say: names that appeared and names
-// that went away, grouped by the server the user turned on or off.
-func TestToolSetDelta(t *testing.T) {
-	code := []mcpmgr.MCPTool{{Name: "node_query", ServerID: mcpserver.ServerCode}}
-	docs := []mcpmgr.MCPTool{{Name: "search", ServerID: mcpserver.ServerDocs}, {Name: "ingest", ServerID: mcpserver.ServerDocs}}
-
-	if got := toolSetDelta(code, code, nil); got != "" {
-		t.Errorf("no change should say nothing, got %q", got)
-	}
-	added := toolSetDelta(code, append(append([]mcpmgr.MCPTool{}, code...), docs...), nil)
-	if !strings.Contains(added, "raglit is now available") || !strings.Contains(added, "search") {
-		t.Errorf("start not described: %q", added)
-	}
-	if strings.Contains(added, "node_query") {
-		t.Errorf("unchanged server should not be mentioned: %q", added)
-	}
-	removed := toolSetDelta(append(append([]mcpmgr.MCPTool{}, code...), docs...), code, nil)
-	if !strings.Contains(removed, "turned off") || !strings.Contains(removed, "search") {
-		t.Errorf("stop not described: %q", removed)
 	}
 }

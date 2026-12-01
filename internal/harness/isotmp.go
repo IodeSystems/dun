@@ -1,7 +1,6 @@
 package harness
 
 import (
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -76,41 +75,6 @@ func (h *Harness) saveBoth(name string, data []byte) string {
 // dualLog is a job log open in both places. Writes go to both; a copy that
 // fails is dropped rather than failing the job.
 type dualLog struct{ files []*os.File }
-
-func (d *dualLog) Write(p []byte) (int, error) {
-	for _, f := range d.files {
-		_, _ = f.Write(p)
-	}
-	return len(p), nil
-}
-
-func (d *dualLog) Close() error {
-	for _, f := range d.files {
-		_ = f.Close()
-	}
-	return nil
-}
-
-// createBoth opens name for writing in the bg dir and the isolation tmp. The
-// path returned is the one the model is given (as saveBoth).
-func (h *Harness) createBoth(name string) (io.WriteCloser, string) {
-	d := &dualLog{}
-	path := ""
-	if dir := h.bgLogDir(); dir != "" {
-		if f, err := os.Create(filepath.Join(dir, name)); err == nil {
-			d.files, path = append(d.files, f), f.Name()
-		}
-	}
-	if tmp := h.isoTmp(); tmp != "" && tmp != h.bgLogDir() {
-		if f, err := os.Create(filepath.Join(tmp, name)); err == nil {
-			d.files, path = append(d.files, f), f.Name()
-		}
-	}
-	if len(d.files) == 0 {
-		return nil, ""
-	}
-	return d, path
-}
 
 // restoreIsoTmp copies into the isolation tmp every saved file it lacks: after
 // a reboot wiped /tmp, or on a resume or rehoist. A file already there is

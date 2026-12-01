@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -28,99 +27,6 @@ func TestQualifyAttach(t *testing.T) {
 		if got, err := qualifyAttach("own", bad); err == nil {
 			t.Errorf("%q: accepted as %q", bad, got)
 		}
-	}
-}
-
-func TestUnionAttachAndSelector(t *testing.T) {
-	u := mcpserver.UnionAttach([]string{"a:x", "b:y"}, nil, []string{"b:y", "own:z", "c:w"})
-	if !slices.Equal(u, []string{"a:x", "b:y", "own:z", "c:w"}) {
-		t.Errorf("union: %v", u)
-	}
-	if s := attachSelector("own", u, nil, nil, nil, false); s != "own:*,a:x,b:y,c:w" {
-		t.Errorf("selector: %q", s)
-	}
-	// This project's own indexes are read by "<own>:*" already: no selector,
-	// so raglit's default (with the config's shared namespaces) stays.
-	if s := attachSelector("own", []string{"own:z"}, nil, nil, nil, false); s != "" {
-		t.Errorf("own only: %q", s)
-	}
-	if s := attachSelector("own", nil, nil, nil, nil, false); s != "" {
-		t.Errorf("none: %q", s)
-	}
-	// The shared namespaces are never the reason a selector is emitted: with
-	// only its own attached, raglit's default already reads own plus shared.
-	if s := attachSelector("own", []string{"own:z"}, nil, nil, []string{"common"}, false); s != "" {
-		t.Errorf("own only, shared in config: %q", s)
-	}
-	// One of its own switched off: its own named one by one, less that one
-	// (USER 2026-10-28: /rag); before the list is known, all of its own.
-	ownIdx := []string{"own:main", "own:memory", "own:skills"}
-	if s := attachSelector("own", nil, []string{"own:memory"}, ownIdx, nil, false); s != "own:main,own:skills" {
-		t.Errorf("own off: %q", s)
-	}
-	if s := attachSelector("own", []string{"a:x"}, []string{"own:memory"}, ownIdx, nil, false); s != "own:main,own:skills,a:x" {
-		t.Errorf("own off, other on: %q", s)
-	}
-	if s := attachSelector("own", nil, []string{"own:memory"}, nil, nil, false); s != "own:*" {
-		t.Errorf("own off, list unknown: %q", s)
-	}
-	if s := attachSelector("own", nil, ownIdx, ownIdx, nil, false); s != "own:-*" {
-		t.Errorf("all off: %q", s)
-	}
-	// Shared namespaces come back once a list is in force: a foreign index on,
-	// or one of its own off (the list that drops raglit's default read set).
-	// The project's own name is not added, and a stale one raglit skips is
-	// harmless.
-	if s := attachSelector("own", []string{"a:x"}, nil, nil, []string{"common", "own", "stale"}, false); s != "own:*,a:x,common:*,stale:*" {
-		t.Errorf("shared with foreign: %q", s)
-	}
-	if s := attachSelector("own", nil, []string{"own:memory"}, ownIdx, []string{"common"}, false); s != "own:main,own:skills,common:*" {
-		t.Errorf("shared with own off: %q", s)
-	}
-	if s := attachSelector("own", nil, ownIdx, ownIdx, []string{"common"}, false); s != "own:-*" {
-		t.Errorf("all off keeps out shared: %q", s)
-	}
-	// A raglit that takes the default-set token (raglitCaps): the token
-	// stands in for "<own>:*" and expands to own plus shared, so the
-	// per-namespace additions are left to it. The all-off sentinel is its
-	// own, and the token never makes a selector on its own.
-	if s := attachSelector("own", []string{"a:x"}, nil, nil, []string{"common"}, true); s != "default-set,a:x" {
-		t.Errorf("default-set with foreign: %q", s)
-	}
-	if s := attachSelector("own", []string{"own:z"}, nil, nil, []string{"common"}, true); s != "" {
-		t.Errorf("default-set, own only: %q", s)
-	}
-	if s := attachSelector("own", nil, ownIdx, ownIdx, []string{"common"}, true); s != "own:-*" {
-		t.Errorf("default-set, all off: %q", s)
-	}
-}
-
-// sharedNamespaces reads the config raglit itself reads (the project home:
-// RaglitHome if set, else the nearest .raglit/ above the workspace), and
-// normalizes the names as raglit stores them.
-func TestSharedNamespaces_ReadsTheProjectConfig(t *testing.T) {
-	if got := sharedNamespaces("", t.TempDir()); got != nil {
-		t.Errorf("no config: %v", got)
-	}
-	ws := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(ws, ".raglit"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	cfg := `{"shared":["common", "OWN", "common"]}`
-	if err := os.WriteFile(filepath.Join(ws, ".raglit", "config.json"), []byte(cfg), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if got := sharedNamespaces("", ws); !slices.Equal(got, []string{"common", "own"}) {
-		t.Errorf("project home: %v", got)
-	}
-	// An explicit home wins over the discovered one, and the name is
-	// normalized as raglit stores it: lowercase, stripped to [a-z0-9_-].
-	home := t.TempDir()
-	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(`{"shared":["a b", ""]}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if got := sharedNamespaces(home, ws); !slices.Equal(got, []string{"ab"}) {
-		t.Errorf("explicit home: %v", got)
 	}
 }
 

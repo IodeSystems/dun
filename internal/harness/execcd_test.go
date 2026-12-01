@@ -9,8 +9,6 @@ import (
 	"testing"
 
 	"github.com/iodesystems/agentkit/llm"
-	"github.com/iodesystems/agentkit/mcpmgr"
-	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
 // The description names the dir each backend starts in, says a cd does not
@@ -125,21 +123,6 @@ func TestWithCdNudge(t *testing.T) {
 				t.Errorf("command changed: %q", ran[len(ran)-1])
 			}
 		}
-	}
-}
-
-// The system prompt says the rule once, with the start dir; without exec
-// it is absent.
-func TestSystemPrompt_ExecDirRule(t *testing.T) {
-	tools := []mcpmgr.MCPTool{{Name: "eval", ServerID: mcpserver.ServerShell}}
-	want := "Each exec starts in the project dir /src/proj; never begin a command with `cd /src/proj`. " +
-		"Only cd if the directory you want is not the project dir."
-	s := systemFor(tools, &HostShell{Dir: "/src/proj"}, nil, "", false)
-	if strings.Count(s, want) != 1 {
-		t.Errorf("want the rule once: %s", s)
-	}
-	if strings.Contains(systemFor(tools, nil, nil, "", false), "Each exec starts") {
-		t.Error("no exec: no rule")
 	}
 }
 

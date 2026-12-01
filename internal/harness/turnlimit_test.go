@@ -5,26 +5,6 @@ import (
 	"testing"
 )
 
-// The limit: the flag, else DUN_MAX_TURNS, else 400.
-func TestTurnLimit_FlagEnvDefault(t *testing.T) {
-	t.Setenv("DUN_MAX_TURNS", "")
-	h := &Harness{}
-	if got := h.turnLimit(); got != 400 {
-		t.Errorf("default %d", got)
-	}
-	t.Setenv("DUN_MAX_TURNS", "150")
-	if got := h.turnLimit(); got != 150 {
-		t.Errorf("env %d", got)
-	}
-	h.cfg.TurnLimit = 20
-	if got := h.turnLimit(); got != 20 {
-		t.Errorf("flag %d", got)
-	}
-	if s := systemTurnLimit(20); !strings.Contains(s, "at most 20 rounds") || !strings.Contains(s, "at 16 you are warned") {
-		t.Errorf("prompt line: %s", s)
-	}
-}
-
 // Warned once, at 80%, with the rounds left; a new turn counts again.
 func TestTurnLimit_WarnsOnceAt80Percent(t *testing.T) {
 	h := newNoteHarness(t)

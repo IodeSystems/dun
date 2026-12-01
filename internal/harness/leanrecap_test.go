@@ -77,7 +77,7 @@ func TestLean_RecapCLI_FoldAtBashResult(t *testing.T) {
 	if !(sum >= 0 && sum < call && call < res) {
 		var b strings.Builder
 		for _, e := range entries {
-			b.WriteString(string(e.Kind) + ": " + e.ToolCallID + " " + clipMiddle(e.Content, 60) + "\n")
+			b.WriteString(string(e.Kind) + ": " + e.ToolCallID + " " + oneLine(e.Content, 60) + "\n")
 		}
 		t.Errorf("order summary %d, call %d, result %d:\n%s", sum, call, res, b.String())
 	}

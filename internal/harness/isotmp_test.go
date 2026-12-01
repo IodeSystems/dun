@@ -54,22 +54,6 @@ func TestSpillExec_WritesBothGivesTmpPath(t *testing.T) {
 	}
 }
 
-// A job log is written to both while it runs.
-func TestCreateBoth_JobLogInBoth(t *testing.T) {
-	h, _ := isoHarness(t)
-	w, p := h.createBoth("job-1.log")
-	if w == nil {
-		t.Fatal("no log")
-	}
-	_, _ = w.Write([]byte("line\n"))
-	_ = w.Close()
-	for _, f := range []string{p, filepath.Join(h.bgLogDir(), "job-1.log")} {
-		if b, _ := os.ReadFile(f); string(b) != "line\n" {
-			t.Errorf("%s: %q", f, b)
-		}
-	}
-}
-
 // /tmp wiped (a reboot): the isolation comes up with its saved files back,
 // and one that is still there is not touched.
 func TestRestoreIsoTmp_AfterWipe(t *testing.T) {

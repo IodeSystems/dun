@@ -15,7 +15,6 @@ import (
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
-	"github.com/iodesystems/agentkit/taskgraph"
 
 	"github.com/iodesystems/dun/internal/numfmt"
 )
@@ -553,18 +552,6 @@ func (h *Harness) ledgerAgent(n int, title, event, outcome string) {
 	h.ledger.facts.Agents = append(h.ledger.facts.Agents, LedgerAgent{N: n, Title: oneLine(title, 80), Event: event, Outcome: outcome})
 	if event == "started" {
 		h.ledger.facts.NAgents++
-	}
-}
-
-// ledgerTouched notes plan nodes a change touched, for attribution (asks.go).
-func (h *Harness) ledgerTouched(cs []taskgraph.Change) {
-	if h.isChild() {
-		return
-	}
-	h.ledger.mu.Lock()
-	defer h.ledger.mu.Unlock()
-	for _, c := range cs {
-		h.ledger.touched = append(h.ledger.touched, c.ID)
 	}
 }
 

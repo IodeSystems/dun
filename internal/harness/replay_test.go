@@ -53,12 +53,6 @@ func (r *replayRunner) ChatStream(_ context.Context, msgs []llm.Message, _ []llm
 
 func (r *replayRunner) Capabilities() llm.Capabilities { return llm.Capabilities{} }
 
-func (r *replayRunner) requests() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return len(r.sent)
-}
-
 // seenAsk is what an Ask saw: the question, its ids from ctx.
 type seenAsk struct {
 	q, askID, callID string

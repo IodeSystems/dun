@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 
 	"github.com/iodesystems/dun/internal/mcpserver"
-	"github.com/iodesystems/dun/internal/mounttool"
 	"github.com/iodesystems/dun/internal/project"
 )
 
@@ -49,27 +48,6 @@ func (h *Harness) Rehoist(workspace string, wt *Worktree, dockerOn bool) {
 	h.applyTools()
 }
 
-// AddMount adds a mount to the running session mid-flight. This is called by
-// the mount tool after the user approves. It resolves the source path, adds
-// the mount to the config, recreates the DockerExec backend with the new
-// volume, and creates the symlink in the worktree parent directory.
-func (h *Harness) AddMount(source, name string) error {
-	repoRoot := ""
-	if h.cfg.Worktree != nil {
-		repoRoot = h.cfg.Worktree.RepoRoot()
-	}
-	resolved, err := mounttool.ResolveSource(source, repoRoot)
-	if err != nil {
-		return err
-	}
-
-	if err := h.addMountLocked(resolved, name, repoRoot); err != nil {
-		return err
-	}
-	// After srvMu is released: the rebuild takes it (docs spec, skills).
-	h.applyTools()
-	return nil
-}
 func (h *Harness) addMountLocked(resolved, name, repoRoot string) error {
 	h.srvMu.Lock()
 	defer h.srvMu.Unlock()

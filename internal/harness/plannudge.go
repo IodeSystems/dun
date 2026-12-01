@@ -63,10 +63,6 @@ const (
 // DUN_PLAN_NUDGE_ROUNDS, else config.json, else 25.
 func (h *Harness) planNudgeRounds() int { return planNudgeKnob(h, nudgePlanRounds, "rounds") }
 
-// planNudgeFails is the stall threshold, 0 when off: the plan-fails nudge,
-// Config.PlanNudgeFails > DUN_PLAN_NUDGE_FAILS > config.json > 4.
-func (h *Harness) planNudgeFails() int { return planNudgeKnob(h, nudgePlanFails, "fails") }
-
 // planStallRounds is the stalled-plan threshold, 0 when off: the plan-stall
 // nudge, Config.PlanStallRounds > DUN_PLAN_STALL_ROUNDS > config.json > 30.
 func (h *Harness) planStallRounds() int { return planNudgeKnob(h, nudgePlanStall, "rounds") }
@@ -205,64 +201,6 @@ func (h *Harness) planStallRound() {
 		AsideOpts{Key: "plan-stall", TurnScoped: true})
 }
 
-// planMoved notes the main agent's own plan changes (planTools' OnChange):
-// a move starts the stall window again.
-func (h *Harness) planMoved(cs []taskgraph.Change) {
-	moved := false
-	for _, c := range cs {
-		moved = moved || planMove(c)
-	}
-	if !moved {
-		return
-	}
-	n := int(h.turnRounds.n.Load())
-	h.nudge.mu.Lock()
-	h.nudge.moved = n
-	ep := h.nudge.stallEp
-	h.nudge.stallEp = nil
-	h.nudge.mu.Unlock()
-	if ep != nil {
-		ep.Fix = churnAttempt{Tool: "plan", Target: "plan", Args: clipMiddle(planMoveBrief(cs), churnArgsMax)}
-		h.learnQueue(ep)
-	}
-}
-
-// planMove reports whether a change moves the plan: a node added, its status
-// changed, or a new done_when, details or needs. A title edit
-// alone does not.
-func planMove(c taskgraph.Change) bool {
-	switch {
-	case c.After == nil:
-		return false
-	case c.Before == nil:
-		return true
-	}
-	b, a := c.Before, c.After
-	return b.Status != a.Status || b.DoneWhen != a.DoneWhen || b.Details != a.Details || !slices.Equal(b.Needs, a.Needs)
-}
-
-// planNudgeResult counts one tool result toward a stall. The same streak
-// is the learning phase's churn (learn.go): a is the call in brief, and the
-// result is the episode a success on a failed call's target ends, else nil.
-func (h *Harness) planNudgeResult(failed bool, a churnAttempt) *churnEpisode {
-	limit := h.planNudgeFails()
-	h.nudge.mu.Lock()
-	defer h.nudge.mu.Unlock()
-	h.nudge.recent = churnKeepLast(h.nudge.recent, a)
-	if !failed {
-		ep := churnResolved(h.nudge.fails, h.nudge.churn, a)
-		h.nudge.fails, h.nudge.churn = 0, nil
-		return ep
-	}
-	h.nudge.fails++
-	h.nudge.churn = churnKeepLast(h.nudge.churn, a)
-	if limit > 0 && h.nudge.fails >= limit && h.planNudgeOK() {
-		h.fired(nudgePlanFails)
-		h.planNudgeNow(fmt.Sprintf(planNudgeFailsText, h.nudge.fails))
-	}
-	return nil
-}
-
 // planNudgeNow queues the aside and arms the forced call. Caller holds
 // nudge.mu.
 func (h *Harness) planNudgeNow(why string) {
@@ -377,24 +315,5 @@ func markExecFailed(ctx context.Context) {
 func markExecVerdict(ctx context.Context, verdict string) {
 	if o, ok := ctx.Value(execOutcomeKey{}).(*execOutcome); ok {
 		o.verdict = verdict
-	}
-}
-
-// withPlanNudge counts each tool result toward a stall. Inside
-// withLiftedQueue, so an aside it queues rides this very result.
-func withPlanNudge(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
-	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
-		o := &execOutcome{}
-		out, err := inner(context.WithValue(ctx, execOutcomeKey{}, o), tc)
-		res := out.Text
-		if err != nil {
-			res = "ERROR: " + err.Error()
-		}
-		failed := err != nil || o.failed || strings.HasPrefix(out.Text, "ERROR")
-		h.learnQueue(h.planNudgeResult(failed, newChurnAttempt(tc.Function.Name, tc.Function.Arguments, res)))
-		if o.verdict != "" {
-			h.noteExecVerdict(tc.ID, o.verdict)
-		}
-		return out, err
 	}
 }

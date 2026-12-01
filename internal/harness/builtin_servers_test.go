@@ -12,7 +12,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -81,18 +80,6 @@ func containsAll(s string, parts []string) bool {
 		}
 	}
 	return true
-}
-
-func writeHits(t *testing.T, path string, ids ...string) {
-	t.Helper()
-	var hits []map[string]any
-	for _, id := range ids {
-		hits = append(hits, map[string]any{"doc_id": id, "title": filepath.Base(id), "score": 1.0, "snippet": "a fragment"})
-	}
-	b, _ := json.Marshal(hits)
-	if err := os.WriteFile(path, b, 0o600); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // surfaceOnce appends a user message and runs the preparer the turn would,

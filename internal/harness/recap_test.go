@@ -2,7 +2,6 @@ package harness
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,7 +10,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/iodesystems/agentkit/agent"
-	"github.com/iodesystems/agentkit/llm"
 )
 
 // convo builds a conversation: a user message, then churn, then the live recap
@@ -356,53 +354,6 @@ func TestPlanRecap_KeepDoesNotMatchTheRecapCallItself(t *testing.T) {
 	}
 }
 
-// The two shapes worth catching, named by the USER: a big result just landed,
-// or the same tool is being hammered. Both are churn at the moment it is made,
-// which is when a suggestion is worth anything.
-func TestRecapCue_FiresOnTheShapeOfTheChurn(t *testing.T) {
-	call := func(tool string) agent.Entry {
-		return agent.Entry{Kind: agent.KindToolCall, ToolName: tool, Content: "{}"}
-	}
-	result := func(tool string, n int) agent.Entry {
-		return agent.Entry{ID: "r" + tool + fmt.Sprint(n), Kind: agent.KindToolResult,
-			ToolName: tool, Content: strings.Repeat("x", n)}
-	}
-
-	// Flailing that COSTS something: three exec calls in a row whose results are
-	// worth removing.
-	cue, ok := recapCueFor([]agent.Entry{call("exec"), result("exec", 5000), call("exec"), result("exec", 5000)}, "exec", 10)
-	if !ok || !strings.Contains(cue.detail, "3 times in a row") {
-		t.Fatalf("repetition should be caught: %+v ok=%v", cue, ok)
-	}
-
-	// …but cheap repetition is not churn. Found by dogfooding on a real task:
-	// three node_query calls returning 44, 112 and 375 characters fired the cue,
-	// and the model was RIGHT to ignore it. A suggestion that is correct to
-	// ignore teaches the model to ignore suggestions.
-	if _, ok := recapCueFor([]agent.Entry{call("node_query"), result("node_query", 44),
-		call("node_query"), result("node_query", 112)}, "node_query", 375); ok {
-		t.Error("repetition with nothing to reclaim must stay silent")
-	}
-
-	// Two in a row is still a plan.
-	if _, ok := recapCueFor([]agent.Entry{call("exec"), result("exec", 10)}, "exec", 10); ok {
-		t.Error("two calls of the same tool must not read as flailing")
-	}
-
-	// A large result the model has since moved past — moving past it is what
-	// the current call proves.
-	big := []agent.Entry{call("exec"), result("exec", 300000), call("eval"), result("eval", 20)}
-	cue, ok = recapCueFor(big, "eval", 20)
-	if !ok || !strings.Contains(cue.detail, "300000-character exec result") {
-		t.Fatalf("a superseded large result should be named: %+v ok=%v", cue, ok)
-	}
-
-	// Nothing large, nothing repeated: say nothing.
-	if _, ok := recapCueFor([]agent.Entry{call("exec"), result("exec", 50)}, "eval", 20); ok {
-		t.Error("an ordinary exchange must not be nudged")
-	}
-}
-
 // A big window with no single offender is compaction's problem, not recap's:
 // there is nothing specific to point at, and vague advice is what already
 // failed.
@@ -429,52 +380,5 @@ func TestCapExecOutput_NeverSplitsARune(t *testing.T) {
 	}
 	if len(got) > execInlineMax+400 {
 		t.Errorf("unlined output must still be clipped, got %d", len(got))
-	}
-}
-
-// The -p stream used to carry the RAW result while the model got the clipped
-// one, so the TUI rendered a quarter-megabyte the model had never read. Both
-// sides must see the same text — and it must spill ONCE, or the human is told
-// to read a copy the model has never heard of.
-func TestCappedReporter_ShowsTheHumanWhatTheModelSaw(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
-	dir := t.TempDir()
-	st, _ := openSessionStore(filepath.Join(dir, "s.jsonl"))
-	h := &Harness{store: st, wake: make(chan struct{}, 1), cfg: Config{SessionFile: filepath.Join(dir, "s.jsonl")}}
-
-	var reported string
-	report := h.cappedReporter(func(_ string, _ map[string]any, result string) { reported = result })
-
-	huge := strings.Repeat("output line\n", 30000)
-	inner := func(_ context.Context, _ llm.ToolCall) (llm.ToolResult, error) {
-		report("exec", map[string]any{"command": "cat big"}, huge) // as each wrapper does
-		return llm.TextResult(huge), nil
-	}
-	var tc llm.ToolCall
-	tc.Function.Name, tc.Function.Arguments = "exec", `{"command":"cat big"}`
-	toModel, err := withRecapWatch(inner, h)(context.Background(), tc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if reported != toModel.Text {
-		t.Fatalf("the human and the model must see the same text (%d vs %d chars)", len(reported), len(toModel.Text))
-	}
-	saved, _ := filepath.Glob(filepath.Join(h.bgLogDir(), "exec-*.out"))
-	if len(saved) != 1 {
-		t.Fatalf("capping twice must not spill twice, got %d saved files", len(saved))
-	}
-}
-
-// A suggestion names only what recap can reach: a big result from an earlier
-// turn is compaction's, so it raises nothing.
-func TestRecapCue_OnlyForThisTurn(t *testing.T) {
-	entries := []agent.Entry{
-		{Kind: agent.KindUser, Content: "read big.log"},
-		{ID: "old", Kind: agent.KindToolResult, ToolName: "exec", Content: strings.Repeat("x", 300000)},
-		{Kind: agent.KindUser, Content: "now fix the test"},
-		{Kind: agent.KindToolCall, ToolName: "exec", Content: "{}"},
-	}
-	if cue, ok := recapCueFor(entries, "exec", 20); ok {
-		t.Errorf("a big result from an earlier turn raised %q", cue.detail)
 	}
 }

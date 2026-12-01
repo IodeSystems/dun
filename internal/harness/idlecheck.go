@@ -2,14 +2,10 @@ package harness
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 
-	"github.com/iodesystems/agentkit/agent"
-	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/taskgraph"
 )
 
@@ -243,25 +239,6 @@ func (s *idleState) wasChecked() bool {
 	return s.checked
 }
 
-// note records one tool call, if a check came before it.
-func (s *idleState) note(tool, args string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.checked {
-		return
-	}
-	switch tool {
-	case "file_edit", "file_write":
-		var a struct {
-			Path string `json:"path"`
-		}
-		_ = json.Unmarshal([]byte(args), &a)
-		if p := strings.TrimSpace(a.Path); p != "" && !slices.Contains(s.paths, p) {
-			s.paths = append(s.paths, p)
-		}
-	}
-}
-
 // idlePathsMax is how many changed paths the second check names.
 const idlePathsMax = 5
 
@@ -283,12 +260,4 @@ func (s *idleState) change() string {
 		parts = append(parts, what)
 	}
 	return strings.Join(parts, " and ")
-}
-
-// withIdleRearm records the calls that re-arm the check.
-func withIdleRearm(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
-	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
-		h.idle.note(tc.Function.Name, tc.Function.Arguments)
-		return inner(ctx, tc)
-	}
 }

@@ -1,11 +1,8 @@
 package harness
 
 import (
-	"strings"
 	"testing"
 	"time"
-
-	"github.com/iodesystems/agentkit/agent"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
 )
@@ -25,41 +22,5 @@ func TestNudges_FiredAndOff(t *testing.T) {
 	h.NoteBudget(time.Minute, time.Second)
 	if len(got) != 0 || h.budgetNote != "" {
 		t.Fatalf("off: fired %v, note %q", got, h.budgetNote)
-	}
-}
-
-// The turn-limit line quotes the knob; off, it drops the warning.
-func TestNudges_TurnLimitLine(t *testing.T) {
-	h := &Harness{cfg: Config{TurnLimit: 100}}
-	if h.systemTurnLimit() != systemTurnLimit(100) {
-		t.Fatal("default line changed")
-	}
-	h.cfg.Nudges = map[string]dunconfig.NudgeSetting{nudgeTurnLimit: {Knobs: map[string]int{"warn_pct": 50}}}
-	if s := h.systemTurnLimit(); !strings.Contains(s, "at 50 you are warned") {
-		t.Fatal(s)
-	}
-	h.cfg.Nudges = map[string]dunconfig.NudgeSetting{nudgeTurnLimit: {On: boolp(false)}}
-	if s := h.systemTurnLimit(); strings.Contains(s, "warned") || !strings.Contains(s, "at 100 the turn is cut off") {
-		t.Fatal(s)
-	}
-}
-
-// The recap cues read their knobs; 0 calls is the repeat cue off.
-func TestNudges_RecapLimits(t *testing.T) {
-	es := []agent.Entry{
-		{Kind: agent.KindToolCall, ToolName: "exec"}, {Kind: agent.KindToolResult, ToolName: "exec", Content: strings.Repeat("x", 5000)},
-		{Kind: agent.KindToolCall, ToolName: "exec"}, {Kind: agent.KindToolResult, ToolName: "exec", Content: strings.Repeat("x", 5000)},
-		{Kind: agent.KindToolCall, ToolName: "exec"},
-	}
-	if c, ok := recapCueWith(es, "exec", 10, defaultRecapLimits); !ok || c.nudge != nudgeRecapRepeat {
-		t.Fatalf("default: %+v %v", c, ok)
-	}
-	h := &Harness{cfg: Config{Nudges: map[string]dunconfig.NudgeSetting{
-		nudgeRecapRepeat: {On: boolp(false)},
-		nudgeRecapLarge:  {Knobs: map[string]int{"chars": 4000}},
-	}}}
-	c, ok := recapCueWith(es, "exec", 10, h.recapLimitsOf())
-	if !ok || c.nudge != nudgeRecapLarge {
-		t.Fatalf("repeat off, large at 4000: %+v %v", c, ok)
 	}
 }

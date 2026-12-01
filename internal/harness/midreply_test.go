@@ -67,18 +67,6 @@ func (r *midRunner) count(i int, text string) int {
 	return n
 }
 
-func (r *midRunner) forcedAt() []int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	var at []int
-	for i, c := range r.choice {
-		if strings.Contains(c, `"plan_`) {
-			at = append(at, i)
-		}
-	}
-	return at
-}
-
 func startMid(t *testing.T, r *midRunner, rounds int) *Harness {
 	t.Helper()
 	return startMidWith(t, r, func(c *Config) { c.PlanNudgeRounds = rounds })

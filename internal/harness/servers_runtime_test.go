@@ -13,60 +13,6 @@ import (
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
-// Describing a tool family whose tools are absent is worse than saying nothing:
-// the model plans around node_query, calls it, and gets "unknown tool".
-func TestSystemFor_OnlyDescribesRunningFamilies(t *testing.T) {
-	shellOnly := systemFor([]mcpmgr.MCPTool{{Name: "eval", ServerID: mcpserver.ServerShell}}, HostExec{Dir: "/tmp"}, nil, "", false)
-	if strings.Contains(shellOnly, "node_query") {
-		t.Error("described code tools with no code server running")
-	}
-	if strings.Contains(shellOnly, "raglit") {
-		t.Error("described docs tools with no docs server running")
-	}
-	if !strings.Contains(shellOnly, "mcpshell") {
-		t.Error("dropped the family that IS running")
-	}
-	// dun's own tools are described by their definitions, once: the system
-	// prompt does not repeat them. What is not about one tool stays: the clip.
-	for _, own := range []string{"ask_user", "- exec:", "- recap:", "jobs"} {
-		if strings.Contains(shellOnly, own) {
-			t.Errorf("the system prompt repeats a tool's description (%q)", own)
-		}
-	}
-	if !strings.Contains(shellOnly, "file_read reads the rest") {
-		t.Error("with exec, the prompt must say a large result is clipped and where the rest is")
-	}
-	// No worktree or Docker → no containment line.
-	if strings.Contains(shellOnly, "Containment:") {
-		t.Error("should not mention containment with no worktree or Docker")
-	}
-
-	all := systemFor([]mcpmgr.MCPTool{
-		{Name: "node_query", ServerID: mcpserver.ServerCode},
-		{Name: "eval", ServerID: mcpserver.ServerShell},
-		{Name: "search", ServerID: mcpserver.ServerDocs},
-	}, DockerExec{Dir: "/work", Image: "golang:1.23"}, &Worktree{Path: "/tmp/wt", Branch: "feat"}, "", false)
-	for _, want := range []string{"node_query", "mcpshell", "raglit", "[docs] notes"} {
-		if !strings.Contains(all, want) {
-			t.Errorf("full tool set: missing %q", want)
-		}
-	}
-	// Should mention both worktree and Docker containment.
-	if !strings.Contains(all, "git worktree at /tmp/wt") {
-		t.Error("should mention worktree path")
-	}
-	if !strings.Contains(all, "Docker container") {
-		t.Error("should mention Docker containment")
-	}
-
-	// No backend, no exec tool — so describing one invites a call to something
-	// that is not there. Same rule as the MCP families.
-	none := systemFor([]mcpmgr.MCPTool{{Name: "eval", ServerID: mcpserver.ServerShell}}, nil, nil, "", false)
-	if strings.Contains(none, "clipped") {
-		t.Errorf("described exec with no backend configured:\n%s", none)
-	}
-}
-
 // A server that refuses to run must cost you that tool family and nothing else.
 // Losing a session because raglit is misconfigured is a worse outcome than
 // losing search.
@@ -313,23 +259,6 @@ func mustRunGit(t *testing.T, dir string, args ...string) {
 	if out, err := c.CombinedOutput(); err != nil {
 		t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
 	}
-}
-
-// serverToolNames is the harness's tools minus the dispatcher-side built-ins,
-// which do not come and go with a server.
-func serverToolNames(h *Harness) []string {
-	builtin := map[string]bool{
-		"exec": true, "jobs": true, "ask_user": true, "agent": true,
-		"tell_parent": true, "ask_parent": true, "recap": true, "session": true,
-		"dun_list": true, "dun_msg": true, "loop_ctl": true, "plan_add": true, "plan_update": true, "plan_close": true, "plan_show": true, "asks": true,
-	}
-	var out []string
-	for _, n := range h.ToolNames() {
-		if !builtin[n] && !strings.HasPrefix(n, "file_") {
-			out = append(out, n)
-		}
-	}
-	return out
 }
 
 func TestFilterTools_NoFilter(t *testing.T) {

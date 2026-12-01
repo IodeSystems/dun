@@ -2,13 +2,8 @@ package harness
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
-
-	"github.com/iodesystems/agentkit/agent"
-	"github.com/iodesystems/agentkit/llm"
 )
 
 // dun↔dun messaging — the dun_list and dun_msg tools.
@@ -50,116 +45,6 @@ type PeerSent struct {
 type PeerLink interface {
 	List(ctx context.Context) ([]PeerSession, error)
 	Send(ctx context.Context, to, text string, wake bool) (PeerSent, error)
-}
-
-func dunListToolDef() llm.ToolDef {
-	var td llm.ToolDef
-	td.Type = "function"
-	td.Function.Name = "dun_list"
-	td.Function.Description = "List the other dun sessions you can message with dun_msg: your user's sessions " +
-		"that are live in a running engine right now (one only resumable from disk is not listed). Each row: " +
-		"name (the address dun_msg takes), id, idle or busy, attached clients, workspace, branch (\"wt <branch>\" " +
-		"when it works in a dun worktree), and its current task. Yours is marked \"you\". Rows in state " +
-		"\"listener (dun msg)\" are not sessions: a script, a person or another agent listening from a shell; " +
-		"dun_msg reaches them too."
-	td.Function.Parameters = map[string]any{"type": "object", "properties": map[string]any{}}
-	return td
-}
-
-func dunMsgToolDef() llm.ToolDef {
-	var td llm.ToolDef
-	td.Type = "function"
-	td.Function.Name = "dun_msg"
-	td.Function.Description = "Send a message to another live dun session (see dun_list), as a teammate " +
-		"would. A busy session reads it inside its current turn; an idle one starts a turn for it (unless " +
-		"wake is false — then it waits for that session's next turn). The other session cannot answer a " +
-		"question meant for your user. It replies, if it does, with dun_msg back to you. At most 6 messages " +
-		"a minute to one session, and 20 wakes an hour; your reply to a message that woke you does not wake its " +
-		"sender unless a person wrote in between. A listener (dun_list) gets the message as text; it answers, if it does, " +
-		"with a message to you."
-	td.Function.Parameters = map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"to":   map[string]any{"type": "string", "description": "the session's name or id, from dun_list"},
-			"text": map[string]any{"type": "string", "description": "the message"},
-			"wake": map[string]any{"type": "boolean",
-				"description": "start a turn in an idle session (default true); false: it reads the message at its next turn"},
-		},
-		"required": []string{"to", "text"},
-	}
-	return td
-}
-
-// withPeers handles dun_list and dun_msg; everything else routes onward.
-func withPeers(inner agent.ToolDispatcher, link PeerLink, onCall func(string, map[string]any, string)) agent.ToolDispatcher {
-	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
-		switch tc.Function.Name {
-		case "dun_list":
-			out := peerListing(link.List(ctx))
-			if onCall != nil {
-				onCall("dun_list", map[string]any{}, out)
-			}
-			return llm.TextResult(out), nil
-		case "dun_msg":
-			var args struct {
-				To   string `json:"to"`
-				Text string `json:"text"`
-				Wake *bool  `json:"wake"`
-			}
-			_ = json.Unmarshal([]byte(tc.Function.Arguments), &args)
-			wake := args.Wake == nil || *args.Wake
-			var out string
-			sent, err := link.Send(ctx, args.To, args.Text, wake)
-			switch {
-			case err != nil:
-				out = "ERROR: " + err.Error()
-			case sent.Unwoken != "" && !sent.Busy:
-				out = fmt.Sprintf("delivered to %s (%s), not woken: %s.", sent.Name, sent.ID, sent.Unwoken)
-			case sent.Busy:
-				out = fmt.Sprintf("delivered to %s (%s): it is busy and reads it in its current turn.", sent.Name, sent.ID)
-			case sent.Queued:
-				out = fmt.Sprintf("queued: dund is upgrading. %s (%s) holds the message and reads it after the restart.", sent.Name, sent.ID)
-			case sent.Started:
-				out = fmt.Sprintf("delivered to %s (%s): it was idle; a turn started there.", sent.Name, sent.ID)
-			default:
-				out = fmt.Sprintf("delivered to %s (%s): it was idle and is not woken; it reads it at its next turn.", sent.Name, sent.ID)
-			}
-			if onCall != nil {
-				onCall("dun_msg", map[string]any{"to": args.To, "text": args.Text, "wake": wake}, out)
-			}
-			return llm.TextResult(out), nil
-		}
-		return inner(ctx, tc)
-	}
-}
-
-// peerListing is dun_list's result: one line per session.
-func peerListing(ps []PeerSession, err error) string {
-	if err != nil {
-		return "ERROR: " + err.Error()
-	}
-	if len(ps) == 0 {
-		return "no live dun sessions"
-	}
-	var b strings.Builder
-	for _, p := range ps {
-		fmt.Fprintf(&b, "%s  id %s  %s", p.Name, p.ID, p.State)
-		if p.You {
-			b.WriteString("  (you)")
-		}
-		fmt.Fprintf(&b, "  %d attached  %s", p.Attached, p.Workspace)
-		switch {
-		case p.Worktree != "":
-			b.WriteString("  wt " + p.Branch)
-		case p.Branch != "":
-			b.WriteString("  ⎇ " + p.Branch)
-		}
-		if p.Task != "" {
-			b.WriteString("\n    task: " + p.Task)
-		}
-		b.WriteString("\n")
-	}
-	return strings.TrimRight(b.String(), "\n")
 }
 
 // PeerLabel is how a message from another session reads to the model: who

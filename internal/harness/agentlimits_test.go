@@ -136,37 +136,6 @@ func TestLimits_SessionSetAndDefault(t *testing.T) {
 	}
 }
 
-// One level on every path: the socket (agent.run, plan.add), the lean run,
-// spawnAgentFor and the legacy agent call, each with the reason and what to do.
-func TestAgents_OneLevelOnEveryPath(t *testing.T) {
-	g := newGate()
-	h, _ := leanHarness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
-	addSteps(t, h, "a")
-	ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"})
-	sa := h.agentByID(1)
-	sa.mu.Lock()
-	child := sa.h
-	sa.mu.Unlock()
-	for _, m := range []string{"agent.run", "plan.add"} {
-		_, msg := ctlCall(t, h, child.lean.token, m, map[string]any{"step": "1", "title": "x", "done_when": "y"})
-		if !strings.Contains(msg, "sub-agents are one level") || !strings.Contains(msg, "dunctl plan add") || !strings.Contains(msg, "in your result") {
-			t.Errorf("%s from a child: %q", m, msg)
-		}
-	}
-	if _, err := child.leanAgentRunWith("1", stepDispatch{}); err == nil || !strings.Contains(err.Error(), "sub-agents are one level") {
-		t.Errorf("lean run from a child: %v", err)
-	}
-	if _, err := child.spawnAgentFor(context.Background(), "x", "", "", "", "", "", "", ""); err == nil || !strings.Contains(err.Error(), "one level") {
-		t.Errorf("spawnAgentFor from a child: %v", err)
-	}
-	if out, _ := spawnCall(context.Background(), child, "", "", "", "", "", "", "", "n1", false); !strings.HasPrefix(out, "ERROR: sub-agents are one level") {
-		t.Errorf("legacy spawn from a child: %q", out)
-	}
-	if n := len(h.agentList()); n != 1 {
-		t.Errorf("%d agents", n)
-	}
-}
-
 // conduct.max is clamped to agents.max.
 func TestConductMax_ClampedToAgentsMax(t *testing.T) {
 	h, _ := leanHarness(t, func(c *Config) { c.ConductMax = 5 })

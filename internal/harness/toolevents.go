@@ -141,16 +141,6 @@ func (c *toolCur) noteEdits(id string, e []FileEdit) {
 	}
 }
 
-// noteAgent records the sub-agent call id reached, for its tool_result
-// event.
-func (c *toolCur) noteAgent(id string, n int) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if f := c.frameLocked(func(f *toolFrame) bool { return f.id == id }); f != nil {
-		f.agent = n
-	}
-}
-
 // withToolEvents is outside every other wrapper: every dispatched call
 // starts and ends, even one a gate refused without reporting it.
 func withToolEvents(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {

@@ -351,36 +351,6 @@ func (h *Harness) dropFoldAskNode() {
 	})
 }
 
-// askAdd makes an ask in the ledger: its title (the text's first line when
-// empty), its text, and src, the intake it came from, word for word.
-func (h *Harness) askAdd(title, text string, src []askMsg) (*askRec, error) {
-	details := askCut(strings.TrimSpace(text))
-	first := headLine(strings.TrimSpace(title), askTitleMax)
-	if first == "" {
-		first = headLine(details, askTitleMax)
-	}
-	if first == "" {
-		return nil, errors.New("an ask needs a title or text")
-	}
-	h.asks.mu.Lock()
-	d := h.asksLocked()
-	n := len(d.Asks) + 1
-	r := &askRec{AskLedger: AskLedger{N: n, Title: first, Text: details, At: time.Now(), Source: slices.Clone(src)},
-		Touched: d.PersonTurns}
-	if len(src) > 0 {
-		r.At = src[0].At
-	}
-	d.Asks = append(d.Asks, r)
-	h.asksSaveLocked()
-	h.asks.mu.Unlock()
-	h.ledger.mu.Lock()
-	if h.ledger.open {
-		h.ledger.asked = append(h.ledger.asked, n)
-	}
-	h.ledger.mu.Unlock()
-	return r, nil
-}
-
 // openWork counts g's open nodes: what the plan nudges count.
 func (h *Harness) openWork(g taskgraph.Graph) int {
 	n := 0

@@ -36,7 +36,6 @@ import (
 	"time"
 
 	"github.com/iodesystems/agentkit/agent"
-	"github.com/iodesystems/agentkit/llm"
 
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/mcpserver"
@@ -412,23 +411,6 @@ func retryForgets(ctx context.Context, link RagLink, logs string) {
 		return
 	}
 	_ = os.WriteFile(file, left, 0o600)
-}
-
-// withSessionSearch answers session_search (agent.SessionSearchTool's run).
-func withSessionSearch(inner agent.ToolDispatcher, run func(context.Context, string) string,
-	onCall func(string, map[string]any, string)) agent.ToolDispatcher {
-	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
-		if tc.Function.Name != agent.SessionSearchName {
-			return inner(ctx, tc)
-		}
-		out := run(ctx, tc.Function.Arguments)
-		if onCall != nil {
-			var a map[string]any
-			_ = json.Unmarshal([]byte(tc.Function.Arguments), &a)
-			onCall(agent.SessionSearchName, a, out)
-		}
-		return llm.TextResult(out), nil
-	}
 }
 
 // lateSessionIndex is the shaper's index: built with the harness, before

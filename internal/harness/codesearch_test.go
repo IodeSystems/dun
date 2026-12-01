@@ -29,8 +29,6 @@ func codeHarness(t *testing.T, rag *fakeRag, cfg Config) (*Harness, string, func
 	return h, ws, func() []string { mu.Lock(); defer mu.Unlock(); return slices.Clone(notices) }
 }
 
-func sim(v float64) *float64 { return &v }
-
 // The session sends rag_index for its workspace when it starts and again
 // when a turn ends; a child does not.
 func TestCodeSearch_IndexAtStartAndTurnEnd(t *testing.T) {
@@ -56,24 +54,6 @@ func TestCodeSearch_OffWithNoCodeSearch(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if n := len(rag.indexCalls()); n != 0 {
 		t.Errorf("%d rag_index calls with NoCodeSearch", n)
-	}
-}
-
-func TestCodeSearch_SplitSpan(t *testing.T) {
-	for _, c := range []struct {
-		in         string
-		path       string
-		start, end int
-	}{
-		{"/a/b.go:3-9", "/a/b.go", 3, 9},
-		{"/a/b.go", "/a/b.go", 0, 0},
-		{"/a/b:c.go", "/a/b:c.go", 0, 0},
-		{"/a/b.go:9-3", "/a/b.go:9-3", 0, 0},
-	} {
-		p, s, e := splitSpan(c.in)
-		if p != c.path || s != c.start || e != c.end {
-			t.Errorf("splitSpan(%q) = %q %d %d", c.in, p, s, e)
-		}
 	}
 }
 

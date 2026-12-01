@@ -2,14 +2,12 @@ package harness
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 	"slices"
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
@@ -110,93 +108,6 @@ type churnEpisode struct {
 	Fix   churnAttempt
 }
 
-// planMoveBrief says what a plan write moved: a node added, or its status,
-// details, done_when or needs changed.
-func planMoveBrief(cs []taskgraph.Change) string {
-	var parts []string
-	for _, c := range cs {
-		if !planMove(c) {
-			continue
-		}
-		a := c.After
-		switch b := c.Before; {
-		case b == nil:
-			parts = append(parts, fmt.Sprintf("added %q (done when: %s)", a.Title, a.DoneWhen))
-		case b.Status != a.Status:
-			parts = append(parts, fmt.Sprintf("%q: %s → %s", a.Title, b.Status, a.Status))
-		default:
-			parts = append(parts, fmt.Sprintf("%q: details, done_when or needs changed", a.Title))
-		}
-	}
-	return strings.Join(parts, "; ")
-}
-
-// newChurnAttempt is a call in brief: an exec's command, else a path, else
-// the arguments; both clipped.
-func newChurnAttempt(tool, args, out string) churnAttempt {
-	brief := args
-	var a struct {
-		Command string `json:"command"`
-		Path    string `json:"path"`
-	}
-	if json.Unmarshal([]byte(args), &a) == nil {
-		switch {
-		case a.Command != "":
-			brief = a.Command
-		case a.Path != "" && len(args) > churnArgsMax:
-			brief = a.Path
-		}
-	}
-	return churnAttempt{Tool: tool, Target: churnTarget(tool, args), Args: clipMiddle(brief, churnArgsMax), Out: clipMiddle(out, churnOutMax)}
-}
-
-// churnTarget is what a call works on: the tool, and its path when it has
-// one. An exec's target is exec: a different command that works is the fix.
-func churnTarget(tool, args string) string {
-	var a struct {
-		Path string `json:"path"`
-	}
-	if json.Unmarshal([]byte(args), &a) == nil && strings.TrimSpace(a.Path) != "" {
-		return tool + ":" + strings.TrimSpace(a.Path)
-	}
-	return tool
-}
-
-// churnKeepLast appends a, keeping the last churnKeep.
-func churnKeepLast(tried []churnAttempt, a churnAttempt) []churnAttempt {
-	tried = append(tried, a)
-	if len(tried) > churnKeep {
-		tried = slices.Clone(tried[len(tried)-churnKeep:])
-	}
-	return tried
-}
-
-// churnResolved is the episode a success (fix) ends: a streak of fails, at
-// least churnMinFails, with a failed call on fix's target. nil otherwise.
-func churnResolved(fails int, tried []churnAttempt, fix churnAttempt) *churnEpisode {
-	if fails < churnMinFails {
-		return nil
-	}
-	if !slices.ContainsFunc(tried, func(t churnAttempt) bool { return t.Target == fix.Target }) {
-		return nil
-	}
-	return &churnEpisode{Fails: fails, Tried: slices.Clone(tried), Fix: fix}
-}
-
-// clipMiddle keeps s's start and end, n bytes in all.
-func clipMiddle(s string, n int) string {
-	s = strings.TrimSpace(s)
-	if len(s) <= n {
-		return s
-	}
-	head := cutUTF8(s, n*2/3)
-	tail := s[len(s)-(n-len(head)):]
-	for len(tail) > 0 && !utf8.RuneStart(tail[0]) {
-		tail = tail[1:]
-	}
-	return head + " … " + tail
-}
-
 // learnState is the session's resolved episodes not yet turned into
 // lessons, and the calls made.
 type learnState struct {
@@ -212,23 +123,6 @@ type learnState struct {
 // Lean does not learn (the strategy candidates were dropped with the legacy
 // profile): it keeps the stores for what the user adds.
 func (h *Harness) learnOn() bool { return false }
-
-// learnQueue holds a resolved episode until the task verifies, while the
-// session has lesson calls left.
-func (h *Harness) learnQueue(ep *churnEpisode) {
-	if ep == nil || !h.learnOn() {
-		return
-	}
-	h.learn.mu.Lock()
-	defer h.learn.mu.Unlock()
-	if h.learn.calls >= learnCap {
-		return
-	}
-	h.learn.pending = append(h.learn.pending, *ep)
-	if len(h.learn.pending) > learnHoldMax {
-		h.learn.pending = slices.Clone(h.learn.pending[len(h.learn.pending)-learnHoldMax:])
-	}
-}
 
 // learnAfterTurn releases the held episodes when the turn verified the
 // task (taskVerified).

@@ -1,16 +1,12 @@
 package harness
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
-
-	"github.com/iodesystems/agentkit/llm"
 )
 
 // manyRepos makes n git repositories (a .git directory and two files each)
@@ -101,47 +97,4 @@ func TestScanRoot_Cost(t *testing.T) {
 			t.Errorf("%s: the guard took %s", c.name, best)
 		}
 	}
-}
-
-// startGuarded starts a session on ws with the fake poly-lsp (an index
-// build that is ready at once) as its code server.
-func startGuarded(t *testing.T, ws string, env ...string) (*Harness, string) {
-	t.Helper()
-	rootScans.Delete(filepath.Clean(ws))
-	h, log, _ := startIndexed(t, ws, append([]string{fakeIndexEnv + "=ready"}, env...)...)
-	waitIndex(t, h, IndexReady)
-	return h, log
-}
-
-func dispatchTool(t *testing.T, h *Harness, name, args string) string {
-	t.Helper()
-	tc := llm.ToolCall{}
-	tc.Function.Name, tc.Function.Arguments = name, args
-	out, err := h.Session.Dispatch(context.Background(), tc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out.Text
-}
-
-// spawnRoot is the --root of a spawn's args line.
-func spawnRoot(args string) string {
-	f := strings.Fields(args)
-	for i := range f {
-		if f[i] == "--root" && i+1 < len(f) {
-			return f[i+1]
-		}
-	}
-	return ""
-}
-
-// calls are the fake's node_query calls, their arguments.
-func calls(log string) []string {
-	var out []string
-	for _, l := range fakeLog(log) {
-		if a, ok := strings.CutPrefix(l, "call node_query "); ok {
-			out = append(out, a)
-		}
-	}
-	return out
 }

@@ -10,9 +10,6 @@ import (
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
-
-	"github.com/iodesystems/dun/internal/memory"
-	"github.com/iodesystems/dun/internal/mounttool"
 )
 
 // shotPNG is a tool result's image: the bytes do not matter to a wrapper.
@@ -36,43 +33,17 @@ func TestWrappersKeepMediaParts(t *testing.T) {
 		name string
 		wrap func(agent.ToolDispatcher) agent.ToolDispatcher
 	}{
-		{"attached", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withAttached(d, nil) }},
-		{"codeguard", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withCodeGuard(d, h, nil) }},
 		{"cdnudge", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withCdNudge(d, h.cfg.Workspace) }},
 		{"files", func(d agent.ToolDispatcher) agent.ToolDispatcher {
 			return withFiles(d, ts, nil, h, h.readWhole, report)
 		}},
-		{"ask", func(d agent.ToolDispatcher) agent.ToolDispatcher {
-			return withAskGuard(withAsk(d, func(context.Context, string, []string, bool, bool, []string) (string, error) {
-				return "", nil
-			}, report), h)
-		}},
-		{"mount", func(d agent.ToolDispatcher) agent.ToolDispatcher {
-			return mounttool.Wrap(d, func(context.Context, string, string) (bool, error) { return false, nil }, report)
-		}},
-		{"agent", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withAgent(d, h, report) }},
-		{"tell_parent", func(d agent.ToolDispatcher) agent.ToolDispatcher {
-			return withAskParent(withTellParent(d, h, report), h, report)
-		}},
-		{"jobs", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withJobs(d, h, report) }},
-		{"recap", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withRecap(d, h, report) }},
-		{"memory", func(d agent.ToolDispatcher) agent.ToolDispatcher {
-			return memory.WithItemRead(memory.WithTool(d, func(string) string { return "" }, report),
-				func() memory.Stores { return memory.Stores{} })
-		}},
-		{"session_search", func(d agent.ToolDispatcher) agent.ToolDispatcher {
-			return withSessionSearch(d, func(context.Context, string) string { return "" }, report)
-		}},
-		{"skill", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withSkill(d, h, report) }},
-		{"asks", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withAsks(d, h, report) }},
-		{"recapwatch", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withRecapWatch(d, h) }},
-		{"plannudge", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withPlanNudge(d, h) }},
-		{"idlerearm", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withIdleRearm(d, h) }},
+		{"leancap", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withLeanCap(d, h) }},
+		{"leanwatch", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withLeanWatch(d, h) }},
+		{"leantrack", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withLeanTrack(d, h) }},
 		{"liftedqueue", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withLiftedQueue(d, h) }},
 		{"requiredargs", func(d agent.ToolDispatcher) agent.ToolDispatcher {
 			return withRequiredArgs(d, func() []llm.ToolDef { return nil })
 		}},
-		{"plangate", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withPlanGate(d, h, map[string]string{}) }},
 		{"loopguard", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withLoopGuard(d, h) }},
 		{"interrupt", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withInterrupt(d) }},
 		{"edits", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withEdits(d, h, ts) }},

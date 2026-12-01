@@ -423,47 +423,6 @@ func TestDisplayPath(t *testing.T) {
 	}
 }
 
-// raglit tags each hit with its index; the first (best) hit of a document
-// names it.
-func TestHitIndexes_Note(t *testing.T) {
-	var x hitIndexes
-	x.note(`{"hits":[{"index":"skills","doc_id":"/a","score":2},{"index":"default","doc_id":"/a","score":1},{"index":"memory","doc_id":"/b"}]}`)
-	x.note(`[{"index":"proja:handbook","id":"/c"}]`)
-	for id, want := range map[string]string{"/a": "skills", "/b": "memory", "/c": "proja:handbook", "/d": ""} {
-		if got := x.get(id); got != want {
-			t.Errorf("index of %s = %q, want %q", id, got, want)
-		}
-	}
-	s := &surfacer{sel: map[string]string{"raglit": "projb:*,proja:handbook"}}
-	if !s.attached("proja:handbook") || s.attached("projb:*") || s.attached("handbook") {
-		t.Error("attached: only the named indexes after the own wildcard")
-	}
-}
-
-// raglit's measures ride the raw hits: a document keeps its fragments' best
-// similarity and term count, and a hit with no query_terms (a raglit
-// before e66a3df) has no measures.
-func TestHitIndexes_NoteMeasures(t *testing.T) {
-	var x hitIndexes
-	got := x.note(`{"hits":[
-		{"index":"main","doc_id":"/a","score":0.03,"similarity":0.61,"matched_terms":["x"],"query_terms":3},
-		{"index":"main","doc_id":"/a","score":0.02,"similarity":0.72,"matched_terms":["x","y"],"query_terms":3},
-		{"index":"skills","doc_id":"/b","score":0.01,"matched_terms":[],"query_terms":3},
-		{"index":"old","doc_id":"/c","score":1e-5}]}`)
-	if strings.Join(got, ",") != "main,skills,old" {
-		t.Errorf("indexes named: %v", got)
-	}
-	if m, ok := x.metaOf("/a"); !ok || !m.HasSim || m.Sim != 0.72 || m.Matched != 2 || m.Terms != 3 {
-		t.Errorf("/a: %+v %v", m, ok)
-	}
-	if m, ok := x.metaOf("/b"); !ok || m.HasSim || m.Matched != 0 || m.Terms != 3 {
-		t.Errorf("/b (no similarity): %+v %v", m, ok)
-	}
-	if _, ok := x.metaOf("/c"); ok {
-		t.Error("/c is from an older raglit: no measures")
-	}
-}
-
 // metaSources serves raglit's measures to docsPreparer: a document's index
 // is its first path element ("/main/a" → "main"); meaning says which
 // indexes have embeddings (absent: the list does not name it).

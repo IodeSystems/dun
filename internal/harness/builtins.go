@@ -1,7 +1,6 @@
 package harness
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -9,7 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/mcpserver"
@@ -155,41 +153,6 @@ func builtinState(files map[string]builtinsFile, group, tool string) (on bool, f
 	return on, from, words
 }
 
-// builtinOff is the set of built-in tools switched off, of names.
-func (h *Harness) builtinOff(names []string) map[string]bool {
-	files := h.builtinScopes()
-	off := map[string]bool{}
-	for _, n := range names {
-		if on, _, _ := builtinState(files, groupOfTool(n), n); !on {
-			off[n] = true
-		}
-	}
-	return off
-}
-
-// withBuiltinsOff drops the switched-off built-ins from defs, and refuses a
-// call to one. Called by rebuildTools with the built-ins' definitions.
-func (h *Harness) withBuiltinsOff(defs []llm.ToolDef, dispatch agent.ToolDispatcher) ([]llm.ToolDef, agent.ToolDispatcher) {
-	names := make([]string, 0, len(defs))
-	for _, d := range defs {
-		names = append(names, d.Function.Name)
-	}
-	h.builtinMu.Lock()
-	h.builtinDefs = slices.Clone(defs)
-	h.builtinMu.Unlock()
-	off := h.builtinOff(names)
-	if len(off) == 0 {
-		return defs, dispatch
-	}
-	kept := defs[:0:0]
-	for _, d := range defs {
-		if !off[d.Function.Name] {
-			kept = append(kept, d)
-		}
-	}
-	return kept, refuseTools(dispatch, off)
-}
-
 // BuiltinGroups is a row per group for /mcp's table: on, where decided, the
 // tools on and what their definitions cost.
 func (h *Harness) BuiltinGroups() []ServerState {
@@ -301,15 +264,4 @@ func builtinGroupList() string {
 // builtinID splits "dun:files" into "files"; ok false for a server id.
 func builtinID(id string) (string, bool) {
 	return strings.CutPrefix(id, BuiltinPrefix)
-}
-
-// refuseTools answers a call to a switched-off tool with how to turn it on.
-func refuseTools(inner agent.ToolDispatcher, off map[string]bool) agent.ToolDispatcher {
-	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
-		if n := tc.Function.Name; off[n] {
-			return llm.TextResult(fmt.Sprintf("ERROR: %s is switched off in this session (/mcp, %s%s). Ask the user to turn it on if you need it.",
-				n, BuiltinPrefix, groupOfTool(n))), nil
-		}
-		return inner(ctx, tc)
-	}
 }

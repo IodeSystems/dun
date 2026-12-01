@@ -329,27 +329,6 @@ func withFiles(inner agent.ToolDispatcher, ts *filetools.Toolset, tmp []*filetoo
 	}
 }
 
-// systemFiles is the system prompt's line for the file tools. It names no
-// paths and no modes (USER 2026-11-07): what is open is the file tools'
-// refusal to say and, for exec, the filesystem isolation's to enforce; a
-// listed path set is text the model reads every request and can work around.
-// It no longer bans cat/sed/grep either: in 72 Terminal-Bench trials the
-// model ran cat 179 times, sed 111 and grep 106 beside 190 file_reads. What
-// it says is the one reason that holds: sed -i says nothing when its pattern
-// misses (exit 0), file_edit refuses (20% vs 10% failed, and sed's count
-// misses the silent ones). And the shape of a change (USER 2026-11-18): 18
-// exec edits were python or sed making several replacements and running go
-// build in the same call; file_edit takes several edits, and the build is a
-// call of its own.
-func systemFiles(ts *filetools.Toolset) string {
-	if ts == nil || !ts.Handles(ts.Name(filetools.Edit)) {
-		return ""
-	}
-	return "\n\nEdit files with " + ts.Name(filetools.Edit) + ": it says when the text did not match; sed -i does not. " +
-		"Several changes to one file go in one " + ts.Name(filetools.Edit) + " call (edits: [{old, new}, …]), not a sed or " +
-		"python script; run builds and tests in an exec call of their own."
-}
-
 // addedRoute is the added path's toolset for a call whose path is absolute
 // and under one the person added; nil otherwise.
 // addedViaLink is addedRoute for a path that reaches an added one through a

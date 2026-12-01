@@ -1,7 +1,6 @@
 package harness
 
 import (
-	"encoding/json"
 	"fmt"
 
 	"github.com/iodesystems/agentkit/agent"
@@ -45,34 +44,4 @@ func (h *Harness) textCallCheck() string {
 		return ""
 	}
 	return fmt.Sprintf(textCallNote, what)
-}
-
-// argsMarkup names the tool-call markup in any string of a call's JSON
-// arguments, "" with none.
-func argsMarkup(args string) string {
-	var v any
-	if json.Unmarshal([]byte(args), &v) != nil {
-		return ""
-	}
-	return markupAny(v)
-}
-
-func markupAny(v any) string {
-	switch x := v.(type) {
-	case string:
-		return textfmt.ToolMarkup(x)
-	case []any:
-		for _, e := range x {
-			if w := markupAny(e); w != "" {
-				return w
-			}
-		}
-	case map[string]any:
-		for _, e := range x {
-			if w := markupAny(e); w != "" {
-				return w
-			}
-		}
-	}
-	return ""
 }

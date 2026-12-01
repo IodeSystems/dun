@@ -800,48 +800,6 @@ func (h *Harness) rebuildTools() {
 	h.rebuildLean() // bash, read, write (leantools.go)
 }
 
-// toolSetDelta describes what appeared and disappeared, grouped by server, or
-// "" when nothing changed.
-//
-// Names, not schemas: the schemas themselves ride every request in the tools
-// block, so repeating them here would pay for the same bytes twice. What the
-// model cannot see there is that the set CHANGED — it reasoned two turns ago
-// about not having search, and will keep acting on that until told otherwise.
-//
-// moved maps a server now hosted in the shell to its namespace: its tools
-// leaving the list is a move, not "turned off".
-func toolSetDelta(before, after []mcpmgr.MCPTool, moved map[string]string) string {
-	was := toolsByServer(before)
-	now := toolsByServer(after)
-	var lines []string
-	for _, id := range serverOrder(was, now) {
-		added := missing(now[id], was[id])
-		removed := missing(was[id], now[id])
-		ns, isMoved := moved[id]
-		switch {
-		case isMoved && len(now[id]) == 0 && len(removed) > 0:
-			lines = append(lines, fmt.Sprintf("%s moved into the shell — call it through eval as %s.<tool>(…); help(%q) lists its commands; no longer callable directly: %s",
-				id, ns, ns, strings.Join(removed, ", ")))
-		case len(was[id]) == 0 && len(added) > 0:
-			lines = append(lines, fmt.Sprintf("%s is now available: %s", id, strings.Join(added, ", ")))
-		case len(now[id]) == 0 && len(removed) > 0:
-			lines = append(lines, fmt.Sprintf("%s was turned off; no longer callable: %s", id, strings.Join(removed, ", ")))
-		default:
-			if len(added) > 0 {
-				lines = append(lines, fmt.Sprintf("%s gained: %s", id, strings.Join(added, ", ")))
-			}
-			if len(removed) > 0 {
-				lines = append(lines, fmt.Sprintf("%s lost: %s", id, strings.Join(removed, ", ")))
-			}
-		}
-	}
-	if len(lines) == 0 {
-		return ""
-	}
-	return "your tools changed — " + strings.Join(lines, "; ") +
-		". Use what is there now; do not call what is gone."
-}
-
 func toolsByServer(tools []mcpmgr.MCPTool) map[string][]string {
 	out := map[string][]string{}
 	for _, t := range tools {

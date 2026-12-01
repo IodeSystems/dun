@@ -3,7 +3,6 @@ package harness
 import (
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
@@ -20,27 +19,6 @@ import (
 func NoDirWorkspace() (string, error) {
 	d := filepath.Join(DunHome(), "nodir")
 	return d, os.MkdirAll(d, 0o700)
-}
-
-// needsDir reports whether s needs a project directory: poly-lsp and raglit
-// (they index one), or a server whose command, arguments or environment
-// name the workspace.
-func needsDir(s mcpserver.Server, workspace string) bool {
-	if s.ID == mcpserver.ServerCode {
-		return true
-	}
-	if s.ID == mcpserver.ServerDocs {
-		return false // other indexes, memory and skills; the workspace is not read (ragworkspace.go)
-	}
-	if s.ID == mcpserver.ServerShell {
-		return false // its --files-dir is the session's directory, which it has
-	}
-	for _, part := range append(append([]string{s.Command}, s.Args...), s.Env...) {
-		if workspace != "" && strings.Contains(part, workspace) {
-			return true
-		}
-	}
-	return false
 }
 
 // withoutDirServers is servers less those that need a directory, for a

@@ -501,26 +501,6 @@ func (j *bgJob) reportMayWake(now time.Time) bool {
 	return true
 }
 
-// feedInput writes text to the job's stdin FIFO. It returns an error message
-// when the job has no stdin pipe (exec stdin:true was not used) or the write
-// failed; "" on success.
-func (j *bgJob) feedInput(text string) string {
-	j.mu.Lock()
-	w := j.stdin
-	done := j.done
-	j.mu.Unlock()
-	if done {
-		return fmt.Sprintf("ERROR: job #%d is already finished; its stdin is closed", j.id)
-	}
-	if w == nil {
-		return fmt.Sprintf("ERROR: job #%d was not started with exec stdin:true; it has no stdin pipe", j.id)
-	}
-	if _, err := w.Write([]byte(text)); err != nil {
-		return fmt.Sprintf("ERROR: writing to job #%d stdin: %v", j.id, err)
-	}
-	return ""
-}
-
 // finish records the outcome and releases whoever is waiting on it. If the job
 // was already promoted it also announces itself, because a background job's
 // completion is news; a provisional job's is not — the tool call that started
@@ -1161,41 +1141,6 @@ func (h *Harness) bgJobList() []*bgJob {
 	}
 	sort.Slice(out, func(a, b int) bool { return out[a].id < out[b].id })
 	return out
-}
-
-func describeMonitor(m bgMonitor) string {
-	if m.Mute {
-		return "monitor: MUTED (no progress, no completion notice)"
-	}
-	parts := []string{"completion notice on"}
-	var every []string
-	if m.EveryBytes > 0 {
-		every = append(every, procstat.Bytes(float64(m.EveryBytes)))
-	}
-	if m.EverySecs > 0 {
-		every = append(every, fmt.Sprintf("%ds", m.EverySecs))
-	}
-	if len(every) > 0 {
-		parts = append(parts, "a report of how much was written every "+strings.Join(every, " or "))
-	} else {
-		parts = append(parts, "no progress reports")
-	}
-	if m.Match != nil {
-		parts = append(parts, "match /"+m.Match.String()+"/")
-	}
-	return "monitor: " + strings.Join(parts, ", ")
-}
-
-// usage is what the job's processes are doing, for the model: the group's
-// line and a verdict (internal/procstat). quiet is how long it has printed
-// nothing. A first sample has no rates, so it samples again a moment later.
-// ok is false when the group is unknown (a docker job) or the job is done.
-func (j *bgJob) usage(quiet time.Duration) (line, verdict string, ok bool) {
-	u, ok := j.sampleUsage()
-	if !ok {
-		return "", "", false
-	}
-	return u.Line(), u.Verdict(quiet), true
 }
 
 // sampleUsage reads the job's process group once, resampling a moment later

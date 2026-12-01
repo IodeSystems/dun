@@ -3,7 +3,6 @@ package harness
 import (
 	"context"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -67,19 +66,6 @@ func (r *nudgeRunner) Capabilities() llm.Capabilities {
 	return llm.Capabilities{}
 }
 
-// forcedAt is the indexes of the requests that forced a plan call.
-func (r *nudgeRunner) forcedAt() []int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	var at []int
-	for i, c := range r.choice {
-		if strings.Contains(c, `"plan_`) {
-			at = append(at, i)
-		}
-	}
-	return at
-}
-
 // sentHas reports whether request i carried text anywhere in its messages.
 func (r *nudgeRunner) sentHas(i int, text string) bool {
 	r.mu.Lock()
@@ -89,15 +75,6 @@ func (r *nudgeRunner) sentHas(i int, text string) bool {
 	}
 	for _, m := range r.sent[i] {
 		if strings.Contains(m.Content, text) {
-			return true
-		}
-	}
-	return false
-}
-
-func (r *nudgeRunner) anySentHas(text string) bool {
-	for i := range r.calls() {
-		if r.sentHas(i, text) {
 			return true
 		}
 	}
@@ -120,21 +97,6 @@ func nudgeCall(id, name, args string) *llm.ToolCall {
 	tc := &llm.ToolCall{ID: id, Type: "function"}
 	tc.Function.Name, tc.Function.Arguments = name, args
 	return tc
-}
-
-// execs runs `cmd` for rounds before upto, answering a forced round with a
-// plan add when plan is true, and ends with text.
-func execs(cmd string, upto int, plan bool) func(int, bool) *llm.ToolCall {
-	return func(i int, forced bool) *llm.ToolCall {
-		id := fmt.Sprintf("c%d", i)
-		if forced && plan {
-			return nudgeCall(id, "plan_add", `{"title":"finish","done_when":"it works"}`)
-		}
-		if i >= upto {
-			return nil
-		}
-		return nudgeCall(id, "exec", fmt.Sprintf(`{"command":%q}`, cmd))
-	}
 }
 
 // startNudge starts a session with the stalled-plan nudge off, so these tests

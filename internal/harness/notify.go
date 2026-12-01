@@ -2,7 +2,6 @@ package harness
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -14,7 +13,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/iodesystems/agentkit/agent"
-	"github.com/iodesystems/agentkit/mcpmgr"
 	"github.com/iodesystems/dun/internal/memory"
 )
 
@@ -296,32 +294,6 @@ const inlineMaxChars = 1500
 // docBodyFunc reads a document's whole text when it is at most max chars;
 // ok is false when it is longer, or could not be read.
 type docBodyFunc func(ctx context.Context, docID string, max int) (text string, ok bool)
-
-// docsBodyFetcher reads documents through the search role's get tool
-// (raglit's get_document) on the same server the finder searches. max_chars
-// is asked one over the cap, so a document exactly at the cap is
-// distinguishable from a truncated one. index, when set, is the attached
-// indexes' selector (attach.go), so a hit from one of them can be read.
-func docsBodyFetcher(mgr *mcpmgr.Manager, serverID, tool, index string) docBodyFunc {
-	return func(ctx context.Context, docID string, max int) (string, bool) {
-		args := map[string]any{"path": docID, "max_chars": max + 1}
-		if index != "" {
-			args["index"] = index
-		}
-		raw, err := mgr.CallTool(ctx, serverID, tool, args)
-		if err != nil {
-			return "", false
-		}
-		var doc struct {
-			Text      string `json:"text"`
-			Truncated bool   `json:"truncated"`
-		}
-		if json.Unmarshal([]byte(raw), &doc) != nil || doc.Truncated || doc.Text == "" || len(doc.Text) > max {
-			return "", false
-		}
-		return doc.Text, true
-	}
-}
 
 // DocsNote is the aggregated proactive-RAG summary for one pass.
 type DocsNote struct {

@@ -89,14 +89,6 @@ type refusingRag struct{ *fakeRag }
 
 const oldDundRefusal = `rag: no index "sessions": a project has code, docs, memories, strategies`
 
-func (r refusingRag) Sync(context.Context, proto.RagSync) (*proto.RagSynced, error) {
-	return nil, errors.New(oldDundRefusal)
-}
-
-func (r refusingRag) Search(context.Context, proto.RagSearch) (*proto.RagHits, error) {
-	return nil, errors.New(oldDundRefusal)
-}
-
 // Spans already on disk (written while dund was down, or a resume) are
 // synced when the session starts.
 func TestSessionIndex_StartSyncsExistingFolds(t *testing.T) {

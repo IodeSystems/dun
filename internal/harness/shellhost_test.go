@@ -161,23 +161,6 @@ mcpshell mcp: serving on stdio`
 	}
 }
 
-// The model learns a hosted namespace from the system prompt — mcpshell's
-// eval description names none — and a move reads as a move.
-func TestShellHosted_ModelView(t *testing.T) {
-	sys := systemFor([]mcpmgr.MCPTool{{Name: "eval", ServerID: mcpserver.ServerShell}}, nil, nil, "", false, "corp_docs")
-	if !strings.Contains(sys, "corp_docs") || !strings.Contains(sys, `help("corp_docs")`) {
-		t.Errorf("system:\n%s", sys)
-	}
-	if strings.Contains(systemFor([]mcpmgr.MCPTool{{Name: "eval", ServerID: mcpserver.ServerShell}}, nil, nil, "", false), "hosted") {
-		t.Error("no hosted line without hosted servers")
-	}
-	before := []mcpmgr.MCPTool{{Name: "search", ServerID: "corp-docs"}}
-	note := toolSetDelta(before, nil, map[string]string{"corp-docs": "corp_docs"})
-	if !strings.Contains(note, "moved into the shell") || strings.Contains(note, "turned off") {
-		t.Errorf("delta: %q", note)
-	}
-}
-
 // mcpshell always gets a file toolkit rooted at the session's tree: added
 // when a configured shell's args left it out, never doubled, and an explicit
 // one is kept.

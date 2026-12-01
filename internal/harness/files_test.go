@@ -27,16 +27,6 @@ func startFiles(t *testing.T, cfg Config) *Harness {
 	return h
 }
 
-func fileToolNames(h *Harness) []string {
-	var out []string
-	for _, n := range h.ToolNames() {
-		if strings.HasPrefix(n, "file_") {
-			out = append(out, n)
-		}
-	}
-	return out
-}
-
 func dispatchFile(t *testing.T, h *Harness, name, args string) string {
 	t.Helper()
 	var tc llm.ToolCall

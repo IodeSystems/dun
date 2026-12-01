@@ -462,12 +462,3 @@ func hostWriteTool(ft *filetools.Toolset) string {
 	}
 	return ft.Name(filetools.Write)
 }
-
-// systemFilesFor is systemFiles, naming Host.exec when exec is hosted.
-func systemFilesFor(ft *filetools.Toolset, hostExec bool) string {
-	s := systemFiles(ft)
-	if hostExec {
-		s = strings.Replace(s, "in an exec call of their own", "with Host.exec, apart from edits", 1)
-	}
-	return s
-}
