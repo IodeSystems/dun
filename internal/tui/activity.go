@@ -28,6 +28,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/iodesystems/dun/internal/textfmt"
+	"github.com/iodesystems/dun/proto"
 )
 
 // Descent levels within the zone. Focus alone does not expand it — → does,
@@ -130,7 +131,7 @@ func keepChanged(old, cur []agentRow) []agentRow {
 
 // elapsed is the child's run time, counted to now while it runs.
 func (a agentRow) elapsed(now time.Time) int {
-	if a.state != "running" || a.at.IsZero() || now.Before(a.at) {
+	if !proto.AgentBusy(a.state) || a.at.IsZero() || now.Before(a.at) {
 		return a.seconds
 	}
 	return a.seconds + int(now.Sub(a.at)/time.Second)
@@ -205,7 +206,7 @@ func (j jobRow) elapsed(now time.Time) int {
 func (m tuiModel) liveAgents() int {
 	n := 0
 	for _, a := range m.agents {
-		if a.state == "running" || a.state == "idle" {
+		if proto.AgentBusy(a.state) || a.state == "idle" {
 			n++
 		}
 	}
@@ -346,6 +347,8 @@ func (m tuiModel) baseRows() []actRow {
 func agentActRow(a agentRow, now time.Time) actRow {
 	mark, style := "·", StDim
 	switch {
+	case a.state == proto.AgentWaitingJob:
+		mark, style = "⧗", StTool
 	case a.state == "running":
 		mark, style = "▸", StTool
 	case a.state == "idle":
@@ -372,12 +375,12 @@ func agentActRow(a agentRow, now time.Time) actRow {
 		detail = a.prompt
 	}
 	recent := a.changed
-	if a.state == "running" {
+	if proto.AgentBusy(a.state) {
 		recent = now
 	}
 	group := groupDone
 	switch a.state {
-	case "running":
+	case "running", proto.AgentWaitingJob:
 		group = groupWorking
 	case "idle":
 		group = groupIdle
@@ -388,7 +391,7 @@ func agentActRow(a agentRow, now time.Time) actRow {
 	}
 	// A live child whose plan node is blocked will not get on by itself.
 	// A stopped or dismissed one's node goes back to the main agent.
-	if a.blocked != "" && (a.state == "running" || a.state == "idle") {
+	if a.blocked != "" && (proto.AgentBusy(a.state) || a.state == "idle") {
 		row.mark, row.style, row.attn, row.group = "⚠", stAsk, true, groupAttn
 		row.detail = "blocked: " + a.blocked
 		row.why = fmt.Sprintf("agent #%d blocked: %s", a.id, a.blocked)

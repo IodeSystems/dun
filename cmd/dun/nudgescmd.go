@@ -171,6 +171,7 @@ func nudgesEdit(verb string, args []string) (string, error) {
 		return "", fmt.Errorf("no nudge %q (dun nudges lists them)", name)
 	}
 	var unit string
+	var kd harness.NudgeKnob
 	if knob == "on" {
 		if d.Fixed || d.Limit {
 			return "", fmt.Errorf("%s is always in force: it has no on", name)
@@ -179,7 +180,7 @@ func nudgesEdit(verb string, args []string) (string, error) {
 		found := false
 		for _, k := range d.Knobs {
 			if k.Name == knob {
-				found, unit = true, k.Unit
+				found, unit, kd = true, k.Unit, k
 			}
 		}
 		if !found {
@@ -228,6 +229,9 @@ func nudgesEdit(verb string, args []string) (string, error) {
 		}
 		if err != nil || n < 0 {
 			return "", fmt.Errorf("%s: want a whole number ≥ 0, not %q", args[0], args[1])
+		}
+		if (kd.Min > 0 && n < kd.Min) || (kd.Max > 0 && n > kd.Max) {
+			return "", fmt.Errorf("%s: want %d to %d %s, not %d", args[0], kd.Min, kd.Max, unit, n)
 		}
 		if set.Knobs == nil {
 			set.Knobs = map[string]int{}

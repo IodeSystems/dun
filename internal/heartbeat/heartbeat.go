@@ -23,37 +23,53 @@ import (
 //     evidence of life, so each resets the clock. A chatty job never triggers a
 //     reminder at all, which is the correct amount of reminding for something
 //     you are already hearing from.
-//   - It BACKS OFF while quiet: 1m, 5m, 10m, 30m, 1h, then hourly. The value of
-//     the reminder is highest early, because most wedges are immediate, and its
-//     cost is highest late, where an hourly line is a rounding error against
-//     something that has been running all afternoon.
+//   - It runs at a FIXED interval while quiet: every 5m by default, settable
+//     per job (bash heartbeat, dunctl bash monitor --heartbeat) and per
+//     session (jobs.heartbeat, agents.heartbeat), from 1m to 60m (USER
+//     2026-12-01). It replaced a backoff (1m, 5m, 10m, 30m, 1h, then hourly):
+//     a long build was reported at 1m, 6m and 16m, and then hardly at all.
 //
 // It carries no output. One line saying what it is and how long it has been
 // quiet; reading what it actually produced stays an explicit ask (jobs).
 
-// schedule is how long silence must last before each successive reminder.
-var schedule = []time.Duration{
-	time.Minute, 5 * time.Minute, 10 * time.Minute, 30 * time.Minute, time.Hour,
-}
+// Default is the interval when nothing sets one; Min and Max bound a set one.
+const (
+	Default = 5 * time.Minute
+	Min     = time.Minute
+	Max     = 60 * time.Minute
+)
 
-// every is the interval once the schedule above is exhausted.
-const every = time.Hour
+// Clamp is d within [Min, Max], and whether it had to be moved. d <= 0 is
+// Default, not clamped.
+func Clamp(d time.Duration) (time.Duration, bool) {
+	switch {
+	case d <= 0:
+		return Default, false
+	case d < Min:
+		return Min, true
+	case d > Max:
+		return Max, true
+	}
+	return d, false
+}
 
 // Beat tracks when something last spoke and fires while it does not.
 //
-// The schedule is per-instance rather than read from the package vars at fire
+// The interval is per-instance rather than read from a package var at fire
 // time: a test shortens it by constructing one, never by writing to a global
 // that a running goroutine is reading. The first version did the latter and
-// -race caught it.
+// -race caught it. Every is read under mu (SetEvery changes it while Run
+// runs); it is a field so a test can construct one.
 type Beat struct {
-	Sched []time.Duration
 	Every time.Duration
 
 	mu   sync.Mutex
 	Last time.Time
 	// gen is bumped only by Spoke(), so the loop can tell "it said something
-	// while I was waiting" (reset the backoff) from "I fired" (advance it).
-	gen int
+	// while I was waiting" (wait again) from "I fired". spoke is when it last
+	// spoke (zero: since Last was first set), what a reminder measures.
+	gen   int
+	spoke time.Time
 
 	// Now and Sleep are the clock; nil is the real one. A test sets both to
 	// step the loop by hand: real sleeps of a few milliseconds failed CI
@@ -77,39 +93,60 @@ func (b *Beat) sleep(d time.Duration) {
 	time.Sleep(d)
 }
 
-func New() *Beat {
-	return &Beat{Sched: schedule, Every: every, Last: time.Now()}
+// New is a Beat that fires every d of silence (Default for d <= 0; the
+// caller clamps).
+func New(d time.Duration) *Beat {
+	if d <= 0 {
+		d = Default
+	}
+	return &Beat{Every: d, Last: time.Now()}
 }
 
-// Spoke records that the thing produced something on its own, which resets both
-// the timer and the backoff — it has just proved it is alive, so the next
-// silence deserves the same early attention as the first.
-func (b *Beat) Spoke() {
+// SetEvery changes the interval. It applies from the next reminder: the
+// wait under way is not cut short.
+func (b *Beat) SetEvery(d time.Duration) {
 	b.mu.Lock()
-	b.Last, b.gen = b.now(), b.gen+1
+	b.Every = d
 	b.mu.Unlock()
 }
 
-// interval is how much silence the nth reminder waits for.
-func (b *Beat) interval(step int) time.Duration {
-	if len(b.Sched) == 0 {
-		return b.Every
+// Interval is the interval in force.
+func (b *Beat) Interval() time.Duration {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.intervalLocked()
+}
+
+func (b *Beat) intervalLocked() time.Duration {
+	if b.Every <= 0 {
+		return Default
 	}
-	if step < len(b.Sched) {
-		return b.Sched[step]
-	}
-	return b.Sched[len(b.Sched)-1] + time.Duration(step-len(b.Sched)+1)*b.Every
+	return b.Every
+}
+
+// Spoke records that the thing produced something on its own, which resets
+// the timer: it has just proved it is alive.
+func (b *Beat) Spoke() {
+	b.mu.Lock()
+	b.Last, b.gen = b.now(), b.gen+1
+	b.spoke = b.Last
+	b.mu.Unlock()
 }
 
 // Run fires until done reports true. fire is given how long the thing has been
-// quiet, which is the only number the reminder is actually about.
+// quiet (since it last spoke, or since Run began), which is the only number
+// the reminder is actually about.
 func (b *Beat) Run(done func() bool, fire func(quiet time.Duration)) {
-	for step := 0; ; {
+	b.mu.Lock()
+	if b.spoke.IsZero() {
+		b.spoke = b.Last
+	}
+	b.mu.Unlock()
+	for {
 		b.mu.Lock()
-		last, gen := b.Last, b.gen
+		last, gen, iv := b.Last, b.gen, b.intervalLocked()
 		b.mu.Unlock()
 
-		iv := b.interval(step)
 		if wait := last.Add(iv).Sub(b.now()); wait > 0 {
 			b.sleep(wait)
 		}
@@ -118,19 +155,17 @@ func (b *Beat) Run(done func() bool, fire func(quiet time.Duration)) {
 		}
 
 		b.mu.Lock()
-		spoke := b.gen != gen
+		spoke, quiet := b.gen != gen, b.now().Sub(b.spoke)
 		if !spoke {
 			// Measure the NEXT interval from this reminder, not from the silence
-			// that earned it, or the backoff would fire the whole schedule at
-			// once. Not a Spoke(): the thing itself still has not said anything.
+			// that earned it, or every later check would fire at once. Not a
+			// Spoke(): the thing itself still has not said anything.
 			b.Last = b.now()
 		}
 		b.mu.Unlock()
 		if spoke {
-			step = 0 // debounced: it is alive, start the schedule over
-			continue
+			continue // debounced: it is alive, wait a whole interval again
 		}
-		fire(iv)
-		step++
+		fire(quiet)
 	}
 }

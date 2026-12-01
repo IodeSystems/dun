@@ -261,6 +261,57 @@ func (u Usage) Verdict(quiet time.Duration) string {
 	return ""
 }
 
+// Hung reports whether Verdict's reading after quiet is that the group is
+// stuck rather than slow: nothing left in it, only zombies, or every
+// process asleep (no CPU, no IO, not on the network) with no output for 2m,
+// the "looks stuck" verdict. Waiting on disk or the network, busy on CPU,
+// or not measured yet is not hung.
+func (u Usage) Hung(quiet time.Duration) bool {
+	if len(u.Procs) == 0 {
+		return true
+	}
+	live, d := 0, 0
+	for _, p := range u.Procs {
+		if p.State == "D" {
+			d++
+		}
+		if p.State != "Z" {
+			live++
+		}
+	}
+	switch {
+	case live == 0:
+		return true
+	case d > 0, !u.Rated, u.CPU >= 1:
+		return false
+	case u.ReadBps >= 0 && u.ReadBps+u.WritBps >= 1024:
+		return false
+	case len(filterNetwork(wchanList(u))) > 0:
+		return false
+	}
+	return quiet >= 2*time.Minute
+}
+
+// StdinBlocked reports whether the group is idle on a pipe read: a process
+// asleep reading a pipe (pipe_read; pipe_wait_readable on newer kernels)
+// while none uses CPU, waits on disk or on the network. A pipeline whose
+// first command still works (its reader waits on the pipe) is not.
+func (u Usage) StdinBlocked() bool {
+	if !u.Rated || u.CPU >= 1 || len(filterNetwork(wchanList(u))) > 0 {
+		return false
+	}
+	pipe := false
+	for _, p := range u.Procs {
+		switch {
+		case p.State == "D", p.State == "R":
+			return false
+		case p.State == "S" && (strings.Contains(p.WChan, "pipe_read") || strings.Contains(p.WChan, "pipe_wait_readable")):
+			pipe = true
+		}
+	}
+	return pipe
+}
+
 // isNetworkWchan reports whether a wchan name indicates a network wait:
 // TCP/UDP socket operations, accept, connect, recv, send, or the NAPI poll
 // loop. A job sleeping in one of these is waiting for the network, not

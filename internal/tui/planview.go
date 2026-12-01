@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/iodesystems/dun/internal/textfmt"
+	"github.com/iodesystems/dun/proto"
 )
 
 // /plan in the TUI: a screen (panes.go) with a status pane (how much is done,
@@ -468,7 +469,7 @@ func (v *planView) motion(r planRow) (mark string, style *lipgloss.Style, tag st
 			state = "gone"
 		}
 		tag = fmt.Sprintf("agent %d %s", n, state)
-		if state == "running" && open {
+		if proto.AgentBusy(state) && open {
 			mark, v.animating = planSpin[v.live.phase%len(planSpin)], true
 			tag = fmt.Sprintf("agent %d working", n)
 		}

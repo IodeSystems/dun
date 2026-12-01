@@ -132,6 +132,7 @@ func leanBashDef(b ExecBackend) llm.ToolDef {
 		"`echo … > N.in`. Its end arrives as a notice: do not sleep, poll or re-run the command to check. ", int(execGrace.Seconds()), int(execGraceMax.Seconds())) + execWhere(b)
 	props := td.Function.Parameters.(map[string]any)["properties"].(map[string]any)
 	props["stdin"] = map[string]any{"type": "boolean", "description": "true: the command reads its stdin from the job's N.in FIFO. Default false (/dev/null)"}
+	props["heartbeat"] = map[string]any{"type": "string", "description": "if it becomes a job: a still-running reminder after this much silence, 1m to 60m (default 5m)"}
 	return td
 }
 

@@ -3,10 +3,13 @@ package acp
 import (
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
 
+	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -70,7 +73,13 @@ func uriPath(u string) string {
 // planEntries flattens dun's plan tree into ACP's flat list, in tree order.
 // A node under several parents is listed once (its repeats are skipped), a
 // dropped one not at all. Blocked reads as pending: ACP has no blocked.
-func planEntries(p *proto.Plan) []sdk.PlanEntry {
+//
+// A doing step a child owns ("child N", a lean step; "agent:N", a plan
+// node) says the child's state from agents, as of now: "(child 2:
+// working)", "(child 2: waiting on job, 12m)", "(child 2: idle)". The turn
+// may end while children work (USER 2026-12-01), so the entry shows whether
+// one still does.
+func planEntries(p *proto.Plan, agents map[int]proto.AgentInfo, now time.Time) []sdk.PlanEntry {
 	out := []sdk.PlanEntry{}
 	for _, r := range p.Rows {
 		if r.Repeat || r.Status == "dropped" {
@@ -80,6 +89,9 @@ func planEntries(p *proto.Plan) []sdk.PlanEntry {
 		switch r.Status {
 		case "doing":
 			e.Status = sdk.PlanEntryStatusInProgress
+			if n, ok := childOwner(r.Owner); ok {
+				e.Content += " (child " + strconv.Itoa(n) + ": " + childEntryState(agents, n, now) + ")"
+			}
 		case "done":
 			e.Status = sdk.PlanEntryStatusCompleted
 		}
@@ -89,6 +101,41 @@ func planEntries(p *proto.Plan) []sdk.PlanEntry {
 		out = append(out, e)
 	}
 	return out
+}
+
+// childOwner is the child number in a step's owner line: "child N" (lean)
+// or "agent:N" (a plan node).
+func childOwner(owner string) (int, bool) {
+	rest, ok := strings.CutPrefix(owner, "child ")
+	if !ok {
+		rest, ok = strings.CutPrefix(owner, "agent:")
+	}
+	if !ok {
+		return 0, false
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(rest))
+	return n, err == nil
+}
+
+// childEntryState is child n's state in a few words, as of now.
+func childEntryState(agents map[int]proto.AgentInfo, n int, now time.Time) string {
+	a, ok := agents[n]
+	switch {
+	case !ok:
+		return "unknown"
+	case a.State == "running":
+		return "working"
+	case a.State == proto.AgentWaitingJob:
+		if a.WaitSince <= 0 {
+			return "waiting on job"
+		}
+		d := now.Sub(time.Unix(a.WaitSince, 0))
+		if d >= time.Minute {
+			d = d.Truncate(time.Minute)
+		}
+		return "waiting on job, " + textfmt.ShortDur(d)
+	}
+	return a.State
 }
 
 // availableCommands is dun's command table as ACP's: a command that takes
