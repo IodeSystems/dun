@@ -21,6 +21,7 @@ import (
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/repairs"
 	"github.com/iodesystems/dun/internal/sesslist"
+	"github.com/iodesystems/dun/proto"
 )
 
 // tuiOpts are the flags the TUI forwards to its `dun --engine` subprocess.
@@ -285,24 +286,26 @@ type tuiModel struct {
 	// answers it puts the texts in this composer (every client drops the
 	// rows; delivery.go).
 	unqueueAsk   bool
-	flashUntil   time.Time                      // when it goes
-	pulsePending bool                           // a pulse tick is scheduled
-	bandRaw      []string                       // the selected block's rows before the band, for a pulse step
-	bandAt       int                            // the pane row they start at
-	pg           pager                          // the pager (valid while paging)
-	scr          *paneScreen                    // a pushed screen over the pager (panes.go), or nil
-	scrCmd       tea.Cmd                        // what a screen's key left to run (/who asking dund again)
-	extWant      bool                           // /ext asked for the list (extview.go)
-	planWant     bool                           // /plan asked for the plan (planview.go)
-	journalWant  bool                           // /journal asked for the entries (journalview.go)
-	psGen        int                            // /ps's openings, so a stale reading is dropped (psscreen.go)
-	psSample     func() (dundcli.PSView, error) // /ps's reading; nil: dundcli.PSSampler (tests set it)
-	planTelling  *planTellTo                    // the composer is telling a plan node's owner (planview.go)
-	planBack     *planBackTo                    // the composer holds a /plan edit|drop line from /plan (planview.go)
-	planAt       *planBackTo                    // where /plan opens, nil the top (planview.go)
-	ctxSettings  map[string]any                 // /context config's settings in force, from the settings event
-	effort       string                         // /effort's level, from the settings event
-	effortWords  string                         // what that level does, from the settings event (the server's default, when it says)
+	flashUntil   time.Time                              // when it goes
+	pulsePending bool                                   // a pulse tick is scheduled
+	bandRaw      []string                               // the selected block's rows before the band, for a pulse step
+	bandAt       int                                    // the pane row they start at
+	pg           pager                                  // the pager (valid while paging)
+	scr          *paneScreen                            // a pushed screen over the pager (panes.go), or nil
+	scrCmd       tea.Cmd                                // what a screen's key left to run (/who asking dund again)
+	extWant      bool                                   // /ext asked for the list (extview.go)
+	planWant     bool                                   // /plan asked for the plan (planview.go)
+	journalWant  bool                                   // /journal asked for the entries (journalview.go)
+	psGen        int                                    // /ps's openings, so a stale reading is dropped (psscreen.go)
+	psSample     func() (dundcli.PSView, error)         // /ps's reading; nil: dundcli.PSSampler (tests set it)
+	sessionsGen  int                                    // /sessions' openings (sessionsview.go)
+	sessionsList func() ([]proto.SessionSummary, error) // /sessions' reading; nil: dundSessions (tests set it)
+	planTelling  *planTellTo                            // the composer is telling a plan node's owner (planview.go)
+	planBack     *planBackTo                            // the composer holds a /plan edit|drop line from /plan (planview.go)
+	planAt       *planBackTo                            // where /plan opens, nil the top (planview.go)
+	ctxSettings  map[string]any                         // /context config's settings in force, from the settings event
+	effort       string                                 // /effort's level, from the settings event
+	effortWords  string                                 // what that level does, from the settings event (the server's default, when it says)
 	// engineTiers and engineDefaultTier are the model tiers as the engine
 	// resolved them at its start (the settings event); nil from an older one.
 	engineTiers       []dunconfig.TierPick

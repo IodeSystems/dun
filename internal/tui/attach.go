@@ -236,6 +236,8 @@ func attachSession(o TuiOpts, after resumeAt) (*dunProc, error) {
 		}
 		after = resumeAt{}
 	}
+	// What this client is, for dund's session list (/sessions, dun sessions).
+	_ = json.NewEncoder(ac).Encode(proto.NewCommand("", &proto.ClientState{Kind: proto.ClientTUI}))
 
 	ch := make(chan tea.Msg, 256)
 	tw := newTraceWriter() // DUN_TRACE=path — see replay.go

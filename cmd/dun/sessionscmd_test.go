@@ -237,3 +237,57 @@ func TestSessions_IsSubcommand(t *testing.T) {
 		t.Error("sessions is not a subcommand")
 	}
 }
+
+// A running session shows its engine's state, clients, pending prompts and
+// last event; an editor waiting on prompts with the engine idle and quiet
+// for 30s is SPINNING, in the line and in --json.
+func TestSessions_LiveColumns(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	ws := sessionsWorkspace(t, map[string][]string{"20261125-100000": {"a"}, "20261125-110000": {"b"}}, map[string]time.Time{
+		"20261125-100000": sessionsNow.Add(-2 * time.Hour), "20261125-110000": sessionsNow.Add(-time.Hour)})
+	at := func(d time.Duration) string { return sessionsNow.Add(-d).UTC().Format(time.RFC3339) }
+	live := func() ([]proto.SessionSummary, error) {
+		return []proto.SessionSummary{
+			{ID: "20261125-100000", Workspace: ws, Running: true, State: proto.SessionIdle, LastEvent: "turn_state", LastEventAt: at(time.Minute),
+				Clients: []proto.ClientState{{Kind: proto.ClientACP, Name: "IntelliJ", Pending: 1, PendingSince: at(2 * time.Minute)}}},
+			{ID: "20261125-110000", Workspace: ws, Running: true, State: proto.SessionBusy, LastEvent: "token", LastEventAt: at(time.Second),
+				Clients: []proto.ClientState{{Kind: proto.ClientTUI}, {Kind: proto.ClientHeadless}}},
+		}, nil
+	}
+	out, _, _ := runSessions(t, sessionsOpts{ws: ws, n: 20, dund: live, width: 200})
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("want 2 lines:\n%s", out)
+	}
+	for _, want := range []string{"idle", "acp IntelliJ", "1 (2m)", "turn_state 1m", "SPINNING"} {
+		if !strings.Contains(lines[1], want) {
+			t.Errorf("spinning row lacks %q: %q", want, lines[1])
+		}
+	}
+	for _, want := range []string{"busy", "tui, headless", "token 1s"} {
+		if !strings.Contains(lines[0], want) {
+			t.Errorf("busy row lacks %q: %q", want, lines[0])
+		}
+	}
+	if strings.Contains(lines[0], "SPINNING") {
+		t.Errorf("busy row flagged: %q", lines[0])
+	}
+
+	out, _, _ = runSessions(t, sessionsOpts{ws: ws, n: 20, dund: live, json: true})
+	var got struct {
+		Sessions []sesslist.Row `json:"sessions"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatal(err)
+	}
+	var spin sesslist.Row
+	for _, r := range got.Sessions {
+		if r.ID == "20261125-100000" {
+			spin = r
+		}
+	}
+	if !spin.Spinning || spin.Pending != 1 || spin.PendingSince != at(2*time.Minute) || spin.State != "idle" || spin.Status != "running" ||
+		spin.LastEvent != "turn_state" || len(spin.Clients) != 1 || spin.Clients[0].Name != "IntelliJ" {
+		t.Errorf("json row: %+v", spin)
+	}
+}

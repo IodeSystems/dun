@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -38,6 +39,11 @@ type prompt struct {
 	slash  bool // a command: its reply answers it
 	gap    bool // in a turn when a snapshot stood in for missed events (gapIdle)
 	done   chan outcome
+	// n numbers the session's prompts for the trace; at is when it was sent;
+	// stuck: the trace said it is stuck (watch.go), once.
+	n     int
+	at    time.Time
+	stuck bool
 }
 
 type outcome struct {
@@ -99,8 +105,13 @@ func (s *session) submit(text string, imgs ...proto.Image) (*prompt, error) {
 	}
 	p.cid = s.link0().nextCID("p")
 	s.mu.Lock()
+	s.pn++
+	p.n, p.at = s.pn, time.Now()
+	behind := len(s.prompts)
 	s.prompts = append(s.prompts, p)
 	s.mu.Unlock()
+	s.trace.note(s.id, fmt.Sprintf("prompt id=%d queued_behind=%d", p.n, behind))
+	s.reportClient(false)
 	if err := s.send(p.cid, cmd); err != nil {
 		s.drop(p)
 		return nil, err
@@ -133,13 +144,15 @@ func (s *session) wait(ctx context.Context, p *prompt) (sdk.PromptResponse, erro
 
 func (s *session) drop(p *prompt) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	for i, q := range s.prompts {
 		if q == p {
 			s.prompts = append(s.prompts[:i], s.prompts[i+1:]...)
-			return
+			break
 		}
 	}
+	s.mu.Unlock()
+	s.trace.note(s.id, fmt.Sprintf("prompt dropped id=%d", p.n))
+	s.reportClient(false)
 }
 
 // finish answers the prompts keep does not keep, and keeps the rest.
@@ -158,8 +171,26 @@ func (s *session) finish(o outcome, take func(*prompt) bool) {
 	s.prompts = kept
 	s.mu.Unlock()
 	for _, p := range done {
+		s.trace.note(s.id, resolvedLine(p, o))
 		p.resolve(o)
 	}
+	if len(done) > 0 {
+		s.reportClient(false)
+	}
+}
+
+// resolvedLine is the trace's line for a prompt answered: its number, stop
+// reason and error. Never its text.
+func resolvedLine(p *prompt, o outcome) string {
+	stop := string(o.stop)
+	if stop == "" {
+		stop = "-"
+	}
+	e := "-"
+	if o.err != nil {
+		e = fmt.Sprintf("%q", o.err.Error())
+	}
+	return fmt.Sprintf("prompt resolved id=%d stop=%s err=%s age=%s", p.n, stop, e, time.Since(p.at).Round(time.Millisecond))
 }
 
 // promptParts is the prompt's text and images, its images numbered after

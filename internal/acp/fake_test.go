@@ -37,13 +37,16 @@ type fakeDund struct {
 	// editor gets the bridge's control "editor" commands (offer.go): not
 	// in cmds, so the tests that do not look for them do not see them.
 	editor chan proto.ControlCmd
+	// clients gets the bridge's client_state commands (watch.go), apart
+	// from cmds as editor's.
+	clients chan proto.ClientState
 }
 
 // The tests that do not set the config's events wait for them briefly.
 func init() { configWait = 50 * time.Millisecond }
 
 func newFakeDund(t *testing.T) *fakeDund {
-	return &fakeDund{t: t, cmds: make(chan proto.Command, 64), creates: make(chan proto.Create, 8), editor: make(chan proto.ControlCmd, 64)}
+	return &fakeDund{t: t, cmds: make(chan proto.Command, 64), creates: make(chan proto.Create, 8), editor: make(chan proto.ControlCmd, 64), clients: make(chan proto.ClientState, 64)}
 }
 
 func (f *fakeDund) dial() (net.Conn, error) {
@@ -101,6 +104,11 @@ func (f *fakeDund) serve(c net.Conn) {
 			f.write(c, ev)
 			f.subs = append(f.subs, c)
 			f.mu.Unlock()
+		case *proto.ClientState:
+			select {
+			case f.clients <- *p:
+			default:
+			}
 		case *proto.ControlCmd:
 			if p.ID == "editor" {
 				select {

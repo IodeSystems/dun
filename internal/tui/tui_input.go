@@ -783,6 +783,12 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case psTickMsg:
 		return m.notePSTick(msg)
 
+	case sessionsMsg:
+		return m.noteSessions(msg)
+
+	case sessionsTickMsg:
+		return m.noteSessionsTick(msg)
+
 	case renderTickMsg:
 		// One frame per tick at most, no matter how fast the tokens arrive.
 		m.tickPending = false

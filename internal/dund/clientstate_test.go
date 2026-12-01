@@ -1,0 +1,105 @@
+package dund
+
+import (
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/iodesystems/dun/proto"
+)
+
+// A client's client_state shows in the session list until it detaches or
+// closes; an attached client that sent none is headless. The engine's last
+// event and its state are there too.
+func TestSessionListClients(t *testing.T) {
+	svc, _, _ := newSvc(t)
+	sock := filepath.Join(t.TempDir(), "dund.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go NewServer(svc, UnixPeer).Serve(ln)
+	me := "unix:" + strconv.Itoa(os.Getuid())
+
+	a := dial(t, sock)
+	a.send("c1", "", &proto.Create{Workspace: t.TempDir()})
+	id := a.until(ackOf("c1")).Session
+	a.send("c2", id, &proto.Subscribe{})
+	a.until(ackOf("c2"))
+	b := dial(t, sock)
+	b.send("c3", id, &proto.Subscribe{})
+	b.until(ackOf("c3"))
+	since := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
+	a.send("c4", id, &proto.ClientState{Kind: proto.ClientACP, Name: "IntelliJ 2026.3", Pending: 2, PendingSince: since})
+	if p := a.until(ackOf("c4")).Payload.(*proto.Ack); p.Error != "" {
+		t.Fatal(p.Error)
+	}
+
+	sum := func() proto.SessionSummary {
+		for _, s := range svc.List(me) {
+			if s.ID == id {
+				return s
+			}
+		}
+		t.Fatal("session not listed")
+		return proto.SessionSummary{}
+	}
+	s := sum()
+	if len(s.Clients) != 2 || s.Clients[0].Kind != proto.ClientACP || s.Clients[0].Pending != 2 ||
+		s.Clients[0].Name != "IntelliJ 2026.3" || s.Clients[1].Kind != proto.ClientHeadless {
+		t.Fatalf("clients: %+v", s.Clients)
+	}
+	if n, at := s.Pending(); n != 2 || at.Format(time.RFC3339) != since {
+		t.Fatalf("pending: %d %v", n, at)
+	}
+	if s.State != proto.SessionIdle || s.LastEvent == "" || s.LastEventAt == "" {
+		t.Fatalf("state %q last %q at %q", s.State, s.LastEvent, s.LastEventAt)
+	}
+
+	// Detached, its state goes.
+	a.send("c5", id, &proto.Detach{})
+	a.until(ackOf("c5"))
+	if s := sum(); len(s.Clients) != 1 || s.Clients[0].Kind != proto.ClientHeadless {
+		t.Fatalf("after detach: %+v", s.Clients)
+	}
+
+	// A closed connection's state goes too.
+	b.send("c6", id, &proto.ClientState{Kind: proto.ClientTUI})
+	b.until(ackOf("c6"))
+	if s := sum(); len(s.Clients) != 1 || s.Clients[0].Kind != proto.ClientTUI {
+		t.Fatalf("tui: %+v", s.Clients)
+	}
+	b.c.Close()
+	deadline := time.Now().Add(10 * time.Second)
+	for len(sum().Clients) != 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("after close: %+v", sum().Clients)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// The state follows turn_state: busy in a turn, asking on a question.
+func TestSummaryState(t *testing.T) {
+	s := &session{running: true, log: proto.NewLog("s1", 16), id: "s1", workspace: t.TempDir()}
+	s.track(proto.NewEvent(&proto.TurnState{Phase: proto.PhaseWorking}))
+	if got := s.summary(); got.State != proto.SessionBusy || got.LastEvent != "turn_state" {
+		t.Fatalf("busy: %+v", got)
+	}
+	s.track(proto.NewEvent(&proto.TurnState{Phase: proto.PhaseWaitingAnswer, Ask: &proto.Ask{AskID: "a1"}}))
+	if got := s.summary(); got.State != proto.SessionAsking {
+		t.Fatalf("asking: %+v", got)
+	}
+	s.track(proto.NewEvent(idleTurn()))
+	if got := s.summary(); got.State != proto.SessionIdle {
+		t.Fatalf("idle: %+v", got)
+	}
+	s.running = false
+	if got := s.summary(); got.State != "" {
+		t.Fatalf("stopped: %+v", got)
+	}
+}

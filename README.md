@@ -415,6 +415,12 @@ timestamp says when but never which. `/resume <id>` goes straight there. Switchi
 that conversation and replays its transcript; the scrollback you were looking at
 is cleared, since it belongs to the session you just left.
 
+**See what every session is doing.** `/sessions` (and `dun sessions` in a
+shell) lists the sessions dund runs with their clients (tui, acp and the
+editor's name), busy, asking or idle, the editor prompts waiting and the
+oldest's age, and the engine's last event. `SPINNING` marks an editor that
+waits on prompts while dun is not busy and has said nothing for 30s.
+
 **A plain `dun` picks up where you left.** Started without `--resume` or
 `--continue`, dun asks dund for this workspace's newest session that no client
 (another terminal, a browser tab) is attached to, and resumes it — so sessions

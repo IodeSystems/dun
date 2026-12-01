@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -80,8 +81,15 @@ type session struct {
 	// writing to an engine that may itself be waiting for the reader.
 	actMu      sync.Mutex
 	lastActive time.Time
-	inTurn     bool
-	asking     bool
+	// lastEv and lastEvAt are the engine's last event and when it came, for
+	// the session list (summary).
+	lastEv   string
+	lastEvAt time.Time
+	// clients are what each attached connection said it is (client_state),
+	// by connection; dropped when it detaches, leaves or closes.
+	clients map[*conn]proto.ClientState
+	inTurn  bool
+	asking  bool
 	// turnStated: this engine sends turn_state, and inTurn, asking and ask
 	// follow it alone. Until then (an engine from before turn_state) they
 	// are inferred from turn, done, error, ask, mount and answered.
@@ -168,6 +176,7 @@ func (s *session) track(ev proto.Event) {
 	s.actMu.Lock()
 	defer s.actMu.Unlock()
 	s.lastActive = time.Now()
+	s.lastEv, s.lastEvAt = ev.Type, s.lastActive
 	switch p := ev.Payload.(type) {
 	case *proto.TurnState:
 		s.turnStated = true
@@ -370,15 +379,60 @@ func (s *session) isMember(principal string) bool { return slices.Contains(s.mem
 func (s *session) summary() proto.SessionSummary {
 	s.actMu.Lock()
 	last := s.lastActive
+	state := proto.SessionIdle
+	switch {
+	case s.asking:
+		state = proto.SessionAsking
+	case s.inTurn:
+		state = proto.SessionBusy
+	}
+	lastEv, lastEvAt := s.lastEv, s.lastEvAt
+	clients := make([]proto.ClientState, 0, len(s.clients))
+	for _, c := range s.clients {
+		clients = append(clients, c)
+	}
 	s.actMu.Unlock()
 	if mt, ok := transcriptTime(s.workspace, s.id); ok {
 		last = mt
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return proto.SessionSummary{LastActive: rfc3339(last), ID: s.id, Workspace: s.workspace, Owner: s.owner,
+	attached := s.log.Subscribers()
+	// The map's order is random: one order, so a list refreshed does not
+	// shuffle its clients.
+	slices.SortFunc(clients, func(a, b proto.ClientState) int {
+		return strings.Compare(a.Kind+"\x00"+a.Name+"\x00"+a.PendingSince, b.Kind+"\x00"+b.Name+"\x00"+b.PendingSince)
+	})
+	for range attached - len(clients) {
+		clients = append(clients, proto.ClientState{Kind: proto.ClientHeadless})
+	}
+	sum := proto.SessionSummary{LastActive: rfc3339(last), ID: s.id, Workspace: s.workspace, Owner: s.owner,
 		Members: slices.Clone(s.members), Running: s.running, LastSeq: s.log.Last(), Persist: s.persist,
-		Attached: s.log.Subscribers()}
+		Attached: attached, LastEvent: lastEv, LastEventAt: rfc3339(lastEvAt)}
+	if s.running {
+		sum.State = state
+	}
+	if len(clients) > 0 {
+		sum.Clients = clients
+	}
+	return sum
+}
+
+// setClient records what connection c said it is (client_state).
+func (s *session) setClient(c *conn, st proto.ClientState) {
+	s.actMu.Lock()
+	defer s.actMu.Unlock()
+	if s.clients == nil {
+		s.clients = map[*conn]proto.ClientState{}
+	}
+	s.clients[c] = st
+}
+
+// dropClient forgets what c said: it detached, left or closed.
+func (s *session) dropClient(c *conn) {
+	s.actMu.Lock()
+	defer s.actMu.Unlock()
+	delete(s.clients, c)
 }
 
 // transcriptTime is when the session's transcript was last written: the

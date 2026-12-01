@@ -180,6 +180,34 @@ releases on its own.
 - `--channel=` the channel this dun is already on is plain `/upgrade`; any
   other value is refused.
 
+## Client state
+
+dund's session list (`sessions`, `GET /api/v1/sessions`) says what each
+session's engine does and who follows it, so a client can see an editor
+waiting on a turn dun does not run: `state` (busy, asking, idle; from
+`turn_state`), `last_event` and `last_event_at` (the engine's last event,
+from `track`), and `clients`.
+
+- **Channel: a `client_state` command on the client's own dund connection**
+  (proto.ClientState: kind tui|acp, the ACP editor's clientInfo, pending
+  prompts and the oldest's time). The TUI sends it once after it subscribes;
+  the ACP bridge after it subscribes, on each new link, and at each change of
+  its pending prompts, from one goroutine (internal/acp/watch.go), so states
+  arrive in order and never hold up the event reader. dund keeps the last one
+  per connection and session and drops it when that connection detaches,
+  leaves or closes: no stale entry outlives its client. An attached client
+  that sent none shows as `headless`.
+- Not chosen: fields on `subscribe` (one-shot; pending changes after it), the
+  engine-bound control `editor` (the engine holds the offer, but dund lists
+  sessions without asking engines, and a stopped engine would lose it), and
+  dund inferring pending prompts (only the bridge knows which editor prompts
+  wait: dun queues messages, it does not hold a prompt open).
+- `SessionSummary.Spinning`: pending > 0, state not busy or asking, and no
+  event for 30s (proto.SpinAfter). `/sessions` and `dun sessions` show it.
+- Compatibility: an older dund does not know `client_state`, forwards it to
+  the engine as any other command, and the engine's input loop ignores an
+  unknown type (cmd/dun/inputstream.go): no error, no state shown.
+
 ## Remote API
 
 - **Named API tokens**: `dund token create <name>` prints a `dun_n_...` bearer

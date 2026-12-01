@@ -186,6 +186,23 @@ type conn struct {
 	// left, by session then agent id: a client that goes without "leave"
 	// would otherwise keep the engine streaming that child's entries.
 	views map[string]map[string]int
+	// told are the sessions this connection sent a client_state for: each
+	// forgets it when the connection detaches, leaves or closes.
+	told map[string]bool
+}
+
+// forgetClient drops what this connection told session id it is.
+func (c *conn) forgetClient(id string) {
+	c.mu.Lock()
+	told := c.told[id]
+	delete(c.told, id)
+	c.mu.Unlock()
+	if !told {
+		return
+	}
+	if ses, err := c.srv.svc.Get(c.who, id); err == nil {
+		ses.dropClient(c)
+	}
 }
 
 func (c *conn) close() {
@@ -197,11 +214,18 @@ func (c *conn) close() {
 			sub.Close()
 		}
 		c.subs = map[string]*proto.Subscription{}
+		told := c.told
+		c.told = nil
 		views := c.views
 		c.views = nil
 		c.mu.Unlock()
 		for ses := range views {
 			c.leaveViews(ses, views[ses])
+		}
+		for id := range told {
+			if ses, err := c.srv.svc.Get(c.who, id); err == nil {
+				ses.dropClient(c)
+			}
 		}
 		c.srv.mu.Lock()
 		delete(c.srv.conns, c)
@@ -344,7 +368,20 @@ func (c *conn) handle(cmd proto.Command) {
 			delete(c.subs, cmd.Session)
 		}
 		c.mu.Unlock()
+		c.forgetClient(cmd.Session)
 		c.ack(cmd, cmd.Session, nil)
+	case *proto.ClientState:
+		ses, err := svc.Get(c.who, cmd.Session)
+		if err == nil {
+			c.mu.Lock()
+			if c.told == nil {
+				c.told = map[string]bool{}
+			}
+			c.told[cmd.Session] = true
+			c.mu.Unlock()
+			ses.setClient(c, *p)
+		}
+		c.ack(cmd, cmd.Session, err)
 	case *proto.UIGet:
 		st, err := svc.UI(c.who, cmd.Session)
 		if err != nil {
@@ -455,6 +492,7 @@ func (c *conn) handle(cmd proto.Command) {
 		views := c.views[cmd.Session]
 		delete(c.views, cmd.Session)
 		c.mu.Unlock()
+		c.forgetClient(cmd.Session)
 		c.leaveViews(cmd.Session, views)
 		go func() { c.ack(cmd, cmd.Session, svc.Leave(c.who, cmd.Session)) }()
 	default:
