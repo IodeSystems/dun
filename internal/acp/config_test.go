@@ -240,3 +240,23 @@ func TestSetModelRefusedByDund(t *testing.T) {
 		t.Fatal("not answered")
 	}
 }
+
+// A tier switch (/effort or Thinking naming another tier) restarts the
+// engine on the tier's model: its settings carry the new model and effort,
+// and the editor gets both options as they are now.
+func TestConfigUpdateOnTierSwitch(t *testing.T) {
+	r, _ := configRig(t)
+	r.ed.take()
+	r.d.emit(effortCommands("1.5"))
+	r.d.emit(&proto.Settings{Model: "org/m2", URL: "http://a", Provider: "a", Effort: "1.5"})
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, o := range configUpdates(r) {
+			if current(o, optModel) == "a/org/m2" && current(o, optEffort) == "1.5" {
+				return
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("no update with the new model and effort")
+}

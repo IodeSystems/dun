@@ -40,6 +40,7 @@ func init() {
 	event[JobUsage]("job_usage")
 	event[WebState]("web")
 	event[WakeHeld]("wake_held")
+	event[MoveRequest]("move_request")
 }
 
 // UpgradeHold tells an engine that an upgrade is pending (On) or no longer
@@ -67,6 +68,16 @@ type UpgradeHold struct {
 // conversation now, and the next turn reads them.
 type WakeHeld struct {
 	Count int `json:"count"`
+}
+
+// MoveRequest is an engine asking dund to restart it on the same flags and
+// conversation, so it starts on the model its settings now name: /effort
+// naming another tier moves a main with no model of its own to that tier's
+// model. dund keeps it out of the log and moves the engine at its next idle
+// (a running turn, question, job or sub-agent ends first). Why is the
+// reason, shown in the stopping state.
+type MoveRequest struct {
+	Why string `json:"why"`
 }
 
 // WebSet changes dund's HTTP listener while it runs (`dun dund enable|disable

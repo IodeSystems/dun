@@ -580,8 +580,14 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 				} else {
 					enginecmd.EffortLevel = h.Effort()
 					msg = "effort: " + effortSaid(h, enginecmd.EffortLevel) + " (saved; from the next request)"
-					if n := h.MainTierNote(enginecmd.EffortLevel); n != "" {
-						msg += "; " + n
+					// Main on a tier's model, /effort naming another tier: the
+					// engine restarts on that tier's model at its next idle
+					// (dund, proto.MoveRequest); a tier with none keeps this one.
+					if to, model, keep := h.MainTierMove(enginecmd.EffortLevel); model != "" {
+						msg = fmt.Sprintf("effort: now on %s: %s, effort %s (saved; the model switches at the turn's end)", to, model, enginecmd.EffortLevel)
+						em.emit(&proto.MoveRequest{Why: "effort names tier " + to + ": switching main to " + model})
+					} else if keep != "" {
+						msg += "; " + keep
 					}
 				}
 			}

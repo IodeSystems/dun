@@ -244,23 +244,24 @@ func (h *Harness) scaleWords(v string) string {
 	return w
 }
 
-// MainTierNote says, for main value v, when its tier's model is not the
-// one this session runs on: main's model came from a tier (no model of its
-// own) and v names another. The engine starts on a model; another is the
-// next start's. "" when nothing is to say.
-func (h *Harness) MainTierNote(v string) string {
+// MainTierMove says what main value v does to a session whose model came
+// from a tier (cmd/dun: no model of its own) when v names another tier: to
+// is that tier and model its model, to move to it (the engine restarts on
+// it); keep, when the tier has no model or cannot be served, the reason the
+// session keeps its own. All empty when v changes no tier.
+func (h *Harness) MainTierMove(v string) (to, model, keep string) {
 	from := h.mainModelTier()
 	if from == "" || !isScaleValue(v) {
-		return ""
+		return "", "", ""
 	}
 	tier, _, _ := parseScale(v)
 	if tier == from {
-		return ""
+		return "", "", ""
 	}
 	for _, t := range h.cfg.Tiers {
 		if t.Name == tier && t.on() && t.Off == "" {
-			return fmt.Sprintf("main's model is tier %s's (%s); tier %s's (%s) from the next start", from, h.cfg.Endpoint.Model, tier, t.Model)
+			return tier, t.Model, ""
 		}
 	}
-	return fmt.Sprintf("main's model is tier %s's (%s); tier %s has no model (/model sets one, or main's own)", from, h.cfg.Endpoint.Model, tier)
+	return "", "", fmt.Sprintf("tier %s has no model to serve: staying on tier %s's %s (/model sets one, or main's own)", tier, from, h.cfg.Endpoint.Model)
 }

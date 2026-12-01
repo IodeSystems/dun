@@ -532,6 +532,10 @@ func (s *session) readEvents(eng Engine, done chan struct{}, sc *bufio.Scanner, 
 				s.svc.heldAfterStop(s)
 				continue
 			}
+			if m, ok := ev.Payload.(*proto.MoveRequest); ok { // dund's, not the clients'
+				s.requestMove(m.Why)
+				continue
+			}
 			cont := s.isContinued()
 			s.track(ev)
 			s.log.Append(ev)

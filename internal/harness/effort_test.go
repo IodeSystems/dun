@@ -165,3 +165,38 @@ func TestServerThinking_DefaultInWords(t *testing.T) {
 		}
 	}
 }
+
+// Main on a tier's model, /effort naming another tier: that tier's model
+// is the move; a tier with no model or off keeps this one, with the reason;
+// the same tier, or main's own model, moves nothing.
+func TestMainTierMove(t *testing.T) {
+	cfg := Config{
+		Endpoint:   Endpoint{Model: "mid"},
+		MainSource: "tiers.medium",
+		Tiers: []Tier{
+			{Name: TierLow, Model: "small"},
+			{Name: TierMedium, Model: "mid"},
+			{Name: TierHigh, Model: "big", Off: "not logged in"},
+		},
+	}
+	h := &Harness{cfg: cfg}
+	if to, m, keep := h.MainTierMove("1.5"); to != TierLow || m != "small" || keep != "" {
+		t.Errorf("low: %q %q %q", to, m, keep)
+	}
+	if to, m, keep := h.MainTierMove("2.9"); to != "" || m != "" || keep != "" {
+		t.Errorf("same tier: %q %q %q", to, m, keep)
+	}
+	if to, m, keep := h.MainTierMove("3.5"); to != "" || m != "" || !strings.Contains(keep, "staying on tier medium's mid") {
+		t.Errorf("off tier: %q %q %q", to, m, keep)
+	}
+	cfg.Tiers = cfg.Tiers[:2]
+	h = &Harness{cfg: cfg}
+	if _, m, keep := h.MainTierMove("3"); m != "" || keep == "" {
+		t.Errorf("no model: %q %q", m, keep)
+	}
+	cfg.MainSource = "flag"
+	h = &Harness{cfg: cfg}
+	if to, m, keep := h.MainTierMove("1.5"); to != "" || m != "" || keep != "" {
+		t.Errorf("own model: %q %q %q", to, m, keep)
+	}
+}

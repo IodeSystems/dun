@@ -3012,7 +3012,7 @@ failure was dun's own (`sideguard.go` fails any side call on a length stop).
   `default` (nothing sent). Main's value picks a tier and a thinking
   level, as a child's: 2.5 is the medium tier's model at `.5`. Code:
   `internal/harness/effort.go` (CanonMainEffort, SetEffort, the saved
-  value, MigrateSavedEffort), `effortscale.go` (mainLevel, MainTierNote),
+  value, MigrateSavedEffort), `effortscale.go` (mainLevel, MainTierMove),
   `leaneffort.go` (stepLevel), `cmd/dun/tiers.go` (mainTierModel,
   migrateMainEffort), `internal/dunconfig/tiers.go` (MainEffortScale,
   SessionTier), `internal/leanplan/effort.go` (CanonEffort, MainPoints),
@@ -3063,6 +3063,9 @@ failure was dun's own (`sideguard.go` fails any side call on a length stop).
   shows the value, its word and the level.
 - **Children** with no effort of their own take the saved value's decimal
   on their model (before, the saved level as it was).
-- **Not done**: a mid-session `/effort` that changes tier does not restart
-  the engine on the new tier's model (only a session whose main has no
-  model of its own is affected).
+- **Tier switch (USER 2026-12-01)**: main on a tier's model (no model of
+  its own) and `/effort` or ACP Thinking naming another tier switches main
+  to that tier's model at the next idle, by the engine's `move_request`
+  to dund (restart on the same flags, as a stale engine moves); a tier with
+  no model or an off provider keeps the model and says so. Chosen over
+  "the next start's" because the editor showed one model and ran another.
