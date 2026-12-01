@@ -102,10 +102,10 @@ func TestResolve_Precedence(t *testing.T) {
 			t.Errorf("%s:\n got %+v\nwant %+v", c.name, g, c.want)
 		}
 	}
-	// An unavailable tier is the child default, said.
+	// An unavailable tier is the child default, said, at the tier's built-in effort.
 	rr := r
 	rr.Cfg.Tiers = []Tier{{Name: TierLow, Provider: "gone", Model: "small", Off: "no saved provider gone"}}
-	if got := rr.Resolve(ChildRole(TierLow), RoleArg{}); got.Model != "child-m" || got.Tier != "" || got.Note != "tier low unavailable: no saved provider gone" || got.Effort.Wanted != "" {
+	if got := rr.Resolve(ChildRole(TierLow), RoleArg{}); got.Model != "child-m" || got.Tier != "" || got.Note != "tier low unavailable: no saved provider gone" || got.Effort.Wanted != EffortLowest {
 		t.Errorf("off tier: %+v", got)
 	}
 }
@@ -267,9 +267,10 @@ func TestRoles_NoConfigSendsAsBefore(t *testing.T) {
 	type row struct{ wanted, effective string }
 	want := map[string]row{
 		RoleMain:              {EffortDefault, EffortDefault},
-		ChildRole(TierLow):    {"", EffortDefault},
+		// A tier with no model keeps its built-in effort (USER 2026-12-01).
+		ChildRole(TierLow):    {EffortLowest, EffortOff},
 		ChildRole(TierMedium): {"", EffortDefault},
-		ChildRole(TierHigh):   {"", EffortDefault},
+		ChildRole(TierHigh):   {EffortHigh, EffortHigh},
 		"fold":                {EffortLowest, EffortOff},
 		"rescue":              {EffortLowest, EffortOff},
 	}

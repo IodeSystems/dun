@@ -59,9 +59,9 @@ func RoleNames() []string {
 // "" is unset: main sends nothing (the server decides), a child inherits the
 // saved /effort level, a side call sends what it builds (nothing). fold and
 // rescue think as little as the model allows (a summarizer that thinks
-// spends its budget before it writes). A tier's default applies only when
-// the tier picks the model: a tier with no model is the child default, its
-// effort included.
+// spends its budget before it writes). A tier's default applies whether or
+// not the tier names a model (USER 2026-12-01; before, a tier with no model
+// took the child default's effort), below the child default's own effort.
 var roleDefaults = map[string]string{
 	ChildRole(TierLow):  EffortLowest,
 	ChildRole(TierHigh): EffortHigh,
@@ -298,7 +298,10 @@ func (r RoleResolver) child(t string, arg RoleArg, noTier bool) RoleChoice {
 		c.Effort.Wanted, c.EffortSource = tier.Effort, "tiers."+t+".effort"
 	case r.Cfg.ChildEffort != "":
 		c.Effort.Wanted, c.EffortSource = r.Cfg.ChildEffort, orStr(r.Cfg.ChildEffortSource, "facets.child")
-	case onTier && roleDefaults[ChildRole(t)] != "":
+	case c.ModelSource != srcCall && roleDefaults[ChildRole(t)] != "":
+		// The tier's built-in default, with a model or without (a tier with
+		// none runs on the child default at it: USER 2026-12-01, so a low or
+		// high step keeps low's or high's effort with no tiers configured).
 		c.Effort.Wanted, c.EffortSource = roleDefaults[ChildRole(t)], tierDefaultSource(t)
 	default:
 		c.EffortSource = srcInherit
@@ -320,7 +323,7 @@ func (r RoleResolver) TierDefaultNotes() []string {
 	var out []string
 	for _, t := range TierNames {
 		c := r.child(t, RoleArg{}, false)
-		if c.EffortSource == tierDefaultSource(t) {
+		if c.Tier != "" && c.EffortSource == tierDefaultSource(t) {
 			out = append(out, fmt.Sprintf("tier %s (%s) has no effort set: its spawns run at %s, the tier's default (before, the saved /effort level); set tiers.%s.effort to choose", t, c.Model, c.Effort.Wanted, t))
 		}
 	}

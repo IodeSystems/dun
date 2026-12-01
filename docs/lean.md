@@ -744,8 +744,9 @@ it goes to the main session.
 `internal/leanplan/effort.go`.) A step's `effort:` is on one scale:
 
 - `low`, `medium`, `high`, or `1`, `2`, `3`: the tier the child runs on, at
-  the tier's default effort (`tiers.<t>.effort`, else the tier's built-in:
-  low `lowest`, medium the saved `/effort` level, high `high`).
+  the tier's default effort (`tiers.<t>.effort`, else the child default's
+  effort if set, else the tier's built-in: low `lowest`, medium the saved
+  `/effort` level, high `high`), whether or not the tier has a model.
 - `N.F`, 1.0 to 3.9: tier N (1 low, 2 medium, 3 high) and F the thinking
   level on that tier's model: `.0` its lowest level, `.9` its highest,
   spread evenly over the levels the model takes. The ten decimals are cut

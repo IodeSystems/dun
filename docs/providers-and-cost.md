@@ -178,8 +178,8 @@ decision is "Roles and model profiles" in `decisions.md`.
   `/effort`) > the role's default.
 - Defaults: main unset (nothing sent), low `lowest`, medium unset (the
   child loads the saved `/effort` level), high `high`, fold and rescue
-  `lowest`, every other side call unset. A tier's default applies only
-  when the tier names a model.
+  `lowest`, every other side call unset. A tier's default applies with or
+  without a model (a tier with none runs on the child default at it).
 - Levels: `default`, `none` (`off` is read as it), `minimal`, `low`,
   `medium`, `high`, `xhigh`, `max`; config and flags also take `lowest`,
   the lowest level the model accepts (none, or minimal and up on a model

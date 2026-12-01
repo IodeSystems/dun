@@ -1479,10 +1479,6 @@ func (h *Harness) restoredAgentsNote(resumed []*subAgent, cut map[int]bool) stri
 
 // ── the tools ───────────────────────────────────────────────────────
 
-// agentEffortEnum is the agent tool's effort enum: every level, and lowest
-// (the least the child's model allows). off, the old name, is still read.
-var agentEffortEnum = append(append([]string(nil), EffortLevels...), EffortLowest)
-
 // The refusals of a spawn that names no usable node (USER 2026-11-10:
 // "Subagents should only be launchable via plan nodes!"). Each says the fix.
 const (

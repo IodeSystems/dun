@@ -2912,8 +2912,10 @@ history.
   are the knowledge, and the refusal is the correction.
 - **A word picks the tier only**: a step's `high` no longer also asks for
   the level high; the child runs at the tier's default effort
-  (`tiers.<t>.effort`, else low `lowest`, high `high`, medium the saved
-  `/effort` level; with the tier unconfigured, the child default's). A
+  (`tiers.<t>.effort`, else the child default's effort if one is set, else
+  the built-in: low `lowest`, high `high`, medium the saved `/effort`
+  level), with or without a model: a low or high step with no tiers
+  configured still thinks little or much. A
   decimal is how a step asks for a level. The parent's own `[>]` step
   keeps the word on the session model's ladder (it has no tier).
 - **`--effort` disambiguation**: on `dunctl agent run` (and a spawn's
@@ -2921,6 +2923,8 @@ history.
   provider level (`high`, `xhigh`, `lowest`) as before. A step's
   `effort:` is always the scale. A scale `--effort` names the tier unless
   `--tier` does; then only its decimal applies.
+- **Leftovers removed**: `harness/testdata/agent_tool_notier.golden.json`
+  and `agentEffortEnum`, unused since the agent tool went (09768cad).
 - **The validator**: agentkit's taskgraph checks a node's effort against
   its exported `Efforts` list; leanplan widens that list to the scale at
   init and rewrites the refusal into the scale's words, so no agentkit
