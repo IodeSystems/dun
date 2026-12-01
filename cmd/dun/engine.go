@@ -17,6 +17,7 @@ import (
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/enginecmd"
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/leanplan"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/numfmt"
 	"github.com/iodesystems/dun/internal/textfmt"
@@ -568,24 +569,26 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			go func() { em.emit(&proto.ControlEvent{ID: id, Action: action, Message: capsControl(ctx, action)}) }()
 			return
 		}
-		// /effort: bare says the level; a level is set, saved, and applies
-		// from the next request (dun/effort.go).
+		// /effort: bare says the value; a value on the scale (or a named
+		// point, or default) is set, saved, and applies from the next
+		// request (harness/effort.go). A provider level word is refused.
 		if id == "effort" {
-			msg := "effort: " + h.Effort() + " — " + h.EffortWords(h.Effort())
+			msg := "effort: " + effortSaid(h, h.Effort())
 			if action != "" {
 				if err := h.SetEffort(action); err != nil {
 					msg = "effort: " + err.Error()
 				} else {
 					enginecmd.EffortLevel = h.Effort()
-					msg = "effort: " + enginecmd.EffortLevel + " — " + h.EffortWords(enginecmd.EffortLevel) + " (saved; from the next request)"
+					msg = "effort: " + effortSaid(h, enginecmd.EffortLevel) + " (saved; from the next request)"
+					if n := h.MainTierNote(enginecmd.EffortLevel); n != "" {
+						msg += "; " + n
+					}
 				}
 			}
-			// The saved level is kept; what this model is sent is said beside it.
-			if eff, why := h.EffortSent(); eff != h.Effort() {
-				msg += "; sent as " + eff
-				if why != "" {
-					msg += ": " + why
-				}
+			// The value is kept; the level this model is sent is said beside it
+			// when the clamp moved it.
+			if eff, why := h.EffortSent(); why != "" {
+				msg += "; sent as " + eff + ": " + why
 			}
 			em.emit(&proto.ControlEvent{ID: id, Action: action, Message: msg})
 			em.emit(commandsEvent(h))
@@ -1309,4 +1312,14 @@ func reportHousekeeping(res harness.PruneResult, sessions []string) {
 		}
 		fmt.Fprintf(os.Stderr, "  (resume one with --resume, or discard it from the TUI with /close)\n")
 	}
+}
+
+// effortSaid is main effort value v for /effort's reply: "2.5 (medium) —
+// tier medium, .5: high on m".
+func effortSaid(h *harness.Harness, v string) string {
+	said := v
+	if n := leanplan.PointName(v); n != "" {
+		said += " (" + n + ")"
+	}
+	return said + " — " + h.EffortWords(v)
 }

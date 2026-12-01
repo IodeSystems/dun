@@ -162,7 +162,8 @@ func (h *Harness) sessionOpts(opts *llm.ChatOpts, role string) EffortChoice {
 	rr := h.resolver(context.Background())
 	var wanted string
 	if role == RoleMain {
-		wanted = rr.main(RoleArg{}).Effort.Wanted
+		// The scale value as a level on the session's model (mainLevel).
+		wanted = rr.mainLevel(h.sessionProfile(), rr.main(RoleArg{}).Effort.Wanted)
 		// Lean mode: the [>] step's effort, and the step-up (leaneffort.go).
 		if w := h.leanEffort(wanted); w != "" {
 			wanted = w
@@ -238,9 +239,11 @@ func (r RoleResolver) ChildDefault(t string, arg RoleArg) RoleChoice {
 }
 
 // main is the session's rounds: the session's model; the call's effort,
-// else /effort's (or facets.main's), else default.
+// else /effort's (or facets.main's), else default. The effort is a scale
+// value (or default); clamp maps it onto the model (mainLevel).
 func (r RoleResolver) main(arg RoleArg) RoleChoice {
 	c := RoleChoice{ModelSource: orStr(r.Cfg.MainSource, srcSession)}
+	c.Tier, _ = strings.CutPrefix(r.Cfg.MainSource, "tiers.")
 	switch {
 	case arg.Effort != "":
 		c.Effort.Wanted, c.EffortSource = arg.Effort, srcCall
@@ -366,10 +369,17 @@ func (r RoleResolver) clamp(c *RoleChoice) {
 		p = r.Profile(c.Provider, c.Model)
 	}
 	switch {
+	case c.Role == RoleMain && c.Effort.Wanted != "":
+		// Wanted stays the value (2.5); Effective is its level, clamped.
+		v := c.Effort.Wanted
+		c.Effort = efforts.Clamp(p, r.mainLevel(p, v))
+		c.Effort.Wanted = v
 	case c.Effort.Wanted != "":
 		c.Effort = efforts.Clamp(p, tierLevel(p, c.Effort.Wanted))
 	case strings.HasPrefix(c.Role, "child:"):
-		in := efforts.Clamp(p, orStr(r.Saved, EffortDefault))
+		// The saved /effort value, on the child's model: its decimal (a
+		// child's tier is its own).
+		in := efforts.Clamp(p, r.mainLevel(p, orStr(r.Saved, EffortDefault)))
 		c.Effort = EffortChoice{Effective: in.Effective, Reason: in.Reason}
 	default:
 		c.Effort = EffortChoice{Effective: EffortDefault, Reason: "nothing sent"}

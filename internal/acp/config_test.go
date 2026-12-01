@@ -3,17 +3,22 @@ package acp
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
 
+	"github.com/iodesystems/dun/internal/leanplan"
 	"github.com/iodesystems/dun/proto"
 )
 
 func effortCommands(state string) *proto.Commands {
-	return &proto.Commands{Items: []proto.CommandSpec{{Name: "effort", State: state, Choices: []proto.CommandChoice{
-		{Value: "default", Description: "the server decides"}, {Value: "none", Description: "no thinking"}, {Value: "high"}}}}}
+	choices := []proto.CommandChoice{{Value: "default", Description: "the server decides"}}
+	for _, p := range leanplan.MainPoints {
+		choices = append(choices, proto.CommandChoice{Value: p.Value, Description: p.Name})
+	}
+	return &proto.Commands{Items: []proto.CommandSpec{{Name: "effort", State: state, Choices: choices}}}
 }
 
 // configRig is a session whose engine reports a model on provider a, two
@@ -21,7 +26,7 @@ func effortCommands(state string) *proto.Commands {
 func configRig(t *testing.T) (*rig, sdk.NewSessionResponse) {
 	t.Helper()
 	r := newRig(t)
-	r.d.state = []any{&proto.Settings{Model: "m1", URL: "http://a", Provider: "a", Effort: "high"}, effortCommands("high")}
+	r.d.state = []any{&proto.Settings{Model: "m1", URL: "http://a", Provider: "a", Effort: "3.5"}, effortCommands("3.5")}
 	r.d.models = &proto.Models{Providers: []proto.ModelProvider{
 		{Name: "a", URL: "http://a", IDs: []string{"m1", "org/m2"}},
 		{Name: "b", URL: "http://b", IDs: []string{"x"}},
@@ -74,9 +79,19 @@ func TestConfigOptionsOnNew(t *testing.T) {
 	if g == nil || len(*g) != 2 || (*g)[0].Name != "a" || len((*g)[0].Options) != 2 || (*g)[0].Options[1].Value != "a/org/m2" || (*g)[1].Options[0].Value != "b/x" {
 		t.Errorf("model groups %+v", m.Options)
 	}
-	if e.Id != optEffort || *e.Category != sdk.SessionConfigOptionCategoryThoughtLevel || e.CurrentValue != "high" ||
-		e.Options.Ungrouped == nil || len(*e.Options.Ungrouped) != 3 || *(*e.Options.Ungrouped)[0].Description != "the server decides" {
+	if e.Id != optEffort || *e.Category != sdk.SessionConfigOptionCategoryThoughtLevel || e.CurrentValue != "3.5" ||
+		e.Options.Ungrouped == nil || len(*e.Options.Ungrouped) != 10 || *(*e.Options.Ungrouped)[0].Description != "the server decides" {
 		t.Errorf("effort %+v", e)
+	}
+	// The thinking option is the scale's named points (USER 2026-12-01):
+	// the value is the point, the name the word and the point.
+	var names []string
+	for _, o := range *e.Options.Ungrouped {
+		names = append(names, string(o.Value)+"="+o.Name)
+	}
+	if got := strings.Join(names, " "); got != "default=default 1.0=lowest (1.0) 1.5=low (1.5) 1.9=low-high (1.9) 2.0=medium-low (2.0) "+
+		"2.5=medium (2.5) 2.9=medium-high (2.9) 3.0=high-low (3.0) 3.5=high (3.5) 3.9=highest (3.9)" {
+		t.Errorf("thinking values: %s", got)
 	}
 }
 
@@ -87,20 +102,20 @@ func TestSetEffort(t *testing.T) {
 	r.ed.take()
 	ch := make(chan sdk.SetSessionConfigOptionResponse, 1)
 	go func() {
-		out, err := set(r, res.SessionId, optEffort, "none")
+		out, err := set(r, res.SessionId, optEffort, "1.0")
 		if err != nil {
 			t.Error(err)
 		}
 		ch <- out
 	}()
 	c := r.d.next()
-	if cc, ok := c.Payload.(*proto.ControlCmd); !ok || cc.ID != "effort" || cc.Action != "none" {
+	if cc, ok := c.Payload.(*proto.ControlCmd); !ok || cc.ID != "effort" || cc.Action != "1.0" {
 		t.Fatalf("sent %s %+v", c.Type, c.Payload)
 	}
-	r.d.emit(&proto.ControlEvent{ID: "effort", Message: "effort: none"}, effortCommands("none"))
+	r.d.emit(&proto.ControlEvent{ID: "effort", Message: "effort: 1.0"}, effortCommands("1.0"))
 	select {
 	case out := <-ch:
-		if current(out.ConfigOptions, optEffort) != "none" || current(out.ConfigOptions, optModel) != "a/m1" {
+		if current(out.ConfigOptions, optEffort) != "1.0" || current(out.ConfigOptions, optModel) != "a/m1" {
 			t.Fatalf("answer %+v", out.ConfigOptions)
 		}
 	case <-time.After(5 * time.Second):
@@ -127,7 +142,7 @@ func TestSetModel(t *testing.T) {
 	if sm, ok := c.Payload.(*proto.SwitchModel); !ok || sm.URL != "http://b" || sm.Model != "x" || c.Session != "s1" {
 		t.Fatalf("sent %s %+v", c.Type, c.Payload)
 	}
-	r.d.emit(&proto.Settings{Model: "x", URL: "http://b", Provider: "b", Effort: "high"})
+	r.d.emit(&proto.Settings{Model: "x", URL: "http://b", Provider: "b", Effort: "3.5"})
 	select {
 	case out := <-ch:
 		if current(out.ConfigOptions, optModel) != "b/x" {
@@ -144,7 +159,7 @@ func TestSetModel(t *testing.T) {
 func TestConfigUpdateFromElsewhere(t *testing.T) {
 	r, _ := configRig(t)
 	r.ed.take()
-	r.d.emit(effortCommands("high")) // as it was
+	r.d.emit(effortCommands("3.5")) // as it was
 	r.d.emit(effortCommands("default"))
 	r.d.emit(&proto.Settings{Model: "org/m2", URL: "http://a", Provider: "a", Effort: "default"})
 	deadline := time.Now().Add(5 * time.Second)

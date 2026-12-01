@@ -84,10 +84,10 @@ func TestHarnessInfo_ModelSwitchLeavesRunningRecordTrue(t *testing.T) {
 	if in := read(); in.Model != "big" || h.cfg.Endpoint.Model != "big" {
 		t.Errorf("the running session's model changed: record %q, endpoint %q", in.Model, h.cfg.Endpoint.Model)
 	}
-	if err := h.SetEffort(EffortLow); err != nil {
+	if err := h.SetEffort("low"); err != nil { // the scale's low, kept as 1.5
 		t.Fatal(err)
 	}
-	if in := read(); in.Effort != EffortLow {
+	if in := read(); in.Effort != "1.5" {
 		t.Errorf("effort after /effort: %q", in.Effort)
 	}
 	// The restart: a new engine on the same session file, on the new model.
@@ -101,7 +101,7 @@ func TestHarnessInfo_ModelSwitchLeavesRunningRecordTrue(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(h2.Close)
-	if in := read(); in.Model != "small" || in.Effort != EffortLow {
+	if in := read(); in.Model != "small" || in.Effort != "1.5" {
 		t.Errorf("after the restart: model %q effort %q", in.Model, in.Effort)
 	}
 }
@@ -190,13 +190,13 @@ func TestHarnessInfo_LiveEnvFollowsTheSession(t *testing.T) {
 	if r := run(h.cfg.Exec); r.Output != "big|default|v9.9.9|dun" || r.Code != 0 {
 		t.Errorf("first: %+v", r)
 	}
-	if err := h.SetEffort(EffortHigh); err != nil {
+	if err := h.SetEffort("3.5"); err != nil { // DUN_EFFORT is the scale value
 		t.Fatal(err)
 	}
 	// No in-session model switch exists; this changes the field the export
 	// line reads, to show liveEnv is read again at each command.
 	h.cfg.Endpoint.Model = "bigger"
-	if r := run(h.cfg.Exec); r.Output != "bigger|high|v9.9.9|dun" {
+	if r := run(h.cfg.Exec); r.Output != "bigger|3.5|v9.9.9|dun" {
 		t.Errorf("after the change, same shell: %+v", r)
 	}
 	// The export line breaks neither the exit status nor the cwd reset.
@@ -214,7 +214,7 @@ func TestHarnessInfo_LiveEnvFollowsTheSession(t *testing.T) {
 	h.cfg.Endpoint.Model = "big"
 	// Stateless backend.
 	he := h.withExecEnv(HostExec{Dir: dir})
-	if r := run(he); r.Output != "big|high|v9.9.9|dun" {
+	if r := run(he); r.Output != "big|3.5|v9.9.9|dun" {
 		t.Errorf("HostExec: %+v", r)
 	}
 	// A child's own.
@@ -226,7 +226,7 @@ func TestHarnessInfo_LiveEnvFollowsTheSession(t *testing.T) {
 	if r := run(sa.h.cfg.Exec); r.Output != "qwen3-8b|low|v9.9.9|dun" {
 		t.Errorf("child: %+v", r)
 	}
-	if r := run(h.cfg.Exec); r.Output != "big|high|v9.9.9|dun" {
+	if r := run(h.cfg.Exec); r.Output != "big|3.5|v9.9.9|dun" {
 		t.Errorf("parent after child: %+v", r)
 	}
 }

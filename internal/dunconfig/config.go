@@ -94,8 +94,9 @@ type DunConfig struct {
 
 // Facet is one model role: the saved provider (ProviderConfig.Name) that
 // serves it, and the model id there. An empty Provider is the active one
-// (for child: the main session's). Effort is an /effort level for the
-// role; empty is the saved /effort level.
+// (for child: the main session's). Effort is the role's effort; empty is
+// the saved /effort level. main's is on the scale (1.0-3.9, a legacy level
+// word migrated on load: canonMainEffort); child's is a provider level.
 type Facet struct {
 	Provider string `json:"provider,omitempty"`
 	Model    string `json:"model"`
@@ -467,7 +468,8 @@ func LoadConfigFile(path string) DunConfig {
 	if b, err := os.ReadFile(path); err == nil {
 		_ = json.Unmarshal(b, &c)
 	}
-	c.canonTiers() // old tier names (fast, work, think) as the new
+	c.canonTiers()      // old tier names (fast, work, think) as the new
+	c.canonMainEffort() // a legacy facets.main.effort word as a scale point (tiers.go)
 	return c
 }
 

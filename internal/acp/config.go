@@ -9,6 +9,7 @@ import (
 
 	sdk "github.com/coder/acp-go-sdk"
 
+	"github.com/iodesystems/dun/internal/leanplan"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -125,6 +126,15 @@ func (c config) modelOption() (*sdk.SessionConfigOption, map[string]modelRef) {
 	}}, refs
 }
 
+// effortName is a thinking value's name in the editor: the scale's named
+// point and its value, "medium (2.5)"; another value as it is.
+func effortName(v string) string {
+	if n := leanplan.PointName(v); n != "" {
+		return n + " (" + v + ")"
+	}
+	return v
+}
+
 // effortOption is the thinking level: the effort command's levels and the
 // one in force (its state; the settings' level before a commands event).
 func (c config) effortOption() (*sdk.SessionConfigOption, []string) {
@@ -139,7 +149,7 @@ func (c config) effortOption() (*sdk.SessionConfigOption, []string) {
 	var opts sdk.SessionConfigSelectOptionsUngrouped
 	for _, ch := range c.effort.Choices {
 		values = append(values, ch.Value)
-		o := sdk.SessionConfigSelectOption{Value: sdk.SessionConfigValueId(ch.Value), Name: ch.Value}
+		o := sdk.SessionConfigSelectOption{Value: sdk.SessionConfigValueId(ch.Value), Name: effortName(ch.Value)}
 		if ch.Description != "" {
 			o.Description = sdk.Ptr(ch.Description)
 		}
@@ -150,11 +160,11 @@ func (c config) effortOption() (*sdk.SessionConfigOption, []string) {
 	}
 	if !slices.Contains(values, current) {
 		values = append(values, current)
-		opts = append(opts, sdk.SessionConfigSelectOption{Value: sdk.SessionConfigValueId(current), Name: current})
+		opts = append(opts, sdk.SessionConfigSelectOption{Value: sdk.SessionConfigValueId(current), Name: effortName(current)})
 	}
 	return &sdk.SessionConfigOption{Select: &sdk.SessionConfigOptionSelect{
 		Id: optEffort, Name: "Thinking", Category: sdk.Ptr(sdk.SessionConfigOptionCategoryThoughtLevel),
-		Description:  sdk.Ptr("How much the model thinks before it answers (dun's /effort; saved for every session)."),
+		Description:  sdk.Ptr("How hard the session works, on dun's effort scale (1.0-3.9): the decimal is the thinking level on its model, the integer the tier whose model it runs on when it has none of its own (dun's /effort; saved for every session)."),
 		CurrentValue: sdk.SessionConfigValueId(current), Options: sdk.SessionConfigSelectOptions{Ungrouped: &opts},
 	}}, values
 }

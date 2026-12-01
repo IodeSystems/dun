@@ -12,6 +12,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/leanplan"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/proto"
@@ -203,9 +204,9 @@ func OwnCommands(iso string) []proto.CommandSpec {
 				"clear", "archive every finished tree: out of the view and the model's plan, kept in the file", "unarchive", "bring the archived trees back",
 				"summary", "the model says Done / Doing / Next from the plan and the recent session: one side call, beside the turn"),
 			Description: "the task plan the model keeps: alone, the graph as a tree to review, edit, drop and approve; the model is told what you change"},
-		{Name: "effort", Usage: "[" + strings.Join(harness.EffortLevels, "|") + "]", Group: "session",
+		{Name: "effort", Usage: "[1.0-3.9|lowest|low|medium|high|highest|<tier>-low|-medium|-high|default]", Group: "session",
 			Choices: effortChoices(),
-			State:   EffortLevel, Description: "how much the model thinks before it answers: alone picks a level; saved for every session (off is none)"},
+			State:   EffortLevel, Description: "how hard main works, on the effort scale N.F: F the thinking level on its model (.0 lowest, .9 highest), N the tier whose model main runs on when it has none of its own; alone picks a point; default sends nothing; saved for every session"},
 		{Name: "suggest", Usage: "[on|off|auto]", Group: "session", Choices: choices("on", "always", "off", "never", "auto", "when idle"),
 			State: SuggestMode, Description: "next-message suggestions: alone asks for some now, on/off/auto set the mode"},
 		{Name: "rephrase", Usage: "[on|off|status | prompt [text|default]]", Group: "session", Choices: choices("on", "rewrite prompts first", "off", "as typed", "status", "", "prompt", "show the rephrasing prompt; prompt <text> sets it, prompt default goes back to dun's"),
@@ -285,7 +286,8 @@ var RephraseOn bool
 // /suggest on|off|auto sets it.
 var SuggestMode = "off"
 
-// EffortLevel is /effort's level, for the command list's state (dun/effort.go).
+// EffortLevel is /effort's value (a scale value, or default), for the
+// command list's state (harness/effort.go).
 var EffortLevel = harness.LoadEffort()
 
 // EffortWords is an effort level in words: for default, what this
@@ -297,16 +299,16 @@ func EffortWords(level string) string {
 	return harness.EffortAbout[level]
 }
 
-// effortChoices are the /effort picker's rows: every level, and for the
-// session's model, which it does not take as asked and why (agentkit's
-// EffortSupport, harness.Harness.EffortPicker). Before the harness is up,
-// every level as described.
+// effortChoices are the /effort picker's rows: default and the scale's
+// named points (leanplan.MainPoints), each with its tier and the level it
+// sends on the session's model (harness.Harness.EffortPicker). Before the
+// harness is up, each point's name and tier.
 func effortChoices() []proto.CommandChoice {
 	h, _ := EngineHarness.Load().(*harness.Harness)
 	if h == nil {
-		out := make([]proto.CommandChoice, 0, len(harness.EffortLevels))
-		for _, l := range harness.EffortLevels {
-			out = append(out, proto.CommandChoice{Value: l, Description: EffortWords(l)})
+		out := []proto.CommandChoice{{Value: harness.EffortDefault, Description: EffortWords(harness.EffortDefault)}}
+		for _, p := range leanplan.MainPoints {
+			out = append(out, proto.CommandChoice{Value: p.Value, Description: p.Name})
 		}
 		return out
 	}

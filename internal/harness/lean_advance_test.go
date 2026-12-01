@@ -97,7 +97,10 @@ func TestLean_PlanAdvance(t *testing.T) {
 	if w := h.leanEffort(h.leanBase()); w != "" {
 		t.Errorf("no step: %q", w)
 	}
-	call("plan.add", map[string]any{"title": "flag", "effort": "low", "done_when": "go test ./cmd passes"})
+	// Points whose decimal hits the level each check names (USER
+	// 2026-12-01: the parent's step is its decimal on the model's ladder,
+	// low, medium, high, xhigh here; low-low .0 low, 2.3 medium, high .5).
+	call("plan.add", map[string]any{"title": "flag", "effort": "low-low", "done_when": "go test ./cmd passes"})
 	eff, adv := rec.take()
 	if !eqs(eff, "step:1") || !eqs(adv, "1:handoff") {
 		t.Fatalf("first add: %v %v", eff, adv)
@@ -105,7 +108,7 @@ func TestLean_PlanAdvance(t *testing.T) {
 	if s := h.leanPlanNow().Get("1"); s.Status != taskgraph.Doing || s.Owner != "parent" {
 		t.Errorf("step 1: %+v", s)
 	}
-	if note := h.liftQueued(""); !strings.Contains(note, "[plan] step 1 is now yours: flag · effort: low") ||
+	if note := h.liftQueued(""); !strings.Contains(note, "[plan] step 1 is now yours: flag · effort: low-low") ||
 		!strings.Contains(note, "Hand it off: dunctl agent run --step 1") {
 		t.Errorf("notice: %q", note)
 	}
@@ -113,7 +116,7 @@ func TestLean_PlanAdvance(t *testing.T) {
 		t.Errorf("step 1's effort: %q", w)
 	}
 	call("plan.add", map[string]any{"title": "design", "effort": "high", "done_when": "the doc is written"})
-	call("plan.add", map[string]any{"title": "wire", "effort": "medium", "needs": []string{"1"}, "done_when": "it runs"})
+	call("plan.add", map[string]any{"title": "wire", "effort": "2.3", "needs": []string{"1"}, "done_when": "it runs"})
 	if eff, adv := rec.take(); len(eff)+len(adv) != 0 {
 		t.Errorf("adds while the parent has a step: %v %v", eff, adv)
 	}
@@ -145,7 +148,7 @@ func TestLean_PlanAdvance(t *testing.T) {
 		t.Errorf("close 1: %v %v", eff, adv)
 	}
 	// The model starts 4: dun's 3 goes back to todo; 4 is the parent's.
-	call("plan.add", map[string]any{"title": "docs", "effort": "low", "done_when": "docs updated"})
+	call("plan.add", map[string]any{"title": "docs", "effort": "low-low", "done_when": "docs updated"})
 	call("plan.start", map[string]any{"id": "4"})
 	if s := h.leanPlanNow().Get("3"); s.Status != taskgraph.Todo || s.Owner != "" {
 		t.Errorf("dun's step 3 after the model's start: %+v", s)
@@ -172,7 +175,7 @@ func TestLean_PlanAdvance(t *testing.T) {
 	// Starting the step dun gave is taking it: no error, and dun keeps off it.
 	call("plan.start", map[string]any{"id": "3"})
 	// The person's /effort wins; its event is the only one.
-	if err := h.SetEffort(EffortLow); err != nil {
+	if err := h.SetEffort("1.0"); err != nil {
 		t.Fatal(err)
 	}
 	if w := h.leanEffort(h.leanBase()); w != "" {

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/iodesystems/agentkit/llm"
@@ -40,31 +41,96 @@ func TestEffort(t *testing.T) {
 	if h.Effort() != EffortDefault || LoadEffort() != EffortDefault {
 		t.Fatal("not default before one is set")
 	}
-	if err := h.SetEffort("HIGH"); err != nil || h.Effort() != EffortHigh || LoadEffort() != EffortHigh {
-		t.Errorf("set: %v %s %s", err, h.Effort(), LoadEffort())
+	// The main session's /effort is the scale (USER 2026-12-01): a value,
+	// a named point (kept as its number), a bare integer, default.
+	for in, want := range map[string]string{"2.5": "2.5", "HIGH": "3.5", "low-high": "1.9", "highest": "3.9", "2": "2", "default": EffortDefault} {
+		if err := h.SetEffort(in); err != nil || h.Effort() != want || LoadEffort() != want {
+			t.Errorf("set %q: %v %s %s, want %s", in, err, h.Effort(), LoadEffort(), want)
+		}
 	}
-	if err := h.SetEffort("huge"); err == nil {
-		t.Error("an unknown level was taken")
+	// A provider level word is refused, pointing to the scale; so is a
+	// value off it.
+	for _, bad := range []string{"xhigh", "none", "off", "minimal", "max", "huge", "4", "2.55"} {
+		if err := h.SetEffort(bad); err == nil {
+			t.Errorf("%q was taken", bad)
+		}
 	}
-	if err := h.SetEffort("off"); err != nil || h.Effort() != EffortOff {
-		t.Errorf("off: %v %s", err, h.Effort())
+	if err := h.SetEffort("xhigh"); err == nil || !strings.Contains(err.Error(), "scale") {
+		t.Errorf("xhigh: %v", err)
 	}
 }
 
-// A level saved before agentkit's scale (off, low, medium, high) still
-// reads: off as none.
+// A level saved before the scale reads as its point on the default tier
+// (medium) until the session's start migrates it (MigrateSavedEffort);
+// default stays default.
 func TestSavedEffort_OldValues(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
-	for saved, want := range map[string]string{"off": EffortOff, "low": EffortLow, "medium": EffortMedium, "high": EffortHigh, "default": EffortDefault} {
-		if err := os.MkdirAll(DunHome(), 0o700); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.MkdirAll(DunHome(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for saved, want := range map[string]string{"off": "2.0", "none": "2.0", "low": "2.0", "medium": "2.3", "high": "2.5", "xhigh": "2.7", "max": "2.9", "default": EffortDefault, "3.5": "3.5"} {
 		if err := os.WriteFile(effortFile(), []byte(`{"level":"`+saved+`"}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if got, ok := SavedEffort(); !ok || got != want {
 			t.Errorf("saved %q: read %q %v", saved, got, ok)
 		}
+	}
+	// The migration writes the point on the session's tier, once.
+	if err := os.WriteFile(effortFile(), []byte(`{"level":"xhigh"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if from, to, ok := MigrateSavedEffort("high"); !ok || from != "xhigh" || to != "3.7" {
+		t.Errorf("migrate: %q %q %v", from, to, ok)
+	}
+	if got := LoadEffort(); got != "3.7" {
+		t.Errorf("after: %q", got)
+	}
+	if _, _, ok := MigrateSavedEffort("low"); ok {
+		t.Error("a scale value was migrated again")
+	}
+	for _, keep := range []string{"default", "2.5"} {
+		if err := os.WriteFile(effortFile(), []byte(`{"level":"`+keep+`"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, ok := MigrateSavedEffort("low"); ok {
+			t.Errorf("%s was migrated", keep)
+		}
+	}
+}
+
+// Main's value on its model (mainLevel): the decimal on the model's
+// ladder whatever the tier; a bare integer the tier's default effort
+// (tiers.<t>.effort, else its built-in; medium's sends nothing); default
+// and a provider level (a child's) as they are.
+func TestMainLevel(t *testing.T) {
+	r := RoleResolver{Cfg: Config{Tiers: []Tier{{Name: TierHigh, Model: "big", Effort: ".9"}}}}
+	p := ModelProfile{} // the default ladder: low medium high xhigh
+	for in, want := range map[string]string{
+		"1.0": "low", "2.5": "high", "3.5": "high", "1.9": "xhigh", "2.3": "medium",
+		"3": "xhigh", "1": EffortLowest, "2": EffortDefault,
+		EffortDefault: EffortDefault, "high": "high", "low": "low", "xhigh": "xhigh",
+	} {
+		if got := r.mainLevel(p, in); got != want {
+			t.Errorf("mainLevel(%q) = %q, want %q", in, got, want)
+		}
+	}
+	// The main role: wanted is the value, sent its level on the model.
+	r.MainEffort, r.MainSource = "2.7", srcEffort
+	c := r.Resolve(RoleMain, RoleArg{})
+	if c.Effort.Wanted != "2.7" || c.Effort.Effective != "xhigh" || c.EffortSource != srcEffort {
+		t.Errorf("main role: %+v %s", c.Effort, c.EffortSource)
+	}
+	// A child with no effort inherits the saved value's decimal on its
+	// model.
+	r.Saved = "1.5"
+	if c := r.Resolve(ChildRole(TierMedium), RoleArg{}); c.Effort.Effective != "high" {
+		t.Errorf("child inherits: %+v", c.Effort)
+	}
+	// Main's model from a tier: the role says which.
+	r.Cfg.MainSource = "tiers.high"
+	if c := r.Resolve(RoleMain, RoleArg{}); c.Tier != TierHigh || c.ModelSource != "tiers.high" {
+		t.Errorf("main on a tier: %+v", c)
 	}
 }
 

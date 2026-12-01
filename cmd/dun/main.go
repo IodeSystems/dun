@@ -486,14 +486,18 @@ func main() {
 	if p, ok := fc.ProviderAt(*url); ok {
 		engineProvider = p.Name
 	}
-	// The session's effort: the saved /effort level, else facets.main's.
+	// The session's effort, on the scale (USER 2026-12-01): the saved
+	// /effort value, else facets.main's; a legacy level word in effort.json
+	// is rewritten as its point on the session's tier (dun/tiers.go).
 	// The child default's effort, off read as none, and where it came from
 	// (the role table, harness/roles.go); a value that is no level is said
 	// now (dun/tiers.go).
+	migrateMainEffort(fc, mainRole, os.Stderr)
 	el := resolveEfforts(mainRole, childRole, *childEffort, os.Stderr)
 	mainEffort, childEffortLevel, childEffortSrc := el.main, el.child, el.childSrc
-	if _, saved := harness.SavedEffort(); saved {
+	if v, saved := harness.SavedEffort(); saved {
 		mainEffort = ""
+		enginecmd.EffortLevel = v
 	} else if mainEffort != "" {
 		enginecmd.EffortLevel = mainEffort
 	}
@@ -561,6 +565,16 @@ func main() {
 			fatal(err)
 		}
 		return
+	}
+
+	// Main with no model of its own runs on its effort's tier's model
+	// (USER 2026-12-01; dun/tiers.go). Here, after the TUI: the TUI's
+	// engine resolves it in its own start.
+	if r, ok := mainTierModel(fc, mainRole, enginecmd.EffortLevel); ok {
+		mainRole = r
+		*url, *model, effKey = r.URL, r.Model, r.Key
+		engineModel, engineURL = *model, *url
+		engineProvider = r.Provider
 	}
 
 	// A headless task with nothing to send to stops here, before servers,

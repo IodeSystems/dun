@@ -9,6 +9,7 @@ import (
 
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/dunconfig"
+	"github.com/iodesystems/dun/internal/leanplan"
 )
 
 // Roles and model profiles (USER 2026-11-18): one resolver, one precedence,
@@ -133,30 +134,21 @@ func TestClamp_Lowest(t *testing.T) {
 	}
 }
 
-// The picker marks each level the session's model does not take as asked,
-// with the reason.
-func TestEffortPicker_MarksUnavailable(t *testing.T) {
-	h := &Harness{client: thinkingOnlyClient("g")}
+// The picker is default and the scale's named points (USER 2026-12-01),
+// each with its tier and the level it sends on the session's model.
+func TestEffortPicker_Points(t *testing.T) {
+	h := &Harness{client: &scriptRunner{}, cfg: Config{Endpoint: Endpoint{Model: "m"}}}
 	rows := h.EffortPicker()
-	if rows[0].Level != EffortDefault || len(rows) != len(EffortLevels) {
+	if len(rows) != 1+len(leanplan.MainPoints) || rows[0].Level != EffortDefault {
 		t.Fatalf("rows %+v", rows)
 	}
-	for _, r := range rows {
-		switch r.Level {
-		case EffortOff:
-			if !strings.Contains(r.Unavailable, "none not supported") {
-				t.Errorf("none: %+v", r)
-			}
-		case EffortMinimal, EffortLow, EffortHigh:
-			if r.Unavailable != "" {
-				t.Errorf("%s: %+v", r.Level, r)
-			}
-		}
-	}
-	// A fake keeps no record: every level is as asked.
-	for _, r := range (&Harness{client: &scriptRunner{}}).EffortPicker() {
-		if r.Unavailable != "" {
-			t.Errorf("fake: %+v", r)
+	for _, want := range []EffortPick{
+		{Level: "1.0", About: "lowest: tier low, .0: low on m"},
+		{Level: "2.5", About: "medium: tier medium, .5: high on m"},
+		{Level: "3.9", About: "highest: tier high, .9: xhigh on m"},
+	} {
+		if !slices.Contains(rows, want) {
+			t.Errorf("no row %+v in %+v", want, rows)
 		}
 	}
 }

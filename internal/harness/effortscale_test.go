@@ -35,12 +35,13 @@ func TestScaleIndex(t *testing.T) {
 	if r := ScaleRuns(ModelProfile{}); r != ".0-.2 low · .3-.4 medium · .5-.6 high · .7-.9 xhigh" {
 		t.Errorf("runs %q", r)
 	}
-	// The parent's own step: low, medium, high keep their word; another
-	// point is cut over the whole scale; a bare integer names no level.
+	// The parent's own step, as a child's (USER 2026-12-01): the decimal
+	// on the model's ladder; a bare integer names no level; a value off the
+	// scale is left as it is.
 	for in, want := range map[string]string{"2.5": "high", "1.0": "low", "lowest": "low", "3.9": "xhigh", "highest": "xhigh",
-		"medium-low": "medium", "2": "", "3": "", "low": "low", "high": "high", "xhigh": "xhigh"} {
-		if got := leanStepLevel(ModelProfile{}, in); got != want {
-			t.Errorf("leanStepLevel(%q) = %q, want %q", in, got, want)
+		"medium-low": "low", "2": "", "3": "", "low": "high", "high": "high", "high-high": "xhigh", "xhigh": "xhigh"} {
+		if got := (&Harness{}).stepLevel(ModelProfile{}, in); got != want {
+			t.Errorf("stepLevel(%q) = %q, want %q", in, got, want)
 		}
 	}
 	// A provider level is refused where an effort is asked for.

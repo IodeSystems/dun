@@ -508,3 +508,57 @@ func sortedKeys[V any](m map[string]V) []string {
 	sort.Strings(out)
 	return out
 }
+
+// The main session's effort is on the scale too (USER 2026-12-01, option
+// b): N.F picks a tier and a thinking level, as a child's does. A provider
+// level word saved before (effort.json's /effort level, facets.main.effort)
+// is legacy: it is read as the point on the session's tier (SessionTier)
+// whose decimal is the word's place on the ladder (LegacyTierEffortFrac):
+// high on the medium tier is 2.5, xhigh 2.7, none, minimal and low 2.0.
+// default (nothing sent) is no word to migrate: it stays default.
+
+// MainEffortScale is legacy level word w as a point on tier: "2.7". false
+// when w is no legacy level (a scale value, default, or nothing).
+func MainEffortScale(w, tier string) (string, bool) {
+	f, ok := LegacyTierEffortFrac(w)
+	if !ok {
+		return "", false
+	}
+	n := slices.Index(TierNames, CanonTier(tier)) + 1
+	if n == 0 {
+		n = slices.Index(TierNames, DefaultTier) + 1
+	}
+	return fmt.Sprintf("%d.%d", n, f), true
+}
+
+// SessionTier is the tier the main session is on, for the migration of a
+// legacy effort word: the tier whose model is main's (model, and provider
+// when both name one), else def (the default tier; "" medium).
+func SessionTier(set TierSet, provider, model, def string) string {
+	if model != "" {
+		for _, t := range set.Tiers {
+			if t.Model == model && (t.Provider == "" || provider == "" || t.Provider == provider) {
+				return t.Name
+			}
+		}
+	}
+	if IsTier(def) {
+		return CanonTier(def)
+	}
+	return DefaultTier
+}
+
+// canonMainEffort writes a legacy facets.main.effort as a scale point
+// (LoadConfigFile), so a save writes the scale.
+func (c *DunConfig) canonMainEffort() {
+	f, ok := c.Facets[FacetMain]
+	if !ok {
+		return
+	}
+	model := FirstNonEmpty(f.Model, c.Model)
+	tier := SessionTier(c.ResolveTiers(TierFlags{}, nil, RepoTiers{}), f.Provider, model, c.DefaultTier)
+	if v, ok := MainEffortScale(f.Effort, tier); ok {
+		f.Effort = v
+		c.Facets[FacetMain] = f
+	}
+}

@@ -15,6 +15,7 @@ import (
 	"github.com/iodesystems/dun/internal/buildinfo"
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/leanplan"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/numfmt"
 	"github.com/iodesystems/dun/internal/textfmt"
@@ -107,11 +108,16 @@ func (m tuiModel) statusSections(w int) []statusSection {
 				words = harness.EffortAbout[eff]
 			}
 			v := eff
-			// The saved level, and what this model is sent when that differs
-			// (the engine's role table; USER 2026-11-18: keep the saved level,
-			// show the effective one).
-			if r, ok := m.mainRole(); ok && r.effective != "" && r.effective != eff {
-				v += StDim.Render(" (saved) · sent as ") + r.effective
+			if n := leanplan.PointName(eff); n != "" {
+				v += StDim.Render(" (" + n + ")")
+			}
+			// The saved value, and the provider level this model is sent
+			// when that differs (the engine's role table; USER 2026-11-18:
+			// keep the saved value, show the effective one). A scale value's
+			// words name its level; "sent as" is said when the clamp moved it.
+			_, _, scaleErr := leanplan.ParseEffort(eff)
+			if r, ok := m.mainRole(); ok && r.effective != "" && r.effective != eff && (scaleErr != nil || r.reason != "") {
+				v += StDim.Render(" · sent as ") + r.effective
 				if r.reason != "" {
 					v += StDim.Render(": " + r.reason)
 				}

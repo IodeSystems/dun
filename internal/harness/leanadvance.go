@@ -117,8 +117,13 @@ func (r *Harness) leanOwnStep(pl *taskgraph.Graph) *taskgraph.Node {
 }
 
 // leanBase is the main role's level with no step: the session's (/effort's
-// saved level, facets.main, the default), as sessionOpts reads it.
-func (h *Harness) leanBase() string {
+// saved value, facets.main, the default) on the session's model, as
+// sessionOpts reads it.
+func (h *Harness) leanBase() string { return h.mainLevel(h.leanBaseValue()) }
+
+// leanBaseValue is the session's effort value (a scale value, or default)
+// before it is mapped onto the model: what a released step restores.
+func (h *Harness) leanBaseValue() string {
 	return h.resolver(context.Background()).main(RoleArg{}).Effort.Wanted
 }
 
@@ -129,7 +134,7 @@ func (h *Harness) leanBase() string {
 func (r *Harness) leanAssign(n *taskgraph.Node, byModel bool) {
 	r.lean.mu.Lock()
 	if r.lean.mine == "" {
-		r.lean.saved = r.leanBase()
+		r.lean.saved = r.leanBaseValue()
 	}
 	r.lean.mine, r.lean.mineByModel = n.ID, byModel
 	r.lean.mineAt = r.lean.rootRounds
@@ -332,7 +337,15 @@ func (h *Harness) leanEffortNote(level, source, step string) {
 	if level != "" {
 		p := h.sessionProfile()
 		if source == effortFromStep {
-			level = leanStepLevel(p, level) // a step's word, on the model's ladder
+			// A step's effort, on the model's ladder; a bare integer (or no
+			// effort: the saved value) is the session's level.
+			if l := h.stepLevel(p, level); l != "" {
+				level = l
+			} else {
+				level = h.leanBase()
+			}
+		} else {
+			level = h.mainLevel(level) // a scale value; a level as it is
 		}
 		level = efforts.Clamp(p, level).Effective
 	}
