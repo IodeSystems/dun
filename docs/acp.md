@@ -407,7 +407,7 @@ for, `turn_cap` the most turns it takes:
   ends: a `done` while the `until` event says `running` is held, and the
   `until` event that stops the run answers it (`end_turn`, or `cancelled`
   after session/cancel). An error answers it at once, as before.
-- Progress is agent text: `until: until step N of M` as each step of the run
+- Progress is agent text: `until: step N of M` as each step of the run
   starts, and `until: stopped · <why>` when it stops.
 - session/cancel during a run interrupts the turn running, or, between
   turns (the goal being judged), stops the run.

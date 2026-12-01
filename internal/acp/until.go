@@ -229,7 +229,7 @@ func (s *session) onUntil(u *proto.Until) {
 	wasRunning := prev != nil && prev.Running
 	switch {
 	case u.Running && u.Turn > 1 && (prev == nil || prev.Turn != u.Turn):
-		s.text(fmt.Sprintf("\n\n_until: until step %d of %d_\n\n", u.Turn, u.Cap))
+		s.text(fmt.Sprintf("\n\n_until: step %d of %d_\n\n", u.Turn, u.Cap))
 	case !u.Running && wasRunning && u.Stopped != "" && !idlePlanStop(u.Stopped):
 		s.text("\n\n_until: stopped · " + u.Stopped + "_\n")
 	}

@@ -277,7 +277,7 @@ func TestUntil_AskPauses(t *testing.T) {
 	if asked != 1 || r.turnCount() != 4 {
 		t.Errorf("asked %d, turns %d", asked, r.turnCount())
 	}
-	if !during.Paused || !during.Running || during.Turn != 2 || during.Line != "until: paused (question) · turn 2/4" {
+	if !during.Paused || !during.Running || during.Turn != 2 || during.Line != "until: paused (question) · step 2/4" {
 		t.Errorf("while asking: %+v", during)
 	}
 	if s := h.Until(); s.Paused {
@@ -335,7 +335,7 @@ func TestUntil_PausedPersists(t *testing.T) {
 	h2 := startUntil(t, r, dir, nil)
 	defer h2.Close()
 	s := h2.Until()
-	if !s.Running || !s.Paused || s.Turn != 2 || s.Line != "until: paused (question) · turn 2/5" {
+	if !s.Running || !s.Paused || s.Turn != 2 || s.Line != "until: paused (question) · step 2/5" {
 		t.Fatalf("resumed %+v", s)
 	}
 	if st := h2.UntilNext(context.Background()); st.Continue || st.Stopped != "" {
@@ -471,7 +471,7 @@ func TestUntil_Note(t *testing.T) {
 			t.Errorf("note lacks %q: %s", want, n)
 		}
 	}
-	if l := h.Until().Line; l != "until: turn 1/20 · plan 1 open, 1 ready · goal not met" {
+	if l := h.Until().Line; l != "until: step 1/20 · plan 1 open, 1 ready · goal not met" {
 		t.Errorf("line %q", l)
 	}
 }

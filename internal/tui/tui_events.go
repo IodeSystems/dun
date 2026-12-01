@@ -1103,7 +1103,7 @@ func (m tuiModel) queuedHint() string {
 }
 
 // untilTail is the stop conditions and their run for the status line
-// (/until): " · until: turn 3/10 · plan 4 open, 2 ready", "" with none.
+// (/until): " · until: step 3/10 · plan 4 open, 2 ready", "" with none.
 func (m tuiModel) untilTail() string {
 	if m.untilLine == "" {
 		return ""

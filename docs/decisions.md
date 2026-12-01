@@ -2203,7 +2203,7 @@ rest below are assumptions he can overturn.
   it stopped the run before). While a question to the person is open
   (ask_user, or a file-access question: the permission prompt; both are
   `Config.Ask`, which waits inside the turn), the `until` event says
-  `paused` and its line `until: paused (question) · turn 3/15`. Whatever
+  `paused` and its line `until: paused (question) · step 3/15`. Whatever
   answers the ask (the TUI, the web client, ACP's request_permission)
   ends the pause: the turn goes on, and the run with it, turn and stall
   counts kept. An interrupt while paused cancels the ask and the turn: the

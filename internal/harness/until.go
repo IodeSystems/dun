@@ -676,7 +676,7 @@ func (h *Harness) Until() UntilSnapshot {
 		return s
 	}
 	s.Cap = untilCap(s.Conds)
-	parts := []string{fmt.Sprintf("turn %d/%d", s.Turn, s.Cap)}
+	parts := []string{fmt.Sprintf("step %d/%d", s.Turn, s.Cap)}
 	for _, c := range s.Conds {
 		p := ""
 		switch c.Kind {
@@ -702,7 +702,7 @@ func (h *Harness) Until() UntilSnapshot {
 	}
 	switch {
 	case s.Paused:
-		s.Line = fmt.Sprintf("until: paused (question) · turn %d/%d", s.Turn, s.Cap)
+		s.Line = fmt.Sprintf("until: paused (question) · step %d/%d", s.Turn, s.Cap)
 	case s.Running:
 		s.Line = "until: " + strings.Join(parts, " · ")
 	default:
@@ -818,9 +818,9 @@ func (h *Harness) untilStatus() string {
 	}
 	switch {
 	case s.Paused:
-		lines = append(lines, fmt.Sprintf("  run: paused at turn %d of at most %d · waiting for your answer", s.Turn, s.Cap))
+		lines = append(lines, fmt.Sprintf("  run: paused at step %d of at most %d · waiting for your answer", s.Turn, s.Cap))
 	case s.Running:
-		lines = append(lines, fmt.Sprintf("  run: turn %d of at most %d", s.Turn, s.Cap))
+		lines = append(lines, fmt.Sprintf("  run: step %d of at most %d", s.Turn, s.Cap))
 	case s.Stopped != "":
 		lines = append(lines, "  last run stopped: "+s.Stopped+" · the next message starts a new run")
 	default:

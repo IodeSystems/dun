@@ -130,7 +130,7 @@ func TestUntilGoalFromPrompt(t *testing.T) {
 			text.WriteString(u.AgentMessageChunk.Content.Text.Text)
 		}
 	}
-	if s := text.String(); !strings.Contains(s, "until: until step 2 of 20") || !strings.Contains(s, "until: stopped · goal met") || strings.Contains(s, "until: goal") {
+	if s := text.String(); !strings.Contains(s, "until: step 2 of 20") || !strings.Contains(s, "until: stopped · goal met") || strings.Contains(s, "until: goal") {
 		t.Errorf("text %q", s)
 	}
 }
