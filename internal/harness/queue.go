@@ -514,7 +514,7 @@ func (h *Harness) noteServerNotification(n mcpmgr.Notification) {
 func withLiftedQueue(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
 		out, err := inner(ctx, tc)
-		if err != nil {
+		if err != nil || byHand(ctx) { // a notice is the model's (byhand.go)
 			return out, err
 		}
 		out.Text = h.liftQueued(out.Text)

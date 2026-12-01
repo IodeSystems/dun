@@ -205,7 +205,7 @@ func withLoopGuard(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher 
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
 		limit := h.loopRepeats()
 		name := tc.Function.Name
-		if limit <= 0 {
+		if limit <= 0 || byHand(ctx) {
 			return inner(ctx, tc)
 		}
 

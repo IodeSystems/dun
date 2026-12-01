@@ -147,6 +147,9 @@ func withToolEvents(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher
 		return inner
 	}
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
+		if byHand(ctx) { // not in the transcript (byhand.go)
+			return inner(ctx, tc)
+		}
 		var args map[string]any
 		_ = json.Unmarshal([]byte(tc.Function.Arguments), &args)
 		// The client's name (lean's write as file_write or file_edit); the

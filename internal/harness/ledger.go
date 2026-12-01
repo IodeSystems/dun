@@ -408,6 +408,9 @@ func fileTool(name string) string {
 // every other wrapper: a refused call is a call too.
 func withLedger(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
+		if byHand(ctx) { // the person's call, not the session's (byhand.go)
+			return inner(ctx, tc)
+		}
 		name := tc.Function.Name
 		var args struct {
 			Path    string `json:"path"`
