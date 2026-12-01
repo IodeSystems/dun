@@ -320,6 +320,16 @@ func NormalizeVia(via string) (string, error) {
 	return "", fmt.Errorf("mode %q: want %s or %s", via, ModeStandalone, ModeScripted)
 }
 
+// A server's mode in the lean profile (Server.LeanMode), read from Via:
+// ViaShell (or unset at every scope) is LeanScripted — reached through mcpx
+// only; ViaDirect set at a scope is LeanDirect — its tools also in the
+// model's tool list, and still reachable through mcpx. The global default
+// mode (default_via) is the legacy profile's: lean's default is scripted.
+const (
+	LeanScripted = "scripted"
+	LeanDirect   = "direct"
+)
+
 // Instances a Spec.Instance may name (docs/mcp-and-tools.md, "One
 // connection per server"). "" means InstanceShared. InstanceWorkspace is no
 // switch value: it is poly-lsp's fixed one (builtinInstances).
@@ -378,6 +388,9 @@ type ConfigFile struct {
 	// ViaDirect (standalone), or ViaShell (scripted). Read from
 	// $DUN_HOME/mcp.json only (LoadDefaultVia); a project file's is ignored.
 	DefaultVia string `json:"default_via,omitempty"`
+	// LeanMigrated records the lean profile's one-time migration
+	// (MigrateLeanGlobalOn): 1 once it ran. $DUN_HOME/mcp.json only.
+	LeanMigrated int `json:"lean_migrated,omitempty"`
 	// Tools overrides where dun's own tools come from: tools.<name>.path is
 	// the binary run instead of the pinned copy (tools.go). Read from
 	// $DUN_HOME/mcp.json only; a project file's is ignored.
@@ -453,13 +466,14 @@ func LoadCommit(dir string) *CommitConfig {
 }
 
 // LoadServers resolves the effective server list for a workspace, with no
-// session switches (see scope.go for the scopes).
+// session switches (see scope.go for the scopes), for the profile in use
+// (LeanProfile).
 //
 // dir is where the project files are looked for (the repo being worked in).
 // Both files are optional and a missing one is not an error — the built-in trio
 // is a working default and most projects will never need to override it.
 func LoadServers(dir, workspace, raglitHome string) ([]Server, error) {
-	return Resolve(dir, workspace, raglitHome, DefaultServers(workspace, raglitHome), nil, nil)
+	return ResolveProfile(dir, workspace, raglitHome, DefaultServers(workspace, raglitHome), nil, nil)
 }
 
 // LoadMounts resolves the effective mount list for a workspace.

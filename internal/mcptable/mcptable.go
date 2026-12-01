@@ -51,10 +51,20 @@ func ViaCell(st harness.ServerState) string {
 	if strings.HasPrefix(st.ID, harness.BuiltinPrefix) {
 		return "dun's own tools"
 	}
+	if st.Lean {
+		if st.LeanMode == mcpserver.LeanDirect {
+			return "direct (+mcpx)"
+		}
+		return "scripted (mcpx)"
+	}
 	if st.Via == "" {
 		return "standalone (built-in)"
 	}
-	return mcpserver.ModeWord(st.Via) + " (" + st.ViaFrom + ")"
+	from := st.ViaFrom
+	if from == mcpserver.ScopeGlobal && st.ViaGlobal == "" {
+		from = mcpserver.ViaFromDefault // nothing is set at any scope: /mcp default decides
+	}
+	return mcpserver.ModeWord(st.Via) + " (" + from + ")"
 }
 
 // InstanceCell is "shared (global)": how many connections, and which switch
@@ -70,7 +80,11 @@ func InstanceCell(st harness.ServerState) string {
 	if st.InstanceFrom == "" {
 		return inst + " (built-in)"
 	}
-	return inst + " (" + st.InstanceFrom + ")"
+	from := st.InstanceFrom
+	if from == mcpserver.ScopeGlobal && st.InstanceGlobal == "" {
+		from = mcpserver.ViaFromDefault // nothing is set at any scope: shared is the default
+	}
+	return inst + " (" + from + ")"
 }
 
 // tableCols are the column headers after the id, with each one's hotkey
@@ -189,5 +203,7 @@ func HostedSummary(st harness.ServerState) string {
 	case st.Err != "":
 		return s + " · not connected: " + textfmt.OneLine(st.Err)
 	}
-	return s
+	// Wanted (scripted, on) but not yet connected by the shell: a pending
+	// change, not a failure. st.Auth, when set, says what it waits on.
+	return s + " · pending: the shell has not connected it yet"
 }

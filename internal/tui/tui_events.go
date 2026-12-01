@@ -274,6 +274,9 @@ func (m tuiModel) applyEvent(ev evMsg) tuiModel {
 		}
 		if msg := strings.TrimSpace(str(ev["message"])); msg != "" {
 			m.append(replyLine(msg))
+			if str(ev["id"]) == "slash" {
+				m.mcpReplyFlash(msg)
+			}
 		}
 		// /close is terminal: the session it was editing no longer exists, so
 		// staying attached to it would be showing a conversation that cannot be

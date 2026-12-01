@@ -198,9 +198,10 @@ error (they are redacted).
 
 ## Lean mode
 
-- MCP servers' tools are not in the model's tool list. The model reaches
-  them only through bash (`dunctl mcp`, Python, JS). The tool list stays
-  short and unchanged when servers change.
+- A scripted server's tools (the default) are not in the model's tool
+  list; the model reaches them through bash (`dunctl mcp`, Python, JS). A
+  direct server's tools are also in the list (`docs/lean.md`), and bash
+  still reaches them. With none direct the list stays bash, read and write.
 - The system prompt gets one section, made at session start:
 
   ```
@@ -210,6 +211,8 @@ error (they are redacted).
   - playwright (21 tools): Browser automation
   - jira (needs login)
   ```
+
+  A direct server's line ends ` (direct: tools in your list)`.
 
   Form `- <id> (<n> tools | 1 tool | off | needs login | starting | starts on
   first use | not available): <description>`. No tool names or schemas.

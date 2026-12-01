@@ -623,7 +623,7 @@ func (c *mcpCLI) edit(ctx context.Context, verb string, a []string) error {
 // knownServer reports whether id is a server here: dun's own or one the
 // global or project layer of the directory names.
 func (c *mcpCLI) knownServer(id string) bool {
-	all, err := mcpserver.Resolve(c.cwd, c.cwd, "", mcpserver.DefaultServers(c.cwd, ""), nil, nil)
+	all, err := mcpserver.ResolveProfile(c.cwd, c.cwd, "", mcpserver.DefaultServers(c.cwd, ""), nil, nil)
 	if err != nil {
 		return false
 	}

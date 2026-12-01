@@ -615,7 +615,7 @@ func TestLeanMCP_ListChangedStorm(t *testing.T) {
 		ts := time.Now().Add(-time.Duration(i+1) * time.Hour)
 		_ = os.Chtimes(filepath.Join(d, "fake.ok"), ts, ts)
 	}
-	h.leanMCPAnnounce()
+	h.leanMCPAnnounce("")
 	leanWait(t, "the prune", func() bool {
 		n := 0
 		ents, _ := os.ReadDir(filepath.Join(c.Root, gencache.Python))

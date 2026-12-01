@@ -111,6 +111,13 @@ type ServerState struct {
 	ViaProject string `json:"viaProject,omitempty"`
 	ViaSession string `json:"viaSession,omitempty"`
 	ViaFrom    string `json:"viaFrom,omitempty"`
+	// Lean: a lean session, whose servers are reached through mcpx; the
+	// legacy mode (Via) does not apply.
+	Lean bool `json:"lean,omitempty"`
+	// LeanMode is a lean session's mode, mcpserver.LeanScripted or
+	// LeanDirect, read from the Via switches (ViaFrom "default": unset,
+	// scripted); "" in a legacy session.
+	LeanMode string `json:"leanMode,omitempty"`
 	// Instance is the resolved instance (InstanceShared, InstanceSession,
 	// InstanceAgent; a built-in's fixed one), InstanceGlobal, InstanceProject
 	// and InstanceSession the switch at each scope ("" unset), InstanceFrom
@@ -217,6 +224,8 @@ func (h *Harness) serversLocked() ([]ServerState, []mcpserver.Server) {
 			ViaProject:   s.Scopes.ViaProject,
 			ViaSession:   s.Scopes.ViaSession,
 			ViaFrom:      s.Scopes.ViaFrom,
+			Lean:         h.cfg.Lean,
+			LeanMode:     s.LeanMode,
 
 			Instance:        s.Instance,
 			InstanceGlobal:  s.Scopes.InstanceGlobal,
@@ -462,6 +471,7 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 			s.ID, ShellNamespace(s.ID), s.ID)
 	}
 	t0 := time.Now()
+	h.churn.starts.Add(1)
 	mgr := h.mgrFor(s.ID) // a child's own instance is in its own manager
 	gen := h.markStarting(s.ID)
 	// A start can be stopped (cancelStart): switched off while it starts,

@@ -20,7 +20,8 @@ import (
 //	/mcp on|off <id> [--global|--project|--session]   bare: this session
 //	/mcp unset <id> --project|--session
 //	/mcp mode <id> standalone|scripted|unset [--scope]
-//	                                   via, move and shell|direct are synonyms
+//	                                   via, move and shell|direct are synonyms;
+//	                                   lean: direct|scripted (runLeanModeCmd)
 //	/mcp default standalone|scripted   the mode no scope sets (mcp.json "default_via")
 //	/mcp instance <id> shared|session|agent|unset [--scope]
 //	/mcp toggle <id> <tool> on|off|unset [--scope]
@@ -112,6 +113,9 @@ func runViaCmd(ctx context.Context, h *harness.Harness, f []string) string {
 	if err != nil {
 		return "mcp mode: " + err.Error()
 	}
+	if before, ok := stateOf(h, id); ok && before.Lean {
+		return runLeanModeCmd(ctx, h, id, via, scope, before)
+	}
 	if via == "unset" {
 		via = ""
 	} else if v, err := mcpserver.NormalizeVia(via); err != nil {
@@ -119,11 +123,77 @@ func runViaCmd(ctx context.Context, h *harness.Harness, f []string) string {
 	} else {
 		via = map[string]string{"": mcpserver.ViaDirect, mcpserver.ViaShell: mcpserver.ViaShell}[v]
 	}
+	before, _ := stateOf(h, id)
 	restarted, err := h.MoveServer(ctx, id, scope, via)
 	if err != nil {
 		return "mcp mode: " + err.Error()
 	}
 	st, _ := stateOf(h, id)
+	if viaUnchanged(before, st, restarted) {
+		// Said first: a no-op reads as a refusal otherwise.
+		return id + ": mode unchanged (" + mcptable.ViaCell(st) + ")" + "\n" + modeReply(id, scope, via, st, restarted, h)
+	}
+	return modeReply(id, scope, via, st, restarted, h)
+}
+
+// runLeanModeCmd is /mcp mode in a lean session: scripted (reached
+// through mcpx only) or direct (its tools also in the model's list),
+// stored in the via switch at scope, and answered with the effect.
+func runLeanModeCmd(ctx context.Context, h *harness.Harness, id, word, scope string, before harness.ServerState) string {
+	const usage = "usage: /mcp mode <id> direct|scripted|unset [--global|--project|--session] (bare: this session)"
+	var via string
+	switch word {
+	case "unset":
+	case mcpserver.ViaDirect, mcpserver.ModeStandalone:
+		via = mcpserver.ViaDirect
+	case mcpserver.ViaShell, mcpserver.ModeScripted:
+		via = mcpserver.ViaShell
+	default:
+		return usage
+	}
+	if _, err := h.SetServerVia(ctx, id, scope, via); err != nil {
+		return "mcp mode: " + err.Error()
+	}
+	st, _ := stateOf(h, id)
+	return leanModeReply(before, st, scope, via)
+}
+
+// leanModeReply is what a lean mode change did: the mode, and what it
+// does to the model's tool list and the prompt cache.
+func leanModeReply(before, st harness.ServerState, scope, via string) string {
+	set := "unset at " + scope
+	if via != "" {
+		set = "set " + map[string]string{mcpserver.ViaDirect: mcpserver.LeanDirect, mcpserver.ViaShell: mcpserver.LeanScripted}[via] + " at " + scope
+	}
+	if before.LeanMode == st.LeanMode {
+		return st.ID + ": mode unchanged (" + mcptable.ViaCell(st) + ") — " + set + "; the tool list and the prompt cache are as they were"
+	}
+	tools := "its tools"
+	if st.Tools > 0 {
+		tools = "its " + textfmt.Plural(st.Tools, "tool")
+	}
+	var effect string
+	switch {
+	case st.LeanMode == mcpserver.LeanDirect && !st.Auto:
+		effect = tools + " join the model's list when it is on; prompt cache resets then"
+	case st.LeanMode == mcpserver.LeanDirect:
+		effect = tools + " join the model's list next turn; prompt cache resets"
+	case !st.Auto:
+		effect = "off: nothing in the model's list changes"
+	default:
+		effect = tools + " leave the model's list next turn (bash still reaches them: dunctl mcp " + st.ID + "); prompt cache resets"
+	}
+	return st.ID + ": " + st.LeanMode + " (" + set + ") — " + effect
+}
+
+// viaUnchanged reports a /mcp mode that left the row's mode and its deciding
+// scope as they were, without restarting the shell.
+func viaUnchanged(before, after harness.ServerState, restarted bool) bool {
+	return before.Via == after.Via && before.ViaFrom == after.ViaFrom && !restarted
+}
+
+// modeReply is the line (and notes) /mcp mode answers with.
+func modeReply(id, scope, via string, st harness.ServerState, restarted bool, h *harness.Harness) string {
 	word := "unset"
 	if via != "" {
 		word = mcpserver.ModeWord(via)

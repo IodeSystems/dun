@@ -94,7 +94,9 @@ type Scopes struct {
 }
 
 // GlobalOn is the global switch as shown: unset is off, except for a server
-// placed in the shell, which the shell always hosted.
+// placed in the shell, which the shell always hosted. In lean (D6 of the
+// lean-mode issue) the mode does not decide on or off: pass via "" and
+// unset is off (MigrateLeanGlobalOn kept the servers this turned off on).
 func (s Scopes) GlobalOn(via string) bool {
 	if s.Global != nil {
 		return *s.Global
@@ -249,7 +251,13 @@ func switchesOnly(s Spec) bool {
 // resolve turns a catalog entry and this session's switches into the Server
 // it runs as. ok=false: the server is not in this workspace (disabled, or
 // only switches name it).
-func (e catalogEntry) resolve(sess SessionServer, flag *bool, workspace, raglitHome, defVia string) (Server, bool, error) {
+//
+// lean is the lean profile's resolve: the mode (Via) at the nearest scope
+// is the lean mode (Server.LeanMode; unset is scripted, default_via is not
+// read), nothing is placed in the shell (Server.Via ""), the mode does not
+// decide on or off (unset global is off), and a built-in may be scripted or
+// direct.
+func (e catalogEntry) resolve(sess SessionServer, flag *bool, workspace, raglitHome, defVia string, lean bool) (Server, bool, error) {
 	s := e.def
 	if s.Disabled {
 		return Server{}, false, nil
@@ -286,7 +294,7 @@ func (e catalogEntry) resolve(sess SessionServer, flag *bool, workspace, raglitH
 		via, sc.ViaFrom = sc.ViaProject, ScopeProject
 	case sc.ViaGlobal != "":
 		via, sc.ViaFrom = sc.ViaGlobal, ScopeGlobal
-	case defVia == ViaShell && !IsBuiltin(s.ID):
+	case defVia == ViaShell && !IsBuiltin(s.ID) && !lean:
 		// The global default places it. A server whose instance is agent
 		// cannot be scripted (a sub-agent has no shell of its own): it stays
 		// standalone, and the cell says why.
@@ -294,14 +302,24 @@ func (e catalogEntry) resolve(sess SessionServer, flag *bool, workspace, raglitH
 		if agentInstance(e.global.Instance, e.project.Instance, sess.Instance) {
 			via, sc.ViaFrom = ViaDirect, ViaFromDefaultAgent
 		}
+	case lean:
+		via, sc.ViaFrom = ViaShell, ViaFromDefault
 	default:
 		sc.ViaFrom = ScopeGlobal
 	}
-	if IsBuiltin(s.ID) {
+	if IsBuiltin(s.ID) && !lean {
 		sc.ViaFrom = ""
 		if via == ViaShell {
 			return Server{}, false, fmt.Errorf("dun: server %q is built in and cannot be scripted (remove its \"via\")", s.ID)
 		}
+	}
+	var leanMode string
+	if lean {
+		leanMode = LeanDirect
+		if via == ViaShell {
+			leanMode = LeanScripted
+		}
+		via = ""
 	}
 	if via == ViaDirect {
 		via = ""
@@ -327,6 +345,9 @@ func (e catalogEntry) resolve(sess SessionServer, flag *bool, workspace, raglitH
 	default:
 		on, sc.OnFrom = sc.GlobalOn(via), ScopeGlobal
 	}
+	if lean {
+		instance = leanInstance(s.ID, &sc, on, instance)
+	}
 	return Server{
 		ID:             s.ID,
 		URL:            s.URL,
@@ -342,6 +363,7 @@ func (e catalogEntry) resolve(sess SessionServer, flag *bool, workspace, raglitH
 		SessionTools:   sess.Tools,
 		Via:            via,
 		Instance:       instance,
+		LeanMode:       leanMode,
 		PerWorkspace:   workspaceKeyed(s),
 		Shell:          s.Shell,
 		Bearer:         s.Bearer,
@@ -391,6 +413,30 @@ func workspaceKeyed(s Spec) bool {
 		raw = slices.Concat(raw, es.Args, es.Env)
 	}
 	return slices.ContainsFunc(raw, func(a string) bool { return strings.Contains(a, "{{workspace}}") })
+}
+
+// LocalOn reports a server switched on below global (project, session, or
+// this run's flag): in lean its connection is that scope's own (D3).
+func LocalOn(on bool, onFrom string) bool {
+	return on && onFrom != ScopeGlobal
+}
+
+// LeanInstanceValid reports whether instance may be the instance of a server
+// on at onFrom in lean (D3): on at global, shared, session or agent; on below
+// global, session or agent — the shared connection is the global switch's.
+func LeanInstanceValid(on bool, onFrom, instance string) bool {
+	return !LocalOn(on, onFrom) || instance != InstanceShared
+}
+
+// leanInstance is D3 in a lean resolve: a server on below global whose
+// instance no scope sets, or is set shared, runs as session (InstanceFrom
+// "default"). A built-in keeps its fixed instance.
+func leanInstance(id string, sc *Scopes, on bool, instance string) string {
+	if _, _, fixed := BuiltinInstance(id); fixed || LeanInstanceValid(on, sc.OnFrom, instance) {
+		return instance
+	}
+	sc.InstanceFrom = ViaFromDefault
+	return InstanceSession
 }
 
 // resolveInstance is the nearest scope's instance switch, recorded in sc:
@@ -460,8 +506,38 @@ func envRefs(env []string) []string {
 }
 
 // Resolve is the server list for a workspace, with a session's
-// switches and this run's flags on top.
+// switches and this run's flags on top, as the legacy profile reads them.
 func Resolve(dir, workspace, raglitHome string, base []Server, sess map[string]SessionServer, flags map[string]bool) ([]Server, error) {
+	return ResolveFor(false, dir, workspace, raglitHome, base, sess, flags)
+}
+
+// LeanProfile reports whether the profile in use outside a session (the
+// dun CLI, dund, LoadServers) is lean: DUN_PROFILE, else DUN_LEAN, read as
+// a session's start reads them (harness.ProfileWanted). Unset is lean, the
+// default profile.
+func LeanProfile() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("DUN_PROFILE"))) {
+	case "legacy":
+		return false
+	case "":
+	default:
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("DUN_LEAN"))) {
+	case "0", "false", "off", "no":
+		return false
+	}
+	return true
+}
+
+// ResolveProfile is ResolveFor the profile in use (LeanProfile).
+func ResolveProfile(dir, workspace, raglitHome string, base []Server, sess map[string]SessionServer, flags map[string]bool) ([]Server, error) {
+	return ResolveFor(LeanProfile(), dir, workspace, raglitHome, base, sess, flags)
+}
+
+// ResolveFor is Resolve for a profile: lean (the default profile) or legacy
+// (catalogEntry.resolve).
+func ResolveFor(lean bool, dir, workspace, raglitHome string, base []Server, sess map[string]SessionServer, flags map[string]bool) ([]Server, error) {
 	cat, err := loadCatalog(dir, base)
 	if err != nil {
 		return nil, err
@@ -478,7 +554,7 @@ func Resolve(dir, workspace, raglitHome string, base []Server, sess map[string]S
 		if v, ok := flags[e.def.ID]; ok {
 			flag = &v
 		}
-		s, ok, err := e.resolve(sess[e.def.ID], flag, workspace, raglitHome, defVia)
+		s, ok, err := e.resolve(sess[e.def.ID], flag, workspace, raglitHome, defVia, lean)
 		if err != nil {
 			return nil, err
 		}

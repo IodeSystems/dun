@@ -21,10 +21,13 @@ import (
 //	p  project  unset → on → off → unset
 //	s  session  unset → on → off → unset
 //	m  mode     scripted → standalone → unset, at the scope that decides the
-//	            row's mode now (global when none does); unset at global
-//	            follows the default mode (/mcp default)
+//	            row's mode now (global when none does); global has no
+//	            unset step: it cycles scripted ↔ standalone. In a lean session
+//	            it cycles scripted ↔ direct (its tools in the model's list)
 //	i  instance shared → session → agent → unset, likewise at the scope that
-//	            decides the row's instance; global has no unset
+//	            decides the row's instance; global has no unset. In lean only
+//	            the instances valid where the server was switched on (shared
+//	            needs on at global)
 //	M  then g/p/s chooses one scope for m and i on every row, until changed
 //
 // Each key sends the typed command (/mcp on <id> --global …) through the
@@ -239,7 +242,8 @@ func serverStates(list []any) ([]harness.ServerState, []string) {
 			Starting: starting, StartingSeconds: evNum(o["startingSeconds"]),
 			Via: str(o["via"]), Proto: str(o["proto"]), Global: str(o["global"]), Project: str(o["project"]), Session: str(o["session"]),
 			From: str(o["from"]), ViaGlobal: str(o["viaGlobal"]), ViaProject: str(o["viaProject"]),
-			ViaSession: str(o["viaSession"]), ViaFrom: str(o["viaFrom"]),
+			ViaSession: str(o["viaSession"]), ViaFrom: str(o["viaFrom"]), Lean: o["lean"] == true,
+			LeanMode: str(o["leanMode"]),
 			Instance: str(o["instance"]), InstanceGlobal: str(o["instanceGlobal"]), InstanceProject: str(o["instanceProject"]),
 			InstanceSession: str(o["instanceSession"]), InstanceFrom: str(o["instanceFrom"]),
 			Tools: int(evNum(o["tools"])), Slash: str(o["slash"]),
@@ -312,13 +316,18 @@ func nextTri(v string) string {
 	return "unset"
 }
 
-// nextVia is scripted → standalone → unset → scripted, at every scope: unset
-// at global follows the default mode.
-func nextVia(v string) string {
+// nextVia is scripted → standalone → unset → scripted at project and session.
+// At global standalone goes straight to scripted: unset there follows the
+// default mode, which is standalone when /mcp default says so, so the step
+// changed nothing and the row looked refused.
+func nextVia(v, scope string) string {
 	switch v {
 	case mcpserver.ViaShell:
 		return mcpserver.ViaDirect
 	case mcpserver.ViaDirect:
+		if scope == mcpserver.ScopeGlobal {
+			return mcpserver.ViaShell
+		}
 		return "unset"
 	}
 	return mcpserver.ViaShell
@@ -339,6 +348,43 @@ func nextInstance(v, scope string) string {
 		return "unset"
 	}
 	return mcpserver.InstanceShared
+}
+
+// nextLeanInstance is nextInstance over the instances valid in lean for
+// the scope that switched the server on (D3): on at global, shared →
+// session → agent; on at project or session (or by a flag), session →
+// agent. Below global, unset follows the last.
+func nextLeanInstance(cur, scope, onFrom string) string {
+	valid := []string{mcpserver.InstanceShared, mcpserver.InstanceSession, mcpserver.InstanceAgent}
+	if onFrom != mcpserver.ScopeGlobal && onFrom != "" {
+		valid = valid[1:]
+	}
+	if scope != mcpserver.ScopeGlobal {
+		valid = append(valid, "unset")
+	}
+	if cur == "" {
+		cur = "unset"
+	}
+	for i, v := range valid {
+		if v == cur {
+			return valid[(i+1)%len(valid)]
+		}
+	}
+	return valid[0]
+}
+
+// leanModeKey is m in a lean session: the command that switches st between
+// scripted and direct where its mode is decided, and what that does.
+func leanModeKey(v *mcpServersView, st harness.ServerState) (line, note string) {
+	scope := v.modeScope(st)
+	next, effect := mcpserver.LeanDirect, "its tools join the model's list next turn; prompt cache resets"
+	if st.LeanMode == mcpserver.LeanDirect {
+		next, effect = mcpserver.LeanScripted, "its tools leave the model's list next turn; prompt cache resets"
+	}
+	if o := overrideNote(scope, "mode", st.ViaProject, st.ViaSession); o != "" {
+		effect += "; " + o
+	}
+	return "mcp mode " + st.ID + " " + next + " --" + scope, effect
 }
 
 // serverKey handles a key on the table; false leaves it to the pager.
@@ -380,6 +426,10 @@ func (m *tuiModel) serverKey(v *mcpServersView, k string) bool {
 			m.flashText, m.flashUntil = st.ID+" is dun's own tools: they have no mode — t lists them", time.Now().Add(flashFor)
 			return true
 		}
+		if st.Lean { // scripted ↔ direct (leanModeKey)
+			line, note = leanModeKey(v, st)
+			break
+		}
 		if st.Via == "" {
 			m.flashText, m.flashUntil = st.ID+" is built in: it is always standalone", time.Now().Add(flashFor)
 			return true
@@ -393,7 +443,7 @@ func (m *tuiModel) serverKey(v *mcpServersView, k string) bool {
 		if scope == mcpserver.ScopeGlobal && cur == "" && st.ViaFrom == mcpserver.ViaFromDefault {
 			cur = mcpserver.ViaShell // nothing set globally: the scripted default is the value shown
 		}
-		next := nextVia(cur)
+		next := nextVia(cur, scope)
 		if next != "unset" {
 			next = mcpserver.ModeWord(next)
 			note = overrideNote(scope, "mode", st.ViaProject, st.ViaSession)
@@ -412,8 +462,14 @@ func (m *tuiModel) serverKey(v *mcpServersView, k string) bool {
 		cur := map[string]string{mcpserver.ScopeGlobal: st.InstanceGlobal, mcpserver.ScopeProject: st.InstanceProject, mcpserver.ScopeSession: st.InstanceSession}[scope]
 		if scope == mcpserver.ScopeGlobal && cur == "" {
 			cur = mcpserver.InstanceShared
+			if st.Lean {
+				cur = st.Instance
+			}
 		}
 		next := nextInstance(cur, scope)
+		if st.Lean {
+			next = nextLeanInstance(cur, scope, st.From)
+		}
 		if next != "unset" {
 			note = overrideNote(scope, "instance", st.InstanceProject, st.InstanceSession)
 		}
@@ -423,6 +479,7 @@ func (m *tuiModel) serverKey(v *mcpServersView, k string) bool {
 		m.flashText, m.flashUntil = "no engine right now — /reconnect first", time.Now().Add(flashFor)
 		return true
 	}
+	m.mcpAwait = true // the engine's reply replaces this echo (mcpReplyFlash)
 	m.flashText, m.flashUntil = "/"+line, time.Now().Add(flashFor)
 	if note != "" {
 		m.flashText += " — " + note
@@ -468,7 +525,10 @@ func serverBody(st harness.ServerState, detail string) string {
 		rows = append(rows, "it says: "+strings.Join(lines, "\n  "))
 	}
 	rows = append(rows, switchSentence(st))
-	if st.Via != "" {
+	switch {
+	case st.Lean && !strings.HasPrefix(st.ID, harness.BuiltinPrefix):
+		rows = append(rows, "mode: "+leanModeSentence(st))
+	case st.Via != "":
 		rows = append(rows, "mode: "+modeSentence(st))
 	}
 	if st.Instance != "" && !strings.HasPrefix(st.ID, harness.BuiltinPrefix) {
@@ -538,6 +598,16 @@ func modeSentence(st harness.ServerState) string {
 	return s + " — m changes it"
 }
 
+// leanModeSentence is a lean server's mode, in words, and what m does.
+func leanModeSentence(st harness.ServerState) string {
+	if st.LeanMode == mcpserver.LeanDirect {
+		return "direct: its tools are in the model's tool list, and bash reaches them through mcpx — " +
+			"m makes it scripted: they leave the list next turn, and the prompt cache resets"
+	}
+	return "scripted: bash reaches its tools through mcpx (dunctl mcp " + st.ID + "); the model's tool list has none of them — " +
+		"m makes it direct: they join the list next turn, and the prompt cache resets"
+}
+
 // instanceSentence is a server's instance, in words.
 func instanceSentence(st harness.ServerState) string {
 	if fixed, why, ok := mcpserver.BuiltinInstance(st.ID); ok {
@@ -549,4 +619,26 @@ func instanceSentence(st harness.ServerState) string {
 		mcpserver.InstanceAgent:   "this session's own connection, and one more for each sub-agent",
 	}[st.Instance]
 	return s + " (set " + map[string]string{mcpserver.ScopeGlobal: "for every project", mcpserver.ScopeProject: "for this project", mcpserver.ScopeSession: "for this session"}[st.InstanceFrom] + ") — i changes it"
+}
+
+// mcpReplyFlash shows the first line of the engine's reply to a command the
+// /mcp panel sent, in the flash: the transcript line is behind the panel, so
+// a refusal or a no-op would otherwise be invisible. The note about a scope
+// that still decides (overrideNote) is kept after it.
+func (m *tuiModel) mcpReplyFlash(msg string) {
+	if !m.mcpAwait {
+		return
+	}
+	m.mcpAwait = false
+	first, rest, _ := strings.Cut(strings.TrimSpace(msg), "\n")
+	if first == "" {
+		return
+	}
+	if _, note, ok := strings.Cut(m.flashText, " — "); ok {
+		first += " — " + note
+	}
+	if strings.TrimSpace(rest) != "" {
+		first += " (more in the transcript)"
+	}
+	m.flashText, m.flashUntil = first, time.Now().Add(flashFor*2)
 }

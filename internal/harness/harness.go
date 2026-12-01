@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -617,6 +618,10 @@ type Harness struct {
 	// reloads counts reloadServers calls in flight, starts included: what
 	// follows a reload (indexstate.go's retry) waits for none to be.
 	reloads atomic.Int32
+	// churn counts what switching servers cost this session: connections
+	// stopped and started, and shell restarts (a lean mode change must cost
+	// none of them).
+	churn struct{ stops, starts, shellRestarts atomic.Int32 }
 	// effort is /effort's level (effort.go), applied on every request.
 	effort atomic.Value
 	// offNoted is set once the person was told their model cannot turn
@@ -920,8 +925,15 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 		}
 		base = mcpserver.ExtServers(base, exts)
 		sessSw = mcpserver.LoadSessionServers(cfg.SessionFile)
+		if cfg.Lean { // unset global is off in lean now; once, keep what was on for being scripted
+			if on, path, err := mcpserver.MigrateLeanGlobalOn(base); err != nil {
+				log.Printf("dun: lean: servers' global switches not migrated: %v", err)
+			} else if len(on) > 0 {
+				log.Printf("dun: lean: %s on at global in %s (they were on for being scripted)", strings.Join(on, ", "), path)
+			}
+		}
 		var err error
-		servers, err = mcpserver.Resolve(dir, cfg.Workspace, cfg.RaglitHome, base, sessSw, cfg.AutostartOverride)
+		servers, err = mcpserver.ResolveFor(cfg.Lean, dir, cfg.Workspace, cfg.RaglitHome, base, sessSw, cfg.AutostartOverride)
 		servers = withoutDirServers(servers, cfg)
 		if err != nil {
 			return nil, err

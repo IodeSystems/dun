@@ -2708,6 +2708,33 @@ model switch or a crash dropped it with no trace.
   running agents already; a count against the limit needs the limit in an
   engine event and a place in the status rows: a design call.
 
+## Lean per-server MCP mode (Carl 2026-11-30; aw4 i_1m8qd8bnp4rj3a7acxwx5v)
+
+- **Carl**: "Let's go B" — in lean, a per-server mode: scripted (mcpx only)
+  or direct (tools also in the model's list). His lifecycle model: "turning
+  on global should be one connection, regardless of mode, instance selection
+  only allows selecting enabled instance), and then project and session
+  would turn on/off their own connections". Why: "a lot of churn as a user
+  cycles through modes". User guide: `docs/lean.md`; lifecycle:
+  `docs/mcp-and-tools.md` "Lean: switches own connections".
+- **D1 (superseded)**: mode in a field of its own, apart from `via`
+  (`lean_mode`, built then removed). Now `via` is the lean mode (shell or
+  unset = scripted, direct = direct) since the legacy profile is retired;
+  `default_via` is not read in lean.
+- **D3**: instance validity follows the enabling scope. On at global:
+  shared (default), session, agent. On at project, session or run flag:
+  session (default), agent; shared is refused.
+- **D4**: built-ins may be direct.
+- **D6**: unset global is off in lean; a one-time migration
+  (`lean_migrated`) turns on, at global, the servers that were on only for
+  being scripted.
+- **Effects**: a mode change is 0 stops, 0 starts; an instance change is a
+  stop and a start; the model gets one "Your tools changed" notice.
+- **D2**: a mode change reaches the model at the next turn boundary with
+  one "Your tools changed" notice; the control states the cost (the tool
+  list changes, the prompt cache resets).
+- **D5**: editor (ACP) servers default to scripted, like every server.
+
 ## mcpx (Carl 2026-11-27)
 
 - **What**: MCP servers' tools are reached from bash, Python and JS, made

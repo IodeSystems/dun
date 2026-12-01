@@ -395,6 +395,7 @@ func (h *Harness) restartShell(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	h.mgr.StopServer(mcpserver.ServerShell)
+	h.churn.shellRestarts.Add(1)
 	return true, h.startServer(ctx, sh)
 }
 
