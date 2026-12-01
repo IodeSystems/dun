@@ -173,6 +173,7 @@ func (h *Harness) leanSystem() string {
 		sys += execDirRule("bash", h.cfg.Exec)
 	}
 	sys += leanSystemClip
+	sys += h.leanMemoryLine() // leanmemory.go
 	sys += h.systemDeadline()
 	sys += h.leanMCPSection() // the MCP servers, as they are now (leanmcp.go)
 	if h.cfg.NonInteractive && !h.isChild() {
@@ -182,5 +183,6 @@ func (h *Harness) leanSystem() string {
 	if r, _, _ := h.rulesBlock(false); r != "" {
 		sys += r
 	}
+	sys += h.leanStanding() // the important notes, as the default set's (memories.go)
 	return sys
 }

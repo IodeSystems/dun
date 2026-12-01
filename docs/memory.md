@@ -17,6 +17,9 @@ The index is dund's since rag slice 5 (`rag.md`, "Built: slice 5"): the
 memory tool is there whenever the session has a link to dund, with or
 without `/rag on`. With dund down, recall is a word search of the note files
 and the index catches up on the next contact.
+Lean (the default profile) has no memory tool: the same stores, recall and
+standing list are reached through `dunctl memory search|add|rm` (lean.md
+"Memory").
 
 **Surfaced text is not a one-time cost.** The Entry stays in history, so it is
 re-sent every turn until compaction drops it. That is why `internal/harness/surfacing.go` counts

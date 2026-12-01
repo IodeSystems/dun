@@ -221,7 +221,8 @@ func (h *Harness) rebuildLean() {
 	dispatch = withToolEvents(dispatch, h)
 	dispatch = withLedger(dispatch, h)
 	dispatch = withCallInfo(dispatch, h)
-	dispatch = withLeanTrack(dispatch, h) // a child's reads and writes (leanconduct.go)
+	dispatch = withLeanTrack(dispatch, h)            // a child's reads and writes (leanconduct.go)
+	dispatch, memF, stratF := h.leanMemory(dispatch) // the notes' stores; read memory:<name> (leanmemory.go)
 	dispatch = withLeanNames(dispatch, h)
 	h.hostDispatch.Store(nil)
 
@@ -245,8 +246,9 @@ func (h *Harness) rebuildLean() {
 	est := measureSystem(context.Background(), nil, sys, "", "", defs, nil)
 	h.setSystemBreakdown(est)
 	go h.setSystemBreakdown(measureSystem(context.Background(), h.client, sys, "", "", defs, nil))
-	h.docsPrep = nil
-	h.Session.Preparer = h.withBudgetNotice(nil)
+	docs := h.leanRecall(memF, stratF) // nil with no notes
+	h.docsPrep = docs
+	h.Session.Preparer = h.withBudgetNotice(docs)
 	h.leanMCPAnnounce() // a server started or stopped: the model is told (leanmcp.go)
 }
 

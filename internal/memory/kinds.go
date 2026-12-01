@@ -218,6 +218,17 @@ func noteTitle(path string, meta map[string]string) string {
 	return cmp.Or(meta["question"], noteKind(meta)+":"+noteNameOf(path, meta))
 }
 
+// ItemRef is the item a note file holds, as kind:name (the path file_read
+// and `dunctl memory rm` take), and its first line; ok false when path is
+// not a note file.
+func ItemRef(path string) (ref, title string, ok bool) {
+	n, err := readNote(path)
+	if err != nil {
+		return "", "", false
+	}
+	return noteKind(n.meta) + ":" + noteNameOf(path, n.meta), noteTitle(path, n.meta), true
+}
+
 // parseItemPath splits memory:<name>, strategy:<name> or constraint:<name>.
 func parseItemPath(s string) (kind, name string, ok bool) {
 	k, n, found := strings.Cut(strings.TrimSpace(s), ":")

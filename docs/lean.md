@@ -272,6 +272,7 @@ dunctl plan import [<file>] [--replace] | result [--path <file>] | reopen N --re
 dunctl agent run --step N | tell N "<msg>" | stop N | ls
 dunctl bash ls | kill N [--signal TERM] | monitor N [--every 60s] [--every-bytes N] [--mute on|off]
 dunctl skill ls | show <name>   (the skills the session can use: ~/.claude/skills, ~/.dun/skills, MCP, project; /skill off hides one)
+dunctl memory search "<query>" | add "<note>" [--question "…"] [--kind memory|strategy|constraint] [--name …] [--tags a,b] [--global] [--public] | rm <id> --why "…" --source user|code
 dunctl ask "<question>" --option A --option B [--recommend A] [--multi] [--timeout 5m]   (root: the user; a child: its parent)
 dunctl recap [--summary "…"] [--from "<phrase>"] [--keep a,b] [--drop c] [< summary.md]
 ```
@@ -296,6 +297,33 @@ Lean has no skill tool. `dunctl skill ls` prints `name: description` per skill t
 not user-only; `dunctl skill show <name>` prints the skill's text and the paths of its other files.
 Same sources, `/skill` switches and loader as the skill tool (`skills.go`). The system prompt
 names the two commands in one line.
+
+### Memory
+
+Decision (aw4 i_1m8qf95g0f3arfwb6kwye5): memory is kept in lean; the
+learning phase (strategy candidates, learn.go) is not. With a RagLink (dund,
+or with dund down the notes on disk) lean opens the same stores as the
+default set (`leanmemory.go`), so `/memories` lists and `/remember` saves.
+What the model gets:
+
+- `dunctl memory add|search|rm` (root; a child may only search, as it had
+  no memory tool). add is the memory tool's add; rm is its void, with the
+  same required evidence (`--why`, `--source user|code`), and takes the id
+  search prints (`memory:<name>`) or a note's file path (what recall shows).
+  To correct a note: rm, then add.
+- `read memory:<name>` (and `strategy:`, `constraint:`) reads an item.
+- Recall: the default set's proactive search over the notes only (no docs
+  server, no code index), its notices worded for read and dunctl.
+- The standing list of important items, at the prompt's end (root and
+  child), and one line on the root naming the commands.
+- `/remember` forks forced to bash (the turn's own tool set, so the prefix
+  stays cached) and runs only a plain `dunctl memory add` from it. A
+  `dunctl memory add` through bash counts as a memory call for the memory
+  triggers.
+
+Cost (len/4): the command line is 288 bytes (~72 tokens); the standing
+list is 255 bytes (~64 tokens) with one item, ~10 tokens per further item
+(up to `memory.ImportantCap`). Without a RagLink, nothing is added.
 
 ### Asking the user
 

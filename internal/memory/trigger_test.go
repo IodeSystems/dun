@@ -1,6 +1,10 @@
 package memory
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/iodesystems/agentkit/agent"
+)
 
 // The shapes measured in the logs (paraphrased): clause-initial "remember"
 // is an ask; "remember" inside a clause is not.
@@ -50,5 +54,21 @@ func TestAssistantClaimRx(t *testing.T) {
 		if assistantClaimRx.MatchString(s) {
 			t.Errorf("fired on: %q", s)
 		}
+	}
+}
+
+// A lean turn saves through bash (`dunctl memory add`): that is a call,
+// and the trigger does not fire again.
+func TestScanTrigger_LeanBashCall(t *testing.T) {
+	es := []agent.Entry{
+		{Kind: agent.KindUser, Content: "Remember, deploys go through make site-push."},
+		{Kind: agent.KindToolCall, ToolName: "bash", Content: `{"command":"dunctl memory add \"Deploys use make site-push\""}`},
+	}
+	if tr := ScanTrigger(es); !tr.Called {
+		t.Errorf("bash dunctl memory add not seen as a call: %+v", tr)
+	}
+	es[1].Content = `{"command":"ls"}`
+	if tr := ScanTrigger(es); tr.Called || len(tr.Asks) != 1 {
+		t.Errorf("plain bash seen as a call: %+v", tr)
 	}
 }
