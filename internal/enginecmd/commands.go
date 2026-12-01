@@ -150,6 +150,13 @@ func OwnCommands(iso string) []proto.CommandSpec {
 			Help: "/mcp alone opens a table of every server: on or off, and where that is set (this session, this project, every project).\n" +
 				"/mcp add opens a form: a name, and the command or web address you were given. A preset fills the server in from its name: " + PresetIDs() + ".\n" +
 				"The same name again replaces it."},
+		{Name: "mcpx", Usage: "--list | <server> [--list] | <server> <tool> [--help] [--k=v …]", Group: "tools", Text: true,
+			Choices:     choices("--list", "every server's tools: dun's own (bash, read, write), then each MCP server's"),
+			Description: "call a tool by hand and read its raw result: /mcpx dun read --path=./ --outline=true",
+			Help: "/mcpx --list lists the tools: server dun is dun's own (bash, read, write), the others your MCP servers (a stopped one: /mcpx <server> starts it and lists its tools).\n" +
+				"/mcpx <server> <tool> --k=v … calls the tool and opens its result in the pager, with a line of flags ([ok], [error], media, files). " +
+				"The flags are dun mcp call's: typed by the tool's schema (--k v and --json '{…}' work too); a bad one shows the tool's flags. <tool> --help lists them.\n" +
+				"dun's tools run as the model's calls do (caps, notes, a file-access question), but the call is yours: the model does not see it and the transcript does not show it."},
 		{Name: "acp", Group: "tools",
 			Description: "what the ACP editor offered this session (capabilities, MCP servers) and what dun does with each",
 			Help: "/acp lists what the editor that opened this session (through dun acp) offered: its file and terminal capabilities and its MCP servers, with the env and header names only, never their values.\n" +
