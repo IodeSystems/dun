@@ -210,3 +210,60 @@ func TestLean_DirSkipList(t *testing.T) {
 		t.Errorf("skipDirs override:\n%s", out)
 	}
 }
+
+func TestLean_OutlineGrep(t *testing.T) {
+	h, ws := leanHarness(t)
+	_ = os.MkdirAll(filepath.Join(ws, "sub"), 0o755)
+	_ = os.WriteFile(filepath.Join(ws, "p.go"), []byte(outlineGoFile(10)), 0o644)
+	_ = os.WriteFile(filepath.Join(ws, "sub", "q.go"), []byte("package q\n\nfunc Z() int {\n\treturn 4\n}\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(ws, "sub", "n.txt"), []byte("return nothing\nreturn 4\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(ws, "other.go"), []byte("package o\n"), 0o644)
+
+	// Directory: files with matches, counts, parent dirs; others left out.
+	out := fileCall(t, h, "read", map[string]any{"path": ".", "outline": true, "grep": "return 4"})
+	if !strings.Contains(out, "sub/q.go") || !strings.Contains(out, "sub/n.txt") || !strings.Contains(out, "p.go") ||
+		!strings.Contains(out, "(1)") || strings.Contains(out, "other.go") || !strings.Contains(out, "matches in 3 files") {
+		t.Errorf("dir grep:\n%s", out)
+	}
+	// glob narrows.
+	out = fileCall(t, h, "read", map[string]any{"path": ".", "outline": true, "grep": "return 4", "glob": "*.txt"})
+	if !strings.Contains(out, "n.txt") || strings.Contains(out, "q.go") || strings.Contains(out, "p.go") {
+		t.Errorf("dir grep glob:\n%s", out)
+	}
+	// No match: plain words.
+	out = fileCall(t, h, "read", map[string]any{"path": ".", "outline": true, "grep": "zzzqqq"})
+	if !strings.Contains(out, "no matches for grep \"zzzqqq\"") || strings.Contains(out, "p.go") {
+		t.Errorf("dir no match:\n%s", out)
+	}
+	// Invalid regexp: literal, said so.
+	out = fileCall(t, h, "read", map[string]any{"path": ".", "outline": true, "grep": "Z() int ("})
+	if !strings.Contains(out, "no matches") || !strings.Contains(out, "searched literally") {
+		t.Errorf("literal:\n%s", out)
+	}
+
+	// File: parts with matches, lines under them.
+	out = fileCall(t, h, "read", map[string]any{"path": "p.go", "outline": true, "grep": "return [37]"})
+	if !strings.Contains(out, "func F3") || !strings.Contains(out, "func F7") || strings.Contains(out, "func F4") ||
+		!strings.Contains(out, "L20: \treturn 3") || !strings.Contains(out, "L40: \treturn 7") || !strings.Contains(out, "2 matches") {
+		t.Errorf("file grep:\n%s", out)
+	}
+	// context.
+	out = fileCall(t, h, "read", map[string]any{"path": "p.go", "outline": true, "grep": "return 3", "context": 1})
+	if !strings.Contains(out, "L19- func F3() int {") || !strings.Contains(out, "L21- }") {
+		t.Errorf("context:\n%s", out)
+	}
+	// ignore_case.
+	out = fileCall(t, h, "read", map[string]any{"path": "p.go", "outline": true, "grep": "RETURN 3", "ignore_case": true})
+	if !strings.Contains(out, "func F3") {
+		t.Errorf("ignore_case:\n%s", out)
+	}
+	// node + grep: the sub-outline filtered.
+	out = fileCall(t, h, "read", map[string]any{"path": "p.go", "outline": true, "node": "func F3", "grep": "return"})
+	if !strings.Contains(out, "L20:") || strings.Contains(out, "L40:") {
+		t.Errorf("node grep:\n%s", out)
+	}
+	out = fileCall(t, h, "read", map[string]any{"path": "p.go", "outline": true, "grep": "zzz"})
+	if !strings.Contains(out, "no matches") {
+		t.Errorf("file no match:\n%s", out)
+	}
+}
