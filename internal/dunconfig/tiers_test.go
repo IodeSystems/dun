@@ -1,6 +1,8 @@
 package dunconfig
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -240,5 +242,54 @@ func TestTierEffortDecimal(t *testing.T) {
 	set := c.ResolveTiers(TierFlags{}, nil, RepoTiers{})
 	if h, _ := set.Get(TierHigh); h.Effort != ".7" || len(set.Warnings) != 0 {
 		t.Errorf("resolved %+v %v", h, set.Warnings)
+	}
+}
+
+// facets.main.effort is on the scale (USER 2026-12-01): a legacy level
+// word is read as its point on the session's tier (the tier whose model is
+// main's, else default_tier, else medium), so a save writes the scale; a
+// scale value and default are kept.
+func TestMainEffortMigration(t *testing.T) {
+	for _, tc := range []struct{ word, tier, want string }{
+		{"xhigh", TierMedium, "2.7"}, {"high", TierHigh, "3.5"}, {"none", TierLow, "1.0"},
+		{"minimal", "think", "3.0"}, {"max", "", "2.9"}, {"medium", "bogus", "2.3"},
+	} {
+		if got, ok := MainEffortScale(tc.word, tc.tier); !ok || got != tc.want {
+			t.Errorf("%s on %q: %q %v, want %s", tc.word, tc.tier, got, ok, tc.want)
+		}
+	}
+	for _, keep := range []string{"", "default", "2.5", "3", "bogus"} {
+		if _, ok := MainEffortScale(keep, TierMedium); ok {
+			t.Errorf("%q migrated", keep)
+		}
+	}
+	set := TierSet{Tiers: []TierPick{{Name: TierLow, Provider: "gw", Model: "s"}, {Name: TierHigh, Model: "b"}}}
+	for _, tc := range []struct{ provider, model, def, want string }{
+		{"gw", "s", "", TierLow}, {"", "s", "", TierLow}, {"other", "s", TierHigh, TierHigh},
+		{"x", "b", "", TierHigh}, {"", "m", "", TierMedium}, {"", "", "fast", TierLow},
+	} {
+		if got := SessionTier(set, tc.provider, tc.model, tc.def); got != tc.want {
+			t.Errorf("%+v: %s", tc, got)
+		}
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(path, []byte(`{"facets":{"main":{"model":"b","effort":"xhigh"}},"tiers":{"high":{"model":"b"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if c := LoadConfigFile(path); c.Facets[FacetMain].Effort != "3.7" {
+		t.Errorf("loaded %+v", c.Facets[FacetMain])
+	}
+	if err := os.WriteFile(path, []byte(`{"facets":{"main":{"model":"m","effort":"2.5"}},"default_tier":"low"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if c := LoadConfigFile(path); c.Facets[FacetMain].Effort != "2.5" {
+		t.Errorf("a scale value changed: %+v", c.Facets[FacetMain])
+	}
+	if err := os.WriteFile(path, []byte(`{"facets":{"main":{"model":"m","effort":"low"}},"default_tier":"low"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if c := LoadConfigFile(path); c.Facets[FacetMain].Effort != "1.0" {
+		t.Errorf("default_tier's point: %+v", c.Facets[FacetMain])
 	}
 }

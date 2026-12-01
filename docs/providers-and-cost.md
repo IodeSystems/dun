@@ -88,8 +88,10 @@ effort" below).
   `model` and make the provider active, so an older binary on the same
   config runs the same model. Logout of main's provider clears `facets.main`
   (as it cleared `model`); rename moves every facet on it.
-- `facets.main.effort` applies only when `/effort` has saved no level
-  (`effort.json`), so `/effort` keeps working as before.
+- `facets.main.effort` applies only when `/effort` has saved no value
+  (`effort.json`), so `/effort` keeps working as before. Both are on the
+  effort scale (1.0-3.9, `docs/lean.md` "The main session's effort"); a
+  provider level word there from before is migrated on load.
 - Bare `/model` opens the roles window (`tui/roles.go`): one row per role,
   its model on its provider and where it came from (`flag`, `env`, `config`,
   `config, old field`, `default`, or `session` for a `--session` pick), and
@@ -181,17 +183,18 @@ decision is "Roles and model profiles" in `decisions.md`.
   `use`, `default_tier`) > `$DUN_HOME` (tiers, facets, side_calls,
   `/effort`) > the role's default.
 - Defaults: main unset (nothing sent), low `lowest`, medium unset (the
-  child loads the saved `/effort` level), high `high`, fold and rescue
+  child takes the saved `/effort` value's decimal on its model), high `high`, fold and rescue
   `lowest`, every other side call unset. A tier's default applies with or
   without a model (a tier with none runs on the child default at it).
 - Levels: `default`, `none` (`off` is read as it), `minimal`, `low`,
   `medium`, `high`, `xhigh`, `max`; config and flags also take `lowest`,
   the lowest level the model accepts (none, or minimal and up on a model
   that cannot turn thinking off).
-- The wanted level is clamped to the model it runs on (agentkit's
-  `Client.Effective`): `/effort`'s picker marks levels the session's model
-  does not take, with agentkit's reason; `/status` shows the saved level
-  and what is sent.
+- Main's wanted effort is a scale value (`/effort 2.5`, a named point, or
+  `default`); its decimal is a level on main's model. The wanted level is
+  clamped to the model it runs on (agentkit's `Client.Effective`):
+  `/effort`'s picker shows each point's tier and the level it sends;
+  `/status` shows the saved value and what is sent.
 - `/model` and `dun doctor` show the role table: role, model, wanted,
   sent, reason, sources. The sub-agent strip and `dun ps` show each
   child's level as sent.

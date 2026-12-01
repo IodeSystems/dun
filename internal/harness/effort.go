@@ -10,7 +10,9 @@ import (
 	"strings"
 
 	"github.com/iodesystems/agentkit/llm"
+	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/fsutil"
+	"github.com/iodesystems/dun/internal/leanplan"
 )
 
 // Effort: how much the model thinks before it answers, set with /effort
@@ -25,7 +27,9 @@ import (
 //	none           thinking off; off, the old name, is read as it
 //	minimal … max  agentkit's levels, lowest first (llm.Efforts)
 //
-// The level is saved in $DUN_HOME/effort.json and is every session's.
+// The levels are provider levels: what a request sends. The main
+// session's /effort is on the scale (below, SetEffort) and maps onto them.
+// The value is saved in $DUN_HOME/effort.json and is every session's.
 const (
 	EffortDefault = "default"
 	EffortOff     = "none" // thinking off; "off" is read as it (NormalizeEffort)
@@ -93,90 +97,140 @@ var EffortChoices = strings.Join(EffortLevels, ", ") + ", lowest (off is none)"
 // effortFile is where the level is kept.
 func effortFile() string { return filepath.Join(DunHome(), "effort.json") }
 
-// LoadEffort is the saved level; default when none is saved.
+// The main session's effort is on the scale (USER 2026-12-01, option b;
+// effortscale.go): N.F picks a tier and a thinking level, as a child's
+// does, kept as the scale writes it ("2.5", "2"; CanonMainEffort), or
+// default (nothing sent). effort.json and facets.main hold that value; a
+// provider level word saved before is migrated (MigrateSavedEffort).
+
+// LoadEffort is the saved value; default when none is saved.
 func LoadEffort() string {
 	l, _ := SavedEffort()
 	return l
 }
 
-// SavedEffort is the saved level, and whether one is saved (else default):
-// facets.main's effort applies only when /effort has saved none. An older
-// file's off reads as none.
+// SavedEffort is the saved value, and whether one is saved (else default):
+// facets.main's effort applies only when /effort has saved none. A legacy
+// level word not yet migrated (MigrateSavedEffort, at the session's start)
+// reads as its point on the default tier: low, medium and high too, as
+// provider levels (a value SetEffort saves is a number).
 func SavedEffort() (string, bool) {
+	raw, ok := savedEffortRaw()
+	if !ok {
+		return EffortDefault, false
+	}
+	if v, ok := dunconfig.MainEffortScale(raw, dunconfig.DefaultTier); ok {
+		return v, true
+	}
+	if v, err := CanonMainEffort(raw); err == nil {
+		return v, true
+	}
+	return EffortDefault, false
+}
+
+// savedEffortRaw is effort.json's level as written.
+func savedEffortRaw() (string, bool) {
 	var f struct {
 		Level string `json:"level"`
 	}
 	b, err := os.ReadFile(effortFile())
-	if err != nil || json.Unmarshal(b, &f) != nil {
-		return EffortDefault, false
+	if err != nil || json.Unmarshal(b, &f) != nil || strings.TrimSpace(f.Level) == "" {
+		return "", false
 	}
-	l, ok := NormalizeEffort(f.Level)
-	if !ok {
-		return EffortDefault, false
-	}
-	return l, true
+	return strings.TrimSpace(f.Level), true
 }
 
-func validEffort(l string) bool {
-	for _, x := range EffortLevels {
-		if x == l {
-			return true
-		}
+// MigrateSavedEffort rewrites a legacy level word in effort.json as its
+// point on tier (the session's: dunconfig.SessionTier): xhigh on medium is
+// 2.7. It returns the word and the point when it rewrote one.
+func MigrateSavedEffort(tier string) (from, to string, ok bool) {
+	raw, saved := savedEffortRaw()
+	if !saved {
+		return "", "", false
 	}
-	return false
+	// A level word, low, medium and high too: the file holds the scale as
+	// numbers (SetEffort), so a word in it is from before.
+	to, ok = dunconfig.MainEffortScale(raw, tier)
+	if !ok {
+		return "", "", false
+	}
+	if writeEffort(to) != nil {
+		return "", "", false
+	}
+	return raw, to, true
 }
 
-// SetEffort sets the level for this harness's next request and saves it.
-func (h *Harness) SetEffort(level string) error {
-	level, ok := NormalizeEffort(level)
-	if !ok {
-		return fmt.Errorf("effort %q: want %s", level, EffortChoices)
-	}
-	b, _ := json.Marshal(map[string]string{"level": level})
+// writeEffort saves v as effort.json's level.
+func writeEffort(v string) error {
+	b, _ := json.Marshal(map[string]string{"level": v})
 	if err := os.MkdirAll(DunHome(), 0o700); err != nil {
 		return err
 	}
-	if err := fsutil.WriteAtomic(effortFile(), append(b, '\n'), 0o600); err != nil {
+	return fsutil.WriteAtomic(effortFile(), append(b, '\n'), 0o600)
+}
+
+// MainEffortWords names what /effort takes.
+const MainEffortWords = "default (nothing sent), or the scale: " + leanplan.EffortScaleWords
+
+// CanonMainEffort is v as the main session keeps it: default, or the
+// scale as it writes it ("medium" is "2.5"). A provider level word (xhigh,
+// none) is refused, pointing to the scale, as for a child.
+func CanonMainEffort(v string) (string, error) {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v == "" || v == EffortDefault {
+		return EffortDefault, nil
+	}
+	if err := checkScale(v); err != nil {
+		return "", fmt.Errorf("%w; or default (nothing sent)", err)
+	}
+	return leanplan.CanonEffort(v)
+}
+
+// SetEffort sets the main session's effort (a scale value, a named point,
+// or default) for this harness's next request and saves it.
+func (h *Harness) SetEffort(v string) error {
+	v, err := CanonMainEffort(v)
+	if err != nil {
 		return err
 	}
-	h.effort.Store(level)
+	if err := writeEffort(v); err != nil {
+		return err
+	}
+	h.effort.Store(v)
 	h.effortSrc.Store(srcEffort)
 	h.effortHere.Store(true)
 	h.writeHarnessInfo()
-	h.leanEffortNote(level, effortFromUser, "")
+	h.leanEffortNote(v, effortFromUser, "")
 	return nil
 }
 
-// EffortPick is one row of the /effort picker: a level, what it does, and,
-// when the session's model does not take it as asked, why (agentkit's
-// EffortSupport Reason, "minimal (none not supported: …)").
+// EffortPick is one row of the /effort picker: a value and what it does on
+// this session (its tier, and the level it sends to the session's model).
 type EffortPick struct {
 	Level, About, Unavailable string
 }
 
-// EffortPicker is the /effort picker's rows for the session's model now:
-// default, then every level lowest first, each marked unavailable when the
-// model's clamp sends another.
+// EffortPicker is the /effort picker's rows: default, then the named
+// points (leanplan.MainPoints), each with the level it sends now.
 func (h *Harness) EffortPicker() []EffortPick {
 	out := []EffortPick{{Level: EffortDefault, About: h.EffortWords(EffortDefault)}}
-	for _, c := range h.sessionProfile().Support() {
-		p := EffortPick{Level: string(c.Wanted), About: EffortAbout[string(c.Wanted)]}
-		if c.Effective != c.Wanted {
-			p.Unavailable = c.Reason
-		}
-		out = append(out, p)
+	for _, p := range leanplan.MainPoints {
+		out = append(out, EffortPick{Level: p.Value, About: p.Name + ": " + h.EffortWords(p.Value)})
 	}
 	return out
 }
 
-// EffortSent is what the session's rounds send for the level in force, on
-// its model now, and why it differs (the main role's clamp).
+// EffortSent is what the session's rounds send for the value in force, on
+// its model now, and why it differs from the level the value names (the
+// main role's clamp).
 func (h *Harness) EffortSent() (effective, reason string) {
-	c := efforts.Clamp(h.sessionProfile(), h.Effort())
+	p := h.sessionProfile()
+	c := efforts.Clamp(p, h.resolver(context.Background()).mainLevel(p, h.Effort()))
 	return c.Effective, c.Reason
 }
 
-// Effort is the level in force.
+// Effort is the value in force: a scale value, default, or (a child
+// spawned with one) a provider level.
 func (h *Harness) Effort() string {
 	if l, ok := h.effort.Load().(string); ok && l != "" {
 		return l
@@ -242,6 +296,9 @@ func (h *Harness) EffortWords(level string) string {
 	if t := h.thinking.Load(); level == EffortDefault && t != nil {
 		return t.words()
 	}
+	if isScaleValue(level) {
+		return h.scaleWords(level)
+	}
 	return EffortAbout[level]
 }
 
@@ -273,4 +330,13 @@ func tokK(n int) string {
 		return fmt.Sprintf("%dk", n/1024)
 	}
 	return fmt.Sprint(n)
+}
+
+func validEffort(l string) bool {
+	for _, x := range EffortLevels {
+		if x == l {
+			return true
+		}
+	}
+	return false
 }

@@ -302,7 +302,7 @@ func TestLean_EffortPerStep(t *testing.T) {
 		t.Errorf("no step: %q", w)
 	}
 	_ = h.leanPlanEdit(func(p *taskgraph.Graph) error {
-		if _, err := leanplan.Add(p, "a", "low", nil, "x", "", ""); err != nil {
+		if _, err := leanplan.Add(p, "a", "low-low", nil, "x", "", ""); err != nil {
 			return err
 		}
 		return leanplan.SetStatus(p, "1", "doing", "")

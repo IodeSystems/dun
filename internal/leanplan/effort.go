@@ -85,3 +85,51 @@ func scaleEfforts() []string {
 	taskgraph.Efforts = out
 	return out
 }
+
+// CanonEffort is s as the scale writes it: "2.5", or "2" for a bare
+// integer; a word as its point (medium "2.5"). The main session keeps its
+// effort in this form (harness effort.go), so a stored word never meets a
+// provider level of the same name.
+func CanonEffort(s string) (string, error) {
+	tier, frac, err := ParseEffort(s)
+	if err != nil {
+		return "", err
+	}
+	if tier == "" {
+		return "", nil
+	}
+	n := 1
+	for i, t := range scaleTiers {
+		if t == tier {
+			n = i + 1
+		}
+	}
+	if frac < 0 {
+		return fmt.Sprint(n), nil
+	}
+	return fmt.Sprintf("%d.%d", n, frac), nil
+}
+
+// Point is a named point of the scale.
+type Point struct{ Name, Value string }
+
+// MainPoints are the points the main session's /effort picker and the ACP
+// thinking option list (USER 2026-12-01): each distinct point a word names,
+// lowest first; low-low and high-high are lowest and highest, and the
+// <tier>-medium words are the tier's own.
+var MainPoints = []Point{
+	{"lowest", "1.0"}, {"low", "1.5"}, {"low-high", "1.9"},
+	{"medium-low", "2.0"}, {"medium", "2.5"}, {"medium-high", "2.9"},
+	{"high-low", "3.0"}, {"high", "3.5"}, {"highest", "3.9"},
+}
+
+// PointName is the word of MainPoints at value v ("2.5" medium), "" when v
+// is none of them.
+func PointName(v string) string {
+	for _, p := range MainPoints {
+		if p.Value == v {
+			return p.Name
+		}
+	}
+	return ""
+}

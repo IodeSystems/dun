@@ -276,3 +276,29 @@ func TestParseEffort_Scale(t *testing.T) {
 		t.Errorf("4.2: %v", probs)
 	}
 }
+
+// The main session keeps its effort as the scale writes it: a word as its
+// point (USER 2026-12-01); PointName names the picker's points.
+func TestCanonEffort(t *testing.T) {
+	for in, want := range map[string]string{"medium": "2.5", "HIGH-HIGH": "3.9", "lowest": "1.0", "2": "2", "1.5": "1.5", "": ""} {
+		if got, err := CanonEffort(in); err != nil || got != want {
+			t.Errorf("%q: %q %v, want %q", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"xhigh", "4", "2.55"} {
+		if _, err := CanonEffort(bad); err == nil {
+			t.Errorf("%q taken", bad)
+		}
+	}
+	if len(MainPoints) > 10 {
+		t.Errorf("%d points: the ACP option lists at most 10 with default", len(MainPoints))
+	}
+	for _, p := range MainPoints {
+		if v, err := CanonEffort(p.Name); err != nil || v != p.Value || PointName(v) != p.Name {
+			t.Errorf("%+v: %q %v", p, v, err)
+		}
+	}
+	if PointName("2.7") != "" {
+		t.Error("2.7 named")
+	}
+}

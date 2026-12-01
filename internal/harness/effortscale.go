@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -23,8 +24,14 @@ import (
 // level word (xhigh, minimal) is refused there, pointing to the scale.
 // Provider levels stay internal: the ladder, the clamp, logs, doctor. A
 // tier's default effort is the decimal alone (".5"; dunconfig
-// TierEffortFrac), on the tier's model's ladder (tierLevel). The session's
-// own /effort is not the scale (a separate decision).
+// TierEffortFrac), on the tier's model's ladder (tierLevel).
+//
+// The main session's effort is the scale too (USER 2026-12-01, option b):
+// /effort, facets.main.effort, the ACP thinking option. Its decimal is the
+// level on the session's model (mainLevel); its integer picks the tier
+// whose model main runs on when main has no model of its own (cmd/dun:
+// --model, DUN_MODEL, facets.main, a /model or ACP switch name one, and
+// win). A bare integer is the tier's default effort on the session's model.
 
 // scaleDefaultLadder is the ladder of a model dun knows nothing of (no
 // client that clamps): the levels most endpoints take. A level an endpoint
@@ -166,3 +173,94 @@ func StoredScaleLevel(url, model, dialect string, frac int) string {
 
 // parseScale is leanplan.ParseEffort: the tier and the decimal (-1 none).
 func parseScale(s string) (tier string, frac int, err error) { return leanplan.ParseEffort(s) }
+
+// isScaleValue says whether v is a scale value as the main session keeps
+// it: a number ("2.5", "2"). A word is not: the main value is stored as a
+// number (CanonMainEffort), so a provider level (a child's "high") is
+// never read as the point of the same name.
+func isScaleValue(v string) bool {
+	v = strings.TrimSpace(v)
+	if v == "" || v[0] < '0' || v[0] > '9' {
+		return false
+	}
+	_, _, err := parseScale(v)
+	return err == nil
+}
+
+// mainLevel is main effort value v as a level on p's model: a decimal
+// (2.5) its place on the model's ladder, a bare integer the tier's default
+// effort (tiers.<t>.effort, else its built-in; medium's sends nothing). A
+// value that is no scale value (default, a child's provider level) as it
+// is.
+func (r RoleResolver) mainLevel(p ModelProfile, v string) string {
+	if !isScaleValue(v) {
+		return v
+	}
+	tier, frac, _ := parseScale(v)
+	if frac >= 0 {
+		return scaleLevel(p, frac)
+	}
+	for _, t := range r.Cfg.Tiers {
+		if canonTier(t.Name) == tier && t.Effort != "" {
+			return tierLevel(p, t.Effort)
+		}
+	}
+	return orStr(roleDefaults[ChildRole(tier)], EffortDefault)
+}
+
+// mainLevel is mainLevel on this harness's session model.
+func (h *Harness) mainLevel(v string) string {
+	return h.resolver(context.Background()).mainLevel(h.sessionProfile(), v)
+}
+
+// mainModelTier is the tier main's model came from (cmd/dun: no model of
+// its own, the effort's integer's tier), "" when main names its model.
+func (h *Harness) mainModelTier() string {
+	t, ok := strings.CutPrefix(h.cfg.MainSource, "tiers.")
+	if !ok {
+		return ""
+	}
+	return t
+}
+
+// scaleWords is main value v in words: its tier, and the level it sends
+// on the session's model ("tier medium, .5: high on m").
+func (h *Harness) scaleWords(v string) string {
+	tier, frac, _ := parseScale(v)
+	lvl := h.mainLevel(v)
+	if c := efforts.Clamp(h.sessionProfile(), lvl); c.Effective != "" {
+		lvl = c.Effective
+	}
+	w := "tier " + tier
+	if frac >= 0 {
+		w += fmt.Sprintf(", .%d", frac)
+	} else {
+		w += " at its default effort"
+	}
+	w += ": " + lvl
+	if m := h.cfg.Endpoint.Model; m != "" {
+		w += " on " + m
+	}
+	return w
+}
+
+// MainTierNote says, for main value v, when its tier's model is not the
+// one this session runs on: main's model came from a tier (no model of its
+// own) and v names another. The engine starts on a model; another is the
+// next start's. "" when nothing is to say.
+func (h *Harness) MainTierNote(v string) string {
+	from := h.mainModelTier()
+	if from == "" || !isScaleValue(v) {
+		return ""
+	}
+	tier, _, _ := parseScale(v)
+	if tier == from {
+		return ""
+	}
+	for _, t := range h.cfg.Tiers {
+		if t.Name == tier && t.on() && t.Off == "" {
+			return fmt.Sprintf("main's model is tier %s's (%s); tier %s's (%s) from the next start", from, h.cfg.Endpoint.Model, tier, t.Model)
+		}
+	}
+	return fmt.Sprintf("main's model is tier %s's (%s); tier %s has no model (/model sets one, or main's own)", from, h.cfg.Endpoint.Model, tier)
+}

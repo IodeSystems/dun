@@ -810,7 +810,7 @@ A bare `1`, `2` or `3`, or no effort (the default tier: `default_tier`, else
 medium), names no level: the child runs at the tier's default effort
 (`tiers.<t>.effort`, else the child default's effort if set, else the
 built-in: low the model's lowest, high `high`, medium the saved `/effort`
-level). Anything else (`4`, `0.5`, `2.55`, `huge`) is refused, in the plan
+value's decimal). Anything else (`4`, `0.5`, `2.55`, `huge`) is refused, in the plan
 file and by `dunctl`, with the scale's words. A provider level word
 (`xhigh`, `minimal`, `none`) is no effort here: it is refused, pointing to
 the scale. Provider levels stay internal: the ladder below, the clamp, logs,
@@ -856,15 +856,65 @@ beats the step beats the config:
 | model | `--model` (`[provider/]model`) | the tier's | child default |
 | effort | `--effort`'s F | its F | the tier's effort |
 
-The parent's own `[>]` step sets its own level: it has no tier, so `low`,
-`medium` and `high` keep their rule (the session model's lowest level above
-off, its middle, its highest, once the record knows a refused level; before
-that the level of that name), and any other point is cut over the whole
-scale, 1.0 to 3.9, on the session model's ladder. A bare integer leaves the
-session's level. The session's own `/effort` is unchanged (not the scale).
-The step-up on a fail streak (nudge `effort-step-up`) raises the level
+The parent's own `[>]` step sets its own level as a child's does: its
+decimal on the session model's ladder (`high` 3.5 is `.5`; USER 2026-12-01,
+the 2026-11-28 rule that kept `low`, `medium`, `high` as the model's lowest,
+middle and highest is gone). The session's model is fixed for the session,
+so the step's integer picks no model. A bare integer leaves the session's
+level. The session's own `/effort` is the scale too (below). The step-up on a fail streak (nudge `effort-step-up`) raises the level
 only; the tier is fixed at spawn. A tier that cannot run (provider logged
 out, no tool support) falls back to the child default, said in the result.
+
+### The main session's effort
+
+(USER 2026-12-01, option b; `internal/harness/effort.go`, `effortscale.go`,
+`cmd/dun/tiers.go`.) `/effort`, `facets.main.effort` and the ACP thinking
+option take the same scale as a step: a value (`/effort 2.7`), a named point
+(`/effort high` is 3.5), a bare integer, or `default` (nothing sent: the
+server decides). It is kept as a number (`"level": "3.5"` in
+`$DUN_HOME/effort.json`), so a stored word is never read as the provider
+level of the same name. A provider level word (`xhigh`, `none`, `off`,
+`minimal`, `max`) is refused with the scale's words, as for a child;
+thinking off is no longer an `/effort` choice (1.0 is the model's lowest
+level on the ladder).
+
+Main's effort picks a tier and a thinking level, as a child's does:
+
+| field | rule |
+|---|---|
+| model | main's own model wins, from any layer: `--model`, `DUN_MODEL`, `facets.main` (what `/model main` saves), a `/model` or ACP Model switch (they restart the engine with `--model`). With none, the integer's tier's model (`tiers.<t>`, its provider's URL and key; a tier with no model or an unsaved provider: none, as before). |
+| level | the decimal on main's model's ladder, as a child's (2.5 is `.5`). A bare integer is the tier's default effort on main's model (`tiers.<t>.effort`, else the built-in: low `lowest`, medium nothing sent, high `high`). `default` sends nothing. |
+| value | `/effort` in this session > the saved `/effort` value > `facets.main.effort` > default |
+
+The model is chosen when the engine starts. When main's model came from a
+tier and `/effort` names another tier, the reply says the other tier's model
+is the next start's; this session keeps its model and takes only the
+decimal. A child with no effort of its own takes the saved value's decimal
+on its own model.
+
+The `/effort` picker and the ACP thinking option list `default` and nine
+points, each with its tier and the level it sends on the session's model:
+`lowest` 1.0, `low` 1.5, `low-high` 1.9, `medium-low` 2.0, `medium` 2.5,
+`medium-high` 2.9, `high-low` 3.0, `high` 3.5, `highest` 3.9 (low-low and
+high-high are lowest and highest). ACP's value is the point, its name the
+word (`medium (2.5)`). `/status` shows the value, its word, and what it
+sends (`2.5 (medium) · tier medium, .5: high on m`).
+
+A provider level saved before (effort.json, `facets.main.effort`) is
+migrated: the integer is the session's tier (the tier whose model is main's,
+else `default_tier`, else medium), the decimal the word's place on the
+ladder, as a tier's legacy effort. effort.json is rewritten once at start
+(said on stderr); config.json's `facets.main.effort` on load, written on the
+next save. On the medium tier:
+
+| saved | point |
+|---|---|
+| `none`, `off`, `minimal`, `low`, `lowest` | 2.0 |
+| `medium` | 2.3 |
+| `high` | 2.5 |
+| `xhigh` | 2.7 |
+| `max` | 2.9 |
+| `default` | default (kept) |
 
 The tiers were named fast, work and think before 2026-12-01; the old names
 are read everywhere a tier is named (config keys, `default_tier`,
@@ -1005,17 +1055,18 @@ steps can run at once too; a merge conflict handed back as a reopen.
 
 The main role's effort is the parent's own `[>]` step's (the step it was
 given or started; else its first doing step that no child works). A
-step's word is mapped onto the model's own ladder (Carl, 2026-11-28): low
-is its lowest level above off, medium its middle, high its highest, from
-the capability record (the levels the model takes as asked, once the
-record knows a refused level; before that the word is the level of that
-name). On low, medium, xhigh: low, medium, xhigh. Any other level (a saved
-`/effort` level, DUN_EFFORT, the session's) is agentkit's clamp: a refused
-level goes to the nearest lower level taken. agentkit (v0.44.3) learns a
+step's point is its decimal on the model's own ladder (USER 2026-12-01; the
+Carl 2026-11-28 rule, low the lowest level, medium the middle, high the
+highest, is replaced by the scale's: `high` 3.5 is `.5`, `high-high` 3.9
+the highest), from the capability record (the levels the model takes as
+asked, once the record knows a refused level). The session's level (a
+saved `/effort` value, facets.main) is its decimal the same way; the level
+is then agentkit's clamp: a refused level goes to the nearest lower level
+taken. agentkit (v0.44.3) learns a
 refusal that lists the levels taken (llama.cpp's "supported levels: low,
 medium, xhigh") and resends once, clamped; the next request maps the
 step's word on the learned ladder. No such step (planning before the first add, waiting on
-children): the session's level (a saved `/effort` level, facets.main, the
+children): the session's level (a saved `/effort` value, facets.main, the
 default); that is deliberate, planning is where thinking pays, and which
 level is an eval arm's setting. A level set with `/effort` in this session
 wins over all of it; a saved one from before is only the session's level

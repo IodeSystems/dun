@@ -2,13 +2,12 @@ package harness
 
 import (
 	"slices"
-	"strings"
 )
 
 // Effort per request in lean mode (docs/lean.md "Effort per request"): the
-// main role's effort is the parent's own [>] step's (low, medium, high, on
-// the model's own ladder: leanStepLevel); no
-// such step (planning, waiting on children): the session's level. A level
+// main role's effort is the parent's own [>] step's (its decimal on the
+// session model's ladder: stepLevel); no such step (planning, waiting on
+// children): the session's level. A level
 // the person set with /effort in this session wins; a saved level from
 // before is the session's level. A child's is its step's, set at its
 // spawn. Step-up: after 2 failed tool results in a row, one level up, to
@@ -64,61 +63,13 @@ func (h *Harness) leanEffort(base string) string {
 	return leanStepUp(p, eff, bump)
 }
 
-// leanStepLevel is a step's effort (the scale, effortscale.go) as a level
-// on p's model, for the parent's own step. The session has no tier. low,
-// medium and high (1.5, 2.5, 3.5) keep their rule (Carl, 2026-11-28): the
-// model's lowest level above off, its middle, its highest, on the ladder of
-// levels it takes as asked once the record knows a refused level; before
-// that, the level of that name. Any other point (2.7, lowest, high-low) is
-// cut over the whole scale, 1.0 to 3.9, on scaleLadder (lowest 1.0 its
-// first rung, highest 3.9 its last). A bare integer names no level: ""
-// (the session's own). A value off the scale is returned as it is.
-func leanStepLevel(p ModelProfile, word string) string {
-	tier, frac, err := parseScale(word)
-	switch {
-	case err != nil || tier == "":
-		return word
-	case frac < 0:
-		return ""
-	}
-	w := strings.ToLower(strings.TrimSpace(word))
-	if w == EffortLow || w == EffortMedium || w == EffortHigh {
-		return leanWordLevel(p, w)
-	}
-	n := slices.Index(TierNames, tier)
-	l := scaleLadder(p)
-	return l[spanIndex(n*10+frac, 30, len(l))]
-}
-
-// leanWordLevel is low, medium or high on p's model's own ladder (the rule
-// above).
-func leanWordLevel(p ModelProfile, word string) string {
-	if p.client == nil {
-		return word
-	}
-	if refused, _ := p.client.Capabilities().RefusedEfforts(); len(refused) == 0 {
-		return word
-	}
-	ladder := takenLadder(p)
-	if len(ladder) == 0 {
-		return word
-	}
-	switch word {
-	case EffortLow:
-		return ladder[0]
-	case EffortMedium:
-		return ladder[(len(ladder)-1)/2]
-	}
-	return ladder[len(ladder)-1]
-}
-
-// stepLevel is leanStepLevel for this harness: a child's effort is its
-// spawn's (the call's or the step's decimal), on its tier, so only the
-// decimal counts (scaleLevel); the root's is the whole scale.
+// stepLevel is a step's effort (the scale, effortscale.go) as a level on
+// p's model: its decimal on the model's ladder (scaleLevel), for a child
+// (its tier was its spawn's) and for the parent's own step alike (USER
+// 2026-12-01: main takes the scale as a child does; its model is fixed for
+// the session, so only the decimal applies). A bare integer names no level:
+// "" (the session's own). A value off the scale is returned as it is.
 func (h *Harness) stepLevel(p ModelProfile, eff string) string {
-	if h.parent == nil {
-		return leanStepLevel(p, eff)
-	}
 	tier, frac, err := parseScale(eff)
 	switch {
 	case err != nil || tier == "":

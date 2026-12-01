@@ -2917,9 +2917,10 @@ history.
   (none, minimal, xhigh, max) is refused there with the scale's words; low,
   medium, high and lowest are scale points, no longer raw levels (the
   words collide; the scale wins). Provider levels stay internal: the
-  ladder, the clamp, logs, doctor. The session's `/effort`, facets.main's
-  and facets.child's effort, `--child-effort` and the ACP thinking option
-  are unchanged (asked separately).
+  ladder, the clamp, logs, doctor. facets.child's effort and
+  `--child-effort` are unchanged; the session's `/effort`, facets.main's
+  effort and the ACP thinking option took the scale the same day (next
+  entry).
 - **A tier's default effort is the decimal alone**, a string: `"effort":
   ".5"` (`"0.5"` read as it). A provider word there is legacy: the config
   load writes it as a decimal (lowest/none/minimal/low .0, medium .3, high
@@ -2941,7 +2942,8 @@ history.
   2026-11-28 rule (lowest, middle, highest of the model's ladder once a
   refusal is known, else the level of that name); another point is cut
   over the whole scale (30 points) on the session model's ladder; a bare
-  integer leaves the session's level.
+  integer leaves the session's level. Replaced the same day by the
+  uniform rule (next entry).
 - **Old tier names are aliases, never written**: `fast`, `work`, `think`
   are read as config keys, `default_tier`, `side_calls` values,
   `--tier-fast`, `DUN_TIER_FAST`, `dunctl agent run --tier`; the config
@@ -3002,3 +3004,65 @@ failure was dun's own (`sideguard.go` fails any side call on a length stop).
 - **Rejected**: settling on quiet output (a build prints nothing for
   minutes); nudging in a loop (once per step per idle episode; a tell from
   the parent starts a new episode).
+
+## The main session's effort is the scale (USER 2026-12-01, option b)
+
+- **What**: `/effort`, `facets.main.effort` and the ACP thinking option
+  take the effort scale (1.0-3.9, named points, a bare integer) or
+  `default` (nothing sent). Main's value picks a tier and a thinking
+  level, as a child's: 2.5 is the medium tier's model at `.5`. Code:
+  `internal/harness/effort.go` (CanonMainEffort, SetEffort, the saved
+  value, MigrateSavedEffort), `effortscale.go` (mainLevel, MainTierNote),
+  `leaneffort.go` (stepLevel), `cmd/dun/tiers.go` (mainTierModel,
+  migrateMainEffort), `internal/dunconfig/tiers.go` (MainEffortScale,
+  SessionTier), `internal/leanplan/effort.go` (CanonEffort, MainPoints),
+  `internal/acp/config.go`. Design: docs/lean.md "The main session's
+  effort".
+- **Why**: one effort language for every role; main named provider levels
+  while every step, spawn and tier named the scale.
+- **Model precedence**: main's own model, from any layer (`--model`,
+  `DUN_MODEL`, `facets.main` as `/model main` saves it, a `/model` or ACP
+  Model switch, which restart the engine with `--model`), wins; then only
+  the decimal applies, as `agent run --model` with a scale effort. With
+  none, the integer's tier's model (its provider's URL and key) when the
+  tier names one that can be served; else none, as before. Chosen at
+  engine start: an `/effort` that names another tier says the tier's model
+  is the next start's.
+- **Level**: the decimal on main's model's ladder (scaleLevel, as a
+  child); a bare integer the tier's default effort on main's model
+  (`tiers.<t>.effort`, else the built-in: low `lowest`, medium nothing
+  sent, high `high`); `default` nothing. Value precedence unchanged:
+  `/effort` in this session > saved `/effort` > `facets.main.effort` >
+  default.
+- **Stored as a number** (`"3.5"`, `"2"`), never a word: main's value is
+  read as the scale only when it starts with a digit, so a child's
+  provider level (`high`, from its spawn) is never read as the point
+  `high`.
+- **Provider words refused** on `/effort` with the scale's words (as for
+  a child). `none`/`off` go: thinking off is no longer an `/effort`
+  choice. `default` stays: it is no provider level, and it is the only
+  way to send nothing.
+- **Migration** of a saved provider word (effort.json at engine start,
+  rewritten once and said on stderr; `facets.main.effort` on config load,
+  written on the next save): the integer is the session's tier (the tier
+  whose model is main's, else `default_tier`, else medium), the decimal
+  the word's place on the ladder as for a tier's legacy effort (lowest,
+  none, off, minimal, low `.0`; medium `.3`; high `.5`; xhigh `.7`; max
+  `.9`). low, medium, high in those files are read as provider words
+  (they were written as such). Until migrated, a read takes the default
+  tier.
+- **Parent's own step: the uniform rule** replaces the 2026-11-28 rule
+  kept by the tiers entry: a step's decimal on the session model's ladder
+  (`high` 3.5 is `.5`, which is `high` on low/medium/high/xhigh and
+  `medium` on low/medium/xhigh; `high-high` is the highest). A bare
+  integer leaves the session's level.
+- **Picker and ACP**: `default` and nine points (lowest 1.0, low 1.5,
+  low-high 1.9, medium-low 2.0, medium 2.5, medium-high 2.9, high-low 3.0,
+  high 3.5, highest 3.9): ten rows, each with its tier and the level it
+  sends. ACP's value is the point, its name `medium (2.5)`. `/status`
+  shows the value, its word and the level.
+- **Children** with no effort of their own take the saved value's decimal
+  on their model (before, the saved level as it was).
+- **Not done**: a mid-session `/effort` that changes tier does not restart
+  the engine on the new tier's model (only a session whose main has no
+  model of its own is affected).

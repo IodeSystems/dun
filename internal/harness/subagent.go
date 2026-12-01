@@ -768,7 +768,7 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	role.Effort.Wanted = tierLevel(prof, role.Effort.Wanted)
 	eff := efforts.Clamp(prof, role.Effort.Wanted)
 	if role.Effort.Wanted == "" {
-		eff = efforts.Clamp(prof, LoadEffort())
+		eff = efforts.Clamp(prof, rr.mainLevel(prof, LoadEffort()))
 	} else {
 		run.effort = eff.Effective
 	}

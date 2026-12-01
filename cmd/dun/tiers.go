@@ -11,6 +11,7 @@ import (
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/leanplan"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/proto"
 )
@@ -69,17 +70,18 @@ type effortLayers struct {
 }
 
 // resolveEfforts reads facets.main's and the child default's effort (flag
-// --child-effort, else facets.child), off read as none. A value that is no
-// level is said on w: main's is ignored, as before; the child's is kept, so
-// a spawn that would take it refuses it (harness spawnAgentFor) rather than
-// quietly running on the saved level.
+// --child-effort, else facets.child), off read as none. main's is on the
+// scale (a legacy word was migrated by the config load). A value that is
+// no effort is said on w: main's is ignored, as before; the child's is
+// kept, so a spawn that would take it refuses it (harness spawnAgentFor)
+// rather than quietly running on the saved level.
 func resolveEfforts(main, child dunconfig.Resolved, childFlag string, w io.Writer) effortLayers {
 	var e effortLayers
 	if main.Effort != "" {
-		if l, ok := harness.NormalizeEffort(main.Effort); ok {
-			e.main = l
+		if v, err := harness.CanonMainEffort(main.Effort); err == nil {
+			e.main = v
 		} else {
-			fmt.Fprintf(w, "dun: facets.main.effort %q is not a level (%s); ignored\n", main.Effort, dunconfig.EffortWords)
+			fmt.Fprintf(w, "dun: facets.main.effort: %v; ignored\n", err)
 		}
 	}
 	if child.Effort == "" {
@@ -232,4 +234,46 @@ func doctorRoles(fc dunconfig.DunConfig, set dunconfig.TierSet, sides map[string
 		return harness.ProfileOf(provider, m, c, 0)
 	}
 	return harness.RoleResolver{Cfg: cfg, MainEffort: mainEffort, MainSource: mainSrc, Saved: saved, Profile: profile}
+}
+
+// migrateMainEffort rewrites a legacy level word in effort.json as its
+// point on the scale (USER 2026-12-01), on the session's tier: the tier
+// whose model is main's, else the default tier (dunconfig.SessionTier).
+// It says so on w, once: the file holds the point afterwards.
+func migrateMainEffort(fc dunconfig.DunConfig, main dunconfig.Resolved, w io.Writer) {
+	set := fc.ResolveTiers(tierFlags, os.Getenv, dunconfig.RepoTiers{})
+	tier := dunconfig.SessionTier(set, main.Provider, main.Model, set.Default)
+	if from, to, ok := harness.MigrateSavedEffort(tier); ok {
+		fmt.Fprintf(w, "dun: /effort's saved level %s is %s on the effort scale now (tier %s; docs/lean.md \"The main session's effort\")\n", from, to, tier)
+	}
+}
+
+// mainTierModel is main as it runs when it names no model of its own
+// (USER 2026-12-01): on the model of the tier its effort's integer names
+// (2.5: medium's), when that tier names one that can be served. Main's own
+// model, from any layer (--model, DUN_MODEL, facets.main, a /model or ACP
+// switch, which restart the engine with --model), wins; then only the
+// effort's decimal applies. false: main is left as it is.
+func mainTierModel(fc dunconfig.DunConfig, main dunconfig.Resolved, effort string) (dunconfig.Resolved, bool) {
+	if main.Model != "" {
+		return main, false
+	}
+	tier, _, err := leanplan.ParseEffort(effort)
+	if err != nil || tier == "" || !(effort[0] >= '0' && effort[0] <= '9') {
+		return main, false
+	}
+	t, ok := fc.ResolveTiers(tierFlags, os.Getenv, dunconfig.RepoTiers{}).Get(tier)
+	if !ok || !t.On() || t.Off != "" {
+		return main, false
+	}
+	r := main
+	r.Model, r.Source = t.Model, "tiers."+t.Name
+	if t.Provider != "" {
+		p, ok := fc.Named(t.Provider)
+		if !ok {
+			return main, false
+		}
+		r.Provider, r.URL, r.Key = p.Name, p.URL, p.Key
+	}
+	return r, true
 }
