@@ -219,6 +219,11 @@ func (h *Harness) mcpxAuth(s mcpserver.Server) protocol.Auth {
 		}
 		return protocol.Auth{State: protocol.AuthOK, Detail: "dun token"}
 	}
+	// One connection in dund for every session (servers_share.go): dund
+	// logs in, and the engine asks it for no token.
+	if s.OAuth != nil && h.shareable(s) {
+		return protocol.Auth{State: protocol.AuthOK, Detail: "dund's login"}
+	}
 	if src := h.oauthFor(s); src != nil {
 		st := src.Status()
 		a := protocol.Auth{Detail: st.String()}
