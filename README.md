@@ -495,8 +495,10 @@ API can hand work to a smaller model on a local server. With model tiers set in
 `docs/providers-and-cost.md`), a plan step's effort picks the child's model by the
 kind of work (1.0-3.9: the tier and its thinking level; low 1.5, medium 2.5, high 3.5); `--model` still overrides it. Its tokens count in the
 session's spend, billed to its own provider and key. `agent{effort}` (or
-`--child-effort`) sets how much a child thinks; without it a child has the saved
-`/effort` level, and a child's own level is never saved. It reports with
+`--child-effort`) sets how much a child thinks; without it a child takes the saved
+`/effort` value's decimal on its model, and a child's own level is never saved.
+The session's own `/effort` is on the same scale (`/effort 2.5`, `/effort high`,
+`/effort default`): its decimal is the thinking level on the session's model. It reports with
 `tell_parent` (a `status` that overwrites, a `message` that accumulates, a
 `final` answer). To ask the parent — never the human — it ends its turn with the
 question; the parent is notified and answers with `jobs(agent:N, tell:"…")`,
