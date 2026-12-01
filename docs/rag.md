@@ -3,7 +3,8 @@
 Status: slices 2 to 5 are built (below, "Built: slice 2", "Built: slice
 3", "Built: slice 5"; slice 4's filters are `RagFilter`), and the strategies
 index (`strategies.md`) and the sessions index (below, "Built: sessions
-index"). Slice 1 is raglit's; slice 6 and "Open" are not built.
+index"). Slice 1 is raglit's; slice 6, "Open" and "Design: auto-load,
+caps and priority" are not built.
 dund's index is the project index and raglit an add-on (USER 2026-11-17,
 `decisions.md`, "Retrieval: dund default, raglit add-on").
 Status note: raglit is at v0.11.0; RagHit carries start_line, end_line, symbol,
@@ -773,6 +774,157 @@ The defaults stand: 4 sets cost about 50 MB, so `rss_budget_pct` 25 binds
 only on a small machine (it is 1 GB at 4 GB RAM). Not measured: vectors
 (an index with an embed model holds more per set) and a set mid-ingest.
 Re-measure with an embed model before lowering `max_open` for memory.
+
+## Design: auto-load, caps and priority
+
+Partly built: the caps and pinned auto-load (above), the search boost and
+session retention ("Search priority", sessions) are in; the `/rag` TUI is
+not. The design as agreed: USER 2026-11-30 (roadmap item 4): "configure project auto load
+(consider poly-lsp for strategies of not overloading), we[b] and files read
+get bumped priority for ragging, yeah, symbols, docs, and even past sessions
+would be great (configurable of course within a /rag tui)". Decisions for
+Carl are marked **D1..D5**, each with a recommendation.
+
+**Today.** Only a root session's workspace is indexed unprompted, at start
+and turn end (above). `Host.openLocked` keeps every Store it opens until
+dund stops (`closeStores`): no cap, no idle close. Search ranks
+by raglit's score only; the session's reads and writes do not count.
+`/close` removes the session's folds (`ForgetSessionFolds`). `fetch` and
+`web` results are not indexed.
+
+### Model: poly-lsp-mcp's fleet caps, adapted
+
+poly-lsp-mcp (`docs/design.md`, "Child LSP fleet caps", root lifetime,
+`--proactive-open`) bounds a daemon that serves many roots. dund's unit is
+the **project set**: a project's code and docs Stores and their worktree
+branches. Memories, strategies and sessions are not capped (one Store each
+per project, prose; not measured).
+
+| poly-lsp-mcp | dund |
+|---|---|
+| `--lsp-max-children` 4, LRU stop | `max_open` 4 project sets; over it, close the least recently used set's Stores |
+| `--lsp-idle-stop` 10m | `idle_close_min` 10: close a set with no search and no job for 10 minutes |
+| `--lsp-rss-budget-pct` 25, largest first | `rss_budget_pct` 25 of RAM for dund's RSS: close the largest open set |
+| `--idle-roots-mb` 1024 | `autoload_max_mb` 1024: no auto-load of a project whose index on disk is larger |
+| never stop a busy child | never close a set with a job running or a search in flight; open over the cap and log it |
+| `--proactive-open` off | auto-load beyond session workspaces is off by default |
+
+A close frees memory only; the next search or `rag_index` reopens the set
+(`OpenHome`, not a re-index). Not measured: an open set's memory. Measure
+dund's RSS with 1, 4 and 8 open sets before the defaults ship.
+
+### Which projects are indexed without being asked
+
+- **Session workspaces**: as today.
+- **Pinned**: `rag.pinned`, a global list of roots. dund queues an
+  incremental `rag_index` of each at start and every `autoload_every_min`
+  (60), only while the code+docs runner has no session job queued.
+- **Recent**: workspaces of sessions active in the last `recent_days`.
+  Same queueing as pinned.
+
+**D1. Recent auto-load: on or off by default?** Recommendation: off
+(`recent_days` 0). Pinned covers the wanted projects; recent indexes
+projects nobody asked for, the cost poly-lsp-mcp removed with
+`--proactive-open` off. An auto-loaded set counts against `max_open` and is
+closed first (it has no session).
+
+### Priority: what the session touched
+
+The harness keeps a **session set** per root session: paths read
+(`file_read`) or written (edit tools), each with its turn, and URLs
+fetched. In the session log, so a resume keeps it.
+
+- **Rerank in dun.** `codeFinder` and the `search` tool ask raglit for
+  `limit × 3`, then multiply a hit's score by `boost_written` (1.5),
+  `boost_read` (1.3), and decay the boost by half every `boost_halflife`
+  turns (10); then cut to `limit`. No raglit change.
+- **Query-time boost in raglit** (a `RagSearch.Boost {paths, weight}` that
+  ranks before the cut): better when the boosted file is outside the top
+  `limit × 3`. raglit is held at v0.11.0; a change goes to its owner.
+
+**D2. Rerank in dun now, or ask raglit for a query-time boost?**
+Recommendation: rerank in dun; measure how often a session-set file is
+outside the pool (metric below), and ask raglit's owner only if that is
+over 10% of searches.
+
+### Sources
+
+| Source | Index | Change |
+|---|---|---|
+| code | `<project>/code` | none; the session set boosts it |
+| docs | `<project>/docs` | none |
+| symbols | `<project>/code` (fragments carry `symbol`) | a hit whose `symbol` holds a query term gets `boost_symbol` (1.2); no new index |
+| web | `<project>/sessions`, tagged `session:<id>` `kind:web` | a `fetch`/`web` page, as text, at fetch; in the session set |
+| sessions | `<project>/sessions` | `session_search` may drop the `session:<id>` filter: `scope: project` |
+
+**D3. Web pages: keep with the session, or index into docs?**
+Recommendation: with the session (`kind:web`), so retention below applies
+and a page does not crowd the project's docs. Size cap per page: the
+existing `max_file_kb`.
+
+**D4. Past sessions: search other sessions of the project by default?**
+Recommendation: yes, as a second group in proactive search ranked below
+code and docs (`surfacing.md`), and `session_search scope: project`.
+
+### Retention of session documents
+
+Decided (USER 2026-12-01, roadmap decision 3): "past-session index kept 30
+days, then pruned (not deleted at /close)". `/close` tags the session's
+documents `closed:<unix>` (`rag_tag`) and keeps them; dund removes those
+older than `session_keep_days` (30) at start and daily. `/close --forget`
+removes them now (today's behavior). A prune keeps its rule.
+
+### Config keys and scope
+
+The `rag` section of dun.json (`mcpserver.RagConfig`, layered by
+`LoadRag`: user file, then the project's). dun's config is JSON
+(`decisions.md`, "Two config files"), not CFG-1 properties: an existing
+divergence, not new here. `pinned` holds machine paths: user file only.
+
+| Key | Scope | Default |
+|---|---|---|
+| `max_open`, `idle_close_min`, `rss_budget_pct` | global (dund-wide; a project value is ignored, logged) | 4, 10, 25 |
+| `pinned`, `recent_days`, `autoload_every_min`, `autoload_max_mb` | global | [], 0, 60, 1024 |
+| `sources` {code, docs, symbols, web, sessions} | global, project overrides | all true |
+| `boost_read`, `boost_written`, `boost_symbol`, `boost_halflife` | global, project overrides | 1.3, 1.5, 1.2, 10 |
+| `session_keep_days` | global, project overrides | 30 (decided) |
+
+Env overrides the same keys (`DUN_RAG_MAX_OPEN`, ...), CFG-3. The caps are
+global because one dund serves every project; a project cannot raise them.
+
+### /rag
+
+One screen. Under dund's row (unchanged), a table of project sets, the
+current project first, then open, then closed:
+
+`project · pin · state · files · size · last index · hits read`
+
+state is one word (`indexing`, `open`, `closed`), the same word and color
+in `dun ps` (DES-5); numbers right-aligned with units and separators
+(DES-7); empty state "no project indexed yet" (DES-8). Then the sources row
+as five toggles, and the boost values. The primary action is enter on
+the selected row (DES-1): index now. `p` pins or unpins; the consequence
+is in the pin column ("indexed at start, hourly"), not behind the key
+(LEN-9, LEN-11). Caps and retention are advanced (GEO-6): one `settings`
+row opens them. No help paragraph (LEN-12).
+
+**D5. Edit in /rag, or show only and edit dun.json?** Recommendation:
+edit sources, boosts and pinned in /rag (written to the project or user
+file the row names); caps are read-only in /rag and set in dun.json.
+
+### Metrics
+
+Per project set, kept by the meter (`internal/ragd/meter.go`), in `dun ps
+--json`, `/rag` and a new `dun dund rag stats --json`:
+
+- index time (first, last incremental; call to last job done); dund RSS,
+  open sets, closes by reason (`cap`, `idle`, `budget`);
+- searches, hits shown, **hits read** (a hit whose path the session then
+  read within 2 turns), hits from the session set, and searches where a
+  session-set file was outside the `limit × 3` pool (D2's measure);
+- session documents kept and removed by retention.
+
+dund has no `/metrics` endpoint (METRICS-1: out of scope here).
 
 ## Slices
 
