@@ -212,3 +212,54 @@ func TestMigrateLeanGlobalOn_NoFile(t *testing.T) {
 		t.Errorf("%+v", f)
 	}
 }
+
+// D3, every on scope × instance: on at global, shared (the default),
+// session or agent; on at project or session, session (the default; a
+// shared there runs as session) or agent. Off, the instance is as set.
+func TestResolveLean_InstanceByOnScope(t *testing.T) {
+	for _, onAt := range []string{"", ScopeGlobal, ScopeProject, ScopeSession} {
+		for _, inst := range []string{"", InstanceShared, InstanceSession, InstanceAgent} {
+			t.Setenv("DUN_HOME", t.TempDir())
+			dir := t.TempDir()
+			spec := Spec{ID: "x", Command: "x-mcp", Instance: inst}
+			sess := map[string]SessionServer{}
+			switch onAt {
+			case ScopeGlobal:
+				spec.Autostart = boolp(true)
+			case ScopeProject:
+				if _, err := UpdateLocalServer(dir, "x", func(s *Spec) { s.Autostart = boolp(true) }); err != nil {
+					t.Fatal(err)
+				}
+			case ScopeSession:
+				sess["x"] = SessionServer{On: boolp(true)}
+			}
+			if _, err := PutUserServer(spec); err != nil {
+				t.Fatal(err)
+			}
+			got, err := ResolveFor(true, dir, dir, "", nil, sess, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := byID(got)["x"]
+			want := inst
+			if want == "" {
+				want = InstanceShared
+			}
+			local := onAt == ScopeProject || onAt == ScopeSession
+			if local && want == InstanceShared {
+				want = InstanceSession
+			}
+			if s.Instance != want {
+				t.Errorf("on@%q instance %q: got %q, want %q", onAt, inst, s.Instance, want)
+			}
+			if LeanInstanceValid(s.Autostart, s.Scopes.OnFrom, InstanceShared) == local {
+				t.Errorf("on@%q: shared valid %v", onAt, !local)
+			}
+			// Legacy is unchanged: shared stays shared.
+			legacy, _ := ResolveFor(false, dir, dir, "", nil, sess, nil)
+			if l := byID(legacy)["x"]; inst == "" && l.Instance != InstanceShared {
+				t.Errorf("legacy on@%q: %q", onAt, l.Instance)
+			}
+		}
+	}
+}

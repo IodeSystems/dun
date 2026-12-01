@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/iodesystems/dun/internal/mcpserver"
@@ -90,5 +91,33 @@ func TestLeanMode_NoShellOnlyRefusals(t *testing.T) {
 	}
 	if _, err := h.SetServerVia(ctx, "vay", mcpserver.ScopeSession, "sideways"); err == nil {
 		t.Error("a bad mode was taken")
+	}
+}
+
+// D3 in the setter: on at global takes every instance; on at project or
+// session refuses shared with a reason, and takes session and agent.
+func TestLeanMode_InstanceSetterByOnScope(t *testing.T) {
+	ts := fakeMCPTools(t, "ping")
+	for _, onAt := range []string{mcpserver.ScopeGlobal, mcpserver.ScopeProject, mcpserver.ScopeSession} {
+		for _, inst := range []string{mcpserver.InstanceShared, mcpserver.InstanceSession, mcpserver.InstanceAgent} {
+			for _, at := range []string{mcpserver.ScopeGlobal, mcpserver.ScopeProject, mcpserver.ScopeSession} {
+				h, _ := leanHarness(t, func(c *Config) {
+					c.Servers = []mcpserver.Server{{ID: "vay", URL: ts.URL}}
+				})
+				ctx := context.Background()
+				on := true
+				if _, err := h.SetServerOn(ctx, "vay", onAt, &on); err != nil {
+					t.Fatal(err)
+				}
+				_, err := h.SetServerInstance(ctx, "vay", at, inst)
+				bad := onAt != mcpserver.ScopeGlobal && inst == mcpserver.InstanceShared
+				if bad != (err != nil) {
+					t.Errorf("on@%s instance %s@%s: err %v", onAt, inst, at, err)
+				}
+				if bad && err != nil && !strings.Contains(err.Error(), "shared is for a server on at global") {
+					t.Errorf("on@%s: reason %q", onAt, err)
+				}
+			}
+		}
 	}
 }

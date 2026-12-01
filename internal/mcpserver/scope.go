@@ -345,6 +345,9 @@ func (e catalogEntry) resolve(sess SessionServer, flag *bool, workspace, raglitH
 	default:
 		on, sc.OnFrom = sc.GlobalOn(via), ScopeGlobal
 	}
+	if lean {
+		instance = leanInstance(s.ID, &sc, on, instance)
+	}
 	return Server{
 		ID:             s.ID,
 		URL:            s.URL,
@@ -410,6 +413,30 @@ func workspaceKeyed(s Spec) bool {
 		raw = slices.Concat(raw, es.Args, es.Env)
 	}
 	return slices.ContainsFunc(raw, func(a string) bool { return strings.Contains(a, "{{workspace}}") })
+}
+
+// LocalOn reports a server switched on below global (project, session, or
+// this run's flag): in lean its connection is that scope's own (D3).
+func LocalOn(on bool, onFrom string) bool {
+	return on && onFrom != ScopeGlobal
+}
+
+// LeanInstanceValid reports whether instance may be the instance of a server
+// on at onFrom in lean (D3): on at global, shared, session or agent; on below
+// global, session or agent — the shared connection is the global switch's.
+func LeanInstanceValid(on bool, onFrom, instance string) bool {
+	return !LocalOn(on, onFrom) || instance != InstanceShared
+}
+
+// leanInstance is D3 in a lean resolve: a server on below global whose
+// instance no scope sets, or is set shared, runs as session (InstanceFrom
+// "default"). A built-in keeps its fixed instance.
+func leanInstance(id string, sc *Scopes, on bool, instance string) string {
+	if _, _, fixed := BuiltinInstance(id); fixed || LeanInstanceValid(on, sc.OnFrom, instance) {
+		return instance
+	}
+	sc.InstanceFrom = ViaFromDefault
+	return InstanceSession
 }
 
 // resolveInstance is the nearest scope's instance switch, recorded in sc:

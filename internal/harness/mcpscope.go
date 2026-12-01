@@ -342,6 +342,10 @@ func (h *Harness) SetServerInstance(ctx context.Context, id, scope, instance str
 	default:
 		return "", fmt.Errorf("instance %q: want %s, %s or %s", instance, mcpserver.InstanceShared, mcpserver.InstanceSession, mcpserver.InstanceAgent)
 	}
+	if h.cfg.Lean && instance == mcpserver.InstanceShared && !mcpserver.LeanInstanceValid(s.Autostart, s.Scopes.OnFrom, instance) {
+		return "", fmt.Errorf("%s is on at %s scope, so its connection is that scope's own: instance %s or %s (shared is for a server on at global)",
+			id, s.Scopes.OnFrom, mcpserver.InstanceSession, mcpserver.InstanceAgent)
+	}
 	stored := instance
 	if scope == mcpserver.ScopeGlobal && instance == mcpserver.InstanceShared {
 		stored = "" // the global layer's shared is its absence
