@@ -24,11 +24,13 @@ import (
 //	enter    index it now
 //	p        pin it (indexed at dund's start and on a schedule), or unpin it
 //	d / D    how long closed sessions' history is kept: every project / this one
+//	1-4      switch code / docs / sessions / memory for this project; ! @ # $ for every project
+//	x        drop the indexes of this project's sources that are off
 //	r        read dund again
 //	esc      back
 //
-// The caps (max_open …), the sources and the boost are shown, not edited: the
-// caps are set in the user config file, the others are not config keys yet.
+// The caps (max_open …) and the boost are shown, not edited: the caps are set
+// in the user config file, the boost is not a config key yet.
 
 // ragKeepSteps are the days d and D cycle through.
 var ragKeepSteps = []int{7, 14, 30, 60, 90}
@@ -75,6 +77,9 @@ func (v *ragView) page() pageDoc {
 		} else {
 			n.head = ragLine(cells, w, r.State)
 		}
+		if off := ragtable.OffNote(r); off != "" {
+			n.head += stNote.Render("  " + off)
+		}
 		if r.Project == v.rep.Current {
 			n.head += StDim.Render("  ← this session")
 		}
@@ -118,7 +123,6 @@ func (v *ragView) lines(_ *tuiModel, w int) []string {
 		}
 	}
 	if w >= narrowW {
-		out = append(out, wrapToRows(StDim.Render("sources: "+strings.Join(r.Sources, " · ")+" — not configurable yet"), w)...)
 		out = append(out, wrapToRows(StDim.Render("search boost: "+strings.Join(r.Boosts, " · ")+" — not configurable yet"), w)...)
 	}
 	return out
@@ -162,8 +166,49 @@ func (v *ragView) effects(r *proto.RagProjectRow, w int) []string {
 	if !noDir {
 		add("D", numfmt.Commaf("the same for %s only: %d → %d days; saved in its dun.local.json", r.Project, rep.Keep, ragNextKeep(rep.Keep)))
 	}
+	if len(r.Sources) > 0 {
+		add("1-4", ragSourcesEffect(r, rep))
+		add("! @ # $", "the same for every project, in "+ragFile(rep.CapsFile)+": "+ragGlobalSources(rep))
+		if n := ragDroppable(r); n != "" {
+			add("x", "drop "+n+": deletes those indexes from disk; switching a source on again indexes it from scratch")
+		}
+	}
 	add("r", "read dund again")
 	return out
+}
+
+// ragSourcesEffect states what keys 1-4 do for project r.
+func ragSourcesEffect(r *proto.RagProjectRow, rep *proto.RagProjects) string {
+	if r.Root == "" {
+		return StDim.Render("sources of " + r.Project + ": no directory is known for it, so its own setting cannot be saved here")
+	}
+	s := "switch code · docs · sessions · memory for " + r.Project + " (" + ragtable.SourceLine(*r) + "): off = dund stops ingesting it, search and recall skip it, the index stays on disk; saved in its dun.local.json"
+	return s + ". memory off acts as DUN_MEMORY=0 for this project (no memory tool or recall), the rest of dund unchanged"
+}
+
+// ragGlobalSources is the user file's setting for each source.
+func ragGlobalSources(rep *proto.RagProjects) string {
+	parts := make([]string, 0, 4)
+	for _, n := range []string{"code", "docs", "sessions", "memory"} {
+		st := "on"
+		if on, ok := rep.SourcesGlobal[n]; ok && !on {
+			st = "off"
+		}
+		parts = append(parts, n+" "+st)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// ragDroppable names the sources of r that are off and keep an index, with
+// sizes; "" when there are none.
+func ragDroppable(r *proto.RagProjectRow) string {
+	var parts []string
+	for _, s := range r.Sources {
+		if !s.On && s.Bytes > 0 {
+			parts = append(parts, s.Name+" ("+numfmt.HumanBytes(s.Bytes)+")")
+		}
+	}
+	return strings.Join(parts, ", ")
 }
 
 // ragNextKeep is the step after days, wrapping.
@@ -178,9 +223,9 @@ func ragNextKeep(days int) int {
 
 func (v *ragView) hint() string {
 	if v.width > 0 && v.width < narrowW {
-		return "⏎ index · p pin · d D keep · esc"
+		return "⏎ index · p pin · d D keep · 1-4 src · x drop · esc"
 	}
-	return "↑/↓ select · enter index now · p pin/unpin · d/D history days (every project / this one) · r read dund · esc back"
+	return "↑/↓ select · enter index now · p pin/unpin · d/D history days · 1-4 sources (! @ # $ every project) · x drop · r read dund · esc back"
 }
 
 // ── the model ──
@@ -282,12 +327,60 @@ func (m *tuiModel) ragKey(v *ragView, k string) bool {
 		if r != nil {
 			m.ragSend("keep " + strconv.Itoa(ragNextKeep(v.rep.Keep)) + " --project " + r.Project)
 		}
+	case "1", "2", "3", "4", "!", "@", "#", "$":
+		if r != nil {
+			if op := ragSourceOp(v, r, k); op != "" {
+				m.ragSend(op)
+			}
+		}
+	case "x":
+		if r != nil && ragDroppable(r) != "" {
+			m.ragSend("drop " + r.Project)
+		}
 	case "space", "right", "l", "left", "h":
 		// no rows to open
 	default:
 		return m.pg.key(k)
 	}
 	return true
+}
+
+// ragSourceOp is the engine operation for source key k on row r: keys 1-4
+// flip the source for the project (unset when that equals what every project
+// has), ! @ # $ flip it for every project. "" when it cannot be done.
+func ragSourceOp(v *ragView, r *proto.RagProjectRow, k string) string {
+	i := strings.Index("1234", k)
+	global := i < 0
+	if global {
+		i = strings.Index("!@#$", k)
+	}
+	if i < 0 || i >= len(r.Sources) {
+		return ""
+	}
+	name := r.Sources[i].Name
+	if global {
+		on := true
+		if g, ok := v.rep.SourcesGlobal[name]; ok {
+			on = g
+		}
+		if on {
+			return "source " + name + " off --global"
+		}
+		return "source " + name + " unset --global"
+	}
+	if r.Root == "" {
+		return ""
+	}
+	g := true
+	if gv, ok := v.rep.SourcesGlobal[name]; ok {
+		g = gv
+	}
+	next := !r.Sources[i].On
+	val := map[bool]string{true: "on", false: "off"}[next]
+	if next == g {
+		val = "unset"
+	}
+	return "source " + name + " " + val + " --project " + r.Project
 }
 
 // ── the screen ──

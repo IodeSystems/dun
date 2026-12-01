@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -56,7 +57,14 @@ func (h *Harness) leanSearchAvail() []string {
 	if h.sessionIndex() != nil {
 		out = append(out, "sessions")
 	}
-	return out
+	// A source switched off for this project (rag.sources) is not searched.
+	return slices.DeleteFunc(out, func(s string) bool { return !h.sourceOn(s) })
+}
+
+// sourceOn says the project index's source (code, docs, sessions, memory) is
+// on for this workspace: rag.sources, user file then the project's.
+func (h *Harness) sourceOn(source string) bool {
+	return h.cfg.Workspace == "" || mcpserver.SourceOn(h.cfg.Workspace, source)
 }
 
 // leanSearchLine is the root's prompt line naming the verb, "" when no
@@ -73,7 +81,7 @@ func (h *Harness) leanSearchLine() string {
 			names = append(names, what[s])
 		}
 	}
-	if contains(av, "code") {
+	if contains(av, "code") && contains(av, "docs") {
 		names[0] = "code and docs"
 	}
 	return "\nSearch: `dunctl search \"<words>\" [--in " + strings.Join(av, ",") + "] [--path <glob>]` finds " + strings.Join(names, ", ") + "; `read` the hit."
@@ -160,6 +168,12 @@ func (h *Harness) leanSearch(ctx context.Context, p leanSearchParams) (string, e
 	var parts, notes []string
 	for _, src := range leanSearchSources {
 		if !want[src] {
+			continue
+		}
+		if !h.sourceOn(src) { // rag.sources: not searched, and said when asked for by name
+			if explicit {
+				notes = append(notes, src+": off for this project (rag.sources)")
+			}
 			continue
 		}
 		var lines []string

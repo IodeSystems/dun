@@ -383,7 +383,9 @@ func (h *Host) setMtime(project string) time.Time {
 func (h *Host) projectsLocked() []proto.ProcRagProject {
 	names := map[string]bool{}
 	for _, n := range onDisk(h.root) {
-		if p, ok := capped(n); ok {
+		// Any index counts: a project with only sessions or notes is a row
+		// too, with its sources' sizes.
+		if p, _, _ := cutProject(n); p != "" && p != Global {
 			names[p] = true
 		}
 	}
@@ -394,7 +396,7 @@ func (h *Host) projectsLocked() []proto.ProcRagProject {
 	out := make([]proto.ProcRagProject, 0, len(names))
 	now := h.now()
 	for p := range names {
-		r := proto.ProcRagProject{Project: p, State: "closed", Files: -1, Bytes: h.setBytes(p)}
+		r := proto.ProcRagProject{Project: p, State: "closed", Files: -1, Bytes: h.setBytes(p), SourceBytes: h.sourceBytes(p)}
 		if open[p] {
 			r.State = "idle"
 			if h.setBusyLocked(p) {

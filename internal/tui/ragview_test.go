@@ -18,10 +18,13 @@ func ragEvent(msg string) evMsg {
 		Stages: []proto.RagStage{{Name: "embed", On: true, Model: "local-nomic-embed-text", Key: "facets.embed"},
 			{Name: "segment", Effect: "rule-based", Key: "facets.segment"}, {Name: "identity", Effect: "no summaries", Key: "facets.identity"},
 			{Name: "vision", Stand: "tesseract", Key: "facets.vision"}}, StagesFile: "/h/config.json",
-		Sources: []string{"code on", "docs on"}, Boosts: []string{"file read ×1.3"},
+		SourcesGlobal: map[string]bool{"sessions": false}, Boosts: []string{"file read ×1.3"},
 		Rows: []proto.RagProjectRow{
-			{Project: "dun", Root: "/w/dun", Pinned: true, State: "open", Files: 3120, Bytes: 48 << 20, LastIndex: time.Now().Add(-2 * time.Minute).Unix()},
-			{Project: "aw4", Root: "/w/aw4", State: "closed", Files: -1, Bytes: 7 << 20},
+			{Project: "dun", Root: "/w/dun", Pinned: true, State: "open", Files: 3120, Bytes: 48 << 20, LastIndex: time.Now().Add(-2 * time.Minute).Unix(),
+				Sources: []proto.RagSourceRow{{Name: "code", On: true, Scope: "default", Bytes: 40 << 20}, {Name: "docs", On: false, Scope: "project", Bytes: 3 << 20},
+					{Name: "sessions", On: false, Scope: "global"}, {Name: "memory", On: true, Scope: "default"}}},
+			{Project: "aw4", Root: "/w/aw4", State: "closed", Files: -1, Bytes: 7 << 20,
+				Sources: []proto.RagSourceRow{{Name: "code", On: true}, {Name: "docs", On: true}, {Name: "sessions", On: false, Scope: "global"}, {Name: "memory", On: true}}},
 			{Project: "ghost", State: "closed", Files: -1},
 		}}
 	b, _ := json.Marshal(rep)
@@ -56,7 +59,7 @@ func TestRagView_Panel(t *testing.T) {
 	m, _ := openedRag(t, 120)
 	v := m.ragPaging()
 	head := stripANSI(strings.Join(v.lines(m, 120), "\n"))
-	for _, want := range []string{"/rag projects", "1 of 4 sets open", "caps, read-only — set in /h/mcp.json", "max_open 4", "kept 30 days", "not configurable yet"} {
+	for _, want := range []string{"/rag projects", "1 of 4 sets open", "caps, read-only — set in /h/mcp.json", "max_open 4", "kept 30 days", "search boost: file read ×1.3"} {
 		if !strings.Contains(head, want) {
 			t.Errorf("status pane lacks %q:\n%s", want, head)
 		}
@@ -163,5 +166,54 @@ func TestRagView_Stages(t *testing.T) {
 		if !strings.Contains(head, want) {
 			t.Errorf("status pane lacks %q:\n%s", want, head)
 		}
+	}
+}
+
+// Sources are editable: 1-4 flip one for the project (back to unset when that
+// is what every project has), ! @ # $ for every project, x drops what is off;
+// the pane states each effect, with the size an off source keeps.
+func TestRagView_Sources(t *testing.T) {
+	m, buf := openedRag(t, 140)
+	v := m.ragPaging()
+	rows := stripANSI(m.pg.view(140, 10))
+	if !strings.Contains(rows, "off: docs 3 MB, sessions") {
+		t.Errorf("a row names its off sources:\n%s", rows)
+	}
+	eff := stripANSI(strings.Join(v.effects(v.row(0), 140), "\n"))
+	for _, want := range []string{"code on · docs off (3 MB kept) · sessions off · memory on", "index stays on disk",
+		"DUN_MEMORY=0", "! @ # $", "sessions off", "x  drop docs (3 MB)", "from scratch"} {
+		if !strings.Contains(eff, want) {
+			t.Errorf("effects lack %q:\n%s", want, eff)
+		}
+	}
+	send := func(k string) string {
+		t.Helper()
+		buf.Reset()
+		var cur tea.Model = *m
+		cur, _ = cur.Update(runesKey([]rune(k)))
+		*m = cur.(tuiModel)
+		var got map[string]string
+		_ = json.Unmarshal(buf.Bytes(), &got)
+		return got["action"]
+	}
+	for _, c := range []struct{ key, want string }{
+		{"1", "view source code off --project dun"},
+		{"2", "view source docs unset --project dun"}, // on again is what every project has,
+		{"3", "view source sessions on --project dun"}, // global is off: on is the override
+		{"!", "view source code off --global"},
+		{"#", "view source sessions unset --global"}, // global off → unset turns it back on
+		{"x", "view drop dun"},
+	} {
+		if got := send(c.key); got != c.want {
+			t.Errorf("%s sent %q, want %q", c.key, got, c.want)
+		}
+	}
+	send("j") // aw4 has nothing droppable on disk
+	if got := send("x"); got != "" {
+		t.Errorf("x with nothing to drop sent %q", got)
+	}
+	m.pg.cur = 2 // ghost: no directory
+	if got := send("1"); got != "" {
+		t.Errorf("a source key on a project with no directory sent %q", got)
 	}
 }

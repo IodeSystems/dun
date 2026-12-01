@@ -80,6 +80,9 @@ type ProcRagProject struct {
 	Files     int64     `json:"files"`
 	Bytes     int64     `json:"bytes"`
 	LastIndex time.Time `json:"last_index,omitzero"`
+	// SourceBytes is the size on disk of each source's index (code, docs,
+	// sessions, memory), branches included; a source with none is absent.
+	SourceBytes map[string]int64 `json:"source_bytes,omitempty"`
 }
 
 // ProcRagSetIndexed is how long the project's last rag_index call took (the

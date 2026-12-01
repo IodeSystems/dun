@@ -49,3 +49,23 @@ func TestText_Empty(t *testing.T) {
 		t.Errorf("empty state:\n%s", out)
 	}
 }
+
+func TestSourceAndStageLines(t *testing.T) {
+	r := proto.RagProjectRow{Project: "a", Sources: []proto.RagSourceRow{{Name: "code", On: true}, {Name: "docs", Bytes: 3 << 20}, {Name: "sessions"}, {Name: "memory", On: true}}}
+	if got := SourceLine(r); got != "code on · docs off (3 MB kept) · sessions off · memory on" {
+		t.Errorf("SourceLine %q", got)
+	}
+	if got := OffNote(r); got != "off: docs 3 MB, sessions" {
+		t.Errorf("OffNote %q", got)
+	}
+	if OffNote(proto.RagProjectRow{Sources: []proto.RagSourceRow{{Name: "code", On: true}}}) != "" {
+		t.Error("all on: no note")
+	}
+	st := []proto.RagStage{{Name: "embed", On: true, Model: "m"}, {Name: "segment", Effect: "rule-based", Key: "facets.segment"}, {Name: "vision", Stand: "tesseract", Key: "facets.vision"}}
+	if got := StageLine(st); got != "embed: m · segment: off (rule-based) · vision: tesseract" {
+		t.Errorf("StageLine %q", got)
+	}
+	if h := StageHints(st, "/c.json"); len(h) != 2 || !strings.Contains(h[0], "set facets.segment in /c.json") {
+		t.Errorf("hints %q", h)
+	}
+}

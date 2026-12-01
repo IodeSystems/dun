@@ -303,6 +303,7 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string, o dundapi.Optio
 		return err
 	}
 	srv.SetRag(rag)
+	rag.SetSourceGate(dund.SourceGate(svc, rag))
 	stopRagAuto := dund.StartRagAuto(rag)
 	// The HTTP listener (web.go): web.json decides; the flag seeds it.
 	webSt, seeded, err := effectiveWeb(l.home, httpAddr)

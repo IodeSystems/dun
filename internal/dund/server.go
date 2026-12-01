@@ -442,7 +442,7 @@ func (c *conn) handle(cmd proto.Command) {
 			c.reply(cmd, "", &proto.McpLogin{Server: id, URL: url, Phase: proto.LoginStarted})
 		}
 		go func() { c.reply(cmd, cmd.Session, svc.oauthShown(context.Background(), ses, p.OAuthReq, show)) }()
-	case *proto.RagSearch, *proto.RagIngest, *proto.RagJobs, *proto.RagReembed, *proto.RagForget, *proto.RagSync, *proto.RagTag, *proto.RagIndex, *proto.RagGC:
+	case *proto.RagSearch, *proto.RagIngest, *proto.RagJobs, *proto.RagReembed, *proto.RagForget, *proto.RagSync, *proto.RagTag, *proto.RagIndex, *proto.RagGC, *proto.RagDrop:
 		c.handleRag(cmd)
 	case *proto.Leave:
 		// This connection's subscription goes first, so the service counts the
@@ -515,6 +515,8 @@ func (c *conn) handleRag(cmd proto.Command) {
 			out, err = ragIndex(h, *p)
 		case *proto.RagGC:
 			out, err = h.GC()
+		case *proto.RagDrop:
+			out, err = h.Drop(*p)
 		}
 		if err != nil {
 			c.ack(cmd, "", err)

@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -52,5 +53,61 @@ func TestSessionKeepDaysLayers(t *testing.T) {
 	}
 	if got := SessionKeepDays(proj); got != 90 {
 		t.Fatalf("project file: %d", got)
+	}
+}
+
+// rag.sources: the project's value wins per source, the user's is next, on
+// when neither sets it; SourceScope says which layer decided.
+func TestSourcesLayers(t *testing.T) {
+	home, proj := t.TempDir(), t.TempDir()
+	t.Setenv("DUN_HOME", home)
+	for _, n := range RagSources {
+		if !SourceOn(proj, n) || SourceScope(proj, n) != "default" {
+			t.Fatalf("default: %s on=%v scope=%s", n, SourceOn(proj, n), SourceScope(proj, n))
+		}
+	}
+	if err := os.WriteFile(UserServersFile(), []byte(`{"rag":{"sources":{"docs":false,"memory":false}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if SourceOn(proj, "docs") || SourceScope(proj, "docs") != "global" || !SourceOn(proj, "code") {
+		t.Fatalf("user file: docs=%v scope=%s", SourceOn(proj, "docs"), SourceScope(proj, "docs"))
+	}
+	if err := os.WriteFile(filepath.Join(proj, "dun.json"), []byte(`{"rag":{"sources":{"docs":true,"code":false}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !SourceOn(proj, "docs") || SourceScope(proj, "docs") != "project" {
+		t.Errorf("a project's on beats the user's off: docs=%v", SourceOn(proj, "docs"))
+	}
+	if SourceOn(proj, "code") || SourceOn(proj, "memory") {
+		t.Errorf("project off for code, user off for memory (not overridden)")
+	}
+	if got := strings.Join(SourcesOff(proj), ","); got != "code,memory" {
+		t.Errorf("off: %s", got)
+	}
+	// No directory: the user file alone, never the working directory's.
+	if SourceOn("", "docs") || !SourceOn("", "code") {
+		t.Errorf("no dir: docs on=%v code on=%v", SourceOn("", "docs"), SourceOn("", "code"))
+	}
+}
+
+// Editing writes the per-source key without disturbing its neighbours.
+func TestEditSources(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	if _, err := EditUserRag(func(c *RagConfig) { c.Sources = map[string]bool{"docs": false} }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := EditUserRag(func(c *RagConfig) { c.Sources["code"] = false; delete(c.Sources, "docs") }); err != nil {
+		t.Fatal(err)
+	}
+	if g := LoadRagGlobal(); g == nil || len(g.Sources) != 1 || g.Sources["code"] {
+		t.Fatalf("%+v", g)
+	}
+}
+
+func TestSourceOfIndex(t *testing.T) {
+	for ix, want := range map[string]string{"code": "code", "docs": "docs", "sessions": "sessions", "memories": "memory", "strategies": "memory", "x": ""} {
+		if got := SourceOfIndex(ix); got != want {
+			t.Errorf("%s → %q, want %q", ix, got, want)
+		}
 	}
 }

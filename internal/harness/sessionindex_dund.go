@@ -81,7 +81,7 @@ func foldsDir(sessionFile string) string {
 func (h *Harness) sessionIndex() *dundSessionIndex {
 	r := h.ragRoot()
 	r.sessIdxOnce.Do(func() {
-		if r.cfg.Rag == nil || r.cfg.SessionFile == "" {
+		if r.cfg.Rag == nil || r.cfg.SessionFile == "" || !r.sourceOn("sessions") {
 			return
 		}
 		dir := foldsDir(r.cfg.SessionFile)

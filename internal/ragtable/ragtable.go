@@ -117,6 +117,48 @@ var stageWhat = map[string]string{
 	"vision":   "no model reads images",
 }
 
+// SourceLine is r's four sources: on or off, where an off one's index on disk
+// is shown with its size.
+func SourceLine(r proto.RagProjectRow) string {
+	if len(r.Sources) == 0 {
+		return "–"
+	}
+	parts := make([]string, len(r.Sources))
+	for i, s := range r.Sources {
+		parts[i] = s.Name + " " + SourceState(s)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// SourceState is "on", or "off" with the size of the index it keeps.
+func SourceState(s proto.RagSourceRow) string {
+	switch {
+	case s.On:
+		return "on"
+	case s.Bytes > 0:
+		return "off (" + numfmt.HumanBytes(s.Bytes) + " kept)"
+	}
+	return "off"
+}
+
+// OffNote is the row's off sources in a few words, "" when all are on.
+func OffNote(r proto.RagProjectRow) string {
+	var parts []string
+	for _, s := range r.Sources {
+		if !s.On {
+			n := s.Name
+			if s.Bytes > 0 {
+				n += " " + numfmt.HumanBytes(s.Bytes)
+			}
+			parts = append(parts, n)
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "off: " + strings.Join(parts, ", ")
+}
+
 // StageLine is the model stages in one line: each stage's model, or off
 // with what happens instead.
 func StageLine(stages []proto.RagStage) string {
@@ -188,13 +230,15 @@ func Text(p *proto.RagProjects) string {
 			b.WriteString("  " + h + "\n")
 		}
 	}
-	if len(p.Sources) > 0 {
-		b.WriteString("sources, not configurable yet: " + strings.Join(p.Sources, " · ") + "\n")
+	b.WriteString("sources (rag.sources in " + p.CapsFile + " or the project's dun.local.json; off: not ingested, not searched, index kept until dropped):\n")
+	for _, r := range p.Rows {
+		b.WriteString("  " + r.Project + ": " + SourceLine(r) + "\n")
 	}
 	if len(p.Boosts) > 0 {
 		b.WriteString("search boost, not configurable yet: " + strings.Join(p.Boosts, " · ") + "\n")
 	}
 	b.WriteString("pin <project>: index it when dund starts and every " + numfmt.Grouped(p.EveryMin) + " min, in every session · unpin <project>: stop that; its index stays on disk\n")
+	b.WriteString("source <code|docs|sessions|memory> <on|off|unset> [--global | --project <project>]: switch a source · drop <project> [source]: delete the index of a source that is off (switching it on builds it again from scratch)\n")
 	b.WriteString("index <project>: scan its files now and queue what changed · keep <days|unset> [--global | --project <project>]: how long closed sessions' history is kept")
 	return b.String()
 }

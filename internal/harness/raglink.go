@@ -126,3 +126,15 @@ func (d dundRag) Index(ctx context.Context, q proto.RagIndex) (*proto.RagIndexed
 	var out proto.RagIndexed
 	return &out, d.call(ctx, &q, &out)
 }
+
+// Drop deletes a project's index in dund (rag_drop). It is not on RagLink: only
+// /rag projects asks.
+func (d dundRag) Drop(ctx context.Context, q proto.RagDrop) (*proto.RagDropped, error) {
+	var out proto.RagDropped
+	return &out, d.call(ctx, &q, &out)
+}
+
+// RagDropper is a link that can drop an index; DundRag's is.
+type RagDropper interface {
+	Drop(ctx context.Context, q proto.RagDrop) (*proto.RagDropped, error)
+}
