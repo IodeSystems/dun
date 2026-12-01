@@ -33,7 +33,7 @@ func MigrateLeanGlobalOn(base []Server) (on []string, path string, err error) {
 	}
 	defVia, err := LoadDefaultVia()
 	if err != nil {
-		defVia = ViaDirect // as Resolve reads a bad value
+		defVia = ViaDirect // a bad value placed nothing in the shell
 	}
 	for _, e := range cat {
 		if e.global.Autostart != nil || IsBuiltin(e.def.ID) || e.def.Disabled || (e.def.Command == "" && e.def.URL == "") {
@@ -43,10 +43,10 @@ func MigrateLeanGlobalOn(base []Server) (on []string, path string, err error) {
 		if err != nil {
 			continue // Resolve refuses it; nothing was on
 		}
-		if e.global.Via == "" && defVia == ViaShell && !agentInstance(e.global.Instance, "", "") {
-			via = ViaShell
+		if e.global.Via == "" && defVia == ViaScripted && !agentInstance(e.global.Instance, "", "") {
+			via = ViaScripted
 		}
-		if via == ViaShell {
+		if via == ViaScripted {
 			on = append(on, e.def.ID)
 		}
 	}

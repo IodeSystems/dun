@@ -12,11 +12,11 @@ import (
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
-// mcpshell not installed (a binary-only install) is a setup step, not a
+// poly-lsp-mcp not installed (a binary-only install) is a setup step, not a
 // failure: the splash says "not installed" in the secondary colour, never
 // the failure red, and the one line under it says what is lost and where
 // the install step is.
-func TestSplash_MissingShellIsQuiet(t *testing.T) {
+func TestSplash_MissingToolIsQuiet(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("DUN_HOME", t.TempDir())
 	var sent bytes.Buffer
@@ -24,16 +24,16 @@ func TestSplash_MissingShellIsQuiet(t *testing.T) {
 	nm, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m = nm.(tuiModel)
 	m = m.feed(evMsg{"type": "session", "id": "s1"})
-	err := (&mcpserver.MissingError{Command: "mcpshell"}).Error()
+	err := (&mcpserver.MissingError{Command: "poly-lsp-mcp"}).Error()
 	m = m.feed(evMsg{"type": "ready", "tools": []any{"read"},
-		"hint":    enginecmd.ServerHint([]harness.ServerState{{ID: mcpserver.ServerShell, Err: err, Missing: true}}),
-		"servers": []any{map[string]any{"id": "shell", "err": err, "missing": true}}})
+		"hint":    enginecmd.ServerHint([]harness.ServerState{{ID: mcpserver.ServerCode, Err: err, Missing: true}}),
+		"servers": []any{map[string]any{"id": mcpserver.ServerCode, "err": err, "missing": true}}})
 	m = m.feed(evMsg{"type": "settings", "model": "", "url": ""})
 	s := stripANSI(convoText(m))
-	if !strings.Contains(s, "shell not installed") || strings.Contains(s, "did not start") {
+	if !strings.Contains(s, "poly-lsp not installed") || strings.Contains(s, "did not start") {
 		t.Errorf("splash:\n%s", s)
 	}
-	if !strings.Contains(s, "shell off: mcpshell is not installed: no eval tool") || !strings.Contains(s, "dun doctor") {
+	if !strings.Contains(s, "poly-lsp off: poly-lsp-mcp is not installed: no semantic code tools") || !strings.Contains(s, "dun doctor") {
 		t.Errorf("no line naming what is lost and the fix:\n%s", s)
 	}
 	red := StErr.Render("x")

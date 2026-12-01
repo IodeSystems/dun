@@ -11,11 +11,9 @@ import (
 
 // dund holds OAuth (USER 2026-10-29: "dund manages refresh"). One process
 // refreshes each server's token and runs its login: the engines and
-// mcpshell (through `dun oauth token`, its auth_cmd) ask it. Before, every
-// engine refreshed from the shared token file itself, so a server that
-// rotates its refresh token could lose one to a race, ten sessions opened
-// ten logins, and a scripted (mcpshell-hosted) OAuth server could not be
-// had at all. The login still finishes on dund's machine: the redirect is
+// `dun oauth token` ask it. Before, every engine refreshed from the shared
+// token file itself, so a server that rotates its refresh token could lose
+// one to a race, and ten sessions opened ten logins. The login still finishes on dund's machine: the redirect is
 // its loopback.
 //
 // An engine with no dund (a test, a bare `dun --engine`) keeps its own client, as
@@ -286,7 +284,7 @@ func UnmarshalStatus(s string) Status {
 
 // TokenHere is `dun oauth token` with no dund to ask: this process's
 // own client on the shared token file. retry is a server's refusal of the
-// last token (mcpshell's MCPSHELL_AUTH_RETRY): refresh, else log in.
+// last token (MCPSHELL_AUTH_RETRY): refresh, else log in.
 func TokenHere(ctx context.Context, s AuthSpec, retry bool, notify func(id, url string), open func(string) error) (string, error) {
 	if s.URL == "" {
 		return "", fmt.Errorf("%s: no oauth block and url", s.ID)

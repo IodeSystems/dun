@@ -51,20 +51,10 @@ func ViaCell(st harness.ServerState) string {
 	if strings.HasPrefix(st.ID, harness.BuiltinPrefix) {
 		return "dun's own tools"
 	}
-	if st.Lean {
-		if st.LeanMode == mcpserver.LeanDirect {
-			return "direct (+mcpx)"
-		}
-		return "scripted (mcpx)"
+	if st.LeanMode == mcpserver.LeanDirect {
+		return "direct (+mcpx)"
 	}
-	if st.Via == "" {
-		return "standalone (built-in)"
-	}
-	from := st.ViaFrom
-	if from == mcpserver.ScopeGlobal && st.ViaGlobal == "" {
-		from = mcpserver.ViaFromDefault // nothing is set at any scope: /mcp default decides
-	}
-	return mcpserver.ModeWord(st.Via) + " (" + from + ")"
+	return "scripted (mcpx)"
 }
 
 // InstanceCell is "shared (global)": how many connections, and which switch
@@ -171,10 +161,6 @@ func ToolCost(st harness.ServerState) string {
 func ServerDetail(st harness.ServerState) string {
 	var s string
 	switch {
-	case st.Via == mcpserver.ViaShell && st.Auto:
-		s = HostedSummary(st)
-	case st.Via == mcpserver.ViaShell:
-		s = "not hosted"
 	case st.Starting:
 		s = harness.ServerRunWord(st)
 	case st.Running && st.Index == harness.IndexBuilding:
@@ -191,19 +177,4 @@ func ServerDetail(st harness.ServerState) string {
 		s += " · " + st.Auth
 	}
 	return s
-}
-
-// HostedSummary is a shell-placed server's state: where the model finds it,
-// and whether the running shell connected it.
-func HostedSummary(st harness.ServerState) string {
-	s := fmt.Sprintf("scripted as %s (eval: help(%q))", st.Namespace, st.Namespace)
-	switch {
-	case st.Hosted:
-		return s + fmt.Sprintf(" · %d tools · 0 tokens per request (its schemas stay in the shell)", st.Tools)
-	case st.Err != "":
-		return s + " · not connected: " + textfmt.OneLine(st.Err)
-	}
-	// Wanted (scripted, on) but not yet connected by the shell: a pending
-	// change, not a failure. st.Auth, when set, says what it waits on.
-	return s + " · pending: the shell has not connected it yet"
 }

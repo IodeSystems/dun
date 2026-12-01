@@ -92,12 +92,6 @@ type usageReport struct {
 	ByModel map[string]*usageTotals `json:"by_model"` // all time, key "provider/model"
 	ByRole  map[string]*usageTotals `json:"by_role"`  // all time: main, model, vision
 	Budget  usageBudget             `json:"budget"`
-	// Scripted is, per MCP server hosted in mcpshell, what its schemas
-	// would have added to the requests that went out without them (the
-	// ledger's "scripted" field: the server's standalone schema tokens on
-	// each round). USER 2026-10-27: "how much I'm saving with my corp's 112
-	// tools being embedded in mcpshell".
-	Scripted map[string]*scriptedSaving `json:"scripted,omitempty"`
 	// Recap is when sessions first recap (the ledger's "recaps" field on
 	// the round after one): USER 2026-10-27, keep stats about the first
 	// recap.
@@ -120,15 +114,6 @@ type recapStats struct {
 	Removed  []int `json:"removed,omitempty"`  // that prompt less the next one
 }
 
-// scriptedSaving is one scripted server's schemas left out of requests.
-type scriptedSaving struct {
-	Requests int       `json:"requests"`
-	Tokens   int       `json:"tokens"` // summed over those requests
-	Latest   int       `json:"latest"` // its standalone size on the latest one
-	First    time.Time `json:"first"`
-	Last     time.Time `json:"last"`
-}
-
 // roleNote says what each ledger role holds, as far as the ledger knows.
 var roleNote = map[string]string{
 	"main":   "session model: root and its same-model sub-agents",
@@ -138,7 +123,7 @@ var roleNote = map[string]string{
 
 // readUsage totals every ledger line in dir, relative to now.
 func readUsage(dir string, now time.Time) usageReport {
-	rep := usageReport{Now: now, ByModel: map[string]*usageTotals{}, ByRole: map[string]*usageTotals{}, Scripted: map[string]*scriptedSaving{}}
+	rep := usageReport{Now: now, ByModel: map[string]*usageTotals{}, ByRole: map[string]*usageTotals{}}
 	costSum, costPrompt := 0.0, 0
 	type sess struct{ rounds, prev, first int }
 	sessions := map[string]*sess{}
@@ -186,18 +171,6 @@ func readUsage(dir string, now time.Time) usageReport {
 					rep.Recap.Removed = append(rep.Recap.Removed, ss.prev-r.Prompt)
 				}
 				ss.prev = r.Prompt
-			}
-			for id, n := range r.Scripted {
-				s := rep.Scripted[id]
-				if s == nil {
-					s = &scriptedSaving{First: r.Time}
-					rep.Scripted[id] = s
-				}
-				s.Requests++
-				s.Tokens += n
-				if !r.Time.Before(s.Last) {
-					s.Last, s.Latest = r.Time, n
-				}
 			}
 			if rep.Since.IsZero() || r.Time.Before(rep.Since) {
 				rep.Since = r.Time
@@ -423,24 +396,6 @@ func renderUsage(r usageReport) string {
 				fmt.Fprintf(&b, "    %s: %s\n", k, roleNote[k])
 			}
 		}
-	}
-	if len(r.Scripted) > 0 {
-		b.WriteString("\nscripted in mcpshell: schemas left out of requests\n")
-		ids := make([]string, 0, len(r.Scripted))
-		for id := range r.Scripted {
-			ids = append(ids, id)
-		}
-		sort.Strings(ids)
-		for _, id := range ids {
-			s := r.Scripted[id]
-			line := fmt.Sprintf("  %-*s ~%s tokens a request now · %s requests · ~%s tokens not sent",
-				w-2, id, numfmt.Grouped(s.Latest), numfmt.Grouped(s.Requests), numfmt.Grouped(s.Tokens))
-			if r.PromptPrice > 0 {
-				line += fmt.Sprintf(" · ≤ %.4f %s at the full prompt rate", float64(s.Tokens)*r.PromptPrice, r.Currency)
-			}
-			b.WriteString(line + "\n")
-		}
-		b.WriteString("    the window room is saved on every request; money less than shown where the provider caches the prompt (cached tokens cost less)\n")
 	}
 	if rc := r.Recap; rc.Sessions > 0 {
 		fmt.Fprintf(&b, "\nrecap: %d of %d sessions recapped", rc.Recapped, rc.Sessions)

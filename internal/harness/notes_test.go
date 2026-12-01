@@ -5,9 +5,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
+	"github.com/iodesystems/agentkit/mcpmgr"
+	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
 func newNoteHarness(t *testing.T) *Harness {
@@ -19,6 +22,17 @@ func newNoteHarness(t *testing.T) *Harness {
 	h := &Harness{store: s, wake: make(chan struct{}, 1),
 		cfg: Config{SessionFile: filepath.Join(t.TempDir(), "s.jsonl")}}
 	h.leanPlanInit() // as a started session's: the plan file is there
+	return h
+}
+
+func newServerHarness(t *testing.T, specs ...mcpserver.Server) *Harness {
+	h := newNoteHarness(t)
+	h.mgr, h.lastErr, h.lastStart = mcpmgr.NewManager(), map[string]string{}, map[string]time.Duration{}
+	t.Cleanup(h.mgr.Close)
+	h.Session = &agent.Session{}
+	h.specs = specs
+	h.cfg.Servers = append([]mcpserver.Server{}, specs...) // the base the files layer over; not the built-ins
+	h.cfg.Workspace = t.TempDir()
 	return h
 }
 

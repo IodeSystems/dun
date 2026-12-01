@@ -168,7 +168,7 @@ func TestSessionDirs_SubAgentReadsParent(t *testing.T) {
 	}
 }
 
-// A sub-agent's dirs hold its parent's isolation tmp and overflow dir, and
+// A sub-agent's dirs hold its parent's isolation tmp, and
 // a parent's isolation tmp holds its child's.
 func TestSessionDirs_SubAgent(t *testing.T) {
 	sf := filepath.Join(t.TempDir(), fmt.Sprintf("sessdirs-sub-%d.jsonl", time.Now().UnixNano()))
@@ -185,25 +185,20 @@ func TestSessionDirs_SubAgent(t *testing.T) {
 	}
 	dirs := child.sessionReadDirs()
 	parentTmp, _ := filepath.EvalSymlinks(IsoTmpDir(sf))
-	parentOver, _ := filepath.EvalSymlinks((&Harness{cfg: Config{SessionFile: sf}}).overflowDir())
-	if !slices.Contains(dirs, parentTmp) || !slices.Contains(dirs, parentOver) {
-		t.Errorf("child dirs %q lack the parent's %s / %s", dirs, parentTmp, parentOver)
+	if !slices.Contains(dirs, parentTmp) {
+		t.Errorf("child dirs %q lack the parent's %s", dirs, parentTmp)
 	}
 	if ct := IsoTmpDir(child.cfg.SessionFile); !strings.HasPrefix(ct, IsoTmpDir(sf)+string(filepath.Separator)) {
 		t.Errorf("child tmp %s not under the parent's %s", ct, IsoTmpDir(sf))
 	}
 }
 
-// mkParentDirs makes the parent's isolation tmp and overflow dir, as the parent
+// mkParentDirs makes the parent's isolation tmp, as the parent
 // session would have.
 func mkParentDirs(t *testing.T, sf string) bool {
 	t.Helper()
 	if MkIsoTmp(sf) == "" {
 		t.Fatal("no isolation tmp")
-		return false
-	}
-	if err := os.MkdirAll((&Harness{cfg: Config{SessionFile: sf}}).overflowDir(), 0o700); err != nil {
-		t.Fatal(err)
 		return false
 	}
 	return true

@@ -38,7 +38,7 @@ func TestRegistry_Overlay(t *testing.T) {
 	if p := byID["poly-lsp"]; p.Source != ExtBundled {
 		t.Errorf("poly-lsp v0.2.0 is not ^9.0.0, yet: %+v", p)
 	}
-	if s := DefaultServers("/ws", "")[2]; s.ID != ServerDocs || strings.Join(s.Args, " ") != "serve --new-flag" {
+	if s := DefaultServers("/ws", "")[1]; s.ID != ServerDocs || strings.Join(s.Args, " ") != "serve --new-flag" {
 		t.Errorf("raglit's server is not the registry's: %+v", s)
 	}
 	if ps := Presets(); len(ps) != 1 || ps[0].ID != "only" {

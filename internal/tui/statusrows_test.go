@@ -8,23 +8,22 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// /status: the effort in force, and a scripted server as scripted, not off
-// (USER 2026-10-27).
-func TestStatus_EffortAndScriptedServers(t *testing.T) {
+// /status: the effort in force, and each server.
+func TestStatus_EffortAndServers(t *testing.T) {
 	m := newTUIModel(&dunProc{stdin: discardWC{}}, "/ws")
 	nm, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	m = nm.(tuiModel)
 	m = m.feed(evMsg{"type": "settings", "model": "deepseek/x", "url": "https://or/v1", "effort": "high"})
 	m.noteServers(evMsg{"servers": []any{
-		map[string]any{"id": "vay", "auto": true, "via": "shell", "hosted": true, "tools": float64(112)},
-		map[string]any{"id": "notes", "auto": true, "via": "shell"},
+		map[string]any{"id": "vay", "auto": true, "running": true, "tools": float64(112)},
+		map[string]any{"id": "notes", "auto": true},
 	}})
 	var rows []string
 	for _, s := range m.statusSections(120) {
 		rows = append(rows, s.label+" "+ansi.Strip(s.value))
 	}
 	all := strings.Join(rows, "\n") + "\n" + ansi.Strip(m.statusDetail(120))
-	for _, want := range []string{"effort high · deep thinking", "scripted in the shell · 112 tools", "scripted · not hosted"} {
+	for _, want := range []string{"effort high · deep thinking", "vay    running · 112 tools", "notes  off"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("lacks %q:\n%s", want, all)
 		}

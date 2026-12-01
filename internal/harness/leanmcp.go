@@ -168,15 +168,11 @@ func (b mcpxBackend) Call(ctx context.Context, _, server, tool string, args map[
 	return out, nil
 }
 
-// mcpxSpecs are the servers the caller may use, in id order: its servers
-// less the shell (lean has no eval; withoutDirServers leaves it out too).
+// mcpxSpecs are the servers the caller may use, in id order.
 func (h *Harness) mcpxSpecs() []mcpserver.Server {
 	h.srvMu.Lock()
 	specs := slices.Clone(h.specs)
 	h.srvMu.Unlock()
-	specs = slices.DeleteFunc(specs, func(s mcpserver.Server) bool {
-		return s.ID == mcpserver.ServerShell
-	})
 	sort.Slice(specs, func(i, j int) bool { return specs[i].ID < specs[j].ID })
 	return specs
 }
@@ -513,24 +509,6 @@ func mcpxRedactAll(h *Harness, msg string) string {
 		msg = mcpserver.Redact(s, msg)
 	}
 	return msg
-}
-
-// leanServers is a lean session's servers: every one but the shell (lean
-// has no eval), a scripted one connected directly (no shell hosts it).
-// Their tools are not the model's tools: bash reaches them through mcpx
-// (`dunctl mcp`, dun_mcp, @iodesystems/dun-mcp).
-func leanServers(servers []mcpserver.Server) []mcpserver.Server {
-	out := make([]mcpserver.Server, 0, len(servers))
-	for _, s := range servers {
-		if s.ID == mcpserver.ServerShell {
-			continue
-		}
-		if s.Via == mcpserver.ViaShell {
-			s.Via = ""
-		}
-		out = append(out, s)
-	}
-	return out
 }
 
 // The servers' lines (D5 of the mcpx plan): one per server on for this

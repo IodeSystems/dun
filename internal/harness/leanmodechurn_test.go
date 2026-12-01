@@ -40,7 +40,7 @@ func TestLeanMode_ExposureOnlyNoChurn(t *testing.T) {
 	}
 	before := now()
 	for _, scope := range []string{mcpserver.ScopeGlobal, mcpserver.ScopeProject, mcpserver.ScopeSession} {
-		for _, m := range []string{mcpserver.ViaDirect, mcpserver.ViaShell, ""} {
+		for _, m := range []string{mcpserver.ViaDirect, mcpserver.ViaScripted, ""} {
 			if _, err := h.SetServerVia(ctx, "vay", scope, m); err != nil {
 				t.Fatalf("%s %q: %v", scope, m, err)
 			}
@@ -75,18 +75,18 @@ func TestLeanMode_ExposureOnlyNoChurn(t *testing.T) {
 func TestLeanMode_NoShellOnlyRefusals(t *testing.T) {
 	ts := fakeMCPTools(t, "ping")
 	h, _ := leanHarness(t, func(c *Config) {
-		c.Servers = append(mcpserver.DefaultServers(c.Workspace, ""), mcpserver.Server{ID: "vay", URL: ts.URL, Via: mcpserver.ViaShell})
+		c.Servers = append(mcpserver.DefaultServers(c.Workspace, ""), mcpserver.Server{ID: "vay", URL: ts.URL, Via: mcpserver.ViaScripted})
 	})
 	ctx := context.Background()
 	if _, err := h.SetServerInstance(ctx, "vay", mcpserver.ScopeGlobal, mcpserver.InstanceAgent); err != nil {
 		t.Errorf("agent: %v", err)
 	}
-	for _, via := range []string{mcpserver.ViaDirect, mcpserver.ViaShell} {
+	for _, via := range []string{mcpserver.ViaDirect, mcpserver.ViaScripted} {
 		if _, err := h.SetServerVia(ctx, mcpserver.ServerDocs, mcpserver.ScopeSession, via); err != nil {
 			t.Errorf("built-in %s: %v", via, err)
 		}
 	}
-	if _, err := h.SetServerVia(ctx, "vay", mcpserver.ScopeSession, mcpserver.ViaShell); err != nil {
+	if _, err := h.SetServerVia(ctx, "vay", mcpserver.ScopeSession, mcpserver.ViaScripted); err != nil {
 		t.Errorf("agent scripted: %v", err)
 	}
 	if _, err := h.SetServerVia(ctx, "vay", mcpserver.ScopeSession, "sideways"); err == nil {

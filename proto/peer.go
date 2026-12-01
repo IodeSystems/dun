@@ -118,7 +118,7 @@ type OAuthResult struct {
 }
 
 // OAuthCmd is OAuthReq from a client of dund's socket: `dun oauth token`,
-// which mcpshell runs for a scripted OAuth server's bearer. Session, when
+// which prints an OAuth server's bearer. Session, when
 // set, is where a login's URL is shown.
 type OAuthCmd struct {
 	OAuthReq

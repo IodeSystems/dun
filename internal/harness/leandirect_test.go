@@ -68,7 +68,7 @@ func TestLeanDirect_ToolsJoinAndRoute(t *testing.T) {
 	if out := leanCall(t, h, "c2", "fake__hidden", nil); !strings.Contains(out, `no tool "fake__hidden"`) || !strings.Contains(out, "MCP tools in your list") {
 		t.Errorf("a tool switched off: %q", out)
 	}
-	if _, err := h.SetServerVia(ctx, "fake", mcpserver.ScopeSession, mcpserver.ViaShell); err != nil {
+	if _, err := h.SetServerVia(ctx, "fake", mcpserver.ScopeSession, mcpserver.ViaScripted); err != nil {
 		t.Fatal(err)
 	}
 	if got := leanToolsHash(t, h); got != before {
@@ -147,7 +147,7 @@ func TestLeanDirect_ModeNotice(t *testing.T) {
 	if _, err := h.SetServerVia(ctx, "fake", mcpserver.ScopeProject, mcpserver.ViaDirect); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.SetServerVia(ctx, "fake", mcpserver.ScopeSession, mcpserver.ViaShell); err != nil {
+	if _, err := h.SetServerVia(ctx, "fake", mcpserver.ScopeSession, mcpserver.ViaScripted); err != nil {
 		t.Fatal(err)
 	}
 	left := "Your tools changed: fake is scripted: its tools left your list (`dunctl mcp fake` still reaches them): fake__change, fake__echo, fake__fail, fake__image, fake__sum."

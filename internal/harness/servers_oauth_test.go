@@ -25,7 +25,6 @@ import (
 // requests carry it.
 func TestOAuth_DiscoveryLoginThroughTheHarness(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
-	useToolOnPath(t, "mcpshell") // a remote server is hosted in mcpshell
 	w := oauthtest.NewWorld(t)
 	b := &oauthtest.Browser{}
 	h := newNoteHarness(t)
@@ -111,7 +110,6 @@ func TestOAuth_DiscoveryLoginThroughTheHarness(t *testing.T) {
 // decode error.
 func TestStartServer_GateExplained(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
-	useToolOnPath(t, "mcpshell") // a remote server is hosted in mcpshell
 	ts := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		http.Redirect(rw, r, "https://corp.cloudflareaccess.com/cdn-cgi/access/login/x", http.StatusFound)
 	}))
@@ -144,7 +142,6 @@ func brokerHarness(t *testing.T, b *oauth.Broker, br *oauthtest.Browser) *Harnes
 // it, two engines share one login, and a 401 makes the broker refresh.
 func TestOAuthBroker_EnginesShareOneLogin(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
-	useToolOnPath(t, "mcpshell") // a remote server is hosted in mcpshell
 	w := oauthtest.NewWorld(t)
 	br := &oauthtest.Browser{}
 	b := oauth.NewBroker(nil)
@@ -195,41 +192,6 @@ func TestOAuthBroker_EnginesShareOneLogin(t *testing.T) {
 	}
 	if br.Count() != 1 {
 		t.Errorf("a refresh opened a login: %d", br.Count())
-	}
-}
-
-// A scripted OAuth server's auth_cmd is `dun oauth token` with its spec,
-// which decodes back; no bearer goes into the file.
-func TestShellConfig_OAuthAuthCmd(t *testing.T) {
-	s := mcpserver.Server{ID: "eleven", URL: "https://api.example/mcp", Via: mcpserver.ViaShell,
-		Headers: map[string]string{"Authorization": "Bearer stale", "X-A": "1"},
-		OAuth:   &oauth.Spec{ClientID: "https://dun.example/client.json", ClientSecret: "$ELEVEN_SECRET"}}
-	b, err := mcpshellConfig([]mcpserver.Server{s}, func(s mcpserver.Server) string {
-		return "'/bin/dun' oauth token --spec " + oauth.EncodeAuthSpec(oauth.AuthSpec{ID: s.ID, URL: s.URL, OAuth: *s.OAuth})
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var cfg struct {
-		MCPServers map[string]mcpshellServer `json:"mcpServers"`
-	}
-	if err := json.Unmarshal(b, &cfg); err != nil {
-		t.Fatal(err)
-	}
-	e := cfg.MCPServers[ShellNamespace("eleven")]
-	if e.Headers["Authorization"] != "" || e.Headers["X-A"] != "1" {
-		t.Errorf("headers: %v", e.Headers)
-	}
-	spec, ok := strings.CutPrefix(e.AuthCmd, "'/bin/dun' oauth token --spec ")
-	if !ok {
-		t.Fatalf("auth_cmd %q", e.AuthCmd)
-	}
-	got, err := oauth.DecodeAuthSpec(spec)
-	if err != nil || got.ID != "eleven" || got.OAuth.ClientSecret != "$ELEVEN_SECRET" || got.OAuth.ClientID != s.OAuth.ClientID {
-		t.Errorf("spec: %+v %v", got, err)
-	}
-	if strings.Contains(string(b), "stale") {
-		t.Error("the static bearer was written")
 	}
 }
 

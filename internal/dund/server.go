@@ -427,7 +427,7 @@ func (c *conn) handle(cmd proto.Command) {
 		}
 		c.reply(cmd, cmd.Session, &proto.PersistState{On: on, Changed: changed})
 	case *proto.OAuthCmd:
-		// `dun oauth token`, for mcpshell: it may wait on a login.
+		// `dun oauth token`: it may wait on a login.
 		var ses *session
 		if cmd.Session != "" {
 			var err error

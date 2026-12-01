@@ -40,8 +40,8 @@ func envInt(key, fallback string) string {
 
 // Isolation, tier 2 — the exec tool.
 //
-// None of the three MCP servers runs arbitrary commands (mcpshell is sandboxed;
-// poly-lsp only gives diagnostics), but a coding agent must build/test/git. exec
+// None of the built-in MCP servers runs arbitrary commands (poly-lsp only
+// gives diagnostics), but a coding agent must build/test/git. exec
 // is that command-runner. The DANGEROUS part — running model-authored commands —
 // is contained by a Docker container (DockerExec); HostExec is the escape hatch
 // for a trusted/throwaway environment. Either way the command runs against the

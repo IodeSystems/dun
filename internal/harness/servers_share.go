@@ -109,53 +109,6 @@ func (h *Harness) unshare(id string, release bool) {
 	}
 }
 
-// shareHosted asks the gateway for an endpoint for each scripted server
-// that is shared, before the shell starts: its shell-mcp.json entry is then
-// the endpoint and its bearer, with no auth_cmd. The last shell's grants
-// are given back first (that shell is stopped). One whose share fails is
-// hosted as before, the shell's own connection.
-func (h *Harness) shareHosted(ctx context.Context, shell string, phase *startPhase) {
-	h.srvMu.Lock()
-	old := h.shellShares
-	h.shellShares = nil
-	hosted := h.hostedSpecs()
-	h.srvMu.Unlock()
-	if h.cfg.Gateway == nil {
-		return
-	}
-	for _, g := range old {
-		_ = h.cfg.Gateway.Release(ctx, g.Bearer)
-	}
-	next := map[string]ShareGrant{}
-	for _, s := range hosted {
-		if !h.sharedInstance(s) {
-			continue
-		}
-		command := s.Command
-		if command != "" {
-			var err error
-			if command, err = mcpserver.FindCommandContext(ctx, command); err != nil {
-				continue // the shell says it did not connect
-			}
-		}
-		timeout := time.Duration(s.Timeout) * time.Second
-		if timeout <= 0 {
-			timeout = 90 * time.Second
-		}
-		phase.set("asking dund for the shared connection to " + s.ID)
-		g, err := h.cfg.Gateway.Share(ctx, ShareRequest{Spec: shareSpec(s, command, s.Args, s.Env, timeout), Instance: s.Instance})
-		if err != nil {
-			h.noteServer(shell, "%s: not shared, the shell connects it itself: %s", s.ID, oneLine(err.Error(), 300))
-			continue
-		}
-		next[s.ID] = g
-		h.noteServer(s.ID, "scripted, shared: the shell reaches dund's one connection")
-	}
-	h.srvMu.Lock()
-	h.shellShares = next
-	h.srvMu.Unlock()
-}
-
 // GatewayNotify hands an upstream's notification (mcp_notify) to the
 // servers this engine reaches through it, as if each had sent it.
 func (h *Harness) GatewayNotify(key, method string, params map[string]any) {
@@ -236,7 +189,7 @@ func childOwn(parent *Harness, cfg Config, specs []mcpserver.Server) ([]mcpserve
 			base = mcpserver.DefaultServers(cfg.Workspace, cfg.RaglitHome)
 		}
 		sess := root.sessionLayer() // with the editor's servers (editormap.go)
-		re, err := mcpserver.ResolveFor(true, cfg.ConfigDir, cfg.Workspace, cfg.RaglitHome, mcpserver.ExtServers(base, root.exts), sess, cfg.AutostartOverride)
+		re, err := mcpserver.Resolve(cfg.ConfigDir, cfg.Workspace, cfg.RaglitHome, mcpserver.ExtServers(base, root.exts), sess, cfg.AutostartOverride)
 		if err != nil {
 			log.Printf("dun: a child's servers for its own tree: %v; it uses its parent's", err)
 		}

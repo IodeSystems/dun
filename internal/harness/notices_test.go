@@ -7,18 +7,18 @@ import (
 	"github.com/iodesystems/agentkit/mcpmgr"
 )
 
-// A notice that is JSON (mcpshell's hosted sizes) goes to the server's
+// A notice that is JSON (a server's state for a program) goes to the server's
 // activity log, not to the conversation; prose still reaches the model.
 func TestServerNotice_JSONToTheLog(t *testing.T) {
 	h := &Harness{}
 	var told []string
 	h.cfg.OnNotify = func(s string) { told = append(told, s) }
-	h.noteServerNotification(mcpmgr.Notification{ServerID: "shell", Method: "notifications/message",
-		Params: map[string]any{"level": "info", "logger": "mcpshell/hosted", "data": `{"servers":[{"ns":"vay","tools":112}]}`}})
+	h.noteServerNotification(mcpmgr.Notification{ServerID: "vay", Method: "notifications/message",
+		Params: map[string]any{"level": "info", "logger": "vay/state", "data": `{"servers":[{"ns":"vay","tools":112}]}`}})
 	if len(told) != 0 {
 		t.Errorf("a JSON notice reached the conversation: %v", told)
 	}
-	if log := h.serverLogTail("shell", 5); len(log) != 1 || !strings.Contains(log[0].Text, `notice: {"servers"`) {
+	if log := h.serverLogTail("vay", 5); len(log) != 1 || !strings.Contains(log[0].Text, `notice: {"servers"`) {
 		t.Errorf("not in the log: %+v", log)
 	}
 }

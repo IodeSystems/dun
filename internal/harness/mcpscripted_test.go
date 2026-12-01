@@ -39,10 +39,10 @@ func TestSetServerVia_RunningRemoteOffGlobalOnSession(t *testing.T) {
 		t.Fatalf("before: started %v %+v", h.mgr.ServerStarted("vay"), st)
 	}
 	for _, scope := range []string{mcpserver.ScopeGlobal, mcpserver.ScopeSession} {
-		if _, err := h.MoveServer(ctx, "vay", scope, mcpserver.ViaDirect); err != nil {
+		if _, err := h.SetServerVia(ctx, "vay", scope, mcpserver.ViaDirect); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := h.MoveServer(ctx, "vay", scope, mcpserver.ViaShell); err != nil {
+		if _, err := h.SetServerVia(ctx, "vay", scope, mcpserver.ViaScripted); err != nil {
 			t.Fatalf("%s: %v", scope, err)
 		}
 		st := state()

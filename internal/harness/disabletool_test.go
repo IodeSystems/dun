@@ -11,11 +11,11 @@ import (
 )
 
 // A user turns one tool off with "disable" on its server in dun.json:
-// {"servers":[{"id":"shell","disable":["eval"]}]} hides mcpshell's eval from
-// the model and leaves the server's other tools.
-func TestFilterTools_ConfigDisablesShellEval(t *testing.T) {
+// {"servers":[{"id":"poly-lsp","disable":["node_edit"]}]} hides node_edit
+// from the model and leaves the server's other tools.
+func TestFilterTools_ConfigDisablesOneTool(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, project.LocalServersFile), []byte(`{"servers":[{"id":"shell","disable":["eval"]}]}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, project.LocalServersFile), []byte(`{"servers":[{"id":"poly-lsp","disable":["node_edit"]}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	specs, err := mcpserver.LoadServers(dir, "/ws", "/rag")
@@ -23,14 +23,14 @@ func TestFilterTools_ConfigDisablesShellEval(t *testing.T) {
 		t.Fatal(err)
 	}
 	tools := []mcpmgr.MCPTool{
-		{Name: "eval", ServerID: mcpserver.ServerShell},
-		{Name: "other", ServerID: mcpserver.ServerShell},
+		{Name: "node_edit", ServerID: mcpserver.ServerCode},
+		{Name: "node_query", ServerID: mcpserver.ServerCode},
 		{Name: "search", ServerID: mcpserver.ServerDocs},
 	}
 	got := filterTools(tools, specs)
 	for _, g := range got {
-		if g.Name == "eval" {
-			t.Fatalf("eval still offered: %v", got)
+		if g.Name == "node_edit" {
+			t.Fatalf("node_edit still offered: %v", got)
 		}
 	}
 	if len(got) != 2 {

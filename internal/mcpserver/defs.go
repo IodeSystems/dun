@@ -38,15 +38,14 @@ type Server struct {
 	ProjectDisable []string
 	ProjectTools   map[string]bool
 	SessionTools   map[string]bool
-	// Via is "" (dun connects to it) or ViaShell (mcpshell hosts it and dun
-	// does not start it). See Spec.Via.
+	// Via is a base server's mode (Spec.Via), read by the global layer;
+	// "" once resolved, where the mode is LeanMode.
 	Via string
 	// Instance is how many connections it gets, resolved: InstanceShared,
 	// InstanceSession or InstanceAgent; a built-in's fixed one
 	// (builtinInstances). See Spec.Instance.
 	Instance string
-	// LeanMode is the lean mode, LeanScripted or LeanDirect, in a lean
-	// resolve (ResolveFor), where Via is then ""; "" in a legacy one.
+	// LeanMode is the resolved mode, LeanScripted or LeanDirect (Resolve).
 	LeanMode string
 	// PerWorkspace: its args or env name {{workspace}}, so a child isolated
 	// in a tree of its own gets an instance of its own for that tree
@@ -54,12 +53,8 @@ type Server struct {
 	PerWorkspace bool
 	// Scopes is where Autostart, Via and Instance came from (scope.go).
 	Scopes Scopes
-	// Shell is mcpshell's settings when it hosts the server
-	// (Spec.Shell).
-	Shell *ShellOptions
-	// Bearer is the token as configured, "$NAME" unexpanded, so a
-	// shell-hosted server can read the variable when it connects instead of
-	// dun writing the token into a file. Headers carries the resolved value.
+	// Bearer is the token as configured, "$NAME" unexpanded. Headers
+	// carries the resolved value.
 	Bearer string
 	// TokenCmd is a shell command that prints a bearer token on stdout
 	// (Spec.TokenCmd). The harness runs it on connect and after a 401.
@@ -172,10 +167,10 @@ func NormalizeProject(name string) string {
 	return out
 }
 
-// DefaultServers points the three tool servers at a workspace directory (later a
-// git worktree, and later still `docker exec` into a container).
+// DefaultServers points the built-in tool servers at a workspace directory
+// (later a git worktree, and later still `docker exec` into a container).
 //
-// Only shell autostarts. The other two are opt-in because each costs real
+// Neither autostarts: each is opt-in because each costs real
 // startup time and neither is universally wanted: poly-lsp-mcp indexes the
 // repo, and raglit is an add-on for indexes beyond the project's own (dund
 // indexes this project's code and docs in every session, harness/codesearch.go).
@@ -191,7 +186,6 @@ func DefaultServers(workspace, raglitHome string) []Server {
 	docs, _ := bundledExt(ServerDocs)
 	return []Server{
 		bundledServer(code, workspace, raglitHome),
-		{ID: "shell", Command: "mcpshell", Args: []string{"mcp", "--files-dir", workspace}, Autostart: true},
 		// raglit is the shared daemon, namespaced by PROJECT — not an
 		// --embedded index in a per-session temp dir ({{project}} and
 		// {{index}} in its manifest).
@@ -223,9 +217,8 @@ func bundledServer(e Extension, workspace, raglitHome string) Server {
 // still unprefixed (see modelToolName). Config written before the rename says
 // "code" and "docs"; CanonicalID reads those as the new ids.
 const (
-	ServerCode  = "poly-lsp" // poly-lsp-mcp — /lsp
-	ServerShell = "shell"    // mcpshell
-	ServerDocs  = "raglit"   // raglit — /rag
+	ServerCode = "poly-lsp" // poly-lsp-mcp — /lsp
+	ServerDocs = "raglit"   // raglit — /rag
 )
 
 // builtinInstance is a built-in server's fixed instance and why it is
@@ -236,9 +229,6 @@ type builtinInstance struct{ instance, why string }
 // builtinInstances are the built-in servers' fixed instances, the one place
 // they are declared (scope.go resolve and harness SetServerInstance read it).
 var builtinInstances = map[string]builtinInstance{
-	// mcpshell holds the session's eval state (session variables, its
-	// hosted servers) and the engine starts one per session.
-	ServerShell: {InstanceSession, "it holds this session's eval state"},
 	// The engine starts a poly-lsp-mcp proxy per session; with --daemon the
 	// proxies share one daemon, which holds one index and one LSP fleet per
 	// root ({{workspace}}).
@@ -278,12 +268,9 @@ func HiddenBy(name string, disable []string) string {
 	return ""
 }
 
-// IsBuiltin reports whether id is one of dun's own three servers: the
-// shell and the bundled extensions.
+// IsBuiltin reports whether id is one of dun's own servers: the bundled
+// extensions.
 func IsBuiltin(id string) bool {
-	if CanonicalID(id) == ServerShell {
-		return true
-	}
 	_, ok := bundledExt(id)
 	return ok
 }

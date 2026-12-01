@@ -13,8 +13,8 @@ func boolp(b bool) *bool { return &b }
 
 // poly-lsp is keyed on the workspace, raglit is not.
 func TestWorkspaceKeyed_Builtins(t *testing.T) {
-	if !workspaceKeyed(Spec{ID: ServerCode}) || workspaceKeyed(Spec{ID: ServerDocs}) || workspaceKeyed(Spec{ID: ServerShell}) {
-		t.Error("poly-lsp keyed, raglit and the shell not")
+	if !workspaceKeyed(Spec{ID: ServerCode}) || workspaceKeyed(Spec{ID: ServerDocs}) {
+		t.Error("poly-lsp keyed, raglit not")
 	}
 	if !workspaceKeyed(Spec{ID: "x", Env: []string{"ROOT={{workspace}}"}}) {
 		t.Error("an env naming the workspace")
@@ -51,9 +51,9 @@ func TestResolve_SessionOverProjectOverGlobal(t *testing.T) {
 		t.Fatalf("session: %+v", s.Scopes)
 	}
 	// Via resolves the same way, independently.
-	via := map[string]SessionServer{"x": {Via: ViaShell}}
-	if s := get(via); s.Via != ViaShell || s.Scopes.ViaFrom != ScopeSession || s.Scopes.OnFrom != ScopeProject {
-		t.Fatalf("via: %+v %q", s.Scopes, s.Via)
+	via := map[string]SessionServer{"x": {Via: ViaScripted}}
+	if s := get(via); s.LeanMode != LeanScripted || s.Scopes.ViaFrom != ScopeSession || s.Scopes.OnFrom != ScopeProject {
+		t.Fatalf("via: %+v %q", s.Scopes, s.LeanMode)
 	}
 	// Unset at project: the global value again, and the stub entry is gone.
 	if _, err := UpdateLocalServer(dir, "x", func(s *Spec) { s.Autostart = nil }); err != nil {
@@ -153,9 +153,12 @@ func TestResolve_ExistingFilesKeepTheirMeaning(t *testing.T) {
 	}
 	for _, id := range order {
 		o, n := old[id], now[id]
-		via, _ := NormalizeVia(o.Via)
-		if wantOn := o.Autostart != nil && *o.Autostart; n.Autostart != wantOn || n.Via != via {
-			t.Errorf("%s: on %v via %q, was on %v via %q", id, n.Autostart, n.Via, wantOn, via)
+		mode := LeanScripted
+		if via, _ := NormalizeVia(o.Via); o.Via != "" && via == "" {
+			mode = LeanDirect
+		}
+		if wantOn := o.Autostart != nil && *o.Autostart; n.Autostart != wantOn || n.LeanMode != mode {
+			t.Errorf("%s: on %v mode %q, was on %v mode %q", id, n.Autostart, n.LeanMode, wantOn, mode)
 		}
 		for _, tool := range []string{"t1", "t2", "t3", "search_figures", "search"} {
 			on, _, _ := n.ToolState(tool)
@@ -178,95 +181,6 @@ func TestEnvRefs(t *testing.T) {
 
 // The default mode is read from mcp.json; a server no scope sets a mode for
 // takes it, and says so. A scope's value, a built-in, and instance agent all
-// beat it.
-func TestResolve_DefaultVia(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
-	dir := t.TempDir()
-	for _, id := range []string{"a", "b", "c", "d"} {
-		if _, err := PutUserServer(Spec{ID: id, Command: id + "-mcp", Autostart: boolp(true)}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	get := func(sess map[string]SessionServer) map[string]Server {
-		t.Helper()
-		got, err := Resolve(dir, dir, "", DefaultServers(dir, ""), sess, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return byID(got)
-	}
-	if v, err := LoadDefaultVia(); err != nil || v != ViaDirect {
-		t.Fatalf("unset default: %q %v", v, err)
-	}
-	if s := get(nil)["a"]; s.Via != "" || s.Scopes.ViaFrom != ScopeGlobal {
-		t.Fatalf("standalone default: %q from %q", s.Via, s.Scopes.ViaFrom)
-	}
-	if _, err := SetDefaultVia("sideways"); err == nil {
-		t.Error("a bad default is refused")
-	}
-	if _, err := SetDefaultVia(ViaShell); err != nil {
-		t.Fatal(err)
-	}
-	// An explicit global standalone (stored as "direct") beats the default;
-	// a project's scripted and a session's standalone beat it too.
-	if _, err := UpsertUserServer("b", func(s *Spec) { s.Via = ViaDirect }); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := UpdateLocalServer(dir, "c", func(s *Spec) { s.Via = ViaShell }); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := UpsertUserServer("d", func(s *Spec) { s.Instance = InstanceAgent }); err != nil {
-		t.Fatal(err)
-	}
-	all := get(map[string]SessionServer{"c": {Via: ViaDirect}})
-	for _, c := range []struct{ id, via, from string }{
-		{"a", ViaShell, ViaFromDefault},
-		{"b", "", ScopeGlobal},
-		{"c", "", ScopeSession},
-		{"d", "", ViaFromDefaultAgent}, // agent cannot be scripted: standalone, and the cell says why
-		{ServerShell, "", ""},
-		{ServerCode, "", ""},
-	} {
-		if s := all[c.id]; s.Via != c.via || s.Scopes.ViaFrom != c.from {
-			t.Errorf("%s: via %q from %q, want %q from %q", c.id, s.Via, s.Scopes.ViaFrom, c.via, c.from)
-		}
-	}
-	if s := all["d"]; s.Instance != InstanceAgent {
-		t.Errorf("d keeps its instance: %q", s.Instance)
-	}
-	if _, err := SetDefaultVia(ViaDirect); err != nil {
-		t.Fatal(err)
-	}
-	if s := get(nil)["a"]; s.Via != "" || s.Scopes.ViaFrom != ScopeGlobal {
-		t.Errorf("back to standalone: %q from %q", s.Via, s.Scopes.ViaFrom)
-	}
-}
-
-// A bad default_via reads as standalone and takes no server down; setting
-// one by command is still refused.
-func TestResolve_BadDefaultViaFallsBack(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
-	dir := t.TempDir()
-	if _, err := PutUserServer(Spec{ID: "a", Command: "a-mcp", Autostart: boolp(true)}); err != nil {
-		t.Fatal(err)
-	}
-	f, _ := ReadConfig(UserServersFile())
-	f.DefaultVia = "sideways"
-	if err := writeUserServers(UserServersFile(), f); err != nil {
-		t.Fatal(err)
-	}
-	got, err := Resolve(dir, dir, "", DefaultServers(dir, ""), nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s := byID(got)["a"]; s.Via != "" || s.Scopes.ViaFrom != ScopeGlobal {
-		t.Errorf("fallback: %q from %q", s.Via, s.Scopes.ViaFrom)
-	}
-	if _, err := SetDefaultVia("sideways"); err == nil {
-		t.Error("a bad default is refused when set")
-	}
-}
-
 // The nearest scope that names an index decides it.
 func TestEffectiveIndexes_NearestScopeDecides(t *testing.T) {
 	sc := Scopes{
@@ -349,17 +263,13 @@ func TestResolve_Instance(t *testing.T) {
 	if s := get(sess)["x"]; s.Instance != InstanceSession || s.Scopes.InstanceFrom != ScopeSession || s.Scopes.InstanceProject != InstanceAgent {
 		t.Fatalf("session: %q %+v", s.Instance, s.Scopes)
 	}
-	// Scripted with agent runs as session: a child has no shell of its own.
-	if s := get(map[string]SessionServer{"x": {Via: ViaShell}})["x"]; s.Instance != InstanceSession {
-		t.Fatalf("scripted agent: %q", s.Instance)
-	}
 	all := get(nil)
-	for id, want := range map[string]string{ServerShell: InstanceSession, ServerCode: InstanceWorkspace, ServerDocs: InstanceShared} {
+	for id, want := range map[string]string{ServerCode: InstanceWorkspace, ServerDocs: InstanceShared} {
 		if s := all[id]; s.Instance != want || s.Scopes.InstanceFrom != "" {
 			t.Errorf("%s: %q from %q, want %q fixed", id, s.Instance, s.Scopes.InstanceFrom, want)
 		}
 	}
-	if _, err := Resolve(dir, dir, "", DefaultServers(dir, ""), map[string]SessionServer{ServerShell: {Instance: InstanceAgent}}, nil); err == nil || !strings.Contains(err.Error(), "fixed") {
+	if _, err := Resolve(dir, dir, "", DefaultServers(dir, ""), map[string]SessionServer{ServerCode: {Instance: InstanceAgent}}, nil); err == nil || !strings.Contains(err.Error(), "fixed") {
 		t.Errorf("a built-in's instance set: %v", err)
 	}
 	if _, err := NormalizeInstance("thread"); err == nil {

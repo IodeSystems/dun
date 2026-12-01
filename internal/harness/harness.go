@@ -1,6 +1,6 @@
 // Package harness is a coding-agent harness: it composes agentkit (the engine) with
-// three MCP tool servers — poly-lsp-mcp (semantic code), mcpshell (sandboxed
-// compute), and raglit (docs/RAG) — into one agent that works a task inside an
+// MCP tool servers — poly-lsp-mcp (semantic code), raglit (docs/RAG) and the
+// user's own — into one agent that works a task inside an
 // isolated workspace.
 //
 // Slice 1 is the headless composition: spawn the servers, bridge their tools
@@ -343,16 +343,6 @@ type Config struct {
 	// NoCodeSearch turns off the code and docs search through dund
 	// (codesearch.go): DUN_CODE_SEARCH=0, as under the Harbor adapter.
 	NoCodeSearch bool
-	// HostTools are the built-in tools moved from the tool list into the
-	// shell's eval as host functions, Host.<name>(args) (hostfuncs.go):
-	// DUN_HOST_TOOLS, read once at start so the tool set stays fixed for
-	// the session (hostedTools decides once, at the first shell start).
-	// Empty: none, and nothing changes.
-	HostTools []string
-	// ShellCommands is mcpshell's declared commands (DUN_SHELL_COMMANDS's
-	// file, read at start; ReadShellCommands), passed as --commands with
-	// host functions only. They run inside mcpshell, not through exec.
-	ShellCommands string
 	// NoUserRules leaves the user's rules files (~/AGENTS.md, ~/CLAUDE.md,
 	// ~/.claude/CLAUDE.md) out of the rules block (rules.go):
 	// DUN_USER_RULES=0, as under the Harbor adapter, where a trial must not
@@ -639,7 +629,6 @@ type Harness struct {
 	// load (extension.go). Fixed at Start.
 	exts    []mcpserver.Extension
 	extErrs []mcpserver.ExtError
-	hosted  map[string]hostedState // id → how the running shell took a shell-placed server
 	// sessSw is this session's own server switches (mcpscope.go), saved in
 	// the session's .mcp.json sidecar. Guarded by srvMu. reconMu orders the
 	// reloads that apply a switch change.
@@ -664,14 +653,6 @@ type Harness struct {
 	// shared is each server reached through dund's gateway: its grant
 	// (servers_share.go). Guarded by srvMu.
 	shared map[string]ShareGrant
-	// shellShares are the grants the running shell's hosted servers use,
-	// by server id (servers_share.go shareHosted). Guarded by srvMu.
-	shellShares map[string]ShareGrant
-	// rootsOn is whether the running shell asks dun for its file roots
-	// (shellroots.go), and rootsSent the list it was last given.
-	rootsMu   sync.Mutex
-	rootsOn   bool
-	rootsSent string
 	// ownMgr is a child's own instances (servers_share.go childOwn): an
 	// agent instance, and for a child isolated in a tree of its own each
 	// server keyed on {{workspace}}. own names them; every other server is
@@ -700,21 +681,6 @@ type Harness struct {
 	// held from withLeanNames to withToolEvents.
 	leanAlias sync.Map
 
-	// Host functions (hostfuncs.go). hostDispatch is the whole dispatch
-	// chain, hosted tools included, that a host call runs through;
-	// hostDeclared, on the harness that runs the shell, the functions its
-	// running shell was told of; hostEvals, there too, the shell calls in
-	// flight, so a host call is run by the session whose eval made it.
-	hostDispatch atomic.Pointer[agent.ToolDispatcher]
-	hostMu       sync.Mutex
-	hostDeclared []string
-	hostEvals    []*hostEval
-	hostSeq      atomic.Int64
-	// hostFixed, hostSet: the hosted tools, decided at the session's first
-	// shell start and kept (hostedTools), so the tool list and the prompt
-	// do not change when the shell restarts.
-	hostFixed bool
-	hostSet   map[string]bool
 	// memory is the note store when the session has a RagLink, else nil.
 	// Set by rebuildTools; read by /remember from another goroutine.
 	memory atomic.Pointer[memory.Store]
@@ -893,7 +859,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 			log.Printf("dun: lean: %s on at global in %s (they were on for being scripted)", strings.Join(on, ", "), path)
 		}
 		var err error
-		servers, err = mcpserver.ResolveFor(true, dir, cfg.Workspace, cfg.RaglitHome, base, sessSw, cfg.AutostartOverride)
+		servers, err = mcpserver.Resolve(dir, cfg.Workspace, cfg.RaglitHome, base, sessSw, cfg.AutostartOverride)
 		servers = withoutDirServers(servers, cfg)
 		if err != nil {
 			return nil, err
@@ -980,16 +946,10 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// StartServer — handlers attach at spawn.
 	if ownsMgr {
 		mgr.SetNotificationHandler(h.noteServerNotification)
-		mgr.SetRequestHandler(h.answerServerRequest) // the shell's roots/list (shellroots.go)
 	}
 	if len(own) > 0 {
 		h.ownMgr, h.own = mcpmgr.NewManager(), own
 		h.ownMgr.SetNotificationHandler(h.noteServerNotification)
-		// A shell of the child's own tree asks it for host calls; with no
-		// host functions, nothing is set, as before.
-		if own[mcpserver.ServerShell] && len(cfg.HostTools) > 0 {
-			h.ownMgr.SetRequestHandler(h.answerOwnServerRequest)
-		}
 	}
 
 	// Autostart is best-effort by design: a missing binary or a server that
@@ -1377,6 +1337,14 @@ func (h *Harness) ExecBackend() ExecBackend {
 func (h *Harness) Workspace() string {
 	h.srvMu.Lock()
 	defer h.srvMu.Unlock()
+	return h.cfg.Workspace
+}
+
+// configDir is where this session's config files are looked for.
+func (h *Harness) configDir() string {
+	if h.cfg.ConfigDir != "" {
+		return h.cfg.ConfigDir
+	}
 	return h.cfg.Workspace
 }
 

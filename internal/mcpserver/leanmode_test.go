@@ -2,19 +2,40 @@ package mcpserver
 
 import (
 	"fmt"
+	"os"
 	"reflect"
 	"testing"
+
+	"github.com/iodesystems/dun/internal/project"
 )
 
 // leanFixture writes x's switches: on/off/unset at global, a mode (via) at
-// the scope given, and a default mode.
+// the scope given, and a default_via (the removed /mcp default's value,
+// which is not read).
 type leanFixture struct {
 	global     *bool
 	via, viaAt string
 	defVia     string
 }
 
-func (f leanFixture) resolve(t *testing.T, lean bool) Server {
+// setDefaultVia writes default_via to mcp.json, as the removed /mcp default
+// did.
+func setDefaultVia(t *testing.T, via string) {
+	t.Helper()
+	f, err := ReadConfig(UserServersFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f == nil {
+		f = &ConfigFile{}
+	}
+	f.DefaultVia = via
+	if err := writeUserServers(UserServersFile(), f); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f leanFixture) resolve(t *testing.T) Server {
 	t.Helper()
 	t.Setenv("DUN_HOME", t.TempDir())
 	dir := t.TempDir()
@@ -34,35 +55,33 @@ func (f leanFixture) resolve(t *testing.T, lean bool) Server {
 		t.Fatal(err)
 	}
 	if f.defVia != "" {
-		if _, err := SetDefaultVia(f.defVia); err != nil {
-			t.Fatal(err)
-		}
+		setDefaultVia(t, f.defVia)
 	}
-	got, err := ResolveFor(lean, dir, dir, "", nil, sess, nil)
+	got, err := Resolve(dir, dir, "", nil, sess, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return byID(got)["x"]
 }
 
-// In lean the mode never decides on or off: every on switch × mode at each
-// scope × default mode resolves the on switch alone; unset global is off.
-// The mode is the nearest scope's via: shell scripted, direct direct, unset
-// scripted whatever default_via says. Nothing is placed in the shell.
+// The mode never decides on or off: every on switch × mode at each scope ×
+// default_via resolves the on switch alone; unset global is off. The mode
+// is the nearest scope's via: shell scripted, direct direct, unset scripted
+// whatever default_via says. A resolved server's Via is "".
 func TestResolveLean_ModeNeverDecidesOn(t *testing.T) {
 	for _, g := range []*bool{nil, boolp(true), boolp(false)} {
-		for _, defVia := range []string{"", ViaShell, ViaDirect} {
+		for _, defVia := range []string{"", ViaScripted, ViaDirect} {
 			wantOn := g != nil && *g
 			for _, at := range []string{"", ScopeGlobal, ScopeProject, ScopeSession} {
-				for _, via := range []string{"", ViaShell, ViaDirect} {
+				for _, via := range []string{"", ViaScripted, ViaDirect} {
 					f := leanFixture{global: g, via: via, viaAt: at, defVia: defVia}
 					name := fmt.Sprintf("global=%s def=%q via=%q@%s", tri3(g), defVia, via, at)
-					s := f.resolve(t, true)
+					s := f.resolve(t)
 					if s.Autostart != wantOn {
 						t.Errorf("%s: on %v, want %v", name, s.Autostart, wantOn)
 					}
 					if s.Via != "" {
-						t.Errorf("%s: via %q in lean", name, s.Via)
+						t.Errorf("%s: via %q resolved", name, s.Via)
 					}
 					wantMode, wantFrom := LeanScripted, ViaFromDefault
 					if via != "" && at != "" {
@@ -87,42 +106,54 @@ func tri3(b *bool) string {
 	return OnOffWord(*b)
 }
 
-// A legacy resolve has no lean mode.
-func TestResolveLegacy_NoLeanMode(t *testing.T) {
-	if s := (leanFixture{global: boolp(true), via: ViaDirect, viaAt: ScopeGlobal}).resolve(t, false); s.LeanMode != "" {
-		t.Errorf("legacy lean mode %q", s.LeanMode)
-	}
-}
-
-// In lean an agent instance stays agent whatever the legacy via says (no
-// shell, so no agent→session rewrite); in legacy a scripted agent runs as
-// session, as before.
-func TestResolveLean_AgentNotRewritten(t *testing.T) {
+// A config file written by an older dun says "via": "shell" (the value from
+// when mcpshell hosted scripted servers): it loads, at every scope, as
+// scripted, and "scripted" is read as the same value.
+func TestResolve_ViaShellLoadsAsScripted(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	dir := t.TempDir()
-	if _, err := PutUserServer(Spec{ID: "x", Command: "x-mcp", Autostart: boolp(true), Via: ViaShell, Instance: InstanceAgent}); err != nil {
+	if err := os.WriteFile(UserServersFile(), []byte(`{"servers":[{"id":"x","command":"x-mcp","via":"shell","autostart":true},{"id":"y","command":"y-mcp","via":"direct"}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for lean, want := range map[bool]string{true: InstanceAgent, false: InstanceSession} {
-		got, err := ResolveFor(lean, dir, dir, "", nil, nil, nil)
-		if err != nil {
-			t.Fatal(err)
+	writeJSON(t, dir, project.ProjectServersFile, `{"servers":[{"id":"y","via":"shell"}]}`)
+	got, err := Resolve(dir, dir, "", nil, map[string]SessionServer{"z": {Via: "shell", Def: &Spec{Command: "z-mcp"}}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, from := range map[string]string{"x": ScopeGlobal, "y": ScopeProject, "z": ScopeSession} {
+		if s := byID(got)[id]; s.LeanMode != LeanScripted || s.Scopes.ViaFrom != from {
+			t.Errorf("%s: mode %q from %q, want scripted from %s", id, s.LeanMode, s.Scopes.ViaFrom, from)
 		}
-		if s := byID(got)["x"]; s.Instance != want {
-			t.Errorf("lean=%v: instance %q, want %q", lean, s.Instance, want)
-		}
+	}
+	if v, err := NormalizeVia("scripted"); err != nil || v != ViaScripted || ViaScripted != "shell" {
+		t.Errorf("scripted reads as %q %v; the stored value must stay \"shell\"", v, err)
 	}
 }
 
-// A built-in is scripted by default in lean and may be direct (D4); a
-// built-in's via is refused only in legacy.
+// An agent instance stays agent whatever the mode says.
+func TestResolve_AgentNotRewritten(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	dir := t.TempDir()
+	if _, err := PutUserServer(Spec{ID: "x", Command: "x-mcp", Autostart: boolp(true), Via: ViaScripted, Instance: InstanceAgent}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Resolve(dir, dir, "", nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := byID(got)["x"]; s.Instance != InstanceAgent {
+		t.Errorf("instance %q, want %q", s.Instance, InstanceAgent)
+	}
+}
+
+// A built-in is scripted by default and may be direct (D4).
 func TestResolveLean_BuiltinDirect(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	dir := t.TempDir()
 	if _, err := UpsertUserServer(ServerDocs, func(s *Spec) { s.Via = ViaDirect }); err != nil {
 		t.Fatal(err)
 	}
-	got, err := ResolveFor(true, dir, dir, "", DefaultServers(dir, ""), nil, nil)
+	got, err := Resolve(dir, dir, "", DefaultServers(dir, ""), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,14 +163,11 @@ func TestResolveLean_BuiltinDirect(t *testing.T) {
 	if s := byID(got)[ServerCode]; s.LeanMode != LeanScripted {
 		t.Errorf("%s: %q", ServerCode, s.LeanMode)
 	}
-	if _, err := UpsertUserServer(ServerDocs, func(s *Spec) { s.Via = ViaShell }); err != nil {
+	if _, err := UpsertUserServer(ServerDocs, func(s *Spec) { s.Via = ViaScripted }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ResolveFor(true, dir, dir, "", DefaultServers(dir, ""), nil, nil); err != nil {
-		t.Errorf("lean refused a scripted built-in: %v", err)
-	}
-	if _, err := ResolveFor(false, dir, dir, "", DefaultServers(dir, ""), nil, nil); err == nil {
-		t.Error("legacy took a scripted built-in")
+	if _, err := Resolve(dir, dir, "", DefaultServers(dir, ""), nil, nil); err != nil {
+		t.Errorf("refused a scripted built-in: %v", err)
 	}
 }
 
@@ -149,25 +177,19 @@ func TestResolveLean_BuiltinDirect(t *testing.T) {
 func TestMigrateLeanGlobalOn(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	for _, s := range []Spec{
-		{ID: "byvia", Command: "a", Via: ViaShell},
+		{ID: "byvia", Command: "a", Via: ViaScripted},
 		{ID: "bydefault", Command: "b"},
 		{ID: "direct", Command: "c", Via: ViaDirect},
 		{ID: "agent", Command: "d", Instance: InstanceAgent}, // the default gives way to agent
-		{ID: "off", Command: "e", Via: ViaShell, Autostart: boolp(false)},
+		{ID: "off", Command: "e", Via: ViaScripted, Autostart: boolp(false)},
 		{ID: "on", Command: "f", Autostart: boolp(true)},
 	} {
 		if _, err := PutUserServer(s); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := SetDefaultVia(ViaShell); err != nil {
-		t.Fatal(err)
-	}
+	setDefaultVia(t, ViaScripted)
 	dir := t.TempDir()
-	legacy, err := ResolveFor(false, dir, dir, "", DefaultServers(dir, ""), nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
 	on, path, err := MigrateLeanGlobalOn(DefaultServers(dir, ""))
 	if err != nil || path == "" {
 		t.Fatal(path, err)
@@ -175,22 +197,20 @@ func TestMigrateLeanGlobalOn(t *testing.T) {
 	if !reflect.DeepEqual(on, []string{"byvia", "bydefault"}) {
 		t.Errorf("migrated %v", on)
 	}
-	lean, err := ResolveFor(true, dir, dir, "", DefaultServers(dir, ""), nil, nil)
+	lean, err := Resolve(dir, dir, "", DefaultServers(dir, ""), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Every server keeps the global on it had (built-ins are not migrated:
-	// their global default is an explicit value already).
-	for id, s := range byID(legacy) {
-		if id == ServerShell {
-			continue
-		}
-		if byID(lean)[id].Autostart != s.Autostart {
-			t.Errorf("%s: lean on %v, legacy on %v", id, byID(lean)[id].Autostart, s.Autostart)
+	// Every server keeps the global on it had under the old rule (unset was
+	// on for a scripted server): built-ins are not migrated.
+	for id, want := range map[string]bool{"byvia": true, "bydefault": true, "direct": false, "agent": false, "off": false, "on": true,
+		ServerCode: false, ServerDocs: false} {
+		if byID(lean)[id].Autostart != want {
+			t.Errorf("%s: on %v, want %v", id, byID(lean)[id].Autostart, want)
 		}
 	}
 	// Recorded: a server scripted later is not turned on by a second run.
-	if _, err := PutUserServer(Spec{ID: "later", Command: "g", Via: ViaShell}); err != nil {
+	if _, err := PutUserServer(Spec{ID: "later", Command: "g", Via: ViaScripted}); err != nil {
 		t.Fatal(err)
 	}
 	if on, path, err := MigrateLeanGlobalOn(nil); err != nil || path != "" || len(on) != 0 {
@@ -236,7 +256,7 @@ func TestResolveLean_InstanceByOnScope(t *testing.T) {
 			if _, err := PutUserServer(spec); err != nil {
 				t.Fatal(err)
 			}
-			got, err := ResolveFor(true, dir, dir, "", nil, sess, nil)
+			got, err := Resolve(dir, dir, "", nil, sess, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -254,11 +274,6 @@ func TestResolveLean_InstanceByOnScope(t *testing.T) {
 			}
 			if LeanInstanceValid(s.Autostart, s.Scopes.OnFrom, InstanceShared) == local {
 				t.Errorf("on@%q: shared valid %v", onAt, !local)
-			}
-			// Legacy is unchanged: shared stays shared.
-			legacy, _ := ResolveFor(false, dir, dir, "", nil, sess, nil)
-			if l := byID(legacy)["x"]; inst == "" && l.Instance != InstanceShared {
-				t.Errorf("legacy on@%q: %q", onAt, l.Instance)
 			}
 		}
 	}

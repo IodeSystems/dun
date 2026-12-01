@@ -117,8 +117,8 @@ func TestEditorServersMapped(t *testing.T) {
 // An editor server named as a built-in is connected under another id.
 func TestEditorIDBuiltin(t *testing.T) {
 	h := &Harness{cfg: Config{Workspace: t.TempDir()}}
-	if id := h.editorID("Shell"); id != "editor-shell" {
-		t.Errorf("shell: %q", id)
+	if id := h.editorID("Raglit"); id != "editor-raglit" {
+		t.Errorf("raglit: %q", id)
 	}
 	if id := h.editorID("JetBrains IDE (MCP)"); id != "jetbrains-ide--mcp" {
 		t.Errorf("spaces: %q", id)

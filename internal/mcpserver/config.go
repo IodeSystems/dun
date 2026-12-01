@@ -127,22 +127,21 @@ type Spec struct {
 	// any deny-list. Written at project scope (dun.local.json in the
 	// project's state); see scope.go.
 	Tools map[string]bool `json:"tools,omitempty"`
-	// Via is where the server runs: "" or "direct" — dun connects to it and
-	// every tool's schema rides every request — or "shell": mcpshell hosts it
-	// inside its one eval tool as a namespace (help("<ns>")), and dun does not
-	// start it at all. A built-in server cannot be placed in the shell.
+	// Via is the server's mode: "shell" (ViaScripted; "scripted" is read as
+	// it too) — reached through mcpx only — or "direct" (or "standalone"):
+	// its tools are also in the model's list. Unset is scripted. dun
+	// connects to the server either way. "shell" is the value older dun
+	// wrote when mcpshell hosted scripted servers; it is kept as the stored
+	// value so those files load, and an older dun reads what this one writes.
 	Via string `json:"via,omitempty"`
 	// Instance is how many connections the server gets: "shared" (or "", the
 	// default: one in dund for every session whose resolved spec is the
 	// same), "session" (the engine's own) or "agent" (one more per
 	// sub-agent). A built-in server's is fixed (builtinInstances).
 	Instance string `json:"instance,omitempty"`
-	// Shell is passed to mcpshell for a server it hosts (Via "shell") and
-	// ignored for a direct one. A later layer's block replaces a lower one's.
-	Shell *ShellOptions `json:"shell,omitempty"`
 	// OAuth logs in to a remote server instead of sending a fixed Bearer:
 	// the token is obtained in the browser, kept in $DUN_HOME/oauth/<id>.json
-	// and refreshed (see internal/oauth/mcpoauth.go). Not with Bearer, and not in the shell.
+	// and refreshed (see internal/oauth/mcpoauth.go). Not with Bearer.
 	OAuth *oauth.Spec `json:"oauth,omitempty"`
 	// TokenCmd is a shell command that prints a bearer token on stdout.
 	// Dun runs it when it connects to the server, sends the output as the
@@ -183,18 +182,6 @@ type Spec struct {
 	// (harness/serverwake.go). Each wake is a turn someone pays for, so it is off
 	// unless set here.
 	Wake bool `json:"wake,omitempty"`
-}
-
-// ShellOptions are mcpshell's settings for a server it hosts: its --mcp
-// entry's "categories" and "unchecked" (mcpshell README).
-type ShellOptions struct {
-	// Categories groups the server's tools for help("<ns>"): category →
-	// tool-name globs. Empty: mcpshell groups by name prefix.
-	Categories map[string][]string `json:"categories,omitempty"`
-	// Unchecked is tool-name globs whose arguments mcpshell sends as given:
-	// no name, required or type check and no type conversion. For tools
-	// whose schema is wrong; ["*"] is every tool of the server.
-	Unchecked []string `json:"unchecked,omitempty"`
 }
 
 // mergeOAuth layers next over prev field by field, as mergeSpec does.
@@ -238,7 +225,7 @@ func mergeOAuth(prev, next *oauth.Spec) *oauth.Spec {
 }
 
 // CheckOAuth reports what makes a server's oauth block unusable.
-func CheckOAuth(s Spec, via string) error {
+func CheckOAuth(s Spec) error {
 	o := s.OAuth
 	if o == nil {
 		return nil
@@ -258,7 +245,7 @@ func CheckOAuth(s Spec, via string) error {
 
 // CheckTokenCmd validates a server spec that names a token command: it must
 // be a remote server (a url) and mutually exclusive with Bearer and OAuth.
-func CheckTokenCmd(s Spec, via string) error {
+func CheckTokenCmd(s Spec) error {
 	if s.TokenCmd == "" {
 		return nil
 	}
@@ -285,46 +272,40 @@ func (s Spec) MarshalJSON() ([]byte, error) {
 	return append(b[:len(b)-1], `,"disable":[]}`...), nil
 }
 
-// Placements a Spec.Via may name. "" means ViaDirect.
+// The modes a Spec.Via may name. "" (unset) is scripted.
+//
+// ViaScripted's stored value is "shell": scripted servers were once hosted
+// in mcpshell's eval, and existing mcp.json, dun.json and session sidecars
+// say "shell". The value stays so they load, and so an older dun reads a
+// file this one wrote.
 const (
-	ViaDirect = "direct"
-	ViaShell  = "shell"
+	ViaDirect   = "direct"
+	ViaScripted = "shell"
 )
 
-// What the user reads for a placement: standalone (direct — its own tools,
-// every schema in every request) or scripted (in the shell — called through
-// eval, its schemas out of the prompt). The stored values stay "direct" and
-// "shell": an older dun refuses any other "via" and would not start.
+// The words the user types for a mode; NormalizeVia reads them as synonyms
+// of the stored values.
 const (
 	ModeStandalone = "standalone"
 	ModeScripted   = "scripted"
 )
 
-// ModeWord is a placement as the user reads it.
-func ModeWord(via string) string {
-	if via == ViaShell {
-		return ModeScripted
-	}
-	return ModeStandalone
-}
-
-// NormalizeVia reads a Via value: "" for direct, ViaShell, or an error naming
-// what is accepted. The user's words are synonyms.
+// NormalizeVia reads a Via value: "" for direct, ViaScripted, or an error
+// naming what is accepted. The user's words are synonyms.
 func NormalizeVia(via string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(via)) {
 	case "", ViaDirect, ModeStandalone:
 		return "", nil
-	case ViaShell, ModeScripted:
-		return ViaShell, nil
+	case ViaScripted, ModeScripted:
+		return ViaScripted, nil
 	}
-	return "", fmt.Errorf("mode %q: want %s or %s", via, ModeStandalone, ModeScripted)
+	return "", fmt.Errorf("mode %q: want %s or %s", via, LeanDirect, LeanScripted)
 }
 
-// A server's mode in the lean profile (Server.LeanMode), read from Via:
-// ViaShell (or unset at every scope) is LeanScripted — reached through mcpx
-// only; ViaDirect set at a scope is LeanDirect — its tools also in the
-// model's tool list, and still reachable through mcpx. The global default
-// mode (default_via) is the legacy profile's: lean's default is scripted.
+// A server's mode (Server.LeanMode), read from Via: ViaScripted (or unset
+// at every scope) is LeanScripted — reached through mcpx only; ViaDirect
+// set at a scope is LeanDirect — its tools also in the model's tool list,
+// and still reachable through mcpx.
 const (
 	LeanScripted = "scripted"
 	LeanDirect   = "direct"
@@ -384,9 +365,10 @@ type ConfigFile struct {
 	// Rag is what dund's code and docs indexes are given (harness/rag_ingest.go). Limits merge field
 	// by field; include and exclude accumulate across layers.
 	Rag *RagConfig `json:"rag,omitempty"`
-	// DefaultVia is the mode of a server no scope sets one for: "" or
-	// ViaDirect (standalone), or ViaShell (scripted). Read from
-	// $DUN_HOME/mcp.json only (LoadDefaultVia); a project file's is ignored.
+	// DefaultVia is the removed /mcp default's value: "" or ViaDirect, or
+	// ViaScripted. Read from $DUN_HOME/mcp.json by the one-time lean
+	// migration only (MigrateLeanGlobalOn, LoadDefaultVia); a server with
+	// no mode is scripted.
 	DefaultVia string `json:"default_via,omitempty"`
 	// LeanMigrated records the lean profile's one-time migration
 	// (MigrateLeanGlobalOn): 1 once it ran. $DUN_HOME/mcp.json only.
@@ -403,8 +385,8 @@ type ConfigFile struct {
 	DefaultTier string              `json:"default_tier,omitempty"`
 }
 
-// LoadDefaultVia is the global default mode for a server with no mode at any
-// scope: ViaShell or ViaDirect. Unset is ViaDirect.
+// LoadDefaultVia is $DUN_HOME/mcp.json's default_via, for the one-time
+// lean migration: ViaScripted or ViaDirect. Unset is ViaDirect.
 func LoadDefaultVia() (string, error) {
 	path := UserServersFile()
 	f, err := ReadConfig(path)
@@ -419,25 +401,6 @@ func LoadDefaultVia() (string, error) {
 		via = ViaDirect
 	}
 	return via, nil
-}
-
-// SetDefaultVia stores the default mode (ViaShell or ViaDirect) in
-// $DUN_HOME/mcp.json. Standalone is stored as "direct", not as absence:
-// absence is whatever the default is, and an old dun reads "direct" too.
-func SetDefaultVia(via string) (string, error) {
-	if via != ViaShell && via != ViaDirect {
-		return "", fmt.Errorf("default mode %q: want %s or %s", via, ModeStandalone, ModeScripted)
-	}
-	path := UserServersFile()
-	f, err := ReadConfig(path)
-	if err != nil {
-		return "", err
-	}
-	if f == nil {
-		f = &ConfigFile{}
-	}
-	f.DefaultVia = via
-	return path, writeUserServers(path, f)
 }
 
 // LoadCommit resolves the effective commit config for a workspace. nil means
@@ -679,9 +642,6 @@ func mergeSpec(prev, next Spec) Spec {
 	}
 	if next.Instance != "" {
 		out.Instance = next.Instance
-	}
-	if next.Shell != nil {
-		out.Shell = next.Shell
 	}
 	out.OAuth = mergeOAuth(prev.OAuth, next.OAuth)
 	if next.Attach != nil {

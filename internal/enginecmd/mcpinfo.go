@@ -3,7 +3,6 @@ package enginecmd
 import (
 	"fmt"
 	"math"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -15,18 +14,15 @@ import (
 
 // /mcp info: every server — what it is doing, its mode, its tools and what
 // they cost in every request — then the total and its share of the window,
-// the shell (scripted mode) and what it costs, and for each standalone
-// server heavy enough, the command that moves it into the shell with what
-// that saves. The engine says it (control "mcpinfo"), so every client gets
+// and for each direct server heavy enough, the command that makes it
+// scripted with what that saves. The engine says it (control "mcpinfo"), so every client gets
 // the same rows; they are plain and the conversation wraps them, so a narrow
 // screen breaks a row between words and never cuts one.
 //
 // The numbers are the context breakdown's (context_tokens.go): a server's
 // "mcp: <id>" part is MARGINAL — what leaving its schemas out saves — which
 // is the question a savings hint answers. A scripted server has no part: its
-// schemas are not in the request (mcpshell's eval description is fixed text),
-// and what it does cost is its name in one sentence of the system prompt
-// (harness.HostedLine), priced here at the engine's four characters a token.
+// schemas are not in the request (bash reaches it through mcpx).
 
 // McpInfoIn is what /mcp info reads.
 type McpInfoIn struct {
@@ -57,28 +53,19 @@ func McpInfo(in McpInfoIn) string {
 			total += p.Tokens
 		}
 	}
-	var shell *harness.ServerState
 	idW := 0
-	for i, st := range in.Servers {
-		idW = max(idW, len(st.ID))
-		if st.ID == mcpserver.ServerShell {
-			shell = &in.Servers[i]
-		}
-	}
-	shellUp := shell != nil && shell.Running
-	rows := []string{"mcp servers"}
-	var scripted, hosted []string
 	for _, st := range in.Servers {
-		f := []string{infoState(st, shellUp), infoMode(st.Via)}
-		on := st.Running || (st.Via == mcpserver.ViaShell && st.Auto && shellUp && st.Err == "")
-		if on && st.Tools > 0 {
+		idW = max(idW, len(st.ID))
+	}
+	rows := []string{"mcp servers"}
+	for _, st := range in.Servers {
+		f := []string{infoState(st), infoMode(st)}
+		if st.Running && st.Tools > 0 {
 			f = append(f, fact(textfmt.Plural(st.Tools, "tool")))
 		}
 		switch {
-		case !in.Counted || !on:
-		case st.Via == mcpserver.ViaShell && st.Standalone > 0:
-			f = append(f, fact("0 tokens")+" (standalone "+fact("~"+numfmt.TokN(st.Standalone))+")")
-		case st.Via == mcpserver.ViaShell:
+		case !in.Counted || !st.Running:
+		case cost[st.ID] == 0 && st.LeanMode == mcpserver.LeanScripted:
 			f = append(f, fact("0 tokens"))
 		default:
 			f = append(f, fact(est+numfmt.TokN(cost[st.ID])+" tokens"))
@@ -92,12 +79,6 @@ func McpInfo(in McpInfoIn) string {
 			}
 		}
 		rows = append(rows, "  "+textfmt.Pad(st.ID, idW)+"  "+strings.Join(f, " · "))
-		if st.Via == mcpserver.ViaShell {
-			scripted = append(scripted, st.ID)
-			if on {
-				hosted = append(hosted, harness.ShellNamespace(st.ID)) // as hostedNamespaces names them
-			}
-		}
 	}
 	if len(in.Servers) == 0 {
 		rows = append(rows, "  none yet — /mcp add")
@@ -114,77 +95,36 @@ func McpInfo(in McpInfoIn) string {
 	if in.Counted {
 		rows = append(rows, costRows(in, cost)...)
 	}
-	if shell != nil {
-		rows = append(rows, shellRows(shell, shellUp, in, est, cost[mcpserver.ServerShell], scripted, hosted)...)
-	}
-	if hints := scriptHints(in, cost, shellUp, hosted); len(hints) > 0 {
+	if hints := scriptHints(in, cost); len(hints) > 0 {
 		rows = append(rows, "to save tokens:")
 		rows = append(rows, hints...)
 	}
 	return strings.Join(append(rows, "/mcp help for more"), "\n")
 }
 
-// shellRows say what scripted mode is and what it costs: the shell's one
-// eval tool, and the sentence that names the servers it hosts.
-func shellRows(shell *harness.ServerState, shellUp bool, in McpInfoIn, est string, evalTok int, scripted, hosted []string) []string {
-	rows := []string{"scripted mode: the shell (mcpshell) hosts a server's tools in its one eval tool, called as <ns>.<tool>(…); " +
-		"their schemas leave every request, and help(\"<ns>\") lists them when the model asks"}
-	var cost string
-	switch {
-	case !shellUp:
-		cost = "the shell is " + infoState(*shell, false) + " — /mcp on shell"
-	case !in.Counted:
-		cost = "the shell's eval: counting…"
-	default:
-		cost = "the shell's eval: " + fact(est+numfmt.TokN(evalTok)+" tokens")
-		if len(hosted) > 0 {
-			cost += " · the line naming its servers: " + fact("~"+numfmt.TokN(numfmt.EstimateTok(harness.HostedLine(hosted)))+" tokens")
-		}
-	}
-	if len(scripted) == 0 {
-		cost += " · no server is scripted"
-	} else {
-		cost += " · scripted: " + strings.Join(scripted, ", ")
-	}
-	return append(rows, cost)
-}
-
-// scriptHints are the standalone servers worth moving into the shell, one
-// row each, with what it saves: the server's marginal part, less what naming
-// it in the hosted sentence adds. The shell's own eval is not counted
-// against it — it is in the request already, or the row says to turn it on.
+// scriptHints are the direct servers worth making scripted, one row each,
+// with what it saves: the server's marginal part.
 //
 // The mark is harness.HeavyServerTokens (5000), the one /mcp tools draws its
 // "heavy" hint at, so the two never disagree about which server is heavy.
-// Under it the move is not worth what a scripted server gives up (docs
-// indexing, prompts and skills, the tool deny-list, its call renderers —
-// shellPlacementNote) and help() costs on every first use.
-func scriptHints(in McpInfoIn, cost map[string]int, shellUp bool, hosted []string) []string {
+func scriptHints(in McpInfoIn, cost map[string]int) []string {
 	if !in.Counted {
 		return nil
 	}
 	var out []string
 	for _, st := range in.Servers {
 		n := cost[st.ID]
-		// ViaDirect: an added server; a built-in has no mode.
-		if st.Via != mcpserver.ViaDirect || !st.Running || n < harness.HeavyServerTokens {
+		if mcpserver.IsBuiltin(st.ID) || st.LeanMode != mcpserver.LeanDirect || !st.Running || n < harness.HeavyServerTokens {
 			continue
 		}
-		after := append(slices.Clone(hosted), harness.ShellNamespace(st.ID))
-		line := numfmt.EstimateTok(harness.HostedLine(after)) - numfmt.EstimateTok(harness.HostedLine(hosted))
-		row := "  " + fact("/mcp mode "+st.ID+" scripted") + " — saves " + fact("~"+numfmt.TokN(n-line)+" tokens")
-		if !shellUp {
-			row += ", with the shell on (/mcp on shell)"
-		}
-		out = append(out, row)
+		out = append(out, "  "+fact("/mcp mode "+st.ID+" scripted")+" — saves "+fact("~"+numfmt.TokN(n)+" tokens"))
 	}
 	return out
 }
 
 // infoState is what a server is doing, in the splash's words: running,
-// starting (for how long), did not start (and why), or off. A scripted
-// server runs when the shell does.
-func infoState(st harness.ServerState, shellUp bool) string {
+// starting (for how long), did not start (and why), or off.
+func infoState(st harness.ServerState) string {
 	switch {
 	case st.Starting:
 		if st.StartingSeconds > 0 {
@@ -193,9 +133,7 @@ func infoState(st harness.ServerState, shellUp bool) string {
 		return "starting…"
 	case st.Err != "":
 		return fact("did not start:") + " " + textfmt.OneLine(st.Err)
-	case st.Via == mcpserver.ViaShell && st.Auto && !shellUp:
-		return "waits for the shell"
-	case st.Via == mcpserver.ViaShell && st.Auto, st.Via != mcpserver.ViaShell && st.Running:
+	case st.Running:
 		return "running"
 	}
 	return "off"
@@ -205,13 +143,16 @@ func infoState(st harness.ServerState, shellUp bool) string {
 // and a no-break space is not one ("~1.1k" over "tokens" read as two facts).
 func fact(s string) string { return strings.ReplaceAll(s, " ", "\u00a0") }
 
-// infoMode is a server's mode: standalone, scripted, or built-in (which has
-// no choice).
-func infoMode(via string) string {
-	if via == "" {
+// infoMode is a server's mode: scripted, direct, or built-in (which has no
+// choice).
+func infoMode(st harness.ServerState) string {
+	if st.Via == "" {
 		return "built-in"
 	}
-	return mcpserver.ModeWord(via)
+	if st.LeanMode == mcpserver.LeanDirect {
+		return mcpserver.LeanDirect
+	}
+	return mcpserver.LeanScripted
 }
 
 // McpHelp is /mcp help: the actions, one line each, from the command's own
@@ -281,7 +222,7 @@ func editDistance(a, b string) int {
 }
 
 // costRows say what each server's schemas cost over the recorded rounds, in
-// tokens, time and money, and what scripting saved (USER 2026-10-24: an
+// tokens, time and money (USER 2026-10-24: an
 // excessive server is an anti-pattern; scripting keeps its tools without
 // paying for the ones a turn does not need). Only the rounds that processed
 // the prefix count: a cached prefix is nearly free to reuse, so counting
@@ -310,16 +251,7 @@ func costRows(in McpInfoIn, cost map[string]int) []string {
 	for _, st := range in.Servers {
 		su := u.Servers[st.ID]
 		switch {
-		case st.Via == mcpserver.ViaShell && st.Standalone > 0:
-			row := "  " + st.ID + ": scripted, saves " + fact("~"+numfmt.TokN(st.Standalone)+" tokens") + " in every request"
-			if su != nil && su.SavedRounds > 0 {
-				row += "; " + fact(textfmt.Plural(su.SavedRounds, "request")) + " would have processed them: " + fact("~"+numfmt.TokN(su.Saved)+" tokens") + spent(su.Saved)
-			}
-			if st.Help > 0 {
-				row += " · help(\"" + harness.ShellNamespace(st.ID) + "\") " + fact("~"+numfmt.TokN(st.Help)) + " once, when the model asks"
-			}
-			rows = append(rows, row)
-		case st.Via != mcpserver.ViaShell && cost[st.ID] > 0 && su != nil && su.Processed > 0:
+		case cost[st.ID] > 0 && su != nil && su.Processed > 0:
 			rows = append(rows, "  "+st.ID+": its "+fact("~"+numfmt.TokN(cost[st.ID]))+" of schemas, processed in "+fact(textfmt.Plural(su.Processed, "request"))+": "+
 				fact("~"+numfmt.TokN(su.Tokens)+" tokens")+spent(su.Tokens))
 		}

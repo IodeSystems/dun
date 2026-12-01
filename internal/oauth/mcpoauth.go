@@ -435,7 +435,7 @@ func (c *Client) redirectPort() int {
 }
 
 // envRef matches a value that is only a variable reference: "$NAME" or
-// "${NAME}". harness has the same one for a bearer (shellhost.go).
+// "${NAME}". mcpserver has the same one for a bearer (EnvRef).
 var envRef = regexp.MustCompile(`^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))$`)
 
 // ClientSecret is spec's client secret resolved as a client resolves it,

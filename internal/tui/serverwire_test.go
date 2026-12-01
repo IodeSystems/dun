@@ -18,7 +18,7 @@ import (
 // renderer with a hand-made state.
 func TestServerState_ThroughTheWire(t *testing.T) {
 	at := time.UnixMilli(time.Now().UnixMilli())
-	in := harness.ServerState{ID: "vay", Running: true, Hosted: true, Tools: 3, Cost: 1200, Standalone: 900,
+	in := harness.ServerState{ID: "vay", Running: true, Tools: 3, Cost: 1200,
 		Description: "the vay server", Title: "Vay", Version: "1.2.0", Instructions: "use it for vay",
 		Starting: true, StartingSeconds: 2,
 		Log: []harness.ServerLogLine{{At: at, Text: "running vay"}, {At: at, Text: "warming up", Stderr: true}}}
@@ -35,7 +35,7 @@ func TestServerState_ThroughTheWire(t *testing.T) {
 		t.Fatalf("%d states", len(got))
 	}
 	g := got[0]
-	if g.Hosted != in.Hosted || g.Cost != in.Cost || g.Standalone != in.Standalone || g.Description != in.Description ||
+	if g.Cost != in.Cost || g.Description != in.Description ||
 		g.Title != in.Title || g.Version != in.Version || g.Instructions != in.Instructions || !g.Starting {
 		t.Errorf("lost on the wire:\n got %+v\nwant %+v", g, in)
 	}
@@ -54,7 +54,6 @@ func TestServerView_ConnMark(t *testing.T) {
 	}{
 		{harness.ServerState{Starting: true, Running: true}, "⣾"},
 		{harness.ServerState{Running: true}, stOK.Render("●")},
-		{harness.ServerState{Hosted: true}, stOK.Render("●")},
 		{harness.ServerState{}, stDisconnected.Render("○")},
 	} {
 		if got := v.connMark(tc.st); got != tc.want {
