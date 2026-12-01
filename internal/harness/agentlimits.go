@@ -45,13 +45,10 @@ const (
 // depthRefusal is what a sub-agent's spawn, or its plan change, is answered
 // with. A lean child may edit only the details of its own step (docs/lean.md
 // "Refused edits"), so a split it proposes goes in its result.
-func depthRefusal(lean bool) string {
-	add := "your parent adds them to its plan and runs them"
-	if lean {
-		add = "your parent adds them (dunctl plan add …) and runs them"
-	}
+func depthRefusal() string {
 	return "sub-agents are one level: a sub-agent does not start sub-agents or add plan steps. " +
-		"Propose the split as plan steps in your result (a title, effort and done when for each); " + add
+		"Propose the split as plan steps in your result (a title, effort and done when for each); " +
+		"your parent adds them (dunctl plan add …) and runs them"
 }
 
 // sessionLimits are /limits's values for this session, by "<entry>.<knob>"
@@ -167,7 +164,7 @@ func (h *Harness) budgetCheck() error {
 // it runs on this goroutine when a slot is free, else later on another.
 func (h *Harness) spawnGated(e *queuedSpawn) (string, bool, error) {
 	if h.parent != nil {
-		return "", false, errors.New(depthRefusal(h.cfg.Lean))
+		return "", false, errors.New(depthRefusal())
 	}
 	if err := h.budgetCheck(); err != nil {
 		return "", false, err
@@ -415,15 +412,11 @@ func (j *bgJob) holdForJobSlot(ctx context.Context) (held time.Duration, running
 }
 
 // jobHeldNote is the line a held command's result ends with.
-func jobHeldNote(held time.Duration, running, limit int, done, lean bool) string {
+func jobHeldNote(held time.Duration, running, limit int, done bool) string {
 	what := "then a slot freed and it went to the background"
 	if done {
 		what = "it ended there"
 	}
-	ls := "jobs lists them"
-	if lean {
-		ls = "dunctl bash ls lists them"
-	}
 	return fmt.Sprintf("[jobs] it stayed in the foreground %s past its wait: %d background jobs were running (limit %d, jobs.max); %s. "+
-		"%s; kill one you no longer need.", roundDur(held), running, limit, what, ls)
+		"dunctl bash ls lists them; kill one you no longer need.", roundDur(held), running, limit, what)
 }

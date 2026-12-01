@@ -56,11 +56,7 @@ func (h *Harness) History() []HistoryItem {
 		}
 		sa.mu.Unlock()
 	}
-	plan := ""
-	if h.cfg.Lean {
-		plan = h.leanPlanPath()
-	}
-	return attachEdits(withSpawns(historyItems(h.store.History(), h.clientNames(plan)), spawns), h.store.edits())
+	return attachEdits(withSpawns(historyItems(h.store.History(), h.clientNames(h.leanPlanPath())), spawns), h.store.edits())
 }
 
 // RoundUsages is the saved cost of each model round in the conversation, in
@@ -321,7 +317,7 @@ func (h *Harness) prepare(ctx context.Context, first bool) {
 	h.planMarkTurn() // what the idle suggestion call compares (suggestdone.go)
 	// Lean: the plan file as the turn begins; a change that does not
 	// validate (a job, a child's bash) is put back, and the turn hears it.
-	if h.cfg.Lean && h.parent == nil {
+	if h.parent == nil {
 		if note := h.leanPlanCheck(); note != "" {
 			h.Aside(note)
 		}

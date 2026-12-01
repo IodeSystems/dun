@@ -211,7 +211,7 @@ type learnState struct {
 // strategies store, not lean.
 // Lean does not learn (the strategy candidates were dropped with the legacy
 // profile): it keeps the stores for what the user adds.
-func (h *Harness) learnOn() bool { return !h.isChild() && !h.cfg.Lean && h.strategyStore() != nil }
+func (h *Harness) learnOn() bool { return false }
 
 // learnQueue holds a resolved episode until the task verifies, while the
 // session has lesson calls left.

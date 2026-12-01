@@ -80,11 +80,7 @@ func (h *Harness) idleOpenNodes() string {
 		lines = append(lines, fmt.Sprintf("- %s %s; done_when: %s", n.ID, n.Title, n.DoneWhen))
 	}
 	if more > 0 {
-		rest := "plan_show"
-		if h.cfg.Lean {
-			rest = "$DUN_PLAN" // lean has no plan tools
-		}
-		lines = append(lines, fmt.Sprintf("- and %d more (%s)", more, rest))
+		lines = append(lines, fmt.Sprintf("- and %d more ($DUN_PLAN)", more))
 	}
 	return strings.Join(lines, "\n")
 }

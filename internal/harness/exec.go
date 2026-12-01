@@ -1154,7 +1154,7 @@ func withExec(inner agent.ToolDispatcher, backend ExecBackend, onCall func(strin
 			}
 		}
 		if held > 0 {
-			out += "\n" + jobHeldNote(held, running, limit, done, j.h.cfg.Lean)
+			out += "\n" + jobHeldNote(held, running, limit, done)
 		}
 		if onCall != nil {
 			onCall("exec", map[string]any{"command": args.Command}, out)

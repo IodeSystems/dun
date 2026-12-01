@@ -21,7 +21,7 @@ func itemHarness(t *testing.T, f *fakeRag) (*Harness, string) {
 	t.Helper()
 	t.Setenv("DUN_HOME", t.TempDir())
 	ws := t.TempDir()
-	cfg := Config{Workspace: ws, Lean: true}
+	cfg := Config{Workspace: ws}
 	if f != nil {
 		cfg.Rag = f
 	}
@@ -139,7 +139,7 @@ func TestStrategies_ImportantAlwaysShown(t *testing.T) {
 		t.Fatalf("standing list (constraints, strategies, memories; names only):\n%s", sys)
 	}
 	// A new session on the project shows it too.
-	h2, err := Start(context.Background(), Config{Workspace: ws, Rag: f, Lean: true})
+	h2, err := Start(context.Background(), Config{Workspace: ws, Rag: f})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestStrategies_OffWithoutARagLink(t *testing.T) {
 	h, ws := itemHarness(t, nil)
 	dir := filepath.Join(dunhome.Dir(), "strategies", memory.KeyFor(ws))
 	writeRule(t, filepath.Join(dir, "constraint-x.md"), "---\nname: x\nkind: constraint\nimportant: true\n---\nX.\n")
-	h2, err := Start(context.Background(), Config{Workspace: ws, Lean: true})
+	h2, err := Start(context.Background(), Config{Workspace: ws})
 	if err != nil {
 		t.Fatal(err)
 	}

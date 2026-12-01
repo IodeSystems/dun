@@ -25,7 +25,7 @@ func TestStart_SlowServerJoinsAfterReady(t *testing.T) {
 	reported := make(chan error, 1)
 	t0 := time.Now()
 	h, err := Start(context.Background(), Config{
-		Workspace: ws, Client: &scriptRunner{}, SessionFile: filepath.Join(ws, "s.jsonl"), Lean: true,
+		Workspace: ws, Client: &scriptRunner{}, SessionFile: filepath.Join(ws, "s.jsonl"),
 		Servers: []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Args: []string{"mcp", "--root", ws}, Timeout: 20, Autostart: true}},
 		OnServerStarted: func(id string, err error) {
 			if id == mcpserver.ServerCode {
@@ -102,7 +102,7 @@ func TestWaitServers_WaitsForTheStartInFlight(t *testing.T) {
 	leanServerGrace = 100 * time.Millisecond
 	t.Cleanup(func() { leanServerGrace = old })
 	h, err := Start(context.Background(), Config{
-		Workspace: ws, Client: &scriptRunner{}, Lean: true,
+		Workspace: ws, Client: &scriptRunner{},
 		Servers: []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Args: []string{"mcp", "--root", ws}, Timeout: 20, Autostart: true}},
 	})
 	if err != nil {

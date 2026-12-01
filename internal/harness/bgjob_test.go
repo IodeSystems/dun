@@ -26,7 +26,7 @@ func testHarness(t *testing.T) *Harness {
 	return &Harness{
 		store: st,
 		wake:  make(chan struct{}, 1),
-		cfg:   Config{SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Lean: true},
+		cfg:   Config{SessionFile: filepath.Join(t.TempDir(), "s.jsonl")},
 		procs: &procstat.Sampler{},
 	}
 }
@@ -752,7 +752,7 @@ func TestHandoffNotice_SaysEndingTheTurnIsSafe(t *testing.T) {
 	}
 	// A sub-agent gets the same "safe" message: its work loop waits for
 	// jobs and wakes on completion, just like the root drivers.
-	child := &bgJob{id: 1, command: "make", h: &Harness{parent: h, cfg: Config{Lean: true}}}
+	child := &bgJob{id: 1, command: "make", h: &Harness{parent: h}}
 	out = child.handoffNotice(time.Minute)
 	if !strings.Contains(out, "end your turn") {
 		t.Errorf("a sub-agent must be told ending its turn is safe:\n%s", out)

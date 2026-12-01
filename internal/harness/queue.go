@@ -463,7 +463,7 @@ func (h *Harness) BackgroundRunning() int {
 // forwarding them would train the model to skim what it sees here.
 func (h *Harness) noteServerNotification(n mcpmgr.Notification) {
 	// Lean: a server's tools changed; mcpx lists them again (leanmcp.go).
-	if n.Method == toolsListChanged && h.cfg.Lean {
+	if n.Method == toolsListChanged {
 		h.lean.listChanged.kick(n.ServerID, func() { h.leanMCPListChanged(n.ServerID) })
 		return
 	}
@@ -573,9 +573,6 @@ func (h *Harness) foldLine(nums []int) string {
 	for i, n := range nums {
 		ids[i] = "#" + strconv.Itoa(n)
 	}
-	if h.cfg.Lean {
-		return fmt.Sprintf("%d more sub-agents finished: dunctl agent ls (children %s; each report is its step's result file)",
-			len(nums), strings.Join(ids, ", "))
-	}
-	return fmt.Sprintf("%d more sub-agents finished (%s): agent({id:N}) gives each report", len(nums), strings.Join(ids, ", "))
+	return fmt.Sprintf("%d more sub-agents finished: dunctl agent ls (children %s; each report is its step's result file)",
+		len(nums), strings.Join(ids, ", "))
 }

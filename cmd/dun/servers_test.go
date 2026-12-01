@@ -220,7 +220,7 @@ func TestRunAllServersCmd_RestartsRunningOnesAndSkipsTheRest(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	h, err := harness.Start(ctx, harness.Config{
-		Workspace: dir, Lean: true,
+		Workspace: dir,
 		Servers: []mcpserver.Server{
 			{ID: "probe", Command: "mcpshell", Args: []string{"mcp", "--files-dir", dir}, Timeout: 30},
 			{ID: mcpserver.ServerDocs, Command: "definitely-not-a-real-binary-xyz", Timeout: 5},
@@ -263,8 +263,8 @@ func TestRunServerCmd_RestartNamedStartsAStoppedServer(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	h, err := harness.Start(ctx, harness.Config{
-		Workspace: dir, Lean: true,
-		Servers: []mcpserver.Server{{ID: "probe", Command: "mcpshell", Args: []string{"mcp", "--files-dir", dir}, Timeout: 30}},
+		Workspace: dir,
+		Servers:   []mcpserver.Server{{ID: "probe", Command: "mcpshell", Args: []string{"mcp", "--files-dir", dir}, Timeout: 30}},
 	})
 	if err != nil {
 		t.Fatal(err)

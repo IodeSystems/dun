@@ -111,11 +111,8 @@ func onOff(b bool) string {
 // leanConfig is lean mode's fixed settings, applied at Start: no asks
 // ledger (a tool lean does not have). The nudges lean turns off (the asks
 // line, the plan nudges) are its preset over the registry, leanNudges in
-// nudges.go, applied wherever cfg.Lean is set. Off, nothing changes.
+// nudges.go.
 func leanConfig(cfg *Config) {
-	if !cfg.Lean {
-		return
-	}
 	cfg.NoAsks = true
 }
 

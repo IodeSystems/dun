@@ -35,7 +35,7 @@ func TestFileAdd(t *testing.T) {
 	os.WriteFile(agents, []byte("# rules\nkeep tests green\n"), 0o644)
 	os.WriteFile(filepath.Join(other, "secret.txt"), []byte("no\n"), 0o644)
 	sf := filepath.Join(t.TempDir(), "s.jsonl")
-	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: sf, Client: &scriptRunner{}, Lean: true})
+	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: sf, Client: &scriptRunner{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestFileAdd(t *testing.T) {
 	h.Close()
 
 	// Resumed: the grant is kept; a directory opens its files.
-	h2, err := Start(context.Background(), Config{Workspace: ws, SessionFile: sf, Client: &scriptRunner{}, Lean: true})
+	h2, err := Start(context.Background(), Config{Workspace: ws, SessionFile: sf, Client: &scriptRunner{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestFileAdd_ThroughASymlink(t *testing.T) {
 	if err := os.Symlink(other, link); err != nil {
 		t.Skip(err)
 	}
-	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Client: &scriptRunner{}, Lean: true})
+	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Client: &scriptRunner{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestFilePaths_ScopesModeAndPrecedence(t *testing.T) {
 	ws, other := t.TempDir(), t.TempDir()
 	f := filepath.Join(other, "notes.txt")
 	os.WriteFile(f, []byte("first\n"), 0o644)
-	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Client: &scriptRunner{}, Lean: true})
+	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Client: &scriptRunner{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestFilePaths_OldSessionListMigrates(t *testing.T) {
 	old := strings.TrimSuffix(sf, ".jsonl") + ".files.json"
 	b, _ := json.Marshal([]string{other})
 	os.WriteFile(old, b, 0o600)
-	h, err := Start(context.Background(), Config{Workspace: t.TempDir(), SessionFile: sf, Client: &scriptRunner{}, Lean: true})
+	h, err := Start(context.Background(), Config{Workspace: t.TempDir(), SessionFile: sf, Client: &scriptRunner{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +251,7 @@ func TestFilePaths_WorkspaceRow(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	ws := t.TempDir()
 	os.WriteFile(filepath.Join(ws, "a.txt"), []byte("one\n"), 0o644)
-	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Client: &scriptRunner{}, Lean: true})
+	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Client: &scriptRunner{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +290,7 @@ func TestFileAdd_DuringATurn(t *testing.T) {
 	ws, other := t.TempDir(), t.TempDir()
 	notes := filepath.Join(other, "notes.md")
 	os.WriteFile(notes, []byte("old\n"), 0o644)
-	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Client: &scriptRunner{}, Lean: true})
+	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Client: &scriptRunner{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +323,7 @@ func TestFileAdd_ANewFile(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	ws, other := t.TempDir(), t.TempDir()
 	fresh := filepath.Join(other, "plan.md")
-	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Client: &scriptRunner{}, Lean: true})
+	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Client: &scriptRunner{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -352,7 +352,7 @@ func TestFilesAside_ListsEveryPathWithItsMode(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	ws, ro, rw := t.TempDir(), t.TempDir(), t.TempDir()
 	sf := filepath.Join(t.TempDir(), "s.jsonl")
-	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: sf, Servers: []mcpserver.Server{}, Lean: true})
+	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: sf, Servers: []mcpserver.Server{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +378,7 @@ func TestSystemPrompt_NamesNoOpenPaths(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	ws, ro := t.TempDir(), t.TempDir()
 	sf := filepath.Join(t.TempDir(), "s.jsonl")
-	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: sf, Servers: []mcpserver.Server{}, Lean: true})
+	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: sf, Servers: []mcpserver.Server{}})
 	if err != nil {
 		t.Fatal(err)
 	}

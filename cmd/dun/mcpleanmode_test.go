@@ -56,7 +56,7 @@ func TestRunViaCmd_Lean(t *testing.T) {
 	ts := fakeHTTPMCP(t, "ping", "pong")
 	ws := t.TempDir()
 	ctx := context.Background()
-	h, err := harness.Start(ctx, harness.Config{Workspace: ws, Lean: true, NonInteractive: true,
+	h, err := harness.Start(ctx, harness.Config{Workspace: ws, NonInteractive: true,
 		SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Exec: &harness.HostShell{Dir: ws},
 		Servers: []mcpserver.Server{{ID: "vay", URL: ts.URL, Autostart: true}}})
 	if err != nil {

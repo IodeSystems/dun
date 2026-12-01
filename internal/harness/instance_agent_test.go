@@ -30,7 +30,7 @@ func TestInstanceAgent_ChildHasItsOwn(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	ts, inits := countingMCP(t)
 	ctx := context.Background()
-	h, err := Start(ctx, Config{Workspace: t.TempDir(), Client: &scriptRunner{}, Lean: true,
+	h, err := Start(ctx, Config{Workspace: t.TempDir(), Client: &scriptRunner{},
 		Servers: []mcpserver.Server{{ID: "ctr", URL: ts.URL, Autostart: true, Instance: mcpserver.InstanceAgent}}})
 	if err != nil {
 		t.Fatal(err)

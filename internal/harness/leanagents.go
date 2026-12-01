@@ -52,9 +52,6 @@ func (h *Harness) leanAgentOn(id string) (*subAgent, error) {
 // no person waits for their reports (cmd/dun engine.go drainStep). 0 when
 // lean is off.
 func (h *Harness) LeanChildrenRunning() int {
-	if !h.cfg.Lean {
-		return 0
-	}
 	h.lean.mu.Lock()
 	n := h.lean.joining // a join in flight ends in a notice (leanconduct.go)
 	h.lean.mu.Unlock()

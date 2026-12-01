@@ -27,7 +27,7 @@ func sessionDirsHarness(t *testing.T, a *accessAsker) (*Harness, string) {
 // startSessionDirs starts a session on sf whose Ask is a (none when nil).
 func startSessionDirs(t *testing.T, sf string, a *accessAsker) *Harness {
 	t.Helper()
-	cfg := Config{Workspace: t.TempDir(), SessionFile: sf, Client: &scriptRunner{}, Lean: true}
+	cfg := Config{Workspace: t.TempDir(), SessionFile: sf, Client: &scriptRunner{}}
 	if a != nil {
 		cfg.Ask = a.ask
 	}

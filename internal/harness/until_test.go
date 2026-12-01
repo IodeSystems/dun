@@ -155,7 +155,7 @@ func TestUntil_PlanDrained(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 	r := &untilRunner{}
-	h := startUntil(t, r, t.TempDir(), func(c *Config) { c.Lean = true; c.NoPlanAdvance = true })
+	h := startUntil(t, r, t.TempDir(), func(c *Config) { c.NoPlanAdvance = true })
 	defer h.Close()
 	addSteps(t, h, "one", "two")
 	for _, id := range []string{"1", "2"} {
@@ -263,7 +263,6 @@ func TestUntil_AskPauses(t *testing.T) {
 	}}
 	t.Setenv("HOME", t.TempDir())
 	h = startUntil(t, r, t.TempDir(), func(c *Config) {
-		c.Lean = true
 		c.Ask = func(context.Context, string, []string, bool, bool, []string) (string, error) {
 			asked++
 			during = h.Until()

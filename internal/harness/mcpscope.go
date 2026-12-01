@@ -28,7 +28,7 @@ func (h *Harness) baseServers() []mcpserver.Server {
 // resolveSpecs re-reads every layer.
 func (h *Harness) resolveSpecs() ([]mcpserver.Server, error) {
 	sess := h.sessionLayer() // with the editor's servers (editormap.go)
-	servers, err := mcpserver.ResolveFor(h.cfg.Lean, h.configDir(), h.cfg.Workspace, h.cfg.RaglitHome, h.baseServers(), sess, h.cfg.AutostartOverride)
+	servers, err := mcpserver.ResolveFor(true, h.configDir(), h.cfg.Workspace, h.cfg.RaglitHome, h.baseServers(), sess, h.cfg.AutostartOverride)
 	return withoutDirServers(servers, h.cfg), err
 }
 
@@ -279,17 +279,11 @@ func (h *Harness) SetServerVia(ctx context.Context, id, scope, via string) (stri
 	if _, err := h.knownServer(id); err != nil {
 		return "", err
 	}
-	if mcpserver.IsBuiltin(id) && !h.cfg.Lean {
-		return "", fmt.Errorf("%q is a built-in server: it is always standalone", id)
-	}
 	switch via {
 	case "": // unset: the next scope down, at global the default mode
 	case mcpserver.ViaDirect, mcpserver.ViaShell:
 	default:
 		return "", fmt.Errorf("mode %q: want standalone or scripted", via)
-	}
-	if s, _ := h.knownServer(id); !h.cfg.Lean && via == mcpserver.ViaShell && s.Instance == mcpserver.InstanceAgent {
-		return "", fmt.Errorf("%s has instance agent: a scripted server runs in the session's shell, which a sub-agent shares — set its instance to session or shared first", id)
 	}
 	// Global standalone is stored as "direct", not as absence: with a
 	// scripted default (SetDefaultVia) absence means scripted.
@@ -334,15 +328,10 @@ func (h *Harness) SetServerInstance(ctx context.Context, id, scope, instance str
 		}
 	case mcpserver.InstanceShared, mcpserver.InstanceSession:
 	case mcpserver.InstanceAgent:
-		// Scripted by the default alone gives way: the server stays
-		// standalone (ViaFromDefaultAgent). A mode set at a scope refuses.
-		if !h.cfg.Lean && s.Via == mcpserver.ViaShell && s.Scopes.ViaFrom != mcpserver.ViaFromDefault {
-			return "", fmt.Errorf("%s is scripted: it runs in the session's shell, which a sub-agent shares — agent is for a standalone server", id)
-		}
 	default:
 		return "", fmt.Errorf("instance %q: want %s, %s or %s", instance, mcpserver.InstanceShared, mcpserver.InstanceSession, mcpserver.InstanceAgent)
 	}
-	if h.cfg.Lean && instance == mcpserver.InstanceShared && !mcpserver.LeanInstanceValid(s.Autostart, s.Scopes.OnFrom, instance) {
+	if instance == mcpserver.InstanceShared && !mcpserver.LeanInstanceValid(s.Autostart, s.Scopes.OnFrom, instance) {
 		return "", fmt.Errorf("%s is on at %s scope, so its connection is that scope's own: instance %s or %s (shared is for a server on at global)",
 			id, s.Scopes.OnFrom, mcpserver.InstanceSession, mcpserver.InstanceAgent)
 	}

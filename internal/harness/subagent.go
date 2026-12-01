@@ -681,7 +681,7 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	// One level, on every path (agentlimits.go): not only because a child's
 	// tool set has no agent tool.
 	if h.parent != nil {
-		return nil, errors.New(depthRefusal(h.cfg.Lean))
+		return nil, errors.New(depthRefusal())
 	}
 	if node != "" {
 		// Before the record is made, so the prompt kept (the agents pane,
@@ -1740,7 +1740,7 @@ func spawnCall(ctx context.Context, h *Harness, callID, tier, provider, model, e
 		return agentNoNode, 0
 	}
 	if h.parent != nil {
-		return "ERROR: " + depthRefusal(false) + ". No agent was started.", 0
+		return "ERROR: " + depthRefusal() + ". No agent was started.", 0
 	}
 	// Checked before the spawn too, so a bad node starts no child.
 	if err := h.planCanAssign(node); err != nil {
@@ -2085,11 +2085,7 @@ func (h *Harness) agentsChanged() {
 // childNames names a child's calls; a lean child writes its parent's
 // plan file.
 func (h *Harness) childNames() *clientNames {
-	plan := ""
-	if h.cfg.Lean {
-		plan = h.leanPlanPath()
-	}
-	return newClientNames(plan)
+	return newClientNames(h.leanPlanPath())
 }
 
 // AgentHistory returns a child's conversation as replayable items — the same

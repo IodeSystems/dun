@@ -24,7 +24,7 @@ func leanHarness(t *testing.T, opts ...func(*Config)) (*Harness, string) {
 	ws := t.TempDir()
 	sess := filepath.Join(t.TempDir(), "lean-"+strings.ReplaceAll(t.Name(), "/", "_")+".jsonl")
 	cfg := Config{Workspace: ws, SessionFile: sess, Client: &scriptRunner{},
-		Exec: &HostShell{Dir: ws}, NonInteractive: true, Lean: true}
+		Exec: &HostShell{Dir: ws}, NonInteractive: true}
 	for _, o := range opts {
 		o(&cfg)
 	}

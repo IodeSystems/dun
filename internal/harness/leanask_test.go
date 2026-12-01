@@ -164,7 +164,7 @@ const leanAskCmd = `{"command":"dunctl ask \"which one?\" --option a --option b 
 func startLeanReplay(t *testing.T, r *replayRunner, ws, sf string, ask AskFunc) *Harness {
 	t.Helper()
 	cfg := Config{Workspace: ws, Servers: []mcpserver.Server{}, Client: r, Exec: &HostShell{Dir: ws},
-		SessionFile: sf, SettleDelay: -1, Ask: ask, Lean: true}
+		SessionFile: sf, SettleDelay: -1, Ask: ask}
 	h, err := Start(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)

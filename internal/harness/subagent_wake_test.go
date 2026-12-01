@@ -42,7 +42,6 @@ func TestSubAgent_WokenWhenBackgroundJobFinishes(t *testing.T) {
 		ClientFor:   func(string, string) (ChildClient, error) { return ChildClient{Runner: child}, nil },
 		Exec:        &HostShell{Dir: dir},
 		SessionFile: filepath.Join(dir, "s.jsonl"),
-		Lean:        true,
 	})
 	if err != nil {
 		t.Fatal(err)

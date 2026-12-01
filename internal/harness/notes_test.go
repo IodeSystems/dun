@@ -17,7 +17,7 @@ func newNoteHarness(t *testing.T) *Harness {
 		t.Fatal(err)
 	}
 	h := &Harness{store: s, wake: make(chan struct{}, 1),
-		cfg: Config{SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Lean: true}}
+		cfg: Config{SessionFile: filepath.Join(t.TempDir(), "s.jsonl")}}
 	h.leanPlanInit() // as a started session's: the plan file is there
 	return h
 }

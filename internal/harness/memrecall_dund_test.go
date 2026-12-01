@@ -121,7 +121,7 @@ func TestMemoryNotesGoToDund(t *testing.T) {
 	if err := os.MkdirAll(ws, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	h, err := harness.Start(context.Background(), harness.Config{Workspace: ws, Rag: harness.DundRag(d.sock), Lean: true})
+	h, err := harness.Start(context.Background(), harness.Config{Workspace: ws, Rag: harness.DundRag(d.sock)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestStrategiesGoToDund(t *testing.T) {
 	if err := os.MkdirAll(ws, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	h, err := harness.Start(context.Background(), harness.Config{Workspace: ws, Rag: harness.DundRag(d.sock), Lean: true})
+	h, err := harness.Start(context.Background(), harness.Config{Workspace: ws, Rag: harness.DundRag(d.sock)})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -379,12 +379,6 @@ type Config struct {
 	// rules block: DUN_WORKSPACE_RULES=0, and a lean child's default
 	// (lean.go).
 	NoWorkspaceRules bool
-	// Lean is lean mode (lean.go, docs/lean.md): the tools are bash, read
-	// and write, the plan is a file, and plan and agent operations are the
-	// dun CLI over the control socket. Fixed at session start (--lean,
-	// DUN_LEAN=1, kept in the session's meta), so the tool list and the
-	// system prompt never change mid-session. Off: nothing changes.
-	Lean bool
 	// LeanStep is a lean child's plan step: its brief, its effort and its
 	// reports name it. "" for a root.
 	LeanStep string
@@ -925,15 +919,14 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 		}
 		base = mcpserver.ExtServers(base, exts)
 		sessSw = mcpserver.LoadSessionServers(cfg.SessionFile)
-		if cfg.Lean { // unset global is off in lean now; once, keep what was on for being scripted
-			if on, path, err := mcpserver.MigrateLeanGlobalOn(base); err != nil {
-				log.Printf("dun: lean: servers' global switches not migrated: %v", err)
-			} else if len(on) > 0 {
-				log.Printf("dun: lean: %s on at global in %s (they were on for being scripted)", strings.Join(on, ", "), path)
-			}
+		// unset global is off in lean; once, keep what was on for being scripted
+		if on, path, err := mcpserver.MigrateLeanGlobalOn(base); err != nil {
+			log.Printf("dun: lean: servers' global switches not migrated: %v", err)
+		} else if len(on) > 0 {
+			log.Printf("dun: lean: %s on at global in %s (they were on for being scripted)", strings.Join(on, ", "), path)
 		}
 		var err error
-		servers, err = mcpserver.ResolveFor(cfg.Lean, dir, cfg.Workspace, cfg.RaglitHome, base, sessSw, cfg.AutostartOverride)
+		servers, err = mcpserver.ResolveFor(true, dir, cfg.Workspace, cfg.RaglitHome, base, sessSw, cfg.AutostartOverride)
 		servers = withoutDirServers(servers, cfg)
 		if err != nil {
 			return nil, err
@@ -1038,28 +1031,23 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// user can fix the binary and /rag on without losing the session.
 	//
 	// Every server starts in the background, all at once. The session waits
-	// for the built-ins only up to serverStartGrace, and for an added server
-	// (often remote, now and then behind a login gate that burns the whole
-	// discovery timeout) not at all: a built-in that answers by then is in
-	// the first tool set, and one that does not — poly-lsp indexing a big
-	// repo took a minute — does not hold the session up. Its tools join the
-	// tool set when it is up (between turns, applyTools), and
-	// OnServerStarted reports it. Servers() says it is starting until then.
-	var builtins sync.WaitGroup
+	// for them up to leanServerGrace: one that answers by then is in the
+	// first prompt's server list, and one that does not — poly-lsp indexing
+	// a big repo took a minute, a remote server behind a login gate burns
+	// its whole discovery timeout — does not hold the session up. It joins
+	// when it is up (leanMCPAnnounce), and OnServerStarted reports it.
+	// Servers() says it is starting until then.
+	var starting sync.WaitGroup
 	for _, s := range servers {
 		if !s.Autostart || (!ownsMgr && !own[s.ID]) || s.Via == mcpserver.ViaShell { // the shell starts it
 			continue
 		}
 		h.markStarting(s.ID)
-		wg := &sync.WaitGroup{} // an added server's: nobody waits on it
-		// a child's own: its first turn wants them; lean: the prompt lists
-		// the servers as they are once the session starts (leanmcp.go)
-		if mcpserver.IsBuiltin(s.ID) || own[s.ID] || cfg.Lean {
-			wg = &builtins
-		}
-		wg.Add(1)
+		// Every one, up to the grace: the prompt lists the servers as they
+		// are once the session starts (leanmcp.go).
+		starting.Add(1)
 		go func() {
-			defer wg.Done()
+			defer starting.Done()
 			err := h.startServer(ctx, s)
 			var miss *mcpserver.MissingError
 			if err != nil && !errors.As(err, &miss) { // not installed: the UI says it, once
@@ -1075,11 +1063,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// 1.76s start. Not moved to the first turn: code that runs while a
 	// built-in starts (the code guard, index-anyway) counts on the session
 	// not existing until the grace is over.
-	grace := serverStartGrace
-	if cfg.Lean {
-		grace = leanServerGrace
-	}
-	waitGrace(&builtins, grace)
+	waitGrace(&starting, leanServerGrace)
 	cfg.StartClock.Mark("built-in servers")
 	// Carry the client's own retry narration out to the UI. Without this the
 	// waiting is only ever logged, and a TUI's log is not on screen.
@@ -1156,9 +1140,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	shaper.Policy.PinLatestUser = true
 	// Old media: a label, read back by its media:<hex> (mediapolicy.go).
 	setMediaStub(&shaper.Policy)
-	if h.cfg.Lean {
-		shaper.Policy.MediaReadTool = leanRead // lean's read tool; file_read is not one of its tools
-	}
+	shaper.Policy.MediaReadTool = leanRead // lean's read tool; file_read is not one of its tools
 	sess := &agent.Session{
 		// agentkit derives prompt_cache_key from it: one shared value would put
 		// every dun session on one endpoint in one cache slot.
@@ -1204,7 +1186,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// before the first request (harnessinfo.go).
 	// Lean mode's control socket and token (leanctl.go), before exec's
 	// environment names them.
-	h.fromLegacy = h.cfg.Lean && h.parent == nil && legacyResumePending(h.cfg.SessionFile)
+	h.fromLegacy = h.parent == nil && legacyResumePending(h.cfg.SessionFile)
 	if err := h.leanStart(); err != nil {
 		if ownsMgr {
 			mgr.Close()
@@ -1285,7 +1267,7 @@ func (h *Harness) AskAs(ctx context.Context, id, task string) (agent.TurnResult,
 	// note for the next turn. A [loop] or [scheduled] firing is the
 	// person's earlier word: never held, but no ask and no settle.
 	origin := textOrigin(task)
-	if origin == originUserSet && h.cfg.Lean {
+	if origin == originUserSet {
 		task = leanLoopText(task) // a loop's bracket names dunctl loop (leanloop.go)
 	}
 	if origin == originAuto && !h.autoAllow() {

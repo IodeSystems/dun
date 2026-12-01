@@ -74,7 +74,6 @@ func clearRigPlan(t *testing.T, exec, plan bool) (*engineRig, *clearRunner) {
 	r := &clearRunner{exec: exec}
 	g := newEngineRig(t, r, func(c *harness.Config) {
 		c.Exec = &harness.HostShell{Dir: c.Workspace}
-		c.Lean = true
 		c.NoPlanAdvance = true
 	})
 	// Stop the kept job muted: its completion notice would wake a turn that

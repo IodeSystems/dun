@@ -94,7 +94,7 @@ func TestLean_CLIThroughBash_Docker(t *testing.T) {
 	sess := filepath.Join(t.TempDir(), "leandocker.jsonl")
 	tmp := MkIsoTmp(sess)
 	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: sess, Client: &scriptRunner{},
-		Exec: DockerExec{Dir: ws, Image: "alpine:latest", TmpDir: tmp}, NonInteractive: true, Lean: true})
+		Exec: DockerExec{Dir: ws, Image: "alpine:latest", TmpDir: tmp}, NonInteractive: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -656,7 +656,7 @@ func (h *Harness) leanMCPSection() string {
 // same notice; and links the modules again. Asynchronous: called where a
 // start, a stop or a mode change rebuilds the tools.
 func (h *Harness) leanMCPAnnounce(tools string) {
-	if !h.cfg.Lean || h.lean.token == "" {
+	if h.lean.token == "" {
 		return
 	}
 	h.lean.announcing.Add(1)

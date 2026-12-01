@@ -134,7 +134,7 @@ func (r *Harness) leanSaveAs(g *taskgraph.Graph, text, skip string) error {
 // leanPlanGoal sets the plan's goal from the session's first message, while
 // the plan has none and no steps.
 func (h *Harness) leanPlanGoal(goal string) {
-	if !h.cfg.Lean || h.parent != nil || goal == "" {
+	if h.parent != nil || goal == "" {
 		return
 	}
 	h.lean.mu.Lock()
@@ -273,9 +273,6 @@ func (r *Harness) leanFileCheck(stored *taskgraph.Graph, text string, w leanWho)
 // wrong. "" when nothing changed.
 func (h *Harness) leanPlanCheck() string {
 	r := h.leanRoot()
-	if !r.cfg.Lean {
-		return ""
-	}
 	note, kept := r.leanPlanCheckOnce(r)
 	if kept {
 		r.leanSettle()
@@ -291,9 +288,6 @@ func (h *Harness) leanPlanCheck() string {
 // root's.
 func (h *Harness) leanPlanCheckChild() string {
 	r := h.leanRoot()
-	if !r.cfg.Lean {
-		return ""
-	}
 	note, _ := r.leanPlanCheckOnce(h)
 	return note
 }

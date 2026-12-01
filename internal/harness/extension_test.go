@@ -244,7 +244,7 @@ func TestUserExtension_SlashCommandAndTurnBeforeAside(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("DUN_HOME", home)
 	installHello(t, home)
-	h, err := Start(context.Background(), Config{Workspace: t.TempDir(), Servers: []mcpserver.Server{}, Lean: true})
+	h, err := Start(context.Background(), Config{Workspace: t.TempDir(), Servers: []mcpserver.Server{}})
 	if err != nil {
 		t.Fatal(err)
 	}

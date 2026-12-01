@@ -307,7 +307,7 @@ func TestMidTurnIdleAcceptsReply(t *testing.T) {
 			}
 			return "I am working on the plan's step.", nil
 		}}
-		h = startMidWith(t, r, func(c *Config) { c.Lean = true; c.NoPlanAdvance = true })
+		h = startMidWith(t, r, func(c *Config) { c.NoPlanAdvance = true })
 		addSteps(t, h, "the work")
 		askOK(t, h)
 		checked := r.calls() > 3 && r.count(3, "Open plan nodes") > 0

@@ -236,7 +236,7 @@ func childOwn(parent *Harness, cfg Config, specs []mcpserver.Server) ([]mcpserve
 			base = mcpserver.DefaultServers(cfg.Workspace, cfg.RaglitHome)
 		}
 		sess := root.sessionLayer() // with the editor's servers (editormap.go)
-		re, err := mcpserver.ResolveFor(cfg.Lean, cfg.ConfigDir, cfg.Workspace, cfg.RaglitHome, mcpserver.ExtServers(base, root.exts), sess, cfg.AutostartOverride)
+		re, err := mcpserver.ResolveFor(true, cfg.ConfigDir, cfg.Workspace, cfg.RaglitHome, mcpserver.ExtServers(base, root.exts), sess, cfg.AutostartOverride)
 		if err != nil {
 			log.Printf("dun: a child's servers for its own tree: %v; it uses its parent's", err)
 		}

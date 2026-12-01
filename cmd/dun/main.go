@@ -587,14 +587,13 @@ func main() {
 	// Every command dun runs knows the session it runs in: dun session info
 	// with no id reads it (sessioninfo.go).
 	_ = os.Setenv("DUN_SESSION_ID", sessionID)
-	// Lean mode (dun/lean.go): fixed for the session, kept in its meta; a
-	// change on resume is refused.
+	// The profile (dun/lean.go): a legacy spelling is refused; the session's
+	// meta records lean, and a legacy session's move to it (legacyresume.go).
 	leanOn, leanAsked, perr := wantedProfile(*leanFlag, *profileFlag)
 	if perr != nil {
 		fatal(perr)
 	}
-	lean, lerr := harness.LeanFor(absWS, sessionID, sessionFile, leanOn, leanAsked)
-	if lerr != nil {
+	if _, lerr := harness.LeanFor(absWS, sessionID, sessionFile, leanOn, leanAsked); lerr != nil {
 		fatal(lerr)
 	}
 	// No per-session raglit home. It used to be an os.MkdirTemp deleted on exit,
@@ -919,7 +918,6 @@ func main() {
 	} else {
 		cfg.SubContext = sc
 	}
-	cfg.Lean = lean
 	// The answer-formatting prompt (bubbleteandmd's directive forms) is in
 	// every session shown to a person. DUN_FORMAT_PROMPT=0: not. A headless
 	// task (no --engine) prints the reply as raw text, so the forms are left out.

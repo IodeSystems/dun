@@ -49,19 +49,7 @@ func withoutDirServers(servers []mcpserver.Server, cfg Config) []mcpserver.Serve
 	if cfg.NoTools {
 		return nil // --no-tools: no server starts (see also noToolsSystem)
 	}
-	if cfg.Lean {
-		return leanServers(servers)
-	}
-	if !cfg.NoDir {
-		return servers
-	}
-	out := servers[:0:0]
-	for _, s := range servers {
-		if !needsDir(s, cfg.Workspace) {
-			out = append(out, s)
-		}
-	}
-	return out
+	return leanServers(servers)
 }
 
 // noDirSystem is the system prompt's note for a --no-dir session.

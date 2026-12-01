@@ -84,7 +84,7 @@ func TestStart_FailingAutostartIsNotFatal(t *testing.T) {
 		t.Fatalf("a failing server should not fail Start: %v", err)
 	}
 	defer h.Close()
-	// Start waits only serverStartGrace for an autostart server; a loaded
+	// Start waits only leanServerGrace for an autostart server; a loaded
 	// machine can spend longer spawning sh. Wait for the start to settle.
 	h.WaitServers(context.Background())
 
@@ -393,7 +393,7 @@ func TestStart_AddedServerStartsInTheBackground(t *testing.T) {
 	reported := make(chan error, 1)
 	t0 := time.Now()
 	h, err := Start(context.Background(), Config{
-		Workspace: dir, Lean: true,
+		Workspace: dir,
 		Servers: []mcpserver.Server{{
 			ID: "slow", Command: "sh", Timeout: 2, Autostart: true,
 			Args: []string{"-c", "sleep 30"}, // never speaks MCP

@@ -17,9 +17,9 @@ func TestStart_MarksItsPhases(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	ws := t.TempDir()
 	lsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeSlowEnv+"=3000")
-	old := serverStartGrace
-	serverStartGrace = 300 * time.Millisecond
-	t.Cleanup(func() { serverStartGrace = old })
+	old := leanServerGrace
+	leanServerGrace = 300 * time.Millisecond
+	t.Cleanup(func() { leanServerGrace = old })
 	clk := NewPhaseClock(time.Now())
 	h, err := Start(context.Background(), Config{
 		Workspace: ws, Client: &scriptRunner{}, SessionFile: filepath.Join(ws, "s.jsonl"), StartClock: clk,

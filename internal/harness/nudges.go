@@ -529,7 +529,7 @@ func (h *Harness) nudgeAt(name string) NudgeStatus {
 	}
 	in := NudgeInput{Cfg: cfg}
 	if cfg != nil {
-		in.File, in.Lean = cfg.Nudges, cfg.Lean
+		in.File, in.Lean = cfg.Nudges, true
 	}
 	st := ResolveNudge(d, in)
 	if h != nil {

@@ -181,7 +181,7 @@ const leanParentOwner = "parent"
 // it is the parent's now), and when the parent has none, auto-advance gives
 // it the next ready step, or says it waits on children.
 func (r *Harness) leanSettle() {
-	if !r.cfg.Lean || r.parent != nil {
+	if r.parent != nil {
 		return
 	}
 	pl := r.leanPlanNow()
@@ -320,7 +320,7 @@ func (r *Harness) leanNotice(text string) {
 // /effort set, only its own.
 func (h *Harness) leanEffortNote(level, source, step string) {
 	f := h.cfg.OnEffort
-	if !h.cfg.Lean || h.parent != nil || f == nil {
+	if h.parent != nil || f == nil {
 		return
 	}
 	if h.effortHere.Load() && source != effortFromUser {
@@ -348,7 +348,7 @@ func (h *Harness) leanEffortNote(level, source, step string) {
 // sends another level: the record learned a refusal since (agentkit, after
 // a 400), and the step's word maps elsewhere.
 func (h *Harness) leanEffortRefresh() {
-	if !h.cfg.Lean || h.parent != nil {
+	if h.parent != nil {
 		return
 	}
 	h.lean.mu.Lock()

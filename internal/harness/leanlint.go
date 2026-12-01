@@ -12,9 +12,6 @@ import (
 // never a refusal.
 func (r *Harness) leanLint() string {
 	r = r.leanRoot()
-	if !r.cfg.Lean {
-		return ""
-	}
 	lines := leanplan.Lint(r.leanPlanNow())
 	r.lean.mu.Lock()
 	defer r.lean.mu.Unlock()

@@ -115,7 +115,7 @@ func TestRestart_DuringInFlightStart(t *testing.T) {
 	leanServerGrace = 1500 * time.Millisecond // Start returns inside the window (the legacy grace)
 	t.Cleanup(func() { leanServerGrace = old })
 	h, err := Start(context.Background(), Config{
-		Workspace: ws, Client: &scriptRunner{}, Lean: true,
+		Workspace: ws, Client: &scriptRunner{},
 		Servers: []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Args: []string{"mcp", "--root", ws}, Timeout: 20, Autostart: true}},
 	})
 	if err != nil {

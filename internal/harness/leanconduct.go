@@ -261,7 +261,7 @@ func fileHash(abs string) string {
 
 // leanConductOn: conduct is on for this (root) harness.
 func (h *Harness) leanConductOn() bool {
-	if !h.cfg.Lean || h.parent != nil {
+	if h.parent != nil {
 		return false
 	}
 	return h.cfg.Conduct || h.nudgeOn(nudgeConduct)
@@ -317,7 +317,7 @@ func (r *Harness) leanStepNote(n PlanStepNote) {
 
 // leanNoteRound counts the root's round toward the parent's own step.
 func (h *Harness) leanNoteRound(u agent.TokenUsage) {
-	if !h.cfg.Lean || h.parent != nil {
+	if h.parent != nil {
 		return
 	}
 	h.lean.mu.Lock()
@@ -510,7 +510,7 @@ func (r *Harness) leanConductState() {
 // (agentlimits.go): the answer says so, and the start is a notice.
 func (h *Harness) leanAgentRunWith(id string, d stepDispatch) (string, error) {
 	if h.parent != nil {
-		return "", errors.New(depthRefusal(true))
+		return "", errors.New(depthRefusal())
 	}
 	pl := h.leanPlanNow()
 	s := pl.Get(id)

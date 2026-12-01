@@ -30,7 +30,7 @@ func startParentOf(t *testing.T, child *scriptRunner) *Harness {
 	h, err := Start(context.Background(), Config{
 		Workspace: dir, Servers: []mcpserver.Server{}, Client: &scriptRunner{},
 		ClientFor:   func(string, string) (ChildClient, error) { return ChildClient{Runner: child}, nil },
-		SessionFile: filepath.Join(dir, "s.jsonl"), Exec: &HostShell{Dir: dir}, Lean: true,
+		SessionFile: filepath.Join(dir, "s.jsonl"), Exec: &HostShell{Dir: dir},
 	})
 	if err != nil {
 		t.Fatal(err)

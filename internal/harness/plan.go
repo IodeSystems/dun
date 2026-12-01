@@ -461,12 +461,8 @@ func (h *Harness) planTellKeyed(cs []taskgraph.Change, who, note, key string) {
 	for k, ids := range kids {
 		if sa := h.agentByID(k); sa != nil {
 			if child := sa.harness(); child != nil {
-				show := "plan_show has them"
-				if child.cfg.Lean {
-					show = "$DUN_PLAN has them"
-				}
 				child.Say(fmt.Sprintf("[control/plan] %s changed plan node(s) %s, which you own. "+
-					"%s as they are now; carry on to match.", who, strings.Join(ids, ", "), show))
+					"$DUN_PLAN has them as they are now; carry on to match.", who, strings.Join(ids, ", ")))
 			}
 		}
 	}
@@ -914,12 +910,8 @@ func (h *Harness) planTellOwner(id, text string) (string, error) {
 	if n == nil {
 		return "", fmt.Errorf("no plan node %s", id)
 	}
-	msg := fmt.Sprintf("[control/plan] The user, about plan node %s (%q): %s\n"+
-		"Change the plan to match with the plan tools (this node, or the nodes under it), then carry on.", id, n.Title, text)
-	if h.cfg.Lean {
-		msg = fmt.Sprintf("[control/plan] The user, about plan step %s (%q): %s\n"+
-			"Change the plan to match (write $DUN_PLAN, or dunctl plan), then carry on.", id, n.Title, text)
-	}
+	msg := fmt.Sprintf("[control/plan] The user, about plan step %s (%q): %s\n"+
+		"Change the plan to match (write $DUN_PLAN, or dunctl plan), then carry on.", id, n.Title, text)
 	k, lean, isAgent := planChildNum(n.Owner)
 	cmsg := msg // the child's
 	if lean {

@@ -51,11 +51,8 @@ const (
 // wholeAside is the cue on a large whole read; wholeAsideBig on one over
 // 1/wholeRoomShare of the room.
 const (
-	wholeAside    = "This read is %d tokens. Take what you need from it, then recap it on your next turn."
-	wholeAsideBig = "This read is %d tokens, over a quarter of the room left. Take what you need from it and recap it right after, this turn or the next."
-	// In lean, which has no recap tool: the same, naming dunctl recap.
-	wholeAsideLean    = "This read is %d tokens. Take what you need from it, then recap it with dunctl recap on your next turn."
-	wholeAsideBigLean = "This read is %d tokens, over a quarter of the room left. Take what you need from it and recap it with dunctl recap right after, this turn or the next."
+	wholeAside    = "This read is %d tokens. Take what you need from it, then recap it with dunctl recap on your next turn."
+	wholeAsideBig = "This read is %d tokens, over a quarter of the room left. Take what you need from it and recap it with dunctl recap right after, this turn or the next."
 )
 
 // wholeDesc is what an unranged read returns, in file_read's description.
@@ -165,21 +162,10 @@ func (h *Harness) readWhole(ctx context.Context, route *filetools.Toolset, name,
 		// the model has moved on: the key is the one that cue would claim.
 		if h.claimCue(bigCueKey(id)) {
 			h.fired(nudgeWholeRead)
-			h.AsideWith(fmt.Sprintf(wholeAsideLeanIf(wholeAsideFor(t, room), h.cfg.Lean), t), AsideOpts{Key: "recap"})
+			h.AsideWith(fmt.Sprintf(wholeAsideFor(t, room), t), AsideOpts{Key: "recap"})
 		}
 	}
 	return res
-}
-
-// wholeAsideLeanIf is the cue's lean wording when lean is set.
-func wholeAsideLeanIf(cue string, lean bool) string {
-	switch {
-	case !lean:
-		return cue
-	case cue == wholeAsideBig:
-		return wholeAsideBigLean
-	}
-	return wholeAsideLean
 }
 
 // wholeAsideFor is the cue's wording for a read of n tokens against r.

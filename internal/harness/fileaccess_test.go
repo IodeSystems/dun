@@ -38,7 +38,7 @@ func accessHarnessFiles(t *testing.T, a *accessAsker, files *mcpserver.FilesConf
 	if err := os.WriteFile(outside, []byte("alpha\nbeta\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg := Config{Workspace: ws, SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Client: &scriptRunner{}, Files: files, Lean: true}
+	cfg := Config{Workspace: ws, SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Client: &scriptRunner{}, Files: files}
 	if a != nil {
 		cfg.Ask = a.ask
 	}

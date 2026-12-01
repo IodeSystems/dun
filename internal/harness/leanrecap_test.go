@@ -27,7 +27,7 @@ func TestLean_RecapCLI_FoldAtBashResult(t *testing.T) {
 		textRound("done"),
 	}}
 	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: filepath.Join(t.TempDir(), "leanrecap.jsonl"),
-		Client: r, Exec: &HostShell{Dir: ws}, NonInteractive: true, Lean: true})
+		Client: r, Exec: &HostShell{Dir: ws}, NonInteractive: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,11 +104,11 @@ func TestLean_RecapSocket_ChildTokenAndSummary(t *testing.T) {
 
 // In lean the recap cues name dunctl recap.
 func TestLean_RecapCueWording(t *testing.T) {
-	lean := &Harness{cfg: Config{Lean: true}}
+	lean := &Harness{}
 	if a := lean.recapAdviceFor("d"); !strings.Contains(a, "dunctl recap") || strings.Contains(a, "recap({") {
 		t.Fatalf("lean: %s", a)
 	}
-	if wholeAsideLeanIf(wholeAside, true) != wholeAsideLean || wholeAsideLeanIf(wholeAsideBig, true) != wholeAsideBigLean {
+	if !strings.Contains(wholeAside, "dunctl recap") || !strings.Contains(wholeAsideBig, "dunctl recap") {
 		t.Fatal("lean whole-read wording")
 	}
 }
