@@ -630,6 +630,16 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			em.emit(&proto.ControlEvent{ID: id, Message: msg})
 			return
 		}
+		// /skill drafts|show|approve|reject: the drafts skill extraction
+		// wrote, and the person's review of them (dun/skilldrafts.go).
+		if id == "skilldrafts" {
+			msg, err := h.SkillDraftsCommand(action)
+			if err != nil {
+				msg = "skill: " + err.Error()
+			}
+			em.emit(&proto.ControlEvent{ID: id, Action: action, Message: msg})
+			return
+		}
 		// An MCP prompt, run as a slash command: rendered here, sent back for
 		// the UI to submit as the user's message — so it is echoed, queued and
 		// recorded exactly like one typed.
