@@ -40,6 +40,8 @@ type leanState struct {
 	announcing sync.WaitGroup
 
 	mu sync.Mutex
+	// checks are the done-when checks running, by step (leancheck.go).
+	checks map[string]*checkFlight
 	// lastText is the plan file's text as dun last wrote or kept it
 	// (leanplanfile.go); the plan itself is the session's plan store.
 	lastText string
@@ -274,6 +276,10 @@ type planParams struct {
 	Tier     string   `json:"tier"`
 	Model    string   `json:"model"`
 	Dry      bool     `json:"dry"`
+	// CheckTimeout bounds plan.close's done-when check (a Go duration or seconds).
+	CheckTimeout string `json:"check_timeout"`
+	// ctx is the request's: it ends when the client goes (not from JSON).
+	ctx context.Context
 }
 
 // parentOnly refuses a child's token on a parent's operation.
@@ -293,7 +299,7 @@ func parentOnly(c ctl.Caller) (*Harness, error) {
 func (h *Harness) leanHandlers(srv *ctl.Server) {
 	h.leanRecapHandler(srv) // dunctl recap (leanrecap.go)
 	plan := func(f func(h *Harness, p planParams) (string, error)) ctl.Handler {
-		return func(_ context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
+		return func(ctx context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
 			ph, err := parentOnly(c)
 			if err != nil {
 				return nil, err
@@ -304,6 +310,7 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 					return nil, err
 				}
 			}
+			p.ctx = ctx
 			out, err := f(ph, p)
 			if err != nil {
 				return nil, err
@@ -343,7 +350,14 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 				return fmt.Sprintf("Step %s is %s.", p.ID, done), nil
 			}
 			if to == taskgraph.Done {
-				if err := h.leanCloseCheck(p.ID); err != nil {
+				timeout, err := checkTimeoutFor(p.CheckTimeout)
+				if err != nil {
+					return "", err
+				}
+				if p.ctx == nil {
+					p.ctx = context.Background()
+				}
+				if err := h.leanCloseCheck(p.ctx, p.ID, timeout); err != nil {
 					return "", err
 				}
 			}
