@@ -1,9 +1,10 @@
 // Package sesslist is the one fast session listing: `dun sessions` and the
 // TUI's /resume picker both build their rows with Collect.
 //
-// dund's session list says whether a session's engine runs, not what it is
-// doing, so a status is running, stopped (dund knows it, no engine) or saved
-// (a file only; every session when dund is down). The last request is read
+// A status is running (dund holds an engine), stopped (dund knows it, no
+// engine) or saved (a file only; every session when dund is down); a running
+// session also has dund's live columns (Row.Live): what the engine does, its
+// last event, the clients attached and the prompts they wait on. The last request is read
 // from the end of the transcript, and only for the rows returned: the store
 // is tens of megabytes.
 package sesslist
@@ -30,6 +31,90 @@ type Row struct {
 	LastActive time.Time `json:"last_active"`
 	Last       string    `json:"last_request,omitempty"`
 	Attached   int       `json:"attached,omitempty"`
+	// What dund says the session does now (proto.SessionSummary): the
+	// engine's state (busy, asking, idle), its last event and when, the
+	// clients attached, the prompts they wait on and since when, and
+	// whether that looks like an editor spinning on a turn dun does not run
+	// (proto.SessionSummary.Spinning).
+	State        string              `json:"state,omitempty"`
+	LastEvent    string              `json:"last_event,omitempty"`
+	LastEventAt  string              `json:"last_event_at,omitempty"`
+	Clients      []proto.ClientState `json:"clients,omitempty"`
+	Pending      int                 `json:"pending,omitempty"`
+	PendingSince string              `json:"pending_since,omitempty"`
+	Spinning     bool                `json:"spinning,omitempty"`
+}
+
+// Live fills r's live columns from dund's summary of the session.
+func (r *Row) Live(s proto.SessionSummary, now time.Time) {
+	r.State, r.LastEvent, r.LastEventAt, r.Clients = s.State, s.LastEvent, s.LastEventAt, s.Clients
+	n, since := s.Pending()
+	r.Pending, r.PendingSince = n, ""
+	if !since.IsZero() {
+		r.PendingSince = since.UTC().Format(time.RFC3339)
+	}
+	r.Spinning = s.Spinning(now)
+}
+
+// StatusText is the status shown: the engine's state while it runs
+// (busy, asking, idle), else Status.
+func (r Row) StatusText() string {
+	if r.Status == "running" && r.State != "" {
+		return r.State
+	}
+	return r.Status
+}
+
+// ClientsText names the attached clients: "acp IntelliJ IDEA 2026.3, tui";
+// "-" with none.
+func ClientsText(cs []proto.ClientState) string {
+	if len(cs) == 0 {
+		return "-"
+	}
+	parts := make([]string, 0, len(cs))
+	for _, c := range cs {
+		parts = append(parts, strings.TrimSpace(c.Kind+" "+c.Name))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// PendingText is the prompts waiting and the oldest one's age: "2 (45s)";
+// "-" with none.
+func PendingText(n int, since string, now time.Time) string {
+	if n == 0 {
+		return "-"
+	}
+	t, err := time.Parse(time.RFC3339, since)
+	if err != nil {
+		return strconv.Itoa(n)
+	}
+	return strconv.Itoa(n) + " (" + Dur(now.Sub(t)) + ")"
+}
+
+// EventText is the last event and its age: "turn_state 12s"; "-" unknown.
+func EventText(kind, at string, now time.Time) string {
+	if kind == "" {
+		return "-"
+	}
+	t, err := time.Parse(time.RFC3339, at)
+	if err != nil {
+		return kind
+	}
+	return kind + " " + Dur(now.Sub(t))
+}
+
+// Dur is a short duration: 45s, 3m, 2h, 4d.
+func Dur(d time.Duration) string {
+	d = max(d, 0)
+	switch {
+	case d < time.Minute:
+		return strconv.Itoa(int(d.Seconds())) + "s"
+	case d < time.Hour:
+		return strconv.Itoa(int(d.Minutes())) + "m"
+	case d < 48*time.Hour:
+		return strconv.Itoa(int(d.Hours())) + "h"
+	}
+	return strconv.Itoa(int(d.Hours()/24)) + "d"
 }
 
 // Opts says what to list.
@@ -39,6 +124,8 @@ type Opts struct {
 	N   int    // rows; 0 = all
 	// Dund lists dund's sessions; an error means dund is down.
 	Dund func() ([]proto.SessionSummary, error)
+	// Now is the time the live columns are measured at; zero: time.Now().
+	Now time.Time
 }
 
 // Collect merges dund's list with the session files. Rows of WS come first,
@@ -80,6 +167,10 @@ func Collect(o Opts) (rows []Row, total int, dundUp bool) {
 			}
 		}
 	}
+	now := o.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
 	list, err := o.Dund()
 	dundUp = err == nil
 	for _, s := range list {
@@ -92,6 +183,7 @@ func Collect(o Opts) (rows []Row, total int, dundUp bool) {
 		if s.Running {
 			r.Status = "running"
 		}
+		r.Live(s, now)
 		if t, err := time.Parse(time.RFC3339, s.LastActive); err == nil {
 			r.LastActive = t
 		}

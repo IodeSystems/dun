@@ -19,29 +19,35 @@ import (
 )
 
 // `dun sessions`: the sessions of this workspace (--all: every workspace),
-// newest first, one line each: id, directory, status, age, last request.
+// newest first, one line each: id, directory, status, age, clients, pending
+// prompts, last event, last request.
 //
 // Live state comes from dund's session list (the call the TUI's picker
-// makes). dund reports whether a session's engine runs, not what the engine
-// is doing, so the status is running / stopped / saved; with dund down every
-// session is saved. The last request is read from the end of the transcript
+// makes): a running session's status is its engine's (busy, asking, idle),
+// else stopped or saved; with dund down every session is saved. The last request is read from the end of the transcript
 // (harness.LastAsk), and only for the rows shown.
 
 const sessionsHelp = `dun sessions — the sessions dun keeps, newest first
 
   dun sessions [--all] [-n N] [--json] [--workspace DIR]
 
-One line per session: id, [directory], status, age, last request.
+One line per session: id, [directory], status, age, clients, pending
+prompts, last event, last request.
 
   --all            every workspace's sessions (adds the directory column)
   -n N             at most N rows (default 20; 0: all)
   --json           {"sessions": [...], "total": N, "dund": bool} for scripts (total: sessions found, not all checked)
   --workspace DIR  another workspace than the current directory
 
-Status: running (dund holds a live engine), stopped (dund knows the
-session, no engine), saved (a file only; every session when dund is down).
-Age is the last activity. The request is the last thing you asked, cut to
-the terminal width.
+Status: busy (a turn runs), asking (a question or approval waits for
+you), idle — dund holds a live engine; stopped (dund knows the session, no
+engine), saved (a file only; every session when dund is down). Age is the
+last activity. Clients are the ones attached (tui, acp and the editor's
+name, headless). Pending is the editor prompts waiting for their answer and
+the oldest's age; last event is the engine's last event and its age.
+SPINNING marks a session whose editor waits on prompts while the engine is
+not busy and has said nothing for 30s. The request is the last thing you
+asked, cut to the terminal width.
 
 dun --sessions is the same as dun sessions.`
 
@@ -119,7 +125,7 @@ func sessionsRun(o sessionsOpts, out, errw io.Writer) int {
 	if o.now.IsZero() {
 		o.now = time.Now()
 	}
-	rows, total, dundUp := sesslist.Collect(sesslist.Opts{WS: o.ws, All: o.all, N: o.n, Dund: o.dund})
+	rows, total, dundUp := sesslist.Collect(sesslist.Opts{WS: o.ws, All: o.all, N: o.n, Dund: o.dund, Now: o.now})
 	if o.json {
 		if rows == nil {
 			rows = []sesslist.Row{}
@@ -160,16 +166,28 @@ func sessionsWidth(out io.Writer) int {
 
 func renderSessions(out io.Writer, rows []sesslist.Row, total int, o sessionsOpts) {
 	const dirW = 28
+	const clientW, eventW = 20, 16
 	idW := 0
+	live := false // the live columns, only when a row has them
 	for _, r := range rows {
 		idW = max(idW, len(r.ID))
+		live = live || r.State != "" || len(r.Clients) > 0 || r.LastEvent != ""
 	}
 	for _, r := range rows {
 		line := textfmt.Pad(r.ID, idW)
 		if o.all {
 			line += "  " + textfmt.Pad(sesslist.ClipLeft(sesslist.TildeDir(r.Workspace), dirW), dirW)
 		}
-		line += "  " + textfmt.Pad(r.Status, 7) + "  " + textfmt.Pad(sesslist.Age(r.LastActive, o.now), 8) + "  "
+		line += "  " + textfmt.Pad(r.StatusText(), 7) + "  " + textfmt.Pad(sesslist.Age(r.LastActive, o.now), 8)
+		if live {
+			line += "  " + textfmt.Pad(textfmt.ClipRune(sesslist.ClientsText(r.Clients), clientW), clientW) +
+				"  " + textfmt.Pad(sesslist.PendingText(r.Pending, r.PendingSince, o.now), 8) +
+				"  " + textfmt.Pad(textfmt.ClipRune(sesslist.EventText(r.LastEvent, r.LastEventAt, o.now), eventW), eventW)
+			if r.Spinning {
+				line += "  SPINNING"
+			}
+		}
+		line += "  "
 		ask := textfmt.OneLine(r.Last)
 		if ask == "" {
 			ask = "-"
