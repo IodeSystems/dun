@@ -21,7 +21,7 @@ func TestUntilStatus(t *testing.T) {
 		t.Errorf("busy status lacks the run:\n%s", v)
 	}
 	m.busy = false
-	m = m.handleEvent(evMsg{"type": "notification", "kind": "until", "text": "until: stopped · turn cap 3 reached (turn 3 of 3)"})
+	m = m.handleEvent(evMsg{"type": "notification", "kind": "until", "text": "until: stopped · turn cap 3 reached (until step 3 of 3)"})
 	if v := stripANSI(m.View().Content); !strings.Contains(v, "⟳ until: stopped · turn cap 3 reached") {
 		t.Errorf("stop line missing:\n%s", v)
 	}
