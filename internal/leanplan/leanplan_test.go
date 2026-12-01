@@ -244,3 +244,34 @@ func TestNext(t *testing.T) {
 		t.Errorf("none ready: %+v", n)
 	}
 }
+
+// The effort scale (USER 2026-12-01): words and integers are the tier, a
+// decimal also the level; the plan file takes it, and refuses the rest
+// with the scale's words.
+func TestParseEffort_Scale(t *testing.T) {
+	for in, want := range map[string]struct {
+		tier string
+		frac int
+	}{
+		"": {"", -1}, "low": {"low", -1}, " High ": {"high", -1}, "1": {"low", -1}, "2": {"medium", -1}, "3": {"high", -1},
+		"1.0": {"low", 0}, "2.5": {"medium", 5}, "3.9": {"high", 9},
+	} {
+		tier, frac, err := ParseEffort(in)
+		if err != nil || tier != want.tier || frac != want.frac {
+			t.Errorf("%q: %q %d %v", in, tier, frac, err)
+		}
+	}
+	for _, bad := range []string{"0", "4", "0.5", "4.0", "2.55", "2.", ".5", "huge", "xhigh", "1,5"} {
+		if _, _, err := ParseEffort(bad); err == nil {
+			t.Errorf("%q taken", bad)
+		}
+	}
+	ok := "## 1 [ ] a\neffort: 2.5\ndone when: x\n\n## 2 [ ] b\neffort: 3\ndone when: x\n"
+	if _, probs := Parse(ok); len(probs) != 0 {
+		t.Errorf("scale refused: %v", probs)
+	}
+	_, probs := Parse("## 1 [ ] a\neffort: 4.2\ndone when: x\n")
+	if len(probs) != 1 || !strings.Contains(Problems(probs).Error(), "want "+EffortScaleWords) {
+		t.Errorf("4.2: %v", probs)
+	}
+}

@@ -14,9 +14,9 @@ import (
 
 func tierSet() []Tier {
 	return []Tier{
-		{Name: TierFast, Provider: "local", Model: "small", Effort: EffortLow, Use: "mechanical work"},
-		{Name: TierWork, Use: "scoped research"}, // no model: the child default
-		{Name: TierThink, Model: "big-think", Effort: EffortHigh, Use: "planning"},
+		{Name: TierLow, Provider: "local", Model: "small", Effort: EffortLow, Use: "mechanical work"},
+		{Name: TierMedium, Use: "scoped research"}, // no model: the child default
+		{Name: TierHigh, Model: "big-think", Effort: EffortHigh, Use: "planning"},
 	}
 }
 
@@ -26,7 +26,7 @@ func TestSubAgent_OnATier(t *testing.T) {
 	var asked []askedFor
 	h := startParentOn(t, &scriptRunner{rounds: []roundFn{textRound("done")}}, &asked)
 	h.cfg.Tiers = tierSet()
-	sa, err := h.spawnAgentFor(context.Background(), "say done", TierFast, "", "", "", "", "", "")
+	sa, err := h.spawnAgentFor(context.Background(), "say done", TierLow, "", "", "", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,10 +34,10 @@ func TestSubAgent_OnATier(t *testing.T) {
 	if len(asked) != 1 || asked[0] != (askedFor{"local", "small"}) {
 		t.Errorf("ClientFor was asked %v", asked)
 	}
-	if got := h.Agents()[0]; got.Tier != TierFast || got.Model != "fast: small (local), effort low" {
+	if got := h.Agents()[0]; got.Tier != TierLow || got.Model != "low: small (local), effort low" {
 		t.Errorf("agents pane: %+v", got)
 	}
-	if rec := loadAgentState(sa.h.cfg.SessionFile); rec.Tier != TierFast || rec.Model != "small" {
+	if rec := loadAgentState(sa.h.cfg.SessionFile); rec.Tier != TierLow || rec.Model != "small" {
 		t.Errorf("record %+v", rec)
 	}
 }
@@ -54,7 +54,7 @@ func TestSideRunner(t *testing.T) {
 	var asked []askedFor
 	h := &Harness{cfg: Config{
 		Tiers:         tierSet(),
-		SideCallTiers: map[string]string{"journal": TierFast, "fold": TierSession, "commit": TierWork, "rules": TierThink},
+		SideCallTiers: map[string]string{"journal": TierLow, "fold": TierSession, "commit": TierMedium, "rules": TierHigh},
 		ClientFor: func(provider, model string) (ChildClient, error) {
 			asked = append(asked, askedFor{provider, model})
 			if model == "big-think" {
@@ -132,7 +132,7 @@ func TestSideRunner_RetriesOnTheSession(t *testing.T) {
 		session := &scriptRunner{rounds: []roundFn{textRound("from the session")}}
 		h := &Harness{cfg: Config{
 			Tiers:         tierSet(),
-			SideCallTiers: map[string]string{"journal": TierFast},
+			SideCallTiers: map[string]string{"journal": TierLow},
 			ClientFor:     func(string, string) (ChildClient, error) { return ChildClient{Runner: tierR}, nil },
 		}}
 		text, errMsg, _, err := collectText(context.Background(), h.sideRunner("journal", session), []llm.Message{{Role: "user", Content: "x"}}, nil, nil)
@@ -145,7 +145,7 @@ func TestSideRunner_RetriesOnTheSession(t *testing.T) {
 	session := &scriptRunner{}
 	h := &Harness{cfg: Config{
 		Tiers:         tierSet(),
-		SideCallTiers: map[string]string{"journal": TierFast},
+		SideCallTiers: map[string]string{"journal": TierLow},
 		ClientFor:     func(string, string) (ChildClient, error) { return ChildClient{Runner: tierR}, nil },
 	}}
 	text, _, _, _ := collectText(context.Background(), h.sideRunner("journal", session), []llm.Message{{Role: "user", Content: "x"}}, nil, nil)
@@ -153,7 +153,7 @@ func TestSideRunner_RetriesOnTheSession(t *testing.T) {
 		t.Errorf("%q, session asked %d times", text, len(session.sent))
 	}
 	// A tier whose provider is not logged in is the session's at once.
-	h.cfg.Tiers = []Tier{{Name: TierFast, Provider: "gone", Model: "small", Off: "no saved provider gone"}}
+	h.cfg.Tiers = []Tier{{Name: TierLow, Provider: "gone", Model: "small", Off: "no saved provider gone"}}
 	if got := h.sideRunnerRaw("journal", session); got != agent.LLMRunner(session) {
 		t.Errorf("an off tier got %T", got)
 	}
@@ -167,9 +167,9 @@ func TestSubAgent_SilentFallbackIsSaid(t *testing.T) {
 	h.cfg.ClientFor = func(string, string) (ChildClient, error) { return ChildClient{}, errors.New("no such model") }
 	for _, c := range []struct{ tier, model, want string }{
 		{"", "missing", "missing unavailable: no such model; ran on this session's model"},
-		{TierFast, "", "tier fast unavailable: no such model; ran on this session's model"},
+		{TierLow, "", "tier low unavailable: no such model; ran on this session's model"},
 	} {
-		h.cfg.Tiers = []Tier{{Name: TierFast, Model: "missing"}}
+		h.cfg.Tiers = []Tier{{Name: TierLow, Model: "missing"}}
 		sa, err := h.spawnAgentFor(context.Background(), "x", c.tier, "", c.model, "", "", "", "")
 		if err != nil {
 			t.Fatal(err)

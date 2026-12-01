@@ -24,9 +24,9 @@ const leanStepUpAfter = 2
 func (h *Harness) leanStep() (id, effort string) {
 	pl := h.leanPlanNow()
 	if h.cfg.LeanStep != "" {
-		if s := pl.Get(h.cfg.LeanStep); s != nil {
-			return s.ID, orStr(h.cfg.LeanEffort, s.Effort)
-		}
+		// A child: the effort its spawn named (the call's, or the step's
+		// decimal), not the step's word, which picked its tier and leaves
+		// the tier's default effort (leantier.go).
 		return h.cfg.LeanStep, h.cfg.LeanEffort
 	}
 	if s := h.leanOwnStep(pl); s != nil {
@@ -68,7 +68,15 @@ func (h *Harness) leanEffort(base string) string {
 // word is the level of that name (agentkit's clamp then applies as to any
 // level). On low, medium, xhigh: low, medium, xhigh; on minimal … xhigh:
 // minimal, medium, xhigh.
+//
+// A scale value (effortscale.go): a decimal is its rung of the model's
+// ladder (scaleLevel); a bare integer is its tier's word.
 func leanStepLevel(p ModelProfile, word string) string {
+	if _, frac, err := parseScale(word); err == nil && frac >= 0 {
+		return scaleLevel(p, frac)
+	} else if err == nil && isScale(word) {
+		word = leanTierOfEffort(word) // 1 low, 2 medium, 3 high
+	}
 	if word != EffortLow && word != EffortMedium && word != EffortHigh || p.client == nil {
 		return word
 	}

@@ -79,8 +79,8 @@ type DunConfig struct {
 	// > the old fields above (model, vision_model) > a default. Writers
 	// (/model use) write this map; the old fields are read, not migrated.
 	Facets map[string]Facet `json:"facets,omitempty"`
-	// Tiers are the model tiers a sub-agent or a side call runs on (fast,
-	// work, think; tiers.go). Only this file names their models: a repo's
+	// Tiers are the model tiers a sub-agent or a side call runs on (low,
+	// medium, high; the old names fast, work, think are read; tiers.go). Only this file names their models: a repo's
 	// dun.json may set use and default_tier, nothing else.
 	Tiers       map[string]Tier `json:"tiers,omitempty"`
 	DefaultTier string          `json:"default_tier,omitempty"`
@@ -467,6 +467,7 @@ func LoadConfigFile(path string) DunConfig {
 	if b, err := os.ReadFile(path); err == nil {
 		_ = json.Unmarshal(b, &c)
 	}
+	c.canonTiers() // old tier names (fast, work, think) as the new
 	return c
 }
 

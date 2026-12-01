@@ -35,7 +35,7 @@ import (
 // that edits the file by hand.
 const Header = `<!-- One section per step:
 ## <id> [ ] <title>        box: [ ] todo [>] doing [x] done [!] blocked [-] dropped
-effort: low|medium|high · needs: 1,2
+effort: low|medium|high, or 1.0-3.9 · needs: 1,2
 done when: <a check>
 account: <for done> / reason: <for block or drop>
 
@@ -592,10 +592,11 @@ var brokenHead = regexp.MustCompile(`^## \S+ \[[^\]]*\]`)
 
 // stepWords puts taskgraph's words in the plan's.
 var stepWords = strings.NewReplacer("the node is gone", "is gone", "nodes", "steps", "a node", "a step", "node ", "step ",
-	"done_when", "done when")
+	"done_when", "done when", "is not known (low, medium or high)", "is not known: want "+EffortScaleWords)
 
-// Efforts are the levels a step may name (taskgraph's).
-var Efforts = slices.Clone(taskgraph.Efforts)
+// Efforts are the values a step's effort may take (effort.go): taskgraph's
+// list, widened to the scale.
+var Efforts = scaleEfforts()
 
 // Next is the step auto-advance gives the parent: the first in plan order
 // that can start (todo, its needs done) and that no child owns; nil none.

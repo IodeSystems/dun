@@ -471,7 +471,7 @@ func childSessionFile(parent string, num int) string {
 
 // where is what the child runs on: its model, its provider when that is not
 // the session's, and its effort when it was given one; led by its tier when
-// a tier picked the model ("fast: m (gw)").
+// a tier picked the model ("low: m (gw)").
 func (s *subAgent) where() string {
 	w := s.model
 	if s.tier != "" {
@@ -653,9 +653,23 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	// The role (roles.go): child:<tier>, its model and effort by one
 	// precedence; a model given overrides the tier, a tier with no model is
 	// the child default.
-	tier = strings.ToLower(strings.TrimSpace(tier))
+	tier = canonTier(tier)
 	if tier != "" && !isTierName(tier) {
 		return nil, fmt.Errorf("tier %q: want %s", tier, strings.Join(TierNames, ", "))
+	}
+	// A scale value (effortscale.go: it starts with a digit) names the tier
+	// when the call names none, and its decimal the level on the model the
+	// child gets, set below; a bare integer leaves the tier's default.
+	scaleFrac := -1
+	if isScale(strings.TrimSpace(effort)) {
+		t, frac, err := parseScale(effort)
+		if err != nil {
+			return nil, err
+		}
+		if tier == "" {
+			tier = t
+		}
+		scaleFrac, effort = frac, ""
 	}
 	if effort != "" {
 		e, ok := NormalizeEffort(effort)
@@ -734,6 +748,9 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	// the session's). Unset: the child loads the saved /effort level, as
 	// before roles; shown clamped to its model.
 	prof := h.runProfile(run)
+	if scaleFrac >= 0 {
+		role.Effort.Wanted, role.EffortSource = scaleLevel(prof, scaleFrac), srcCall
+	}
 	eff := efforts.Clamp(prof, role.Effort.Wanted)
 	if role.Effort.Wanted == "" {
 		eff = efforts.Clamp(prof, LoadEffort())

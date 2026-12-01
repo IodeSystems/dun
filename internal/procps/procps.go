@@ -391,7 +391,7 @@ func Owner(root string, sessions []proto.ProcSession) (proto.ProcSession, bool) 
 }
 
 // agentOf is "sub-agent #N " when the argv names a sub-agent's tree, with
-// its tier when it has one ("sub-agent #N (fast) ").
+// its tier when it has one ("sub-agent #N (low) ").
 func agentOf(argv []string, s proto.ProcSession) string {
 	for _, ag := range s.Agents {
 		if ag.Dir == "" {
@@ -410,7 +410,7 @@ func agentOf(argv []string, s proto.ProcSession) string {
 	return ""
 }
 
-// agentTier is " (fast)" for a child a model tier picked the model of, with
+// agentTier is " (low)" for a child a model tier picked the model of, with
 // the level its requests send: " (fast, effort minimal)".
 func agentTier(ag proto.ProcAgent) string {
 	if w := agentWhat(ag); w != "" {
@@ -419,7 +419,7 @@ func agentTier(ag proto.ProcAgent) string {
 	return ""
 }
 
-// agentWhat is a child's tier and effective effort: "fast, effort low".
+// agentWhat is a child's tier and effective effort: "low, effort low".
 func agentWhat(ag proto.ProcAgent) string {
 	var parts []string
 	if ag.Tier != "" {

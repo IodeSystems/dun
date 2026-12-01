@@ -61,11 +61,11 @@ func TestRoles_SideCallKindsMatchConfig(t *testing.T) {
 // $DUN_HOME config > the built-in default.
 func TestResolve_Precedence(t *testing.T) {
 	cfg := Config{Tiers: []Tier{
-		{Name: TierFast, Provider: "local", Model: "small", Source: "flag"},
-		{Name: TierWork},
-		{Name: TierThink, Model: "big-think", Effort: EffortMedium, Source: "config"},
+		{Name: TierLow, Provider: "local", Model: "small", Source: "flag"},
+		{Name: TierMedium},
+		{Name: TierHigh, Model: "big-think", Effort: EffortMedium, Source: "config"},
 	}, ChildProvider: "kids", ChildModel: "child-m", ChildSource: "config",
-		SideCallTiers: map[string]string{"journal": TierFast, "fold": TierFast}, SideCallSources: map[string]string{"journal": "config"}}
+		SideCallTiers: map[string]string{"journal": TierLow, "fold": TierLow}, SideCallSources: map[string]string{"journal": "config"}}
 	r := RoleResolver{Cfg: cfg, MainEffort: EffortHigh, MainSource: srcEffort, Saved: EffortHigh}
 	type want struct{ model, msrc, tier, wanted, esrc string }
 	for _, c := range []struct {
@@ -76,20 +76,20 @@ func TestResolve_Precedence(t *testing.T) {
 	}{
 		{"main: /effort", RoleMain, RoleArg{}, nil, want{"", srcSession, "", EffortHigh, srcEffort}},
 		{"main: the call", RoleMain, RoleArg{Effort: EffortLow}, nil, want{"", srcSession, "", EffortLow, srcCall}},
-		{"fast: built-in lowest", ChildRole(TierFast), RoleArg{}, nil, want{"small", "tier fast · flag", TierFast, EffortLowest, "tier default (fast→lowest)"}},
-		{"think: tier's effort over the built-in high", ChildRole(TierThink), RoleArg{}, nil, want{"big-think", "tier think · config", TierThink, EffortMedium, "tiers.think.effort"}},
-		{"think: the call's effort", ChildRole(TierThink), RoleArg{Effort: EffortOff}, nil, want{"big-think", "tier think · config", TierThink, EffortOff, srcCall}},
-		{"work: no model is the child default, inheriting", ChildRole(TierWork), RoleArg{}, nil, want{"child-m", "facets.child · config", "", "", srcInherit}},
-		{"a model overrides the tier, its effort too", ChildRole(TierThink), RoleArg{Model: "named"}, nil, want{"named", srcCall, "", "", srcInherit}},
-		{"--child-effort over the tier's", ChildRole(TierThink), RoleArg{}, func(c *Config) { c.ChildEffort, c.ChildEffortSource = EffortLow, "--child-effort" },
-			want{"big-think", "tier think · config", TierThink, EffortLow, "--child-effort"}},
-		{"facets.child's effort under the tier's", ChildRole(TierThink), RoleArg{}, func(c *Config) { c.ChildEffort, c.ChildEffortSource = EffortLow, "facets.child" },
-			want{"big-think", "tier think · config", TierThink, EffortMedium, "tiers.think.effort"}},
-		{"facets.child's effort over the built-in", ChildRole(TierFast), RoleArg{}, func(c *Config) { c.ChildEffort, c.ChildEffortSource = EffortLow, "facets.child" },
-			want{"small", "tier fast · flag", TierFast, EffortLow, "facets.child"}},
-		{"the default tier", "child:", RoleArg{}, func(c *Config) { c.DefaultTier = TierFast }, want{"small", "tier fast · flag", TierFast, EffortLowest, "tier default (fast→lowest)"}},
-		{"journal on its side_calls tier", "journal", RoleArg{}, nil, want{"small", "side_calls fast · config", TierFast, "", ""}},
-		{"fold: lowest on its tier", "fold", RoleArg{}, nil, want{"small", "side_calls fast · default", TierFast, EffortLowest, srcDefault}},
+		{"fast: built-in lowest", ChildRole(TierLow), RoleArg{}, nil, want{"small", "tier low · flag", TierLow, EffortLowest, "tier default (low→lowest)"}},
+		{"think: tier's effort over the built-in high", ChildRole(TierHigh), RoleArg{}, nil, want{"big-think", "tier high · config", TierHigh, EffortMedium, "tiers.high.effort"}},
+		{"think: the call's effort", ChildRole(TierHigh), RoleArg{Effort: EffortOff}, nil, want{"big-think", "tier high · config", TierHigh, EffortOff, srcCall}},
+		{"work: no model is the child default, inheriting", ChildRole(TierMedium), RoleArg{}, nil, want{"child-m", "facets.child · config", "", "", srcInherit}},
+		{"a model overrides the tier, its effort too", ChildRole(TierHigh), RoleArg{Model: "named"}, nil, want{"named", srcCall, "", "", srcInherit}},
+		{"--child-effort over the tier's", ChildRole(TierHigh), RoleArg{}, func(c *Config) { c.ChildEffort, c.ChildEffortSource = EffortLow, "--child-effort" },
+			want{"big-think", "tier high · config", TierHigh, EffortLow, "--child-effort"}},
+		{"facets.child's effort under the tier's", ChildRole(TierHigh), RoleArg{}, func(c *Config) { c.ChildEffort, c.ChildEffortSource = EffortLow, "facets.child" },
+			want{"big-think", "tier high · config", TierHigh, EffortMedium, "tiers.high.effort"}},
+		{"facets.child's effort over the built-in", ChildRole(TierLow), RoleArg{}, func(c *Config) { c.ChildEffort, c.ChildEffortSource = EffortLow, "facets.child" },
+			want{"small", "tier low · flag", TierLow, EffortLow, "facets.child"}},
+		{"the default tier", "child:", RoleArg{}, func(c *Config) { c.DefaultTier = TierLow }, want{"small", "tier low · flag", TierLow, EffortLowest, "tier default (low→lowest)"}},
+		{"journal on its side_calls tier", "journal", RoleArg{}, nil, want{"small", "side_calls low · config", TierLow, "", ""}},
+		{"fold: lowest on its tier", "fold", RoleArg{}, nil, want{"small", "side_calls low · default", TierLow, EffortLowest, srcDefault}},
 		{"rescue: the session's", "rescue", RoleArg{}, nil, want{"", srcSession, "", EffortLowest, srcDefault}},
 	} {
 		rr := r
@@ -104,8 +104,8 @@ func TestResolve_Precedence(t *testing.T) {
 	}
 	// An unavailable tier is the child default, said.
 	rr := r
-	rr.Cfg.Tiers = []Tier{{Name: TierFast, Provider: "gone", Model: "small", Off: "no saved provider gone"}}
-	if got := rr.Resolve(ChildRole(TierFast), RoleArg{}); got.Model != "child-m" || got.Tier != "" || got.Note != "tier fast unavailable: no saved provider gone" || got.Effort.Wanted != "" {
+	rr.Cfg.Tiers = []Tier{{Name: TierLow, Provider: "gone", Model: "small", Off: "no saved provider gone"}}
+	if got := rr.Resolve(ChildRole(TierLow), RoleArg{}); got.Model != "child-m" || got.Tier != "" || got.Note != "tier low unavailable: no saved provider gone" || got.Effort.Wanted != "" {
 		t.Errorf("off tier: %+v", got)
 	}
 }
@@ -178,7 +178,7 @@ func TestSideRunner_WindowFallsBack(t *testing.T) {
 		session := &scriptRunner{rounds: []roundFn{textRound("from the session")}}
 		h := &Harness{cfg: Config{
 			Tiers:         tierSet(),
-			SideCallTiers: map[string]string{"suggest": TierFast},
+			SideCallTiers: map[string]string{"suggest": TierLow},
 			ClientFor:     func(string, string) (ChildClient, error) { return ChildClient{Runner: tierR}, nil },
 		}}
 		h.windows.Store("local\x00small", c.window) // no model-list GET
@@ -201,7 +201,7 @@ func TestSideRunner_EffortClampedToTheTier(t *testing.T) {
 	tierR := capsRunner{scriptRunner: &scriptRunner{rounds: []roundFn{textRound("ok")}}, client: thinkingOnlyClient("small"), opts: &sent}
 	h := &Harness{client: &scriptRunner{}, cfg: Config{
 		Tiers:         tierSet(),
-		SideCallTiers: map[string]string{"journal": TierFast},
+		SideCallTiers: map[string]string{"journal": TierLow},
 		ClientFor:     func(string, string) (ChildClient, error) { return ChildClient{Runner: tierR}, nil },
 	}}
 	r := h.sideRunnerRaw("journal", &scriptRunner{}).(tierRetry)
@@ -228,8 +228,8 @@ func TestSubAgent_TierProfile(t *testing.T) {
 	h := startParentOn(t, &scriptRunner{rounds: []roundFn{textRound("done"), textRound("done")}}, &asked)
 	only := capsRunner{scriptRunner: &scriptRunner{rounds: []roundFn{textRound("done")}}, client: thinkingOnlyClient("small")}
 	h.cfg.ClientFor = func(provider, model string) (ChildClient, error) { return ChildClient{Runner: only}, nil }
-	h.cfg.Tiers = []Tier{{Name: TierFast, Provider: "local", Model: "small"}}
-	sa, err := h.spawnAgentFor(context.Background(), "x", TierFast, "", "", "", "", "", "")
+	h.cfg.Tiers = []Tier{{Name: TierLow, Provider: "local", Model: "small"}}
+	sa, err := h.spawnAgentFor(context.Background(), "x", TierLow, "", "", "", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,12 +247,12 @@ func TestSubAgent_TierProfile(t *testing.T) {
 	h.cfg.ClientFor = func(provider, model string) (ChildClient, error) {
 		return ChildClient{Runner: capsRunner{scriptRunner: &scriptRunner{}, client: c}}, nil
 	}
-	sa, err = h.spawnAgentFor(context.Background(), "x", TierFast, "", "", "", "", "", "")
+	sa, err = h.spawnAgentFor(context.Background(), "x", TierLow, "", "", "", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitIdle(t, sa)
-	if sa.note != "tier fast unavailable: small takes no tool calls (tools.supported=false); ran on the session's model" || sa.tierName() != "" {
+	if sa.note != "tier low unavailable: small takes no tool calls (tools.supported=false); ran on the session's model" || sa.tierName() != "" {
 		t.Errorf("no-tools tier: note %q tier %q", sa.note, sa.tierName())
 	}
 }
@@ -266,12 +266,12 @@ func TestRoles_NoConfigSendsAsBefore(t *testing.T) {
 	h.effort.Store(LoadEffort())
 	type row struct{ wanted, effective string }
 	want := map[string]row{
-		RoleMain:             {EffortDefault, EffortDefault},
-		ChildRole(TierFast):  {"", EffortDefault},
-		ChildRole(TierWork):  {"", EffortDefault},
-		ChildRole(TierThink): {"", EffortDefault},
-		"fold":               {EffortLowest, EffortOff},
-		"rescue":             {EffortLowest, EffortOff},
+		RoleMain:              {EffortDefault, EffortDefault},
+		ChildRole(TierLow):    {"", EffortDefault},
+		ChildRole(TierMedium): {"", EffortDefault},
+		ChildRole(TierHigh):   {"", EffortDefault},
+		"fold":                {EffortLowest, EffortOff},
+		"rescue":              {EffortLowest, EffortOff},
 	}
 	for _, k := range SideCallKinds {
 		if _, ok := want[k]; !ok {
@@ -338,15 +338,15 @@ func TestEffort_LowestTypoAndResume(t *testing.T) {
 // default: the source says so, and one start note per such tier.
 func TestTierDefaultNotes(t *testing.T) {
 	r := RoleResolver{Cfg: Config{Tiers: []Tier{
-		{Name: TierFast, Model: "small"},
-		{Name: TierWork, Model: "w"},
-		{Name: TierThink, Model: "big", Effort: EffortMedium},
+		{Name: TierLow, Model: "small"},
+		{Name: TierMedium, Model: "w"},
+		{Name: TierHigh, Model: "big", Effort: EffortMedium},
 	}}}
 	notes := r.TierDefaultNotes()
-	if len(notes) != 1 || !strings.HasPrefix(notes[0], "tier fast (small) has no effort set: its spawns run at lowest") {
+	if len(notes) != 1 || !strings.HasPrefix(notes[0], "tier low (small) has no effort set: its spawns run at lowest") {
 		t.Errorf("notes %q", notes)
 	}
-	if c := r.Resolve(ChildRole(TierFast), RoleArg{}); c.EffortSource != "tier default (fast→lowest)" {
+	if c := r.Resolve(ChildRole(TierLow), RoleArg{}); c.EffortSource != "tier default (low→lowest)" {
 		t.Errorf("source %q", c.EffortSource)
 	}
 	if n := (RoleResolver{}).TierDefaultNotes(); len(n) != 0 {

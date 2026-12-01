@@ -29,6 +29,7 @@ import (
 // goPick is a step go gives a child, and the child it gets.
 type goPick struct {
 	id, title           string
+	step                string // the step's effort as written: "2.5"
 	tier, model, effort string
 }
 
@@ -105,22 +106,35 @@ func overlapsAny(n *taskgraph.Node, picked []*taskgraph.Node) string {
 }
 
 // leanGoPick is step n's child as agent run would spawn it with no call
-// choices (leantier.go): its tier, model and wanted effort.
+// choices (leantier.go): its tier, model and wanted effort. A scale
+// decimal is shown as the level it asks of the tier's model (scaleLevel).
 func (r *Harness) leanGoPick(n *taskgraph.Node) goPick {
 	tier, prov, model, eff := r.leanSpawnChoice(n.Effort, stepDispatch{})
-	rr := r.resolver(context.Background())
+	ctx := context.Background()
+	rr := r.resolver(ctx)
 	rr.Profile = nil // the words, not a clamp: no client is built for a list
+	frac := -1
+	if isScale(eff) {
+		_, frac, _ = parseScale(eff)
+		eff = ""
+	}
 	c := rr.Resolve(ChildRole(tier), RoleArg{Provider: prov, Model: model, Effort: eff})
+	if frac >= 0 {
+		// The decimal's level needs the model's ladder: its client is built
+		// (no request is made).
+		c.Effort.Wanted = scaleLevel(r.profileOf(ctx, c.Provider, c.Model), frac)
+	}
 	t := orStr(c.Tier, orStr(tier, "default"))
 	if c.Tier == "" && tier != "" {
 		t = tier + " (no model: child default)"
 	}
-	return goPick{id: n.ID, title: n.Title, tier: t, model: c.ModelName(orStr(r.cfg.Endpoint.Model, "the session's model")),
+	return goPick{id: n.ID, title: n.Title, step: n.Effort, tier: t, model: c.ModelName(orStr(r.cfg.Endpoint.Model, "the session's model")),
 		effort: orStr(c.Effort.Wanted, "inherited")}
 }
 
+// line is the pick in one line: "step 2 · title · 2.5 → medium: m on gw, effort high".
 func (p goPick) line() string {
-	return fmt.Sprintf("step %s · %s · tier %s · model %s · effort %s", p.id, p.title, p.tier, p.model, p.effort)
+	return fmt.Sprintf("step %s · %s · %s → %s: %s, effort %s", p.id, p.title, p.step, p.tier, p.model, p.effort)
 }
 
 // leanGo is `dunctl plan go`: dry, the list only; else each pick is started

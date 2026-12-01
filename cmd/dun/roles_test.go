@@ -43,7 +43,7 @@ func TestDoctorRoles_ChildEffortSource(t *testing.T) {
 	set := fc.ResolveTiers(dunconfig.TierFlags{}, nil, dunconfig.RepoTiers{})
 	sides, _ := fc.SideCallTiers()
 	var w strings.Builder
-	c := doctorRoles(fc, set, sides, &w).Resolve(harness.ChildRole(harness.TierWork), harness.RoleArg{})
+	c := doctorRoles(fc, set, sides, &w).Resolve(harness.ChildRole(harness.TierMedium), harness.RoleArg{})
 	if c.Effort.Wanted != harness.EffortHigh || c.EffortSource != "--child-effort" {
 		t.Errorf("%+v", c)
 	}

@@ -2,6 +2,7 @@ package dunconfig
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -9,47 +10,124 @@ import (
 	"github.com/iodesystems/agentkit/llm"
 )
 
-// tiers.go: the three model tiers (USER 2026-11-18). A sub-agent is started
-// on a tier (the agent tool's tier param) and each automatic side call has
-// one (side_calls), so the parent names the kind of work, not a model id.
+// tiers.go: the three model tiers (USER 2026-11-18), low, medium and high
+// (USER 2026-12-01; before, fast, work and think, still read as aliases). A
+// sub-agent is started on a tier (a plan step's effort, dunctl agent run
+// --tier) and each automatic side call has one (side_calls), so the parent
+// names the kind of work, not a model id.
 //
 // The models live in $DUN_HOME/config.json only, beside facets:
 //
-//	"tiers": {"fast": {"provider": "gw", "model": "m", "effort": "low", "use": "…"}, …}
-//	"default_tier": "work"
-//	"side_calls": {"suggest": "session", "journal": "fast", …}
+//	"tiers": {"low": {"provider": "gw", "model": "m", "effort": "low", "use": "…"}, …}
+//	"default_tier": "medium"
+//	"side_calls": {"suggest": "session", "journal": "low", …}
+//
+// An old name (fast, work, think) is read wherever a tier is named: a key
+// of tiers, default_tier, a side_calls value, --tier-fast, DUN_TIER_FAST.
+// LoadConfigFile renames the keys, so a save writes the new names.
 //
 // A repo's dun.json may set a tier's use text and default_tier, nothing else
 // (RepoTiers): a committed file does not pick what this machine pays for.
 // Precedence, field by field as in facets.go: flag (--tier-<name>) > env
-// (DUN_TIER_<NAME>, "[provider/]model") > config. default_tier: flag
-// (--default-tier) > env (DUN_DEFAULT_TIER) > the repo's > config > work.
+// (DUN_TIER_<NAME>, "[provider/]model"; the old name's var after the new
+// one's) > config. default_tier: flag (--default-tier) > env
+// (DUN_DEFAULT_TIER) > the repo's > config > medium.
 // A tier with no model is unconfigured: its spawns run on the child default
 // (facets.child, --child-model, else the session's model), as before tiers.
 
 // The tiers, and the side-call value for the session's own model.
 const (
-	TierFast    = "fast"
-	TierWork    = "work"
-	TierThink   = "think"
+	TierLow     = "low"
+	TierMedium  = "medium"
+	TierHigh    = "high"
 	TierSession = "session"
 )
 
 // TierNames are the tiers in the order they are shown.
-var TierNames = []string{TierFast, TierWork, TierThink}
+var TierNames = []string{TierLow, TierMedium, TierHigh}
+
+// TierAliases are the tiers' old names (before USER 2026-12-01), read
+// wherever a tier is named, never written.
+var TierAliases = map[string]string{"fast": TierLow, "work": TierMedium, "think": TierHigh}
 
 // DefaultTier is the tier a spawn that names none runs on, when neither the
 // repo nor the config names another.
-const DefaultTier = TierWork
+const DefaultTier = TierMedium
 
-// IsTier says whether name is a tier.
-func IsTier(name string) bool {
-	for _, t := range TierNames {
-		if t == name {
-			return true
+// CanonTier is name as a tier: trimmed, lower case, an old name as its new
+// one. A name that is no tier is returned trimmed and lower case.
+func CanonTier(name string) string {
+	n := strings.ToLower(strings.TrimSpace(name))
+	if t, ok := TierAliases[n]; ok {
+		return t
+	}
+	return n
+}
+
+// IsTier says whether name is a tier, by its name or its old name.
+func IsTier(name string) bool { return slices.Contains(TierNames, CanonTier(name)) }
+
+// oldName is tier t's old name, "" none.
+func oldName(t string) string {
+	for o, n := range TierAliases {
+		if n == t {
+			return o
 		}
 	}
-	return false
+	return ""
+}
+
+// canonTiers renames tiers' old-name keys, default_tier and side_calls
+// values to the new names (LoadConfigFile), so a save writes them.
+func (c *DunConfig) canonTiers() {
+	c.canonTierKeys()
+	if IsTier(c.DefaultTier) {
+		c.DefaultTier = CanonTier(c.DefaultTier)
+	}
+	for k, v := range c.SideCalls {
+		if IsTier(v) {
+			c.SideCalls[k] = CanonTier(v)
+		}
+	}
+}
+
+// canonTierKeys renames tiers' old-name keys. A tier set under both names
+// keeps the new one's fields, the old one's filling those it leaves empty.
+func (c *DunConfig) canonTierKeys() {
+	for old, n := range TierAliases {
+		o, ok := c.Tiers[old]
+		if !ok {
+			continue
+		}
+		t := c.Tiers[n]
+		t.Provider = FirstNonEmpty(t.Provider, o.Provider)
+		t.Model = FirstNonEmpty(t.Model, o.Model)
+		t.Effort = FirstNonEmpty(t.Effort, o.Effort)
+		t.Use = FirstNonEmpty(t.Use, o.Use)
+		delete(c.Tiers, old)
+		c.Tiers[n] = t
+	}
+}
+
+// SetTier sets tier name's provider, model and effort in config.json (its
+// use text is kept); an empty pick removes them. An old-name key is
+// dropped.
+func (c *DunConfig) SetTier(name string, provider, model, effort string) {
+	name = CanonTier(name)
+	c.canonTierKeys()
+	t := c.Tiers[name]
+	t.Provider, t.Model, t.Effort = provider, model, effort
+	if t == (Tier{}) {
+		delete(c.Tiers, name)
+		if len(c.Tiers) == 0 {
+			c.Tiers = nil
+		}
+		return
+	}
+	if c.Tiers == nil {
+		c.Tiers = map[string]Tier{}
+	}
+	c.Tiers[name] = t
 }
 
 // Tier is one tier in config.json. Use is the guidance the agent tool shows
@@ -63,14 +141,14 @@ type Tier struct {
 
 // DefaultTierUse is each tier's use text when no file sets one.
 var DefaultTierUse = map[string]string{
-	TierFast:  "mechanical work (renames, formatting, file operations, summarizing given text; no judgment)",
-	TierWork:  "scoped research, code reading, single-area fixes",
-	TierThink: "planning, tradeoffs, architecture, review",
+	TierLow:    "mechanical work (renames, formatting, file operations, summarizing given text; no judgment)",
+	TierMedium: "scoped research, code reading, single-area fixes",
+	TierHigh:   "planning, tradeoffs, architecture, review",
 }
 
 // RepoTiers is what a repo's dun.json says of tiers (mcpserver.LoadTiers):
 // use texts and default_tier. Ignored names each field it set that only
-// config.json may set (tiers.fast.model), for doctor to warn about.
+// config.json may set (tiers.low.model), for doctor to warn about.
 type RepoTiers struct {
 	Use     map[string]string
 	Default string
@@ -137,8 +215,9 @@ type TierSet struct {
 	Warnings []string
 }
 
-// Get is tier name; false when name is no tier.
+// Get is tier name (or its old name); false when name is no tier.
 func (s TierSet) Get(name string) (TierPick, bool) {
+	name = CanonTier(name)
 	for _, t := range s.Tiers {
 		if t.Name == name {
 			return t, true
@@ -158,8 +237,17 @@ func (s TierSet) Any() bool {
 	return false
 }
 
-// tierEnv is the env var of tier name: DUN_TIER_FAST.
+// tierEnv is the env var of tier name: DUN_TIER_LOW.
 func tierEnv(name string) string { return "DUN_TIER_" + strings.ToUpper(name) }
+
+// byTier is m's value for tier name: under the name, else its old name.
+func byTier[V comparable](m map[string]V, name string) V {
+	var zero V
+	if v, ok := m[name]; ok && v != zero {
+		return v
+	}
+	return m[oldName(name)]
+}
 
 // ResolveTiers is every tier as flags, env, the repo and the config give it.
 func (c DunConfig) ResolveTiers(flags TierFlags, env func(string) string, repo RepoTiers) TierSet {
@@ -167,21 +255,23 @@ func (c DunConfig) ResolveTiers(flags TierFlags, env func(string) string, repo R
 		env = func(string) string { return "" }
 	}
 	var set TierSet
+	c.Tiers = maps.Clone(c.Tiers)
+	c.canonTierKeys()
 	for _, name := range TierNames {
 		f := c.Tiers[name]
 		t := TierPick{Name: name, Use: DefaultTierUse[name]}
 		if u := strings.TrimSpace(f.Use); u != "" {
 			t.Use = u
 		}
-		if u := strings.TrimSpace(repo.Use[name]); u != "" {
+		if u := strings.TrimSpace(byTier(repo.Use, name)); u != "" {
 			t.Use = u
 		}
 		layers := []struct {
 			src string
 			p   Pick
 		}{
-			{SourceFlag, c.pickOf(flags.Picks[name])},
-			{SourceEnv, c.pickOf(env(tierEnv(name)))},
+			{SourceFlag, c.pickOf(byTier(flags.Picks, name))},
+			{SourceEnv, c.pickOf(FirstNonEmpty(env(tierEnv(name)), env(tierEnv(oldName(name)))))},
 			{SourceConfig, Pick{Provider: strings.TrimSpace(f.Provider), Model: strings.TrimSpace(f.Model)}},
 		}
 		for _, l := range layers {
@@ -237,7 +327,7 @@ func (c DunConfig) ResolveTiers(flags TierFlags, env func(string) string, repo R
 			set.Warnings = append(set.Warnings, fmt.Sprintf("%s %q is not a tier (%s); ignored", l.what, v, strings.Join(TierNames, ", ")))
 			continue
 		}
-		set.Default, set.DefaultSource = v, l.src
+		set.Default, set.DefaultSource = CanonTier(v), l.src
 		break
 	}
 	return set
@@ -285,23 +375,23 @@ var WindowSideCalls = []string{"suggest", "fold", "remember", "rescue"}
 
 // DefaultSideCalls is the tier of each side call no side_calls entry
 // names: the WindowSideCalls on the session's model, the ones that send a
-// prompt of their own on fast (learn too: skill extraction is a draft the
+// prompt of their own on low (learn too: skill extraction is a draft the
 // user reviews, so it runs cheap), but until, which judges, and repaint on
-// work. A tier with no model is the session's model, as before tiers; a
+// medium. A tier with no model is the session's model, as before tiers; a
 // tier call that fails is asked once more on the session's model.
 var DefaultSideCalls = map[string]string{
 	"suggest":      TierSession,
 	"fold":         TierSession,
 	"remember":     TierSession,
 	"rescue":       TierSession,
-	"plan_summary": TierFast,
-	"journal":      TierFast,
-	"commit":       TierFast,
-	"rephrase":     TierFast,
-	"rules":        TierFast,
-	"learn":        TierFast,
-	"repaint":      TierWork,
-	"until":        TierWork,
+	"plan_summary": TierLow,
+	"journal":      TierLow,
+	"commit":       TierLow,
+	"rephrase":     TierLow,
+	"rules":        TierLow,
+	"learn":        TierLow,
+	"repaint":      TierMedium,
+	"until":        TierMedium,
 }
 
 // IsSideCall says whether kind is a side call.
@@ -320,6 +410,9 @@ func (c DunConfig) SideCallTiers() (map[string]string, []string) {
 	var warn []string
 	for _, k := range sortedKeys(c.SideCalls) {
 		v := strings.TrimSpace(c.SideCalls[k])
+		if IsTier(v) {
+			v = CanonTier(v)
+		}
 		switch {
 		case !IsSideCall(k):
 			warn = append(warn, fmt.Sprintf("side_calls.%s is not a side call (%s); ignored", k, strings.Join(SideCallKinds, ", ")))
