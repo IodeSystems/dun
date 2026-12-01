@@ -504,6 +504,12 @@ type RoundEvent struct {
 	Cmd     string `json:"cmd,omitempty"`
 	MS      int64  `json:"ms,omitempty"`
 	Surface string `json:"surface,omitempty"`
+	// skill_extract: the extraction call's tokens and reported cost (Key
+	// is the draft's name, Cause the trigger, Outcome what came of it).
+	Prompt     int     `json:"prompt,omitempty"`
+	Completion int     `json:"completion,omitempty"`
+	Cost       float64 `json:"cost,omitempty"`
+	Currency   string  `json:"cur,omitempty"`
 }
 
 // AppendEvent writes e as one line, the same file and append rule as Append.

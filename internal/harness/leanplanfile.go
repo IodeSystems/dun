@@ -127,6 +127,7 @@ func (r *Harness) leanSaveAs(g *taskgraph.Graph, text, skip string) error {
 		return err
 	}
 	r.lean.lastText = text
+	r.skillStepsDone(stored, g) // task-mode skill extraction (skillextract.go)
 	r.leanQueueTells(stored, g, skip)
 	return nil
 }

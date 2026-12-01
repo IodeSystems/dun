@@ -345,7 +345,9 @@ func withLeanWatch(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher 
 		if bashing {
 			h.leanRoot().leanBashing(h, -1)
 		}
-		h.leanNoteResult(err != nil || o.failed || strings.HasPrefix(out.Text, "ERROR"))
+		failed := err != nil || o.failed || strings.HasPrefix(out.Text, "ERROR")
+		h.leanNoteResult(failed)
+		h.skillNoteCall(tc, out.Text, failed) // skill extraction's episodes (skillextract.go)
 		if o.verdict != "" {
 			h.noteExecVerdict(tc.ID, o.verdict)
 		}

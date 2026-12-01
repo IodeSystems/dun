@@ -192,10 +192,31 @@ func genericityError(c lesson, task, episode string, names map[string]bool) erro
 		return fmt.Errorf("the detail is more than %d sentences", learnSentencesMax)
 	case len(strings.Split(c.Name, "-")) > 6:
 		return fmt.Errorf("the name is more than 6 words")
-	case strings.Contains(text, "```"):
+	}
+	return specificError(text, c.Detail, task, episode, names)
+}
+
+// SkillSpecific says why a skill draft (skillextract.go in the harness) is
+// about its task, nil when it is not: the content checks of a lesson
+// (specificError) over the draft's text, against the task's words, the
+// episode's calls, and the names of workspace's files. The draft's shape
+// (its length, its steps) is the caller's.
+func SkillSpecific(text, task, episode, workspace string) error {
+	return specificError(text, text, task, episode, workspaceNames(workspace))
+}
+
+// TermOverlap is the share of the shorter text's search terms the other
+// holds: 1 when every term of one is in the other.
+func TermOverlap(a, b string) float64 { return termOverlap(queryTerms(a), queryTerms(b)) }
+
+// specificError is genericityError's content checks: text is everything
+// the item says, detail its prose (quotes and the task's runs are looked
+// for there).
+func specificError(text, detail, task, episode string, names map[string]bool) error {
+	if strings.Contains(text, "```") {
 		return fmt.Errorf("it quotes code")
 	}
-	for _, q := range lessonQuoteRe.FindAllString(c.Detail, -1) {
+	for _, q := range lessonQuoteRe.FindAllString(detail, -1) {
 		if len(q) > lessonQuoteMax+2 {
 			return fmt.Errorf("it quotes %d characters", len(q)-2)
 		}
@@ -230,7 +251,7 @@ func genericityError(c lesson, task, episode string, names map[string]bool) erro
 			return fmt.Errorf("it names %q from the failed calls", t)
 		}
 	}
-	if s := sharedRun(c.Detail, task, 5); s != "" {
+	if s := sharedRun(detail, task, 5); s != "" {
 		return fmt.Errorf("it repeats the task (%q)", s)
 	}
 	return nil
