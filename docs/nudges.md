@@ -127,7 +127,7 @@ On: the default. Fixed: a notice, always on, no knobs. Limit: always in force, s
 | `agents` | limit | queued: N running (limit M), the queued start; K more sub-agents finished: dunctl agent ls; the budget refusal | a sub-agent spawn (dunctl agent run, the agent tool, the conductor); a parent turn's sub-agent notices | `max` 2 agents (`DUN_AGENTS_MAX`), `notice_chars` 4000 chars (`DUN_AGENTS_NOTICE_CHARS`), `budget` 0 tokens (`DUN_AGENTS_BUDGET`) | agentlimits.go |
 | `jobs` | limit | [jobs] it stayed in the foreground past its wait: N background jobs were running | a command outlives its wait at the limit | `max` 8 jobs (`DUN_JOBS_MAX`) | agentlimits.go |
 | `memory-trigger` | off | (no model text) runs the memory fork; the person sees a line | a turn's words call for memory | - | memtrigger.go |
-| `overflow-hint` | fixed | your last response was cut off: the request ran out of context | a response cut for length; the retry carries it | - | overflow.go |
+| `overflow-hint` | fixed | your last response was cut off: the request ran out of context, or the response reached the output token cap (agentkit's finish reason and `MaxTokens` pick which) | a response cut for length; the retry carries it | - | overflow.go |
 | `exec-clip` | fixed | a result over 20000 chars is clipped to its ends, the gap names the saved file (quoted in the system prompt) | any tool result over execInlineMax | - | exec.go |
 | `fold-restore` | fixed | what a fold may have dropped: the current ask, jobs and agents in flight | a fold applied | - | compaction.go, fold.go |
 | `clear-kept` | fixed | [clear] jobs, asks and plan items kept across /clear | the first turn after a /clear that kept any | - | clearwork.go |

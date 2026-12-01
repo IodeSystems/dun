@@ -66,6 +66,8 @@ func (l *loopWatcher) load(cfg dunconfig.LoopConfig) {
 // install makes c's streams ask l what to watch with.
 func (l *loopWatcher) install(c *llm.Client, cfg dunconfig.LoopConfig) {
 	l.load(cfg)
+	// agentkit v0.46.0 only: compress cut off (Carl reversed it); delete this line at the next agentkit pin — the field is removed there
+	c.Repetition.CompressRatio = -1
 	c.Watch = func(history []llm.Message) llm.StreamWatcher { return l.begin(c, history) }
 }
 
@@ -140,7 +142,7 @@ func toolTolerance(cfg dunconfig.LoopConfig) string {
 // kinds is a counter by kind, the ones above zero, in agentkit's order.
 func kinds(m map[string]int64) string {
 	var out []string
-	for _, k := range []string{loopdetector.KindExact, loopdetector.KindCycle, loopdetector.KindPhrase, loopdetector.KindTool} {
+	for _, k := range []string{loopdetector.KindExact, loopdetector.KindCycle, loopdetector.KindPhrase, loopdetector.KindTool, loopdetector.KindCompress, loopdetector.KindLetterless} {
 		if m[k] > 0 {
 			out = append(out, fmt.Sprintf("%s %d", k, m[k]))
 		}

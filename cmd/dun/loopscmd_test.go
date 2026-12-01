@@ -114,3 +114,19 @@ func TestLoops_Load(t *testing.T) {
 		t.Errorf("junk: %q", l.cfg.EffectiveMode())
 	}
 }
+
+// The llm guard's compress rule is off in dun: 20KB of dots is not cut, in any mode.
+func TestLoops_CompressCutIsOff(t *testing.T) {
+	dots := strings.Repeat(".", 20<<10)
+	for _, mode := range []string{"", dunconfig.LoopsOff, dunconfig.LoopsCount, loopsCut} {
+		c := &llm.Client{}
+		l := &loopWatcher{}
+		l.install(c, dunconfig.LoopConfig{Mode: mode})
+		w := l.begin(c, nil)
+		for i := 0; i < len(dots); i += 64 {
+			if r := w.Watch(llm.ChannelContent, dots[i:i+64]); r != nil {
+				t.Fatalf("mode %q: dots cut at byte %d: %v", mode, i, r)
+			}
+		}
+	}
+}

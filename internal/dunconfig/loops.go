@@ -41,6 +41,8 @@ func (cfg LoopConfig) Detector() *loopdetector.LoopDetector {
 		Similarity:    cfg.Similarity,
 		ToolWindow:    cfg.ToolWindow,
 	}
+	// agentkit v0.46.0 only: compress cut off (Carl reversed it); delete this line at the next agentkit pin — the field is removed there
+	c.Exact.CompressRatio = -1
 	if cfg.EffectiveMode() == LoopsCount {
 		c.Tolerance, c.ToolTolerance = -1, -1
 	}
