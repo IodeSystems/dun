@@ -14,8 +14,8 @@ import (
 )
 
 // The commands a model runs through bash: `dunctl plan …`, `dunctl agent
-// …`, `dunctl bash …`, `dunctl memory …`, `dunctl loop …`, `dunctl ask`
-// and `dunctl recap`. One table: each
+// …`, `dunctl bash …`, `dunctl memory …`, `dunctl loop …`, `dunctl
+// session …`, `dunctl sessions`, `dunctl ask` and `dunctl recap`. One table: each
 // verb's params are a JSON Schema (Schema), and parsing and every --help
 // are made from it, so another front end (an MCP server) can serve the
 // same table as tools.
@@ -270,6 +270,9 @@ var Verbs = []Verb{
 		Params: Schema{{Name: "interval", Type: "string", Desc: "time until the next run, e.g. 15m, 2h", Required: true, Pos: true, Show: "<interval>"},
 			{Name: "reason", Type: "string", Desc: "a few words for the user", Show: `"<why>"`}},
 		Example: `dunctl loop next 30m --reason "the build takes about that long"`},
+	{Group: "session", Name: "show", Default: true, Method: "session.show", Help: "This session: id, name, workspace, profile, model, state, task; a sub-agent's parent and step; background jobs. Also: dunctl session."},
+	{Group: "session", Name: "parent", Method: "session.parent", Help: "A sub-agent's parent: the session that started it, its task and state, and the plan step this sub-agent works."},
+	{Name: "sessions", Method: "sessions", Help: "The user's other live root sessions under dund (not sub-agents): name, id, idle or busy, last activity, workspace, task. Read only."},
 	{Name: "ask", Method: "ask", Help: "Ask the user a question and wait for the answer, which is printed: the option picked (with --multi one line per pick) or the user's own words. " +
 		"Give at least two options and the one you recommend. Run it alone as the bash command: then a dun restart while it waits asks it again. " +
 		"From a sub-agent it is a question to the agent that started it (options and flags are sent with it): then end your turn, the answer is your next message.",
@@ -295,7 +298,7 @@ var Verbs = []Verb{
 }
 
 // Groups are the verb groups, in order.
-var Groups = []string{"plan", "agent", "bash", "skill", "memory", "loop"}
+var Groups = []string{"plan", "agent", "bash", "skill", "memory", "loop", "session"}
 
 func (v Verb) full() string {
 	if v.Group == "" {
@@ -363,7 +366,7 @@ func GroupHelp(group string) string {
 // its help.
 func Help() string {
 	var b strings.Builder
-	b.WriteString(Cmd + ": this dun session's plan, sub-agents, background jobs, skills, memory, loops, ask, recap and MCP servers.\n")
+	b.WriteString(Cmd + ": this dun session's plan, sub-agents, background jobs, skills, memory, loops, session info, ask, recap and MCP servers.\n")
 	for _, v := range Verbs {
 		first, _, _ := strings.Cut(v.Help, ". ")
 		b.WriteString(v.Usage() + "\n  " + strings.TrimSuffix(first, ".") + ".\n")

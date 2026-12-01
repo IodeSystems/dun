@@ -273,6 +273,8 @@ dunctl agent run --step N | tell N "<msg>" | stop N | ls
 dunctl bash ls | kill N [--signal TERM] | monitor N [--every 60s] [--every-bytes N] [--mute on|off]
 dunctl skill ls | show <name>   (the skills the session can use: ~/.claude/skills, ~/.dun/skills, MCP, project; /skill off hides one)
 dunctl loop [ls] | next <interval> [--reason "…"] | stop [--reason "…"]   (this session's /loop; next and stop: the loop that fired last; docs/scheduling.md)
+dunctl session [show] | parent   (this session's facts; a sub-agent's parent and step)
+dunctl sessions                  (the user's other live root sessions under dund; read only)
 dunctl memory search "<query>" | add "<note>" [--question "…"] [--kind memory|strategy|constraint] [--name …] [--tags a,b] [--global] [--public] | rm <id> --why "…" --source user|code
 dunctl ask "<question>" --option A --option B [--recommend A] [--multi] [--timeout 5m]   (root: the user; a child: its parent)
 dunctl recap [--summary "…"] [--from "<phrase>"] [--keep a,b] [--drop c] [< summary.md]
@@ -325,6 +327,31 @@ What the model gets:
 Cost (len/4): the command line is 288 bytes (~72 tokens); the standing
 list is 255 bytes (~64 tokens) with one item, ~10 tokens per further item
 (up to `memory.ImportantCap`). Without a RagLink, nothing is added.
+
+### Session info
+
+Carl (2026-11-30): "dunctl should be able to find details about other root
+sessions, owned backgrounded bash, parent session. root sessions are
+different than agents here". Read only (`leansession.go`):
+
+- `dunctl session` (`show`): id; root, or which sub-agent of which session
+  and its step; dund's name, busy/idle, last activity and task for a root;
+  workspace and branch; profile, model, effort; how many background jobs
+  run (`dunctl bash ls` lists them) and, on a root, sub-agents (`dunctl
+  agent ls`).
+- `dunctl session parent`: for a sub-agent, the session that started it
+  (one level: the root), dund's row for it (name, busy/idle, last
+  activity, task), its workspace, and the plan step the sub-agent works. A
+  root says it has none.
+- `dunctl sessions`: dund's peer list (the one dun_list used; `Peers`, live
+  sessions only), without the asker's own row, listeners (`dun msg`) and
+  sessions another principal owns and shared (`PeerSession.Shared`, new):
+  name, id, idle/busy, last activity (`PeerSession.LastActive`, new: the
+  transcript's mtime, else dund's last touch), workspace, task. No
+  messaging. Sub-agents are not root sessions and are not in it.
+
+Without dund there is no name, state or session list. None of it is in
+the system prompt; `dunctl --help` lists it.
 
 ### Asking the user
 

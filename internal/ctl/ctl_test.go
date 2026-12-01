@@ -508,6 +508,11 @@ func TestParse_GroupDefault(t *testing.T) {
 	if _, _, _, _, err := Parse([]string{"loop", "next"}); err == nil || !strings.Contains(err.Error(), "missing <interval>") {
 		t.Errorf("loop next alone: %v", err)
 	}
+	for line, want := range map[string]string{"session": "session.show", "session parent": "session.parent", "sessions": "sessions"} {
+		if v, _, _, _, err := Parse(strings.Fields(line)); err != nil || v.Method != want {
+			t.Errorf("%s: %s %v", line, v.Method, err)
+		}
+	}
 	if _, _, _, help, err := Parse([]string{"plan"}); err != nil || !strings.Contains(help, "dunctl plan add") {
 		t.Errorf("plan alone: %q %v", help, err)
 	}

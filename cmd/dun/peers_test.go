@@ -70,14 +70,15 @@ func TestPeerLinkRoundTrip(t *testing.T) {
 				req := ev.Payload.(*proto.PeerRequest)
 				link.reply(proto.PeerReply{RID: "other"}) // someone else's: dropped
 				link.reply(proto.PeerReply{RID: req.RID, Sessions: []proto.PeerSession{
-					{ID: "20261021-222836", Name: "dun:222836", Worktree: "/w/dun-worktree-1", Branch: "dun/1", You: true}}})
+					{ID: "20261021-222836", Name: "dun:222836", Worktree: "/w/dun-worktree-1", Branch: "dun/1", You: true,
+						LastActive: "2026-10-21T22:28:36Z", Shared: true}}})
 				return
 			}
 			time.Sleep(5 * time.Millisecond)
 		}
 	}()
 	ps, err := link.List(context.Background())
-	if err != nil || len(ps) != 1 || ps[0].Name != "dun:222836" || !ps[0].You || ps[0].Worktree == "" {
+	if err != nil || len(ps) != 1 || ps[0].Name != "dun:222836" || !ps[0].You || ps[0].Worktree == "" || ps[0].LastActive.Hour() != 22 || !ps[0].Shared {
 		t.Fatalf("%+v %v", ps, err)
 	}
 }
