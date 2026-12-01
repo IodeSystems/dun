@@ -276,6 +276,9 @@ func usageCmd(args []string, stdout, stderr io.Writer) int {
 		io.WriteString(stdout, "dun usage --repairs\n\n"+repairs.RenderRepairs(rep, repairs.Plain)+
 			"\n\n  round latency by model, this month\n"+repairs.RenderLatency(rep.Latency, repairs.Plain)+
 			"\n\n  command times, this month (! over "+repairs.SlowCmd.String()+")\n"+repairs.RenderCmds(rep.Cmds, repairs.Plain)+"\n")
+		if sk := repairs.RenderSkills(rep.Skills, repairs.Plain); sk != "" {
+			io.WriteString(stdout, "\n  skill extraction, this month\n"+sk+"\n")
+		}
 		return 0
 	}
 	rep := readUsage(harness.DefaultStatsDir(), usageNow())

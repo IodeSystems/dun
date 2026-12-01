@@ -242,6 +242,7 @@ var Verbs = []Verb{
 	{Group: "skill", Name: "ls", Method: "skill.ls", Help: "List the skills you can use: name and one-line description. Skills the user switched off are not listed."},
 	{Group: "skill", Name: "show", Method: "skill.show", Help: "Print a skill's instructions and the paths of its other files. Follow what it says.",
 		Params: Schema{{Name: "name", Type: "string", Desc: "the skill's name", Required: true, Pos: true, Show: "<name>"}}},
+	{Group: "skill", Name: "drafts", Method: "skill.drafts", Help: "List the skill drafts dun extracted from this project's sessions (main session only). A draft is not a skill until the user approves it with /skill approve <name>: tell the user when there are drafts; you cannot approve or reject them."},
 	{Group: "memory", Name: "search", Method: "memory.search", Help: "Search the notes saved for this project and every project (and the strategies and constraints): one line per hit, its id (kind:name) and question. read memory:<name> prints a note.",
 		Params:  Schema{{Name: "query", Type: "string", Desc: "what to look for, in words", Required: true, Pos: true, Show: `"<query>"`}},
 		Example: `dunctl memory search "how to deploy"`},

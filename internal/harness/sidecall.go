@@ -50,6 +50,12 @@ type sideCallRecord struct {
 	Cached        int   // prompt tokens served from cache
 	Generated     int   // completion tokens
 	LastLatencyMS int64 // the most recent call, for the "last" display
+	// Cost sums the costs the endpoint reported, in Currency ("mixed" when
+	// they differ); CostCalls counts the calls that reported one. A call
+	// with none is left out: not reported is never $0.
+	Cost      float64
+	Currency  string
+	CostCalls int
 }
 
 type sideCallStats struct {
@@ -76,6 +82,26 @@ func (h *Harness) noteSideCall(kind string, start time.Time, u *llm.Usage) {
 		}
 	}
 	h.sideCalls.record(sideCallKind(kind), lat, proc, cached, gen)
+	if u != nil && u.Cost.Reported {
+		h.sideCalls.cost(sideCallKind(kind), u.Cost.Amount, u.Cost.Currency)
+	}
+}
+
+// cost adds one call's reported cost to kind's row (record made it).
+func (s *sideCallStats) cost(kind sideCallKind, amount float64, cur string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.kinds[kind]
+	if r == nil {
+		return
+	}
+	if r.Currency != "" && r.Currency != cur {
+		r.Currency = "mixed"
+	} else {
+		r.Currency = cur
+	}
+	r.Cost += amount
+	r.CostCalls++
 }
 
 func (s *sideCallStats) record(kind sideCallKind, latMS int64, proc, cached, gen int) {
@@ -120,6 +146,9 @@ func (s *sideCallStats) summary() map[string]map[string]any {
 		}
 		if r.Calls > 0 {
 			m["avg_ms"] = r.LatencyMS / int64(r.Calls)
+		}
+		if r.CostCalls > 0 {
+			m["cost"], m["cur"], m["cost_calls"] = r.Cost, r.Currency, r.CostCalls
 		}
 		if r.LatencyMS > 0 && r.Generated > 0 {
 			m["tok_per_s"] = float64(r.Generated) / (float64(r.LatencyMS) / 1000.0)

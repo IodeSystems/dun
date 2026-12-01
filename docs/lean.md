@@ -328,6 +328,62 @@ not user-only; `dunctl skill show <name>` prints the skill's text and the paths 
 Same sources, `/skill` switches and loader as the skill tool (`skills.go`). The system prompt
 names the two commands in one line.
 
+#### Skill extraction
+
+Code: `internal/harness/skillextract.go` (episodes, gate, the call, the
+checks), `skilldrafts.go` (the drafts and their review),
+`internal/memory/lesson.go` (`SkillSpecific`: the lesson checks, reused).
+Carl 2026-11-30: "configurable - either it's post churn, or post task - we
+need stats on how much tokens/spend is on skill extraction, and how often
+it happens." Off by default; churn is the recommended setting.
+
+- **Setting.** `skills.extract: off|churn|task` in the `skills` section of
+  dun.json (`$DUN_HOME/mcp.json` < the repo's `dun.json` <
+  `dun.local.json`, later wins); `DUN_SKILL_EXTRACT` over all of them.
+- **Episodes** (recorded at every tool result, root and sub-agents,
+  `withLeanWatch`):
+  - churn: 3+ failed results in a row from one agent, ended by a result
+    that worked on the target of one of the failed calls. A target is the
+    tool and its path, or for a command its first word and, when that is a
+    word, its second (`exec go test`). The last 6 failed calls and the fix.
+  - task: a plan step closed done (`leanSaveAs`) after 4+ calls made for
+    it; its title, done-when, account and last 6 calls.
+- **Gate.** Held in memory (12 at most, the oldest go) until a root turn
+  ends without an error with the plan verified: a step done and none open.
+  Then, in the background, one `learn` side call per episode (fast tier by
+  default: `side_calls.learn`), at most 3 a session; the rest are dropped.
+  No tools, no history, 900 tokens out; the task's own text is not in the
+  prompt. The answer is `{name, description, when, steps}` or skip.
+- **Checks**, deterministic: shape (description 200 bytes, when 300, 2-8
+  steps of 240, a name of 6 words); then the lesson checks over the whole
+  draft (`docs/strategies.md` "Genericity filter": paths, file names, URLs,
+  hashes, the task's marked words, the episode's identifiers, the
+  workspace's file names; a path of only dots and globs, `./...`, `./*`,
+  is a generic command argument and passes); then duplicates: a loaded skill, a draft, or a
+  rejected draft of the same name or 70% of the words of name and
+  description. dund does not index skills, so the check runs over the
+  loaded list, not `dunctl search`.
+- **Drafts** are `<name>/SKILL.md` under `$DUN_HOME/projects/<id>/skill-drafts`
+  (no project: `$DUN_HOME/skill-drafts`), never in the repo, and are not
+  loaded. Frontmatter `extracted: <trigger> <date>` and `extracted-from:
+  <session>`; body "When to use" and numbered "Steps".
+- **Review** is the person's act (Carl 2026-12-01): `/skill drafts`,
+  `/skill show|approve|reject <name> [--global]`, in the TUI and through the
+  engine's slash router (ACP and other clients). The model has only
+  `dunctl skill drafts` (main session, read-only) to tell the person drafts
+  exist; there is no dunctl approve or reject. Approve moves the
+  draft to the project's `.dun/skills` (the person's command creates it)
+  or with `--global` to `$DUN_HOME/skills`; `skills.go` lists it from the
+  next request. Reject moves it under `skill-drafts/.rejected/`, where the
+  duplicate check finds it.
+- **Stats.** The usage event's `skills` (harness `SkillStats`): episodes,
+  dropped, fired, drafted, rejected, duplicate, skipped, failed, tokens,
+  reported cost, approved, declined (both the person's).
+  `/usage` shows them, the `learn` side-call row (with its reported cost),
+  and the month's: each extraction is a `skill_extract` stats-ledger line
+  (trigger, outcome, name, tokens, cost), each review a `skill_review`
+  line (`repairs.Report.Skills`, `dun usage --repairs`).
+
 ### Memory
 
 Decision (aw4 i_1m8qf95g0f3arfwb6kwye5): memory is kept in lean; the

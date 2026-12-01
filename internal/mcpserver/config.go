@@ -365,6 +365,9 @@ type ConfigFile struct {
 	// Rag is what dund's code and docs indexes are given (harness/rag_ingest.go). Limits merge field
 	// by field; include and exclude accumulate across layers.
 	Rag *RagConfig `json:"rag,omitempty"`
+	// Skills is skill extraction (skillsconfig.go): when dun drafts a skill
+	// from the session. Later layers win.
+	Skills *SkillsConfig `json:"skills,omitempty"`
 	// DefaultVia is the removed /mcp default's value: "" or ViaDirect, or
 	// ViaScripted. Read from $DUN_HOME/mcp.json by the one-time lean
 	// migration only (MigrateLeanGlobalOn, LoadDefaultVia); a server with

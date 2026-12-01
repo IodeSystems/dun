@@ -159,6 +159,14 @@ func skillSlash(m *tuiModel, args []string) tea.Cmd {
 	// name or glob, or mode with a mode, does it; one that is missing what
 	// it needs opens the list (docs/ui-decisions.md). A skill named like a
 	// verb is still run by /skill <name> with arguments after it.
+	// The drafts skill extraction wrote (dun/skilldrafts.go): the engine
+	// lists, shows, approves and rejects them.
+	if len(args) > 0 && skillDraftVerb(m.skills, args[0]) {
+		if !m.proc.controlCmd("skilldrafts", strings.Join(args, " ")) {
+			m.append(StErr.Render("no engine right now — /reconnect first"))
+		}
+		return nil
+	}
 	if len(args) > 0 && skillVerb(m.skills, args[0]) {
 		if len(args) >= 2 { // a name or glob, or a mode: complete
 			if !m.proc.controlCmd("switches", "skills "+strings.Join(args, " ")) {
@@ -415,6 +423,16 @@ func engineSlash(name string) func(m *tuiModel, args []string) tea.Cmd {
 		}
 		return nil
 	}
+}
+
+// skillDraftVerb reports whether /skill's first argument is a drafts verb,
+// not a skill of that name.
+func skillDraftVerb(skills []catalogSkill, a string) bool {
+	switch a {
+	case "drafts", "show", "approve", "reject":
+		return !slices.ContainsFunc(skills, func(s catalogSkill) bool { return s.Name == a })
+	}
+	return false
 }
 
 // skillVerb reports whether /skill's arguments are a switch operation, not a

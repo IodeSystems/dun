@@ -54,14 +54,15 @@ type statsView struct {
 // Perf tab before it is read again.
 const repairsGap = 3 * time.Second
 
-// fill takes the tabs' text from m's stats. On Repairs or Perf, a report
+// fill takes the tabs' text from m's stats. On Usage (its month of skill
+// extraction), Repairs or Perf, a report
 // older than repairsGap asks for a read (Update starts it, off the UI's
 // goroutine: 13 ms for 2.4k lines on the box this was measured on).
 func (v *statsView) fill(m *tuiModel) {
 	v.text[statsContext] = m.contextText()
 	v.text[statsUsage] = m.usageText()
 	v.text[statsSpend] = ledgerBlock(&m.ctxStats)
-	if (v.tab == statsRepairs || v.tab == statsPerf) && time.Since(m.repairsAt) > repairsGap {
+	if (v.tab == statsRepairs || v.tab == statsPerf || v.tab == statsUsage) && time.Since(m.repairsAt) > repairsGap {
 		m.repairsWant = true
 	}
 	v.text[statsRepairs] = m.repairsText()

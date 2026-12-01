@@ -359,6 +359,10 @@ type Config struct {
 	// LeanEffort is the level the call that started the child asked for
 	// (dunctl agent run --effort): it stands in for the step's effort.
 	LeanEffort string
+	// SkillExtract is when the session drafts skills (skillextract.go):
+	// "" or off, churn, task. The skills section of dun.json, else
+	// DUN_SKILL_EXTRACT; cmd/dun resolves it.
+	SkillExtract string
 	// NoPlanAdvance turns lean's plan auto-advance off (DUN_PLAN_ADVANCE=0,
 	// leanadvance.go): the model starts every step itself.
 	NoPlanAdvance bool
@@ -407,6 +411,11 @@ type Harness struct {
 	// lean is lean mode's state (leanctl.go): the control socket, the
 	// token, the plan file's last valid text.
 	lean leanState
+	// skill is skill extraction's state (skillextract.go): the root's
+	// episodes, calls by step and stats; skillStreak this agent's own
+	// failure streak.
+	skill       skillState
+	skillStreak skillStreak
 	// fromLegacy: this Start moves the session from the legacy profile
 	// (legacyresume.go); legacyNote is the UI's line for it.
 	fromLegacy bool
@@ -1227,6 +1236,7 @@ func (h *Harness) AskAs(ctx context.Context, id, task string) (agent.TurnResult,
 	h.settleEnd(person, st, err)
 	res, err = h.finishInterrupt(ctx, res, err)
 	h.untilTurnEnd(res, err)
+	h.skillAfterTurn(ctx, err)
 	h.ledgerEnd(ctx, err)
 	h.netWaitAfter(err)
 	return res, err

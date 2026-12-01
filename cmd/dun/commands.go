@@ -404,6 +404,15 @@ func routeSlash(line string, r slashRoutes) {
 		default:
 			r.reply("usage: /rules [full|summary|index [--scope] | on|off|unset <file|glob> [--global|--project|--session] | add|remove <path> [--scope] | mode <mode|unset> [--scope]]")
 		}
+	case "skill":
+		// The drafts skill extraction wrote (dun/skilldrafts.go): the
+		// person's review. Running a skill is the TUI's (its own table).
+		switch arg(0) {
+		case "drafts", "show", "approve", "reject":
+			r.control("skilldrafts", strings.Join(args, " "))
+		default:
+			r.reply("usage: /skill drafts | show|approve|reject <draft> [--global]")
+		}
 	case "memories":
 		// The rest of the line as typed: a detail keeps its case.
 		_, rest := textfmt.CutFields(strings.TrimPrefix(strings.TrimSpace(line), "/"), 1)

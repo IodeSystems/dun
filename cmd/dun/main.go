@@ -877,6 +877,9 @@ func main() {
 	cfg.NoWorkspaceRules = os.Getenv("DUN_WORKSPACE_RULES") == "0"
 	// Lean's plan auto-advance: on, DUN_PLAN_ADVANCE=0 off (docs/lean.md).
 	cfg.NoPlanAdvance = harness.PlanAdvanceOff(os.Getenv("DUN_PLAN_ADVANCE"))
+	// Skill extraction (dun/skillextract.go): the skills section of
+	// dun.json, DUN_SKILL_EXTRACT over it; off by default.
+	cfg.SkillExtract = skillExtract(absWS)
 	// Conductor mode and the step sub-agents' context (dun/leanconduct.go):
 	// checked here, so a refused setting stops the run before a session.
 	cfg.Conduct = *conductFlag
@@ -1465,4 +1468,25 @@ func tuiProfile(leanFlag bool, profile string) string {
 		return ""
 	}
 	return harness.ProfileName(lean)
+}
+
+// skillExtract is Config.SkillExtract: DUN_SKILL_EXTRACT, else the skills
+// section of dun.json's layers; off by default. A bad value is said on
+// stderr and stands as off (env) or as the layer below (a file).
+func skillExtract(ws string) string {
+	if v := os.Getenv("DUN_SKILL_EXTRACT"); v != "" {
+		out, err := mcpserver.ParseSkillExtract(v)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "dun: DUN_SKILL_EXTRACT: "+err.Error()+"; off")
+		}
+		return out
+	}
+	sc, warn := mcpserver.LoadSkills(ws)
+	for _, w := range warn {
+		fmt.Fprintln(os.Stderr, "dun: "+w)
+	}
+	if sc.Extract == "" {
+		return mcpserver.SkillExtractOff
+	}
+	return sc.Extract
 }

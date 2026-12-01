@@ -187,3 +187,38 @@ func RenderCmds(cs []Cmd, st Style) string {
 	// The flag is colored after the layout, so the widths count plain text.
 	return strings.ReplaceAll(t, "!", st.Warn("!"))
 }
+
+// RenderSkills is the month's skill extraction in one block; "" when there
+// was none.
+func RenderSkills(s *Skills, st Style) string {
+	if s == nil {
+		return ""
+	}
+	keys := func(m map[string]int) string {
+		var ks []string
+		for k := range m {
+			ks = append(ks, k)
+		}
+		sort.Strings(ks)
+		var parts []string
+		for _, k := range ks {
+			parts = append(parts, fmt.Sprintf("%d %s", m[k], k))
+		}
+		return strings.Join(parts, " · ")
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "  %d extraction calls (%d today)", s.Fired, s.Today)
+	if s.Fired > 0 {
+		b.WriteString(st.Dim(" — " + keys(s.ByOutcome) + "; by trigger " + keys(s.ByTrigger)))
+	}
+	fmt.Fprintf(&b, "\n  %s tokens", numfmt.Grouped(s.Tokens))
+	if s.CostCalls > 0 {
+		cost := numfmt.MoneyOf(s.Cost, s.Currency)
+		if s.Cost < 1 && s.Currency == "USD" {
+			cost = fmt.Sprintf("$%.4f", s.Cost)
+		}
+		b.WriteString(" · " + cost + st.Dim(fmt.Sprintf(" (reported by %d of %d calls)", s.CostCalls, s.Fired)))
+	}
+	fmt.Fprintf(&b, "\n  reviewed: %d approved · %d rejected", s.Approved, s.Declined)
+	return b.String()
+}

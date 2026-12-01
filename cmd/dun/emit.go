@@ -45,6 +45,9 @@ func usageEvent(h *harness.Harness, u agent.TokenUsage) *proto.Usage {
 		// Proactive RAG's cost — what it appended and what it has been re-sent
 		// as. See dun.surfacing.go.
 		Surfacing: h.Surfacing(),
+		// Skill extraction: how often it ran, what came of it, what it
+		// cost (dun/skillextract.go).
+		Skills: h.SkillStatsMap(),
 		// What the prompt cache did, by the kind of build before each round,
 		// and how often the prefix was rewritten. See dun.cachestats.go.
 		Cache: h.CacheStats(),
@@ -239,11 +242,11 @@ func (e *emitter) emit(payload any) {
 // spelled as typed. Views, pickers and the engine's own server starts are
 // not commands.
 func recordReplies(h *harness.Harness) func(payload any) {
-	slashOf := map[string]string{"spend": "usage spend", "files": "file", "ctxconfig": "context config", "loops": "context config loops", mcpserver.ServerDocs: "rag"}
+	slashOf := map[string]string{"skilldrafts": "skill", "spend": "usage spend", "files": "file", "ctxconfig": "context config", "loops": "context config loops", mcpserver.ServerDocs: "rag"}
 	kindSlash := map[string]string{"indexes": "rag", "paths": "file", "lsp": "lsp", "skills": "skill", "rules": "rules"}
 	commands := map[string]bool{"slash": true, "files": true, "switches": true, "mcp": true, "ext": true, "jobs": true,
 		"schedule": true, "loop": true, "remember": true, "rules": true, "effort": true, "retry": true, "loops": true, "spend": true, "suggest": true,
-		"journal": true, "plan": true, "until": true, "media": true, "limits": true, "memories": true, "interrupt": true, "ctxconfig": true, "repaint": true}
+		"journal": true, "plan": true, "until": true, "media": true, "limits": true, "memories": true, "interrupt": true, "ctxconfig": true, "repaint": true, "skilldrafts": true}
 	return func(payload any) {
 		switch p := payload.(type) {
 		case *proto.ControlEvent:

@@ -19,7 +19,7 @@ type skillParams struct {
 	Name string `json:"name"`
 }
 
-// leanSkillHandlers registers skill.ls and skill.show.
+// leanSkillHandlers registers skill.ls, skill.show and skill.drafts.
 func (h *Harness) leanSkillHandlers(srv *ctl.Server) {
 	handler := func(f func(ctx context.Context, h *Harness, p skillParams) (string, error)) ctl.Handler {
 		return func(ctx context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
@@ -45,6 +45,14 @@ func (h *Harness) leanSkillHandlers(srv *ctl.Server) {
 	}))
 	srv.Handle("skill.show", handler(func(ctx context.Context, h *Harness, p skillParams) (string, error) {
 		return h.leanSkillShow(ctx, p.Name)
+	}))
+	// The drafts (skilldrafts.go): the main session's listing only.
+	// Approving and rejecting are the person's (/skill approve|reject).
+	srv.Handle("skill.drafts", handler(func(_ context.Context, h *Harness, _ skillParams) (string, error) {
+		if h.parent != nil {
+			return "", errors.New("skill drafts are the main session's")
+		}
+		return h.skillDraftsListing(), nil
 	}))
 }
 

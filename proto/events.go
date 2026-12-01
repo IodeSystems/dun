@@ -272,6 +272,11 @@ type Usage struct {
 	SideCalls map[string]map[string]any `json:"side_calls,omitempty"`
 	Surfacing map[string]any            `json:"surfacing,omitempty"`
 	Cache     map[string]any            `json:"cache,omitempty"`
+	// Skills is skill extraction's session totals (harness SkillStats: mode,
+	// episodes, fired, drafted, rejected, duplicate, skipped, failed,
+	// approved, declined, tokens and reported cost); absent while it is off
+	// and nothing happened.
+	Skills map[string]any `json:"skills,omitempty"`
 	// Spend is the session's money and limits as of this turn's end. Nil when
 	// no meter is wired.
 	Spend *Spend `json:"spend,omitempty"`
