@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -177,9 +178,11 @@ func (h *Harness) rebuildLean() {
 	cfg := h.cfg
 	report := h.cappedReporter(cfg.OnToolCall)
 	var defs, inner []llm.ToolDef // what the model is offered; the same by dun's names
-	var dispatch agent.ToolDispatcher = func(_ context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
-		return llm.TextResult(fmt.Sprintf("ERROR: no tool %q: the tools are bash, read and write", tc.Function.Name)), nil
-	}
+	// The direct servers' tools (leandirect.go): after bash, read and
+	// write in the list, and innermost in the chain.
+	mcpTools := h.leanDirectTools()
+	mcpNames := leanToolNameSet(mcpTools)
+	dispatch := h.leanMCPDispatch(mcpTools, report)
 	if cfg.Exec != nil {
 		bd := leanBashDef(cfg.Exec)
 		defs = append(defs, bd)
@@ -206,6 +209,9 @@ func (h *Harness) rebuildLean() {
 		wd := leanNodeWriteDef(leanWriteDef())
 		defs, inner = append(defs, wd), append(inner, wd)
 	}
+	builtin := slices.Clone(defs)
+	mcpDefs := mcpToolDefs(mcpTools)
+	defs, inner = append(defs, mcpDefs...), append(inner, mcpDefs...)
 	dispatch = withLeanWatch(dispatch, h) // the plan file's check, the step-up's count
 	dispatch = withLeanCap(dispatch, h)
 	dispatch = withLiftedQueue(dispatch, h) // notices ride the next result (queue.go)
@@ -222,8 +228,9 @@ func (h *Harness) rebuildLean() {
 	dispatch = withLedger(dispatch, h)
 	dispatch = withCallInfo(dispatch, h)
 	dispatch = withLeanTrack(dispatch, h) // a child's reads and writes (leanconduct.go)
-	dispatch = withLeanNames(dispatch, h)
+	dispatch = withLeanNames(dispatch, h, mcpNames)
 	h.hostDispatch.Store(nil)
+	h.Tools = mcpTools
 
 	sys := cfg.System
 	if sys == "" {
@@ -237,7 +244,7 @@ func (h *Harness) rebuildLean() {
 	sort.Strings(names)
 	h.toolNames.Store(&names)
 	h.builtinMu.Lock()
-	h.builtinDefs = defs
+	h.builtinDefs = builtin
 	h.builtinMu.Unlock()
 	h.Session.Dispatch = dispatch
 	h.Session.System = sys
@@ -252,9 +259,13 @@ func (h *Harness) rebuildLean() {
 
 // withLeanNames runs bash as exec and read as file_read, and reads a read
 // or write path of "$DUN_PLAN" (the prompt's name for the plan file) as
-// the plan file's path.
-func withLeanNames(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
+// the plan file's path. A direct server's tool (direct, by model name)
+// passes as it is: no alias reroutes it.
+func withLeanNames(inner agent.ToolDispatcher, h *Harness, direct map[string]bool) agent.ToolDispatcher {
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
+		if direct[tc.Function.Name] {
+			return inner(ctx, tc)
+		}
 		if tc.Function.Name != leanBash && tc.Function.Name != leanRead && tc.Function.Name != leanWrite {
 			var m map[string]any
 			_ = json.Unmarshal([]byte(tc.Function.Arguments), &m)
@@ -277,7 +288,7 @@ func withLeanNames(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher 
 			tc.Function.Name = n
 		case tc.Function.Name != leanWrite:
 			// dun's own names (exec, file_edit, …) are not lean's tools.
-			return llm.TextResult(fmt.Sprintf("ERROR: no tool %q: the tools are bash, read and write", tc.Function.Name)), nil
+			return llm.TextResult(leanNoTool(tc.Function.Name, direct)), nil
 		}
 		return inner(ctx, tc)
 	}
