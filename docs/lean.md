@@ -67,9 +67,10 @@ Harbor: `examples/harbor/dun_agent.py` defaults no profile; runs are lean. A
 baseline arm in the old mode is a pinned old binary (`DUN_HARBOR_BIN`) with
 `DUN_PROFILE=legacy` passed through.
 
-Under `legacy`, nothing changes: the tool list, the system prompt, the servers (and so
-mcpshell's args) and exec's environment are as before
-(`TestLean_OffUnchanged` pins the prompt by sha256).
+That old binary needs mcpshell beside it (`make -C examples/harbor bin
+MCPSHELL_VERSION=v0.17.0`): this tree's dun runs no mcpshell and has no
+`eval` (`decisions.md`, "mcpshell and eval removed"). An old session's
+`eval` calls still load and render.
 
 ## Tools
 
@@ -95,15 +96,15 @@ exec, file_read, and file_write or file_edit by write's form (a plan-file
 write is file_edit), live and in history; the session file keeps bash, read
 and write (`docs/session-events.md` "Tool calls").
 
-Each server has a mode, per scope (the `via` switch; the legacy profile is
-being retired, so lean reads it as its own):
+Each server has a mode, per scope (the `via` switch):
 
-- **scripted** (default; `via` shell or unset at every scope): the server's
+- **scripted** (default; `via` shell — the value kept from when mcpshell
+  hosted scripted servers, so existing files load — or unset at every scope): the server's
   tools are not in the list. bash reaches them through mcpx
   (`docs/mcpx-protocol.md`): `dunctl mcp`, Python
   `from dun_mcp.servers import <server>`, JS
   `@iodesystems/dun-mcp/servers/<server>` (`internal/harness/leanmcp.go`).
-  `default_via` is not read in lean.
+  `default_via` is not read (`/mcp default` was removed).
 - **direct** (`via` direct, set at a scope): its tools are also in the
   model's list, after bash, read and write, and bash still reaches them
   through mcpx. Names as in the default profile: a built-in's bare, any

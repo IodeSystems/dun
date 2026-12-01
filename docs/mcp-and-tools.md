@@ -5,12 +5,12 @@ rebuilds and config files: "Tool servers and extensions" in `decisions.md`.
 Switch scopes (session, project, global): `internal/mcpserver/scope.go` (resolution), `internal/harness/mcpscope.go` (setters, follow).
 
 **Where dun's tools come from** (USER 2026-11-18, `decisions.md` "dun
-manages its tools under DUN_HOME"; `internal/mcpserver/tools.go`). mcpshell,
+manages its tools under DUN_HOME"; `internal/mcpserver/tools.go`).
 poly-lsp-mcp and raglit are resolved, in order:
 
 | source | where |
 |---|---|
-| override | `$DUN_MCPSHELL`, `$DUN_POLY_LSP_MCP`, `$DUN_RAGLIT`; else `"tools": {"<name>": {"path": "…"}}` in `$DUN_HOME/mcp.json` (env wins); a server entry whose `command` is a path is used as it is |
+| override | `$DUN_POLY_LSP_MCP`, `$DUN_RAGLIT`; else `"tools": {"<name>": {"path": "…"}}` in `$DUN_HOME/mcp.json` (env wins); a server entry whose `command` is a path is used as it is |
 | pinned | `$DUN_HOME/tools/<tool>/<version>/<goos>-<goarch>/<tool>`, the version this dun pins; else the newest kept copy at or past Min |
 | missing | the server is off, with the `dun doctor` hint |
 
@@ -65,47 +65,35 @@ announced: the engine sends a `servers` peer request, dund forwards
 `ServersChanged` to the owner's other loaded sessions, and an idle one
 re-reads at once and sends its clients the new states
 (`FollowServersIfIdle`). A busy one waits for its next turn, because
-reconciling can restart the shell and kill an `eval` in flight. A session or
+reconciling can restart a server a call is using. A session or
 project switch still wins where it is set (USER 2026-10-28).
 
-## Servers: direct or in the shell
+## Servers: scripted or direct
 
-(USER 2026-10-22.) Default is direct. A user-added server may instead be
-hosted inside mcpshell (`mcpserver.Spec.Via`, `"direct"` / `"shell"`), so its tool
-schemas leave every request and the model reaches it through `eval`. Built-in
-servers cannot be moved. Code: `internal/harness/shellhost.go`, `internal/mcpserver/config.go`.
+Every server dun runs is connected by dun (or by dund's gateway). Its mode
+(`mcpserver.Spec.Via`) only decides what the model is offered: scripted (the
+default) — bash reaches its tools through mcpx (`docs/mcpx.md`), no schema in
+the request — or direct — its tools are also in the model's tool list.
+The stored values are `"shell"` (scripted) and `"direct"`; `"shell"` is the
+value from when mcpshell hosted scripted servers inside its `eval`, kept so
+existing files load (`TestResolve_ViaShellLoadsAsScripted`). mcpshell, the
+`eval` tool and the shell built-in were removed on 2026-11-30
+(`decisions.md`, "mcpshell and eval removed").
 
-- A shell-placed server is never started by mcpmgr. The shell is launched with
-  `--mcp <$DUN_HOME/projects/<id>/shell-mcp.json>` (0600, removed when nothing
-  is hosted). A `$NAME` bearer becomes mcpshell's `auth_cmd` printing the
-  variable, so no token is written; a literal bearer or header is written
-  resolved. Adding, removing or moving a hosted server restarts a running shell,
-  which kills an in-flight `eval` and its state.
-- **Namespace rule**: the id with non-identifier characters turned into `_`, a
-  leading digit gets a `_` prefix (`ShellNamespace`). mcpshell's `eval`
-  description is fixed text, so the model learns namespaces from one line in
-  the system prompt.
-- Hosted status is read from mcpshell's stderr lines per upstream
-  (`parseHosted`, pinned by `TestParseHosted`). A miss reads "unknown" and the
-  server is still listed to the model. mcpshell dials upstreams before serving,
-  so a hanging upstream blocks the shell's start.
-- What the shell loses, and the add forms say so: docs indexing, prompts and
-  skills, the deny-list, renderers. mcpshell has no env expansion in headers
-  and no per-tool deny-list.
-- Direct servers other than the built-ins get tool names `<id>__<tool>`
-  (two servers may share a tool name). Built-in names stay unprefixed.
+- Servers other than the built-ins get tool names `<id>__<tool>` (two
+  servers may share a tool name). Built-in names stay unprefixed.
 
 ## Lean: switches own connections, mode only exposes (2026-11-30)
 
 Lean per-server mode: `docs/lean.md`, `docs/decisions.md`. The legacy
-profile is being retired; this is the model lean follows.
+profile was retired; this is the model dun follows.
 
 - **on/off owns the connection.** The switch at each scope (global, project,
   session, run flag) starts and stops it. Unset global is off in lean (D6);
   the mode no longer feeds on/off.
-- **Mode never reconnects.** `via` in lean: shell or unset = scripted (mcpx
-  only), direct = also in the model's tool list. Changing it is 0 stops, 0
-  starts, no shell restart (`TestLeanMode_ExposureOnlyNoChurn`); only the
+- **Mode never reconnects.** `via`: shell or unset = scripted (mcpx only),
+  direct = also in the model's tool list. Changing it is 0 stops, 0 starts
+  (`TestLeanMode_ExposureOnlyNoChurn`); only the
   list and the prompt change. Built-ins take either mode (D4); an agent
   instance takes either mode.
 - **Instance change = stop + start.** Another connection.
@@ -175,22 +163,18 @@ one place beside the built-in definitions (`builtinInstances`,
 `internal/mcpserver/defs.go`); the refusal reads it, and the `/mcp` table shows it as
 `<instance> (built-in)` (USER 2026-11-06):
 
-- shell: `session`. mcpshell holds the session's `eval` state, and the
-  engine starts one per session.
 - poly-lsp: `workspace`. The engine starts a proxy per session; with
   `--daemon` the proxies share one daemon, which keeps one index and one LSP
   fleet per root.
 - raglit: `shared`. `raglit serve` is a thin per-session client of the one
   per-user raglit daemon, which holds every project's index.
 
-A scripted server with `agent` is refused by `/mcp instance` and `/mcp
-mode`: it runs in the session's shell, and a child has no shell of its own.
-A hand-edited file that still holds the pair runs it as `session`. With no
-dund (a test, a bare `dun --engine`), `shared` acts as `session`.
+Any mode may take any instance. With no dund (a test, a bare `dun
+--engine`), `shared` acts as `session`.
 
-In the TUI's `/mcp` table, `i` cycles the instance: shared → session → agent
-→ unset; global has no unset. `m` cycles the mode likewise, unset included
-at global, where it follows the default mode (`/mcp mode <id> unset --global`). Both write at the
+In the TUI's `/mcp` table, `i` cycles the instances valid for the scope that
+switched the server on (D3 above); `m` toggles scripted and direct. Both
+write at the
 scope that decides the selected row's value now (global when nothing sets it;
 the hint names it, "m mode at global"), so a globally configured server stays
 global. `M` then g/p/s picks one scope for every row until changed. When a
@@ -198,18 +182,14 @@ write at a broader scope cannot change what the row does, because a project's
 or session's value still decides, the flash names that value and the keys that
 unset it.
 
-**Default mode** (2026-11-16). A server no scope sets a mode for takes the
-global default: `/mcp default standalone|scripted`, stored as `"default_via"`
-at the top of `$DUN_HOME/mcp.json` (beside `servers`; a project file's is
-ignored). Unset is standalone. The table reads `scripted (default)`. The
-built-ins stay standalone. A server whose instance is agent stays standalone
-too, since a scripted one cannot be agent: its cell reads `standalone
-(default, instance agent)`. A global standalone set with `/mcp mode <id>
-standalone --global` is stored as `"via": "direct"`, not as absence, because
-absence now means the default; `unset --global` removes it. A bad `default_via`
-logs once and reads as standalone. `/mcp default` changes reach other running
-sessions when they are next idle. Setting instance agent on a server scripted
-only by the default is allowed and leaves it standalone.
+**Default mode.** A server no scope sets a mode for is scripted. The
+global default `/mcp default standalone|scripted` (2026-11-16, stored as
+`"default_via"` in `$DUN_HOME/mcp.json`) was removed with mcpshell: lean
+never read it, and honouring it would turn every server of a
+`default_via: "direct"` user direct. The one-time lean migration
+(`MigrateLeanGlobalOn`) still reads it. A global direct set with `/mcp mode
+<id> direct --global` is stored as `"via": "direct"`; `unset --global`
+removes it.
 
 `/mcp add` with an id that exists replaces its definition and keeps its mode
 and instance when the new entry names none.
@@ -227,7 +207,7 @@ which is what makes it its own.
 **The data path** is MCP. dund serves each shared server as a Streamable
 HTTP endpoint on a loopback listener (`127.0.0.1`, a random port, the path
 naming the key) and each client gets its own bearer, so the engine's
-manager and mcpshell connect to it as to any remote server, with no new
+manager connects to it as to any remote server, with no new
 transport and no change to agentkit. dund holds the one upstream connection
 (agentkit's `mcpmgr`, as an engine does) and answers `initialize` from the
 upstream's handshake, `tools/list` from its tools, and forwards
@@ -251,9 +231,7 @@ does not pay the start again.
 gateway's upstream asks the broker directly, so an OAuth server logs in once
 for every session. A login's URL goes to the session that started the
 upstream, and to every session attached while the login waits, as the
-`mcp_login` event. The engine runs no OAuth for a shared server, and
-mcpshell's entry for one is the gateway URL with its bearer, so it needs no
-`auth_cmd`.
+`mcp_login` event. The engine runs no OAuth for a shared server.
 
 **Notifications** the upstream sends (`notifications/*`: tools changed, log
 messages) go to every attached engine over its stdio (`mcp_notify`), which
@@ -277,7 +255,7 @@ release on the engine's exit). The engine's half is `internal/harness/servers_sh
 - A client is one bearer. Its MCP sessions (`Mcp-Session-Id`) are checked
   on each request; an unknown bearer, or a session id it did not open, is
   404 `no such server`. `mcp_release` gives a bearer back for a client that
-  will not send `DELETE` itself (a stopped shell).
+  will not send `DELETE` itself.
 - `tools/call` answers the text agentkit rendered; a tool error stays one
   (`isError`), worded as a direct server's. An upstream call that fails with
   a closed transport, or a remote that ended its session, drops the upstream.
@@ -287,33 +265,25 @@ release on the engine's exit). The engine's half is `internal/harness/servers_sh
 - A changed instance restarts a running server (the other connection).
 - What a shared stdio server writes to stderr goes to dund's log, not the
   engine's activity log for it.
-- A scripted server that is shared: before the shell starts
-  (`shareHosted`), the engine shares it as a standalone one would (the same
-  key, so a server scripted in one session and standalone in another is one
-  upstream), and its `shell-mcp.json` entry is the endpoint with the shell's
-  bearer, no `auth_cmd`, and no `loginHosted` for it. Each shell start gives
-  the last shell's bearers back (`mcp_release`). One whose share fails is
-  hosted as before. A stopped shell's bearers are released at the next shell
-  start or the engine's exit.
 
 ## Tool cost and toggles
 
 `/mcp` and `/mcp tools` show per server `N tools - ~Xk tokens - M hidden`; each
 tool's wire JSON is priced by the calibrated `promptMeter`. This is the meter
 estimate, not the exact `/context` count (which covers enabled tools only). At
-5k tokens or more a hint suggests hiding some or moving the server into the
-shell. Engine control `mcptools` ("<id>" or "toggle <id> <tool> on|off")
+5k tokens or more a hint suggests hiding some or, for a direct server,
+making it scripted. Engine control `mcptools` ("<id>" or "toggle <id> <tool> on|off")
 answers with an `mcp_tools` event, so TUI and web share it.
 Engine control `skillfile` (JSON `{"skill", "file"}`) answers with
 a `skill_file` event: one file of a skill for the /skill reader, confined
 to the skill's folder, with the folder's file list and its @includes' text.
 
-- To leave one tool out (an A/B test, say mcpshell's `eval`), name it in the
-  server's `disable` list in a config file: `{"servers":[{"id":"shell",
-  "disable":["eval"]}]}` in `dun.json` (omitted fields inherit, so nothing
-  else is restated). The tool is not sent to the model. No env var does this;
-  `/mcp tools shell` toggles it for the session. Test:
-  `TestFilterTools_ConfigDisablesShellEval`.
+- To leave one tool out (an A/B test, say poly-lsp's `node_edit`), name it
+  in the server's `disable` list in a config file: `{"servers":[{"id":
+  "poly-lsp", "disable":["node_edit"]}]}` in `dun.json` (omitted fields
+  inherit, so nothing else is restated). The tool is not sent to the model.
+  No env var does this; `/mcp tools poly-lsp` toggles it for the session.
+  Test: `TestFilterTools_ConfigDisablesOneTool`.
 - Disable entries may be globs (`path.Match`). Re-enabling a tool a glob hides
   is refused (edit the glob).
 - Each scope stores its own list. **An emptied list is written as `[]`, not
@@ -394,15 +364,13 @@ and corporate tools behind a login gate.
   when that is still its current one, so ten engines' 401s are one refresh.
   With no dund (a test, a bare `dun --engine`) the engine's own client works on the
   token file as before.
-- **Scripted OAuth servers** (in mcpshell): their entry has `auth_cmd:
-  '<dun>' oauth token --spec <base64 id, url, oauth> --session <id>`, never a
-  bearer. mcpshell runs it at first use, 60 s before a JWT expires, and after
-  a 401; `dun oauth token` asks dund over its socket (`oauth` command), or,
-  with no dund, refreshes from the token file itself. On the 401 retry
-  mcpshell (v0.7.0) sets `MCPSHELL_AUTH_RETRY=1` and
-  `MCPSHELL_AUTH_REJECTED`; without them an opaque token refused before its
-  expiry is handed back unchanged. Each hosted OAuth server is logged in
-  before the shell starts, since mcpshell gives auth_cmd 30 s.
+- **`dun oauth token --spec <base64 id, url, oauth> [--session <id>]`**
+  prints an OAuth server's bearer: it asks dund over its socket (`oauth`
+  command), or, with no dund, refreshes from the token file itself.
+  `MCPSHELL_AUTH_RETRY=1` and `MCPSHELL_AUTH_REJECTED` (the variables
+  mcpshell set when it ran this as a scripted server's `auth_cmd`) say the
+  last token was refused. Nothing in dun runs it now; it stays for any
+  program that takes a bearer command.
 - **Login gate diagnosis** (`internal/oauth/mcpgate.go`): a server behind Google IAP,
   Cloudflare Access or oauth2-proxy answers with a redirect or an HTML login
   page, which used to surface as a JSON decode error or a discovery timeout.

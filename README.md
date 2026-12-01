@@ -7,8 +7,6 @@ own tools into one agent working inside an isolated workspace:
   loop, context shaping, proactive RAG, token accounting).
 - **poly-lsp-mcp** — semantic code: navigate, read, edit/rename/refactor with
   live diagnostics (gopls/tsserver/pylsp + tree-sitter).
-- **mcpshell** — sandboxed compute (`eval`): arithmetic, data wrangling, jailed
-  file ops, SQL.
 - **[raglit](https://github.com/iodesystems/raglit)** — search your docs/code +
   proactive suggestions.
 
@@ -20,10 +18,9 @@ and its limits (Terminal-Bench 2.1): https://dun.iodesystems.com/
 
 ## MCP servers
 
-dun knows three tool servers, expected on `PATH`: `poly-lsp` (poly-lsp-mcp), `shell`
-(mcpshell) and `raglit`.
+dun knows two tool servers of its own: `poly-lsp` (poly-lsp-mcp) and `raglit`.
 
-**Only `shell` starts on its own.** `poly-lsp` and `raglit` are opt-in: each costs real
+**Neither starts on its own.** `poly-lsp` and `raglit` are opt-in: each costs real
 startup time (poly-lsp-mcp indexes the repo; raglit has to ingest the workspace
 before it answers anything), and a machine that lacks one of those binaries
 should still get a working dun. Turn them on per session, or once for good:
@@ -59,9 +56,10 @@ workspace), project (`$DUN_HOME/projects/<id>/dun.local.json`) and session
 (the session's `.mcp.json` beside its `.jsonl`). The session's wins if set,
 then the project's, then the global one; global is on or off, the other two
 can also be unset. The same three scopes hold a server's **mode** —
-standalone (dun connects to it; every tool schema rides every request) or
-scripted (mcpshell hosts it; the model calls it through `eval`) — and each
-tool's on/off. A running session follows a global or project change at its
+scripted (the default: bash reaches its tools through mcpx, and no schema is
+in the request) or direct (its tools are also in the model's list, every
+schema in every request) — and each tool's on/off. dun connects to the
+server in both modes. A running session follows a global or project change at its
 next turn, unless it set that switch itself.
 
 | command | does |
@@ -69,7 +67,7 @@ next turn, unless it set that switch itself.
 | `/mcp` | the table: `server · proto · global · project · session · mode · → state`; in the TUI `g`/`p`/`s` cycle a column, `m` the mode (`M` then `g`/`p`/`s` picks its scope) |
 | `/mcp on\|off <id> [--global\|--project\|--session]` | a switch (bare: this session) |
 | `/mcp unset <id> --project\|--session` | clear one |
-| `/mcp mode <id> standalone\|scripted\|unset [--scope]` | where it runs (`via`, `move`, `shell`/`direct` still work) |
+| `/mcp mode <id> direct\|scripted\|unset [--scope]` | the mode (`via` and `move` still work; `standalone` is direct; files store scripted as `"via": "shell"`) |
 | `/mcp toggle <id> <tool> on\|off\|unset [--scope]` | one tool |
 | `/mcp add [preset]` | a form; presets: playwright, chrome-devtools, mobile, figma |
 
@@ -218,15 +216,15 @@ and daemon reports, and JSON notices, never wake a session.
 
 ## Status
 
-**Slice 1 (headless composition) works.** dun spawns the three MCP tool servers,
+**Slice 1 (headless composition) works.** dun spawns its MCP tool servers,
 bridges their tools into an agentkit loop, and works a task against any
 OpenAI-compatible endpoint.
 
 ```sh
 make install   # builds the stamped binary into ~/.local/bin/dun (BINDIR=… to change)
-# mcpshell (the eval tool) is looked for on PATH, then beside dun; without it dun
-# works with one tool less. `dun doctor --fix` installs it (go install, needs Go).
-# poly-lsp-mcp and raglit only if you use /lsp, /rag
+# poly-lsp-mcp and raglit only if you use /lsp, /rag; `dun doctor --fix`
+# installs them (a release build downloads both; any other build go-installs
+# poly-lsp-mcp, which needs Go)
 # `dun doctor` lists what is missing or behind; `/upgrade` compares dund and
 # each tool with the version this dun pins.
 # `/upgrade --channel=release|source` switches a source build to signed releases
@@ -684,6 +682,6 @@ exactly once and return the diff. `file_grep`, `file_list`, `file_delete` and
 dun (host: TUI + agent loop + LLM)
   ├─ git worktree of the repo          → isolated changes
   ├─ Docker container (toolchain)      → safe exec/build/test
-  ├─ poly-lsp + mcpshell + raglit      → code · compute · knowledge
+  ├─ poly-lsp + raglit + your MCP     → code · knowledge · anything
   └─ end: review the diff → branch/PR
 ```

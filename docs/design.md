@@ -21,8 +21,6 @@ Other docs: `README.md` (use), `decisions.md` (why the code is the way it is),
 - **poly-lsp-mcp**: semantic code. `node_query` (navigate, call graph),
   `node_read`, `node_edit` (rename and refactor, diagnostics on edit). Uses
   gopls, tsserver, pylsp and tree-sitter.
-- **mcpshell**: sandboxed compute. One `eval` tool: arithmetic, data
-  wrangling, jailed file ops, SQL. It is not a raw shell.
 - **raglit**: knowledge. `search` and `ingest`, plus proactive suggestions.
 
 dun adds what none of them has: the TUI, the session service, the worktree and
@@ -43,7 +41,7 @@ engine: `dun --engine` — one process per session (internal/harness/harness.go)
    ├─ agentkit Session + LLM client (any OpenAI-compatible endpoint)
    ├─ git worktree of the repo (isolated mutable surface; opt out: --no-worktree)
    ├─ mcpmgr spawns tool servers on the host over stdio JSON-RPC:
-   │     poly-lsp-mcp · mcpshell (--files-dir) · raglit serve · user-added
+   │     poly-lsp-mcp · raglit serve · user-added
    ├─ exec tool: on the host, or in a Docker container when docker is on
    └─ end: the repo's own shipping rules (dun has no ship tool)
 ```
@@ -55,10 +53,11 @@ engine: `dun --engine` — one process per session (internal/harness/harness.go)
   belongs to the principal that created it. dund also routes dun-to-dun
   messages (`dun_list`, `dun_msg`); an engine lists those two tools only once
   dund reports another live session of its owner, or one messages it.
-- Tool servers are sibling MCP servers bridged into one session. They are not
-  nested inside mcpshell's `--mcp` composition, because the model should call
-  `node_edit` and `search` directly. A server can instead be hosted inside
-  mcpshell ("scripted" mode) to save context; see `decisions.md`.
+- Tool servers are sibling MCP servers bridged into one session. A server is
+  scripted (the default: bash reaches it through mcpx, its schemas out of the
+  prompt) or direct (its tools also in the model's list); see `lean.md`.
+  mcpshell and its `eval` were removed (`decisions.md`, "mcpshell and eval
+  removed").
 - Servers are declarative: built-in defaults, then `dun.json` (committed,
   describes the project), then `dun.local.json` (gitignored, describes this
   machine), then Go-set values. The extension manifest (`internal/mcpserver/extension.go`) says
@@ -72,7 +71,7 @@ engine: `dun --engine` — one process per session (internal/harness/harness.go)
 
 ## The gap it fills
 
-None of the three composed tools runs arbitrary commands. mcpshell is
-sandboxed, and poly-lsp gives diagnostics only. A coding agent must build,
+None of the composed tools runs arbitrary commands: poly-lsp gives
+diagnostics only. A coding agent must build,
 test and use git. dun's `exec` tool is that command runner. Docker and the
 worktree make it safe to give the model.
