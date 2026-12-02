@@ -171,6 +171,30 @@ func TestRunTurn_GivesUpAtBudget(t *testing.T) {
 	}
 }
 
+// The give-up error carries the retry context and still unwraps to the cause.
+func TestRunTurn_GiveUpErrorCarriesContext(t *testing.T) {
+	instantRetries(t)
+	h := newNoteHarness(t)
+	cause := midStreamDeath()
+	// A budget shorter than the first wait: give up at once.
+	t.Setenv("DUN_TURN_RETRY_BUDGET", "1ms")
+	_, err := h.runTurn(context.Background(), func(context.Context) (agent.TurnResult, error) {
+		return agent.TurnResult{}, cause
+	})
+	if err == nil {
+		t.Fatal("want the error")
+	}
+	msg := err.Error()
+	for _, want := range []string{cause.Error(), "retried 0 times over", "turn_retry_budget 1ms"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("error %q lacks %q", msg, want)
+		}
+	}
+	if !errors.Is(err, cause) {
+		t.Errorf("errors.Is(err, cause) = false; the wrap must keep %%w")
+	}
+}
+
 // The client's own retry narration reaches the UI hook. Without this the waiting
 // is only ever logged, and a TUI's log is not on screen.
 func TestWireRetry_CarriesClientEvents(t *testing.T) {
