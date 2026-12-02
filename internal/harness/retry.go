@@ -362,7 +362,15 @@ func (h *Harness) runTurn(ctx context.Context, turn func(context.Context) (agent
 				Elapsed: time.Since(start), Budget: budget,
 				Reason: fmt.Sprintf("gave up after %s and %d attempts: %v",
 					time.Since(start).Round(time.Second), attempt, err)})
-			return res, err
+			// The caller sees only the final error; say how long dun tried and
+			// which knob bounded it. %w keeps errors.Is/As on the cause.
+			retries := attempt - 1
+			unit := "times"
+			if retries == 1 {
+				unit = "time"
+			}
+			return res, fmt.Errorf("%w (retried %d %s over %s; turn_retry_budget %s)",
+				err, retries, unit, time.Since(start).Round(time.Second), budget)
 		}
 		h.retryTurn(RetryNote{Scope: "turn", Kind: "interrupted", Attempt: attempt,
 			Delay: backoff, Elapsed: time.Since(start), Budget: budget,

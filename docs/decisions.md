@@ -3069,3 +3069,16 @@ failure was dun's own (`sideguard.go` fails any side call on a length stop).
   to dund (restart on the same flags, as a stale engine moves); a tier with
   no model or an off provider keeps the model and says so. Chosen over
   "the next start's" because the editor showed one model and ran another.
+
+## ACP prints a notice on a turn retry; give-up errors carry the retry context (2026-12-01)
+
+- **What**: on a turn-scope `Retry` (kind `interrupted`) after reply text
+  was already streamed, ACP sends an agent-message line: "[connection lost;
+  retrying the reply (attempt N) — the text above is discarded]"
+  (`internal/acp/session.go` noteCut). No text yet: the thought line only.
+  When the turn retry gives up, `runTurn` wraps the error with `%w`:
+  "(retried N times over D; turn_retry_budget B)" (`internal/harness/retry.go`).
+- **Why**: the TUI drops the partial reply on a retry; an editor cannot
+  unsend streamed text, so the restarted reply would read as a duplicate
+  or a splice. Saying so is the only honest option. The bare
+  "connection reset by peer" at give-up hid that dun had retried for an hour.

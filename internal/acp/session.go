@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"slices"
@@ -330,6 +331,7 @@ func (s *session) handle(ev proto.Event) {
 		if p.Text != "" {
 			s.update(sdk.UpdateAgentThoughtText(p.Text + "\n"))
 		}
+		s.noteCut(p)
 	case *proto.EditorFs:
 		go s.onEditorFs(ev, p)
 	case *proto.ImageRefused:
@@ -527,4 +529,23 @@ func (s *session) isCommand(text string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.commands[strings.ToLower(strings.TrimSpace(name))]
+}
+
+// noteCut: a turn-scope retry after reply text was already streamed. The
+// editor holds that text and it cannot be unsent, so a visible line says it
+// is discarded; the thought alone is easy to miss. Request-scope retries
+// come before any text and keep the thought line only. The streamed flag is
+// cleared so a second retry with no new text does not repeat the notice.
+func (s *session) noteCut(p *proto.Retry) {
+	if p.Scope != "turn" || p.Kind != "interrupted" {
+		return
+	}
+	s.mu.Lock()
+	cut := s.streamed
+	s.streamed = false
+	s.mu.Unlock()
+	if !cut {
+		return
+	}
+	s.text(fmt.Sprintf("\n\n[connection lost; retrying the reply (attempt %d) \u2014 the text above is discarded]\n\n", p.Attempt+1))
 }
