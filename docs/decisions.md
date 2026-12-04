@@ -1880,6 +1880,13 @@ rescue), and agentkit's capability record on the wire. Code:
   "latest" for a while. para signs with the same old key (the entry below): it
   needs its own product in websign and its own bridge.
 
+  Done 2026-12-04: v0.16.0 was the bridge (endorsement: bridge-key.yml run
+  47397842485; manifest: run 47402445950). Then `release/minisign.pub` became
+  0B8E69E68561D609, `release/key_next.json` and `bridge-key.yml` were removed,
+  and the secret was deleted: the old key no longer exists anywhere. Every
+  dun signature from here goes through websign. para's releases have no key
+  until it gets its own (it cannot be signed with the deleted one).
+
 - **para shares dun's signing key (Carl, 2026-11-10); manifests are bound to
   their product.** `VerifyManifest` (`internal/update/manifest.go`, used by
   `Run` and `Switch`) requires the signature's trusted comment to be exactly

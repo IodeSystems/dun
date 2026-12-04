@@ -129,8 +129,6 @@ When Carl says to release vX.Y.Z (in this conversation):
    give him the version and the manifest's sha256 it prints; he opens the
    page, 1Password fills dun's key, and his browser signs. YES=1 because his
    signing IS the yes; never sign any other way on his behalf.
-   **Until the key rotation is done** (docs/decisions.md, "The release key
-   is not in CI"), the next release is the bridge: see there.
    Report the release URL once it is published.
 
 ## 6. Report
