@@ -5,6 +5,8 @@
 # and it names every archive by its sha256.
 #
 #   make sign-release VERSION=vX.Y.Z      (YES=1: publish without asking)
+#   MINISIGN_VIA=websign make sign-release VERSION=vX.Y.Z YES=1
+#                                         (signed in Carl's browser: opsign.sh)
 #
 # 1. The release must be a draft (clients never see drafts: releases/latest
 #    skips them).
@@ -20,7 +22,7 @@ set -euo pipefail
 version=${1:-}
 echo "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "usage: make sign-release VERSION=vX.Y.Z" >&2; exit 2; }
 repo=IodeSystems/dun
-for c in gh minisign go git; do command -v "$c" >/dev/null || { echo "sign-release: $c is not installed" >&2; exit 1; }; done
+for c in gh go git; do command -v "$c" >/dev/null || { echo "sign-release: $c is not installed" >&2; exit 1; }; done
 cd "$(git rev-parse --show-toplevel)"
 
 draft=$(gh release view "$version" -R "$repo" --json isDraft -q .isDraft)

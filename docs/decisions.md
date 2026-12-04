@@ -1849,7 +1849,12 @@ rescue), and agentkit's capability record on the wire. Code:
   as the key, and 1Password's own approval is per use already. Every
   signature dun publishes goes through `tools/opsign.sh`, and each kind
   carries its own trusted comment (`dun <version> manifest`, `dun
-  registry`), so one cannot pass for another.
+  registry`), so one cannot pass for another. To sign from a session Carl
+  is not at (this desktop, him away), `MINISIGN_VIA=websign` sends the
+  request to websign (`~/local/src/iodesystems/websign`): he opens its page
+  over the tailnet, 1Password fills the key, his browser signs the
+  manifest's BLAKE2b-512 and sends back only the signature. The key is never
+  on the desktop; websign holds public keys only.
 
 - **para shares dun's signing key (Carl, 2026-11-10); manifests are bound to
   their product.** `VerifyManifest` (`internal/update/manifest.go`, used by

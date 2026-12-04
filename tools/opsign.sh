@@ -12,6 +12,14 @@
 # 1Password guards it; a key with a password is asked for it here.
 # MINISIGN_KEY, a secret key FILE, is used instead when set (no 1Password).
 #
+# MINISIGN_VIA=websign signs through websign (~/local/src/iodesystems/websign)
+# instead: the request goes to the websign service on this machine, which
+# prints a link; Carl opens it on his phone or laptop, 1Password fills the
+# key into the page, and the page signs in his browser. Nothing here holds
+# or reads the key, so this is the way to sign from a session he is not
+# sitting at. WEBSIGN_KEY names the key in websign's config (default
+# dun-minisign). Needs websign on PATH, not minisign or op.
+#
 # The trusted comment is what binds a signature to what it is for: dun's
 # clients refuse a manifest whose comment is not "dun <version> manifest",
 # and the registry's is "dun registry". Every kind of signed thing needs its
@@ -25,6 +33,10 @@ set -euo pipefail
 file=$1 comment=$2
 [ -f "$file" ] || { echo "opsign: no file $file" >&2; exit 1; }
 [ -n "$comment" ] || { echo "opsign: the trusted comment is empty" >&2; exit 1; }
+if [ "${MINISIGN_VIA:-}" = websign ]; then
+	command -v websign >/dev/null || { echo "opsign: websign is not installed (~/local/src/iodesystems/websign)" >&2; exit 1; }
+	exec websign sign -key "${WEBSIGN_KEY:-dun-minisign}" -comment "$comment" -o "$file.minisig" "$file"
+fi
 command -v minisign >/dev/null || { echo "opsign: minisign is not installed" >&2; exit 1; }
 
 if [ -n "${MINISIGN_KEY:-}" ]; then

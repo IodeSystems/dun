@@ -117,12 +117,20 @@ When Carl says to release vX.Y.Z (in this conversation):
    tests with the pinned tools (deps.json's linux_amd64 tarballs, checked by
    sha256), builds, and leaves a DRAFT release with an unsigned manifest.
    Watch it: `gh run watch`. The signing key is not in CI.
-5. **Sign and publish: Carl's step.** `make sign-release VERSION=vX.Y.Z` on
-   his machine: it checks the draft against the tag (versions, every
-   archive's sha256 and size, the tool pins, key_next), signs with the key
-   in 1Password (he approves the prompt), checks the signature as a client
-   does, and publishes after a yes. Tell him the draft is ready; never run
-   it for him. Report the release URL once he has.
+5. **Sign and publish: Carl approves.** `make sign-release VERSION=vX.Y.Z`
+   checks the draft against the tag (versions, every archive's sha256 and
+   size, the tool pins, key_next), signs, checks the signature as a client
+   does, and publishes. The key is in 1Password; it is never on this
+   machine. Two ways:
+   - **Through websign** (when Carl says to publish, from anywhere): run
+     `MINISIGN_VIA=websign YES=1 make sign-release VERSION=vX.Y.Z` in the
+     background. It prints a link; give Carl the link, the version and the
+     manifest's sha256. He opens it, 1Password fills the key, and his
+     browser signs. YES=1 because his signing IS the yes; never sign any
+     other way on his behalf.
+   - **On his own machine:** he runs `make sign-release VERSION=vX.Y.Z` with
+     `op` (tools/opsign.sh).
+   Report the release URL once it is published.
 
 ## 6. Report
 
