@@ -1,0 +1,85 @@
+# The last two signatures of the old release key (2CC27A171DE03D42), the one
+# kept as the repository secret MINISIGN_SECRET_KEY. Once the bridge release
+# is out, the secret is deleted (gh secret delete MINISIGN_SECRET_KEY) and so
+# is this workflow; every signature after it comes from websign, with dun's
+# new key in 1Password (docs/decisions.md, "The release key is not in CI").
+#
+#   gh workflow run bridge-key.yml -f step=endorse -f key=<new key's line>
+#     signs the new key's line: the endorsement, printed in the run's log as
+#     release/key_next.json (public data). Commit it, tag, make stage.
+#   gh workflow run bridge-key.yml -f step=sign -f version=vX.Y.Z
+#     signs the staged draft's manifest, which must carry that key_next, and
+#     uploads the signature to the draft. make release then publishes it
+#     (a draft whose signature verifies is not signed again).
+#
+# Installs that see the bridge release trust the new key from then on.
+name: bridge-key
+
+on:
+  workflow_dispatch:
+    inputs:
+      step:
+        description: "endorse (the new key) or sign (the bridge release's manifest)"
+        required: true
+        type: choice
+        options: [endorse, sign]
+      key:
+        description: "endorse: the new key's base64 line (release/minisign.pub's second line, as websign shows it)"
+        required: false
+      version:
+        description: "sign: the staged draft, vX.Y.Z"
+        required: false
+
+permissions:
+  contents: write # gh release upload, on the draft
+
+jobs:
+  bridge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env: # inputs used as "$VAR": never pasted into a script
+      STEP: ${{ inputs.step }}
+      KEY: ${{ inputs.key }}
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.step == 'sign' && inputs.version || github.ref }}
+      - name: minisign and the old key
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+        run: |
+          [ -n "$MINISIGN_SECRET_KEY" ] || { echo "no MINISIGN_SECRET_KEY: the bridge is gone"; exit 1; }
+          sudo apt-get update -q && sudo apt-get install -y -q minisign
+          umask 077 && printf '%s\n' "$MINISIGN_SECRET_KEY" > "$RUNNER_TEMP/old.key"
+      - name: endorse
+        if: inputs.step == 'endorse'
+        run: |
+          set -euo pipefail
+          echo "$KEY" | grep -Eq '^RW[A-Za-z0-9+/]{54}$' || { echo "not a minisign public key line: $KEY"; exit 1; }
+          [ "$(printf '%s' "$KEY" | base64 -d | wc -c)" = 42 ] || { echo "not 42 bytes"; exit 1; }
+          id=$(printf '%s' "$KEY" | base64 -d | head -c 10 | tail -c 8 | od -An -tx1 | tr -d ' \n' | fold -w2 | tac | tr -d '\n' | tr a-f A-F)
+          printf '%s' "$KEY" > "$RUNNER_TEMP/key"
+          minisign -S -s "$RUNNER_TEMP/old.key" -m "$RUNNER_TEMP/key" -x "$RUNNER_TEMP/key.minisig" -t "dun key_next $id"
+          minisign -V -p release/minisign.pub -m "$RUNNER_TEMP/key" -x "$RUNNER_TEMP/key.minisig"
+          mkdir -p out && jq -n --arg key "$KEY" --rawfile sig "$RUNNER_TEMP/key.minisig" '{key: $key, signature: $sig}' > out/key_next.json
+          echo "release/key_next.json (key $id):"; cat out/key_next.json
+      - name: sign the bridge release
+        if: inputs.step == 'sign'
+        run: |
+          set -euo pipefail
+          echo "$VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "not vX.Y.Z: $VERSION"; exit 1; }
+          [ "$(gh release view "$VERSION" --json isDraft -q .isDraft)" = true ] || { echo "$VERSION is not a draft"; exit 1; }
+          [ -f release/key_next.json ] || { echo "the tag $VERSION has no release/key_next.json: not a bridge release"; exit 1; }
+          gh release download "$VERSION" -D "$RUNNER_TEMP/d" --pattern dun-manifest.json
+          m="$RUNNER_TEMP/d/dun-manifest.json"
+          [ "$(jq -r .version "$m")" = "$VERSION" ] || { echo "the manifest is not for $VERSION"; exit 1; }
+          [ "$(jq -r .key_next.key "$m")" = "$(jq -r .key release/key_next.json)" ] || { echo "the manifest's key_next is not the tag's release/key_next.json"; exit 1; }
+          minisign -S -s "$RUNNER_TEMP/old.key" -m "$m" -x "$m.minisig" -t "dun $VERSION manifest"
+          minisign -V -p release/minisign.pub -m "$m"
+          gh release upload "$VERSION" --clobber "$m.minisig"
+          echo "signed the draft $VERSION with the old key; next: make release VERSION=$VERSION"
+      - name: forget the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/old.key"

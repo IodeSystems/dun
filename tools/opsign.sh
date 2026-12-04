@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sign one file with a minisign key that lives in 1Password, on this machine.
-# Every signature dun publishes goes through here (make sign-release, make
+# Every signature dun publishes goes through here (make release, make
 # site): the key is not in CI and never written to disk.
 #
 #   tools/opsign.sh FILE "TRUSTED COMMENT"      → FILE.minisig
@@ -12,16 +12,13 @@
 # 1Password guards it; a key with a password is asked for it here.
 # MINISIGN_KEY, a secret key FILE, is used instead when set (no 1Password).
 #
-# MINISIGN_VIA=websign signs through websign (~/local/src/iodesystems/websign)
-# instead: the request goes to the websign service on this machine, which
-# prints a link; Carl opens it on his phone or laptop, 1Password fills the
-# key into the page, and the page signs in his browser. Nothing here holds
-# or reads the key, so this is the way to sign from a session he is not
-# sitting at. WEBSIGN_KEY names the key in websign's config (default
-# dun-minisign). websign runs on hz: WEBSIGN_SSH (default 192.168.1.160) is
-# the host to ask over ssh, the file going on stdin and the signature coming
-# back on stdout; WEBSIGN_SSH=local asks a websign on this machine. Needs ssh
-# (or websign on PATH), not minisign or op.
+# websign is the default when .env.local (the repo root's) has a
+# WEBSIGN_TOKEN (websign enroll; ~/local/src/iodesystems/websign): the
+# request goes to websign, whose page lists it; Carl opens it on his phone or
+# laptop, 1Password fills dun's key into the page, and the page signs in his
+# browser. Nothing here holds or reads the key, so this is the way to sign
+# from a session he is not sitting at. Needs websign on PATH, not minisign or
+# op. MINISIGN_VIA=op (or MINISIGN_KEY) signs here instead.
 #
 # The trusted comment is what binds a signature to what it is for: dun's
 # clients refuse a manifest whose comment is not "dun <version> manifest",
@@ -36,21 +33,14 @@ set -euo pipefail
 file=$1 comment=$2
 [ -f "$file" ] || { echo "opsign: no file $file" >&2; exit 1; }
 [ -n "$comment" ] || { echo "opsign: the trusted comment is empty" >&2; exit 1; }
-if [ "${MINISIGN_VIA:-}" = websign ]; then
-	wkey=${WEBSIGN_KEY:-dun-minisign} host=${WEBSIGN_SSH:-192.168.1.160}
-	if [ "$host" = local ]; then
-		command -v websign >/dev/null || { echo "opsign: websign is not installed (~/local/src/iodesystems/websign)" >&2; exit 1; }
-		exec websign sign -key "$wkey" -comment "$comment" -o "$file.minisig" "$file"
-	fi
-	# ssh joins its arguments into one remote shell line: each is quoted.
-	tmp=$(mktemp "$file.minisig.XXXXXX")
-	if ssh -o BatchMode=yes "$host" "websign sign -key $(printf %q "$wkey") -comment $(printf %q "$comment") -name $(printf %q "$(basename "$file")") -o - -" <"$file" >"$tmp"; then
-		mv "$tmp" "$file.minisig"
-		exit 0
-	fi
-	rm -f "$tmp"
-	echo "opsign: websign on $host did not sign" >&2
-	exit 1
+root=$(git rev-parse --show-toplevel)
+via=${MINISIGN_VIA:-}
+if [ -z "$via" ] && [ -z "${MINISIGN_KEY:-}" ] && grep -q '^WEBSIGN_TOKEN=' "$root/.env.local" 2>/dev/null; then
+	via=websign
+fi
+if [ "$via" = websign ]; then
+	command -v websign >/dev/null || { echo "opsign: websign is not installed (~/local/src/iodesystems/websign: go build, put it on PATH)" >&2; exit 1; }
+	exec websign sign -env "$root/.env.local" -comment "$comment" -o "$file.minisig" "$file"
 fi
 command -v minisign >/dev/null || { echo "opsign: minisign is not installed" >&2; exit 1; }
 

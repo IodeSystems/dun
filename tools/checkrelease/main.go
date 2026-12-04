@@ -1,5 +1,5 @@
 // checkrelease checks a release draft that CI built, before and after it is
-// signed (make sign-release, tools/sign-release.sh). The signing key is not
+// signed (make release, tools/sign-release.sh). The signing key is not
 // in CI: the person signs on their own machine, so this is what they sign.
 //
 // Before signing (no -sig): the manifest in -dir is for -version; every dun

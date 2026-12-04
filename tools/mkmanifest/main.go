@@ -1,4 +1,4 @@
-// mkmanifest writes a release's dun-manifest.json (make release): dun's
+// mkmanifest writes a release's dun-manifest.json (make dist): dun's
 // entries from the archives in -dist (dun_<os>_<arch>.tar.gz, sha256 and
 // size computed here, URL -url/<archive>), the tools' entries copied from
 // -deps (release/deps.json, the same file the release builds embed), and

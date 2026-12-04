@@ -116,7 +116,7 @@ func classify(text string) string {
 var licenseFile = regexp.MustCompile(`(?i)^(licen[cs]e|copying|unlicense)`)
 var noticeFile = regexp.MustCompile(`(?i)^notice`)
 
-// releasePlatforms are the GOOS/GOARCH pairs `make release` builds.
+// releasePlatforms are the GOOS/GOARCH pairs `make dist` builds.
 var releasePlatforms = []string{"linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64"}
 
 // pkg is one shipped dependency.

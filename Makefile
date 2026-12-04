@@ -14,10 +14,13 @@
 # `make build` produces ./dun the same way, stamped. A plain
 # `go install ./cmd/dun` leaves srcDir empty and never updates itself.
 #
-# `make release` builds the release builds (-tags release, -X main.channel=
+# `make dist` builds the release builds (-tags release, -X main.channel=
 # release): they carry the manifest URL and the minisign key, install tools
 # from the pinned release/deps.json, and update from signed releases. See
-# the release target below and plan item 47. Every build carries the
+# the dist target below and plan item 47. Releasing is two steps:
+# `make stage VERSION=vX.Y.Z` builds and uploads a draft release, and
+# `make release VERSION=vX.Y.Z` has it signed (websign: Carl approves in his
+# browser) and publishes it. Every build carries the
 # manifest URL; a source build reads it only on /upgrade --channel=release,
 # which installs the newest release over it (docs/decisions.md).
 
@@ -36,7 +39,7 @@ DUN_BIN := $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/dun/dun
 # Where `make web` installs the built client that dund serves (--web-root).
 WEB_ROOT := $(if $(XDG_DATA_HOME),$(XDG_DATA_HOME),$(HOME)/.local/share)/dun/web
 
-.PHONY: build install install-launcher run test test-clients test-pinned test-changed test-pkg clean schema web ux webapp notices release sign-release site site-push
+.PHONY: build install install-launcher run test test-clients test-pinned test-changed test-pkg clean schema web ux webapp notices dist stage release sign-release site site-push
 
 build: ## build ./dun (version + source stamped)
 	go build -ldflags "$(LDFLAGS)" -o dun ./cmd/dun
@@ -112,18 +115,18 @@ web: ## build the client (mobile/, react-native-web) and install it for dund's -
 	@mv $(WEB_ROOT).new $(WEB_ROOT) && rm -rf $(WEB_ROOT).old
 	@echo "installed the web client → $(WEB_ROOT)"
 
-# Release builds, for local use: one tar.gz per platform, dun-manifest.json
+# Release builds: one tar.gz per platform and an UNSIGNED dun-manifest.json
 # (tools/mkmanifest: dun's entries from these archives, the tools' from
-# release/deps.json) and, when MINISIGN_KEY names a minisign secret key and
-# the minisign CLI is here, its signature. CI runs it unsigned and leaves a
-# draft release; make sign-release signs and publishes the draft. Publishing
-# (a tag, a GitHub release) is the owner's: make release uploads nothing.
+# release/deps.json, and key_next from release/key_next.json when it is
+# there). make dist uploads nothing; make stage builds and uploads the draft;
+# make release signs and publishes it. The signing key is never here: it is
+# in 1Password, and the page signs in Carl's browser (tools/opsign.sh).
 #
 # release/deps.json is filled by hand from poly-lsp-mcp's and raglit's own
 # releases: per tool {"version": "vX.Y.Z", "files": {"linux_amd64": {"url",
 # "sha256", "size"}, …}}, the sha256 and size of each tool's
 # <name>_<os>_<arch>.tar.gz as published (sha256sum, stat -c %s). The release
-# builds embed it, so it is filled BEFORE make release. Each version must be
+# builds embed it, so it is filled BEFORE make dist. Each version must be
 # the tool's Recommended in release/supported.go (every build's table; a
 # test checks the two agree), so set that first.
 RELEASE_VERSION ?= $(VERSION)
@@ -132,7 +135,6 @@ RELEASE_TARGETS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
 RELEASE_URL     := https://github.com/IodeSystems/dun/releases/download/$(RELEASE_VERSION)
 RELEASE_LDFLAGS := -s -w -X main.version=$(RELEASE_VERSION) -X main.channel=release
 RELEASE_SUMMARY ?=
-MINISIGN_KEY    ?=
 
 webapp: ## the web app (mobile/, exported for the web) → internal/dundapi/webdist, which a release build embeds (pnpm, node)
 	cd mobile && pnpm install --frozen-lockfile && pnpm run gen && pnpm run export:web
@@ -150,8 +152,8 @@ webapp: ## the web app (mobile/, exported for the web) → internal/dundapi/webd
 notices: ## check dependency licenses; write THIRD_PARTY_NOTICES.md (needs pnpm install in mobile/)
 	GOWORK=off go run ./tools/notices -o THIRD_PARTY_NOTICES.md
 
-release: webapp ## release builds + signed dun-manifest.json → dist/<version>/ (RELEASE_VERSION=vX.Y.Z, MINISIGN_KEY=…)
-	@case "$(RELEASE_VERSION)" in v[0-9]*.[0-9]*.[0-9]*-*|*-dirty|*-g*) echo "make release: $(RELEASE_VERSION) is not vX.Y.Z (tag a clean commit, or RELEASE_VERSION=vX.Y.Z)"; exit 1;; v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "make release: $(RELEASE_VERSION) is not vX.Y.Z (tag a clean commit, or RELEASE_VERSION=vX.Y.Z)"; exit 1;; esac
+dist: webapp ## release builds + unsigned dun-manifest.json → dist/<version>/ (RELEASE_VERSION=vX.Y.Z)
+	@case "$(RELEASE_VERSION)" in v[0-9]*.[0-9]*.[0-9]*-*|*-dirty|*-g*) echo "make dist: $(RELEASE_VERSION) is not vX.Y.Z (tag a clean commit, or RELEASE_VERSION=vX.Y.Z)"; exit 1;; v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "make dist: $(RELEASE_VERSION) is not vX.Y.Z (tag a clean commit, or RELEASE_VERSION=vX.Y.Z)"; exit 1;; esac
 	@if grep -q PLACEHOLDER release/minisign.pub; then echo; echo "WARNING: release/minisign.pub is the PLACEHOLDER: these builds can never update (aw4 issue i_1m5r9bx5a53x000taq6xar)"; echo; fi
 	rm -rf $(RELEASE_DIR) && mkdir -p $(RELEASE_DIR)
 	GOWORK=off go run ./tools/notices -o $(RELEASE_DIR)/THIRD_PARTY_NOTICES.md
@@ -164,29 +166,30 @@ release: webapp ## release builds + signed dun-manifest.json → dist/<version>/
 	done
 	go run ./tools/mkmanifest -version $(RELEASE_VERSION) -dist $(RELEASE_DIR) -url $(RELEASE_URL) \
 		-summary "$(RELEASE_SUMMARY)" -o $(RELEASE_DIR)/dun-manifest.json
-	@if [ -n "$(MINISIGN_KEY)" ] && command -v minisign >/dev/null 2>&1; then \
-		minisign -S -s "$(MINISIGN_KEY)" -m $(RELEASE_DIR)/dun-manifest.json -t "dun $(RELEASE_VERSION) manifest" && \
-		echo "signed $(RELEASE_DIR)/dun-manifest.json.minisig"; \
-	else \
-		echo; echo "dun-manifest.json is NOT SIGNED: no release build accepts it until make sign-release signs the draft (or set MINISIGN_KEY)"; echo; \
-	fi
 	@ls -l $(RELEASE_DIR)
 
-# make sign-release VERSION=vX.Y.Z: sign the draft release CI built with the
-# key in 1Password, on this machine, and publish it (tools/sign-release.sh:
-# what it checks before signing; tools/opsign.sh: MINISIGN_OP, the key's
-# 1Password reference). YES=1 publishes without asking.
-sign-release: ## check, sign (1Password) and publish the draft release CI built (VERSION=vX.Y.Z; gh, op, minisign)
+# make stage VERSION=vX.Y.Z: the release builds, uploaded as a DRAFT release
+# (clients never see a draft). VERSION must be a pushed tag on HEAD, with a
+# clean tree. Again for the same version replaces the draft's files.
+stage: ## build vX.Y.Z and upload it as a draft release (VERSION=vX.Y.Z, a pushed tag at HEAD; gh)
+	tools/stage-release.sh "$(VERSION)"
+
+# make release VERSION=vX.Y.Z: check the staged draft, have its manifest
+# signed (tools/opsign.sh: websign, so Carl approves on his phone or laptop),
+# and publish it (tools/sign-release.sh). YES=1 publishes without asking.
+release: ## sign (Carl approves, websign) and publish the staged draft (VERSION=vX.Y.Z; gh, websign)
 	tools/sign-release.sh "$(VERSION)"
+
+sign-release: release
 
 # dun.iodesystems.com (docs/registry.md), served by hz as a static service:
 # the page and the registry index, signed with the release key
-# (tools/opsign.sh: from 1Password, or MINISIGN_KEY). hz's API is
+# (tools/opsign.sh: websign, or 1Password here). hz's API is
 # on the home network, so the push runs here, not in CI. The entries'
 # sources are not published, only the index.
 SITE_DIR := dist/site
 
-site: ## the site and the signed registry → dist/site (the key from 1Password, tools/opsign.sh; minisign on PATH)
+site: ## the site and the signed registry → dist/site (signed: tools/opsign.sh; minisign on PATH)
 	rm -rf $(SITE_DIR) && mkdir -p $(SITE_DIR)
 	cp -r site/. $(SITE_DIR)/
 	python3 tools/promptsize/benchpage.py $(SITE_DIR)/bench

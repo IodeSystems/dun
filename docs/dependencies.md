@@ -51,11 +51,11 @@ Order: agentkit, then the tools (independent of each other), then dun.
    version brings, fill `deps.json` from the published tarballs, run
    `go test ./release/` and `make test`.
 4. **dun.** Commit the pins (`chore(release): …`). Tagging dun is Carl's call.
-   Then `gh workflow run release.yml -f version=vX.Y.Z`: it tests with the
-   pinned tools, builds, and leaves a draft release with an unsigned
-   manifest. Carl signs and publishes the draft on his own machine with the
-   key in 1Password: `make sign-release VERSION=vX.Y.Z` (it checks the draft
-   against the tag before signing, and the signature after).
+   Then `make stage VERSION=vX.Y.Z` builds and uploads a draft release with
+   an unsigned manifest, and `make release VERSION=vX.Y.Z` has it signed
+   through websign (Carl approves in his browser, 1Password filling the key)
+   and publishes it; it checks the draft against the tag before signing, and
+   the signature after.
    v0.1.1 (2026-10-25) was the first signed release; v0.1.0 is a tag with no
    release (its run failed in tests).
 

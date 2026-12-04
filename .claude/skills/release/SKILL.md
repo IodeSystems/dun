@@ -113,23 +113,24 @@ When Carl says to release vX.Y.Z (in this conversation):
    fixes only. Last tags: `git tag --sort=-creatordate | head`.
 3. Tag the clean commit: `git tag -a vX.Y.Z -m "dun vX.Y.Z"`; push main and the
    tag: `git push origin main vX.Y.Z`.
-4. **Build the draft:** `gh workflow run release.yml -f version=vX.Y.Z`. It
-   tests with the pinned tools (deps.json's linux_amd64 tarballs, checked by
-   sha256), builds, and leaves a DRAFT release with an unsigned manifest.
-   Watch it: `gh run watch`. The signing key is not in CI.
-5. **Sign and publish: Carl approves.** `make sign-release VERSION=vX.Y.Z`
-   checks the draft against the tag (versions, every archive's sha256 and
-   size, the tool pins, key_next), signs, checks the signature as a client
-   does, and publishes. The key is in 1Password; it is never on this
-   machine. Two ways:
-   - **Through websign** (when Carl says to publish, from anywhere): run
-     `MINISIGN_VIA=websign YES=1 make sign-release VERSION=vX.Y.Z` in the
-     background. It prints a link; give Carl the link, the version and the
-     manifest's sha256. He opens it, 1Password fills the key, and his
-     browser signs. YES=1 because his signing IS the yes; never sign any
-     other way on his behalf.
-   - **On his own machine:** he runs `make sign-release VERSION=vX.Y.Z` with
-     `op` (tools/opsign.sh).
+4. **Stage:** `make stage VERSION=vX.Y.Z` (HEAD must be the pushed tag, the
+   tree clean). It builds (`make dist`) and uploads a DRAFT release with an
+   unsigned manifest; clients never see drafts. The tests ran in section 4;
+   `gh workflow run release.yml -f version=vX.Y.Z` does the same build in CI
+   when this machine cannot.
+5. **Sign and publish: Carl approves.** `make release VERSION=vX.Y.Z` checks
+   the draft against the tag (versions, every archive's sha256 and size, the
+   tool pins, key_next), has the manifest signed, checks the signature as a
+   client does, and publishes. The key is in 1Password and never on this
+   machine: dun's `.env.local` holds a websign proposer token
+   (`websign enroll`), so the request goes to websign
+   (https://websign.iodesystems.com), whose home page lists it. When Carl says
+   to publish, run `YES=1 make release VERSION=vX.Y.Z` in the background and
+   give him the version and the manifest's sha256 it prints; he opens the
+   page, 1Password fills dun's key, and his browser signs. YES=1 because his
+   signing IS the yes; never sign any other way on his behalf.
+   **Until the key rotation is done** (docs/decisions.md, "The release key
+   is not in CI"), the next release is the bridge: see there.
    Report the release URL once it is published.
 
 ## 6. Report

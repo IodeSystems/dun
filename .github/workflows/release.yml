@@ -3,8 +3,9 @@
 #   gh workflow run release.yml -f version=vX.Y.Z
 # It builds and leaves a DRAFT release with an unsigned dun-manifest.json:
 # the signing key is not in CI. The owner signs and publishes the draft on
-# their own machine with the key in 1Password: make sign-release
-# VERSION=vX.Y.Z (tools/sign-release.sh). Clients never see a draft
+# their own machine: make release
+# VERSION=vX.Y.Z (tools/sign-release.sh; make stage does this build
+# locally). Clients never see a draft
 # (releases/latest skips drafts). release/deps.json must name the tools'
 # Recommended versions (docs/dependencies.md).
 name: release
@@ -47,7 +48,7 @@ jobs:
         run: tools/pinned-tools.sh --github "$RUNNER_TEMP/pinned"
       - name: test
         run: make test
-      # The web app is embedded in the release builds (make release runs make
+      # The web app is embedded in the release builds (make dist runs make
       # webapp: mobile/ exported for the web).
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -58,7 +59,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: mobile/pnpm-lock.yaml
       - name: build
-        run: make release RELEASE_VERSION="$VERSION"
+        run: make dist RELEASE_VERSION="$VERSION"
       - name: the draft
         env:
           GH_TOKEN: ${{ github.token }}

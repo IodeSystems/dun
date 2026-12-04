@@ -1,12 +1,9 @@
 #!/usr/bin/env bash
-# Sign and publish a dun release that CI left as a draft (release.yml), on
-# this machine, with the key in 1Password (tools/opsign.sh). Any machine with
-# gh, op, minisign, go and this repo will do: only the manifest is signed,
-# and it names every archive by its sha256.
+# Sign and publish a staged dun release (make release; make stage made the
+# draft). Any machine with gh, go and this repo will do: only the manifest is
+# signed, and it names every archive by its sha256.
 #
-#   make sign-release VERSION=vX.Y.Z      (YES=1: publish without asking)
-#   MINISIGN_VIA=websign make sign-release VERSION=vX.Y.Z YES=1
-#                                         (signed in Carl's browser: opsign.sh)
+#   make release VERSION=vX.Y.Z      (YES=1: publish without asking)
 #
 # 1. The release must be a draft (clients never see drafts: releases/latest
 #    skips them).
@@ -14,19 +11,21 @@
 #    tag's own release/deps.json and release/minisign.pub: the manifest is
 #    for this version, names exactly the draft's dun archives with their
 #    sha256 and size, carries the tag's tool pins, and a key_next is endorsed.
-# 3. The manifest is signed (1Password asks), and the signature checked the
-#    way a client checks it.
+# 3. The manifest is signed (tools/opsign.sh: websign, so Carl approves in
+#    his browser, 1Password filling the key), and the signature checked the
+#    way a client checks it. A draft that already carries a signature which
+#    verifies with the tag's key is not signed again.
 # 4. After a yes, the signature is uploaded and the draft published.
 set -euo pipefail
 
 version=${1:-}
-echo "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "usage: make sign-release VERSION=vX.Y.Z" >&2; exit 2; }
+echo "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "usage: make release VERSION=vX.Y.Z" >&2; exit 2; }
 repo=IodeSystems/dun
-for c in gh go git; do command -v "$c" >/dev/null || { echo "sign-release: $c is not installed" >&2; exit 1; }; done
+for c in gh go git; do command -v "$c" >/dev/null || { echo "release: $c is not installed" >&2; exit 1; }; done
 cd "$(git rev-parse --show-toplevel)"
 
 draft=$(gh release view "$version" -R "$repo" --json isDraft -q .isDraft)
-[ "$draft" = true ] || { echo "sign-release: $version is not a draft release (published already, or not built: gh workflow run release.yml -f version=$version)" >&2; exit 1; }
+[ "$draft" = true ] || { echo "release: $version is not a draft release (published already, or not staged: make stage VERSION=$version)" >&2; exit 1; }
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -39,7 +38,15 @@ gh release download "$version" -R "$repo" -D "$work/assets" --pattern 'dun-manif
 go run ./tools/checkrelease -version "$version" -dir "$work/assets" -deps "$work/deps.json" \
 	-keys "$work/minisign.pub" -url "https://github.com/$repo/releases/download/$version"
 
-tools/opsign.sh "$work/assets/dun-manifest.json" "dun $version manifest"
+# Signed already (and still good: staging again deletes the signature)?
+if gh release download "$version" -R "$repo" -D "$work/assets" --pattern 'dun-manifest.json.minisig' 2>/dev/null \
+	&& go run ./tools/checkrelease -version "$version" -dir "$work/assets" -keys "$work/minisign.pub" \
+		-sig "$work/assets/dun-manifest.json.minisig" >/dev/null 2>&1; then
+	echo "the draft is signed already; the signature verifies with the tag's release/minisign.pub"
+else
+	rm -f "$work/assets/dun-manifest.json.minisig"
+	tools/opsign.sh "$work/assets/dun-manifest.json" "dun $version manifest"
+fi
 go run ./tools/checkrelease -version "$version" -dir "$work/assets" -keys "$work/minisign.pub" \
 	-sig "$work/assets/dun-manifest.json.minisig"
 echo "signed; the signature verifies with the tag's release/minisign.pub"

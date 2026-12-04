@@ -23,3 +23,6 @@ dun.local.json
 # the site service token for make site-push
 .hz_token
 /THIRD_PARTY_NOTICES.md
+
+# local settings and secrets (websign proposer token: websign enroll)
+.env.local

@@ -1856,10 +1856,34 @@ rescue), and agentkit's capability record on the wire. Code:
   manifest's BLAKE2b-512 and sends back only the signature. The key is never
   on the desktop; websign holds public keys only.
 
+  Revised the next day (Carl, 2026-12-04): **two commands, and websign is the
+  default.** `make stage VERSION=…` builds here (`make dist`) and uploads the
+  draft (`tools/stage-release.sh`); `make release VERSION=…` signs through
+  websign and publishes. websign is now organised by product: dun's
+  `.env.local` holds a proposer token for product `dun` (`websign enroll`;
+  `.env.local` is gitignored), the request goes over HTTPS, and websign's home
+  page lists it. Approving a proposer takes its one-time code and dun's key;
+  dun's key was made in Carl's browser and lives only in 1Password.
+
+  **The key rotation and its bridge.** The old key (2CC27A171DE03D42) exists
+  only as the GitHub secret `MINISIGN_SECRET_KEY`, which cannot be read back.
+  Installs trust it alone, so the change goes through `key_next`
+  (`internal/update/manifest.go`): one bridge release whose manifest is signed
+  by the old key and endorses the new one. The old key signs twice more, in
+  `.github/workflows/bridge-key.yml`: `step=endorse` signs the new key's line
+  (commit its output as `release/key_next.json`, tag, `make stage`), and
+  `step=sign` signs that draft's manifest; `make release` sees a signature that
+  verifies with the tag's key and publishes without asking websign. Then:
+  `release/minisign.pub` becomes the new key, `release/key_next.json` and
+  `bridge-key.yml` go, and the secret is deleted. An install that never fetches
+  the bridge release cannot follow (it needs a reinstall), so the bridge stays
+  "latest" for a while. para signs with the same old key (the entry below): it
+  needs its own product in websign and its own bridge.
+
 - **para shares dun's signing key (Carl, 2026-11-10); manifests are bound to
   their product.** `VerifyManifest` (`internal/update/manifest.go`, used by
   `Run` and `Switch`) requires the signature's trusted comment to be exactly
-  `dun <version> manifest` (what `make release` writes) and refuses a
+  `dun <version> manifest` (what `make release` signs) and refuses a
   `product` field other than `dun` (absent = dun). It runs before `key_next`
   is returned and before any `State` write, so a para manifest cannot add a
   trusted key or move the replay floor. The registry index keeps its own
