@@ -36,7 +36,7 @@ DUN_BIN := $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/dun/dun
 # Where `make web` installs the built client that dund serves (--web-root).
 WEB_ROOT := $(if $(XDG_DATA_HOME),$(XDG_DATA_HOME),$(HOME)/.local/share)/dun/web
 
-.PHONY: build install install-launcher run test test-clients test-pinned test-changed test-pkg clean schema web ux webapp notices release site site-push
+.PHONY: build install install-launcher run test test-clients test-pinned test-changed test-pkg clean schema web ux webapp notices release sign-release site site-push
 
 build: ## build ./dun (version + source stamped)
 	go build -ldflags "$(LDFLAGS)" -o dun ./cmd/dun
@@ -115,8 +115,9 @@ web: ## build the client (mobile/, react-native-web) and install it for dund's -
 # Release builds, for local use: one tar.gz per platform, dun-manifest.json
 # (tools/mkmanifest: dun's entries from these archives, the tools' from
 # release/deps.json) and, when MINISIGN_KEY names a minisign secret key and
-# the minisign CLI is here, its signature. Publishing (a tag, a GitHub
-# release, CI) is the owner's: nothing here uploads anything.
+# the minisign CLI is here, its signature. CI runs it unsigned and leaves a
+# draft release; make sign-release signs and publishes the draft. Publishing
+# (a tag, a GitHub release) is the owner's: make release uploads nothing.
 #
 # release/deps.json is filled by hand from poly-lsp-mcp's and raglit's own
 # releases: per tool {"version": "vX.Y.Z", "files": {"linux_amd64": {"url",
@@ -167,24 +168,31 @@ release: webapp ## release builds + signed dun-manifest.json → dist/<version>/
 		minisign -S -s "$(MINISIGN_KEY)" -m $(RELEASE_DIR)/dun-manifest.json -t "dun $(RELEASE_VERSION) manifest" && \
 		echo "signed $(RELEASE_DIR)/dun-manifest.json.minisig"; \
 	else \
-		echo; echo "WARNING: dun-manifest.json is NOT SIGNED (set MINISIGN_KEY and install minisign): no release build will accept it"; echo; \
+		echo; echo "dun-manifest.json is NOT SIGNED: no release build accepts it until make sign-release signs the draft (or set MINISIGN_KEY)"; echo; \
 	fi
 	@ls -l $(RELEASE_DIR)
 
+# make sign-release VERSION=vX.Y.Z: sign the draft release CI built with the
+# key in 1Password, on this machine, and publish it (tools/sign-release.sh:
+# what it checks before signing; tools/opsign.sh: MINISIGN_OP, the key's
+# 1Password reference). YES=1 publishes without asking.
+sign-release: ## check, sign (1Password) and publish the draft release CI built (VERSION=vX.Y.Z; gh, op, minisign)
+	tools/sign-release.sh "$(VERSION)"
+
 # dun.iodesystems.com (docs/registry.md), served by hz as a static service:
-# the page and the registry index, signed with the release key. hz's API is
+# the page and the registry index, signed with the release key
+# (tools/opsign.sh: from 1Password, or MINISIGN_KEY). hz's API is
 # on the home network, so the push runs here, not in CI. The entries'
 # sources are not published, only the index.
 SITE_DIR := dist/site
 
-site: ## the site and the signed registry → dist/site (MINISIGN_KEY=…, minisign on PATH)
-	@test -n "$(MINISIGN_KEY)" || { echo "make site: MINISIGN_KEY names the release key's secret file"; exit 1; }
+site: ## the site and the signed registry → dist/site (the key from 1Password, tools/opsign.sh; minisign on PATH)
 	rm -rf $(SITE_DIR) && mkdir -p $(SITE_DIR)
 	cp -r site/. $(SITE_DIR)/
 	python3 tools/promptsize/benchpage.py $(SITE_DIR)/bench
 	rm -rf $(SITE_DIR)/registry/v1/extensions $(SITE_DIR)/registry/v1/presets $(SITE_DIR)/registry/v1/tools
 	go run ./tools/mkregistry -src site/registry/v1 -root . -o $(SITE_DIR)/registry/v1/index.json
-	minisign -S -s "$(MINISIGN_KEY)" -m $(SITE_DIR)/registry/v1/index.json -t "dun registry"
+	tools/opsign.sh $(SITE_DIR)/registry/v1/index.json "dun registry"
 	minisign -V -p release/minisign.pub -m $(SITE_DIR)/registry/v1/index.json
 
 site-push: site ## build, sign and push dist/site to hz (HZ_URL, HZ_TOKEN: the site service's; hz-client on PATH)

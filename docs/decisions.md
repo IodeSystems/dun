@@ -1834,6 +1834,23 @@ rescue), and agentkit's capability record on the wire. Code:
 
 ## Release updates
 
+- **The release key is not in CI (Carl, 2026-12-03).** `release.yml`
+  builds and leaves a draft with an unsigned manifest; Carl signs and
+  publishes it on his own machine with `make sign-release`
+  (`tools/sign-release.sh`), the key read from 1Password at signing time
+  (`tools/opsign.sh`, `op read` piped to minisign: never on disk). Before
+  signing, `tools/checkrelease` checks the draft against the tag: the
+  version, every dun archive's sha256 and size and URL, the tools' entries
+  equal to the tag's `release/deps.json`, a `key_next` endorsed; after, the
+  signature as a client verifies it. Only the manifest is signed (it names
+  every archive by hash), so any machine with gh, op, minisign and go can
+  sign: no files move but the draft's download. Chosen over a TOTP-gated
+  signing service: with 1Password, a TOTP seed would sit in the same vault
+  as the key, and 1Password's own approval is per use already. Every
+  signature dun publishes goes through `tools/opsign.sh`, and each kind
+  carries its own trusted comment (`dun <version> manifest`, `dun
+  registry`), so one cannot pass for another.
+
 - **para shares dun's signing key (Carl, 2026-11-10); manifests are bound to
   their product.** `VerifyManifest` (`internal/update/manifest.go`, used by
   `Run` and `Switch`) requires the signature's trusted comment to be exactly

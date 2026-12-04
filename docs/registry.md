@@ -92,7 +92,8 @@ key (`release/minisign.pub`, with the updater's key rotation).
   `tools/mkregistry` checks each against this dun (it parses, its ranges
   parse, an extension manifest loads) and writes `index.json`.
 - `make site` builds `dist/site` (the page, the index), signs the index
-  with the release key (`MINISIGN_KEY`) and verifies it with
+  with the release key (`tools/opsign.sh`: from 1Password, `MINISIGN_OP`,
+  or a key file, `MINISIGN_KEY`) and verifies it with
   `release/minisign.pub`; `make site-push` uploads it with `hz-client site
   push` (`HZ_URL`, `HZ_TOKEN`), an atomic swap with rollback. It runs here:
   hz's API is on the home network, out of CI's reach.

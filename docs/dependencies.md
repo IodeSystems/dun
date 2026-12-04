@@ -52,8 +52,10 @@ Order: agentkit, then the tools (independent of each other), then dun.
    `go test ./release/` and `make test`.
 4. **dun.** Commit the pins (`chore(release): …`). Tagging dun is Carl's call.
    Then `gh workflow run release.yml -f version=vX.Y.Z`: it tests with the
-   pinned tools, signs with the MINISIGN_SECRET_KEY secret and publishes.
-   Check the published manifest with `minisign -V -p release/minisign.pub`.
+   pinned tools, builds, and leaves a draft release with an unsigned
+   manifest. Carl signs and publishes the draft on his own machine with the
+   key in 1Password: `make sign-release VERSION=vX.Y.Z` (it checks the draft
+   against the tag before signing, and the signature after).
    v0.1.1 (2026-10-25) was the first signed release; v0.1.0 is a tag with no
    release (its run failed in tests).
 

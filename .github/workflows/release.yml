@@ -1,10 +1,12 @@
 # A release of dun. It runs only when started by hand (workflow_dispatch),
 # never on a push or a tag: tag a commit vX.Y.Z, then
 #   gh workflow run release.yml -f version=vX.Y.Z
-# It signs with the repository secret MINISIGN_SECRET_KEY (key 2CC27A171DE03D42,
-# set 2026-10-25), whose public half is release/minisign.pub, and verifies the
-# manifest with the committed key before publishing. release/deps.json must
-# name the tools' Recommended versions (docs/dependencies.md).
+# It builds and leaves a DRAFT release with an unsigned dun-manifest.json:
+# the signing key is not in CI. The owner signs and publishes the draft on
+# their own machine with the key in 1Password: make sign-release
+# VERSION=vX.Y.Z (tools/sign-release.sh). Clients never see a draft
+# (releases/latest skips drafts). release/deps.json must name the tools'
+# Recommended versions (docs/dependencies.md).
 name: release
 
 on:
@@ -20,7 +22,7 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45 # tests (20) + web build + signing + publish
+    timeout-minutes: 45 # tests (20) + web build + the draft
     env:
       VERSION: ${{ inputs.version }} # used as "$VERSION": never pasted into a script
     steps:
@@ -35,14 +37,9 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
-      - name: the signing key
-        env:
-          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+      - name: the release key
         run: |
-          if [ -z "$MINISIGN_SECRET_KEY" ]; then echo "no MINISIGN_SECRET_KEY secret: see aw4 issue i_1m5r9bx5a53x000taq6xar"; exit 1; fi
           if grep -q PLACEHOLDER release/minisign.pub; then echo "release/minisign.pub is the placeholder: see aw4 issue i_1m5r9bx5a53x000taq6xar"; exit 1; fi
-          sudo apt-get update && sudo apt-get install -y minisign
-          umask 077 && printf '%s\n' "$MINISIGN_SECRET_KEY" > "$RUNNER_TEMP/minisign.key"
       # The tests start the tools (poly-lsp-mcp, raglit), so they run against
       # the versions this release ships: deps.json's tarballs
       # (tools/pinned-tools.sh), checked against its sha256.
@@ -60,11 +57,9 @@ jobs:
           node-version: 24
           cache: pnpm
           cache-dependency-path: mobile/pnpm-lock.yaml
-      - name: build and sign
-        run: make release RELEASE_VERSION="$VERSION" MINISIGN_KEY="$RUNNER_TEMP/minisign.key"
-      - name: verify the signature with the committed key
-        run: minisign -V -p release/minisign.pub -m "dist/$VERSION/dun-manifest.json"
-      - name: publish
+      - name: build
+        run: make release RELEASE_VERSION="$VERSION"
+      - name: the draft
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$VERSION" --verify-tag --title "dun $VERSION" "dist/$VERSION"/*
+        run: gh release create "$VERSION" --draft --verify-tag --title "dun $VERSION" "dist/$VERSION"/*

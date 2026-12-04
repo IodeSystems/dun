@@ -113,20 +113,16 @@ When Carl says to release vX.Y.Z (in this conversation):
    fixes only. Last tags: `git tag --sort=-creatordate | head`.
 3. Tag the clean commit: `git tag -a vX.Y.Z -m "dun vX.Y.Z"`; push main and the
    tag: `git push origin main vX.Y.Z`.
-4. **Publish, signed by CI** (preferred):
-   `gh workflow run release.yml -f version=vX.Y.Z`. It tests with the pinned
-   tools (deps.json's linux_amd64 tarballs, checked by sha256), builds, signs
-   the manifest with the `MINISIGN_SECRET_KEY` secret (key 2CC27A171DE03D42)
-   and publishes. Watch it: `gh run watch`.
-   **Local fallback** (only if Carl says so): `make release
-   RELEASE_VERSION=vX.Y.Z MINISIGN_KEY=<path to the secret key>` builds
-   `dist/vX.Y.Z/` and signs `dun-manifest.json`; then `gh release create
-   vX.Y.Z dist/vX.Y.Z/*`. A manifest without a signature is useless: no
-   release build accepts it.
-5. **Verify** the published manifest:
-   `minisign -V -p release/minisign.pub -m dun-manifest.json`
-   (download the asset and its `.minisig` first). Report the release URL and
-   the verification result.
+4. **Build the draft:** `gh workflow run release.yml -f version=vX.Y.Z`. It
+   tests with the pinned tools (deps.json's linux_amd64 tarballs, checked by
+   sha256), builds, and leaves a DRAFT release with an unsigned manifest.
+   Watch it: `gh run watch`. The signing key is not in CI.
+5. **Sign and publish: Carl's step.** `make sign-release VERSION=vX.Y.Z` on
+   his machine: it checks the draft against the tag (versions, every
+   archive's sha256 and size, the tool pins, key_next), signs with the key
+   in 1Password (he approves the prompt), checks the signature as a client
+   does, and publishes after a yes. Tell him the draft is ready; never run
+   it for him. Report the release URL once he has.
 
 ## 6. Report
 
