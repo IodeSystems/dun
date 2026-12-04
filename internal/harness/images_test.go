@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
@@ -263,10 +264,14 @@ func TestAskImages_ProbeRecordsVision(t *testing.T) {
 }
 
 // describer stands in for the vision model.
-type describer struct{ calls int }
+type describer struct {
+	calls int
+	opts  *llm.ChatOpts // the last call's
+}
 
-func (d *describer) ChatStream(_ context.Context, msgs []llm.Message, _ []llm.ToolDef, _ *llm.ChatOpts) (<-chan llm.StreamChunk, error) {
+func (d *describer) ChatStream(_ context.Context, msgs []llm.Message, _ []llm.ToolDef, opts *llm.ChatOpts) (<-chan llm.StreamChunk, error) {
 	d.calls++
+	d.opts = opts
 	ch := make(chan llm.StreamChunk, 2)
 	ch <- llm.StreamChunk{Content: "a red square on white"}
 	ch <- llm.StreamChunk{Done: true}
@@ -328,5 +333,90 @@ func TestAskImages_NoVisionNoDescriberRefuses(t *testing.T) {
 	}
 	if h.ImagesRefused() == "" {
 		t.Fatal("the next message with images is not refused up front")
+	}
+}
+
+// The describe thinks as little as the model allows and is capped, and the
+// client is told it is under way.
+func TestAskImages_DescribeBoundedAndNoted(t *testing.T) {
+	r := &visionRunner{}
+	d := &describer{}
+	h, img := imageHarness(t, r, VisionConfig{Describer: d, DescriberModel: "vl", Model: "flash"})
+	var notes []string
+	h.cfg.OnMediaNote = func(m string) { notes = append(notes, m) }
+	h.cfg.Vision.record(false, "no images")
+	in := []ImageInput{{img, "[image 1: shot.png 8×8]"}}
+	if _, err := h.AskImages(context.Background(), "fix [image 1: shot.png 8×8]", in); err != nil {
+		t.Fatal(err)
+	}
+	if d.opts == nil || d.opts.MaxTokens != describeMaxTokens || d.opts.Effort != llm.EffortNone {
+		t.Fatalf("opts %+v", d.opts)
+	}
+	if len(notes) != 1 || !strings.Contains(notes[0], "describing image 1 with vl (flash cannot read images)") {
+		t.Fatalf("notes %q", notes)
+	}
+}
+
+// thinker spends its reply thinking and is cut at the length limit.
+type thinker struct{}
+
+func (thinker) ChatStream(context.Context, []llm.Message, []llm.ToolDef, *llm.ChatOpts) (<-chan llm.StreamChunk, error) {
+	ch := make(chan llm.StreamChunk, 2)
+	ch <- llm.StreamChunk{Reasoning: "hmm"}
+	ch <- llm.StreamChunk{Done: true, FinishReason: "length"}
+	close(ch)
+	return ch, nil
+}
+
+// A description cut at the length limit says so, not "an empty description".
+func TestAskImages_DescribeCutSaysWhy(t *testing.T) {
+	r := &visionRunner{}
+	h, img := imageHarness(t, r, VisionConfig{Describer: thinker{}, DescriberModel: "vl"})
+	h.cfg.Vision.record(false, "no images")
+	in := []ImageInput{{img, "[image 1: shot.png 8×8]"}}
+	_, err := h.AskImages(context.Background(), "fix [image 1: shot.png 8×8]", in)
+	var refused *ImageRefusedError
+	if !errors.As(err, &refused) || !strings.Contains(refused.Msg, "length limit") || !strings.Contains(refused.Msg, "thinking") {
+		t.Fatalf("err %v", err)
+	}
+}
+
+// stuck never answers until its context ends.
+type stuck struct{ started chan struct{} }
+
+func (s stuck) ChatStream(ctx context.Context, _ []llm.Message, _ []llm.ToolDef, _ *llm.ChatOpts) (<-chan llm.StreamChunk, error) {
+	ch := make(chan llm.StreamChunk, 1)
+	go func() {
+		close(s.started)
+		<-ctx.Done()
+		ch <- llm.StreamChunk{Error: ctx.Err().Error(), Done: true}
+		close(ch)
+	}()
+	return ch, nil
+}
+
+// An interrupt reaches a describe on a model recorded without vision.
+func TestAskImages_DescribeInterruptible(t *testing.T) {
+	r := &visionRunner{}
+	s := stuck{started: make(chan struct{})}
+	h, img := imageHarness(t, r, VisionConfig{Describer: s, DescriberModel: "vl"})
+	h.cfg.Vision.record(false, "no images")
+	in := []ImageInput{{img, "[image 1: shot.png 8×8]"}}
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.AskImages(context.Background(), "fix [image 1: shot.png 8×8]", in)
+		done <- err
+	}()
+	<-s.started
+	if !h.Interrupt("") {
+		t.Fatal("nothing to interrupt while describing")
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrInterrupted) {
+			t.Fatalf("err %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the describe was not cancelled")
 	}
 }

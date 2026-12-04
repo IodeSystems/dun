@@ -321,8 +321,14 @@ func (h *Harness) describeImages(ctx context.Context, task string, imgs []ImageI
 		if i >= len(images) {
 			break
 		}
+		if h.cfg.OnMediaNote != nil {
+			h.cfg.OnMediaNote(describingNote(i+1, len(imgs), v))
+		}
 		desc, err := h.describeOne(ctx, describeInstruction+task, images[i])
 		if err != nil {
+			if interrupted(ctx) {
+				return "", ErrInterrupted
+			}
 			return "", &ImageRefusedError{Msg: fmt.Sprintf("%s: the vision model %s could not describe it: %v — the message was not sent",
 				im.Label, v.DescriberModel, err)}
 		}
@@ -336,32 +342,88 @@ func (h *Harness) describeImages(ctx context.Context, task string, imgs []ImageI
 	return out, nil
 }
 
+// describingNote is the line a client shows while the vision model
+// works: a describe takes seconds to minutes, and a silent wait looks hung.
+func describingNote(n, of int, v VisionConfig) string {
+	model := v.Model
+	if model == "" {
+		model = "this model"
+	}
+	which := fmt.Sprintf("image %d", n)
+	if of > 1 {
+		which = fmt.Sprintf("image %d of %d", n, of)
+	}
+	return fmt.Sprintf("describing %s with %s (%s cannot read images)…", which, v.DescriberModel, model)
+}
+
+// describeMaxTokens bounds a description, thinking included: a reasoning
+// model with no cap once spent 32k tokens thinking about one screenshot and
+// wrote nothing. A description is a few hundred tokens; the rest is room
+// for what thinking the lowest effort still does.
+const describeMaxTokens = 8192
+
+// describeTimeout bounds one image's description. The person waits on it
+// before the turn starts.
+var describeTimeout = 3 * time.Minute
+
+// describeOne asks the vision model for one image's description. The call
+// thinks as little as the model allows, is capped (describeMaxTokens,
+// describeTimeout), and goes through the side-call guard (sideguard.go): a
+// reply cut at the length limit is an error that says so, not "an empty
+// description".
 func (h *Harness) describeOne(ctx context.Context, instruction string, img llm.ContentPart) (string, error) {
 	start := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, describeTimeout)
+	defer cancel()
+	v := h.cfg.Vision
+	opts := &llm.ChatOpts{MaxTokens: describeMaxTokens}
+	eff := efforts.Clamp(ProfileOf("", v.DescriberModel, v.Describer, 0), EffortLowest)
+	efforts.Apply(opts, eff.Effective)
 	msgs := []llm.Message{{Role: "user", Parts: []llm.ContentPart{llm.TextPart(instruction), img}}}
-	ch, err := h.traced("vision", h.cfg.Vision.Describer).ChatStream(ctx, msgs, nil, nil)
+	r := sideGuard{inner: h.traced("vision", v.Describer), kind: "vision", h: h}
+	ch, err := r.ChatStream(ctx, msgs, nil, opts)
 	if err != nil {
 		h.noteSideCall("vision", start, nil)
-		return "", err
+		return "", describeErr(ctx, err)
 	}
 	var b strings.Builder
 	var usage *llm.Usage
+	thought := false
 	for c := range ch {
-		if c.Error != "" {
-			h.noteSideCall("vision", start, nil)
-			return "", errors.New(c.Error)
+		if c.Reasoning != "" {
+			thought = true
 		}
-		b.WriteString(c.Content)
 		if c.Usage != nil {
 			usage = c.Usage
 		}
+		if c.Error != "" {
+			h.noteSideCall("vision", start, usage)
+			msg := c.Error
+			if thought && b.Len() == 0 {
+				msg += "; it spent the reply on thinking"
+			}
+			return "", describeErr(ctx, errors.New(msg))
+		}
+		b.WriteString(c.Content)
 	}
 	h.noteSideCall("vision", start, usage)
+	if err := ctx.Err(); err != nil {
+		return "", describeErr(ctx, err)
+	}
 	desc := strings.Join(strings.Fields(b.String()), " ")
 	if desc == "" {
 		return "", errors.New("an empty description")
 	}
 	return desc, nil
+}
+
+// describeErr says a describe that ran out of time so, in place of the
+// stream's "context deadline exceeded".
+func describeErr(ctx context.Context, err error) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return fmt.Errorf("no description after %s", describeTimeout)
+	}
+	return err
 }
 
 // ── the turn ──
@@ -391,7 +453,11 @@ func (h *Harness) AskImages(ctx context.Context, task string, imgs []ImageInput)
 	v := h.cfg.Vision
 	known, vision := v.lookup()
 	if known && !vision {
-		text, err := h.describeImages(ctx, task, imgs, parts)
+		// Interruptible while it describes: the wait is the person's, and
+		// a cancel must reach the vision call. Ask makes its own.
+		dctx, dend := h.interruptible(ctx)
+		text, err := h.describeImages(dctx, task, imgs, parts)
+		dend()
 		if err != nil {
 			return agent.TurnResult{}, err
 		}

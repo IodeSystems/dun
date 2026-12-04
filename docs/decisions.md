@@ -775,7 +775,13 @@ UI rules are in `ui-decisions.md`, retrieval in `surfacing.md`.
   result. Vision is probed per model (`$DUN_HOME/vision.json`, key = provider
   URL + model); a refusal records `vision=false` and a configured `vision_model`
   describes images as text instead (the description becomes the entry, so a
-  resume does not describe again). Images are scaled to 1568 px; that number
+  resume does not describe again). A describe asks for the least thinking the
+  vision model allows, caps the reply at 8192 tokens and the wait at 3 min,
+  and goes through the side-call guard, so a reply cut at the length limit
+  is reported as cut, not as an empty description: a reasoning model with no
+  cap spent 32k tokens and 7 min thinking about one screenshot and wrote
+  nothing. It is interruptible, and a media note (an ACP thought) says it is
+  under way. Images are scaled to 1568 px; that number
   and the 1 MiB PNG-to-JPEG cut were picked, not measured. Image tokens are
   not in agentkit's estimate, so the prompt meter counts them as overhead.
 - **Spend ledger is append-only and lock-free (`ledger.go`).** One file per

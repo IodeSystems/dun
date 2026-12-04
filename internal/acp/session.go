@@ -334,6 +334,12 @@ func (s *session) handle(ev proto.Event) {
 		s.noteCut(p)
 	case *proto.EditorFs:
 		go s.onEditorFs(ev, p)
+	case *proto.Notification:
+		// A media line ("describing image 1 with …") shows as a thought:
+		// the vision fallback is a wait of up to minutes before the turn.
+		if p.Kind == "media" && p.Text != "" {
+			s.update(sdk.UpdateAgentThoughtText(p.Text + "\n"))
+		}
 	case *proto.ImageRefused:
 		s.onImageRefused(p)
 	case *proto.Until:

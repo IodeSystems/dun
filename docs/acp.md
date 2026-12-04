@@ -240,7 +240,8 @@ uri (dun does not fetch) each leave a note in the text, `[name was not
 attached: why]`, and no image. Whether the model reads the image, has it
 described by the configured vision model, or refuses the message is the
 engine's: a refusal (`image_refused`) is shown as the agent's text and
-ends the prompt with `end_turn`. A steering message carries no images.
+ends the prompt with `end_turn`. While the vision model describes, a
+thought says so (a media notification). A steering message carries no images.
 A prompt that starts with `/` and names one of dun's commands is run as
 that command (control `slash`): its reply is the agent's text, and the
 prompt ends with it, or after 3 s for a command that says nothing, or with
