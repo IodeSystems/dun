@@ -1851,8 +1851,8 @@ rescue), and agentkit's capability record on the wire. Code:
   carries its own trusted comment (`dun <version> manifest`, `dun
   registry`), so one cannot pass for another. To sign from a session Carl
   is not at (this desktop, him away), `MINISIGN_VIA=websign` sends the
-  request to websign (`~/local/src/iodesystems/websign`): he opens its page
-  over the tailnet, 1Password fills the key, his browser signs the
+  request to websign (`~/local/src/iodesystems/websign`, running on the hz
+  box, asked over ssh): he opens its page over hz's VPN, 1Password fills the key, his browser signs the
   manifest's BLAKE2b-512 and sends back only the signature. The key is never
   on the desktop; websign holds public keys only.
 

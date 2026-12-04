@@ -18,7 +18,10 @@
 # key into the page, and the page signs in his browser. Nothing here holds
 # or reads the key, so this is the way to sign from a session he is not
 # sitting at. WEBSIGN_KEY names the key in websign's config (default
-# dun-minisign). Needs websign on PATH, not minisign or op.
+# dun-minisign). websign runs on hz: WEBSIGN_SSH (default 192.168.1.160) is
+# the host to ask over ssh, the file going on stdin and the signature coming
+# back on stdout; WEBSIGN_SSH=local asks a websign on this machine. Needs ssh
+# (or websign on PATH), not minisign or op.
 #
 # The trusted comment is what binds a signature to what it is for: dun's
 # clients refuse a manifest whose comment is not "dun <version> manifest",
@@ -34,8 +37,20 @@ file=$1 comment=$2
 [ -f "$file" ] || { echo "opsign: no file $file" >&2; exit 1; }
 [ -n "$comment" ] || { echo "opsign: the trusted comment is empty" >&2; exit 1; }
 if [ "${MINISIGN_VIA:-}" = websign ]; then
-	command -v websign >/dev/null || { echo "opsign: websign is not installed (~/local/src/iodesystems/websign)" >&2; exit 1; }
-	exec websign sign -key "${WEBSIGN_KEY:-dun-minisign}" -comment "$comment" -o "$file.minisig" "$file"
+	wkey=${WEBSIGN_KEY:-dun-minisign} host=${WEBSIGN_SSH:-192.168.1.160}
+	if [ "$host" = local ]; then
+		command -v websign >/dev/null || { echo "opsign: websign is not installed (~/local/src/iodesystems/websign)" >&2; exit 1; }
+		exec websign sign -key "$wkey" -comment "$comment" -o "$file.minisig" "$file"
+	fi
+	# ssh joins its arguments into one remote shell line: each is quoted.
+	tmp=$(mktemp "$file.minisig.XXXXXX")
+	if ssh -o BatchMode=yes "$host" "websign sign -key $(printf %q "$wkey") -comment $(printf %q "$comment") -name $(printf %q "$(basename "$file")") -o - -" <"$file" >"$tmp"; then
+		mv "$tmp" "$file.minisig"
+		exit 0
+	fi
+	rm -f "$tmp"
+	echo "opsign: websign on $host did not sign" >&2
+	exit 1
 fi
 command -v minisign >/dev/null || { echo "opsign: minisign is not installed" >&2; exit 1; }
 
