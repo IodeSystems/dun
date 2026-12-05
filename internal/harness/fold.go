@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/iodesystems/agentkit/agent"
@@ -503,17 +504,23 @@ var foldSections = []string{"## Ask", "## Done", "## Learned", "## Next"}
 // the task, then the four sections, then the size.
 func foldSummaryPrompt(task string, budget int) string {
 	var b strings.Builder
+	// First, before the task: on the prefix path this message follows the
+	// whole agentic history with the session's tools attached, and a model
+	// that reads the task first takes its next step (a tool call, no text)
+	// instead of summarizing (TB2 mailman, 2026-12-05).
+	b.WriteString("STOP working on the task. This message asks only for a written summary of the session's events " +
+		"(the conversation above, or the numbered list below). Do not call any tool; reply with text only.\n\n")
 	if task = strings.TrimSpace(task); task != "" {
 		b.WriteString("The session these events belong to has this task:\n<task>\n" + task + "\n</task>\n\n")
 	}
-	fmt.Fprintf(&b, "Summarize the following events in about %d tokens, no more. Shorter is better: "+
+	fmt.Fprintf(&b, "Summarize the events in about %d tokens, no more. Shorter is better: "+
 		"every line must be something the work needs after the events are gone. "+
 		"Write exactly these four sections, with these headings:\n"+
 		"## Ask\nThe current ask, copied word for word from the task above (or from the user's latest request below if the task has none). Never paraphrase it. Add any mid-turn correction after it.\n"+
 		"## Done\nWhat was changed, run or decided, one line each.\n"+
 		"## Learned\nFacts, causes, decisions with their reason, approaches ruled out, and file:line, identifier and commit references.\n"+
 		"## Next\nThe next concrete steps, in order, including work still running.\n"+
-		"Drop tool output that bears on none of these. Output the summary only, no preamble.\n\n", budget)
+		"Drop tool output that bears on none of these. Output the summary only, no preamble, starting with ## Ask.\n\n", budget)
 	return b.String()
 }
 
@@ -566,32 +573,48 @@ func (r foldRunner) ChatStream(ctx context.Context, msgs []llm.Message, tools []
 	}
 	ask := r.h.askNow().text
 	opts = r.h.foldThinkingRoom(opts)
-	text, errMsg, err := r.call(ctx, msgs, tools, opts)
-	if err == nil && (errMsg == sideEmptyReply || errMsg == foldCutEmpty) {
-		// Nothing but thinking, or cut twice with nothing written (call
-		// retries a cut and keeps a cut summary that has text): once more
-		// with thinking off and twice the room. A fold that fails anyway
-		// fails the build, which has its own fallback (foldfallback.go); a
-		// model summary is worth one more call first.
+	text, calls, errMsg, err := r.call(ctx, msgs, tools, opts)
+	blank := err == nil && errMsg == "" && strings.TrimSpace(text) == ""
+	if err == nil && (errMsg == sideEmptyReply || errMsg == foldCutEmpty || blank) {
+		// Nothing but thinking, cut twice with nothing written (call retries
+		// a cut and keeps a cut summary that has text), or no text at all: once more
+		// with thinking off, twice the room, and no tools. A prefix fold
+		// sends the session's tools (tool_choice none), and after a long
+		// agentic history the model may take the next step of the task
+		// instead of summarizing: a tool call and no text (TB2 mailman,
+		// 2026-12-05). A fold that fails anyway fails the build, which has
+		// its own fallback (foldfallback.go).
+		why := errMsg
+		if blank {
+			why = "no text"
+			if calls > 0 {
+				why = fmt.Sprintf("no text, %d tool call(s): the model went on with the task", calls)
+			}
+		}
 		retry := r.h.foldRetryOpts(opts)
-		log.Printf("dun: fold summary failed (%s) at max_tokens %d; retrying once with thinking off and max_tokens %d",
-			errMsg, optsMax(opts), optsMax(retry))
-		opts = retry
-		text, errMsg, err = r.call(ctx, msgs, tools, opts)
+		retry.ToolChoice = ""
+		log.Printf("dun: fold summary failed (%s) at max_tokens %d; retrying once with thinking off, no tools and max_tokens %d",
+			why, optsMax(opts), optsMax(retry))
+		opts, tools, msgs = retry, nil, withLastNote(msgs, foldTextOnly)
+		text, _, errMsg, err = r.call(ctx, msgs, tools, opts)
 	}
 	if err != nil || errMsg != "" {
 		return replay(text, errMsg), err
+	}
+	if strings.TrimSpace(text) == "" {
+		// An error, not a blank summary: agentkit would refuse it with a less
+		// useful one ("model returned empty summary"), and the build's
+		// fallback is what follows either way.
+		return replay("", sideEmptyReply), nil
 	}
 	// The Shaper sends a long fold in stages and the runner cannot tell the
 	// last from the others (the call carries no marker), so every stage is
 	// held to the full check; a stage that fails costs one more call.
 	if first := foldSummaryProblems(text, ask); len(first) > 0 && len(msgs) > 0 {
-		log.Printf("dun: fold summary rejected (%s); asking once more", strings.Join(first, "; "))
-		retry := append([]llm.Message(nil), msgs...)
-		last := &retry[len(retry)-1]
-		last.Content += "\n\nYour previous summary was rejected: " + strings.Join(first, "; ") +
-			". Write it again with the four sections and the ask copied word for word."
-		t2, e2, err2 := r.call(ctx, retry, tools, opts)
+		log.Printf("dun: fold summary rejected (%s); the reply began %q; asking once more", strings.Join(first, "; "), oneLine(text, 160))
+		retry := withLastNote(msgs, "Your previous summary was rejected: "+strings.Join(first, "; ")+
+			". Write it again with the four sections and the ask copied word for word. "+foldTextOnly)
+		t2, _, e2, err2 := r.call(ctx, retry, tools, opts)
 		switch {
 		case err2 != nil || e2 != "":
 			log.Printf("dun: fold summary retry failed (%v %s); keeping the first", err2, e2)
@@ -671,10 +694,14 @@ func sessionPrefix(s *agent.Session, system string) agent.SessionPrefix {
 // call is one summarizer call, measured as side-call kind "fold" (USER
 // 2026-11-18): a shaper fold stage is up to two calls (the first and its
 // retry), and neither showed in /usage or any spend view before.
-func (r foldRunner) call(ctx context.Context, msgs []llm.Message, tools []llm.ToolDef, opts *llm.ChatOpts) (string, string, error) {
+// toolCalls counts the tool calls in the replies (a fold that went on with
+// the task instead of summarizing).
+func (r foldRunner) call(ctx context.Context, msgs []llm.Message, tools []llm.ToolDef, opts *llm.ChatOpts) (text string, toolCalls int, errMsg string, err error) {
+	var n atomic.Int64
+	r.inner = toolCallCounter{inner: r.inner, n: &n}
 	text, errMsg, cut, err := r.once(ctx, msgs, tools, opts)
 	if err != nil || errMsg != "" || !cut {
-		return text, errMsg, err
+		return text, int(n.Load()), errMsg, err
 	}
 	// Cut at the length ceiling (thinking shares max_tokens on OpenAI-style
 	// APIs, so a thinking model can spend the cap before it writes): once
@@ -688,11 +715,11 @@ func (r foldRunner) call(ctx context.Context, msgs []llm.Message, tools []llm.To
 	}
 	if cut {
 		if strings.TrimSpace(text) == "" {
-			return "", foldCutEmpty, nil
+			return "", int(n.Load()), foldCutEmpty, nil
 		}
 		r.h.noteCutSummary("fold", optsMax(opts))
 	}
-	return text, "", nil
+	return text, int(n.Load()), "", nil
 }
 
 // foldCutEmpty is call's error for a summary cut at the length ceiling,
@@ -743,6 +770,43 @@ func (h *Harness) noteCutSummary(kind string, tokens int) {
 	if h.cfg.OnNotify != nil {
 		h.cfg.OnNotify(msg)
 	}
+}
+
+// foldTextOnly is said to a fold whose reply had no text.
+const foldTextOnly = "Reply with the summary as plain text, starting with ## Ask. Do not call a tool and do not continue the task."
+
+// withLastNote is msgs with note added to the last message; msgs is not
+// changed.
+func withLastNote(msgs []llm.Message, note string) []llm.Message {
+	out := append([]llm.Message(nil), msgs...)
+	if len(out) > 0 {
+		out[len(out)-1].Content += "\n\n" + note
+	}
+	return out
+}
+
+// toolCallCounter counts the tool calls in a reply that is read for its text.
+type toolCallCounter struct {
+	inner agent.LLMRunner
+	n     *atomic.Int64
+}
+
+func (c toolCallCounter) ChatStream(ctx context.Context, msgs []llm.Message, tools []llm.ToolDef, opts *llm.ChatOpts) (<-chan llm.StreamChunk, error) {
+	ch, err := c.inner.ChatStream(ctx, msgs, tools, opts)
+	if err != nil {
+		return nil, err
+	}
+	out := make(chan llm.StreamChunk, cap(ch)+1)
+	go func() {
+		defer close(out)
+		for chunk := range ch {
+			if chunk.ToolCall != nil {
+				c.n.Add(1)
+			}
+			out <- chunk
+		}
+	}()
+	return out, nil
 }
 
 // collectText reads one reply whole. After the finish it reads on to the

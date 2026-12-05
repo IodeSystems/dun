@@ -94,21 +94,21 @@ func TestFoldFixtures(t *testing.T) {
 
 // foldReport is one fixture's run.
 type foldReport struct {
-	name                    string
-	entries, before         int // the history going in, in tokens
-	budget                  int
-	folds                   int
-	summaryTokens           int
-	promptAfter             int
-	askKept, planKept       bool
-	plan                    int // open plan rows
-	foldRound               int // the round of the first fold (0: the fixture as cut)
-	summary                 string
-	thrashAt                int // rounds after the first fold that folded again; 0 none
-	nextFold                int // the round of the second fold, 0 none in the rounds run
-	rounds                  int
-	err                     error
-	note                    string
+	name              string
+	entries, before   int // the history going in, in tokens
+	budget            int
+	folds             int
+	summaryTokens     int
+	promptAfter       int
+	askKept, planKept bool
+	plan              int // open plan rows
+	foldRound         int // the round of the first fold (0: the fixture as cut)
+	summary           string
+	thrashAt          int // rounds after the first fold that folded again; 0 none
+	nextFold          int // the round of the second fold, 0 none in the rounds run
+	rounds            int
+	err               error
+	note              string
 }
 
 func (r foldReport) String() string {
@@ -188,7 +188,23 @@ func runFoldFixture(t *testing.T, f *foldfix.Fixture, inner agent.LLMRunner, rou
 	if f.System != "" {
 		sh.SessionPrefix = agent.SessionPrefix{System: f.System}
 	}
+	// DUN_FOLD_EVAL_TOOLS=1: the prefix path as a session sends it, with tools
+	// (tool_choice none). A fixture cut from an event log has no system
+	// prompt and no tool schemas; stand-ins are used.
+	if os.Getenv("DUN_FOLD_EVAL_TOOLS") == "1" {
+		sh.SessionPrefix = agent.SessionPrefix{System: orStr(f.System, standInSystem), Tools: standInTools()}
+	}
+	// DUN_FOLD_EVAL_OLDPROMPT=1: the fold prompt before 2026-12-05 (no STOP
+	// lead), for comparison.
+	oldPrompt := os.Getenv("DUN_FOLD_EVAL_OLDPROMPT") == "1"
 	h.foldWire(sh)
+	if oldPrompt {
+		sh.SummaryPrompt = func(task string, budget int) string {
+			_, rest, _ := strings.Cut(foldSummaryPrompt(task, budget), "\n\n")
+			rest = strings.Replace(rest, "Summarize the events", "Summarize the following events", 1)
+			return strings.Replace(rest, ", starting with ## Ask.", ".", 1)
+		}
+	}
 	h.shaper = sh
 
 	markers := map[string]bool{}
@@ -319,8 +335,8 @@ type liveRunner struct {
 }
 
 type liveCall struct {
-	maxTokens, completion, reasoningChars, reasoningTokens int
-	effort, finish, err                                    string
+	maxTokens, completion, reasoningChars, reasoningTokens, toolCalls, toolsSent int
+	effort, finish, err                                                          string
 }
 
 func liveFoldRunner(t *testing.T) *liveRunner {
@@ -353,7 +369,7 @@ func (r *liveRunner) ChatStream(ctx context.Context, msgs []llm.Message, tools [
 	if r.effort != "" {
 		o.Effort = llm.Effort(r.effort)
 	}
-	call := liveCall{maxTokens: o.MaxTokens, effort: string(o.Effort)}
+	call := liveCall{maxTokens: o.MaxTokens, effort: string(o.Effort), toolsSent: len(tools)}
 	ch, err := r.inner.ChatStream(ctx, msgs, tools, &o)
 	if err != nil {
 		call.err = err.Error()
@@ -365,6 +381,9 @@ func (r *liveRunner) ChatStream(ctx context.Context, msgs []llm.Message, tools [
 		defer close(out)
 		for c := range ch {
 			call.reasoningChars += len(c.Reasoning)
+			if c.ToolCall != nil {
+				call.toolCalls++
+			}
 			if c.FinishReason != "" {
 				call.finish = c.FinishReason
 			}
@@ -395,11 +414,33 @@ func (r *liveRunner) String() string {
 	defer r.mu.Unlock()
 	var b strings.Builder
 	for i, c := range r.calls {
-		fmt.Fprintf(&b, "\n  call %d: effort %q max_tokens %d → finish %q, completion %d, thinking %d tok (%d chars streamed)",
-			i+1, c.effort, c.maxTokens, c.finish, c.completion, c.reasoningTokens, c.reasoningChars)
+		fmt.Fprintf(&b, "\n  call %d: effort %q max_tokens %d → finish %q, completion %d, thinking %d tok (%d chars streamed), %d tool call(s), %d tools sent",
+			i+1, c.effort, c.maxTokens, c.finish, c.completion, c.reasoningTokens, c.reasoningChars, c.toolCalls, c.toolsSent)
 		if c.err != "" {
 			b.WriteString(", error " + c.err)
 		}
 	}
 	return b.String()
+}
+
+const standInSystem = "You are dun, a coding agent working in a terminal on the user's task. " +
+	"Use the tools to read, run and edit; finish the task, then say what you did."
+
+// standInTools are the shapes of dun's main tools, for a live prefix fold.
+func standInTools() []llm.ToolDef {
+	def := func(name, desc string, props map[string]any, req ...string) llm.ToolDef {
+		var d llm.ToolDef
+		d.Type = "function"
+		d.Function.Name = name
+		d.Function.Description = desc
+		d.Function.Parameters = map[string]any{"type": "object", "properties": props, "required": req}
+		return d
+	}
+	str := map[string]any{"type": "string"}
+	return []llm.ToolDef{
+		def("exec", "Run a shell command.", map[string]any{"command": str}, "command"),
+		def("file_read", "Read a file.", map[string]any{"path": str}, "path"),
+		def("file_write", "Write a file.", map[string]any{"path": str, "content": str}, "path", "content"),
+		def("plan_update", "Update a plan item.", map[string]any{"id": str, "status": str}, "id"),
+	}
 }

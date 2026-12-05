@@ -79,7 +79,7 @@ func TestSideGuard_LengthAndEmptyFailEveryCall(t *testing.T) {
 			// them, and is a notice (the calls that lose history).
 			if mode == "empty" {
 				fr := foldRunner{inner: r, h: h}
-				if _, errMsg, err := fr.call(ctx, []llm.Message{{Role: "user", Content: "fold this"}}, nil, nil); err == nil && errMsg == "" {
+				if _, _, errMsg, err := fr.call(ctx, []llm.Message{{Role: "user", Content: "fold this"}}, nil, nil); err == nil && errMsg == "" {
 					t.Error("fold: an empty reply was taken as a summary")
 				}
 				if _, errMsg, _, err := collectText(ctx, h.sideRunner("rescue", r), []llm.Message{{Role: "user", Content: "x"}}, nil, nil); err == nil && errMsg == "" {
@@ -229,7 +229,7 @@ func TestFoldRunner_CutRetriesOnce(t *testing.T) {
 	var told []string
 	h.cfg.OnNotify = func(s string) { told = append(told, s) }
 	first := &llm.ChatOpts{MaxTokens: 1000, Effort: llm.EffortMinimal}
-	text, errMsg, err := foldRunner{inner: r, h: h}.call(context.Background(), []llm.Message{{Role: "user", Content: "fold"}}, nil, first)
+	text, _, errMsg, err := foldRunner{inner: r, h: h}.call(context.Background(), []llm.Message{{Role: "user", Content: "fold"}}, nil, first)
 	if err != nil || errMsg != "" || text != "## Task\nwhole" {
 		t.Fatalf("got %q %q %v", text, errMsg, err)
 	}
@@ -250,7 +250,7 @@ func TestFoldRunner_CutTwiceIsKept(t *testing.T) {
 	h := rephraseHarness(t, r)
 	var told []string
 	h.cfg.OnNotify = func(s string) { told = append(told, s) }
-	text, errMsg, err := foldRunner{inner: r, h: h}.call(context.Background(), []llm.Message{{Role: "user", Content: "fold"}}, nil, &llm.ChatOpts{MaxTokens: 1000})
+	text, _, errMsg, err := foldRunner{inner: r, h: h}.call(context.Background(), []llm.Message{{Role: "user", Content: "fold"}}, nil, &llm.ChatOpts{MaxTokens: 1000})
 	if err != nil || errMsg != "" || !strings.Contains(text, "cut summ") {
 		t.Fatalf("got %q %q %v", text, errMsg, err)
 	}

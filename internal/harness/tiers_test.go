@@ -98,7 +98,7 @@ func TestFoldRunner_DefaultStaysOnTheSessionModel(t *testing.T) {
 		},
 	}}
 	r := foldRunner{inner: inner, h: h}
-	if _, _, err := r.call(context.Background(), []llm.Message{{Role: "user", Content: "fold"}}, nil, nil); err != nil {
+	if _, _, _, err := r.call(context.Background(), []llm.Message{{Role: "user", Content: "fold"}}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(inner.sent) != 1 || len(other.sent) != 0 {

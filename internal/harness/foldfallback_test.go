@@ -41,9 +41,60 @@ func TestFoldDump_WritesAFixture(t *testing.T) {
 type cutFake struct {
 	script []string
 	opts   []llm.ChatOpts
+	tools  []int // how many tools each call sent
 }
 
-func (f *cutFake) ChatStream(_ context.Context, _ []llm.Message, _ []llm.ToolDef, o *llm.ChatOpts) (<-chan llm.StreamChunk, error) {
+// The TB2 mailman failure (2026-12-05): the fold, sent with the session's
+// tools, came back as a tool call and no text; the section check rejected it
+// twice, the blank first reply was kept, and agentkit failed the build with
+// "model returned empty summary". Now a reply with no text is retried
+// without tools, and asked for text.
+func TestFoldRunner_ToolCallReplyRetriedWithoutTools(t *testing.T) {
+	h := newNoteHarness(t)
+	h.ask = foldAsk{id: "u", text: repoAsk, at: 1}
+	f := &cutFake{script: []string{"tool", foldGoodSummary(repoAsk)}}
+	tools := []llm.ToolDef{{Type: "function"}}
+	text, errMsg, _, err := collectText(foldCtx(t), foldRunner{inner: f, h: h}, []llm.Message{
+		{Role: "system", Content: "session system"}, {Role: "user", Content: "summarize"}}, tools,
+		&llm.ChatOpts{MaxTokens: 1000, ToolChoice: "none", Effort: llm.EffortNone})
+	if err != nil || errMsg != "" || text != foldGoodSummary(repoAsk) {
+		t.Fatalf("got %q / %q / %v", text, errMsg, err)
+	}
+	if len(f.tools) != 2 || f.tools[0] != 1 || f.tools[1] != 0 {
+		t.Errorf("tools per call = %v, want [1 0]", f.tools)
+	}
+	if f.opts[1].ToolChoice != "" {
+		t.Errorf("retry tool_choice = %q, want none sent", f.opts[1].ToolChoice)
+	}
+}
+
+// Every reply blank: the runner fails the call rather than hand agentkit a
+// blank summary, and the build falls back to the records summary.
+func TestShapedBuild_BlankRepliesFallBackToRecords(t *testing.T) {
+	for _, kind := range []string{"tool", "blank"} {
+		t.Run(kind, func(t *testing.T) {
+			h := newNoteHarness(t)
+			sh := &agent.Shaper{Store: h.store, Runner: &cutFake{script: []string{kind}}, Estimate: &h.meter,
+				Policy: agent.ShaperPolicy{BudgetTokens: 3000, PreserveLastMessages: 6, PreserveLastToolCalls: 4}}
+			h.foldWire(sh)
+			toolHeavyTurn(t, h, 12, 0)
+			h.noteAsk(context.Background())
+			if _, err := h.shapedBuild(context.Background(), sh, "dun", "system"); err != nil {
+				t.Fatalf("the build failed: %v", err)
+			}
+			es, _ := h.store.Context(context.Background(), "dun")
+			found := false
+			for _, e := range es {
+				found = found || (e.Kind == agent.KindCompaction && strings.Contains(e.Content, "summary call failed"))
+			}
+			if !found {
+				t.Error("no records-summary marker")
+			}
+		})
+	}
+}
+
+func (f *cutFake) ChatStream(_ context.Context, _ []llm.Message, tools []llm.ToolDef, o *llm.ChatOpts) (<-chan llm.StreamChunk, error) {
 	var got llm.ChatOpts
 	if o != nil {
 		got = *o
@@ -51,7 +102,12 @@ func (f *cutFake) ChatStream(_ context.Context, _ []llm.Message, _ []llm.ToolDef
 	f.opts = append(f.opts, got)
 	r := f.script[min(len(f.opts)-1, len(f.script)-1)]
 	ch := make(chan llm.StreamChunk, 1)
+	f.tools = append(f.tools, len(tools))
 	switch r {
+	case "tool": // the model went on with the task: a tool call, no text
+		ch <- llm.StreamChunk{ToolCall: &llm.ToolCall{ID: "t1"}, Done: true, FinishReason: "tool_calls"}
+	case "blank":
+		ch <- llm.StreamChunk{Content: "\n\n", Done: true, FinishReason: "stop"}
 	case "cut":
 		ch <- llm.StreamChunk{Done: true, FinishReason: "length"}
 	case "fail":
