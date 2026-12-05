@@ -755,6 +755,8 @@ type Harness struct {
 	// loop is the run of consecutive identical tool calls, for the guard that
 	// refuses one that cannot return anything new. See loopguard.go.
 	loop loopGuard
+	// near is the recent calls and the run of near-copies (nearloop.go).
+	near nearLoop
 	// recapNudged is the window size at the last recap reminder, so the same
 	// line is not repeated on every chat round past the threshold.
 	recapMu     sync.Mutex

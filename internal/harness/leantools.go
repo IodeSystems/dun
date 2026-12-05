@@ -218,6 +218,7 @@ func (h *Harness) rebuildLean() {
 	dispatch = withLeanCap(dispatch, h)
 	dispatch = withLiftedQueue(dispatch, h) // notices ride the next result (queue.go)
 	dispatch = withRequiredArgs(dispatch, func() []llm.ToolDef { return inner })
+	dispatch = withNearLoop(dispatch, h) // near-copies with the same result (nearloop.go)
 	dispatch = withLoopGuard(dispatch, h)
 	dispatch = withInterrupt(h.withDeadline(dispatch))
 	dispatch = withEdits(dispatch, h, ft)

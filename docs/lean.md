@@ -1106,6 +1106,43 @@ tokens, mid-word, the message appended, the think block closed and the full
 answer after it. `internal/harness/thinkbudget.go`; every `request` event
 carries the `thinkBudget` sent and its `thinkPhase` (step, plan, between).
 
+#### Thinking outside a step
+
+A step-up outside a step (no plan, or between steps) doubles the phase's
+budget per rung, at most the reserve, which is what high gets in a step:
+plan 6144, then 12288, 24576, and the reserve after that. Before 2026-12-05
+it moved only the effort word, which the measurement above says barely
+moves the thinking. The case that showed it was polyglot-c-py (lean,
+Qwen4-35B-A3B, saved medium, no plan, 2026-12-05). Failed results stepped
+the word up to max, and every request still went out with 6144. The one
+long think in its stuck stretch (round 247, right after a fold) was cut at
+the budget mid-analysis. The model wrote "I need to stop this loop" and
+then started a new one.
+
+What the budget did NOT do there: it did not stop the thinking. Of 323
+rounds, 7 thought at all. The other 316 sent 0 reasoning tokens against
+a cap of 6144, alternating replies of 187 and 189 tokens. The stale
+(pre-lean) build on the same task sent `reasoning_effort=medium` with no
+budget (corrallm's own cap, about 8.2k at most then), thought in 16 of 43
+rounds, and failed the task too. A budget is a ceiling, and a model in a
+rhythm of quick tool calls never gets near it. Replayed against the same
+endpoint, the stuck context at effort max and budget 6144 gave a
+0-reasoning, 189-token pgBA.c. With the near-loop note on the last result
+(docs/nudges.md `near-loop`), it gave 993 tokens: "I'm stuck in a loop
+testing the same file. Let me break out and think clearly." The reasoning
+was in the reply's text, still not in its think block, and a different
+experiment followed. So the medium mapping costs thinking on the rare long
+thinks of hard tasks (6144 against the stale ~8.2k, and against the 24k
+corrallm's backend allows). It is not why the run looped. The step-up
+lifting the phase budget fixes the first. `near-loop` is what answers the
+second.
+
+One cause that is open and not tested: dun does not replay reasoning
+(agentkit `ShaperPolicy.ReplayReasoning` is left at none). Qwen-style
+chat templates render the turn's earlier assistant messages with an empty
+think block, so inside one long tool loop the model's own history shows it
+never thinking.
+
 Effort follows the assignment (Carl: "when a task is assigned, thinking is
 assumed, and when a handoff happens, the previous thinking is restored"):
 assign (auto or start) saves the parent's level and takes the step's; a

@@ -3141,3 +3141,29 @@ failure was dun's own (`sideguard.go` fails any side call on a length stop).
   unsend streamed text, so the restarted reply would read as a duplicate
   or a splice. Saying so is the only honest option. The bare
   "connection reset by peer" at give-up hid that dun had retried for an hour.
+
+## Near-copy loops get a note, then a refusal (2026-12-05)
+
+- **What**: `near-loop` (`internal/harness/nearloop.go`, docs/nudges.md).
+  A call is a repeat when one of the 4 calls before it was the same tool
+  with arguments and result at least 80% alike. Alike means Jaccard over
+  token sets, with digits masked in the arguments only. After 6 repeats in
+  a row, the result carries a note: stop making variants, reason about why
+  the output is what it is, then run one different experiment or change
+  approach. At 12 the note comes again, firmer, and the effort steps up.
+  From 18 on, a near-copy is not run. A different call ends the run. A
+  result too small to compare ("done") counts only when the arguments are
+  95% alike.
+- **Why**: polyglot-c-py (lean, Qwen4-35B-A3B, 2026-12-05) spent 160
+  rounds, to its timeout, on near-copies (d146.c, d147.c…, then pgA.c …
+  pgAZ.c) that all got the same output, with no thinking. loopguard.go only
+  sees byte-identical calls, and its header rejected argument similarity
+  because healthy debugging scored 0.01–0.29 there. Requiring the RESULT to
+  match as well is what keeps it precise. Across all 458 dun.jsonl in
+  examples/harbor/jobs it fires on three runs, each a real loop
+  (polyglot-c-py, cobol-modernization, mailman), and on nothing else. A note
+  rather than an early refusal, because a near-copy may be the one that
+  differs. Replayed on the stuck context, the note broke the loop in one
+  request.
+- **Not done**: reply sizes (the 187/189 alternation) are not a signal. They
+  tell nothing that the calls do not already tell.

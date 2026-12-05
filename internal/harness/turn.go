@@ -292,6 +292,9 @@ func (h *Harness) prepare(ctx context.Context, first bool) {
 	h.turnRounds.reset()   // the turn limit counts this turn's rounds (turnlimit.go)
 	h.deadline.resetTurn() // the deadline's stop is per turn (deadline.go)
 	h.mid.reset()          // no reply owed from a turn before (midreply.go)
+	if first {
+		h.near.reset() // a turn's near-copies are its own (nearloop.go)
+	}
 	// The end-of-turn checks are reset once per turn, not per attempt
 	// (turnBegin, autoturn.go): a retried turn keeps its caps.
 	h.dropTurnScoped()    // asides about the turn that ended (asidettl.go)

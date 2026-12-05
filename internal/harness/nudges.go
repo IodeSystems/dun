@@ -103,6 +103,7 @@ const (
 	nudgeDeadline     = "deadline"
 	nudgeMidTurn      = "mid-turn-reply"
 	nudgeLoopGuard    = "loop-guard"
+	nudgeNearLoop     = "near-loop"
 	nudgeCd           = "cd-nudge"
 	nudgeEffortStepUp = "effort-step-up"
 	NudgeMemoryTrig   = "memory-trigger"
@@ -218,6 +219,15 @@ var Nudges = []NudgeDef{
 			{Name: "repeats", Unit: "calls", Default: defaultLoopRepeats, ZeroOff: true, Env: "DUN_LOOP_REPEATS",
 				Desc: "identical calls refused at"},
 			{Name: "ask_after", Unit: "calls", Default: loopAskAfter, Desc: "further refusals before the person is asked"}}},
+	{Name: nudgeNearLoop, Where: "nearloop.go",
+		Desc: "[loop] your last N calls were near-copies with the same output; reason about why, then one different experiment or another approach; " +
+			"at 2×calls again, firmer, and the effort steps up; from 3×calls a near-copy is NOT run",
+		Trigger: "calls calls in a row, each like one of the 4 before it (same tool, arguments and result at least similarity alike)",
+		Knobs: []NudgeKnob{
+			{Name: "calls", Unit: "calls", Default: defaultNearLoopCalls, ZeroOff: true, Env: "DUN_NEAR_LOOP",
+				Desc: "near-copies in a row that give the note"},
+			{Name: "similarity", Unit: "percent", Default: defaultNearLoopSimilarity, Min: 50, Max: 100,
+				Desc: "how alike arguments and results must be (token-set Jaccard)"}}},
 	{Name: nudgeCd, Where: "execcd.go",
 		Desc:    "Each exec starts in the project dir; cd'ing into it is not needed",
 		Trigger: "an exec command that cd's into the dir it starts in, up to max lines a session",
