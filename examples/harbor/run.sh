@@ -14,7 +14,9 @@
 #
 # DUN_URL / DUN_LLM_KEY / DUN_MODEL (default: ~/.dun/config.json's url and key),
 # DUN_EFFORT (low), DUN_PRICE_IN/CACHED/OUT (USD per 1M tokens), BUDGET (0.80),
-# ATTEMPTS (1, harbor -k), OUT (a jobs dir to add to; default a new one),
+# ATTEMPTS (1, harbor -k), CONCURRENCY (unset: one task per harbor job, one at a
+# time; N: every task in one job, N trials at once, harbor -n; the budget is then
+# checked only before it), OUT (a jobs dir to add to; default a new one),
 # DUN_HARBOR_BIN (the binaries to upload; default ./bin), HARBOR_ARGS (more harbor
 # run flags, e.g. "--agent-timeout-multiplier 3" for a slower model),
 # DUN_MEMORY (0: memory off; set 1 for a run that wants it), DUN_CODE_SEARCH (0: dund's
@@ -120,6 +122,23 @@ export PYTHONPATH=$PWD
 BUDGET=${BUDGET:-0.80}
 ATTEMPTS=${ATTEMPTS:-1}
 out=${OUT:-jobs/$(date +%Y%m%d-%H%M%S)-$DUN_MODEL-$DUN_EFFORT}
+
+# The endpoint answers, takes the key and serves the model, before any trial:
+# trials against a dead or refusing endpoint score 0.0 like a model's failure
+# (2026-12-04: an n=16 arm ran 17 trials into an unreachable server).
+models=$(curl -sS -m 10 -H "Authorization: Bearer $DUN_LLM_KEY" "${DUN_URL%/}/models" 2>&1) || {
+	echo "abort: ${DUN_URL%/}/models unreachable: $models"
+	exit 2
+}
+python3 -c '
+import json, sys
+try:
+    ids = [m.get("id") for m in json.loads(sys.argv[1]).get("data", [])]
+except Exception:
+    sys.exit("abort: /models did not answer a model list (wrong URL or key?): " + sys.argv[1][:200])
+if sys.argv[2] not in ids:
+    sys.exit("abort: model %s not served; served: %s" % (sys.argv[2], ", ".join(map(str, ids))))
+' "$models" "$DUN_MODEL" || exit 2
 mkdir -p "$out"
 
 spent() {
@@ -178,12 +197,16 @@ task_path() {
 # jobconfig writes a JobConfig YAML for task $1 to $2.
 # The dun agent reads its URL and key from DUN_URL / DUN_LLM_KEY env vars
 # (exported above), not from the harbor AgentConfig's base_url field.
+# jobconfig DEST TASK...: a harbor JobConfig running each TASK with dun.
 jobconfig() {
-	local task="$1" dest="$2" taskdir
-	taskdir=$(task_path "$task") || exit 1
-	cat > "$dest" <<EOF
-tasks:
-  - path: "$taskdir"
+	local dest="$1" task taskdir
+	shift
+	echo "tasks:" > "$dest"
+	for task in "$@"; do
+		taskdir=$(task_path "$task") || exit 1
+		echo "  - path: \"$taskdir\"" >> "$dest"
+	done
+	cat >> "$dest" <<EOF
 environment:
   type: docker
 agents:
@@ -191,6 +214,28 @@ agents:
     model_name: "$DUN_MODEL"
 EOF
 }
+
+if [ -n "${CONCURRENCY:-}" ]; then
+	job=${JOB_NAME:-all-n$CONCURRENCY}
+	echo "== $* (CONCURRENCY=$CONCURRENCY, spent so far \$$(spent))"
+	cfgfile=$(mktemp /tmp/harbor-jobconfig-XXXXXX.yaml)
+	jobconfig "$cfgfile" "$@"
+	if ! "$HARBOR" run --config "$cfgfile" \
+		-o "$out" -k "$ATTEMPTS" -n "$CONCURRENCY" \
+		--job-name "$job" ${HARBOR_ARGS:-} 2>&1 | tee "$out/harbor-$job.log"; then
+		echo "abort: harbor run failed; see $out/harbor-$job.log"
+		rm -f "$cfgfile"
+		exit 2
+	fi
+	grep -E "Mean|Exceptions|│ +[0-9]" "$out/harbor-$job.log" || true
+	rm -f "$cfgfile"
+	if why=$(clear_error "$job") && [ -n "$why" ]; then
+		echo "abort: $why"
+		exit 2
+	fi
+	echo "spent \$$(spent) -> $out"
+	exit 0
+fi
 
 for t in "$@"; do
 	s=$(spent)
@@ -200,7 +245,7 @@ for t in "$@"; do
 	fi
 	echo "== $t (spent so far \$$s)"
 	cfgfile=$(mktemp /tmp/harbor-jobconfig-XXXXXX.yaml)
-	jobconfig "$t" "$cfgfile"
+	jobconfig "$cfgfile" "$t"
 	# No grep filter: harbor's real exit code must reach set -e, and a crash
 	# traceback must not be hidden. The summary lines are shown for convenience.
 	if ! "$HARBOR" run --config "$cfgfile" \

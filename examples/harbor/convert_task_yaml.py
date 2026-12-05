@@ -81,9 +81,11 @@ def main() -> None:
     #
     # Derive the paths from the shim's own location ($0) instead: the shim
     # lives at <taskdir>/tests/test.sh, so $(dirname "$0") is the tests dir
-    # (containing test_outputs.py) and $(dirname "$0")/.. is the task root
-    # (containing run-tests.sh). This is robust to wherever harbor mounts the
-    # task dir. Written next to the task.toml.
+    # (containing test_outputs.py and, copied in, run-tests.sh). The tests dir
+    # is all harbor puts in the container (at /tests): calling run-tests.sh
+    # from $(dirname "$0")/.. ran "//run-tests.sh", which never exists, and
+    # every trial scored 0.0 without a test run (2026-12-04). Written next to
+    # the task.toml.
     if out_path.parent != task_dir:
         dest = out_path.parent
         (dest / "instruction.md").write_text(instruction + "\n")
@@ -102,8 +104,14 @@ def main() -> None:
                 # assignment to the export builtin and leaves TEST_DIR unset
                 # here) so run-tests.sh inherits it.
                 'export TEST_DIR="$(cd "$(dirname "$0")" && pwd)"\n'
+                # Harbor copies only tests/ into the container (at /tests), so
+                # run-tests.sh rides along inside it (copied below). Missing, it
+                # is the harness's failure, not the model's: exit without a
+                # reward, so the trial is RewardFileNotFoundError (run.sh
+                # aborts on it) rather than a silent 0.0.
+                '[ -f "$TEST_DIR/run-tests.sh" ] || { echo "shim: no $TEST_DIR/run-tests.sh" >&2; exit 1; }\n'
                 # Run the task's tests; capture the exit code.
-                'bash "$(cd "$(dirname "$0")/.." && pwd)/run-tests.sh"\n'
+                'bash "$TEST_DIR/run-tests.sh"\n'
                 'rc=$?\n'
                 # Harbor 0.26.0 reads the reward from /logs/verifier/reward.txt
                 # (a float: 1.0 = pass, 0.0 = fail). The verifier dir is
@@ -119,6 +127,7 @@ def main() -> None:
                 'exit 0\n'
             )
             shim.chmod(0o755)
+            (dest / "tests" / "run-tests.sh").write_bytes((task_dir / "run-tests.sh").read_bytes())
 
 
 if __name__ == "__main__":
