@@ -8,6 +8,8 @@ instruction and metadata. Harbor's TaskConfig requires a [task] section
 with at least a name; the instruction is the core content the agent sees.
 Also generates tests/test.sh (the verifier shim) and instruction.md.
 """
+import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -47,7 +49,29 @@ def main() -> None:
     # TB2.1 tasks use alexgshaw/<task-name>:20251031 (from the original
     # 2026-11-06 run's trial.log). The task dir may also carry a Dockerfile
     # and docker-compose.yaml, but the published image is the stable choice.
-    image = data.get("docker_image") or f"alexgshaw/{task_dir.name}:20251031"
+    #
+    # Only the 89 TB2.0 tasks have a published image. TB_BUILD=1 (run.sh sets it
+    # when the image is not published) builds the task's own Dockerfile instead:
+    # harbor builds <task>/environment/Dockerfile when task.toml names no
+    # docker_image, with environment/ as the build context, so the task's files
+    # (all but its tests, solution and harness files, which the model must not
+    # see) are copied there. Multi-service tasks (a db, a target server) need
+    # their compose services, which this does not bring: they are refused.
+    build = os.environ.get("TB_BUILD") == "1"
+    image = None if build else data.get("docker_image") or f"alexgshaw/{task_dir.name}:20251031"
+    if build:
+        dockerfile = task_dir / "Dockerfile"
+        if not dockerfile.exists():
+            sys.exit(f"{task_dir.name}: no published image and no Dockerfile")
+        compose = task_dir / "docker-compose.yaml"
+        services = (yaml.safe_load(compose.read_text()) or {}).get("services") or {} if compose.exists() else {}
+        if len(services) > 1:
+            sys.exit(f"{task_dir.name}: needs compose services {sorted(services)}; not supported")
+        env = out_path.parent / "environment"
+        shutil.rmtree(env, ignore_errors=True)
+        skip = {"tests", "solution.sh", "solution.yaml", "run-tests.sh", "task.yaml", "task.toml",
+                "docker-compose.yaml", "environment", "instruction.md"}
+        shutil.copytree(task_dir, env, ignore=lambda d, names: [n for n in names if d == str(task_dir) and n in skip])
 
     lines = [
         "[task]",
@@ -62,7 +86,14 @@ def main() -> None:
         lines.append(f"difficulty = \"{toml_escape(difficulty)}\"")
     lines.append("")
     lines.append("[environment]")
-    lines.append(f'docker_image = "{toml_escape(image)}"')
+    if image:
+        lines.append(f'docker_image = "{toml_escape(image)}"')
+    # Every trial is capped (Carl, 2026-12-05: 4 CPUs, 4 GB: 16 trials at the cap fit beside the model server): unbounded, one
+    # trial took 36 GB training models (chem-rf) and nearly pushed the model
+    # server out, and an uncapped machine is not the setting scores elsewhere
+    # are measured in. TB_CPUS / TB_MEMORY_MB override.
+    lines.append(f"cpus = {int(os.environ.get('TB_CPUS', '4'))}")
+    lines.append(f"memory_mb = {int(os.environ.get('TB_MEMORY_MB', '4096'))}")
     lines.append("")
 
     out_path.write_text("\n".join(lines))
@@ -127,6 +158,14 @@ def main() -> None:
                 'exit 0\n'
             )
             shim.chmod(0o755)
+            # The reference solution where harbor's oracle agent looks for it
+            # (solution/solve.sh): an oracle run proves a task builds and its
+            # tests pass when solved. Harbor uploads it only for the oracle.
+            if (task_dir / "solution.sh").exists():
+                solve = dest / "solution" / "solve.sh"
+                solve.parent.mkdir(parents=True, exist_ok=True)
+                solve.write_bytes((task_dir / "solution.sh").read_bytes())
+                solve.chmod(0o755)
             (dest / "tests" / "run-tests.sh").write_bytes((task_dir / "run-tests.sh").read_bytes())
 
 

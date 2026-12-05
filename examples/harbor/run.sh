@@ -22,7 +22,10 @@
 # DUN_MEMORY (0: memory off; set 1 for a run that wants it), DUN_CODE_SEARCH (0: dund's
 # code and docs search off; set 1 to turn it on), DUN_USER_RULES (0: the home
 # directory's AGENTS.md / CLAUDE.md / .claude/CLAUDE.md not read; set 1 to read them),
-# DUN_FORMAT_PROMPT (0: the answer-formatting prompt off; set 1 to add it).
+# DUN_FORMAT_PROMPT (0: the answer-formatting prompt off; set 1 to add it),
+# AGENT (dun; pi: harbor's pi on the same DUN_URL / key / model / effort, its
+# context knobs from PI_* as pi_agent.py documents; oracle: the task's reference
+# solution, no model, to prove a task builds and its tests pass when solved).
 #
 # A clear error stops the run (exit 2): a trial exception other than an agent
 # timeout, or dun ending before its first model request. Those are the harness's
@@ -119,6 +122,8 @@ export DUN_LLM_KEY=${DUN_LLM_KEY:-$(python3 -c 'import json,sys;print(json.load(
 export DUN_MODEL=${DUN_MODEL:-fireworks-glm-5p3-flash} DUN_EFFORT=${DUN_EFFORT:-low}
 export DUN_PRICE_IN=${DUN_PRICE_IN:-0.15} DUN_PRICE_CACHED=${DUN_PRICE_CACHED:-0.03} DUN_PRICE_OUT=${DUN_PRICE_OUT:-0.5}
 export PYTHONPATH=$PWD
+# AGENT=pi runs harbor's pi (pi_agent.py) instead of dun, on the same endpoint.
+[ "${AGENT:-dun}" = pi ] && export OPENAI_API_KEY=$DUN_LLM_KEY
 BUDGET=${BUDGET:-0.80}
 ATTEMPTS=${ATTEMPTS:-1}
 out=${OUT:-jobs/$(date +%Y%m%d-%H%M%S)-$DUN_MODEL-$DUN_EFFORT}
@@ -155,13 +160,15 @@ EOF
 # including RewardFileNotFoundError, which is what a broken test shim produces
 # (the reward file is never written) — is a harness failure and aborts the run.
 clear_error() {
-	python3 - "$out/$1" <<'EOF'
+	python3 - "$out/$1" "${AGENT:-dun}" <<'EOF'
 import json, pathlib, sys
 for p in pathlib.Path(sys.argv[1]).glob("*__*/result.json"):
     r = json.loads(p.read_text())
     exc = (r.get("exception_info") or {}).get("exception_type")
     if exc and exc not in ("AgentTimeoutError",):
         print(f"{p.parent.name}: {exc}"); break
+    if sys.argv[2] != "dun":
+        continue   # the request count below reads dun's own log
     log = p.parent / "agent" / "dun.jsonl"
     reqs = sum('"type":"request"' in l for l in log.open()) if log.exists() else 0
     if reqs == 0:
@@ -186,7 +193,10 @@ task_path() {
 	if [ -f "$src/task.yaml" ]; then
 		local tmp="/tmp/harbor-tasks-$task"
 		[ -d "$tmp" ] || { rm -rf "$tmp"; cp -r "$src" "$tmp"; }
-		python3 "$(dirname "$0")/convert_task_yaml.py" "$src" "$tmp/task.toml"
+		# Build the task's own Dockerfile when its TB2.0 image is not published.
+		local build=0
+		docker manifest inspect "alexgshaw/$task:20251031" >/dev/null 2>&1 || build=1
+		TB_BUILD=$build python3 "$(dirname "$0")/convert_task_yaml.py" "$src" "$tmp/task.toml" || return 1
 		echo "$tmp"
 		return
 	fi
@@ -210,9 +220,28 @@ jobconfig() {
 environment:
   type: docker
 agents:
+EOF
+	if [ "${AGENT:-dun}" = oracle ]; then
+		# The task's reference solution (solution/solve.sh): no model.
+		echo "  - name: oracle" >> "$dest"
+	elif [ "${AGENT:-dun}" = pi ]; then
+		# Harbor's pi (pi_agent.py) on the same endpoint, key and effort as dun:
+		# an OpenAI-completions custom endpoint, the key read from OPENAI_API_KEY.
+		cat >> "$dest" <<EOF
+  - import_path: "pi_agent:Pi"
+    model_name: "openai/$DUN_MODEL"
+    base_url: "$DUN_URL"
+    model_api_key_name: OPENAI_API_KEY
+    kwargs:
+      model_api: openai-completions
+      reasoning_effort: $DUN_EFFORT
+EOF
+	else
+		cat >> "$dest" <<EOF
   - import_path: "dun_agent:Dun"
     model_name: "$DUN_MODEL"
 EOF
+	fi
 }
 
 if [ -n "${CONCURRENCY:-}" ]; then
