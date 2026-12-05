@@ -50,6 +50,7 @@ import json
 import os
 import re
 import shlex
+import tempfile
 from pathlib import Path
 from typing import override
 
@@ -69,6 +70,7 @@ REMOTE = "/installed-agent/dun"
 CTL_DIR = "/installed-agent/dunctl"
 HOME = "/installed-agent/dun-home"
 LOG = "/logs/agent/dun.jsonl"
+TASK = "/installed-agent/task.jsonl"  # the instruction, as dun's first input event
 SEED_DIR = f"{REMOTE}/seed"
 PLAN_RESULT = "/logs/agent/plan.result.json"
 # A sub-agent (lean child) is its own session: its transcript is
@@ -392,7 +394,18 @@ class Dun(BaseInstalledAgent):
             await self.exec_as_root(environment, f"chmod a+r {shlex.quote(remote_plan)}")
             plan_arg = f" --plan {shlex.quote(remote_plan)}"
             env["DUN_PLAN_RESULT"] = PLAN_RESULT
+        # The instruction goes in by file, never on the command line: a model's
+        # `pkill -f <word from the task>` matches every process whose command line
+        # holds that word, and the shell running dun held the whole task text
+        # (2026-12-05, mailman: `pkill -f "postfix"` killed dun mid-trial, exit 143).
         event = json.dumps({"type": "user", "content": instruction})
+        with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as f:
+            f.write(event + "\n")
+        os.chmod(f.name, 0o644)
+        try:
+            await environment.upload_file(f.name, TASK)
+        finally:
+            os.unlink(f.name)
         # The image's own PATH (an ENV in its Dockerfile) stays: dun's dir goes in
         # front. In lean mode only dunctl's dir does, and dun runs by absolute path.
         # (As dun reads it: DUN_PROFILE first, then DUN_LEAN; 0, false, off, no
@@ -421,8 +434,7 @@ class Dun(BaseInstalledAgent):
                     'case "$d" in /proc|/sys|/dev|/logs|/installed-agent|"$PWD") continue;; esac; '
                     '''p="$p${p:+,}\\"$d\\":{\\"on\\":true,\\"mode\\":\\"write\\",\\"index\\":false}"; done; '''
                     f"printf '{{\"paths\":{{%s}}}}' \"$p\" > {HOME}/paths.json; "
-                    f"printf '%s\\n' {shlex.quote(event)} | "
-                    f'{dun} --engine --non-interactive --workspace "$PWD" --timeout {TIMEOUT}{plan_arg} > {LOG} 2> /logs/agent/dun.stderr; '
+                    f'{dun} --engine --non-interactive --workspace "$PWD" --timeout {TIMEOUT}{plan_arg} < {TASK} > {LOG} 2> /logs/agent/dun.stderr; '
                     "echo dun exit $? >> /logs/agent/dun.stderr"
                 ),
                 env=env,
