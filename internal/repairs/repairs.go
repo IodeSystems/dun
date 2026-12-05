@@ -256,6 +256,8 @@ func Read(dir string, now time.Time) Report {
 				grp("fold "+l.Cause, model, one)
 			case "fold_failed":
 				grp("fold failed", model, one)
+			case "fold_fallback":
+				grp("fold fallback", model, one)
 			case "cap_clamp":
 				grp("clamp "+l.Key, model, one)
 			case "server_restart":

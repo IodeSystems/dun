@@ -181,7 +181,14 @@ func (h *Harness) foldHistory(ctx context.Context, cause foldCause) (_ int, err 
 	defer func() { h.foldEnd(err) }()
 	summary, err := h.summarizeRescue(ctx, older, budget)
 	if err != nil {
-		return 0, fmt.Errorf("summarize: %w", err)
+		if ctx.Err() != nil {
+			return 0, fmt.Errorf("summarize: %w", err)
+		}
+		// A failed summary does not fail the rescue: the turn it would end
+		// is the one being rescued (foldfallback.go).
+		log.Printf("dun: rescue summary failed (%v); folding with a summary from dun's records", err)
+		h.noteRoundEvent(RoundEvent{Kind: "fold_fallback", Reason: "records summary: " + oneLine(err.Error(), 160)})
+		summary, err = h.recordsSummary(err.Error(), nil), nil
 	}
 
 	// Re-root: drop the folded entries, keep everything else in order, and put
@@ -252,49 +259,55 @@ func (h *Harness) summarizeRescue(ctx context.Context, older []agent.Entry, budg
 		fmt.Fprintf(&b, "%d. [%s] %s\n", i+1, label, content)
 	}
 
-	start := time.Now()
 	opts := h.roleOpts("rescue") // the rescue role: lowest, as a fold
 	opts.MaxTokens = agent.SummaryCap(budget)
 	if lim := h.outputLimit(); lim > 0 && opts.MaxTokens > lim {
 		opts.MaxTokens = lim // limits only narrow downstream (see applyGeneration)
 	}
-	ch, err := h.sideRunner("rescue", h.client).ChatStream(ctx, []llm.Message{
+	opts = h.foldThinkingRoom(opts) // room to think when thinking cannot be off (fold.go)
+	msgs := []llm.Message{
 		{Role: "system", Content: "You are a compaction worker. Produce the state handoff only."},
 		{Role: "user", Content: b.String()},
-	}, nil, opts)
-	if err != nil {
+	}
+	s, errMsg, cut, err := h.rescueCall(ctx, msgs, opts)
+	if err == nil && (cut || errMsg == sideEmptyReply) {
+		// As a fold does (foldRunner): once more, thinking off, twice the
+		// room. A cut first reply stays if the retry fails or is empty.
+		retry := h.foldRetryOpts(opts)
+		why := errMsg
+		if cut {
+			why = "cut at the length limit"
+		}
+		log.Printf("dun: rescue summary failed (%s) at max_tokens %d; retrying once with thinking off and max_tokens %d",
+			why, optsMax(opts), optsMax(retry))
+		s2, e2, cut2, err2 := h.rescueCall(ctx, msgs, retry)
+		if err2 == nil && e2 == "" && strings.TrimSpace(s2) != "" || !cut {
+			s, errMsg, cut, err, opts = s2, e2, cut2, err2, retry
+		}
+	}
+	switch {
+	case err != nil:
 		return "", err
+	case errMsg != "":
+		return "", fmt.Errorf("%s", errMsg)
 	}
-	var out strings.Builder
-	var usage *llm.Usage
-	cut := false
-	for chunk := range ch {
-		if chunk.Error != "" {
-			h.noteSideCall("rescue", start, nil)
-			return "", fmt.Errorf("%s", chunk.Error)
-		}
-		out.WriteString(chunk.Content)
-		if chunk.Usage != nil {
-			usage = chunk.Usage
-		}
-		if chunk.Done {
-			cut = isCut(chunk)
-			go func() {
-				for range ch {
-				}
-			}()
-			break
-		}
-	}
-	h.noteSideCall("rescue", start, usage)
-	s := strings.TrimSpace(out.String())
-	if s == "" {
+	if s = strings.TrimSpace(s); s == "" {
 		return "", fmt.Errorf("model returned empty summary")
 	}
 	if cut {
 		h.noteCutSummary("rescue", opts.MaxTokens) // sideGuard lets a cut summary through
 	}
 	return s, nil
+}
+
+// rescueCall is one rescue summary call, measured as side-call kind "rescue".
+// cut says the reply ended at the length ceiling (sideGuard lets that
+// through).
+func (h *Harness) rescueCall(ctx context.Context, msgs []llm.Message, opts *llm.ChatOpts) (string, string, bool, error) {
+	start := time.Now()
+	text, errMsg, usage, cut, err := collectReply(ctx, h.sideRunner("rescue", h.client), msgs, nil, opts)
+	h.noteSideCall("rescue", start, usage)
+	return text, errMsg, cut, err
 }
 
 // sortByTime orders entries the way the engine renders them: CreatedAt, then ID.

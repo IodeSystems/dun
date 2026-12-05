@@ -559,8 +559,26 @@ func (r foldRunner) ChatStream(ctx context.Context, msgs []llm.Message, tools []
 	if !agent.IsFold(ctx) {
 		return r.inner.ChatStream(ctx, msgs, tools, opts)
 	}
+	// The model-free rung (shapedBuild, foldfallback.go): no call, a summary from dun's own
+	// records.
+	if why, ok := r.h.foldNoModelWhy(); ok {
+		return replay(r.h.recordsSummary(why, msgs), ""), nil
+	}
 	ask := r.h.askNow().text
+	opts = r.h.foldThinkingRoom(opts)
 	text, errMsg, err := r.call(ctx, msgs, tools, opts)
+	if err == nil && (errMsg == sideEmptyReply || errMsg == foldCutEmpty) {
+		// Nothing but thinking, or cut twice with nothing written (call
+		// retries a cut and keeps a cut summary that has text): once more
+		// with thinking off and twice the room. A fold that fails anyway
+		// fails the build, which has its own fallback (foldfallback.go); a
+		// model summary is worth one more call first.
+		retry := r.h.foldRetryOpts(opts)
+		log.Printf("dun: fold summary failed (%s) at max_tokens %d; retrying once with thinking off and max_tokens %d",
+			errMsg, optsMax(opts), optsMax(retry))
+		opts = retry
+		text, errMsg, err = r.call(ctx, msgs, tools, opts)
+	}
 	if err != nil || errMsg != "" {
 		return replay(text, errMsg), err
 	}
@@ -592,6 +610,46 @@ func (r foldRunner) ChatStream(ctx context.Context, msgs []llm.Message, tools []
 		}
 	}
 	return replay(text, ""), nil
+}
+
+// foldThinkMin is the least room foldThinkingRoom adds for thinking.
+const foldThinkMin = 4096
+
+// foldThinkingRoom is opts with room for thinking on top of the summary's
+// cap when the fold cannot turn thinking off: its effort is not none (the
+// model refuses none, or the provider's effort_off pins a level). Thinking
+// spends from the same max_tokens as the summary, and agent.SummaryCap sizes
+// the summary alone: Qwen at reasoning_effort low spent all of it, and the
+// fold was cut (Terminal-Bench, 2026-12-05). opts is not changed.
+func (h *Harness) foldThinkingRoom(opts *llm.ChatOpts) *llm.ChatOpts {
+	if opts == nil || opts.MaxTokens <= 0 || opts.Effort == llm.EffortNone {
+		return opts
+	}
+	o := *opts
+	o.MaxTokens = h.foldCapLimit(o.MaxTokens, o.MaxTokens+max(o.MaxTokens, foldThinkMin))
+	return &o
+}
+
+// foldRetryOpts are a failed fold's second request: cutRetryOpts (thinking
+// off, twice the cap) held to the session's response cap and the model's
+// output limit. opts is not changed.
+func (h *Harness) foldRetryOpts(opts *llm.ChatOpts) *llm.ChatOpts {
+	return cutRetryOpts(opts, h.foldOutLimit())
+}
+
+// foldOutLimit is the most a fold's reply may be: the session's response
+// cap, or the model's output limit when that is lower.
+func (h *Harness) foldOutLimit() int {
+	lim := maxOutputTokens()
+	if l := h.outputLimit(); l > 0 && l < lim {
+		lim = l
+	}
+	return lim
+}
+
+// foldCapLimit is want, bounded by foldOutLimit, and never under was.
+func (h *Harness) foldCapLimit(was, want int) int {
+	return max(was, min(want, h.foldOutLimit()))
 }
 
 // sessionPrefix is the prefix a fold's first request sends ahead of the
@@ -630,12 +688,16 @@ func (r foldRunner) call(ctx context.Context, msgs []llm.Message, tools []llm.To
 	}
 	if cut {
 		if strings.TrimSpace(text) == "" {
-			return "", "the reply was cut at the length limit and had nothing in it", nil
+			return "", foldCutEmpty, nil
 		}
 		r.h.noteCutSummary("fold", optsMax(opts))
 	}
 	return text, "", nil
 }
+
+// foldCutEmpty is call's error for a summary cut at the length ceiling,
+// retried, and still without text.
+const foldCutEmpty = "the reply was cut at the length limit and had nothing in it"
 
 // once is one request of call, measured as side-call kind "fold"; cut says
 // the reply ended at the length ceiling (sideGuard lets that through).

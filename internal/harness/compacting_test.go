@@ -98,10 +98,12 @@ func TestCompacting_FoldHistory(t *testing.T) {
 	h.client = failRunner{}
 	seedHistory(t, h, 8)
 	got = foldEvents(h)
-	if _, err := h.foldHistory(context.Background(), foldByShaper); err == nil {
-		t.Fatal("a failed summary call folded")
+	// A failed summary call folds anyway, with the records summary
+	// (foldfallback.go): the rescue it is part of must not end the turn.
+	if _, err := h.foldHistory(context.Background(), foldByShaper); err != nil {
+		t.Fatalf("a failed summary call failed the rescue: %v", err)
 	}
-	wantFailed(t, *got)
+	wantEvents(t, *got, "start", "compaction")
 }
 
 // Nothing to fold: nothing is said.
@@ -210,10 +212,14 @@ func TestCompacting_MeasuredBuildEnds(t *testing.T) {
 
 	h, got = startFolding(t, r)
 	r.set("fail", nil)
-	if _, err := measuredBuild(h.shaper, h)(context.Background(), "dun", "system"); err == nil {
-		t.Fatal("a failed fold built")
+	// A failed fold still builds (foldfallback.go): the model fold ends with
+	// its error, then the records fold runs and ends.
+	if _, err := measuredBuild(h.shaper, h)(context.Background(), "dun", "system"); err != nil {
+		t.Fatalf("a failed fold ended the build: %v", err)
 	}
-	wantFailed(t, *got)
+	if len(*got) < 3 || (*got)[0] != "start" || !strings.HasPrefix((*got)[1], "end:") || (*got)[1] == "end:" {
+		t.Fatalf("events %q, want start, an end with the error, then the records fold", *got)
+	}
 
 	h, got = startFolding(t, r)
 	ctx, cancel := context.WithCancel(context.Background())

@@ -367,10 +367,9 @@ func measuredBuild(shaper *agent.Shaper, h *Harness) agent.ContextBuilder {
 		// target, fold before building so the cold read is not paid for an
 		// unshrunken prompt.
 		h.tryColdCacheFold(ctx)
-		msgs, err := shaper.Build(ctx, sessionID, system)
-		// A fold the build began and did not finish (its summary call
-		// failed or was cancelled) ends here; a finished one already has.
-		h.foldEnd(err)
+		// A failed fold falls back rather than ending the turn
+		// (foldfallback.go).
+		msgs, err := h.shapedBuild(ctx, shaper, sessionID, system)
 		if err != nil {
 			return msgs, err
 		}

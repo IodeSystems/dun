@@ -311,6 +311,7 @@ func (h *Harness) runTurn(ctx context.Context, turn func(context.Context) (agent
 	// conversation, and that is the distinction worth reporting.
 	h.compactMu.Lock()
 	h.compactTurn, h.compactOverflow, h.compactBoundary = 0, 0, 0
+	h.compactLastRound, h.compactThrashSaid = 0, false
 	h.compactMu.Unlock()
 	defer func() {
 		h.turnMu.Unlock()

@@ -39,6 +39,15 @@ type sideGuard struct {
 // context probe ceiling, its "safe lower bound" for windowing.
 const sideCapUnknown = 32768
 
+// sideCutAtLength is the error a side call's reply carries when the provider
+// cut it at its length ceiling. Not fold or rescue (keepsCut): the cut
+// passes through to them.
+const sideCutAtLength = "the reply was cut at the length limit (finish_reason length)"
+
+// sideEmptyReply is the error of a side call that returned nothing. A fold
+// or rescue reads it to retry with thinking off (foldRunner, summarizeRescue).
+const sideEmptyReply = "the model returned an empty reply"
+
 // sideCapFloor is the least a clipped message keeps, in tokens.
 const sideCapFloor = 256
 
@@ -76,18 +85,18 @@ func (g sideGuard) ChatStream(ctx context.Context, msgs []llm.Message, tools []l
 					// passes through; the caller decides (an empty cut
 					// reply included)
 				case isCut(c):
-					fail(c, "the reply was cut at the length limit (finish_reason length)")
+					fail(c, sideCutAtLength)
 					return
 				case !got:
-					fail(c, "the model returned an empty reply")
+					fail(c, sideEmptyReply)
 					return
 				}
 			}
 			out <- c
 		}
 		if !got {
-			g.h.sideFailed(g.kind, "the model returned an empty reply")
-			out <- llm.StreamChunk{Error: "the model returned an empty reply", Done: true}
+			g.h.sideFailed(g.kind, sideEmptyReply)
+			out <- llm.StreamChunk{Error: sideEmptyReply, Done: true}
 		}
 	}()
 	return out, nil

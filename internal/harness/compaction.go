@@ -114,7 +114,19 @@ func foldAge(secs int) string {
 // budget cannot fit one turn's floor. Raise DUN_CONTEXT_TOKENS." Every word of
 // that was wrong, and it is the exact failure this session's work was about — a
 // number that is confidently misattributed. So the counter is split by cause.
+//
+// And only true of folds close together. A headless run (--non-interactive, a
+// benchmark) is ONE turn of hundreds of rounds, which folds every few dozen
+// rounds by design: a fold leaves the prompt at FoldKeepPct of the target and
+// the work fills it again. Observed (Terminal-Bench, 2026-12-05): two folds
+// 2 minutes and many rounds apart, each 85k → 34k, reported as THRASHING. A
+// fold within compactionThrashRounds rounds of the last one is the case the
+// warning is for: the fold did not buy room for even a few rounds.
 const compactionThrashTurns = 2
+
+// compactionThrashRounds: a second fold fewer than this many rounds after the
+// previous one is thrashing.
+const compactionThrashRounds = 3
 
 // noteUsage keeps a CHILD's token tally live. It fires after every chat round,
 // not just when a turn finishes, which is what makes the parent's view of a
@@ -273,7 +285,12 @@ func (h *Harness) noteCompactionCause(ci agent.CompactionInfo, cause foldCause) 
 		note.SinceLastSecs = int(time.Since(h.compactLast).Seconds())
 	}
 	h.compactLast = time.Now()
-	thrash := h.compactTurn == compactionThrashTurns
+	round := int(h.turnRounds.n.Load())
+	tooSoon := h.compactTurn >= compactionThrashTurns && round-h.compactLastRound < compactionThrashRounds
+	h.compactLastRound = round
+	// Said once a turn, at the first fold that follows the last too closely.
+	thrash := tooSoon && !h.compactThrashSaid
+	h.compactThrashSaid = h.compactThrashSaid || thrash
 	// Only the SHAPER's folds indict the budget. If any fold this turn came from
 	// the overflow policy, the honest reading is "the endpoint keeps cutting
 	// replies", which no amount of DUN_CONTEXT_TOKENS fixes. Boundary folds

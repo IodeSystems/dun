@@ -1,0 +1,181 @@
+package harness
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/iodesystems/agentkit/agent"
+	"github.com/iodesystems/agentkit/llm"
+)
+
+// cutFake answers each call from its script: "cut" is a reply the provider
+// cut at its length limit (thinking only), "fail" a stream error, anything
+// else a whole reply. It records each call's options.
+type cutFake struct {
+	script []string
+	opts   []llm.ChatOpts
+}
+
+func (f *cutFake) ChatStream(_ context.Context, _ []llm.Message, _ []llm.ToolDef, o *llm.ChatOpts) (<-chan llm.StreamChunk, error) {
+	var got llm.ChatOpts
+	if o != nil {
+		got = *o
+	}
+	f.opts = append(f.opts, got)
+	r := f.script[min(len(f.opts)-1, len(f.script)-1)]
+	ch := make(chan llm.StreamChunk, 1)
+	switch r {
+	case "cut":
+		ch <- llm.StreamChunk{Done: true, FinishReason: "length"}
+	case "fail":
+		ch <- llm.StreamChunk{Error: "upstream said no", Done: true}
+	default:
+		ch <- llm.StreamChunk{Content: r, Done: true}
+	}
+	close(ch)
+	return ch, nil
+}
+
+// The 2026-12-05 failure: the fold's reply was cut at its cap (thinking spent
+// it). The runner asks once more, thinking off and with twice the room, and
+// the second reply is the summary.
+func TestFoldRunner_CutReplyRetriedThinkingOff(t *testing.T) {
+	h := newNoteHarness(t)
+	h.ask = foldAsk{id: "u", text: repoAsk, at: 1}
+	f := &cutFake{script: []string{"cut", foldGoodSummary(repoAsk)}}
+	opts := &llm.ChatOpts{MaxTokens: 1000, Effort: llm.EffortLow}
+	text, errMsg, _, err := collectText(foldCtx(t), foldRunner{inner: f, h: h}, []llm.Message{
+		{Role: "system", Content: agent.DefaultSummarySystem}, {Role: "user", Content: "events"}}, nil, opts)
+	if err != nil || errMsg != "" || text != foldGoodSummary(repoAsk) {
+		t.Fatalf("got %q / %q / %v", text, errMsg, err)
+	}
+	if len(f.opts) != 2 {
+		t.Fatalf("calls = %d, want 2", len(f.opts))
+	}
+	// Thinking could not be off (low): the first call has room for it.
+	if got, want := f.opts[0].MaxTokens, 1000+foldThinkMin; got != want {
+		t.Errorf("first max_tokens = %d, want %d (the cap plus room to think)", got, want)
+	}
+	if f.opts[1].Effort != llm.EffortNone {
+		t.Errorf("retry effort = %q, want none", f.opts[1].Effort)
+	}
+	if got, want := f.opts[1].MaxTokens, 2*(1000+foldThinkMin); got != want {
+		t.Errorf("retry max_tokens = %d, want %d", got, want)
+	}
+	if opts.MaxTokens != 1000 || opts.Effort != llm.EffortLow {
+		t.Errorf("the caller's options were changed: %+v", opts)
+	}
+}
+
+// A fold with thinking off keeps its cap: there is nothing to make room for.
+func TestFoldThinkingRoom_OffKeepsTheCap(t *testing.T) {
+	h := newNoteHarness(t)
+	o := &llm.ChatOpts{MaxTokens: 1000, Effort: llm.EffortNone}
+	if got := h.foldThinkingRoom(o); got.MaxTokens != 1000 {
+		t.Errorf("max_tokens = %d, want 1000", got.MaxTokens)
+	}
+	big := &llm.ChatOpts{MaxTokens: 30000, Effort: llm.EffortLow}
+	if got := h.foldThinkingRoom(big); got.MaxTokens != maxOutputTokens() {
+		t.Errorf("max_tokens = %d, want the response cap %d", got.MaxTokens, maxOutputTokens())
+	}
+}
+
+// A summarizer that fails every call must not fail the build (which ends the
+// Turn, and a headless run with it): the fold is written from dun's records,
+// the ask verbatim, and the prompt comes back under budget.
+func TestShapedBuild_FailedFoldFallsBackToRecords(t *testing.T) {
+	h := newNoteHarness(t)
+	f := &cutFake{script: []string{"cut"}}
+	sh := &agent.Shaper{Store: h.store, Runner: f, Estimate: &h.meter,
+		Policy: agent.ShaperPolicy{BudgetTokens: 3000, PreserveLastMessages: 6, PreserveLastToolCalls: 4}}
+	h.foldWire(sh)
+	h.addPlanNode(t, "wire the rename")
+	toolHeavyTurn(t, h, 12, 0)
+	h.noteAsk(context.Background())
+
+	if _, err := sh.Build(context.Background(), "dun", "system"); err == nil {
+		t.Fatal("the bare Build did not fail: this is not the repro")
+	}
+	msgs, err := h.shapedBuild(context.Background(), sh, "dun", "system")
+	if err != nil {
+		t.Fatalf("shapedBuild failed: %v", err)
+	}
+	var marker string
+	entries, _ := h.store.Context(context.Background(), "dun")
+	for _, e := range entries {
+		if e.Kind == agent.KindCompaction {
+			marker = e.Content
+		}
+	}
+	if marker == "" {
+		t.Fatalf("no fold marker; %d messages", len(msgs))
+	}
+	for _, want := range []string{"## Ask\n" + repoAsk, "## Done", "## Learned", "summary call failed", "## Next", "wire the rename"} {
+		if !strings.Contains(marker, want) {
+			t.Errorf("records summary lacks %q:\n%s", want, marker)
+		}
+	}
+	if _, on := h.foldNoModelWhy(); on {
+		t.Error("the records mode was left on")
+	}
+}
+
+// A cancelled build is not a fold failure: no fallback runs.
+func TestShapedBuild_CancelledIsReturned(t *testing.T) {
+	h := newNoteHarness(t)
+	f := &cutFake{script: []string{"cut"}}
+	sh := &agent.Shaper{Store: h.store, Runner: f, Estimate: &h.meter,
+		Policy: agent.ShaperPolicy{BudgetTokens: 3000, PreserveLastMessages: 6, PreserveLastToolCalls: 4}}
+	h.foldWire(sh)
+	toolHeavyTurn(t, h, 12, 0)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := h.shapedBuild(ctx, sh, "dun", "system"); err == nil {
+		t.Fatal("a cancelled build succeeded")
+	}
+	entries, _ := h.store.Context(context.Background(), "dun")
+	for _, e := range entries {
+		if e.Kind == agent.KindCompaction {
+			t.Fatal("a cancelled build folded")
+		}
+	}
+}
+
+// The rescue fold, too: a summary that fails twice is replaced by the records
+// summary, and the rescue goes on.
+func TestFoldHistory_FailedSummaryFallsBack(t *testing.T) {
+	h := newNoteHarness(t)
+	f := &cutFake{script: []string{"fail"}}
+	h.client = f
+	seedHistory(t, h, 8)
+	n, err := h.foldHistory(context.Background(), foldByOverflow)
+	if err != nil || n == 0 {
+		t.Fatalf("rescue: n=%d err=%v", n, err)
+	}
+	entries, _ := h.store.Context(context.Background(), "dun")
+	found := false
+	for _, e := range entries {
+		found = found || (e.Kind == agent.KindCompaction && strings.Contains(e.Content, "upstream said no"))
+	}
+	if !found {
+		t.Error("no records-summary marker naming the failure")
+	}
+}
+
+// Two shaper folds many rounds apart in one turn are a long turn, not
+// thrashing; two in a row are.
+func TestThrash_RoundsApart(t *testing.T) {
+	h := newNoteHarness(t)
+	h.noteCompaction(agent.CompactionInfo{SubsumedCount: 5})
+	h.turnRounds.n.Store(40)
+	h.noteCompaction(agent.CompactionInfo{SubsumedCount: 5})
+	if h.compactThrashSaid {
+		t.Error("folds 40 rounds apart were called thrashing")
+	}
+	h.turnRounds.n.Store(41)
+	h.noteCompaction(agent.CompactionInfo{SubsumedCount: 5})
+	if !h.compactThrashSaid {
+		t.Error("folds one round apart were not called thrashing")
+	}
+}

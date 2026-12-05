@@ -786,9 +786,17 @@ type Harness struct {
 	// for (turn-end 0.7×ceiling, cold-cache TTL gap), for the same reason.
 	compactBoundary int
 	compactLast     time.Time
+	// compactLastRound is the turn round of the last fold, and
+	// compactThrashSaid whether this turn's thrash warning went out: folds
+	// many rounds apart are a long turn, not thrashing (compaction.go).
+	compactLastRound  int
+	compactThrashSaid bool
 	// foldOpen: a fold has begun and neither its CompactionNote nor its end
 	// has gone out (foldBegin, foldEnd).
 	foldOpen atomic.Bool
+	// foldNoModel, while set, is why the fold runner writes summaries from
+	// dun's records instead of calling the model (foldfallback.go).
+	foldNoModel atomic.Pointer[string]
 	// ask is the latest user message a fold has seen (fold.go noteAsk).
 	askMu sync.Mutex
 	ask   foldAsk

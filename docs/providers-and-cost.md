@@ -321,6 +321,7 @@ ledger under the sub-agent's own model). The kinds:
 | `length_cut` | the provider cut a round for room (`onOverflow`) | `cause` `reply` or `tool_call`, `attempt`, `before` the prompt tokens |
 | `fold` | a fold (shaper, overflow, boundary, rescue) | `cause`, `before`, `after` (tokens) |
 | `fold_failed` | a begun fold ended in an error (a rescue's summarize call) | `reason` |
+| `fold_fallback` | a build whose fold failed was built anyway (`harness/foldfallback.go`): with a summary from dun's records, or unshaped | `reason` `records summary: …` or `unshaped: …` |
 | `cap_clamp` | the client changed a field from what dun asked (`OnTranslate`); once per model, field and values per process | `key`, `sent`, `wanted`, `reason`; `provider` is the endpoint URL |
 | `server_restart` | an MCP server exited during a call | `server`, `outcome` `restarted`, `restart_failed` or `gave_up`, `attempt` |
 | `cancel` | a turn was stopped before it finished | `cause` `user` (TUI, web and ACP session/cancel all reach `Interrupt("")`), `budget`, `restart`, `other`; `reason` |
