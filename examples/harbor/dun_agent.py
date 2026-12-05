@@ -309,9 +309,6 @@ class Dun(BaseInstalledAgent):
             "DUN_LLM_KEY": os.environ["DUN_LLM_KEY"],
             "DUN_MODEL": self.model_name or os.environ["DUN_MODEL"],
             "DUN_REASONING": "openai",
-            # GLM-5.3 on Fireworks cannot stop thinking: it refuses reasoning_effort
-            # "none", so a fold (effort off) is sent as low instead.
-            "DUN_EFFORT_OFF": os.environ.get("DUN_EFFORT_OFF", "low"),
             "DUN_NO_AUTOBUILD": "1",
             # Evals run with no memory (USER 2026-11-08): no notes carried
             # between trials. A run that wants memory sets DUN_MEMORY.
@@ -327,8 +324,17 @@ class Dun(BaseInstalledAgent):
             # reads a trial's replies. DUN_FORMAT_PROMPT=1 adds it.
             "DUN_FORMAT_PROMPT": os.environ.get("DUN_FORMAT_PROMPT", "0"),
         }
-        # dun's round limit per turn (default 400). A benchmark may set it lower as
-        # a cost guard: report it with the results.
+        # What thinking off (a fold's effort) sends. Unset by default: dun sends
+        # "none", and a model that cannot stop thinking (GLM-5.3 on Fireworks)
+        # refuses it with a 400 that agentkit learns from and resends once at the
+        # lowest level it takes. Pinning "low" here kept thinking ON for folds on
+        # a model that can turn it off (Qwen on basalt), and the summary was cut
+        # at its cap (2026-12-05). Set DUN_EFFORT_OFF to pin a level anyway.
+        if os.environ.get("DUN_EFFORT_OFF"):
+            env["DUN_EFFORT_OFF"] = os.environ["DUN_EFFORT_OFF"]
+        # dun's round limit per turn (default 2000 with --non-interactive, which
+        # this runs). A benchmark may set it lower as a cost guard: report it
+        # with the results.
         if os.environ.get("DUN_MAX_TURNS"):
             env["DUN_MAX_TURNS"] = os.environ["DUN_MAX_TURNS"]
         # When dun makes the model write the plan: after N rounds with no plan
