@@ -243,3 +243,71 @@ func TestHarness_RequestStatsEffort(t *testing.T) {
 		}
 	}
 }
+
+// How a request ended reaches its done event: the provider's finish_reason
+// (the first, when a stream ends twice), else cancelled when the turn was cut,
+// else error when the stream failed, else nothing.
+func TestReqMeter_Finish(t *testing.T) {
+	cases := []struct {
+		name   string
+		chunks []llm.StreamChunk
+		cut    bool
+		want   string
+	}{
+		{"length", []llm.StreamChunk{{Content: "x"}, {Done: true, FinishReason: "length"}, {Done: true, FinishReason: "stop"}}, false, "length"},
+		{"tool calls, even if cut after", []llm.StreamChunk{{Done: true, FinishReason: "tool_calls"}}, true, "tool_calls"},
+		{"cut mid-reply", []llm.StreamChunk{{Reasoning: "thinking"}}, true, "cancelled"},
+		{"stream error", []llm.StreamChunk{{Content: "x"}, {Error: "read: connection reset"}}, false, "error"},
+		{"said nothing", []llm.StreamChunk{{Content: "x"}}, false, ""},
+	}
+	for _, c := range cases {
+		clk := &fakeClock{t: time.Unix(1000, 0)}
+		log := &reqLog{}
+		m := testMeter(clk, log)
+		m.begin()
+		for _, ch := range c.chunks {
+			m.chunk(ch)
+		}
+		m.end(c.cut)
+		evs := log.all()
+		if d := evs[len(evs)-1]; d.Phase != "done" || d.Finish != c.want {
+			t.Errorf("%s: done %q finish %q, want %q", c.name, d.Phase, d.Finish, c.want)
+		}
+		// The next request starts clean.
+		m.begin()
+		m.end()
+		if d := log.all()[len(log.all())-1]; d.Finish != "" {
+			t.Errorf("%s: the next request kept finish %q", c.name, d.Finish)
+		}
+	}
+}
+
+// A turn cut while the reply streams: the tee's done event says cancelled.
+func TestReqMeter_TeeCancelled(t *testing.T) {
+	clk := &fakeClock{t: time.Unix(1000, 0)}
+	log := &reqLog{}
+	src := make(chan llm.StreamChunk)
+	tee := &reasoningTee{LLMRunner: chanRunner(src), req: testMeter(clk, log)}
+	ctx, cancel := context.WithCancel(context.Background())
+	out, err := tee.ChatStream(ctx, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src <- llm.StreamChunk{Reasoning: "thinking"}
+	<-out
+	cancel()
+	close(src)
+	for range out {
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if evs := log.all(); len(evs) > 0 && evs[len(evs)-1].Phase == "done" {
+			if f := evs[len(evs)-1].Finish; f != "cancelled" {
+				t.Fatalf("finish %q, want cancelled", f)
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("no done event")
+}

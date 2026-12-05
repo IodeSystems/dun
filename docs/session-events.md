@@ -158,7 +158,11 @@ derive them from `turn`, tokens, tool calls or `done`.
 
 - `request {phase, …, session}`: one model round's figures (`proto.Request`,
   `dun/reqstats.go`), and in `session_stats` the session's so far
-  (`proto.RequestSession`, folded by the engine, `proto.RequestFold`):
+  (`proto.RequestSession`, folded by the engine, `proto.RequestFold`).
+  On `done`, `finish` says how the round ended: the provider's
+  finish_reason verbatim (`stop`, `tool_calls`, `length` — the reply hit
+  the output cap), `cancelled` (the turn was cut first) or `error` (the
+  stream failed); absent when it ended without saying. Session figures:
   `ttft_ms`, `pp`, `tg` the last measured (a start clears none; `tg` moves
   while a reply streams), `pp_avg`/`tg_avg` the averages over finished
   rounds weighted by tokens (prompt less cached for pp, generated for tg),

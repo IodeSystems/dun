@@ -71,6 +71,15 @@ type RequestStat struct {
 	ThinkBudget int
 	// ThinkPhase is what that budget was for: step, plan or between; "" none.
 	ThinkPhase string
+
+	// Finish is how a done request ended: the provider's finish_reason
+	// verbatim ("stop", "tool_calls", "length", ...), else "cancelled" when the
+	// turn was cut before the provider finished, else "error" when the stream
+	// failed, else "" (it ended without saying). Only on "done": a reply cut at
+	// the output cap must be visible in the event log itself, not only in the
+	// trace line on stderr (2026-12-05: a 32768-token reply at basalt's cap
+	// could not be matched to any trial from the event logs).
+	Finish string
 }
 
 // reqLiveEvery is the live update's minimum gap: about 4 a second, which a
@@ -106,6 +115,8 @@ type reqMeter struct {
 	chars    int
 	base     int // ctx before the reply: the prompt estimate, then the report
 	usage    *llm.Usage
+	finish   string // the provider's finish_reason, from the Done chunk
+	failed   bool   // a chunk carried an error
 	open     bool
 }
 
@@ -117,6 +128,7 @@ func (m *reqMeter) begin() {
 	m.mu.Lock()
 	now := m.now()
 	m.sent, m.first, m.last, m.lastEmit, m.chars, m.usage, m.open = now, time.Time{}, time.Time{}, time.Time{}, 0, nil, true
+	m.finish, m.failed = "", false
 	// The prefix is the floor: before the ratio is measured, the build's
 	// estimate leaves out the tool schemas (live, 2026-10-27: 468 estimated,
 	// 5.7k reported on the first request; 5.5k against 5.9k once measured).
@@ -155,6 +167,12 @@ func (m *reqMeter) chunk(c llm.StreamChunk) {
 	if c.Usage != nil {
 		m.usage = c.Usage
 	}
+	if c.FinishReason != "" && m.finish == "" { // a stream can end twice: the first says why
+		m.finish = c.FinishReason
+	}
+	if c.Error != "" {
+		m.failed = true
+	}
 	n := len(c.Content) + len(c.Reasoning)
 	if n == 0 {
 		m.mu.Unlock()
@@ -189,7 +207,9 @@ func (m *reqMeter) chunk(c llm.StreamChunk) {
 }
 
 // end closes the request with the provider's figures, when it sent any.
-func (m *reqMeter) end() {
+// cut says the turn's context ended first: a request the provider did not
+// finish is then "cancelled" rather than "" (see RequestStat.Finish).
+func (m *reqMeter) end(cut ...bool) {
 	if m == nil || m.on == nil {
 		return
 	}
@@ -202,6 +222,14 @@ func (m *reqMeter) end() {
 	r := m.cur
 	r.Phase = "done"
 	r.Window = m.window()
+	switch {
+	case m.finish != "":
+		r.Finish = m.finish
+	case len(cut) > 0 && cut[0]:
+		r.Finish = "cancelled"
+	case m.failed:
+		r.Finish = "error"
+	}
 	if u := m.usage; u != nil {
 		r.Prompt = u.PromptTokens
 		r.Cached = u.CachedPromptTokens()

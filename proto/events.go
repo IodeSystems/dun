@@ -193,6 +193,10 @@ type Request struct {
 	// ThinkPhase is what that budget was for: "step", "plan" (no step
 	// started yet) or "between" (steps, none doing); absent with no budget.
 	ThinkPhase string `json:"thinkPhase,omitempty"`
+	// Finish, on "done": the provider's finish_reason ("stop", "tool_calls",
+	// "length", ...), or "cancelled" (the turn was cut first) or "error" (the
+	// stream failed); absent when the request ended without saying.
+	Finish string `json:"finish,omitempty"`
 	// Session is the engine's figures over the session so far, on every
 	// request event, so the last one (a snapshot's) is the whole status bar:
 	// a client shows it and adds nothing up. Nil from an older engine.

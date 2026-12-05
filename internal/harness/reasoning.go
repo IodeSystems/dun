@@ -83,7 +83,7 @@ func (t *reasoningTee) ChatStream(ctx context.Context, msgs []llm.Message, tools
 	}
 	in, err = r.ChatStream(ctx, msgs, tools, opts)
 	if err != nil || in == nil {
-		t.req.end()
+		t.req.end(ctx.Err() != nil)
 		call.failed(err)
 		return in, err
 	}
@@ -97,7 +97,7 @@ func (t *reasoningTee) ChatStream(ctx context.Context, msgs []llm.Message, tools
 	out := make(chan llm.StreamChunk, cap(in))
 	go func() {
 		defer close(out)
-		defer t.req.end()
+		defer func() { t.req.end(ctx.Err() != nil) }()
 		defer call.close()
 		var lastU *llm.Usage
 		if t.usage != nil {
@@ -147,8 +147,8 @@ func (t *reasoningTee) ChatStream(ctx context.Context, msgs []llm.Message, tools
 				return
 			}
 		}
-		t.req.end()  // after the usage hook, before the reader sees Done
-		call.close() // so the round's stats are written before the turn ends
+		t.req.end(ctx.Err() != nil) // after the usage hook, before the reader sees Done
+		call.close()                // so the round's stats are written before the turn ends
 		if len(held) > 0 {
 			for _, c := range held {
 				select {
