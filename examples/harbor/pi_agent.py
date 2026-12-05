@@ -42,7 +42,34 @@ def _env_int(name: str) -> int | None:
     return int(v) if v else None
 
 
+# Debian bullseye's mirrors moved to archive.debian.org: harbor's pi install
+# (`apt-get install curl`) fails there with exit 100, before pi exists
+# (2026-12-05: qemu-startup and qemu-alpine-ssh). dun, a static binary, needs no apt.
+_BULLSEYE_ARCHIVE = (
+    "grep -q bullseye /etc/os-release 2>/dev/null && [ -f /etc/apt/sources.list ] && "
+    "sed -i 's#deb.debian.org/debian-security#archive.debian.org/debian-security#; "
+    "s#deb.debian.org/debian #archive.debian.org/debian #' /etc/apt/sources.list || true"
+)
+
+
 class Pi(_Pi):
+    @override
+    async def ensure_system_dependencies(self, environment, dependencies) -> None:
+        if dependencies:
+            await environment.exec(command=_BULLSEYE_ARCHIVE, user="root")
+        await super().ensure_system_dependencies(environment, dependencies)
+
+    @override
+    async def run(self, instruction: str, environment, context) -> None:
+        # Harbor passes the instruction to pi as a bare argument: one that starts
+        # with "-" is parsed as an option ("Error: Unknown option: - You are
+        # given ...", 2026-12-05: pytorch-model-recovery), and pi exits before
+        # its first request. A leading newline keeps it an argument and leaves
+        # the text the model reads unchanged but for that newline.
+        if instruction.startswith("-"):
+            instruction = "\n" + instruction
+        await super().run(instruction, environment, context)
+
     @override
     def _build_custom_models_json(self, access, model_id) -> dict[str, Any] | None:
         cfg = super()._build_custom_models_json(access, model_id)
