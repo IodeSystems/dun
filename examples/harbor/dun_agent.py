@@ -6,7 +6,10 @@ benchmarks (huggingface.co/spaces/joelniklaus/harness-leaderboard) locally.
 Install uploads prebuilt static binaries (make -C examples/harbor bin) instead of
 building in the trial container: dun, plus the host's CA bundle,
 because many task images have no ca-certificates and dun is a static Go binary.
-poly-lsp and raglit stay off, as with dun's defaults.
+poly-lsp and raglit stay off, as with dun's defaults. mcpx (MCP servers from
+bash, Python and Node: dunctl mcp, dun_mcp, @iodesystems/dun-mcp; docs/mcpx.md)
+is built into dun and needs nothing more uploaded; the trial's DUN_HOME has no
+mcp.json, so no MCP server is configured.
 
 The model is reached through an OpenAI-compatible endpoint (DUN_URL, DUN_LLM_KEY
 from the worker's environment). The reasoning effort is dun's own /effort level,
