@@ -332,6 +332,10 @@ class Dun(BaseInstalledAgent):
         # at its cap (2026-12-05). Set DUN_EFFORT_OFF to pin a level anyway.
         if os.environ.get("DUN_EFFORT_OFF"):
             env["DUN_EFFORT_OFF"] = os.environ["DUN_EFFORT_OFF"]
+        # DUN_FOLD_DUMP=1: dun writes a fold fixture (internal/foldfix) at every
+        # fold into the trial's agent logs, for TestFoldFixtures.
+        if os.environ.get("DUN_FOLD_DUMP"):
+            env["DUN_FOLD_DUMP"] = "/logs/agent/folds"
         # dun's round limit per turn (default 2000 with --non-interactive, which
         # this runs). A benchmark may set it lower as a cost guard: report it
         # with the results.

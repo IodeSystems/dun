@@ -7,7 +7,33 @@ import (
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
+
+	"github.com/iodesystems/dun/internal/foldfix"
 )
+
+// DUN_FOLD_DUMP writes the history a fold reads, with its numbers, as a
+// fixture that loads back.
+func TestFoldDump_WritesAFixture(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("DUN_FOLD_DUMP", dir)
+	h := newNoteHarness(t)
+	sh := &agent.Shaper{Store: h.store, Runner: &foldFake{replies: []string{foldGoodSummary(repoAsk)}}, Estimate: &h.meter,
+		Policy: agent.ShaperPolicy{BudgetTokens: 3000, PreserveLastMessages: 6, PreserveLastToolCalls: 4}, Pause: h.foldPause}
+	h.foldWire(sh)
+	h.shaper = sh
+	toolHeavyTurn(t, h, 12, 0)
+	if _, err := h.shapedBuild(context.Background(), sh, "dun", "system"); err != nil {
+		t.Fatal(err)
+	}
+	fs, err := foldfix.LoadGlob(dir + "/*.json.gz")
+	if err != nil || len(fs) == 0 {
+		t.Fatalf("no fixture written: %v", err)
+	}
+	f := fs[0]
+	if f.Budget != 3000 || len(f.Entries) != 25 || f.Ask != repoAsk {
+		t.Errorf("fixture: budget %d, %d entries, ask %q", f.Budget, len(f.Entries), f.Ask)
+	}
+}
 
 // cutFake answers each call from its script: "cut" is a reply the provider
 // cut at its length limit (thinking only), "fail" a stream error, anything

@@ -797,6 +797,9 @@ type Harness struct {
 	// foldNoModel, while set, is why the fold runner writes summaries from
 	// dun's records instead of calling the model (foldfallback.go).
 	foldNoModel atomic.Pointer[string]
+	// foldDumps numbers the DUN_FOLD_DUMP files (foldfixdump.go); under
+	// foldMu, as every fold is.
+	foldDumps int
 	// ask is the latest user message a fold has seen (fold.go noteAsk).
 	askMu sync.Mutex
 	ask   foldAsk

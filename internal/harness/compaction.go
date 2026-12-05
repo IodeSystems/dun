@@ -185,7 +185,13 @@ func (h *Harness) foldPause() (resume func()) {
 // foldBegin says a fold has begun. Once per fold: a second call before the
 // fold ends sends nothing.
 func (h *Harness) foldBegin() {
-	if h.foldOpen.CompareAndSwap(false, true) && h.cfg.OnCompacting != nil {
+	if !h.foldOpen.CompareAndSwap(false, true) {
+		return
+	}
+	if _, records := h.foldNoModelWhy(); !records {
+		h.dumpFoldFixture() // DUN_FOLD_DUMP (foldfixdump.go)
+	}
+	if h.cfg.OnCompacting != nil {
 		h.cfg.OnCompacting(CompactingNote{})
 	}
 }

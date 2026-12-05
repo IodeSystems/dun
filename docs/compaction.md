@@ -328,6 +328,29 @@ Token counts are diagnostics, not results.
 - **Repeats.** 3–5 seeds per (task, arm); paired per-task differences with
   bootstrap intervals or McNemar, not pooled means.
 
+### Fold fixtures (level 0 for one fold, 2026-12-05)
+
+`internal/foldfix` is one fold as a file: the history just before it, the
+window, budget, reserve, overhead and chars/token in force, and the ask and
+plan a fold is told. `TestFoldFixtures` (`internal/harness/foldfix_test.go`)
+runs dun's fold on every `internal/harness/testdata/foldfix/*.json.gz`:
+offline with a fake summarizer (no fold fails the build, no second fold
+within `compactionThrashRounds`, the ask survives, and with every summary
+call cut the build still succeeds), or live against an endpoint
+(`DUN_FOLD_EVAL_URL`, `_MODEL`, `_KEY_FILE`, `_ONLY`, `_EFFORT`), reporting
+finish reason, completion and thinking tokens, and what survived.
+
+Two sources. `go run ./internal/foldfix/cut` rebuilds one from a trial's
+`agent/dun.jsonl`; the event log is not the store, so earlier fold summaries
+are stand-ins of the logged size, recaps are rebuilt from the recap event,
+and asides, notices and repair prompts are missing (each fixture's
+`trimmed` says which). The cuts from the 2026-12-05 trials do not fold where
+the source run did: LOD fits the rebuilt history under target, so they fold
+a few stand-in rounds later. Whatever pushed the real build over its target
+is not in the log. `DUN_FOLD_DUMP=<dir>` makes the engine write the exact
+fixture at every fold (`internal/harness/foldfixdump.go`); a benchmark run
+with it set gives fixtures that fold where the run did.
+
 ### What dun logs and lacks
 
 Logged: per round prompt, cached, cache write, completion, latency, cost,
