@@ -5,6 +5,28 @@ import (
 	"testing"
 )
 
+// The limit: the flag, else DUN_MAX_TURNS, else 2000 non-interactive and 400 otherwise.
+func TestTurnLimit_FlagEnvDefault(t *testing.T) {
+	t.Setenv("DUN_MAX_TURNS", "")
+	h := &Harness{}
+	if got := h.turnLimit(); got != 400 {
+		t.Errorf("default %d", got)
+	}
+	// An unattended run is bounded by its clock: the cap is a runaway guard.
+	h.cfg.NonInteractive = true
+	if got := h.turnLimit(); got != unattendedTurnLimit {
+		t.Errorf("non-interactive default %d, want %d", got, unattendedTurnLimit)
+	}
+	t.Setenv("DUN_MAX_TURNS", "150")
+	if got := h.turnLimit(); got != 150 {
+		t.Errorf("env %d", got)
+	}
+	h.cfg.TurnLimit = 20
+	if got := h.turnLimit(); got != 20 {
+		t.Errorf("flag %d", got)
+	}
+}
+
 // Warned once, at 80%, with the rounds left; a new turn counts again.
 func TestTurnLimit_WarnsOnceAt80Percent(t *testing.T) {
 	h := newNoteHarness(t)

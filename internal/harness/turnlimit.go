@@ -19,8 +19,16 @@ const defaultTurnLimit = 400
 // model is warned (the turn-limit-warn nudge's warn_pct).
 const turnLimitWarnPct = 80
 
+// unattendedTurnLimit is the default for a --non-interactive run (a script,
+// a benchmark). Such a run is ONE turn under an outside clock (--timeout,
+// whose budget warns the model and then gives it a grace: budget.go), so
+// the round cap only cut work short: Terminal-Bench 2026-12-05, three trials
+// ended at 400 rounds after ~45 minutes of a 3-hour budget. Here it is only a
+// guard against a runaway that the clock would take hours to stop.
+const unattendedTurnLimit = 2000
+
 // turnLimit is the cap: --tool-call-turn-limit (Config.TurnLimit), else
-// DUN_MAX_TURNS, else 400.
+// DUN_MAX_TURNS, else 2000 in a --non-interactive run and 400 otherwise.
 func (h *Harness) turnLimit() int {
 	if h != nil && h.cfg.TurnLimit > 0 {
 		return h.cfg.TurnLimit
@@ -29,6 +37,9 @@ func (h *Harness) turnLimit() int {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			return n
 		}
+	}
+	if h != nil && h.cfg.NonInteractive {
+		return unattendedTurnLimit
 	}
 	return defaultTurnLimit
 }
