@@ -39,6 +39,14 @@ import (
 // started yet) 6144, between steps (none doing, one done or started before)
 // 4096. DUN_THINK_BUDGET keys plan= and between=; 0 sends nothing (the
 // endpoint's own default).
+//
+// A step-up outside a step doubles the phase's budget per rung, at most the
+// request's reserve (what high gets in a step). Before 2026-12-05 it raised
+// only the effort word, which per the measurement above barely moves the
+// thinking: polyglot-c-py (lean, Qwen4-35B-A3B) stepped up to max and every
+// request still went out with 6144, and the one long think of its stuck
+// stretch was cut there, mid-analysis (docs/lean.md "Thinking outside a
+// step").
 
 // thinkAnswerRoom is the part of max_tokens a budget never takes: the answer
 // gets what is left after the cut, and corrallm's owner advises
@@ -111,12 +119,15 @@ func stepThinkBudget(word string, bump, maxTokens int) (int, bool) {
 }
 
 // phaseThinkBudget is the budget for a phase outside a step (thinkPlan or
-// thinkBetween) against a request of maxTokens, clamped like a step's.
-// ok=false: none (set to 0, or no room).
-func phaseThinkBudget(phase string, maxTokens int) (int, bool) {
+// thinkBetween) raised bump rungs (doubled per rung), against a request of
+// maxTokens, clamped like a step's. ok=false: none (set to 0, or no room).
+func phaseThinkBudget(phase string, bump, maxTokens int) (int, bool) {
 	n := thinkBudgets()[phase]
 	if n <= 0 {
 		return 0, false
+	}
+	for i := 0; i < bump && n < 1<<20; i++ {
+		n *= 2
 	}
 	if maxTokens <= 0 {
 		return n, true
@@ -166,7 +177,7 @@ func (h *Harness) stepBudgetOpts(opts *llm.ChatOpts) (int, string) {
 			return n, thinkStep
 		}
 	} else if phase := h.leanPhase(); phase != "" {
-		if n, ok := phaseThinkBudget(phase, opts.MaxTokens); ok {
+		if n, ok := phaseThinkBudget(phase, h.leanPhaseBump(), opts.MaxTokens); ok {
 			opts.ReasoningBudgetTokens = &n
 			opts.ReasoningBudgetMessage = llm.DefaultBudgetMessage
 			return n, phase
@@ -198,6 +209,17 @@ func (h *Harness) leanPhase() string {
 		}
 	}
 	return thinkPlan
+}
+
+// leanPhaseBump is the step-up's rungs outside a step (leaneffort.go: the
+// count is kept for the step id "", no step).
+func (h *Harness) leanPhaseBump() int {
+	h.lean.mu.Lock()
+	defer h.lean.mu.Unlock()
+	if h.lean.bumpStep != "" {
+		return 0
+	}
+	return h.lean.bump
 }
 
 // leanBudgetWord is the step word this request's budget is for, and the

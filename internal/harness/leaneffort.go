@@ -150,3 +150,37 @@ func (h *Harness) leanNoteResult(failed bool) {
 		h.leanEffortNote(w, effortFromStepUp, id)
 	}
 }
+
+// leanForceStepUp raises the level one rung now, as failed results do: the
+// near-loop's second note (nearloop.go). Nothing at the model's highest, or
+// with the nudge off.
+func (h *Harness) leanForceStepUp() {
+	if !h.nudgeOn(nudgeEffortStepUp) {
+		return
+	}
+	id, eff := h.leanStep()
+	p := h.sessionProfile()
+	if eff != "" {
+		eff = h.stepLevel(p, eff)
+	}
+	if eff == "" {
+		eff = h.leanBase()
+	}
+	h.lean.mu.Lock()
+	if id != h.lean.bumpStep {
+		h.lean.bumpStep, h.lean.bump, h.lean.fails = id, 0, 0
+	}
+	h.lean.fails = 0
+	raised := leanStepUp(p, eff, h.lean.bump+1) != leanStepUp(p, eff, h.lean.bump)
+	if raised {
+		h.lean.bump++
+		h.fired(nudgeEffortStepUp)
+	}
+	h.lean.mu.Unlock()
+	if !raised {
+		return
+	}
+	if w := h.leanEffort(h.leanBase()); w != "" {
+		h.leanEffortNote(w, effortFromStepUp, id)
+	}
+}

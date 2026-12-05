@@ -70,16 +70,16 @@ func TestPhaseThinkBudget(t *testing.T) {
 		{"between", 4096, 0, false}, // no room
 		{"plan", 0, 6144, true},     // uncapped
 	} {
-		got, ok := phaseThinkBudget(c.phase, c.max)
+		got, ok := phaseThinkBudget(c.phase, 0, c.max)
 		if got != c.want || ok != c.ok {
 			t.Errorf("%s of %d: %d %v, want %d %v", c.phase, c.max, got, ok, c.want, c.ok)
 		}
 	}
 	t.Setenv("DUN_THINK_BUDGET", "plan=1000,between=0")
-	if n, ok := phaseThinkBudget("plan", 32768); n != 1000 || !ok {
+	if n, ok := phaseThinkBudget("plan", 0, 32768); n != 1000 || !ok {
 		t.Errorf("plan override: %d %v", n, ok)
 	}
-	if n, ok := phaseThinkBudget("between", 32768); n != 0 || ok {
+	if n, ok := phaseThinkBudget("between", 0, 32768); n != 0 || ok {
 		t.Errorf("between=0: %d %v", n, ok)
 	}
 	if b := thinkBudgets(); b["low"] != 2048 {
@@ -215,5 +215,55 @@ func TestLean_ThinkBudgetOnTheWire(t *testing.T) {
 	t.Setenv("DUN_THINK_BUDGET", "between=0")
 	if b := send(); budget(b) != -1 || b["reasoning_budget_message"] != nil {
 		t.Errorf("between=0: %v", b)
+	}
+}
+
+// A step-up outside a step doubles the phase's budget per rung, at most the
+// reserve: polyglot-c-py (2026-12-05) stepped up to max with no plan, and
+// every request still carried 6144.
+func TestPhaseThinkBudget_StepUp(t *testing.T) {
+	for _, c := range []struct{ bump, max, want int }{
+		{0, 32768, 6144},
+		{1, 32768, 12288},
+		{2, 32768, 24576},
+		{3, 32768, 32768 - thinkAnswerRoom}, // the reserve, as high in a step
+		{40, 32768, 32768 - thinkAnswerRoom},
+		{2, 0, 24576}, // uncapped
+	} {
+		if got, ok := phaseThinkBudget("plan", c.bump, c.max); got != c.want || !ok {
+			t.Errorf("plan +%d of %d: %d %v, want %d", c.bump, c.max, got, ok, c.want)
+		}
+	}
+}
+
+// Through roundOpts: no plan, two failed results; the next request's budget
+// is the plan budget one rung up, and the near-loop's forced step-up is one
+// more.
+func TestRoundOpts_PlanPhaseStepUp(t *testing.T) {
+	capsHome(t)
+	srv := newLevelServer(t, []string{"low", "medium", "xhigh"})
+	c := srv.client()
+	SetReasoningDialect(c, llm.DialectOpenAI)
+	// The trial's: a saved medium (a default level has no rung to climb).
+	h, _ := leanHarness(t, func(cfg *Config) { cfg.Client = c; cfg.NoPlanAdvance = true; cfg.Effort = "medium" })
+	build := func() int {
+		t.Helper()
+		opts := &llm.ChatOpts{}
+		if _, ok := h.roundOpts(opts, tbWindow, tbPrompt); !ok {
+			t.Fatal("no generation budget")
+		}
+		return budgetOf(opts)
+	}
+	if n := build(); n != 6144 {
+		t.Fatalf("planning: %d", n)
+	}
+	h.leanNoteResult(true)
+	h.leanNoteResult(true)
+	if n := build(); n != 12288 || h.sentPhase.Load() != "plan" {
+		t.Errorf("after a step-up: %d %v, want 12288 plan", n, h.sentPhase.Load())
+	}
+	h.leanForceStepUp()
+	if n := build(); n != 24576 {
+		t.Errorf("after a forced step-up: %d, want 24576", n)
 	}
 }
