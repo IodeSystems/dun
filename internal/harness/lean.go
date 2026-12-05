@@ -111,6 +111,16 @@ func onOff(b bool) string {
 // The lean system prompt (docs/lean.md "System prompt"): it replaces the
 // default prompt whole, in lean mode only. Fixed text but for the exec
 // start dir, so it keeps the provider's cache across sessions.
+//
+// The finish line's hygiene (USER 2026-12-05: "prefer available tools unless
+// significantly required, and ensure that results are clean and clear of
+// intermediary artifacts"). Measured on TB2.0, Qwen4-35B-A3B medium, with the
+// old default prompt's "a missing tool or package is yours to install": dun
+// pip-installed a library into a check script the grader then ran without it
+// (openssl-selfsigned-cert, 0/2; 60% across harnesses), and "running it where
+// it can run" had it build the polyglot's binary beside the one file asked for
+// (polyglot-c-py, 0/3; 98% across harnesses). A required interpreter is still
+// installed, not given up on.
 const (
 	leanSystemHead = "You are dun, a coding agent. Be terse in thinking and in messages: no restating, no filler.\n"
 	// The workflow line: research, plan, execute; interactive sessions add
@@ -127,8 +137,11 @@ const (
 		"Think hard only on high-effort steps. " +
 		"Skills: `dunctl skill ls`, `dunctl skill show <name>`. " +
 		"Output is capped per reply: write a large file as a skeleton first, then fill it with {old, new} writes.\n" +
-		"Finish the whole task; install what is missing. Back up given data before changing it. Before finishing, " +
-		"run the task's checks against each requirement; keep working until they pass, or say which one cannot be met and why."
+		"Finish the whole task: prefer the tools and libraries already available unless a new one is significantly required; install a required one that is missing. " +
+		"Back up given data before changing it. Before finishing, " +
+		"run the task's checks against each requirement; keep working until they pass, or say which one cannot be met and why. " +
+		"Leave the result clean and clear of intermediary artifacts: build and test outside the directories the result goes in, " +
+		"and remove builds, probes and scratch files you made that the task did not ask for."
 	// leanSystemConduct is the root's line under conduct (leanconduct.go).
 	leanSystemConduct = "\nConductor mode: dun gives every ready step to a sub-agent; you do not work steps. Each report arrives with " +
 		"dun's join of it (the check of done when, the files changed, deviations): close the step (`dunctl plan close N --account \"…\"`) " +
