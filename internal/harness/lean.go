@@ -121,6 +121,14 @@ func onOff(b bool) string {
 // it can run" had it build the polyglot's binary beside the one file asked for
 // (polyglot-c-py, 0/3; 98% across harnesses). A required interpreter is still
 // installed, not given up on.
+//
+// TB2.0 official, 2026-12-06 (same model, 4x time): "install a required one
+// that is missing" still let dun's graded script import what it had installed
+// (openssl-selfsigned-cert 0/3, pi 2/2), and "before changing it" did not
+// cover a probe that destroys the input (db-wal-recovery: sqlite3 opened on the
+// database dropped its damaged WAL, in dun and in pi). With "the result must
+// run without it" and "before running anything on it": 2/2 on both, and no
+// change on the 10-task set (16/20 against 16/20).
 const (
 	leanSystemHead = "You are dun, a coding agent. Be terse in thinking and in messages: no restating, no filler.\n"
 	// The request line (USER 2026-12-05): the model judges each request
@@ -142,8 +150,9 @@ const (
 	leanFlowAsk   = leanRequests +
 		"Ask the user only before actions with external effects (pushing, publishing, sending, deleting or overwriting what you did not create, spending money) or when no option is clearly better; otherwise start. When you do ask, recommend one option; if none is clearly better, give each option's pros, cons, risks and your confidence. " +
 		"Ask with `dunctl ask \"<question>\" --option A --option B --recommend A` (--multi: several picks) as the whole bash command; it prints the answer.\n"
-	leanSystemTail = "Finish the whole task: prefer the tools and libraries already available unless a new one is significantly required; install a required one that is missing. " +
-		"Back up given data before changing it. Before finishing, " +
+	leanSystemTail = "Finish the whole task: prefer the tools and libraries already available. " +
+		"What you install helps you work, but the result must run without it unless the task asks for the install. " +
+		"Back up given data before running anything on it. Before finishing, " +
 		"run the task's checks against each requirement; keep working until they pass, or say which one cannot be met and why. " +
 		"Leave the result clean and clear of intermediary artifacts: " +
 		"remove builds, probes and scratch files you made that the task did not ask for.\n" +
