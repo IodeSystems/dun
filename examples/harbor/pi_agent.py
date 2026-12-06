@@ -13,6 +13,7 @@ Knobs (each is omitted when unset, so pi's own default applies: window 128000,
 maxTokens 16384, reserveTokens 16384, keepRecentTokens 20000):
   PI_CONTEXT_WINDOW      model.contextWindow in models.json
   PI_MAX_TOKENS          model.maxTokens in models.json
+  PI_INPUT               model.input in models.json (text,image for a vision endpoint)
   PI_RESERVE_TOKENS      settings.json compaction.reserveTokens
   PI_KEEP_RECENT_TOKENS  settings.json compaction.keepRecentTokens
 Compaction stays enabled.
@@ -79,6 +80,14 @@ class Pi(_Pi):
         for field, var in (("contextWindow", "PI_CONTEXT_WINDOW"), ("maxTokens", "PI_MAX_TOKENS")):
             if (v := _env_int(var)) is not None:
                 model[field] = v
+        # The model's input modalities. pi treats a custom model with no "input" as
+        # text-only (provider-composer: definition.input ?? ["text"]) and then never
+        # sends a tool result's image: the model gets "(see attached image)" and no
+        # image (2026-12-05, code-from-image: "I can't directly read the image").
+        # PI_INPUT=text,image declares an endpoint with vision; pi then attaches the
+        # image in a user message after the tool result, as dun's agentkit does.
+        if v := os.environ.get("PI_INPUT"):
+            model["input"] = [x.strip() for x in v.split(",") if x.strip()]
         return cfg
 
     def _build_settings_json(self) -> dict[str, Any] | None:
