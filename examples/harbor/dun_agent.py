@@ -387,6 +387,19 @@ class Dun(BaseInstalledAgent):
             if not (BIN / name).is_file():
                 raise RuntimeError(f"DUN_SHELL_COMMANDS: {BIN / name} missing: run make -C examples/harbor bin")
             env["DUN_SHELL_COMMANDS"] = f"{REMOTE}/{name}"
+        # A lean prompt override (internal/harness/leanprompt.go): the host file is
+        # uploaded and dun is pointed at it, so a prompt variant needs no build.
+        for var in ("DUN_LEAN_PROMPT", "DUN_LEAN_CHILD_PROMPT"):
+            host = os.environ.get(var)
+            if not host:
+                continue
+            if not Path(host).is_file():
+                raise RuntimeError(f"{var}: no file {host}")
+            remote = f"{SEED_DIR}/{var.lower()}.md"
+            await self.exec_as_root(environment, f"mkdir -p {SEED_DIR} && chmod a+rwx {SEED_DIR}")
+            await environment.upload_file(Path(host), remote)
+            await self.exec_as_root(environment, f"chmod a+r {shlex.quote(remote)}")
+            env[var] = remote
         # A seed plan: uploaded, then dun starts with it (--plan, lean mode only).
         plan_arg = ""
         seed_dir = os.environ.get("DUN_SEED_PLAN_DIR")

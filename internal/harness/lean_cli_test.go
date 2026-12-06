@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"github.com/iodesystems/dun/internal/ctl"
+	"github.com/iodesystems/dun/internal/leanplan"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -111,9 +112,13 @@ func TestLean_CLIThroughBash_Docker(t *testing.T) {
 // writing effort or owner starts nothing (models wrote owner: and effort:
 // and waited for a sub-agent).
 func TestLeanSystemTail_PlanRule(t *testing.T) {
+	// The rule lives in the plan file's header (read when planning) and the
+	// request line (USER 2026-12-05); the header writes commands bare.
+	planRules := leanRequests + strings.NewReplacer("dunctl plan close|drop|reopen N", "`dunctl plan close|drop|reopen N`",
+		"dunctl agent run --step N", "`dunctl agent run --step N`", "Edit this file", "Edit $DUN_PLAN").Replace(leanplan.Header)
 	for _, want := range []string{"Edit $DUN_PLAN", "`dunctl plan close|drop|reopen N`", "`dunctl plan go`",
 		"`dunctl agent run --step N`", "Writing effort or owner starts nothing", "owner is dun's"} {
-		if !strings.Contains(leanSystemTail, want) {
+		if !strings.Contains(planRules, want) {
 			t.Errorf("no %q", want)
 		}
 	}
@@ -125,7 +130,7 @@ func TestLeanSystemTail_PlanRule(t *testing.T) {
 // Both examples and the prompt rule use a backticked command: models copy
 // the example, and a done when with no backticked command is never run.
 func TestLeanSystemTail_BacktickedDoneWhen(t *testing.T) {
-	if !strings.Contains(leanSystemTail, "done when: `go test ./x` passes") || !strings.Contains(leanSystemTail, "a command in backticks") {
+	if !strings.Contains(leanplan.Header, "`go test ./x` passes") || !strings.Contains(leanplan.Header, "a command in backticks") {
 		t.Error("prompt example or rule has no backticked command")
 	}
 	for _, v := range ctl.Verbs {

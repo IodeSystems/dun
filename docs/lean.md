@@ -1174,7 +1174,30 @@ description say that output is capped per reply, so a large file is a
 skeleton then `{old, new}` fills (Carl, 2026-11-27: a pilot write was cut
 at the cap after 312 s).
 
-An interactive root has the same research, plan, execute order plus one rule:
+The request line (Carl, 2026-12-05) replaced the standing research, plan,
+execute order: the model judges each request itself. A question is
+answered; a clarification or change of direction changes the work in
+progress (the affected steps, whose agents are told); a task is done whole,
+or, when it splits into parts that can each be checked on their own, written
+as steps first. A step with an effort goes to an agent on `dunctl plan go`;
+one with none is the root's. The order had every task planned (74 TB2
+trials: 41 plans, mostly a 1-4 step restatement of the task; 3 used
+`plan go`) and "Do small steps yourself" undoing it for small ones. The
+plan's format, done-when rule and verbs moved to the plan file's header
+(leanplan.Header), read when planning. The standing skeleton-then-fill line
+went too: the length-cut note gives it when a write is cut, naming the call
+(overflow.go). The finish line keeps "remove builds, probes and scratch
+files you made" and drops "build and test outside the directories the
+result goes in" (with it: 5.1 /tmp writes a trial against pi's 0.9).
+
+Override without a build (leanprompt.go): a file replaces the fixed core
+(persona, request line, finish line; `lean-child-prompt.md` a sub-agent's),
+first of `$DUN_LEAN_PROMPT`, the workspace's `.dun/lean-prompt.md`,
+`$DUN_HOME/lean-prompt.md`. What dun adds at run time is still added after
+it. Harbor uploads the host file named by `DUN_LEAN_PROMPT` /
+`DUN_LEAN_CHILD_PROMPT`.
+
+An interactive root has the same request line plus one rule:
 ask the user only before actions with external effects or when no option is
 clearly better; otherwise start. When it asks, it recommends one option, or
 with no clear one gives each option's pros, cons, risks and its confidence,

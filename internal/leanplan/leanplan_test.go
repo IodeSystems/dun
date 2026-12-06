@@ -88,17 +88,17 @@ func TestCheck_Rules(t *testing.T) {
 	for _, c := range []struct {
 		name, text, want string
 	}{
-		{"duplicate id", "## 1 [ ] a\ndone when: x\n\n## 1 [ ] b\ndone when: y\n", "line 14: step 1 id is used twice"},
+		{"duplicate id", "## 1 [ ] a\ndone when: x\n\n## 1 [ ] b\ndone when: y\n", "line 17: step 1 id is used twice"},
 		{"need missing", "## 1 [ ] a\nneeds: 9\ndone when: x\n", "step 1 needs 9, which is not a step"},
 		{"cycle", "## 1 [ ] a\nneeds: 2\ndone when: x\n\n## 2 [ ] b\nneeds: 1\ndone when: y\n", "a cycle"},
-		{"done when", "## 1 [ ] a\neffort: low\n", "line 11: step 1 needs done when"},
+		{"done when", "## 1 [ ] a\neffort: low\n", "line 14: step 1 needs done when"},
 		{"account", "## 1 [x] a\ndone when: x\n", "step 1 is done and needs an account"},
 		{"block reason", "## 1 [!] a\ndone when: x\n", "step 1 is blocked and needs a reason"},
 		{"drop reason", "## 1 [-] a\ndone when: x\n", "step 1 is dropped and needs a reason"},
 		{"replaces", "## 1 [ ] a\ndone when: x\nreplaces: 7\n", "step 1 replaces 7, which is not a step"},
 		{"effort", "## 1 [ ] a\neffort: huge\ndone when: x\n", "huge"},
 		{"box", "## 1 [?] a\ndone when: x\n", "box"},
-		{"rules", "## 1 [ ] a\ndone when: x\nrules: all\n", `line 13: step 1 rules "all"`},
+		{"rules", "## 1 [ ] a\ndone when: x\nrules: all\n", `line 16: step 1 rules "all"`},
 		{"field", "## 1 [ ] a\ndone when: x\ncolour: me\n", `is not a field`},
 	} {
 		_, err := Check(nil, base+c.text)

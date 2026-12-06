@@ -123,24 +123,31 @@ func onOff(b bool) string {
 // installed, not given up on.
 const (
 	leanSystemHead = "You are dun, a coding agent. Be terse in thinking and in messages: no restating, no filler.\n"
-	// The workflow line: research, plan, execute; interactive sessions add
-	// a rule to ask only before external effects or a real fork.
-	leanFlowAlone = "Work in order: research (read only what you need), plan (write every step into $DUN_PLAN before changing anything), execute (step by step). "
-	leanFlowAsk   = "Work in order: research (read only what you need), plan (every step into $DUN_PLAN), execute (step by step). " +
+	// The request line (USER 2026-12-05): the model judges each request
+	// itself — a question, a clarification of the work in progress, or a task
+	// it does whole or splits into steps — instead of a standing research,
+	// plan, execute order that had every task planned and "Do small steps
+	// yourself" undoing it for the small ones. The plan's format and commands
+	// are in the plan file's header (leanplan.Header), read when planning.
+	// Interactive sessions add the rule to ask only before external effects
+	// or a real fork.
+	leanRequests = "Judge each request before acting on it. " +
+		"A question: answer it, investigating only as far as the answer needs. " +
+		"A clarification or change of direction: change the work in progress to match; edit the affected steps in $DUN_PLAN, and the agents working on them are told. " +
+		"A task: research only what you need, then decide. If it is one piece, do it. " +
+		"If it splits into parts that can each be checked on their own, write them as steps in $DUN_PLAN (format in its header) before changing anything.\n" +
+		"A step with an effort goes to an agent when you run `dunctl plan go`: give one to a step that does not depend on the others, or that needs much trial and error. " +
+		"A step with no effort is yours. Think hard only where the work is hard.\n"
+	leanFlowAlone = leanRequests
+	leanFlowAsk   = leanRequests +
 		"Ask the user only before actions with external effects (pushing, publishing, sending, deleting or overwriting what you did not create, spending money) or when no option is clearly better; otherwise start. When you do ask, recommend one option; if none is clearly better, give each option's pros, cons, risks and your confidence. " +
-		"Ask with `dunctl ask \"<question>\" --option A --option B --recommend A` (--multi: several picks) as the whole bash command; it prints the answer. "
-	leanSystemTail = "Each step has done when, effort, and the risks you see. " +
-		"Done when = a command in backticks that fails until the step is done (done when: `go test ./x` passes); test behaviour, not that a file exists. " +
-		"Edit $DUN_PLAN (format in its header) to add, change, start [>] or block [!] steps; `dunctl plan close|drop|reopen N` finishes, drops or reopens one. " +
-		"`dunctl plan go` gives the ready steps that have an effort to sub-agents, up to agents.max (`dunctl plan set-agent-max <n>`); write needs: and files: so it knows which steps may run together, else it starts one at a time (one step: `dunctl agent run --step N`); effort is 1.0-3.9 (integer the child's tier, decimal its thinking level; low 1.5, medium 2.5, high 3.5). " +
-		"Writing effort or owner starts nothing; owner is dun's, never write it. Do small steps yourself. " +
-		"Think hard only on high-effort steps. " +
-		"Skills: `dunctl skill ls`, `dunctl skill show <name>`. " +
-		"Finish the whole task: prefer the tools and libraries already available unless a new one is significantly required; install a required one that is missing. " +
+		"Ask with `dunctl ask \"<question>\" --option A --option B --recommend A` (--multi: several picks) as the whole bash command; it prints the answer.\n"
+	leanSystemTail = "Finish the whole task: prefer the tools and libraries already available unless a new one is significantly required; install a required one that is missing. " +
 		"Back up given data before changing it. Before finishing, " +
 		"run the task's checks against each requirement; keep working until they pass, or say which one cannot be met and why. " +
 		"Leave the result clean and clear of intermediary artifacts: " +
-		"remove builds, probes and scratch files you made that the task did not ask for."
+		"remove builds, probes and scratch files you made that the task did not ask for.\n" +
+		"Skills: `dunctl skill ls`, `dunctl skill show <name>`."
 	// leanSystemConduct is the root's line under conduct (leanconduct.go).
 	leanSystemConduct = "\nConductor mode: dun gives every ready step to a sub-agent; you do not work steps. Each report arrives with " +
 		"dun's join of it (the check of done when, the files changed, deviations): close the step (`dunctl plan close N --account \"…\"`) " +
@@ -158,11 +165,11 @@ func (h *Harness) leanSystem() string {
 	var sys string
 	switch {
 	case h.isChild():
-		sys = leanSystemChild
+		sys = h.leanCore(leanSystemChild, true)
 	case h.cfg.NonInteractive:
-		sys = leanSystemHead + leanFlowAlone + leanSystemTail
+		sys = h.leanCore(leanSystemHead+leanFlowAlone+leanSystemTail, false)
 	default:
-		sys = leanSystemHead + leanFlowAsk + leanSystemTail
+		sys = h.leanCore(leanSystemHead+leanFlowAsk+leanSystemTail, false)
 	}
 	if h.leanConductOn() {
 		sys += leanSystemConduct

@@ -35,12 +35,15 @@ import (
 // that edits the file by hand.
 const Header = `<!-- One section per step:
 ## <id> [ ] <title>        box: [ ] todo [>] doing [x] done [!] blocked [-] dropped
-effort: 1.0-3.9, or low|medium|high (1.5, 2.5, 3.5) · needs: 1,2
-done when: <a check>
+effort: low|medium|high, or 1.0-3.9 (1.5, 2.5, 3.5) · needs: 1,2 · files: what it touches
+done when: <a command in backticks that fails until the step is done: ` + "`go test ./x`" + ` passes; test behaviour, not that a file exists>
 account: <for done> / reason: <for block or drop>
 
 <free body: context, links, notes>
-Steps are dropped, never deleted. -->
+A step with no effort is yours to work. Writing effort or owner starts nothing: dunctl plan go gives the ready steps that have an effort
+to agents, up to agents.max (dunctl plan set-agent-max <n>), as many at once as needs: and files:
+allow; dunctl agent run --step N starts one. Edit this file to add, change, start [>] or block [!] steps; dunctl plan close|drop|reopen N finishes, drops or
+reopens a step. owner is dun's: never write it. Steps are dropped, never deleted. -->
 `
 
 // Form is the form a plan's problems point to.
