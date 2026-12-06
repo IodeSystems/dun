@@ -93,8 +93,11 @@ COPY_CHILDREN = (
 )
 CHILD_RE = re.compile(r"^(?P<id>.+\.sub(?P<num>\d+))\.jsonl$")
 # dun's own cut. Harbor's per-task agent timeout is the one that decides; this only
-# keeps dun from running forever if Harbor's is unset.
-TIMEOUT = os.environ.get("DUN_HARBOR_TIMEOUT", "3h")
+# keeps dun from running forever if Harbor's is unset. It must sit above every
+# Harbor limit a run can set: at 3h it cut dun short of a 4x multiplier's 4h on 14
+# of TB2's 89 tasks while pi, which has no cut of its own, ran on (2026-12-05,
+# regex-chess). 24h is above TB2's longest 4x limit (build-pov-ray, 13h20m).
+TIMEOUT = os.environ.get("DUN_HARBOR_TIMEOUT", "24h")
 
 
 def usage_totals(lines) -> "tuple[int, int, int] | None":
