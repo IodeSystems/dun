@@ -254,3 +254,14 @@ func TestCutAtOutputCap_FinishReasonAndFallback(t *testing.T) {
 		}
 	}
 }
+
+func TestOverflowHint_NamesTheCutWrite(t *testing.T) {
+	h := overflowHint(OverflowNote{InToolCall: true, Tools: []string{leanWrite}, OutputCap: true, Generated: 32768})
+	if !strings.Contains(h, "Your last write call") || !strings.Contains(h, "{old, new} write") {
+		t.Fatalf("a cut write should be named and get the skeleton advice: %q", h)
+	}
+	h = overflowHint(OverflowNote{InToolCall: true, Tools: []string{leanBash}, OutputCap: true, Generated: 32768})
+	if !strings.Contains(h, "Your last bash call") || strings.Contains(h, "skeleton") {
+		t.Fatalf("a cut bash call gets no write advice: %q", h)
+	}
+}

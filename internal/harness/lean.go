@@ -133,15 +133,14 @@ const (
 		"Done when = a command in backticks that fails until the step is done (done when: `go test ./x` passes); test behaviour, not that a file exists. " +
 		"Edit $DUN_PLAN (format in its header) to add, change, start [>] or block [!] steps; `dunctl plan close|drop|reopen N` finishes, drops or reopens one. " +
 		"`dunctl plan go` gives the ready steps that have an effort to sub-agents, up to agents.max (`dunctl plan set-agent-max <n>`); write needs: and files: so it knows which steps may run together, else it starts one at a time (one step: `dunctl agent run --step N`); effort is 1.0-3.9 (integer the child's tier, decimal its thinking level; low 1.5, medium 2.5, high 3.5). " +
-		"Writing effort or owner starts nothing; owner is dun's, never write it. Do small steps yourself. " +
+		"Writing effort or owner starts nothing; owner is dun's, never write it. " +
 		"Think hard only on high-effort steps. " +
 		"Skills: `dunctl skill ls`, `dunctl skill show <name>`. " +
-		"Output is capped per reply: write a large file as a skeleton first, then fill it with {old, new} writes.\n" +
 		"Finish the whole task: prefer the tools and libraries already available unless a new one is significantly required; install a required one that is missing. " +
 		"Back up given data before changing it. Before finishing, " +
 		"run the task's checks against each requirement; keep working until they pass, or say which one cannot be met and why. " +
-		"Leave the result clean and clear of intermediary artifacts: build and test outside the directories the result goes in, " +
-		"and remove builds, probes and scratch files you made that the task did not ask for."
+		"Leave the result clean and clear of intermediary artifacts: " +
+		"remove builds, probes and scratch files you made that the task did not ask for."
 	// leanSystemConduct is the root's line under conduct (leanconduct.go).
 	leanSystemConduct = "\nConductor mode: dun gives every ready step to a sub-agent; you do not work steps. Each report arrives with " +
 		"dun's join of it (the check of done when, the files changed, deviations): close the step (`dunctl plan close N --account \"…\"`) " +

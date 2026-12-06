@@ -55,15 +55,16 @@ func compactWhenFreeBelow() int { return outputReserve() }
 // and the answer did not fit. A UI that files it under "provider trouble" tells
 // the user to be patient about a problem patience does not solve.
 type OverflowNote struct {
-	Attempt      int    `json:"attempt"`
-	PromptTokens int    `json:"prompt_tokens"`
-	Generated    int    `json:"generated"`
-	Window       int    `json:"window"`
-	Free         int    `json:"free"`         // room the response had
-	InToolCall   bool   `json:"in_tool_call"` // the cut landed mid call, not in prose
-	Folded       int    `json:"folded"`       // entries compacted away, 0 if none
-	OutputCap    bool   `json:"output_cap"`   // cut at the output token cap, the window had room
-	Hint         string `json:"hint"`         // what the model was told
+	Attempt      int      `json:"attempt"`
+	PromptTokens int      `json:"prompt_tokens"`
+	Generated    int      `json:"generated"`
+	Window       int      `json:"window"`
+	Free         int      `json:"free"`            // room the response had
+	InToolCall   bool     `json:"in_tool_call"`    // the cut landed mid call, not in prose
+	Tools        []string `json:"tools,omitempty"` // the calls the cut left unparseable
+	Folded       int      `json:"folded"`          // entries compacted away, 0 if none
+	OutputCap    bool     `json:"output_cap"`      // cut at the output token cap, the window had room
+	Hint         string   `json:"hint"`            // what the model was told
 }
 
 // String is the one-line form for a log and for the TUI's retry banner. Phrased
@@ -102,6 +103,7 @@ func (h *Harness) onOverflow(ctx context.Context, o agent.Overflow) agent.Overfl
 		Generated:    o.Generated,
 		Window:       window,
 		InToolCall:   o.InToolCall(),
+		Tools:        o.TruncatedToolCalls,
 	}
 	// Prefer the provider's count of the prompt; fall back to the measured
 	// estimate when it reported none. Never to chars/4 — that is the estimate
@@ -203,6 +205,9 @@ func overflowHint(n OverflowNote) string {
 	what := "Your last response"
 	if n.InToolCall {
 		what = "Your last tool call"
+		if len(n.Tools) > 0 {
+			what = fmt.Sprintf("Your last %s call", strings.Join(n.Tools, "/"))
+		}
 	}
 	if n.OutputCap {
 		b = fmt.Appendf(b, "%s was CUT OFF mid-way: it reached the output token cap (%d tokens) for one "+
@@ -231,6 +236,14 @@ func overflowHint(n OverflowNote) string {
 	if n.Folded > 0 {
 		b = fmt.Appendf(b, "%d older entries have been folded into a summary to make room, so there "+
 			"is more space now than there was. ", n.Folded)
+	}
+	// A cut write is a file too big for one reply: say how to write it in
+	// pieces with the write tool's own forms. This replaced a standing line in
+	// the lean system prompt (2026-12-05): the advice is only needed after a
+	// cut, and in the prompt it turned ordinary writes into several.
+	if writeCut(n.Tools) {
+		b = append(b, "Write the file in pieces: first a skeleton with every section present but short, "+
+			"then fill each section with its own {old, new} write. "...)
 	}
 	b = append(b, "Work in smaller steps: think briefly, make ONE small tool call at a time, and "+
 		"write a large file as successive edits rather than in a single call. "+
@@ -266,4 +279,16 @@ func (h *Harness) clearOverflowHints() {
 	if n := h.store.dropTagged(agent.OverflowTag); n > 0 {
 		log.Printf("dun: dropped %d stale overflow hint(s) — the last turn was not cut", n)
 	}
+}
+
+// writeCut is whether a cut landed in a file write: lean's write, or
+// file_write / file_edit outside lean.
+func writeCut(tools []string) bool {
+	for _, n := range tools {
+		switch n {
+		case leanWrite, "file_write", "file_edit":
+			return true
+		}
+	}
+	return false
 }
