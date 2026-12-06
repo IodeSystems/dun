@@ -10,6 +10,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -56,6 +57,7 @@ type mediaSettings struct {
 	mode     map[filetools.MediaKind]filetools.MediaMode
 	maxBytes map[filetools.MediaKind]int64
 	scaleOff bool
+	edge     int                  // /media edge: an image's long side in px; 0 = imageEdge's default
 	tools    filetools.MediaTools // a pinned scaler, or none
 }
 
@@ -80,6 +82,7 @@ func (h *Harness) mediaPolicy() filetools.MediaPolicy {
 	}
 	scaleOff := s.scaleOff
 	s.mu.Unlock()
+	p.MaxLongEdge = h.imageEdge()
 	if p.Image.Mode == "" && h.imagesUnreadable() {
 		p.Image.Mode = filetools.MediaOff
 	}
@@ -90,6 +93,36 @@ func (h *Harness) mediaPolicy() filetools.MediaPolicy {
 		p.Scaler = dunScaler
 	}
 	return p
+}
+
+// imageEdge is the long side, in px, an image is scaled to before it is sent
+// (a read's and an attached one's alike): /media edge, else DUN_IMAGE_EDGE,
+// else by the model — imageMaxSide for Anthropic's, otherImageMaxSide for
+// any other (images.go says why the two differ).
+func (h *Harness) imageEdge() int {
+	h.media.mu.Lock()
+	e := h.media.edge
+	h.media.mu.Unlock()
+	if e > 0 {
+		return e
+	}
+	if v := os.Getenv("DUN_IMAGE_EDGE"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+		log.Printf("dun: ignoring invalid DUN_IMAGE_EDGE=%q", v)
+	}
+	return defaultImageEdge(namedDialect(h.client), h.cfg.Vision.Model)
+}
+
+// defaultImageEdge is the edge for a model with nothing set: Anthropic's
+// (by dialect, or a model id naming Claude) get imageMaxSide, others
+// otherImageMaxSide.
+func defaultImageEdge(dialect, model string) int {
+	if dialect == llm.DialectAnthropic || strings.Contains(strings.ToLower(model), "claude") {
+		return imageMaxSide
+	}
+	return otherImageMaxSide
 }
 
 // imagesUnreadable: the model is recorded without vision and nothing can
@@ -344,7 +377,7 @@ func (h *Harness) mediaPolicyLimit(k filetools.MediaKind) int64 {
 
 // ── /media ──
 
-const mediaUsage = "usage: /media [images|audio|video|pdf send|off|auto | cap [<kind>] <size>|default | scale on|off | scaler <path>|auto|none]"
+const mediaUsage = "usage: /media [images|audio|video|pdf send|off|auto | cap [<kind>] <size>|default | edge <px>|auto | scale on|off | scaler <path>|auto|none]"
 
 // MediaCmd is /media: alone, the policy in force; otherwise one change to
 // it, for this session.
@@ -402,6 +435,18 @@ func (h *Harness) MediaCmd(action string) (string, error) {
 		for _, k := range kinds {
 			s.maxBytes[k] = n
 		}
+		s.mu.Unlock()
+	case verb == "edge" && len(f) == 2:
+		n := 0
+		if a := strings.ToLower(f[1]); a != "auto" && a != "default" {
+			v, err := strconv.Atoi(strings.TrimSuffix(a, "px"))
+			if err != nil || v < 64 {
+				return "", errors.New("edge: a size in px, 64 or more (or auto)")
+			}
+			n = v
+		}
+		s.mu.Lock()
+		s.edge = n
 		s.mu.Unlock()
 	case verb == "scale" && len(f) == 2 && (strings.EqualFold(f[1], "on") || strings.EqualFold(f[1], "off")):
 		s.mu.Lock()
@@ -518,11 +563,11 @@ func (h *Harness) mediaStatus() string {
 	default:
 		scaler = "dun's x/image (png, jpeg, gif, webp; no magick, convert, ffmpeg or vipsthumbnail on PATH)"
 	}
-	scale := fmt.Sprintf("on: an image over %d px or a file over its cap is shrunk", filetools.DefaultMaxLongEdge)
+	scale := fmt.Sprintf("on: an image over %d px or a file over its cap is shrunk", p.MaxLongEdge)
 	if scaleOff {
 		scale = "off: over a cap is not sent; over the edge is sent as is"
 	}
 	fmt.Fprintf(&b, "  scale: %s\n  scaler: %s\n", scale, scaler)
-	b.WriteString("change: /media images off · /media cap 20MB · /media cap video 50MB · /media scale off · /media scaler /usr/bin/magick")
+	b.WriteString("change: /media images off · /media cap 20MB · /media cap video 50MB · /media edge 2048 · /media scale off · /media scaler /usr/bin/magick")
 	return b.String()
 }

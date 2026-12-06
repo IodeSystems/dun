@@ -105,7 +105,20 @@ type Meter struct {
 	// totals.
 	prompted int
 	obs      int
+	// drifts holds the last driftWindow rounds' estimate errors (Drift: <0 is
+	// an estimate that was low), for Slack. nd counts how many were recorded.
+	drifts [driftWindow]float64
+	nd     int
 }
+
+// driftWindow is how many recent rounds Slack looks back over. Long enough to
+// hold a whole phase of a session (the same files re-read, the same kind of
+// output), short enough that a ratio change early on stops counting.
+const driftWindow = 16
+
+// maxSlack caps the fraction Slack will add. An estimate more than this low is
+// a broken fit, not noise, and reserving for it would starve the response.
+const maxSlack = 0.35
 
 // minFitPoints is how many rounds the fit needs before it is preferred to the
 // one-point ratio. Two determine a line and three are the first that can
@@ -252,6 +265,33 @@ func (m *Meter) Rounds() int {
 	return m.obs
 }
 
+// Slack is how many tokens to add to an estimate of tokens before it is
+// compared with a hard limit: the estimate times the worst under-estimate of
+// the last driftWindow rounds, capped at maxSlack. 0 while nothing has been
+// measured, or when no recent estimate was low.
+//
+// The estimate is a fit, and a fit is wrong by a spread, not by a constant:
+// measured 2026-12-06 on Qwen4-35B-A3B (TB2), the same session's errors ran
+// from +80% to -28%. A response sized to the window minus the estimate is
+// refused whenever the estimate is low by more than the fixed margin
+// ("prompt (98347 tokens) + max tokens (32768) exceeds the context (131072)").
+// Reserving the recent worst error makes that refusal what it should be: rare.
+func (m *Meter) Slack(est int) int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	n := min(m.nd, driftWindow)
+	worst := 0.0
+	for i := 0; i < n; i++ {
+		if d := -m.drifts[i]; d > worst {
+			worst = d
+		}
+	}
+	if worst > maxSlack {
+		worst = maxSlack
+	}
+	return int(math.Ceil(float64(est) * worst))
+}
+
 // observation is one round's worth of the comparison, for logging.
 type observation struct {
 	Chars        int     // message chars + tool-schema chars
@@ -320,6 +360,10 @@ func (m *Meter) NoteUsage(u agent.TokenUsage) (observation, bool) {
 		// the two sides disagree about is not evidence of anything. See
 		// ratioFloor.
 		return obs, false
+	}
+	if !obs.First {
+		m.drifts[m.nd%driftWindow] = obs.Drift()
+		m.nd++
 	}
 	m.ratio = obs.Ratio
 	m.obs++

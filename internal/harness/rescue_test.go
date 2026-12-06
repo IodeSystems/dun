@@ -190,4 +190,10 @@ func TestInputTooLarge(t *testing.T) {
 	if inputTooLarge(midStreamDeath()) {
 		t.Error("a stream death is not a refusal")
 	}
+	// basalt's wording, verbatim from 2026-12-06 (make-mips-interpreter): it
+	// went unmatched and dun exited with the turn instead of folding.
+	basalt := errors.New(`agent: chat: llm: status 400: {"error": {"type": "invalid_request_error", "message": "request exceeds the context window: prompt (98347 tokens) + max tokens (32768) exceeds the context (131072); requests are never truncated."}}`)
+	if !inputTooLarge(basalt) {
+		t.Error("basalt's refusal must match")
+	}
 }

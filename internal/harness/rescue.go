@@ -63,8 +63,12 @@ func inputTooLarge(err error) bool {
 		return true
 	}
 	s := strings.ToLower(err.Error())
+	// basalt: "request exceeds the context window: prompt (N tokens) + max
+	// tokens (M) exceeds the context (W)" (2026-12-06: unmatched, dun exited
+	// with the turn instead of folding; aw4 i_1m95t29rbbb7504d8ara04).
 	return strings.Contains(s, "too large to process") ||
 		strings.Contains(s, "exceeds the available context") ||
+		strings.Contains(s, "exceeds the context window") ||
 		strings.Contains(s, "exceed_context_size")
 }
 

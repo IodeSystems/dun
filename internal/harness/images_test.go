@@ -60,7 +60,7 @@ func TestPrepareImage_Downscales(t *testing.T) {
 	dir := t.TempDir()
 	big := filepath.Join(dir, "big.png")
 	writePNG(t, big, 3136, 1000, false)
-	mime, data, err := prepareImage(big)
+	mime, data, err := prepareImage(big, imageMaxSide)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestPrepareImage_Downscales(t *testing.T) {
 
 	small := filepath.Join(dir, "small.png")
 	raw := writePNG(t, small, 40, 30, false)
-	mime, data, err = prepareImage(small)
+	mime, data, err = prepareImage(small, imageMaxSide)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestPrepareImage_Downscales(t *testing.T) {
 	// A photo saved as PNG stays over the PNG cap after scaling: JPEG.
 	photo := filepath.Join(dir, "photo.png")
 	writePNG(t, photo, 2000, 1500, true)
-	mime, data, err = prepareImage(photo)
+	mime, data, err = prepareImage(photo, imageMaxSide)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestPrepareImage_Downscales(t *testing.T) {
 		t.Fatalf("got %s %d×%d, want image/jpeg %d×1176", mime, w, h, imageMaxSide)
 	}
 
-	if _, _, err := prepareImage(filepath.Join(dir, "missing.png")); err == nil {
+	if _, _, err := prepareImage(filepath.Join(dir, "missing.png"), imageMaxSide); err == nil {
 		t.Fatal("a missing file read")
 	}
 }
@@ -101,7 +101,7 @@ func TestImageParts_LabelsPlaceImages(t *testing.T) {
 	writePNG(t, a, 4, 4, false)
 	writePNG(t, b, 4, 4, false)
 	task := "look [image 1: a.png 4×4] and [image 2: b.png 4×4] now"
-	parts, err := imageParts(task, []ImageInput{{a, "[image 1: a.png 4×4]"}, {b, "[image 2: b.png 4×4]"}})
+	parts, err := imageParts(task, []ImageInput{{a, "[image 1: a.png 4×4]"}, {b, "[image 2: b.png 4×4]"}}, imageMaxSide)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestImageParts_LabelsPlaceImages(t *testing.T) {
 		t.Fatalf("parts %q, want %q", shape, want)
 	}
 	var refused *ImageRefusedError
-	if _, err := imageParts(task, []ImageInput{{filepath.Join(dir, "gone.png"), "[image 1: a.png 4×4]"}}); !errors.As(err, &refused) {
+	if _, err := imageParts(task, []ImageInput{{filepath.Join(dir, "gone.png"), "[image 1: a.png 4×4]"}}, imageMaxSide); !errors.As(err, &refused) {
 		t.Fatalf("an unreadable image: %v", err)
 	}
 }
@@ -418,5 +418,41 @@ func TestAskImages_DescribeInterruptible(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the describe was not cancelled")
+	}
+}
+
+// An image's edge follows the model: Claude's 1568 for an Anthropic model,
+// otherImageMaxSide for any other (an A4 scan at 1568 lost the small print
+// Qwen4 needed; aw4 i_1m95302g33pcyqghvjm1se).
+func TestDefaultImageEdge_FollowsTheModel(t *testing.T) {
+	cases := []struct {
+		dialect, model string
+		want           int
+	}{
+		{llm.DialectAnthropic, "anything", imageMaxSide},
+		{"", "claude-sonnet-5-5", imageMaxSide},
+		{"openai", "local-qwen4-35b-a3b", otherImageMaxSide},
+		{"", "", otherImageMaxSide},
+	}
+	for _, c := range cases {
+		if got := defaultImageEdge(c.dialect, c.model); got != c.want {
+			t.Errorf("defaultImageEdge(%q, %q) = %d, want %d", c.dialect, c.model, got, c.want)
+		}
+	}
+	big := image.NewRGBA(image.Rect(0, 0, 1654, 2339))
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, big); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := scaleImage(buf.Bytes(), otherImageMaxSide)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if max(cfg.Width, cfg.Height) != otherImageMaxSide {
+		t.Errorf("scaled to %dx%d, want a %d px long edge", cfg.Width, cfg.Height, otherImageMaxSide)
 	}
 }

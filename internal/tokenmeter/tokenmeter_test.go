@@ -284,3 +284,40 @@ func TestObservation_EstimateIncludesTheSchemas(t *testing.T) {
 		t.Errorf("without the builder's figure: %d, want (8000+20000)/4", obs.Estimated)
 	}
 }
+
+// Slack reserves the worst recent under-estimate, and nothing for estimates
+// that ran high or for the calibration round (which has nothing to be wrong
+// against).
+func TestMeter_SlackIsTheRecentWorstUnderEstimate(t *testing.T) {
+	var m Meter
+	m.NoteBuild(40000, 10000) // calibration round: not counted
+	m.NoteUsage(agent.TokenUsage{Processed: 20000})
+	if got := m.Slack(100000); got != 0 {
+		t.Fatalf("after calibration only: slack %d, want 0", got)
+	}
+	cum := 20000
+	round := func(chars, est, real int) {
+		cum += real
+		m.NoteBuild(chars, est)
+		m.NoteUsage(agent.TokenUsage{Processed: cum})
+	}
+	round(40000, 24000, 20000) // 20% high: no slack
+	if got := m.Slack(100000); got != 0 {
+		t.Errorf("an estimate that ran high: slack %d, want 0", got)
+	}
+	round(40000, 18000, 20000) // 10% low
+	if got := m.Slack(100000); got < 9999 || got > 10001 {
+		t.Errorf("10%% low: slack %d, want ~10000", got)
+	}
+	round(40000, 5000, 20000) // 75% low: capped
+	if got, want := m.Slack(100000), int(100000*maxSlack); got != want {
+		t.Errorf("75%% low: slack %d, want the cap %d", got, want)
+	}
+	// The window forgets: driftWindow accurate rounds later, nothing is held.
+	for i := 0; i < driftWindow; i++ {
+		round(40000, 20000, 20000)
+	}
+	if got := m.Slack(100000); got != 0 {
+		t.Errorf("after %d accurate rounds: slack %d, want 0", driftWindow, got)
+	}
+}

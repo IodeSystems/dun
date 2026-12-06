@@ -76,12 +76,22 @@ func VisionKey(url, model string) string {
 	return strings.TrimRight(strings.TrimSpace(url), "/") + " " + strings.TrimSpace(model)
 }
 
-// imageMaxSide is the longest side an image is sent at. Anthropic's
-// guidance for its vision models (larger is scaled down server side, at the
-// same token cost), and close to where other providers tile; a 4K
-// screenshot sent whole costs several times the tokens for no more detail
-// the model uses.
+// imageMaxSide is the longest side an image is sent at to an Anthropic
+// model: Anthropic's guidance for its vision models (larger is scaled down
+// server side, at the same token cost). Other models get otherImageMaxSide;
+// see imageEdge (mediapolicy.go) for how the edge in force is chosen.
 const imageMaxSide = 1568
+
+// otherImageMaxSide is the default edge for a model that is not Anthropic's.
+// Those endpoints do not scale an image down for us, so 1568 threw away
+// detail the model would have used: 2026-12-06, TB2 financial-document-
+// processor, A4 invoice scans (1654×2339) sent at 1108×1568 to Qwen4 —
+// dun read one invoice's subtotal as its total in 3 of 3 tries, pi (2000 px)
+// passed 2 of 2 (aw4 i_1m95302g33pcyqghvjm1se). An image costs prompt tokens
+// in proportion to its area, so this is not "as large as the model takes":
+// a 4K screenshot sent whole still costs several times the tokens for no
+// detail the model uses. DUN_IMAGE_EDGE or /media edge set another.
+const otherImageMaxSide = 2048
 
 // imagePNGMax: a PNG still larger than this after scaling (a photo saved as
 // PNG) is sent as JPEG at imageJPEGQuality instead. Screenshots stay PNG —
@@ -111,27 +121,30 @@ func noVisionMsg(model string) string {
 }
 
 // prepareImage reads an image file and returns it as it is sent: at most
-// imageMaxSide on its long side, PNG or JPEG.
+// edge on its long side, PNG or JPEG.
 //
 // Never upscaled. A PNG or JPEG that needs no scaling is sent as its own
 // bytes; anything else (GIF, WebP, a scaled image) is re-encoded — as PNG,
 // unless that comes out over imagePNGMax, then as JPEG.
-func prepareImage(path string) (mime string, data []byte, err error) {
+func prepareImage(path string, edge int) (mime string, data []byte, err error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return "", nil, err
 	}
-	return scaleImage(raw)
+	return scaleImage(raw, edge)
 }
 
 // CheckImage says whether path is an image dun can send (png, jpeg, gif,
 // webp), without sending it. The error names the accepted types.
 func CheckImage(path string) error {
-	_, _, err := prepareImage(path)
+	_, _, err := prepareImage(path, imageMaxSide)
 	return err
 }
 
-func scaleImage(raw []byte) (mime string, data []byte, err error) {
+func scaleImage(raw []byte, edge int) (mime string, data []byte, err error) {
+	if edge <= 0 {
+		edge = imageMaxSide
+	}
 	src, format, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
 		return "", nil, fmt.Errorf("not an image dun can read (png, jpeg, gif, webp): %w", err)
@@ -139,8 +152,8 @@ func scaleImage(raw []byte) (mime string, data []byte, err error) {
 	b := src.Bounds()
 	w, h := b.Dx(), b.Dy()
 	scaled := false
-	if long := max(w, h); long > imageMaxSide {
-		nw, nh := w*imageMaxSide/long, h*imageMaxSide/long
+	if long := max(w, h); long > edge {
+		nw, nh := w*edge/long, h*edge/long
 		dst := image.NewRGBA(image.Rect(0, 0, max(1, nw), max(1, nh)))
 		xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, b, xdraw.Src, nil)
 		src, scaled = dst, true
@@ -172,12 +185,12 @@ func scaleImage(raw []byte) (mime string, data []byte, err error) {
 // imageParts builds the message's content parts: the text up to and
 // including each image's label, then the image; the rest of the text last.
 // An image whose label is not in the text goes after it.
-func imageParts(task string, imgs []ImageInput) ([]llm.ContentPart, error) {
+func imageParts(task string, imgs []ImageInput, edge int) ([]llm.ContentPart, error) {
 	var parts []llm.ContentPart
 	var trailing []llm.ContentPart
 	rest := task
 	for _, im := range imgs {
-		mime, data, err := prepareImage(im.Path)
+		mime, data, err := prepareImage(im.Path, edge)
 		if err != nil {
 			return nil, &ImageRefusedError{Msg: fmt.Sprintf("%s: could not read %s: %v — the message was not sent", im.Label, im.Path, err)}
 		}
@@ -446,7 +459,7 @@ func (h *Harness) AskImages(ctx context.Context, task string, imgs []ImageInput)
 	if len(imgs) == 0 {
 		return h.Ask(ctx, task)
 	}
-	parts, err := imageParts(task, imgs)
+	parts, err := imageParts(task, imgs, h.imageEdge())
 	if err != nil {
 		return agent.TurnResult{}, err
 	}

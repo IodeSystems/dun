@@ -406,12 +406,19 @@ func measuredBuild(shaper *agent.Shaper, h *Harness) agent.ContextBuilder {
 		// Size the RESPONSE against the prompt that was just built, and send the
 		// number. This is the only place both halves are known at once: the
 		// window from startup, the prompt from the line above. See outbudget.go.
+		// The response is sized against the estimate plus its recent error
+		// (tokenmeter.Slack): sized against the estimate alone, a low estimate
+		// makes the endpoint refuse prompt + max_tokens over the window.
 		window := h.windowTokens()
-		gen, ok := h.roundOpts(h.Session.ChatOpts, window, est)
+		slack := meter.Slack(est)
+		gen, ok := h.roundOpts(h.Session.ChatOpts, window, est+slack)
 		room := "no window known, response uncapped"
 		if window > 0 {
 			room = fmt.Sprintf("response capped at %d (%d left in the %d window)",
 				gen, window-est, window)
+			if slack > 0 {
+				room += fmt.Sprintf(", %d held back for the estimate's recent error", slack)
+			}
 			if !ok {
 				room = fmt.Sprintf("ONLY %d left in the %d window — below the %d floor; "+
 					"keeping the previous cap and leaving it to the overflow policy",

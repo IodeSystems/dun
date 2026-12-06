@@ -782,7 +782,9 @@ UI rules are in `ui-decisions.md`, retrieval in `surfacing.md`.
   cap spent 32k tokens and 7 min thinking about one screenshot and wrote
   nothing. It is interruptible, and a media note (an ACP thought) says it is
   under way. Images are scaled to 1568 px; that number
-  and the 1 MiB PNG-to-JPEG cut were picked, not measured. Image tokens are
+  and the 1 MiB PNG-to-JPEG cut were picked, not measured. (2026-12-06:
+  1568 is now an Anthropic model's edge only; see "The image edge follows
+  the model".) Image tokens are
   not in agentkit's estimate, so the prompt meter counts them as overhead.
 - **Spend ledger is append-only and lock-free (`ledger.go`).** One file per
   month under `$DUN_HOME/spend/`, one line per priced response, `O_APPEND`
@@ -3167,3 +3169,35 @@ failure was dun's own (`sideguard.go` fails any side call on a length stop).
   request.
 - **Not done**: reply sizes (the 187/189 alternation) are not a signal. They
   tell nothing that the calls do not already tell.
+
+## The image edge follows the model; the response leaves room for the estimate's error; basalt's refusal is a refusal (2026-12-06)
+
+Three findings from the TB2 official run against pi (Qwen4-35B-A3B via
+corrallm/basalt, 4x time), each filed in aw4 and fixed together.
+
+- **Image edge** (i_1m95302g33pcyqghvjm1se). dun scaled every image to
+  1568 px, Anthropic's guidance, for every model. An endpoint that is not
+  Anthropic's does not scale down for us, so the cut only lost detail:
+  financial-document-processor's A4 scans reached Qwen4 at 1108x1568 and dun
+  read one invoice's subtotal as its total in 3 of 3 tries; pi, at 2000 px,
+  passed 2 of 2. Now: 1568 for an Anthropic model (by dialect, or a model id
+  naming Claude), 2048 for any other; `DUN_IMAGE_EDGE` and `/media edge`
+  override. Not "as large as the model takes" (Qwen4 takes ~16 MP): an
+  image's tokens grow with its area, and 2048 costs Qwen4 ~1.7x the tokens
+  of 1568 for the same picture. Unmeasured beyond that task: rerun the image
+  tasks to check it.
+- **Estimate margin** (i_1m955m4b00h4c0m3js2kke). The response was sized to
+  the window minus the prompt estimate minus a fixed 2048. The estimate is
+  a fit, wrong by a spread (+80% to -28% in one session), so near a full
+  window the endpoint refused prompt + max_tokens. Now the response is sized
+  against the estimate plus its worst under-estimate over the last 16 rounds
+  (tokenmeter.Slack, capped at 35%), and the build line says how much was
+  held back. The Shaper's prompt budget is unchanged: this narrows the
+  response, it does not fold sooner.
+- **basalt's refusal** (i_1m95t29rbbb7504d8ara04). The rescue (fold and
+  resend) runs on a refusal dun recognises; basalt's "request exceeds the
+  context window: prompt (N) + max tokens (M) exceeds the context (W)" was
+  not among them, so the turn failed and dun exited (make-mips-interpreter).
+  rescue.go's text match now includes it. agentkit's typed check
+  (bodyIsInputTooLarge) misses it too: fixed there, for its next release.
+

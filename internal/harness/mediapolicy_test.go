@@ -170,6 +170,11 @@ func TestReadImageScaledNoteAndEvent(t *testing.T) {
 	if _, err := h.MediaCmd("scaler none"); err != nil {
 		t.Fatal(err)
 	}
+	// Claude's edge, set by /media edge: the test model is not Anthropic's,
+	// whose default (otherImageMaxSide) the 2000 px image is under.
+	if _, err := h.MediaCmd("edge 1568"); err != nil {
+		t.Fatal(err)
+	}
 	d := withFiles(func(context.Context, llm.ToolCall) (llm.ToolResult, error) { return llm.TextResult("not mine"), nil },
 		ts, nil, h, h.readWhole, nil)
 	res, err := d(context.Background(), mediaCall(ts.Name(filetools.Read), `{"path":"wide.png"}`))

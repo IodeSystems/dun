@@ -531,7 +531,7 @@ else `xclip`) or a paste that is the path of an image file (png, jpg, gif,
 webp; quoted, `file://` or `~/` forms too — what a terminal pastes for a
 dropped file) puts the image in the composer as one token,
 `[image 1: shot.png 1920×1080]`. The label is the message's text; the image is
-sent after it, scaled to at most 1568 px on its long side (PNG stays PNG, JPEG
+sent after it, scaled to at most the image edge on its long side (PNG stays PNG, JPEG
 stays JPEG; a PNG still over 1 MB is sent as JPEG q85). The session log keeps
 the image as a file in the session folder's `blobs/` by content hash, never as
 base64. The first image sent to a model probes it: a refusal records that
@@ -554,7 +554,7 @@ during a turn waits for the turn to end (an image cannot ride a tool result).
 
 **Media file_read returns:** reading an image, a recording, a video or a
 PDF gives the model the file itself (agentkit's file tools; MCP tools return
-text only). Each kind has a 5 MiB cap and an image a 1568 px long edge; a
+text only). Each kind has a 5 MiB cap and an image a long edge (below); a
 file over either is shrunk by the first of `magick`, `convert`, `ffmpeg` or
 `vipsthumbnail` found, else by dun's own scaler (png, jpeg, gif, webp), or
 it is not sent and a label says why. Each time that happens the transcript
@@ -565,7 +565,10 @@ images off; with a vision model, the image is described in its place
 web UI, ACP, the history) shows `[image/png, 412 KiB]` where the image was,
 never base64. `/media` shows the policy and changes it for the session:
 `/media images off`, `/media cap 20MB`, `/media cap video 50MB`,
-`/media scale off`, `/media scaler /usr/bin/magick`. The session file keeps
+`/media edge 2048`, `/media scale off`, `/media scaler /usr/bin/magick`.
+The image edge is 1568 px for an Anthropic model (its API scales larger
+images down to that anyway) and 2048 px for any other; `DUN_IMAGE_EDGE` or
+`/media edge <px>` sets another. The session file keeps
 the media in `blobs/`, never as base64. After 4 model rounds a read's media
 is no longer resent: the model sees a label naming `media:<hex>` and reads
 it back with file_read on that path if it needs it again.
