@@ -95,6 +95,15 @@ class Pi(_Pi):
         for field, var in (("reserveTokens", "PI_RESERVE_TOKENS"), ("keepRecentTokens", "PI_KEEP_RECENT_TOKENS")):
             if (v := _env_int(var)) is not None:
                 compaction[field] = v
+        # pi compacts at contextWindow - reserveTokens but asks for maxTokens on every
+        # request, and ends the run when the endpoint refuses prompt + maxTokens over
+        # the window (no compaction, no retry). Its default reserve (16384) fits its
+        # default maxTokens; a larger PI_MAX_TOKENS needs a reserve at least that big,
+        # plus room for pi's token estimate running low (2026-12-05,
+        # make-doom-for-mips: maxTokens 32768, a 104816-token prompt refused, run over).
+        mt = _env_int("PI_MAX_TOKENS")
+        if mt is not None and "reserveTokens" not in compaction:
+            compaction["reserveTokens"] = mt + 8192
         if len(compaction) == 1:
             return None
         return {"compaction": compaction}
