@@ -205,3 +205,39 @@ func mkParentDirs(t *testing.T, sf string) bool {
 	}
 	return true
 }
+
+// Lean mode's jobs dir (dun-jobs/<session>, its N.out files) is read with
+// no question, by the session and by its sub-agent; another session's
+// jobs dir is not opened. It was refused: the session read dirs held the
+// isolation tmp and the plan dir, not the jobs dir the notices cite (USER
+// 2026-12-07, macOS /var/folders/…/T/dun-jobs/<session>/).
+func TestSessionDirs_JobsDirReadable(t *testing.T) {
+	a := &accessAsker{ans: fileperm.Deny}
+	h, sf := sessionDirsHarness(t, a)
+	t.Cleanup(func() { _ = os.RemoveAll(JobsDir(sf)) })
+	out1 := filepath.Join(h.leanJobsDir(), "1.out")
+	if err := os.WriteFile(out1, []byte("job one ran\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out := fileCall(t, h, "file_read", map[string]any{"path": out1}); !strings.Contains(out, "job one ran") || len(a.asks) != 0 {
+		t.Fatalf("read %s: %s (%d asks)", out1, out, len(a.asks))
+	}
+	child := startSessionDirs(t, childSessionFile(sf, 1), nil)
+	t.Cleanup(func() { _ = os.RemoveAll(JobsDir(child.cfg.SessionFile)) })
+	if out := fileCall(t, child, "file_read", map[string]any{"path": out1}); !strings.Contains(out, "job one ran") {
+		t.Errorf("parent's job output from the child: %s", out)
+	}
+	other := filepath.Join(t.TempDir(), fmt.Sprintf("sessdirs-otherjobs-%d.jsonl", time.Now().UnixNano()))
+	od := JobsDir(other)
+	t.Cleanup(func() { _ = os.RemoveAll(od) })
+	if err := os.MkdirAll(od, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	theirs := filepath.Join(od, "1.out")
+	if err := os.WriteFile(theirs, []byte("secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out := fileCall(t, h, "file_read", map[string]any{"path": theirs}); strings.Contains(out, "secret") || !strings.HasPrefix(out, "ERROR") {
+		t.Errorf("another session's job output: %s", out)
+	}
+}

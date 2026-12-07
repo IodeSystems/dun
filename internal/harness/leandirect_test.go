@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -23,14 +24,17 @@ func leanToolsHash(t *testing.T, h *Harness) string {
 		t.Fatal(err)
 	}
 	s := strings.ReplaceAll(string(b), h.cfg.Workspace, "<ws>")
+	s = strings.ReplaceAll(s, os.TempDir(), "<tmp>") // bash's jobs dir
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
 }
 
 // leanToolsGolden is leanToolsHash of a lean root with no server on, as
 // it was before direct mode (commit 80094cc7), with write's plan go
-// sentence, bash's heartbeat (2026-12-01) and outline's grep clause.
-const leanToolsGolden = "a680af5e94b0c9e498f988a0f6859ca374a2619fa895a5f94a165a4fbdd27e35"
+// sentence, bash's heartbeat (2026-12-01), outline's grep clause and bash's
+// jobs dir named from the temp dir, not /tmp (2026-12-07: macOS's is
+// /var/folders/…/T).
+const leanToolsGolden = "12952c6fa0beeba945270036f86390b76c673979300eb27c6e564e25a2d1faec"
 
 // With no direct server the tool list is what it was, byte for byte.
 func TestLeanDirect_NoDirectUnchanged(t *testing.T) {

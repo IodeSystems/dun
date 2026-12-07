@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -16,15 +17,23 @@ import (
 
 // leanJobsDir is this harness's jobs dir, made.
 func (h *Harness) leanJobsDir() string {
-	id := h.SessionID()
-	if id == "" {
-		id = "session"
-	}
-	dir := filepath.Join(os.TempDir(), "dun-jobs", id)
+	dir := JobsDir(h.cfg.SessionFile)
 	if os.MkdirAll(dir, 0o700) != nil {
 		return ""
 	}
 	return dir
+}
+
+// JobsDir is the jobs dir of the session logged to sessionFile:
+// <temp>/dun-jobs/<session id>, "session" for an in-memory one. The
+// session's read, grep and list open it with no question, and a
+// sub-agent's open its ancestors' (sessionReadDirs).
+func JobsDir(sessionFile string) string {
+	id := strings.TrimSuffix(filepath.Base(sessionFile), ".jsonl")
+	if sessionFile == "" || id == "" {
+		id = "session"
+	}
+	return filepath.Join(os.TempDir(), "dun-jobs", id)
 }
 
 // leanOpenLogLocked is openLogLocked in lean mode: N.out in the jobs dir,

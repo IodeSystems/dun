@@ -128,8 +128,8 @@ func leanBashDef(b ExecBackend) llm.ToolDef {
 	td.Function.Description = fmt.Sprintf("Run a shell command: build, test, git, installs, and `dunctl plan` / `dunctl agent`. "+
 		"Returns stdout and stderr together and [exit: N]. A command still running after `timeout` seconds (default %d, "+
 		"at most %d) keeps running as background job N: the notice gives its pid and its files "+
-		"/tmp/dun-jobs/$DUN_SESSION/N.out (output) and N.in (its stdin, with stdin:true); use tail, kill and "+
-		"`echo … > N.in`. Its end arrives as a notice: do not sleep, poll or re-run the command to check. ", int(execGrace.Seconds()), int(execGraceMax.Seconds())) + execWhere(b)
+		"%s/$DUN_SESSION/N.out (output) and N.in (its stdin, with stdin:true); use tail, kill and "+
+		"`echo … > N.in`. Its end arrives as a notice: do not sleep, poll or re-run the command to check. ", int(execGrace.Seconds()), int(execGraceMax.Seconds()), filepath.Join(os.TempDir(), "dun-jobs")) + execWhere(b)
 	props := td.Function.Parameters.(map[string]any)["properties"].(map[string]any)
 	props["stdin"] = map[string]any{"type": "boolean", "description": "true: the command reads its stdin from the job's N.in FIFO. Default false (/dev/null)"}
 	props["heartbeat"] = map[string]any{"type": "string", "description": "if it becomes a job: a still-running reminder after this much silence, 1m to 60m (default 5m)"}

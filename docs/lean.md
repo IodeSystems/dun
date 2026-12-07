@@ -594,10 +594,14 @@ is enough to connect), and the container runs as the host's uid:gid, so the
 ## Jobs
 
 A command still running after its timeout hands off as by default; the
-notice gives its pid (process group) and `/tmp/dun-jobs/<session>/N.out`
+notice gives its pid (process group) and `<temp>/dun-jobs/<session>/N.out`
 (stdout and stderr together, as the backends capture them) and, with
 `stdin:true`, `N.in` (a FIFO: `echo … > N.in`). The model uses tail, kill and
 echo, or `dunctl bash` (the notice names it). The job's end arrives as a notice.
+The jobs dir is `dun-jobs/<session>` in the temp dir (`/var/folders/…/T` on
+macOS), and read, grep and list open it with no question, as they do the
+isolation tmp and the plan dir; a sub-agent's open its ancestors' too
+(2026-12-07: a session was asked for its own job's output).
 
 `dunctl bash` (Carl, 2026-11-27; internal/harness/leanls.go) works on the
 caller's own jobs, from either token: a child sees its jobs, not its
