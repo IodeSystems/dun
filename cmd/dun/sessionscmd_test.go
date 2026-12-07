@@ -291,3 +291,55 @@ func TestSessions_LiveColumns(t *testing.T) {
 		t.Errorf("json row: %+v", spin)
 	}
 }
+
+// A row shows when the model last answered (the newest entry with Usage)
+// and the last file a write or edit named, relative to the workspace; a
+// write of the plan file and a read are not edits; a session with neither
+// shows "llm -" and "edit -" (USER 2026-12-07).
+func TestSessions_LLMAndEdit(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	ws := sessionsWorkspace(t, map[string][]string{"20261125-115000": {"fix it"}, "20261125-114000": {"just asking"}}, nil)
+	p := filepath.Join(harness.RootDir(ws), "20261125-115000.jsonl")
+	at := sessionsNow.Add(-4 * time.Minute).UnixNano()
+	var b strings.Builder
+	for _, e := range []map[string]any{
+		{"Kind": "tool_call", "ToolName": "write", "Content": `{"path":"` + filepath.Join(ws, "internal", "old.go") + `","content":"x"}`},
+		{"Kind": "tool_call", "ToolName": "file_edit", "Content": `{"path":"` + filepath.Join(ws, "internal", "new.go") + `","old":"a","new":"b"}`, "Usage": map[string]any{"PromptTokens": 9}, "CreatedAt": at},
+		{"Kind": "tool_call", "ToolName": "write", "Content": `{"path":"$DUN_PLAN","content":"steps"}`},
+		{"Kind": "tool_call", "ToolName": "read", "Content": `{"path":"README.md"}`},
+	} {
+		j, _ := json.Marshal(e)
+		b.Write(j)
+		b.WriteString("\n")
+	}
+	f, err := os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString(b.String())
+	f.Close()
+	out, _, _ := runSessions(t, sessionsOpts{ws: ws, n: 20, dund: sessionsDundDown, width: 160})
+	var edited, asked string
+	for _, l := range strings.Split(out, "\n") {
+		switch {
+		case strings.HasPrefix(l, "20261125-115000"):
+			edited = l
+		case strings.HasPrefix(l, "20261125-114000"):
+			asked = l
+		}
+	}
+	for _, want := range []string{"llm 4m", "edit " + filepath.Join("internal", "new.go"), "fix it"} {
+		if !strings.Contains(edited, want) {
+			t.Errorf("row %q lacks %q", edited, want)
+		}
+	}
+	for _, want := range []string{"llm -", "edit -"} {
+		if !strings.Contains(asked, want) {
+			t.Errorf("row %q lacks %q", asked, want)
+		}
+	}
+	js, _, _ := runSessions(t, sessionsOpts{ws: ws, n: 20, dund: sessionsDundDown, json: true})
+	if !strings.Contains(js, `"last_edit": "`+filepath.Join(ws, "internal", "new.go")+`"`) || !strings.Contains(js, `"last_llm": "`) {
+		t.Errorf("json lacks last_llm/last_edit:\n%s", js)
+	}
+}

@@ -216,6 +216,14 @@ func (m tuiModel) sessionPanel() string {
 		}
 		line := mark + s.ID + "  " + status + "  " + StDim.Render(textfmt.Pad(sesslist.Age(s.LastActive, now), 8)) + "  "
 		used := 2 + len(s.ID) + 2 + 7 + 2 + 8 + 2
+		// when the model last answered and the last file edited, while
+		// the request keeps 30 columns
+		const editW = 22
+		if m.w-used-(8+2+5+editW+2) >= 30 {
+			line += StDim.Render(textfmt.Pad(sesslist.LLMText(s.LastLLM, now), 8)) + "  " +
+				StDim.Render("edit "+textfmt.Pad(sesslist.ClipLeft(sesslist.EditText(s.LastEdit, s.Workspace), editW), editW)) + "  "
+			used += 8 + 2 + 5 + editW + 2
+		}
 		if !s.Local {
 			const dirW = 24
 			line += StDim.Render(textfmt.Pad(sesslist.ClipLeft(sesslist.TildeDir(s.Workspace), dirW), dirW)) + "  "

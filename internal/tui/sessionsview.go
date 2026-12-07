@@ -31,10 +31,11 @@ type (
 	sessionsMsg struct {
 		gen  int
 		list []proto.SessionSummary
-		// asks are the last request of each session listed, by id: read
-		// from the transcript off the UI goroutine.
-		asks map[string]string
-		err  error
+		// tails are the end of each session listed, by id: its last
+		// request, when the model last answered and the last file edited,
+		// read from the transcript off the UI goroutine.
+		tails map[string]harness.SessionTail
+		err   error
 	}
 	sessionsTickMsg struct{ gen int }
 )
@@ -44,7 +45,7 @@ type sessionsView struct {
 	list  func() ([]proto.SessionSummary, error)
 	self  string
 	items []proto.SessionSummary // the live ones
-	asks  map[string]string
+	tails map[string]harness.SessionTail
 	other int // listed by dund, not live: not shown
 	have  bool
 	err   error
@@ -121,7 +122,11 @@ func (v *sessionsView) build() {
 		}
 		var body []string
 		body = append(body, sesslist.TildeDir(s.Workspace))
-		if a := textfmt.OneLine(v.asks[s.ID]); a != "" {
+		tail := v.tails[s.ID]
+		if !tail.LLMAt.IsZero() || tail.Edited != "" {
+			body = append(body, "llm: "+sesslist.Age(tail.LLMAt, v.at)+" · last edit: "+sesslist.EditText(tail.Edited, s.Workspace))
+		}
+		if a := textfmt.OneLine(tail.Ask); a != "" {
 			body = append(body, "last request: "+textfmt.ClipRune(a, max(20, v.width-20)))
 		}
 		n.body = strings.Join(body, "\n")
@@ -185,19 +190,19 @@ func (m *tuiModel) sessionsPaging() *sessionsView {
 	return v
 }
 
-// sessionsRead asks dund off the UI goroutine, and reads the last request
-// of each live session from its transcript.
+// sessionsRead asks dund off the UI goroutine, and reads the end of each
+// live session's transcript.
 func sessionsRead(v *sessionsView) tea.Cmd {
 	gen, list := v.gen, v.list
 	return func() tea.Msg {
 		l, err := list()
-		asks := map[string]string{}
+		tails := map[string]harness.SessionTail{}
 		for _, s := range l {
 			if sessionLive(s) {
-				asks[s.ID] = harness.LastAsk(harness.RootDir(s.Workspace), s.ID)
+				tails[s.ID] = harness.ReadSessionTail(harness.RootDir(s.Workspace), s.ID)
 			}
 		}
-		return sessionsMsg{gen: gen, list: l, asks: asks, err: err}
+		return sessionsMsg{gen: gen, list: l, tails: tails, err: err}
 	}
 }
 
@@ -218,7 +223,7 @@ func (m tuiModel) noteSessions(msg sessionsMsg) (tuiModel, tea.Cmd) {
 				v.other++
 			}
 		}
-		v.asks, v.have, v.err, v.at = msg.asks, true, nil, time.Now()
+		v.tails, v.have, v.err, v.at = msg.tails, true, nil, time.Now()
 	}
 	// The selection stays on its session, not its row.
 	var sel string

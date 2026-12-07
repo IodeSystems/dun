@@ -343,7 +343,7 @@ func ListSessionInfo(root string) []SessionInfo {
 			info.ModTime = st.ModTime()
 		}
 		info.Entries, info.Preview, _ = scanSession(path)
-		if last := lastUserMessage(path); last != info.Preview {
+		if last := readTail(path).Ask; last != info.Preview {
 			info.Last = last
 		}
 		out = append(out, info)
@@ -382,50 +382,101 @@ func scanSession(path string) (entries int, preview string, unreadable bool) {
 	return entries, preview, unreadable || sc.Err() != nil
 }
 
-// lastTailBytes is how much of a session's end lastUserMessage reads: a
+// lastTailBytes is how much of a session's end readTail reads: a
 // session can be megabytes, and its last ask is near the end.
 const lastTailBytes = 512 << 10
 
-// lastUserMessage is the latest user message in the last lastTailBytes of
-// a session file; "" when there is none there.
-func lastUserMessage(path string) string {
+// SessionTail is what the end of a session file says about it, read from
+// its last lastTailBytes, never the whole transcript; a field the tail
+// does not hold is zero.
+type SessionTail struct {
+	Ask string // the latest user message, on one line
+	// LLMAt is when the model last answered: the newest entry a round
+	// produced (Usage is stamped on it).
+	LLMAt time.Time
+	// Edited is the path the newest write, edit, move (its target) or
+	// delete named, as the model wrote it; edits through bash are not
+	// seen, and a write of the plan file is not counted.
+	Edited string
+}
+
+// ReadSessionTail is SessionTail of session id in session directory dir.
+func ReadSessionTail(dir, id string) SessionTail { return readTail(filepath.Join(dir, id+".jsonl")) }
+
+func readTail(path string) SessionTail {
+	var t SessionTail
 	f, err := os.Open(path)
 	if err != nil {
-		return ""
+		return t
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil {
-		return ""
+		return t
 	}
 	off := max(0, st.Size()-lastTailBytes)
 	buf := make([]byte, st.Size()-off)
 	if _, err := f.ReadAt(buf, off); err != nil && err != io.EOF {
-		return ""
+		return t
 	}
 	lines := strings.Split(string(buf), "\n")
 	if off > 0 {
 		lines = lines[1:] // starts mid-line
 	}
-	for i := len(lines) - 1; i >= 0; i-- {
+	for i := len(lines) - 1; i >= 0 && (t.Ask == "" || t.LLMAt.IsZero() || t.Edited == ""); i-- {
 		var e struct {
-			Kind    string `json:"Kind"`
-			Content string `json:"Content"`
+			Kind      string          `json:"Kind"`
+			Content   string          `json:"Content"`
+			ToolName  string          `json:"ToolName"`
+			Usage     json.RawMessage `json:"Usage"`
+			CreatedAt int64           `json:"CreatedAt"`
 		}
-		if json.Unmarshal([]byte(lines[i]), &e) != nil || e.Kind != string(agent.KindUser) {
+		if json.Unmarshal([]byte(lines[i]), &e) != nil {
 			continue
 		}
-		if c := strings.Join(strings.Fields(e.Content), " "); c != "" {
-			return c
+		switch {
+		case e.Kind == string(agent.KindUser):
+			if t.Ask == "" {
+				t.Ask = strings.Join(strings.Fields(e.Content), " ")
+			}
+		case e.Kind == string(agent.KindToolCall) && t.Edited == "":
+			t.Edited = editedPath(e.ToolName, e.Content)
+		}
+		if t.LLMAt.IsZero() && len(e.Usage) > 0 && string(e.Usage) != "null" && e.CreatedAt > 0 {
+			t.LLMAt = time.Unix(0, e.CreatedAt)
 		}
 	}
-	return ""
+	return t
+}
+
+// editedPath is the file a file-changing call names: lean's write, the
+// file tools' write, edit, move (to) and delete; "" for any other call
+// and for the plan file.
+func editedPath(tool, args string) string {
+	key := "path"
+	switch strings.TrimPrefix(tool, "file_") {
+	case "write", "edit", "delete":
+	case "move":
+		key = "to"
+	default:
+		return ""
+	}
+	var a map[string]any
+	if json.Unmarshal([]byte(args), &a) != nil {
+		return ""
+	}
+	p, _ := a[key].(string)
+	p = strings.TrimSpace(p)
+	if p == "$DUN_PLAN" || strings.Contains(p, ".plan"+string(filepath.Separator)) {
+		return ""
+	}
+	return p
 }
 
 // LastAsk is the latest user message of session id in session directory dir,
 // read from the end of its file, never the whole transcript. "" when the tail
 // holds none.
-func LastAsk(dir, id string) string { return lastUserMessage(filepath.Join(dir, id+".jsonl")) }
+func LastAsk(dir, id string) string { return ReadSessionTail(dir, id).Ask }
 
 // SessionMeta stores the worktree info alongside a session so that resume
 // can reuse the same worktree (preserving file edits).

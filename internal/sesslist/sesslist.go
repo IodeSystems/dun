@@ -30,7 +30,12 @@ type Row struct {
 	Status     string    `json:"status"` // running, stopped, saved
 	LastActive time.Time `json:"last_active"`
 	Last       string    `json:"last_request,omitempty"`
-	Attached   int       `json:"attached,omitempty"`
+	// LastLLM is when the model last answered, LastEdit the file the
+	// newest write, edit, move or delete named (harness.SessionTail): read
+	// from the transcript's end, so zero when the tail holds none.
+	LastLLM  time.Time `json:"last_llm,omitzero"`
+	LastEdit string    `json:"last_edit,omitempty"`
+	Attached int       `json:"attached,omitempty"`
 	// What dund says the session does now (proto.SessionSummary): the
 	// engine's state (busy, asking, idle), its last event and when, the
 	// clients attached, the prompts they wait on and since when, and
@@ -225,13 +230,37 @@ func Collect(o Opts) (rows []Row, total int, dundUp bool) {
 			return rows, len(rows) + len(order) - i, dundUp
 		}
 		r := known[k]
-		r.Last = harness.LastAsk(k.dir, k.id)
+		tail := harness.ReadSessionTail(k.dir, k.id)
+		r.Last, r.LastLLM, r.LastEdit = tail.Ask, tail.LLMAt, tail.Edited
 		if r.Last == "" && !asked[k] && !harness.SessionAskedIn(k.dir, k.id) {
 			continue // never asked in: not worth listing
 		}
 		rows = append(rows, *r)
 	}
 	return rows, len(rows), dundUp
+}
+
+// LLMText is when the model last answered, labelled for a row with no
+// header: "llm 3m"; "llm -" when unknown.
+func LLMText(t, now time.Time) string {
+	if t.IsZero() {
+		return "llm -"
+	}
+	return "llm " + Dur(now.Sub(t))
+}
+
+// EditText is the last file edited for display: relative to the
+// workspace when under it, else with $HOME as ~; "-" with none.
+func EditText(path, ws string) string {
+	if path == "" {
+		return "-"
+	}
+	if ws != "" && filepath.IsAbs(path) {
+		if rel, err := filepath.Rel(ws, path); err == nil && !strings.HasPrefix(rel, "..") {
+			return rel
+		}
+	}
+	return TildeDir(path)
 }
 
 // TildeDir is dir with $HOME as ~.

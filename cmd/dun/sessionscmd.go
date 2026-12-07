@@ -20,7 +20,8 @@ import (
 
 // `dun sessions`: the sessions of this workspace (--all: every workspace),
 // newest first, one line each: id, directory, status, age, clients, pending
-// prompts, last event, last request.
+// prompts, last event, when the model last answered, the last file edited,
+// last request.
 //
 // Live state comes from dund's session list (the call the TUI's picker
 // makes): a running session's status is its engine's (busy, asking, idle),
@@ -32,7 +33,7 @@ const sessionsHelp = `dun sessions — the sessions dun keeps, newest first
   dun sessions [--all] [-n N] [--json] [--workspace DIR]
 
 One line per session: id, [directory], status, age, clients, pending
-prompts, last event, last request.
+prompts, last event, llm, edit, last request.
 
   --all            every workspace's sessions (adds the directory column)
   -n N             at most N rows (default 20; 0: all)
@@ -46,8 +47,12 @@ last activity. Clients are the ones attached (tui, acp and the editor's
 name, headless). Pending is the editor prompts waiting for their answer and
 the oldest's age; last event is the engine's last event and its age.
 SPINNING marks a session whose editor waits on prompts while the engine is
-not busy and has said nothing for 30s. The request is the last thing you
-asked, cut to the terminal width.
+not busy and has said nothing for 30s. llm is how long ago the model
+last answered; edit is the last file a write, edit, move or delete named
+(relative to the workspace; edits through bash are not seen). Both come
+from the end of the transcript, "-" when it holds none; each column shows
+when a row has it and the terminal leaves the request room. The request is the
+last thing you asked, cut to the terminal width.
 
 dun --sessions is the same as dun sessions.`
 
@@ -164,14 +169,42 @@ func sessionsWidth(out io.Writer) int {
 	return 80
 }
 
+// sessionsAskMin is the width the request keeps before the llm and edit
+// columns are dropped.
+const sessionsAskMin = 24
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
 func renderSessions(out io.Writer, rows []sesslist.Row, total int, o sessionsOpts) {
 	const dirW = 28
-	const clientW, eventW = 20, 16
+	const clientW, eventW, editW = 20, 16, 24
 	idW := 0
 	live := false // the live columns, only when a row has them
+	llm, edit := false, false
 	for _, r := range rows {
 		idW = max(idW, len(r.ID))
 		live = live || r.State != "" || len(r.Clients) > 0 || r.LastEvent != ""
+		llm, edit = llm || !r.LastLLM.IsZero(), edit || r.LastEdit != ""
+	}
+	// llm and edit, only when a row has them, and only while the request
+	// keeps sessionsAskMin: edit goes first, then llm.
+	fixed := idW + 2 + 7 + 2 + 8 + 2
+	if o.all {
+		fixed += dirW + 2
+	}
+	if live {
+		fixed += clientW + 2 + 8 + 2 + eventW + 2
+	}
+	if edit && o.width-fixed-(10*b2i(llm))-(5+editW+2) < sessionsAskMin {
+		edit = false
+	}
+	if llm && o.width-fixed-10 < sessionsAskMin {
+		llm = false
 	}
 	for _, r := range rows {
 		line := textfmt.Pad(r.ID, idW)
@@ -186,6 +219,12 @@ func renderSessions(out io.Writer, rows []sesslist.Row, total int, o sessionsOpt
 			if r.Spinning {
 				line += "  SPINNING"
 			}
+		}
+		if llm {
+			line += "  " + textfmt.Pad(sesslist.LLMText(r.LastLLM, o.now), 8)
+		}
+		if edit {
+			line += "  edit " + textfmt.Pad(sesslist.ClipLeft(sesslist.EditText(r.LastEdit, r.Workspace), editW), editW)
 		}
 		line += "  "
 		ask := textfmt.OneLine(r.Last)
