@@ -1256,12 +1256,19 @@ workspace`. The lean root keeps the rules as configured.
 
 ## System prompt
 
-Lean replaces the whole default prompt (lean.go `leanSystemWork`), adding
-only the bash start-dir rule, the clipped-output line naming read, the
+Lean replaces the whole default prompt (lean.go `leanSystemHead` +
+`leanRequests` + `leanSystemTail`; the interactive root's `leanFlowAsk` adds
+the ask rule to `leanRequests`, a child has `leanSystemChild`), adding
+only the conductor line when conducting, the bash start-dir rule, the
+clipped-output and recap line (`leanSystemClip`), the memory and search
+lines when on, the deadline line when set, the MCP servers, the
 non-interactive line, `SystemNote` (`dun -p`'s answer delimiter) and the
-rules block. 1223 bytes for a non-interactive root at `/app` with no rules
-(the default prompt of the same config: 2024; tool definitions about 3830
-bytes against 13055, with no tool servers on either side); the plan rule
+rules block, then the standing notes (lean.go `leanSystem`). 1877 bytes
+for a non-interactive root at `/app` with no rules, memory, search,
+deadline or tool servers (v8 text, 2026-12-08; 1223 when first measured,
+against the default prompt's 2024 of the same config; tool definitions
+then about 3830 bytes against 13055, with no tool servers on either
+side); the plan rule
 (2026-12-01: edit the file, close/drop/reopen by verb, `dunctl plan go`,
 owner is dun's) added 132; the recap clause (below) 240. It and write's
 description say that output is capped per reply, so a large file is a
