@@ -113,10 +113,7 @@ func TestChildMon_StopKillsJobs(t *testing.T) {
 // A lean child idle with its step still open is nudged once; idle again
 // with the step open, the parent is woken once; nothing more after that.
 func TestChildMon_IdleOpenNudgeThenParent(t *testing.T) {
-	old := idleOpenOverride
-	idleOpenOverride = 150 * time.Millisecond
-	t.Cleanup(func() { idleOpenOverride = old })
-	h, _ := leanHarness(t)
+	h, _ := leanHarness(t, func(c *Config) { c.Waits.IdleOpen = 150 * time.Millisecond })
 	run := h.cfg.Client.(*scriptRunner)
 	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "c", "effort": "low", "done_when": "x"})
 	if _, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
@@ -145,10 +142,7 @@ func TestChildMon_IdleOpenNudgeThenParent(t *testing.T) {
 
 // A closed step is not the monitor's: no nudge, no wake.
 func TestChildMon_ClosedStepNotNudged(t *testing.T) {
-	old := idleOpenOverride
-	idleOpenOverride = 100 * time.Millisecond
-	t.Cleanup(func() { idleOpenOverride = old })
-	h, _ := leanHarness(t)
+	h, _ := leanHarness(t, func(c *Config) { c.Waits.IdleOpen = 100 * time.Millisecond })
 	run := h.cfg.Client.(*scriptRunner)
 	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "c", "effort": "low", "done_when": "x"})
 	if _, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
@@ -171,8 +165,7 @@ func TestChildMon_ClosedStepNotNudged(t *testing.T) {
 // bash heartbeat and dunctl bash monitor --heartbeat set a job's interval,
 // clamped to 1m..60m with a note; the ls line shows it.
 func TestChildMon_JobHeartbeatSetting(t *testing.T) {
-	h, _ := leanHarness(t)
-	leanShortGrace(t)
+	h, _ := leanHarness(t, leanShortGrace)
 	out := fileCall(t, h, "bash", map[string]any{"command": "sleep 5", "timeout": 1, "heartbeat": "30s"})
 	if !strings.Contains(out, "[jobs] heartbeat 30s is outside 1m to 60m: it is 1m.") {
 		t.Errorf("handoff: %s", out)

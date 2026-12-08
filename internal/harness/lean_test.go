@@ -359,10 +359,7 @@ func TestLean_EffortPerStep(t *testing.T) {
 
 // A job handed off: pid, N.out, N.in, and its end as a notice.
 func TestLean_Jobs(t *testing.T) {
-	h, _ := leanHarness(t)
-	old := execGraceMax
-	execGraceMax = time.Second
-	t.Cleanup(func() { execGraceMax = old })
+	h, _ := leanHarness(t, leanShortGrace)
 	out := fileCall(t, h, "bash", map[string]any{"command": "read x; echo got $x", "timeout": 1, "stdin": true})
 	dir := h.leanJobsDir()
 	if !strings.Contains(out, "background job 1, pid ") || !strings.Contains(out, filepath.Join(dir, "1.out")) ||

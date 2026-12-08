@@ -110,13 +110,10 @@ func TestServerLog_StderrAsItComes(t *testing.T) {
 // A slow step says it is still at it, with how long and the timeout.
 func TestServerLog_ASlowStartSaysItIsStillAtIt(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
-	old := stillEvery
-	stillEvery = 200 * time.Millisecond
-	t.Cleanup(func() { stillEvery = old })
 	ws := t.TempDir()
 	lsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeSlowEnv+"=1200")
 	h, err := Start(context.Background(), Config{
-		Workspace: ws, Client: &scriptRunner{},
+		Workspace: ws, Client: &scriptRunner{}, Waits: Waits{StillEvery: 200 * time.Millisecond},
 		Servers: []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Args: []string{"mcp", "--root", ws}, Timeout: 20, Autostart: true}},
 	})
 	if err != nil {

@@ -20,7 +20,7 @@ func execDispatcher(t *testing.T, h *Harness) agent.ToolDispatcher {
 	t.Cleanup(be.Close)
 	return withExec(nil, be, nil, func(command, stdinPath string) *bgJob {
 		return h.startJobStdin(be, command, stdinPath)
-	}, nil, h.userWaiting, h.workEnded)
+	}, nil, h.userWaiting, h.workEnded, h.execGraceMax())
 }
 
 func execCall(args string) llm.ToolCall {
@@ -194,10 +194,8 @@ func TestChildConfig_ChildGetsItsOwnShell(t *testing.T) {
 // A model-set timeout past the cap waits only the cap, then hands over like
 // any slow command, and the handoff says the timeout was capped.
 func TestExec_TimeoutIsCapped(t *testing.T) {
-	old := execGraceMax
-	execGraceMax = time.Second
-	t.Cleanup(func() { execGraceMax = old })
 	h := testHarness(t)
+	h.cfg.Waits.ExecGraceMax = time.Second
 	d := execDispatcher(t, h)
 
 	start := time.Now()

@@ -851,10 +851,8 @@ func TestLeanMCP_DockerNodeProbe(t *testing.T) {
 // own). The notice is an aside: it rides the next turn or tool result. It
 // says why the server is not available.
 func TestLeanMCP_BackgroundFailureIsAnAside(t *testing.T) {
-	old := leanServerGrace
-	leanServerGrace = 200 * time.Millisecond
-	t.Cleanup(func() { leanServerGrace = old })
 	h, _ := leanHarness(t, func(c *Config) {
+		c.Waits.ServerGrace = 200 * time.Millisecond
 		c.Servers = []mcpserver.Server{{ID: "slow", Command: "sh", Timeout: 1, Autostart: true,
 			Args: []string{"-c", "sleep 30"}}} // never speaks MCP
 	})

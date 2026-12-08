@@ -316,13 +316,10 @@ func TestFilterTools_EmptyDenyPassesAll(t *testing.T) {
 // arrives later through OnServerStarted.
 func TestStart_AddedServerStartsInTheBackground(t *testing.T) {
 	dir := t.TempDir()
-	old := leanServerGrace
-	leanServerGrace = 200 * time.Millisecond
-	t.Cleanup(func() { leanServerGrace = old })
 	reported := make(chan error, 1)
 	t0 := time.Now()
 	h, err := Start(context.Background(), Config{
-		Workspace: dir,
+		Workspace: dir, Waits: Waits{ServerGrace: 200 * time.Millisecond},
 		Servers: []mcpserver.Server{{
 			ID: "slow", Command: "sh", Timeout: 2, Autostart: true,
 			Args: []string{"-c", "sleep 30"}, // never speaks MCP

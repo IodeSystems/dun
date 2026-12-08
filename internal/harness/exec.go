@@ -1046,7 +1046,10 @@ func execWhere(b ExecBackend) string {
 // It ends the same way when other background work ends (workEnded: a job's
 // completion or a sub-agent's report): the notice rides the handoff, so a
 // model that waits in exec beside a job hears of its finish at once.
-func withExec(inner agent.ToolDispatcher, backend ExecBackend, onCall func(string, map[string]any, string), startJob func(command, stdinPath string) *bgJob, spill func(command, output string) string, userWaiting, workEnded func() <-chan struct{}) agent.ToolDispatcher {
+//
+// graceMax caps a model-set timeout; 0 is execGraceMax (Harness.execGraceMax).
+func withExec(inner agent.ToolDispatcher, backend ExecBackend, onCall func(string, map[string]any, string), startJob func(command, stdinPath string) *bgJob, spill func(command, output string) string, userWaiting, workEnded func() <-chan struct{}, graceMax time.Duration) agent.ToolDispatcher {
+	graceMax = orDefault(graceMax, execGraceMax)
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
 		if tc.Function.Name != "exec" {
 			return inner(ctx, tc)
@@ -1088,9 +1091,9 @@ func withExec(inner agent.ToolDispatcher, backend ExecBackend, onCall func(strin
 		if grace < 0 {
 			grace = 0
 		}
-		capped := grace > execGraceMax
+		capped := grace > graceMax
 		if capped {
-			grace = execGraceMax
+			grace = graceMax
 		}
 
 		var user <-chan struct{} // nil blocks forever: no harness, no wake
@@ -1158,7 +1161,7 @@ func withExec(inner agent.ToolDispatcher, backend ExecBackend, onCall func(strin
 				out += "\nHanded over early because other background work finished — its notice follows."
 			}
 			if capped && args.Timeout != nil {
-				out += fmt.Sprintf("\nYour timeout of %ds was capped at %ds.", *args.Timeout, int(execGraceMax.Seconds()))
+				out += fmt.Sprintf("\nYour timeout of %ds was capped at %ds.", *args.Timeout, int(graceMax.Seconds()))
 			}
 			out += hbNote // said only when it became a job: a heartbeat is a job's
 		}

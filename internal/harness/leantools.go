@@ -191,7 +191,7 @@ func (h *Harness) rebuildLean() {
 		bd.Function.Name = "exec"
 		inner = append(inner, bd)
 		startJob := func(command, stdinPath string) *bgJob { return h.startJobStdin(cfg.Exec, command, stdinPath) }
-		dispatch = withExec(dispatch, cfg.Exec, report, startJob, h.spillExec, h.userWaiting, h.workEnded)
+		dispatch = withExec(dispatch, cfg.Exec, report, startJob, h.spillExec, h.userWaiting, h.workEnded, h.execGraceMax())
 		dispatch = h.cdNudged(dispatch, execStartDir(cfg.Exec))
 		dispatch = withLeanRecap(dispatch, h)       // dunctl recap, applied as its bash call returns (leanrecap.go)
 		dispatch = withLeanAsk(dispatch, h, report) // a bash call that is only dunctl ask (leanask.go)

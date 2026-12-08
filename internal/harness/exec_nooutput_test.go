@@ -33,7 +33,7 @@ func TestRenderForeground_NoOutput(t *testing.T) {
 // (the job machinery).
 func TestExec_NoOutputThroughTheTool(t *testing.T) {
 	dir := t.TempDir()
-	bare := withExec(nil, &HostShell{Dir: dir}, nil, nil, nil, nil, nil)
+	bare := withExec(nil, &HostShell{Dir: dir}, nil, nil, nil, nil, nil, 0)
 	t.Setenv("DUN_HOME", t.TempDir())
 	h := startRunner(t, &nudgeRunner{})
 	for name, d := range map[string]func(string) string{

@@ -47,14 +47,11 @@ func (h *Harness) agentHeartbeat() time.Duration {
 // idleOpenAfter is how long a lean child is idle with its step open before
 // the monitor acts (agents.idle_open); 0 is off.
 func (h *Harness) idleOpenAfter() time.Duration {
-	if idleOpenOverride > 0 {
-		return idleOpenOverride
+	if d := h.cfg.Waits.IdleOpen; d > 0 {
+		return d
 	}
 	return time.Duration(h.nudgeKnob(nudgeAgents, "idle_open")) * time.Second
 }
-
-// idleOpenOverride replaces agents.idle_open in a test (0: the knob).
-var idleOpenOverride time.Duration
 
 // childJobPoll is how often a child waiting on its jobs looks at them again
 // when nothing woke it. A var so a test can shorten it.

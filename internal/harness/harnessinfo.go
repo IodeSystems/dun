@@ -66,6 +66,13 @@ type ContextInfo struct {
 
 // SessionID is this session's id: its log's name; "" in memory.
 func (h *Harness) SessionID() string {
+	// filepath.Base("") is ".": every in-memory session had the id "." and
+	// so one control socket, $DUN_HOME/run/..sock (ctlPaths). Two at once,
+	// as parallel tests run them, took each other's socket
+	// (i_1m7rcydjs33e96z8aghtwq, 2026-12-07).
+	if h.cfg.SessionFile == "" {
+		return ""
+	}
 	return strings.TrimSuffix(filepath.Base(h.cfg.SessionFile), ".jsonl")
 }
 
@@ -199,7 +206,7 @@ func (h *Harness) withExecEnv(e ExecBackend) ExecBackend {
 		b.Env, b.Live = append(env, lean...), h.liveEnv
 		if lean != nil {
 			b.Env = append(b.Env, h.leanMCPEnv(false, b)...) // the lib is in the isolation tmp's mount
-			b.LeanBin, _ = leanBinary()
+			b.LeanBin, _ = h.leanBin()
 			b.JobsDir = h.leanJobsDir()
 			b.PlanDir = h.leanPlanDir()
 			_ = os.MkdirAll(b.PlanDir, 0o755) // a missing volume source is made by the daemon, as root

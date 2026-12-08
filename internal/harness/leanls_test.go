@@ -30,17 +30,14 @@ func leanWait(t *testing.T, what string, f func() bool) {
 	t.Fatalf("timed out: %s", what)
 }
 
-func leanShortGrace(t *testing.T) {
-	old := execGraceMax
-	execGraceMax = time.Second
-	t.Cleanup(func() { execGraceMax = old })
-}
+// leanShortGrace is a leanHarness option: a model-set timeout is capped
+// at 1s.
+func leanShortGrace(c *Config) { c.Waits.ExecGraceMax = time.Second }
 
 // dunctl bash ls and monitor through the socket: the line, the jobs tool's
 // settings, their effect; a child sees only its own jobs.
 func TestLean_BashLsMonitor(t *testing.T) {
-	h, _ := leanHarness(t)
-	leanShortGrace(t)
+	h, _ := leanHarness(t, leanShortGrace)
 	if out, msg := ctlCall(t, h, h.lean.token, "bash.ls", nil); msg != "" || !strings.HasPrefix(out, "No background jobs") {
 		t.Fatalf("empty ls: %q %q", out, msg)
 	}
@@ -101,8 +98,7 @@ func TestLean_BashLsMonitor(t *testing.T) {
 // result, and the kill's own bash is not handed off for it.
 func TestLean_BashKill(t *testing.T) {
 	builtDun(t)
-	h, _ := leanHarness(t)
-	leanShortGrace(t)
+	h, _ := leanHarness(t, leanShortGrace)
 	fileCall(t, h, "bash", map[string]any{"command": "sleep 60", "timeout": 1})
 	fileCall(t, h, "bash", map[string]any{"command": "sleep 60", "timeout": 1})
 	out := fileCall(t, h, "bash", map[string]any{"command": "dunctl bash kill 1; dunctl bash kill 2 --signal KILL; dunctl bash kill 7; dunctl bash kill 1 --signal BOGUS; dunctl bash ls"})

@@ -110,7 +110,7 @@ func (p *startPhase) get() (string, time.Time) {
 // flight is still at it. Its stderr comes on its own (MCPConfig.OnStderr).
 func (h *Harness) watchStart(id string, phase *startPhase, timeout time.Duration, done <-chan struct{}) {
 	t0 := time.Now()
-	still := time.NewTicker(stillEvery)
+	still := time.NewTicker(h.stillEvery())
 	defer still.Stop()
 	for {
 		select {

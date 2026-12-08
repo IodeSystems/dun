@@ -33,6 +33,9 @@ type leanState struct {
 	// is in, for `dun mcp … --session` from the person's shell: never in
 	// an exec env, never under a container mount.
 	person, personFile string
+	// ownDir is an in-memory session's socket dir (ctlPaths), removed at
+	// Close: the socket, the dunctl link and the mcpx lib are in it.
+	ownDir string
 	// listChanged coalesces this harness's servers' tools/list_changed (coalesce.go).
 	listChanged coalescer
 	// announcing is the leanMCPAnnounce runs in flight: they write the lib
@@ -182,6 +185,9 @@ func (h *Harness) leanClose() {
 			_ = os.Remove(h.lean.personFile)
 		}
 		root.lean.srv.Close()
+		if h.lean.ownDir != "" {
+			_ = os.RemoveAll(h.lean.ownDir)
+		}
 	}
 }
 
@@ -198,6 +204,7 @@ func (h *Harness) ctlPaths() []string {
 	if len(out) == 0 {
 		if d, err := os.MkdirTemp("", "dun-ctl-"); err == nil {
 			out = append(out, filepath.Join(d, "ctl.sock"))
+			h.lean.ownDir = d
 		}
 	}
 	return out
@@ -217,11 +224,19 @@ func (h *Harness) leanEnv() []string {
 // this one. A test sets a dun it built.
 var leanBinary = os.Executable
 
+// leanBin is Config.LeanBin, else leanBinary.
+func (h *Harness) leanBin() (string, error) {
+	if h.cfg.LeanBin != "" {
+		return h.cfg.LeanBin, nil
+	}
+	return leanBinary()
+}
+
 // leanBinDir is a dir with only `dunctl` in it (a link to this binary: run
 // by that name it is the model-facing CLI alone), for bash's PATH on the
 // host. dun itself is not put on the model's PATH.
 func (h *Harness) leanBinDir() string {
-	exe, err := leanBinary()
+	exe, err := h.leanBin()
 	if err != nil {
 		return ""
 	}

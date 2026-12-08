@@ -230,6 +230,21 @@ type Config struct {
 	// tools before dun makes the agent report (--settle-delay; 0 is
 	// DUN_SETTLE_DELAY, else 2m; negative is off; settle.go).
 	SettleDelay time.Duration
+	// Getenv reads the DUN_* knobs this harness looks up in the environment
+	// (the nudge registry's env vars, the context and output budgets). nil
+	// is os.Getenv. A child inherits it. Tests set it instead of t.Setenv,
+	// which forbids t.Parallel: the harness tests ran one at a time
+	// (i_1m7rcydjs33e96z8aghtwq, 2026-12-07).
+	Getenv func(string) string
+	// LeanBin is the dun bash runs as dunctl; "" is this binary
+	// (leanBinary). A test sets a dun it built, per harness so the test can
+	// run in parallel (i_1m7rcydjs33e96z8aghtwq, 2026-12-07).
+	LeanBin string
+	// Waits overrides fixed waits for this harness; a zero field is the
+	// default. For tests, which used to set package vars and so could not
+	// run in parallel (i_1m7rcydjs33e96z8aghtwq, 2026-12-07). A child
+	// inherits it.
+	Waits Waits
 	// Nudges is config.json's "nudges": each nudge's on and knob values
 	// (nudges.go, docs/nudges.md). The flags above and the env vars win
 	// over it. A child inherits it.
@@ -1032,7 +1047,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// 1.76s start. Not moved to the first turn: code that runs while a
 	// built-in starts (the code guard, index-anyway) counts on the session
 	// not existing until the grace is over.
-	waitGrace(&starting, leanServerGrace)
+	waitGrace(&starting, h.serverGrace())
 	cfg.StartClock.Mark("built-in servers")
 	// Carry the client's own retry narration out to the UI. Without this the
 	// waiting is only ever logged, and a TUI's log is not on screen.

@@ -1,0 +1,50 @@
+package harness
+
+import (
+	"os"
+	"time"
+)
+
+// Waits are fixed waits a test shortens for its own harness. They were
+// package vars a test set and put back, which made every such test serial:
+// a parallel test would see another's value (i_1m7rcydjs33e96z8aghtwq,
+// 2026-12-07). A zero field is the default.
+type Waits struct {
+	// ServerGrace is how long Start waits for the servers (leanServerGrace).
+	ServerGrace time.Duration
+	// ExecGraceMax caps a model-set exec timeout (execGraceMax).
+	ExecGraceMax time.Duration
+	// StillEvery is how often a start in flight says it is still at it
+	// (stillEvery).
+	StillEvery time.Duration
+	// IdleOpen replaces agents.idle_open (idleOpenAfter).
+	IdleOpen time.Duration
+}
+
+// orDefault is d, or def when d is zero.
+func orDefault(d, def time.Duration) time.Duration {
+	if d > 0 {
+		return d
+	}
+	return def
+}
+
+func (h *Harness) serverGrace() time.Duration {
+	return orDefault(h.cfg.Waits.ServerGrace, leanServerGrace)
+}
+
+func (h *Harness) execGraceMax() time.Duration {
+	return orDefault(h.cfg.Waits.ExecGraceMax, execGraceMax)
+}
+
+func (h *Harness) stillEvery() time.Duration {
+	return orDefault(h.cfg.Waits.StillEvery, stillEvery)
+}
+
+// getenv is Config.Getenv, else the process's environment.
+func (h *Harness) getenv(key string) string {
+	if h != nil && h.cfg.Getenv != nil {
+		return h.cfg.Getenv(key)
+	}
+	return os.Getenv(key)
+}

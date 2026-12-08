@@ -38,7 +38,7 @@ func TestSelfKillGuardRefusesAncestorPattern(t *testing.T) {
 	)
 
 	be := &recordingExec{result: ExecResult{Output: "ran\n", Code: 0}}
-	tool := withExec(nil, be, nil, nil, nil, nil, nil)
+	tool := withExec(nil, be, nil, nil, nil, nil, nil, 0)
 	run := func(command string) string {
 		args, _ := json.Marshal(map[string]string{"command": command})
 		out, _ := tool(context.Background(), *nudgeCall("c", "exec", string(args)))
