@@ -33,8 +33,21 @@ fi
 # reported "no Go package changed" and exited 0 (i_1m8amyr4edkcp5z1n66534,
 # 2026-12-07).
 mod=$(go mod edit -json | sed -n 's/^[[:space:]]*"Path": "\(.*\)"$/\1/p' | head -n1)
+if [ -z "$mod" ]; then
+	echo "test-changed: no module path in go.mod" >&2
+	exit 1
+fi
+# A go.work that does not use this module (GOWORK pointing at another tree)
+# makes every `go list ./...` here fail: test the module on its own.
+if [ -n "$(go env GOWORK)" ] && ! go list -m 2>/dev/null | grep -qxF "$mod"; then
+	echo "test-changed: $(go env GOWORK) does not use $mod; running with GOWORK=off"
+	export GOWORK=off
+fi
+# The go list runs are captured first, so a failure stops the script (set -e)
+# instead of reading as "no package" from inside a process substitution.
+listed=$(go list -f '{{.Dir}}' ./...)
 # Every package dir of the main module, relative to the root ("." for the root).
-mapfile -t dirs < <(go list -f '{{.Dir}}' ./... | sed "s|^$PWD/\{0,1\}||; s|^$|.|")
+mapfile -t dirs < <(sed "s|^$PWD/\{0,1\}||; s|^$|.|" <<<"$listed")
 declare -A isdir=()
 for d in "${dirs[@]}"; do isdir[$d]=1; done
 
@@ -62,6 +75,7 @@ elif [ "${#hit[@]}" -gt 0 ]; then
 	# import too. "p [p.test]", "p_test [p.test]" (the external tests) and
 	# "p.test" all name p.
 	declare -A pick=()
+	deplist=$(go list -test -f '{{.ImportPath}}	{{join .Deps " "}}' ./...)
 	while read -r p deps; do
 		p=${p%.test}; p=${p%_test}
 		[ -n "${pick[$p]:-}" ] && continue
@@ -69,7 +83,7 @@ elif [ "${#hit[@]}" -gt 0 ]; then
 			q=${q%% *}
 			if [ -n "${hit[$q]:-}" ]; then pick[$p]=1; break; fi
 		done
-	done < <(go list -test -f '{{.ImportPath}}	{{join .Deps " "}}' ./... | sed 's/ \[[^]]*\]//; s/	/ /')
+	done < <(sed 's/ \[[^]]*\]//; s/	/ /' <<<"$deplist")
 	for p in "${!pick[@]}"; do
 		case "$p" in "$mod" | "$mod"/*) pkgs+=("$p") ;; esac
 	done
