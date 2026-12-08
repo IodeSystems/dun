@@ -329,6 +329,35 @@ names a message only when it takes it. The SDK cancels a prompt's context
 when a newer prompt of the session arrives; the bridge ignores that
 context, so the earlier prompt still waits for its turn.
 
+**Every prompt is answered exactly once.** A merged prompt is answered when
+the turn that took it ends, not at once: its stop reason is that turn's.
+When no turn will end it, dun's engine going idle does (`settle`,
+`turns.go`): a `turn_state` idle with no question open, and no other
+`turn_state`, turn or question for 2 s after it (`settleWait`; a turn's
+`done` or `error` comes within it and gives the stop reason), answers
+
+- each prompt whose turn started and got no `done`: an engine that stopped
+  or crashed mid-turn sends none, and dund says the session idle for it;
+- each queued prompt in no queue now, neither delivered nor withdrawn: the
+  queue went with its engine.
+
+They end `end_turn` (`cancelled` after a `session/cancel`). Not while a
+question a restart suspended waits for the next engine, nor while a stop
+condition's run holds the prompt. A question left open as text is closed by
+the same idle state, and a prompt sent while dun's last `turn_state` is
+idle is a message, never an answer: an answer that no question takes
+started no turn, so nothing answered its prompt. Before 2026-12-08 only a
+lost link ended such prompts. The editor waited on them with dun idle, and
+an editor that sends its queued messages one at a time showed them held
+behind the unanswered one ("Waiting for the unconfirmed message before
+it"). The engine side of the same hang: an answer no question took stopped
+the engine's input reader for good (`cmd/dun/inputstream.go`, `answer`),
+so no later message was read.
+
+A `$/cancel_request` for one prompt is not honoured on its own: the SDK
+cancels the same context for a newer prompt, so the two cannot be told
+apart. `session/cancel` is the way to end a prompt early.
+
 ### Steering (`_session/steering`)
 
 JetBrains Air sends a message typed while a turn runs as the extension

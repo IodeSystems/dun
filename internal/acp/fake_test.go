@@ -94,7 +94,7 @@ func (f *fakeDund) broadcast(p any) {
 }
 
 // The tests that do not set the config's events wait for them briefly.
-func init() { configWait = 50 * time.Millisecond }
+func init() { configWait, settleWait = 50*time.Millisecond, 150*time.Millisecond }
 
 func newFakeDund(t *testing.T) *fakeDund {
 	return &fakeDund{t: t, cmds: make(chan proto.Command, 64), creates: make(chan proto.Create, 8), editor: make(chan proto.ControlCmd, 64), clients: make(chan proto.ClientState, 64)}

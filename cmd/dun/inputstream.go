@@ -225,12 +225,41 @@ func (s *inputStream) stopped() bool {
 		return false
 	}
 }
+
+// keptAnswers is how many answers the input keeps for a question not yet
+// waiting (answer).
+const keptAnswers = 8
+
+// answer hands a to the question waiting, or keeps it for the next one to
+// wait (an answer can come between the ask event and the wait, and a
+// question a restart cut is asked again with the same id). It never blocks
+// the reader: before 2026-12-08 the channel was unbuffered, and an answer
+// no question took (one to a question already closed, or sent with none
+// open) stopped the reader for good: the person's next message, an
+// interrupt, every later line was never read, the engine idle and its
+// clients waiting (an editor's queue held behind an unanswered prompt).
+// Full, the oldest kept goes: a question takes only its own id's answer
+// (awaitAnswer), so the old ones are the stale ones.
+func (s *inputStream) answer(a proto.Answer) {
+	for {
+		select {
+		case s.answers <- a:
+			return
+		default:
+		}
+		select {
+		case <-s.answers:
+		default:
+		}
+	}
+}
+
 func newInputStream() *inputStream { return newInputStreamFrom(os.Stdin) }
 
 // newInputStreamFrom is newInputStream over an arbitrary reader, so a test can
 // drive the event parsing and the EOF-vs-stop distinction without a real stdin.
 func newInputStreamFrom(r io.Reader) *inputStream {
-	s := &inputStream{users: make(chan userMsg), answers: make(chan proto.Answer), quit: make(chan struct{})}
+	s := &inputStream{users: make(chan userMsg), answers: make(chan proto.Answer, keptAnswers), quit: make(chan struct{})}
 	go func() {
 		sc := bufio.NewScanner(r)
 		sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
@@ -274,7 +303,7 @@ func newInputStreamFrom(r io.Reader) *inputStream {
 				}
 				s.users <- msg
 			case "answer":
-				s.answers <- proto.Answer{Value: ev.Value, AskID: ev.AskID, By: ev.By}
+				s.answer(proto.Answer{Value: ev.Value, AskID: ev.AskID, By: ev.By})
 			case "peer", "peer_reply", "servers", "service_notice", "upgrade_hold", "mcp_notify":
 				// Never an answer: a peer message cannot close an open
 				// ask_user, whatever it says.

@@ -36,6 +36,7 @@ type prompt struct {
 	id     string // dun's id for the message, from its user event
 	echoed bool
 	inTurn bool   // the model has it: the running turn's end answers it
+	ran    bool   // inTurn, and its turn has started: an idle engine ended it (settle)
 	slash  bool   // a command: its reply answers it
 	cmd    string // a command's line, without its slash
 	gap    bool   // in a turn when a snapshot stood in for missed events (gapIdle)
@@ -85,7 +86,13 @@ func (s *session) submit(text string, imgs ...proto.Image) (*prompt, error) {
 	isCmd := s.isCommand(text)
 	s.mu.Lock()
 	ask := s.ask
-	if ask != nil && !isCmd {
+	if ask != nil && s.engineIdle && !s.suspended {
+		// No question is open: dun's engine says it is idle. Sent as an
+		// answer, the message would go to no question, and no turn would
+		// answer the prompt (settle).
+		ask = nil
+	}
+	if !isCmd {
 		s.ask = nil
 	}
 	s.mu.Unlock()
@@ -98,7 +105,7 @@ func (s *session) submit(text string, imgs ...proto.Image) (*prompt, error) {
 	case ask != nil:
 		// The question the turn waits on: this prompt is its answer, and the
 		// turn that goes on with it answers the prompt.
-		p.inTurn = true
+		p.inTurn, p.ran = true, true
 		cmd = &proto.Answer{Value: text, AskID: ask.AskID}
 	default:
 		p.text = text
@@ -256,12 +263,18 @@ func (s *session) onEcho(u *proto.UserEcho) {
 	}
 }
 
-func (s *session) onDelivered(ids []string) {
+// onDelivered: dun gave queued messages to the model. Into a running
+// turn's tool result (a call), that turn's end answers them; with no call,
+// the turn that takes them as input (its turn event) does.
+func (s *session) onDelivered(d *proto.Delivered) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, p := range s.prompts {
-		if p.id != "" && slices.Contains(ids, p.id) {
+		if p.id != "" && slices.Contains(d.IDs, p.id) {
 			p.inTurn = true
+			if d.CallID != "" {
+				p.ran = true
+			}
 		}
 	}
 }
@@ -276,12 +289,78 @@ func (s *session) onTurn() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.streamed, s.gap = false, false
+	s.stateN++ // not idle: a settle check from before is off
 	for _, p := range s.prompts {
 		p.gap = false
 		if p.slash {
 			p.slash, p.inTurn = false, true
 		}
+		if p.inTurn {
+			p.ran = true
+		}
 	}
+}
+
+// settleWait is how long dun's engine stays idle, with no turn_state
+// since, before settle answers the prompts no turn will: the events that
+// end a turn (done, error) come just before or after the idle state, and
+// they say the stop reason.
+var settleWait = 2 * time.Second
+
+// onIdle: a turn_state. An idle one with no question open starts a settle
+// check; any later turn_state calls it off.
+func (s *session) onIdle(ts *proto.TurnState) {
+	s.mu.Lock()
+	s.stateN++
+	n := s.stateN
+	s.mu.Unlock()
+	if ts.Phase != proto.PhaseIdle || ts.Ask != nil || ts.Mount != nil || ts.NetWait != nil {
+		return
+	}
+	queued := make([]string, 0, len(ts.Queued))
+	for _, q := range ts.Queued {
+		queued = append(queued, q.ID)
+	}
+	time.AfterFunc(settleWait, func() { s.settle(n, queued) })
+}
+
+// settle: dun's engine idle, no question open, and no turn_state since
+// (n). Every prompt is answered exactly once, so one that no turn will
+// answer is answered now (docs/acp.md, "Prompts while a turn runs"):
+//
+//   - one whose turn started (ran) and whose done never came: an engine
+//     that stopped or crashed mid-turn sends none (dund says idle for it);
+//   - one dun queued that is in no queue now, neither delivered nor
+//     withdrawn: the queue went with its engine.
+//
+// A question left open as text, from a turn that is over, is closed: the
+// next prompt is a message, not an answer that no question takes. Not
+// while a question a restart suspended waits for the next engine, nor
+// while a stop condition's run goes on (until.go). Before 2026-12-08 only
+// a gap (a lost link) ended such prompts: the editor waited on them with
+// dun idle, and one that sends its queued messages one at a time held them
+// behind the unanswered one.
+func (s *session) settle(n uint64, queued []string) {
+	s.mu.Lock()
+	if n != s.stateN || s.suspended || (s.untilHeld && s.untilRunning()) {
+		s.mu.Unlock()
+		return
+	}
+	s.ask = nil
+	left := func(p *prompt) bool {
+		return (p.inTurn && p.ran) || (p.echoed && !p.inTurn && !slices.Contains(queued, p.id))
+	}
+	if !slices.ContainsFunc(s.prompts, left) {
+		s.mu.Unlock()
+		return
+	}
+	stop := sdk.StopReasonEndTurn
+	if s.cancel {
+		stop = sdk.StopReasonCancelled
+	}
+	s.mu.Unlock()
+	s.trace.note(s.id, "settle: dun idle; answering the prompts no turn will")
+	s.endPrompts(outcome{stop: stop}, left)
 }
 
 // onDone: the turn ended. Interrupted, or ended after a session/cancel,

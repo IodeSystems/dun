@@ -34,6 +34,7 @@ import (
 // onAsk asks a question once (the ask event and turn_state both carry it).
 func (s *session) onAsk(a *proto.Ask) {
 	s.mu.Lock()
+	s.stateN++ // a question is open: a settle check from before is off
 	// The same question again (ask and turn_state both carry it) is not
 	// raised twice. After the engine's stop suspended the turn (done
 	// suspended) the new engine asks it again, with the same ask_id: one

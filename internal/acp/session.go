@@ -102,6 +102,9 @@ type session struct {
 	trace      *tracer
 	pn         int
 	engineIdle bool
+	// stateN counts the turn_states, turns and questions: settle acts
+	// only when none came after the idle state it checks (turns.go).
+	stateN uint64
 	// told is the last client_state sent to dund; reportCh asks the
 	// reporter to send the current one (watch.go).
 	told     string
@@ -405,10 +408,11 @@ func (s *session) handle(ev proto.Event) {
 			s.onAsk(p.Ask)
 		}
 		s.gapIdle(p)
+		s.onIdle(p)
 	case *proto.UserEcho:
 		s.onEcho(p)
 	case *proto.Delivered:
-		s.onDelivered(p.IDs)
+		s.onDelivered(p)
 	case *proto.Withdrawn:
 		s.onWithdrawn(p.IDs)
 	case *proto.Request:
@@ -576,6 +580,9 @@ func (s *session) afterGap(sn *proto.Snapshot, turn *proto.TurnState, engine *pr
 	// again.
 	if s.suspended && s.askCall != "" && resultIn(sn.Items, s.askCall) {
 		s.suspended = false
+		if s.ask != nil && s.ask.AskID == s.lastAsk {
+			s.ask = nil // nothing asks it again: the next prompt is a message
+		}
 	}
 	for _, p := range s.prompts {
 		if p.inTurn {
@@ -588,6 +595,7 @@ func (s *session) afterGap(sn *proto.Snapshot, turn *proto.TurnState, engine *pr
 	}
 	if turn != nil {
 		s.gapIdle(turn)
+		s.onIdle(turn)
 	}
 }
 

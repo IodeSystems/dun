@@ -134,3 +134,16 @@ func TestInputStreamResetCallback(t *testing.T) {
 		t.Fatalf("messages = %q, want [after]", got)
 	}
 }
+
+// An answer no question waits for (a late answer to a closed question, or
+// one a client sent with no question open) must not stop the input: the
+// reader used to block on the unbuffered answers channel, and every later
+// line (the person's next message, an interrupt) was never read, the engine
+// idle and its clients waiting (2026-12-08).
+func TestInputStreamStrayAnswerDoesNotBlock(t *testing.T) {
+	s := newInputStreamFrom(strings.NewReader(
+		`{"type":"answer","value":"late","ask_id":"q0"}` + "\n" + `{"type":"user","content":"hi"}` + "\n"))
+	if got := drain(t, s); len(got) != 1 || got[0] != "hi" {
+		t.Fatalf("messages = %q, want [hi]", got)
+	}
+}

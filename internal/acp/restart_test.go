@@ -90,13 +90,20 @@ func TestRestartIdleAnswersPrompt(t *testing.T) {
 	})
 }
 
-// A turn_state idle that is not after a gap (the one after a turn's done)
-// ends nothing by itself: a prompt sent after it waits for its own turn.
+// A turn_state idle that is not after a gap (the one after the last
+// turn's done) ends nothing for a prompt whose turn has not started: it
+// waits for its own turn. The idle state after its turn started is that
+// turn's end (settle), and the done answers it first.
 func TestIdleTurnStateNoGap(t *testing.T) {
-	r, _, ch := restartRig(t)
-	r.d.emit(&proto.TurnState{Phase: proto.PhaseIdle, Queued: []proto.QueuedMsg{}})
-	pending(t, ch, "idle turn_state, no gap")
-	r.d.emit(&proto.Done{})
+	r := newRig(t)
+	sid := r.newSession()
+	ch := r.prompt(sid, "go")
+	r.d.next()
+	r.d.emit(&proto.TurnState{Phase: proto.PhaseIdle, Queued: []proto.QueuedMsg{}},
+		&proto.UserEcho{ID: "m1", Content: "go"})
+	time.Sleep(2 * settleWait)
+	pending(t, ch, "idle turn_state before the prompt's turn")
+	r.d.emit(&proto.Turn{Kind: "user"}, &proto.Done{})
 	endedTurn(t, ch)
 }
 
