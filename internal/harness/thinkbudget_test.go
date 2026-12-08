@@ -267,3 +267,43 @@ func TestRoundOpts_PlanPhaseStepUp(t *testing.T) {
 		t.Errorf("after a forced step-up: %d, want 24576", n)
 	}
 }
+
+// A step of the model's own doing with no effort word is budgeted as
+// planning is: 6144, doubled per step-up rung. It went out with none, and
+// basalt injects none: such requests thought to the 32768 output cap
+// (held-out v8 run, 2026-12-07).
+func TestRoundOpts_UnwordedStepBudget(t *testing.T) {
+	capsHome(t)
+	srv := newLevelServer(t, []string{"low", "medium", "xhigh"})
+	c := srv.client()
+	SetReasoningDialect(c, llm.DialectOpenAI)
+	h, _ := leanHarness(t, func(cfg *Config) { cfg.Client = c; cfg.NoPlanAdvance = true; cfg.Effort = "medium" })
+	tok := h.lean.token
+	build := func() int {
+		t.Helper()
+		opts := &llm.ChatOpts{}
+		if _, ok := h.roundOpts(opts, tbWindow, tbPrompt); !ok {
+			t.Fatal("no generation budget")
+		}
+		return budgetOf(opts)
+	}
+	if _, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": "mine", "done_when": "ok"}); msg != "" {
+		t.Fatal(msg)
+	}
+	if _, msg := ctlCall(t, h, tok, "plan.start", map[string]any{"id": "1"}); msg != "" {
+		t.Fatal(msg)
+	}
+	if n := build(); n != 6144 || h.sentPhase.Load() != "step" {
+		t.Fatalf("own step, no word: %d %v, want 6144 step", n, h.sentPhase.Load())
+	}
+	h.leanNoteResult(true)
+	h.leanNoteResult(true)
+	if n := build(); n != 12288 {
+		t.Errorf("after a step-up: %d, want 12288", n)
+	}
+	// The person's /effort: nothing of lean's, as for a worded step.
+	h.effortHere.Store(true)
+	if n := build(); n != -1 {
+		t.Errorf("with /effort here: %d, want none", n)
+	}
+}

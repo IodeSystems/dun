@@ -30,9 +30,10 @@ import (
 // 6144, high the request's whole reserve (max_tokens less thinkAnswerRoom,
 // so the answer keeps room after the cut). DUN_THINK_BUDGET overrides
 // ("low=2048,medium=6144,high=12288"). A step-up raises the budget one word
-// per rung (low → medium → high). No step doing (planning, waiting on
-// children, lean off): nothing changes — the request carries what it did
-// before (see stepBudgetOpts).
+// per rung (low → medium → high). A step doing with no word (the model's
+// own steps, the current-ask step, a child's decimal) is budgeted as
+// planning is (leanUnwordedStep). Lean off: nothing changes — the request
+// carries what it did before (see stepBudgetOpts).
 //
 // Outside a step, in lean mode, the time is budgeted too (eval, 2026-11-27:
 // 70% of reasoning tokens fell outside steps): planning (no step doing, none
@@ -162,6 +163,9 @@ func (h *Harness) roundOpts(opts *llm.ChatOpts, window, promptTokens int) (gen i
 //     and no /effort of the person's: the step's budget.
 //   - Lean, no step doing, no /effort of the person's: the plan or between
 //     budget (leanPhase), unless set to 0.
+//   - Lean, a step of this harness's doing with no effort word, no
+//     /effort of the person's: plan's budget raised by the step's step-up
+//     (leanUnwordedStep).
 //   - Otherwise the request is as before, but for the openai dialect: there
 //     agentkit before v0.45 dropped any budget, and since then sends it, so
 //     the window budget applyGeneration put there is taken off — the
@@ -181,6 +185,12 @@ func (h *Harness) stepBudgetOpts(opts *llm.ChatOpts) (int, string) {
 			opts.ReasoningBudgetTokens = &n
 			opts.ReasoningBudgetMessage = llm.DefaultBudgetMessage
 			return n, phase
+		}
+	} else if bump, ok := h.leanUnwordedStep(); ok {
+		if n, ok := phaseThinkBudget(thinkPlan, bump, opts.MaxTokens); ok {
+			opts.ReasoningBudgetTokens = &n
+			opts.ReasoningBudgetMessage = llm.DefaultBudgetMessage
+			return n, thinkStep
 		}
 	}
 	if namedDialect(h.client) == llm.DialectOpenAI {
@@ -209,6 +219,31 @@ func (h *Harness) leanPhase() string {
 		}
 	}
 	return thinkPlan
+}
+
+// leanUnwordedStep reports a step of this harness's doing with no effort
+// word a budget is set for — the model's own steps and the current-ask
+// step carry none, a child's decimal is not a word — and its step-up
+// rungs. Such a step is budgeted as planning is (plan's number, doubled per
+// rung, at most the reserve). It went out with no budget, on the reading
+// that the endpoint caps it (corrallm injected at most 8192); basalt
+// injects none, and in the v8 held-out run (2026-12-07) these 610 of 2539
+// requests thought up to the 32768 output cap: 37 of the 48 requests over
+// 8k tokens, and every one cut at the cap with no answer.
+func (h *Harness) leanUnwordedStep() (bump int, ok bool) {
+	if h.effortHere.Load() {
+		return 0, false
+	}
+	id, eff := h.leanStep()
+	if id == "" || slices.Contains(thinkWords, eff) {
+		return 0, false
+	}
+	h.lean.mu.Lock()
+	if id == h.lean.bumpStep {
+		bump = h.lean.bump
+	}
+	h.lean.mu.Unlock()
+	return bump, true
 }
 
 // leanPhaseBump is the step-up's rungs outside a step (leaneffort.go: the

@@ -1102,6 +1102,13 @@ A step-up raises the budget one word per rung. Outside a step, in lean
 mode, the time is budgeted too (70% of reasoning tokens fell there): planning
 (no step started yet) 6144, between steps (none doing, one started or done
 before) 4096; `DUN_THINK_BUDGET="plan=6144,between=4096"`, 0 sends nothing.
+A step doing with no effort word (the model's own steps, the current-ask
+step, a child's decimal) is budgeted as planning is: plan's number, doubled
+per step-up rung, at most the reserve. It used to go out with none, on the
+reading that the endpoint caps it (corrallm injected at most 8192). basalt
+injects none: in the v8 held-out run (2026-12-07) 610 of 2539 requests went
+out unbudgeted, 37 of the 48 over 8k tokens were among them, and three
+thought to the 32768 output cap and were cut with no answer.
 Every budget is clamped to max_tokens less 4096. Lean off: nothing changes — in the openai dialect
 no budget is sent (agentkit before v0.45 dropped one; corrallm then injects
 its own, at most 8192), in the others the request is as it was. Probed
