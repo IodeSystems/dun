@@ -3381,3 +3381,17 @@ on a 131k window shaped to 96k: "newest 4 kept (102.5k) · history 112.8k →
   (`TestHarness_ReplaysOnlyTheTurnsReasoning`: round 2 of a turn carries
   round 1's reasoning, the next user turn carries none;
   `TestReplay_RefusalLearnedStoredAndTurnedOff`). Not yet measured live.
+
+## The harbor adapter tells dun the trial's time limit (2026-12-07)
+
+- **What.** `examples/harbor/dun_agent.py` passes `--deadline <s>`: the
+  trial's agent timeout resolved as harbor resolves it (the run's
+  override, else the task's `[agent] timeout_sec`, capped at
+  `max_timeout_sec`, times the multiplier; from the trial's `config.json`
+  and the task's `task.toml`), less 5% (at least 60 s, never under half).
+  dun then warns at 50/75/90%, stops at it and exits 0. `--timeout 24h`
+  stays as the backstop. `DUN_HARBOR_DEADLINE=off` turns it off.
+- **Why.** Harbor gives the effective agent timeout only to its oracle
+  agent. dun ran under `--timeout 24h` and was never warned: 0 of 73
+  trials on 2026-12-07 saw a `[deadline]` note, and a harbor kill landed
+  mid-step with nothing written (aw4 i_1m947a0bxegaphw0pbj789 item 2).

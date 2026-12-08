@@ -127,5 +127,35 @@ class T(unittest.TestCase):
         self.assertEqual((r["model"], r["provider"], r["tier"], r["effort"], r["cost"]), ("small", "gw", "fast", "low", 0.25))
 
 
+    def test_agent_deadline_from_trial_config(self):
+        # Harbor tells only its oracle the agent timeout: the adapter resolves
+        # it from the trial's config.json and the task's task.toml, as harbor
+        # does, less a margin (i_1m947a0bxegaphw0pbj789, 2026-12-07).
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            task = d / "task"
+            task.mkdir()
+            (task / "task.toml").write_text("[agent]\ntimeout_sec = 900.0\n")
+            trial = d / "trial"
+            trial.mkdir()
+            cfg = {"task": {"path": str(task)}, "agent_timeout_multiplier": 4.0,
+                   "agent": {"override_timeout_sec": None, "max_timeout_sec": None}}
+            (trial / "config.json").write_text(json.dumps(cfg))
+            self.assertEqual(da.agent_deadline_sec(trial), 3600 - 180)  # 5% of 3600
+            cfg["agent"]["max_timeout_sec"] = 100.0  # capped before the multiplier
+            (trial / "config.json").write_text(json.dumps(cfg))
+            self.assertEqual(da.agent_deadline_sec(trial), 400 - 60)  # at least 60 s
+            cfg["agent"]["override_timeout_sec"] = 50.0
+            cfg["agent"]["max_timeout_sec"] = None
+            cfg["agent_timeout_multiplier"] = 1.0
+            (trial / "config.json").write_text(json.dumps(cfg))
+            self.assertEqual(da.agent_deadline_sec(trial), 25)  # never under half
+            (task / "task.toml").write_text("[verifier]\ntimeout_sec = 60.0\n")
+            cfg["agent"]["override_timeout_sec"] = None
+            (trial / "config.json").write_text(json.dumps(cfg))
+            self.assertIsNone(da.agent_deadline_sec(trial))  # no agent timeout
+            self.assertIsNone(da.agent_deadline_sec(d / "missing"))
+
+
 if __name__ == "__main__":
     unittest.main()

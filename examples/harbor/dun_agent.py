@@ -100,6 +100,45 @@ CHILD_RE = re.compile(r"^(?P<id>.+\.sub(?P<num>\d+))\.jsonl$")
 TIMEOUT = os.environ.get("DUN_HARBOR_TIMEOUT", "24h")
 
 
+def agent_deadline_sec(trial_dir: Path) -> "float | None":
+    """The trial's agent timeout, less a margin, in seconds; None when unknown.
+
+    Harbor hands the effective agent timeout only to its oracle agent, so an
+    installed agent is never told it: dun ran under --timeout 24h, its deadline
+    warnings never fired, and a 15-minute task was cut by harbor mid-step with
+    nothing written (aw4 i_1m947a0bxegaphw0pbj789 item 2; 2026-12-07: 0 of 73
+    trials saw a [deadline] note). It is resolved here as harbor's
+    Trial._compute_agent_timeout_sec does: the run's override or the task's
+    [agent] timeout_sec, capped at max_timeout_sec, times the multiplier, from
+    the trial's config.json (beside logs_dir) and the task's task.toml. The
+    margin (5%, at least 60 s) is for dun to end its last step and exit before
+    harbor kills it. DUN_HARBOR_DEADLINE=off turns it off.
+    """
+    if os.environ.get("DUN_HARBOR_DEADLINE", "").strip().lower() in ("off", "0", "none"):
+        return None
+    try:
+        import tomllib
+
+        cfg = json.loads((trial_dir / "config.json").read_text())
+        agent = cfg.get("agent") or {}
+        base = agent.get("override_timeout_sec")
+        if base is None:
+            task = tomllib.loads((Path(cfg["task"]["path"]) / "task.toml").read_text())
+            base = (task.get("agent") or {}).get("timeout_sec")
+        if base is None:
+            return None
+        cap = agent.get("max_timeout_sec") or float("inf")
+        mult = cfg.get("agent_timeout_multiplier")
+        if mult is None:
+            mult = cfg.get("timeout_multiplier") or 1.0
+        total = min(float(base), cap) * float(mult)
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+    if total <= 0:
+        return None
+    return max(total - max(60.0, total * 0.05), total / 2)
+
+
 def usage_totals(lines) -> "tuple[int, int, int] | None":
     """(processed, cached, generated) from dun's event lines, or None.
 
@@ -405,6 +444,10 @@ class Dun(BaseInstalledAgent):
             env[var] = remote
         # A seed plan: uploaded, then dun starts with it (--plan, lean mode only).
         plan_arg = ""
+        # The task's own time limit, so dun warns at 50/75/90% and stops at it
+        # (agent_deadline_sec); --timeout stays the 24h backstop.
+        dl = agent_deadline_sec(self.logs_dir.parent)
+        deadline_arg = f" --deadline {int(dl)}s" if dl else ""
         seed_dir = os.environ.get("DUN_SEED_PLAN_DIR")
         if seed_dir:
             seed = Path(seed_dir) / f"{environment.environment_name}.md"
@@ -456,7 +499,7 @@ class Dun(BaseInstalledAgent):
                     'case "$d" in /proc|/sys|/dev|/logs|/installed-agent|"$PWD") continue;; esac; '
                     '''p="$p${p:+,}\\"$d\\":{\\"on\\":true,\\"mode\\":\\"write\\",\\"index\\":false}"; done; '''
                     f"printf '{{\"paths\":{{%s}}}}' \"$p\" > {HOME}/paths.json; "
-                    f'{dun} --engine --non-interactive --workspace "$PWD" --timeout {TIMEOUT}{plan_arg} < {TASK} > {LOG} 2> /logs/agent/dun.stderr; '
+                    f'{dun} --engine --non-interactive --workspace "$PWD" --timeout {TIMEOUT}{deadline_arg}{plan_arg} < {TASK} > {LOG} 2> /logs/agent/dun.stderr; '
                     # dun exits 3 when its last turn ended on the model endpoint
                     # failing (dun/headless_exit.go): passed on, so harbor raises
                     # NonZeroAgentExitCodeError and run.sh stops, rather than a
