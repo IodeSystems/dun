@@ -3211,3 +3211,21 @@ corrallm/basalt, 4x time), each filed in aw4 and fixed together.
   rescue.go's text match now includes it. agentkit's typed check
   (bodyIsInputTooLarge) misses it too: fixed there, for its next release.
 
+
+## Exec refuses a pattern kill that reaches dun's own tree (2026-11-30, 2026-12-07)
+
+- **What** (selfkillguard.go, i_1m8nb840a2z2kcf4j8r2ez). An exec command
+  with `pkill -f`, `pgrep -f` or `killall -r` (alone, or feeding kill
+  through `$(…)`, backticks or `| xargs kill`) whose pattern matches the
+  cmdline of dun or an ancestor is refused before it runs. The refusal
+  names the process and says to kill by exact PID; it does not offer a
+  narrower pattern (Carl's standing rule: no pattern kills).
+- **Why 2026-12-07.** The first guard split the command on whitespace, so
+  `pkill -f 'x'` kept its quotes and matched nothing, `-af`, `-fl` and
+  `--full` were not seen as -f, and a quoted `a|b` was cut at the `|`. It
+  also matched the NUL-joined cmdline where pkill matches argv joined with
+  spaces. The command is now read as sh reads it (quotes, clustered and
+  long flags, substitutions), and matched as pkill matches.
+- **Not covered.** A kill by name without -f (`pkill python`, `killall
+  dun`) matches the 15-character process name and is not guarded. The
+  ancestors are read from /proc, so on macOS the guard sees none.

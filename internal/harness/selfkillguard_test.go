@@ -61,8 +61,9 @@ func TestSelfKillGuardRefusesAncestorPattern(t *testing.T) {
 	if !strings.Contains(got, "dun_agent.py") && !strings.Contains(got, "convert_masks") {
 		t.Errorf("refusal does not name the matched process: %q", got)
 	}
-	// ... and suggests kill by pid, pkill -x, or a narrower pattern.
-	if !strings.Contains(got, "kill <pid>") || !strings.Contains(got, "-x") || !strings.Contains(got, "narrower pattern") {
+	// ... and says to kill by exact PID — not a narrower pattern: the
+	// owner's rule is no pattern kills (i_1m8nb840a2z2kcf4j8r2ez, 2026-12-07).
+	if !strings.Contains(got, "kill <pid>") || !strings.Contains(got, "exact PID") || strings.Contains(got, "narrower pattern") {
 		t.Errorf("refusal does not suggest a safe alternative: %q", got)
 	}
 
@@ -102,5 +103,66 @@ func TestSelfKillGuardRefusesAncestorPattern(t *testing.T) {
 	}
 	if got != "ran\n" {
 		t.Errorf("plain command output %q", got)
+	}
+}
+
+// TestSelfKillGuardShellForms: the pattern kills that got through the first
+// guard (i_1m8nb840a2z2kcf4j8r2ez, 2026-12-07). It split the command on
+// whitespace, so a quoted pattern kept its quotes and never matched; it
+// looked for the token "-f" only, so -af, -fl and --full went by; it split
+// on '|' inside quotes; and it matched the NUL-joined cmdline, where pkill
+// -f matches with the NULs as spaces, so a pattern spanning two argv words
+// never matched. Each of these, run for real, kills the wrapper.
+func TestSelfKillGuardShellForms(t *testing.T) {
+	saved := selfKillGuardCmdline
+	selfKillGuardCmdline = func() []string {
+		return []string{
+			"/usr/bin/python\x00examples/harbor/dun_agent.py\x00convert_masks.py --run\x00",
+			"/usr/local/bin/dun\x00-p\x00convert the masks\x00",
+		}
+	}
+	t.Cleanup(func() { selfKillGuardCmdline = saved })
+
+	for _, command := range []string{
+		`pkill -f 'convert_masks'`,
+		`pkill -f "convert_masks.py --run"`,
+		`pkill -f "dun_agent.py convert_masks"`, // spans two argv words
+		`pkill -f 'zzz|convert_masks'`,
+		`pgrep -af convert_masks`,
+		`pgrep -fl convert_masks | xargs kill`,
+		`pkill -9 -ef convert_masks`,
+		`pkill --full convert_masks`,
+		`pkill -f -- convert_masks`,
+		`pkill -fi CONVERT_MASKS`,
+		`kill -9 $(pgrep -af convert_masks)`,
+		"kill `pgrep -f convert_masks`",
+		`pkill -f "python.*dun_agent"`,
+		`killall --regexp 'dun$'`,
+		`sleep 1 && pkill -f convert_masks`,
+	} {
+		_, _, reason, ok := selfKillGuard(command)
+		if ok {
+			t.Errorf("%s: not refused", command)
+			continue
+		}
+		// The owner's rule: never a pattern kill; kill by exact PID.
+		if !strings.Contains(reason, "exact PID") {
+			t.Errorf("%s: refusal does not say to kill by exact PID: %q", command, reason)
+		}
+	}
+
+	// Still allowed: patterns that match nothing in the tree, -x (the
+	// pattern must match the WHOLE cmdline), an option's argument that is
+	// not the pattern, and the words quoted where they are not a command.
+	for _, command := range []string{
+		`pkill -f 'zzz-not-in-the-tree'`,
+		`pkill -x -f "convert_masks.py --run"`,
+		`pgrep -u convert_masks -f zzz`,
+		`echo "pkill -f convert_masks"`,
+		`kill 12345`,
+	} {
+		if _, _, reason, ok := selfKillGuard(command); !ok {
+			t.Errorf("%s: refused: %q", command, reason)
+		}
 	}
 }
