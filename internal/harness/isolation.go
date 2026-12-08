@@ -21,21 +21,30 @@ func (h *Harness) Rehoist(workspace string, wt *Worktree, dockerOn bool) {
 	h.cfg.Workspace = workspace
 	h.cfg.Worktree = wt
 	image := dockerImageOrDefault(h.cfg.DockerImage)
-	// The outgoing backend's shell is nobody's now. Closed in the background
-	// because Close waits on the shell's lock, and a command may still be
-	// running in it — rehoisting must not block on someone else's build.
-	if old, ok := h.cfg.Exec.(*HostShell); ok {
-		go old.Close()
-	}
+	mounts := h.cfg.ExtraMounts
+	h.srvMu.Unlock()
+	var b ExecBackend
 	if dockerOn {
-		h.cfg.Exec = DockerExec{Dir: workspace, Image: image, Network: true, ExtraMounts: h.cfg.ExtraMounts, TmpDir: h.isoTmp()}
+		b = DockerExec{Dir: workspace, Image: image, Network: true, ExtraMounts: mounts, TmpDir: h.isoTmp()}
 	} else {
 		// Host: persistent shell so exports survive between exec calls while
 		// the working directory resets to the project root each time.
-		h.cfg.Exec = &HostShell{Dir: workspace}
+		b = &HostShell{Dir: workspace}
 	}
-	h.cfg.Exec = h.withExecEnv(h.cfg.Exec)
+	// Outside srvMu: withExecEnv reads the backend under it (mcpxBase),
+	// which a server's announce goroutine does too; it read it unlocked
+	// while this wrote it (i_1m7x2eyh3ds49p8tnnts27, 2026-12-07).
+	b = h.withExecEnv(b)
+	h.srvMu.Lock()
+	old := h.cfg.Exec
+	h.cfg.Exec = b
 	h.srvMu.Unlock()
+	// The outgoing backend's shell is nobody's now. Closed in the background
+	// because Close waits on the shell's lock, and a command may still be
+	// running in it — rehoisting must not block on someone else's build.
+	if old, ok := old.(*HostShell); ok {
+		go old.Close()
+	}
 	h.restoreIsoTmp()
 	h.applyTools()
 }

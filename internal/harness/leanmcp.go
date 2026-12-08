@@ -403,7 +403,13 @@ func (h *Harness) mcpxReady(ctx context.Context, id string) (mcpserver.Server, e
 // mcpxBase is the dir this harness's mcpx files go under: the isolation
 // tmp its bash sees (a container's mount, else its own, else the root's).
 func (h *Harness) mcpxBase() string {
-	if d, ok := h.cfg.Exec.(DockerExec); ok && d.TmpDir != "" {
+	// Under srvMu: Rehoist and SetExec swap the backend while a server's
+	// announce goroutine links modules here, a data race under -race
+	// (i_1m7x2eyh3ds49p8tnnts27, 2026-12-07). So no caller may hold srvMu.
+	h.srvMu.Lock()
+	d, ok := h.cfg.Exec.(DockerExec)
+	h.srvMu.Unlock()
+	if ok && d.TmpDir != "" {
 		return d.TmpDir
 	}
 	if t := h.isoTmp(); t != "" {

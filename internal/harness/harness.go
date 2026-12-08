@@ -1184,7 +1184,12 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 		}
 		return nil, err
 	}
-	h.cfg.Exec = h.withExecEnv(h.cfg.Exec)
+	// withExecEnv reads the backend under srvMu (mcpxBase), and a server
+	// that came up in the grace may be announcing already.
+	ex := h.withExecEnv(h.cfg.Exec)
+	h.srvMu.Lock()
+	h.cfg.Exec = ex
+	h.srvMu.Unlock()
 	h.writeHarnessInfo()
 	// Tools, Dispatch, System and Preparer all depend on WHICH servers are
 	// running, and that changes mid-session (/rag on, /lsp off). applyTools
