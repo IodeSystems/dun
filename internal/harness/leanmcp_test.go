@@ -844,3 +844,35 @@ func TestLeanMCP_DockerNodeProbe(t *testing.T) {
 		}
 	}
 }
+
+// A server that fails in the background after the session's grace, while the
+// session is idle, must not wake it (i_1m99g3s3m9qw91121yv5f0, 2026-12-07: a
+// gdrive start timing out after the answer was given cost a model turn of its
+// own). The notice is an aside: it rides the next turn or tool result. It
+// says why the server is not available.
+func TestLeanMCP_BackgroundFailureIsAnAside(t *testing.T) {
+	old := leanServerGrace
+	leanServerGrace = 200 * time.Millisecond
+	t.Cleanup(func() { leanServerGrace = old })
+	h, _ := leanHarness(t, func(c *Config) {
+		c.Servers = []mcpserver.Server{{ID: "slow", Command: "sh", Timeout: 1, Autostart: true,
+			Args: []string{"-c", "sleep 30"}}} // never speaks MCP
+	})
+	if !strings.Contains(h.Session.System, "- slow (starting)") {
+		t.Fatalf("prompt:\n%s", h.Session.System)
+	}
+	leanWait(t, "the change notice", func() bool { return strings.Contains(queuedText(h), "MCP servers changed:") })
+	h.noteMu.Lock()
+	defer h.noteMu.Unlock()
+	for _, q := range h.queue {
+		if !strings.Contains(q.text, "MCP servers changed:") {
+			continue
+		}
+		if q.policy().causesTurn {
+			t.Errorf("the notice causes a turn (kind %v): %q", q.kind, q.text)
+		}
+		if !strings.Contains(q.text, "- slow (not available: timed out)") {
+			t.Errorf("no reason in the notice: %q", q.text)
+		}
+	}
+}

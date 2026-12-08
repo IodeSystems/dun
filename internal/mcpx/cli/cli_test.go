@@ -145,12 +145,18 @@ func TestRun(t *testing.T) {
 
 func TestServerLine(t *testing.T) {
 	for want, s := range map[string]protocol.Server{
-		"- a (1 tool)":                  {ID: "a", State: protocol.StateRunning, Tools: 1},
-		"- b (off): x":                  {ID: "b", State: protocol.StateOff, Description: "x"},
-		"- c (starting)":                {ID: "c", State: protocol.StateStarting},
-		"- d (not available)":           {ID: "d", State: protocol.StateFailed, Error: "boom"},
-		"- e (starts on first use)":     {ID: "e", State: protocol.StateStopped},
-		"- f (needs login): issue work": {ID: "f", State: protocol.StateRunning, Tools: 3, Auth: protocol.Auth{State: protocol.AuthNeedsLogin}, Description: "issue work"},
+		"- a (1 tool)":                                   {ID: "a", State: protocol.StateRunning, Tools: 1},
+		"- b (off): x":                                   {ID: "b", State: protocol.StateOff, Description: "x"},
+		"- c (starting)":                                 {ID: "c", State: protocol.StateStarting},
+		"- d (not available: start failed)":              {ID: "d", State: protocol.StateFailed, Error: "boom"},
+		"- d2 (not available)":                           {ID: "d2", State: protocol.StateFailed},
+		"- g (not available: timed out)":                 {ID: "g", State: protocol.StateFailed, Error: "mcp: initialize g: context deadline exceeded"},
+		"- h (not available: not installed)":             {ID: "h", State: protocol.StateMissing, Error: "npx: not found"},
+		"- i (not available: auth failed)":               {ID: "i", State: protocol.StateFailed, Error: "mcp: 401 Unauthorized"},
+		"- j (not available: could not run its command)": {ID: "j", State: protocol.StateFailed, Error: `exec: "uvx": executable file not found in $PATH`},
+		"- k (not available: kept exiting)":              {ID: "k", State: protocol.StateFailed, Error: "exited 4 times in 1m0s; not restarted (/bin/x, 1.0)"},
+		"- e (starts on first use)":                      {ID: "e", State: protocol.StateStopped},
+		"- f (needs login): issue work":                  {ID: "f", State: protocol.StateRunning, Tools: 3, Auth: protocol.Auth{State: protocol.AuthNeedsLogin}, Description: "issue work"},
 	} {
 		if got := ServerLine(s); got != want {
 			t.Errorf("%q, want %q", got, want)

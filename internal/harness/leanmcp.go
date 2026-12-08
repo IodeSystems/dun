@@ -632,7 +632,8 @@ func (h *Harness) leanMCPSection() string {
 // told: a notice with each changed line ("(removed)" for one gone), and
 // tools, the direct servers' tool list change (leanDirectDelta), in the
 // same notice; and links the modules again. Asynchronous: called where a
-// start, a stop or a mode change rebuilds the tools.
+// start, a stop or a mode change rebuilds the tools. The notice is an aside:
+// it never causes a turn.
 func (h *Harness) leanMCPAnnounce(tools string) {
 	if h.lean.token == "" {
 		return
@@ -681,8 +682,13 @@ func (h *Harness) leanMCPAnnounce(tools string) {
 		if tools != "" {
 			parts = append(parts, tools)
 		}
+		// An aside, not a notification (i_1m99g3s3m9qw91121yv5f0, 2026-12-07):
+		// a server failing or coming up in the background is passive news, and
+		// a notification woke an idle session for a turn of its own — after the
+		// answer was given, to be told gdrive timed out. It rides the next
+		// tool result or the next turn that runs anyway, as toolSetDelta's does.
 		if len(parts) > 0 {
-			h.Notify(strings.Join(parts, "\n"))
+			h.Aside(strings.Join(parts, "\n"))
 		}
 	}()
 }

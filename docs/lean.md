@@ -148,14 +148,20 @@ MCP servers: `dunctl mcp <server> --help` lists a server's tools; Python `from d
 A direct server's line ends ` (direct: tools in your list)`.
 
 The count is the tools on (switches apply); "(needs login)", "(starting)",
-"(not available)" replace it. The blurb, at most 60 characters: the
+"(not available: <why>)" replace it. The why is a few stable words (timed
+out, auth failed, could not run its command, not installed, kept exiting,
+unreachable, exited, start failed), never the raw error: a line that
+changes is a notice. The blurb, at most 60 characters: the
 server's `description` in mcp.json, else its extension manifest's line,
 else the first sentence of its initialize instructions, else its serverInfo
 title or name. Never a tool's name or schema. A server that starts, stops,
 or changes its tools later (`tools/list_changed`: dun restarts it to list
 them again, at most once per 10 s, since agentkit does not re-list) is a
 notice in the same form (`MCP servers changed:`); `dunctl mcp` prints the
-same lines, off servers too.
+same lines, off servers too. The notice is an aside: it rides the next tool
+result or the next turn that runs anyway, and never wakes an idle session
+(i_1m99g3s3m9qw91121yv5f0, 2026-12-07: a gdrive start that timed out after
+the answer was given cost a model turn of its own, to say so).
 
 The runtimes are written into `<isoTmp>/lib` (a child's `lib.<n>`), and
 each running server's generated module is linked there

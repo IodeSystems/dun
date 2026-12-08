@@ -328,12 +328,53 @@ func ServerLine(s protocol.Server) string {
 		what = "starts on first use"
 	default:
 		what = "not available"
+		if why := failReason(s); why != "" {
+			what += ": " + why
+		}
 	}
 	line := fmt.Sprintf("- %s (%s)", s.ID, what)
 	if s.Description != "" {
 		line += ": " + s.Description
 	}
 	return line
+}
+
+// failReason is a few stable words on why a server is not available, from
+// its state and Error: "" when nothing is known. Short and stable on
+// purpose: the line is in the prompt, and a lean session's notice is sent
+// when a line changes, so a raw error (a port, a pid, a time) would make
+// every retry news (i_1m99g3s3m9qw91121yv5f0, 2026-12-07: the model was
+// told "gdrive (not available)" and nothing on why).
+func failReason(s protocol.Server) string {
+	if s.State == protocol.StateMissing {
+		return "not installed"
+	}
+	e := strings.ToLower(s.Error)
+	has := func(subs ...string) bool {
+		for _, sub := range subs {
+			if strings.Contains(e, sub) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case e == "":
+		return ""
+	case has("deadline exceeded", "timed out", "timeout"):
+		return "timed out"
+	case has("401", "403", "unauthorized", "forbidden", "oauth", "login"):
+		return "auth failed"
+	case has("executable file not found", "no such file", "permission denied", "exec format", "fork/exec"):
+		return "could not run its command"
+	case has("not restarted"):
+		return "kept exiting"
+	case has("connection refused", "no such host", "network is unreachable"):
+		return "unreachable"
+	case has("eof", "exited", "exit status", "broken pipe"):
+		return "exited"
+	}
+	return "start failed"
 }
 
 func (c *cmd) servers() int {

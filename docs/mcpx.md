@@ -236,8 +236,9 @@ error (they are redacted).
   A direct server's line ends ` (direct: tools in your list)`.
 
   Form `- <id> (<n> tools | 1 tool | off | needs login | starting | starts on
-  first use | not available): <description>`. No tool names or schemas.
-  Later changes arrive as a notice in the same form.
+  first use | not available: <why>): <description>`. No tool names or
+  schemas. Later changes arrive as a notice in the same form, an aside
+  (it never wakes an idle session).
 - The description (60 characters at most) is, in order: `description` in the
   server's `mcp.json` entry; dun's own text for built-in extensions; the
   first sentence of the server's `instructions`; its title or name. Write a
