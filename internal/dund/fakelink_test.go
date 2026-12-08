@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -182,7 +183,12 @@ func (l *fakeLink) writeInfo() {
 	b, _ := json.Marshal(proto.EngineInfo{Pid: l.pid, Sock: l.sock, Session: l.session, Version: l.version,
 		Proto: l.proto, Link: proto.LinkVersion, Token: l.token})
 	l.mu.Unlock()
-	_ = os.WriteFile(l.info, b, 0o600)
+	// Atomic, as the real engine's writeInfo is (tmp + rename). A plain
+	// WriteFile let a dund that started while the session was being named
+	// read a truncated entry, remove it as "not an engine entry", and never
+	// end the engine: TestAdoptRefusesAnEngineWithNoSession timed out under
+	// load (i_1m87rx9wm62p25rs7sh46b, 2026-12-07).
+	_ = fsutil.WriteAtomic(l.info, b, 0o600)
 }
 
 // pump numbers the engine's events, as the emitter's writes are.
