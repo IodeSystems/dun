@@ -252,7 +252,7 @@ func main() {
 	deadlineFlag := flag.String("deadline", "", "wall-time budget for the session: an RFC3339 time, or a duration counted from start (unset: DUN_DEADLINE; 0 is off); the model is told it, warned at 50/75/90%, and stops at it")
 	turnLimit := flag.Int("tool-call-turn-limit", 0, "the most tool-call rounds one turn may make (0: DUN_MAX_TURNS, else 2000 with --non-interactive, 400 otherwise); the model is told it, and warned at 80%")
 	settleDelay := flag.Duration("settle-delay", 0, "interactive: how long after a turn that used tools, with no reply and no sign of the person at the TUI, the agent is woken to report what is done, left, or needs them (0 is off; unset: DUN_SETTLE_DELAY, else 2m)")
-	nonInteractive := flag.Bool("non-interactive", false, "with --engine: a run no one answers or reads along (a script, a benchmark): no ask_user, and the model is told it is on its own; exits 1 when the last turn failed")
+	nonInteractive := flag.Bool("non-interactive", false, "with --engine: a run no one answers or reads along (a script, a benchmark): no ask_user, and the model is told it is on its own; exits 1 when the last turn failed, 3 when it failed on the model endpoint (retries spent)")
 	// Set by dun_start (through dund): a worker's reply goes to the MCP client
 	// model, not to a person, and no other session reaches it.
 	workerFlag := flag.Bool("worker", false, "with --engine, set by dun_start: a worker for an MCP client. The prompt leaves out the person-facing parts (answer formatting, thinking headings) and the peer and loop tools")
@@ -1345,7 +1345,8 @@ func main() {
 		if code := engineExit.Load(); code != 0 {
 			// os.Exit skips the defers: what they would do, first.
 			h.Close()
-			fmt.Fprintln(os.Stderr, "dun: the run's last turn failed (its error event says why)")
+			_, why := failedRunExit()
+			fmt.Fprintln(os.Stderr, why)
 			exitLink()
 			os.Exit(int(code))
 		}

@@ -454,7 +454,13 @@ class Dun(BaseInstalledAgent):
                     '''p="$p${p:+,}\\"$d\\":{\\"on\\":true,\\"mode\\":\\"write\\",\\"index\\":false}"; done; '''
                     f"printf '{{\"paths\":{{%s}}}}' \"$p\" > {HOME}/paths.json; "
                     f'{dun} --engine --non-interactive --workspace "$PWD" --timeout {TIMEOUT}{plan_arg} < {TASK} > {LOG} 2> /logs/agent/dun.stderr; '
-                    "echo dun exit $? >> /logs/agent/dun.stderr"
+                    # dun exits 3 when its last turn ended on the model endpoint
+                    # failing (dun/headless_exit.go): passed on, so harbor raises
+                    # NonZeroAgentExitCodeError and run.sh stops, rather than a
+                    # dead endpoint scoring 0.0 (i_1m92c4scr4r71hk0ags6cg,
+                    # 2026-12-07). Any other status (1: the last turn failed
+                    # otherwise) stays the model's outcome, as before.
+                    "rc=$?; echo dun exit $rc >> /logs/agent/dun.stderr; [ $rc -ne 3 ] || exit 3"
                 ),
                 env=env,
             )

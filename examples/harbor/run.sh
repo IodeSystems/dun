@@ -29,7 +29,9 @@
 #
 # A clear error stops the run (exit 2): a trial exception other than an agent
 # timeout, or dun ending before its first model request. Those are the harness's
-# failures, not the model's, and every trial after one would be noise.
+# failures, not the model's, and every trial after one would be noise. A dun
+# whose last turn ended on the model endpoint failing (mid-run too) exits 3,
+# which the adapter passes on: harbor records NonZeroAgentExitCodeError.
 # RewardFileNotFoundError is a harness failure (broken shim), not a model outcome.
 set -euo pipefail
 cd "$(dirname "$0")"

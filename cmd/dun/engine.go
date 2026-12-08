@@ -852,7 +852,8 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 				// refused, the budget cut) exits non-zero, after its error
 				// event; the caller has no one to read the event.
 				if h.NonInteractive() && lastTurnFailed.Load() {
-					engineExit.Store(1)
+					code, _ := failedRunExit() // 3: the endpoint (headless_exit.go)
+					engineExit.Store(code)
 				}
 				return
 			}
@@ -1238,6 +1239,7 @@ func emitFailedUsage(h *harness.Harness, em *emitter, res agent.TurnResult) {
 // already drifted apart once.
 func emitTurnError(sessionCtx context.Context, h *harness.Harness, em *emitter, err error) {
 	lastTurnFailed.Store(true)
+	lastTurnEndpoint.Store(endpointFailed(err))
 	h.RecordTurnError(err)
 	if e := dunconfig.SetupMissing(err); e != nil {
 		err = e

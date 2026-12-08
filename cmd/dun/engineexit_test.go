@@ -113,3 +113,34 @@ func TestEngineExitOnFailedLastTurn(t *testing.T) {
 		t.Errorf("interactive, failed: exit %d, events %v; want 0 with an error event", code, types)
 	}
 }
+
+// failingRunner fails every request with err.
+type failingRunner struct{ err error }
+
+func (r failingRunner) ChatStream(context.Context, []llm.Message, []llm.ToolDef, *llm.ChatOpts) (<-chan llm.StreamChunk, error) {
+	return nil, r.err
+}
+
+// --non-interactive: a run whose last turn ended on the model endpoint
+// failing (the retries spent) exits exitEndpoint, not 1, so a benchmark
+// harness tells "no model answered" from the model's own failure
+// (i_1m92c4scr4r71hk0ags6cg, i_1m8cj3vaq7r446xt3ns8ax, 2026-12-07).
+func TestEngineExitOnEndpointFailure(t *testing.T) {
+	t.Setenv("DUN_TURN_RETRY_BUDGET", "0") // the client's give-up is the turn's
+	for name, err := range map[string]error{
+		"503":     errors.New("llm: retry budget 5m0s exhausted after 5m0s (last status 503)"),
+		"refused": errors.New(`llm: retry budget 5m0s exhausted after 4m56s of transport failures (last: Post "http://192.0.2.1/v1/chat/completions": dial tcp 192.0.2.1:80: connect: connection refused)`),
+		"timeout": errors.New(`llm: do: Post "http://192.0.2.1:5820/v1/chat/completions": dial tcp 192.0.2.1:5820: i/o timeout`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			code, types := runOneShot(t, failingRunner{err}, true)
+			if code != exitEndpoint || !hasType(types, "error") {
+				t.Errorf("exit %d, events %v; want %d with an error event", code, types, exitEndpoint)
+			}
+		})
+	}
+	down := failingRunner{errors.New("llm: retry budget 5m0s exhausted after 5m0s (last status 503)")}
+	if code, _ := runOneShot(t, down, false); code != 0 {
+		t.Errorf("interactive, endpoint down: exit %d, want 0", code)
+	}
+}

@@ -3229,3 +3229,22 @@ corrallm/basalt, 4x time), each filed in aw4 and fixed together.
 - **Not covered.** A kill by name without -f (`pkill python`, `killall
   dun`) matches the 15-character process name and is not guarded. The
   ancestors are read from /proc, so on macOS the guard sees none.
+
+## A headless run's exit status names a dead endpoint (2026-12-07)
+
+- **`--engine --non-interactive` exits 3 when its last turn ended on the
+  model endpoint failing**, 1 when it ended on any other error, 0 when it
+  finished (cmd/dun/headless_exit.go). The endpoint failing is
+  `llm.TransientUpstream` (a gateway status, a 429, a dropped or refused
+  connection, the retry budget spent on them), `harness.NetworkDown` (a dial
+  that timed out, no such host) or a spent key budget. stderr says which.
+- **Why.** A dead endpoint is the harness's failure, not the model's, and
+  harbor scored such trials 0.0 (i_1m92c4scr4r71hk0ags6cg: 17 trials on
+  2026-12-04; i_1m8cj3vaq7r446xt3ns8ax: 2026-11-26). The exit 1 of 87b67834
+  did not reach harbor: the adapter's command ended on `echo`.
+- **The adapter passes on 3 only** (`examples/harbor/dun_agent.py`): harbor
+  raises `NonZeroAgentExitCodeError`, and `run.sh` stops on it. An exit 1 (a
+  400, the turn budget cut, max rounds) stays a model outcome, as it was
+  scored before. Open (Carl): whether 1 should fail the trial too.
+- **Only the last turn counts.** An endpoint that drops out and comes back
+  cost a turn, not the run.
