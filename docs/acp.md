@@ -344,9 +344,10 @@ then **waiting on you**.
   permission is the file-access allow question (its options are
   `fileperm.AllowOptions`; `fileperm.IsAllow`): an ask carries no kind, so
   its options tell it. Until 2026-12-07 an editor with forms got it as a
-  form like any question. With a request the person's own words (the
-  reason the model gets with a no) have no field; the expand question
-  after a yes is a question, and keeps its form.
+  form like any question. A request has no field for the person's own
+  words, the reason the model gets with a no, so a no there is followed
+  by a form asking why (2026-12-08; "The reason after a no", below). The
+  expand question after a yes is a question, and keeps its form.
 - A question (`ask_user`, `dunctl ask`, the expand question) is a form
   when the editor takes forms, else a request or text, as below. The
   engine holds it open, so the turn does not end before it: its text, when
@@ -405,6 +406,24 @@ prompt its answer (the TUI's esc parks a question the same way). A
 question answered elsewhere cancels the request (the SDK sends
 `$/cancel_request`; the spec has no withdraw) and a late reply is not
 read. An editor that fails `elicitation/create` is asked as above.
+
+**The reason after a no.** The file-access allow question is a request
+even with forms, and a request has no text field, so from 2026-12-07 a no
+there reached the model with no reason. Before, the form's `other` took
+the person's words and the model got them ("They said: …",
+`harness/fileaccess.go`). Now, when the person picks `no` and the editor
+takes forms, the bridge follows it with an `elicitation/create` form on
+the same session and tool call (`denyReason`, `elicit.go`): the message
+"You said no to: <question>", one optional text field `reason`, "Why not?
+(optional) — dun tells the model". `accept` with words sends
+`no — <words>`, which `fileperm.ParseAllow` reads as a no with the words
+as its note, the TUI's shape. `decline`, `cancel`, an empty `accept`, a
+failed request, or an editor without forms sends a plain `no`: the no has
+happened and the reason is optional, so the question is never left open
+as text. The question stays held while the form is up, so an answer
+elsewhere or the turn's end withdraws it and nothing is sent. The reason
+form is the bridge's, not the engine's: the TUI and web take words with a
+no already, so the harness asks nothing more. A yes is sent as it is.
 
 ## Config options
 

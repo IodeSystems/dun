@@ -27,7 +27,9 @@ import (
 // (convert.go, turns.go). The one permission dun asks is the file-access
 // allow question (fileperm.IsAllow): until 2026-12-07 an editor with forms
 // got it as a form like any question, not the approval UI it shows for
-// other agents' permissions.
+// other agents' permissions. A request has no field for the person's own
+// words, the reason the model gets with a no, so a no there is followed by
+// a form asking why when the editor takes forms (denyReason, elicit.go).
 
 // onAsk asks a question once (the ask event and turn_state both carry it).
 func (s *session) onAsk(a *proto.Ask) {
@@ -65,11 +67,15 @@ func (s *session) onAsk(a *proto.Ask) {
 func (s *session) permission(ctx context.Context, stop context.CancelFunc, a *proto.Ask) {
 	defer stop()
 	resp, err := s.peer.RequestPermission(ctx, permissionRequest(s.id, a))
-	s.mu.Lock()
-	if s.perm == a.AskID {
-		s.perm, s.permStop = "", nil
-	}
-	s.mu.Unlock()
+	// The question stays held (s.perm) through the reason form after a no,
+	// so an answer elsewhere or the turn's end withdraws that form too.
+	defer func() {
+		s.mu.Lock()
+		if s.perm == a.AskID {
+			s.perm, s.permStop = "", nil
+		}
+		s.mu.Unlock()
+	}()
 	switch {
 	case ctx.Err() != nil:
 		return // answered elsewhere, or the turn ended
@@ -83,7 +89,16 @@ func (s *session) permission(ctx context.Context, stop context.CancelFunc, a *pr
 			s.askText(a)
 			return
 		}
-		_ = s.send("", &proto.Answer{Value: a.Options[i], AskID: a.AskID})
+		v := a.Options[i]
+		if v == fileperm.Deny && fileperm.IsAllow(a.Options) {
+			if why := s.denyReason(ctx, a); why != "" {
+				v += " — " + why // fileperm.ParseAllow: a no, and the words its note
+			}
+			if ctx.Err() != nil {
+				return // answered elsewhere, or the turn ended, while the form was up
+			}
+		}
+		_ = s.send("", &proto.Answer{Value: v, AskID: a.AskID})
 	}
 	// Cancelled: the editor cancels the turn too (session/cancel), and the
 	// interrupt ends the question.

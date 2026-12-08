@@ -135,6 +135,58 @@ func rejectOption(a *proto.Ask) string {
 	return ""
 }
 
+// The reason form after a no to the file-access allow question, which is a
+// session/request_permission (ask.go) and so has no field for the person's
+// own words. Before 2026-12-07 that question was a form whose "other" field
+// took them; this gives them back. It is one optional text field, scoped to
+// the same tool call.
+const fieldReason = "reason"
+
+// reasonRequest is the form asking why the person said no to a.
+func reasonRequest(session string, a *proto.Ask) sdk.CreateElicitationRequest {
+	scope := &sdk.ElicitationSessionScope{SessionId: sdk.SessionId(session)}
+	if a.CallID != "" {
+		scope.ToolCallId = ptr(sdk.ToolCallId(a.CallID))
+	}
+	return sdk.CreateElicitationRequest{Form: &sdk.CreateElicitationForm{
+		Mode:    "form",
+		Message: "You said no to: " + a.Question,
+		Session: scope,
+		RequestedSchema: sdk.ElicitationSchema{
+			Type:  sdk.ElicitationSchemaTypeObject,
+			Title: ptr("dun asks"),
+			Properties: map[string]sdk.ElicitationPropertySchema{
+				fieldReason: {String: &sdk.ElicitationPropertySchemaString{Type: "string",
+					Title: ptr("Why not? (optional) — dun tells the model")}},
+			},
+		},
+	}}
+}
+
+// denyReason asks why, after the person said no to the allow question,
+// when the editor takes forms; "" for no reason. The no has happened: the
+// reason is optional, so decline, cancel, an empty answer or a failed
+// request is a plain no, never the question left open.
+func (s *session) denyReason(ctx context.Context, a *proto.Ask) string {
+	s.mu.Lock()
+	form := s.caps.form
+	s.mu.Unlock()
+	if !form {
+		return ""
+	}
+	resp, err := s.peer.CreateElicitation(ctx, reasonRequest(s.id, a))
+	if err != nil || ctx.Err() != nil || resp.Accept == nil {
+		if err != nil && ctx.Err() == nil {
+			s.log.Info("acp: elicitation/create failed; a no with no reason", "session", s.id, "err", err)
+		}
+		return ""
+	}
+	if v, ok := resp.Accept.Content[fieldReason]; ok && v.String != nil {
+		return strings.TrimSpace(string(*v.String))
+	}
+	return ""
+}
+
 // elicit asks the question as a form. An editor that fails the request is
 // asked as without elicitation: a permission request, or text.
 func (s *session) elicit(ctx context.Context, stop context.CancelFunc, a *proto.Ask) {
