@@ -104,10 +104,10 @@ type jobView struct {
 	w, h  int
 }
 
-func newJobView(id int) jobView {
+func newJobView(id int) *jobView {
 	se := textinput.New()
 	se.Prompt = "/"
-	return jobView{id: id, cmdOpen: true, follow: true, dir: 1, search: se, rowsVer: -1}
+	return &jobView{id: id, cmdOpen: true, follow: true, dir: 1, search: se, rowsVer: -1}
 }
 
 // load reads whatever the log has gained since the last read. A file that got

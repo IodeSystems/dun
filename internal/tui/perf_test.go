@@ -191,6 +191,36 @@ func BenchmarkTokenMessageRoundTrip(b *testing.B) {
 	}
 }
 
+// One keystroke through Update alone (a rune typed into the composer), on a
+// conversation of 200 blocks: what a key queues behind before its frame.
+// tuiModel is copied by value through Update and its helpers, so its size
+// shows up here as B/op (modelsize_test.go keeps it small).
+func BenchmarkUpdateKeypress(b *testing.B) {
+	m := buildModel(200, 8)
+	m.refresh()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		nm, _ := m.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
+		m = nm.(tuiModel)
+		if i%64 == 63 { // keep the composer short
+			m.input.Reset()
+		}
+	}
+}
+
+// One streamed token through Update alone (no View), on 200 blocks.
+func BenchmarkUpdateToken(b *testing.B) {
+	m := buildModel(200, 8)
+	m.refresh()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		nm, _ := m.Update(evMsg{"type": "token", "text": "word "})
+		m = nm.(tuiModel)
+	}
+}
+
 // dun must notice its own stutter: the person hitting it is working, not
 // watching a metric. One warning per session, after enough samples to mean
 // something, naming where the numbers are.

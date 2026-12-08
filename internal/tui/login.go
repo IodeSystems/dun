@@ -132,7 +132,8 @@ func templateNamed(name string) (loginTmpl, bool) {
 // local server whether it is running (a short probe: the answer marks its
 // row, and none leaves the row as it was).
 func (m *tuiModel) openLogin(query string) tea.Cmd {
-	m.logins = newPickList(query, "type to filter")
+	logins := newPickList(query, "type to filter")
+	m.logins = &logins // fresh: copies share it (tui.go)
 	m.loginPicking, m.modelPicking, m.providerForm, m.rolesPicking = true, true, false, false
 	m.loginProbe = map[string]int{}
 	m.logins.sel = m.firstLogin()

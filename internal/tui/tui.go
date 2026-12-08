@@ -174,6 +174,17 @@ func RunTUI(o TuiOpts) error {
 	return err
 }
 
+// tuiModel is a Bubble Tea model held by value: Update and its helpers copy
+// it, many times a key. The big parts (the forms' text fields, the inspector,
+// the job view, the pickers, the search box: textinput.Model is ~7.8 KB each)
+// are held behind pointers, so a copy is a few KB, not ~136 KB
+// (modelsize_test.go). A copy of the model shares them, so each is a fresh
+// value each time its screen opens (openMCPForm, openProviderForm,
+// openModelPicker, openLogin, openJobView, the inspector's "i", "/"), never
+// reset in place: a copy taken before the opening keeps what it had. While a
+// screen is open, two copies of the model share its fields; nothing in dun
+// keeps two (Bubble Tea keeps the one Update returns). newTUIModel fills them
+// with zero values, which is what a closed screen read before.
 type tuiModel struct {
 	proc      *dunProc
 	workspace string
@@ -254,20 +265,20 @@ type tuiModel struct {
 	// and the root's own conversation, stashed while it is (activity.go).
 	scopeAgent   int
 	rootView     convoView
-	scopeFrom    *actKey         // the strip's row the scope was opened from; nil: not from the strip
-	sel          int             // selected message index (convo focus); -1 = none
-	search       textinput.Model // vim-style "/" message search box
-	searching    bool            // typing a search query
-	searchActive bool            // navigating matches (↑/↓ step, esc exits)
-	matches      []int           // convo indices matching the query
-	matchPos     int             // cursor into matches
-	frame        frame           // the last computed layout snapshot — the single geometry truth
-	inspecting   bool            // the tool inspector overlay is open (owns all keys)
-	insp         inspector       // the overlay (valid while inspecting)
-	paging       bool            // the pager has the convo pane (pager.go; owns the keys)
-	pulse        int             // the selection band's pulse step (band.go)
-	drag         mouseSel        // a left-button click or drag in the convo pane (mouse.go)
-	curMaxH      int             // maxH for the streaming reply (see convoEntry.maxH)
+	scopeFrom    *actKey          // the strip's row the scope was opened from; nil: not from the strip
+	sel          int              // selected message index (convo focus); -1 = none
+	search       *textinput.Model // vim-style "/" message search box; a fresh one per "/" (see the note above tuiModel)
+	searching    bool             // typing a search query
+	searchActive bool             // navigating matches (↑/↓ step, esc exits)
+	matches      []int            // convo indices matching the query
+	matchPos     int              // cursor into matches
+	frame        frame            // the last computed layout snapshot — the single geometry truth
+	inspecting   bool             // the tool inspector overlay is open (owns all keys)
+	insp         *inspector       // the overlay (valid while inspecting); a fresh one per opening
+	paging       bool             // the pager has the convo pane (pager.go; owns the keys)
+	pulse        int              // the selection band's pulse step (band.go)
+	drag         mouseSel         // a left-button click or drag in the convo pane (mouse.go)
+	curMaxH      int              // maxH for the streaming reply (see convoEntry.maxH)
 	curMaxKey    int
 	askParked    bool   // a question is open but its picker was put away (askpark.go)
 	flashText    string // a short status-line note (askpark.go)
@@ -313,7 +324,7 @@ type tuiModel struct {
 	// engineRoles is the engine's role table (the settings event; roles.go).
 	engineRoles []roleRow
 	jobViewing  bool           // a job's view has the convo pane (jobview.go; owns the keys)
-	jv          jobView        // the job view (valid while jobViewing)
+	jv          *jobView       // the job view (valid while jobViewing); a fresh one per opening
 	jvGen       int            // which opening of the job view its read timer belongs to
 	dumpSig     chan os.Signal // SIGUSR1 → dump the rendered screen to a debug file
 	paletteSel  int            // highlighted row in the "/" command palette
@@ -397,7 +408,7 @@ type tuiModel struct {
 	pickSel     int               // highlighted session
 	// Model picker (/model): fetch available models, let the user switch.
 	modelPicking bool       // the model picker owns the keys
-	models       pickList   // its search box and highlighted row
+	models       *pickList  // its search box and highlighted row; a fresh one per opening
 	modelRows    []modelRow // every provider's models fetched so far
 	modelErrs    []string   // providers that returned no list
 	modelPending int        // providers not yet answered
@@ -415,11 +426,11 @@ type tuiModel struct {
 	rolesQueued []roleNote
 	// The login's service picker (/login): custom, then the templates.
 	loginPicking bool
-	logins       pickList
+	logins       *pickList      // a fresh one per opening
 	loginProbe   map[string]int // local template id → models it answered with; absent: not answering
 	// The add-provider form (/model add, ctrl+a in the picker).
 	providerForm       bool
-	providerFields     [3]textinput.Model // address, name, key (fieldAddr, fieldName, fieldKey)
+	providerFields     *[3]textinput.Model // address, name, key (fieldAddr, fieldName, fieldKey); a fresh array per opening
 	providerStep       int
 	providerErr        string
 	providerAuto       string               // the name the form filled in from the address; replaced while it is unedited
@@ -435,8 +446,8 @@ type tuiModel struct {
 	rag *ragSetup
 	// The add-MCP-server form (/mcp add).
 	mcpForm      bool
-	mcpFields    [mcpRows]textinput.Model // name, url or command, token or env, then oauth (see mcpform.go)
-	mcpStep      int                      // the field with the cursor
+	mcpFields    *[mcpRows]textinput.Model // name, url or command, token or env, then oauth (see mcpform.go); a fresh array per opening
+	mcpStep      int                       // the field with the cursor
 	mcpErr       string
 	mcpAuto      string // the name filled in from the server row; follows it while unedited (mcpFollowName)
 	mcpToolsWant string // the server whose /mcp tools this TUI asked for (mcptools.go)
@@ -520,15 +531,27 @@ func newTUIModel(proc *dunProc, workspace string) tuiModel {
 	in := newMultilineInput()
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
-	se := textinput.New()
-	se.Prompt = "/"
-	se.Placeholder = "search messages…"
 	// SIGUSR1 → dump the rendered screen (see dumpMsg): the alt-screen hides what
 	// the TUI is showing, so an out-of-band `kill -USR1 <pid>` snapshots it.
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGUSR1)
 	keys, keysErr := loadKeyMap()
-	return tuiModel{proc: proc, workspace: workspace, vpc: &viewportCache{}, input: in, search: se, spin: sp, dumpSig: sig, starting: true, sel: -1, scrollPinned: true, userJump: -1, suggestMode: "off", mouseMode: "all", shown: &shownFrame{}, evlog: newEventRing(), keys: keys, keysErr: keysErr}
+	return tuiModel{proc: proc, workspace: workspace, vpc: &viewportCache{}, input: in, search: newSearchBox(0), spin: sp, dumpSig: sig, starting: true, sel: -1, scrollPinned: true, userJump: -1, suggestMode: "off", mouseMode: "all", shown: &shownFrame{}, evlog: newEventRing(), keys: keys, keysErr: keysErr,
+		// Closed screens' parts, as zero values (see the note above tuiModel).
+		insp: &inspector{}, jv: &jobView{}, models: &pickList{}, logins: &pickList{},
+		providerFields: &[3]textinput.Model{}, mcpFields: &[mcpRows]textinput.Model{}}
+}
+
+// newSearchBox is the "/" message search box at terminal width w (0: not
+// sized yet; the resize sizes it).
+func newSearchBox(w int) *textinput.Model {
+	se := textinput.New()
+	se.Prompt = "/"
+	se.Placeholder = "search messages…"
+	if w > 0 {
+		se.SetWidth(w - 4)
+	}
+	return &se
 }
 func (m tuiModel) Init() tea.Cmd {
 	cmds := []tea.Cmd{m.spin.Tick, m.input.BlinkTick(), waitForDump(m.dumpSig)}

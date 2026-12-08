@@ -75,7 +75,7 @@ func (m *tuiModel) openMCPForm(preset ...string) tea.Cmd {
 	if len(placeholder(given)) > formFieldW(m.w) {
 		given = "what you were given"
 	}
-	m.mcpFields = [mcpRows]textinput.Model{
+	m.mcpFields = &[mcpRows]textinput.Model{ // fresh: copies share it (tui.go)
 		mk(given),
 		mk("filled in from what you were given"),
 		mk("if you were given one"),

@@ -55,7 +55,7 @@ type inspector struct {
 	at        int   // cursor into matches
 }
 
-func newInspector(name, input, output string) inspector {
+func newInspector(name, input, output string) *inspector {
 	if strings.TrimSpace(input) == "" {
 		input = "(no input)"
 	}
@@ -64,7 +64,7 @@ func newInspector(name, input, output string) inspector {
 	}
 	se := textinput.New()
 	se.Prompt = "/"
-	ins := inspector{
+	ins := &inspector{
 		toolName: name,
 		dir:      1,
 		search:   se,

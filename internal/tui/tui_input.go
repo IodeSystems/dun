@@ -298,7 +298,7 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "/":
 			if m.focus == focusConvo {
 				m.searching, m.searchActive, m.matches = true, false, nil
-				m.search.Reset()
+				m.search = newSearchBox(m.w) // fresh, not Reset: copies share it (tui.go)
 				m.search.Focus()
 				m.refresh()
 				return m, textinput.Blink

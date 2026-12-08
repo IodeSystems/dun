@@ -219,7 +219,8 @@ func logoutSlash(m *tuiModel, args []string) tea.Cmd {
 // provider for its models — but for those answered already (have: the
 // login's own check), whose rows are in it from the start.
 func (m *tuiModel) openModelPicker(query string, have ...modelFetchMsg) tea.Cmd {
-	m.models = newPickList(query, "type to search")
+	models := newPickList(query, "type to search")
+	m.models = &models // fresh: copies share it (tui.go)
 	m.modelPicking, m.rolesPicking = true, false
 	m.modelRows, m.modelErrs = nil, nil
 	m.modelGen++
@@ -735,7 +736,7 @@ func (m *tuiModel) openProviderForm(edit *dunconfig.ProviderConfig) tea.Cmd {
 		t.SetWidth(formFieldW(m.w))
 		return t
 	}
-	m.providerFields = [3]textinput.Model{
+	m.providerFields = &[3]textinput.Model{ // fresh: copies share it (tui.go)
 		fieldAddr: mk("e.g. https://openrouter.ai/api/v1"),
 		fieldName: mk("filled in from the address"),
 		fieldKey:  mk("if you were given one"),
