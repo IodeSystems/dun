@@ -124,7 +124,7 @@ func TestElicitText(t *testing.T) {
 	}
 }
 
-// The file-access question takes only its options: no custom field, the
+// A question that takes only its options (NoCustom): no custom field, the
 // select required; decline sends its "no".
 func TestElicitDecline(t *testing.T) {
 	r := newRigCaps(t, formCaps)

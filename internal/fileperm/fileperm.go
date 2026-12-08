@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -32,6 +33,15 @@ const (
 // recommended.
 func AllowOptions() (opts []string, recommended []string) {
 	return []string{AllowSession, AllowProject, AllowEverywhere, Deny}, []string{AllowSession}
+}
+
+// IsAllow reports whether opts are the allow question's (AllowOptions): a
+// permission, not a question. A surface that asks a permission its own way
+// (ACP's session/request_permission, Carl 2026-12-07) tells it apart by its
+// options; an ask carries no kind.
+func IsAllow(opts []string) bool {
+	allow, _ := AllowOptions()
+	return slices.Equal(opts, allow)
 }
 
 // ParseAllow reads the person's answer to the allow question: a scope (""

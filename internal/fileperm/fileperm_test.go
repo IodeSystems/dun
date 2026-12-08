@@ -7,6 +7,14 @@ import (
 	"testing"
 )
 
+// IsAllow tells the allow question (a permission) from any other.
+func TestIsAllow(t *testing.T) {
+	opts, _ := AllowOptions()
+	if !IsAllow(opts) || IsAllow([]string{AllowSession, Deny}) || IsAllow(nil) {
+		t.Fatal("IsAllow")
+	}
+}
+
 func mkdirs(t *testing.T, ps ...string) {
 	t.Helper()
 	for _, p := range ps {

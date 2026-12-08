@@ -153,7 +153,7 @@ shows the editor's default icon. No change to `internal/acp` helps.
 | `reasoning` | `agent_thought_chunk` |
 | `tool_call` | `tool_call`, `in_progress`, kind from the table below, `title` the tool and its main argument (exec as `bash: <command>`, first line, 80 characters), `locations` the files its arguments name, `rawInput` the arguments |
 | `tool_result` | `tool_call_update`, `completed` or `failed` (`is_error`); content: the result text, then a `diff` per `edits[]` file (`oldText` absent for a created file); a `skipped` edit is a text line naming the file and why |
-| `plan` | `plan`: the tree in order, a repeat row once, dropped rows left out; todo and blocked are `pending` (ACP has no blocked), doing `in_progress`, done `completed`; a ready todo is priority `high`, the rest `medium`. Since ACP has no blocked, a blocked entry's text says it: a blocked node no child owns (it waits on the person) reads `Waiting on you: <why> (<title>)` at priority `high`; one a child owns (`child N`, `agent:N`) reads `Blocked: <title>: <why>` at `medium`. A turn that ends (`end_turn`) with nodes blocked on the person ends on them: the agent's last text is `Waiting on you:` and each node's title and why, said once per change of that list, not at every turn's end. Before 2026-12-07 such a node read as an untouched todo and the turn ended "done" with its question unseen (i_1m92ax8046wc7yxanm0hjs). The question is text, not a `session/request_permission`: a blocked node is not a question the engine holds open, and a turn's end cannot wait on an answer. An editor that advertises `clientCapabilities.plan` (or JetBrains Air's `planContentDelta` or `planFile` in `_meta.jetbrains.air.capabilities`) gets the same entries as the unstable `plan_update` instead (`plan.type` `items`, `planId` `dun-<session id>`: a session has one plan), as the plan-operations RFD says to. The plan persists: the engine says it once at start when it has rows (so dund's snapshot and `session/load` carry it), and the bridge keeps the last plan sent and sends it again at the start and at the end of each prompt (an editor may clear its plan per turn; each update replaces the plan, so a resend is harmless) |
+| `plan` | `plan`: the tree in order, a repeat row once, dropped rows left out; todo and blocked are `pending` (ACP has no blocked), doing `in_progress`, done `completed`; a ready todo is priority `high`, the rest `medium`. Since ACP has no blocked, a blocked entry's text says it: a blocked node no child owns (it waits on the person) reads `Waiting on you: <why> (<title>)`; one a child owns (`child N`, `agent:N`) reads `Blocked: <title>: <why>` at `medium`. Waiting on you is the least urgent of what waits on the person, after a permission and a question (see "Questions"; Carl 2026-12-07), but neither of those is ever a plan entry, so within the plan it stays `high`: the person's to act on, beside a ready todo (the agent's). A node's why is free text with no kind, so the bridge cannot tell a node waiting on a question from other waiting. A turn that ends (`end_turn`) with nodes blocked on the person ends on them: the agent's last text is `Waiting on you:` and each node's title and why, said once per change of that list, not at every turn's end. Before 2026-12-07 such a node read as an untouched todo and the turn ended "done" with its question unseen (i_1m92ax8046wc7yxanm0hjs). The question is text, not a `session/request_permission`: a blocked node is not a question the engine holds open, and a turn's end cannot wait on an answer. An editor that advertises `clientCapabilities.plan` (or JetBrains Air's `planContentDelta` or `planFile` in `_meta.jetbrains.air.capabilities`) gets the same entries as the unstable `plan_update` instead (`plan.type` `items`, `planId` `dun-<session id>`: a session has one plan), as the plan-operations RFD says to. The plan persists: the engine says it once at start when it has rows (so dund's snapshot and `session/load` carry it), and the bridge keeps the last plan sent and sends it again at the start and at the end of each prompt (an editor may clear its plan per turn; each update replaces the plan, so a resend is harmless) |
 | `commands` | `available_commands_update`; a command's usage (or its choices) is the input hint |
 | `user` (another client's) | `user_message_chunk` |
 | `request` (done), `spend` and `usage` | `usage_update`, see "Usage, context and cost" |
@@ -335,6 +335,26 @@ a prompt sent but not yet echoed when the cancel comes is answered
 
 ## Questions
 
+What waits on the person goes by urgency (Carl 2026-12-07,
+i_1m92ax8046wc7yxanm0hjs): a **permission** first, then a **question**,
+then **waiting on you**.
+
+- A permission is the editor's own approval UI,
+  `session/request_permission`, whatever the editor advertises. dun's one
+  permission is the file-access allow question (its options are
+  `fileperm.AllowOptions`; `fileperm.IsAllow`): an ask carries no kind, so
+  its options tell it. Until 2026-12-07 an editor with forms got it as a
+  form like any question. With a request the person's own words (the
+  reason the model gets with a no) have no field; the expand question
+  after a yes is a question, and keeps its form.
+- A question (`ask_user`, `dunctl ask`, the expand question) is a form
+  when the editor takes forms, else a request or text, as below. The
+  engine holds it open, so the turn does not end before it: its text, when
+  it is text, is the turn's last.
+- Waiting on you (a plan node blocked on the person, no question held
+  open) is the plan entry and the note at the turn's end (`plan`, in
+  "Updates"), at priority `medium`.
+
 dun's `ask` (an `ask_user` call, a lean session's `dunctl ask` bash call,
 or a file tool's question about a path outside the workspace,
 `harness/fileaccess.go`). A `dunctl ask` question is on its bash call
@@ -361,7 +381,7 @@ or a file tool's question about a path outside the workspace,
   continues.
 
 An editor that advertises `clientCapabilities.elicitation.form` gets every
-question as an `elicitation/create` form instead (`elicit.go`), scoped to
+question but a permission as an `elicitation/create` form instead (`elicit.go`), scoped to
 the session and the tool call that asked. The form's message is the
 question; its fields:
 
@@ -379,7 +399,7 @@ question; its fields:
 `accept` sends the answer: `other` when filled, else the pick; for
 multiple choice the checked options and `other`, joined ", " as the TUI
 joins them. `decline` sends the question's "no" option when it has one
-(the file-access question). `cancel`, `decline` with no "no", or an
+(an `ask_user` or `dunctl ask` that offers one). `cancel`, `decline` with no "no", or an
 `accept` with no usable value leaves the question open as text, the next
 prompt its answer (the TUI's esc parks a question the same way). A
 question answered elsewhere cancels the request (the SDK sends

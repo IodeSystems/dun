@@ -78,9 +78,16 @@ func uriPath(u string) string {
 // Blocked is pending, as ACP has no blocked status, so its text says it.
 // Until 2026-12-07 a node blocked on the person read as an untouched todo,
 // its question nowhere (i_1m92ax8046wc7yxanm0hjs): now a blocked node no
-// child owns reads "Waiting on you: <why> (<title>)", at priority high,
-// the person's to act on; one a child owns waits on that child, and reads
-// "Blocked: <title>: <why>" at medium.
+// child owns reads "Waiting on you: <why> (<title>)"; one a child owns
+// waits on that child, and reads "Blocked: <title>: <why>" at medium.
+// Waiting on you is the least urgent of what waits on the person (Carl
+// 2026-12-07: a permission, then a question, then waiting on you; ask.go):
+// a permission or question the engine holds open is the editor's request or
+// form, never a plan entry, so an entry here is never one. Within the plan
+// it is still high: it is the person's to act on, where a ready todo, also
+// high, is the agent's. A node's why is free text, with no kind to tell a
+// question it waits on from other waiting, so every such node is plain
+// waiting.
 //
 // A doing step a child owns ("child N", a lean step; "agent:N", a plan
 // node) says the child's state from agents, as of now: "(child 2:
@@ -105,7 +112,7 @@ func planEntries(p *proto.Plan, agents map[int]proto.AgentInfo, now time.Time) [
 		case "blocked":
 			e.Content = blockedText(r)
 			if onPerson(r) {
-				e.Priority = sdk.PlanEntryPriorityHigh
+				e.Priority = sdk.PlanEntryPriorityHigh // the person's to act on
 			}
 		}
 		if r.Ready && e.Status == sdk.PlanEntryStatusPending {

@@ -3,6 +3,7 @@ package acp
 import (
 	"slices"
 	"testing"
+	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
 
@@ -50,5 +51,54 @@ func TestPermission_TwoStages(t *testing.T) {
 	r.d.emit(&proto.Answered{AskID: "a2", Value: "git root: /r/"}, &proto.Done{})
 	if res := waitPrompt(t, ch); res.stop != sdk.StopReasonEndTurn {
 		t.Fatalf("prompt: %+v", res)
+	}
+}
+
+// The file-access allow question is a permission: an editor that takes
+// forms still gets it as session/request_permission, the editor's own
+// approval UI, while the expand question after it, and any other question,
+// is a form. A permission is the most urgent of what waits on the person
+// (Carl 2026-12-07, i_1m92ax8046wc7yxanm0hjs).
+func TestPermission_NotAFormWithForms(t *testing.T) {
+	r := newRigCaps(t, formCaps)
+	r.ed.asked = make(chan sdk.RequestPermissionRequest, 1)
+	r.ed.perm = func(sdk.RequestPermissionRequest) sdk.RequestPermissionResponse {
+		return sdk.RequestPermissionResponse{Outcome: sdk.NewRequestPermissionOutcomeSelected("3")}
+	}
+	r.ed.elicited = make(chan sdk.CreateElicitationRequest, 1)
+	r.ed.elicit = accept(nil)
+	sid := r.newSession()
+	r.prompt(sid, "read it")
+	r.d.next()
+	allow := &proto.Ask{AskID: "a1", CallID: "c1", Question: "file_read wants to read /r/f.go?",
+		Options: []string{"yes, for this session", "yes, for this project", "yes, everywhere", "no"}, Recommended: "yes, for this session"}
+	r.d.emit(&proto.UserEcho{ID: "m1", Content: "read it"}, &proto.Turn{Kind: "user"},
+		&proto.ToolCall{CallID: "c1", Tool: "file_read", Args: map[string]any{"path": "/r/f.go"}}, allow)
+	var q sdk.RequestPermissionRequest
+	select {
+	case q = <-r.ed.asked:
+	case f := <-r.ed.elicited:
+		t.Fatalf("the permission was a form: %+v", f)
+	case <-time.After(5 * time.Second):
+		t.Fatal("no request_permission")
+	}
+	if q.ToolCall.ToolCallId != "c1" || len(q.Options) != 4 || q.Options[3].Kind != sdk.PermissionOptionKindRejectOnce {
+		t.Fatalf("request %+v", q)
+	}
+	if a, ok := r.d.next().Payload.(*proto.Answer); !ok || a.Value != "no" || a.AskID != "a1" {
+		t.Fatalf("answer %+v", a)
+	}
+	select {
+	case f := <-r.ed.elicited:
+		t.Fatalf("the permission was also a form: %+v", f)
+	default:
+	}
+
+	r.d.emit(&proto.Answered{AskID: "a1", Value: "no"},
+		&proto.Ask{AskID: "a2", CallID: "c2", Question: "which?", Options: []string{"x", "y"}})
+	select {
+	case <-r.ed.elicited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a question is still a form")
 	}
 }

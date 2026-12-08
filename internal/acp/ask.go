@@ -17,7 +17,17 @@ import (
 // the chosen one sent back as the answer. A multiple-choice question, one
 // with no options, or one the editor could not ask, is shown as the agent's
 // text, and the next prompt is its answer. An editor that advertises
-// elicitation.form gets every question as a form instead (elicit.go).
+// elicitation.form gets every question as a form instead (elicit.go),
+// except a permission.
+//
+// What waits on the person goes by urgency (Carl 2026-12-07,
+// i_1m92ax8046wc7yxanm0hjs): a permission first, as the editor's own
+// permission request; then a question, as a form or text; then a plan node
+// waiting on the person, a passive entry and a note at the turn's end
+// (convert.go, turns.go). The one permission dun asks is the file-access
+// allow question (fileperm.IsAllow): until 2026-12-07 an editor with forms
+// got it as a form like any question, not the approval UI it shows for
+// other agents' permissions.
 
 // onAsk asks a question once (the ask event and turn_state both carry it).
 func (s *session) onAsk(a *proto.Ask) {
@@ -45,7 +55,7 @@ func (s *session) onAsk(a *proto.Ask) {
 	s.mu.Lock()
 	s.perm, s.permStop = a.AskID, stop
 	s.mu.Unlock()
-	if form {
+	if form && !fileperm.IsAllow(a.Options) {
 		go s.elicit(ctx, stop, a)
 		return
 	}

@@ -12,7 +12,8 @@ import (
 
 // A node blocked on the person does not read as a plain todo: ACP has no
 // blocked status, so its entry's text says it waits on you and on what,
-// at priority high. A node a child owns is blocked on that child, not
+// at priority medium (Carl 2026-12-07: waiting is the least urgent of what
+// waits on the person). A node a child owns is blocked on that child, not
 // on you. i_1m92ax8046wc7yxanm0hjs.
 func TestPlanBlockedEntry(t *testing.T) {
 	e := planEntries(&proto.Plan{Rows: []proto.PlanNode{
