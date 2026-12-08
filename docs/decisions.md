@@ -3226,9 +3226,35 @@ corrallm/basalt, 4x time), each filed in aw4 and fixed together.
   also matched the NUL-joined cmdline where pkill matches argv joined with
   spaces. The command is now read as sh reads it (quotes, clustered and
   long flags, substitutions), and matched as pkill matches.
-- **Not covered.** A kill by name without -f (`pkill python`, `killall
-  dun`) matches the 15-character process name and is not guarded. The
-  ancestors are read from /proc, so on macOS the guard sees none.
+- **Kills by name too (Carl, 2026-12-07).** `pkill <name>`, `pgrep
+  <name>` (no -f), `killall <name>`, `killall -r|-m <regex>` match the
+  process NAME, and `killall dun`, or `pkill bash` with a bash above dun,
+  end the session as surely. They are refused when the name matches dun or
+  an ancestor, the way the tool matches: pkill/pgrep a regex (-x whole,
+  -i, -v), killall the whole name (-I; a name longer than the kernel's 15
+  bytes matches by its prefix unless -e), -r/-m a regex. The names tried
+  are the kernel's (comm) and argv[0]'s base, since macOS pkill sees the
+  full name and a #! script's comm is the script; that refuses a little
+  more than one OS would kill. `pkill python` with no python above dun
+  runs.
+- **The refusal says how to find the PID** (Carl, 2026-12-07): still "kill
+  by exact PID", never a narrower pattern; the pid from `$!` right after
+  starting a background process, or `dunctl bash ls` for dun's own jobs
+  (`dunctl bash kill N` stops one).
+- **The ancestor walk was cut at the first hop** until 2026-12-07: it
+  stopped when a parent's pid was not above its child's, which is the
+  usual order, so in production it saw dun and pid 1 and never the
+  wrapper. It now follows ppid to init, bounded at 128 steps.
+- **macOS (2026-12-07).** The ancestors were read from /proc only, so on
+  darwin the guard protected nothing. selfkillguard_darwin.go reads them
+  with sysctl (kern.proc.pid's kinfo_proc for ppid and p_comm,
+  kern.procargs2 for argv; golang.org/x/sys/unix, no ps). Another user's
+  argv (launchd, sshd) cannot be read; its name still counts. macOS pkill
+  and pgrep skip their own ancestors unless -a, so there the guard refuses
+  some pkill/pgrep calls that would have been harmless; killall has no
+  such exclusion.
+- **Not covered.** Other OSes read no ancestors. A pattern held in a
+  variable (`pkill $P`) is matched as written.
 
 ## A headless run's exit status names a dead endpoint (2026-12-07)
 

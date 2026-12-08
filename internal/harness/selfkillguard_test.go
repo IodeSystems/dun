@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"os"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -30,14 +32,10 @@ func (r *recordingExec) Run(ctx context.Context, command string, w io.Writer) Ex
 func TestSelfKillGuardRefusesAncestorPattern(t *testing.T) {
 	// The process tree the command would run in: an ancestor (a harbor-style
 	// wrapper) whose cmdline carries the task text, and dun itself.
-	saved := selfKillGuardCmdline
-	selfKillGuardCmdline = func() []string {
-		return []string{
-			"/usr/bin/python\x00examples/harbor/dun_agent.py\x00convert_masks.py --run",
-			"/usr/local/bin/dun\x00-p\x00convert the masks",
-		}
-	}
-	t.Cleanup(func() { selfKillGuardCmdline = saved })
+	fakeAncestors(t,
+		guardProc{name: "python", cmdline: "/usr/bin/python\x00examples/harbor/dun_agent.py\x00convert_masks.py --run"},
+		guardProc{name: "dun", cmdline: "/usr/local/bin/dun\x00-p\x00convert the masks"},
+	)
 
 	be := &recordingExec{result: ExecResult{Output: "ran\n", Code: 0}}
 	tool := withExec(nil, be, nil, nil, nil, nil, nil)
@@ -65,6 +63,11 @@ func TestSelfKillGuardRefusesAncestorPattern(t *testing.T) {
 	// owner's rule is no pattern kills (i_1m8nb840a2z2kcf4j8r2ez, 2026-12-07).
 	if !strings.Contains(got, "kill <pid>") || !strings.Contains(got, "exact PID") || strings.Contains(got, "narrower pattern") {
 		t.Errorf("refusal does not suggest a safe alternative: %q", got)
+	}
+	// ... and how to find that PID: $! after starting a background
+	// process, or dun's own job list (Carl, 2026-12-07).
+	if !strings.Contains(got, "$!") || !strings.Contains(got, "dunctl bash ls") {
+		t.Errorf("refusal does not say how to find the PID: %q", got)
 	}
 
 	// 2. The same guard covers pgrep -f, killall -r, and the
@@ -114,14 +117,10 @@ func TestSelfKillGuardRefusesAncestorPattern(t *testing.T) {
 // -f matches with the NULs as spaces, so a pattern spanning two argv words
 // never matched. Each of these, run for real, kills the wrapper.
 func TestSelfKillGuardShellForms(t *testing.T) {
-	saved := selfKillGuardCmdline
-	selfKillGuardCmdline = func() []string {
-		return []string{
-			"/usr/bin/python\x00examples/harbor/dun_agent.py\x00convert_masks.py --run\x00",
-			"/usr/local/bin/dun\x00-p\x00convert the masks\x00",
-		}
-	}
-	t.Cleanup(func() { selfKillGuardCmdline = saved })
+	fakeAncestors(t,
+		guardProc{name: "python", cmdline: "/usr/bin/python\x00examples/harbor/dun_agent.py\x00convert_masks.py --run\x00"},
+		guardProc{name: "dun", cmdline: "/usr/local/bin/dun\x00-p\x00convert the masks\x00"},
+	)
 
 	for _, command := range []string{
 		`pkill -f 'convert_masks'`,
@@ -160,6 +159,136 @@ func TestSelfKillGuardShellForms(t *testing.T) {
 		`pgrep -u convert_masks -f zzz`,
 		`echo "pkill -f convert_masks"`,
 		`kill 12345`,
+	} {
+		if _, _, reason, ok := selfKillGuard(command); !ok {
+			t.Errorf("%s: refused: %q", command, reason)
+		}
+	}
+}
+
+// fakeAncestors stands in for the process table: the guard sees these as
+// dun's process and its ancestors, nearest first. No real process is read
+// and no kill ever runs.
+func fakeAncestors(t *testing.T, procs ...guardProc) {
+	t.Helper()
+	saved := selfKillGuardProcs
+	selfKillGuardProcs = func() []guardProc { return procs }
+	t.Cleanup(func() { selfKillGuardProcs = saved })
+}
+
+// TestSelfKillGuardWalk: the ancestor walk follows ppid to init. It used
+// to stop when a parent's pid was below its child's — the usual order — so
+// in production it saw dun and pid 1 and never the wrapper between them
+// (found 2026-12-07, i_1m8nb840a2z2kcf4j8r2ez). The table is made up: the
+// walk reads guardProcEntry, not the system.
+func TestSelfKillGuardWalk(t *testing.T) {
+	type ent struct {
+		ppid          int
+		name, cmdline string
+	}
+	table := map[int]ent{
+		900:  {ppid: 400, name: "dun", cmdline: "dun\x00-p\x00x\x00"},
+		400:  {ppid: 7000, name: "python", cmdline: "python\x00wrapper.py\x00"}, // a parent with a HIGHER pid (pid reuse)
+		7000: {ppid: 12, name: "bash", cmdline: "bash\x00"},
+		12:   {ppid: 1, name: "sshd", cmdline: ""}, // argv unreadable (another user's)
+		1:    {ppid: 0, name: "systemd", cmdline: "/sbin/init\x00"},
+	}
+	saved := guardProcEntry
+	guardProcEntry = func(pid int) (int, string, string, bool) {
+		e, ok := table[pid]
+		return e.ppid, e.name, e.cmdline, ok
+	}
+	t.Cleanup(func() { guardProcEntry = saved })
+
+	var names []string
+	for _, p := range ancestorProcs(900) {
+		names = append(names, p.name)
+	}
+	if got, want := strings.Join(names, " "), "dun python bash sshd systemd"; got != want {
+		t.Errorf("walk = %q, want %q", got, want)
+	}
+
+	// A loop in a (corrupt or racing) table ends at the depth bound.
+	table[12] = ent{ppid: 7000, name: "sshd"}
+	if n := len(ancestorProcs(900)); n != maxGuardDepth {
+		t.Errorf("looping walk read %d entries, want the bound %d", n, maxGuardDepth)
+	}
+}
+
+// TestSelfKillGuardWalkReal reads the real process table, read-only: the
+// test binary's parent (go test, or the shell) must be among the
+// ancestors, with its name.
+func TestSelfKillGuardWalkReal(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("the guard reads the process table on Linux and macOS")
+	}
+	_, pname, _, ok := procEntry(os.Getppid())
+	if !ok || pname == "" {
+		t.Fatalf("cannot read the parent %d", os.Getppid())
+	}
+	procs := ancestorProcs(os.Getpid())
+	if len(procs) < 3 { // this binary, its parent, init at least
+		t.Fatalf("walk saw %d processes: %+v", len(procs), procs)
+	}
+	if procs[1].name != pname {
+		t.Errorf("second entry %q, want the parent %q", procs[1].name, pname)
+	}
+}
+
+// TestSelfKillGuardByName: a kill by NAME (pkill/pgrep without -f,
+// killall) matches the process name, not the cmdline, and was not guarded
+// at all (Carl, 2026-12-07; i_1m8nb840a2z2kcf4j8r2ez). `killall dun`, or a
+// `pkill bash` with a bash above dun, ends the session as surely as a
+// pattern on the cmdline does.
+func TestSelfKillGuardByName(t *testing.T) {
+	fakeAncestors(t,
+		guardProc{name: "dun", cmdline: "/usr/local/bin/dun\x00-p\x00fix the build\x00"},
+		// A name over 15 characters: Linux keeps the first 15 as comm.
+		guardProc{name: "harbor-wrapper-", cmdline: "/opt/bin/harbor-wrapper-agent\x00--task\x00t1\x00"},
+		guardProc{name: "bash", cmdline: "/bin/bash\x00--login\x00"},
+		// A login shell: argv[0] is "-zsh", the name is zsh.
+		guardProc{name: "zsh", cmdline: "-zsh\x00"},
+		guardProc{name: "systemd", cmdline: "/sbin/init\x00splash\x00"},
+	)
+	for _, command := range []string{
+		`killall dun`,
+		`killall -9 dun`,
+		`killall -I DUN`,
+		`killall harbor-wrapper-agent`, // matched as its 15-char comm
+		`killall -r '^ba'`,
+		`killall -m 'z.h'`, // macOS: -m is a regex
+		`pkill dun`,
+		`pkill bash`,
+		`pkill -9 bash`,
+		`pkill -x zsh`,
+		`pkill '^du'`,
+		`pkill sh`, // a regex: matches bash and zsh
+		`pkill -i BASH`,
+		`pkill -v -x dun`, // -v: every process but dun, bash among them
+		`pgrep dun | xargs kill`,
+		`kill $(pgrep -x bash)`,
+		`pkill harbor-wrapper`,
+		`/usr/bin/pkill -- dun`,
+	} {
+		_, _, reason, ok := selfKillGuard(command)
+		if ok {
+			t.Errorf("%s: not refused", command)
+			continue
+		}
+		if !strings.Contains(reason, "exact PID") || !strings.Contains(reason, "dunctl bash ls") {
+			t.Errorf("%s: refusal lacks the PID advice: %q", command, reason)
+		}
+	}
+	for _, command := range []string{
+		`pkill python`,    // no python above us
+		`killall python3`, // ditto
+		`pkill -x bas`,    // -x: the whole name must match
+		`pkill -x dunx`,
+		`killall du`, // killall without -r matches the whole name
+		`killall -r '^python'`,
+		`pgrep -u bash zzz`,     // bash is -u's argument, not the pattern
+		`killall -u dun python`, // ditto
+		`killall -l`,
 	} {
 		if _, _, reason, ok := selfKillGuard(command); !ok {
 			t.Errorf("%s: refused: %q", command, reason)

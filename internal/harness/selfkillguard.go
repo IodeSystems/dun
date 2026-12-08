@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -18,81 +17,149 @@ import (
 // whose argv carries the prompt (a `dun -p "…"`, a wrapper script, an IDE
 // launcher) can be killed the same way; so can dun itself.
 //
-// The guard covers the three tools that take a PATTERN rather than a pid,
-// and the compositions of them (kill $(pgrep -f …), kill `pgrep -f …`,
-// pgrep -f … | xargs kill):
+// The guard covers the tools that select processes by PATTERN or NAME
+// rather than by pid, and the compositions of them (kill $(pgrep …), kill
+// `pgrep …`, pgrep … | xargs kill):
 //
-//	pkill -f <pattern>
-//	pgrep -f <pattern>
-//	killall -r <pattern>
+//	pkill -f <pattern>, pgrep -f <pattern>   the argv, as one line
+//	pkill <pattern>, pgrep <pattern>         the process name (a regex)
+//	killall -r|-m <pattern>                  the process name (a regex)
+//	killall <name>                           the process name (whole)
+//
+// The kills by name (no -f) were added 2026-12-07 (Carl;
+// i_1m8nb840a2z2kcf4j8r2ez): `killall dun`, or `pkill bash` with a bash
+// above dun, ends the session as surely as `pkill -f` on the task text.
 //
 // The command is read as sh reads it — quotes removed, flags clustered
 // (-af), long flags (--full) — because the first version split on
 // whitespace and let `pkill -f 'x'` through with its quotes on
 // (i_1m8nb840a2z2kcf4j8r2ez, 2026-12-07).
 //
-// When the pattern (a regular expression — that is how those tools match)
-// matches the cmdline of dun's own process or any of its ANCESTORS, the
-// command is refused with a short reason that names the matched process and
-// says to kill by exact PID. A pattern that matches no ancestor runs
-// normally.
+// When the pattern matches dun's own process or any of its ANCESTORS — as
+// the tool would match it: the cmdline, or the name — the command is
+// refused with a short reason that names the matched process and says to
+// kill by exact PID. A pattern that matches no ancestor runs normally.
 //
-// The cost is the /proc/<pid>/cmdline of ~5 processes, read once per exec
+// The ancestors come from /proc on Linux and sysctl on macOS
+// (selfkillguard_<os>.go). The cost is ~5-15 processes read once per exec
 // call that names one of those tools.
+
+// matchOn is what a kill tool compares its pattern against.
+type matchOn int
+
+const (
+	// onCmdline: pkill/pgrep -f, the argv joined with spaces.
+	onCmdline matchOn = iota
+	// onName: pkill/pgrep without -f, killall -r/-m — a regex on the name.
+	onName
+	// onWholeName: killall without -r — the name, whole.
+	onWholeName
+)
 
 // killSpec is one kill-by-pattern call found in a command: the tool it came
 // from and the pattern (for the refusal), and how the tool matches.
 type killSpec struct {
 	tool    string
 	pattern string
-	regex   *regexp.Regexp
-	// byName: killall -r matches the process NAME, not the cmdline.
-	byName bool
+	regex   *regexp.Regexp // onCmdline, onName
+	on      matchOn
+	// argvToo: killall -r also tries the joined argv — a script's name is
+	// its interpreter's argv[1], and a refusal here costs one kill by PID.
+	argvToo bool
+	// icase, exact: killall -I and -e, for onWholeName.
+	icase, exact bool
 	// negate: pgrep/pkill -v selects every process the pattern does NOT
 	// match.
 	negate bool
 }
 
-// matches reports whether the tool would select the process with this
-// cmdline (/proc/<pid>/cmdline, NUL-separated). pkill -f matches the argv
-// joined with SPACES (procps turns the NULs into spaces), so a pattern that
-// spans two argv words does match; it was missed when the guard matched the
-// raw NUL-joined text (i_1m8nb840a2z2kcf4j8r2ez, 2026-12-07).
-func (s killSpec) matches(cmdline string) bool {
-	args := strings.Split(strings.TrimRight(cmdline, "\x00"), "\x00")
+// guardProc is one process the guard protects: its name (comm on Linux,
+// at most 15 bytes; p_comm on macOS) and its cmdline (NUL-separated argv).
+type guardProc struct{ name, cmdline string }
+
+// matches reports whether the tool would select this process. pkill -f
+// matches the argv joined with SPACES (procps turns the NULs into spaces),
+// so a pattern that spans two argv words does match; it was missed when the
+// guard matched the raw NUL-joined text (i_1m8nb840a2z2kcf4j8r2ez,
+// 2026-12-07).
+func (s killSpec) matches(p guardProc) bool {
+	args := strings.Split(strings.TrimRight(p.cmdline, "\x00"), "\x00")
 	var m bool
-	if s.byName {
-		name := args[0]
-		if j := strings.LastIndexByte(name, '/'); j >= 0 {
-			name = name[j+1:]
+	switch s.on {
+	case onCmdline:
+		m = p.cmdline != "" && s.regex.MatchString(strings.Join(args, " "))
+	case onName:
+		for _, n := range procNames(p, args) {
+			m = m || s.regex.MatchString(n)
 		}
-		// The joined argv too: a script's name is its interpreter's argv[1],
-		// and a refusal here costs one kill by PID.
-		m = s.regex.MatchString(name) || s.regex.MatchString(strings.Join(args, " "))
-	} else {
-		m = s.regex.MatchString(strings.Join(args, " "))
+		m = m || s.argvToo && p.cmdline != "" && s.regex.MatchString(strings.Join(args, " "))
+	case onWholeName:
+		m = s.wholeName(p, args)
 	}
 	return m != s.negate
 }
 
-// selfKillGuardCmdline, when non-nil, answers "what are the cmdlines of my
-// process and its ancestors" — a test seam. Production reads /proc.
-var selfKillGuardCmdline = func() []string { return ancestorCmdlines(os.Getpid()) }
+// procNames are the names a kill by name may see for a process: the
+// kernel's name (comm), and the base of argv[0] — macOS pkill matches the
+// full name where Linux keeps 15 bytes, and a script started by its #!
+// line has the script's name as comm but the interpreter's as argv[0]. A
+// login shell's leading '-' (-zsh) is dropped. Trying both refuses a little
+// more than one OS would kill; that costs a kill by PID.
+func procNames(p guardProc, args []string) []string {
+	var out []string
+	if p.name != "" {
+		out = append(out, p.name)
+	}
+	a0 := strings.TrimPrefix(args[0], "-")
+	if j := strings.LastIndexByte(a0, '/'); j >= 0 {
+		a0 = a0[j+1:]
+	}
+	if a0 != "" && a0 != p.name {
+		out = append(out, a0)
+	}
+	return out
+}
+
+// wholeName is killall without -r: the name must equal the pattern. A
+// pattern longer than the kernel keeps (15 bytes on Linux, 16 on macOS)
+// matches a name that is its prefix at that length, as psmisc killall does
+// without -e; a pattern with a '/' is a path and matches argv[0].
+func (s killSpec) wholeName(p guardProc, args []string) bool {
+	eq := func(a, b string) bool {
+		if s.icase {
+			return strings.EqualFold(a, b)
+		}
+		return a == b
+	}
+	for _, n := range procNames(p, args) {
+		if eq(n, s.pattern) {
+			return true
+		}
+		if !s.exact && len(n) >= 15 && len(s.pattern) > len(n) && eq(n, s.pattern[:len(n)]) {
+			return true
+		}
+	}
+	return strings.ContainsRune(s.pattern, '/') && args[0] == s.pattern
+}
+
+// selfKillGuardProcs answers "what are my process and its ancestors" —
+// a test seam (fakeAncestors). Production walks the process table.
+var selfKillGuardProcs = func() []guardProc { return ancestorProcs(os.Getpid()) }
 
 // selfKillGuard scans command for a kill-by-pattern call and reports the
-// first one whose pattern matches an ancestor's cmdline: the spec, the
-// matched cmdline, and the refusal text for it. A command with no such
-// call — or none whose pattern matches — is fine and returns ok == true.
+// first one whose pattern matches an ancestor: the spec, the matched
+// cmdline, and the refusal text for it. A command with no such call — or
+// none whose pattern matches — is fine and returns ok == true.
 func selfKillGuard(command string) (spec killSpec, matchedCmdline string, reason string, ok bool) {
 	specs := killSpecs(command)
 	if len(specs) == 0 {
 		return killSpec{}, "", "", true
 	}
-	cmdlines := selfKillGuardCmdline()
+	procs := selfKillGuardProcs()
 	for _, s := range specs {
-		for _, cl := range cmdlines {
-			if cl != "" && s.matches(cl) {
-				return s, cl, selfKillRefusal(s, cl), false
+		for _, p := range procs {
+			if s.matches(p) {
+				return s, p.cmdline, selfKillRefusal(s, p), false
 			}
 		}
 	}
@@ -100,15 +167,27 @@ func selfKillGuard(command string) (spec killSpec, matchedCmdline string, reason
 }
 
 // selfKillRefusal is the refusal text for a matched pattern: it names the
-// matched process and says to kill by exact PID. It does not suggest a
-// narrower pattern: the owner's standing rule is no pattern kills at all
-// (i_1m8nb840a2z2kcf4j8r2ez, 2026-12-07) — a narrower pattern is the same
-// bet that nothing else's argv happens to contain it.
-func selfKillRefusal(s killSpec, cmdline string) string {
+// matched process, says to kill by exact PID, and how to find that PID:
+// $! right after starting a background process, or `dunctl bash ls` for
+// dun's own background jobs (leanls.go; its "pid N" is the job's process
+// group leader, and `dunctl bash kill N` stops the job). Carl, 2026-12-07.
+//
+// It does not suggest a narrower pattern: the owner's standing rule is no
+// pattern kills at all (i_1m8nb840a2z2kcf4j8r2ez, 2026-12-07) — a narrower
+// pattern is the same bet that nothing else's argv happens to contain it.
+func selfKillRefusal(s killSpec, p guardProc) string {
+	what := shortCmdline(p.cmdline)
+	if s.on != onCmdline && p.name != "" {
+		what = "the process named " + p.name
+		if p.cmdline != "" {
+			what += " (" + shortCmdline(p.cmdline) + ")"
+		}
+	}
 	return fmt.Sprintf("refused: %s pattern %q matches %s — that is in this process tree; killing it ends dun. "+
-		"Do not kill by pattern. Kill by exact PID: kill <pid>, with the pid from $! when you started it, "+
-		"or from ps -eo pid,args.",
-		s.tool, s.pattern, shortCmdline(cmdline))
+		"Do not kill by pattern or by name. Kill by exact PID: kill <pid>. Find the pid with $! right after "+
+		"starting a background process (cmd & pid=$!), or with `dunctl bash ls` for dun's background jobs "+
+		"(`dunctl bash kill N` stops one).",
+		s.tool, s.pattern, what)
 }
 
 // shortCmdline is a cmdline for a message: NULs to spaces, trimmed, at
@@ -150,8 +229,9 @@ func killSpecs(command string) []killSpec {
 // procpsSpec reads pkill/pgrep options the way procps does: clustered
 // short flags (-af, -fl), long ones (--full), options that take an
 // argument (-u USER), a leading signal (-9, -KILL) and `--`; the first
-// operand is the pattern. Only a -f (full cmdline) match is guarded: without
-// it the pattern matches the 15-character process name.
+// operand is the pattern. With -f the pattern matches the cmdline; without
+// it, the process name (guarded since 2026-12-07: `pkill bash` with a bash
+// above dun ends the session).
 func procpsSpec(tool string, args []string) (killSpec, bool) {
 	var full, exact, icase, negate bool
 	pattern, have := "", false
@@ -207,17 +287,22 @@ func procpsSpec(tool string, args []string) (killSpec, bool) {
 			pattern, have = a, true
 		}
 	}
-	if !full || !have {
+	if !have {
 		return killSpec{}, false
 	}
-	return killSpec{tool: tool + " -f", pattern: pattern, regex: patternRegex(pattern, exact, icase), negate: negate}, true
+	s := killSpec{tool: tool, pattern: pattern, regex: patternRegex(pattern, exact, icase), on: onName, negate: negate}
+	if full {
+		s.tool, s.on = tool+" -f", onCmdline
+	}
+	return s, true
 }
 
-// killallSpecs: killall matches process NAMES; only -r/--regexp takes a
-// regular expression, so only that form is guarded. Every operand is a
-// pattern.
+// killallSpecs: killall matches process NAMES — the whole name, or with
+// -r (psmisc, Linux) or -m (macOS) a regular expression. Every operand is
+// a pattern. The whole-name form is guarded since 2026-12-07 (`killall
+// dun`).
 func killallSpecs(args []string) []killSpec {
-	var regex, icase, operands bool
+	var regex, icase, exact, operands bool
 	var pats []string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -233,6 +318,8 @@ func killallSpecs(args []string) []killSpec {
 				regex = true
 			case "ignore-case":
 				icase = true
+			case "exact":
+				exact = true
 			case "signal", "user", "older-than", "younger-than", "ns", "context":
 				if !hasVal {
 					i++
@@ -242,11 +329,16 @@ func killallSpecs(args []string) []killSpec {
 		default:
 			for k := 1; k < len(a); k++ {
 				switch a[k] {
-				case 'r':
+				case 'r', 'm': // -m: macOS's regex flag
 					regex = true
 				case 'I':
 					icase = true
-				case 's', 'u', 'o', 'y', 'n', 'Z':
+				case 'e':
+					// psmisc: exact, no 15-byte prefix match. (macOS:
+					// effective uid; it only loses that prefix rule.)
+					exact = true
+				case 's', 'u', 'o', 'y', 'n', 'Z', 't', 'c':
+					// -t tty, -c procname: macOS.
 					if k == len(a)-1 {
 						i++
 					}
@@ -255,12 +347,13 @@ func killallSpecs(args []string) []killSpec {
 			}
 		}
 	}
-	if !regex {
-		return nil
-	}
 	var out []killSpec
 	for _, p := range pats {
-		out = append(out, killSpec{tool: "killall -r", pattern: p, regex: patternRegex(p, false, icase), byName: true})
+		if regex {
+			out = append(out, killSpec{tool: "killall -r", pattern: p, regex: patternRegex(p, false, icase), on: onName, argvToo: true})
+		} else {
+			out = append(out, killSpec{tool: "killall", pattern: p, on: onWholeName, icase: icase, exact: exact})
+		}
 	}
 	return out
 }
@@ -451,59 +544,40 @@ func isDigits(s string) bool {
 	return true
 }
 
-// ancestorCmdlines reads the cmdlines of pid and every ancestor up to
-// init: the processes a `pkill -f` run by dun can reach. A cmdline that
-// cannot be read is skipped (the process may be gone); the chain ends at
-// pid 1.
-func ancestorCmdlines(pid int) []string {
-	var out []string
-	for pid > 1 {
-		if cl := readCmdline(pid); cl != "" {
-			out = append(out, cl)
+// guardProcEntry reads one process for the walk: its parent's pid, its
+// name, its cmdline (NUL-separated argv, "" when it cannot be read), and
+// false when the process cannot be read at all. procEntry is per OS:
+// /proc on Linux (selfkillguard_linux.go), sysctl on macOS
+// (selfkillguard_darwin.go), nothing elsewhere. A var so a test can walk a
+// made-up table.
+var guardProcEntry = procEntry
+
+// ancestorProcs is pid and every ancestor up to init, nearest first: the
+// processes a kill run by dun can reach and must not. A process whose
+// entry cannot be read ends the walk (it is gone, and so is the chain).
+//
+// The walk follows ppid wherever it points. It used to stop when the
+// parent's pid was not above the child's — which is the usual order — so
+// it saw dun and pid 1 and none of the processes between: not the harbor
+// wrapper whose kill the guard was written for (i_1m8nb840a2z2kcf4j8r2ez,
+// found 2026-12-07). maxGuardDepth bounds it instead.
+func ancestorProcs(pid int) []guardProc {
+	var out []guardProc
+	for depth := 0; pid > 0 && depth < maxGuardDepth; depth++ {
+		ppid, name, cmdline, ok := guardProcEntry(pid)
+		if !ok {
+			break
 		}
-		ppid := parentPID(pid)
-		if ppid <= pid {
+		if name != "" || cmdline != "" {
+			out = append(out, guardProc{name: name, cmdline: cmdline})
+		}
+		if pid == 1 || ppid == pid {
 			break
 		}
 		pid = ppid
 	}
-	if cl := readCmdline(1); cl != "" {
-		out = append(out, cl)
-	}
 	return out
 }
 
-// readCmdline is /proc/<pid>/cmdline: NUL-separated argv, as the kill
-// tools see it. "" when the process is gone.
-func readCmdline(pid int) string {
-	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline")
-	if err != nil {
-		return ""
-	}
-	return string(b)
-}
-
-// parentPID is field 4 of /proc/<pid>/stat. 0 when it cannot be read.
-func parentPID(pid int) int {
-	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-	if err != nil {
-		return 0
-	}
-	s := string(b)
-	// The comm (field 2) is in parens and may itself hold spaces and a
-	// closing paren: the ppid is after the LAST ')'.
-	i := strings.LastIndexByte(s, ')')
-	if i < 0 {
-		return 0
-	}
-	fields := strings.Fields(s[i+1:])
-	// After ')': field 3 (state), then field 4 (ppid).
-	if len(fields) < 2 {
-		return 0
-	}
-	n, err := strconv.Atoi(fields[1])
-	if err != nil {
-		return 0
-	}
-	return n
-}
+// maxGuardDepth bounds the ancestor walk; a real chain is ~5-15 deep.
+const maxGuardDepth = 128
