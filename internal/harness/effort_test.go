@@ -15,7 +15,7 @@ import (
 // session (USER 2026-10-26: a server with thinking off by default showed
 // none; dun sent nothing to ask for it).
 func TestEffort(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	// dun's names to agentkit's (effortclamp.go): default is unset, off the
 	// old name of none, the rest the same; a round's window budget is not
 	// sent, as before.
@@ -64,7 +64,7 @@ func TestEffort(t *testing.T) {
 // (medium) until the session's start migrates it (MigrateSavedEffort);
 // default stays default.
 func TestSavedEffort_OldValues(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	if err := os.MkdirAll(DunHome(), 0o700); err != nil {
 		t.Fatal(err)
 	}

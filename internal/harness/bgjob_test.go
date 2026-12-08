@@ -2,7 +2,6 @@ package harness
 
 import (
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -17,7 +16,7 @@ import (
 // reads its callback) and the wake channel.
 func testHarness(t *testing.T) *Harness {
 	t.Helper()
-	t.Setenv("TMPDIR", t.TempDir())
+	testTmp(t)
 	st, err := openSessionStore("")
 	if err != nil {
 		t.Fatal(err)
@@ -25,7 +24,7 @@ func testHarness(t *testing.T) *Harness {
 	return &Harness{
 		store: st,
 		wake:  make(chan struct{}, 1),
-		cfg:   Config{SessionFile: filepath.Join(t.TempDir(), "s.jsonl")},
+		cfg:   Config{SessionFile: testSessionFile(t, t.TempDir())},
 		procs: &procstat.Sampler{},
 	}
 }

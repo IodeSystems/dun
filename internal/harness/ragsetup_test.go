@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -75,12 +74,12 @@ func (*providerless) Providerless() bool { return true }
 
 func startRagSetup(t *testing.T, mode string, client agent.LLMRunner) (*Harness, chan string) {
 	t.Helper()
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	rag, _ := fakeBin(t, "raglit", "raglit", fakeSetupEnv+"="+mode)
 	lines := make(chan string, 8)
 	h, err := Start(context.Background(), Config{
-		Workspace: ws, Client: client, SessionFile: filepath.Join(ws, "s.jsonl"),
+		Workspace: ws, Client: client, SessionFile: testSessionFile(t, ws),
 		Servers:       []mcpserver.Server{{ID: mcpserver.ServerDocs, Command: rag, Args: []string{"serve"}, Timeout: 20, Autostart: true}},
 		OnServerSetup: func(id, msg string) { lines <- msg },
 	})

@@ -97,8 +97,7 @@ func TestLean_BashLsMonitor(t *testing.T) {
 // dunctl bash kill N from bash: the job ends, its end notice rides the same
 // result, and the kill's own bash is not handed off for it.
 func TestLean_BashKill(t *testing.T) {
-	builtDun(t)
-	h, _ := leanHarness(t, leanShortGrace)
+	h, _ := leanHarness(t, withDun(t), leanShortGrace)
 	fileCall(t, h, "bash", map[string]any{"command": "sleep 60", "timeout": 1})
 	fileCall(t, h, "bash", map[string]any{"command": "sleep 60", "timeout": 1})
 	out := fileCall(t, h, "bash", map[string]any{"command": "dunctl bash kill 1; dunctl bash kill 2 --signal KILL; dunctl bash kill 7; dunctl bash kill 1 --signal BOGUS; dunctl bash ls"})

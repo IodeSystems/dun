@@ -35,7 +35,7 @@ func waitIdle(t *testing.T, sa *subAgent) {
 // is kept when it holds work and removed when it holds none. A workspace
 // that is not a repository is refused.
 func TestSubAgent_WorktreeIsolation(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	repo := t.TempDir()
 	gitT(t, repo, "init", "-q", "-b", "main")
 	if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte("a\n"), 0o600); err != nil {
@@ -113,7 +113,7 @@ func TestSubAgent_WorktreeIsolation(t *testing.T) {
 // isolation nodir: no file tools, exec in a scratch directory, removed
 // when the child is dismissed.
 func TestSubAgent_NoDirIsolation(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	h, err := Start(context.Background(), Config{Workspace: ws, Client: &scriptRunner{}, Exec: &HostShell{Dir: ws}})
 	if err != nil {

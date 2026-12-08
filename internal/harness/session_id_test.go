@@ -26,7 +26,7 @@ func TestSessionsDir_TestsNeverReachTheRealHome(t *testing.T) {
 
 // Two sessions started in the same second get different files.
 func TestNewSessionFile_NoCollisionInOneSecond(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	seen := map[string]bool{}
 	for i := 0; i < 5; i++ {
@@ -44,7 +44,7 @@ func TestNewSessionFile_NoCollisionInOneSecond(t *testing.T) {
 // Sidecars and children are not sessions: --continue must not resume
 // "<id>.rehead1", and pruning a session takes its sidecars with it.
 func TestSessionIDs_SkipSidecars(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	dir := RootDir(ws)
 	os.MkdirAll(dir, 0o755)
@@ -68,7 +68,7 @@ func TestSessionIDs_SkipSidecars(t *testing.T) {
 // A claimed-but-empty session is not resumable, and pruning removes it once
 // it is old enough that no live process is about to write it.
 func TestEmptySession_SkippedAndPruned(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	dir := RootDir(ws)
 	os.MkdirAll(dir, 0o755)
@@ -93,7 +93,7 @@ func TestEmptySession_SkippedAndPruned(t *testing.T) {
 // A session with entries but no user message is not offered to resume; an
 // unreadable one still is.
 func TestListSessionInfo_SkipsSessionsWithNoUserMessage(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	dir := RootDir(ws)
 	os.MkdirAll(dir, 0o755)
@@ -112,7 +112,7 @@ func TestListSessionInfo_SkipsSessionsWithNoUserMessage(t *testing.T) {
 // A session's latest user message is listed under its opening one; a
 // session with one ask has none.
 func TestListSessionInfo_LastUserMessage(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	dir := RootDir(ws)
 	os.MkdirAll(dir, 0o755)
@@ -132,7 +132,7 @@ func TestListSessionInfo_LastUserMessage(t *testing.T) {
 // A cleared session — live transcript notices only, or emptied — is listed:
 // its archive holds the ask (SessionAsked). One with no ask anywhere is not.
 func TestListSessionInfo_ShowsAClearedSession(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	dir := RootDir(ws)
 	os.MkdirAll(dir, 0o755)
@@ -156,7 +156,7 @@ func TestListSessionInfo_ShowsAClearedSession(t *testing.T) {
 // F7: a repo with sessions under its old path-keyed location is migrated to
 // the project-id key on first use after the keying change.
 func TestRootDir_MigratesLegacySessions(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 
 	// Write a session under the OLD path-keyed layout (what pre-change dun wrote).
@@ -206,7 +206,7 @@ func TestRootDir_MigratesLegacySessions(t *testing.T) {
 // F7: a linked worktree shares its source repo's project id, so sessions
 // created in the worktree appear in the source repo's session list.
 func TestRootDir_WorktreeSharesSourceRepo(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	repo := t.TempDir()
 	gitrun(t, repo, "init", "-q")
 	gitrun(t, repo, "config", "user.email", "t@t")
@@ -253,7 +253,7 @@ func TestRootDir_WorktreeSharesSourceRepo(t *testing.T) {
 // F7: a repo whose checked-out path changed (re-pointed) keeps its sessions
 // under its registry id.
 func TestRootDir_MovedRepoKeepsSessions(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	oldPath := t.TempDir()
 	gitrun(t, oldPath, "init", "-q")
 	gitrun(t, oldPath, "config", "user.email", "t@t")

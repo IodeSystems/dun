@@ -29,7 +29,7 @@ func fileCall(t *testing.T, h *Harness, name string, args map[string]any) string
 // added, a file is readable and editable and its neighbour is not; a
 // directory opens what is under it; the grants survive a resume.
 func TestFileAdd(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws, other := t.TempDir(), t.TempDir()
 	agents := filepath.Join(other, "AGENTS.md")
 	os.WriteFile(agents, []byte("# rules\nkeep tests green\n"), 0o644)
@@ -88,7 +88,7 @@ func TestFileAdd(t *testing.T) {
 // subdirectory's file read, edited, a new one written — goes through
 // (USER 2026-10-28: v0.1.8 refused the subdirectory's files).
 func TestFileAdd_ThroughASymlink(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws, other := t.TempDir(), t.TempDir()
 	os.MkdirAll(filepath.Join(other, "a", "b"), 0o755)
 	os.WriteFile(filepath.Join(other, "a", "b", "deep.txt"), []byte("deep line\n"), 0o644)
@@ -127,7 +127,7 @@ func TestFileAdd_ThroughASymlink(t *testing.T) {
 // the session can turn it off, and unsetting the session's hands it back;
 // write mode lets the edit through.
 func TestFilePaths_ScopesModeAndPrecedence(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	t.Setenv("PATH", t.TempDir()) // no raglit: a directory is opened, not indexed
 	ws, other := t.TempDir(), t.TempDir()
 	f := filepath.Join(other, "notes.txt")
@@ -182,7 +182,7 @@ func TestFilePaths_ScopesModeAndPrecedence(t *testing.T) {
 // A session's grants from before scopes (<session>.files.json, a list, all
 // read and write) are read into its paths.json once.
 func TestFilePaths_OldSessionListMigrates(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	other := t.TempDir()
 	sf := filepath.Join(t.TempDir(), "s.jsonl")
 	old := strings.TrimSuffix(sf, ".jsonl") + ".files.json"
@@ -206,7 +206,7 @@ func TestFilePaths_OldSessionListMigrates(t *testing.T) {
 // of its own, which /rag then has on at the same scope; index off switches
 // it off there and keeps it.
 func TestFilePaths_IndexedDirectoryIsOnInRag(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	bin := t.TempDir()
 	argv := filepath.Join(bin, "argv")
 	script := "#!/bin/sh\necho \"$@\" >> " + argv + "\necho watching\n"
@@ -248,7 +248,7 @@ func TestFilePaths_IndexedDirectoryIsOnInRag(t *testing.T) {
 // switchable per scope, and a read-only workspace refuses edits (USER
 // 2026-10-28).
 func TestFilePaths_WorkspaceRow(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	os.WriteFile(filepath.Join(ws, "a.txt"), []byte("one\n"), 0o644)
 	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Client: &scriptRunner{}})
@@ -286,7 +286,7 @@ func TestFilePaths_WorkspaceRow(t *testing.T) {
 // to work"). The tool set waits for the turn's end; the grant does not, and
 // the same call a third time is not a loop: the person changed its answer.
 func TestFileAdd_DuringATurn(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws, other := t.TempDir(), t.TempDir()
 	notes := filepath.Join(other, "notes.md")
 	os.WriteFile(notes, []byte("old\n"), 0o644)
@@ -320,7 +320,7 @@ func TestFileAdd_DuringATurn(t *testing.T) {
 // A file the model means to create can be added before it exists, when its
 // directory does: that file alone opens, and the write makes it.
 func TestFileAdd_ANewFile(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws, other := t.TempDir(), t.TempDir()
 	fresh := filepath.Join(other, "plan.md")
 	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Client: &scriptRunner{}})
@@ -349,7 +349,7 @@ func TestFileAdd_ANewFile(t *testing.T) {
 // After a /file change the model is told every open path and its mode, so it
 // can tell read from write, not just what changed.
 func TestFilesAside_ListsEveryPathWithItsMode(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws, ro, rw := t.TempDir(), t.TempDir(), t.TempDir()
 	sf := filepath.Join(t.TempDir(), "s.jsonl")
 	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: sf, Servers: []mcpserver.Server{}})
@@ -375,7 +375,7 @@ func TestFilesAside_ListsEveryPathWithItsMode(t *testing.T) {
 // file tools refuse what is not open, and filesystem isolation is what holds
 // exec to it. Adding a path changes nothing in it.
 func TestSystemPrompt_NamesNoOpenPaths(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws, ro := t.TempDir(), t.TempDir()
 	sf := filepath.Join(t.TempDir(), "s.jsonl")
 	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: sf, Servers: []mcpserver.Server{}})

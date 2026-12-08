@@ -14,7 +14,7 @@ import (
 // index (":code") attaches too; a raglit with no --json still shows the
 // attached ones, with why.
 func TestIndexesKind_ListAttachDetach(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	var calls []string
 	var mu sync.Mutex
 	ts := fakeIndexMCP(t, &calls, &mu)

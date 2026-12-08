@@ -135,7 +135,7 @@ func checkIndex(index string) error {
 }
 
 func TestDocGroup_MCPDocsAreTheirOwnGroup(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	g := docGroup(nil, nil, nil)
 	if g(filepath.Join(mcpDocsDir("corp"), "a.md")) != groupMCPDocs || g("/ws/README.md") != "" {
 		t.Error("grouping")

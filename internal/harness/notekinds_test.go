@@ -19,7 +19,7 @@ import (
 // itemHarness is a session with a RagLink over f, in a temp DUN_HOME.
 func itemHarness(t *testing.T, f *fakeRag) (*Harness, string) {
 	t.Helper()
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	cfg := Config{Workspace: ws}
 	if f != nil {

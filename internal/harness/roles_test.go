@@ -253,7 +253,7 @@ func TestSubAgent_TierProfile(t *testing.T) {
 // fold and rescue none, the other side calls their options untouched, a
 // child the saved level it loads itself.
 func TestRoles_NoConfigSendsAsBefore(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	h := &Harness{client: &scriptRunner{}}
 	h.effort.Store(LoadEffort())
 	type row struct{ wanted, effective string }

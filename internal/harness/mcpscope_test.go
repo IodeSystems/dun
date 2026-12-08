@@ -15,7 +15,7 @@ func boolp(b bool) *bool { return &b }
 // A session's switches survive the process: a fresh Start on the same
 // session file reads them back.
 func TestSessionSwitches_PersistAcrossResume(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ts := fakeMCPTools(t, "a")
 	file := filepath.Join(t.TempDir(), "s.jsonl")
 	cfg := Config{Workspace: t.TempDir(), SessionFile: file, Servers: []mcpserver.Server{{ID: "el", URL: ts.URL, Autostart: true}}}
@@ -56,7 +56,7 @@ func TestSessionSwitches_PersistAcrossResume(t *testing.T) {
 // A running session follows a global or project change at its next turn,
 // unless its own switch is set.
 func TestFollowServers_GlobalChangeReachesARunningSession(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ts := fakeMCPTools(t, "a")
 	h := newServerHarness(t)
 	ctx := context.Background()
@@ -105,7 +105,7 @@ func TestFollowServers_GlobalChangeReachesARunningSession(t *testing.T) {
 // owner's other sessions), and an idle session re-reads at once; one inside a
 // turn is left to its next turn, which re-reads at its start.
 func TestFollowServersIfIdle_ReachesAnIdleSessionNow(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ts := fakeMCPTools(t, "a")
 	h := newServerHarness(t)
 	ctx := context.Background()

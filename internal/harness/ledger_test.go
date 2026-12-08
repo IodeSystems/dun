@@ -74,7 +74,7 @@ func journalOf(h *Harness, kind string) []JournalEntry {
 // A turn with no tool call gets no entry; one with a call and no ask is a
 // turn entry. An interrupted turn says so.
 func TestLedger_TurnEntries(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	dir := t.TempDir()
 	r := &nudgeRunner{}
 	h := startLedger(t, r, dir, filepath.Join(dir, "s.jsonl"), nil)

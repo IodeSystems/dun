@@ -94,7 +94,7 @@ func gatewayHarness(t *testing.T, g *Gateway, session string, login func(id, url
 // Two sessions that resolve a server the same start ONE upstream: one
 // handshake, and both call its tool through it.
 func TestGateway_TwoSessionsOneUpstream(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ts, inits := countingMCP(t)
 	g := newGateway(t)
 	ctx := context.Background()
@@ -192,7 +192,7 @@ func (t *graceTimer) fire() {
 // the upstream stops a grace after its last client, and a share in the
 // grace keeps it.
 func TestGateway_ReleaseAndGrace(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ts, inits := countingMCP(t)
 	g := newGateway(t)
 	var clock graceClock
@@ -240,7 +240,7 @@ func TestGateway_ReleaseAndGrace(t *testing.T) {
 // waits for the old stop, so that stop does not end the new connection
 // (the manager knows both by the key).
 func TestGateway_RestartWaitsForGraceStop(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ts, inits := countingMCP(t)
 	g := newGateway(t)
 	ctx := context.Background()
@@ -274,7 +274,7 @@ func TestGateway_RestartWaitsForGraceStop(t *testing.T) {
 // An upstream the gateway dropped answers 404; the engine's call asks for
 // the endpoint again, once, and goes through.
 func TestGateway_RegainAfterDrop(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ts, inits := countingMCP(t)
 	g := newGateway(t)
 	ctx := context.Background()
@@ -302,7 +302,7 @@ func TestGateway_RegainAfterDrop(t *testing.T) {
 // An upstream's notification reaches each attached engine once, as its
 // own server's.
 func TestGateway_NotificationFanOut(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ts, _ := countingMCP(t)
 	g := newGateway(t)
 	ctx := context.Background()
@@ -363,7 +363,7 @@ func TestShareRequest_Key(t *testing.T) {
 // asks dund's broker, the login's URL goes to the session that started it,
 // and no engine runs a login of its own.
 func TestGateway_OAuthLogsInOnce(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	w := oauthtest.NewWorld(t)
 	br := &oauthtest.Browser{}
 	g := NewGateway(oauth.NewBroker(nil))

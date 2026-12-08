@@ -277,7 +277,7 @@ func TestInterrupt_ListsRunningJobs(t *testing.T) {
 	be := &HostShell{Dir: dir}
 	h, err := Start(context.Background(), Config{
 		Workspace: dir, Servers: []mcpserver.Server{}, Client: r, Exec: be,
-		SessionFile: filepath.Join(dir, "s.jsonl"),
+		SessionFile: testSessionFile(t, dir),
 	})
 	if err != nil {
 		t.Fatal(err)

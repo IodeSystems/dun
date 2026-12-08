@@ -11,7 +11,7 @@ import (
 // running direct, moves to scripted at global and at session scope, and
 // keeps its connection.
 func TestSetServerVia_RunningRemoteOffGlobalOnSession(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ts := fakeMCP(t, "tok")
 	defer ts.Close()
 	h := newServerHarness(t)

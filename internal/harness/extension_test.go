@@ -127,7 +127,7 @@ func fakeIndexMCP(t *testing.T, calls *[]string, mu *sync.Mutex) *httptest.Serve
 // When the index tool takes `paths` and a forget tool exists, documents go
 // through MCP; raglit's ingest does not (one url), so it uses the CLI.
 func TestIndexSink_MCPWhenTheToolTakesPathsElseTheCLI(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	var calls []string
 	var mu sync.Mutex
 	ts := fakeIndexMCP(t, &calls, &mu)

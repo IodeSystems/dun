@@ -3,7 +3,6 @@ package harness
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -75,11 +74,11 @@ func startMid(t *testing.T, r *midRunner) *Harness {
 // startMidWith is startMid with set applied to the config.
 func startMidWith(t *testing.T, r *midRunner, set func(*Config)) *Harness {
 	t.Helper()
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	dir := t.TempDir()
 	cfg := Config{
 		Workspace: dir, Servers: []mcpserver.Server{}, Client: r, Exec: &HostShell{Dir: dir},
-		SessionFile: filepath.Join(dir, "s.jsonl"),
+		SessionFile: testSessionFile(t, dir),
 	}
 	set(&cfg)
 	h, err := Start(context.Background(), cfg)

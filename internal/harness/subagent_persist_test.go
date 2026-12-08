@@ -24,7 +24,7 @@ func cancellableBlock(ctx context.Context, _ []llm.Message, _ chan<- llm.StreamC
 // nodir isolation on model "a", #2 dismissed, #3 running when the root closed.
 func persistFixture(t *testing.T) (ws, sessionFile string, runners map[string]*scriptRunner) {
 	t.Helper()
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws = t.TempDir()
 	sessionFile = filepath.Join(t.TempDir(), "s.jsonl")
 	runners = map[string]*scriptRunner{
@@ -168,7 +168,7 @@ func TestSubAgent_UnpersistedResumeLeavesChildrenStopped(t *testing.T) {
 // A watched child's new entries reach OnAgentEntry after the history it was
 // opened with, and stop when the last viewer leaves.
 func TestSubAgent_WatchStreamsEntries(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	kid := &scriptRunner{rounds: []roundFn{textRound("first answer"), textRound("second answer"), textRound("third")}}
 	var mu sync.Mutex

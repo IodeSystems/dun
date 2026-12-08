@@ -9,7 +9,7 @@ import (
 // Every_bytes and every_secs report that output was written and how much,
 // never the output; every_secs reports a burst that is followed by silence.
 func TestJobs_ProgressSaysHowMuchNotWhat(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
+	testTmp(t)
 	h := testHarness(t)
 	be := &HostShell{Dir: t.TempDir()}
 	t.Cleanup(be.Close)

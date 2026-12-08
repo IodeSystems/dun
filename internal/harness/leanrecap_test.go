@@ -17,8 +17,8 @@ import (
 // of the folded span.
 func TestLean_RecapCLI_FoldAtBashResult(t *testing.T) {
 	builtDun(t)
-	t.Setenv("DUN_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	testHome(t)
+	testUserHome(t)
 	ws := t.TempDir()
 	cmd, _ := json.Marshal(map[string]string{"command": "echo 'the noise was nothing' | dunctl recap"})
 	r := &scriptRunner{rounds: []roundFn{

@@ -10,7 +10,7 @@ import (
 // A command the person ran is kept in the session and replayed to them, and
 // never reaches the model (USER 2026-10-28).
 func TestRecordCommand_KeptForThePersonNotTheModel(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	sf := filepath.Join(t.TempDir(), "s.jsonl")
 	h, err := Start(context.Background(), Config{Workspace: t.TempDir(), SessionFile: sf, Client: &scriptRunner{}})
 	if err != nil {

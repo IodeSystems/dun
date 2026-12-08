@@ -15,7 +15,7 @@ import (
 // the notices it gave.
 func codeHarness(t *testing.T, rag *fakeRag, cfg Config) (*Harness, string, func() []string) {
 	t.Helper()
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	var mu sync.Mutex
 	var notices []string
@@ -60,7 +60,7 @@ func TestCodeSearch_OffWithNoCodeSearch(t *testing.T) {
 // A workspace of many repositories is not indexed wholesale: no rag_index,
 // at start or at a turn's end. A small one is.
 func TestCodeSearch_RootGuard(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := manyRepos(t, 20)
 	rag := &fakeRag{}
 	h, err := Start(context.Background(), Config{Workspace: ws, Rag: rag, Client: &visionRunner{vision: true}})

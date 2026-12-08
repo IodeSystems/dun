@@ -216,7 +216,7 @@ func TestHarness_RequestStatsTurnOnly(t *testing.T) {
 // Every request event names the effort the request was sent with.
 func TestHarness_RequestStatsEffort(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	log := &reqLog{}
 	h, err := Start(context.Background(), Config{
 		Workspace:   dir,

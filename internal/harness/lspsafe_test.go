@@ -14,7 +14,7 @@ import (
 // single only; no --index-anyway unless the project set it; and dun writes no
 // override.
 func TestLSPSafe_Defaults(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	h, log, _ := startIndexed(t, ws, fakeIndexEnv+"=ready", fakeLifecycleEnv+"=1", fakeAnywayEnv+"=1")
 	waitIndex(t, h, IndexReady)
@@ -37,7 +37,7 @@ func TestLSPSafe_Defaults(t *testing.T) {
 // has the removed lsp_max_rss_mb and lsp_idle_stop keys loads, and they are
 // ignored.
 func TestLSPSafe_Overrides(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	if _, err := mcpserver.UpdateLocalServer(ws, mcpserver.ServerCode, func(s *mcpserver.Spec) {
 		s.LSPRoots = "auto"
@@ -65,7 +65,7 @@ func TestLSPSafe_Overrides(t *testing.T) {
 
 // With --daemon, the proxy takes --lsp-roots only. An older build gets none.
 func TestLSPSafe_DaemonAndOlder(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	h, log, _ := startIndexed(t, ws, fakeIndexEnv+"=ready", fakeLifecycleEnv+"=1", fakeDaemonEnv+"=anyroot")
 	waitIndex(t, h, IndexReady)

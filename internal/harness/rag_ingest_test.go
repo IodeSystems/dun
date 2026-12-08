@@ -304,7 +304,7 @@ func TestIngestPlan_Summary(t *testing.T) {
 }
 
 func TestLoadRag_Layers(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	dir := t.TempDir()
 	write := func(name, body string) {
 		t.Helper()

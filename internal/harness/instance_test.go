@@ -11,7 +11,7 @@ import (
 // SetServerInstance writes the scope, and refuses built-ins, dun's own tools,
 // scripted+agent and global unset.
 func TestSetServerInstance(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ts := fakeMCPTools(t, "a")
 	h := newServerHarness(t)
 	ctx := context.Background()

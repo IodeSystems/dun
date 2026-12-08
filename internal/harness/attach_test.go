@@ -42,7 +42,7 @@ func TestArgValue(t *testing.T) {
 // /rag watch runs the index CLI: `<cli> watch <abs dir> <store flags>
 // --index <name>`, the name defaulting to the directory's.
 func TestWatchDir_RunsTheIndexCLI(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	bin := t.TempDir()
 	argv := filepath.Join(bin, "argv")
 	script := "#!/bin/sh\necho \"$@\" > " + argv + "\necho watching\n"

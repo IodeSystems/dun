@@ -167,7 +167,7 @@ func (r *modeRunner) set(mode string, cancel context.CancelFunc) {
 // over a small window and a history that does not fit it.
 func startFolding(t *testing.T, r *modeRunner) (*Harness, *[]string) {
 	t.Helper()
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	dir := t.TempDir()
 	cfg := Config{Workspace: dir, Servers: []mcpserver.Server{}, Client: r, Exec: &HostShell{Dir: dir},
 		SessionFile: filepath.Join(dir, "20261120-120000.jsonl")}

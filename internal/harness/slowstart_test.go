@@ -2,7 +2,6 @@ package harness
 
 import (
 	"context"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -16,13 +15,13 @@ import (
 // the server is reported starting, a turn runs without its tools, and the
 // tools join once it answers — reported through OnServerStarted.
 func TestStart_SlowServerJoinsAfterReady(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	lsp, lspLog := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeSlowEnv+"=3000")
 	reported := make(chan error, 1)
 	t0 := time.Now()
 	h, err := Start(context.Background(), Config{
-		Workspace: ws, Client: &scriptRunner{}, SessionFile: filepath.Join(ws, "s.jsonl"),
+		Workspace: ws, Client: &scriptRunner{}, SessionFile: testSessionFile(t, ws),
 		Waits:   Waits{ServerGrace: 200 * time.Millisecond},
 		Servers: []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Args: []string{"mcp", "--root", ws}, Timeout: 20, Autostart: true}},
 		OnServerStarted: func(id string, err error) {
@@ -93,7 +92,7 @@ func TestStart_SlowServerJoinsAfterReady(t *testing.T) {
 
 // A one-shot run's task waits for the servers still starting.
 func TestWaitServers_WaitsForTheStartInFlight(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	lsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeSlowEnv+"=1500")
 	h, err := Start(context.Background(), Config{

@@ -230,7 +230,7 @@ func imageHarness(t *testing.T, runner agent.LLMRunner, v VisionConfig) (*Harnes
 	}
 	v.Key = "http://llm test-model"
 	h, err := Start(context.Background(), Config{Workspace: dir, Servers: []mcpserver.Server{}, Client: runner,
-		SessionFile: filepath.Join(dir, "s.jsonl"), Vision: v})
+		SessionFile: testSessionFile(t, dir), Vision: v})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -26,8 +26,8 @@ const legacyFixtureID = "20261101-120000"
 // returns ws and the session file.
 func legacyFixture(t *testing.T) (string, string) {
 	t.Helper()
-	t.Setenv("DUN_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	testHome(t)
+	testUserHome(t)
 	ws := t.TempDir()
 	sess := SessionFile(ws, legacyFixtureID)
 	if err := os.MkdirAll(filepath.Dir(sess), 0o700); err != nil {

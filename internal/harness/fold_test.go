@@ -616,7 +616,7 @@ func (h *Harness) expectRestoreAsk(t *testing.T) {
 // test verdict, and the folded span's sidecar paths. These come from records,
 // not from the summarizer.
 func TestFoldTask_RecordFacts(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	dir := ledgerRepo(t)
 	sf := filepath.Join(t.TempDir(), "s.jsonl")
 	h := startLedger(t, &nudgeRunner{}, dir, sf, nil)

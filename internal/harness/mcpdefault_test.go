@@ -10,7 +10,7 @@ import (
 
 // A global direct is stored as "direct": absence means scripted.
 func TestSetServerVia_GlobalStandaloneIsExplicit(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ts := fakeMCPTools(t, "a")
 	h := newServerHarness(t)
 	ctx := context.Background()
@@ -39,7 +39,7 @@ func TestSetServerVia_GlobalStandaloneIsExplicit(t *testing.T) {
 // An explicit standalone (direct) in a re-add replaces a stored scripted; an
 // unspecified mode keeps it. Global unset clears the mode: scripted again.
 func TestAddServer_ExplicitStandaloneOverScripted(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ts := fakeMCP(t, "tok")
 	defer ts.Close()
 	h := newServerHarness(t)

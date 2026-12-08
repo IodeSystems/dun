@@ -24,7 +24,7 @@ func repoClean(t *testing.T, repo string) {
 // does — is the SOURCE repo's project: it reads the project's state, and its
 // own overlay wins over it.
 func TestProject_GitWorktreeMapsToSource_OverlayWins(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	repo := pruneRepo(t)
 	wt := filepath.Join(t.TempDir(), "feature")
 	gitrun(t, repo, "worktree", "add", "-q", "-b", "feature", wt)
@@ -79,7 +79,7 @@ func TestProject_GitWorktreeMapsToSource_OverlayWins(t *testing.T) {
 // Precedence: built-in < repo dun.json < repo .dun/dun.json < project state.
 // A repo's committed .dun/dun.json is READ, and dun never writes to it.
 func TestProject_ConfigPrecedence_CommittedRepoFilesReadNotWritten(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	repo := pruneRepo(t)
 	if err := os.MkdirAll(filepath.Join(repo, project.DunDir), 0o755); err != nil {
 		t.Fatal(err)
@@ -127,7 +127,7 @@ func TestNewWorktree_OutsideRepo_RelativeReplaceBuilds(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("no go toolchain")
 	}
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	base := t.TempDir()
 	x, app := filepath.Join(base, "x"), filepath.Join(base, "app")
 	for name, body := range map[string]string{
@@ -175,7 +175,7 @@ func TestNewWorktree_OutsideRepo_RelativeReplaceBuilds(t *testing.T) {
 // Worktrees made before the move, in <repo>/.dun/worktrees/, are still listed
 // and pruned beside the new ones; a tree a human made elsewhere is not.
 func TestScanWorktrees_OldAndNewLocations(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	repo := pruneRepo(t)
 	old := addWorktree(t, repo, "old-layout")
 	wt, _, err := NewWorktree(repo, nil)

@@ -33,7 +33,7 @@ func gitRepoT(t *testing.T, dir string) string {
 // not a repository branches the worktree from dir's repo, the merge hint
 // names that repo, and an empty one is removed from it on dismiss.
 func TestSubAgent_DirWorktreeFromTheDirsRepo(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	over := t.TempDir()
 	repo := gitRepoT(t, filepath.Join(over, "proj"))
 	run := &scriptRunner{}
@@ -82,7 +82,7 @@ func TestSubAgent_DirWorktreeFromTheDirsRepo(t *testing.T) {
 // dir in a subdirectory of a repo: the child works in the same subdirectory
 // of its worktree, and is told so.
 func TestSubAgent_DirSubdirOfARepo(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	over := t.TempDir()
 	repo := gitRepoT(t, filepath.Join(over, "proj"))
 	run := &scriptRunner{}
@@ -114,7 +114,7 @@ func TestSubAgent_DirSubdirOfARepo(t *testing.T) {
 
 // dir without isolation: the child works there in place.
 func TestSubAgent_DirInPlace(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws, dir := t.TempDir(), t.TempDir()
 	run := &scriptRunner{}
 	h, err := Start(context.Background(), Config{Workspace: ws, Client: run, Exec: &HostShell{Dir: ws}})
@@ -147,7 +147,7 @@ func TestSubAgent_DirInPlace(t *testing.T) {
 // A worktree for a dir in no repository is refused; one holding repos
 // names them.
 func TestSubAgent_DirNotARepo(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	over := t.TempDir()
 	h, err := Start(context.Background(), Config{Workspace: over, Client: &scriptRunner{}, Exec: &HostShell{Dir: over}})
 	if err != nil {
@@ -167,7 +167,7 @@ func TestSubAgent_DirNotARepo(t *testing.T) {
 
 // A resumed child goes back to the same worktree, in its subdirectory.
 func TestSubAgent_DirWorktreeResumes(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	over := t.TempDir()
 	repo := gitRepoT(t, filepath.Join(over, "proj"))
 	sf := filepath.Join(t.TempDir(), "s.jsonl")
@@ -195,7 +195,7 @@ func TestSubAgent_DirWorktreeResumes(t *testing.T) {
 // A dir that is not in HEAD (untracked here) is refused, and the worktree
 // made for it is gone with its branch.
 func TestSubAgent_DirNotInHead(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	repo := gitRepoT(t, t.TempDir())
 	if err := os.Mkdir(filepath.Join(repo, "new"), 0o700); err != nil {
 		t.Fatal(err)
@@ -221,7 +221,7 @@ func TestSubAgent_DirNotInHead(t *testing.T) {
 // worktree's HEAD, but its repo is the main one, and dismissing it removes
 // it and its branch from there.
 func TestSubAgent_DirInALinkedWorktree(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	over := t.TempDir()
 	repo := gitRepoT(t, filepath.Join(over, "proj"))
 	linked := filepath.Join(over, "linked")
@@ -255,7 +255,7 @@ func TestSubAgent_DirInALinkedWorktree(t *testing.T) {
 
 // A subdirectory whose name starts with ".." is still a subdirectory.
 func TestSubAgent_DirDotDotName(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	repo := gitRepoT(t, t.TempDir())
 	odd := filepath.Join(repo, "..odd")
 	if err := os.Mkdir(odd, 0o700); err != nil {

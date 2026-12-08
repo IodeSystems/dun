@@ -12,7 +12,7 @@ import (
 // over global; an exact name over a glob, a longer glob over a shorter; the
 // mode resolves the same way, to the default when no scope sets it.
 func TestSwitches_Resolve(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	h := &Harness{cfg: Config{Workspace: ws, SessionFile: filepath.Join(t.TempDir(), "s.jsonl")}}
 	items := []SwitchItem{{Name: "pdf-fill"}, {Name: "pdf-merge"}, {Name: "deploy"}, {Name: "notes"}}

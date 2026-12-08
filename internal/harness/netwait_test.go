@@ -91,7 +91,7 @@ func startNet(t *testing.T, r *netRunner, p *fakeProvider, dir string, notes *ne
 // A provider that answered with an error, or a budget, is not the network:
 // no wait. A turn with no ask open does not wait either.
 func TestNetWait_NoWaitForProviderErrorsOrNoAsk(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	for _, e := range []error{
 		errors.New("llm: status 401: invalid key"),
 		errors.New("llm: retry budget 5m0s exhausted after 5m2s (last status 503)"),

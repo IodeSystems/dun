@@ -15,8 +15,8 @@ import (
 // What dun is, three ways: the session tool, the file dun session info
 // reads, and the system prompt's line (USER 2026-10-27).
 func TestHarnessInfo(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
-	t.Setenv("TMPDIR", t.TempDir())
+	testHome(t)
+	testTmp(t)
 	ws := t.TempDir()
 	sf := filepath.Join(t.TempDir(), "20261027-101500.jsonl")
 	h := &Harness{cfg: Config{Workspace: ws, SessionFile: sf, Version: "v0.1.3",
@@ -110,7 +110,7 @@ func TestHarnessInfo_ModelSwitchLeavesRunningRecordTrue(t *testing.T) {
 // names its own record, not the parent's, so dun session attribution cannot
 // print the parent's model for it.
 func TestHarnessInfo_ChildCommandsNameTheChild(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	t.Setenv("DUN_SESSION_ID", "the-parent-from-the-process")
 	dir := t.TempDir()
 	kid := &scriptRunner{rounds: []roundFn{textRound("done")}}
@@ -165,7 +165,7 @@ func TestHarnessInfo_ChildCommandsNameTheChild(t *testing.T) {
 // export line re-reads liveEnv at each command (so /effort shows at once),
 // the stateless backends read it per call, and a child's are its own.
 func TestHarnessInfo_LiveEnvFollowsTheSession(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	dir := t.TempDir()
 	kid := &scriptRunner{rounds: []roundFn{textRound("done")}}
 	sh := &HostShell{Dir: dir}

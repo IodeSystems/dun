@@ -2,7 +2,6 @@ package harness
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -15,12 +14,12 @@ import (
 // lines dun said about it.
 func startSetup(t *testing.T, mode string) (*Harness, chan string) {
 	t.Helper()
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	lsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeSetupEnv+"="+mode)
 	lines := make(chan string, 8)
 	h, err := Start(context.Background(), Config{
-		Workspace: ws, Client: &scriptRunner{}, SessionFile: filepath.Join(ws, "s.jsonl"),
+		Workspace: ws, Client: &scriptRunner{}, SessionFile: testSessionFile(t, ws),
 		Servers:       []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Args: []string{"mcp", "--root", ws}, Timeout: 20, Autostart: true}},
 		OnServerSetup: func(id, msg string) { lines <- msg },
 	})
@@ -112,12 +111,12 @@ func TestSetup_NothingMissingStaysQuiet(t *testing.T) {
 
 // An older poly-lsp sends no setup report: no state, no line.
 func TestSetup_OlderServerChangesNothing(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	lsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp")
 	lines := make(chan string, 1)
 	h, err := Start(context.Background(), Config{
-		Workspace: ws, Client: &scriptRunner{}, SessionFile: filepath.Join(ws, "s.jsonl"),
+		Workspace: ws, Client: &scriptRunner{}, SessionFile: testSessionFile(t, ws),
 		Servers:       []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Args: []string{"mcp", "--root", ws}, Timeout: 20, Autostart: true}},
 		OnServerSetup: func(id, msg string) { lines <- msg },
 	})

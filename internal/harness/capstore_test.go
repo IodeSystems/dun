@@ -21,7 +21,7 @@ import (
 // capsHome points DUN_HOME at a fresh dir and, before the dir is removed,
 // waits for the background stores a Client's learning started.
 func capsHome(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	t.Cleanup(WaitCapsStores)
 }
 

@@ -19,7 +19,7 @@ type askedFor struct{ provider, model string }
 // asked for and builds kid on an endpoint named after the provider.
 func startParentOn(t *testing.T, kid *scriptRunner, asked *[]askedFor) *Harness {
 	t.Helper()
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	dir := t.TempDir()
 	h, err := Start(context.Background(), Config{
 		Workspace: dir, Servers: []mcpserver.Server{}, Client: &scriptRunner{},

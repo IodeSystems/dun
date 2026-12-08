@@ -200,8 +200,7 @@ func TestNoticeBudget_Folds(t *testing.T) {
 // jobs.max: a command past its wait at the limit stays in the foreground
 // and its result says why.
 func TestJobsMax_HoldsInForeground(t *testing.T) {
-	t.Setenv("DUN_JOBS_MAX", "1")
-	h, ws := leanHarness(t)
+	h, ws := leanHarness(t, withEnv(map[string]string{"DUN_JOBS_MAX": "1"}))
 	out := fileCall(t, h, "bash", map[string]any{"command": "sleep 30", "timeout": 0})
 	if !strings.Contains(out, "background job 1") {
 		t.Fatalf("first: %s", out)

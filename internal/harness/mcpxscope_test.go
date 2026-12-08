@@ -16,7 +16,7 @@ import (
 // A server added at session scope is this session's alone; at project
 // scope, this workspace's; removing it at that scope takes it away.
 func TestAddServerAt_SessionAndProject(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ts := fakeMCP(t, "tok")
 	defer ts.Close()
 	h := newNoteHarness(t)
@@ -63,7 +63,7 @@ func TestAddServerAt_SessionAndProject(t *testing.T) {
 }
 
 func TestMCPScope(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ts := fakeMCP(t, "tok")
 	defer ts.Close()
 	h := newNoteHarness(t)

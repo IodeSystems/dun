@@ -33,7 +33,7 @@ func slowDundHarness(t *testing.T, hold time.Duration, calls *atomic.Int32) *Har
 // fills on a later call; before this it blocked for dund's 2s timeout on
 // every call.
 func TestServers_AuthDoesNotBlockOnSlowDund(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	var calls atomic.Int32
 	h := slowDundHarness(t, 700*time.Millisecond, &calls)
 	t0 := time.Now()
@@ -59,7 +59,7 @@ func TestServers_AuthDoesNotBlockOnSlowDund(t *testing.T) {
 // Callers that arrive while a refresh is in flight share it: one dund call
 // per server, not one per caller.
 func TestServers_AuthRefreshShared(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	var calls atomic.Int32
 	h := slowDundHarness(t, 600*time.Millisecond, &calls)
 	done := make(chan struct{})

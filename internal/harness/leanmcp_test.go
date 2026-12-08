@@ -703,13 +703,13 @@ func TestLeanMCP_PromptSection(t *testing.T) {
 // End to end on the host: bash runs dunctl mcp, Python and Node against
 // the session's fake server.
 func TestLeanMCP_ThroughBash_Host(t *testing.T) {
-	builtDun(t)
+	dun := withDun(t)
 	// The node binary itself, found before the test's HOME hides a shim's.
 	node := ""
 	if b, err := exec.Command("node", "-p", "process.execPath").Output(); err == nil {
 		node = strings.TrimSpace(string(b))
 	}
-	h, _ := mcpxHarness(t)
+	h, _ := mcpxHarness(t, dun)
 	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl mcp; dunctl mcp fake | head -3; dunctl mcp fake echo --help | head -2; ` +
 		`dunctl mcp fake echo --x 1 --s hi; echo "exit=$?"; dunctl mcp fake fail; echo "exit=$?"; dunctl mcp fake echo --x nope; echo "exit=$?"`, "timeout": 60})
 	for _, want := range []string{"- fake (5 tools): Fake tools for mcpx tests", "dunctl mcp fake <tool> [flags]", "  echo ", "Echo x back.",
@@ -736,9 +736,9 @@ func TestLeanMCP_ThroughBash_Host(t *testing.T) {
 // The bundled code server (poly-lsp) under the default profile: listed by
 // `dunctl mcp` and called through bash like a person's server.
 func TestLeanMCP_ThroughBash_CodeServer(t *testing.T) {
-	builtDun(t)
+	dun := withDun(t)
 	lsp, logPath := fakeBin(t, "poly-lsp-mcp", "poly-lsp")
-	h, _ := leanHarness(t, func(c *Config) {
+	h, _ := leanHarness(t, dun, func(c *Config) {
 		c.Servers = []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Args: []string{"mcp", "--root", c.Workspace}, Timeout: 20, Autostart: true}}
 	})
 	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl mcp; dunctl mcp poly-lsp node_query; echo "exit=$?"`, "timeout": 60})

@@ -65,7 +65,7 @@ func tokenCounterCmd(counterPath string) string {
 // MG: a server spec names a token command; dun runs it on connect, sends
 // stdout as the bearer; on 401, re-runs and retries with the fresh value.
 func TestTokenCmd_RunsCommandAndRetriesOn401(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 
 	home := t.TempDir()
 	counterPath := filepath.Join(home, "token_counter")

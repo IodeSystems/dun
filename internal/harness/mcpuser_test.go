@@ -42,6 +42,14 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv("TMPDIR", home)
 	os.Setenv("DUN_HOME", home)
+	// HOME too: a parallel test cannot t.Setenv one of its own, and the
+	// shells and servers it starts must not reach the user's
+	// (i_1m7rcydjs33e96z8aghtwq, 2026-12-07). The go caches stay put. Not
+	// TMPDIR itself: every t.TempDir would be under ~ and shown as ~/….
+	keepGoCaches()
+	userHome := filepath.Join(home, "home")
+	_ = os.Mkdir(userHome, 0o700)
+	os.Setenv("HOME", userHome)
 	userHomeDir = func() (string, error) { return home, nil } // and ~/.claude/skills
 	isolateTools(home)
 	code := m.Run()
@@ -84,7 +92,7 @@ func fakeMCP(t *testing.T, token string) *httptest.Server {
 // /mcp remove takes the server's entries in this project's state and this
 // session's sidecar with it, and leaves other servers and other projects.
 func TestRemoveServer_ClearsProjectAndSessionEntries(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ts := fakeMCP(t, "tok")
 	defer ts.Close()
 	repo, other := pruneRepo(t), pruneRepo(t)

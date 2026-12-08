@@ -13,7 +13,7 @@ import (
 // --no-tools: the model is offered no tool, the system prompt says so, no
 // server is resolved, and a stray call is refused.
 func TestNoTools_PlainChat(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	if n := len(withoutDirServers(mcpserver.DefaultServers("/ws", ""), Config{NoTools: true})); n != 0 {
 		t.Errorf("servers resolved under NoTools: %d", n)
 	}

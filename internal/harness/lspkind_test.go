@@ -29,7 +29,7 @@ func fakeLSPList(t *testing.T, calls *[][]string) {
 
 func lspHarness(t *testing.T) *Harness {
 	t.Helper()
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	h, err := Start(context.Background(), Config{Workspace: t.TempDir(), SessionFile: t.TempDir() + "/s.jsonl",
 		Servers: []mcpserver.Server{{ID: mcpserver.ServerCode, Command: "poly-lsp-mcp"}}})
 	if err != nil {

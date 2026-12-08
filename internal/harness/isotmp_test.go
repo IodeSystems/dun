@@ -94,8 +94,8 @@ func TestDockerExec_MountsIsoTmpAtItsPath(t *testing.T) {
 // to its ends, without the match; tail:100 of a three-line file returned the
 // whole 98,000-character blob.
 func TestSavedOutput_ReadWithFileRead(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
-	t.Setenv("TMPDIR", t.TempDir())
+	testHome(t)
+	testTmp(t)
 	ws := t.TempDir()
 	sf := filepath.Join(t.TempDir(), "20261106-230000.jsonl")
 	h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: sf, Servers: []mcpserver.Server{}})

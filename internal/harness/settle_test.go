@@ -17,10 +17,10 @@ const testSettle = 60 * time.Millisecond
 // startSettle starts a scripted root harness with a short settle delay.
 func startSettle(t *testing.T, r *scriptRunner, sessionFile string, mut func(*Config)) *Harness {
 	t.Helper()
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	dir := t.TempDir()
 	if sessionFile == "" {
-		sessionFile = filepath.Join(dir, "s.jsonl")
+		sessionFile = testSessionFile(t, dir)
 	}
 	cfg := Config{Workspace: dir, Servers: []mcpserver.Server{}, Client: r, SessionFile: sessionFile, SettleDelay: testSettle}
 	if mut != nil {

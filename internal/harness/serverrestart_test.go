@@ -14,7 +14,7 @@ import (
 // exiterHarness is a session running the fake "exiter" as server ex.
 func exiterHarness(t *testing.T, instance string) (*Harness, string) {
 	t.Helper()
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	cmd, logPath := fakeBin(t, "exiter", "exiter")
 	ctx := context.Background()
 	h, err := Start(ctx, Config{Workspace: t.TempDir(), Client: &scriptRunner{},
@@ -108,7 +108,7 @@ func TestRestart_ExitedServer(t *testing.T) {
 // SetIndexExclude through the wait path, a project-scope change a running
 // session must follow.
 func TestRestart_DuringInFlightStart(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	lsp, log := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeToolsEnv+"=2000", fakeIndexEnv+"=ready")
 	h, err := Start(context.Background(), Config{

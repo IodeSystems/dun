@@ -2,7 +2,6 @@ package harness
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/iodesystems/agentkit/llm"
@@ -24,12 +23,12 @@ func textRound(text string) roundFn {
 // startParentOf starts a root harness whose children run on child.
 func startParentOf(t *testing.T, child *scriptRunner) *Harness {
 	t.Helper()
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	dir := t.TempDir()
 	h, err := Start(context.Background(), Config{
 		Workspace: dir, Servers: []mcpserver.Server{}, Client: &scriptRunner{},
 		ClientFor:   func(string, string) (ChildClient, error) { return ChildClient{Runner: child}, nil },
-		SessionFile: filepath.Join(dir, "s.jsonl"), Exec: &HostShell{Dir: dir},
+		SessionFile: testSessionFile(t, dir), Exec: &HostShell{Dir: dir},
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -34,7 +34,7 @@ func (r raglitRun) token() string {
 // ingest commands; runs records every call.
 func fakeRaglit(t *testing.T) (*[]raglitRun, mcpserver.Server) {
 	t.Helper()
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "raglit"), []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)

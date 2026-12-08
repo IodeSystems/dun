@@ -22,11 +22,11 @@ type gotAsk struct {
 }
 
 // leanAskHarness is an interactive lean root whose Ask records and answers ans.
-func leanAskHarness(t *testing.T, ans string) (*Harness, *[]gotAsk) {
+func leanAskHarness(t *testing.T, ans string, opts ...func(*Config)) (*Harness, *[]gotAsk) {
 	t.Helper()
 	var mu sync.Mutex
 	var got []gotAsk
-	h, _ := leanHarness(t, func(c *Config) {
+	h, _ := leanHarness(t, append(opts, func(c *Config) {
 		c.NonInteractive = false
 		c.Ask = func(ctx context.Context, q string, opts []string, multi, _ bool, rec []string) (string, error) {
 			mu.Lock()
@@ -38,7 +38,7 @@ func leanAskHarness(t *testing.T, ans string) (*Harness, *[]gotAsk) {
 			got = append(got, g)
 			return ans, nil
 		}
-	})
+	})...)
 	return h, &got
 }
 
@@ -176,8 +176,8 @@ func startLeanReplay(t *testing.T, r *replayRunner, ws, sf string, ask AskFunc) 
 // gets no result, the next engine asks the same question again (same ask
 // id, same call id), and the answer is that bash call's result.
 func TestLeanAsk_AcrossRestart(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	testHome(t)
+	testUserHome(t)
 	ws := t.TempDir()
 	r := &replayRunner{call: nudgeCall("q1", "bash", leanAskCmd)}
 	sf := filepath.Join(t.TempDir(), "s.jsonl")
@@ -225,8 +225,8 @@ func TestLeanAsk_AcrossRestart(t *testing.T) {
 // An interrupt while dunctl ask waits cancels it: the call's result says
 // so, and the question is not pending.
 func TestLeanAsk_InterruptCancels(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	testHome(t)
+	testUserHome(t)
 	ws := t.TempDir()
 	r := &replayRunner{call: nudgeCall("q1", "bash", leanAskCmd)}
 	sf := filepath.Join(t.TempDir(), "s.jsonl")
@@ -272,8 +272,7 @@ func TestSplitPicks(t *testing.T) {
 // dunctl ask inside a longer command runs the binary: the socket asks the
 // same question and the command prints the answer.
 func TestLeanAsk_ThroughBinary(t *testing.T) {
-	builtDun(t)
-	h, got := leanAskHarness(t, "x, y")
+	h, got := leanAskHarness(t, "x, y", withDun(t))
 	out := fileCall(t, h, "bash", map[string]any{"command": `echo start; dunctl ask "q?" --multi --option "x, y" --option z --recommend z; echo code=$?`})
 	if !strings.Contains(out, "start\nx, y\ncode=0") {
 		t.Errorf("output %q", out)

@@ -19,7 +19,7 @@ import (
 // a is nil).
 func sessionDirsHarness(t *testing.T, a *accessAsker) (*Harness, string) {
 	t.Helper()
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	id := fmt.Sprintf("sessdirs-%d-%d", os.Getpid(), time.Now().UnixNano())
 	sf := filepath.Join(t.TempDir(), id+".jsonl")
 	t.Cleanup(func() { _ = os.RemoveAll(IsoTmpDir(sf)) })
@@ -151,7 +151,7 @@ func TestSessionDirs_TempDirClosed(t *testing.T) {
 // A sub-agent (no Ask) reads its parent's job log by the path it was
 // passed, and not another session's.
 func TestSessionDirs_SubAgentReadsParent(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	sf := filepath.Join(t.TempDir(), fmt.Sprintf("sessdirs-par-%d.jsonl", time.Now().UnixNano()))
 	t.Cleanup(func() { _ = os.RemoveAll(IsoTmpDir(sf)) })
 	if !mkParentDirs(t, sf) {

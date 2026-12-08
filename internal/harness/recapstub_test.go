@@ -31,7 +31,7 @@ func stubConvo(calls [][3]string) []agent.Entry {
 
 func stubHarness(t *testing.T, entries []agent.Entry) (*Harness, *sessionStore) {
 	t.Helper()
-	t.Setenv("TMPDIR", t.TempDir())
+	testTmp(t)
 	path := filepath.Join(t.TempDir(), "s.jsonl")
 	st, err := openSessionStore(path)
 	if err != nil {

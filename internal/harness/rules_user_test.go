@@ -189,7 +189,7 @@ func TestUserRules_Off(t *testing.T) {
 // A child gets its parent's rules, the user's with them, and the off switch
 // with its Config.
 func TestUserRules_Children(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	home := userHome(t)
 	ws := t.TempDir()
 	writeRule(t, filepath.Join(home, "CLAUDE.md"), "u-claude")

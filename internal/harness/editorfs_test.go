@@ -21,7 +21,7 @@ type fsCall struct{ op, path, content string }
 // editor faked: buf is its buffer text by path, fail its error.
 func editorFSRig(t *testing.T, mode string) (call func(name string, args map[string]any) string, calls *[]fsCall, buf map[string]string, fail *error, dir string) {
 	t.Helper()
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	dir, _ = filepath.EvalSymlinks(t.TempDir())
 	ft, err := filetools.New(filetools.Config{Root: dir, OverwriteUnread: true})
 	if err != nil {
@@ -134,7 +134,7 @@ func TestEditorFSScope(t *testing.T) {
 }
 
 func TestEditorFSCmd(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	h := &Harness{cfg: Config{Workspace: t.TempDir(), EditorFS: func(context.Context, string, string, string) (string, error) { return "", nil }}}
 	h.SetEditorOffer(proto.EditorOffer{Cwd: "/w", ReadText: true})
 	if v := h.EditorView(); !strings.Contains(v, "fs read   offered     dun's read: the disk (off, default) · /mcp map fs read") || !strings.Contains(v, "fs write  not offered dun's write: the disk") {

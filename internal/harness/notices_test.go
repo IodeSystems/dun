@@ -26,7 +26,7 @@ func TestServerNotice_JSONToTheLog(t *testing.T) {
 // /rephrase prompt: dun's until one is saved; saved, it leads the request;
 // default goes back.
 func TestRephrasePrompt(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	if p, own := RephrasePrompt(); own || p != rephraseInstruction {
 		t.Fatal("not dun's by default")
 	}

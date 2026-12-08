@@ -30,7 +30,7 @@ func logText(st ServerState) string {
 
 // A start says each step as it takes it, and the activity hook hears it.
 func TestServerLog_AStartSaysEachStep(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	lsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeSlowEnv+"=300")
 	var heard atomic.Int32
@@ -109,7 +109,7 @@ func TestServerLog_StderrAsItComes(t *testing.T) {
 
 // A slow step says it is still at it, with how long and the timeout.
 func TestServerLog_ASlowStartSaysItIsStillAtIt(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	lsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeSlowEnv+"=1200")
 	h, err := Start(context.Background(), Config{
@@ -133,7 +133,7 @@ func TestServerLog_ASlowStartSaysItIsStillAtIt(t *testing.T) {
 // wait out the start's timeout, and the log says why (USER 2026-10-25: a
 // toggle waited behind a start).
 func TestServerLog_OffWhileStartingStopsTheStart(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	h, err := Start(context.Background(), Config{Workspace: ws, Client: &scriptRunner{}})
 	if err != nil {

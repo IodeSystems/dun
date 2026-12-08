@@ -2,7 +2,6 @@ package harness
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -24,7 +23,7 @@ import (
 // Round 1 starts the job, round 2 is the promotion wake, round 3 is the
 // finish wake — the one that must see "background job 1".
 func TestSubAgent_WokenWhenBackgroundJobFinishes(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	dir := t.TempDir()
 
 	var mu sync.Mutex
@@ -41,7 +40,7 @@ func TestSubAgent_WokenWhenBackgroundJobFinishes(t *testing.T) {
 		Client:      &scriptRunner{},
 		ClientFor:   func(string, string) (ChildClient, error) { return ChildClient{Runner: child}, nil },
 		Exec:        &HostShell{Dir: dir},
-		SessionFile: filepath.Join(dir, "s.jsonl"),
+		SessionFile: testSessionFile(t, dir),
 	})
 	if err != nil {
 		t.Fatal(err)

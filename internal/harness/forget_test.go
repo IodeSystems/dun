@@ -11,7 +11,7 @@ import (
 // A recap cue can be raised again after a fold and after a recap. A
 // large-result cue stays claimed: its result and aside go or stay together.
 func TestForget_FoldAndRecapForgetRecapCues(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
+	testTmp(t)
 	path := filepath.Join(t.TempDir(), "s.jsonl")
 	st, err := openSessionStore(path)
 	if err != nil {

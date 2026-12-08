@@ -75,7 +75,7 @@ func TestProfileWanted(t *testing.T) {
 // Lean is kept in the session's meta: a resume keeps it, a new session
 // takes what was asked.
 func TestLeanFor_FixedPerSession(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	root := t.TempDir()
 	file, id := NewSessionFile(root)
 	on, err := LeanFor(root, id, file, true, true)

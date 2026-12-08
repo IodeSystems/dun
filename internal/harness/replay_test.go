@@ -112,7 +112,7 @@ func resultFor(t *testing.T, h *Harness, id string) []agent.Entry {
 // The file-access question is replayed too: the file call runs again, asks
 // again, and with a yes reads the file.
 func TestReplay_FileAccess(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws, other := t.TempDir(), t.TempDir()
 	outside := filepath.Join(other, "notes.txt")
 	if err := os.WriteFile(outside, []byte("alpha\n"), 0o644); err != nil {
@@ -149,7 +149,7 @@ func TestReplay_FileAccess(t *testing.T) {
 // A call that is not replayable, cut by the stop, gets the failed result
 // that tells the model to try again.
 func TestReplay_OtherCallsFail(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	r := &replayRunner{}
 	sf := filepath.Join(t.TempDir(), "s.jsonl")
@@ -173,8 +173,8 @@ func TestReplay_OtherCallsFail(t *testing.T) {
 // /until: a run paused on a question stays paused across the restart, and
 // the answer to the question asked again goes on with it.
 func TestReplay_UntilPausedResumes(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	testHome(t)
+	testUserHome(t)
 	ws := t.TempDir()
 	r := &replayRunner{call: nudgeCall("q1", "bash", leanAskCmd)}
 	sf := filepath.Join(t.TempDir(), "s.jsonl")
@@ -219,7 +219,7 @@ func TestReplay_UntilPausedResumes(t *testing.T) {
 // A stale sidecar (its call answered, or gone with a /clear) replays nothing
 // and is removed.
 func TestReplay_StaleRecordDropped(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	sf := filepath.Join(t.TempDir(), "s.jsonl")
 	if err := os.WriteFile(PendingFile(sf), []byte(`{"ask_id":"a","call_id":"gone","tool":"ask_user","args":"{}"}`), 0o600); err != nil {

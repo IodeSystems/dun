@@ -65,7 +65,7 @@ func TestListedWindow_HostOnlyURL(t *testing.T) {
 // A window set for a model wins over the server and is kept for the next
 // session of that model only; auto forgets it.
 func TestSetWindow(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	t.Setenv("DUN_CONTEXT_TOKENS", "")
 	e := Endpoint{URL: "https://litellm.corp/v1", Model: "deepseek-1017"}
 	h := &Harness{cfg: Config{Endpoint: e, Client: nil}}

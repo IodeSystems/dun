@@ -77,7 +77,7 @@ func untilExec(k int, cmd string) *llm.ToolCall {
 func startUntil(t *testing.T, r *untilRunner, dir string, mut func(*Config)) *Harness {
 	t.Helper()
 	cfg := Config{Workspace: dir, Servers: []mcpserver.Server{}, Client: r, Exec: &HostShell{Dir: dir},
-		SessionFile: filepath.Join(dir, "s.jsonl"), SettleDelay: -1}
+		SessionFile: testSessionFile(t, dir), SettleDelay: -1}
 	if mut != nil {
 		mut(&cfg)
 	}
@@ -119,7 +119,7 @@ func untilSet(t *testing.T, h *Harness, line string) {
 }
 
 func TestUntil_TurnCap(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	r := &untilRunner{act: func(k int) *llm.ToolCall { return untilExec(k, "true") }}
 	h := startUntil(t, r, t.TempDir(), nil)
 	defer h.Close()
@@ -141,7 +141,7 @@ func TestUntil_TurnCap(t *testing.T) {
 }
 
 func TestUntil_NoProgress(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	r := &untilRunner{} // no tool calls
 	h := startUntil(t, r, t.TempDir(), nil)
 	defer h.Close()
@@ -152,8 +152,8 @@ func TestUntil_NoProgress(t *testing.T) {
 }
 
 func TestUntil_PlanDrained(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	testHome(t)
+	testUserHome(t)
 	r := &untilRunner{}
 	h := startUntil(t, r, t.TempDir(), func(c *Config) { c.NoPlanAdvance = true })
 	defer h.Close()
@@ -180,7 +180,7 @@ func TestUntil_PlanDrained(t *testing.T) {
 
 // A plan with no ready node and no progress: the plan stops it, not the cap.
 func TestUntil_PlanEmpty(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	h := startUntil(t, &untilRunner{}, t.TempDir(), nil)
 	defer h.Close()
 	untilSet(t, h, "plan turns 5")
@@ -191,7 +191,7 @@ func TestUntil_PlanEmpty(t *testing.T) {
 
 // /until plan with no plan says the run stops after each turn.
 func TestUntil_PlanEmptyNote(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	h := startUntil(t, &untilRunner{}, t.TempDir(), nil)
 	defer h.Close()
 	msg, err := h.UntilCmd("plan")
@@ -204,7 +204,7 @@ func TestUntil_PlanEmptyNote(t *testing.T) {
 }
 
 func TestUntil_GoalJudge(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	r := &untilRunner{act: func(k int) *llm.ToolCall { return untilExec(k, "true") },
 		judge: func(n int) string {
 			if n < 2 {
@@ -225,7 +225,7 @@ func TestUntil_GoalJudge(t *testing.T) {
 
 // --check alone decides: no judge call.
 func TestUntil_GoalCheck(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	dir := t.TempDir()
 	r := &untilRunner{act: func(k int) *llm.ToolCall {
 		if k == 2 {
@@ -251,7 +251,7 @@ func TestUntil_GoalCheck(t *testing.T) {
 // when it is answered, its counters kept; the continue turns are user-set,
 // so the question is not refused there.
 func TestUntil_AskPauses(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	asked := 0
 	var h *Harness
 	var during UntilSnapshot
@@ -261,7 +261,7 @@ func TestUntil_AskPauses(t *testing.T) {
 		}
 		return untilExec(k, "true")
 	}}
-	t.Setenv("HOME", t.TempDir())
+	testUserHome(t)
 	h = startUntil(t, r, t.TempDir(), func(c *Config) {
 		c.Ask = func(context.Context, string, []string, bool, bool, []string) (string, error) {
 			asked++
@@ -287,7 +287,7 @@ func TestUntil_AskPauses(t *testing.T) {
 
 // An interrupt, or /until off, while the question is open ends the run.
 func TestUntil_InterruptWhilePaused(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	h := startUntil(t, &untilRunner{}, t.TempDir(), nil)
 	defer h.Close()
 	untilSet(t, h, "turns 5")
@@ -322,7 +322,7 @@ func TestUntil_InterruptWhilePaused(t *testing.T) {
 // owes no turn; the person's next message (the answer) is the run's next
 // turn, its counters kept.
 func TestUntil_PausedPersists(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	dir := t.TempDir()
 	r := &untilRunner{act: func(k int) *llm.ToolCall { return untilExec(k, "true") }}
 	h := startUntil(t, r, dir, nil)
@@ -354,7 +354,7 @@ func TestUntil_PausedPersists(t *testing.T) {
 
 // The line a status bar shows between runs.
 func TestUntil_Line(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	h := startUntil(t, &untilRunner{}, t.TempDir(), nil)
 	defer h.Close()
 	untilSet(t, h, `plan turns 15`)
@@ -371,7 +371,7 @@ func TestUntil_Line(t *testing.T) {
 // by a restart (the run is owed its next turn), by an error (stop); and an
 // interrupt between turns.
 func TestUntil_TurnEnds(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	h := startUntil(t, &untilRunner{}, t.TempDir(), nil)
 	defer h.Close()
 	ctx := context.Background()
@@ -424,7 +424,7 @@ func TestUntil_TurnEnds(t *testing.T) {
 // A run under way survives the engine: the sidecar holds it, and the new
 // engine owes it its next turn.
 func TestUntil_Persists(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	dir := t.TempDir()
 	r := &untilRunner{act: func(k int) *llm.ToolCall { return untilExec(k, "true") }}
 	h := startUntil(t, r, dir, nil)
@@ -458,7 +458,7 @@ func TestUntil_Persists(t *testing.T) {
 
 // The continue note says the turn, the goal's verdict and the plan.
 func TestUntil_Note(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	h := startUntil(t, &untilRunner{}, t.TempDir(), nil)
 	defer h.Close()
 	planCall(t, h, "plan_add", `{"title":"one","done_when":"done"}`)
@@ -537,7 +537,7 @@ func TestParseUntilVerdict(t *testing.T) {
 // A turn that hit the round limit stops the run with a line in round units,
 // not until-step units (detected from OnTurnEnd's TurnMaxTurns).
 func TestUntil_RoundLimitStop(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	t.Setenv("DUN_MAX_TURNS", "37")
 	h := startUntil(t, &untilRunner{}, t.TempDir(), nil)
 	defer h.Close()

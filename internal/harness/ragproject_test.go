@@ -138,7 +138,7 @@ func TestRegisterDocsServer_Gating(t *testing.T) {
 }
 
 func TestRegisterProject_RegistersAndPersists(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	root := gitRepoOrigin(t, ws, "git@github.com:org/repo.git")
 
@@ -173,7 +173,7 @@ func TestRegisterProject_RegistersAndPersists(t *testing.T) {
 }
 
 func TestRegisterProject_Idempotent(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	gitRepoOrigin(t, ws, "git@github.com:org/repo.git")
 
@@ -198,7 +198,7 @@ func TestRegisterProject_Idempotent(t *testing.T) {
 }
 
 func TestRegisterProject_PersistsStateFile(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	gitRepoOrigin(t, ws, "git@github.com:org/repo.git")
 
@@ -271,7 +271,7 @@ func TestRootCommitID_MatchesRoot(t *testing.T) {
 }
 
 func TestRegisterProject_NotAGitRepo(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	h := &Harness{cfg: Config{Workspace: ws}}
 	_, err := h.RegisterProject(context.Background(), ws)
@@ -281,7 +281,7 @@ func TestRegisterProject_NotAGitRepo(t *testing.T) {
 }
 
 func TestRaglitSavings_NotRegistered(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	h := &Harness{cfg: Config{Workspace: ws}}
 	_, err := h.RaglitSavings(context.Background())
@@ -291,7 +291,7 @@ func TestRaglitSavings_NotRegistered(t *testing.T) {
 }
 
 func TestRaglitSavings_ReturnsLayers(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	gitRepoOrigin(t, ws, "git@github.com:org/repo.git")
 

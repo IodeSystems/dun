@@ -123,7 +123,7 @@ func TestContextBudget_CeilingBoundsTheTarget(t *testing.T) {
 // configure, shape, and the budget moved to it.
 func TestContextBudget_CeilingFromConfig(t *testing.T) {
 	h := NewTestHarness(Endpoint{URL: "https://litellm.corp/v1", Model: "ceiling-test"})
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	if _, err := h.ConfigureContext(context.Background(), map[string]int{"ceiling": 64 * 1000}); err != nil {
 		t.Fatal(err)
 	}

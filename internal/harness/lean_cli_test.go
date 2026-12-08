@@ -23,7 +23,9 @@ var (
 	leanDunErr  error
 )
 
-// builtDun is a static dun built from this module, once per test run.
+// builtDun is a static dun built from this module, once per test run. A
+// serial test's harnesses run it as dunctl; a parallel test passes it on
+// (Config.LeanBin, withDun): leanBinary is every test's.
 func builtDun(t *testing.T) string {
 	t.Helper()
 	if testing.Short() {
@@ -47,15 +49,23 @@ func builtDun(t *testing.T) string {
 	if leanDunErr != nil {
 		t.Fatalf("build dun: %v", leanDunErr)
 	}
+	if isParallel(t) {
+		return leanDunPath
+	}
 	old := leanBinary
 	leanBinary = func() (string, error) { return leanDunPath, nil }
 	t.Cleanup(func() { leanBinary = old })
 	return leanDunPath
 }
 
+// withDun is a leanHarness option: bash runs the dun builtDun built.
+func withDun(t *testing.T) func(*Config) {
+	p := builtDun(t)
+	return func(c *Config) { c.LeanBin = p }
+}
+
 func TestLean_CLIThroughBash_Host(t *testing.T) {
-	builtDun(t)
-	h, _ := leanHarness(t)
+	h, _ := leanHarness(t, withDun(t))
 	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl plan add "build it" --effort low --done-when "make passes" && ` +
 		`dunctl plan start 1 && dunctl plan show && dunctl plan --help | head -2 && dunctl plan close 1 --account "it passed" && dunctl plan show 1`})
 	for _, want := range []string{"Added step 1 [ ] build it.", "Step 1 is [>] doing.", "1 [>] build it · effort: low",
@@ -87,8 +97,8 @@ func TestLean_CLIThroughBash_Docker(t *testing.T) {
 		t.Skip("no alpine:latest image")
 	}
 	builtDun(t)
-	t.Setenv("DUN_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	testHome(t)
+	testUserHome(t)
 	t.Setenv("UID", strconv.Itoa(os.Getuid()))
 	t.Setenv("GID", strconv.Itoa(os.Getgid()))
 	ws := t.TempDir()

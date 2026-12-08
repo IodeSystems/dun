@@ -54,7 +54,7 @@ func (r *emptyRunner) requests() [][]llm.Message {
 
 func startEmpty(t *testing.T, r *emptyRunner, notes *[]string) *Harness {
 	t.Helper()
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	dir := t.TempDir()
 	var mu sync.Mutex
 	cfg := Config{Workspace: dir, Servers: []mcpserver.Server{}, Client: r, Exec: &HostShell{Dir: dir},

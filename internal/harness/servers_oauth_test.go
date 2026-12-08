@@ -24,7 +24,7 @@ import (
 // finds the IdP, the browser logs in, the token is stored 0600, and the MCP
 // requests carry it.
 func TestOAuth_DiscoveryLoginThroughTheHarness(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	w := oauthtest.NewWorld(t)
 	b := &oauthtest.Browser{}
 	h := newNoteHarness(t)
@@ -109,7 +109,7 @@ func TestOAuth_DiscoveryLoginThroughTheHarness(t *testing.T) {
 // A server behind a gate fails to start with the diagnosis, not a JSON
 // decode error.
 func TestStartServer_GateExplained(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ts := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		http.Redirect(rw, r, "https://corp.cloudflareaccess.com/cdn-cgi/access/login/x", http.StatusFound)
 	}))
@@ -141,7 +141,7 @@ func brokerHarness(t *testing.T, b *oauth.Broker, br *oauthtest.Browser) *Harnes
 // Under dund, the login and the refresh are the broker's: the engine asks
 // it, two engines share one login, and a 401 makes the broker refresh.
 func TestOAuthBroker_EnginesShareOneLogin(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	w := oauthtest.NewWorld(t)
 	br := &oauthtest.Browser{}
 	b := oauth.NewBroker(nil)
@@ -198,7 +198,7 @@ func TestOAuthBroker_EnginesShareOneLogin(t *testing.T) {
 // Adding a server that answers with an OAuth challenge gives it an oauth
 // block; dun then picks the client.
 func TestAddServer_DetectsOAuth(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	w := oauthtest.NewWorld(t)
 	if !wantsOAuth(context.Background(), mcpserver.Spec{ID: "snow", URL: w.MCPURL()}) {
 		t.Error("the challenge was not seen")

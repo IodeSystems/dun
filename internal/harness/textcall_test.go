@@ -23,7 +23,7 @@ func textCallHarness(t *testing.T, text func(int) string) (*Harness, *nudgeRunne
 	t.Helper()
 	dir := t.TempDir()
 	r := &nudgeRunner{text: text}
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	h, err := Start(context.Background(), Config{
 		Workspace: dir, Servers: []mcpserver.Server{}, Client: r, Exec: &HostShell{Dir: dir},
 		SessionFile: filepath.Join(dir, "s.jsonl"), // no ask node, so no turn-end check: the requests counted are the corrections

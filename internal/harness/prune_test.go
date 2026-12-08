@@ -212,7 +212,7 @@ func TestPruneSessions_KeepsTheNewestAndAnythingExplainingWork(t *testing.T) {
 // this work is finished with, so it goes — and cannot come back from /resume.
 func TestForgetSession_LeavesNothingToResume(t *testing.T) {
 	repo := t.TempDir()
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	dir := RootDir(repo)
 	os.MkdirAll(dir, 0o755)
 
@@ -300,7 +300,7 @@ func TestIndexNameFor_SurvivesTheTreeItNames(t *testing.T) {
 // removed, its sidecars left; a fresh one, an asked one, the live one and an
 // unreadable one are kept.
 func TestPruneSessions_RemovesUnaskedSessions(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	dir := RootDir(ws)
 	os.MkdirAll(dir, 0o755)
@@ -332,7 +332,7 @@ func TestPruneSessions_RemovesUnaskedSessions(t *testing.T) {
 // with the archive — the conversation /clear promised to keep (2026-11-14).
 // The archive's user message makes the session asked: both survive.
 func TestPruneSessions_KeepsAClearedSession(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	path, id := NewSessionFile(ws)
 	ctx := context.Background()
@@ -363,7 +363,7 @@ func TestPruneSessions_KeepsAClearedSession(t *testing.T) {
 // The same for a recap archive, and for a transcript emptied after it (0
 // bytes): the archive's message keeps the session.
 func TestPruneSessions_KeepsASessionWhoseRecapWasAsked(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	dir := RootDir(ws)
 	os.MkdirAll(dir, 0o755)
@@ -397,7 +397,7 @@ func TestPruneSessions_KeepsASessionWhoseRecapWasAsked(t *testing.T) {
 // is still pruned (USER 2026-10-22; whether it should be kept is open), and
 // its archives are left.
 func TestPruneSessions_UnaskedArchivesDoNotKeepASession(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	dir := RootDir(ws)
 	os.MkdirAll(dir, 0o755)
@@ -420,7 +420,7 @@ func TestPruneSessions_UnaskedArchivesDoNotKeepASession(t *testing.T) {
 // archives.
 func TestPruneSessions_CapLeavesArchives(t *testing.T) {
 	repo := pruneRepo(t)
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	dir := RootDir(repo)
 	os.MkdirAll(dir, 0o755)
 	asked := `{"Kind":"user","Content":"fix it"}` + "\n"

@@ -18,7 +18,7 @@ import (
 // path that only shares the prefix (/x/repo vs /x/repoX) still asks, and
 // so does a `..` that climbs out of the grant.
 func TestFileAccess_ExpandToGitRoot(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testUserHome(t)
 	a := &accessAsker{ans: fileperm.AllowProject}
 	h, _, outside := accessHarness(t, a)
 	repo := filepath.Dir(outside)
@@ -73,7 +73,7 @@ func TestFileAccess_ExpandToGitRoot(t *testing.T) {
 // The parent directory, read only for a read; outside a repository it is
 // the recommendation.
 func TestFileAccess_ExpandToParent(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testUserHome(t)
 	a := &accessAsker{ans: fileperm.AllowSession}
 	h, _, outside := accessHarness(t, a)
 	dir := filepath.Dir(outside)
@@ -97,7 +97,7 @@ func TestFileAccess_ExpandToParent(t *testing.T) {
 // Another directory typed in: it opens, and the file too when it does not
 // hold it; a glob opens the file only, and the model reads why.
 func TestFileAccess_ExpandOther(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testUserHome(t)
 	a := &accessAsker{ans: fileperm.AllowSession}
 	h, _, outside := accessHarness(t, a)
 	other := t.TempDir()
@@ -126,7 +126,7 @@ func TestFileAccess_ExpandOther(t *testing.T) {
 // A yes for everywhere opens the file with no second question; a second
 // question with no answer opens the file too.
 func TestFileAccess_ExpandSkippedOrUnanswered(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testUserHome(t)
 	a := &accessAsker{ans: fileperm.AllowEverywhere, expand: "parent directory: never"}
 	h, _, outside := accessHarness(t, a)
 	if out := editAlpha(t, h, outside); strings.Contains(out, "ERROR") || len(a.expands) != 0 {

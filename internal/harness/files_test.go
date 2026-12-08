@@ -15,7 +15,7 @@ import (
 
 func startFiles(t *testing.T, cfg Config) *Harness {
 	t.Helper()
-	t.Setenv("DUN_HOME", t.TempDir()) // never the user's servers or config
+	testHome(t) // never the user's servers or config
 	if cfg.Workspace == "" {
 		cfg.Workspace = t.TempDir()
 	}
@@ -119,7 +119,7 @@ func mustEval(t *testing.T, p string) string {
 }
 
 func TestFileTools_RootIsTheWorktree(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	repo := t.TempDir()
 	mustRunGit(t, repo, "init", "-q", "-b", "main")
 	mustRunGit(t, repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init")
@@ -169,7 +169,7 @@ func TestFileTools_RootIsTheWorktree(t *testing.T) {
 // .claude/worktrees and .dun/worktrees are skipped, at any depth, by grep
 // and list, in both directions.
 func TestFileTools_WorktreeCopiesIgnoredInMainCheckout(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	repo := t.TempDir()
 	mustRunGit(t, repo, "init", "-q", "-b", "main")
 	mustRunGit(t, repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init")
@@ -250,7 +250,7 @@ func TestWorkspaceIsMainCheckout(t *testing.T) {
 }
 
 func TestLoadFiles_Layers(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	dir := t.TempDir()
 	write := func(name, body string) {
 		t.Helper()

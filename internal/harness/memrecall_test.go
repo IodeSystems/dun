@@ -162,7 +162,7 @@ func (f *fakeRag) syncCalls() []proto.RagSync {
 // ranked in its own index and passes the coverage rule on its own, and a
 // pass that surfaces both puts the project's first.
 func TestMemRecall_ProjectAndGlobalAreSeparateGroups(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	rag := &fakeRag{}
 	h, err := Start(context.Background(), Config{Workspace: ws, Rag: rag})

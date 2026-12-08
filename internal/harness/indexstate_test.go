@@ -20,7 +20,7 @@ func startIndexed(t *testing.T, ws string, env ...string) (*Harness, string, cha
 	lsp, log := fakeBin(t, "poly-lsp-mcp", "poly-lsp", env...)
 	msgs := make(chan string, 8)
 	h, err := Start(context.Background(), Config{
-		Workspace: ws, Client: &scriptRunner{}, SessionFile: filepath.Join(ws, "s.jsonl"),
+		Workspace: ws, Client: &scriptRunner{}, SessionFile: testSessionFile(t, ws),
 		Servers:       []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Args: []string{"mcp", "--root", ws}, Timeout: 20, Autostart: true}},
 		OnServerIndex: func(id, msg string) { msgs <- msg },
 	})
@@ -81,7 +81,7 @@ func argLines(log string) []string {
 // and says what it did and how to undo it. The next session starts with the
 // exclude and fits.
 func TestIndex_BudgetExcludesAndRetries(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	env := []string{fakeIndexEnv + "=budget", fakeIndexOKEnv + "=.claude/worktrees"}
 	h, log, msgs := startIndexed(t, ws, env...)
@@ -143,7 +143,7 @@ func TestIndex_BudgetExcludesAndRetries(t *testing.T) {
 // nothing — it never raises the budget on its own (2026-11-09) — and says
 // what the person can do. The person's /lsp budget is passed on.
 func TestIndex_BudgetNeverRaised(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	env := []string{fakeIndexEnv + "=budget-plain", fakeIndexOKEnv + "=budget=48000ms"}
 	h, log, msgs := startIndexed(t, ws, env...)
@@ -191,7 +191,7 @@ func TestIndex_BudgetNeverRaised(t *testing.T) {
 
 // The retry is made once: a second failure is reported, not retried.
 func TestIndex_RetryFailsReports(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	h, log, msgs := startIndexed(t, ws, fakeIndexEnv+"=budget")
 	if m := nextMsg(t, msgs); !strings.Contains(m, "dun left out") {
@@ -215,7 +215,7 @@ func TestIndex_RetryFailsReports(t *testing.T) {
 // --index-budget even when the project has one; with nothing obvious, dun
 // changes nothing and says why, with the post-mortem and the remedy.
 func TestIndex_InterimLimit(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	if _, err := mcpserver.UpdateLocalServer(ws, mcpserver.ServerCode, func(s *mcpserver.Spec) { s.IndexBudget = "48000ms" }); err != nil {
 		t.Fatal(err)
@@ -232,7 +232,7 @@ func TestIndex_InterimLimit(t *testing.T) {
 	}
 	h.Close()
 
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws = t.TempDir()
 	h, log, msgs = startIndexed(t, ws, fakeIndexEnv+"=limit-plain")
 	m := nextMsg(t, msgs)
@@ -253,7 +253,7 @@ func TestIndex_InterimLimit(t *testing.T) {
 
 // A ready index with a checkout in it: one quiet line, with the command.
 func TestIndex_NestedCheckoutWarning(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	_, _, msgs := startIndexed(t, ws, fakeIndexEnv+"=nested")
 	m := nextMsg(t, msgs)
@@ -266,14 +266,14 @@ func TestIndex_NestedCheckoutWarning(t *testing.T) {
 // An older poly-lsp-mcp: no index state, and no --exclude even when the
 // project has one saved (it would refuse the flag).
 func TestIndex_OldBinary(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	if _, err := mcpserver.UpdateLocalServer(ws, mcpserver.ServerCode, func(s *mcpserver.Spec) { s.Exclude = []string{"vendor"} }); err != nil {
 		t.Fatal(err)
 	}
 	lsp, log := fakeBin(t, "poly-lsp-mcp", "poly-lsp")
 	h, err := Start(context.Background(), Config{
-		Workspace: ws, Client: &scriptRunner{}, SessionFile: filepath.Join(ws, "s.jsonl"),
+		Workspace: ws, Client: &scriptRunner{}, SessionFile: testSessionFile(t, ws),
 		Servers: []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Args: []string{"mcp", "--root", ws}, Timeout: 20, Autostart: true}},
 	})
 	if err != nil {
@@ -377,9 +377,9 @@ func TestIndex_DaemonWhenTheHookIsKept(t *testing.T) {
 	for _, c := range []struct{ marker, anyRoot, home, daemon bool }{
 		{true, false, true, true}, {false, false, true, false}, {true, false, false, false}, {true, true, false, true}} {
 		daemon := c.daemon
-		t.Setenv("DUN_HOME", t.TempDir())
+		testHome(t)
 		ws := t.TempDir()
-		t.Setenv("HOME", t.TempDir())
+		testUserHome(t)
 		if c.home {
 			t.Setenv("HOME", filepath.Dir(ws))
 		}

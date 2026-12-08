@@ -40,7 +40,7 @@ func startNotProject(t *testing.T, ws string, ask AskFunc, env ...string) (*Harn
 	lsp, log := fakeBin(t, "poly-lsp-mcp", "poly-lsp", append([]string{fakeIndexEnv + "=notproject"}, env...)...)
 	msgs := make(chan string, 8)
 	h, err := Start(context.Background(), Config{
-		Workspace: ws, Client: &scriptRunner{}, SessionFile: filepath.Join(ws, "s.jsonl"), Ask: ask,
+		Workspace: ws, Client: &scriptRunner{}, SessionFile: testSessionFile(t, ws), Ask: ask,
 		Servers:       []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Args: []string{"mcp", "--root", ws}, Timeout: 20, Autostart: true}},
 		OnServerIndex: func(id, msg string) { msgs <- msg },
 	})
@@ -63,7 +63,7 @@ func savedLocal(ws string) string {
 // do. Only /lsp index-anyway (SetIndexAnyway) sets it; a later session
 // starts with the flag, and off undoes it.
 func TestIndexAnyway_PersonOnly(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	t.Setenv("HOME", ws)
 	a := &asker{ans: "index anyway"}
@@ -132,12 +132,12 @@ func TestIndexAnyway_PersonOnly(t *testing.T) {
 // A headless session (dun --engine --non-interactive, harbor: no Config.Ask) is
 // "not now": the line, nothing saved, no --index-anyway.
 func TestIndexAnyway_HeadlessNeverSets(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	lsp, log := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeIndexEnv+"=notproject", fakeAnywayEnv+"=1")
 	msgs := make(chan string, 8)
 	h, err := Start(context.Background(), Config{
-		Workspace: ws, Client: &scriptRunner{}, SessionFile: filepath.Join(ws, "s.jsonl"), NonInteractive: true,
+		Workspace: ws, Client: &scriptRunner{}, SessionFile: testSessionFile(t, ws), NonInteractive: true,
 		Servers:       []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Args: []string{"mcp", "--root", ws}, Timeout: 20, Autostart: true}},
 		OnServerIndex: func(id, msg string) { msgs <- msg },
 	})
@@ -162,7 +162,7 @@ func TestIndexAnyway_HeadlessNeverSets(t *testing.T) {
 // A binary whose --help does not list --index-anyway is not offered it: one
 // line, and index-anyway on is refused.
 func TestIndexAnyway_ProbeGates(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	a := &asker{ans: "index anyway"}
 	h, log, msgs := startNotProject(t, ws, a.ask)
@@ -194,7 +194,7 @@ func TestIndexAnyway_ProbeGates(t *testing.T) {
 
 // leftOutBy reaches the server's state with the list beside it.
 func TestIndex_LeftOutBy(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	h, _, msgs := startIndexed(t, t.TempDir(), fakeIndexEnv+"=leftoutby")
 	nextMsg(t, msgs)
 	st := waitIndex(t, h, IndexReady)

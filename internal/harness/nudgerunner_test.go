@@ -109,7 +109,7 @@ func askOK(t *testing.T, h *Harness) {
 // startRunner is a root session on r, with a shell, in a temp dir.
 func startRunner(t *testing.T, r *nudgeRunner) *Harness {
 	t.Helper()
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	dir := t.TempDir()
 	h, err := Start(context.Background(), Config{
 		Workspace: dir, Servers: []mcpserver.Server{}, Client: r, Exec: &HostShell{Dir: dir},

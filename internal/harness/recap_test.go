@@ -105,7 +105,7 @@ func TestPlanRecap_RefusesWhatItCannotAnchor(t *testing.T) {
 // takes its place, the removed entries are on disk, and the citation never
 // reaches the model.
 func TestRecap_MovesChurnToDiskAndOutOfContext(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir()) // the stubs' result files
+	testTmp(t) // the stubs' result files
 	dir := t.TempDir()
 	path := filepath.Join(dir, "s.jsonl")
 	st, err := openSessionStore(path)
@@ -209,7 +209,7 @@ func TestPlanRecap_StaysInTheCurrentTurn(t *testing.T) {
 // After the task is done, a recap result that says "continue" sent the model
 // back to check its work again (USER 2026-10-27 benchmark).
 func TestRecap_ResultSaysToAnswerWhenDone(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir()) // the stubs' result files
+	testTmp(t) // the stubs' result files
 	path := filepath.Join(t.TempDir(), "s.jsonl")
 	st, _ := openSessionStore(path)
 	h := &Harness{store: st, cfg: Config{SessionFile: path}}
@@ -226,7 +226,7 @@ func TestRecap_ResultSaysToAnswerWhenDone(t *testing.T) {
 // REPORTED instead: the count in Note, and the replacement text in Detail.
 // Visibility after the fact is the whole of the trade for dropping the prompt.
 func TestRecap_AppliesWithoutAskingAndReports(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir()) // the stubs' result files
+	testTmp(t) // the stubs' result files
 	path := filepath.Join(t.TempDir(), "s.jsonl")
 	st, _ := openSessionStore(path)
 	var note RecapNote
@@ -264,7 +264,7 @@ func TestRecap_AppliesWithoutAskingAndReports(t *testing.T) {
 
 // The same, with no Ask configured at all — a sub-agent.
 func TestRecap_ChildRecapsWithoutAsking(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir()) // the stubs' result files
+	testTmp(t) // the stubs' result files
 	path := filepath.Join(t.TempDir(), "s.jsonl")
 	st, _ := openSessionStore(path)
 	h := &Harness{store: st, cfg: Config{SessionFile: path}} // no Ask: a child

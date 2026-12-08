@@ -27,7 +27,7 @@ func fakeOffer() proto.EditorOffer {
 
 // /acp names each offer, and the env and header names, never a value.
 func TestEditorView(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	h := &Harness{cfg: Config{Workspace: t.TempDir()}}
 	if v := h.EditorView(); !strings.Contains(v, "no editor offer") {
 		t.Errorf("no offer: %q", v)
@@ -51,7 +51,7 @@ func TestEditorView(t *testing.T) {
 // every file, unmapped and mapped again with /mcp map; a choice at project
 // scope reaches the next session; an sse server is not connected.
 func TestEditorServersMapped(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ts := fakeMCP(t, "tok")
 	defer ts.Close()
 	h := newNoteHarness(t)

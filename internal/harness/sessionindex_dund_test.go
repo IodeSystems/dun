@@ -21,7 +21,7 @@ import (
 // notices it gave.
 func sessHarness(t *testing.T, rag RagLink) (*Harness, string, func() []string) {
 	t.Helper()
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	var mu sync.Mutex
 	var notices []string
@@ -92,7 +92,7 @@ const oldDundRefusal = `rag: no index "sessions": a project has code, docs, memo
 // Spans already on disk (written while dund was down, or a resume) are
 // synced when the session starts.
 func TestSessionIndex_StartSyncsExistingFolds(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	sf := filepath.Join(t.TempDir(), "s1.jsonl")
 	span := filepath.Join(foldsDir(sf), "fold-0.md")
 	writeRule(t, span, "# old\n\nkind: fold\nkey: fold-0\n")
@@ -102,8 +102,20 @@ func TestSessionIndex_StartSyncsExistingFolds(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(h.Close)
-	waitFor(t, 5*time.Second, func() bool { return len(rag.syncCalls()) == 1 })
-	if f := rag.syncCalls()[0].Files; len(f) != 1 || f[0].Path != span || !slices.Contains(f[0].Tags, "kind:fold") {
+	// Only the sessions index's: a global note another test left in the
+	// shared DUN_HOME is synced at start too (parallel tests,
+	// i_1m7rcydjs33e96z8aghtwq, 2026-12-07).
+	sessionSyncs := func() []proto.RagSync {
+		var out []proto.RagSync
+		for _, c := range rag.syncCalls() {
+			if c.Index == sessionsIndex {
+				out = append(out, c)
+			}
+		}
+		return out
+	}
+	waitFor(t, 5*time.Second, func() bool { return len(sessionSyncs()) == 1 })
+	if f := sessionSyncs()[0].Files; len(f) != 1 || f[0].Path != span || !slices.Contains(f[0].Tags, "kind:fold") {
 		t.Errorf("start sync %+v", f)
 	}
 }
@@ -132,7 +144,7 @@ func (r *vanishingRag) Sync(ctx context.Context, q proto.RagSync) (*proto.RagSyn
 // and leaves no half-written file behind.
 func TestSessionIndex_VanishedSpanDoesNotAbortTheSync(t *testing.T) {
 	rag := &vanishingRag{fakeRag: &fakeRag{}}
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	sf := filepath.Join(t.TempDir(), "s1.jsonl")
 	rag.gone = filepath.Join(foldsDir(sf), "fold-1.md")
 	var mu sync.Mutex
@@ -172,7 +184,7 @@ func TestSessionIndex_VanishedSpanDoesNotAbortTheSync(t *testing.T) {
 // /close: the documents leave dund first, then ForgetSession takes the
 // files; a prune (pruneTranscript) leaves the files.
 func TestForgetSessionFolds(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	dir := foldsDir(SessionFile(ws, "s1"))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -206,7 +218,7 @@ func TestForgetSessionFolds(t *testing.T) {
 // dund down at a forget: the documents are kept in the pending list and
 // sent at the next forget that reaches dund; the list then goes.
 func TestForgetSessionFolds_RetriedWhenDundIsBack(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	span := filepath.Join(foldsDir(SessionFile(ws, "s1")), "fold-1.md")
 	writeRule(t, span, "# x\n")
@@ -275,7 +287,7 @@ func TestSessionIndex_ClosedSessionFoundThenPruned(t *testing.T) {
 }
 
 func TestSessionIndex_ForgetNow(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ws := t.TempDir()
 	rag := &fakeRag{}
 	dir := foldsDir(SessionFile(ws, "s9"))

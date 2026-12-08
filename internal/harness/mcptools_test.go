@@ -98,7 +98,7 @@ func TestFilterTools_Globs(t *testing.T) {
 // toggle writes the user server list and the model's tool set follows; a
 // hidden tool turns back on; one a glob hides says so instead.
 func TestSetToolOn_GlobalWritesDisableAndRebuilds(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
+	testHome(t)
 	ts := fakeMCPTools(t, "tts_say", "tts_list", "voices")
 	h := newServerHarness(t)
 	ctx := context.Background()
