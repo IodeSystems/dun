@@ -3450,3 +3450,41 @@ on a 131k window shaped to 96k: "newest 4 kept (102.5k) · history 112.8k →
   agent. dun ran under `--timeout 24h` and was never warned: 0 of 73
   trials on 2026-12-07 saw a `[deadline]` note, and a harbor kill landed
   mid-step with nothing written (aw4 i_1m947a0bxegaphw0pbj789 item 2).
+
+## Harbor arms are compared paired, over tasks (2026-12-08)
+
+- **`examples/harbor/compare.py` reads two or more arms and says whether
+  the difference is real.** Each arm is `NAME=GLOB[,GLOB]` of job dirs
+  (relative to `--jobs`, default `examples/harbor/jobs`):
+
+      python3 -I examples/harbor/compare.py --cost --exclude polyglot-c-py \
+          on='tb89-held-replay-turn-*' off='tb89-held-replay-none-*'
+
+  Per arm it prints passes/trials and the rate, with and without the
+  `--exclude` tasks (names, comma-separated, or a file of them: the
+  held-out list), and the trials it left out by reason. Each later arm is
+  paired against the first on the tasks both scored: per-task pass counts
+  side by side, the pooled-rate difference with a 95% interval from a
+  bootstrap that resamples tasks with their attempts kept together
+  (`--seed`, default 0), and an exact sign test on per-task wins (ties
+  dropped). It says when the interval includes 0. `--cost` adds input and
+  output tokens, agent minutes and USD per pass. Tests:
+  `python3 -I examples/harbor/test_compare.py`.
+- **What is left out, and why.** trials.py's "stop" and "dun-error"
+  trials (the harness's or dun's failure, not the model's), unfinished
+  trials, a trial with neither a reward nor an agent timeout, and a
+  failed trial whose `dun.stderr` says `429 backpressure` or
+  `retry budget` (the shared server paused it). A pass despite a pause is
+  kept: the pause did not cost it the task.
+- **Why over tasks, not trials.** An arm's attempts on one task are not
+  independent (the task decides most of the outcome), so a trial-level
+  test (Fisher's on 19/30 vs 24/30, p = 0.25) overstates n. The task is
+  the unit; 14 tasks x 3 attempts is 14 paired observations.
+- **Seeds are repetitions, not a sampling seed.** `ATTEMPTS` (harbor
+  `-k`) gives 3-5 attempts per (task, arm), which is what the paired
+  analysis needs. A pinned sampling seed is not in reach from
+  `examples/harbor`: agentkit's `ChatOpts.Seed` sends `seed`, but dun
+  never sets it (no flag or env), and harbor tells the agent nothing that
+  numbers the attempt. Pinning it would need a dun flag (e.g. `--seed`)
+  and the adapter passing a per-attempt value; a local server may still
+  not be deterministic under batching. aw4 i_1m7f542g91faz0m0cwhhe5.

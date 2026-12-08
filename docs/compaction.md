@@ -461,7 +461,9 @@ What is policy, what is measured:
 7. **Redo-after-shrink** from `tools/rereads.py`, excluding reads after an
    edit to the same path.
 8. **Harbor hygiene**: 3+ seeds, paired results with intervals, a
-   low-ceiling arm, a held-out task list.
+   low-ceiling arm, a held-out task list. The paired analysis is
+   `examples/harbor/compare.py` (decisions.md "Harbor arms are compared
+   paired, over tasks"); seeds are `ATTEMPTS` repetitions there.
 
 Leave alone: the exec clip, the 64k cap, recap with stubs, Rehead before the
 fold, LOD's step and headroom. They follow the measured principles; changing

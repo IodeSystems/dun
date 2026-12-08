@@ -66,7 +66,10 @@ def classify(trial: pathlib.Path, agent: str) -> "tuple[str, str]":
     if agent != "dun":
         return kind, ""  # the request count below reads dun's own log
     log = trial / "agent" / "dun.jsonl"
-    reqs = sum('"type":"request"' in l for l in log.open(errors="replace")) if log.exists() else 0
+    reqs = 0
+    if log.exists():
+        with log.open(errors="replace") as f:
+            reqs = sum('"type":"request"' in l for l in f)
     if reqs == 0:
         return "stop", f"dun made no model request ({last_said(trial)})"
     if kind == "dun-error":
