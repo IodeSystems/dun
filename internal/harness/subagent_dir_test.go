@@ -33,6 +33,7 @@ func gitRepoT(t *testing.T, dir string) string {
 // not a repository branches the worktree from dir's repo, the merge hint
 // names that repo, and an empty one is removed from it on dismiss.
 func TestSubAgent_DirWorktreeFromTheDirsRepo(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	over := t.TempDir()
 	repo := gitRepoT(t, filepath.Join(over, "proj"))
@@ -221,6 +222,7 @@ func TestSubAgent_DirNotInHead(t *testing.T) {
 // worktree's HEAD, but its repo is the main one, and dismissing it removes
 // it and its branch from there.
 func TestSubAgent_DirInALinkedWorktree(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	over := t.TempDir()
 	repo := gitRepoT(t, filepath.Join(over, "proj"))
@@ -255,6 +257,7 @@ func TestSubAgent_DirInALinkedWorktree(t *testing.T) {
 
 // A subdirectory whose name starts with ".." is still a subdirectory.
 func TestSubAgent_DirDotDotName(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	repo := gitRepoT(t, t.TempDir())
 	odd := filepath.Join(repo, "..odd")

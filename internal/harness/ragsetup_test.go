@@ -106,6 +106,7 @@ func docsSetup(t *testing.T, h *Harness) *SetupReport {
 // Semantic search off, with a provider to pick from: one quiet line, once
 // per session; the report is kept for /rag and /mcp info.
 func TestRagSetup_SemanticOffIsSaidOnce(t *testing.T) {
+	parallel(t)
 	h, lines := startRagSetup(t, "nosemantic", &scriptRunner{})
 	select {
 	case l := <-lines:
@@ -139,6 +140,7 @@ func TestRagSetup_LineNamesBoth(t *testing.T) {
 // capabilities on (PDF text, audio and optional programs off), and any
 // report when there is no provider to pick from.
 func TestRagSetup_QuietCases(t *testing.T) {
+	parallel(t)
 	h, lines := startRagSetup(t, "on", &scriptRunner{})
 	docsSetup(t, h)
 	noLine(t, lines)

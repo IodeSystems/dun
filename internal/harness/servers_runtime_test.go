@@ -110,6 +110,7 @@ func serverState(h *Harness, id string) (ServerState, bool) {
 
 // Rehoist moves workspace + exec + worktree atomically.
 func TestRehoist_SwitchesHostToDocker(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	h, err := Start(context.Background(), Config{
 		Workspace:   dir,
@@ -214,6 +215,7 @@ func TestRehoist_SwitchesWorktree(t *testing.T) {
 
 // Rehoist preserves docker mode when switching worktrees.
 func TestRehoist_PreservesDockerAcrossWorktree(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	mustRunGit(t, dir, "init")
 	mustRunGit(t, dir, "config", "user.email", "test@test")
@@ -315,6 +317,7 @@ func TestFilterTools_EmptyDenyPassesAll(t *testing.T) {
 // not hold up the session past the grace: Start returns, and the failure
 // arrives later through OnServerStarted.
 func TestStart_AddedServerStartsInTheBackground(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	reported := make(chan error, 1)
 	t0 := time.Now()

@@ -81,6 +81,7 @@ func argLines(log string) []string {
 // and says what it did and how to undo it. The next session starts with the
 // exclude and fits.
 func TestIndex_BudgetExcludesAndRetries(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	env := []string{fakeIndexEnv + "=budget", fakeIndexOKEnv + "=.claude/worktrees"}
@@ -143,6 +144,7 @@ func TestIndex_BudgetExcludesAndRetries(t *testing.T) {
 // nothing — it never raises the budget on its own (2026-11-09) — and says
 // what the person can do. The person's /lsp budget is passed on.
 func TestIndex_BudgetNeverRaised(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	env := []string{fakeIndexEnv + "=budget-plain", fakeIndexOKEnv + "=budget=48000ms"}
@@ -191,6 +193,7 @@ func TestIndex_BudgetNeverRaised(t *testing.T) {
 
 // The retry is made once: a second failure is reported, not retried.
 func TestIndex_RetryFailsReports(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	h, log, msgs := startIndexed(t, ws, fakeIndexEnv+"=budget")
@@ -215,6 +218,7 @@ func TestIndex_RetryFailsReports(t *testing.T) {
 // --index-budget even when the project has one; with nothing obvious, dun
 // changes nothing and says why, with the post-mortem and the remedy.
 func TestIndex_InterimLimit(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	if _, err := mcpserver.UpdateLocalServer(ws, mcpserver.ServerCode, func(s *mcpserver.Spec) { s.IndexBudget = "48000ms" }); err != nil {
@@ -253,6 +257,7 @@ func TestIndex_InterimLimit(t *testing.T) {
 
 // A ready index with a checkout in it: one quiet line, with the command.
 func TestIndex_NestedCheckoutWarning(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	_, _, msgs := startIndexed(t, ws, fakeIndexEnv+"=nested")
@@ -266,6 +271,7 @@ func TestIndex_NestedCheckoutWarning(t *testing.T) {
 // An older poly-lsp-mcp: no index state, and no --exclude even when the
 // project has one saved (it would refuse the flag).
 func TestIndex_OldBinary(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	if _, err := mcpserver.UpdateLocalServer(ws, mcpserver.ServerCode, func(s *mcpserver.Spec) { s.Exclude = []string{"vendor"} }); err != nil {

@@ -109,6 +109,7 @@ func TestLeanDirect_NamesNotRerouted(t *testing.T) {
 // The prompt's MCP section marks a direct server's line, and only that
 // one; with none direct it is as before.
 func TestLeanDirect_PromptMark(t *testing.T) {
+	parallel(t)
 	h, _ := mcpxHarness(t)
 	if strings.Contains(h.Session.System, leanDirectMark) {
 		t.Errorf("a mark with no direct server:\n%s", h.Session.System)

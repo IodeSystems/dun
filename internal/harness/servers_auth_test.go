@@ -49,6 +49,7 @@ func authHarness(t testing.TB, n int, d time.Duration) (*Harness, *atomic.Int32,
 // command list, the slash count): the servers' auth state is asked once each,
 // at the same time, and srvMu is free while it is.
 func TestServersAuth_OncePerServerConcurrentUnlocked(t *testing.T) {
+	parallel(t)
 	const n, d = 4, 200 * time.Millisecond
 	h, calls, started := authHarness(t, n, d)
 

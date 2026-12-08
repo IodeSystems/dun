@@ -127,6 +127,7 @@ func modelToolNames(h *Harness) []string {
 // Starting raglit indexes the workspace into the serve command's project and
 // index, and the summary is the server's to show.
 func TestRaglitStart_IngestsTheWorkspace(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	writeRule(t, filepath.Join(ws, "README.md"), "the zebra cluster")
@@ -185,6 +186,7 @@ func fakeDocsMCP(t *testing.T) *httptest.Server {
 // text resources to files and ingests them into index mcp-<id> of raglit's
 // store — through the raglit CLI, so raglit need not be running.
 func TestRaglit_MCPDocsRefreshIngestsIntoTheServersIndex(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	ts := fakeDocsMCP(t)

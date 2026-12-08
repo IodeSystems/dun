@@ -28,6 +28,7 @@ func say(h *Harness, params map[string]any) {
 
 // A server set to wake starts a turn; one not set to queues, as ever.
 func TestServerWake(t *testing.T) {
+	parallel(t)
 	h := wakeHarness(true)
 	say(h, map[string]any{"data": "proposal p1 was decided: call para_read"})
 	if !woke(h) {
@@ -45,6 +46,7 @@ func TestServerWake(t *testing.T) {
 
 // Bookkeeping never wakes, even on a wake server.
 func TestServerWake_NotForJSON(t *testing.T) {
+	parallel(t)
 	h := wakeHarness(true)
 	say(h, map[string]any{"data": `{"hosted":1}`})
 	if woke(h) {

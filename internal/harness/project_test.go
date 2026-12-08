@@ -79,6 +79,7 @@ func TestProject_GitWorktreeMapsToSource_OverlayWins(t *testing.T) {
 // Precedence: built-in < repo dun.json < repo .dun/dun.json < project state.
 // A repo's committed .dun/dun.json is READ, and dun never writes to it.
 func TestProject_ConfigPrecedence_CommittedRepoFilesReadNotWritten(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	repo := pruneRepo(t)
 	if err := os.MkdirAll(filepath.Join(repo, project.DunDir), 0o755); err != nil {
@@ -124,6 +125,7 @@ func TestProject_ConfigPrecedence_CommittedRepoFilesReadNotWritten(t *testing.T)
 // go.mod "replace => ../x" still builds inside one, through the mount symlink
 // beside it, and the repo — go.mod included — is untouched.
 func TestNewWorktree_OutsideRepo_RelativeReplaceBuilds(t *testing.T) {
+	parallel(t)
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("no go toolchain")
 	}
@@ -175,6 +177,7 @@ func TestNewWorktree_OutsideRepo_RelativeReplaceBuilds(t *testing.T) {
 // Worktrees made before the move, in <repo>/.dun/worktrees/, are still listed
 // and pruned beside the new ones; a tree a human made elsewhere is not.
 func TestScanWorktrees_OldAndNewLocations(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	repo := pruneRepo(t)
 	old := addWorktree(t, repo, "old-layout")

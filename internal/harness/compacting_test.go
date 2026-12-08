@@ -201,6 +201,7 @@ func TestCompacting_StartWiresThePause(t *testing.T) {
 // ends with an end and no error; one whose summary call fails, or whose
 // context is cancelled mid-summary, ends with the error.
 func TestCompacting_MeasuredBuildEnds(t *testing.T) {
+	parallel(t)
 	r := &modeRunner{mode: "ok"}
 	h, got := startFolding(t, r)
 	if _, err := measuredBuild(h.shaper, h)(context.Background(), "dun", "system"); err != nil {

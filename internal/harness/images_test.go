@@ -57,6 +57,7 @@ func decodedSize(t *testing.T, data []byte) (int, int) {
 // A large image is scaled to imageMaxSide on its long side, keeping its
 // aspect; a small one is sent as its own bytes, never upscaled.
 func TestPrepareImage_Downscales(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	big := filepath.Join(dir, "big.png")
 	writePNG(t, big, 3136, 1000, false)
@@ -425,6 +426,7 @@ func TestAskImages_DescribeInterruptible(t *testing.T) {
 // otherImageMaxSide for any other (an A4 scan at 1568 lost the small print
 // Qwen4 needed; aw4 i_1m95302g33pcyqghvjm1se).
 func TestDefaultImageEdge_FollowsTheModel(t *testing.T) {
+	parallel(t)
 	cases := []struct {
 		dialect, model string
 		want           int

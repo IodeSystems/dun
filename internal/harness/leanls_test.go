@@ -37,6 +37,7 @@ func leanShortGrace(c *Config) { c.Waits.ExecGraceMax = time.Second }
 // dunctl bash ls and monitor through the socket: the line, the jobs tool's
 // settings, their effect; a child sees only its own jobs.
 func TestLean_BashLsMonitor(t *testing.T) {
+	parallel(t)
 	h, _ := leanHarness(t, leanShortGrace)
 	if out, msg := ctlCall(t, h, h.lean.token, "bash.ls", nil); msg != "" || !strings.HasPrefix(out, "No background jobs") {
 		t.Fatalf("empty ls: %q %q", out, msg)
@@ -97,6 +98,7 @@ func TestLean_BashLsMonitor(t *testing.T) {
 // dunctl bash kill N from bash: the job ends, its end notice rides the same
 // result, and the kill's own bash is not handed off for it.
 func TestLean_BashKill(t *testing.T) {
+	parallel(t)
 	h, _ := leanHarness(t, withDun(t), leanShortGrace)
 	fileCall(t, h, "bash", map[string]any{"command": "sleep 60", "timeout": 1})
 	fileCall(t, h, "bash", map[string]any{"command": "sleep 60", "timeout": 1})

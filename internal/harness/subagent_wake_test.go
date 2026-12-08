@@ -23,6 +23,7 @@ import (
 // Round 1 starts the job, round 2 is the promotion wake, round 3 is the
 // finish wake — the one that must see "background job 1".
 func TestSubAgent_WokenWhenBackgroundJobFinishes(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	dir := t.TempDir()
 

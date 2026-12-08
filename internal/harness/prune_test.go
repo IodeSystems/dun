@@ -56,6 +56,7 @@ func backdate(t *testing.T, path string) {
 // all from one untracked index artifact — so a status-based prune would have
 // reclaimed three of thirty-seven.
 func TestPrune_RemovesOnlyTreesHoldingNothing(t *testing.T) {
+	parallel(t)
 	repo := pruneRepo(t)
 	addWorktree(t, repo, "empty")
 	artifact := addWorktree(t, repo, "artifact-only")
@@ -419,6 +420,7 @@ func TestPruneSessions_UnaskedArchivesDoNotKeepASession(t *testing.T) {
 // The window cap removes old asked sessions' transcripts, never their
 // archives.
 func TestPruneSessions_CapLeavesArchives(t *testing.T) {
+	parallel(t)
 	repo := pruneRepo(t)
 	testHome(t)
 	dir := RootDir(repo)

@@ -136,6 +136,7 @@ func TestLeanAsk_Socket(t *testing.T) {
 
 // --timeout: no answer in time is the call's failure, and says so.
 func TestLeanAsk_Timeout(t *testing.T) {
+	parallel(t)
 	h, _ := leanHarness(t, func(c *Config) {
 		c.NonInteractive = false
 		c.Ask = func(ctx context.Context, _ string, _ []string, _, _ bool, _ []string) (string, error) {
@@ -272,6 +273,7 @@ func TestSplitPicks(t *testing.T) {
 // dunctl ask inside a longer command runs the binary: the socket asks the
 // same question and the command prints the answer.
 func TestLeanAsk_ThroughBinary(t *testing.T) {
+	parallel(t)
 	h, got := leanAskHarness(t, "x, y", withDun(t))
 	out := fileCall(t, h, "bash", map[string]any{"command": `echo start; dunctl ask "q?" --multi --option "x, y" --option z --recommend z; echo code=$?`})
 	if !strings.Contains(out, "start\nx, y\ncode=0") {

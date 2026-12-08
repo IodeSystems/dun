@@ -47,6 +47,7 @@ func callAs(t *testing.T, h *Harness, caller toolCaller, tool string) string {
 // repeated, and the model is told why with the server's last stderr; the
 // next call reaches the new process. Past the limit, dun stops restarting.
 func TestRestart_ExitedServer(t *testing.T) {
+	parallel(t)
 	defer func(n int) { restartLimit = n }(restartLimit)
 	restartLimit = 2
 	h, logPath := exiterHarness(t, "")
@@ -108,6 +109,7 @@ func TestRestart_ExitedServer(t *testing.T) {
 // SetIndexExclude through the wait path, a project-scope change a running
 // session must follow.
 func TestRestart_DuringInFlightStart(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	lsp, log := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeToolsEnv+"=2000", fakeIndexEnv+"=ready")
@@ -165,6 +167,7 @@ func TestRestart_DuringInFlightStart(t *testing.T) {
 // A child's call to its parent's server restarts it in the parent; a
 // child's own instance restarts in the child.
 func TestRestart_ChildCall(t *testing.T) {
+	parallel(t)
 	for _, inst := range []string{"", mcpserver.InstanceAgent} {
 		t.Run("instance="+inst, func(t *testing.T) {
 			h, logPath := exiterHarness(t, inst)

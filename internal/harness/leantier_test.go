@@ -68,6 +68,7 @@ func TestLeanTier_StepEffortPicksTheTier(t *testing.T) {
 
 // No tiers: the child default, as before (no model named).
 func TestLeanTier_NoTiersUnchanged(t *testing.T) {
+	parallel(t)
 	h, asked, mu := leanTierHarness(t, nil)
 	runStep(t, h, "high", nil)
 	got := askedOnce(t, asked, mu)

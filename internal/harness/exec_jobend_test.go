@@ -12,6 +12,7 @@ import (
 // #2, and #1's completion notice is in the result — delivered there and
 // nowhere else.
 func TestExec_JobFinishCutsAWaitingExec(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	d := withLiftedQueue(execDispatcher(t, h), h)
 	be := &HostShell{Dir: t.TempDir()}
@@ -49,6 +50,7 @@ func TestExec_JobFinishCutsAWaitingExec(t *testing.T) {
 
 // A muted job says nothing when it finishes, so it does not cut the wait.
 func TestExec_MutedJobFinishDoesNotCut(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	d := withLiftedQueue(execDispatcher(t, h), h)
 	be := &HostShell{Dir: t.TempDir()}
@@ -72,6 +74,7 @@ func TestExec_MutedJobFinishDoesNotCut(t *testing.T) {
 
 // A progress report is not an end: it does not cut the wait.
 func TestExec_ProgressReportDoesNotCut(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	d := withLiftedQueue(execDispatcher(t, h), h)
 	be := &HostShell{Dir: t.TempDir()}

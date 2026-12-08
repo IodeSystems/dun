@@ -41,6 +41,7 @@ func (r *slowFolds) ChatStream(ctx context.Context, _ []llm.Message, _ []llm.Too
 // over a history past target: the second fold waits for the first to
 // commit, so no two summary calls are in flight at once.
 func TestFoldMu_BoundaryFoldAndBuildDoNotInterleave(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	const window = 40_000
 	h.window.Store(window)

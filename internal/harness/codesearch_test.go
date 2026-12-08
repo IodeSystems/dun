@@ -46,6 +46,7 @@ func TestCodeSearch_IndexAtStartAndTurnEnd(t *testing.T) {
 
 // DUN_CODE_SEARCH=0 (NoCodeSearch): no index, no search tool.
 func TestCodeSearch_OffWithNoCodeSearch(t *testing.T) {
+	parallel(t)
 	rag := &fakeRag{}
 	h, _, _ := codeHarness(t, rag, Config{NoCodeSearch: true})
 	if slices.Contains(modelToolNames(h), "search") {
@@ -60,6 +61,7 @@ func TestCodeSearch_OffWithNoCodeSearch(t *testing.T) {
 // A workspace of many repositories is not indexed wholesale: no rag_index,
 // at start or at a turn's end. A small one is.
 func TestCodeSearch_RootGuard(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := manyRepos(t, 20)
 	rag := &fakeRag{}

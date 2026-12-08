@@ -13,6 +13,7 @@ import (
 // promoted, keeps running, and the message rides the handoff, so the model has
 // the job number and the question in one result.
 func TestExec_SayDuringWaitHandsOverAtOnce(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	d := withLiftedQueue(execDispatcher(t, h), h)
 
@@ -116,6 +117,7 @@ func TestExec_FinishedBeforeTheWakeAnswersInline(t *testing.T) {
 
 // One message releases every exec that is waiting, not just the first.
 func TestExec_SayReleasesEveryWait(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	d := withLiftedQueue(execDispatcher(t, h), h)
 

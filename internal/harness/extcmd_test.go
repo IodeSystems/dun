@@ -184,6 +184,7 @@ func TestRunExtCommand_StepsDispatchAndOrder(t *testing.T) {
 // raglit's include, add-document, exclude, unexclude and excludes: what
 // each asks of raglit, against this workspace's index (the serve args').
 func TestRaglitCommands(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	h, logPath, _ := startFakeRaglit(t, ws, true)

@@ -222,6 +222,7 @@ func historyQueued(items []HistoryItem, text string) bool {
 // The round after the lift made only tool calls: one aside, in that round's
 // results, and no second one however long the model goes on.
 func TestMidTurnMissedReplyOnce(t *testing.T) {
+	parallel(t)
 	var h *Harness
 	r := &midRunner{step: func(i int) (string, *llm.ToolCall) {
 		switch {

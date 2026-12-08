@@ -28,6 +28,7 @@ func agentInfoState(h *Harness, id int) string {
 // A child whose turn ended while its quiet job runs is waiting-job, not
 // idle: polling the job does not settle it; the job's end does, with a turn.
 func TestChildMon_QuietJobKeepsChildWaiting(t *testing.T) {
+	parallel(t)
 	shortChildJobPoll(t)
 	child := &scriptRunner{rounds: []roundFn{
 		callRound("exec1", "exec", `{"command":"sleep 3","timeout":1}`),
@@ -60,6 +61,7 @@ func TestChildMon_QuietJobKeepsChildWaiting(t *testing.T) {
 // A job asleep on its stdin is hung: the child settles idle, and its report
 // names the job. Stopping the child then kills the job, and says so.
 func TestChildMon_HungJobSettlesAndStopKillsIt(t *testing.T) {
+	parallel(t)
 	if _, err := os.ReadFile("/proc/self/wchan"); err != nil {
 		t.Skip("no /proc wchan here")
 	}
@@ -90,6 +92,7 @@ func TestChildMon_HungJobSettlesAndStopKillsIt(t *testing.T) {
 
 // Stopping a child waiting on a running job kills the job.
 func TestChildMon_StopKillsJobs(t *testing.T) {
+	parallel(t)
 	shortChildJobPoll(t)
 	child := &scriptRunner{rounds: []roundFn{
 		callRound("exec1", "exec", `{"command":"sleep 30","timeout":1}`),
@@ -113,6 +116,7 @@ func TestChildMon_StopKillsJobs(t *testing.T) {
 // A lean child idle with its step still open is nudged once; idle again
 // with the step open, the parent is woken once; nothing more after that.
 func TestChildMon_IdleOpenNudgeThenParent(t *testing.T) {
+	parallel(t)
 	h, _ := leanHarness(t, func(c *Config) { c.Waits.IdleOpen = 150 * time.Millisecond })
 	run := h.cfg.Client.(*scriptRunner)
 	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "c", "effort": "low", "done_when": "x"})
@@ -142,6 +146,7 @@ func TestChildMon_IdleOpenNudgeThenParent(t *testing.T) {
 
 // A closed step is not the monitor's: no nudge, no wake.
 func TestChildMon_ClosedStepNotNudged(t *testing.T) {
+	parallel(t)
 	h, _ := leanHarness(t, func(c *Config) { c.Waits.IdleOpen = 100 * time.Millisecond })
 	run := h.cfg.Client.(*scriptRunner)
 	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "c", "effort": "low", "done_when": "x"})
@@ -165,6 +170,7 @@ func TestChildMon_ClosedStepNotNudged(t *testing.T) {
 // bash heartbeat and dunctl bash monitor --heartbeat set a job's interval,
 // clamped to 1m..60m with a note; the ls line shows it.
 func TestChildMon_JobHeartbeatSetting(t *testing.T) {
+	parallel(t)
 	h, _ := leanHarness(t, leanShortGrace)
 	out := fileCall(t, h, "bash", map[string]any{"command": "sleep 5", "timeout": 1, "heartbeat": "30s"})
 	if !strings.Contains(out, "[jobs] heartbeat 30s is outside 1m to 60m: it is 1m.") {

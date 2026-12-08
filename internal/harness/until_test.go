@@ -225,6 +225,7 @@ func TestUntil_GoalJudge(t *testing.T) {
 
 // --check alone decides: no judge call.
 func TestUntil_GoalCheck(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	dir := t.TempDir()
 	r := &untilRunner{act: func(k int) *llm.ToolCall {
@@ -251,6 +252,7 @@ func TestUntil_GoalCheck(t *testing.T) {
 // when it is answered, its counters kept; the continue turns are user-set,
 // so the question is not refused there.
 func TestUntil_AskPauses(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	asked := 0
 	var h *Harness

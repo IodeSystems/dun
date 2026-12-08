@@ -15,6 +15,7 @@ import (
 // task says to leave running must still be up after dun exits. The shell
 // itself is gone.
 func TestHostShell_CloseLeavesBackgroundedProcess(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	hs := &HostShell{Dir: dir}
 	r := hs.Run(context.Background(), "nohup sleep 30 > /dev/null 2>&1 & echo $! > bg.pid; echo $$", nil)

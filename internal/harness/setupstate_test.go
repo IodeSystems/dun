@@ -69,6 +69,7 @@ func fakeToolchains(t *testing.T, have ...string) {
 // A Go-heavy root without gopls: the report is kept on the server, and one
 // line says what gopls adds and how to get it.
 func TestSetup_MissingServerInAHeavyLanguageIsSaid(t *testing.T) {
+	parallel(t)
 	fakeToolchains(t, "go")
 	h, lines := startSetup(t, "go")
 	rep := waitSetup(t, h)
@@ -94,6 +95,7 @@ func TestSetup_MissingServerInAHeavyLanguageIsSaid(t *testing.T) {
 // 12 Python files among 412 Go: a missing pylsp is on the server's state
 // and in /poly-lsp, and says nothing in the conversation.
 func TestSetup_SmallLanguageStaysQuiet(t *testing.T) {
+	parallel(t)
 	h, lines := startSetup(t, "python")
 	if rep := waitSetup(t, h); rep.Missing != 1 {
 		t.Fatalf("report: %+v", rep)
@@ -102,6 +104,7 @@ func TestSetup_SmallLanguageStaysQuiet(t *testing.T) {
 }
 
 func TestSetup_NothingMissingStaysQuiet(t *testing.T) {
+	parallel(t)
 	h, lines := startSetup(t, "ok")
 	if rep := waitSetup(t, h); rep.Missing != 0 {
 		t.Fatalf("report: %+v", rep)
@@ -111,6 +114,7 @@ func TestSetup_NothingMissingStaysQuiet(t *testing.T) {
 
 // An older poly-lsp sends no setup report: no state, no line.
 func TestSetup_OlderServerChangesNothing(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	lsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp")

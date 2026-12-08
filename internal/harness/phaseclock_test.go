@@ -13,6 +13,7 @@ import (
 // Start marks its phases on the clock it is given: a slow built-in server
 // is the time of the "built-in servers" phase, up to the grace.
 func TestStart_MarksItsPhases(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	lsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeSlowEnv+"=3000")

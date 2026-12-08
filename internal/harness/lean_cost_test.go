@@ -23,6 +23,7 @@ func (r costRunner) ChatStream(_ context.Context, _ []llm.Message, _ []llm.ToolD
 // in the result, the result's per-model totals and `dunctl agent ls`. A
 // gateway that reports none leaves the cost unknown, not $0.
 func TestLean_StepRunCost(t *testing.T) {
+	parallel(t)
 	for _, tc := range []struct {
 		name  string
 		cost  llm.Cost

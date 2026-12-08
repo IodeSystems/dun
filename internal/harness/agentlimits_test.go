@@ -200,6 +200,7 @@ func TestNoticeBudget_Folds(t *testing.T) {
 // jobs.max: a command past its wait at the limit stays in the foreground
 // and its result says why.
 func TestJobsMax_HoldsInForeground(t *testing.T) {
+	parallel(t)
 	h, ws := leanHarness(t, withEnv(map[string]string{"DUN_JOBS_MAX": "1"}))
 	out := fileCall(t, h, "bash", map[string]any{"command": "sleep 30", "timeout": 0})
 	if !strings.Contains(out, "background job 1") {
@@ -254,6 +255,7 @@ files: client/
 // Shared tree, conduct.max 2: disjoint files run at once; overlapping ones
 // one after the other; a step with no files: alone.
 func TestConduct_SharedParallelByFiles(t *testing.T) {
+	parallel(t)
 	for _, c := range []struct {
 		name, plan string
 		want       int32

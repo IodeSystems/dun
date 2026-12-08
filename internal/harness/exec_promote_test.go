@@ -59,6 +59,7 @@ func TestExec_FastCommandAnswersInline(t *testing.T) {
 // of holding the turn: the call returns at the grace, the command keeps
 // running, and the model is told where its answer will come from.
 func TestExec_SlowCommandBecomesAJob(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	d := execDispatcher(t, h)
 
@@ -106,6 +107,7 @@ func TestExec_SlowCommandBecomesAJob(t *testing.T) {
 // shell it is already in, and the shell backend starts a fresh one for whoever
 // is next. Neither command waits for the other.
 func TestHostShell_DonationFreesTheShellForTheNextCommand(t *testing.T) {
+	parallel(t)
 	hs := &HostShell{Dir: t.TempDir()}
 	t.Cleanup(hs.Close)
 
@@ -194,6 +196,7 @@ func TestChildConfig_ChildGetsItsOwnShell(t *testing.T) {
 // A model-set timeout past the cap waits only the cap, then hands over like
 // any slow command, and the handoff says the timeout was capped.
 func TestExec_TimeoutIsCapped(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	h.cfg.Waits.ExecGraceMax = time.Second
 	d := execDispatcher(t, h)

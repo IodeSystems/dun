@@ -26,6 +26,7 @@ func closeCheckStep(t *testing.T, h *Harness, doneWhen string) {
 // A check past its limit is killed; the answer names the command and the
 // elapsed time, the step stays open, the hint says what to do.
 func TestLean_CloseCheckTimeout(t *testing.T) {
+	parallel(t)
 	h, _ := leanHarness(t, func(c *Config) { c.NoPlanAdvance = true })
 	closeCheckStep(t, h, "`sleep 20` exits 0")
 	start := time.Now()
@@ -79,6 +80,7 @@ func TestLean_CloseCheckClientGone(t *testing.T) {
 
 // A close while the step's check runs attaches to it: one check runs.
 func TestLean_CloseCheckSingleFlight(t *testing.T) {
+	parallel(t)
 	h, ws := leanHarness(t, func(c *Config) { c.NoPlanAdvance = true })
 	count := filepath.Join(ws, "count")
 	closeCheckStep(t, h, "`echo x >> "+count+"; sleep 2` exits 0")

@@ -65,6 +65,7 @@ func withDun(t *testing.T) func(*Config) {
 }
 
 func TestLean_CLIThroughBash_Host(t *testing.T) {
+	parallel(t)
 	h, _ := leanHarness(t, withDun(t))
 	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl plan add "build it" --effort low --done-when "make passes" && ` +
 		`dunctl plan start 1 && dunctl plan show && dunctl plan --help | head -2 && dunctl plan close 1 --account "it passed" && dunctl plan show 1`})

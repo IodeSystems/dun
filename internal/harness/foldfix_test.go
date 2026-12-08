@@ -42,6 +42,7 @@ import (
 //
 // A fixture of your own: DUN_FOLD_FIXTURES is a glob of more.
 func TestFoldFixtures(t *testing.T) {
+	parallel(t)
 	glob := "testdata/foldfix/*.json.gz"
 	if g := os.Getenv("DUN_FOLD_FIXTURES"); g != "" {
 		glob = g

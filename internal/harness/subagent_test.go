@@ -117,6 +117,7 @@ func TestSubAgent_HeartbeatRemindsAboutAnIdleChild(t *testing.T) {
 // A dismissed child stops being reminded about — otherwise every agent a
 // session ever spawned would keep talking for the life of the session.
 func TestSubAgent_HeartbeatStopsWhenDismissed(t *testing.T) {
+	parallel(t)
 	h, sa := testAgent(t, 7, "done with this")
 	go sa.heartbeat()
 

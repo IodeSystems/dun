@@ -92,6 +92,7 @@ func TestStart_SlowServerJoinsAfterReady(t *testing.T) {
 
 // A one-shot run's task waits for the servers still starting.
 func TestWaitServers_WaitsForTheStartInFlight(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	lsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeSlowEnv+"=1500")

@@ -136,6 +136,7 @@ func TestKillJob_EndsTheProcessGroup(t *testing.T) {
 
 // A process that ignores SIGTERM gets SIGKILL after the grace.
 func TestKillJob_EscalatesToSIGKILL(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	dir := t.TempDir()
 	be := &HostShell{Dir: dir}
@@ -265,6 +266,7 @@ func TestKillJob_AlreadyFinished(t *testing.T) {
 // model in the marker and for the user in InterruptedJobs, with the kill hint.
 // A job still inside its grace gets its number then.
 func TestInterrupt_ListsRunningJobs(t *testing.T) {
+	parallel(t)
 	r := &scriptRunner{rounds: []roundFn{
 		func(_ context.Context, _ []llm.Message, out chan<- llm.StreamChunk) {
 			tc := &llm.ToolCall{ID: "c1", Type: "function"}

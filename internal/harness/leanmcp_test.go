@@ -176,6 +176,7 @@ func mcpxCtl(t *testing.T, h *Harness, token, method string, params any, res any
 }
 
 func TestLeanMCP_ServersToolsCall(t *testing.T) {
+	parallel(t)
 	h, logPath := mcpxHarness(t)
 	tok := h.lean.token
 
@@ -329,6 +330,7 @@ func TestLeanMCP_ServersToolsCall(t *testing.T) {
 // A server that needs a login fails at once with needs_login (no wait on
 // the broker); a switched-off one is tool_off.
 func TestLeanMCP_NeedsLoginAndOff(t *testing.T) {
+	parallel(t)
 	h, _ := mcpxHarness(t, func(c *Config) {
 		c.Servers = append(c.Servers,
 			mcpserver.Server{ID: "jira", URL: "http://127.0.0.1:1/mcp?key=abc123secret", OAuth: &oauth.Spec{ClientID: "c"}},
@@ -431,6 +433,7 @@ func (s *syncBuf) String() string {
 // A start error that echoes the server's arguments keeps none of their
 // secrets: in mcp.servers's error and in a start's failure.
 func TestLeanMCP_RedactStartError(t *testing.T) {
+	parallel(t)
 	h, _ := mcpxHarness(t, func(c *Config) {
 		c.Servers = append(c.Servers, mcpserver.Server{ID: "broke", Command: "sh",
 			Args: []string{"-c", `echo "bad flags: $*" >&2; exit 1`, "sh", "--token", "argsecret-1234", "--api-key=argsecret-5678"}})
@@ -554,6 +557,7 @@ func TestLeanMCP_PersonTokenNotInDocker(t *testing.T) {
 // A child's token: its parent's servers (the same connection), with the
 // same switches; its lib dir is its own.
 func TestLeanMCP_ChildToken(t *testing.T) {
+	parallel(t)
 	h, _ := mcpxHarness(t)
 	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "child work", "effort": "low", "done_when": "ok"})
 	if _, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
@@ -635,6 +639,7 @@ func TestLeanMCP_ListChangedStorm(t *testing.T) {
 // tools/list_changed: the server is listed again (restarted), and the
 // model is told in the prompt's one-line form.
 func TestLeanMCP_ListChanged(t *testing.T) {
+	parallel(t)
 	h, logPath := mcpxHarness(t)
 	tok := h.lean.token
 	if !strings.Contains(h.Session.System, "\n- fake (5 tools): Fake tools for mcpx tests\n") &&
@@ -677,6 +682,7 @@ func TestLeanMCP_ListChanged(t *testing.T) {
 // The prompt's section for two servers, exactly; a blurb from mcp.json's
 // description wins, and is cut to 60 characters.
 func TestLeanMCP_PromptSection(t *testing.T) {
+	parallel(t)
 	cmd, _ := fakeBin(t, "fake-mcpx", "mcpx", fakeMcpxMark+"="+filepath.Join(t.TempDir(), "m"))
 	h, _ := leanHarness(t, func(c *Config) {
 		c.Servers = []mcpserver.Server{
@@ -703,6 +709,7 @@ func TestLeanMCP_PromptSection(t *testing.T) {
 // End to end on the host: bash runs dunctl mcp, Python and Node against
 // the session's fake server.
 func TestLeanMCP_ThroughBash_Host(t *testing.T) {
+	parallel(t)
 	dun := withDun(t)
 	// The node binary itself, found before the test's HOME hides a shim's.
 	node := ""
@@ -736,6 +743,7 @@ func TestLeanMCP_ThroughBash_Host(t *testing.T) {
 // The bundled code server (poly-lsp) under the default profile: listed by
 // `dunctl mcp` and called through bash like a person's server.
 func TestLeanMCP_ThroughBash_CodeServer(t *testing.T) {
+	parallel(t)
 	dun := withDun(t)
 	lsp, logPath := fakeBin(t, "poly-lsp-mcp", "poly-lsp")
 	h, _ := leanHarness(t, dun, func(c *Config) {
@@ -851,6 +859,7 @@ func TestLeanMCP_DockerNodeProbe(t *testing.T) {
 // own). The notice is an aside: it rides the next turn or tool result. It
 // says why the server is not available.
 func TestLeanMCP_BackgroundFailureIsAnAside(t *testing.T) {
+	parallel(t)
 	h, _ := leanHarness(t, func(c *Config) {
 		c.Waits.ServerGrace = 200 * time.Millisecond
 		c.Servers = []mcpserver.Server{{ID: "slow", Command: "sh", Timeout: 1, Autostart: true,

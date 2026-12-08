@@ -359,6 +359,7 @@ func TestLean_EffortPerStep(t *testing.T) {
 
 // A job handed off: pid, N.out, N.in, and its end as a notice.
 func TestLean_Jobs(t *testing.T) {
+	parallel(t)
 	h, _ := leanHarness(t, leanShortGrace)
 	out := fileCall(t, h, "bash", map[string]any{"command": "read x; echo got $x", "timeout": 1, "stdin": true})
 	dir := h.leanJobsDir()

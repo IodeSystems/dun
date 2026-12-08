@@ -159,6 +159,7 @@ func TestTrace_TurnErrorKeepsID(t *testing.T) {
 
 // A round no traced stream claims is still written, without an id.
 func TestTrace_UnclaimedRoundWritten(t *testing.T) {
+	parallel(t)
 	hub := &traceHub{}
 	hub.begin()
 	got := make(chan RoundStat, 1)

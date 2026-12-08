@@ -30,6 +30,7 @@ func logText(st ServerState) string {
 
 // A start says each step as it takes it, and the activity hook hears it.
 func TestServerLog_AStartSaysEachStep(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	lsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeSlowEnv+"=300")
@@ -86,6 +87,7 @@ func TestServerLog_AFailedStartSaysWhy(t *testing.T) {
 // A server's stderr joins the log as it writes it, while its handshake is
 // still pending: the start that hangs (USER 2026-10-25).
 func TestServerLog_StderrAsItComes(t *testing.T) {
+	parallel(t)
 	h, err := Start(context.Background(), Config{
 		Workspace: t.TempDir(),
 		Servers: []mcpserver.Server{{ID: mcpserver.ServerDocs, Command: "sh", Timeout: 3, Autostart: true,
@@ -109,6 +111,7 @@ func TestServerLog_StderrAsItComes(t *testing.T) {
 
 // A slow step says it is still at it, with how long and the timeout.
 func TestServerLog_ASlowStartSaysItIsStillAtIt(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	lsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeSlowEnv+"=1200")

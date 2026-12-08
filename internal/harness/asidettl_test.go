@@ -53,6 +53,7 @@ func TestAside_EscalatesAndWakes(t *testing.T) {
 
 // Delivered first (lifted into a tool result mid-turn), it never escalates.
 func TestAside_DeliveredNeverEscalates(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.AsideWith("exec #1 quiet for 5m", AsideOpts{EscalateAfter: 20 * time.Millisecond})
 	if got := h.liftQueued("result"); !strings.Contains(got, "quiet for 5m") {
@@ -170,6 +171,7 @@ func TestHeartbeat_DeliveredDoesNotCount(t *testing.T) {
 // An IDLE child's heartbeat never escalates: it waits for the parent, it is
 // not wedged. A running child's does.
 func TestSubAgent_IdleHeartbeatNeverEscalates(t *testing.T) {
+	parallel(t)
 	h, sa := testAgent(t, 4, "summarize the build log")
 	h.cfg.AsideEscalate = 5 * time.Millisecond
 	sa.mu.Lock()

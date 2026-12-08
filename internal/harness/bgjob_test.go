@@ -253,6 +253,7 @@ func TestStartBackground_LogsAndReportsTheExitCode(t *testing.T) {
 // and nothing announced it: a job wedged in second two produced exactly the same
 // output as one doing honest work — none. The heartbeat is what separates them.
 func TestBgJob_HeartbeatSaysStillRunning(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	j := testJob(h, 7, "sleep 300")
 	j.hb = fastHeartbeat()
@@ -284,6 +285,7 @@ func TestBgJob_HeartbeatSaysStillRunning(t *testing.T) {
 // `mute` means the model stopped caring about this job's outcome, and a
 // heartbeat is exactly the outcome-adjacent noise it asked not to hear.
 func TestBgJob_HeartbeatRespectsMute(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	j := testJob(h, 8, "sleep 300")
 	j.mon = bgMonitor{Mute: true}
@@ -756,6 +758,7 @@ func TestBGMonitorInputWait(t *testing.T) {
 // package). The sampler is a fixed reading so the test cannot flake on a
 // real process's sampling gaps.
 func TestBGMonitorPeriodicStat(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	s := &statSampler{
 		rated: procstat.Usage{

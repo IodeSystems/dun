@@ -35,6 +35,7 @@ func waitIdle(t *testing.T, sa *subAgent) {
 // is kept when it holds work and removed when it holds none. A workspace
 // that is not a repository is refused.
 func TestSubAgent_WorktreeIsolation(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	repo := t.TempDir()
 	gitT(t, repo, "init", "-q", "-b", "main")

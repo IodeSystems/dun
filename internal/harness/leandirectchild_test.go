@@ -24,6 +24,7 @@ func leanSpawnChild(t *testing.T, h *Harness) *Harness {
 // server's tools are in it and callable, through the parent's connection,
 // or through the child's own with instance agent.
 func TestLeanDirect_Child(t *testing.T) {
+	parallel(t)
 	for _, inst := range []string{"", mcpserver.InstanceAgent} {
 		t.Run("instance="+inst, func(t *testing.T) {
 			h, logPath := mcpxHarness(t, func(c *Config) {

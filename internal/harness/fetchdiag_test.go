@@ -33,6 +33,7 @@ func fetchDiagHarness(t *testing.T) (*Harness, string) {
 const fetchDiagBroken = "package x\n// ERR: one\n// ERR: two\n// ERR: three\n// ERR: four\n// ERR: five\n// ERR: six\n// ERR: seven\n// ERR: eight\n// ERR: nine\n// ERR: ten\n// ERR: eleven\nfunc f() {\n}\n"
 
 func TestFetchDiag(t *testing.T) {
+	parallel(t)
 	h, ws := fetchDiagHarness(t)
 	ctx := context.Background()
 	client := h.mgrFor(mcpserver.ServerCode)

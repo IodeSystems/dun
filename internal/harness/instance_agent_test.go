@@ -27,6 +27,7 @@ func countStarts(log string) int {
 // Without dund it is the child's own start; the session's is its own, as
 // session is.
 func TestInstanceAgent_ChildHasItsOwn(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ts, inits := countingMCP(t)
 	ctx := context.Background()
@@ -68,6 +69,7 @@ func TestInstanceAgent_ChildHasItsOwn(t *testing.T) {
 // Under dund, a child's agent instance is a gateway key of its own (the
 // session and the agent's path); the child's close releases it.
 func TestInstanceAgent_ChildThroughTheGateway(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ts, inits := countingMCP(t)
 	g := newGateway(t)
@@ -105,6 +107,7 @@ func TestInstanceAgent_ChildThroughTheGateway(t *testing.T) {
 // on {{workspace}}, rooted in its tree; a server not keyed on it stays the
 // parent's.
 func TestIsolatedChild_OwnInstanceForItsTree(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	repo := t.TempDir()
 	gitT(t, repo, "init", "-q", "-b", "main")

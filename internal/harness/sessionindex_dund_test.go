@@ -61,6 +61,7 @@ func TestSessionIndex_OffWithoutARagLink(t *testing.T) {
 // dund down at a fold: said once, the span kept; the next fold with dund
 // back syncs both.
 func TestSessionIndex_DundDownIsSaidAndCaughtUp(t *testing.T) {
+	parallel(t)
 	rag := &fakeRag{down: true}
 	h, _, notices := sessHarness(t, rag)
 	putFold(t, h, "fold-1", "first")
@@ -92,6 +93,7 @@ const oldDundRefusal = `rag: no index "sessions": a project has code, docs, memo
 // Spans already on disk (written while dund was down, or a resume) are
 // synced when the session starts.
 func TestSessionIndex_StartSyncsExistingFolds(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	sf := filepath.Join(t.TempDir(), "s1.jsonl")
 	span := filepath.Join(foldsDir(sf), "fold-0.md")
@@ -246,6 +248,7 @@ func TestForgetSessionFolds_RetriedWhenDundIsBack(t *testing.T) {
 // A closed session's span is found from another session of the project,
 // below this session's own; a prune 30 days on takes it; --forget takes it now.
 func TestSessionIndex_ClosedSessionFoundThenPruned(t *testing.T) {
+	parallel(t)
 	rag := &fakeRag{}
 	h, ws := leanHarness(t, func(c *Config) { c.Rag = rag })
 	old := foldsDir(SessionFile(ws, "old"))

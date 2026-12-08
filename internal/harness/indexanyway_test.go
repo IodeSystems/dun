@@ -132,6 +132,7 @@ func TestIndexAnyway_PersonOnly(t *testing.T) {
 // A headless session (dun --engine --non-interactive, harbor: no Config.Ask) is
 // "not now": the line, nothing saved, no --index-anyway.
 func TestIndexAnyway_HeadlessNeverSets(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	lsp, log := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeIndexEnv+"=notproject", fakeAnywayEnv+"=1")
@@ -162,6 +163,7 @@ func TestIndexAnyway_HeadlessNeverSets(t *testing.T) {
 // A binary whose --help does not list --index-anyway is not offered it: one
 // line, and index-anyway on is refused.
 func TestIndexAnyway_ProbeGates(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	a := &asker{ans: "index anyway"}
@@ -194,6 +196,7 @@ func TestIndexAnyway_ProbeGates(t *testing.T) {
 
 // leftOutBy reaches the server's state with the list beside it.
 func TestIndex_LeftOutBy(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	h, _, msgs := startIndexed(t, t.TempDir(), fakeIndexEnv+"=leftoutby")
 	nextMsg(t, msgs)

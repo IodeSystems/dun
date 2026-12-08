@@ -240,6 +240,7 @@ func TestGateway_ReleaseAndGrace(t *testing.T) {
 // waits for the old stop, so that stop does not end the new connection
 // (the manager knows both by the key).
 func TestGateway_RestartWaitsForGraceStop(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ts, inits := countingMCP(t)
 	g := newGateway(t)
@@ -302,6 +303,7 @@ func TestGateway_RegainAfterDrop(t *testing.T) {
 // An upstream's notification reaches each attached engine once, as its
 // own server's.
 func TestGateway_NotificationFanOut(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ts, _ := countingMCP(t)
 	g := newGateway(t)
