@@ -245,7 +245,15 @@ thought says so (a media notification). A steering message carries no images.
 A prompt that starts with `/` and names one of dun's commands is run as
 that command (control `slash`): its reply is the agent's text, and the
 prompt ends with it, or after 3 s for a command that says nothing, or with
-the turn when the command starts one.
+the turn when the command starts one. A reply that comes after those 3 s
+(a command waiting on a server start or a model call) is still shown, as
+agent text after the prompt's end, for 5 minutes; a reply to another
+client's command is not shown. A command whose answer is a view's data,
+which the TUI draws as a screen, has it as text: the bare `/plan` (the
+plan, besides the `plan` update), `/mcp tools`, `/suggest`. A plan event
+with no message answers only the bare `/plan`: `/plan summary` ends on its
+summary, not on the plan it sends while summarizing. Before 2026-12-07
+these showed nothing in the editor (i_1m99h9epd9wgnp38dak8ey).
 
 ### Prompts while a turn runs
 

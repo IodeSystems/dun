@@ -48,6 +48,7 @@ type session struct {
 	cancel   bool            // a session/cancel waits for the turn's end
 	streamed bool            // the reply's text came as tokens
 	commands map[string]bool // dun's command names, for slash prompts
+	late     []time.Time     // commands slashWait answered, owed their reply until then (turns.go)
 	ask      *proto.Ask      // a question asked as text: the next prompt answers it
 	// suspended: the engine stopped with a question open (done suspended):
 	// the prompt it holds is not over, the next engine asks again.
@@ -288,7 +289,20 @@ func (s *session) handle(ev proto.Event) {
 		}
 	case *proto.Plan:
 		s.sendPlan(p)
-		s.slashReply(p.Message)
+		// A plan with no message answers only the bare /plan, the view.
+		// Before 2026-12-07 it answered any waiting command, so /plan
+		// summary ended on the plan event sent while summarizing, and the
+		// summary that followed was not shown (i_1m99h9epd9wgnp38dak8ey).
+		if p.Message != "" {
+			s.slashReply(p.Message)
+		} else {
+			s.slashView(func(c string) bool { return c == "plan" }, func() string { return planText(p) })
+		}
+	case *proto.McpTools:
+		s.slashView(func(c string) bool { return strings.HasPrefix(c, "mcp tools") || strings.HasPrefix(c, "mcp toggle") },
+			func() string { return mcpToolsText(p) })
+	case *proto.Suggestions:
+		s.slashView(func(c string) bool { return c == "suggest" }, func() string { return suggestionsText(p) })
 	case *proto.Agents:
 		s.onAgents(p)
 	case *proto.Commands:

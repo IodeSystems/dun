@@ -1,0 +1,114 @@
+package acp
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	sdk "github.com/coder/acp-go-sdk"
+
+	"github.com/iodesystems/dun/proto"
+)
+
+// slashRig is a session whose editor knows the commands named.
+func slashRig(t *testing.T, names ...string) (*rig, sdk.SessionId) {
+	t.Helper()
+	r := newRig(t)
+	var items []proto.CommandSpec
+	for _, n := range names {
+		items = append(items, proto.CommandSpec{Name: n})
+	}
+	r.d.state = []any{&proto.Commands{Items: items}}
+	sid := r.newSession()
+	r.ed.take()
+	return r, sid
+}
+
+// sentSlash fails unless the bridge's next command is control slash line.
+func sentSlash(t *testing.T, r *rig, line string) {
+	t.Helper()
+	c := r.d.next()
+	if cc, ok := c.Payload.(*proto.ControlCmd); !ok || cc.ID != "slash" || cc.Action != line {
+		t.Fatalf("sent %s %+v, want slash %q", c.Type, c.Payload, line)
+	}
+}
+
+// saidNothing fails when the agent said anything within a short wait.
+func saidNothing(t *testing.T, r *rig, what string) {
+	t.Helper()
+	time.Sleep(150 * time.Millisecond)
+	for _, u := range r.ed.take() {
+		if u.AgentMessageChunk != nil {
+			t.Fatalf("%s: said %q", what, u.AgentMessageChunk.Content.Text.Text)
+		}
+	}
+}
+
+// A command slower than slashWait (/mcp info waiting on a server start, a
+// model call) has its prompt answered, and its reply, when it comes, is
+// still the agent's text; a reply nothing is owed (another client's
+// command) is not shown. i_1m99h9epd9wgnp38dak8ey.
+func TestSlashLateReply(t *testing.T) {
+	old := slashWait
+	slashWait = 100 * time.Millisecond
+	t.Cleanup(func() { slashWait = old })
+	r, sid := slashRig(t, "mcp")
+	ch := r.prompt(sid, "/mcp info")
+	sentSlash(t, r, "mcp info")
+	if res := waitPrompt(t, ch); res.stop != sdk.StopReasonEndTurn {
+		t.Fatalf("prompt: %+v", res)
+	}
+	r.d.emit(&proto.ControlEvent{ID: "mcpinfo", Message: "mcp servers\n  raglit on"})
+	r.ed.waitSaid(t, "mcp servers")
+	r.d.emit(&proto.ControlEvent{ID: "jobs", Message: "another client's"})
+	saidNothing(t, r, "a reply nothing is owed")
+}
+
+// The bare /plan answers with the plan's data, no message: its text is
+// the agent's, as well as the plan update. i_1m99h9epd9wgnp38dak8ey.
+func TestSlashPlanView(t *testing.T) {
+	r, sid := slashRig(t, "plan")
+	ch := r.prompt(sid, "/plan")
+	sentSlash(t, r, "plan")
+	r.d.emit(&proto.Plan{Total: 2, Done: 1, Rows: []proto.PlanNode{
+		{ID: "1", Title: "edit", Status: "done"}, {ID: "2", Title: "test", Status: "doing", Depth: 1}}})
+	said := r.ed.waitSaid(t, "test (doing)")
+	if !strings.Contains(said, "1 of 2 done") || !strings.Contains(said, "- edit (done)") {
+		t.Errorf("said %q", said)
+	}
+	if res := waitPrompt(t, ch); res.stop != sdk.StopReasonEndTurn {
+		t.Fatalf("prompt: %+v", res)
+	}
+}
+
+// /plan summary sends the plan (summarizing) before its reply: the plan
+// event does not end the prompt, the summary does, and it is shown.
+// i_1m99h9epd9wgnp38dak8ey.
+func TestSlashPlanSummary(t *testing.T) {
+	r, sid := slashRig(t, "plan")
+	ch := r.prompt(sid, "/plan summary")
+	sentSlash(t, r, "plan summary")
+	r.d.emit(&proto.Plan{Rows: []proto.PlanNode{{ID: "1", Title: "edit", Status: "doing"}}, Summary: &proto.PlanSummary{Running: true}})
+	pending(t, ch, "after the plan event")
+	r.d.emit(&proto.ControlEvent{ID: "plan", Action: "summary", Message: "plan summary · now\n\nediting"})
+	if res := waitPrompt(t, ch); res.stop != sdk.StopReasonEndTurn {
+		t.Fatalf("prompt: %+v", res)
+	}
+	r.ed.waitSaid(t, "plan summary")
+}
+
+// /mcp tools answers with the tools' data: its text is the agent's.
+// i_1m99h9epd9wgnp38dak8ey.
+func TestSlashMcpTools(t *testing.T) {
+	r, sid := slashRig(t, "mcp")
+	ch := r.prompt(sid, "/mcp tools raglit")
+	sentSlash(t, r, "mcp tools raglit")
+	r.d.emit(&proto.McpTools{Server: "raglit", Tools: []proto.McpTool{{Name: "search", Enabled: true, Tokens: 120}, {Name: "ingest", Tokens: 80}}})
+	said := r.ed.waitSaid(t, "ingest  off")
+	if !strings.Contains(said, "search  on · 120 tokens") {
+		t.Errorf("said %q", said)
+	}
+	if res := waitPrompt(t, ch); res.stop != sdk.StopReasonEndTurn {
+		t.Fatalf("prompt: %+v", res)
+	}
+}

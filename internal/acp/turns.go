@@ -35,9 +35,10 @@ type prompt struct {
 	cid    string // the command that sent it: an error ack fails it
 	id     string // dun's id for the message, from its user event
 	echoed bool
-	inTurn bool // the model has it: the running turn's end answers it
-	slash  bool // a command: its reply answers it
-	gap    bool // in a turn when a snapshot stood in for missed events (gapIdle)
+	inTurn bool   // the model has it: the running turn's end answers it
+	slash  bool   // a command: its reply answers it
+	cmd    string // a command's line, without its slash
+	gap    bool   // in a turn when a snapshot stood in for missed events (gapIdle)
 	done   chan outcome
 	// n numbers the session's prompts for the trace; at is when it was sent;
 	// stuck: the trace said it is stuck (watch.go), once.
@@ -61,7 +62,14 @@ func (p *prompt) resolve(o outcome) {
 
 // slashWait is how long a command with no reply is waited for: some
 // change a setting and say nothing.
-const slashWait = 3 * time.Second
+var slashWait = 3 * time.Second
+
+// lateWait is how long a command's reply is still shown after slashWait
+// answered its prompt. Before 2026-12-07 a reply that came after slashWait
+// (/mcp info waiting on a server start; /remember or /rules summary, a
+// model call) was dropped, and the editor showed nothing for a command
+// that had output (i_1m99h9epd9wgnp38dak8ey).
+var lateWait = 5 * time.Minute
 
 // cancelWait is how long a session/cancel waits for the interrupted turn's
 // done before it answers the prompts itself: a cancel never hangs.
@@ -81,9 +89,9 @@ func (s *session) submit(text string, imgs ...proto.Image) (*prompt, error) {
 	var cmd any
 	switch {
 	case isCmd:
-		p.slash = true
+		p.slash, p.cmd = true, strings.TrimSpace(strings.TrimPrefix(text, "/"))
 		cmd = &proto.ControlCmd{ID: "slash", Action: strings.TrimPrefix(text, "/")}
-		time.AfterFunc(slashWait, func() { s.slashDone(p) })
+		time.AfterFunc(slashWait, func() { s.slashTimeout(p) })
 	case ask != nil:
 		// The question the turn waits on: this prompt is its answer, and the
 		// turn that goes on with it answers the prompt.
@@ -348,18 +356,18 @@ func (s *session) failCID(cid string, err error) bool {
 	return found
 }
 
-// slashReply shows a command's answer and answers its prompt.
+// slashReply shows a command's answer and answers its prompt. With no
+// command prompt waiting, the answer is still shown when one of this
+// bridge's commands had its prompt ended by slashWait and is owed a reply
+// (slashTimeout): a slow command's output comes after its prompt ended,
+// and is not lost. A reply to another client's command, with none owed,
+// is not shown.
 func (s *session) slashReply(msg string) {
-	s.mu.Lock()
-	var p *prompt
-	for _, q := range s.prompts {
-		if q.slash {
-			p = q
-			break
-		}
-	}
-	s.mu.Unlock()
+	p := s.slashWaiting()
 	if p == nil {
+		if strings.TrimSpace(msg) != "" && s.takeLate() {
+			s.text(slashText(msg))
+		}
 		return
 	}
 	if strings.TrimSpace(msg) != "" {
@@ -368,9 +376,68 @@ func (s *session) slashReply(msg string) {
 	s.slashDone(p)
 }
 
-// slashDone answers a command prompt that is still one (no turn took it).
-func (s *session) slashDone(p *prompt) {
-	s.finish(outcome{stop: sdk.StopReasonEndTurn}, func(q *prompt) bool { return q == p && q.slash })
+// slashWaiting is the oldest command prompt still waiting for its reply.
+func (s *session) slashWaiting() *prompt {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, q := range s.prompts {
+		if q.slash {
+			return q
+		}
+	}
+	return nil
+}
+
+// slashView answers the waiting command prompt with text when match takes
+// its line. Some commands answer with a view's data (the plan, /mcp tools,
+// suggestions), which the TUI draws as a screen; the editor has no screen
+// for it, so the text is the answer, or it shows nothing for the command
+// (i_1m99h9epd9wgnp38dak8ey, 2026-12-07).
+func (s *session) slashView(match func(cmd string) bool, text func() string) {
+	if p := s.slashWaiting(); p != nil && match(strings.ToLower(p.cmd)) {
+		s.slashReply(text())
+	}
+}
+
+// slashDone answers a command prompt that is still one (no turn took it);
+// false when it was not.
+func (s *session) slashDone(p *prompt) bool {
+	answered := false
+	s.finish(outcome{stop: sdk.StopReasonEndTurn}, func(q *prompt) bool {
+		if q == p && q.slash {
+			answered = true
+			return true
+		}
+		return false
+	})
+	return answered
+}
+
+// slashTimeout: slashWait passed with no reply. The prompt is answered (a
+// command that says nothing must not hold the editor), and the command's
+// reply is owed a showing for lateWait (slashReply).
+func (s *session) slashTimeout(p *prompt) {
+	if !s.slashDone(p) {
+		return
+	}
+	s.mu.Lock()
+	s.late = append(s.late, time.Now().Add(lateWait))
+	s.mu.Unlock()
+}
+
+// takeLate uses up the oldest owed reply not expired; false when none is.
+func (s *session) takeLate() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	for len(s.late) > 0 {
+		until := s.late[0]
+		s.late = s.late[1:]
+		if now.Before(until) {
+			return true
+		}
+	}
+	return false
 }
 
 // stop is session/cancel: queued messages of the turn are taken back, the

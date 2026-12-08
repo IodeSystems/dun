@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"fmt"
 	"net/url"
 	"path/filepath"
 	"strconv"
@@ -136,6 +137,68 @@ func childEntryState(agents map[int]proto.AgentInfo, n int, now time.Time) strin
 		return "waiting on job, " + textfmt.ShortDur(d)
 	}
 	return a.State
+}
+
+// planText is the bare /plan's answer as text: the editor's plan panel has
+// the entries, but a command with no text reads as one that did nothing.
+// The same rows as planEntries, indented by depth, each with its status.
+func planText(p *proto.Plan) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "plan: %d of %d done", p.Done, p.Total)
+	if p.Mode {
+		b.WriteString(" · plan mode on")
+	}
+	n := 0
+	for _, r := range p.Rows {
+		if r.Repeat || r.Status == "dropped" {
+			continue
+		}
+		n++
+		line := "\n" + strings.Repeat("  ", r.Depth) + "- " + r.Title + " (" + r.Status
+		if r.Status == "blocked" && r.Why != "" {
+			line += ": " + r.Why
+		}
+		b.WriteString(line + ")")
+	}
+	if n == 0 {
+		return "plan: empty"
+	}
+	return b.String()
+}
+
+// mcpToolsText is /mcp tools' answer as text: its message (the bare form's
+// cost listing, a toggle's line, an error), then the server's tools.
+func mcpToolsText(m *proto.McpTools) string {
+	var lines []string
+	if m.Message != "" {
+		lines = append(lines, m.Message)
+	}
+	if len(m.Tools) > 0 {
+		lines = append(lines, m.Server+" tools:")
+	}
+	for _, t := range m.Tools {
+		state := "on"
+		if !t.Enabled {
+			state = "off"
+		}
+		lines = append(lines, fmt.Sprintf("  %s  %s · %d tokens", t.Name, state, t.Tokens))
+	}
+	if len(lines) == 0 {
+		return m.Server + ": no tools"
+	}
+	return strings.Join(lines, "\n")
+}
+
+// suggestionsText is /suggest's answer as text.
+func suggestionsText(s *proto.Suggestions) string {
+	if len(s.Items) == 0 {
+		return "no suggestions"
+	}
+	lines := []string{"suggestions:"}
+	for _, it := range s.Items {
+		lines = append(lines, "  - "+it.Text)
+	}
+	return strings.Join(lines, "\n")
 }
 
 // availableCommands is dun's command table as ACP's: a command that takes
