@@ -379,7 +379,10 @@ func measuredBuild(shaper *agent.Shaper, h *Harness) agent.ContextBuilder {
 		}
 		total, biggest, biggestRole := 0, 0, ""
 		for _, m := range msgs {
-			n := len(m.Content)
+			n := 0
+			for _, s := range promptTexts(m) {
+				n += len(s)
+			}
 			total += n
 			if n > biggest {
 				biggest, biggestRole = n, m.Role
@@ -391,7 +394,9 @@ func measuredBuild(shaper *agent.Shaper, h *Harness) agent.ContextBuilder {
 		// response room that is already spent.
 		est := meter.Overhead()
 		for _, m := range msgs {
-			est += meter.Estimate(m.Content)
+			for _, s := range promptTexts(m) {
+				est += meter.Estimate(s)
+			}
 		}
 		// Hand the size to the meter BEFORE the round that will price it: the
 		// provider's usage report arrives with no record of what was sent, so
@@ -440,6 +445,26 @@ func measuredBuild(shaper *agent.Shaper, h *Harness) agent.ContextBuilder {
 		}
 		return msgs, nil
 	}
+}
+
+// promptTexts are the texts of one message the Shaper counts (agentkit's
+// messageTokens): the content, replayed reasoning, and each tool call's name
+// and arguments. The meter is fitted on these chars, so its ratio is the one
+// the Shaper applies to them. Content alone left out every native tool
+// call's arguments: a session whose calls wrote whole files (a heredoc, a
+// write's content) measured 1.08 chars/token where its text is ~2-3, and the
+// Shaper, which counts the arguments, estimated a 38k-token prompt at 176k
+// and folded it, again and again (Terminal-Bench write-compressor,
+// 2026-12-07; aw4 i_1m93t2q2g1kd5dwvqrav6b ask 3).
+func promptTexts(m llm.Message) []string {
+	out := []string{m.Content}
+	if m.Reasoning != "" {
+		out = append(out, m.Reasoning)
+	}
+	for _, tc := range m.ToolCalls {
+		out = append(out, tc.Function.Name, tc.Function.Arguments)
+	}
+	return out
 }
 
 // boundaryFold runs one fold with the foldByBoundary cause. It returns the
