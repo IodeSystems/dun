@@ -103,3 +103,12 @@ func TestSummaryState(t *testing.T) {
 		t.Fatalf("stopped: %+v", got)
 	}
 }
+
+// The summary names the epoch its last seq is numbered in, so a client that
+// keeps the seq can tell a restarted dund's log from the one it read.
+func TestSummaryEpoch(t *testing.T) {
+	s := &session{running: true, log: proto.NewLog("s1", 16), id: "s1", workspace: t.TempDir()}
+	if got := s.summary(); got.Epoch == "" || got.Epoch != s.log.Epoch() {
+		t.Fatalf("epoch %q, log's %q", got.Epoch, s.log.Epoch())
+	}
+}

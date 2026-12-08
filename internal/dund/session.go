@@ -411,7 +411,7 @@ func (s *session) summary() proto.SessionSummary {
 		clients = append(clients, proto.ClientState{Kind: proto.ClientHeadless})
 	}
 	sum := proto.SessionSummary{LastActive: rfc3339(last), ID: s.id, Workspace: s.workspace, Owner: s.owner,
-		Members: slices.Clone(s.members), Running: s.running, LastSeq: s.log.Last(), Persist: s.persist,
+		Members: slices.Clone(s.members), Running: s.running, LastSeq: s.log.Last(), Epoch: s.log.Epoch(), Persist: s.persist,
 		Attached: attached, LastEvent: lastEv, LastEventAt: rfc3339(lastEvAt)}
 	if s.running {
 		sum.State = state

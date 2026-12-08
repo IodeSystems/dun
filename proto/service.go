@@ -331,7 +331,11 @@ type SessionSummary struct {
 	Members   []string `json:"members"`
 	Running   bool     `json:"running"`
 	LastSeq   uint64   `json:"last_seq"`
-	Persist   bool     `json:"persist,omitempty"`
+	// Epoch is the epoch LastSeq was numbered in (see Log): a seq a client
+	// kept means this log's event only beside this epoch. "" from a dund
+	// older than it.
+	Epoch   string `json:"epoch,omitempty"`
+	Persist bool   `json:"persist,omitempty"`
 	// Attached is how many clients follow the session right now.
 	Attached int `json:"attached"`
 	// LastActive is the session's last activity, RFC3339 in UTC: the

@@ -23,19 +23,22 @@ import (
 
 const watchHelp = `dun watch — a line each time a dun session ends a turn or asks
 
-  dun watch <session> [--after N] [--once]
+  dun watch <session> [--after N [--epoch E]] [--once]
 
 Prints one line per turn end:
 
-  <session> · done · event N · <the reply's first line>
-  <session> · asking · event N · <question> [option | option]
-  <session> · error · event N · <the error>
-  <session> · interrupted · event N
-  <session> · exited · event N
+  <session> · done · event N · epoch E · <the reply's first line>
+  <session> · asking · event N · epoch E · <question> [option | option]
+  <session> · error · event N · epoch E · <the error>
+  <session> · interrupted · event N · epoch E
+  <session> · exited · event N · epoch E
 
 and exits when the session's engine exits, or after the first line with
 --once. It reads the session's events after N (default: its last event, so
-only what happens from now on).
+only what happens from now on). E names the log N is numbered in: dund
+numbers events again when it restarts, so give the epoch with the event
+(both from a dun mcp result or an earlier line). An E that is not the log's
+reads the session from dund's snapshot, not after N.
 
 For Claude Code: run it with the Monitor tool to be told of each line, or
 with --once as a background command to be told once.
@@ -43,6 +46,7 @@ with --once as a background command to be told once.
 Flags:
 
   --after N      read the events after event N
+  --epoch E      the epoch N was numbered in
   --once         exit after the first line
   -h, --help     this text
 `
@@ -52,7 +56,7 @@ func watchCmd(args []string, out, errw io.Writer) int {
 }
 
 func watchWith(args []string, out, errw io.Writer, dial func() (net.Conn, error)) int {
-	var session string
+	var session, epoch string
 	var after uint64
 	hasAfter, once := false, false
 	for i := 0; i < len(args); i++ {
@@ -78,6 +82,17 @@ func watchWith(args []string, out, errw io.Writer, dial func() (net.Conn, error)
 				return 2
 			}
 			after, hasAfter = n, true
+		case a == "--epoch" || strings.HasPrefix(a, "--epoch="):
+			v, ok := strings.CutPrefix(a, "--epoch=")
+			if !ok {
+				if i+1 >= len(args) {
+					fmt.Fprintf(errw, "dun watch: --epoch needs an epoch\n\n%s", watchHelp)
+					return 2
+				}
+				i++
+				v = args[i]
+			}
+			epoch = strings.TrimSpace(v)
 		case strings.HasPrefix(a, "-"):
 			fmt.Fprintf(errw, "dun watch: no flag %q\n\n%s", a, watchHelp)
 			return 2
@@ -92,8 +107,12 @@ func watchWith(args []string, out, errw io.Writer, dial func() (net.Conn, error)
 		fmt.Fprintf(errw, "dun watch: which session? (dun_sessions, or the session list, names them)\n\n%s", watchHelp)
 		return 2
 	}
+	if epoch != "" && !hasAfter {
+		fmt.Fprintf(errw, "dun watch: --epoch is the epoch of --after's event; give both\n")
+		return 2
+	}
 	s := &mcpServer{dial: dial}
-	if err := s.watch(session, after, hasAfter, once, out); err != nil {
+	if err := s.watch(session, after, epoch, hasAfter, once, out); err != nil {
 		// On stdout too: a Monitor reads only stdout, and a watch that died
 		// silently looks exactly like a session still working.
 		fmt.Fprintf(out, "%s · watch failed · %v\n", session, err)
@@ -102,10 +121,10 @@ func watchWith(args []string, out, errw io.Writer, dial func() (net.Conn, error)
 	return 0
 }
 
-// watch follows the session's events after seq (its last event, unless
-// hasAfter) and prints a line at each turn end, until the engine exits, the
-// connection drops, or — with once — the first line.
-func (s *mcpServer) watch(session string, after uint64, hasAfter, once bool, out io.Writer) error {
+// watch follows the session's events after seq after of epoch epoch (its
+// last event, unless hasAfter) and prints a line at each turn end, until the
+// engine exits, the connection drops, or — with once — the first line.
+func (s *mcpServer) watch(session string, after uint64, epoch string, hasAfter, once bool, out io.Writer) error {
 	c, err := s.connect()
 	if err != nil {
 		return err
@@ -116,16 +135,18 @@ func (s *mcpServer) watch(session string, after uint64, hasAfter, once bool, out
 		return err
 	}
 	if !hasAfter {
-		after = it.LastSeq
-	} else if after > it.LastSeq {
-		return pastEnd(after, it)
+		after, epoch = it.LastSeq, it.Epoch
 	}
-	sub := proto.NewCommand("sub", &proto.Subscribe{After: after})
+	r, err := readFrom(session, after, epoch, it)
+	if err != nil {
+		return err
+	}
+	r.mine = true
+	sub := proto.NewCommand("sub", &proto.Subscribe{After: after, Epoch: epoch})
 	sub.Session = session
 	if _, err := c.roundTrip(sub); err != nil {
 		return err
 	}
-	r := mcpReply{session: session, seq: after, mine: true}
 	for {
 		var ev proto.Event
 		if err := c.dec.Decode(&ev); err != nil {
@@ -137,12 +158,7 @@ func (s *mcpServer) watch(session string, after uint64, hasAfter, once bool, out
 		if ev.Session != session {
 			continue
 		}
-		if ev.Seq > r.seq {
-			r.seq = ev.Seq
-		}
-		if sn, ok := ev.Payload.(*proto.Snapshot); ok && sn.After > r.seq {
-			r.seq = sn.After
-		}
+		r.see(ev)
 		end := r.take(ev, "")
 		if end == "" {
 			continue
@@ -151,13 +167,13 @@ func (s *mcpServer) watch(session string, after uint64, hasAfter, once bool, out
 		if once || end == "exited" {
 			return nil
 		}
-		r = mcpReply{session: session, seq: r.seq, mine: true}
+		r = mcpReply{session: session, seq: r.seq, epoch: r.epoch, mine: true}
 	}
 }
 
 // line is a turn's end as one line, for dun watch.
 func (r mcpReply) line(end string) string {
-	s := fmt.Sprintf("%s · %s · event %d", r.session, end, r.seq)
+	s := fmt.Sprintf("%s · %s · %s", r.session, end, r.at())
 	detail := ""
 	switch end {
 	case "done":

@@ -81,11 +81,13 @@ loop_ctl. A standalone "dun --resume <id>" gets the full prompt.
 A reply ends one of four ways: done (the reply), asking (a question and
 its options: answer with dun_answer), error, or still working when the
 wait ran out (timeout_s, default 600): call dun_wait with the event
-number the result gives, and nothing is lost.
+number and epoch the result gives, and nothing is lost. The epoch names
+dund's log: a restarted dund numbers events again, and dun_wait with an
+old epoch reads the turn from the new log's snapshot.
 
 To be told when a session ends its turn or asks, without holding a call
-open: send with timeout_s 0 and run "dun watch <session> --after N" (the
-result names it) under Claude Code's Monitor, or with --once in the
+open: send with timeout_s 0 and run "dun watch <session> --after N
+--epoch E" (the result names both) under Claude Code's Monitor, or with --once in the
 background. dun watch --help has the details.
 
 Tool groups: agent (dun_start, dun_wait, dun_answer, dun_interrupt, dun_stop,
@@ -185,8 +187,8 @@ func (s *mcpServer) mcpInstructions() string {
 	var parts []string
 	if s.on("agent") {
 		t := "dun runs worker sessions on cheaper models. dun_start with timeout_s 0; then run " +
-			"`dun watch <id> --after N` (N: the result's event) under Monitor instead of holding dun_wait; " +
-			"when it prints a line, dun_wait {session, after: N} returns the reply. " +
+			"`dun watch <id> --after N --epoch E` (N, E: the result's event and epoch) under Monitor instead of holding dun_wait; " +
+			"when it prints a line, dun_wait {session, after: N, epoch: E} returns the reply. " +
 			"Tell the worker to end with a short final report: results stay small. " +
 			"Pick model and provider per task: cheap for mechanical work. Workers do not self-wake (settle off)."
 		var names []string
@@ -352,9 +354,10 @@ var mcpTools = []map[string]any{
 		"inputSchema": mcpSchema([]string{"session", "text"}, map[string]any{
 			"session": propSession, "text": map[string]any{"type": "string"}, "timeout_s": propTimeout,
 		})},
-	{"name": "dun_wait", "description": "Wait for a dun session's next reply, reading its events after an event number (from an earlier result).",
+	{"name": "dun_wait", "description": "Wait for a dun session's next reply, reading its events after an event number and its epoch (from an earlier result).",
 		"inputSchema": mcpSchema([]string{"session", "after"}, map[string]any{
 			"session": propSession, "after": map[string]any{"type": "integer", "description": "the event number to read after"},
+			"epoch":     map[string]any{"type": "string", "description": "the epoch the result gave with that event number (dund numbers events again after a restart)"},
 			"timeout_s": propTimeout,
 		})},
 	{"name": "dun_answer", "description": "Answer the question a dun session asked, and wait for its reply.",
@@ -424,7 +427,7 @@ func (s *mcpServer) call(name string, a map[string]any) (string, error) {
 		if str("session") == "" {
 			return "", errors.New("session is required")
 		}
-		return s.wait(str("session"), uint64(max(0, num("after", 0))), "", wait)
+		return s.wait(str("session"), uint64(max(0, num("after", 0))), str("epoch"), "", wait)
 	case "dun_answer":
 		if str("session") == "" || strings.TrimSpace(str("value")) == "" {
 			return "", errors.New("session and value are required")
@@ -440,7 +443,7 @@ func (s *mcpServer) call(name string, a map[string]any) (string, error) {
 		}
 		defer c.Close()
 		// The engine does not ack an interrupt: an unknown session is caught here.
-		if _, err := s.lastSeq(c, str("session")); err != nil {
+		if _, err := s.find(c, str("session")); err != nil {
 			return "", err
 		}
 		cmd := proto.NewCommand("", &proto.Interrupt{Reason: "dun mcp"})
@@ -560,7 +563,11 @@ func (s *mcpServer) sessions() (string, error) {
 	sort.Slice(live, func(i, j int) bool { return live[i].ID > live[j].ID })
 	var b strings.Builder
 	for _, it := range live {
-		fmt.Fprintf(&b, "%s  %s  %d attached · last event %d\n", it.ID, it.Workspace, it.Attached, it.LastSeq)
+		fmt.Fprintf(&b, "%s  %s  %d attached · last event %d", it.ID, it.Workspace, it.Attached, it.LastSeq)
+		if it.Epoch != "" {
+			fmt.Fprintf(&b, " · epoch %s", it.Epoch)
+		}
+		b.WriteString("\n")
 	}
 	if stopped > 0 {
 		fmt.Fprintf(&b, "(%d stopped, not listed)\n", stopped)
@@ -616,53 +623,66 @@ func (s *mcpServer) send(session string, cmd proto.Command, echo string, wait ti
 	if err != nil {
 		return "", err
 	}
-	after, err := s.lastSeq(c, session)
+	it, err := s.find(c, session)
 	c.Close()
 	if err != nil {
 		return "", err
 	}
 	cmd.Session = session
-	return s.follow(session, after, &cmd, echo, wait)
+	return s.follow(session, it.LastSeq, it.Epoch, &cmd, echo, wait)
 }
 
-// lastSeq is the session's last event, or an error when dund has no such
-// session.
-func (s *mcpServer) lastSeq(c *dundConn, session string) (uint64, error) {
-	items, err := s.list(c)
-	if err != nil {
-		return 0, err
-	}
-	for _, it := range items {
-		if it.ID == session {
-			return it.LastSeq, nil
-		}
-	}
-	return 0, fmt.Errorf("no session %s (dun_sessions lists them)", session)
-}
-
-// live is the session's summary, or an error when dund has no such session
-// or its engine is stopped: reading a stopped session would restart it, so a
-// read never subscribes to one.
-func (s *mcpServer) live(c *dundConn, session string) (proto.SessionSummary, error) {
+// find is the session's summary (its last event and that event's epoch), or
+// an error when dund has no such session.
+func (s *mcpServer) find(c *dundConn, session string) (proto.SessionSummary, error) {
 	items, err := s.list(c)
 	if err != nil {
 		return proto.SessionSummary{}, err
 	}
 	for _, it := range items {
 		if it.ID == session {
-			if !it.Running {
-				return it, fmt.Errorf("session %s is stopped; reading it would restart it (dun --resume %s)", session, session)
-			}
 			return it, nil
 		}
 	}
 	return proto.SessionSummary{}, fmt.Errorf("no session %s (dun_sessions lists them)", session)
 }
 
+// live is the session's summary, or an error when dund has no such session
+// or its engine is stopped: reading a stopped session would restart it, so a
+// read never subscribes to one.
+func (s *mcpServer) live(c *dundConn, session string) (proto.SessionSummary, error) {
+	it, err := s.find(c, session)
+	if err == nil && !it.Running {
+		err = fmt.Errorf("session %s is stopped; reading it would restart it (dun --resume %s)", session, session)
+	}
+	return it, err
+}
+
 // pastEnd is the error for an event number beyond the session's log: dund
 // answers such a subscribe with a snapshot of the old, finished turn.
 func pastEnd(after uint64, it proto.SessionSummary) error {
 	return fmt.Errorf("event %d is past the session's log (last %d); call dun_sessions", after, it.LastSeq)
+}
+
+// readFrom checks a read's after (of epoch epoch, "" when the caller gave
+// none) against the session's log, and returns the reply it starts. An epoch
+// not the log's is a dund restart since the caller's event: the number means
+// nothing in this log (it may be past its end, or name another turn's
+// event), so the subscribe carries the epoch and dund answers with a
+// snapshot. With no epoch, or a dund too old to report one, after is taken
+// as this log's, and one past its end is an error.
+func readFrom(session string, after uint64, epoch string, it proto.SessionSummary) (mcpReply, error) {
+	r := mcpReply{session: session, seq: after, epoch: epoch}
+	switch {
+	case epoch != "" && it.Epoch != "" && epoch != it.Epoch:
+		r.restarted = true
+	case after > it.LastSeq:
+		return r, pastEnd(after, it)
+	}
+	if r.epoch == "" {
+		r.epoch = it.Epoch
+	}
+	return r, nil
 }
 
 // usage reads a session's accounting from the state a snapshot carries:
@@ -716,28 +736,34 @@ func mcpUsageText(session string, u *proto.Usage) string {
 	return b.String()
 }
 
-func (s *mcpServer) wait(session string, after uint64, echo string, wait time.Duration) (string, error) {
-	return s.follow(session, after, nil, echo, wait)
+func (s *mcpServer) wait(session string, after uint64, epoch, echo string, wait time.Duration) (string, error) {
+	return s.follow(session, after, epoch, nil, echo, wait)
 }
 
-// follow reads the session's events after seq — sending cmd first, once
-// subscribed — until the turn ends, the session asks, or wait runs out.
-func (s *mcpServer) follow(session string, after uint64, cmd *proto.Command, echo string, wait time.Duration) (string, error) {
+// follow reads the session's events after seq after of epoch epoch —
+// sending cmd first, once subscribed — until the turn ends, the session
+// asks, or wait runs out.
+func (s *mcpServer) follow(session string, after uint64, epoch string, cmd *proto.Command, echo string, wait time.Duration) (string, error) {
 	c, err := s.connect()
 	if err != nil {
 		return "", err
 	}
 	defer c.Close()
+	r := mcpReply{session: session, seq: after, epoch: epoch}
 	if cmd == nil { // a read, not a send: send's after is the log's end
 		it, err := s.live(c, session)
 		if err != nil {
 			return "", err
 		}
-		if after > it.LastSeq {
-			return "", pastEnd(after, it)
+		if r, err = readFrom(session, after, epoch, it); err != nil {
+			return "", err
 		}
 	}
-	sub := proto.NewCommand("sub", &proto.Subscribe{After: after})
+	r.mine = echo == ""
+	// The epoch too: a dund that restarted since the summary was read
+	// answers with a snapshot, not events of its new log after a number
+	// from the old one.
+	sub := proto.NewCommand("sub", &proto.Subscribe{After: after, Epoch: epoch})
 	sub.Session = session
 	if _, err := c.roundTrip(sub); err != nil {
 		return "", err
@@ -752,7 +778,6 @@ func (s *mcpServer) follow(session string, after uint64, cmd *proto.Command, ech
 			return "", err
 		}
 	}
-	r := mcpReply{session: session, seq: after, mine: echo == ""}
 	acked, ackOnly := cmd == nil, false
 	if wait <= 0 {
 		if acked {
@@ -793,12 +818,7 @@ func (s *mcpServer) follow(session string, after uint64, cmd *proto.Command, ech
 		if ev.Session != session {
 			continue
 		}
-		if ev.Seq > r.seq {
-			r.seq = ev.Seq
-		}
-		if sn, ok := ev.Payload.(*proto.Snapshot); ok && sn.After > r.seq {
-			r.seq = sn.After
-		}
+		r.see(ev)
 		if end := r.take(ev, echo); end != "" {
 			return r.render(end), nil
 		}
@@ -813,12 +833,43 @@ const sendAckWait = 10 * time.Second
 type mcpReply struct {
 	session string
 	seq     uint64
-	mine    bool // the turn under way is the one this call waits for
-	reply   []string
-	tools   map[string]int
-	ask     *proto.Ask
-	err     string
-	queued  string // dund holds the message for after its restart
+	epoch   string // the log seq is numbered in; "" when dund named none
+	// restarted: dund restarted since the caller's event (its epoch was not
+	// the log's), so the turn was read from a snapshot of the new log.
+	restarted bool
+	mine      bool // the turn under way is the one this call waits for
+	reply     []string
+	tools     map[string]int
+	ask       *proto.Ask
+	err       string
+	queued    string // dund holds the message for after its restart
+}
+
+// see moves the reply's position to ev: its seq, or a snapshot's After. An
+// event of another epoch is of a new log (dund restarted), whose numbers
+// start again: the position is that log's, not the larger of the two.
+func (r *mcpReply) see(ev proto.Event) {
+	if ev.Epoch != "" && ev.Epoch != r.epoch {
+		if r.epoch != "" {
+			r.restarted, r.seq = true, 0
+		}
+		r.epoch = ev.Epoch
+	}
+	if ev.Seq > r.seq {
+		r.seq = ev.Seq
+	}
+	if sn, ok := ev.Payload.(*proto.Snapshot); ok && sn.After > r.seq {
+		r.seq = sn.After
+	}
+}
+
+// at is the position a caller reads on from: the event number, and its
+// epoch when dund named one.
+func (r mcpReply) at() string {
+	if r.epoch == "" {
+		return fmt.Sprintf("event %d", r.seq)
+	}
+	return fmt.Sprintf("event %d · epoch %s", r.seq, r.epoch)
 }
 
 // take reads one event; it returns how the wait ends, or "".
@@ -914,10 +965,13 @@ func (r *mcpReply) fromSnapshot(sn *proto.Snapshot) string {
 
 func (r mcpReply) render(end string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "session %s · %s · event %d\n", r.session, end, r.seq)
+	fmt.Fprintf(&b, "session %s · %s · %s\n", r.session, end, r.at())
+	if r.restarted {
+		b.WriteString("dund restarted since your event: read from its snapshot; event numbers start again in this epoch\n")
+	}
 	switch end {
 	case "working":
-		b.WriteString("still working: dun_wait from this event to read on\n")
+		b.WriteString("still working: dun_wait from this event and epoch to read on\n")
 	case "asking":
 		fmt.Fprintf(&b, "question: %s\n", r.ask.Question)
 		if len(r.ask.Options) > 0 {

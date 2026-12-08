@@ -170,7 +170,7 @@ func snapshotEvents(phase string, ask *proto.Ask) []any {
 func TestMCP_SnapshotReportsFinishedTurn(t *testing.T) {
 	items := []proto.SessionSummary{{ID: "s1", Running: true, LastSeq: 292}}
 	s := &mcpServer{dial: fakeDund(t, items, snapshotEvents(proto.PhaseIdle, nil))}
-	got, err := s.wait("s1", 3, "", 5*time.Second)
+	got, err := s.wait("s1", 3, "", "", 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,11 +194,11 @@ func TestMCP_SnapshotReportsFinishedTurn(t *testing.T) {
 
 	// A turn still running is not over; the question it waits on is asked.
 	s.dial = fakeDund(t, items, append(snapshotEvents(proto.PhaseWorking, nil), &proto.Done{}))
-	if got, _ := s.wait("s1", 3, "", 5*time.Second); !strings.Contains(got, "· done · event") || !strings.Contains(got, "did it") {
+	if got, _ := s.wait("s1", 3, "", "", 5*time.Second); !strings.Contains(got, "· done · event") || !strings.Contains(got, "did it") {
 		t.Errorf("working snapshot, then done:\n%s", got)
 	}
 	s.dial = fakeDund(t, items, snapshotEvents(proto.PhaseWaitingAnswer, &proto.Ask{Question: "which?"}))
-	if got, _ := s.wait("s1", 3, "", 5*time.Second); !strings.Contains(got, "asking") || !strings.Contains(got, "question: which?") {
+	if got, _ := s.wait("s1", 3, "", "", 5*time.Second); !strings.Contains(got, "asking") || !strings.Contains(got, "question: which?") {
 		t.Errorf("asking snapshot:\n%s", got)
 	}
 }
@@ -324,7 +324,7 @@ func TestMCP_SnapshotNotDoneForPendingMessage(t *testing.T) {
 	}
 	for name, sn := range cases {
 		s := &mcpServer{dial: fakeDund(t, items, []any{sn})}
-		got, err := s.wait("s1", 3, "", 300*time.Millisecond)
+		got, err := s.wait("s1", 3, "", "", 300*time.Millisecond)
 		if strings.Contains(got, "· done ·") { // the fake closes after its events: EOF is the wait going on
 			t.Errorf("%s: read as done: %q %v", name, got, err)
 		}
@@ -336,7 +336,7 @@ func TestMCP_SnapshotNotDoneForPendingMessage(t *testing.T) {
 func TestMCP_WaitPastEndAndStopped(t *testing.T) {
 	items := []proto.SessionSummary{{ID: "s1", Running: true, LastSeq: 10}, {ID: "z", Running: false, LastSeq: 5}}
 	s := &mcpServer{dial: fakeDund(t, items, snapshotEvents(proto.PhaseIdle, nil))}
-	if _, err := s.wait("s1", 99, "", time.Second); err == nil || !strings.Contains(err.Error(), "event 99 is past the session's log (last 10)") {
+	if _, err := s.wait("s1", 99, "", "", time.Second); err == nil || !strings.Contains(err.Error(), "event 99 is past the session's log (last 10)") {
 		t.Errorf("past end: %v", err)
 	}
 	var out, errw bytes.Buffer
@@ -344,7 +344,7 @@ func TestMCP_WaitPastEndAndStopped(t *testing.T) {
 		t.Errorf("watch past end: %d %q", code, out.String())
 	}
 	for name, fn := range map[string]func() (string, error){
-		"wait":  func() (string, error) { return s.wait("z", 1, "", time.Second) },
+		"wait":  func() (string, error) { return s.wait("z", 1, "", "", time.Second) },
 		"usage": func() (string, error) { return s.usage("z") },
 	} {
 		if _, err := fn(); err == nil || !strings.Contains(err.Error(), "stopped") {

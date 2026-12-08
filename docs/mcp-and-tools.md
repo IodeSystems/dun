@@ -631,6 +631,17 @@ provider reported it, from the latest `usage` event in a snapshot's state).
   replay (`dund/session.go` subscribe). `dun_wait` and `dun watch` read the
   turn from it (`mcpReply.fromSnapshot`): the history after the last user
   message is the reply, `turn_state` idle is done, `waiting_answer` is asking.
+- Every result (and `dun_sessions`, `dun watch` lines) gives an event number
+  with its epoch, the log's (`SessionSummary.epoch`, each event's `epoch`);
+  `dun_wait` takes `epoch` and `dun watch` `--epoch` back with `after`. dund
+  numbers events from 1 again when it restarts, so an `after` alone can name
+  another turn's event once the new log is longer (i_1m7k6wf45dhmy9qv08qskk).
+  An epoch that is not the log's is a restart: the read skips the past-end
+  check, subscribes with the old epoch, and dund answers with a snapshot
+  (`mcpReply.fromSnapshot`); the result says dund restarted and gives the new
+  log's number and epoch (`mcpReply.see` moves to them, also to a smaller
+  number). With no epoch the number is taken as the current log's, and one
+  past its end is an error, as before.
 
 - It is a dund client on the unix socket, like the TUI (`tui.DialDund`, which
   starts dund when nothing listens). No token: the socket's peer uid is the
