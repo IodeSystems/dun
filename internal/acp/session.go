@@ -82,6 +82,9 @@ type session struct {
 	// agents event sends the plan again (planEntries).
 	lastPlan *proto.Plan
 	agents   map[int]proto.AgentInfo
+	// waitingSaid is the waiting note (waitingNote) last said at a turn's
+	// end, so the same question is not repeated at every one (sayWaiting).
+	waitingSaid string
 
 	// untilSent counts the /until lines the bridge sent whose replies are
 	// not shown; untilHeld: a turn ended while its run goes on, and its

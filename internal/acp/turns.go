@@ -319,8 +319,30 @@ func (s *session) onError(e *proto.Error) {
 }
 
 // endTurn answers the prompts the turn held and closes its question.
+// A turn that ends with nodes blocked on the person ends on their
+// questions (sayWaiting).
 func (s *session) endTurn(stop sdk.StopReason, err error) {
+	if err == nil && stop == sdk.StopReasonEndTurn {
+		s.sayWaiting()
+	}
 	s.endPrompts(outcome{stop: stop, err: err}, func(p *prompt) bool { return p.inTurn })
+}
+
+// sayWaiting says the plan's nodes blocked on the person, as the turn's
+// last text, when they changed since last said. A turn may end with them
+// open by design (the idle check leaves them out: they wait on the
+// person), but the editor showed "done" and a pending entry, the question
+// unseen (i_1m92ax8046wc7yxanm0hjs, 2026-12-07). Said once per change, so
+// a person who answers later is not told at every turn's end.
+func (s *session) sayWaiting() {
+	s.mu.Lock()
+	note := waitingNote(s.lastPlan)
+	say := note != "" && note != s.waitingSaid
+	s.waitingSaid = note
+	s.mu.Unlock()
+	if say {
+		s.text("\n\n" + note)
+	}
 }
 
 // endPrompts ends the turn for the prompts take takes: the turn's state is

@@ -73,7 +73,14 @@ func uriPath(u string) string {
 
 // planEntries flattens dun's plan tree into ACP's flat list, in tree order.
 // A node under several parents is listed once (its repeats are skipped), a
-// dropped one not at all. Blocked reads as pending: ACP has no blocked.
+// dropped one not at all.
+//
+// Blocked is pending, as ACP has no blocked status, so its text says it.
+// Until 2026-12-07 a node blocked on the person read as an untouched todo,
+// its question nowhere (i_1m92ax8046wc7yxanm0hjs): now a blocked node no
+// child owns reads "Waiting on you: <why> (<title>)", at priority high,
+// the person's to act on; one a child owns waits on that child, and reads
+// "Blocked: <title>: <why>" at medium.
 //
 // A doing step a child owns ("child N", a lean step; "agent:N", a plan
 // node) says the child's state from agents, as of now: "(child 2:
@@ -95,6 +102,11 @@ func planEntries(p *proto.Plan, agents map[int]proto.AgentInfo, now time.Time) [
 			}
 		case "done":
 			e.Status = sdk.PlanEntryStatusCompleted
+		case "blocked":
+			e.Content = blockedText(r)
+			if onPerson(r) {
+				e.Priority = sdk.PlanEntryPriorityHigh
+			}
 		}
 		if r.Ready && e.Status == sdk.PlanEntryStatusPending {
 			e.Priority = sdk.PlanEntryPriorityHigh // it can start now
@@ -102,6 +114,51 @@ func planEntries(p *proto.Plan, agents map[int]proto.AgentInfo, now time.Time) [
 		out = append(out, e)
 	}
 	return out
+}
+
+// onPerson: a blocked node waits on the person, not on a child that owns it.
+func onPerson(r proto.PlanNode) bool {
+	_, child := childOwner(r.Owner)
+	return r.Status == "blocked" && !child
+}
+
+// blockedText is a blocked node's entry text (planEntries).
+func blockedText(r proto.PlanNode) string {
+	switch {
+	case !onPerson(r) && r.Why != "":
+		return "Blocked: " + r.Title + ": " + r.Why
+	case !onPerson(r):
+		return "Blocked: " + r.Title
+	case r.Why != "":
+		return "Waiting on you: " + r.Why + " (" + r.Title + ")"
+	}
+	return "Waiting on you: " + r.Title
+}
+
+// waitingNote is what the turn's end says of the nodes blocked on the
+// person: each one's title and question. "" with none. The plan entry
+// alone is easy to miss: the turn ends "done" and the editor's last word
+// is the model's, so the question goes unseen (i_1m92ax8046wc7yxanm0hjs,
+// 2026-12-07).
+func waitingNote(p *proto.Plan) string {
+	if p == nil {
+		return ""
+	}
+	var lines []string
+	for _, r := range p.Rows {
+		if r.Repeat || !onPerson(r) {
+			continue
+		}
+		line := "- " + r.Title
+		if r.Why != "" {
+			line += ": " + r.Why
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "Waiting on you:\n" + strings.Join(lines, "\n")
 }
 
 // childOwner is the child number in a step's owner line: "child N" (lean)
@@ -154,7 +211,11 @@ func planText(p *proto.Plan) string {
 			continue
 		}
 		n++
-		line := "\n" + strings.Repeat("  ", r.Depth) + "- " + r.Title + " (" + r.Status
+		st := r.Status
+		if onPerson(r) {
+			st = "waiting on you"
+		}
+		line := "\n" + strings.Repeat("  ", r.Depth) + "- " + r.Title + " (" + st
 		if r.Status == "blocked" && r.Why != "" {
 			line += ": " + r.Why
 		}
