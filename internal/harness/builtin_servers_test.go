@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -185,18 +186,25 @@ func fakeDocsMCP(t *testing.T) *httptest.Server {
 // /mcp refresh (and /mcp add after it starts the server) copies a server's
 // text resources to files and ingests them into index mcp-<id> of raglit's
 // store — through the raglit CLI, so raglit need not be running.
+//
+// The docs dir is $DUN_HOME/mcp-docs/<id>, and a parallel test shares
+// DUN_HOME: the server's id is this run's own. Named "corp", a second run
+// in the process (-count=2) found the docs the first wrote and indexed
+// none ("0 indexed, 2 unchanged").
 func TestRaglit_MCPDocsRefreshIngestsIntoTheServersIndex(t *testing.T) {
 	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	ts := fakeDocsMCP(t)
-	h, logPath, _ := startFakeRaglit(t, ws, false, mcpserver.Server{ID: "corp", URL: ts.URL, Timeout: 10})
-	if err := h.StartServer(context.Background(), "corp"); err != nil {
+	id := fmt.Sprintf("corp%d", sessionSeq.Add(1))
+	t.Cleanup(func() { os.RemoveAll(mcpDocsDir(id)) })
+	h, logPath, _ := startFakeRaglit(t, ws, false, mcpserver.Server{ID: id, URL: ts.URL, Timeout: 10})
+	if err := h.StartServer(context.Background(), id); err != nil {
 		t.Fatal(err)
 	}
-	msg, err := h.SyncMCPDocs(context.Background(), "corp")
-	if err != nil || !strings.Contains(msg, "2 indexed") || !strings.Contains(msg, "index mcp-corp") {
+	msg, err := h.SyncMCPDocs(context.Background(), id)
+	if err != nil || !strings.Contains(msg, "2 indexed") || !strings.Contains(msg, "index mcp-"+id) {
 		t.Fatalf("sync: %q %v", msg, err)
 	}
-	logHas(t, logPath, "raglit ingest --project "+mcpserver.RaglitProject(ws)+" --index mcp-corp --now", mcpDocsDir("corp"))
+	logHas(t, logPath, "raglit ingest --project "+mcpserver.RaglitProject(ws)+" --index mcp-"+id+" --now", mcpDocsDir(id))
 }
