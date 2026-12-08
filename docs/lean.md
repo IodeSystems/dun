@@ -558,6 +558,17 @@ UI gets the recap event, as for the tool. In lean the recap cues
 (docs/nudges.md: recap-repeat, recap-large, recap-window, whole-read) name
 `dunctl recap` in place of the tool.
 
+The socket refuses a summary over 8000 characters and a `--keep`/`--drop`
+term over 200, saying to keep it short and put code and long notes in files
+(2026-12-07, aw4 i_1m93t2q2g1kd5dwvqrav6b ask 3). The summary is paid twice,
+in the bash call that carries it and as the entry that replaces the span: a
+Terminal-Bench recap whose stdin was 90k characters of notes and C sources
+grew the window by twice that and kept every fold over budget. 8000 is the
+after-fold note's cap on the ask, some 2-3k tokens, about what a fold writes
+for a whole 96k window. Refused rather than clipped, so the model knows to
+rewrite it; a term is a phrase matched against a call's arguments, and a
+longer one is a note in the wrong place.
+
 ## Control socket
 
 Each lean dun process opens one socket (`internal/ctl`), the root harness's:

@@ -142,3 +142,25 @@ func TestLean_ReadToolNamed(t *testing.T) {
 		t.Fatalf("a lean stub block is carried: %+v", got)
 	}
 }
+
+// A recap is there to shrink the window; a note of 90k characters (on
+// Terminal-Bench 2026-12-07 a recap's stdin carried whole C files) grew it
+// by twice that: once in the bash call, once as the replacement. Refused,
+// with what to do instead (aw4 i_1m93t2q2g1kd5dwvqrav6b ask 3). A --keep
+// is a phrase from a call, not a second note.
+func TestLean_RecapRefusesAHugeNote(t *testing.T) {
+	h, _ := leanHarness(t)
+	_, msg := ctlCall(t, h, h.lean.token, "recap", map[string]any{"summary": strings.Repeat("enc.c: int x = 1;\n", 5000)})
+	for _, want := range []string{"recap not queued", "8000", "short"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("a 90k summary: the error does not say %q: %q", want, msg)
+		}
+	}
+	_, msg = ctlCall(t, h, h.lean.token, "recap", map[string]any{"summary": "short", "keep": []string{strings.Repeat("a note, not a phrase ", 20)}})
+	if !strings.Contains(msg, "--keep") {
+		t.Errorf("a 420-char --keep was not refused: %q", msg)
+	}
+	if out, msg := ctlCall(t, h, h.lean.token, "recap", map[string]any{"summary": strings.Repeat("s", recapSummaryMax), "keep": []string{"make test"}}); msg != "" || !strings.Contains(out, "Recap queued") {
+		t.Errorf("a summary at the limit was refused: %q %q", out, msg)
+	}
+}
