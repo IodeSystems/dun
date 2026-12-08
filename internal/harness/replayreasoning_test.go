@@ -112,22 +112,48 @@ func TestPropsTemplate_WhereItIs(t *testing.T) {
 	ctx := context.Background()
 	// A direct llama-server: the bare /props.
 	srv := propsServer(t, map[string]string{"/props": propsJSON(qwenTemplate)})
-	if tmpl, from, ok := propsTemplate(ctx, Endpoint{URL: srv.URL + "/v1", Model: "q"}); !ok || !templateRendersReasoning(tmpl) || !strings.HasSuffix(from, "/props") {
+	if tmpl, from, _, ok := propsTemplate(ctx, Endpoint{URL: srv.URL + "/v1", Model: "q"}); !ok || !templateRendersReasoning(tmpl) || !strings.HasSuffix(from, "/props") {
 		t.Errorf("llama-server: %v %q", ok, from)
 	}
 	// corrallm's passthrough: /props?model=<id>; its bare /props is HTML.
 	srv = propsServer(t, map[string]string{"/props?model=Qwen%2FQwen4": propsJSON(qwenTemplate)})
-	if _, from, ok := propsTemplate(ctx, Endpoint{URL: srv.URL, Model: "Qwen/Qwen4"}); !ok || !strings.Contains(from, "?model=") {
+	if _, from, _, ok := propsTemplate(ctx, Endpoint{URL: srv.URL, Model: "Qwen/Qwen4"}); !ok || !strings.Contains(from, "?model=") {
 		t.Errorf("corrallm passthrough: %v %q", ok, from)
 	}
 	// No passthrough yet: HTML everywhere is no template, not an error.
 	srv = propsServer(t, nil)
-	if _, _, ok := propsTemplate(ctx, Endpoint{URL: srv.URL + "/v1", Model: "q"}); ok {
+	if _, _, _, ok := propsTemplate(ctx, Endpoint{URL: srv.URL + "/v1", Model: "q"}); ok {
 		t.Error("an HTML page read as props")
 	}
 	// No server at all.
-	if _, _, ok := propsTemplate(ctx, Endpoint{URL: "http://127.0.0.1:1", Model: "q"}); ok {
+	if _, _, _, ok := propsTemplate(ctx, Endpoint{URL: "http://127.0.0.1:1", Model: "q"}); ok {
 		t.Error("a closed port read as props")
+	}
+}
+
+// A server that renders prompts in code (basalt) has no Jinja template; its
+// chat_template_caps.supports_preserve_reasoning says it instead, and
+// outranks a template where both are present (corrallm, 2026-12-07).
+func TestPropsTemplate_PreserveCaps(t *testing.T) {
+	ctx := context.Background()
+	caps := func(tmpl string, preserve bool) string {
+		b, _ := json.Marshal(map[string]any{"chat_template": tmpl,
+			"chat_template_caps": map[string]any{"supports_tool_calls": true, "supports_preserve_reasoning": preserve}})
+		return string(b)
+	}
+	srv := propsServer(t, map[string]string{"/props?model=local-qwen4-35b-a3b": caps("qwen4 encoder (serve/models/qwen4_encoding.py)", true)})
+	tmpl, _, pr, ok := propsTemplate(ctx, Endpoint{URL: srv.URL + "/v1", Model: "local-qwen4-35b-a3b"})
+	if !ok || pr == nil || !*pr || templateRendersReasoning(tmpl) {
+		t.Fatalf("basalt caps: ok %v preserve %v", ok, pr)
+	}
+	srv = propsServer(t, map[string]string{"/props": caps(qwenTemplate, false)})
+	if _, _, pr, ok := propsTemplate(ctx, Endpoint{URL: srv.URL + "/v1", Model: "q"}); !ok || pr == nil || *pr {
+		t.Fatalf("caps false beside a template: ok %v preserve %v", ok, pr)
+	}
+	// No caps key: nil, the template decides.
+	srv = propsServer(t, map[string]string{"/props": propsJSON(qwenTemplate)})
+	if _, _, pr, _ := propsTemplate(ctx, Endpoint{URL: srv.URL + "/v1", Model: "q"}); pr != nil {
+		t.Fatalf("no caps read as %v", *pr)
 	}
 }
 

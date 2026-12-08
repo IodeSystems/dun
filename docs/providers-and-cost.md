@@ -460,7 +460,7 @@ first that answers:
 |---|---|---|
 | learned | a 4xx naming the replayed field (`reasoning_content`, a message's `reasoning`, a bad thinking signature). agentkit records `refused`, resends without it, skips it after; dun stores it and the session's policy turns to none before the next build. It also beats the override: the field cannot be sent | `refused`, source `refused` |
 | override | `DUN_REPLAY_REASONING=turn\|none`, for A/B runs | no |
-| template | the server's chat template reads `reasoning_content` off a message (Qwen's `message.reasoning_content` after `ns.last_query_index`, GLM's `m.reasoning_content`, `message['reasoning_content']`). Read from `GET /props?model=<id>` (corrallm's passthrough), `/upstream/<id>/props`, then `/props`; an HTML page or a 404 is no answer. A template read that does not render it removes an older template claim | `wanted`, source `declared` |
+| template | the server's `chat_template_caps.supports_preserve_reasoning` when it says one (it outranks the template: basalt renders prompts in Python, its `chat_template` is the string "qwen4 encoder (…)", and it reports `true`; llama.cpp's caps carry the same flag), else the chat template reads `reasoning_content` off a message (Qwen's `message.reasoning_content` after `ns.last_query_index`, GLM's `m.reasoning_content`, `message['reasoning_content']`). Read from `GET /props?model=<id>` (corrallm's passthrough), `/upstream/<id>/props`, then `/props`; an HTML page or a 404 is no answer. A template read that does not render it removes an older template claim | `wanted`, source `declared` |
 | declared | the family table, by model id | no: recomputed each start |
 | unknown | none of the above: none, requests unchanged | no |
 

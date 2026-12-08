@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -153,51 +154,60 @@ func propsURLs(e Endpoint) []string {
 // propsTemplate reads the chat template of e's model from the first of
 // propsURLs that answers with a props object. found false: none did (404,
 // HTML, no server). A props object with no template is found with tmpl "".
-func propsTemplate(ctx context.Context, e Endpoint) (tmpl, from string, found bool) {
+// preserve is the server's own chat_template_caps.supports_preserve_reasoning
+// when it says one, nil otherwise.
+func propsTemplate(ctx context.Context, e Endpoint) (tmpl, from string, preserve *bool, found bool) {
 	if e.URL == "" || e.Model == "" {
-		return "", "", false
+		return "", "", nil, false
 	}
 	for _, u := range propsURLs(e) {
-		if t, ok := readProps(ctx, e, u); ok {
-			return t, u, true
+		if t, pr, ok := readProps(ctx, e, u); ok {
+			return t, u, pr, true
 		}
 	}
-	return "", "", false
+	return "", "", nil, false
 }
 
 // readProps reads one /props. Not ok for anything but a JSON object holding
 // chat_template: corrallm answers an unknown path with its index.html.
-func readProps(ctx context.Context, e Endpoint, u string) (string, bool) {
+func readProps(ctx context.Context, e Endpoint, u string) (string, *bool, bool) {
 	cctx, cancel := context.WithTimeout(ctx, propsTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(cctx, http.MethodGet, u, nil)
 	if err != nil {
-		return "", false
+		return "", nil, false
 	}
 	if e.Key != "" {
 		req.Header.Set("Authorization", "Bearer "+e.Key)
 	}
 	resp, err := windowHTTP.Do(req)
 	if err != nil {
-		return "", false
+		return "", nil, false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", false
+		return "", nil, false
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
-		return "", false
+		return "", nil, false
 	}
 	var p struct {
 		Template        *string `json:"chat_template"`
 		TemplateToolUse string  `json:"chat_template_tool_use"`
+		// The server's own word, where it renders prompts without a Jinja
+		// template: basalt's chat_template is "qwen4 encoder (…py)", and it
+		// says supports_preserve_reasoning instead (corrallm, 2026-12-07).
+		// llama.cpp's caps carry the same flag.
+		Caps struct {
+			Preserve *bool `json:"supports_preserve_reasoning"`
+		} `json:"chat_template_caps"`
 	}
 	if json.Unmarshal(b, &p) != nil || p.Template == nil {
-		return "", false
+		return "", nil, false
 	}
 	// A tool loop renders with the tool-use template when the server has one.
-	return strings.TrimSpace(*p.Template + "\n" + p.TemplateToolUse), true
+	return strings.TrimSpace(*p.Template + "\n" + p.TemplateToolUse), p.Caps.Preserve, true
 }
 
 // capsRecorder is the part of *llm.Client the template answer is recorded
@@ -316,9 +326,16 @@ func resolveReplay(ctx context.Context, e Endpoint, runner any) replayChoice {
 		return v.(replayChoice)
 	}
 	fact, has := replayFact(runner)
-	if tmpl, from, found := propsTemplate(ctx, e); found && tmpl != "" {
+	if tmpl, from, preserve, found := propsTemplate(ctx, e); found && (tmpl != "" || preserve != nil) {
+		// The server's caps flag outranks reading its template: it is the
+		// server saying what it does with the field, and a server that renders
+		// in code has no template to read (basalt).
 		renders := templateRendersReasoning(tmpl)
 		ev := "GET " + from + ": chat_template renders reasoning_content"
+		if preserve != nil {
+			renders = *preserve
+			ev = fmt.Sprintf("GET %s: chat_template_caps.supports_preserve_reasoning=%v", from, *preserve)
+		}
 		if rec, ok := runner.(capsRecorder); ok {
 			if recordTemplateReplay(rec, renders, ev) {
 				fact, has = replayFact(runner)
