@@ -206,9 +206,9 @@ func TestFileAccess_AutomaticRoundRefused(t *testing.T) {
 func TestFileAccess_NobodyToAskRefuses(t *testing.T) {
 	a := &accessAsker{ans: fileperm.AllowSession}
 	h, _, outside := accessHarness(t, a)
-	h.parent = &Harness{}
+	setParent(h, &Harness{})
 	out := editAlpha(t, h, outside)
-	h.parent = nil
+	setParent(h, nil)
 	if len(a.asks) != 0 || !strings.Contains(out, "Ask the user to add it: /file add "+outside+" --write") {
 		t.Errorf("sub-agent: %s (%d asks)", out, len(a.asks))
 	}

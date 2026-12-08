@@ -108,7 +108,7 @@ func TestPlan_TurnLine(t *testing.T) {
 		t.Errorf("a line with nothing open: %v", q)
 	}
 	// A child has none.
-	h.parent = &Harness{}
+	setParent(h, &Harness{})
 	planCall(t, h, "plan_add", `{"title":"c","done_when":"x"}`)
 	h.planTurnLine()
 	if q := queuedTexts(h); len(q) != 0 {
@@ -390,7 +390,7 @@ func TestPlan_AutoArchiveAtUserTurn(t *testing.T) {
 	if rows := h.Plan().Rows; len(rows) != 1 || rows[0].ID != "2" {
 		t.Errorf("after N+1 starts: %+v", rows)
 	}
-	h.parent = &Harness{}
+	setParent(h, &Harness{})
 	planCall(t, h, "plan_close", `{"outcome":"drop","id":"2","reason":"x"}`)
 	h.planAutoArchive(context.Background())
 	if len(h.Plan().Rows) != 1 {
@@ -455,6 +455,17 @@ func TestPlan_ArchiveNotKeptWhenSaveFails(t *testing.T) {
 	}
 }
 
+// setParent makes a started harness act as a child (isChild) from here on,
+// or a root again with nil. It first waits out what Start and the last turn
+// left running that reads h.parent: the lean MCP announce and the turn's
+// trigger goroutine. Setting it under them was a data race
+// (i_1m8akc8k1a2gjby8zfe0y7, i_1m7x2eyh3ds49p8tnnts27, 2026-12-07).
+func setParent(h, parent *Harness) {
+	h.lean.announcing.Wait()
+	h.WaitTriggers()
+	h.parent = parent
+}
+
 // The user's message starts the archive; a notification turn and a child's
 // do not.
 func TestPlan_AutoArchiveWiring(t *testing.T) {
@@ -476,10 +487,9 @@ func TestPlan_AutoArchiveWiring(t *testing.T) {
 	}
 	// A child: its own plan view is the parent's; it must not archive.
 	planFinished(t, h, "")
-	h.WaitTriggers()
-	h.parent = &Harness{}
+	setParent(h, &Harness{})
 	h.planAutoArchive(context.Background())
-	h.parent = nil
+	setParent(h, nil)
 	if len(h.Plan().Rows) != 1 {
 		t.Error("a child archived")
 	}

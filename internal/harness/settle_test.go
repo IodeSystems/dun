@@ -218,7 +218,7 @@ func TestSettle_NeverForChildOrNonInteractive(t *testing.T) {
 		t.Error("armed under --non-interactive")
 	}
 	child := startSettle(t, tools(), "", nil)
-	child.parent = &Harness{}
+	setParent(child, &Harness{})
 	ask(child)
 	if settleArmed(child) {
 		t.Error("armed for a child")
