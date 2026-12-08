@@ -25,11 +25,20 @@ import (
 // by the workspace ROOT (see session.go), à la ~/.claude. Path "" = in-memory
 // only (no persistence).
 //
-// The file is rewritten wholesale on each change — a coding session is hundreds
-// of entries, not millions, so a full flush is sub-millisecond and avoids an
-// op-log/replay dance (Compact removes entries, which append-only can't). The
-// rewrite is atomic (temp file + rename), so a crash mid-write never tears the
-// session — the "a/b" safety, via rename.
+// A new entry at the end is APPENDED to the file (one line, O_APPEND); any
+// other change (a fold, a recap, a drop, an edit of an entry in place, Reset)
+// rewrites the file wholesale, atomically (temp file + rename). The rewrite
+// on every append cost ~50 ms at 8000 entries, on the engine's input reader
+// (i_1m8ahnbd9c7n63pm19fvmw); the append costs one line. onDisk says when
+// the append is safe: the file holds exactly entries[:onDisk], diskSize bytes
+// long, as this store last wrote it. Anything else (a just-loaded file, which
+// may end in a torn line; a failed write; a file some other hand changed, so
+// its size is not diskSize) takes the full rewrite, which is always correct.
+// A crash mid-append leaves at most one torn last line: load drops it (the
+// decoder stops there) and the first write after a load is a full rewrite,
+// so nothing is ever appended after torn bytes. Neither path fsyncs, as
+// fsutil.WriteAtomic does not: a crash of the process loses no entry
+// written, a crash of the machine may lose the newest ones.
 //
 // Large entry contents (a node_read of a whole file, a big diff, verbose exec
 // output) are EXTRACTED to content-addressed blobs (blobs/<sha>.blob) and the
@@ -44,7 +53,14 @@ type sessionStore struct {
 	// (a fold does not lower it). Whether a turn made any (autoturn.go, until.go).
 	toolCalls uint64
 	path      string // "" = memory only
-	onNotify  func(string)
+	// onDisk is how many leading entries the file holds, exactly as this
+	// store last wrote them, and diskSize its length then; -1 = unknown
+	// (just loaded, or a write failed). Only appendLocked's cheap path reads
+	// them. INVARIANT: whatever changes entries other than by appending one
+	// at the end calls flushLocked, which rewrites the file and resets both.
+	onDisk   int
+	diskSize int64
+	onNotify func(string)
 	// onEntry sees every entry appended, with its number (seq): a sub-agent's
 	// store forwards them to a person watching it (subagent.go, watch).
 	// Called outside mu.
@@ -66,7 +82,7 @@ type sessionStore struct {
 // openSessionStore opens (loading any existing) session file at path; path ""
 // is memory-only.
 func openSessionStore(path string) (*sessionStore, error) {
-	s := &sessionStore{path: path}
+	s := &sessionStore{path: path, onDisk: -1}
 	if path == "" {
 		return s, nil
 	}
@@ -250,15 +266,63 @@ func (s *sessionStore) flushLocked() {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
 	for _, e := range s.entries {
-		if len(e.Content) > blobThreshold {
-			if ref, ok := s.writeBlob(e.Content); ok {
-				e.Content = ref
-			}
-		}
-		e.Parts = s.saveMedia(e.Parts)
-		_ = enc.Encode(e)
+		s.encodeLocked(enc, e)
 	}
-	_ = fsutil.WriteAtomic(s.path, b.Bytes(), 0o600) // atomic replace
+	if fsutil.WriteAtomic(s.path, b.Bytes(), 0o600) != nil { // atomic replace
+		s.onDisk = -1
+		return
+	}
+	s.onDisk, s.diskSize = len(s.entries), int64(b.Len())
+}
+
+// encodeLocked writes e's line as the file holds it: content over
+// blobThreshold as a blob ref, media parts as refs (storemedia.go). e is a
+// copy, so the in-memory entry keeps its data. Both write paths encode
+// through it, so an appended line and a rewritten one are the same bytes.
+func (s *sessionStore) encodeLocked(enc *json.Encoder, e agent.Entry) {
+	if len(e.Content) > blobThreshold {
+		if ref, ok := s.writeBlob(e.Content); ok {
+			e.Content = ref
+		}
+	}
+	e.Parts = s.saveMedia(e.Parts)
+	_ = enc.Encode(e)
+}
+
+// appendLocked persists the entry just appended to entries: one line added
+// to the file when it holds exactly the entries before it (onDisk), else
+// the full rewrite. Caller holds mu.
+func (s *sessionStore) appendLocked() {
+	if s.path == "" {
+		return
+	}
+	n := len(s.entries)
+	if n == 0 || s.onDisk != n-1 {
+		s.flushLocked()
+		return
+	}
+	var b bytes.Buffer
+	s.encodeLocked(json.NewEncoder(&b), s.entries[n-1])
+	// No O_CREATE: a missing file does not hold entries[:n-1].
+	f, err := os.OpenFile(s.path, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		s.flushLocked()
+		return
+	}
+	if st, err := f.Stat(); err != nil || st.Size() != s.diskSize {
+		f.Close() // changed under us: truncated, replaced or appended to
+		s.flushLocked()
+		return
+	}
+	_, werr := f.Write(b.Bytes())
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		s.flushLocked() // the rewrite replaces a torn line, if one was left
+		return
+	}
+	s.onDisk, s.diskSize = n, s.diskSize+int64(b.Len())
 }
 
 // ── agent.Store ────────────────────────────────────────────────────
@@ -283,7 +347,7 @@ func (s *sessionStore) Append(_ context.Context, _ string, e agent.Entry) error 
 	if e.Kind == agent.KindToolCall {
 		s.toolCalls++
 	}
-	s.flushLocked()
+	s.appendLocked()
 	cb := s.onNotify
 	s.seq++
 	seq, onEntry, onResult, onRecord := s.seq, s.onEntry, s.onToolResult, s.onRecord
@@ -620,7 +684,7 @@ func (s *sessionStore) publish(e agent.Entry) {
 	s.mu.Lock()
 	s.entries = append(s.entries, e)
 	s.unclaimed++
-	s.flushLocked()
+	s.appendLocked()
 	s.seq++
 	seq, onEntry, onResult := s.seq, s.onEntry, s.onToolResult
 	s.mu.Unlock()
@@ -640,7 +704,7 @@ func (s *sessionStore) publish(e agent.Entry) {
 func (s *sessionStore) appendSilent(e agent.Entry) {
 	s.mu.Lock()
 	s.entries = append(s.entries, e)
-	s.flushLocked()
+	s.appendLocked()
 	s.seq++
 	seq, onEntry := s.seq, s.onEntry
 	s.mu.Unlock()

@@ -2057,9 +2057,20 @@ rescue), and agentkit's capability record on the wire. Code:
   session). SIGTERM still stops and kills. Wire format, acks, skew:
   `engine-adoption.md`.
 - **One representation, not two.** The agentkit entry list is both the model's
-  context and the TUI history (`internal/harness/store.go`). Writes are a full rewrite to
-  `<path>.tmp` plus rename: a crash leaves the whole old or whole new file.
-  Entries over 8 KiB go to content-addressed blobs.
+  context and the TUI history (`internal/harness/store.go`). A new entry at
+  the end is appended as one line; any other change (fold, recap, drop, an
+  entry edited in place, Reset) is a full rewrite to a temp file plus rename.
+  The rewrite on every append cost ~50 ms per entry at 8000 entries, on the
+  engine's input reader (i_1m8ahnbd9c7n63pm19fvmw); the append is ~15 µs.
+  The append runs only when the file is known to hold exactly the entries
+  before it (`onDisk`, and its size is the one the store last wrote); a
+  just-loaded file, a failed write or a file changed by another hand takes
+  the rewrite. A crash mid-append can leave one torn last line: load stops
+  before it, and the first write after a load is a rewrite, so nothing is
+  appended after torn bytes. Neither path fsyncs (`fsutil.WriteAtomic`
+  does not): a machine crash may lose the newest entries. Both paths encode
+  through one function, so the JSONL is the same bytes either way. Entries
+  over 8 KiB go to content-addressed blobs.
 - **An EOF must name its engine.** Deliberately closing an engine (session
   switch, `/reconnect`) still yields an EOF from its reader goroutine. A
   supervisor that cannot tell that from a crash restarts the engine you just
