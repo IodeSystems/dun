@@ -28,7 +28,12 @@ func TestSearchDoesNotWaitForIngestAdmission(t *testing.T) {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		query := len(req.Input) == 1 && strings.HasPrefix(req.Input[0], "search_query: ")
-		if hold.Load() && !query {
+		// Only embed calls are held and counted. The client's metadata probes
+		// (GET /props, /tokenize, ...) come at times of their own; held, a
+		// late one moved the count after the wait below had settled, which
+		// read as the probe reaching the model (held 1 -> 2;
+		// i_1m8a2s3394vz0513xc8knq, 2026-12-07).
+		if hold.Load() && !query && r.URL.Path == "/v1/embeddings" {
 			held.Add(1)
 			select {
 			case <-release:
@@ -61,18 +66,25 @@ func TestSearchDoesNotWaitForIngestAdmission(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Wait until the held count stops growing: every runner is in an embed
-	// call, held by the model or waiting for a slot.
+	// Wait until the embed model's admission is full and every admitted call
+	// is held by the model: the channel's own count, not a quiet interval.
+	// The wait used to be "held stopped growing for 300ms", which a late
+	// request could break (i_1m8a2s3394vz0513xc8knq, 2026-12-07).
 	deadline := time.Now().Add(20 * time.Second)
-	for last, since := int32(-1), time.Now(); ; time.Sleep(20 * time.Millisecond) {
-		if n := held.Load(); n != last {
-			last, since = n, time.Now()
-		} else if n > 0 && time.Since(since) > 300*time.Millisecond {
+	for {
+		full := false
+		for _, c := range h.models.Channels.Stats() {
+			if c.Model == "nomic-embed-text" {
+				full = c.InFlight > 0 && c.InFlight >= c.Width && int(held.Load()) == c.InFlight
+			}
+		}
+		if full {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("no ingest embed call reached the model")
+			t.Fatalf("ingest admission never filled with held calls: held %d, channels %+v", held.Load(), h.models.Channels.Stats())
 		}
+		time.Sleep(5 * time.Millisecond)
 	}
 	// The admission is full: an ingest-path embed call waits for a slot and
 	// never reaches the model.
