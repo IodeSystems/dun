@@ -133,6 +133,10 @@ listens and again when it names its session, removed when it exits: `pid`,
   (a read deadline), lets the session's reader append everything it was
   handed, then sends `link_ack` of the last one and closes. The next dund
   resumes after `hello.acked`, so a clean restart loses and repeats nothing.
+  The engine resumes it after its own `acked` at the least: a new dund that
+  dialed before the old one let go read a hello from before the old one's
+  last ack, and resuming before that ack would be a false gap with the
+  state between lost (those events are out of the ring, in the record).
   After a crash of dund the last periodic ack is behind by up to 64 events:
   those are sent again, to a new Log that never had them.
 - While a dund is attached and the ring is over 16 MB the engine waits
@@ -140,7 +144,8 @@ listens and again when it names its session, removed when it exits: `pid`,
   go and the next resume gets `link_gap`.
 - The state on resume: the engine keeps the latest event of each state type
   (`proto.IsStateType`, the Log's list) and, when asked (`state:true`, an
-  adoption), sends those at or before `after` first, as `0 <event>`. The new
+  adoption), sends those the ring replay does not (at or before `after`, or
+  dropped from the ring in a gap) first, as `0 <event>`. The new
   dund's Log then holds the session's state (commands, settings, turn_state,
   jobs, agents …) and dund reads busy and idle from it as before.
 - No dund for 2 minutes (`linkOrphanWait`): the engine stops as on a `stop`

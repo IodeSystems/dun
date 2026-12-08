@@ -307,16 +307,25 @@ func (l *engineLink) serve(c net.Conn) {
 		_, _ = c.Write([]byte(proto.LinkBusyLine + "\n"))
 		return
 	}
-	after := min(res.After, l.seq)
+	// Not before what the last dund acked: a dialer resumes after the
+	// hello's acked, and when it dialed while the last dund was still
+	// attached, that dund may have taken more and acked it (its detach)
+	// since the hello. What it acked is gone from the ring and in the
+	// session's record; resuming before it would be a false gap, and the
+	// state between lost (i_1m7x9q7pka36wnacsv683b).
+	after := max(min(res.After, l.seq), l.acked)
+	first := l.first()
 	var burst [][]byte
-	if first := l.first(); after+1 < first {
+	if after+1 < first {
 		g, _ := json.Marshal(proto.LinkGap{Type: proto.LinkGapType, After: after, First: first})
 		burst = append(burst, g)
 	}
 	if res.State {
+		// Each state type's latest event that the ring replay below does
+		// not send: at or before after, or dropped from the ring (a gap).
 		var st []linkFrame
 		for _, f := range l.state {
-			if f.seq <= after {
+			if f.seq <= after || f.seq < first {
 				st = append(st, f)
 			}
 		}

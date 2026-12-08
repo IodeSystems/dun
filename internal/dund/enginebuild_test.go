@@ -56,9 +56,10 @@ func upgradeIdle(t *testing.T, before ...string) (sp2 *linkSpawner, ses *session
 	case <-time.After(5 * time.Second):
 		t.Fatal("the upgrade waited")
 	}
-	l := sp.linkOf(id)
+	// The new dund starts at once: it may dial while the engine has not yet
+	// seen the old one go (the link replays after its last ack regardless;
+	// i_1m7x9q7pka36wnacsv683b).
 	svc.Detach()
-	waitFor(t, func() bool { return !l.attached() }) // the old dund is gone, its acks taken
 	sp2 = sp.next()
 	sp2.build, sp2.version, sp2.ready = "v2", "v2", "v2"
 	svc2, err := New(dir, sp2)

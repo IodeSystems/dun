@@ -396,3 +396,142 @@ func TestLinkBackpressureWhileAttached(t *testing.T) {
 	<-done
 	wantTokens(t, texts, 1, 50)
 }
+
+func waitAcked(t *testing.T, l *engineLink, seq uint64) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		l.mu.Lock()
+		a := l.acked
+		l.mu.Unlock()
+		if a >= seq {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("acked %d, want %d", a, seq)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+}
+
+// stateReplay reads a replay to link_live: its unnumbered state lines
+// (type, or type:phase for turn_state), numbered events (seq type) and
+// link frames, in order.
+func (d *linkDialer) stateReplay() []string {
+	d.t.Helper()
+	var got []string
+	for {
+		ln := d.line()
+		switch {
+		case ln == proto.LinkLiveLine:
+			return got
+		case ln == proto.LinkOkLine:
+			continue
+		case strings.HasPrefix(ln, `{"type":"link_gap"`):
+			got = append(got, "gap")
+			continue
+		}
+		n, ev, _ := strings.Cut(ln, " ")
+		var e proto.Event
+		_ = json.Unmarshal([]byte(ev), &e)
+		s := n + " " + e.Type
+		if ts, ok := e.Payload.(*proto.TurnState); ok {
+			s += ":" + string(ts.Phase)
+		}
+		got = append(got, s)
+	}
+}
+
+// A new dund that dials while the old one is still attached reads a hello
+// whose acked is the old dund's last ack so far. When the old dund then
+// takes more and lets go (its exact ack, finishDetach) before the new one
+// resumes after that hello's acked, the resume is still whole: no gap, and
+// the state the old dund took after that hello comes in the state replay
+// (i_1m7x9q7pka36wnacsv683b). The engine moving at /upgrade now, and the
+// clients' state after a dund restart, rest on it.
+func TestLinkResumeAfterAnOverlappingDetachKeepsState(t *testing.T) {
+	l := testLink(t)
+	write := func(p any) {
+		b, _ := json.Marshal(proto.NewEvent(p))
+		_, _ = l.Write(append(b, '\n'))
+	}
+	d1, _ := dialLink(t, l)
+	d1.send(proto.LinkResume{Token: l.token, Type: proto.LinkResumeType})
+	d1.replay()
+	write(&proto.TurnState{Phase: proto.PhaseIdle}) // 1
+	write(&proto.Token{Text: "t1"})                 // 2
+	d1.line()
+	d1.line()
+	d1.send(proto.LinkAck{Type: proto.LinkAckType, Seq: 2})
+	waitAcked(t, l, 2)
+
+	d2, h2 := dialLink(t, l) // the new dund dials; the old is attached
+	if h2.Acked != 2 {
+		t.Fatalf("hello = %+v", h2)
+	}
+	write(&proto.TurnState{Phase: proto.PhaseWorking}) // 3
+	write(&proto.Jobs{})                               // 4
+	write(&proto.Token{Text: "t2"})                    // 5
+	for range 3 {
+		d1.line()
+	}
+	d1.send(proto.LinkAck{Type: proto.LinkAckType, Seq: 5})
+	waitAcked(t, l, 5)
+	d1.c.Close()
+	waitDetached(t, l)
+	write(&proto.Token{Text: "t3"}) // 6: after the old dund let go
+
+	d2.send(proto.LinkResume{Token: l.token, Type: proto.LinkResumeType, After: h2.Acked, State: true})
+	got := strings.Join(d2.stateReplay(), ",")
+	if want := "0 turn_state:working,0 jobs,6 token"; got != want {
+		t.Fatalf("replay = %q, want %q", got, want)
+	}
+}
+
+// The other order: the new dund resumes while the old one is still
+// attached. It is told busy, and its next dial reads a hello after the old
+// dund's detach (Adoption.Accept), whose resume is whole.
+func TestLinkBusyThenResumeAfterTheDetachKeepsState(t *testing.T) {
+	l := testLink(t)
+	b, _ := json.Marshal(proto.NewEvent(&proto.TurnState{Phase: proto.PhaseWorking}))
+	d1, _ := dialLink(t, l)
+	d1.send(proto.LinkResume{Token: l.token, Type: proto.LinkResumeType})
+	d1.replay()
+	_, _ = l.Write(append(b, '\n')) // 1
+	d1.line()
+	d2, h2 := dialLink(t, l)
+	d2.send(proto.LinkResume{Token: l.token, Type: proto.LinkResumeType, After: h2.Acked, State: true})
+	if ln := d2.line(); ln != proto.LinkBusyLine {
+		t.Fatalf("while attached: %q", ln)
+	}
+	d1.send(proto.LinkAck{Type: proto.LinkAckType, Seq: 1})
+	waitAcked(t, l, 1)
+	d1.c.Close()
+	waitDetached(t, l)
+	d3, h3 := dialLink(t, l)
+	d3.send(proto.LinkResume{Token: l.token, Type: proto.LinkResumeType, After: h3.Acked, State: true})
+	if got := strings.Join(d3.stateReplay(), ","); got != "0 turn_state:working" {
+		t.Fatalf("replay = %q", got)
+	}
+}
+
+// State events the ring dropped with no dund attached (a gap) still come
+// in the state replay: the gap resends the conversation, not the state.
+func TestLinkGapStillSendsDroppedState(t *testing.T) {
+	old := linkRingCap
+	linkRingCap = 1000
+	t.Cleanup(func() { linkRingCap = old })
+	l := testLink(t)
+	b, _ := json.Marshal(proto.NewEvent(&proto.TurnState{Phase: proto.PhaseWorking}))
+	_, _ = l.Write(append(b, '\n')) // 1
+	emitN(l, 1, 100)                // the ring drops seq 1
+	d, h := dialLink(t, l)
+	if h.First <= 2 {
+		t.Fatalf("hello = %+v", h)
+	}
+	d.send(proto.LinkResume{Token: l.token, Type: proto.LinkResumeType, State: true})
+	got := d.stateReplay()
+	if len(got) < 3 || got[0] != "gap" || got[1] != "0 turn_state:working" {
+		t.Fatalf("replay = %q", got[:min(len(got), 3)])
+	}
+}

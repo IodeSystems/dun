@@ -331,14 +331,16 @@ func (l *fakeLink) serve(c net.Conn) {
 	seq = uint64(len(l.lines))
 	first = max(l.first, l.acked+1)
 	out := []byte(proto.LinkOkLine + "\n")
-	after := min(res.After, seq)
+	// Not before what the last dund acked, as the real engine's serve: a
+	// hello read while the last dund was attached is behind its detach.
+	after := max(min(res.After, seq), l.acked)
 	if after+1 < first {
 		g, _ := json.Marshal(proto.LinkGap{Type: proto.LinkGapType, After: after, First: first})
 		out = append(append(out, g...), '\n')
 	}
 	if res.State {
 		for _, s := range l.state {
-			if s <= after {
+			if s <= after || s < first {
 				out = append(append(append(out, "0 "...), l.lines[s-1]...), '\n')
 			}
 		}
