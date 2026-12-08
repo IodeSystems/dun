@@ -51,6 +51,43 @@ class T(unittest.TestCase):
         self.assertNotIn("/../run-tests.sh", shim)
         self.assertTrue((self.out / "tests" / "run-tests.sh").exists())
 
+    def run_shim_alone(self, run_tests):
+        """Converts, copies tests/ ALONE to a fresh dir (as harbor puts it at
+        /tests), and runs the shim there with its reward path moved into the
+        temp dir. run_tests replaces run-tests.sh; None removes it. Returns
+        (exit code, reward text or None, the tests dir)."""
+        self.convert("instruction: do it\n")
+        tests = Path(self.tmp.name) / "container" / "tests"
+        tests.parent.mkdir()
+        subprocess.run(["cp", "-r", str(self.out / "tests"), str(tests)], check=True)
+        if run_tests is None:
+            (tests / "run-tests.sh").unlink()
+        else:
+            (tests / "run-tests.sh").write_text(run_tests)
+        logs = Path(self.tmp.name) / "logs" / "verifier"
+        shim = (tests / "test.sh").read_text().replace("/logs/verifier", str(logs))
+        (tests / "test.sh").write_text(shim)
+        p = subprocess.run(["bash", str(tests / "test.sh")], capture_output=True, text=True)
+        reward = logs / "reward.txt"
+        return p.returncode, reward.read_text().strip() if reward.exists() else None, tests
+
+    def test_shim_runs_with_only_tests_dir(self):
+        # The 2026-11-23..12-04 shim ran //run-tests.sh here and scored 0.0.
+        rc, reward, tests = self.run_shim_alone('echo "$TEST_DIR" > "$TEST_DIR/ran"\nexit 0\n')
+        self.assertEqual(rc, 0)
+        self.assertEqual(reward, "1.0")
+        self.assertEqual((tests / "ran").read_text().strip(), str(tests.resolve()))
+
+    def test_shim_failing_tests_score_zero(self):
+        rc, reward, _ = self.run_shim_alone("exit 1\n")
+        self.assertEqual((rc, reward), (0, "0.0"))
+
+    def test_shim_without_run_tests_writes_no_reward(self):
+        # A missing run-tests.sh is the harness's failure: no reward, so the
+        # trial is RewardFileNotFoundError, not a silent 0.0.
+        rc, reward, _ = self.run_shim_alone(None)
+        self.assertEqual((rc, reward), (1, None))
+
 
 if __name__ == "__main__":
     unittest.main()
