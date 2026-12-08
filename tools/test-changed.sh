@@ -27,7 +27,12 @@ if [ -z "$changed" ]; then
 	exit 0
 fi
 
-mod=$(go list -m)
+# The module path from go.mod, not `go list -m`: under a go.work (GOWORK set,
+# or one above the repo) `go list -m` prints every module in the workspace, one
+# per line, and no package matched that multi-line "module", so the script
+# reported "no Go package changed" and exited 0 (i_1m8amyr4edkcp5z1n66534,
+# 2026-12-07).
+mod=$(go mod edit -json | sed -n 's/^[[:space:]]*"Path": "\(.*\)"$/\1/p' | head -n1)
 # Every package dir of the main module, relative to the root ("." for the root).
 mapfile -t dirs < <(go list -f '{{.Dir}}' ./... | sed "s|^$PWD/\{0,1\}||; s|^$|.|")
 declare -A isdir=()
@@ -82,6 +87,13 @@ for m in $(printf '%s\n' "${other[@]}" | sort -u); do
 	[ -n "${LIST:-}" ] || (cd "$m" && go vet ./... && go test "$@" ./...) || status=$?
 done
 if [ "${#pkgs[@]}" -eq 0 ] && [ "${#other[@]}" -eq 0 ]; then
+	# A gate that runs nothing reads as green. With a .go file in the diff,
+	# picking no package is the script's bug, not a pass
+	# (i_1m8amyr4edkcp5z1n66534, 2026-12-07).
+	if grep -q '\.go$' <<<"$changed"; then
+		echo "test-changed: Go files differ from $BASE but no package was picked (module $mod); run make test-pkg" >&2
+		exit 1
+	fi
 	echo "test-changed: no Go package changed vs $BASE"
 fi
 exit $status
