@@ -365,8 +365,7 @@ func withLeanWatch(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher 
 				note = h.leanPlanCheckChild()
 			}
 			if note != "" {
-				out.Text += "\n\n" + note
-				h.toolCur.appendShown(tc.ID, "\n\n"+note) // the tool_result event shows it too
+				h.noteShown(tc.ID, &out, "\n\n"+note)
 			}
 		}
 		return out, err
@@ -416,7 +415,7 @@ func withLeanWrite(inner agent.ToolDispatcher, h *Harness, ft *filetools.Toolset
 			if err == nil && !strings.HasPrefix(out.Text, "ERROR") {
 				if b, rerr := os.ReadFile(abs); rerr == nil {
 					if d := h.postWriteDiag(ctx, abs, string(b)); d != "" {
-						out.Text += "\n" + d
+						h.noteShown(tc.ID, &out, "\n"+d)
 					}
 				}
 			}
@@ -427,7 +426,7 @@ func withLeanWrite(inner agent.ToolDispatcher, h *Harness, ft *filetools.Toolset
 			out, err := inner(ctx, tc)
 			if err == nil && !strings.HasPrefix(out.Text, "ERROR") {
 				if d := h.postWriteDiag(ctx, abs, *a.Content); d != "" {
-					out.Text += "\n" + d
+					h.noteShown(tc.ID, &out, "\n"+d)
 				}
 			}
 			return out, err
@@ -478,7 +477,7 @@ func withLeanWrite(inner agent.ToolDispatcher, h *Harness, ft *filetools.Toolset
 		out, err := inner(ctx, tc)
 		if err == nil && !strings.HasPrefix(out.Text, "ERROR") {
 			if d := h.postWriteDiag(ctx, abs, whole); d != "" {
-				out.Text += "\n" + d
+				h.noteShown(tc.ID, &out, "\n"+d)
 			}
 		}
 		return out, err

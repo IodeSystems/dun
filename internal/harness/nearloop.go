@@ -245,8 +245,7 @@ func withNearLoop(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
 		}
 		log.Printf("dun: near-loop — %d near-copies of a %q call in a row, each with the same result", run, name)
 		h.fired(nudgeNearLoop)
-		out.Text += "\n\n" + note
-		h.toolCur.appendShown(tc.ID, "\n\n"+note)
+		h.noteShown(tc.ID, &out, "\n\n"+note)
 		return out, err
 	}
 }

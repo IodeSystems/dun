@@ -120,6 +120,16 @@ func (c *toolCur) appendShown(id, text string) {
 	}
 }
 
+// noteShown appends text to the result the model reads and to call id's
+// shown result together, so what the model saw rides into the
+// tool_result event and the record (dun.jsonl) keeps it. When no
+// reporter gave a result, appendShown is a no-op and withToolEvents'
+// resultShown fallback already carries the appended text: no double-append.
+func (h *Harness) noteShown(id string, out *llm.ToolResult, text string) {
+	out.Text += text
+	h.toolCur.appendShown(id, text)
+}
+
 // report records the shown result of a call of tool: the reporter knows
 // the tool, not the call.
 func (c *toolCur) report(tool, result string) {

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -84,5 +85,74 @@ func TestLeanWritePostEditDiagnostics(t *testing.T) {
 	slowFile := filepath.Join(ws, "slow.rs")
 	if _, err := os.Stat(slowFile); err != nil {
 		t.Errorf("time-bounded: file not on disk: %v", err)
+	}
+}
+
+// diagRecordHarness is fetchDiagHarness with an OnToolEnd capture, so a
+// test can assert what the record — the tool_result event, as dun.jsonl
+// keeps it — carries for one call.
+func diagRecordHarness(t *testing.T) (*Harness, func(callID string) ToolEnd) {
+	t.Helper()
+	ws := t.TempDir()
+	lsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeDiagRootEnv+"="+ws)
+	srv := []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Autostart: true}}
+	var mu sync.Mutex
+	ends := map[string]ToolEnd{}
+	h, _ := leanHarness(t, func(c *Config) {
+		c.Servers = srv
+		c.Workspace = ws
+		c.OnToolEnd = func(e ToolEnd) { mu.Lock(); ends[e.CallID] = e; mu.Unlock() }
+	})
+	if err := h.StartServer(context.Background(), mcpserver.ServerCode); err != nil {
+		t.Fatal(err)
+	}
+	return h, func(callID string) ToolEnd {
+		mu.Lock()
+		defer mu.Unlock()
+		return ends[callID]
+	}
+}
+
+// The recorded ToolEnd.Result carries the diagnostics the model saw: the
+// appended block, byte for byte, not only the write's result bytes.
+func TestToolResultEventKeepsAppendedDiagnostics(t *testing.T) {
+	h, endOf := diagRecordHarness(t)
+	broken := "package x\n// ERR: one\nfunc f() {\n}\n"
+	out := leanCall(t, h, "d1", "write", map[string]any{"path": "broken.go", "content": broken})
+	if !strings.Contains(out, "diagnostics:") {
+		t.Fatalf("the model saw no diagnostics:\n%q", out)
+	}
+	e := endOf("d1")
+	if e.CallID != "d1" {
+		t.Fatalf("no tool_result event for the call: %+v", e)
+	}
+	if !strings.Contains(e.Result, "diagnostics:") {
+		t.Errorf("the record lost the diagnostics the model saw:\nmodel: %q\nrecord: %q", out, e.Result)
+	}
+	block := out[strings.Index(out, "\ndiagnostics:"):]
+	if !strings.HasSuffix(e.Result, block) {
+		t.Errorf("the record's tail differs from the model's:\nmodel: %q\nrecord: %q", out, e.Result)
+	}
+}
+
+// A clean write leaves the record unchanged: the tool_result event is
+// exactly the result the model got, with no diagnostics content and no
+// stray whitespace.
+func TestCleanWriteResultUnchangedInRecord(t *testing.T) {
+	h, endOf := diagRecordHarness(t)
+	clean := "package x\nfunc ok() {}\n"
+	out := leanCall(t, h, "d2", "write", map[string]any{"path": "clean.go", "content": clean})
+	if strings.Contains(out, "diagnostics:") {
+		t.Fatalf("clean write got diagnostics:\n%q", out)
+	}
+	e := endOf("d2")
+	if e.CallID != "d2" {
+		t.Fatalf("no tool_result event for the call: %+v", e)
+	}
+	if e.Result != out {
+		t.Errorf("the record differs from the model's result:\nmodel: %q\nrecord: %q", out, e.Result)
+	}
+	if strings.Contains(e.Result, "diagnostics:") || strings.HasSuffix(e.Result, "\n\n") {
+		t.Errorf("the record carries spurious content: %q", e.Result)
 	}
 }
