@@ -47,6 +47,11 @@ type inputStream struct {
 	ctrlPending [][2]string
 	// resetCb handles a `reset` event (clear the session store).
 	resetCb func()
+	// resetPending records a reset that arrived before resetCb was installed.
+	// It used to be dropped silently, the one handler here that did not queue
+	// (i_1m6xsseth2dmdttmhaatp7, 2026-12-07). Resets are idempotent, so a flag,
+	// not a queue.
+	resetPending bool
 	// interruptCb handles an `interrupt` event (stop the turn in flight).
 	interruptCb func(reason string)
 	// agentFn handles an `agent` event: the human viewing a child's transcript
@@ -131,11 +136,17 @@ func (s *inputStream) setInterrupt(f func(reason string)) {
 	s.mu.Unlock()
 }
 
-// setResetCb installs the session-reset handler.
+// setResetCb installs the session-reset handler and runs a reset that
+// arrived before it existed.
 func (s *inputStream) setResetCb(f func()) {
 	s.mu.Lock()
 	s.resetCb = f
+	pending := s.resetPending
+	s.resetPending = false
 	s.mu.Unlock()
+	if pending {
+		f()
+	}
 }
 
 // agentCmd runs the installed agent handler, queueing until one exists.
@@ -279,6 +290,9 @@ func newInputStreamFrom(r io.Reader) *inputStream {
 			case "reset":
 				s.mu.Lock()
 				cb := s.resetCb
+				if cb == nil {
+					s.resetPending = true
+				}
 				s.mu.Unlock()
 				if cb != nil {
 					cb()

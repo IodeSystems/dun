@@ -98,10 +98,25 @@ func TestInputStreamSkipsJunk(t *testing.T) {
 
 // TestInputStreamResetCallback verifies that a "reset" event invokes the
 // callback installed via setResetCb.
+func TestInputStreamResetBeforeCallback(t *testing.T) {
+	// A reset read before setResetCb used to be dropped silently: the race
+	// behind the TestInputStreamResetCallback flake, also open in the product
+	// during engine startup (i_1m6xsseth2dmdttmhaatp7, 2026-12-07). Draining
+	// the users channel proves the scanner has handled the reset line first.
+	s := newInputStreamFrom(strings.NewReader(`{"type":"reset"}` + "\n" + `{"type":"user","content":"after"}` + "\n"))
+	if got := drain(t, s); len(got) != 1 || got[0] != "after" {
+		t.Fatalf("messages = %q, want [after]", got)
+	}
+	calls := 0
+	s.setResetCb(func() { calls++ })
+	if calls != 1 {
+		t.Fatalf("reset callback ran %d times on install, want 1", calls)
+	}
+}
+
 func TestInputStreamResetCallback(t *testing.T) {
-	// The events go in after the callback is installed: a reset read before
-	// setResetCb is dropped (no queue, unlike the server and agent handlers),
-	// and a strings.Reader let the scanner win that race under load.
+	// The events go in after the callback is installed, so this checks the
+	// inline path; TestInputStreamResetBeforeCallback checks the queued one.
 	pr, pw := io.Pipe()
 	s := newInputStreamFrom(pr)
 	called := make(chan struct{})
