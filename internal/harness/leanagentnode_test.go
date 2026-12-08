@@ -150,3 +150,72 @@ func TestAgentNode_IsolationWorktreeFromStepField(t *testing.T) {
 		t.Errorf("the main tree changed under the child: %q", b)
 	}
 }
+
+// TestAgentNode_AdHocFallbackStillAvailable: ad-hoc work — a step that was
+// not in the plan when the session began — is still started by dunctl agent
+// run, the fallback path, and telling, resuming and dismissing its child
+// work on the same step: no new step appears between them. An id nothing
+// is on gets the refusals it always did.
+func TestAgentNode_AdHocFallbackStillAvailable(t *testing.T) {
+	parallel(t)
+	h, _ := leanHarness(t)
+	run := h.cfg.Client.(*scriptRunner)
+
+	// Ad-hoc work: a step added outside the plan the session started with.
+	if _, msg := ctlCall(t, h, h.lean.token, "plan.add",
+		map[string]any{"title": "fix the flaky test", "agent": "sub", "done_when": "green"}); msg != "" {
+		t.Fatal(msg)
+	}
+	// The fallback path: dunctl agent run is still how it is started.
+	if _, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
+		t.Fatalf("dunctl agent run is no longer available: %s", msg)
+	}
+	sa := h.agentByID(1)
+	if sa == nil {
+		t.Fatal("no child spawned on the ad-hoc step")
+	}
+	waitIdle(t, sa)
+
+	// Told on the step it already works: the message reaches the child, and
+	// no new step appears.
+	out, msg := ctlCall(t, h, h.lean.token, "agent.tell",
+		map[string]any{"step": "1", "message": "start with the retry logic"})
+	if msg != "" || !strings.Contains(out, "Told agent #1") {
+		t.Fatalf("tell: out %q, err %q", out, msg)
+	}
+	leanWait(t, "the tell reaches the child", func() bool {
+		return strings.Contains(llmText(run.lastSent()), "start with the retry logic")
+	})
+
+	// Dismissed on the same step: the child goes, the step stays.
+	out, msg = ctlCall(t, h, h.lean.token, "agent.stop", map[string]any{"step": "1"})
+	if msg != "" || !strings.Contains(out, "Dismissed agent #1") || !strings.Contains(out, "Step 1 stays as it is.") {
+		t.Fatalf("stop: out %q, err %q", out, msg)
+	}
+
+	// Resumed: the same step starts the child again — still no new step.
+	if _, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
+		t.Fatalf("the step cannot be run again after a dismissal: %s", msg)
+	}
+	sa2 := h.agentByID(2)
+	if sa2 == nil || sa2.leanStep != "1" {
+		t.Fatalf("no new child on step 1 after the dismissal: %+v", sa2)
+	}
+	if n := len(h.leanPlanNow().Nodes); n != 1 {
+		t.Errorf("the operations added steps: the plan now has %d nodes", n)
+	}
+	waitIdle(t, sa2)
+	if _, msg := ctlCall(t, h, h.lean.token, "agent.stop", map[string]any{"step": "1"}); msg != "" {
+		t.Fatalf("the resumed child cannot be dismissed: %s", msg)
+	}
+
+	// An id nothing is on: the refusals are the ones from before.
+	if _, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "99"}); !strings.Contains(msg, "no step 99: dunctl plan show lists them") {
+		t.Errorf("agent.run on an unknown id: %q", msg)
+	}
+	for _, op := range []string{"agent.tell", "agent.stop"} {
+		if _, msg := ctlCall(t, h, h.lean.token, op, map[string]any{"step": "99", "message": "x"}); !strings.Contains(msg, "no child on step 99 (dunctl agent run --step 99 starts one)") {
+			t.Errorf("%s on an unknown id: %q", op, msg)
+		}
+	}
+}
