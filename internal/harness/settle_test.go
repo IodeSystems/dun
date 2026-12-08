@@ -14,6 +14,21 @@ import (
 
 const testSettle = 60 * time.Millisecond
 
+// noSettleFire is a settle delay no test outlasts: the timer is armed but
+// never fires on its own. A test that checks the armed state uses it, or
+// fires the timer itself (fireSettle); with testSettle, a check later than
+// 60ms after Ask returned saw it fired and failed in the full suite
+// (i_1m7wrk2258xqmd21et9g32, 2026-12-07).
+func noSettleFire(c *Config) { c.SettleDelay = time.Hour }
+
+// fireSettle runs the armed timer's callback now, as if its delay ran out.
+func fireSettle(h *Harness) {
+	h.settle.mu.Lock()
+	g := h.settle.gen
+	h.settle.mu.Unlock()
+	h.settleFire(g)
+}
+
 // startSettle starts a scripted root harness with a short settle delay.
 func startSettle(t *testing.T, r *scriptRunner, sessionFile string, mut func(*Config)) *Harness {
 	t.Helper()
@@ -55,7 +70,7 @@ func settleQueued(h *Harness) int {
 // A user turn with a tool call arms the timer; a turn that only answers does not.
 func TestSettle_ArmsOnlyAfterToolTurn(t *testing.T) {
 	r := &scriptRunner{rounds: []roundFn{textRound("hi"), toolRound("c1", "x"), textRound("done")}}
-	h := startSettle(t, r, "", nil)
+	h := startSettle(t, r, "", noSettleFire)
 	if _, err := h.Ask(context.Background(), "hello"); err != nil {
 		t.Fatal(err)
 	}
@@ -180,24 +195,28 @@ func TestSettle_FiresOnceAndDoesNotRearm(t *testing.T) {
 // Never on top of a running turn: the timer starts again instead.
 func TestSettle_NotDuringATurn(t *testing.T) {
 	r := &scriptRunner{rounds: []roundFn{toolRound("c1", "x"), textRound("done")}}
-	h := startSettle(t, r, "", nil)
+	h := startSettle(t, r, "", noSettleFire)
 	if _, err := h.Ask(context.Background(), "work"); err != nil {
 		t.Fatal(err)
 	}
 	h.settle.mu.Lock()
 	h.settle.turns++ // a job's wake turn is running
 	h.settle.mu.Unlock()
-	time.Sleep(3 * testSettle)
+	fireSettle(h)
 	if settleQueued(h) != 0 || !settleArmed(h) {
 		t.Fatalf("fired during a turn (queued %d, armed %v)", settleQueued(h), settleArmed(h))
 	}
 	h.settle.mu.Lock()
 	h.settle.turns--
 	h.settle.mu.Unlock()
+	fireSettle(h) // the restarted timer's delay ran out
+	if settleQueued(h) != 1 || settleArmed(h) {
+		t.Fatalf("did not fire once the turn ended (queued %d, armed %v)", settleQueued(h), settleArmed(h))
+	}
 	select {
 	case <-h.Wake():
-	case <-time.After(2 * time.Second):
-		t.Fatal("did not fire once the turn ended")
+	default:
+		t.Fatal("fired without waking the driver")
 	}
 }
 
