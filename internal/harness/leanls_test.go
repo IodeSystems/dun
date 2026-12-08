@@ -79,7 +79,7 @@ func TestLean_BashLsMonitor(t *testing.T) {
 		}
 	}
 	// A child's token: its own jobs (none), not its parent's.
-	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "c", "done_when": "x"})
+	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "c", "agent": "sub", "done_when": "x"})
 	if _, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
 		t.Fatal(msg)
 	}
@@ -135,7 +135,7 @@ func TestLean_AgentLs(t *testing.T) {
 	if out, _ := ctlCall(t, h, h.lean.token, "agent.ls", nil); !strings.HasPrefix(out, "No sub-agents.") {
 		t.Errorf("empty: %q", out)
 	}
-	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "c", "effort": "low", "done_when": "x"})
+	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "c", "effort": "low", "agent": "sub", "done_when": "x"})
 	if _, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
 		t.Fatal(msg)
 	}

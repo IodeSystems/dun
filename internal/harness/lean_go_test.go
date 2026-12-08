@@ -7,14 +7,14 @@ import (
 	"github.com/iodesystems/agentkit/taskgraph"
 )
 
-// goPlan: 1 and 4 can go (ready, an effort, own files); 2 has no effort; 3
-// needs 1; 5's files overlap 4's.
+// goPlan: 1 and 4 can go (ready, agent: sub, an effort, own files); 2 is
+// the main agent's (no agent, no effort); 3 needs 1; 5's files overlap 4's.
 const goPlan = "# Plan: x\n\n" +
-	"## 1 [ ] one\neffort: low · files: a/\ndone when: `true`\n\n" +
+	"## 1 [ ] one\neffort: low · agent: sub · files: a/\ndone when: `true`\n\n" +
 	"## 2 [ ] two\nfiles: b/\ndone when: `true`\n\n" +
-	"## 3 [ ] three\neffort: low · needs: 1 · files: c/\ndone when: `true`\n\n" +
-	"## 4 [ ] four\neffort: 2.5 · files: d/\ndone when: `true`\n\n" +
-	"## 5 [ ] five\neffort: high · files: d/x.go\ndone when: `true`\n"
+	"## 3 [ ] three\neffort: low · agent: sub · needs: 1 · files: c/\ndone when: `true`\n\n" +
+	"## 4 [ ] four\neffort: 2.5 · agent: sub · files: d/\ndone when: `true`\n\n" +
+	"## 5 [ ] five\neffort: high · agent: sub · files: d/x.go\ndone when: `true`\n"
 
 func goIDs(ns []*taskgraph.Node) string {
 	var ids []string
@@ -140,7 +140,7 @@ func TestLean_PlanGoNoInfo(t *testing.T) {
 	h, _ := leanHarness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
 	plan := "# Plan: x\n\n"
 	for _, n := range []string{"1", "2", "3"} {
-		plan += "## " + n + " [ ] s" + n + "\neffort: low\ndone when: `true`\n\n"
+		plan += "## " + n + " [ ] s" + n + "\neffort: low · agent: sub\ndone when: `true`\n\n"
 	}
 	if _, err := h.LeanPlanImport(plan, "", false); err != nil {
 		t.Fatal(err)
@@ -190,7 +190,7 @@ func TestLean_GoNotice(t *testing.T) {
 	h, _ := leanHarness(t, func(c *Config) { c.Client = g })
 	add := func(title, effort string) {
 		t.Helper()
-		p := map[string]any{"title": title, "done_when": "`true`", "files": []string{title + "/"}}
+		p := map[string]any{"title": title, "done_when": "`true`", "files": []string{title + "/"}, "agent": "sub"}
 		if effort != "" {
 			p["effort"] = effort
 		}

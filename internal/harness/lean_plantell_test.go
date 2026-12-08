@@ -23,7 +23,7 @@ func runningChild(t *testing.T) (h *Harness, release chan struct{}, second *[]ll
 	}}
 	h, _ = leanHarness(t, func(c *Config) { c.Client = client })
 	for _, ti := range []string{"one", "two"} {
-		if _, msg := ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": ti, "effort": "low", "done_when": "ok"}); msg != "" {
+		if _, msg := ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": ti, "effort": "low", "agent": "sub", "done_when": "ok"}); msg != "" {
 			t.Fatal(msg)
 		}
 	}
@@ -68,7 +68,7 @@ func TestLean_RunningChildToldOfStepChange(t *testing.T) {
 	}
 	// the child's own details: no tell.
 	if out := fileCall(t, child, "write", map[string]any{"path": path, "section": "1",
-		"content": "## 1 [>] one\neffort: low · owner: child 1\ndone when: ok\n\nthe child's note\n"}); strings.HasPrefix(out, "ERROR") {
+		"content": "## 1 [>] one\neffort: low · owner: child 1\ndone when: ok\nagent: sub\n\nthe child's note\n"}); strings.HasPrefix(out, "ERROR") {
 		t.Fatalf("child write: %s", out)
 	}
 	// the main session's change of done when.

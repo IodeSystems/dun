@@ -114,7 +114,7 @@ func TestChildMon_IdleOpenNudgeThenParent(t *testing.T) {
 	parallel(t)
 	h, _ := leanHarness(t, func(c *Config) { c.Waits.IdleOpen = 150 * time.Millisecond })
 	run := h.cfg.Client.(*scriptRunner)
-	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "c", "effort": "low", "done_when": "x"})
+	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "c", "effort": "low", "agent": "sub", "done_when": "x"})
 	if _, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
 		t.Fatal(msg)
 	}
@@ -144,7 +144,7 @@ func TestChildMon_ClosedStepNotNudged(t *testing.T) {
 	parallel(t)
 	h, _ := leanHarness(t, func(c *Config) { c.Waits.IdleOpen = 100 * time.Millisecond })
 	run := h.cfg.Client.(*scriptRunner)
-	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "c", "effort": "low", "done_when": "x"})
+	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "c", "effort": "low", "agent": "sub", "done_when": "x"})
 	if _, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
 		t.Fatal(msg)
 	}

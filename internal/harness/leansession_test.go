@@ -37,7 +37,7 @@ func TestLeanSession_ShowParentSessions(t *testing.T) {
 	}
 
 	// A sub-agent: its step and its parent.
-	ctlCall(t, h, tok, "plan.add", map[string]any{"title": "Write the lexer", "done_when": "x"})
+	ctlCall(t, h, tok, "plan.add", map[string]any{"title": "Write the lexer", "agent": "sub", "done_when": "x"})
 	if _, msg = ctlCall(t, h, tok, "agent.run", map[string]any{"step": "1"}); msg != "" {
 		t.Fatal(msg)
 	}

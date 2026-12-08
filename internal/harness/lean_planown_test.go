@@ -48,7 +48,7 @@ func TestLean_DunFieldsKeptFromRewrite(t *testing.T) {
 	// a changed result, or a result on a step dun gave none, is refused.
 	for name, edit := range map[string][2]string{
 		"result":     {"result: /tmp/2.report.md", "result: /tmp/forged.md"},
-		"new result": {"done when: ok\n\n", "done when: ok\nresult: /tmp/x.md\n\n"},
+		"new result": {"done when: ok\nagent: sub\n\n", "done when: ok\nresult: /tmp/x.md\nagent: sub\n\n"},
 	} {
 		if !strings.Contains(string(b), edit[0]) {
 			t.Fatalf("%s: no %q in\n%s", name, edit[0], b)

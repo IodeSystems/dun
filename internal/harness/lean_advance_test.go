@@ -100,7 +100,7 @@ func TestLean_PlanAdvance(t *testing.T) {
 	// Points whose decimal hits the level each check names (USER
 	// 2026-12-01: the parent's step is its decimal on the model's ladder,
 	// low, medium, high, xhigh here; low-low .0 low, 2.3 medium, high .5).
-	call("plan.add", map[string]any{"title": "flag", "effort": "low-low", "done_when": "go test ./cmd passes"})
+	call("plan.add", map[string]any{"title": "flag", "effort": "low-low", "agent": "sub", "done_when": "go test ./cmd passes"})
 	eff, adv := rec.take()
 	if !eqs(eff, "step:1") || !eqs(adv, "1:handoff") {
 		t.Fatalf("first add: %v %v", eff, adv)

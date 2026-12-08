@@ -22,7 +22,7 @@ func TestLean_PlanGuards(t *testing.T) {
 	}
 	for _, s := range []map[string]any{
 		{"title": "a", "done_when": "ok"},
-		{"title": "b", "needs": []string{"1"}, "done_when": "ok"},
+		{"title": "b", "needs": []string{"1"}, "agent": "sub", "done_when": "ok"},
 	} {
 		if _, msg := call("plan.add", s); msg != "" {
 			t.Fatal(msg)

@@ -47,7 +47,7 @@ func (g *gateRunner) open(n int) {
 func addSteps(t *testing.T, h *Harness, titles ...string) {
 	t.Helper()
 	for _, s := range titles {
-		if _, msg := ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": s, "effort": "low", "done_when": "it is"}); msg != "" {
+		if _, msg := ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": s, "effort": "low", "agent": "sub", "done_when": "it is"}); msg != "" {
 			t.Fatal(msg)
 		}
 	}
@@ -242,12 +242,12 @@ func TestScopesOverlap(t *testing.T) {
 const twoModules = `# Plan: api and client
 
 ## 1 [ ] the api
-effort: low · needs:
+effort: low · agent: sub · needs:
 done when: it is
 files: api/
 
 ## 2 [ ] the client
-effort: low · needs:
+effort: low · agent: sub · needs:
 done when: it is
 files: client/
 `

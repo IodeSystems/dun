@@ -556,7 +556,9 @@ func (r *Harness) leanConductNext() (string, stepDispatch) {
 	r.lean.mu.Unlock()
 	for _, id := range leanplan.Ready(pl) {
 		n := pl.Get(id)
-		if childOwned(n) || r.leanStepHasChild(id) {
+		// Only "agent: sub" steps go to a child; agent: main is the main
+		// session's (default, F17).
+		if leanplan.Agent(n) != "sub" || childOwned(n) || r.leanStepHasChild(id) {
 			continue
 		}
 		// Shared tree: overlapping files wait for the busy step (serialized,
@@ -623,6 +625,12 @@ func (h *Harness) leanAgentRunWith(id string, d stepDispatch) (string, error) {
 	case taskgraph.Done, taskgraph.Dropped:
 		return "", fmt.Errorf("step %s is [%s]: nothing to work", id, leanplan.Box(s.Status))
 	}
+	// The gate is the step's field (F17): only "agent: sub" steps go to a
+	// sub-agent. A main step belongs to the main session: dunctl plan start
+	// works it here, and conduct skips it (leanConductNext).
+	if leanplan.Agent(s) != "sub" {
+		return "", fmt.Errorf("step %s is agent: %s (the default): only \"agent: sub\" steps go to a sub-agent; the main agent works it here (dunctl plan start %s)", id, leanplan.Agent(s), id)
+	}
 	if err := leanCheckCall(d); err != nil {
 		return "", err
 	}
@@ -662,13 +670,6 @@ func (h *Harness) leanAgentRunWith(id string, d stepDispatch) (string, error) {
 
 // leanAgentStart starts the child on step id (the slot is the caller's).
 func (h *Harness) leanAgentStart(id string, d stepDispatch) (string, error) {
-	if d.iso == "" {
-		d.iso = h.leanConductIso()
-	}
-	mode, err := conductSpawnMode(d.iso)
-	if err != nil {
-		return "", err
-	}
 	pl := h.leanPlanNow()
 	s := pl.Get(id)
 	if s == nil {
@@ -677,6 +678,15 @@ func (h *Harness) leanAgentStart(id string, d stepDispatch) (string, error) {
 	switch s.Status {
 	case taskgraph.Done, taskgraph.Dropped:
 		return "", fmt.Errorf("step %s is [%s]: nothing to work", id, leanplan.Box(s.Status))
+	}
+	// The step's own isolation: names it, the session's conduct isolation
+	// applies; the call's d.iso was never a way to set one (F17).
+	if d.iso = leanplan.Isolation(s); d.iso == "" {
+		d.iso = h.leanConductIso()
+	}
+	mode, err := conductSpawnMode(d.iso)
+	if err != nil {
+		return "", err
 	}
 	h.lean.mu.Lock()
 	if num, ok := h.lean.steps[id]; ok {

@@ -27,7 +27,7 @@ func leanTierHarness(t *testing.T, tiers []Tier) (*Harness, *[]askedFor, *sync.M
 
 func runStep(t *testing.T, h *Harness, effort string, extra map[string]any) {
 	t.Helper()
-	if _, msg := ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "s", "effort": effort, "done_when": "ok"}); msg != "" {
+	if _, msg := ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "s", "effort": effort, "agent": "sub", "done_when": "ok"}); msg != "" {
 		t.Fatal(msg)
 	}
 	params := map[string]any{"step": "1"}
@@ -113,7 +113,8 @@ func TestLeanTier_Precedence(t *testing.T) {
 // A bad call choice is refused before the step moves.
 func TestLeanTier_BadCallRefused(t *testing.T) {
 	h, _, _ := leanTierHarness(t, tierSet())
-	if _, msg := ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "s", "effort": "low", "done_when": "ok"}); msg != "" {
+	// agent: sub so the refusal under test is the call's, not the gate's.
+	if _, msg := ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "s", "effort": "low", "agent": "sub", "done_when": "ok"}); msg != "" {
 		t.Fatal(msg)
 	}
 	for _, p := range []map[string]any{{"step": "1", "tier": "huge"}, {"step": "1", "effort": "loud"}, {"step": "1", "effort": "4.2"}, {"step": "1", "effort": "2.55"}, {"step": "1", "effort": "0.5"}, {"step": "1", "effort": "xhigh"}, {"step": "1", "effort": "minimal"}} {

@@ -223,7 +223,7 @@ func TestLean_SocketSecurity(t *testing.T) {
 	if _, msg := ctlCall(t, h, h.lean.token, "ask", map[string]any{"question": "q"}); !strings.Contains(msg, "non-interactive") {
 		t.Errorf("ask from a non-interactive root: %q", msg)
 	}
-	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "child work", "effort": "low", "done_when": "it says ok", "report": "the word it said"})
+	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "child work", "effort": "low", "agent": "sub", "done_when": "it says ok", "report": "the word it said"})
 	out, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"})
 	if msg != "" || !strings.Contains(out, "Started child 1 on step 1") {
 		t.Fatalf("agent run: %q %q", out, msg)

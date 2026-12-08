@@ -14,15 +14,16 @@ import (
 // leango.go: `dunctl plan go [--dry]` (docs/lean.md "Plan go"; docs/decisions.md
 // "plan go: the one way a plan starts sub-agents"). Outside conduct nothing
 // starts a sub-agent but `dunctl agent run --step N` and this: writing
-// effort: or owner: into the plan starts nothing. go hands every eligible
+// agent: or owner: into the plan starts nothing. go hands every eligible
 // step to a child through the agent run path (leanAgentRunWith), as many as
 // agents.max has slots for; --dry prints the same list and starts nothing.
 //
-// Eligible (leanGoEligible), in plan order: the step has an effort (the
-// delegate signal; it picks the child's tier), no child works or waits for
-// it, and it is either todo with its needs done, or the [>] step dun gave
-// the parent (owner: parent) that the parent has not worked yet: dun chose
-// it, not the model, and at most one round of the parent's has passed since
+// Eligible (leanGoEligible), in plan order: the step is "agent: sub" (the
+// delegate signal; without it the main agent works the step) with an
+// effort (which picks the child's tier), no child works or waits for it,
+// and it is either todo with its needs done, or the [>] step dun gave the
+// parent (owner: parent) that the parent has not worked yet: dun chose it,
+// not the model, and at most one round of the parent's has passed since
 // (the one that reads the notice, which may be the one that calls go). A
 // step the model started, or one dun gave it longer ago, stays the parent's.
 // Overlapping files: of busy steps or earlier picks do not hold a step back:
@@ -48,7 +49,7 @@ func (r *Harness) leanGoEligible(pl *taskgraph.Graph, todoOnly bool) []*taskgrap
 	r.lean.mu.Unlock()
 	var out []*taskgraph.Node
 	for _, n := range pl.Nodes {
-		if n.Effort == "" || childOwned(n) || r.leanStepHasChild(n.ID) || r.leanPending(n.ID) {
+		if n.Effort == "" || leanplan.Agent(n) != "sub" || childOwned(n) || r.leanStepHasChild(n.ID) || r.leanPending(n.ID) {
 			continue
 		}
 		switch n.Status {

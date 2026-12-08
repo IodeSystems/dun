@@ -10,7 +10,7 @@ import (
 // leanSpawnChild starts a sub-agent on a new step and returns its harness.
 func leanSpawnChild(t *testing.T, h *Harness) *Harness {
 	t.Helper()
-	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "child work", "effort": "low", "done_when": "ok"})
+	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "child work", "effort": "low", "agent": "sub", "done_when": "ok"})
 	if _, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
 		t.Fatal(msg)
 	}

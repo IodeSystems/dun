@@ -119,16 +119,15 @@ func TestLean_CLIThroughBash_Docker(t *testing.T) {
 }
 
 // The lean prompt says one rule for the plan: the file is the edit surface,
-// close/drop/reopen are verbs, go (or agent run) starts sub-agents, and
-// writing effort or owner starts nothing (models wrote owner: and effort:
-// and waited for a sub-agent).
+// close/drop/reopen are verbs, agent: sub is what hands a step to a
+// sub-agent (models wrote owner: and effort: and waited for a sub-agent).
 func TestLeanSystemTail_PlanRule(t *testing.T) {
 	// The rule lives in the plan file's header (read when planning) and the
 	// request line (USER 2026-12-05); the header writes commands bare.
 	planRules := leanRequests + strings.NewReplacer("dunctl plan close|drop|reopen N", "`dunctl plan close|drop|reopen N`",
 		"dunctl agent run --step N", "`dunctl agent run --step N`", "Edit this file", "Edit $DUN_PLAN").Replace(leanplan.Header)
 	for _, want := range []string{"Edit $DUN_PLAN", "`dunctl plan close|drop|reopen N`", "`dunctl plan go`",
-		"`dunctl agent run --step N`", "Writing effort or owner starts nothing", "owner is dun's"} {
+		"`dunctl agent run --step N`", "agent: sub is the signal", "owner is dun's"} {
 		if !strings.Contains(planRules, want) {
 			t.Errorf("no %q", want)
 		}

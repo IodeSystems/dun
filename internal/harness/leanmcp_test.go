@@ -495,7 +495,7 @@ func TestLeanMCP_Scope(t *testing.T) {
 	if e := mcpxCtl(t, h, person, protocol.MethodScope, protocol.ScopeParams{Op: "bogus", Server: "fake"}, nil); e == nil || e.Code != protocol.CodeBadRequest {
 		t.Errorf("bad op: %+v", e)
 	}
-	ctlCall(t, h, tok, "plan.add", map[string]any{"title": "child work", "effort": "low", "done_when": "ok"})
+	ctlCall(t, h, tok, "plan.add", map[string]any{"title": "child work", "effort": "low", "agent": "sub", "done_when": "ok"})
 	if _, msg := ctlCall(t, h, tok, "agent.run", map[string]any{"step": "1"}); msg != "" {
 		t.Fatal(msg)
 	}
@@ -559,7 +559,7 @@ func TestLeanMCP_PersonTokenNotInDocker(t *testing.T) {
 func TestLeanMCP_ChildToken(t *testing.T) {
 	parallel(t)
 	h, _ := mcpxHarness(t)
-	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "child work", "effort": "low", "done_when": "ok"})
+	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "child work", "effort": "low", "agent": "sub", "done_when": "ok"})
 	if _, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
 		t.Fatal(msg)
 	}

@@ -19,7 +19,7 @@ const seedPlan = `# Plan: ship the flag
 Research: the flag lives in cmd/main.go.
 
 ## 1 [ ] add the flag
-effort: low · needs:
+effort: low · agent: sub · needs:
 done when: ` + "`test -f flag.txt`" + ` exits 0
 risks: the name clashes
 files: flag.txt, docs/
@@ -28,7 +28,7 @@ provides: flag.txt
 Write flag.txt.
 
 ## 2 [ ] document it
-effort: low · needs: 1
+effort: low · agent: sub · needs: 1
 done when: ` + "`true`" + `
 `
 
@@ -192,7 +192,7 @@ func TestLean_ConductDispatchJoin(t *testing.T) {
 func TestLean_ConductReopenLimit(t *testing.T) {
 	rec := &stepRec{}
 	h, _ := leanHarness(t, rec.opt, func(c *Config) { c.Conduct = true })
-	plan := "# Plan: x\n\n## 1 [ ] a\nfiles: src/\ndone when: `test -f nope.txt`\n"
+	plan := "# Plan: x\n\n## 1 [ ] a\nagent: sub\nfiles: src/\ndone when: `test -f nope.txt`\n"
 	if _, err := h.LeanPlanImport(plan, "", false); err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +254,7 @@ func TestLean_ConductReopenLimit(t *testing.T) {
 func TestLean_StepRecordedWithoutConduct(t *testing.T) {
 	rec := &stepRec{}
 	h, _ := leanHarness(t, rec.opt, func(c *Config) { c.NoPlanAdvance = true })
-	if _, err := h.LeanPlanImport("# Plan: x\n\n## 1 [ ] a\ndone when: y\n", "", false); err != nil {
+	if _, err := h.LeanPlanImport("# Plan: x\n\n## 1 [ ] a\nagent: sub\ndone when: y\n", "", false); err != nil {
 		t.Fatal(err)
 	}
 	if s := h.leanPlanNow().Get("1"); s.Status != taskgraph.Todo {

@@ -41,7 +41,7 @@ func TestLean_StepRunCost(t *testing.T) {
 				c.Endpoint.Model, c.Provider = "big-model", "gw"
 				c.NoPlanAdvance = true
 			})
-			if _, err := h.LeanPlanImport("# Plan: x\n\n## 1 [ ] a\ndone when: y\n", "", false); err != nil {
+			if _, err := h.LeanPlanImport("# Plan: x\n\n## 1 [ ] a\nagent: sub\ndone when: y\n", "", false); err != nil {
 				t.Fatal(err)
 			}
 			if _, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"}); msg != "" {

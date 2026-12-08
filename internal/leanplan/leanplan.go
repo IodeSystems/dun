@@ -39,15 +39,16 @@ effort: low|medium|high, or 1.0-3.9 (1.5, 2.5, 3.5) · needs: 1,2 · files: what
 done when: <a command in backticks that fails until the step is done: ` + "`go test ./x`" + ` passes; test behaviour, not that a file exists>
 account: <for done> / reason: <for block or drop>
 
+agent: main|sub (default main: the step is yours to work; sub hands it to a sub-agent) · isolation: shared|worktree (default shared)
 <free body: context, links, notes>
-A step with no effort is yours to work. Writing effort or owner starts nothing: dunctl plan go gives the ready steps that have an effort
-to agents, up to agents.max (dunctl plan set-agent-max <n>), as many at once as needs: and files:
-allow; dunctl agent run --step N starts one. Edit this file to add, change, start [>] or block [!] steps; dunctl plan close|drop|reopen N finishes, drops or
+agent: sub is the signal a step can go to a sub-agent: dunctl plan go gives the ready ones to agents, up to agents.max
+(dunctl plan set-agent-max <n>), as many at once as needs: and files: allow; dunctl agent run --step N starts one.
+agent: main is yours: dunctl plan start N works it here. Edit this file to add, change, start [>] or block [!] steps; dunctl plan close|drop|reopen N finishes, drops or
 reopens a step. owner is dun's: never write it. Steps are dropped, never deleted. -->
 `
 
 // Form is the form a plan's problems point to.
-const Form = `The form: "## <id> [<box>] <title>", then field lines (effort, needs, done when, account, reason, replaces, rules, risks, files, provides), a blank line, the body.`
+const Form = `The form: "## <id> [<box>] <title>", then field lines (effort, needs, done when, account, reason, replaces, rules, agent, isolation, risks, files, provides), a blank line, the body.`
 
 // Box is a status's box character.
 func Box(s taskgraph.Status) string {
@@ -80,8 +81,17 @@ const (
 	MetaProvides = "provides"
 )
 
+// Who works the step and where: agent (main|sub, default main — the main
+// agent works the step; sub hands it to a sub-agent) and isolation
+// (shared|worktree; the step names none and the session's conduct
+// isolation applies). Both live in Node.Meta like the others.
+const (
+	MetaAgent     = "agent"
+	MetaIsolation = "isolation"
+)
+
 // dunFields are the fields this layer reads and writes beside taskgraph's.
-var dunFields = []string{MetaRules, MetaRisks, MetaFiles, MetaProvides}
+var dunFields = []string{MetaRules, MetaAgent, MetaIsolation, MetaRisks, MetaFiles, MetaProvides}
 
 func meta(n *taskgraph.Node, k string) string {
 	if n == nil || n.Meta == nil {
@@ -116,6 +126,19 @@ func Files(n *taskgraph.Node) []string { return List(meta(n, MetaFiles)) }
 
 // Provides is the node's provides field (nil: none given).
 func Provides(n *taskgraph.Node) []string { return List(meta(n, MetaProvides)) }
+
+// Agent is who works the node: "sub" when the step says agent: sub, else
+// "main" — the main agent works it, the default.
+func Agent(n *taskgraph.Node) string {
+	if meta(n, MetaAgent) == "sub" {
+		return "sub"
+	}
+	return "main"
+}
+
+// Isolation is the node's isolation field ("" the step names none: the
+// session's conduct isolation applies).
+func Isolation(n *taskgraph.Node) string { return meta(n, MetaIsolation) }
 
 // List is a field's comma list, each item trimmed, empty ones left out.
 func List(v string) []string {
@@ -232,6 +255,15 @@ func strip(text string) (out string, lines []int, extra map[string]map[string]st
 						if v = strings.ToLower(v); v != "workspace" {
 							probs = append(probs, taskgraph.Problem{Line: no, ID: id, Msg: fmt.Sprintf(`rules %q: the only value is "rules: workspace"`, v)})
 						}
+					}
+					if k == MetaAgent || k == MetaIsolation {
+						v = strings.ToLower(v)
+					}
+					if k == MetaAgent && v != "main" && v != "sub" {
+						probs = append(probs, taskgraph.Problem{Line: no, ID: id, Msg: fmt.Sprintf("agent %q: the values are \"agent: main\" or \"agent: sub\"", v)})
+					}
+					if k == MetaIsolation && v != "shared" && v != "worktree" {
+						probs = append(probs, taskgraph.Problem{Line: no, ID: id, Msg: fmt.Sprintf("isolation %q: the values are \"isolation: shared\" or \"isolation: worktree\" (copy is not built yet)", v)})
 					}
 					if extra[id] == nil {
 						extra[id] = map[string]string{}

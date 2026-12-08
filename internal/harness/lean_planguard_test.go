@@ -14,7 +14,7 @@ import (
 func guardPlan(t *testing.T) *Harness {
 	h, _ := leanHarness(t)
 	for _, ti := range []string{"one", "two"} {
-		if _, msg := ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": ti, "effort": "low", "done_when": "ok"}); msg != "" {
+		if _, msg := ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": ti, "effort": "low", "agent": "sub", "done_when": "ok"}); msg != "" {
 			t.Fatal(msg)
 		}
 	}
