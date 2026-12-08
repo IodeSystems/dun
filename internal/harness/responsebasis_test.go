@@ -33,7 +33,7 @@ func TestResponseBasis_EstimateMarginFitsTheIssuesRefusal(t *testing.T) {
 
 	var m tokenmeter.Meter
 	msgs := []llm.Message{{Role: "user", Content: "x"}}
-	b := responseBasis(&m, msgs, basisSigs(msgs), tokenmeter.Sig{}, est)
+	b := responseBasis(&m, tokenmeter.ImagesOther, msgs, basisSigs(msgs), tokenmeter.Sig{}, est)
 	if b.Anchored {
 		t.Fatal("nothing priced: must not be anchored")
 	}
@@ -68,7 +68,7 @@ func TestResponseBasis_AnchorsOnTheServersCount(t *testing.T) {
 		llm.Message{Role: "tool", ToolCallID: "c1", Content: strings.Repeat("b", 8000)})
 	tail := m.Estimate(strings.Repeat("b", 8000))
 	est := 100_000 + tail // the whole-build estimate, still low
-	b := responseBasis(&m, grown, basisSigs(grown), tools, est)
+	b := responseBasis(&m, tokenmeter.ImagesOther, grown, basisSigs(grown), tools, est)
 	if !b.Anchored || b.Server != 110_000 || b.N != 3 || b.NewMsg != 1 {
 		t.Fatalf("append-only build: %+v, want anchored on 110000 for 3 messages, 1 new", b)
 	}
@@ -81,15 +81,15 @@ func TestResponseBasis_AnchorsOnTheServersCount(t *testing.T) {
 
 	// A rewrite of an old message (a fold, an LOD step): the estimate.
 	folded := append([]llm.Message{prior[0], {Role: "user", Content: "summary"}}, grown[2:]...)
-	if b := responseBasis(&m, folded, basisSigs(folded), tools, 50_000); b.Anchored || b.Tokens != 50_000+m.Margin(50_000) {
+	if b := responseBasis(&m, tokenmeter.ImagesOther, folded, basisSigs(folded), tools, 50_000); b.Anchored || b.Tokens != 50_000+m.Margin(50_000) {
 		t.Errorf("rewritten build: %+v, want the estimate 50000 plus its margin", b)
 	}
 	// Changed tool schemas: the estimate.
-	if b := responseBasis(&m, grown, basisSigs(grown), tokenmeter.Sig{8}, est); b.Anchored {
+	if b := responseBasis(&m, tokenmeter.ImagesOther, grown, basisSigs(grown), tokenmeter.Sig{8}, est); b.Anchored {
 		t.Errorf("changed tools: anchored %+v", b)
 	}
 	// A whole estimate above the anchored size stands.
-	if b := responseBasis(&m, grown, basisSigs(grown), tools, 200_000); b.Tokens != 200_000 {
+	if b := responseBasis(&m, tokenmeter.ImagesOther, grown, basisSigs(grown), tools, 200_000); b.Tokens != 200_000 {
 		t.Errorf("an estimate over the anchored size: sized at %d, want the estimate 200000", b.Tokens)
 	}
 }

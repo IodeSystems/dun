@@ -404,11 +404,11 @@ func measuredBuild(shaper *agent.Shaper, h *Harness) agent.ContextBuilder {
 		// constant. Both are needed here because the generation budget below is
 		// window MINUS this, and leaving the constant out of it hands the
 		// response room that is already spent.
+		// Images too: the fit counts none (imagetokens.go).
+		fam := h.imageFamily()
 		est := meter.Overhead()
 		for _, m := range msgs {
-			for _, s := range promptTexts(m) {
-				est += meter.Estimate(s)
-			}
+			est += msgEstimate(meter, fam, m)
 		}
 		// Hand the size to the meter BEFORE the round that will price it: the
 		// provider's usage report arrives with no record of what was sent, so
@@ -419,7 +419,7 @@ func measuredBuild(shaper *agent.Shaper, h *Harness) agent.ContextBuilder {
 		for i, m := range msgs {
 			sigs[i] = msgSig(m)
 		}
-		basis := responseBasis(meter, msgs, sigs, toolSig, est)
+		basis := responseBasis(meter, fam, msgs, sigs, toolSig, est)
 		meter.NoteBuild(total, est)
 		meter.NoteBuildSigs(sigs, toolSig)
 		how := "estimated at 4 chars/token"
@@ -504,14 +504,12 @@ func (b promptBasis) String() string {
 //
 // The Shaper's budget is not this: it shapes to the estimate. This narrows
 // the response; it does not fold sooner.
-func responseBasis(meter *tokenmeter.Meter, msgs []llm.Message, sigs []tokenmeter.Sig, tools tokenmeter.Sig, est int) promptBasis {
+func responseBasis(meter *tokenmeter.Meter, fam tokenmeter.ImageFamily, msgs []llm.Message, sigs []tokenmeter.Sig, tools tokenmeter.Sig, est int) promptBasis {
 	b := promptBasis{Est: est}
 	if server, n, ok := meter.Anchor(sigs, tools); ok && n <= len(msgs) {
 		tail := 0
 		for _, m := range msgs[n:] {
-			for _, s := range promptTexts(m) {
-				tail += meter.Estimate(s)
-			}
+			tail += msgEstimate(meter, fam, m)
 		}
 		b.Anchored, b.Server, b.N, b.Tail, b.NewMsg = true, server, n, tail, len(msgs)-n
 		b.Held = meter.Margin(tail)
@@ -532,8 +530,17 @@ func responseBasis(meter *tokenmeter.Meter, msgs []llm.Message, sigs []tokenmete
 // Shaper, which counts the arguments, estimated a 38k-token prompt at 176k
 // and folded it, again and again (Terminal-Bench write-compressor,
 // 2026-12-07; aw4 i_1m93t2q2g1kd5dwvqrav6b ask 3).
+//
+// A message with Parts (a user turn with images, a tool result with media)
+// has its text there, and Content empty (agentkit render.go): the text
+// parts are counted too.
 func promptTexts(m llm.Message) []string {
 	out := []string{m.Content}
+	for _, p := range m.Parts {
+		if p.Type == "text" && p.Text != "" {
+			out = append(out, p.Text)
+		}
+	}
 	if m.Reasoning != "" {
 		out = append(out, m.Reasoning)
 	}
@@ -608,4 +615,14 @@ func (h *Harness) tryColdCacheFold(ctx context.Context) {
 	log.Printf("dun: cold-cache boundary fold: gap %s > TTL %ds, prompt %d tokens > 0.5 × %d target",
 		gap, ttl, h.meter.LastPromptTokens(), target)
 	h.boundaryFold(ctx)
+}
+
+// msgEstimate is one message's estimated cost: its texts at the meter's
+// ratio plus its images by the family's pricing (imagetokens.go).
+func msgEstimate(meter *tokenmeter.Meter, fam tokenmeter.ImageFamily, m llm.Message) int {
+	n := imageTokens(fam, m)
+	for _, s := range promptTexts(m) {
+		n += meter.Estimate(s)
+	}
+	return n
 }

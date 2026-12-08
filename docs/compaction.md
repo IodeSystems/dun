@@ -29,7 +29,10 @@ its margin; otherwise the estimate plus its margin, the worst
 under-estimate of the last 16 rounds and never under 8%. Below 4,096 of
 room the floor is sent and the build line says so. The Shaper's budget is
 unchanged: this narrows the response, it does not fold sooner
-(`decisions.md`, "max_tokens is sized against the server's count").
+(`decisions.md`, "max_tokens is sized against the server's count"). An
+image is not chars: each one is priced by its provider family's formula
+at the size it is sent at (`tokenmeter.ImageTokens`; `decisions.md`, "The
+prompt estimate counts images").
 
 - **Bound what enters [D, M].** exec clips at 20k characters, head and tail,
   the whole output in a file (`internal/harness/exec.go:130`; one task 456,772 → 32,916

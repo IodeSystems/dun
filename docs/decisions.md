@@ -3499,3 +3499,28 @@ on a 131k window shaped to 96k: "newest 4 kept (102.5k) · history 112.8k →
   numbers the attempt. Pinning it would need a dun flag (e.g. `--seed`)
   and the adapter passing a per-attempt value; a local server may still
   not be deterministic under batching. aw4 i_1m7f542g91faz0m0cwhhe5.
+
+## The prompt estimate counts images (2026-12-08)
+
+aw4 i_1m5r9btxg36krbk8ymch8k. The estimate is a chars/token fit, and an
+image is a content part, not chars: an attached image added 0 to the
+build's estimate, to /context's "in use" and to the response's room. The
+anchor (above) covers an image once a round has priced it; a new one is in
+the unpriced tail.
+
+- **Per family** (tokenmeter.ImageTokens, harness imagetokens.go). Each
+  image part of a built message is priced at the size it is sent at, read
+  from the image header in the part (the bytes are already fitted to
+  imageEdge). Claude (Anthropic dialect, or a model id naming claude):
+  w×h/750 after a 1568 px fit. OpenAI (OpenAI dialect, or a gpt-/o1-style
+  id): fit to 2048, short side to 768, 85 + 170 per 512 px tile. Anything
+  else: 3,000 per image, conservative for the area-priced open models
+  (Qwen2.5-VL is one token per 28×28 px: ~2,650 for a 1920×1080 shot). An
+  image whose size cannot be read is the family's largest.
+- **The text of a message with Parts.** agentkit renders a user turn with
+  images (and a tool result with media) as Parts with Content empty, so
+  its text was not counted either. promptTexts now counts text parts.
+- **Not changed**: the fit's x is still chars only, so a round with images
+  puts their tokens into the fit's y; the Shaper's own budget (agentkit's
+  estimator over entries) still sees no image. Unmeasured live: send a
+  large image and compare the build line's estimate with the observation.
