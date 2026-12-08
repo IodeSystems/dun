@@ -1175,10 +1175,44 @@ From the 2026-11-18 inventory of model calls nobody typed for.
   only the first request of a split fold can match the cache; pinned
   entries are left out of the fold
   request, so with `PinLatestUser` the cache matches up to the latest user
-  entry; the fold sends thinking off, which some templates render
-  differently. Proof: `TestFold_SharesTheRoundsPrefix` (a whole fold and a
-  split one); no live measurement yet (side-call kind "fold" records the
-  cached tokens).
+  entry; the prefix request sends the session's own effort (below; it sent
+  thinking off until 2026-12-08, which basalt's template renders ahead of
+  the system prompt). Proof: `TestFold_SharesTheRoundsPrefix` (a whole fold
+  and a split one); measured live on basalt 2026-12-08 (below).
+- **The prefix fold thinks as the session does (USER 2026-12-08, reversing
+  2026-10-30's "folds run with thinking off" for this one request)**
+  (`internal/harness/fold.go` `prefixFoldOpts`, `foldRunner.prefixFold`).
+  Measured on basalt: the prefix fold went out with `reasoning_effort:
+  "none"` while the session ran at medium. basalt's qwen4 template puts
+  "Reasoning effort is set to <level>." ahead of the system prompt, so the
+  fold shared no cache with the session and read 0% cached; the same fold
+  replayed at medium read 95% cached. Anthropic also drops the cached
+  messages when the thinking setting changes. Per 100k-token fold the
+  thinking costs less than the input it saves: Sonnet ~$0.27 saved against
+  ~$0.03 of thinking, DeepSeek ~$0.02 against ~$0.002. So the request whose
+  system message is the Shaper's `SessionPrefix.System` copies the main
+  round's `Effort`, `ReasoningBudgetTokens` and `ReasoningBudgetMessage` from
+  `Session.ChatOpts` (as the last round set them, under `foldMu`); before a
+  main round has set them there is no cache to match and it keeps the fold
+  role's. Its `MaxTokens` is the summary's cap plus the thinking the
+  session's fields allow: the round's explicit thinking budget, else the
+  round's whole output allowance, else the summary cap again (at least
+  4096); held to the output limit, never under the summary cap, nothing
+  added at none. Thinking spends from the same cap, so the summary keeps
+  its cap however much the session thinks. It fits the window: the prefix
+  history is cut to the Shaper's budget, the window less `outputReserve`.
+  The PromptCacheKey is agentkit's (the session's). Staged requests
+  (agentkit's worker system prompt) and the rescue fold (its own system
+  prompt) share no cache and stay at the fold role's effort (none, or the
+  lowest the model takes); a failed fold's retries still go thinking off.
+  Proof: `internal/harness/foldprefix_test.go`.
+- **On basalt a fold that cuts back past the latest two turn ends reuses
+  only the root** (server limit, 2026-12-08). basalt (Qwen4, a GDN hybrid)
+  keeps 3 checkpoints per slot: the root (about the system prompt plus the
+  tools) and the latest two turn ends. A recurrent state cannot be rolled
+  back to an arbitrary token, so a fold whose prefix ends before the latest
+  two turn ends reuses only from the root checkpoint, whatever the effort.
+  Anthropic and OpenAI cache by prefix and reuse the whole of it.
 - **A fold keeps the newest entries up to 55% of target (USER 2026-11-18:
   fold only to ~55% of target)** (agentkit v0.37.0
   `ShaperPolicy.FoldKeepPct`; `foldKeepPct` in
@@ -1790,7 +1824,8 @@ rescue), and agentkit's capability record on the wire. Code:
   default, effort included. So with no config every request sends what it
   did: `TestRoles_NoConfigSendsAsBefore`.
 - **lowest** is the lowest level the model accepts: none on a model that
-  can turn thinking off (fold still sends off there), else agentkit's clamp
+  can turn thinking off (fold still sends off there, but for the prefix
+  request, which sends the session's effort), else agentkit's clamp
   of none, minimal and up, with its reason ("minimal (none not supported:
   reasoning.thinking_only=true …)").
 - **Model profile** per provider+model (`ModelProfile`): the effort clamp

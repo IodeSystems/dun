@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -21,23 +22,97 @@ import (
 // much. It should be tuned to the pressure, and it should be with thinking
 // off"). Both folds — agentkit's under budget pressure, and the rescue fold
 // when the endpoint overflows (rescue.go) — size their summary from what they
-// fold (agent.DefaultSummaryTokens), cap the completion to match, send
-// thinking off, and are told what the session is for and what is in flight.
+// fold (agent.DefaultSummaryTokens), cap the completion to match, and are
+// told what the session is for and what is in flight. Thinking is off but
+// for one request: the fold that carries the session's prefix (below).
 
 // foldOpts are a fold call's request options: the fold role's effort
 // (roles.go), lowest: none where the model can turn thinking off, else the
 // lowest level it takes (the profile's clamp; Config.EffortOff is pinned in
 // the record as what none sends). A summarizer that thinks spends its budget
 // before it writes; on a server whose default thinks, that was thousands of
-// tokens per fold.
+// tokens per fold. A staged fold (agentkit's own worker system prompt) and
+// the rescue fold (rescue.go, its own system prompt too) send these: neither
+// shares the session's cache, so thinking buys them nothing.
 //
-// Off stays off when the fold carries the session's prefix (SessionPrefix),
-// though the session's rounds may think: the summary's MaxTokens is sized
-// to the summary, and thinking spends from the same cap. On OpenRouter and
-// llama.cpp the reasoning field is not in the history's cached bytes, so the
-// prefix still matches; on Anthropic a changed thinking setting drops the
-// cached messages. Neither is measured yet.
+// The fold that carries the session's prefix (SessionPrefix) does not: it
+// is sent with the session's own effort and thinking fields
+// (prefixFoldOpts; USER 2026-12-08, reversing 2026-10-30's thinking off for
+// this one case). Measured on basalt that day: the prefix fold went out with
+// reasoning_effort "none" while the session ran at medium, and basalt's
+// qwen4 template puts "Reasoning effort is set to <level>." ahead of the
+// system prompt, so the fold shared no cache with the session and read 0%
+// cached; the same fold replayed at medium read 95% cached. On Anthropic a
+// changed thinking setting drops the cached messages too. The thinking a
+// fold now pays for is small beside the input it no longer pays for, per
+// 100k-token fold about $0.03 against $0.27 saved on Sonnet, $0.002 against
+// $0.02 on DeepSeek.
 func (h *Harness) foldOpts() *llm.ChatOpts { return h.roleOpts("fold") }
+
+// prefixFoldOpts are opts (the fold's, with the summary's MaxTokens) for the
+// fold request that carries the session's prefix: the effort and thinking
+// fields the session's main rounds send (mainRoundOpts), so the rendered
+// prompt and the cache identity are the session's, with MaxTokens raised to
+// hold the thinking those fields allow on top of the summary. PromptCacheKey
+// and the rest are opts' (agentkit fills the session's key). Before a main
+// round has set its options there is no cache to match: opts with room to
+// think when thinking cannot be off (foldThinkingRoom). opts is not changed.
+//
+// MaxTokens: thinking spends from the same cap as the summary, so the cap is
+// the summary's (agent.SummaryCap, as agentkit set it) plus the thinking the
+// session's fields allow — the round's explicit thinking budget
+// (ReasoningBudgetTokens: agentkit caps the level's budget by it, and on
+// llama.cpp it is the stop), else the round's whole output allowance (its
+// MaxTokens: with no explicit budget the level's own budget is under it, or
+// the server's default decides), else foldThinkingRoom's room (the summary's
+// cap again, at least foldThinkMin). Held to foldOutLimit and never under
+// the summary's cap. At effort none nothing is added. So a session thinking
+// at its full budget still leaves the summary its cap, and the summary is not
+// cut because thinking spent it; where the output limit binds, the cut retry
+// (call) is what is left. The raise fits the window: agentkit cuts the
+// prefix fold's history to the Shaper's budget (prefixCut), which is the
+// window less outputReserve (shapingBudget), and foldOutLimit is at most
+// maxOutputTokens, under that reserve.
+func (h *Harness) prefixFoldOpts(opts *llm.ChatOpts) *llm.ChatOpts {
+	main, ok := h.mainRoundOpts()
+	if !ok {
+		return h.foldThinkingRoom(opts)
+	}
+	o := llm.ChatOpts{}
+	if opts != nil {
+		o = *opts
+	}
+	o.Effort, o.ReasoningBudgetMessage = main.Effort, main.ReasoningBudgetMessage
+	o.ReasoningBudgetTokens = nil
+	if main.ReasoningBudgetTokens != nil {
+		n := *main.ReasoningBudgetTokens
+		o.ReasoningBudgetTokens = &n
+	}
+	if summary := o.MaxTokens; summary > 0 && o.Effort != llm.EffortNone {
+		think := max(summary, foldThinkMin)
+		switch {
+		case main.ReasoningBudgetTokens != nil && *main.ReasoningBudgetTokens > 0:
+			think = *main.ReasoningBudgetTokens
+		case main.MaxTokens > 0:
+			think = main.MaxTokens
+		}
+		o.MaxTokens = h.foldCapLimit(summary, summary+think)
+	}
+	return &o
+}
+
+// mainRoundOpts are the options the session's main rounds send, as the last
+// round set them (roundOpts, on Session.ChatOpts, which every round copies);
+// false before a round has. Read under foldMu, as roundOpts writes them.
+func (h *Harness) mainRoundOpts() (llm.ChatOpts, bool) {
+	if h.Session == nil || h.Session.ChatOpts == nil {
+		return llm.ChatOpts{}, false
+	}
+	if _, set := h.sentEffort.Load().(string); !set { // sessionOpts(RoleMain) has run
+		return llm.ChatOpts{}, false
+	}
+	return *h.Session.ChatOpts, true
+}
 
 // roleOpts are new request options with side call role's effort, clamped
 // to the session's model.
@@ -557,6 +632,19 @@ func foldSummaryProblems(summary string, ask string) []string {
 type foldRunner struct {
 	inner agent.LLMRunner
 	h     *Harness
+	// sh is the Shaper whose folds these are: its SessionPrefix tells the
+	// prefix fold's request (prefixFold). nil: none is.
+	sh *agent.Shaper
+}
+
+// prefixFold reports msgs is the fold request that carries the session's
+// prefix: its system message is the session's (SessionPrefix.System). A
+// staged fold sends agentkit's own worker system prompt.
+func (r foldRunner) prefixFold(msgs []llm.Message) bool {
+	if r.sh == nil || r.sh.SessionPrefix.System == "" || len(msgs) == 0 {
+		return false
+	}
+	return msgs[0].Role == "system" && msgs[0].Content == r.sh.SessionPrefix.System
 }
 
 // ChatStream checks a fold request; any other passes through. agent.IsFold
@@ -572,7 +660,11 @@ func (r foldRunner) ChatStream(ctx context.Context, msgs []llm.Message, tools []
 		return replay(r.h.recordsSummary(why, msgs), ""), nil
 	}
 	ask := r.h.askNow().text
-	opts = r.h.foldThinkingRoom(opts)
+	if r.prefixFold(msgs) {
+		opts = r.h.prefixFoldOpts(opts) // the session's effort, for its cache (foldOpts)
+	} else {
+		opts = r.h.foldThinkingRoom(opts)
+	}
 	text, calls, errMsg, err := r.call(ctx, msgs, tools, opts)
 	blank := err == nil && errMsg == "" && strings.TrimSpace(text) == ""
 	if err == nil && (errMsg == sideEmptyReply || errMsg == foldCutEmpty || blank) {
@@ -732,7 +824,41 @@ func (r foldRunner) once(ctx context.Context, msgs []llm.Message, tools []llm.To
 	start := time.Now()
 	text, errMsg, usage, cut, err := collectReply(ctx, r.h.sideRunner("fold", r.inner), msgs, tools, opts)
 	r.h.noteSideCall("fold", start, usage)
+	r.h.foldUse.add(usage)
 	return text, errMsg, cut, err
+}
+
+// foldUsage sums a fold's summary calls for its ledger line: a fold is up
+// to two calls a stage, and the line (noteCompactionCause, foldEnd) is
+// written once, after them. The rounds are in the ledger too, under role
+// fold (RoleFold); this puts cached/prompt on the fold's own line.
+type foldUsage struct {
+	mu                         sync.Mutex
+	prompt, cached, completion int
+	trace                      string
+}
+
+// add counts one call's usage; nil (no usage reported) adds nothing.
+func (f *foldUsage) add(u *llm.Usage) {
+	if u == nil {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.prompt += u.PromptTokens
+	f.cached += u.CachedPromptTokens()
+	f.completion += u.CompletionTokens
+	if u.TraceID != "" {
+		f.trace = u.TraceID
+	}
+}
+
+// take puts the sums on e and starts over.
+func (f *foldUsage) take(e *RoundEvent) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	e.Prompt, e.Cached, e.Completion, e.Trace = f.prompt, f.cached, f.completion, f.trace
+	f.prompt, f.cached, f.completion, f.trace = 0, 0, 0, ""
 }
 
 func optsMax(o *llm.ChatOpts) int {
@@ -857,11 +983,12 @@ func replay(text, errMsg string) <-chan llm.StreamChunk {
 	return ch
 }
 
-// foldWire sets the Shaper's fold knobs: thinking off, the task, the summary
-// instructions, and the check.
+// foldWire sets the Shaper's fold knobs: thinking off (the prefix fold's
+// runner sends the session's effort instead, prefixFoldOpts), the task, the
+// summary instructions, and the check.
 func (h *Harness) foldWire(sh *agent.Shaper) {
 	sh.SummaryOpts = h.foldOpts()
 	sh.TaskFunc = h.foldTask
 	sh.SummaryPrompt = foldSummaryPrompt
-	sh.Runner = foldRunner{inner: sh.Runner, h: h}
+	sh.Runner = foldRunner{inner: sh.Runner, h: h, sh: sh}
 }

@@ -2,8 +2,6 @@ package harness
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -45,7 +43,7 @@ func TestRoundStats_TurnSpeedAndLedger(t *testing.T) {
 	if s, n := h.PrefillSpeed(); n != 1 || s != 5000 {
 		t.Errorf("speed %v from %d rounds", s, n)
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "rounds-"+time.Now().UTC().Format("2006-01")+".jsonl"))
+	b, err := readRounds(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +158,7 @@ func TestRoundStats_ShrinkEvent(t *testing.T) {
 	main(llm.Usage{PromptTokens: 6000, CompletionTokens: 40})
 	h.EndTurnStats()
 
-	b, err := os.ReadFile(filepath.Join(dir, "rounds-"+time.Now().UTC().Format("2006-01")+".jsonl"))
+	b, err := readRounds(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +207,7 @@ func TestRoundStats_NoShrinkWithoutDrop(t *testing.T) {
 	main(llm.Usage{PromptTokens: 11000, CompletionTokens: 30})  // a grow
 	h.EndTurnStats()
 
-	b, err := os.ReadFile(filepath.Join(dir, "rounds-"+time.Now().UTC().Format("2006-01")+".jsonl"))
+	b, err := readRounds(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +259,7 @@ func TestRoundStats_TurnOutcome(t *testing.T) {
 	// The next person message triggers the write, with a correction.
 	h.appendTurnOutcome("No, that's not right — the test should check X")
 
-	b, err := os.ReadFile(filepath.Join(dir, "rounds-"+time.Now().UTC().Format("2006-01")+".jsonl"))
+	b, err := readRounds(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +308,7 @@ func TestRoundStats_TurnOutcomeNoReaction(t *testing.T) {
 	// A non-person turn: empty text, no reaction.
 	h.appendTurnOutcome("")
 
-	b, err := os.ReadFile(filepath.Join(dir, "rounds-"+time.Now().UTC().Format("2006-01")+".jsonl"))
+	b, err := readRounds(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +328,7 @@ func TestRoundStats_TurnOutcomeNoReaction(t *testing.T) {
 	}
 	// Pending is cleared: a second append writes nothing.
 	h.appendTurnOutcome("thanks")
-	b2, _ := os.ReadFile(filepath.Join(dir, "rounds-"+time.Now().UTC().Format("2006-01")+".jsonl"))
+	b2, _ := readRounds(dir)
 	if n := len(strings.Split(strings.TrimSpace(string(b2)), "\n")); n != 1 {
 		t.Errorf("second append wrote a line: %d total", n)
 	}
@@ -351,7 +349,7 @@ func TestRoundStats_TurnOutcomeCommitCap(t *testing.T) {
 	h.noteTurnOutcome(f, 3)
 	h.appendTurnOutcome("ok")
 
-	b, err := os.ReadFile(filepath.Join(dir, "rounds-"+time.Now().UTC().Format("2006-01")+".jsonl"))
+	b, err := readRounds(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -377,7 +375,7 @@ func TestRoundStats_TurnOutcomeMessageCap(t *testing.T) {
 	long := strings.Repeat("a", TurnOutcomeMessageCap+100)
 	h.appendTurnOutcome(long)
 
-	b, err := os.ReadFile(filepath.Join(dir, "rounds-"+time.Now().UTC().Format("2006-01")+".jsonl"))
+	b, err := readRounds(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

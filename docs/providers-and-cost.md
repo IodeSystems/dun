@@ -283,10 +283,13 @@ was "word word word…", and nothing said it was raglit's context probe.
   and every line under `$DUN_HOME` that has it (round stats, turn errors,
   engine logs, `dund.log`). Under systemd, dund logs to the journal.
 - **Rounds meet ids by their usage.** Round stats arrive through the spend
-  meter, which has no context. agentkit calls `OnUsage` before it closes the
-  stream, so while a traced stream is open a round is parked and the stream
-  claims it at close by its usage (latency, tokens, finish, provider id); a
-  round nobody claims is written without an id after 2 s.
+  meter, which has no context. Since agentkit v0.46.0 the client stamps the
+  request's id on the usage (`llm.Usage.TraceID`), and the round is written
+  with it at once. A usage without one falls back: agentkit calls `OnUsage`
+  before it closes the stream, so while a traced stream is open a round is
+  parked and the stream claims it at close by its usage (latency, tokens,
+  finish, provider id); a round nobody claims is written without an id
+  after 2 s.
 - **Not covered yet.** raglit's own clients (OCR, segment, embed for
   ingest, the chat-input-limit probe that sent "word word word…") take no
   header: they need a raglit hook. agentkit sends no trace on
@@ -298,6 +301,20 @@ was "word word word…", and nothing said it was raglit's context probe.
   `kind` (readers of rounds skip them). Each round line has `finish` and
   `native_finish`, verbatim. The kinds are in "Repairs in the stats ledger"
   below.
+- **Round roles.** A round line's `role` is the client that sent it
+  (`main`, `model`, `vision`), except a side call, whose role is its kind
+  (`fold`, `commit`, `suggest`, `rephrase`, `rescue`, `learn`, `rules`,
+  `until`, `repaint`, …) whatever client sent it. The trace id names the
+  kind (`<kind>`, or `child#N.<kind>` for a sub-agent's side call). A
+  sub-agent's own rounds (`child#N`) stay `main`. Side calls on the
+  session's own client (a fold on the prefix path, a commit message, a
+  suggestion) were `main` rounds: they wrote `shrink` lines with no cause
+  and moved the shrink baseline to their prompt (2026-12-08). Only `main`
+  rounds have `prefix`, `schemas` and `recaps`, write `shrink` lines, set
+  the shrink baseline, and count as main rounds (`StatsLedger.Summary`'s
+  hit rate and schema cost, `dun --usage`'s recap rounds). A turn's
+  totals, the spend ledger, `/usage`'s side calls and the by-model and
+  by-role views count every role, side calls included.
 
 ## Repairs in the stats ledger
 
@@ -319,8 +336,8 @@ ledger under the sub-agent's own model). The kinds:
 | `empty_reply` | the turn ended on an empty reply | `finish`, `native_finish` |
 | `retry` | the client waited to retry a request (`scope` request: transport, 429, 5xx, stream, stall) or dun re-ran a turn (`scope` turn: interrupted) | `cause` the kind, `status`, `attempt`, `wait_ms`; the end of one has `outcome` `recovered` or `gave_up` |
 | `length_cut` | the provider cut a round for room (`onOverflow`) | `cause` `reply` or `tool_call`, `attempt`, `before` the prompt tokens |
-| `fold` | a fold (shaper, overflow, boundary, rescue) | `cause`, `before`, `after` (tokens) |
-| `fold_failed` | a begun fold ended in an error (a rescue's summarize call) | `reason` |
+| `fold` | a fold (shaper, overflow, boundary, rescue) | `cause`, `before`, `after` (the Shaper's token estimate); `prompt`, `cached`, `completion` the fold's summary calls (stages and retries) summed as the provider reported them, so `cached`/`prompt` is the fold's cache reuse; `trace` the last call's id. A rescue or a records summary has none of these (its call is a `rescue` side call, or there is none). Each call is also a round of role `fold` |
+| `fold_failed` | a begun fold ended in an error (a rescue's summarize call) | `reason`; `prompt`, `cached`, `completion`, `trace` as on `fold`, for the calls it made |
 | `fold_fallback` | a build whose fold failed was built anyway (`harness/foldfallback.go`): with a summary from dun's records, or unshaped | `reason` `records summary: …` or `unshaped: …` |
 | `cap_clamp` | the client changed a field from what dun asked (`OnTranslate`); once per model, field and values per process | `key`, `sent`, `wanted`, `reason`; `provider` is the endpoint URL |
 | `server_restart` | an MCP server exited during a call | `server`, `outcome` `restarted`, `restart_failed` or `gave_up`, `attempt` |

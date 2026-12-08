@@ -55,6 +55,30 @@ func (c *client) until(match func(proto.Event) bool) proto.Event {
 	return proto.Event{}
 }
 
+// untilAll reads events until each of matches has matched one, in any
+// order, and returns them in the order of matches. For a command whose ack
+// and whose effects race: dund acks a message once the engine has it, and
+// the engine's reply can be on the connection first.
+func (c *client) untilAll(matches ...func(proto.Event) bool) []proto.Event {
+	c.t.Helper()
+	got := make([]proto.Event, len(matches))
+	done := make([]bool, len(matches))
+	first := func(ev proto.Event) int {
+		for i, m := range matches {
+			if !done[i] && m(ev) {
+				return i
+			}
+		}
+		return -1
+	}
+	for left := len(matches); left > 0; left-- {
+		ev := c.until(func(ev proto.Event) bool { return first(ev) >= 0 })
+		i := first(ev)
+		got[i], done[i] = ev, true
+	}
+	return got
+}
+
 func ackOf(cid string) func(proto.Event) bool {
 	return func(ev proto.Event) bool { return ev.Type == "ack" && ev.Re == cid }
 }
@@ -97,9 +121,13 @@ func TestServerOverAUnixSocket(t *testing.T) {
 	b.until(ackOf("c3"))
 
 	a.send("c4", id, &proto.User{Content: "hello"})
-	a.until(ackOf("c4"))
+	// The reply can come before the ack: wait for both, as they come.
+	fromA := a.untilAll(ackOf("c4"), typed("message"))[1]
 	for _, cl := range []*client{a, b} {
-		ev := cl.until(typed("message"))
+		ev := fromA
+		if cl == b {
+			ev = b.until(typed("message"))
+		}
 		if ev.Payload.(*proto.Message).Content != "re: hello" || ev.Session != id || ev.Seq == 0 {
 			t.Fatalf("message: %+v", ev)
 		}

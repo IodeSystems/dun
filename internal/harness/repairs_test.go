@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -15,10 +17,34 @@ import (
 	"github.com/iodesystems/dun/internal/spendmeter"
 )
 
+// readRounds is every rounds-*.jsonl in dir, oldest month first: what a
+// test wrote, whatever month the clock was in when it did. Read by the
+// current month, a test that ran across midnight UTC at a month's end
+// found an empty file. An error when there is none.
+func readRounds(dir string) ([]byte, error) {
+	files, err := filepath.Glob(filepath.Join(dir, "rounds-*.jsonl"))
+	if err != nil {
+		return nil, err
+	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("no rounds file in %s: %w", dir, os.ErrNotExist)
+	}
+	sort.Strings(files)
+	var out []byte
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b...)
+	}
+	return out, nil
+}
+
 // ledgerEvents reads dir's rounds file back as events (rounds too: Kind "").
 func ledgerEvents(t *testing.T, dir string) []RoundEvent {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(dir, "rounds-"+time.Now().UTC().Format("2006-01")+".jsonl"))
+	b, err := readRounds(dir)
 	if err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
@@ -154,7 +180,7 @@ func TestRepairs_RoundTagged(t *testing.T) {
 	h.noteRound(src, llm.Usage{PromptTokens: 100, CompletionTokens: 10})
 	h.noteRound(src, llm.Usage{PromptTokens: 120, CompletionTokens: 10})
 	var rounds []RoundStat
-	b, _ := os.ReadFile(filepath.Join(dir, "rounds-"+time.Now().UTC().Format("2006-01")+".jsonl"))
+	b, _ := readRounds(dir)
 	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
 		var r RoundStat
 		_ = json.Unmarshal([]byte(l), &r)
@@ -253,5 +279,31 @@ func TestRepairs_CmdTime(t *testing.T) {
 	evs := ledgerEvents(t, dir)
 	if len(evs) != 1 || evs[0].Kind != "cmd_time" || evs[0].Cmd != "/mcp" || evs[0].MS != 420 || evs[0].Surface != "engine" {
 		t.Errorf("lines %+v", evs)
+	}
+}
+
+// A line written in a month's last second (UTC) is in that month's file,
+// and read back after the month turned: by the ledger's own readers, which
+// read this month's file and the one before, and by readRounds.
+func TestLedger_TheMonthsLastSecondIsReadAfterIt(t *testing.T) {
+	parallel(t)
+	dir := t.TempDir()
+	l := NewStatsLedger(dir)
+	now := time.Now().UTC()
+	last := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).Add(-time.Second) // 23:59:59 of the month before
+	if err := l.Append(RoundStat{Time: last, Role: spendmeter.RoleMain, Prompt: 10}); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.AppendEvent(RoundEvent{Kind: "cmd_time", Time: last, Cmd: "/x"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "rounds-"+last.Format("2006-01")+".jsonl")); err != nil {
+		t.Fatalf("not in its month's file: %v", err)
+	}
+	if s := l.Summary(last.Add(-time.Hour)); s.Rounds != 1 || s.Prompt != 10 {
+		t.Errorf("summary after the month turned: %+v", s)
+	}
+	if evs := ledgerEvents(t, dir); len(evs) != 2 || evs[1].Cmd != "/x" {
+		t.Errorf("read back: %+v", evs)
 	}
 }

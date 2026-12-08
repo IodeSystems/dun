@@ -1,8 +1,6 @@
 package harness
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +16,7 @@ func TestRoundStats_EventsInLedger(t *testing.T) {
 	h.rounds.ledger = NewStatsLedger(dir)
 	h.noteRoundEvent(RoundEvent{Kind: "provider_fail_retry", Finish: "stop", NativeFinish: "MALFORMED_FUNCTION_CALL", Attempt: 1, Max: 3})
 	h.noteEmptyReply(&agent.EmptyReplyError{FinishReason: "stop", NativeFinishReason: "MALFORMED_FUNCTION_CALL"})
-	b, err := os.ReadFile(filepath.Join(dir, "rounds-"+time.Now().UTC().Format("2006-01")+".jsonl"))
+	b, err := readRounds(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

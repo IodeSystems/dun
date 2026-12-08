@@ -44,7 +44,7 @@ type RoundStat struct {
 	Kind     string    `json:"kind,omitempty"`
 	Time     time.Time `json:"t"`
 	Session  string    `json:"session,omitempty"`
-	Role     string    `json:"role,omitempty"` // spendmeter.Source.Role: main, model, vision
+	Role     string    `json:"role,omitempty"` // spendmeter.Source.Role: main, model, vision; a side call's kind (fold, commit, suggest, …) for a side call
 	Provider string    `json:"provider,omitempty"`
 	Model    string    `json:"model,omitempty"`
 	// Served is the model the response body named (llm.Usage.Model), when it
@@ -88,6 +88,29 @@ type RoundStat struct {
 	// caused it (a RoundEvent's kind or cause: provider_fail, empty-reply,
 	// length_cut, a retry's kind, …). What the repairs cost (repairs.go).
 	Repair string `json:"repair,omitempty"`
+}
+
+// RoleFold is a fold call's round (RoundStat.Role): the Shaper's summary
+// call, on whichever client it went. A side call's round has its kind as
+// its role (sideKindOfTrace); fold is one of them.
+const RoleFold = "fold"
+
+// sideKindOfTrace is the side call kind trace id names (fold, commit,
+// suggest, …; a sub-agent's child#N.<kind> too), "" for a session's own
+// round (main, child#N, child#N.M) or an id that is not dun's. A side
+// call's round is not a main round: no shrink line, no prefix, and the
+// shrink baseline stays the last main round's.
+func sideKindOfTrace(id string) string {
+	p, ok := ParseTraceID(id)
+	if !ok || p.Role == "main" {
+		return ""
+	}
+	segs := strings.Split(p.Role, ".")
+	last := segs[len(segs)-1]
+	if strings.HasPrefix(last, "child#") || strings.Trim(last, "0123456789") == "" {
+		return "" // a sub-agent's scope: child#N, or child#N.M nested
+	}
+	return last
 }
 
 // PrefixProcessed reports whether this round processed its prefix rather than
@@ -220,10 +243,19 @@ const (
 
 // noteRound folds one response in. It is the spend meter's round hook.
 func (h *Harness) noteRound(src spendmeter.Source, u llm.Usage) {
-	r := RoundStat{Time: time.Now(), Session: h.sessionName(), Role: src.Role, Provider: src.Provider, Model: src.Model,
+	// A side call is its own role, its kind, whatever client sent it: a
+	// fold on the prefix path (fold.go), a commit message or a suggestion
+	// go on the session's client, and as main rounds they wrote shrink
+	// lines with no cause and moved the shrink baseline to their prompt
+	// (live, 2026-12-08). Its trace id names its kind.
+	role := src.Role
+	if k := sideKindOfTrace(u.TraceID); k != "" {
+		role = k
+	}
+	r := RoundStat{Time: time.Now(), Session: h.sessionName(), Role: role, Provider: src.Provider, Model: src.Model,
 		Prompt: u.PromptTokens, Cached: u.CachedPromptTokens(), CacheWrite: u.CacheCreationInputTokens,
 		Completion: u.CompletionTokens, LatencyMS: u.LatencyMS,
-		Finish: u.FinishReason, NativeFinish: u.NativeFinishReason, ProviderID: u.RequestID}
+		Finish: u.FinishReason, NativeFinish: u.NativeFinishReason, ProviderID: u.RequestID, Trace: u.TraceID}
 	if u.Model != "" && u.Model != src.Model {
 		r.Served = u.Model
 	}
@@ -234,7 +266,7 @@ func (h *Harness) noteRound(src spendmeter.Source, u llm.Usage) {
 		r.Cost, r.Currency, r.Costed = u.Cost.Amount, u.Cost.Currency, true
 	}
 	var shrink *ShrinkEvent
-	if src.Role == spendmeter.RoleMain {
+	if r.Role == spendmeter.RoleMain {
 		sp := h.SystemParts()
 		r.Prefix = sp.Total
 		for _, p := range sp.Parts {
@@ -263,7 +295,14 @@ func (h *Harness) noteRound(src spendmeter.Source, u llm.Usage) {
 	if shrink != nil {
 		_ = l.AppendShrink(*shrink)
 	}
-	// Written when the traced stream that carried it names it (trace.go).
+	// The client stamps the request's trace id on its usage (agentkit
+	// v0.46.0): written now. Else when the traced stream that carried it
+	// names it (trace.go). A fold's outer traced stream is a replay with no
+	// usage (foldRunner), so a fold round was never claimed by its id.
+	if r.Trace != "" {
+		_ = l.Append(r)
+		return
+	}
 	var hub *traceHub
 	if h.trace != nil {
 		hub = h.trace.hub
@@ -496,7 +535,10 @@ type RoundEvent struct {
 	Sent   string `json:"sent,omitempty"`
 	Wanted string `json:"wanted,omitempty"`
 	Reason string `json:"reason,omitempty"`
-	// fold: the prompt's tokens before and after.
+	// fold: the prompt's tokens before and after (the Shaper's estimate).
+	// A fold's or fold_failed's Prompt, Cached and Completion below are its
+	// summary calls' own, summed, as the provider reported them, and Trace
+	// the last call's id (foldUse).
 	Before int `json:"before,omitempty"`
 	After  int `json:"after,omitempty"`
 	// cmd_time: the command, how long it took, and where it was measured
@@ -507,6 +549,7 @@ type RoundEvent struct {
 	// skill_extract: the extraction call's tokens and reported cost (Key
 	// is the draft's name, Cause the trigger, Outcome what came of it).
 	Prompt     int     `json:"prompt,omitempty"`
+	Cached     int     `json:"cached,omitempty"`
 	Completion int     `json:"completion,omitempty"`
 	Cost       float64 `json:"cost,omitempty"`
 	Currency   string  `json:"cur,omitempty"`
