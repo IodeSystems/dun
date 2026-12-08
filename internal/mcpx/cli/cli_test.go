@@ -163,3 +163,24 @@ func TestServerLine(t *testing.T) {
 		}
 	}
 }
+
+// A clipped description never ends inside an open parenthesis
+// (i_1m99g3s3m9qw91121yv5f0, 2026-12-07: "the editor's MCP server mcpshell
+// (air-plugin:idea…" reached the model), and one that fits is not clipped.
+func TestBlurb(t *testing.T) {
+	cases := map[string]string{
+		"issue work.": "issue work",
+		"the editor's MCP server mcpshell (air-plugin:idea, IntelliJ IDEA 2026.3 Ultimate)": "the editor's MCP server mcpshell (air-plugin:idea…)",
+		"Browser automation [Chromium, Firefox and WebKit] through the Playwright driver":   "Browser automation [Chromium, Firefox and WebKit] through…",
+		"a (b [c d e f g h i j k l m n o p q r s t u v w x y z aa bb cc dd ee":              "a (b [c d e f g h i j k l m n o p q r s t u v w x y z aa…])",
+	}
+	for in, want := range cases {
+		got := Blurb(in)
+		if got != want {
+			t.Errorf("Blurb(%q) = %q, want %q", in, got, want)
+		}
+		if n := len([]rune(got)); n > BlurbMax {
+			t.Errorf("Blurb(%q): %d characters", in, n)
+		}
+	}
+}

@@ -296,16 +296,49 @@ const BlurbMax = 60
 
 // Blurb is a server's description as mcp.servers sends it: one line, no
 // final period, at most BlurbMax characters (cut at a word, with "…").
+//
+// A cut inside brackets closes them after the "…": "the editor's MCP server
+// mcpshell (air-plugin:idea…" read as a line cut off mid-thought, and the
+// model cannot tell where the description ended (i_1m99g3s3m9qw91121yv5f0,
+// 2026-12-07). The room for the closers comes out of the text.
 func Blurb(b string) string {
 	b = strings.TrimSuffix(strings.Join(strings.Fields(b), " "), ".")
-	if r := []rune(b); len(r) > BlurbMax {
-		cut := string(r[:BlurbMax-1])
+	r := []rune(b)
+	if len(r) <= BlurbMax {
+		return b
+	}
+	for limit := BlurbMax - 1; ; limit-- {
+		cut := string(r[:limit])
 		if i := strings.LastIndexByte(cut, ' '); i > BlurbMax/2 {
 			cut = cut[:i]
 		}
-		b = strings.TrimRight(cut, " ,;:") + "…"
+		cut = strings.TrimRight(cut, " ,;:([{")
+		closers := openBrackets(cut)
+		if len([]rune(cut))+1+len(closers) <= BlurbMax || limit <= 1 {
+			return cut + "…" + closers
+		}
 	}
-	return b
+}
+
+// openBrackets is what closes the brackets s leaves open, innermost first.
+func openBrackets(s string) string {
+	pair := map[rune]rune{'(': ')', '[': ']', '{': '}'}
+	var open []rune
+	for _, c := range s {
+		switch c {
+		case '(', '[', '{':
+			open = append(open, pair[c])
+		case ')', ']', '}':
+			if n := len(open); n > 0 && open[n-1] == c {
+				open = open[:n-1]
+			}
+		}
+	}
+	var b strings.Builder
+	for i := len(open) - 1; i >= 0; i-- {
+		b.WriteRune(open[i])
+	}
+	return b.String()
 }
 
 // ServerLine is a server's one line: "- <id> (<n> tools): <description>",

@@ -154,7 +154,10 @@ unreachable, exited, start failed), never the raw error: a line that
 changes is a notice. The blurb, at most 60 characters: the
 server's `description` in mcp.json, else its extension manifest's line,
 else the first sentence of its initialize instructions, else its serverInfo
-title or name. Never a tool's name or schema. A server that starts, stops,
+title or name; a longer one is cut at a word with "…", and brackets it
+leaves open are closed after it ("(air-plugin:idea…)": a line ending in an
+open parenthesis read as cut off mid-thought, i_1m99g3s3m9qw91121yv5f0,
+2026-12-07). Never a tool's name or schema. A server that starts, stops,
 or changes its tools later (`tools/list_changed`: dun restarts it to list
 them again, at most once per 10 s, since agentkit does not re-list) is a
 notice in the same form (`MCP servers changed:`); `dunctl mcp` prints the
