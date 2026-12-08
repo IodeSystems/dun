@@ -66,3 +66,26 @@ removed), re-measure:
 2. Best-of-3 wall time of the resize test.
 3. A fresh cpuprofile top, to show the GC + memclr + mallocgcLarge rows
    shrink in step with the smaller value copy.
+
+## After (2026-12-08)
+
+All seven fields of 2 KB or more went behind pointers, not only the
+three above: `mcpFields`, `providerFields`, `insp`, `jv`, `models`,
+`logins`, `search`. Each is a fresh value when its screen opens, so a
+copy of the model taken before the opening keeps its own (the note above
+`tuiModel` in `internal/tui/tui.go`). `modelsize_test.go` now fails on a
+field of 2 KB or more held by value, or a model over 16 KB.
+
+Measured on `main@cca1b9c5` and the change, same box, load average 47-71:
+
+| | before | after |
+|---|---:|---:|
+| `unsafe.Sizeof(tuiModel{})` | 136,480 B | 5,336 B |
+| `BenchmarkUpdateToken` (200 blocks) | ~2.6 ms, 2.09 MB/op | ~0.12 ms, 66 KB/op |
+| `BenchmarkUpdateKeypress` (200 blocks) | ~6.5 ms, 3.26 MB/op | ~1.15 ms, 358 KB/op |
+| `BenchmarkTokenMessageRoundTrip` | ~4.0 ms, 3.08 MB/op | ~0.22 ms, 65 KB/op |
+| `BenchmarkPulseStep` | ~3.8 ms, 3.05 MB/op | ~1.1 ms, 125 KB/op |
+| resize test, best of 3 | 13.8 s | 1.7 s |
+| `make test-pkg P=./internal/tui/...` (package) | 122 s | 14.6 s |
+
+(ns/op medians of `-count 5`; B/op is the steadier number on a shared box.)
