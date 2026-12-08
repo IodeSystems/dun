@@ -3211,6 +3211,44 @@ corrallm/basalt, 4x time), each filed in aw4 and fixed together.
   rescue.go's text match now includes it. agentkit's typed check
   (bodyIsInputTooLarge) misses it too: fixed there, for its next release.
 
+## max_tokens is sized against the server's count, with a floor on the margin (2026-12-08)
+
+aw4 i_1m955m4b00h4c0m3js2kke, second pass. The 2026-12-06 fix sized the
+response against the estimate plus tokenmeter.Slack, the worst
+under-estimate of the last 16 rounds. That left three holes: Slack is 0 on
+the first rounds, after any run of estimates that ran high, and for an
+error the window has not seen yet; and below the 4,096 floor dun kept the
+previous round's cap, which was sized for a smaller prompt, so the request
+was refused for certain.
+
+- **Anchor on the server's count** (responseBasis, tokenmeter.Anchor).
+  Each build's messages are fingerprinted (the cache accounting's msgSig)
+  with the tool schemas. When a round's usage arrives, the provider's
+  prompt count becomes the anchor for that build. A later build that keeps
+  every anchored message in place, with the same schemas (append-only, the
+  common round), is sized as that count plus the estimate of the new
+  messages and the margin on them alone: the error left is the tail's, not
+  6% of 120k. Never under the whole estimate, so a count the provider got
+  wrong (a mispaired round, a cache-only figure) gives the response no more
+  room than before. Anchored even on a round the ratio checks reject: an
+  image's tokens are invisible to chars, and the count is what the prompt
+  cost.
+- **A floor on the margin** (tokenmeter.Margin, minSlack 8%). A rewrite (a
+  fold, an LOD step, a tool change) has no anchor; it is the estimate plus
+  max(Slack, 8%). 8% covers the two refusals measured in the issue (3% and
+  6% low) with a third of the larger to spare, and only costs the response
+  room when the window is nearly full: further from it, the 32k cap binds.
+- **Below the floor, send the floor.** applyGeneration sends 4,096 and the
+  build line says the room was under it. That fits whenever the margin was
+  more than the error; when it does not, the refusal is the one the old cap
+  got, and the rescue folds as before.
+- **Not changed**: the Shaper still shapes to the estimate (the anchor
+  narrows the response, it does not fold sooner); refusals are not yet
+  counted per trial in the request stats (the issue's second ask).
+  Unmeasured live: rerun a TB2 trial that ran near a full window and check
+  the build lines' "the server's N for M messages" against the next
+  round's observation.
+
 
 ## Exec refuses a pattern kill that reaches dun's own tree (2026-11-30, 2026-12-07)
 

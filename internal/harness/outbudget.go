@@ -86,7 +86,8 @@ func outputReserve() int { return maxOutputTokens() + outputMargin }
 //
 // ok=false means there is no honest budget to send: either the window is unknown
 // (nothing to subtract from) or the room left is below minOutputTokens, which is
-// the caller's cue to shed context instead of to ask for a tiny reply.
+// the caller's cue to shed context instead of to ask for a tiny reply
+// (applyGeneration then sends the floor and the caller logs it).
 func generationBudget(window, promptTokens int) (int, bool) {
 	if window <= 0 {
 		return 0, false
@@ -132,20 +133,29 @@ func applyGeneration(opts *llm.ChatOpts, window, promptTokens, outLimit int) (ge
 		return 0, false
 	}
 	gen, ok = generationBudget(window, promptTokens)
-	if ok && outLimit > 0 && gen > outLimit {
-		gen = outLimit
-	}
 	if !ok {
-		// Leave the previous round's caps in place rather than clearing them: an
-		// unbounded request is exactly the failure mode being fixed, and a
-		// too-small one is the caller's problem to solve by compacting.
-		return gen, false
+		if window <= 0 {
+			return gen, false // nothing to size against: leave the caps alone
+		}
+		// Below the floor: send the floor, and report !ok so the caller says
+		// so. Not the previous round's cap, which this used to keep (an
+		// unbounded request being the failure this file fixes): that cap was
+		// sized for a smaller prompt, so prompt + it is over the window and
+		// the endpoint refuses it for certain. The floor fits whenever the
+		// estimate's margin (responseBasis) was more than its error; when it
+		// does not, the refusal is the one the old cap got, and the rescue
+		// folds as before. A reply cut at the floor is a crowded cut, which
+		// the overflow policy folds for.
+		gen = minOutputTokens
+	}
+	if outLimit > 0 && gen > outLimit {
+		gen = outLimit
 	}
 	opts.MaxTokens = gen
 	think := reasoningBudget(gen)
 	opts.ReasoningBudgetTokens = &think
 	opts.ReasoningBudgetMessage = llm.DefaultBudgetMessage
-	return gen, true
+	return gen, ok
 }
 
 // WindowBudget is how the endpoint's context window is divided, and how well

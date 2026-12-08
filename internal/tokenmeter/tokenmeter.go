@@ -109,7 +109,21 @@ type Meter struct {
 	// an estimate that was low), for Slack. nd counts how many were recorded.
 	drifts [driftWindow]float64
 	nd     int
+	// The anchor: the provider's own count of the last priced prompt, and
+	// the message fingerprints and tool-schema fingerprint it was counted
+	// for (see Anchor). pending is the latest build's, waiting for its
+	// usage the way built is.
+	anchor       []Sig
+	anchorTools  Sig
+	anchorTokens int
+	pending      []Sig
+	pendingTools Sig
+	havePending  bool
 }
+
+// Sig fingerprints one message as sent (or the tool schemas as sent), so a
+// build can tell which leading messages a priced prompt shares with it.
+type Sig = [32]byte
 
 // driftWindow is how many recent rounds Slack looks back over. Long enough to
 // hold a whole phase of a session (the same files re-read, the same kind of
@@ -119,6 +133,16 @@ const driftWindow = 16
 // maxSlack caps the fraction Slack will add. An estimate more than this low is
 // a broken fit, not noise, and reserving for it would starve the response.
 const maxSlack = 0.35
+
+// minSlack is the least fraction Margin adds, whatever the recent rounds
+// say. Slack is 0 on the calibration round, when no recent estimate ran low,
+// and for an error the last driftWindow rounds have not shown; the two
+// refusals that opened aw4 i_1m955m4b00h4c0m3js2kke were estimates 3% and 6%
+// low (Qwen4-35B-A3B via basalt, TB2, 2026-12-05: 109.1k for 112,565 and
+// 121.5k for 129,255). 8% covers both with a third of the larger to spare,
+// and costs the response at most 8% of the prompt, only when the window is
+// nearly full: further from it, maxOutputTokens binds first.
+const minSlack = 0.08
 
 // minFitPoints is how many rounds the fit needs before it is preferred to the
 // one-point ratio. Two determine a line and three are the first that can
@@ -292,6 +316,50 @@ func (m *Meter) Slack(est int) int {
 	return int(math.Ceil(float64(est) * worst))
 }
 
+// Margin is what to add to an estimate before it is compared with a hard
+// limit: Slack, but never under minSlack of the estimate. 0 for est <= 0.
+func (m *Meter) Margin(est int) int {
+	if est <= 0 {
+		return 0
+	}
+	return max(m.Slack(est), int(math.Ceil(float64(est)*minSlack)))
+}
+
+// NoteBuildSigs records the fingerprints of the build NoteBuild sized, so
+// the usage that prices it can become the anchor. Call it with NoteBuild,
+// immediately before the round; the pairing is positional, as NoteBuild's
+// is.
+func (m *Meter) NoteBuildSigs(msgs []Sig, tools Sig) {
+	m.mu.Lock()
+	m.pending, m.pendingTools, m.havePending = msgs, tools, true
+	m.mu.Unlock()
+}
+
+// Anchor is the provider's count for the leading messages of a build, when
+// the last priced prompt is a prefix of it: the same tool schemas and every
+// message of it unchanged, in place. tokens is that count and n how many of
+// msgs it covers, so the build's size is tokens plus an estimate of msgs[n:]
+// alone. ok is false when there is no priced prompt or the build rewrote it
+// (a fold, an LOD step, a tool-set change): the whole build is an estimate.
+//
+// Why: the estimate is a chars/token fit, wrong by a spread, and the error
+// scales with the whole prompt. In an append-only round all but the new
+// tail was counted by the provider one round ago, so only the tail's error
+// is left — a few hundred tokens of a few thousand, not 6% of 120k.
+func (m *Meter) Anchor(msgs []Sig, tools Sig) (tokens, n int, ok bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.anchorTokens <= 0 || tools != m.anchorTools || len(m.anchor) > len(msgs) {
+		return 0, 0, false
+	}
+	for i, s := range m.anchor {
+		if msgs[i] != s {
+			return 0, 0, false
+		}
+	}
+	return m.anchorTokens, len(m.anchor), true
+}
+
 // observation is one round's worth of the comparison, for logging.
 type observation struct {
 	Chars        int     // message chars + tool-schema chars
@@ -338,6 +406,13 @@ func (m *Meter) NoteUsage(u agent.TokenUsage) (observation, bool) {
 	cumulative := u.Cached + u.Processed
 	round := cumulative - m.prompted
 	m.prompted = cumulative
+	if round > 0 && m.havePending {
+		// The provider's count, before the ratio checks below: a round
+		// they reject (an image's tokens, which no char count sees) is still
+		// what that prompt cost, which is all the anchor claims.
+		m.anchor, m.anchorTools, m.anchorTokens = m.pending, m.pendingTools, round
+		m.pending, m.havePending = nil, false
+	}
 	if round <= 0 || m.built <= 0 {
 		return observation{}, false
 	}

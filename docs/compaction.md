@@ -20,6 +20,17 @@ Every rung waits for the **target**: budget minus 10k headroom
 about 143k. On a window of 1M or so (DeepSeek V4.1 flash reached 279k
 without a fold) only the bounding rungs ever run.
 
+The response's `max_tokens` is the room the prompt leaves, less the 2,048
+margin, at most 32,768 — and the prompt it is sized against is not the
+Shaper's estimate (`responseBasis`, `internal/harness/shaping.go`). When the
+build only appends to the last prompt the server priced (same tool schemas),
+it is the server's count of that prompt plus the new messages' estimate and
+its margin; otherwise the estimate plus its margin, the worst
+under-estimate of the last 16 rounds and never under 8%. Below 4,096 of
+room the floor is sent and the build line says so. The Shaper's budget is
+unchanged: this narrows the response, it does not fold sooner
+(`decisions.md`, "max_tokens is sized against the server's count").
+
 - **Bound what enters [D, M].** exec clips at 20k characters, head and tail,
   the whole output in a file (`internal/harness/exec.go:130`; one task 456,772 → 32,916
   tokens, `decisions.md:25-35`). `MaxToolResultChars` 64k bounds one result

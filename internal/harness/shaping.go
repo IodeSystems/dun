@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
+
+	"github.com/iodesystems/dun/internal/tokenmeter"
 )
 
 // toolFormat selects how tool calls travel, from DUN_TOOL_FORMAT.
@@ -381,8 +384,10 @@ func measuredBuild(shaper *agent.Shaper, h *Harness) agent.ContextBuilder {
 			}
 		}
 		h.cache.noteBuild(msgs, h.Session.Tools, time.Now())
+		var toolSig tokenmeter.Sig
 		if tb, err := json.Marshal(h.Session.Tools); err == nil {
 			meter.NoteToolChars(len(tb))
+			toolSig = sha256.Sum256(tb)
 		}
 		total, biggest, biggestRole := 0, 0, ""
 		for _, m := range msgs {
@@ -410,7 +415,13 @@ func measuredBuild(shaper *agent.Shaper, h *Harness) agent.ContextBuilder {
 		// the pairing is positional. This builder is the last thing to run
 		// before streamChat, on the same goroutine, which is what makes that
 		// safe. See internal/tokenmeter.
+		sigs := make([]tokenmeter.Sig, len(msgs))
+		for i, m := range msgs {
+			sigs[i] = msgSig(m)
+		}
+		basis := responseBasis(meter, msgs, sigs, toolSig, est)
 		meter.NoteBuild(total, est)
+		meter.NoteBuildSigs(sigs, toolSig)
 		how := "estimated at 4 chars/token"
 		if meter.Measured() {
 			how = fmt.Sprintf("measured at %.2f chars/token", meter.CharsPerToken())
@@ -418,23 +429,19 @@ func measuredBuild(shaper *agent.Shaper, h *Harness) agent.ContextBuilder {
 		// Size the RESPONSE against the prompt that was just built, and send the
 		// number. This is the only place both halves are known at once: the
 		// window from startup, the prompt from the line above. See outbudget.go.
-		// The response is sized against the estimate plus its recent error
-		// (tokenmeter.Slack): sized against the estimate alone, a low estimate
-		// makes the endpoint refuse prompt + max_tokens over the window.
+		// The response is sized against responseBasis, not the estimate:
+		// sized against the estimate alone, a low estimate makes the endpoint
+		// refuse prompt + max_tokens over the window.
 		window := h.windowTokens()
-		slack := meter.Slack(est)
-		gen, ok := h.roundOpts(h.Session.ChatOpts, window, est+slack)
+		gen, ok := h.roundOpts(h.Session.ChatOpts, window, basis.Tokens)
 		room := "no window known, response uncapped"
 		if window > 0 {
-			room = fmt.Sprintf("response capped at %d (%d left in the %d window)",
-				gen, window-est, window)
-			if slack > 0 {
-				room += fmt.Sprintf(", %d held back for the estimate's recent error", slack)
-			}
+			room = fmt.Sprintf("response capped at %d (%d left in the %d window by a prompt sized at %d: %s)",
+				gen, window-basis.Tokens, window, basis.Tokens, basis)
 			if !ok {
-				room = fmt.Sprintf("ONLY %d left in the %d window — below the %d floor; "+
-					"keeping the previous cap and leaving it to the overflow policy",
-					window-est, window, minOutputTokens)
+				room = fmt.Sprintf("ONLY %d left in the %d window by a prompt sized at %d (%s) — "+
+					"below the %d floor; sending the floor and leaving the rest to the rescue and the overflow policy",
+					window-basis.Tokens, window, basis.Tokens, basis, minOutputTokens)
 			}
 		}
 		log.Printf("dun: built prompt: %d messages, %d chars (~%d tokens, %s); largest %d chars (%s); %s",
@@ -452,6 +459,68 @@ func measuredBuild(shaper *agent.Shaper, h *Harness) agent.ContextBuilder {
 		}
 		return msgs, nil
 	}
+}
+
+// promptBasis is the prompt size a response is sized against, and how it
+// was reached, for the build line.
+type promptBasis struct {
+	Tokens int // what the response is sized against
+	Est    int // the whole build's estimate
+	// Anchored: Server is the provider's count for the first N messages
+	// (the last priced prompt), Tail the estimate of the rest, Held the
+	// margin on Tail.
+	Anchored     bool
+	Server, N    int
+	Tail, NewMsg int
+	Held         int // the margin on the estimate (whole build, or the tail)
+}
+
+func (b promptBasis) String() string {
+	if b.Anchored {
+		s := fmt.Sprintf("the server's %d for the %d messages it last priced, plus ~%d for %d new and %d held back for their estimate's error",
+			b.Server, b.N, b.Tail, b.NewMsg, b.Held)
+		if b.Tokens == b.Est {
+			s += fmt.Sprintf(", under the whole estimate %d, which stands", b.Est)
+		}
+		return s
+	}
+	return fmt.Sprintf("the estimate %d plus %d held back for its error", b.Est, b.Held)
+}
+
+// responseBasis sizes the prompt for the response's sake: the window less
+// this is the room max_tokens may take. aw4 i_1m955m4b00h4c0m3js2kke: the
+// estimate (a chars/token fit) ran 3% and 6% low near a full window and
+// the endpoint refused prompt + max_tokens.
+//
+//   - The build extends the last priced prompt (append-only, same tool
+//     schemas): the provider's count for that prompt plus the estimate of
+//     the new messages alone, plus the meter's Margin on THEM. Only the
+//     tail's error is left. Never under the whole estimate: a count the
+//     provider got wrong (a cache-only report, a mispaired round) must not
+//     give the response more room than the estimate would have.
+//   - Otherwise (the first build, a fold, an LOD step, a tool change):
+//     the estimate plus the meter's Margin, the worst recent under-estimate
+//     and never under minSlack (8%) of it.
+//
+// The Shaper's budget is not this: it shapes to the estimate. This narrows
+// the response; it does not fold sooner.
+func responseBasis(meter *tokenmeter.Meter, msgs []llm.Message, sigs []tokenmeter.Sig, tools tokenmeter.Sig, est int) promptBasis {
+	b := promptBasis{Est: est}
+	if server, n, ok := meter.Anchor(sigs, tools); ok && n <= len(msgs) {
+		tail := 0
+		for _, m := range msgs[n:] {
+			for _, s := range promptTexts(m) {
+				tail += meter.Estimate(s)
+			}
+		}
+		b.Anchored, b.Server, b.N, b.Tail, b.NewMsg = true, server, n, tail, len(msgs)-n
+		b.Held = meter.Margin(tail)
+		b.Tokens = max(server+tail+b.Held, est)
+		return b
+	}
+	b.Held = meter.Margin(est)
+	b.Tokens = est + b.Held
+	return b
 }
 
 // promptTexts are the texts of one message the Shaper counts (agentkit's

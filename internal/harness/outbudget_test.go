@@ -78,14 +78,20 @@ func TestApplyGeneration(t *testing.T) {
 		t.Error("nil opts must not be ok")
 	}
 
-	// No honest budget: previous caps are left in place.
-	prev := llm.ChatOpts{MaxTokens: 9999, ReasoningBudgetTokens: func() *int { v := 5555; return &v }()}
+	// Below the floor: not ok, and the floor is sent, not the previous
+	// round's cap (sized for a smaller prompt, it is a certain refusal).
+	prev := llm.ChatOpts{MaxTokens: 32768, ReasoningBudgetTokens: func() *int { v := 5555; return &v }()}
 	gen, ok := applyGeneration(&prev, 220_000, 220_000-outputMargin-minOutputTokens+1, 0)
 	if ok {
 		t.Errorf("below the floor must not be ok: got %d", gen)
 	}
-	if prev.MaxTokens != 9999 {
-		t.Errorf("previous MaxTokens should be untouched: got %d", prev.MaxTokens)
+	if prev.MaxTokens != minOutputTokens || gen != minOutputTokens {
+		t.Errorf("below the floor: MaxTokens %d (gen %d), want the floor %d", prev.MaxTokens, gen, minOutputTokens)
+	}
+	// No window: nothing to size against, the caps are left alone.
+	keep := llm.ChatOpts{MaxTokens: 9999}
+	if _, ok := applyGeneration(&keep, 0, 1000, 0); ok || keep.MaxTokens != 9999 {
+		t.Errorf("no window: ok %v, MaxTokens %d, want false and 9999 untouched", ok, keep.MaxTokens)
 	}
 
 	// Happy path: caps are written.

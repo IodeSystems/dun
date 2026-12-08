@@ -321,3 +321,72 @@ func TestMeter_SlackIsTheRecentWorstUnderEstimate(t *testing.T) {
 		t.Errorf("after %d accurate rounds: slack %d, want 0", driftWindow, got)
 	}
 }
+
+// Margin never holds back less than minSlack, even with no recent
+// under-estimate; past it, it is Slack.
+func TestMeter_MarginHasAFloor(t *testing.T) {
+	var m Meter
+	if got, want := m.Margin(121500), 9720; got != want {
+		t.Errorf("nothing measured: margin %d, want minSlack's %d", got, want)
+	}
+	if got := m.Margin(0); got != 0 {
+		t.Errorf("no estimate: margin %d, want 0", got)
+	}
+	m.NoteBuild(40000, 10000) // calibration
+	m.NoteUsage(agent.TokenUsage{Processed: 20000})
+	m.NoteBuild(40000, 16000) // 20% low
+	m.NoteUsage(agent.TokenUsage{Processed: 40000})
+	if got := m.Margin(100000); got < 19999 || got > 20001 {
+		t.Errorf("20%% low recently: margin %d, want Slack's ~20000", got)
+	}
+}
+
+// The anchor is the provider's count of the last priced build, offered for
+// a build that keeps every message of it in place with the same tools.
+func TestMeter_Anchor(t *testing.T) {
+	var m Meter
+	sig := func(b byte) Sig { return Sig{b} }
+	tools := sig(9)
+	a := []Sig{sig(1), sig(2), sig(3)}
+	if _, _, ok := m.Anchor(a, tools); ok {
+		t.Fatal("nothing priced: no anchor")
+	}
+	m.NoteBuild(40000, 9000)
+	m.NoteBuildSigs(a, tools)
+	if _, _, ok := m.Anchor(a, tools); ok {
+		t.Fatal("built but not priced: no anchor")
+	}
+	m.NoteUsage(agent.TokenUsage{Processed: 10000})
+
+	grown := []Sig{sig(1), sig(2), sig(3), sig(4), sig(5)}
+	if n, k, ok := m.Anchor(grown, tools); !ok || n != 10000 || k != 3 {
+		t.Errorf("append-only: %d tokens for %d messages (ok %v), want 10000 for 3", n, k, ok)
+	}
+	if n, k, ok := m.Anchor(a, tools); !ok || n != 10000 || k != 3 {
+		t.Errorf("the same build again: %d for %d (ok %v), want 10000 for 3", n, k, ok)
+	}
+	if _, _, ok := m.Anchor([]Sig{sig(1), sig(7), sig(3), sig(4)}, tools); ok {
+		t.Error("a rewritten message (fold, LOD step): no anchor")
+	}
+	if _, _, ok := m.Anchor(a[:2], tools); ok {
+		t.Error("a shorter build: no anchor")
+	}
+	if _, _, ok := m.Anchor(grown, sig(8)); ok {
+		t.Error("changed tool schemas: no anchor")
+	}
+
+	// The next priced build moves it, even a round the ratio checks
+	// reject (2000 tokens for 40000 chars is 20 chars/token).
+	m.NoteBuild(40000, 9000)
+	m.NoteBuildSigs(grown, tools)
+	m.NoteUsage(agent.TokenUsage{Processed: 12000})
+	if n, k, ok := m.Anchor(grown, tools); !ok || n != 2000 || k != 5 {
+		t.Errorf("after the next round: %d for %d (ok %v), want 2000 for 5", n, k, ok)
+	}
+	// A round with no usage leaves it where it was.
+	m.NoteBuildSigs([]Sig{sig(6)}, tools)
+	m.NoteUsage(agent.TokenUsage{Processed: 12000})
+	if _, k, ok := m.Anchor(grown, tools); !ok || k != 5 {
+		t.Errorf("an unpriced build moved the anchor: %d messages (ok %v)", k, ok)
+	}
+}
