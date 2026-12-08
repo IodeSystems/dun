@@ -41,8 +41,10 @@ func (cfg LoopConfig) Detector() *loopdetector.LoopDetector {
 		Similarity:    cfg.Similarity,
 		ToolWindow:    cfg.ToolWindow,
 	}
-	// agentkit v0.46.0 only: compress cut off (Carl reversed it); delete this line at the next agentkit pin — the field is removed there
-	c.Exact.CompressRatio = -1
+	// The compress kind (a DEFLATE-ratio loop rule) stays off: Carl reversed
+	// it, since it misfires on ordinary output (a markdown table of zeros).
+	// agentkit v0.47.0 moved it from llm into loopdetector, on by default there.
+	c.CompressRatio = -1
 	if cfg.EffectiveMode() == LoopsCount {
 		c.Tolerance, c.ToolTolerance = -1, -1
 	}
