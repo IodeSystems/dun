@@ -39,6 +39,11 @@ type reasoningTee struct {
 	// usage, when set, gets each round's usage once its stream ended: a
 	// child's own track of what its rounds cost (leanconduct.go).
 	usage func(llm.Usage)
+	// deliberation, when set, is the content tokens a round with this
+	// output cap may stream with no reasoning and no tool call (0: off), and
+	// onDeliberation is told of a round stopped there (deliberation.go).
+	deliberation   func(maxTokens int) int
+	onDeliberation func(tokens, maxTokens int)
 }
 
 // teeTurn is the turn's runner: teed for live reasoning (when on is set) and
@@ -49,6 +54,7 @@ func (h *Harness) teeTurn(r agent.LLMRunner, on func(string)) agent.LLMRunner {
 	}
 	h.req = h.newReqMeter()
 	return &reasoningTee{LLMRunner: r, on: on, round: &h.round, req: h.req, offRefused: h.noteOffRefused, trace: h.trace,
+		deliberation: h.deliberationLimit, onDeliberation: h.noteDeliberationCut,
 		usage: func(u llm.Usage) {
 			if h.self != nil {
 				h.self.track.noteCost(u)
@@ -81,8 +87,26 @@ func (t *reasoningTee) ChatStream(ctx context.Context, msgs []llm.Message, tools
 	if t.trace != nil {
 		opts, call = t.trace.open(t.trace.mainRole(), opts)
 	}
-	in, err = r.ChatStream(ctx, msgs, tools, opts)
+	// The deliberation guard stops a round by cancelling its request: the
+	// server stops generating when the stream closes. Its own context, so
+	// the turn's is untouched.
+	var guard *deliberationGuard
+	maxTokens := 0
+	if opts != nil {
+		maxTokens = opts.MaxTokens
+	}
+	if t.deliberation != nil {
+		if n := t.deliberation(maxTokens); n > 0 {
+			guard = &deliberationGuard{limit: n}
+		}
+	}
+	reqCtx, stop := ctx, context.CancelFunc(func() {})
+	if guard != nil {
+		reqCtx, stop = context.WithCancel(ctx)
+	}
+	in, err = r.ChatStream(reqCtx, msgs, tools, opts)
 	if err != nil || in == nil {
+		stop()
 		t.req.end(ctx.Err() != nil)
 		call.failed(err)
 		return in, err
@@ -97,6 +121,7 @@ func (t *reasoningTee) ChatStream(ctx context.Context, msgs []llm.Message, tools
 	out := make(chan llm.StreamChunk, cap(in))
 	go func() {
 		defer close(out)
+		defer stop()
 		defer func() { t.req.end(ctx.Err() != nil) }()
 		defer call.close()
 		var lastU *llm.Usage
@@ -145,6 +170,22 @@ func (t *reasoningTee) ChatStream(ctx context.Context, msgs []llm.Message, tools
 					cancelled(ctx, out)
 				}
 				return
+			}
+			if guard.see(c) {
+				// Stopped: the text so far is the round's reply, ended as a
+				// length cut that onOverflow answers (deliberation.go).
+				stop()
+				go func() {
+					for range in {
+					}
+				}()
+				end := llm.StreamChunk{Done: true, StopReason: llm.StopReasonLength, FinishReason: finishDeliberation}
+				t.req.chunk(end)
+				if t.onDeliberation != nil {
+					t.onDeliberation(guard.tokens, maxTokens)
+				}
+				held = append(held, end)
+				break
 			}
 		}
 		t.req.end(ctx.Err() != nil) // after the usage hook, before the reader sees Done

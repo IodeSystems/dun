@@ -106,6 +106,7 @@ const (
 	nudgeNearLoop     = "near-loop"
 	nudgeCd           = "cd-nudge"
 	nudgeEffortStepUp = "effort-step-up"
+	nudgeDeliberation = "reply-deliberation"
 	NudgeMemoryTrig   = "memory-trigger"
 	nudgeFoldRestore  = "fold-restore"
 	nudgeClearKept    = "clear-kept"
@@ -238,6 +239,12 @@ var Nudges = []NudgeDef{
 		Knobs: []NudgeKnob{
 			{Name: "after", Unit: "results", Default: leanStepUpAfter, Desc: "failed results in a row"},
 			{Name: "notify", Unit: "bool", Default: 0, Desc: "tell the model (not wired: no text yet)"}}},
+	{Name: nudgeDeliberation, Where: "deliberation.go",
+		Desc: "dun stopped your last reply after N tokens of working-out with no thinking and no tool call; it stays in context: " +
+			"act on it now (the round is stopped and run again with this)",
+		Trigger: "a round streams pct of its output cap as reply text with no reasoning and no tool call",
+		Knobs: []NudgeKnob{{Name: "pct", Unit: "percent", Default: defaultDeliberationPct, ZeroOff: true, Max: 100,
+			Env: "DUN_REPLY_DELIBERATION_PCT", Desc: "share of the round's output cap"}}},
 	{Name: nudgePlanAdvance, Where: "leanadvance.go", Off: true, OffEnv: "DUN_PLAN_ADVANCE",
 		Desc:    "[plan] step N is now yours: <title> · effort; a hand-off recommendation for a low or medium step",
 		Trigger: "lean mode: a plan change leaves the parent with no [>] step and one is ready",

@@ -96,6 +96,10 @@ func (n OverflowNote) String() string {
 // the tool calls being dispatched, so anything it does to the history is visible
 // to the next build.
 func (h *Harness) onOverflow(ctx context.Context, o agent.Overflow) agent.OverflowDecision {
+	// dun stopped this round, not the endpoint: no window arithmetic applies.
+	if o.FinishReason == finishDeliberation {
+		return h.onDeliberationCut(o)
+	}
 	window := h.windowTokens()
 	note := OverflowNote{
 		Attempt:      o.Attempt,

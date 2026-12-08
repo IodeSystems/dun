@@ -849,6 +849,7 @@ type Harness struct {
 	// alongside the other session-level counters.
 	overflowCuts        int
 	overflowFolds       int
+	lastDeliberation    deliberationCut // the last round deliberation.go stopped
 	systemTokens        int             // system prompt + tool schemas; exact when the endpoint can tokenize
 	systemParts         SystemBreakdown // the same total, broken down and labelled exact/estimated
 	forcedCallsTotal    int             // total forced tool calls injected this session

@@ -3320,3 +3320,25 @@ on a 131k window shaped to 96k: "newest 4 kept (102.5k) · history 112.8k →
   fixtures re-folding within 3 rounds 4 → 0. write-compressor EW3XrZm
   fold-2 (8 entries, ~112k): 2 folds → 0; fold-1: 3 folds (2nd at round 1)
   → 1 at round 8.
+
+## A reply that deliberates to half its output cap is stopped (2026-12-07)
+
+- **The cause is a skipped think block, not a budget cut.** All 22 rounds
+  of 2026-12-07's held runs with over 8k chars of reply before the call
+  streamed no reasoning; rounds that thought to their budget wrote 143
+  chars of reply on average. Budgets stay as they are.
+- **Stop at half the cap, not at 8k.** The working-out goes with passes
+  (write-compressor 6/6 with it, 5/10 without), so a low cut may trade
+  passes for tokens. What is lost for sure is a reply that leaves no room
+  for its call (a 32768-token round whose write was cut off). Half the cap
+  leaves the other half for the call; it stops 3 of the 22.
+- **Shape: the tee cancels the request and hands agentkit a length cut**
+  with finish "deliberation"; onOverflow answers it with its own note and
+  never folds. Not llm.Client.Watch: a watcher's cut is a repetition cut,
+  and agentkit's notice for that says the reply was repeating itself.
+- **The text stays as the reply.** It is the reply, not the think block,
+  so keeping it replays no reasoning; dropping it would make the model
+  derive it again.
+- Open: why the model skips thinking in 87% of rounds (docs/lean.md
+  "Thinking outside a step"); a prompt line asking for working-out in the
+  think block is untested.

@@ -1189,6 +1189,31 @@ chat templates render the turn's earlier assistant messages with an empty
 think block, so inside one long tool loop the model's own history shows it
 never thinking.
 
+#### Deliberation in the reply
+
+The same skipped think block has a second cost. Held-out runs v2, v7 and v8
+(2026-12-07, 209 trials, 22.5k rounds; aw4 i_1m947a0bxegaphw0pbj789 item 3)
+had 22 rounds whose reply text ran 8k to 96k chars before the call
+("...Let me write it."), in 8 trials of write-compressor, polyglot-rust-c
+and polyglot-c-py. None of the 22 streamed any reasoning. It was not a
+budget cut: the 116 rounds that thought to their budget wrote 143 chars of
+reply on average, and no round that thought wrote more than 4.3k. A bigger
+budget does nothing for it. The working-out is not waste either:
+write-compressor passed in all 6 trials that had it and in 5 of the 10
+that did not. The waste is a reply that reaches the output cap before its
+call: one reply ran to 32768 tokens and its write was cut off (5 minutes
+lost), another used 28126 of 32768 (7 minutes). Each then sat in history
+as one message of 94-97k chars, and a fold followed.
+
+So dun stops a round whose reply has streamed half its output cap (by
+content deltas, one token each on basalt) with no reasoning and no tool
+call. The request is cancelled, so the server stops generating. The text is
+kept as the reply, and the round runs again with a note: the working-out
+is in context, do not repeat it, make the call it leads to. On
+2026-12-07's runs the guard would have stopped 3 rounds, not the 19
+shorter ones. It is the `reply-deliberation` cue (docs/nudges.md;
+`DUN_REPLY_DELIBERATION_PCT`, 0 off). `internal/harness/deliberation.go`.
+
 Effort follows the assignment (Carl: "when a task is assigned, thinking is
 assumed, and when a handoff happens, the previous thinking is restored"):
 assign (auto or start) saves the parent's level and takes the step's; a
