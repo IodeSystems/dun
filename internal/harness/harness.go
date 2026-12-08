@@ -1109,6 +1109,11 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// with tool entries and the user message is summarized (fold.go keeps a
 	// copy in the plan and the summary; this keeps it verbatim).
 	shaper.Policy.PinLatestUser = true
+	// The turn's reasoning goes back within its tool loop when the model's
+	// capability says so, never across user turns (replayreasoning.go;
+	// Carl 2026-12-07).
+	shaper.Policy.ReplayReasoning = resolveReplay(ctx, cfg.Endpoint, cfg.Client).mode
+	cfg.StartClock.Mark("reasoning replay")
 	// Old media: a label, read back by its media:<hex> (mediapolicy.go).
 	setMediaStub(&shaper.Policy)
 	shaper.Policy.MediaReadTool = leanRead // lean's read tool; file_read is not one of its tools

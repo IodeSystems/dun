@@ -1183,11 +1183,18 @@ corrallm's backend allows). It is not why the run looped. The step-up
 lifting the phase budget fixes the first. `near-loop` is what answers the
 second.
 
-One cause that is open and not tested: dun does not replay reasoning
-(agentkit `ShaperPolicy.ReplayReasoning` is left at none). Qwen-style
-chat templates render the turn's earlier assistant messages with an empty
-think block, so inside one long tool loop the model's own history shows it
-never thinking.
+One cause, now addressed and not yet measured: dun did not replay
+reasoning (agentkit `ShaperPolicy.ReplayReasoning` was left at none).
+Qwen-style chat templates render the turn's earlier assistant messages with
+an empty think block, so inside one long tool loop the model's own history
+showed it never thinking. On the same tasks Qwen4-35B-A3B on basalt thought
+in 13% of dun's rounds and 74% of pi's, and pi sends each thinking block
+back (2026-12-07). Since 2026-12-07 the turn's reasoning goes back within
+its tool loop when the model's capability says so, and never across user
+turns (docs/providers-and-cost.md "Reasoning replay within the turn").
+`DUN_REPLAY_REASONING=turn|none` forces either arm for an A/B run. The
+startup line `dun: reasoning replay within the turn: …` names the arm and
+its source.
 
 #### Deliberation in the reply
 
@@ -1283,7 +1290,7 @@ line.
 ## Harbor
 
 `examples/harbor/dun_agent.py` passes `DUN_LEAN` and `DUN_WORKSPACE_RULES`
-through, and the conduct and sub-agent settings. With `DUN_SEED_PLAN_DIR`
+through, and `DUN_REPLAY_REASONING` for an A/B of reasoning replay, and the conduct and sub-agent settings. With `DUN_SEED_PLAN_DIR`
 set it uploads `<dir>/<task>.md` and runs `--plan` with it; the result file
 lands in the trial's agent logs (`plan.result.json`). Rebuild the bins (`make -C examples/harbor bin`) for a run.
 

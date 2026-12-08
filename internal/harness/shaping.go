@@ -348,6 +348,9 @@ func measuredBuild(shaper *agent.Shaper, h *Harness) agent.ContextBuilder {
 		// set on the shared Shaper, and the Build may fold.
 		h.foldMu.Lock()
 		defer h.foldMu.Unlock()
+		// A refusal of the replayed field learned since the start turns it
+		// off here (replayreasoning.go).
+		replayLearnedOff(&shaper.Policy, h.client)
 		// Re-budget before every build. The prompt's share of the window is
 		// fixed, but what the Shaper is allowed to fill it with is that share
 		// MINUS the per-request overhead the provider charges and our character

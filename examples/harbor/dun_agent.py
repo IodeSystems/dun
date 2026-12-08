@@ -364,11 +364,14 @@ class Dun(BaseInstalledAgent):
         # DUN_PLAN_HANDOFF=0 drops the hand-off sentence from its notice.
         # DUN_RETRY_BUDGET / DUN_TURN_RETRY_BUDGET: how long a request and a turn
         # keep retrying transient errors such as a gateway 429 (default 5m each).
+        # DUN_REPLAY_REASONING=turn|none: force reasoning replay within a turn
+        # on or off for an A/B run (dun/replayreasoning.go; the stderr line
+        # "reasoning replay within the turn" names the arm).
         for var in ("DUN_PLAN_NUDGE_ROUNDS", "DUN_PLAN_NUDGE_FAILS", "DUN_PLAN_STALL_ROUNDS",
                     "DUN_CONTEXT_TOKENS", "DUN_MAX_OUTPUT_TOKENS", "DUN_HOST_TOOLS",
                     "DUN_LEAN", "DUN_PROFILE", "DUN_WORKSPACE_RULES", "DUN_PLAN_ADVANCE", "DUN_PLAN_HANDOFF",
                     "DUN_CONDUCT", "DUN_CONDUCT_MAX", "DUN_CONDUCT_ISOLATION", "DUN_SUB_CONTEXT",
-                    "DUN_RETRY_BUDGET", "DUN_TURN_RETRY_BUDGET"):
+                    "DUN_RETRY_BUDGET", "DUN_TURN_RETRY_BUDGET", "DUN_REPLAY_REASONING"):
             if os.environ.get(var):
                 env[var] = os.environ[var]
         # An older dun runs its own tools from DUN_HOME, not PATH or its

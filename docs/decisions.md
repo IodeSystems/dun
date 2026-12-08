@@ -3342,3 +3342,39 @@ on a 131k window shaped to 96k: "newest 4 kept (102.5k) · history 112.8k →
 - Open: why the model skips thinking in 87% of rounds (docs/lean.md
   "Thinking outside a step"); a prompt line asking for working-out in the
   think block is untested.
+
+## Reasoning replay within the turn (Carl 2026-12-07)
+
+- **Across user turns, reasoning is never sent back** (USER 2026-12-06:
+  "Thinking is for internally exploring and ideating, not for retention of
+  flow"). Conclusions go in the messages. That stands; this entry supersedes
+  "never replay reasoning" for the within-turn case only.
+- **Within one turn's tool loop, it goes back when the model's capability
+  says so** (Carl 2026-12-07: make it part of the capability system, not a
+  blanket switch). `ShaperPolicy.ReplayReasoning` is `ReplayTurn` or
+  `ReplayNone`, never `ReplayAll`. Why: interleaved-thinking models expect
+  it. Qwen3's template renders `reasoning_content` after the last user
+  query and an empty think block when none is sent; Anthropic requires the
+  thinking blocks with tool use; Kimi K2 Thinking and MiniMax M2 say keep
+  it. Qwen4-35B-A3B on basalt thought in 13% of dun's rounds and 74% of
+  pi's on the same tasks; pi sends each thinking block back in the field it
+  came in. DeepSeek R1's API rejects the field.
+- **Order: learned > override > template > family table > none.** A refusal
+  is evidence and the field cannot be sent anyway, so it beats the
+  override. The template is what the server renders, so it beats the
+  table. Unknown stays none: requests are byte-identical to before.
+  docs/providers-and-cost.md "Reasoning replay within the turn" has the
+  table; `internal/harness/replayreasoning.go`.
+- **The template answer is a declared fact; the table is not recorded.**
+  The template is the endpoint's own claim (source `declared`), so a refusal
+  replaces it. It is written only where no refusal is recorded on any route:
+  agentkit merges this key by newest, and a fresh claim would hide an older
+  route's refusal. The table is dun's knowledge and is recomputed each
+  start; a stored copy would outlive a fix to the table.
+- **One line on stderr names the arm and its source**, so a benchmark's
+  PROVENANCE shows it; `DUN_REPLAY_REASONING=turn|none` forces an arm
+  (harbor passes it through).
+- Proof: `internal/harness/replayreasoning_test.go`
+  (`TestHarness_ReplaysOnlyTheTurnsReasoning`: round 2 of a turn carries
+  round 1's reasoning, the next user turn carries none;
+  `TestReplay_RefusalLearnedStoredAndTurnedOff`). Not yet measured live.

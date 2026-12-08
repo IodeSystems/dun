@@ -446,6 +446,37 @@ miss ours (we rewrote the prefix) or the server's (the slot was taken)?
   engine starts, for the endpoint it starts on (`foldUserIntoToolResult`,
   `cmd/dun/config.go`).
 
+## Reasoning replay within the turn (`internal/harness/replayreasoning.go`)
+
+Whether the turn's earlier reasoning goes back to the model inside one
+turn's tool loop: `ShaperPolicy.ReplayReasoning` is agentkit's `ReplayTurn`
+when the model's capability says yes, `ReplayNone` otherwise. Never
+`ReplayAll`: across user turns reasoning is not sent (decisions.md
+"Reasoning replay within the turn"). The capability is the record's
+`reasoning.replay` key (agentkit `llm.CapReasoningReplay`); the decision,
+first that answers:
+
+| Source | What | Recorded |
+|---|---|---|
+| learned | a 4xx naming the replayed field (`reasoning_content`, a message's `reasoning`, a bad thinking signature). agentkit records `refused`, resends without it, skips it after; dun stores it and the session's policy turns to none before the next build. It also beats the override: the field cannot be sent | `refused`, source `refused` |
+| override | `DUN_REPLAY_REASONING=turn\|none`, for A/B runs | no |
+| template | the server's chat template reads `reasoning_content` off a message (Qwen's `message.reasoning_content` after `ns.last_query_index`, GLM's `m.reasoning_content`, `message['reasoning_content']`). Read from `GET /props?model=<id>` (corrallm's passthrough), `/upstream/<id>/props`, then `/props`; an HTML page or a 404 is no answer. A template read that does not render it removes an older template claim | `wanted`, source `declared` |
+| declared | the family table, by model id | no: recomputed each start |
+| unknown | none of the above: none, requests unchanged | no |
+
+The family table (`replayFamilies`): Anthropic `claude` yes (signed
+thinking blocks are required with tool use); DeepSeek R1 no (its API rejects
+`reasoning_content` in input; first, since an R1 distill is named for its
+Qwen or Llama base); Qwen3+/Qwen4 yes (template renders reasoning after the
+last user query); Kimi K2 Thinking yes; MiniMax M2 yes; GLM 4.5, 4.6, 4.7,
+5 yes (template renders it after the last user message). Everything else is
+unknown. A template answer beats the table: it is what the server renders.
+
+The startup stderr line says the decision once per endpoint+model:
+`dun: reasoning replay within the turn: turn (template: GET …/props:
+chat_template renders reasoning_content)`. `/model` shows the recorded fact
+with its source.
+
 ## Re-heading (`internal/harness/rehead.go`)
 
 Measured first, over dun's own sessions (`tools/rereads.py`, 99 sessions,
