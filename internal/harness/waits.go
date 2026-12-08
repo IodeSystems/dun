@@ -22,6 +22,9 @@ type Waits struct {
 	// ChildJobPoll is how often a child waiting on its jobs looks at them
 	// (childJobPoll).
 	ChildJobPoll time.Duration
+	// ListChanged is how long a server's tools/list_changed waits for more
+	// (listChangedDelay).
+	ListChanged time.Duration
 }
 
 // orDefault is d, or def when d is zero.

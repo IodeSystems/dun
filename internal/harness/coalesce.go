@@ -6,7 +6,7 @@ import (
 )
 
 // listChangedDelay is how long a server's tools/list_changed waits for
-// more of the same before its tools are listed again (a var for tests).
+// more of the same before its tools are listed again.
 var listChangedDelay = 2 * time.Second
 
 // coalescer runs a key's work at most once per delay, and never twice at
@@ -14,6 +14,10 @@ var listChangedDelay = 2 * time.Second
 // one each (a server that sends tools/list_changed in a loop costs one
 // refresh per delay).
 type coalescer struct {
+	// delay is the wait; 0 is listChangedDelay. Set before the first kick.
+	// The tests set it, not the var: a run in flight read the var while a
+	// test put it back, a data race (i_1m7x2eyh3ds49p8tnnts27, 2026-12-07).
+	delay time.Duration
 	mu    sync.Mutex
 	busy  map[string]bool
 	dirty map[string]bool
@@ -34,7 +38,7 @@ func (c *coalescer) kick(key string, run func()) {
 	c.mu.Unlock()
 	go func() {
 		for {
-			time.Sleep(listChangedDelay)
+			time.Sleep(orDefault(c.delay, listChangedDelay))
 			c.mu.Lock()
 			if !c.dirty[key] {
 				delete(c.busy, key)

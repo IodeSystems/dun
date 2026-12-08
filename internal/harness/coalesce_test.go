@@ -10,10 +10,7 @@ import (
 // A burst of kicks is one run; a kick during a run is one more; runs of a
 // key never overlap.
 func TestCoalescer(t *testing.T) {
-	old := listChangedDelay
-	listChangedDelay = 20 * time.Millisecond
-	defer func() { listChangedDelay = old }()
-	var c coalescer
+	c := coalescer{delay: 20 * time.Millisecond}
 	var runs, inFlight, overlap atomic.Int32
 	var wg sync.WaitGroup
 	release := make(chan struct{})
@@ -37,7 +34,7 @@ func TestCoalescer(t *testing.T) {
 	go func() { defer wg.Done(); release <- struct{}{}; release <- struct{}{} }()
 	waitFor(t, 5*time.Second, func() bool { return runs.Load() == 2 })
 	wg.Wait()
-	time.Sleep(5 * listChangedDelay)
+	time.Sleep(5 * c.delay)
 	if n := runs.Load(); n != 2 || overlap.Load() != 0 {
 		t.Errorf("runs %d overlap %d", n, overlap.Load())
 	}

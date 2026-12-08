@@ -952,6 +952,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 		sideCalls: &sideCallStats{}, surfacing: &surfacingStats{}, cache: &cacheStats{},
 		procs: &procstat.Sampler{}}
 	store.onToolResult = h.deliverLifted
+	h.lean.listChanged.delay = cfg.Waits.ListChanged
 	// Every request's trace id (trace.go): a child's are its parent's ids.
 	if cfg.Parent != nil {
 		h.trace = cfg.Parent.trace.child(cfg.AgentID)

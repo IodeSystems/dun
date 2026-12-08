@@ -584,10 +584,10 @@ func TestLeanMCP_ChildToken(t *testing.T) {
 // A storm of tools/list_changed is one listing (coalesced), and the cache
 // is pruned to the newest few hashes of a module.
 func TestLeanMCP_ListChangedStorm(t *testing.T) {
-	old := listChangedDelay
-	listChangedDelay = 200 * time.Millisecond
-	defer func() { listChangedDelay = old }()
-	h, logPath := mcpxHarness(t, func(c *Config) { c.Servers[0].Env = append(c.Servers[0].Env, "FAKE_STORM=50") })
+	h, logPath := mcpxHarness(t, func(c *Config) {
+		c.Servers[0].Env = append(c.Servers[0].Env, "FAKE_STORM=50")
+		c.Waits.ListChanged = 200 * time.Millisecond
+	})
 	lists := func() int {
 		n := 0
 		for _, l := range fakeLog(logPath) {
@@ -602,7 +602,7 @@ func TestLeanMCP_ListChangedStorm(t *testing.T) {
 		t.Fatal(e)
 	}
 	leanWait(t, "the notice", func() bool { return strings.Contains(queuedText(h), "- fake (6 tools)") })
-	time.Sleep(3 * listChangedDelay)
+	time.Sleep(3 * h.cfg.Waits.ListChanged)
 	if n := lists() - before; n < 1 || n > 2 {
 		t.Errorf("51 list_changed: %d listings, want 1 (2 at most)", n)
 	}
