@@ -95,6 +95,14 @@ def main() -> None:
     lines.append(f"cpus = {int(os.environ.get('TB_CPUS', '4'))}")
     lines.append(f"memory_mb = {int(os.environ.get('TB_MEMORY_MB', '4096'))}")
     lines.append("")
+    # The task's own time limits (i_1m929996d235ar31x3z295, 2026-12-07).
+    # Dropped, harbor ran the agent with NO timeout (AgentConfig.timeout_sec
+    # defaults to None, so --agent-timeout-multiplier scaled nothing) and the
+    # verifier at its 600 s default, not the limits TB2.1 scores are measured
+    # under.
+    for section, key in (("agent", "max_agent_timeout_sec"), ("verifier", "max_test_timeout_sec")):
+        if data.get(key) is not None:
+            lines += [f"[{section}]", f"timeout_sec = {float(data[key])}", ""]
 
     out_path.write_text("\n".join(lines))
 

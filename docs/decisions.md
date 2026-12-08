@@ -2176,6 +2176,16 @@ rescue), and agentkit's capability record on the wire. Code:
   --config`; `convert_task_yaml.py` is present) — what was missing was
   proof the adapted path runs end-to-end, and a check cheap enough to run
   at dispatch time.
+- **A converted task keeps the task's limits, and its verifier runs the
+  tests (2026-12-07, i_1m929996d235ar31x3z295).** From 01f60cdc
+  (2026-11-23) to d49ff536 (2026-12-05) the shim ran `//run-tests.sh` and
+  wrote 0.0 without a test run: a reward present was not proof. Results
+  from that window are suspect. `convert_task_yaml.py` also dropped
+  `max_agent_timeout_sec` / `max_test_timeout_sec`, so harbor ran the
+  agent with no timeout (its `[agent] timeout_sec` defaults to none, and
+  `--agent-timeout-multiplier` scaled nothing) and the verifier at 600 s.
+  It now writes `[agent]` and `[verifier]` `timeout_sec`
+  (test_convert_task_yaml.py).
 - **Machine-side enforcement is a separate issue.** This section is the
   human-side rule: a dispatcher reads it. The structural "no dispatch
   without proof" gate is i_1m7zc0nq22f0zrs4dkn55y and belongs there, not
