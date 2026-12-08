@@ -12,8 +12,8 @@ import (
 // tuneJob applies the monitor settings given. It returns what the model is
 // told about a setting it did not get as asked: every_secs under
 // minReportSecs is raised to it, an invalid match regex is refused.
-func tuneJob(h *Harness, j *bgJob, everyBytes, everySecs *int, match string, mute *bool, every string) (told string) {
-	if everyBytes == nil && everySecs == nil && match == "" && mute == nil && every == "" {
+func tuneJob(h *Harness, j *bgJob, everyBytes, everySecs *int, match, ignore string, mute *bool, every string) (told string) {
+	if everyBytes == nil && everySecs == nil && match == "" && ignore == "" && mute == nil && every == "" {
 		return ""
 	}
 	j.mu.Lock()
@@ -35,6 +35,14 @@ func tuneJob(h *Harness, j *bgJob, everyBytes, everySecs *int, match string, mut
 			return fmt.Sprintf("ERROR: match %q is not a valid Go regex: %v", match, err)
 		}
 		j.mon.Match = re
+	}
+	if ignore != "" {
+		re, err := regexp.Compile(ignore)
+		if err != nil {
+			j.mu.Unlock()
+			return fmt.Sprintf("ERROR: ignore %q is not a valid Go regex: %v", ignore, err)
+		}
+		j.mon.Ignore = re
 	}
 	if mute != nil {
 		j.mon.Mute = *mute

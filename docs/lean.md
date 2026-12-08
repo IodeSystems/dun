@@ -319,7 +319,7 @@ dunctl plan import [<file>] [--replace] | result [--path <file>] | reopen N --re
 dunctl plan go [--dry]                  (every step that can go, to a sub-agent; --dry: the list only)
 dunctl plan set-agent-max [n]           (agents.max for this session, as /limits agents; no n: show it)
 dunctl agent run --step N [--tier low|medium|high] [--model <id>] [--effort 1.0-3.9|low|medium|high|…] | tell N "<msg>" | stop N | ls
-dunctl bash ls | kill N [--signal TERM] | monitor N [--every 60s] [--every-bytes N] [--mute on|off]
+dunctl bash ls | kill N [--signal TERM] | monitor N [--every 60s] [--every-bytes N] [--mute on|off] [--match RE] [--ignore RE] [--heartbeat 5m]
 dunctl skill ls | show <name>   (the skills the session can use: ~/.claude/skills, ~/.dun/skills, MCP, project; /skill off hides one)
 dunctl loop [ls] | next <interval> [--reason "…"] | stop [--reason "…"]   (this session's /loop; next and stop: the loop that fired last; docs/scheduling.md)
 dunctl session [show] | parent   (this session's facts; a sub-agent's parent and step)
@@ -646,7 +646,16 @@ parent's.
 - `monitor N`: the jobs tool's settings and nothing more: `--every`
   (every_secs: a report of new output at most this often, at least 60s, 0
   off), `--every-bytes` (every_bytes), `--mute on|off` (mute: no reports, no
-  end notice, no heartbeat), `--heartbeat 10m` (the still-running reminder
+  end notice, no heartbeat), `--match RE` (a notice when a complete output
+  line matches the Go regex, carrying the line and the 2 lines before it;
+  at most 30 an hour, apart from the reports' cap, until the person's next
+  message), `--ignore RE` (lines it matches are noise: never a match, not
+  context in a match notice, not in a report's +bytes/+lines, not the
+  job's last line, and not output for how long the job has been quiet, so
+  a server's health-check lines neither wake the model nor keep `dun run`
+  waiting on a job that is otherwise quiet; the log and its totals keep
+  them; a line not yet ended counts as output unless what there is of it
+  already matches), `--heartbeat 10m` (the still-running reminder
   after this much silence, 1m to 60m, default `jobs.heartbeat` 5m; outside,
   clamped with a note; from the next reminder). Answers with the job's `ls`
   line, which shows the heartbeat. bash's `heartbeat: "10m"` sets it when the

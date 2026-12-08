@@ -19,7 +19,7 @@ import (
 // Lean's listing and job verbs (docs/lean.md "Jobs", "Sub-agents"):
 // `dunctl agent ls` (parent), `dunctl bash ls|kill|monitor` (any token, the
 // caller's own jobs). The monitor settings (jobmonitor.go): every_secs,
-// every_bytes, mute.
+// every_bytes, match, ignore, mute.
 
 type lsParams struct {
 	ID         string `json:"id"`
@@ -27,6 +27,7 @@ type lsParams struct {
 	Every      string `json:"every"`
 	EveryBytes string `json:"every_bytes"`
 	Match      string `json:"match"`
+	Ignore     string `json:"ignore"`
 	Mute       string `json:"mute"`
 	Heartbeat  string `json:"heartbeat"`
 }
@@ -225,6 +226,9 @@ func leanMonitorLine(m bgMonitor) string {
 	if m.Match != nil {
 		parts = append(parts, "match /"+m.Match.String()+"/")
 	}
+	if m.Ignore != nil {
+		parts = append(parts, "ignore /"+m.Ignore.String()+"/")
+	}
 	return strings.Join(parts, ", ")
 }
 
@@ -314,7 +318,7 @@ func (h *Harness) leanMonitor(j *bgJob, p lsParams) (string, error) {
 		}
 		mute = &m
 	}
-	told := tuneJob(h, j, everyBytes, everySecs, p.Match, mute, "")
+	told := tuneJob(h, j, everyBytes, everySecs, p.Match, p.Ignore, mute, "")
 	if told != "" {
 		told = strings.Replace(told, "every_secs", "--every", 1) + "\n"
 	}

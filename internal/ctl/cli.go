@@ -266,6 +266,7 @@ var Verbs = []Verb{
 			{Name: "every_bytes", Type: "string", Desc: "a report each N more bytes written; 0 off", Show: "N"},
 			{Name: "mute", Type: "string", Desc: "on: no reports and no end notice; it keeps running", Enum: []string{"on", "off"}, Show: "on|off"},
 			{Name: "match", Type: "string", Desc: "a notice when a complete output line matches this regex, with 2 lines of context", Show: "RE"},
+			{Name: "ignore", Type: "string", Desc: "output lines matching this regex are noise: never a match, and not output for reports or for how long the job has been quiet", Show: "RE"},
 			{Name: "heartbeat", Type: "string", Desc: "a still-running reminder after this much silence, 1m to 60m (default 5m)", Show: "5m"},
 		}},
 	{Group: "skill", Name: "ls", Method: "skill.ls", Help: "List the skills you can use: name and one-line description. Skills the user switched off are not listed."},

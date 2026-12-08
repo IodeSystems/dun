@@ -54,6 +54,16 @@ type bgMonitor struct {
 	// plus matchContextLines of context. Rate-capped independently of
 	// the progress-report floor.
 	Match *regexp.Regexp
+	// Ignore is the compiled regex for lines that are noise: a complete
+	// line it matches is not a match (Match is not tried on it) and not
+	// activity: it does not move outAt (the quiet clock QuietIn, the stat
+	// report's verdict and a child's stuck reading go by), is not counted
+	// in a progress report's +bytes/+lines, is not the job's last line and
+	// is not context in a match notice. The log keeps it, and the job's
+	// totals count it. With Ignore set, a line's bytes count when its
+	// newline arrives; a line not yet complete moves outAt only while it
+	// does not match Ignore.
+	Ignore *regexp.Regexp
 	// EverySecs reports new output at most this often; 0 = no time threshold.
 	// With neither set, nothing is reported until the job finishes.
 	EverySecs int
@@ -186,21 +196,34 @@ func (j *bgJob) Write(p []byte) (int, error) {
 	} else if len(j.early) < bgEarlyMax {
 		j.early = append(j.early, p...)
 	}
+	now := time.Now()
 	j.written += int64(len(p))
-	j.outAt = time.Now()
 	nl := int64(bytes.Count(p, []byte{'\n'}))
 	j.lines += nl
-	j.pendBytes += int64(len(p))
-	j.pendLines += nl
+	ignore := j.mon.Ignore
+	if ignore == nil {
+		// Every byte is activity, counted as it arrives.
+		j.outAt = now
+		j.pendBytes += int64(len(p))
+		j.pendLines += nl
+	}
 
 	j.partial = append(j.partial, p...)
 	matchNote := ""
 	if i := lastNewline(j.partial); i >= 0 {
 		// Extract ALL complete lines from partial, not just the last:
 		// a single Write can carry many lines.
-		completed := j.partial[:i+1]
+		completed := j.partial[:i]
 		j.partial = append([]byte(nil), j.partial[i+1:]...)
 		for _, l := range strings.Split(string(completed), "\n") {
+			if ignore != nil {
+				if ignore.MatchString(l) {
+					continue // noise: not a match, not activity
+				}
+				j.outAt = now
+				j.pendBytes += int64(len(l)) + 1
+				j.pendLines++
+			}
 			if l == "" {
 				continue
 			}
@@ -210,6 +233,11 @@ func (j *bgJob) Write(p []byte) (int, error) {
 				matchNote = j.matchNoteLocked(l)
 			}
 		}
+	}
+	if ignore != nil && len(j.partial) > 0 && !ignore.Match(j.partial) {
+		// A line still being written (a prompt, a progress bar) is a sign
+		// of life unless what there is of it already reads as noise.
+		j.outAt = now
 	}
 	note := j.reportLocked(false)
 	j.armReportLocked()

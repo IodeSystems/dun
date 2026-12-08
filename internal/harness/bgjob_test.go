@@ -206,6 +206,112 @@ func TestBGMonitorPatternMatch(t *testing.T) {
 	}
 }
 
+// A job configured with ignore: a complete line it matches is never a
+// pattern match, is not context in a match notice, and is not activity:
+// it does not move outAt, is not in a progress report's count and is not
+// the job's last line. The log and the totals still have it.
+func TestBGMonitorIgnore(t *testing.T) {
+	h := testHarness(t)
+	j := testJob(h, 1, "server")
+	j.mon = bgMonitor{Match: regexp.MustCompile(`error`), Ignore: regexp.MustCompile(`^DEBUG`)}
+
+	j.Write([]byte("DEBUG retry after error\nDEBUG error again\n"))
+	if n := h.notes(); len(n) != 0 {
+		t.Fatalf("an ignored line must not be a match: %q", n)
+	}
+	if !j.outAt.IsZero() || j.last != "" || j.pendBytes != 0 || j.pendLines != 0 {
+		t.Fatalf("an ignored line is not activity: outAt %v, last %q, pend %d B %d lines", j.outAt, j.last, j.pendBytes, j.pendLines)
+	}
+	if j.written == 0 || j.lines != 2 {
+		t.Errorf("the totals count every line: %d B, %d lines", j.written, j.lines)
+	}
+
+	// An ignored line split across writes: neither half is activity.
+	j.Write([]byte("DEBUG half"))
+	if !j.outAt.IsZero() {
+		t.Errorf("a partial line already matching ignore moved outAt")
+	}
+	j.Write([]byte(" a line\n"))
+	if !j.outAt.IsZero() || j.pendBytes != 0 {
+		t.Errorf("an ignored line completed by a second write counted: outAt %v, pend %d", j.outAt, j.pendBytes)
+	}
+
+	// A line still being written that does not read as noise is activity.
+	j.Write([]byte("Password: "))
+	if j.outAt.IsZero() {
+		t.Errorf("a partial line not matching ignore must move outAt")
+	}
+	j.outAt = time.Time{}
+
+	// A real match: its context skips the ignored lines between.
+	j.Write([]byte("step 1\nDEBUG noise\nstep 2\nDEBUG more noise\nreal error here\n"))
+	n := h.notes()
+	if len(n) != 1 || !strings.Contains(n[0], "real error here") {
+		t.Fatalf("one match notice for the line not ignored: %q", n)
+	}
+	if strings.Contains(n[0], "DEBUG") || !strings.Contains(n[0], "step 2") {
+		t.Errorf("context must be the lines not ignored: %q", n[0])
+	}
+	if j.outAt.IsZero() || j.last != "real error here" {
+		t.Errorf("a line not ignored is activity: outAt %v, last %q", j.outAt, j.last)
+	}
+	// "Password: " completed by "step 1": 16 bytes; step 2 (7) and the match (16).
+	if want := int64(len("Password: step 1\n") + len("step 2\n") + len("real error here\n")); j.pendBytes != want || j.pendLines != 3 {
+		t.Errorf("pending: %d B %d lines, want %d B 3 lines", j.pendBytes, j.pendLines, want)
+	}
+
+	// Progress reports count only the lines not ignored.
+	h2 := testHarness(t)
+	j2 := testJob(h2, 2, "server")
+	j2.mon = bgMonitor{EveryBytes: 1, Ignore: regexp.MustCompile(`^DEBUG`)}
+	j2.Write([]byte("DEBUG a\nDEBUG b\n"))
+	if n := h2.notes(); len(n) != 0 {
+		t.Fatalf("ignored output must not trigger a progress report: %q", n)
+	}
+	j2.Write([]byte("ok\nDEBUG c\n"))
+	n2 := h2.notes()
+	if len(n2) != 1 || !strings.Contains(n2[0], "+3 B, +1 line written") {
+		t.Fatalf("a report of the line not ignored only: %q", n2)
+	}
+
+	// QuietIn: a job that printed only ignored lines is quiet from its start.
+	h3 := testHarness(t)
+	j3 := testJob(h3, 3, "server")
+	j3.mon = bgMonitor{Ignore: regexp.MustCompile(`^DEBUG`)}
+	j3.started = time.Now().Add(-time.Hour)
+	addLiveJob(h3, j3)
+	j3.Write([]byte("DEBUG tick\n"))
+	if in := h3.QuietIn(30 * time.Second); in != 0 {
+		t.Errorf("QuietIn: %v, want 0 (only ignored output, started an hour ago)", in)
+	}
+	j3.Write([]byte("served a request\n"))
+	if in := h3.QuietIn(30 * time.Second); in <= 0 {
+		t.Errorf("QuietIn after a line not ignored: %v, want > 0", in)
+	}
+}
+
+// tuneJob sets ignore from its regex, says a bad one, and the monitor line
+// names it.
+func TestTuneJobIgnore(t *testing.T) {
+	h := testHarness(t)
+	j := testJob(h, 1, "server")
+	if told := tuneJob(h, j, nil, nil, "fail", "^DEBUG", nil, ""); told != "" {
+		t.Fatalf("told: %q", told)
+	}
+	if j.mon.Ignore == nil || j.mon.Ignore.String() != "^DEBUG" {
+		t.Fatalf("ignore not set: %v", j.mon.Ignore)
+	}
+	if got := leanMonitorLine(j.mon); got != "end notice, match /fail/, ignore /^DEBUG/" {
+		t.Errorf("line: %q", got)
+	}
+	if told := tuneJob(h, j, nil, nil, "", "(", nil, ""); !strings.HasPrefix(told, "ERROR: ignore") {
+		t.Errorf("a bad regex: %q", told)
+	}
+	if j.mon.Ignore.String() != "^DEBUG" {
+		t.Errorf("a bad regex replaced the ignore: %v", j.mon.Ignore)
+	}
+}
+
 // End to end against a real command: the log file is written, the exit CODE
 // survives, and the completion notice names both.
 func TestStartBackground_LogsAndReportsTheExitCode(t *testing.T) {

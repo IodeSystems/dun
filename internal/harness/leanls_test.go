@@ -61,6 +61,14 @@ func TestLean_BashLsMonitor(t *testing.T) {
 	}
 	j := h.bgJobByID(1)
 	leanWait(t, "a progress report", func() bool { return strings.Contains(queuedText(h), "background job #1 — ") })
+	// --match and --ignore: both shown on the line; a bad regex is said.
+	got, msg = ctlCall(t, h, h.lean.token, "bash.monitor", map[string]any{"id": "1", "match": "error", "ignore": "^DEBUG"})
+	if msg != "" || !strings.Contains(got, "match /error/, ignore /^DEBUG/") {
+		t.Errorf("match and ignore: %q %q", got, msg)
+	}
+	if got, _ = ctlCall(t, h, h.lean.token, "bash.monitor", map[string]any{"id": "1", "ignore": "("}); !strings.Contains(got, "ERROR: ignore \"(\" is not a valid Go regex") {
+		t.Errorf("bad ignore: %q", got)
+	}
 	got, _ = ctlCall(t, h, h.lean.token, "bash.monitor", map[string]any{"id": "1", "mute": "on"})
 	if !strings.HasSuffix(got, "monitor: muted") || !j.mon.Mute {
 		t.Errorf("mute: %q", got)
