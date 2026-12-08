@@ -296,12 +296,16 @@ func TestUpgradeWakesHeldNewsAfterTheRestart(t *testing.T) {
 	_ = svc.RequestUpgrade("/x/dun", "v2")
 	waitRecord(t, sp, "hold "+idle+": true")
 	waitRecord(t, sp, "hold "+busy+": true")
+	// The "hi" turn over, as dund has it: the engine's done comes before
+	// its hold record, but dund may not have read it yet, and a peer
+	// message to a session in a turn is delivered (Busy), not queued.
+	is, _ := svc.Get(alice, idle)
+	waitFor(t, func() bool { return !is.busy() })
 	d, err := svc.PeerSend(alice, busy, idle, "the deploy is done", true)
 	if err != nil || d.Started || !d.Queued {
 		t.Fatalf("peer: %+v, %v", d, err)
 	}
 	_ = svc.Send(alice, idle, proto.NewCommand("", &proto.User{Content: "news"})) // its engine held a wake
-	is, _ := svc.Get(alice, idle)
 	waitFor(t, func() bool { is.actMu.Lock(); defer is.actMu.Unlock(); return is.heldWake })
 	_ = svc.Send(alice, busy, proto.NewCommand("", &proto.User{Content: "finish"}))
 	sp2 := &fakeSpawner{}
