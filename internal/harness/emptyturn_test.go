@@ -3,12 +3,10 @@ package harness
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
@@ -119,7 +117,7 @@ func TestEmptyReply_NoticeAndErrorsEntry(t *testing.T) {
 	}
 	// The ledger: three repairs, their outcome (failed: the turn ended in
 	// the empty reply), then the empty-reply end.
-	b, err := os.ReadFile(filepath.Join(filepath.Dir(h.cfg.SessionFile), "stats", "rounds-"+time.Now().UTC().Format("2006-01")+".jsonl"))
+	b, err := readRounds(filepath.Join(filepath.Dir(h.cfg.SessionFile), "stats"))
 	if err != nil {
 		t.Fatal(err)
 	}

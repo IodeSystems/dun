@@ -6,11 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/spendmeter"
@@ -45,7 +42,7 @@ func TestRoundStats_RecordsNativeFinish(t *testing.T) {
 	}
 	for range ch {
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "rounds-"+time.Now().UTC().Format("2006-01")+".jsonl"))
+	b, err := readRounds(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

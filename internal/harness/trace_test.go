@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -63,7 +62,7 @@ func traceHarness(t *testing.T, c *llm.Client) (*Harness, string) {
 
 func ledgerRounds(t *testing.T, dir string) []RoundStat {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(dir, "rounds-"+time.Now().UTC().Format("2006-01")+".jsonl"))
+	b, err := readRounds(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
