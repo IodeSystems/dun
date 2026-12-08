@@ -229,13 +229,17 @@ func TestRepairs_LengthCut(t *testing.T) {
 }
 
 // A capability clamp is one line per model, field and values per process.
+// The test's clamps are its own: the process's are shared with every
+// harness the other tests start, and remember what an earlier run of this
+// test filed (-count=2 found none the second time).
 func TestRepairs_CapClamp(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
-	prev := capsLedger.Swap(NewStatsLedger(dir))
-	defer capsLedger.Store(prev)
+	var caps capClamps
+	caps.ledger.Store(NewStatsLedger(dir))
 	tr := llm.Translation{Key: "effort", Sent: "high", Wanted: "xhigh", Reason: "nearest above"}
-	noteCapClamp("https://e.test", "m-clamp-test", tr)
-	noteCapClamp("https://e.test", "m-clamp-test", tr)
+	caps.note("https://e.test", "m-clamp-test", tr)
+	caps.note("https://e.test", "m-clamp-test", tr)
 	evs := ledgerEvents(t, dir)
 	if len(evs) != 1 || evs[0].Kind != "cap_clamp" || evs[0].Key != "effort" || evs[0].Sent != "high" || evs[0].Wanted != "xhigh" || evs[0].Model != "m-clamp-test" {
 		t.Errorf("lines %+v", evs)

@@ -245,23 +245,33 @@ func (h *Harness) NoteCmdTime(cmd, surface string, d time.Duration) {
 	h.noteRoundEvent(RoundEvent{Kind: "cmd_time", Cmd: cmd, Surface: surface, MS: d.Milliseconds()})
 }
 
-// capsLedger is where a capability clamp is filed: the process's root
-// session's ledger (TrackCaps has no session). Set by the root harness.
-var capsLedger atomic.Pointer[StatsLedger]
+// capClamps files capability clamps: a translation the client made to what
+// dun asked for (llm.Client.OnTranslate), once per model, field and values.
+// A clamp repeats on every request, and one line per process says it
+// happens. The process has one (processCaps); a test makes its own, so
+// neither the ledger nor what was seen is shared with another test.
+type capClamps struct {
+	// ledger is where a clamp is filed: the process's root session's
+	// ledger (TrackCaps has no session). Set by the root harness.
+	ledger atomic.Pointer[StatsLedger]
+	seen   sync.Map // the clamps filed
+}
 
-// capsSeen is the clamps filed in this process: a clamp repeats on every
-// request, and one line per process says it happens.
-var capsSeen sync.Map
+// processCaps is the process's clamps.
+var processCaps capClamps
 
-// noteCapClamp files a translation the client made to what dun asked for
-// (llm.Client.OnTranslate), once per model, field and values per process.
+// noteCapClamp files t in the process's clamps.
 func noteCapClamp(provider, model string, t llm.Translation) {
-	l := capsLedger.Load()
+	processCaps.note(provider, model, t)
+}
+
+func (c *capClamps) note(provider, model string, t llm.Translation) {
+	l := c.ledger.Load()
 	if l == nil {
 		return
 	}
 	key := provider + "\x00" + model + "\x00" + t.Key + "\x00" + t.Sent + "\x00" + t.Wanted
-	if _, dup := capsSeen.LoadOrStore(key, true); dup {
+	if _, dup := c.seen.LoadOrStore(key, true); dup {
 		return
 	}
 	_ = l.AppendEvent(RoundEvent{Kind: "cap_clamp", Provider: provider, Model: model,

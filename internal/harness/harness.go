@@ -988,7 +988,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	if cfg.Parent == nil {
 		h.rounds.ledger = cfg.StatsLedger
 		if cfg.StatsLedger != nil {
-			capsLedger.Store(cfg.StatsLedger) // capability clamps (repairs.go)
+			processCaps.ledger.Store(cfg.StatsLedger) // capability clamps (repairs.go)
 		}
 		if cfg.Spend != nil {
 			cfg.Spend.SetRoundHook(h.noteRound)
