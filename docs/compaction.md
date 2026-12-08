@@ -396,8 +396,11 @@ rewrite cause (`internal/harness/cachestats.go`, not in the ledger); the compact
 
 Lacking: a shrink event in the ledger (kind, tokens before and after, the
 prefix the next build keeps); a turn outcome; a repeat marker on calls; the
-window, budget and target in force per round. Not checked: whether the
-Shaper's fold call reaches the ledger under a role of its own.
+window, budget and target in force per round. The Shaper's fold call did
+not reach the ledger under a role of its own: it was a `main` round with no
+trace, and wrote a shrink line with no cause (measured 2026-12-08). It is
+now role `fold`, and the `fold` line carries its calls' `prompt` and
+`cached` (`docs/providers-and-cost.md`, "Repairs in the stats ledger").
 
 ## Generally good instead of benchmaxing
 

@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -732,7 +733,41 @@ func (r foldRunner) once(ctx context.Context, msgs []llm.Message, tools []llm.To
 	start := time.Now()
 	text, errMsg, usage, cut, err := collectReply(ctx, r.h.sideRunner("fold", r.inner), msgs, tools, opts)
 	r.h.noteSideCall("fold", start, usage)
+	r.h.foldUse.add(usage)
 	return text, errMsg, cut, err
+}
+
+// foldUsage sums a fold's summary calls for its ledger line: a fold is up
+// to two calls a stage, and the line (noteCompactionCause, foldEnd) is
+// written once, after them. The rounds are in the ledger too, under role
+// fold (RoleFold); this puts cached/prompt on the fold's own line.
+type foldUsage struct {
+	mu                         sync.Mutex
+	prompt, cached, completion int
+	trace                      string
+}
+
+// add counts one call's usage; nil (no usage reported) adds nothing.
+func (f *foldUsage) add(u *llm.Usage) {
+	if u == nil {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.prompt += u.PromptTokens
+	f.cached += u.CachedPromptTokens()
+	f.completion += u.CompletionTokens
+	if u.TraceID != "" {
+		f.trace = u.TraceID
+	}
+}
+
+// take puts the sums on e and starts over.
+func (f *foldUsage) take(e *RoundEvent) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	e.Prompt, e.Cached, e.Completion, e.Trace = f.prompt, f.cached, f.completion, f.trace
+	f.prompt, f.cached, f.completion, f.trace = 0, 0, 0, ""
 }
 
 func optsMax(o *llm.ChatOpts) int {

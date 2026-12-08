@@ -234,6 +234,9 @@ func (h *Harness) foldBegin() {
 	if !h.foldOpen.CompareAndSwap(false, true) {
 		return
 	}
+	// The calls of a fold that wrote no line (nothing to fold) are not this
+	// one's.
+	h.foldUse.take(&RoundEvent{})
 	if _, records := h.foldNoModelWhy(); !records {
 		h.dumpFoldFixture() // DUN_FOLD_DUMP (foldfixdump.go)
 	}
@@ -247,7 +250,9 @@ func (h *Harness) foldBegin() {
 // on every path out of a fold. noteCompactionCause is the other end.
 func (h *Harness) foldEnd(err error) {
 	if err != nil && h.foldOpen.Load() {
-		h.noteRoundEvent(RoundEvent{Kind: "fold_failed", Reason: oneLine(err.Error(), 200)})
+		ev := RoundEvent{Kind: "fold_failed", Reason: oneLine(err.Error(), 200)}
+		h.foldUse.take(&ev)
+		h.noteRoundEvent(ev)
 	}
 	if !h.foldOpen.CompareAndSwap(true, false) || h.cfg.OnCompacting == nil {
 		return
@@ -300,7 +305,12 @@ func (h *Harness) noteCompactionCause(ci agent.CompactionInfo, cause foldCause) 
 	// The fold may have taken a once-said hint's text (forget.go). The other
 	// call site is applyRecapText (recap.go).
 	h.forgetHints()
-	h.noteRoundEvent(RoundEvent{Kind: "fold", Cause: foldCauseName(cause), Before: ci.TokensBefore, After: ci.TokensAfter})
+	// The line carries the summary calls' own tokens (foldUse): cached/prompt
+	// on it is the fold's cache reuse. None for a rescue (its call is kind
+	// rescue) or a records summary (no call).
+	ev := RoundEvent{Kind: "fold", Cause: foldCauseName(cause), Before: ci.TokensBefore, After: ci.TokensAfter}
+	h.foldUse.take(&ev)
+	h.noteRoundEvent(ev)
 	if cause == foldByBoundary {
 		h.cache.noteBoundaryFold()
 	} else {

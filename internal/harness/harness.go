@@ -820,6 +820,9 @@ type Harness struct {
 	// foldOpen: a fold has begun and neither its CompactionNote nor its end
 	// has gone out (foldBegin, foldEnd).
 	foldOpen atomic.Bool
+	// foldUse is what the summary calls since the last fold line cost: the
+	// fold or fold_failed line carries it (fold.go).
+	foldUse foldUsage
 	// foldNoModel, while set, is why the fold runner writes summaries from
 	// dun's records instead of calling the model (foldfallback.go).
 	foldNoModel atomic.Pointer[string]
