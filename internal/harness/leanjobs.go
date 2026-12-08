@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -83,4 +85,76 @@ func (j *bgJob) leanHandoff(waited time.Duration) string {
 func (j *bgJob) leanCompletion() string {
 	return fmt.Sprintf("background job %d %s — `%s` (%s). Output: %s\n%s",
 		j.id, outcome(j.res), j.command, roundDur(j.ended.Sub(j.started)), j.logPath, tailOf(j.res.Output, bgTailBytes))
+}
+
+// The readers of these two notices live beside them, so the wording and
+// what parses it change together: a client draws a handoff as the job's
+// receipt and a completion as the job's end (the TUI's renderers.go and
+// shellnotice.go; mobile's tooltext.ts and notices.ts mirror them). The
+// tests feed them leanHandoff's and leanCompletion's own output. Older
+// wordings stay readable, for transcripts written before: "It is now
+// background job #N", and before that "Started background job #N".
+
+// handoffJobMark is the words before the job's number in leanHandoff.
+const handoffJobMark = "(not failed): background job "
+
+// HandedOffJob is the job a tool result handed its command to: the N of
+// leanHandoff's "(not failed): background job N," or of an older
+// "is now background job #N" or "Started background job #N". The current
+// wording is looked for from the end: the command it quotes comes first.
+func HandedOffJob(result string) (int, bool) {
+	rest := ""
+	if i := strings.LastIndex(result, handoffJobMark); i >= 0 {
+		rest = result[i+len(handoffJobMark):]
+	} else {
+		for _, old := range []string{"is now background job #", "Started background job #"} {
+			if i := strings.Index(result, old); i >= 0 {
+				rest = result[i+len(old):]
+				break
+			}
+		}
+	}
+	end := 0
+	for end < len(rest) && rest[end] >= '0' && rest[end] <= '9' {
+		end++
+	}
+	n, err := strconv.Atoi(rest[:end])
+	return n, err == nil && n > 0
+}
+
+// JobNotice is a finished job's notice, read (ParseJobNotice).
+type JobNotice struct {
+	Head    string // "background job 2 succeeded"
+	Command string // as it ran, every line
+	Took    string // "(3s)"
+	Rest    string // what follows: where the output is, then its tail
+}
+
+// jobNoticeRe reads a job notice: its head up to the opening backtick of
+// the command, and the command to the backtick followed by " (" (the
+// duration). A "#" before the number is an older transcript's.
+var jobNoticeRe = regexp.MustCompile("(?s)^(background job #?\\d+ [^`]*?— )`(.*?)`( \\(.*)$")
+
+// ParseJobNotice reads leanCompletion's notice, or an older one
+// ("background job #2 succeeded — `cmd` (3s)\nlog: …").
+func ParseJobNotice(text string) (JobNotice, bool) {
+	m := jobNoticeRe.FindStringSubmatch(text)
+	if m == nil {
+		return JobNotice{}, false
+	}
+	n := JobNotice{
+		Head:    strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(m[1]), "—")),
+		Command: m[2],
+	}
+	first, rest, _ := strings.Cut(strings.TrimPrefix(m[3], " "), "\n")
+	n.Took = first
+	// "(3s). Output: /tmp/…": the duration; the path goes with the rest.
+	if i := strings.Index(first, ")"); strings.HasPrefix(first, "(") && i > 0 {
+		n.Took = first[:i+1]
+		if more := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(first[i+1:]), ".")); more != "" {
+			rest = strings.TrimSuffix(more+"\n"+rest, "\n")
+		}
+	}
+	n.Rest = rest
+	return n, true
 }

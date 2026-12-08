@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/textfmt"
 )
 
@@ -168,10 +169,12 @@ func execRender(rc renderCtx) (string, string) {
 		body = colorizeDiff(rc.result)
 	}
 	// A background start is not a result — it is a receipt. Say so, and carry
-	// the job id, because that id is the only handle on it afterwards.
-	if job, ok := backgroundJobID(rc.result); ok {
-		return StDim.Render("  → ") + stSecondary.Render("⏱ background job #"+job) +
-			stSecondary.Render(" · jobs(job:"+job+") to check on it"), body
+	// the job id, because that id is the only handle on it afterwards. The
+	// harness reads its own handoff wording (leanjobs.go HandedOffJob); the
+	// hint is the person's: /jobs, not the model's tool.
+	if job, ok := harness.HandedOffJob(rc.result); ok {
+		return StDim.Render("  → ") + stSecondary.Render(fmt.Sprintf("⏱ background job #%d", job)) +
+			stSecondary.Render(" · /jobs to see it"), body
 	}
 
 	marker, failed := execExitMarker(rc.result)
@@ -247,27 +250,6 @@ func informative(line string) bool {
 	// A colon is the near-universal shape of "where: what". Failing that, only
 	// a line long enough to be a sentence is worth the preview's space.
 	return strings.Contains(line, ":") || len(line) > 20
-}
-
-// backgroundJobID pulls the id out of exec's background receipt: "It is now
-// background job #N" (bgJob.handoffNotice), or the older "Started background
-// job #N".
-func backgroundJobID(result string) (string, bool) {
-	rest := ""
-	for _, prefix := range []string{"is now background job #", "Started background job #"} {
-		if i := strings.Index(result, prefix); i >= 0 {
-			rest = result[i+len(prefix):]
-			break
-		}
-	}
-	if rest == "" {
-		return "", false
-	}
-	end := strings.IndexAny(rest, ":. \n")
-	if end <= 0 {
-		return "", false
-	}
-	return rest[:end], true
 }
 
 // execMonitorRender: the job listing, or one job's state.

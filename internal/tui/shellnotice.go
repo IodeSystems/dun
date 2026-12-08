@@ -7,6 +7,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/textfmt"
 )
 
@@ -52,11 +53,6 @@ func shellBlock(cmd string, w int) []string {
 	return rows
 }
 
-// jobNoticeRe reads a background job notice's head: everything up to the
-// opening backtick of the command, and the command to the backtick that is
-// followed by " (" (the duration or "still running").
-var jobNoticeRe = regexp.MustCompile("(?s)^(background job #\\d+ [^`]*?— )`(.*?)`( \\(.*)$")
-
 // noticeEntry is a notification for the conversation: one line, whatever came
 // in, because a finished job's notice carries its output's tail and that used to
 // flatten into a wall. Enter on it shows the rest: the command as shell rows, and
@@ -69,18 +65,18 @@ func noticeEntry(text string, w int) convoEntry {
 
 // noticeEntryAt is noticeEntry's rows, cut for w columns.
 func noticeEntryAt(text string, w int) convoEntry {
-	if m := jobNoticeRe.FindStringSubmatch(text); m != nil {
-		head := strings.TrimSuffix(strings.TrimSpace(m[1]), "—")
-		took, rest, _ := strings.Cut(strings.TrimPrefix(m[3], " "), "\n")
-		cmd := strings.TrimSpace(m[2])
+	// A finished job's notice, read by the harness that wrote it
+	// (leanjobs.go ParseJobNotice).
+	if n, ok := harness.ParseJobNotice(text); ok {
+		cmd := strings.TrimSpace(n.Command)
 		first, _, several := strings.Cut(cmd, "\n")
-		line := head + took + " · $ " + first
+		line := n.Head + " " + n.Took + " · $ " + first
 		if several {
 			line += fmt.Sprintf(" (+%d lines)", strings.Count(cmd, "\n"))
 		}
-		out := []string{stNote.Render("🔔 " + strings.TrimSpace(head) + " " + took)}
-		out = append(out, shellBlock(m[2], w)...)
-		if rest = strings.TrimRight(rest, "\n"); rest != "" {
+		out := []string{stNote.Render("🔔 " + n.Head + " " + n.Took)}
+		out = append(out, shellBlock(n.Command, w)...)
+		if rest := strings.TrimRight(n.Rest, "\n"); rest != "" {
 			for _, l := range strings.Split(rest, "\n") {
 				out = append(out, StDim.Render(l))
 			}

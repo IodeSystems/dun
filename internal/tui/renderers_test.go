@@ -3,6 +3,8 @@ package tui
 import (
 	"strings"
 	"testing"
+
+	"github.com/charmbracelet/x/ansi"
 )
 
 func TestRenderers_Registry(t *testing.T) {
@@ -330,7 +332,7 @@ func TestConvoEntry_ViewStates(t *testing.T) {
 	}
 }
 
-// execExitMarker, informative, backgroundJobID: the pure helpers behind
+// execExitMarker, informative: the pure helpers behind
 // execRender.
 
 func TestExecExitMarker(t *testing.T) {
@@ -387,22 +389,15 @@ func TestInformative(t *testing.T) {
 	}
 }
 
-func TestBackgroundJobID(t *testing.T) {
-	// No prefix.
-	if _, ok := backgroundJobID("no job here"); ok {
-		t.Error("no prefix should not be ok")
-	}
-
-	// With id.
-	id, ok := backgroundJobID("Started background job #42: running\noutput")
-	if !ok || id != "42" {
-		t.Errorf("job 42: got %q ok=%v", id, ok)
-	}
-
-	// Id followed by a dot.
-	id, ok = backgroundJobID("Started background job #7.done")
-	if !ok || id != "7" {
-		t.Errorf("job 7: got %q ok=%v", id, ok)
+// A lean bash call's handoff (leanjobs.go leanHandoff; the harness tests
+// feed HandedOffJob its real output) is a receipt with the job's number.
+func TestExecRender_LeanHandoffIsAReceipt(t *testing.T) {
+	got, _ := renderToolResult(renderCtx{tool: "exec",
+		result: "`make` is still running after 30s (not failed): background job 3, pid 4242 (its process group: kill -- -4242). " +
+			"Output: /tmp/dun-jobs/s/3.out (tail it); its stdin is /dev/null. Its end arrives as a notice: do other work or end your turn, " +
+			"do not sleep or poll. dunctl bash ls|kill|monitor 3 manages it."})
+	if plain := ansi.Strip(got); !strings.Contains(plain, "⏱ background job #3") || !strings.Contains(plain, "/jobs") {
+		t.Errorf("lean handoff: %q", plain)
 	}
 }
 
@@ -438,7 +433,7 @@ func TestJobsRender_BothKinds(t *testing.T) {
 func TestExecRender_HandoffNamesTheJob(t *testing.T) {
 	got, _ := renderToolResult(renderCtx{tool: "exec",
 		result: "`make` is STILL RUNNING after 30s — it was NOT killed and has NOT failed. It is now background job #4 and it runs"})
-	if !strings.Contains(got, "#4") || !strings.Contains(got, "jobs(job:4)") {
+	if !strings.Contains(got, "#4") || !strings.Contains(got, "/jobs") {
 		t.Errorf("handoff: %q", got)
 	}
 }

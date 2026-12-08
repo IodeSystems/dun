@@ -55,6 +55,18 @@ test('a finished background job: head, duration, command and output', () => {
   expect(n?.type === 'job' && jobLine(n)).toBe('🔔 background job #2 succeeded (3s) · $ go test ./... (+1 lines)');
 });
 
+test("a lean job's end: no '#', the output's path after the duration (leanjobs.go leanCompletion)", () => {
+  const text = 'background job 2 FAILED (exit 1) — `make test` (3s). Output: /tmp/dun-jobs/s/2.out\nboom';
+  const [n] = notices(run([{ type: 'notification', text }]));
+  expect(n).toEqual({
+    type: 'job',
+    head: 'background job 2 FAILED (exit 1)',
+    took: '(3s)',
+    command: 'make test',
+    output: 'Output: /tmp/dun-jobs/s/2.out\nboom',
+  });
+});
+
 test('docs: counts, tokens, each hit with kind, source and why; the brief names them', () => {
   const [n] = notices(
     run([

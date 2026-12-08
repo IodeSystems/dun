@@ -130,12 +130,23 @@ export const isDiff = (s: string) => s.includes('@@ ') || s.includes('diff --git
 export type Tone = 'ok' | 'err' | 'muted';
 export type Preview = { text: string; tone: Tone };
 
-const backgroundJob = (r: string) => /(?:is now background job #|Started background job #)([^:. \n]+)/.exec(r)?.[1];
+/**
+ * The job a command was handed to (leanjobs.go HandedOffJob): lean's
+ * "(not failed): background job N," read from the end (the command it quotes
+ * comes first), else an older transcript's "is now background job #N" or
+ * "Started background job #N".
+ */
+function backgroundJob(r: string): string | undefined {
+  const mark = '(not failed): background job ';
+  const i = r.lastIndexOf(mark);
+  if (i >= 0) return /^\d+/.exec(r.slice(i + mark.length))?.[0];
+  return /(?:is now background job #|Started background job #)(\d+)/.exec(r)?.[1];
+}
 
 /** exec's verdict (renderers.go execRender). */
 function execPreview(r: string): Preview {
   const job = backgroundJob(r);
-  if (job) return { text: `⏱ background job #${job} · jobs(job:${job}) to check on it`, tone: 'muted' };
+  if (job) return { text: `⏱ background job #${job} · still running`, tone: 'muted' };
   const m = exitMarker(r);
   if (m !== null) {
     const head = m.includes('TIMED OUT') ? '⏱ TIMED OUT' : '✗ ' + clip(m, 30);

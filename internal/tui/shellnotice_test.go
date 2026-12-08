@@ -48,6 +48,23 @@ func TestNotice_HeredocKeepsLines(t *testing.T) {
 	}
 }
 
+// The notice a lean job ends with (leanjobs.go leanCompletion: no "#", the
+// output's path after the duration) draws as a job's end, not a raw line.
+func TestNotice_LeanCompletion(t *testing.T) {
+	text := "background job 2 FAILED (exit 1) — `make test` (3s). Output: /tmp/dun-jobs/s/2.out\nboom"
+	e := noticeEntry(text, 100)
+	if got := ansi.Strip(e.collapsed); !strings.Contains(got, "background job 2 FAILED (exit 1) (3s) · $ make test") {
+		t.Errorf("collapsed: %q", got)
+	}
+	e.state = viewExpanded
+	all := ansi.Strip(e.view())
+	for _, want := range []string{"🔔 background job 2 FAILED (exit 1) (3s)", "make test", "Output: /tmp/dun-jobs/s/2.out", "boom"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("missing %q:\n%s", want, all)
+		}
+	}
+}
+
 // Whatever a notice carries, it is one row until it is opened.
 func TestNotice_FoldedToOneRow(t *testing.T) {
 	big := "background job #6 succeeded — `go test ./...` (3m2s)\nlog: /tmp/j6.log\n" + strings.Repeat("ok  pkg\n", 400)

@@ -63,7 +63,8 @@ const childMsgRe = /^agent #(\d+): ([\s\S]+)$/;
 const peerLiveRe = /^(.+?) \(([^()]*)\): ([\s\S]*)$/;
 const peerLogRe =
   /^\[dun msg from (.+?) \(session ([^()]*)\)\] ([\s\S]*?)(?:\n\(A message from another dun session[\s\S]*)?$/;
-const jobNoticeRe = /^(background job #\d+ [^`]*?— )`([\s\S]*?)`( \([\s\S]*)$/;
+// leanjobs.go ParseJobNotice: "#" before the number is an older transcript's.
+const jobNoticeRe = /^(background job #?\d+ [^`]*?— )`([\s\S]*?)`( \([\s\S]*)$/;
 
 function inMsg(from: string, text: string): Notice {
   return { type: 'msg', from, to: 'you', text, carried: false, done: true, failed: false, status: '' };
@@ -89,12 +90,21 @@ export function textNotice(text: string, label?: string): Notice {
     const head = (j[1] ?? '').trim().replace(/—$/, '').trim();
     const rest = (j[3] ?? '').replace(/^ /, '');
     const nl = rest.indexOf('\n');
+    let took = nl < 0 ? rest : rest.slice(0, nl);
+    let output = nl < 0 ? '' : rest.slice(nl + 1);
+    // "(3s). Output: /tmp/…": the duration; the path goes with the output.
+    const close = took.indexOf(')');
+    if (took.startsWith('(') && close > 0) {
+      const more = took.slice(close + 1).trim().replace(/^\./, '').trim();
+      took = took.slice(0, close + 1);
+      if (more) output = more + '\n' + output;
+    }
     return {
       type: 'job',
       head,
-      took: nl < 0 ? rest : rest.slice(0, nl),
+      took,
       command: (j[2] ?? '').trim(),
-      output: nl < 0 ? '' : rest.slice(nl + 1).replace(/\n+$/, ''),
+      output: output.replace(/\n+$/, ''),
     };
   }
   // A sub-agent's notice ("agent #34 …") gets a robot (USER 2026-11-17).
