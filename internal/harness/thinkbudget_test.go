@@ -16,11 +16,12 @@ func budgetOf(opts *llm.ChatOpts) int {
 }
 
 // A request of the default size: window 102400, prompt 1000, so max_tokens
-// is the 32768 cap and high's budget the cap less the answer's room.
+// is the 32768 cap and high's budget a quarter of the context left (25350),
+// under the cap less the answer's room (28672).
 const (
 	tbWindow = 102400
 	tbPrompt = 1000
-	tbHigh   = defaultMaxOutputTokens - thinkAnswerRoom
+	tbHigh   = (tbWindow - tbPrompt) / thinkContextShare // under the output cap's 28672: a quarter of the context left
 )
 
 func TestStepThinkBudget(t *testing.T) {
@@ -43,7 +44,7 @@ func TestStepThinkBudget(t *testing.T) {
 		{"xhigh", 0, 32768, 0, false},   // not a step word
 		{"", 0, 32768, 0, false},
 	} {
-		got, ok := stepThinkBudget(c.word, c.bump, c.max)
+		got, ok := stepThinkBudget(c.word, c.bump, c.max, 0)
 		if got != c.want || ok != c.ok {
 			t.Errorf("%s +%d of %d: %d %v, want %d %v", c.word, c.bump, c.max, got, ok, c.want, c.ok)
 		}
@@ -52,7 +53,7 @@ func TestStepThinkBudget(t *testing.T) {
 	if b := thinkBudgets(); b["low"] != 1000 || b["medium"] != 3000 || b["high"] != 9000 || b["plan"] != 6144 || b["between"] != 4096 || len(b) != 5 {
 		t.Errorf("override: %v", b)
 	}
-	if n, _ := stepThinkBudget("high", 0, 32768); n != 9000 {
+	if n, _ := stepThinkBudget("high", 0, 32768, 0); n != 9000 {
 		t.Errorf("high override: %d", n)
 	}
 }
@@ -70,16 +71,16 @@ func TestPhaseThinkBudget(t *testing.T) {
 		{"between", 4096, 0, false}, // no room
 		{"plan", 0, 6144, true},     // uncapped
 	} {
-		got, ok := phaseThinkBudget(c.phase, 0, c.max)
+		got, ok := phaseThinkBudget(c.phase, 0, c.max, 0)
 		if got != c.want || ok != c.ok {
 			t.Errorf("%s of %d: %d %v, want %d %v", c.phase, c.max, got, ok, c.want, c.ok)
 		}
 	}
 	t.Setenv("DUN_THINK_BUDGET", "plan=1000,between=0")
-	if n, ok := phaseThinkBudget("plan", 0, 32768); n != 1000 || !ok {
+	if n, ok := phaseThinkBudget("plan", 0, 32768, 0); n != 1000 || !ok {
 		t.Errorf("plan override: %d %v", n, ok)
 	}
-	if n, ok := phaseThinkBudget("between", 0, 32768); n != 0 || ok {
+	if n, ok := phaseThinkBudget("between", 0, 32768, 0); n != 0 || ok {
 		t.Errorf("between=0: %d %v", n, ok)
 	}
 	if b := thinkBudgets(); b["low"] != 2048 {
@@ -230,8 +231,29 @@ func TestPhaseThinkBudget_StepUp(t *testing.T) {
 		{40, 32768, 32768 - thinkAnswerRoom},
 		{2, 0, 24576}, // uncapped
 	} {
-		if got, ok := phaseThinkBudget("plan", c.bump, c.max); got != c.want || !ok {
+		if got, ok := phaseThinkBudget("plan", c.bump, c.max, 0); got != c.want || !ok {
 			t.Errorf("plan +%d of %d: %d %v, want %d", c.bump, c.max, got, ok, c.want)
+		}
+	}
+}
+
+// The ceiling is a quarter of the context left, under the output cap's:
+// a step-up's doubling and high's reserve both stop there.
+func TestThinkBudget_ContextCeiling(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		got  func() (int, bool)
+		want int
+	}{
+		{"plan +3, 101k left", func() (int, bool) { return phaseThinkBudget("plan", 3, 32768, 101072) }, 25268},
+		{"plan +3, 51k left", func() (int, bool) { return phaseThinkBudget("plan", 3, 32768, 51072) }, 12768},
+		{"plan +0, 20k left", func() (int, bool) { return phaseThinkBudget("plan", 0, 32768, 20000) }, 5000},
+		{"high, 51k left", func() (int, bool) { return stepThinkBudget("high", 0, 32768, 51072) }, 12768},
+		{"high, 200k left", func() (int, bool) { return stepThinkBudget("high", 0, 32768, 200000) }, 28672}, // the output cap's
+		{"low, 51k left", func() (int, bool) { return stepThinkBudget("low", 0, 32768, 51072) }, 2048},
+	} {
+		if n, ok := c.got(); n != c.want || !ok {
+			t.Errorf("%s: %d %v, want %d", c.name, n, ok, c.want)
 		}
 	}
 }

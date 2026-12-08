@@ -1,21 +1,28 @@
 package harness
 
-import (
-	"slices"
-)
-
 // Effort per request in lean mode (docs/lean.md "Effort per request"): the
 // main role's effort is the parent's own [>] step's (its decimal on the
 // session model's ladder: stepLevel); no such step (planning, waiting on
 // children): the session's level. A level
 // the person set with /effort in this session wins; a saved level from
 // before is the session's level. A child's is its step's, set at its
-// spawn. Step-up: after 2 failed tool results in a row, one level up, to
-// the model's highest at most (the clamp); back to the step's own level
-// when the step changes.
+// spawn. Step-up: after 2 failed tool results in a row, one rung up the
+// thinking budget (thinkbudget.go: a step's word one word up, outside a
+// step or a step with no word doubled), at most leanMaxThinkRungs and the
+// budget's ceiling; back to none when the step changes. It does not move
+// the effort level (USER 2026-12-07: raise the thinking, not the model's
+// effort): the word barely changes how long the model thinks, the budget
+// does, and a step-up to max went out on every request after a fail
+// streak.
 
-// leanEffortLadder is the levels a step-up climbs.
+// leanEffortLadder is the levels the model may take, in order
+// (takenLadder).
 var leanEffortLadder = []string{EffortMinimal, EffortLow, EffortMedium, EffortHigh, EffortXHigh, EffortMax}
+
+// leanMaxThinkRungs is the most a step-up raises the thinking budget: a
+// word step reaches high in two, plan's 6144 doubles to 98304 in four, and
+// the ceiling (thinkRoom) holds both well before that.
+const leanMaxThinkRungs = 4
 
 // leanStepUpAfter is how many failed results in a row raise the level.
 const leanStepUpAfter = 2
@@ -38,7 +45,8 @@ func (h *Harness) leanStep() (id, effort string) {
 }
 
 // leanEffort is the level this request wants in lean mode, "" to leave the
-// role's own (lean off, the person's /effort, or no step and no step-up).
+// role's own (lean off, the person's /effort, or no step with an effort).
+// A step-up does not change it (it raises the thinking budget).
 func (h *Harness) leanEffort(base string) string {
 	if h.effortHere.Load() {
 		return "" // the person's /effort in this session wins
@@ -48,19 +56,11 @@ func (h *Harness) leanEffort(base string) string {
 	if id != h.lean.bumpStep {
 		h.lean.bumpStep, h.lean.bump, h.lean.fails = id, 0, 0
 	}
-	bump := h.lean.bump
 	h.lean.mu.Unlock()
-	p := h.sessionProfile()
-	if eff != "" {
-		eff = h.stepLevel(p, eff)
-	}
 	if eff == "" {
-		if bump == 0 {
-			return ""
-		}
-		eff = base
+		return ""
 	}
-	return leanStepUp(p, eff, bump)
+	return h.stepLevel(h.sessionProfile(), eff)
 }
 
 // stepLevel is a step's effort (the scale, effortscale.go) as a level on
@@ -91,96 +91,52 @@ func takenLadder(p ModelProfile) []string {
 	return out
 }
 
-// leanStepUp is level raised n rungs of the ladder of levels p's model
-// takes as asked (its clamp: agentkit's EffortFor on the record), at most the
-// highest of them: a step-up never asks for a level the model refuses. A
-// level the model does not take is first mapped onto one it does.
-func leanStepUp(p ModelProfile, level string, n int) string {
-	ladder := takenLadder(p)
-	from := level
-	if eff, _ := clampEffort(p, level); slices.Contains(ladder, eff) {
-		from = eff
-	}
-	i := slices.Index(ladder, from)
-	if i < 0 {
-		return level // default, none, or no level taken as asked: left as it is
-	}
-	return ladder[min(i+n, len(ladder)-1)]
-}
-
 // leanNoteResult counts a tool result for the step-up.
 func (h *Harness) leanNoteResult(failed bool) {
 	// The effort-step-up nudge (nudges.go): off, no step-up; its notify
 	// knob is not wired (the step-up is silent).
 	st := h.nudgeAt(nudgeEffortStepUp)
-	id, eff := h.leanStep()
-	p := h.sessionProfile()
-	if eff != "" {
-		eff = h.stepLevel(p, eff)
-	}
-	if eff == "" {
-		eff = h.leanBase()
-	}
+	id, _ := h.leanStep()
 	h.lean.mu.Lock()
+	defer h.lean.mu.Unlock()
 	if id != h.lean.bumpStep { // a new step: its own count
 		h.lean.bumpStep, h.lean.bump, h.lean.fails = id, 0, 0
 	}
 	if !failed || !st.On {
 		h.lean.fails = 0
-		h.lean.mu.Unlock()
 		return
 	}
 	h.lean.fails++
 	if h.lean.fails < st.Knob("after") {
-		h.lean.mu.Unlock()
 		return
 	}
 	h.lean.fails = 0
-	// At the model's highest level, no further rung (and no nudge fired).
-	raised := leanStepUp(p, eff, h.lean.bump+1) != leanStepUp(p, eff, h.lean.bump)
-	if raised {
-		h.lean.bump++
-		h.fired(nudgeEffortStepUp)
-	}
-	h.lean.mu.Unlock()
-	if !raised {
-		return
-	}
-	if w := h.leanEffort(h.leanBase()); w != "" {
-		h.leanEffortNote(w, effortFromStepUp, id)
-	}
+	h.stepUpLocked()
 }
 
-// leanForceStepUp raises the level one rung now, as failed results do: the
-// near-loop's second note (nearloop.go). Nothing at the model's highest, or
+// leanForceStepUp raises the thinking one rung now, as failed results do:
+// the near-loop's second note (nearloop.go). Nothing at the top rung, or
 // with the nudge off.
 func (h *Harness) leanForceStepUp() {
 	if !h.nudgeOn(nudgeEffortStepUp) {
 		return
 	}
-	id, eff := h.leanStep()
-	p := h.sessionProfile()
-	if eff != "" {
-		eff = h.stepLevel(p, eff)
-	}
-	if eff == "" {
-		eff = h.leanBase()
-	}
+	id, _ := h.leanStep()
 	h.lean.mu.Lock()
+	defer h.lean.mu.Unlock()
 	if id != h.lean.bumpStep {
 		h.lean.bumpStep, h.lean.bump, h.lean.fails = id, 0, 0
 	}
 	h.lean.fails = 0
-	raised := leanStepUp(p, eff, h.lean.bump+1) != leanStepUp(p, eff, h.lean.bump)
-	if raised {
-		h.lean.bump++
-		h.fired(nudgeEffortStepUp)
-	}
-	h.lean.mu.Unlock()
-	if !raised {
+	h.stepUpLocked()
+}
+
+// stepUpLocked raises the thinking budget one rung, at most
+// leanMaxThinkRungs (no rung, no nudge fired). Caller holds h.lean.mu.
+func (h *Harness) stepUpLocked() {
+	if h.lean.bump >= leanMaxThinkRungs {
 		return
 	}
-	if w := h.leanEffort(h.leanBase()); w != "" {
-		h.leanEffortNote(w, effortFromStepUp, id)
-	}
+	h.lean.bump++
+	h.fired(nudgeEffortStepUp)
 }

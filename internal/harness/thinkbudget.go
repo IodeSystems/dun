@@ -54,6 +54,29 @@ import (
 // max_tokens >= budget + 4096.
 const thinkAnswerRoom = 4096
 
+// thinkContextShare: no budget is more than 1/thinkContextShare of the
+// context left (the window less this request's prompt), so a step-up's
+// doubling is held by what the session can still afford, not only by the
+// output cap (USER 2026-12-07). A quarter: about 25k of a 131k window
+// with a 30k prompt, 13k with an 80k one. Thinking is not replayed, so a
+// long think costs the request, not the context after it.
+const thinkContextShare = 4
+
+// thinkRoom is the most a budget may be against a request of maxTokens with
+// ctxLeft of the window left (0: unknown): maxTokens less the answer's
+// room, at most a share of the context left. ok=false: no room, or no
+// max_tokens known (then a word's own number stands).
+func thinkRoom(maxTokens, ctxLeft int) (int, bool) {
+	if maxTokens <= 0 {
+		return 0, false
+	}
+	room := maxTokens - thinkAnswerRoom
+	if ctxLeft > 0 {
+		room = min(room, ctxLeft/thinkContextShare)
+	}
+	return room, true
+}
+
 // thinkWords are the step words a budget is set for, in ladder order.
 var thinkWords = []string{EffortLow, EffortMedium, EffortHigh}
 
@@ -96,20 +119,20 @@ func thinkBudgets() map[string]int {
 }
 
 // stepThinkBudget is the budget for a step's word raised bump rungs, against
-// a request of maxTokens: at most maxTokens-thinkAnswerRoom. maxTokens 0 (no
-// window known, the response uncapped): a word's own number only, so high
-// with no number of its own has none. ok=false: no budget.
-func stepThinkBudget(word string, bump, maxTokens int) (int, bool) {
+// a request of maxTokens with ctxLeft of the window left: at most thinkRoom.
+// maxTokens 0 (no window known, the response uncapped): a word's own number
+// only, so high with no number of its own has none. ok=false: no budget.
+func stepThinkBudget(word string, bump, maxTokens, ctxLeft int) (int, bool) {
 	i := slices.Index(thinkWords, word)
 	if i < 0 {
 		return 0, false
 	}
 	word = thinkWords[min(i+max(bump, 0), len(thinkWords)-1)]
 	n, has := thinkBudgets()[word]
-	if maxTokens <= 0 {
+	room, known := thinkRoom(maxTokens, ctxLeft)
+	if !known {
 		return n, has
 	}
-	room := maxTokens - thinkAnswerRoom
 	if room <= 0 {
 		return 0, false
 	}
@@ -121,8 +144,9 @@ func stepThinkBudget(word string, bump, maxTokens int) (int, bool) {
 
 // phaseThinkBudget is the budget for a phase outside a step (thinkPlan or
 // thinkBetween) raised bump rungs (doubled per rung), against a request of
-// maxTokens, clamped like a step's. ok=false: none (set to 0, or no room).
-func phaseThinkBudget(phase string, bump, maxTokens int) (int, bool) {
+// maxTokens with ctxLeft of the window left, clamped like a step's.
+// ok=false: none (set to 0, or no room).
+func phaseThinkBudget(phase string, bump, maxTokens, ctxLeft int) (int, bool) {
 	n := thinkBudgets()[phase]
 	if n <= 0 {
 		return 0, false
@@ -130,10 +154,10 @@ func phaseThinkBudget(phase string, bump, maxTokens int) (int, bool) {
 	for i := 0; i < bump && n < 1<<20; i++ {
 		n *= 2
 	}
-	if maxTokens <= 0 {
+	room, known := thinkRoom(maxTokens, ctxLeft)
+	if !known {
 		return n, true
 	}
-	room := maxTokens - thinkAnswerRoom
 	if room <= 0 {
 		return 0, false
 	}
@@ -148,7 +172,7 @@ func phaseThinkBudget(phase string, bump, maxTokens int) (int, bool) {
 func (h *Harness) roundOpts(opts *llm.ChatOpts, window, promptTokens int) (gen int, ok bool) {
 	gen, ok = applyGeneration(opts, window, promptTokens, h.outputLimit())
 	h.sessionOpts(opts, RoleMain)
-	n, phase := h.stepBudgetOpts(opts)
+	n, phase := h.stepBudgetOpts(opts, max(window-promptTokens, 0))
 	h.sentBudget.Store(int64(n))
 	h.sentPhase.Store(phase)
 	return gen, ok
@@ -170,24 +194,24 @@ func (h *Harness) roundOpts(opts *llm.ChatOpts, window, promptTokens int) (gen i
 //     agentkit before v0.45 dropped any budget, and since then sends it, so
 //     the window budget applyGeneration put there is taken off — the
 //     endpoint's own default stays in force, as it was.
-func (h *Harness) stepBudgetOpts(opts *llm.ChatOpts) (int, string) {
+func (h *Harness) stepBudgetOpts(opts *llm.ChatOpts, ctxLeft int) (int, string) {
 	if opts == nil {
 		return 0, ""
 	}
 	if word, bump, ok := h.leanBudgetWord(); ok {
-		if n, ok := stepThinkBudget(word, bump, opts.MaxTokens); ok {
+		if n, ok := stepThinkBudget(word, bump, opts.MaxTokens, ctxLeft); ok {
 			opts.ReasoningBudgetTokens = &n
 			opts.ReasoningBudgetMessage = llm.DefaultBudgetMessage
 			return n, thinkStep
 		}
 	} else if phase := h.leanPhase(); phase != "" {
-		if n, ok := phaseThinkBudget(phase, h.leanPhaseBump(), opts.MaxTokens); ok {
+		if n, ok := phaseThinkBudget(phase, h.leanPhaseBump(), opts.MaxTokens, ctxLeft); ok {
 			opts.ReasoningBudgetTokens = &n
 			opts.ReasoningBudgetMessage = llm.DefaultBudgetMessage
 			return n, phase
 		}
 	} else if bump, ok := h.leanUnwordedStep(); ok {
-		if n, ok := phaseThinkBudget(thinkPlan, bump, opts.MaxTokens); ok {
+		if n, ok := phaseThinkBudget(thinkPlan, bump, opts.MaxTokens, ctxLeft); ok {
 			opts.ReasoningBudgetTokens = &n
 			opts.ReasoningBudgetMessage = llm.DefaultBudgetMessage
 			return n, thinkStep

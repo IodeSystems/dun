@@ -159,10 +159,12 @@ func TestLean_PlanAdvance(t *testing.T) {
 	// Step-up on 4, reset when the step changes.
 	h.leanNoteResult(true)
 	h.leanNoteResult(true)
-	if w := h.leanEffort(h.leanBase()); w != "medium" {
-		t.Errorf("step-up: %q", w)
+	// It raises the thinking rung: the level and its event stay (USER
+	// 2026-12-07).
+	if w := h.leanEffort(h.leanBase()); w != "low" || h.lean.bump != 1 {
+		t.Errorf("step-up: %q, rung %d", w, h.lean.bump)
 	}
-	if eff, _ := rec.take(); !eqs(eff, "stepup:4") {
+	if eff, _ := rec.take(); len(eff) != 0 {
 		t.Errorf("step-up event: %v", eff)
 	}
 	call("plan.close", map[string]any{"id": "4", "account": "done"})

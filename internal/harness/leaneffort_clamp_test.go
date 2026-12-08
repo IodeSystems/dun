@@ -43,20 +43,19 @@ func levelsClient(takes []string) *llm.Client {
 
 // The clamp per supported set (agentkit's EffortFor, through the session's
 // client): a refused level goes to the nearest lower level taken, else the
-// nearest higher; a step-up stops at the highest taken.
+// nearest higher.
 func TestEffortMap_PerSupportedSet(t *testing.T) {
 	cases := []struct {
 		name  string
 		takes []string
 		want  map[string]string // asked → sent
-		top   string
 	}{
 		{"low,medium,xhigh", []string{"low", "medium", "xhigh"},
-			map[string]string{"minimal": "low", "low": "low", "medium": "medium", "high": "medium", "xhigh": "xhigh", "max": "xhigh"}, "xhigh"},
+			map[string]string{"minimal": "low", "low": "low", "medium": "medium", "high": "medium", "xhigh": "xhigh", "max": "xhigh"}},
 		{"low,medium,high", []string{"low", "medium", "high"},
-			map[string]string{"minimal": "low", "low": "low", "medium": "medium", "high": "high", "xhigh": "high", "max": "high"}, "high"},
+			map[string]string{"minimal": "low", "low": "low", "medium": "medium", "high": "high", "xhigh": "high", "max": "high"}},
 		{"none known", nil,
-			map[string]string{"minimal": "minimal", "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "max"}, "max"},
+			map[string]string{"minimal": "minimal", "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "max"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -66,22 +65,7 @@ func TestEffortMap_PerSupportedSet(t *testing.T) {
 					t.Errorf("%s: sent %s, want %s", asked, got, want)
 				}
 			}
-			// Step-up: never past the highest taken, never a level refused.
-			for _, from := range []string{"low", "medium", "high", "xhigh"} {
-				for n := 1; n <= 6; n++ {
-					got := leanStepUp(p, from, n)
-					if eff, _ := clampEffort(p, got); eff != got {
-						t.Errorf("step-up %s+%d = %s, a level the model does not take", from, n, got)
-					}
-				}
-				if got := leanStepUp(p, from, 6); got != tc.top && tc.top != "" {
-					t.Errorf("step-up %s+6 = %s, want %s", from, got, tc.top)
-				}
-			}
 		})
-	}
-	if got := leanStepUp(ProfileOf("", "m", levelsClient([]string{"low", "medium", "xhigh"}), 0), "medium", 1); got != "xhigh" {
-		t.Errorf("medium+1 on low,medium,xhigh = %s, want xhigh", got)
 	}
 }
 

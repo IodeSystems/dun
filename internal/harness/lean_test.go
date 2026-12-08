@@ -317,14 +317,15 @@ func TestLean_EffortPerStep(t *testing.T) {
 		t.Errorf("not in a row: %q", w)
 	}
 	h.leanNoteResult(true)
-	if w := h.leanEffort("xhigh"); w != "medium" {
-		t.Errorf("after 2 failed: %q", w)
+	// A step-up raises the thinking rung, not the level (USER 2026-12-07).
+	if w := h.leanEffort("xhigh"); w != "low" || h.lean.bump != 1 {
+		t.Errorf("after 2 failed: %q, rung %d", w, h.lean.bump)
 	}
 	for range 20 {
 		h.leanNoteResult(true)
 	}
-	if w := h.leanEffort("xhigh"); w != EffortMax {
-		t.Errorf("ceiling: %q", w)
+	if w := h.leanEffort("xhigh"); w != "low" || h.lean.bump != leanMaxThinkRungs {
+		t.Errorf("ceiling: %q, rung %d", w, h.lean.bump)
 	}
 	// A new step resets the step-up.
 	_ = h.leanPlanEdit(func(p *taskgraph.Graph) error {

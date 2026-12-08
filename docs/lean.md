@@ -869,8 +869,8 @@ decimal on the session model's ladder (`high` 3.5 is `.5`; USER 2026-12-01,
 the 2026-11-28 rule that kept `low`, `medium`, `high` as the model's lowest,
 middle and highest is gone). The session's model is fixed for the session,
 so the step's integer picks no model. A bare integer leaves the session's
-level. The session's own `/effort` is the scale too (below). The step-up on a fail streak (nudge `effort-step-up`) raises the level
-only; the tier is fixed at spawn. A tier that cannot run (provider logged
+level. The session's own `/effort` is the scale too (below). The step-up on a fail streak (nudge `effort-step-up`) raises the thinking
+budget only, not the level; the tier is fixed at spawn. A tier that cannot run (provider logged
 out, no tool support) falls back to the child default, said in the result.
 
 ### The main session's effort
@@ -1086,9 +1086,12 @@ level is an eval arm's setting. A level set with `/effort` in this session
 wins over all of it; a saved one from before is only the session's level
 (before 2026-11-27 a saved level also turned step effort off, so Harbor's
 effort.json made it inert). Step-up: after 2 failed tool results in a row,
-one level up the ladder of levels the model takes (minimal … max), at most
-its highest: never a level outside that set; back to the step's level when the step changes. A child's base is
-its step's effort, set at spawn.
+the thinking budget one rung up (below), at most 4 rungs; back to none when
+the step changes. It does not move the effort level (USER 2026-12-07:
+raise the thinking, not the model's effort). Until then it climbed the
+ladder of levels the model takes, and a fail streak sent max on every
+request after it, while the level barely changes how long the model thinks
+and the budget does. A child's base is its step's effort, set at spawn.
 
 ### Thinking budget
 
@@ -1097,6 +1100,10 @@ The effort word alone barely changes how long Qwen3.8 thinks (eval arm L3,
 that is doing also sends a thinking budget (`reasoning_budget_tokens`, with
 `reasoning_budget_message`): low 2048, medium 6144, high the request's
 whole reserve (max_tokens less 4096, the answer's room after the cut).
+Every budget is also at most a quarter of the context left (the window
+less this request's prompt; USER 2026-12-07): with a 131k window, about
+25k at a 30k prompt and 13k at an 80k one. A step-up's doubling stops
+there, as high's reserve does.
 `DUN_THINK_BUDGET="low=2048,medium=6144"` overrides (high too, by number).
 A step-up raises the budget one word per rung. Outside a step, in lean
 mode, the time is budgeted too (70% of reasoning tokens fell there): planning
@@ -1120,8 +1127,9 @@ carries the `thinkBudget` sent and its `thinkPhase` (step, plan, between).
 #### Thinking outside a step
 
 A step-up outside a step (no plan, or between steps) doubles the phase's
-budget per rung, at most the reserve, which is what high gets in a step:
-plan 6144, then 12288, 24576, and the reserve after that. Before 2026-12-05
+budget per rung, at most the reserve, which is what high gets in a step,
+and at most a quarter of the context left: plan 6144, then 12288, 24576,
+and the ceiling after that. Before 2026-12-05
 it moved only the effort word, which the measurement above says barely
 moves the thinking. The case that showed it was polyglot-c-py (lean,
 Qwen4-35B-A3B, saved medium, no plan, 2026-12-05). Failed results stepped
