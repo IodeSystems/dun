@@ -136,8 +136,11 @@ func TestRestart_DuringInFlightStart(t *testing.T) {
 	if _, changed, err := h.SetIndexExclude(ctx, mcpserver.ServerCode, ".claude/worktrees/", true); err != nil || !changed {
 		t.Fatalf("SetIndexExclude: changed=%v %v", changed, err)
 	}
-	// The restart must end with the server running its new settings, promptly.
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+	// The restart must end with the server running its new settings,
+	// promptly: well inside the old start's 20s timeout, even under -race
+	// (where the fresh start alone takes ~4s).
+	limit := 3 * time.Second * raceScale
+	for deadline := time.Now().Add(limit + 2*time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("server not running with the new settings: starts=%d\n%s",
 				countStarts(log), strings.Join(fakeLog(log), "\n"))
@@ -147,7 +150,7 @@ func TestRestart_DuringInFlightStart(t *testing.T) {
 			break
 		}
 	}
-	if d := time.Since(t0); d > 3*time.Second {
+	if d := time.Since(t0); d > limit {
 		t.Errorf("the restart took %s: the old start's timeout (20s) was not cancelled", d)
 	}
 	// One initial start, one restart: no duplicate from a cleared marker, no
