@@ -146,6 +146,20 @@ except Exception:
 if sys.argv[2] not in ids:
     sys.exit("abort: model %s not served; served: %s" % (sys.argv[2], ", ".join(map(str, ids))))
 ' "$models" "$DUN_MODEL" || exit 2
+# ...and answers a request with this key: /models alone passes while the
+# backend behind a proxy is down, or a key may list a model it cannot call or
+# have its budget spent (Carl 2026-12-07: a bad key "should not happen"
+# mid-run). One token; the key is sent, never printed.
+pf=$(mktemp)
+chat=$(curl -sS -m 300 -o /dev/stderr -w '%{http_code}' -H "Authorization: Bearer $DUN_LLM_KEY" \
+	-H 'Content-Type: application/json' "${DUN_URL%/}/chat/completions" \
+	-d "{\"model\":\"$DUN_MODEL\",\"max_tokens\":1,\"messages\":[{\"role\":\"user\",\"content\":\"ok\"}]}" 2>"$pf") || true
+if [ "$chat" != 200 ]; then
+	echo "abort: a one-token request to $DUN_MODEL answered ${chat:-nothing}: $(head -c 300 "$pf")"
+	rm -f "$pf"
+	exit 2
+fi
+rm -f "$pf"
 mkdir -p "$out"
 
 spent() {

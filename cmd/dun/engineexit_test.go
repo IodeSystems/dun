@@ -131,6 +131,9 @@ func TestEngineExitOnEndpointFailure(t *testing.T) {
 		"503":     errors.New("llm: retry budget 5m0s exhausted after 5m0s (last status 503)"),
 		"refused": errors.New(`llm: retry budget 5m0s exhausted after 4m56s of transport failures (last: Post "http://192.0.2.1/v1/chat/completions": dial tcp 192.0.2.1:80: connect: connection refused)`),
 		"timeout": errors.New(`llm: do: Post "http://192.0.2.1:5820/v1/chat/completions": dial tcp 192.0.2.1:5820: i/o timeout`),
+		"401":     errors.New(`llm: status 401: {"error":{"message":"unknown key","code":"invalid_api_key"}}`),
+		"403":     errors.New(`llm: status 403: {"error":{"message":"this key may not use the model","type":"permission_error"}}`),
+		"404":     errors.New(`llm: status 404: {"error":{"message":"model not found"}}`),
 	} {
 		t.Run(name, func(t *testing.T) {
 			code, types := runOneShot(t, failingRunner{err}, true)
@@ -138,6 +141,10 @@ func TestEngineExitOnEndpointFailure(t *testing.T) {
 				t.Errorf("exit %d, events %v; want %d with an error event", code, types, exitEndpoint)
 			}
 		})
+	}
+	// A 400 is about the request dun built, not the endpoint: still 1.
+	if code, _ := runOneShot(t, failingRunner{errors.New(`llm: status 400: {"error":{"message":"bad tool schema; 404 tokens"}}`)}, true); code != 1 {
+		t.Errorf("400: exit %d, want 1", code)
 	}
 	down := failingRunner{errors.New("llm: retry budget 5m0s exhausted after 5m0s (last status 503)")}
 	if code, _ := runOneShot(t, down, false); code != 0 {

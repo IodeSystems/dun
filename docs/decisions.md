@@ -3237,7 +3237,13 @@ corrallm/basalt, 4x time), each filed in aw4 and fixed together.
   finished (cmd/dun/headless_exit.go). The endpoint failing is
   `llm.TransientUpstream` (a gateway status, a 429, a dropped or refused
   connection, the retry budget spent on them), `harness.NetworkDown` (a dial
-  that timed out, no such host) or a spent key budget. stderr says which.
+  that timed out, no such host), a spent key budget, or the endpoint refusing
+  the key or the model (401, 403, 404). stderr says which.
+- **A bad key is caught before the run** (`run.sh`): after `/models` lists
+  the model, one one-token chat request with the run's key must answer 200,
+  or the run stops (exit 2) before any trial. `/models` alone passed while a
+  proxy's backend was down, and does not prove the key may call the model or
+  has budget left. The 401/403/404 exit 3 covers a key revoked mid-run.
 - **Why.** A dead endpoint is the harness's failure, not the model's, and
   harbor scored such trials 0.0 (i_1m92c4scr4r71hk0ags6cg: 17 trials on
   2026-12-04; i_1m8cj3vaq7r446xt3ns8ax: 2026-11-26). The exit 1 of 87b67834
@@ -3245,6 +3251,8 @@ corrallm/basalt, 4x time), each filed in aw4 and fixed together.
 - **The adapter passes on 3 only** (`examples/harbor/dun_agent.py`): harbor
   raises `NonZeroAgentExitCodeError`, and `run.sh` stops on it. An exit 1 (a
   400, the turn budget cut, max rounds) stays a model outcome, as it was
-  scored before. Open (Carl): whether 1 should fail the trial too.
+  scored before. Open (Carl): whether 1 should fail the trial too. Under a
+  --timeout a headless run has no round cap (turnlimit.go), so max rounds
+  no longer ends one.
 - **Only the last turn counts.** An endpoint that drops out and comes back
   cost a turn, not the run.
