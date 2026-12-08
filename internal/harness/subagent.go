@@ -165,9 +165,11 @@ func (s *subAgent) notify(text string) {
 
 // heartbeat reminds the parent that a child is still there.
 //
-// Not only a RUNNING one. An idle child is resident until dismissed and there
-// is no cap on how many, so a forgotten one costs its harness forever — and
-// "idle for 40 minutes" is precisely the shape of a leak.
+// Not only a RUNNING one. An idle child is resident until dismissed (closing
+// or dropping its step dismisses it). A session holds at most 2 × agents.max
+// children (agentlimits.go), so a forgotten one costs its harness and a slot
+// until it is ended — and "idle for 40 minutes" is precisely the shape of a
+// leak.
 func (s *subAgent) heartbeat() {
 	if s.hb == nil {
 		return
@@ -654,14 +656,20 @@ func (h *Harness) clientFor(provider, model string) (childRun, error) {
 // spawnAgentFor starts a child and registers it. The child is RUNNING when
 // this returns; the caller decides whether to wait for it. With node (a ready
 // one, planCanAssign) the child is given it before its first turn, and the
-// node's brief follows prompt. The model's only way here is spawnTool, which
-// always names a node (USER 2026-11-10); a child with no node is the tests'.
+// node's brief follows prompt. The only way here is leanAgentStart, under
+// spawnGated (agentlimits.go); a child with a node is the tests'.
 // dir is where it works ("" is h's workspace; subisolation.go).
 func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, model, effort, mode, dir, node string) (*subAgent, error) {
 	// One level, on every path (agentlimits.go): not only because a child's
 	// tool set has no agent tool.
 	if h.parent != nil {
 		return nil, errors.New(depthRefusal())
+	}
+	// The held bound too (agentlimits.go): the gate is the only way in
+	// today (leanAgentStart), and a new path must not hold children without
+	// bound.
+	if err := h.residentCheck(); err != nil {
+		return nil, err
 	}
 	if node != "" {
 		// Before the record is made, so the prompt kept (the agents pane,

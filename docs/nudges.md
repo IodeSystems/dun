@@ -65,7 +65,8 @@ internal/harness/agentlimits.go; docs/lean.md "One level, and limits".
 
 - `agents.max` (2, `DUN_AGENTS_MAX`): sub-agents running at once; over it a
   spawn is queued and its start is a notice. 0 is read as 1. `conduct.max`
-  is clamped to it.
+  is clamped to it. A session holds at most twice it (running, idle and
+  queued); a spawn there is refused, with the count and the way out.
 - `agents.notice_chars` (4000, `DUN_AGENTS_NOTICE_CHARS`): sub-agent report
   notices a parent turn reads; the rest fold into one line. 0: no fold.
 - `agents.budget` (0 = none, `DUN_AGENTS_BUDGET`): sub-agent tokens a

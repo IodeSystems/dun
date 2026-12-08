@@ -81,6 +81,31 @@ func (h *Harness) leanStepEnded(id string) {
 	}
 }
 
+// leanStepRelease is a step closed or dropped: its child is forgotten and
+// dismissed, and a spawn queued for it dropped. Once the step is closed no
+// dunctl verb names the child, so kept it would hold a harness and a held
+// slot (agentlimits.go) that nothing could free. Its transcript stays, and
+// a worktree with work in it (isolation.release). The answer's tail says
+// so; "" when the step had no child.
+func (h *Harness) leanStepRelease(id string) string {
+	h.lean.mu.Lock()
+	num, ok := h.lean.steps[id]
+	h.lean.mu.Unlock()
+	unqueued := h.unqueueStep(id)
+	h.leanStepEnded(id)
+	if unqueued {
+		return " Its queued sub-agent will not start."
+	}
+	if !ok {
+		return ""
+	}
+	sa := h.agentByID(num)
+	if sa == nil || sa.isDismissed() {
+		return ""
+	}
+	return " " + sa.quit()
+}
+
 // leanChildOwner is a step's owner line for child num.
 func leanChildOwner(num int) string { return "child " + strconv.Itoa(num) }
 

@@ -25,6 +25,13 @@ import (
 //     the start is a notice when a running child ends. A live child is a
 //     running one or one starting; an idle (finished) one is not. A tell
 //     that gives an idle child more work is not a spawn and is not held.
+//   - Held children (agents.max again): a session holds at most
+//     2 × agents.max children: running, starting, idle (finished, holding
+//     its harness for the parent's review) and queued. A spawn at it is
+//     refused, not queued (heldRefusal): the parent frees one by closing or
+//     dropping a step, whose child is then dismissed (leanStepRelease), or
+//     by stopping a child. Without it idle children accumulated with no
+//     bound (docs/decisions.md "A cap on held sub-agents").
 //   - agents.notice_chars (default 4000): the sub-agent report notices a
 //     parent turn reads; the rest fold into one line (queue.go).
 //   - agents.budget (default 0, none): sub-agent tokens a session spends
@@ -89,6 +96,10 @@ func (h *Harness) noticeChars() int  { return h.nudgeKnob(nudgeAgents, "notice_c
 func (h *Harness) agentsBudget() int { return h.nudgeKnob(nudgeAgents, "budget") }
 func (h *Harness) jobsMax() int      { return max(h.nudgeKnob(nudgeJobs, "max"), 1) }
 
+// agentsHeldMax is the most children a session holds at once: agents.max
+// running, and as many again idle or queued.
+func (h *Harness) agentsHeldMax() int { return 2 * h.agentsMax() }
+
 // queuedSpawn is a spawn waiting for a slot.
 type queuedSpawn struct {
 	what string // "step 3", "plan node n2": how the notices name it
@@ -123,6 +134,51 @@ func (h *Harness) runningAgents() int {
 	return n
 }
 
+// residentAgents is h's children that hold a harness: running or idle. A
+// dismissed child, and a resumed session's stopped one, hold nothing.
+func (h *Harness) residentAgents() (running, idle int) {
+	for _, sa := range h.agentList() {
+		switch st, _, _, _ := sa.snapshot(); st {
+		case agentRunning:
+			running++
+		case agentIdle:
+			idle++
+		}
+	}
+	return running, idle
+}
+
+// heldLocked is the children h holds and will: resident, starting and
+// queued. Caller holds spawnQ.mu. A start is counted twice for the moment
+// between its child's record and its reservation's end: a spawn then is
+// judged one too full, never one too empty.
+func (h *Harness) heldLocked() (running, idle, held int) {
+	running, idle = h.residentAgents()
+	return running, idle, running + idle + h.spawnQ.starting + len(h.spawnQ.waiting)
+}
+
+// heldRefusal is a spawn's answer at agentsHeldMax: what is held, the
+// limit, and how to free one.
+func (h *Harness) heldRefusal(running, idle, held int) error {
+	return fmt.Errorf("agents.max: this session holds %d sub-agents (%d running, %d idle, %d queued or starting), the most it holds "+
+		"(2 × agents.max %d); an idle one keeps its context until it is ended. No new sub-agent starts or queues until one ends: "+
+		"close or drop a finished step (dunctl plan close N, or dunctl plan drop N --reason \"…\"; its child is dismissed), "+
+		"or dunctl agent stop N ends a step's child. Or do the work here; the user can raise the limit (/limits agents <n>)",
+		held, running, idle, held-running-idle, h.agentsMax())
+}
+
+// residentCheck refuses a child's start when h already has agentsHeldMax
+// resident children. spawnGated counts what is starting and queued too;
+// this is the same bound at spawnAgentFor, so a path that skips the gate
+// cannot pass it (a gated start is its own starting, not yet resident).
+func (h *Harness) residentCheck() error {
+	running, idle := h.residentAgents()
+	if running+idle >= h.agentsHeldMax() {
+		return h.heldRefusal(running, idle, running+idle)
+	}
+	return nil
+}
+
 // agentsLive is running children plus spawns starting.
 func (h *Harness) agentsLive() int {
 	h.spawnQ.mu.Lock()
@@ -134,7 +190,11 @@ func (h *Harness) agentsLive() int {
 func (h *Harness) agentSlotFree() bool {
 	h.spawnQ.mu.Lock()
 	defer h.spawnQ.mu.Unlock()
-	return len(h.spawnQ.waiting) == 0 && h.runningAgents()+h.spawnQ.starting < h.agentsMax()
+	if len(h.spawnQ.waiting) > 0 || h.runningAgents()+h.spawnQ.starting >= h.agentsMax() {
+		return false
+	}
+	_, _, held := h.heldLocked()
+	return held < h.agentsHeldMax()
 }
 
 // childTokens is what h's children have spent, every run.
@@ -161,7 +221,8 @@ func (h *Harness) budgetCheck() error {
 
 // spawnGated starts a child with start when a slot is free; otherwise it
 // queues it and says so. start is the whole spawn (its checks included);
-// it runs on this goroutine when a slot is free, else later on another.
+// it runs on this goroutine when a slot is free, else later on another. At
+// agentsHeldMax children held it refuses: a queue past it would only grow.
 func (h *Harness) spawnGated(e *queuedSpawn) (string, bool, error) {
 	if h.parent != nil {
 		return "", false, errors.New(depthRefusal())
@@ -171,7 +232,12 @@ func (h *Harness) spawnGated(e *queuedSpawn) (string, bool, error) {
 	}
 	q := &h.spawnQ
 	q.mu.Lock()
-	live, lim := h.runningAgents()+q.starting, h.agentsMax()
+	running, idle, held := h.heldLocked()
+	if held >= h.agentsHeldMax() {
+		q.mu.Unlock()
+		return "", false, h.heldRefusal(running, idle, held)
+	}
+	live, lim := running+q.starting, h.agentsMax()
 	if len(q.waiting) == 0 && live < lim {
 		q.starting++
 		q.mu.Unlock()

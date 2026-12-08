@@ -405,8 +405,9 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 			if already {
 				return fmt.Sprintf("Step %s is %s.", p.ID, done) + h.leanReadyLine(), nil
 			}
+			released := ""
 			if to == taskgraph.Done || to == taskgraph.Dropped {
-				h.leanStepEnded(p.ID)
+				released = h.leanStepRelease(p.ID) // its child is dismissed (agentlimits.go)
 			}
 			if to == taskgraph.Done {
 				h.leanMarkClosed(p.ID)
@@ -415,7 +416,7 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 				h.leanStartByModel(p.ID) // the model's choice wins
 			}
 			h.leanSettle()
-			return fmt.Sprintf("Step %s is %s.", p.ID, done) + h.leanReadyLine(), nil
+			return fmt.Sprintf("Step %s is %s.", p.ID, done) + released + h.leanReadyLine(), nil
 		})
 	}
 	none := func(planParams) string { return "" }

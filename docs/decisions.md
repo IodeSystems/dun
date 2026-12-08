@@ -506,7 +506,7 @@ UI rules are in `ui-decisions.md`, retrieval in `surfacing.md`.
   carries `tell`, `resume`, `quit`. Spawn is async; `wait:true` opts out. A
   child going idle fires the monitor, which is news and drives a turn.
   Children are resident until dismissed and re-askable, with no concurrency
-  cap. Model per spawn with a config default. Session end kills children; on
+  cap (since capped: "A cap on held sub-agents", below). Model per spawn with a config default. Session end kills children; on
   resume they report stopped and restart via `agent_monitor(resume:)`. The
   human gets a dedicated agents pane. Children do not get `ship`'s landing
   modes. Worktree: see the next bullet.
@@ -543,8 +543,9 @@ UI rules are in `ui-decisions.md`, retrieval in `surfacing.md`.
   hint says `git -C <repo> merge <branch>`. `dir` is a spawn's only: with
   `id` it is refused unless it is where that agent works. It is kept in
   `<sub>.iso.json`, so a resume goes back to the same directory.
-- **Known risks:** resident children with no cap accumulate; the pane makes it
-  visible, nothing prevents it. A shared-tree child writing freely means the
+- **Known risks:** resident children with no cap accumulated; the pane made
+  it visible, nothing prevented it (fixed 2026-12-08: "A cap on held
+  sub-agents", below). A shared-tree child writing freely means the
   parent's `ship` can find dirt that is not its own. Children do not use the
   turn clock. Per-spawn `worktree:"branch"` children were deferred until
   shared-tree children show how often one is needed.
@@ -2833,6 +2834,44 @@ history.
 - **Not built**: the TUI status line "agents r/M". The activity strip lists
   running agents already; a count against the limit needs the limit in an
   engine event and a place in the status rows: a design call.
+
+## A cap on held sub-agents (2026-12-08; aw4 i_1m5r9bwxp05dkq9z3tcjhr)
+
+- **The gap.** `agents.max` counted running and starting children only. An
+  idle (finished) child holds its harness until it is dismissed, and
+  closing or dropping a step forgot its child without dismissing it, so a
+  plan of N steps left N idle children that no `dunctl` verb could name
+  (they are addressed by step). The queue had no bound either. The promise
+  (sp_1m7j2ax5230bk99npxr3b5: "a session at its cap refuses further spawns
+  and reports the cap on the refusal") was false.
+- **Decided: two bounds from the one knob.** No new setting.
+  - `agents.max` children *run* at once; over it a spawn is queued, as
+    before ("Queue, not refuse, over agents.max" stands: it is Carl's call
+    and the queue keeps the order asked for).
+  - A session *holds* at most `2 × agents.max` children: running, starting,
+    idle and queued. A spawn at it is refused, not queued, and the refusal
+    names the count, the limit and the ways out (close or drop a finished
+    step, `dunctl agent stop N`, or `/limits agents <n>`). Why 2×: at the
+    default 2 a model can still queue as many spawns as run, and hold as
+    many finished children for review as run; past that a queue only grows
+    and an idle child only costs. One knob means `/limits agents 4` raises
+    both, which is what someone who wants more parallelism means.
+  - Closing or dropping a step dismisses its child (`leanStepRelease`) and
+    takes a queued spawn for it out of the queue. Without that the held cap
+    would fill with unnameable children and refuse forever. A dismissal keeps
+    the transcript and a worktree that holds work (`isolation.release`); a
+    stopped child of a resumed session holds no harness and is not counted.
+- **Every path.** The gate (`spawnGated`) checks the held bound;
+  `spawnAgentFor` checks resident children against the same bound, so a
+  future path that skips the gate cannot hold children without one. Today
+  `leanAgentStart`, under the gate, is `spawnAgentFor`'s only caller: the
+  legacy agent tool and plan-node spawn no longer exist, so the issue's
+  "the legacy paths may not honour agents.max" has nothing left to fix.
+  The conductor dispatches only when `agentSlotFree`, which now also needs
+  a held place, so it waits rather than raising a refusal notice each tick.
+- **Not done:** the promise's wording for the running bound still says
+  "refuses"; the code queues. Amending the spec to say "queues over
+  agents.max, refuses at twice it" is Carl's.
 
 ## Lean per-server MCP mode (Carl 2026-11-30; aw4 i_1m8qd8bnp4rj3a7acxwx5v)
 

@@ -334,3 +334,81 @@ func TestAgentRun_OverlapWarns(t *testing.T) {
 		t.Errorf("overlap: %q %q", out, msg)
 	}
 }
+
+// A session holds at most 2 × agents.max children: running, idle and
+// queued. A spawn at it is refused, with the count and the way out; an idle
+// child counts until its step is closed, which dismisses it.
+func TestAgentsHeld_RefusedAtTwiceMax(t *testing.T) {
+	g := newGate()
+	h, _ := leanHarness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
+	addSteps(t, h, "a", "b", "c", "d", "e")
+	for _, id := range []string{"1", "2", "3", "4"} {
+		if _, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": id}); msg != "" {
+			t.Fatalf("run %s: %q", id, msg)
+		}
+	}
+	_, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "5"})
+	for _, want := range []string{"agents.max: this session holds 4 sub-agents (2 running, 0 idle, 2 queued or starting)",
+		"(2 × agents.max 2)", "dunctl plan close N", "dunctl agent stop N", "/limits agents"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("fifth: want %q in %q", want, msg)
+		}
+	}
+	if h.spawnQueuedFor("5", "") {
+		t.Fatal("the refused spawn was queued")
+	}
+	// Steps 1 and 2 end (idle, held for review); 3 and 4 start.
+	g.open(2)
+	waitUntil(t, "the queued starts", func() bool {
+		r, i := h.residentAgents()
+		return r == 2 && i == 2
+	})
+	_, msg = ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "5"})
+	if !strings.Contains(msg, "holds 4 sub-agents (2 running, 2 idle, 0 queued or starting)") {
+		t.Fatalf("idle children not counted: %q", msg)
+	}
+	// The gate's bound holds at spawnAgentFor too, whatever the path.
+	if _, err := h.spawnAgentFor(context.Background(), "x", "", "", "", "", "", "", ""); err == nil || !strings.Contains(err.Error(), "holds 4 sub-agents") {
+		t.Fatalf("spawnAgentFor past the gate: %v", err)
+	}
+	// Closing a finished step dismisses its child, and frees a place.
+	var idle *subAgent
+	for _, sa := range h.agentList() {
+		if st, _, _, _ := sa.snapshot(); st == agentIdle && sa.leanStep == "1" {
+			idle = sa
+		}
+	}
+	if idle == nil {
+		t.Fatal("no idle child on step 1")
+	}
+	out, msg := ctlCall(t, h, h.lean.token, "plan.close", map[string]any{"id": "1", "account": "checked"})
+	if msg != "" || !strings.Contains(out, "Dismissed agent #") {
+		t.Fatalf("close: %q %q", out, msg)
+	}
+	if !idle.isDismissed() {
+		t.Fatal("the closed step's child is still resident")
+	}
+	if out, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "5"}); msg != "" || !strings.Contains(out, "queued: 2 running") {
+		t.Fatalf("after the close: %q %q", out, msg)
+	}
+}
+
+// Dropping a step whose spawn is queued takes the spawn out of the queue.
+func TestAgentsHeld_DropUnqueues(t *testing.T) {
+	g := newGate()
+	h, _ := leanHarness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
+	addSteps(t, h, "a", "b", "c")
+	for _, id := range []string{"1", "2", "3"} {
+		ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": id})
+	}
+	if !h.spawnQueuedFor("3", "") {
+		t.Fatal("step 3 not queued")
+	}
+	out, msg := ctlCall(t, h, h.lean.token, "plan.drop", map[string]any{"id": "3", "reason": "not needed"})
+	if msg != "" || !strings.Contains(out, "queued sub-agent will not start") {
+		t.Fatalf("drop: %q %q", out, msg)
+	}
+	if h.spawnQueuedFor("3", "") {
+		t.Error("the dropped step's spawn is still queued")
+	}
+}

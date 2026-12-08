@@ -795,6 +795,13 @@ instead. Off with `DUN_PLAN_HANDOFF=0`.
   N` takes it out, and the start is a notice, `[agents] the queued sub-agent
   on step N started (it waited 40s): …`. First in, first out. A tell that
   gives an idle child more work is not a spawn and is not held.
+- **Held children** (2 × agents.max): a session holds at most twice
+  agents.max children, running, starting, idle and queued. A run at it is
+  refused, not queued: `agents.max: this session holds 4 sub-agents (2
+  running, 2 idle, 0 queued or starting), the most it holds (2 × agents.max
+  2); …` with the ways out. Closing or dropping a step dismisses its child
+  (the answer ends `Dismissed agent #K. Its transcript is at …`) and takes
+  a queued run for it out of the queue; `dunctl agent stop N` ends one.
 - **agents.budget** (default 0: none; `DUN_AGENTS_BUDGET`, `/limits budget
   N`): sub-agent tokens a session spends (every child's total); at it a
   spawn, or a queued start, is refused with the count. Running children go on.
