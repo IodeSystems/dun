@@ -450,11 +450,17 @@ func CallMax(ctx context.Context, path string, req Request, maxReply int) (Reply
 	if err != nil {
 		return Reply{}, err
 	}
-	if _, err := c.Write(append(b, '\n')); err != nil {
-		return Reply{}, err
-	}
+	// A server that refuses the peer (SetPeerCheck) replies and closes before
+	// reading the request, so the write can fail with a broken pipe while the
+	// refusal already sits in this end's receive buffer. Read it before
+	// reporting the write error: the refusal is the answer (the
+	// TestAuthAndPeerCheck flake, i_1m8sxcb8f2rgn0as25ekp7, 2026-12-07).
+	_, werr := c.Write(append(b, '\n'))
 	line, err := readLine(bufio.NewReaderSize(c, 64<<10), maxReply, "reply")
 	if err != nil {
+		if werr != nil {
+			return Reply{}, werr
+		}
 		return Reply{}, fmt.Errorf("control socket %s: no reply: %w", path, err)
 	}
 	var rep Reply
