@@ -273,6 +273,16 @@ func checkDundBuild(ac *attachConn, sc *bufio.Scanner) (notes []string, reexec s
 		}
 		return nil, ""
 	}
+	// Another protocol version: nothing translates (proto.Version's bump
+	// rule), so say it plainly rather than misread its events
+	// (i_1m9aqj16352vt757ke3ppw; the ACP bridge does the same).
+	if verr := proto.CheckVersion(ev); verr != nil {
+		if once("proto " + verr.Error()) {
+			return []string{"dund speaks " + verr.Error() + ": stop it (" + killLine() +
+				") and start dun again from one build; sessions are kept, a running turn is cut"}, ""
+		}
+		return nil, ""
+	}
 	r, ok := ev.Payload.(*proto.HelloReply)
 	if !ok || r.Version == buildinfo.Version || r.Version == "dev" || buildinfo.Version == "dev" {
 		return nil, ""

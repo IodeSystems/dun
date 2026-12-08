@@ -282,3 +282,55 @@ func TestCheckDundBuild(t *testing.T) {
 		t.Fatalf("file now dund's build: asked=%d %v %q", asked, n, re)
 	}
 }
+
+// A dund of another protocol version is said once, plainly, and nothing
+// else is asked of it (i_1m9aqj16352vt757ke3ppw).
+func TestCheckDundBuildOtherProtocol(t *testing.T) {
+	t.Cleanup(func() { attachNow.Store(nil) })
+	upgradeAsked = map[string]bool{}
+	sock := filepath.Join(t.TempDir(), "d.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	var cmds []string
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			sc := bufio.NewScanner(c)
+			for sc.Scan() {
+				var cmd proto.Command
+				_ = json.Unmarshal(sc.Bytes(), &cmd)
+				cmds = append(cmds, cmd.Type)
+				ev := proto.NewEvent(&proto.HelloReply{Version: "v9.9.9", Upgradable: true, Coordinated: true})
+				ev.V = proto.Version + 1
+				ev.Re = cmd.CID
+				_ = json.NewEncoder(c).Encode(ev)
+			}
+		}
+	}()
+	check := func() []string {
+		c, err := net.Dial("unix", sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		n, _ := checkDundBuild(&attachConn{c: c}, bufio.NewScanner(c))
+		return n
+	}
+	if n := check(); len(n) != 1 || !strings.Contains(n[0], "protocol v") || !strings.Contains(n[0], "kill $(cat ") {
+		t.Fatalf("first: %v", n)
+	}
+	if n := check(); len(n) != 0 {
+		t.Fatalf("said twice: %v", n)
+	}
+	for _, c := range cmds {
+		if c == "upgrade" {
+			t.Fatal("a dund of another protocol was asked to upgrade")
+		}
+	}
+}
