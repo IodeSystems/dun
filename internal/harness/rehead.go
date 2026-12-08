@@ -97,8 +97,20 @@ func supersededReads(entries []agent.Entry) map[string]string {
 	return out
 }
 
-// rehead is the Shaper's Rehead hook. Reports whether it changed the context.
+// rehead is the Shaper's Rehead hook: superseded reads stubbed, then
+// oversized entries clipped (foldclip.go). Reports whether it changed the
+// context; the Shaper then measures again before it folds.
 func (h *Harness) rehead(ctx context.Context, sessionID string) bool {
+	stubbed := h.restubReads(ctx, sessionID)
+	clipped := 0
+	if sh := h.shaper; sh != nil {
+		clipped = h.clipOversized(ctx, sessionID, sh.Policy.BudgetTokens, sh.Estimate)
+	}
+	return stubbed || clipped > 0
+}
+
+// restubReads stubs the older copies of repeated reads.
+func (h *Harness) restubReads(ctx context.Context, sessionID string) bool {
 	entries, err := h.store.Context(ctx, sessionID)
 	if err != nil {
 		return false

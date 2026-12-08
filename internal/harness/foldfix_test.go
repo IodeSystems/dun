@@ -183,8 +183,10 @@ func runFoldFixture(t *testing.T, f *foldfix.Fixture, inner agent.LLMRunner, rou
 	if f.LODChars > 0 {
 		policy.LODTruncateAboveChars = f.LODChars
 	}
+	// Rehead as a session wires it (harness.go): reads re-headed and
+	// oversized entries clipped before a fold (foldclip.go).
 	sh := &agent.Shaper{Store: h.store, Runner: inner, Estimate: est, Policy: policy,
-		Pause: h.foldPause, ToolLOD: toolLOD()}
+		Pause: h.foldPause, ToolLOD: toolLOD(), Rehead: h.rehead}
 	if f.System != "" {
 		sh.SessionPrefix = agent.SessionPrefix{System: f.System}
 	}
