@@ -811,6 +811,9 @@ type Skill struct {
 	Description string `json:"description"`
 	Source      string `json:"source"`
 	UserOnly    bool   `json:"userOnly,omitempty"`
+	// Off: switched off (/skill off): the model may not load it, and an
+	// ACP editor does not offer it.
+	Off bool `json:"off,omitempty"`
 }
 
 type Prompt struct {

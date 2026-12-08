@@ -461,7 +461,7 @@ func memoriesListing(ms []memory.Info, on bool) string {
 func catalogEvent(h *harness.Harness) *proto.Catalog {
 	c := &proto.Catalog{Skills: []proto.Skill{}, Prompts: []proto.Prompt{}}
 	for _, s := range h.Skills() {
-		c.Skills = append(c.Skills, proto.Skill{Name: s.Name, Description: s.Description, Source: s.Source, UserOnly: s.UserOnly})
+		c.Skills = append(c.Skills, proto.Skill{Name: s.Name, Description: s.Description, Source: s.Source, UserOnly: s.UserOnly, Off: !h.SkillOn(s.Name)})
 	}
 	for _, p := range h.Prompts() {
 		pp := proto.Prompt{Server: p.Server, Name: p.Name, Description: p.Description}

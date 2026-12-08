@@ -48,6 +48,8 @@ type session struct {
 	cancel   bool            // a session/cancel waits for the turn's end
 	streamed bool            // the reply's text came as tokens
 	commands map[string]bool // dun's command names, for slash prompts
+	cmds     *proto.Commands // dun's command list, as last sent
+	skills   []proto.Skill   // the skills that are on, from the catalog (skills.go)
 	late     []time.Time     // commands slashWait answered, owed their reply until then (turns.go)
 	ask      *proto.Ask      // a question asked as text: the next prompt answers it
 	// suspended: the engine stopped with a question open (done suspended):
@@ -394,6 +396,8 @@ func (s *session) handle(ev proto.Event) {
 		s.onAgents(p)
 	case *proto.Commands:
 		s.onCommands(p)
+	case *proto.Catalog:
+		s.onCatalog(p)
 	case *proto.Settings:
 		s.onConfig(func(c *config) { c.settings = p })
 	case *proto.Models:
@@ -525,6 +529,8 @@ func (s *session) onSnapshot(ev proto.Event, sn *proto.Snapshot) {
 		switch p := st.Payload.(type) {
 		case *proto.Commands:
 			s.onCommands(p)
+		case *proto.Catalog:
+			s.onCatalog(p)
 		case *proto.Settings:
 			s.onConfig(func(c *config) { c.settings = p })
 		case *proto.Usage:
@@ -633,9 +639,10 @@ func (s *session) onCommands(c *proto.Commands) {
 	for _, it := range c.Items {
 		s.commands[it.Name] = true
 	}
+	s.cmds = c
 	s.mu.Unlock()
 	s.onConfig(func(cfg *config) { cfg.effort = effortSpec(c) })
-	s.update(sdk.SessionUpdate{AvailableCommandsUpdate: &sdk.SessionAvailableCommandsUpdate{AvailableCommands: availableCommands(c)}})
+	s.sendCommands() // with the skills' (skills.go)
 }
 
 // isCommand reports whether a prompt is one of dun's slash commands.

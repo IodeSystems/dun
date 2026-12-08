@@ -207,7 +207,7 @@ prompt ends. Not yet run against an editor.
 | `tool_call` | `tool_call`, `in_progress`, kind from the table below, `title` the tool and its main argument (exec as `bash: <command>`, first line, 80 characters), `locations` the files its arguments name, `rawInput` the arguments |
 | `tool_result` | `tool_call_update`, `completed` or `failed` (`is_error`); content: the result text, then a `diff` per `edits[]` file (`oldText` absent for a created file); a `skipped` edit is a text line naming the file and why |
 | `plan` | `plan`: the tree in order, a repeat row once, dropped rows left out; todo and blocked are `pending` (ACP has no blocked), doing `in_progress`, done `completed`; a ready todo is priority `high`, the rest `medium`. Since ACP has no blocked, a blocked entry's text says it: a blocked node no child owns (it waits on the person) reads `Waiting on you: <why> (<title>)`; one a child owns (`child N`, `agent:N`) reads `Blocked: <title>: <why>` at `medium`. Waiting on you is the least urgent of what waits on the person, after a permission and a question (see "Questions"; Carl 2026-12-07), but neither of those is ever a plan entry, so within the plan it stays `high`: the person's to act on, beside a ready todo (the agent's). A node's why is free text with no kind, so the bridge cannot tell a node waiting on a question from other waiting. A turn that ends (`end_turn`) with nodes blocked on the person ends on them: the agent's last text is `Waiting on you:` and each node's title and why, said once per change of that list, not at every turn's end. Before 2026-12-07 such a node read as an untouched todo and the turn ended "done" with its question unseen (i_1m92ax8046wc7yxanm0hjs). The question is text, not a `session/request_permission`: a blocked node is not a question the engine holds open, and a turn's end cannot wait on an answer. An editor that advertises `clientCapabilities.plan` (or JetBrains Air's `planContentDelta` or `planFile` in `_meta.jetbrains.air.capabilities`) gets the same entries as the unstable `plan_update` instead (`plan.type` `items`, `planId` `dun-<session id>`: a session has one plan), as the plan-operations RFD says to. The plan persists: the engine says it once at start when it has rows (so dund's snapshot and `session/load` carry it), and the bridge keeps the last plan sent and sends it again at the start and at the end of each prompt (an editor may clear its plan per turn; each update replaces the plan, so a resend is harmless) |
-| `commands` | `available_commands_update`; a command's usage (or its choices) is the input hint |
+| `commands`, `catalog` | `available_commands_update`: dun's commands, a command's usage (or its choices) its input hint; then the skills that are on (see "Skills"), sent again when the catalog's skills change |
 | `user` (another client's) | `user_message_chunk` |
 | `request` (done), `spend` and `usage` | `usage_update`, see "Usage, context and cost" |
 
@@ -307,6 +307,36 @@ plan, besides the `plan` update), `/mcp tools`, `/suggest`. A plan event
 with no message answers only the bare `/plan`: `/plan summary` ends on its
 summary, not on the plan it sends while summarizing. Before 2026-12-07
 these showed nothing in the editor (i_1m99h9epd9wgnp38dak8ey).
+
+### Skills
+
+The TUI offers skills through its own `/skill`, which the engine's command
+list does not carry; before 2026-12-08 an editor saw no skill, and
+`/skill <name>` reached the model as plain text. The bridge now offers
+them from the session's `catalog` event (the skills the engine found from
+the session's cwd: `.dun/skills`, `.claude/skills`, `~/.dun/skills`,
+`~/.claude/skills`, MCP servers), each that is on as a command of its own:
+
+- `/<name>` per skill, its description the skill's. A user-only skill
+  (`disable-model-invocation: true`) is offered too: a person starting it
+  is what it is for. A skill switched off (`/skill off`, `proto.Skill.off`)
+  is not offered.
+- A skill whose name one of dun's commands has keeps the command on the
+  bare name; the skill is offered as `skill <name>` (Carl, 2026-12-08).
+- `/skill <name> [text]` works for every skill; `/skill` alone (or `list`,
+  `info`) is the bridge's own answer, the list; `/skill drafts|show|
+  approve|reject …` go to the engine (the skill drafts' review).
+
+Choosing one sends the message the TUI's `/skill <name> [text]` sends
+(`harness.SkillUse`): ``Use the skill <name> (run `dunctl skill show
+<name>` first): <text>``. The model loads it through bash, as any lean
+session does: the engine is the same as the TUI's, with `dunctl` first on
+bash's PATH, the session's `DUN_*` variables, and the project root the
+ACP cwd (checked end to end 2026-12-08: `dunctl skill ls` and `show` find
+the cwd's `.dun/skills`). The list is sent again whenever the skills
+change: on disk (the engine's poll, `CheckSkills`) or switched on or off
+(the engine sends the catalog after a skills switch). Code:
+`internal/acp/skills.go`.
 
 ### Prompts while a turn runs
 

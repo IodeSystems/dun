@@ -399,7 +399,14 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 		// on it when the action has one (switches.go). Detached: a change
 		// rebuilds the tool set, which waits for a running turn.
 		if id == "switches" {
-			go func() { em.emit(switchesEvent(h, action)) }()
+			go func() {
+				em.emit(switchesEvent(h, action))
+				// A skill switched on or off: the catalog says which are on,
+				// and an ACP editor's command list follows it.
+				if strings.HasPrefix(action, "skills ") {
+					em.emit(catalogEvent(h))
+				}
+			}()
 			return
 		}
 		// /rag projects: dund's project sets and their settings, after an

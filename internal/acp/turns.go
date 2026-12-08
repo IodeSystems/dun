@@ -82,8 +82,17 @@ func (s *session) submit(text string, imgs ...proto.Image) (*prompt, error) {
 	if err := s.retryBad(); err != nil {
 		return nil, err
 	}
+	// A skill's command (skills.go): the turn that uses it, or the bridge's
+	// own answer.
+	use, reply, skillCmd := s.skillPrompt(text)
+	if reply != "" {
+		return s.answered(reply), nil
+	}
+	if use != "" {
+		text = use
+	}
 	p := &prompt{done: make(chan outcome, 1)}
-	isCmd := s.isCommand(text)
+	isCmd := skillCmd || s.isCommand(text)
 	s.mu.Lock()
 	ask := s.ask
 	if ask != nil && s.engineIdle && !s.suspended {

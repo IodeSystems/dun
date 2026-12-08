@@ -1,0 +1,147 @@
+package acp
+
+import (
+	"slices"
+	"strings"
+
+	sdk "github.com/coder/acp-go-sdk"
+
+	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/proto"
+)
+
+// Skills as the editor's commands (docs/acp.md "Skills"). dun's engine
+// sends its skills in the catalog event; the TUI offers them through its
+// own /skill, which the engine's command list does not carry. Here each
+// skill that is on is a command of its own, /<name>, beside dun's: chosen,
+// it sends the turn the TUI's /skill <name> [text] sends (harness.SkillUse),
+// so the model loads it with `dunctl skill show <name>`. A skill whose name
+// a dun command already has keeps the dun command on the bare name and is
+// offered as "skill <name>". /skill alone lists them; /skill drafts|show|
+// approve|reject are the engine's (the skill drafts' review).
+
+// skillDraftVerbs are /skill's words the engine carries out
+// (cmd/dun/commands.go routeSlash).
+var skillDraftVerbs = []string{"drafts", "show", "approve", "reject"}
+
+// onCatalog keeps the skills that are on and offers them again when the
+// set changed.
+func (s *session) onCatalog(c *proto.Catalog) {
+	var on []proto.Skill
+	for _, k := range c.Skills {
+		if !k.Off {
+			on = append(on, k)
+		}
+	}
+	s.mu.Lock()
+	same := slices.Equal(on, s.skills)
+	s.skills = on
+	s.mu.Unlock()
+	if !same {
+		s.sendCommands()
+	}
+}
+
+// sendCommands sends the editor dun's commands and the skills' as one list.
+func (s *session) sendCommands() {
+	s.mu.Lock()
+	c, skills := s.cmds, s.skills
+	s.mu.Unlock()
+	if c == nil {
+		c = &proto.Commands{}
+	}
+	s.update(sdk.SessionUpdate{AvailableCommandsUpdate: &sdk.SessionAvailableCommandsUpdate{AvailableCommands: commandList(c, skills)}})
+}
+
+// commandList is dun's commands, then /skill and each skill's.
+func commandList(c *proto.Commands, skills []proto.Skill) []sdk.AvailableCommand {
+	out := availableCommands(c)
+	if len(skills) == 0 {
+		return out
+	}
+	taken := map[string]bool{"skill": true}
+	for _, ac := range out {
+		taken[strings.ToLower(ac.Name)] = true
+	}
+	hint := func(h string) *sdk.AvailableCommandInput {
+		return &sdk.AvailableCommandInput{Unstructured: &sdk.UnstructuredCommandInput{Hint: h}}
+	}
+	out = append(out, sdk.AvailableCommand{Name: "skill", Input: hint("<name> [text]"),
+		Description: "use a skill: /skill <name> [what for]; alone, lists them"})
+	for _, k := range skills {
+		name := k.Name
+		if taken[strings.ToLower(name)] {
+			name = "skill " + k.Name
+		}
+		d := k.Description
+		if k.UserOnly {
+			d += " (a skill only you start)"
+		}
+		out = append(out, sdk.AvailableCommand{Name: name, Description: d, Input: hint("[what for]")})
+	}
+	return out
+}
+
+// skillPrompt reads a prompt as a skill's command. use is the message to
+// send for /<skill> [text] or /skill <skill> [text]; reply is an answer the
+// bridge gives itself (the list, a name it does not know); cmd: the line
+// is the engine's /skill (the drafts). All empty: not a skill's.
+func (s *session) skillPrompt(text string) (use, reply string, cmd bool) {
+	line, ok := strings.CutPrefix(strings.TrimSpace(text), "/")
+	if !ok {
+		return "", "", false
+	}
+	name, rest, _ := strings.Cut(line, " ")
+	s.mu.Lock()
+	skills := s.skills
+	dun := s.commands[strings.ToLower(name)]
+	s.mu.Unlock()
+	known := func(n string) bool {
+		return slices.ContainsFunc(skills, func(k proto.Skill) bool { return k.Name == n })
+	}
+	if name != "skill" {
+		if !dun && known(name) {
+			return harness.SkillUse(name, rest), "", false
+		}
+		return "", "", false
+	}
+	if dun {
+		return "", "", false // an engine that has its own /skill
+	}
+	arg, more, _ := strings.Cut(strings.TrimSpace(rest), " ")
+	switch {
+	case arg != "" && known(arg):
+		return harness.SkillUse(arg, more), "", false
+	case slices.Contains(skillDraftVerbs, arg):
+		return "", "", true
+	case arg == "" || arg == "list" || arg == "info":
+		return "", skillListing(skills), false
+	}
+	return "", "no skill " + arg + " is on in this session (/skill lists them; the TUI's /skill turns one on)", false
+}
+
+// skillListing is bare /skill's answer.
+func skillListing(skills []proto.Skill) string {
+	if len(skills) == 0 {
+		return "no skills — add <name>/SKILL.md under ~/.dun/skills or .dun/skills (Claude Code's ~/.claude/skills is read too)"
+	}
+	var b strings.Builder
+	b.WriteString("skills (/<name> [what for] or /skill <name> [what for] uses one):\n")
+	for _, k := range skills {
+		b.WriteString("- " + k.Name + ": " + k.Description)
+		if k.UserOnly {
+			b.WriteString(" (only you start it)")
+		}
+		b.WriteString("\n")
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// answered is a prompt the bridge answers itself: msg as the agent's text,
+// the turn ended.
+func (s *session) answered(msg string) *prompt {
+	s.text(slashText(msg))
+	p := &prompt{done: make(chan outcome, 1)}
+	p.resolve(outcome{stop: sdk.StopReasonEndTurn})
+	return p
+}
