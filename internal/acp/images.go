@@ -34,7 +34,7 @@ import (
 // engine's (harness/images.go); a refusal comes back as proto.ImageRefused.
 
 // imageMax is the most bytes of one image the bridge takes. The TUI has no
-// cap; the engine scales an image to 1568 px before it sends it, so this
+// cap; the engine scales an image to the model's edge before it sends it, so this
 // only bounds what the bridge decodes and writes for a client.
 const imageMax = 20 << 20
 

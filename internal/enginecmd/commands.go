@@ -255,16 +255,17 @@ func OwnCommands(iso string) []proto.CommandSpec {
 				"/limits deadline 45m gives the session 45 minutes (or an RFC3339 time); off clears it; default goes back to --deadline / DUN_DEADLINE. At the deadline the model writes a status of what is done and what is left and calls stop running.\n" +
 				"/limits agents 4 sets one for this session; /limits agents default goes back to config.json, the env or the default. " +
 				"dun nudges set agents.max 4 saves one in config.json; dun nudges reset agents.max removes it."},
-		{Name: "media", Usage: "[images|audio|video|pdf send|off|auto | cap [<kind>] <size>|default | scale on|off | scaler <path>|auto|none]", Group: "session",
+		{Name: "media", Usage: "[images|audio|video|pdf send|off|auto | cap [<kind>] <size>|default | edge <px>|auto | scale on|off | scaler <path>|auto|none]", Group: "session",
 			Choices: choices("images", "send|off|auto: images file_read returns; auto is off for a model that cannot read them and has no vision model",
 				"audio", "send|off|auto", "video", "send|off|auto", "pdf", "send|off|auto",
 				"cap", "[<kind>] <size>: the largest file a read sends, e.g. cap 20MB, cap video 50MB; default is 5 MiB",
-				"scale", "on|off: shrink an image over 1568 px or a file over its cap; off sends it as is or not at all",
+				"edge", "<px>|auto: an image's long side; auto is 1568 for an Anthropic model, 2048 for any other (or DUN_IMAGE_EDGE)",
+				"scale", "on|off: shrink an image over its edge or a file over its cap; off sends it as is or not at all",
 				"scaler", "<path> of magick, convert, ffmpeg or vipsthumbnail; auto finds one on PATH; none uses dun's own (images only)"),
-			Description: "media file_read sends the model (images, audio, video, pdf): alone, each kind, its cap, scale and the scaler; a change is for this session",
+			Description: "media file_read sends the model (images, audio, video, pdf): alone, each kind, its cap, the image edge, scale and the scaler; a change is for this session",
 			Help: "/media alone shows, for this session, whether file_read sends each kind of media, its byte cap, whether it is scaled, and the scaler found.\n" +
 				"A model recorded without vision and with no vision model gets images off; with a vision model, an image is described in its place.\n" +
-				"/media images off · /media cap 20MB (every kind) · /media cap video 50MB · /media scale off · /media scaler /usr/bin/magick · /media scaler auto.\n" +
+				"/media images off · /media cap 20MB (every kind) · /media cap video 50MB · /media edge 2048 · /media scale off · /media scaler /usr/bin/magick · /media scaler auto.\n" +
 				"Each time a limit applies (a file scaled, or not sent) the transcript gets a dim line."},
 		{Name: "interrupt", Group: "session", Description: "stop the running turn; what it wrote so far stays, and your next message continues from there"},
 		{Name: "clear", Usage: "[keep|drop] [jobs=keep|stop] [plan=keep|drop]", Group: "session",

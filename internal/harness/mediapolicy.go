@@ -28,8 +28,9 @@ import (
 //
 // agentkit's read returns an image, a recording, a video or a PDF as a media
 // part, under a per-toolset policy: per kind send or off, a byte cap (5 MiB),
-// a long edge for images (1568 px), and a scaler (magick, convert, ffmpeg,
-// vipsthumbnail, then the stdlib; or a host's). dun builds that policy from
+// a long edge for images (imageEdge: 1568 px for Anthropic, 2048 for
+// others), and a scaler (magick, convert, ffmpeg, vipsthumbnail, then the
+// stdlib; or a host's). dun builds that policy from
 // two things and sets it on the toolset before every read, so a change is in
 // force at the next read on every toolset (workspace, session tmp, /file add):
 //
