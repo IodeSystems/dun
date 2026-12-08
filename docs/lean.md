@@ -355,7 +355,9 @@ done, 1 refused or failed (the reason on stderr), 2 a usage error.
 Lean has no skill tool. `dunctl skill ls` prints `name: description` per skill that is on and
 not user-only; `dunctl skill show <name>` prints the skill's text and the paths of its other files.
 Same sources, `/skill` switches and loader as the skill tool (`skills.go`). The system prompt
-names the two commands in one line.
+names the two commands in one line. The person's `/skill <name> [text]` (the TUI, an ACP
+editor's `/<name>`) sends `harness.SkillUse`, and a skill surfaced in mode surfaced is a cue
+to run `dunctl skill show <name>`; both named the removed skill tool until 2026-12-08.
 
 #### Skill extraction
 

@@ -225,7 +225,7 @@ func TestDocsPreparer_SkillHitPointsAtTheSkill(t *testing.T) {
 		t.Fatalf("want the document AND the skill surfaced, got %+v", notes)
 	}
 	es := store.docsEntries()
-	if len(es) != 1 || !strings.Contains(es[0], `call skill name="release"`) || strings.Contains(es[0], "tag the build") {
+	if len(es) != 1 || !strings.Contains(es[0], "`dunctl skill show release`") || strings.Contains(es[0], "tag the build") {
 		t.Errorf("the skill must surface as a load cue, not a fragment: %q", es)
 	}
 	if fetched {
@@ -254,7 +254,7 @@ func TestDocsPreparer_SkillReferenceHit(t *testing.T) {
 		t.Fatal(err)
 	}
 	es := store.docsEntries()
-	if len(es) != 1 || !strings.Contains(es[0], `call skill name="release"`) || !strings.Contains(es[0], `file="reference/tags.md"`) || strings.Contains(es[0], "tag v1") {
+	if len(es) != 1 || !strings.Contains(es[0], "`dunctl skill show release`") || !strings.Contains(es[0], `"reference/tags.md"`) || strings.Contains(es[0], "tag v1") {
 		t.Errorf("cue: %q", es)
 	}
 }
@@ -277,7 +277,7 @@ func TestDocsPreparer_OneCandidatePerSkill(t *testing.T) {
 	if err := prep.PrepareNotifications(ctx, "s"); err != nil {
 		t.Fatal(err)
 	}
-	if es := store.docsEntries(); len(es) != 1 || !strings.Contains(es[0], `the runner-up (of 2)`) || !strings.Contains(es[0], `name="a"`) {
+	if es := store.docsEntries(); len(es) != 1 || !strings.Contains(es[0], `the runner-up (of 2)`) || !strings.Contains(es[0], "`dunctl skill show a`") {
 		t.Errorf("cue: %q", es)
 	}
 }

@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/numfmt"
 	"github.com/iodesystems/dun/internal/textfmt"
 )
@@ -233,13 +234,7 @@ func skillSlash(m *tuiModel, args []string) tea.Cmd {
 			return nil
 		}
 	}
-	text := "Use the skill " + name + " (call skill name=" + name + " first)"
-	if len(args) > 1 {
-		text += ": " + strings.Join(args[1:], " ")
-	} else {
-		text += "."
-	}
-	*m = m.sendUser(text)
+	*m = m.sendUser(harness.SkillUse(name, strings.Join(args[1:], " ")))
 	return nil
 }
 

@@ -602,11 +602,17 @@ func docsPreparer(store *sessionStore, finder agent.DocFinder, opts agent.Finder
 					infos = append(infos, info)
 					fmt.Fprintf(&b, "A skill matches what you are working on (%s): %q — %s\n", info.Why(), sk.Name, sk.Description)
 					fmt.Fprintf(&b, "Source: %s\n", info.Source())
-					fmt.Fprintf(&b, "If it applies, call skill name=%q and follow it before you act.", sk.Name)
+					// Lean has no skill tool: the model loads it through bash
+					// (leanskill.go).
+					fmt.Fprintf(&b, "If it applies, run `dunctl skill show %s` and follow it before you act.", sk.Name)
 					if sk.File != "" {
 						// The match was in a file the skill points at: say
 						// which, so the model can read it after the skill.
-						fmt.Fprintf(&b, " The match is in its file %q (skill name=%q file=%q).", sk.File, sk.Name, sk.File)
+						where := sk.File
+						if sk.Dir != "" {
+							where = filepath.Join(sk.Dir, filepath.FromSlash(sk.File))
+						}
+						fmt.Fprintf(&b, " The match is in its file %q (read it after the skill).", where)
 					}
 					continue
 				}

@@ -56,6 +56,21 @@ func (h *Harness) leanSkillHandlers(srv *ctl.Server) {
 	}))
 }
 
+// SkillUse is the message a person's /skill <name> [text] sends (the TUI's
+// /skill, an ACP editor's /<name>): lean has no skill tool, so it names the
+// command that loads the skill. A user-only skill loads the same way: the
+// person asked for it.
+func SkillUse(name, text string) string {
+	msg := "Use the skill " + name + " (run `dunctl skill show " + name + "` first)"
+	if text = strings.TrimSpace(text); text != "" {
+		return msg + ": " + text
+	}
+	return msg + "."
+}
+
+// SkillOn reports whether the skill is switched on (/skill on|off).
+func (h *Harness) SkillOn(name string) bool { return h.skillAllowed(name) }
+
 // leanSkillLs is one "name: description" line per skill that is on and not
 // the user's alone.
 func (h *Harness) leanSkillLs() string {
