@@ -27,10 +27,13 @@ import (
 // sidecar that cannot be written aborts the re-heading.
 //
 // When: agent.Shaper.Rehead, which runs once per build only when the prompt is
-// still over budget after LOD, immediately before a fold. A rewrite of earlier
-// context breaks the provider's prompt cache from that entry on; at fold time
-// the prefix is rewritten anyway, so both rewrites cost one cache break. (aw4
-// built the same thing on the same hook; ak 90c08d3.)
+// still over budget after LOD, immediately before a fold, or at a move of the
+// sticky LOD boundary that stubs alone cannot take to its low-water mark
+// (agentkit ShaperPolicy.LODHysteresisPct). A rewrite of earlier context
+// breaks the provider's prompt cache from that entry on; at a fold or a
+// boundary move the prefix is rewritten anyway, so both rewrites cost one
+// cache break. Between moves no rehead runs and the builds extend each other.
+// (aw4 built the same thing on the same hook; ak 90c08d3.)
 
 // reheadMinChars is the smallest result worth stubbing: below it the stub
 // saves little and the edit still costs a cache break at that position.

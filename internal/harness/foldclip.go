@@ -26,7 +26,8 @@ import (
 // and ran again the next round ("history 112.8k → 112.7k").
 //
 // So, on the Shaper's Rehead hook (once per build, only when the prompt is
-// still over target after LOD, just before a fold), every entry over
+// still over target after LOD, just before a fold, or at a sticky LOD
+// boundary move that stubs alone cannot finish: rehead.go), every entry over
 // clipShare of the budget is cut to its head and tail, and the whole text is
 // saved to a file the stub names (saveBoth: the isolation tmp, readable by
 // path). The newest round stays whole: it is what the model is about to act

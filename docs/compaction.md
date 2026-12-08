@@ -51,9 +51,16 @@ prompt estimate counts images").
   (`decisions.md:113-118`). Stubs exist because cheap models re-ran commands
   after a recap in Terminal-Bench (`decisions.md:101-112`).
 - **LOD [D].** Older results over 4,000 characters (`internal/harness/window.go:113`) become
-  stubs; exec keeps both ends (`internal/harness/shaping.go:259`). The boundary moves 24
-  entries at a time (`shaper.go:120`), so the cache breaks about once per
-  eight turns, not every turn.
+  stubs; exec keeps both ends (`internal/harness/shaping.go:259`). The boundary is
+  sticky (agentkit `ShaperPolicy.LODHysteresisPct`, default 50): a build
+  stubs what the last one stubbed and sends every later entry verbatim, so
+  consecutive requests extend each other byte for byte. Only a build over
+  target moves it, and then to half the target, so the next move is half a
+  target of new history away; Rehead and the clip run at that move when
+  stubs alone fall short. Before (a boundary stepped 24 entries, else the
+  exact tail edge), a tight window stubbed the previous round's result on
+  every round at pressure: on basalt main rounds reused 9k, or only the 2k
+  root, of 14-20k (2026-12-08, `decisions.md` "Sticky LOD").
 - **Old bash output (`internal/harness/bashstub.go`) [M].** By age, not
   pressure: a bash result over 8,000 characters that 4 model rounds have
   followed is sent as its first and last lines and the file holding the
@@ -78,8 +85,9 @@ prompt estimate counts images").
   35k-96k-char entries kept every fold over budget (2026-12-07,
   `decisions.md` "Compaction thrashing"). After a weak fold (under 20%
   freed, or still over target) builds do not fold until the history grows
-  by a quarter of the budget (`foldbackoff.go`); two weak folds in a row
-  are what the THRASHING warning means.
+  by a quarter of the budget (`foldbackoff.go`); meanwhile a build is shaped
+  to the budget with folding off (agentkit `NoFold`), at the same sticky
+  boundary. Two weak folds in a row are what the THRASHING warning means.
 - **Fold (agentkit `compactOldest`, `shaper.go:426-541`) [D].** Keeps at
   least the pristine tail: the last 6 user/assistant messages and 4 tool
   calls (`internal/harness/shaping.go` `shaperPolicy`), widened so no result

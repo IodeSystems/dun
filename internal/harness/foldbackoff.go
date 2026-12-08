@@ -16,9 +16,10 @@ import (
 // (Terminal-Bench 2026-12-07: "history 112.8k → 112.7k", then 6+ folds in a
 // turn; aw4 i_1m93t2q2g1kd5dwvqrav6b ask 3). After one, folding waits until
 // the history has grown by a quarter of the budget: by then a fold has new
-// entries to take. Meanwhile a build renders without folding: older entries
-// stubbed (LOD) and oversized ones clipped (foldclip.go). If that is still
-// over the budget, the build folds anyway: the prompt has to fit.
+// entries to take. Meanwhile a build renders without folding, shaped to the
+// budget: older entries stubbed (LOD, at agentkit's sticky boundary) and
+// oversized ones clipped (foldclip.go). If that is still over the budget, the
+// build folds anyway: the prompt has to fit.
 
 // foldBackoffShare: folding resumes once the history has grown by
 // BudgetTokens/foldBackoffShare since the weak fold.
@@ -82,24 +83,25 @@ func (h *Harness) backoffBuild(ctx context.Context, shaper *agent.Shaper, sessio
 		return nil, false
 	}
 	est := h.foldEstimator()
-	// Unbudgeted with AlwaysLOD: every entry older than the pristine tail
-	// stubbed, no fold (agentkit's Build with no budget).
-	render := func() ([]llm.Message, int, error) {
-		b, lod := shaper.Policy.BudgetTokens, shaper.Policy.AlwaysLOD
-		shaper.Policy.BudgetTokens, shaper.Policy.AlwaysLOD = 0, true
-		msgs, err := shaper.Build(ctx, sessionID, system)
-		shaper.Policy.BudgetTokens, shaper.Policy.AlwaysLOD = b, lod
-		n := 0
-		for _, m := range msgs {
-			for _, s := range promptTexts(m) {
-				n += est.Estimate(s)
-			}
+	// A build that never folds, shaped to the budget rather than the target:
+	// the target is what a fold would make room under, and the fold just
+	// freed little. The LOD boundary is agentkit's sticky one
+	// (ShaperPolicy.LODHysteresisPct): it holds while the prompt fits the budget and then
+	// moves in one batch, with the clip (rehead.go, the Shaper's Rehead) at
+	// the same build when stubs alone do not make the room, so these builds
+	// extend each other. It was an unbudgeted AlwaysLOD build, which stubbed
+	// every entry older than the pristine tail on every build: the previous
+	// round's result turned into a stub each round, and the prompt cache
+	// missed from there (basalt, 2026-12-08).
+	headroom, noFold := shaper.Policy.LODHeadroomTokens, shaper.Policy.NoFold
+	shaper.Policy.LODHeadroomTokens, shaper.Policy.NoFold = -1, true
+	msgs, err := shaper.Build(ctx, sessionID, system)
+	shaper.Policy.LODHeadroomTokens, shaper.Policy.NoFold = headroom, noFold
+	n := 0
+	for _, m := range msgs {
+		for _, s := range promptTexts(m) {
+			n += est.Estimate(s)
 		}
-		return msgs, n, err
-	}
-	msgs, n, err := render()
-	if err == nil && n > budget-foldHeadroom && h.clipOversized(ctx, sessionID, budget, est) > 0 {
-		msgs, n, err = render()
 	}
 	if err != nil || n > budget {
 		log.Printf("dun: fold backoff: the prompt is %d tokens without a fold, over the %d budget; folding", n, budget)

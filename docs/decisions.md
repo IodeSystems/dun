@@ -3598,3 +3598,50 @@ the unpriced tail.
   puts their tokens into the fit's y; the Shaper's own budget (agentkit's
   estimator over entries) still sees no image. Unmeasured live: send a
   large image and compare the build line's estimate with the observation.
+
+## Sticky LOD: consecutive requests extend each other (2026-12-08)
+
+aw4 i_1m9bsm70j4yshb7srcatyx. With tool_lod on, every main build stubbed
+the previous round's result (`[truncated event_id=… len=…]`), so each
+request diverged from the one before just short of its end. On basalt
+(Qwen4 GDN, 3 checkpoints per slot: the root and the two latest turn ends)
+that cost the whole prompt but the 2k root on most rounds.
+
+- **agentkit `ShaperPolicy.LODHysteresisPct` (default 50).** The Shaper
+  holds the LOD boundary it last sent per session and sends everything
+  after it verbatim; only a build over target moves it, to half the target,
+  with Rehead (the clip) at the same build when stubs alone fall short.
+  The why of 50 is in agentkit's field comment. dun sets nothing: the
+  default is on.
+- **The fold backoff no longer renders with AlwaysLOD** (foldbackoff.go).
+  AlwaysLOD stubs every entry older than the pristine tail on every build,
+  a per-round rewrite by contract. It now builds with agentkit `NoFold`
+  and `LODHeadroomTokens -1` (shaped to the budget, at the same sticky
+  boundary); over the budget it still falls back to the fold.
+- **Not changed, and why.** The bash stub (bashstub.go) and agentkit's
+  media stubs step their boundaries by 24 entries, so they break the
+  prefix once per step, not per round. The render cap is unused by dun.
+  The clip (foldclip.go) is a store rewrite on the Rehead hook: it now runs
+  at boundary moves, and see below.
+- **Measured** (basalt, local-qwen4-35b-a3b, the fix3 task: 12 Go files,
+  36k window, tool_lod default; scratchpad measure/fix3B before, fix4B-D
+  after, fix3A tool_lod off). Main rounds not right after a fold:
+
+  | run | builds that extend the previous | LOD breaks | clip breaks | cached/C |
+  |---|---|---|---|---|
+  | before (fix3B) | 20/49 | 16 | 12 | 50.2% |
+  | after (fix4B) | 9/12 | 1 | 2 | 69.6% |
+  | after (fix4C) | 33/47 | 2 | 12 | 69.5% |
+  | after (fix4D) | 22/30 | 2 | 5 | 72.6% |
+  | tool_lod off (fix3A) | 21/30 | 1 | 8 | 77.6% |
+
+  All main rounds: 47.2% before, 50.0/63.2/68.4% after (fix4B read whole
+  files and folded 6 times in 24 rounds). Fold cached/C: 45.3% before,
+  65.8/53.0/96.2% after; the misses left are folds cut where basalt holds
+  no checkpoint (foldclass.py "checkpoint limit").
+- **What is left: the clip.** In a window this tight the pristine tail
+  (four whole reads) is near the target, so a move cannot reach its mark
+  and Rehead clips the result that has just left the newest round: one
+  rewrite a round, with or without LOD (fix3A has 8). Clipping a result
+  that size before it is first sent, or a smaller tail on a small window,
+  would end it; not done here.
