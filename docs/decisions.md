@@ -3256,3 +3256,41 @@ corrallm/basalt, 4x time), each filed in aw4 and fixed together.
   no longer ends one.
 - **Only the last turn counts.** An endpoint that drops out and comes back
   cost a turn, not the run.
+
+## Compaction thrashing: the meter, clipping, backoff, the warning (2026-12-07)
+
+aw4 i_1m93t2q2g1kd5dwvqrav6b ask 3. Terminal-Bench write-compressor, Qwen4
+on a 131k window shaped to 96k: "newest 4 kept (102.5k) · history 112.8k →
+112.7k · 2nd fold this turn", then 6+ folds in a turn and THRASHING.
+
+- **The meter counts tool-call arguments** (`promptTexts`, shaping.go).
+  measuredBuild fitted chars/token on message Content only; the Shaper
+  estimates each call's arguments with the same meter. Calls that wrote
+  whole files calibrated it at 1.08 chars/token (the text is ~2-3), so the
+  recap call of 90k chars (29.6k completion tokens) counted as ~84k and a
+  38k-token prompt (provider's count) was estimated at 176k and folded.
+- **Oversized entries are clipped before a fold** (foldclip.go, on the
+  Shaper's Rehead hook). The fold keeps the newest entries whole and LOD
+  reaches only older ones; agentkit bounds a tail result at 64k and nothing
+  bounds a tail call's arguments or an assistant's text. Entries over 1/12
+  of the budget become head and tail (a call's long string arguments, JSON
+  kept valid; a write names its file), the whole text saved via saveBoth.
+  The newest round stays whole unless it alone is over the budget. 1/12:
+  the pristine tail is ten entries, so it cannot exceed 83% of the budget.
+  The fix that would avoid the persistent rewrite belongs in agentkit (a
+  render-time bound on every tail entry, not only results); open.
+- **After a weak fold, no fold until the history grows by a quarter of the
+  budget** (foldbackoff.go). Builds meanwhile render unbudgeted with
+  AlwaysLOD, after clipping; one that does not fit the budget folds anyway.
+- **Thrashing is two weak folds in a row** (compaction.go `foldWeak`: freed
+  under 20% of its history, or left it over target), not two folds in a
+  turn: a headless run is one turn. The advice names what was kept against
+  the budget; "unset = no compaction" was wrong (unset is the server's
+  window).
+- **dunctl recap refuses a summary over 8000 chars or a term over 200**
+  (docs/lean.md "Recap").
+- **Replay** (TestFoldFixtures over the 195 tb89-held-v{2,7,8} fold dumps,
+  at the dumps' own inflated ratio, fake summarizer): folds 201 → 160,
+  fixtures re-folding within 3 rounds 4 → 0. write-compressor EW3XrZm
+  fold-2 (8 entries, ~112k): 2 folds → 0; fold-1: 3 folds (2nd at round 1)
+  → 1 at round 8.

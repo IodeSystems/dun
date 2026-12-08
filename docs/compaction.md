@@ -44,6 +44,15 @@ without a fold) only the bounding rungs ever run.
   stubs, just before a fold, so the cache breaks once for both. Basis: 42%
   of 3,530 read calls re-read the exact target, 46% of read bytes
   (`tools/rereads.py`).
+- **Clip (`internal/harness/foldclip.go`, on the Rehead hook) [M].** Any
+  call, result or assistant entry over 1/12 of the budget becomes head and
+  tail, the whole text in a file the note names; the newest round stays
+  whole unless it alone is over the budget. Without it a kept tail of a few
+  35k-96k-char entries kept every fold over budget (2026-12-07,
+  `decisions.md` "Compaction thrashing"). After a weak fold (under 20%
+  freed, or still over target) builds do not fold until the history grows
+  by a quarter of the budget (`foldbackoff.go`); two weak folds in a row
+  are what the THRASHING warning means.
 - **Fold (agentkit `compactOldest`, `shaper.go:426-541`) [D].** Keeps at
   least the pristine tail: the last 6 user/assistant messages and 4 tool
   calls (`internal/harness/shaping.go` `shaperPolicy`), widened so no result
