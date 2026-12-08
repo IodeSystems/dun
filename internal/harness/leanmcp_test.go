@@ -865,8 +865,11 @@ func TestLeanMCP_BackgroundFailureIsAnAside(t *testing.T) {
 		c.Servers = []mcpserver.Server{{ID: "slow", Command: "sh", Timeout: 1, Autostart: true,
 			Args: []string{"-c", "sleep 30"}}} // never speaks MCP
 	})
-	if !strings.Contains(h.Session.System, "- slow (starting)") {
-		t.Fatalf("prompt:\n%s", h.Session.System)
+	// Under turnMu (systemOf): the slow server's failure rebuilds the prompt
+	// from its own goroutine, and an unlocked read raced it
+	// (i_1m7x2eyh3ds49p8tnnts27, 2026-12-07).
+	if sys := systemOf(h); !strings.Contains(sys, "- slow (starting)") {
+		t.Fatalf("prompt:\n%s", sys)
 	}
 	leanWait(t, "the change notice", func() bool { return strings.Contains(queuedText(h), "MCP servers changed:") })
 	h.noteMu.Lock()
