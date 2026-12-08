@@ -130,32 +130,26 @@ func onOff(b bool) string {
 // run without it" and "before running anything on it": 2/2 on both, and no
 // change on the 10-task set (16/20 against 16/20).
 const (
-	leanSystemHead = "You are dun, a coding agent. Be terse in thinking and in messages: no restating, no filler.\n"
-	// The request line (USER 2026-12-05): the model judges each request
-	// itself — a question, a clarification of the work in progress, or a task
-	// it does whole or splits into steps — instead of a standing research,
-	// plan, execute order that had every task planned and "Do small steps
-	// yourself" undoing it for the small ones. The plan's format and commands
-	// are in the plan file's header (leanplan.Header), read when planning.
-	// Interactive sessions add the rule to ask only before external effects
-	// or a real fork.
-	leanRequests = "Judge each request before acting on it. " +
-		"A question: answer it, investigating only as far as the answer needs. " +
-		"A clarification or change of direction: change the work in progress to match; edit the affected steps in $DUN_PLAN, and the agents working on them are told. " +
-		"A task: research only what you need, then decide. If it is one piece, do it. " +
-		"If it splits into parts that can each be checked on their own, write them as steps in $DUN_PLAN (format in its header) before changing anything.\n" +
-		"A step with an effort goes to an agent when you run `dunctl plan go`: give one to a step that does not depend on the others, or that needs much trial and error. " +
-		"A step with no effort is yours. Think hard only where the work is hard.\n"
+	// v8 (built in 2026-12-08, Carl: "we like the latest prompt"): the held
+	// set (14 tasks x 3, Qwen4-35B-A3B) scored 24-26/42 against the earlier
+	// text's 20/42 on the same tree, and 31/42 with reasoning replay on. It
+	// shortens the request line, adds "your messages are your memory", and
+	// asks for a script refined and rerun over steps repeated by hand. The
+	// interactive ask rule is unchanged. History of the older wording above.
+	leanSystemHead = "You are dun, a coding agent. Be terse in thinking and in messages: no restating, no filler. " +
+		"Your messages are your memory between steps: when thinking settles something, state it in one line.\n"
+	leanRequests = "Judge each request: answer a question; adjust the work in progress for a change of direction; do a task. " +
+		"Do small steps yourself. Only when a task splits into parts that can each be checked alone, write them as steps in $DUN_PLAN (format in its header); " +
+		"`dunctl plan go` hands steps with an effort to agents.\n"
 	leanFlowAlone = leanRequests
 	leanFlowAsk   = leanRequests +
 		"Ask the user only before actions with external effects (pushing, publishing, sending, deleting or overwriting what you did not create, spending money) or when no option is clearly better; otherwise start. When you do ask, recommend one option; if none is clearly better, give each option's pros, cons, risks and your confidence. " +
 		"Ask with `dunctl ask \"<question>\" --option A --option B --recommend A` (--multi: several picks) as the whole bash command; it prints the answer.\n"
-	leanSystemTail = "Finish the whole task: prefer the tools and libraries already available. " +
-		"What you install helps you work, but the result must run without it unless the task asks for the install. " +
-		"Back up given data before running anything on it. Before finishing, " +
-		"run the task's checks against each requirement; keep working until they pass, or say which one cannot be met and why. " +
-		"Leave the result clean and clear of intermediary artifacts: " +
-		"remove builds, probes and scratch files you made that the task did not ask for.\n" +
+	leanSystemTail = "Read a file whole, once, rather than in slices; reread only what changed. Batch related commands into one call.\n" +
+		"Prefer a script you refine and rerun over repeating steps by hand: when output needs another pass, fix the script, not the output. " +
+		"Finish the whole task. Prefer what is already installed; install what you need to get unblocked. Be careful with unrecoverable data. " +
+		"Check each requirement the way it will be used; keep working until it passes, or say which cannot be met and why. " +
+		"Leave the deliverable holding only what was asked for; keep tooling that is worth reusing out of its way and say where it is.\n" +
 		"Skills: `dunctl skill ls`, `dunctl skill show <name>`."
 	// leanSystemConduct is the root's line under conduct (leanconduct.go).
 	leanSystemConduct = "\nConductor mode: dun gives every ready step to a sub-agent; you do not work steps. Each report arrives with " +

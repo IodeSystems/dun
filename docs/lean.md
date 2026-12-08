@@ -1268,6 +1268,17 @@ went too: the length-cut note gives it when a write is cut, naming the call
 files you made" and drops "build and test outside the directories the
 result goes in" (with it: 5.1 /tmp writes a trial against pi's 0.9).
 
+Built-in core v8 (2026-12-08, Carl: "we like the latest prompt"): the
+request line cut to one sentence plus the plan rule; "your messages are your
+memory between steps: when thinking settles something, state it in one
+line"; read a file whole, once; batch related commands; a script refined and
+rerun over steps repeated by hand; check each requirement the way it will be
+used; leave the deliverable holding only what was asked for, keeping reusable
+tooling out of its way. On the held set (14 tasks x 3, Qwen4-35B-A3B) it
+scored 24-26/42 against v8b's 20/42 on the same tree, and 31/42 with
+reasoning replay on (providers-and-cost.md). It was run as an override file
+first.
+
 Override without a build (leanprompt.go): a file replaces the fixed core
 (persona, request line, finish line; `lean-child-prompt.md` a sub-agent's),
 first of `$DUN_LEAN_PROMPT`, the workspace's `.dun/lean-prompt.md`,
