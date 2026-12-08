@@ -69,8 +69,35 @@ Left as they are, and why:
 - internal/tui in general: tuiModel is 136 KB and copied by value per
   Update; about a third of CPU is GC (i_1m7rcycns7p3f1fk52rzq7, a product
   change). GOGC=400 gave 12-17 % on the package at 3x RSS: not applied.
-- internal/harness: no single slow test; the long tail runs serially
+- internal/harness: no single slow test; the long tail ran serially
   (i_1m7rcydjs33e96z8aghtwq). The 2-4 s tests wait for a real timeout, job
-  threshold or SIGKILL grace.
+  threshold or SIGKILL grace. Made parallel 2026-12-07, below.
 - internal/ragd: 18 tests at about 2 s each, below harness's time; not
   looked into.
+
+## internal/harness in parallel (2026-12-07, i_1m7rcydjs33e96z8aghtwq)
+
+`go test -count=1 ./internal/harness/`, 3 runs each, same box (load 20-30):
+
+| | runs (s) | -race (s) |
+|---|---|---:|
+| before (4243745d): 1159 tests, none parallel | 155.9, 157.7, 151.9 | 342.9 |
+| after: 112 of the slowest parallel | 59.8, 58.0, 54.4 | 117.4 |
+
+The 40 tests of 1 s or more were 92-98 s of the 155. What is left, about
+46 s, is the serial remainder: about a thousand short tests, and the ones
+that must stay serial.
+
+What a parallel test may not do (parallel_test.go says it too):
+- t.Setenv. testHome, testUserHome and testTmp set DUN_HOME, HOME and
+  TMPDIR for a serial test and leave a parallel one on TestMain's. A
+  harness's own env reads go through Config.Getenv (withEnv).
+- Set a package var. Timings a test shortens are Config.Waits (server
+  grace, exec grace cap, "still" ticker, idle-open, child job poll,
+  list_changed delay); the dunctl binary is Config.LeanBin (withDun).
+- Write the global home: the user server list, global notes and
+  strategies, extensions, rag sources. A parallel test reading the shared
+  home would see them (an extra "strategies" index sync failed
+  TestSessionIndex_StartSyncsExistingFolds).
+- Share a session id: it names TMPDIR/dun-<id> (and ctl.sock),
+  dun-jobs/<id> and dun-plans/<id>; testSessionFile makes it unique.
