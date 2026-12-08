@@ -768,6 +768,9 @@ type Harness struct {
 	// capped memoizes the clip by content, so the model and the UI get the same
 	// text and one spill rather than two.
 	capped map[string]string
+	// bashStubs is where each old bash result's stub says its text is
+	// (bashstub.go).
+	bashStubs bashStubs
 	// execVerdicts is how each exec call ended, by tool call id, for the
 	// stub a recap leaves (recapstub.go).
 	execVerdicts map[string]string
@@ -1064,7 +1067,8 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// 19.8k chars). Stubbing older oversized results is render-time and lossless
 	// on disk, and it is what keeps compaction from ever being needed.
 	shaper := &agent.Shaper{
-		Store:  store,
+		// Store is set below to the store as the Shaper reads it: old large
+		// bash results stubbed (bashstub.go).
 		Runner: cfg.Client,
 		// Not agentkit's CharsByFour default: on this endpoint's own traffic
 		// that is 31% low, which puts the shape target above the whole window
@@ -1092,6 +1096,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 		// (sessionindex_dund.go); nothing is put without a dund link.
 		Index: lateSessionIndex{h},
 	}
+	shaper.Store = h.shaperStore(shaper)
 	h.foldWire(shaper)
 	shaper.Runner = h.traced("fold", shaper.Runner)
 	h.shaper = shaper

@@ -648,7 +648,14 @@ func (h *Harness) maybeNudgeRecap(active int) {
 		return
 	}
 
-	entries, err := h.store.Context(context.Background(), "dun")
+	// The entries as the Shaper reads them: an old bash result it already
+	// sends as a stub (bashstub.go) is not what to recap (2026-12-07,
+	// i_1m99g3s3m9qw91121yv5f0 improvement 2).
+	var src agent.Store = h.store
+	if h.shaper != nil && h.shaper.Store != nil {
+		src = h.shaper.Store
+	}
+	entries, err := src.Context(context.Background(), "dun")
 	if err != nil || len(entries) == 0 {
 		return
 	}

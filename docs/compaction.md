@@ -40,6 +40,19 @@ without a fold) only the bounding rungs ever run.
   stubs; exec keeps both ends (`internal/harness/shaping.go:259`). The boundary moves 24
   entries at a time (`shaper.go:120`), so the cache breaks about once per
   eight turns, not every turn.
+- **Old bash output (`internal/harness/bashstub.go`) [M].** By age, not
+  pressure: a bash result over 8,000 characters that 4 model rounds have
+  followed is sent as its first and last lines and the file holding the
+  whole of it (the 20k clip's file, else one saved then, in the isolation
+  tmp read opens without asking). Render-time: the Shaper reads the store
+  through a view, so the stored entry, a recap and the UI keep the whole
+  text, and the Shaper's measure, its fold and the window note see the
+  stub. The boundary steps 24 entries, as LOD's. Why not LOD: it waits for
+  the target, which a big window never reaches (a `snow sql` session went
+  65k → 230k tokens on twelve 10-20k results, every one under the 20k clip;
+  aw4 i_1m99g3s3m9qw91121yv5f0, approved 2026-12-07), its stub names an
+  event_id no lean tool reads, and forcing it early (`AlwaysLOD`) stubs
+  every tool's results, reads too, at a boundary that moves every round.
 - **Rehead (`internal/harness/rehead.go`) [M].** Older copies of a re-read target become
   stubs, just before a fold, so the cache breaks once for both. Basis: 42%
   of 3,530 read calls re-read the exact target, 46% of read bytes
