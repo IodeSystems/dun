@@ -836,8 +836,9 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 		}
 		// Anything buffered while the last turn ran (or after it failed on the
 		// provider) is delivered now, in ONE turn — including a message the user
-		// sent to nudge a dead session back to life.
-		if autoContinue && h.Pending() > 0 {
+		// sent to nudge a dead session back to life. Not in a headless run
+		// whose last turn failed (headlessHalted).
+		if autoContinue && h.Pending() > 0 && !headlessHalted(h) {
 			if !mayWake() { // dund is upgrading: kept for after the restart
 				holdWakes(h, em)
 			} else {
@@ -849,9 +850,10 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			if !drainStep(ctx, h, em) {
 				em.emit(&proto.Exit{Reason: "input closed"})
 				// --non-interactive: a run whose last turn failed (a request
-				// refused, the budget cut) exits non-zero, after its error
-				// event; the caller has no one to read the event.
-				if h.NonInteractive() && lastTurnFailed.Load() {
+				// refused) exits non-zero, after its error event; the caller
+				// has no one to read the event. The --timeout cut is not a
+				// failure here (runFailed).
+				if h.NonInteractive() && runFailed() {
 					code, _ := failedRunExit() // 3: the endpoint (headless_exit.go)
 					engineExit.Store(code)
 				}
@@ -877,6 +879,9 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			autoContinue = true
 		case <-h.Wake():
 			// A background job finished; run a turn to process its notification.
+			if headlessHalted(h) { // kept for the script's next message, if any
+				continue
+			}
 			if !mayWake() {
 				holdWakes(h, em)
 				continue
@@ -906,8 +911,11 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 func drainStep(ctx context.Context, h *harness.Harness, em *emitter) bool {
 	// A failed turn ends the drain rather than being retried. Unlike the
 	// interactive loop there is nobody left to fix anything — stdin is closed —
-	// so the pending work would fail identically forever.
-	//
+	// so the pending work would fail identically forever; and the failure
+	// stays the run's exit status (headlessHalted).
+	if headlessHalted(h) {
+		return false
+	}
 	// A lean session's children (dunctl agent run) are waited for: their
 	// reports are what the model ended its turn to wait on (docs/lean.md).
 	if h.LeanChildrenRunning() > 0 {
@@ -1239,6 +1247,7 @@ func emitFailedUsage(h *harness.Harness, em *emitter, res agent.TurnResult) {
 // already drifted apart once.
 func emitTurnError(sessionCtx context.Context, h *harness.Harness, em *emitter, err error) {
 	lastTurnFailed.Store(true)
+	lastTurnCut.Store(budgetCut(err))
 	lastTurnEndpoint.Store(endpointFailed(err))
 	h.RecordTurnError(err)
 	if e := dunconfig.SetupMissing(err); e != nil {

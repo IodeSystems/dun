@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -57,6 +58,9 @@ func runOneShot(t *testing.T, r interface {
 	}
 	t.Cleanup(h.Close)
 	em.turn.h = func() *harness.Harness { return h }
+	if hr, ok := r.(interface{ setHarness(*harness.Harness) }); ok {
+		hr.setHarness(h)
+	}
 	var types []string
 	read := make(chan struct{})
 	go func() {
@@ -149,5 +153,59 @@ func TestEngineExitOnEndpointFailure(t *testing.T) {
 	down := failingRunner{errors.New("llm: retry budget 5m0s exhausted after 5m0s (last status 503)")}
 	if code, _ := runOneShot(t, down, false); code != 0 {
 		t.Errorf("interactive, endpoint down: exit %d, want 0", code)
+	}
+}
+
+// hangingRunner answers no request: each waits until its context ends.
+type hangingRunner struct{}
+
+func (hangingRunner) ChatStream(ctx context.Context, _ []llm.Message, _ []llm.ToolDef, _ *llm.ChatOpts) (<-chan llm.StreamChunk, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// --non-interactive: a run whose last turn its own --timeout cut (the budget
+// and its grace spent) exits 0: running out of time is the model's outcome,
+// not dun failing (Carl 2026-12-07). The error event still says why.
+func TestEngineExitOnBudgetCut(t *testing.T) {
+	shortBudget(t, 50*time.Millisecond)
+	code, types := runOneShot(t, hangingRunner{}, true)
+	if code != 0 || !hasType(types, "error") {
+		t.Errorf("exit %d, events %v; want 0 with an error event naming the cut", code, types)
+	}
+}
+
+// downThenUpRunner fails its first request as an endpoint whose retries are
+// spent, queueing a background job's report as it does; later requests
+// answer "ok".
+type downThenUpRunner struct {
+	h     atomic.Pointer[harness.Harness]
+	calls atomic.Int32
+}
+
+func (r *downThenUpRunner) setHarness(h *harness.Harness) { r.h.Store(h) }
+
+func (r *downThenUpRunner) ChatStream(ctx context.Context, m []llm.Message, td []llm.ToolDef, o *llm.ChatOpts) (<-chan llm.StreamChunk, error) {
+	if r.calls.Add(1) == 1 {
+		r.h.Load().Notify("[job 1] done")
+		return nil, errors.New("llm: retry budget 5m0s exhausted after 5m0s of 429 backpressure")
+	}
+	return okRunner{}.ChatStream(ctx, m, td, o)
+}
+
+// A run whose turn failed on the endpoint while background work was still
+// due ends there, exiting 3: the drain after input closed must not run more
+// turns, each of which clears the failure as it begins (2026-12-08,
+// write-compressor: the last call spent its 429 retries, five empty drain
+// turns followed, and dun exited 0).
+func TestEngineExitFailedTurnEndsDrain(t *testing.T) {
+	t.Setenv("DUN_TURN_RETRY_BUDGET", "0")
+	r := &downThenUpRunner{}
+	code, types := runOneShot(t, r, true)
+	if code != exitEndpoint {
+		t.Errorf("exit %d, events %v; want %d", code, types, exitEndpoint)
+	}
+	if n := r.calls.Load(); n != 1 {
+		t.Errorf("%d model requests; want 1: the drain ran a turn after the failed one", n)
 	}
 }
