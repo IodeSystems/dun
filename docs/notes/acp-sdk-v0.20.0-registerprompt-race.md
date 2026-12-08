@@ -51,3 +51,11 @@ already spawned its receive goroutines: data race in `registerPrompt` (v0.20.0).
 Suggested fix: publish `asc.conn` (and `asc.agent`) before `NewConnection`
 starts any goroutine that reads them — store the fields into the struct before
 the spawns, or pass the struct in at spawn time.
+
+**Worked around in dun (2026-12-07).** No newer SDK was at hand (the module
+cache holds v0.20.0 only; a dev session has no network). `Serve` hands the SDK
+a `gatedReader` whose reads wait for `NewAgentSideConnection` to return: no
+request is read, so no handler runs, before `asc.conn` is stored. Before:
+`-race -count=40 -run TestUnknownSession` failed on the first try; after,
+500 runs and the package at `-count=3` pass. The gate can go once the SDK
+publishes conn before its goroutines start; the upstream report still stands.

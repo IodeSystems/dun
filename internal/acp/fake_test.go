@@ -303,7 +303,8 @@ func newRig(t *testing.T) *rig {
 // NewAgentSideConnection, it is the SDK publishing conn after its receive
 // goroutines start — docs/notes/acp-sdk-v0.20.0-registerprompt-race.md has the
 // verdict and the upstream report; the rig's immediate Initialize below only
-// makes the window likely, it does not cause it.
+// makes the window likely, it does not cause it. Serve's gatedReader closes
+// that window (2026-12-07): a flake that names it now means the gate broke.
 func newRigCaps(t *testing.T, caps sdk.ClientCapabilities) *rig {
 	t.Helper()
 	r := &rig{t: t, d: newFakeDund(t), ed: &fakeEditor{}, cwd: t.TempDir()}

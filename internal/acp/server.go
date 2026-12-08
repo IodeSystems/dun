@@ -90,7 +90,16 @@ func Serve(in io.Reader, out io.Writer, dial func() (net.Conn, error), log *slog
 	in, out = wrapTrace(tr, in, out)
 	a := &Agent{trace: tr, dial: dial, log: log, version: version, args: engineArgs, sessions: map[string]*session{},
 		ctx: ctx, started: make(chan struct{})}
-	conn := sdk.NewAgentSideConnection(a, out, in)
+	// The SDK's reader waits for the constructor to return. acp-go-sdk
+	// v0.20.0 starts its receive goroutine before it stores the
+	// connection's conn, and a request read in that window races that store
+	// (registerPrompt; docs/notes/acp-sdk-v0.20.0-registerprompt-race.md).
+	// Holding the first Read until NewAgentSideConnection has returned
+	// orders the store before every handler (i_1m8advcqs11f5jz1tf71pa,
+	// 2026-12-07). Drop the gate once the SDK publishes conn first.
+	gate := make(chan struct{})
+	conn := sdk.NewAgentSideConnection(a, out, gatedReader{in, gate})
+	close(gate)
 	conn.SetLogger(log)
 	a.peer = conn
 	close(a.started)
@@ -375,4 +384,15 @@ func (a *Agent) SetSessionMode(ctx context.Context, p sdk.SetSessionModeRequest)
 
 func (a *Agent) UnstableAuthStatus(ctx context.Context, p sdk.UnstableAuthStatusRequest) (sdk.UnstableAuthStatusResponse, error) {
 	return sdk.UnstableAuthStatusResponse{}, sdk.NewMethodNotFound(sdk.AgentMethodAuthStatus)
+}
+
+// gatedReader is r, its reads held until gate closes (Serve).
+type gatedReader struct {
+	r    io.Reader
+	gate <-chan struct{}
+}
+
+func (g gatedReader) Read(p []byte) (int, error) {
+	<-g.gate
+	return g.r.Read(p)
 }
