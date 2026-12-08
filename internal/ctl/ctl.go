@@ -283,6 +283,14 @@ func (s *Server) serve(c net.Conn) {
 	}
 	if peer != nil {
 		if err := peer(c); err != nil {
+			// Read (and discard) the refused peer's request line first, briefly
+			// and bounded: closing with it unread made the client's write fail
+			// with a broken pipe before it read the refusal, and a client that
+			// reports the write error never sees why (i_1m8sxcb8f2rgn0as25ekp7,
+			// 2026-12-07). The Go client also reads after a failed write; this
+			// covers the JS and Python ones. Nothing read is acted on.
+			_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+			_, _ = readLine(bufio.NewReaderSize(c, 4<<10), maxReq, "request")
 			writeReply(c, Reply{Error: &Error{Message: "not allowed: " + err.Error(), Code: CodeNotAllowed}}, maxRep)
 			return
 		}
