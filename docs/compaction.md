@@ -163,7 +163,16 @@ prompt estimate counts images").
   first request covers the head that fits, and the later stages keep the
   worker's system prompt ("You are a compaction worker") and read
   uncached. The next round re-reads the new prompt uncached from the marker
-  on.
+  on. The prefix request is sent with the session's own effort and thinking
+  fields, and a `MaxTokens` that is the summary's cap plus the session's
+  thinking budget (USER 2026-12-08; `prefixFoldOpts`): sent at none it read
+  0% cached on basalt, whose template renders the effort ahead of the system
+  prompt, against 95% at the session's medium. Staged requests and the
+  rescue fold stay at none (`decisions.md`, "The prefix fold thinks as the
+  session does"). On basalt (Qwen4 GDN, 3 checkpoints per slot: the root and
+  the latest two turn ends) a fold cut back before the latest two turn ends
+  reuses only from the root checkpoint, about the system prompt plus tools:
+  a server limit. Anthropic and OpenAI reuse the full prefix.
 - **Rescue and overflow [D].** `internal/harness/rescue.go` folds when the endpoint refuses a
   prompt (≤2 passes, each entry's head only); `internal/harness/overflow.go` folds on a
   length cut only when the room left is under one reservation. A cut at the output cap
