@@ -23,6 +23,7 @@ type CompactionNote struct {
 	Turn          int    // how many folds this turn — >1 is thrashing
 	SinceLastSecs int    // seconds since the previous fold (0 = first)
 	Cause         string // WHY this fold ran: "shaper" (budget) or "overflow" (endpoint cut a reply)
+	Weak          bool   // it freed little or left the history over target (foldWeak)
 }
 
 // String renders the note as one plain line: what was summarized, what was
@@ -45,6 +46,9 @@ func (n CompactionNote) String() string {
 	s += fmt.Sprintf(" · history %s → %s tokens", numfmt.TokN(n.TokensBefore), numfmt.TokN(n.TokensAfter))
 	if c := causeWords(n.Cause); c != "" {
 		s += " · " + c
+	}
+	if n.Weak {
+		s += " · freed little"
 	}
 	if n.Turn > 1 {
 		s += " · " + ordinal(n.Turn) + " fold this turn"
@@ -100,13 +104,21 @@ func foldAge(secs int) string {
 	return fmt.Sprintf("%dh%dm", h, m)
 }
 
-// compactionThrashTurns is how many folds in ONE turn count as thrashing. More
-// than one means the budget cannot fit what a turn structurally needs (system
-// prompt + tool schemas + the pristine tail), so every turn will fold whatever
-// it just summarized — spending an LLM call each time to destroy context. The
-// budget is wrong, and saying so beats letting it grind.
+// compactionThrashTurns is how many WEAK folds in a row count as thrashing: a
+// fold is weak when it freed little or left the history over the target
+// (foldWeak). Back to back, they mean what a fold keeps cannot fit the
+// budget, so every fold spends an LLM call to destroy context and frees
+// nothing. Saying so beats letting it grind.
 //
-// That diagnosis is only true of folds the SHAPER decided on. The overflow
+// It was "more than one fold in ONE turn", and then "a second fold within
+// compactionThrashRounds rounds". Neither looked at what a fold freed. A
+// headless run (--non-interactive, a benchmark) is ONE turn: on Terminal-Bench
+// 2026-12-07 a 45-minute run folding every ~6 minutes, each fold freeing ~50k,
+// read as THRASHING, while the real thrash beside it (112.8k → 112.7k, the
+// kept tail alone over the budget) got the same words and the wrong advice
+// (aw4 i_1m93t2q2g1kd5dwvqrav6b ask 3).
+//
+// The diagnosis is only true of folds the SHAPER decided on. The overflow
 // policy folds for an unrelated reason — the endpoint cut a reply, and a second
 // cut escalates to shedding history — and it can do so with the budget nowhere
 // near full. Observed live (2026-08-24): two overflow folds in one turn on a
@@ -115,18 +127,52 @@ func foldAge(secs int) string {
 // that was wrong, and it is the exact failure this session's work was about — a
 // number that is confidently misattributed. So the counter is split by cause.
 //
-// And only true of folds close together. A headless run (--non-interactive, a
-// benchmark) is ONE turn of hundreds of rounds, which folds every few dozen
-// rounds by design: a fold leaves the prompt at FoldKeepPct of the target and
-// the work fills it again. Observed (Terminal-Bench, 2026-12-05): two folds
-// 2 minutes and many rounds apart, each 85k → 34k, reported as THRASHING. A
-// fold within compactionThrashRounds rounds of the last one is the case the
-// warning is for: the fold did not buy room for even a few rounds.
+// A headless run is ONE turn of hundreds of rounds, which folds every few
+// dozen rounds by design: a fold leaves the prompt at FoldKeepPct of the
+// target and the work fills it again. Observed (Terminal-Bench, 2026-12-05):
+// two folds 2 minutes and many rounds apart, each 85k → 34k, reported as
+// THRASHING. Those folds were not weak.
 const compactionThrashTurns = 2
 
-// compactionThrashRounds: a second fold fewer than this many rounds after the
-// previous one is thrashing.
+// compactionThrashRounds: the fold fixtures (foldfix_test.go) call a second
+// fold this few rounds after the first a re-fold.
 const compactionThrashRounds = 3
+
+// foldWeakPct: a fold that freed less than this share of the history it
+// started from freed little. A fold that lands where it aims (FoldKeepPct of
+// the target, from over the target) frees at least 45%.
+const foldWeakPct = 20
+
+// foldWeak is whether a fold freed little: under foldWeakPct of its history,
+// or the history left over target (the next build folds again). target 0:
+// not known, the share alone decides. Unmeasured (TokensBefore 0): not weak.
+func foldWeak(ci agent.CompactionInfo, target int) bool {
+	if ci.TokensBefore <= 0 {
+		return false
+	}
+	if target > 0 && ci.TokensAfter > target {
+		return true
+	}
+	return (ci.TokensBefore-ci.TokensAfter)*100 < ci.TokensBefore*foldWeakPct
+}
+
+// foldTarget is the Shaper's budget and shape target as measuredBuild sets
+// them (agentkit's default 10k headroom), 0 while no window is known.
+func (h *Harness) foldTarget() (budget, target int) {
+	budget = shapingBudget(h.windowTokens()) - h.meter.Overhead()
+	if budget <= 0 {
+		return 0, 0
+	}
+	target = budget - foldHeadroom
+	if target <= 0 {
+		target = budget
+	}
+	return budget, target
+}
+
+// foldHeadroom is agentkit's defaultLODHeadroom: dun leaves
+// LODHeadroomTokens at 0.
+const foldHeadroom = 10_000
 
 // noteUsage keeps a CHILD's token tally live. It fires after every chat round,
 // not just when a turn finishes, which is what makes the parent's view of a
@@ -291,12 +337,17 @@ func (h *Harness) noteCompactionCause(ci agent.CompactionInfo, cause foldCause) 
 		note.SinceLastSecs = int(time.Since(h.compactLast).Seconds())
 	}
 	h.compactLast = time.Now()
-	round := int(h.turnRounds.n.Load())
-	tooSoon := h.compactTurn >= compactionThrashTurns && round-h.compactLastRound < compactionThrashRounds
-	h.compactLastRound = round
-	// Said once a turn, at the first fold that follows the last too closely.
-	thrash := tooSoon && !h.compactThrashSaid
+	budget, target := h.foldTarget()
+	note.Weak = foldWeak(ci, target)
+	if note.Weak {
+		h.foldWeakRun++
+	} else {
+		h.foldWeakRun = 0
+	}
+	// Said once a run of weak folds, at the fold that makes it thrashing.
+	thrash := h.foldWeakRun == compactionThrashTurns
 	h.compactThrashSaid = h.compactThrashSaid || thrash
+	weakRun := h.foldWeakRun
 	// Only the SHAPER's folds indict the budget. If any fold this turn came from
 	// the overflow policy, the honest reading is "the endpoint keeps cutting
 	// replies", which no amount of DUN_CONTEXT_TOKENS fixes. Boundary folds
@@ -311,16 +362,24 @@ func (h *Harness) noteCompactionCause(ci agent.CompactionInfo, cause foldCause) 
 	h.req.adjustCtx(ci.TokensAfter - ci.TokensBefore)
 	switch {
 	case thrash && fromOverflow:
-		log.Printf("dun: %d folds in one turn, driven by the endpoint cutting replies short — "+
+		log.Printf("dun: %d folds in a row freed little, driven by the endpoint cutting replies short — "+
 			"NOT by the context budget. Look at why generation is being cut (DUN_MAX_OUTPUT_TOKENS, "+
-			"or a prompt near the window) rather than at the budget.", h.compactTurn)
+			"or a prompt near the window) rather than at the budget.", weakRun)
 	case thrash && fromBoundary:
-		log.Printf("dun: %d folds in one turn, driven by a boundary trigger (turn-end or "+
-			"cold cache) — NOT by the context budget.", h.compactTurn)
+		log.Printf("dun: %d folds in a row freed little, driven by a boundary trigger (turn-end or "+
+			"cold cache) — NOT by the context budget.", weakRun)
 	case thrash:
-		log.Printf("dun: compaction is THRASHING (%d folds in one turn) — the context budget "+
-			"cannot fit one turn's floor. Raise DUN_CONTEXT_TOKENS or unset it (unset = no compaction).",
-			h.compactTurn)
+		// The advice names the real cause: a fold cannot shrink what it keeps.
+		// "Raise DUN_CONTEXT_TOKENS or unset it (unset = no compaction)" was
+		// wrong twice: unset is the server's window, not no compaction, and
+		// the window was not the problem.
+		log.Printf("dun: compaction is THRASHING: %d folds in a row each freed little (this one %s → %s tokens; "+
+			"the newest %d entries kept %s of the %s budget). A fold cannot shrink the entries it keeps: dun clips "+
+			"oversized ones before a fold. If it goes on, single messages are too "+
+			"large for this budget; if DUN_CONTEXT_TOKENS is set below the model's real window, raise it or unset "+
+			"it (unset = the window the server states).",
+			weakRun, numfmt.TokN(ci.TokensBefore), numfmt.TokN(ci.TokensAfter), ci.KeptCount,
+			numfmt.TokN(ci.KeptTokens), numfmt.TokN(budget))
 	}
 	// What the summary may have dropped, from dun's own records.
 	// Keyed: a second fold in the turn replaces the first one's note.

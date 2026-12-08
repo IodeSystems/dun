@@ -307,11 +307,12 @@ func (h *Harness) runTurn(ctx context.Context, turn func(context.Context) (agent
 	// Session's tools mid-flight; the deferred unlock applies whatever the
 	// command deferred (see Harness.applyTools).
 	h.turnMu.Lock()
-	// Per-turn compaction counter: >1 fold in ONE turn is thrashing, not a long
-	// conversation, and that is the distinction worth reporting.
+	// Per-turn compaction counters, for the note ("2nd fold this turn") and
+	// for which cause the thrash warning blames; thrashing itself is weak
+	// folds back to back (compaction.go), however many turns they span.
 	h.compactMu.Lock()
 	h.compactTurn, h.compactOverflow, h.compactBoundary = 0, 0, 0
-	h.compactLastRound, h.compactThrashSaid = 0, false
+	h.compactThrashSaid = false
 	h.compactMu.Unlock()
 	defer func() {
 		h.turnMu.Unlock()

@@ -780,8 +780,8 @@ type Harness struct {
 	// wait on their summary calls, and commit over each other. Order:
 	// turnMu, then foldMu.
 	foldMu sync.Mutex
-	// Compaction counters. compactTurn resets each turn, so >1 is thrashing
-	// rather than a busy session.
+	// Compaction counters. compactTurn resets each turn: how many folds this
+	// turn, for the note. It is not the thrash signal (foldWeakRun is).
 	compactMu   sync.Mutex
 	compactTurn int
 	// compactOverflow counts the folds THIS TURN that the overflow policy asked
@@ -791,10 +791,10 @@ type Harness struct {
 	// for (turn-end 0.7×ceiling, cold-cache TTL gap), for the same reason.
 	compactBoundary int
 	compactLast     time.Time
-	// compactLastRound is the turn round of the last fold, and
-	// compactThrashSaid whether this turn's thrash warning went out: folds
-	// many rounds apart are a long turn, not thrashing (compaction.go).
-	compactLastRound  int
+	// foldWeakRun counts the weak folds in a row (foldWeak, compaction.go),
+	// across turns: back to back they are thrashing. compactThrashSaid is
+	// whether a thrash warning went out this turn.
+	foldWeakRun       int
 	compactThrashSaid bool
 	// foldOpen: a fold has begun and neither its CompactionNote nor its end
 	// has gone out (foldBegin, foldEnd).

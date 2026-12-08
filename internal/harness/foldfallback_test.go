@@ -245,19 +245,5 @@ func TestFoldHistory_FailedSummaryFallsBack(t *testing.T) {
 	}
 }
 
-// Two shaper folds many rounds apart in one turn are a long turn, not
-// thrashing; two in a row are.
-func TestThrash_RoundsApart(t *testing.T) {
-	h := newNoteHarness(t)
-	h.noteCompaction(agent.CompactionInfo{SubsumedCount: 5})
-	h.turnRounds.n.Store(40)
-	h.noteCompaction(agent.CompactionInfo{SubsumedCount: 5})
-	if h.compactThrashSaid {
-		t.Error("folds 40 rounds apart were called thrashing")
-	}
-	h.turnRounds.n.Store(41)
-	h.noteCompaction(agent.CompactionInfo{SubsumedCount: 5})
-	if !h.compactThrashSaid {
-		t.Error("folds one round apart were not called thrashing")
-	}
-}
+// Thrashing is judged by what folds freed, not how close they are:
+// TestThrash_WeakFoldsBackToBack (thrash_test.go).
