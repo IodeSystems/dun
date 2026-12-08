@@ -375,11 +375,14 @@ func (h *Harness) noteCompactionCause(ci agent.CompactionInfo, cause foldCause) 
 		// the window was not the problem.
 		log.Printf("dun: compaction is THRASHING: %d folds in a row each freed little (this one %s → %s tokens; "+
 			"the newest %d entries kept %s of the %s budget). A fold cannot shrink the entries it keeps: dun clips "+
-			"oversized ones before a fold. If it goes on, single messages are too "+
+			"oversized ones and holds off folding until the history grows. If it goes on, single messages are too "+
 			"large for this budget; if DUN_CONTEXT_TOKENS is set below the model's real window, raise it or unset "+
 			"it (unset = the window the server states).",
 			weakRun, numfmt.TokN(ci.TokensBefore), numfmt.TokN(ci.TokensAfter), ci.KeptCount,
 			numfmt.TokN(ci.KeptTokens), numfmt.TokN(budget))
+	}
+	if note.Weak && cause == foldByShaper {
+		h.foldBackoffFrom(budget)
 	}
 	// What the summary may have dropped, from dun's own records.
 	// Keyed: a second fold in the turn replaces the first one's note.

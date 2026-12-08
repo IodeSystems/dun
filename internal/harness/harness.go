@@ -796,6 +796,9 @@ type Harness struct {
 	// whether a thrash warning went out this turn.
 	foldWeakRun       int
 	compactThrashSaid bool
+	// foldBackoffAt: after a weak fold, the history size (foldBackoffTokens)
+	// below which a build does not fold again (foldbackoff.go); 0 none.
+	foldBackoffAt int
 	// foldOpen: a fold has begun and neither its CompactionNote nor its end
 	// has gone out (foldBegin, foldEnd).
 	foldOpen atomic.Bool

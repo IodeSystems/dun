@@ -369,9 +369,13 @@ func measuredBuild(shaper *agent.Shaper, h *Harness) agent.ContextBuilder {
 		h.tryColdCacheFold(ctx)
 		// A failed fold falls back rather than ending the turn
 		// (foldfallback.go).
-		msgs, err := h.shapedBuild(ctx, shaper, sessionID, system)
-		if err != nil {
-			return msgs, err
+		// After a weak fold, no fold until the history grows (foldbackoff.go).
+		msgs, ok := h.backoffBuild(ctx, shaper, sessionID, system)
+		if !ok {
+			var err error
+			if msgs, err = h.shapedBuild(ctx, shaper, sessionID, system); err != nil {
+				return msgs, err
+			}
 		}
 		h.cache.noteBuild(msgs, h.Session.Tools, time.Now())
 		if tb, err := json.Marshal(h.Session.Tools); err == nil {
