@@ -3,9 +3,11 @@ package harness
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
-// The limit: the flag, else DUN_MAX_TURNS, else 2000 non-interactive and 400 otherwise.
+// The limit: the flag, else DUN_MAX_TURNS, else none non-interactive under a
+// timeout, 2000 non-interactive without one, and 400 otherwise.
 func TestTurnLimit_FlagEnvDefault(t *testing.T) {
 	t.Setenv("DUN_MAX_TURNS", "")
 	h := &Harness{}
@@ -16,6 +18,11 @@ func TestTurnLimit_FlagEnvDefault(t *testing.T) {
 	h.cfg.NonInteractive = true
 	if got := h.turnLimit(); got != unattendedTurnLimit {
 		t.Errorf("non-interactive default %d, want %d", got, unattendedTurnLimit)
+	}
+	// Under a --timeout the clock governs: no cap that binds, and no warning.
+	h.cfg.Deadline = time.Now().Add(time.Hour)
+	if got := h.turnLimit(); got != clockedTurnLimit {
+		t.Errorf("clocked default %d, want %d", got, clockedTurnLimit)
 	}
 	t.Setenv("DUN_MAX_TURNS", "150")
 	if got := h.turnLimit(); got != 150 {

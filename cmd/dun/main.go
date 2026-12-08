@@ -250,7 +250,7 @@ func main() {
 	listen := flag.String("listen", "", "with --engine, set by dund: talk over <dir>/<pid>.sock instead of stdin/stdout")
 	asideEscalateMS := flag.Int("aside-escalate-ms", 0, "how long a heartbeat about a silent background job or child waits for a turn to carry it before it wakes the agent (0 is off: heartbeats stay asides; unset: DUN_ASIDE_ESCALATE_MS, else 5000; at most 3 wakes per job or child)")
 	deadlineFlag := flag.String("deadline", "", "wall-time budget for the session: an RFC3339 time, or a duration counted from start (unset: DUN_DEADLINE; 0 is off); the model is told it, warned at 50/75/90%, and stops at it")
-	turnLimit := flag.Int("tool-call-turn-limit", 0, "the most tool-call rounds one turn may make (0: DUN_MAX_TURNS, else 2000 with --non-interactive, 400 otherwise); the model is told it, and warned at 80%")
+	turnLimit := flag.Int("tool-call-turn-limit", 0, "the most tool-call rounds one turn may make (0: DUN_MAX_TURNS, else none with --non-interactive and --timeout, 2000 with --non-interactive alone, 400 otherwise); the model is told it, and warned at 80%")
 	settleDelay := flag.Duration("settle-delay", 0, "interactive: how long after a turn that used tools, with no reply and no sign of the person at the TUI, the agent is woken to report what is done, left, or needs them (0 is off; unset: DUN_SETTLE_DELAY, else 2m)")
 	nonInteractive := flag.Bool("non-interactive", false, "with --engine: a run no one answers or reads along (a script, a benchmark): no ask_user, and the model is told it is on its own; exits 1 when the last turn failed, 3 when it failed on the model endpoint (retries spent)")
 	// Set by dun_start (through dund): a worker's reply goes to the MCP client

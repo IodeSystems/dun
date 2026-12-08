@@ -451,14 +451,13 @@ func isDigits(s string) bool {
 	return true
 }
 
-
 // ancestorCmdlines reads the cmdlines of pid and every ancestor up to
 // init: the processes a `pkill -f` run by dun can reach. A cmdline that
 // cannot be read is skipped (the process may be gone); the chain ends at
 // pid 1.
 func ancestorCmdlines(pid int) []string {
 	var out []string
-	for ; pid > 1; {
+	for pid > 1 {
 		if cl := readCmdline(pid); cl != "" {
 			out = append(out, cl)
 		}

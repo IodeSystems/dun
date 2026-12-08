@@ -27,8 +27,17 @@ const turnLimitWarnPct = 80
 // guard against a runaway that the clock would take hours to stop.
 const unattendedTurnLimit = 2000
 
+// clockedTurnLimit is the cap of a --non-interactive run under a --timeout:
+// none that binds. The clock already warns and stops the run (budget.go), and
+// the model answering ends it; a round count is a second, worse clock — at
+// ~9 rounds a minute, 2000 rounds is under 4 hours, short of a long task's
+// limit (Carl 2026-12-07: "doesn't a result end the run?"). Not zero: the
+// agent loop reads 0 as its own default of 100.
+const clockedTurnLimit = 1 << 30
+
 // turnLimit is the cap: --tool-call-turn-limit (Config.TurnLimit), else
-// DUN_MAX_TURNS, else 2000 in a --non-interactive run and 400 otherwise.
+// DUN_MAX_TURNS, else no cap in a --non-interactive run under a --timeout,
+// 2000 in one without, and 400 otherwise.
 func (h *Harness) turnLimit() int {
 	if h != nil && h.cfg.TurnLimit > 0 {
 		return h.cfg.TurnLimit
@@ -39,6 +48,9 @@ func (h *Harness) turnLimit() int {
 		}
 	}
 	if h != nil && h.cfg.NonInteractive {
+		if at, _ := h.deadlineWindow(); !at.IsZero() {
+			return clockedTurnLimit
+		}
 		return unattendedTurnLimit
 	}
 	return defaultTurnLimit
