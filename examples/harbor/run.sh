@@ -28,11 +28,17 @@
 # solution, no model, to prove a task builds and its tests pass when solved).
 #
 # A clear error stops the run (exit 2): a trial exception other than an agent
-# timeout, or dun ending before its first model request. Those are the harness's
-# failures, not the model's, and every trial after one would be noise. A dun
-# whose last turn ended on the model endpoint failing (mid-run too) exits 3,
-# which the adapter passes on: harbor records NonZeroAgentExitCodeError.
-# RewardFileNotFoundError is a harness failure (broken shim), not a model outcome.
+# timeout or a dun error, or dun ending before its first model request. Those
+# are the harness's failures, not the model's, and every trial after one would
+# be noise. RewardFileNotFoundError is a harness failure (broken shim), not a
+# model outcome. dun's exit status (cmd/dun/headless_exit.go) reaches harbor
+# through the adapter, which passes any nonzero status on (harbor records
+# NonZeroAgentExitCodeError) and appends "dun exit N" to agent/dun.stderr:
+#   0  finished, its own --timeout cut included: scored, the model's outcome.
+#   3  the model endpoint failed (mid-run too): stops the run.
+#   1  dun itself broke (a 400 for a request dun built, an unexpected error):
+#      the trial fails as a dun error and the run goes on; each is printed as
+#      it happens, and the end of the run lists them all (Carl 2026-12-07).
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -170,28 +176,23 @@ print(sum((json.loads(p.read_text()).get("agent_result") or {}).get("cost_usd") 
 EOF
 }
 
-# clear_error prints why the trials of job $1 show a harness failure, if any.
-# AgentTimeoutError is the one tolerated exception: the agent ran and timed out,
-# which is a model outcome, not a harness failure. Every other exception —
-# including RewardFileNotFoundError, which is what a broken test shim produces
-# (the reward file is never written) — is a harness failure and aborts the run.
+# clear_error prints why the trials of job $1 stop the run, if any; dun_errors
+# lists every dun-error trial so far. trials.py says which is which: a trial
+# harbor's agent timeout or dun's own --timeout ended is the model's outcome; a
+# dun exit 1 (dun itself broke) fails its trial as a dun error and the run goes
+# on; a dun exit 3 (the model endpoint failed), any other exception
+# (RewardFileNotFoundError: a broken test shim) or dun ending before its first
+# model request stops it.
 clear_error() {
-	python3 - "$out/$1" "${AGENT:-dun}" <<'EOF'
-import json, pathlib, sys
-for p in pathlib.Path(sys.argv[1]).glob("*__*/result.json"):
-    r = json.loads(p.read_text())
-    exc = (r.get("exception_info") or {}).get("exception_type")
-    if exc and exc not in ("AgentTimeoutError",):
-        print(f"{p.parent.name}: {exc}"); break
-    if sys.argv[2] != "dun":
-        continue   # the request count below reads dun's own log
-    log = p.parent / "agent" / "dun.jsonl"
-    reqs = sum('"type":"request"' in l for l in log.open()) if log.exists() else 0
-    if reqs == 0:
-        err = p.parent / "agent" / "dun.stderr"
-        tail = err.read_text().strip().splitlines()[-1:] if err.exists() else ["no stderr"]
-        print(f"{p.parent.name}: dun made no model request ({tail[0] if tail else ''})"); break
-EOF
+	python3 trials.py check "$out/$1" "${AGENT:-dun}"
+}
+dun_errors() {
+	[ "${AGENT:-dun}" = dun ] || return 0
+	local rows
+	rows=$(python3 trials.py dun-errors "$out")
+	[ -n "$rows" ] || return 0
+	echo "dun errors ($(grep -c . <<<"$rows") trials, failed, not scored as the model's):"
+	sed 's/^/  /' <<<"$rows"
 }
 
 # task_path resolves task $1 to a dir that has a task.toml. Harbor 0.26.0
@@ -275,9 +276,11 @@ if [ -n "${CONCURRENCY:-}" ]; then
 	grep -E "Mean|Exceptions|│ +[0-9]" "$out/harbor-$job.log" || true
 	rm -f "$cfgfile"
 	if why=$(clear_error "$job") && [ -n "$why" ]; then
+		dun_errors
 		echo "abort: $why"
 		exit 2
 	fi
+	dun_errors
 	echo "spent \$$(spent) -> $out"
 	exit 0
 fi
@@ -303,8 +306,11 @@ for t in "$@"; do
 	grep -E "Mean|Exceptions|│ +[0-9]" "$out/harbor-$t.log" || true
 	rm -f "$cfgfile"
 	if why=$(clear_error "$t") && [ -n "$why" ]; then
+		dun_errors
 		echo "abort: $why"
 		exit 2
 	fi
+	[ "${AGENT:-dun}" != dun ] || python3 trials.py dun-errors "$out" | grep "^$t/" | sed 's/^/dun error: /' || true
 done
+dun_errors
 echo "spent \$$(spent) -> $out"

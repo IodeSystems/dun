@@ -99,6 +99,17 @@ CHILD_RE = re.compile(r"^(?P<id>.+\.sub(?P<num>\d+))\.jsonl$")
 # regex-chess). 24h is above TB2's longest 4x limit (build-pov-ray, 13h20m).
 TIMEOUT = os.environ.get("DUN_HARBOR_TIMEOUT", "24h")
 
+# How dun's exit status reaches harbor: the shell's tail after dun runs. The
+# status goes on a "dun exit N" line at the end of dun.stderr (run.sh reads it),
+# and any nonzero status is passed on, so harbor raises
+# NonZeroAgentExitCodeError and the trial fails visibly rather than scoring a
+# dun failure 0.0 like the model's. dun exits (cmd/dun/headless_exit.go): 0
+# finished, its --timeout cut included (a model outcome); 3 the model endpoint
+# failed (run.sh stops the run: every later trial would be noise,
+# i_1m92c4scr4r71hk0ags6cg); 1 dun itself broke (a 400 for a request it built,
+# an unexpected error: run.sh counts a dun error and goes on). Carl 2026-12-07.
+EXIT_STATUS = "rc=$?; echo dun exit $rc >> /logs/agent/dun.stderr; exit $rc"
+
 
 def agent_deadline_sec(trial_dir: Path) -> "float | None":
     """The trial's agent timeout, less a margin, in seconds; None when unknown.
@@ -500,13 +511,7 @@ class Dun(BaseInstalledAgent):
                     '''p="$p${p:+,}\\"$d\\":{\\"on\\":true,\\"mode\\":\\"write\\",\\"index\\":false}"; done; '''
                     f"printf '{{\"paths\":{{%s}}}}' \"$p\" > {HOME}/paths.json; "
                     f'{dun} --engine --non-interactive --workspace "$PWD" --timeout {TIMEOUT}{deadline_arg}{plan_arg} < {TASK} > {LOG} 2> /logs/agent/dun.stderr; '
-                    # dun exits 3 when its last turn ended on the model endpoint
-                    # failing (dun/headless_exit.go): passed on, so harbor raises
-                    # NonZeroAgentExitCodeError and run.sh stops, rather than a
-                    # dead endpoint scoring 0.0 (i_1m92c4scr4r71hk0ags6cg,
-                    # 2026-12-07). Any other status (1: the last turn failed
-                    # otherwise) stays the model's outcome, as before.
-                    "rc=$?; echo dun exit $rc >> /logs/agent/dun.stderr; [ $rc -ne 3 ] || exit 3"
+                    + EXIT_STATUS
                 ),
                 env=env,
             )

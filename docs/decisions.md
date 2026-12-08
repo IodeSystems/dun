@@ -3263,7 +3263,7 @@ corrallm/basalt, 4x time), each filed in aw4 and fixed together.
 
 - **`--engine --non-interactive` exits 3 when its last turn ended on the
   model endpoint failing**, 1 when it ended on any other error, 0 when it
-  finished (cmd/dun/headless_exit.go). The endpoint failing is
+  finished or its own --timeout cut it (cmd/dun/headless_exit.go). The endpoint failing is
   `llm.TransientUpstream` (a gateway status, a 429, a dropped or refused
   connection, the retry budget spent on them), `harness.NetworkDown` (a dial
   that timed out, no such host), a spent key budget, or the endpoint refusing
@@ -3277,12 +3277,29 @@ corrallm/basalt, 4x time), each filed in aw4 and fixed together.
   harbor scored such trials 0.0 (i_1m92c4scr4r71hk0ags6cg: 17 trials on
   2026-12-04; i_1m8cj3vaq7r446xt3ns8ax: 2026-11-26). The exit 1 of 87b67834
   did not reach harbor: the adapter's command ended on `echo`.
-- **The adapter passes on 3 only** (`examples/harbor/dun_agent.py`): harbor
-  raises `NonZeroAgentExitCodeError`, and `run.sh` stops on it. An exit 1 (a
-  400, the turn budget cut, max rounds) stays a model outcome, as it was
-  scored before. Open (Carl): whether 1 should fail the trial too. Under a
-  --timeout a headless run has no round cap (turnlimit.go), so max rounds
-  no longer ends one.
+- **The adapter passes on every nonzero status; run.sh stops on 3 alone**
+  (Carl 2026-12-07; `examples/harbor/dun_agent.py` EXIT_STATUS,
+  `examples/harbor/trials.py`). A nonzero dun status fails the trial
+  (harbor raises `NonZeroAgentExitCodeError`) and dun.stderr ends with
+  `dun exit N`, which `run.sh` reads. An exit 3 stops the run (exit 2): a
+  dead endpoint ruins every later trial. An exit 1 is dun itself breaking (a
+  400 for a request dun built, an unexpected error): the trial fails as a
+  dun error, visibly, rather than hiding among the model's 0.0 scores, and
+  the run goes on; run.sh prints each and lists them all at its end. A dun
+  error before dun's first model request still stops the run (every trial
+  would repeat it).
+- **The --timeout cut exits 0.** A turn that ran past its budget and grace
+  ends on `harness.BudgetCut`; it exited 1 until this change, and now
+  exits 0 (headless_exit.go `budgetCut`): the run's own time limit is the
+  model's outcome, as harbor's agent timeout is. The error event still says
+  the turn was cut. `--deadline` never failed a run (its stop is an
+  interrupt). Under a --timeout a headless run has no round cap
+  (turnlimit.go), so max rounds, still 1, does not end one.
+- **A failed last turn ends a headless run** (headless_exit.go
+  `headlessHalted`). After it, no job report, wake or post-input drain
+  starts another turn: each turn cleared the failure as it began, so a run
+  whose turn spent its 429 retries ran five empty drain turns and exited 0
+  (2026-12-08, write-compressor).
 - **Only the last turn counts.** An endpoint that drops out and comes back
   cost a turn, not the run.
 

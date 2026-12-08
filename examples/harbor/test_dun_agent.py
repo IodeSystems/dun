@@ -126,6 +126,18 @@ class T(unittest.TestCase):
         r = da.children_index(logs)[0]
         self.assertEqual((r["model"], r["provider"], r["tier"], r["effort"], r["cost"]), ("small", "gw", "fast", "low", 0.25))
 
+    def test_exit_status_passes_every_nonzero_on(self):
+        # The adapter's tail after dun: every status reaches harbor (a nonzero
+        # one fails the trial), and dun.stderr ends with "dun exit N", which
+        # run.sh reads to tell a dun error (1) from a dead endpoint (3).
+        err = self.root / "dun.stderr"
+        tail = da.EXIT_STATUS.replace("/logs/agent/dun.stderr", str(err))
+        for rc in (0, 1, 3, 143):
+            err.write_text("dun: something\n")
+            got = subprocess.run(["bash", "-c", f"(exit {rc}); {tail}"]).returncode
+            self.assertEqual(got, rc)
+            self.assertEqual(err.read_text().splitlines()[-1], f"dun exit {rc}")
+
 
     def test_agent_deadline_from_trial_config(self):
         # Harbor tells only its oracle the agent timeout: the adapter resolves
