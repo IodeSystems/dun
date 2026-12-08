@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/iodesystems/dun/proto"
 	"github.com/iodesystems/dun/internal/textfmt"
+	"github.com/iodesystems/dun/proto"
 )
 
 // StatusTimeout bounds `poly-lsp-mcp status`: a hung daemon must not hang

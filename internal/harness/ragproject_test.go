@@ -227,10 +227,10 @@ func TestRegisterProject_PersistsStateFile(t *testing.T) {
 
 func TestOriginHostPath(t *testing.T) {
 	cases := map[string]string{
-		"git@github.com:org/repo.git":  "github.com/org/repo",
+		"git@github.com:org/repo.git":     "github.com/org/repo",
 		"https://github.com/org/repo.git": "github.com/org/repo",
-		"https://example.com/a/b":      "example.com/a/b",
-		"user@host.example:grp/proj.git": "host.example/grp/proj",
+		"https://example.com/a/b":         "example.com/a/b",
+		"user@host.example:grp/proj.git":  "host.example/grp/proj",
 	}
 	for in, want := range cases {
 		if got := originHostPath(in); got != want {
@@ -307,14 +307,14 @@ func TestRaglitSavings_ReturnsLayers(t *testing.T) {
 	}
 
 	want := raglit.Savings{
-		ProjectID:          "abc123",
-		DuplicateDocuments: 5,
-		DuplicateBytes:     1024,
+		ProjectID:           "abc123",
+		DuplicateDocuments:  5,
+		DuplicateBytes:      1024,
 		DuplicateEmbeddings: 12,
-		FanoutNow:          3,
-		FanoutWithBase:     1,
-		Recommend:          true,
-		Reason:             "enough overlap",
+		FanoutNow:           3,
+		FanoutWithBase:      1,
+		Recommend:           true,
+		Reason:              "enough overlap",
 		Layers: []raglit.LayerSavings{
 			{Name: "private", Documents: 10, Duplicates: 3},
 			{Name: "public", Documents: 7, Duplicates: 2},
@@ -340,5 +340,3 @@ func TestRaglitSavings_ReturnsLayers(t *testing.T) {
 		t.Errorf("layers = %+v, want 2 layers with the right names and counts", sv.Layers)
 	}
 }
-
-

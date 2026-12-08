@@ -76,10 +76,10 @@ type cacheStats struct {
 	mu sync.Mutex
 
 	// Build-to-build comparison state.
-	prevSigs     [][32]byte
-	prevChars    []int // per-message content length, aligned with prevSigs
-	prevTools    [32]byte
-	haveTools    bool
+	prevSigs       [][32]byte
+	prevChars      []int // per-message content length, aligned with prevSigs
+	prevTools      [32]byte
+	haveTools      bool
 	foldMarked     bool // a fold happened since the last build
 	reheadMarked   bool // a re-heading changed the context since the last build
 	recapMarked    bool // the model's recap replaced a span since the last build
@@ -97,20 +97,20 @@ type cacheStats struct {
 	// Cumulative usage at the last round, for deltas.
 	prevCached, prevProcessed int
 
-	Builds         int
-	AppendOnly     int
-	RewritesFold      int
-	RewritesBoundary  int
-	RewritesTools     int
-	RewritesRehead    int
-	RewritesRecap     int
-	RewritesOther     int
-	ResentChars    int // chars of the build from the first changed message on, summed over rewrites
-	LastKeptChars  int
-	LastChars      int
-	Reheads        int // re-headings that changed the context (rehead.go)
-	ReheadEntries  int // superseded reads stubbed, summed
-	ReheadChars    int // chars those stubs removed, summed
+	Builds           int
+	AppendOnly       int
+	RewritesFold     int
+	RewritesBoundary int
+	RewritesTools    int
+	RewritesRehead   int
+	RewritesRecap    int
+	RewritesOther    int
+	ResentChars      int // chars of the build from the first changed message on, summed over rewrites
+	LastKeptChars    int
+	LastChars        int
+	Reheads          int // re-headings that changed the context (rehead.go)
+	ReheadEntries    int // superseded reads stubbed, summed
+	ReheadChars      int // chars those stubs removed, summed
 
 	Class [numClasses]cacheClassStats
 }
@@ -260,7 +260,7 @@ func (s *cacheStats) noteBuild(msgs []llm.Message, tools []llm.ToolDef, now time
 // its rewrite cause and the leading prefix it kept from the previous
 // build. PeekBuild returns it for the build now waiting for its round.
 type BuildNote struct {
-	Cause    string
+	Cause     string
 	KeptChars int
 }
 

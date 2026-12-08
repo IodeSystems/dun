@@ -178,18 +178,18 @@ type LayerSavings struct {
 // Savings is what a maintained base would save a shared project: the copies
 // across its layers and the search fan-out it would cut.
 type Savings struct {
-	ProjectID   string `json:"project_id"`
-	Base        string `json:"base"`
-	Layers      []LayerSavings `json:"layers"`
-	DuplicateDocuments  int     `json:"duplicate_documents"`
-	DuplicatePassages   int     `json:"duplicate_passages"`
-	DuplicateEmbeddings int     `json:"duplicate_embeddings"`
-	DuplicatePageReads  int     `json:"duplicate_page_reads"`
-	DuplicateBytes      int64   `json:"duplicate_bytes"`
-	ModelSeconds        float64 `json:"model_seconds"`
+	ProjectID           string         `json:"project_id"`
+	Base                string         `json:"base"`
+	Layers              []LayerSavings `json:"layers"`
+	DuplicateDocuments  int            `json:"duplicate_documents"`
+	DuplicatePassages   int            `json:"duplicate_passages"`
+	DuplicateEmbeddings int            `json:"duplicate_embeddings"`
+	DuplicatePageReads  int            `json:"duplicate_page_reads"`
+	DuplicateBytes      int64          `json:"duplicate_bytes"`
+	ModelSeconds        float64        `json:"model_seconds"`
 	// FanoutNow is the search fan-out today; FanoutWithBase, with the base.
-	FanoutNow      int    `json:"fanout_now"`
-	FanoutWithBase int    `json:"fanout_with_base"`
+	FanoutNow      int `json:"fanout_now"`
+	FanoutWithBase int `json:"fanout_with_base"`
 	// Recommend is the daemon's verdict on folding, with its reason.
 	Recommend bool   `json:"recommend"`
 	Reason    string `json:"reason"`
@@ -215,15 +215,15 @@ func (c *Client) Savings(ctx context.Context, projectID, namespace string) (Savi
 
 // SearchHit is one result from a raglit layer search.
 type SearchHit struct {
-	DocID    string  `json:"doc_id"`
-	Snippet  string  `json:"snippet"`
-	Score    float64 `json:"score"`
-	Index    string  `json:"index"`
-	Title    string  `json:"title"`
-	Rel      string  `json:"rel"`
-	Name     string  `json:"name"`
-	Kind     string  `json:"kind"`
-	Summary  string  `json:"summary"`
+	DocID      string  `json:"doc_id"`
+	Snippet    string  `json:"snippet"`
+	Score      float64 `json:"score"`
+	Index      string  `json:"index"`
+	Title      string  `json:"title"`
+	Rel        string  `json:"rel"`
+	Name       string  `json:"name"`
+	Kind       string  `json:"kind"`
+	Summary    string  `json:"summary"`
 	Similarity float64 `json:"similarity"`
 }
 

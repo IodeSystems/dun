@@ -31,7 +31,7 @@ func Lint(g *taskgraph.Graph) []string {
 var (
 	// A command-like string in prose: a tool word and what follows it up to
 	// a verb that says it passes.
-	proseCmd = regexp.MustCompile("(?i)\\b((?:go|make|pytest|python3?|npm|npx|yarn|cargo|pip3?|curl|bash|sh|node|diff|cmp|jq|mvn|gradle|tsc|ruby|rspec|php|dotnet|\\./[\\w./-]+)\\s+[^`,;]*?)(?:\\s+(?:passes|pass|exits|exit|succeeds|reports|returns|prints|shows|outputs|is|are|gives|works)\\b|$|[;,]|\\.(?:\\s|$))")
+	proseCmd  = regexp.MustCompile("(?i)\\b((?:go|make|pytest|python3?|npm|npx|yarn|cargo|pip3?|curl|bash|sh|node|diff|cmp|jq|mvn|gradle|tsc|ruby|rspec|php|dotnet|\\./[\\w./-]+)\\s+[^`,;]*?)(?:\\s+(?:passes|pass|exits|exit|succeeds|reports|returns|prints|shows|outputs|is|are|gives|works)\\b|$|[;,]|\\.(?:\\s|$))")
 	vagueWord = regexp.MustCompile(`(?i)\b(works?|working|correct(?:ly)?|equivalent|properly|verified|valid|good|fine|complete[sd]?|identified|done)\b`)
 	existRe   = regexp.MustCompile(`^(?:test\s+-[efsdr]\b|\[\[?\s+-[efsdr]\b|ls(?:\s|$)|stat\s|find\s+\S+\s+-name\b)`)
 	markerRe  = regexp.MustCompile(`(?i)^grep\b.*\b(PASS(?:ED)?|OK|SUCCESS|DONE)\b`)

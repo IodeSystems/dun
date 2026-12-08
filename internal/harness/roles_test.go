@@ -258,7 +258,7 @@ func TestRoles_NoConfigSendsAsBefore(t *testing.T) {
 	h.effort.Store(LoadEffort())
 	type row struct{ wanted, effective string }
 	want := map[string]row{
-		RoleMain:              {EffortDefault, EffortDefault},
+		RoleMain: {EffortDefault, EffortDefault},
 		// A tier with no model keeps its built-in effort (USER 2026-12-01).
 		ChildRole(TierLow):    {EffortLowest, EffortOff},
 		ChildRole(TierMedium): {"", EffortDefault},

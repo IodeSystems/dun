@@ -54,10 +54,10 @@ type Server struct {
 	Bearer  string
 	// Env entries are "KEY=value"; a value that is only "$NAME" or "${NAME}"
 	// is read from the daemon's environment at start, as mcpserver does.
-	Env     []string
+	Env      []string
 	TokenCmd string
-	OAuth   oauth.Source // non-nil: a logged-in OAuth server; the daemon holds its tokens
-	Timeout int          // seconds; 0 uses DefaultTimeout
+	OAuth    oauth.Source // non-nil: a logged-in OAuth server; the daemon holds its tokens
+	Timeout  int          // seconds; 0 uses DefaultTimeout
 }
 
 // NewFromSpecs maps resolved mcpserver.Server values to the daemon's Server
@@ -207,26 +207,26 @@ func tokenCmd(cmd string) (func(context.Context) (string, error), func(context.C
 		return strings.TrimSpace(string(out)), nil
 	}
 	return func(ctx context.Context) (string, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		if token == "" {
-			t, err := run(ctx)
-			if err != nil {
-				return "", err
+			mu.Lock()
+			defer mu.Unlock()
+			if token == "" {
+				t, err := run(ctx)
+				if err != nil {
+					return "", err
+				}
+				token = t
 			}
-			token = t
+			return "Bearer " + token, nil
+		}, func(ctx context.Context, _ string) error {
+			fresh, err := run(ctx)
+			if err != nil {
+				return err
+			}
+			mu.Lock()
+			token = fresh
+			mu.Unlock()
+			return nil
 		}
-		return "Bearer " + token, nil
-	}, func(ctx context.Context, _ string) error {
-		fresh, err := run(ctx)
-		if err != nil {
-			return err
-		}
-		mu.Lock()
-		token = fresh
-		mu.Unlock()
-		return nil
-	}
 }
 
 // resolveEnvRefs reads each "KEY=$NAME"/"KEY=${NAME}" from the daemon's

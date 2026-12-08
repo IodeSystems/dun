@@ -124,7 +124,6 @@ func TestImageFileInCwd(t *testing.T) {
 	}
 }
 
-
 // Bad input is a note in the text, not an image and not a crash.
 func TestImageBad(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())

@@ -16,7 +16,10 @@ func TestGrouped(t *testing.T) {
 }
 
 func TestPlural(t *testing.T) {
-	for _, c := range []struct{ n int; one, many, want string }{
+	for _, c := range []struct {
+		n               int
+		one, many, want string
+	}{
 		{1, "file", "files", "1 file"},
 		{2, "file", "files", "2 files"},
 		{0, "file", "files", "0 files"},
@@ -30,7 +33,10 @@ func TestPlural(t *testing.T) {
 }
 
 func TestNoun(t *testing.T) {
-	for _, c := range []struct{ n int; one, many, want string }{
+	for _, c := range []struct {
+		n               int
+		one, many, want string
+	}{
 		{1, "call", "calls", "call"},
 		{2, "call", "calls", "calls"},
 		{0, "call", "calls", "calls"},

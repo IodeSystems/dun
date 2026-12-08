@@ -47,4 +47,3 @@ func TestAsk_DunctlAskFromBash(t *testing.T) {
 		t.Errorf("asking=%v convo:\n%s", v.m.asking, v.convo())
 	}
 }
-

@@ -71,7 +71,7 @@ func TestTurnEndBoundaryFold_BelowThresholdNoFold(t *testing.T) {
 	seedHistory(t, h, 8)
 
 	// Prompt at exactly 0.7 × target (not above).
-	h.meter.NoteBuild(0, target * 7 / 10)
+	h.meter.NoteBuild(0, target*7/10)
 
 	h.turnEndBoundaryFold(context.Background())
 

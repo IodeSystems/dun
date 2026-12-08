@@ -72,7 +72,7 @@ func (v *mcpServersView) selectedServer(cur int) (harness.ServerState, bool) {
 func (v *mcpServersView) lines(_ *tuiModel, w int) []string {
 	up, starting, failed, cost, scripted, servers, groups := 0, 0, 0, 0, 0, 0, 0
 	for _, st := range v.rows {
-		cost += st.Cost // what is sent: a scripted server's line, a direct server's schemas
+		cost += st.Cost                                      // what is sent: a scripted server's line, a direct server's schemas
 		if strings.HasPrefix(st.ID, harness.BuiltinPrefix) { // dun's own tools: a group, not a server
 			groups++
 			continue

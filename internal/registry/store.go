@@ -103,5 +103,3 @@ func (s *Store) touch() {
 	now := s.now()
 	_ = os.Chtimes(filepath.Join(s.Dir, sigFile), now, now)
 }
-
-

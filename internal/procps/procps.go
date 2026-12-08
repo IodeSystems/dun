@@ -615,8 +615,6 @@ func sortedPIDs(s Snapshot) []int {
 	return out
 }
 
-
-
 // resolve is p with symlinks resolved (macOS's /tmp is /private/tmp), else
 // cleaned.
 func resolve(p string) string {

@@ -198,7 +198,7 @@ func TestRagView_Sources(t *testing.T) {
 	}
 	for _, c := range []struct{ key, want string }{
 		{"1", "view source code off --project dun"},
-		{"2", "view source docs unset --project dun"}, // on again is what every project has,
+		{"2", "view source docs unset --project dun"},  // on again is what every project has,
 		{"3", "view source sessions on --project dun"}, // global is off: on is the override
 		{"!", "view source code off --global"},
 		{"#", "view source sessions unset --global"}, // global off → unset turns it back on

@@ -254,7 +254,7 @@ func TestRoundStats_TurnOutcome(t *testing.T) {
 	f := LedgerFacts{
 		Commits:  []LedgerCommit{{Hash: "abcdef1234567890", Subject: "fix: thing"}, {Hash: "0987654321abcdef", Subject: "test: add"}},
 		NCommits: 2, NFiles: 3,
-		Cmds:     []LedgerCmd{{Command: "make test", Verdict: "pass", Exit: 0}},
+		Cmds: []LedgerCmd{{Command: "make test", Verdict: "pass", Exit: 0}},
 	}
 	h.noteTurnOutcome(f, 1)
 
@@ -303,7 +303,7 @@ func TestRoundStats_TurnOutcomeNoReaction(t *testing.T) {
 	f := LedgerFacts{
 		Commits:  []LedgerCommit{{Hash: "aaaabbbbccccdddd", Subject: "feat: x"}},
 		NCommits: 1, NFiles: 1,
-		Cmds:     []LedgerCmd{{Command: "make test", Verdict: "2 failed", Failed: true, Exit: 1}},
+		Cmds: []LedgerCmd{{Command: "make test", Verdict: "2 failed", Failed: true, Exit: 1}},
 	}
 	h.noteTurnOutcome(f, 2)
 

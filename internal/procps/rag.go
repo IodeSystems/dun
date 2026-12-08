@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/iodesystems/dun/proto"
 	"github.com/iodesystems/dun/internal/textfmt"
+	"github.com/iodesystems/dun/proto"
 )
 
 // Retrieval inside dund (internal/ragd) runs in the dund process: the
