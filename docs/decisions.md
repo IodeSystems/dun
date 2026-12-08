@@ -3215,11 +3215,14 @@ corrallm/basalt, 4x time), each filed in aw4 and fixed together.
 ## Exec refuses a pattern kill that reaches dun's own tree (2026-11-30, 2026-12-07)
 
 - **What** (selfkillguard.go, i_1m8nb840a2z2kcf4j8r2ez). An exec command
-  with `pkill -f`, `pgrep -f` or `killall -r` (alone, or feeding kill
-  through `$(…)`, backticks or `| xargs kill`) whose pattern matches the
+  with `pkill -f` or `killall -r`, or a `pgrep -f` in a command that also
+  runs kill (through `$(…)`, backticks, `| xargs kill` or a variable),
+  whose pattern matches the
   cmdline of dun or an ancestor is refused before it runs. The refusal
   names the process and says to kill by exact PID; it does not offer a
-  narrower pattern (Carl's standing rule: no pattern kills).
+  narrower pattern (Carl's standing rule: no pattern kills). A pgrep that
+  only lists (`pgrep -f server` to see whether it is up) runs: it kills
+  nothing (Carl, 2026-12-07).
 - **Why 2026-12-07.** The first guard split the command on whitespace, so
   `pkill -f 'x'` kept its quotes and matched nothing, `-af`, `-fl` and
   `--full` were not seen as -f, and a quoted `a|b` was cut at the `|`. It

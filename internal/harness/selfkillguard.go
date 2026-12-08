@@ -205,8 +205,14 @@ func shortCmdline(cl string) string {
 // that reaches kill through a substitution — kill $(pgrep -f x), kill
 // `pgrep -f x`, pgrep -f x | xargs kill — is found as its pgrep, since a
 // substitution is a simple command of its own.
+//
+// A pgrep only lists, so it counts only when the command also runs kill
+// somewhere (kill $(pgrep …), pgrep … | xargs kill, pid=$(pgrep …); kill
+// $pid): a model checking whether its server is still up (`pgrep -f
+// server`) was refused for a command that kills nothing (Carl, 2026-12-07).
 func killSpecs(command string) []killSpec {
-	var out []killSpec
+	var out, lists []killSpec
+	kills := false
 	for _, words := range shellCommands(command) {
 		for i, w := range words {
 			base := w
@@ -214,14 +220,23 @@ func killSpecs(command string) []killSpec {
 				base = w[j+1:]
 			}
 			switch base {
-			case "pkill", "pgrep":
+			case "kill":
+				kills = true
+			case "pkill":
 				if s, ok := procpsSpec(base, words[i+1:]); ok {
 					out = append(out, s)
+				}
+			case "pgrep":
+				if s, ok := procpsSpec(base, words[i+1:]); ok {
+					lists = append(lists, s)
 				}
 			case "killall":
 				out = append(out, killallSpecs(words[i+1:])...)
 			}
 		}
+	}
+	if kills {
+		out = append(out, lists...)
 	}
 	return out
 }

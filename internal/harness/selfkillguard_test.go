@@ -70,10 +70,10 @@ func TestSelfKillGuardRefusesAncestorPattern(t *testing.T) {
 		t.Errorf("refusal does not say how to find the PID: %q", got)
 	}
 
-	// 2. The same guard covers pgrep -f, killall -r, and the
-	//    kill $(pgrep -f …) composition.
+	// 2. The same guard covers killall -r, and pgrep -f when its pids
+	//    reach kill: the kill $(pgrep -f …) composition.
 	for _, command := range []string{
-		"pgrep -f convert_masks",
+		"pid=$(pgrep -f convert_masks); kill $pid",
 		"killall -r convert_masks",
 		"kill $(pgrep -f convert_masks)",
 	} {
@@ -127,7 +127,6 @@ func TestSelfKillGuardShellForms(t *testing.T) {
 		`pkill -f "convert_masks.py --run"`,
 		`pkill -f "dun_agent.py convert_masks"`, // spans two argv words
 		`pkill -f 'zzz|convert_masks'`,
-		`pgrep -af convert_masks`,
 		`pgrep -fl convert_masks | xargs kill`,
 		`pkill -9 -ef convert_masks`,
 		`pkill --full convert_masks`,
@@ -158,6 +157,9 @@ func TestSelfKillGuardShellForms(t *testing.T) {
 		`pkill -x -f "convert_masks.py --run"`,
 		`pgrep -u convert_masks -f zzz`,
 		`echo "pkill -f convert_masks"`,
+		// A pgrep that only lists kills nothing (Carl, 2026-12-07).
+		`pgrep -af convert_masks`,
+		`pgrep -f convert_masks >/dev/null && echo up`,
 		`kill 12345`,
 	} {
 		if _, _, reason, ok := selfKillGuard(command); !ok {
@@ -287,6 +289,7 @@ func TestSelfKillGuardByName(t *testing.T) {
 		`killall du`, // killall without -r matches the whole name
 		`killall -r '^python'`,
 		`pgrep -u bash zzz`,     // bash is -u's argument, not the pattern
+		`pgrep -x dun`,          // lists only: nothing reaches kill
 		`killall -u dun python`, // ditto
 		`killall -l`,
 	} {
