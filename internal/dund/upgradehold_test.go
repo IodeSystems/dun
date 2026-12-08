@@ -214,7 +214,16 @@ func TestUpgradeContinuesACutTurnOnce(t *testing.T) {
 	id, _ := svc.Create(alice, t.TempDir(), nil, "")
 	_ = svc.Send(alice, id, proto.NewCommand("", &proto.User{Content: "slowtool"}))
 	ses, _ := svc.Get(alice, id)
-	waitFor(t, func() bool { return len(ses.waiting()) == 1 })
+	// The turn and its tool call both seen: the engine's turn event marks the
+	// session waiting before dund has read the tool call after it, and an
+	// upgrade in between rightly names no call, which failed the message
+	// check below under load (i_1m82f755x0nyeyvq0r9cgx, 2026-12-07).
+	waitFor(t, func() bool {
+		ses.actMu.Lock()
+		_, call := ses.calls["c1"]
+		ses.actMu.Unlock()
+		return call && len(ses.waiting()) == 1
+	})
 	_ = svc.RequestUpgrade("/x/dun", "v2")
 	_ = svc.UpgradeNow()
 
