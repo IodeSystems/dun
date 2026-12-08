@@ -558,6 +558,13 @@ UI gets the recap event, as for the tool. In lean the recap cues
 (docs/nudges.md: recap-repeat, recap-large, recap-window, whole-read) name
 `dunctl recap` in place of the tool.
 
+The prompt names it in the clipped-output line (2026-12-07,
+i_1m99g3s3m9qw91121yv5f0 improvement 1): a session saw `dunctl recap` only
+in the reactive recap-window note, after the window had filled, and asked for
+it up front. The clause says when (output no longer needed verbatim fills the
+context), what it does (this turn's calls become the summary and one-line
+stubs) and the 8000-character cap, so the summary is not refused.
+
 The socket refuses a summary over 8000 characters and a `--keep`/`--drop`
 term over 200, saying to keep it short and put code and long notes in files
 (2026-12-07, aw4 i_1m93t2q2g1kd5dwvqrav6b ask 3). The summary is paid twice,
@@ -1208,7 +1215,7 @@ rules block. 1223 bytes for a non-interactive root at `/app` with no rules
 (the default prompt of the same config: 2024; tool definitions about 3830
 bytes against 13055, with no tool servers on either side); the plan rule
 (2026-12-01: edit the file, close/drop/reopen by verb, `dunctl plan go`,
-owner is dun's) added 132. It and write's
+owner is dun's) added 132; the recap clause (below) 240. It and write's
 description say that output is capped per reply, so a large file is a
 skeleton then `{old, new}` fills (Carl, 2026-11-27: a pilot write was cut
 at the cap after 312 s).

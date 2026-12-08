@@ -165,8 +165,16 @@ const (
 	leanSystemChild = "You are a dun sub-agent: you work one step of another agent's plan. Be terse in thinking and in " +
 		"messages: no restating, no filler. Do only that step. End your turn with your report against its done when: " +
 		"what you did and how you checked it. To ask your parent, run `dunctl ask \"<question>\"` and end your turn."
+	// The recap clause (i_1m99g3s3m9qw91121yv5f0, improvement 1, approved
+	// 2026-12-07): a session that never got a [session] note did not know
+	// `dunctl recap` existed, and one that did got it only after the window
+	// had filled. Named here, with when (old output no longer needed) and the
+	// socket's 8000-char cap (leanrecap.go recapSummaryMax), so the summary
+	// is written short the first time instead of being refused.
 	leanSystemClip = "\n\nA result over 20000 characters reaches you clipped to its start and end; the gap names the file " +
-		"it was saved to, and read reads the rest. Do not claim to have seen the clipped part."
+		"it was saved to, and read reads the rest. Do not claim to have seen the clipped part. " +
+		"When output you no longer need verbatim fills your context, run `dunctl recap` with a short summary on stdin " +
+		"(the conclusions and what is true now, under 8000 characters): this turn's calls are replaced by it, each left as a one-line stub."
 )
 
 // leanSystem is a lean session's system prompt.

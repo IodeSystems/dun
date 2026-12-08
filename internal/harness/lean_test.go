@@ -74,6 +74,16 @@ func TestLean_ToolsAndPrompt(t *testing.T) {
 	if execInlineMax != 20000 {
 		t.Errorf("leanSystemClip says 20000; execInlineMax is %d", execInlineMax)
 	}
+	// dunctl recap is named up front, not only in a reactive note
+	// (i_1m99g3s3m9qw91121yv5f0, improvement 1, 2026-12-07), with the cap the
+	// socket enforces (leanrecap.go), so a summary is not written only to be
+	// refused.
+	if !strings.Contains(sys, "`dunctl recap`") || !strings.Contains(sys, "under 8000 characters") {
+		t.Errorf("no dunctl recap clause:\n%s", sys)
+	}
+	if recapSummaryMax != 8000 {
+		t.Errorf("leanSystemClip says 8000; recapSummaryMax is %d", recapSummaryMax)
+	}
 	// The plan file, made at start with the header.
 	b, err := os.ReadFile(h.leanPlanPath())
 	if err != nil || !strings.HasPrefix(string(b), leanplan.Header) {
