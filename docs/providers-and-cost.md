@@ -450,9 +450,11 @@ miss ours (we rewrote the prefix) or the server's (the slot was taken)?
 
 Whether the turn's earlier reasoning goes back to the model inside one
 turn's tool loop: `ShaperPolicy.ReplayReasoning` is agentkit's `ReplayTurn`
-when the model's capability says yes, `ReplayNone` otherwise. Never
-`ReplayAll`: across user turns reasoning is not sent (decisions.md
-"Reasoning replay within the turn"). The capability is the record's
+when the model's capability says yes, `ReplayNone` otherwise. Across user
+turns reasoning is not sent (decisions.md "Reasoning replay within the
+turn"), with one exception: DeepSeek V3.2+ gets `ReplayAll`, because with
+tools in thinking mode its API 400s ("Missing `reasoning_content`") unless
+every earlier turn's reasoning comes back (Carl 2026-12-08). The capability is the record's
 `reasoning.replay` key (agentkit `llm.CapReasoningReplay`); the decision,
 first that answers:
 
@@ -467,7 +469,10 @@ first that answers:
 The family table (`replayFamilies`): Anthropic `claude` yes (signed
 thinking blocks are required with tool use); DeepSeek R1 no (its API rejects
 `reasoning_content` in input; first, since an R1 distill is named for its
-Qwen or Llama base); Qwen3+/Qwen4 yes (template renders reasoning after the
+Qwen or Llama base); any other `deepseek` id (deepseek-chat,
+deepseek-reasoner, V3.2, V4) yes and all turns
+(api-docs.deepseek.com/guides/thinking_mode: "must be fully passed back to
+the API in all subsequent requests"); Qwen3+/Qwen4 yes (template renders reasoning after the
 last user query); Kimi K2 Thinking yes; MiniMax M2 yes; GLM 4.5, 4.6, 4.7,
 5 yes (template renders it after the last user message). Everything else is
 unknown. A template answer beats the table: it is what the server renders.

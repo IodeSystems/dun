@@ -39,6 +39,10 @@ func TestReplayDeclared_Families(t *testing.T) {
 		{"claude-opus-4-5", true, true},
 		{"anthropic/claude-sonnet-4.5", true, true},
 		{"deepseek-r1", false, true},
+		{"deepseek-chat", true, true},
+		{"deepseek-reasoner", true, true},
+		{"deepseek/deepseek-v3.2", true, true},
+		{"deepseek-v4-pro", true, true},
 		{"DeepSeek-R1-Distill-Qwen-32B", false, true}, // R1 before Qwen
 		{"Qwen3-6-27B-MPT", true, true},
 		{"Qwen4-35B-A3B-UD-Q4_K_XL", true, true},
@@ -54,7 +58,8 @@ func TestReplayDeclared_Families(t *testing.T) {
 		{"gpt-4o", false, false},
 		{"basalt", false, false},
 	} {
-		wants, known, why := declaredReplay(tc.model)
+		mode, known, why := declaredReplay(tc.model)
+		wants := mode != agent.ReplayNone
 		if wants != tc.wants || known != tc.known {
 			t.Errorf("%s: wants %v known %v, want %v %v", tc.model, wants, known, tc.wants, tc.known)
 		}
@@ -213,6 +218,7 @@ func TestDecideReplay_Precedence(t *testing.T) {
 		"template beats family":    {wanted, true, "", "deepseek-r1-gguf", agent.ReplayTurn, "template"},
 		"family yes":               {llm.Fact{}, false, "", "Qwen4-35B-A3B", agent.ReplayTurn, "declared"},
 		"family no":                {llm.Fact{}, false, "", "deepseek-r1", agent.ReplayNone, "declared"},
+		"deepseek wants all":       {llm.Fact{}, false, "", "deepseek-chat", agent.ReplayAll, "declared"},
 		"unknown is none":          {llm.Fact{}, false, "", "gpt-4o", agent.ReplayNone, "unknown"},
 		"invalid override ignored": {llm.Fact{}, false, "all", "gpt-4o", agent.ReplayNone, "unknown"},
 	} {
@@ -220,7 +226,7 @@ func TestDecideReplay_Precedence(t *testing.T) {
 		if got.mode != tc.mode || got.source != tc.source {
 			t.Errorf("%s: got %s, want %q from %s", name, got, tc.mode, tc.source)
 		}
-		if got.mode == agent.ReplayAll {
+		if got.mode == agent.ReplayAll && !strings.Contains(tc.model, "deepseek") {
 			t.Errorf("%s: reasoning never goes back across user turns", name)
 		}
 	}

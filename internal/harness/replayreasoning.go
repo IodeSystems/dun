@@ -24,7 +24,10 @@ import (
 //
 // Across user turns dun never sends reasoning back: thinking is scratch, and
 // conclusions go in the messages (USER 2026-12-06). That stays: the mode is
-// agent.ReplayTurn or agent.ReplayNone, never ReplayAll.
+// agent.ReplayTurn or agent.ReplayNone, with one exception: a provider whose
+// API refuses a tool request that lacks earlier turns' reasoning (DeepSeek
+// V3.2+ in thinking mode, 400 "Missing `reasoning_content`") gets ReplayAll
+// from the family table, since the alternative is no tool loop at all.
 //
 // Within a turn, interleaved-thinking models expect it. Qwen3's chat template
 // renders reasoning_content for the assistant messages after the last user
@@ -84,30 +87,36 @@ func (c replayChoice) String() string {
 var replayFamilies = []struct {
 	has   []string // every one must be in the id
 	wants bool
+	all   bool // every turn's reasoning, not only this turn's (the API demands it)
 	why   string
 }{
 	// First: an R1 distill is named for its base (Qwen, Llama) too.
-	{[]string{"deepseekr1"}, false, "DeepSeek R1's API rejects reasoning_content in input"},
-	{[]string{"claude"}, true, "Anthropic requires the signed thinking blocks with tool use"},
+	{[]string{"deepseekr1"}, false, false, "DeepSeek R1's API rejects reasoning_content in input"},
+	// V3.2 and later (deepseek-chat, deepseek-reasoner, deepseek-v4-*): with
+	// tools in thinking mode "the reasoning_content must be fully passed back
+	// to the API in all subsequent requests", previous user turns included,
+	// else a 400 (api-docs.deepseek.com/guides/thinking_mode, read 2026-12-08).
+	{[]string{"deepseek"}, true, true, "DeepSeek thinking mode with tools requires every turn's reasoning_content back"},
+	{[]string{"claude"}, true, false, "Anthropic requires the signed thinking blocks with tool use"},
 	// Qwen3 and later: the template renders reasoning_content after the last
 	// user query (ns.last_query_index), an empty think block when none is sent.
-	{[]string{"qwen3"}, true, "Qwen3+ chat template renders reasoning after the last user query"},
-	{[]string{"qwen4"}, true, "Qwen3+ chat template renders reasoning after the last user query"},
-	{[]string{"kimik2", "thinking"}, true, "Kimi K2 Thinking: keep reasoning_content within a tool loop"},
-	{[]string{"minimaxm2"}, true, "MiniMax M2: keep the think content in history"},
+	{[]string{"qwen3"}, true, false, "Qwen3+ chat template renders reasoning after the last user query"},
+	{[]string{"qwen4"}, true, false, "Qwen3+ chat template renders reasoning after the last user query"},
+	{[]string{"kimik2", "thinking"}, true, false, "Kimi K2 Thinking: keep reasoning_content within a tool loop"},
+	{[]string{"minimaxm2"}, true, false, "MiniMax M2: keep the think content in history"},
 	// GLM 4.5+: the template renders reasoning_content for assistant messages
 	// after the last user message (ns.last_user_index).
-	{[]string{"glm45"}, true, "GLM 4.5+ chat template renders reasoning after the last user message"},
-	{[]string{"glm46"}, true, "GLM 4.5+ chat template renders reasoning after the last user message"},
-	{[]string{"glm47"}, true, "GLM 4.5+ chat template renders reasoning after the last user message"},
-	{[]string{"glm5"}, true, "GLM 4.5+ chat template renders reasoning after the last user message"},
+	{[]string{"glm45"}, true, false, "GLM 4.5+ chat template renders reasoning after the last user message"},
+	{[]string{"glm46"}, true, false, "GLM 4.5+ chat template renders reasoning after the last user message"},
+	{[]string{"glm47"}, true, false, "GLM 4.5+ chat template renders reasoning after the last user message"},
+	{[]string{"glm5"}, true, false, "GLM 4.5+ chat template renders reasoning after the last user message"},
 }
 
 var replayIDStrip = strings.NewReplacer("-", "", "_", "", ".", "", " ", "")
 
 // declaredReplay is the family table's answer for model; known false when no
 // row matches.
-func declaredReplay(model string) (wants, known bool, why string) {
+func declaredReplay(model string) (mode agent.ReasoningReplay, known bool, why string) {
 	id := replayIDStrip.Replace(strings.ToLower(model))
 	for _, f := range replayFamilies {
 		all := true
@@ -118,10 +127,16 @@ func declaredReplay(model string) (wants, known bool, why string) {
 			}
 		}
 		if all {
-			return f.wants, true, f.why
+			switch {
+			case f.wants && f.all:
+				return agent.ReplayAll, true, f.why
+			case f.wants:
+				return agent.ReplayTurn, true, f.why
+			}
+			return agent.ReplayNone, true, f.why
 		}
 	}
-	return false, false, ""
+	return agent.ReplayNone, false, ""
 }
 
 // reTemplateReasoning finds a template that reads reasoning_content off a
@@ -304,11 +319,8 @@ func decideReplay(fact llm.Fact, hasFact bool, override, model string) replayCho
 	if hasFact && strings.TrimSpace(fact.Value) == replayWanted {
 		return replayChoice{agent.ReplayTurn, "template", fact.Evidence}
 	}
-	if wants, known, why := declaredReplay(model); known {
-		if wants {
-			return replayChoice{agent.ReplayTurn, "declared", why}
-		}
-		return replayChoice{agent.ReplayNone, "declared", why}
+	if mode, known, why := declaredReplay(model); known {
+		return replayChoice{mode, "declared", why}
 	}
 	return replayChoice{agent.ReplayNone, "unknown", "no template that reads reasoning_content, no refusal, model not in the family table"}
 }
