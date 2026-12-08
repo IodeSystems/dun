@@ -302,15 +302,19 @@ was "word word word…", and nothing said it was raglit's context probe.
   `native_finish`, verbatim. The kinds are in "Repairs in the stats ledger"
   below.
 - **Round roles.** A round line's `role` is the client that sent it
-  (`main`, `model`, `vision`), except a fold's summary call, which is
-  `fold` whatever client sent it: its trace id names the fold role
-  (`fold`, `child#N.fold`). On the prefix path the fold goes on the
-  session's own client, and as a `main` round it wrote a `shrink` line
-  with no cause and moved the shrink baseline to the fold's prompt
-  (2026-12-08). Only `main` rounds have `prefix`, `schemas` and `recaps`,
-  write `shrink` lines and count as main rounds (`StatsLedger.Summary`'s
-  hit rate and schema cost, `dun --usage`'s recap rounds). A turn's totals, the spend ledger, `/usage`'s side calls and
-  the by-model and by-role views count every role, fold included.
+  (`main`, `model`, `vision`), except a side call, whose role is its kind
+  (`fold`, `commit`, `suggest`, `rephrase`, `rescue`, `learn`, `rules`,
+  `until`, `repaint`, …) whatever client sent it. The trace id names the
+  kind (`<kind>`, or `child#N.<kind>` for a sub-agent's side call). A
+  sub-agent's own rounds (`child#N`) stay `main`. Side calls on the
+  session's own client (a fold on the prefix path, a commit message, a
+  suggestion) were `main` rounds: they wrote `shrink` lines with no cause
+  and moved the shrink baseline to their prompt (2026-12-08). Only `main`
+  rounds have `prefix`, `schemas` and `recaps`, write `shrink` lines, set
+  the shrink baseline, and count as main rounds (`StatsLedger.Summary`'s
+  hit rate and schema cost, `dun --usage`'s recap rounds). A turn's
+  totals, the spend ledger, `/usage`'s side calls and the by-model and
+  by-role views count every role, side calls included.
 
 ## Repairs in the stats ledger
 

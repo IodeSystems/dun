@@ -82,21 +82,73 @@ func TestRoundStats_FoldCallIsItsOwnRole(t *testing.T) {
 	}
 }
 
-func TestIsFoldTrace(t *testing.T) {
-	for id, want := range map[string]bool{
-		"dun-20261208-120000-7f3a-fold-4":           true,
-		"dun-20261208-120000-7f3a-child#2.fold-5":   true,
-		"dun-20261208-120000-7f3a-child#2.3.fold-5": true,
-		"dun-20261208-120000-7f3a-main-3":           false,
-		"dun-20261208-120000-7f3a-child#2-3":        false,
-		"dun-20261208-120000-7f3a-suggest-3":        false,
-		"dun-mem-7f3a-foldx-1":                      false,
-		"":                                          false,
-		"fold":                                      false,
+func TestSideKindOfTrace(t *testing.T) {
+	for id, want := range map[string]string{
+		"dun-20261208-120000-7f3a-fold-4":           "fold",
+		"dun-20261208-120000-7f3a-child#2.fold-5":   "fold",
+		"dun-20261208-120000-7f3a-child#2.3.fold-5": "fold",
+		"dun-20261208-120000-7f3a-suggest-3":        "suggest",
+		"dun-20261208-120000-7f3a-commit-3":         "commit",
+		"dun-mem-7f3a-rephrase-1":                   "rephrase",
+		"dun-20261208-120000-7f3a-child#1.learn-8":  "learn",
+		"dun-20261208-120000-7f3a-main-3":           "",
+		"dun-20261208-120000-7f3a-child#2-3":        "",
+		"dun-20261208-120000-7f3a-child#2.3-4":      "",
+		"dund-main-probe:caps-1":                    "",
+		"":                                          "",
+		"fold":                                      "",
 	} {
-		if got := isFoldTrace(id); got != want {
-			t.Errorf("isFoldTrace(%q) = %v", id, got)
+		if got := sideKindOfTrace(id); got != want {
+			t.Errorf("sideKindOfTrace(%q) = %q, want %q", id, got, want)
 		}
+	}
+}
+
+// Every side call is its own role, its kind, whatever client sent it: a
+// commit message, a suggestion or a rephrase on the session's client is no
+// main round, writes no shrink line and leaves the baseline alone; a side
+// call on a tier model is its kind too. A sub-agent's own rounds stay main.
+// The turn still counts them all.
+func TestRoundStats_SideCallsAreTheirOwnRoles(t *testing.T) {
+	dir := t.TempDir()
+	h := &Harness{cfg: Config{SessionFile: "/x/20261208-2.jsonl"}, cache: &cacheStats{}}
+	h.rounds.ledger = NewStatsLedger(dir)
+	m := spendmeter.NewMeter()
+	m.SetRoundHook(h.noteRound)
+	main := m.NoteAs(spendmeter.Source{Provider: "p", Model: "m", Role: spendmeter.RoleMain})
+	tier := m.NoteAs(spendmeter.Source{Provider: "p", Model: "small", Role: spendmeter.RoleModel})
+	id := func(role string, n int) string { return "dun-20261208-120000-7f3a-" + role + "-" + string(rune('0'+n)) }
+
+	h.BeginTurnStats()
+	main(llm.Usage{PromptTokens: 12000, CompletionTokens: 10, TraceID: id("main", 1)})
+	main(llm.Usage{PromptTokens: 900, CompletionTokens: 40, TraceID: id("commit", 2)})
+	main(llm.Usage{PromptTokens: 3000, CompletionTokens: 20, TraceID: id("suggest", 3)})
+	main(llm.Usage{PromptTokens: 400, CompletionTokens: 30, TraceID: id("rephrase", 4)})
+	tier(llm.Usage{PromptTokens: 500, CompletionTokens: 5, TraceID: id("rules", 5)})
+	main(llm.Usage{PromptTokens: 12500, CompletionTokens: 10, TraceID: id("child#1", 6)})
+	main(llm.Usage{PromptTokens: 12600, CompletionTokens: 10, TraceID: id("main", 7)})
+	turn := h.EndTurnStats()
+
+	b, err := readRounds(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(b), `"kind":"shrink"`); n != 0 {
+		t.Errorf("%d shrink lines; a side call is not a main round:\n%s", n, b)
+	}
+	var roles []string
+	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		var r RoundStat
+		if err := json.Unmarshal([]byte(l), &r); err != nil {
+			t.Fatal(err)
+		}
+		roles = append(roles, r.Role)
+	}
+	if want := "main commit suggest rephrase rules main main"; strings.Join(roles, " ") != want {
+		t.Errorf("roles %v, want %s", roles, want)
+	}
+	if turn.Rounds != 7 || turn.Prompt != 12000+900+3000+400+500+12500+12600 {
+		t.Errorf("turn %+v", turn)
 	}
 }
 

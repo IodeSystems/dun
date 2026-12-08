@@ -44,7 +44,7 @@ type RoundStat struct {
 	Kind     string    `json:"kind,omitempty"`
 	Time     time.Time `json:"t"`
 	Session  string    `json:"session,omitempty"`
-	Role     string    `json:"role,omitempty"` // spendmeter.Source.Role: main, model, vision; fold (RoleFold) for a fold call
+	Role     string    `json:"role,omitempty"` // spendmeter.Source.Role: main, model, vision; a side call's kind (fold, commit, suggest, …) for a side call
 	Provider string    `json:"provider,omitempty"`
 	Model    string    `json:"model,omitempty"`
 	// Served is the model the response body named (llm.Usage.Model), when it
@@ -91,15 +91,26 @@ type RoundStat struct {
 }
 
 // RoleFold is a fold call's round (RoundStat.Role): the Shaper's summary
-// call, on whichever client it went. Not a main round: no shrink line, no
-// prefix, and the shrink baseline stays the last main round's.
+// call, on whichever client it went. A side call's round has its kind as
+// its role (sideKindOfTrace); fold is one of them.
 const RoleFold = "fold"
 
-// isFoldTrace says whether trace id names a fold call: its role is fold, or
-// a sub-agent's (child#N.fold).
-func isFoldTrace(id string) bool {
+// sideKindOfTrace is the side call kind trace id names (fold, commit,
+// suggest, …; a sub-agent's child#N.<kind> too), "" for a session's own
+// round (main, child#N, child#N.M) or an id that is not dun's. A side
+// call's round is not a main round: no shrink line, no prefix, and the
+// shrink baseline stays the last main round's.
+func sideKindOfTrace(id string) string {
 	p, ok := ParseTraceID(id)
-	return ok && (p.Role == RoleFold || strings.HasSuffix(p.Role, "."+RoleFold))
+	if !ok || p.Role == "main" {
+		return ""
+	}
+	segs := strings.Split(p.Role, ".")
+	last := segs[len(segs)-1]
+	if strings.HasPrefix(last, "child#") || strings.Trim(last, "0123456789") == "" {
+		return "" // a sub-agent's scope: child#N, or child#N.M nested
+	}
+	return last
 }
 
 // PrefixProcessed reports whether this round processed its prefix rather than
@@ -232,13 +243,14 @@ const (
 
 // noteRound folds one response in. It is the spend meter's round hook.
 func (h *Harness) noteRound(src spendmeter.Source, u llm.Usage) {
-	// A fold call is its own role, whatever client sent it: on the prefix
-	// path (fold.go) it goes on the session's client, and as a main round it
-	// wrote a shrink line with no cause and moved the shrink baseline to the
-	// fold's prompt (live, 2026-12-08). Its trace id says it is a fold.
+	// A side call is its own role, its kind, whatever client sent it: a
+	// fold on the prefix path (fold.go), a commit message or a suggestion
+	// go on the session's client, and as main rounds they wrote shrink
+	// lines with no cause and moved the shrink baseline to their prompt
+	// (live, 2026-12-08). Its trace id names its kind.
 	role := src.Role
-	if isFoldTrace(u.TraceID) {
-		role = RoleFold
+	if k := sideKindOfTrace(u.TraceID); k != "" {
+		role = k
 	}
 	r := RoundStat{Time: time.Now(), Session: h.sessionName(), Role: role, Provider: src.Provider, Model: src.Model,
 		Prompt: u.PromptTokens, Cached: u.CachedPromptTokens(), CacheWrite: u.CacheCreationInputTokens,
