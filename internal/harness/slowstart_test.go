@@ -14,12 +14,19 @@ import (
 // a minute live) does not hold the session: Start returns within the grace,
 // the server is reported starting, a turn runs without its tools, and the
 // tools join once it answers — reported through OnServerStarted.
+//
+// The server answers when the test opens its gate, not after a time: it
+// slept 3 s, and Start had to return within 2 s and the turn run before the
+// 3 s were up, which a loaded box did not always do. Start returning at all
+// while the gate is shut is the proof it did not wait for the server: had
+// it waited, it would have waited out the server's timeout, and the server
+// would not be starting.
 func TestStart_SlowServerJoinsAfterReady(t *testing.T) {
 	testHome(t)
 	ws := t.TempDir()
-	lsp, lspLog := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeSlowEnv+"=3000")
+	gate, openGate := fakeGate(t)
+	lsp, lspLog := fakeBin(t, "poly-lsp-mcp", "poly-lsp", gate)
 	reported := make(chan error, 1)
-	t0 := time.Now()
 	h, err := Start(context.Background(), Config{
 		Workspace: ws, Client: &scriptRunner{}, SessionFile: testSessionFile(t, ws),
 		Waits:   Waits{ServerGrace: 200 * time.Millisecond},
@@ -34,9 +41,6 @@ func TestStart_SlowServerJoinsAfterReady(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	if d := time.Since(t0); d > 2*time.Second {
-		t.Fatalf("Start waited %s for a slow server", d)
-	}
 	hasTool := func() bool {
 		return slices.ContainsFunc(modelTools(h), func(n string) bool { return strings.Contains(n, "node_query") })
 	}
@@ -65,6 +69,12 @@ func TestStart_SlowServerJoinsAfterReady(t *testing.T) {
 	if !state().Starting {
 		t.Fatal("the turn waited for the slow server")
 	}
+	select {
+	case err := <-reported:
+		t.Fatalf("reported started before it answered: %v", err)
+	default:
+	}
+	openGate()
 	select {
 	case err := <-reported:
 		if err != nil {

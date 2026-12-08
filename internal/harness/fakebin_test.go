@@ -29,6 +29,10 @@ const (
 	// fakeSlowEnv is milliseconds the fake sleeps before it answers
 	// initialize: poly-lsp indexing a big repo before it says anything.
 	fakeSlowEnv = "DUN_FAKE_SLOW_MS"
+	// fakeGateEnv is a file the fake waits for before it answers
+	// initialize: a server that is slow for as long as the test says
+	// (fakeGate), not for a time the test has to outrun.
+	fakeGateEnv = "DUN_FAKE_GATE"
 	// fakeToolsEnv is milliseconds the fake sleeps before it answers
 	// tools/list: the discovery phase after the handshake, where
 	// waitServerTools sits.
@@ -97,6 +101,18 @@ func fakeBin(t *testing.T, name, persona string, env ...string) (cmd, logPath st
 		t.Fatal(err)
 	}
 	return cmd, logPath
+}
+
+// fakeGate is a gate for fakeGateEnv, shut: the env entry to give fakeBin,
+// and the func that opens it.
+func fakeGate(t *testing.T) (env string, openGate func()) {
+	t.Helper()
+	gate := filepath.Join(t.TempDir(), "gate")
+	return fakeGateEnv + "=" + gate, func() {
+		if err := os.WriteFile(gate, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // fakeLog is the fake's log so far, one entry per line.
@@ -394,6 +410,14 @@ func serveFake(tools map[string]func(map[string]any) string) {
 		case "initialize":
 			if ms, err := strconv.Atoi(os.Getenv(fakeSlowEnv)); err == nil {
 				time.Sleep(time.Duration(ms) * time.Millisecond)
+			}
+			if gate := os.Getenv(fakeGateEnv); gate != "" {
+				for {
+					if _, err := os.Stat(gate); err == nil {
+						break
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
 			}
 			result = map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{"tools": map[string]any{}},
 				"serverInfo": map[string]any{"name": "fake", "version": "1"}}
