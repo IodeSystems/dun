@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -81,6 +82,99 @@ func TestLeanDirect_ToolsJoinAndRoute(t *testing.T) {
 	}
 	if out := leanCall(t, h, "c3", "fake__echo", map[string]any{"x": 2}); out != `ERROR: no tool "fake__echo": the tools are bash, read and write` {
 		t.Errorf("scripted fake__echo: %q", out)
+	}
+}
+
+// TestLeanDirectModeAddsToolsToModelList is the spec's composition: a
+// configured server set to direct mode joins the model's tool list under
+// <id>__<tool> names (switched-off tools stay out), the server remains
+// reachable via mcpx, and scripted mode is exactly their absence.
+func TestLeanDirectModeAddsToolsToModelList(t *testing.T) {
+	parallel(t)
+	dun := withDun(t)
+	h, _ := mcpxHarness(t, dun)
+	ctx := context.Background()
+
+	// Scripted (the lean default): the server's tools are absent.
+	if got, want := strings.Join(listedTools(h), ","), "bash,read,write"; got != want {
+		t.Fatalf("scripted: %s, want %s", got, want)
+	}
+
+	// Direct: they join, "hidden" (switched off) left out.
+	if _, err := h.SetServerVia(ctx, "fake", mcpserver.ScopeSession, mcpserver.ViaDirect); err != nil {
+		t.Fatal(err)
+	}
+	h.lean.announcing.Wait()
+	h.notes()
+	if got, want := strings.Join(listedTools(h), ","), "bash,read,write,fake__change,fake__echo,fake__fail,fake__image,fake__sum"; got != want {
+		t.Fatalf("direct: %s, want %s", got, want)
+	}
+
+	// The server remains reachable via mcpx while direct.
+	if out := fileCall(t, h, "bash", map[string]any{"command": `dunctl mcp fake echo --x 7`, "timeout": 60}); !strings.Contains(out, "x=7") {
+		t.Errorf("mcpx while direct: %q", out)
+	}
+
+	// Scripted again: the tools leave the list; mcpx still reaches them.
+	if _, err := h.SetServerVia(ctx, "fake", mcpserver.ScopeSession, mcpserver.ViaScripted); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(listedTools(h), ","); got != "bash,read,write" {
+		t.Fatalf("back to scripted: %s", got)
+	}
+	if out := fileCall(t, h, "bash", map[string]any{"command": `dunctl mcp fake echo --x 7`, "timeout": 60}); !strings.Contains(out, "x=7") {
+		t.Errorf("mcpx while scripted: %q", out)
+	}
+}
+
+// TestLeanDirectModeBuiltInBareNames is the spec's composition for a
+// built-in: with raglit direct, its tools join the model's tool list under
+// their bare names — no <id>__ prefix, and raglit's search keeps its
+// documented docs_search name — while scripted, none of them are listed.
+func TestLeanDirectModeBuiltInBareNames(t *testing.T) {
+	parallel(t)
+	testHome(t)
+	testUserHome(t)
+	ws := t.TempDir()
+	sess := filepath.Join(t.TempDir(), "lean-"+strings.ReplaceAll(t.Name(), "/", "_")+".jsonl")
+	hits := filepath.Join(t.TempDir(), "hits.json")
+	cmd, _ := fakeBin(t, "raglit", "raglit", fakeHitsEnv+"="+hits)
+	cfg := Config{Workspace: ws, SessionFile: sess, Client: &scriptRunner{},
+		Exec: &HostShell{Dir: ws}, NonInteractive: true,
+		Servers: []mcpserver.Server{{ID: mcpserver.ServerDocs, Command: cmd, Timeout: 20, Autostart: true,
+			Args: []string{"serve", "--project", mcpserver.RaglitProject(ws), "--index", mcpserver.RaglitIndex(ws)}}}}
+	h, err := Start(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(h.Close)
+	ctx := context.Background()
+
+	// Scripted: the built-in's tools are absent from the model's list.
+	if got, want := strings.Join(listedTools(h), ","), "bash,read,write"; got != want {
+		t.Fatalf("scripted: %s, want %s", got, want)
+	}
+
+	// Direct: bare names join the list.
+	if _, err := h.SetServerVia(ctx, mcpserver.ServerDocs, mcpserver.ScopeSession, mcpserver.ViaDirect); err != nil {
+		t.Fatal(err)
+	}
+	h.lean.announcing.Wait()
+	h.notes()
+	got := strings.Join(listedTools(h), ",")
+	for _, want := range []string{"docs_search", "get_document", "ingest", "manage_index"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("direct built-in list lacks %s: %s", want, got)
+		}
+	}
+	if strings.Contains(got, "raglit__") {
+		t.Errorf("a built-in's tools took a prefix: %s", got)
+	}
+	// search keeps its documented docs_search name, not a bare "search".
+	for _, tok := range strings.Split(got, ",") {
+		if tok == "search" {
+			t.Errorf("search joined bare, want docs_search: %s", got)
+		}
 	}
 }
 
