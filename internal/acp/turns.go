@@ -78,6 +78,9 @@ var cancelWait = 3 * time.Second
 // submit sends a prompt's text: a slash command, the answer to the open
 // question, or a user message. It returns the prompt to wait on.
 func (s *session) submit(text string, imgs ...proto.Image) (*prompt, error) {
+	if err := s.retryBad(); err != nil {
+		return nil, err
+	}
 	p := &prompt{done: make(chan outcome, 1)}
 	isCmd := s.isCommand(text)
 	s.mu.Lock()

@@ -44,6 +44,23 @@ type Agent struct {
 	caps        caps // the editor's, from initialize
 	// offer is the editor's offer as initialize gave it (offer.go).
 	offer proto.EditorOffer
+
+	// dund's build (upgrade.go): dundBuild as the bridge first met it,
+	// newBuild one it moved to since that is not this bridge's ("" none).
+	// inflight counts the editor's prompts being answered.
+	dundBuild, newBuild string
+	inflight            int
+	exitOnUpgrade       bool
+	exit                chan struct{} // closed: Serve returns (maybeExit)
+	exitOnce            sync.Once
+}
+
+// Options are Serve's switches.
+type Options struct {
+	// ExitOnUpgrade: when dund moves to a build that is not this one, exit
+	// once no prompt runs, for the editor to start the new build
+	// (upgrade.go, docs/acp.md "dund's build").
+	ExitOnUpgrade bool
 }
 
 // sessionFileExists says whether dun has a session file for id in the
@@ -83,13 +100,13 @@ var engineArgs = []string{"--no-suggest"}
 
 // Serve runs the agent on the editor's stdio until the editor closes it.
 // dial reaches dund (tui.DialDund starts it when nothing listens).
-func Serve(in io.Reader, out io.Writer, dial func() (net.Conn, error), log *slog.Logger, version string) error {
+func Serve(in io.Reader, out io.Writer, dial func() (net.Conn, error), log *slog.Logger, version string, o Options) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	tr := openTrace(os.Stderr)
 	in, out = wrapTrace(tr, in, out)
 	a := &Agent{trace: tr, dial: dial, log: log, version: version, args: engineArgs, sessions: map[string]*session{},
-		ctx: ctx, started: make(chan struct{})}
+		ctx: ctx, started: make(chan struct{}), exitOnUpgrade: o.ExitOnUpgrade, exit: make(chan struct{})}
 	// The SDK's reader waits for the constructor to return. acp-go-sdk
 	// v0.20.0 starts its receive goroutine before it stores the
 	// connection's conn, and a request read in that window races that store
@@ -103,7 +120,10 @@ func Serve(in io.Reader, out io.Writer, dial func() (net.Conn, error), log *slog
 	conn.SetLogger(log)
 	a.peer = conn
 	close(a.started)
-	<-conn.Done()
+	select {
+	case <-conn.Done():
+	case <-a.exit:
+	}
 	cancel()
 	a.closeAll()
 	return nil
@@ -148,6 +168,8 @@ func (a *Agent) Initialize(ctx context.Context, p sdk.InitializeRequest) (sdk.In
 }
 
 func (a *Agent) NewSession(ctx context.Context, p sdk.NewSessionRequest) (sdk.NewSessionResponse, error) {
+	a.enter()
+	defer a.leave()
 	if err := a.ready(); err != nil {
 		return sdk.NewSessionResponse{}, err
 	}
@@ -161,6 +183,8 @@ func (a *Agent) NewSession(ctx context.Context, p sdk.NewSessionRequest) (sdk.Ne
 // LoadSession attaches to a dun session (a dund id, as session/new gave)
 // and streams its conversation before it answers.
 func (a *Agent) LoadSession(ctx context.Context, p sdk.LoadSessionRequest) (sdk.LoadSessionResponse, error) {
+	a.enter()
+	defer a.leave()
 	if err := a.ready(); err != nil {
 		return sdk.LoadSessionResponse{}, err
 	}
@@ -193,6 +217,17 @@ func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.M
 		return nil, fmt.Errorf("dund: %w", err)
 	}
 	l := newLink(c)
+	b, err := l.hello(a.version)
+	if err != nil {
+		l.close()
+		var bad *errDund
+		if errors.As(err, &bad) {
+			a.log.Warn("acp: dund refused", "err", bad)
+			return nil, bad.reqErr()
+		}
+		return nil, fmt.Errorf("dund: %w", err)
+	}
+	a.sawBuild(b)
 	id := resume
 	if id == "" {
 		ev, err := l.call("", &proto.Create{Workspace: cwd, Args: a.args})
@@ -228,6 +263,7 @@ func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.M
 	s := newSession(a.ctx, id, cwd, a.peer, a.log, a.dial, resume != "")
 	s.link = l
 	s.trace = a.trace
+	s.build, s.sawBuild = a.version, a.sawBuild
 	a.mu.Lock()
 	s.caps = a.caps
 	o := sessionOffer(a.offer, cwd, mcpServers)
@@ -236,7 +272,11 @@ func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.M
 		old.close()
 	}
 	a.sessions[id] = s
+	newBuild := a.newBuild
 	a.mu.Unlock()
+	if newBuild != "" {
+		s.tell(a.upgradeNote(newBuild))
+	}
 	go s.run(l)
 	select {
 	case <-s.ready:
@@ -273,6 +313,8 @@ func (a *Agent) session(id sdk.SessionId) (*session, error) {
 // newer prompt of the session arrives, and dun queues that one instead.
 // session/cancel (Cancel) is what stops a turn.
 func (a *Agent) Prompt(_ context.Context, p sdk.PromptRequest) (sdk.PromptResponse, error) {
+	a.enter()
+	defer a.leave()
 	s, err := a.session(p.SessionId)
 	if err != nil {
 		return sdk.PromptResponse{}, err
@@ -282,6 +324,7 @@ func (a *Agent) Prompt(_ context.Context, p sdk.PromptRequest) (sdk.PromptRespon
 		return sdk.PromptResponse{}, sdk.NewInvalidParams(map[string]any{"error": "the prompt has no text"})
 	}
 	s.resendPlan()
+	s.sayHeld()
 	if a.trace != nil {
 		s.mu.Lock()
 		running := len(s.prompts) > 0

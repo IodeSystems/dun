@@ -40,6 +40,57 @@ type fakeDund struct {
 	// clients gets the bridge's client_state commands (watch.go), apart
 	// from cmds as editor's.
 	clients chan proto.ClientState
+	// build is the build hello names ("test", the rig bridge's, when
+	// unset); protoV the v of its reply frame (proto.Version when 0);
+	// preHello: hello is answered as a dund from before it (an error).
+	// hellos gets each hello, when set.
+	build    string
+	protoV   int
+	preHello bool
+	hellos   chan proto.Hello
+}
+
+// hello answers a hello as dund does (internal/dund/server.go).
+func (f *fakeDund) hello(c net.Conn, cmd proto.Command, h *proto.Hello) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.hellos != nil {
+		f.hellos <- *h
+	}
+	if f.preHello {
+		nack := proto.NewEvent(&proto.Ack{Error: "hello needs a session"})
+		nack.Re = cmd.CID
+		f.write(c, nack)
+		return
+	}
+	b := f.build
+	if b == "" {
+		b = "test"
+	}
+	ev := proto.NewEvent(&proto.HelloReply{Version: b, Coordinated: true})
+	ev.Re = cmd.CID
+	if f.protoV != 0 {
+		ev.V = f.protoV
+	}
+	f.write(c, ev)
+}
+
+// set changes the fake's fields under its lock.
+func (f *fakeDund) set(fn func(f *fakeDund)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fn(f)
+}
+
+// broadcast sends a frame with no session to every subscriber, as dund's
+// upgrade status.
+func (f *fakeDund) broadcast(p any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ev := proto.NewEvent(p)
+	for _, c := range f.subs {
+		f.write(c, ev)
+	}
 }
 
 // The tests that do not set the config's events wait for them briefly.
@@ -76,6 +127,8 @@ func (f *fakeDund) serve(c net.Conn) {
 		ack := proto.NewEvent(&proto.Ack{})
 		ack.Re, ack.Session = cmd.CID, "s1"
 		switch p := cmd.Payload.(type) {
+		case *proto.Hello:
+			f.hello(c, cmd, p)
 		case *proto.Create:
 			f.creates <- *p
 			f.mu.Lock()
@@ -291,6 +344,9 @@ type rig struct {
 	ed  *fakeEditor
 	cc  *sdk.ClientSideConnection
 	cwd string
+	// opts are Serve's (newRigOpts); served is closed when Serve returns.
+	opts   Options
+	served chan struct{}
 }
 
 func newRig(t *testing.T) *rig {
@@ -307,13 +363,20 @@ func newRig(t *testing.T) *rig {
 // that window (2026-12-07): a flake that names it now means the gate broke.
 func newRigCaps(t *testing.T, caps sdk.ClientCapabilities) *rig {
 	t.Helper()
-	r := &rig{t: t, d: newFakeDund(t), ed: &fakeEditor{}, cwd: t.TempDir()}
+	return newRigOpts(t, caps, Options{})
+}
+
+// newRigOpts is a rig whose bridge is served with opts.
+func newRigOpts(t *testing.T, caps sdk.ClientCapabilities, opts Options) *rig {
+	t.Helper()
+	r := &rig{t: t, d: newFakeDund(t), ed: &fakeEditor{}, cwd: t.TempDir(), opts: opts}
 	agentIn, editorOut := io.Pipe()
 	editorIn, agentOut := io.Pipe()
 	done := make(chan struct{})
+	r.served = done
 	go func() {
 		defer close(done)
-		_ = Serve(agentIn, agentOut, r.d.dial, slog.New(slog.NewTextHandler(io.Discard, nil)), "test")
+		_ = Serve(agentIn, agentOut, r.d.dial, slog.New(slog.NewTextHandler(io.Discard, nil)), "test", r.opts)
 	}()
 	r.cc = sdk.NewClientSideConnection(r.ed, editorOut, editorIn)
 	r.cc.SetLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))

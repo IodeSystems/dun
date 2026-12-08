@@ -32,7 +32,39 @@ import (
 )
 
 // Version is the protocol version every frame carries in v.
+//
+// Bump it when a frame of this build would be misread by a peer of the
+// last version: a field or type renamed, removed or retyped, a field's or
+// a command's meaning changed, the envelope changed. Do not bump it for
+// what an older peer already copes with: a new frame type (it decodes to a
+// map), a new optional field (a non-strict decoder ignores it), a new
+// value where the type's doc says clients ignore one they do not know. A
+// bump is the promise that frames of two versions never meet: each side
+// refuses the other, neither translates.
+//
+// On a mismatch: dund refuses an engine link of another version
+// (internal/dund/enginelink.go); a client reads v on dund's hello reply
+// (CheckVersion) and, on another version, stops talking to that dund and
+// says which build to restart (the ACP bridge, internal/acp). dund does
+// not check v on the commands it reads. docs/event-protocol.md, "Protocol
+// version".
 const Version = 1
+
+// VersionError is a frame of another protocol version than this build's.
+type VersionError struct{ Got int }
+
+func (e *VersionError) Error() string {
+	return fmt.Sprintf("protocol v%d, this build speaks v%d", e.Got, Version)
+}
+
+// CheckVersion fails with a *VersionError when ev is of another protocol
+// version than this build's (see Version).
+func CheckVersion(ev Event) error {
+	if ev.V != Version {
+		return &VersionError{Got: ev.V}
+	}
+	return nil
+}
 
 // Event is one frame from a session to its clients.
 type Event struct {

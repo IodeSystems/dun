@@ -143,7 +143,60 @@ shows the editor's default icon. No change to `internal/acp` helps.
   with its own end. Not while a question the restart suspended waits to
   be asked again, nor while a stop condition's run goes on (see "Stop
   reasons", "Config options"). Code: `session.go` (`afterGap`,
-  `gapIdle`).
+  `gapIdle`). Each new connection says hello first (next section).
+
+## dund's build
+
+The bridge says `hello` with its build first on every connection to dund
+(session/new, session/load, each reconnect), as the TUI does when it
+attaches. dund's reply names its build, and the reply frame's `v` is the
+protocol dund speaks (`docs/event-protocol.md`, "Protocol version").
+Code: `upgrade.go`.
+
+**Another protocol, or a dund too old to answer hello.** The bridge sends
+nothing else to that dund. At session/new or session/load the request
+fails, and the JSON-RPC error's `message` is the explanation itself (not
+`Internal error` with the text in `data`, which may be all an editor shows:
+JetBrains users report "Failed to initialize ACP session. Error: Internal
+error"). It names both
+builds and says what to do: if the agent is the newer build, stop dund
+(`kill $(cat ~/.dun/dund.pid)`) and send the prompt again, and dund starts
+from the agent's build; if dund is the newer one, restart the dun agent in
+the editor. When a reconnect finds such a dund (dund restarted into an
+incompatible build), the prompts waiting fail with the same message, and
+so does each later prompt; each one first tries dund again, so the prompt
+after the person restarted dund goes through, on the same session.
+
+**dund moves to a new build** (its `upgrade` broadcast with state
+`restarting` to a build other than the bridge's, or a reconnect's hello
+naming one): the bridge goes on working with it (the protocol matched),
+but the bridge is still the old binary, so a fix in the bridge reaches
+this editor only when the editor starts the agent again. Each session says
+so as agent text: `[dun] dund now runs build X; this dun agent is build Y
+…`, at once in a prompt that is running, otherwise at the start of the next
+prompt (an update between turns is shown by some editors and dropped by
+others). A session opened later says it too. A dund at another build when
+the bridge first meets it is only logged: dund did not change under the
+bridge, and the TUI is what moves dund to a newer build.
+
+**The bridge does not exit by default.** The issue that asked for this
+(i_1m8q3sfqfen03491p6env1) proposed exiting so the editor respawns the
+agent and replays via session/load. What editors do when an ACP agent
+exits (checked 2026-12-08, their docs and issue trackers): Zed shows the
+thread in an error state ("Server exited unexpectedly", zed commit
+bc2108c) and does not respawn it; JetBrains' AI Assistant docs say nothing
+of a restart, and users report "process exited unexpectedly" errors that
+needed the IDE restarted. Neither documents a respawn followed by
+session/load. Exiting would trade "fixes arrive late" for "the chat
+breaks", so the default is the note, and the person restarts the agent
+when it suits them. `dun acp --exit-on-upgrade` is for an editor that does
+respawn: on such a build change the bridge exits (status 0) once nothing
+is in flight: no prompt of any session running or queued, no permission
+request open, no editor request being answered; it checks again after
+500 ms so the last prompt's answer is written first. While a prompt runs
+it waits, and exits when that prompt is answered. A permission request
+open in a turn another client started holds the exit until the next
+prompt ends. Not yet run against an editor.
 
 ## Updates
 
@@ -607,7 +660,12 @@ and process-group kill need dun's own process; `/acp` says so.
   for an editor that advertises them: plan_update, elicitation forms
   (select, multiple choice, text, custom answer, decline, cancel,
   withdrawn, fallback); `_session/steering`). Forms, plan_update and
-  steering are not yet run in any editor.
+  steering are not yet run in any editor. dund's build (`upgrade_test.go`):
+  hello on each link, a dund of another protocol or from before hello
+  refused at session/new and after a restart (and the prompt after dund
+  came back goes through), the build note, `--exit-on-upgrade` exiting
+  when idle and waiting for a running prompt; the hello against a real
+  dund server, its reply decoded strictly.
 - Live (2026-11-24, against a running dund): initialize, session/new, a
   prompt streamed to `end_turn`, session/load of that session replaying it.
   Not yet live: cancel, queued prompts, permission requests, any editor.

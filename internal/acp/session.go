@@ -106,12 +106,24 @@ type session struct {
 	// reporter to send the current one (watch.go).
 	told     string
 	reportCh chan struct{}
+
+	// build is the bridge's build, said in each reconnect's hello;
+	// sawBuild gets dund's (Agent.sawBuild; nil in tests that build a
+	// session alone). held are notes for the next prompt (tell); bad is a
+	// dund a reconnect found the bridge cannot use, which every prompt
+	// is then refused with (upgrade.go).
+	build    string
+	sawBuild func(string)
+	held     []string
+	bad      *errDund
+	relink   chan *link // retryBad's link, for run
+	retryMu  sync.Mutex // one retryBad at a time
 }
 
 func newSession(ctx context.Context, id, cwd string, p peer, log *slog.Logger, dial func() (net.Conn, error), replay bool) *session {
 	return &session{id: id, cwd: cwd, ctx: ctx, peer: p, log: log, dial: dial,
 		replay: replay, ready: make(chan struct{}), commands: map[string]bool{}, reportCh: make(chan struct{}, 1),
-		cfgAcks: map[string]chan string{}, cfgWake: make(chan struct{})}
+		cfgAcks: map[string]chan string{}, cfgWake: make(chan struct{}), relink: make(chan *link)}
 }
 
 // update sends one session/update; a failed write is logged, as the
@@ -185,7 +197,9 @@ func (s *session) send(cid string, payload any) error {
 
 // run follows the session until the ACP connection ends: each event
 // translated, and after a lost link (dund restarted) a new one, subscribed
-// after the last event seen.
+// after the last event seen. A dund the bridge cannot use (upgrade.go)
+// fails the prompts with why, and the run waits: the next prompt tries
+// dund again (retryBad), and a link it makes is followed from here.
 func (s *session) run(l *link) {
 	for {
 		err := l.read(s.handle)
@@ -198,9 +212,23 @@ func (s *session) run(l *link) {
 			return
 		}
 		s.log.Info("acp: lost dund, reconnecting", "session", s.id, "err", err)
-		if l = s.reconnect(); l == nil {
+		var bad *errDund
+		if l, bad = s.reconnect(); l != nil {
+			continue
+		}
+		if bad == nil {
 			s.failAll(errors.New("lost the connection to dund: " + err.Error()))
 			return
+		}
+		s.log.Warn("acp: dund refused", "session", s.id, "err", bad)
+		s.mu.Lock()
+		s.bad = bad
+		s.mu.Unlock()
+		s.failAll(bad.reqErr())
+		select {
+		case <-s.ctx.Done():
+			return
+		case l = <-s.relink:
 		}
 	}
 }
@@ -209,33 +237,86 @@ func (s *session) run(l *link) {
 // prompts fail: a dund upgrade restarts within seconds.
 const reconnectFor = 2 * time.Minute
 
-func (s *session) reconnect() *link {
+// reconnect retries connect until it links or the time is up. A dund the
+// hello shows the bridge cannot use ends the retries: the *errDund says
+// why.
+func (s *session) reconnect() (*link, *errDund) {
 	deadline := time.Now().Add(reconnectFor)
 	for wait := 200 * time.Millisecond; time.Now().Before(deadline); wait = min(wait*2, 5*time.Second) {
 		select {
 		case <-s.ctx.Done():
-			return nil
+			return nil, nil
 		case <-time.After(wait):
 		}
-		c, err := s.dial()
-		if err != nil {
-			continue
+		l, bad := s.connect()
+		if l != nil || bad != nil {
+			return l, bad
 		}
-		l := newLink(c)
-		s.mu.Lock()
-		after, epoch := s.seq, s.epoch
-		s.mu.Unlock()
-		if _, err := l.call(s.id, &proto.Subscribe{After: after, Epoch: epoch}); err != nil {
-			l.close()
-			continue
-		}
-		s.mu.Lock()
-		s.link = l
-		s.mu.Unlock()
-		s.reportClient(true) // a new connection: dund knows nothing of this one
-		return l
 	}
-	return nil
+	return nil, nil
+}
+
+// connect is one try at a new link: dialed, hello said and checked, and
+// subscribed after the last event seen. nil, nil: try again.
+func (s *session) connect() (*link, *errDund) {
+	c, err := s.dial()
+	if err != nil {
+		return nil, nil
+	}
+	l := newLink(c)
+	b, err := l.hello(s.build)
+	if err != nil {
+		l.close()
+		var bad *errDund
+		if errors.As(err, &bad) {
+			return nil, bad
+		}
+		return nil, nil
+	}
+	if s.sawBuild != nil {
+		s.sawBuild(b)
+	}
+	s.mu.Lock()
+	after, epoch := s.seq, s.epoch
+	s.mu.Unlock()
+	if _, err := l.call(s.id, &proto.Subscribe{After: after, Epoch: epoch}); err != nil {
+		l.close()
+		return nil, nil
+	}
+	s.mu.Lock()
+	s.link = l
+	s.mu.Unlock()
+	s.reportClient(true) // a new connection: dund knows nothing of this one
+	return l, nil
+}
+
+// retryBad: with a dund the bridge could not use, one more try (the person
+// may have restarted it, as the refusal said); a link it makes goes to run.
+// It returns the refusal that still stands, nil when there is none.
+func (s *session) retryBad() error {
+	s.retryMu.Lock()
+	defer s.retryMu.Unlock()
+	s.mu.Lock()
+	bad := s.bad
+	s.mu.Unlock()
+	if bad == nil {
+		return nil
+	}
+	l, again := s.connect()
+	switch {
+	case l != nil:
+		s.mu.Lock()
+		s.bad = nil
+		s.mu.Unlock()
+		s.relink <- l
+		return nil
+	case again != nil:
+		s.mu.Lock()
+		s.bad = again
+		s.mu.Unlock()
+		return again.reqErr()
+	}
+	return bad.reqErr()
 }
 
 // close ends the session's link; dund keeps the session.
@@ -372,6 +453,12 @@ func (s *session) handle(ev proto.Event) {
 	case *proto.ServerEvent:
 		if !p.Background {
 			s.slashReply(p.Message)
+		}
+	case *proto.UpgradeStatus:
+		// dund restarts into p.Version: the bridge may be stale
+		// (upgrade.go). The reconnect's hello confirms it.
+		if p.State == "restarting" && s.sawBuild != nil {
+			s.sawBuild(p.Version)
 		}
 	case *proto.EngineState:
 		if p.State == "started" {

@@ -39,14 +39,18 @@ the editor's file system and terminals, modes, images.
 
 Flags:
 
-  --debug     log the protocol's diagnostics (stderr)
-  -h, --help  this text
+  --debug            log the protocol's diagnostics (stderr)
+  --exit-on-upgrade  when dund moves to a new build, exit once no prompt
+                     runs, for an editor that starts the agent again
+                     (off: the session says to restart the agent)
+  -h, --help         this text
 
 docs/acp.md has the details.
 `
 
 func acpCmd(args []string, in io.Reader, out, errw io.Writer) int {
 	level := slog.LevelInfo
+	exitOnUpgrade := false
 	for _, a := range args {
 		switch a {
 		case "-h", "--help", "help":
@@ -54,6 +58,8 @@ func acpCmd(args []string, in io.Reader, out, errw io.Writer) int {
 			return 0
 		case "--debug":
 			level = slog.LevelDebug
+		case "--exit-on-upgrade":
+			exitOnUpgrade = true
 		default:
 			fmt.Fprintf(errw, "dun acp: no flag %q\n\n%s", a, acpHelp)
 			return 2
@@ -62,7 +68,7 @@ func acpCmd(args []string, in io.Reader, out, errw io.Writer) int {
 	// stdout is the protocol: every log line goes to stderr, which an
 	// editor keeps in its agent log.
 	log := slog.New(slog.NewTextHandler(errw, &slog.HandlerOptions{Level: level}))
-	if err := acp.Serve(in, out, tui.DialDund, log, buildinfo.Version); err != nil {
+	if err := acp.Serve(in, out, tui.DialDund, log, buildinfo.Version, acp.Options{ExitOnUpgrade: exitOnUpgrade}); err != nil {
 		fmt.Fprintln(errw, "dun acp:", err)
 		return 1
 	}

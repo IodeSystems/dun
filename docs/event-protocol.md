@@ -177,6 +177,38 @@ session's engine a user message starting `[automatic] ` that says what was
 cut and to resume. A session whose transcript ended mid-turn less than 30
 minutes before dund starts (a crash) is resumed the same way.
 
+### Protocol version
+
+Every frame carries `v`, `proto.Version` (`proto/proto.go`), 1 since the
+protocol began. It counts breaking changes only:
+
+- **Bump** when a frame of the new build would be misread by a peer of the
+  last version: a field or type renamed, removed or retyped, a field's or a
+  command's meaning changed, the envelope changed.
+- **Do not bump** for what an older peer already copes with: a new frame
+  type (a decoder that does not know it gets a map), a new optional field
+  (non-strict decoding ignores it), a new value where the type's doc says
+  clients ignore one they do not know. Most changes are these.
+- A bump means frames of two versions never meet: each side refuses the
+  other, neither translates.
+
+On a mismatch:
+
+- dund refuses an engine link of another version (`link_hello`'s `proto`,
+  `internal/dund/enginelink.go`).
+- A client sends `hello {version: <its build>}` first and reads `v` on
+  dund's `hello` reply (`proto.CheckVersion`). The ACP bridge, on another
+  version or a dund too old to answer `hello`, sends nothing else to that
+  dund and tells the editor which build to restart (`docs/acp.md`, "dund's
+  build"). The TUI's hello (`internal/tui/upgrade.go`) compares builds but
+  does not check `v` yet.
+- dund does not check `v` on the commands it reads.
+
+`internal/acp`'s `TestHelloAgainstDund` decodes a real dund server's hello
+reply strictly and checks its `v`; `cmd/dun/proto_compat_test.go` decodes
+the engine's emitters strictly. Neither is a test across two builds: a
+bump is caught by the hello at run time, not by a test.
+
 ## Engine Supervision
 
 The TUI outlives its engine. When the engine process exits:
