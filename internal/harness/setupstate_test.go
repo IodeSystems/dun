@@ -69,7 +69,6 @@ func fakeToolchains(t *testing.T, have ...string) {
 // A Go-heavy root without gopls: the report is kept on the server, and one
 // line says what gopls adds and how to get it.
 func TestSetup_MissingServerInAHeavyLanguageIsSaid(t *testing.T) {
-	parallel(t)
 	fakeToolchains(t, "go")
 	h, lines := startSetup(t, "go")
 	rep := waitSetup(t, h)

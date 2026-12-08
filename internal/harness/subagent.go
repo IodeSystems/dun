@@ -992,7 +992,7 @@ func (s *subAgent) work(ctx context.Context, h *Harness, first UserInput) (agent
 		case <-g.Held():
 		case <-ctx.Done():
 			continue
-		case <-time.After(childJobPoll):
+		case <-time.After(orDefault(h.cfg.Waits.ChildJobPoll, childJobPoll)):
 			continue // look at the jobs again; no turn for nothing
 		}
 		s.setJobWait(false)

@@ -54,7 +54,7 @@ func (h *Harness) idleOpenAfter() time.Duration {
 }
 
 // childJobPoll is how often a child waiting on its jobs looks at them again
-// when nothing woke it. A var so a test can shorten it.
+// when nothing woke it. Config.Waits.ChildJobPoll shortens it in a test.
 var childJobPoll = 30 * time.Second
 
 // parseHeartbeat reads a heartbeat interval: a duration (90s, 10m, 1h) or

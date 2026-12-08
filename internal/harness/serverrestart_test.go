@@ -47,7 +47,6 @@ func callAs(t *testing.T, h *Harness, caller toolCaller, tool string) string {
 // repeated, and the model is told why with the server's last stderr; the
 // next call reaches the new process. Past the limit, dun stops restarting.
 func TestRestart_ExitedServer(t *testing.T) {
-	parallel(t)
 	defer func(n int) { restartLimit = n }(restartLimit)
 	restartLimit = 2
 	h, logPath := exiterHarness(t, "")

@@ -10,11 +10,9 @@ import (
 )
 
 // shortChildJobPoll makes a child waiting on its jobs look at them often.
-func shortChildJobPoll(t *testing.T) {
-	old := childJobPoll
-	childJobPoll = 50 * time.Millisecond
-	t.Cleanup(func() { childJobPoll = old })
-}
+// shortChildJobPoll is a startParentOf option: a child waiting on its jobs
+// looks at them every 50ms.
+func shortChildJobPoll(c *Config) { c.Waits.ChildJobPoll = 50 * time.Millisecond }
 
 func agentInfoState(h *Harness, id int) string {
 	for _, a := range h.Agents() {
@@ -29,12 +27,11 @@ func agentInfoState(h *Harness, id int) string {
 // idle: polling the job does not settle it; the job's end does, with a turn.
 func TestChildMon_QuietJobKeepsChildWaiting(t *testing.T) {
 	parallel(t)
-	shortChildJobPoll(t)
 	child := &scriptRunner{rounds: []roundFn{
 		callRound("exec1", "exec", `{"command":"sleep 3","timeout":1}`),
 		textRound("started it"),
 	}}
-	h := startParentOf(t, child)
+	h := startParentOf(t, child, shortChildJobPoll)
 	sa := spawnKid(t, h, "run a job")
 	leanWait(t, "waiting-job", func() bool { return agentInfoState(h, sa.num) == agentStateWaitingJob })
 	for _, a := range h.Agents() {
@@ -65,12 +62,11 @@ func TestChildMon_HungJobSettlesAndStopKillsIt(t *testing.T) {
 	if _, err := os.ReadFile("/proc/self/wchan"); err != nil {
 		t.Skip("no /proc wchan here")
 	}
-	shortChildJobPoll(t)
 	child := &scriptRunner{rounds: []roundFn{
 		callRound("exec1", "exec", `{"command":"cat","timeout":1,"stdin":true}`),
 		textRound("it reads its stdin"),
 	}}
-	h := startParentOf(t, child)
+	h := startParentOf(t, child, shortChildJobPoll)
 	sa := spawnKid(t, h, "run cat")
 	waitIdle(t, sa)
 	q := queuedText(h)
@@ -93,12 +89,11 @@ func TestChildMon_HungJobSettlesAndStopKillsIt(t *testing.T) {
 // Stopping a child waiting on a running job kills the job.
 func TestChildMon_StopKillsJobs(t *testing.T) {
 	parallel(t)
-	shortChildJobPoll(t)
 	child := &scriptRunner{rounds: []roundFn{
 		callRound("exec1", "exec", `{"command":"sleep 30","timeout":1}`),
 		textRound("started it"),
 	}}
-	h := startParentOf(t, child)
+	h := startParentOf(t, child, shortChildJobPoll)
 	sa := spawnKid(t, h, "run a long job")
 	leanWait(t, "waiting-job", func() bool { return agentInfoState(h, sa.num) == agentStateWaitingJob })
 	sa.mu.Lock()

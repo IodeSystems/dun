@@ -21,15 +21,19 @@ func textRound(text string) roundFn {
 }
 
 // startParentOf starts a root harness whose children run on child.
-func startParentOf(t *testing.T, child *scriptRunner) *Harness {
+func startParentOf(t *testing.T, child *scriptRunner, opts ...func(*Config)) *Harness {
 	t.Helper()
 	testHome(t)
 	dir := t.TempDir()
-	h, err := Start(context.Background(), Config{
+	cfg := Config{
 		Workspace: dir, Servers: []mcpserver.Server{}, Client: &scriptRunner{},
 		ClientFor:   func(string, string) (ChildClient, error) { return ChildClient{Runner: child}, nil },
 		SessionFile: testSessionFile(t, dir), Exec: &HostShell{Dir: dir},
-	})
+	}
+	for _, o := range opts {
+		o(&cfg)
+	}
+	h, err := Start(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

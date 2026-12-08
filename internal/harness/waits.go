@@ -19,6 +19,9 @@ type Waits struct {
 	StillEvery time.Duration
 	// IdleOpen replaces agents.idle_open (idleOpenAfter).
 	IdleOpen time.Duration
+	// ChildJobPoll is how often a child waiting on its jobs looks at them
+	// (childJobPoll).
+	ChildJobPoll time.Duration
 }
 
 // orDefault is d, or def when d is zero.
