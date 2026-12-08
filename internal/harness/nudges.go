@@ -162,8 +162,8 @@ var Nudges = []NudgeDef{
 		Trigger: "a tool call after a result of chars in the same turn",
 		Knobs:   []NudgeKnob{{Name: "chars", Unit: "chars", Default: largeResultChars, Desc: "a result this large"}}},
 	{Name: nudgeRecapWindow, Where: "recap.go",
-		Desc:    "Context note: the context is ~N tokens and its largest item is a large result; recap it",
-		Trigger: "the window reaches tokens, then each growth more, with an item of min_item_chars this turn",
+		Desc:    "Context note: the context is ~N tokens, its 3 largest items this turn, and this turn's results by tool; recap them",
+		Trigger: "the window reaches tokens, with an item of min_item_chars this turn; again after growth more if the largest item is another, else after a quarter more",
 		Knobs: []NudgeKnob{
 			{Name: "tokens", Unit: "tokens", Default: recapNudgeTokens, Desc: "window size (/context config --recap-nudge)",
 				Flag: func(*Config) (int, string) {

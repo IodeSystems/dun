@@ -759,9 +759,12 @@ type Harness struct {
 	near nearLoop
 	// recapNudged is the window size at the last recap reminder, so the same
 	// line is not repeated on every chat round past the threshold.
-	recapMu     sync.Mutex
-	recapNudged int
-	recapSeen   map[string]bool // suggestions already made, so none repeats; a fold or recap forgets them (forget.go)
+	// recapNudgedBig is the largest item it named (entryKey): the same one is
+	// not news at the growth knob.
+	recapMu        sync.Mutex
+	recapNudged    int
+	recapNudgedBig string
+	recapSeen      map[string]bool // suggestions already made, so none repeats; a fold or recap forgets them (forget.go)
 	// capped memoizes the clip by content, so the model and the UI get the same
 	// text and one spill rather than two.
 	capped map[string]string

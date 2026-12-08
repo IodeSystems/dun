@@ -640,29 +640,110 @@ func (h *Harness) maybeNudgeRecap(active int) {
 	if !st.On || active < st.Knob("tokens") { // /context config --recap-nudge
 		return
 	}
+	growth := st.Knob("growth")
 	h.recapMu.Lock()
-	if h.recapNudged > 0 && active < h.recapNudged+st.Knob("growth") {
-		h.recapMu.Unlock()
+	last, lastBig := h.recapNudged, h.recapNudgedBig
+	h.recapMu.Unlock()
+	if last > 0 && active < last+growth {
 		return
 	}
-	h.recapNudged = active
-	h.recapMu.Unlock()
 
 	entries, err := h.store.Context(context.Background(), "dun")
 	if err != nil || len(entries) == 0 {
 		return
 	}
-	big := biggestEntry(entries[turnStart(entries)+1:]) // recap cannot reach before the turn
-	if len(big.Content) < st.Knob("min_item_chars") {
+	span := entries[turnStart(entries)+1:] // recap cannot reach before the turn
+	top := largestEntries(span, 3)
+	if len(top) == 0 || len(top[0].Content) < st.Knob("min_item_chars") {
 		return // nothing specific to point at; that is compaction's problem
 	}
-	what := fmt.Sprintf("your context is now ~%d tokens and the largest single item in it is a "+
-		"%d-character result", active, len(big.Content))
-	if big.ToolName != "" {
-		what += " from " + big.ToolName
+	// Said again only when it is news (i_1m99g3s3m9qw91121yv5f0, 2026-12-07):
+	// past ~195k tokens the growth knob is a few bash results, and the same
+	// note, naming the same largest item, rode almost every tool result. A
+	// new largest item is news at the growth knob; the same one only once
+	// the window has grown by a quarter more.
+	big := entryKey(top[0])
+	if last > 0 && big == lastBig && active < last+max(growth, last/4) {
+		return
 	}
+	h.recapMu.Lock()
+	h.recapNudged, h.recapNudgedBig = active, big
+	h.recapMu.Unlock()
 	h.fired(nudgeRecapWindow)
-	h.AsideWith(h.recapAdviceFor(what), AsideOpts{Key: "recap"})
+	h.AsideWith(h.recapAdviceFor(windowPicture(active, top, span)), AsideOpts{Key: "recap"})
+}
+
+// windowPicture is the window note's reason: the window's size, its largest
+// items this turn, and this turn's tool results by tool. One item named
+// alone pointed at a 30k read while a dozen 12k bash outputs made the bulk;
+// the footprint by tool says where the window actually went.
+func windowPicture(active int, top, span []agent.Entry) string {
+	var items []string
+	for _, e := range top {
+		item := numfmt.Grouped(len(e.Content)) + "-character "
+		if e.ToolName != "" {
+			item += e.ToolName + " "
+		}
+		items = append(items, item+"result")
+	}
+	what := fmt.Sprintf("your context is now ~%d tokens; the largest items this turn are %s", active, strings.Join(items, ", "))
+	if len(top) == 1 {
+		what = fmt.Sprintf("your context is now ~%d tokens; the largest item this turn is a %s", active, items[0])
+	}
+	type use struct{ chars, n int }
+	by := map[string]*use{}
+	var tools []string
+	for _, e := range span {
+		if e.Kind != agent.KindToolResult || e.ToolName == "" {
+			continue
+		}
+		u := by[e.ToolName]
+		if u == nil {
+			u = &use{}
+			by[e.ToolName] = u
+			tools = append(tools, e.ToolName)
+		}
+		u.chars += len(e.Content)
+		u.n++
+	}
+	if len(tools) == 0 {
+		return what
+	}
+	sort.SliceStable(tools, func(i, j int) bool { return by[tools[i]].chars > by[tools[j]].chars })
+	var parts []string
+	for i, t := range tools {
+		u := by[t]
+		unit, results := "", "results"
+		if i == 0 {
+			unit = " characters"
+		}
+		if u.n == 1 {
+			results = "result"
+		}
+		parts = append(parts, fmt.Sprintf("%s %s%s in %d %s", t, numfmt.Grouped(u.chars), unit, u.n, results))
+	}
+	return what + "; this turn's tool results by tool: " + strings.Join(parts, ", ")
+}
+
+// largestEntries is the n largest entries, largest first.
+func largestEntries(entries []agent.Entry, n int) []agent.Entry {
+	out := slices.Clone(entries)
+	sort.SliceStable(out, func(i, j int) bool { return len(out[i].Content) > len(out[j].Content) })
+	for len(out) > 0 && len(out[len(out)-1].Content) == 0 {
+		out = out[:len(out)-1]
+	}
+	return out[:min(n, len(out))]
+}
+
+// entryKey tells one entry from another across two reads of the window.
+func entryKey(e agent.Entry) string {
+	switch {
+	case e.ID != "":
+		return e.ID
+	case e.ToolCallID != "":
+		return "call:" + e.ToolCallID
+	}
+	return fmt.Sprintf("%s:%d", e.ToolName, len(e.Content))
 }
 
 // recapAdvice is the one wording, so every trigger says it the same way: the
@@ -765,15 +846,4 @@ func (h *Harness) cappedReporter(onCall func(string, map[string]any, string)) fu
 			onCall(tool, args, shown)
 		}
 	}
-}
-
-// biggestEntry is the single largest thing in the window — the one worth naming.
-func biggestEntry(entries []agent.Entry) agent.Entry {
-	var big agent.Entry
-	for _, e := range entries {
-		if len(e.Content) > len(big.Content) {
-			big = e
-		}
-	}
-	return big
 }

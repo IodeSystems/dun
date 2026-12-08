@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -366,6 +367,58 @@ func TestRecapNudge_SilentWithNoSingleOffender(t *testing.T) {
 	h.maybeNudgeRecap(40000)
 	if n := h.notes(); len(n) != 0 {
 		t.Errorf("no single large entry means nothing to name: %q", n)
+	}
+}
+
+// The window note is said once per real change, and names what fills the
+// window (i_1m99g3s3m9qw91121yv5f0, 2026-12-07): at ~195k tokens the same
+// "largest single item … dunctl recap" line rode almost every tool result,
+// naming the same item each time, while the bulk was many mid-sized bash
+// outputs it never mentioned.
+func TestRecapNudge_ThrottledAndNamesTheFootprint(t *testing.T) {
+	st, _ := openSessionStore("")
+	h := &Harness{store: st, wake: make(chan struct{}, 1)}
+	n := 0
+	result := func(tool string, chars int) {
+		n++
+		id := fmt.Sprintf("c%d", n)
+		st.appendSilent(agent.Entry{Kind: agent.KindToolCall, ToolCallID: id, ToolName: tool})
+		st.appendSilent(agent.Entry{Kind: agent.KindToolResult, ToolCallID: id, ToolName: tool, Content: strings.Repeat("x", chars)})
+	}
+	st.appendSilent(agent.Entry{Kind: agent.KindUser, Content: "go"})
+	result("bash", 30000)
+	result("file_read", 25000)
+	for i := 0; i < 6; i++ {
+		result("bash", 12000)
+	}
+	h.maybeNudgeRecap(195000)
+	notes := h.notes()
+	if len(notes) != 1 {
+		t.Fatalf("want one note, got %q", notes)
+	}
+	for _, want := range []string{"30,000-character bash result", "25,000-character file_read result",
+		"12,000-character bash result", "bash 102,000 characters in 7 results", "file_read 25,000 in 1"} {
+		if !strings.Contains(notes[0], want) {
+			t.Errorf("note lacks %q:\n%s", want, notes[0])
+		}
+	}
+	// Grown past the growth knob, the same item still the largest: not
+	// news. That is the repetition the report was about.
+	result("bash", 12000)
+	h.maybeNudgeRecap(212000)
+	if got := h.notes(); len(got) != 0 {
+		t.Errorf("repeated with the picture unchanged: %q", got)
+	}
+	// A new largest item is news at the growth knob.
+	result("bash", 50000)
+	h.maybeNudgeRecap(228000)
+	if got := h.notes(); len(got) != 1 || !strings.Contains(got[0], "50,000-character bash result") {
+		t.Errorf("a new largest item: %q", got)
+	}
+	// The same picture, but the window grew by a quarter: said again.
+	h.maybeNudgeRecap(290000)
+	if got := h.notes(); len(got) != 1 {
+		t.Errorf("a quarter's growth: %q", got)
 	}
 }
 

@@ -101,6 +101,15 @@ differs from the default. The plan nudges (`plan-rounds`, `plan-fails`,
 `plan-stall`) and `asks-line` went with the legacy profile: a config entry
 for them is reported as not a nudge dun has.
 
+`recap-window` is said once per real change (i_1m99g3s3m9qw91121yv5f0,
+2026-12-07): at ~195k tokens the growth knob is a few bash results, and the
+same note, naming the same largest item, rode almost every tool result. It
+is said again after `growth` only when the largest item is another one,
+else after the window grows by a quarter. It names the three largest items
+this turn and this turn's tool results by tool ("bash 102,000 characters in
+7 results, file_read 25,000 in 1"): one item named alone pointed at a read
+while a dozen mid-sized bash outputs made the bulk.
+
 In lean the recap cues (`recap-repeat`, `recap-large`, `recap-window`,
 `whole-read`) name `dunctl recap` in place of the recap tool
 (`leanRecapAdvice`, `wholeAsideLean*`); the default wording is unchanged.
@@ -123,7 +132,7 @@ On: the default. Fixed: a notice, always on, no knobs. Limit: always in force, s
 | `plan-line` | on | [plan] the open plan nodes | a turn starts, or the main agent's plan changes (main agent) | - | plan.go |
 | `recap-repeat` | on | Context note: you have called a tool N times in a row; recap it | calls identical-tool calls in a row whose results cost cost_chars | `calls` 3 calls, `cost_chars` 4000 chars | recap.go |
 | `recap-large` | on | Context note: a large result earlier in this turn is still in context; recap it | a tool call after a result of chars in the same turn | `chars` 20000 chars | recap.go |
-| `recap-window` | on | Context note: the context is ~N tokens and its largest item is a large result; recap it | the window reaches tokens, then each growth more, with an item of min_item_chars this turn | `tokens` 20000 tokens, `growth` 15000 tokens, `min_item_chars` 4000 chars | recap.go |
+| `recap-window` | on | Context note: the context is ~N tokens, its 3 largest items this turn, and this turn's results by tool; recap them | the window reaches tokens, with an item of min_item_chars this turn; again after growth more if the largest item is another, else after a quarter more | `tokens` 20000 tokens, `growth` 15000 tokens, `min_item_chars` 4000 chars | recap.go |
 | `whole-read` | on | This read is N tokens; take what you need, then recap it | a whole-file read over tokens is served | `tokens` 5000 tokens | wholeread.go |
 | `turn-limit-warn` | on | [turn limit] N of this turn's rounds are used; write your result now (also a system prompt line) | the turn reaches warn_pct of the tool-call round limit, once a turn | `warn_pct` 80 percent | turnlimit.go |
 | `budget-notice` | on | [dun] this turn has used its time budget; finish or checkpoint now | a turn's --budget is spent (the cut comes after the grace either way) | - | budget.go |
