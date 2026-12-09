@@ -1,0 +1,322 @@
+package dund
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/proto"
+)
+
+// gatedSched is newSched whose gates run inline and answer from pass.
+func gatedSched(t *testing.T, pass *bool) (*scheduler, *fakeClock, *[]schedEntry, *int) {
+	sc, clk, got := newSched(t)
+	runs := 0
+	sc.spawn = func(f func()) { f() }
+	sc.gate = func(e schedEntry, _ time.Duration) gateResult {
+		runs++
+		if *pass {
+			return gateResult{run: proto.GateRun{At: clk.now(), First: "ok"}, block: "Gate output (exit 0):\n```\n$ " + e.Gate + "\nok\n```"}
+		}
+		return gateResult{run: proto.GateRun{At: clk.now(), Exit: 1, First: "not yet"}}
+	}
+	return sc, clk, got, &runs
+}
+
+// A closed gate skips the run (nothing delivered), counts it, and moves the
+// loop on by its interval; an open one fires with the output and the count,
+// which then starts again.
+func TestGateSkipsThenFires(t *testing.T) {
+	pass := false
+	sc, clk, got, runs := gatedSched(t, &pass)
+	e := msg(alice, "s1", clk.now(), "report")
+	e.Every, e.Gate = 10*time.Minute, "make check"
+	l := sc.add(e)
+	sc.fireDue()
+	sc.fireDue()
+	cur, _ := sc.get(alice, l.ID)
+	if len(*got) != 0 || *runs != 1 || cur.Gated != 1 || cur.GateLast == nil || cur.GateLast.Exit != 1 || cur.Iteration != 0 {
+		t.Fatalf("closed gate: delivered %d, gate runs %d, entry %+v", len(*got), *runs, cur)
+	}
+	if !cur.At.Equal(clk.now().Add(10 * time.Minute)) {
+		t.Errorf("next %v, want now+10m", cur.At)
+	}
+	clk.add(10 * time.Minute)
+	sc.fireDue()
+	pass = true
+	clk.add(10 * time.Minute)
+	sc.fireDue() // runs the gate
+	if len(*got) != 0 {
+		t.Fatal("fired before the gate's result was looked at")
+	}
+	sc.fireDue() // fires
+	if len(*got) != 1 {
+		t.Fatalf("open gate: delivered %d", len(*got))
+	}
+	f := (*got)[0]
+	text := scheduledText(f, clk.now(), true)
+	if !strings.HasPrefix(text, "[loop 1, run 1, every 10m, gate passed (exit 0; 2 runs gated out): loop_ctl can stop it] report\n\nGate output (exit 0):\n```\n$ make check\nok\n```") {
+		t.Errorf("firing:\n%s", text)
+	}
+	if cur, _ := sc.get(alice, l.ID); cur.Gated != 0 || cur.Iteration != 1 {
+		t.Errorf("after firing: %+v", cur)
+	}
+}
+
+// A self-paced loop's closed gate tries again after selfPaceDefault, or the
+// pace loop_ctl last set.
+func TestGateSelfPacedRetry(t *testing.T) {
+	pass := false
+	sc, clk, _, _ := gatedSched(t, &pass)
+	e := msg(alice, "s1", clk.now(), "watch")
+	e.Every, e.Gate = proto.SelfPaced, "true"
+	l := sc.add(e)
+	sc.fireDue()
+	if cur, _ := sc.get(alice, l.ID); !cur.At.Equal(clk.now().Add(selfPaceDefault)) {
+		t.Fatalf("no pace: next %v", cur.At)
+	}
+	if _, err := sc.loopCtl(alice, "s1", 7*time.Minute, false); err != nil {
+		t.Fatal(err)
+	}
+	clk.add(7 * time.Minute)
+	sc.fireDue()
+	if cur, _ := sc.get(alice, l.ID); !cur.At.Equal(clk.now().Add(7*time.Minute)) || cur.Gated != 2 {
+		t.Errorf("after loop_ctl 7m: %+v", cur)
+	}
+}
+
+// A gate whose entry was pushed or re-gated while it ran is ignored.
+func TestGateResultForAMovedEntry(t *testing.T) {
+	sc, clk, got := newSched(t)
+	var hold func()
+	sc.spawn = func(f func()) { hold = f }
+	sc.gate = func(schedEntry, time.Duration) gateResult { return gateResult{block: "x"} }
+	e := msg(alice, "s1", clk.now(), "go")
+	e.Every, e.Gate = 5*time.Minute, "true"
+	l := sc.add(e)
+	sc.fireDue()
+	if _, ok := sc.earliest(); ok {
+		t.Error("a gating entry counted as due")
+	}
+	if _, err := sc.push(alice, l.ID, time.Time{}, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	hold()
+	clk.add(time.Hour)
+	sc.fireDue() // the pushed run: its own gate, not the old result
+	if len(*got) != 0 {
+		t.Errorf("fired on a result for the old time: %+v", *got)
+	}
+}
+
+// The gate is a loop's only, and the model's loop_ctl may not set one.
+func TestGateIsTheUsers(t *testing.T) {
+	svc, sp, _ := newSvc(t)
+	a, _ := svc.Create(alice, t.TempDir(), nil, "")
+	g := "true"
+	if rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now().Add(time.Hour), Text: "x", Gate: &g}); !strings.Contains(rep.Error, "for a loop") {
+		t.Errorf("gate on a message: %+v", rep)
+	}
+	rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now().Add(time.Hour), Every: time.Hour, Text: "x"})
+	if rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "loop_ctl", NextIn: time.Hour, Gate: &g}); !strings.Contains(rep.Error, "only by the user") ||
+		!strings.Contains(rep.Error, "outside this session's isolation") {
+		t.Errorf("loop_ctl with a gate: %+v", rep)
+	}
+	if e, _ := svc.sched.get(alice, rep.Sched.Entry.ID); e.Gate != "" {
+		t.Errorf("gate set: %+v", e)
+	}
+	rep = schedReq(t, svc, sp, a, proto.SchedReq{Action: "edit", ID: rep.Sched.Entry.ID, Gate: &g})
+	if rep.Error != "" || rep.Sched.Entry.Gate != "true" || rep.Sched.Entry.Text != "x" {
+		t.Errorf("edit --gate: %+v", rep)
+	}
+	empty := ""
+	if rep = schedReq(t, svc, sp, a, proto.SchedReq{Action: "edit", ID: rep.Sched.Entry.ID, Gate: &empty}); rep.Error != "" || rep.Sched.Entry.Gate != "" {
+		t.Errorf("edit --gate '': %+v", rep)
+	}
+}
+
+// Gates and their state survive a restart; a schedule.json from before
+// gates loads.
+func TestGatePersists(t *testing.T) {
+	sc, clk, _ := newSched(t)
+	e := msg(alice, "s1", clk.now().Add(time.Hour), "go")
+	e.Every, e.Gate, e.Gated, e.Pace = proto.SelfPaced, `test -s "$f"`, 3, 9*time.Minute
+	e.GateLast = &proto.GateRun{At: clk.now(), Exit: 1, First: "empty"}
+	l := sc.add(e)
+	re, err := loadScheduler(sc.path, clk.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := re.get(alice, l.ID)
+	if got.Gate != e.Gate || got.Gated != 3 || got.Pace != 9*time.Minute || got.GateLast == nil || got.GateLast.First != "empty" || got.GateLast.Exit != 1 {
+		t.Errorf("reloaded %+v", got)
+	}
+
+	old := filepath.Join(t.TempDir(), "schedule.json")
+	if err := os.WriteFile(old, []byte(`{"next":4,"entries":[{"id":4,"session":"s1","at":"2026-10-27T15:00:00Z","every":600000000000,"text":"old","created":"2026-10-27T14:00:00Z","iteration":2,"owner":"alice","fired":"2026-10-27T14:50:00Z"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	re, err = loadScheduler(old, clk.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := re.get("alice", 4); err != nil || got.Gate != "" || got.GateLast != nil || got.Iteration != 2 || got.Every != 10*time.Minute {
+		t.Errorf("old file: %+v %v", got, err)
+	}
+}
+
+// --- the real gate: bash, in the workspace ---
+
+// waitGate waits for entry id's gate to have run.
+func waitGate(t *testing.T, svc *Service, id int) schedEntry {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if e, err := svc.sched.get(alice, id); err == nil && e.GateLast != nil {
+			return e
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("loop %d: the gate never ran", id)
+	return schedEntry{}
+}
+
+func addGated(t *testing.T, svc *Service, sp *fakeSpawner, a, gate string) int {
+	t.Helper()
+	rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now(), Every: 10 * time.Minute, Text: "look", Gate: &gate})
+	if rep.Error != "" {
+		t.Fatal(rep.Error)
+	}
+	svc.sched.poke()
+	return rep.Sched.Entry.ID
+}
+
+// An open gate fires the loop with its output inline: it ran in the
+// workspace, stderr with stdout.
+func TestGatePassInline(t *testing.T) {
+	svc, sp, _ := newSvc(t)
+	ws := t.TempDir()
+	a, _ := svc.Create(alice, ws, nil, "")
+	id := addGated(t, svc, sp, a, `echo "in $(pwd)"; echo oops >&2`)
+	got := waitRecord(t, sp, "user "+a+": [loop ")
+	real, _ := filepath.EvalSymlinks(ws)
+	for _, want := range []string{"gate passed (exit 0)", "] look\n\nGate output (exit 0):\n```\n$ echo", "in " + real + "\noops\n```"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("firing lacks %q:\n%s", want, got)
+		}
+	}
+	if e, _ := svc.sched.get(alice, id); e.Iteration != 1 || e.Gated != 0 || e.GateLast == nil || e.GateLast.First != "in "+real {
+		t.Errorf("after: %+v", e)
+	}
+}
+
+// A large output is clipped as exec clips it and saved whole in the
+// session's jobs dir, where the model reads it with no grant; old saves
+// beyond gateKeep go.
+func TestGateSpills(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	svc, sp, _ := newSvc(t)
+	ws := t.TempDir()
+	a, _ := svc.Create(alice, ws, nil, "")
+	dir := harness.JobsDir(harness.SessionFile(ws, a))
+	if !strings.HasPrefix(dir, tmp) {
+		t.Fatalf("jobs dir %s not under TMPDIR", dir)
+	}
+	_ = os.MkdirAll(dir, 0o700)
+	id := addGated(t, svc, sp, a, "seq 1 20000")
+	got := waitRecord(t, sp, "user "+a+": [loop ")
+	path := filepath.Join(dir, fmt.Sprintf("gate-%d-1.out", id))
+	for _, want := range []string{"characters elided — saved to " + path, `read({path:"` + path + `", grep:`, "\n1\n2\n", "\n20000\n```"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("firing lacks %q", want)
+		}
+	}
+	if len(got) > 25000 {
+		t.Errorf("firing is %d bytes: not clipped", len(got))
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || !strings.HasPrefix(string(b), "$ seq 1 20000\n\n1\n") || !strings.HasSuffix(string(b), "\n20000\n") {
+		t.Errorf("saved: %v %.40q", err, b)
+	}
+	// The newest gateKeep saves of a loop stay; another loop's are not touched.
+	for r := 1; r <= 8; r++ {
+		_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("gate-77-%d.out", r)), nil, 0o600)
+	}
+	_ = os.WriteFile(filepath.Join(dir, "gate-78-1.out"), nil, 0o600)
+	pruneGates(dir, 77)
+	left, _ := filepath.Glob(filepath.Join(dir, "gate-77-*.out"))
+	if len(left) != gateKeep || !strings.HasSuffix(left[0], "gate-77-4.out") {
+		t.Errorf("kept %v", left)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "gate-78-1.out")); err != nil {
+		t.Errorf("another loop's save went: %v", err)
+	}
+
+	// one long line: page by offset, not grep.
+	block := gateBlock(schedEntry{SchedEntry: proto.SchedEntry{ID: 9, Gate: "cat blob"}}, strings.Repeat("x", 30000), harness.SessionFile(ws, a))
+	if !strings.Contains(block, "ONE long line") || !strings.Contains(block, "gate-9-1.out") {
+		t.Errorf("long line:\n%.300s", block)
+	}
+}
+
+// A closed gate starts no engine and sends nothing; the count goes up.
+func TestGateFailStartsNoEngine(t *testing.T) {
+	svc, sp, _ := newSvc(t)
+	a, _ := svc.Create(alice, t.TempDir(), nil, "")
+	if err := svc.Stop(alice, a); err != nil {
+		t.Fatal(err)
+	}
+	sp.mu.Lock()
+	spawns := len(sp.spawns)
+	sp.mu.Unlock()
+	id := addGated(t, svc, sp, a, "echo not yet; exit 3")
+	sp.mu.Lock()
+	spawns2 := len(sp.spawns)
+	sp.mu.Unlock()
+	e := waitGate(t, svc, id)
+	time.Sleep(50 * time.Millisecond)
+	if e.GateLast.Exit != 3 || e.GateLast.First != "not yet" || e.Gated != 1 || e.Iteration != 0 {
+		t.Errorf("after a closed gate: %+v %+v", e, e.GateLast)
+	}
+	sp.mu.Lock()
+	defer sp.mu.Unlock()
+	// The add itself went through the engine (a peer request): count after it.
+	if len(sp.spawns) != spawns2 {
+		t.Errorf("spawns %d → %d (before the add: %d)", spawns2, len(sp.spawns), spawns)
+	}
+	for _, r := range sp.got {
+		if strings.Contains(r, "[loop ") {
+			t.Errorf("delivered %q", r)
+		}
+	}
+}
+
+// A gate that runs past its time is killed, and counts as closed.
+func TestGateTimeout(t *testing.T) {
+	old := gateTimeoutMax
+	gateTimeoutMax = 300 * time.Millisecond
+	t.Cleanup(func() { gateTimeoutMax = old })
+	start := time.Now()
+	out, run := execGate("echo started; sleep 30", t.TempDir(), gateTimeoutMax)
+	if !run.TimedOut || run.Passed() || !strings.Contains(out, "started") || !strings.Contains(run.First, "timed out") {
+		t.Errorf("run %+v out %q", run, out)
+	}
+	if d := time.Since(start); d > 4*time.Second {
+		t.Errorf("took %s", d)
+	}
+	gateTimeoutMax = 5 * time.Minute
+	if d := gateTimeout(schedEntry{SchedEntry: proto.SchedEntry{Every: time.Minute}}); d != 30*time.Second {
+		t.Errorf("1m loop's bound %s", d)
+	}
+	if d := gateTimeout(schedEntry{SchedEntry: proto.SchedEntry{Every: 4 * time.Minute}}); d != 2*time.Minute {
+		t.Errorf("4m loop's bound %s, want half", d)
+	}
+	if d := gateTimeout(schedEntry{SchedEntry: proto.SchedEntry{Every: proto.SelfPaced}}); d != 5*time.Minute {
+		t.Errorf("self-paced bound %s", d)
+	}
+}

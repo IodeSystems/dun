@@ -83,6 +83,11 @@ type schedEntry struct {
 	proto.SchedEntry
 	Owner string    `json:"owner"`
 	Fired time.Time `json:"fired,omitzero"`
+	// Pace is a self-paced loop's last loop_ctl next_in: a closed gate
+	// tries again after it (else selfPaceDefault).
+	Pace time.Duration `json:"pace,omitempty"`
+	// gateBlock is a gated firing's gate output, as the message carries it.
+	gateBlock string
 }
 
 type schedFile struct {
@@ -103,6 +108,10 @@ type scheduler struct {
 	deliver func(e schedEntry) error
 	// held reports that nothing may fire now (an upgrade is pending).
 	held func() bool
+	// gate runs a loop's gate (schedgate.go); spawn runs it off the
+	// scheduler's goroutine (tests: inline).
+	gate  func(e schedEntry, timeout time.Duration) gateResult
+	spawn func(func())
 
 	saveMu sync.Mutex // orders writes, as Service.saveMu does
 
@@ -110,12 +119,20 @@ type scheduler struct {
 	next    int
 	entries map[int]*schedEntry
 	kick    chan struct{}
+	// gating: entries whose gate is running, not due meanwhile; passed:
+	// entries whose gate let them through, fired at the next look. Not
+	// kept: a dund restart runs the gate again.
+	gating map[int]bool
+	passed map[int]gateResult
 }
 
 func loadScheduler(path string, now func() time.Time) (*scheduler, error) {
 	sc := &scheduler{path: path, now: now, entries: map[int]*schedEntry{}, kick: make(chan struct{}, 1),
 		busy: func(string) bool { return false }, deliver: func(schedEntry) error { return nil },
-		held: func() bool { return false }}
+		held:   func() bool { return false },
+		gate:   func(schedEntry, time.Duration) gateResult { return gateResult{} },
+		spawn:  func(f func()) { go f() },
+		gating: map[int]bool{}, passed: map[int]gateResult{}}
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return sc, nil
@@ -205,7 +222,7 @@ func (sc *scheduler) earliest() (time.Time, bool) {
 	defer sc.mu.Unlock()
 	var at time.Time
 	for _, e := range sc.entries {
-		if !e.At.IsZero() && (at.IsZero() || e.At.Before(at)) {
+		if !e.At.IsZero() && !sc.gating[e.ID] && (at.IsZero() || e.At.Before(at)) {
 			at = e.At
 		}
 	}
@@ -223,7 +240,7 @@ func (sc *scheduler) fireDue() []schedEntry {
 	sc.mu.Lock()
 	var due []schedEntry
 	for _, e := range sc.entries {
-		if !e.At.IsZero() && !e.At.After(now) {
+		if !e.At.IsZero() && !e.At.After(now) && !sc.gating[e.ID] {
 			due = append(due, *e)
 		}
 	}
@@ -246,7 +263,7 @@ func (sc *scheduler) fireDue() []schedEntry {
 			}
 		}
 	}
-	var fired []schedEntry
+	var fired, gates []schedEntry
 	sc.mu.Lock()
 	for _, d := range due {
 		e, ok := sc.entries[d.ID]
@@ -254,10 +271,23 @@ func (sc *scheduler) fireDue() []schedEntry {
 			continue
 		}
 		if e.Loop() && busy[e.Session] {
+			// A gate that passed is run again when the turn is over: its
+			// output would be stale.
 			e.At = now.Add(schedRetry)
+			delete(sc.passed, e.ID)
 			continue
 		}
 		f := *e
+		if e.Loop() && e.Gate != "" {
+			r, ok := sc.passed[e.ID]
+			if !ok {
+				sc.gating[e.ID] = true
+				gates = append(gates, *e)
+				continue
+			}
+			delete(sc.passed, e.ID)
+			f.gateBlock, e.Gated = r.block, 0
+		}
 		f.Fired = now
 		switch {
 		case e.Every == 0:
@@ -274,6 +304,9 @@ func (sc *scheduler) fireDue() []schedEntry {
 		fired = append(fired, f)
 	}
 	sc.mu.Unlock()
+	for _, g := range gates {
+		sc.spawn(func() { sc.runGate(g) })
+	}
 	sc.save()
 	var retry []schedEntry
 	for _, f := range fired {
@@ -293,7 +326,7 @@ func (sc *scheduler) fireDue() []schedEntry {
 	if len(retry) > 0 {
 		sc.mu.Lock()
 		for _, f := range retry {
-			f.At, f.Awaiting = now.Add(schedRetry), false
+			f.At, f.Awaiting, f.gateBlock = now.Add(schedRetry), false, ""
 			if f.Loop() {
 				f.Iteration-- // it did not run
 			}
@@ -414,16 +447,29 @@ func (sc *scheduler) push(owner string, id int, at time.Time, shift time.Duratio
 			return false, errors.New("push needs a time")
 		}
 		e.At, e.Awaiting = at, false
+		delete(sc.passed, e.ID) // the gate runs again at the new time
 		return true, nil
 	})
 }
 
-func (sc *scheduler) edit(owner string, id int, text string) (schedEntry, error) {
-	if strings.TrimSpace(text) == "" {
-		return schedEntry{}, errors.New("edit needs the new text")
+// edit replaces entry id's text, its gate (gate set; "" clears it), or both.
+func (sc *scheduler) edit(owner string, id int, text string, gate *string) (schedEntry, error) {
+	if strings.TrimSpace(text) == "" && gate == nil {
+		return schedEntry{}, errors.New("edit needs the new text or --gate")
 	}
 	return sc.update(owner, id, func(e *schedEntry) (bool, error) {
-		e.Text = text
+		if gate != nil {
+			if g := strings.TrimSpace(*gate); g != "" && !e.Loop() {
+				return false, errors.New("a gate is for a loop (/loop --gate)")
+			}
+			if strings.TrimSpace(*gate) != e.Gate {
+				e.Gate, e.Gated, e.GateLast = strings.TrimSpace(*gate), 0, nil
+				delete(sc.passed, e.ID)
+			}
+		}
+		if strings.TrimSpace(text) != "" {
+			e.Text = text
+		}
 		return true, nil
 	})
 }
@@ -456,7 +502,7 @@ func (sc *scheduler) loopCtl(owner, session string, nextIn time.Duration, stop b
 		if stop {
 			return false, nil
 		}
-		e.At, e.Awaiting = now.Add(nextIn), false
+		e.At, e.Awaiting, e.Pace = now.Add(nextIn), false, nextIn
 		return true, nil
 	})
 }
@@ -520,10 +566,13 @@ func (s *Service) schedOp(from *session, req proto.SchedReq) (proto.SchedReply, 
 	case "push":
 		e, err = sc.push(owner, req.ID, req.At, req.Shift)
 	case "edit":
-		e, err = sc.edit(owner, req.ID, req.Text)
+		e, err = sc.edit(owner, req.ID, req.Text, req.Gate)
 	case "cancel":
 		e, err = sc.cancel(owner, req.ID)
 	case "loop_ctl":
+		if req.Gate != nil {
+			return proto.SchedReply{}, errGateModel
+		}
 		e, err = sc.loopCtl(owner, from.id, req.NextIn, req.Stop)
 	default:
 		err = fmt.Errorf("unknown schedule action %q", req.Action)
@@ -544,6 +593,12 @@ func (s *Service) schedAdd(from *session, req proto.SchedReq) (schedEntry, error
 		return schedEntry{}, errors.New("no time to send it at")
 	case req.Every != 0 && req.Every != proto.SelfPaced && (req.Every < loopMin || req.Every > loopMax):
 		return schedEntry{}, fmt.Errorf("a loop's interval is %s to %s", loopMin, loopMax)
+	case req.Gate != nil && strings.TrimSpace(*req.Gate) != "" && req.Every == 0:
+		return schedEntry{}, errors.New("a gate is for a loop (/loop --gate)")
+	}
+	gate := ""
+	if req.Gate != nil {
+		gate = strings.TrimSpace(*req.Gate)
 	}
 	target := from.id
 	if req.To != "" {
@@ -555,7 +610,7 @@ func (s *Service) schedAdd(from *session, req proto.SchedReq) (schedEntry, error
 	}
 	names := s.sessionNames(from.owner)
 	e := schedEntry{Owner: from.owner, SchedEntry: proto.SchedEntry{Session: target, At: req.At,
-		Every: req.Every, Text: req.Text, By: from.id, ByName: names[from.id]}}
+		Every: req.Every, Text: req.Text, By: from.id, ByName: names[from.id], Gate: gate}}
 	return s.sched.add(e), nil
 }
 
@@ -649,16 +704,36 @@ const loopPrefix = "[loop"
 // it each run: that it was set earlier (when, and from where if not here),
 // and for a loop which run this is and that loop_ctl paces it. A firing
 // more than a minute late says when it was due: the model should not take
-// "the deploy at 15:00" to be now.
+// "the deploy at 15:00" to be now. A gated loop's says the gate passed and
+// how many runs it held back, and its output follows the prompt.
 func scheduledText(e schedEntry, sent time.Time, here bool) string {
 	var b strings.Builder
 	if e.Loop() {
 		fmt.Fprintf(&b, "%s %d, run %d", loopPrefix, e.ID, e.Iteration)
-		if e.Every == proto.SelfPaced {
-			fmt.Fprintf(&b, ", self-paced: loop_ctl sets the next run (else %s) or stops it]", textfmt.ShortDur(selfPaceDefault))
-		} else {
-			fmt.Fprintf(&b, ", every %s: loop_ctl can stop it]", textfmt.ShortDur(e.Every))
+		pace := ", self-paced"
+		if e.Every != proto.SelfPaced {
+			pace = ", every " + textfmt.ShortDur(e.Every)
 		}
+		b.WriteString(pace)
+		if e.gateBlock != "" {
+			b.WriteString(", gate passed (exit 0")
+			if e.Gated == 1 {
+				b.WriteString("; 1 run gated out")
+			} else if e.Gated > 1 {
+				fmt.Fprintf(&b, "; %d runs gated out", e.Gated)
+			}
+			b.WriteString(")")
+		}
+		if e.Every == proto.SelfPaced {
+			fmt.Fprintf(&b, ": loop_ctl sets the next run (else %s) or stops it]", textfmt.ShortDur(selfPaceDefault))
+		} else {
+			b.WriteString(": loop_ctl can stop it]")
+		}
+		b.WriteString(" " + e.Text)
+		if e.gateBlock != "" {
+			b.WriteString("\n\n" + e.gateBlock)
+		}
+		return b.String()
 	} else {
 		fmt.Fprintf(&b, "%s %s", scheduledPrefix, clock(e.Created, sent))
 		if !here {

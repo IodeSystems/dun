@@ -91,10 +91,10 @@ func TestSchedPushEditCancel(t *testing.T) {
 	if _, err := sc.push(alice, a.ID, t0.Add(10*time.Minute), 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sc.edit(alice, b.ID, "second, edited"); err != nil {
+	if _, err := sc.edit(alice, b.ID, "second, edited", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sc.edit(bob, b.ID, "bob's"); !errors.Is(err, errNoEntry) {
+	if _, err := sc.edit(bob, b.ID, "bob's", nil); !errors.Is(err, errNoEntry) {
 		t.Errorf("bob edited alice's: %v", err)
 	}
 	if _, err := sc.cancel(bob, a.ID); !errors.Is(err, errNoEntry) {

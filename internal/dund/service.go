@@ -103,6 +103,7 @@ func New(dir string, spawner Spawner) (*Service, error) {
 		return ses != nil && ses.loaded() && ses.busy()
 	}
 	sched.deliver = s.deliverScheduled
+	sched.gate = s.runGate
 	// A pending upgrade holds every firing (schedule.go); failUpgrade pokes
 	// the scheduler when the hold ends without a restart.
 	sched.held = func() bool { return s.UpgradeStatus() != nil }
