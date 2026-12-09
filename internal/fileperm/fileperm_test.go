@@ -164,6 +164,8 @@ func TestParseExpand(t *testing.T) {
 		{cs[1].Label, filepath.Join(d, "sub"), ""},
 		{cs[1].Label + " — only for the tests", filepath.Join(d, "sub"), "only for the tests"},
 		{"yes, for this session", f, ""}, // the allow words again: the narrowest
+		{"sure", f, ""},
+		{"no, just the file", f, "just the file"}, // no widening
 		{"", f, ""},
 		{other, other, ""},
 		{other + "/", other, ""},
@@ -172,18 +174,18 @@ func TestParseExpand(t *testing.T) {
 		{"just the tests please", f, "just the tests please"},
 		{"/", f, "/ (not the whole filesystem; opened " + f + " only)"},
 	} {
-		got, note := ParseExpand(c.ans, cs)
-		if got.Path != c.path || note != c.note {
-			t.Errorf("ParseExpand(%q) = %q %q, want %q %q", c.ans, got.Path, note, c.path, c.note)
+		got, note, clear := ParseExpand(c.ans, cs)
+		if got.Path != c.path || note != c.note || clear != (c.ans != "just the tests please") {
+			t.Errorf("ParseExpand(%q) = %q %q %v, want %q %q", c.ans, got.Path, note, clear, c.path, c.note)
 		}
 	}
-	if got, note := ParseExpand(d+"/missing", cs); got.Path != f || !strings.Contains(note, "opened "+f+" only") {
+	if got, note, _ := ParseExpand(d+"/missing", cs); got.Path != f || !strings.Contains(note, "opened "+f+" only") {
 		t.Errorf("missing: %q %q", got.Path, note)
 	}
 	// A typed path through a link is its real path.
 	link := filepath.Join(d, "link")
 	if err := os.Symlink(other, link); err == nil {
-		if got, _ := ParseExpand(link, cs); got.Path != other || !got.Dir {
+		if got, _, _ := ParseExpand(link, cs); got.Path != other || !got.Dir {
 			t.Errorf("link: %+v", got)
 		}
 	}

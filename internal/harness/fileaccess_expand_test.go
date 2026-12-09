@@ -149,3 +149,31 @@ func TestFileAccess_ExpandEverywhereOrUnanswered(t *testing.T) {
 		t.Errorf("unanswered opened the directory: %+v", e)
 	}
 }
+
+// Words that name no choice and no path ask the expand question once more;
+// unclear twice opens the file, the words its note (Carl 2026-12-09).
+func TestFileAccess_ExpandUnclearAsksAgain(t *testing.T) {
+	testUserHome(t)
+	a := &accessAsker{ans: fileperm.AllowSession}
+	h, _, outside := accessHarness(t, a)
+	dir := filepath.Dir(outside)
+	a.expands2 = []string{"whichever is smaller", "parent directory: " + dir + "/"}
+	if out := fileCall(t, h, "file_read", map[string]any{"path": outside}); !strings.Contains(out, "alpha") {
+		t.Fatalf("read: %s", out)
+	}
+	if len(a.expands) != 2 || !strings.Contains(a.expands[1], `"whichever is smaller"`) || !slices.Equal(a.expandOpts[0], a.expandOpts[1]) {
+		t.Fatalf("expands %q", a.expands)
+	}
+	if e := entryFor(h, dir); e == nil || !e.Dir {
+		t.Fatalf("dir entry: %+v", e)
+	}
+	a2 := &accessAsker{ans: fileperm.AllowSession, expands2: []string{"hmm", "whatever you think"}}
+	h2, _, outside2 := accessHarness(t, a2)
+	out := fileCall(t, h2, "file_read", map[string]any{"path": outside2})
+	if !strings.Contains(out, "alpha") || !strings.Contains(out, "whatever you think") || len(a2.expands) != 2 {
+		t.Fatalf("unclear twice: %s (%d expands)", out, len(a2.expands))
+	}
+	if e := entryFor(h2, filepath.Dir(outside2)); e != nil {
+		t.Errorf("unclear opened the directory: %+v", e)
+	}
+}

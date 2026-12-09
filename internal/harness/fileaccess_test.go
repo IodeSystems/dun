@@ -12,11 +12,14 @@ import (
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
-// accessAsker is an Ask that answers the allow question with ans and the
-// expand question with expand ("": the narrowest), and keeps what it was
-// asked: the allow questions in asks, the expand ones in expands.
+// accessAsker is an Ask that answers the allow question with ans (or the
+// next of answers, while there are any) and the expand question with
+// expand ("": the narrowest), and keeps what it was asked: the allow
+// questions in asks, the expand ones in expands.
 type accessAsker struct {
 	ans, expand string
+	answers     []string
+	expands2    []string // the expand answers to give first
 	asks        []string
 	opts        [][]string
 	expands     []string
@@ -30,10 +33,20 @@ func (a *accessAsker) ask(_ context.Context, q string, opts []string, _ bool, _ 
 		a.expands = append(a.expands, q)
 		a.expandOpts = append(a.expandOpts, opts)
 		a.expandRec = append(a.expandRec, rec)
+		if len(a.expands2) > 0 {
+			ans := a.expands2[0]
+			a.expands2 = a.expands2[1:]
+			return ans, nil
+		}
 		return a.expand, a.expandErr
 	}
 	a.asks = append(a.asks, q)
 	a.opts = append(a.opts, opts)
+	if len(a.answers) > 0 {
+		ans := a.answers[0]
+		a.answers = a.answers[1:]
+		return ans, nil
+	}
 	return a.ans, nil
 }
 
@@ -110,10 +123,10 @@ func TestFileAccess_YesAtEachScopeRetries(t *testing.T) {
 
 // A no in the person's own words is the model's error, and nothing opens.
 func TestFileAccess_NoWithReason(t *testing.T) {
-	a := &accessAsker{ans: "use the copy in docs/ instead"}
+	a := &accessAsker{ans: "no, use the copy in docs/ instead"}
 	h, _, outside := accessHarness(t, a)
 	out := editAlpha(t, h, outside)
-	if !strings.HasPrefix(out, "ERROR") || !strings.Contains(out, "They said: use the copy in docs/ instead") {
+	if !strings.HasPrefix(out, "ERROR") || !strings.Contains(out, "They said: use the copy in docs/ instead") || len(a.asks) != 1 {
 		t.Fatalf("no: %s", out)
 	}
 	if e := entryFor(h, outside); e != nil {
@@ -246,18 +259,34 @@ func TestFileTools_ReadOnlyRefuses(t *testing.T) {
 }
 
 // An option with the TUI's note after it is that option, and the note
-// reaches the model; a bare yes, y or ok is this session; other words are
-// a no with them as the reason.
+// reaches the model. Typed words read by their lead: a yes word is this
+// session, or the scope named after it, a no word a no, the rest the note;
+// other words are unclear (Carl 2026-12-09).
 func TestFileAccess_AnswerWithANote(t *testing.T) {
-	for _, c := range []struct{ ans, scope, note string }{
-		{fileperm.AllowProject + " — only the README", mcpserver.ScopeProject, "only the README"},
-		{"Yes, for this session — careful", mcpserver.ScopeSession, "careful"},
-		{"yes", mcpserver.ScopeSession, ""}, {"y", mcpserver.ScopeSession, ""}, {"OK", mcpserver.ScopeSession, ""},
-		{fileperm.Deny + " — use docs/ instead", "", "use docs/ instead"},
-		{"not that one", "", "not that one"},
+	for _, c := range []struct {
+		ans, scope, note string
+		clear            bool
+	}{
+		{fileperm.AllowProject + " — only the README", mcpserver.ScopeProject, "only the README", true},
+		{"Yes, for this session — careful", mcpserver.ScopeSession, "careful", true},
+		{"yes", mcpserver.ScopeSession, "", true}, {"y", mcpserver.ScopeSession, "", true}, {"OK", mcpserver.ScopeSession, "", true},
+		{"yes please", mcpserver.ScopeSession, "", true},
+		{"Sure!", mcpserver.ScopeSession, "", true},
+		{"go ahead, but keep the header", mcpserver.ScopeSession, "but keep the header", true},
+		{"yeah for this project", mcpserver.ScopeProject, "", true},
+		{"ok, everywhere. it's my dotfiles", mcpserver.ScopeGlobal, "it's my dotfiles", true},
+		{"do it", mcpserver.ScopeSession, "", true},
+		{fileperm.Deny + " — use docs/ instead", "", "use docs/ instead", true},
+		{"nope, use docs/ instead", "", "use docs/ instead", true},
+		{"Don’t", "", "", true},
+		{"never", "", "", true},
+		{"not that one", "", "not that one", false},
+		{"nobody should", "", "nobody should", false},
+		{"yesterday's copy", "", "yesterday's copy", false},
+		{"", "", "", false},
 	} {
-		if scope, note := fileperm.ParseAllow(c.ans); scope != c.scope || note != c.note {
-			t.Errorf("%q: %q %q, want %q %q", c.ans, scope, note, c.scope, c.note)
+		if scope, note, clear := fileperm.ParseAllow(c.ans); scope != c.scope || note != c.note || clear != c.clear {
+			t.Errorf("%q: %q %q %v, want %q %q %v", c.ans, scope, note, clear, c.scope, c.note, c.clear)
 		}
 	}
 	a := &accessAsker{ans: fileperm.AllowSession + " — keep the header"}
@@ -268,6 +297,30 @@ func TestFileAccess_AnswerWithANote(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(outside); !strings.Contains(string(b), "gamma") {
 		t.Errorf("not edited: %s", b)
+	}
+}
+
+// An answer that is neither a yes nor a no asks once more, quoting it, with
+// the same options; a yes then opens. Unclear twice is a no with the words.
+func TestFileAccess_UnclearAsksAgain(t *testing.T) {
+	a := &accessAsker{answers: []string{"hmm, is that the tax folder?", "yes please"}}
+	h, _, outside := accessHarness(t, a)
+	if out := editAlpha(t, h, outside); strings.Contains(out, "ERROR") {
+		t.Fatalf("yes after the clarify: %s", out)
+	}
+	if len(a.asks) != 2 || !strings.Contains(a.asks[1], `"hmm, is that the tax folder?"`) || !strings.Contains(a.asks[1], "yes or no") ||
+		!slices.Equal(a.opts[0], a.opts[1]) {
+		t.Fatalf("asks %q opts %q", a.asks, a.opts)
+	}
+	other := filepath.Join(t.TempDir(), "other.txt")
+	os.WriteFile(other, []byte("alpha\n"), 0o644)
+	a.answers = []string{"what is this", "still not sure"}
+	out := editAlpha(t, h, other)
+	if !strings.HasPrefix(out, "ERROR: the user did not open") || !strings.Contains(out, "They said: still not sure") || len(a.asks) != 4 {
+		t.Errorf("unclear twice: %s (%d asks)", out, len(a.asks))
+	}
+	if e := entryFor(h, realAbs(other)); e != nil {
+		t.Errorf("opened on unclear: %+v", e)
 	}
 }
 

@@ -1375,8 +1375,23 @@ exec edits followed an "outside the root" refusal. `internal/harness/fileaccess.
   all resolved to the real path first, so a `..` reaches a grant too.
 - **The question** goes through the session's Ask (the `ask` event: TUI,
   web and mobile; the clock is paused while it waits). Options: yes for
-  this session, this project, everywhere, or no. An answer in the person's
-  own words is a no, and the words go to the model as the reason.
+  this session, this project, everywhere, or no. Typed words read by how
+  they start (changed by Carl 2026-12-09; before, anything but an exact
+  option, y, yes or ok was a no, so "yes please", "sure" and "go ahead"
+  refused): a yes word (y, yes, yeah, yep, sure, ok, okay, go ahead, do
+  it, allow, approve, …) is this session, or the scope named after it
+  ("yes for this project", "ok, everywhere"); a no word (n, no, nope,
+  deny, don't, never, …) is a no. The words after either go to the model
+  as the note or the reason; a lone please or thanks does not. Carl: "if
+  we do not have an llm to interpret it … if it's not truthy, we ask the
+  user to clarify." Words that are neither ask once more, quoting them,
+  with the same options (`fileperm.Clarify`); unclear again is a no with
+  the words as the reason, so the turn cannot hang on it. No model reads
+  the answer: the word lists in `fileperm` are the reading. The expand
+  question reads the same way: a yes or a no word is the narrowest choice,
+  a typed path is a path, other words ask once more and then open the
+  narrowest with the words as the note. An option with a note after it
+  (the TUI's and ACP's `<option> — <note>`) is matched first.
 - **A yes** opens the path the call named, the file or the directory, at
   that scope (`AddPath`), for writing when the call writes. It is not
   indexed: `/file add` indexes a directory by default, but raglit watching

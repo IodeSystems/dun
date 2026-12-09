@@ -93,7 +93,7 @@ func (s *session) permission(ctx context.Context, stop context.CancelFunc, a *pr
 		v := a.Options[i]
 		if v == fileperm.Deny && fileperm.IsAllow(a.Options) {
 			if why := s.denyReason(ctx, a); why != "" {
-				v += " — " + why // fileperm.ParseAllow: a no, and the words its note
+				v += " — " + why // fileperm.ParseAllow: the option, and the words its note
 			}
 			if ctx.Err() != nil {
 				return // answered elsewhere, or the turn ended, while the form was up

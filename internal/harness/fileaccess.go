@@ -17,8 +17,9 @@ import (
 // File access asks in the turn (USER 2026-11-18, docs/decisions.md). A file
 // call for a path outside the workspace that no scope opens, or for one open
 // for reading only when the call writes, pauses the turn and asks the
-// person: yes for this session, this project or everywhere, or no — in
-// their own words, which the model gets as the reason. A yes asks a second
+// person: yes for this session, this project or everywhere, or no; typed
+// words after a yes or a no reach the model. Words that are neither ask
+// once more, then are a no (fileperm.ParseAllow). A yes asks a second
 // question, how much to open: the path the call named, its parent
 // directory, its git root, or another directory typed in (fileperm.Expand;
 // Carl 2026-11-30). The pick opens at that scope, for writing when the call
@@ -246,7 +247,15 @@ func (h *Harness) accessOne(ctx context.Context, ts *filetools.Toolset, name, ar
 	if err != nil {
 		return args, "ERROR: " + what + " The user was asked and gave no answer (" + err.Error() + "). Do not work around this with exec.", ""
 	}
-	scope, note := fileperm.ParseAllow(ans)
+	scope, note, clear := fileperm.ParseAllow(ans)
+	if !clear {
+		// Neither a yes nor a no (Carl 2026-12-09): asked once more, then a
+		// no with the words as the reason, so the turn cannot hang on it.
+		if ans, err = ask(ctx, fileperm.Clarify(req, ans), opts, false, false, rec); err != nil {
+			return args, "ERROR: " + what + " The user was asked and gave no answer (" + err.Error() + "). Do not work around this with exec.", ""
+		}
+		scope, note, _ = fileperm.ParseAllow(ans)
+	}
 	if scope == "" {
 		out := "ERROR: the user did not open " + target + " to dun's file tools"
 		if note != "" {
@@ -274,10 +283,19 @@ func (h *Harness) accessOne(ctx context.Context, ts *filetools.Toolset, name, ar
 		for i, c := range choices {
 			labels[i] = c.Label
 		}
-		if ans2, err := ask(ctx, fileperm.ExpandQuestion(abs, writes), labels, false, false, []string{labels[rec]}); err == nil {
-			var note2 string
-			grant, note2 = fileperm.ParseExpand(ans2, choices)
-			note = joinNotes(note, note2)
+		q := fileperm.ExpandQuestion(abs, writes)
+		for try := 0; try < 2; try++ {
+			ans2, err := ask(ctx, q, labels, false, false, []string{labels[rec]})
+			if err != nil {
+				break
+			}
+			c, note2, clear := fileperm.ParseExpand(ans2, choices)
+			if !clear && try == 0 {
+				q = fileperm.ClarifyExpand(ans2) // once; then the narrowest, the words its note
+				continue
+			}
+			grant, note = c, joinNotes(note, note2)
+			break
 		}
 	}
 	for _, p := range grantPaths(grant, abs) {

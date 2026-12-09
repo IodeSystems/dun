@@ -45,24 +45,119 @@ func IsAllow(opts []string) bool {
 }
 
 // ParseAllow reads the person's answer to the allow question: a scope (""
-// for no) and what they said besides. An option may carry a note after it
-// (the TUI sends "<option> — <note>"); anything else in their own words is
-// a no, and the words are the note. A bare yes, y or ok is this session.
-func ParseAllow(ans string) (scope, note string) {
+// for no), what they said besides, and whether it read as a yes or a no at
+// all. An option may carry a note after it (the TUI sends "<option> —
+// <note>"). Typed words read by their lead (Carl 2026-12-09): a yes word
+// (yesWords) is this session, or the scope named after it ("yes for this
+// project"); a no word (noWords) is a no; the words after either are the
+// note. Anything else is unclear (clear false), the words the note: the
+// harness asks once more (Clarify), then reads it as a no. No model reads
+// intent here; the word lists are the reading.
+func ParseAllow(ans string) (scope, note string, clear bool) {
 	a := strings.TrimSpace(ans)
 	for _, o := range []struct{ label, scope string }{
-		{AllowSession, ScopeSession}, {AllowProject, ScopeProject}, {AllowEverywhere, ScopeGlobal},
-		{"yes", ScopeSession}, {"ok", ScopeSession}, {"y", ScopeSession},
-		{Deny, ""}, {"n", ""},
+		{AllowSession, ScopeSession}, {AllowProject, ScopeProject}, {AllowEverywhere, ScopeGlobal}, {Deny, ""},
 	} {
-		if strings.EqualFold(a, o.label) {
-			return o.scope, ""
-		}
-		if p := o.label + " — "; len(a) > len(p) && strings.EqualFold(a[:len(p)], p) {
-			return o.scope, strings.TrimSpace(a[len(p):])
+		if n, ok := cutLabel(a, o.label); ok {
+			return o.scope, n, true
 		}
 	}
-	return "", a
+	if rest, ok := lead(a, yesWords); ok {
+		scope, rest = scopeWords(rest)
+		return scope, noteOf(rest), true
+	}
+	if rest, ok := lead(a, noWords); ok {
+		return "", noteOf(rest), true
+	}
+	return "", a, false
+}
+
+// Clarify is the allow question again after an answer that read as neither
+// yes nor no: same options, the person's words quoted.
+func Clarify(r Request, ans string) string {
+	return fmt.Sprintf("Open %s to dun's file tools: yes or no? Your answer %q reads as neither. "+
+		"Pick an option, or start with yes or no; the words after it go to the model.", r.Target, ans)
+}
+
+// The words a typed answer leads with to read as a yes or a no.
+var (
+	yesWords = byLength("y", "ya", "yes", "yeah", "yea", "yep", "yup", "sure", "ok", "okay", "alright", "all right",
+		"fine", "go ahead", "go for it", "do it", "please do", "allow", "allowed", "approve", "approved", "granted",
+		"of course", "absolutely", "affirmative", "sounds good", "proceed")
+	noWords = byLength("n", "no", "nope", "nah", "nay", "no way", "deny", "denied", "don't", "dont", "do not",
+		"never", "refuse", "reject", "not now", "not allowed", "cancel", "stop")
+	// politeWords alone after a yes or a no are no note.
+	politeWords = []string{"please", "pls", "plz", "thanks", "thank you", "thx", "ty"}
+)
+
+// byLength is words, longest first: "no way" is tried before "no".
+func byLength(words ...string) []string {
+	slices.SortStableFunc(words, func(a, b string) int { return len(b) - len(a) })
+	return words
+}
+
+// cutLabel: a is label, or label then " — " and a note.
+func cutLabel(a, label string) (note string, ok bool) {
+	if strings.EqualFold(a, label) {
+		return "", true
+	}
+	if p := label + " — "; len(a) > len(p) && strings.EqualFold(a[:len(p)], p) {
+		return strings.TrimSpace(a[len(p):]), true
+	}
+	return "", false
+}
+
+// lead: a starts with one of words, as whole words, case aside; rest is
+// what follows, separators trimmed.
+func lead(a string, words []string) (rest string, ok bool) {
+	a = strings.ReplaceAll(a, "’", "'")
+	l := strings.ToLower(a)
+	for _, w := range words {
+		if !strings.HasPrefix(l, w) {
+			continue
+		}
+		if r := l[len(w):]; r != "" && isWordByte(r[0]) {
+			continue // "nobody", "yesterday"
+		}
+		return trimSep(a[len(w):]), true // the words are ASCII: same offsets in a
+	}
+	return "", false
+}
+
+func isWordByte(c byte) bool {
+	return c == '\'' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c >= 0x80
+}
+
+func trimSep(s string) string { return strings.TrimLeft(s, " \t,.;:!-—–") }
+
+// scopeWords is the scope named after a yes ("for this project",
+// "everywhere") and the words after it; this session when none is.
+func scopeWords(rest string) (scope, after string) {
+	r := rest
+	for _, p := range []string{"for ", "this ", "the "} {
+		if len(r) >= len(p) && strings.EqualFold(r[:len(p)], p) {
+			r = r[len(p):]
+		}
+	}
+	for _, s := range []struct{ word, scope string }{
+		{"session", ScopeSession}, {"project", ScopeProject},
+		{"everywhere", ScopeGlobal}, {"globally", ScopeGlobal}, {"global", ScopeGlobal}, {"always", ScopeGlobal},
+	} {
+		if t, ok := lead(r, []string{s.word}); ok {
+			return s.scope, t
+		}
+	}
+	return ScopeSession, rest
+}
+
+// noteOf is the words after a yes or a no as a note: none when they are
+// only a please or a thanks.
+func noteOf(rest string) string {
+	r := strings.TrimSpace(rest)
+	if slices.Contains(politeWords, strings.ToLower(strings.TrimRight(r, ".!"))) {
+		return ""
+	}
+	return r
 }
 
 // Request is what the allow question is about.
@@ -91,7 +186,7 @@ func AllowQuestion(r Request) string {
 			r.Tool, map[bool]string{true: "change", false: "read"}[r.Writes], r.Path, r.Workspace, kind,
 			map[bool]string{true: "to read and write", false: "to read only"}[r.Writes])
 	}
-	return q + " Or answer in your own words: the model gets them as the reason."
+	return q + " Words after a yes or a no go to the model."
 }
 
 // Covers reports whether a grant of grant (a directory when dir) opens p:
@@ -192,30 +287,30 @@ func ExpandQuestion(target string, writes bool) string {
 }
 
 // ParseExpand reads the person's answer to the expand question: the path
-// to open (a choice's, or another directory they typed) and what they said
-// besides. A yes to the allow question (the same words again) is the
-// narrowest choice. Words that name no path, a glob (not supported) or a
-// path that does not exist are the narrowest choice, and the words are
-// the note.
-func ParseExpand(ans string, choices []Choice) (c Choice, note string) {
+// to open (a choice's, or another directory they typed), what they said
+// besides, and whether it read as an answer (clear). A yes or a no word
+// (ParseAllow's) is the narrowest choice, the words after it the note. A
+// glob (not supported) or a typed path that does not exist is the
+// narrowest choice, and the words are the note. Other words are unclear
+// (Carl 2026-12-09): the harness asks once more (ClarifyExpand), then
+// opens the narrowest with the words as the note.
+func ParseExpand(ans string, choices []Choice) (c Choice, note string, clear bool) {
 	a := strings.TrimSpace(ans)
-	for _, o := range choices {
-		if strings.EqualFold(a, o.Label) {
-			return o, ""
-		}
-		if p := o.Label + " — "; len(a) > len(p) && strings.EqualFold(a[:len(p)], p) {
-			return o, strings.TrimSpace(a[len(p):])
-		}
+	if c, n, ok := pickChoice(a, choices); ok {
+		return c, n, true
 	}
 	narrow := choices[0]
-	if scope, n := ParseAllow(a); scope != "" {
-		return narrow, n
+	if a == "" {
+		return narrow, "", true
 	}
 	if !strings.HasPrefix(a, "/") && !strings.HasPrefix(a, "~/") {
-		return narrow, a
+		if _, n, ok := ParseAllow(a); ok {
+			return narrow, n, true
+		}
+		return narrow, a, false
 	}
 	if strings.ContainsAny(a, "*?[") {
-		return narrow, a + " (a glob: dun opens a path, not a pattern; opened " + narrow.Path + " only)"
+		return narrow, a + " (a glob: dun opens a path, not a pattern; opened " + narrow.Path + " only)", true
 	}
 	p := a
 	if strings.HasPrefix(p, "~/") {
@@ -225,12 +320,29 @@ func ParseExpand(ans string, choices []Choice) (c Choice, note string) {
 	p = realPath(filepath.Clean(p))
 	st, err := os.Stat(p)
 	if err != nil {
-		return narrow, a + " (" + err.Error() + "; opened " + narrow.Path + " only)"
+		return narrow, a + " (" + err.Error() + "; opened " + narrow.Path + " only)", true
 	}
 	if p == string(filepath.Separator) {
-		return narrow, a + " (not the whole filesystem; opened " + narrow.Path + " only)"
+		return narrow, a + " (not the whole filesystem; opened " + narrow.Path + " only)", true
 	}
-	return Choice{Label: a, Path: p, Dir: st.IsDir()}, ""
+	return Choice{Label: a, Path: p, Dir: st.IsDir()}, "", true
+}
+
+// ClarifyExpand is the expand question again after an answer that named no
+// choice and no path.
+func ClarifyExpand(ans string) string {
+	return fmt.Sprintf("Expand access? Your answer %q names no choice and no path. "+
+		"Pick one, or type a directory (an absolute path).", ans)
+}
+
+// pickChoice: a is one of choices' labels, with or without a note.
+func pickChoice(a string, choices []Choice) (Choice, string, bool) {
+	for _, o := range choices {
+		if n, ok := cutLabel(a, o.Label); ok {
+			return o, n, true
+		}
+	}
+	return Choice{}, "", false
 }
 
 // offerable: d is a directory a choice may open: not /, home or above it.

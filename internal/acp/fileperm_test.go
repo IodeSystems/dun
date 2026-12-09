@@ -141,8 +141,8 @@ func TestPermission_DenyReason(t *testing.T) {
 	if a.Value != "no — it's my tax folder" || a.AskID != "a1" {
 		t.Fatalf("answer %+v", a)
 	}
-	if scope, note := fileperm.ParseAllow(a.Value); scope != "" || note != "it's my tax folder" {
-		t.Fatalf("ParseAllow(%q) = %q, %q", a.Value, scope, note)
+	if scope, note, clear := fileperm.ParseAllow(a.Value); scope != "" || note != "it's my tax folder" || !clear {
+		t.Fatalf("ParseAllow(%q) = %q, %q, %v", a.Value, scope, note, clear)
 	}
 }
 
