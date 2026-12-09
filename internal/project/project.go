@@ -10,9 +10,11 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -27,7 +29,7 @@ import (
 // .gitignore entry, and dun cannot ask that of anyone — a repo is not dun's to
 // change. So nothing dun writes goes into a repo. All of it lives in DUN_HOME:
 //
-//	$DUN_HOME/projects.json                  registry: absolute source dir → id
+//	$DUN_HOME/projects.json                  registry: keys and source dirs → id
 //	$DUN_HOME/projects/<id>/dun.json         optional, written by a human
 //	$DUN_HOME/projects/<id>/dun.local.json   machine state dun writes (/rag auto)
 //	$DUN_HOME/projects/<id>/worktrees/       session worktrees + mount symlinks
@@ -36,7 +38,8 @@ import (
 // The id is MINTED the first time dun sees a directory (its name, slugged, plus
 // six random hex digits) and stored in the registry. It is not derived from the
 // path: a path hash cannot be read by a human, and a bare name collides between
-// two checkouts of one repo.
+// two checkouts of one repo. Which id a directory has is found by its group,
+// its repo's root commit, then its path (identity.go).
 //
 // A git worktree — dun's own, `git worktree add`, Claude Code's — maps to its
 // SOURCE repo's id, found through `git rev-parse --git-common-dir`, so it sees
@@ -61,12 +64,13 @@ const (
 // Project is the state location for one directory.
 type Project struct {
 	ID     string
-	Source string // the directory the id is registered for: a repo's main worktree, or a plain dir
+	Source string // the id's home: the checkout its state is about, a repo's main worktree or a plain dir
 	Dir    string // the directory asked about: its git toplevel, or itself
+	Repo   string // Dir's main worktree: Source, or another clone of the same repo
 	// StateDir is $DUN_HOME/projects/<id>.
 	StateDir string
-	// OverlayDir is the state of Dir alone, when Dir is a linked worktree of
-	// Source; "" when Dir is Source.
+	// OverlayDir is the state of Dir alone, when Dir is not Source (a linked
+	// worktree, another clone); "" when Dir is Source.
 	OverlayDir string
 }
 
@@ -80,7 +84,14 @@ func (p *Project) WriteDir() string {
 
 // WorktreesDir is where dun puts this project's session worktrees, and the
 // mount symlinks beside them that make a go.mod "replace => ../x" resolve.
-func (p *Project) WorktreesDir() string { return filepath.Join(p.StateDir, "worktrees") }
+// It is per clone: a worktree belongs to one clone's .git, and its mount
+// links point at that clone's siblings.
+func (p *Project) WorktreesDir() string {
+	if p.Repo == "" || p.Repo == p.Source {
+		return filepath.Join(p.StateDir, "worktrees")
+	}
+	return filepath.Join(OverlayFor(p.StateDir, p.Repo), "worktrees")
+}
 
 func projectsRoot() string { return filepath.Join(dunHome(), "projects") }
 
@@ -91,7 +102,11 @@ func dunHome() string { return filepath.Clean(dunhome.Dir()) }
 
 // registry is the on-disk shape of projects.json.
 type registry struct {
-	Projects map[string]string `json:"projects"` // absolute source dir → id
+	Projects map[string]string `json:"projects"`         // absolute source dir → id
+	Keys     map[string]string `json:"keys,omitempty"`   // "git:<root commit>" or "group:<name>" → id
+	Homes    map[string]string `json:"homes,omitempty"`  // id → its home source dir
+	Groups   map[string]string `json:"groups,omitempty"` // absolute dir → group name
+	Roots    map[string]string `json:"roots,omitempty"`  // source dir → root commit, a cache
 }
 
 // Roots finds what dir belongs to: source is the directory the id is
@@ -141,10 +156,10 @@ func OverlayFor(stateDir, top string) string {
 	return filepath.Join(stateDir, "overlays", Slug(filepath.Base(top))+"-"+hex.EncodeToString(sum[:4]))
 }
 
-func newProject(id, source, top string) *Project {
-	p := &Project{ID: id, Source: source, Dir: top, StateDir: filepath.Join(projectsRoot(), id)}
-	if top != source {
-		p.OverlayDir = OverlayFor(p.StateDir, top)
+func newProject(r resolution) *Project {
+	p := &Project{ID: r.id, Source: r.home, Dir: r.top, Repo: r.source, StateDir: filepath.Join(projectsRoot(), r.id)}
+	if r.top != r.home {
+		p.OverlayDir = OverlayFor(p.StateDir, r.top)
 	}
 	return p
 }
@@ -153,78 +168,121 @@ func newProject(id, source, top string) *Project {
 // it. It creates nothing: reading config must not be what registers a
 // directory.
 func Resolve(dir string) *Project {
-	source, top := Roots(dir)
 	reg, err := readRegistry()
 	if err != nil {
 		return nil
 	}
-	id := reg.Projects[source]
-	if id == "" {
+	r := reg.resolve(dir)
+	if r.id == "" {
 		return nil
 	}
-	return newProject(id, source, top)
+	return newProject(r)
 }
 
 // Ensure is Resolve that registers dir on first sight: it mints
-// the id, creates the state directory (and dir's overlay, when dir is a
-// linked worktree), and imports state an older dun left in the repo.
+// the id, creates the state directory (and dir's overlay, when dir is not
+// the id's home), and imports state an older dun left in the repo.
 func Ensure(dir string) (*Project, error) {
-	source, top := Roots(dir)
-	id, minted, err := registerProject(source)
+	r, minted, err := register(dir)
 	if err != nil {
 		return nil, err
 	}
-	p := newProject(id, source, top)
+	p := newProject(r)
 	if err := os.MkdirAll(p.StateDir, 0o700); err != nil {
 		return nil, fmt.Errorf("dun: create %s: %w", p.StateDir, err)
 	}
 	if minted {
-		importLegacyState(source, p.StateDir)
+		importLegacyState(r.source, p.StateDir)
+	}
+	if r.takeover != "" {
+		repairWorktrees(r.source, worktreesIn(filepath.Join(p.StateDir, "worktrees")))
 	}
 	if p.OverlayDir != "" {
 		if _, err := os.Stat(p.OverlayDir); os.IsNotExist(err) {
 			if err := os.MkdirAll(p.OverlayDir, 0o700); err != nil {
 				return nil, fmt.Errorf("dun: create %s: %w", p.OverlayDir, err)
 			}
-			importLegacyState(top, p.OverlayDir)
+			importLegacyState(r.top, p.OverlayDir)
 		}
 	}
 	return p, nil
 }
 
-// registerProject returns source's id, minting and saving one when it has
-// none. The registry is read and written under an exclusive lock: two dun
-// processes started in two new repos at once would otherwise each write a
+// register resolves dir and saves what it resolved to, minting an id when
+// it has none. The registry is read and written under an exclusive lock: two
+// dun processes started in two new repos at once would otherwise each write a
 // registry missing the other's entry, and a lost entry is a project whose
 // worktrees and settings are silently orphaned on the next start.
-func registerProject(source string) (id string, minted bool, err error) {
+func register(dir string) (r resolution, minted bool, err error) {
 	unlock, err := lockedRegistry()
 	if err != nil {
-		return "", false, err
+		return r, false, err
 	}
 	defer unlock()
 	reg, err := readRegistry()
 	if err != nil {
-		return "", false, err
+		return r, false, err
 	}
-	if id := reg.Projects[source]; id != "" {
-		return id, false, nil
-	}
-	for range 10 {
-		cand := Slug(filepath.Base(source)) + "-" + randomHex(3)
-		if _, err := os.Stat(filepath.Join(projectsRoot(), cand)); os.IsNotExist(err) && !idTaken(reg, cand) {
-			id = cand
-			break
+	if err := finishRelink(reg); err != nil {
+		sayOnce(err.Error()) // dun still starts; the relink waits for a hand
+		if reg, err = readRegistry(); err != nil {
+			return r, false, err
 		}
 	}
-	if id == "" {
-		return "", false, fmt.Errorf("dun: could not mint a project id for %s", source)
+	r = reg.resolve(dir)
+	if r.id == "" {
+		name := filepath.Base(r.source)
+		if isGroupKey(r.key) {
+			name = keyName(r.key)
+		}
+		if r.id, err = mintID(reg, name); err != nil {
+			return r, false, err
+		}
+		minted = true
 	}
-	reg.Projects[source] = id
-	if err := fsutil.WriteAtomic(registryFile(), mustJSON(reg), 0o600); err != nil {
-		return "", false, err
+	if r.record(reg) {
+		if err := saveRegistry(reg); err != nil {
+			return r, false, err
+		}
 	}
-	return id, true, nil
+	sayOnce(r.note)
+	if r.takeover != "" {
+		sayOnce(fmt.Sprintf("dun: %s is gone; %s is now project %s's home", r.takeover, r.source, r.id))
+	}
+	return r, minted, nil
+}
+
+// record writes r into reg and reports whether anything changed.
+func (r *resolution) record(reg *registry) bool {
+	before := string(mustJSON(reg))
+	if !r.pinned {
+		reg.Projects[r.source] = r.id
+		if r.key != "" {
+			reg.Keys[r.key] = r.id
+		}
+	}
+	if r.root != "" {
+		reg.Roots[r.source] = r.root
+	}
+	reg.Homes[r.id] = r.home
+	if r.takeover != "" && reg.Projects[r.takeover] == r.id {
+		delete(reg.Projects, r.takeover)
+	}
+	return string(mustJSON(reg)) != before
+}
+
+func mintID(reg *registry, name string) (string, error) {
+	for range 10 {
+		cand := Slug(name) + "-" + randomHex(3)
+		if _, err := os.Stat(filepath.Join(projectsRoot(), cand)); os.IsNotExist(err) && !idTaken(reg, cand) {
+			return cand, nil
+		}
+	}
+	return "", fmt.Errorf("dun: could not mint a project id for %s", name)
+}
+
+func saveRegistry(reg *registry) error {
+	return fsutil.WriteAtomic(registryFile(), mustJSON(reg), 0o600)
 }
 
 func idTaken(reg *registry, id string) bool {
@@ -249,8 +307,8 @@ func SessionDir(id string) string {
 	return filepath.Join(dunHome(), "sessions", id)
 }
 
-// List is every registry entry, sorted by id. It reads the registry and
-// creates nothing.
+// List is every registry entry, sorted by id then source; an id two clones
+// share has a row for each. It reads the registry and creates nothing.
 func List() ([]Entry, error) {
 	reg, err := readRegistry()
 	if err != nil {
@@ -260,55 +318,60 @@ func List() ([]Entry, error) {
 	for source, id := range reg.Projects {
 		entries = append(entries, Entry{ID: id, Source: source})
 	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].ID < entries[j].ID })
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].ID != entries[j].ID {
+			return entries[i].ID < entries[j].ID
+		}
+		return entries[i].Source < entries[j].Source
+	})
 	return entries, nil
 }
 
-// Find is the entry registered under id, or nil when no such id exists.
+// Find is id's entry, its home as the source, or nil when no such id is
+// registered.
 func Find(id string) *Entry {
 	reg, err := readRegistry()
-	if err != nil {
+	if err != nil || !reg.registered(id) {
 		return nil
 	}
-	for source, got := range reg.Projects {
-		if got == id {
-			return &Entry{ID: id, Source: source}
-		}
-	}
-	return nil
+	return &Entry{ID: id, Source: reg.home(id)}
 }
 
-// Forget removes id's registry entry. The project's state directory —
-// sessions, memory, worktrees — is left in place: the id is what files are
-// named after, and deleting it would make them unfindable. It is a no-op
-// error when no such id exists.
+// registered reports whether any source or key names id.
+func (reg *registry) registered(id string) bool {
+	return id != "" && (idTaken(reg, id) || slices.Contains(slices.Collect(maps.Values(reg.Keys)), id))
+}
+
+// drop removes every registry mention of id.
+func (reg *registry) drop(id string) {
+	maps.DeleteFunc(reg.Projects, func(_, v string) bool { return v == id })
+	maps.DeleteFunc(reg.Keys, func(_, v string) bool { return v == id })
+	delete(reg.Homes, id)
+}
+
+// Forget removes id's registry entries: its sources and its keys. The
+// project's state directory — sessions, memory, worktrees — is left in
+// place: the id is what files are named after, and deleting it would make
+// them unfindable. It is an error when no such id exists.
 func Forget(id string) error {
 	if id == "" {
 		return fmt.Errorf("dun: a project id is required")
 	}
-	unlock, err := lockedRegistry()
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	reg, err := readRegistry()
-	if err != nil {
-		return err
-	}
-	for source, got := range reg.Projects {
-		if got == id {
-			delete(reg.Projects, source)
-			return fsutil.WriteAtomic(registryFile(), mustJSON(reg), 0o600)
+	return update(func(reg *registry) error {
+		if !reg.registered(id) {
+			return fmt.Errorf("dun: no project %q in the registry", id)
 		}
-	}
-	return fmt.Errorf("dun: no project %q in the registry", id)
+		reg.drop(id)
+		return nil
+	})
 }
 
 // Repoint moves id's entry from its registered source to newSource: the id,
 // and everything filed under it, follows the directory. newSource must not
 // already be registered to a different id — that directory is somebody
 // else's project. The old source is removed from the registry; its state is
-// the same state, so nothing is copied.
+// the same state, so nothing is copied. Relink is the form that also takes
+// the new directory's key.
 func Repoint(id, newSource string) error {
 	if id == "" {
 		return fmt.Errorf("dun: a project id is required")
@@ -317,6 +380,23 @@ func Repoint(id, newSource string) error {
 		return fmt.Errorf("dun: a new source directory is required")
 	}
 	newSource = RealPath(newSource)
+	return update(func(reg *registry) error {
+		if !idTaken(reg, id) {
+			return fmt.Errorf("dun: no project %q in the registry", id)
+		}
+		if other, taken := reg.Projects[newSource]; taken && other != id {
+			return fmt.Errorf("dun: %s is already registered to project %q", newSource, other)
+		}
+		maps.DeleteFunc(reg.Projects, func(_, v string) bool { return v == id })
+		reg.Projects[newSource] = id
+		reg.Homes[id] = newSource
+		return nil
+	})
+}
+
+// update runs fn on the registry under its lock and saves it when fn
+// changed it; an error from fn saves nothing.
+func update(fn func(*registry) error) error {
 	unlock, err := lockedRegistry()
 	if err != nil {
 		return err
@@ -326,22 +406,17 @@ func Repoint(id, newSource string) error {
 	if err != nil {
 		return err
 	}
-	oldSource := ""
-	for source, got := range reg.Projects {
-		if got == id {
-			oldSource = source
-			break
-		}
+	if err := finishRelink(reg); err != nil {
+		return err
 	}
-	if oldSource == "" {
-		return fmt.Errorf("dun: no project %q in the registry", id)
+	before := string(mustJSON(reg))
+	if err := fn(reg); err != nil {
+		return err
 	}
-	if other, taken := reg.Projects[newSource]; taken && other != id {
-		return fmt.Errorf("dun: %s is already registered to project %q", newSource, other)
+	if string(mustJSON(reg)) == before {
+		return nil
 	}
-	delete(reg.Projects, oldSource)
-	reg.Projects[newSource] = id
-	return fsutil.WriteAtomic(registryFile(), mustJSON(reg), 0o600)
+	return saveRegistry(reg)
 }
 
 // lockedRegistry takes the registry's exclusive lock and MkdirAll's
@@ -358,21 +433,22 @@ func lockedRegistry() (func(), error) {
 }
 
 func readRegistry() (*registry, error) {
-	reg := &registry{Projects: map[string]string{}}
+	reg := &registry{}
 	b, err := os.ReadFile(registryFile())
-	if os.IsNotExist(err) {
-		return reg, nil
-	}
-	if err != nil {
+	if err != nil && !os.IsNotExist(err) {
 		return nil, fmt.Errorf("dun: read %s: %w", registryFile(), err)
 	}
-	if err := json.Unmarshal(b, reg); err != nil {
-		// Refuse rather than start over: an empty registry would mint every
-		// project a new id and orphan everything filed under the old ones.
-		return nil, fmt.Errorf("dun: parse %s: %w", registryFile(), err)
+	if err == nil {
+		if err := json.Unmarshal(b, reg); err != nil {
+			// Refuse rather than start over: an empty registry would mint every
+			// project a new id and orphan everything filed under the old ones.
+			return nil, fmt.Errorf("dun: parse %s: %w", registryFile(), err)
+		}
 	}
-	if reg.Projects == nil {
-		reg.Projects = map[string]string{}
+	for _, m := range []*map[string]string{&reg.Projects, &reg.Keys, &reg.Homes, &reg.Groups, &reg.Roots} {
+		if *m == nil {
+			*m = map[string]string{}
+		}
 	}
 	return reg, nil
 }
@@ -459,4 +535,39 @@ func GitLine(dir string, args ...string) string {
 		return ""
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// gitOK reports whether a git command in dir succeeds.
+func gitOK(dir string, args ...string) bool {
+	return exec.Command("git", append([]string{"-C", dir}, args...)...).Run() == nil
+}
+
+// worktreesIn are the session worktrees in dir: its subdirectories with a
+// .git file.
+func worktreesIn(dir string) []string {
+	ents, _ := os.ReadDir(dir)
+	var out []string
+	for _, e := range ents {
+		p := filepath.Join(dir, e.Name())
+		if st, err := os.Stat(filepath.Join(p, ".git")); e.IsDir() && err == nil && !st.IsDir() {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// repairWorktrees reconnects wts with their repo after a move, best effort:
+// main moved, so main is asked to repair them by their paths; main "" means
+// the worktrees moved, and each repairs itself.
+func repairWorktrees(main string, wts []string) {
+	if len(wts) == 0 {
+		return
+	}
+	if main != "" {
+		_ = exec.Command("git", append([]string{"-C", main, "worktree", "repair"}, wts...)...).Run()
+		return
+	}
+	for _, w := range wts {
+		_ = exec.Command("git", "-C", w, "worktree", "repair").Run()
+	}
 }

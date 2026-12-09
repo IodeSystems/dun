@@ -23,7 +23,7 @@ func pruneRepo(t *testing.T) string {
 	gitrun(t, repo, "config", "user.name", "t")
 	os.WriteFile(filepath.Join(repo, "a.txt"), []byte("hello\n"), 0o644)
 	gitrun(t, repo, "add", ".")
-	gitrun(t, repo, "commit", "-qm", "init")
+	gitrun(t, repo, "commit", "-qm", "init "+repo) // its own root commit: two test repos are two projects
 	return repo
 }
 
