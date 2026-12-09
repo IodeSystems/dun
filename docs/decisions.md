@@ -3767,8 +3767,10 @@ what settles it. Scripts: the token split reads dun.jsonl's cumulative
   (internal/harness/until.go), run by the engine loop before it waits
   (cmd/dun/until.go). The ACP bridge reads the `until` event, so its
   mode and turn-cap options show `off` after either clear.
-- **Not done.** A settle turn is a Continue, so with conditions still set
-  it starts a new run (pre-existing); the settled check runs after it.
+- **Not done** at the time: a settle turn is a Continue, so with
+  conditions still set it started a new run; the settled check ran after
+  it. Done since: a settle turn starts no run ("The quiet wake reviews
+  open work only", below).
 
 ## Effort .0 is thinking off (Carl 2026-12-09)
 
@@ -3868,3 +3870,42 @@ mode and on/off (internal/tui/filepick.go). A filter starting with `/`
 or `~` is still a path that enter adds, so the filter and a new path are
 one field. Keys checked: ctrl+r is used only in whoview; ctrl+s reaches
 the app because raw mode clears IXON. Details in `ui-decisions.md`.
+
+## The quiet wake reviews open work only (Carl 2026-12-09)
+
+- **What.** Narrows USER 2026-11-07 (the delayed settle). The quiet wake
+  is for reviewing plans and work that are open and inactive while the
+  person is idle, not a check after every tool-using turn. The person's
+  turn that used tools still makes the session eligible for one settle,
+  but the timer runs only while work is open (`settleOpen`,
+  internal/harness/settle.go): a plan node ready or doing that no child
+  works (the main agent's own count as worked while one of its jobs
+  runs), a blocked node, or news queued that no turn has read. A tool
+  turn that leaves none arms nothing; the settle prompt names what is
+  open.
+- **When it is checked.** Both ends. As any turn ends while the session
+  is eligible, so a job's wake turn that leaves a node stalled arms it;
+  and as the timer fires, because state moves in two minutes (a child
+  takes the node, the person closes it from another client). Nothing open
+  at the fire: no wake, nothing owed, still eligible. Firing ends the
+  eligibility, so it stays once per user message.
+- **Presence from every surface.** Control `presence` restarts the timer
+  from the TUI (keys, paste, wheel), webterm (it runs the TUI in a pty),
+  the web and mobile client (typing, scrolling, focusing the composer, the
+  app becoming active; while idle) and the ACP bridge. ACP has no
+  keystroke stream, so anything the editor sends for the session counts:
+  a prompt, a cancel, a permission or form answer, a config change, a
+  `session/load`. All throttled to one every 10 s.
+- **A settle turn starts no /until run** (`untilTurnBegin`): the person
+  did not ask for it. Inside a running run it counts as the run's turn.
+- **Kept.** The delay (2 minutes; `--settle-delay`, `DUN_SETTLE_DELAY`,
+  0 is off), main agent only, interactive only, the report in context,
+  the prompt dropped at the next turn, the owed sidecar and resume note.
+  The delay is unchanged: what this narrows is when a settle is worth
+  its cost, not how long a reader needs. Settle yield is still
+  unmeasured (attention.md, "Measurements").
+- **Not done.** The plan notifies of attention.md §2 (a node ready with
+  no owner, a node blocked, the plan done) are still not built beyond
+  `planFromChild`; the settle reads those states instead. turn_state's
+  `notes_waiting` (news held while idle) is not set by the engine as of
+  this change, so held news is open work only while it is queued.

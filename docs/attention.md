@@ -177,18 +177,46 @@ trigger on an error line; the pattern filter was removed in the jobs rework, and
 
 Built on branch `settle` (`internal/harness/settle.go`; `--settle-delay`, `DUN_SETTLE_DELAY`, control `presence`).
 
-When a turn that used tools ends, a settle timer starts (proposed: 2 minutes).
+The quiet wake reviews work that is open and inactive while the person is
+idle; it is not a check after every tool-using turn (Carl 2026-12-09,
+`decisions.md` "The quiet wake reviews open work only"). When the person's
+turn that used tools ends, the session is eligible for one settle. The
+settle timer (2 minutes) runs only while there is **open work**
+(`settleOpen`):
+
+- a plan node ready (todo, its needs done) or doing that no child works: its
+  owner is the main agent and no background job of the session runs, or its
+  owner is a child that is not running and has no spawn queued for it (an
+  idle child holding a finished step counts: the parent has to review it);
+- a blocked node: a decision waits;
+- news queued that no turn has read (a job's or child's report, a peer's
+  message).
+
+Archived nodes are not counted. Open work is checked at both ends: as any turn
+ends while the session is eligible (a job's wake turn may leave a node
+stalled: that arms it), and again as the timer fires (a child may have taken
+the node meanwhile). With nothing open at the fire there is no wake and nothing
+is owed, and the session stays eligible. The prompt ends with what is open
+("Open now: plan node(s) 3, 4 with no one working them; blocked node(s) 5.").
+A tool turn that leaves nothing open arms nothing.
 
 - **The user replies first:** the timer is cancelled. The user is the check, and
   nothing is spent.
-- **The user is active in the TUI:** the timer restarts. Typing in the composer,
-  scrolling, opening a pane or `/plan` all mean the user is present and reading
-  or about to answer. The TUI already tracks stillness for suggestions ("the
-  input box is empty and the person has sat still"); it sends the engine a
-  presence ping at most every 10 s or so while the user is active, and the
-  engine only restarts the timer. The engine never sees keystrokes. A client with
-  no keyboard (a `--engine` or `-p` script, a peer, dund) sends no pings, and only a reply
-  cancels the timer.
+- **The user is active at a client:** the timer restarts. The engine never sees
+  keystrokes; a client sends control `presence`, at most every 10 s, and the
+  engine only restarts a running timer.
+  - **TUI:** a keystroke, a paste or a wheel scroll (which covers reading in a
+    pane), once a turn has ended in it (`internal/tui/presence.go`).
+  - **webterm** runs the TUI in a pty (`internal/dundcli/web.go`), so its
+    keys and scrolls reach the same code.
+  - **Web and mobile** (`mobile/src/lib/presence.ts`): typing in the
+    composer, scrolling the transcript, focusing the composer, the app
+    becoming active again; only while the session is idle.
+  - **ACP** has no keystroke stream, so anything the editor sends for the
+    session counts (`internal/acp/session.go`, `presence`): a prompt, a
+    cancel, a permission or form answer, a config change, a `session/load`.
+  - A client with no person (a `--engine` or `-p` script, a peer, dund) sends
+    no pings, and only a reply cancels the timer.
 - **Typing does not cut a settle turn that has started.** Only a sent message
   does (head chop, below): keystrokes are not a reply.
 - **The timer fires:** one settle turn. The model compares what it did with the
@@ -200,12 +228,14 @@ When a turn that used tools ends, a settle timer starts (proposed: 2 minutes).
   - **waiting on:** a job or an agent by id, and what for. The model ends the
     turn; the job's finish wakes it. It sets reports (`every_secs`,
     `every_bytes`) only if it must act on progress before the end.
-- The timer does not wait for jobs or children. Long-running work is normal, and
-  "waiting on" covers it.
-- **Once per user message.** The settle turn never schedules another one.
-  Only the person's message arms it: not a `[scheduled]`, `[loop]`,
-  `[automatic]` or other dun-sent message (USER 2026-11-18). A turn that
-  delivers the person's message arms it whichever way the message came: a
+- Work a running child or job carries is not open: its end is a notify that
+  wakes the model, and that turn's end checks again. "Waiting on" covers
+  what is still running when a settle does fire for other open work.
+- **Once per user message.** The settle turn never schedules another one:
+  firing ends the eligibility. Only the person's message makes the session
+  eligible: not a `[scheduled]`, `[loop]`, `[automatic]` or other dun-sent
+  message (USER 2026-11-18). A turn that delivers the person's message
+  counts whichever way the message came: a
   `user` turn, a continuation that publishes a message typed during the last
   turn, or any turn whose tool result the message rode
   (i_1m6wcq3zqank88eyxjjnbp, 2026-12-08; before then only the first did).
@@ -216,6 +246,9 @@ When a turn that used tools ends, a settle timer starts (proposed: 2 minutes).
   session file. On resume the first user message carries one line: say briefly
   what was done and what remains. No extra request is sent for it.
 - `--non-interactive` keeps its immediate checklist: no one is coming back.
+- **No /until run.** A settle turn starts no `/until` run: the person did not
+  ask for it (`untilTurnBegin`). One that falls inside a running run counts as
+  its turn.
 
 ### 2. The plan board, and plan notifies
 
@@ -225,6 +258,12 @@ When a turn that used tools ends, a settle timer starts (proposed: 2 minutes).
   - a node became ready and no child owns it (the frontier moved);
   - a node is blocked;
   - the whole plan is done (this ends in the settle report).
+- The settle reads the same states, as state rather than events (Carl
+  2026-12-09): a ready or doing node no child works and a blocked node are
+  open work, and arm it; a plan that is done is not, and arms nothing. As of
+  2026-12-09 the three notifies above are not built beyond `planFromChild`
+  (see "What exists"); the settle is what reviews such a node once the
+  person is idle.
 - Everything else about the plan stays an aside.
 - Children never notify the user. The user hears from the orchestrator, through
   its settle report and its "needs you" outcome.
@@ -280,8 +319,9 @@ Yes, as two steps.
 
 Risks:
 
-- **Cost.** One settle turn per user message the user walks away from. Most are
-  short: a few hundred tokens, mostly cached.
+- **Cost.** At most one settle turn per user message the user walks away
+  from, and since 2026-12-09 only when work is left open. Most are short: a
+  few hundred tokens, mostly cached.
 - **A settle that fires while the user reads.** Two minutes may be too short for
   a long reply. The delay must be easy to change, and measured.
 - **The orchestrator woken too often.** That is why only actionable plan events
@@ -301,7 +341,10 @@ Risks:
 
 ## Open decisions (owner)
 
-1. **The settle delay:** 2 minutes of no reply and no TUI activity is a guess.
+1. **The settle delay:** 2 minutes of no reply and no client activity is a
+   guess, and settle yield is still unmeasured. Kept at 2 minutes on
+   2026-12-09: narrowing the trigger to open work changes what a settle
+   costs, not how long a reader needs.
 2. **Is a settle turn allowed to start a turn?** The rule is: only a user message,
    a dun message or an MCP out-of-band event may start a turn. A settle is a
    dun-originated wake. This document counts it as a dun message.
