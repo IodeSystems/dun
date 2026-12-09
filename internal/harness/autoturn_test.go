@@ -20,6 +20,7 @@ func TestSettle_NotArmedByAutomaticMessages(t *testing.T) {
 		rounds = append(rounds, toolRound("c", "x"), textRound("done"))
 	}
 	h := startSettle(t, &scriptRunner{rounds: rounds}, "", nil)
+	openWork(t, h)
 	for _, msg := range []string{
 		"[scheduled 10:00 for 10:05] run the report",
 		"[loop 3, run 2, every 20m: loop_ctl can stop it] check the build",

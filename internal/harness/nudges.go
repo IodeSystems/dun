@@ -190,7 +190,7 @@ var Nudges = []NudgeDef{
 		Trigger: "a turn's --budget is spent (the cut comes after the grace either way)"},
 	{Name: nudgeSettle, Where: "settle.go",
 		Desc:    "[settle] the user has been away; compare, finish, then end with a status (a turn of its own)",
-		Trigger: "delay_ms after a turn that used tools, with no reply from the person (main agent, interactive)",
+		Trigger: "delay_ms after the person's turn that used tools, while plan work is stalled or blocked or news unread, with no reply or presence (main agent, interactive)",
 		Knobs: []NudgeKnob{{Name: "delay_ms", Unit: "ms", Default: int(defaultSettleDelay / time.Millisecond), ZeroOff: true,
 			Env: "DUN_SETTLE_DELAY", ParseEnv: envMs,
 			Flag: func(c *Config) (int, string) {

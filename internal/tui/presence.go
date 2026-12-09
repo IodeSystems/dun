@@ -3,7 +3,7 @@ package tui
 import "time"
 
 // presence.go — the person is here. The engine delays a "settle" (the agent's
-// report after a turn that used tools) until the person has been away for a
+// review of work a turn left open) until the person has been away for a
 // while (dun/settle.go). It cannot see the keyboard, so the TUI says so: a
 // keystroke, a paste or a scroll of the wheel (which also covers reading in a
 // pane) sends control "presence", at most every presencePing. Same signal as

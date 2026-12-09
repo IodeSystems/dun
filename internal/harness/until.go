@@ -239,7 +239,7 @@ func untilHas(conds []UntilCond, kind string) *UntilCond {
 }
 
 // untilTurnBegin notes a turn starting (turnBegin): the first of a run
-// starts it.
+// starts it, unless it is the settle turn.
 func (h *Harness) untilTurnBegin() {
 	if h.isChild() {
 		return
@@ -249,11 +249,14 @@ func (h *Harness) untilTurnBegin() {
 		calls = h.store.toolCallsNow()
 	}
 	plan := h.untilPlanKey()
+	settle := h.settleTurnNow()
 	u := &h.until
 	u.mu.Lock()
 	u.inTurn, u.pendingEval = true, false
 	u.calls0, u.plan0 = calls, plan
-	if len(u.conds) == 0 {
+	// The settle turn is dun's, not asked for: it starts no run (Carl
+	// 2026-12-09). One inside a run counts as its turn.
+	if len(u.conds) == 0 || settle && !u.running {
 		u.mu.Unlock()
 		return
 	}

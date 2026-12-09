@@ -513,8 +513,9 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			em.emit(&proto.ControlEvent{ID: id, Action: action, Message: msg})
 			return
 		}
-		// The TUI's throttled sign that the person is here: a pending settle
-		// starts its delay again (dun/settle.go). No reply: it is not news.
+		// A client's throttled sign that the person is here (the TUI, the
+		// web client, the ACP bridge): a pending settle starts its delay
+		// again (harness/settle.go). No reply: it is not news.
 		if id == "presence" {
 			h.SettlePresence()
 			return
