@@ -86,8 +86,9 @@ so the next sync finds it current (`rag.md`, slice 5).
 - **Not important**: surfaced by retrieval under the rule in
   `surfacing.md`. Strategies and constraints are their own groups
   (project, global), apart from memory notes; project first.
-- **Only the user marks an item important** (`/memories important`). The
-  tool has no `important` parameter: a model-written list on every
+- **Only the user marks an item important** (`/memories important`, or
+  "everywhere" to the where question, `memory.md`). The tool has no
+  `important` parameter: a model-written list on every
   request was refused for memory (USER 2026-10-19, `memory.md`,
   Personalization).
 - A change to the important set (the user command, or the tool voiding a

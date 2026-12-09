@@ -192,37 +192,6 @@ func TestMemory_FailedVoidWritesNoVerdict(t *testing.T) {
 	}
 }
 
-// A "remember I want X" is a note, not a rule: when the user's defaults file
-// is present, the save reply points to it for preferences that apply every
-// turn; when it is absent, the reply does not.
-func TestMemory_AddPointsToTheUserDefaultsFile(t *testing.T) {
-	t.Setenv("DUN_HOME", t.TempDir())
-	m, _, _ := testMemory(t)
-	add := toolArgs{Action: "add", Content: "I want terse answers.", Question: "How do I want answers?"}
-	out, err := m.apply(add, NoteMeta{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(out, defaultsNote()) {
-		t.Errorf("no defaults file: the reply must not point to one: %q", out)
-	}
-	home := os.Getenv("DUN_HOME")
-	if err := os.WriteFile(filepath.Join(home, "AGENTS.md"), []byte("defaults\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	out, err = m.apply(add, NoteMeta{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out, defaultsNote()) {
-		t.Errorf("defaults file present: the reply must point to it: %q", out)
-	}
-	// The note must name the actual DUN_HOME path, not a hardcoded ~.
-	if !strings.Contains(out, home+"/AGENTS.md") {
-		t.Errorf("reply must point to the DUN_HOME path %s/AGENTS.md, got: %q", home, out)
-	}
-}
-
 // RM: two clones of two different repos whose checkout directory names are
 // identical must not share memory: each note goes under its own project id,
 // and a search in one finds nothing of the other's.

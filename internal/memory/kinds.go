@@ -36,12 +36,13 @@ import (
 // Both stores are Store over their own directories, with the same
 // write, attest, sync and recall code.
 //
-// important: the user marks an item (/memories important); it is then
-// listed by path in the system prompt of every session, with no retrieval,
-// up to ImportantCap across the three kinds. The model cannot mark one:
-// a model-written list on every request was refused for memory
-// (docs/memory.md, Personalization, USER 2026-10-19). Its detail is a
-// file_read of its path (memory:<name>, strategy:<name>, constraint:<name>).
+// important: the user marks an item (/memories important, or "everywhere"
+// to the where question, where.go); it is then listed by path in the
+// system prompt of every session, with no retrieval, up to ImportantCap
+// across the three kinds. The model cannot mark one: a model-written list
+// on every request was refused for memory (docs/memory.md,
+// Personalization, USER 2026-10-19). Its detail is a file_read of its path
+// (memory:<name>, strategy:<name>, constraint:<name>).
 //
 // Learning phase (lesson.go): a resolved churn becomes a candidate strategy
 // through strategyStore().apply with kind strategy, as the memory tool's

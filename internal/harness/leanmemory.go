@@ -144,7 +144,7 @@ func (h *Harness) leanMemoryHandlers(srv *ctl.Server) {
 	srv.Handle("memory.search", handler(false, func(ctx context.Context, h *Harness, _ ctl.Caller, p leanMemoryParams) (string, error) {
 		return h.leanMemorySearch(ctx, p.Query)
 	}))
-	srv.Handle("memory.add", handler(false, func(_ context.Context, h *Harness, c ctl.Caller, p leanMemoryParams) (string, error) {
+	srv.Handle("memory.add", handler(false, func(ctx context.Context, h *Harness, c ctl.Caller, p leanMemoryParams) (string, error) {
 		by := ""
 		if c.Role == ctl.RoleChild {
 			// Constraints are the user's rules: a child never hears the user.
@@ -156,6 +156,16 @@ func (h *Harness) leanMemoryHandlers(srv *ctl.Server) {
 				by += " step " + h.cfg.LeanStep
 			}
 			p.Tags = append(p.Tags, childNoteTag)
+		} else if h.personAskedRemember() {
+			// The person asked for it: they say where (where.go). A note
+			// the model saves on its own keeps the model's scope.
+			scope, note, err := h.askWhere(ctx, p.Content)
+			if err != nil {
+				return "", fmt.Errorf("not saved: %w", err)
+			}
+			if scope != "" {
+				return h.leanMemoryAddWhere(p, scope, note)
+			}
 		}
 		return h.leanMemoryAdd(p, by)
 	}))
@@ -224,6 +234,86 @@ func (h *Harness) leanMemoryAdd(p leanMemoryParams, by string) (string, error) {
 	return h.leanMemoryCallBy(a, by)
 }
 
+// personAskedRemember reports whether the running turn is the person's and
+// their latest message asks to keep something ("remember I want …"), so
+// the save is theirs, not the model's own.
+func (h *Harness) personAskedRemember() bool {
+	if h.store == nil || h.autoRound() {
+		return false
+	}
+	if o, _ := h.turnOriginNow(); o != originPerson {
+		return false
+	}
+	all, _ := h.store.Context(context.Background(), "")
+	for i := len(all) - 1; i >= 0; i-- {
+		if e := all[i]; e.Kind == agent.KindUser && PersonText(e.Content) {
+			return memory.AsksToRemember(e.Content)
+		}
+	}
+	return false
+}
+
+// askWhere asks the person where to keep what they asked dun to remember
+// (memory.WhereQuestion): session, project or everywhere, project
+// recommended, as the file-access question asks (fileaccess.go). scope ""
+// with no error: nobody to ask (non-interactive, a sub-agent), so the
+// call's own scope stands. Their own words are an error: nothing is saved.
+func (h *Harness) askWhere(ctx context.Context, what string) (scope, note string, err error) {
+	ask := h.askFunc()
+	if ask == nil || h.isChild() {
+		return "", "", nil
+	}
+	opts, rec := memory.WhereOptions()
+	ans, err := ask(ctx, memory.WhereQuestion(what), opts, false, false, rec)
+	switch {
+	case errors.Is(err, ErrSuspended):
+		return "", "", err
+	case err != nil:
+		return "", "", fmt.Errorf("the user was asked where to keep it and gave no answer (%v)", err)
+	}
+	scope, note = memory.ParseWhere(ans)
+	if scope == "" {
+		return "", "", fmt.Errorf("asked where to keep it, the user answered: %s", note)
+	}
+	return scope, note, nil
+}
+
+// leanMemoryAddWhere is the root's add at the scope the person chose.
+// Everywhere is global and important: the standing list carries it to
+// every session (Carl 2026-12-09; the person chose it, so it is their
+// mark, not the model's). note is what they added to their answer.
+func (h *Harness) leanMemoryAddWhere(p leanMemoryParams, scope, note string) (string, error) {
+	p.Scope, p.Global = scope, false
+	out, err := h.leanMemoryAdd(p, "")
+	if err != nil {
+		return "", err
+	}
+	if scope == memory.ScopeGlobal {
+		if ref := savedRef(out); ref != "" {
+			if _, err := h.MemoriesCommand("important " + ref); err != nil {
+				out += " (not marked important: " + err.Error() + ")"
+			} else {
+				out += " — important: listed in every session"
+			}
+		}
+	}
+	out += " — the user chose " + scope
+	if note != "" {
+		out += "; they added: " + note
+	}
+	return out, nil
+}
+
+// savedRef is the kind:name an add's "saved <file> (<kind>:<name>)" names.
+func savedRef(out string) string {
+	_, rest, ok := strings.Cut(out, " (")
+	ref, _, ok2 := strings.Cut(rest, ")")
+	if !ok || !ok2 || !strings.Contains(ref, ":") {
+		return ""
+	}
+	return ref
+}
+
 // leanMemoryRm is the memory tool's void. The id is kind:name, or a note's
 // file path (recall names a hit by it).
 func (h *Harness) leanMemoryRm(p leanMemoryParams) (string, error) {
@@ -263,7 +353,7 @@ func (h *Harness) leanMemoryCallBy(a map[string]any, by string) (string, error) 
 // leanRemember is /remember in lean: the memory fork, forced to bash (the
 // session's own tool, so the prompt prefix is the turn's and stays cached),
 // and of its calls only `dunctl memory add` is run, here.
-func (h *Harness) leanRemember(ctx context.Context, what string) (string, error) {
+func (h *Harness) leanRemember(ctx context.Context, what, scope, note string) (string, error) {
 	var bash llm.ToolDef
 	if s := h.Session; s != nil {
 		for _, t := range s.Tools {
@@ -275,7 +365,8 @@ func (h *Harness) leanRemember(ctx context.Context, what string) (string, error)
 	if bash.Function.Name == "" {
 		return "", errors.New("this session has no bash to run dunctl memory add with")
 	}
-	results, err := h.fork(ctx, "remember", leanRememberWording.Replace(rememberInstruction(what)), bash, h.leanRememberRun)
+	run := func(args string) string { return h.leanRememberRun(args, scope, note) }
+	results, err := h.fork(ctx, "remember", leanRememberWording.Replace(rememberInstruction(what)), bash, run)
 	if err != nil {
 		return "", err
 	}
@@ -288,8 +379,9 @@ var leanRememberWording = strings.NewReplacer(
 	"one memory call (action add) per fact", "one bash call `dunctl memory add \"<note>\" --question \"<question>\"` per fact")
 
 // leanRememberRun runs one forced bash call when it is only `dunctl memory
-// add …`; anything else is not run.
-func (h *Harness) leanRememberRun(args string) string {
+// add …`; anything else is not run. scope is the person's answer to the
+// where question ("" for none: the call's own).
+func (h *Harness) leanRememberRun(args, scope, note string) string {
 	var a struct {
 		Command string `json:"command"`
 	}
@@ -308,7 +400,11 @@ func (h *Harness) leanRememberRun(args string) string {
 	raw, _ := json.Marshal(params)
 	var p leanMemoryParams
 	_ = json.Unmarshal(raw, &p)
-	out, err := h.leanMemoryAdd(p, "")
+	add := h.leanMemoryAdd
+	if scope != "" {
+		add = func(p leanMemoryParams, _ string) (string, error) { return h.leanMemoryAddWhere(p, scope, note) }
+	}
+	out, err := add(p, "")
 	if err != nil {
 		return "not saved: " + err.Error()
 	}

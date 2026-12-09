@@ -123,5 +123,11 @@ func (h *Harness) Remember(ctx context.Context, what string) (string, error) {
 	if m == nil {
 		return "", fmt.Errorf("memory needs dund's project index, and DUN_MEMORY=0 turns it off (a note nothing can search for is never read again)")
 	}
-	return h.leanRemember(ctx, what) // leanmemory.go
+	// The person asked: they say where (askWhere), before the fork, which
+	// holds the turn's lock.
+	scope, note, err := h.askWhere(ctx, what)
+	if err != nil {
+		return "", err
+	}
+	return h.leanRemember(ctx, what, scope, note) // leanmemory.go
 }

@@ -263,27 +263,6 @@ func (m *Store) scopeDir(scope string) (string, error) {
 // reached: said, so the model does not retry a write that happened.
 const downNote = " — dund is not reachable: the note is on disk, and it is indexed when dund is"
 
-// defaultsPath returns the path to the user's defaults file, honouring
-// DUN_HOME like every other dun path.
-func defaultsPath() string {
-	return filepath.Join(dunhome.Dir(), "AGENTS.md")
-}
-
-// defaultsNote is the line an add's result carries when the user's defaults
-// file is present: a preference that should hold in every turn belongs in
-// that hand-edited file, not only in a note that comes back when a later
-// conversation is about it.
-func defaultsNote() string {
-	return " — for a preference that should apply every turn, put it in " + defaultsPath()
-}
-
-// hasDefaultsFile says whether the user's defaults file is present, so an
-// add's reply can point there for every-turn preferences.
-func hasDefaultsFile() bool {
-	_, err := os.Stat(defaultsPath())
-	return err == nil
-}
-
 // apply runs one memory call. The error is for the model to read: a bad call
 // is answered, never fatal.
 func (m *Store) apply(a toolArgs, meta NoteMeta) (string, error) {
@@ -328,9 +307,6 @@ func (m *Store) apply(a toolArgs, meta NoteMeta) (string, error) {
 		out := "saved " + filepath.Base(path) + " (" + a.Kind + ":" + a.Name + ")"
 		if sc := m.Scope(path); sc != ScopeProject {
 			out += " (" + sc + ")"
-		}
-		if hasDefaultsFile() {
-			out += defaultsNote()
 		}
 		return out + down, nil
 	case "refine", "replace":

@@ -3836,3 +3836,23 @@ project, session". `memory.md`, "Scopes".
   every note goes to the private one. An old note's `public` line is
   read and ignored, except that a void still forgets the note from the
   public layer it was uploaded to.
+- **Remembering asks where** (Carl: "when you want to remember something,
+  it's like: project wide? user wide? session wide?"). When the person
+  asks dun to remember (`/remember`, a trigger's fork, or the model's
+  `dunctl memory add` in a person's turn whose latest message asks to
+  remember), dun asks "yes, for this session / this project / everywhere",
+  project recommended, through the session's Ask as the file-access
+  question does. A note the model saves on its own, a sub-agent's, and a
+  session with nobody to ask are not asked: the call's scope stands.
+- **This reverses USER 2026-10-19's reply**: a "remember I want…" no longer
+  saves a private note with a reply telling the user to move it to
+  `~/.dun/AGENTS.md` by hand. "Everywhere" saves a global note marked
+  important, which the standing list names in every session's system
+  prompt. The old rule's concern was a model-inferred pinned entry; here
+  the person chose everywhere, so the entry is theirs. Chosen over
+  appending to `~/.dun/AGENTS.md`: dun does not write the person's
+  hand-edited file, the note can be undone with `/memories rm` or
+  `unimportant` and keeps its attestation log, and the list is capped and
+  costs a line an item rather than the text in the rules budget. The
+  price: the list shows the item's name, and the model reads the detail
+  before it acts on it.

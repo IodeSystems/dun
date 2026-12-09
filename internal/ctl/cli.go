@@ -279,7 +279,8 @@ var Verbs = []Verb{
 	{Group: "memory", Name: "add", Method: "memory.add", Help: "Save a note for later sessions on this project; it comes back unasked when a later conversation is about it. " +
 		"Save ONLY what a later session needs and cannot get from the code, the git history or the docs: the user's preferences and corrections, " +
 		"decisions and their reasons, pitfalls found the hard way. Not code facts, file contents or task progress. One fact per note, written to stand alone; " +
-		"no reason or consequence nobody stated, no dates. Prints the note's id.",
+		"no reason or consequence nobody stated, no dates. When the user asked you to remember it, dun asks them where to keep it " +
+		"(this session, this project, or everywhere); do not ask them yourself. Prints the note's id.",
 		Params: Schema{
 			{Name: "content", Type: "string", Desc: "the note: the fact and where it applies", Required: true, Pos: true, Show: `"<note>"`},
 			{Name: "question", Type: "string", Desc: "the question it answers, in the words a later user would ask it", Show: `"<question>"`},

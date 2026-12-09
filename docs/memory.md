@@ -88,8 +88,24 @@ dun's decisions:
   indexed in dund's `memories` index of the project or of the global set.
   Local first (USER 2026-10-21). An old note's `public` line is read and
   ignored; none is written (Carl 2026-12-09).
+- **Remembering asks where** (Carl 2026-12-09: "project wide? user wide?
+  session wide?"). When the person asks dun to remember something,
+  dun asks, through the session's Ask as the file-access question does
+  (`internal/memory/where.go`, labels in `fileperm`'s style): "yes, for
+  this session", "yes, for this project" (recommended), "yes,
+  everywhere". Their own words instead save nothing and go back to the
+  model. Asked are `/remember` and a trigger's fork (once, before the
+  fork; every add of the fork takes the answer), and the model's
+  `dunctl memory add` in a turn the person started whose latest message
+  asks to remember (the trigger's pattern, `AsksToRemember`). The answer
+  overrides the call's scope. Not asked: a note the model saves on its own
+  (its scope is its choice), a sub-agent's, a round dun added, and a
+  session with nobody to ask (non-interactive): the call's scope stands,
+  project by default.
+- **Everywhere is global and important**, so the standing list names it
+  in the system prompt of every session (Personalization, below).
 - **Sub-agents (lean; Carl 2026-11-30)** add and search notes and
-  strategies, project or global as the root does; only the parent removes
+  strategies, at any scope as the root does (session is the root's); only the parent removes
   (a child's rm is refused). A child cannot add a constraint (refused:
   constraints come from the user, and a child never hears the user); it
   names the rule it needs in its report, and the parent adds it. A child's note has `by: child <session> step <N>` and the tag
@@ -200,7 +216,8 @@ carries the caveat and the invitation** (`internal/harness/notify.go`, group mem
 - **Important notes** (USER 2026-11-08): a note has a short name and can
   be marked important; an important one is listed by path in every
   session's system prompt (`strategies.md`). Only the user marks one
-  (`/memories important`), which keeps the rule below.
+  (`/memories important`, or "everywhere" to the where question), which
+  keeps the rule below.
 - **Personalization**: no model-written pinned list (USER 2026-10-19). A pinned
   list reaches every turn through the system prompt, so a wrong model-inferred
   entry ("user prefers X") would steer every session and could override the
@@ -209,8 +226,18 @@ carries the caveat and the invitation** (`internal/harness/notify.go`, group mem
   `~/.claude/CLAUDE.md`, read before the project's rules (`decisions.md`,
   "User rules files"); `~/.dun/AGENTS.md` is read as **User defaults** after the
   project's rules, in the project's budget, and labelled as defaults the current
-  request overrides. A "remember I want..." goes to a private note and the reply tells the
-  user to move it to `~/.dun/AGENTS.md` if it should apply every turn.
+  request overrides. Until 2026-12-09 a "remember I want..." went to a private
+  note and the reply told the user to move it to `~/.dun/AGENTS.md` by hand.
+  Now (Carl 2026-12-09) dun asks where; "everywhere" makes it an important
+  global note, listed in every session. The rule's concern was a
+  model-inferred entry; this one the person chose, so it is theirs. Why an
+  important note rather than an append to `~/.dun/AGENTS.md`: the file is
+  the person's, edited by hand, and dun never writes it; the note keeps
+  the scan, the attestation log and `/memories rm|unimportant` to undo it;
+  the standing list costs ~10 tokens an item and is capped
+  (`ImportantCap`), where the defaults file is whole text in the project's
+  rules budget. The cost: the list carries the item's name, and its detail
+  is a read away.
 
 ## Sharing (designed with raglit, not built in dun)
 
