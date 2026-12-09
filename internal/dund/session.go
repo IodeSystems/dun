@@ -66,7 +66,9 @@ type session struct {
 	restartStart time.Time
 	// logPartial: this log does not hold the conversation from its start
 	// (the engine was adopted after a dund restart, so its history went to
-	// the dund before). A client following from the start gets a snapshot.
+	// the dund before; or a restored question was shown before any engine
+	// sent it, showRestored). A client following from the start gets a
+	// snapshot.
 	logPartial bool
 	// shown: an engine of this session already sent its conversation to
 	// clients (or the session outlived a dund restart), so the next engine's

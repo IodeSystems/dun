@@ -167,3 +167,52 @@ func TestAskReplay_AnswerIsOneRow(t *testing.T) {
 		t.Errorf("a second answer row:\n%s", text)
 	}
 }
+
+// restoredStream is what dund sends a client that follows a session with a
+// restored question from the start (dund TestRestoredSnapshot): a snapshot
+// of the conversation with the question in its state, then the engine it
+// starts, whose history is a restart.
+func restoredStream() []evMsg {
+	ask := map[string]any{"ask_id": "k1", "call_id": "c1", "question": "which one?", "options": []any{"red", "blue"}}
+	items := []any{
+		map[string]any{"kind": "user", "id": "u1", "content": "pick a colour"},
+		map[string]any{"kind": "assistant", "content": "let me ask"},
+	}
+	return []evMsg{
+		{"type": "snapshot", "items": items, "state": []any{
+			map[string]any{"type": "turn", "kind": "user"},
+			map[string]any{"type": "ask", "ask_id": "k1", "call_id": "c1", "question": "which one?", "options": []any{"red", "blue"}},
+			map[string]any{"type": "turn_state", "phase": "waiting_answer", "queued": []any{}, "ask": ask},
+		}},
+		{"type": "engine", "state": "started"},
+		{"type": "history", "items": items, "reason": "restart"},
+	}
+}
+
+// A restored question is drawn where a live one would be: after the
+// conversation it belongs to, which is drawn once. Once dismissed, no open
+// question row is left (i_1m745br2m84apg882ende1).
+func TestAskReplay_RestoredAfterConversation(t *testing.T) {
+	m := newTUIModel(&dunProc{}, "/ws")
+	m = resized(m, 100, 30)
+	for _, ev := range restoredStream() {
+		m = m.handleEvent(ev)
+	}
+	text := stripANSI(convoText(m))
+	user, reply, q := strings.Index(text, "pick a colour"), strings.Index(text, "let me ask"), strings.Index(text, "which one?")
+	if user < 0 || reply < 0 || q < 0 || !(user < reply && reply < q) {
+		t.Fatalf("want the conversation, then the question:\n%s", text)
+	}
+	if c := strings.Count(text, "pick a colour"); c != 1 {
+		t.Errorf("the conversation is drawn %d times:\n%s", c, text)
+	}
+	if !m.asking || m.askEntry() < 0 {
+		t.Errorf("the question is not open: asking %v at %d:\n%s", m.asking, m.askEntry(), text)
+	}
+	// Dismissed: dund ends the shown turn (restoredReply).
+	m = m.handleEvent(evMsg{"type": "done", "reason": "interrupted", "detail": "question dismissed"})
+	m = m.handleEvent(evMsg{"type": "turn_state", "phase": "idle", "queued": []any{}})
+	if m.asking || m.askEntry() >= 0 {
+		t.Errorf("an open question after the dismissal:\n%s", convoText(m))
+	}
+}

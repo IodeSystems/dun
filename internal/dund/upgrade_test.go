@@ -642,17 +642,21 @@ func TestUpgradeRestoredAskAnswerIsAMessage(t *testing.T) {
 	svc2, sp2, id, dir := restartWithAsk(t)
 	ses, _ := svc2.Get(alice, id)
 	waitFor(t, func() bool { return ses.log.Last() >= 3 })
-	_, replay, sub, err := ses.subscribe(0, "")
-	if err != nil {
-		t.Fatal(err)
+	// A client from the start: the log holds the question but not its
+	// conversation, so it gets a snapshot (the conversation, then the
+	// question), not the question alone (TestRestoredSnapshot).
+	first, _, sub, err := ses.subscribe(0, "")
+	if err != nil || first == nil {
+		t.Fatalf("a client from the start got no snapshot: %v", err)
 	}
 	sub.Close()
 	var types []string
-	for _, ev := range replay {
+	state := first.Payload.(*proto.Snapshot).State
+	for _, ev := range state {
 		types = append(types, ev.Type)
 	}
-	if !slices.Equal(types, []string{"turn", "ask", "turn_state"}) || replay[1].Payload.(*proto.Ask).Question != "Which one?" ||
-		replay[2].Payload.(*proto.TurnState).Phase != proto.PhaseWaitingAnswer {
+	if !slices.Equal(types, []string{"turn", "ask", "turn_state"}) || state[1].Payload.(*proto.Ask).Question != "Which one?" ||
+		state[2].Payload.(*proto.TurnState).Phase != proto.PhaseWaitingAnswer {
 		t.Fatalf("shown: %v", types)
 	}
 	snap, _, sub, err := ses.subscribe(1, "an old epoch")

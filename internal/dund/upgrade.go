@@ -712,6 +712,15 @@ func (s *session) showRestored() {
 	if r == nil || shown {
 		return
 	}
+	// The question goes in a log that does not hold the conversation it
+	// belongs to: the next engine's history comes after it, as a restart
+	// (shown), which a client that drew the question keeps off the screen.
+	// A client from the start was shown the question above nothing, then
+	// no history (i_1m745br2m84apg882ende1). It gets a snapshot instead: the
+	// conversation, then the question (subscribe).
+	s.mu.Lock()
+	s.logPartial = true
+	s.mu.Unlock()
 	// Appended with actMu released: it is a leaf lock. One caller at a
 	// time (the start's resumeFlagged, or a failed reply).
 	q := *r
