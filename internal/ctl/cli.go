@@ -298,7 +298,10 @@ var Verbs = []Verb{
 			{Name: "source", Type: "string", Desc: "who says so: the user, or the code as it is now", Required: true, Enum: []string{"user", "code"}, Show: "user|code"},
 		},
 		Example: `dunctl memory rm memory:deploy-path --why "the Makefile has no site-push target now" --source code`},
-	{Group: "loop", Name: "ls", Default: true, Method: "loop.ls", Help: "List this session's loops (/loop): id, pace, runs, next run, prompt. Also: dunctl loop."},
+	{Group: "loop", Name: "ls", Default: true, Method: "loop.ls", Help: "List this session's loops (/loop): id, pace, runs, next run, gate, prompt. Also: dunctl loop. " +
+		"Only the user makes a loop. To wait on a condition (CI green, a server up, a file there) without spending turns, " +
+		"suggest they type /loop <interval> --gate '<cmd>' <prompt>: dund runs the command each interval and wakes you, " +
+		"with its output, only when it exits 0."},
 	{Group: "loop", Name: "stop", Method: "loop.stop", Help: "Stop this session's loop that fired last (the one whose prompt you are answering).",
 		Params: Schema{{Name: "reason", Type: "string", Desc: "a few words for the user", Show: `"<why>"`}}},
 	{Group: "loop", Name: "next", Method: "loop.next", Help: "Set when this session's loop that fired last runs next, from now (1m to 24h; outside that it is clamped).",

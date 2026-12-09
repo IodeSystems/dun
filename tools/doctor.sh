@@ -52,7 +52,8 @@ needed() { # needed <targets...>: does any requested target use this tool?
 	return 1
 }
 
-brewfix() { [ "$os" = Darwin ] && echo "brew update && brew upgrade $1 (or brew reinstall $1)" || echo "$2"; }
+# brewfix <formula> <linux hint>: the per-line fix, FIX=1 first on every OS.
+brewfix() { [ "$os" = Darwin ] && echo "make doctor FIX=1 (brew reinstall $1)" || echo "$2"; }
 
 fail=0
 broken=() # the tools a --fix installs
@@ -98,8 +99,8 @@ run_checks() {
 	broken=()
 	echo "make doctor ($os $(uname -m))"
 	if needed build install test test-pinned test-changed test-pkg dist stage; then
-		check git "build (version stamp), test" "$(brewfix git 'apt-get install git')" git --version
-		check go "build, test (go.mod: go $gomin, toolchain $gover)" "make doctor FIX=1 (go$gover from go.dev into /usr/local/go)" env GOTOOLCHAIN=local go version
+		check git "build (version stamp), test" "$(brewfix git 'make doctor FIX=1 (apt-get install git)')" git --version
+		check go "build, test (go.mod: go $gomin, toolchain $gover)" "$(brewfix go "make doctor FIX=1 (go$gover from go.dev into /usr/local/go)")" env GOTOOLCHAIN=local go version
 		if command -v go >/dev/null 2>&1; then
 			local have
 			have=$(GOTOOLCHAIN=local go env GOVERSION 2>/dev/null | sed 's/^go//')
