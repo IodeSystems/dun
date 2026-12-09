@@ -464,6 +464,18 @@ var skillTaskInstruction = strings.Replace(skillInstruction,
 // text is not in it.
 func skillPrompt(ep skillEpisode) string {
 	var b strings.Builder
+	if ep.Trigger == skillTriggerReview {
+		b.WriteString(skillReviewInstruction)
+		fmt.Fprintf(&b, "\nThe proposed skill: %s\n", flatLine(ep.Step))
+		if ep.Account != "" {
+			fmt.Fprintf(&b, "\nThe review's fixes:\n%s\n", ep.Account)
+		}
+		if len(ep.Tried) > 0 {
+			fmt.Fprintf(&b, "\nFailed calls the review was about (oldest first):\n")
+			writeSkillCalls(&b, ep.Tried)
+		}
+		return b.String()
+	}
 	if ep.Trigger == mcpserver.SkillExtractTask {
 		b.WriteString(skillTaskInstruction)
 		fmt.Fprintf(&b, "\nThe step: %s\n", flatLine(ep.Step))

@@ -357,6 +357,18 @@ func routeSlash(line string, r slashRoutes) {
 		default:
 			r.reply("usage: /journal [view <n> | now]")
 		}
+	case "session-review":
+		// An id keeps its case; extract takes item numbers or all.
+		switch {
+		case len(args) == 0:
+			r.control("sessionreview", "")
+		case arg(0) == "extract" && len(args) >= 2:
+			r.control("sessionreview", "extract "+strings.ToLower(strings.Join(args[1:], " ")))
+		case len(args) == 1 && arg(0) != "extract":
+			r.control("sessionreview", args[0])
+		default:
+			r.reply("usage: /session-review [session id] | extract <n>|all")
+		}
 	case "effort":
 		r.control(name, arg(0))
 	case "model":

@@ -205,6 +205,13 @@ func OwnCommands(iso string) []proto.CommandSpec {
 		{Name: "journal", Usage: "[view <n> | now]", Group: "session",
 			Choices:     choices("view", "one entry's text", "now", "the model writes an entry for everything since the last one: one side call"),
 			Description: "what the agent did, in time order: folds, /journal now entries, asks and turns; alone, the list, newest first"},
+		{Name: "session-review", Usage: "[session id] | extract <n>|all", Group: "session",
+			Choices:     choices("extract", "draft the skills the last review proposed: extract 2, extract 1,3, extract all; /skill drafts to review them"),
+			Description: "where a session thrashed or churned, why, and what would prevent it: facts from the log, then one model call; alone, this session",
+			Help: "/session-review counts from the session log, with no model: failing calls repeated, fail streaks, loop cuts, edits undone or redone, test and build runs that kept failing, retries and timeouts, stretches that changed no file, and each turn's calls, tokens and time.\n" +
+				"Then one model call reads those facts and the transcript around them and writes the breakdown: each thrash or churn episode with its turns and root cause, what would prevent it (a skill, a rules line, a harness fix, a prompt change), and what to keep.\n" +
+				"The review is shown here and saved beside the session (<session>.reviewN.md). /session-review <id> reviews another session of this project (an id or its prefix).\n" +
+				"/session-review extract <n>|all hands the review's skill items to skill extraction: a draft each, which /skill drafts lists and /skill approve makes a skill. Nothing is drafted until you ask."},
 		{Name: "plan", Usage: "[mode on|off | approve | edit <id> title|details <text> | drop <id> [why] | clear | unarchive | summary]", Group: "session",
 			Choices: choices("mode", "on or off: while on, the model's tools that change files or run commands are refused until you approve",
 				"approve", "let the model change things in plan mode", "edit", "change a node's title or details", "drop", "drop a node, with a reason",

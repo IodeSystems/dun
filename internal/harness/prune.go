@@ -520,8 +520,12 @@ func forgetSession(root, id string, keepFolds bool) {
 	if !keepFolds {
 		_ = os.RemoveAll(foldsDir(SessionFile(root, id)))
 	}
-	// /journal now's entries.
+	// /journal now's entries, /session-review's reviews.
 	_ = os.RemoveAll(JournalDir(SessionFile(root, id)))
+	reviews, _ := filepath.Glob(filepath.Join(RootDir(root), id+".review*.md"))
+	for _, p := range reviews {
+		_ = os.Remove(p)
+	}
 	// Its session-scope notes, strategies and constraints (memories.go):
 	// they live with the session. Their dund documents stay until the
 	// index drops them; a search skips a file that is gone.

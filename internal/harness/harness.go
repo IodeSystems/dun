@@ -450,6 +450,8 @@ type Harness struct {
 	// (plansummary.go).
 	journal journalState
 	planSum planSummaryState
+	// /session-review's (sessionreview.go). The root's.
+	review reviewState
 	// The turn ledger (ledger.go). The root session's only.
 	ledger ledgerState
 	// The session's task plan (plan.go), read from its sidecar on first use.

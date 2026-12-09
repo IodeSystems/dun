@@ -156,6 +156,13 @@ func TestRouteSlash(t *testing.T) {
 		"rephrase prompt Be Terse, Please":     {"control", "rephrase", "prompt Be Terse, Please"},
 		"rephrase prompt":                      {"control", "rephrase", "prompt"},
 		"interrupt":                            {"control", "interrupt", ""},
+		// /session-review: an id keeps its case.
+		"session-review":               {"control", "sessionreview", ""},
+		"/Session-Review 20261209-AbC": {"control", "sessionreview", "20261209-AbC"},
+		"session-review extract 1,3":   {"control", "sessionreview", "extract 1,3"},
+		"session-review EXTRACT All":   {"control", "sessionreview", "extract all"},
+		"session-review extract":       {"reply", "usage: /session-review [session id] | extract <n>|all", ""},
+		"session-review a b":           {"reply", "usage: /session-review [session id] | extract <n>|all", ""},
 		// raglit's index commands keep a path's and a name's case.
 		"rag watch ~/My Docs --index Hb": {"control", "ext", "watch raglit ~/My Docs --index Hb"},
 		"rag ATTACH Other:Idx --project": {"control", "ext", "attach raglit Other:Idx --project"},

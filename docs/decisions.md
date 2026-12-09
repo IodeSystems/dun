@@ -3946,3 +3946,53 @@ from a shell", has the mechanism.
   starting dund: a dund stopped on purpose stays stopped.
 - **No version bump.** New optional fields and a new command, which
   proto.Version's rule says older peers cope with.
+
+## /session-review (Carl 2026-12-09)
+
+"I do like skill extraction, perhaps a /session-review that ends with the
+breakdown that I commonly need to write to improve the thrash and churn."
+aw4 i_1m9e5hwka46hwq6s7rg3z9. docs/lean.md "Session review" has the
+mechanism.
+
+- **Facts before the model.** The counts (fail streaks, repeated
+  failures, failing runs, loop cuts, edits undone or redone, retries,
+  timeouts, stretches with no file change, each turn's calls, tokens and
+  time) come from the log with no model call, and the model is given them
+  with the transcript around them. A model asked to find thrash in a raw
+  transcript has to count first and counts badly; given the episodes, it
+  explains them. The facts are also in the saved review, so a review whose
+  prose is wrong still holds what happened.
+- **Reuse, not new detectors.** The fail streak is skill extraction's
+  churn (3 in a row, `skillTarget`); a test run is the fold's `testCmdRe`;
+  a failure is `ToolFailed`; a repair is `repairNoticeTags`; a loop cut is
+  the loop guard's own refusal. The live detectors (the loop guard, the
+  fold's thrash warning) watch a turn as it runs and do not read a log, so
+  the log-side ones are new code, with those definitions.
+- **From the log, not a live turn.** A review of another session, or of
+  this one after a resume, has only the file. The log loses a folded
+  span's calls (the fold keeps a summary); the facts say how many folds
+  there were rather than guess. Recap archives are read: a recap keeps its
+  span whole.
+- **The session's model.** The `review` side call defaults to the
+  session's model, not low: the person asked for it, it runs once, and it
+  judges a whole session. Its input is bounded to half the window, so it
+  fits that model.
+- **Extraction stays the person's.** The review's `[skill]` items are
+  listed with numbers; `/session-review extract <n>|all` sends them through
+  skill extraction (its checks, drafts and stats, trigger `review`).
+  Nothing is drafted unasked: a review proposes, and a draft is still the
+  person's to approve. A follow-up command, not a question: a question
+  would hold an ACP editor's prompt and the TUI's input while the person
+  reads the review.
+- **Saved beside the session**, `<session>.reviewN.md`, numbered as the
+  recap archives are; `/close` removes them with the session, a prune
+  does not (as the other sidecars).
+- **skills.extract stays off by default.** The docs call churn the
+  recommended setting, and the question was whether to make it the
+  default. Not now: Carl made off the default on 2026-12-01 until the
+  stats (`skill_extract` ledger lines, `/usage`) say what extraction costs
+  and how often it fires, and no such reading is recorded yet. Turning it
+  on would start side calls, and drafts with their notices, in every
+  session and in the benchmark runs, unasked. `/session-review extract`
+  is the way to extract on demand meanwhile; the default is worth revisiting
+  once the ledger has a month of churn-mode sessions.

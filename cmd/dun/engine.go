@@ -436,6 +436,23 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			}()
 			return
 		}
+		// /session-review [id] | extract <n>|all (harness/sessionreview.go):
+		// detached, a model call each. The wait is a notification, not a
+		// control event: an ACP editor takes the first control event as the
+		// command's one reply, and the review would come after it, unshown.
+		if id == "sessionreview" {
+			verb, rest, _ := strings.Cut(strings.TrimSpace(action), " ")
+			wait := "session review: gathering the facts and asking the model…"
+			if verb == "extract" {
+				wait = "session review: drafting the skills…"
+			}
+			em.emit(&proto.Notification{Text: wait})
+			go func() {
+				defer harness.RecoverSide("review")
+				em.emit(&proto.ControlEvent{ID: id, Action: action, Message: sessionReviewCmd(ctx, h, verb, rest)})
+			}()
+			return
+		}
 		// /journal: what the agent did, in time order (dun/journal.go).
 		// "screen" is the TUI's data; now is detached, since it waits on
 		// one model call.

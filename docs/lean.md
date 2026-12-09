@@ -416,6 +416,68 @@ it happens." Off by default; churn is the recommended setting.
   and the month's: each extraction is a `skill_extract` stats-ledger line
   (trigger, outcome, name, tokens, cost), each review a `skill_review`
   line (`repairs.Report.Skills`, `dun usage --repairs`).
+- **From a review.** `/session-review extract <n>|all` (below) hands a
+  review's `[skill]` items to the same call, checks and drafts, with
+  trigger `review` (`extracted: review <date>`). The person's act: the
+  setting, the gate and the cap of 3 do not apply.
+
+#### Session review
+
+Code: `internal/harness/sessionreview.go`; routed by `cmd/dun/commands.go`
+(`session-review`) to the engine's `sessionreview` control
+(`cmd/dun/engine.go`, `sessionreview.go`). Carl 2026-12-09: "a
+/session-review that ends with the breakdown that I commonly need to write
+to improve the thrash and churn."
+
+`/session-review [session id]` reviews this session, or another of the
+project's by id or a prefix only one id has (looked up beside this
+session's file). In the TUI, the web client and an ACP editor, from the
+engine's command list.
+
+- **Facts first, no model** (`reviewFacts`). The log is the session file
+  and its recap archives (`<session>.recapN.jsonl`), by time, each entry
+  once; the person's commands are left out. A turn starts at a person's
+  message (not one typed mid-turn); calls are numbered `#1…` in log order.
+  Episodes:
+  - loop cut: dun's loop-guard refusal in a result, agentkit's `tool_loop`
+    and `repetition` notices;
+  - fail streak: skill extraction's churn, 3+ failed results in a row,
+    resolved or not on a failed call's target (`skillTarget`);
+  - repeated failure: one target failing 3+ times with the same error line
+    (numbers ignored), test and build runs aside;
+  - failing runs: a test (`testCmdRe`, the fold's) or build command
+    failing 2+ times, with its last error;
+  - edit undone: an edit whose old and new swap an earlier one's, a write
+    of a content the file had before, `git checkout --`/`restore`/`stash`/
+    `reset --hard`; file redone: one file changed 5+ times;
+  - retry: agentkit's repair notices (`repairNoticeTags`), a turn error;
+    timeout: a turn error or a failed result that says it timed out;
+  - no file change: 20+ calls in a row with no edit or write through the
+    file tools and no `git commit` (a command's own writes are not seen).
+  Per turn: the ask, calls, failed calls, rounds, prompt and output tokens
+  (the entries' `Usage`), wall time. A fold's span is a summary in the log,
+  so its calls are not counted; the facts say how many folds there were.
+  Sub-agents' logs are not read.
+- **Then one side call** (kind `review`, the session's model by default:
+  the person asked, and it judges a whole session). The prompt is the
+  instruction, the facts, and excerpts: every person's message and each
+  episode's entries with one entry either side, 600 runes an entry (1200 a
+  message), gaps counted, bounded with `boundLines` (start and end, as
+  `/journal now`) at half the window by the measured chars per token, at
+  most 60k runes. The answer has three sections: Thrash and churn (each
+  episode, its turns and calls, the root cause: missing tool, wrong
+  assumption, unclear instructions, harness bug, model habit), What would
+  prevent it (each item `[skill]`, `[rule]`, `[harness]` or `[prompt]`),
+  Keep.
+- **Output.** The review, then the facts, is the command's reply (kept in
+  the session as the person's command, replayed on resume, never the
+  model's) and is saved as `<session>.reviewN.md` beside the session file;
+  the reply says where. `/close` removes the reviews with the session. A
+  session with no file is reviewed but not saved.
+- **Skills.** The reply lists the `[skill]` items, numbered;
+  `/session-review extract <n>|all` (`2`, `1,3`) drafts them (above).
+  Nothing is drafted until the person asks. The last review is held in
+  memory, so extract follows a review in the same engine.
 
 ### Memory
 

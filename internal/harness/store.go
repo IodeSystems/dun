@@ -423,6 +423,13 @@ func (s *sessionStore) contextLocked() []agent.Entry {
 	return out
 }
 
+// raw is every entry, the log's own marks too (/session-review).
+func (s *sessionStore) raw() []agent.Entry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]agent.Entry(nil), s.entries...)
+}
+
 // History is the conversation as the person sees it on resume: Context, and
 // the commands they ran (kindCommand).
 func (s *sessionStore) History() []agent.Entry {

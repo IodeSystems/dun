@@ -154,9 +154,10 @@ legacy, written as a decimal on save; `lean.md`):
   `--default-tier`; env `DUN_TIER_LOW`… and `DUN_DEFAULT_TIER`. The old
   `--tier-fast`… and `DUN_TIER_FAST`… are still read; the new one wins.
 - `side_calls` maps a side call (suggest, fold, remember, rescue,
-  plan_summary, journal, commit, rephrase, rules, learn, repaint)
-  to a tier or `session`. The defaults keep the calls sized from the
-  session's window (suggest, remember) on the session's model; fold and
+  plan_summary, journal, commit, rephrase, rules, learn, repaint, until,
+  review) to a tier or `session`. The defaults keep the calls sized from the
+  session's window (suggest, remember) and `/session-review`'s (review) on
+  the session's model; fold and
   rescue default to low, at its lowest thinking (the session's model when
   low has none), and keep a summary cut at the length limit (decisions.md,
   "Summarizers run at 1.0"). One put on a tier runs there only when the tier model's window
