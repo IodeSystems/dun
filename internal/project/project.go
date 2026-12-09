@@ -256,7 +256,9 @@ func register(dir string) (r resolution, minted bool, err error) {
 func (r *resolution) record(reg *registry) bool {
 	before := string(mustJSON(reg))
 	if !r.pinned {
-		reg.Projects[r.source] = r.id
+		if !r.part {
+			reg.Projects[r.source] = r.id
+		}
 		if r.key != "" {
 			reg.Keys[r.key] = r.id
 		}

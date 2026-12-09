@@ -48,20 +48,27 @@ type resolution struct {
 	home        string // id's home after this resolution
 	adopted     bool   // key is new and takes the id the directory had
 	pinned      bool   // the directory keeps its own id over its key's
+	part        bool   // the group is assigned inside source (a subdirectory, a linked worktree): source's own id is not its
 	takeover    string // id's old home, gone, which source replaces
 	note        string // what to say once on stderr
 }
 
-// groupOf is the group assigned to dir or its nearest assigned ancestor.
-func (reg *registry) groupOf(dir string) string {
+// groupOf is the group assigned to dir or its nearest assigned ancestor,
+// and the directory it is assigned to.
+func (reg *registry) groupOf(dir string) (name, at string) {
 	for d := dir; ; d = filepath.Dir(d) {
 		if g := reg.Groups[d]; g != "" {
-			return g
+			return g, d
 		}
 		if d == filepath.Dir(d) {
-			return ""
+			return "", ""
 		}
 	}
+}
+
+// within reports whether p is dir or below it.
+func within(p, dir string) bool {
+	return p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, string(filepath.Separator))+string(filepath.Separator))
 }
 
 // home is the source directory id belongs to: Homes, else (a registry from
@@ -83,12 +90,15 @@ func (reg *registry) resolve(dir string) resolution {
 	source, top := Roots(dir)
 	r := resolution{source: source, top: top}
 	r.root = reg.rootCommit(source)
-	if g := reg.groupOf(RealPath(dir)); g != "" {
-		r.key = groupKey(g)
+	if g, at := reg.groupOf(RealPath(dir)); g != "" {
+		r.key, r.part = groupKey(g), !within(source, at)
 	} else if r.root != "" {
 		r.key = gitKey(r.root)
 	}
 	own := reg.Projects[source]
+	if r.part {
+		own = "" // a monorepo part's group is its own project, not the repo's
+	}
 	switch keyed := reg.Keys[r.key]; {
 	case r.key == "":
 		r.id = own
@@ -96,7 +106,7 @@ func (reg *registry) resolve(dir string) resolution {
 		// First sight of the key: adopt what the directory had. A new group
 		// of a repo's checkout adopts the repo's project.
 		r.id = own
-		if r.id == "" && isGroupKey(r.key) && r.root != "" {
+		if r.id == "" && isGroupKey(r.key) && !r.part && r.root != "" {
 			r.id = reg.Keys[gitKey(r.root)]
 		}
 		r.adopted = r.id != ""
