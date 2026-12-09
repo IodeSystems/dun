@@ -119,8 +119,12 @@ var Supported = []Tool{
 	// hook (library; dun does not use it yet), field query API, coverage,
 	// activity feed, search facets, ingest --explain/--analyze, identity-job
 	// cancel, OCR figure gate. No dun-facing break; Min stays.
+	// Recommended v0.11.1 (26605d1, 2026-12-04), tarballs in deps.json: the
+	// key-rotation bridge. Its manifest is signed with the old key and carries
+	// key_next, so raglit's self-update moves to the shared key (0B8E69E6…);
+	// a signature must now name raglit in its trusted comment. No CLI change.
 	{Name: "raglit", Module: "github.com/iodesystems/raglit/cmd/raglit",
-		Min: "v0.0.0-20261024184452-5d24299365a3", Recommended: "v0.11.0"},
+		Min: "v0.0.0-20261024184452-5d24299365a3", Recommended: "v0.11.1"},
 }
 
 // Tool is one Supported entry.
