@@ -8,36 +8,48 @@ it runs through bash. Why and the choices made where the spec was silent:
 
 ## Profiles
 
-A session runs under one profile, fixed when it starts (the tool list and
-the system prompt never change in it: the provider's prompt cache).
+A session runs under one profile, by name, fixed when it starts (the tool
+list and the system prompt never change in it: the provider's prompt cache).
 
-- `default`: lean mode, described here. `lean` is an alias. The only mode.
+- `default`: lean mode, described here. `lean` is an alias. The only one.
 - `legacy`: removed 2026-11-30. Every spelling is refused with "the legacy
   profile was removed (2026-11-30); dun has one mode: drop the flag":
   `--profile legacy`, `--lean=false`, `DUN_PROFILE=legacy`, `DUN_LEAN=0`
   (also `false`, `off`, `no`), `dun nudges --legacy`, and dund's `--profile
   legacy`. `--profile default|lean`, `--lean` and `DUN_LEAN=1` stay as
-  no-ops. A bad name is an error.
+  no-ops. A bad name is an error (dund refuses it before the engine).
 
 Resolution, first that is set wins: `--profile <name>`, `--lean`,
-`DUN_PROFILE`, `DUN_LEAN`, then `default`. This is the same for interactive
-and non-interactive runs. `dun nudges` resolves it the same way from the
-environment.
+`DUN_PROFILE`, `DUN_LEAN`, then `default` (`harness.ProfileWanted`). This is
+the same for interactive and non-interactive runs. `dun nudges` resolves it
+the same way from the environment.
 
-The profile is kept in the session's meta (`<id>.meta.json`, `lean`). It is
-read-only history now: a session whose meta says legacy resumes in lean
-(below). The TUI passes `--profile` to its engine only when something asked
-for one.
+The mechanism stays for A/B testing (Carl 2026-12-09): a candidate profile is
+a new name in `profiles` (`internal/harness/lean.go`) and the code that reads
+it. The profile is kept in the session's meta (`<id>.meta.json`, `profile`;
+`lean: true` beside it, so an older dun does not read the session as
+legacy). `harness.ProfileFor` decides at start:
+
+- a new session (no history) takes the profile asked for, or `default`;
+- a resumed one keeps its own; asking for another prints `dun: this session
+  runs under profile X, fixed when it started; Y is not applied` on stderr;
+- a meta with `lean` and no `profile` (2026-11-28 to 2026-12-09) is
+  `default`, and gains the name;
+- a meta whose profile has since been removed resumes under `default`, said
+  on stderr;
+- a legacy meta (`lean` false, no `profile`) resumes under `default`, below.
+
+The TUI passes `--profile` to its engine only when something asked for one.
 
 ### Resuming an old session
 
 No switch: a session started under the removed legacy profile, with
-history, always resumes under `default` (`harness.LeanFor`).
+history, always resumes under `default` (`harness.ProfileFor`).
 
 On that resume (`harness/legacyresume.go`), once:
 
-- the meta is rewritten (`lean: true`, and `from_legacy: true` until the
-  engine has done the rest);
+- the meta is rewritten (`profile: default`, `lean: true`, and
+  `from_legacy: true` until the engine has done the rest);
 - the legacy plan (`<id>.plan.json`, owners `agent:N`) becomes the plan
   file through the plan-import path (`LeanPlanImport`, replace): archived
   steps are left out, a step a sub-agent owned loses its owner and a doing
@@ -63,9 +75,11 @@ live provider). Clients draw the old calls with their legacy renderers
 (TUI, web, ACP kinds). The first request after the move misses the prompt
 cache (the tools and the system prompt changed), once.
 
-Harbor: `examples/harbor/dun_agent.py` defaults no profile; runs are lean. A
-baseline arm in the old mode is a pinned old binary (`DUN_HARBOR_BIN`) with
-`DUN_PROFILE=legacy` passed through.
+Harbor: `examples/harbor/dun_agent.py` defaults no profile; runs are lean,
+with only dunctl's dir on the model's PATH (`old_mode`; before 2026-12-09 a
+run naming no profile got the old mode's PATH). A baseline arm in the old
+mode is a pinned old binary (`DUN_HARBOR_BIN`) with `DUN_PROFILE=legacy`
+passed through.
 
 That old binary needs mcpshell beside it (`make -C examples/harbor bin
 MCPSHELL_VERSION=v0.17.0`): this tree's dun runs no mcpshell and has no

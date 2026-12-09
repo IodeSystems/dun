@@ -1,5 +1,12 @@
 # The task plan
 
+**Historical** (2026-12-09): this is the legacy profile's plan, its tools
+(plan_add and the rest), plan mode and a child given a node. The legacy
+profile is removed (decisions.md, "Legacy profile removed" and "The legacy
+profile is removed"); lean's plan is a Markdown file and `dunctl plan`
+(lean.md, plan-format.md). The graph store and the `agent:N` owners below
+are still read, for old sessions.
+
 USER 2026-11-02: a plan system, a DAG of tasks a person can review, so agents are
 more directed while talking with the user, and the main agent can delegate subgraphs
 to sub-agents. A dun-internal tool group, not a separate server.

@@ -2820,9 +2820,10 @@ history.
 ## Default profile (Carl 2026-11-28)
 
 - **What**: sessions run under a named profile, fixed at start. `default` is
-  lean mode (docs/lean.md); `legacy` is the old mode, reachable by
-  `--profile legacy` or `DUN_LEAN=0` until it is removed (not yet: Carl
-  confirms the list first, see the inventory of legacy-only code).
+  lean mode (docs/lean.md); `legacy` was the old mode, reachable by
+  `--profile legacy` or `DUN_LEAN=0` until it was removed ("Legacy profile
+  removed", 2026-11-30; "The legacy profile is removed", 2026-12-09: the
+  mechanism is kept with `default` alone).
   `--profile lean`, `--lean` and `DUN_LEAN=1` alias `default`. Precedence:
   `--profile`, `--lean`, `DUN_PROFILE`, `DUN_LEAN`, default. `NudgeSrcLean`
   became `NudgeSrcProfile` ("profile").
@@ -2833,8 +2834,8 @@ history.
 - **Untested**: interactive use. The default is lean there too because the
   old mode is going away, not because interactive lean was measured.
   A session started before this keeps its mode (meta).
-- **Harbor**: the adapter passes `DUN_PROFILE=legacy` when no profile is
-  set, so A2-style arms reproduce.
+- **Harbor**: the adapter passed `DUN_PROFILE=legacy` when no profile was
+  set, so A2-style arms reproduced (until 2026-11-30).
 
 ## Plan hand-off and conductor mode (Carl 2026-11-28)
 
@@ -4056,3 +4057,54 @@ git repo, and fallback to dir if missing, also allowing multi-groupings
   commit. A HEAD on an orphan branch (gh-pages) is another root. An older
   dun rewriting the registry drops `keys`, `homes`, `groups` and `roots`;
   the next new dun re-adopts by path.
+
+## The legacy profile is removed (Carl 2026-12-09)
+
+Carl: "lean.vLATEST => default -- we should remove the old default and keep
+the swapping system for A/B testing of new things." aw4
+i_1m9e5hxf171rsbvkx56y3k.
+
+- **Already done before this** ("Legacy profile removed", 2026-11-30, and
+  the retire-select and retire-delete merges): every legacy spelling
+  refused, the legacy tools, prompt, gates, asks ledger, plan nudges and
+  Config.Lean deleted, the harness tests on lean, mcpshell and eval gone.
+  There was no separate inventory file; that work was the list.
+- **Removed now**: the lean flag the profile had become (`ProfileName`,
+  `LeanFor`, `mcpserver.LeanProfile`, `ResolveProfile`); the legacy agent
+  tool's leftovers: `spawnAgentFor`'s plan node (`planCanAssign`,
+  `planAssign`, `planBrief`, `planFix`, the `agentNo*` refusals, the spawn
+  queue's node), `subAgent.peek`, `memoryCall`, `childPlanNote`.
+- **The mechanism kept**: profiles by name (`profiles`, `ProfileNamed`,
+  `ProfileWanted`, `ProfileFor` in internal/harness/lean.go), `--profile`,
+  `DUN_PROFILE`, and the aliases `lean`, `--lean`, `DUN_LEAN=1`. The name
+  is in the session's meta (`profile`) and fixed at start: a resume keeps
+  its own and says so on stderr when another was asked; a meta whose
+  profile has since gone resumes under `default`, said. A candidate for an
+  A/B arm is a new name in `profiles` and the code that reads it. dund
+  checks `--profile` by the same resolution.
+- **A legacy request is refused, not fallen back**, as on 2026-11-30 (D3,
+  Carl: "drop"). A silent fall-back would let a baseline arm that asked for
+  legacy record lean results under the legacy label: the A/B mechanism
+  must not swap an arm. The refusal is one line and names the fix.
+- **Saved legacy sessions** still load: they resume under `default`, with
+  the plan import, the model's note and the UI line (docs/lean.md
+  "Resuming an old session"); clients still draw the old tool calls.
+- **Harbor**: since 2026-11-30 a run naming no profile got the old mode's
+  PATH (dun's dir on the model's PATH, dun run by name) while the binary
+  ran lean. `old_mode` now means an explicit legacy spelling only.
+- **Kept, legacy-shaped but shared or still read**:
+  - `SessionMeta.Lean` and `FromLegacy`, legacyresume.go and its tests,
+    `TestLegacyHistory_WireEveryDialect`, the clients' renderers of the old
+    tools: they load old sessions.
+  - The `agent:N` plan owners (`planOwner`, `planAgentNum`,
+    `planRelease*`, `ReleaseOnView`, `planOwed`, `owed`,
+    `planBlockedByAgent`, `planTellKeyed`'s children): nothing makes one
+    now, but an old plan the import refused keeps them, and plan_test and
+    agentblocked_test build graphs with them. Removing them is its own
+    change.
+  - Plan mode's stored `mode`/`approved` (plan.json, `PlanSnapshot`, the
+    TUI): read from old plans; `/plan mode` answers that it was removed.
+  - netwait.go: off (`netWaitOn`), kept until it resumes a lean step
+    (its own comment).
+  - The taskgraph store and `planCall` in tests: lean's plan file is
+    backed by the same store.

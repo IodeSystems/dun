@@ -4,8 +4,8 @@ Why `/schedule`, `/loop` and `dunctl loop` (the legacy profile's
 `loop_ctl` tool) are built the way they are. Code:
 `internal/dund/schedule.go` (the scheduler), `cmd/dun/schedule.go` (the
 commands, the time parser), `internal/harness/leanloop.go` (`dunctl loop`),
-`internal/harness/loopctl.go` (the legacy tool), `proto/schedule.go` (the
-wire types).
+`internal/harness/loopctl.go` (the link to dund; the legacy tool is gone),
+`proto/schedule.go` (the wire types).
 
 Request (USER, 2026-10-27): "managers might need to push scheduled events or
 change messaging if needed" → "Push the send date, alter message"; "same
@@ -113,6 +113,9 @@ dunctl loop stop [--reason …]             the loop that fired last ends
   ``[loop 3, run 2, every 10m: `dunctl loop stop` ends it]``.
 
 ## loop_ctl (legacy profile)
+
+Historical: the tool went with the legacy profile; `dunctl loop` replaces
+it and the wire command keeps the name.
 
 - **Listed only while the session has a loop.** Every first request is
   measured; a tool nobody can use is tokens in every one. The same rule as
