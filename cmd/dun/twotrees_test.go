@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -124,51 +123,13 @@ func TestTwoWorktreesRunTheSuiteAtOnceAndBothPass(t *testing.T) {
 	}
 }
 
-// d4FixtureRepo copies this checkout's files into a new git repository in
-// t.TempDir() and commits them, returning the repository and its HEAD.
-//
-// The files are what `git ls-files --cached --others --exclude-standard`
-// lists in the module root: a read of the real repository, never a write
-// (GIT_OPTIONAL_LOCKS=0 keeps even the index refresh off). .git is never
-// copied, whatever it is: in a linked worktree it is a FILE naming the real
-// gitdir, and copied, it makes the "fixture" the real repository (fleet-ops
-// 3a32161: its fixture commits landed on the real branch).
+// d4FixtureRepo copies this checkout's files (copyCheckout) into a new git
+// repository in t.TempDir() and commits them, returning the repository and
+// its HEAD.
 func d4FixtureRepo(t *testing.T) (repo, head string) {
 	t.Helper()
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Fatalf("no git on PATH; D4 is a promise about git worktrees: %v", err)
-	}
-	pkgDir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := filepath.Join(pkgDir, "..", "..")
-	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
-		t.Fatalf("no go.mod at the module root %s: %v", root, err)
-	}
-	ls := exec.Command("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
-	ls.Dir = root
-	ls.Env = append(d4Env(), "GIT_OPTIONAL_LOCKS=0")
-	var stderr bytes.Buffer
-	ls.Stderr = &stderr
-	list, err := ls.Output()
-	if err != nil {
-		t.Fatalf("git ls-files in %s: %v\n%s", root, err, stderr.Bytes())
-	}
-
 	repo = filepath.Join(t.TempDir(), "repo")
-	n := 0
-	for _, rel := range strings.Split(string(list), "\x00") {
-		if rel == "" || d4HasGitPart(rel) {
-			continue
-		}
-		if d4CopyEntry(t, filepath.Join(root, rel), filepath.Join(repo, rel)) {
-			n++
-		}
-	}
-	if _, err := os.Stat(filepath.Join(repo, "go.mod")); err != nil || n < 100 {
-		t.Fatalf("the fixture has %d files and go.mod: %v", n, err)
-	}
+	copyCheckout(t, repo)
 
 	d4Git(t, repo, "init", "-q")
 	// The fixture is its own repository, not one found above it.
@@ -180,72 +141,11 @@ func d4FixtureRepo(t *testing.T) (repo, head string) {
 	return repo, strings.TrimSpace(d4Git(t, repo, "rev-parse", "HEAD"))
 }
 
-// d4HasGitPart says a path has a .git component: never copied.
-func d4HasGitPart(rel string) bool {
-	for _, p := range strings.Split(filepath.ToSlash(rel), "/") {
-		if p == ".git" {
-			return true
-		}
-	}
-	return false
-}
-
-// d4CopyEntry copies one listed file, a symlink as a symlink, keeping the
-// executable bit. A path listed but gone (deleted, not yet staged) or a
-// directory (a nested repository) is skipped: false.
-func d4CopyEntry(t *testing.T, src, dst string) bool {
-	t.Helper()
-	fi, err := os.Lstat(src)
-	if err != nil || fi.IsDir() {
-		return false
-	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if fi.Mode()&os.ModeSymlink != 0 {
-		target, err := os.Readlink(src)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(target, dst); err != nil {
-			t.Fatal(err)
-		}
-		return true
-	}
-	if !fi.Mode().IsRegular() {
-		return false
-	}
-	in, err := os.Open(src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, fi.Mode().Perm()|0o200)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		t.Fatal(err)
-	}
-	if err := out.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return true
-}
-
 // d4Env is the environment the fixture's git and go run in: no GIT_*
-// variable from the caller (a GIT_DIR from a hook would aim every command at
-// the real repository), no system or user git config (signing, hooks,
-// templates), and a fixed identity for the commit.
+// variable from the caller (noGitEnv), no system or user git config
+// (signing, hooks, templates), and a fixed identity for the commit.
 func d4Env() []string {
-	var env []string
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "GIT_") {
-			env = append(env, kv)
-		}
-	}
-	return append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull,
+	return append(noGitEnv(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull,
 		"GIT_AUTHOR_NAME=d4", "GIT_AUTHOR_EMAIL=d4@localhost",
 		"GIT_COMMITTER_NAME=d4", "GIT_COMMITTER_EMAIL=d4@localhost")
 }

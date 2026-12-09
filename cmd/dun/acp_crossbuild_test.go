@@ -1,0 +1,351 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	sdk "github.com/coder/acp-go-sdk"
+
+	"github.com/iodesystems/dun/internal/dundcli"
+	"github.com/iodesystems/dun/proto"
+)
+
+// The cross-build compat test for the bridge<->dund handshake (F15, spec
+// sp_1m8r3qmtra2ywsj3s5fe7q; aw4 i_1m9bvbk8f81s44rjg89eeg): two real dun
+// binaries, one a protocol version ahead of the other, and the ACP bridge
+// of each against the dund of the other.
+//
+// "old" is this tree as it is. "new" is this tree with proto.Version one
+// higher: the bump a wire change comes with (proto/proto.go says when).
+// That is the whole of what the handshake reads — the v on dund's hello
+// reply (proto.CheckVersion) — so a bump with no frame changed is the wire
+// change as the handshake sees it; a real one can only add frames the
+// other side misreads, which is what the refusal is there to stop. Both
+// are built from source here, not from two commits: the old commit's
+// source is not something a test can rely on having (shallow clones,
+// aw4's sandbox), and the result is the same pair of binaries.
+//
+// The test:
+//   - old bridge, old dund: a session opens (the control: the rig is wired,
+//     so a refusal below is the handshake's and not the rig's);
+//   - new bridge, old dund: session/new is refused, naming both builds and
+//     both protocols, and nothing is created in dund;
+//   - old bridge, new dund: the same.
+//
+// It fails if the handshake catches nothing: a pair that opens a session
+// across the versions is a failure, as is a refusal that is not the
+// protocol's.
+func TestCrossBuildHandshake(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds dun twice and runs two dunds")
+	}
+	t.Parallel() // its own processes and env
+
+	const oldBuild, newBuild = "v9.8.1", "v9.8.2"
+	src := filepath.Join(t.TempDir(), "src")
+	copyCheckout(t, src)
+	newV := bumpProtoVersion(t, filepath.Join(src, "proto", "proto.go"))
+	if newV != proto.Version+1 {
+		t.Fatalf("the copy's proto.Version is %d, want %d", newV, proto.Version+1)
+	}
+
+	bins := t.TempDir()
+	oldExe, newExe := filepath.Join(bins, "old", "dun"), filepath.Join(bins, "new", "dun")
+	var builds sync.WaitGroup
+	buildErr := make(chan string, 2)
+	for _, b := range []struct{ exe, dir, ver string }{
+		{oldExe, ".", oldBuild},
+		{newExe, filepath.Join(src, "cmd", "dun"), newBuild},
+	} {
+		// -trimpath: the copy's packages that did not change hit the build
+		// cache this tree's own builds filled.
+		args := []string{"build", "-trimpath", "-o", b.exe, "-ldflags", "-X main.version=" + b.ver}
+		if raceBuild {
+			args = append(args, "-race")
+		}
+		build := exec.Command("go", append(args, ".")...)
+		build.Dir = b.dir
+		build.Env = append(noGitEnv(), "GOWORK=off")
+		builds.Add(1)
+		go func() {
+			defer builds.Done()
+			if out, err := build.CombinedOutput(); err != nil {
+				buildErr <- fmt.Sprintf("go build %s: %v\n%s", b.ver, err, out)
+			}
+		}()
+	}
+	builds.Wait()
+	close(buildErr)
+	for e := range buildErr {
+		t.Fatal(e)
+	}
+
+	// The model an engine would reach: nothing here prompts, so anything is
+	// answered with a short stop.
+	llm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer llm.Close()
+
+	refusal := func(dundBuild string, dundV int, bridgeBuild string, bridgeV int) []string {
+		return []string{
+			fmt.Sprintf("dund (build %s) speaks protocol v%d", dundBuild, dundV),
+			fmt.Sprintf("this dun agent (build %s) speaks v%d", bridgeBuild, bridgeV),
+			"cannot work together",
+		}
+	}
+
+	t.Run("old dund", func(t *testing.T) {
+		d := startCrossDund(t, oldExe, llm.URL)
+		if err := d.bridge(t, oldExe); err != nil {
+			t.Fatalf("old bridge, old dund (the control): session/new: %v", err)
+		}
+		engines := len(engineInfos(d.engines()))
+		if engines == 0 {
+			t.Fatalf("the control's session made no engine in %s", d.engines())
+		}
+		wantCrossRefusal(t, "new bridge, old dund", d.bridge(t, newExe), refusal(oldBuild, proto.Version, newBuild, newV)...)
+		if n := len(engineInfos(d.engines())); n != engines {
+			t.Errorf("a refused bridge made a session: %d engines, was %d", n, engines)
+		}
+	})
+	t.Run("new dund", func(t *testing.T) {
+		d := startCrossDund(t, newExe, llm.URL)
+		wantCrossRefusal(t, "old bridge, new dund", d.bridge(t, oldExe), refusal(newBuild, newV, oldBuild, proto.Version)...)
+		if n := len(engineInfos(d.engines())); n != 0 {
+			t.Errorf("a refused bridge made a session: %d engines", n)
+		}
+	})
+}
+
+// bumpProtoVersion raises `const Version = N` in proto.go at path by one
+// and returns the new N. The line must be there exactly once: a test that
+// bumped nothing would refuse nothing.
+func bumpProtoVersion(t *testing.T, path string) int {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	re := regexp.MustCompile(`(?m)^const Version = (\d+)$`)
+	m := re.FindAllSubmatch(b, -1)
+	if len(m) != 1 {
+		t.Fatalf("%s: %d lines `const Version = N`, want 1", path, len(m))
+	}
+	n, _ := strconv.Atoi(string(m[0][1]))
+	n++
+	b = re.ReplaceAll(b, []byte("const Version = "+strconv.Itoa(n)))
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// wantCrossRefusal: err is the bridge's refusal of a dund, with words.
+func wantCrossRefusal(t *testing.T, pair string, err error, words ...string) {
+	t.Helper()
+	var re *sdk.RequestError
+	if !errors.As(err, &re) {
+		t.Errorf("%s: the handshake caught nothing: session/new answered %v", pair, err)
+		return
+	}
+	for _, w := range words {
+		if !strings.Contains(re.Message, w) {
+			t.Errorf("%s: the refusal %q lacks %q", pair, re.Message, w)
+		}
+	}
+}
+
+// crossDund is a dund one build runs, in a DUN_HOME of its own.
+type crossDund struct {
+	home string
+	env  []string
+}
+
+func (d *crossDund) engines() string { return filepath.Join(d.home, "dund", "engines") }
+
+// startCrossDund runs `exe dund serve` in a new DUN_HOME and waits for its
+// socket. Cleanup stops it (SIGTERM, which ends its engines), then kills by
+// pid any engine left and any dund a bridge started in this home.
+func startCrossDund(t *testing.T, exe, llmURL string) *crossDund {
+	t.Helper()
+	home, err := os.MkdirTemp("", "dx") // short: socket paths
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &crossDund{home: home, env: append(noGitEnv(), "DUN_HOME="+home, "HOME="+home, "XDG_RUNTIME_DIR="+home,
+		"DUN_REGISTRY=off", "DUN_NO_AUTOBUILD=1", "DUN_NO_SELFUPDATE=1", "DUN_MEMORY=0", "DUN_CODE_SEARCH=0",
+		"DUN_USER_RULES=0", "DUN_NO_BROWSER=1", "POLY_LSP_NO_DAEMON=1", "DUN_URL="+llmURL+"/v1", "DUN_MODEL=m",
+		"DUN_LLM_KEY=k", "DUN_CHILD=", "DUN_DUND=", "INVOCATION_ID=", "XPC_SERVICE_NAME=")}
+	logPath := filepath.Join(home, "dund.test.log")
+	logf, err := os.Create(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dund := exec.Command(exe, "dund", "--home", home, "serve")
+	dund.Env = d.env
+	dund.Stdout, dund.Stderr = logf, logf
+	if err := dund.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan struct{})
+	go func() { _ = dund.Wait(); close(exited) }()
+	t.Cleanup(func() {
+		_ = dund.Process.Signal(syscall.SIGTERM)
+		select {
+		case <-exited:
+		case <-time.After(30 * time.Second):
+			_ = dund.Process.Kill()
+			<-exited
+		}
+		for _, info := range engineInfos(d.engines()) {
+			_ = syscall.Kill(info.Pid, syscall.SIGKILL)
+		}
+		// A dund a bridge started (it found none listening): by the pid it
+		// wrote, never one of another home.
+		if b, err := os.ReadFile(filepath.Join(home, "dund.pid")); err == nil {
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && pid > 0 && pid != dund.Process.Pid {
+				if syscall.Kill(pid, 0) == nil {
+					t.Errorf("a bridge started its own dund (pid %d): the pair was not the one under test", pid)
+					_ = syscall.Kill(pid, syscall.SIGKILL)
+				}
+			}
+		}
+		logf.Close()
+		if t.Failed() {
+			b, _ := os.ReadFile(logPath)
+			t.Logf("dund log:\n%s", b)
+		}
+		os.RemoveAll(home)
+	})
+	sock := dundcli.Socket(home)
+	for deadline := time.Now().Add(30 * time.Second); ; {
+		if c, err := net.Dial("unix", sock); err == nil {
+			c.Close()
+			break
+		}
+		select {
+		case <-exited:
+			b, _ := os.ReadFile(logPath)
+			t.Fatalf("dund exited before it listened:\n%s", b)
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("dund did not listen at %s in 30s", sock)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return d
+}
+
+// bridge runs `exe acp` against d as an editor would — initialize, then
+// session/new in a new project dir — and returns session/new's error. The
+// bridge is stopped (stdin closed; killed by pid if it does not exit).
+func (d *crossDund) bridge(t *testing.T, exe string) error {
+	t.Helper()
+	cmd := exec.Command(exe, "acp")
+	cmd.Dir = t.TempDir()
+	cmd.Env = d.env
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stderr strings.Builder
+	cmd.Stderr = &syncWriter{w: &stderr}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(exited) }()
+	defer func() {
+		stdin.Close()
+		select {
+		case <-exited:
+		case <-time.After(10 * time.Second):
+			_ = cmd.Process.Kill()
+			<-exited
+		}
+		if t.Failed() {
+			t.Logf("%s acp stderr:\n%s", exe, stderr.String())
+		}
+	}()
+	cc := sdk.NewClientSideConnection(crossEditor{}, stdin, stdout)
+	cc.SetLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if _, err := cc.Initialize(ctx, sdk.InitializeRequest{ProtocolVersion: sdk.ProtocolVersionNumber}); err != nil {
+		t.Fatalf("%s acp: initialize: %v", exe, err)
+	}
+	_, err = cc.NewSession(ctx, sdk.NewSessionRequest{Cwd: t.TempDir(), McpServers: []sdk.McpServer{}})
+	return err
+}
+
+// syncWriter serializes writes to w: a process's stderr is copied in by a
+// goroutine while a failing test may read it.
+type syncWriter struct {
+	mu sync.Mutex
+	w  *strings.Builder
+}
+
+func (s *syncWriter) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.w.Write(p)
+}
+
+// crossEditor is an editor that offers nothing: no files, no terminals, no
+// answers. The handshake needs none.
+type crossEditor struct{}
+
+func (crossEditor) SessionUpdate(context.Context, sdk.SessionNotification) error { return nil }
+func (crossEditor) RequestPermission(ctx context.Context, _ sdk.RequestPermissionRequest) (sdk.RequestPermissionResponse, error) {
+	return sdk.RequestPermissionResponse{}, sdk.NewMethodNotFound("session/request_permission")
+}
+func (crossEditor) CompleteElicitation(context.Context, sdk.CompleteElicitationNotification) error {
+	return nil
+}
+func (crossEditor) CreateElicitation(context.Context, sdk.CreateElicitationRequest) (sdk.CreateElicitationResponse, error) {
+	return sdk.CreateElicitationResponse{}, sdk.NewMethodNotFound("elicitation/create")
+}
+func (crossEditor) ReadTextFile(context.Context, sdk.ReadTextFileRequest) (sdk.ReadTextFileResponse, error) {
+	return sdk.ReadTextFileResponse{}, sdk.NewMethodNotFound("fs/read_text_file")
+}
+func (crossEditor) WriteTextFile(context.Context, sdk.WriteTextFileRequest) (sdk.WriteTextFileResponse, error) {
+	return sdk.WriteTextFileResponse{}, sdk.NewMethodNotFound("fs/write_text_file")
+}
+func (crossEditor) CreateTerminal(context.Context, sdk.CreateTerminalRequest) (sdk.CreateTerminalResponse, error) {
+	return sdk.CreateTerminalResponse{}, sdk.NewMethodNotFound("terminal/create")
+}
+func (crossEditor) KillTerminal(context.Context, sdk.KillTerminalRequest) (sdk.KillTerminalResponse, error) {
+	return sdk.KillTerminalResponse{}, sdk.NewMethodNotFound("terminal/kill")
+}
+func (crossEditor) TerminalOutput(context.Context, sdk.TerminalOutputRequest) (sdk.TerminalOutputResponse, error) {
+	return sdk.TerminalOutputResponse{}, sdk.NewMethodNotFound("terminal/output")
+}
+func (crossEditor) ReleaseTerminal(context.Context, sdk.ReleaseTerminalRequest) (sdk.ReleaseTerminalResponse, error) {
+	return sdk.ReleaseTerminalResponse{}, sdk.NewMethodNotFound("terminal/release")
+}
+func (crossEditor) WaitForTerminalExit(context.Context, sdk.WaitForTerminalExitRequest) (sdk.WaitForTerminalExitResponse, error) {
+	return sdk.WaitForTerminalExitResponse{}, sdk.NewMethodNotFound("terminal/wait_for_exit")
+}
