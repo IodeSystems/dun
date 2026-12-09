@@ -1,6 +1,7 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { type ComponentProps, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AppState,
   FlatList,
   KeyboardAvoidingView,
   type NativeScrollEvent,
@@ -62,6 +63,7 @@ import { toggleAction, toolsRequest } from '@/lib/mcp';
 import { noStats, noteRequest } from '@/lib/stats';
 import { fromNewest, headerScroll, headerShow, headerStart } from '@/lib/headerhide';
 import { turnState } from '@/lib/turnstate';
+import { presence } from '@/lib/presence';
 import { shouldReload, upgradeLines } from '@/lib/upgrade';
 import { providerLine, type ProviderOp } from '@/lib/provider';
 import { font, space, TOUCH, useColors } from '@/lib/theme';
@@ -368,6 +370,28 @@ export default function Session() {
     [agents, plan],
   );
 
+  // The person is here (lib/presence): typing, scrolling, the composer's or
+  // the app's focus restart the engine's settle delay, at most every 10 s.
+  const ping = useMemo(
+    () =>
+      presence(async () => {
+        await auth.client?.request(Control, { id, target: 'presence', action: '' });
+      }),
+    [auth.client, id],
+  );
+  const idle = turnState(view).state === 'idle';
+  const hereRef = useRef(() => {});
+  useEffect(() => {
+    hereRef.current = () => ping(idle);
+  });
+  const here = useCallback(() => hereRef.current(), []);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') here();
+    });
+    return () => sub.remove();
+  }, [here]);
+
   // The header steps aside while the reader scrolls into the history (offset
   // 0 is the newest row: column-reverse on the web, inverted on native; the
   // web's offset runs negative; a bounce past either end is clamped) and
@@ -375,6 +399,7 @@ export default function Session() {
   // thresholds, content growth ignored). Reading the offset only: nothing
   // here sets it.
   function onScroll(e: NativeSyntheticEvent<NativeScrollEvent>) {
+    here();
     const ev = e.nativeEvent;
     const h = ev.contentSize?.height ?? -1;
     const max = h < 0 ? Infinity : h - (ev.layoutMeasurement?.height ?? 0);
@@ -598,7 +623,11 @@ export default function Session() {
                   fontSize: font.composer,
                 }}
                 value={text}
-                onChangeText={setText}
+                onChangeText={(t) => {
+                  setText(t);
+                  here();
+                }}
+                onFocus={here}
                 multiline
                 placeholder={
                   view.ask && !view.ask.noCustom ? 'or type an answer…' : 'ask dun to do something… (/ for commands)'
