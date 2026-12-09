@@ -4,7 +4,11 @@
 # BINDIR=…). It self-updates from this tree (cmd/dun/selfupdate.go). It also
 # runs `make web` when the installed web client is stale (missing, or a file
 # under mobile/ is newer than $(WEB_ROOT)/index.html) so dund finds it
-# without --web-root; with no pnpm on PATH it prints a note and skips that.
+# without --web-root; when node or pnpm cannot run (make doctor) it prints a
+# note and skips that.
+#
+# `make doctor` checks the toolchain each target needs, running every tool
+# (a Homebrew node whose dylib was upgraded away is on PATH and still dead).
 #
 # `make install-launcher` puts a LAUNCHER SCRIPT on your PATH instead
 # (tools/dun.sh): it rebuilds from this tree when anything changed and execs
@@ -39,7 +43,10 @@ DUN_BIN := $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/dun/dun
 # Where `make web` installs the built client that dund serves (--web-root).
 WEB_ROOT := $(if $(XDG_DATA_HOME),$(XDG_DATA_HOME),$(HOME)/.local/share)/dun/web
 
-.PHONY: build install install-launcher run test test-clients test-pinned test-changed test-pkg clean schema web ux webapp notices dist stage release sign-release site site-push
+.PHONY: doctor build install install-launcher run test test-clients test-pinned test-changed test-pkg clean schema web ux webapp notices dist stage release sign-release site site-push
+
+doctor: ## check the toolchain each target needs: every tool is run, not just found (tools/doctor.sh)
+	@tools/doctor.sh
 
 build: ## build ./dun (version + source stamped)
 	go build -ldflags "$(LDFLAGS)" -o dun ./cmd/dun
@@ -51,7 +58,7 @@ install: ## build the stamped binary into ~/.local/bin/dun (BINDIR=… to change
 	@echo "installed $(BINDIR)/dun @ $(VERSION)"
 	@case ":$$PATH:" in *":$(BINDIR):"*) ;; *) echo "note: $(BINDIR) is not on PATH";; esac
 	@if [ ! -f $(WEB_ROOT)/index.html ] || [ -n "$$(find mobile \( -path mobile/node_modules -o -path mobile/dist -o -path mobile/.expo \) -prune -o -type f -newer $(WEB_ROOT)/index.html -print -quit)" ]; then \
-	  if command -v pnpm >/dev/null 2>&1; then $(MAKE) web; else echo "note: web client is stale but pnpm is not on PATH; skipped (make web)"; fi; \
+	  if tools/doctor.sh web >/dev/null 2>&1; then $(MAKE) web; else echo "note: web client is stale but node or pnpm cannot run (make doctor); skipped (make web)"; fi; \
 	fi
 
 install-launcher: ## put the self-rebuilding launcher on PATH (dun is always the latest)
@@ -105,6 +112,7 @@ schema: ## regenerate mobile/schema.graphql from dund's operations
 	go run ./cmd/dun dund schema > mobile/schema.graphql
 
 web: ## build the client (mobile/, react-native-web) and install it for dund's --web-root
+	@tools/doctor.sh web >/dev/null || tools/doctor.sh web
 	cd mobile && pnpm install --frozen-lockfile && pnpm export:web
 	@rm -rf $(WEB_ROOT).new && mkdir -p $(dir $(WEB_ROOT)) && cp -r mobile/dist $(WEB_ROOT).new
 	printf '{"v":"%s"}\n' "$$(date -u +%Y%m%dT%H%M%SZ)" > $(WEB_ROOT).new/version.json
@@ -137,6 +145,7 @@ RELEASE_LDFLAGS := -s -w -X main.version=$(RELEASE_VERSION) -X main.channel=rele
 RELEASE_SUMMARY ?=
 
 webapp: ## the web app (mobile/, exported for the web) → internal/dundapi/webdist, which a release build embeds (pnpm, node)
+	@tools/doctor.sh webapp >/dev/null || tools/doctor.sh webapp
 	cd mobile && pnpm install --frozen-lockfile && pnpm run gen && pnpm run export:web
 	rm -rf internal/dundapi/webdist && cp -r mobile/dist internal/dundapi/webdist
 	printf '{"v":"%s"}\n' "$(VERSION)" > internal/dundapi/webdist/version.json
