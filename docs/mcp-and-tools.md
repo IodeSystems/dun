@@ -457,13 +457,29 @@ receipt of an edit.
 people to use dun": no `.dun/` created in a repo, no `.gitignore` entry asked of
 anyone. Code: `internal/project/project.go`, `internal/mcpserver/config.go` (`serverConfigPaths`).
 
-- `$DUN_HOME/projects.json` maps an absolute source dir to an id, written
-  temp-and-rename under flock. State lives in `$DUN_HOME/projects/<id>/`
-  (`dun.json`, `dun.local.json`, `worktrees/`, `overlays/`).
+- `$DUN_HOME/projects.json` maps a key or an absolute source dir to an id,
+  written temp-and-rename under flock. State lives in `$DUN_HOME/projects/<id>/`
+  (`dun.json`, `dun.local.json`, `worktrees/`, `overlays/`); sessions,
+  memory notes, strategies and dund's memories index are under the id too
+  (`project.Stores`).
 - **The id is minted at first sight** (`<slug>-<6 hex>`), not derived from the
   path: a path hash is unreadable by a human, and a bare directory name
-  collides between two checkouts of one repo. The cost: a moved repo gets a new
-  id and its old state is orphaned.
+  collides between two checkouts of one repo. It used to be found by path,
+  so a moved repo got a new id and its old state was orphaned. Since
+  2026-12-09 (decisions.md, "Project identity") a directory is found by, in
+  order: a **group** assigned to it or an ancestor (`dun project group <dir>
+  <name>`, `--clear`, `dun project groups`); its **repo's root commit**, as
+  raglit's project id; its **path** when it is not a repo with commits. A
+  moved clone keeps its id. `dun project list --orphaned` lists what no
+  directory resolves to, and `dun project relink <old> <new>` gives it to a
+  directory or renames it to another id; never merging two states, and
+  refused while dund runs.
+- **Two clones of one repo share the project.** The first seen is its home;
+  another clone is treated as a linked worktree always was: it reads the
+  project's settings, sessions and memory, and writes what is about itself
+  (switches, `paths.json` grants on its own absolute paths, `acp.json`,
+  session worktrees) to its own overlay. A clone that had state of its own
+  under an older id keeps it, and is told how to move it.
 - A git worktree of any kind maps to its source repo's id through
   `git rev-parse --git-common-dir`, and what dun writes for that worktree goes
   to an overlay that wins over the project's. Bare repos and submodules stand

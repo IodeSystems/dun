@@ -3996,3 +3996,63 @@ mechanism.
   session and in the benchmark runs, unasked. `/session-review extract`
   is the way to extract on demand meanwhile; the default is worth revisiting
   once the ledger has a month of churn-mode sessions.
+
+## Project identity: git repo, then dir; groups and relink (Carl 2026-12-09)
+
+Reverses the cost USER 2026-10-22 accepted ("a moved repo gets a new id and
+its old state is orphaned", mcp-and-tools.md, "Project registry"). Carl:
+"relink is good — perhaps even using something like an alt grouping, like
+git repo, and fallback to dir if missing, also allowing multi-groupings
+(assign a dir to a group)". Code: `internal/project/identity.go`,
+`relink.go`, `group.go`; `cmd/dun/projectscmd.go`.
+
+- **Resolution order**: a group assigned to the directory or an ancestor;
+  the repo's root commit (`git rev-list --max-parents=0 HEAD`, first line,
+  as raglit's project id; cached in the registry, checked with `cat-file`,
+  since rev-list walks the whole history); the path, for a directory that
+  is not a repo with commits. A key names a minted id, so ids stay
+  readable and every existing id keeps its files.
+- **Two clones share the project** (Carl's "group by git repo"). What a
+  person learns about a repo (memory, strategies, settings, sessions) is
+  about the repo, not one checkout of it. The stores that name a path stay
+  per checkout, by the mechanism linked worktrees already had: the first
+  checkout seen is the id's home; any other writes its switches (so
+  `paths.json` grants on its own absolute paths), `acp.json` and
+  `dun.local.json` to its overlay, which wins on read, and puts session
+  worktrees in `overlays/<clone>/worktrees/` (a worktree belongs to one
+  clone's `.git`, and its mount links point at that clone's siblings).
+  Sessions in two clones at once share the sessions directory as two
+  sessions in one checkout always did. Prune lists a clone's own `git
+  worktree list`, so it never sees another clone's trees.
+- **A moved home is taken over.** When the home path is gone, the checkout
+  that finds the id by its key, with no overlay of its own, becomes the
+  home (said once), and `git worktree repair` reconnects the session
+  worktrees. A clone that already has an overlay does not take over: its
+  own switches would be lost.
+- **Migration, once.** A key dun has not seen adopts the id the directory
+  had by path, and says so on stderr; nothing moves. A checkout whose own
+  id holds state, when its repo's key names another id, keeps its own and
+  is told so (once a process) with the two ways out: group it to keep it
+  apart quietly, or relink once one side is empty. Two non-empty states are
+  never merged, by migration, group or relink.
+- **Relink.** `<old>` is an id or the path it was registered under. To a
+  directory: the registry maps the directory's path and key to `<old>` in
+  one atomic write; an empty id the directory had meanwhile is dropped. To
+  an id: each store (`project.Stores`: `projects/`, `sessions/`, `memory/`,
+  `strategies/`, `dund/rag/`) is renamed under the registry lock, after a
+  journal (`$DUN_HOME/relink.json`) is written and before it is removed;
+  the next dun to take the lock finishes a journal a crash left, every step
+  skipping what is done. **Refused while dund runs**, not routed through
+  it: dund holds an id's rag indexes open and its sessions hold the id, and
+  a relink is rare enough to ask for a stop. No protocol change.
+- **Groups.** `dun project group <dir> <name>` (`--clear`, `groups`). A
+  new group takes the project of the checkout it is first assigned to; one
+  assigned inside a repo (a monorepo part, a linked worktree) starts its
+  own and leaves the repo's path record alone. Session worktrees of a
+  grouped part stay the repo's: they are made from the repo root.
+- **Costs.** Two repos whose root commits are equal (an identical first
+  commit by the same author in the same second, or a fork) are one project
+  until grouped apart; tests that build two repos give each its own first
+  commit. A HEAD on an orphan branch (gh-pages) is another root. An older
+  dun rewriting the registry drops `keys`, `homes`, `groups` and `roots`;
+  the next new dun re-adopts by path.

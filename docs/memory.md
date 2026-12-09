@@ -151,7 +151,10 @@ note's scope is its directory; `scope` on the memory call, `--scope` on
 memory|strategy|constraint [session|global] <name>` pick it.
 
 - **project** (the default): `~/.dun/memory/<project id>/`, in the
-  project's `memories` index.
+  project's `memories` index. The id follows the repo's root commit (or a
+  group), so a moved clone keeps its notes and two clones share them;
+  `dun project relink` moves the directory with the rest of an id's state
+  (mcp-and-tools.md, "Project registry").
 - **global**: `~/.dun/memory/@global/`, in the global set's index; a
   separate surfacing group (scores do not compare across indexes).
 - **session**: `<session>.memory/` beside the root session's log (as
