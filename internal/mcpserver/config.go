@@ -137,7 +137,7 @@ type Spec struct {
 	// Instance is how many connections the server gets: "shared" (or "", the
 	// default: one in dund for every session whose resolved spec is the
 	// same), "session" (the engine's own) or "agent" (one more per
-	// sub-agent). A built-in server's is fixed (builtinInstances).
+	// sub-agent). A built-in server's is fixed (Builtin.Instance).
 	Instance string `json:"instance,omitempty"`
 	// OAuth logs in to a remote server instead of sending a fixed Bearer:
 	// the token is obtained in the browser, kept in $DUN_HOME/oauth/<id>.json
@@ -313,7 +313,7 @@ const (
 
 // Instances a Spec.Instance may name (docs/mcp-and-tools.md, "One
 // connection per server"). "" means InstanceShared. InstanceWorkspace is no
-// switch value: it is poly-lsp's fixed one (builtinInstances).
+// switch value: it is poly-lsp's fixed one (Builtin.Instance).
 const (
 	InstanceShared    = "shared"
 	InstanceSession   = "session"

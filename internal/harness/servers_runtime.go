@@ -466,6 +466,9 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 	defer close(done)
 	go h.watchStart(s.ID, phase, timeout, done)
 	ext, isExt := h.extension(s.ID)
+	// A built-in is asked what it adds to the start (mcpserver/builtin.go);
+	// the start compares no server ids.
+	builtin, isBuiltin := mcpserver.LookupBuiltin(s.ID)
 	// A local command is resolved by mcpserver/tools.go before anything runs
 	// it (raglitAuth runs raglit): dun's own tools are its pinned copies
 	// under DUN_HOME, and a release build fetches a missing one here, saying
@@ -542,9 +545,12 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 			args = append(args, "--index-anyway")
 		}
 	}
-	// The /lsp language switches, to a build that takes them (lspkind.go).
-	if sup.LSP && s.ID == mcpserver.ServerCode {
-		args = append(slices.Clone(args), h.codeLSPArgs()...)
+	// What the built-in adds: poly-lsp's /lsp language switches, to a
+	// build that takes them (lspkind.go).
+	if isBuiltin {
+		if more := builtin.StartArgs(startHost{h: h, sup: sup}); len(more) > 0 {
+			args = append(slices.Clone(args), more...)
+		}
 	}
 	// One shared poly-lsp daemon for every session (USER 2026-10-24): one
 	// index and one child-LSP fleet per root instead of one per session
@@ -660,7 +666,7 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 	}
 	// Skills and prompts are read once, at start, so the tool rebuild below
 	// can list them. Only for an added server: the built-ins serve neither.
-	if err == nil && !mcpserver.IsBuiltin(s.ID) && h.parent == nil { // a child's catalog is its parent's
+	if err == nil && !isBuiltin && h.parent == nil { // a child's catalog is its parent's
 		h.discoverCatalog(ctx, s.ID)
 	}
 	if why := context.Cause(ctx); err != nil && parent.Err() == nil && why != nil && why != context.Canceled {
@@ -688,6 +694,21 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 	h.applyTools()
 	h.unmarkStarting(s.ID, gen)
 	return err
+}
+
+// startHost is what a session offers a built-in's start
+// (mcpserver.StartHost), for the binary about to start (sup).
+type startHost struct {
+	h   *Harness
+	sup IndexSupport
+}
+
+// LSPSwitches are the /lsp language switches, to a build that takes them.
+func (sh startHost) LSPSwitches() []string {
+	if !sh.sup.LSP {
+		return nil
+	}
+	return sh.h.codeLSPArgs()
 }
 
 // waitServerTools blocks until the named server has reported at least one tool,

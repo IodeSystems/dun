@@ -43,7 +43,7 @@ type Server struct {
 	Via string
 	// Instance is how many connections it gets, resolved: InstanceShared,
 	// InstanceSession or InstanceAgent; a built-in's fixed one
-	// (builtinInstances). See Spec.Instance.
+	// (Builtin.Instance). See Spec.Instance.
 	Instance string
 	// LeanMode is the resolved mode, LeanScripted or LeanDirect (Resolve).
 	LeanMode string
@@ -182,25 +182,26 @@ func NormalizeProject(name string) string {
 // poly-lsp and raglit are bundled extensions: their servers are their
 // manifests' (examples/extensions/, extension.go).
 func DefaultServers(workspace, raglitHome string) []Server {
-	code, _ := bundledExt(ServerCode)
-	docs, _ := bundledExt(ServerDocs)
-	return []Server{
-		bundledServer(code, workspace, raglitHome),
-		// raglit is the shared daemon, namespaced by PROJECT — not an
-		// --embedded index in a per-session temp dir ({{project}} and
-		// {{index}} in its manifest).
-		//
-		// The temp-dir form was wrong twice over. It re-embedded the entire
-		// workspace on every session and threw the result away on exit, and it
-		// opted out of the daemon that exists for exactly dun's shape: raglit's
-		// own comment says "N Claude sessions are N thin clients to ONE daemon
-		// (single writer + worker pool + LLM caller), not N processes fighting
-		// over the same index" — and this repo routinely runs seven at once.
-		//
-		// It also made durable memory impossible: anything written to a home
-		// that is deleted on exit cannot outlive the session that wrote it.
-		bundledServer(docs, workspace, raglitHome),
+	// Each built-in's own server (builtin.go): poly-lsp, then raglit.
+	//
+	// raglit is the shared daemon, namespaced by PROJECT — not an
+	// --embedded index in a per-session temp dir ({{project}} and
+	// {{index}} in its manifest).
+	//
+	// The temp-dir form was wrong twice over. It re-embedded the entire
+	// workspace on every session and threw the result away on exit, and it
+	// opted out of the daemon that exists for exactly dun's shape: raglit's
+	// own comment says "N Claude sessions are N thin clients to ONE daemon
+	// (single writer + worker pool + LLM caller), not N processes fighting
+	// over the same index" — and this repo routinely runs seven at once.
+	//
+	// It also made durable memory impossible: anything written to a home
+	// that is deleted on exit cannot outlive the session that wrote it.
+	var out []Server
+	for _, b := range Builtins() {
+		out = append(out, b.Server(workspace, raglitHome))
 	}
+	return out
 }
 
 // bundledServer is a bundled extension's server for workspace, its
@@ -220,30 +221,6 @@ const (
 	ServerCode = "poly-lsp" // poly-lsp-mcp — /lsp
 	ServerDocs = "raglit"   // raglit — /rag
 )
-
-// builtinInstance is a built-in server's fixed instance and why it is
-// fixed: the instance switch (Spec.Instance) is refused for these, and
-// the /mcp table shows this value, marked built-in.
-type builtinInstance struct{ instance, why string }
-
-// builtinInstances are the built-in servers' fixed instances, the one place
-// they are declared (scope.go resolve and harness SetServerInstance read it).
-var builtinInstances = map[string]builtinInstance{
-	// The engine starts a poly-lsp-mcp proxy per session; with --daemon the
-	// proxies share one daemon, which holds one index and one LSP fleet per
-	// root ({{workspace}}).
-	ServerCode: {InstanceWorkspace, "its daemon keeps one index per workspace"},
-	// `raglit serve` is a thin per-session client of the one per-user
-	// raglit daemon, which holds every project's index.
-	ServerDocs: {InstanceShared, "every session's raglit is a client of one raglit daemon"},
-}
-
-// BuiltinInstance is id's fixed instance and why, ok=false for a server
-// that is not built in.
-func BuiltinInstance(id string) (instance, why string, ok bool) {
-	b, ok := builtinInstances[CanonicalID(id)]
-	return b.instance, b.why, ok
-}
 
 // legacyServerIDs are the ids the two optional servers had before they were
 // named for what they are. Files and sidecars may still hold them.
@@ -266,13 +243,6 @@ func HiddenBy(name string, disable []string) string {
 		}
 	}
 	return ""
-}
-
-// IsBuiltin reports whether id is one of dun's own servers: the bundled
-// extensions.
-func IsBuiltin(id string) bool {
-	_, ok := bundledExt(id)
-	return ok
 }
 
 // IDPattern is what /mcp add accepts as an id: it becomes the tool

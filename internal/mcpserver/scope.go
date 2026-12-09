@@ -79,7 +79,7 @@ type Scopes struct {
 	ViaFrom                  string // the scope that decided Via, or ViaFromDefault*; "" for a built-in
 	// The instance switch at each scope ("", InstanceShared, InstanceSession,
 	// InstanceAgent) and the scope that decided Server.Instance; "" for a
-	// built-in, whose instance is fixed (builtinInstances).
+	// built-in, whose instance is fixed (Builtin.Instance).
 	InstanceGlobal, InstanceProject, InstanceSession string
 	InstanceFrom                                     string
 	// Indexes switched on (attached) and off (detached) at each scope

@@ -158,10 +158,14 @@ A child's own instances start with it and do not follow a later switch in
 the session; the next child, or the child's restart, reads the switches
 again.
 
-Not switchable: the built-in servers. Each declares its fixed instance in
-one place beside the built-in definitions (`builtinInstances`,
-`internal/mcpserver/defs.go`); the refusal reads it, and the `/mcp` table shows it as
-`<instance> (built-in)` (USER 2026-11-06):
+Not switchable: the built-in servers. Each built-in is one implementation
+of the `Builtin` interface registered in one table
+(`internal/mcpserver/builtin.go`), and declares its fixed instance there
+(`Instance`); the refusal reads it, and the `/mcp` table shows it as
+`<instance> (built-in)` (USER 2026-11-06). The same interface gives a
+built-in's server for a workspace, whether a start probes its binary for
+the index protocol, and what a start adds to its argv: the start path
+(`startServer`) asks it and compares no server ids.
 
 - poly-lsp: `workspace`. The engine starts a proxy per session; with
   `--daemon` the proxies share one daemon, which keeps one index and one LSP

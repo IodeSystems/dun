@@ -180,9 +180,17 @@ func parseIndexNote(params map[string]any) (indexNote, bool) {
 const polyLSPCommand = "poly-lsp-mcp"
 
 // asksIndex reports whether dun asks s's binary whether it speaks the index
-// protocol: poly-lsp-mcp by name, or the code server.
+// protocol: poly-lsp-mcp by name, or a built-in that probes it
+// (mcpserver.Builtin.ProbesIndex).
 func asksIndex(s mcpserver.Server) bool {
-	return s.URL == "" && s.Command != "" && (filepath.Base(s.Command) == polyLSPCommand || s.ID == mcpserver.ServerCode)
+	if s.URL != "" || s.Command == "" {
+		return false
+	}
+	if filepath.Base(s.Command) == polyLSPCommand {
+		return true
+	}
+	b, ok := mcpserver.LookupBuiltin(s.ID)
+	return ok && b.ProbesIndex()
 }
 
 // IndexSupport is what a poly-lsp-mcp binary takes of the index protocol.
