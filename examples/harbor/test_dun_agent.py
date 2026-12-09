@@ -168,6 +168,14 @@ class T(unittest.TestCase):
             self.assertIsNone(da.agent_deadline_sec(trial))  # no agent timeout
             self.assertIsNone(da.agent_deadline_sec(d / "missing"))
 
+    def test_old_mode_only_when_asked(self):
+        # No profile is the default (lean): dunctl's dir on PATH, not dun's.
+        for env in ({}, {"DUN_PROFILE": "default"}, {"DUN_PROFILE": "lean"}, {"DUN_LEAN": "1"},
+                    {"DUN_PROFILE": "lean", "DUN_LEAN": "0"}):
+            self.assertFalse(da.old_mode(env), env)
+        for env in ({"DUN_PROFILE": " Legacy "}, {"DUN_LEAN": "0"}, {"DUN_LEAN": "off"}):
+            self.assertTrue(da.old_mode(env), env)
+
 
 if __name__ == "__main__":
     unittest.main()

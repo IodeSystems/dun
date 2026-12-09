@@ -111,6 +111,16 @@ TIMEOUT = os.environ.get("DUN_HARBOR_TIMEOUT", "24h")
 EXIT_STATUS = "rc=$?; echo dun exit $rc >> /logs/agent/dun.stderr; exit $rc"
 
 
+def old_mode(env: dict) -> bool:
+    """The run asks for the removed legacy mode (a pinned old DUN_HARBOR_BIN):
+    DUN_PROFILE=legacy, else DUN_LEAN 0, false, off or no. Nothing set is the
+    default profile (lean), as dun reads it."""
+    prof = env.get("DUN_PROFILE", "").strip().lower()
+    if prof:
+        return prof == "legacy"
+    return env.get("DUN_LEAN", "").strip().lower() in ("0", "false", "off", "no")
+
+
 def agent_deadline_sec(trial_dir: Path) -> "float | None":
     """The trial's agent timeout, less a margin, in seconds; None when unknown.
 
@@ -483,19 +493,14 @@ class Dun(BaseInstalledAgent):
         finally:
             os.unlink(f.name)
         # The image's own PATH (an ENV in its Dockerfile) stays: dun's dir goes in
-        # front. In lean mode only dunctl's dir does, and dun runs by absolute path.
-        # (As dun reads it: DUN_PROFILE first, then DUN_LEAN; 0, false, off, no
-        # and legacy are the old mode: only a pinned old DUN_HARBOR_BIN takes
-        # them; this checks which dir goes on PATH.)
-        prof = env.get("DUN_PROFILE", "").strip().lower()
-        if prof:
-            is_lean = prof in ("default", "lean")
-        else:
-            is_lean = env.get("DUN_LEAN", "").strip().lower() not in ("", "0", "false", "off", "no")
-        if is_lean:
-            path, dun = CTL_DIR, f"{REMOTE}/dun"
-        else:
+        # front. In lean mode only dunctl's dir does, and dun runs by absolute path;
+        # the old mode (old_mode: only a pinned old DUN_HARBOR_BIN takes it) puts
+        # dun's dir there. Before 2026-12-09 a run naming no profile got the old
+        # mode's PATH while a current dun ran lean.
+        if old_mode(env):
             path, dun = REMOTE, "dun"
+        else:
+            path, dun = CTL_DIR, f"{REMOTE}/dun"
         try:
             await self.exec_as_agent(
                 environment,
