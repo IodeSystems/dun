@@ -226,6 +226,9 @@ func TestForgetSession_LeavesNothingToResume(t *testing.T) {
 	os.MkdirAll(filepath.Join(dir, "overflow", id), 0o700)
 	os.WriteFile(filepath.Join(dir, "overflow", id, "eval-1.txt"), []byte("x"), 0o600)
 	os.MkdirAll(filepath.Join(dir, "overflow", id+".sub1"), 0o700)
+	os.MkdirAll(filepath.Join(dir, id+".memory"), 0o755) // session-scope notes
+	os.WriteFile(filepath.Join(dir, id+".memory", "n.md"), []byte("x"), 0o644)
+	os.MkdirAll(filepath.Join(dir, id+".strategies"), 0o755)
 	keep := filepath.Join(dir, "overflow", id+"0") // another session sharing the prefix
 	os.MkdirAll(keep, 0o700)
 
@@ -245,6 +248,11 @@ func TestForgetSession_LeavesNothingToResume(t *testing.T) {
 	for _, d := range []string{id, id + ".sub1"} {
 		if _, err := os.Stat(filepath.Join(dir, "overflow", d)); err == nil {
 			t.Errorf("the shell's saved output %q should go with the session", d)
+		}
+	}
+	for _, d := range []string{id + ".memory", id + ".strategies"} {
+		if _, err := os.Stat(filepath.Join(dir, d)); err == nil {
+			t.Errorf("%s: session-scope notes live with the session", d)
 		}
 	}
 	if _, err := os.Stat(keep); err != nil {

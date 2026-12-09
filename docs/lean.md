@@ -324,7 +324,7 @@ dunctl skill ls | show <name>   (the skills the session can use: ~/.claude/skill
 dunctl loop [ls] | next <interval> [--reason "…"] | stop [--reason "…"]   (this session's /loop; next and stop: the loop that fired last; docs/scheduling.md)
 dunctl session [show] | parent   (this session's facts; a sub-agent's parent and step)
 dunctl sessions                  (the user's other live root sessions under dund; read only)
-dunctl memory search "<query>" | add "<note>" [--question "…"] [--kind memory|strategy|constraint] [--name …] [--tags a,b] [--global] [--public] | rm <id> --why "…" --source user|code
+dunctl memory search "<query>" | add "<note>" [--question "…"] [--kind memory|strategy|constraint] [--name …] [--tags a,b] [--scope session|project|global] | rm <id> --why "…" --source user|code
 dunctl search "<query>" [--in code,docs,memory,sessions] [--limit N] [--path <glob>]   (root and child; ranked hits: file:lines, symbol, score, 3 snippet lines)
 dunctl ask "<question>" --option A --option B [--recommend A] [--multi] [--timeout 5m]   (root: the user; a child: its parent)
 dunctl recap [--summary "…"] [--from "<phrase>"] [--keep a,b] [--drop c] [< summary.md]
@@ -442,8 +442,8 @@ What the model gets:
   removes code and docs from the verb (said when asked with `--in`) and
   from the prompt line; with no source left (also `DUN_MEMORY=0`) the verb
   line is not in the prompt.
-- `dunctl memory add|search|rm` (a child may add and search, project or
-  `--global` as the root, and add a memory or a strategy; rm is the
+- `dunctl memory add|search|rm` (a child may add and search, at any
+  `--scope` as the root; its session scope is the root's, and add a memory or a strategy; rm is the
   parent's: a child's rm is refused, and it tells its parent in its
   report. A child's `--kind constraint` is refused: constraints come from
   the user, and the child names the rule in its report). add is the memory tool's add; rm is its void, with the

@@ -211,6 +211,35 @@ func TestLeanMemory_ChildAddsWithProvenance(t *testing.T) {
 	}
 }
 
+// --scope session puts the note beside the session's log; the session and
+// its children find it (a child's directory is its root's), /memories
+// lists it as session.
+func TestLeanMemory_SessionScope(t *testing.T) {
+	h, _, _ := leanMemHarness(t)
+	out, msg := ctlCall(t, h, h.lean.token, "memory.add", map[string]any{"content": "This run deploys to the zebra cluster.",
+		"question": "which cluster this run?", "name": "run-cluster", "scope": "session"})
+	if msg != "" || !strings.Contains(out, "(session)") {
+		t.Fatalf("session add: %q %q", out, msg)
+	}
+	dir := strings.TrimSuffix(h.cfg.SessionFile, ".jsonl") + ".memory"
+	if ps, _ := filepath.Glob(filepath.Join(dir, "*.md")); len(ps) != 1 {
+		t.Fatalf("notes in %s: %v", dir, ps)
+	}
+	if out, _ = ctlCall(t, h, h.lean.token, "memory.search", map[string]any{"query": "zebra cluster"}); !strings.Contains(out, "memory:run-cluster") {
+		t.Errorf("search: %q", out)
+	}
+	if got := h.Memories(); len(got) != 1 || got[0].Scope != memory.ScopeSession {
+		t.Errorf("memories: %+v", got)
+	}
+	kid := &Harness{parent: h}
+	if got := kid.sessionStoreDir(".memory"); got != dir {
+		t.Errorf("child's session directory %q, want the root's %q", got, dir)
+	}
+	if _, msg = ctlCall(t, h, h.lean.token, "memory.add", map[string]any{"content": "x", "scope": "team"}); !strings.Contains(msg, "scope") {
+		t.Errorf("unknown scope: %q", msg)
+	}
+}
+
 // A child may add memory notes and strategies, not constraints: the user
 // sets constraints, and a child never hears the user.
 func TestLeanMemory_ChildNoConstraint(t *testing.T) {

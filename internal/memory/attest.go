@@ -134,11 +134,13 @@ type Info struct {
 	Confirmed string `json:"confirmed,omitempty"`
 	// StaleConfirm: confirmed once, then changed — the confirmation was of
 	// text the note no longer says.
-	StaleConfirm bool     `json:"staleConfirm,omitempty"`
-	Void         bool     `json:"void,omitempty"`
-	VoidWhy      string   `json:"voidWhy,omitempty"`
-	Global       bool     `json:"global,omitempty"` // scope global: in every project
-	Tags         []string `json:"tags,omitempty"`
+	StaleConfirm bool   `json:"staleConfirm,omitempty"`
+	Void         bool   `json:"void,omitempty"`
+	VoidWhy      string `json:"voidWhy,omitempty"`
+	Global       bool   `json:"global,omitempty"` // scope global: in every project
+	// Scope is session, project or global (Global is scope global).
+	Scope string   `json:"scope,omitempty"`
+	Tags  []string `json:"tags,omitempty"`
 	// Kind is memory, strategy or constraint; Name its short name, and
 	// Kind:Name the path file_read takes. Important: shown in every
 	// session (kinds.go).
@@ -170,7 +172,7 @@ func (m *Store) List() []Info {
 			base := strings.TrimSuffix(p, voidSuffix)
 			info := Info{File: filepath.Base(base), Question: n.meta["question"], Body: n.body,
 				Date: n.meta["date"], Void: strings.HasSuffix(p, voidSuffix),
-				Global: m.global != "" && filepath.Dir(p) == m.global, Tags: noteTags(n.meta),
+				Global: m.Scope(p) == ScopeGlobal, Scope: m.Scope(p), Tags: noteTags(n.meta),
 				Kind: noteKind(n.meta), Name: noteNameOf(base, n.meta), Important: n.meta["important"] == "true", path: base}
 			cur := n.unit()
 			for _, e := range ReadAttest(base) {

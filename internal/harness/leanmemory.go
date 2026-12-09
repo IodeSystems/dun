@@ -28,8 +28,8 @@ type leanMemoryParams struct {
 	Kind     string   `json:"kind"`
 	Name     string   `json:"name"`
 	Tags     []string `json:"tags"`
-	Global   bool     `json:"global"`
-	Public   bool     `json:"public"`
+	Scope    string   `json:"scope"`
+	Global   bool     `json:"global"` // --scope global
 	ID       string   `json:"id"`
 	Why      string   `json:"why"`
 	Source   string   `json:"source"`
@@ -49,12 +49,12 @@ func (h *Harness) leanMemory(dispatch agent.ToolDispatcher) (agent.ToolDispatche
 	if l == nil {
 		return dispatch, nil, nil
 	}
-	m := memory.NotesFor(l, h.cfg.Workspace)
+	m := h.notesFor(l, h.cfg.Workspace)
 	h.memory.Store(m)
 	memF := memory.NewFinder(l, m, h.listedImportant)
 	var stratF *memory.Finder
 	if sl := h.stratLink(); sl != nil {
-		s := memory.StrategiesFor(sl, h.cfg.Workspace)
+		s := h.strategiesFor(sl, h.cfg.Workspace)
 		h.strategies.Store(s)
 		stratF = memory.NewFinder(sl, s, h.listedImportant)
 	}
@@ -93,7 +93,7 @@ func (h *Harness) leanMemoryLine() string {
 // leanSystemMemoryChild is a sub-agent's line: add and search, no rm. The
 // notes it adds are tagged for its parent's review.
 const leanSystemMemoryChild = "\nMemory: notes saved for this project come back when relevant. " +
-	"`dunctl memory add \"<fact>\" --question \"<question it answers>\"` saves one (only what the code and docs cannot tell; --global for all projects); " +
+	"`dunctl memory add \"<fact>\" --question \"<question it answers>\"` saves one (only what the code and docs cannot tell; --scope session for this session only, --scope global for all projects); " +
 	"`dunctl memory search \"<words>\"`. You cannot remove notes."
 
 const leanSystemMemory = "\nMemory: notes saved for this project come back to you when relevant. " +
@@ -217,9 +217,9 @@ const childNoteTag = "from-child"
 // note's provenance for a sub-agent's note, "" for the root's.
 func (h *Harness) leanMemoryAdd(p leanMemoryParams, by string) (string, error) {
 	a := map[string]any{"action": "add", "content": p.Content, "question": p.Question, "kind": p.Kind,
-		"name": p.Name, "tags": p.Tags, "public": p.Public}
-	if p.Global {
-		a["scope"] = "global"
+		"name": p.Name, "tags": p.Tags, "scope": p.Scope}
+	if p.Global && p.Scope == "" {
+		a["scope"] = memory.ScopeGlobal
 	}
 	return h.leanMemoryCallBy(a, by)
 }

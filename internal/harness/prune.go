@@ -522,6 +522,12 @@ func forgetSession(root, id string, keepFolds bool) {
 	}
 	// /journal now's entries.
 	_ = os.RemoveAll(JournalDir(SessionFile(root, id)))
+	// Its session-scope notes, strategies and constraints (memories.go):
+	// they live with the session. Their dund documents stay until the
+	// index drops them; a search skips a file that is gone.
+	for _, suf := range []string{".memory", ".strategies"} {
+		_ = os.RemoveAll(strings.TrimSuffix(SessionFile(root, id), ".jsonl") + suf)
+	}
 	_ = os.Remove(turnsFile(SessionFile(root, id))) // the turn count (ledger.go)
 	// The shell's saved output (Harness.overflowDir), the children's too.
 	over, _ := filepath.Glob(filepath.Join(RootDir(root), "overflow", id+".*"))

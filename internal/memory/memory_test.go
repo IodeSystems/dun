@@ -59,10 +59,13 @@ func TestMemory_AddWritesAnIndexedNote(t *testing.T) {
 	}
 	b, _ := os.ReadFile(paths[0])
 	for _, want := range []string{"question: Why no git stash in this repo?\n", "date: 2026-10-21\n",
-		"session: s1\n", "commit: abc123\n", "public: false\n", "---\nNever stash"} {
+		"session: s1\n", "commit: abc123\n", "---\nNever stash"} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("note lacks %q:\n%s", want, b)
 		}
+	}
+	if strings.Contains(string(b), "public:") {
+		t.Errorf("public is no longer written:\n%s", b)
 	}
 	if len(*ingested) != 1 || (*ingested)[0] != paths[0] {
 		t.Errorf("want the note ingested, got %v", *ingested)

@@ -3817,3 +3817,22 @@ what settles it. Scripts: the token split reads dun.jsonl's cumulative
 - **Rejected**: rewriting saved `.0` to `.1` (keeps the old wire, but the
   value then says what Carl's scale does not); spreading `.1`-`.9` anew
   over the ladder (every saved decimal would move a rung).
+
+## Memory scopes: global, project, session (Carl 2026-12-09)
+
+Carl: "memory: public is weird, we should stick to conventions: global,
+project, session". `memory.md`, "Scopes".
+
+- **Three scopes, the convention `/mcp`, `/file` and the switches use.**
+  project (the default) and global as before; session is new: the root
+  session's `<session>.memory/` (and `<session>.strategies/`), beside its
+  log as `<session>.folds/` is, so it goes with `/close`. It is indexed in
+  the project's `memories` index rather than an index of its own: it ranks
+  with the project's notes, and the store's directory filter keeps another
+  session's out. A sub-agent's session scope is its root's.
+- **`public` is dropped** from the memory call, `dunctl memory add` and
+  the frontmatter. It was recorded and changed nothing locally (USER
+  2026-10-21); with raglit it chose the layer a note uploads to; now
+  every note goes to the private one. An old note's `public` line is
+  read and ignored, except that a void still forgets the note from the
+  public layer it was uploaded to.

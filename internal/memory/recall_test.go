@@ -246,6 +246,64 @@ func TestMemRecall_DundDownDegradesAndReconcilesOnReconnect(t *testing.T) {
 	}
 }
 
+// A session note lives in the session's directory and goes into the
+// project's index; a search finds it in that session and its children (the
+// same directory), never in another session; the sync sends it; /memories
+// lists it as session.
+func TestMemRecall_SessionScope(t *testing.T) {
+	f := &fakeRag{}
+	m, mf, _ := memWith(t, f)
+	sess := filepath.Join(t.TempDir(), "s1.memory")
+	m.WithSession(sess)
+	out, err := m.apply(toolArgs{Action: "add", Content: "This run targets the zebra cluster.", Question: "which cluster?", Scope: "session"}, NoteMeta{})
+	if err != nil || !strings.Contains(out, "(session)") {
+		t.Fatalf("session add: %q %v", out, err)
+	}
+	if len(f.ingests) != 1 || f.ingests[0].Project != "proj" || filepath.Dir(f.ingests[0].Path) != sess {
+		t.Fatalf("ingest %+v, want the project's index from the session's directory", f.ingests)
+	}
+	note := f.ingests[0].Path
+	other := filepath.Join(t.TempDir(), "s2.memory", "x.md")
+	f.hits = map[string][]proto.RagHit{"proj": {
+		{Path: "file://" + note, Title: "which cluster?", Score: 0.4, Matched: 1, Terms: 1},
+		{Path: "file://" + other, Title: "another session's", Score: 0.5, Matched: 1, Terms: 1},
+	}}
+	hits, err := mf.Find(context.Background(), []string{"zebra cluster"})
+	if err != nil || len(hits) != 1 || hits[0].DocID != note {
+		t.Fatalf("hits %+v %v, want this session's note only", hits, err)
+	}
+	if g := m.Group(note); g != GroupMemory {
+		t.Errorf("group %q, want the project's", g)
+	}
+	// A child's store over the root's session directory sees it.
+	child := NotesFor(mf.l, t.TempDir()).WithSession(sess)
+	child.dir = m.dir
+	if p := child.Named(KindMemory, "which-cluster"); p != note {
+		t.Errorf("child Named = %q, want %q", p, note)
+	}
+	ls := m.List()
+	if len(ls) != 1 || ls[0].Scope != ScopeSession || ls[0].Global {
+		t.Errorf("list %+v", ls)
+	}
+	if _, err := NotesFor(mf.l, t.TempDir()).apply(toolArgs{Action: "add", Content: "x", Scope: "session"}, NoteMeta{}); err == nil {
+		t.Error("a session add with no session directory was taken")
+	}
+	// The sync sends the session's directory under the project.
+	f.mu.Lock()
+	f.syncs = nil
+	f.mu.Unlock()
+	NewLink(f, "proj", nil).syncOnce(m)
+	found := false
+	for _, s := range f.syncCalls() {
+		for _, fl := range s.Files {
+			found = found || (fl.Path == note && s.Project == "proj")
+		}
+	}
+	if !found {
+		t.Errorf("syncs %+v lack the session note", f.syncCalls())
+	}
+}
+
 func waitFor(t *testing.T, limit time.Duration, ok func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(limit)
@@ -313,9 +371,9 @@ func memWithRaglit(t *testing.T, f *fakeRag, rc *fakeRaglitClient) (*Store, ragl
 	return m, reg
 }
 
-// A note goes to the private layer by default, to the public layer when
-// public: true; a refine re-uploads the same name to the same layer; a void
-// forgets it from that layer and keeps the file; a layer failure leaves the
+// A note goes to the private layer; a refine re-uploads the same name to
+// it; a void forgets it from the layer it went to (the public one for an
+// old public: true note) and keeps the file; a layer failure leaves the
 // note saved locally.
 func TestMemRecall_RaglitLayers(t *testing.T) {
 	f := &fakeRag{}
@@ -324,13 +382,14 @@ func TestMemRecall_RaglitLayers(t *testing.T) {
 	if _, err := m.apply(toolArgs{Action: "add", Content: "Builds need CGO off.", Question: "how to build?"}, NoteMeta{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.apply(toolArgs{Action: "add", Content: "The deploy uses the canary lane.", Public: true}, NoteMeta{}); err != nil {
+	if _, err := m.apply(toolArgs{Action: "add", Content: "The deploy uses the canary lane."}, NoteMeta{}); err != nil {
 		t.Fatal(err)
 	}
 	rc.mu.Lock()
-	if len(rc.uploads) != 2 || rc.uploads[0].index != reg.Private || rc.uploads[1].index != reg.Public {
-		t.Fatalf("uploads %+v, want private then public", rc.uploads)
+	if len(rc.uploads) != 2 || rc.uploads[0].index != reg.Private || rc.uploads[1].index != reg.Private {
+		t.Fatalf("uploads %+v, want both private", rc.uploads)
 	}
+	p1 := rc.uploads[1].name
 	p0 := rc.uploads[0].name // the document name: the note's file name
 	rc.mu.Unlock()
 	// The daemon's path is in the note's frontmatter, so the void forgets
@@ -356,7 +415,10 @@ func TestMemRecall_RaglitLayers(t *testing.T) {
 		t.Fatalf("refine uploads %+v, want the same name to the private layer", rc.uploads)
 	}
 	rc.mu.Unlock()
-	// A void forgets the note from its layer and keeps the file.
+	// An old note uploaded public: a void forgets it from the public layer.
+	canary, _ := m.find("canary")
+	setNoteField(canary, "public", "true")
+	setNoteField(canary, "raglit_path", "/layers/"+reg.Public+"/"+p1)
 	if _, err := m.apply(toolArgs{Action: "void", OldText: "canary", Why: "w", Source: "user"}, NoteMeta{}); err != nil {
 		t.Fatal(err)
 	}

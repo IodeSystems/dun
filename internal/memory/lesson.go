@@ -461,7 +461,7 @@ func (st Stores) reviewCandidate(verb, arg string, meta NoteMeta) (string, error
 	}
 	n.meta["confirmed"] = m.now().Format("2006-01-02")
 	tags := slices.DeleteFunc(noteTags(n.meta), func(t string) bool { return t == CandidateTag })
-	down, err := m.write(path, toolArgs{Content: n.body, Question: n.meta["question"], Public: n.meta["public"] == "true", Tags: tags},
+	down, err := m.write(path, toolArgs{Content: n.body, Question: n.meta["question"], Tags: tags},
 		NoteMeta{extra: n.meta, tagOnly: true})
 	if err != nil {
 		return "", err

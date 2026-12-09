@@ -60,7 +60,7 @@ probes written by the author of the notes.
 - **Project and global notes are separate groups** (USER 2026-11-08): they
   are two dund indexes, so each group is ranked in its own index and passes
   the rule on its own. A pass can surface one of each; the project note
-  comes first.
+  comes first. A session note is in the project's index and group.
 - With one or two notes the margin has no runner-up, so any word overlap
   surfaces a note; the rule works as notes accumulate.
 
@@ -83,11 +83,11 @@ dun's decisions:
   as `/remember [text]`.
 - **Writes go straight to disk, no approval step** (USER), after a scan that
   refuses control and format characters, chat-template tokens, and over 1200
-  chars. A note is one file in `~/.dun/memory/<project>/`, or
-  `~/.dun/memory/@global/` for scope global (frontmatter: name, question, date,
-  session, commit, tags, important, public), indexed in dund's `memories` index of the
-  project or of the global set. Local first (USER 2026-10-21); `public` is
-  recorded and changes nothing yet.
+  chars. A note is one file in a scope's directory (Scopes, below;
+  frontmatter: name, question, date, session, commit, tags, important),
+  indexed in dund's `memories` index of the project or of the global set.
+  Local first (USER 2026-10-21). An old note's `public` line is read and
+  ignored; none is written (Carl 2026-12-09).
 - **Sub-agents (lean; Carl 2026-11-30)** add and search notes and
   strategies, project or global as the root does; only the parent removes
   (a child's rm is refused). A child cannot add a constraint (refused:
@@ -125,6 +125,36 @@ dun's decisions:
   the `include_usage` chunk, so their stats were 0.
 - The note text must not invent a reason: asking for "why it holds"
   unconditionally made the model make one up.
+
+## Scopes
+
+(Carl 2026-12-09: "we should stick to conventions: global, project,
+session", the scopes `/mcp`, `/file` and the switches already use.) A
+note's scope is its directory; `scope` on the memory call, `--scope` on
+`dunctl memory add` (`--global` is `--scope global`), and `/memories add
+memory|strategy|constraint [session|global] <name>` pick it.
+
+- **project** (the default): `~/.dun/memory/<project id>/`, in the
+  project's `memories` index.
+- **global**: `~/.dun/memory/@global/`, in the global set's index; a
+  separate surfacing group (scores do not compare across indexes).
+- **session**: `<session>.memory/` beside the root session's log (as
+  `<session>.folds/` is), `<session>.strategies/` for strategies and
+  constraints. It goes into the project's index, so it ranks with the
+  project's notes; a search keeps only files in the store's directories,
+  so another session's note never surfaces. A sub-agent's session
+  directory is its root's: it reads and adds there as the root does.
+  `/close` (ForgetSession) removes the directories with the session; their
+  documents stay in the index until it drops them, and a search skips a
+  file that is gone. A session with no log (in memory) has no session
+  scope.
+- A name in several scopes resolves to the nearest: session, project,
+  global. `/memories` tags a session or global item with its scope, and the
+  standing list says "this session", "this project" or "every project".
+- `public` is gone from the call and the frontmatter: a note is private
+  (raglit's private layer when a project is registered). An old note that
+  says `public: true` is uploaded private when next written; a void still
+  forgets it from the public layer it went to.
 
 ## Staleness is checked at the moment of use
 
@@ -184,10 +214,12 @@ carries the caveat and the invitation** (`internal/harness/notify.go`, group mem
 
 ## Sharing (designed with raglit, not built in dun)
 
-Two axes: scope (project or user) and visibility (private or public). Decisions
-(USER 2026-10-19/20):
+Two axes were designed: scope and visibility (private or public). Decisions
+(USER 2026-10-19/20); visibility was dropped from dun on 2026-12-09 (Carl:
+"public is weird"), so every note is private and sharing waits for a
+design that needs it:
 
-- A write is private unless the call says `public:true`: a leak cannot be
+- A write was private unless the call said `public:true`: a leak cannot be
   undone, a missed share can.
 - (Designed for raglit's server; memory notes are dund's now, `rag.md`.)
   `/rag on` registers the project with the raglit server under a project id

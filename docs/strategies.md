@@ -48,10 +48,12 @@ Do not push unless the user asks.
 - `kind` is absent for a memory.
 - Scope is the directory: `memory/<project>/` and `memory/@global/` for
   memories, `strategies/<project>/` and `strategies/@global/` for
-  strategies and constraints, all under `$DUN_HOME`. A strategy or
-  constraint file is `<kind>-<name>.md`.
+  strategies and constraints, all under `$DUN_HOME`; scope session is
+  `<session>.memory/` and `<session>.strategies/` beside the root
+  session's log (`memory.md`, "Scopes"). A strategy or constraint file is
+  `<kind>-<name>.md`.
 - The path the model and `/memories` use is `<kind>:<name>`. A name in
-  both scopes resolves to the project's.
+  several scopes resolves to the nearest: session, project, global.
 
 ## Indexes
 
@@ -76,7 +78,8 @@ so the next sync finds it current (`rag.md`, slice 5).
   and scope (`- constraint:no-push-unless-asked (this project)`), with no
   retrieval. The detail is a `file_read` of the path. The list holds
   **12 items across the three kinds together**, in this order:
-  constraints, strategies, memories; project before global; by name. Past
+  constraints, strategies, memories; session, project, then global; by
+  name. Past
   12, a line says how many more there are; those are not listed and are
   found by retrieval like the rest. `/memories important` says when the
   list is full. A listed item is not surfaced again by retrieval.
@@ -245,7 +248,8 @@ gate:
 - Only the user marks an item important; the tool cannot.
 - The standing list holds 12 items shared across the kinds, constraints
   first.
-- A name in both scopes resolves to the project's.
+- A name in several scopes resolves to the nearest (session, project,
+  global).
 - The user's `/memories add` of a name that exists (same kind, scope and
   name) replaces it: the old detail goes into the attestation log
   (`corrected`, `was`), the file keeps its name, date and important flag,

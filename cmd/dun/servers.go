@@ -433,8 +433,8 @@ func memoriesListing(ms []memory.Info, on bool) string {
 		if m.Important {
 			tags = append(tags, "important")
 		}
-		if m.Global {
-			tags = append(tags, "global")
+		if m.Scope == memory.ScopeSession || m.Scope == memory.ScopeGlobal {
+			tags = append(tags, m.Scope)
 		}
 		if len(m.Tags) > 0 {
 			tags = append(tags, "tags "+strings.Join(m.Tags, ", "))

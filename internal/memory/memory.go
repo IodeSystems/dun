@@ -25,9 +25,11 @@ import (
 // Memory — notes a later session on this project needs and cannot get from the
 // code, the git history or the docs (plan item 9).
 //
-// A note is one markdown file in ~/.dun/memory/<project id>/ (scope project)
-// or ~/.dun/memory/@global/ (scope global), put into dund's memories index
-// of that project or of the global set (docs/rag.md, slice 5). The key is
+// A note is one markdown file in ~/.dun/memory/<project id>/ (scope project),
+// ~/.dun/memory/@global/ (scope global) or <session>.memory/ beside the
+// root session's log (scope session), put into dund's memories index of
+// that project (project, session) or of the global set (docs/rag.md, slice
+// 5). The key is
 // the project's registry id (internal/project), not the directory's name:
 // two clones of different repos that share a checkout name keep separate
 // notes, and a repo that is moved keeps the notes filed under its id. The
@@ -47,15 +49,20 @@ import (
 // carry ids between calls invents them (the exec_2 lesson in the icebox).
 //
 // With a registered remote project (/rag on), a note also goes to the
-// raglit project's layers: private by default, public when its frontmatter
-// says public: true (leak is irreversible, so the default stays private).
-// A refine re-uploads the note under the same name to the same layer; a void
+// raglit project's private layer. A refine re-uploads the note under the same name to the same layer; a void
 // forgets it from the layer and keeps the file. A layer failure is a
 // down-note, never a hard failure: the file is the record (recall.go).
 
 // NotesIndex is dund's index notes go into, a project's or the global
 // set's (internal/ragd).
 const NotesIndex = "memories"
+
+// A note's scopes, as mcpserver names them.
+const (
+	ScopeSession = "session"
+	ScopeProject = "project"
+	ScopeGlobal  = "global"
+)
 
 // globalMemoryDir is the directory of the notes of scope global, under
 // memory/. '@' is in no project slug (normalizeProject), so no project's
@@ -141,7 +148,6 @@ type toolArgs struct {
 	OldText  string   `json:"old_text"`
 	Why      string   `json:"why"`
 	Source   string   `json:"source"`
-	Public   bool     `json:"public"`
 	Scope    string   `json:"scope"`
 	Tags     []string `json:"tags"`
 	Kind     string   `json:"kind"`
@@ -178,6 +184,9 @@ type Store struct {
 	// note once, at its new path, not at both.
 	legacy string
 	global string // "" when there is no global scope
+	// session is the root session's directory (<session>.memory), "" for
+	// a session with no log. A child has its root's.
+	session string
 	// index is the dund index the files go into ("" is memories), kinds
 	// the kinds kept here (nil is memory only), groups the surfacing groups
 	// of a project and a global hit (zero: the memory groups). One shape
@@ -192,16 +201,62 @@ type Store struct {
 }
 
 // Dir is the directory of the project's notes, GlobalDir of the global
-// ones ("" when the store keeps none).
-func (m *Store) Dir() string       { return m.dir }
-func (m *Store) GlobalDir() string { return m.global }
+// ones, SessionDir of the session's ("" when the store keeps none).
+func (m *Store) Dir() string        { return m.dir }
+func (m *Store) GlobalDir() string  { return m.global }
+func (m *Store) SessionDir() string { return m.session }
 
-// dirs is the directories the store's notes are in.
+// WithSession gives m the session scope, its notes in dir ("" for none).
+func (m *Store) WithSession(dir string) *Store {
+	m.session = dir
+	return m
+}
+
+// dirs is the directories the store's notes are in, nearest first:
+// session, project, global.
 func (m *Store) dirs() []string {
-	if m.global == "" {
-		return []string{m.dir}
+	out := []string{m.dir}
+	if m.session != "" {
+		out = []string{m.session, m.dir}
 	}
-	return []string{m.dir, m.global}
+	if m.global != "" {
+		out = append(out, m.global)
+	}
+	return out
+}
+
+// Scope names a note's scope by its directory: session, project or global.
+func (m *Store) Scope(path string) string {
+	switch filepath.Dir(path) {
+	case m.session:
+		if m.session != "" {
+			return ScopeSession
+		}
+	case m.global:
+		if m.global != "" {
+			return ScopeGlobal
+		}
+	}
+	return ScopeProject
+}
+
+// scopeDir is the directory of scope ("" is project).
+func (m *Store) scopeDir(scope string) (string, error) {
+	switch scope {
+	case "", ScopeProject:
+		return m.dir, nil
+	case ScopeGlobal:
+		if m.global == "" {
+			return "", fmt.Errorf("this session keeps no global notes")
+		}
+		return m.global, nil
+	case ScopeSession:
+		if m.session == "" {
+			return "", fmt.Errorf("this session keeps no session notes (it has no session log)")
+		}
+		return m.session, nil
+	}
+	return "", fmt.Errorf("scope must be session, project or global, not %q", scope)
 }
 
 // downNote is the line added to a call's result when the index could not be
@@ -247,16 +302,9 @@ func (m *Store) apply(a toolArgs, meta NoteMeta) (string, error) {
 			return "", err
 		}
 		a.Tags = tags
-		dir := m.dir
-		switch a.Scope {
-		case "", "project":
-		case "global":
-			if m.global == "" {
-				return "", fmt.Errorf("this session keeps no global notes")
-			}
-			dir = m.global
-		default:
-			return "", fmt.Errorf("scope must be project or global, not %q", a.Scope)
+		dir, err := m.scopeDir(a.Scope)
+		if err != nil {
+			return "", err
 		}
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return "", err
@@ -278,8 +326,8 @@ func (m *Store) apply(a toolArgs, meta NoteMeta) (string, error) {
 			return "", err
 		}
 		out := "saved " + filepath.Base(path) + " (" + a.Kind + ":" + a.Name + ")"
-		if dir == m.global && m.global != "" {
-			out += " (global)"
+		if sc := m.Scope(path); sc != ScopeProject {
+			out += " (" + sc + ")"
 		}
 		if hasDefaultsFile() {
 			out += defaultsNote()
@@ -314,7 +362,6 @@ func (m *Store) apply(a toolArgs, meta NoteMeta) (string, error) {
 		if slices.Contains(noteTags(old.meta), CandidateTag) && !slices.Contains(a.Tags, CandidateTag) {
 			a.Tags = append(a.Tags, CandidateTag)
 		}
-		a.Public = old.meta["public"] == "true"
 		if err := m.attest(path, AttestEntry{Kind: "corrected", Unit: old.unit(), Text: strings.TrimSpace(a.Content),
 			Note: a.Why, By: by, Was: old.body}); err != nil {
 			return "", err
@@ -383,7 +430,7 @@ func (m *Store) apply(a toolArgs, meta NoteMeta) (string, error) {
 			return "", err
 		}
 		old.meta["confirmed"] = m.now().Format("2006-01-02")
-		down, err := m.write(path, toolArgs{Content: old.body, Question: old.meta["question"], Public: old.meta["public"] == "true",
+		down, err := m.write(path, toolArgs{Content: old.body, Question: old.meta["question"],
 			Tags: noteTags(old.meta)}, NoteMeta{extra: old.meta})
 		if err != nil {
 			return "", err
@@ -437,7 +484,6 @@ func (m *Store) write(path string, a toolArgs, meta NoteMeta) (down string, err 
 	if len(a.Tags) > 0 {
 		b.WriteString("tags: " + strings.Join(a.Tags, ", ") + "\n")
 	}
-	fmt.Fprintf(&b, "public: %t\n", a.Public)
 	b.WriteString("---\n")
 	b.WriteString(strings.TrimSpace(a.Content) + "\n")
 	if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
@@ -607,7 +653,8 @@ func NotesFor(link *Link, workspace string) *Store {
 }
 
 // scopeOf is the dund project a note's index belongs to: "" (the global
-// set) for a global note, else the project's slug.
+// set) for a global note, else the project's slug (a session note is in
+// the project's index; Holds keeps another session's out of a search).
 func (m *Store) scopeOf(path, project string) string {
 	if m.global != "" && filepath.Dir(path) == m.global {
 		return ""
@@ -615,8 +662,9 @@ func (m *Store) scopeOf(path, project string) string {
 	return project
 }
 
-// Group names the surfacing group of a hit: memory for a project note in
-// this store, memory-global for a global one, "" for anything else.
+// Group names the surfacing group of a hit: memory for a project or
+// session note in this store, memory-global for a global one, "" for
+// anything else.
 // Nil-safe: with no store nothing is a note.
 func (m *Store) Group(docID string) string {
 	switch {

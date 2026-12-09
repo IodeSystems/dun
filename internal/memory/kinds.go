@@ -25,8 +25,8 @@ import (
 // (docs/strategies.md).
 //
 // Each is a markdown file with frontmatter (name, kind, important, tags,
-// date, ...) and a body, its detail. Scope is the directory: the project's
-// or @global. A memory is a fact (memory.go); a strategy is an approach
+// date, ...) and a body, its detail. Scope is the directory: the
+// session's, the project's or @global. A memory is a fact (memory.go); a strategy is an approach
 // that worked; a constraint is a rule the user set for how to work. The
 // rules FILES (AGENTS.md, CLAUDE.md and their imports, rules.go) are a
 // different thing and are not touched here.
@@ -69,8 +69,8 @@ const (
 
 	// ImportantCap is how many important items the standing list shows,
 	// the three kinds together: constraints first, then strategies, then
-	// memories; project before global; by name. One past it is not listed;
-	// it stays in its index and surfaces by retrieval like the rest.
+	// memories; session, then project, then global; by name. One past it
+	// is not listed; it stays in its index and surfaces by retrieval.
 	ImportantCap = 12
 
 	// itemNameMax caps a name, in bytes of its slug.
@@ -242,8 +242,8 @@ func parseItemPath(s string) (kind, name string, ok bool) {
 	return "", "", false
 }
 
-// Named is the file of the item kind:name, the project's before the
-// global one; "" when there is none.
+// Named is the file of the item kind:name, nearest scope first (session,
+// project, global); "" when there is none.
 func (m *Store) Named(kind, name string) string {
 	if m == nil {
 		return ""
@@ -308,13 +308,14 @@ func importantItems(stores ...*Store) []Info {
 		}
 	}
 	rank := map[string]int{KindConstraint: 0, KindStrategy: 1, KindMemory: 2}
+	scopeRank := map[string]int{ScopeSession: 0, ScopeProject: 1, ScopeGlobal: 2}
 	sort.SliceStable(out, func(a, b int) bool {
 		x, y := out[a], out[b]
 		if rank[x.Kind] != rank[y.Kind] {
 			return rank[x.Kind] < rank[y.Kind]
 		}
-		if x.Global != y.Global {
-			return !x.Global
+		if r := scopeRank[x.Scope] - scopeRank[y.Scope]; r != 0 {
+			return r < 0
 		}
 		return x.Name < y.Name
 	})
@@ -344,7 +345,7 @@ func (s Stores) Standing() (string, map[string]bool) {
 	}
 	var b strings.Builder
 	b.WriteString("\n\n## Standing constraints, strategies and notes\n\n" +
-		"The user marked these important. Each holds in every session here (\"this project\" or \"every project\"). " +
+		"The user marked these important. Each holds where it says: this session, every session in this project, or every project. " +
 		"Read one's detail with file_read on its path before you act on it.")
 	for n, i := range items {
 		if n == ImportantCap {
@@ -352,9 +353,9 @@ func (s Stores) Standing() (string, map[string]bool) {
 				len(items)-ImportantCap, ImportantCap)
 			break
 		}
-		where := "this project"
-		if i.Global {
-			where = "every project"
+		where := map[string]string{ScopeSession: "this session", ScopeGlobal: "every project"}[i.Scope]
+		if where == "" {
+			where = "this project"
 		}
 		fmt.Fprintf(&b, "\n- %s:%s (%s)", i.Kind, i.Name, where)
 		listed[i.path] = true
@@ -404,7 +405,7 @@ func (s Stores) readItem(kind, name string) string {
 }
 
 // Usage is /memories' usage line.
-const Usage = "usage: /memories [add memory|strategy|constraint [global] <name> [detail] | rm <kind:name> | important|unimportant <kind:name> | candidates | accept|reject <kind:name>]"
+const Usage = "usage: /memories [add memory|strategy|constraint [session|global] <name> [detail] | rm <kind:name> | important|unimportant <kind:name> | candidates | accept|reject <kind:name>]"
 
 // Command carries out /memories add, rm, important, unimportant,
 // candidates, accept and reject, and returns the line for the user. The
@@ -429,8 +430,11 @@ func (s Stores) Command(action string, meta NoteMeta) (string, error) {
 			return "", fmt.Errorf("off in this session (DUN_MEMORY=0, or no dund link)")
 		}
 		a := toolArgs{Action: "add", Kind: kind}
-		if len(rest) > 0 && (rest[0] == "global" || rest[0] == "--global") {
-			a.Scope, rest = "global", rest[1:]
+		if len(rest) > 0 {
+			switch sc := strings.TrimPrefix(rest[0], "--"); sc {
+			case ScopeSession, ScopeProject, ScopeGlobal:
+				a.Scope, rest = sc, rest[1:]
+			}
 		}
 		if len(rest) == 0 {
 			return "", fmt.Errorf("%s", Usage)
@@ -439,9 +443,9 @@ func (s Stores) Command(action string, meta NoteMeta) (string, error) {
 		if kind == KindMemory {
 			a.Question = strings.ReplaceAll(rest[0], "-", " ")
 		}
-		dir := m.dir
-		if a.Scope == "global" && m.global != "" {
-			dir = m.global
+		dir, err := m.scopeDir(a.Scope)
+		if err != nil {
+			return "", err
 		}
 		// The user's add replaces an item of the same kind, scope and name
 		// (USER 2026-11-08); the model's add refuses one.
@@ -474,7 +478,7 @@ func (s Stores) Command(action string, meta NoteMeta) (string, error) {
 		} else {
 			delete(n.meta, "important")
 		}
-		down, err := m.write(path, toolArgs{Content: n.body, Question: n.meta["question"], Public: n.meta["public"] == "true",
+		down, err := m.write(path, toolArgs{Content: n.body, Question: n.meta["question"],
 			Tags: noteTags(n.meta)}, NoteMeta{extra: n.meta, tagOnly: true})
 		if err != nil {
 			return "", err
@@ -483,7 +487,7 @@ func (s Stores) Command(action string, meta NoteMeta) (string, error) {
 		if f[0] == "important" {
 			out += ", in the standing list of every session"
 			if items := s.important(); len(items) > ImportantCap {
-				out += fmt.Sprintf(" — %d are important; the list holds %d (constraints, then strategies, then memories; project first; by name), the rest are found by search", len(items), ImportantCap)
+				out += fmt.Sprintf(" — %d are important; the list holds %d (constraints, then strategies, then memories; session, project, then global; by name), the rest are found by search", len(items), ImportantCap)
 			}
 		}
 		return out + down, nil
@@ -528,7 +532,6 @@ func (m *Store) replace(path string, a toolArgs, meta NoteMeta) (string, error) 
 	delete(old.meta, "confirmed")
 	a.Question = cmp.Or(old.meta["question"], a.Question)
 	a.Tags = noteTags(old.meta)
-	a.Public = old.meta["public"] == "true"
 	down, err := m.write(path, a, NoteMeta{Session: meta.Session, Commit: meta.Commit, extra: old.meta})
 	if err != nil {
 		return "", err

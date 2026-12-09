@@ -42,8 +42,7 @@ import (
 // new link, so the sync runs once per contact, not once per rebuild.
 //
 // When the session has a registered remote project (raglit), ingest also
-// uploads each note to the private layer, or the public layer when the
-// note's frontmatter says public: true. The layer is the cross-machine
+// uploads each note to the private layer. The layer is the cross-machine
 // record; dund's index is the local search. A layer upload failure is
 // logged and the dund ingest proceeds: the file is the record, the layer
 // catches up on the next contact.
@@ -115,7 +114,7 @@ type raglitLayer interface {
 }
 
 // NewLinkWithRaglit is like NewLink, but also uploads each note to the
-// registered project's private or public layer on ingest, and drops it from
+// registered project's private layer on ingest, and drops it from
 // the layer on forget. A nil client is the same as NewLink: no remote layer.
 func NewLinkWithRaglit(rag Rag, project string, notice func(string), rc raglitLayer, reg raglit.Registration) *Link {
 	l := NewLink(rag, project, notice)
@@ -142,9 +141,8 @@ func (l *Link) ingest(m *Store, path string) error {
 	return err
 }
 
-// raglitUpload sends a note to the registered project's layer: public to
-// reg.Public, private to reg.Private (the default — leak is irreversible,
-// so a note only leaves the user's own layer when public: true). On success
+// raglitUpload sends a note to the registered project's private layer
+// (public: true in an old note's frontmatter is ignored). On success
 // the daemon-assigned path is recorded in the note's frontmatter as
 // raglit_path, so a later void can forget the right document. A failure is
 // logged and not returned: the file is the record, the layer catches up on
@@ -154,9 +152,6 @@ func (l *Link) raglitUpload(path string, n note) {
 		return
 	}
 	layer := l.raglitReg.Private
-	if n.meta["public"] == "true" {
-		layer = l.raglitReg.Public
-	}
 	name := filepath.Base(path)
 	ctx, cancel := context.WithTimeout(context.Background(), ragCallTimeout)
 	defer cancel()
@@ -251,10 +246,11 @@ func (l *Link) forget(m *Store, path string) error {
 	return err
 }
 
-// raglitForget drops a note from the registered project's layer on a void.
-// path is the daemon-assigned path in the note's frontmatter, set by
-// raglitUpload; "" (the upload never succeeded) means the layer holds
-// nothing to drop. A failure is logged and not returned: the file is the
+// raglitForget drops a note from the registered project's layer on a void:
+// the private one, or the public one for a note uploaded there before
+// public was dropped (Carl 2026-12-09). layerPath is the daemon-assigned
+// path in the note's frontmatter, set by raglitUpload; "" (the upload
+// never succeeded) means the layer holds nothing to drop. A failure is logged and not returned: the file is the
 // record, and a doc left in a layer is found only by search.
 func (l *Link) raglitForget(path, layerPath string) {
 	if l.raglitClient == nil || layerPath == "" {
@@ -322,6 +318,9 @@ func (l *Link) sync(m *Store) {
 // pass would not change the answer.
 func (l *Link) syncOnce(m *Store) bool {
 	scopes := []struct{ project, dir string }{{l.project, m.dir}}
+	if m.session != "" {
+		scopes = append(scopes, struct{ project, dir string }{l.project, m.session})
+	}
 	if m.global != "" {
 		scopes = append(scopes, struct{ project, dir string }{"", m.global})
 	}
@@ -342,7 +341,7 @@ func (l *Link) syncOnce(m *Store) bool {
 		// The legacy directory (the notes' home before the project id keyed
 		// it) is gone too, so the index holds each note at its new path,
 		// not at both. A voided note is its file with .void on it.
-		if sc.project != "" && m.legacy != "" {
+		if sc.dir == m.dir && m.legacy != "" {
 			for _, pat := range []string{"*.md", "*.md" + voidSuffix} {
 				old, _ := filepath.Glob(filepath.Join(m.legacy, pat))
 				for _, p := range old {
