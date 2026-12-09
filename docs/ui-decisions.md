@@ -272,6 +272,17 @@ are in `decisions.md`.
   sentence, never the reasoning itself. Typed messages stay pending and start
   the next turn at once. Running background jobs are listed in the marker,
   not stopped.
+- **/exit asks about work under way (Carl 2026-12-09).** With a turn
+  running, a sub-agent working, a background job running or open steps
+  in the session's plan, /exit (and /close) asks on the status line:
+  `s stop the work and close · c close, leave it running` (c, the
+  primary, on the right; enter takes it). s interrupts the turn, kills
+  the jobs, then leaves (dund stops the engine unless /persist is on or
+  another client is attached; with either, sub-agents run on). c quits
+  as ctrl+c does: no leave, the session runs on. Nothing under way: /exit
+  leaves and quits at once. ctrl+c is unchanged: it stops the turn, and
+  quits without stopping the session. esc's hint no longer pairs them:
+  `to exit: /exit (ctrl+c quits, the session runs on)`.
 - **Killing jobs is explicit.** `/jobs kill`, `x` on a row, or
   `exec_monitor kill`; "kill all" asks y/n. Host shells get SIGTERM to the
   group, SIGKILL after 2 s; Docker uses `docker stop --time 2` on the named

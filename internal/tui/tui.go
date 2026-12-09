@@ -257,6 +257,7 @@ type tuiModel struct {
 	task         string     // the last user message, for the task line
 	agents       []agentRow // live sub-agents (activity.go)
 	jobs         []jobRow   // live background jobs (activity.go)
+	planOpen     int        // the session's plan's open steps, from the last plan event (exitask.go)
 	actLevel     int        // actCollapsed | actList — → descends, ← ascends
 	actSel       actKey     // selected activity row, by identity not index
 	actOrder     []actKey   // the open table's order, taken when it opened (activity.go)

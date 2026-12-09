@@ -120,7 +120,7 @@ func TestInterrupt_EscIdleOnlyFlashes(t *testing.T) {
 	if sentInterrupt(rec) || v.m.quitting {
 		t.Fatalf("esc idle: sent %q quitting=%v", rec.String(), v.m.quitting)
 	}
-	if !strings.Contains(v.m.flashText, "to exit: ctrl+c or /exit") {
+	if !strings.Contains(v.m.flashText, "to exit: /exit (ctrl+c quits, the session runs on)") {
 		t.Errorf("flash %q", v.m.flashText)
 	}
 }

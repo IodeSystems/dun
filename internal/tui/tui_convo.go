@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"strings"
 
-	tea "charm.land/bubbletea/v2"
-
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/numfmt"
 )
@@ -97,15 +95,6 @@ func (m *tuiModel) showSavedConversation() {
 	m.append(StDim.Render("── " + id + ", read-only from disk: the session service (dund) cannot be reached — retrying ──"))
 	m.skipHistory = true
 	m.refresh()
-}
-
-// exit is /exit: tell dund this client is leaving — it stops the engine
-// unless the session persists or another client is attached — then quit.
-// ctrl+c only detaches.
-func (m *tuiModel) exit() tea.Cmd {
-	m.proc.leave()
-	m.quitting = true
-	return tea.Quit
 }
 
 // appendUser adds a user message and stores the raw text for full-width re-rendering.

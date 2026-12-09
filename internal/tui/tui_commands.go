@@ -324,7 +324,7 @@ func init() {
 			return restartEngine(m.opts, m.sessionID, m.everUp, m.seen())
 		}},
 		{"skill", "[name] [text] | on|off|unset <name|glob> [--global|--project|--session] | mode listed|surfaced|unset [--scope] | drafts | show|approve|reject <draft> [--global]", "skills: drafts lists the skills extraction drafted (skills.extract), approve moves one into .dun/skills (--global ~/.dun/skills), reject drops it; bare opens the list (~/.dun/skills, .dun/skills, ~/.claude/skills, MCP servers) — type to filter, each one's cost, on/off at each scope, and the mode (listed in every request, or surfaced when a turn fits); on/off/unset and mode change it directly; with a name, asks the model to use it; with part of a name, lists the matches", skillSlash},
-		{"exit", "", "exit dun: the session's engine stops too, unless /persist is on or another client is attached", func(m *tuiModel, _ []string) tea.Cmd {
+		{"exit", "", "exit dun: with work under way, asks whether to stop it or leave it running; else the session's engine stops too, unless /persist is on or another client is attached", func(m *tuiModel, _ []string) tea.Cmd {
 			return m.exit()
 		}},
 		// /splash: a clean screen with the splash on it (USER 2026-10-27:
@@ -335,8 +335,9 @@ func init() {
 			m.splashAgain()
 			return nil
 		}},
-		// /close exits, as /exit (USER 2026-10-27); discarding a session for
-		// good is /discard.
+		// /close exits, as /exit (USER 2026-10-27), and asks as it does about
+		// work under way (exitask.go); discarding a session for good is
+		// /discard.
 		{"close", "", "exit dun, as /exit (to discard the session for good: /discard)", func(m *tuiModel, _ []string) tea.Cmd {
 			return m.exit()
 		}},

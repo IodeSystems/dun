@@ -48,6 +48,9 @@ func (m tuiModel) updateConfirm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.append(StDim.Render("not done: " + c.q))
 	}
 	m.refresh()
+	if m.quitting { // an answer that closes dun (exitask.go)
+		return m, tea.Quit
+	}
 	return m, nil
 }
 

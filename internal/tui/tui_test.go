@@ -4145,7 +4145,7 @@ func TestActivity_LeavingAgentScope(t *testing.T) {
 func TestTUI_EscOutsideAgentScopeSaysHowToExit(t *testing.T) {
 	m := withActivity(t)
 	m = key(m, kEsc)
-	if m.quitting || !strings.Contains(m.flashText, "ctrl+c or /exit") {
+	if m.quitting || !strings.Contains(m.flashText, "to exit: /exit (ctrl+c quits, the session runs on)") {
 		t.Errorf("esc quit (%v) or did not say how to exit: %q", m.quitting, m.flashText)
 	}
 }

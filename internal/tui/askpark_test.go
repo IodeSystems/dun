@@ -141,7 +141,7 @@ func TestEsc_ShowsHowToExit(t *testing.T) {
 	if v.m.quitting {
 		t.Fatal("esc quit dun")
 	}
-	if !strings.Contains(v.view(), "to exit: ctrl+c or /exit") {
+	if !strings.Contains(v.view(), "to exit: /exit (ctrl+c quits, the session runs on)") {
 		t.Errorf("no exit hint:\n%s", v.view())
 	}
 	v.m.flashUntil = v.m.flashUntil.Add(-flashFor) // as if it expired

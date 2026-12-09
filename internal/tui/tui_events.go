@@ -206,6 +206,7 @@ func (m tuiModel) applyEvent(ev evMsg) tuiModel {
 	case "extensions":
 		m = m.noteExtensions(ev)
 	case "plan":
+		m.planOpen = planOpenSteps(ev)
 		m = m.notePlan(ev)
 	case "until":
 		m.untilLine = ""

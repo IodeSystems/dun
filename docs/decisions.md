@@ -3684,3 +3684,20 @@ both arms on v0.18.0 (concurrent, N=8 each, 2 attempts, 4x timeouts:
 jobs/tb89-v018-dun-20261209-081543, tb89-v018-pi-20261209-081545) is
 what settles it. Scripts: the token split reads dun.jsonl's cumulative
 `spend` events and pi's session `usage` records per call.
+
+## /exit asks before it stops work under way (Carl 2026-12-09)
+
+- **What.** /exit and /close ask when the session has work under way (a
+  turn running, a sub-agent working, a background job running, open steps
+  in the session's plan): stop the work and close, or close and leave it
+  running (the primary, on the right). Nothing under way: it leaves and
+  quits as before. ctrl+c is unchanged. The esc hint no longer offers
+  ctrl+c and /exit as one thing. Refines USER 2026-10-27 (/close is
+  /exit), which had /exit stop the engine with no question.
+- **Why.** Carl: "/exit should offer stop working on active things or
+  close — ctrl+c just stops it." An /exit typed during a long run stopped
+  it with no warning; quitting without stopping took a double ctrl+c.
+- **Where.** `internal/tui/exitask.go`; docs/ui-decisions.md. Only the
+  TUI sends `leave` (dund `Service.Leave`): the web/mobile client
+  (mobile/) and the ACP bridge never stop a session's engine on leaving,
+  so they have nothing to ask; webterm runs the TUI and asks as it does.

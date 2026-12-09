@@ -40,7 +40,7 @@ func (m *tuiModel) exitFlash() tea.Cmd {
 	if m.disableExit {
 		return m.flash("to exit: /exit")
 	}
-	return m.flash("to exit: ctrl+c or /exit")
+	return m.flash("to exit: /exit (ctrl+c quits, the session runs on)")
 }
 
 // askEntry is the conversation row of the open question, or -1.
