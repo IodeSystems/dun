@@ -63,6 +63,9 @@ func (f *fakeSched) ask(_ context.Context, r proto.SchedReq) (proto.SchedReply, 
 	if r.Action == "get" {
 		e.Text = "the old text"
 	}
+	if r.Gate != nil {
+		e.Gate = *r.Gate
+	}
 	return proto.SchedReply{Entry: &e, Entries: f.list, Self: "me"}, nil
 }
 

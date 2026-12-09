@@ -227,20 +227,21 @@ func OwnCommands(iso string) []proto.CommandSpec {
 			State: textfmt.OnOff(RephraseOn), Description: "rephrase prompts for specificity before acting"},
 		{Name: "jobs", Usage: "[kill <n>|kill all|clear]", Group: "session", Choices: choices("kill", "kill a job and everything it started: a number, or all", "clear", "drop finished jobs and stopped or dismissed agents from the list; logs and transcripts are kept"),
 			Description: "background jobs: alone lists the running ones, kill <n> ends one and everything it started, kill all ends every one, clear drops finished jobs and stopped or dismissed agents from the list (logs and transcripts kept)"},
-		{Name: "schedule", Usage: "[<when> [--to <session>] <text> | list | push <id> <when>|+<dur> | edit <id> [text] | cancel <id>]", Group: "session", Text: true,
+		{Name: "schedule", Usage: "[<when> [--to <session>] <text> | list | push <id> <when>|+<dur> | edit <id> [--gate '<cmd>'] [text] | cancel <id>]", Group: "session", Text: true,
 			Choices: choices("list", "what is scheduled, loops too", "push", "move one: push <id> 15:00, or +1h past its time",
-				"edit", "replace one's text; edit <id> alone puts it in the composer", "cancel", "drop one"),
+				"edit", "replace one's text or a loop's gate (--gate '<cmd>', --gate '' clears it); edit <id> alone puts it in the composer", "cancel", "drop one"),
 			Description: "send a message later, to this session or another: /schedule 10m <text>, 15:00, tomorrow 9:00; alone lists",
 			Help: "/schedule <when> <text> sends <text> to this session at <when>, as if you typed it then; it arrives marked as scheduled.\n" +
 				"<when>: 10m or 2h30m from now, 15:00 (today, or tomorrow once it has passed), tomorrow 9:00, or an RFC3339 time. Your local time.\n" +
 				"--to <session> sends it to another of your sessions, by the name /sessions and dun_list give it, or its id.\n" +
 				"It arrives with no client attached and after dund restarts: dund keeps it and starts the session if it stopped. A busy session reads it in its running turn.\n" +
-				"/schedule lists every pending message and loop; push <id> <when> moves one (+1h: an hour past its time), edit <id> <text> replaces its text, cancel <id> drops it."},
-		{Name: "loop", Usage: "[[interval] <prompt> | stop [id]]", Group: "session", Text: true,
+				"/schedule lists every pending message and loop; push <id> <when> moves one (+1h: an hour past its time), edit <id> <text> replaces its text, edit <id> --gate '<cmd>' sets a loop's gate (--gate '' clears it), cancel <id> drops it."},
+		{Name: "loop", Usage: "[[interval] [--gate '<cmd>'] <prompt> | stop [id]]", Group: "session", Text: true,
 			Choices:     choices("stop", "end this session's loop, or loop <id>"),
 			Description: "run a prompt again and again: /loop 10m <prompt>; no interval, the model paces it; alone lists",
 			Help: "/loop 10m <prompt> runs <prompt> now and then every 10 minutes (1m to 24h), until stopped.\n" +
 				"/loop <prompt>, with no interval, lets the model pace it: it sets the next run or stops the loop (`dunctl loop next|stop`; loop_ctl in the legacy profile); a run that ends without it waits 20m.\n" +
+				"--gate '<cmd>' runs <cmd> with bash first, in the session's workspace, as you, outside the session's isolation (5m at most, under half the interval): exit 0 sends the run with the command's output (a large one saved to a file the model can read); anything else skips that run, with no model call. Only you set a gate, not the model.\n" +
 				"A run waits while the session is in a turn. /loop lists the loops, /loop stop [id] ends one; /schedule push|edit|cancel work on loops too."},
 		{Name: "until", Usage: `[turns <N>] [goal <text> [--check "<cmd>"]] [plan] | off`, Group: "session", Text: true,
 			Choices: choices("turns", "stop after N turns: turns 10", "goal", `stop when the goal is met: goal "the tests pass", judged by the model after each turn, or --check "make test" (exit 0 is met)`,

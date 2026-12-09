@@ -21,9 +21,10 @@ import (
 
 // schedUsage and loopUsage are the commands' usage lines.
 const (
-	schedUsage = "usage: /schedule <when> [--to <session>] <text> | list | push <id> <when>|+<dur> | edit <id> [text] | cancel <id>" +
+	schedUsage = "usage: /schedule <when> [--to <session>] <text> | list | push <id> <when>|+<dur> | edit <id> [--gate '<cmd>'] [text] | cancel <id>" +
 		" — when: 10m, 2h30m, 15:00, tomorrow 9:00, or an RFC3339 time"
-	loopUsage = "usage: /loop [interval] <prompt> | /loop (lists) | /loop stop [id] — no interval: the model paces it (dunctl loop next)"
+	loopUsage = "usage: /loop [interval] [--gate '<cmd>'] <prompt> | /loop (lists) | /loop stop [id] — no interval: the model paces it (dunctl loop next);" +
+		" --gate: a bash command run first, in the workspace; the run goes only when it exits 0, with its output"
 )
 
 // noDund is the answer when the engine has no dund on its stdio (dun --engine).
@@ -81,6 +82,71 @@ func clockOf(s string) (h, m int, ok bool) {
 		return 0, 0, false
 	}
 	return h, m, true
+}
+
+// cutGate takes a leading `--gate <cmd>` (or --gate=<cmd>) off s: the
+// command one shell word, quoted as a shell quotes it ('…' literal, "…"
+// with \ escaping \ " $ `, a bare \ escaping the next character). ok
+// is false when s does not start with --gate.
+func cutGate(s string) (gate, rest string, ok bool, err error) {
+	s = strings.TrimLeft(s, " \t\n")
+	switch {
+	case strings.HasPrefix(s, "--gate="):
+		s = s[len("--gate="):]
+	case s == "--gate" || strings.HasPrefix(s, "--gate ") || strings.HasPrefix(s, "--gate\t"):
+		s = strings.TrimLeft(s[len("--gate"):], " \t")
+		if s == "" || s[0] == '\n' {
+			return "", "", true, errors.New("--gate needs a command: --gate 'make check'")
+		}
+	default:
+		return "", s, false, nil
+	}
+	gate, rest, err = shellWord(s)
+	return gate, rest, true, err
+}
+
+// shellWord reads one shell word from the front of s; rest is what follows
+// it, leading blanks trimmed.
+func shellWord(s string) (word, rest string, err error) {
+	var b strings.Builder
+	i := 0
+	for i < len(s) {
+		c := s[i]
+		switch {
+		case c == ' ' || c == '\t' || c == '\n':
+			return b.String(), strings.TrimLeft(s[i:], " \t\n"), nil
+		case c == '\'':
+			j := strings.IndexByte(s[i+1:], '\'')
+			if j < 0 {
+				return "", "", errors.New("--gate: a ' is not closed")
+			}
+			b.WriteString(s[i+1 : i+1+j])
+			i += j + 2
+		case c == '"':
+			i++
+			for {
+				if i >= len(s) {
+					return "", "", errors.New(`--gate: a " is not closed`)
+				}
+				if s[i] == '"' {
+					i++
+					break
+				}
+				if s[i] == '\\' && i+1 < len(s) && strings.IndexByte("\\\"$`\n", s[i+1]) >= 0 {
+					i++
+				}
+				b.WriteByte(s[i])
+				i++
+			}
+		case c == '\\' && i+1 < len(s):
+			b.WriteByte(s[i+1])
+			i += 2
+		default:
+			b.WriteByte(c)
+			i++
+		}
+	}
+	return b.String(), "", nil
 }
 
 // schedAsk is one scheduler operation through the link.
@@ -144,7 +210,14 @@ func schedCmd(ctx context.Context, ask schedAsk, action string, now time.Time) (
 			}
 			req.At = at
 		case "edit":
-			if strings.TrimSpace(r) == "" {
+			g, rr, ok, err := cutGate(r)
+			if err != nil {
+				return "schedule edit: " + err.Error(), ""
+			}
+			if ok {
+				req.Gate, r = &g, rr
+			}
+			if strings.TrimSpace(r) == "" && req.Gate == nil {
 				rep, err := ask(ctx, proto.SchedReq{Action: "get", ID: id})
 				if err != nil {
 					return "schedule edit: " + err.Error(), ""
@@ -163,7 +236,18 @@ func schedCmd(ctx context.Context, ask schedAsk, action string, now time.Time) (
 		case "cancel":
 			return fmt.Sprintf("schedule %d cancelled: %s", e.ID, schedLine(e.Text, 60)), ""
 		case "edit":
-			return fmt.Sprintf("schedule %d: text replaced — %s", e.ID, schedLine(e.Text, 60)), ""
+			var did []string
+			if req.Gate != nil {
+				if e.Gate == "" {
+					did = append(did, "gate cleared")
+				} else {
+					did = append(did, "gate `"+e.Gate+"`")
+				}
+			}
+			if strings.TrimSpace(req.Text) != "" {
+				did = append(did, "text replaced — "+schedLine(e.Text, 60))
+			}
+			return fmt.Sprintf("schedule %d: %s", e.ID, strings.Join(did, "; ")), ""
 		}
 		return fmt.Sprintf("schedule %d: now %s", e.ID, whenShown(e, now)), ""
 	}
@@ -217,18 +301,36 @@ func loopCmd(ctx context.Context, ask schedAsk, action string, now time.Time) st
 			return loopStop(ctx, ask, g, now)
 		}
 	}
+	// [interval] and --gate <cmd>, in either order, then the prompt.
 	every := proto.SelfPaced
 	text := action
-	if d, err := time.ParseDuration(f[0]); err == nil {
+	var gate *string
+	for range 2 {
+		g, r, ok, err := cutGate(text)
+		if err != nil {
+			return "loop: " + err.Error()
+		}
+		if ok && gate == nil {
+			gate, text = &g, r
+			continue
+		}
+		f, r := textfmt.CutFields(text, 1)
+		if len(f) == 0 || every != proto.SelfPaced {
+			break
+		}
+		d, err := time.ParseDuration(f[0])
+		if err != nil {
+			break
+		}
 		if d < time.Minute || d > 24*time.Hour {
 			return "loop: an interval is 1m to 24h\n" + loopUsage
 		}
-		every, text = d, rest
+		every, text = d, r
 	}
 	if strings.TrimSpace(text) == "" {
 		return "loop: what should it run?\n" + loopUsage
 	}
-	rep, err := ask(ctx, proto.SchedReq{Action: "add", At: now, Every: every, Text: text})
+	rep, err := ask(ctx, proto.SchedReq{Action: "add", At: now, Every: every, Text: text, Gate: gate})
 	if err != nil {
 		return "loop: " + err.Error()
 	}
@@ -236,7 +338,12 @@ func loopCmd(ctx context.Context, ask schedAsk, action string, now time.Time) st
 	if every > 0 {
 		pace = "every " + textfmt.ShortDur(every)
 	}
-	return fmt.Sprintf("loop %d: runs now, then %s (/loop stop %d)", rep.Entry.ID, pace, rep.Entry.ID)
+	e := rep.Entry
+	if e.Gate != "" {
+		return fmt.Sprintf("loop %d: its gate runs now, then %s; a run goes to the model only when `%s` exits 0 (/loop stop %d)",
+			e.ID, pace, e.Gate, e.ID)
+	}
+	return fmt.Sprintf("loop %d: runs now, then %s (/loop stop %d)", e.ID, pace, e.ID)
 }
 
 func idOf(f []string) (int, bool) {
@@ -291,6 +398,9 @@ func schedListing(es []proto.SchedEntry, now time.Time, loops bool) string {
 				pace = "every " + textfmt.ShortDur(e.Every)
 			}
 			line += fmt.Sprintf("  loop, %s, %d run(s)", pace, e.Iteration)
+			if e.Gate != "" {
+				line += "\n      gate: " + schedLine(e.Gate, 60) + gateShown(e, now)
+			}
 		}
 		lines = append(lines, line+"\n      "+schedLine(e.Text, 80))
 	}
@@ -305,6 +415,30 @@ func schedListing(es []proto.SchedEntry, now time.Time, loops bool) string {
 		head = "loops (/loop stop <id>; /schedule push|edit|cancel <id> work on them too):"
 	}
 	return head + "\n" + strings.Join(lines, "\n")
+}
+
+// gateShown is a gated loop's last gate run and the runs it held back:
+// " — last 14:02 exit 1: FAIL x; 2 run(s) gated out".
+func gateShown(e proto.SchedEntry, now time.Time) string {
+	g := e.GateLast
+	if g == nil {
+		return " — not run yet"
+	}
+	at := g.At.Local().Format("15:04")
+	if y, m, d := g.At.Local().Date(); y != now.Year() || m != now.Month() || d != now.Day() {
+		at = g.At.Local().Format("Jan 2 15:04")
+	}
+	s := fmt.Sprintf(" — last %s exit %d", at, g.Exit)
+	if g.TimedOut {
+		s = fmt.Sprintf(" — last %s timed out", at)
+	}
+	if g.First != "" && !g.TimedOut {
+		s += ": " + schedLine(g.First, 50)
+	}
+	if e.Gated > 0 {
+		s += fmt.Sprintf("; %d run(s) gated out", e.Gated)
+	}
+	return s
 }
 
 // whenShown is an entry's next time, absolute and relative: "15:00 (in
@@ -359,7 +493,7 @@ func (p *peerLink) LoopList(ctx context.Context) ([]harness.LoopInfo, error) {
 	var out []harness.LoopInfo
 	for _, e := range rep.Entries {
 		if e.Session == rep.Self && e.Loop() {
-			out = append(out, harness.LoopInfo{ID: e.ID, Next: e.At, Every: e.Every, Runs: e.Iteration, Text: e.Text})
+			out = append(out, harness.LoopInfo{ID: e.ID, Next: e.At, Every: e.Every, Runs: e.Iteration, Text: e.Text, Gate: e.Gate})
 		}
 	}
 	return out, nil
