@@ -73,3 +73,15 @@ fixed ports, no shared pid files; the suite is already hermetic per worktree.
 Two `git worktree add`'d checkouts of the same commit, each running the same
 small subset with `-count=1` and capped `-p`, both must exit 0 — asserted on
 pass/fail only.
+
+## Update 2026-12-08: a fixture repository, not the real one
+
+`git worktree add` from the real checkout writes under the common gitdir,
+which aw4's sandbox mounts read-only: the add failed in 0-80 ms on every
+full run there (i_1m9b53va88dee2bdmczjms, i_1m9bgf4ws3qdf8x47mcxqg), and
+the skip that replaced the failure left D4 never run
+(i_1m9bxn96ackf6m3me1zqs3). The test now copies the checkout's files
+(`git ls-files --cached --others --exclude-standard`, a read) into a new
+repository under `t.TempDir()`, commits them, adds both worktrees from
+that, and runs the subset in both at once. `.git` is never copied: in a
+linked worktree it is a file naming the real gitdir (fleet-ops 3a32161).
