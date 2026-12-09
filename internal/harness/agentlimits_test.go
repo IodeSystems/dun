@@ -96,7 +96,7 @@ func TestAgentsMax_LeanQueues(t *testing.T) {
 	if h.agentsLive() > 2 {
 		t.Errorf("live %d over the limit", h.agentsLive())
 	}
-	if h.spawnQueuedFor("4", "") {
+	if h.spawnQueuedFor("4") {
 		t.Error("the stopped step started anyway")
 	}
 }
@@ -109,7 +109,7 @@ func TestLimits_SessionSetAndDefault(t *testing.T) {
 	for _, id := range []string{"1", "2", "3"} {
 		ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": id})
 	}
-	if !h.spawnQueuedFor("3", "") {
+	if !h.spawnQueuedFor("3") {
 		t.Fatal("step 3 not queued")
 	}
 	if out, _ := h.LimitsCmd(""); !strings.Contains(out, "agents  2 (default)") || !strings.Contains(out, "jobs    8 (default)") ||
@@ -354,7 +354,7 @@ func TestAgentsHeld_RefusedAtTwiceMax(t *testing.T) {
 			t.Fatalf("fifth: want %q in %q", want, msg)
 		}
 	}
-	if h.spawnQueuedFor("5", "") {
+	if h.spawnQueuedFor("5") {
 		t.Fatal("the refused spawn was queued")
 	}
 	// Steps 1 and 2 end (idle, held for review); 3 and 4 start.
@@ -368,7 +368,7 @@ func TestAgentsHeld_RefusedAtTwiceMax(t *testing.T) {
 		t.Fatalf("idle children not counted: %q", msg)
 	}
 	// The gate's bound holds at spawnAgentFor too, whatever the path.
-	if _, err := h.spawnAgentFor(context.Background(), "x", "", "", "", "", "", "", ""); err == nil || !strings.Contains(err.Error(), "holds 4 sub-agents") {
+	if _, err := h.spawnAgentFor(context.Background(), "x", "", "", "", "", "", ""); err == nil || !strings.Contains(err.Error(), "holds 4 sub-agents") {
 		t.Fatalf("spawnAgentFor past the gate: %v", err)
 	}
 	// Closing a finished step dismisses its child, and frees a place.
@@ -401,14 +401,14 @@ func TestAgentsHeld_DropUnqueues(t *testing.T) {
 	for _, id := range []string{"1", "2", "3"} {
 		ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": id})
 	}
-	if !h.spawnQueuedFor("3", "") {
+	if !h.spawnQueuedFor("3") {
 		t.Fatal("step 3 not queued")
 	}
 	out, msg := ctlCall(t, h, h.lean.token, "plan.drop", map[string]any{"id": "3", "reason": "not needed"})
 	if msg != "" || !strings.Contains(out, "queued sub-agent will not start") {
 		t.Fatalf("drop: %q %q", out, msg)
 	}
-	if h.spawnQueuedFor("3", "") {
+	if h.spawnQueuedFor("3") {
 		t.Error("the dropped step's spawn is still queued")
 	}
 }

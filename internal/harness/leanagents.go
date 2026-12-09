@@ -116,7 +116,7 @@ func (h *Harness) leanStepHasChild(id string) bool {
 	num, ok := h.lean.steps[id]
 	h.lean.mu.Unlock()
 	if !ok {
-		return h.spawnQueuedFor(id, "")
+		return h.spawnQueuedFor(id)
 	}
 	sa := h.agentByID(num)
 	return sa != nil && !sa.isDismissed()

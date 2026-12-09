@@ -654,12 +654,10 @@ func (h *Harness) clientFor(provider, model string) (childRun, error) {
 }
 
 // spawnAgentFor starts a child and registers it. The child is RUNNING when
-// this returns; the caller decides whether to wait for it. With node (a ready
-// one, planCanAssign) the child is given it before its first turn, and the
-// node's brief follows prompt. The only way here is leanAgentStart, under
-// spawnGated (agentlimits.go); a child with a node is the tests'.
+// this returns; the caller decides whether to wait for it. The only way here
+// is leanAgentStart, under spawnGated (agentlimits.go).
 // dir is where it works ("" is h's workspace; subisolation.go).
-func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, model, effort, mode, dir, node string) (*subAgent, error) {
+func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, model, effort, mode, dir string) (*subAgent, error) {
 	// One level, on every path (agentlimits.go): not only because a child's
 	// tool set has no agent tool.
 	if h.parent != nil {
@@ -670,11 +668,6 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	// bound.
 	if err := h.residentCheck(); err != nil {
 		return nil, err
-	}
-	if node != "" {
-		// Before the record is made, so the prompt kept (the agents pane,
-		// a resume) is the brief the child got.
-		prompt += h.planBrief(node)
 	}
 	// The role (roles.go): child:<tier>, its model and effort by one
 	// precedence; a model given overrides the tier, a tier with no model is
@@ -831,14 +824,6 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	h.agMu.Unlock()
 	sa.hook(child)
 	sa.saveState()
-	// Given only once the child is on record: a crash before this leaves the
-	// node with nobody, not with a child no resume knows of.
-	if node != "" {
-		if err := h.planAssign(node, num); err != nil {
-			sa.quit()
-			return nil, err
-		}
-	}
 	h.agentsChanged()
 
 	h.ledgerAgent(num, headLine(prompt, 80), "started", "") // the turn ledger (ledger.go)
@@ -1157,49 +1142,6 @@ func (s *subAgent) quit() string {
 		return fmt.Sprintf("Dismissed agent #%d. Its transcript is at %s.%s", s.num, path, rel)
 	}
 	return fmt.Sprintf("Dismissed agent #%d.%s", s.num, rel)
-}
-
-// peek reads the last n lines of the child's transcript, which is the only way
-// to see what it actually DID rather than what it chose to report.
-func (s *subAgent) peek(n int) string {
-	path := s.transcript()
-	if path == "" {
-		return "(no transcript — this session is in memory)"
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return "(transcript unreadable: " + err.Error() + ")"
-	}
-	defer f.Close()
-
-	ring := make([]string, 0, n)
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
-	for sc.Scan() {
-		var e struct {
-			Kind     string `json:"kind"`
-			Content  string `json:"content"`
-			ToolName string `json:"tool_name"`
-		}
-		if json.Unmarshal(sc.Bytes(), &e) != nil {
-			continue
-		}
-		line := e.Kind
-		if e.ToolName != "" {
-			line += " " + e.ToolName
-		}
-		if c := oneLine(e.Content, 300); c != "" {
-			line += ": " + c
-		}
-		if len(ring) == n && n > 0 {
-			ring = ring[1:]
-		}
-		ring = append(ring, line)
-	}
-	if len(ring) == 0 {
-		return "(transcript is empty)"
-	}
-	return strings.Join(ring, "\n")
 }
 
 // oneLine flattens whitespace and clips, so a 30k-line answer cannot become the
@@ -1546,19 +1488,6 @@ func (h *Harness) restoredAgentsNote(resumed []*subAgent, cut map[int]bool) stri
 }
 
 // ── the tools ───────────────────────────────────────────────────────
-
-// The refusals of a spawn that names no usable node (USER 2026-11-10:
-// "Subagents should only be launchable via plan nodes!"). Each says the fix.
-const (
-	agentNoNode = "ERROR: agent starts a child only on a plan node. " + planFix + " No agent was started."
-	// agentNoPrompt: the brief is the node's alone, so the task lives in the
-	// plan, where the person and a resume can read it, and not in a prompt
-	// only the child saw.
-	agentNoPrompt = "ERROR: agent takes no prompt; a child's brief is its plan node's title, details and done_when. " +
-		"Put the task in the node's details with plan_add, then call agent({node:\"<id>\"}). No agent was started."
-	agentNoPlan = "ERROR: agent starts a child only on a plan node, and the plan tools are off in this session " +
-		"(the user turns it on in /mcp). No agent was started."
-)
 
 // ── the human's view ────────────────────────────────────────────────
 

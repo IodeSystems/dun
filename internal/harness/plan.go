@@ -26,12 +26,14 @@ import (
 //     resume and a fold; a session with no file keeps it in memory.
 //     Read on first use, and again if the session's file changed (as the
 //     the journal is).
-//   - The plan tools (plan_add, plan_update, plan_close, plan_show), in the built-in group "plan". A root's covers the
-//     graph; a child gets one only while it owns nodes (childPlanTool).
+//   - The model reaches it through the plan file and `dunctl plan` (lean,
+//     leanplanfile.go); the tools that dispatched it (plan_add and the
+//     rest) went with the legacy profile. Tests still build graphs with
+//     taskgraph's Dispatch (planCall).
 //   - A turn that begins while the plan has open nodes carries a short line
 //     (planTurnLine).
-//   - Plan mode (/plan mode on), and the person's approval. Both are the
-//     host's, not the graph's: the graph knows nothing of them.
+//   - Plan mode (/plan mode on) went with the legacy profile; /plan mode
+//     says so (PlanCmd).
 
 // PlanFile is the session's plan sidecar.
 func PlanFile(sessionFile string) string {
@@ -731,83 +733,6 @@ func planAgentNum(owner string) (int, bool) {
 	return k, err == nil && k > 0
 }
 
-// planFix is how to start a child when a call named no node it can have.
-const planFix = `Add a node with plan_add({title, details, done_when}), then call agent({node:"<id>"}).`
-
-// planCanAssign says why node id cannot go to a child, or nil. One node, one
-// child: a node a child owns is refused until that child publishes it or is
-// dismissed. A finished node is checked first: it keeps who did it.
-func (h *Harness) planCanAssign(id string) error {
-	if h.isChild() {
-		return fmt.Errorf("a sub-agent has no plan of its own; only the main agent gives nodes to children")
-	}
-	g, _ := h.planNow().store.View(context.Background())
-	n := g.Get(id)
-	switch {
-	case n == nil:
-		return fmt.Errorf("no plan node %s. %s", id, planFix)
-	case !planOpen(n):
-		return fmt.Errorf("node %s is %s. %s", id, n.Status, planFix)
-	case n.Owner != "":
-		if k, ok := planAgentNum(n.Owner); ok {
-			if sa := h.agentByID(k); sa != nil && !sa.isDismissed() {
-				return fmt.Errorf("node %s already has a child, agent #%d; one child per node. Act on it with agent({id:%d}), "+
-					"or add another node with plan", id, k, k)
-			}
-		}
-		return fmt.Errorf("node %s already belongs to %s", id, n.Owner)
-	case n.Status != taskgraph.Todo:
-		return fmt.Errorf("node %s is %s; only a todo node can be given", id, n.Status)
-	}
-	if ok, _ := g.CanStart(id); !ok {
-		return fmt.Errorf("node %s is not ready: it needs %s first. Give its needs out, or do them, and give it when they are done",
-			id, strings.Join(n.Needs, ", "))
-	}
-	return nil
-}
-
-// planAssign gives node id, alone, to child num, and the child its plan tools.
-func (h *Harness) planAssign(id string, num int) error {
-	if err := h.planCanAssign(id); err != nil {
-		return err
-	}
-	if err := h.planNow().store.Update(context.Background(), func(g *taskgraph.Graph) error {
-		n := g.Get(id)
-		if n == nil || n.Owner != "" {
-			return fmt.Errorf("node %s was taken meanwhile", id)
-		}
-		n.Owner = planOwner(num)
-		return nil
-	}); err != nil {
-		return err
-	}
-	h.planChanged()
-	if sa := h.agentByID(num); sa != nil {
-		if child := sa.harness(); child != nil {
-			child.applyTools() // the plan tool, now that it owns a node
-		}
-	}
-	return nil
-}
-
-// planBrief is what a child is told of a node it is given.
-func (h *Harness) planBrief(id string) string {
-	g, _ := h.planNow().store.View(context.Background())
-	n := g.Get(id)
-	if n == nil {
-		return ""
-	}
-	b := fmt.Sprintf("\n\nYou own plan node %s: %s.", id, n.Title)
-	if n.Details != "" {
-		b += " Details: " + n.Details + "."
-	}
-	if n.DoneWhen != "" {
-		b += " Done when: " + n.DoneWhen + "."
-	}
-	return b + " Publish it with plan_close when its work is done: done with an account of what you " +
-		"found or made, or dropped with why. The main agent plans what follows from what you publish."
-}
-
 // planRelease gives back to the main agent the nodes child num owned and did
 // not finish, so they return to its ready list instead of waiting on a child
 // that is gone. Finished nodes keep their owner: who did them.
@@ -903,9 +828,3 @@ func (h *Harness) planOwed(owner string) []*taskgraph.Node {
 	}
 	return out
 }
-
-// childPlanNote is the child's plan tools' extra sentence, on plan_add only
-// (childPlanDefs): taskgraph.WithNote would put it on plan_show too.
-const childPlanNote = "This is your parent's plan. You own some of its nodes and may change, add under and " +
-	"finish only those; the rest are shown so you can see what yours wait on and what waits on yours. " +
-	"You owe a publish for each node you own: plan_close done with an account of what you found or made, or drop with why."

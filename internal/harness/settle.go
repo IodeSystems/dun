@@ -252,14 +252,14 @@ func (h *Harness) settleOpen() string {
 	return strings.Join(parts, "; ")
 }
 
-// settleChildWorks: child k runs, or a spawn for node id waits for a slot.
+// settleChildWorks: child k runs, or a spawn for step id waits for a slot.
 func (h *Harness) settleChildWorks(k int, id string) bool {
 	if sa := h.agentByID(k); sa != nil {
 		if st, _, _, _ := sa.snapshot(); st == agentRunning {
 			return true
 		}
 	}
-	return h.spawnQueuedFor(id, id)
+	return h.spawnQueuedFor(id)
 }
 
 // settleStartLocked (re)starts the timer. s.mu is held.

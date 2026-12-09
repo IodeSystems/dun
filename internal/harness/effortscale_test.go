@@ -78,7 +78,7 @@ func TestSpawn_ScaleEffort(t *testing.T) {
 	h.cfg.ClientFor = func(provider, model string) (ChildClient, error) { return ChildClient{Runner: only}, nil }
 	h.cfg.Tiers = []Tier{{Name: TierLow, Provider: "local", Model: "small"}}
 	ladder := scaleLadder(ProfileOf("local", "small", only, 0))
-	sa, err := h.spawnAgentFor(context.Background(), "x", "", "", "", "1.9", "", "", "")
+	sa, err := h.spawnAgentFor(context.Background(), "x", "", "", "", "1.9", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestSpawn_ScaleEffort(t *testing.T) {
 	if sa.tierName() != TierLow || sa.effort != ladder[len(ladder)-1] {
 		t.Errorf("1.9: tier %q effort %q, want low at %q (ladder %v)", sa.tierName(), sa.effort, ladder[len(ladder)-1], ladder)
 	}
-	sa, err = h.spawnAgentFor(context.Background(), "x", "", "", "", "1", "", "", "")
+	sa, err = h.spawnAgentFor(context.Background(), "x", "", "", "", "1", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestSpawn_ScaleEffort(t *testing.T) {
 		t.Errorf("1: tier %q effective %q, want low's lowest", sa.tierName(), sa.effective)
 	}
 	for _, bad := range []string{"4.2", "0.5", "2.55", "1.x", "huge"} {
-		if _, err := h.spawnAgentFor(context.Background(), "x", "", "", "", bad, "", "", ""); err == nil || !strings.Contains(err.Error(), "1.0 to 3.9") {
+		if _, err := h.spawnAgentFor(context.Background(), "x", "", "", "", bad, "", ""); err == nil || !strings.Contains(err.Error(), "1.0 to 3.9") {
 			t.Errorf("%s: %v", bad, err)
 		}
 	}

@@ -634,7 +634,7 @@ func (h *Harness) leanAgentRunWith(id string, d stepDispatch) (string, error) {
 	if err := leanCheckCall(d); err != nil {
 		return "", err
 	}
-	if h.spawnQueuedFor(id, "") {
+	if h.spawnQueuedFor(id) {
 		return "", fmt.Errorf("step %s is queued already: it starts when a running sub-agent finishes (dunctl agent ls; dunctl agent stop %s takes it out)", id, id)
 	}
 	// Shared tree: a step whose files overlap a busy step's may overwrite
@@ -713,7 +713,7 @@ func (h *Harness) leanAgentStart(id string, d stepDispatch) (string, error) {
 	// The child's rounds take spawnEff (the call's, else the step's
 	// decimal) on its own model; "" leaves its tier's default.
 	ctx := context.WithValue(context.Background(), leanSpawnKey{}, leanSpawn{step: id, rules: leanplan.Rules(s) == "workspace", effort: spawnEff})
-	sa, err := h.spawnAgentFor(ctx, brief, tier, prov, model, spawnEff, mode, "", "")
+	sa, err := h.spawnAgentFor(ctx, brief, tier, prov, model, spawnEff, mode, "")
 	if err != nil {
 		return "", err
 	}

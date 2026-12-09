@@ -227,7 +227,7 @@ func TestSubAgent_TierProfile(t *testing.T) {
 	only := capsRunner{scriptRunner: &scriptRunner{rounds: []roundFn{textRound("done")}}, client: thinkingOnlyClient("small")}
 	h.cfg.ClientFor = func(provider, model string) (ChildClient, error) { return ChildClient{Runner: only}, nil }
 	h.cfg.Tiers = []Tier{{Name: TierLow, Provider: "local", Model: "small"}}
-	sa, err := h.spawnAgentFor(context.Background(), "x", TierLow, "", "", "", "", "", "")
+	sa, err := h.spawnAgentFor(context.Background(), "x", TierLow, "", "", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestSubAgent_TierProfile(t *testing.T) {
 	h.cfg.ClientFor = func(provider, model string) (ChildClient, error) {
 		return ChildClient{Runner: capsRunner{scriptRunner: &scriptRunner{}, client: c}}, nil
 	}
-	sa, err = h.spawnAgentFor(context.Background(), "x", TierLow, "", "", "", "", "", "")
+	sa, err = h.spawnAgentFor(context.Background(), "x", TierLow, "", "", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,11 +319,11 @@ func TestEffort_LowestTypoAndResume(t *testing.T) {
 	var asked []askedFor
 	h := startParentOn(t, &scriptRunner{rounds: []roundFn{textRound("done")}}, &asked)
 	h.cfg.ChildEffort, h.cfg.ChildEffortSource = "hgih", "--child-effort"
-	if _, err := h.spawnAgentFor(context.Background(), "x", "", "", "", "", "", "", ""); err == nil || !strings.Contains(err.Error(), `effort "hgih" (--child-effort)`) {
+	if _, err := h.spawnAgentFor(context.Background(), "x", "", "", "", "", "", ""); err == nil || !strings.Contains(err.Error(), `effort "hgih" (--child-effort)`) {
 		t.Errorf("typo spawn: %v", err)
 	}
 	h.cfg.ChildEffort = "lowest"
-	sa, err := h.spawnAgentFor(context.Background(), "x", "", "", "", "", "", "", "")
+	sa, err := h.spawnAgentFor(context.Background(), "x", "", "", "", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

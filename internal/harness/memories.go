@@ -30,13 +30,8 @@ func (h *Harness) memStores() memory.Stores {
 	return memory.Stores{Notes: h.memoryStore(), Strategies: h.strategyStore()}
 }
 
-// memoryCall parses and applies one memory call, rendering any error as the
-// result the model reads.
-func (h *Harness) memoryCall(m *memory.Store, rawArgs string) string {
-	return h.memoryCallBy(m, rawArgs, "")
-}
-
-// memoryCallBy is memoryCall with the note's provenance (NoteMeta.By).
+// memoryCallBy parses and applies one memory call, rendering any error as
+// the result the model reads; by is the note's provenance (NoteMeta.By).
 func (h *Harness) memoryCallBy(m *memory.Store, rawArgs, by string) string {
 	s := h.memStores()
 	before := s.ImportantKey()

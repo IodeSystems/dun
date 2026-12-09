@@ -20,7 +20,7 @@ import (
 //     (parentOnly), not only by the child's tool set: "more than one level
 //     is the description of work, not parallel execution".
 //   - agents.max (default 2): sub-agents running at once, for every spawn
-//     path (dunctl agent run, the legacy agent tool, the conductor). A
+//     path (dunctl agent run, the conductor). A
 //     spawn over it is queued, not refused: the call returns at once and
 //     the start is a notice when a running child ends. A live child is a
 //     running one or one starting; an idle (finished) one is not. A tell
@@ -102,9 +102,8 @@ func (h *Harness) agentsHeldMax() int { return 2 * h.agentsMax() }
 
 // queuedSpawn is a spawn waiting for a slot.
 type queuedSpawn struct {
-	what string // "step 3", "plan node n2": how the notices name it
+	what string // "sub-agent on step 3": how the notices name it
 	step string // the lean step it is for, "" none
-	node string // the legacy plan node it is for, "" none
 	// start is the whole spawn, its checks included; later: it runs from
 	// the queue, after the call that asked for it returned.
 	start func(later bool) (string, error)
@@ -305,13 +304,13 @@ func (h *Harness) startQueued(e *queuedSpawn) {
 	h.notifyAndWake(fmt.Sprintf("[agents] the queued %s started (it waited %s): %s", e.what, roundDur(time.Since(e.at)), out))
 }
 
-// spawnQueuedFor: a queued spawn is for lean step step, or legacy node node.
-func (h *Harness) spawnQueuedFor(step, node string) bool {
+// spawnQueuedFor: a queued spawn is for lean step step.
+func (h *Harness) spawnQueuedFor(step string) bool {
 	q := &h.spawnQ
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	for _, e := range q.waiting {
-		if (step != "" && e.step == step) || (node != "" && e.node == node) {
+		if step != "" && e.step == step {
 			return true
 		}
 	}

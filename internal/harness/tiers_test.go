@@ -26,7 +26,7 @@ func TestSubAgent_OnATier(t *testing.T) {
 	var asked []askedFor
 	h := startParentOn(t, &scriptRunner{rounds: []roundFn{textRound("done")}}, &asked)
 	h.cfg.Tiers = tierSet()
-	sa, err := h.spawnAgentFor(context.Background(), "say done", TierLow, "", "", "", "", "", "")
+	sa, err := h.spawnAgentFor(context.Background(), "say done", TierLow, "", "", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func TestSubAgent_SilentFallbackIsSaid(t *testing.T) {
 		{TierLow, "", "tier low unavailable: no such model; ran on this session's model"},
 	} {
 		h.cfg.Tiers = []Tier{{Name: TierLow, Model: "missing"}}
-		sa, err := h.spawnAgentFor(context.Background(), "x", c.tier, "", c.model, "", "", "", "")
+		sa, err := h.spawnAgentFor(context.Background(), "x", c.tier, "", c.model, "", "", "")
 		if err != nil {
 			t.Fatal(err)
 		}
