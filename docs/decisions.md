@@ -2345,12 +2345,13 @@ rest below are assumptions he can overturn.
   is owed its next turn, which the new engine starts at once. A
   `[automatic]` resume message dund sends meanwhile is queued into that
   turn, or is a turn of the run itself. Not tested live: only the sidecar
-  round trip is (until_test.go). `/clear` stops a run and keeps the
-  conditions.
+  round trip is (until_test.go). `/clear` stops a run and, since Carl
+  2026-12-09 ("/until conditions clear", below), clears the conditions.
 - **A turn is any turn the session runs** while conditions are set: the
   person's message is turn 1 (or the turn running when /until is given).
   The conditions stay after a run stops (USER 2026-11-24), so the next
-  message starts a new run (a mode, as the ACP option reads). They are on
+  message starts a new run (a mode, as the ACP option reads); reversed in
+  part by Carl 2026-12-09 ("/until conditions clear", below). They are on
   show at all times: the event's line is set idle too (`until: plan ·
   turns 15`), on the TUI's status line (ready, working, and a parked
   question's line) and in the web client's session header. Messages typed during
@@ -3701,3 +3702,26 @@ what settles it. Scripts: the token split reads dun.jsonl's cumulative
   TUI sends `leave` (dund `Service.Leave`): the web/mobile client
   (mobile/) and the ACP bridge never stop a session's engine on leaving,
   so they have nothing to ask; webterm runs the TUI and asks as it does.
+
+## /until conditions clear (Carl 2026-12-09)
+
+- **What.** The stop conditions no longer stay for good. `/clear` clears
+  them with the conversation (it used to stop the run and keep them). And
+  a run that has stopped is cleared once the session has fully settled
+  with its own plan done: no turn, no settle owed or running
+  (settle.go), nothing pending, no job or child running, and the
+  session's plan has nodes and none open (todo, doing, blocked). The
+  person is told in one line: `until: cleared (<conditions>) · the run
+  settled with its plan done`. With no plan, or a step open, they stay as
+  before, and `/until off` clears them as before.
+- **Why.** Carl: "/until should be cleared by /clear, and it should be
+  cleared on full settle + owned plan done." Reverses USER 2026-11-24
+  ("so the next message starts a new run") for those two cases:
+  conditions left over from finished work started an unasked run on the
+  next message, or on the new conversation after `/clear`.
+- **Where.** `harness.UntilSettled` and `untilClearReset`
+  (internal/harness/until.go), run by the engine loop before it waits
+  (cmd/dun/until.go). The ACP bridge reads the `until` event, so its
+  mode and turn-cap options show `off` after either clear.
+- **Not done.** A settle turn is a Continue, so with conditions still set
+  it starts a new run (pre-existing); the settled check runs after it.

@@ -853,6 +853,9 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 				continue
 			}
 		}
+		// Nothing to run: a stopped /until run that has settled with its plan
+		// done drops its conditions (until.go).
+		untilSettledStep(ctx, h, em)
 		if users == nil { // input is done; finish the background work, then leave
 			if !drainStep(ctx, h, em) {
 				em.emit(&proto.Exit{Reason: "input closed"})

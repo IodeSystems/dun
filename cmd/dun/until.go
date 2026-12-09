@@ -39,3 +39,12 @@ func untilStep(ctx context.Context, h *harness.Harness, em *emitter) (ran, ok bo
 	h.UntilContinue(ctx)
 	return true, continueTurn(ctx, h, em)
 }
+
+// untilSettledStep clears the stop conditions of a run that has stopped and
+// fully settled with the session's plan done (harness.UntilSettled), and
+// says so in one line. The engine loop runs it before it waits.
+func untilSettledStep(ctx context.Context, h *harness.Harness, em *emitter) {
+	if msg := h.UntilSettled(ctx); msg != "" {
+		em.emit(&proto.Notification{Kind: "until", Text: msg})
+	}
+}

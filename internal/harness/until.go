@@ -40,8 +40,10 @@ import (
 //     (the person's message, the answer) is the run's next.
 //   - A run starts with the next turn that begins (the person's message is
 //     turn 1, or the turn running when /until was given). The conditions
-//     stay after a stop: the next turn starts a new run. /until off clears
-//     them; the turn running ends as usual.
+//     stay after a stop: the next turn starts a new run. They are cleared
+//     (Carl 2026-12-09) by /until off (the turn running ends as usual), by
+//     /clear, and when a stopped run has fully settled with the session's
+//     plan done (UntilSettled).
 //   - Kept in <session>.until.json: a run under way when the engine
 //     stopped (a restart, a model switch) goes on when it starts again.
 //   - The engine's own turns are user-set (autoturn.go): not under the
@@ -302,19 +304,64 @@ func (h *Harness) untilTurnEnd(res agent.TurnResult, err error) {
 	u.reply = res.Reply
 }
 
-// untilStopReset: the conversation was cleared. A run under way stops; the
-// conditions stay.
-func (h *Harness) untilStopReset() {
+// untilClearReset: the conversation was cleared (/clear). A run under way
+// stops, and the conditions go with it (Carl 2026-12-09).
+func (h *Harness) untilClearReset() {
 	u := &h.until
 	u.mu.Lock()
-	if !u.running {
+	if len(u.conds) == 0 && !u.running {
 		u.mu.Unlock()
 		return
 	}
-	u.running, u.owed, u.pendingEval, u.stopped = false, false, false, "the conversation was cleared"
+	u.untilClearLocked()
 	h.untilSave(u)
 	u.mu.Unlock()
 	h.untilChanged()
+}
+
+// untilClearLocked drops the conditions and the run; u.mu is held.
+func (u *untilState) untilClearLocked() {
+	u.conds, u.running, u.owed, u.pendingEval, u.stalls = nil, false, false, false, 0
+	u.stopped, u.goalNote, u.goalMet, u.paused = "", "", false, false
+}
+
+// UntilSettled clears the conditions once a run has stopped and the session
+// has fully settled with its own plan done (Carl 2026-12-09): no turn, no
+// settle owed, nothing pending, no job running, no child running, and a
+// plan with nodes, none open. It reports the line to tell the person, ""
+// when it did nothing. The engine loop calls it before it waits.
+func (h *Harness) UntilSettled(ctx context.Context) string {
+	if h.isChild() {
+		return ""
+	}
+	u := &h.until
+	u.mu.Lock()
+	stopped := len(u.conds) > 0 && !u.running && !u.inTurn && !u.owed && !u.pendingEval && u.asking == 0 && u.stopped != ""
+	u.mu.Unlock()
+	if !stopped {
+		return ""
+	}
+	s := &h.settle
+	s.mu.Lock()
+	settling := s.armed || s.fired || s.turns > 0
+	s.mu.Unlock()
+	if settling || h.Pending() > 0 || len(h.RunningJobs()) > 0 || h.runningAgents() > 0 {
+		return ""
+	}
+	if open, _ := h.untilPlanCounts(ctx); open > 0 || h.untilPlanKey() == "" {
+		return ""
+	}
+	u.mu.Lock()
+	if len(u.conds) == 0 || u.running || u.inTurn { // changed meanwhile
+		u.mu.Unlock()
+		return ""
+	}
+	words := untilWords(u.conds)
+	u.untilClearLocked()
+	h.untilSave(u)
+	u.mu.Unlock()
+	h.untilChanged()
+	return "until: cleared (" + words + ") · the run settled with its plan done"
 }
 
 // UntilInterrupt is an interrupt that found no turn running: a run between

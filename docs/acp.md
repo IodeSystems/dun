@@ -582,7 +582,10 @@ for, `turn_cap` the most turns it takes:
   prompt sends `/until goal "<its text>" …` before itself, so the turn it
   starts is the run's first. A `--check` command is not offered here; set
   it with the `/until` command (a prompt that starts with `/until`).
-- The conditions stay for later prompts until changed. A goal stays the
+- The conditions stay for later prompts until changed, or until the
+  engine clears them (`/clear`, or a run that settles with the session's
+  plan done: decisions.md, "/until conditions clear"); the options then
+  read `off` from the `until` event. A goal stays the
   first prompt's text: to give a new goal, choose `off`, then `goal` again.
 - **A prompt is answered when its run stops**, not when its first turn
   ends: a `done` while the `until` event says `running` is held, and the
