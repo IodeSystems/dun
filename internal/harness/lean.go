@@ -6,93 +6,107 @@ import (
 	"strings"
 )
 
-// Lean mode (docs/lean.md, docs/decisions.md "Lean mode"): a per-session
-// mode, on by default for non-interactive runs and off for interactive ones, fixed at session start so the tool list and the
-// system prompt never change mid-session (the prompt cache). The tools are
-// bash, read and write; the plan is a Markdown file; plan and sub-agent
-// operations are `dunctl plan …`, `dunctl agent …` and `dunctl ask` through bash,
-// over the control socket (ctlserver.go). Off, nothing here runs.
+// Lean mode (docs/lean.md, docs/decisions.md "Lean mode"): the default
+// profile's mode, fixed at session start so the tool list and the system
+// prompt never change mid-session (the prompt cache). The tools are bash,
+// read and write; the plan is a Markdown file; plan and sub-agent operations
+// are `dunctl plan …`, `dunctl agent …` and `dunctl ask` through bash, over
+// the control socket (ctlserver.go).
 
-// Profiles: dun has one mode, the default profile (lean mode; "lean" is an
-// alias). The legacy profile was removed 2026-11-30 (docs/decisions.md
-// "Legacy profile removed"): asking for it is an error. A session whose meta
-// says legacy resumes in lean (LeanFor, legacyresume.go).
+// Profiles (docs/lean.md "Profiles"): a session runs under one, by name,
+// fixed when it starts (SessionMeta.Profile). default is lean mode and the
+// only one; a candidate for an A/B arm is a new name in profiles, whose
+// behaviour reads the name ProfileFor returns. The legacy profile was
+// removed (docs/decisions.md "Legacy profile removed", "The legacy profile
+// is removed"): asking for it is an error; a session whose meta says legacy
+// resumes under default (ProfileFor, legacyresume.go).
 const (
 	ProfileDefault = "default" // lean mode; "lean" is an alias
-	ProfileLegacy  = "legacy"  // removed; only named to refuse it
+	profileLegacy  = "legacy"  // removed; named only to refuse it
 )
+
+// profiles maps every accepted name, aliases included, to its profile.
+var profiles = map[string]string{ProfileDefault: ProfileDefault, "lean": ProfileDefault}
 
 // ErrLegacyRemoved is the refusal of every spelling of the legacy profile.
 var ErrLegacyRemoved = fmt.Errorf("the legacy profile was removed (2026-11-30); dun has one mode: drop the flag")
+
+// ProfileNamed is the profile name n means: an alias resolved, case and
+// space ignored. legacy is ErrLegacyRemoved; an unknown name is an error.
+func ProfileNamed(n string) (string, error) {
+	k := strings.ToLower(strings.TrimSpace(n))
+	if p, ok := profiles[k]; ok {
+		return p, nil
+	}
+	if k == profileLegacy {
+		return "", ErrLegacyRemoved
+	}
+	return "", fmt.Errorf("unknown profile %q: %s (or lean)", n, ProfileDefault)
+}
 
 // ProfileWanted resolves the session's profile. Order: --profile, --lean
 // (--lean=false is refused), DUN_PROFILE, DUN_LEAN (0, false, off, no:
 // refused; anything else set: default), then the default profile. Every
 // spelling of legacy returns ErrLegacyRemoved. asked is false for the
 // default alone. The flags are passed as set-and-value pairs (flag.Visit).
-func ProfileWanted(profSet bool, prof string, leanSet, leanOn bool, envProfile, envLean string) (lean, asked bool, err error) {
-	byName := func(n string) (bool, error) {
-		switch strings.ToLower(strings.TrimSpace(n)) {
-		case ProfileDefault, "lean":
-			return true, nil
-		case ProfileLegacy:
-			return false, ErrLegacyRemoved
-		}
-		return false, fmt.Errorf("unknown profile %q: %s (or lean)", n, ProfileDefault)
-	}
+func ProfileWanted(profSet bool, prof string, leanSet, leanOn bool, envProfile, envLean string) (name string, asked bool, err error) {
 	switch {
 	case profSet:
-		lean, err = byName(prof)
-		return lean, true, err
+		name, err = ProfileNamed(prof)
+		return name, true, err
 	case leanSet:
 		if !leanOn {
-			return false, true, ErrLegacyRemoved
+			return "", true, ErrLegacyRemoved
 		}
-		return true, true, nil
+		return ProfileDefault, true, nil
 	case strings.TrimSpace(envProfile) != "":
-		lean, err = byName(envProfile)
-		return lean, true, err
+		name, err = ProfileNamed(envProfile)
+		return name, true, err
 	}
 	switch strings.ToLower(strings.TrimSpace(envLean)) {
 	case "":
-		return true, false, nil
+		return ProfileDefault, false, nil
 	case "0", "false", "off", "no":
-		return false, true, ErrLegacyRemoved
+		return "", true, ErrLegacyRemoved
 	}
-	return true, true, nil
+	return ProfileDefault, true, nil
 }
 
-// ProfileName is the profile's name for a lean flag.
-func ProfileName(lean bool) string {
-	if lean {
-		return ProfileDefault
-	}
-	return ProfileLegacy
-}
-
-// LeanFor is the session's lean mode: kept in its meta (SessionMeta.Lean).
-// A session with history that started under legacy (meta Lean false) always
-// moves to lean: its meta is rewritten (Lean, and FromLegacy for the next
-// Start; legacyresume.go). A lean session stays lean. A new session (no
-// history yet) takes on, and the choice is saved.
-func LeanFor(root, id, sessionFile string, on, asked bool) (bool, error) {
+// ProfileFor is the session's profile, kept in its meta. A new session (no
+// history yet) takes want. A session with history keeps the one it started
+// under; note says so when asked named another. One that started under
+// legacy (meta Lean false, no Profile) moves to default: the meta is
+// rewritten and FromLegacy marked for the next Start (legacyresume.go). One
+// whose profile has since gone moves to default, and note says so.
+func ProfileFor(root, id, sessionFile, want string, asked bool) (name, note string, err error) {
 	meta := LoadSessionMeta(root, id)
-	if sessionHasHistory(sessionFile) {
-		if !meta.Lean {
-			meta.Lean, meta.FromLegacy = true, true
-			if err := SaveSessionMeta(root, id, meta); err != nil {
-				return false, err
-			}
+	save := func() error { return SaveSessionMeta(root, id, meta) }
+	if !sessionHasHistory(sessionFile) {
+		if meta.Profile != want || !meta.Lean {
+			meta.Profile, meta.Lean = want, true
+			return want, "", save()
 		}
-		return true, nil
+		return want, "", nil
 	}
-	if meta.Lean != on {
-		meta.Lean = on
-		if err := SaveSessionMeta(root, id, meta); err != nil {
-			return on, err
+	switch {
+	case !meta.Lean && meta.Profile == "":
+		meta.Profile, meta.Lean, meta.FromLegacy = ProfileDefault, true, true
+		return ProfileDefault, "", save()
+	case meta.Profile == "":
+		// Lean, from before the meta kept a name (2026-11-28 to 2026-12-09).
+		meta.Profile = ProfileDefault
+		if err := save(); err != nil {
+			return ProfileDefault, "", err
 		}
+	case profiles[meta.Profile] != meta.Profile:
+		gone := meta.Profile
+		meta.Profile, meta.Lean = ProfileDefault, true
+		return ProfileDefault, fmt.Sprintf("profile %s was removed; this session continues under %s", gone, ProfileDefault), save()
 	}
-	return on, nil
+	if asked && want != meta.Profile {
+		note = fmt.Sprintf("this session runs under profile %s, fixed when it started; %s is not applied", meta.Profile, want)
+	}
+	return meta.Profile, note, nil
 }
 
 // sessionHasHistory: the session file has an entry.

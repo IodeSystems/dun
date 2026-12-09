@@ -138,8 +138,10 @@ func checkArgs(args []string) error {
 		} else if hasEq {
 			_, val, _ = strings.Cut(args[i], "=")
 		}
-		if name == "--profile" && strings.EqualFold(strings.TrimSpace(val), harness.ProfileLegacy) {
-			return fmt.Errorf("engine flag --profile: %w", harness.ErrLegacyRemoved)
+		if name == "--profile" {
+			if _, err := harness.ProfileNamed(val); err != nil {
+				return fmt.Errorf("engine flag --profile: %w", err)
+			}
 		}
 		if name == "--settle-delay" {
 			if err := checkSettleDelay(val); err != nil {

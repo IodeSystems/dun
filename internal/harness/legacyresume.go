@@ -15,7 +15,7 @@ import (
 // An old session resumed in the default profile (docs/lean.md "Resuming an
 // old session"). A session that started under the legacy profile always
 // resumes in the default profile (the legacy profile was removed).
-// LeanFor rewrites the session's meta to the default profile and marks
+// ProfileFor rewrites the session's meta to the default profile and marks
 // it (SessionMeta.FromLegacy); the next Start of the session then, once:
 //   - imports the legacy plan graph (owners agent:N, a child that no longer
 //     runs) through the plan-import path (LeanPlanImport) as the plan file;
@@ -35,7 +35,7 @@ func sessionMetaFile(sessionFile string) string {
 }
 
 // legacyResumePending: the session's meta marks a move from legacy not yet
-// told (LeanFor set it).
+// told (ProfileFor set it).
 func legacyResumePending(sessionFile string) bool {
 	return sessionFile != "" && loadMetaFile(sessionMetaFile(sessionFile)).FromLegacy
 }

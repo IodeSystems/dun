@@ -61,7 +61,8 @@ func nudgesCmd(args []string, getenv func(string) string, out, errw io.Writer) i
 		return 0
 	}
 	asJSON := false
-	lean, _, perr := harness.ProfileWanted(false, "", false, false, getenv("DUN_PROFILE"), getenv("DUN_LEAN"))
+	prof, _, perr := harness.ProfileWanted(false, "", false, false, getenv("DUN_PROFILE"), getenv("DUN_LEAN"))
+	lean := prof == harness.ProfileDefault // the preset is the default profile's
 	if perr != nil {
 		fmt.Fprintf(errw, "dun nudges: %v\n", perr)
 		return 2

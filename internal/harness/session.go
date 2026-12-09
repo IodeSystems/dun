@@ -483,10 +483,14 @@ func LastAsk(dir, id string) string { return ReadSessionTail(dir, id).Ask }
 type SessionMeta struct {
 	WorktreePath string `json:"worktreePath,omitempty"`
 	Branch       string `json:"branch,omitempty"`
-	// Lean is lean mode (lean.go), fixed when the session started; a legacy
-	// session (false) resumes in lean (LeanFor).
+	// Profile is the session's profile (lean.go), fixed when it started;
+	// "" in a meta from before 2026-12-09 (ProfileFor reads Lean).
+	Profile string `json:"profile,omitempty"`
+	// Lean: true for every session since the legacy profile went, so an
+	// older dun reading the meta does not take it for legacy; false with no
+	// Profile is a legacy session, which resumes under default (ProfileFor).
 	Lean bool `json:"lean,omitempty"`
-	// FromLegacy: LeanFor moved the session from the legacy profile to the
+	// FromLegacy: ProfileFor moved the session from the legacy profile to the
 	// default and the next Start has not told it yet
 	// (legacyresume.go).
 	FromLegacy bool `json:"from_legacy,omitempty"`

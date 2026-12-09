@@ -52,14 +52,14 @@ func legacyFixture(t *testing.T) (string, string) {
 func TestLegacyResume_Meta(t *testing.T) {
 	for _, asked := range []bool{false, true} {
 		ws, sess := legacyFixture(t)
-		if lean, err := LeanFor(ws, legacyFixtureID, sess, true, asked); !lean || err != nil {
-			t.Fatalf("asked=%v: lean %v err %v, want default", asked, lean, err)
+		if p, note, err := ProfileFor(ws, legacyFixtureID, sess, ProfileDefault, asked); p != ProfileDefault || note != "" || err != nil {
+			t.Fatalf("asked=%v: profile %q note %q err %v, want default", asked, p, note, err)
 		}
-		if m := LoadSessionMeta(ws, legacyFixtureID); !m.Lean || !m.FromLegacy {
-			t.Fatalf("meta %+v, want lean and from_legacy", m)
+		if m := LoadSessionMeta(ws, legacyFixtureID); m.Profile != ProfileDefault || !m.Lean || !m.FromLegacy {
+			t.Fatalf("meta %+v, want default, lean and from_legacy", m)
 		}
-		if lean, err := LeanFor(ws, legacyFixtureID, sess, true, false); !lean || err != nil {
-			t.Fatalf("second resume: lean %v err %v", lean, err)
+		if p, _, err := ProfileFor(ws, legacyFixtureID, sess, ProfileDefault, false); p != ProfileDefault || err != nil {
+			t.Fatalf("second resume: profile %q err %v", p, err)
 		}
 	}
 }
@@ -108,8 +108,8 @@ func startLegacy(t *testing.T, ws, sess string, c *llm.Client) *Harness {
 // once; a second start says nothing more.
 func TestLegacyResume_StartAndTurn(t *testing.T) {
 	ws, sess := legacyFixture(t)
-	if lean, err := LeanFor(ws, legacyFixtureID, sess, true, false); !lean || err != nil {
-		t.Fatalf("lean %v err %v", lean, err)
+	if p, _, err := ProfileFor(ws, legacyFixtureID, sess, ProfileDefault, false); p != ProfileDefault || err != nil {
+		t.Fatalf("profile %q err %v", p, err)
 	}
 	srv, sent := bodiesServer(t)
 	c := llm.NewClient(srv.URL+"/v1", "", "m")

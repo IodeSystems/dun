@@ -35,3 +35,18 @@ func TestCheckArgs_SettleDelayValidated(t *testing.T) {
 		}
 	}
 }
+
+// --profile is checked as the engine resolves it: a known name or alias
+// passes; legacy and an unknown name are refused here, not by the engine.
+func TestCheckArgs_Profile(t *testing.T) {
+	for _, a := range [][]string{{"--profile", "default"}, {"--profile=lean"}} {
+		if err := checkArgs(a); err != nil {
+			t.Errorf("%v: %v", a, err)
+		}
+	}
+	for _, a := range [][]string{{"--profile", "legacy"}, {"--profile=LEGACY"}, {"--profile", "x"}} {
+		if err := checkArgs(a); err == nil {
+			t.Errorf("%v must be refused", a)
+		}
+	}
+}

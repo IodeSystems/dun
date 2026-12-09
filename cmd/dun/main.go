@@ -603,14 +603,17 @@ func main() {
 	// Every command dun runs knows the session it runs in: dun session info
 	// with no id reads it (sessioninfo.go).
 	_ = os.Setenv("DUN_SESSION_ID", sessionID)
-	// The profile (dun/lean.go): a legacy spelling is refused; the session's
-	// meta records lean, and a legacy session's move to it (legacyresume.go).
-	leanOn, leanAsked, perr := wantedProfile(*leanFlag, *profileFlag)
+	// The profile (harness/lean.go): a legacy spelling is refused; the
+	// session's meta records it, and a legacy session's move to default
+	// (legacyresume.go).
+	profWant, profAsked, perr := wantedProfile(*leanFlag, *profileFlag)
 	if perr != nil {
 		fatal(perr)
 	}
-	if _, lerr := harness.LeanFor(absWS, sessionID, sessionFile, leanOn, leanAsked); lerr != nil {
-		fatal(lerr)
+	if _, pnote, perr := harness.ProfileFor(absWS, sessionID, sessionFile, profWant, profAsked); perr != nil {
+		fatal(perr)
+	} else if pnote != "" {
+		fmt.Fprintln(os.Stderr, "dun: "+pnote)
 	}
 	// No per-session raglit home. It used to be an os.MkdirTemp deleted on exit,
 	// which re-embedded the whole workspace every session and discarded it —
@@ -1467,8 +1470,8 @@ func newAskEvent(callID, question string, options []string, multi, noCustom bool
 }
 
 // wantedProfile resolves --profile, --lean, DUN_PROFILE and DUN_LEAN
-// (harness.ProfileWanted): lean or not, and whether anything asked.
-func wantedProfile(leanFlag bool, profile string) (lean, asked bool, err error) {
+// (harness.ProfileWanted): the profile, and whether anything asked.
+func wantedProfile(leanFlag bool, profile string) (name string, asked bool, err error) {
 	var profSet, leanSet bool
 	flag.Visit(func(f *flag.Flag) {
 		profSet = profSet || f.Name == "profile"
@@ -1480,14 +1483,14 @@ func wantedProfile(leanFlag bool, profile string) (lean, asked bool, err error) 
 // tuiProfile is the profile name for the TUI's engine when something asked
 // for one, "" otherwise.
 func tuiProfile(leanFlag bool, profile string) string {
-	lean, asked, err := wantedProfile(leanFlag, profile)
+	name, asked, err := wantedProfile(leanFlag, profile)
 	if err != nil {
 		fatal(err)
 	}
 	if !asked {
 		return ""
 	}
-	return harness.ProfileName(lean)
+	return name
 }
 
 // skillExtract is Config.SkillExtract: DUN_SKILL_EXTRACT, else the skills
