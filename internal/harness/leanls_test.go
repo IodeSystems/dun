@@ -30,15 +30,11 @@ func leanWait(t *testing.T, what string, f func() bool) {
 	t.Fatalf("timed out: %s", what)
 }
 
-// leanShortGrace is a leanHarness option: a model-set timeout is capped
-// at 1s.
-func leanShortGrace(c *Config) { c.Waits.ExecGraceMax = time.Second }
-
 // dunctl bash ls and monitor through the socket: the line, the jobs tool's
 // settings, their effect; a child sees only its own jobs.
 func TestLean_BashLsMonitor(t *testing.T) {
 	parallel(t)
-	h, _ := leanHarness(t, leanShortGrace)
+	h, _ := leanHarness(t)
 	if out, msg := ctlCall(t, h, h.lean.token, "bash.ls", nil); msg != "" || !strings.HasPrefix(out, "No background jobs") {
 		t.Fatalf("empty ls: %q %q", out, msg)
 	}
@@ -105,9 +101,16 @@ func TestLean_BashLsMonitor(t *testing.T) {
 
 // dunctl bash kill N from bash: the job ends, its end notice rides the same
 // result, and the kill's own bash is not handed off for it.
+//
+// The kill's bash has the default grace (execGrace, 30s): it runs five
+// dunctl processes and waits for two jobs to die. The test used to cap every
+// grace at 1s (Waits.ExecGraceMax, an option this test and three others
+// carried for nothing: each handoff here sets "timeout": 1 itself), so on a
+// loaded box the kill's bash outran 1s and was handed off as job 3, its
+// result only the handoff (aw4 i_1m9bs5f69cvp9xhas07yd9).
 func TestLean_BashKill(t *testing.T) {
 	parallel(t)
-	h, _ := leanHarness(t, withDun(t), leanShortGrace)
+	h, _ := leanHarness(t, withDun(t))
 	fileCall(t, h, "bash", map[string]any{"command": "sleep 60", "timeout": 1})
 	fileCall(t, h, "bash", map[string]any{"command": "sleep 60", "timeout": 1})
 	out := fileCall(t, h, "bash", map[string]any{"command": "dunctl bash kill 1; dunctl bash kill 2 --signal KILL; dunctl bash kill 7; dunctl bash kill 1 --signal BOGUS; dunctl bash ls"})

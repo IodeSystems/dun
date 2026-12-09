@@ -166,7 +166,7 @@ func TestChildMon_ClosedStepNotNudged(t *testing.T) {
 // clamped to 1m..60m with a note; the ls line shows it.
 func TestChildMon_JobHeartbeatSetting(t *testing.T) {
 	parallel(t)
-	h, _ := leanHarness(t, leanShortGrace)
+	h, _ := leanHarness(t)
 	out := fileCall(t, h, "bash", map[string]any{"command": "sleep 5", "timeout": 1, "heartbeat": "30s"})
 	if !strings.Contains(out, "[jobs] heartbeat 30s is outside 1m to 60m: it is 1m.") {
 		t.Errorf("handoff: %s", out)
