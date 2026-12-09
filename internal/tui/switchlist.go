@@ -56,7 +56,8 @@ type switchListView struct {
 	status   []string          // the kind's facts (raglit on or off), in the status pane
 	search   []string          // where the kind looks (the rules' files), in a pane under the list
 	query    string
-	width    int // the pane's; under narrowW a row is two lines
+	width    int       // the pane's; under narrowW a row is two lines
+	pick     *pathPick // /file: enter's picker on a row (filepick.go)
 }
 
 // narrowW is the width under which a list's rows take two lines: the name
@@ -69,6 +70,9 @@ func (v *switchListView) setWidth(w int) { v.width = w }
 // shown is the rows the filter keeps, as indexes into rows.
 func (v *switchListView) shown() []int {
 	words := strings.Fields(strings.ToLower(v.query))
+	if v.kind == "paths" && len(words) > 0 { // ~/notes finds /home/me/notes
+		words[0] = strings.TrimPrefix(words[0], "~")
+	}
 	var byName, other []int
 	for i, r := range v.rows {
 		name, rest := strings.ToLower(r.name), strings.ToLower(r.desc+" "+r.source)
@@ -220,7 +224,11 @@ func (v *switchListView) page() pageDoc {
 			body += "\n" + r.detail
 		}
 		body += "\n\n" + strings.TrimSpace(r.desc)
-		nodes = append(nodes, pageNode{head: head, sub: sub, body: body, pre: tree})
+		n := pageNode{head: head, sub: sub, body: body, pre: tree}
+		if v.pick != nil && v.pick.name == r.name {
+			n.rows = v.pick.rows
+		}
+		nodes = append(nodes, n)
 	}
 	if v.query != "" && len(shown) == 0 {
 		nodes = append(nodes, pageNode{head: fmt.Sprintf("nothing matches %q — backspace or esc", v.query)})
@@ -231,17 +239,19 @@ func (v *switchListView) page() pageDoc {
 // hint is the status line while the view is open; narrow, the keys alone,
 // short enough to fit a phone (fitHints would keep only the first and last).
 func (v *switchListView) hint() string {
-	if v.kind == "paths" { // /file: add from the filter, read/write per row
-		if v.width > 0 && v.width < narrowW {
-			if v.query != "" {
-				return "⏎ add · ⌫ · esc"
-			}
-			return "/ search · g p s scopes · r w · ␣ on/off · esc"
-		}
-		if v.query != "" {
+	if v.kind == "paths" { // /file: the filter, or a path to add
+		narrow := v.width > 0 && v.width < narrowW
+		switch {
+		case v.pick != nil:
+			return v.pick.hint(narrow)
+		case narrow && pathTyped(v.query):
+			return "⏎ add · ⌫ · esc"
+		case narrow:
+			return "^g ^p ^s scopes · ^r ^w · ⏎ pick · esc"
+		case pathTyped(v.query):
 			return "enter adds it (session, read only) · backspace · esc clears"
 		}
-		return "/ or ~ searches or types a path to add · g/p/s cycle global/project/session · r read only · w read and write · space on/off (session) · esc back"
+		return "type to filter, / or ~ a path to add · ctrl+g/p/s cycle global/project/session · ctrl+r read only · ctrl+w read and write · enter scope, mode, on/off · space on/off (session) · esc clear, back"
 	}
 	if len(v.order) == 0 {
 		if v.width > 0 && v.width < narrowW {
@@ -326,9 +336,9 @@ func (m tuiModel) noteSwitches(ev evMsg) tuiModel {
 	v := m.switchesPaging()
 	switch {
 	case v != nil && v.kind == kind:
-		q, w := v.query, v.width
+		q, w, p := v.query, v.width, v.pick
 		*v = *fresh
-		v.query, v.width = q, w
+		v.query, v.width, v.pick = q, w, p
 		if msg != "" {
 			m.flashText, m.flashUntil = msg, time.Now().Add(flashFor)
 		}
@@ -364,10 +374,8 @@ func (m *tuiModel) switchKey(v *switchListView, k, text string) bool {
 			m.flashText, m.flashUntil = "no engine right now — /reconnect first", time.Now().Add(flashFor)
 		}
 	}
-	if v.kind == "paths" {
-		if done, ok := m.pathsKey(v, k, text); done {
-			return ok
-		}
+	if v.kind == "paths" && m.pathsKey(v, k) {
+		return true
 	}
 	switch k {
 	case "space":
@@ -402,28 +410,7 @@ func (m *tuiModel) switchKey(v *switchListView, k, text string) bool {
 		}
 		send("mode " + next + " --session")
 		return true
-	case "ctrl+w": // /file: the row's path read only ↔ read and write, where it is decided
-		if v.kind != "paths" {
-			return false
-		}
-		if r := v.row(m.pg.cur); r != nil {
-			mode := "write"
-			if strings.HasPrefix(r.source, "read and write") {
-				mode = "read"
-			}
-			m.pathMode(r, mode)
-		}
-		return true
 	case "enter": // a skill: read it in a pane below (skillpane.go)
-		if v.kind == "paths" { // /file: the filter is a path to add
-			if q := strings.TrimSpace(v.query); q != "" {
-				m.fileTableCmd("add " + q + " --session")
-				v.query = ""
-				m.pg.cur, m.pg.off = 0, 0
-				m.syncPager()
-			}
-			return true
-		}
 		if v.kind != "skills" {
 			return false
 		}
@@ -452,42 +439,46 @@ func (m *tuiModel) switchKey(v *switchListView, k, text string) bool {
 	return true
 }
 
-// pathsKey is /file's keys (USER 2026-11-06: "we should HAVE to type "/" to
-// search, so we can toggle things on the file"). A search starts only with
-// "/" or "~", as a path does; until then a letter is a key: g, p and s cycle
-// that scope's switch, r and w set the row read only or read and write, and
-// the rest are the pager's (j, k, q). Searching, every letter and space is
-// the path's; enter adds it, backspace takes a letter back (the first ends
-// the search), esc clears it. done=false: switchKey's own handling.
-func (m *tuiModel) pathsKey(v *switchListView, k, text string) (done, ok bool) {
-	if v.query != "" {
-		if k == "space" {
-			v.query += " "
-			m.pg.cur, m.pg.off = 0, 0
-			m.syncPager()
-			return true, true
+// pathsKey is /file's own keys (Carl 2026-12-09: type to filter, as the
+// other lists). A filter that starts with "/" or "~" is also a path: space
+// is part of it and enter adds it. ctrl+r and ctrl+w set the row read only
+// or read and write; enter on a row opens its picker (filepick.go). False:
+// switchKey's own handling (ctrl+g/p/s, space, typing).
+func (m *tuiModel) pathsKey(v *switchListView, k string) bool {
+	if v.pick != nil {
+		m.pathPickKey(v, k)
+		return true
+	}
+	typed := pathTyped(v.query)
+	switch k {
+	case "space":
+		if !typed {
+			return false
 		}
-		return false, false
-	}
-	if utf8.RuneCountInString(text) != 1 || k == "space" || strings.HasPrefix(k, "ctrl+") || strings.HasPrefix(k, "alt+") {
-		return false, false
-	}
-	switch text {
-	case "/", "~":
-		v.query = text
+		v.query += " "
 		m.pg.cur, m.pg.off = 0, 0
 		m.syncPager()
-		return true, true
-	case "g", "p", "s":
-		return true, m.switchKey(v, "ctrl+"+text, "")
-	case "r", "w":
+	case "ctrl+r", "ctrl+w":
 		if r := v.row(m.pg.cur); r != nil {
-			m.pathMode(r, map[string]string{"r": "read", "w": "write"}[text])
+			m.pathMode(r, map[string]string{"ctrl+r": "read", "ctrl+w": "write"}[k])
 		}
-		return true, true
+	case "enter":
+		if typed {
+			m.fileTableCmd("add " + strings.TrimSpace(v.query) + " --session")
+			v.query = ""
+			m.pg.cur, m.pg.off = 0, 0
+			m.syncPager()
+		} else if r := v.row(m.pg.cur); r != nil {
+			m.openPathPick(v, r)
+		}
+	default:
+		return false
 	}
-	return true, false // the pager's
+	return true
 }
+
+// pathTyped is whether the filter is a path: every path starts so.
+func pathTyped(q string) bool { return strings.HasPrefix(q, "/") || strings.HasPrefix(q, "~") }
 
 // pathMode sets r's path read or write at the scope that decides it.
 func (m *tuiModel) pathMode(r *switchRow, mode string) {

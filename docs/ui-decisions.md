@@ -139,15 +139,23 @@ are in `decisions.md`.
   `/rules` lists each user file, read or not, on one line. Any switch list whose rows have parents keeps its
   rows' spacing, so the indent shows (the indexes under raglit in `/rag`
   too: their parent never reached the TUI before).
-- **`/file` searches only after `/` or `~`** (USER 2026-11-06: "we should
-  HAVE to type "/" to search, so we can toggle things on the file like
-  global,project,session and read,write"). Every path starts with one of the
-  two, so nothing is lost. Before it, letters are keys on the row: g, p and s
-  cycle that scope's switch, r and w set read only or read and write, and
-  the rest are the pager's (j, k, q). While searching, every letter and space
-  is part of the path; enter adds it, and backspacing over the first
-  character ends the search. ctrl+g/p/s and ctrl+w still work. The other
-  switch lists keep type-to-filter: their names are words, not paths.
+- **`/file` filters as you type** (Carl 2026-12-09; reverses USER
+  2026-11-06, where a search started only after `/` or `~` and bare letters
+  were keys on the row). Every letter is the filter's, as in the other
+  switch lists, so j, k and q are filter text too; ↑/↓ move, esc clears,
+  then closes. One field is both the filter and a new path: a filter that
+  starts with `/` or `~` is a path (every path starts with one of the two,
+  and a leading `~` filters as the home), so space is part of it and enter
+  adds it for the session, read only. Otherwise space is the session's
+  switch and enter on a row opens its picker under the row: scope
+  (session, project, global), mode (read only, read and write), on/off;
+  ↑/↓ the field, ←/→ the value, buttons "esc cancel · enter apply" with
+  apply on the right. It opens on the scope that decides the row and
+  sends only what changed; another scope sets both there. The row keys
+  are ctrl: ctrl+g/p/s cycle a scope, ctrl+r read only, ctrl+w read and
+  write. ctrl+r is whoview's "ask again", but that is another view; ctrl+s
+  is XOFF only to a tty with IXON, and raw mode clears it; ctrl+g
+  interrupts while a turn runs, in every switch list.
 - **The skill reader is a pane below the list** (owner, 2026-10-27): enter
   on a skill opens it; the reader has the keys (tab is its next link, not
   the next pane) until esc on the skill itself closes it. Under 80 columns

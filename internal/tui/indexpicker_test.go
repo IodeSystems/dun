@@ -64,12 +64,10 @@ func TestFilePicker_BareFileOpensTheTable(t *testing.T) {
 	}
 }
 
-// In the /file table, a search starts only with "/" or "~" (USER
-// 2026-11-06: "we should HAVE to type "/" to search, so we can toggle things
-// on the file"): before it, g/p/s cycle a scope and r/w set the mode on the
-// row, and other letters are the pager's; typed, a path and enter adds it
-// for the session. ctrl+w still flips read ↔ write where it is decided.
-func TestFilePicker_AddAndWriteKeys(t *testing.T) {
+// openFileTable opens /file with two paths and returns the view, the list
+// and what the TUI sends.
+func openFileTable(t *testing.T) (*vtui, *switchListView, *recWC) {
+	t.Helper()
 	v := newVtui(160, 30)
 	v.event(map[string]any{"type": "ready", "tools": []any{"eval"}})
 	rec := &recWC{}
@@ -78,60 +76,162 @@ func TestFilePicker_AddAndWriteKeys(t *testing.T) {
 	v.m = key(v.m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	v.event(map[string]any{"type": "switches", "kind": "paths", "slash": "file", "items": []any{
 		map[string]any{"name": "/home/me/notes", "source": "read · indexed", "on": true, "from": "global", "global": "on"},
+		map[string]any{"name": "/srv/jobs", "source": "read and write", "on": true, "from": "project", "project": "on"},
 	}})
-	if got := v.view(); !strings.Contains(got, "/ or ~ searches") || !strings.Contains(got, "w read and write") {
-		t.Errorf("hint lacks search/write:\n%s", got)
-	}
 	sw := v.m.switchesPaging()
-	for _, c := range []struct{ key, want string }{
-		{"w", "mode /home/me/notes write --global"},
-		{"r", "mode /home/me/notes read --global"},
-		{"g", "off /home/me/notes --global"},
-		{"s", "on /home/me/notes --session"},
-		{"p", "on /home/me/notes --project"},
+	if sw == nil {
+		t.Fatal("no /file table")
+	}
+	return v, sw, rec
+}
+
+// In /file, typing filters as in the other lists (Carl 2026-12-09,
+// reversing USER 2026-11-06): every letter is the filter's, j k q too.
+func TestFilePicker_TypingFilters(t *testing.T) {
+	v, sw, rec := openFileTable(t)
+	if got := v.view(); !strings.Contains(got, "type to filter") || !strings.Contains(got, "ctrl+r read only") {
+		t.Errorf("hint:\n%s", got)
+	}
+	rec.Reset()
+	v.m = typeStr(v.m, "jobs")
+	if sw.query != "jobs" || rec.Len() != 0 || !v.m.paging {
+		t.Fatalf("query %q, sent %s, paging %v", sw.query, rec.String(), v.m.paging)
+	}
+	got := v.view()
+	if !strings.Contains(got, "/srv/jobs") || strings.Contains(got, "/home/me/notes") {
+		t.Errorf("filter jobs:\n%s", got)
+	}
+	v.m = typeStr(v.m, "q")
+	if sw.query != "jobsq" || !v.m.paging {
+		t.Errorf("q closed or was not typed: %q", sw.query)
+	}
+	v.m = key(v.m, kEsc)
+	if sw.query != "" || !v.m.paging {
+		t.Errorf("esc: query %q, paging %v", sw.query, v.m.paging)
+	}
+	// A typed path filters too; ~ is the home, whatever it is.
+	v.m = typeStr(v.m, "~/notes")
+	if got := v.view(); !strings.Contains(got, "/home/me/notes") || strings.Contains(got, "/srv/jobs") {
+		t.Errorf("filter ~/notes:\n%s", got)
+	}
+}
+
+// ctrl+g/p/s cycle the row's scopes; ctrl+r and ctrl+w set it read only or
+// read and write where it is decided.
+func TestFilePicker_CtrlToggles(t *testing.T) {
+	v, sw, rec := openFileTable(t)
+	for _, c := range []struct {
+		key  rune
+		want string
+	}{
+		{'g', "off /home/me/notes --global"},
+		{'p', "on /home/me/notes --project"},
+		{'s', "on /home/me/notes --session"},
+		{'w', "mode /home/me/notes write --global"},
+		{'r', "mode /home/me/notes read --global"},
 	} {
 		rec.Reset()
-		v.m = typeStr(v.m, c.key)
+		v.m = key(v.m, tea.KeyPressMsg{Code: c.key, Mod: tea.ModCtrl})
 		if s := rec.String(); !strings.Contains(s, c.want) {
-			t.Errorf("%s sent %s, want %q", c.key, s, c.want)
+			t.Errorf("ctrl+%c sent %s, want %q", c.key, s, c.want)
 		}
 		if sw.query != "" {
-			t.Errorf("%s started a search: %q", c.key, sw.query)
+			t.Errorf("ctrl+%c typed %q", c.key, sw.query)
 		}
 	}
+	// On the filtered row.
+	v.m = typeStr(v.m, "jobs")
 	rec.Reset()
+	v.m = key(v.m, tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
+	if s := rec.String(); !strings.Contains(s, "mode /srv/jobs read --project") {
+		t.Errorf("ctrl+r filtered sent %s", s)
+	}
+}
+
+// Enter on a row opens its picker: scope × mode, and on/off. It opens on
+// what decides the row; enter sends only the change, at the scope picked;
+// esc sends nothing.
+func TestFilePicker_EnterOpensPicker(t *testing.T) {
+	v, sw, rec := openFileTable(t)
+	rec.Reset()
+	v.m = key(v.m, kEnter)
+	if sw.pick == nil || sw.pick.name != "/home/me/notes" || rec.Len() != 0 {
+		t.Fatalf("pick %+v, sent %s", sw.pick, rec.String())
+	}
+	got := v.view()
+	for _, want := range []string{"[global]", "[read only]", "[on]", "esc cancel", "enter apply", "←/→ value"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("picker lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Index(got, "esc cancel") > strings.Index(got, "enter apply") {
+		t.Errorf("apply is not on the right:\n%s", got)
+	}
+	// Letters do not filter while it is open; esc drops it, sending nothing.
 	v.m = typeStr(v.m, "x")
-	if sw.query != "" || rec.Len() != 0 {
-		t.Errorf("x: query %q, sent %s", sw.query, rec.String())
+	v.m = key(v.m, kRight)
+	v.m = key(v.m, kEsc)
+	if sw.pick != nil || sw.query != "" || rec.Len() != 0 || !v.m.paging {
+		t.Fatalf("esc: pick %+v, query %q, sent %s", sw.pick, sw.query, rec.String())
 	}
+	// global → session (right wraps), read and write, off: both at the session.
+	v.m = key(v.m, kEnter)
+	v.m = key(v.m, kRight)
+	v.m = key(v.m, kDown)
+	v.m = key(v.m, kRight)
+	v.m = key(v.m, kDown)
+	v.m = key(v.m, tea.KeyPressMsg{Code: ' ', Text: " "})
+	if got := v.view(); !strings.Contains(got, "[session]") || !strings.Contains(got, "[read and write]") || !strings.Contains(got, "[off]") {
+		t.Errorf("picked:\n%s", got)
+	}
+	v.m = key(v.m, kEnter)
+	s := rec.String()
+	for _, want := range []string{"paths off /home/me/notes --session", "mode /home/me/notes write --session"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("apply sent %s, want %q", s, want)
+		}
+	}
+	if sw.pick != nil {
+		t.Error("the picker stayed open")
+	}
+	// Only the mode changed, at its own scope: the switch is not sent.
 	rec.Reset()
-	v.m = key(v.m, tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl})
-	if s := rec.String(); !strings.Contains(s, "mode /home/me/notes write --global") || !strings.Contains(s, `"paths"`) {
-		t.Errorf("ctrl+w sent %s", s)
+	v.m = key(v.m, kEnter)
+	v.m = key(v.m, kDown)
+	v.m = key(v.m, kLeft)
+	v.m = key(v.m, kEnter)
+	if s := rec.String(); !strings.Contains(s, "mode /home/me/notes write --global") || strings.Contains(s, " on /home") {
+		t.Errorf("mode only sent %s", s)
 	}
-	// Searching, g p s r w are the path's letters.
+}
+
+// A filter that starts with / or ~ is a path: space is part of it, and
+// enter adds it for the session.
+func TestFilePicker_AddTypedPath(t *testing.T) {
+	v, sw, rec := openFileTable(t)
 	rec.Reset()
 	v.m = typeStr(v.m, "~/src/gprsw")
 	if sw.query != "~/src/gprsw" || rec.Len() != 0 {
 		t.Fatalf("typed a path: query %q, sent %s", sw.query, rec.String())
 	}
-	v.m = key(v.m, tea.KeyPressMsg{Code: tea.KeyEnter})
-	if s := rec.String(); !strings.Contains(s, "add ~/src/gprsw --session") {
-		t.Errorf("enter sent %s", s)
+	if got := v.view(); !strings.Contains(got, "enter adds it") {
+		t.Errorf("hint:\n%s", got)
+	}
+	v.m = key(v.m, kEnter)
+	if s := rec.String(); !strings.Contains(s, "add ~/src/gprsw --session") || sw.pick != nil || sw.query != "" {
+		t.Errorf("enter sent %s, pick %+v, query %q", s, sw.pick, sw.query)
 	}
 	rec.Reset()
 	v.m = typeStr(v.m, "/tmp/a b")
-	v.m = key(v.m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	v.m = key(v.m, kEnter)
 	if s := rec.String(); !strings.Contains(s, "add /tmp/a b --session") {
 		t.Errorf("a path with a space: sent %s", s)
 	}
-	// Backspace over the "/" ends the search: g is a key again.
-	v.m = typeStr(v.m, "/")
-	v.m = key(v.m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	// Space outside a path is the session's switch, as in the other lists.
 	rec.Reset()
-	v.m = typeStr(v.m, "g")
-	if s := rec.String(); !strings.Contains(s, "--global") {
-		t.Errorf("g after the search ended: sent %s", s)
+	v.m = key(v.m, tea.KeyPressMsg{Code: ' ', Text: " "})
+	if s := rec.String(); !strings.Contains(s, "off /home/me/notes --session") || sw.query != "" {
+		t.Errorf("space sent %s, query %q", s, sw.query)
 	}
 }
 

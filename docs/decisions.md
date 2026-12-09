@@ -3856,3 +3856,15 @@ project, session". `memory.md`, "Scopes".
   costs a line an item rather than the text in the rules budget. The
   price: the list shows the item's name, and the model reads the detail
   before it acts on it.
+
+## /file filters as you type (Carl 2026-12-09)
+
+Reverses USER 2026-11-06 ("we should HAVE to type "/" to search"). Bare
+letters as row keys (g/p/s, r/w) made /file the one switch list that did
+not filter, and typing a name did nothing visible. Now it filters as the
+others; the row keys moved to ctrl (ctrl+g/p/s scopes, ctrl+r read only,
+ctrl+w read and write), and enter on a row opens a picker for scope ×
+mode and on/off (internal/tui/filepick.go). A filter starting with `/`
+or `~` is still a path that enter adds, so the filter and a new path are
+one field. Keys checked: ctrl+r is used only in whoview; ctrl+s reaches
+the app because raw mode clears IXON. Details in `ui-decisions.md`.
