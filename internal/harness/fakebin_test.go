@@ -37,6 +37,10 @@ const (
 	// tools/list: the discovery phase after the handshake, where
 	// waitServerTools sits.
 	fakeToolsEnv = "DUN_FAKE_TOOLS_MS"
+	// fakeToolsGateEnv is a file the fake waits for before it answers
+	// tools/list: a discovery phase that lasts for as long as the test
+	// says (fakeToolsGate), not for a time the test has to outrun.
+	fakeToolsGateEnv = "DUN_FAKE_TOOLS_GATE"
 	// fakeIndexEnv makes the fake poly-lsp a build that speaks the index
 	// protocol (indexstate_test.go): its `mcp --help` lists --index-budget
 	// (a "limit" mode: the interim build's --index-max-files), and after
@@ -113,6 +117,14 @@ func fakeGate(t *testing.T) (env string, openGate func()) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// fakeToolsGate is fakeGate for fakeToolsEnv's phase: the env entry for
+// fakeBin, and the func that opens it.
+func fakeToolsGate(t *testing.T) (env string, openGate func()) {
+	t.Helper()
+	env, open := fakeGate(t)
+	return fakeToolsGateEnv + strings.TrimPrefix(env, fakeGateEnv), open
 }
 
 // fakeLog is the fake's log so far, one entry per line.
@@ -424,6 +436,14 @@ func serveFake(tools map[string]func(map[string]any) string) {
 		case "tools/list":
 			if ms, err := strconv.Atoi(os.Getenv(fakeToolsEnv)); err == nil {
 				time.Sleep(time.Duration(ms) * time.Millisecond)
+			}
+			if gate := os.Getenv(fakeToolsGateEnv); gate != "" {
+				for {
+					if _, err := os.Stat(gate); err == nil {
+						break
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
 			}
 			var list []map[string]any
 			for name := range tools {
