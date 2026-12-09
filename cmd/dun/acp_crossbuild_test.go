@@ -46,7 +46,10 @@ import (
 //     so a refusal below is the handshake's and not the rig's);
 //   - new bridge, old dund: session/new is refused, naming both builds and
 //     both protocols, and nothing is created in dund;
-//   - old bridge, new dund: the same.
+//   - old bridge, new dund: the same;
+//   - a client that never says hello (`dun dund sessions`): served by its
+//     own build's dund, refused by the other's on its frames' v
+//     (i_1m9c66z3d5ma102sf3frqf).
 //
 // It fails if the handshake catches nothing: a pair that opens a session
 // across the versions is a failure, as is a refusal that is not the
@@ -125,6 +128,14 @@ func TestCrossBuildHandshake(t *testing.T) {
 		if n := len(engineInfos(d.engines())); n != engines {
 			t.Errorf("a refused bridge made a session: %d engines, was %d", n, engines)
 		}
+		// A client that never says hello (i_1m9c66z3d5ma102sf3frqf): the
+		// old build's is served (the control), the new build's refused by
+		// dund on its frames' v, naming the protocol dund speaks.
+		if out, err := d.noHello(t, oldExe); err != nil {
+			t.Fatalf("old client without hello, old dund (the control): %v\n%s", err, out)
+		}
+		out, err := d.noHello(t, newExe)
+		wantNoHelloRefusal(t, "new client without hello, old dund", out, err, oldBuild, proto.Version, newV)
 	})
 	t.Run("new dund", func(t *testing.T) {
 		d := startCrossDund(t, newExe, llm.URL)
@@ -132,7 +143,38 @@ func TestCrossBuildHandshake(t *testing.T) {
 		if n := len(engineInfos(d.engines())); n != 0 {
 			t.Errorf("a refused bridge made a session: %d engines", n)
 		}
+		out, err := d.noHello(t, oldExe)
+		wantNoHelloRefusal(t, "old client without hello, new dund", out, err, newBuild, newV, proto.Version)
 	})
+}
+
+// noHello runs a client of exe's build that never sends hello against d:
+// `dun dund sessions`, which sends its one command straight away.
+func (d *crossDund) noHello(t *testing.T, exe string) (string, error) {
+	t.Helper()
+	cmd := exec.Command(exe, "dund", "--home", d.home, "sessions")
+	cmd.Env = d.env
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// wantNoHelloRefusal: a hello-less client of protocol clientV failed, and
+// dund (build dundBuild, protocol dundV) said why.
+func wantNoHelloRefusal(t *testing.T, pair, out string, err error, dundBuild string, dundV, clientV int) {
+	t.Helper()
+	if err == nil {
+		t.Errorf("%s: served with no version check:\n%s", pair, out)
+		return
+	}
+	for _, w := range []string{
+		fmt.Sprintf("dund (build %s) speaks protocol v%d", dundBuild, dundV),
+		fmt.Sprintf("is v%d", clientV),
+		"hello",
+	} {
+		if !strings.Contains(out, w) {
+			t.Errorf("%s: the refusal lacks %q:\n%s", pair, w, out)
+		}
+	}
 }
 
 // bumpProtoVersion raises `const Version = N` in proto.go at path by one

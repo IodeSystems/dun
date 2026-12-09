@@ -45,8 +45,9 @@ import (
 // On a mismatch: dund refuses an engine link of another version
 // (internal/dund/enginelink.go); a client reads v on dund's hello reply
 // (CheckVersion) and, on another version, stops talking to that dund and
-// says which build to restart (the ACP bridge, internal/acp). dund does
-// not check v on the commands it reads. docs/event-protocol.md, "Protocol
+// says which build to restart (the ACP bridge, internal/acp). dund refuses
+// a command of another v, hello or not, but answers hello at any v
+// (internal/dund/server.go, versionErr). docs/event-protocol.md, "Protocol
 // version".
 const Version = 1
 

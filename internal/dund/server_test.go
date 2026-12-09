@@ -249,6 +249,69 @@ func TestServerHelloAndUpgrade(t *testing.T) {
 	}
 }
 
+// A command of another protocol version is refused, whether or not its
+// client said hello: before, a client that skipped hello was served with
+// no version check at all (i_1m9c66z3d5ma102sf3frqf). The refusal names the
+// protocol dund speaks; nothing is created. hello itself is answered at
+// any v, so a client of another version learns dund's. A client of this
+// version that skips hello (dun mcp, dun watch, dun msg, rag, ps) is
+// served as before.
+func TestServerRefusesAnotherProtocol(t *testing.T) {
+	svc, _, _ := newSvc(t)
+	sock := filepath.Join(t.TempDir(), "dund.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	srv := NewServer(svc, func(net.Conn) (string, error) { return alice, nil })
+	srv.SetBuild("v1.0.0", "", nil)
+	go srv.Serve(ln)
+
+	sendV := func(c *client, v int, cid string, payload any) {
+		cmd := proto.NewCommand(cid, payload)
+		cmd.V = v
+		if err := json.NewEncoder(c.c).Encode(cmd); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ws := t.TempDir()
+	for _, v := range []int{proto.Version + 1, 0} {
+		c := dial(t, sock)
+		sendV(c, v, "c", &proto.Create{Workspace: ws})
+		a := c.until(ackOf("c")).Payload.(*proto.Ack)
+		for _, w := range []string{"dund (build v1.0.0) speaks protocol v" + strconv.Itoa(proto.Version),
+			"is v" + strconv.Itoa(v), "hello"} {
+			if !strings.Contains(a.Error, w) {
+				t.Errorf("v%d create without hello: ack %q lacks %q", v, a.Error, w)
+			}
+		}
+		if n := len(svc.List(alice)); n != 0 {
+			t.Fatalf("v%d: a refused create made %d sessions", v, n)
+		}
+		// hello is answered at any v, and says dund's.
+		sendV(c, v, "h", &proto.Hello{Version: "v9"})
+		if ev := c.until(typed("hello")); ev.V != proto.Version {
+			t.Errorf("hello reply v%d", ev.V)
+		}
+		// Having said hello does not make another version's frames readable.
+		sendV(c, v, "l", &proto.ListSessions{})
+		if a := c.until(ackOf("l")).Payload.(*proto.Ack); !strings.Contains(a.Error, "speaks protocol") {
+			t.Errorf("v%d after hello: ack %+v", v, a)
+		}
+	}
+
+	// This version, no hello: served.
+	c := dial(t, sock)
+	c.send("c", "", &proto.Create{Workspace: ws})
+	if a := c.until(ackOf("c")).Payload.(*proto.Ack); a.Error != "" {
+		t.Fatalf("this version without hello: %+v", a)
+	}
+	if n := len(svc.List(alice)); n != 1 {
+		t.Errorf("sessions %d, want 1", n)
+	}
+}
+
 // Resuming a session whose log holds a long backlog (a turn streams an event
 // per token) must not drop the connection: it gets a snapshot. Before, the
 // replay overflowed the connection's queue and the connection was closed

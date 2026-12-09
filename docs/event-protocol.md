@@ -202,7 +202,15 @@ On a mismatch:
   dund and tells the editor which build to restart (`docs/acp.md`, "dund's
   build"). The TUI's hello (`internal/tui/upgrade.go`) compares builds but
   does not check `v` yet.
-- dund does not check `v` on the commands it reads.
+- dund checks `v` on every command it reads, hello or not, and refuses one
+  of another version (a missing `v` is 0) with an ack naming its build and
+  protocol; `hello` itself is answered at any `v`. Until 2026-12-08 it did
+  not, so a client that skipped hello was served with no check at all
+  (i_1m9c66z3d5ma102sf3frqf). dund does not require hello: clients of this
+  protocol send none (`dun mcp`, `dun watch`, `dun msg`, `dun oauth`, the
+  engines' rag link, `dun dund ps|sessions|web`), and refusing them would
+  break each, and the long-lived ones an older build started, at every
+  upgrade. Every one sends `v`, which is the check.
 
 `internal/acp`'s `TestHelloAgainstDund` decodes a real dund server's hello
 reply strictly and checks its `v`; `cmd/dun/proto_compat_test.go` decodes

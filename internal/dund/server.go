@@ -182,6 +182,7 @@ type conn struct {
 	mu    sync.Mutex
 	subs  map[string]*proto.Subscription // by session id
 	build string                         // the client's, from its Hello
+	hello bool                           // it said hello (versionErr's hint)
 	// views are the sub-agent views this connection opened and has not
 	// left, by session then agent id: a client that goes without "leave"
 	// would otherwise keep the engine streaming that child's entries.
@@ -287,8 +288,47 @@ func (c *conn) read() {
 			c.ack(cmd, "", fmt.Errorf("bad frame: %w", err))
 			continue
 		}
+		if err := c.versionErr(cmd); err != nil {
+			c.ack(cmd, cmd.Session, err)
+			continue
+		}
 		c.handle(cmd)
 	}
+}
+
+// versionErr refuses a command of another protocol version than dund's
+// (proto.Version; a missing v reads as 0). hello is answered at any v: its
+// reply is how a client learns dund's build and protocol.
+//
+// The hello is where a client checks the version (the ACP bridge, the
+// TUI), but dund never required it, so a client that skipped it was served
+// with no check at all (i_1m9c66z3d5ma102sf3frqf). Requiring hello would
+// refuse clients of this very protocol that have never sent one (dun mcp,
+// dun watch, dun msg, dun oauth, the engines' rag link, dund ps, dund web)
+// and the long-lived ones an older build of them started; every one of
+// them sends v (proto.NewCommand), so dund checks v instead, on every
+// command from every client, hello or not: a frame of another protocol is
+// never read as this one's (proto.Version's bump rule).
+func (c *conn) versionErr(cmd proto.Command) error {
+	if cmd.V == proto.Version {
+		return nil
+	}
+	if _, ok := cmd.Payload.(*proto.Hello); ok {
+		return nil
+	}
+	c.mu.Lock()
+	said := c.hello
+	c.mu.Unlock()
+	build := c.srv.version
+	if build == "" {
+		build = "unknown"
+	}
+	msg := fmt.Sprintf("dund (build %s) speaks protocol v%d; this %s command is v%d, and frames of two protocols are not read — run the client and dund from one build",
+		build, proto.Version, cmd.Type, cmd.V)
+	if !said {
+		msg += " (a client sends hello first: its reply names dund's build and protocol)"
+	}
+	return errors.New(msg)
 }
 
 func (c *conn) ack(cmd proto.Command, session string, err error) {
@@ -407,7 +447,7 @@ func (c *conn) handle(cmd proto.Command) {
 		c.ack(cmd, cmd.Session, svc.Stop(c.who, cmd.Session))
 	case *proto.Hello:
 		c.mu.Lock()
-		c.build = p.Version
+		c.build, c.hello = p.Version, true
 		c.mu.Unlock()
 		c.reply(cmd, "", &proto.HelloReply{Version: c.srv.version, Exe: c.srv.exe, Upgradable: c.srv.upgrade != nil,
 			NoUpgrade: c.srv.noUpgrade, Busy: svc.Busy(), Coordinated: true, Upgrade: svc.UpgradeStatus()})
