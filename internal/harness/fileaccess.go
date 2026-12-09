@@ -263,13 +263,13 @@ func (h *Harness) accessOne(ctx context.Context, ts *filetools.Toolset, name, ar
 		}
 		return args, "", note
 	}
-	// A yes: the second question, how much to open (fileperm.Expand). Not
-	// after "everywhere" (Carl 2026-11-30): the path the call named opens. No
-	// answer to it (cancelled, failed) opens that path too: the person said
-	// yes to it.
+	// A yes, at any scope: the second question, how much to open
+	// (fileperm.Expand). Everywhere asks it too (Carl 2026-12-09, reversing
+	// 2026-11-30). No answer to it (cancelled, failed) opens the path the
+	// call named: the person said yes to it.
 	grant := fileperm.Choice{Path: abs, Dir: req.Dir}
 	home, _ := os.UserHomeDir()
-	if choices, rec := fileperm.Expand(abs, req.Dir, home); len(choices) > 1 && fileperm.AsksExpand(scope) {
+	if choices, rec := fileperm.Expand(abs, req.Dir, home); len(choices) > 1 {
 		labels := make([]string, len(choices))
 		for i, c := range choices {
 			labels[i] = c.Label

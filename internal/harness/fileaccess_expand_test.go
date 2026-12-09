@@ -123,16 +123,18 @@ func TestFileAccess_ExpandOther(t *testing.T) {
 	}
 }
 
-// A yes for everywhere opens the file with no second question; a second
-// question with no answer opens the file too.
-func TestFileAccess_ExpandSkippedOrUnanswered(t *testing.T) {
+// A yes for everywhere asks the second question too, and the widened
+// directory opens globally (Carl 2026-12-09); a second question with no
+// answer opens the file.
+func TestFileAccess_ExpandEverywhereOrUnanswered(t *testing.T) {
 	testUserHome(t)
-	a := &accessAsker{ans: fileperm.AllowEverywhere, expand: "parent directory: never"}
+	a := &accessAsker{ans: fileperm.AllowEverywhere}
 	h, _, outside := accessHarness(t, a)
-	if out := editAlpha(t, h, outside); strings.Contains(out, "ERROR") || len(a.expands) != 0 {
+	a.expand = filepath.Dir(outside)
+	if out := editAlpha(t, h, outside); strings.Contains(out, "ERROR") || len(a.expands) != 1 {
 		t.Fatalf("everywhere: %s (%d expands)", out, len(a.expands))
 	}
-	if e := entryFor(h, outside); e == nil || e.From != mcpserver.ScopeGlobal || !e.Write {
+	if e := entryFor(h, realAbs(filepath.Dir(outside))); e == nil || !e.Dir || e.From != mcpserver.ScopeGlobal || !e.Write {
 		t.Errorf("everywhere entry: %+v", e)
 	}
 	a2 := &accessAsker{ans: fileperm.AllowSession, expandErr: errors.New("interrupted")}

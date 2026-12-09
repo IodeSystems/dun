@@ -1459,10 +1459,11 @@ exec edits followed an "outside the root" refusal. `internal/harness/fileaccess.
   separator boundary, `fileperm.Covers`): it opens the file only, and the
   model reads why. A read-only grant asked for writing is not expanded:
   the grant it changes is already chosen. A replayed call asks both again.
-  Carl 2026-11-30: a yes for everywhere asks no second question and opens
-  the path the call named (`fileperm.AsksExpand`); a second question with
-  no answer (cancelled, failed) opens that path too, since the first said
-  yes. A file under a directory already widened is covered and asks
+  A yes at every scope asks the second question, everywhere included
+  (Carl 2026-12-09, reversing 2026-11-30, when everywhere asked none and
+  opened only the path the call named: on ACP that left no way to widen a
+  global grant). A second question with no answer (cancelled, failed)
+  opens the path the call named, since the first said yes. A file under a directory already widened is covered and asks
   nothing. Reusing an earlier widening for a file outside it was not built:
   such a file is under no widened directory, so the reuse would open a
   directory the person never saw.
