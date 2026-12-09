@@ -89,6 +89,72 @@ with /loop (like claude it installs a loop_ctl() tool)".
   `dunctl loop next <interval>` (`loop_ctl`'s `next_in`): faster is a busy-wait paid in model calls, slower
   is a reminder, which `/schedule` is for.
 
+## Gates
+
+Request (Carl, 2026-12-09): "/loop needs to support bash gate. something
+that runs the cmd and if is successful it triggers the llm side of the loop
+w/ a reference to the last command's exec out dir if the output is large,
+otherwise, it supplies the output as a part of the llm trigger". Code:
+`internal/dund/schedgate.go`.
+
+```
+/loop 10m --gate 'curl -sf localhost:8080/health' say what changed
+/loop --gate "make check" fix what broke          (self-paced)
+/schedule edit 3 --gate 'test -s out.log'         (set; --gate '' clears)
+```
+
+- **The gate runs in dund, before the firing.** A closed gate costs no
+  engine start and no model call: that is the point of a gate, and why it
+  is not something the model runs at the top of each run. It runs as the
+  person (dund's user), `bash -c`, in the session's workspace (the folder
+  it was started in; a `--worktree` session's worktree is not known to dund
+  across restarts, so not that), stdin /dev/null, stdout and stderr into
+  one buffer in order, as exec captures them (8 MiB kept in memory).
+- **Its time limit** is 5m (`gateTimeoutMax`), and for a fixed loop under
+  half its interval (a 1m loop's gate gets 30s): a gate that ran into the
+  next run's time would stack runs. A timed-out gate's process group is
+  killed (`proc.KillGroup`) and counts as closed.
+- **Exit 0 fires; anything else skips the run.** No message: the entry
+  moves on by its interval, a self-paced one by the last `dunctl loop next`
+  interval (`schedEntry.Pace`), else `selfPaceDefault` (20m) — the model's
+  own pace is its best guess at how often to look. The entry counts the
+  runs skipped since it last fired (`Gated`) and keeps the last gate run
+  (`GateLast`: time, exit, timed out, first line); `/schedule list` and
+  `/loop` show both, `dunctl loop ls` the command.
+- While a gate runs the entry is not due (`gating`); its result is filed
+  only if the entry still has the time and gate it ran for (a push, cancel
+  or re-gate meanwhile drops it). A pass is fired at the scheduler's next
+  look, through the same path as any run, so a session that went busy
+  meanwhile defers the run and the gate runs again then: its output would
+  be stale. Neither map is persisted: a dund restart runs the gate again.
+- **The firing carries the output.** The bracket says so briefly —
+  `[loop 3, run 2, every 10m, gate passed (exit 0; 2 runs gated out): …]`
+  — then the prompt, then `Gate output (exit 0):` and a fence holding
+  `$ <cmd>` and the output. Up to `execInlineMax` (20k) it is whole. Past
+  it, `harness.CapExecOutput` clips it as exec clips a foreground result
+  (head and tail on line boundaries, the one-long-line case paged by
+  offset), and the whole is saved as `gate-<loop>-<run>.out` in the
+  session's jobs dir, `harness.JobsDir(harness.SessionFile(workspace, id))`
+  — `<temp>/dun-jobs/<session>/`, the dir lean's job output goes to, which
+  the model reads with no grant (`sessionReadDirs`). dund calls the
+  harness's own functions for the clip and the path rather than copying
+  them: dund already imports harness (`SessionFile`, `PersonText`).
+- **Old saves**: the newest 5 per loop are kept (`gateKeep`), older ones
+  removed when a new one is written. A loop only needs its latest; a few
+  more let the model compare runs.
+- **Only a person sets a gate** (deliberate limit). `/loop` and `/schedule
+  edit` are client commands; `dunctl loop` refuses `gate` as a verb or a
+  flag (ctl `refused`), the loop.* handlers refuse a `gate` param, and dund
+  refuses a gate in `loop_ctl`, each saying why: the gate runs on the host,
+  as the person, outside the session's isolation (a `--docker` session's
+  container, a sub-agent's worktree). A model that could set one could run
+  anything outside its sandbox every few minutes. Model-set gates that run
+  inside the session's isolation are left for later (aw4
+  i_1m9efm0j89qb0danfzq8th).
+- Wire: new optional fields only (`SchedReq.Gate`, a pointer so `""`
+  clears; `SchedEntry.Gate`, `Gated`, `GateLast`), so schedule.json from
+  before gates loads, and no `v` bump.
+
 ## dunctl loop
 
 Lean (the default profile) has no loop_ctl tool; the model runs (aw4

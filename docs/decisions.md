@@ -4108,3 +4108,41 @@ i_1m9e5hxf171rsbvkx56y3k.
     (its own comment).
   - The taskgraph store and `planCall` in tests: lean's plan file is
     backed by the same store.
+
+## /loop gates (Carl 2026-12-09)
+
+Carl: "/loop needs to support bash gate. something that runs the cmd and
+if is successful it triggers the llm side of the loop w/ a reference to the
+last command's exec out dir if the output is large, otherwise, it supplies
+the output as a part of the llm trigger". docs/scheduling.md "Gates" has
+the mechanism.
+
+- **dund runs the gate, before the firing**, so a closed gate costs no
+  engine start and no model call. As the person, `bash -c`, in the
+  session's workspace, stdin /dev/null, output combined in order.
+- **Time limit**: 5m, and under half a fixed loop's interval (a 1m loop:
+  30s). Half, not "a little under": the firing still needs its turn inside
+  the period.
+- **Closed** (non-zero, or timed out): the run is skipped silently, the
+  loop moves on by its interval. A self-paced loop retries after the last
+  `dunctl loop next` interval, else 20m: the model's own pace is the best
+  guess at how often to look, and an unpaced loop gets the default it
+  would get anyway. The skips since the last firing and the last result
+  are kept and listed.
+- **Open**: the output goes in the message. Whole up to execInlineMax;
+  past it clipped by `harness.CapExecOutput` (exec's own clip, its note and
+  the one-long-line advice) and saved as `gate-<loop>-<run>.out` in the
+  session's `dun-jobs/<session>/` dir (`harness.JobsDir`), which the model
+  reads with no grant. The newest 5 per loop are kept.
+- **No code moved.** The brief asked to move the clip and the path
+  derivation out of harness so dund need not import it; dund already
+  imports harness (`SessionFile`, `PersonText`, …), so it calls the two
+  exported functions instead. One copy of each, no new package.
+- **Only a person sets a gate** (deliberate limit): `dunctl loop` refuses
+  it as a verb or flag, the loop handlers and dund's `loop_ctl` refuse it
+  too, each saying why: it runs on the host outside the session's
+  isolation. Model-set gates, run inside the isolation, are aw4
+  i_1m9efm0j89qb0danfzq8th.
+- The workspace, not a dun worktree: dund knows a session's worktree only
+  from a live engine's events, so a gate would run in different places
+  across a dund restart.
