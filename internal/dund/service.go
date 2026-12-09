@@ -69,8 +69,8 @@ type Service struct {
 	// last one's person counts (peer.go, peerWake). Guarded by mu.
 	peerWoke map[[2]string][]time.Time
 	peerHops map[[2]string]peerHop
-	// boxes are the listeners (dun msg --name), by owner and name
-	// (mailbox.go).
+	// boxes are the listeners (dun msg --name), and those a restart kept,
+	// by owner and name (mailbox.go).
 	boxes map[[2]string]*mailbox
 	// gwh is the MCP gateway, started on first use (mcpgw.go).
 	gwh gatewayHolder
@@ -87,7 +87,7 @@ func New(dir string, spawner Spawner) (*Service, error) {
 		return nil, fmt.Errorf("dund: %w", err)
 	}
 	s := &Service{dir: dir, spawner: spawner, sessions: map[string]*session{}, done: make(chan struct{}),
-		peerDone: loadPeerDone(dir)}
+		peerDone: loadPeerDone(dir), boxes: loadBoxes(dir, time.Now())}
 	s.up.init()
 	sched, err := loadScheduler(filepath.Join(dir, "schedule.json"), time.Now)
 	if err != nil {

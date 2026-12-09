@@ -3909,3 +3909,40 @@ the app because raw mode clears IXON. Details in `ui-decisions.md`.
   `planFromChild`; the settle reads those states instead. turn_state's
   `notes_waiting` (news held while idle) is not set by the engine as of
   this change, so held news is open work only while it is queued.
+
+## dun msg survives a dund restart (Carl 2026-12-09)
+
+"We should make those more durable." Reverses the owner's rule of
+2026-11-04 that `dun msg` listeners live in dund's memory only, which
+recorded no reason; under it every dund restart or upgrade ended every
+listener and lost the messages queued for it. mcp-and-tools.md, "Messaging
+from a shell", has the mechanism.
+
+- **Mailboxes on disk.** One file a listener in `<dund dir>/mailboxes`,
+  written with `writeFileAtomic` like the registry and `peer-done.json`:
+  the owner, name, token, the next seq and the messages not yet acked. A
+  file a box, not one file for all: a busy box's writes do not rewrite
+  the others'.
+- **Acked, not sent, is delivered.** A message queued to a connection can
+  die in dund's write queue or the socket, so dund keeps it until the
+  listener acks its seq (`msg_ack`), and a listener that comes back sends
+  `after`, the last seq it printed, for the ack that was in flight. With
+  both, nothing is lost and nothing printed twice. A client that does not
+  ack (before this) has its messages dropped once queued, as before.
+- **The server restores the registration; the client reconnects.** dund
+  loads the boxes, unheld, so a message sent while the listener is away
+  waits and `--as-token` keeps working; the client redials and takes the
+  name back with its token. The filters a listener has are only its name,
+  so the box is the whole registration. Not client-only: a message sent
+  between the restart and the reconnect would have nowhere to wait, and a
+  new token would break scripts holding the old one.
+- **Only a restart keeps a name.** A listener that stops while dund runs
+  ends its name and file, as before. dund keeps a box when its connection
+  closes while dund stops (`stopReason`, `Close`); an upgrade's exec keeps
+  every file without closing anything.
+- **Bounds.** 200 messages a box (unchanged, the oldest dropped with a
+  notice), 24 hours a message, and an hour for a kept box's listener to
+  come back. The client redials the socket for 10 minutes, without
+  starting dund: a dund stopped on purpose stays stopped.
+- **No version bump.** New optional fields and a new command, which
+  proto.Version's rule says older peers cope with.

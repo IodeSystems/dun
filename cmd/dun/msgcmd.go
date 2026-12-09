@@ -7,9 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"strings"
 	"text/tabwriter"
+	"time"
 
+	"github.com/iodesystems/dun/internal/dunconfig"
+	"github.com/iodesystems/dun/internal/dundcli"
 	"github.com/iodesystems/dun/internal/tui"
 	"github.com/iodesystems/dun/proto"
 )
@@ -41,9 +45,12 @@ What a listener prints, one message at a time:
   </h>                                of the message, so no line of it is </h>
 
 Sessions see listeners in dun_list and reach them with dun_msg; a reply
-from a session comes FROM its name. dund keeps listeners in memory: when
-dund restarts, a listener stops with an error and must listen again.
-Messages wait (up to 200) while a listener is slow to read.
+from a session comes FROM its name. A dund restart (an upgrade) does not
+end a listener: it listens again when dund is back (for up to 10 minutes),
+with the same token, and no message is lost or printed twice. Messages
+wait (up to 200, for up to 24 hours) while a listener is slow to read or
+away; a name dund kept across a restart ends if its listener has not come
+back within an hour.
 
   -h, --help                          this text
 `
@@ -101,7 +108,7 @@ func msgCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case who:
 		err = msgWho(stdout)
 	case name != "":
-		err = msgListen(name, stdout)
+		err = msgListen(name, stdout, stderr)
 	case len(rest) >= 2:
 		text := strings.Join(rest[1:], " ")
 		if text == "-" {
@@ -153,7 +160,7 @@ func (m *msgConn) ask(cmd proto.Command) (proto.Event, error) {
 			continue
 		}
 		if a, ok := ev.Payload.(*proto.Ack); ok && a.Error != "" {
-			return ev, errors.New(a.Error)
+			return ev, refused{errors.New(a.Error)}
 		}
 		return ev, nil
 	}
@@ -204,29 +211,122 @@ func msgSend(p proto.MsgSend, w io.Writer) error {
 	return fmt.Errorf("dund answered %s: is it older than this dun?", ev.Type)
 }
 
-func msgListen(name string, w io.Writer) error {
-	m, err := dialMsg()
+// msgRedialFor is how long a listener whose dund went away tries to listen
+// again: an upgrade's or a service manager's restart takes seconds.
+const msgRedialFor = 10 * time.Minute
+
+// msgListener is one dun msg --name. When dund goes away it listens again,
+// with its token and the last seq it printed: a dund restart keeps the name
+// and the unread messages (internal/dund/mailbox.go), so none is lost and
+// none printed twice.
+type msgListener struct {
+	name     string
+	out, log io.Writer
+	// dial is the first connection (dund started if down); redial the next
+	// ones, which only wait for it: a dund stopped on purpose stays stopped.
+	dial, redial func() (net.Conn, error)
+	redialFor    time.Duration
+	pause        time.Duration // the first wait between redials; it doubles, to 2s
+
+	token string
+	last  int64 // the last seq printed
+}
+
+func msgListen(name string, w, log io.Writer) error {
+	l := &msgListener{name: name, out: w, log: log, dial: tui.DialDund, redialFor: msgRedialFor,
+		pause: 100 * time.Millisecond, redial: func() (net.Conn, error) {
+			return net.Dial("unix", dundcli.Socket(dunconfig.DunHome()))
+		}}
+	return l.run()
+}
+
+// refused is dund's no: not tried again.
+type refused struct{ error }
+
+// listen connects and claims the name, or takes it back.
+func (l *msgListener) listen(dial func() (net.Conn, error)) (*msgConn, error) {
+	c, err := dial()
 	if err != nil {
-		return err
+		return nil, fmt.Errorf("dund: %w", err)
 	}
-	defer m.c.Close()
-	ev, err := m.ask(proto.NewCommand("listen", &proto.MsgListen{Name: name}))
+	m := &msgConn{enc: json.NewEncoder(c), dec: json.NewDecoder(c), c: c}
+	ev, err := m.ask(proto.NewCommand("listen", &proto.MsgListen{Name: l.name, Token: l.token, After: l.last, Ack: true}))
 	if err != nil {
-		return err
+		c.Close()
+		return nil, err
 	}
 	t, ok := ev.Payload.(*proto.MsgToken)
 	if !ok {
-		return fmt.Errorf("dund answered %s: is it older than this dun?", ev.Type)
+		c.Close()
+		return nil, refused{fmt.Errorf("dund answered %s: is it older than this dun?", ev.Type)}
 	}
-	fmt.Fprintf(w, "token=%s\n", t.Token)
+	if t.Token != l.token {
+		if l.token != "" {
+			fmt.Fprintln(l.log, "dun msg: dund did not keep the name; its new token follows")
+			l.last = 0
+		}
+		l.token = t.Token
+		fmt.Fprintf(l.out, "token=%s\n", t.Token)
+	}
+	return m, nil
+}
+
+func (l *msgListener) run() error {
+	m, err := l.listen(l.dial)
+	if err != nil {
+		return err
+	}
+	for {
+		err := l.read(m)
+		m.c.Close()
+		fmt.Fprintf(l.log, "dun msg: dund went away (%v); listening again when it is back\n", err)
+		if m, err = l.again(); err != nil {
+			return err
+		}
+		fmt.Fprintln(l.log, "dun msg: listening again")
+	}
+}
+
+// read prints what comes, acking each, until the connection fails.
+func (l *msgListener) read(m *msgConn) error {
 	for {
 		var ev proto.Event
 		if err := m.dec.Decode(&ev); err != nil {
-			return fmt.Errorf("dund went away (%v): listen again for a new token", err)
+			return err
 		}
-		if in, ok := ev.Payload.(*proto.MsgIn); ok {
-			fmt.Fprint(w, msgLine(in.From, in.Text))
+		in, ok := ev.Payload.(*proto.MsgIn)
+		if !ok {
+			continue
 		}
+		if in.Seq > 0 && in.Seq <= l.last {
+			continue // printed before dund went away
+		}
+		fmt.Fprint(l.out, msgLine(in.From, in.Text))
+		if in.Seq == 0 {
+			continue // a dund before seqs
+		}
+		l.last = in.Seq
+		if err := m.enc.Encode(proto.NewCommand("", &proto.MsgAck{Name: l.name, Seq: in.Seq})); err != nil {
+			return err
+		}
+	}
+}
+
+// again listens again until dund answers, or redialFor passes.
+func (l *msgListener) again() (*msgConn, error) {
+	deadline := time.Now().Add(l.redialFor)
+	pause := l.pause
+	for {
+		m, err := l.listen(l.redial)
+		if err == nil {
+			return m, nil
+		}
+		var no refused
+		if errors.As(err, &no) || time.Now().After(deadline) {
+			return nil, fmt.Errorf("%w: listen again for a new token", err)
+		}
+		time.Sleep(pause)
+		pause = min(2*pause, 2*time.Second)
 	}
 }
 

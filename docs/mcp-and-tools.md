@@ -669,9 +669,35 @@ sessions and listeners; `dun msg --name b` listens as b (prints
 `FROM><h>` … `</h>`, h a hash of it); `dun msg [--as-token=x] <to> <text>`
 sends, as the token's listener or as `cli`. `dun msg --help` documents it.
 
-Owner's choices: listeners live in dund's memory only (a dund restart ends
-them); a name is held by one listener and freed with its connection, token
-and all; up to 200 messages wait for a slow reader, the oldest dropped with
-a notice. Sessions see listeners in `dun_list` and reach them with
-`dun_msg`; the same rate limit (6 a minute per sender and target) applies.
-Code: `proto/msg.go`, `internal/dund/mailbox.go`, `cmd/dun/msgcmd.go`.
+Owner's choices: a name is held by one listener and freed when it stops,
+token and all; up to 200 messages wait for a slow reader, the oldest
+dropped with a notice. Sessions see listeners in `dun_list` and reach them
+with `dun_msg`; the same rate limit (6 a minute per sender and target)
+applies. Code: `proto/msg.go`, `internal/dund/mailbox.go`,
+`cmd/dun/msgcmd.go`.
+
+A dund restart does not end a listener (Carl 2026-12-09; it ended them
+until then, decisions.md "dun msg survives a dund restart"):
+
+- **On disk.** Each listener's box is `<dund dir>/mailboxes/<hash>.json`
+  (owner, name, token, next seq, the unacked messages), written atomically
+  on every change. A listener that stops while dund runs removes its file;
+  one whose connection closes while dund stops keeps it.
+- **Seq and ack.** Each message has a seq, rising per box. The listener
+  acks (`msg_ack`) each message it printed, and dund drops a message only
+  then. A dund restart loads the boxes unheld; a send to one says
+  `listener, away since dund restarted`.
+- **The client listens again.** `dun msg --name` redials when dund goes
+  away (the socket only: a dund stopped on purpose is not started), for
+  up to 10 minutes, and sends `msg_listen` with its token and `after`, the
+  last seq it printed: dund drops those and sends the rest, so nothing is
+  lost or printed twice. The token is kept; `token=` is printed again only
+  if dund did not keep the name (its new token).
+- **Bounds.** 200 messages a box (the oldest go, with a notice); a
+  message older than 24 hours is dropped; a box a restart kept ends if no
+  listener takes it back within an hour.
+- **Protocol.** New optional fields (`msg_listen`'s `token`, `after`,
+  `ack`; `msg_in`'s `msg_seq`; `msg_token`'s `resumed`) and a new command
+  (`msg_ack`): no `proto.Version` bump. A client before it does not ack,
+  and its messages go once queued to its connection, as before; a dund
+  before it sends no seq, and this client then neither acks nor resumes.

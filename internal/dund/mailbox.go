@@ -2,94 +2,307 @@ package dund
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/iodesystems/dun/proto"
 )
 
-// Listeners (dun msg --name, proto/msg.go): a name a client holds while its
-// connection lasts. In memory only (owner, 2026-11-04): a dund restart ends
-// every listener, and its client must listen again.
+// Listeners (dun msg --name, proto/msg.go): a name a client holds while it
+// listens. A dund restart does not end one (Carl 2026-12-09, reversing the
+// owner's in-memory rule of 2026-11-04): each box is a file in
+// <dir>/mailboxes, with its token and the messages its listener has not
+// acked; the next dund loads it, unheld, and the client takes it again
+// (MsgListen's Token and After). A client that stops while dund runs ends
+// its name, as before: the file goes.
 
-// mailboxCap is how many messages wait for a listener that reads slowly; past
-// it the oldest go, and the listener is told how many.
+// mailboxCap is how many messages wait for a listener that reads slowly, or
+// is away across a restart; past it the oldest go, and the listener is told
+// how many.
 const mailboxCap = 200
+
+// mailboxAge is how long a message waits: an older one is dropped unread.
+const mailboxAge = 24 * time.Hour
+
+// mailboxAway is how long a box a restart kept waits for its listener to
+// take it again; then it ends, as if the listener had stopped.
+const mailboxAway = time.Hour
 
 // cliName is the sender of a message sent with no listener token.
 const cliName = "cli"
 
+type boxMsg struct {
+	Seq  int64     `json:"seq"`
+	From string    `json:"from"`
+	Text string    `json:"text"`
+	At   time.Time `json:"at"`
+}
+
+// boxFile is a mailbox on disk.
+type boxFile struct {
+	Owner string   `json:"owner"`
+	Name  string   `json:"name"`
+	Token string   `json:"token"`
+	Next  int64    `json:"next"` // the next message's seq
+	Msgs  []boxMsg `json:"msgs,omitempty"`
+}
+
 type mailbox struct {
 	owner, name, token string
-	in                 chan proto.MsgIn
+	path               string
+
+	mu   sync.Mutex
+	next int64
+	msgs []boxMsg // oldest first: unacked (ack), else not yet sent
+	sent int64    // the last seq queued to the holder's connection
+	ack  bool     // the holder acks (MsgAck)
+	gone bool     // ended: its file is removed, not saved
+	wake chan struct{}
+
+	// Guarded by Service.mu: held while a connection listens; gen counts
+	// the claims, so an old holder's Unlisten does not end a new one's.
+	held bool
+	gen  int
+	away time.Time // unheld since (a restart)
 }
 
-// put queues m, dropping the oldest when the box is full; it reports how
-// many it dropped.
-func (b *mailbox) put(m proto.MsgIn) int {
-	dropped := 0
-	for {
-		select {
-		case b.in <- m:
-			return dropped
-		default:
+func newMailbox(dir, owner, name, token string) *mailbox {
+	sum := sha256.Sum256([]byte(owner + "\x00" + name))
+	return &mailbox{owner: owner, name: name, token: token, next: 1,
+		path: filepath.Join(dir, "mailboxes", hex.EncodeToString(sum[:12])+".json"),
+		wake: make(chan struct{}, 1)}
+}
+
+func (b *mailbox) poke() {
+	select {
+	case b.wake <- struct{}{}:
+	default:
+	}
+}
+
+// saveLocked writes b's file; b.mu held. A box with no dir (a test's) is
+// not saved.
+func (b *mailbox) saveLocked() {
+	if b.gone || b.path == "" {
+		return
+	}
+	bs, err := json.Marshal(boxFile{Owner: b.owner, Name: b.name, Token: b.token, Next: b.next, Msgs: b.msgs})
+	if err == nil {
+		if err = os.MkdirAll(filepath.Dir(b.path), 0o700); err == nil {
+			err = writeFileAtomic(b.path, bs)
 		}
-		select {
-		case <-b.in:
-			dropped++
-		default:
+	}
+	if err != nil {
+		log.Printf("dund: mailbox %s: %v", b.path, err)
+	}
+}
+
+// end drops b and its file.
+func (b *mailbox) end() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.gone = true
+	if b.path != "" {
+		if err := os.Remove(b.path); err != nil && !os.IsNotExist(err) {
+			log.Printf("dund: mailbox %s: %v", b.path, err)
 		}
 	}
 }
 
-// Listen claims name for principal.
-func (s *Service) Listen(principal, name string) (*mailbox, error) {
-	name = strings.TrimSpace(name)
+// pruneLocked drops the messages older than mailboxAge, then the oldest past
+// mailboxCap; it reports how many it dropped.
+func (b *mailbox) pruneLocked(now time.Time) int {
+	n := 0
+	for len(b.msgs) > 0 && now.Sub(b.msgs[0].At) > mailboxAge {
+		b.msgs = b.msgs[1:]
+		n++
+	}
+	if over := len(b.msgs) - mailboxCap; over > 0 {
+		b.msgs = b.msgs[over:]
+		n += over
+	}
+	return n
+}
+
+// put queues a message, dropping the oldest when the box is full; it reports
+// how many it dropped.
+func (b *mailbox) put(m proto.MsgIn) int {
+	b.mu.Lock()
+	b.msgs = append(b.msgs, boxMsg{Seq: b.next, From: m.From, Text: m.Text, At: time.Now()})
+	b.next++
+	n := b.pruneLocked(time.Now())
+	b.saveLocked()
+	b.mu.Unlock()
+	b.poke()
+	return n
+}
+
+// take is the messages not yet sent to the holder. Without acks they are
+// done with once taken.
+func (b *mailbox) take() []proto.MsgIn {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var out []proto.MsgIn
+	keep := b.msgs[:0]
+	for _, m := range b.msgs {
+		if m.Seq > b.sent {
+			out = append(out, proto.MsgIn{From: m.From, Text: m.Text, Seq: m.Seq})
+			b.sent = m.Seq
+			if !b.ack {
+				continue
+			}
+		}
+		keep = append(keep, m)
+	}
+	if len(keep) != len(b.msgs) {
+		b.msgs = keep
+		b.saveLocked()
+	}
+	return out
+}
+
+// acked drops the messages up to seq.
+func (b *mailbox) acked(seq int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	i := 0
+	for i < len(b.msgs) && b.msgs[i].Seq <= seq {
+		i++
+	}
+	if i > 0 {
+		b.msgs = b.msgs[i:]
+		b.saveLocked()
+	}
+}
+
+// loadBoxes is the mailboxes a dund before this one kept, unheld since now.
+func loadBoxes(dir string, now time.Time) map[[2]string]*mailbox {
+	out := map[[2]string]*mailbox{}
+	files, _ := filepath.Glob(filepath.Join(dir, "mailboxes", "*.json"))
+	for _, p := range files {
+		var f boxFile
+		bs, err := os.ReadFile(p)
+		if err == nil {
+			err = json.Unmarshal(bs, &f)
+		}
+		if err != nil || f.Owner == "" || f.Name == "" || f.Token == "" {
+			log.Printf("dund: mailbox %s: unreadable (%v); dropped", p, err)
+			_ = os.Remove(p)
+			continue
+		}
+		b := newMailbox(dir, f.Owner, f.Name, f.Token)
+		b.path = p
+		b.next, b.msgs, b.away = max(f.Next, 1), f.Msgs, now
+		if b.pruneLocked(now) > 0 {
+			b.saveLocked()
+		}
+		out[[2]string{f.Owner, f.Name}] = b
+	}
+	return out
+}
+
+// expireLocked ends the boxes a restart kept that no listener took back in
+// mailboxAway. s.mu held.
+func (s *Service) expireLocked(now time.Time) {
+	for k, b := range s.boxes {
+		if !b.held && !b.away.IsZero() && now.Sub(b.away) > mailboxAway {
+			delete(s.boxes, k)
+			b.end()
+		}
+	}
+}
+
+// Listen claims p.Name for principal, or takes back the box a restart kept
+// under that name; gen is Unlisten's.
+func (s *Service) Listen(principal string, p proto.MsgListen) (b *mailbox, gen int, resumed bool, err error) {
+	name := strings.TrimSpace(p.Name)
 	switch {
 	case name == "":
-		return nil, errors.New("a listener needs a name")
+		return nil, 0, false, errors.New("a listener needs a name")
 	case name == cliName:
-		return nil, fmt.Errorf("%q is the name of messages sent with no token", cliName)
+		return nil, 0, false, fmt.Errorf("%q is the name of messages sent with no token", cliName)
 	case strings.ContainsAny(name, " \t\n>"):
-		return nil, errors.New("a listener's name has no spaces and no '>'")
+		return nil, 0, false, errors.New("a listener's name has no spaces and no '>'")
 	}
-	for _, p := range s.Peers(principal, "") {
-		if p.Name == name || p.ID == name {
-			return nil, fmt.Errorf("name %s is in use: a live session", name)
+	for _, ps := range s.Peers(principal, "") {
+		if ps.Name == name || ps.ID == name {
+			return nil, 0, false, fmt.Errorf("name %s is in use: a live session", name)
 		}
 	}
-	tok := make([]byte, 16)
-	_, _ = rand.Read(tok)
-	b := &mailbox{owner: principal, name: name, token: hex.EncodeToString(tok), in: make(chan proto.MsgIn, mailboxCap)}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.boxes == nil {
 		s.boxes = map[[2]string]*mailbox{}
 	}
+	s.expireLocked(time.Now())
 	key := [2]string{principal, name}
-	if _, ok := s.boxes[key]; ok {
-		return nil, fmt.Errorf("name %s is in use: another listener has it", name)
+	if b := s.boxes[key]; b != nil {
+		if b.held {
+			return nil, 0, false, fmt.Errorf("name %s is in use: another listener has it", name)
+		}
+		b.held, b.away = true, time.Time{}
+		b.gen++
+		b.mu.Lock()
+		b.ack, b.sent = p.Ack, 0
+		b.mu.Unlock()
+		if p.Token == b.token && p.After > 0 {
+			b.acked(p.After)
+		}
+		b.poke()
+		return b, b.gen, true, nil
 	}
+	tok := make([]byte, 16)
+	_, _ = rand.Read(tok)
+	b = newMailbox(s.dir, principal, name, hex.EncodeToString(tok))
+	b.held, b.gen, b.ack = true, 1, p.Ack
+	b.mu.Lock()
+	b.saveLocked()
+	b.mu.Unlock()
 	s.boxes[key] = b
-	return b, nil
+	return b, b.gen, false, nil
 }
 
-// Unlisten frees b's name; its token stops working.
-func (s *Service) Unlisten(b *mailbox) {
+// Unlisten ends claim gen of b: its name is freed and its token stops
+// working. While dund stops, b is kept, unheld, for the next dund.
+func (s *Service) Unlisten(b *mailbox, gen int) {
+	stopping := s.stopReason() != ""
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if b.gen != gen || !b.held {
+		return
+	}
+	b.held = false
+	if stopping || s.closing {
+		b.away = time.Now()
+		return
+	}
 	if s.boxes[[2]string{b.owner, b.name}] == b {
 		delete(s.boxes, [2]string{b.owner, b.name})
+	}
+	b.end()
+}
+
+// MsgAck drops what principal's listener name has read, up to seq.
+func (s *Service) MsgAck(principal string, p proto.MsgAck) {
+	if b := s.box(principal, p.Name); b != nil {
+		b.acked(p.Seq)
 	}
 }
 
 func (s *Service) box(principal, name string) *mailbox {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.expireLocked(time.Now())
 	return s.boxes[[2]string{principal, name}]
 }
 
@@ -97,6 +310,7 @@ func (s *Service) box(principal, name string) *mailbox {
 func (s *Service) Listeners(principal string) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.expireLocked(time.Now())
 	var out []string
 	for k := range s.boxes {
 		if k[0] == principal {
@@ -117,19 +331,23 @@ func (s *Service) listenerRows(principal string) []proto.PeerSession {
 }
 
 // deliverBox puts text from fromName in principal's listener to, if there
-// is one; ok false means there is none.
-func (s *Service) deliverBox(principal, from, fromName, to, text string) (bool, error) {
+// is one; ok false means there is none. away: its listener has not come
+// back since a restart; the message waits for it.
+func (s *Service) deliverBox(principal, from, fromName, to, text string) (ok, away bool, err error) {
 	b := s.box(principal, strings.TrimSpace(to))
 	if b == nil {
-		return false, nil
+		return false, false, nil
 	}
 	if !s.peerAllow(from, "msg:"+b.name, time.Now()) {
-		return true, fmt.Errorf("rate limit: at most %d messages a minute to %s", peerRateMax, b.name)
+		return true, false, fmt.Errorf("rate limit: at most %d messages a minute to %s", peerRateMax, b.name)
 	}
 	if n := b.put(proto.MsgIn{From: fromName, Text: text}); n > 0 {
-		b.put(proto.MsgIn{From: "dun", Text: fmt.Sprintf("%d older messages dropped: this listener read too slowly", n)})
+		b.put(proto.MsgIn{From: "dun", Text: fmt.Sprintf("%d older messages dropped: this listener read too slowly, or was away too long", n)})
 	}
-	return true, nil
+	s.mu.Lock()
+	away = !b.held
+	s.mu.Unlock()
+	return true, away, nil
 }
 
 // MsgSend sends text to a session or a listener, as the listener token
@@ -143,6 +361,7 @@ func (s *Service) MsgSend(principal string, p proto.MsgSend) (proto.MsgSent, err
 	if p.Token != "" {
 		var b *mailbox
 		s.mu.Lock()
+		s.expireLocked(time.Now())
 		for k, mb := range s.boxes {
 			if k[0] == principal && mb.token == p.Token {
 				b = mb
@@ -154,9 +373,12 @@ func (s *Service) MsgSend(principal string, p proto.MsgSend) (proto.MsgSent, err
 		}
 		from, fromName = "msg:"+b.name, b.name
 	}
-	if ok, err := s.deliverBox(principal, from, fromName, to, text); ok {
+	if ok, away, err := s.deliverBox(principal, from, fromName, to, text); ok {
 		if err != nil {
 			return proto.MsgSent{}, err
+		}
+		if away {
+			return proto.MsgSent{To: to, Detail: "listener, away since dund restarted: it waits for it"}, nil
 		}
 		return proto.MsgSent{To: to, Detail: "listener"}, nil
 	}

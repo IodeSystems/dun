@@ -365,24 +365,30 @@ func (c *conn) handle(cmd proto.Command) {
 		}
 		c.reply(cmd, "", &sent)
 	case *proto.MsgListen:
-		b, err := svc.Listen(c.who, p.Name)
+		b, gen, resumed, err := svc.Listen(c.who, *p)
 		if err != nil {
 			c.ack(cmd, "", err)
 			return
 		}
-		c.reply(cmd, "", &proto.MsgToken{Name: b.name, Token: b.token})
-		// The name is this connection's: it goes when the connection does.
+		c.reply(cmd, "", &proto.MsgToken{Name: b.name, Token: b.token, Resumed: resumed})
+		// The name is this connection's: it goes when the connection does,
+		// unless dund is stopping (mailbox.go).
 		go func() {
-			defer svc.Unlisten(b)
+			defer svc.Unlisten(b, gen)
 			for {
+				for _, m := range b.take() {
+					c.reply(proto.Command{}, "", &m)
+				}
 				select {
 				case <-c.done:
 					return
-				case m := <-b.in:
-					c.reply(proto.Command{}, "", &m)
+				case <-b.wake:
 				}
 			}
 		}()
+	case *proto.MsgAck:
+		svc.MsgAck(c.who, *p)
+		c.ack(cmd, "", nil)
 	case *proto.Create:
 		// A handshake with a new engine takes seconds; the connection keeps
 		// reading meanwhile.

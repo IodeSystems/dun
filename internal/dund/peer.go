@@ -159,7 +159,7 @@ func (s *Service) PeerSend(principal, from, to, text string, wake bool) (PeerDel
 		if p.ID != from {
 			continue
 		}
-		if ok, err := s.deliverBox(principal, from, p.Name, to, text); ok {
+		if ok, _, err := s.deliverBox(principal, from, p.Name, to, text); ok {
 			return PeerDelivery{ID: to, Name: to}, err
 		}
 	}
