@@ -31,9 +31,9 @@
 SRCDIR  := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 VERSION := $(shell git -C $(SRCDIR) describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X main.version=$(VERSION) -X main.srcDir=$(SRCDIR)
-GOBIN   := $(shell go env GOBIN)
+GOBIN   := $(shell go env GOBIN 2>/dev/null)
 ifeq ($(GOBIN),)
-GOBIN   := $(shell go env GOPATH)/bin
+GOBIN   := $(shell go env GOPATH 2>/dev/null)/bin
 endif
 # Where `make install` puts the binary.
 BINDIR  := $(HOME)/.local/bin
@@ -43,10 +43,13 @@ DUN_BIN := $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/dun/dun
 # Where `make web` installs the built client that dund serves (--web-root).
 WEB_ROOT := $(if $(XDG_DATA_HOME),$(XDG_DATA_HOME),$(HOME)/.local/share)/dun/web
 
-.PHONY: doctor build install install-launcher run test test-clients test-pinned test-changed test-pkg clean schema web ux webapp notices dist stage release sign-release site site-push
+.PHONY: doctor fresh-build build install install-launcher run test test-clients test-pinned test-changed test-pkg clean schema web ux webapp notices dist stage release sign-release site site-push
 
-doctor: ## check the toolchain each target needs: every tool is run, not just found (tools/doctor.sh)
-	@tools/doctor.sh
+doctor: ## check the toolchain each target needs, each tool run, not just found; FIX=1 installs it (apt or brew) (tools/doctor.sh)
+	@tools/doctor.sh $(if $(FIX),--fix)
+
+fresh-build: ## build this tree on a fresh ubuntu:24.04 container from the README steps alone (TEST=1 adds make test; docker)
+	@tools/fresh-build.sh
 
 build: ## build ./dun (version + source stamped)
 	go build -ldflags "$(LDFLAGS)" -o dun ./cmd/dun

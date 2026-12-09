@@ -16,6 +16,24 @@ It works with any OpenAI-compatible model, hosted or local, and is tuned for
 cheap models and modest hardware: reliability, not peak capability. Evidence
 and its limits (Terminal-Bench 2.1): https://dun.iodesystems.com/
 
+## Build from source
+
+You need `make` and `git`; `make doctor` checks the rest (Go, and node and
+pnpm for the web client) by running each tool, and `make doctor FIX=1`
+installs what is missing or broken: apt on Debian/Ubuntu (sudo when not
+root), brew on macOS. Go and node come from go.dev and nodejs.org,
+sha256-checked, into `/usr/local/go` and `/usr/local/node`.
+
+```sh
+sudo apt-get install -y make git     # macOS: xcode-select --install
+make doctor FIX=1
+export PATH=$PATH:/usr/local/go/bin:/usr/local/node/bin   # if doctor says so
+make install                         # ~/.local/bin/dun, and the web client
+```
+
+`make fresh-build` proves these steps on a fresh `ubuntu:24.04` container
+(docker; `TEST=1` adds `make test`).
+
 ## MCP servers
 
 dun knows two tool servers of its own: `poly-lsp` (poly-lsp-mcp) and `raglit`.
