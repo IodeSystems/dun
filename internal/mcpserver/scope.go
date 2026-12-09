@@ -453,17 +453,6 @@ func envRefs(env []string) []string {
 	return out
 }
 
-// LeanProfile reports whether the profile in use outside a session (the
-// dun CLI, dund, LoadServers) is lean. Always: the legacy profile was
-// removed, and a session start refuses DUN_PROFILE=legacy and DUN_LEAN=0
-// (harness.ProfileWanted).
-func LeanProfile() bool { return true }
-
-// ResolveProfile is Resolve for the profile in use (LeanProfile).
-func ResolveProfile(dir, workspace, raglitHome string, base []Server, sess map[string]SessionServer, flags map[string]bool) ([]Server, error) {
-	return Resolve(dir, workspace, raglitHome, base, sess, flags)
-}
-
 // Resolve is the server list for a workspace, with a session's switches and
 // this run's flags on top (catalogEntry.resolve).
 func Resolve(dir, workspace, raglitHome string, base []Server, sess map[string]SessionServer, flags map[string]bool) ([]Server, error) {

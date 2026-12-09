@@ -146,7 +146,7 @@ func checkAPIToken(dir, tok string) bool { return (&Service{dir: dir}).CheckAPIT
 // built-ins left out (they need a session: the shell's host functions,
 // raglit's key, the code index's arguments).
 func (m *MCPSocket) resolve(workspace string) ([]mcpserver.Server, error) {
-	all, err := mcpserver.ResolveProfile(workspace, workspace, "", nil, nil, nil)
+	all, err := mcpserver.Resolve(workspace, workspace, "", nil, nil, nil)
 	if err != nil {
 		return nil, mcpxserve.Errorf(protocol.CodeInternal, nil, "server config: %v", err)
 	}

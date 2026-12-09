@@ -807,9 +807,6 @@ func TestLoadServers_Profile(t *testing.T) {
 	for _, c := range []struct{ profile, lean string }{{"", ""}, {"default", ""}, {"legacy", ""}, {"", "0"}, {"", "1"}} {
 		t.Setenv("DUN_PROFILE", c.profile)
 		t.Setenv("DUN_LEAN", c.lean)
-		if !LeanProfile() {
-			t.Errorf("profile %q lean %q: not lean", c.profile, c.lean)
-		}
 		got, err := LoadServers(t.TempDir(), "/ws", "")
 		if err != nil {
 			t.Fatal(err)

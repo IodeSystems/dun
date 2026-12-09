@@ -27,7 +27,7 @@ import (
 const mcpLoginTimeout = 6 * time.Minute
 
 func (c *mcpCLI) login(ctx context.Context, verb, id string) error {
-	all, err := mcpserver.ResolveProfile(c.cwd, c.cwd, "", nil, nil, nil)
+	all, err := mcpserver.Resolve(c.cwd, c.cwd, "", nil, nil, nil)
 	if err != nil {
 		return err
 	}

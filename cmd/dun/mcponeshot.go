@@ -41,7 +41,7 @@ type oneShot struct {
 // newOneShot finds server for the directory cwd; it starts at the first
 // method.
 func newOneShot(_ context.Context, cwd, server string) (*oneShot, error) {
-	all, err := mcpserver.ResolveProfile(cwd, cwd, "", nil, nil, nil)
+	all, err := mcpserver.Resolve(cwd, cwd, "", nil, nil, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -432,14 +432,13 @@ func LoadCommit(dir string) *CommitConfig {
 }
 
 // LoadServers resolves the effective server list for a workspace, with no
-// session switches (see scope.go for the scopes), for the profile in use
-// (LeanProfile).
+// session switches (see scope.go for the scopes).
 //
 // dir is where the project files are looked for (the repo being worked in).
 // Both files are optional and a missing one is not an error — the built-in trio
 // is a working default and most projects will never need to override it.
 func LoadServers(dir, workspace, raglitHome string) ([]Server, error) {
-	return ResolveProfile(dir, workspace, raglitHome, DefaultServers(workspace, raglitHome), nil, nil)
+	return Resolve(dir, workspace, raglitHome, DefaultServers(workspace, raglitHome), nil, nil)
 }
 
 // LoadMounts resolves the effective mount list for a workspace.
