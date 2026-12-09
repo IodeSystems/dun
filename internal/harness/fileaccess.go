@@ -343,7 +343,7 @@ func (h *Harness) accessOne(ctx context.Context, ts *filetools.Toolset, name, ar
 	home, _ := os.UserHomeDir()
 	if choices, rec := fileperm.Expand(abs, req.Dir, home); len(choices) > 1 {
 		var note2 string
-		grant, note2 = askChoice(ctx, ask, fileperm.ExpandQuestion(abs, writes), fileperm.ClarifyExpand, choices, rec, fileperm.ParseExpand)
+		grant, note2 = askChoice(ctx, ask, fileperm.ExpandQuestion(abs, writes, scope), fileperm.ClarifyExpand, choices, rec, fileperm.ParseExpand)
 		note = joinNotes(note, note2)
 	}
 	for _, p := range grantPaths(grant, abs) {
@@ -356,6 +356,7 @@ func (h *Harness) accessOne(ctx context.Context, ts *filetools.Toolset, name, ar
 		if err != nil {
 			return args, "ERROR: the user said " + ans + ", and opening " + p + " failed: " + err.Error(), ""
 		}
+		note = joinNotes(note, "opened "+p+" "+map[bool]string{true: "to read and write", false: "to read"}[writes]+", "+fileperm.ScopeWords(scope))
 	}
 	return args, "", note
 }

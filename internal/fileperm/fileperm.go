@@ -286,9 +286,25 @@ func GitRoot(p, home string) string {
 
 // ExpandQuestion is the expand question's text, asked after a yes to the
 // allow question for target.
-func ExpandQuestion(target string, writes bool) string {
-	return fmt.Sprintf("Expand access? dun may now %s %s. Open more with it, at the same scope: its parent directory or git root, "+
-		"or type another directory (an absolute path).", map[bool]string{true: "read and write", false: "read"}[writes], target)
+// It names the scope: "at the same scope" hid it, and a directory typed
+// for this project read as a global grant (Carl 2026-12-09).
+func ExpandQuestion(target string, writes bool, scope string) string {
+	return fmt.Sprintf("Expand access? dun may now %s %s, %s. Open more with it, %s too: its parent directory or git root, "+
+		"or type another directory (an absolute path).", map[bool]string{true: "read and write", false: "read"}[writes], target,
+		ScopeWords(scope), ScopeWords(scope))
+}
+
+// ScopeWords is how a grant's scope reads in a sentence.
+func ScopeWords(scope string) string {
+	switch scope {
+	case ScopeSession:
+		return "for this session"
+	case ScopeProject:
+		return "for this project"
+	case ScopeGlobal:
+		return "everywhere (every project and session)"
+	}
+	return scope
 }
 
 // ParseExpand reads the person's answer to the expand question: the path
