@@ -456,6 +456,17 @@ func find(group, name string) (Verb, bool) {
 	return Verb{}, false
 }
 
+// refused are verbs ("group name") and flags ("group --flag") that a model
+// reaches for and may not have, with the reason, so the refusal says why
+// rather than "no verb".
+var refused = map[string]string{
+	"loop gate":   loopGateRefusal,
+	"loop --gate": loopGateRefusal,
+}
+
+const loopGateRefusal = "a loop's gate is set only by the user (/loop --gate, /schedule edit <id> --gate), not by dunctl: " +
+	"it runs on the host, as the user, outside this session's isolation"
+
 // Parse reads args (after "dunctl") into the verb and its params, the
 // --session flag and whether help was asked. A help request returns the
 // text to print in help.
@@ -485,6 +496,9 @@ func Parse(args []string) (v Verb, params map[string]any, session, help string, 
 				return v, nil, "", "", fmt.Errorf("%s %s: no verb %q\n%s", Cmd, group, rest[0], GroupHelp(group))
 			}
 		} else if v, ok = find(group, rest[0]); !ok {
+			if why, ok := refused[group+" "+rest[0]]; ok {
+				return v, nil, "", "", fmt.Errorf("%s %s %s: refused: %s", Cmd, group, rest[0], why)
+			}
 			return v, nil, "", "", fmt.Errorf("%s %s: no verb %q\n%s", Cmd, group, rest[0], GroupHelp(group))
 		} else {
 			rest = rest[1:]
@@ -502,6 +516,9 @@ func Parse(args []string) (v Verb, params map[string]any, session, help string, 
 			continue
 		}
 		name, val, hasVal := strings.Cut(strings.TrimPrefix(a, "--"), "=")
+		if why, ok := refused[v.Group+" --"+name]; ok && v.Group != "" {
+			return v, nil, "", "", fmt.Errorf("%s: --%s refused: %s", v.full(), name, why)
+		}
 		if bp, ok := v.param(name); ok && bp.Type == "boolean" && !bp.Pos && !bp.StdinOnly {
 			on := true
 			if hasVal {

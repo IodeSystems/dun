@@ -29,6 +29,8 @@ type LoopInfo struct {
 	Every time.Duration
 	Runs  int
 	Text  string
+	// Gate is the loop's gate command (the user's; dund runs it first).
+	Gate string
 }
 
 // LoopLister is a LoopLink that lists the session's loops (dund's; a link
@@ -40,7 +42,13 @@ type LoopLister interface {
 type leanLoopParams struct {
 	Interval string `json:"interval"`
 	Reason   string `json:"reason"`
+	// Gate is refused (dunctl refuses it first): only the user gates a loop.
+	Gate *string `json:"gate"`
 }
+
+// ErrLoopGate refuses a gate from the model: the gate runs on the host.
+var ErrLoopGate = errors.New("a loop's gate is set only by the user (/loop --gate, /schedule edit <id> --gate), not by dunctl: " +
+	"it runs on the host, as the user, outside this session's isolation")
 
 // errNoLoops is the loop verbs' answer with no scheduler.
 var errNoLoops = errors.New("no loops here: /loop needs dund, and this session runs without it")
@@ -67,6 +75,9 @@ func (h *Harness) leanLoopHandlers(srv *ctl.Server) {
 				if err := json.Unmarshal(raw, &p); err != nil {
 					return nil, err
 				}
+			}
+			if p.Gate != nil {
+				return nil, ErrLoopGate
 			}
 			out, err := f(ctx, ch, link, p)
 			if err != nil {
@@ -128,6 +139,9 @@ func leanLoopLs(ctx context.Context, link LoopLink, now time.Time) (string, erro
 			}
 		}
 		first, _, _ := strings.Cut(strings.TrimSpace(lp.Text), "\n")
+		if lp.Gate != "" {
+			pace += " · gate `" + oneLine(lp.Gate, 60) + "` (runs only when it exits 0)"
+		}
 		lines = append(lines, fmt.Sprintf("loop %d · %s · run %d · %s · %s", lp.ID, pace, lp.Runs, next, oneLine(first, 80)))
 	}
 	return strings.Join(lines, "\n"), nil

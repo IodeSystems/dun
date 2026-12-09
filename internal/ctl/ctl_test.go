@@ -508,6 +508,12 @@ func TestParse_GroupDefault(t *testing.T) {
 	if _, _, _, _, err := Parse([]string{"loop", "next"}); err == nil || !strings.Contains(err.Error(), "missing <interval>") {
 		t.Errorf("loop next alone: %v", err)
 	}
+	// A gate is the user's: refused with the reason, as a verb or a flag.
+	for _, args := range [][]string{{"loop", "gate", "make check"}, {"loop", "next", "5m", "--gate", "make check"}, {"loop", "--gate=x"}} {
+		if _, _, _, _, err := Parse(args); err == nil || !strings.Contains(err.Error(), "refused") || !strings.Contains(err.Error(), "outside this session's isolation") {
+			t.Errorf("%q: %v", args, err)
+		}
+	}
 	for line, want := range map[string]string{"session": "session.show", "session parent": "session.parent", "sessions": "sessions"} {
 		if v, _, _, _, err := Parse(strings.Fields(line)); err != nil || v.Method != want {
 			t.Errorf("%s: %s %v", line, v.Method, err)

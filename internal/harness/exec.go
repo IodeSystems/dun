@@ -156,6 +156,12 @@ func capExecOutput(out, command string, spill func(command, output string) strin
 	return capExecOutputAs(out, command, spill, "file_read")
 }
 
+// CapExecOutput is the foreground clip in lean's words, for output dun ran
+// on the model's behalf outside a tool call (dund's loop gates).
+func CapExecOutput(out, command string, spill func(command, output string) string) string {
+	return capExecOutputAs(out, command, spill, leanRead)
+}
+
 // capExecOutputAs is capExecOutput whose note names read, the read tool
 // (lean's is read).
 func capExecOutputAs(out, command string, spill func(command, output string) string, read string) string {

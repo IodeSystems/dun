@@ -19,11 +19,13 @@ const SelfPaced time.Duration = -1
 //
 // Action:
 //   - "add": a message (Every 0) or a loop (Every > 0, or SelfPaced) of Text,
-//     at At, to session To (a name or id; empty: the asking session).
+//     at At, to session To (a name or id; empty: the asking session); a
+//     loop may have a Gate.
 //   - "list": every entry of the asking session's owner.
 //   - "get": entry ID.
 //   - "push": entry ID to At, or (Shift set) Shift past its current time.
-//   - "edit": entry ID's text becomes Text.
+//   - "edit": entry ID's text becomes Text (when set), and its gate *Gate
+//     (when set; "" clears it).
 //   - "cancel": entry ID goes.
 //   - "loop_ctl": the asking session's last-fired loop: Stop it, or fire it
 //     next NextIn from now. Reason is the model's, for the person.
@@ -38,6 +40,10 @@ type SchedReq struct {
 	NextIn time.Duration `json:"next_in,omitempty"`
 	Stop   bool          `json:"stop,omitempty"`
 	Reason string        `json:"reason,omitempty"`
+	// Gate is a loop's gate: a bash command dund runs before each run, which
+	// goes only when it exits 0 (docs/scheduling.md "Gates"). A person's
+	// only: loop_ctl, the model's, is refused one.
+	Gate *string `json:"gate,omitempty"`
 }
 
 // SchedEntry is one pending message or loop, as a client lists it. Name is
@@ -56,7 +62,24 @@ type SchedEntry struct {
 	Created   time.Time     `json:"created"`
 	Iteration int           `json:"iteration,omitempty"`
 	Awaiting  bool          `json:"awaiting,omitempty"`
+	// Gate is a loop's gate command, Gated the runs it held back since the
+	// loop last fired, GateLast its last run.
+	Gate     string   `json:"gate,omitempty"`
+	Gated    int      `json:"gated,omitempty"`
+	GateLast *GateRun `json:"gate_last,omitempty"`
 }
+
+// GateRun is one run of a loop's gate: its exit code (-1: it did not start,
+// or was killed), whether it ran out of time, and its output's first line.
+type GateRun struct {
+	At       time.Time `json:"at"`
+	Exit     int       `json:"exit"`
+	TimedOut bool      `json:"timed_out,omitempty"`
+	First    string    `json:"first,omitempty"`
+}
+
+// Passed reports whether the run lets the loop fire.
+func (g GateRun) Passed() bool { return g.Exit == 0 && !g.TimedOut }
 
 // Loop reports whether the entry repeats.
 func (e SchedEntry) Loop() bool { return e.Every != 0 }
