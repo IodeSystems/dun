@@ -967,15 +967,20 @@ func continueTurn(ctx context.Context, h *harness.Harness, em *emitter) bool {
 	h.BeginTurnStats()
 	tctx, end := beginTurn(ctx)
 	defer end()
+	mark := h.Gate().News()
 	h.Gate().Begin()
 	res, err := h.Continue(tctx)
 	h.Gate().End()
-	return endContinue(ctx, tctx, h, em, res, err)
+	return endContinue(ctx, tctx, h, em, res, err, mark)
 }
 
 // endContinue ends a turn that had no new user message (continueTurn,
-// replayStep).
-func endContinue(ctx, tctx context.Context, h *harness.Harness, em *emitter, res agent.TurnResult, err error) bool {
+// replayStep). mark is the gate's News before the turn began: a failed
+// turn reports false (no retry: the work it failed on would fail again)
+// unless a message was queued while it ran. That message is news, the
+// thing the loop's autoContinue waits for; without this it sat queued
+// until yet another message arrived.
+func endContinue(ctx, tctx context.Context, h *harness.Harness, em *emitter, res agent.TurnResult, err error, mark uint64) bool {
 	if errors.Is(err, harness.ErrSuspended) { // the stop cut a question: the next engine asks it
 		em.emit(&proto.Done{Reason: "suspended"})
 		return true
@@ -989,7 +994,7 @@ func endContinue(ctx, tctx context.Context, h *harness.Harness, em *emitter, res
 	if err != nil {
 		emitFailedUsage(h, em, res)
 		emitTurnError(ctx, h, em, err)
-		return false
+		return h.Gate().News() != mark
 	}
 	if strings.TrimSpace(res.Reply) != "" {
 		em.emit(&proto.Message{Role: "assistant", Content: res.Reply, ID: replyID(h, res.Reply)})
@@ -1010,6 +1015,7 @@ func replayStep(ctx context.Context, h *harness.Harness, em *emitter) (ran, ok b
 	h.BeginTurnStats()
 	tctx, end := beginTurn(ctx)
 	defer end()
+	mark := h.Gate().News()
 	h.Gate().Begin()
 	res, ran, err := h.Replay(tctx)
 	h.Gate().End()
@@ -1017,7 +1023,7 @@ func replayStep(ctx context.Context, h *harness.Harness, em *emitter) (ran, ok b
 		em.emit(&proto.Done{})
 		return true, true
 	}
-	return true, endContinue(ctx, tctx, h, em, res, err)
+	return true, endContinue(ctx, tctx, h, em, res, err, mark)
 }
 
 // suggestEnabled mirrors --no-suggest (inverted); the `suggest` control command emits next-message
