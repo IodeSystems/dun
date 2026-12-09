@@ -417,3 +417,72 @@ func TestMCPServersView_LeanKeys(t *testing.T) {
 		t.Errorf("detail:\n%s", b)
 	}
 }
+
+// The mode control states its cost: in a lean session, both the detail line
+// under the row and the m key's flash say that changing mode changes the
+// model's tool list AND resets the prompt cache — each half asserted on its
+// own, in both directions. A built-in server has no mode control, so neither
+// sentence is shown for it at all.
+func TestLeanTUIModeControlStatesCost(t *testing.T) {
+	// The detail line: both halves, in both directions.
+	for _, st := range []harness.ServerState{
+		{ID: "vay", Proto: "https", Lean: true, Auto: true, Running: true, LeanMode: mcpserver.LeanScripted},
+		{ID: "vay", Proto: "https", Lean: true, Auto: true, Running: true, LeanMode: mcpserver.LeanDirect},
+	} {
+		b := serverBody(st, "")
+		if !strings.Contains(b, "mode: ") {
+			t.Errorf("%s: detail has no mode line:\n%s", st.LeanMode, b)
+			continue
+		}
+		have, change := "the model's tool list has none of them", "join the list next turn"
+		if st.LeanMode == mcpserver.LeanDirect {
+			have, change = "its tools are in the model's tool list", "leave the list next turn"
+		}
+		for _, w := range []string{have, change, "prompt cache resets"} {
+			if !strings.Contains(b, w) {
+				t.Errorf("%s detail lacks %q:\n%s", st.LeanMode, w, b)
+			}
+		}
+	}
+
+	// The flash when m is pressed: both halves for the direction it switches
+	// to, and the command matches that direction.
+	scripted := harness.ServerState{ID: "vay", Proto: "https", Auto: true, Lean: true, LeanMode: mcpserver.LeanScripted,
+		ViaFrom: mcpserver.ViaFromDefault, From: mcpserver.ScopeGlobal, Global: "on"}
+	direct := scripted
+	direct.ID, direct.LeanMode = "wex", mcpserver.LeanDirect
+	builtin := harness.ServerState{ID: harness.BuiltinPrefix + "poly-lsp", Auto: true, Running: true, From: mcpserver.ScopeGlobal}
+	m, buf := leanTable(t, []harness.ServerState{scripted, direct, builtin})
+
+	m.pg.cur = 0
+	if got := pressKey(m, buf, "m"); got != "mcp mode vay direct --global" {
+		t.Errorf("scripted row sent %q", got)
+	}
+	for _, w := range []string{"join the model's list next turn", "prompt cache resets"} {
+		if !strings.Contains(m.flashText, w) {
+			t.Errorf("scripted→direct flash lacks %q: %q", w, m.flashText)
+		}
+	}
+	m.pg.cur = 1
+	if got := pressKey(m, buf, "m"); got != "mcp mode wex scripted --global" {
+		t.Errorf("direct row sent %q", got)
+	}
+	for _, w := range []string{"leave the model's list next turn", "prompt cache resets"} {
+		if !strings.Contains(m.flashText, w) {
+			t.Errorf("direct→scripted flash lacks %q: %q", w, m.flashText)
+		}
+	}
+
+	// Absence: a built-in has no mode control — m flashes that it has no
+	// mode and writes no command, and the detail states no cost.
+	m.pg.cur = 2
+	if got := pressKey(m, buf, "m"); got != "" {
+		t.Errorf("built-in row sent a command: %q", got)
+	}
+	if !strings.Contains(m.flashText, "they have no mode") {
+		t.Errorf("built-in flash: %q", m.flashText)
+	}
+	if b := serverBody(builtin, ""); strings.Contains(b, "mode:") || strings.Contains(b, "prompt cache") {
+		t.Errorf("built-in detail states a mode cost:\n%s", b)
+	}
+}
