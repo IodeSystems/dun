@@ -257,9 +257,11 @@ are in `decisions.md`.
   child's transcript takes it, as the root's are, so every client shows the
   same. The parent is told too, as an aside before the child's next report:
   live, a parent that was not took the report for "a leftover instruction".
-  A running child takes no tell (the engine refuses one between turns
-  only): the draft stays in the composer and the status line says to wait
-  for its turn to end, rather than sending words that would be dropped.
+  A running child takes a tell as any session takes a message mid-turn
+  (decisions.md, "Telling a working sub-agent", USER 2026-11-20): it is
+  queued and lifted after the child's next tool result, or read in a turn
+  of its own after its last round. Sub-agents are addressable like any
+  session.
 
 - **Interrupt.** ctrl+g interrupts a busy turn (`interruptKey`; ctrl+k was
   tried first and took the composer's kill-to-end-of-line, USER 2026-10-22).
