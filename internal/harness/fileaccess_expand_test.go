@@ -177,3 +177,25 @@ func TestFileAccess_ExpandUnclearAsksAgain(t *testing.T) {
 		t.Errorf("unclear opened the directory: %+v", e)
 	}
 }
+
+// A follow-up's answer carrying a scope (ACP's form after its two-way
+// permission, Carl 2026-12-09) re-scopes the grant: allow always (global),
+// then project in the form, opens the typed directory for this project.
+func TestFileAccess_ExpandScopeFromForm(t *testing.T) {
+	testUserHome(t)
+	a := &accessAsker{ans: fileperm.AllowGlobal}
+	h, _, outside := accessHarness(t, a)
+	other := t.TempDir()
+	a.expand = fileperm.WithScope(other, fileperm.ScopeProject)
+	if out := editAlpha(t, h, outside); strings.Contains(out, "ERROR") || !strings.Contains(out, "at project scope") {
+		t.Fatalf("edit: %s", out)
+	}
+	if e := entryFor(h, realAbs(other)); e == nil || !e.Dir || !e.Write || e.From != mcpserver.ScopeProject {
+		t.Errorf("typed directory: %+v", e)
+	}
+	for _, e := range h.AddedEntries() {
+		if e.From == mcpserver.ScopeGlobal {
+			t.Errorf("a global grant: %+v", e)
+		}
+	}
+}

@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 
 	sdk "github.com/coder/acp-go-sdk"
 
+	"github.com/iodesystems/dun/internal/fileperm"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -20,10 +22,16 @@ import (
 //   - "other": a text field for the person's own words, when the question
 //     has options and takes other answers (not NoCustom). Its _meta is the
 //     one JetBrains Air's own agent puts on such a field (an Air debug
-//     bundle, 2026-11-24), so Air shows it as the custom answer.
+//     bundle, 2026-11-24), so Air shows it as the custom answer;
+//   - "scope": on the question after a yes to the file-access permission
+//     (fileperm.IsFollowup), session, project or global, the permission's
+//     scope its default (Carl 2026-12-09; permOptions, ask.go).
 //
-// accept sends the answer (other wins over the select; for multiple choice
-// the checked ones and the words, joined ", " as the TUI joins them);
+// accept sends the answer (other wins over the select; a select's value
+// that is none of its options is typed words, taken as other when the
+// question takes them; for multiple choice the checked ones and the words,
+// joined ", " as the TUI joins them; a scope that differs from the
+// permission's goes after it, fileperm.WithScope);
 // decline sends the question's "no" option when it has one; cancel, decline
 // with no "no", or an empty accept leaves the question open as text, the
 // next prompt its answer (the TUI's esc parks a question the same way).
@@ -31,7 +39,10 @@ import (
 const (
 	fieldAnswer = "answer"
 	fieldOther  = "other"
+	fieldScope  = "scope"
 )
+
+var scopes = []string{fileperm.ScopeSession, fileperm.ScopeProject, fileperm.ScopeGlobal}
 
 // customAnswerMeta marks the free-text field as the custom answer: the keys
 // JetBrains Air's own agent sends.
@@ -42,8 +53,9 @@ var customAnswerMeta = sdk.Meta{
 
 func ptr[T any](v T) *T { return &v }
 
-// elicitRequest is the question as a form, on the tool call that asked.
-func elicitRequest(session string, a *proto.Ask) sdk.CreateElicitationRequest {
+// elicitRequest is the question as a form, on the tool call that asked;
+// with a scope field defaulting to grantScope when it is not "".
+func elicitRequest(session string, a *proto.Ask, grantScope string) sdk.CreateElicitationRequest {
 	scope := &sdk.ElicitationSessionScope{SessionId: sdk.SessionId(session)}
 	if a.CallID != "" {
 		scope.ToolCallId = ptr(sdk.ToolCallId(a.CallID))
@@ -75,6 +87,11 @@ func elicitRequest(session string, a *proto.Ask) sdk.CreateElicitationRequest {
 	} else if len(a.Options) > 0 {
 		required = []string{fieldAnswer}
 	}
+	if grantScope != "" {
+		props[fieldScope] = sdk.ElicitationPropertySchema{String: &sdk.ElicitationPropertySchemaString{
+			Type: "string", Title: ptr("Scope"), Description: ptr("Session: this session. Project: this project. Global: every project."),
+			Enum: scopes, Default: ptr(grantScope)}}
+	}
 	return sdk.CreateElicitationRequest{Form: &sdk.CreateElicitationForm{
 		Mode:    "form",
 		Message: a.Question,
@@ -89,23 +106,39 @@ func elicitRequest(session string, a *proto.Ask) sdk.CreateElicitationRequest {
 }
 
 // elicitAnswer is the answer an accepted form gives; "" when it gives none
-// the question takes.
-func elicitAnswer(a *proto.Ask, content map[string]sdk.ElicitationContentValue) string {
-	str := func(k string) string {
-		if v, ok := content[k]; ok && v.String != nil {
-			return strings.TrimSpace(string(*v.String))
-		}
-		return ""
+// the question takes. scope is the scope field's default ("" for none): a
+// pick that differs goes with the answer.
+func elicitAnswer(a *proto.Ask, content map[string]sdk.ElicitationContentValue, scope string) string {
+	v := formAnswer(a, content)
+	if sc := contentStr(content, fieldScope); v != "" && scope != "" && sc != scope && slices.Contains(scopes, sc) {
+		return fileperm.WithScope(v, sc)
 	}
-	other := str(fieldOther)
-	if a.NoCustom && len(a.Options) > 0 {
-		other = ""
+	return v
+}
+
+func contentStr(content map[string]sdk.ElicitationContentValue, k string) string {
+	if v, ok := content[k]; ok && v.String != nil {
+		return strings.TrimSpace(string(*v.String))
+	}
+	return ""
+}
+
+// formAnswer is elicitAnswer's answer before the scope. A value in the
+// select that is none of its options is typed words: an editor may put a
+// custom answer there, not in other (Carl 2026-12-09, IntelliJ: a typed
+// directory was dropped and the default opened). It is the answer when the
+// question takes words; other still wins.
+func formAnswer(a *proto.Ask, content map[string]sdk.ElicitationContentValue) string {
+	custom := !a.NoCustom || len(a.Options) == 0
+	other := ""
+	if custom {
+		other = contentStr(content, fieldOther)
 	}
 	if a.Multi && len(a.Options) > 0 {
 		var picked []string
 		if v, ok := content[fieldAnswer]; ok && v.StringArray != nil {
 			for _, o := range *v.StringArray {
-				if slices.Contains(a.Options, o) {
+				if o = strings.TrimSpace(o); o != "" && (custom || slices.Contains(a.Options, o)) {
 					picked = append(picked, o)
 				}
 			}
@@ -118,11 +151,48 @@ func elicitAnswer(a *proto.Ask, content map[string]sdk.ElicitationContentValue) 
 	if other != "" {
 		return other
 	}
-	v := str(fieldAnswer)
-	if len(a.Options) > 0 && !slices.Contains(a.Options, v) {
+	v := contentStr(content, fieldAnswer)
+	if !custom && !slices.Contains(a.Options, v) {
 		return ""
 	}
 	return v
+}
+
+// contentShape is an answer's keys for the trace, each with what its value
+// was (an option, custom words, empty, another type), never the words.
+func contentShape(a *proto.Ask, content map[string]sdk.ElicitationContentValue) string {
+	kind := func(k, s string) string {
+		switch {
+		case s == "":
+			return "empty"
+		case k == fieldScope && slices.Contains(scopes, s), slices.Contains(a.Options, s):
+			return "option"
+		}
+		return "custom"
+	}
+	var parts []string
+	for k, v := range content {
+		var d string
+		switch {
+		case v.String != nil:
+			d = kind(k, strings.TrimSpace(string(*v.String)))
+		case v.StringArray != nil:
+			var ks []string
+			for _, s := range *v.StringArray {
+				ks = append(ks, kind(k, strings.TrimSpace(s)))
+			}
+			d = "[" + strings.Join(ks, " ") + "]"
+		case v.Boolean != nil:
+			d = "bool"
+		case v.Integer != nil, v.Number != nil:
+			d = "number"
+		default:
+			d = "null"
+		}
+		parts = append(parts, strconv.Quote(k)+":"+d)
+	}
+	slices.Sort(parts)
+	return strings.Join(parts, ",")
 }
 
 // rejectOption is the question's "no" (optionKind's reject), or "".
@@ -190,7 +260,13 @@ func (s *session) denyReason(ctx context.Context, a *proto.Ask) string {
 // elicit asks the question as a form. An editor that fails the request is
 // asked as without elicitation: a permission request, or text.
 func (s *session) elicit(ctx context.Context, stop context.CancelFunc, a *proto.Ask) {
-	resp, err := s.peer.CreateElicitation(ctx, elicitRequest(s.id, a))
+	s.mu.Lock()
+	scope := s.allowScope
+	s.mu.Unlock()
+	if !fileperm.IsFollowup(a.Options) || a.Multi {
+		scope = ""
+	}
+	resp, err := s.peer.CreateElicitation(ctx, elicitRequest(s.id, a, scope))
 	if err != nil && ctx.Err() == nil && !a.Multi && len(a.Options) > 0 {
 		s.log.Info("acp: elicitation/create failed; asking with request_permission", "session", s.id, "err", err)
 		s.permission(ctx, stop, a)
@@ -215,7 +291,11 @@ func (s *session) elicit(ctx context.Context, stop context.CancelFunc, a *proto.
 	s.presence() // the person answered the form
 	switch {
 	case resp.Accept != nil:
-		if v := elicitAnswer(a, resp.Accept.Content); v != "" {
+		// What the editor sends, for the next report (DUN_ACP_TRACE=1).
+		if s.trace != nil {
+			s.trace.note(s.id, "elicitation accept content="+contentShape(a, resp.Accept.Content))
+		}
+		if v := elicitAnswer(a, resp.Accept.Content, scope); v != "" {
 			_ = s.send("", &proto.Answer{Value: v, AskID: a.AskID})
 			return
 		}

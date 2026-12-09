@@ -480,7 +480,16 @@ or a file tool's question about a path outside the workspace,
   (before 2026-12-09 "yes, for this project", "yes, everywhere") are
   `allow_always`; anything else `allow_once` (for an
   `ask_user` choice the kind is only the button's look). The chosen option
-  is sent as the `answer`. `cancelled` sends nothing: the editor cancels
+  is sent as the `answer`. The file-access allow question is the
+  exception (Carl 2026-12-09; `permOptions`, `ask.go`): three options, one
+  per kind, since an editor may collapse options by kind (IntelliJ sent
+  "yes, project" for a click on "yes, global", both `allow_always`):
+  "Allow for this session" (`allow_once`, id 0, sends "yes, session"),
+  "Allow always (every project)" (`allow_always`, id 2, sends "yes,
+  global"), "Deny" (`reject_once`, id 3, sends "no"). Project scope is
+  reached through the scope field of the form after it (below); an editor
+  without forms has no project scope here, and allow always is global, as
+  its name says. `cancelled` sends nothing: the editor cancels
   the turn with `session/cancel`, and the interrupt ends the question. A
   question answered by another client withdraws the request. The
   file-access question has two stages (`internal/fileperm`): after an
@@ -509,10 +518,23 @@ question; its fields:
   own agent puts on its custom-answer field (seen in an Air debug bundle,
   2026-11-24; the spec names no such field). With it neither field is
   required; without it `answer` is.
+- `scope`: on the question after a yes to the file-access permission
+  through this bridge (the expand question, or the write question;
+  `fileperm.IsFollowup`), a select of `session`, `project`, `global`, its
+  default the scope the permission said (allow once session, allow always
+  global). A pick that differs is sent after the answer as
+  `<answer> — scope: <scope>` (`fileperm.WithScope`); the harness cuts it
+  off (`fileperm.CutScope`) and opens the grant at that scope. The TUI
+  asks the same questions and never sends it.
 
 `accept` sends the answer: `other` when filled, else the pick; for
 multiple choice the checked options and `other`, joined ", " as the TUI
-joins them. `decline` sends the question's "no" option when it has one
+joins them. A value in `answer` that is none of its options is typed
+words (an editor may put a custom answer there, not in `other`; Carl
+2026-12-09) and is the answer when the question takes words; `other`
+still wins over it. With `DUN_ACP_TRACE=1` the trace has a line per
+accepted form naming each key of its content and whether the value was an
+option, custom words, empty or another type, never the words. `decline` sends the question's "no" option when it has one
 (an `ask_user` or `dunctl ask` that offers one). `cancel`, `decline` with no "no", or an
 `accept` with no usable value leaves the question open as text, the next
 prompt its answer (the TUI's esc parks a question the same way). A

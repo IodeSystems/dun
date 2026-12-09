@@ -3,9 +3,48 @@ package fileperm
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
+
+// The TUI's allow question is unchanged by ACP's two-way permission.
+func TestAllowOptions_Unchanged(t *testing.T) {
+	opts, rec := AllowOptions()
+	if !slices.Equal(opts, []string{"yes, session", "yes, project", "yes, global", "no"}) || !slices.Equal(rec, []string{"yes, session"}) {
+		t.Fatalf("%q %q", opts, rec)
+	}
+}
+
+func TestCutScope(t *testing.T) {
+	for _, c := range []struct{ in, rest, scope string }{
+		{"/a/b — scope: project", "/a/b", ScopeProject},
+		{"git root: /r/ — scope: session", "git root: /r/", ScopeSession},
+		{WithScope("just this file: /f", ScopeGlobal), "just this file: /f", ScopeGlobal},
+		{"/a/b", "/a/b", ""},
+		{"/a/b — scope: galaxy", "/a/b — scope: galaxy", ""},
+	} {
+		if r, s := CutScope(c.in); r != c.rest || s != c.scope {
+			t.Errorf("CutScope(%q) = %q, %q", c.in, r, s)
+		}
+	}
+}
+
+func TestIsFollowup(t *testing.T) {
+	ch, _ := Expand(t.TempDir(), true, "")
+	labels := func(cs []Choice) (out []string) {
+		for _, c := range cs {
+			out = append(out, c.Label)
+		}
+		return out
+	}
+	if !IsFollowup(labels(ch)) || !IsFollowup(labels(WriteChoices("/d/f", "/d"))) {
+		t.Error("expand or write choices not a follow-up")
+	}
+	if allow, _ := AllowOptions(); IsFollowup(allow) || IsFollowup([]string{"x", "y"}) || IsFollowup(nil) {
+		t.Error("a follow-up")
+	}
+}
 
 // IsAllow tells the allow question (a permission) from any other.
 func TestIsAllow(t *testing.T) {

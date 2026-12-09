@@ -30,6 +30,8 @@ import (
 // other agents' permissions. A request has no field for the person's own
 // words, the reason the model gets with a no, so a no there is followed by
 // a form asking why when the editor takes forms (denyReason, elicit.go).
+// Its options are one per ACP kind (permOptions); the scope the person
+// picks past that is the follow-up form's scope field.
 
 // onAsk asks a question once (the ask event and turn_state both carry it).
 func (s *session) onAsk(a *proto.Ask) {
@@ -48,6 +50,9 @@ func (s *session) onAsk(a *proto.Ask) {
 		return
 	}
 	s.lastAsk, s.askCall = a.AskID, a.CallID
+	if !fileperm.IsFollowup(a.Options) {
+		s.allowScope = "" // only the question after the allow takes its scope
+	}
 	form := s.caps.form
 	s.mu.Unlock()
 	if !form && (a.Multi || len(a.Options) == 0) {
@@ -86,12 +91,16 @@ func (s *session) permission(ctx context.Context, stop context.CancelFunc, a *pr
 		return
 	case resp.Outcome.Selected != nil:
 		s.presence() // the person picked
-		i, err := strconv.Atoi(string(resp.Outcome.Selected.OptionId))
-		if err != nil || i < 0 || i >= len(a.Options) {
+		v, ok := permAnswer(a, resp.Outcome.Selected.OptionId)
+		if !ok {
 			s.askText(a)
 			return
 		}
-		v := a.Options[i]
+		if scope, _, _ := fileperm.ParseAllow(v); scope != "" && fileperm.IsAllow(a.Options) {
+			s.mu.Lock()
+			s.allowScope = scope
+			s.mu.Unlock()
+		}
 		if v == fileperm.Deny && fileperm.IsAllow(a.Options) {
 			if why := s.denyReason(ctx, a); why != "" {
 				v += " — " + why // fileperm.ParseAllow: the option, and the words its note
@@ -120,10 +129,51 @@ func permissionRequest(session string, a *proto.Ask) sdk.RequestPermissionReques
 			Title:      sdk.PatchSet(a.Question),
 		},
 	}
-	for i, o := range a.Options {
-		r.Options = append(r.Options, sdk.PermissionOption{OptionId: sdk.PermissionOptionId(strconv.Itoa(i)), Name: o, Kind: optionKind(o)})
+	for _, o := range permOptions(a) {
+		r.Options = append(r.Options, o.PermissionOption)
 	}
 	return r
+}
+
+// permOption is an ACP option and the answer it sends.
+type permOption struct {
+	sdk.PermissionOption
+	value string
+}
+
+// permOptions is a's options as ACP's, each id its answer's index. The
+// allow question is three, one per kind (Carl 2026-12-09): IntelliJ
+// collapses options by kind, and of "yes, project" and "yes, global", both
+// allow_always, sent project for global. Allow once is session, allow
+// always global; the follow-up form's scope field reaches project
+// (elicit.go).
+func permOptions(a *proto.Ask) []permOption {
+	opt := func(i int, name string, kind sdk.PermissionOptionKind) permOption {
+		return permOption{sdk.PermissionOption{OptionId: sdk.PermissionOptionId(strconv.Itoa(i)), Name: name, Kind: kind}, a.Options[i]}
+	}
+	if fileperm.IsAllow(a.Options) { // session, project, global, no
+		return []permOption{
+			opt(0, "Allow for this session", sdk.PermissionOptionKindAllowOnce),
+			opt(2, "Allow always (every project)", sdk.PermissionOptionKindAllowAlways),
+			opt(3, "Deny", sdk.PermissionOptionKindRejectOnce),
+		}
+	}
+	var out []permOption
+	for i, o := range a.Options {
+		out = append(out, opt(i, o, optionKind(o)))
+	}
+	return out
+}
+
+// permAnswer is the answer the option id sends; false for an id a's
+// request did not offer.
+func permAnswer(a *proto.Ask, id sdk.PermissionOptionId) (string, bool) {
+	for _, o := range permOptions(a) {
+		if o.OptionId == id {
+			return o.value, true
+		}
+	}
+	return "", false
 }
 
 // optionKind is an answer's ACP kind (the editor's button style), as

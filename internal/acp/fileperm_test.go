@@ -2,6 +2,7 @@ package acp
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,7 +19,7 @@ func TestPermission_TwoStages(t *testing.T) {
 	r := newRig(t)
 	r.ed.asked = make(chan sdk.RequestPermissionRequest, 2)
 	r.ed.perm = func(q sdk.RequestPermissionRequest) sdk.RequestPermissionResponse {
-		if len(q.Options) == 4 {
+		if q.Options[len(q.Options)-1].Kind == sdk.PermissionOptionKindRejectOnce { // the allow question
 			return sdk.RequestPermissionResponse{Outcome: sdk.NewRequestPermissionOutcomeSelected("0")}
 		}
 		return sdk.RequestPermissionResponse{Outcome: sdk.NewRequestPermissionOutcomeSelected("2")}
@@ -108,10 +109,90 @@ func askAllow(t *testing.T, r *rig, pick string) sdk.RequestPermissionRequest {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no request_permission")
 	}
-	if q.ToolCall.ToolCallId != "c1" || len(q.Options) != 4 || q.Options[3].Kind != sdk.PermissionOptionKindRejectOnce {
+	if q.ToolCall.ToolCallId != "c1" || len(q.Options) != 3 || q.Options[2].Kind != sdk.PermissionOptionKindRejectOnce {
 		t.Fatalf("request %+v", q)
 	}
 	return q
+}
+
+// The allow question is three options, one per kind (Carl 2026-12-09:
+// IntelliJ collapses options by kind and sent project for global), each id
+// the index of the answer it sends: session, global, no.
+func TestPermission_UniqueKinds(t *testing.T) {
+	opts, _ := fileperm.AllowOptions()
+	r := permissionRequest("s1", &proto.Ask{AskID: "a1", Question: "q", Options: opts})
+	seen := map[sdk.PermissionOptionKind]bool{}
+	for _, o := range r.Options {
+		if seen[o.Kind] {
+			t.Fatalf("kind %s twice: %+v", o.Kind, r.Options)
+		}
+		seen[o.Kind] = true
+	}
+	want := map[sdk.PermissionOptionId]string{"0": fileperm.ScopeSession, "2": fileperm.ScopeGlobal, "3": ""}
+	if len(r.Options) != 3 {
+		t.Fatalf("options %+v", r.Options)
+	}
+	for _, o := range r.Options {
+		v, ok := permAnswer(&proto.Ask{Options: opts}, o.OptionId)
+		sc, _, clear := fileperm.ParseAllow(v)
+		if w, in := want[o.OptionId]; !ok || !in || sc != w || !clear {
+			t.Errorf("id %s (%s) answers %q, scope %q", o.OptionId, o.Kind, v, sc)
+		}
+	}
+	if _, ok := permAnswer(&proto.Ask{Options: opts}, "1"); ok {
+		t.Error("id 1 (project) is not offered")
+	}
+	// Any other question keeps an option per answer.
+	if r := permissionRequest("s1", &proto.Ask{Options: []string{"x", "y"}}); len(r.Options) != 2 || r.Options[1].OptionId != "1" {
+		t.Errorf("other question %+v", r.Options)
+	}
+}
+
+// An editor without forms: allow always is global, and says so.
+func TestPermission_AlwaysIsGlobalWithoutForms(t *testing.T) {
+	r := newRig(t)
+	q := askAllow(t, r, "2")
+	if o := q.Options[1]; o.Kind != sdk.PermissionOptionKindAllowAlways || !strings.Contains(o.Name, "every project") {
+		t.Fatalf("allow always %+v", o)
+	}
+	if a := answerSent(t, r); a.Value != "yes, everywhere" || a.AskID != "a1" {
+		t.Fatalf("answer %+v", a)
+	}
+}
+
+// With forms the question after allow always has a scope field, global its
+// default; the form's project, and a directory typed into the select (the
+// IntelliJ shape), go back as the typed path at project scope.
+func TestPermission_ScopeInFollowupForm(t *testing.T) {
+	r := newRigCaps(t, formCaps)
+	r.ed.elicited = make(chan sdk.CreateElicitationRequest, 1)
+	r.ed.elicit = accept(map[string]sdk.ElicitationContentValue{
+		fieldAnswer: strVal("/Users/me/src"), fieldScope: strVal(fileperm.ScopeProject)})
+	askAllow(t, r, "2")
+	if a := answerSent(t, r); a.Value != "yes, everywhere" {
+		t.Fatalf("allow answer %+v", a)
+	}
+	root := "git root: /r/"
+	expand := &proto.Ask{AskID: "a2", CallID: "c1", Question: "Expand access? …",
+		Options: []string{"just this file: /r/f.go", root}, Recommended: root}
+	r.d.emit(&proto.Answered{AskID: "a1", Value: "yes, everywhere"}, expand)
+	var f sdk.CreateElicitationRequest
+	select {
+	case f = <-r.ed.elicited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no expand form")
+	}
+	sc := f.Form.RequestedSchema.Properties[fieldScope].String
+	if sc == nil || !slices.Equal(sc.Enum, []string{"session", "project", "global"}) || sc.Default == nil || *sc.Default != fileperm.ScopeGlobal {
+		t.Fatalf("scope field %+v", sc)
+	}
+	a := answerSent(t, r)
+	if a.Value != "/Users/me/src — scope: project" || a.AskID != "a2" {
+		t.Fatalf("expand answer %+v", a)
+	}
+	if rest, s := fileperm.CutScope(a.Value); rest != "/Users/me/src" || s != fileperm.ScopeProject {
+		t.Fatalf("CutScope %q %q", rest, s)
+	}
 }
 
 // A no in the editor's approval UI has no field for why. An editor that

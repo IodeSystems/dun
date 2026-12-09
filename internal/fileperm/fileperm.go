@@ -369,6 +369,46 @@ func ClarifyExpand(ans string) string {
 		"Pick one, or type a directory (an absolute path).", ans)
 }
 
+// The scope a follow-up's answer may carry (Carl 2026-12-09): ACP's
+// permission dialog offers allow once (session) and allow always (global)
+// only, its kinds unique, so the expand or write form after it has a scope
+// field, sent as "<answer> — scope: <scope>". The harness re-scopes the
+// grant by it (CutScope); the TUI never sends it.
+const scopeTag = " — scope: "
+
+// WithScope is ans carrying scope.
+func WithScope(ans, scope string) string { return ans + scopeTag + scope }
+
+// CutScope is ans without the scope it carries, and that scope; "" when it
+// carries none.
+func CutScope(ans string) (rest, scope string) {
+	i := strings.LastIndex(ans, scopeTag)
+	if i < 0 {
+		return ans, ""
+	}
+	switch sc := strings.ToLower(strings.TrimSpace(ans[i+len(scopeTag):])); sc {
+	case ScopeSession, ScopeProject, ScopeGlobal:
+		return strings.TrimSpace(ans[:i]), sc
+	}
+	return ans, ""
+}
+
+// IsFollowup reports whether opts are a follow-up's to the allow question
+// (Expand's or WriteChoices' labels): the question whose answer may carry
+// a scope.
+func IsFollowup(opts []string) bool {
+	if len(opts) == 0 {
+		return false
+	}
+	for _, o := range opts {
+		if !slices.ContainsFunc([]string{ExpandFile, ExpandThis, ExpandParent, ExpandRoot, WriteAll},
+			func(p string) bool { return strings.HasPrefix(o, p+": ") }) {
+			return false
+		}
+	}
+	return true
+}
+
 // pickChoice: a is one of choices' labels, with or without a note.
 func pickChoice(a string, choices []Choice) (Choice, string, bool) {
 	for _, o := range choices {

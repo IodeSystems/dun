@@ -186,12 +186,12 @@ func TestLoadReplay(t *testing.T) {
 }
 
 // The file-access question is a permission request; the option picked is
-// sent back as the answer.
+// sent back as the answer: allow always is global (permOptions).
 func TestPermission(t *testing.T) {
 	r := newRig(t)
 	r.ed.asked = make(chan sdk.RequestPermissionRequest, 1)
 	r.ed.perm = func(q sdk.RequestPermissionRequest) sdk.RequestPermissionResponse {
-		return sdk.RequestPermissionResponse{Outcome: sdk.NewRequestPermissionOutcomeSelected("1")}
+		return sdk.RequestPermissionResponse{Outcome: sdk.NewRequestPermissionOutcomeSelected("2")}
 	}
 	sid := r.newSession()
 	ch := r.prompt(sid, "read /etc/hosts")
@@ -207,11 +207,11 @@ func TestPermission(t *testing.T) {
 		kinds = append(kinds, o.Kind)
 	}
 	if q.ToolCall.ToolCallId != "c1" || !slices.Equal(kinds, []sdk.PermissionOptionKind{
-		sdk.PermissionOptionKindAllowOnce, sdk.PermissionOptionKindAllowAlways, sdk.PermissionOptionKindAllowAlways, sdk.PermissionOptionKindRejectOnce}) {
+		sdk.PermissionOptionKindAllowOnce, sdk.PermissionOptionKindAllowAlways, sdk.PermissionOptionKindRejectOnce}) {
 		t.Fatalf("request %+v kinds %v", q, kinds)
 	}
 	c := r.d.next()
-	if a, ok := c.Payload.(*proto.Answer); !ok || a.Value != "yes, for this project" || a.AskID != "a1" {
+	if a, ok := c.Payload.(*proto.Answer); !ok || a.Value != "yes, everywhere" || a.AskID != "a1" {
 		t.Fatalf("answer %s %+v", c.Type, c.Payload)
 	}
 	select {
@@ -219,7 +219,7 @@ func TestPermission(t *testing.T) {
 		t.Fatalf("asked twice (ask and turn_state carry one question): %+v", q)
 	default:
 	}
-	r.d.emit(&proto.Answered{AskID: "a1", Value: "yes, for this project"}, &proto.Done{})
+	r.d.emit(&proto.Answered{AskID: "a1", Value: "yes, everywhere"}, &proto.Done{})
 	if res := waitPrompt(t, ch); res.stop != sdk.StopReasonEndTurn {
 		t.Fatalf("prompt: %+v", res)
 	}

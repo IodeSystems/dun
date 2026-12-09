@@ -306,6 +306,18 @@ func (h *Harness) accessOne(ctx context.Context, ts *filetools.Toolset, name, ar
 		}
 		return args, out + ". Do not work around this with exec.", ""
 	}
+	// A follow-up's answer may carry a scope (fileperm.CutScope): ACP's
+	// form after its two-way permission (Carl 2026-12-09). It re-scopes
+	// the grant.
+	scoped := func(parse func(string, []fileperm.Choice) (fileperm.Choice, string, bool)) func(string, []fileperm.Choice) (fileperm.Choice, string, bool) {
+		return func(ans string, cs []fileperm.Choice) (fileperm.Choice, string, bool) {
+			a, sc := fileperm.CutScope(ans)
+			if sc != "" {
+				scope = sc
+			}
+			return parse(a, cs)
+		}
+	}
 	if e != nil {
 		// A file under a directory open for reading only: the second
 		// question, the file alone (recommended) or the whole directory
@@ -315,7 +327,7 @@ func (h *Harness) accessOne(ctx context.Context, ts *filetools.Toolset, name, ar
 		if e.Dir && e.Path != abs {
 			choices := fileperm.WriteChoices(abs, e.Path)
 			var note2 string
-			grant, note2 = askChoice(ctx, ask, fileperm.WriteQuestion(abs, e.Path), fileperm.ClarifyWrite, choices, 0, fileperm.ParseWrite)
+			grant, note2 = askChoice(ctx, ask, fileperm.WriteQuestion(abs, e.Path), fileperm.ClarifyWrite, choices, 0, scoped(fileperm.ParseWrite))
 			note = joinNotes(note, note2)
 		}
 		err = h.grantUp(func(x *Harness) error {
@@ -343,7 +355,7 @@ func (h *Harness) accessOne(ctx context.Context, ts *filetools.Toolset, name, ar
 	home, _ := os.UserHomeDir()
 	if choices, rec := fileperm.Expand(abs, req.Dir, home); len(choices) > 1 {
 		var note2 string
-		grant, note2 = askChoice(ctx, ask, fileperm.ExpandQuestion(abs, writes, scope), fileperm.ClarifyExpand, choices, rec, fileperm.ParseExpand)
+		grant, note2 = askChoice(ctx, ask, fileperm.ExpandQuestion(abs, writes, scope), fileperm.ClarifyExpand, choices, rec, scoped(fileperm.ParseExpand))
 		note = joinNotes(note, note2)
 	}
 	for _, p := range grantPaths(grant, abs) {

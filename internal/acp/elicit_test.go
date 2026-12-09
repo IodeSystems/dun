@@ -185,3 +185,53 @@ func TestElicitFallsBack(t *testing.T) {
 		t.Fatalf("answer %+v", a)
 	}
 }
+
+// Typed words in the select, not in other (an editor may send them there,
+// Carl 2026-12-09), are the answer when the question takes words; other
+// still wins; a question that takes only its options drops them; a scope
+// equal to its default is not sent.
+func TestElicitAnswer_CustomInSelect(t *testing.T) {
+	ask := &proto.Ask{Options: []string{"x", "y"}}
+	c := func(kv ...string) map[string]sdk.ElicitationContentValue {
+		m := map[string]sdk.ElicitationContentValue{}
+		for i := 0; i < len(kv); i += 2 {
+			m[kv[i]] = strVal(kv[i+1])
+		}
+		return m
+	}
+	for _, tc := range []struct {
+		name    string
+		a       *proto.Ask
+		content map[string]sdk.ElicitationContentValue
+		scope   string
+		want    string
+	}{
+		{"custom in select", ask, c(fieldAnswer, " /Users/me/src "), "", "/Users/me/src"},
+		{"other wins", ask, c(fieldAnswer, "/a", fieldOther, "/b"), "", "/b"},
+		{"other wins over a pick", ask, c(fieldAnswer, "x", fieldOther, "/b"), "", "/b"},
+		{"a pick", ask, c(fieldAnswer, "y"), "", "y"},
+		{"no custom", &proto.Ask{Options: []string{"x", "y"}, NoCustom: true}, c(fieldAnswer, "/a", fieldOther, "/b"), "", ""},
+		{"scope as default", ask, c(fieldAnswer, "x", fieldScope, "global"), "global", "x"},
+		{"scope changed", ask, c(fieldAnswer, "x", fieldScope, "session"), "global", "x — scope: session"},
+		{"scope not a scope", ask, c(fieldAnswer, "x", fieldScope, "galaxy"), "global", "x"},
+		{"scope with no field", ask, c(fieldAnswer, "x", fieldScope, "session"), "", "x"},
+	} {
+		if got := elicitAnswer(tc.a, tc.content, tc.scope); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	multi := sdk.ElicitationContentValueStringArray{"x", "/c"}
+	if got := elicitAnswer(&proto.Ask{Options: []string{"x", "y"}, Multi: true},
+		map[string]sdk.ElicitationContentValue{fieldAnswer: {StringArray: &multi}}, ""); got != "x, /c" {
+		t.Errorf("multi: %q", got)
+	}
+}
+
+// The trace's shape of an answer names keys and kinds, never the words.
+func TestContentShape(t *testing.T) {
+	got := contentShape(&proto.Ask{Options: []string{"x"}}, map[string]sdk.ElicitationContentValue{
+		fieldAnswer: strVal("/secret/path"), fieldOther: strVal(""), fieldScope: strVal("project"), "picked": strVal("x")})
+	if got != `"answer":custom,"other":empty,"picked":option,"scope":option` || strings.Contains(got, "secret") {
+		t.Fatalf("%s", got)
+	}
+}

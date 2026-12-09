@@ -4164,3 +4164,37 @@ the mechanism.
   set, so a replayed transcript or an older engine behind a newer client
   still works.
 
+## ACP file permission: unique kinds, scope in the form (Carl 2026-12-09)
+
+- **What**: over ACP the file-access allow question is three options,
+  one per kind: "Allow for this session" (`allow_once`, yes, session),
+  "Allow always (every project)" (`allow_always`, yes, global), "Deny"
+  (`reject_once`, no). The form after it (the expand or write question)
+  has a `scope` field, session / project / global, defaulting to what the
+  permission said; a different pick goes with the answer as
+  `<answer> — scope: <scope>`, and the harness re-scopes the grant by it
+  (`fileperm.CutScope`, `harness/fileaccess.go`). A form's `answer` value
+  that is none of its options is typed words, taken as the answer when
+  the question takes words (`other` still wins). `DUN_ACP_TRACE=1` logs
+  the keys of an accepted form's content and the kind of each value,
+  never the text.
+- **Why**: Carl, in IntelliJ, clicked "yes, global", then typed
+  /Users/…/src into the expand form; the project's paths.json got the git
+  root, the form's default. Two editor behaviours are suspected, neither
+  seen (the trace logs no params, and answers are not kept): (1) the
+  editor collapses options by kind, and "yes, project" and "yes, global"
+  were both `allow_always`, so it sent the first, project; (2) the typed
+  text did not arrive as `other`, likely in the enum field itself, which
+  `elicitAnswer` dropped as not an option, falling back to the default.
+- **How the scope travels**: the harness asks two questions in sequence
+  and blocks on the first, so the bridge cannot hold the allow answer
+  until the form returns; nor does the harness know its client. The
+  bridge remembers the scope it sent for the allow question and offers it
+  as the follow-up form's default; the answer carries a change as a
+  suffix the harness reads. The TUI's options, questions and answers are
+  unchanged; it never sends the suffix.
+- **Limits**: an editor without forms has no project scope from ACP
+  (allow always is global, and says so). With forms, when the expand
+  question has a single choice it is not asked, so allow always stays
+  global. A follow-up answered after a permission answered elsewhere (the
+  TUI) has no scope field.
