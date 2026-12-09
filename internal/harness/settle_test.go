@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/agentkit/agent"
+	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
@@ -189,6 +190,101 @@ func TestSettle_FiresOnceAndDoesNotRearm(t *testing.T) {
 	}
 	if _, err := os.Stat(settleFile(h.cfg.SessionFile)); err == nil {
 		t.Error("the sidecar says a settle is owed after it finished")
+	}
+}
+
+// A person's message delivered by a Continue (typed mid-turn, published by
+// the continuation) makes that Continue the person's turn: one that used
+// tools arms the settle, as an Ask would. i_1m6wcq3zqank88eyxjjnbp gap 1.
+func TestSettle_ContinueDeliveredMessageArms(t *testing.T) {
+	r := &scriptRunner{rounds: []roundFn{toolRound("c1", "x"), textRound("done")}}
+	h := startSettle(t, r, "", noSettleFire)
+	h.Say("one more thing") // typed while a turn ran; this Continue delivers it
+	if _, err := h.Continue(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !settleArmed(h) {
+		t.Error("not armed after the person's Continue-delivered turn used a tool")
+	}
+	if _, err := os.Stat(settleFile(h.cfg.SessionFile)); err != nil {
+		t.Error("no owed-settle sidecar after arming")
+	}
+}
+
+// A person's message lifted into a tool result of an automatic Continue (a
+// job's wake turn) was delivered by that turn: it arms too.
+func TestSettle_MessageLiftedIntoAutoContinueArms(t *testing.T) {
+	var h *Harness
+	say := func(_ context.Context, _ []llm.Message, out chan<- llm.StreamChunk) {
+		h.Say("also fix the docs") // typed mid-turn: rides the tool result
+		tc := &llm.ToolCall{ID: "c1", Type: "function"}
+		tc.Function.Name, tc.Function.Arguments = "bash", `{"command":"true"}`
+		out <- llm.StreamChunk{ToolCall: tc}
+		out <- llm.StreamChunk{Done: true, Usage: &llm.Usage{}}
+	}
+	r := &scriptRunner{rounds: []roundFn{say, textRound("done")}}
+	h = startSettle(t, r, "", noSettleFire)
+	h.Notify("[job 1 finished]")
+	if _, err := h.Continue(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	lifted := strings.Contains(sentText(r.sent[1]), "also fix the docs")
+	r.mu.Unlock()
+	if !lifted {
+		t.Fatal("the message did not ride the turn")
+	}
+	if !settleArmed(h) {
+		t.Error("not armed after an automatic turn delivered the person's message")
+	}
+}
+
+// The settle turn that the person's message reaches mid-turn arms the next
+// settle, and that one stays owed: finishing the settle turn does not
+// clear the sidecar the new one wrote.
+func TestSettle_MessageDuringSettleTurnRearms(t *testing.T) {
+	var h *Harness
+	say := func(_ context.Context, _ []llm.Message, out chan<- llm.StreamChunk) {
+		h.Say("I'm back: and the tests?")
+		tc := &llm.ToolCall{ID: "c2", Type: "function"}
+		tc.Function.Name, tc.Function.Arguments = "bash", `{"command":"true"}`
+		out <- llm.StreamChunk{ToolCall: tc}
+		out <- llm.StreamChunk{Done: true, Usage: &llm.Usage{}}
+	}
+	r := &scriptRunner{rounds: []roundFn{toolRound("c1", "x"), textRound("done"), say, textRound("status")}}
+	h = startSettle(t, r, "", nil)
+	if _, err := h.Ask(context.Background(), "work"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-h.Wake():
+	case <-time.After(2 * time.Second):
+		t.Fatal("no wake")
+	}
+	h.settle.mu.Lock()
+	h.cfg.SettleDelay = time.Hour // the settle this turn arms must not fire before the check
+	h.settle.mu.Unlock()
+	if _, err := h.Continue(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !settleArmed(h) {
+		t.Error("the person's message in the settle turn did not arm the next settle")
+	}
+	if _, err := os.Stat(settleFile(h.cfg.SessionFile)); err != nil {
+		t.Error("the settle turn's end cleared the sidecar the new settle wrote")
+	}
+}
+
+// An automatic Continue with no message of the person's does not arm.
+func TestSettle_AutoContinueDoesNotArm(t *testing.T) {
+	r := &scriptRunner{rounds: []roundFn{toolRound("c1", "x"), textRound("done")}}
+	h := startSettle(t, r, "", noSettleFire)
+	h.Notify("[job 1 finished]")
+	if _, err := h.Continue(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if settleArmed(h) {
+		t.Error("an automatic turn armed the settle")
 	}
 }
 

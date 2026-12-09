@@ -204,7 +204,11 @@ When a turn that used tools ends, a settle timer starts (proposed: 2 minutes).
   "waiting on" covers it.
 - **Once per user message.** The settle turn never schedules another one.
   Only the person's message arms it: not a `[scheduled]`, `[loop]`,
-  `[automatic]` or other dun-sent message (USER 2026-11-18).
+  `[automatic]` or other dun-sent message (USER 2026-11-18). A turn that
+  delivers the person's message arms it whichever way the message came: a
+  `user` turn, a continuation that publishes a message typed during the last
+  turn, or any turn whose tool result the message rode
+  (i_1m6wcq3zqank88eyxjjnbp, 2026-12-08; before then only the first did).
 - **Head chop.** If the user writes during the settle turn, it is cut at the next
   tool boundary (the interrupt that exists). Its work stays in the history. The
   settle prompt is turn-scoped and is dropped.

@@ -32,9 +32,12 @@ import (
 //
 // Rules the code keeps:
 //   - Only the person's turn (Ask with their message; not a [scheduled],
-//     [loop] or [automatic] one: USER 2026-11-18) arms. The settle turn is
-//     a Continue, so it can never arm another: once per user message, by
-//     construction.
+//     [loop] or [automatic] one: USER 2026-11-18) arms. A Continue that
+//     delivers their message (typed mid-turn, published by the
+//     continuation, or lifted into one of its tool results) is their turn
+//     too (i_1m6wcq3zqank88eyxjjnbp). The settle turn is a Continue with no
+//     message of theirs, so it can never arm another: once per user
+//     message, by construction.
 //   - The timer never starts a turn on top of a running one. If it runs out
 //     during a turn (a job's wake turn), it starts again: the turn that ends
 //     is when the person could first have read, so the delay is counted anew.
@@ -144,13 +147,15 @@ func (h *Harness) settleEnd(user, settleTurn bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.turns--
-	if user && err == nil && s.tools.Load() > 0 && !s.closed {
-		h.settleStartLocked()
-		h.settleOwe(true)
-	}
+	// The settle turn first: one the person's message reached mid-turn is
+	// also theirs, and the settle it arms below must stay owed.
 	if settleTurn && err == nil {
 		s.fired = false
 		h.settleOwe(false)
+	}
+	if user && err == nil && s.tools.Load() > 0 && !s.closed {
+		h.settleStartLocked()
+		h.settleOwe(true)
 	}
 }
 

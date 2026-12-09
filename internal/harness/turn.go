@@ -225,7 +225,12 @@ func (h *Harness) Continue(ctx context.Context) (agent.TurnResult, error) {
 		origin = originPerson
 		h.appendTurnOutcome(t) // the previous turn's outcome, with this message as the reaction
 	}
-	st := h.settleBegin(false)
+	// The person's message makes this their turn for the settle too: one
+	// delivered here, or one typed during it and lifted into a tool result,
+	// arms it as an Ask would (settle.go; i_1m6wcq3zqank88eyxjjnbp).
+	person := origin == originPerson
+	msgs := h.personMsgs.Load()
+	st := h.settleBegin(person)
 	// Publish anything a tool result did not already carry (and pair off any
 	// interrupted tool call), so the turn below has it — and so several jobs
 	// finishing at once become ONE turn.
@@ -234,7 +239,7 @@ func (h *Harness) Continue(ctx context.Context) (agent.TurnResult, error) {
 		// Nothing new to react to. Running the model anyway appends an assistant
 		// message directly after the previous one, which providers reject on the
 		// following request. A duplicate wake is a no-op, not a turn.
-		h.settleEnd(false, st, nil)
+		h.settleEnd(false, st, nil) // no turn ran: nothing to arm for
 		return agent.TurnResult{}, nil
 	}
 	if origin == originPerson {
@@ -243,7 +248,7 @@ func (h *Harness) Continue(ctx context.Context) (agent.TurnResult, error) {
 	h.turnBegin(origin)
 	h.ledgerBegin()
 	res, err := h.turnThenTriggers(ctx)
-	h.settleEnd(false, st, err)
+	h.settleEnd(person || h.personMsgs.Load() != msgs, st, err)
 	res, err = h.finishInterrupt(ctx, res, err)
 	h.untilTurnEnd(res, err)
 	h.ledgerEnd(ctx, err)
