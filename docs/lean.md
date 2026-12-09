@@ -849,17 +849,24 @@ it goes to the main session.
 (USER 2026-12-01; `internal/harness/leantier.go`, `effortscale.go`,
 `internal/leanplan/effort.go`.) Effort is one scale, N.F from 1.0 to 3.9:
 N is the tier the child runs on (1 low, 2 medium, 3 high), F the thinking
-level on that tier's model, `.0` its lowest level and `.9` its highest. It
-is the only effort language of a step's `effort:`, `dunctl plan add
+level on that tier's model: `.0` thinking off (Carl 2026-12-09), `.1` its
+lowest level and `.9` its highest. A model that cannot turn thinking off
+takes `.0` as its lowest level, and `/effort`'s rows say so (`.0: low on m
+(it cannot turn thinking off: .0 is its lowest level)`). It is the only
+effort language of a step's `effort:`, `dunctl plan add
 --effort`, `dunctl agent run --effort`, plan go and conduct. Words are named
 points on it:
 
 | word | point | word | point |
 |---|---|---|---|
-| `lowest` | 1.0 | `highest` | 3.9 |
-| `low` | 1.5 | `low-low`, `low-medium`, `low-high` | 1.0, 1.5, 1.9 |
-| `medium` | 2.5 | `medium-low`, `medium-medium`, `medium-high` | 2.0, 2.5, 2.9 |
-| `high` | 3.5 | `high-low`, `high-medium`, `high-high` | 3.0, 3.5, 3.9 |
+| `lowest` | 1.0 (off) | `highest` | 3.9 |
+| `low` | 1.5 | `low-low`, `low-medium`, `low-high` | 1.1, 1.5, 1.9 |
+| `medium` | 2.5 | `medium-low`, `medium-medium`, `medium-high` | 2.1, 2.5, 2.9 |
+| `high` | 3.5 | `high-low`, `high-medium`, `high-high` | 3.1, 3.5, 3.9 |
+
+`lowest` is off on the cheapest tier, as the role intent `lowest` (fold,
+rescue, a tier's built-in) always was: none where the model can, else its
+lowest level. `<tier>-low` is the tier's lowest thinking, `.1`.
 
 A bare `1`, `2` or `3`, or no effort (the default tier: `default_tier`, else
 medium), names no level: the child runs at the tier's default effort
@@ -871,15 +878,28 @@ file and by `dunctl`, with the scale's words. A provider level word
 the scale. Provider levels stay internal: the ladder below, the clamp, logs,
 `dun doctor`.
 
-The decimal is spread evenly over the levels the tier's model takes: the
-ten decimals cut into one run per level, the runs at the ends no shorter
-than the inner ones.
+`.0` is off where the model can turn thinking off: agentkit's clamp keeps
+none (a model the record knows nothing of can; one that refuses is learned
+from its 400 and resent at its lowest level). `.1` to `.9` are spread over
+the levels the tier's model takes: the ten decimals cut into one run per
+level, the runs at the ends no shorter than the inner ones, `.0` then
+taken by off. So a decimal above `.0` asks what it did before `.0` was
+off; on a model that cannot turn thinking off, `.0` asks what `.1` does.
 
 | levels the model takes | .0 | .1 | .2 | .3 | .4 | .5 | .6 | .7 | .8 | .9 |
 |---|---|---|---|---|---|---|---|---|---|---|
-| low medium high xhigh | low | low | low | medium | medium | high | high | xhigh | xhigh | xhigh |
-| minimal … max (6) | minimal | minimal | low | low | medium | high | xhigh | xhigh | max | max |
-| low medium high | low | low | low | low | medium | medium | high | high | high | high |
+| low medium high xhigh | off | low | low | medium | medium | high | high | xhigh | xhigh | xhigh |
+| minimal … max (6) | off | minimal | low | low | medium | high | xhigh | xhigh | max | max |
+| low medium high | off | low | low | low | medium | medium | high | high | high | high |
+
+Off is agentkit's `llm.EffortNone`, written per dialect (agentkit
+v0.49.0 `llm/reasoning.go`): OpenAI and a Messages-API shim
+`reasoning_effort: "none"`; OpenRouter `reasoning: {enabled: false}`;
+llama.cpp `chat_template_kwargs.enable_thinking: false` and
+`reasoning_budget_tokens: 0`; Anthropic-compatible no `thinking` block. A
+model whose record says it cannot (`reasoning.thinking_only`, OpenRouter's
+`reasoning.mandatory`, a model list's `thinking_modes` with no off, a
+learned 400 to none) is clamped to its lowest level.
 
 The levels are agentkit's clamp over the model's capability record (minimal
 … max, less the ones its dialect does not express). Until the record knows
@@ -888,16 +908,17 @@ has seen served count, so a guess never asks for max; after a refusal, the
 levels the record says it takes. A model with no client that clamps uses
 low, medium, high, xhigh. A level the endpoint refuses is learned from its
 400 and resent one lower (agentkit). `dun doctor` prints each configured
-tier's runs (`high scale 3.x: .0-.2 low · …`); `dunctl plan go` prints a
+tier's runs (`high scale 3.x: .0 off · .1-.2 low · …`); `dunctl plan go` prints a
 step's point as tier, model and level (`2.5 → medium: m on gw, effort
 high`).
 
 A tier's default effort is the decimal alone, a string in config.json
 (`"effort": ".5"`; `"0.5"` is read as it), set in `/model` with `e` on the
-tier's row (`.0`, `.3`, `.5`, `.7`, `.9`, then unset), which shows the level
-it is on the model (`.7 (xhigh)`). A provider word there (the form before)
-is read as legacy and written as its decimal on the next save (lowest,
-none, minimal, low `.0`; medium `.3`; high `.5`; xhigh `.7`; max `.9`).
+tier's row (`.0`, `.1`, `.3`, `.5`, `.7`, `.9`, then unset), which shows
+the level it is on the model (`.7 (xhigh)`, `.0 (off)`). A provider word
+there (the form before) is read as legacy and written as its decimal on the
+next save (none, off, lowest `.0`; minimal, low `.1`; medium `.3`; high
+`.5`; xhigh `.7`; max `.9`).
 
 The tier's model comes from `config.json`'s `tiers` (`/model` edits them);
 with none configured, a tier has no model and the child runs on the child
@@ -930,8 +951,7 @@ server decides). It is kept as a number (`"level": "3.5"` in
 `$DUN_HOME/effort.json`), so a stored word is never read as the provider
 level of the same name. A provider level word (`xhigh`, `none`, `off`,
 `minimal`, `max`) is refused with the scale's words, as for a child;
-thinking off is no longer an `/effort` choice (1.0 is the model's lowest
-level on the ladder).
+thinking off is `.0` (`/effort 1.0`, `lowest`; Carl 2026-12-09).
 
 Main's effort picks a tier and a thinking level, as a child's does:
 
@@ -953,13 +973,20 @@ provider is off, keeps the current model and the reply says so. A main with
 a model of its own takes only the decimal. A child with no effort of its own takes the saved value's decimal
 on its own model.
 
-The `/effort` picker and the ACP thinking option list `default` and nine
+The `/effort` picker and the ACP thinking option list `default` and ten
 points, each with its tier and the level it sends on the session's model:
-`lowest` 1.0, `low` 1.5, `low-high` 1.9, `medium-low` 2.0, `medium` 2.5,
-`medium-high` 2.9, `high-low` 3.0, `high` 3.5, `highest` 3.9 (low-low and
-high-high are lowest and highest). ACP's value is the point, its name the
+`lowest` 1.0 (off), `low-low` 1.1, `low` 1.5, `low-high` 1.9, `medium-low`
+2.1, `medium` 2.5, `medium-high` 2.9, `high-low` 3.1, `high` 3.5, `highest`
+3.9 (high-high is highest). Another tier's off is typed: `/effort 2.0`. ACP's value is the point, its name the
 word (`medium (2.5)`). `/status` shows the value, its word, and what it
 sends (`2.5 (medium) · tier medium, .5: high on m`).
+
+A value saved at `.0` before 2026-12-09 (effort.json, `facets.main.effort`,
+`tiers.<t>.effort`) asked for the lowest thinking level; it is kept and now
+turns thinking off. The first engine start after names each such value
+once on stderr (`dun: effort .0 is thinking off now …: /effort 1.0,
+tiers.low.effort .0`) and marks effort.json (`"scale": 2`), so it is said
+once. Set `.1` for the lowest thinking.
 
 A provider level saved before (effort.json, `facets.main.effort`) is
 migrated: the integer is the session's tier (the tier whose model is main's,
@@ -970,7 +997,8 @@ next save. On the medium tier:
 
 | saved | point |
 |---|---|
-| `none`, `off`, `minimal`, `low`, `lowest` | 2.0 |
+| `none`, `off`, `lowest` | 2.0 (off) |
+| `minimal`, `low` | 2.1 |
 | `medium` | 2.3 |
 | `high` | 2.5 |
 | `xhigh` | 2.7 |

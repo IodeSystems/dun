@@ -10,15 +10,16 @@ import (
 // The effort scale of a step (USER 2026-12-01, docs/lean.md "Which model a
 // step's child runs on"): a number N.F from 1.0 to 3.9, N the tier the
 // step's child runs on (1 low, 2 medium, 3 high) and F the thinking level on
-// that tier's model (.0 its lowest, .9 its highest; harness effortscale.go).
-// Words are named points: lowest 1.0, highest 3.9, a tier's name its middle
-// (low 1.5, medium 2.5, high 3.5), <tier>-low N.0, <tier>-medium N.5,
-// <tier>-high N.9. A bare integer names the tier only: the tier's default
-// effort.
+// that tier's model (.0 thinking off, or its lowest level where it cannot
+// turn thinking off; .1 its lowest, .9 its highest; Carl 2026-12-09;
+// harness effortscale.go). Words are named points: lowest 1.0 (off),
+// highest 3.9, a tier's name its middle (low 1.5, medium 2.5, high 3.5),
+// <tier>-low N.1, <tier>-medium N.5, <tier>-high N.9. A bare integer names
+// the tier only: the tier's default effort.
 
 // EffortScaleWords names the values a step's effort takes.
-const EffortScaleWords = "N.F from 1.0 to 3.9 (N the tier: 1 low, 2 medium, 3 high; F the thinking level on its model, .0 lowest, .9 highest), " +
-	"1, 2 or 3 (the tier at its default effort), or a word: lowest (1.0), highest (3.9), low, medium, high (1.5, 2.5, 3.5), <tier>-low, <tier>-medium, <tier>-high (N.0, N.5, N.9)"
+const EffortScaleWords = "N.F from 1.0 to 3.9 (N the tier: 1 low, 2 medium, 3 high; F the thinking level on its model, .0 off, .1 lowest, .9 highest), " +
+	"1, 2 or 3 (the tier at its default effort), or a word: lowest (1.0), highest (3.9), low, medium, high (1.5, 2.5, 3.5), <tier>-low, <tier>-medium, <tier>-high (N.1, N.5, N.9)"
 
 // scaleTiers are the tiers by the scale's integer, less one.
 var scaleTiers = []string{"low", "medium", "high"}
@@ -35,7 +36,7 @@ var scaleWords = func() map[string]struct {
 	out := map[string]pt{"lowest": {"low", 0}, "highest": {"high", 9}}
 	for _, t := range scaleTiers {
 		out[t] = pt{t, 5}
-		out[t+"-low"] = pt{t, 0}
+		out[t+"-low"] = pt{t, 1}
 		out[t+"-medium"] = pt{t, 5}
 		out[t+"-high"] = pt{t, 9}
 	}
@@ -115,12 +116,12 @@ type Point struct{ Name, Value string }
 
 // MainPoints are the points the main session's /effort picker and the ACP
 // thinking option list (USER 2026-12-01): each distinct point a word names,
-// lowest first; low-low and high-high are lowest and highest, and the
-// <tier>-medium words are the tier's own.
+// lowest first; high-high is highest, and the <tier>-medium words are the
+// tier's own. lowest is off (Carl 2026-12-09), low-low the lowest thinking.
 var MainPoints = []Point{
-	{"lowest", "1.0"}, {"low", "1.5"}, {"low-high", "1.9"},
-	{"medium-low", "2.0"}, {"medium", "2.5"}, {"medium-high", "2.9"},
-	{"high-low", "3.0"}, {"high", "3.5"}, {"highest", "3.9"},
+	{"lowest", "1.0"}, {"low-low", "1.1"}, {"low", "1.5"}, {"low-high", "1.9"},
+	{"medium-low", "2.1"}, {"medium", "2.5"}, {"medium-high", "2.9"},
+	{"high-low", "3.1"}, {"high", "3.5"}, {"highest", "3.9"},
 }
 
 // PointName is the word of MainPoints at value v ("2.5" medium), "" when v

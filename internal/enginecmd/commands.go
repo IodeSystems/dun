@@ -213,7 +213,7 @@ func OwnCommands(iso string) []proto.CommandSpec {
 			Description: "the task plan the model keeps: alone, the graph as a tree to review, edit, drop and approve; the model is told what you change"},
 		{Name: "effort", Usage: "[1.0-3.9|lowest|low|medium|high|highest|<tier>-low|-medium|-high|default]", Group: "session",
 			Choices: effortChoices(),
-			State:   EffortLevel, Description: "how hard main works, on the effort scale N.F: F the thinking level on its model (.0 lowest, .9 highest), N the tier whose model main runs on when it has none of its own; alone picks a point; default sends nothing; saved for every session"},
+			State:   EffortLevel, Description: "how hard main works, on the effort scale N.F: F the thinking level on its model (.0 off, .1 lowest, .9 highest), N the tier whose model main runs on when it has none of its own; alone picks a point; default sends nothing; saved for every session"},
 		{Name: "suggest", Usage: "[on|off|auto]", Group: "session", Choices: choices("on", "always", "off", "never", "auto", "when idle"),
 			State: SuggestMode, Description: "next-message suggestions: alone asks for some now, on/off/auto set the mode"},
 		{Name: "rephrase", Usage: "[on|off|status | prompt [text|default]]", Group: "session", Choices: choices("on", "rewrite prompts first", "off", "as typed", "status", "", "prompt", "show the rephrasing prompt; prompt <text> sets it, prompt default goes back to dun's"),

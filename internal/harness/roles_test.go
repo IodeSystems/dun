@@ -135,7 +135,8 @@ func TestClamp_Lowest(t *testing.T) {
 }
 
 // The picker is default and the scale's named points (USER 2026-12-01),
-// each with its tier and the level it sends on the session's model.
+// each with its tier and the level it sends on the session's model: .0 is
+// off, else the model's lowest level, said (Carl 2026-12-09).
 func TestEffortPicker_Points(t *testing.T) {
 	h := &Harness{client: &scriptRunner{}, cfg: Config{Endpoint: Endpoint{Model: "m"}}}
 	rows := h.EffortPicker()
@@ -143,13 +144,18 @@ func TestEffortPicker_Points(t *testing.T) {
 		t.Fatalf("rows %+v", rows)
 	}
 	for _, want := range []EffortPick{
-		{Level: "1.0", About: "lowest: tier low, .0: low on m"},
+		{Level: "1.0", About: "lowest: tier low, .0: thinking off on m"},
+		{Level: "1.1", About: "low-low: tier low, .1: low on m"},
 		{Level: "2.5", About: "medium: tier medium, .5: high on m"},
 		{Level: "3.9", About: "highest: tier high, .9: xhigh on m"},
 	} {
 		if !slices.Contains(rows, want) {
 			t.Errorf("no row %+v in %+v", want, rows)
 		}
+	}
+	h = &Harness{client: capsRunner{scriptRunner: &scriptRunner{}, client: thinkingOnlyClient("small")}, cfg: Config{Endpoint: Endpoint{Model: "small"}}}
+	if w := h.EffortWords("1.0"); !strings.Contains(w, ".0: low on small (it cannot turn thinking off: .0 is its lowest level)") {
+		t.Errorf("thinking-only 1.0: %q", w)
 	}
 }
 

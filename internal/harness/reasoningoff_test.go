@@ -181,19 +181,22 @@ func waitThinkingOnly(t *testing.T, c *llm.Client) {
 	}
 }
 
-// A round at /effort off on such a model goes out at the lowest effort, and
-// the person is told once.
+// A round at /effort off (a child's none; the scale's .0, Carl
+// 2026-12-09) on such a model goes out at the lowest effort, and the person
+// is told once.
 func TestReasoningOff_EffortOffRoundNotesOnce(t *testing.T) {
 	for _, dialect := range offDialects {
-		t.Run(dialectName(dialect), func(t *testing.T) { effortOffRoundNotesOnce(t, dialect) })
+		for _, eff := range []string{EffortOff, "2.0"} {
+			t.Run(dialectName(dialect)+"/"+eff, func(t *testing.T) { effortOffRoundNotesOnce(t, dialect, eff) })
+		}
 	}
 }
 
-func effortOffRoundNotesOnce(t *testing.T, dialect string) {
+func effortOffRoundNotesOnce(t *testing.T, dialect, eff string) {
 	capsHome(t)
 	srv := newMandatoryServer(t, "hi")
 	h := newNoteHarness(t)
-	h.effort.Store(EffortOff)
+	h.effort.Store(eff)
 	var notes []string
 	h.cfg.OnNotify = func(s string) { notes = append(notes, s) }
 	r := h.teeTurn(srv.client(dialect), nil)

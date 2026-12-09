@@ -239,8 +239,22 @@ func doctorRoles(fc dunconfig.DunConfig, set dunconfig.TierSet, sides map[string
 // migrateMainEffort rewrites a legacy level word in effort.json as its
 // point on the scale (USER 2026-12-01), on the session's tier: the tier
 // whose model is main's, else the default tier (dunconfig.SessionTier).
-// It says so on w, once: the file holds the point afterwards.
+// It says so on w, once: the file holds the point afterwards. First, once,
+// it names a value saved at .0, now thinking off (Carl 2026-12-09); the
+// value is kept.
 func migrateMainEffort(fc dunconfig.DunConfig, main dunconfig.Resolved, w io.Writer) {
+	saved := map[string]string{}
+	if f, ok := fc.Facets[dunconfig.FacetMain]; ok && f.Effort != "" {
+		saved["facets.main.effort"] = f.Effort
+	}
+	for n, t := range fc.Tiers {
+		if t.Effort != "" {
+			saved["tiers."+n+".effort"] = t.Effort
+		}
+	}
+	if n := harness.ZeroOffNotice(saved); n != "" {
+		fmt.Fprintln(w, n)
+	}
 	set := fc.ResolveTiers(tierFlags, os.Getenv, dunconfig.RepoTiers{})
 	tier := dunconfig.SessionTier(set, main.Provider, main.Model, set.Default)
 	if from, to, ok := harness.MigrateSavedEffort(tier); ok {

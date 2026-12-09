@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/iodesystems/agentkit/llm"
@@ -160,9 +161,73 @@ func MigrateSavedEffort(tier string) (from, to string, ok bool) {
 	return raw, to, true
 }
 
-// writeEffort saves v as effort.json's level.
+// effortScaleOff is effort.json's scale version since .0 is thinking off
+// (Carl 2026-12-09). A file without it was written when .0 was the lowest
+// thinking level.
+const effortScaleOff = 2
+
+// savedScale is effort.json's scale version, 0 for none.
+func savedScale() int {
+	var f struct {
+		Scale int `json:"scale"`
+	}
+	b, err := os.ReadFile(effortFile())
+	if err != nil || json.Unmarshal(b, &f) != nil {
+		return 0
+	}
+	return f.Scale
+}
+
+// ZeroOffNotice says, once per $DUN_HOME, which values saved before .0 was
+// thinking off are at .0: effort.json's, and config's (name to value:
+// facets.main.effort "1.0", tiers.low.effort ".0"). Each keeps its value,
+// which now turns thinking off where the model can. It marks effort.json
+// (scale 2), so it says nothing again. "" when none is at .0.
+func ZeroOffNotice(config map[string]string) string {
+	if savedScale() >= effortScaleOff {
+		return ""
+	}
+	raw, _ := savedEffortRaw()
+	var at []string
+	if atZero(raw) {
+		at = append(at, "/effort "+raw)
+	}
+	names := make([]string, 0, len(config))
+	for k := range config {
+		names = append(names, k)
+	}
+	slices.Sort(names)
+	for _, k := range names {
+		if atZero(config[k]) {
+			at = append(at, k+" "+strings.TrimSpace(config[k]))
+		}
+	}
+	if writeEffort(raw) != nil || len(at) == 0 {
+		return ""
+	}
+	return "dun: effort .0 is thinking off now, where the model can turn it off (it was the lowest thinking level; .1 is that now): " +
+		strings.Join(at, ", ") + " (docs/lean.md \"The main session's effort\")"
+}
+
+// atZero says whether v is a scale value (2.0) or a tier's decimal (.0)
+// at .0.
+func atZero(v string) bool {
+	if f, ok := dunconfig.TierEffortFrac(v); ok {
+		return f == 0
+	}
+	if !isScaleValue(v) {
+		return false
+	}
+	_, frac, _ := parseScale(v)
+	return frac == 0
+}
+
+// writeEffort saves v as effort.json's level, at the scale's version.
 func writeEffort(v string) error {
-	b, _ := json.Marshal(map[string]string{"level": v})
+	b, _ := json.Marshal(struct {
+		Level string `json:"level"`
+		Scale int    `json:"scale"`
+	}{v, effortScaleOff})
 	if err := os.MkdirAll(DunHome(), 0o700); err != nil {
 		return err
 	}

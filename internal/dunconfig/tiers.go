@@ -347,14 +347,15 @@ func (c DunConfig) ResolveTiers(flags TierFlags, env func(string) string, repo R
 }
 
 // A tier's default effort (USER 2026-12-01) is the thinking decimal within
-// the tier, as a string: ".0" its model's lowest level … ".9" its highest
+// the tier, as a string: ".0" thinking off (its model's lowest level where
+// it cannot turn thinking off), ".1" its lowest level … ".9" its highest
 // (the decimal of the scale N.F; harness effortscale.go maps it onto the
 // model's ladder). "0.5" is read as ".5"; a save writes ".5". A provider
 // level word (low, xhigh: the form before) is read as legacy, sent as that
 // level; /model writes the decimal in its place (LegacyTierEffortFrac).
 
 // TierEffortWords names the values a tier's effort takes.
-const TierEffortWords = ".0 (its model's lowest level) to .9 (its highest)"
+const TierEffortWords = ".0 (thinking off), .1 (its model's lowest level) to .9 (its highest)"
 
 // TierEffortFrac reads a tier's effort decimal: ".5" or "0.5" is 5.
 func TierEffortFrac(s string) (int, bool) {
@@ -369,12 +370,15 @@ func TierEffortFrac(s string) (int, bool) {
 func TierEffortString(f int) string { return fmt.Sprintf(".%d", f) }
 
 // LegacyTierEffortFrac is the decimal a legacy level word is written as:
-// its place on the ladder low, medium, high, xhigh (lowest, none, minimal
-// and low .0, medium .3, high .5, xhigh .7, max .9). false: not a level.
+// its place on the ladder low, medium, high, xhigh (none, off and lowest
+// .0, off where the model can; minimal and low .1; medium .3, high .5,
+// xhigh .7, max .9). false: not a level.
 func LegacyTierEffortFrac(s string) (int, bool) {
 	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "lowest", "none", "off", "minimal", "low":
+	case "none", "off", "lowest":
 		return 0, true
+	case "minimal", "low":
+		return 1, true
 	case "medium":
 		return 3, true
 	case "high":
@@ -514,7 +518,7 @@ func sortedKeys[V any](m map[string]V) []string {
 // level word saved before (effort.json's /effort level, facets.main.effort)
 // is legacy: it is read as the point on the session's tier (SessionTier)
 // whose decimal is the word's place on the ladder (LegacyTierEffortFrac):
-// high on the medium tier is 2.5, xhigh 2.7, none, minimal and low 2.0.
+// high on the medium tier is 2.5, xhigh 2.7, minimal and low 2.1, none and lowest 2.0.
 // default (nothing sent) is no word to migrate: it stays default.
 
 // MainEffortScale is legacy level word w as a point on tier: "2.7". false

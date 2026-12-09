@@ -3725,3 +3725,51 @@ what settles it. Scripts: the token split reads dun.jsonl's cumulative
   mode and turn-cap options show `off` after either clear.
 - **Not done.** A settle turn is a Continue, so with conditions still set
   it starts a new run (pre-existing); the settled check runs after it.
+
+## Effort .0 is thinking off (Carl 2026-12-09)
+
+- **What**: on the effort scale N.F, `.0` is thinking off on the tier's
+  model where the model can turn it off (agentkit's clamp keeps none),
+  else its lowest level, and `/effort`'s row says so ("it cannot turn
+  thinking off: .0 is its lowest level"). `.1`-`.9` ask what they did:
+  the ten-decimal cut of the ladder (scaleIndex), so `.1` is the lowest
+  thinking level. One rule for `/effort`, `facets.main.effort`, the ACP
+  thinking option, steps, spawns and `tiers.<t>.effort`, all through
+  `scaleLevel` (`internal/harness/effortscale.go`). Design: docs/lean.md
+  "Which model a step's child runs on".
+- **Reverses** "none/off go" in "The main session's effort is the scale
+  (USER 2026-12-01)": thinking off is an `/effort` choice again, as `.0`
+  (`/effort 1.0`, `lowest`); the words `none` and `off` stay refused, as
+  provider levels.
+- **Why**: Carl: "I figured 1.0 was lowest model no thinking, 1.1 is
+  lowest model low thinking." Since the scale, nothing a person could set
+  turned thinking off, though fold and rescue (role intent `lowest`) did.
+- **Named points**: low 1.5, medium 2.5, high 3.5, highest 3.9 kept.
+  `lowest` stays 1.0 and so is off: the role intent `lowest` (fold,
+  rescue, the low tier's built-in) was already none where the model can,
+  so the word now means one thing. `<tier>-low` moves from N.0 to N.1, the
+  tier's lowest thinking (its name says low thinking, not none). The
+  picker and ACP list ten points: lowest 1.0, low-low 1.1, low 1.5,
+  low-high 1.9, medium-low 2.1, medium 2.5, medium-high 2.9, high-low 3.1,
+  high 3.5, highest 3.9. `/model`'s `e` on a tier row cycles .0, .1, .3,
+  .5, .7, .9.
+- **Wire**: off is `llm.EffortNone`, each dialect's own (agentkit
+  v0.49.0): OpenAI and a Messages-API shim `reasoning_effort: "none"`,
+  OpenRouter `reasoning: {enabled: false}`, llama.cpp
+  `enable_thinking: false` with `reasoning_budget_tokens: 0`,
+  Anthropic-compatible no `thinking` block. A model that refuses it
+  (thinking-only, OpenRouter mandatory) is learned from the 400 and resent
+  at its lowest level, with the once-per-session note (noteOffRefused,
+  now for a main value at .0 too).
+- **Migration: none of the values.** A saved `.0` (effort.json,
+  facets.main.effort, tiers.<t>.effort) keeps its value and now turns
+  thinking off: what Carl meant by it, and a value is a number, so there
+  is no telling a deliberate `1.0` from one saved under the old rule.
+  The first engine start names each such value once on stderr ("dun:
+  effort .0 is thinking off now …: /effort 1.0, tiers.low.effort .0")
+  and marks effort.json `"scale": 2` (ZeroOffNotice). A legacy provider
+  word not yet migrated maps by its meaning: none, off and lowest `.0`;
+  minimal and low `.1` (they were `.0`).
+- **Rejected**: rewriting saved `.0` to `.1` (keeps the old wire, but the
+  value then says what Carl's scale does not); spreading `.1`-`.9` anew
+  over the ladder (every saved decimal would move a rung).

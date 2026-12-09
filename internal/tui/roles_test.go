@@ -549,9 +549,9 @@ func TestRoles_TierRows(t *testing.T) {
 	if !m.rolesPicking || m.rolesSel != 1 {
 		t.Fatalf("back on high: %v %d", m.rolesPicking, m.rolesSel)
 	}
-	m = pick(m, "e", "e", "e") // .0, .3, .5: the decimal within the tier
+	m = pick(m, "e", "e", "e", "e") // .0, .1, .3, .5: the decimal within the tier
 	if e := dunconfig.LoadConfig().Tiers[dunconfig.TierHigh].Effort; e != ".5" {
-		t.Errorf("e three times: %q", e)
+		t.Errorf("e four times: %q", e)
 	}
 	// Its level on the model beside it (the clamp of a fresh client).
 	if p := stripANSI(m.rolesPanel()); !strings.Contains(p, "high      big on fast, effort .5 (") {

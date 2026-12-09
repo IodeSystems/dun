@@ -236,7 +236,7 @@ func TestTierEffortDecimal(t *testing.T) {
 	c := facetCfg()
 	c.Tiers = map[string]Tier{"fast": {Model: "s", Effort: "low"}, TierMedium: {Model: "m", Effort: "0.3"}, TierHigh: {Model: "b", Effort: "xhigh"}}
 	c.canonTiers()
-	if c.Tiers[TierLow].Effort != ".0" || c.Tiers[TierMedium].Effort != ".3" || c.Tiers[TierHigh].Effort != ".7" {
+	if c.Tiers[TierLow].Effort != ".1" || c.Tiers[TierMedium].Effort != ".3" || c.Tiers[TierHigh].Effort != ".7" {
 		t.Errorf("legacy written as decimals: %+v", c.Tiers)
 	}
 	set := c.ResolveTiers(TierFlags{}, nil, RepoTiers{})
@@ -252,7 +252,8 @@ func TestTierEffortDecimal(t *testing.T) {
 func TestMainEffortMigration(t *testing.T) {
 	for _, tc := range []struct{ word, tier, want string }{
 		{"xhigh", TierMedium, "2.7"}, {"high", TierHigh, "3.5"}, {"none", TierLow, "1.0"},
-		{"minimal", "think", "3.0"}, {"max", "", "2.9"}, {"medium", "bogus", "2.3"},
+		{"minimal", "think", "3.1"}, {"max", "", "2.9"}, {"medium", "bogus", "2.3"},
+		{"lowest", TierMedium, "2.0"}, {"low", TierMedium, "2.1"},
 	} {
 		if got, ok := MainEffortScale(tc.word, tc.tier); !ok || got != tc.want {
 			t.Errorf("%s on %q: %q %v, want %s", tc.word, tc.tier, got, ok, tc.want)
@@ -289,7 +290,7 @@ func TestMainEffortMigration(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"facets":{"main":{"model":"m","effort":"low"}},"default_tier":"low"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if c := LoadConfigFile(path); c.Facets[FacetMain].Effort != "1.0" {
+	if c := LoadConfigFile(path); c.Facets[FacetMain].Effort != "1.1" {
 		t.Errorf("default_tier's point: %+v", c.Facets[FacetMain])
 	}
 }

@@ -245,9 +245,9 @@ func TestNext(t *testing.T) {
 	}
 }
 
-// The effort scale (USER 2026-12-01): words and integers are the tier, a
-// decimal also the level; the plan file takes it, and refuses the rest
-// with the scale's words.
+// The effort scale (USER 2026-12-01; <tier>-low N.1, Carl 2026-12-09):
+// words and integers are the tier, a decimal also the level; the plan file
+// takes it, and refuses the rest with the scale's words.
 func TestParseEffort_Scale(t *testing.T) {
 	for in, want := range map[string]struct {
 		tier string
@@ -255,7 +255,7 @@ func TestParseEffort_Scale(t *testing.T) {
 	}{
 		"": {"", -1}, "low": {"low", 5}, " High ": {"high", 5}, "medium": {"medium", 5}, "1": {"low", -1}, "2": {"medium", -1}, "3": {"high", -1},
 		"1.0": {"low", 0}, "2.5": {"medium", 5}, "3.9": {"high", 9}, "lowest": {"low", 0}, "highest": {"high", 9},
-		"medium-low": {"medium", 0}, "low-high": {"low", 9}, "high-high": {"high", 9}, "high-medium": {"high", 5},
+		"medium-low": {"medium", 1}, "low-low": {"low", 1}, "low-high": {"low", 9}, "high-high": {"high", 9}, "high-medium": {"high", 5},
 	} {
 		tier, frac, err := ParseEffort(in)
 		if err != nil || tier != want.tier || frac != want.frac {

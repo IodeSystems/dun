@@ -80,17 +80,18 @@ func TestConfigOptionsOnNew(t *testing.T) {
 		t.Errorf("model groups %+v", m.Options)
 	}
 	if e.Id != optEffort || *e.Category != sdk.SessionConfigOptionCategoryThoughtLevel || e.CurrentValue != "3.5" ||
-		e.Options.Ungrouped == nil || len(*e.Options.Ungrouped) != 10 || *(*e.Options.Ungrouped)[0].Description != "the server decides" {
+		e.Options.Ungrouped == nil || len(*e.Options.Ungrouped) != 11 || *(*e.Options.Ungrouped)[0].Description != "the server decides" {
 		t.Errorf("effort %+v", e)
 	}
-	// The thinking option is the scale's named points (USER 2026-12-01):
-	// the value is the point, the name the word and the point.
+	// The thinking option is the scale's named points (USER 2026-12-01; .0
+	// off, Carl 2026-12-09): the value is the point, the name the word and
+	// the point.
 	var names []string
 	for _, o := range *e.Options.Ungrouped {
 		names = append(names, string(o.Value)+"="+o.Name)
 	}
-	if got := strings.Join(names, " "); got != "default=default 1.0=lowest (1.0) 1.5=low (1.5) 1.9=low-high (1.9) 2.0=medium-low (2.0) "+
-		"2.5=medium (2.5) 2.9=medium-high (2.9) 3.0=high-low (3.0) 3.5=high (3.5) 3.9=highest (3.9)" {
+	if got := strings.Join(names, " "); got != "default=default 1.0=lowest (1.0) 1.1=low-low (1.1) 1.5=low (1.5) 1.9=low-high (1.9) 2.1=medium-low (2.1) "+
+		"2.5=medium (2.5) 2.9=medium-high (2.9) 3.1=high-low (3.1) 3.5=high (3.5) 3.9=highest (3.9)" {
 		t.Errorf("thinking values: %s", got)
 	}
 }

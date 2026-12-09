@@ -39,14 +39,16 @@ func thinkingOnly(r agent.LLMRunner) bool {
 	return ok && only
 }
 
-// noteOffRefused tells the person, once per session, that /effort none is
-// not what their model gets. Only when they chose none: a fold's is dun's,
-// and agentkit's repair round's is agentkit's. Called when the main role's
-// clamp moves none (shaping.go), and by the tee after a round that asked for
-// none on a model the record has since learned is thinking-only.
+// noteOffRefused tells the person, once per session, that off (/effort at
+// .0, Carl 2026-12-09; a child's none) is not what their model gets. Only
+// when they chose it: a fold's is dun's, and agentkit's repair round's is
+// agentkit's. Called when the main role's clamp moves none (shaping.go),
+// and by the tee after a round that asked for none on a model the record
+// has since learned is thinking-only.
 func (h *Harness) noteOffRefused() {
-	if h.Effort() != EffortOff || h.cfg.OnNotify == nil || h.offNoted.Swap(true) {
+	e := h.Effort()
+	if e != EffortOff && !atZero(e) || h.cfg.OnNotify == nil || h.offNoted.Swap(true) {
 		return
 	}
-	h.cfg.OnNotify("effort none: " + h.cfg.Endpoint.Model + " cannot turn reasoning off; it is sent at the lowest effort it takes")
+	h.cfg.OnNotify("effort " + e + ": " + h.cfg.Endpoint.Model + " cannot turn reasoning off; it is sent at the lowest effort it takes")
 }

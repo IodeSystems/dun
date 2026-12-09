@@ -13,11 +13,12 @@ import (
 
 // effortscale.go: the effort scale N.F, 1.0 to 3.9 (USER 2026-12-01;
 // leanplan.ParseEffort reads it). N is the tier (1 low, 2 medium, 3 high);
-// F is the thinking level on the model that serves it, spread evenly over
-// the levels that model takes (scaleLadder), .0 the lowest, .9 the highest.
-// Words are named points (lowest 1.0, highest 3.9, low 1.5, medium 2.5,
-// high 3.5, <tier>-low N.0, <tier>-medium N.5, <tier>-high N.9). A bare
-// integer names the tier only: its default effort.
+// F is the thinking level on the model that serves it (Carl 2026-12-09):
+// .0 thinking off, where the model can turn it off, else its lowest level;
+// .1 to .9 over the levels that model takes (scaleLadder), lowest to
+// highest. Words are named points (lowest 1.0, highest 3.9, low 1.5,
+// medium 2.5, high 3.5, <tier>-low N.1, <tier>-medium N.5, <tier>-high
+// N.9). A bare integer names the tier only: its default effort.
 //
 // The scale is the only effort a step, a spawn (dunctl agent run
 // --effort, plan go, conduct) or a tier takes (USER 2026-12-01): a provider
@@ -120,10 +121,32 @@ func spanIndex(pos, span, n int) int {
 	return n - 1 - (span-1-pos)*n/span
 }
 
-// scaleLevel is decimal frac on p's model's ladder.
+// scaleLevel is decimal frac on p's model's ladder: .0 none (off) where
+// the model can turn thinking off (scaleOff), else its lowest level; .1-.9
+// their rungs as scaleIndex cuts ten, so a decimal above .0 asks what it
+// did before .0 was off.
 func scaleLevel(p ModelProfile, frac int) string {
+	if frac <= 0 && scaleOff(p) {
+		return EffortOff
+	}
 	l := scaleLadder(p)
 	return l[scaleIndex(frac, len(l))]
+}
+
+// scaleOff says whether p's model can turn thinking off: its clamp keeps
+// none. A model the record knows nothing of can (agentkit learns a refusal
+// and resends at the lowest level).
+func scaleOff(p ModelProfile) bool {
+	eff, _ := clampEffort(p, EffortOff)
+	return eff == EffortOff
+}
+
+// scaleLevelWord is level l as the scale's displays say it: none is off.
+func scaleLevelWord(l string) string {
+	if l == EffortOff {
+		return "off"
+	}
+	return l
 }
 
 // ScaleLevels is the level each decimal .0 to .9 asks of p's model, for a
@@ -149,7 +172,7 @@ func ScaleRuns(p ModelProfile) string {
 		if j > i {
 			r += fmt.Sprintf("-.%d", j)
 		}
-		parts = append(parts, r+" "+l[i])
+		parts = append(parts, r+" "+scaleLevelWord(l[i]))
 		i = j + 1
 	}
 	return strings.Join(parts, " · ")
@@ -168,7 +191,7 @@ func StoredScaleLevel(url, model, dialect string, frac int) string {
 	if dialect != "" {
 		SetReasoningDialect(c, dialect)
 	}
-	return scaleLevel(ProfileOf("", model, c, 0), frac)
+	return scaleLevelWord(scaleLevel(ProfileOf("", model, c, 0), frac))
 }
 
 // parseScale is leanplan.ParseEffort: the tier and the decimal (-1 none).
@@ -237,9 +260,16 @@ func (h *Harness) scaleWords(v string) string {
 	} else {
 		w += " at its default effort"
 	}
-	w += ": " + lvl
+	if lvl == EffortOff {
+		w += ": thinking off"
+	} else {
+		w += ": " + lvl
+	}
 	if m := h.cfg.Endpoint.Model; m != "" {
 		w += " on " + m
+	}
+	if frac == 0 && lvl != EffortOff {
+		w += " (it cannot turn thinking off: .0 is its lowest level)"
 	}
 	return w
 }

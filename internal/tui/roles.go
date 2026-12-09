@@ -44,8 +44,9 @@ var rolePurpose = map[string]string{
 
 // tierEfforts are the default efforts e cycles a tier row through: the
 // thinking decimal within the tier (USER 2026-12-01); "" is none set (the
-// tier's built-in default).
-var tierEfforts = []string{"", ".0", ".3", ".5", ".7", ".9"}
+// tier's built-in default); .0 is off, .1 the lowest thinking (Carl
+// 2026-12-09).
+var tierEfforts = []string{"", ".0", ".1", ".3", ".5", ".7", ".9"}
 
 // tierPick is tier name as config.json and the environment give it (the
 // engine's flags and the repo's dun.json are not this window's).

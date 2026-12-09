@@ -9,7 +9,8 @@ import (
 
 // The decimal cuts the ladder into runs, the end runs no shorter than the
 // inner ones (USER 2026-12-01: on low/medium/high/xhigh, .0-.2 low … .7-.9
-// xhigh).
+// xhigh); .0 is off where the model can turn thinking off (Carl
+// 2026-12-09).
 func TestScaleIndex(t *testing.T) {
 	for n, want := range map[int]string{
 		1: "0000000000",
@@ -28,21 +29,26 @@ func TestScaleIndex(t *testing.T) {
 	}
 	// No client: the default ladder.
 	got := ScaleLevels(ModelProfile{})
-	want := []string{"low", "low", "low", "medium", "medium", "high", "high", "xhigh", "xhigh", "xhigh"}
+	want := []string{"none", "low", "low", "medium", "medium", "high", "high", "xhigh", "xhigh", "xhigh"}
 	if !slices.Equal(got, want) {
 		t.Errorf("default ladder: %v", got)
 	}
-	if r := ScaleRuns(ModelProfile{}); r != ".0-.2 low · .3-.4 medium · .5-.6 high · .7-.9 xhigh" {
+	if r := ScaleRuns(ModelProfile{}); r != ".0 off · .1-.2 low · .3-.4 medium · .5-.6 high · .7-.9 xhigh" {
 		t.Errorf("runs %q", r)
 	}
 	// The parent's own step, as a child's (USER 2026-12-01): the decimal
 	// on the model's ladder; a bare integer names no level; a value off the
 	// scale is left as it is.
-	for in, want := range map[string]string{"2.5": "high", "1.0": "low", "lowest": "low", "3.9": "xhigh", "highest": "xhigh",
-		"medium-low": "low", "2": "", "3": "", "low": "high", "high": "high", "high-high": "xhigh", "xhigh": "xhigh"} {
+	for in, want := range map[string]string{"2.5": "high", "1.0": "none", "lowest": "none", "1.1": "low", "3.9": "xhigh", "highest": "xhigh",
+		"medium-low": "low", "low-low": "low", "2": "", "3": "", "low": "high", "high": "high", "high-high": "xhigh", "xhigh": "xhigh"} {
 		if got := (&Harness{}).stepLevel(ModelProfile{}, in); got != want {
 			t.Errorf("stepLevel(%q) = %q, want %q", in, got, want)
 		}
+	}
+	// A model that cannot turn thinking off: .0 is its lowest level, as .1.
+	only := ProfileOf("", "small", capsRunner{scriptRunner: &scriptRunner{}, client: thinkingOnlyClient("small")}, 0)
+	if l := ScaleLevels(only); l[0] == EffortOff || l[0] != l[1] {
+		t.Errorf("thinking-only ladder: %v", l)
 	}
 	// A provider level is refused where an effort is asked for.
 	if err := checkScale("xhigh"); err == nil || !strings.Contains(err.Error(), "provider level") {

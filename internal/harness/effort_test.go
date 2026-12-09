@@ -68,7 +68,7 @@ func TestSavedEffort_OldValues(t *testing.T) {
 	if err := os.MkdirAll(DunHome(), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for saved, want := range map[string]string{"off": "2.0", "none": "2.0", "low": "2.0", "medium": "2.3", "high": "2.5", "xhigh": "2.7", "max": "2.9", "default": EffortDefault, "3.5": "3.5"} {
+	for saved, want := range map[string]string{"off": "2.0", "none": "2.0", "lowest": "2.0", "low": "2.1", "minimal": "2.1", "medium": "2.3", "high": "2.5", "xhigh": "2.7", "max": "2.9", "default": EffortDefault, "3.5": "3.5"} {
 		if err := os.WriteFile(effortFile(), []byte(`{"level":"`+saved+`"}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -99,6 +99,37 @@ func TestSavedEffort_OldValues(t *testing.T) {
 	}
 }
 
+// A value saved at .0 before .0 was off (Carl 2026-12-09) keeps its value
+// and is named once; effort.json is marked so nothing is said again, and a
+// value written since needs no word.
+func TestZeroOffNotice(t *testing.T) {
+	testHome(t)
+	if err := os.MkdirAll(DunHome(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(effortFile(), []byte(`{"level":"1.0"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	n := ZeroOffNotice(map[string]string{"tiers.low.effort": ".0", "tiers.high.effort": ".5", "facets.main.effort": "2.1"})
+	if !strings.Contains(n, "/effort 1.0, tiers.low.effort .0 ") || strings.Contains(n, "high") || strings.Contains(n, "2.1") {
+		t.Errorf("notice %q", n)
+	}
+	if got := LoadEffort(); got != "1.0" {
+		t.Errorf("value changed: %q", got)
+	}
+	if n := ZeroOffNotice(map[string]string{"tiers.low.effort": ".0"}); n != "" {
+		t.Errorf("said again: %q", n)
+	}
+	// No file and nothing at .0: no word, and the mark is written.
+	testHome(t)
+	if n := ZeroOffNotice(map[string]string{"tiers.low.effort": ".3"}); n != "" || savedScale() != effortScaleOff {
+		t.Errorf("nothing at .0: %q, scale %d", n, savedScale())
+	}
+	if _, saved := SavedEffort(); saved {
+		t.Error("the mark reads as a saved value")
+	}
+}
+
 // Main's value on its model (mainLevel): the decimal on the model's
 // ladder whatever the tier; a bare integer the tier's default effort
 // (tiers.<t>.effort, else its built-in; medium's sends nothing); default
@@ -107,7 +138,7 @@ func TestMainLevel(t *testing.T) {
 	r := RoleResolver{Cfg: Config{Tiers: []Tier{{Name: TierHigh, Model: "big", Effort: ".9"}}}}
 	p := ModelProfile{} // the default ladder: low medium high xhigh
 	for in, want := range map[string]string{
-		"1.0": "low", "2.5": "high", "3.5": "high", "1.9": "xhigh", "2.3": "medium",
+		"1.0": "none", "1.1": "low", "2.5": "high", "3.5": "high", "1.9": "xhigh", "2.3": "medium",
 		"3": "xhigh", "1": EffortLowest, "2": EffortDefault,
 		EffortDefault: EffortDefault, "high": "high", "low": "low", "xhigh": "xhigh",
 	} {
