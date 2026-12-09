@@ -244,3 +244,80 @@ func TestProjects_Help(t *testing.T) {
 		t.Errorf("help missing subcommands:\n%s", out.String())
 	}
 }
+
+func setDund(t *testing.T, pid int, up bool) {
+	t.Helper()
+	prev := dundRunning
+	dundRunning = func() (int, bool) { return pid, up }
+	t.Cleanup(func() { dundRunning = prev })
+}
+
+// A moved directory: list --orphaned finds its project, relink gives it
+// back, and a running dund refuses the relink.
+func TestProject_OrphanedAndRelink(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	base := t.TempDir()
+	ws := filepath.Join(base, "ws")
+	if err := os.Mkdir(ws, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p, err := project.Ensure(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := filepath.Join(base, "moved")
+	if err := os.Rename(ws, moved); err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	if rc := projectsCmd([]string{"list", "--orphaned"}, &out, &errb); rc != 0 || !strings.Contains(out.String(), p.ID+"  "+project.RealPath(base)+"/ws  (path gone)") {
+		t.Fatalf("list --orphaned: %d\n%s%s", rc, out.String(), errb.String())
+	}
+
+	setDund(t, 4242, true)
+	if rc := projectsCmd([]string{"relink", p.ID, moved}, &out, &errb); rc == 0 || !strings.Contains(errb.String(), "dund is running (pid 4242)") {
+		t.Fatalf("relink with dund up: %d %s", rc, errb.String())
+	}
+	setDund(t, 0, false)
+	if rc := projectsCmd([]string{"relink", p.ID, moved}, &out, &errb); rc != 0 {
+		t.Fatalf("relink: %d %s", rc, errb.String())
+	}
+	if r := project.Resolve(moved); r == nil || r.ID != p.ID {
+		t.Fatalf("Resolve(moved) = %+v", r)
+	}
+	out.Reset()
+	projectsCmd([]string{"list", "--orphaned"}, &out, &errb)
+	if !strings.Contains(out.String(), "no orphaned projects") {
+		t.Errorf("after relink:\n%s", out.String())
+	}
+}
+
+// group, groups and group --clear.
+func TestProject_GroupCommands(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	a, b := t.TempDir(), t.TempDir()
+	pa, err := project.Ensure(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	for _, d := range []string{a, b} {
+		if rc := projectsCmd([]string{"group", d, "shared"}, &out, &errb); rc != 0 {
+			t.Fatalf("group %s: %d %s", d, rc, errb.String())
+		}
+	}
+	if pb, _ := project.Ensure(b); pb.ID != pa.ID {
+		t.Fatalf("b is %s, want the group's %s", pb.ID, pa.ID)
+	}
+	out.Reset()
+	projectsCmd([]string{"groups"}, &out, &errb)
+	if got := out.String(); !strings.Contains(got, "shared  "+pa.ID) || !strings.Contains(got, project.RealPath(b)) {
+		t.Fatalf("groups:\n%s", got)
+	}
+	if rc := projectsCmd([]string{"group", b, "--clear"}, &out, &errb); rc != 0 {
+		t.Fatalf("--clear: %d %s", rc, errb.String())
+	}
+	if pb, _ := project.Ensure(b); pb.ID == pa.ID {
+		t.Fatal("b is still in the group")
+	}
+}

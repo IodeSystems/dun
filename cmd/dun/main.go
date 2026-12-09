@@ -154,9 +154,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "tools" {
 		os.Exit(toolsCmd(os.Args[2:], os.Stdout, os.Stderr))
 	}
-	// `dun projects`: the project registry: list, forget, re-point
+	// `dun project` (or projects): the registry: list, relink, group, forget
 	// (projectscmd.go).
-	if len(os.Args) > 1 && os.Args[1] == "projects" {
+	if len(os.Args) > 1 && (os.Args[1] == "projects" || os.Args[1] == "project") {
 		os.Exit(projectsCmd(os.Args[2:], os.Stdout, os.Stderr))
 	}
 	// `dun sessions`: the sessions of this workspace or all, with status
