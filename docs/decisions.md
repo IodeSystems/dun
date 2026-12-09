@@ -1420,8 +1420,25 @@ exec edits followed an "outside the root" refusal. `internal/harness/fileaccess.
 - **A file's mode is its own.** A directory's grants used to share one
   mode, so one file open for writing opened its read-only neighbours;
   each file now keeps its own (`addedSets.writable`).
-- **Nobody to answer.** A sub-agent and `--non-interactive` have no Ask:
-  the refusal is as before, with the exact `/file add <path> [--write]`.
+- **A sub-agent asks through its root session** (changed by Carl
+  2026-12-09). A sub-agent has no Ask of its own (ask_user is the
+  root's), so its file call was refused and the person had to type
+  `/file add` for it. Now its questions, the second ones included, go to
+  the root session's Ask, each led by who asks: "Sub-agent 2.1 (step 3):
+  …" (its place among the session's sub-agents, `agentPath`, and its lean
+  step when it has one). The grant is applied to the sub-agent and to
+  each session above it to the root, at the scope the person chose
+  (`grantUp`): a session scope is each session's own paths file, so the
+  root gets it too and does not ask again. The question carries no tool
+  call of the root's, so the root's replay does not keep it as one of
+  its own calls to ask again after a restart: a stop cuts the sub-agent's
+  run anyway. The engine asks one question at a time (`askMu`), so
+  sub-agents asking at once queue. A root in a round dun added still
+  passes its sub-agents' questions on: `autoRound` refuses the root's own
+  calls, and a sub-agent's question holds only the sub-agent.
+- **Nobody to answer.** `--non-interactive` has no Ask, and a sub-agent
+  of such a session none to borrow: the refusal is as before, with the
+  exact `/file add <path> [--write]`.
   In a round dun added (`autoRound`: automatic turns, which include a
   peer's wake, the turn-end check, the round after a nudge) the refusal
   also says to block the ask with the command as the question: the same

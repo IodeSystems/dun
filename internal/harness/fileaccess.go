@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	filetools "github.com/iodesystems/agentkit/files"
+	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/fileperm"
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
@@ -33,8 +34,9 @@ import (
 // The questions' text, options and answers are internal/fileperm's; this
 // file asks them and applies the grant.
 //
-// Nobody to ask (a sub-agent, --non-interactive: no Ask) and the refusal is
-// as before. In a round dun added (autoRound) the refusal also says to
+// A sub-agent asks through its root session (fileAsk, Carl 2026-12-09), and
+// the grant is both sessions'. Nobody to ask (--non-interactive: no Ask)
+// and the refusal is as before. In a round dun added (autoRound) the refusal also says to
 // block the ask with the question, as ask_user's does.
 
 // outsideHint is the answer to a file call for a path outside the
@@ -145,6 +147,46 @@ func (h *Harness) coveringEntry(abs string) *AddedPath {
 	return best
 }
 
+// fileAsk is who asks the person about this session's file call: its own
+// Ask, or for a sub-agent its root session's (Carl 2026-12-09), each
+// question led by which sub-agent asks ("Sub-agent 2 (step 3): …"). nil
+// when the root has none (--non-interactive): the refusal is as before.
+func (h *Harness) fileAsk() AskFunc {
+	if !h.isChild() {
+		return h.askFunc()
+	}
+	root := h
+	for root.parent != nil {
+		root = root.parent
+	}
+	ask := root.askFunc()
+	if ask == nil {
+		return nil
+	}
+	who := "Sub-agent " + h.agentPath()
+	if h.cfg.LeanStep != "" {
+		who += " (step " + h.cfg.LeanStep + ")"
+	}
+	return func(ctx context.Context, q string, opts []string, multi, noCustom bool, rec []string) (string, error) {
+		// Not the root's call: its replay (pendingWrapAsk) would keep the
+		// question as one of its own calls to ask again after a restart.
+		ctx = context.WithValue(ctx, callKey{}, (*llm.ToolCall)(nil))
+		return ask(ctx, who+": "+q, opts, multi, noCustom, rec)
+	}
+}
+
+// grantUp applies a grant the person gave to this session and, for a
+// sub-agent, each one above it to the root: the root asked, so the grant is
+// the root's too, and a session scope is each session's own file.
+func (h *Harness) grantUp(grant func(*Harness) error) error {
+	for x := h; x != nil; x = x.parent {
+		if err := grant(x); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // askFunc is the session's way to ask the person; nil when there is none.
 func (h *Harness) askFunc() AskFunc {
 	h.srvMu.Lock()
@@ -224,8 +266,8 @@ func (h *Harness) accessOne(ctx context.Context, ts *filetools.Toolset, name, ar
 	if e != nil && (e.Write || !writes) {
 		return args, "", ""
 	}
-	ask := h.askFunc()
-	if ask == nil || h.isChild() {
+	ask := h.fileAsk()
+	if ask == nil {
 		return args, "", "" // nobody to ask: the routing refuses with the command
 	}
 	what, cmd, target := outsideWhat(ts, abs), addCommand(ts, name, abs), abs
@@ -276,13 +318,18 @@ func (h *Harness) accessOne(ctx context.Context, ts *filetools.Toolset, name, ar
 			grant, note2 = askChoice(ctx, ask, fileperm.WriteQuestion(abs, e.Path), fileperm.ClarifyWrite, choices, 0, fileperm.ParseWrite)
 			note = joinNotes(note, note2)
 		}
-		if grant.Dir {
-			if _, err = h.SetPathMode(e.Path, scope, "write"); err == nil {
-				err = h.clearNearer(e.Path, scope, false, true)
+		err = h.grantUp(func(x *Harness) error {
+			if grant.Dir {
+				if _, err := x.SetPathMode(e.Path, scope, "write"); err != nil {
+					return err
+				}
+				return x.clearNearer(e.Path, scope, false, true)
 			}
-		} else if _, err = h.AddPath(grant.Path, scope, PathOptions{Write: true, NoIndex: true}); err == nil {
-			err = h.clearNearer(grant.Path, scope, true, true)
-		}
+			if _, err := x.AddPath(grant.Path, scope, PathOptions{Write: true, NoIndex: true}); err != nil {
+				return err
+			}
+			return x.clearNearer(grant.Path, scope, true, true)
+		})
 		if err != nil {
 			return args, "ERROR: the user said " + ans + ", and opening " + grant.Path + " failed: " + err.Error(), ""
 		}
@@ -300,9 +347,12 @@ func (h *Harness) accessOne(ctx context.Context, ts *filetools.Toolset, name, ar
 		note = joinNotes(note, note2)
 	}
 	for _, p := range grantPaths(grant, abs) {
-		if _, err = h.AddPath(p, scope, PathOptions{Write: writes, NoIndex: true}); err == nil {
-			err = h.clearNearer(p, scope, true, writes)
-		}
+		err = h.grantUp(func(x *Harness) error {
+			if _, err := x.AddPath(p, scope, PathOptions{Write: writes, NoIndex: true}); err != nil {
+				return err
+			}
+			return x.clearNearer(p, scope, true, writes)
+		})
 		if err != nil {
 			return args, "ERROR: the user said " + ans + ", and opening " + p + " failed: " + err.Error(), ""
 		}

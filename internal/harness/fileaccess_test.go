@@ -33,13 +33,13 @@ type accessAsker struct {
 }
 
 func (a *accessAsker) ask(_ context.Context, q string, opts []string, _ bool, _ bool, rec []string) (string, error) {
-	if strings.HasPrefix(q, "Make what writable?") {
+	if strings.Contains(q, "Make what writable?") {
 		a.writes = append(a.writes, q)
 		a.writeOpts = append(a.writeOpts, opts)
 		a.writeRec = append(a.writeRec, rec)
 		return a.write, nil
 	}
-	if strings.HasPrefix(q, "Expand access?") {
+	if strings.Contains(q, "Expand access?") {
 		a.expands = append(a.expands, q)
 		a.expandOpts = append(a.expandOpts, opts)
 		a.expandRec = append(a.expandRec, rec)
@@ -263,8 +263,9 @@ func TestFileAccess_AutomaticRoundRefused(t *testing.T) {
 	}
 }
 
-// A sub-agent, and a session with no Ask (--non-interactive), refuse as
-// before, with the command.
+// With nobody to ask, a session with no Ask (--non-interactive) and a
+// sub-agent whose root has none refuse as before, with the command; the
+// sub-agent's own Ask is not asked.
 func TestFileAccess_NobodyToAskRefuses(t *testing.T) {
 	a := &accessAsker{ans: fileperm.AllowSession}
 	h, _, outside := accessHarness(t, a)
@@ -277,6 +278,44 @@ func TestFileAccess_NobodyToAskRefuses(t *testing.T) {
 	h2, _, outside2 := accessHarness(t, nil)
 	if out := editAlpha(t, h2, outside2); !strings.Contains(out, "Ask the user to add it: /file add "+outside2+" --write") {
 		t.Errorf("no Ask: %s", out)
+	}
+}
+
+// A sub-agent's file call asks through its root session's Ask, the
+// question led by the sub-agent's number and step (Carl 2026-12-09). The
+// grant is the sub-agent's and the root's, at the scope chosen; the
+// sub-agent's call runs, and neither asks again.
+func TestFileAccess_SubAgentAsksThroughRoot(t *testing.T) {
+	testUserHome(t)
+	a := &accessAsker{ans: fileperm.AllowSession}
+	root, _, _ := accessHarness(t, a)
+	mid, _, _ := accessHarness(t, nil)
+	child, _, outside := accessHarness(t, nil)
+	mid.cfg.AgentID = 2
+	child.cfg.AgentID, child.cfg.LeanStep = 1, "3"
+	setParent(mid, root)
+	setParent(child, mid)
+	defer setParent(child, nil)
+	defer setParent(mid, nil)
+	if out := editAlpha(t, child, outside); strings.Contains(out, "ERROR") {
+		t.Fatalf("sub-agent edit: %s", out)
+	}
+	if len(a.asks) != 1 || !strings.HasPrefix(a.asks[0], "Sub-agent 2.1 (step 3): ") || !strings.Contains(a.asks[0], outside) {
+		t.Fatalf("asks %q", a.asks)
+	}
+	if len(a.expands) != 1 || !strings.HasPrefix(a.expands[0], "Sub-agent 2.1 (step 3): Expand access?") {
+		t.Fatalf("expands %q", a.expands)
+	}
+	if b, _ := os.ReadFile(outside); !strings.Contains(string(b), "gamma") {
+		t.Errorf("not edited: %s", b)
+	}
+	for name, x := range map[string]*Harness{"root": root, "mid": mid, "child": child} {
+		if e := entryFor(x, outside); e == nil || !e.Write || e.From != mcpserver.ScopeSession {
+			t.Errorf("%s entry: %+v", name, e)
+		}
+	}
+	if out := fileCall(t, root, "read", map[string]any{"path": outside}); !strings.Contains(out, "gamma") || len(a.asks) != 1 {
+		t.Errorf("root read after: %s (%d asks)", out, len(a.asks))
 	}
 }
 
