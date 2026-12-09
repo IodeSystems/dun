@@ -140,7 +140,7 @@ func toolTolerance(cfg dunconfig.LoopConfig) string {
 // kinds is a counter by kind, the ones above zero, in agentkit's order.
 func kinds(m map[string]int64) string {
 	var out []string
-	for _, k := range []string{loopdetector.KindExact, loopdetector.KindCycle, loopdetector.KindPhrase, loopdetector.KindTool, loopdetector.KindCompress, loopdetector.KindLetterless} {
+	for _, k := range []string{loopdetector.KindExact, loopdetector.KindCycle, loopdetector.KindPhrase, loopdetector.KindTool, loopdetector.KindCompress, loopdetector.KindShort, loopdetector.KindLetterless} {
 		if m[k] > 0 {
 			out = append(out, fmt.Sprintf("%s %d", k, m[k]))
 		}

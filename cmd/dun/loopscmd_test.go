@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/iodesystems/agentkit/llm"
+	"github.com/iodesystems/agentkit/loopdetector"
 	"github.com/iodesystems/dun/internal/dunconfig"
 )
 
@@ -117,16 +118,26 @@ func TestLoops_Load(t *testing.T) {
 
 // The llm guard's compress rule is off in dun: 20KB of dots is not cut, in any mode.
 func TestLoops_CompressCutIsOff(t *testing.T) {
+	// The compress kind is off in every mode. 20 KB of dots is still a loop:
+	// agentkit's short kind (v0.49.0) cuts it in cut mode, and nothing cuts in
+	// count or off mode.
 	dots := strings.Repeat(".", 20<<10)
 	for _, mode := range []string{"", dunconfig.LoopsOff, dunconfig.LoopsCount, loopsCut} {
 		c := &llm.Client{}
 		l := &loopWatcher{}
 		l.install(c, dunconfig.LoopConfig{Mode: mode})
 		w := l.begin(c, nil)
-		for i := 0; i < len(dots); i += 64 {
-			if r := w.Watch(llm.ChannelContent, dots[i:i+64]); r != nil {
-				t.Fatalf("mode %q: dots cut at byte %d: %v", mode, i, r)
-			}
+		var cut *llm.RepetitionInfo
+		for i := 0; i < len(dots) && cut == nil; i += 64 {
+			cut = w.Watch(llm.ChannelContent, dots[i:i+64])
+		}
+		switch {
+		case mode == loopsCut && cut == nil:
+			t.Fatalf("mode %q: 20 KB of dots was never cut", mode)
+		case mode == loopsCut && cut.Kind != loopdetector.KindShort:
+			t.Fatalf("mode %q: dots cut by %q, want the short kind (compress stays off)", mode, cut.Kind)
+		case mode != loopsCut && cut != nil:
+			t.Fatalf("mode %q: dots cut: %v", mode, cut)
 		}
 	}
 }
