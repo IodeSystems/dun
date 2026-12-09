@@ -1396,7 +1396,9 @@ exec edits followed an "outside the root" refusal. `internal/harness/fileaccess.
   that scope (`AddPath`), for writing when the call writes. It is not
   indexed: `/file add` indexes a directory by default, but raglit watching
   a tree is not what a file call asked for (`/file index` turns it on). A
-  read-only grant gets mode write at that scope (`SetPathMode`). The
+  file open for reading only gets mode write at that scope
+  (`SetPathMode`); a file under a directory open for reading only asks a
+  second question (below). The
   chosen scope decides: the nearer scopes forget the path's on (and, for a
   write, its mode), else a session's read would hide a project's write
   (`clearNearer`). The call then runs once and its result is the answer;
@@ -1472,8 +1474,18 @@ exec edits followed an "outside the root" refusal. `internal/harness/fileaccess.
   A typed directory that does not hold the file opens with the file. A
   glob is not supported (a grant is a path, matched by prefix with a
   separator boundary, `fileperm.Covers`): it opens the file only, and the
-  model reads why. A read-only grant asked for writing is not expanded:
-  the grant it changes is already chosen. A replayed call asks both again.
+  model reads why. A write under a directory open for reading only asks
+  its own second question instead (changed by Carl 2026-12-09): "Make
+  what writable?", just this file, recommended, or the whole directory.
+  Before, the only choice was the whole directory, mode write, so one
+  edit made every file beside it writable. Just this file adds the file
+  for writing at the chosen scope (`AddPath`, its own entry under the
+  directory's, `fileperm.WriteChoices`); the file tools route a file open
+  in its own right to its own grant, not the directory's (`addedSets.route`).
+  The whole directory sets its mode as before. No answer opens the file;
+  unclear words ask once more, then open the file. A file open for
+  reading only on its own asks no second question. The read-only grant is
+  not expanded: there is no parent or git root to offer. A replayed call asks both again.
   A yes at every scope asks the second question, everywhere included
   (Carl 2026-12-09, reversing 2026-11-30, when everywhere asked none and
   opened only the path the call named: on ACP that left no way to widen a

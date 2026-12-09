@@ -20,6 +20,10 @@ type accessAsker struct {
 	ans, expand string
 	answers     []string
 	expands2    []string // the expand answers to give first
+	write       string   // the write question's answer ("": the file)
+	writes      []string // the write questions asked
+	writeOpts   [][]string
+	writeRec    [][]string
 	asks        []string
 	opts        [][]string
 	expands     []string
@@ -29,6 +33,12 @@ type accessAsker struct {
 }
 
 func (a *accessAsker) ask(_ context.Context, q string, opts []string, _ bool, _ bool, rec []string) (string, error) {
+	if strings.HasPrefix(q, "Make what writable?") {
+		a.writes = append(a.writes, q)
+		a.writeOpts = append(a.writeOpts, opts)
+		a.writeRec = append(a.writeRec, rec)
+		return a.write, nil
+	}
 	if strings.HasPrefix(q, "Expand access?") {
 		a.expands = append(a.expands, q)
 		a.expandOpts = append(a.expandOpts, opts)
@@ -169,8 +179,10 @@ func TestFileAccess_RelativeEscapeAsks(t *testing.T) {
 	}
 }
 
-// Open for reading only and the call writes: the person is asked, and a yes
-// sets the path's mode to write at that scope.
+// Open for reading only and the call writes: the person is asked, and after
+// a yes, how much: the file alone, recommended, or the whole directory
+// (Carl 2026-12-09). The file opens for writing at that scope and its
+// neighbours stay read only; the whole directory gets mode write.
 func TestFileAccess_ReadOnlyGrantAsksForWrite(t *testing.T) {
 	a := &accessAsker{ans: fileperm.AllowSession}
 	h, _, outside := accessHarness(t, a)
@@ -181,10 +193,47 @@ func TestFileAccess_ReadOnlyGrantAsksForWrite(t *testing.T) {
 	if out := editAlpha(t, h, outside); strings.Contains(out, "ERROR") {
 		t.Fatalf("edit after yes: %s", out)
 	}
-	if len(a.asks) != 1 || !strings.Contains(a.asks[0], "reading only ("+dir+")") || !strings.Contains(a.asks[0], "the directory") {
+	if len(a.asks) != 1 || !strings.Contains(a.asks[0], "reading only ("+dir+")") {
 		t.Fatalf("asks: %q", a.asks)
 	}
+	want := []string{"just this file: " + outside, "the whole directory: " + dir + "/"}
+	if len(a.writes) != 1 || !slices.Equal(a.writeOpts[0], want) || !slices.Equal(a.writeRec[0], want[:1]) {
+		t.Fatalf("write question %q opts %q rec %q", a.writes, a.writeOpts, a.writeRec)
+	}
+	if e := entryFor(h, outside); e == nil || !e.Write || e.From != mcpserver.ScopeSession {
+		t.Errorf("file entry: %+v", e)
+	}
+	if e := entryFor(h, dir); e == nil || e.Write {
+		t.Errorf("dir entry: %+v", e)
+	}
+	sib := filepath.Join(dir, "sib.txt")
+	os.WriteFile(sib, []byte("alpha\n"), 0o644)
+	if out := fileCall(t, h, "read", map[string]any{"path": sib}); !strings.Contains(out, "alpha") || len(a.asks) != 1 {
+		t.Errorf("read a neighbour: %s (%d asks)", out, len(a.asks))
+	}
+	a.write = "the whole directory: " + dir + "/"
+	if out := editAlpha(t, h, sib); strings.Contains(out, "ERROR") || len(a.asks) != 2 || len(a.writes) != 2 {
+		t.Fatalf("neighbour, whole directory: %s (%d asks)", out, len(a.asks))
+	}
 	if e := entryFor(h, dir); e == nil || !e.Write || e.From != mcpserver.ScopeGlobal {
+		t.Errorf("dir entry after the whole: %+v", e)
+	}
+	if b, _ := os.ReadFile(sib); !strings.Contains(string(b), "gamma") {
+		t.Errorf("neighbour not edited: %s", b)
+	}
+}
+
+// A file open for reading only on its own asks no second question.
+func TestFileAccess_ReadOnlyFileAsksOnce(t *testing.T) {
+	a := &accessAsker{ans: "yes"}
+	h, _, outside := accessHarness(t, a)
+	if _, err := h.AddPath(outside, mcpserver.ScopeSession, PathOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if out := editAlpha(t, h, outside); strings.Contains(out, "ERROR") || len(a.asks) != 1 || len(a.writes) != 0 || len(a.expands) != 0 {
+		t.Fatalf("edit: %s (%d asks, %d writes)", out, len(a.asks), len(a.writes))
+	}
+	if e := entryFor(h, outside); e == nil || !e.Write {
 		t.Errorf("entry: %+v", e)
 	}
 }

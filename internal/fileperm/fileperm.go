@@ -178,10 +178,15 @@ func AllowQuestion(r Request) string {
 		kind = "the directory, and everything under it,"
 	}
 	var q string
-	if r.ReadOnly != "" {
+	switch {
+	case r.ReadOnly != "" && r.Dir && r.ReadOnly != r.Path:
+		// The write question then asks how much (WriteChoices).
+		q = fmt.Sprintf("%s wants to change %s, which is open to dun for reading only (%s). Let dun's file tools change it?",
+			r.Tool, r.Path, r.ReadOnly)
+	case r.ReadOnly != "":
 		q = fmt.Sprintf("%s wants to change %s, which is open to dun for reading only (%s). Let dun's file tools change %s %s?",
 			r.Tool, r.Path, r.ReadOnly, kind, r.Target)
-	} else {
+	default:
 		q = fmt.Sprintf("%s wants to %s %s, outside this workspace (%s). Open %s to dun's file tools, %s?",
 			r.Tool, map[bool]string{true: "change", false: "read"}[r.Writes], r.Path, r.Workspace, kind,
 			map[bool]string{true: "to read and write", false: "to read only"}[r.Writes])
@@ -343,6 +348,46 @@ func pickChoice(a string, choices []Choice) (Choice, string, bool) {
 		}
 	}
 	return Choice{}, "", false
+}
+
+// WriteAll is the write question's wider choice: the read-only grant.
+const WriteAll = "the whole directory"
+
+// WriteChoices is the write question's choices, asked after a yes to write
+// file under dir, a directory open for reading only (Carl 2026-12-09): the
+// file alone, recommended (index 0), or all of dir. Before, a yes made all
+// of dir writable.
+func WriteChoices(file, dir string) []Choice {
+	return []Choice{{ExpandFile + ": " + file, file, false}, {WriteAll + ": " + slash(dir), dir, true}}
+}
+
+// WriteQuestion is the write question's text.
+func WriteQuestion(file, dir string) string {
+	return fmt.Sprintf("Make what writable? %s is under %s, open to dun for reading only. "+
+		"Let dun change just this file, or everything in the directory?", file, slash(dir))
+}
+
+// ParseWrite reads the answer to the write question as ParseExpand does,
+// with no typed path: a choice, or a yes or a no word (the file, the words
+// after it the note); other words are unclear, the file and the words.
+func ParseWrite(ans string, choices []Choice) (c Choice, note string, clear bool) {
+	a := strings.TrimSpace(ans)
+	if c, n, ok := pickChoice(a, choices); ok {
+		return c, n, true
+	}
+	if a == "" {
+		return choices[0], "", true
+	}
+	if _, n, ok := ParseAllow(a); ok {
+		return choices[0], n, true
+	}
+	return choices[0], a, false
+}
+
+// ClarifyWrite is the write question again after an answer that named no
+// choice.
+func ClarifyWrite(ans string) string {
+	return fmt.Sprintf("Make what writable? Your answer %q names neither choice. Pick one.", ans)
 }
 
 // offerable: d is a directory a choice may open: not /, home or above it.

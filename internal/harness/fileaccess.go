@@ -27,7 +27,8 @@ import (
 // what a file call asked for (/file index turns it on). The call then runs
 // once and its result is the answer. Before, the model was told to ask for
 // /file add, and in 17 sessions it edited through exec instead. A move asks
-// about its target too.
+// about its target too. A write under a directory open for reading only
+// asks instead: this file alone, or the whole directory (Carl 2026-12-09).
 //
 // The questions' text, options and answers are internal/fileperm's; this
 // file asks them and applies the grant.
@@ -264,11 +265,26 @@ func (h *Harness) accessOne(ctx context.Context, ts *filetools.Toolset, name, ar
 		return args, out + ". Do not work around this with exec.", ""
 	}
 	if e != nil {
-		if _, err = h.SetPathMode(e.Path, scope, "write"); err == nil {
-			err = h.clearNearer(e.Path, scope, false, true)
+		// A file under a directory open for reading only: the second
+		// question, the file alone (recommended) or the whole directory
+		// (Carl 2026-12-09; before, the whole directory). No answer opens
+		// the file.
+		grant := fileperm.Choice{Path: e.Path, Dir: e.Dir}
+		if e.Dir && e.Path != abs {
+			choices := fileperm.WriteChoices(abs, e.Path)
+			var note2 string
+			grant, note2 = askChoice(ctx, ask, fileperm.WriteQuestion(abs, e.Path), fileperm.ClarifyWrite, choices, 0, fileperm.ParseWrite)
+			note = joinNotes(note, note2)
+		}
+		if grant.Dir {
+			if _, err = h.SetPathMode(e.Path, scope, "write"); err == nil {
+				err = h.clearNearer(e.Path, scope, false, true)
+			}
+		} else if _, err = h.AddPath(grant.Path, scope, PathOptions{Write: true, NoIndex: true}); err == nil {
+			err = h.clearNearer(grant.Path, scope, true, true)
 		}
 		if err != nil {
-			return args, "ERROR: the user said " + ans + ", and opening " + target + " failed: " + err.Error(), ""
+			return args, "ERROR: the user said " + ans + ", and opening " + grant.Path + " failed: " + err.Error(), ""
 		}
 		return args, "", note
 	}
@@ -279,24 +295,9 @@ func (h *Harness) accessOne(ctx context.Context, ts *filetools.Toolset, name, ar
 	grant := fileperm.Choice{Path: abs, Dir: req.Dir}
 	home, _ := os.UserHomeDir()
 	if choices, rec := fileperm.Expand(abs, req.Dir, home); len(choices) > 1 {
-		labels := make([]string, len(choices))
-		for i, c := range choices {
-			labels[i] = c.Label
-		}
-		q := fileperm.ExpandQuestion(abs, writes)
-		for try := 0; try < 2; try++ {
-			ans2, err := ask(ctx, q, labels, false, false, []string{labels[rec]})
-			if err != nil {
-				break
-			}
-			c, note2, clear := fileperm.ParseExpand(ans2, choices)
-			if !clear && try == 0 {
-				q = fileperm.ClarifyExpand(ans2) // once; then the narrowest, the words its note
-				continue
-			}
-			grant, note = c, joinNotes(note, note2)
-			break
-		}
+		var note2 string
+		grant, note2 = askChoice(ctx, ask, fileperm.ExpandQuestion(abs, writes), fileperm.ClarifyExpand, choices, rec, fileperm.ParseExpand)
+		note = joinNotes(note, note2)
 	}
 	for _, p := range grantPaths(grant, abs) {
 		if _, err = h.AddPath(p, scope, PathOptions{Write: writes, NoIndex: true}); err == nil {
@@ -307,6 +308,29 @@ func (h *Harness) accessOne(ctx context.Context, ts *filetools.Toolset, name, ar
 		}
 	}
 	return args, "", note
+}
+
+// askChoice asks a second question, q, with choices, rec recommended: the
+// choice and the note. An answer parse reads as unclear asks once more
+// (clarify), then is parse's pick. No answer (cancelled, failed) is the
+// first choice, the narrowest: the person said yes to it.
+func askChoice(ctx context.Context, ask AskFunc, q string, clarify func(string) string, choices []fileperm.Choice, rec int,
+	parse func(string, []fileperm.Choice) (fileperm.Choice, string, bool)) (fileperm.Choice, string) {
+	labels := make([]string, len(choices))
+	for i, c := range choices {
+		labels[i] = c.Label
+	}
+	for try := 0; ; try++ {
+		ans, err := ask(ctx, q, labels, false, false, []string{labels[rec]})
+		if err != nil {
+			return choices[0], ""
+		}
+		c, note, clear := parse(ans, choices)
+		if clear || try > 0 {
+			return c, note
+		}
+		q = clarify(ans)
+	}
 }
 
 // grantPaths is what to open for a grant the person chose: its path, and

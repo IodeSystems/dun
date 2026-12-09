@@ -253,9 +253,9 @@ func (h *Harness) fileRoute(ctx context.Context, ts *filetools.Toolset, tmp []*f
 	}
 	if t := tmpReader(ts, tmp, name, asked); t != nil {
 		route = t
-	} else if t := addedRoute(ts, sets.ts, args); t != nil {
+	} else if t := addedRoute(ts, sets, args); t != nil {
 		route = t // a path the person added (/file add, fileadd.go)
-	} else if linked, t := addedViaLink(ts, sets.ts, args); t != nil {
+	} else if linked, t := addedViaLink(ts, sets, args); t != nil {
 		// The same, named through a symlink: an added path is kept
 		// resolved, and the model writes the path the person typed.
 		route, args = t, linked
@@ -336,7 +336,7 @@ func withFiles(inner agent.ToolDispatcher, ts *filetools.Toolset, tmp []*filetoo
 // link the person typed matched no added root (USER 2026-10-28: "/file add
 // DIRECTORY doesn't let the edit tool edit a file of a subdirectory"). It
 // returns the arguments with the path resolved, and the toolset.
-func addedViaLink(ts *filetools.Toolset, added []*filetools.Toolset, args string) (string, *filetools.Toolset) {
+func addedViaLink(ts *filetools.Toolset, added *addedSets, args string) (string, *filetools.Toolset) {
 	var a map[string]any
 	if json.Unmarshal([]byte(args), &a) != nil {
 		return "", nil
@@ -375,7 +375,7 @@ func resolveExisting(p string) string {
 	}
 }
 
-func addedRoute(ts *filetools.Toolset, added []*filetools.Toolset, args string) *filetools.Toolset {
+func addedRoute(ts *filetools.Toolset, added *addedSets, args string) *filetools.Toolset {
 	var a struct {
 		Path string `json:"path"`
 	}
@@ -386,10 +386,30 @@ func addedRoute(ts *filetools.Toolset, added []*filetools.Toolset, args string) 
 	if _, err := filetools.Under(ts.Root(), p); err == nil {
 		return nil
 	}
-	for _, t := range added {
-		if _, err := filetools.Under(t.Root(), p); err == nil {
-			return t
+	return added.route(p)
+}
+
+// route is the toolset that holds p: a file set that opens p itself (a file
+// open for writing under a directory open for reading, Carl 2026-12-09),
+// else the nearest open directory, else a file set of p's directory, which
+// refuses it by name; nil when none holds p.
+func (s *addedSets) route(p string) *filetools.Toolset {
+	var dir, set *filetools.Toolset
+	for _, t := range s.ts {
+		if _, err := filetools.Under(t.Root(), p); err != nil {
+			continue
+		}
+		if w, ok := s.writable[t]; ok {
+			if _, open := w[p]; open {
+				return t
+			}
+			set = t
+		} else if dir == nil || len(t.Root()) > len(dir.Root()) {
+			dir = t
 		}
 	}
-	return nil
+	if dir != nil {
+		return dir
+	}
+	return set
 }
