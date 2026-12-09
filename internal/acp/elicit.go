@@ -210,6 +210,10 @@ func (s *session) elicit(ctx context.Context, stop context.CancelFunc, a *proto.
 	case err != nil:
 		s.log.Info("acp: elicitation/create failed; asking as text", "session", s.id, "err", err)
 		s.askText(a)
+		return
+	}
+	s.presence() // the person answered the form
+	switch {
 	case resp.Accept != nil:
 		if v := elicitAnswer(a, resp.Accept.Content); v != "" {
 			_ = s.send("", &proto.Answer{Value: v, AskID: a.AskID})

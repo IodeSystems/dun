@@ -107,6 +107,8 @@ type session struct {
 	// stateN counts the turn_states, turns and questions: settle acts
 	// only when none came after the idle state it checks (turns.go).
 	stateN uint64
+	// presenceAt: the last control "presence" sent (presence).
+	presenceAt time.Time
 	// told is the last client_state sent to dund; reportCh asks the
 	// reporter to send the current one (watch.go).
 	told     string
@@ -188,6 +190,25 @@ func (s *session) resendPlan() {
 }
 
 func (s *session) text(t string) { s.update(sdk.UpdateAgentMessageText(t)) }
+
+// presencePing is the least time between two presence controls, as the
+// TUI's (internal/tui/presence.go).
+var presencePing = 10 * time.Second
+
+// presence tells the engine the person is here (control "presence"): a
+// pending settle starts its delay again (harness/settle.go). ACP sends no
+// keystrokes, so anything the editor sends for the session counts: a
+// prompt, a cancel, a permission or form answer, a config change, a load.
+func (s *session) presence() {
+	s.mu.Lock()
+	if time.Since(s.presenceAt) < presencePing {
+		s.mu.Unlock()
+		return
+	}
+	s.presenceAt = time.Now()
+	s.mu.Unlock()
+	_ = s.send("", &proto.ControlCmd{ID: "presence"})
+}
 
 // send writes a command to the session's engine through dund.
 func (s *session) send(cid string, payload any) error {

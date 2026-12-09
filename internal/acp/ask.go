@@ -85,6 +85,7 @@ func (s *session) permission(ctx context.Context, stop context.CancelFunc, a *pr
 		s.askText(a)
 		return
 	case resp.Outcome.Selected != nil:
+		s.presence() // the person picked
 		i, err := strconv.Atoi(string(resp.Outcome.Selected.OptionId))
 		if err != nil || i < 0 || i >= len(a.Options) {
 			s.askText(a)

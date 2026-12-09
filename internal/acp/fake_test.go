@@ -37,6 +37,9 @@ type fakeDund struct {
 	// editor gets the bridge's control "editor" commands (offer.go): not
 	// in cmds, so the tests that do not look for them do not see them.
 	editor chan proto.ControlCmd
+	// presence counts the bridge's control "presence" commands
+	// (session.presence), apart from cmds as editor's.
+	presence chan struct{}
 	// clients gets the bridge's client_state commands (watch.go), apart
 	// from cmds as editor's.
 	clients chan proto.ClientState
@@ -94,10 +97,12 @@ func (f *fakeDund) broadcast(p any) {
 }
 
 // The tests that do not set the config's events wait for them briefly.
-func init() { configWait, settleWait = 50*time.Millisecond, 150*time.Millisecond }
+func init() {
+	configWait, settleWait, presencePing = 50*time.Millisecond, 150*time.Millisecond, 300*time.Millisecond
+}
 
 func newFakeDund(t *testing.T) *fakeDund {
-	return &fakeDund{t: t, cmds: make(chan proto.Command, 64), creates: make(chan proto.Create, 8), editor: make(chan proto.ControlCmd, 64), clients: make(chan proto.ClientState, 64)}
+	return &fakeDund{t: t, cmds: make(chan proto.Command, 64), creates: make(chan proto.Create, 8), editor: make(chan proto.ControlCmd, 64), presence: make(chan struct{}, 64), clients: make(chan proto.ClientState, 64)}
 }
 
 func (f *fakeDund) dial() (net.Conn, error) {
@@ -166,6 +171,13 @@ func (f *fakeDund) serve(c net.Conn) {
 			if p.ID == "editor" {
 				select {
 				case f.editor <- *p:
+				default:
+				}
+				continue
+			}
+			if p.ID == "presence" {
+				select {
+				case f.presence <- struct{}{}:
 				default:
 				}
 				continue

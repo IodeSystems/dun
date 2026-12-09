@@ -195,6 +195,7 @@ func (a *Agent) LoadSession(ctx context.Context, p sdk.LoadSessionRequest) (sdk.
 	if err != nil {
 		return sdk.LoadSessionResponse{}, err
 	}
+	s.presence() // the person opened it
 	return sdk.LoadSessionResponse{ConfigOptions: s.liveConfig()}, nil
 }
 
@@ -323,6 +324,7 @@ func (a *Agent) Prompt(_ context.Context, p sdk.PromptRequest) (sdk.PromptRespon
 	if text == "" {
 		return sdk.PromptResponse{}, sdk.NewInvalidParams(map[string]any{"error": "the prompt has no text"})
 	}
+	s.presence() // a slash command goes as a control, which cancels nothing
 	s.resendPlan()
 	s.sayHeld()
 	if a.trace != nil {
@@ -357,6 +359,7 @@ func (a *Agent) Cancel(ctx context.Context, p sdk.CancelNotification) error {
 			a.trace.note(string(p.SessionId), "session/cancel turn_running=false action=nothing")
 		}
 	}
+	s.presence()
 	s.stop()
 	return nil
 }
@@ -414,6 +417,7 @@ func (a *Agent) SetSessionConfigOption(ctx context.Context, p sdk.SetSessionConf
 	if err != nil {
 		return sdk.SetSessionConfigOptionResponse{}, err
 	}
+	s.presence()
 	opts, err := s.setConfig(ctx, string(p.ValueId.ConfigId), string(p.ValueId.Value))
 	if err != nil {
 		return sdk.SetSessionConfigOptionResponse{}, err
