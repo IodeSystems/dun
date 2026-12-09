@@ -547,8 +547,13 @@ func clipSkill(s string) string {
 }
 
 // skillKind is skills as a kind of scoped switches (switches.go): each skill
-// on or off, and the list listed in the skill tool's description or left to
-// the proactive search.
+// on or off. The modes no longer change anything: they chose whether the
+// skill tool's description listed the skills, and the skill tool went with
+// the legacy profile (09768cad). In either mode the model lists and loads
+// the skills that are on with `dunctl skill ls|show` (leanskill.go), an ACP
+// editor offers each as /<name> (acp/skills.go), and with the skills index
+// on a skill that fits a turn is hinted beside it (notify.go). The mode is
+// kept so a settings file that names one still loads.
 func (h *Harness) skillKind() switchKind {
 	return switchKind{
 		name:  "skills",
@@ -567,20 +572,14 @@ func (h *Harness) skillKind() switchKind {
 		},
 		changed: h.applyTools,
 		about: map[string]string{
-			SkillsListed:   "every skill that is on is listed in the skill tool, in every request",
-			SkillsSurfaced: "no list: a skill is offered beside the turn when it fits, and the model may load one by name",
-		},
-		note: func(mode string) string {
-			if mode == SkillsSurfaced && !h.skillsSearchable() {
-				return "surfaced needs raglit (/rag on): without it the model sees no skills unless it names one"
-			}
-			return ""
+			SkillsListed:   "no effect (the skill tool is gone): the model lists and loads the skills that are on with dunctl skill ls / show, in either mode",
+			SkillsSurfaced: "no effect, the same as listed: a skill is hinted beside a turn it fits when the skills index is on, in either mode",
 		},
 		status: func(string) []string {
 			if h.skillsSearchable() {
-				return []string{"skills index (raglit): on · in mode surfaced a skill is hinted when a turn fits"}
+				return []string{"skills index (raglit): on · a skill is hinted when a turn fits"}
 			}
-			return []string{"skills index (raglit): off · mode surfaced needs it (/rag on)"}
+			return []string{"skills index (raglit): off · no skill hints (/rag on)"}
 		},
 	}
 }
@@ -615,7 +614,3 @@ func (h *Harness) skillsSearchable() bool {
 	_, ok := hookExt(h.extensions(), mcpserver.HookSkillsChanged, h.mgr.GetTools())
 	return ok
 }
-
-// skillSurfacedNote is the skill tool's description tail in surfaced mode.
-const skillSurfacedNote = " (Not listed here: when a skill fits the task it is offered beside the turn as a hint; " +
-	"call this tool with its name to load it.)"
