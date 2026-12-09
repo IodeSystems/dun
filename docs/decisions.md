@@ -3645,3 +3645,41 @@ that cost the whole prompt but the 2k root on most rounds.
   rewrite a round, with or without LOD (fix3A has 8). Clipping a result
   that size before it is first sent, or a smaller tail on a small window,
   would end it; not done here.
+
+## dun's 3.4x input tokens against pi was steps, not prompt size (2026-12-09)
+
+The TB2 official run (2026-12-05/06, Qwen4-35B-A3B on basalt, 89 tasks x
+2-4) had dun at 9.76M input tokens per pass against pi's 2.90M. Both
+harnesses count input the same way (prompt tokens, cache reads included:
+pi's n_input_tokens is input + cacheRead), so the gap was real. Where it
+came from:
+
+- **Not prompt size.** Mean prompt per call was ~21k in both arms.
+- **Steps.** dun made a median 62 calls a trial against pi's 20, one tool
+  call per call in both, none from sub-agents or side calls. On the 38
+  tasks both arms always passed: 27 against 14, and dun more on 34 of 38.
+  The extra steps were trial and error: on circuit-fibsqrt, 422 steps
+  against 34, most of them one-off `cd /tmp && python3 - <<EOF` probes.
+- **Cause: no reasoning replay.** Qwen thought in 17% of dun's rounds and
+  75% of pi's. Without its reasoning sent back, the template shows the
+  turn's earlier steps with empty think blocks and the model stops
+  thinking, so it works the problem out through tool calls instead.
+
+The replay A/B on the 14 held tasks (2026-12-07, one tree, only
+DUN_REPLAY_REASONING differing; "Reasoning replay within the turn"):
+
+| arm | calls/trial (median) | rounds thinking | input tok/pass | passed |
+|---|---|---|---|---|
+| pi, official run, same tasks | 20 | 75% | 2.18M | 17/28 |
+| dun, official run | 52 | 17% | 3.48M | 14/28 |
+| dun, replay none | 52 | 14% | 5.07M | 24/42 |
+| dun, replay turn | 20 | 81% | 1.08M | 31/42 |
+| dun, 2026-12-08 diag on/off | 20-22 | 87-88% | 2.06-2.41M | 29-30/42 |
+
+With replay, dun's steps and tokens per pass match pi's on these tasks.
+Limits: 14 hard tasks; pi's row is another day's run under other load;
+the official run used the exec/file_* tools, not lean. The full rerun of
+both arms on v0.18.0 (concurrent, N=8 each, 2 attempts, 4x timeouts:
+jobs/tb89-v018-dun-20261209-081543, tb89-v018-pi-20261209-081545) is
+what settles it. Scripts: the token split reads dun.jsonl's cumulative
+`spend` events and pi's session `usage` records per call.
