@@ -62,8 +62,14 @@ func TestTurnEndsOnBlockedQuestion(t *testing.T) {
 	if !strings.Contains(said, "Waiting on you:\n- pick a db: postgres or sqlite?") {
 		t.Fatalf("said %q", said)
 	}
-	if strings.Contains(said, "migrate") {
+	waiting, open, _ := strings.Cut(said, "Left open:")
+	if strings.Contains(waiting, "migrate") {
 		t.Errorf("a plain todo is not a question: %q", said)
+	}
+	// A plain todo left open is said too, apart from the questions: a
+	// turn does not end silently with open nodes (proposal 3).
+	if !strings.Contains(open, "\n- migrate (todo)") || strings.Contains(open, "pick a db") {
+		t.Errorf("left open: %q", said)
 	}
 
 	ch = r.prompt(sid, "and the docs")
@@ -72,6 +78,63 @@ func TestTurnEndsOnBlockedQuestion(t *testing.T) {
 		&proto.Message{Role: "assistant", Content: "Docs written."}, &proto.Done{})
 	waitPrompt(t, ch)
 	if said := saidText(r.ed.take()); strings.Contains(said, "Waiting on you") {
+		t.Errorf("said again: %q", said)
+	}
+}
+
+// A blocked entry carries its state in _meta, as ACP's status has no
+// blocked: an editor that reads dun's _meta tells waiting on you from a
+// todo without parsing the text. i_1m92ax8046wc7yxanm0hjs.
+func TestPlanBlockedMeta(t *testing.T) {
+	e := planEntries(&proto.Plan{Rows: []proto.PlanNode{
+		{ID: "1", Title: "pick a db", Status: "blocked", Why: "postgres or sqlite?"},
+		{ID: "2", Title: "index", Status: "blocked", Owner: "agent:3", Why: "needs the schema"},
+		{ID: "3", Title: "migrate", Status: "todo"},
+	}}, nil, time.Now())
+	if got := string(e[0].Meta["dun"]); got != `{"status":"blocked","waitingOn":"you","why":"postgres or sqlite?"}` {
+		t.Errorf("on you: %s", got)
+	}
+	if got := string(e[1].Meta["dun"]); got != `{"status":"blocked","waitingOn":"child 3","why":"needs the schema"}` {
+		t.Errorf("on a child: %s", got)
+	}
+	if e[2].Meta != nil {
+		t.Errorf("a todo has no dun meta: %v", e[2].Meta)
+	}
+}
+
+// A turn that ends with plain todo or doing nodes open, none blocked,
+// says what it left open, once per change of that list: ending silently
+// with open nodes reads as done. i_1m92ax8046wc7yxanm0hjs proposal 3.
+func TestTurnEndsSayingLeftOpen(t *testing.T) {
+	r := newRig(t)
+	sid := r.newSession()
+	r.ed.take()
+	plan := &proto.Plan{Rows: []proto.PlanNode{
+		{ID: "1", Title: "schema", Status: "done"},
+		{ID: "2", Title: "migrate", Status: "doing", Owner: "agent:2"},
+		{ID: "3", Title: "docs", Status: "todo"},
+		{ID: "4", Title: "old", Status: "dropped"}}}
+	ch := r.prompt(sid, "go")
+	r.d.next()
+	r.d.emit(&proto.UserEcho{ID: "m1", Content: "go"}, &proto.Turn{Kind: "user"}, plan,
+		&proto.Message{Role: "assistant", Content: "Started."}, &proto.Done{})
+	if res := waitPrompt(t, ch); res.stop != sdk.StopReasonEndTurn {
+		t.Fatalf("prompt: %+v", res)
+	}
+	said := saidText(r.ed.take())
+	if !strings.Contains(said, "Left open:\n- migrate (doing, child 2)\n- docs (todo)") {
+		t.Fatalf("said %q", said)
+	}
+	if strings.Contains(said, "Waiting on you") || strings.Contains(said, "schema") || strings.Contains(said, "old") {
+		t.Errorf("only open nodes: %q", said)
+	}
+
+	ch = r.prompt(sid, "more")
+	r.d.next()
+	r.d.emit(&proto.UserEcho{ID: "m2", Content: "more"}, &proto.Turn{Kind: "user"},
+		&proto.Message{Role: "assistant", Content: "Ok."}, &proto.Done{})
+	waitPrompt(t, ch)
+	if said := saidText(r.ed.take()); strings.Contains(said, "Left open") {
 		t.Errorf("said again: %q", said)
 	}
 }

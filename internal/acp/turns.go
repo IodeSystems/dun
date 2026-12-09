@@ -411,7 +411,14 @@ func (s *session) onError(e *proto.Error) {
 
 // endTurn answers the prompts the turn held and closes its question.
 // A turn that ends with nodes blocked on the person ends on their
-// questions (sayWaiting).
+// questions, and one that leaves others open says which (sayWaiting).
+//
+// The stop reason stays end_turn even then: ACP's other reasons each
+// mean something false here (max_tokens, max_turn_requests: a limit was
+// hit; refusal: the editor drops the prompt from the history; cancelled:
+// only for session/cancel), and ACP has no "waiting on the user". The
+// turn did end; what waits is said as its last text and in the plan
+// entries (text and _meta), not in the stop reason.
 func (s *session) endTurn(stop sdk.StopReason, err error) {
 	if err == nil && stop == sdk.StopReasonEndTurn {
 		s.sayWaiting()
@@ -424,10 +431,12 @@ func (s *session) endTurn(stop sdk.StopReason, err error) {
 // open by design (the idle check leaves them out: they wait on the
 // person), but the editor showed "done" and a pending entry, the question
 // unseen (i_1m92ax8046wc7yxanm0hjs, 2026-12-07). Said once per change, so
-// a person who answers later is not told at every turn's end.
+// a person who answers later is not told at every turn's end. The nodes
+// left open that do not wait on the person are said after them
+// (turnEndNote), under the same once-per-change rule.
 func (s *session) sayWaiting() {
 	s.mu.Lock()
-	note := waitingNote(s.lastPlan)
+	note := turnEndNote(s.lastPlan)
 	say := note != "" && note != s.waitingSaid
 	s.waitingSaid = note
 	s.mu.Unlock()

@@ -66,7 +66,8 @@ func TestTurn(t *testing.T) {
 			t.Errorf("the bridge's own message echoed back: %+v", u.UserMessageChunk)
 		}
 	}
-	if strings.Join(text, "") != "Hello" || strings.Join(thought, "") != "think" {
+	// The turn ends with plan nodes open, so it says which (sayWaiting).
+	if strings.Join(text, "") != "Hello\n\nLeft open:\n- edit (doing)\n- test (todo)" || strings.Join(thought, "") != "think" {
 		t.Errorf("text %q thought %q", text, thought)
 	}
 	if call == nil || call.Kind != sdk.ToolKindEdit || call.Status != sdk.ToolCallStatusInProgress || call.Title != "file_edit: a.go" ||

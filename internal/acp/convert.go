@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"path/filepath"
@@ -111,6 +112,7 @@ func planEntries(p *proto.Plan, agents map[int]proto.AgentInfo, now time.Time) [
 			e.Status = sdk.PlanEntryStatusCompleted
 		case "blocked":
 			e.Content = blockedText(r)
+			e.Meta = blockedMeta(r)
 			if onPerson(r) {
 				e.Priority = sdk.PlanEntryPriorityHigh // the person's to act on
 			}
@@ -140,6 +142,74 @@ func blockedText(r proto.PlanNode) string {
 		return "Waiting on you: " + r.Why + " (" + r.Title + ")"
 	}
 	return "Waiting on you: " + r.Title
+}
+
+// blockedMeta is a blocked entry's _meta: {"dun": {"status": "blocked",
+// "waitingOn": "you" or "child N", "why": ...}}. ACP's status has no
+// blocked, so the text says it (blockedText) and this says it to an
+// editor that reads dun's _meta, without parsing the text.
+func blockedMeta(r proto.PlanNode) sdk.Meta {
+	on := "you"
+	if n, ok := childOwner(r.Owner); ok {
+		on = "child " + strconv.Itoa(n)
+	}
+	b, err := json.Marshal(struct {
+		Status    string `json:"status"`
+		WaitingOn string `json:"waitingOn"`
+		Why       string `json:"why,omitempty"`
+	}{"blocked", on, r.Why})
+	if err != nil {
+		return nil
+	}
+	return sdk.Meta{"dun": b}
+}
+
+// openNote is what the turn's end says of the nodes it left open that do
+// not wait on the person (waitingNote has those): each todo, doing, and
+// blocked-on-a-child node's title and status. "" with none. A turn may end
+// with them open, by design (children work on; the idle check was spent),
+// but a silent end read as done with the list stale
+// (i_1m92ax8046wc7yxanm0hjs, proposal 3).
+func openNote(p *proto.Plan) string {
+	if p == nil {
+		return ""
+	}
+	var lines []string
+	for _, r := range p.Rows {
+		if r.Repeat || onPerson(r) {
+			continue
+		}
+		st := r.Status
+		switch r.Status {
+		case "todo":
+		case "doing", "blocked":
+			if n, ok := childOwner(r.Owner); ok {
+				st += ", child " + strconv.Itoa(n)
+			}
+			if r.Status == "blocked" && r.Why != "" {
+				st += ": " + r.Why
+			}
+		default:
+			continue
+		}
+		lines = append(lines, "- "+r.Title+" ("+st+")")
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "Left open:\n" + strings.Join(lines, "\n")
+}
+
+// turnEndNote is what a turn's end says of the plan: the questions that
+// wait on the person, then what else it left open.
+func turnEndNote(p *proto.Plan) string {
+	var parts []string
+	for _, n := range []string{waitingNote(p), openNote(p)} {
+		if n != "" {
+			parts = append(parts, n)
+		}
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 // waitingNote is what the turn's end says of the nodes blocked on the
