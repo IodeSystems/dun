@@ -91,9 +91,10 @@ dun's decisions:
 - **Remembering asks where** (Carl 2026-12-09: "project wide? user wide?
   session wide?"). When the person asks dun to remember something,
   dun asks, through the session's Ask as the file-access question does
-  (`internal/memory/where.go`, labels in `fileperm`'s style): "yes, for
-  this session", "yes, for this project" (recommended), "yes,
-  everywhere". Their own words instead save nothing and go back to the
+  (`internal/memory/where.go`): "session", "project" (recommended),
+  "global", /file's scope words (Carl 2026-12-09; before, "yes, for this
+  session", "yes, for this project", "yes, everywhere", still read as
+  answers). Their own words instead save nothing and go back to the
   model. Asked are `/remember` and a trigger's fork (once, before the
   fork; every add of the fork takes the answer), and the model's
   `dunctl memory add` in a turn the person started whose latest message

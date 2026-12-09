@@ -102,7 +102,7 @@ func entryFor(h *Harness, p string) *AddedPath {
 // A yes at each scope opens the file there, for writing (the call writes)
 // and unindexed, and the edit that asked goes through in the same call.
 func TestFileAccess_YesAtEachScopeRetries(t *testing.T) {
-	for ans, scope := range map[string]string{fileperm.AllowSession: mcpserver.ScopeSession, fileperm.AllowProject: mcpserver.ScopeProject, fileperm.AllowEverywhere: mcpserver.ScopeGlobal} {
+	for ans, scope := range map[string]string{fileperm.AllowSession: mcpserver.ScopeSession, fileperm.AllowProject: mcpserver.ScopeProject, fileperm.AllowGlobal: mcpserver.ScopeGlobal} {
 		t.Run(scope, func(t *testing.T) {
 			a := &accessAsker{ans: ans}
 			h, _, outside := accessHarness(t, a)
@@ -113,7 +113,7 @@ func TestFileAccess_YesAtEachScopeRetries(t *testing.T) {
 			if len(a.asks) != 1 || !strings.Contains(a.asks[0], outside) || !strings.Contains(a.asks[0], "read and write") {
 				t.Fatalf("asks: %q", a.asks)
 			}
-			if want := []string{fileperm.AllowSession, fileperm.AllowProject, fileperm.AllowEverywhere, fileperm.Deny}; !slices.Equal(a.opts[0], want) {
+			if want := []string{fileperm.AllowSession, fileperm.AllowProject, fileperm.AllowGlobal, fileperm.Deny}; !slices.Equal(a.opts[0], want) {
 				t.Errorf("options %q, want %q", a.opts[0], want)
 			}
 			if b, _ := os.ReadFile(outside); !strings.Contains(string(b), "gamma") {

@@ -14,16 +14,16 @@ func TestWhere_OptionsAndAnswers(t *testing.T) {
 		t.Fatalf("options %q, recommended %q", opts, rec)
 	}
 	for ans, want := range map[string][2]string{
-		WhereSession:                       {ScopeSession, ""},
-		"Yes, for this project":            {ScopeProject, ""},
-		WhereEverywhere + " — all of them": {ScopeGlobal, "all of them"},
-		"actually, don't":                  {"", "actually, don't"},
+		WhereSession:                   {ScopeSession, ""},
+		"Yes, for this project":        {ScopeProject, ""},
+		WhereGlobal + " — all of them": {ScopeGlobal, "all of them"},
+		"actually, don't":              {"", "actually, don't"},
 	} {
 		if sc, note := ParseWhere(ans); sc != want[0] || note != want[1] {
 			t.Errorf("ParseWhere(%q) = %q, %q; want %q, %q", ans, sc, note, want[0], want[1])
 		}
 	}
-	if q := WhereQuestion("I want  terse\nanswers"); !strings.Contains(q, "I want terse answers") || !strings.Contains(q, "everywhere") {
+	if q := WhereQuestion("I want  terse\nanswers"); !strings.Contains(q, "I want terse answers") || !strings.Contains(q, "global") {
 		t.Errorf("question %q", q)
 	}
 	if !AsksToRemember("Remember I want terse answers.") || AsksToRemember("I remember that bug") {

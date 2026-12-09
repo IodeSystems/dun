@@ -12,16 +12,17 @@ import (
 // about.
 
 // The where question's options.
+// /file's and the file question's scope words (Carl 2026-12-09).
 const (
-	WhereSession    = "yes, for this session"
-	WhereProject    = "yes, for this project"
-	WhereEverywhere = "yes, everywhere"
+	WhereSession = "session"
+	WhereProject = "project"
+	WhereGlobal  = "global"
 )
 
 // WhereOptions is the where question's options, in order, and the one
 // recommended.
 func WhereOptions() (opts []string, recommended []string) {
-	return []string{WhereSession, WhereProject, WhereEverywhere}, []string{WhereProject}
+	return []string{WhereSession, WhereProject, WhereGlobal}, []string{WhereProject}
 }
 
 // WhereQuestion is the where question's text; what is the note, "" when
@@ -31,7 +32,7 @@ func WhereQuestion(what string) string {
 	if what = strings.TrimSpace(what); what != "" {
 		q += ": " + cutUTF8(strings.Join(strings.Fields(what), " "), 300)
 	}
-	return q + " — for this session, this project, or everywhere (every session in every project)? " +
+	return q + " — session, project, or global (every session in every project)? " +
 		"Or answer in your own words: nothing is saved, and the model gets them."
 }
 
@@ -41,7 +42,9 @@ func WhereQuestion(what string) string {
 func ParseWhere(ans string) (scope, note string) {
 	a := strings.TrimSpace(ans)
 	for _, o := range []struct{ label, scope string }{
-		{WhereSession, ScopeSession}, {WhereProject, ScopeProject}, {WhereEverywhere, ScopeGlobal},
+		{WhereSession, ScopeSession}, {WhereProject, ScopeProject}, {WhereGlobal, ScopeGlobal},
+		// The labels before 2026-12-09, from a replayed transcript.
+		{"yes, for this session", ScopeSession}, {"yes, for this project", ScopeProject}, {"yes, everywhere", ScopeGlobal},
 	} {
 		if strings.EqualFold(a, o.label) {
 			return o.scope, ""

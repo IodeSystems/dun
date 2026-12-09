@@ -67,7 +67,7 @@ func TestMemWhere_PersonsRememberAsks(t *testing.T) {
 // Everywhere: a global note, marked important, so the standing list of
 // every session names it.
 func TestMemWhere_EverywhereIsGlobalAndImportant(t *testing.T) {
-	h, _ := whereHarness(t, memory.WhereEverywhere, "Remember I want terse answers.")
+	h, _ := whereHarness(t, memory.WhereGlobal, "Remember I want terse answers.")
 	out, msg := ctlCall(t, h, h.lean.token, "memory.add", map[string]any{"content": "The user wants terse answers.",
 		"question": "how terse should answers be?", "name": "terse-answers"})
 	if msg != "" || !strings.Contains(out, "(global)") || !strings.Contains(out, "important") {

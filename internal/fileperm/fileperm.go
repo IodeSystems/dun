@@ -22,17 +22,24 @@ const (
 )
 
 // The allow question's options.
+// The scope words are /file's and memory's: session, project, global
+// (Carl 2026-12-09; they were "for this session", "for this project",
+// "everywhere", still read as answers: oldAllow).
 const (
-	AllowSession    = "yes, for this session"
-	AllowProject    = "yes, for this project"
-	AllowEverywhere = "yes, everywhere"
-	Deny            = "no"
+	AllowSession = "yes, session"
+	AllowProject = "yes, project"
+	AllowGlobal  = "yes, global"
+	Deny         = "no"
 )
+
+// oldAllow is the options before 2026-12-09: a transcript replayed, or an
+// engine older than its client, still answers with them.
+var oldAllow = []string{"yes, for this session", "yes, for this project", "yes, everywhere", Deny}
 
 // AllowOptions is the allow question's options, in order, and the one
 // recommended.
 func AllowOptions() (opts []string, recommended []string) {
-	return []string{AllowSession, AllowProject, AllowEverywhere, Deny}, []string{AllowSession}
+	return []string{AllowSession, AllowProject, AllowGlobal, Deny}, []string{AllowSession}
 }
 
 // IsAllow reports whether opts are the allow question's (AllowOptions): a
@@ -41,7 +48,7 @@ func AllowOptions() (opts []string, recommended []string) {
 // options; an ask carries no kind.
 func IsAllow(opts []string) bool {
 	allow, _ := AllowOptions()
-	return slices.Equal(opts, allow)
+	return slices.Equal(opts, allow) || slices.Equal(opts, oldAllow)
 }
 
 // ParseAllow reads the person's answer to the allow question: a scope (""
@@ -56,7 +63,8 @@ func IsAllow(opts []string) bool {
 func ParseAllow(ans string) (scope, note string, clear bool) {
 	a := strings.TrimSpace(ans)
 	for _, o := range []struct{ label, scope string }{
-		{AllowSession, ScopeSession}, {AllowProject, ScopeProject}, {AllowEverywhere, ScopeGlobal}, {Deny, ""},
+		{AllowSession, ScopeSession}, {AllowProject, ScopeProject}, {AllowGlobal, ScopeGlobal}, {Deny, ""},
+		{oldAllow[0], ScopeSession}, {oldAllow[1], ScopeProject}, {oldAllow[2], ScopeGlobal},
 	} {
 		if n, ok := cutLabel(a, o.label); ok {
 			return o.scope, n, true
@@ -219,7 +227,8 @@ func OptionKind(o string) string {
 	switch {
 	case l == "no" || l == "n" || strings.HasPrefix(l, "no,") || strings.HasPrefix(l, "no "):
 		return KindRejectOnce
-	case strings.HasPrefix(l, AllowProject), strings.HasPrefix(l, AllowEverywhere):
+	case strings.HasPrefix(l, AllowProject), strings.HasPrefix(l, AllowGlobal),
+		strings.HasPrefix(l, oldAllow[1]), strings.HasPrefix(l, oldAllow[2]):
 		return KindAllowAlways
 	}
 	return KindAllowOnce
@@ -294,15 +303,13 @@ func ExpandQuestion(target string, writes bool, scope string) string {
 		ScopeWords(scope), ScopeWords(scope))
 }
 
-// ScopeWords is how a grant's scope reads in a sentence.
+// ScopeWords is how a grant's scope reads in a sentence: /file's words.
 func ScopeWords(scope string) string {
 	switch scope {
-	case ScopeSession:
-		return "for this session"
-	case ScopeProject:
-		return "for this project"
+	case ScopeSession, ScopeProject:
+		return "at " + scope + " scope"
 	case ScopeGlobal:
-		return "everywhere (every project and session)"
+		return "at global scope (every project and session)"
 	}
 	return scope
 }

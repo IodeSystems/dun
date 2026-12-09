@@ -193,7 +193,7 @@ func TestParseExpand(t *testing.T) {
 
 func TestOptionKind(t *testing.T) {
 	for o, want := range map[string]string{
-		AllowSession: KindAllowOnce, AllowProject: KindAllowAlways, AllowEverywhere: KindAllowAlways, Deny: KindRejectOnce,
+		AllowSession: KindAllowOnce, AllowProject: KindAllowAlways, AllowGlobal: KindAllowAlways, Deny: KindRejectOnce,
 		"just this file: /a/f": KindAllowOnce, "git root: /a/": KindAllowOnce, "No, thanks": KindRejectOnce,
 	} {
 		if got := OptionKind(o); got != want {

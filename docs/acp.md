@@ -476,8 +476,9 @@ or a file tool's question about a path outside the workspace,
 
 - **Options, one answer**: `session/request_permission`, one option per
   answer (id = its index), on the tool call that asked. Kinds are read from
-  the words: "no" is `reject_once`; "yes, for this project" and "yes,
-  everywhere" are `allow_always`; anything else `allow_once` (for an
+  the words: "no" is `reject_once`; "yes, project" and "yes, global"
+  (before 2026-12-09 "yes, for this project", "yes, everywhere") are
+  `allow_always`; anything else `allow_once` (for an
   `ask_user` choice the kind is only the button's look). The chosen option
   is sent as the `answer`. `cancelled` sends nothing: the editor cancels
   the turn with `session/cancel`, and the interrupt ends the question. A

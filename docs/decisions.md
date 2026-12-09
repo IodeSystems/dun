@@ -4146,3 +4146,21 @@ the mechanism.
 - The workspace, not a dun worktree: dund knows a session's worktree only
   from a live engine's events, so a gate would run in different places
   across a dund restart.
+
+## Scope words: session, project, global, everywhere (Carl 2026-12-09)
+
+- **What**: the file-access question's options are "yes, session", "yes,
+  project", "yes, global", "no"; the expand question says "at project
+  scope" (fileperm.ScopeWords) and the grant's note says what it opened
+  and at which scope; the memory where question's options are "session",
+  "project", "global". /file already said session, project and global.
+- **Why**: Carl: "for this project should be project, we have the same
+  thing: session, project, global". Three names for one axis, and an
+  expand question that said only "at the same scope", let a directory
+  typed after "yes, for this project" (in ACP) read as a global grant; the
+  next session in another project asked again.
+- **Compatibility**: the old labels still read as answers (fileperm's
+  oldAllow, memory.ParseWhere), and fileperm.IsAllow takes either option
+  set, so a replayed transcript or an older engine behind a newer client
+  still works.
+

@@ -128,7 +128,7 @@ func TestFileAccess_ExpandOther(t *testing.T) {
 // answer opens the file.
 func TestFileAccess_ExpandEverywhereOrUnanswered(t *testing.T) {
 	testUserHome(t)
-	a := &accessAsker{ans: fileperm.AllowEverywhere}
+	a := &accessAsker{ans: fileperm.AllowGlobal}
 	h, _, outside := accessHarness(t, a)
 	a.expand = filepath.Dir(outside)
 	if out := editAlpha(t, h, outside); strings.Contains(out, "ERROR") || len(a.expands) != 1 {
