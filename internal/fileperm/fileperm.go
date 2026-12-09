@@ -318,6 +318,12 @@ func ScopeWords(scope string) string {
 func ParseExpand(ans string, choices []Choice) (c Choice, note string, clear bool) {
 	a := strings.TrimSpace(ans)
 	if c, n, ok := pickChoice(a, choices); ok {
+		// A path typed as the choice's note ("git root: … — /a/b", the TUI's
+		// option-plus-note) is the directory meant, not a remark: taken as
+		// typed, it opened the choice and dropped the path (Carl 2026-12-09).
+		if strings.HasPrefix(n, "/") || strings.HasPrefix(n, "~/") {
+			return ParseExpand(n, choices)
+		}
 		return c, n, true
 	}
 	narrow := choices[0]

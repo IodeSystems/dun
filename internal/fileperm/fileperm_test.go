@@ -201,3 +201,22 @@ func TestOptionKind(t *testing.T) {
 		}
 	}
 }
+
+// A path typed in the note beside a choice is the directory meant.
+func TestParseExpand_PathInNote(t *testing.T) {
+	dir := t.TempDir()
+	f := filepath.Join(dir, "a.txt")
+	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	other := t.TempDir()
+	choices, _ := Expand(f, false, "")
+	c, note, clear := ParseExpand(choices[len(choices)-1].Label+" — "+other, choices)
+	if !clear || c.Path != realPath(other) || !c.Dir || note != "" {
+		t.Fatalf("got %+v %q %v, want %s", c, note, clear, other)
+	}
+	c, note, _ = ParseExpand(choices[0].Label+" — not a path", choices)
+	if c.Path != choices[0].Path || note != "not a path" {
+		t.Fatalf("plain note: %+v %q", c, note)
+	}
+}
