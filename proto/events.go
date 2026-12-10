@@ -473,6 +473,39 @@ type Ask struct {
 	// NoCustom: the answer must be one of the options, so a client offers no
 	// field for the person's own words. Ignored when there are no options.
 	NoCustom bool `json:"no_custom,omitempty"`
+	// Fields, when set, make the question a form: a client that knows forms
+	// asks for each field and answers with a JSON object of their values by
+	// name. One that does not offers Options, which are then only a way out
+	// ("cancel", NoCustom), so no client takes a field's value as typed text.
+	// /login asks its address and key this way (cmd/dun/login.go).
+	Fields []AskField `json:"fields,omitempty"`
+}
+
+// AskField is one field of a form question (Ask.Fields).
+type AskField struct {
+	Name        string `json:"name"`
+	Title       string `json:"title"`
+	Description string `json:"description,omitempty"`
+	Default     string `json:"default,omitempty"`
+	Required    bool   `json:"required,omitempty"`
+	// Secret: a key. A client masks it where it can and never shows, logs or
+	// keeps it; the engine's answered event for a form with a secret field
+	// carries AnsweredSecret, not the answer.
+	Secret bool `json:"secret,omitempty"`
+}
+
+// AnsweredSecret is the answered event's value for a form with a secret
+// field: the answer itself goes to the engine alone.
+const AnsweredSecret = "(answered in a form)"
+
+// HasSecret reports whether a's form has a secret field.
+func (a *Ask) HasSecret() bool {
+	for _, f := range a.Fields {
+		if f.Secret {
+			return true
+		}
+	}
+	return false
 }
 
 // Mount asks to mount a host path into the container; answered yes or no.

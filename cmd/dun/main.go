@@ -1137,41 +1137,7 @@ func main() {
 			}
 			em.emit(ev)
 		}
-		// askMu: one question open at a time. Every question (the model's
-		// ask_user, a mount) reads the next line of
-		// in.answers; two open at once could each take the other's answer.
-		var askMu sync.Mutex
-		ask := func(actx context.Context, q string, opts []string, multi bool, noCustom bool, rec []string) (string, error) {
-			askMu.Lock()
-			defer askMu.Unlock()
-			// Paused for the whole wait: the person deciding is not the turn
-			// working, and a question left open should never be what kills the
-			// turn that asked it.
-			return withoutClock(func() (string, error) {
-				callID := em.turn.callID()
-				if tc := harness.CallFrom(actx); tc != nil {
-					callID = tc.ID // a replayed call has no tool_call event of this engine's
-				}
-				ask := newAskEvent(callID, q, opts, multi, noCustom, rec)
-				if id := harness.AskIDFrom(actx); id != "" {
-					ask.AskID = id // asked again after a restart: the same question
-				}
-				em.emit(ask)
-				// A stop while it is open suspends it: the next engine asks it
-				// again (harness replay.go).
-				a, err := awaitAnswerOrStop(actx, in.answers, in.quit, ask.AskID)
-				if err != nil {
-					if errors.Is(actx.Err(), context.DeadlineExceeded) {
-						// Its own timeout (dunctl ask --timeout): every
-						// client closes the question, as for an answer.
-						em.emit(&proto.Answered{Value: askTimedOut, AskID: ask.AskID, By: "timeout"})
-					}
-					return "", err
-				}
-				em.emit(&proto.Answered{Value: a.Value, AskID: ask.AskID, By: a.By})
-				return a.Value, nil
-			})
-		}
+		ask := engineAsk(em, in)
 		// --non-interactive: nobody answers, so no ask_user (a nil Ask offers none).
 		if !cfg.NonInteractive {
 			cfg.Ask = ask

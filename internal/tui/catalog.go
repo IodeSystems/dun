@@ -58,9 +58,8 @@ func (m *tuiModel) noteCatalog(ev evMsg) {
 var groupOrder = []string{"setup", "tools", "session", "git", "memory", "prompts", "client", "maintenance"}
 
 var tuiGroup = map[string]string{
-	"login": "setup", "provider": "setup", "mcp add": "setup", "help": "setup", "logout": "setup",
-	"skill": "tools",
-	"who":   "session", "resume": "session", "new": "session", "persist": "session", "exit": "session", "close": "session", "splash": "session",
+	"mcp add": "setup", "help": "setup",
+	"who": "session", "resume": "session", "new": "session", "persist": "session", "exit": "session", "close": "session", "splash": "session",
 	"reconnect": "client", "mouse": "client",
 	"reload": "maintenance", "upgrade": "maintenance", "version": "maintenance", "repaint": "maintenance",
 	"trace": "maintenance",
@@ -70,16 +69,18 @@ var tuiGroup = map[string]string{
 // the engine: /context's screen, its picker and its controls (contextSlash);
 // /model's roles window, picker and switch (modelSlash); /usage's tabs and
 // the spend controls (usageSlash); /config's settings, reset and effort
-// (configSlash); /status's rows (statusSlash). The engine's since
-// 2026-12-09, for an ACP editor's text.
-var tuiRuns = map[string]bool{"context": true, "model": true, "usage": true, "config": true, "status": true}
+// (configSlash); /status's rows (statusSlash); /login's and /provider's
+// forms and /logout (loginSlash, providerSlash, logoutSlash), /skill's list
+// (skillSlash). The engine's since 2026-12-09, for an ACP editor's text.
+var tuiRuns = map[string]bool{"context": true, "model": true, "usage": true, "config": true, "status": true,
+	"login": true, "provider": true, "logout": true, "skill": true}
 
 // paletteFirst are a new user's first steps, at the top of their group in
 // that order, the engine's /model among the TUI's /login and /provider
-// (within a group the engine's commands are otherwise first). The engine's
-// /config and the TUI's /logout after the rest of setup, where /config was
-// as the TUI's.
-var paletteFirst = map[string]int{"login": -3, "provider": -2, "model": -1, "config": 1, "logout": 2}
+// (within a group the engine's commands are otherwise first). /config and
+// /logout after the rest of setup, and /skill after the rest of tools,
+// where they were as the TUI's.
+var paletteFirst = map[string]int{"login": -3, "provider": -2, "model": -1, "config": 1, "logout": 2, "skill": 1}
 
 // tuiRunsSpecs are tuiRuns' entries in this build's engine list.
 var tuiRunsSpecs = sync.OnceValue(func() []proto.CommandSpec {
@@ -412,6 +413,20 @@ func engineSlash(name string) func(m *tuiModel, args []string) tea.Cmd {
 		if name == "status" {
 			m.statusSlash()
 			return nil
+		}
+		// /login, /provider, /logout and /skill likewise: the login form
+		// (its key masked, never in the composer's history) and the model
+		// picker; the providers' list; /skill's list, its switches and a
+		// skill used. Saved through the engine's writer.
+		switch name {
+		case "login":
+			return loginSlash(m, args)
+		case "provider":
+			return providerSlash(m, args)
+		case "logout":
+			return logoutSlash(m, args)
+		case "skill":
+			return skillSlash(m, args)
 		}
 		if m.engineLacks(name, args) {
 			m.append(warnLine(m.engineOldLine(name, args)))

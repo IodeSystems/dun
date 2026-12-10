@@ -133,7 +133,10 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 				server:  func(alias, act string) { clock.also("srv:"+alias, at); srvCmd(alias, act) },
 				control: func(cid, act string) { clock.also(cid, at); ctrlCmd(cid, act) },
 				reset:   resetCmd, exts: exts,
-				reply: func(msg string) { em.emit(&proto.ControlEvent{ID: "slash", Action: action, Message: msg}) }})
+				// A /login line that may hold a key is not repeated
+				// (login.go slashShown): the event goes to every client
+				// and its line into the session.
+				reply: func(msg string) { em.emit(&proto.ControlEvent{ID: "slash", Action: slashShown(action), Message: msg}) }})
 			return
 		}
 		// /ext lists the extensions; "call <id> <command> <text>" is an
@@ -359,6 +362,52 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 				}
 				em.emit(&proto.ControlEvent{ID: id, Action: op.Op, Message: msg})
 				em.emit(modelsEvent())
+			}()
+			return
+		}
+		// /provider (bare: the providers as text), /logout and /provider
+		// logout, /login rename (login.go). Detached: the list asks each
+		// provider for its models.
+		if id == "providers" {
+			go func() {
+				msg := providersControl(action)
+				em.emit(&proto.ControlEvent{ID: id, Action: action, Message: msg})
+				if action != "" {
+					providersMu.Lock()
+					defer providersMu.Unlock()
+					em.emit(modelsEvent())
+				}
+			}()
+			return
+		}
+		// /login [name]: the form question, the check and the save
+		// (login.go). Detached: it asks. The action is the name; the key
+		// is in no event.
+		if id == "login" {
+			go func() {
+				msg := loginControl(ctx, h, action)
+				em.emit(&proto.ControlEvent{ID: id, Action: action, Message: msg})
+				providersMu.Lock()
+				defer providersMu.Unlock()
+				em.emit(modelsEvent())
+			}()
+			return
+		}
+		// /skill for a client with no TUI (skillcmd.go): the list, the
+		// switches, or a skill used, sent back as the person's message (as
+		// an MCP prompt is). Detached: a switch rebuilds the tool set,
+		// which waits for a running turn.
+		if id == "skill" {
+			go func() {
+				msg, use, changed := skillControl(h, action)
+				if use != "" {
+					em.emit(&proto.PromptText{Text: use})
+					return
+				}
+				em.emit(&proto.ControlEvent{ID: id, Action: action, Message: msg})
+				if changed {
+					em.emit(catalogEvent(h)) // an ACP editor's command list follows
+				}
 			}()
 			return
 		}

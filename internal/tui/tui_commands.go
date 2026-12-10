@@ -172,8 +172,6 @@ var SlashCommands []slashCmd
 
 func init() {
 	SlashCommands = []slashCmd{
-		{"login", "[name]", "connect to an AI service: its address, and a key if it needs one", loginSlash},
-		{"provider", "[login [name] | logout <name>]", "the AI services you are logged in to: which one is in use, each one's address and models; login and logout", providerSlash},
 		// /mcp add is a subcommand, listed on its own so a person who was
 		// given a server finds it in the first screen of the list (run 4:
 		// it was only in /mcp's description).
@@ -194,7 +192,6 @@ func init() {
 		{"ps", "", "every process dun runs, by session: CPU, memory, IO (read-only; kill and stop are in `dun ps --watch`)", psSlash},
 		{"dund", dundpeer.SlashUsage, "peer dunds on other hosts: the paired ones and their state; connect dials another dund's web listener and shows a pairing code, pair approves one here by its code, unpair forgets one at once, name renames this dund", dundSlash},
 		{"sessions", "", "the sessions dund runs, every workspace: clients, busy or idle, editor prompts waiting, last event; SPINNING where an editor waits on a turn dun does not run", sessionsSlash},
-		{"logout", "<provider>", "log out of an AI service: forget its address and key", logoutSlash},
 		{"who", "", "who is here: this session's name, its sub-agents under it, and every other live session and dun msg listener; a screen, type to filter, esc closes", whoSlash},
 		{"reload", "", "restart this TUI into the dun binary on disk (after make install), on the same session", func(m *tuiModel, _ []string) tea.Cmd {
 			m.reloadReq = true
@@ -268,7 +265,6 @@ func init() {
 			m.append(StDim.Render("reconnecting…"))
 			return restartEngine(m.opts, m.sessionID, m.everUp, m.seen())
 		}},
-		{"skill", "[name] [text] | on|off|unset <name|glob> [--global|--project|--session] | mode listed|surfaced|unset [--scope] | drafts | show|approve|reject <draft> [--global]", "skills: drafts lists the skills extraction drafted (skills.extract), approve moves one into .dun/skills (--global ~/.dun/skills), reject drops it; bare opens the list (~/.dun/skills, .dun/skills, ~/.claude/skills, MCP servers) — type to filter, each one's cost, on/off at each scope, and the mode (listed in every request, or surfaced when a turn fits); on/off/unset and mode change it directly; with a name, asks the model to use it; with part of a name, lists the matches", skillSlash},
 		{"exit", "", "exit dun: with work under way, asks whether to stop it or leave it running; else the session's engine stops too, unless /persist is on or another client is attached", func(m *tuiModel, _ []string) tea.Cmd {
 			return m.exit()
 		}},

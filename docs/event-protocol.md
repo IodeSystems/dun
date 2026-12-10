@@ -20,7 +20,7 @@ The engine emits events as line-delimited JSON objects. Each has a `"type"` fiel
 | `message` | Turn reply finalized | `role`, `content`, `id` (the reply's history item id) |
 | `suggestions` | Predicted next messages | `items[]` |
 | `notification` | Proactive notification (RAG, background) | `kind`, `text` |
-| `ask` | Agent waiting on user input | `ask_id`, `call_id` (the ask_user, `dunctl ask` bash or file call asking), `question`, `options[]`, `multi`, `recommended_all[]`, `no_custom` (answer must be an option). Sent again, same `ask_id` and `call_id`, by the next engine when the last one stopped with it open (see Questions across a restart) |
+| `ask` | Agent waiting on user input | `ask_id`, `call_id` (the ask_user, `dunctl ask` bash or file call asking), `question`, `options[]`, `multi`, `recommended_all[]`, `no_custom` (answer must be an option), `fields[]` (a form, /login's: `{name, title, description, default, required, secret}`, answered with a JSON object of the values; see session-events.md Questions). Sent again, same `ask_id` and `call_id`, by the next engine when the last one stopped with it open (see Questions across a restart) |
 | `queued` | Message buffered mid-turn | `text`, `count` |
 | `usage` | Token accounting | `total`, `active`, `cached`, `processed`, `generated`, `turns` |
 | `done` | Turn completed | `reason` (`interrupted` when the user stopped it; `suspended` when the engine's stop cut an open question, which the next engine asks again) |

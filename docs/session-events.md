@@ -147,6 +147,13 @@ derive them from `turn`, tokens, tool calls or `done`.
   row. `multi`: any number may be picked,
   `recommended_all` checked to start with, sent back comma-separated.
   `no_custom`: the answer must be an option (meaningless without options).
+  `fields [{name, title, description, default, required, secret}]`: a form
+  (/login's, 2026-12-09). A client that shows forms asks each field and
+  answers with a JSON object of the values by name; one that does not
+  offers the options, then only a way out (`cancel`, `no_custom`). A
+  `secret` field (a key) is masked where the client can, never shown or
+  logged, and the form's `answered` carries `(answered in a form)`, not
+  the answer.
 - `answer {value, ask_id}` (command): an answer naming a question that is no
   longer open is dropped by the engine, not taken by the next question. dund
   sets `by` from the sender's principal.

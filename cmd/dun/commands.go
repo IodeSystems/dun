@@ -479,12 +479,46 @@ func routeSlash(line string, r slashRoutes) {
 		}
 	case "skill":
 		// The drafts skill extraction wrote (dun/skilldrafts.go): the
-		// person's review. Running a skill is the TUI's (its own table).
+		// person's review. The rest (the list, the switches, a skill used)
+		// is skillcmd.go's, the line as typed: a skill's name and the text
+		// for it keep their case. The TUI keeps its own (engineSlash).
 		switch arg(0) {
 		case "drafts", "show", "approve", "reject":
 			r.control("skilldrafts", strings.Join(args, " "))
 		default:
-			r.reply("usage: /skill drafts | show|approve|reject <draft> [--global]")
+			_, rest := textfmt.CutFields(strings.TrimPrefix(strings.TrimSpace(line), "/"), 1)
+			r.control("skill", rest)
+		}
+	case "login":
+		// /login [name]: a form asks the address and key (login.go); a
+		// line with more is refused, never read for a key. /login rename
+		// <old> <new> as the TUI's.
+		switch {
+		case len(args) == 3 && arg(0) == "rename":
+			r.control("providers", "rename "+args[1]+" "+args[2])
+		case len(args) > 1:
+			r.reply(loginTyped)
+		default:
+			r.control("login", strings.Join(args, ""))
+		}
+	case "logout":
+		if len(args) != 1 {
+			r.reply("usage: /logout <provider>")
+			return
+		}
+		r.control("providers", "logout "+args[0])
+	case "provider":
+		switch {
+		case len(args) == 0 || len(args) == 1 && arg(0) == "list":
+			r.control("providers", "")
+		case arg(0) == "login" && len(args) <= 2:
+			r.control("login", strings.Join(args[1:], ""))
+		case arg(0) == "login":
+			r.reply(loginTyped)
+		case arg(0) == "logout" && len(args) == 2:
+			r.control("providers", "logout "+args[1])
+		default:
+			r.reply(providerUsage)
 		}
 	case "memories":
 		// The rest of the line as typed: a detail keeps its case.

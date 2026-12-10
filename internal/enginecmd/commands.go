@@ -232,6 +232,33 @@ func OwnCommands(iso string) []proto.CommandSpec {
 			Help: "/config alone shows this session's model settings: the provider, its address, the model, whether a key is set, and the file they are saved in.\n" +
 				"/config reset <role> removes a role's saved model (or a tier's model and effort): it goes back to its default. /config effort <tier> <value> sets a tier's default effort: .0 to .9 (.0 off, .1 the lowest thinking), a level word, or default. Both are saved and used by what starts next; the TUI's /model window does the same with x and e.\n" +
 				"/model picks a model; `dun --setup` in a terminal reconfigures everything."},
+		{Name: "login", Usage: "[name]", Group: "setup",
+			Description: "connect to an AI service: its address, and a key if it needs one (a form)",
+			Help: "/login opens a form for the service's name, address and key; /login <name> for one saved already (an empty key keeps its key). The service is asked for its models with the key before anything is saved, to ~/.dun/config.json, privately.\n" +
+				"The key never goes in a message: a /login line with more than a name is refused. The TUI's form masks it; an ACP editor gets a form (elicitation), and an editor that shows no forms is told to run `dun login` in a terminal.\n" +
+				"/login rename <old> <new> renames a saved service."},
+		{Name: "provider", Usage: "[list | login [name] | logout <name>]", Group: "setup",
+			Choices: choices("list", "every service: in use or not, address, key set or not, models",
+				"login", "add a service or log in to one again: a form (as /login)",
+				"logout", "forget a service's address and key (as /logout)"),
+			Description: "the AI services you are logged in to: which one is in use, each one's address and models; login and logout",
+			Help: "/provider alone lists every service you are logged in to: the one in use and its model, each one's address, whether it has a key (never the key), and the models it lists, or why it lists none.\n" +
+				"/provider login [name] is /login; /provider logout <name> is /logout. /model picks a model from any of them."},
+		{Name: "logout", Usage: "<provider>", Group: "setup",
+			Description: "log out of an AI service: forget its address and key"},
+		{Name: "skill", Usage: "[<name> [text] | on|off|unset <name|glob> [--global|--project|--session] | mode listed|surfaced|unset [--scope] | drafts | show|approve|reject <draft> [--global]]", Group: "tools",
+			Choices: choices("on", "switch a skill (or a glob of them) on: on <name|glob> [--global|--project|--session]",
+				"off", "switch a skill off: the model may not load it",
+				"unset", "a skill's switch at a scope, back to the one below",
+				"mode", "listed (every skill's line in every request) or surfaced (when a turn fits): mode listed|surfaced|unset [--scope]",
+				"drafts", "the skills extraction drafted, to review",
+				"show", "one draft: show <draft>", "approve", "make a draft a skill in .dun/skills (--global: ~/.dun/skills)",
+				"reject", "drop a draft"),
+			Description: "skills: alone, each one on or off, its source and the mode; <name> [text] asks the model to use one; on/off/unset and mode switch them; drafts, approve, reject review what extraction drafted",
+			Help: "/skill alone lists the skills (~/.dun/skills, .dun/skills, ~/.claude/skills, MCP servers): each one on or off and where that was decided, its source, and the mode. The TUI opens it as a list to filter and switch; another client gets it as text.\n" +
+				"/skill <name> [text] asks the model to use that skill, for the text; part of a name lists the matches. A skill named like a word below is used, not that word.\n" +
+				"/skill on|off|unset <name|glob> [--global|--project|--session] switches skills (this session when no scope is given); /skill mode listed|surfaced|unset [--scope] sets how the model learns of them.\n" +
+				"/skill drafts lists what skill extraction drafted; show, approve (--global: ~/.dun/skills) and reject review one."},
 		{Name: "status", Group: "session",
 			Description: "this session: build, workspace, model, tools and servers",
 			Help:        "/status shows this session as of now: the engine's build, the workspace, the model and its effort, the tools and what they cost, each server, the skills, the rules files, the context and the spend. The TUI shows it as its splash's rows, with its own build when that differs; another client gets it as text."},

@@ -17,8 +17,12 @@ import (
 // it sends the turn the TUI's /skill <name> [text] sends (harness.SkillUse),
 // so the model loads it with `dunctl skill show <name>`. A skill whose name
 // a dun command already has keeps the dun command on the bare name and is
-// offered as "skill <name>". /skill alone lists them; /skill drafts|show|
-// approve|reject are the engine's (the skill drafts' review).
+// offered as "skill <name>". /skill <name> [text] for a skill that is on is
+// the bridge's too; the rest of /skill is the engine's since 2026-12-09
+// (cmd/dun/skillcmd.go): the list, on|off|unset and mode, the drafts. The
+// editor is offered the engine's /skill, once. With an older engine, whose
+// list has no /skill, the bridge offers its own: alone it lists the skills,
+// and drafts|show|approve|reject go to the engine.
 
 // skillDraftVerbs are /skill's words the engine carries out
 // (cmd/dun/commands.go routeSlash).
@@ -71,15 +75,20 @@ func commandList(c *proto.Commands, dund []proto.CommandSpec, skills []proto.Ski
 	if len(skills) == 0 {
 		return out
 	}
-	taken := map[string]bool{"skill": true}
+	taken := map[string]bool{}
 	for _, ac := range out {
 		taken[strings.ToLower(ac.Name)] = true
 	}
 	hint := func(h string) *sdk.AvailableCommandInput {
 		return &sdk.AvailableCommandInput{Unstructured: &sdk.UnstructuredCommandInput{Hint: h}}
 	}
-	out = append(out, sdk.AvailableCommand{Name: "skill", Input: hint("<name> [text]"),
-		Description: "use a skill: /skill <name> [what for]; alone, lists them"})
+	// The engine's /skill (since 2026-12-09) is the one /skill; an older
+	// engine's list has none, and the bridge offers its own.
+	if !taken["skill"] {
+		out = append(out, sdk.AvailableCommand{Name: "skill", Input: hint("<name> [text]"),
+			Description: "use a skill: /skill <name> [what for]; alone, lists them"})
+		taken["skill"] = true
+	}
 	for _, k := range skills {
 		name := k.Name
 		if taken[strings.ToLower(name)] {
@@ -117,13 +126,17 @@ func (s *session) skillPrompt(text string) (use, reply string, cmd bool) {
 		}
 		return "", "", false
 	}
-	if dun {
-		return "", "", false // an engine that has its own /skill
-	}
 	arg, more, _ := strings.Cut(strings.TrimSpace(rest), " ")
 	switch {
 	case arg != "" && known(arg):
+		// A skill that is on is used here, the engine's /skill or not: the
+		// turn starts as the prompt's own (the engine would send it back
+		// as a prompt event, which is a client's to send).
 		return harness.SkillUse(arg, more), "", false
+	case dun:
+		// The engine's /skill (since 2026-12-09): the list, the switches,
+		// the drafts, a skill that is off or part of a name.
+		return "", "", false
 	case slices.Contains(skillDraftVerbs, arg):
 		return "", "", true
 	case arg == "" || arg == "list" || arg == "info":

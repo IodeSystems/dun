@@ -55,6 +55,10 @@ func (s *session) onAsk(a *proto.Ask) {
 	}
 	form := s.caps.form
 	s.mu.Unlock()
+	if len(a.Fields) > 0 { // a form (/login's): never text (form.go)
+		s.askForm(a, form)
+		return
+	}
 	if !form && (a.Multi || len(a.Options) == 0) {
 		s.askText(a)
 		return

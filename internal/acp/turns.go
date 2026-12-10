@@ -83,6 +83,11 @@ func (s *session) submit(text string, imgs ...proto.Image) (*prompt, error) {
 	if err := s.retryBad(); err != nil {
 		return nil, err
 	}
+	// A /login that is not sent on (form.go): it may hold a key, or the
+	// editor shows no forms.
+	if reply := s.loginPrompt(text); reply != "" {
+		return s.answered(reply), nil
+	}
 	// A skill's command (skills.go): the turn that uses it, or the bridge's
 	// own answer.
 	use, reply, skillCmd := s.skillPrompt(text)
