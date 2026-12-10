@@ -4274,3 +4274,55 @@ stages 2 and 3, on the same link.
 - **Left as they are**: other TUI-only commands an editor cannot reach
   (/usage and its spend control, /model caps|probe) are left as they
   were.
+
+## dund's own slash commands (Carl 2026-12-09)
+
+- **What**: dund has slash commands of its own, for what is its state and
+  not one engine's. It lists them in its `hello` reply (`commands`, the
+  engine's `CommandSpec`); a client runs one with `dund_command {line}`
+  in the session's envelope, and dund answers that connection with
+  `dund_reply {text}`. The first two: `/sessions` (the TUI's screen as
+  text, `sesslist.LiveText`) and `/persist [on|off|status]` (the same
+  `SetPersist` the TUI's `persist` frame calls). The ACP bridge offers
+  them after the engine's and routes a prompt naming one to dund.
+- **Why**: i_1m9eq7fc64n9shdxsafvrg. Nine of the TUI's commands are dund
+  operations (sessions, who, ps, dund, upgrade, persist, resume, new,
+  reconnect); an editor or the web app sees only the engine's list, and
+  the engine cannot run them (its `slash` runs in the engine).
+- **In hello, not the snapshot or an event**: the list is dund's, the
+  same for every session, and fixed for a build. Every client link says
+  hello first (the bridge at open and at each reconnect), so the list is
+  there before the first snapshot, and a restarted dund's new list comes
+  with the reconnect's hello. A snapshot is sent only on a gap, and an
+  event in each session's log would repeat dund's list per session.
+- **Text, by the request's id**: a dund command's answer goes only to the
+  connection that asked, matched by its id, not to the session's log:
+  the other clients did not ask, and an engine command's reply still
+  answers the oldest engine command waiting. The answer is text because
+  every client can show text; a client with a screen for it (the TUI)
+  keeps the screen.
+- **No version bump**: a new frame type and an optional field
+  (`docs/event-protocol.md`). A dund older than this lists none, and a
+  client then offers none and sends none.
+- **Precedence**: the engine's list first. A name both have is the
+  engine's; dund's goes unoffered. A skill gives way to both.
+- **Persist over ACP**: the same setting, a different effect. A TUI's
+  `/exit` stops the engine unless the session persists; an editor only
+  detaches, so its engine ran on anyway until the 30-minute idle stop.
+  For an editor, persist keeps it past that stop. dund's reply says both.
+- **The TUI**: keeps its own `/sessions` screen and `/persist` (its
+  `persist` frame and its words, which speak of `/exit`). The screen and
+  dund's text share their rows (`sesslist.LiveHeader`, `LiveRow`,
+  `LiveDetail`), so the table has one layout.
+- **The other seven**: each is an entry in `dundCommands`
+  (`internal/dund/commands.go`); clients offer it with no change. `/who`
+  and `/ps` are text over state dund has (`Peers` and `Listeners`,
+  `Procs`); `/dund` (peers, connect, pair, unpair, name) is text over
+  `DundPeer`; `/reconnect` is `Restart` on the session, whose engine
+  events every client follows already; `/upgrade` (status, now, on, off)
+  is the upgrade state and `UpgradeNow`, though installing the pinned
+  tools stays the client's. `/new` and `/resume` switch the asking
+  client to another session: dund can create or find it, but the switch
+  is the client's, so they need a `dund_reply` field the client acts on
+  (the session to open), not only text: added when the first of them
+  comes.

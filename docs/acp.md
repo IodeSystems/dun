@@ -343,6 +343,50 @@ change: on disk (the engine's poll, `CheckSkills`) or switched on or off
 (the engine sends the catalog after a skills switch). Code:
 `internal/acp/skills.go`.
 
+### dund's commands
+
+Some of the TUI's commands are about dund's state, not one engine's: the
+sessions it runs, whether a session persists. The engine's list cannot
+carry them (its control `slash` runs in the engine), so before 2026-12-09
+an editor had none of them (i_1m9eq7fc64n9shdxsafvrg). dund now has its
+own:
+
+- dund lists them in its `hello` reply (`commands`, the engine's
+  `CommandSpec`s; `proto/dundcmd.go`). Every link says hello first, so
+  the bridge has the list before the session's first snapshot, and again
+  at each reconnect (a new dund may list others: the editor gets the new
+  list). Its own, not the session's: one list for every session.
+- The bridge offers them after the engine's commands and before the
+  skills'. A name the engine's list has stays the engine's; a skill of the
+  same name is offered as `skill <name>`, as beside an engine command.
+- A prompt naming one goes to dund as `dund_command {line}` (the line
+  without its slash) in the session's envelope, not to the engine. dund
+  runs it against its own state and answers that link alone with
+  `dund_reply {text}`: the agent's text, fenced when its columns line up,
+  as an engine command's reply, and the prompt ends `end_turn`. An error
+  ack (no such session) fails the prompt with its text. A dund that says
+  nothing within 3 s has the prompt ended anyway; a reply after that is
+  still shown.
+- A dund older than them lists none: none is offered, and `/sessions` is
+  a message to the model, as any `/word` no list has.
+
+The commands (`internal/dund/commands.go`):
+
+- `/sessions`: the TUI's `/sessions` screen as text (the rows are
+  `sesslist.LiveText`'s, the layout the screen uses): each live session,
+  every workspace, with its clients, busy or idle, the editor prompts
+  waiting, its last event, the workspace, when the model last answered,
+  the last file edited and the last request; the asking session marked
+  `•`; then how many others are stopped or saved.
+- `/persist [on|off|status]`: the TUI's `/persist`, through the same
+  service call (`SetPersist`). Bare: on, or the status if already on. For
+  an editor it differs from the TUI in what it guards against: a TUI's
+  `/exit` stops the engine at once unless the session persists, but an
+  editor never leaves that way (closing it detaches), so its engine ran on
+  without persist anyway, until dund's idle stop (30 minutes with nobody
+  following it and nothing under way). Persist is what keeps it past
+  that stop. The reply says so in words for either client.
+
 ### Prompts while a turn runs
 
 ACP does not say what an agent does with a `session/prompt` that comes
