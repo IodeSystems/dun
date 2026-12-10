@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"slices"
+	"strings"
 	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
 
+	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/leanplan"
 	"github.com/iodesystems/dun/proto"
 )
@@ -46,6 +49,32 @@ type config struct {
 	// here that waits for its prompt's text.
 	until       *proto.Until
 	goalPending *pendingGoal
+	// provisional is the model a new session starts on as dun's config
+	// names it, and saved the saved providers: the model option until the
+	// engine's settings and model list come (provisionalConfig).
+	provisional *proto.Settings
+	saved       []proto.ModelProvider
+}
+
+// provisionalConfig is what the bridge knows of a new session's model
+// without its engine: the main role as dun's config and environment
+// resolve it (the engine resolves it the same way, with no --model), and
+// the saved providers. session/new offers the model option from it, so an
+// editor that re-applies a saved model (JetBrains: only when the response
+// has a model option) can, though the engine is slow to report (a dund
+// upgrading, an engine slow to start). The engine's settings replace it.
+// A variable for tests.
+var provisionalConfig = func() (*proto.Settings, []proto.ModelProvider) {
+	c := dunconfig.LoadConfig()
+	var saved []proto.ModelProvider
+	for _, p := range c.ProviderList() {
+		saved = append(saved, proto.ModelProvider{Name: p.Name, URL: p.URL})
+	}
+	r := c.Resolve(dunconfig.FacetMain, nil, os.Getenv)
+	if !r.On() {
+		return nil, saved
+	}
+	return &proto.Settings{Model: r.Model, Provider: r.Provider, URL: r.URL}, saved
 }
 
 // modelRef is what a model value switches to (dund's switch_model).
@@ -60,6 +89,9 @@ func modelValue(provider, model string) string { return provider + "/" + model }
 // session's model, listed even when its provider's list did not come.
 func (c config) modelOption() (*sdk.SessionConfigOption, map[string]modelRef) {
 	st := c.settings
+	if st == nil {
+		st = c.provisional // the engine has not said yet
+	}
 	if st == nil || st.Model == "" {
 		return nil, nil
 	}
@@ -124,6 +156,25 @@ func (c config) modelOption() (*sdk.SessionConfigOption, map[string]modelRef) {
 		Description:  sdk.Ptr("The session's model; a switch restarts its engine on the same conversation (dun's /model, this session only)."),
 		CurrentValue: sdk.SessionConfigValueId(current), Options: opts,
 	}}, refs
+}
+
+// savedRef is a model value on a saved provider whose model list did not
+// come (not yet, or it failed) to check it against: "<provider>/<model>",
+// the provider a saved one. An editor re-applies the model it saved
+// before the engine lists any (the provisional option); the engine's
+// switch says whether the model is served.
+func (c config) savedRef(value string) (modelRef, bool) {
+	listed := func(name string) bool {
+		return slices.ContainsFunc(c.providers, func(p proto.ModelProvider) bool {
+			return p.Name == name && p.Error == "" && len(p.IDs) > 0
+		})
+	}
+	for _, p := range c.saved {
+		if m, ok := strings.CutPrefix(value, p.Name+"/"); ok && m != "" && !listed(p.Name) {
+			return modelRef{url: p.URL, model: m}, true
+		}
+	}
+	return modelRef{}, false
 }
 
 // effortName is a thinking value's name in the editor: the scale's named
@@ -269,6 +320,9 @@ func (s *session) setConfig(ctx context.Context, id, value string) ([]sdk.Sessio
 	case optModel:
 		_, refs := cfg.modelOption()
 		ref, ok := refs[value]
+		if !ok {
+			ref, ok = cfg.savedRef(value)
+		}
 		if !ok {
 			return nil, invalidValue(id, value, "not one of the model option's values")
 		}

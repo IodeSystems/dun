@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -54,6 +55,10 @@ type fakeDund struct {
 	// dundCmds are dund's own commands, in its hello reply (none: a dund
 	// older than them).
 	dundCmds []proto.CommandSpec
+	// upgrade is the pending upgrade the hello reply names; down: dial
+	// fails (dund between its stop and its restart).
+	upgrade *proto.UpgradeStatus
+	down    bool
 }
 
 // reply answers a command the bridge sent (from next) with payload, on
@@ -85,7 +90,7 @@ func (f *fakeDund) hello(c net.Conn, cmd proto.Command, h *proto.Hello) {
 	if b == "" {
 		b = "test"
 	}
-	ev := proto.NewEvent(&proto.HelloReply{Version: b, Coordinated: true, Commands: f.dundCmds})
+	ev := proto.NewEvent(&proto.HelloReply{Version: b, Coordinated: true, Commands: f.dundCmds, Upgrade: f.upgrade})
 	ev.Re = cmd.CID
 	if f.protoV != 0 {
 		ev.V = f.protoV
@@ -114,6 +119,8 @@ func (f *fakeDund) broadcast(p any) {
 // The tests that do not set the config's events wait for them briefly.
 func init() {
 	configWait, settleWait, presencePing = 50*time.Millisecond, 150*time.Millisecond, 300*time.Millisecond
+	// Not the dun config of the machine the tests run on.
+	provisionalConfig = func() (*proto.Settings, []proto.ModelProvider) { return nil, nil }
 }
 
 func newFakeDund(t *testing.T) *fakeDund {
@@ -121,6 +128,12 @@ func newFakeDund(t *testing.T) *fakeDund {
 }
 
 func (f *fakeDund) dial() (net.Conn, error) {
+	f.mu.Lock()
+	down := f.down
+	f.mu.Unlock()
+	if down {
+		return nil, errors.New("connection refused")
+	}
 	c, s := net.Pipe()
 	go f.serve(s)
 	return c, nil

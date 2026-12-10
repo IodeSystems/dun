@@ -130,12 +130,31 @@ type session struct {
 	bad      *errDund
 	relink   chan *link // retryBad's link, for run
 	retryMu  sync.Mutex // one retryBad at a time
+
+	// args are the engine flags the session was created with: a restarted
+	// dund that dropped it is asked to start it again with them
+	// (resubscribe).
+	args []string
+	// upgrade is dund's pending upgrade as it last said it (nil: none);
+	// upgradeSaid the notice last said in a prompt (pending.go).
+	upgrade     *proto.UpgradeStatus
+	upgradeSaid string
+	// linkUp is closed while the session has a link, and replaced when the
+	// link is lost; lost: the reconnect gave up (awaitLink).
+	linkUp chan struct{}
+	lost   bool
 }
 
 func newSession(ctx context.Context, id, cwd string, p peer, log *slog.Logger, dial func() (net.Conn, error), replay bool) *session {
 	return &session{id: id, cwd: cwd, ctx: ctx, peer: p, log: log, dial: dial,
 		replay: replay, ready: make(chan struct{}), commands: map[string]bool{}, reportCh: make(chan struct{}, 1),
-		cfgAcks: map[string]chan string{}, cfgWake: make(chan struct{}), relink: make(chan *link)}
+		cfgAcks: map[string]chan string{}, cfgWake: make(chan struct{}), relink: make(chan *link), linkUp: closedChan()}
+}
+
+func closedChan() chan struct{} {
+	c := make(chan struct{})
+	close(c)
+	return c
 }
 
 // update sends one session/update; a failed write is logged, as the
@@ -238,6 +257,7 @@ func (s *session) run(l *link) {
 		s.mu.Lock()
 		closed := s.closed
 		s.link = nil
+		s.linkUp = make(chan struct{})
 		s.mu.Unlock()
 		if closed || s.ctx.Err() != nil {
 			return
@@ -248,6 +268,10 @@ func (s *session) run(l *link) {
 			continue
 		}
 		if bad == nil {
+			s.mu.Lock()
+			s.lost = true
+			close(s.linkUp) // a prompt waiting for the link fails now
+			s.mu.Unlock()
 			s.failAll(errors.New("lost the connection to dund: " + err.Error()))
 			return
 		}
@@ -311,15 +335,63 @@ func (s *session) connect() (*link, *errDund) {
 	s.mu.Lock()
 	after, epoch := s.seq, s.epoch
 	s.mu.Unlock()
-	if _, err := l.call(s.id, &proto.Subscribe{After: after, Epoch: epoch}); err != nil {
+	if err := s.resubscribe(l, after, epoch); err != nil {
+		s.log.Info("acp: resubscribe", "session", s.id, "err", err)
 		l.close()
 		return nil, nil
 	}
 	s.mu.Lock()
 	s.link = l
+	select {
+	case <-s.linkUp:
+	default:
+		close(s.linkUp)
+	}
 	s.mu.Unlock()
-	s.reportClient(true) // a new connection: dund knows nothing of this one
+	s.relinkUpgrade(l.upgrade, b) // a restarted dund has none pending
+	s.reportClient(true)          // a new connection: dund knows nothing of this one
 	return l, nil
+}
+
+// awaitLink: a prompt that comes while dund restarts (the link is lost and
+// the bridge redials) waits for the new link instead of failing, and the
+// editor is told why it waits.
+func (s *session) awaitLink() {
+	s.mu.Lock()
+	l, up, done := s.link, s.linkUp, s.bad != nil || s.closed || s.lost
+	said := s.upgrade != nil // the prompt's upgrade note said it (sayUpgrade)
+	s.mu.Unlock()
+	if l != nil || done {
+		return
+	}
+	if !said {
+		s.text("[dun] dund is restarting; this prompt is sent once the bridge has reconnected.\n\n")
+	}
+	select {
+	case <-up:
+	case <-time.After(reconnectFor):
+	case <-s.ctx.Done():
+	}
+}
+
+// resubscribe subscribes the new link after the last event seen. A dund
+// that restarted does not keep a session nothing was asked in yet (an
+// editor's session/new with no prompt so far): it answers "no such
+// session", and the bridge starts it again under its id (Create with
+// Resume: the engine starts the conversation under that id), so the
+// editor's session goes on. Before 2026-12-09 the bridge retried the
+// subscribe for two minutes, silently, and every prompt failed.
+func (s *session) resubscribe(l *link, after uint64, epoch string) error {
+	_, err := l.call(s.id, &proto.Subscribe{After: after, Epoch: epoch})
+	if err == nil || !strings.Contains(err.Error(), "no such session") || s.cwd == "" {
+		return err
+	}
+	s.log.Info("acp: dund does not have the session; starting it again", "session", s.id)
+	if _, err := l.call("", &proto.Create{Workspace: s.cwd, Args: s.args, Resume: s.id}); err != nil {
+		return err
+	}
+	_, err = l.call(s.id, &proto.Subscribe{After: after, Epoch: epoch})
+	return err
 }
 
 // retryBad: with a dund the bridge could not use, one more try (the person
@@ -497,6 +569,7 @@ func (s *session) handle(ev proto.Event) {
 		if p.State == "restarting" && s.sawBuild != nil {
 			s.sawBuild(p.Version)
 		}
+		s.onUpgrade(p) // said in the editor (pending.go)
 	case *proto.EngineState:
 		if p.State == "started" {
 			go s.sendOffer() // a new engine has none

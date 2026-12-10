@@ -75,6 +75,7 @@ func (l *link) hello(build string) (string, error) {
 		return "", &errDund{fmt.Sprintf("dund answered hello with %q, not hello: stop dund (%s) and send the prompt again", ev.Type, killLine())}
 	}
 	l.dundCmds = r.Commands // dund's own commands (dundcmd.go); none from an older dund
+	l.upgrade = r.Upgrade   // the pending upgrade, nil for none (pending.go)
 	return r.Version, nil
 }
 

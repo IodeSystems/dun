@@ -25,6 +25,8 @@ type link struct {
 	early []proto.Event
 	// dundCmds are dund's own commands, from its hello reply (dundcmd.go).
 	dundCmds []proto.CommandSpec
+	// upgrade is the pending upgrade dund's hello reply named (pending.go).
+	upgrade *proto.UpgradeStatus
 }
 
 // callWait bounds a call: a create waits for a new engine to name its

@@ -266,6 +266,11 @@ func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.M
 	s.dundCmds = l.dundCmds // offered with the engine's, at the first snapshot's
 	s.trace = a.trace
 	s.build, s.sawBuild = a.version, a.sawBuild
+	s.upgrade = l.upgrade // said at the first prompt (pending.go)
+	s.args = a.args
+	if resume == "" {
+		s.cfg.provisional, s.cfg.saved = provisionalConfig() // the model option before the engine's (config.go)
+	}
 	a.mu.Lock()
 	s.caps = a.caps
 	o := sessionOffer(a.offer, cwd, mcpServers)
@@ -335,6 +340,7 @@ func (a *Agent) Prompt(_ context.Context, p sdk.PromptRequest) (sdk.PromptRespon
 	s.presence() // a slash command goes as a control, which cancels nothing
 	s.resendPlan()
 	s.sayHeld()
+	s.sayUpgrade() // dund's pending upgrade, and that this prompt runs (pending.go)
 	if a.trace != nil {
 		s.mu.Lock()
 		running := len(s.prompts) > 0

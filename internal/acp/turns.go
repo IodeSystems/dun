@@ -83,6 +83,7 @@ func (s *session) submit(text string, imgs ...proto.Image) (*prompt, error) {
 	if err := s.retryBad(); err != nil {
 		return nil, err
 	}
+	s.awaitLink() // dund restarting: sent once it is back
 	// A /login that is not sent on (form.go): it may hold a key, or the
 	// editor shows no forms.
 	if reply := s.loginPrompt(text); reply != "" {
