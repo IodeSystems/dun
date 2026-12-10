@@ -3,9 +3,12 @@
 # Each tool is RUN, not only found on PATH: a Homebrew node whose dylib was
 # upgraded away (dyld: Library not loaded) is on PATH and still dead.
 #
-# Usage: tools/doctor.sh [--fix] [target...]
+# Usage: tools/doctor.sh [--fix] [--release] [target...]
 #   No targets checks everything; with targets, only the tools they need, and
 #   the exit code says whether they can run (make web/webapp call it so).
+#   --release (make doctor RELEASE=1) checks the release and site tools too
+#   (gh, minisign, websign, hz-client): a full check without it notes them
+#   and does not fail on them, since building and testing need none.
 #   --fix (make doctor FIX=1) installs what is missing or broken, then checks
 #   again: apt on Debian/Ubuntu (sudo when not root), brew on macOS. Go and
 #   node come from go.dev and nodejs.org, sha256-checked, into /usr/local:
@@ -15,10 +18,12 @@ set -u
 cd "$(dirname "$0")/.."
 
 fix=0
+release=0
 targets=()
 for a in "$@"; do
 	case "$a" in
 	--fix) fix=1 ;;
+	--release) release=1 ;;
 	*) targets+=("$a") ;;
 	esac
 done
@@ -78,6 +83,21 @@ owner() {
 	check "$@"
 }
 
+# reltool <name> <used by> <hint> <cmd...>: a release or site tool (gh,
+# minisign). A full check without --release only notes it; --release, or a
+# release target named, checks it, and --fix then installs it.
+reltool() {
+	if [ "$all" = 1 ] && [ "$release" = 0 ]; then
+		if command -v "$1" >/dev/null 2>&1; then
+			info "$1" "on PATH (only for: $2; make doctor RELEASE=1 checks it)"
+		else
+			info "$1" "not installed (only for: $2; make doctor RELEASE=1 FIX=1 installs it)"
+		fi
+		return
+	fi
+	check "$@"
+}
+
 # check <name> <used by> <fix> <cmd...>: run cmd; its first output line is the version.
 check() {
 	local name=$1 used=$2 hint=$3
@@ -115,7 +135,7 @@ run_checks() {
 		check pnpm "web, webapp, dist" "make doctor FIX=1 (npm i -g pnpm@$PNPM_MAJOR)" pnpm --version
 	fi
 	if needed stage release; then
-		check gh "stage, release" "$(brewfix gh 'make doctor FIX=1 (apt-get install gh)')" gh --version
+		reltool gh "stage, release" "$(brewfix gh 'make doctor FIX=1 (apt-get install gh)')" gh --version
 	fi
 	if needed release; then
 		# websign has no version flag; bare, it prints its usage and exits 2.
@@ -123,7 +143,7 @@ run_checks() {
 			bash -c 'websign 2>&1 | grep -q "websign sign" && echo "runs"'
 	fi
 	if needed site site-push; then
-		check minisign "site (signed registry)" "$(brewfix minisign 'make doctor FIX=1 (apt-get install minisign)')" minisign -v
+		reltool minisign "site (signed registry)" "$(brewfix minisign 'make doctor FIX=1 (apt-get install minisign)')" minisign -v
 	fi
 	if needed site-push; then
 		owner hz-client "site-push" "the owner's tool: not installed by --fix; HZ_URL and HZ_TOKEN are the site service's" hz-client --version

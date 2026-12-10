@@ -45,8 +45,8 @@ WEB_ROOT := $(if $(XDG_DATA_HOME),$(XDG_DATA_HOME),$(HOME)/.local/share)/dun/web
 
 .PHONY: doctor fresh-build build install install-launcher run test test-clients test-pinned test-changed test-pkg clean schema web ux webapp notices dist stage release sign-release site site-push
 
-doctor: ## check the toolchain each target needs, each tool run, not just found; FIX=1 installs it (apt or brew) (tools/doctor.sh)
-	@tools/doctor.sh $(if $(FIX),--fix)
+doctor: ## check the toolchain to build and test, each tool run, not just found; FIX=1 installs it (apt or brew); RELEASE=1 adds the release and site tools (tools/doctor.sh)
+	@tools/doctor.sh $(if $(FIX),--fix) $(if $(RELEASE),--release)
 
 fresh-build: ## build this tree on a fresh ubuntu:24.04 container from the README steps alone (TEST=1 adds make test; docker)
 	@tools/fresh-build.sh
