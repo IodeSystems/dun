@@ -4829,3 +4829,28 @@ What was wrong in the bridge, and fixed:
 Not done: session/new cannot answer before `create` does, since the
 session id is the engine's, and no session/update can be sent before the
 editor has an id.
+
+## `dun dund version`: which processes run the old build (Carl 2026-12-09)
+
+- **Why**: after `make install` Carl could not tell which processes still
+  ran the old build. With ACP there are three kinds that outlive an
+  install: the `dun acp` bridge the editor keeps alive, dund itself, and
+  each live session's engine (an engine on the engine link keeps running
+  across a dund restart, so it can lag dund).
+- **What**: `dun dund version` (internal/dundcli/versioncmd.go) prints the
+  installed build (this binary's), dund's (its hello reply), each live
+  session's engine's and each connected client's, and marks STALE the ones
+  that differ from the installed build, each with its one-line fix: a
+  bridge, restart the agent in the editor; an engine, `/upgrade now` in
+  the session or a new session; dund, its pending upgrade (`/upgrade
+  now`), else `dun` from this build or `dun dund service restart`. A build
+  a process did not say is "unknown", never stale. When dund does not
+  answer it says so, as `status` does. `--json` prints the report.
+- **Plumbing**: dund already knew every client's build (the connection's
+  `hello`, kept for upgrades) and each engine's (its `ready`, its link
+  hello); neither reached the session list. `ClientState.Version` is now
+  filled by dund from the connection's hello when it lists (so neither
+  client changed, and the order of hello and `client_state` does not
+  matter), and `SessionSummary.Engine` is the running engine's build.
+- **Not done**: a bridge that has opened no session is invisible to dund's
+  session list, so it is not listed.

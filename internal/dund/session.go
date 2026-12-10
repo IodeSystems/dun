@@ -87,6 +87,9 @@ type session struct {
 	// the session list (summary).
 	lastEv   string
 	lastEvAt time.Time
+	// engBuild is the running engine's build (SessionSummary.Engine): its
+	// link hello's at attach or adopt, then its ready's. "" when none runs.
+	engBuild string
 	// clients are what each attached connection said it is (client_state),
 	// by connection; dropped when it detaches, leaves or closes.
 	clients map[*conn]proto.ClientState
@@ -184,6 +187,10 @@ func (s *session) track(ev proto.Event) {
 	s.lastActive = time.Now()
 	s.lastEv, s.lastEvAt = ev.Type, s.lastActive
 	switch p := ev.Payload.(type) {
+	case *proto.Ready:
+		if p.Version != "" {
+			s.engBuild = p.Version
+		}
 	case *proto.TurnState:
 		s.turnStated = true
 		s.inTurn = p.Phase != proto.PhaseIdle
@@ -397,12 +404,20 @@ func (s *session) summary() proto.SessionSummary {
 	case s.inTurn:
 		state = proto.SessionBusy
 	}
-	lastEv, lastEvAt := s.lastEv, s.lastEvAt
+	lastEv, lastEvAt, engBuild := s.lastEv, s.lastEvAt, s.engBuild
 	clients := make([]proto.ClientState, 0, len(s.clients))
-	for _, c := range s.clients {
-		clients = append(clients, c)
+	conns := make([]*conn, 0, len(s.clients))
+	for c, st := range s.clients {
+		clients, conns = append(clients, st), append(conns, c)
 	}
 	s.actMu.Unlock()
+	// Each client's build is its connection's hello, whenever that came
+	// (before or after its client_state). Read outside actMu, a leaf lock.
+	for i, c := range conns {
+		if b := c.helloBuild(); b != "" {
+			clients[i].Version = b
+		}
+	}
 	if mt, ok := transcriptTime(s.workspace, s.id); ok {
 		last = mt
 	}
@@ -421,12 +436,25 @@ func (s *session) summary() proto.SessionSummary {
 		Members: slices.Clone(s.members), Running: s.running, LastSeq: s.log.Last(), Epoch: s.log.Epoch(), Persist: s.persist,
 		Attached: attached, LastEvent: lastEv, LastEventAt: rfc3339(lastEvAt)}
 	if s.running {
-		sum.State = state
+		sum.State, sum.Engine = state, engBuild
 	}
 	if len(clients) > 0 {
 		sum.Clients = clients
 	}
 	return sum
+}
+
+// setEngBuild resets the engine's build to what eng said in its link hello
+// ("" for an engine on stdio, until its ready says), or to "" when eng has
+// exited (s.eng is no longer it). Called with mu held; takes actMu, a leaf.
+func (s *session) setEngBuild(eng Engine) {
+	b := ""
+	if le, ok := eng.(*linkEngine); ok && s.eng == eng {
+		b = le.hello.Version
+	}
+	s.actMu.Lock()
+	s.engBuild = b
+	s.actMu.Unlock()
 }
 
 // setClient records what connection c said it is (client_state).
@@ -604,6 +632,7 @@ func (s *session) exited(eng Engine, err error) {
 		return
 	}
 	s.eng, s.running = nil, false
+	s.setEngBuild(eng)
 	reason := "engine exited"
 	if err != nil {
 		reason = "engine exited: " + err.Error()
@@ -687,6 +716,7 @@ func (s *session) spawnArgs() []string {
 func (s *session) attach(eng Engine, sc *bufio.Scanner) {
 	s.eng, s.engDone = eng, make(chan struct{})
 	s.running, s.stopping, s.gaveUp = true, false, false
+	s.setEngBuild(eng)
 	s.log.Append(proto.NewEvent(&proto.EngineState{State: "started"}))
 	go s.readEvents(eng, s.engDone, sc, s.historyReason())
 	if _, linked := eng.(*linkEngine); linked {

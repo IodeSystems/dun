@@ -112,3 +112,74 @@ func TestSummaryEpoch(t *testing.T) {
 		t.Fatalf("epoch %q, log's %q", got.Epoch, s.log.Epoch())
 	}
 }
+
+// A client's build is its connection's hello, said before or after its
+// client_state; one that sent no hello has none (`dun dund version`).
+func TestSessionListClientBuilds(t *testing.T) {
+	svc, _, _ := newSvc(t)
+	sock := filepath.Join(t.TempDir(), "dund.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go NewServer(svc, UnixPeer).Serve(ln)
+	me := "unix:" + strconv.Itoa(os.Getuid())
+	hello := func(cid string) func(proto.Event) bool {
+		return func(ev proto.Event) bool { return ev.Re == cid }
+	}
+
+	a := dial(t, sock)
+	a.send("h1", "", &proto.Hello{Version: "v1-old"})
+	a.until(hello("h1"))
+	a.send("c1", "", &proto.Create{Workspace: t.TempDir()})
+	id := a.until(ackOf("c1")).Session
+	a.send("c2", id, &proto.Subscribe{})
+	a.until(ackOf("c2"))
+	a.send("c3", id, &proto.ClientState{Kind: proto.ClientACP})
+	a.until(ackOf("c3"))
+	b := dial(t, sock)
+	b.send("c4", id, &proto.Subscribe{})
+	b.until(ackOf("c4"))
+	b.send("c5", id, &proto.ClientState{Kind: proto.ClientTUI})
+	b.until(ackOf("c5"))
+
+	builds := func() map[string]string {
+		for _, s := range svc.List(me) {
+			if s.ID == id {
+				m := map[string]string{}
+				for _, c := range s.Clients {
+					m[c.Kind] = c.Version
+				}
+				return m
+			}
+		}
+		t.Fatal("session not listed")
+		return nil
+	}
+	if got := builds(); got[proto.ClientACP] != "v1-old" || got[proto.ClientTUI] != "" {
+		t.Fatalf("builds: %v", got)
+	}
+	// A hello after the client_state counts too.
+	b.send("h2", "", &proto.Hello{Version: "v2"})
+	b.until(hello("h2"))
+	if got := builds(); got[proto.ClientACP] != "v1-old" || got[proto.ClientTUI] != "v2" {
+		t.Fatalf("builds after hello: %v", got)
+	}
+}
+
+// The engine's build is its ready's, while it runs.
+func TestSummaryEngineBuild(t *testing.T) {
+	s := &session{running: true, log: proto.NewLog("s1", 16), id: "s1", workspace: t.TempDir()}
+	if got := s.summary(); got.Engine != "" {
+		t.Fatalf("before ready: %q", got.Engine)
+	}
+	s.track(proto.NewEvent(&proto.Ready{Version: "v7"}))
+	if got := s.summary(); got.Engine != "v7" {
+		t.Fatalf("after ready: %q", got.Engine)
+	}
+	s.running = false
+	if got := s.summary(); got.Engine != "" {
+		t.Fatalf("stopped: %q", got.Engine)
+	}
+}

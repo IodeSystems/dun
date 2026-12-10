@@ -9,6 +9,7 @@
 //	dund rag         search and fill the retrieval indexes (docs/rag.md)
 //	dund enable|disable web|tui   the HTTP listener and /tui, at runtime (web.go)
 //	dund status|name|connect|pair|unpair|peers   peer dunds (peercmd.go)
+//	dund version     the installed build beside dund's, each engine's and each client's (versioncmd.go)
 //
 // Paths: $DUN_HOME (default ~/.dun) holds dund.sock (0600), mcp.sock (0600:
 // MCP tools for a shell, docs/mcpx-protocol.md), dund.pid, the
@@ -136,7 +137,7 @@ func newRoot() *cobra.Command {
 	root.PersistentFlags().StringVar(&l.home, "home", "", "state directory (default $DUN_HOME, else ~/.dun)")
 	root.PersistentFlags().StringVar(&l.sock, "socket", "", "unix socket (default <home>/dund.sock)")
 	root.AddCommand(serveCmd(l), sessionsCmd(l), tokenCmd(l), serviceCmd(l), schemaCmd(), ragCmd(l), enableCmd(l), disableCmd(l),
-		statusCmd(l), nameCmd(l), connectCmd(l), pairCmd(l), unpairCmd(l), peersCmd(l), addressCmd(l))
+		statusCmd(l), nameCmd(l), connectCmd(l), pairCmd(l), unpairCmd(l), peersCmd(l), addressCmd(l), versionCmd(l))
 	addPS(root, l)
 	return root
 }

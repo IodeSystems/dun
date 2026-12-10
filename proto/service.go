@@ -363,6 +363,10 @@ type SessionSummary struct {
 	// Clients are the clients attached now: each one's own client_state, and
 	// a "headless" entry for each attached client that sent none.
 	Clients []ClientState `json:"clients,omitempty"`
+	// Engine is the running engine's build: its ready's Version, else its
+	// link hello's. "" when no engine runs or it has not said (`dun dund
+	// version` marks one that differs from the installed binary).
+	Engine string `json:"engine,omitempty"`
 }
 
 // Session states (SessionSummary.State).
@@ -387,6 +391,11 @@ type ClientState struct {
 	// PendingSince is when the oldest was sent (RFC3339, UTC).
 	Pending      int    `json:"pending,omitempty"`
 	PendingSince string `json:"pending_since,omitempty"`
+	// Version is the client's own build, from the hello its connection
+	// sent; dund fills it in the session list ("" when it sent none). An
+	// editor keeps an ACP bridge alive across `make install`, so this is
+	// how `dun dund version` finds one on the old build.
+	Version string `json:"version,omitempty"`
 }
 
 // Client kinds (ClientState.Kind).

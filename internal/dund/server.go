@@ -207,6 +207,13 @@ type conn struct {
 	told map[string]bool
 }
 
+// helloBuild is the build the client said in its hello; "" for none.
+func (c *conn) helloBuild() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.build
+}
+
 // forgetClient drops what this connection told session id it is.
 func (c *conn) forgetClient(id string) {
 	c.mu.Lock()

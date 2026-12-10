@@ -207,6 +207,18 @@ from `track`), and `clients`.
 - Compatibility: an older dund does not know `client_state`, forwards it to
   the engine as any other command, and the engine's input loop ignores an
   unknown type (cmd/dun/inputstream.go): no error, no state shown.
+- **Builds** (Carl 2026-12-09): each client's `version` is the build its
+  connection's `hello` named, filled by dund when it lists (a hello before
+  or after the `client_state` counts; none, ""). The summary's `engine` is
+  the running engine's build: its link hello's at attach or adoption, then
+  its `ready`'s. `dun dund version` prints the installed build beside
+  dund's (hello), each live session's engine's and each client's, marks
+  the ones that differ STALE with the one-line fix (bridge: restart the
+  agent in the editor; engine: `/upgrade now` or a new session; dund: its
+  pending upgrade, else what starts one), and says so when dund does not
+  answer. `--json` prints the same report. Headless clients and stopped
+  sessions with no client are left out; a bridge shows only once it has a
+  session.
 
 ## Remote API
 
