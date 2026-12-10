@@ -10,8 +10,8 @@
     "test": "jest",
     "typecheck": "graphql-codegen --config codegen.ts && tsc --noEmit && tsc -p public/tsconfig.json",
     "lint": "oxlint --type-aware",
-    "export:web": "expo export --platform web",
-    "export:android": "expo export --platform android",
+    "export:web": "graphql-codegen --config codegen.ts && expo export --platform web",
+    "export:android": "graphql-codegen --config codegen.ts && expo export --platform android",
     "gen": "graphql-codegen --config codegen.ts",
     "format:check": "prettier --check ."
   },
