@@ -97,6 +97,23 @@ func TestSlashPlanSummary(t *testing.T) {
 	r.ed.waitSaid(t, "plan summary")
 }
 
+// The bare /context answers with the context as text, one control event:
+// the window, the system prompt, what shaped it (Carl 2026-12-09: "/context
+// is missing" in an editor).
+func TestSlashContext(t *testing.T) {
+	r, sid := slashRig(t, "context")
+	ch := r.prompt(sid, "/context")
+	sentSlash(t, r, "context")
+	r.d.emit(&proto.ControlEvent{ID: "context", Message: "window\n  used:         50,000 of 200,000 tokens (25%), the last request\n\nsettings\n  max 200,000 tokens"})
+	if res := waitPrompt(t, ch); res.stop != sdk.StopReasonEndTurn {
+		t.Fatalf("prompt: %+v", res)
+	}
+	said := r.ed.waitSaid(t, "50,000 of 200,000 tokens")
+	if !strings.Contains(said, "max 200,000 tokens") {
+		t.Errorf("said %q", said)
+	}
+}
+
 // /mcp tools answers with the tools' data: its text is the agent's.
 // i_1m99h9epd9wgnp38dak8ey.
 func TestSlashMcpTools(t *testing.T) {

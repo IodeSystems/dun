@@ -128,6 +128,31 @@ type sideCallStats struct {
 	costCalls int
 }
 
+// contextSlash is /context in this TUI (engineSlash): bare, the context
+// screen; config alone, the picker (the flags with their values,
+// contextChoices); config loops …, loop detection (cmd/dun/loopscmd.go);
+// config with flags, the settings (ctxconfig). Another client sends the line
+// and the engine answers bare /context with text (cmd/dun/contextview.go).
+func (m *tuiModel) contextSlash(args []string) {
+	if len(args) == 0 || !strings.EqualFold(args[0], "config") {
+		m.openStats(statsContext)
+		return
+	}
+	if len(args) == 1 {
+		m.input.SetValue("/context config ")
+		m.input.CursorEnd()
+		m.paletteSel = 0
+		return
+	}
+	id, action := "ctxconfig", strings.Join(args[1:], " ")
+	if strings.EqualFold(args[1], "loops") {
+		id, action = "loops", strings.Join(args[2:], " ")
+	}
+	if !m.proc.controlCmd(id, action) {
+		m.append(StErr.Render("no engine right now — /reconnect first"))
+	}
+}
+
 // showConfig appends the running session's LLM settings to the conversation.
 // The wizard (`dun --setup`) is a terminal flow — bubbletea owns stdin here — so
 // this is read-only + a pointer to it.

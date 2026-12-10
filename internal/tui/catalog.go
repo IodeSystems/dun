@@ -5,12 +5,15 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/iodesystems/dun/internal/enginecmd"
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/numfmt"
 	"github.com/iodesystems/dun/internal/textfmt"
+	"github.com/iodesystems/dun/proto"
 )
 
 // The engine's catalog event: the skills in reach and the running MCP
@@ -57,11 +60,27 @@ var groupOrder = []string{"setup", "tools", "session", "git", "memory", "prompts
 var tuiGroup = map[string]string{
 	"login": "setup", "provider": "setup", "model": "setup", "mcp add": "setup", "help": "setup", "config": "setup", "logout": "setup",
 	"skill":  "tools",
-	"status": "session", "context": "session", "usage": "session", "who": "session", "resume": "session", "new": "session", "persist": "session", "exit": "session", "close": "session", "splash": "session",
+	"status": "session", "usage": "session", "who": "session", "resume": "session", "new": "session", "persist": "session", "exit": "session", "close": "session", "splash": "session",
 	"reconnect": "client", "mouse": "client",
 	"reload": "maintenance", "upgrade": "maintenance", "version": "maintenance", "repaint": "maintenance",
 	"trace": "maintenance",
 }
+
+// tuiRuns are the engine's commands this TUI carries out itself, whatever
+// the engine: /context's screen, its picker and its controls (contextSlash;
+// the engine's since 2026-12-09, for an ACP editor's text).
+var tuiRuns = map[string]bool{"context": true}
+
+// tuiRunsSpecs are tuiRuns' entries in this build's engine list.
+var tuiRunsSpecs = sync.OnceValue(func() []proto.CommandSpec {
+	var out []proto.CommandSpec
+	for _, c := range enginecmd.OwnCommands("") {
+		if tuiRuns[c.Name] {
+			out = append(out, c)
+		}
+	}
+	return out
+})
 
 // debugCommands are for working on dun itself: /help and the / palette leave
 // them out (/help --debug lists them), and they run when typed by their full
@@ -90,6 +109,15 @@ func (m tuiModel) allSlash() []slashCmd {
 	}
 	for _, c := range SlashCommands {
 		rs = append(rs, ranked{c, groupRank(tuiGroup[c.Name])})
+	}
+	// The engine commands this TUI runs itself (engineSlash), listed before
+	// the engine's list comes, or when an older engine's lacks them: their
+	// screens need no engine. Each one once.
+	for _, own := range tuiRunsSpecs() {
+		if slices.ContainsFunc(m.engineCmds, func(c engineCmd) bool { return c.name == own.Name }) {
+			continue
+		}
+		rs = append(rs, ranked{slashCmd{own.Name, own.Usage, own.Description, engineSlash(own.Name)}, groupRank(own.Group)})
 	}
 	for _, p := range m.prompts {
 		rs = append(rs, ranked{m.promptCmd(p), groupRank("prompts")})
@@ -341,6 +369,14 @@ func engineSlash(name string) func(m *tuiModel, args []string) tea.Cmd {
 			nm, cmd := m.interrupt()
 			*m = nm.(tuiModel)
 			return cmd
+		}
+		// /context is the engine's (an ACP editor's text, enginecmd), but
+		// this TUI keeps its own: bare, the screen; bare config, the
+		// picker; config and config loops go as the controls they were
+		// before /context was the engine's, which every engine takes.
+		if name == "context" {
+			m.contextSlash(args)
+			return nil
 		}
 		if m.engineLacks(name, args) {
 			m.append(warnLine(m.engineOldLine(name, args)))

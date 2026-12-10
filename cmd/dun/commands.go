@@ -369,6 +369,20 @@ func routeSlash(line string, r slashRoutes) {
 		default:
 			r.reply("usage: /session-review [session id] | extract <n>|all")
 		}
+	case "context":
+		// Bare, the context as text (contextview.go); config, the settings
+		// (ctxconfig: bare reports them); config loops, loop detection
+		// (loopscmd.go). The TUI keeps its screen and picker (engineSlash).
+		switch {
+		case len(args) == 0:
+			r.control(name, "")
+		case arg(0) == "config" && arg(1) == "loops":
+			r.control("loops", strings.Join(args[2:], " "))
+		case arg(0) == "config":
+			r.control("ctxconfig", strings.Join(args[1:], " "))
+		default:
+			r.reply("usage: /context [config [--max N] [--compact-buffer N] [--tool-lod N] [--recap-nudge N] | config loops [off|count|cut | tolerance N|default | tools N|count|default]]")
+		}
 	case "effort":
 		r.control(name, arg(0))
 	case "model":

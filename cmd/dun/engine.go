@@ -422,6 +422,13 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			go func() { em.emit(skillFileEvent(ctx, h, action)) }()
 			return
 		}
+		// The bare /context: the window, the system prompt, what shaped the
+		// context and the settings, as text (contextview.go). The TUI opens
+		// its screen and does not ask.
+		if id == "context" {
+			em.emit(&proto.ControlEvent{ID: id, Action: action, Message: contextView(h, &em.ctx)})
+			return
+		}
 		// /context config [--max N] [--compact-buffer N] [--tool-lod N]
 		// [--recap-nudge N] [--ceiling N]: saved for this model (dun/window.go);
 		// bare, the settings in force.

@@ -538,7 +538,7 @@ func TestTUI_CommandPalette(t *testing.T) {
 	if !m.paletteActive() {
 		t.Fatal("typing / should open the command palette")
 	}
-	if want := len(SlashCommands) - len(debugCommands); len(m.paletteMatches()) != want {
+	if want := len(SlashCommands) + len(tuiRuns) - len(debugCommands); len(m.paletteMatches()) != want {
 		t.Fatalf("bare / should list all %d commands but the debug ones, got %d", want, len(m.paletteMatches()))
 	}
 	// Filter down to /config.

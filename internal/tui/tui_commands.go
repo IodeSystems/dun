@@ -197,30 +197,6 @@ func init() {
 		{"sessions", "", "the sessions dund runs, every workspace: clients, busy or idle, editor prompts waiting, last event; SPINNING where an editor waits on a turn dun does not run", sessionsSlash},
 		{"status", "", "this session: build, workspace, model, tools and servers", func(m *tuiModel, _ []string) tea.Cmd { m.statusSlash(); return nil }},
 		{"logout", "<provider>", "log out of an AI service: forget its address and key", logoutSlash},
-		{"context", "[config [--max N] [--compact-buffer N] [--tool-lod N] [--recap-nudge N] | config loops [off|count|cut | tolerance N|default | tools N|count|default]]", "the context screen (tabs: context, usage, spend): the window, the system prompt, compaction, recaps, truncation; config: the window, the reply's buffer, tool-result stubs and the recap reminder, saved for this model; config loops: loop detection in the model's replies, saved for every session", func(m *tuiModel, args []string) tea.Cmd {
-			if len(args) > 0 && strings.EqualFold(args[0], "config") {
-				// Bare: the picker (the flags with their values, contextChoices).
-				if len(args) == 1 {
-					m.input.SetValue("/context config ")
-					m.input.CursorEnd()
-					m.paletteSel = 0
-					return nil
-				}
-				// config loops …: loop detection (cmd/dun/loopscmd.go).
-				if len(args) > 1 && strings.EqualFold(args[1], "loops") {
-					if !m.proc.controlCmd("loops", strings.Join(args[2:], " ")) {
-						m.append(StErr.Render("no engine right now — /reconnect first"))
-					}
-					return nil
-				}
-				if !m.proc.controlCmd("ctxconfig", strings.Join(args[1:], " ")) {
-					m.append(StErr.Render("no engine right now — /reconnect first"))
-				}
-				return nil
-			}
-			m.openStats(statsContext)
-			return nil
-		}},
 		{"usage", "[spend [reconcile <usd> | budget <usd>|off | login] | repairs | perf]", "this session's tokens, cache, cost and limits, this month's spend and budget, and tokens by model: a screen with tabs (tab moves, esc closes); spend: the Spend tab, reconcile takes the real figure off the Console, budget sets the monthly budget; repairs: the month's repairs, retries and tool errors by model and what they cost; perf: frame and command times, and round latency by model", func(m *tuiModel, args []string) tea.Cmd {
 			if len(args) == 0 {
 				m.openStats(statsUsage)

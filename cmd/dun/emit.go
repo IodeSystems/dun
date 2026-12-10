@@ -205,6 +205,8 @@ type emitter struct {
 	rounds proto.RoundState
 	// fs is the editor_fs requests waiting for the ACP bridge (editorfs.go).
 	fs *editorFS
+	// ctx counts what shaped the context, for the bare /context (contextview.go).
+	ctx ctxTally
 }
 
 func (e *emitter) emit(payload any) {
@@ -232,6 +234,7 @@ func (e *emitter) emit(payload any) {
 	if onReply != nil {
 		onReply(payload)
 	}
+	e.ctx.observe(payload)
 	if turn != nil {
 		turn.observe(payload)
 	}
