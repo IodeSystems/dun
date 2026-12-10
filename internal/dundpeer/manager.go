@@ -1,10 +1,9 @@
 package dundpeer
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
-	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
@@ -14,13 +13,12 @@ import (
 	"net"
 	"net/http"
 	"sort"
-	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/Masterminds/semver/v3"
 	"github.com/gorilla/websocket"
-
-	"github.com/iodesystems/dun/proto"
 )
 
 const (
@@ -33,10 +31,14 @@ const (
 	// pendingMax pairings wait at once, from every host.
 	pendingMax = 16
 
-	hsWait     = 10 * time.Second
-	writeWait  = 10 * time.Second
-	pingEvery  = 30 * time.Second
-	maxBackoff = time.Minute
+	hsWait       = 10 * time.Second
+	writeWait    = 10 * time.Second
+	pingEvery    = 30 * time.Second
+	maxBackoff   = time.Minute
+	drainWait    = 5 * time.Second
+	lingerWait   = 30 * time.Second
+	pollEvery    = 30 * time.Second
+	staggerEvery = 250 * time.Millisecond
 )
 
 var (
@@ -52,24 +54,49 @@ type Config struct {
 	Build string
 	// Notify tells this dund's clients that a pairing waits for its code.
 	Notify func(text string)
-	// V is the protocol version said in hello (proto.Version).
-	V         int
-	Now       func() time.Time
-	Backoff   func(attempt int) time.Duration
-	PingEvery time.Duration
+	// ProtoMin and ProtoMax are the peer protocol versions said in hello
+	// (default ProtoMin, ProtoMax).
+	ProtoMin, ProtoMax int
+	Now                func() time.Time
+	Backoff            func(attempt int) time.Duration
+	PingEvery          time.Duration
+	// Linger is how long a link whose path dropped waits for a redial
+	// before its requests fail.
+	Linger time.Duration
+	// PollEvery is how often the interfaces are checked for a change.
+	PollEvery time.Duration
+	// Stagger is the wait between two parallel dials.
+	Stagger time.Duration
+	// NoForward: this dund forwards no streams between its peers (it is no
+	// hub).
+	NoForward bool
+	// Candidates, when set, is this dund's announcement (tests); else it
+	// is worked out from its listeners, its addresses and Interfaces.
+	Candidates func() []Candidate
+	Interfaces func() ([]IfAddr, error)
+	// Transports by candidate kind, over the defaults (tests).
+	Transports map[string]Transport
 }
 
 // Manager is this dund's side of every peer: identity, peers.json, the
 // /peer endpoint, the links, and the redials.
 type Manager struct {
-	dir       string
-	build     string
-	v         int
-	notify    func(string)
-	now       func() time.Time
-	backoff   func(int) time.Duration
-	pingEvery time.Duration
-	up        websocket.Upgrader
+	dir                string
+	build              string
+	protoMin, protoMax int
+	notify             func(string)
+	now                func() time.Time
+	backoff            func(int) time.Duration
+	pingEvery          time.Duration
+	linger             time.Duration
+	pollEvery          time.Duration
+	stagger            time.Duration
+	forward            bool
+	candFn             func() []Candidate
+	ifsFn              func() ([]IfAddr, error)
+	transports         map[string]Transport
+	up                 websocket.Upgrader
+	seq                atomic.Uint64
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -79,13 +106,25 @@ type Manager struct {
 	id       Identity
 	peers    []Peer
 	links    map[string]*Link // by key
+	sids     map[string][]byte
 	lastErr  map[string]string
 	pending  map[string]*pending // by code
 	tries    map[string][]time.Time
-	dialing  map[string]bool
-	conns    map[*websocket.Conn]bool // handshakes under way
+	keepers  map[string]chan struct{} // a redial loop's wake, by key
+	conns    map[Conn]bool            // handshakes under way
 	handlers map[string]Handler
+	listen   []string
+	cands    []Candidate
 	closed   bool
+
+	fwdMu    sync.Mutex
+	fwd      map[fwdKey]*fwdEnd
+	fwdNext  atomic.Uint64
+	fwdOpens map[string][]time.Time
+
+	// tap, in tests, sees every frame this dund opens on its links (what a
+	// hub could see).
+	tap atomic.Pointer[func([]byte)]
 }
 
 type pending struct {
@@ -108,11 +147,17 @@ func Open(c Config) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := &Manager{dir: c.Dir, build: c.Build, v: c.V, notify: c.Notify, now: c.Now, backoff: c.Backoff, pingEvery: c.PingEvery,
-		id: id, peers: ps, links: map[string]*Link{}, lastErr: map[string]string{}, pending: map[string]*pending{},
-		tries: map[string][]time.Time{}, dialing: map[string]bool{}, conns: map[*websocket.Conn]bool{}, handlers: map[string]Handler{}}
-	if m.v == 0 {
-		m.v = proto.Version
+	m := &Manager{dir: c.Dir, build: c.Build, protoMin: c.ProtoMin, protoMax: c.ProtoMax, notify: c.Notify, now: c.Now,
+		backoff: c.Backoff, pingEvery: c.PingEvery, linger: c.Linger, pollEvery: c.PollEvery, stagger: c.Stagger,
+		forward: !c.NoForward, candFn: c.Candidates, ifsFn: c.Interfaces,
+		id: id, peers: ps, links: map[string]*Link{}, sids: map[string][]byte{}, lastErr: map[string]string{},
+		pending: map[string]*pending{}, tries: map[string][]time.Time{}, keepers: map[string]chan struct{}{},
+		conns: map[Conn]bool{}, handlers: map[string]Handler{}, fwd: map[fwdKey]*fwdEnd{}, fwdOpens: map[string][]time.Time{}}
+	if m.protoMin == 0 {
+		m.protoMin = ProtoMin
+	}
+	if m.protoMax == 0 {
+		m.protoMax = ProtoMax
 	}
 	if m.now == nil {
 		m.now = time.Now
@@ -123,8 +168,26 @@ func Open(c Config) (*Manager, error) {
 	if m.pingEvery == 0 {
 		m.pingEvery = pingEvery
 	}
+	if m.linger == 0 {
+		m.linger = lingerWait
+	}
+	if m.pollEvery == 0 {
+		m.pollEvery = pollEvery
+	}
+	if m.stagger == 0 {
+		m.stagger = staggerEvery
+	}
 	if m.notify == nil {
 		m.notify = func(string) {}
+	}
+	if m.ifsFn == nil {
+		m.ifsFn = SystemAddrs
+	}
+	ws := wsTransport{}
+	m.transports = map[string]Transport{KindLAN: ws, KindPublic: ws, KindOverlay: ws, KindTunnel: ws,
+		KindHub: fwdTransport{m}, KindRelay: relayTransport{}}
+	for k, t := range c.Transports {
+		m.transports[k] = t
 	}
 	// Only another dund dials /peer, and it sends no Origin: a page in a
 	// browser does, and is refused.
@@ -133,6 +196,11 @@ func Open(c Config) (*Manager, error) {
 	m.handlers[ReqPing] = func(context.Context, *Link, json.RawMessage) (any, error) {
 		return map[string]any{"pong": true}, nil
 	}
+	if m.forward {
+		m.handlers[ReqFwdOpen] = m.fwdOpenHandler
+		m.handlers[ReqPeerList] = m.peerListHandler
+	}
+	m.cands = m.workCandidates()
 	return m, nil
 }
 
@@ -141,25 +209,35 @@ func defaultBackoff(n int) time.Duration {
 	return min(d, maxBackoff)
 }
 
-// Start redials every peer this side dialled.
+// Start keeps every peer linked that this side can dial, and watches the
+// interfaces for a change.
 func (m *Manager) Start() {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	for _, p := range m.peers {
-		if p.Dial {
-			m.redialLocked(p.Key)
-		}
+		m.keepLocked(p.Key)
 	}
+	m.mu.Unlock()
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		t := time.NewTicker(m.pollEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-m.ctx.Done():
+				return
+			case <-t.C:
+				m.NetworkChanged()
+			}
+		}
+	}()
 }
 
 // Close ends every link and handshake and stops redialling.
 func (m *Manager) Close() {
 	m.mu.Lock()
 	m.closed = true
-	links := make([]*Link, 0, len(m.links))
-	for _, l := range m.links {
-		links = append(links, l)
-	}
+	links := m.linkList()
 	for c := range m.conns {
 		_ = c.Close()
 	}
@@ -171,8 +249,9 @@ func (m *Manager) Close() {
 	m.wg.Wait()
 }
 
-// Handle answers requests of typ from peers (stage 2's seam: session
-// commands, event streams).
+// Handle answers requests of typ from peers (stage 2b's seam: session
+// commands, event streams). typ is said in hello's caps from the next
+// hello on.
 func (m *Manager) Handle(typ string, h Handler) {
 	m.mu.Lock()
 	m.handlers[typ] = h
@@ -185,11 +264,25 @@ func (m *Manager) handler(typ string) Handler {
 	return m.handlers[typ]
 }
 
+func (m *Manager) logf(format string, args ...any) { log.Printf("dund: "+format, args...) }
+
 // Name is this dund's name.
 func (m *Manager) Name() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.id.Name
+}
+
+// Dir is dund's state dir, where the peer files are.
+func (m *Manager) Dir() string { return m.dir }
+
+// Build is this dund's build.
+func (m *Manager) Build() string { return m.build }
+
+func (m *Manager) self() Identity {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.id
 }
 
 // Fingerprint is this dund's key's.
@@ -203,19 +296,60 @@ func (m *Manager) SetName(n string) error {
 	}
 	m.mu.Lock()
 	m.id.Name = n
+	m.mu.Unlock()
+	m.helloAll()
+	return nil
+}
+
+func (m *Manager) helloAll() {
+	m.mu.Lock()
 	links := m.linkList()
 	m.mu.Unlock()
 	for _, l := range links {
 		go l.sayHello()
 	}
-	return nil
 }
 
 func (m *Manager) hello() Hello {
-	return Hello{Name: m.Name(), Build: m.build, V: m.v}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	caps := []string{ReqHello}
+	for t := range m.handlers {
+		caps = append(caps, t)
+	}
+	sort.Strings(caps)
+	return Hello{Name: m.id.Name, Build: m.build, Min: m.protoMin, Max: m.protoMax, Caps: caps,
+		Candidates: append([]Candidate(nil), m.cands...)}
 }
 
-// Link is the live link to the peer called name; nil when there is none.
+// gotHello keeps the peer's announced candidates (the hubs this side
+// found stay).
+func (m *Manager) gotHello(l *Link, h Hello) {
+	m.mu.Lock()
+	if i := m.indexLocked(l.key); i >= 0 {
+		var cs []Candidate
+		for _, c := range h.Candidates {
+			if c.Kind != KindHub { // a hub is this side's finding, never the peer's word
+				cs = append(cs, c)
+			}
+		}
+		for _, c := range m.peers[i].Candidates {
+			if c.Kind == KindHub {
+				cs = append(cs, c)
+			}
+		}
+		sortCandidates(cs)
+		if !sameCandidates(cs, m.peers[i].Candidates) {
+			m.peers[i].Candidates = cs
+			m.saveLocked()
+		}
+	}
+	m.mu.Unlock()
+	m.wake(l.key)
+	m.wakeAll() // a new link may be a hub to a peer that had none
+}
+
+// Link is the link to the peer called name; nil when there is none.
 func (m *Manager) Link(name string) *Link {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -248,6 +382,33 @@ func (m *Manager) peerByKey(key string) (Peer, bool) {
 	return Peer{}, false
 }
 
+// sidFor is this side's link id for the peer key: the live link's, or a
+// new one kept for the next (a stranger's is not kept).
+func (m *Manager) sidFor(key string) []byte {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s := m.sids[key]; s != nil {
+		return s
+	}
+	s := newSID()
+	if m.indexLocked(key) >= 0 {
+		m.sids[key] = s
+	}
+	return s
+}
+
+// lostPath is the id of the path to key that dropped, while the link
+// waits for another.
+func (m *Manager) lostPath(key string) []byte {
+	m.mu.Lock()
+	l := m.links[key]
+	m.mu.Unlock()
+	if l == nil {
+		return nil
+	}
+	return l.lostPath()
+}
+
 // saveLocked writes peers.json; a failure is logged (the links go on).
 func (m *Manager) saveLocked() {
 	if err := SavePeers(m.dir, m.peers); err != nil {
@@ -255,9 +416,58 @@ func (m *Manager) saveLocked() {
 	}
 }
 
-// changed is a hook for a peer's state changing (a hello): nothing to do in
-// stage 1, where state is read when asked.
+// changed is a hook for a peer's state changing: nothing to do yet, where
+// state is read when asked.
 func (m *Manager) changed() {}
+
+// ── candidates ─────────────────────────────────────────────────────
+
+func (m *Manager) workCandidates() []Candidate {
+	if m.candFn != nil {
+		cs := m.candFn()
+		sortCandidates(cs)
+		return cs
+	}
+	m.mu.Lock()
+	listen := append([]string(nil), m.listen...)
+	m.mu.Unlock()
+	addrs, _ := LoadAddresses(m.dir)
+	ifs, _ := m.ifsFn()
+	return localCandidates(addrs, listen, ifs)
+}
+
+// Candidates is this dund's announcement as it is now.
+func (m *Manager) Candidates() []Candidate {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]Candidate(nil), m.cands...)
+}
+
+// SetListen says where dund's HTTP listener (/peer) listens now; none
+// when it is off.
+func (m *Manager) SetListen(addrs ...string) {
+	m.mu.Lock()
+	m.listen = addrs
+	m.mu.Unlock()
+	m.NetworkChanged()
+}
+
+// NetworkChanged works out this dund's candidates again (its interfaces,
+// listeners or addresses changed; it is also polled): a change is
+// announced on every link, and every peer is tried again for a better
+// path.
+func (m *Manager) NetworkChanged() {
+	cs := m.workCandidates()
+	m.mu.Lock()
+	same := sameCandidates(cs, m.cands)
+	m.cands = cs
+	m.mu.Unlock()
+	if same {
+		return
+	}
+	m.helloAll()
+	m.wakeAll()
+}
 
 // ── status ─────────────────────────────────────────────────────────
 
@@ -274,7 +484,12 @@ type Status struct {
 	Fingerprint string
 	State       string
 	Build       string // its hello's build, while linked
-	Err         string // why the last redial failed
+	Path        string // the current path's kind
+	Proto       int    // the protocol version the two use
+	// Older is the side with the older build ("this", "peer"), "" when
+	// the same or not known.
+	Older string
+	Err   string // why the last redial failed
 }
 
 // Waiting is a pairing that waits for its code.
@@ -286,26 +501,60 @@ type Waiting struct {
 // Peers is every peer, by name, with its state.
 func (m *Manager) Peers() []Status {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	out := make([]Status, 0, len(m.peers))
-	for _, p := range m.peers {
-		s := Status{Peer: p, State: StateOffline, Err: m.lastErr[p.Key]}
+	ps := append([]Peer(nil), m.peers...)
+	links := map[string]*Link{}
+	for k, l := range m.links {
+		links[k] = l
+	}
+	errs := map[string]string{}
+	for k, e := range m.lastErr {
+		errs[k] = e
+	}
+	m.mu.Unlock()
+	out := make([]Status, 0, len(ps))
+	for _, p := range ps {
+		s := Status{Peer: p, State: StateOffline, Err: errs[p.Key]}
 		if pub := p.PubKey(); pub != nil {
 			s.Fingerprint = Fingerprint(pub)
 		}
-		if l := m.links[p.Key]; l != nil {
-			s.State, s.Err = StateConnected, ""
+		if l := links[p.Key]; l != nil && l.Up() {
+			s.State, s.Err, s.Path = StateConnected, "", l.PathKind()
 			if h := l.Remote(); h != nil {
 				s.Build = h.Build
+				s.Proto = l.Version()
+				s.Older = older(m.protoMax, m.build, h.Max, h.Build)
 			}
-			if l.NeedsUpgrade() {
-				s.State = StateNeedsUpgrade
+			if w := l.NeedsUpgrade(); w != "" {
+				s.State, s.Older = StateNeedsUpgrade, w
 			}
 		}
 		out = append(out, s)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
+}
+
+// older is the side with the older build: by protocol first, then by
+// version when both builds are versions.
+func older(max int, build string, pMax int, pBuild string) string {
+	switch {
+	case max < pMax:
+		return "this"
+	case max > pMax:
+		return "peer"
+	}
+	a, err1 := semver.NewVersion(build)
+	b, err2 := semver.NewVersion(pBuild)
+	if err1 != nil || err2 != nil {
+		return ""
+	}
+	switch a.Compare(b) {
+	case -1:
+		return "this"
+	case 1:
+		return "peer"
+	}
+	return ""
 }
 
 // Waiting is every pairing that waits for its code here.
@@ -334,6 +583,7 @@ func (m *Manager) Unpair(name string) error {
 			l = m.links[p.Key]
 			delete(m.links, p.Key)
 			delete(m.lastErr, p.Key)
+			delete(m.sids, p.Key)
 			found = true
 			break
 		}
@@ -348,6 +598,7 @@ func (m *Manager) Unpair(name string) error {
 	if l != nil {
 		l.Close()
 	}
+	m.wakeAll() // its keeper stops
 	return nil
 }
 
@@ -379,6 +630,7 @@ func (m *Manager) Approve(code string) (Peer, error) {
 	var rec Peer
 	m.peers, rec = record(m.peers, m.id.Name, Peer{Name: p.name, Key: keyString(p.pub), Paired: now, Addr: p.addr, LastSeen: now})
 	m.saveLocked()
+	m.keepLocked(rec.Key)
 	p.ok <- nil
 	return rec, nil
 }
@@ -402,37 +654,41 @@ func (m *Manager) allowLocked(host string) bool {
 
 // ── links ──────────────────────────────────────────────────────────
 
-// linkUp makes l the peer's link, replacing one it had (the other side
-// reconnected before this one noticed the old link go).
-func (m *Manager) linkUp(l *Link) bool {
+// linkUp puts a finished handshake's path on the peer's link: the one with
+// the same ids, else a new link (the peer, or this side, started a new
+// one: a restart), which replaces the old.
+func (m *Manager) linkUp(h *hsOut) bool {
+	key := keyString(h.pub)
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
 		return false
 	}
-	i := m.indexLocked(l.key)
+	i := m.indexLocked(key)
 	if i < 0 { // unpaired during the handshake
 		m.mu.Unlock()
 		return false
 	}
-	old := m.links[l.key]
-	m.links[l.key] = l
-	delete(m.lastErr, l.key)
+	l := m.links[key]
+	var old *Link
+	if l == nil || !bytes.Equal(l.sid, h.sid) || !bytes.Equal(l.peerSID, h.peerSID) {
+		old = l
+		l = newLink(m, h.pub, h.sid, h.peerSID)
+		m.links[key] = l
+		m.sids[key] = h.sid
+	}
+	delete(m.lastErr, key)
 	m.peers[i].LastSeen = m.now()
-	if !m.peers[i].Dial {
-		m.peers[i].Addr = l.addr
+	if !m.peers[i].Dial && !h.path.ours && h.path.kind != KindHub {
+		m.peers[i].Addr = h.path.addr
 	}
 	m.saveLocked()
-	if m.peers[i].Dial {
-		m.redialLocked(l.key)
-	}
+	m.keepLocked(key)
 	m.mu.Unlock()
 	if old != nil {
-		old.Close()
+		old.close(ErrLinkClosed)
 	}
-	m.wg.Add(1)
-	go func() { defer m.wg.Done(); l.run() }()
-	return true
+	return l.attach(h.path)
 }
 
 func (m *Manager) linkDown(l *Link) {
@@ -442,6 +698,7 @@ func (m *Manager) linkDown(l *Link) {
 		return
 	}
 	delete(m.links, l.key)
+	delete(m.sids, l.key)
 	if i := m.indexLocked(l.key); i >= 0 {
 		m.peers[i].LastSeen = m.now()
 		m.saveLocked()
@@ -457,89 +714,46 @@ func (m *Manager) indexLocked(key string) int {
 	return -1
 }
 
-// redialLocked keeps the dialled peer key linked, from this side only:
-// dial, and on failure wait longer each time, up to a minute. It stops when
-// the peer is unpaired or dund stops.
-func (m *Manager) redialLocked(key string) {
-	if m.dialing[key] || m.closed {
-		return
-	}
-	m.dialing[key] = true
-	m.wg.Add(1)
-	go func() {
-		defer m.wg.Done()
-		defer func() {
-			m.mu.Lock()
-			delete(m.dialing, key)
-			m.mu.Unlock()
-		}()
-		for n := 0; ; {
-			m.mu.Lock()
-			i := m.indexLocked(key)
-			var p Peer
-			if i >= 0 {
-				p = m.peers[i]
-			}
-			l := m.links[key]
-			m.mu.Unlock()
-			if i < 0 || !p.Dial || m.ctx.Err() != nil {
-				return
-			}
-			if l != nil {
-				select {
-				case <-l.done:
-				case <-m.ctx.Done():
-					return
-				}
-				n = 0
-				continue
-			}
-			if _, err := m.dial(m.ctx, p.Addr, false, p.PubKey(), nil); err != nil {
-				m.mu.Lock()
-				if m.indexLocked(key) >= 0 {
-					m.lastErr[key] = err.Error()
-				}
-				m.mu.Unlock()
-				t := time.NewTimer(m.backoff(n))
-				select {
-				case <-t.C:
-				case <-m.ctx.Done():
-					t.Stop()
-					return
-				}
-				n++
-			}
-		}
-	}()
-}
+// ── the dialled side ───────────────────────────────────────────────
 
-// ── the handshake: the dialled side ────────────────────────────────
-
-// ServeHTTP is /peer on dund's HTTP listener. It needs no cookie or token:
-// the handshake is its authentication. A key not paired here gets only the
-// pairing handshake.
+// ServeHTTP is /peer on dund's HTTP listener: the WebSocket transport's
+// listener. It needs no cookie or token: the handshake is its
+// authentication. A key not paired here gets only the pairing handshake.
 func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	conn, err := m.up.Upgrade(w, r, nil)
 	if err != nil {
 		return
 	}
-	if !m.track(conn) {
-		conn.Close()
-		return
-	}
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)
-	l, err := m.accept(conn, host, r.RemoteAddr)
-	m.untrack(conn)
-	if err != nil {
-		hsFail(conn, err)
+	m.serve(WSConn(conn, r.RemoteAddr), host)
+}
+
+// Accept runs the dialled side's handshake on a connection a transport
+// accepted, and links it; host is what the pairing rate limit counts. It
+// returns when the handshake is over.
+func (m *Manager) Accept(c Conn, host string) { m.serve(c, host) }
+
+func (m *Manager) serve(c Conn, host string) {
+	if !m.track(c) {
+		c.Close()
 		return
 	}
-	if !m.linkUp(l) {
-		conn.Close()
+	h, err := m.acceptHS(c, host, c.RemoteAddr())
+	m.untrack(c)
+	if err != nil {
+		var re *RemoteError
+		if !errors.As(err, &re) {
+			hsFail(c, err)
+		}
+		c.Close()
+		return
+	}
+	if !m.linkUp(h) {
+		c.Close()
 	}
 }
 
-func (m *Manager) track(c *websocket.Conn) bool {
+func (m *Manager) track(c Conn) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
@@ -549,175 +763,8 @@ func (m *Manager) track(c *websocket.Conn) bool {
 	return true
 }
 
-func (m *Manager) untrack(c *websocket.Conn) {
+func (m *Manager) untrack(c Conn) {
 	m.mu.Lock()
 	delete(m.conns, c)
 	m.mu.Unlock()
-}
-
-func hsFail(c *websocket.Conn, err error) {
-	b, _ := json.Marshal(hsErr{Error: err.Error()})
-	_ = c.SetWriteDeadline(time.Now().Add(time.Second))
-	_ = c.WriteJSON(Envelope{Type: hsError, Body: b})
-	_ = c.Close()
-}
-
-func send(c *websocket.Conn, typ string, body any) error {
-	b, err := json.Marshal(body)
-	if err != nil {
-		return err
-	}
-	_ = c.SetWriteDeadline(time.Now().Add(writeWait))
-	return c.WriteJSON(Envelope{Type: typ, Body: b})
-}
-
-// recv reads the next handshake notice, which must be one of want; an
-// hs.error from the other side is returned as an error.
-func recv(c *websocket.Conn, d time.Duration, out any, want ...string) (string, error) {
-	_ = c.SetReadDeadline(time.Now().Add(d))
-	var e Envelope
-	if err := c.ReadJSON(&e); err != nil {
-		return "", err
-	}
-	if e.Type == hsError {
-		var he hsErr
-		_ = json.Unmarshal(e.Body, &he)
-		return "", &RemoteError{Msg: he.Error}
-	}
-	for _, w := range want {
-		if e.Type == w {
-			if out != nil && len(e.Body) > 0 {
-				if err := json.Unmarshal(e.Body, out); err != nil {
-					return "", fmt.Errorf("%s: %w", e.Type, err)
-				}
-			}
-			return e.Type, nil
-		}
-	}
-	return "", fmt.Errorf("handshake: got %q, want %s", e.Type, strings.Join(want, " or "))
-}
-
-// RemoteError is the other side's hs.error.
-type RemoteError struct{ Msg string }
-
-func (e *RemoteError) Error() string { return "the other dund says: " + e.Msg }
-
-func nonce() []byte {
-	b := make([]byte, 32)
-	_, _ = rand.Read(b)
-	return b
-}
-
-func (m *Manager) accept(c *websocket.Conn, host, addr string) (*Link, error) {
-	var op hsOpenBody
-	if _, err := recv(c, hsWait, &op, hsOpen); err != nil {
-		return nil, err
-	}
-	if len(op.Key) != ed25519.PublicKeySize || len(op.Commit) != sha256.Size {
-		return nil, errors.New("hs.open: a bad key or commitment")
-	}
-	if err := CheckName(op.Name); err != nil {
-		return nil, err
-	}
-	dPub := ed25519.PublicKey(op.Key)
-	m.mu.Lock()
-	self := m.id
-	m.mu.Unlock()
-	t := transcript{dName: op.Name, dKey: dPub, sName: self.Name, sKey: self.Pub(), sNonce: nonce()}
-	_, known := m.peerByKey(keyString(dPub))
-	if err := send(c, hsOpen, hsOpenBody{Name: self.Name, Key: self.Pub(), Nonce: t.sNonce, Known: known}); err != nil {
-		return nil, err
-	}
-	var rv hsNonce
-	if _, err := recv(c, hsWait, &rv, hsReveal); err != nil {
-		return nil, err
-	}
-	if sum := sha256.Sum256(rv.Nonce); len(rv.Nonce) != 32 || subtle.ConstantTimeCompare(sum[:], op.Commit) != 1 {
-		return nil, errors.New("hs.reveal: the nonce is not the one committed to")
-	}
-	t.dNonce = rv.Nonce
-	var sig hsSig
-	typ, err := recv(c, hsWait, &sig, hsAuth, hsPair)
-	if err != nil {
-		return nil, err
-	}
-	if typ == hsPair {
-		if err := m.awaitCode(c, t, host, addr, &sig); err != nil {
-			return nil, err
-		}
-	}
-	if _, ok := m.peerByKey(keyString(dPub)); !ok {
-		return nil, errors.New("this dund is not paired with yours: pair first with dun dund connect")
-	}
-	if !t.verify(dPub, "dialler", sig.Sig) {
-		return nil, errors.New("hs.auth: the signature does not verify")
-	}
-	if err := send(c, hsAuth, hsSig{Sig: t.sign(self.Key, "dialled")}); err != nil {
-		return nil, err
-	}
-	return newLink(m, c, dPub, false, addr), nil
-}
-
-// awaitCode holds a pairing open until its code is typed here (Approve),
-// it expires, or the dialler goes; then reads the dialler's hs.auth into
-// sig.
-func (m *Manager) awaitCode(c *websocket.Conn, t transcript, host, addr string, sig *hsSig) error {
-	code := pairCode(t)
-	m.mu.Lock()
-	if !m.allowLocked(host) {
-		m.mu.Unlock()
-		return fmt.Errorf("too many pairing attempts from %s; wait a few minutes", host)
-	}
-	if len(m.pending) >= pendingMax {
-		m.mu.Unlock()
-		return errors.New("too many pairings wait here already")
-	}
-	p := &pending{code: code, name: t.dName, pub: t.dKey, host: host, addr: addr, expires: m.now().Add(CodeTTL), ok: make(chan error, 1)}
-	m.pending[code] = p
-	m.mu.Unlock()
-	defer func() {
-		m.mu.Lock()
-		if m.pending[code] == p {
-			delete(m.pending, code)
-		}
-		m.mu.Unlock()
-	}()
-	if err := send(c, hsPending, map[string]any{"expires": p.expires}); err != nil {
-		return err
-	}
-	m.notify(fmt.Sprintf("dund %s (key %s, from %s) asks to pair: if you started it, type the code its connect shows: dun dund pair <code> (within %d minutes)",
-		t.dName, Fingerprint(t.dKey), addr, int(CodeTTL/time.Minute)))
-	// The dialler says nothing more until hs.paired: the read under way
-	// ends early only when it goes, and otherwise is its hs.auth.
-	next := make(chan error, 1)
-	go func() {
-		_, err := recv(c, CodeTTL+hsWait, sig, hsAuth)
-		next <- err
-	}()
-	tm := time.NewTimer(CodeTTL)
-	defer tm.Stop()
-	select {
-	case err := <-p.ok:
-		if err != nil {
-			return err
-		}
-	case <-tm.C:
-		return ErrCodeExpired
-	case err := <-next:
-		if err == nil {
-			err = errors.New("hs.auth before the code was typed")
-		}
-		return fmt.Errorf("the dialler left before the code was typed: %w", err)
-	case <-m.ctx.Done():
-		return errors.New("dund is stopping")
-	}
-	if err := send(c, hsPaired, struct{}{}); err != nil {
-		return err
-	}
-	select {
-	case err := <-next:
-		return err
-	case <-time.After(hsWait):
-		return errors.New("no hs.auth after pairing")
-	}
 }

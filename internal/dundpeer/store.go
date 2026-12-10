@@ -25,12 +25,15 @@ type Peer struct {
 	Claims string    `json:"claims,omitempty"`
 	Key    string    `json:"key"` // ed25519 public key, base64
 	Paired time.Time `json:"paired"`
-	// Dial: this side dialled it, and redials it (the dialled side never
-	// does: the tunnel may only go one way). Addr is the host:port dialled,
-	// else the address it last came from.
+	// Dial: this side connected to it at Addr (the host:port dialled), and
+	// dials it there again. Else Addr is the address it last came from.
+	// Either side redials when it has a dialable candidate for the other.
 	Dial     bool      `json:"dial,omitempty"`
 	Addr     string    `json:"addr,omitempty"`
 	LastSeen time.Time `json:"last_seen,omitzero"`
+	// Candidates is how it can be reached: what it last announced, and the
+	// hubs this side reached it through (kind hub).
+	Candidates []Candidate `json:"candidates,omitempty"`
 }
 
 // PubKey is the peer's key, nil when peers.json holds a bad one.
@@ -107,6 +110,7 @@ func record(ps []Peer, self string, p Peer) ([]Peer, Peer) {
 			if !p.Dial && ps[i].Dial { // pairing again from the other side keeps our redial
 				p.Dial, p.Addr = true, ps[i].Addr
 			}
+			p.Candidates = mergeCandidates(ps[i].Candidates, p.Candidates)
 			p.Claims = claims(p.Name, want)
 			ps[i] = p
 			return ps, p
@@ -148,4 +152,20 @@ func RemovePeer(dir, name string) error {
 		}
 	}
 	return fmt.Errorf("no peer called %q", name)
+}
+
+// mergeCandidates is a with b's added.
+func mergeCandidates(a, b []Candidate) []Candidate {
+	out := append([]Candidate(nil), a...)
+	for _, c := range b {
+		found := false
+		for _, d := range out {
+			found = found || d == c
+		}
+		if !found {
+			out = append(out, c)
+		}
+	}
+	sortCandidates(out)
+	return out
 }

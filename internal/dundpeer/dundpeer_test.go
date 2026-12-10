@@ -4,9 +4,9 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -21,13 +21,16 @@ import (
 // testDund is one dund's peer side: its own state dir, and /peer on a real
 // listener on 127.0.0.1.
 type testDund struct {
-	t    *testing.T
-	dir  string
-	m    *Manager
-	addr string
-	hs   *http.Server
-	now  atomic.Int64 // added to the clock, ns
-	v    int
+	t        *testing.T
+	dir      string
+	m        *Manager
+	addr     string
+	hs       *http.Server
+	now      atomic.Int64 // added to the clock, ns
+	min, max int          // the protocol range; 0: the default
+	cands    atomic.Pointer[[]Candidate]
+	trs      map[string]Transport
+	noFwd    bool
 }
 
 func newDund(t *testing.T, name string) *testDund {
@@ -43,10 +46,17 @@ func newDund(t *testing.T, name string) *testDund {
 
 func (d *testDund) open() {
 	d.t.Helper()
-	m, err := Open(Config{Dir: d.dir, Build: "test", V: d.v,
+	m, err := Open(Config{Dir: d.dir, Build: "test", ProtoMin: d.min, ProtoMax: d.max,
 		Now:       func() time.Time { return time.Now().Add(time.Duration(d.now.Load())) },
 		Backoff:   func(int) time.Duration { return 20 * time.Millisecond },
-		PingEvery: time.Second})
+		PingEvery: time.Second, Linger: 3 * time.Second, PollEvery: time.Hour, Stagger: 50 * time.Millisecond,
+		NoForward: d.noFwd, Transports: d.trs,
+		Candidates: func() []Candidate {
+			if p := d.cands.Load(); p != nil {
+				return append([]Candidate(nil), (*p)...)
+			}
+			return nil
+		}})
 	if err != nil {
 		d.t.Fatal(err)
 	}
@@ -167,11 +177,11 @@ func TestPairEndToEnd(t *testing.T) {
 		if err != nil || !strings.Contains(string(body), "pong") {
 			t.Fatalf("ping %s: %s %v", c.peer, body, err)
 		}
-		if _, err := l.Call(context.Background(), "session.list", nil); err == nil || !strings.Contains(err.Error(), "unknown request") {
+		if _, err := l.Call(context.Background(), "session.list", nil); !errors.Is(err, ErrNotServed) {
 			t.Fatalf("unknown request: %v", err)
 		}
 	}
-	if h := a.m.Link("basalt").Remote(); h.Name != "basalt" || h.Build != "test" || h.V != a.m.v {
+	if h := a.m.Link("basalt").Remote(); h.Name != "basalt" || h.Build != "test" || h.Min != ProtoMin || h.Max != ProtoMax || a.m.Link("basalt").Version() != ProtoMax {
 		t.Fatalf("hello %+v", h)
 	}
 }
@@ -253,24 +263,25 @@ func TestPairRateLimit(t *testing.T) {
 
 // rawDial is a dialler by hand, with key k, up to hs.reveal; it returns the
 // transcript so far.
-func rawDial(t *testing.T, addr, name string, k ed25519.PrivateKey) (*websocket.Conn, transcript, bool) {
+func rawDial(t *testing.T, addr, name string, k ed25519.PrivateKey) (Conn, transcript, bool) {
 	t.Helper()
-	c, _, err := websocket.DefaultDialer.Dial("ws://"+addr+"/peer", nil)
+	ws, _, err := websocket.DefaultDialer.Dial("ws://"+addr+"/peer", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	c := WSConn(ws, addr)
+	eph, _ := ephemeral()
 	pub := k.Public().(ed25519.PublicKey)
-	tr := transcript{dName: name, dKey: pub, dNonce: nonce()}
-	sum := sha256.Sum256(tr.dNonce)
-	if err := send(c, hsOpen, hsOpenBody{Name: name, Key: pub, Commit: sum[:]}); err != nil {
+	tr := transcript{dName: name, dKey: pub, dNonce: nonce(), dEph: eph.PublicKey().Bytes(), dSID: newSID(), path: KindTunnel, seq: 1}
+	if err := sendMsg(c, hsOpen, hsOpenBody{HS: hsVersion, Name: name, Key: pub, Commit: commitment(tr.dNonce, tr.dEph)}); err != nil {
 		t.Fatal(err)
 	}
 	var op hsOpenBody
-	if _, err := recv(c, hsWait, &op, hsOpen); err != nil {
+	if _, err := recvMsg(c, hsWait, &op, hsOpen); err != nil {
 		t.Fatal(err)
 	}
-	tr.sName, tr.sKey, tr.sNonce = op.Name, op.Key, op.Nonce
-	if err := send(c, hsReveal, hsNonce{Nonce: tr.dNonce}); err != nil {
+	tr.sName, tr.sKey, tr.sNonce, tr.sEph, tr.sSID = op.Name, op.Key, op.Nonce, op.Eph, op.SID
+	if err := sendMsg(c, hsReveal, hsRevealBody{Nonce: tr.dNonce, Eph: tr.dEph, SID: tr.dSID, Path: tr.path, Seq: tr.seq}); err != nil {
 		t.Fatal(err)
 	}
 	return c, tr, op.Known
@@ -287,11 +298,11 @@ func TestReplayedSignatureFails(t *testing.T) {
 		t.Fatal("b does not know a's key")
 	}
 	sig := tr.sign(k, "dialler")
-	if err := send(c, hsAuth, hsSig{Sig: sig}); err != nil {
+	if err := sendMsg(c, hsAuth, hsSig{Sig: sig}); err != nil {
 		t.Fatal(err)
 	}
 	var back hsSig
-	if _, err := recv(c, hsWait, &back, hsAuth); err != nil || !tr.verify(tr.sKey, "dialled", back.Sig) {
+	if _, err := recvMsg(c, hsWait, &back, hsAuth); err != nil || !tr.verify(tr.sKey, "dialled", back.Sig) {
 		t.Fatalf("a fresh signature: %v", err)
 	}
 	c.Close()
@@ -299,10 +310,10 @@ func TestReplayedSignatureFails(t *testing.T) {
 	// The same signature on a new connection: b's nonce is new.
 	c2, tr2, _ := rawDial(t, b.addr, "anvil", k)
 	defer c2.Close()
-	if err := send(c2, hsAuth, hsSig{Sig: sig}); err != nil {
+	if err := sendMsg(c2, hsAuth, hsSig{Sig: sig}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := recv(c2, hsWait, nil, hsAuth)
+	_, err := recvMsg(c2, hsWait, nil, hsAuth)
 	var re *RemoteError
 	if !errors.As(err, &re) || !strings.Contains(re.Msg, "does not verify") {
 		t.Fatalf("replayed signature: %v", err)
@@ -311,10 +322,10 @@ func TestReplayedSignatureFails(t *testing.T) {
 	c3, tr3, _ := rawDial(t, b.addr, "anvil", k)
 	defer c3.Close()
 	_ = tr2
-	if err := send(c3, hsAuth, hsSig{Sig: tr3.sign(k, "dialled")}); err != nil {
+	if err := sendMsg(c3, hsAuth, hsSig{Sig: tr3.sign(k, "dialled")}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := recv(c3, hsWait, nil, hsAuth); !errors.As(err, &re) {
+	if _, err := recvMsg(c3, hsWait, nil, hsAuth); !errors.As(err, &re) {
 		t.Fatalf("the wrong role's signature: %v", err)
 	}
 }
@@ -327,10 +338,10 @@ func TestUnpairedKeyGetsOnlyPairing(t *testing.T) {
 	if known {
 		t.Fatal("a stranger's key is known")
 	}
-	if err := send(c, hsAuth, hsSig{Sig: tr.sign(k, "dialler")}); err != nil {
+	if err := sendMsg(c, hsAuth, hsSig{Sig: tr.sign(k, "dialler")}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := recv(c, hsWait, nil, hsAuth)
+	_, err := recvMsg(c, hsWait, nil, hsAuth)
 	var re *RemoteError
 	if !errors.As(err, &re) || !strings.Contains(re.Msg, "not paired") {
 		t.Fatalf("an unpaired key's auth: %v", err)
@@ -346,7 +357,7 @@ func TestUnpairedKeyGetsOnlyPairing(t *testing.T) {
 	}
 	defer c2.Close()
 	_ = c2.WriteJSON(Envelope{ID: 1, Type: ReqPing})
-	_, err = recv(c2, hsWait, nil, hsOpen)
+	_, err = recvMsg(WSConn(c2, ""), hsWait, nil, hsOpen)
 	if !errors.As(err, &re) {
 		t.Fatalf("a request before the handshake: %v", err)
 	}
@@ -427,9 +438,12 @@ func TestReconnectAfterRestart(t *testing.T) {
 	}
 }
 
-func TestVersionMismatchNeedsUpgrade(t *testing.T) {
+// Stage 1 refused every request at another v; now each side says a range
+// and the two use the highest version they share. With none shared the
+// link is up for hello only, and says which side to upgrade.
+func TestVersionRangeNeedsUpgrade(t *testing.T) {
 	a := newDund(t, "anvil")
-	b := &testDund{t: t, dir: t.TempDir(), v: a.m.v + 1}
+	b := &testDund{t: t, dir: t.TempDir(), min: ProtoMax + 1, max: ProtoMax + 2}
 	WriteName(b.dir, "basalt")
 	b.open()
 	b.listen("127.0.0.1:0")
@@ -437,22 +451,95 @@ func TestVersionMismatchNeedsUpgrade(t *testing.T) {
 	eventually(t, "needs upgrade on both sides", func() bool {
 		return state(a.m, "basalt") == StateNeedsUpgrade && state(b.m, "anvil") == StateNeedsUpgrade
 	})
-	l := a.m.Link("basalt")
-	if _, err := l.Call(context.Background(), ReqPing, nil); !errors.Is(err, ErrNeedsUpgrade) {
-		t.Fatalf("ping to a peer of another v: %v", err)
+	for _, p := range a.m.Peers() {
+		if p.Older != "this" {
+			t.Fatalf("a's view: %+v, want this side older", p)
+		}
 	}
-	// Hello is answered at any v; anything else the peer sends is refused.
+	for _, p := range b.m.Peers() {
+		if p.Older != "peer" {
+			t.Fatalf("b's view: %+v, want the peer older", p)
+		}
+	}
+	l := a.m.Link("basalt")
+	if _, err := l.Call(context.Background(), ReqPing, nil); !errors.Is(err, ErrNeedsUpgrade) || !strings.Contains(err.Error(), "upgrade dun on this dund") {
+		t.Fatalf("ping to a peer with no shared version: %v", err)
+	}
+	if _, err := b.m.Link("anvil").Call(context.Background(), ReqPing, nil); err == nil || !strings.Contains(err.Error(), "upgrade dun on anvil") {
+		t.Fatalf("b's ping: %v", err)
+	}
+	// Hello is answered at any version.
 	body, err := l.Call(context.Background(), ReqHello, a.m.hello())
 	var h Hello
-	if err != nil || json.Unmarshal(body, &h) != nil || h.V != b.m.v {
+	if err != nil || json.Unmarshal(body, &h) != nil || h.Min != b.m.protoMin {
 		t.Fatalf("hello: %s %v", body, err)
 	}
+	// a believes b shares its version: b refuses anyway.
 	bl := b.m.Link("anvil")
-	bl.mu.Lock()
-	bl.hello = &Hello{Name: "anvil", V: b.m.v} // b believes a is its v
-	bl.mu.Unlock()
-	if _, err := bl.Call(context.Background(), ReqPing, nil); err == nil || !strings.Contains(err.Error(), "needs upgrade") {
-		t.Fatalf("a answered b's ping: %v", err)
+	al := a.m.Link("basalt")
+	al.mu.Lock()
+	al.hello = &Hello{Name: "basalt", Min: ProtoMin, Max: ProtoMax, Caps: []string{ReqPing}}
+	al.mu.Unlock()
+	if _, err := al.Call(context.Background(), ReqPing, nil); err == nil || !strings.Contains(err.Error(), "needs upgrade") {
+		t.Fatalf("b answered a's ping: %v", err)
+	}
+	_ = bl
+}
+
+func TestVersionRangeOverlap(t *testing.T) {
+	a := &testDund{t: t, dir: t.TempDir(), min: 2, max: 3}
+	WriteName(a.dir, "anvil")
+	a.open()
+	a.listen("127.0.0.1:0")
+	b := &testDund{t: t, dir: t.TempDir(), min: 3, max: 5}
+	WriteName(b.dir, "basalt")
+	b.open()
+	b.listen("127.0.0.1:0")
+	pair(t, a, b)
+	var l *Link
+	eventually(t, "linked", func() bool { l = a.m.Link("basalt"); return l != nil && l.Remote() != nil })
+	if v := l.Version(); v != 3 {
+		t.Fatalf("version %d, want 3 (the highest shared)", v)
+	}
+	if _, err := l.Call(context.Background(), ReqPing, nil); err != nil {
+		t.Fatal(err)
+	}
+	if ps := a.m.Peers(); ps[0].Older != "this" || ps[0].Proto != 3 {
+		t.Fatalf("%+v", ps[0])
+	}
+	if got := negotiateCase(); got != "" {
+		t.Fatal(got)
+	}
+}
+
+func negotiateCase() string {
+	for _, c := range []struct {
+		a, b, c, d, v int
+		older         string
+	}{{2, 2, 2, 2, 2, ""}, {2, 3, 3, 4, 3, ""}, {2, 2, 3, 3, 0, "this"}, {3, 3, 1, 2, 0, "peer"}, {1, 9, 4, 5, 5, ""}} {
+		if v, o := negotiate(c.a, c.b, c.c, c.d); v != c.v || o != c.older {
+			return fmt.Sprintf("negotiate(%d,%d,%d,%d) = %d %q", c.a, c.b, c.c, c.d, v, o)
+		}
+	}
+	return ""
+}
+
+// Caps: a request the peer does not serve is refused here, before it is
+// sent; one it serves goes.
+func TestCaps(t *testing.T) {
+	a, b := newDund(t, "anvil"), newDund(t, "basalt")
+	b.m.Handle("test.echo", func(_ context.Context, _ *Link, body json.RawMessage) (any, error) { return body, nil })
+	pair(t, a, b)
+	var l *Link
+	eventually(t, "b's hello", func() bool { l = a.m.Link("basalt"); return l != nil && l.Remote() != nil })
+	if !l.Serves("test.echo") || !l.Serves(ReqPing) || !l.Serves(ReqFwdOpen) {
+		t.Fatalf("caps %v", l.Remote().Caps)
+	}
+	if _, err := l.Call(context.Background(), "session.list", nil); !errors.Is(err, ErrNotServed) {
+		t.Fatalf("a request b does not serve: %v", err)
+	}
+	if b, err := l.Call(context.Background(), "test.echo", "hi"); err != nil || string(b) != `"hi"` {
+		t.Fatalf("echo: %s %v", b, err)
 	}
 }
 

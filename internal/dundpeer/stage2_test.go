@@ -1,0 +1,679 @@
+package dundpeer
+
+import (
+	"bytes"
+	"context"
+	"crypto/ecdh"
+	"crypto/ed25519"
+	"crypto/sha512"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/netip"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+// ── helpers ────────────────────────────────────────────────────────
+
+// memPipe is two Conns joined in memory.
+func memPipe() (Conn, Conn) {
+	qa, qb := newMsgQueue(1024), newMsgQueue(1024)
+	return &memConn{in: qa, out: qb, name: "mem-a"}, &memConn{in: qb, out: qa, name: "mem-b"}
+}
+
+type memConn struct {
+	in, out *msgQueue
+	name    string
+}
+
+func (c *memConn) ReadMsg() ([]byte, error) { return c.in.read() }
+func (c *memConn) WriteMsg(b []byte) error {
+	if !c.out.put(append([]byte(nil), b...)) {
+		return errors.New("pipe closed")
+	}
+	return nil
+}
+func (c *memConn) SetReadDeadline(t time.Time) error { c.in.setDeadline(t); return nil }
+func (c *memConn) RemoteAddr() string                { return c.name }
+func (c *memConn) Close() error {
+	c.in.close(errors.New("pipe closed"))
+	c.out.close(errors.New("pipe closed"))
+	return nil
+}
+
+func (d *testDund) setCands(cs ...Candidate) {
+	d.cands.Store(&cs)
+	d.m.NetworkChanged()
+}
+
+// listenAgain is a second listener on d: another path to it.
+func (d *testDund) listenAgain() string {
+	d.t.Helper()
+	d2 := &testDund{t: d.t, m: d.m}
+	d2.listen("127.0.0.1:0")
+	return d2.addr
+}
+
+func linkOf(m *Manager, name string) *Link {
+	l := m.Link(name)
+	if l == nil || !l.Up() {
+		return nil
+	}
+	return l
+}
+
+func curPath(l *Link) *path {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.cur
+}
+
+func pathCount(l *Link) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.paths)
+}
+
+// sealedDial is a's side of a fresh path to b, run by hand: a's manager is
+// closed first, so the path is the test's to drive.
+func sealedDial(t *testing.T, a, b *testDund) (Conn, *hsOut) {
+	t.Helper()
+	ws, _, err := websocket.DefaultDialer.Dial("ws://"+b.addr+"/peer", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := WSConn(ws, b.addr)
+	h, err := a.m.dialHS(c, b.addr, false, nil, KindTunnel, Peer{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	return c, h
+}
+
+func sealedReq(p *path, id uint64, typ string, body any) []byte {
+	b, _ := json.Marshal(body)
+	e, _ := json.Marshal(Envelope{ID: id, Type: typ, Body: b})
+	return p.tx.seal(e)
+}
+
+// readReply reads sealed frames until the reply to id; an error when the
+// other side closes first.
+func readReply(c Conn, p *path, id uint64) (Envelope, error) {
+	for {
+		_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		f, err := c.ReadMsg()
+		if err != nil {
+			return Envelope{}, err
+		}
+		pt, err := p.rx.open(f)
+		if err != nil {
+			return Envelope{}, err
+		}
+		var e Envelope
+		_ = json.Unmarshal(pt, &e)
+		if e.Re == id {
+			return e, nil
+		}
+	}
+}
+
+// ── sealing ────────────────────────────────────────────────────────
+
+func TestSealedLinkRefusesBadFrames(t *testing.T) {
+	a, b := newDund(t, "anvil"), newDund(t, "basalt")
+	pair(t, a, b)
+	a.m.Close()
+	hello := a.m.hello()
+
+	// A sealed request is answered, sealed.
+	c, h := sealedDial(t, a, b)
+	if err := c.WriteMsg(sealedReq(h.path, 1, ReqHello, hello)); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := readReply(c, h.path, 1); err != nil || r.Error != "" {
+		t.Fatalf("a sealed hello: %+v %v", r, err)
+	}
+	ping := sealedReq(h.path, 2, ReqPing, nil)
+	if err := c.WriteMsg(ping); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := readReply(c, h.path, 2); err != nil || !strings.Contains(string(r.Body), "pong") {
+		t.Fatalf("a sealed ping: %+v %v", r, err)
+	}
+
+	cases := map[string]func(c Conn, p *path){
+		"unsealed": func(c Conn, p *path) {
+			e, _ := json.Marshal(Envelope{ID: 2, Type: ReqPing})
+			c.WriteMsg(e)
+		},
+		"tampered": func(c Conn, p *path) {
+			f := sealedReq(p, 2, ReqPing, nil)
+			f[len(f)-3] ^= 1
+			c.WriteMsg(f)
+		},
+		"replayed": func(c Conn, p *path) {
+			f := sealedReq(p, 2, ReqPing, nil)
+			c.WriteMsg(f)
+			if r, err := readReply(c, p, 2); err != nil || r.Error != "" {
+				t.Errorf("the first copy: %+v %v", r, err)
+			}
+			c.WriteMsg(f)
+		},
+		"reordered": func(c Conn, p *path) {
+			f1 := sealedReq(p, 2, ReqPing, nil)
+			f2 := sealedReq(p, 3, ReqPing, nil)
+			c.WriteMsg(f2)
+			c.WriteMsg(f1)
+		},
+		"reflected": func(c Conn, p *path) {
+			// b's own direction: sealed with the key for b → a.
+			e, _ := json.Marshal(Envelope{ID: 2, Type: ReqPing})
+			c.WriteMsg(p.rx.seal(e))
+		},
+	}
+	for name, bad := range cases {
+		t.Run(name, func(t *testing.T) {
+			c, h := sealedDial(t, a, b)
+			if err := c.WriteMsg(sealedReq(h.path, 1, ReqHello, hello)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := readReply(c, h.path, 1); err != nil {
+				t.Fatal(err)
+			}
+			bad(c, h.path)
+			// b closes the path; no reply to the bad frame comes.
+			for {
+				_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+				f, err := c.ReadMsg()
+				if err != nil {
+					if strings.Contains(err.Error(), "deadline") || strings.Contains(err.Error(), "timeout") {
+						t.Fatal("b kept the path open")
+					}
+					return
+				}
+				pt, err := h.path.rx.open(f)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var e Envelope
+				_ = json.Unmarshal(pt, &e)
+				if e.Re >= 2 { // (the replayed case read its first copy's reply already)
+					t.Fatalf("b answered the %s frame: %s", name, pt)
+				}
+			}
+		})
+	}
+}
+
+// x25519Of is the X25519 key an ed25519 private key converts to (what an
+// attacker holding the identity key would try).
+func x25519Of(k ed25519.PrivateKey) *ecdh.PrivateKey {
+	h := sha512.Sum512(k.Seed())
+	p, _ := ecdh.X25519().NewPrivateKey(h[:32])
+	return p
+}
+
+// The link's keys come from ephemeral keys that are dropped after the
+// handshake: a recorded path does not open with the identity keys and
+// everything public about the handshake.
+func TestForwardSecrecy(t *testing.T) {
+	a, b := newDund(t, "anvil"), newDund(t, "basalt")
+	pair(t, a, b)
+	a.m.Close()
+	c, h := sealedDial(t, a, b)
+	_ = c
+	rec := sealedReq(h.path, 1, ReqHello, a.m.hello()) // the recording
+
+	// The attacker has both identity keys (as X25519, the only way they
+	// could take part in a key exchange) and the frame; the link's keys
+	// needed the ephemeral private keys, which no one kept.
+	ka, kb := a.m.id.Key, b.m.id.Key
+	pubs := [][]byte{x25519Of(ka).PublicKey().Bytes(), x25519Of(kb).PublicKey().Bytes()}
+	privs := []*ecdh.PrivateKey{x25519Of(ka), x25519Of(kb)}
+	for _, priv := range privs {
+		for _, pub := range pubs {
+			pk, err := ecdh.X25519().NewPublicKey(pub)
+			if err != nil {
+				t.Fatal(err)
+			}
+			shared, err := priv.ECDH(pk)
+			if err != nil {
+				continue
+			}
+			for _, guess := range []transcript{{}, {dKey: ka.Public().(ed25519.PublicKey), sKey: kb.Public().(ed25519.PublicKey)}} {
+				d2s, _, _ := deriveKeys(shared, guess)
+				if _, err := d2s.open(rec); err == nil {
+					t.Fatal("the recording opened with identity keys alone")
+				}
+			}
+		}
+	}
+	// Each path has its own keys: the same plaintext seals differently.
+	_, h2 := sealedDial(t, a, b)
+	rec2 := sealedReq(h2.path, 1, ReqHello, a.m.hello())
+	if bytes.Equal(rec, rec2) {
+		t.Fatal("two paths sealed alike")
+	}
+	if _, err := h2.path.rx.open(rec); err == nil {
+		t.Fatal("one path's frame opened on another")
+	}
+}
+
+// ── pairing through a hub ──────────────────────────────────────────
+
+// hubTrio is a and c, each paired with hub (and not with each other).
+func hubTrio(t *testing.T) (a, hub, c *testDund) {
+	a, hub, c = newDund(t, "anvil"), newDund(t, "hub"), newDund(t, "cobalt")
+	pair(t, a, hub)
+	pair(t, c, hub)
+	eventually(t, "both linked to the hub, hellos said", func() bool {
+		la, lc := linkOf(a.m, "hub"), linkOf(c.m, "hub")
+		return la != nil && lc != nil && la.Serves(ReqFwdOpen) && lc.Remote() != nil &&
+			linkOf(hub.m, "anvil") != nil && linkOf(hub.m, "cobalt") != nil &&
+			linkOf(hub.m, "cobalt").Serves(ReqFwdOpen)
+	})
+	return a, hub, c
+}
+
+func TestPairThroughHub(t *testing.T) {
+	a, hub, c := hubTrio(t)
+	secret := "the-payload-only-anvil-and-cobalt-read"
+	c.m.Handle("test.echo", func(_ context.Context, _ *Link, body json.RawMessage) (any, error) { return body, nil })
+	c.m.helloAll()
+	var mu sync.Mutex
+	var seen bytes.Buffer
+	tap := func(pt []byte) { mu.Lock(); seen.Write(pt); mu.Unlock() }
+	hub.m.tap.Store(&tap)
+
+	var shown Code
+	p, err := a.m.Connect(context.Background(), "hub/cobalt", func(code Code) {
+		shown = code
+		if _, err := c.m.Approve(code.Code); err != nil { // the code c expects is the one a shows
+			t.Errorf("approve on cobalt: %v", err)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Name != "cobalt" || shown.Fingerprint != c.m.Fingerprint() {
+		t.Fatalf("a recorded %+v, shown %+v", p, shown)
+	}
+	var l *Link
+	eventually(t, "a–cobalt linked through the hub", func() bool {
+		l = linkOf(a.m, "cobalt")
+		return l != nil && l.Serves("test.echo") && linkOf(c.m, "anvil") != nil
+	})
+	if k := l.PathKind(); k != KindHub {
+		t.Fatalf("path %q", k)
+	}
+	body, err := l.Call(context.Background(), "test.echo", secret)
+	if err != nil || !strings.Contains(string(body), secret) {
+		t.Fatalf("echo through the hub: %s %v", body, err)
+	}
+	// c calls a too.
+	if _, err := linkOf(c.m, "anvil").Call(context.Background(), ReqPing, nil); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	all := seen.Bytes()
+	mu.Unlock()
+	if len(all) == 0 {
+		t.Fatal("the tap saw nothing")
+	}
+	for _, needle := range []string{secret, base64.StdEncoding.EncodeToString([]byte(`"` + secret + `"`))} {
+		if bytes.Contains(all, []byte(needle)) {
+			t.Fatalf("the hub saw %q", needle)
+		}
+	}
+	if !bytes.Contains(all, []byte(fwdData)) {
+		t.Fatal("the tap did not see the forwarded frames")
+	}
+	// The peer is kept with the hub as its way in.
+	ps, _ := LoadPeers(a.dir)
+	var rec Peer
+	for _, q := range ps {
+		if q.Name == "cobalt" {
+			rec = q
+		}
+	}
+	if len(rec.Candidates) != 1 || rec.Candidates[0].Kind != KindHub || rec.Candidates[0].Via != linkOf(a.m, "hub").key {
+		t.Fatalf("a's record of cobalt: %+v", rec)
+	}
+}
+
+// relayHS runs a middle between a dialler's conn (fromA) and a dialled
+// side's (toC). swap: it puts its own ephemeral keys (and nonce) in, the
+// identity keys left alone, as a hub that tampers would.
+func relayHS(fromA, toC Conn, swap bool) {
+	rw := func(src, dst Conn, edit func(e *Envelope)) {
+		for {
+			b, err := src.ReadMsg()
+			if err != nil {
+				dst.Close()
+				return
+			}
+			var e Envelope
+			if json.Unmarshal(b, &e) == nil && e.Type != "" && edit != nil {
+				edit(&e)
+				b, _ = json.Marshal(e)
+			}
+			if dst.WriteMsg(b) != nil {
+				return
+			}
+		}
+	}
+	mNonce := nonce()
+	m1, _ := ephemeral()
+	m2, _ := ephemeral()
+	toCEdit := func(e *Envelope) {
+		if !swap {
+			return
+		}
+		switch e.Type {
+		case hsOpen:
+			var o hsOpenBody
+			json.Unmarshal(e.Body, &o)
+			o.Commit = commitment(mNonce, m1.PublicKey().Bytes())
+			e.Body, _ = json.Marshal(o)
+		case hsReveal:
+			var r hsRevealBody
+			json.Unmarshal(e.Body, &r)
+			r.Nonce, r.Eph = mNonce, m1.PublicKey().Bytes()
+			e.Body, _ = json.Marshal(r)
+		}
+	}
+	toAEdit := func(e *Envelope) {
+		if swap && e.Type == hsOpen {
+			var o hsOpenBody
+			json.Unmarshal(e.Body, &o)
+			o.Eph = m2.PublicKey().Bytes()
+			e.Body, _ = json.Marshal(o)
+		}
+	}
+	go rw(fromA, toC, toCEdit)
+	go rw(toC, fromA, toAEdit)
+}
+
+func TestHubThatSwapsKeysShowsAnotherCode(t *testing.T) {
+	for _, swap := range []bool{false, true} {
+		a, c := newDund(t, "anvil"), newDund(t, "cobalt")
+		aEnd, mA := memPipe()
+		mC, cEnd := memPipe()
+		relayHS(mA, mC, swap)
+		go c.m.Accept(cEnd, "via a hub")
+		var approveErr error
+		_, err := a.m.dialHS(aEnd, "via a hub", true, nil, KindHub, Peer{}, func(code Code) {
+			_, approveErr = c.m.Approve(code.Code)
+			if approveErr != nil {
+				aEnd.Close()
+			}
+		})
+		if !swap {
+			if err != nil || approveErr != nil {
+				t.Fatalf("an honest middle: %v / %v", err, approveErr)
+			}
+			continue
+		}
+		if !errors.Is(approveErr, ErrWrongCode) {
+			t.Fatalf("a middle that swaps the ephemeral keys: the code a shows was accepted by c (%v)", approveErr)
+		}
+		if err == nil {
+			t.Fatal("the swapped handshake linked")
+		}
+		if ps := c.m.Peers(); len(ps) != 0 {
+			t.Fatalf("c paired: %+v", ps)
+		}
+	}
+}
+
+func TestHubRefusesUnpaired(t *testing.T) {
+	a, hub, c := hubTrio(t)
+	stranger := newDund(t, "stranger") // paired with nobody
+	la := linkOf(a.m, "hub")
+	ctx := context.Background()
+	if _, err := la.Call(ctx, ReqFwdOpen, fwdOpenBody{To: keyString(stranger.m.id.Pub()), S: 999}); err == nil || !strings.Contains(err.Error(), "no peer with that key") {
+		t.Fatalf("forward to a dund the hub is not paired with: %v", err)
+	}
+	if _, err := a.m.Connect(ctx, "hub/stranger", nil); err == nil || !strings.Contains(err.Error(), "links no peer") {
+		t.Fatalf("connect through the hub to a stranger: %v", err)
+	}
+	// A dund the hub is not paired with cannot link to it to ask: it gets
+	// only the pairing, which waits for a code typed on the hub.
+	sctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if _, err := stranger.m.Connect(sctx, hub.addr, nil); err == nil {
+		t.Fatal("a stranger linked to the hub without a code")
+	}
+	// The rate limit: fwdOpensMax a minute.
+	var last error
+	for range fwdOpensMax + 1 {
+		_, last = la.Call(ctx, ReqFwdOpen, fwdOpenBody{To: "nobody", S: 1})
+	}
+	if last == nil || !strings.Contains(last.Error(), "too many") {
+		t.Fatalf("past the rate limit: %v", last)
+	}
+	_ = c
+}
+
+// ── candidates and paths ───────────────────────────────────────────
+
+func TestParallelDialPicksBestWorking(t *testing.T) {
+	a, b := newDund(t, "anvil"), newDund(t, "basalt")
+	pair(t, a, b)
+	eventually(t, "linked over the connect address", func() bool {
+		l := linkOf(a.m, "basalt")
+		return l != nil && l.PathKind() == KindTunnel && l.Remote() != nil
+	})
+	dead := "127.0.0.1:1" // refused at once
+	second := b.listenAgain()
+	b.setCands(
+		Candidate{Kind: KindLAN, Addr: dead, Dialable: true},
+		Candidate{Kind: KindPublic, Addr: b.addr, Dialable: true},
+		Candidate{Kind: KindOverlay, Addr: second, Dialable: true},
+	)
+	eventually(t, "a moved to the best working path", func() bool {
+		l := linkOf(a.m, "basalt")
+		bl := linkOf(b.m, "anvil")
+		return l != nil && bl != nil && l.PathKind() == KindPublic && bl.PathKind() == KindPublic &&
+			pathCount(l) == 1 && pathCount(bl) == 1
+	})
+	ps, _ := LoadPeers(a.dir)
+	if len(ps[0].Candidates) != 3 || ps[0].Candidates[0].Kind != KindLAN {
+		t.Fatalf("a keeps b's candidates: %+v", ps[0].Candidates)
+	}
+	for _, p := range a.m.Peers() {
+		if p.Path != KindPublic {
+			t.Fatalf("status path %q", p.Path)
+		}
+	}
+}
+
+func TestBothDialOneLinkRemains(t *testing.T) {
+	a, b := newDund(t, "anvil"), newDund(t, "basalt")
+	pair(t, a, b)
+	a.setCands(Candidate{Kind: KindLAN, Addr: a.addr, Dialable: true})
+	b.setCands(Candidate{Kind: KindLAN, Addr: b.addr, Dialable: true})
+	eventually(t, "candidates known both ways", func() bool {
+		pa, _ := LoadPeers(a.dir)
+		pb, _ := LoadPeers(b.dir)
+		return len(pa[0].Candidates) == 1 && len(pb[0].Candidates) == 1
+	})
+	for range 3 {
+		// Both restart at once: each dials the other.
+		a.hs.Close()
+		b.hs.Close()
+		a.m.Close()
+		b.m.Close()
+		a.open()
+		b.open()
+		a.listen(a.addr)
+		b.listen(b.addr)
+		lower := a.m.id.Pub()
+		if bytes.Compare(b.m.id.Pub(), lower) < 0 {
+			lower = b.m.id.Pub()
+		}
+		eventually(t, "one link, one path, the same on both sides", func() bool {
+			la, lb := linkOf(a.m, "basalt"), linkOf(b.m, "anvil")
+			if la == nil || lb == nil || pathCount(la) != 1 || pathCount(lb) != 1 {
+				return false
+			}
+			pa, pb := curPath(la), curPath(lb)
+			return pa != nil && pb != nil && bytes.Equal(pa.id, pb.id) && pa.kind == KindLAN
+		})
+		la := linkOf(a.m, "basalt")
+		if _, err := la.Call(context.Background(), ReqPing, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// holeTransport is the WebSocket transport with a switch that drops
+// everything this side writes (a path that died without a word).
+type holeTransport struct{ drop *atomic.Bool }
+
+func (h holeTransport) Dial(ctx context.Context, c Candidate, to ed25519.PublicKey) (Conn, error) {
+	conn, err := wsTransport{}.Dial(ctx, c, to)
+	if err != nil {
+		return nil, err
+	}
+	return &holeConn{Conn: conn, drop: h.drop}, nil
+}
+
+type holeConn struct {
+	Conn
+	drop *atomic.Bool
+}
+
+func (h *holeConn) WriteMsg(b []byte) error {
+	if h.drop.Load() {
+		return nil
+	}
+	return h.Conn.WriteMsg(b)
+}
+
+func TestNetworkChangeLosesNoRequest(t *testing.T) {
+	drop := &atomic.Bool{}
+	a := &testDund{t: t, dir: t.TempDir(), trs: map[string]Transport{KindTunnel: holeTransport{drop}}}
+	WriteName(a.dir, "anvil")
+	a.open()
+	a.listen("127.0.0.1:0")
+	b := newDund(t, "basalt")
+	var runs atomic.Int32
+	release := make(chan struct{})
+	b.m.Handle("test.slow", func(context.Context, *Link, json.RawMessage) (any, error) {
+		runs.Add(1)
+		<-release
+		return "done", nil
+	})
+	pair(t, a, b)
+	var l *Link
+	eventually(t, "linked", func() bool { l = linkOf(a.m, "basalt"); return l != nil && l.Serves("test.slow") })
+
+	// The tunnel dies silently: a's request goes nowhere.
+	drop.Store(true)
+	res := make(chan error, 1)
+	go func() {
+		body, err := l.Call(context.Background(), "test.slow", nil)
+		if err == nil && !strings.Contains(string(body), "done") {
+			err = errors.New("reply " + string(body))
+		}
+		res <- err
+	}()
+	time.Sleep(200 * time.Millisecond)
+	if runs.Load() != 0 {
+		t.Fatal("the request got through a dead path")
+	}
+	// b's network changes: it has a LAN address now, and says so.
+	lan := b.listenAgain()
+	b.setCands(Candidate{Kind: KindLAN, Addr: lan, Dialable: true})
+	eventually(t, "a moved to the LAN path", func() bool {
+		l2 := linkOf(a.m, "basalt")
+		return l2 == l && l.PathKind() == KindLAN
+	})
+	eventually(t, "the request ran on b", func() bool { return runs.Load() == 1 })
+	close(release)
+	select {
+	case err := <-res:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the request was lost")
+	}
+	if n := runs.Load(); n != 1 {
+		t.Fatalf("ran %d times", n)
+	}
+	// The same link, the old path gone.
+	eventually(t, "one path left", func() bool { return pathCount(l) == 1 })
+}
+
+func TestCandidatesFromInterfaces(t *testing.T) {
+	ifs := []IfAddr{
+		{"lo", netip.MustParseAddr("127.0.0.1")},
+		{"eth0", netip.MustParseAddr("192.168.1.20")},
+		{"eth0", netip.MustParseAddr("fe80::1")},
+		{"eth1", netip.MustParseAddr("203.0.113.9")},
+		{"tailscale0", netip.MustParseAddr("100.101.102.103")},
+		{"tailscale0", netip.MustParseAddr("fd7a:115c:a1e0::5")},
+		{"zt0", netip.MustParseAddr("10.147.17.4")},
+		{"wg0", netip.MustParseAddr("10.8.0.2")},
+	}
+	got := map[string]string{}
+	for _, c := range localCandidates([]string{"https://dund.example.com"}, []string{"0.0.0.0:20003"}, ifs) {
+		got[c.Addr] = c.Kind
+		if !c.Dialable {
+			t.Fatalf("%+v", c)
+		}
+	}
+	want := map[string]string{
+		"192.168.1.20:20003": KindLAN, "203.0.113.9:20003": KindPublic, "100.101.102.103:20003": KindOverlay,
+		"10.147.17.4:20003": KindOverlay, "10.8.0.2:20003": KindOverlay, "https://dund.example.com": KindTunnel,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %v", got)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	}
+	// On "::" or "" the v6 addresses come too; loopback, none (a laptop).
+	all := localCandidates(nil, []string{":20003"}, ifs)
+	if len(all) != 6 {
+		t.Fatalf("dual stack: %+v", all)
+	}
+	if cs := localCandidates(nil, []string{"127.0.0.1:20003"}, ifs); len(cs) != 0 {
+		t.Fatalf("loopback announced: %+v", cs)
+	}
+	if cs := localCandidates(nil, nil, ifs); len(cs) != 0 {
+		t.Fatalf("no listener: %+v", cs)
+	}
+	dir := t.TempDir()
+	if _, err := EditAddresses(dir, "add", "https://x.example"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := EditAddresses(dir, "add", "ftp://nope"); err == nil {
+		t.Fatal("a bad address was kept")
+	}
+	if as, _ := LoadAddresses(dir); len(as) != 1 {
+		t.Fatalf("%v", as)
+	}
+	if _, err := EditAddresses(dir, "remove", "https://x.example"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRelayIsASeam(t *testing.T) {
+	a := newDund(t, "anvil")
+	_, err := a.m.transports[KindRelay].Dial(context.Background(), Candidate{Kind: KindRelay, Addr: "https://relay.example"}, a.m.id.Pub())
+	if !errors.Is(err, ErrRelayPlanned) {
+		t.Fatal(err)
+	}
+}

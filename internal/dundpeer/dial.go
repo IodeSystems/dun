@@ -3,17 +3,15 @@ package dundpeer
 import (
 	"context"
 	"crypto/ed25519"
-	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 	"time"
-
-	"github.com/gorilla/websocket"
 )
 
-// The handshake from the dialling side (wire.go has its order).
+// Dialling: connect (once, by the person), and the keepers that keep each
+// peer linked from whichever side can dial the other.
 
 // Code is a pairing as the dialler shows it: the code to type on the other
 // dund, and that dund's name and key, to check against its `dun dund status`.
@@ -24,155 +22,343 @@ type Code struct {
 	Expires     time.Time
 }
 
-// Connect dials addr (host:port of the other dund's web listener) and links
-// to it, pairing first when the two are not paired: onCode is then called
-// with the code, and Connect waits until it is typed there or expires. The
-// peer is redialled from here from now on.
+// Connect dials addr and links to it, pairing first when the two are not
+// paired: onCode is then called with the code, and Connect waits until it
+// is typed there or expires. addr is the other dund's web listener
+// (host:port or a URL), or <hub>/<peer>: the peer called so (or with that
+// fingerprint) by this dund's peer <hub>, forwarded through it.
 func (m *Manager) Connect(ctx context.Context, addr string, onCode func(Code)) (Peer, error) {
-	l, err := m.dial(ctx, addr, true, nil, onCode)
+	if hub, target, ok := strings.Cut(addr, "/"); ok && !strings.Contains(addr, "://") && !strings.Contains(hub, ":") {
+		return m.connectVia(ctx, hub, target, onCode)
+	}
+	c := Candidate{Kind: KindTunnel, Addr: addr, Dialable: true}
+	h, err := m.dialCand(ctx, c, nil, true, Peer{Dial: true, Addr: addr}, onCode)
 	if err != nil {
 		return Peer{}, err
 	}
-	return l.Peer(), nil
+	m.mu.Lock()
+	if i := m.indexLocked(keyString(h.pub)); i >= 0 && !m.peers[i].Dial {
+		m.peers[i].Dial, m.peers[i].Addr = true, addr // paired from the other side: now this side dials too
+		m.saveLocked()
+	}
+	m.mu.Unlock()
+	return m.peerOf(h.pub), nil
 }
 
-// peerURL is ws://addr/peer; addr may be host:port or a URL.
-func peerURL(addr string) (string, error) {
-	in := addr
-	if !strings.Contains(addr, "://") {
-		addr = "ws://" + addr
-	}
-	u, err := url.Parse(addr)
-	if err != nil || u.Host == "" {
-		return "", fmt.Errorf("%q: want host:port", in)
-	}
-	switch u.Scheme {
-	case "http", "ws":
-		u.Scheme = "ws"
-	case "https", "wss":
-		u.Scheme = "wss"
-	default:
-		return "", fmt.Errorf("%q: want host:port, or an http(s) or ws(s) URL", in)
-	}
-	u.Path = strings.TrimSuffix(u.Path, "/") + "/peer"
-	return u.String(), nil
+func (m *Manager) peerOf(pub ed25519.PublicKey) Peer {
+	p, _ := m.peerByKey(keyString(pub))
+	return p
 }
 
-// dial runs the handshake from this side. want, when set, is the key the
-// other side must have (a redial). pair: pairing is allowed (connect).
-func (m *Manager) dial(ctx context.Context, addr string, pair bool, want ed25519.PublicKey, onCode func(Code)) (*Link, error) {
-	u, err := peerURL(addr)
+// HubPeer is one of a hub's peers, as it lists them to another (peer.list).
+type HubPeer struct {
+	Name string `json:"name"`
+	Key  string `json:"key"`
+}
+
+// connectVia pairs (or links) with target through the peer hub: target is
+// a name in the hub's list, or a fingerprint.
+func (m *Manager) connectVia(ctx context.Context, hub, target string, onCode func(Code)) (Peer, error) {
+	hl := m.Link(hub)
+	if hl == nil || !hl.Up() {
+		return Peer{}, fmt.Errorf("%s is not a linked peer here (to go through a hub, link to it first)", hub)
+	}
+	b, err := hl.Call(ctx, ReqPeerList, struct{}{})
+	if err != nil {
+		return Peer{}, fmt.Errorf("%s: %w", hub, err)
+	}
+	var list []HubPeer
+	if err := json.Unmarshal(b, &list); err != nil {
+		return Peer{}, err
+	}
+	var to ed25519.PublicKey
+	var names []string
+	for _, p := range list {
+		pub := (Peer{Key: p.Key}).PubKey()
+		if pub == nil {
+			continue
+		}
+		names = append(names, p.Name)
+		fp := Fingerprint(pub)
+		if p.Name == target || fp == target || strings.ReplaceAll(fp, ":", "") == strings.ReplaceAll(target, ":", "") {
+			to = pub
+		}
+	}
+	if to == nil {
+		return Peer{}, fmt.Errorf("%s links no peer %q (its peers: %s)", hub, target, strings.Join(names, ", "))
+	}
+	c := Candidate{Kind: KindHub, Via: hl.key, Dialable: true}
+	h, err := m.dialCand(ctx, c, to, true, Peer{Candidates: []Candidate{c}}, onCode)
+	if err != nil {
+		return Peer{}, err
+	}
+	m.noteHub(h.pub, c)
+	return m.peerOf(h.pub), nil
+}
+
+// noteHub keeps hub c as a way to reach the peer pub.
+func (m *Manager) noteHub(pub ed25519.PublicKey, c Candidate) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if i := m.indexLocked(keyString(pub)); i >= 0 {
+		cs := mergeCandidates(m.peers[i].Candidates, []Candidate{c})
+		if !sameCandidates(cs, m.peers[i].Candidates) {
+			m.peers[i].Candidates = cs
+			m.saveLocked()
+		}
+	}
+}
+
+// dialCand dials one candidate and runs the handshake. want is the key the
+// other side must have (nil: whoever it is, when pairing). pair, rec and
+// onCode are for connect (dialHS).
+func (m *Manager) dialCand(ctx context.Context, c Candidate, want ed25519.PublicKey, pair bool, rec Peer, onCode func(Code)) (*hsOut, error) {
+	tr := m.transports[c.Kind]
+	if tr == nil {
+		return nil, fmt.Errorf("no transport for %s candidates", c.Kind)
+	}
+	dctx, cancel := context.WithTimeout(ctx, hsWait)
+	conn, err := tr.Dial(dctx, c, want)
+	cancel()
 	if err != nil {
 		return nil, err
 	}
-	dctx, cancel := context.WithTimeout(ctx, hsWait)
-	c, resp, err := websocket.DefaultDialer.DialContext(dctx, u, nil)
-	cancel()
-	if resp != nil && resp.Body != nil {
-		resp.Body.Close()
-	}
-	if err != nil {
-		return nil, fmt.Errorf("dial %s: %w", u, err)
-	}
-	if !m.track(c) {
-		c.Close()
+	if !m.track(conn) {
+		conn.Close()
 		return nil, errors.New("dund is stopping")
 	}
-	stop := context.AfterFunc(ctx, func() { c.Close() })
-	l, err := m.dialHS(c, addr, pair, want, onCode)
-	stop()
-	m.untrack(c)
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	addr := c.Addr
+	if c.Kind == KindHub {
+		addr = "via " + m.nameOf(c.Via)
+	}
+	h, err := m.dialHS(conn, addr, pair, want, c.Kind, rec, onCode)
+	m.untrack(conn)
+	if !stop() && err == nil {
+		err = ctx.Err()
+	}
 	if err != nil {
 		var re *RemoteError
 		if !errors.As(err, &re) {
-			hsFail(c, err)
+			hsFail(conn, err)
 		}
-		c.Close()
+		conn.Close()
 		return nil, err
 	}
-	if !m.linkUp(l) {
-		c.Close()
+	if !m.linkUp(h) {
+		conn.Close()
 		return nil, errors.New("unpaired while connecting")
 	}
-	return l, nil
+	if c.Kind == KindHub {
+		m.noteHub(h.pub, c)
+	}
+	return h, nil
 }
 
-func (m *Manager) dialHS(c *websocket.Conn, addr string, pair bool, want ed25519.PublicKey, onCode func(Code)) (*Link, error) {
-	m.mu.Lock()
-	self := m.id
-	m.mu.Unlock()
-	t := transcript{dName: self.Name, dKey: self.Pub(), dNonce: nonce()}
-	commit := sha256.Sum256(t.dNonce)
-	if err := send(c, hsOpen, hsOpenBody{Name: self.Name, Key: self.Pub(), Commit: commit[:]}); err != nil {
-		return nil, err
+func (m *Manager) nameOf(key string) string {
+	if p, ok := m.peerByKey(key); ok {
+		return p.Name
 	}
-	var op hsOpenBody
-	if _, err := recv(c, hsWait, &op, hsOpen); err != nil {
-		return nil, err
-	}
-	if len(op.Key) != ed25519.PublicKeySize || len(op.Nonce) != 32 {
-		return nil, errors.New("hs.open: a bad key or nonce")
-	}
-	if err := CheckName(op.Name); err != nil {
-		return nil, err
-	}
-	sPub := ed25519.PublicKey(op.Key)
-	if want != nil && !sPub.Equal(want) {
-		return nil, fmt.Errorf("the dund at %s has key %s, not the one paired", addr, Fingerprint(sPub))
-	}
-	t.sName, t.sKey, t.sNonce = op.Name, sPub, op.Nonce
-	if err := send(c, hsReveal, hsNonce{Nonce: t.dNonce}); err != nil {
-		return nil, err
-	}
-	_, mine := m.peerByKey(keyString(sPub))
-	switch {
-	case mine && op.Known:
-	case !pair && !mine:
-		return nil, fmt.Errorf("%s is not paired here", op.Name)
-	case !pair:
-		return nil, fmt.Errorf("%s does not know this dund (unpaired there?): pair again with dun dund connect %s", op.Name, addr)
-	default:
-		if err := m.pairFrom(c, t, addr, onCode); err != nil {
-			return nil, err
+	return key
+}
+
+// dialCands is every candidate to dial the peer by, best first: what it
+// announced that is dialable, the address connect dialled, the hubs it was
+// reached through, and every other linked peer that forwards (a hub it
+// may be reachable through).
+func (m *Manager) dialCands(p Peer) []Candidate {
+	var out []Candidate
+	seen := map[Candidate]bool{}
+	add := func(c Candidate) {
+		if c.Dialable && !seen[c] {
+			seen[c] = true
+			out = append(out, c)
 		}
 	}
-	if err := send(c, hsAuth, hsSig{Sig: t.sign(self.Key, "dialler")}); err != nil {
-		return nil, err
+	for _, c := range p.Candidates {
+		add(c)
 	}
-	var sig hsSig
-	if _, err := recv(c, hsWait, &sig, hsAuth); err != nil {
-		return nil, err
-	}
-	if !t.verify(sPub, "dialled", sig.Sig) {
-		return nil, errors.New("hs.auth: the other dund's signature does not verify")
-	}
-	return newLink(m, c, sPub, true, addr), nil
-}
-
-// pairFrom asks to pair, shows the code, and records the peer once the
-// other side says its code was typed. Until the code is typed there, the
-// other dund's name and key are only what it says: the person checks the
-// fingerprint against `dun dund status` on it.
-func (m *Manager) pairFrom(c *websocket.Conn, t transcript, addr string, onCode func(Code)) error {
-	if err := send(c, hsPair, struct{}{}); err != nil {
-		return err
-	}
-	var pd struct {
-		Expires time.Time `json:"expires"`
-	}
-	if _, err := recv(c, hsWait, &pd, hsPending); err != nil {
-		return err
-	}
-	if onCode != nil {
-		onCode(Code{Code: ShowCode(pairCode(t)), Name: t.sName, Fingerprint: Fingerprint(t.sKey), Expires: pd.Expires})
-	}
-	if _, err := recv(c, CodeTTL+hsWait, nil, hsPaired); err != nil {
-		return err
+	if p.Dial && p.Addr != "" {
+		add(Candidate{Kind: KindTunnel, Addr: p.Addr, Dialable: true})
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	now := m.now()
-	m.peers, _ = record(m.peers, m.id.Name, Peer{Name: t.sName, Key: keyString(t.sKey), Paired: now, Dial: true, Addr: addr, LastSeen: now})
-	m.saveLocked()
-	return nil
+	for k, l := range m.links {
+		if k != p.Key && l.Up() && l.Serves(ReqFwdOpen) {
+			add(Candidate{Kind: KindHub, Via: k, Dialable: true})
+		}
+	}
+	m.mu.Unlock()
+	sortCandidates(out)
+	return out
+}
+
+// dialAny dials cands in parallel, happy-eyeballs style: best first, the
+// next after a stagger or as soon as one fails. The first to authenticate
+// carries the link; the rest are called off.
+func (m *Manager) dialAny(ctx context.Context, want ed25519.PublicKey, cands []Candidate) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type result struct {
+		c   Candidate
+		err error
+	}
+	res := make(chan result, len(cands))
+	started, running := 0, 0
+	start := func() {
+		c := cands[started]
+		started++
+		running++
+		go func() {
+			_, err := m.dialCand(ctx, c, want, false, Peer{}, nil)
+			res <- result{c, err}
+		}()
+	}
+	start()
+	t := time.NewTimer(m.stagger)
+	defer t.Stop()
+	var errs []string
+	for running > 0 {
+		select {
+		case r := <-res:
+			running--
+			if r.err == nil {
+				return nil
+			}
+			errs = append(errs, r.c.String()+": "+r.err.Error())
+			if started < len(cands) {
+				start()
+				t.Reset(m.stagger)
+			}
+		case <-t.C:
+			if started < len(cands) {
+				start()
+				t.Reset(m.stagger)
+			}
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return errors.New(strings.Join(errs, "; "))
+}
+
+// keepLocked starts the peer's keeper: it dials the peer whenever this
+// side has a candidate for it that is better than the link's path (any,
+// when there is none), and waits for a wake (a path dropped, candidates
+// changed, the network changed) otherwise. With no link it backs off, 1 s
+// doubling to a minute. It stops when the peer is unpaired or dund stops.
+func (m *Manager) keepLocked(key string) {
+	if m.keepers[key] != nil || m.closed {
+		return
+	}
+	wake := make(chan struct{}, 1)
+	m.keepers[key] = wake
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		defer func() {
+			m.mu.Lock()
+			delete(m.keepers, key)
+			m.mu.Unlock()
+		}()
+		wait := func(d time.Duration) bool {
+			var tc <-chan time.Time
+			if d > 0 {
+				t := time.NewTimer(d)
+				defer t.Stop()
+				tc = t.C
+			}
+			select {
+			case <-wake:
+			case <-tc:
+			case <-m.ctx.Done():
+				return false
+			}
+			return true
+		}
+		for n := 0; ; {
+			m.mu.Lock()
+			i := m.indexLocked(key)
+			var p Peer
+			if i >= 0 {
+				p = m.peers[i]
+			}
+			l := m.links[key]
+			m.mu.Unlock()
+			if i < 0 || m.ctx.Err() != nil {
+				return
+			}
+			rank := Rank("") + 1
+			if l != nil {
+				if k := l.PathKind(); k != "" {
+					rank = Rank(k)
+				}
+			}
+			var cands []Candidate
+			for _, c := range m.dialCands(p) {
+				if Rank(c.Kind) < rank {
+					cands = append(cands, c)
+				}
+			}
+			if len(cands) == 0 {
+				if !wait(0) {
+					return
+				}
+				continue
+			}
+			err := m.dialAny(m.ctx, p.PubKey(), cands)
+			linked := m.linkUp2(key)
+			if err != nil && !linked {
+				m.mu.Lock()
+				if m.indexLocked(key) >= 0 {
+					m.lastErr[key] = err.Error()
+				}
+				m.mu.Unlock()
+				if !wait(m.backoff(n)) {
+					return
+				}
+				n++
+				continue
+			}
+			n = 0
+			if linked && !wait(0) { // a better path did not answer: try again on the next change
+				return
+			}
+		}
+	}()
+}
+
+// linkUp2: the peer key has a live path now.
+func (m *Manager) linkUp2(key string) bool {
+	m.mu.Lock()
+	l := m.links[key]
+	m.mu.Unlock()
+	return l != nil && l.Up()
+}
+
+// wake has the peer's keeper look again.
+func (m *Manager) wake(key string) {
+	m.mu.Lock()
+	ch := m.keepers[key]
+	m.mu.Unlock()
+	if ch != nil {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (m *Manager) wakeAll() {
+	m.mu.Lock()
+	var chs []chan struct{}
+	for _, ch := range m.keepers {
+		chs = append(chs, ch)
+	}
+	m.mu.Unlock()
+	for _, ch := range chs {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
 }

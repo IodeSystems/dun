@@ -1,58 +1,186 @@
 package dundpeer
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"sort"
 	"sync"
 	"time"
-
-	"github.com/gorilla/websocket"
 )
 
-// Hello is what each side says first on a link, and answers at any v.
+// Hello is what each side says first on a link, again when its name or
+// candidates change, and answers at any version. Min and Max are the peer
+// protocol versions it speaks; both sides use the highest they share.
+// Caps is every request type it serves. Candidates is how it can be
+// dialled (candidates.go).
 type Hello struct {
-	Name  string `json:"name"`
-	Build string `json:"build"`
-	V     int    `json:"v"`
+	Name       string      `json:"name"`
+	Build      string      `json:"build"`
+	Min        int         `json:"min"`
+	Max        int         `json:"max"`
+	Caps       []string    `json:"caps,omitempty"`
+	Candidates []Candidate `json:"candidates,omitempty"`
 }
 
-// Requests on a link. Stage 1 has only these two; stage 2 adds session
-// commands and event streams (Manager.Handle).
+// The peer protocol this build speaks. Stage 1 was 1 (with one version
+// and every request refused at another); 2 is the sealed link of stage 2a.
+const (
+	ProtoMin = 2
+	ProtoMax = 2
+)
+
+// Requests on a link served by every dund. Stage 2b adds session commands
+// and event streams (Manager.Handle), each said in caps.
 const (
 	ReqHello = "peer.hello"
 	ReqPing  = "peer.ping"
+)
+
+// The link's own notices (sealed like everything else).
+const (
+	linkPing  = "link.ping"  // keeps a path alive; nothing answers it
+	linkDrain = "link.drain" // nothing more will be sent on this path
 )
 
 // Handler answers one request type from a peer. Its result is the reply's
 // body.
 type Handler func(ctx context.Context, l *Link, body json.RawMessage) (any, error)
 
-// ErrNeedsUpgrade: the peer speaks another protocol; only hello passes.
-var ErrNeedsUpgrade = errors.New("linked, needs upgrade: the two dunds speak different protocol versions")
+// ErrNeedsUpgrade: the two share no protocol version; only hello passes.
+var ErrNeedsUpgrade = errors.New("linked, needs upgrade: the two dunds share no peer protocol version")
 
 // ErrLinkClosed: the link went down before the reply came.
 var ErrLinkClosed = errors.New("the link to the peer closed")
 
-// Link is one authenticated connection to a paired dund. Either side sends
-// requests on it.
+// ErrNotServed: the peer's caps do not have the request.
+var ErrNotServed = errors.New("the peer does not serve that request")
+
+var errNoPath = errors.New("no path to the peer right now")
+
+// negotiate is the version two ranges share (the highest), or 0 and which
+// side is too old: "this" or "peer".
+func negotiate(min, max, pMin, pMax int) (int, string) {
+	v, lo := minInt(max, pMax), maxInt(min, pMin)
+	if v >= lo {
+		return v, ""
+	}
+	if max < pMin {
+		return 0, "this"
+	}
+	return 0, "peer"
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+// path is one transport connection of a link, sealed both ways.
+type path struct {
+	conn     Conn
+	tx, rx   *sealer
+	wmu      sync.Mutex
+	kind     string            // the candidate kind the dialler used
+	dialler  ed25519.PublicKey // who dialled it
+	ours     bool              // this side dialled
+	seq      uint64            // the dialler's count of its dials
+	addr     string
+	id       []byte // pathID: the same on both sides
+	replaces []byte // the path the dialler lost
+
+	done      chan struct{}
+	drained   chan struct{} // the other side said link.drain on it
+	once      sync.Once
+	drainOnce sync.Once
+}
+
+func (p *path) send(b []byte) error {
+	p.wmu.Lock()
+	defer p.wmu.Unlock()
+	select {
+	case <-p.done:
+		return errors.New("path closed")
+	default:
+	}
+	return p.conn.WriteMsg(p.tx.seal(b))
+}
+
+func (p *path) close() {
+	p.once.Do(func() {
+		close(p.done)
+		_ = p.conn.Close()
+	})
+}
+
+// better: a is the path to keep over b. Both sides decide alike: a path
+// that replaces the one the other has (its dialler lost it) wins; then the
+// better candidate kind; then the one dialled by the lower key; then, of
+// one dialler's, the later dial.
+func better(a, b *path) bool {
+	if len(a.replaces) > 0 && bytes.Equal(a.replaces, b.id) {
+		return true
+	}
+	if len(b.replaces) > 0 && bytes.Equal(b.replaces, a.id) {
+		return false
+	}
+	if ra, rb := Rank(a.kind), Rank(b.kind); ra != rb {
+		return ra < rb
+	}
+	if c := bytes.Compare(a.dialler, b.dialler); c != 0 {
+		return c < 0
+	}
+	return a.seq > b.seq
+}
+
+// replyKeep is how many answered requests a link remembers, to answer a
+// request sent again (after a path change) without running it twice.
+const replyKeep = 1024
+
+type call struct {
+	frame []byte
+	ch    chan Envelope
+}
+
+// Link is the authenticated, sealed relationship with one paired dund. It
+// is one logical link over at most one live path at a time: a better path
+// replaces the current one without losing requests, and a link whose path
+// dropped waits (Config.Linger) for a redial before it closes. Its ids
+// (sid, peerSID) are each side's, from the handshake: a peer that restarts
+// has a new one, and gets a new Link.
 type Link struct {
-	m       *Manager
-	key     string // the peer's key, base64: its identity in peers.json
-	pub     ed25519.PublicKey
-	conn    *websocket.Conn
-	dialled bool // this side dialled
-	addr    string
+	m            *Manager
+	key          string // the peer's key, base64: its identity in peers.json
+	pub          ed25519.PublicKey
+	sid, peerSID []byte
 
-	wmu sync.Mutex
-
-	mu    sync.Mutex
-	next  uint64
-	calls map[uint64]chan Envelope
-	hello *Hello // the peer's, once said
-	err   error  // why it closed
+	mu       sync.Mutex
+	cur      *path
+	paths    map[*path]bool
+	lost     []byte // the id of the last current path that dropped
+	next     uint64
+	calls    map[uint64]*call
+	inflight map[uint64]bool
+	answered map[uint64]Envelope
+	order    []uint64
+	floor    uint64 // ids up to here are forgotten
+	hello    *Hello
+	helloed  bool // this side has said hello
+	linger   *time.Timer
+	err      error
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -60,13 +188,14 @@ type Link struct {
 	once   sync.Once
 }
 
-func newLink(m *Manager, conn *websocket.Conn, pub ed25519.PublicKey, dialled bool, addr string) *Link {
+func newLink(m *Manager, pub ed25519.PublicKey, sid, peerSID []byte) *Link {
 	ctx, cancel := context.WithCancel(m.ctx)
-	return &Link{m: m, key: keyString(pub), pub: pub, conn: conn, dialled: dialled, addr: addr,
-		calls: map[uint64]chan Envelope{}, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	return &Link{m: m, key: keyString(pub), pub: pub, sid: sid, peerSID: peerSID,
+		paths: map[*path]bool{}, calls: map[uint64]*call{}, inflight: map[uint64]bool{}, answered: map[uint64]Envelope{},
+		ctx: ctx, cancel: cancel, done: make(chan struct{})}
 }
 
-// Done is closed when the link goes down.
+// Done is closed when the link goes down for good.
 func (l *Link) Done() <-chan struct{} { return l.done }
 
 // Peer is the peer's record as it is now (its local name).
@@ -82,10 +211,59 @@ func (l *Link) Remote() *Hello {
 	return l.hello
 }
 
-// NeedsUpgrade: the peer said hello with another protocol version.
-func (l *Link) NeedsUpgrade() bool {
+// Up: a path carries the link now.
+func (l *Link) Up() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.cur != nil
+}
+
+// PathKind is the current path's candidate kind; "" with none.
+func (l *Link) PathKind() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.cur == nil {
+		return ""
+	}
+	return l.cur.kind
+}
+
+// Version is the protocol version the two use; 0 before hello, or when
+// they share none.
+func (l *Link) Version() int {
 	h := l.Remote()
-	return h != nil && h.V != l.m.v
+	if h == nil {
+		return 0
+	}
+	v, _ := negotiate(l.m.protoMin, l.m.protoMax, h.Min, h.Max)
+	return v
+}
+
+// NeedsUpgrade is which side must upgrade ("this" or "peer"); "" when the
+// two share a version (or the peer has not said hello).
+func (l *Link) NeedsUpgrade() string {
+	h := l.Remote()
+	if h == nil {
+		return ""
+	}
+	_, older := negotiate(l.m.protoMin, l.m.protoMax, h.Min, h.Max)
+	return older
+}
+
+func (l *Link) upgradeErr() error {
+	switch l.NeedsUpgrade() {
+	case "this":
+		return fmt.Errorf("%w: upgrade dun on this dund (%s)", ErrNeedsUpgrade, l.m.Name())
+	case "peer":
+		return fmt.Errorf("%w: upgrade dun on %s", ErrNeedsUpgrade, l.Peer().Name)
+	}
+	return nil
+}
+
+// Serves: the peer said it serves typ.
+func (l *Link) Serves(typ string) bool {
+	h := l.Remote()
+	return h != nil && slices.Contains(h.Caps, typ)
 }
 
 func (l *Link) setHello(h Hello) {
@@ -94,18 +272,248 @@ func (l *Link) setHello(h Hello) {
 	l.mu.Unlock()
 }
 
-func (l *Link) write(e Envelope) error {
-	l.wmu.Lock()
-	defer l.wmu.Unlock()
-	_ = l.conn.SetWriteDeadline(time.Now().Add(writeWait))
-	return l.conn.WriteJSON(e)
+// attach adds p to the link; it becomes the current path when it is
+// better than the one there (better), and the loser is drained and closed.
+// Requests still unanswered are sent again on a new current path.
+func (l *Link) attach(p *path) bool {
+	l.mu.Lock()
+	if l.ctx.Err() != nil {
+		l.mu.Unlock()
+		return false
+	}
+	l.paths[p] = true
+	if l.linger != nil {
+		l.linger.Stop()
+		l.linger = nil
+	}
+	var old *path
+	switched := l.cur == nil || better(p, l.cur)
+	var resend [][]byte
+	if switched {
+		old, l.cur = l.cur, p
+		ids := make([]uint64, 0, len(l.calls))
+		for id := range l.calls {
+			ids = append(ids, id)
+		}
+		sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+		for _, id := range ids {
+			resend = append(resend, l.calls[id].frame)
+		}
+	}
+	hello := !l.helloed
+	l.helloed = true
+	l.mu.Unlock()
+	go l.read(p)
+	go l.pinger(p)
+	if switched {
+		for _, b := range resend {
+			if err := p.send(b); err != nil {
+				l.pathDown(p)
+				break
+			}
+		}
+		if old != nil {
+			l.retire(old)
+		}
+	} else {
+		l.retire(p)
+	}
+	if hello {
+		go l.sayHello()
+	}
+	l.m.changed()
+	return true
 }
 
-// Call sends a request and waits for its reply's body. Only hello goes to
-// a peer that needs an upgrade.
+// retire drains p: it says link.drain, and closes p once the other side
+// says the same, or after a few seconds.
+func (l *Link) retire(p *path) {
+	b, _ := json.Marshal(Envelope{Type: linkDrain})
+	_ = p.send(b)
+	go func() {
+		t := time.NewTimer(drainWait)
+		defer t.Stop()
+		select {
+		case <-p.drained:
+		case <-p.done:
+		case <-t.C:
+		}
+		l.pathDown(p)
+	}()
+}
+
+// pathDown takes p off the link. With no current path left the link waits
+// for a redial (Config.Linger), then closes.
+func (l *Link) pathDown(p *path) {
+	p.close()
+	l.mu.Lock()
+	if !l.paths[p] {
+		l.mu.Unlock()
+		return
+	}
+	delete(l.paths, p)
+	wasCur := l.cur == p
+	if wasCur {
+		l.cur, l.lost = nil, p.id
+		if l.linger == nil && l.ctx.Err() == nil {
+			l.linger = time.AfterFunc(l.m.linger, func() {
+				l.mu.Lock()
+				up := l.cur != nil
+				l.mu.Unlock()
+				if !up {
+					l.close(ErrLinkClosed)
+				}
+			})
+		}
+	}
+	l.mu.Unlock()
+	if wasCur {
+		l.m.changed()
+		l.m.wake(l.key)
+	}
+}
+
+// lostPath is the id of the path that dropped, while none replaced it.
+func (l *Link) lostPath() []byte {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.cur != nil {
+		return nil
+	}
+	return l.lost
+}
+
+// read reads p until it fails. A frame that does not open (unsealed,
+// tampered, replayed, reordered) ends the path.
+func (l *Link) read(p *path) {
+	deadline := 2*l.m.pingEvery + writeWait
+	for {
+		_ = p.conn.SetReadDeadline(time.Now().Add(deadline))
+		f, err := p.conn.ReadMsg()
+		if err != nil {
+			l.pathDown(p)
+			return
+		}
+		pt, err := p.rx.open(f)
+		if err != nil {
+			l.m.logf("peer %s: %v", l.Peer().Name, err)
+			l.pathDown(p)
+			return
+		}
+		if tap := l.m.tap.Load(); tap != nil {
+			(*tap)(pt)
+		}
+		var e Envelope
+		if err := json.Unmarshal(pt, &e); err != nil {
+			l.pathDown(p)
+			return
+		}
+		l.dispatch(p, e)
+	}
+}
+
+func (l *Link) dispatch(p *path, e Envelope) {
+	switch {
+	case e.Re != 0:
+		l.mu.Lock()
+		c := l.calls[e.Re]
+		if c != nil && !e.More {
+			delete(l.calls, e.Re)
+		}
+		l.mu.Unlock()
+		if c != nil {
+			select {
+			case c.ch <- e:
+			default:
+			}
+		}
+	case e.ID != 0:
+		l.mu.Lock()
+		if l.inflight[e.ID] { // sent again on a new path: it is being answered
+			l.mu.Unlock()
+			return
+		}
+		if r, ok := l.answered[e.ID]; ok { // answered: the reply was lost with a path
+			l.mu.Unlock()
+			_ = l.writeEnv(r)
+			return
+		}
+		if e.ID <= l.floor {
+			l.mu.Unlock()
+			_ = l.writeEnv(Envelope{Re: e.ID, Error: "this request's reply is no longer kept"})
+			return
+		}
+		l.inflight[e.ID] = true
+		l.mu.Unlock()
+		go l.answer(e)
+	default:
+		switch e.Type {
+		case linkDrain:
+			p.drainOnce.Do(func() { close(p.drained) })
+		case linkPing:
+		case fwdData, fwdClose:
+			l.m.fwdNotice(l, e)
+		}
+	}
+}
+
+func (l *Link) pinger(p *path) {
+	t := time.NewTicker(l.m.pingEvery)
+	defer t.Stop()
+	b, _ := json.Marshal(Envelope{Type: linkPing})
+	for {
+		select {
+		case <-p.done:
+			return
+		case <-t.C:
+			if err := p.send(b); err != nil {
+				l.pathDown(p)
+				return
+			}
+		}
+	}
+}
+
+// writeEnv sends e on the current path.
+func (l *Link) writeEnv(e Envelope) error {
+	b, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	l.mu.Lock()
+	p := l.cur
+	l.mu.Unlock()
+	if p == nil {
+		return errNoPath
+	}
+	if err := p.send(b); err != nil {
+		l.pathDown(p)
+		return err
+	}
+	return nil
+}
+
+// notify sends a notice.
+func (l *Link) notify(typ string, body any) error {
+	b, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	return l.writeEnv(Envelope{Type: typ, Body: b})
+}
+
+// Call sends a request and waits for its reply's body. The request stays
+// the link's until answered: a path that drops loses nothing, since the
+// next path sends it again with the same id. Only hello goes to a peer
+// that shares no version, and only what it serves goes once it said hello.
 func (l *Link) Call(ctx context.Context, typ string, body any) (json.RawMessage, error) {
-	if typ != ReqHello && l.NeedsUpgrade() {
-		return nil, ErrNeedsUpgrade
+	if typ != ReqHello {
+		if err := l.upgradeErr(); err != nil {
+			return nil, err
+		}
+		if h := l.Remote(); h != nil && !slices.Contains(h.Caps, typ) {
+			return nil, fmt.Errorf("%w: %s does not serve %s (build %s)", ErrNotServed, l.Peer().Name, typ, h.Build)
+		}
 	}
 	b, err := json.Marshal(body)
 	if err != nil {
@@ -113,18 +521,29 @@ func (l *Link) Call(ctx context.Context, typ string, body any) (json.RawMessage,
 	}
 	ch := make(chan Envelope, 1)
 	l.mu.Lock()
+	if l.ctx.Err() != nil {
+		l.mu.Unlock()
+		return nil, ErrLinkClosed
+	}
 	l.next++
 	id := l.next
-	l.calls[id] = ch
+	frame, err := json.Marshal(Envelope{ID: id, Type: typ, Body: b})
+	if err != nil {
+		l.mu.Unlock()
+		return nil, err
+	}
+	l.calls[id] = &call{frame: frame, ch: ch}
+	p := l.cur
 	l.mu.Unlock()
 	defer func() {
 		l.mu.Lock()
 		delete(l.calls, id)
 		l.mu.Unlock()
 	}()
-	if err := l.write(Envelope{ID: id, Type: typ, Body: b}); err != nil {
-		l.close(err)
-		return nil, err
+	if p != nil {
+		if err := p.send(frame); err != nil {
+			l.pathDown(p) // kept: the next path sends it
+		}
 	}
 	select {
 	case r := <-ch:
@@ -139,41 +558,6 @@ func (l *Link) Call(ctx context.Context, typ string, body any) (json.RawMessage,
 	}
 }
 
-// run reads the link until it closes, and keeps it alive with pings. It
-// says hello first.
-func (l *Link) run() {
-	defer l.close(nil)
-	deadline := 2*l.m.pingEvery + writeWait
-	_ = l.conn.SetReadDeadline(time.Now().Add(deadline))
-	l.conn.SetPongHandler(func(string) error { return l.conn.SetReadDeadline(time.Now().Add(deadline)) })
-	go l.pinger()
-	go l.sayHello()
-	for {
-		var e Envelope
-		if err := l.conn.ReadJSON(&e); err != nil {
-			l.close(err)
-			return
-		}
-		_ = l.conn.SetReadDeadline(time.Now().Add(deadline))
-		switch {
-		case e.Re != 0:
-			l.mu.Lock()
-			ch := l.calls[e.Re]
-			l.mu.Unlock()
-			if ch != nil {
-				select {
-				case ch <- e:
-				default:
-				}
-			}
-		case e.ID != 0:
-			go l.answer(e)
-		default:
-			// A notice: none in stage 1.
-		}
-	}
-}
-
 func (l *Link) sayHello() {
 	b, err := l.Call(l.ctx, ReqHello, l.m.hello())
 	if err != nil {
@@ -182,28 +566,12 @@ func (l *Link) sayHello() {
 	var h Hello
 	if json.Unmarshal(b, &h) == nil {
 		l.setHello(h)
-		l.m.changed()
+		l.m.gotHello(l, h)
 	}
 }
 
-func (l *Link) pinger() {
-	t := time.NewTicker(l.m.pingEvery)
-	defer t.Stop()
-	for {
-		select {
-		case <-l.done:
-			return
-		case <-t.C:
-			if err := l.conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(writeWait)); err != nil {
-				l.close(err)
-				return
-			}
-		}
-	}
-}
-
-// answer runs a request's handler and replies. Until the peer has said
-// hello, and while it needs an upgrade, only hello is answered.
+// answer runs a request's handler and replies; the reply is kept for a
+// request sent again.
 func (l *Link) answer(e Envelope) {
 	r := Envelope{Re: e.ID}
 	res, err := l.handle(e)
@@ -213,11 +581,29 @@ func (l *Link) answer(e Envelope) {
 	if err != nil {
 		r.Body, r.Error = nil, err.Error()
 	}
-	if werr := l.write(r); werr != nil {
-		l.close(werr)
+	l.mu.Lock()
+	delete(l.inflight, e.ID)
+	l.answered[e.ID] = r
+	l.order = append(l.order, e.ID)
+	for len(l.order) > replyKeep {
+		old := l.order[0]
+		l.order = l.order[1:]
+		delete(l.answered, old)
+		l.floor = maxU(l.floor, old)
 	}
+	l.mu.Unlock()
+	_ = l.writeEnv(r) // no path: kept, and sent when the request comes again
 }
 
+func maxU(a, b uint64) uint64 {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+// handle: until the peer has said hello, and while the two share no
+// version, only hello is answered.
 func (l *Link) handle(e Envelope) (any, error) {
 	if e.Type == ReqHello {
 		var h Hello
@@ -225,14 +611,14 @@ func (l *Link) handle(e Envelope) (any, error) {
 			return nil, fmt.Errorf("hello: %w", err)
 		}
 		l.setHello(h)
-		l.m.changed()
+		l.m.gotHello(l, h)
 		return l.m.hello(), nil
 	}
 	if l.Remote() == nil {
 		return nil, errors.New("say peer.hello first")
 	}
-	if l.NeedsUpgrade() {
-		return nil, ErrNeedsUpgrade
+	if err := l.upgradeErr(); err != nil {
+		return nil, err
 	}
 	h := l.m.handler(e.Type)
 	if h == nil {
@@ -246,14 +632,21 @@ func (l *Link) close(err error) {
 	l.once.Do(func() {
 		l.mu.Lock()
 		l.err = err
+		paths := make([]*path, 0, len(l.paths))
+		for p := range l.paths {
+			paths = append(paths, p)
+		}
+		l.paths, l.cur = map[*path]bool{}, nil
+		if l.linger != nil {
+			l.linger.Stop()
+		}
 		l.mu.Unlock()
 		l.cancel()
-		l.wmu.Lock()
-		_ = l.conn.SetWriteDeadline(time.Now().Add(time.Second))
-		_ = l.conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
-		l.wmu.Unlock()
-		_ = l.conn.Close()
+		for _, p := range paths {
+			p.close()
+		}
 		close(l.done)
+		l.m.fwdLinkDown(l)
 		l.m.linkDown(l)
 	})
 }
