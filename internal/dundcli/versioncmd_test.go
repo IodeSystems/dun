@@ -162,9 +162,18 @@ func TestAskBuilds(t *testing.T) {
 	_ = enc.Encode(inSession("cs", id, &proto.ClientState{Kind: proto.ClientACP}))
 	until("cs")
 
-	hello, list, err := askBuilds(l.socket())
-	if err != nil {
-		t.Fatal(err)
+	// The engine's ready, which carries its build, is read apart from the
+	// create's ack: the list may come before it (test-pinned, 2026-12-10).
+	var hello *proto.HelloReply
+	var list []proto.SessionSummary
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		hello, list, err = askBuilds(l.socket())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(list) != 1 || list[0].Engine != "" || time.Now().After(deadline) {
+			break
+		}
 	}
 	if hello.Version != "v-dund" {
 		t.Fatalf("dund's build: %q", hello.Version)
