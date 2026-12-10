@@ -45,7 +45,7 @@ func TestWrappersKeepMediaParts(t *testing.T) {
 			return withRequiredArgs(d, func() []llm.ToolDef { return nil })
 		}},
 		{"loopguard", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withLoopGuard(d, h) }},
-		{"interrupt", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withInterrupt(d) }},
+		{"interrupt", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withInterrupt(d, h) }},
 		{"edits", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withEdits(d, h, ts) }},
 		{"toolevents", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withToolEvents(d, h) }},
 		{"ledger", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withLedger(d, h) }},

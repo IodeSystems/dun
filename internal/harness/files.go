@@ -318,6 +318,10 @@ func withFiles(inner agent.ToolDispatcher, ts *filetools.Toolset, tmp []*filetoo
 			res = route.Dispatch(ctx, tc.Function.Name, tc.Function.Arguments)
 		}
 		if note != "" {
+			// No appendShown here: onCall (cappedReporter) reports the text
+			// below it, note included, to the tool_result event; with no
+			// reporter the event falls back to this text anyway. Either way
+			// the note rides the record as the model got it.
 			res.Text += "\n\n[the user, opening the path: " + note + "]"
 		}
 		if onCall != nil {

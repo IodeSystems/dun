@@ -386,8 +386,10 @@ func unrunResult(ctx context.Context, tc llm.ToolCall) string {
 }
 
 // withInterrupt is the outermost dispatcher: a call the turn reaches after the
-// interrupt is not run, and one the interrupt cut short says so.
-func withInterrupt(inner agent.ToolDispatcher) agent.ToolDispatcher {
+// interrupt is not run, and one the interrupt cut short says so. h may be
+// nil (the wrapper's own tests): the cut-short note then rides the model's
+// result only, not the record's tool_result event.
+func withInterrupt(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
 		name := tc.Function.Name
 		by := func() string { return stoppedBy(ctx) }
@@ -405,9 +407,13 @@ func withInterrupt(inner agent.ToolDispatcher) agent.ToolDispatcher {
 			return llm.TextResult(userInterruptedCall(name)), nil
 		}
 		// It finished, but the interrupt may have cut it short: keep what it
-		// returned and say so.
-		out.Text = strings.TrimRight(out.Text, "\n") + "\n\n[" + by() + " while this call ran; " +
-			"the output above may be incomplete]"
+		// returned and say so. The note rides the tool_result event too, as
+		// the model got it.
+		text := "\n\n[" + by() + " while this call ran; the output above may be incomplete]"
+		out.Text = strings.TrimRight(out.Text, "\n") + text
+		if h != nil {
+			h.toolCur.appendShown(tc.ID, text)
+		}
 		return out, nil
 	}
 }

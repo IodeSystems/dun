@@ -220,7 +220,7 @@ func (h *Harness) rebuildLean() {
 	dispatch = withRequiredArgs(dispatch, func() []llm.ToolDef { return inner })
 	dispatch = withNearLoop(dispatch, h) // near-copies with the same result (nearloop.go)
 	dispatch = withLoopGuard(dispatch, h)
-	dispatch = withInterrupt(h.withDeadline(dispatch))
+	dispatch = withInterrupt(h.withDeadline(dispatch), h) // h: the cut-short note rides the tool_result event (interrupt.go)
 	dispatch = withEdits(dispatch, h, ft)
 	if ft != nil {
 		dispatch = withLeanWrite(dispatch, h, ft) // outside the edits record: it sees file_write and file_edit

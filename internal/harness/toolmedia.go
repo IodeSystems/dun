@@ -143,6 +143,12 @@ func (h *Harness) prepareToolResult(ctx context.Context, tc llm.ToolCall, r llm.
 	if len(kept) == 0 {
 		out.Parts = nil
 	}
+	// Unlike the wrappers in leantools' chain, this append does NOT ride the
+	// tool_result event: Session.PrepareToolResult runs after the dispatch
+	// chain has returned — after withToolEvents has closed the call's frame
+	// and fired OnToolEnd — so there is no frame left to append to. The
+	// stand-in text reaches the model, the stored transcript entry and the
+	// replay, but not dun.jsonl's tool_result line.
 	if strings.TrimSpace(out.Text) == "" {
 		out.Text = strings.Join(stand, "\n")
 	} else {

@@ -156,14 +156,20 @@ func withEditorFS(inner agent.ToolDispatcher, h *Harness, ft *filetools.Toolset)
 		}
 		if bare != filetools.Read {
 			if _, ferr := h.editorFSCall(ctx, "write", abs, string(disk)); ferr != nil {
-				out.Text += "\n[the editor was not sent this write (" + oneLine(ferr.Error(), 200) + "): the file is written on disk; the editor may ask to reload it]"
+				text := "\n[the editor was not sent this write (" + oneLine(ferr.Error(), 200) + "): the file is written on disk; the editor may ask to reload it]"
+				out.Text += text
+				// The note rides the tool_result event too, as the model got it.
+				h.toolCur.appendShown(tc.ID, text)
 			}
 			return out, err
 		}
 		text, ferr := h.editorFSCall(ctx, "read", abs, "")
 		switch {
 		case ferr != nil:
-			out.Text += "\n[the editor's copy was not read (" + oneLine(ferr.Error(), 200) + "): this is the file on disk]"
+			t := "\n[the editor's copy was not read (" + oneLine(ferr.Error(), 200) + "): this is the file on disk]"
+			out.Text += t
+			// The note rides the tool_result event too, as the model got it.
+			h.toolCur.appendShown(tc.ID, t)
 		case text != string(disk):
 			display, rerr := filepath.Rel(ft.Root(), abs)
 			if rerr != nil {

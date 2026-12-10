@@ -55,7 +55,7 @@ func TestBudgetNotice_NextCallOnce(t *testing.T) {
 			h.NoteBudget(30*time.Minute, 6*time.Minute) // the clock, mid-call
 		}
 		return llm.TextResult("done"), nil
-	})
+	}, h)
 	if _, err := h.Ask(context.Background(), "work"); err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestBudgetCut_NextTurnNoteOnce(t *testing.T) {
 		close(inTool)
 		<-ctx.Done()
 		return llm.TextResult(""), ctx.Err()
-	})
+	}, h)
 	if err := waitErr(t, cutWith(h, inTool)); !errors.Is(err, ErrInterrupted) {
 		t.Fatalf("err = %v, want ErrInterrupted", err)
 	}

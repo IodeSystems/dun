@@ -251,7 +251,7 @@ func TestInterrupt_ToolInFlightAndQueued(t *testing.T) {
 		close(inTool)
 		<-ctx.Done()
 		return llm.TextResult(""), ctx.Err()
-	}, h))
+	}, h), h)
 
 	done := askAsync(h, "run it")
 	<-inTool

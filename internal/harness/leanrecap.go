@@ -105,7 +105,11 @@ func withLeanRecap(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher 
 			return out, err
 		}
 		note := h.runRecap(context.WithoutCancel(ctx), p.From, p.Summary, p.Keep, p.Drop)
-		out.Text = strings.TrimRight(out.Text, "\n") + "\n\n[recap] " + note
+		text := "\n\n[recap] " + note
+		out.Text = strings.TrimRight(out.Text, "\n") + text
+		// The note rides the tool_result event too: what the model got is
+		// what the record keeps (toolevents.go's appendShown).
+		h.toolCur.appendShown(tc.ID, text)
 		return out, err
 	}
 }
