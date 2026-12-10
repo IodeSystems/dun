@@ -4854,3 +4854,7 @@ editor has an id.
   matter), and `SessionSummary.Engine` is the running engine's build.
 - **Not done**: a bridge that has opened no session is invisible to dund's
   session list, so it is not listed.
+
+## dund answers before retrieval opens (Carl 2026-12-09)
+
+After a `make install` on a Mac with dozens of rag indexes, dund walked every index (and logged an embed-model mismatch for each) before its socket answered. Clients gave up ("dund did not come up"), and each retry restarted it, so it looked hung and unkillable. Now `serve` starts answering as soon as the socket, peers, web and mcp socket are up, and opens retrieval in the background. A rag command that arrives meanwhile waits for it (up to 2 minutes) and is not refused. A failed open is reported to the command. Stopping dund waits up to 30 s for an open in progress, so a stuck model endpoint can't block the stop. The embed mismatch is now said once per kind of mismatch, not once per index.

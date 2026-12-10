@@ -9,6 +9,7 @@ import (
 	"net"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/iodesystems/dun/internal/ragd"
@@ -60,7 +61,10 @@ type Server struct {
 	noUpgrade string
 
 	// rag is retrieval (ragd), set by SetRag; nil refuses the rag commands.
-	rag *ragd.Host
+	rag     atomic.Pointer[ragd.Host]
+	ragWait chan struct{} // non-nil: retrieval is opening (RagOpening); closed when it is done
+	ragErr  error         // why it did not open; read after ragWait closes
+	ragOnce sync.Once
 
 	// web answers WebSet (dundcli's listener controller), set by SetWeb.
 	web func(proto.WebSet) (proto.WebState, error)
@@ -93,8 +97,62 @@ func (s *Server) SetWeb(web func(proto.WebSet) (proto.WebState, error)) { s.web 
 // SetPeers answers DundPeer with peers (nil: refused). Call it before Serve.
 func (s *Server) SetPeers(peers func(proto.DundPeer, func(proto.DundPeers)) error) { s.peers = peers }
 
-// SetRag serves the rag commands from h. Call it before Serve.
-func (s *Server) SetRag(h *ragd.Host) { s.rag = h }
+// RagOpening says retrieval is opening in the background (Carl 2026-12-09:
+// dund opened its socket only after a slow walk of every rag set, and
+// clients gave up). Rag commands until then wait for it. Call it before
+// Serve, then SetRag (or RagFailed) once.
+func (s *Server) RagOpening() { s.ragWait = make(chan struct{}) }
+
+// SetRag serves the rag commands from h. Safe once Serve has started.
+func (s *Server) SetRag(h *ragd.Host) {
+	s.rag.Store(h)
+	s.ragDone()
+}
+
+// RagFailed: retrieval did not open; rag commands say err.
+func (s *Server) RagFailed(err error) {
+	s.ragErr = err
+	s.ragDone()
+}
+
+func (s *Server) ragDone() {
+	if s.ragWait != nil {
+		s.ragOnce.Do(func() { close(s.ragWait) })
+	}
+}
+
+// ragNow is the rag host, nil while it opens or when it did not.
+func (s *Server) ragNow() *ragd.Host { return s.rag.Load() }
+
+// ragHost is the rag host, waiting (up to ragOpenWait, or ctx) while it
+// opens; the error says why there is none.
+func (s *Server) ragHost(ctx context.Context) (*ragd.Host, error) {
+	if h := s.rag.Load(); h != nil {
+		return h, nil
+	}
+	if s.ragWait == nil {
+		return nil, errors.New("retrieval is not running in this dund")
+	}
+	t := time.NewTimer(ragOpenWait)
+	defer t.Stop()
+	select {
+	case <-s.ragWait:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-t.C:
+		return nil, errors.New("retrieval is still opening its indexes; try again shortly")
+	}
+	if h := s.rag.Load(); h != nil {
+		return h, nil
+	}
+	if s.ragErr != nil {
+		return nil, fmt.Errorf("retrieval did not open: %w", s.ragErr)
+	}
+	return nil, errors.New("retrieval is not running in this dund")
+}
+
+// ragOpenWait is how long a rag command waits for retrieval to open.
+var ragOpenWait = 2 * time.Minute
 
 // SetNoUpgrade says why Upgrade is refused (a nil upgrade in SetBuild): in
 // Hello's reply, and in the refusal.
@@ -529,8 +587,8 @@ func (c *conn) handle(cmd proto.Command) {
 		}()
 	case *proto.Procs:
 		list := svc.Procs(c.who)
-		if c.srv.rag != nil {
-			list.Rag = c.srv.rag.Status()
+		if h := c.srv.ragNow(); h != nil {
+			list.Rag = h.Status()
 		}
 		c.reply(cmd, "", list)
 	case *proto.JobUsageReq:
@@ -621,14 +679,13 @@ func (c *conn) handle(cmd proto.Command) {
 // handleRag answers a rag command, off the read loop: a search embeds the
 // query, and a first ingest creates an index.
 func (c *conn) handleRag(cmd proto.Command) {
-	h := c.srv.rag
-	if h == nil {
-		c.ack(cmd, "", errors.New("retrieval is not running in this dund"))
-		return
-	}
 	go func() {
+		h, err := c.srv.ragHost(context.Background())
+		if err != nil {
+			c.ack(cmd, "", err)
+			return
+		}
 		var out any
-		var err error
 		switch p := cmd.Payload.(type) {
 		case *proto.RagSearch:
 			out, err = h.Search(context.Background(), *p)

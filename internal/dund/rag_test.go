@@ -1,6 +1,7 @@
 package dund
 
 import (
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -77,5 +78,46 @@ func TestRagCommandsOverTheSocket(t *testing.T) {
 	a.send("r5", "", &proto.RagForget{Project: "dun", Index: "docs", Path: doc})
 	if p, ok := a.until(func(ev proto.Event) bool { return ev.Re == "r5" }).Payload.(*proto.RagForgotten); !ok || !p.Removed {
 		t.Fatalf("rag_forget answered %+v", p)
+	}
+}
+
+// While retrieval opens in the background (RagOpening), the socket already
+// answers, and a rag command waits for it rather than being refused; a
+// failed open is said (Carl 2026-12-09: dund opened its socket only after
+// walking every index).
+func TestRagCommandWaitsForTheOpen(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		svc, _, _ := newSvc(t)
+		sock := filepath.Join(t.TempDir(), "dund.sock")
+		ln, err := net.Listen("unix", sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv := NewServer(svc, UnixPeer)
+		srv.RagOpening()
+		go srv.Serve(ln)
+
+		a := dial(t, sock)
+		a.send("r0", "", &proto.RagJobs{Index: "memories"})
+		time.Sleep(100 * time.Millisecond) // the command is waiting now
+		if fail {
+			srv.RagFailed(errors.New("the embed endpoint is down"))
+			p, ok := a.until(ackOf("r0")).Payload.(*proto.Ack)
+			if !ok || !strings.Contains(p.Error, "did not open: the embed endpoint is down") {
+				t.Fatalf("after a failed open: %+v", p)
+			}
+		} else {
+			h, err := ragd.Open(t.TempDir(), ragd.Roles{}, t.Logf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv.SetRag(h)
+			ev := a.until(func(ev proto.Event) bool { return ev.Re == "r0" })
+			if p, ok := ev.Payload.(*proto.Ack); ok && p.Error != "" {
+				t.Fatalf("rag_jobs after the open: %s", p.Error)
+			}
+			h.Close(time.Second)
+		}
+		ln.Close()
 	}
 }

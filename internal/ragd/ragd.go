@@ -95,13 +95,14 @@ type Host struct {
 	stopBg context.CancelFunc
 	fills  sync.WaitGroup
 
-	mu      sync.Mutex
-	stores  map[string]*raglit.Store // by "<dir>/<index>"
-	guard   *embedGuard              // the default embed model's runtime guard; nil with an embed facet or none
-	stale   map[string]string        // index → why its vectors are not the embed role's
-	filling map[string]bool          // index → a backfill runs
-	trees   map[string]string        // canonical root → its main checkout; "" not a worktree (Worktree)
-	closed  bool
+	mu        sync.Mutex
+	stores    map[string]*raglit.Store // by "<dir>/<index>"
+	guard     *embedGuard              // the default embed model's runtime guard; nil with an embed facet or none
+	stale     map[string]string        // index → why its vectors are not the embed role's
+	staleSaid map[string]bool          // the mismatches said already (attachEmbed)
+	filling   map[string]bool          // index → a backfill runs
+	trees     map[string]string        // canonical root → its main checkout; "" not a worktree (Worktree)
+	closed    bool
 
 	// The caps (caps.go): the limits, each open project set's use, and the
 	// counters.
@@ -378,7 +379,15 @@ func (h *Host) attachEmbed(name string, st *raglit.Store) {
 			have, dimSaid(haveDim), h.embed.Model, dimSaid(h.dim))
 		h.stale[name] = why
 		st.SetEmbedder(nil)
-		h.logf("dund: rag: %s: %s: no vectors are written to it and it is searched by text only; `dun dund rag reembed` rebuilds them", name, why)
+		// Said once per mismatch, not per index (Carl 2026-12-09: one line
+		// for each of dozens of indexes at every start).
+		if h.staleSaid == nil {
+			h.staleSaid = map[string]bool{}
+		}
+		if !h.staleSaid[why] {
+			h.staleSaid[why] = true
+			h.logf("dund: rag: %s (first: %s; others like it are not said again): no vectors are written to them and they are searched by text only; `dun dund rag reembed` rebuilds them", why, name)
+		}
 		return
 	}
 	// No record: adopt the role. A match: record a dimension not yet

@@ -301,21 +301,16 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string, o dundapi.Optio
 		})
 	}
 	srv.SetBuild(Version, self, upgrade)
-	rag, err := openRag(l.home)
-	if err != nil {
-		ln.Close()
-		return err
-	}
-	srv.SetRag(rag)
-	rag.SetSourceGate(dund.SourceGate(svc, rag))
-	stopRagAuto := dund.StartRagAuto(rag)
+	// Retrieval opens after the socket answers (below): with many indexes
+	// its walk took long enough that clients gave up on a dund that was
+	// only starting (Carl 2026-12-09). Rag commands wait for it.
+	srv.RagOpening()
 	// Peer dunds (docs/multi-host.md): /peer on the HTTP listener, the
 	// links, and the redials of the peers this dund dialled.
 	peers, err := dundpeer.Open(dundpeer.Config{Dir: filepath.Join(l.home, "dund"), Build: Version,
 		Notify: func(text string) { srv.Notify("dund_peer", text) }})
 	if err != nil {
 		ln.Close()
-		rag.Close(0)
 		return err
 	}
 	defer peers.Close()
@@ -325,13 +320,11 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string, o dundapi.Optio
 	webSt, seeded, err := effectiveWeb(l.home, httpAddr)
 	if err != nil {
 		ln.Close()
-		rag.Close(0)
 		return err
 	}
 	web, err := newWebCtl(l.home, bin, svc, o)
 	if err != nil {
 		ln.Close()
-		rag.Close(0)
 		return err
 	}
 	if seeded {
@@ -359,6 +352,22 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string, o dundapi.Optio
 	go watchSelf(ctx, svc, self)
 	peers.Start()
 	fmt.Fprintf(os.Stderr, "dund: serving %s (engines: %s)\n", sock, bin)
+	var rag *ragd.Host
+	stopRagAuto := func() {}
+	ragOpened := make(chan struct{})
+	go func() {
+		defer close(ragOpened)
+		h, err := openRag(l.home)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "dund: rag: did not open: %v\n", err)
+			srv.RagFailed(err)
+			return
+		}
+		h.SetSourceGate(dund.SourceGate(svc, h))
+		rag, stopRagAuto = h, dund.StartRagAuto(h)
+		srv.SetRag(h)
+		fmt.Fprintln(os.Stderr, "dund: rag: open")
+	}()
 	if underServiceManager() {
 		rollbackClear(l.home, self) // a build that serves ends the refusal
 	}
@@ -409,8 +418,17 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string, o dundapi.Optio
 	}
 	// Before the re-exec too: a job cut off here goes back on the queue for
 	// the next dund, rather than showing as an error.
-	stopRagAuto()
-	rag.Close(ragd.DrainGrace)
+	// An open under way finishes first, so it is closed too; one stuck
+	// (a model endpoint that does not answer) does not hold the stop.
+	select {
+	case <-ragOpened:
+		stopRagAuto()
+		if rag != nil {
+			rag.Close(ragd.DrainGrace)
+		}
+	case <-time.After(30 * time.Second):
+		fmt.Fprintln(os.Stderr, "dund: rag: still opening after 30s; stopping without it")
+	}
 	if !detached {
 		svc.Close() // a stop: every engine ends (PrepareStop recorded the work)
 	}

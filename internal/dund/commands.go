@@ -209,8 +209,8 @@ var psRead = pssample.Read
 func runPS(c cmdCall, _ []string) (string, error) {
 	fetch := func() (*proto.ProcsList, error) {
 		list := c.svc.Procs(c.who)
-		if c.srv.rag != nil {
-			list.Rag = c.srv.rag.Status()
+		if h := c.srv.ragNow(); h != nil {
+			list.Rag = h.Status()
 		}
 		return list, nil
 	}
