@@ -89,7 +89,58 @@ type AddedPath struct {
 
 func (h *Harness) pathsFile(scope string) string { return h.switchFile(pathsKind, scope) }
 
-func (h *Harness) loadPaths(scope string) map[string]PathEntry { return h.loadPathsFile(scope).Paths }
+func (h *Harness) loadPaths(scope string) map[string]PathEntry { return h.loadPathsResolved(scope) }
+
+// sessionChain is this session's paths file and each ancestor's, nearest
+// first: a sub-agent's session scope resolves through the parent chain, so
+// the root's session-scope grants reach it (USER 2026-12-10: the root asked,
+// the root's grants are the sub-agent's too — as grantUp already writes).
+func (h *Harness) sessionChain() []string {
+	var out []string
+	seen := map[string]bool{}
+	for x := h; x != nil; x = x.parent {
+		p := x.pathsFile(mcpserver.ScopeSession)
+		if p == "" || seen[p] {
+			continue
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	return out
+}
+
+// loadPathsResolved reads a scope's paths; the session scope reads the whole
+// chain, farthest file first and each nearer one over it: a field the nearer
+// file sets decides it, the farther one's otherwise — the nearest-scope rule
+// extended up the parent chain. Project and global files are unchanged.
+func (h *Harness) loadPathsResolved(scope string) map[string]PathEntry {
+	if scope != mcpserver.ScopeSession {
+		return h.loadPathsFile(scope).Paths
+	}
+	h.migrateAdded() // as loadPathsFile does: an old <session>.files.json is read in first
+	out := map[string]PathEntry{}
+	files := h.sessionChain()
+	for i := len(files) - 1; i >= 0; i-- { // farthest first, nearest last over it
+		f := readPathsFileAt(files[i])
+		for p, e := range f.Paths {
+			cur := out[p]
+			if e.On != nil {
+				cur.On = e.On
+			}
+			if e.Mode != "" {
+				cur.Mode = e.Mode
+			}
+			if e.Index != nil {
+				cur.Index = e.Index
+			}
+			if e.IndexName != "" {
+				cur.IndexName = e.IndexName
+			}
+			out[p] = cur
+		}
+	}
+	return out
+}
 
 func (h *Harness) loadPathsFile(scope string) pathsFile {
 	if scope == mcpserver.ScopeSession {
@@ -97,9 +148,19 @@ func (h *Harness) loadPathsFile(scope string) pathsFile {
 	}
 	var f pathsFile
 	if p := h.pathsFile(scope); p != "" {
-		if b, err := os.ReadFile(p); err == nil {
-			_ = json.Unmarshal(b, &f)
-		}
+		f = readPathsFileAt(p)
+	}
+	if f.Paths == nil {
+		f.Paths = map[string]PathEntry{}
+	}
+	return f
+}
+
+// readPathsFileAt reads one paths file; missing or unreadable is empty.
+func readPathsFileAt(p string) pathsFile {
+	var f pathsFile
+	if b, err := os.ReadFile(p); err == nil {
+		_ = json.Unmarshal(b, &f)
 	}
 	if f.Paths == nil {
 		f.Paths = map[string]PathEntry{}
@@ -111,6 +172,16 @@ func (h *Harness) loadPathsFile(scope string) pathsFile {
 // the scope that decided it ("" : dun.json's files.read_only, or the default).
 func (h *Harness) workspaceWrite() (write bool, from string) {
 	for _, sc := range []string{mcpserver.ScopeSession, mcpserver.ScopeProject, mcpserver.ScopeGlobal} {
+		if sc == mcpserver.ScopeSession {
+			// The chain, nearest first: a root's session workspace mode
+			// reaches its sub-agents like its grants do.
+			for _, p := range h.sessionChain() {
+				if m := readPathsFileAt(p).Workspace; m != "" {
+					return m == "write", sc
+				}
+			}
+			continue
+		}
 		if p := h.pathsFile(sc); p == "" {
 			continue
 		}
@@ -212,18 +283,40 @@ func (h *Harness) addedNow() *addedSets {
 	return h.added
 }
 
-// pathsStamp is the three paths files' sizes and modification times: it
-// changes when any is written, by this session or another.
+// pathsStamp is the paths files' sizes and modification times: it changes
+// when any is written, by this session or another. The session scope is the
+// whole chain, nearest first: once ancestor session files decide a
+// sub-agent's grants (sessionChain), a root's grant change must invalidate
+// a running child's cache too, not only its own session's file.
 func (h *Harness) pathsStamp() string {
 	var b strings.Builder
 	for _, sc := range []string{mcpserver.ScopeSession, mcpserver.ScopeProject, mcpserver.ScopeGlobal} {
-		if p := h.pathsFile(sc); p != "" {
-			if st, err := os.Stat(p); err == nil {
-				fmt.Fprintf(&b, "%d.%d;", st.Size(), st.ModTime().UnixNano())
+		if sc == mcpserver.ScopeSession {
+			files := h.sessionChain()
+			if len(files) == 0 {
+				b.WriteString("-;")
 				continue
 			}
+			for _, p := range files {
+				if st, err := os.Stat(p); err == nil {
+					fmt.Fprintf(&b, "%d.%d;", st.Size(), st.ModTime().UnixNano())
+					continue
+				}
+				b.WriteString("-;")
+			}
+			continue
 		}
-		b.WriteString("-;")
+		p := h.pathsFile(sc)
+		if p == "" {
+			b.WriteString("-;")
+			continue
+		}
+		st, err := os.Stat(p)
+		if err != nil {
+			b.WriteString("-;")
+			continue
+		}
+		fmt.Fprintf(&b, "%d.%d;", st.Size(), st.ModTime().UnixNano())
 	}
 	return b.String()
 }

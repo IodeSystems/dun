@@ -371,6 +371,96 @@ func TestFilesAside_ListsEveryPathWithItsMode(t *testing.T) {
 	}
 }
 
+// The root's session-scope /file add grant reaches its sub-agent: the
+// sub-agent has its own session paths file, but session scope resolves
+// through the parent chain (USER 2026-12-10, as grantUp already writes).
+// A grant the root gives after the sub-agent's cache is built reaches it
+// too — the stamp covers the chain's files. A path neither session was
+// granted is refused before and after.
+func TestFileAdd_RootSessionGrantReachesSubAgent(t *testing.T) {
+	testHome(t)
+	ws, other := t.TempDir(), t.TempDir()
+	granted, secret := filepath.Join(other, "granted.txt"), filepath.Join(other, "secret.txt")
+	os.WriteFile(granted, []byte("open\n"), 0o644)
+	os.WriteFile(secret, []byte("no\n"), 0o644)
+	root, err := Start(context.Background(), Config{Workspace: ws, SessionFile: filepath.Join(t.TempDir(), "root.jsonl"), Client: &scriptRunner{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	child, err := Start(context.Background(), Config{Workspace: ws, SessionFile: filepath.Join(t.TempDir(), "child.jsonl"), Client: &scriptRunner{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer child.Close()
+	setParent(child, root)
+
+	// The sub-agent calls first: nothing is open, and its cache is built.
+	if out := fileCall(t, child, "read", map[string]any{"path": granted}); !strings.Contains(out, "Ask the user") {
+		t.Fatalf("before the root's grant: %s", out)
+	}
+	// The root's session-scope grant, given after: no in-turn grant anywhere.
+	if _, err := root.AddPath(granted, mcpserver.ScopeSession, PathOptions{Write: true, NoIndex: true}); err != nil {
+		t.Fatal(err)
+	}
+	if out := fileCall(t, child, "read", map[string]any{"path": granted}); !strings.Contains(out, "1\topen") {
+		t.Errorf("the root's session grant did not reach the sub-agent: %s", out)
+	}
+	if out := fileCall(t, child, "write", map[string]any{"path": granted, "old": "open", "new": "opened"}); strings.Contains(out, "ERROR") {
+		t.Errorf("the sub-agent's edit: %s", out)
+	}
+	if b, _ := os.ReadFile(granted); string(b) != "opened\n" {
+		t.Errorf("not written: %q", b)
+	}
+	if out := fileCall(t, child, "read", map[string]any{"path": secret}); strings.Contains(out, "no\n") || !strings.Contains(out, "only the files added") {
+		t.Errorf("a path neither session was granted: %s", out)
+	}
+	// The nearer file decides: the child's own off hides the root's on.
+	if _, err := child.SetPathOn(granted, mcpserver.ScopeSession, false); err != nil {
+		t.Fatal(err)
+	}
+	if out := fileCall(t, child, "read", map[string]any{"path": granted}); !strings.Contains(out, "outside this workspace") {
+		t.Errorf("the child's own off: %s", out)
+	}
+}
+
+// A running sub-agent keeps its cached grants; a project-scope grant the
+// root makes reaches it at its next file call, without the sub-agent's own
+// cache refreshing (addedNow revalidates against the paths files). A path
+// still not granted stays refused after the rebuild.
+func TestFileAdd_GrantChangeReachesRunningSubAgent(t *testing.T) {
+	testHome(t)
+	ws, other := t.TempDir(), t.TempDir()
+	late, never := filepath.Join(other, "late.txt"), filepath.Join(other, "never.txt")
+	os.WriteFile(late, []byte("late\n"), 0o644)
+	os.WriteFile(never, []byte("no\n"), 0o644)
+	root, err := Start(context.Background(), Config{Workspace: ws, SessionFile: filepath.Join(t.TempDir(), "root.jsonl"), Client: &scriptRunner{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	child, err := Start(context.Background(), Config{Workspace: ws, SessionFile: filepath.Join(t.TempDir(), "child.jsonl"), Client: &scriptRunner{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer child.Close()
+	setParent(child, root)
+
+	// The sub-agent's file call builds its cache: nothing is open yet.
+	if out := fileCall(t, child, "read", map[string]any{"path": late}); !strings.Contains(out, "Ask the user") {
+		t.Fatalf("before the grant: %s", out)
+	}
+	if _, err := root.AddPath(late, mcpserver.ScopeProject, PathOptions{Write: true, NoIndex: true}); err != nil {
+		t.Fatal(err)
+	}
+	if out := fileCall(t, child, "read", map[string]any{"path": late}); !strings.Contains(out, "1\tlate") {
+		t.Errorf("a project grant the root made did not reach the running sub-agent: %s", out)
+	}
+	if out := fileCall(t, child, "read", map[string]any{"path": never}); strings.Contains(out, "no\n") {
+		t.Errorf("a path still not granted, after the rebuild: %s", out)
+	}
+}
+
 // The system prompt names no open path and no mode (USER 2026-11-07): the
 // file tools refuse what is not open, and filesystem isolation is what holds
 // exec to it. Adding a path changes nothing in it.
