@@ -329,7 +329,26 @@ roles window's `x` and `e`, saved through the same writer
 the model and effort, the tools and their cost, the context, the spend,
 then each server, skill and rules file; `statusview.go`); a TUI's own
 build, when it differs from the engine's, is said only in the TUI's
-`/status`. A
+`/status`. The bare `/provider` (or `list`) is each AI service you are
+logged in to as text: the one in use and its model, its address, `key
+set` or `no key` (never the key), and its models or why it lists none;
+`/logout <name>` and `/provider logout <name>` forget one, and `/login
+rename <old> <new>` renames one (`cmd/dun/login.go`). `/login [name]`
+(and `/provider login [name]`) takes the key in a form, never as prompt
+text: the engine asks a form question (`ask` with `fields`: name,
+address, and the key, `secret`), which the bridge sends as an
+elicitation form, the key's field marked `secret` in `_meta` (ACP's
+string schema has no password format, so masking is the editor's) and
+with no default. The accepted values go to the engine as the answer and
+nowhere else: the `answered` event says `(answered in a form)`, the
+trace has the fields' kinds only, and the reply says `key set`. The
+service is asked for its models with the key before anything is saved,
+through the TUI's writer (`dunconfig.ApplyProviderOp`). A decline or
+cancel answers the question's one option, `cancel`. From an editor with
+no elicitation, `/login` is refused by the bridge (run `dun login` in a
+terminal), and a `/login` line with more than a name is refused from any
+editor; neither is sent to dun, but the typed line stays in the editor's
+own chat. A
 command whose view the TUI draws itself
 is offered to an editor only when the engine's list carries it and the
 engine answers it with one control event of text. A plan event
@@ -352,9 +371,18 @@ the session's cwd: `.dun/skills`, `.claude/skills`, `~/.dun/skills`,
   is not offered.
 - A skill whose name one of dun's commands has keeps the command on the
   bare name; the skill is offered as `skill <name>` (Carl, 2026-12-08).
-- `/skill <name> [text]` works for every skill; `/skill` alone (or `list`,
-  `info`) is the bridge's own answer, the list; `/skill drafts|show|
-  approve|reject …` go to the engine (the skill drafts' review).
+- `/skill <name> [text]` works for every skill that is on, and is the
+  bridge's: the turn is the prompt's own. The rest of `/skill` is the
+  engine's since 2026-12-09 (`cmd/dun/skillcmd.go`), and the editor is
+  offered the engine's `/skill`, once: alone (or `list`, `info`) every
+  skill as text, on or off and the scope that decided it, its source and
+  the mode; `on|off|unset <name|glob> [--global|--project|--session]` and
+  `mode listed|surfaced|unset [--scope]` switch them (the catalog follows,
+  and with it this list); a skill that is off, or part of a name, is
+  answered; `drafts|show|approve|reject …` are the skill drafts' review.
+  With an older engine, whose list has no `/skill`, the bridge offers its
+  own: alone it lists the skills that are on, and the drafts' words go to
+  the engine.
 
 Choosing one sends the message the TUI's `/skill <name> [text]` sends
 (`harness.SkillUse`): ``Use the skill <name> (run `dunctl skill show

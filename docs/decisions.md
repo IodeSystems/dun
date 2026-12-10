@@ -4524,3 +4524,64 @@ stages 2 and 3, on the same link.
   does with the editor's cwd.
 - **No name clash**: none of the three is an engine command; the bridge
   test pins all nine against `enginecmd.OwnCommands`.
+
+## /skill, /login, /logout, /provider over ACP (Carl 2026-12-09)
+
+- **What**: `/skill`, `/login`, `/logout` and `/provider` are in the
+  engine's command list (enginecmd OwnCommands), so an ACP editor and the
+  web app are offered them; routeSlash routes them. `/skill`
+  (cmd/dun/skillcmd.go): bare, every skill as text with its switch, the
+  scope that decided it, its source and the mode; on|off|unset and mode
+  switch them (switchOp, the TUI list's); `<name> [text]` is the message
+  that uses it (harness.SkillUse), sent back as a prompt event as an MCP
+  prompt is. `/provider` (cmd/dun/login.go): each provider, the one in
+  use, its address, key set or not, its models. `/logout <name>` forgets
+  one. All saves through `dunconfig.ApplyProviderOp`.
+- **Why**: issue i_1m9eq7fc64n9shdxsafvrg, as for /config and /status.
+- **One /skill in an editor**: the bridge offered its own `/skill` and a
+  `/<name>` per skill (docs/acp.md Skills). With the engine's `/skill` in
+  the list the bridge offers that one, once; `/<name>` and `/skill <name>
+  [text]` for a skill that is on stay the bridge's, because the turn must
+  be the prompt's own (a prompt event is a client's to send, and the
+  bridge does not send one). Everything else on /skill is the engine's.
+  An older engine, whose list has no /skill, still gets the bridge's.
+- **The key never travels as prompt text**: a typed `/login name url key`
+  would put the key in the editor's chat history, in the slash reply's
+  event and in the session file. So `/login [name]` takes the key in a
+  form, and a /login line with more than a name is refused: by the bridge,
+  which does not send it on, and by the engine, whose reply repeats only
+  `login` (slashShown).
+- **The form is the engine's question**: `proto.Ask` gains `fields`
+  (name, title, description, default, required, `secret`), the smallest
+  addition to the question proto. Its one option is `cancel`, no_custom,
+  so a client that knows no forms (the TUI, an older bridge, the web app
+  today) can only cancel it, never type a key as an answer. The answer is
+  a JSON object of the values; for a form with a secret field the engine's
+  `answered` event carries `(answered in a form)`, not the answer, so the
+  key is not in dund's event ring or any client. The engine asks it like
+  `/worktree commit`'s question, through Config.Ask (engineAsk, moved out
+  of main.go so a test drives it), from a detached control goroutine.
+- **Over ACP**: the form is an elicitation form, the key's field marked
+  `secret` in `_meta`: ACP's string schema has no password format, so
+  whether it is masked is the editor's. The key field has no default. A
+  decline, a cancel or a failed request answers `cancel`, never the
+  question as text (the next prompt would be the key). An editor with no
+  elicitation is refused by the bridge before anything is sent: run `dun
+  login` in a terminal. The trace keeps the form's keys and kinds
+  (contentShape), never the values.
+- **The check stays**: the TUI's form asks the service for its models
+  with the key before it saves; the engine's /login does the same
+  (dunconfig.AskModels), saving nothing on a refused key or no answer. A
+  service's error that repeats the key (an HTTP 401 body) is scrubbed
+  from the reply.
+- **Where the key goes**: the form's answer, to the engine; the check; and
+  config.json (0600). Not the `answered` event, the slash reply, the
+  session file (which keeps `/login` and its reply), the ACP trace or the
+  agent's text; tests check each. What we cannot reach: a line typed with
+  the key stays in the editor's own chat, and the bridge says so.
+- **The TUI keeps its own**: its login form masks the key and opens the
+  model picker; /provider, /logout and /skill's list are its own.
+  engineSlash hands the four to loginSlash, providerSlash, logoutSlash and
+  skillSlash; tuiRuns lists them once; paletteFirst keeps /login and
+  /provider first in setup, /logout last, and /skill last in tools, where
+  they were as the TUI's. Both paths save through ApplyProviderOp.
