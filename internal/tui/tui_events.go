@@ -497,6 +497,10 @@ func (m tuiModel) applyEvent(ev evMsg) tuiModel {
 			// The session moved to another profile on resume
 			// (harness/legacyresume.go): the machinery, dim.
 			m.append(StDim.Render("↻ " + textfmt.OneLine(str(ev["text"]))))
+		case "dund_peer":
+			// Another dund asks to pair with this one (dundpeer): dund's
+			// word to every client, no session.
+			m.append(stNote.Render("⇄ " + textfmt.OneLine(str(ev["text"]))))
 		case "schedule":
 			// The scheduler speaking (a loop paced, or defaulted): dim, as
 			// the machinery is.

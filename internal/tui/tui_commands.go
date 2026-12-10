@@ -193,6 +193,7 @@ func init() {
 		}},
 		{"config", "", "show this session's model settings (change with `dun --setup`)", func(m *tuiModel, _ []string) tea.Cmd { m.showConfig(); return nil }},
 		{"ps", "", "every process dun runs, by session: CPU, memory, IO (read-only; kill and stop are in `dun ps --watch`)", psSlash},
+		{"dund", "[peers | connect <host:port> | pair <code> | unpair <name> | name <name>]", "peer dunds on other hosts: the paired ones and their state; connect dials another dund's web listener and shows a pairing code, pair approves one here by its code, unpair forgets one at once, name renames this dund", dundSlash},
 		{"sessions", "", "the sessions dund runs, every workspace: clients, busy or idle, editor prompts waiting, last event; SPINNING where an editor waits on a turn dun does not run", sessionsSlash},
 		{"status", "", "this session: build, workspace, model, tools and servers", func(m *tuiModel, _ []string) tea.Cmd { m.statusSlash(); return nil }},
 		{"logout", "<provider>", "log out of an AI service: forget its address and key", logoutSlash},

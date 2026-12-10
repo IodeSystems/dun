@@ -708,6 +708,15 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.refresh()
 		return m, nil
 
+	case dundPeerMsg:
+		if msg.err {
+			m.append(StErr.Render(msg.text))
+		} else {
+			m.append(StDim.Render(msg.text))
+		}
+		m.refresh()
+		return m, msg.next
+
 	case repairsMsg:
 		m.repairsRep, m.repairsAt, m.repairsReading = &msg.rep, time.Now(), false
 		m.syncStats()
