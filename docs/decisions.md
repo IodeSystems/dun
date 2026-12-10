@@ -4770,3 +4770,53 @@ chmod it).
 
 Tests: security_test.go (one per finding), and the stage-1 and 2a tests
 updated for the new code and for Approve waiting.
+
+## ACP shows a pending dund upgrade (Carl 2026-12-09)
+
+Carl, after `make install`: "acp not starting?" The IntelliJ log: a
+session/load answered; its prompt got nothing, not even a thought; a
+session/new answered after 66 s with no model or thinking option
+("Model: openrouter/... (the agent has no such control)"); prompts to it
+got nothing.
+
+What the code says (internal/dund, read and tested with a real dund in
+`internal/acp/realdund_test.go`): a pending upgrade holds only automatic
+messages (`User.Auto`) and the engines' own wakes. A person's prompt and
+a `create` go through at once. The waits are turns, questions, jobs and
+sub-agents of sessions whose engines are not on the engine link (adopted
+engines run through the restart); an idle session is never one. So after
+`make install` with one idle ACP session and nothing running, the upgrade
+waits for nothing and dund restarts at its next poll (under a second).
+The upgrade alone does not explain 66 s: session/new waits for `create`,
+which waits for the new engine to name its session, then up to 5 s for
+the options. The numbers fit an engine that took about a minute to start
+and never reported its settings; the engine log
+(`~/.dun/dund/engines/<pid>.log`) and dund's log say why, and were not
+available.
+
+What was wrong in the bridge, and fixed:
+
+- It did nothing with the `upgrade` broadcast: the editor saw silence
+  while the TUI showed a banner. Now each session says it as agent text
+  (docs/acp.md, "What an ACP session is"): at each prompt's start while
+  one is pending, and in a running prompt when what it waits for changes,
+  when dund restarts, when it is back, or when the upgrade fails. The
+  text says the prompt runs (dund does not hold it) and that
+  `/upgrade now` restarts dund at once. Not on every event: dund sends the
+  status again on each new link.
+- A prompt sent while dund was down between its stop and its restart
+  failed "not connected to dund". It now waits for the redial and says so.
+- A restarted dund does not keep a session nothing was asked in, so a
+  session/new with no prompt yet was gone after the restart: the
+  bridge's resubscribe got "no such session" and retried it silently for
+  two minutes, and its prompts failed. The bridge now starts it again
+  under its id (`create` with `resume`). Found by the real-dund test.
+- session/new's model option needed the engine's settings. It is now
+  offered from dun's config (the main role as the engine resolves it) and
+  replaced by the engine's, and a `<saved provider>/<model>` value is
+  taken before that provider's list came, so an editor can re-apply its
+  saved model while the engine is late.
+
+Not done: session/new cannot answer before `create` does, since the
+session id is the engine's, and no session/update can be sent before the
+editor has an id.

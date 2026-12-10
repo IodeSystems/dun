@@ -144,6 +144,21 @@ shows the editor's default icon. No change to `internal/acp` helps.
   be asked again, nor while a stop condition's run goes on (see "Stop
   reasons", "Config options"). Code: `session.go` (`afterGap`,
   `gapIdle`). Each new connection says hello first (next section).
+  A prompt that comes while the link is down (dund between its stop and
+  its restart) waits for the redial instead of failing, and says so at
+  once. A restarted dund does not keep a session nothing was asked in (a
+  `session/new` with no prompt yet) and answers the resubscribe "no such
+  session": the bridge starts it again under its id (`create` with
+  `resume`), so the editor's session goes on (`resubscribe`).
+- dund's pending upgrade (`upgrade` broadcast, `docs/sessions-and-dund.md`
+  "Coordinated upgrade") is said in the session as agent text: at the start
+  of each prompt while one is pending (the build, what dund waits for, the
+  time it restarts anyway, that the prompt runs, and that `/upgrade now`
+  restarts dund at once), and in a running prompt when what it waits for
+  changes, when dund restarts, when it is back, or when the upgrade fails.
+  Not at every `upgrade` event: dund repeats it on each new link. dund
+  holds no message a person types, so the prompt is not held; the TUI's
+  banner says the same thing. Code: `pending.go`.
 
 ## dund's build
 
@@ -210,6 +225,7 @@ prompt ends. Not yet run against an editor.
 | `commands`, `catalog` | `available_commands_update`: dun's commands, a command's usage (or its choices) its input hint; then the skills that are on (see "Skills"), sent again when the catalog's skills change |
 | `user` (another client's) | `user_message_chunk` |
 | `request` (done), `spend` and `usage` | `usage_update`, see "Usage, context and cost" |
+| `upgrade` (dund's broadcast, no session) | `agent_message_chunk`, `[dun] dund is restarting into build X …`: at each prompt's start while pending, and in a running prompt when its state or waits change (not on a repeat); `restarting`, the reconnect ("dund is back") and `failed` likewise in a running prompt. See "What an ACP session is" |
 
 Tool kinds:
 
@@ -757,7 +773,14 @@ config options), all `select`, in this order:
 
 session/new waits up to 5 s for the model list, the settings and the
 commands; an option whose events come later arrives as a
-`config_option_update`. `session/set_config_option` waits for the engine to
+`config_option_update`. Until the engine's settings come, session/new's
+model option is the model dun's config and environment name for the main
+role (the engine resolves the same with no `--model`), on its saved
+provider: an editor that re-applies a saved model does so only when the
+response has a model option (JetBrains: "the agent has no such control"
+otherwise). Until a provider's model list comes (or when it failed), a
+value `<saved provider>/<model id>` on that provider is taken as it is,
+and the engine's switch says whether the model is served. `session/set_config_option` waits for the engine to
 report the new value (15 s; a model switch 2 min) and answers with the full
 list. A change from any client (the TUI's /model or /effort) is a
 `config_option_update` with the full list; the change a set answers is not
