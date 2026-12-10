@@ -8,6 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
+
+	"github.com/iodesystems/dun/internal/fsutil"
 )
 
 // Relink: give an orphaned project's state back to a directory, or rename it
@@ -134,7 +137,55 @@ func relinkID(old, to string) (*RelinkResult, error) {
 	}
 	_ = os.Remove(journalFile())
 	repairWorktrees("", movedWorktrees(to))
+	rewriteSessionWorktreePaths(res.From, to)
 	return res, nil
+}
+
+// rewriteSessionWorktreePaths fixes the meta sidecars of the sessions an
+// id relink moved: a worktreePath under dunHome()/projects/<from>/ now
+// lives under dunHome()/projects/<to>/, the worktrees having moved with
+// the rename. Everything else in the meta is left as it was. The prefix is
+// exact, so a legacy in-repo worktree (<repo>/.dun/worktrees/) is never
+// rewritten. A meta that cannot be read, parsed or written is reported,
+// never fatal: the relink itself succeeded.
+func rewriteSessionWorktreePaths(from, to string) {
+	oldPrefix := filepath.Join(dunHome(), "projects", from) + string(filepath.Separator)
+	newPrefix := filepath.Join(dunHome(), "projects", to) + string(filepath.Separator)
+	metas, _ := filepath.Glob(filepath.Join(idDir("sessions", to), "*.meta.json"))
+	for _, m := range metas {
+		b, err := os.ReadFile(m)
+		if err != nil {
+			log.Printf("dun: relink: %s: %v", m, err)
+			continue
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(b, &fields); err != nil {
+			log.Printf("dun: relink: %s: %v", m, err)
+			continue
+		}
+		raw, ok := fields["worktreePath"]
+		if !ok {
+			continue
+		}
+		var p string
+		if err := json.Unmarshal(raw, &p); err != nil || !strings.HasPrefix(p, oldPrefix) {
+			continue // not this relink's to rewrite
+		}
+		raw, err = json.Marshal(newPrefix + strings.TrimPrefix(p, oldPrefix))
+		if err != nil {
+			log.Printf("dun: relink: %s: %v", m, err)
+			continue
+		}
+		fields["worktreePath"] = raw
+		out, err := json.Marshal(fields)
+		if err != nil {
+			log.Printf("dun: relink: %s: %v", m, err)
+			continue
+		}
+		if err := fsutil.WriteAtomic(m, out, 0o600); err != nil {
+			log.Printf("dun: relink: %s: %v", m, err)
+		}
+	}
 }
 
 // apply renames j.From's stores to j.To's and remaps the registry in reg,
@@ -203,6 +254,7 @@ func finishRelink(reg *registry) error {
 	log.Printf("dun: finished an interrupted relink of %s to %s", j.From, j.To)
 	_ = os.Remove(journalFile())
 	repairWorktrees("", movedWorktrees(j.To))
+	rewriteSessionWorktreePaths(j.From, j.To)
 	return nil
 }
 
