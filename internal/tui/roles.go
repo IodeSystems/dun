@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -99,30 +100,34 @@ func (m tuiModel) roleLines(cfg dunconfig.DunConfig) []string {
 	return out
 }
 
-// saveTier saves tiers.<name>'s provider, model and effort and says so.
-func (m *tuiModel) saveTier(cfg dunconfig.DunConfig, name, provider, model, effort string) tea.Cmd {
-	cfg.SetTier(name, provider, model, effort)
-	if err := dunconfig.SaveConfig(cfg); err != nil {
-		m.append(StErr.Render("failed to save config: " + err.Error()))
-		return nil
-	}
-	t := m.tierPick(cfg, name)
-	m.roleSaid(t.Name+": "+m.tierWhat(cfg, t)+" · saved (new sessions)", true)
-	return nil
-}
-
 // cycleTierEffort is e on a tier row: its default effort, the next of
 // tierEfforts. A tier with no model takes none (it would be ignored).
 func (m *tuiModel) cycleTierEffort(name string) {
-	cfg := dunconfig.LoadConfig()
-	f := cfg.Tiers[dunconfig.CanonTier(name)]
-	if f.Model == "" {
-		m.roleSaid(name+" has no model: enter picks one, then e sets its effort", false)
+	f := dunconfig.LoadConfig().Tiers[dunconfig.CanonTier(name)]
+	i := slices.Index(tierEfforts, f.Effort)
+	m.setTierEffort(name, tierEfforts[(i+1)%len(tierEfforts)])
+}
+
+// setTierEffort saves tier name's default effort (e, /config effort)
+// through the one writer, dunconfig.ApplyProviderOp, the engine's /config
+// effort's too (Carl 2026-12-09), and says so.
+func (m *tuiModel) setTierEffort(name, effort string) {
+	_, err := dunconfig.ApplyProviderOp(dunconfig.ProviderOp{Op: "effort", Facet: name, Effort: effort})
+	switch {
+	case errors.Is(err, dunconfig.ErrTierNoModel):
+		next := "/model use " + name + " <provider>/<id> picks one, then /config effort " + name + " <value>"
+		if m.rolesPicking {
+			next = "enter picks one, then e sets its effort"
+		}
+		m.roleSaid(name+" has no model: "+next, false)
+		return
+	case err != nil:
+		m.append(StErr.Render("config: " + err.Error()))
 		return
 	}
-	i := slices.Index(tierEfforts, f.Effort)
-	next := tierEfforts[(i+1)%len(tierEfforts)]
-	m.saveTier(cfg, name, f.Provider, f.Model, next)
+	cfg := dunconfig.LoadConfig()
+	t := m.tierPick(cfg, dunconfig.CanonTier(name))
+	m.roleSaid(t.Name+": "+m.tierWhat(cfg, t)+" · saved (new sessions)", true)
 }
 
 // openRoles opens the roles window with the cursor on row sel.
@@ -305,35 +310,25 @@ func (m *tuiModel) openRolePicker(facet string) tea.Cmd {
 }
 
 // resetRole removes facets.<facet>, or a tier's provider, model and
-// effort: the role is what it falls back to.
+// effort: the role is what it falls back to. x and /config reset, through
+// the one writer, dunconfig.ApplyProviderOp, the engine's /config reset's
+// too (Carl 2026-12-09).
 func (m *tuiModel) resetRole(facet string) {
-	cfg := dunconfig.LoadConfig()
-	if isTierRow(facet) {
-		f := cfg.Tiers[dunconfig.CanonTier(facet)]
-		if f.Provider == "" && f.Model == "" && f.Effort == "" {
-			m.roleSaid(facet+" already uses its default (the child default)", false)
-			return
-		}
-		cfg.SetTier(facet, "", "", "")
-		if err := dunconfig.SaveConfig(cfg); err != nil {
-			m.append(StErr.Render("failed to save config: " + err.Error()))
-			return
-		}
-		m.roleSaid(facet+" reset to its default: the child default", true)
+	facet = dunconfig.CanonTier(facet) // a role's name, lower case; a tier's old name as its new one
+	_, err := dunconfig.ApplyProviderOp(dunconfig.ProviderOp{Op: "reset", Facet: facet})
+	if err != nil && !errors.Is(err, dunconfig.ErrAlreadyDefault) {
+		m.append(StErr.Render("config: " + err.Error()))
 		return
 	}
-	if _, ok := cfg.Facets[facet]; !ok {
-		r := cfg.Resolve(facet, m.opts.Flags, os.Getenv)
-		m.roleSaid(facet+" already uses its default ("+roleWhat(r)+")", false)
+	what := "the child default"
+	if !isTierRow(facet) {
+		what = roleWhat(dunconfig.LoadConfig().Resolve(facet, m.opts.Flags, os.Getenv))
+	}
+	if err != nil {
+		m.roleSaid(facet+" already uses its default ("+what+")", false)
 		return
 	}
-	cfg.SetFacet(facet, dunconfig.Facet{})
-	if err := dunconfig.SaveConfig(cfg); err != nil {
-		m.append(StErr.Render("failed to save config: " + err.Error()))
-		return
-	}
-	r := cfg.Resolve(facet, m.opts.Flags, os.Getenv)
-	m.roleSaid(facet+" reset to its default: "+roleWhat(r), true)
+	m.roleSaid(facet+" reset to its default: "+what, true)
 }
 
 // roleNote is a result of the roles window, kept for the conversation until

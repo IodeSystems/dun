@@ -260,9 +260,10 @@ func (c DunConfig) FreeName(base, u string) string {
 }
 
 // ProviderOp is one change to the logged-in providers, from /login, /logout
-// or /model on any client.
+// or /model on any client, or to a role's saved pick, from /config or the
+// TUI's roles window (reset, effort).
 type ProviderOp struct {
-	Op    string `json:"op"` // login (replaces one of the same name), logout, use
+	Op    string `json:"op"` // login (replaces one of the same name), logout, use, rename, reset, effort
 	Name  string `json:"name"`
 	Kind  string `json:"kind,omitempty"` // login: "" or "openai", the only kind so far
 	URL   string `json:"url,omitempty"`
@@ -270,8 +271,12 @@ type ProviderOp struct {
 	Model string `json:"model,omitempty"` // use: an id, typed when the list is not there
 	// Facet is the role use sets (FacetNames) or a tier (TierNames, its
 	// effort kept); "" is main, which also makes Name the active provider.
-	// A role other than main may name no provider: main's.
+	// A role other than main may name no provider: main's. reset: the role
+	// or tier put back to its default; effort: the tier.
 	Facet string `json:"facet,omitempty"`
+	// Effort is effort's value for the tier Facet: a decimal (.0 to .9), a
+	// level word (saved as its decimal), or "" or default (none set).
+	Effort string `json:"effort,omitempty"`
 	// NewName is rename's new name for Name (the login form fills a name in
 	// from the address; this is how it is changed).
 	NewName string `json:"new_name,omitempty"`
@@ -284,12 +289,19 @@ type ProviderOp struct {
 //
 // use is /model's save on every client (the TUI's picker and typed forms,
 // the engine's /model for an editor or the web): one writer, so the two
-// cannot save a pick differently.
+// cannot save a pick differently. reset and effort are the TUI roles
+// window's x and e and the engine's /config reset and /config effort, the
+// same way (Carl 2026-12-09).
 func ApplyProviderOp(op ProviderOp) (string, error) {
 	cfg := LoadConfig()
 	name := strings.TrimSpace(op.Name)
-	if op.Op == "use" && name == "" && op.Facet != "" && op.Facet != FacetMain {
+	switch {
+	case op.Op == "use" && name == "" && op.Facet != "" && op.Facet != FacetMain:
 		return applyUse(cfg, op, ProviderConfig{})
+	case op.Op == "reset":
+		return applyReset(cfg, op.Facet)
+	case op.Op == "effort":
+		return applyTierEffort(cfg, op.Facet, op.Effort)
 	}
 	if name == "" || strings.ContainsAny(name, " \t") {
 		return "", errors.New("a provider name is one word")
@@ -381,12 +393,81 @@ func ApplyProviderOp(op ProviderOp) (string, error) {
 		}
 		msg = "renamed " + name + " to " + to
 	default:
-		return "", errors.New("no provider operation " + op.Op + " (login, logout, use, rename)")
+		return "", errors.New("no provider operation " + op.Op + " (login, logout, use, rename, reset, effort)")
 	}
 	if err := SaveConfig(cfg); err != nil {
 		return "", fmt.Errorf("failed to save config: %w", err)
 	}
 	return msg, nil
+}
+
+// ErrAlreadyDefault is reset's answer for a role or tier with nothing
+// saved: there is nothing to reset.
+var ErrAlreadyDefault = errors.New("already uses its default")
+
+// ErrTierNoModel is effort's answer for a tier with no model: an effort on
+// it would be ignored (the child default's applies).
+var ErrTierNoModel = errors.New("has no model")
+
+// applyReset is reset: facets.<role> removed, or a tier's provider, model
+// and effort (its use text kept); the role is what it falls back to.
+func applyReset(cfg DunConfig, role string) (string, error) {
+	role = strings.ToLower(strings.TrimSpace(role))
+	switch t := CanonTier(role); {
+	case slices.Contains(TierNames, t):
+		f := cfg.Tiers[t]
+		if f.Provider == "" && f.Model == "" && f.Effort == "" {
+			return "", fmt.Errorf("%s %w", t, ErrAlreadyDefault)
+		}
+		cfg.SetTier(t, "", "", "")
+		role = t
+	case IsFacet(role):
+		if _, ok := cfg.Facets[role]; !ok {
+			return "", fmt.Errorf("%s %w", role, ErrAlreadyDefault)
+		}
+		cfg.SetFacet(role, Facet{})
+	default:
+		return "", errors.New("no role " + role + " (" + strings.Join(FacetNames, ", ") + "; or a tier: " + strings.Join(TierNames, ", ") + ")")
+	}
+	if err := SaveConfig(cfg); err != nil {
+		return "", fmt.Errorf("failed to save config: %w", err)
+	}
+	return role + " reset to its default", nil
+}
+
+// applyTierEffort is effort: a tier's default effort, a decimal or a
+// level word (saved as its decimal), "" or default for none set.
+func applyTierEffort(cfg DunConfig, tier, effort string) (string, error) {
+	t := CanonTier(tier)
+	if !slices.Contains(TierNames, t) {
+		return "", errors.New("no tier " + strings.TrimSpace(tier) + " (" + strings.Join(TierNames, ", ") + ")")
+	}
+	e := strings.ToLower(strings.TrimSpace(effort))
+	if e == "default" {
+		e = ""
+	}
+	if e != "" {
+		f, ok := TierEffortFrac(e)
+		if !ok {
+			f, ok = LegacyTierEffortFrac(e)
+		}
+		if !ok {
+			return "", errors.New("a tier's effort is .0 to .9 (.0 off, .1 the lowest thinking), a level (" + EffortWords + ") or default")
+		}
+		e = TierEffortString(f)
+	}
+	f := cfg.Tiers[t]
+	if f.Model == "" {
+		return "", fmt.Errorf("%s %w", t, ErrTierNoModel)
+	}
+	cfg.SetTier(t, f.Provider, f.Model, e)
+	if err := SaveConfig(cfg); err != nil {
+		return "", fmt.Errorf("failed to save config: %w", err)
+	}
+	if e == "" {
+		return t + ": effort default (none set)", nil
+	}
+	return t + ": effort " + e, nil
 }
 
 // applyUse is use: the model of main (the default provider and model), a

@@ -626,6 +626,19 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			go func() { em.emit(&proto.ControlEvent{ID: id, Action: action, Message: usageControl(ctx, h, action)}) }()
 			return
 		}
+		// /config: bare, the session's model settings as text; reset and
+		// effort save a role's or a tier's (configview.go). The TUI shows
+		// and saves its own and does not ask.
+		if id == "config" {
+			em.emit(&proto.ControlEvent{ID: id, Action: action, Message: configControl(action)})
+			return
+		}
+		// /status: this session as text (statusview.go). Detached: the
+		// server and skill lists wait on the server lock.
+		if id == "status" {
+			go func() { em.emit(&proto.ControlEvent{ID: id, Action: action, Message: statusView(h)}) }()
+			return
+		}
 		// /effort: bare says the value; a value on the scale (or a named
 		// point, or default) is set, saved, and applies from the next
 		// request (harness/effort.go). A provider level word is refused.

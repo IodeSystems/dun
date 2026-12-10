@@ -18,6 +18,13 @@ import (
 	"github.com/iodesystems/dun/proto"
 )
 
+// configArgs are /config's forms: bare, the settings; reset and effort, the
+// TUI roles window's x and e (Carl 2026-12-09).
+const configArgs = "[reset <role> | effort <tier> <.0-.9|level|default>]"
+
+// ConfigUsage is /config's usage line, the engine's and the TUI's.
+const ConfigUsage = "usage: /config " + configArgs
+
 func choices(pairs ...string) []proto.CommandChoice {
 	out := make([]proto.CommandChoice, 0, len(pairs)/2)
 	for i := 0; i+1 < len(pairs); i += 2 {
@@ -218,6 +225,16 @@ func OwnCommands(iso string) []proto.CommandSpec {
 			Help: "/usage alone shows this session's tokens, side calls, cache, cost and limits (the key's budget, rate limits), and this month's spend and budget. The TUI opens it as a screen with tabs (usage, spend, repairs, perf); another client gets it as text.\n" +
 				"/usage spend says this month's spend and budget; spend budget <usd>|off sets the monthly budget, spend reconcile <usd> takes the real figure off the Console; spend login is a terminal's: dun spend login.\n" +
 				"/usage repairs: this month's repairs, retries and tool errors by model and what they cost. /usage perf: this month's command times and round latency by model (the TUI's frame times are its own screen's)."},
+		{Name: "config", Usage: configArgs, Group: "setup",
+			Choices: choices("reset", "put a role or a tier back to its default: reset <role> (main, high, medium, low, vision, embed, segment, identity)",
+				"effort", "a tier's default effort: effort <tier> <.0-.9|level|default>"),
+			Description: "this session's model settings (change with `dun --setup`); reset <role>, effort <tier> <value>",
+			Help: "/config alone shows this session's model settings: the provider, its address, the model, whether a key is set, and the file they are saved in.\n" +
+				"/config reset <role> removes a role's saved model (or a tier's model and effort): it goes back to its default. /config effort <tier> <value> sets a tier's default effort: .0 to .9 (.0 off, .1 the lowest thinking), a level word, or default. Both are saved and used by what starts next; the TUI's /model window does the same with x and e.\n" +
+				"/model picks a model; `dun --setup` in a terminal reconfigures everything."},
+		{Name: "status", Group: "session",
+			Description: "this session: build, workspace, model, tools and servers",
+			Help:        "/status shows this session as of now: the engine's build, the workspace, the model and its effort, the tools and what they cost, each server, the skills, the rules files, the context and the spend. The TUI shows it as its splash's rows, with its own build when that differs; another client gets it as text."},
 		{Name: "retry", Usage: "[default|patient|stubborn | attempts N | budget <dur>|unbounded|default | turn <dur>|off|default]", Group: "session",
 			Choices: choices("status", "the settings now", "default", RetryPresets[0].about, "patient", RetryPresets[1].about,
 				"stubborn", RetryPresets[2].about, "attempts", "how many times a 5xx is retried: attempts N",

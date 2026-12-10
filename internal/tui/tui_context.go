@@ -10,6 +10,7 @@ import (
 
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/dunconfig"
+	"github.com/iodesystems/dun/internal/enginecmd"
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/numfmt"
 	"github.com/iodesystems/dun/internal/repairs"
@@ -150,6 +151,25 @@ func (m *tuiModel) contextSlash(args []string) {
 	}
 	if !m.proc.controlCmd(id, action) {
 		m.append(StErr.Render("no engine right now — /reconnect first"))
+	}
+}
+
+// configSlash is /config in this TUI (engineSlash): bare, the settings
+// (showConfig); reset <role> and effort <tier> <value>, the roles window's
+// x and e, through the same writer as the engine's /config
+// (dunconfig.ApplyProviderOp). Here, not through the engine, as /model's
+// picks: they must work when no engine can start. Another client sends the
+// line and the engine answers (cmd/dun/configview.go).
+func (m *tuiModel) configSlash(args []string) {
+	switch {
+	case len(args) == 0:
+		m.showConfig()
+	case len(args) == 2 && strings.EqualFold(args[0], "reset"):
+		m.resetRole(args[1])
+	case len(args) == 3 && strings.EqualFold(args[0], "effort"):
+		m.setTierEffort(strings.ToLower(args[1]), args[2])
+	default:
+		m.append(StErr.Render(enginecmd.ConfigUsage))
 	}
 }
 

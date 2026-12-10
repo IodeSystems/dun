@@ -159,6 +159,42 @@ func TestSlashUsage(t *testing.T) {
 	r.ed.waitSaid(t, "budget $50.00 a month")
 }
 
+// The bare /config answers with the session's model settings as text;
+// /config effort goes as typed, its answer the save's (Carl 2026-12-09).
+func TestSlashConfig(t *testing.T) {
+	r, sid := slashRig(t, "config")
+	ch := r.prompt(sid, "/config")
+	sentSlash(t, r, "config")
+	r.d.emit(&proto.ControlEvent{ID: "config", Message: "model settings (this session)\n  provider: gw\n  model:    qwen3-big\n  key:      set"})
+	if res := waitPrompt(t, ch); res.stop != sdk.StopReasonEndTurn {
+		t.Fatalf("prompt: %+v", res)
+	}
+	if said := r.ed.waitSaid(t, "qwen3-big"); !strings.Contains(said, "key:      set") {
+		t.Errorf("said %q", said)
+	}
+	ch = r.prompt(sid, "/config effort high .5")
+	sentSlash(t, r, "config effort high .5")
+	r.d.emit(&proto.ControlEvent{ID: "config", Action: "effort high .5", Message: "config: high: effort .5 · saved (sub-agents started from now)"})
+	if res := waitPrompt(t, ch); res.stop != sdk.StopReasonEndTurn {
+		t.Fatalf("effort: %+v", res)
+	}
+	r.ed.waitSaid(t, "high: effort .5")
+}
+
+// The bare /status answers with this session as text (Carl 2026-12-09).
+func TestSlashStatus(t *testing.T) {
+	r, sid := slashRig(t, "status")
+	ch := r.prompt(sid, "/status")
+	sentSlash(t, r, "status")
+	r.d.emit(&proto.ControlEvent{ID: "status", Message: "this session\n  build:       v1.2.3\n  model:       qwen3-big on gw\n\nservers\n  shell:       running · 5 tools"})
+	if res := waitPrompt(t, ch); res.stop != sdk.StopReasonEndTurn {
+		t.Fatalf("prompt: %+v", res)
+	}
+	if said := r.ed.waitSaid(t, "build:       v1.2.3"); !strings.Contains(said, "running · 5 tools") {
+		t.Errorf("said %q", said)
+	}
+}
+
 // /mcp tools answers with the tools' data: its text is the agent's.
 // i_1m99h9epd9wgnp38dak8ey.
 func TestSlashMcpTools(t *testing.T) {

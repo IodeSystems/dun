@@ -3,6 +3,7 @@ package tui
 import (
 	"bytes"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/iodesystems/dun/internal/buildinfo"
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/enginecmd"
+	"github.com/iodesystems/dun/proto"
 )
 
 // startFresh is a first start: no session before, the engine's events in
@@ -120,7 +122,9 @@ func TestStatus_WritesTheSplashClientSide(t *testing.T) {
 	if got := sent.String()[before:]; strings.Contains(got, "status") || strings.Contains(got, `"type":"user"`) {
 		t.Errorf("/status reached the engine: %s", got)
 	}
-	if tuiGroup["status"] != "session" {
+	// The engine's since 2026-12-09 (an editor's text): its group is the
+	// engine list's.
+	if !slices.ContainsFunc(tuiRunsSpecs(), func(c proto.CommandSpec) bool { return c.Name == "status" && c.Group == "session" }) {
 		t.Error("/status is not in the session group")
 	}
 }

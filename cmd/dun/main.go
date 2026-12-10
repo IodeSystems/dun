@@ -482,7 +482,7 @@ func main() {
 	}
 	*url, *model = mainRole.URL, mainRole.Model
 	effKey := mainRole.Key
-	engineModel, engineURL, engineMainSource = *model, *url, mainRole.Source
+	engineModel, engineURL, engineMainSource, engineKeySet = *model, *url, mainRole.Source, effKey != ""
 	if p, ok := fc.ProviderAt(*url); ok {
 		engineProvider = p.Name
 	}
@@ -573,7 +573,7 @@ func main() {
 	if r, ok := mainTierModel(fc, mainRole, enginecmd.EffortLevel); ok {
 		mainRole = r
 		*url, *model, effKey = r.URL, r.Model, r.Key
-		engineModel, engineURL, engineMainSource = *model, *url, r.Source
+		engineModel, engineURL, engineMainSource, engineKeySet = *model, *url, r.Source, effKey != ""
 		engineProvider = r.Provider
 	}
 

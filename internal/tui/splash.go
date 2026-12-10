@@ -90,10 +90,17 @@ const (
 	splashValueCol = 2 + splashLabelW + 2
 )
 
-// statusSections are /status's rows: the splash's, with the build.
+// statusSections are /status's rows: the splash's, with the build. The
+// build is this TUI's, and the engine's beside it when that differs: the
+// one part of /status only this TUI knows (the engine's /status says its
+// own; Carl 2026-12-09).
 func (m tuiModel) statusSections(w int) []statusSection {
 	secs := m.splashSections(w, false)
-	out := []statusSection{{label: "build", value: buildinfo.Version}}
+	build := buildinfo.Version
+	if e := m.engineVersion; e != "" && e != buildinfo.Version {
+		build += StDim.Render(" (this TUI) · engine ") + e
+	}
+	out := []statusSection{{label: "build", value: build}}
 	out = append(out, secs...)
 	// The effort the model is asked for (/effort; USER 2026-10-27: /status
 	// did not say), after the model it applies to.

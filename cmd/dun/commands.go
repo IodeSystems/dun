@@ -406,6 +406,25 @@ func routeSlash(line string, r slashRoutes) {
 		default:
 			r.reply("usage: /usage [spend [reconcile <usd> | budget <usd>|off | login] | repairs | perf]")
 		}
+	case "config":
+		// Bare, the session's model settings as text; reset <role> and
+		// effort <tier> <value> save through the TUI roles window's writer
+		// (configview.go). The TUI keeps its own (engineSlash).
+		switch {
+		case len(args) == 0:
+			r.control(name, "")
+		case len(args) == 2 && arg(0) == "reset", len(args) == 3 && arg(0) == "effort":
+			r.control(name, strings.Join(lowerAll(args), " "))
+		default:
+			r.reply(enginecmd.ConfigUsage)
+		}
+	case "status":
+		// This session as text (statusview.go). The TUI keeps its rows.
+		if len(args) > 0 {
+			r.reply("usage: /status")
+			return
+		}
+		r.control(name, "")
 	case "file":
 		// The path as typed: its case matters.
 		switch {

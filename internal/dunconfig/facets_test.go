@@ -1,6 +1,7 @@
 package dunconfig
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -120,6 +121,54 @@ func TestApplyProviderOpUse(t *testing.T) {
 	got := LoadConfig()
 	if p, ok := got.Named("local"); !ok || p.URL != "http://local:8080" || p.Key != "lk" || got.Facets[FacetMain].Provider != "local" || got.Model != "m" {
 		t.Fatalf("running provider: %+v", got)
+	}
+}
+
+// reset and effort are the roles window's x and e and the engine's /config
+// reset and effort: one writer (Carl 2026-12-09).
+func TestApplyProviderOpResetEffort(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	c := facetCfg()
+	c.SetTier(TierHigh, "gw", "big", ".7")
+	c.Tiers[TierHigh] = Tier{Provider: "gw", Model: "big", Effort: ".7", Use: "keep me"}
+	c.SetFacet(FacetVision, Facet{Provider: "gw", Model: "vl"})
+	if err := SaveConfig(c); err != nil {
+		t.Fatal(err)
+	}
+	if msg, err := ApplyProviderOp(ProviderOp{Op: "effort", Facet: "think", Effort: "medium"}); err != nil || msg != "high: effort .3" {
+		t.Fatalf("effort word: %q %v", msg, err)
+	}
+	if tr := LoadConfig().Tiers[TierHigh]; tr.Model != "big" || tr.Effort != ".3" {
+		t.Fatalf("effort saved: %+v", tr)
+	}
+	if msg, err := ApplyProviderOp(ProviderOp{Op: "effort", Facet: TierHigh, Effort: "0.5"}); err != nil || msg != "high: effort .5" {
+		t.Fatalf("effort decimal: %q %v", msg, err)
+	}
+	if msg, err := ApplyProviderOp(ProviderOp{Op: "effort", Facet: TierHigh, Effort: "default"}); err != nil || LoadConfig().Tiers[TierHigh].Effort != "" {
+		t.Fatalf("effort default: %q %v", msg, err)
+	}
+	if _, err := ApplyProviderOp(ProviderOp{Op: "effort", Facet: TierLow, Effort: ".5"}); !errors.Is(err, ErrTierNoModel) {
+		t.Fatalf("no model: %v", err)
+	}
+	for _, bad := range []ProviderOp{{Op: "effort", Facet: TierHigh, Effort: "lots"}, {Op: "effort", Facet: FacetVision, Effort: ".5"}, {Op: "reset", Facet: "typo"}} {
+		if _, err := ApplyProviderOp(bad); err == nil {
+			t.Errorf("%+v was accepted", bad)
+		}
+	}
+	if msg, err := ApplyProviderOp(ProviderOp{Op: "reset", Facet: TierHigh}); err != nil || msg != "high reset to its default" {
+		t.Fatalf("reset tier: %q %v", msg, err)
+	}
+	if tr := LoadConfig().Tiers[TierHigh]; tr.Model != "" || tr.Use != "keep me" {
+		t.Fatalf("reset tier saved: %+v", tr)
+	}
+	if _, err := ApplyProviderOp(ProviderOp{Op: "reset", Facet: TierHigh}); !errors.Is(err, ErrAlreadyDefault) {
+		t.Fatalf("reset again: %v", err)
+	}
+	if _, err := ApplyProviderOp(ProviderOp{Op: "reset", Facet: FacetVision}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := LoadConfig().Facets[FacetVision]; ok {
+		t.Fatal("vision not reset")
 	}
 }
 
