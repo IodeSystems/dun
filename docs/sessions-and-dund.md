@@ -241,7 +241,9 @@ from `track`), and `clients`.
   `disable web`, `enable tui`, `disable tui`, saved in `dund/web.json`. One
   listener serves the chooser at `/`, the web app at `/web`, the TUI at
   `/tui` and the API at root; pages need the session cookie from
-  `/auth/signin` (decisions.md, "dund's HTTP listener").
+  `/auth/signin` (decisions.md, "dund's HTTP listener"). `/peer` is other
+  dunds' WebSocket, open, authenticated by its own handshake
+  (multi-host.md).
   Without `--web-root`, a source build serves the client `make web` (and
   `make install`, when stale) put in `$XDG_DATA_HOME/dun/web`.
 

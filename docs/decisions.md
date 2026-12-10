@@ -4198,3 +4198,53 @@ the mechanism.
   question has a single choice it is not asked, so allow always stays
   global. A follow-up answered after a permission answered elsewhere (the
   TUI) has no scope field.
+
+## Multi-host: peer dunds, stage 1 (Carl 2026-12-09)
+
+Design: aw4 i_1m9ekyymv4zhqswrm8y6h1 (with its transport revision and
+Carl's decisions); docs/multi-host.md has the mechanism. Stage 1 is
+connect and pair; addressing (`<dund>:<id>`) and `/dund transfer` are
+stages 2 and 3, on the same link.
+
+- **The person makes the path; dun runs no ssh.** `dun dund connect
+  <host:port>` dials `/peer` on the other dund's existing web listener (an
+  ssh -L/-R forward, a VPN, a LAN address). One WebSocket carries both
+  directions, so a one-way forward is enough.
+- **/peer is open in dundapi, authenticated by its own handshake**: no
+  cookie, no bearer. A request with an Origin header (a browser page) is
+  refused.
+- **Each dund has a name and an ed25519 key** in its state dir
+  (`dund/name`, `dund/peer-key.pem`, 0600, made at first start). The name
+  defaults to the host name's first label, and is a host label: never a
+  `:`, which stage 2 uses in `<dund>:<id>`.
+- **The pairing code is derived from the transcript, not sent**, with the
+  dialler committing to its nonce first (a SAS with commitment). A
+  middleman gets different codes on its two sides and cannot grind one to
+  match; typed codes are rate-limited (5 attempts per remote host per 5
+  minutes; a wrong code counts against every host with a pairing waiting),
+  and expire in 5 minutes. Considered: a code made by one side and sent in
+  the clear, which a middleman relays unchanged; a PAKE, which would also
+  let the dialler verify the approval, and is more than stage 1 needs. The
+  dialler instead shows the other side's fingerprint, to check against
+  `dun dund status` there.
+- **Every connection after pairing is mutual challenge-response**: each
+  side signs both names, keys and nonces with its role. Nothing
+  replayable is kept or sent. An unpaired key gets only the pairing
+  handshake.
+- **Name collisions (Carl)**: the first dund to hold a name keeps it; a
+  later one is recorded as `name-2`. The suffix is local to the recording
+  side (each side names its own peers, and stage 2 addresses by the local
+  name); `claims` keeps the name the peer gives itself. A peer named as
+  this dund is suffixed too.
+- **Only the dialler redials** (backoff 1 s to 1 min): the tunnel may only
+  go one way. A newer connection from the same peer replaces the older.
+- **The version rule applies to the link**: `peer.hello` `{name, build,
+  v}` is answered at any v; a peer of another v is "linked, needs
+  upgrade" and every other request either way is refused. The envelope
+  (`id`, `re`, `type`, `body`, `error`, `more`) is fixed across versions.
+- **The pending-pairing notice** goes to every client of the dialled dund
+  as a session-less notification (kind `dund_peer`), shown by the TUI; the
+  web app does not show it yet. `status` and `peers` list waiting
+  pairings too.
+- **Unpair** removes the record and closes the link at once. The other side
+  is not told; its redials are refused until it pairs again.
