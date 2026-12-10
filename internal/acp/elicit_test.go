@@ -190,8 +190,8 @@ func TestElicitFallsBack(t *testing.T) {
 // Typed words in the select, not in other (an editor may send them there,
 // Carl 2026-12-09), are the answer when the question takes words; other
 // still wins; a question that takes only its options drops them. The
-// file-access allow form's pick goes back as its option, the reason after
-// it as fileperm.ParseAllow reads a note.
+// file-access allow form's pick goes back as its option; typed words win
+// and go as typed, for fileperm.ParseAllow.
 func TestElicitAnswer_CustomInSelect(t *testing.T) {
 	ask := &proto.Ask{Options: []string{"x", "y"}}
 	opts, _ := fileperm.AllowOptions()
@@ -215,10 +215,10 @@ func TestElicitAnswer_CustomInSelect(t *testing.T) {
 		{"a pick", ask, c(fieldAnswer, "y"), "y"},
 		{"no custom", &proto.Ask{Options: []string{"x", "y"}, NoCustom: true}, c(fieldAnswer, "/a", fieldOther, "/b"), ""},
 		{"allow: a pick is its option", allow, c(fieldAnswer, "yes, this project"), "yes, project"},
-		{"allow: the reason is the note", allow, c(fieldAnswer, "no", fieldReason, " tax folder "), "no — tax folder"},
+		{"allow: typed words win, as typed", allow, c(fieldAnswer, "no", fieldOther, " no, tax folder "), "no, tax folder"},
 		{"allow: an option as sent", allow, c(fieldAnswer, "yes, global"), "yes, global"},
 		{"allow: typed words as typed", allow, c(fieldAnswer, "sure, globally"), "sure, globally"},
-		{"allow: nothing", allow, c(fieldReason, "why"), ""},
+		{"allow: nothing", allow, c(fieldOther, " "), ""},
 	} {
 		if got := elicitAnswer(tc.a, tc.content); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
@@ -234,7 +234,7 @@ func TestElicitAnswer_CustomInSelect(t *testing.T) {
 // The trace's shape of an answer names keys and kinds, never the words.
 func TestContentShape(t *testing.T) {
 	got := contentShape(&proto.Ask{Options: []string{"x"}}, map[string]sdk.ElicitationContentValue{
-		fieldAnswer: strVal("/secret/path"), fieldOther: strVal(""), fieldReason: strVal("my words"), "picked": strVal("x")})
+		fieldAnswer: strVal("/secret/path"), fieldOther: strVal(""), "reason": strVal("my words"), "picked": strVal("x")})
 	if got != `"answer":custom,"other":empty,"picked":option,"reason":custom` || strings.Contains(got, "secret") {
 		t.Fatalf("%s", got)
 	}

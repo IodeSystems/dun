@@ -720,9 +720,14 @@ question; its fields:
   approved as a mockup; `allowRequest`): `answer`, a required select of
   "yes, this session", "yes, this project", "yes, everywhere (every
   project)", "no", this session its default, each sent back as its option
-  ("yes, session", …); and `reason`, an optional text field, sent after
-  the option as `<option> — <reason>`, the note `fileperm.ParseAllow`
-  reads for the model. `decline` or `cancel` is a no. The question after
+  ("yes, session", …); and `other`, the custom-answer field (the `_meta`
+  above), for typed words: "no, that's my tax folder", "yes project, for
+  the notes", sent as typed for `fileperm.ParseAllow` (the scope after a
+  yes, the rest the note for the model; neither a yes nor a no asks once
+  more). Typed words win over the pick. A separate `reason` field, the
+  first try, was shown by IntelliJ as a step of its own ("2/2", after a
+  yes too): it shows each plain field as a step, and only the
+  custom-answer field inline. `decline` or `cancel` is a no. The question after
   a yes (the expand or the write question, `fileperm.IsFollowup`) has no
   scope field: the allow form picked it. Its default is the narrowest
   choice, and `decline` or `cancel` opens that choice: the person said

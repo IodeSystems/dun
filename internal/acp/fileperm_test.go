@@ -58,26 +58,28 @@ func TestPermission_TwoStages(t *testing.T) {
 
 // With forms the file-access allow question is a form (Carl 2026-12-10,
 // approved as a mockup): yes this session, this project or everywhere, or
-// no, this session the default, and a reason; on the tool call that asked.
-// The pick goes back as its option, the reason as its note.
+// no, this session the default, and the custom-answer field (IntelliJ
+// shows it inline; any other field is a step of its own); on the tool call
+// that asked. Typed words win over the pick and go as typed, for
+// fileperm.ParseAllow: the scope after the yes, the rest the note.
 func TestAllowForm(t *testing.T) {
 	r := newRigCaps(t, formCaps)
 	r.ed.elicited = make(chan sdk.CreateElicitationRequest, 1)
 	r.ed.elicit = accept(map[string]sdk.ElicitationContentValue{
-		fieldAnswer: strVal("yes, this project"), fieldReason: strVal(" for the notes ")})
+		fieldAnswer: strVal("yes, this session"), fieldOther: strVal(" yes project, for the notes ")})
 	f := askAllowForm(t, r)
 	if f.Form.Session == nil || f.Form.Session.ToolCallId == nil || *f.Form.Session.ToolCallId != "c1" || f.Form.Message != "file_read wants to read /r/f.go?" {
 		t.Fatalf("form %+v", f.Form)
 	}
 	props := f.Form.RequestedSchema.Properties
-	ans, why := props[fieldAnswer].String, props[fieldReason].String
-	if len(props) != 2 || ans == nil || why == nil ||
+	ans, other := props[fieldAnswer].String, props[fieldOther].String
+	if len(props) != 2 || ans == nil || other == nil || other.Meta == nil ||
 		!slices.Equal(ans.Enum, []string{"yes, this session", "yes, this project", "yes, everywhere (every project)", "no"}) ||
-		ans.Default == nil || *ans.Default != "yes, this session" || !slices.Equal(f.Form.RequestedSchema.Required, []string{fieldAnswer}) {
+		ans.Default == nil || *ans.Default != "yes, this session" || len(f.Form.RequestedSchema.Required) != 0 {
 		t.Fatalf("schema %+v", f.Form.RequestedSchema)
 	}
 	a := answerSent(t, r)
-	if a.Value != "yes, for this project — for the notes" || a.AskID != "a1" {
+	if a.Value != "yes project, for the notes" || a.AskID != "a1" {
 		t.Fatalf("answer %+v", a)
 	}
 	if scope, note, clear := fileperm.ParseAllow(a.Value); scope != fileperm.ScopeProject || note != "for the notes" || !clear {
@@ -86,15 +88,16 @@ func TestAllowForm(t *testing.T) {
 }
 
 // A no, by the select or the form's decline or cancel, is a no: the turn
-// goes on without the file, never the question left open. The reason goes
-// with a no picked in the select.
+// goes on without the file, never the question left open. Words typed
+// after a no are its reason.
 func TestAllowForm_No(t *testing.T) {
 	for name, c := range map[string]struct {
 		elicit func(sdk.CreateElicitationRequest) sdk.CreateElicitationResponse
 		want   string
 	}{
-		"picked": {accept(map[string]sdk.ElicitationContentValue{fieldAnswer: strVal("no"), fieldReason: strVal("it's my tax folder")}),
-			"no — it's my tax folder"},
+		"picked": {accept(map[string]sdk.ElicitationContentValue{fieldAnswer: strVal("no")}), "no"},
+		"typed": {accept(map[string]sdk.ElicitationContentValue{fieldOther: strVal("no, it's my tax folder")}),
+			"no, it's my tax folder"},
 		"decline": {func(sdk.CreateElicitationRequest) sdk.CreateElicitationResponse {
 			return sdk.CreateElicitationResponse{Decline: &sdk.CreateElicitationDecline{Action: "decline"}}
 		}, "no"},

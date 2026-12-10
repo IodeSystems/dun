@@ -26,8 +26,9 @@ import (
 //
 // The file-access allow question (fileperm.IsAllow) is its own form
 // (allowRequest): yes this session, yes this project, yes everywhere, or
-// no, and a reason (Carl 2026-12-10, approved as a mockup: one screen picks
-// the yes or no and its scope, the next how much). Its cancel is a no. The
+// no, and the custom-answer field for typed words (Carl 2026-12-10,
+// approved as a mockup: one screen picks the yes or no and its scope, the
+// next how much). Its cancel is a no. The
 // question after a yes (fileperm.IsFollowup) has no scope field: its
 // cancel or decline opens the narrowest choice, what the person said yes
 // to.
@@ -43,7 +44,6 @@ import (
 const (
 	fieldAnswer = "answer"
 	fieldOther  = "other"
-	fieldReason = "reason"
 )
 
 // customAnswerMeta marks the free-text field as the custom answer: the keys
@@ -124,9 +124,13 @@ func elicitAnswer(a *proto.Ask, content map[string]sdk.ElicitationContentValue) 
 var allowChoices = []string{"yes, this session", "yes, this project", "yes, everywhere (every project)", "no"}
 
 // allowRequest is the file-access allow question as a form: the yes at a
-// scope, or the no, this session its default, and a reason for the model.
-// The choices are an enum of allowChoices' words (the plain enum IntelliJ
-// shows for every other question), each read back as its option.
+// scope, or the no, this session its default, and other, the custom-answer
+// field, for typed words ("no, that's my tax folder"). The choices are an
+// enum of allowChoices' words (the plain enum IntelliJ shows for every
+// other question), each read back as its option. A reason was a field of
+// its own until Carl's test the same day: IntelliJ shows each plain field
+// as a step of its own ("2/2 reason", after a yes too), and only the
+// custom-answer field inline.
 func allowRequest(session string, a *proto.Ask) sdk.CreateElicitationRequest {
 	return sdk.CreateElicitationRequest{Form: &sdk.CreateElicitationForm{
 		Mode:    "form",
@@ -138,29 +142,26 @@ func allowRequest(session string, a *proto.Ask) sdk.CreateElicitationRequest {
 			Properties: map[string]sdk.ElicitationPropertySchema{
 				fieldAnswer: {String: &sdk.ElicitationPropertySchemaString{Type: "string", Title: ptr("Allow"),
 					Enum: allowChoices, Default: ptr(allowChoices[0])}},
-				fieldReason: {String: &sdk.ElicitationPropertySchemaString{Type: "string", Title: ptr("Reason"),
-					Description: ptr("Optional: sent to the model with a yes or a no")}},
+				fieldOther: {String: &sdk.ElicitationPropertySchemaString{Type: "string", Title: ptr("Other"),
+					Description: ptr("Start with yes or no; the words after it go to the model"), Meta: customAnswerMeta}},
 			},
-			Required: []string{fieldAnswer},
 		},
 	}}
 }
 
-// allowAnswer is the allow form's answer: the option picked, and the
-// reason after it as fileperm.ParseAllow reads a note. Words that are no
-// choice are sent as typed, for ParseAllow to read or ask again.
+// allowAnswer is the allow form's answer: typed words (other, or words in
+// the select that are no choice) as typed, for fileperm.ParseAllow to read
+// or ask again; else the option picked.
 func allowAnswer(a *proto.Ask, content map[string]sdk.ElicitationContentValue) string {
+	if v := contentStr(content, fieldOther); v != "" {
+		return v
+	}
 	v := contentStr(content, fieldAnswer)
 	if i := slices.IndexFunc(allowChoices, func(c string) bool { return strings.EqualFold(c, v) }); i >= 0 && i < len(a.Options) {
-		v = a.Options[i]
-	} else if i := slices.IndexFunc(a.Options, func(o string) bool { return strings.EqualFold(o, v) }); i >= 0 {
-		v = a.Options[i]
+		return a.Options[i]
 	}
-	if v == "" {
-		return ""
-	}
-	if why := contentStr(content, fieldReason); why != "" {
-		v += " — " + why
+	if i := slices.IndexFunc(a.Options, func(o string) bool { return strings.EqualFold(o, v) }); i >= 0 {
+		return a.Options[i]
 	}
 	return v
 }

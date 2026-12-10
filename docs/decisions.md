@@ -4881,6 +4881,11 @@ After a `make install` on a Mac with dozens of rag indexes, dund walked every in
 - **Trade-off**: IntelliJ's inline approval buttons are no longer used for
   file access when the editor takes forms; the question is a form dialog
   like dun's other questions.
+- **The reason is the custom answer** (Carl's test, the same day): a
+  `reason` field of its own showed in IntelliJ as a second step ("2/2"),
+  even after a yes; IntelliJ shows each plain field as a step and only the
+  custom-answer field inline. Typed words there ("no, that's my tax
+  folder") are read as the TUI's typed answers are; a pick has no reason.
 - **Left in place**: `fileperm.WithScope`/`CutScope` (the scope suffix on a
   follow-up's answer): the bridge no longer sends it, but the harness
   still reads it from an older bridge.
