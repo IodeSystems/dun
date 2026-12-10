@@ -1,0 +1,43 @@
+package sesslist
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/proto"
+)
+
+// LiveText is the TUI's /sessions screen as text (dund's /sessions): the
+// live sessions' rows under the header, each one's detail indented, the
+// asking session marked, the rest counted.
+func TestLiveText(t *testing.T) {
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	at := func(d time.Duration) string { return now.Add(-d).Format(time.RFC3339) }
+	list := []proto.SessionSummary{
+		{ID: "1m9aaa", Workspace: "/src/dun", Running: true, State: "busy", LastEvent: "token", LastEventAt: at(2 * time.Second),
+			Clients: []proto.ClientState{{Kind: "acp", Name: "Zed 0.170", Pending: 1, PendingSince: at(12 * time.Second)}, {Kind: "tui"}}},
+		{ID: "1m9bbb", Workspace: "/src/aw4", Running: true, State: "idle", LastEvent: "turn_state", LastEventAt: at(3 * time.Minute)},
+		{ID: "1m9ccc", Workspace: "/src/aw4"}, // stopped: counted
+	}
+	tails := map[string]harness.SessionTail{"1m9aaa": {Ask: "fix the\nflaky test", LLMAt: now.Add(-time.Minute), Edited: "/src/dun/a.go"}}
+	got := LiveText(list, "1m9aaa", now, func(s proto.SessionSummary) harness.SessionTail { return tails[s.ID] })
+	want := strings.Join([]string{
+		"session           status   clients                 pending    last event",
+		"1m9aaa•           busy     acp Zed 0.170, tui      1 (12s)    token 2s",
+		"    /src/dun",
+		"    llm: 1m ago · last edit: a.go",
+		"    last request: fix the flaky test",
+		"1m9bbb            idle     -                       -          turn_state 3m",
+		"    /src/aw4",
+		"1 other session stopped or saved: `dun sessions --all` lists them",
+	}, "\n")
+	if got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+
+	if got := LiveText(nil, "", now, nil); got != "No session has an engine or a client now." {
+		t.Errorf("none: %q", got)
+	}
+}

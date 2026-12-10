@@ -39,6 +39,7 @@ type prompt struct {
 	ran    bool   // inTurn, and its turn has started: an idle engine ended it (settle)
 	slash  bool   // a command: its reply answers it
 	cmd    string // a command's line, without its slash
+	dund   bool   // one of dund's commands: dund's reply to cid answers it (dundcmd.go)
 	gap    bool   // in a turn when a snapshot stood in for missed events (gapIdle)
 	done   chan outcome
 	// n numbers the session's prompts for the trace; at is when it was sent;
@@ -90,6 +91,8 @@ func (s *session) submit(text string, imgs ...proto.Image) (*prompt, error) {
 	}
 	if use != "" {
 		text = use
+	} else if s.isDundCommand(text) {
+		return s.submitDund(text) // dund's own (dundcmd.go)
 	}
 	p := &prompt{done: make(chan outcome, 1)}
 	isCmd := skillCmd || s.isCommand(text)

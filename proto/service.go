@@ -254,6 +254,9 @@ type HelloReply struct {
 	Coordinated bool `json:"coordinated,omitempty"`
 	// Upgrade is the pending upgrade, if there is one.
 	Upgrade *UpgradeStatus `json:"upgrade,omitempty"`
+	// Commands are dund's own slash commands (dundcmd.go), run with
+	// DundCommand. An older dund lists none: a client offers none.
+	Commands []CommandSpec `json:"commands,omitempty"`
 }
 
 // Upgrade asks dund to restart into Exe (engines too), as soon as nothing is

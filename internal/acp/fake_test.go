@@ -51,6 +51,21 @@ type fakeDund struct {
 	protoV   int
 	preHello bool
 	hellos   chan proto.Hello
+	// dundCmds are dund's own commands, in its hello reply (none: a dund
+	// older than them).
+	dundCmds []proto.CommandSpec
+}
+
+// reply answers a command the bridge sent (from next) with payload, on
+// every link, as dund answers on the link that asked.
+func (f *fakeDund) reply(cmd proto.Command, p any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ev := proto.NewEvent(p)
+	ev.Re, ev.Session = cmd.CID, "s1"
+	for _, c := range f.subs {
+		f.write(c, ev)
+	}
 }
 
 // hello answers a hello as dund does (internal/dund/server.go).
@@ -70,7 +85,7 @@ func (f *fakeDund) hello(c net.Conn, cmd proto.Command, h *proto.Hello) {
 	if b == "" {
 		b = "test"
 	}
-	ev := proto.NewEvent(&proto.HelloReply{Version: b, Coordinated: true})
+	ev := proto.NewEvent(&proto.HelloReply{Version: b, Coordinated: true, Commands: f.dundCmds})
 	ev.Re = cmd.CID
 	if f.protoV != 0 {
 		ev.V = f.protoV

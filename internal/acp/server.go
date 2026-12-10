@@ -263,6 +263,7 @@ func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.M
 	}
 	s := newSession(a.ctx, id, cwd, a.peer, a.log, a.dial, resume != "")
 	s.link = l
+	s.dundCmds = l.dundCmds // offered with the engine's, at the first snapshot's
 	s.trace = a.trace
 	s.build, s.sawBuild = a.version, a.sawBuild
 	a.mu.Lock()
@@ -281,6 +282,13 @@ func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.M
 	go s.run(l)
 	select {
 	case <-s.ready:
+		// dund's commands, when no engine list came to carry them yet.
+		s.mu.Lock()
+		alone := s.cmds == nil && len(s.dundCmds) > 0
+		s.mu.Unlock()
+		if alone {
+			s.sendCommands()
+		}
 		// What the editor offered, for the engine to decide on (offer.go).
 		a.log.Info("acp: editor offer", append([]any{"session", id}, offerLog(o)...)...)
 		s.sendOffer()

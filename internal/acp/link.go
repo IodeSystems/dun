@@ -23,6 +23,8 @@ type link struct {
 	// early are the events read while call waited for its answer: the start
 	// of the stream, for the reader.
 	early []proto.Event
+	// dundCmds are dund's own commands, from its hello reply (dundcmd.go).
+	dundCmds []proto.CommandSpec
 }
 
 // callWait bounds a call: a create waits for a new engine to name its

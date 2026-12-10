@@ -45,13 +45,14 @@ type session struct {
 	mu       sync.Mutex
 	link     *link
 	prompts  []*prompt
-	cancel   bool            // a session/cancel waits for the turn's end
-	streamed bool            // the reply's text came as tokens
-	commands map[string]bool // dun's command names, for slash prompts
-	cmds     *proto.Commands // dun's command list, as last sent
-	skills   []proto.Skill   // the skills that are on, from the catalog (skills.go)
-	late     []time.Time     // commands slashWait answered, owed their reply until then (turns.go)
-	ask      *proto.Ask      // a question asked as text: the next prompt answers it
+	cancel   bool                // a session/cancel waits for the turn's end
+	streamed bool                // the reply's text came as tokens
+	commands map[string]bool     // dun's command names, for slash prompts
+	cmds     *proto.Commands     // dun's command list, as last sent
+	skills   []proto.Skill       // the skills that are on, from the catalog (skills.go)
+	dundCmds []proto.CommandSpec // dund's own commands, from its hello (dundcmd.go)
+	late     []time.Time         // commands slashWait answered, owed their reply until then (turns.go)
+	ask      *proto.Ask          // a question asked as text: the next prompt answers it
 	// suspended: the engine stopped with a question open (done suspended):
 	// the prompt it holds is not over, the next engine asks again.
 	suspended bool
@@ -306,6 +307,7 @@ func (s *session) connect() (*link, *errDund) {
 	if s.sawBuild != nil {
 		s.sawBuild(b)
 	}
+	s.setDundCmds(l.dundCmds) // a new dund may list others (dundcmd.go)
 	s.mu.Lock()
 	after, epoch := s.seq, s.epoch
 	s.mu.Unlock()
@@ -475,6 +477,8 @@ func (s *session) handle(ev proto.Event) {
 		s.onImageRefused(p)
 	case *proto.Until:
 		s.onUntil(p)
+	case *proto.DundReply:
+		s.onDundReply(ev.Re, p)
 	case *proto.ControlEvent:
 		if p.ID == "until" && s.ownUntilReply() {
 			break

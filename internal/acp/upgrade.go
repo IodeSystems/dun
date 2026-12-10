@@ -44,7 +44,8 @@ func killLine() string {
 }
 
 // hello tells dund this bridge's build and checks the protocol it speaks.
-// It returns dund's build. An *errDund is a dund to stop using; any other
+// It returns dund's build, and keeps dund's own commands on the link
+// (dundCmds). An *errDund is a dund to stop using; any other
 // error is the connection's.
 func (l *link) hello(build string) (string, error) {
 	ev, err := l.call("", &proto.Hello{Version: build})
@@ -73,6 +74,7 @@ func (l *link) hello(build string) (string, error) {
 	if !ok {
 		return "", &errDund{fmt.Sprintf("dund answered hello with %q, not hello: stop dund (%s) and send the prompt again", ev.Type, killLine())}
 	}
+	l.dundCmds = r.Commands // dund's own commands (dundcmd.go); none from an older dund
 	return r.Version, nil
 }
 

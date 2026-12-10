@@ -471,7 +471,8 @@ func (c *conn) handle(cmd proto.Command) {
 		c.build, c.hello = p.Version, true
 		c.mu.Unlock()
 		c.reply(cmd, "", &proto.HelloReply{Version: c.srv.version, Exe: c.srv.exe, Upgradable: c.srv.upgrade != nil,
-			NoUpgrade: c.srv.noUpgrade, Busy: svc.Busy(), Coordinated: true, Upgrade: svc.UpgradeStatus()})
+			NoUpgrade: c.srv.noUpgrade, Busy: svc.Busy(), Coordinated: true, Upgrade: svc.UpgradeStatus(),
+			Commands: CommandSpecs()})
 	case *proto.Upgrade:
 		if p.Exe == "" && p.Now {
 			c.ack(cmd, "", svc.UpgradeNow())
@@ -534,6 +535,17 @@ func (c *conn) handle(cmd proto.Command) {
 			return
 		}
 		c.reply(cmd, cmd.Session, &proto.PersistState{On: on, Changed: changed})
+	case *proto.DundCommand:
+		// dund's own slash command (commands.go). /sessions reads
+		// transcripts' ends: the connection keeps reading meanwhile.
+		go func() {
+			text, err := svc.RunCommand(c.who, cmd.Session, p.Line)
+			if err != nil {
+				c.ack(cmd, cmd.Session, err)
+				return
+			}
+			c.reply(cmd, cmd.Session, &proto.DundReply{Text: text})
+		}()
 	case *proto.OAuthCmd:
 		// `dun oauth token`: it may wait on a login.
 		var ses *session

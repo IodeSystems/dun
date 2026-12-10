@@ -45,17 +45,29 @@ func (s *session) onCatalog(c *proto.Catalog) {
 // sendCommands sends the editor dun's commands and the skills' as one list.
 func (s *session) sendCommands() {
 	s.mu.Lock()
-	c, skills := s.cmds, s.skills
+	c, dund, skills := s.cmds, s.dundCmds, s.skills
 	s.mu.Unlock()
 	if c == nil {
 		c = &proto.Commands{}
 	}
-	s.update(sdk.SessionUpdate{AvailableCommandsUpdate: &sdk.SessionAvailableCommandsUpdate{AvailableCommands: commandList(c, skills)}})
+	s.update(sdk.SessionUpdate{AvailableCommandsUpdate: &sdk.SessionAvailableCommandsUpdate{AvailableCommands: commandList(c, dund, skills)}})
 }
 
-// commandList is dun's commands, then /skill and each skill's.
-func commandList(c *proto.Commands, skills []proto.Skill) []sdk.AvailableCommand {
+// commandList is the engine's commands, then dund's own whose names the
+// engine's do not take (dundcmd.go), then /skill and each skill's.
+func commandList(c *proto.Commands, dund []proto.CommandSpec, skills []proto.Skill) []sdk.AvailableCommand {
 	out := availableCommands(c)
+	if len(dund) > 0 {
+		have := map[string]bool{}
+		for _, ac := range out {
+			have[strings.ToLower(ac.Name)] = true
+		}
+		for _, ac := range availableCommands(&proto.Commands{Items: dund}) {
+			if !have[strings.ToLower(ac.Name)] {
+				out = append(out, ac)
+			}
+		}
+	}
 	if len(skills) == 0 {
 		return out
 	}
@@ -94,7 +106,7 @@ func (s *session) skillPrompt(text string) (use, reply string, cmd bool) {
 	name, rest, _ := strings.Cut(line, " ")
 	s.mu.Lock()
 	skills := s.skills
-	dun := s.commands[strings.ToLower(name)]
+	dun := s.commands[strings.ToLower(name)] || s.dundNamed(name)
 	s.mu.Unlock()
 	known := func(n string) bool {
 		return slices.ContainsFunc(skills, func(k proto.Skill) bool { return k.Name == n })

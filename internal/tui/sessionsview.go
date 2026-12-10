@@ -64,44 +64,13 @@ func (v *sessionsView) setWidth(w int) {
 	}
 }
 
-// sessionLive: an engine runs it or a client follows it.
-func sessionLive(s proto.SessionSummary) bool {
-	return s.Running || len(s.Clients) > 0 || s.Attached > 0
-}
-
-// sessionsHeader and sessionsRow lay out one table: the head's columns
-// over the rows'.
-const sessionsIDW, sessionsStateW, sessionsClientW, sessionsPendW, sessionsEventW = 16, 7, 22, 9, 18
-
-func sessionsHeader() string {
-	return textfmt.Pad("session", sessionsIDW) + "  " + textfmt.Pad("status", sessionsStateW) + "  " +
-		textfmt.Pad("clients", sessionsClientW) + "  " + textfmt.Pad("pending", sessionsPendW) + "  " + "last event"
-}
-
-func sessionsRow(s proto.SessionSummary, now time.Time) string {
-	state := s.State
-	if state == "" {
-		state = "stopped"
-		if s.Running {
-			state = "running"
-		}
-	}
-	n, since := s.Pending()
-	pend := "-"
-	if n > 0 {
-		pend = fmt.Sprint(n)
-		if !since.IsZero() {
-			pend += " (" + sesslist.Dur(now.Sub(since)) + ")"
-		}
-	}
-	line := textfmt.Pad(textfmt.ClipRune(s.ID, sessionsIDW), sessionsIDW) + "  " + textfmt.Pad(state, sessionsStateW) + "  " +
-		textfmt.Pad(textfmt.ClipRune(sesslist.ClientsText(s.Clients), sessionsClientW), sessionsClientW) + "  " +
-		textfmt.Pad(pend, sessionsPendW) + "  " + textfmt.Pad(sesslist.EventText(s.LastEvent, s.LastEventAt, now), sessionsEventW)
-	if s.Spinning(now) {
-		line += "  SPINNING"
-	}
-	return strings.TrimRight(line, " ")
-}
+// The live table's layout is sesslist's (sesslist.LiveText), shared with
+// dund's /sessions: one table for the screen and the text.
+var (
+	sessionLive    = sesslist.IsLive
+	sessionsHeader = sesslist.LiveHeader
+	sessionsRow    = sesslist.LiveRow
+)
 
 func (v *sessionsView) build() {
 	v.ids = v.ids[:0]
@@ -120,15 +89,7 @@ func (v *sessionsView) build() {
 		if s.ID == v.self {
 			n.head = strings.Replace(n.head, s.ID, s.ID+"•", 1) // this TUI's own
 		}
-		var body []string
-		body = append(body, sesslist.TildeDir(s.Workspace))
-		tail := v.tails[s.ID]
-		if !tail.LLMAt.IsZero() || tail.Edited != "" {
-			body = append(body, "llm: "+sesslist.Age(tail.LLMAt, v.at)+" · last edit: "+sesslist.EditText(tail.Edited, s.Workspace))
-		}
-		if a := textfmt.OneLine(tail.Ask); a != "" {
-			body = append(body, "last request: "+textfmt.ClipRune(a, max(20, v.width-20)))
-		}
+		body := sesslist.LiveDetail(s, v.tails[s.ID], v.at, v.width)
 		n.body = strings.Join(body, "\n")
 		n.rows = func(int) []string { return body }
 		doc.nodes = append(doc.nodes, n)
@@ -199,7 +160,7 @@ func sessionsRead(v *sessionsView) tea.Cmd {
 		tails := map[string]harness.SessionTail{}
 		for _, s := range l {
 			if sessionLive(s) {
-				tails[s.ID] = harness.ReadSessionTail(harness.RootDir(s.Workspace), s.ID)
+				tails[s.ID] = sesslist.LiveTail(s)
 			}
 		}
 		return sessionsMsg{gen: gen, list: l, tails: tails, err: err}
