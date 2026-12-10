@@ -20,6 +20,27 @@ Build order: (1) connect and pair, (2) addressing and forwarding
 (`<dund>:<id>`, `/new --on`), (3) `/dund transfer`. Stage 1 is built; 2 and
 3 are planned below.
 
+## Ground rules (Carl 2026-12-09)
+
+These hold for every peer link, whatever carries it:
+
+1. **No plain text.** Every byte after the handshake is sealed end to end
+   between the two dunds' keys. A transport's own TLS (wss, a relay's,
+   a VPN's) is extra, never relied on. Stage 1 seals only the handshake;
+   stage 2 must fix that before anything else crosses the link.
+2. **Verified peers.** A peer is known only by a key a person approved
+   with the shown code and fingerprint. A path (hub, relay, tunnel) never
+   vouches for a peer: a hub that forwards a pairing cannot change the
+   code both ends show.
+3. **Abstracted transport.** The link runs over a transport interface:
+   TCP (WebSocket on dund's listener) first, then bridge strategies
+   (forwarding through a hub peer, a relay, overlay networks, punched
+   UDP) behind the same interface. Identity, sealing and the envelope do
+   not change with the transport.
+
+This peer layer is what every multi-host feature uses: addressing, nodes,
+spend, transfer.
+
 ## Stage 1, as built
 
 Code: `internal/dundpeer` (identity.go, store.go, wire.go, manager.go,
