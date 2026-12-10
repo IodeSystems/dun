@@ -32,16 +32,26 @@ type dundCommand struct {
 }
 
 // cmdCall is where a command runs: the service, the server (its peers and
-// retrieval), the caller and the session the command was typed in.
+// retrieval), the caller and the session the command was typed in. out
+// takes what a command answers besides its text.
 type cmdCall struct {
 	svc     *Service
 	srv     *Server
 	who     string
 	session string
+	out     *cmdOut
 }
 
-// dundCommands is dund's command list. To add one (the other TUI-local
-// commands that are dund's: upgrade, resume, new), add its entry here;
+// cmdOut is what a command answers besides its text: open, the session
+// the asking client is to open (proto.DundReply.Open: /new, /resume
+// <id>), and after, what runs once the reply is queued to the client
+// (/upgrade now: dund restarts after its answer is on its way).
+type cmdOut struct {
+	open  string
+	after func()
+}
+
+// dundCommands is dund's command list. To add one, add its entry here;
 // clients offer it with no change.
 var dundCommands = []dundCommand{
 	{proto.CommandSpec{Name: "sessions", Group: "session",
@@ -69,6 +79,19 @@ var dundCommands = []dundCommand{
 	{proto.CommandSpec{Name: "reconnect", Group: "session",
 		Description: "restart this session's engine, keeping the session and its conversation (ends a turn under way)"},
 		runReconnect},
+	{proto.CommandSpec{Name: "upgrade", Usage: upgradeUsage, Group: "maintenance",
+		Description: "dund's pending upgrade, this session's engine against dund's build, and each tool (poly-lsp-mcp, raglit) against the version this dun pins; now restarts dund into the pending upgrade (cut work resumes after), or moves this session's older engine to dund's build (--force: though busy); off|on: a release build's daily update check; --channel=release on a source build installs the newest release for dund, --channel=source says how to go back. Installing the tools is `dun tools --upgrade`'s (or the TUI's /upgrade now)",
+		Choices: []proto.CommandChoice{{Value: "now", Description: "restart dund into the pending upgrade, or move this session's engine to dund's build"},
+			{Value: "off", Description: "stop the daily release check"}, {Value: "on", Description: "check for a new release once a day"},
+			{Value: "--channel=release", Description: "install the newest release for dund (a source build)"},
+			{Value: "--channel=source", Description: "how to go back to a source build"}}},
+		runUpgrade},
+	{proto.CommandSpec{Name: "new", Group: "session",
+		Description: "start a fresh session in this workspace; a client that can switch opens it, an editor is told its id (this session keeps running)"},
+		runNew},
+	{proto.CommandSpec{Name: "resume", Usage: "[id]", Group: "session",
+		Description: "bare: this workspace's sessions, saved and running; with an id, open that one (adopted from its session file if dund does not run it): a client that can switch opens it, an editor is told how"},
+		runResume},
 }
 
 // CommandSpecs is dund's command list as clients get it (HelloReply).
@@ -81,19 +104,25 @@ func CommandSpecs() []proto.CommandSpec {
 }
 
 // RunCommand runs one of dund's commands, line without its slash, typed in
-// session by principal.
-func (s *Server) RunCommand(principal, session, line string) (string, error) {
+// session by principal: its reply, and what to run once the reply is
+// queued to the client (nil for none).
+func (s *Server) RunCommand(principal, session, line string) (proto.DundReply, func(), error) {
 	f := strings.Fields(line)
 	if len(f) == 0 {
-		return "", fmt.Errorf("no command")
+		return proto.DundReply{}, nil, fmt.Errorf("no command")
 	}
 	name := strings.ToLower(f[0])
 	for _, c := range dundCommands {
 		if c.spec.Name == name {
-			return c.run(cmdCall{svc: s.svc, srv: s, who: principal, session: session}, f[1:])
+			out := &cmdOut{}
+			text, err := c.run(cmdCall{svc: s.svc, srv: s, who: principal, session: session, out: out}, f[1:])
+			if err != nil {
+				return proto.DundReply{}, nil, err
+			}
+			return proto.DundReply{Text: text, Open: out.open}, out.after, nil
 		}
 	}
-	return "", fmt.Errorf("dund has no command /%s", name)
+	return proto.DundReply{}, nil, fmt.Errorf("dund has no command /%s", name)
 }
 
 // runSessions is /sessions: the TUI's /sessions screen as text

@@ -87,7 +87,23 @@ func (s *session) onDundReply(re string, r *proto.DundReply) {
 	if strings.TrimSpace(r.Text) != "" {
 		s.text(slashText(r.Text))
 	}
+	if r.Open != "" && r.Open != s.id {
+		s.text(openText(s.id, r.Open))
+	}
 	s.dundDone(re)
+}
+
+// openText is what the editor is told when dund's reply names a session
+// to open (/new, /resume <id>). ACP has no message for an agent to switch
+// the editor to another session: session/new and session/load are the
+// editor's requests, and no session/update asks for one (SDK v0.20.0;
+// the unstable subagent update announces a child session, which this is
+// not). Rebinding this ACP session's id to the other dund session would
+// show the editor one conversation under another's id. So the editor
+// stays on its session, and is told the id and how to open it.
+func openText(cur, open string) string {
+	return "\n[dun] this editor stays on session " + cur + ": an agent cannot switch an editor to another session (ACP has no such message). " +
+		"Session " + open + " is ready in dund: load session " + open + " in the editor, if it loads a session by id, or open it with `dun --resume " + open + "` in a terminal.\n"
 }
 
 // dundDone answers the dund command prompt sent as cid, if it still waits.

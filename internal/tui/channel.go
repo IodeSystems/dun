@@ -1,21 +1,13 @@
 package tui
 
 import (
-	"context"
-	"errors"
-	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/iodesystems/dun/internal/buildinfo"
-	"github.com/iodesystems/dun/internal/dunconfig"
+	"github.com/iodesystems/dun/internal/relswitch"
 	"github.com/iodesystems/dun/internal/textfmt"
-	"github.com/iodesystems/dun/internal/update"
-	"github.com/iodesystems/dun/release"
 )
 
 // /upgrade --channel=release|source moves this dun to another channel
@@ -52,17 +44,8 @@ func channelArg(args []string) (string, bool) {
 var (
 	channelIsRelease = buildinfo.IsRelease
 	channelExe       = buildinfo.SelfExe
-	// newSwitcher is the release check that installs at target. A source
-	// build has no release.PublicKey; the manifest is signed with the same
-	// key as the registry (release/key.go).
-	newSwitcher = func(target string) (*update.Updater, error) {
-		keys, err := update.ParseKeys(release.RegistryKey)
-		if err != nil {
-			return nil, errors.New("this build carries no release key")
-		}
-		return &update.Updater{ManifestURL: release.ManifestURL, Keys: keys, Current: buildinfo.Version, Exe: target,
-			Home: dunconfig.DunHome(), Platform: update.Platform(runtime.GOOS, runtime.GOARCH), Fetch: &update.Fetcher{}}, nil
-	}
+	// newSwitcher is the release check that installs at target.
+	newSwitcher = relswitch.NewSwitcher
 )
 
 // channelMsg is a switch's outcome.
@@ -108,42 +91,19 @@ func (m *tuiModel) channelDone(msg channelMsg) {
 }
 
 // switchToRelease installs the newest release where SwitchTarget says and
-// returns what to show.
+// returns what to show (relswitch.ToRelease, shared with dund's /upgrade).
 func switchToRelease() ([]string, error) {
 	exe, err := channelExe()
 	if err != nil {
 		return nil, err
 	}
-	target, launcher := update.SwitchTarget(exe)
-	u, err := newSwitcher(target)
+	sw, err := relswitch.ToRelease(exe, newSwitcher)
 	if err != nil {
 		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
-	defer cancel()
-	res, err := u.Switch(ctx)
-	if err != nil {
-		return nil, err
-	}
-	lines := []string{"dun release " + res.To + " is installed at " + target + " (was the source build " + res.From + ")"}
-	if launcher {
-		lines = append(lines, "this dun ran from the launcher's build "+exe+", which the launcher rebuilds from the checkout: it was left as it is")
-	}
-	switch first, onPath := update.Shadow(target, os.Getenv("PATH")); {
-	case first != "":
-		what := "a dun"
-		if update.IsLauncher(first) {
-			what = "the launcher"
-		}
-		lines = append(lines, "warning: "+what+" at "+first+" comes first on PATH, so `dun` runs it, not "+target+
-			" — it was not removed; remove it or put "+filepath.Dir(target)+" before "+filepath.Dir(first)+" on PATH")
-	case !onPath:
-		lines = append(lines, "warning: "+filepath.Dir(target)+" is not on PATH; add it, e.g. export PATH=\""+filepath.Dir(target)+":$PATH\"")
 	}
 	when := "it takes over when dun next starts"
-	if askDundUpgrade(target, res.To) {
+	if askDundUpgrade(sw.Target, sw.To) {
 		when = "dund moves to it at the next quiet moment"
 	}
-	lines = append(lines, when+" · plain /upgrade follows releases from now on · /upgrade --channel=source says how to go back")
-	return lines, nil
+	return append(sw.Lines, when+" · plain /upgrade follows releases from now on · /upgrade --channel=source says how to go back"), nil
 }

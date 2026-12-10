@@ -31,7 +31,7 @@ func TestDundCommands(t *testing.T) {
 	for _, c := range hr.Commands {
 		names = append(names, c.Name)
 	}
-	if !slices.Equal(names, []string{"sessions", "persist", "who", "ps", "dund", "reconnect"}) {
+	if !slices.Equal(names, []string{"sessions", "persist", "who", "ps", "dund", "reconnect", "upgrade", "new", "resume"}) {
 		t.Fatalf("hello's commands: %q", names)
 	}
 

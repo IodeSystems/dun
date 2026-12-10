@@ -11,6 +11,7 @@ import (
 	"github.com/iodesystems/dun/internal/buildinfo"
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/dundcli"
+	"github.com/iodesystems/dun/internal/relswitch"
 	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/internal/update"
 	"github.com/iodesystems/dun/proto"
@@ -93,19 +94,5 @@ var askDundUpgrade = func(exe, ver string) bool {
 }
 
 // upgradeSwitch is /upgrade off|on: release updates for every dun of this
-// user (the global config).
-func upgradeSwitch(on bool) (string, error) {
-	c := dunconfig.LoadConfig()
-	c.NoUpdates = !on
-	if err := dunconfig.SaveConfig(c); err != nil {
-		return "", err
-	}
-	line := "updates off — dun no longer checks for new releases · /upgrade on to check again"
-	if on {
-		line = "updates on — dun checks for a new release once a day · /upgrade off to stop"
-	}
-	if !buildinfo.IsRelease() {
-		line += " (this dun is " + buildinfo.SelfOrigin().String() + ": it does not update from releases; /upgrade --channel=release switches it to them)"
-	}
-	return line, nil
-}
+// user (the global config; relswitch.Updates, dund's /upgrade's too).
+func upgradeSwitch(on bool) (string, error) { return relswitch.Updates(on) }

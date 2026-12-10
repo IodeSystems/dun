@@ -14,16 +14,17 @@ import (
 )
 
 // The bridge offers every command dund lists (dund.CommandSpecs): /who,
-// /ps, /dund and /reconnect beside /sessions and /persist, none of them
-// shadowed by the engine's own list, and sends each to dund.
+// /ps, /dund, /reconnect, /upgrade, /new and /resume beside /sessions and
+// /persist, none of them shadowed by the engine's own list, and sends
+// each to dund.
 func TestDundCommands_OfferedAll(t *testing.T) {
 	r := newRig(t)
 	r.d.dundCmds = dund.CommandSpecs()
 	engine := enginecmd.OwnCommands("")
 	r.d.state = []any{&proto.Commands{Items: engine}}
 	sid := r.newSession()
-	names := lastCommands(t, r, "reconnect")
-	for _, want := range []string{"sessions", "persist", "who", "ps", "dund", "reconnect"} {
+	names := lastCommands(t, r, "resume")
+	for _, want := range []string{"sessions", "persist", "who", "ps", "dund", "reconnect", "upgrade", "new", "resume"} {
 		if n := strings.Count(","+strings.Join(names, ",")+",", ","+want+","); n != 1 {
 			t.Errorf("/%s offered %d times: %q", want, n, names)
 		}
@@ -31,7 +32,7 @@ func TestDundCommands_OfferedAll(t *testing.T) {
 			t.Errorf("the engine's list has /%s: the bridge would send it there", want)
 		}
 	}
-	for _, line := range []string{"who", "ps", "dund connect h:1", "reconnect"} {
+	for _, line := range []string{"who", "ps", "dund connect h:1", "reconnect", "upgrade now --force", "new", "resume", "resume s7"} {
 		ch := r.prompt(sid, "/"+line)
 		c := sentDund(t, r, line)
 		r.d.reply(c, &proto.DundReply{Text: "ok " + line})
@@ -40,6 +41,53 @@ func TestDundCommands_OfferedAll(t *testing.T) {
 			t.Fatalf("/%s: %+v", line, res)
 		}
 	}
+}
+
+// A reply that names a session to open (/new, /resume <id>): ACP has no
+// message to switch the editor, so the bridge says dund's text, then the
+// id and how to open it, and the editor's session stays this one: its
+// next prompt goes to the same dund session.
+func TestDundCommands_Open(t *testing.T) {
+	r := newRig(t)
+	r.d.dundCmds = dund.CommandSpecs()
+	sid := r.newSession()
+	ch := r.prompt(sid, "/new")
+	c := sentDund(t, r, "new")
+	if c.Session != string(sid) {
+		t.Fatalf("/new sent in session %q", c.Session)
+	}
+	r.d.reply(c, &proto.DundReply{Text: "new session s9 in ~/w", Open: "s9"})
+	said := r.ed.waitSaid(t, "load session s9")
+	for _, want := range []string{"new session s9 in ~/w", "this editor stays on session " + string(sid), "ACP has no such message", "`dun --resume s9`"} {
+		if !strings.Contains(said, want) {
+			t.Errorf("the open note lacks %q: %q", want, said)
+		}
+	}
+	if res := waitPrompt(t, ch); res.stop != sdk.StopReasonEndTurn || res.err != nil {
+		t.Fatalf("/new: %+v", res)
+	}
+	r.prompt(sid, "hello")
+	if c := r.d.next(); c.Session != string(sid) {
+		t.Fatalf("the next prompt went to session %q, not %s", c.Session, sid)
+	} else if u, ok := c.Payload.(*proto.User); !ok || u.Content != "hello" {
+		t.Fatalf("sent %s %+v", c.Type, c.Payload)
+	}
+
+}
+
+// An Open naming the editor's own session says nothing more.
+func TestDundCommands_OpenSelf(t *testing.T) {
+	r := newRig(t)
+	r.d.dundCmds = dund.CommandSpecs()
+	sid := r.newSession()
+	ch := r.prompt(sid, "/resume "+string(sid))
+	c := sentDund(t, r, "resume "+string(sid))
+	r.d.reply(c, &proto.DundReply{Text: "already in session", Open: string(sid)})
+	r.d.reply(c, &proto.DundReply{Text: "end mark"}) // after it, on the same link
+	if said := r.ed.waitSaid(t, "end mark"); strings.Contains(said, "stays on session") {
+		t.Errorf("an open of this session: %q", said)
+	}
+	waitPrompt(t, ch)
 }
 
 // dundRig is a session on a dund that lists /sessions and /persist, whose

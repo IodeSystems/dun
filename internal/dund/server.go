@@ -539,12 +539,17 @@ func (c *conn) handle(cmd proto.Command) {
 		// dund's own slash command (commands.go). /sessions reads
 		// transcripts' ends: the connection keeps reading meanwhile.
 		go func() {
-			text, err := c.srv.RunCommand(c.who, cmd.Session, p.Line)
+			re, after, err := c.srv.RunCommand(c.who, cmd.Session, p.Line)
 			if err != nil {
 				c.ack(cmd, cmd.Session, err)
 				return
 			}
-			c.reply(cmd, cmd.Session, &proto.DundReply{Text: text})
+			// The reply is queued first: /upgrade now's restart comes
+			// after it, and the restart drains every queue (Drain).
+			c.reply(cmd, cmd.Session, &re)
+			if after != nil {
+				after()
+			}
 		}()
 	case *proto.OAuthCmd:
 		// `dun oauth token`: it may wait on a login.
