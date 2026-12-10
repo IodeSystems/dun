@@ -461,3 +461,32 @@ func TestFileAccess_WriteIsPerFile(t *testing.T) {
 		t.Errorf("read the read-only file: %s", out)
 	}
 }
+
+// A project or global grant one running session gets is the other running
+// session's too: it neither asks again nor refuses (Carl 2026-12-10: its
+// file tools kept the grants they had built until it edited one itself).
+func TestFileAccess_GrantReachesARunningSession(t *testing.T) {
+	for ans, scope := range map[string]string{fileperm.AllowProject: mcpserver.ScopeProject, fileperm.AllowGlobal: mcpserver.ScopeGlobal} {
+		t.Run(scope, func(t *testing.T) {
+			a := &accessAsker{ans: ans}
+			h1, ws, outside := accessHarness(t, a)
+			b := &accessAsker{ans: fileperm.Deny}
+			h2, err := Start(context.Background(), Config{Workspace: ws, SessionFile: filepath.Join(t.TempDir(), "s2.jsonl"), Client: &scriptRunner{}, Ask: b.ask})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { h2.Close() })
+			// h2 builds its grants first: none for outside yet.
+			if out := fileCall(t, h2, "read", map[string]any{"path": filepath.Join(ws, "x")}); out == "" {
+				t.Fatal("no output")
+			}
+			if out := editAlpha(t, h1, outside); strings.Contains(out, "ERROR") {
+				t.Fatalf("h1 edit after yes: %s", out)
+			}
+			out := fileCall(t, h2, "read", map[string]any{"path": outside})
+			if !strings.Contains(out, "gamma") || len(b.asks) != 0 {
+				t.Fatalf("h2 read after h1's %s grant: %s (asks %q)", scope, out, b.asks)
+			}
+		})
+	}
+}

@@ -181,6 +181,7 @@ func (h *Harness) editPathsFile(scope string, edit func(*pathsFile)) error {
 // addedSets is addedWriters' answer, kept until a paths file changes.
 // Built once and not changed after: a caller may keep it.
 type addedSets struct {
+	stamp    string // the paths files' sizes and times when built (pathsStamp)
 	ts       []*filetools.Toolset
 	readOnly map[*filetools.Toolset]bool            // a directory's toolset: open for reading only
 	writable map[*filetools.Toolset]map[string]bool // a file set's toolset: file → open for writing
@@ -197,14 +198,34 @@ func (s *addedSets) readOnlyAt(t *filetools.Toolset, p string) bool {
 }
 
 // addedNow is the grants as the file tools route them: built once, then
-// kept until a paths file is edited here.
+// kept until a paths file changes, here or in another session (Carl
+// 2026-12-10: a project or global grant one session got was asked about no
+// more in another running one, whose tools still refused the path).
 func (h *Harness) addedNow() *addedSets {
+	stamp := h.pathsStamp()
 	h.addedMu.Lock()
 	defer h.addedMu.Unlock()
-	if h.added == nil {
+	if h.added == nil || h.added.stamp != stamp {
 		h.added = h.addedWriters()
+		h.added.stamp = stamp
 	}
 	return h.added
+}
+
+// pathsStamp is the three paths files' sizes and modification times: it
+// changes when any is written, by this session or another.
+func (h *Harness) pathsStamp() string {
+	var b strings.Builder
+	for _, sc := range []string{mcpserver.ScopeSession, mcpserver.ScopeProject, mcpserver.ScopeGlobal} {
+		if p := h.pathsFile(sc); p != "" {
+			if st, err := os.Stat(p); err == nil {
+				fmt.Fprintf(&b, "%d.%d;", st.Size(), st.ModTime().UnixNano())
+				continue
+			}
+		}
+		b.WriteString("-;")
+	}
+	return b.String()
 }
 
 // dropAdded forgets the grants, and the loop guard's run: a call refused
