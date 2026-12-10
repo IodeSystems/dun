@@ -9,8 +9,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -196,7 +198,16 @@ func serviceCmd(l *loader) *cobra.Command {
 				}
 			}
 
-			chk := exec.Command(execPath, append(append(append([]string{}, prefix...), "--home", l.home, "serve", "--check"), args...)...)
+			// A dund already serving this home (a client started it) is
+			// handed over, not refused: the check runs as beside it, and
+			// --start stops it once the unit is written (Carl 2026-12-09:
+			// install lost every race against clients' auto-start).
+			chkArgs := append(append([]string{}, prefix...), "--home", l.home, "serve", "--check")
+			running, isRunning := pidAlive(l.pidfile())
+			if isRunning {
+				chkArgs = append(chkArgs, "--handover-from", strconv.Itoa(running))
+			}
+			chk := exec.Command(execPath, append(chkArgs, args...)...)
 			chk.Stdout, chk.Stderr = os.Stderr, os.Stderr
 			if err := chk.Run(); err != nil {
 				return errors.New("`serve --check` failed with those flags — refusing to write a unit that would crash-loop")
@@ -216,6 +227,13 @@ func serviceCmd(l *loader) *cobra.Command {
 			}
 			fmt.Printf("wrote %s\n  exec  %s %s\n  home  %s\n  serve %s\n",
 				path, execPath, strings.Join(prefix, " "), l.home, strings.Join(args, " "))
+			if isRunning && start {
+				if err := stopForInstall(running); err != nil {
+					return err
+				}
+			} else if isRunning {
+				fmt.Printf("dund pid %d keeps serving until it stops; the unit takes over then (--start stops it now)\n", running)
+			}
 			if err := m.load(name, path, enable, start); err != nil {
 				return err
 			}
@@ -404,31 +422,28 @@ func check(l *loader, bin, httpAddr, webRoot string, handoverFrom int) error {
 	if err := os.MkdirAll(l.home, 0o700); err != nil {
 		return fmt.Errorf("home %s: %w", l.home, err)
 	}
-	if handoverFrom > 0 {
-		// The live dund owns the registry: New's side effects (the drop of
-		// empty sessions, the crash-marking, the save) would write the file
-		// it is serving. Run the real New on a copy, with a spawner that
-		// starts no engine, so the same load-and-transform the plain check
-		// runs is exercised without touching the live file and without
-		// spawning or adopting engines. A registry the new build cannot
-		// load is one it cannot serve.
-		tmp, err := copyDirForCheck(filepath.Join(l.home, "dund"))
-		if err != nil {
-			return err
-		}
-		defer os.RemoveAll(tmp)
-		svc, err := dund.New(tmp, dund.NoSpawner{})
-		if err != nil {
-			return err
-		}
-		svc.Close()
-	} else {
-		svc, err := dund.New(filepath.Join(l.home, "dund"), dund.ExecSpawner{Bin: bin})
-		if err != nil {
-			return err
-		}
-		svc.Close()
+	// Another dund first, before anything reads the registry: a check that
+	// loads the live registry beside a running dund resumed its sessions
+	// and re-asked their questions, then shut down ("could not resume …:
+	// service is shutting down"), only to refuse here (Carl 2026-12-09).
+	if pid, alive := pidAlive(l.pidfile()); alive && pid != os.Getpid() && pid != handoverFrom {
+		return fmt.Errorf("another dund already runs for %s (pid %d) — stop it first", l.home, pid)
 	}
+	// Always on a copy, with a spawner that starts no engine: New's side
+	// effects (the drop of empty sessions, the crash-marking, the save)
+	// must not touch the live registry, and a check must not spawn, adopt
+	// or wake engines. The same load-and-transform runs, so a registry the
+	// new build cannot load still fails the check.
+	tmp, err := copyDirForCheck(filepath.Join(l.home, "dund"))
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	svc, err := dund.New(tmp, dund.NoSpawner{})
+	if err != nil {
+		return err
+	}
+	svc.Close()
 	st, err := os.Stat(bin)
 	if err != nil {
 		if p, lerr := exec.LookPath(bin); lerr == nil {
@@ -437,9 +452,6 @@ func check(l *loader, bin, httpAddr, webRoot string, handoverFrom int) error {
 	}
 	if err != nil || st.IsDir() || st.Mode()&0o111 == 0 {
 		return fmt.Errorf("engine binary %s is not an executable file", bin)
-	}
-	if pid, alive := pidAlive(l.pidfile()); alive && pid != os.Getpid() && pid != handoverFrom {
-		return fmt.Errorf("another dund already runs for %s (pid %d) — stop it first", l.home, pid)
 	}
 	// The address serve will bind: web.json's when it exists (web.go).
 	web, _, err := effectiveWeb(l.home, httpAddr)
@@ -512,8 +524,11 @@ func copyDirForCheck(dir string) (string, error) {
 			rel, _ := filepath.Rel(dir, p)
 			dest := filepath.Join(tmp, rel)
 			if d.IsDir() {
-				if rel == "engines" {
-					return filepath.SkipDir // sockets, pid files, engine logs
+				if rel == "engines" || rel == "rag" {
+					// engines: sockets, pid files, engine logs. rag: the
+					// retrieval indexes (ragd, opened by serve, not New),
+					// often gigabytes: copying them made every check slow.
+					return filepath.SkipDir
 				}
 				if err := os.MkdirAll(dest, 0o700); err != nil {
 					return err
@@ -535,4 +550,20 @@ func copyDirForCheck(dir string) (string, error) {
 		return "", fmt.Errorf("check: copy the registry: %w", err)
 	}
 	return tmp, nil
+}
+
+// stopForInstall stops the dund install --start replaces: SIGTERM (its
+// clean stop records working sessions to resume), then waits for it to go.
+func stopForInstall(pid int) error {
+	fmt.Printf("stopping dund pid %d (it saves what is running; the service resumes it)\n", pid)
+	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
+		return fmt.Errorf("stop dund pid %d: %w", pid, err)
+	}
+	for i := 0; i < 600; i++ { // 60s
+		if syscall.Kill(pid, 0) != nil {
+			return nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return fmt.Errorf("dund pid %d did not stop within 60s; stop it, then run install --start again", pid)
 }

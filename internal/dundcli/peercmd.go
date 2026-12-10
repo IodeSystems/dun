@@ -200,7 +200,16 @@ func statusCmd(l *loader) *cobra.Command {
 			l.load()
 			out := cmd.OutOrStdout()
 			if pid, ok := Running(l.home); ok {
-				fmt.Fprintf(out, "dund: running (pid %d), %s\n", pid, l.socket())
+				// The pid alone said "running" while the socket was not
+				// there yet (startup's rag warm-up) or not answering (Carl
+				// 2026-12-09: status said running, every client said not).
+				if c, err := net.DialTimeout("unix", l.socket(), 2*time.Second); err != nil {
+					fmt.Fprintf(out, "dund: pid %d is up but its socket %s does not answer (%v): still starting (rag warm-up), or hung — `kill -QUIT %d` dumps its stacks to %s\n",
+						pid, l.socket(), err, pid, filepath.Join(l.home, "dund.log"))
+				} else {
+					c.Close()
+					fmt.Fprintf(out, "dund: running (pid %d), %s\n", pid, l.socket())
+				}
 			} else {
 				fmt.Fprintln(out, "dund: not running")
 			}

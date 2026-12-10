@@ -207,3 +207,55 @@ func TestCheckBesideTheLiveDund(t *testing.T) {
 		t.Fatal("handover check passed with a corrupt registry")
 	}
 }
+
+// The plain check refuses a home a live dund owns before it reads the
+// registry, and never writes the live registry or copies the rag indexes
+// (Carl 2026-12-09: install beside a running dund resumed its sessions,
+// then refused).
+func TestCheckTouchesNoLiveState(t *testing.T) {
+	home := t.TempDir()
+	l := &loader{home: home}
+	regDir := filepath.Join(home, "dund")
+	if err := os.MkdirAll(filepath.Join(regDir, "rag", "set"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(regDir, "sessions.json"), []byte("{bad"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	live := os.Getppid()
+	if err := os.WriteFile(l.pidfile(), []byte(strconv.Itoa(live)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(t.TempDir(), "dun")
+	fakeDun(t, bin, "v2", 0, "")
+	// A corrupt registry would fail the load: "already runs" proves the
+	// live dund is found first.
+	if err := check(l, bin, "", "", 0); err == nil || !strings.Contains(err.Error(), "already runs") {
+		t.Fatalf("plain check beside a live dund: %v", err)
+	}
+
+	// No live dund: the check loads a copy; the live file is unchanged.
+	_ = os.Remove(l.pidfile())
+	good := []byte(`{"sessions":[]}`)
+	if err := os.WriteFile(filepath.Join(regDir, "sessions.json"), good, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadDir(regDir)
+	_ = check(l, bin, "", "", 0)
+	after, _ := os.ReadDir(regDir)
+	if len(after) != len(before) {
+		t.Errorf("check changed the live registry dir: %d entries before, %d after", len(before), len(after))
+	}
+	if b, _ := os.ReadFile(filepath.Join(regDir, "sessions.json")); string(b) != string(good) {
+		t.Errorf("check rewrote the live sessions.json: %q", b)
+	}
+
+	tmp, err := copyDirForCheck(regDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(tmp)
+	if _, err := os.Stat(filepath.Join(tmp, "rag")); err == nil {
+		t.Error("the check's copy includes the rag indexes")
+	}
+}
