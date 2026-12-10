@@ -4374,3 +4374,41 @@ stages 2 and 3, on the same link.
 - **spend login** is answered with the terminal command (`dun spend
   login`): the Console login opens a browser or reads a pasted code,
   which neither an engine nor an editor's prompt has.
+
+## /config and /status over ACP (Carl 2026-12-09)
+
+- **What**: `/config` and `/status` are in the engine's command list
+  (enginecmd OwnCommands), as `/context`, `/model` and `/usage` are, so an
+  ACP editor and the web app are offered them; routeSlash routes them.
+  `/config`: bare, the session's model settings as one control event of
+  text, the rows the TUI's /config appends (provider, address, model,
+  key set or not, the config file; cmd/dun/configview.go). `/status`:
+  bare, this session as text (cmd/dun/statusview.go): the engine's build,
+  the workspace, the model and its effort (and the level sent, when the
+  clamp moved it), the tools and what they cost in every request, the
+  context before you type, the session's spend, then each server, skill
+  and rules file, the TUI's /status rows from the harness.
+- **Why**: issue i_1m9eq7fc64n9shdxsafvrg, as for /model and /usage.
+- **/config reset and effort**: `/config reset <role>` and `/config effort
+  <tier> <value>` are the TUI roles window's `x` and `e`, so an editor can
+  do what the window does. On /config, not /model: /model picks a model,
+  and these change a saved setting beside it; /config was the settings'
+  command and had no forms. The value is a decimal (.0 to .9), a level
+  word (saved as its decimal) or default, as the tier's `effort` in
+  config.json takes it; e still cycles the decimals.
+- **One writer**: `x` and `e` wrote config.json themselves (SetTier,
+  SetFacet, SaveConfig), the follow-up e5ae6f19 left. They, the TUI's
+  /config forms and the engine's now save through
+  `dunconfig.ApplyProviderOp`, new ops `reset` (a role or a tier) and
+  `effort` (a tier), with `ErrAlreadyDefault` and `ErrTierNoModel` for
+  the answers each client words itself. The TUI calls it directly, as for
+  /model's picks: it must work when no engine can start.
+- **The TUI keeps its own**: /config appends its settings and saves its
+  forms itself (configSlash), /status its splash's rows (statusSlash);
+  engineSlash hands them over, and tuiRuns lists them once, from this
+  build's list until the engine's has them. paletteFirst keeps /config
+  after /help in setup, where it was as the TUI's.
+- **The build**: the engine's /status says the engine's build; only the
+  TUI knows its own. The TUI's /status says its build, and the engine's
+  beside it when they differ (the ready event's version), so a skew is
+  visible where both are known.

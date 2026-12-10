@@ -319,7 +319,17 @@ the model, which dund carries out as it does `switch_model`); the model select
 then follows the new settings. The select (Config options) is the
 session-only switch, `/model … --session` without the slash.
 `/usage spend login` answers with the terminal command (`dun spend
-login`): the Console login opens a browser or reads a pasted code. A
+login`): the Console login opens a browser or reads a pasted code.
+The bare `/config` is the session's model settings as text (provider,
+address, model, whether a key is set, the config file; `configview.go`);
+`/config reset <role>` and `/config effort <tier> <value>` are the TUI
+roles window's `x` and `e`, saved through the same writer
+(`dunconfig.ApplyProviderOp`) and used by what starts next. The bare
+`/status` is this session as text (the engine's build, the workspace,
+the model and effort, the tools and their cost, the context, the spend,
+then each server, skill and rules file; `statusview.go`); a TUI's own
+build, when it differs from the engine's, is said only in the TUI's
+`/status`. A
 command whose view the TUI draws itself
 is offered to an editor only when the engine's list carries it and the
 engine answers it with one control event of text. A plan event
