@@ -23,9 +23,11 @@ import (
 // a bash command that dund runs when the loop falls due, before anything
 // else. Exit 0 fires the loop with the command's output in the message;
 // anything else skips the run, with no engine started and no model call, and
-// the loop moves on by its pace. A person's only: it runs on the host, as
-// the person, outside the session's isolation, so the model may not set one
-// (errGateModel).
+// the loop moves on by its pace. The person sets it (/loop, /schedule edit)
+// or the model on its own loop (loop_ctl, dunctl loop gate), and the entry
+// keeps who set it (SchedEntry.GateBy): a gate the person set stands
+// against the model's loop_ctl (errGateModel), and a save from before
+// provenance reads as the person's.
 
 var (
 	// gateTimeoutMax bounds one gate run; a fixed loop's is also under half

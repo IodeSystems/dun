@@ -41,8 +41,12 @@ type SchedReq struct {
 	Stop   bool          `json:"stop,omitempty"`
 	Reason string        `json:"reason,omitempty"`
 	// Gate is a loop's gate: a bash command dund runs before each run, which
-	// goes only when it exits 0 (docs/scheduling.md "Gates"). A person's
-	// only: loop_ctl, the model's, is refused one.
+	// goes only when it exits 0 (docs/scheduling.md "Gates"). A person sets
+	// one with /loop or /schedule edit; loop_ctl carries the asking
+	// session's own gate (dunctl loop gate), which dund records against
+	// that loop as the model's. A loop whose gate is the person's: the
+	// model's loop_ctl carrying a gate for it is refused; the person's
+	// gate stands.
 	Gate *string `json:"gate,omitempty"`
 }
 
@@ -63,10 +67,14 @@ type SchedEntry struct {
 	Iteration int           `json:"iteration,omitempty"`
 	Awaiting  bool          `json:"awaiting,omitempty"`
 	// Gate is a loop's gate command, Gated the runs it held back since the
-	// loop last fired, GateLast its last run.
+	// loop last fired, GateLast its last run, GateBy who set it: "person"
+	// (/loop, /schedule edit) — the person's gate stands against the
+	// model's loop_ctl — or "model" (loop_ctl, dunctl loop gate). Empty
+	// with a gate set means a save from before provenance: the person's.
 	Gate     string   `json:"gate,omitempty"`
 	Gated    int      `json:"gated,omitempty"`
 	GateLast *GateRun `json:"gate_last,omitempty"`
+	GateBy   string   `json:"gate_by,omitempty"`
 }
 
 // GateRun is one run of a loop's gate: its exit code (-1: it did not start,

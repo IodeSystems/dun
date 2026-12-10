@@ -308,6 +308,12 @@ var Verbs = []Verb{
 		Params: Schema{{Name: "interval", Type: "string", Desc: "time until the next run, e.g. 15m, 2h", Required: true, Pos: true, Show: "<interval>"},
 			{Name: "reason", Type: "string", Desc: "a few words for the user", Show: `"<why>"`}},
 		Example: `dunctl loop next 30m --reason "the build takes about that long"`},
+	{Group: "loop", Name: "gate", Method: "loop.gate", Help: "Set a gate on this session's loop that fired last (the one whose prompt you are answering): a bash command " +
+		"dund runs before the loop's next run, and the loop fires only when it exits 0. \"\" removes this loop's own gate. " +
+		"It is recorded as yours — the user sees model-set gates in /schedule list. A gate the user set stands: this is refused on it.",
+		Params: Schema{{Name: "gate", Type: "string", Desc: "the command to run before the next run; \"\" removes this loop's own gate", Required: true, Pos: true, Show: "<cmd>"},
+			{Name: "reason", Type: "string", Desc: "a few words for the user", Show: `"<why>"`}},
+		Example: `dunctl loop gate "make check"`},
 	{Group: "session", Name: "show", Default: true, Method: "session.show", Help: "This session: id, name, workspace, profile, model, state, task; a sub-agent's parent and step; background jobs. Also: dunctl session."},
 	{Group: "session", Name: "parent", Method: "session.parent", Help: "A sub-agent's parent: the session that started it, its task and state, and the plan step this sub-agent works."},
 	{Name: "sessions", Method: "sessions", Help: "The user's other live root sessions under dund (not sub-agents): name, id, idle or busy, last activity, workspace, task. Read only."},
@@ -461,14 +467,14 @@ func find(group, name string) (Verb, bool) {
 
 // refused are verbs ("group name") and flags ("group --flag") that a model
 // reaches for and may not have, with the reason, so the refusal says why
-// rather than "no verb".
+// rather than "no verb". `loop gate` is a real verb; a --gate flag on the
+// other loop verbs is not: the gate rides `dunctl loop gate`.
 var refused = map[string]string{
-	"loop gate":   loopGateRefusal,
 	"loop --gate": loopGateRefusal,
 }
 
-const loopGateRefusal = "a loop's gate is set only by the user (/loop --gate, /schedule edit <id> --gate), not by dunctl: " +
-	"it runs on the host, as the user, outside this session's isolation"
+const loopGateRefusal = "a loop's gate is `dunctl loop gate '<cmd>'` on this session's own loop, not a flag here. " +
+	"A gate the user set stands: only the user changes or removes it (/loop --gate, /schedule edit <id> --gate)"
 
 // Parse reads args (after "dunctl") into the verb and its params, the
 // --session flag and whether help was asked. A help request returns the

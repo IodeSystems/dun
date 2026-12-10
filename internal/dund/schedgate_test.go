@@ -79,7 +79,7 @@ func TestGateSelfPacedRetry(t *testing.T) {
 	if cur, _ := sc.get(alice, l.ID); !cur.At.Equal(clk.now().Add(selfPaceDefault)) {
 		t.Fatalf("no pace: next %v", cur.At)
 	}
-	if _, err := sc.loopCtl(alice, "s1", 7*time.Minute, false); err != nil {
+	if _, err := sc.loopCtl(alice, "s1", 7*time.Minute, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	clk.add(7 * time.Minute)
@@ -113,7 +113,8 @@ func TestGateResultForAMovedEntry(t *testing.T) {
 	}
 }
 
-// The gate is a loop's only, and the model's loop_ctl may not set one.
+// The gate is a loop's only. /schedule edit sets it and records it as the
+// person's; a person's gate stands against the model's loop_ctl.
 func TestGateIsTheUsers(t *testing.T) {
 	svc, sp, _ := newSvc(t)
 	a, _ := svc.Create(alice, t.TempDir(), nil, "")
@@ -122,20 +123,30 @@ func TestGateIsTheUsers(t *testing.T) {
 		t.Errorf("gate on a message: %+v", rep)
 	}
 	rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now().Add(time.Hour), Every: time.Hour, Text: "x"})
-	if rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "loop_ctl", NextIn: time.Hour, Gate: &g}); !strings.Contains(rep.Error, "only by the user") ||
-		!strings.Contains(rep.Error, "outside this session's isolation") {
-		t.Errorf("loop_ctl with a gate: %+v", rep)
-	}
-	if e, _ := svc.sched.get(alice, rep.Sched.Entry.ID); e.Gate != "" {
-		t.Errorf("gate set: %+v", e)
+	if rep.Error != "" {
+		t.Fatalf("loop add: %s", rep.Error)
 	}
 	rep = schedReq(t, svc, sp, a, proto.SchedReq{Action: "edit", ID: rep.Sched.Entry.ID, Gate: &g})
-	if rep.Error != "" || rep.Sched.Entry.Gate != "true" || rep.Sched.Entry.Text != "x" {
-		t.Errorf("edit --gate: %+v", rep)
+	if rep.Error != "" || rep.Sched.Entry.Gate != "true" || rep.Sched.Entry.GateBy != "person" || rep.Sched.Entry.Text != "x" {
+		t.Fatalf("edit --gate: %+v", rep)
+	}
+	id := rep.Sched.Entry.ID
+	other := "sleep 1"
+	if rep = schedReq(t, svc, sp, a, proto.SchedReq{Action: "loop_ctl", Gate: &other}); !strings.Contains(rep.Error, "stands") {
+		t.Errorf("the model changing the person's gate: %+v", rep)
 	}
 	empty := ""
-	if rep = schedReq(t, svc, sp, a, proto.SchedReq{Action: "edit", ID: rep.Sched.Entry.ID, Gate: &empty}); rep.Error != "" || rep.Sched.Entry.Gate != "" {
+	if rep = schedReq(t, svc, sp, a, proto.SchedReq{Action: "loop_ctl", Gate: &empty}); !strings.Contains(rep.Error, "stands") {
+		t.Errorf("the model removing the person's gate: %+v", rep)
+	}
+	if e, _ := svc.sched.get(alice, id); e.Gate != "true" || e.GateBy != "person" {
+		t.Errorf("the person's gate moved: %+v", e)
+	}
+	if rep = schedReq(t, svc, sp, a, proto.SchedReq{Action: "edit", ID: id, Gate: &empty}); rep.Error != "" || rep.Sched.Entry.Gate != "" || rep.Sched.Entry.GateBy != "" {
 		t.Errorf("edit --gate '': %+v", rep)
+	}
+	if rep = schedReq(t, svc, sp, a, proto.SchedReq{Action: "loop_ctl", Gate: &g}); rep.Error != "" || rep.Sched.Entry.Gate != "true" || rep.Sched.Entry.GateBy != "model" {
+		t.Errorf("the model's own gate once the person cleared it: %+v", rep)
 	}
 }
 

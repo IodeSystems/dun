@@ -4158,11 +4158,20 @@ the mechanism.
   derivation out of harness so dund need not import it; dund already
   imports harness (`SessionFile`, `PersonText`, …), so it calls the two
   exported functions instead. One copy of each, no new package.
-- **Only a person sets a gate** (deliberate limit): `dunctl loop` refuses
-  it as a verb or flag, the loop handlers and dund's `loop_ctl` refuse it
-  too, each saying why: it runs on the host outside the session's
-  isolation. Model-set gates, run inside the isolation, are aw4
-  i_1m9efm0j89qb0danfzq8th.
+- **A person sets a gate, or the model on its own loop.** A person sets it
+  with `/loop --gate` or `/schedule edit <id> --gate`; the model with
+  `dunctl loop gate '<cmd>'` (`loop_ctl`, `""` removes), recorded against
+  the asking session's own last-fired loop. Every entry keeps who set it
+  (`SchedEntry.GateBy`: `person` / `model`; a save from before provenance
+  reads as the person's — the safe reading), and **a person's gate stands
+  against the model**: `loop_ctl` carrying a different gate or a clear is
+  refused (`harness.ErrLoopGate`) and the entry is left as it is. The
+  other loop verbs (`ls`, `next`, `stop`) still refuse a `--gate` flag,
+  pointing at `dunctl loop gate`. Where a model-set gate *runs* — inside
+  the session's isolation rather than on the host — is still this
+  decision's open part, aw4 i_1m9efm0j89qb0danfzq8th: dund runs every
+  gate on the host, as the person, in the session's workspace, whichever
+  of them set it.
 - The workspace, not a dun worktree: dund knows a session's worktree only
   from a live engine's events, so a gate would run in different places
   across a dund restart.

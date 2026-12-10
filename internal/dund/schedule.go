@@ -452,6 +452,16 @@ func (sc *scheduler) push(owner string, id int, at time.Time, shift time.Duratio
 	})
 }
 
+// Gate provenance (SchedEntry.GateBy): who set a loop's gate. A person's
+// (/loop, /schedule edit) stands against the model's loop_ctl; loop_ctl
+// (dunctl loop gate) records the asking session's own gate as the model's.
+// Empty with a gate set: a save from before provenance, which reads as the
+// person's — the safe reading.
+const (
+	gateByPerson = "person"
+	gateByModel  = "model"
+)
+
 // edit replaces entry id's text, its gate (gate set; "" clears it), or both.
 func (sc *scheduler) edit(owner string, id int, text string, gate *string) (schedEntry, error) {
 	if strings.TrimSpace(text) == "" && gate == nil {
@@ -464,6 +474,10 @@ func (sc *scheduler) edit(owner string, id int, text string, gate *string) (sche
 			}
 			if strings.TrimSpace(*gate) != e.Gate {
 				e.Gate, e.Gated, e.GateLast = strings.TrimSpace(*gate), 0, nil
+				e.GateBy = ""
+				if e.Gate != "" {
+					e.GateBy = gateByPerson // /schedule edit is a person's command
+				}
 				delete(sc.passed, e.ID)
 			}
 		}
@@ -479,8 +493,10 @@ func (sc *scheduler) cancel(owner string, id int) (schedEntry, error) {
 }
 
 // loopCtl is the model's loop_ctl in session: the loop of it that fired
-// last stops, or fires next nextIn from now (clamped to loopMin..loopMax).
-func (sc *scheduler) loopCtl(owner, session string, nextIn time.Duration, stop bool) (schedEntry, error) {
+// last stops, fires next nextIn from now (clamped to loopMin..loopMax), or
+// carries its gate (gate; dunctl loop gate). The gate is the model's on its
+// own loop — a gate the person set stands, and is left as it is (errGateModel).
+func (sc *scheduler) loopCtl(owner, session string, nextIn time.Duration, stop bool, gate *string) (schedEntry, error) {
 	sc.mu.Lock()
 	var pick *schedEntry
 	for _, e := range sc.entries {
@@ -493,16 +509,34 @@ func (sc *scheduler) loopCtl(owner, session string, nextIn time.Duration, stop b
 	if pick == nil {
 		return schedEntry{}, errors.New("this session has no loop")
 	}
-	if !stop && nextIn <= 0 {
-		return schedEntry{}, errors.New("loop_ctl needs next_in (a duration such as \"15m\") or stop:true")
+	if !stop && nextIn <= 0 && gate == nil {
+		return schedEntry{}, errors.New("loop_ctl needs next_in (a duration such as \"15m\"), gate, or stop:true")
 	}
-	nextIn = min(max(nextIn, loopMin), loopMax)
+	if nextIn > 0 {
+		nextIn = min(max(nextIn, loopMin), loopMax)
+	}
 	now := sc.now()
 	return sc.update(owner, pick.ID, func(e *schedEntry) (bool, error) {
 		if stop {
 			return false, nil
 		}
-		e.At, e.Awaiting, e.Pace = now.Add(nextIn), false, nextIn
+		if nextIn > 0 {
+			e.At, e.Awaiting, e.Pace = now.Add(nextIn), false, nextIn
+		}
+		if gate != nil {
+			g := strings.TrimSpace(*gate)
+			if g != e.Gate {
+				if e.Gate != "" && e.GateBy != gateByModel {
+					return false, errGateModel
+				}
+				e.Gate, e.Gated, e.GateLast = g, 0, nil
+				e.GateBy = ""
+				if g != "" {
+					e.GateBy = gateByModel
+				}
+				delete(sc.passed, e.ID)
+			}
+		}
 		return true, nil
 	})
 }
@@ -570,10 +604,7 @@ func (s *Service) schedOp(from *session, req proto.SchedReq) (proto.SchedReply, 
 	case "cancel":
 		e, err = sc.cancel(owner, req.ID)
 	case "loop_ctl":
-		if req.Gate != nil {
-			return proto.SchedReply{}, errGateModel
-		}
-		e, err = sc.loopCtl(owner, from.id, req.NextIn, req.Stop)
+		e, err = sc.loopCtl(owner, from.id, req.NextIn, req.Stop, req.Gate)
 	default:
 		err = fmt.Errorf("unknown schedule action %q", req.Action)
 	}
@@ -609,8 +640,12 @@ func (s *Service) schedAdd(from *session, req proto.SchedReq) (schedEntry, error
 		target = id
 	}
 	names := s.sessionNames(from.owner)
+	by := ""
+	if gate != "" {
+		by = gateByPerson // /loop and schedule add are a person's commands
+	}
 	e := schedEntry{Owner: from.owner, SchedEntry: proto.SchedEntry{Session: target, At: req.At,
-		Every: req.Every, Text: req.Text, By: from.id, ByName: names[from.id], Gate: gate}}
+		Every: req.Every, Text: req.Text, By: from.id, ByName: names[from.id], Gate: gate, GateBy: by}}
 	return s.sched.add(e), nil
 }
 

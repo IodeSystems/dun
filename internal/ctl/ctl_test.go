@@ -508,9 +508,17 @@ func TestParse_GroupDefault(t *testing.T) {
 	if _, _, _, _, err := Parse([]string{"loop", "next"}); err == nil || !strings.Contains(err.Error(), "missing <interval>") {
 		t.Errorf("loop next alone: %v", err)
 	}
-	// A gate is the user's: refused with the reason, as a verb or a flag.
-	for _, args := range [][]string{{"loop", "gate", "make check"}, {"loop", "next", "5m", "--gate", "make check"}, {"loop", "--gate=x"}} {
-		if _, _, _, _, err := Parse(args); err == nil || !strings.Contains(err.Error(), "refused") || !strings.Contains(err.Error(), "outside this session's isolation") {
+	// `dunctl loop gate` is real: the session's own gate, the model's.
+	if v, p, _, _, err := Parse([]string{"loop", "gate", "make check"}); err != nil || v.Method != "loop.gate" || p["gate"] != "make check" {
+		t.Errorf("loop gate: %s %v %v", v.Method, p, err)
+	}
+	if v, p, _, _, err := Parse([]string{"loop", "gate", ""}); err != nil || v.Method != "loop.gate" || p["gate"] != "" {
+		t.Errorf("loop gate '' (removes it): %s %v %v", v.Method, p, err)
+	}
+	// A --gate flag on the other loop verbs is still refused, saying where
+	// the gate rides and that a person's stands.
+	for _, args := range [][]string{{"loop", "next", "5m", "--gate", "make check"}, {"loop", "--gate=x"}} {
+		if _, _, _, _, err := Parse(args); err == nil || !strings.Contains(err.Error(), "refused") || !strings.Contains(err.Error(), "dunctl loop gate") || !strings.Contains(err.Error(), "stands") {
 			t.Errorf("%q: %v", args, err)
 		}
 	}

@@ -173,7 +173,7 @@ func TestSchedSelfPaced(t *testing.T) {
 	}
 	clk.add(selfPaceDefault)
 	sc.fireDue()
-	if _, err := sc.loopCtl(alice, "s1", 10*time.Second, false); err != nil {
+	if _, err := sc.loopCtl(alice, "s1", 10*time.Second, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if cur, _ := sc.get(alice, l.ID); !cur.At.Equal(clk.now().Add(loopMin)) || cur.Awaiting {
@@ -182,10 +182,10 @@ func TestSchedSelfPaced(t *testing.T) {
 	if out := sc.turnEnded("s1"); len(out) != 0 {
 		t.Errorf("default applied after loop_ctl: %+v", out)
 	}
-	if _, err := sc.loopCtl(alice, "s2", time.Hour, false); err == nil {
+	if _, err := sc.loopCtl(alice, "s2", time.Hour, false, nil); err == nil {
 		t.Error("loop_ctl in a session with no loop")
 	}
-	if _, err := sc.loopCtl(alice, "s1", 0, true); err != nil || sc.loops("s1") != 0 {
+	if _, err := sc.loopCtl(alice, "s1", 0, true, nil); err != nil || sc.loops("s1") != 0 {
 		t.Errorf("stop: %v, %d loops left", err, sc.loops("s1"))
 	}
 	if len(*got) != 2 || (*got)[1].Iteration != 2 {
@@ -390,5 +390,89 @@ func TestScheduledText(t *testing.T) {
 	e.Every = proto.SelfPaced
 	if got := scheduledText(e, now, true); got != "[loop 3, run 2, self-paced: loop_ctl sets the next run (else 20m) or stops it] go" {
 		t.Errorf("self-paced: %q", got)
+	}
+}
+
+// The model's own gate (dunctl loop gate → loop_ctl carrying a Gate from
+// the asking session): it is recorded against that session's own
+// last-fired loop with gate_by model, and the scheduler's list shows it. A
+// session with no loop is refused, and nothing is recorded.
+func TestModelGateRecordedAgainstOwnLoop(t *testing.T) {
+	svc, sp, _ := newSvc(t)
+	a, _ := svc.Create(alice, t.TempDir(), nil, "")
+	g := "make check"
+	if rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "loop_ctl", Gate: &g}); !strings.Contains(rep.Error, "no loop") {
+		t.Fatalf("gate with no loop: %q", rep.Error)
+	}
+	if es := svc.sched.list(alice); len(es) != 0 {
+		t.Errorf("refused and yet recorded: %s", texts(es))
+	}
+	rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now().Add(-time.Second), Every: 10 * time.Minute, Text: "poll"})
+	id := rep.Sched.Entry.ID
+	svc.sched.fireDue()
+	waitRecord(t, sp, "user "+a+": [loop ")
+	if rep = schedReq(t, svc, sp, a, proto.SchedReq{Action: "loop_ctl", Gate: &g}); rep.Error != "" {
+		t.Fatalf("loop_ctl gate: %s", rep.Error)
+	}
+	if e, _ := svc.sched.get(alice, id); e.Gate != g || e.GateBy != gateByModel {
+		t.Errorf("gate %q by %q, want %q by %q", e.Gate, e.GateBy, g, gateByModel)
+	}
+	if es := svc.sched.list(alice); len(es) != 1 || es[0].ID != id || es[0].Gate != g || es[0].GateBy != gateByModel {
+		t.Errorf("list: %+v", es)
+	}
+}
+
+// A person's gate stands against the model's loop_ctl: changing it or
+// removing it is refused saying the gate stands, the entry is left as it
+// is, and the loop still fires on its pace. On a model-set gate the same
+// requests succeed, and gate_by stays the model's.
+func TestLoopCtlRefusesToTouchPersonGate(t *testing.T) {
+	pass := true
+	sc, clk, got, _ := gatedSched(t, &pass)
+	e := msg(alice, "s1", clk.now(), "report")
+	e.Every, e.Gate, e.GateBy = 10*time.Minute, "make check", gateByPerson
+	l := sc.add(e)
+	at := clk.now()
+	other := "sleep 1"
+	if _, err := sc.loopCtl(alice, "s1", 0, false, &other); err == nil || !strings.Contains(err.Error(), "stands") {
+		t.Fatalf("model changing the person's gate: %v", err)
+	}
+	empty := ""
+	if _, err := sc.loopCtl(alice, "s1", 0, false, &empty); err == nil || !strings.Contains(err.Error(), "stands") {
+		t.Fatalf("model removing the person's gate: %v", err)
+	}
+	if cur, _ := sc.get(alice, l.ID); cur.Gate != "make check" || cur.GateBy != gateByPerson || !cur.At.Equal(at) {
+		t.Errorf("the person's gate moved: %+v", cur)
+	}
+	// The loop still fires on its pace, gate and all.
+	clk.add(10 * time.Minute)
+	sc.fireDue() // the gate runs and passes
+	sc.fireDue() // and the run goes
+	if len(*got) != 1 || !strings.Contains(texts(*got), "report") {
+		t.Fatalf("after the refusals: delivered %q", texts(*got))
+	}
+	// Once the person clears it, the model's own gate is the model's: the
+	// same requests succeed, and clearing leaves no provenance.
+	if _, err := sc.edit(alice, l.ID, "", &empty); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sc.loopCtl(alice, "s1", 0, false, &other); err != nil {
+		t.Fatal(err)
+	}
+	if cur, _ := sc.get(alice, l.ID); cur.Gate != "sleep 1" || cur.GateBy != gateByModel {
+		t.Errorf("the model's gate: %+v", cur)
+	}
+	changed := "make test"
+	if _, err := sc.loopCtl(alice, "s1", 0, false, &changed); err != nil {
+		t.Errorf("the model changing its own gate: %v", err)
+	}
+	if cur, _ := sc.get(alice, l.ID); cur.Gate != "make test" || cur.GateBy != gateByModel {
+		t.Errorf("changed its own gate: %+v", cur)
+	}
+	if _, err := sc.loopCtl(alice, "s1", 0, false, &empty); err != nil {
+		t.Fatal(err)
+	}
+	if cur, _ := sc.get(alice, l.ID); cur.Gate != "" || cur.GateBy != "" {
+		t.Errorf("cleared: %+v", cur)
 	}
 }

@@ -29,7 +29,8 @@ type LoopInfo struct {
 	Every time.Duration
 	Runs  int
 	Text  string
-	// Gate is the loop's gate command (the user's; dund runs it first).
+	// Gate is the loop's gate command (the user's or this session's own,
+	// model-set; dund runs it first).
 	Gate string
 }
 
@@ -42,22 +43,32 @@ type LoopLister interface {
 type leanLoopParams struct {
 	Interval string `json:"interval"`
 	Reason   string `json:"reason"`
-	// Gate is refused (dunctl refuses it first): only the user gates a loop.
+	// Gate is the gate command for `dunctl loop gate`; the other verbs
+	// refuse it.
 	Gate *string `json:"gate"`
 }
 
-// ErrLoopGate refuses a gate from the model: the gate runs on the host.
-var ErrLoopGate = errors.New("a loop's gate is set only by the user (/loop --gate, /schedule edit <id> --gate), not by dunctl: " +
-	"it runs on the host, as the user, outside this session's isolation")
+// LoopGater is a LoopLink that takes the session's own loop gate: the
+// model's, recorded against its loop as such (dund's; a link that cannot
+// is told by `dunctl loop gate` to the model).
+type LoopGater interface {
+	LoopGate(ctx context.Context, gate string, reason string) (LoopState, error)
+}
+
+// ErrLoopGate refuses a model a gate it may not set: a loop's gate is the
+// user's when the user set it, and it stands.
+var ErrLoopGate = errors.New("a loop's gate the user set stands: dunctl cannot change or remove it — " +
+	"the user sets or clears it with /loop --gate or /schedule edit. Set this loop's own gate with `dunctl loop gate '<cmd>'`")
 
 // errNoLoops is the loop verbs' answer with no scheduler.
 var errNoLoops = errors.New("no loops here: /loop needs dund, and this session runs without it")
 
-// leanLoopHandlers registers loop.ls, loop.stop and loop.next. A loop fires
-// into the root: its link is the root's. A child may list; stop and next are
-// the root's (as loop_ctl was).
+// leanLoopHandlers registers loop.ls, loop.gate, loop.stop and loop.next. A
+// loop fires into the root: its link is the root's. A child may list; stop,
+// next and gate are the root's (as loop_ctl was). gateOK says whether the
+// verb carries a gate: the others refuse one — a gate the user set stands.
 func (h *Harness) leanLoopHandlers(srv *ctl.Server) {
-	handler := func(pace bool, f func(ctx context.Context, h *Harness, link LoopLink, p leanLoopParams) (string, error)) ctl.Handler {
+	handler := func(pace, gateOK bool, f func(ctx context.Context, h *Harness, link LoopLink, p leanLoopParams) (string, error)) ctl.Handler {
 		return func(ctx context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
 			ch, _ := c.Ref.(*Harness)
 			if ch == nil {
@@ -76,7 +87,7 @@ func (h *Harness) leanLoopHandlers(srv *ctl.Server) {
 					return nil, err
 				}
 			}
-			if p.Gate != nil {
+			if p.Gate != nil && !gateOK {
 				return nil, ErrLoopGate
 			}
 			out, err := f(ctx, ch, link, p)
@@ -86,17 +97,34 @@ func (h *Harness) leanLoopHandlers(srv *ctl.Server) {
 			return text(out), nil
 		}
 	}
-	srv.Handle("loop.ls", handler(false, func(ctx context.Context, _ *Harness, link LoopLink, _ leanLoopParams) (string, error) {
+	srv.Handle("loop.ls", handler(false, false, func(ctx context.Context, _ *Harness, link LoopLink, _ leanLoopParams) (string, error) {
 		return leanLoopLs(ctx, link, time.Now())
 	}))
-	srv.Handle("loop.stop", handler(true, func(ctx context.Context, _ *Harness, link LoopLink, p leanLoopParams) (string, error) {
+	srv.Handle("loop.gate", handler(true, true, func(ctx context.Context, _ *Harness, link LoopLink, p leanLoopParams) (string, error) {
+		if p.Gate == nil {
+			return "", errors.New("dunctl loop gate needs the command: dunctl loop gate \"make check\" (\"\" removes this loop's own gate)")
+		}
+		g, ok := link.(LoopGater)
+		if !ok {
+			return "", errors.New("this dund link cannot set a gate")
+		}
+		st, err := g.LoopGate(ctx, *p.Gate, p.Reason)
+		if err != nil {
+			return "", err
+		}
+		if strings.TrimSpace(*p.Gate) == "" {
+			return fmt.Sprintf("Gate removed from loop %d.", st.ID), nil
+		}
+		return fmt.Sprintf("Gate set on loop %d: `%s` — runs before the next run, and the loop fires only when it exits 0.", st.ID, oneLine(*p.Gate, 60)), nil
+	}))
+	srv.Handle("loop.stop", handler(true, false, func(ctx context.Context, _ *Harness, link LoopLink, p leanLoopParams) (string, error) {
 		st, err := link.LoopCtl(ctx, 0, true, p.Reason)
 		if err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("Loop %d stopped.", st.ID), nil
 	}))
-	srv.Handle("loop.next", handler(true, func(ctx context.Context, _ *Harness, link LoopLink, p leanLoopParams) (string, error) {
+	srv.Handle("loop.next", handler(true, false, func(ctx context.Context, _ *Harness, link LoopLink, p leanLoopParams) (string, error) {
 		d, err := ctl.ParseWait(p.Interval)
 		if err != nil {
 			return "", fmt.Errorf("%v: dunctl loop next 15m", err)

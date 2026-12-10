@@ -38,8 +38,9 @@ func TestLeanLoop_LsStopNext(t *testing.T) {
 	if _, msg = ctlCall(t, h, tok, "loop.next", map[string]any{"interval": "soon"}); !strings.Contains(msg, "not a duration") || len(f.calls) != 1 {
 		t.Errorf("bad interval: %q", msg)
 	}
-	// A gate is the user's: refused, with nothing sent to dund.
-	if _, msg = ctlCall(t, h, tok, "loop.next", map[string]any{"interval": "15m", "gate": "make check"}); !strings.Contains(msg, "only by the user") || len(f.calls) != 1 {
+	// A --gate on the other verbs is refused — a person's gate stands —
+	// with nothing sent to dund.
+	if _, msg = ctlCall(t, h, tok, "loop.next", map[string]any{"interval": "15m", "gate": "make check"}); !strings.Contains(msg, "stands") || len(f.calls) != 1 {
 		t.Errorf("gate: %q %v", msg, f.calls)
 	}
 	if out, msg = ctlCall(t, h, tok, "loop.stop", nil); msg != "" || out != "Loop 4 stopped." || f.calls[1] != "0s|stop|" {
@@ -63,6 +64,38 @@ func TestLeanLoop_LsStopNext(t *testing.T) {
 	off, _ := leanHarness(t)
 	if _, msg = ctlCall(t, off, off.lean.token, "loop.ls", nil); !strings.Contains(msg, "needs dund") {
 		t.Errorf("no dund: %q", msg)
+	}
+}
+
+// gateLoops is fakeLoops that also gates: the session's own gate.
+type gateLoops struct{ fakeLoops }
+
+func (g *gateLoops) LoopGate(_ context.Context, gate, reason string) (LoopState, error) {
+	g.calls = append(g.calls, gate+"|"+reason)
+	return LoopState{ID: 4}, g.err
+}
+
+// `dunctl loop gate` sets or removes this loop's own gate through the
+// link; the other verbs still refuse a --gate.
+func TestLeanLoop_Gate(t *testing.T) {
+	f := &gateLoops{}
+	h, _ := leanHarness(t, func(c *Config) { c.Loops = f })
+	tok := h.lean.token
+
+	out, msg := ctlCall(t, h, tok, "loop.gate", map[string]any{"gate": "make check"})
+	if msg != "" || out != "Gate set on loop 4: `make check` — runs before the next run, and the loop fires only when it exits 0." || len(f.calls) != 1 || f.calls[0] != "make check|" {
+		t.Fatalf("gate: %q %q %v", out, msg, f.calls)
+	}
+	if out, msg = ctlCall(t, h, tok, "loop.gate", map[string]any{"gate": "", "reason": "done"}); msg != "" || out != "Gate removed from loop 4." || f.calls[1] != "|done" {
+		t.Errorf("clear: %q %q %v", out, msg, f.calls)
+	}
+	if _, msg = ctlCall(t, h, tok, "loop.gate", nil); !strings.Contains(msg, "needs the command") {
+		t.Errorf("no gate: %q", msg)
+	}
+	// A link that cannot gate says so, rather than failing silently.
+	plain, _ := leanHarness(t, func(c *Config) { c.Loops = &fakeLoops{} })
+	if _, msg = ctlCall(t, plain, plain.lean.token, "loop.gate", map[string]any{"gate": "make check"}); !strings.Contains(msg, "cannot set a gate") {
+		t.Errorf("no gater: %q", msg)
 	}
 }
 
