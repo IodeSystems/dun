@@ -40,6 +40,13 @@ func PeerOps(m *dundpeer.Manager) func(proto.DundPeer, func(proto.DundPeers)) er
 				return err
 			}
 			reply(peerState(m, fmt.Sprintf("paired with %s (key %s)", rec.Name, dundpeer.Fingerprint(rec.PubKey()))))
+		case "address":
+			said, err := addressOp(m.Dir(), arg)
+			if err != nil {
+				return err
+			}
+			m.NetworkChanged()
+			reply(peerState(m, said))
 		case "unpair":
 			if err := m.Unpair(arg); err != nil {
 				return err
@@ -72,7 +79,9 @@ func PeerOps(m *dundpeer.Manager) func(proto.DundPeer, func(proto.DundPeers)) er
 }
 
 func peerState(m *dundpeer.Manager, said string) proto.DundPeers {
-	st := proto.DundPeers{Name: m.Name(), Fingerprint: m.Fingerprint(), Said: said}
+	st := proto.DundPeers{Name: m.Name(), Fingerprint: m.Fingerprint(), Build: m.Build(), Said: said,
+		Candidates: dundpeer.WireCandidates(m.Candidates())}
+	st.Addresses, _ = dundpeer.LoadAddresses(m.Dir())
 	for _, p := range m.Peers() {
 		st.Peers = append(st.Peers, peerInfo(p))
 	}
@@ -84,13 +93,18 @@ func peerState(m *dundpeer.Manager, said string) proto.DundPeers {
 
 func peerInfo(p dundpeer.Status) proto.DundPeerInfo {
 	return proto.DundPeerInfo{Name: p.Name, Claims: p.Claims, Fingerprint: p.Fingerprint, State: p.State, Addr: p.Addr,
-		Dial: p.Dial, LastSeen: p.LastSeen, Build: p.Build, Error: p.Err}
+		Dial: p.Dial, LastSeen: p.LastSeen, Build: p.Build, Error: p.Err, Path: p.Path, Proto: p.Proto, Older: p.Older,
+		Candidates: dundpeer.WireCandidates(p.Candidates)}
 }
 
 // offlinePeers is DundPeers from the files, with no dund running: every
 // peer offline.
 func offlinePeers(dir string) (proto.DundPeers, error) {
 	st := proto.DundPeers{Name: dundpeer.ReadName(dir), Fingerprint: dundpeer.PeekFingerprint(dir)}
+	st.Addresses, _ = dundpeer.LoadAddresses(dir)
+	for _, a := range st.Addresses {
+		st.Candidates = append(st.Candidates, proto.DundPeerCandidate{Kind: dundpeer.KindTunnel, Addr: a, Dialable: true})
+	}
 	ps, err := dundpeer.LoadPeers(dir)
 	for _, p := range ps {
 		s := dundpeer.Status{Peer: p, State: dundpeer.StateOffline}
@@ -242,14 +256,65 @@ func nameCmd(l *loader) *cobra.Command {
 	}
 }
 
+// addressOp is `address [add|remove <url>]` on the files in dir; the line
+// it says.
+func addressOp(dir, arg string) (string, error) {
+	op, addr, _ := strings.Cut(strings.TrimSpace(arg), " ")
+	if op == "" {
+		as, err := dundpeer.LoadAddresses(dir)
+		if len(as) == 0 {
+			return "no addresses set (dun dund address add <url>)", err
+		}
+		return "addresses: " + strings.Join(as, ", "), err
+	}
+	as, err := dundpeer.EditAddresses(dir, op, addr)
+	if err != nil {
+		return "", err
+	}
+	if len(as) == 0 {
+		return "no addresses set now", nil
+	}
+	return "addresses: " + strings.Join(as, ", ") + " (announced to the peers)", nil
+}
+
+func addressCmd(l *loader) *cobra.Command {
+	return &cobra.Command{
+		Use:   "address [add|remove <url>]",
+		Short: "the addresses this dund announces to its peers, beside its listener's (an hz or cloudflared URL, a host:port)",
+		Long: "Peers dial a dund at any address it announces: its web listener's interface\n" +
+			"addresses (LAN, public, Tailscale/ZeroTier/WireGuard), and the ones set here, such\n" +
+			"as https://dund.example.com from hz or cloudflared in front of the listener. A\n" +
+			"dund that announces none (a laptop) dials out only.",
+		Args: cobra.MaximumNArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			out := cmd.OutOrStdout()
+			arg := strings.Join(args, " ")
+			if len(args) == 1 {
+				return fmt.Errorf("address %s needs a URL or host:port", args[0])
+			}
+			return peerAsk(l, out, proto.DundPeer{Op: "address", Arg: arg}, func() error {
+				said, err := addressOp(peerDir(l), arg)
+				if err != nil {
+					return err
+				}
+				fmt.Fprintln(out, said)
+				return nil
+			})
+		},
+	}
+}
+
 func connectCmd(l *loader) *cobra.Command {
 	return &cobra.Command{
-		Use:   "connect <host:port>",
+		Use:   "connect <host:port | url | hub/peer>",
 		Short: "link to another dund's web listener, pairing first: shows a code to type there",
 		Long: "Dials ws://<host:port>/peer, the other dund's web listener (`dun dund enable web`\n" +
 			"there; a tunnel such as ssh -L is fine, one way is enough). Not paired yet: it\n" +
 			"shows a code and the other dund's key; on that host run `dun dund pair <code>`\n" +
-			"within 5 minutes. Paired: the link stays up, and this dund redials it.",
+			"within 5 minutes. Paired: the link stays up, and this dund redials it.\n\n" +
+			"<hub>/<peer> pairs through the linked peer <hub> with its peer <peer> (a name it\n" +
+			"lists, or a fingerprint): the hub forwards the sealed stream and sees no plain\n" +
+			"text; the code is checked end to end, so the hub cannot stand in for either side.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return peerAsk(l, cmd.OutOrStdout(), proto.DundPeer{Op: "connect", Arg: args[0]}, nil)

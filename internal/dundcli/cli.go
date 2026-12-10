@@ -136,7 +136,7 @@ func newRoot() *cobra.Command {
 	root.PersistentFlags().StringVar(&l.home, "home", "", "state directory (default $DUN_HOME, else ~/.dun)")
 	root.PersistentFlags().StringVar(&l.sock, "socket", "", "unix socket (default <home>/dund.sock)")
 	root.AddCommand(serveCmd(l), sessionsCmd(l), tokenCmd(l), serviceCmd(l), schemaCmd(), ragCmd(l), enableCmd(l), disableCmd(l),
-		statusCmd(l), nameCmd(l), connectCmd(l), pairCmd(l), unpairCmd(l), peersCmd(l))
+		statusCmd(l), nameCmd(l), connectCmd(l), pairCmd(l), unpairCmd(l), peersCmd(l), addressCmd(l))
 	addPS(root, l)
 	return root
 }
@@ -342,6 +342,7 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string, o dundapi.Optio
 	} else if httpAddr != "" {
 		fmt.Fprintf(os.Stderr, "dund: web: %s decides; the flag's %s is not used (dun dund enable web --addr to change it)\n", webStatePath(l.home), httpAddr)
 	}
+	web.onListen = peers.SetListen // the listener's addresses are peer candidates
 	web.start(webSt)
 	if webSt.Enabled && !svc.HasToken() {
 		fmt.Fprintln(os.Stderr, "dund: no local token yet — HTTP clients are refused until `dun dund token`")

@@ -251,7 +251,7 @@ func TestDundCommand_Dund(t *testing.T) {
 	id := r.create(t.TempDir())
 	for _, line := range []string{"dund", "dund peers"} {
 		got := r.run("d", id, line)
-		if !strings.HasPrefix(got, "this dund: anvil  key SHA256:aaaa\nPEER") || !strings.Contains(got, "basalt") || !strings.Contains(got, "connected") {
+		if !strings.HasPrefix(got, "this dund: anvil  key SHA256:aaaa\nreachable at: nowhere announced") || !strings.Contains(got, "\nPEER") || !strings.Contains(got, "basalt") || !strings.Contains(got, "connected") {
 			t.Errorf("/%s:\n%s", line, got)
 		}
 	}

@@ -14,7 +14,7 @@ import (
 // and dund's own /dund for any client (internal/dund commands.go).
 
 // SlashUsage is /dund's words, the TUI's and dund's.
-const SlashUsage = "[peers | connect <host:port> | pair <code> | unpair <name> | name <name>]"
+const SlashUsage = "[peers | connect <host:port | hub/peer> | pair <code> | unpair <name> | name <name> | address [add|remove <url>]]"
 
 // ParseSlash is /dund's words as the peer op they ask for; false: not
 // words it takes (bare is peers; connect, pair, unpair and name need one).
@@ -25,7 +25,7 @@ func ParseSlash(args []string) (proto.DundPeer, bool) {
 		op.Arg = strings.Join(args[1:], " ")
 	}
 	switch op.Op {
-	case "peers", "status":
+	case "peers", "status", "address":
 		return op, true
 	case "connect", "pair", "unpair", "name":
 		return op, strings.TrimSpace(op.Arg) != ""
@@ -44,12 +44,24 @@ func FormatPeers(st proto.DundPeers) string {
 	if key == "" {
 		key = "(made at dund's first start)"
 	}
-	fmt.Fprintf(&b, "this dund: %s  key %s\n", st.Name, key)
+	fmt.Fprintf(&b, "this dund: %s  key %s", st.Name, key)
+	if st.Build != "" {
+		fmt.Fprintf(&b, "  build %s", st.Build)
+	}
+	b.WriteString("\n")
+	if len(st.Candidates) == 0 {
+		b.WriteString("reachable at: nowhere announced (it dials out only; dun dund enable web on a non-loopback address, or dun dund address add <url>)\n")
+	} else {
+		b.WriteString("reachable at:\n")
+		for _, c := range st.Candidates {
+			b.WriteString("  " + FormatCandidate(c) + "\n")
+		}
+	}
 	if len(st.Peers) == 0 {
 		b.WriteString("no peers: pair one with dun dund connect <host:port> (or /dund connect)\n")
 	} else {
 		w := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(w, "PEER\tKEY\tSTATE\tADDRESS\tLAST SEEN")
+		fmt.Fprintln(w, "PEER\tKEY\tSTATE\tPATH\tBUILD\tADDRESS\tLAST SEEN")
 		var why []string
 		for _, p := range st.Peers {
 			name := p.Name
@@ -57,6 +69,14 @@ func FormatPeers(st proto.DundPeers) string {
 				name += " (calls itself " + p.Claims + ")"
 			}
 			state := p.State
+			if p.State == StateNeedsUpgrade {
+				switch p.Older {
+				case "this":
+					state += " (this dund)"
+				case "peer":
+					state += " (" + p.Name + ")"
+				}
+			}
 			if p.Error != "" && p.State == StateOffline {
 				why = append(why, "  "+p.Name+": "+p.Error)
 			}
@@ -64,7 +84,14 @@ func FormatPeers(st proto.DundPeers) string {
 			if addr != "" && !p.Dial {
 				addr = "from " + addr
 			}
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", name, p.Fingerprint, state, orDash(addr), seen(p.LastSeen))
+			build := p.Build
+			switch p.Older {
+			case "peer":
+				build += " (older)"
+			case "this":
+				build += " (newer than this dund's)"
+			}
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", name, p.Fingerprint, state, orDash(p.Path), orDash(strings.TrimSpace(build)), orDash(addr), seen(p.LastSeen))
 		}
 		_ = w.Flush()
 		for _, l := range why {
@@ -103,4 +130,29 @@ func seen(t time.Time) string {
 		return "-"
 	}
 	return t.Local().Format("2006-01-02 15:04")
+}
+
+// FormatCandidate is one candidate as a line.
+func FormatCandidate(c proto.DundPeerCandidate) string {
+	s := c.Kind + " " + c.Addr
+	if c.Via != "" {
+		s = c.Kind + " via " + c.Via
+	}
+	if !c.Dialable {
+		s += " (not dialable from outside)"
+	}
+	return strings.TrimSpace(s)
+}
+
+// WireCandidates is cs as proto has them (a hub's key as its fingerprint).
+func WireCandidates(cs []Candidate) []proto.DundPeerCandidate {
+	var out []proto.DundPeerCandidate
+	for _, c := range cs {
+		w := proto.DundPeerCandidate{Kind: c.Kind, Addr: c.Addr, Dialable: c.Dialable}
+		if pub := (Peer{Key: c.Via}).PubKey(); pub != nil {
+			w.Via = Fingerprint(pub)
+		}
+		out = append(out, w)
+	}
+	return out
 }

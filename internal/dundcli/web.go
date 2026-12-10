@@ -178,6 +178,20 @@ type webCtl struct {
 	hs      *http.Server
 	addr    string // where hs listens; "" when it does not
 	stopped bool   // stop ran: dund is exiting, re-execing or handing over
+	// onListen hears where the listener is now (none: off), for the peer
+	// candidates (dundpeer.Manager.SetListen).
+	onListen func(addrs ...string)
+}
+
+func (c *webCtl) listening() {
+	if c.onListen == nil {
+		return
+	}
+	if c.addr == "" {
+		c.onListen()
+	} else {
+		c.onListen(c.addr)
+	}
 }
 
 // newWebCtl builds the HTTP surface for svc. The TUI at /tui runs bin, the
@@ -288,6 +302,7 @@ func (c *webCtl) apply(st webState) error {
 		c.addr = st.Addr
 		fmt.Fprintf(os.Stderr, "dund: HTTP on %s\n", st.Addr)
 	}
+	c.listening()
 	c.said(st)
 	return nil
 }
@@ -318,6 +333,7 @@ func (c *webCtl) stop() {
 		c.shutdown()
 		c.hs, c.addr = nil, ""
 	}
+	c.listening()
 }
 
 // set answers proto.WebSet: the change is applied, then saved.
