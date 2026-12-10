@@ -31,6 +31,10 @@
 SRCDIR  := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 VERSION := $(shell git -C $(SRCDIR) describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X main.version=$(VERSION) -X main.srcDir=$(SRCDIR)
+# The toolchains `make doctor FIX=1` installs come first, ahead of a distro
+# node built without TypeScript support (tools/doctor.sh).
+export PATH := $(foreach d,/usr/local/node/bin /usr/local/go/bin,$(if $(wildcard $(d)),$(d):))$(PATH)
+
 GOBIN   := $(shell go env GOBIN 2>/dev/null)
 ifeq ($(GOBIN),)
 GOBIN   := $(shell go env GOPATH 2>/dev/null)/bin

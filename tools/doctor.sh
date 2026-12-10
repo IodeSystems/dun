@@ -42,9 +42,12 @@ PNPM_MAJOR=10 # mobile/pnpm-lock.yaml is lockfileVersion 9.0
 ORIG_PATH=$PATH
 addpaths() {
 	local d
-	for d in /usr/local/go/bin /usr/local/node/bin "$HOME/go/bin"; do
-		case ":$PATH:" in *":$d:"*) ;; *) [ -d "$d" ] && PATH="$PATH:$d" ;; esac
+	# What --fix installed goes FIRST: an apt node built without TypeScript
+	# support in /usr/bin must not shadow the one installed to replace it.
+	for d in /usr/local/go/bin /usr/local/node/bin; do
+		[ -d "$d" ] && PATH="$d:$(printf %s ":$PATH:" | sed "s#:$d:#:#g; s#^:##; s#:\$##")"
 	done
+	case ":$PATH:" in *":$HOME/go/bin:"*) ;; *) [ -d "$HOME/go/bin" ] && PATH="$PATH:$HOME/go/bin" ;; esac
 	export PATH
 }
 addpaths
@@ -110,7 +113,7 @@ check() {
 	if out=$("$@" 2>&1); then
 		ok "$name" "$(printf '%s' "$out" | head -n1) (for: $used)"
 	else
-		bad "$name" "on PATH but fails to run (for: $used): $(printf '%s' "$out" | grep -m1 -E 'Library not loaded|error|Error|not found' || printf '%s' "$out" | head -n1)" "$hint"
+		bad "$name" "on PATH but not usable (for: $used): $(printf '%s' "$out" | grep -m1 -E 'Library not loaded|error|Error|not found' || printf '%s' "$out" | head -n1)" "$hint"
 	fi
 }
 
@@ -130,8 +133,12 @@ run_checks() {
 		fi
 	fi
 	if needed web webapp dist install notices; then
-		# node -e runs the binary: a broken dylib fails here, as it would under expo.
-		check node "web, webapp, dist (expo export)" "$(brewfix node "make doctor FIX=1 (node $NODE_MAJOR from nodejs.org into /usr/local/node)")" node -e 'process.stdout.write(process.version)'
+		# node -e runs the binary: a broken dylib fails here, as it would under
+		# expo. Expo reads app.config.ts with node's own type stripping, which
+		# a distro node may be built without (Ubuntu's apt node is): no
+		# process.features.typescript, and expo export fails at its config.
+		check node "web, webapp, dist (expo export)" "$(brewfix node "make doctor FIX=1 (node $NODE_MAJOR from nodejs.org into /usr/local/node)")" \
+			node -e 'if(!process.features.typescript){console.log(process.version+" is built without TypeScript support (expo reads app.config.ts with it)");process.exit(1)}process.stdout.write(process.version)'
 		check pnpm "web, webapp, dist" "make doctor FIX=1 (npm i -g pnpm@$PNPM_MAJOR)" pnpm --version
 	fi
 	if needed stage release; then
@@ -259,7 +266,7 @@ if [ "$fail" = 1 ] && [ "$fix" = 1 ]; then
 	echo
 	run_checks
 	for d in /usr/local/go/bin /usr/local/node/bin; do
-		[ -d "$d" ] && case ":$ORIG_PATH:" in *":$d:"*) ;; *) echo "note: add $d to PATH in your shell profile" ;; esac
+		[ -d "$d" ] && case ":$ORIG_PATH:" in ":$d:"*) ;; *) echo "note: put $d FIRST on PATH in your shell profile (make puts it first itself)" ;; esac
 	done
 fi
 
