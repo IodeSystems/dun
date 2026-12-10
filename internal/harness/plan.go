@@ -361,6 +361,9 @@ func (h *Harness) planTurnLine() {
 	}
 	if line := h.planOpen(); line != "" {
 		h.fired(nudgePlanLine)
+		h.noteMu.Lock()
+		h.planSaid = line
+		h.noteMu.Unlock()
 		h.AsideWith("[plan] "+line, AsideOpts{Key: "plan"})
 	}
 }
@@ -372,11 +375,21 @@ func (h *Harness) planBoard() {
 	if !h.nudgeOn(nudgePlanLine) {
 		return
 	}
-	h.fired(nudgePlanLine)
 	line := h.planOpen()
 	if line == "" {
 		line = "no open items."
 	}
+	// A board the same as the last one said is not said again: a turn got
+	// nine identical boards, one per plan write that changed nothing open
+	// (2026-12-10). The turn's own line (planTurnLine) always goes.
+	h.noteMu.Lock()
+	same := line == h.planSaid
+	h.planSaid = line
+	h.noteMu.Unlock()
+	if same {
+		return
+	}
+	h.fired(nudgePlanLine)
 	h.AsideWith("[plan] "+line, AsideOpts{Key: "plan"})
 }
 

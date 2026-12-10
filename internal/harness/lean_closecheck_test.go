@@ -110,3 +110,44 @@ func TestLean_CloseCheckSingleFlight(t *testing.T) {
 		t.Errorf("status %v", s.Status)
 	}
 }
+
+// What a close is about to run, said before it (dunctl's Announce): the
+// command and its bound; nothing for a step whose done when names none.
+func TestLean_CloseCheckCommand(t *testing.T) {
+	parallel(t)
+	h, _ := leanHarness(t, func(c *Config) { c.NoPlanAdvance = true })
+	closeCheckStep(t, h, "`go test ./parser` passes")
+	closeCheckStep(t, h, "the parser is fixed")
+	out, msg := ctlCall(t, h, h.lean.token, "plan.check_command", map[string]any{"id": "1", "check_timeout": "2m"})
+	if msg != "" || !strings.Contains(out, "running step 1's done-when: `go test ./parser`") || !strings.Contains(out, "up to 2m0s") ||
+		!strings.Contains(out, "do not run it yourself") {
+		t.Errorf("step 1: %q %q", out, msg)
+	}
+	if out, msg := ctlCall(t, h, h.lean.token, "plan.check_command", map[string]any{"id": "2"}); msg != "" || out != "" {
+		t.Errorf("step 2: %q %q", out, msg)
+	}
+}
+
+// The plan board is not queued again when it says what the last one said:
+// a turn got nine identical boards, one per plan write (2026-12-10).
+func TestPlanBoard_SaysAChangeOnce(t *testing.T) {
+	parallel(t)
+	h, _ := leanHarness(t, func(c *Config) { c.NoPlanAdvance = true })
+	closeCheckStep(t, h, "`true` exits 0")
+	h.liftQueued("")
+	h.planBoard()
+	if got := h.liftQueued(""); !strings.Contains(got, "[plan] ") {
+		t.Fatalf("first board: %q", got)
+	}
+	h.planBoard()
+	if got := h.liftQueued(""); strings.Contains(got, "[plan] ") {
+		t.Errorf("the same board again: %q", got)
+	}
+	closeCheckStep(t, h, "`true` exits 0")
+	h.liftQueued("")
+	h.planBoard()
+	h.planBoard()
+	if got := h.liftQueued(""); strings.Count(got, "[plan] ") > 1 {
+		t.Errorf("after a change: %q", got)
+	}
+}

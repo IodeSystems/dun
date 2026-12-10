@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -205,6 +206,32 @@ func TestRun_EndToEnd(t *testing.T) {
 	out.Reset()
 	if code := Run([]string{"plan", "show"}, func(k string) string { return env[k] }, nil, false, &out, &errb); code != 1 || !strings.Contains(errb.String(), "not allowed") {
 		t.Errorf("bad token: %d %s", code, errb.String())
+	}
+}
+
+// plan close says what it runs before the close (Announce), and a signal
+// while it waits is said and exits 143, not a quiet 0 (2026-12-10: a
+// close under timeout 25 printed nothing and the step stayed open).
+func TestRun_CloseAnnouncesAndSaysASignal(t *testing.T) {
+	s, tok := testServer(t)
+	s.Handle("plan.check_command", func(_ context.Context, c Caller, p json.RawMessage) (any, error) {
+		return Text{Text: "running step 2's done-when: `make check`"}, nil
+	})
+	s.Handle("plan.close", func(ctx context.Context, c Caller, p json.RawMessage) (any, error) {
+		_ = syscall.Kill(os.Getpid(), syscall.SIGINT)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	env := map[string]string{"DUN_CTL": s.Path(), "DUN_SESSION_TOKEN": tok, "DUN_SESSION": "s1"}
+	var out, errb bytes.Buffer
+	code := Run([]string{"plan", "close", "2", "--account", "x"}, func(k string) string { return env[k] }, nil, false, &out, &errb)
+	e := errb.String()
+	if code != 143 || !strings.HasPrefix(e, "dunctl plan close: running step 2's done-when: `make check`\n") ||
+		!strings.Contains(e, "stopped by a signal") {
+		t.Fatalf("code %d stderr %q", code, e)
+	}
+	if !strings.Contains(Help(), "--check-timeout 5m") || strings.Contains(Help(), "--check-timeout 10m") {
+		t.Errorf("help shows the default: %s", Help())
 	}
 }
 

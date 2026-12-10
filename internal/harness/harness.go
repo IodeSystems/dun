@@ -518,6 +518,7 @@ type Harness struct {
 	netWait    netWaitState  // waiting for the network after a turn gave up (netwait.go)
 	gate       TurnGate      // how a message enters while a turn runs (turngate.go)
 	noteMu     sync.Mutex
+	planSaid   string   // the last plan board queued (plan.go); guarded by noteMu
 	queue      []queued // messages not yet delivered to the model
 	// childNoticeUsed is the chars of sub-agent report notices this turn
 	// delivered (foldChildNotices, agents.notice_chars). Under noteMu.

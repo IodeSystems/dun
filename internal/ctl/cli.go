@@ -3,13 +3,16 @@ package ctl
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -114,7 +117,12 @@ type Verb struct {
 	WaitEnv string
 	// Progress: while waiting, print a line to stderr every ProgressEvery
 	// (the call has no streamed reply; this only shows the client is alive).
+	// A signal (timeout(1)'s TERM, ^C) during the call is said, not silent.
 	Progress bool
+	// Announce names a method called with the same params before the call:
+	// its text, when not "", goes to stderr first (plan close: the done-when
+	// command it is about to run).
+	Announce string
 }
 
 // ProgressEvery is how often a Progress verb says it still waits.
@@ -204,11 +212,13 @@ var Verbs = []Verb{
 		Example: "dunctl plan add \"Fix the parser\" --effort medium --done-when '`go test ./parser` passes'"},
 	{Group: "plan", Name: "start", Method: "plan.start", Help: "Mark a step [>] doing. Every step it needs must be done.",
 		Params: Schema{stepArg("id", "the step")}},
-	{Group: "plan", Name: "close", Aliases: []string{"done"}, Method: "plan.close", Help: "Mark a step [x] done, with an account of how its done-when check was met.",
+	{Group: "plan", Name: "close", Aliases: []string{"done"}, Method: "plan.close", Help: "Mark a step [x] done, with an account of how its done-when check was met. " +
+		"dun first runs the step's done-when command (up to --check-timeout, default 5m), says so on stderr, and closes the step only if it passes. " +
+		"Do not run that command yourself beside it, and do not wrap close in timeout: a killed close kills the check and the step stays open.",
 		Params: Schema{stepArg("id", "the step"),
 			{Name: "account", Type: "string", Desc: "how the check was met", Required: true, Show: `"<what was done>"`},
-			{Name: "check_timeout", Type: "string", Desc: "how long the done-when check may run (default 5m, DUN_CHECK_TIMEOUT); dun bounds it: do not wrap close in timeout", Show: "10m"}},
-		Timeout: DefaultCheckTimeout + waitMargin, WaitParam: "check_timeout", WaitEnv: "DUN_CHECK_TIMEOUT", Progress: true,
+			{Name: "check_timeout", Type: "string", Desc: "how long the done-when check may run (default 5m, DUN_CHECK_TIMEOUT); dun bounds it: do not wrap close in timeout", Show: "5m"}},
+		Timeout: DefaultCheckTimeout + waitMargin, WaitParam: "check_timeout", WaitEnv: "DUN_CHECK_TIMEOUT", Progress: true, Announce: "plan.check_command",
 		FlagAliases: map[string]string{"why": "account", "summary": "account", "result": "account"},
 		Example:     `dunctl plan close 1 --account "go test ./parser passes"`},
 	{Group: "plan", Name: "block", Method: "plan.block", Help: "Mark a step [!] blocked, with why. start takes it back.",
@@ -675,14 +685,37 @@ func Run(args []string, getenv func(string) string, stdin io.Reader, stdinData b
 		return 1
 	}
 	raw, _ := json.Marshal(params)
+	if v.Announce != "" {
+		actx, acancel := context.WithTimeout(context.Background(), 5*time.Second)
+		rep, err := Call(actx, env.Sock, Request{ID: 1, Method: v.Announce, Token: env.Token, Session: env.Session, Params: raw})
+		acancel()
+		var t Text
+		if err == nil && rep.Error == nil && json.Unmarshal(rep.Result, &t) == nil && strings.TrimSpace(t.Text) != "" {
+			fmt.Fprintf(stderr, "%s: %s\n", v.full(), strings.TrimSpace(t.Text))
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), v.WaitFor(params, getenv))
 	defer cancel()
+	var sig chan os.Signal
 	if v.Progress {
 		stop := progress(v, params, stderr)
 		defer stop()
+		sig = make(chan os.Signal, 1)
+		signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+		defer signal.Stop(sig)
+		go func() {
+			if _, ok := <-sig; ok {
+				cancel()
+			}
+		}()
 	}
 	rep, err := Call(ctx, env.Sock, Request{ID: 1, Method: v.Method, Token: env.Token, Session: env.Session, Params: raw})
 	if err != nil {
+		if sig != nil && errors.Is(ctx.Err(), context.Canceled) {
+			// timeout(1) or ^C: said, so a killed close does not read as a quiet success.
+			fmt.Fprintf(stderr, "%s: stopped by a signal before dun answered: what it was running was killed, and nothing was changed\n", v.full())
+			return 143
+		}
 		fmt.Fprintf(stderr, "%s: %v\n", v.full(), err)
 		return 1
 	}

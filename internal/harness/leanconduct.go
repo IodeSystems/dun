@@ -1129,6 +1129,13 @@ func (h *Harness) runDoneCheck(ctx context.Context, n *taskgraph.Node, timeout t
 	return c
 }
 
+// leanCloseRuns reports whether closing n runs its done-when check here
+// (leanCloseCheck): n is open, not a child's, and conduct is off. The
+// command may still be "" (done when names none).
+func (h *Harness) leanCloseRuns(n *taskgraph.Node) bool {
+	return n != nil && n.Status != taskgraph.Done && !childOwned(n) && !h.leanStepHasChild(n.ID) && !h.leanConductOn()
+}
+
 // leanCloseCheck is the check of a step the main session closes itself
 // (dunctl plan close N): done when's command runs as a conductor join's
 // does, the result is recorded (the step's check, the plan_step join event),
@@ -1138,7 +1145,7 @@ func (h *Harness) runDoneCheck(ctx context.Context, n *taskgraph.Node, timeout t
 // has run already.
 func (h *Harness) leanCloseCheck(ctx context.Context, id string, timeout time.Duration) (ran bool, err error) {
 	n := h.leanPlanNow().Get(id)
-	if n == nil || n.Status == taskgraph.Done || childOwned(n) || h.leanStepHasChild(id) || h.leanConductOn() {
+	if !h.leanCloseRuns(n) {
 		return false, nil
 	}
 	c, attached := h.leanFlightCheck(ctx, n, timeout)

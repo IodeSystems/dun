@@ -352,6 +352,14 @@ the check is killed, the step stays open, and the refusal names the command
 and the time. A check runs under the call: the client leaving kills it, and
 a second close of a step whose check is running waits on that one. Do not
 wrap close in `timeout`; it prints a line to stderr every 30s while it waits.
+Before the check it says on stderr what it runs (`running step N's
+done-when: `<command>` (up to 5m; do not run it yourself too)`, from
+`plan.check_command`): a close once ran a check for minutes with no word of
+it, and the agent ran the same command beside it, a server on one fixed
+port. A close killed by a signal (`timeout`'s TERM, ^C) says so and exits
+143: the check is killed and the step stays open, where it once exited 0
+with nothing printed. The plan board (`[plan] plan: …`) is not queued again
+when it says what the last one said: one turn got nine identical boards.
 `block N` works from todo as from doing.
 
 `dunctl` is dun's binary run by that name (argv[0]'s base name): then it

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/taskgraph"
@@ -280,19 +281,19 @@ type planParams struct {
 	Report    string   `json:"report"`
 	Files     []string `json:"files"`
 	Risks     string   `json:"risks"`
-	Body     string   `json:"body"`
-	Account  string   `json:"account"`
-	Reason   string   `json:"reason"`
-	Step     string   `json:"step"`
-	Message  string   `json:"message"`
-	Question string   `json:"question"`
-	Set      []string `json:"set"`
-	Text     string   `json:"text"`
-	Path     string   `json:"path"`
-	Replace  bool     `json:"replace"`
-	Tier     string   `json:"tier"`
-	Model    string   `json:"model"`
-	Dry      bool     `json:"dry"`
+	Body      string   `json:"body"`
+	Account   string   `json:"account"`
+	Reason    string   `json:"reason"`
+	Step      string   `json:"step"`
+	Message   string   `json:"message"`
+	Question  string   `json:"question"`
+	Set       []string `json:"set"`
+	Text      string   `json:"text"`
+	Path      string   `json:"path"`
+	Replace   bool     `json:"replace"`
+	Tier      string   `json:"tier"`
+	Model     string   `json:"model"`
+	Dry       bool     `json:"dry"`
 	// CheckTimeout bounds plan.close's done-when check (a Go duration or seconds).
 	CheckTimeout string `json:"check_timeout"`
 	// ctx is the request's: it ends when the client goes (not from JSON).
@@ -445,6 +446,33 @@ func (h *Harness) leanHandlers(srv *ctl.Server) {
 			list = strings.Join(needs, ",")
 		}
 		return fmt.Sprintf("Step %s needs: %s.", p.ID, list) + h.leanReadyLine(), nil
+	}))
+	// What a close of step N is about to run, for dunctl to say on stderr
+	// before the close (ctl.Verb.Announce): a close ran its check for
+	// minutes with no word that it ran anything, and the agent ran the same
+	// command beside it (a server on one fixed port). "" when the close
+	// runs no check.
+	srv.Handle("plan.check_command", plan(func(h *Harness, p planParams) (string, error) {
+		n := h.leanPlanNow().Get(p.ID)
+		if !h.leanCloseRuns(n) {
+			return "", nil
+		}
+		cmd := leanplan.CheckCommand(n.DoneWhen)
+		if cmd == "" {
+			return "", nil
+		}
+		timeout, err := checkTimeoutFor(p.CheckTimeout)
+		if err != nil {
+			return "", err
+		}
+		h.lean.mu.Lock()
+		f := h.lean.checks[p.ID]
+		h.lean.mu.Unlock()
+		if f != nil {
+			return fmt.Sprintf("waiting on step %s's done-when check, running %s: `%s` (do not run it yourself too)",
+				p.ID, time.Since(f.start).Round(time.Second), cmd), nil
+		}
+		return fmt.Sprintf("running step %s's done-when: `%s` (up to %s; do not run it yourself too)", p.ID, cmd, timeout), nil
 	}))
 	srv.Handle("plan.show", plan(func(h *Harness, p planParams) (string, error) {
 		pl := h.leanPlanNow()
