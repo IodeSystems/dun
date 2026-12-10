@@ -8,8 +8,39 @@ import (
 
 	sdk "github.com/coder/acp-go-sdk"
 
+	"github.com/iodesystems/dun/internal/dund"
+	"github.com/iodesystems/dun/internal/enginecmd"
 	"github.com/iodesystems/dun/proto"
 )
+
+// The bridge offers every command dund lists (dund.CommandSpecs): /who,
+// /ps, /dund and /reconnect beside /sessions and /persist, none of them
+// shadowed by the engine's own list, and sends each to dund.
+func TestDundCommands_OfferedAll(t *testing.T) {
+	r := newRig(t)
+	r.d.dundCmds = dund.CommandSpecs()
+	engine := enginecmd.OwnCommands("")
+	r.d.state = []any{&proto.Commands{Items: engine}}
+	sid := r.newSession()
+	names := lastCommands(t, r, "reconnect")
+	for _, want := range []string{"sessions", "persist", "who", "ps", "dund", "reconnect"} {
+		if n := strings.Count(","+strings.Join(names, ",")+",", ","+want+","); n != 1 {
+			t.Errorf("/%s offered %d times: %q", want, n, names)
+		}
+		if slices.ContainsFunc(engine, func(c proto.CommandSpec) bool { return c.Name == want }) {
+			t.Errorf("the engine's list has /%s: the bridge would send it there", want)
+		}
+	}
+	for _, line := range []string{"who", "ps", "dund connect h:1", "reconnect"} {
+		ch := r.prompt(sid, "/"+line)
+		c := sentDund(t, r, line)
+		r.d.reply(c, &proto.DundReply{Text: "ok " + line})
+		r.ed.waitSaid(t, "ok "+line)
+		if res := waitPrompt(t, ch); res.stop != sdk.StopReasonEndTurn || res.err != nil {
+			t.Fatalf("/%s: %+v", line, res)
+		}
+	}
+}
 
 // dundRig is a session on a dund that lists /sessions and /persist, whose
 // engine lists engine.

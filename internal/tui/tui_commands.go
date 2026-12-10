@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/iodesystems/dun/internal/cmdstats"
+	"github.com/iodesystems/dun/internal/dundpeer"
 	"github.com/iodesystems/dun/internal/textfmt"
 )
 
@@ -191,7 +192,7 @@ func init() {
 			return nil
 		}},
 		{"ps", "", "every process dun runs, by session: CPU, memory, IO (read-only; kill and stop are in `dun ps --watch`)", psSlash},
-		{"dund", "[peers | connect <host:port> | pair <code> | unpair <name> | name <name>]", "peer dunds on other hosts: the paired ones and their state; connect dials another dund's web listener and shows a pairing code, pair approves one here by its code, unpair forgets one at once, name renames this dund", dundSlash},
+		{"dund", dundpeer.SlashUsage, "peer dunds on other hosts: the paired ones and their state; connect dials another dund's web listener and shows a pairing code, pair approves one here by its code, unpair forgets one at once, name renames this dund", dundSlash},
 		{"sessions", "", "the sessions dund runs, every workspace: clients, busy or idle, editor prompts waiting, last event; SPINNING where an editor waits on a turn dun does not run", sessionsSlash},
 		{"logout", "<provider>", "log out of an AI service: forget its address and key", logoutSlash},
 		{"who", "", "who is here: this session's name, its sub-agents under it, and every other live session and dun msg listener; a screen, type to filter, esc closes", whoSlash},

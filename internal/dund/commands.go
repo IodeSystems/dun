@@ -2,9 +2,13 @@ package dund
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/iodesystems/dun/internal/dundpeer"
+	"github.com/iodesystems/dun/internal/procps"
+	"github.com/iodesystems/dun/internal/pssample"
 	"github.com/iodesystems/dun/internal/sesslist"
 	"github.com/iodesystems/dun/proto"
 )
@@ -24,12 +28,21 @@ import (
 
 type dundCommand struct {
 	spec proto.CommandSpec
-	run  func(svc *Service, who, session string, args []string) (string, error)
+	run  func(c cmdCall, args []string) (string, error)
+}
+
+// cmdCall is where a command runs: the service, the server (its peers and
+// retrieval), the caller and the session the command was typed in.
+type cmdCall struct {
+	svc     *Service
+	srv     *Server
+	who     string
+	session string
 }
 
 // dundCommands is dund's command list. To add one (the other TUI-local
-// commands that are dund's: who, ps, dund, upgrade, resume, new,
-// reconnect), add its entry here; clients offer it with no change.
+// commands that are dund's: upgrade, resume, new), add its entry here;
+// clients offer it with no change.
 var dundCommands = []dundCommand{
 	{proto.CommandSpec{Name: "sessions", Group: "session",
 		Description: "the sessions dund runs, every workspace: clients, busy or idle, editor prompts waiting, last event; SPINNING where an editor waits on a turn dun does not run"},
@@ -39,6 +52,23 @@ var dundCommands = []dundCommand{
 		Choices: []proto.CommandChoice{{Value: "on", Description: "keep it running"}, {Value: "off", Description: "let it stop when nobody follows it"},
 			{Value: "status", Description: "say which"}}},
 		runPersist},
+	{proto.CommandSpec{Name: "who", Group: "session",
+		Description: "who is here: this session's name, its sub-agents under it, and every other live session and dun msg listener"},
+		runWho},
+	{proto.CommandSpec{Name: "ps", Group: "maintenance",
+		Description: "every process dun runs, by session: CPU, memory, IO (read-only; kill and stop are in `dun ps --watch`)"},
+		runPS},
+	{proto.CommandSpec{Name: "dund", Usage: dundpeer.SlashUsage, Group: "maintenance",
+		Description: "peer dunds on other hosts: the paired ones and their state; connect dials another dund's web listener and shows a pairing code, pair approves one here by its code, unpair forgets one at once, name renames this dund",
+		Choices: []proto.CommandChoice{{Value: "peers", Description: "the paired dunds and their state"},
+			{Value: "connect", Description: "connect <host:port>: pair with the dund whose web listener that is"},
+			{Value: "pair", Description: "pair <code>: approve a waiting pairing by its code"},
+			{Value: "unpair", Description: "unpair <name>: forget a peer, closing its link"},
+			{Value: "name", Description: "name <name>: rename this dund"}}},
+		runDund},
+	{proto.CommandSpec{Name: "reconnect", Group: "session",
+		Description: "restart this session's engine, keeping the session and its conversation (ends a turn under way)"},
+		runReconnect},
 }
 
 // CommandSpecs is dund's command list as clients get it (HelloReply).
@@ -52,7 +82,7 @@ func CommandSpecs() []proto.CommandSpec {
 
 // RunCommand runs one of dund's commands, line without its slash, typed in
 // session by principal.
-func (s *Service) RunCommand(principal, session, line string) (string, error) {
+func (s *Server) RunCommand(principal, session, line string) (string, error) {
 	f := strings.Fields(line)
 	if len(f) == 0 {
 		return "", fmt.Errorf("no command")
@@ -60,7 +90,7 @@ func (s *Service) RunCommand(principal, session, line string) (string, error) {
 	name := strings.ToLower(f[0])
 	for _, c := range dundCommands {
 		if c.spec.Name == name {
-			return c.run(s, principal, session, f[1:])
+			return c.run(cmdCall{svc: s.svc, srv: s, who: principal, session: session}, f[1:])
 		}
 	}
 	return "", fmt.Errorf("dund has no command /%s", name)
@@ -69,8 +99,8 @@ func (s *Service) RunCommand(principal, session, line string) (string, error) {
 // runSessions is /sessions: the TUI's /sessions screen as text
 // (sesslist.LiveText), every workspace's live sessions the caller is a
 // member of.
-func runSessions(svc *Service, who, session string, _ []string) (string, error) {
-	return sesslist.LiveText(svc.List(who), session, time.Now(), sesslist.LiveTail), nil
+func runSessions(c cmdCall, _ []string) (string, error) {
+	return sesslist.LiveText(c.svc.List(c.who), c.session, time.Now(), sesslist.LiveTail), nil
 }
 
 // runPersist is /persist [on|off|status], as the TUI's: bare is on, or the
@@ -81,7 +111,7 @@ func runSessions(svc *Service, who, session string, _ []string) (string, error) 
 // editor never leaves that way: closing it detaches, and the engine runs
 // on until dund's idle stop (idleStop with nobody following and nothing
 // under way). Persist keeps it past that stop, for either.
-func runPersist(svc *Service, who, session string, args []string) (string, error) {
+func runPersist(c cmdCall, args []string) (string, error) {
 	mode := ""
 	if len(args) > 0 {
 		mode = strings.ToLower(args[0])
@@ -91,7 +121,7 @@ func runPersist(svc *Service, who, session string, args []string) (string, error
 	default:
 		return "usage: /persist [on|off|status]", nil
 	}
-	on, changed, err := svc.SetPersist(who, session, mode)
+	on, changed, err := c.svc.SetPersist(c.who, c.session, mode)
 	if err != nil {
 		return "", err
 	}
@@ -110,4 +140,156 @@ func persistText(on, changed bool) string {
 		return "persist: off — with no client following it, this session's engine stops after " + stop + " idle (a TUI's /exit stops it at once); the conversation is kept"
 	}
 	return "persist: off — with no client following it, this session's engine stops after " + stop + " idle · /persist to keep it running"
+}
+
+// runWho is /who: the TUI's /who list as text (sesslist.WhoText). This
+// session by dund's name for it (dun_list's, the name dun_msg takes), its
+// sub-agents as its engine last said them, then the caller's other live
+// sessions and `dun msg` listeners (dund's Peers and Listeners, what `dun
+// msg --who` lists).
+func runWho(c cmdCall, _ []string) (string, error) {
+	ses, err := c.svc.Get(c.who, c.session)
+	if err != nil {
+		return "", err
+	}
+	ses.actMu.Lock()
+	agents, at := slices.Clone(ses.agentList), ses.agentsAt
+	ses.actMu.Unlock()
+	name := c.session
+	var self *proto.PeerSession
+	var others []proto.PeerSession
+	for _, p := range c.svc.Peers(c.who, c.session) {
+		if p.ID == c.session {
+			p := p
+			self, name = &p, p.Name
+			continue
+		}
+		others = append(others, p)
+	}
+	return sesslist.WhoText(name, self, agents, at, others, c.svc.Listeners(c.who), time.Now()), nil
+}
+
+// psRead takes /ps's reading: a variable for the tests.
+var psRead = pssample.Read
+
+// runPS is /ps: `dun ps`'s table as text, one reading (CPU and IO over
+// pssample.Window: the answer waits that long). dund reads the process
+// table itself, as the CLI does (internal/pssample), with its own Procs
+// and retrieval's state for the sessions. Read-only: kill and stop are
+// `dun ps --watch`'s.
+func runPS(c cmdCall, _ []string) (string, error) {
+	fetch := func() (*proto.ProcsList, error) {
+		list := c.svc.Procs(c.who)
+		if c.srv.rag != nil {
+			list.Rag = c.srv.rag.Status()
+		}
+		return list, nil
+	}
+	v, _, err := psRead(fetch, procps.Snapshot{}, &pssample.Cache{})
+	if err != nil {
+		return "", fmt.Errorf("cannot read the process table: %w", err)
+	}
+	return strings.TrimRight(pssample.Render(v, 0, 0), "\n"), nil
+}
+
+// dundConnectWait is how long /dund connect waits for the other dund's
+// code (the dial and its first answer): a variable for the tests.
+var dundConnectWait = 15 * time.Second
+
+// runDund is /dund: the peer dunds (docs/multi-host.md), through the same
+// peer ops `dun dund …` and the TUI's /dund ask (Server.SetPeers,
+// dundcli.PeerOps), and their text (dundpeer.FormatPeers, FormatConnect).
+// connect answers once the other dund has shown its code: the code to
+// type there and that dund's key. The pairing waits on in dund after the
+// answer, until the code is typed or expires; clients hear the link come
+// up as dund's dund_peer notice, and /dund peers shows it.
+func runDund(c cmdCall, args []string) (string, error) {
+	op, ok := dundpeer.ParseSlash(args)
+	if !ok {
+		return "usage: /dund " + dundpeer.SlashUsage, nil
+	}
+	peers := c.srv.peers
+	if peers == nil {
+		return "this dund has no peer links (it was started without them)", nil
+	}
+	if op.Op != "connect" {
+		var last proto.DundPeers
+		if err := peers(op, func(st proto.DundPeers) { last = st }); err != nil {
+			return "/dund " + op.Op + ": " + err.Error(), nil
+		}
+		if op.Op == "peers" || op.Op == "status" {
+			return dundpeer.FormatPeers(last), nil
+		}
+		return last.Said, nil
+	}
+	first := make(chan proto.DundPeers, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- peers(op, func(st proto.DundPeers) {
+			select {
+			case first <- st:
+			default: // the answer is the first; the rest are the notice's
+			}
+		})
+	}()
+	timer := time.NewTimer(dundConnectWait)
+	defer timer.Stop()
+	select {
+	case st := <-first:
+		if st.Connect == nil {
+			return dundpeer.FormatPeers(st), nil
+		}
+		text := dundpeer.FormatConnect(*st.Connect)
+		if st.Connect.State == "waiting" {
+			text += "\n(or /dund pair " + st.Connect.Code + " in a dun there; /dund peers here shows the link once it is up)"
+		}
+		return text, nil
+	case err := <-done:
+		if err != nil {
+			return "/dund connect: " + err.Error(), nil
+		}
+		return "/dund connect: no answer", nil
+	case <-timer.C:
+		return "/dund connect: " + op.Arg + " has not answered in " + sesslist.Dur(dundConnectWait) +
+			"; dund goes on trying: /dund peers shows the link if it comes up", nil
+	}
+}
+
+// runReconnect is /reconnect: this session's engine restarted on its flags
+// and conversation (Service.Restart), as the TUI's /reconnect after an
+// engine gave up. Every client follows the engine's events, so each sees
+// the new engine start and its history; the answer says what it ended.
+func runReconnect(c cmdCall, _ []string) (string, error) {
+	ses, err := c.svc.Get(c.who, c.session)
+	if err != nil {
+		return "", err
+	}
+	ses.mu.Lock()
+	args, running, gaveUp := slices.Clone(ses.args), ses.running && ses.eng != nil, ses.gaveUp
+	ses.mu.Unlock()
+	ses.actMu.Lock()
+	held := ses.holders()
+	ses.actMu.Unlock()
+	if err := c.svc.Restart(c.who, c.session, args); err != nil {
+		return "reconnect: the engine did not start again: " + err.Error(), nil
+	}
+	var b strings.Builder
+	switch {
+	case running:
+		b.WriteString("reconnect: restarted this session's engine on the same conversation")
+	case gaveUp:
+		b.WriteString("reconnect: started this session's engine again (it had given up) on the same conversation")
+	default:
+		b.WriteString("reconnect: started this session's engine (none was running) on the same conversation")
+	}
+	ses.mu.Lock()
+	eng := ses.eng
+	ses.mu.Unlock()
+	if p, ok := eng.(pider); ok && p.PID() > 0 {
+		fmt.Fprintf(&b, ", pid %d", p.PID())
+	}
+	if running && len(held) > 0 {
+		b.WriteString("; it ended " + strings.Join(held, ", "))
+	}
+	return b.String(), nil
 }

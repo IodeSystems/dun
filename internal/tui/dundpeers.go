@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -23,21 +22,11 @@ type dundPeerMsg struct {
 	next tea.Cmd
 }
 
-const dundUsage = "usage: /dund [peers | connect <host:port> | pair <code> | unpair <name> | name <name>]"
+const dundUsage = "usage: /dund " + dundpeer.SlashUsage
 
 func dundSlash(_ *tuiModel, args []string) tea.Cmd {
-	op := proto.DundPeer{Op: "peers"}
-	if len(args) > 0 {
-		op.Op = strings.ToLower(args[0])
-		op.Arg = strings.Join(args[1:], " ")
-	}
-	switch op.Op {
-	case "peers", "status":
-	case "connect", "pair", "unpair", "name":
-		if op.Arg == "" {
-			return func() tea.Msg { return dundPeerMsg{text: dundUsage, err: true} }
-		}
-	default:
+	op, ok := dundpeer.ParseSlash(args)
+	if !ok {
 		return func() tea.Msg { return dundPeerMsg{text: dundUsage, err: true} }
 	}
 	return dundPeerAsk(op)
@@ -57,14 +46,14 @@ func dundPeerAsk(op proto.DundPeer) tea.Cmd {
 			var text string
 			switch {
 			case st.Connect != nil:
-				text = dundcli.FormatConnect(*st.Connect)
+				text = dundpeer.FormatConnect(*st.Connect)
 			case st.Said != "":
 				text = st.Said
 			default:
-				text = dundcli.FormatPeers(st)
+				text = dundpeer.FormatPeers(st)
 			}
 			ch <- dundPeerMsg{text: text, err: st.Connect != nil && st.Connect.State == "failed"}
-			return !dundcli.ConnectDone(st)
+			return !dundpeer.ConnectDone(st)
 		})
 		if dundcli.IsNoDund(err) {
 			ch <- dundPeerMsg{text: "dund is not running", err: true}

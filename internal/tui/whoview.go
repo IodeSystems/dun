@@ -13,6 +13,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/dundcli"
+	"github.com/iodesystems/dun/internal/sesslist"
 	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/proto"
 )
@@ -74,28 +75,13 @@ func (v *whoView) rows() []whoRow {
 	narrow := v.width > 0 && v.width < narrowW
 	var out []whoRow
 	self := whoRow{kind: "self"}
-	self.head, self.sub, self.body = sessionRow(v.name(), v.selfRow, true, narrow)
+	self.head, self.sub, self.body = sesslist.WhoSession(v.name(), v.selfRow, true, narrow)
 	self.match = strings.ToLower(v.name() + " " + self.body)
 	out = append(out, self)
 	for i, a := range v.agents {
-		glyph := "├─ "
-		if i == len(v.agents)-1 {
-			glyph = "└─ "
-		}
 		r := whoRow{kind: "agent"}
-		label := fmt.Sprintf("#%d %s", a.id, a.state)
-		if s := a.elapsed(v.now); s > 0 {
-			label += " " + compactDur(s)
-		}
-		if a.tokens > 0 {
-			label += " " + compactTokens(a.tokens)
-		}
-		detail := a.status // what it is doing beats what it was asked (agentActRow)
-		if detail == "" {
-			detail = a.prompt
-		}
-		detail = oneLineOf(detail)
-		r.head = "  " + glyph + label
+		label, detail := sesslist.WhoAgent(a.id, a.state, a.elapsed(v.now), a.tokens, a.status, a.prompt)
+		r.head = "  " + sesslist.WhoBranch(i, len(v.agents)) + label
 		if narrow {
 			r.sub = detail
 		} else if detail != "" {
@@ -117,60 +103,15 @@ func (v *whoView) rows() []whoRow {
 	for i := range v.peers {
 		p := &v.peers[i]
 		r := whoRow{kind: "peer"}
-		r.head, r.sub, r.body = sessionRow(p.Name, p, false, narrow)
+		r.head, r.sub, r.body = sesslist.WhoSession(p.Name, p, false, narrow)
 		r.match = strings.ToLower(p.Name + " " + r.body)
 		out = append(out, r)
 	}
 	for _, l := range v.listeners {
-		out = append(out, whoRow{kind: "listener", head: l + "  listener (dun msg)",
-			body:  "a listener: a script, a person or an agent that runs `dun msg --name " + l + "` in a shell; dun_msg and `dun msg " + l + " …` reach it",
-			match: strings.ToLower(l + " listener")})
+		head, body := sesslist.WhoListener(l)
+		out = append(out, whoRow{kind: "listener", head: head, body: body, match: strings.ToLower(l + " listener")})
 	}
 	return out
-}
-
-// sessionRow is a session's head, its narrow second line and its details.
-func sessionRow(name string, p *proto.PeerSession, you, narrow bool) (head, sub, body string) {
-	head = name
-	if you {
-		head += "  (you)"
-	}
-	if p == nil {
-		return head, "", name + "\n\nthis session"
-	}
-	facts := p.State
-	if p.Attached > 0 {
-		facts += fmt.Sprintf(" · %d attached", p.Attached)
-	}
-	if p.Worktree != "" {
-		facts += " · wt " + p.Branch
-	} else if p.Branch != "" {
-		facts += " · " + p.Branch
-	}
-	task := oneLineOf(p.Task)
-	if narrow {
-		sub = facts
-		if task != "" {
-			sub += " · " + task
-		}
-	} else {
-		head += "  " + facts
-		if task != "" {
-			head += "  " + task
-		}
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s\nid: %s\nstate: %s · %d attached\nworkspace: %s", name, p.ID, p.State, p.Attached, p.Workspace)
-	if p.Branch != "" {
-		fmt.Fprintf(&b, "\nbranch: %s", p.Branch)
-	}
-	if p.Worktree != "" {
-		fmt.Fprintf(&b, "\nworktree: %s", p.Worktree)
-	}
-	if p.Task != "" {
-		fmt.Fprintf(&b, "\n\ntask:\n%s", p.Task)
-	}
-	return head, sub, b.String()
 }
 
 func oneLineOf(s string) string { return textfmt.OneLine(s) }
@@ -226,17 +167,17 @@ func (v *whoView) page() pageDoc {
 func (v *whoView) lines(_ *tuiModel, w int) []string {
 	live := 0
 	for _, a := range v.agents {
-		if proto.AgentBusy(a.state) || a.state == "idle" {
+		if sesslist.WhoAgentLive(a.state) {
 			live++
 		}
 	}
 	out := wrapToRows(stHeader.Render("/who")+StDim.Render(" · ")+"you are "+v.name(), w)
-	counts := fmt.Sprintf("%d sub-agents (%d live)", len(v.agents), live)
+	counts := sesslist.WhoAgentCounts(len(v.agents), live)
 	switch {
 	case v.loading:
 		counts += " · asking dund for the other sessions…"
 	case v.err == "":
-		counts += fmt.Sprintf(" · %d other sessions · %d listeners", len(v.peers), len(v.listeners))
+		counts += " · " + sesslist.WhoOtherCounts(len(v.peers), len(v.listeners))
 	}
 	out = append(out, wrapToRows(StDim.Render(counts), w)...)
 	if v.err != "" {

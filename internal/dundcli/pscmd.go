@@ -11,16 +11,14 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
-	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/mcpserver"
-	"github.com/iodesystems/dun/internal/numfmt"
 	"github.com/iodesystems/dun/internal/procps"
+	"github.com/iodesystems/dun/internal/pssample"
 	"github.com/iodesystems/dun/proto"
 	"github.com/iodesystems/dun/release"
 )
@@ -35,9 +33,6 @@ func addPS(root *cobra.Command, l *loader) {
 	}
 	root.AddCommand(psCmd(l))
 }
-
-// sampleWindow is how long CPU and IO are measured over for one table.
-const sampleWindow = time.Second
 
 func psCmd(l *loader) *cobra.Command {
 	var asJSON bool
@@ -107,20 +102,16 @@ func parseInterval(s string) (time.Duration, error) {
 	return d, nil
 }
 
-// PSView is one table's worth: what it shows and what it says about it.
-type PSView struct {
-	At       time.Time      `json:"at"`
-	Window   float64        `json:"window_sec"`
-	Groups   []procps.Group `json:"groups"`
-	Sessions int            `json:"sessions"`
-	Note     string         `json:"note,omitempty"`
-	// List is dund's answer (nil: dund did not answer); the interactive
-	// view reads each session's workspace from it.
-	List *proto.ProcsList `json:"-"`
-	// Tools is where each of dun's tools comes from (pinned, override,
-	// missing) and its path, as dund's engines resolve it: the same code, in
-	// the same DUN_HOME (mcpserver.ResolveTool). One reading, not watched.
-	Tools []mcpserver.Resolved `json:"tools,omitempty"`
+// PSView is one table's worth (pssample.View).
+type PSView = pssample.View
+
+// PSSampler reads `dun ps`'s table for a screen inside another program
+// (the TUI's /ps), each reading rated against the one before.
+type PSSampler = pssample.Sampler
+
+// NewPSSampler is a sampler of the dund at DUN_HOME home.
+func NewPSSampler(home string) *PSSampler {
+	return pssample.NewSampler((&loader{home: home}).fetchProcs)
 }
 
 // toolLines are PSView.Tools as the table's footer: "tools: poly-lsp-mcp
@@ -160,7 +151,7 @@ func managedTools() []mcpserver.Resolved {
 // PSSource is what the interactive view (Interactive) reads and acts with.
 type PSSource struct {
 	// Sample is the next reading, rated against the one before it (the
-	// first waits sampleWindow), with the table it was read from.
+	// first waits pssample.Window), with the table it was read from.
 	Sample func() (PSView, procps.Snapshot, error)
 	// StopSession stops a session's engine through dund.
 	StopSession func(id string) error
@@ -174,102 +165,8 @@ type PSSource struct {
 // binary): the redrawn table.
 var Interactive func(ctx context.Context, src PSSource) error
 
-// sample reads dund's sessions and the table, rated against prev (or
-// against a reading sampleWindow before, when prev is empty).
-func sample(l *loader, prev procps.Snapshot, rc *rootsCache) (PSView, procps.Snapshot, error) {
-	if prev.Procs == nil {
-		s, err := procps.Read()
-		if err != nil {
-			return PSView{}, prev, err
-		}
-		prev = s
-		time.Sleep(sampleWindow)
-	}
-	list, lerr := fetchProcs(l)
-	cur, err := procps.Read()
-	if err != nil {
-		return PSView{}, prev, err
-	}
-	rows := procps.Attribute(cur, list, procps.Cwd)
-	procps.Apply(rows, procps.Rates(prev, cur))
-	if d := procps.PolyDaemon(cur); d != nil {
-		roots, rerr := rc.get(d, cur.At)
-		procps.AttachRoots(rows, d.PID, roots, rerr, list)
-	}
-	var sessions []proto.ProcSession
-	if list != nil {
-		sessions = list.Sessions
-		procps.AttachRag(rows, list.DundPID, list.Rag, sessions, cur.At)
-	}
-	// The raglit daemon's indexes: `raglit status --json --all` with dun's
-	// login token, at most every rootsEvery.
-	if d := procps.RaglitDaemon(cur); d != nil {
-		r, rerr := rc.getRaglit(d, cur.At)
-		procps.AttachRaglit(rows, d.PID, r, rerr, sessions, cur.At)
-	}
-	v := PSView{At: cur.At, Window: cur.At.Sub(prev.At).Seconds(), Groups: procps.Groups(rows), List: list}
-	if list != nil {
-		v.Sessions = len(list.Sessions)
-	}
-	var notes []string
-	if lerr != nil {
-		notes = append(notes, "sessions unknown, only the shared daemons and orphans are shown: "+lerr.Error())
-	}
-	if procps.IONote != "" {
-		notes = append(notes, procps.IONote)
-	}
-	v.Note = strings.Join(notes, "; ")
-	return v, cur, nil
-}
-
-// rootsEvery is the least time between two `poly-lsp-mcp status` runs in
-// --watch: it walks the daemon's status files.
-const rootsEvery = 10 * time.Second
-
-// rootsCache holds the last reading of the daemon's roots (or its failure).
-type rootsCache struct {
-	at    time.Time
-	pid   int
-	roots []procps.Root
-	err   error
-	read  func(*procps.Proc) ([]procps.Root, error) // procps.ReadRoots; tests replace it
-
-	ragAt   time.Time
-	ragPID  int
-	rag     *procps.RaglitReading
-	ragErr  error
-	readRag func(*procps.Proc, time.Time) (*procps.RaglitReading, error) // tests replace it
-}
-
-// getRaglit is the raglit daemon's last status, read at most every rootsEvery.
-func (c *rootsCache) getRaglit(d *procps.Proc, now time.Time) (*procps.RaglitReading, error) {
-	if c.ragPID != d.PID || c.ragAt.IsZero() || now.Sub(c.ragAt) >= rootsEvery {
-		read := c.readRag
-		if read == nil {
-			read = func(d *procps.Proc, now time.Time) (*procps.RaglitReading, error) {
-				return procps.ReadRaglit(d, harness.RaglitTokenEnv(), now)
-			}
-		}
-		c.rag, c.ragErr = read(d, now)
-		c.ragAt, c.ragPID = now, d.PID
-	}
-	return c.rag, c.ragErr
-}
-
-func (c *rootsCache) get(d *procps.Proc, now time.Time) ([]procps.Root, error) {
-	if c.pid != d.PID || c.at.IsZero() || now.Sub(c.at) >= rootsEvery {
-		read := c.read
-		if read == nil {
-			read = procps.ReadRoots
-		}
-		c.roots, c.err = read(d)
-		c.at, c.pid = now, d.PID
-	}
-	return c.roots, c.err
-}
-
 func psOnce(l *loader, w io.Writer, asJSON bool) error {
-	v, _, err := sample(l, procps.Snapshot{}, &rootsCache{})
+	v, _, err := pssample.Read(l.fetchProcs, procps.Snapshot{}, &pssample.Cache{})
 	if err != nil {
 		return err
 	}
@@ -280,7 +177,7 @@ func psOnce(l *loader, w io.Writer, asJSON bool) error {
 		return enc.Encode(v)
 	}
 	width, _ := termSize(w)
-	_, err = io.WriteString(w, render(v, width, 0)+"\n"+toolLines(v.Tools))
+	_, err = io.WriteString(w, pssample.Render(v, width, 0)+"\n"+toolLines(v.Tools))
 	return err
 }
 
@@ -289,11 +186,11 @@ func psWatch(ctx context.Context, l *loader, w io.Writer, asJSON bool, every tim
 		ctx = context.Background()
 	}
 	var prev procps.Snapshot
-	rc := &rootsCache{}
+	rc := &pssample.Cache{}
 	if !asJSON && Interactive != nil && isTTY(w) && isTTY(os.Stdin) {
 		return Interactive(ctx, PSSource{
 			Sample: func() (PSView, procps.Snapshot, error) {
-				v, cur, err := sample(l, prev, rc)
+				v, cur, err := pssample.Read(l.fetchProcs, prev, rc)
 				if err == nil {
 					prev = cur
 				}
@@ -306,7 +203,7 @@ func psWatch(ctx context.Context, l *loader, w io.Writer, asJSON bool, every tim
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
 	defer stop()
 	for {
-		v, cur, err := sample(l, prev, rc)
+		v, cur, err := pssample.Read(l.fetchProcs, prev, rc)
 		if err != nil {
 			return err
 		}
@@ -318,7 +215,7 @@ func psWatch(ctx context.Context, l *loader, w io.Writer, asJSON bool, every tim
 		} else {
 			width, height := termSize(w)
 			// Home, clear, the table: a redraw in place, as top does.
-			fmt.Fprint(w, "\x1b[H\x1b[2J"+render(v, width, height))
+			fmt.Fprint(w, "\x1b[H\x1b[2J"+pssample.Render(v, width, height))
 		}
 		select {
 		case <-ctx.Done():
@@ -326,61 +223,6 @@ func psWatch(ctx context.Context, l *loader, w io.Writer, asJSON bool, every tim
 		case <-time.After(every):
 		}
 	}
-}
-
-// render is the table and its footer, cut to height lines (0: all).
-func render(v PSView, width, height int) string {
-	body := procps.Table(v.Groups, width)
-	foot := v.Footer()
-	if height > 0 {
-		lines := strings.Split(strings.TrimRight(body, "\n"), "\n")
-		room := height - 1 - strings.Count(foot, "\n") - 1
-		if room > 0 && len(lines) > room {
-			lines = append(lines[:room-1], fmt.Sprintf("… %d more lines", len(lines)-room+1))
-		}
-		body = strings.Join(lines, "\n") + "\n"
-	}
-	return body + "\n" + foot + "\n"
-}
-
-// Footer is the line under the table (and the note, when there is one).
-func (v PSView) Footer() string {
-	n := 0
-	for _, g := range v.Groups {
-		n += len(g.Rows)
-	}
-	foot := fmt.Sprintf("%s, %s running; CPU%% and IO over %.1fs; %s",
-		numfmt.Plural(n, "process", "processes"), numfmt.Plural(v.Sessions, "session", "sessions"), v.Window, v.At.Format("15:04:05"))
-	if v.Note != "" {
-		foot += "\n" + v.Note
-	}
-	return foot
-}
-
-// PSSampler reads `dun ps`'s table for a screen inside another program
-// (the TUI's /ps), each reading rated against the one before. Sample may
-// block (the first waits a second to measure); call it off the UI loop.
-type PSSampler struct {
-	mu   sync.Mutex
-	l    *loader
-	prev procps.Snapshot
-	rc   *rootsCache
-}
-
-// NewPSSampler is a sampler of the dund at DUN_HOME home.
-func NewPSSampler(home string) *PSSampler {
-	return &PSSampler{l: &loader{home: home}, rc: &rootsCache{}}
-}
-
-// Sample is the next reading.
-func (s *PSSampler) Sample() (PSView, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	v, cur, err := sample(s.l, s.prev, s.rc)
-	if err == nil {
-		s.prev = cur
-	}
-	return v, err
 }
 
 // termSize is w's terminal size, else $COLUMNS wide; 0, 0 when w is not a
@@ -434,7 +276,7 @@ func stopSession(l *loader, id string) error {
 }
 
 // fetchProcs asks dund for its running sessions.
-func fetchProcs(l *loader) (*proto.ProcsList, error) { return FetchProcs(l.socket()) }
+func (l *loader) fetchProcs() (*proto.ProcsList, error) { return FetchProcs(l.socket()) }
 
 // FetchProcs asks the dund at socket for its running sessions and its
 // retrieval's state (what dun ps shows).

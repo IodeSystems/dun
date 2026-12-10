@@ -125,6 +125,17 @@ func KTokens(n int) string {
 	return strconv.Itoa(n)
 }
 
+// KTok is a token count with its unit: 940t, 18.4kt.
+func KTok(n int) string { return KTokens(n) + "t" }
+
+// MinSec is a short running time: 42s, 3m07s.
+func MinSec(sec int) string {
+	if sec < 60 {
+		return fmt.Sprintf("%ds", sec)
+	}
+	return fmt.Sprintf("%dm%02ds", sec/60, sec%60)
+}
+
 // Money is an amount with thousands separators and two decimals.
 func Money(f float64) string {
 	cents := int64(math.Round(f * 100))

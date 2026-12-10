@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net"
 	"path/filepath"
 	"regexp"
@@ -184,10 +185,66 @@ func TestPeerCommandsOffline(t *testing.T) {
 	if err != nil || st.Name != "slate" || st.Fingerprint != "" {
 		t.Fatalf("%+v %v", st, err)
 	}
-	if s := FormatPeers(st); !strings.Contains(s, "made at dund's first start") || !strings.Contains(s, "no peers") {
+	if s := dundpeer.FormatPeers(st); !strings.Contains(s, "made at dund's first start") || !strings.Contains(s, "no peers") {
 		t.Fatal(s)
 	}
 	if err := peerAsk(l, out, proto.DundPeer{Op: "connect", Arg: "h:1"}, nil); err == nil || !strings.Contains(err.Error(), "not running") {
 		t.Fatalf("connect with no dund: %v", err)
 	}
+}
+
+// dund's /dund (a client's dund_command, the ACP bridge's) runs the same
+// peer ops: connect answers with the code and the other dund's key while
+// the pairing waits on in dund; the code typed there links them, and
+// /dund peers shows it.
+func TestDundSlashCommandConnect(t *testing.T) {
+	la, _ := peerHome(t, "anvil")
+	lb, bAddr := peerHome(t, "basalt")
+	nc, err := net.Dial("unix", la.socket())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nc.Close()
+	sc := bufio.NewScanner(nc)
+	run := func(cid, line string) string {
+		t.Helper()
+		_ = json.NewEncoder(nc).Encode(proto.NewCommand(cid, &proto.DundCommand{Line: line}))
+		_ = nc.SetReadDeadline(time.Now().Add(20 * time.Second))
+		for sc.Scan() {
+			var ev proto.Event
+			if json.Unmarshal(sc.Bytes(), &ev) != nil || ev.Re != cid {
+				continue
+			}
+			switch p := ev.Payload.(type) {
+			case *proto.DundReply:
+				return p.Text
+			case *proto.Ack:
+				t.Fatalf("/%s: %s", line, p.Error)
+			}
+		}
+		t.Fatalf("/%s: no answer: %v", line, sc.Err())
+		return ""
+	}
+
+	got := run("c", "dund connect "+bAddr)
+	m := regexp.MustCompile(`code: ([A-Z0-9]{3}-[A-Z0-9]{3})`).FindStringSubmatch(got)
+	if m == nil {
+		t.Fatalf("/dund connect:\n%s", got)
+	}
+	bKey := dundpeer.PeekFingerprint(filepath.Join(lb.home, "dund"))
+	if bKey == "" || !strings.Contains(got, "pairing with basalt (key "+bKey+")") {
+		t.Fatalf("/dund connect does not show basalt's key %q:\n%s", bKey, got)
+	}
+	t.Logf("/dund connect:\n%s", got)
+	if err := peerAsk(lb, &syncBuf{}, proto.DundPeer{Op: "pair", Arg: m[1]}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var peers string
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if peers = run(fmt.Sprintf("p%d", time.Now().UnixNano()), "dund peers"); regexp.MustCompile(`basalt\s+\S+\s+connected`).MatchString(peers) {
+			t.Logf("/dund peers:\n%s", peers)
+			return
+		}
+	}
+	t.Fatalf("/dund peers after the pairing:\n%s", peers)
 }

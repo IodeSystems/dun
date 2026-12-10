@@ -115,6 +115,10 @@ type session struct {
 	// agentDirs are the live (running or idle) sub-agents that work in a
 	// tree of their own or run on a model tier, for dun ps (procs.go).
 	agentDirs []proto.ProcAgent
+	// agentList is every sub-agent the engine last said (its agents
+	// event), at agentsAt, for /who (commands.go).
+	agentList []proto.AgentInfo
+	agentsAt  time.Time
 	// resume is the message a restart left for this session's agent: it was
 	// working when dund stopped, and is woken with it on the next start
 	// (persisted in the registry). Guarded by actMu, a leaf lock.
@@ -258,6 +262,7 @@ func (s *session) track(ev proto.Event) {
 		}
 	case *proto.Agents:
 		s.agents, s.agentDirs = nil, nil
+		s.agentList, s.agentsAt = slices.Clone(p.Agents), time.Now()
 		for _, a := range p.Agents {
 			if proto.AgentBusy(a.State) { // waiting on its jobs is working too
 				s.agents = append(s.agents, a)
@@ -270,7 +275,7 @@ func (s *session) track(ev proto.Event) {
 		if p.State != "started" {
 			// The next engine says again whether it sends turn_state.
 			s.inTurn, s.asking, s.ask, s.jobs, s.agents, s.turnStated = false, false, nil, nil, nil, false
-			s.agentDirs = nil
+			s.agentDirs, s.agentList = nil, nil
 			s.calls = nil
 		}
 	}

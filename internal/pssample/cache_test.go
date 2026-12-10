@@ -1,4 +1,4 @@
-package dundcli
+package pssample
 
 import (
 	"errors"
@@ -8,11 +8,11 @@ import (
 	"github.com/iodesystems/dun/internal/procps"
 )
 
-// --watch runs poly-lsp-mcp status at most every rootsEvery, failures
+// --watch runs poly-lsp-mcp status at most every RootsEvery, failures
 // included, and again for a new daemon.
 func TestRootsCache_Interval(t *testing.T) {
 	runs := 0
-	c := &rootsCache{read: func(*procps.Proc) ([]procps.Root, error) {
+	c := &Cache{read: func(*procps.Proc) ([]procps.Root, error) {
 		runs++
 		return nil, errors.New("down")
 	}}

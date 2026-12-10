@@ -539,7 +539,7 @@ func (c *conn) handle(cmd proto.Command) {
 		// dund's own slash command (commands.go). /sessions reads
 		// transcripts' ends: the connection keeps reading meanwhile.
 		go func() {
-			text, err := svc.RunCommand(c.who, cmd.Session, p.Line)
+			text, err := c.srv.RunCommand(c.who, cmd.Session, p.Line)
 			if err != nil {
 				c.ack(cmd, cmd.Session, err)
 				return

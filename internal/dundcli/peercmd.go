@@ -9,7 +9,6 @@ import (
 	"net"
 	"path/filepath"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -140,78 +139,6 @@ func PeerCall(sock string, op proto.DundPeer, wait time.Duration, each func(prot
 // IsNoDund: PeerCall found no dund.
 func IsNoDund(err error) bool { return errors.Is(err, errNoDund) }
 
-// ConnectDone: a connect's reply that ends it.
-func ConnectDone(st proto.DundPeers) bool { return st.Connect == nil || st.Connect.State != "waiting" }
-
-// FormatPeers is DundPeers for a person: this dund, its peers, and the
-// pairings that wait here.
-func FormatPeers(st proto.DundPeers) string {
-	var b strings.Builder
-	key := st.Fingerprint
-	if key == "" {
-		key = "(made at dund's first start)"
-	}
-	fmt.Fprintf(&b, "this dund: %s  key %s\n", st.Name, key)
-	if len(st.Peers) == 0 {
-		b.WriteString("no peers: pair one with dun dund connect <host:port> (or /dund connect)\n")
-	} else {
-		w := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(w, "PEER\tKEY\tSTATE\tADDRESS\tLAST SEEN")
-		var why []string
-		for _, p := range st.Peers {
-			name := p.Name
-			if p.Claims != "" {
-				name += " (calls itself " + p.Claims + ")"
-			}
-			state := p.State
-			if p.Error != "" && p.State == dundpeer.StateOffline {
-				why = append(why, "  "+p.Name+": "+p.Error)
-			}
-			addr := p.Addr
-			if addr != "" && !p.Dial {
-				addr = "from " + addr
-			}
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", name, p.Fingerprint, state, orDash(addr), seen(p.LastSeen))
-		}
-		_ = w.Flush()
-		for _, l := range why {
-			b.WriteString(l + "\n")
-		}
-	}
-	for _, p := range st.Waiting {
-		fmt.Fprintf(&b, "waiting here: %s (key %s) from %s asks to pair until %s: dun dund pair <the code its connect shows>\n",
-			p.Name, p.Fingerprint, p.Addr, p.Expires.Local().Format("15:04:05"))
-	}
-	return strings.TrimRight(b.String(), "\n")
-}
-
-// FormatConnect is a connect's progress.
-func FormatConnect(c proto.DundPeerConnect) string {
-	switch c.State {
-	case "waiting":
-		return fmt.Sprintf("pairing with %s (key %s)\n\n  code: %s\n\nOn %s, run: dun dund pair %s   (until %s)\n"+
-			"Check that the key matches what `dun dund status` prints there.",
-			c.Name, c.Fingerprint, c.Code, c.Name, c.Code, c.Expires.Local().Format("15:04:05"))
-	case "linked":
-		return fmt.Sprintf("linked with %s (key %s)", c.Name, c.Fingerprint)
-	}
-	return "connect failed: " + c.Error
-}
-
-func orDash(s string) string {
-	if s == "" {
-		return "-"
-	}
-	return s
-}
-
-func seen(t time.Time) string {
-	if t.IsZero() {
-		return "-"
-	}
-	return t.Local().Format("2006-01-02 15:04")
-}
-
 func peerDir(l *loader) string { return filepath.Join(l.home, "dund") }
 
 // peerAsk runs op on the running dund and prints its answer; offline, when
@@ -224,8 +151,8 @@ func peerAsk(l *loader, out io.Writer, op proto.DundPeer, offline func() error) 
 	}
 	err := PeerCall(l.socket(), op, wait, func(st proto.DundPeers) bool {
 		if st.Connect != nil {
-			fmt.Fprintln(out, FormatConnect(*st.Connect))
-			if !ConnectDone(st) {
+			fmt.Fprintln(out, dundpeer.FormatConnect(*st.Connect))
+			if !dundpeer.ConnectDone(st) {
 				return true
 			}
 			if st.Connect.State == "failed" {
@@ -236,7 +163,7 @@ func peerAsk(l *loader, out io.Writer, op proto.DundPeer, offline func() error) 
 			fmt.Fprintln(out, st.Said)
 		}
 		if op.Op == "status" || op.Op == "peers" {
-			fmt.Fprintln(out, FormatPeers(st))
+			fmt.Fprintln(out, dundpeer.FormatPeers(st))
 		}
 		return false
 	})
@@ -269,7 +196,7 @@ func statusCmd(l *loader) *cobra.Command {
 			}
 			return peerAsk(l, out, proto.DundPeer{Op: "status"}, func() error {
 				st, err := offlinePeers(peerDir(l))
-				fmt.Fprintln(out, FormatPeers(st))
+				fmt.Fprintln(out, dundpeer.FormatPeers(st))
 				return err
 			})
 		},
@@ -285,7 +212,7 @@ func peersCmd(l *loader) *cobra.Command {
 			out := cmd.OutOrStdout()
 			return peerAsk(l, out, proto.DundPeer{Op: "peers"}, func() error {
 				st, err := offlinePeers(peerDir(l))
-				fmt.Fprintln(out, FormatPeers(st)+"\n(dund is not running: every peer is offline)")
+				fmt.Fprintln(out, dundpeer.FormatPeers(st)+"\n(dund is not running: every peer is offline)")
 				return err
 			})
 		},

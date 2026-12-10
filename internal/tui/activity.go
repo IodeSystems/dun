@@ -27,6 +27,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/iodesystems/dun/internal/numfmt"
 	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/proto"
 )
@@ -776,19 +777,9 @@ func fitPlain(s string, n int) (string, bool) {
 	return b.String() + "…", true
 }
 
-func compactDur(sec int) string {
-	if sec < 60 {
-		return fmt.Sprintf("%ds", sec)
-	}
-	return fmt.Sprintf("%dm%02ds", sec/60, sec%60)
-}
+func compactDur(sec int) string { return numfmt.MinSec(sec) }
 
-func compactTokens(n int) string {
-	if n < 1000 {
-		return fmt.Sprintf("%dt", n)
-	}
-	return fmt.Sprintf("%.1fkt", float64(n)/1000)
-}
+func compactTokens(n int) string { return numfmt.KTok(n) }
 
 // num decodes a JSON number, which arrives as float64 through encoding/json.
 func num(v any) int {
