@@ -175,7 +175,8 @@ func TestSealedLinkRefusesBadFrames(t *testing.T) {
 		"reflected": func(c Conn, p *path) {
 			// b's own direction: sealed with the key for b → a.
 			e, _ := json.Marshal(Envelope{ID: 2, Type: ReqPing})
-			c.WriteMsg(p.rx.seal(e))
+			rx := *p.rx // a copy: the test still reads b's frames with p.rx
+			c.WriteMsg(rx.seal(e))
 		},
 	}
 	for name, bad := range cases {
