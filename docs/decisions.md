@@ -4585,3 +4585,85 @@ stages 2 and 3, on the same link.
   skillSlash; tuiRuns lists them once; paletteFirst keeps /login and
   /provider first in setup, /logout last, and /skill last in tools, where
   they were as the TUI's. Both paths save through ApplyProviderOp.
+
+## Multi-host stage 2a: sealed link, transports, candidates, hub forwarding (Carl 2026-12-09)
+
+- **What**: the peer layer's foundation (docs/multi-host.md, "Stage 2a"
+  and "Bridges"). Every frame after the handshake is sealed end to end; the
+  link runs over a Transport interface (WebSocket; hub-forwarded streams;
+  a relay seam); each dund announces candidate addresses and either side
+  redials, dialling in parallel and keeping the best path; a dund linked
+  to two peers forwards a sealed link between them; hello carries caps and
+  a protocol range. Not session addressing (2b).
+- **Why**: Carl's ground rules (no plain text, verified peers, abstracted
+  transport) and his "it would work both directions depending on network
+  bullshit"; the transport and NAT notes on issue i_1m9ekyymv4zhqswrm8y6h1.
+- **The crypto: a signed ephemeral Diffie-Hellman, not Noise.** Each side
+  adds a fresh X25519 key to the stage-1 handshake; both ephemeral public
+  keys go into the transcript each side signs with its ed25519 key (as
+  TLS 1.3's CertificateVerify and SIGMA do); the shared secret goes through
+  HKDF-SHA256, salted with the transcript's hash, into one
+  ChaCha20-Poly1305 key per direction; each frame carries a counter the
+  receiver must see next. Why not Noise (flynn/noise, XX or IK):
+  - Noise's static keys are X25519; ours are the ed25519 keys people
+    already approved by fingerprint. Binding them means signing Noise's
+    handshake hash with ed25519 anyway, or converting keys, either way a
+    second identity scheme beside the one pairing uses.
+  - The stage-1 handshake already is a signed transcript with nonces,
+    roles and a commitment, which the pairing code needs (the dialler
+    commits before it sees the other's nonce). Adding the ephemeral keys to
+    it is a small change to reviewed code; Noise would sit beside it, with
+    the code derivation and the commitment still ours.
+  - No new dependency: crypto/ecdh and crypto/hkdf are the standard
+    library, and golang.org/x/crypto/chacha20poly1305 is in a module dun
+    already requires. flynn/noise is well made but is one more module, and
+    not cached here.
+  - The pieces are the textbook ones: ephemeral-ephemeral DH for forward
+    secrecy, both identities and both ephemerals signed (no unknown-key
+    share, no misbinding), a per-direction key (a frame reflected back
+    fails), an implicit-order counter in the nonce and the associated data
+    (replay, drop and reorder fail). What it does not give, and Noise XX
+    would: identity hiding (the keys and names cross in the clear, as in
+    stage 1). That is accepted: the keys are public, and the path is the
+    person's.
+- **The pairing code commits to both identity keys and both ephemeral
+  keys**: it is derived from the whole transcript, and the dialler's
+  commitment now covers its ephemeral key as well as its nonce, so neither
+  end of a middleman can grind it. A hub that forwards a pairing and swaps
+  any key shows two different codes (tested with a middle that keeps the
+  identity keys and swaps the ephemerals). Stage 1's derivation already
+  covered both identity keys; without the eph in the commitment a middle
+  could have ground its own ephemeral after seeing both nonces.
+- **Requests survive a path change by id**: the ids are the link's, not
+  the path's. Unanswered requests are sent again on the new path with
+  the same id, and the receiver answers an id once (in flight: ignored;
+  answered: the kept reply, last 1024). Chosen over making handlers
+  idempotent: 2b's requests start engines and run commands.
+- **One path per link, decided alike on both sides**: the path whose
+  dialler says it lost the current one; then the better kind; then the
+  lower dialler key; then the later dial. Link ids (sids) in the
+  handshake tell a restart (a new link, waiting requests fail) from a
+  redial (the same link, another path).
+- **Hub policy**: forwards only between two peers it is paired with and
+  linked to; the opener names the other by key; the other must take the
+  stream (fwd.open answered by it). Read as "both ends asked for that peer
+  by key": the target's taking it is its asking, and for an unpaired
+  opener it only offers pairing, which its person approves with the code.
+  Per opener 30 opens a minute and 16 streams. Hubs are on by default
+  (Config.NoForward turns it off); a hub is also discovered: a peer with
+  no working direct path is tried through every linked peer whose caps
+  have fwd.open.
+- **Relay**: a seam only (`ErrRelayPlanned`). Carl: a relay may run on the
+  iodesystems hz as a reference deployment of a supported bridge, possibly
+  not public; behind a reverse proxy on 443 (WebSocket, TLS ended by the
+  proxy), admitting dunds by ed25519 key with an optional allowlist, and
+  forwarding only sealed streams. So hub and relay share the fwd.* framing,
+  and a relay is a hub that holds no sessions.
+- **Candidates**: listener interface addresses (lan, public, overlay by
+  Tailscale's ranges or an overlay's interface name), `dun dund address`
+  entries (tunnel), the address connect dialled, hubs. No VPN embedded.
+  Polled every 30 s.
+- **Versions**: hello's `v` became `min`/`max` (this build 2..2; stage 1
+  was 1) and `caps`; a request is refused before sending when the peer
+  does not serve it. The handshake has its own version (`hs: 2`); a stage-1
+  dund is told which side to upgrade.

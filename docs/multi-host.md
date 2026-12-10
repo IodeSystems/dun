@@ -16,9 +16,10 @@ the link is symmetric once up. The person makes the path (ssh -L or -R, a
 VPN, a LAN address); dun runs no ssh. A one-way forward is enough: one
 connection carries both directions.
 
-Build order: (1) connect and pair, (2) addressing and forwarding
-(`<dund>:<id>`, `/new --on`), (3) `/dund transfer`. Stage 1 is built; 2 and
-3 are planned below.
+Build order: (1) connect and pair, (2a) the sealed link, transports,
+candidates and hub forwarding, (2b) addressing and forwarding sessions
+(`<dund>:<id>`, `/new --on`), (3) `/dund transfer`. Stages 1 and 2a are
+built; 2b and 3 are planned below.
 
 ## Ground rules (Carl 2026-12-09)
 
@@ -26,8 +27,8 @@ These hold for every peer link, whatever carries it:
 
 1. **No plain text.** Every byte after the handshake is sealed end to end
    between the two dunds' keys. A transport's own TLS (wss, a relay's,
-   a VPN's) is extra, never relied on. Stage 1 seals only the handshake;
-   stage 2 must fix that before anything else crosses the link.
+   a VPN's) is extra, never relied on. Stage 1 sealed only the handshake;
+   stage 2a seals every frame (below).
 2. **Verified peers.** A peer is known only by a key a person approved
    with the shown code and fingerprint. A path (hub, relay, tunnel) never
    vouches for a peer: a hub that forwards a pairing cannot change the
@@ -42,6 +43,11 @@ This peer layer is what every multi-host feature uses: addressing, nodes,
 spend, transfer.
 
 ## Stage 1, as built
+
+Stage 2a (below) replaced parts of this: the handshake gained ephemeral
+keys and a version, every frame after it is sealed, hello's `v` became a
+range with caps, and either side redials. What follows is stage 1 as it
+was, with those parts marked.
 
 Code: `internal/dundpeer` (identity.go, store.go, wire.go, manager.go,
 dial.go, link.go); the commands in `internal/dundcli/peercmd.go`; /dund in
@@ -152,7 +158,8 @@ After the handshake the connection stays up as a `Link`. Either side sends
 requests on it (`Link.Call`), and `Manager.Handle(type, handler)` is where
 stage 2 adds its requests. Stage 1 has two:
 
-- `peer.hello` `{name, build, v}`: each side says it first, and it is
+- `peer.hello` `{name, build, v}` (2a: `{name, build, min, max, caps,
+  candidates}`, below): each side says it first, and it is
   answered at any `v`. A peer whose `v` is not this build's
   (`proto.Version`) shows as "linked, needs upgrade" and gets nothing
   else: every other request to or from it is refused.
@@ -161,7 +168,8 @@ stage 2 adds its requests. Stage 1 has two:
 Until a peer has said hello, only hello is answered. WebSocket pings every
 30 s keep the link alive; a read that waits past two of them ends it.
 
-**Reconnect**: the side that dialled redials with backoff (1 s doubling to
+**Reconnect** (2a: whichever side has a dialable candidate redials; see
+"Dialling either way"): the side that dialled redials with backoff (1 s doubling to
 a minute), from dund's start and after a link drops. The dialled side never
 dials back: the tunnel may only go one way. A second connection from the
 same peer replaces the first (the other side noticed a drop first).
@@ -183,7 +191,271 @@ same peer replaces the first (the other side noticed a drop first).
 With no dund running, status, peers, name and unpair read and write the
 files; connect and pair need dund (it holds the links and the codes).
 
-## Stage 2, planned: addressing and forwarding
+## Stage 2a, as built: sealed link, transports, candidates, hub forwarding
+
+Code: `internal/dundpeer`: wire.go (frames, transcript, code), handshake.go
+(both sides, over any Conn), seal.go, transport.go, link.go (paths,
+migration, requests), candidates.go, dial.go (connect, keepers, parallel
+dial), forward.go (hub forwarding), manager.go. Tests: dundpeer_test.go
+(stage 1's, updated), stage2_test.go. Decision: decisions.md, "Multi-host
+stage 2a".
+
+What changed from stage 1: the handshake (ephemeral keys, version 2), every
+frame after it is sealed, `peer.hello` carries caps and a version range in
+place of `v`, either side redials, and a link may run on any of several
+paths, through a hub too. A stage-1 dund and a 2a one do not link: each is
+told which side to upgrade.
+
+### Layers
+
+```
+requests, replies, notices   Link.Call, Manager.Handle     (link.go)
+the envelope (JSON)          Envelope                      (wire.go)
+sealing, per path            ChaCha20-Poly1305, counters   (seal.go)
+the handshake, per path      ed25519 signatures + X25519   (handshake.go)
+a transport's Conn           WebSocket | hub stream | relay (planned) | QUIC (later)
+```
+
+Identity, the handshake, sealing and the envelope are the same on every
+transport (ground rule 3).
+
+### Transports
+
+```go
+type Conn interface { // whole messages, in order, both ways
+    ReadMsg() ([]byte, error)
+    WriteMsg([]byte) error
+    SetReadDeadline(time.Time) error
+    Close() error
+    RemoteAddr() string
+}
+type Transport interface {
+    Dial(ctx context.Context, c Candidate, to ed25519.PublicKey) (Conn, error)
+}
+```
+
+Listening is whatever a transport accepts, handed to `Manager.Accept(conn,
+host)`, which runs the dialled side's handshake. One transport per
+candidate kind:
+
+- **WebSocket** (lan, public, overlay, tunnel): `ws://addr/peer`, or the
+  https/wss URL of a reverse proxy in front of the listener (hz,
+  cloudflared); TLS there is extra, never relied on. Its listener is
+  `/peer` on dund's HTTP listener (`ServeHTTP`).
+- **hub** (forward.go): a stream through a peer both ends are linked to.
+- **relay**: a seam (`ErrRelayPlanned`); see Bridges below.
+- QUIC over a punched UDP path would be one more Transport whose Conn is a
+  QUIC stream; nothing above it changes.
+
+### The handshake (version 2)
+
+```
+dialler → hs.open   {hs: 2, name, key, commit}     commit = SHA-256("dun-peer/2 commit" | nonce | eph)
+dialled → hs.open   {hs: 2, name, key, nonce, eph, sid, known}
+dialler → hs.reveal {nonce, eph, sid, path, seq, replaces}   must match the commit
+dialler → hs.auth {sig}, or hs.pair → hs.pending → (code typed there) → hs.paired → hs.auth
+dialled → hs.auth {sig}
+either  → hs.error {error}, and closes
+```
+
+- `eph` is each side's fresh X25519 key; `sid` is the link id each side
+  means (below); `path` is the candidate kind the dialler used and `seq`
+  its count of dials; `replaces` is the id of the path the dialler had and
+  lost.
+- The transcript each side signs (with its role) is both names, identity
+  keys, nonces, ephemeral keys and sids, and path, seq and replaces,
+  length-prefixed under "dun-peer/2".
+- **The code** is derived from that transcript, so it commits to both
+  identity keys and both ephemeral keys. The dialler commits to its nonce
+  and eph before it sees the other side's; the dialled side sends its own
+  before it sees the dialler's. A middleman, or a hub that forwards a
+  pairing, has one transcript with each side: if it swaps an identity key
+  or an ephemeral key, the code the dialler shows is not the one the
+  dialled side waits for (TestHubThatSwapsKeysShowsAnotherCode).
+- An `hs` other than 2 (stage 1 sends none) is refused, saying which side
+  to upgrade.
+
+### Sealing
+
+After hs.auth both sides derive, per path:
+
+```
+shared = X25519(dialler eph, dialled eph)
+salt   = SHA-256(transcript, role "keys")
+d2s    = HKDF-SHA256(shared, salt, "dun-peer/2 dialler to dialled"), 32 bytes
+s2d    = HKDF-SHA256(shared, salt, "dun-peer/2 dialled to dialler")
+```
+
+A sealed frame is `counter (8 bytes, big-endian) | ChaCha20-Poly1305(key,
+nonce = 0^4 | counter, plaintext = the envelope's JSON, ad = counter)`.
+Each direction counts from 0, and the receiver takes only the next
+counter: a frame replayed, dropped, reordered, tampered with, sealed for
+the other direction, or not sealed at all ends the path. The ephemeral
+private keys are not kept past the handshake, so a recorded path does not
+open with the identity keys (forward secrecy).
+
+### The link and its paths
+
+A `Link` is the sealed relationship with one peer; a path is one transport
+connection of it. At most one path is current.
+
+- **Link ids**: each side keeps one random sid per peer while it has a
+  link to it, and both are in the handshake. A path whose sids match the
+  live link joins it; otherwise (a restart on either side) a new link
+  replaces the old, whose waiting requests fail.
+- **Choosing a path** (`better`), decided alike on both sides: a path whose
+  `replaces` names the current one wins (its dialler lost that path, and
+  the other side may not know yet); then the better candidate kind; then
+  the path dialled by the lower identity key; then, of one dialler's, the
+  later dial. The loser is drained: `link.drain` says nothing more comes
+  on it, and it closes when the other side says the same (or after 5 s).
+  When both sides dial at once, this leaves one path, the same on both.
+- **Requests survive a path change**: ids are the link's, not the path's.
+  Every request still unanswered is sent again, with its id, on a new
+  current path; the receiver runs an id once (one in flight is not run
+  again; one answered gets its kept reply, of the last 1024), so a request
+  is neither lost nor run twice. Replies go on whatever path is current
+  when they are written.
+- **Lingering**: a link whose current path drops waits 30 s for a redial
+  before its requests fail (`ErrLinkClosed`).
+- **Keepalive**: a sealed `link.ping` every 30 s on each path; a read that
+  waits past two of them ends the path.
+
+### Hello, caps and versions
+
+`peer.hello` `{name, build, min, max, caps, candidates}`: said first on a
+link, again when the name or the candidates change, and answered at any
+version.
+
+- The two use the highest version both ranges hold (this build: 2..2).
+  With none, the link is up for hello only ("linked, needs upgrade"), and
+  says which side: the one whose max is below the other's min.
+- `caps` is every request type the side serves (hello, ping; fwd.open and
+  peer.list on a hub; whatever `Manager.Handle` adds). `Link.Call` refuses
+  a type the peer does not serve before sending it (`ErrNotServed`). This
+  replaces stage 1's "every request refused at another v".
+- `dun dund peers` shows each peer's build and path, and marks the older
+  side (by protocol, then by build version).
+
+### Candidates
+
+`{kind, addr, via, dialable}`, ranked best first:
+
+| kind | what |
+|---|---|
+| lan | a private address on an interface the listener is on |
+| public | a global address on such an interface |
+| overlay | Tailscale (100.64.0.0/10, fd7a:115c:a1e0::/48), or an interface named zt\*, wg\*, tailscale\*, nebula\*, utun\* |
+| tunnel | an address set with `dun dund address add <url>` (hz, cloudflared, ssh -L), and the address connect dialled |
+| hub | a peer that forwards (via: its key) |
+| relay | a relay (planned) |
+
+- A dund announces its listener's interface addresses (a wildcard
+  listener: every interface's; a loopback one: none) and its configured
+  addresses. A laptop with no listener and no address announces none and
+  only dials. Nothing embeds a VPN: an overlay is noticed by its
+  addresses.
+- Announced in hello; `dun dund status` lists them. Each peer's
+  last-known are kept in peers.json (`candidates`), with the hubs this
+  side reached it through (a peer's hello never sets a hub).
+- Interfaces are polled every 30 s (`NetworkChanged`); a change is
+  announced on every link, and every peer is tried again for a better
+  path.
+
+### Dialling either way
+
+Each peer has a keeper: whenever this side has a dialable candidate for
+the peer better than the link's current path (any, with no path), it dials
+them in parallel, happy-eyeballs style: best first, the next after 250 ms
+or as soon as one fails; the first to authenticate carries the link, and
+the others are called off. Without a link it backs off (1 s doubling to a
+minute); with one, a better path that does not answer is tried again on
+the next change. So whichever side can dial the other redials, and both
+may.
+
+A peer's candidates: what it announced, the address connect dialled, the
+hubs it was reached through, and every other linked peer whose caps have
+fwd.open (a hub it may be reachable through; the hub refuses if not).
+
+### Hub forwarding
+
+A dund linked to both A and C carries an A↔C connection as an opaque
+stream inside its own sealed links:
+
+```
+A → hub  fwd.open  {to: C's key, s}     request; s is A's stream id on the A–hub link
+hub → C  fwd.open  {from: A's key, s}   request; C answers once it takes the stream
+either   fwd.data  {s, own, d}          notice: d is one message of the stream
+either   fwd.close {s, own, error}      notice: the stream is over
+```
+
+- A stream id is the opener's on that link; `own` says the frame's sender
+  chose it, so the two sides' ids never meet.
+- The stream carries A and C's own handshake, then frames sealed with A
+  and C's keys. The hub sees the handshake's public values (names, keys,
+  nonces, ephemeral public keys), never a link's plaintext (test: a known
+  payload is in nothing the hub opens). C runs the dialled side's
+  handshake on the stream: a paired peer links; any other gets only
+  pairing, rate-limited per hub and key, with the code typed on C.
+- Policy: the hub forwards only between two peers it is paired with and
+  linked to, only when the opener names the other by key
+  (`fwd.open {to}`), and only when the other takes it. Per opener: 30
+  opens a minute and 16 streams at once. A stream whose reader falls
+  behind (256 messages queued) is closed.
+- `dun dund connect <hub>/<peer>` pairs through a linked hub: `peer.list`
+  asks the hub for its linked peers (name and key); `<peer>` is a name
+  there, or a fingerprint. The peer is kept with the hub as a candidate.
+- `Config.NoForward` turns the hub role off (the dund then neither
+  forwards nor takes forwarded streams).
+
+### Commands (added)
+
+- `dun dund address [add|remove <url>]`, `/dund address`: the configured
+  addresses; announced at once when dund runs.
+- `dun dund status`: also this dund's build and candidates.
+- `dun dund peers`: also each peer's path and build (the older side
+  marked), and which side needs the upgrade.
+- `dun dund connect <hub>/<peer>`: pair or link through a hub.
+
+### Not in 2a
+
+- Session addressing and forwarding (`<dund>:<id>`, `/new --on`): stage
+  2b, on `Manager.Handle` and the `more` replies. A stream of `more`
+  replies is not resent on a path change (only whole requests are); 2b
+  resumes event streams by seq, as dund does now.
+- A forwarded stream's frames are notices, not requests: if the hub's own
+  link changes path mid-stream, a lost frame breaks the inner path's
+  counter, and the inner link redials. No byte-rate limit on a hub yet.
+- A dialled side that loses its path and cannot dial back (a laptop's
+  home) waits for the dialler to notice (its read deadline, about a
+  minute), as in stage 1.
+- The web listener's public URL is not announced by itself: set it with
+  `dun dund address add`.
+
+## Bridges
+
+Ways two dunds that cannot dial each other directly still link. All sit
+behind the Transport interface, and all carry only sealed streams:
+
+- **Overlays** (Tailscale/Headscale, ZeroTier, Nebula, WireGuard): used
+  where installed, never embedded; their addresses are candidates.
+- **Tunnels the person sets up** (ssh -L/-R, hz, cloudflared): a tunnel
+  candidate, `dun dund address add`.
+- **Hub forwarding** (built in 2a): any peer linked to both.
+- **Relay (planned)**: a hub that holds no sessions. A reference
+  deployment may run on the iodesystems hz, and need not be public. It
+  sits behind a reverse proxy on https 443, speaking WebSocket, with the
+  proxy ending TLS (the link never relies on it). It admits dunds by their
+  ed25519 keys, with an optional allowlist so it can stay private, links
+  to each with the same handshake and sealing, and forwards only
+  already-sealed streams, with exactly the hub's fwd.* framing. A relay
+  candidate is `{kind: relay, addr: <its URL>, via: <its key>}`; dialling
+  one is: link to the relay, then fwd.open to the peer's key. In 2a only
+  the seam exists: the relay kind's transport answers `ErrRelayPlanned`.
+- **Punched UDP** (later): STUN for the reflexive address, ICE, then QUIC
+  over the punched path, signalled through a hub or the relay.
+
+## Stage 2b, planned: addressing and forwarding sessions
 
 - A session is `<dund>:<id>`; bare `<id>` is local. Everything that takes a
   session takes this: `dun --resume basalt:abc`, `/sessions` (grouped by
@@ -197,17 +469,10 @@ files; connect and pair need dund (it holds the links and the codes).
   `/new --on basalt`. With no path, the peer finds its own checkout of the
   local project by identity (git root commit), and refuses with its
   project list when it has none.
-- No transitive routing: to reach C from A, connect A to C.
-- **First, before any command crosses the link: protect the channel.**
-  Stage 1 authenticates the handshake only; the messages after it travel
-  as plain WebSocket frames, unencrypted and unsigned. That is harmless
-  while the link carries hello and ping, but stage 2's requests start
-  engines and run commands, so anyone able to alter traffic on a LAN or
-  plain-ws path could inject them. Derive a session key in the handshake
-  (X25519 bound to both signed transcripts) and seal every envelope with
-  an AEAD and a sequence number; refuse unsealed frames. An ssh tunnel
-  already protects its own leg, but the link must not depend on how the
-  person routed it.
+- No transitive routing of sessions: to reach C's sessions from A, A links
+  to C (directly, or through a hub that forwards the sealed link, 2a).
+- The channel is protected first: stage 2a seals every frame, so 2b's
+  session commands travel sealed end to end.
 
 ## Stage 3, planned: /dund transfer
 
