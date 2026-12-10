@@ -303,7 +303,12 @@ the turn when the command starts one. A reply that comes after those 3 s
 agent text after the prompt's end, for 5 minutes; a reply to another
 client's command is not shown. A command whose answer is a view's data,
 which the TUI draws as a screen, has it as text: the bare `/plan` (the
-plan, besides the `plan` update), `/mcp tools`, `/suggest`. A plan event
+plan, besides the `plan` update), `/mcp tools`, `/suggest`, the bare
+`/context` (the TUI's Context tab as text: the window used of its size,
+the system prompt, compactions, recaps, truncated tool results, the
+settings; `contextview.go`). A command whose view the TUI draws itself
+is offered to an editor only when the engine's list carries it and the
+engine answers it with one control event of text. A plan event
 with no message answers only the bare `/plan`: `/plan summary` ends on its
 summary, not on the plan it sends while summarizing. Before 2026-12-07
 these showed nothing in the editor (i_1m99h9epd9wgnp38dak8ey).

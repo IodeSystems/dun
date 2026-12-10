@@ -2281,7 +2281,7 @@ rescue), and agentkit's capability record on the wire. Code:
 - **Machine-side enforcement is a separate issue.** This section is the
   human-side rule: a dispatcher reads it. The structural "no dispatch
   without proof" gate is i_1m7zc0nq22f0zrs4dkn55y and belongs there, not
-  here.
+  were.
 - **Provenance.** RFX x_1m87aaybx5hqmjwtktqy99 is approved; the F16 spec
   row `sp_1m8h7ghz33tqv2ydrrd33z` ("sweep env proven before dispatch") is
   in the tree. This section is the documented rule that row is judged
@@ -4248,3 +4248,29 @@ stages 2 and 3, on the same link.
   pairings too.
 - **Unpair** removes the record and closes the link at once. The other side
   is not told; its redials are refused until it pairs again.
+
+## /context over ACP (Carl 2026-12-09)
+
+- **What**: `/context` is in the engine's command list (enginecmd
+  OwnCommands), so an ACP editor is offered it with config and config
+  loops. The engine routes it (routeSlash): bare, control `context`, one
+  control event of text (cmd/dun/contextview.go: the window used of its
+  size, the prompt budget and the response's reserve, the system prompt
+  and its parts, compactions, recaps and truncated tool results since the
+  engine started, the settings in force); config, `ctxconfig`; config
+  loops, `loops`.
+- **Why**: Carl: "why can't I edit context in ACP? /context is missing".
+  It was a TUI command: an editor sees only the engine's list.
+- **The TUI keeps its own**: the screen, the picker for bare config, and
+  the ctxconfig and loops controls it sent before (engineSlash, tuiRuns,
+  contextSlash), not the slash line, so an older engine still takes them.
+  The engine's list names each command once: /context is no longer in the
+  TUI's own table (TestTUIDoesNotShadowEngineCommands), and allSlash lists
+  it from this build's list until, or unless, the engine's has it.
+- **The counts are the engine's**: the TUI counts compactions, recaps and
+  truncated results from the events it saw; the engine counts the same
+  events as it writes them (emitter.ctx). Both start at zero with their
+  process, so the two can differ after a reconnect.
+- **Left as they are**: other TUI-only commands an editor cannot reach
+  (/usage and its spend control, /model caps|probe) are left as they
+  were.
