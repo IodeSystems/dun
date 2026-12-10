@@ -177,6 +177,16 @@ files; connect and pair need dund (it holds the links and the codes).
   local project by identity (git root commit), and refuses with its
   project list when it has none.
 - No transitive routing: to reach C from A, connect A to C.
+- **First, before any command crosses the link: protect the channel.**
+  Stage 1 authenticates the handshake only; the messages after it travel
+  as plain WebSocket frames, unencrypted and unsigned. That is harmless
+  while the link carries hello and ping, but stage 2's requests start
+  engines and run commands, so anyone able to alter traffic on a LAN or
+  plain-ws path could inject them. Derive a session key in the handshake
+  (X25519 bound to both signed transcripts) and seal every envelope with
+  an AEAD and a sequence number; refuse unsealed frames. An ssh tunnel
+  already protects its own leg, but the link must not depend on how the
+  person routed it.
 
 ## Stage 3, planned: /dund transfer
 
