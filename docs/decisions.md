@@ -4412,3 +4412,57 @@ stages 2 and 3, on the same link.
   TUI knows its own. The TUI's /status says its build, and the engine's
   beside it when they differ (the ready event's version), so a skew is
   visible where both are known.
+
+## /who, /ps, /dund, /reconnect from every client (Carl 2026-12-09)
+
+- **What**: four more of dund's own commands (`dundCommands`,
+  `internal/dund/commands.go`), each answered with text: `/who` (this
+  session, its sub-agents, the other live sessions and the `dun msg`
+  listeners), `/ps` (`dun ps`'s table, one reading), `/dund [peers |
+  connect | pair | unpair | name]` (the peer dunds) and `/reconnect`
+  (`Restart` on the session, its flags kept). An ACP editor and any
+  other client that reads dund's hello offer them with no change.
+- **Why**: i_1m9eq7fc64n9shdxsafvrg, the next of "the other seven" in the
+  entry above. They are dund's state (its Peers and Listeners, Procs, peer
+  links, the session's engine), so dund runs them, not the engine.
+- **One text per screen**: the TUI keeps its screens, and each screen and
+  dund's text share their parts. `/who`'s rows move to sesslist
+  (`WhoSession`, `WhoAgent`, `WhoListener`, the counts; `WhoText` is the
+  text), as `/sessions`' did. `/dund`'s words move to dundpeer
+  (`FormatPeers`, `FormatConnect`, `ConnectDone`, `ParseSlash`,
+  `SlashUsage`): the CLI, the TUI and dund say the same. `/ps`'s reading
+  moves from dundcli to a package of its own, `internal/pssample`
+  (`Read`, `Cache`, `View`, `Render`, `Sampler`), because dund cannot
+  import dundcli (dundcli builds dund); dundcli keeps `PSView` and
+  `PSSampler` as aliases, so psview and the TUI did not change.
+  `compactDur` and `compactTokens` are `numfmt.MinSec` and `KTok`.
+- **Server, not Service**: `RunCommand` moves to the Server, and a
+  command gets a `cmdCall` (service, server, caller, session): `/dund`
+  needs the server's peer ops and `/ps` its retrieval, both set on the
+  Server by dundcli (SetPeers, SetRag).
+- **/who's sub-agents**: dund kept only the working ones (for `busy` and
+  holders). The session now keeps the engine's last `agents` list whole,
+  with its time (`agentList`, `agentsAt`), so `/who` shows idle ones too
+  and counts a working one's time on, as the TUI's tree does.
+- **/ps waits a second**: CPU and IO are rates, so a reading compares two
+  process tables a second apart (pssample.Window). Each `/ps` takes its
+  own window rather than rating against the last `/ps` minutes ago,
+  which would average over the gap. The answer is within the bridge's 3 s.
+- **/dund connect answers at the code**: the CLI's connect waits for the
+  pairing to finish (up to the code's 5 minutes); a prompt cannot. dund's
+  answer is the first reply (the code and the other dund's key), and the
+  pairing waits on in dund; `/dund peers` shows the link, and dund's
+  `dund_peer` notice reaches every client. A dund that does not answer
+  in 15 s gets a reply saying so; the dial goes on.
+- **Wrong words and failed ops are text**: `/dund frob` is the usage and
+  `/dund pair <wrong code>` is the error, as text, as `/persist maybe`
+  is. An error ack stays for a command that cannot run at all (no such
+  session).
+- **/reconnect does not wait for idle**: the TUI's does not either; the
+  person asks for it when the engine is stuck or gone. The reply names
+  what it ended (a turn, jobs, sub-agents), from the same `holders` the
+  upgrade's move uses.
+- **No name clash**: none of the four is an engine command (enginecmd
+  OwnCommands, cmd/dun's list); a bridge test pins it against
+  OwnCommands. Three of the nine are left: `/upgrade`, `/new`,
+  `/resume`.

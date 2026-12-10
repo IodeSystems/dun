@@ -341,7 +341,7 @@ one implementation, called directly by the TUI (it must work when no engine
 starts) and through control `provider` for web and phone.
 
 dund has commands of its own for what is its state, not an engine's
-(`/sessions`, `/persist`): listed in its `hello` reply, run with
+(`/sessions`, `/persist`, `/who`, `/ps`, `/dund`, `/reconnect`): listed in its `hello` reply, run with
 `dund_command`, answered with text (`internal/dund/commands.go`;
 `docs/acp.md` "dund's commands"). The ACP bridge offers them beside the
 engine's; the TUI keeps its own screens for them.

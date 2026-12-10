@@ -370,7 +370,8 @@ change: on disk (the engine's poll, `CheckSkills`) or switched on or off
 ### dund's commands
 
 Some of the TUI's commands are about dund's state, not one engine's: the
-sessions it runs, whether a session persists. The engine's list cannot
+sessions it runs, whether a session persists, who is live, the processes
+dun runs, the peer dunds, the session's engine. The engine's list cannot
 carry them (its control `slash` runs in the engine), so before 2026-12-09
 an editor had none of them (i_1m9eq7fc64n9shdxsafvrg). dund now has its
 own:
@@ -410,6 +411,38 @@ The commands (`internal/dund/commands.go`):
   without persist anyway, until dund's idle stop (30 minutes with nobody
   following it and nothing under way). Persist is what keeps it past
   that stop. The reply says so in words for either client.
+- `/who`: the TUI's `/who` list as text (`sesslist.WhoText`; the screen
+  lays out the same rows with `WhoSession`, `WhoAgent`, `WhoListener`):
+  a line with this session's name and the counts, then this session
+  marked `(you)`, its sub-agents under it as a tree (as its engine's last
+  `agents` event said them, a working one's time counted on), every
+  other live session of the caller (dund's `Peers`: the names `dun_msg`
+  takes) and the `dun msg` listeners (`Listeners`).
+- `/ps`: `dun ps`'s table and footer, one reading: every process dun
+  runs, by session, with CPU, memory and IO over one second (the reply
+  waits that second). dund reads the process table itself through the
+  CLI's code (`internal/pssample`), its sessions from its own `Procs` and
+  retrieval. Read-only: killing and stopping stay in `dun ps --watch`.
+- `/dund [peers | connect <host:port> | pair <code> | unpair <name> |
+  name <name>]`: the peer dunds (`docs/multi-host.md`), through the peer
+  ops `dun dund …` and the TUI's `/dund` use (`Server.SetPeers`,
+  `dundcli.PeerOps`), in their words (`dundpeer.FormatPeers`,
+  `FormatConnect`). Bare and `peers` list them; `name`, `pair` and
+  `unpair` say what they did or why not. `connect` answers once the other
+  dund has shown its code, with the code to type there and that dund's
+  key; the pairing waits on inside dund until the code is typed or
+  expires, and `/dund peers` shows the link once it is up (dund's
+  `dund_peer` notice says so too). No answer from the other dund within
+  15 s: the reply says so, and dund goes on trying.
+- `/reconnect`: restarts this session's engine on its flags and
+  conversation (`Restart`, the session kept). Every client follows the
+  engine's events, so each sees it stop and start and gets its history.
+  The reply says whether it restarted a running engine or started one
+  that had given up or stopped, and what it ended (a turn running, jobs,
+  sub-agents): it does not wait for idle, as the TUI's does not.
+
+None of these names is in the engine's list (a test pins it against
+`enginecmd.OwnCommands`), so the bridge sends each to dund.
 
 ### Prompts while a turn runs
 
