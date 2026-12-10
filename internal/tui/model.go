@@ -96,7 +96,8 @@ func modelSlash(m *tuiModel, args []string) tea.Cmd {
 		// What the model is known to do, and the check: the engine's. With a
 		// role, that role's probe (cmd/dun/capscmd.go, internal/ragd/probe.go).
 		// A provider named "probe" is reached with /model use.
-		return engineSlash("model")(m, args)
+		m.sendSlash(strings.Join(append([]string{"model"}, args...), " "))
+		return nil
 	case len(args) == 3 && args[0] == "use" && (dunconfig.IsFacet(args[1]) || isTierRow(args[1])):
 		return m.useFacet(args[1], args[2], persist)
 	case len(args) == 2 && args[0] == "use":
@@ -156,14 +157,15 @@ func (m *tuiModel) useFacet(facet, pick string, persist bool) tea.Cmd {
 		m.append(StErr.Render("only main has a session-only pick: /model use " + facet + " " + pick + " saves it"))
 		return nil
 	}
-	if isTierRow(facet) {
-		return m.saveTier(cfg, facet, provider, model, cfg.Tiers[dunconfig.CanonTier(facet)].Effort)
+	// The one writer of a pick, the engine's /model's too (switchModel).
+	if _, err := dunconfig.ApplyProviderOp(dunconfig.ProviderOp{Op: "use", Name: provider, Model: model, Facet: facet}); err != nil {
+		m.append(StErr.Render(err.Error()))
+		return nil
 	}
-	f := cfg.Facets[facet]
-	f.Provider, f.Model = provider, model
-	cfg.SetFacet(facet, f)
-	if err := dunconfig.SaveConfig(cfg); err != nil {
-		m.append(StErr.Render("failed to save config: " + err.Error()))
+	cfg = dunconfig.LoadConfig()
+	if isTierRow(facet) {
+		t := m.tierPick(cfg, facet)
+		m.roleSaid(t.Name+": "+m.tierWhat(cfg, t)+" · saved (new sessions)", true)
 		return nil
 	}
 	r := cfg.Resolve(facet, m.opts.Flags, os.Getenv)
@@ -536,10 +538,11 @@ func (m *tuiModel) switchModel(p dunconfig.ProviderConfig, model string, persist
 		return nil
 	}
 	if persist {
-		cfg := dunconfig.LoadConfig()
-		cfg.Use(p, model)
-		if err := dunconfig.SaveConfig(cfg); err != nil {
-			m.append(StErr.Render("failed to save config: " + err.Error()))
+		// The one writer of a pick (dunconfig.ApplyProviderOp), which the
+		// engine's /model uses too; here, not through the engine: /model
+		// must work when no engine can start (no model yet).
+		if _, err := dunconfig.ApplyProviderOp(dunconfig.ProviderOp{Op: "use", Name: p.Name, URL: p.URL, Key: p.Key, Model: model}); err != nil {
+			m.append(StErr.Render(err.Error()))
 			return nil
 		}
 		// Saved: main now comes from the config, not the flag it was started with.

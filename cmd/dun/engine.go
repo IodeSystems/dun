@@ -604,10 +604,26 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			}()
 			return
 		}
-		// /model caps | probe: what the session's model is known to do, and
-		// the explicit check (capscmd.go). Detached: a probe is requests.
+		// /model: bare, every role's model as text; caps | probe, what the
+		// session's model is known to do, and the explicit check
+		// (capscmd.go); the rest sets a model, and a switch of main asks
+		// dund for a new engine on it (modelview.go). Detached: a probe is
+		// requests.
 		if id == "model" {
-			go func() { em.emit(&proto.ControlEvent{ID: id, Action: action, Message: capsControl(ctx, action)}) }()
+			go func() {
+				msg, move := modelControl(ctx, h, action)
+				em.emit(&proto.ControlEvent{ID: id, Action: action, Message: msg})
+				if move != nil {
+					em.emit(move)
+				}
+			}()
+			return
+		}
+		// /usage: bare, this session's usage and the month's spend as text;
+		// spend, repairs and perf likewise (usageview.go). Detached: the
+		// month's spend is a network read, repairs a ledger read.
+		if id == "usage" {
+			go func() { em.emit(&proto.ControlEvent{ID: id, Action: action, Message: usageControl(ctx, h, action)}) }()
 			return
 		}
 		// /effort: bare says the value; a value on the scale (or a named

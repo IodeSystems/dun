@@ -100,11 +100,31 @@ func (s *session) checkStale() {
 }
 
 // requestMove is the engine's MoveRequest: it moves to a new engine at its
-// next idle, as a stale one does (checkStale).
-func (s *session) requestMove(why string) {
+// next idle, as a stale one does (checkStale). With a model or URL (/model
+// from an editor), the new engine runs on them, as SwitchModel's does, and
+// clients see a model switch.
+func (s *session) requestMove(m proto.MoveRequest) {
+	if m.Model != "" || m.URL != "" {
+		s.mu.Lock()
+		args := s.args
+		if m.Model != "" {
+			args = setFlag(args, "--model", m.Model)
+		}
+		if m.URL != "" {
+			args = setFlag(args, "--url", m.URL)
+		}
+		if flagOf(s.args, "--model") != flagOf(args, "--model") || flagOf(s.args, "--url") != flagOf(args, "--url") {
+			s.switching = true
+		}
+		s.args = args
+		s.mu.Unlock()
+		if err := s.svc.saveRegistry(); err != nil {
+			log.Printf("dund: session %s: %s: %v", s.id, m.Why, err)
+		}
+	}
 	s.actMu.Lock()
 	if !s.moving {
-		s.stale, s.live = why, true
+		s.stale, s.live = m.Why, true
 	}
 	s.actMu.Unlock()
 	s.checkStale()

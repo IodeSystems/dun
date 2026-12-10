@@ -780,17 +780,36 @@ func TestMoveRequestRestartsAtIdle(t *testing.T) {
 	}
 	waitFor(t, func() bool { return len(sp.spawnArgs()) == 1 })
 	ses, _ := svc.Get(alice, idle)
-	ses.requestMove("effort names tier low")
+	ses.requestMove(proto.MoveRequest{Why: "effort names tier low"})
 	waitFor(t, func() bool { return len(sp.spawnArgs()) == 2 })
 
 	busy := working(t, svc, false)
 	before := len(sp.spawnArgs())
 	bses, _ := svc.Get(alice, busy)
-	bses.requestMove("effort names tier low")
+	bses.requestMove(proto.MoveRequest{Why: "effort names tier low"})
 	time.Sleep(100 * time.Millisecond)
 	if n := len(sp.spawnArgs()); n != before {
 		t.Fatalf("moved during a turn: %d spawns, was %d", n, before)
 	}
 	_ = svc.Send(alice, busy, proto.NewCommand("", &proto.User{Content: "finish"}))
 	waitFor(t, func() bool { return len(sp.spawnArgs()) == before+1 })
+}
+
+// A MoveRequest with a model (/model from an editor) restarts the engine on
+// it, its other flags kept, as SwitchModel does; clients see a model
+// switch (Carl 2026-12-09).
+func TestMoveRequestWithModel(t *testing.T) {
+	svc, sp, _ := newSvc(t)
+	id, err := svc.Create(alice, t.TempDir(), []string{"--worktree", "--model", "a", "--url=http://old"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return len(sp.spawnArgs()) == 1 })
+	ses, _ := svc.Get(alice, id)
+	ses.requestMove(proto.MoveRequest{Why: "/model: switching main to b", URL: "http://new", Model: "b"})
+	waitFor(t, func() bool { return len(sp.spawnArgs()) == 2 })
+	a := sp.spawnArgs()
+	if got := a[len(a)-1]; !slices.Equal(got, []string{"--worktree", "--model", "b", "--url", "http://new", "--resume", id}) {
+		t.Fatalf("args: %v", got)
+	}
 }

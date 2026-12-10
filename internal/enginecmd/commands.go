@@ -198,6 +198,26 @@ func OwnCommands(iso string) []proto.CommandSpec {
 			Help: "/context alone shows the window (used of its size, the prompt's budget, the response's reserve), the system prompt's size and parts, what shaped the context (compactions, recaps, tool results cut to a stub) and the settings in force. The TUI opens it as a screen with tabs (context, usage, spend); another client gets it as text.\n" +
 				"/context config reports the settings; --max N (the window), --compact-buffer N (the reply's buffer), --tool-lod N (a tool result's chars before it is cut to a stub) and --recap-nudge N set them for this model (a number like 128k, or default).\n" +
 				"/context config loops reports loop detection in the model's replies; off|count|cut, tolerance N|default and tools N|count|default set it for every session."},
+		{Name: "model", Usage: "[provider] [name] [--session] | use [<role>] <provider>/<id> [--session] | caps | probe [main|child|vision|embed|segment|identity]", Group: "setup",
+			Choices: choices("use", "set a role's model: use [<role>] <provider>/<id> (main when none is named; a tier: high, medium, low); saved, or --session for this session only (main)",
+				"caps", "what the session's model is known to do, and how each fact was learned",
+				"probe", "check a role's model now, with a few short requests: probe [main|child|vision|embed|segment|identity]"),
+			Description: "pick the model of a role; alone, every role's model and where it came from; <provider> <name> switches the session's model and saves it (--session: this session only); use sets a role's",
+			Help: "/model alone shows every role (main, the tiers high, medium and low, vision, embed, segment, identity), its model and where it came from, and what each request runs on now with its effort. The TUI opens it as a window to pick from; another client gets it as text.\n" +
+				"/model <name> switches the session to that model on its provider; /model <provider> <name> (or use <provider>/<id>) to one on another. The engine restarts on it, on the same conversation, when the turn ends. The pick is saved as the default; --session keeps it to this session.\n" +
+				"/model use <role> <provider>/<id> saves a role's model (a tier's: tiers.<tier>, its effort kept); it is used by what starts next.\n" +
+				"/model caps says what the session's model is known to do; /model probe [role] checks it now."},
+		{Name: "usage", Usage: "[spend [reconcile <usd> | budget <usd>|off | login] | repairs | perf]", Group: "session",
+			Choices: choices("spend", "this month's billed spend and budget left, and this machine's",
+				"spend budget", "the monthly budget: spend budget <usd>|off",
+				"spend reconcile", "take the real figure off the Console: spend reconcile <usd>",
+				"spend login", "the Console login for billed spend: in a terminal, dun spend login",
+				"repairs", "this month's repairs, retries and tool errors by model, and what they cost",
+				"perf", "this month's command times and round latency by model"),
+			Description: "what the session used: alone, its tokens, cache, cost and limits, and this month's spend and budget; spend, repairs, perf",
+			Help: "/usage alone shows this session's tokens, side calls, cache, cost and limits (the key's budget, rate limits), and this month's spend and budget. The TUI opens it as a screen with tabs (usage, spend, repairs, perf); another client gets it as text.\n" +
+				"/usage spend says this month's spend and budget; spend budget <usd>|off sets the monthly budget, spend reconcile <usd> takes the real figure off the Console; spend login is a terminal's: dun spend login.\n" +
+				"/usage repairs: this month's repairs, retries and tool errors by model and what they cost. /usage perf: this month's command times and round latency by model (the TUI's frame times are its own screen's)."},
 		{Name: "retry", Usage: "[default|patient|stubborn | attempts N | budget <dur>|unbounded|default | turn <dur>|off|default]", Group: "session",
 			Choices: choices("status", "the settings now", "default", RetryPresets[0].about, "patient", RetryPresets[1].about,
 				"stubborn", RetryPresets[2].about, "attempts", "how many times a 5xx is retried: attempts N",

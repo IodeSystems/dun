@@ -58,18 +58,25 @@ func (m *tuiModel) noteCatalog(ev evMsg) {
 var groupOrder = []string{"setup", "tools", "session", "git", "memory", "prompts", "client", "maintenance"}
 
 var tuiGroup = map[string]string{
-	"login": "setup", "provider": "setup", "model": "setup", "mcp add": "setup", "help": "setup", "config": "setup", "logout": "setup",
+	"login": "setup", "provider": "setup", "mcp add": "setup", "help": "setup", "config": "setup", "logout": "setup",
 	"skill":  "tools",
-	"status": "session", "usage": "session", "who": "session", "resume": "session", "new": "session", "persist": "session", "exit": "session", "close": "session", "splash": "session",
+	"status": "session", "who": "session", "resume": "session", "new": "session", "persist": "session", "exit": "session", "close": "session", "splash": "session",
 	"reconnect": "client", "mouse": "client",
 	"reload": "maintenance", "upgrade": "maintenance", "version": "maintenance", "repaint": "maintenance",
 	"trace": "maintenance",
 }
 
 // tuiRuns are the engine's commands this TUI carries out itself, whatever
-// the engine: /context's screen, its picker and its controls (contextSlash;
-// the engine's since 2026-12-09, for an ACP editor's text).
-var tuiRuns = map[string]bool{"context": true}
+// the engine: /context's screen, its picker and its controls (contextSlash);
+// /model's roles window, picker and switch (modelSlash); /usage's tabs and
+// the spend controls (usageSlash). The engine's since 2026-12-09, for an
+// ACP editor's text.
+var tuiRuns = map[string]bool{"context": true, "model": true, "usage": true}
+
+// paletteFirst are a new user's first steps, at the top of their group in
+// that order, the engine's /model among the TUI's /login and /provider
+// (within a group the engine's commands are otherwise first).
+var paletteFirst = map[string]int{"login": -3, "provider": -2, "model": -1}
 
 // tuiRunsSpecs are tuiRuns' entries in this build's engine list.
 var tuiRunsSpecs = sync.OnceValue(func() []proto.CommandSpec {
@@ -122,7 +129,12 @@ func (m tuiModel) allSlash() []slashCmd {
 	for _, p := range m.prompts {
 		rs = append(rs, ranked{m.promptCmd(p), groupRank("prompts")})
 	}
-	slices.SortStableFunc(rs, func(a, b ranked) int { return a.rank - b.rank })
+	slices.SortStableFunc(rs, func(a, b ranked) int {
+		if a.rank != b.rank {
+			return a.rank - b.rank
+		}
+		return paletteFirst[a.c.Name] - paletteFirst[b.c.Name]
+	})
 	out := make([]slashCmd, 0, len(rs))
 	for _, r := range rs {
 		out = append(out, r.c)
@@ -378,6 +390,15 @@ func engineSlash(name string) func(m *tuiModel, args []string) tea.Cmd {
 			m.contextSlash(args)
 			return nil
 		}
+		// /model and /usage likewise (2026-12-09): the roles window and the
+		// picker, the stats screen's tabs; what they hand the engine (caps
+		// and probe, the spend controls) every engine takes.
+		if name == "model" {
+			return modelSlash(m, args)
+		}
+		if name == "usage" {
+			return usageSlash(m, args)
+		}
 		if m.engineLacks(name, args) {
 			m.append(warnLine(m.engineOldLine(name, args)))
 			return nil
@@ -458,11 +479,18 @@ func engineSlash(name string) func(m *tuiModel, args []string) tea.Cmd {
 				m.schedEditAsk = strings.TrimPrefix(args[1], "#")
 			}
 		}
-		m.slashForwarded = true
-		if !m.proc.controlCmd("slash", line) {
-			m.append(StErr.Render("no engine right now — /reconnect first"))
-		}
+		m.sendSlash(line)
 		return nil
+	}
+}
+
+// sendSlash sends line to the engine as typed, as engineSlash does after
+// its screens: for a command this TUI runs itself (tuiRuns) that hands a
+// form of it to the engine (/model caps).
+func (m *tuiModel) sendSlash(line string) {
+	m.slashForwarded = true
+	if !m.proc.controlCmd("slash", line) {
+		m.append(StErr.Render("no engine right now — /reconnect first"))
 	}
 }
 

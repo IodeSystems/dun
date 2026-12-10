@@ -23,6 +23,7 @@ import (
 	neturl "net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -267,8 +268,9 @@ type ProviderOp struct {
 	URL   string `json:"url,omitempty"`
 	Key   string `json:"key,omitempty"`   // login: optional; again under a saved name, empty keeps the saved key
 	Model string `json:"model,omitempty"` // use: an id, typed when the list is not there
-	// Facet is the role use sets (FacetNames); "" is main, which also makes
-	// Name the active provider.
+	// Facet is the role use sets (FacetNames) or a tier (TierNames, its
+	// effort kept); "" is main, which also makes Name the active provider.
+	// A role other than main may name no provider: main's.
 	Facet string `json:"facet,omitempty"`
 	// NewName is rename's new name for Name (the login form fills a name in
 	// from the address; this is how it is changed).
@@ -279,9 +281,16 @@ type ProviderOp struct {
 // is the one implementation: the TUI calls it directly (it must work when no
 // engine can start), the engine calls it for the web and the phone. Keys
 // never appear in the answer.
+//
+// use is /model's save on every client (the TUI's picker and typed forms,
+// the engine's /model for an editor or the web): one writer, so the two
+// cannot save a pick differently.
 func ApplyProviderOp(op ProviderOp) (string, error) {
 	cfg := LoadConfig()
 	name := strings.TrimSpace(op.Name)
+	if op.Op == "use" && name == "" && op.Facet != "" && op.Facet != FacetMain {
+		return applyUse(cfg, op, ProviderConfig{})
+	}
 	if name == "" || strings.ContainsAny(name, " \t") {
 		return "", errors.New("a provider name is one word")
 	}
@@ -333,25 +342,15 @@ func ApplyProviderOp(op ProviderOp) (string, error) {
 	case "use":
 		p, ok := cfg.Named(name)
 		if !ok {
-			return "", errors.New("not logged in to " + name)
-		}
-		model := strings.TrimSpace(op.Model)
-		if model == "" || strings.ContainsAny(model, " \t") {
-			return "", errors.New("a model id is one word")
-		}
-		switch op.Facet {
-		case "", FacetMain:
-			cfg.Use(p, model)
-			msg = "default: " + model + " on " + name
-		default:
-			if !IsFacet(op.Facet) {
-				return "", errors.New("no facet " + op.Facet + " (" + strings.Join(FacetNames, ", ") + ")")
+			// The running provider from a flag or the environment, not saved:
+			// its address (and key) come with it, and the pick saves it.
+			u := strings.TrimRight(strings.TrimSpace(op.URL), "/")
+			if u == "" {
+				return "", errors.New("not logged in to " + name)
 			}
-			f := cfg.Facets[op.Facet]
-			f.Provider, f.Model = p.Name, model
-			cfg.SetFacet(op.Facet, f)
-			msg = op.Facet + ": " + model + " on " + name
+			p = ProviderConfig{Name: name, Kind: ProviderOpenAI, URL: u, Key: strings.TrimSpace(op.Key)}
 		}
+		return applyUse(cfg, op, p)
 	case "rename":
 		p, ok := cfg.Named(name)
 		if !ok {
@@ -383,6 +382,43 @@ func ApplyProviderOp(op ProviderOp) (string, error) {
 		msg = "renamed " + name + " to " + to
 	default:
 		return "", errors.New("no provider operation " + op.Op + " (login, logout, use, rename)")
+	}
+	if err := SaveConfig(cfg); err != nil {
+		return "", fmt.Errorf("failed to save config: %w", err)
+	}
+	return msg, nil
+}
+
+// applyUse is use: the model of main (the default provider and model), a
+// role (facets.<role>) or a tier (tiers.<tier>, its effort kept), on p
+// (none: main's provider, not for main). An unsaved p is saved.
+func applyUse(cfg DunConfig, op ProviderOp, p ProviderConfig) (string, error) {
+	model := strings.TrimSpace(op.Model)
+	if model == "" || strings.ContainsAny(model, " \t") {
+		return "", errors.New("a model id is one word")
+	}
+	on := ""
+	if p.Name != "" {
+		on = " on " + p.Name
+		if _, saved := cfg.Named(p.Name); !saved {
+			cfg.PutProvider(p)
+		}
+	}
+	var msg string
+	switch t := CanonTier(op.Facet); {
+	case op.Facet == "" || op.Facet == FacetMain:
+		cfg.Use(p, model)
+		msg = "default: " + model + on
+	case slices.Contains(TierNames, t):
+		cfg.SetTier(t, p.Name, model, cfg.Tiers[t].Effort)
+		msg = t + ": " + model + on
+	case IsFacet(op.Facet):
+		f := cfg.Facets[op.Facet]
+		f.Provider, f.Model = p.Name, model
+		cfg.SetFacet(op.Facet, f)
+		msg = op.Facet + ": " + model + on
+	default:
+		return "", errors.New("no facet " + op.Facet + " (" + strings.Join(FacetNames, ", ") + "; or a tier: " + strings.Join(TierNames, ", ") + ")")
 	}
 	if err := SaveConfig(cfg); err != nil {
 		return "", fmt.Errorf("failed to save config: %w", err)

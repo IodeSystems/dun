@@ -173,7 +173,6 @@ func init() {
 	SlashCommands = []slashCmd{
 		{"login", "[name]", "connect to an AI service: its address, and a key if it needs one", loginSlash},
 		{"provider", "[login [name] | logout <name>]", "the AI services you are logged in to: which one is in use, each one's address and models; login and logout", providerSlash},
-		{"model", "[provider] [name] [--session] | use [<facet>] <provider>/<id> | caps | probe [main|child|vision|embed|segment|identity]", "pick the model of a role; every role's model and where it came from, a searchable list of every service you are logged in to; x resets a role, p probes it", modelSlash},
 		// /mcp add is a subcommand, listed on its own so a person who was
 		// given a server finds it in the first screen of the list (run 4:
 		// it was only in /mcp's description).
@@ -197,36 +196,6 @@ func init() {
 		{"sessions", "", "the sessions dund runs, every workspace: clients, busy or idle, editor prompts waiting, last event; SPINNING where an editor waits on a turn dun does not run", sessionsSlash},
 		{"status", "", "this session: build, workspace, model, tools and servers", func(m *tuiModel, _ []string) tea.Cmd { m.statusSlash(); return nil }},
 		{"logout", "<provider>", "log out of an AI service: forget its address and key", logoutSlash},
-		{"usage", "[spend [reconcile <usd> | budget <usd>|off | login] | repairs | perf]", "this session's tokens, cache, cost and limits, this month's spend and budget, and tokens by model: a screen with tabs (tab moves, esc closes); spend: the Spend tab, reconcile takes the real figure off the Console, budget sets the monthly budget; repairs: the month's repairs, retries and tool errors by model and what they cost; perf: frame and command times, and round latency by model", func(m *tuiModel, args []string) tea.Cmd {
-			if len(args) == 0 {
-				m.openStats(statsUsage)
-				return nil
-			}
-			switch strings.ToLower(args[0]) {
-			case "repairs":
-				m.openStats(statsRepairs)
-				return nil
-			case "perf":
-				m.openStats(statsPerf)
-				return nil
-			}
-			if !strings.EqualFold(args[0], "spend") {
-				m.append(StErr.Render("usage: /usage [spend [reconcile <usd> | budget <usd>|off] | repairs | perf]"))
-				return nil
-			}
-			if len(args) > 1 {
-				// The change's own answer refreshes the tab; a bare ask beside
-				// it could land after, with the old figure.
-				m.ctxStats.spendAsked = time.Now()
-			}
-			m.openStats(statsSpend)
-			if len(args) > 1 {
-				if !m.proc.controlCmd("spend", strings.Join(args[1:], " ")) {
-					m.append(StErr.Render("no engine right now — /reconnect first"))
-				}
-			}
-			return nil
-		}},
 		{"who", "", "who is here: this session's name, its sub-agents under it, and every other live session and dun msg listener; a screen, type to filter, esc closes", whoSlash},
 		{"reload", "", "restart this TUI into the dun binary on disk (after make install), on the same session", func(m *tuiModel, _ []string) tea.Cmd {
 			m.reloadReq = true

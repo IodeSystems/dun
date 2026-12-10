@@ -86,6 +86,43 @@ func TestResolveOldConfigFallback(t *testing.T) {
 	}
 }
 
+// use is /model's one writer, the TUI's and the engine's (Carl
+// 2026-12-09): a tier keeps its effort; a role may name no provider (main's);
+// the running provider, not saved, is saved with the pick.
+func TestApplyProviderOpUse(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	c := facetCfg()
+	c.SetTier(TierHigh, "gw", "old-big", ".7")
+	if err := SaveConfig(c); err != nil {
+		t.Fatal(err)
+	}
+	if msg, err := ApplyProviderOp(ProviderOp{Op: "use", Name: "far", Model: "big", Facet: TierHigh}); err != nil || msg != "high: big on far" {
+		t.Fatalf("tier: %q %v", msg, err)
+	}
+	if tr := LoadConfig().Tiers[TierHigh]; tr.Provider != "far" || tr.Model != "big" || tr.Effort != ".7" {
+		t.Fatalf("tier saved: %+v", tr)
+	}
+	if _, err := ApplyProviderOp(ProviderOp{Op: "use", Model: "vl2", Facet: FacetVision}); err != nil {
+		t.Fatal(err)
+	}
+	if f := LoadConfig().Facets[FacetVision]; f.Provider != "" || f.Model != "vl2" {
+		t.Fatalf("no provider: %+v", f)
+	}
+	if _, err := ApplyProviderOp(ProviderOp{Op: "use", Model: "x"}); err == nil {
+		t.Fatal("main with no provider was accepted")
+	}
+	if _, err := ApplyProviderOp(ProviderOp{Op: "use", Name: "local", Model: "m"}); err == nil {
+		t.Fatal("an unknown provider with no address was accepted")
+	}
+	if _, err := ApplyProviderOp(ProviderOp{Op: "use", Name: "local", URL: "http://local:8080/", Key: "lk", Model: "m"}); err != nil {
+		t.Fatal(err)
+	}
+	got := LoadConfig()
+	if p, ok := got.Named("local"); !ok || p.URL != "http://local:8080" || p.Key != "lk" || got.Facets[FacetMain].Provider != "local" || got.Model != "m" {
+		t.Fatalf("running provider: %+v", got)
+	}
+}
+
 // Loading never rewrites the file; Use writes facets.main (and the old
 // field, for an older binary).
 func TestFacetsLoadIsReadOnlyAndUseWritesFacets(t *testing.T) {

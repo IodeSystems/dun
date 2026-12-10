@@ -76,8 +76,15 @@ type WakeHeld struct {
 // model. dund keeps it out of the log and moves the engine at its next idle
 // (a running turn, question, job or sub-agent ends first). Why is the
 // reason, shown in the stopping state.
+//
+// Model and URL, when set, are the new engine's --model and --url, its
+// other flags kept, as SwitchModel's: /model from a client with no restart
+// of its own (an editor, the web) switching main. Clients see a model
+// switch.
 type MoveRequest struct {
-	Why string `json:"why"`
+	Why   string `json:"why"`
+	URL   string `json:"url,omitempty"`
+	Model string `json:"model,omitempty"`
 }
 
 // WebSet changes dund's HTTP listener while it runs (`dun dund enable|disable

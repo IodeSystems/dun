@@ -69,6 +69,41 @@ func (v *statsView) fill(m *tuiModel) {
 	v.text[statsPerf] = m.perfText()
 }
 
+// usageSlash is /usage in this TUI (engineSlash): bare, the Usage tab;
+// repairs and perf, theirs; spend, the Spend tab, and with an action the
+// engine's spend control (cmd/dun/spendcmd.go). Another client sends the
+// line and the engine answers with text (cmd/dun/usageview.go).
+func usageSlash(m *tuiModel, args []string) tea.Cmd {
+	if len(args) == 0 {
+		m.openStats(statsUsage)
+		return nil
+	}
+	switch strings.ToLower(args[0]) {
+	case "repairs":
+		m.openStats(statsRepairs)
+		return nil
+	case "perf":
+		m.openStats(statsPerf)
+		return nil
+	}
+	if !strings.EqualFold(args[0], "spend") {
+		m.append(StErr.Render("usage: /usage [spend [reconcile <usd> | budget <usd>|off] | repairs | perf]"))
+		return nil
+	}
+	if len(args) > 1 {
+		// The change's own answer refreshes the tab; a bare ask beside
+		// it could land after, with the old figure.
+		m.ctxStats.spendAsked = time.Now()
+	}
+	m.openStats(statsSpend)
+	if len(args) > 1 {
+		if !m.proc.controlCmd("spend", strings.Join(args[1:], " ")) {
+			m.append(StErr.Render("no engine right now — /reconnect first"))
+		}
+	}
+	return nil
+}
+
 // repairsMsg is a ledger read's report.
 type repairsMsg struct{ rep repairs.Report }
 

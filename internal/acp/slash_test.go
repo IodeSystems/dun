@@ -114,6 +114,51 @@ func TestSlashContext(t *testing.T) {
 	}
 }
 
+// The bare /model answers with every role's model as text; a set form goes
+// as typed, and its answer is the agent's (Carl 2026-12-09).
+func TestSlashModel(t *testing.T) {
+	r, sid := slashRig(t, "model")
+	ch := r.prompt(sid, "/model")
+	sentSlash(t, r, "model")
+	r.d.emit(&proto.ControlEvent{ID: "model", Message: "models by role\n  main      qwen3-big on gw · config\n  embed     off · default"})
+	if res := waitPrompt(t, ch); res.stop != sdk.StopReasonEndTurn {
+		t.Fatalf("prompt: %+v", res)
+	}
+	if said := r.ed.waitSaid(t, "qwen3-big on gw"); !strings.Contains(said, "embed     off") {
+		t.Errorf("said %q", said)
+	}
+	ch = r.prompt(sid, "/model far Big-One --session")
+	sentSlash(t, r, "model far Big-One --session")
+	r.d.emit(&proto.ControlEvent{ID: "model", Action: "far Big-One --session", Message: "model: using Big-One on far · this session only"})
+	if res := waitPrompt(t, ch); res.stop != sdk.StopReasonEndTurn {
+		t.Fatalf("set: %+v", res)
+	}
+	r.ed.waitSaid(t, "using Big-One on far")
+}
+
+// The bare /usage answers with the session's usage and the month's spend
+// as text; /usage spend budget goes as typed, its answer the spend
+// control's (Carl 2026-12-09).
+func TestSlashUsage(t *testing.T) {
+	r, sid := slashRig(t, "usage")
+	ch := r.prompt(sid, "/usage")
+	sentSlash(t, r, "usage")
+	r.d.emit(&proto.ControlEvent{ID: "usage", Message: "tokens (this session)\n  processed:     1,000,000\n\nthis month\n  ~$4.20 est this month"})
+	if res := waitPrompt(t, ch); res.stop != sdk.StopReasonEndTurn {
+		t.Fatalf("prompt: %+v", res)
+	}
+	if said := r.ed.waitSaid(t, "1,000,000"); !strings.Contains(said, "est this month") {
+		t.Errorf("said %q", said)
+	}
+	ch = r.prompt(sid, "/usage spend budget 50")
+	sentSlash(t, r, "usage spend budget 50")
+	r.d.emit(&proto.ControlEvent{ID: "spend", Action: "budget 50", Message: "spend: budget $50.00 a month (saved)"})
+	if res := waitPrompt(t, ch); res.stop != sdk.StopReasonEndTurn {
+		t.Fatalf("spend: %+v", res)
+	}
+	r.ed.waitSaid(t, "budget $50.00 a month")
+}
+
 // /mcp tools answers with the tools' data: its text is the agent's.
 // i_1m99h9epd9wgnp38dak8ey.
 func TestSlashMcpTools(t *testing.T) {

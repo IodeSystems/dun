@@ -386,8 +386,26 @@ func routeSlash(line string, r slashRoutes) {
 	case "effort":
 		r.control(name, arg(0))
 	case "model":
-		// probe takes a retrieval role: /model probe embed (capscmd.go).
-		r.control(name, strings.TrimSpace(arg(0)+" "+arg(1)))
+		// Bare, every role's model as text; caps and probe [role], the
+		// model's capabilities (capscmd.go); the rest sets a model
+		// (modelview.go). As typed: a model id keeps its case. The TUI
+		// keeps its window and picker (engineSlash).
+		r.control(name, strings.Join(args, " "))
+	case "usage":
+		// Bare, the session's usage as text (usageview.go); spend with an
+		// action, the spend control (spendcmd.go), which every client's
+		// Spend tab uses; bare spend, repairs and perf, as text. The TUI
+		// keeps its tabs (engineSlash).
+		switch {
+		case len(args) == 0:
+			r.control(name, "")
+		case arg(0) == "spend" && len(args) > 1:
+			r.control("spend", strings.Join(lowerAll(args[1:]), " "))
+		case len(args) == 1 && (arg(0) == "spend" || arg(0) == "repairs" || arg(0) == "perf"):
+			r.control(name, arg(0))
+		default:
+			r.reply("usage: /usage [spend [reconcile <usd> | budget <usd>|off | login] | repairs | perf]")
+		}
 	case "file":
 		// The path as typed: its case matters.
 		switch {
