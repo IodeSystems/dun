@@ -164,6 +164,47 @@ func TestLoopCommand(t *testing.T) {
 	}
 }
 
+// A loop gate the model set shows as model-set in the list, distinct from
+// a person-set gate's rendering; an entry with no gate shows no gate line.
+func TestScheduleListMarksModelGate(t *testing.T) {
+	now := time.Date(2026, 10, 27, 14, 0, 0, 0, time.Local)
+	f := &fakeSched{list: []proto.SchedEntry{
+		{ID: 1, Session: "me", Every: 10 * time.Minute, Text: "watch", Gate: "make check", GateBy: "model"},
+		{ID: 2, Session: "me", Every: 10 * time.Minute, Text: "watch", Gate: "make test", GateBy: "person"},
+		{ID: 3, Session: "me", Every: 10 * time.Minute, Text: "watch"},
+	}}
+	msg := loopCmd(context.Background(), f.ask, "", now)
+	var modelLine, personLine string
+	gateLines := 0
+	for _, l := range strings.Split(msg, "\n") {
+		if !strings.Contains(l, "gate") {
+			continue
+		}
+		gateLines++
+		switch {
+		case strings.Contains(l, "make check"):
+			modelLine = l
+		case strings.Contains(l, "make test"):
+			personLine = l
+		}
+	}
+	if modelLine == "" || personLine == "" {
+		t.Fatalf("list lacks both gate lines:\n%s", msg)
+	}
+	if !strings.Contains(modelLine, "set by the model") {
+		t.Errorf("model-set gate not marked as such: %q", modelLine)
+	}
+	if strings.Contains(personLine, "model") {
+		t.Errorf("person-set gate marked as the model's: %q", personLine)
+	}
+	if !strings.Contains(personLine, "gate: make test") {
+		t.Errorf("person-set gate rendered as today: %q", personLine)
+	}
+	if gateLines != 2 {
+		t.Errorf("entry with no gate shows a gate line (%d gate lines):\n%s", gateLines, msg)
+	}
+}
+
 // /schedule and /loop reach the engine with their text as typed.
 func TestRouteSlashKeepsScheduleText(t *testing.T) {
 	var id, action string

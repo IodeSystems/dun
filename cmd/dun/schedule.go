@@ -399,7 +399,15 @@ func schedListing(es []proto.SchedEntry, now time.Time, loops bool) string {
 			}
 			line += fmt.Sprintf("  loop, %s, %d run(s)", pace, e.Iteration)
 			if e.Gate != "" {
-				line += "\n      gate: " + schedLine(e.Gate, 60) + gateShown(e, now)
+				// GateBy "model" is the value dund records for a gate the
+				// model set with loop_ctl; empty or "person" is the
+				// person's — a save from before provenance reads as the
+				// person's, the safe reading.
+				label := "gate: "
+				if e.GateBy == "model" {
+					label = "gate, set by the model: "
+				}
+				line += "\n      " + label + schedLine(e.Gate, 60) + gateShown(e, now)
 			}
 		}
 		lines = append(lines, line+"\n      "+schedLine(e.Text, 80))
