@@ -28,8 +28,15 @@ const (
 	// for, or a wrong code typed while that host's pairing waits.
 	pairTries  = 5
 	pairWindow = 5 * time.Minute
-	// pendingMax pairings wait at once, from every host.
-	pendingMax = 16
+	// pendingMax pairings wait at once, from every host; pendingPerHost
+	// from one (an address, or a hub).
+	pendingMax     = 16
+	pendingPerHost = 4
+	// hsMax handshakes run at once on the dialled side, hsPerHost from
+	// one remote host (or hub); past them a connection is refused before
+	// it is read.
+	hsMax     = 64
+	hsPerHost = 8
 
 	hsWait       = 10 * time.Second
 	writeWait    = 10 * time.Second
@@ -112,6 +119,10 @@ type Manager struct {
 	tries    map[string][]time.Time
 	keepers  map[string]chan struct{} // a redial loop's wake, by key
 	conns    map[Conn]bool            // handshakes under way
+	hsCount  int                      // the dialled side's, by hsAcquire
+	hsHosts  map[string]int
+	hsMax    int
+	hsPer    int
 	handlers map[string]Handler
 	listen   []string
 	cands    []Candidate
@@ -134,7 +145,7 @@ type pending struct {
 	host    string // for the rate limit
 	addr    string
 	expires time.Time
-	ok      chan error // Approve's word: nil, paired; else why not
+	ok      chan approval // Approve's word
 }
 
 // Open loads (or makes) this dund's identity and its peers.
@@ -152,7 +163,7 @@ func Open(c Config) (*Manager, error) {
 		forward: !c.NoForward, candFn: c.Candidates, ifsFn: c.Interfaces,
 		id: id, peers: ps, links: map[string]*Link{}, sids: map[string][]byte{}, lastErr: map[string]string{},
 		pending: map[string]*pending{}, tries: map[string][]time.Time{}, keepers: map[string]chan struct{}{},
-		conns: map[Conn]bool{}, handlers: map[string]Handler{}, fwd: map[fwdKey]*fwdEnd{}, fwdOpens: map[string][]time.Time{}}
+		conns: map[Conn]bool{}, hsHosts: map[string]int{}, hsMax: hsMax, hsPer: hsPerHost, handlers: map[string]Handler{}, fwd: map[fwdKey]*fwdEnd{}, fwdOpens: map[string][]time.Time{}}
 	if m.protoMin == 0 {
 		m.protoMin = ProtoMin
 	}
@@ -383,7 +394,8 @@ func (m *Manager) peerByKey(key string) (Peer, bool) {
 }
 
 // sidFor is this side's link id for the peer key: the live link's, or a
-// new one kept for the next (a stranger's is not kept).
+// new one kept for the next (a stranger's is not kept). It is asked only
+// once the peer has authenticated (hs.link).
 func (m *Manager) sidFor(key string) []byte {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -602,37 +614,50 @@ func (m *Manager) Unpair(name string) error {
 	return nil
 }
 
-// Approve pairs the dund whose connection waits with code (`dun dund pair`).
-// A code that matches nothing counts as an attempt against every host with
-// a pairing waiting: one of them is being tried.
+// Approve types code for the dund whose connection waits with it (`dun
+// dund pair`). It only says so to that handshake, which records the peer
+// once the dialler has checked the code's secret part and signed; Approve
+// waits for that, and returns the record. A code that matches nothing
+// counts as an attempt against every host with a pairing waiting: one of
+// them is being tried.
 func (m *Manager) Approve(code string) (Peer, error) {
 	c := normCode(code)
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	now := m.now()
 	var p *pending
-	for k, q := range m.pending {
-		if subtle.ConstantTimeCompare([]byte(k), []byte(c)) == 1 {
-			p = q
+	if len(c) == codeLen+secretLen {
+		for k, q := range m.pending {
+			if subtle.ConstantTimeCompare([]byte(k), []byte(c[:codeLen])) == 1 {
+				p = q
+			}
 		}
 	}
 	if p == nil {
 		for _, q := range m.pending {
 			m.tries[q.host] = append(m.tries[q.host], now)
 		}
+		m.mu.Unlock()
 		return Peer{}, ErrWrongCode
 	}
 	delete(m.pending, p.code)
 	if !now.Before(p.expires) {
-		p.ok <- ErrCodeExpired
+		p.ok <- approval{err: ErrCodeExpired}
+		m.mu.Unlock()
 		return Peer{}, ErrCodeExpired
 	}
-	var rec Peer
-	m.peers, rec = record(m.peers, m.id.Name, Peer{Name: p.name, Key: keyString(p.pub), Paired: now, Addr: p.addr, LastSeen: now})
-	m.saveLocked()
-	m.keepLocked(rec.Key)
-	p.ok <- nil
-	return rec, nil
+	ap := approval{secret: c[codeLen:], done: make(chan approveResult, 1)}
+	p.ok <- ap
+	m.mu.Unlock()
+	t := time.NewTimer(3 * hsWait)
+	defer t.Stop()
+	select {
+	case r := <-ap.done:
+		return r.rec, r.err
+	case <-t.C:
+		return Peer{}, errors.New("the dialler did not finish the pairing")
+	case <-m.ctx.Done():
+		return Peer{}, errors.New("dund is stopping")
+	}
 }
 
 // allowLocked counts an attempt from host; false when it has had its share.
@@ -719,26 +744,63 @@ func (m *Manager) indexLocked(key string) int {
 // ServeHTTP is /peer on dund's HTTP listener: the WebSocket transport's
 // listener. It needs no cookie or token: the handshake is its
 // authentication. A key not paired here gets only the pairing handshake.
+// Past the handshake caps (hsAcquire) it is refused before the upgrade.
 func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	host, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if !m.hsAcquire(host) {
+		http.Error(w, "too many peer handshakes under way", http.StatusServiceUnavailable)
+		return
+	}
+	defer m.hsRelease(host)
 	conn, err := m.up.Upgrade(w, r, nil)
 	if err != nil {
 		return
 	}
-	host, _, _ := net.SplitHostPort(r.RemoteAddr)
-	m.serve(WSConn(conn, r.RemoteAddr), host)
+	m.serve(WSConn(conn, r.RemoteAddr), host, nil)
 }
 
 // Accept runs the dialled side's handshake on a connection a transport
-// accepted, and links it; host is what the pairing rate limit counts. It
-// returns when the handshake is over.
-func (m *Manager) Accept(c Conn, host string) { m.serve(c, host) }
+// accepted, and links it; host is what the pairing rate limit and the
+// handshake caps count. It returns when the handshake is over.
+func (m *Manager) Accept(c Conn, host string) {
+	if !m.hsAcquire(host) {
+		hsFail(c, errors.New("too many peer handshakes under way"))
+		return
+	}
+	defer m.hsRelease(host)
+	m.serve(c, host, nil)
+}
 
-func (m *Manager) serve(c Conn, host string) {
+// hsAcquire counts a dialled-side handshake from host: false past hsMax
+// at once, or hsPerHost from host.
+func (m *Manager) hsAcquire(host string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed || m.hsCount >= m.hsMax || m.hsHosts[host] >= m.hsPer {
+		return false
+	}
+	m.hsCount++
+	m.hsHosts[host]++
+	return true
+}
+
+func (m *Manager) hsRelease(host string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.hsCount--
+	if m.hsHosts[host]--; m.hsHosts[host] <= 0 {
+		delete(m.hsHosts, host)
+	}
+}
+
+// serve runs the dialled side's handshake on c; expect is the key the
+// dialler must have, when the transport knows it (a hub said).
+func (m *Manager) serve(c Conn, host string, expect ed25519.PublicKey) {
 	if !m.track(c) {
 		c.Close()
 		return
 	}
-	h, err := m.acceptHS(c, host, c.RemoteAddr())
+	h, err := m.acceptHS(c, host, c.RemoteAddr(), expect)
 	m.untrack(c)
 	if err != nil {
 		var re *RemoteError

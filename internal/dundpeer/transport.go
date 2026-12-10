@@ -57,8 +57,17 @@ type wsConn struct {
 	addr string
 }
 
-// WSConn is c as a Conn (the WebSocket transport's, and tests').
-func WSConn(c *websocket.Conn, addr string) Conn { return &wsConn{c: c, addr: addr} }
+// WSConn is c as a Conn (the WebSocket transport's, and tests'). Its read
+// limit starts at hsMaxMsg: until the handshake is over a larger message
+// is refused from its header, before it is read; finishHS raises it to
+// maxFrame.
+func WSConn(c *websocket.Conn, addr string) Conn {
+	c.SetReadLimit(hsMaxMsg)
+	return &wsConn{c: c, addr: addr}
+}
+
+// SetReadLimit is the largest message the next reads take.
+func (w *wsConn) SetReadLimit(n int64) { w.c.SetReadLimit(n) }
 
 func (w *wsConn) ReadMsg() ([]byte, error) {
 	_, b, err := w.c.ReadMessage()
@@ -142,10 +151,12 @@ func (relayTransport) Dial(context.Context, Candidate, ed25519.PublicKey) (Conn,
 // ── a Conn with its close said once ────────────────────────────────
 
 // msgQueue is the read side of a Conn fed by someone else (a forwarded
-// stream): bounded, with a read deadline.
+// stream): bounded in messages and in bytes (fwdQueueMax), with a read
+// deadline.
 type msgQueue struct {
 	mu       sync.Mutex
 	in       chan []byte
+	size     int // bytes queued
 	done     chan struct{}
 	err      error
 	deadline time.Time
@@ -164,12 +175,25 @@ func (q *msgQueue) put(b []byte) bool {
 		return false
 	default:
 	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.size+len(b) > fwdQueueMax {
+		return false
+	}
 	select {
 	case q.in <- b:
+		q.size += len(b)
 		return true
 	default:
 		return false
 	}
+}
+
+func (q *msgQueue) took(b []byte) []byte {
+	q.mu.Lock()
+	q.size -= len(b)
+	q.mu.Unlock()
+	return b
 }
 
 func (q *msgQueue) read() ([]byte, error) {
@@ -184,11 +208,11 @@ func (q *msgQueue) read() ([]byte, error) {
 	}
 	select {
 	case b := <-q.in:
-		return b, nil
+		return q.took(b), nil
 	case <-q.done:
 		select {
 		case b := <-q.in:
-			return b, nil
+			return q.took(b), nil
 		default:
 		}
 		return nil, q.err

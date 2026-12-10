@@ -2,6 +2,7 @@ package dundpeer
 
 import (
 	"context"
+	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -36,6 +38,7 @@ type testDund struct {
 func newDund(t *testing.T, name string) *testDund {
 	t.Helper()
 	d := &testDund{t: t, dir: t.TempDir()}
+	_ = os.Chmod(d.dir, 0o700) // as dund makes it; a test's dir may be 0775 (checkPerms)
 	if err := WriteName(d.dir, name); err != nil {
 		t.Fatal(err)
 	}
@@ -116,14 +119,30 @@ func state(m *Manager, name string) string {
 	return ""
 }
 
+// approveLater types code on d, as a person would: Approve waits for the
+// handshake to finish, so it cannot run inside onCode. The result comes
+// on the channel.
+func approveLater(t *testing.T, d *testDund, code string) <-chan error {
+	ch := make(chan error, 1)
+	go func() {
+		_, err := d.m.Approve(code)
+		ch <- err
+	}()
+	return ch
+}
+
 // pair connects a to b and types the code on b.
 func pair(t *testing.T, a, b *testDund) Peer {
 	t.Helper()
+	var approved <-chan error
 	p, err := a.m.Connect(context.Background(), b.addr, func(c Code) {
-		if _, err := b.m.Approve(c.Code); err != nil {
-			t.Errorf("approve: %v", err)
-		}
+		approved = approveLater(t, b, c.Code)
 	})
+	if err == nil {
+		if aerr := <-approved; aerr != nil {
+			t.Fatalf("approve: %v", aerr)
+		}
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,22 +152,25 @@ func pair(t *testing.T, a, b *testDund) Peer {
 func TestPairEndToEnd(t *testing.T) {
 	a, b := newDund(t, "anvil"), newDund(t, "basalt")
 	var shown Code
+	var approved <-chan error
 	p, err := a.m.Connect(context.Background(), b.addr, func(c Code) {
 		shown = c
 		if w := b.m.Waiting(); len(w) != 1 || w[0].Name != "anvil" || w[0].Fingerprint != a.m.Fingerprint() {
 			t.Errorf("waiting on b: %+v", w)
 		}
-		if _, err := b.m.Approve(strings.ToLower(c.Code)); err != nil {
-			t.Errorf("approve: %v", err)
-		}
+		approved = approveLater(t, b, strings.ToLower(c.Code))
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := <-approved; err != nil {
+		t.Fatalf("approve: %v", err)
+	}
 	if p.Name != "basalt" || !p.Dial || p.Addr != b.addr {
 		t.Fatalf("a recorded %+v", p)
 	}
-	if len(normCode(shown.Code)) != 6 || shown.Name != "basalt" || shown.Fingerprint != b.m.Fingerprint() {
+	if len(normCode(shown.Code)) != codeLen+secretLen || shown.Name != "basalt" || shown.Fingerprint != b.m.Fingerprint() ||
+		len(strings.Split(shown.Fingerprint, ":")) != 8 {
 		t.Fatalf("shown %+v", shown)
 	}
 	eventually(t, "both connected", func() bool {
@@ -188,20 +210,50 @@ func TestPairEndToEnd(t *testing.T) {
 
 func TestWrongCode(t *testing.T) {
 	a, b := newDund(t, "anvil"), newDund(t, "basalt")
+	var approved <-chan error
 	_, err := a.m.Connect(context.Background(), b.addr, func(c Code) {
-		wrong := "222222"
-		if normCode(c.Code) == wrong {
-			wrong = "333333"
+		wrong := "2222222222"
+		if normCode(c.Code)[:codeLen] == wrong[:codeLen] {
+			wrong = "3333333333"
 		}
-		if _, err := b.m.Approve(wrong); !errors.Is(err, ErrWrongCode) {
-			t.Errorf("wrong code: %v", err)
+		for _, w := range []string{wrong, "222222", normCode(c.Code)[:codeLen]} { // and the old six alone
+			if _, err := b.m.Approve(w); !errors.Is(err, ErrWrongCode) {
+				t.Errorf("wrong code %s: %v", w, err)
+			}
 		}
-		if _, err := b.m.Approve(c.Code); err != nil {
-			t.Errorf("right code after a wrong one: %v", err)
-		}
+		approved = approveLater(t, b, c.Code)
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err := <-approved; err != nil {
+		t.Errorf("right code after wrong ones: %v", err)
+	}
+}
+
+// The code's secret part typed wrong: the dialler refuses b's proof, and
+// neither side records anything.
+func TestWrongSecretPartPairsNothing(t *testing.T) {
+	a, b := newDund(t, "anvil"), newDund(t, "basalt")
+	var approved <-chan error
+	_, err := a.m.Connect(context.Background(), b.addr, func(c Code) {
+		n := normCode(c.Code)
+		last := byte('2')
+		if n[len(n)-1] == last {
+			last = '3'
+		}
+		approved = approveLater(t, b, n[:len(n)-1]+string(last))
+	})
+	if err == nil || !strings.Contains(err.Error(), "not the one shown here") {
+		t.Fatalf("connect with the secret part typed wrong: %v", err)
+	}
+	if err := <-approved; err == nil || !strings.Contains(err.Error(), "refused") {
+		t.Fatalf("approve with the secret part wrong: %v", err)
+	}
+	for _, d := range []*testDund{a, b} {
+		if ps, _ := LoadPeers(d.dir); len(ps) != 0 {
+			t.Fatalf("%s recorded %+v", d.m.Name(), ps)
+		}
 	}
 }
 
@@ -232,8 +284,8 @@ func TestPairRateLimit(t *testing.T) {
 		defer cancel()
 		_, err := a.m.Connect(ctx, b.addr, func(Code) {
 			if typo {
-				b.m.Approve("222222")
-				b.m.Approve("333333")
+				b.m.Approve("2222222222")
+				b.m.Approve("3333333333")
 			}
 			cancel()
 		})
@@ -256,35 +308,56 @@ func TestPairRateLimit(t *testing.T) {
 	}
 	// The window passes.
 	b.now.Store(int64(pairWindow + time.Second))
-	if _, err := a.m.Connect(context.Background(), b.addr, func(c Code) { b.m.Approve(c.Code) }); err != nil {
+	if _, err := a.m.Connect(context.Background(), b.addr, func(c Code) { approveLater(t, b, c.Code) }); err != nil {
 		t.Fatalf("after the window: %v", err)
 	}
 }
 
 // rawDial is a dialler by hand, with key k, up to hs.reveal; it returns the
 // transcript so far.
-func rawDial(t *testing.T, addr, name string, k ed25519.PrivateKey) (Conn, transcript, bool) {
+func rawDial(t *testing.T, addr, name string, k ed25519.PrivateKey) (Conn, transcript) {
 	t.Helper()
 	ws, _, err := websocket.DefaultDialer.Dial("ws://"+addr+"/peer", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := WSConn(ws, addr)
+	c, tr, _, raw := rawHS(t, WSConn(ws, addr), name, k)
+	for f := range raw { // nothing about the dialler before it authenticates
+		if !slices.Contains([]string{"hs", "offer", "name", "key", "nonce", "eph"}, f) {
+			t.Fatalf("the dialled side's hs.open says %s: %v", f, raw)
+		}
+	}
+	return c, tr
+}
+
+// rawHS is rawDial's handshake on any Conn: hs.open both ways and the
+// reveal. It returns the transcript, this side's ephemeral key and the
+// other side's hs.open as it came.
+func rawHS(t *testing.T, c Conn, name string, k ed25519.PrivateKey) (Conn, transcript, *ecdh.PrivateKey, map[string]json.RawMessage) {
+	t.Helper()
 	eph, _ := ephemeral()
 	pub := k.Public().(ed25519.PublicKey)
-	tr := transcript{dName: name, dKey: pub, dNonce: nonce(), dEph: eph.PublicKey().Bytes(), dSID: newSID(), path: KindTunnel, seq: 1}
-	if err := sendMsg(c, hsOpen, hsOpenBody{HS: hsVersion, Name: name, Key: pub, Commit: commitment(tr.dNonce, tr.dEph)}); err != nil {
+	tr := transcript{hs: hsVersion, dOffer: hsOffer, dName: name, dKey: pub, dNonce: nonce(), dEph: eph.PublicKey().Bytes()}
+	if err := sendMsg(c, hsOpen, hsOpenBody{HS: hsVersion, Offer: hsOffer, Name: name, Key: pub,
+		Commit: commitment(hsVersion, hsOffer, name, pub, tr.dNonce, tr.dEph)}); err != nil {
 		t.Fatal(err)
 	}
+	_ = c.SetReadDeadline(time.Now().Add(hsWait))
+	b, err := c.ReadMsg()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var e Envelope
+	var raw map[string]json.RawMessage
 	var op hsOpenBody
-	if _, err := recvMsg(c, hsWait, &op, hsOpen); err != nil {
+	if json.Unmarshal(b, &e) != nil || e.Type != hsOpen || json.Unmarshal(e.Body, &raw) != nil || json.Unmarshal(e.Body, &op) != nil {
+		t.Fatalf("not an hs.open: %s", b)
+	}
+	tr.sOffer, tr.sName, tr.sKey, tr.sNonce, tr.sEph = op.Offer, op.Name, op.Key, op.Nonce, op.Eph
+	if err := sendMsg(c, hsReveal, hsRevealBody{Nonce: tr.dNonce, Eph: tr.dEph}); err != nil {
 		t.Fatal(err)
 	}
-	tr.sName, tr.sKey, tr.sNonce, tr.sEph, tr.sSID = op.Name, op.Key, op.Nonce, op.Eph, op.SID
-	if err := sendMsg(c, hsReveal, hsRevealBody{Nonce: tr.dNonce, Eph: tr.dEph, SID: tr.dSID, Path: tr.path, Seq: tr.seq}); err != nil {
-		t.Fatal(err)
-	}
-	return c, tr, op.Known
+	return c, tr, eph, raw
 }
 
 func TestReplayedSignatureFails(t *testing.T) {
@@ -293,10 +366,7 @@ func TestReplayedSignatureFails(t *testing.T) {
 	a.m.Close() // a's own link and redials out of the way
 	k := a.m.id.Key
 
-	c, tr, known := rawDial(t, b.addr, "anvil", k)
-	if !known {
-		t.Fatal("b does not know a's key")
-	}
+	c, tr := rawDial(t, b.addr, "anvil", k)
 	sig := tr.sign(k, "dialler")
 	if err := sendMsg(c, hsAuth, hsSig{Sig: sig}); err != nil {
 		t.Fatal(err)
@@ -308,20 +378,19 @@ func TestReplayedSignatureFails(t *testing.T) {
 	c.Close()
 
 	// The same signature on a new connection: b's nonce is new.
-	c2, tr2, _ := rawDial(t, b.addr, "anvil", k)
+	c2, _ := rawDial(t, b.addr, "anvil", k)
 	defer c2.Close()
 	if err := sendMsg(c2, hsAuth, hsSig{Sig: sig}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := recvMsg(c2, hsWait, nil, hsAuth)
 	var re *RemoteError
-	if !errors.As(err, &re) || !strings.Contains(re.Msg, "does not verify") {
+	if !errors.As(err, &re) || re.Msg != msgNotAccepted {
 		t.Fatalf("replayed signature: %v", err)
 	}
 	// b's own signature reflected back as the dialler's fails too.
-	c3, tr3, _ := rawDial(t, b.addr, "anvil", k)
+	c3, tr3 := rawDial(t, b.addr, "anvil", k)
 	defer c3.Close()
-	_ = tr2
 	if err := sendMsg(c3, hsAuth, hsSig{Sig: tr3.sign(k, "dialled")}); err != nil {
 		t.Fatal(err)
 	}
@@ -330,24 +399,41 @@ func TestReplayedSignatureFails(t *testing.T) {
 	}
 }
 
+// Finding 5 of the security review: a probe with any key learns nothing
+// about which keys are paired (b's hs.open says nothing about the
+// dialler; a stranger's auth and a paired key's bad signature get one
+// answer), and leaves no state.
 func TestUnpairedKeyGetsOnlyPairing(t *testing.T) {
-	b := newDund(t, "basalt")
+	a, b := newDund(t, "anvil"), newDund(t, "basalt")
+	pair(t, a, b)
+	a.m.Close()
 	_, k, _ := ed25519.GenerateKey(rand.Reader)
-	c, tr, known := rawDial(t, b.addr, "stranger", k)
-	defer c.Close()
-	if known {
-		t.Fatal("a stranger's key is known")
+	answer := func(k ed25519.PrivateKey, name string, sign func(transcript) []byte) string {
+		c, tr := rawDial(t, b.addr, name, k)
+		defer c.Close()
+		if err := sendMsg(c, hsAuth, hsSig{Sig: sign(tr)}); err != nil {
+			t.Fatal(err)
+		}
+		_, err := recvMsg(c, hsWait, nil, hsAuth)
+		var re *RemoteError
+		if !errors.As(err, &re) {
+			t.Fatalf("%s's auth: %v", name, err)
+		}
+		return re.Msg
 	}
-	if err := sendMsg(c, hsAuth, hsSig{Sig: tr.sign(k, "dialler")}); err != nil {
-		t.Fatal(err)
+	stranger := answer(k, "stranger", func(tr transcript) []byte { return tr.sign(k, "dialler") })
+	badSig := answer(a.m.id.Key, "anvil", func(tr transcript) []byte { return tr.sign(k, "dialler") })
+	if stranger != msgNotAccepted || badSig != stranger {
+		t.Fatalf("a stranger hears %q, a paired key with a bad signature %q", stranger, badSig)
 	}
-	_, err := recvMsg(c, hsWait, nil, hsAuth)
-	var re *RemoteError
-	if !errors.As(err, &re) || !strings.Contains(re.Msg, "not paired") {
-		t.Fatalf("an unpaired key's auth: %v", err)
+	if ps := b.m.Peers(); len(ps) != 1 {
+		t.Fatalf("b's peers %+v", ps)
 	}
-	if len(b.m.Peers()) != 0 {
-		t.Fatal("a stranger became a peer")
+	b.m.mu.Lock()
+	left := b.m.sids[keyString(k.Public().(ed25519.PublicKey))]
+	b.m.mu.Unlock()
+	if left != nil {
+		t.Fatal("a stranger's probe left a link id")
 	}
 
 	// A link request in place of the handshake gets nothing.
@@ -358,6 +444,7 @@ func TestUnpairedKeyGetsOnlyPairing(t *testing.T) {
 	defer c2.Close()
 	_ = c2.WriteJSON(Envelope{ID: 1, Type: ReqPing})
 	_, err = recvMsg(WSConn(c2, ""), hsWait, nil, hsOpen)
+	var re *RemoteError
 	if !errors.As(err, &re) {
 		t.Fatalf("a request before the handshake: %v", err)
 	}

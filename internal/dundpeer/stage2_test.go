@@ -89,7 +89,7 @@ func sealedDial(t *testing.T, a, b *testDund) (Conn, *hsOut) {
 		t.Fatal(err)
 	}
 	c := WSConn(ws, b.addr)
-	h, err := a.m.dialHS(c, b.addr, false, nil, KindTunnel, Peer{}, nil)
+	h, err := a.m.dialHS(c, dialOpts{addr: b.addr, kind: KindTunnel})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,14 +293,16 @@ func TestPairThroughHub(t *testing.T) {
 	hub.m.tap.Store(&tap)
 
 	var shown Code
+	var approved <-chan error
 	p, err := a.m.Connect(context.Background(), "hub/cobalt", func(code Code) {
 		shown = code
-		if _, err := c.m.Approve(code.Code); err != nil { // the code c expects is the one a shows
-			t.Errorf("approve on cobalt: %v", err)
-		}
+		approved = approveLater(t, c, code.Code) // the code c expects is the one a shows
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err := <-approved; err != nil {
+		t.Fatalf("approve on cobalt: %v", err)
 	}
 	if p.Name != "cobalt" || shown.Fingerprint != c.m.Fingerprint() {
 		t.Fatalf("a recorded %+v, shown %+v", p, shown)
@@ -380,7 +382,7 @@ func relayHS(fromA, toC Conn, swap bool) {
 		case hsOpen:
 			var o hsOpenBody
 			json.Unmarshal(e.Body, &o)
-			o.Commit = commitment(mNonce, m1.PublicKey().Bytes())
+			o.Commit = commitment(o.HS, o.Offer, o.Name, o.Key, mNonce, m1.PublicKey().Bytes())
 			e.Body, _ = json.Marshal(o)
 		case hsReveal:
 			var r hsRevealBody
@@ -409,15 +411,23 @@ func TestHubThatSwapsKeysShowsAnotherCode(t *testing.T) {
 		relayHS(mA, mC, swap)
 		go c.m.Accept(cEnd, "via a hub")
 		var approveErr error
-		_, err := a.m.dialHS(aEnd, "via a hub", true, nil, KindHub, Peer{}, func(code Code) {
+		var approved <-chan error
+		_, err := a.m.dialHS(aEnd, dialOpts{addr: "via a hub", kind: KindHub, pair: true, onCode: func(code Code) {
+			if !swap {
+				approved = approveLater(t, c, code.Code)
+				return
+			}
 			_, approveErr = c.m.Approve(code.Code)
 			if approveErr != nil {
 				aEnd.Close()
 			}
-		})
+		}})
 		if !swap {
-			if err != nil || approveErr != nil {
-				t.Fatalf("an honest middle: %v / %v", err, approveErr)
+			if err != nil {
+				t.Fatalf("an honest middle: %v", err)
+			}
+			if err := <-approved; err != nil {
+				t.Fatalf("an honest middle: approve: %v", err)
 			}
 			continue
 		}

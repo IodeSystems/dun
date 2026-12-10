@@ -19,6 +19,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -128,7 +129,28 @@ func PeekFingerprint(dir string) string {
 	return Fingerprint(k.Public().(ed25519.PublicKey))
 }
 
+// checkPerms closes a state dir that group or others can open (0700: they
+// could put their own key or peers there, or read peers.json), and
+// refuses a key file that they can read or write: it may have been read
+// already, so it is the person's to replace, not this code's to hide.
+func checkPerms(dir string) error {
+	if st, err := os.Stat(dir); err == nil && st.Mode().Perm()&0o077 != 0 {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return fmt.Errorf("%s is open to group or others (mode %04o), and chmod 700 failed: %w", dir, st.Mode().Perm(), err)
+		}
+		log.Printf("dund: %s was open to group or others (mode %04o): now 0700", dir, st.Mode().Perm())
+	}
+	if st, err := os.Stat(keyPath(dir)); err == nil && st.Mode().Perm()&0o077 != 0 {
+		return fmt.Errorf("%s is open to group or others (mode %04o); it is this dund's private key: chmod 600 %s",
+			keyPath(dir), st.Mode().Perm(), keyPath(dir))
+	}
+	return nil
+}
+
 func readKey(dir string) (ed25519.PrivateKey, error) {
+	if err := checkPerms(dir); err != nil {
+		return nil, err
+	}
 	b, err := os.ReadFile(keyPath(dir))
 	if err != nil {
 		return nil, err
@@ -148,10 +170,15 @@ func readKey(dir string) (ed25519.PrivateKey, error) {
 	return ek, nil
 }
 
-// Fingerprint is a key as people compare it: the first 8 bytes of its
-// SHA-256, in hex, by fours.
+// Fingerprint is a key as people compare it: the first 16 bytes (128
+// bits) of its SHA-256, in hex, by fours: too long to grind a key that
+// looks the same.
 func Fingerprint(pub ed25519.PublicKey) string {
 	sum := sha256.Sum256(pub)
-	h := hex.EncodeToString(sum[:8])
-	return h[0:4] + ":" + h[4:8] + ":" + h[8:12] + ":" + h[12:16]
+	h := hex.EncodeToString(sum[:16])
+	parts := make([]string, 0, 8)
+	for i := 0; i < len(h); i += 4 {
+		parts = append(parts, h[i:i+4])
+	}
+	return strings.Join(parts, ":")
 }

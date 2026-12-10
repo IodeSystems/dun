@@ -28,11 +28,23 @@ type Code struct {
 // (host:port or a URL), or <hub>/<peer>: the peer called so (or with that
 // fingerprint) by this dund's peer <hub>, forwarded through it.
 func (m *Manager) Connect(ctx context.Context, addr string, onCode func(Code)) (Peer, error) {
+	return m.ConnectPinned(ctx, addr, "", onCode)
+}
+
+// ConnectPinned is Connect, refusing any dund whose key's fingerprint is
+// not fp (when set: connect --fp): the pairing code is then not the only
+// check on who answered.
+func (m *Manager) ConnectPinned(ctx context.Context, addr, fp string, onCode func(Code)) (Peer, error) {
 	if hub, target, ok := strings.Cut(addr, "/"); ok && !strings.Contains(addr, "://") && !strings.Contains(hub, ":") {
-		return m.connectVia(ctx, hub, target, onCode)
+		return m.connectVia(ctx, hub, target, fp, onCode)
 	}
 	c := Candidate{Kind: KindTunnel, Addr: addr, Dialable: true}
-	h, err := m.dialCand(ctx, c, nil, true, Peer{Dial: true, Addr: addr}, onCode)
+	o := dialOpts{wantFP: fp, pair: true, rec: Peer{Dial: true, Addr: addr}, onCode: onCode}
+	h, err := m.dialCand(ctx, c, o)
+	if errors.Is(err, errNotAccepted) { // it forgot this dund: pair again
+		o.forcePair = true
+		h, err = m.dialCand(ctx, c, o)
+	}
 	if err != nil {
 		return Peer{}, err
 	}
@@ -57,8 +69,9 @@ type HubPeer struct {
 }
 
 // connectVia pairs (or links) with target through the peer hub: target is
-// a name in the hub's list, or a fingerprint.
-func (m *Manager) connectVia(ctx context.Context, hub, target string, onCode func(Code)) (Peer, error) {
+// a name in the hub's list, or a fingerprint. The key found is pinned:
+// the handshake through the hub must be with it.
+func (m *Manager) connectVia(ctx context.Context, hub, target, fp string, onCode func(Code)) (Peer, error) {
 	hl := m.Link(hub)
 	if hl == nil || !hl.Up() {
 		return Peer{}, fmt.Errorf("%s is not a linked peer here (to go through a hub, link to it first)", hub)
@@ -79,8 +92,7 @@ func (m *Manager) connectVia(ctx context.Context, hub, target string, onCode fun
 			continue
 		}
 		names = append(names, p.Name)
-		fp := Fingerprint(pub)
-		if p.Name == target || fp == target || strings.ReplaceAll(fp, ":", "") == strings.ReplaceAll(target, ":", "") {
+		if p.Name == target || fpMatch(Fingerprint(pub), target) {
 			to = pub
 		}
 	}
@@ -88,7 +100,12 @@ func (m *Manager) connectVia(ctx context.Context, hub, target string, onCode fun
 		return Peer{}, fmt.Errorf("%s links no peer %q (its peers: %s)", hub, target, strings.Join(names, ", "))
 	}
 	c := Candidate{Kind: KindHub, Via: hl.key, Dialable: true}
-	h, err := m.dialCand(ctx, c, to, true, Peer{Candidates: []Candidate{c}}, onCode)
+	o := dialOpts{want: to, wantFP: fp, pair: true, rec: Peer{Candidates: []Candidate{c}}, onCode: onCode}
+	h, err := m.dialCand(ctx, c, o)
+	if errors.Is(err, errNotAccepted) {
+		o.forcePair = true
+		h, err = m.dialCand(ctx, c, o)
+	}
 	if err != nil {
 		return Peer{}, err
 	}
@@ -109,16 +126,16 @@ func (m *Manager) noteHub(pub ed25519.PublicKey, c Candidate) {
 	}
 }
 
-// dialCand dials one candidate and runs the handshake. want is the key the
-// other side must have (nil: whoever it is, when pairing). pair, rec and
-// onCode are for connect (dialHS).
-func (m *Manager) dialCand(ctx context.Context, c Candidate, want ed25519.PublicKey, pair bool, rec Peer, onCode func(Code)) (*hsOut, error) {
+// dialCand dials one candidate and runs the handshake. o.want is the key
+// the other side must have (nil: whoever it is, when pairing); the rest is
+// for connect (dialOpts). o.addr and o.kind are c's.
+func (m *Manager) dialCand(ctx context.Context, c Candidate, o dialOpts) (*hsOut, error) {
 	tr := m.transports[c.Kind]
 	if tr == nil {
 		return nil, fmt.Errorf("no transport for %s candidates", c.Kind)
 	}
 	dctx, cancel := context.WithTimeout(ctx, hsWait)
-	conn, err := tr.Dial(dctx, c, want)
+	conn, err := tr.Dial(dctx, c, o.want)
 	cancel()
 	if err != nil {
 		return nil, err
@@ -132,7 +149,8 @@ func (m *Manager) dialCand(ctx context.Context, c Candidate, want ed25519.Public
 	if c.Kind == KindHub {
 		addr = "via " + m.nameOf(c.Via)
 	}
-	h, err := m.dialHS(conn, addr, pair, want, c.Kind, rec, onCode)
+	o.addr, o.kind = addr, c.Kind
+	h, err := m.dialHS(conn, o)
 	m.untrack(conn)
 	if !stop() && err == nil {
 		err = ctx.Err()
@@ -209,7 +227,7 @@ func (m *Manager) dialAny(ctx context.Context, want ed25519.PublicKey, cands []C
 		started++
 		running++
 		go func() {
-			_, err := m.dialCand(ctx, c, want, false, Peer{}, nil)
+			_, err := m.dialCand(ctx, c, dialOpts{want: want})
 			res <- result{c, err}
 		}()
 	}

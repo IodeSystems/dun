@@ -19,8 +19,8 @@ import (
 //
 //	shared  = X25519(dialler's eph, dialled's eph)
 //	salt    = SHA-256(the transcript, role "keys")
-//	d2s     = HKDF-SHA256(shared, salt, "dun-peer/2 dialler to dialled")
-//	s2d     = HKDF-SHA256(shared, salt, "dun-peer/2 dialled to dialler")
+//	d2s     = HKDF-SHA256(shared, salt, "dun-peer/3 dialler to dialled")
+//	s2d     = HKDF-SHA256(shared, salt, "dun-peer/3 dialled to dialler")
 //
 // The ephemeral keys are made for one handshake and dropped after it
 // (forward secrecy: the ed25519 keys sign, they never encrypt, so a stolen
@@ -45,17 +45,18 @@ type sealer struct {
 	n    uint64
 }
 
-// pathKeys derives a path's two sealers from the handshake: tx is this
-// side's sending direction.
-func pathKeys(priv *ecdh.PrivateKey, peerEph []byte, t transcript, dialler bool) (tx, rx *sealer, err error) {
+// sharedSecret is X25519 of this side's ephemeral key and the other's.
+func sharedSecret(priv *ecdh.PrivateKey, peerEph []byte) ([]byte, error) {
 	pub, err := ecdh.X25519().NewPublicKey(peerEph)
 	if err != nil {
-		return nil, nil, fmt.Errorf("the other side's ephemeral key: %w", err)
+		return nil, fmt.Errorf("the other side's ephemeral key: %w", err)
 	}
-	shared, err := priv.ECDH(pub)
-	if err != nil {
-		return nil, nil, err
-	}
+	return priv.ECDH(pub) // an all-zero result (a low-order key) is an error
+}
+
+// pathKeys derives a path's two sealers from the handshake: tx is this
+// side's sending direction.
+func pathKeys(shared []byte, t transcript, dialler bool) (tx, rx *sealer, err error) {
 	d2s, s2d, err := deriveKeys(shared, t)
 	if err != nil {
 		return nil, nil, err
@@ -79,10 +80,10 @@ func deriveKeys(shared []byte, t transcript) (d2s, s2d *sealer, err error) {
 		}
 		return &sealer{aead: a}, nil
 	}
-	if d2s, err = mk("dun-peer/2 dialler to dialled"); err != nil {
+	if d2s, err = mk("dun-peer/3 dialler to dialled"); err != nil {
 		return nil, nil, err
 	}
-	s2d, err = mk("dun-peer/2 dialled to dialler")
+	s2d, err = mk("dun-peer/3 dialled to dialler")
 	return d2s, s2d, err
 }
 
@@ -105,7 +106,7 @@ var errUnsealed = errors.New("a frame that is not sealed for this link: refused"
 // open is the plaintext of the next frame; any frame but the next one
 // sealed by the other side is an error.
 func (s *sealer) open(f []byte) ([]byte, error) {
-	if len(f) < frameHeader+s.aead.Overhead() {
+	if len(f) < frameHeader+s.aead.Overhead() || len(f) > maxFrame {
 		return nil, errUnsealed
 	}
 	n := binary.BigEndian.Uint64(f[:frameHeader])

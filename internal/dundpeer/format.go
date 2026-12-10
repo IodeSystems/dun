@@ -14,7 +14,7 @@ import (
 // and dund's own /dund for any client (internal/dund commands.go).
 
 // SlashUsage is /dund's words, the TUI's and dund's.
-const SlashUsage = "[peers | connect <host:port | hub/peer> | pair <code> | unpair <name> | name <name> | address [add|remove <url>]]"
+const SlashUsage = "[peers | connect <host:port | hub/peer> [--fp <fingerprint>] | pair <code> | unpair <name> | name <name> | address [add|remove <url>]]"
 
 // ParseSlash is /dund's words as the peer op they ask for; false: not
 // words it takes (bare is peers; connect, pair, unpair and name need one).

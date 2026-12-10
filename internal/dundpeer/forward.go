@@ -32,7 +32,9 @@ import (
 // and linked to, only when the opener names the other by key, and only
 // when the other takes the stream (its answer to fwd.open: it takes one
 // from a peer, or for pairing, which its person must approve). Each peer
-// may open fwdOpensMax streams a minute and hold fwdStreamsMax at once.
+// may open fwdOpensMax streams a minute and hold fwdStreamsMax at once;
+// the far end holds each hub to the same (fwdTake), whatever opener the
+// hub names. A message on a stream is at most maxFwdData.
 
 const (
 	ReqFwdOpen  = "fwd.open"
@@ -68,9 +70,14 @@ type fwdKey struct {
 // fwdEnd is a stream's end here: an endpoint's queue (this side is A or
 // C), or the other leg (this side is the hub).
 type fwdEnd struct {
-	q      *msgQueue
-	other  *fwdKey
-	opener string // the peer that opened it (the hub's count)
+	q     *msgQueue
+	other *fwdKey
+	// opener is whom the stream counts against (fwdAllow): on a hub the
+	// peer that opened it, on the far end the hub that brought it
+	// ("far "+its key). counted marks the one entry of a stream that
+	// counts (a hub's stream is two).
+	opener  string
+	counted bool
 }
 
 func (m *Manager) fwdPut(k fwdKey, e *fwdEnd) {
@@ -108,6 +115,16 @@ func (m *Manager) fwdNotice(l *Link, e Envelope) {
 		if e.Type == fwdData {
 			sendClose(k, "no such stream")
 		}
+		return
+	}
+	if len(b.D) > maxFwdData {
+		m.fwdDrop(k)
+		if end.q != nil {
+			end.q.close(errors.New("a forwarded message over the size limit"))
+		} else {
+			sendClose(*end.other, "a message over the size limit")
+		}
+		sendClose(k, "a message over the size limit")
 		return
 	}
 	if e.Type == fwdClose {
@@ -174,11 +191,11 @@ func (m *Manager) fwdAllow(key string) error {
 	}
 	n := 0
 	for _, e := range m.fwd {
-		if e.opener == key {
+		if e.counted && e.opener == key {
 			n++
 		}
 	}
-	if n/2 >= fwdStreamsMax { // a hub's stream is two entries
+	if n >= fwdStreamsMax {
 		return errors.New("too many forwarded streams open")
 	}
 	m.fwdOpens[key] = append(ts, now)
@@ -220,7 +237,7 @@ func (m *Manager) fwdOpenHandler(ctx context.Context, l *Link, body json.RawMess
 		m.fwdMu.Unlock()
 		return nil, errors.New("fwd.open: that stream id is open")
 	}
-	m.fwd[in] = &fwdEnd{other: &out, opener: l.key}
+	m.fwd[in] = &fwdEnd{other: &out, opener: l.key, counted: true}
 	m.fwd[out] = &fwdEnd{other: &in, opener: l.key}
 	m.fwdMu.Unlock()
 	cctx, cancel := context.WithTimeout(ctx, hsWait)
@@ -236,28 +253,43 @@ func (m *Manager) fwdOpenHandler(ctx context.Context, l *Link, body json.RawMess
 // the dund with key b.From. It runs the dialled side's handshake on it,
 // which links a paired peer and offers pairing (rate-limited, the code
 // typed here) to any other.
+//
+// Everything here counts against the hub, never against b.From, which the
+// hub chooses: the opens a minute and streams at once (fwdAllow), the
+// handshakes under way (hsAcquire), and the pairing rate limit and
+// pending pairings. The handshake must be from b.From's key.
 func (m *Manager) fwdTake(hub *Link, b fwdOpenBody) (any, error) {
 	from := (Peer{Key: b.From}).PubKey()
 	if from == nil {
 		return nil, errors.New("fwd.open: a bad key")
 	}
-	if from.Equal(m.id.Pub()) {
+	if from.Equal(m.self().Pub()) {
 		return nil, errors.New("fwd.open: that is this dund")
+	}
+	who := "far " + hub.key
+	if err := m.fwdAllow(who); err != nil {
+		return nil, err
+	}
+	host := "via " + hub.key
+	if !m.hsAcquire(host) {
+		return nil, errors.New("fwd.open: too many peer handshakes under way")
 	}
 	k := fwdKey{l: hub, s: b.S, ours: false}
 	q := newMsgQueue(fwdQueue)
 	m.fwdMu.Lock()
 	if m.fwd[k] != nil {
 		m.fwdMu.Unlock()
+		m.hsRelease(host)
 		return nil, errors.New("fwd.open: that stream id is open")
 	}
-	m.fwd[k] = &fwdEnd{q: q}
+	m.fwd[k] = &fwdEnd{q: q, opener: who, counted: true}
 	m.fwdMu.Unlock()
 	c := &fwdConn{m: m, k: k, q: q, addr: "via " + hub.Peer().Name}
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
-		m.serve(c, "via "+hub.key+"/"+b.From)
+		defer m.hsRelease(host)
+		m.serve(c, host, from)
 	}()
 	return struct{}{}, nil
 }
@@ -292,6 +324,9 @@ func (c *fwdConn) WriteMsg(b []byte) error {
 	case <-c.q.done:
 		return c.q.err
 	default:
+	}
+	if len(b) > maxFwdData {
+		return fmt.Errorf("a message of %d bytes: a forwarded stream carries at most %d", len(b), maxFwdData)
 	}
 	return c.k.l.notify(fwdData, fwdDataBody{S: c.k.s, Own: c.k.ours, D: b})
 }

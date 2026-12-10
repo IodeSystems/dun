@@ -58,7 +58,8 @@ func PeerOps(m *dundpeer.Manager) func(proto.DundPeer, func(proto.DundPeers)) er
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), dundpeer.CodeTTL+time.Minute)
 			defer cancel()
-			rec, err := m.Connect(ctx, arg, func(c dundpeer.Code) {
+			addr, fp := connectArg(arg)
+			rec, err := m.ConnectPinned(ctx, addr, fp, func(c dundpeer.Code) {
 				st := peerState(m, "")
 				st.Connect = &proto.DundPeerConnect{State: "waiting", Code: c.Code, Name: c.Name, Fingerprint: c.Fingerprint, Expires: c.Expires}
 				reply(st)
@@ -305,8 +306,9 @@ func addressCmd(l *loader) *cobra.Command {
 }
 
 func connectCmd(l *loader) *cobra.Command {
-	return &cobra.Command{
-		Use:   "connect <host:port | url | hub/peer>",
+	var fp string
+	cmd := &cobra.Command{
+		Use:   "connect <host:port | url | hub/peer> [--fp <fingerprint>]",
 		Short: "link to another dund's web listener, pairing first: shows a code to type there",
 		Long: "Dials ws://<host:port>/peer, the other dund's web listener (`dun dund enable web`\n" +
 			"there; a tunnel such as ssh -L is fine, one way is enough). Not paired yet: it\n" +
@@ -314,12 +316,27 @@ func connectCmd(l *loader) *cobra.Command {
 			"within 5 minutes. Paired: the link stays up, and this dund redials it.\n\n" +
 			"<hub>/<peer> pairs through the linked peer <hub> with its peer <peer> (a name it\n" +
 			"lists, or a fingerprint): the hub forwards the sealed stream and sees no plain\n" +
-			"text; the code is checked end to end, so the hub cannot stand in for either side.",
+			"text; the code is checked end to end, so the hub cannot stand in for either side.\n\n" +
+			"--fp: link only with the dund whose key has this fingerprint (`dun dund status`\n" +
+			"there prints it); any other is refused before a code is shown.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return peerAsk(l, cmd.OutOrStdout(), proto.DundPeer{Op: "connect", Arg: args[0]}, nil)
+			arg := args[0]
+			if fp != "" {
+				arg += " --fp " + fp
+			}
+			return peerAsk(l, cmd.OutOrStdout(), proto.DundPeer{Op: "connect", Arg: arg}, nil)
 		},
 	}
+	cmd.Flags().StringVar(&fp, "fp", "", "the other dund's key fingerprint, to refuse any other")
+	return cmd
+}
+
+// connectArg splits connect's Arg: the address, and the fingerprint after
+// --fp, when there is one (`/dund connect <addr> --fp <fp>` says the same).
+func connectArg(arg string) (addr, fp string) {
+	addr, fp, _ = strings.Cut(arg, " --fp ")
+	return strings.TrimSpace(addr), strings.TrimSpace(fp)
 }
 
 func pairCmd(l *loader) *cobra.Command {

@@ -108,7 +108,7 @@ func TestConnectAndPairCommands(t *testing.T) {
 	out := &syncBuf{}
 	done := make(chan error, 1)
 	go func() { done <- peerAsk(la, out, proto.DundPeer{Op: "connect", Arg: bAddr}, nil) }()
-	codeRE := regexp.MustCompile(`code: ([A-Z0-9]{3}-[A-Z0-9]{3})`)
+	codeRE := regexp.MustCompile(`code: ([A-Z0-9]{3}-[A-Z0-9]{3}-[A-Z0-9]{4})`)
 	var code string
 	for deadline := time.Now().Add(10 * time.Second); code == "" && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		if m := codeRE.FindStringSubmatch(out.String()); m != nil {
@@ -227,7 +227,7 @@ func TestDundSlashCommandConnect(t *testing.T) {
 	}
 
 	got := run("c", "dund connect "+bAddr)
-	m := regexp.MustCompile(`code: ([A-Z0-9]{3}-[A-Z0-9]{3})`).FindStringSubmatch(got)
+	m := regexp.MustCompile(`code: ([A-Z0-9]{3}-[A-Z0-9]{3}-[A-Z0-9]{4})`).FindStringSubmatch(got)
 	if m == nil {
 		t.Fatalf("/dund connect:\n%s", got)
 	}

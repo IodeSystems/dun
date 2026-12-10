@@ -116,6 +116,9 @@ func (p *path) send(b []byte) error {
 		return errors.New("path closed")
 	default:
 	}
+	if n := frameHeader + len(b) + p.tx.aead.Overhead(); n > maxFrame { // before sealing: the counter stays
+		return fmt.Errorf("a frame of %d bytes: a link carries at most %d", n, maxFrame)
+	}
 	return p.conn.WriteMsg(p.tx.seal(b))
 }
 
@@ -149,6 +152,10 @@ func better(a, b *path) bool {
 // replyKeep is how many answered requests a link remembers, to answer a
 // request sent again (after a path change) without running it twice.
 const replyKeep = 1024
+
+// inflightMax requests from the peer run at once on a link; one more is
+// answered with an error and not run.
+const inflightMax = 64
 
 type call struct {
 	frame []byte
@@ -441,6 +448,11 @@ func (l *Link) dispatch(p *path, e Envelope) {
 		if e.ID <= l.floor {
 			l.mu.Unlock()
 			_ = l.writeEnv(Envelope{Re: e.ID, Error: "this request's reply is no longer kept"})
+			return
+		}
+		if len(l.inflight) >= inflightMax { // refused, not run: not kept as answered
+			l.mu.Unlock()
+			_ = l.writeEnv(Envelope{Re: e.ID, Error: fmt.Sprintf("%d requests from you are running here: try again when one is done", inflightMax)})
 			return
 		}
 		l.inflight[e.ID] = true
