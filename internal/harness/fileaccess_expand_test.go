@@ -32,7 +32,7 @@ func TestFileAccess_ExpandToGitRoot(t *testing.T) {
 		t.Fatalf("edit: %s", out)
 	}
 	want := []string{"just this file: " + f, "parent directory: " + sub + "/", "git root: " + repo + "/"}
-	if len(a.expands) != 1 || !slices.Equal(a.expandOpts[0], want) || !slices.Equal(a.expandRec[0], want[2:]) {
+	if len(a.expands) != 1 || !slices.Equal(a.expandOpts[0], want) || !slices.Equal(a.expandRec[0], want[:1]) {
 		t.Fatalf("expand %q opts %q rec %q", a.expands, a.expandOpts, a.expandRec)
 	}
 	if e := entryFor(h, repo); e == nil || !e.Dir || !e.Write || e.From != mcpserver.ScopeProject {
@@ -70,8 +70,8 @@ func TestFileAccess_ExpandToGitRoot(t *testing.T) {
 	}
 }
 
-// The parent directory, read only for a read; outside a repository it is
-// the recommendation.
+// The parent directory, read only for a read. The recommendation is still
+// the narrowest, the file.
 func TestFileAccess_ExpandToParent(t *testing.T) {
 	testUserHome(t)
 	a := &accessAsker{ans: fileperm.AllowSession}
@@ -81,7 +81,7 @@ func TestFileAccess_ExpandToParent(t *testing.T) {
 	if out := fileCall(t, h, "file_read", map[string]any{"path": outside}); !strings.Contains(out, "alpha") {
 		t.Fatalf("read: %s", out)
 	}
-	if len(a.expandRec) != 1 || !slices.Equal(a.expandRec[0], []string{a.expand}) {
+	if len(a.expandRec) != 1 || !slices.Equal(a.expandRec[0], []string{"just this file: " + outside}) {
 		t.Errorf("rec %q", a.expandRec)
 	}
 	if e := entryFor(h, dir); e == nil || !e.Dir || e.Write || e.From != mcpserver.ScopeSession {

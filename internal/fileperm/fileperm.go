@@ -251,8 +251,9 @@ const (
 
 // Expand is the expand question's choices for a grant of target (a
 // directory when dir), narrowest first, and the index of the one to
-// recommend: the git root when target is in a repository, else the parent
-// directory, else target. home is the person's home directory: neither it,
+// recommend: the narrowest, target itself (Carl 2026-12-10; until then the
+// widest, the git root when target is in a repository, so a hurried OK
+// opened the whole repository). home is the person's home directory: neither it,
 // nor a directory holding it, nor / is offered. One choice means there is
 // nothing to ask.
 func Expand(target string, dir bool, home string) (choices []Choice, recommended int) {
@@ -268,7 +269,7 @@ func Expand(target string, dir bool, home string) (choices []Choice, recommended
 	if r := GitRoot(target, home); r != "" && r != target && (dir || r != filepath.Dir(target)) {
 		choices = append(choices, Choice{ExpandRoot + ": " + slash(r), r, true})
 	}
-	return choices, len(choices) - 1
+	return choices, 0
 }
 
 // GitRoot is the nearest directory at or above p that holds a .git (a

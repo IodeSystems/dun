@@ -67,10 +67,6 @@ type session struct {
 	ready     chan struct{}
 	closed    bool
 
-	// allowScope: the scope the last file-access permission said yes at,
-	// the default of the scope field on the follow-up form (ask.go).
-	allowScope string
-
 	// The config options (config.go): what they are made from, the list
 	// the editor has (cfgSent, once cfgLive), the set_config_options under
 	// way and their commands' ids, and a channel closed at each change.

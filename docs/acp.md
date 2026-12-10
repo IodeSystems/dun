@@ -650,15 +650,13 @@ What waits on the person goes by urgency (Carl 2026-12-07,
 i_1m92ax8046wc7yxanm0hjs): a **permission** first, then a **question**,
 then **waiting on you**.
 
-- A permission is the editor's own approval UI,
-  `session/request_permission`, whatever the editor advertises. dun's one
-  permission is the file-access allow question (its options are
-  `fileperm.AllowOptions`; `fileperm.IsAllow`): an ask carries no kind, so
-  its options tell it. Until 2026-12-07 an editor with forms got it as a
-  form like any question. A request has no field for the person's own
-  words, the reason the model gets with a no, so a no there is followed
-  by a form asking why (2026-12-08; "The reason after a no", below). The
-  expand question after a yes is a question, and keeps its form.
+- A permission: dun's one is the file-access allow question (its options
+  are `fileperm.AllowOptions`; `fileperm.IsAllow`): an ask carries no
+  kind, so its options tell it. An editor with forms gets it as a form
+  (Carl 2026-12-10, below); one without, as the editor's own approval UI,
+  `session/request_permission`. From 2026-12-07 to 2026-12-10 every editor
+  got the request, then a reason form after a no, then a scope field on
+  the form after a yes.
 - A question (`ask_user`, `dunctl ask`, the expand question) is a form
   when the editor takes forms, else a request or text, as below. The
   engine holds it open, so the turn does not end before it: its text, when
@@ -679,18 +677,17 @@ or a file tool's question about a path outside the workspace,
   (before 2026-12-09 "yes, for this project", "yes, everywhere") are
   `allow_always`; anything else `allow_once` (for an
   `ask_user` choice the kind is only the button's look). The chosen option
-  is sent as the `answer`. The file-access allow question is the
+  is sent as the `answer`. The file-access allow question, asked so only
+  of an editor without forms (or one that failed the form), is the
   exception (Carl 2026-12-09; `permOptions`, `ask.go`): three options, one
   per kind, since an editor may collapse options by kind (IntelliJ sent
-  "yes, project" for a click on "yes, global", both `allow_always`):
-  "Allow for now (this session)" (`allow_once`, id 0, sends "yes,
-  session"), "Allow always (every project)" (`allow_always`, id 2, sends
-  "yes, global"), "Deny" (`reject_once`, id 3, sends "no"): each label
-  reads action, duration, scope (before 2026-12-09 the first was "Allow
-  for this session"). Project scope is
-  reached through the scope field of the form after it (below); an editor
-  without forms has no project scope here, and allow always is global, as
-  its name says. `cancelled` sends nothing: the editor cancels
+  "yes, project" for a click on "yes, global", both `allow_always`), in
+  this order, the primary action on the right (Carl 2026-12-10): "Deny"
+  (`reject_once`, id 3, sends "no"), "Allow always (every project)"
+  (`allow_always`, id 2, sends "yes, global"), "Allow for now (this
+  session)" (`allow_once`, id 0, sends "yes, session"). Each label reads
+  action, duration, scope. Without forms there is no project scope and no
+  reason from ACP, and allow always is global, as its name says. `cancelled` sends nothing: the editor cancels
   the turn with `session/cancel`, and the interrupt ends the question. A
   question answered by another client withdraws the request. The
   file-access question has two stages (`internal/fileperm`): after an
@@ -705,7 +702,7 @@ or a file tool's question about a path outside the workspace,
   continues.
 
 An editor that advertises `clientCapabilities.elicitation.form` gets every
-question but a permission as an `elicitation/create` form instead (`elicit.go`), scoped to
+question as an `elicitation/create` form instead (`elicit.go`), scoped to
 the session and the tool call that asked. The form's message is the
 question; its fields:
 
@@ -719,14 +716,17 @@ question; its fields:
   own agent puts on its custom-answer field (seen in an Air debug bundle,
   2026-11-24; the spec names no such field). With it neither field is
   required; without it `answer` is.
-- `scope`: on the question after a yes to the file-access permission
-  through this bridge (the expand question, or the write question;
-  `fileperm.IsFollowup`), a select of `session`, `project`, `global`, its
-  default the scope the permission said (allow once session, allow always
-  global). A pick that differs is sent after the answer as
-  `<answer> — scope: <scope>` (`fileperm.WithScope`); the harness cuts it
-  off (`fileperm.CutScope`) and opens the grant at that scope. The TUI
-  asks the same questions and never sends it.
+- The file-access allow question is its own form (Carl 2026-12-10,
+  approved as a mockup; `allowRequest`): `answer`, a required select of
+  "yes, this session", "yes, this project", "yes, everywhere (every
+  project)", "no", this session its default, each sent back as its option
+  ("yes, session", …); and `reason`, an optional text field, sent after
+  the option as `<option> — <reason>`, the note `fileperm.ParseAllow`
+  reads for the model. `decline` or `cancel` is a no. The question after
+  a yes (the expand or the write question, `fileperm.IsFollowup`) has no
+  scope field: the allow form picked it. Its default is the narrowest
+  choice, and `decline` or `cancel` opens that choice: the person said
+  yes to it. Two screens: yes or no and how long, then how much.
 
 `accept` sends the answer: `other` when filled, else the pick; for
 multiple choice the checked options and `other`, joined ", " as the TUI
@@ -743,23 +743,10 @@ question answered elsewhere cancels the request (the SDK sends
 `$/cancel_request`; the spec has no withdraw) and a late reply is not
 read. An editor that fails `elicitation/create` is asked as above.
 
-**The reason after a no.** The file-access allow question is a request
-even with forms, and a request has no text field, so from 2026-12-07 a no
-there reached the model with no reason. Before, the form's `other` took
-the person's words and the model got them ("They said: …",
-`harness/fileaccess.go`). Now, when the person picks `no` and the editor
-takes forms, the bridge follows it with an `elicitation/create` form on
-the same session and tool call (`denyReason`, `elicit.go`): the message
-"You said no to: <question>", one optional text field `reason`, "Why not?
-(optional) — dun tells the model". `accept` with words sends
-`no — <words>`, which `fileperm.ParseAllow` reads as a no with the words
-as its note, the TUI's shape. `decline`, `cancel`, an empty `accept`, a
-failed request, or an editor without forms sends a plain `no`: the no has
-happened and the reason is optional, so the question is never left open
-as text. The question stays held while the form is up, so an answer
-elsewhere or the turn's end withdraws it and nothing is sent. The reason
-form is the bridge's, not the engine's: the TUI and web take words with a
-no already, so the harness asks nothing more. A yes is sent as it is.
+**The reason after a no** (2026-12-08 to 2026-12-10). While the
+file-access allow question was a request even with forms, a no there was
+followed by a reason form (`denyReason`). The allow form's `reason` field
+replaced it: one screen, and the reason goes with a yes too.
 
 ## Config options
 

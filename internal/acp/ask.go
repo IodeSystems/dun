@@ -17,21 +17,20 @@ import (
 // the chosen one sent back as the answer. A multiple-choice question, one
 // with no options, or one the editor could not ask, is shown as the agent's
 // text, and the next prompt is its answer. An editor that advertises
-// elicitation.form gets every question as a form instead (elicit.go),
-// except a permission.
+// elicitation.form gets every question as a form instead (elicit.go).
 //
 // What waits on the person goes by urgency (Carl 2026-12-07,
-// i_1m92ax8046wc7yxanm0hjs): a permission first, as the editor's own
-// permission request; then a question, as a form or text; then a plan node
-// waiting on the person, a passive entry and a note at the turn's end
-// (convert.go, turns.go). The one permission dun asks is the file-access
-// allow question (fileperm.IsAllow): until 2026-12-07 an editor with forms
-// got it as a form like any question, not the approval UI it shows for
-// other agents' permissions. A request has no field for the person's own
-// words, the reason the model gets with a no, so a no there is followed by
-// a form asking why when the editor takes forms (denyReason, elicit.go).
-// Its options are one per ACP kind (permOptions); the scope the person
-// picks past that is the follow-up form's scope field.
+// i_1m92ax8046wc7yxanm0hjs): a permission first; then a question, as a form
+// or text; then a plan node waiting on the person, a passive entry and a
+// note at the turn's end (convert.go, turns.go). The one permission dun
+// asks is the file-access allow question (fileperm.IsAllow). From
+// 2026-12-07 to 2026-12-10 an editor with forms got it as the editor's own
+// permission request, a reason form after a no, and a scope field on the
+// form after a yes: three screens, the scope picked twice, and "this
+// project" only on the last. Now it is a form like any question (Carl
+// 2026-12-10, approved as a mockup): yes at a scope or no, and a reason;
+// then how much. An editor without forms gets the permission request
+// (permOptions).
 
 // onAsk asks a question once (the ask event and turn_state both carry it).
 func (s *session) onAsk(a *proto.Ask) {
@@ -50,9 +49,6 @@ func (s *session) onAsk(a *proto.Ask) {
 		return
 	}
 	s.lastAsk, s.askCall = a.AskID, a.CallID
-	if !fileperm.IsFollowup(a.Options) {
-		s.allowScope = "" // only the question after the allow takes its scope
-	}
 	form := s.caps.form
 	s.mu.Unlock()
 	if len(a.Fields) > 0 { // a form (/login's): never text (form.go)
@@ -67,7 +63,7 @@ func (s *session) onAsk(a *proto.Ask) {
 	s.mu.Lock()
 	s.perm, s.permStop = a.AskID, stop
 	s.mu.Unlock()
-	if form && !fileperm.IsAllow(a.Options) {
+	if form {
 		go s.elicit(ctx, stop, a)
 		return
 	}
@@ -77,8 +73,6 @@ func (s *session) onAsk(a *proto.Ask) {
 func (s *session) permission(ctx context.Context, stop context.CancelFunc, a *proto.Ask) {
 	defer stop()
 	resp, err := s.peer.RequestPermission(ctx, permissionRequest(s.id, a))
-	// The question stays held (s.perm) through the reason form after a no,
-	// so an answer elsewhere or the turn's end withdraws that form too.
 	defer func() {
 		s.mu.Lock()
 		if s.perm == a.AskID {
@@ -99,19 +93,6 @@ func (s *session) permission(ctx context.Context, stop context.CancelFunc, a *pr
 		if !ok {
 			s.askText(a)
 			return
-		}
-		if scope, _, _ := fileperm.ParseAllow(v); scope != "" && fileperm.IsAllow(a.Options) {
-			s.mu.Lock()
-			s.allowScope = scope
-			s.mu.Unlock()
-		}
-		if v == fileperm.Deny && fileperm.IsAllow(a.Options) {
-			if why := s.denyReason(ctx, a); why != "" {
-				v += " — " + why // fileperm.ParseAllow: the option, and the words its note
-			}
-			if ctx.Err() != nil {
-				return // answered elsewhere, or the turn ended, while the form was up
-			}
 		}
 		_ = s.send("", &proto.Answer{Value: v, AskID: a.AskID})
 	}
@@ -146,21 +127,21 @@ type permOption struct {
 }
 
 // permOptions is a's options as ACP's, each id its answer's index. The
-// allow question is three, one per kind (Carl 2026-12-09): IntelliJ
-// collapses options by kind, and of "yes, project" and "yes, global", both
-// allow_always, sent project for global. Allow once is session, allow
-// always global; the follow-up form's scope field reaches project
-// (elicit.go). Each label reads action, duration, scope (Carl 2026-12-09:
-// "Allow for this session" put the scope where the duration goes).
+// allow question, asked so only by an editor without forms, is three, one
+// per kind (Carl 2026-12-09): IntelliJ collapses options by kind, and of
+// "yes, project" and "yes, global", both allow_always, sent project for
+// global. Allow once is session, allow always global; project needs the
+// form. Each label reads action, duration, scope (Carl 2026-12-09), and
+// the primary action is on the right (Carl 2026-12-10): deny, always, now.
 func permOptions(a *proto.Ask) []permOption {
 	opt := func(i int, name string, kind sdk.PermissionOptionKind) permOption {
 		return permOption{sdk.PermissionOption{OptionId: sdk.PermissionOptionId(strconv.Itoa(i)), Name: name, Kind: kind}, a.Options[i]}
 	}
 	if fileperm.IsAllow(a.Options) { // session, project, global, no
 		return []permOption{
-			opt(0, "Allow for now (this session)", sdk.PermissionOptionKindAllowOnce),
-			opt(2, "Allow always (every project)", sdk.PermissionOptionKindAllowAlways),
 			opt(3, "Deny", sdk.PermissionOptionKindRejectOnce),
+			opt(2, "Allow always (every project)", sdk.PermissionOptionKindAllowAlways),
+			opt(0, "Allow for now (this session)", sdk.PermissionOptionKindAllowOnce),
 		}
 	}
 	var out []permOption

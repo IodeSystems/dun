@@ -9,6 +9,7 @@ import (
 
 	sdk "github.com/coder/acp-go-sdk"
 
+	"github.com/iodesystems/dun/internal/fileperm"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -188,10 +189,13 @@ func TestElicitFallsBack(t *testing.T) {
 
 // Typed words in the select, not in other (an editor may send them there,
 // Carl 2026-12-09), are the answer when the question takes words; other
-// still wins; a question that takes only its options drops them; a scope
-// equal to its default is not sent.
+// still wins; a question that takes only its options drops them. The
+// file-access allow form's pick goes back as its option, the reason after
+// it as fileperm.ParseAllow reads a note.
 func TestElicitAnswer_CustomInSelect(t *testing.T) {
 	ask := &proto.Ask{Options: []string{"x", "y"}}
+	opts, _ := fileperm.AllowOptions()
+	allow := &proto.Ask{Options: opts}
 	c := func(kv ...string) map[string]sdk.ElicitationContentValue {
 		m := map[string]sdk.ElicitationContentValue{}
 		for i := 0; i < len(kv); i += 2 {
@@ -203,26 +207,26 @@ func TestElicitAnswer_CustomInSelect(t *testing.T) {
 		name    string
 		a       *proto.Ask
 		content map[string]sdk.ElicitationContentValue
-		scope   string
 		want    string
 	}{
-		{"custom in select", ask, c(fieldAnswer, " /Users/me/src "), "", "/Users/me/src"},
-		{"other wins", ask, c(fieldAnswer, "/a", fieldOther, "/b"), "", "/b"},
-		{"other wins over a pick", ask, c(fieldAnswer, "x", fieldOther, "/b"), "", "/b"},
-		{"a pick", ask, c(fieldAnswer, "y"), "", "y"},
-		{"no custom", &proto.Ask{Options: []string{"x", "y"}, NoCustom: true}, c(fieldAnswer, "/a", fieldOther, "/b"), "", ""},
-		{"scope as default", ask, c(fieldAnswer, "x", fieldScope, "global"), "global", "x"},
-		{"scope changed", ask, c(fieldAnswer, "x", fieldScope, "session"), "global", "x — scope: session"},
-		{"scope not a scope", ask, c(fieldAnswer, "x", fieldScope, "galaxy"), "global", "x"},
-		{"scope with no field", ask, c(fieldAnswer, "x", fieldScope, "session"), "", "x"},
+		{"custom in select", ask, c(fieldAnswer, " /Users/me/src "), "/Users/me/src"},
+		{"other wins", ask, c(fieldAnswer, "/a", fieldOther, "/b"), "/b"},
+		{"other wins over a pick", ask, c(fieldAnswer, "x", fieldOther, "/b"), "/b"},
+		{"a pick", ask, c(fieldAnswer, "y"), "y"},
+		{"no custom", &proto.Ask{Options: []string{"x", "y"}, NoCustom: true}, c(fieldAnswer, "/a", fieldOther, "/b"), ""},
+		{"allow: a pick is its option", allow, c(fieldAnswer, "yes, this project"), "yes, project"},
+		{"allow: the reason is the note", allow, c(fieldAnswer, "no", fieldReason, " tax folder "), "no — tax folder"},
+		{"allow: an option as sent", allow, c(fieldAnswer, "yes, global"), "yes, global"},
+		{"allow: typed words as typed", allow, c(fieldAnswer, "sure, globally"), "sure, globally"},
+		{"allow: nothing", allow, c(fieldReason, "why"), ""},
 	} {
-		if got := elicitAnswer(tc.a, tc.content, tc.scope); got != tc.want {
+		if got := elicitAnswer(tc.a, tc.content); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}
 	multi := sdk.ElicitationContentValueStringArray{"x", "/c"}
 	if got := elicitAnswer(&proto.Ask{Options: []string{"x", "y"}, Multi: true},
-		map[string]sdk.ElicitationContentValue{fieldAnswer: {StringArray: &multi}}, ""); got != "x, /c" {
+		map[string]sdk.ElicitationContentValue{fieldAnswer: {StringArray: &multi}}); got != "x, /c" {
 		t.Errorf("multi: %q", got)
 	}
 }
@@ -230,8 +234,8 @@ func TestElicitAnswer_CustomInSelect(t *testing.T) {
 // The trace's shape of an answer names keys and kinds, never the words.
 func TestContentShape(t *testing.T) {
 	got := contentShape(&proto.Ask{Options: []string{"x"}}, map[string]sdk.ElicitationContentValue{
-		fieldAnswer: strVal("/secret/path"), fieldOther: strVal(""), fieldScope: strVal("project"), "picked": strVal("x")})
-	if got != `"answer":custom,"other":empty,"picked":option,"scope":option` || strings.Contains(got, "secret") {
+		fieldAnswer: strVal("/secret/path"), fieldOther: strVal(""), fieldReason: strVal("my words"), "picked": strVal("x")})
+	if got != `"answer":custom,"other":empty,"picked":option,"reason":custom` || strings.Contains(got, "secret") {
 		t.Fatalf("%s", got)
 	}
 }

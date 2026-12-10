@@ -19,7 +19,7 @@ func TestPermission_TwoStages(t *testing.T) {
 	r := newRig(t)
 	r.ed.asked = make(chan sdk.RequestPermissionRequest, 2)
 	r.ed.perm = func(q sdk.RequestPermissionRequest) sdk.RequestPermissionResponse {
-		if q.Options[len(q.Options)-1].Kind == sdk.PermissionOptionKindRejectOnce { // the allow question
+		if q.Options[0].Kind == sdk.PermissionOptionKindRejectOnce { // the allow question
 			return sdk.RequestPermissionResponse{Outcome: sdk.NewRequestPermissionOutcomeSelected("0")}
 		}
 		return sdk.RequestPermissionResponse{Outcome: sdk.NewRequestPermissionOutcomeSelected("2")}
@@ -56,33 +56,99 @@ func TestPermission_TwoStages(t *testing.T) {
 	}
 }
 
-// The file-access allow question is a permission: an editor that takes
-// forms still gets it as session/request_permission, the editor's own
-// approval UI, while the expand question after it, and any other question,
-// is a form. A permission is the most urgent of what waits on the person
-// (Carl 2026-12-07, i_1m92ax8046wc7yxanm0hjs). A yes is sent as it is: only
-// a no is followed by the reason form.
-func TestPermission_NotAFormWithForms(t *testing.T) {
+// With forms the file-access allow question is a form (Carl 2026-12-10,
+// approved as a mockup): yes this session, this project or everywhere, or
+// no, this session the default, and a reason; on the tool call that asked.
+// The pick goes back as its option, the reason as its note.
+func TestAllowForm(t *testing.T) {
 	r := newRigCaps(t, formCaps)
 	r.ed.elicited = make(chan sdk.CreateElicitationRequest, 1)
-	r.ed.elicit = accept(nil)
-	askAllow(t, r, "0")
-	if a, ok := r.d.next().Payload.(*proto.Answer); !ok || a.Value != "yes, for this session" || a.AskID != "a1" {
+	r.ed.elicit = accept(map[string]sdk.ElicitationContentValue{
+		fieldAnswer: strVal("yes, this project"), fieldReason: strVal(" for the notes ")})
+	f := askAllowForm(t, r)
+	if f.Form.Session == nil || f.Form.Session.ToolCallId == nil || *f.Form.Session.ToolCallId != "c1" || f.Form.Message != "file_read wants to read /r/f.go?" {
+		t.Fatalf("form %+v", f.Form)
+	}
+	props := f.Form.RequestedSchema.Properties
+	ans, why := props[fieldAnswer].String, props[fieldReason].String
+	if len(props) != 2 || ans == nil || why == nil ||
+		!slices.Equal(ans.Enum, []string{"yes, this session", "yes, this project", "yes, everywhere (every project)", "no"}) ||
+		ans.Default == nil || *ans.Default != "yes, this session" || !slices.Equal(f.Form.RequestedSchema.Required, []string{fieldAnswer}) {
+		t.Fatalf("schema %+v", f.Form.RequestedSchema)
+	}
+	a := answerSent(t, r)
+	if a.Value != "yes, for this project — for the notes" || a.AskID != "a1" {
 		t.Fatalf("answer %+v", a)
 	}
+	if scope, note, clear := fileperm.ParseAllow(a.Value); scope != fileperm.ScopeProject || note != "for the notes" || !clear {
+		t.Fatalf("ParseAllow(%q) = %q, %q, %v", a.Value, scope, note, clear)
+	}
+}
+
+// A no, by the select or the form's decline or cancel, is a no: the turn
+// goes on without the file, never the question left open. The reason goes
+// with a no picked in the select.
+func TestAllowForm_No(t *testing.T) {
+	for name, c := range map[string]struct {
+		elicit func(sdk.CreateElicitationRequest) sdk.CreateElicitationResponse
+		want   string
+	}{
+		"picked": {accept(map[string]sdk.ElicitationContentValue{fieldAnswer: strVal("no"), fieldReason: strVal("it's my tax folder")}),
+			"no — it's my tax folder"},
+		"decline": {func(sdk.CreateElicitationRequest) sdk.CreateElicitationResponse {
+			return sdk.CreateElicitationResponse{Decline: &sdk.CreateElicitationDecline{Action: "decline"}}
+		}, "no"},
+		"cancel": {func(sdk.CreateElicitationRequest) sdk.CreateElicitationResponse {
+			return sdk.CreateElicitationResponse{Cancel: &sdk.CreateElicitationCancel{Action: "cancel"}}
+		}, "no"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRigCaps(t, formCaps)
+			r.ed.elicited = make(chan sdk.CreateElicitationRequest, 1)
+			r.ed.elicit = c.elicit
+			askAllowForm(t, r)
+			if a := answerSent(t, r); a.Value != c.want || a.AskID != "a1" {
+				t.Fatalf("answer %+v", a)
+			}
+		})
+	}
+}
+
+// An editor that advertises forms and fails the request is asked with
+// request_permission, as one without forms.
+func TestAllowForm_FailsToPermission(t *testing.T) {
+	r := newRigCaps(t, formCaps)
+	r.ed.elicit = nil // method not found
+	q := askAllow(t, r, "0")
+	if q.Options[2].Name != "Allow for now (this session)" {
+		t.Fatalf("request %+v", q)
+	}
+	if a := answerSent(t, r); a.Value != "yes, for this session" || a.AskID != "a1" {
+		t.Fatalf("answer %+v", a)
+	}
+}
+
+// askAllowForm starts a turn on r and asks the file-access allow question
+// on tool call c1; the form the editor gets is returned.
+func askAllowForm(t *testing.T, r *rig) sdk.CreateElicitationRequest {
+	t.Helper()
+	r.ed.asked = make(chan sdk.RequestPermissionRequest, 1)
+	sid := r.newSession()
+	r.prompt(sid, "read it")
+	r.d.next()
+	allow := &proto.Ask{AskID: "a1", CallID: "c1", Question: "file_read wants to read /r/f.go?",
+		Options: []string{"yes, for this session", "yes, for this project", "yes, everywhere", "no"}, Recommended: "yes, for this session"}
+	r.d.emit(&proto.UserEcho{ID: "m1", Content: "read it"}, &proto.Turn{Kind: "user"},
+		&proto.ToolCall{CallID: "c1", Tool: "file_read", Args: map[string]any{"path": "/r/f.go"}}, allow)
 	select {
 	case f := <-r.ed.elicited:
-		t.Fatalf("the permission was also a form: %+v", f)
-	default:
-	}
-
-	r.d.emit(&proto.Answered{AskID: "a1", Value: "yes, for this session"},
-		&proto.Ask{AskID: "a2", CallID: "c2", Question: "which?", Options: []string{"x", "y"}})
-	select {
-	case <-r.ed.elicited:
+		return f
+	case q := <-r.ed.asked:
+		t.Fatalf("the allow question was a permission request: %+v", q)
 	case <-time.After(5 * time.Second):
-		t.Fatal("a question is still a form")
+		t.Fatal("no allow form")
 	}
+	return sdk.CreateElicitationRequest{}
 }
 
 // askAllow starts a turn on r, asks the file-access allow question on
@@ -109,15 +175,16 @@ func askAllow(t *testing.T, r *rig, pick string) sdk.RequestPermissionRequest {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no request_permission")
 	}
-	if q.ToolCall.ToolCallId != "c1" || len(q.Options) != 3 || q.Options[2].Kind != sdk.PermissionOptionKindRejectOnce {
+	if q.ToolCall.ToolCallId != "c1" || len(q.Options) != 3 || q.Options[0].Kind != sdk.PermissionOptionKindRejectOnce {
 		t.Fatalf("request %+v", q)
 	}
 	return q
 }
 
-// The allow question is three options, one per kind (Carl 2026-12-09:
-// IntelliJ collapses options by kind and sent project for global), each id
-// the index of the answer it sends: session, global, no.
+// The allow question without forms is three options, one per kind (Carl
+// 2026-12-09: IntelliJ collapses options by kind and sent project for
+// global), each id the index of the answer it sends, the primary action on
+// the right (Carl 2026-12-10): no, global, session.
 func TestPermission_UniqueKinds(t *testing.T) {
 	opts, _ := fileperm.AllowOptions()
 	r := permissionRequest("s1", &proto.Ask{AskID: "a1", Question: "q", Options: opts})
@@ -129,7 +196,7 @@ func TestPermission_UniqueKinds(t *testing.T) {
 		seen[o.Kind] = true
 	}
 	want := map[sdk.PermissionOptionId]string{"0": fileperm.ScopeSession, "2": fileperm.ScopeGlobal, "3": ""}
-	if len(r.Options) != 3 {
+	if len(r.Options) != 3 || r.Options[0].OptionId != "3" || r.Options[1].OptionId != "2" || r.Options[2].OptionId != "0" {
 		t.Fatalf("options %+v", r.Options)
 	}
 	for _, o := range r.Options {
@@ -160,131 +227,73 @@ func TestPermission_AlwaysIsGlobalWithoutForms(t *testing.T) {
 	}
 }
 
-// With forms the question after allow always has a scope field, global its
-// default; the form's project, and a directory typed into the select (the
-// IntelliJ shape), go back as the typed path at project scope.
-func TestPermission_ScopeInFollowupForm(t *testing.T) {
-	r := newRigCaps(t, formCaps)
-	r.ed.elicited = make(chan sdk.CreateElicitationRequest, 1)
-	r.ed.elicit = accept(map[string]sdk.ElicitationContentValue{
-		fieldAnswer: strVal("/Users/me/src"), fieldScope: strVal(fileperm.ScopeProject)})
-	askAllow(t, r, "2")
-	if a := answerSent(t, r); a.Value != "yes, everywhere" {
-		t.Fatalf("allow answer %+v", a)
-	}
-	root := "git root: /r/"
-	expand := &proto.Ask{AskID: "a2", CallID: "c1", Question: "Expand access? …",
-		Options: []string{"just this file: /r/f.go", root}, Recommended: root}
-	r.d.emit(&proto.Answered{AskID: "a1", Value: "yes, everywhere"}, expand)
-	var f sdk.CreateElicitationRequest
-	select {
-	case f = <-r.ed.elicited:
-	case <-time.After(5 * time.Second):
-		t.Fatal("no expand form")
-	}
-	sc := f.Form.RequestedSchema.Properties[fieldScope].String
-	if sc == nil || !slices.Equal(sc.Enum, []string{"session", "project", "global"}) || sc.Default == nil || *sc.Default != fileperm.ScopeGlobal {
-		t.Fatalf("scope field %+v", sc)
-	}
-	a := answerSent(t, r)
-	if a.Value != "/Users/me/src — scope: project" || a.AskID != "a2" {
-		t.Fatalf("expand answer %+v", a)
-	}
-	if rest, s := fileperm.CutScope(a.Value); rest != "/Users/me/src" || s != fileperm.ScopeProject {
-		t.Fatalf("CutScope %q %q", rest, s)
-	}
-}
-
-// A no in the editor's approval UI has no field for why. An editor that
-// takes forms gets a form after it, on the same tool call: one optional
-// text field, and the words are sent with the no as fileperm.ParseAllow
-// reads them (the model gets "They said: <words>").
-func TestPermission_DenyReason(t *testing.T) {
-	r := newRigCaps(t, formCaps)
-	r.ed.elicited = make(chan sdk.CreateElicitationRequest, 1)
-	r.ed.elicit = accept(map[string]sdk.ElicitationContentValue{fieldReason: strVal("  it's my tax folder ")})
-	askAllow(t, r, "3")
-	var f sdk.CreateElicitationRequest
-	select {
-	case f = <-r.ed.elicited:
-	case <-time.After(5 * time.Second):
-		t.Fatal("no reason form after the no")
-	}
-	if f.Form == nil || f.Form.Session == nil || f.Form.Session.ToolCallId == nil || *f.Form.Session.ToolCallId != "c1" ||
-		f.Form.Session.SessionId != "s1" || len(f.Form.RequestedSchema.Required) != 0 {
-		t.Fatalf("form %+v", f.Form)
-	}
-	p, ok := f.Form.RequestedSchema.Properties[fieldReason]
-	if !ok || p.String == nil || len(f.Form.RequestedSchema.Properties) != 1 {
-		t.Fatalf("schema %+v", f.Form.RequestedSchema)
-	}
-	a := answerSent(t, r)
-	if a.Value != "no — it's my tax folder" || a.AskID != "a1" {
-		t.Fatalf("answer %+v", a)
-	}
-	if scope, note, clear := fileperm.ParseAllow(a.Value); scope != "" || note != "it's my tax folder" || !clear {
-		t.Fatalf("ParseAllow(%q) = %q, %q, %v", a.Value, scope, note, clear)
-	}
-}
-
-// The reason is optional: a declined, cancelled, empty or failed reason
-// form is a plain no, never the question left open as text.
-func TestPermission_DenyNoReason(t *testing.T) {
-	for name, elicit := range map[string]func(sdk.CreateElicitationRequest) sdk.CreateElicitationResponse{
-		"decline": func(sdk.CreateElicitationRequest) sdk.CreateElicitationResponse {
-			return sdk.CreateElicitationResponse{Decline: &sdk.CreateElicitationDecline{Action: "decline"}}
-		},
-		"cancel": func(sdk.CreateElicitationRequest) sdk.CreateElicitationResponse {
+// With forms the question after a yes has no scope field (the allow form
+// picked it); the narrowest choice is its default, and a cancel opens it:
+// the person said yes to it.
+func TestFollowupForm(t *testing.T) {
+	for name, c := range map[string]struct {
+		elicit func(sdk.CreateElicitationRequest) sdk.CreateElicitationResponse
+		want   string
+	}{
+		"typed in the select": {accept(map[string]sdk.ElicitationContentValue{fieldAnswer: strVal("/Users/me/src")}), "/Users/me/src"},
+		"cancel": {func(sdk.CreateElicitationRequest) sdk.CreateElicitationResponse {
 			return sdk.CreateElicitationResponse{Cancel: &sdk.CreateElicitationCancel{Action: "cancel"}}
-		},
-		"empty": accept(map[string]sdk.ElicitationContentValue{fieldReason: strVal("  ")}),
-		"none":  accept(nil),
-		"fails": nil, // method not found
+		}, "just this file: /r/f.go"},
+		"decline": {func(sdk.CreateElicitationRequest) sdk.CreateElicitationResponse {
+			return sdk.CreateElicitationResponse{Decline: &sdk.CreateElicitationDecline{Action: "decline"}}
+		}, "just this file: /r/f.go"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRigCaps(t, formCaps)
-			r.ed.elicit = elicit
-			askAllow(t, r, "3")
-			if a := answerSent(t, r); a.Value != "no" || a.AskID != "a1" {
-				t.Fatalf("answer %+v", a)
+			r.ed.elicited = make(chan sdk.CreateElicitationRequest, 1)
+			r.ed.elicit = accept(map[string]sdk.ElicitationContentValue{fieldAnswer: strVal("yes, this project")})
+			askAllowForm(t, r)
+			if a := answerSent(t, r); a.Value != "yes, for this project" {
+				t.Fatalf("allow answer %+v", a)
+			}
+			r.ed.elicit = c.elicit
+			file := "just this file: /r/f.go"
+			expand := &proto.Ask{AskID: "a2", CallID: "c1", Question: "Expand access? …",
+				Options: []string{file, "git root: /r/"}, Recommended: file}
+			r.d.emit(&proto.Answered{AskID: "a1", Value: "yes, for this project"}, expand)
+			var f sdk.CreateElicitationRequest
+			select {
+			case f = <-r.ed.elicited:
+			case <-time.After(5 * time.Second):
+				t.Fatal("no expand form")
+			}
+			props := f.Form.RequestedSchema.Properties
+			if _, ok := props["scope"]; ok || props[fieldAnswer].String == nil || *props[fieldAnswer].String.Default != file {
+				t.Fatalf("expand schema %+v", f.Form.RequestedSchema)
+			}
+			if a := answerSent(t, r); a.Value != c.want || a.AskID != "a2" {
+				t.Fatalf("expand answer %+v", a)
 			}
 		})
 	}
 }
 
-// An editor without forms gets no reason form: the no is sent as it is.
+// An editor without forms: a no is sent as it is.
 func TestPermission_DenyWithoutForms(t *testing.T) {
 	r := newRig(t)
-	r.ed.elicited = make(chan sdk.CreateElicitationRequest, 1)
-	r.ed.elicit = accept(map[string]sdk.ElicitationContentValue{fieldReason: strVal("x")})
 	askAllow(t, r, "3")
 	if a := answerSent(t, r); a.Value != "no" || a.AskID != "a1" {
 		t.Fatalf("answer %+v", a)
 	}
-	select {
-	case f := <-r.ed.elicited:
-		t.Fatalf("a reason form without forms: %+v", f)
-	default:
-	}
 }
 
-// The question answered elsewhere while the reason form is up withdraws the
+// The question answered elsewhere while the allow form is up withdraws the
 // form, and the bridge sends no answer of its own.
-func TestPermission_DenyReasonWithdrawn(t *testing.T) {
+func TestAllowForm_Withdrawn(t *testing.T) {
 	r := newRigCaps(t, formCaps)
 	r.ed.elicited = make(chan sdk.CreateElicitationRequest, 1)
 	r.ed.withdrawn = make(chan struct{})
-	askAllow(t, r, "3")
-	select {
-	case <-r.ed.elicited:
-	case <-time.After(5 * time.Second):
-		t.Fatal("no reason form after the no")
-	}
+	askAllowForm(t, r)
 	r.d.emit(&proto.Answered{AskID: "a1", Value: "no"})
 	select {
 	case <-r.ed.withdrawn:
 	case <-time.After(5 * time.Second):
-		t.Fatal("the reason form was not withdrawn")
+		t.Fatal("the allow form was not withdrawn")
 	}
 	select {
 	case c := <-r.d.cmds:

@@ -1480,10 +1480,11 @@ exec edits followed an "outside the root" refusal. `internal/harness/fileaccess.
   pick opens at the scope the first answer chose, with the same mode (a
   read opens read only, a write read and write): the two questions keep
   "how long" and "how much" apart, so the scope list does not grow by
-  three. The recommendation is the git root, else the parent, else the
+  three. The recommendation was the git root, else the parent, else the
   file: in a repository the next call is most likely another file of it.
-  It is a recommendation only; the cursor starts there and nothing opens
-  wider than the pick. Not offered: `/`, `$HOME`, or a directory holding
+  Since 2026-12-10 it is the file, the narrowest ("ACP file access: two
+  screens", below). It is a recommendation only; the cursor starts there
+  and nothing opens wider than the pick. Not offered: `/`, `$HOME`, or a directory holding
   `$HOME` (a dotfiles repo in `$HOME` gives no git root); the parent when
   it does not exist (a new file in a new directory); the git root when it
   is the parent; the second question when only one choice is left. A
@@ -4858,3 +4859,28 @@ editor has an id.
 ## dund answers before retrieval opens (Carl 2026-12-09)
 
 After a `make install` on a Mac with dozens of rag indexes, dund walked every index (and logged an embed-model mismatch for each) before its socket answered. Clients gave up ("dund did not come up"), and each retry restarted it, so it looked hung and unkillable. Now `serve` starts answering as soon as the socket, peers, web and mcp socket are up, and opens retrieval in the background. A rag command that arrives meanwhile waits for it (up to 2 minutes) and is not refused. A failed open is reported to the command. Stopping dund waits up to 30 s for an open in progress, so a stuck model endpoint can't block the stop. The embed mismatch is now said once per kind of mismatch, not once per index.
+
+## ACP file access: two screens (Carl 2026-12-10)
+
+- **Why**: in IntelliJ the file-access question took up to three screens:
+  the editor's permission buttons (allow for now, allow always, deny),
+  then a reason form after a deny, or after a yes the "how much" form with
+  a scope field. The scope was picked twice, "this project" only on the
+  last screen, and a deny had no reason until a second form.
+- **What** (approved by Carl as a mockup before it was built): an editor
+  with forms gets the allow question as a form, yes this session, yes this
+  project, yes everywhere, or no, and an optional reason sent to the model
+  either way; cancel is a no. After a yes, "how much" (the file, its
+  folder, the git root, or a typed directory) with no scope field; its
+  cancel opens the file. An editor without forms keeps the permission
+  buttons, now Deny · Allow always (every project) · Allow for now (this
+  session), the primary action on the right.
+- **The default for "how much" is the narrowest** (the file), on every
+  surface: the git root as default meant a hurried OK opened the whole
+  repository.
+- **Trade-off**: IntelliJ's inline approval buttons are no longer used for
+  file access when the editor takes forms; the question is a form dialog
+  like dun's other questions.
+- **Left in place**: `fileperm.WithScope`/`CutScope` (the scope suffix on a
+  follow-up's answer): the bridge no longer sends it, but the harness
+  still reads it from an older bridge.

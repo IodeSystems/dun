@@ -208,11 +208,11 @@ func TestPermission(t *testing.T) {
 		kinds, names = append(kinds, o.Kind), append(names, o.Name)
 	}
 	if q.ToolCall.ToolCallId != "c1" || !slices.Equal(kinds, []sdk.PermissionOptionKind{
-		sdk.PermissionOptionKindAllowOnce, sdk.PermissionOptionKindAllowAlways, sdk.PermissionOptionKindRejectOnce}) {
+		sdk.PermissionOptionKindRejectOnce, sdk.PermissionOptionKindAllowAlways, sdk.PermissionOptionKindAllowOnce}) {
 		t.Fatalf("request %+v kinds %v", q, kinds)
 	}
-	// Each label reads action, duration, scope.
-	if !slices.Equal(names, []string{"Allow for now (this session)", "Allow always (every project)", "Deny"}) {
+	// Each label reads action, duration, scope; the primary action is on the right.
+	if !slices.Equal(names, []string{"Deny", "Allow always (every project)", "Allow for now (this session)"}) {
 		t.Fatalf("labels %q", names)
 	}
 	c := r.d.next()

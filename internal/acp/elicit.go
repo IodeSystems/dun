@@ -23,15 +23,19 @@ import (
 //     has options and takes other answers (not NoCustom). Its _meta is the
 //     one JetBrains Air's own agent puts on such a field (an Air debug
 //     bundle, 2026-11-24), so Air shows it as the custom answer;
-//   - "scope": on the question after a yes to the file-access permission
-//     (fileperm.IsFollowup), session, project or global, the permission's
-//     scope its default (Carl 2026-12-09; permOptions, ask.go).
+//
+// The file-access allow question (fileperm.IsAllow) is its own form
+// (allowRequest): yes this session, yes this project, yes everywhere, or
+// no, and a reason (Carl 2026-12-10, approved as a mockup: one screen picks
+// the yes or no and its scope, the next how much). Its cancel is a no. The
+// question after a yes (fileperm.IsFollowup) has no scope field: its
+// cancel or decline opens the narrowest choice, what the person said yes
+// to.
 //
 // accept sends the answer (other wins over the select; a select's value
 // that is none of its options is typed words, taken as other when the
 // question takes them; for multiple choice the checked ones and the words,
-// joined ", " as the TUI joins them; a scope that differs from the
-// permission's goes after it, fileperm.WithScope);
+// joined ", " as the TUI joins them);
 // decline sends the question's "no" option when it has one; cancel, decline
 // with no "no", or an empty accept leaves the question open as text, the
 // next prompt its answer (the TUI's esc parks a question the same way).
@@ -39,10 +43,8 @@ import (
 const (
 	fieldAnswer = "answer"
 	fieldOther  = "other"
-	fieldScope  = "scope"
+	fieldReason = "reason"
 )
-
-var scopes = []string{fileperm.ScopeSession, fileperm.ScopeProject, fileperm.ScopeGlobal}
 
 // customAnswerMeta marks the free-text field as the custom answer: the keys
 // JetBrains Air's own agent sends.
@@ -53,13 +55,21 @@ var customAnswerMeta = sdk.Meta{
 
 func ptr[T any](v T) *T { return &v }
 
-// elicitRequest is the question as a form, on the tool call that asked;
-// with a scope field defaulting to grantScope when it is not "".
-func elicitRequest(session string, a *proto.Ask, grantScope string) sdk.CreateElicitationRequest {
+// formScope is the session and tool call a's form belongs to.
+func formScope(session string, a *proto.Ask) *sdk.ElicitationSessionScope {
 	scope := &sdk.ElicitationSessionScope{SessionId: sdk.SessionId(session)}
 	if a.CallID != "" {
 		scope.ToolCallId = ptr(sdk.ToolCallId(a.CallID))
 	}
+	return scope
+}
+
+// elicitRequest is the question as a form, on the tool call that asked.
+func elicitRequest(session string, a *proto.Ask) sdk.CreateElicitationRequest {
+	if fileperm.IsAllow(a.Options) {
+		return allowRequest(session, a)
+	}
+	scope := formScope(session, a)
 	props := map[string]sdk.ElicitationPropertySchema{}
 	var required []string
 	custom := len(a.Options) > 0 && !a.NoCustom
@@ -87,11 +97,6 @@ func elicitRequest(session string, a *proto.Ask, grantScope string) sdk.CreateEl
 	} else if len(a.Options) > 0 {
 		required = []string{fieldAnswer}
 	}
-	if grantScope != "" {
-		props[fieldScope] = sdk.ElicitationPropertySchema{String: &sdk.ElicitationPropertySchemaString{
-			Type: "string", Title: ptr("Scope"), Description: ptr("Session: this session. Project: this project. Global: every project."),
-			Enum: scopes, Default: ptr(grantScope)}}
-	}
 	return sdk.CreateElicitationRequest{Form: &sdk.CreateElicitationForm{
 		Mode:    "form",
 		Message: a.Question,
@@ -106,12 +111,56 @@ func elicitRequest(session string, a *proto.Ask, grantScope string) sdk.CreateEl
 }
 
 // elicitAnswer is the answer an accepted form gives; "" when it gives none
-// the question takes. scope is the scope field's default ("" for none): a
-// pick that differs goes with the answer.
-func elicitAnswer(a *proto.Ask, content map[string]sdk.ElicitationContentValue, scope string) string {
-	v := formAnswer(a, content)
-	if sc := contentStr(content, fieldScope); v != "" && scope != "" && sc != scope && slices.Contains(scopes, sc) {
-		return fileperm.WithScope(v, sc)
+// the question takes.
+func elicitAnswer(a *proto.Ask, content map[string]sdk.ElicitationContentValue) string {
+	if fileperm.IsAllow(a.Options) {
+		return allowAnswer(a, content)
+	}
+	return formAnswer(a, content)
+}
+
+// allowChoices is how the allow form shows each of the allow question's
+// options, in their order: session, project, global, no.
+var allowChoices = []string{"yes, this session", "yes, this project", "yes, everywhere (every project)", "no"}
+
+// allowRequest is the file-access allow question as a form: the yes at a
+// scope, or the no, this session its default, and a reason for the model.
+// The choices are an enum of allowChoices' words (the plain enum IntelliJ
+// shows for every other question), each read back as its option.
+func allowRequest(session string, a *proto.Ask) sdk.CreateElicitationRequest {
+	return sdk.CreateElicitationRequest{Form: &sdk.CreateElicitationForm{
+		Mode:    "form",
+		Message: a.Question,
+		Session: formScope(session, a),
+		RequestedSchema: sdk.ElicitationSchema{
+			Type:  sdk.ElicitationSchemaTypeObject,
+			Title: ptr("dun asks"),
+			Properties: map[string]sdk.ElicitationPropertySchema{
+				fieldAnswer: {String: &sdk.ElicitationPropertySchemaString{Type: "string", Title: ptr("Allow"),
+					Enum: allowChoices, Default: ptr(allowChoices[0])}},
+				fieldReason: {String: &sdk.ElicitationPropertySchemaString{Type: "string", Title: ptr("Reason"),
+					Description: ptr("Optional: sent to the model with a yes or a no")}},
+			},
+			Required: []string{fieldAnswer},
+		},
+	}}
+}
+
+// allowAnswer is the allow form's answer: the option picked, and the
+// reason after it as fileperm.ParseAllow reads a note. Words that are no
+// choice are sent as typed, for ParseAllow to read or ask again.
+func allowAnswer(a *proto.Ask, content map[string]sdk.ElicitationContentValue) string {
+	v := contentStr(content, fieldAnswer)
+	if i := slices.IndexFunc(allowChoices, func(c string) bool { return strings.EqualFold(c, v) }); i >= 0 && i < len(a.Options) {
+		v = a.Options[i]
+	} else if i := slices.IndexFunc(a.Options, func(o string) bool { return strings.EqualFold(o, v) }); i >= 0 {
+		v = a.Options[i]
+	}
+	if v == "" {
+		return ""
+	}
+	if why := contentStr(content, fieldReason); why != "" {
+		v += " — " + why
 	}
 	return v
 }
@@ -165,7 +214,7 @@ func contentShape(a *proto.Ask, content map[string]sdk.ElicitationContentValue) 
 		switch {
 		case s == "":
 			return "empty"
-		case k == fieldScope && slices.Contains(scopes, s), slices.Contains(a.Options, s):
+		case slices.Contains(a.Options, s), k == fieldAnswer && slices.Contains(allowChoices, s):
 			return "option"
 		}
 		return "custom"
@@ -205,68 +254,10 @@ func rejectOption(a *proto.Ask) string {
 	return ""
 }
 
-// The reason form after a no to the file-access allow question, which is a
-// session/request_permission (ask.go) and so has no field for the person's
-// own words. Before 2026-12-07 that question was a form whose "other" field
-// took them; this gives them back. It is one optional text field, scoped to
-// the same tool call.
-const fieldReason = "reason"
-
-// reasonRequest is the form asking why the person said no to a.
-func reasonRequest(session string, a *proto.Ask) sdk.CreateElicitationRequest {
-	scope := &sdk.ElicitationSessionScope{SessionId: sdk.SessionId(session)}
-	if a.CallID != "" {
-		scope.ToolCallId = ptr(sdk.ToolCallId(a.CallID))
-	}
-	return sdk.CreateElicitationRequest{Form: &sdk.CreateElicitationForm{
-		Mode:    "form",
-		Message: "You said no to: " + a.Question,
-		Session: scope,
-		RequestedSchema: sdk.ElicitationSchema{
-			Type:  sdk.ElicitationSchemaTypeObject,
-			Title: ptr("dun asks"),
-			Properties: map[string]sdk.ElicitationPropertySchema{
-				fieldReason: {String: &sdk.ElicitationPropertySchemaString{Type: "string",
-					Title: ptr("Why not? (optional) — dun tells the model")}},
-			},
-		},
-	}}
-}
-
-// denyReason asks why, after the person said no to the allow question,
-// when the editor takes forms; "" for no reason. The no has happened: the
-// reason is optional, so decline, cancel, an empty answer or a failed
-// request is a plain no, never the question left open.
-func (s *session) denyReason(ctx context.Context, a *proto.Ask) string {
-	s.mu.Lock()
-	form := s.caps.form
-	s.mu.Unlock()
-	if !form {
-		return ""
-	}
-	resp, err := s.peer.CreateElicitation(ctx, reasonRequest(s.id, a))
-	if err != nil || ctx.Err() != nil || resp.Accept == nil {
-		if err != nil && ctx.Err() == nil {
-			s.log.Info("acp: elicitation/create failed; a no with no reason", "session", s.id, "err", err)
-		}
-		return ""
-	}
-	if v, ok := resp.Accept.Content[fieldReason]; ok && v.String != nil {
-		return strings.TrimSpace(string(*v.String))
-	}
-	return ""
-}
-
 // elicit asks the question as a form. An editor that fails the request is
 // asked as without elicitation: a permission request, or text.
 func (s *session) elicit(ctx context.Context, stop context.CancelFunc, a *proto.Ask) {
-	s.mu.Lock()
-	scope := s.allowScope
-	s.mu.Unlock()
-	if !fileperm.IsFollowup(a.Options) || a.Multi {
-		scope = ""
-	}
-	resp, err := s.peer.CreateElicitation(ctx, elicitRequest(s.id, a, scope))
+	resp, err := s.peer.CreateElicitation(ctx, elicitRequest(s.id, a))
 	if err != nil && ctx.Err() == nil && !a.Multi && len(a.Options) > 0 {
 		s.log.Info("acp: elicitation/create failed; asking with request_permission", "session", s.id, "err", err)
 		s.permission(ctx, stop, a)
@@ -295,11 +286,19 @@ func (s *session) elicit(ctx context.Context, stop context.CancelFunc, a *proto.
 		if s.trace != nil {
 			s.trace.note(s.id, "elicitation accept content="+contentShape(a, resp.Accept.Content))
 		}
-		if v := elicitAnswer(a, resp.Accept.Content, scope); v != "" {
+		if v := elicitAnswer(a, resp.Accept.Content); v != "" {
 			_ = s.send("", &proto.Answer{Value: v, AskID: a.AskID})
 			return
 		}
 		s.askText(a)
+	case fileperm.IsAllow(a.Options) && resp.Decline == nil:
+		// Cancel on the allow form is a no, as closing a permission
+		// dialog is: the turn goes on without the file.
+		_ = s.send("", &proto.Answer{Value: fileperm.Deny, AskID: a.AskID})
+	case fileperm.IsFollowup(a.Options):
+		// No answer to how much opens what the person said yes to: the
+		// narrowest choice, as the harness does for a cancelled ask.
+		_ = s.send("", &proto.Answer{Value: a.Options[0], AskID: a.AskID})
 	case resp.Decline != nil:
 		if no := rejectOption(a); no != "" {
 			_ = s.send("", &proto.Answer{Value: no, AskID: a.AskID})
