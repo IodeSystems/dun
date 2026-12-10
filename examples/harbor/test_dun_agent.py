@@ -1,6 +1,8 @@
-"""Unit tests for dun_agent's children copy and usage aggregation (no Harbor, no
-container): python3 -m unittest examples/harbor/test_dun_agent.py"""
+"""Unit tests for dun_agent's children copy, usage aggregation and arm env
+(no Harbor, no container): python3 -m unittest examples/harbor/test_dun_agent.py"""
+import importlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -175,6 +177,52 @@ class T(unittest.TestCase):
             self.assertFalse(da.old_mode(env), env)
         for env in ({"DUN_PROFILE": " Legacy "}, {"DUN_LEAN": "0"}, {"DUN_LEAN": "off"}):
             self.assertTrue(da.old_mode(env), env)
+
+    def test_arms_run_lean_no_profile_flag(self):
+        # Every arm runs lean (the legacy profile was removed 2026-11-30): the
+        # harness never sets a profile flag on dun, a run naming no profile is
+        # lean, and a legacy baseline arm is a pinned old binary
+        # (DUN_HARBOR_BIN) that names the old mode itself.
+        here = Path(da.__file__).resolve().parent
+        src = Path(da.__file__).read_text()
+        run_sh = (here / "run.sh").read_text()
+
+        # Lean by default: a run naming no profile is not in old mode, so dun
+        # runs by absolute path with dunctl's dir on PATH (docs/lean.md).
+        self.assertFalse(da.old_mode({}))
+
+        # No arm sets a profile flag: dun's one invocation carries no
+        # --profile/--lean, the adapter never injects DUN_PROFILE/DUN_LEAN into
+        # the arm's env (it forwards only what the arm's own host set), and the
+        # sweep script names no profile at all.
+        invocations = [ln for ln in src.splitlines() if "--engine --non-interactive" in ln]
+        self.assertEqual(len(invocations), 1, "dun_agent.py builds dun's command once")
+        self.assertNotRegex(invocations[0], r"--profile|--lean\b")
+        self.assertNotRegex(src, r"""env\[['"]DUN_(?:PROFILE|LEAN)['"]""")
+        self.assertNotIn("DUN_PROFILE", run_sh)
+        self.assertNotIn("DUN_LEAN", run_sh)
+        self.assertNotRegex(run_sh, r"--profile|--lean\b")
+
+        # A legacy baseline arm is a pinned old binary, not a profile the
+        # harness holds: DUN_HARBOR_BIN picks the dir with the binaries to
+        # upload (default: this tree's lean-only one), and only the arm naming
+        # DUN_PROFILE=legacy (or DUN_LEAN=0) itself runs the old mode's PATH.
+        saved = os.environ.pop("DUN_HARBOR_BIN", None)
+        try:
+            importlib.reload(da)
+            self.assertEqual(da.BIN, here / "bin")
+            with tempfile.TemporaryDirectory() as d:
+                os.environ["DUN_HARBOR_BIN"] = d
+                importlib.reload(da)
+                self.assertEqual(da.BIN, Path(d))
+            self.assertTrue(da.old_mode({"DUN_PROFILE": "legacy"}))
+            self.assertTrue(da.old_mode({"DUN_LEAN": "0"}))
+        finally:
+            if saved is None:
+                os.environ.pop("DUN_HARBOR_BIN", None)
+            else:
+                os.environ["DUN_HARBOR_BIN"] = saved
+            importlib.reload(da)  # module back to its import-time env
 
 
 if __name__ == "__main__":
