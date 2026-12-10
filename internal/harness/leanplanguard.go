@@ -45,6 +45,9 @@ func (h *Harness) leanWriter() leanWho {
 //     conductor, the join, dunctl agent), for every writer.
 //   - Dun's fields (result, a done step's account) are not a file edit's to
 //     change; left out they are kept (leanplan.Keep).
+//   - A [>] step's dispatch fields (agent, effort, isolation) are set for
+//     the step's duration: a text that changes one is refused; end the step
+//     to change them.
 //   - A child changes the details of its own step and nothing else.
 func leanFileGuard(stored, next *taskgraph.Graph, pre, storedPre string, w leanWho) error {
 	if stored == nil || next == nil {
@@ -79,6 +82,19 @@ func leanFileGuard(stored, next *taskgraph.Graph, pre, storedPre string, w leanW
 		if s != nil && from == taskgraph.Done && n.Status == taskgraph.Done && n.Account != s.Account {
 			msgs = append(msgs, fmt.Sprintf("step %s: the account of a done step is dunctl plan close's: leave it as it is "+
 				"(dunctl plan reopen %s --reason \"…\" sends the step back)", n.ID, n.ID))
+			continue
+		}
+		// A doing step sets its dispatch: agent, effort and isolation are
+		// the step's for its duration (left out, agent and isolation are
+		// kept, as dun's fields are; a changed one is refused). Once the
+		// step ends, the fields are changeable again.
+		if s != nil && from == taskgraph.Doing &&
+			(n.Effort != s.Effort || leanplan.Agent(n) != leanplan.Agent(s) || leanplan.Isolation(n) != leanplan.Isolation(s)) {
+			end := fmt.Sprintf("`dunctl plan close %s --account \"<how done when was met>\"` or `dunctl plan drop %s --reason \"<why>\"` ends it", n.ID, n.ID)
+			if strings.HasPrefix(fromOwner, "child ") {
+				end = fmt.Sprintf("`dunctl agent stop %s` ends the child's work", n.ID)
+			}
+			msgs = append(msgs, fmt.Sprintf("step %s is [>] doing: its agent, effort and isolation are set for the step's duration; %s, then change them", n.ID, end))
 			continue
 		}
 		if n.Status == from {
