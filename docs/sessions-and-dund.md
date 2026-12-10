@@ -341,10 +341,14 @@ one implementation, called directly by the TUI (it must work when no engine
 starts) and through control `provider` for web and phone.
 
 dund has commands of its own for what is its state, not an engine's
-(`/sessions`, `/persist`, `/who`, `/ps`, `/dund`, `/reconnect`): listed in its `hello` reply, run with
+(`/sessions`, `/persist`, `/who`, `/ps`, `/dund`, `/reconnect`,
+`/upgrade`, `/new`, `/resume`): listed in its `hello` reply, run with
 `dund_command`, answered with text (`internal/dund/commands.go`;
 `docs/acp.md` "dund's commands"). The ACP bridge offers them beside the
-engine's; the TUI keeps its own screens for them.
+engine's; the TUI keeps its own screens for them. `/new` and `/resume
+<id>` make or find a session and name it in `dund_reply`'s `open`, for a
+client that can switch to open; an ACP editor cannot be switched by its
+agent, so it is told the id and stays on its session.
 
 `ask_user` needs at least two options and a `recommended` one (not for
 multi-select), else the call fails back to the model (USER). The TUI marks and

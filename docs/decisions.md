@@ -4466,3 +4466,61 @@ stages 2 and 3, on the same link.
   OwnCommands, cmd/dun's list); a bridge test pins it against
   OwnCommands. Three of the nine are left: `/upgrade`, `/new`,
   `/resume`.
+
+## /upgrade, /new, /resume from every client (Carl 2026-12-09)
+
+- **What**: the last three of dund's own commands (`dundCommands`;
+  `internal/dund/cmdupgrade.go`, `cmdsession.go`). `/upgrade [now
+  [--force] | off | on | --channel=release|source]`: dund's build and
+  this session's engine's, the pending upgrade, each tool against its
+  pin; `now` restarts dund into the pending upgrade or moves this
+  session's older engine. `/new`: a fresh session in this workspace.
+  `/resume [id]`: bare, this workspace's sessions as text; with an id,
+  that session, adopted from its session file when dund does not have
+  it. The TUI keeps its own three (its `/upgrade` screen, its picker).
+- **Why**: i_1m9eq7fc64n9shdxsafvrg; with these, every TUI-local command
+  that is dund's reaches an editor. The pending upgrade, the builds and
+  the sessions are dund's state.
+- **Tools stay a client's step**: dund reports the tools (`dun tools
+  --json` from its own binary, as the TUI runs it) but does not install
+  them. A download or `go install` runs for minutes and its failures are
+  read in a terminal; an editor's prompt would wait on it (the bridge
+  ends the prompt after 3 s) and dund restarting after it would cut the
+  editor's link. The reply names `dun tools --upgrade`, `dun doctor
+  --fix` and the TUI's `/upgrade now`. `--channel=release` does install
+  (the release over dund's own binary), because that is what moves dund
+  to a release, and makes the move pending rather than immediate.
+- **The reply before the restart**: a command can act after its reply is
+  queued (`cmdOut.after`, run by the server after `reply`). `/upgrade
+  now` asks `UpgradeNow` there; the restart's `Drain` writes every queue
+  before dund execs, so the editor reads the answer, then its bridge
+  redials as after any dund upgrade. A test's fake upgrader waits for
+  the client to have read the reply.
+- **off|on and --channel are shared**: the TUI's `upgradeSwitch` and
+  `switchToRelease` bodies move to `internal/relswitch` (`Updates`,
+  `ToRelease`, `NewSwitcher`), so dund and the TUI say the same; the TUI
+  keeps its test hooks (`newSwitcher`, `channelExe`).
+- **/new is the TUI's path**: the TUI's `/new` sends `create` with no
+  `resume` and no `reuse_idle` (`Service.Create`); dund's makes the
+  session the same way, in this session's workspace on its flags, and
+  holds it for the asker as `CreateOrReuse` holds a fresh one
+  (`reuseHold`), so a plain `dun` starting meanwhile does not take it.
+- **`open`, and no switch in an editor**: `dund_reply` gains `open`, the
+  session for the asking client to open. A client that can switch opens
+  it. ACP has no agent-initiated switch (SDK v0.20.0: `session/new` and
+  `session/load` are the editor's requests; no `session/update` asks for
+  one; the unstable `subagent` update announces a child session, which
+  this is not, so using it would misstate what the session is). Rebinding
+  the editor's session id to the other dund session would show one
+  conversation under another's id. So the bridge shows the reply and a
+  note: the editor stays on its session, the other's id, and how to open
+  it (load it in the editor if it loads by id, or `dun --resume <id>`).
+  Considered: a `_meta` hint on the message for a dun-aware editor; none
+  exists, so it was left out until one does.
+- **Bare /resume lists one workspace**: the session's own, saved and
+  running, as the picker's first group; `/sessions` is the every-workspace
+  live view. An id from another workspace opens when dund has it; one it
+  does not is adopted only from this workspace's file, as `session/load`
+  does with the editor's cwd.
+- **No name clash**: none of the three is an engine command; the bridge
+  test pins all nine against `enginecmd.OwnCommands`.

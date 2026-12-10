@@ -440,6 +440,55 @@ The commands (`internal/dund/commands.go`):
   The reply says whether it restarted a running engine or started one
   that had given up or stopped, and what it ended (a turn running, jobs,
   sub-agents): it does not wait for idle, as the TUI's does not.
+- `/upgrade [now [--force] | off | on | --channel=release|source]`
+  (`cmdupgrade.go`): bare, dund's build and this session's engine's, the
+  pending upgrade and what it waits for (the TUI's `/upgrade` detail in
+  words for any client), and each tool (poly-lsp-mcp, raglit) against the
+  version this dun pins, read with `dun tools --json` from dund's binary.
+  `now` restarts dund into the pending upgrade (`UpgradeNow`; cut work
+  resumes after); with none pending it moves this session's engine to
+  dund's build when it runs another (`MoveEngine`; `--force` though
+  busy), else says nothing needs a restart. The reply is queued before
+  the restart is asked for, and the restart drains every connection's
+  queue, so the editor reads it; the bridge then redials the new dund
+  ("What an ACP session is"). `off|on` is the daily release check (the
+  global config) and `--channel=release` on a source build installs the
+  newest release over dund's binary and makes dund's move to it pending,
+  as the TUI's (`internal/relswitch`, shared). Installing the tools stays
+  a client's step: `dun tools --upgrade`, `dun doctor --fix` or the TUI's
+  `/upgrade now`; the reply says so. A download or `go install` runs for
+  minutes and its errors are read in a terminal, and dund restarting
+  under an editor's prompt would cut its link. The TUI keeps its own
+  `/upgrade`, which installs them.
+- `/new`: a fresh session in this session's workspace, on its engine
+  flags, made as the TUI's `/new` makes one (`create` with no `resume` and
+  no `reuse_idle`: `Service.Create`), held for the asker as a fresh
+  `reuse_idle` session is, so a plain `dun` starting meanwhile does not
+  take it. The reply names it in `open` (below). This session runs on.
+- `/resume [id]`: bare, this workspace's sessions, saved and running, as
+  text (`sesslist.Collect`, the TUI picker's and `dun sessions`' listing;
+  `sesslist.ResumeText`), this one marked `•`. With an id: the session
+  dund has (any workspace of the caller's), or one adopted from this
+  workspace's session file as `session/load` adopts it (`create` with
+  `resume`); no file, no session, and the reply says so. Its `open` names
+  it. The TUI keeps its own `/new` and `/resume` (its picker), which
+  switch its screen.
+
+`dund_reply`'s `open` (2026-12-09) names a session for the asking client
+to open instead of its own. A client that can switch (the TUI, the web
+app) opens it. **An editor is not switched.** ACP has no agent-initiated
+switch: `session/new` and `session/load` are the editor's requests, and no
+`session/update` asks the editor to open a session (SDK v0.20.0; the
+unstable `subagent` update announces a child session the agent owns,
+which `/new`'s is not). The bridge does not rebind the editor's session
+id to the other dund session either: the editor would show one
+conversation under another's id, and its `session/load` of the old id
+would bring the old one back. So the bridge shows dund's text and then
+`[dun] this editor stays on session <id>: …`, with the other session's id
+and how to open it: load session `<id>` in the editor if it loads a
+session by id, or `dun --resume <id>` in a terminal. The editor's next
+prompt goes to its own session. `open` naming the editor's session adds
+nothing.
 
 None of these names is in the engine's list (a test pins it against
 `enginecmd.OwnCommands`), so the bridge sends each to dund.
