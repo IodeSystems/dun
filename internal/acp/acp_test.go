@@ -203,12 +203,17 @@ func TestPermission(t *testing.T) {
 		ask, &proto.TurnState{Phase: proto.PhaseWaitingAnswer, Ask: ask})
 	q := <-r.ed.asked
 	var kinds []sdk.PermissionOptionKind
+	var names []string
 	for _, o := range q.Options {
-		kinds = append(kinds, o.Kind)
+		kinds, names = append(kinds, o.Kind), append(names, o.Name)
 	}
 	if q.ToolCall.ToolCallId != "c1" || !slices.Equal(kinds, []sdk.PermissionOptionKind{
 		sdk.PermissionOptionKindAllowOnce, sdk.PermissionOptionKindAllowAlways, sdk.PermissionOptionKindRejectOnce}) {
 		t.Fatalf("request %+v kinds %v", q, kinds)
+	}
+	// Each label reads action, duration, scope.
+	if !slices.Equal(names, []string{"Allow for now (this session)", "Allow always (every project)", "Deny"}) {
+		t.Fatalf("labels %q", names)
 	}
 	c := r.d.next()
 	if a, ok := c.Payload.(*proto.Answer); !ok || a.Value != "yes, everywhere" || a.AskID != "a1" {

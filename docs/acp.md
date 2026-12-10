@@ -683,9 +683,11 @@ or a file tool's question about a path outside the workspace,
   exception (Carl 2026-12-09; `permOptions`, `ask.go`): three options, one
   per kind, since an editor may collapse options by kind (IntelliJ sent
   "yes, project" for a click on "yes, global", both `allow_always`):
-  "Allow for this session" (`allow_once`, id 0, sends "yes, session"),
-  "Allow always (every project)" (`allow_always`, id 2, sends "yes,
-  global"), "Deny" (`reject_once`, id 3, sends "no"). Project scope is
+  "Allow for now (this session)" (`allow_once`, id 0, sends "yes,
+  session"), "Allow always (every project)" (`allow_always`, id 2, sends
+  "yes, global"), "Deny" (`reject_once`, id 3, sends "no"): each label
+  reads action, duration, scope (before 2026-12-09 the first was "Allow
+  for this session"). Project scope is
   reached through the scope field of the form after it (below); an editor
   without forms has no project scope here, and allow always is global, as
   its name says. `cancelled` sends nothing: the editor cancels

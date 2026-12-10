@@ -150,14 +150,15 @@ type permOption struct {
 // collapses options by kind, and of "yes, project" and "yes, global", both
 // allow_always, sent project for global. Allow once is session, allow
 // always global; the follow-up form's scope field reaches project
-// (elicit.go).
+// (elicit.go). Each label reads action, duration, scope (Carl 2026-12-09:
+// "Allow for this session" put the scope where the duration goes).
 func permOptions(a *proto.Ask) []permOption {
 	opt := func(i int, name string, kind sdk.PermissionOptionKind) permOption {
 		return permOption{sdk.PermissionOption{OptionId: sdk.PermissionOptionId(strconv.Itoa(i)), Name: name, Kind: kind}, a.Options[i]}
 	}
 	if fileperm.IsAllow(a.Options) { // session, project, global, no
 		return []permOption{
-			opt(0, "Allow for this session", sdk.PermissionOptionKindAllowOnce),
+			opt(0, "Allow for now (this session)", sdk.PermissionOptionKindAllowOnce),
 			opt(2, "Allow always (every project)", sdk.PermissionOptionKindAllowAlways),
 			opt(3, "Deny", sdk.PermissionOptionKindRejectOnce),
 		}
