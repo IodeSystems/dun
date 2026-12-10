@@ -4687,3 +4687,86 @@ stages 2 and 3, on the same link.
   was 1) and `caps`; a request is refused before sending when the peer
   does not serve it. The handshake has its own version (`hs: 2`); a stage-1
   dund is told which side to upgrade.
+
+## Multi-host 2a: pairing fixes after the security review (Carl 2026-12-09)
+
+An independent review of `internal/dundpeer` (ce79b513, a3a945a5,
+4524d5b6) found six problems and two for 2b. The handshake is now version
+3 (`hs: 3`, `offer: [3]`); a dund on 2a's first build (`hs: 2`) is told to
+upgrade, which is fine since that build was never pushed. docs/multi-host.md,
+"The handshake (version 3)" and "Limits before and after authentication",
+has the protocol.
+
+1. **Critical: a middleman could grind the pairing code.** The commitment
+   covered only the dialler's nonce and eph; its reveal also carried sid,
+   path, seq and replaces, checked only for length, all in the transcript
+   and so in the code. A middleman could fix one side's code and vary those
+   toward the other (about 31^6 SHA-256s, seconds). Fix: the commitment
+   covers everything the dialler puts into the transcript (version, offer,
+   name, key, nonce, eph, domain-separated), and the transcript holds
+   nothing that is chosen after the other side's values are seen: sid,
+   path, seq and replaces left the transcript and the reveal, and travel
+   as the first sealed frame each way (`hs.link`), after both sides have
+   authenticated, where path must be a known kind and replaces empty or 16
+   bytes. The dialled side contributes its nonce and eph in its hs.open,
+   before the reveal, and nothing after. Handshake bodies are read
+   strictly. Considered and kept as they are: a longer derived code or a
+   slow KDF; with nothing grindable, the derived part's 31^-6 is a per
+   attempt chance, and attempts are limited.
+2. **High: the dialler trusted an unauthenticated hs.paired** and recorded
+   the peer on it, before even the other side's signature. The suggested
+   fix, a key-confirmation MAC keyed from the handshake's secret, is not
+   enough alone: a middleman that answers the dialler with its own key is
+   an end of that handshake and holds its secret, so it can make the MAC
+   (the codes differ, so the real dialled side refuses, but the dialler
+   would not know). Chosen: the code gets four more characters,
+   `ABC-DEF-GHJK`, random, chosen by the dialler and never sent. They reach
+   the dialled side only through the person who types the code; hs.paired
+   carries HMAC-SHA256 over the transcript and those four, keyed by HKDF of
+   the handshake's X25519 secret. The dialler records only after that MAC
+   checks and the other side's hs.auth verifies. A middleman gets one guess
+   at 31^4 per connect. This is option (a) made sound, without (b)'s second
+   code typed back on the dialler. Also: a target named by fingerprint is
+   pinned (`connect --fp`, `connect <hub>/<fingerprint>`, matched on the
+   whole fingerprint).
+3. **Medium: no size limit before authentication.** Now: 64 KiB per
+   handshake message (the WebSocket read limit, refused from the frame's
+   header), then 16 MiB per sealed frame (checked before sealing and
+   before opening), 8 MiB per forwarded message, 32 MiB queued per
+   forwarded stream. Handshakes under way on the dialled side: 64 at once,
+   8 per remote host, refused with 503 before the upgrade.
+4. **Medium: a hub chose the far end's rate-limit key** (`from`), and
+   the far end had no stream cap. Now the far end counts against the hub
+   link: 30 opens a minute and 16 streams per hub, its handshakes and
+   pairing attempts as host `via <hub key>`, and 4 pending pairings per
+   host (of 16). A forwarded stream whose handshake is from another key
+   than `from` is refused.
+5. **Low: unauthenticated probes learned which keys are paired** (hs.open's
+   `known`, the live sid) and wrote sid state. Now the dialled side's
+   hs.open says nothing about the dialler; the dialler signals auth or pair
+   by the message it sends; an hs.auth not taken gets one answer for an
+   unknown key and a bad signature (`msgNotAccepted`); link ids are asked
+   for and kept only after authentication. A dialler that connects to a
+   dund that forgot it pairs again on a second connection.
+6. **Low: Approve recorded the peer before the signature was checked.**
+   Now Approve only hands the typed code to the waiting handshake, which
+   records after the dialler's hs.auth verifies; Approve waits for that
+   and returns how it ended (a secret part typed wrong is refused by the
+   dialler, and neither side records anything).
+7. **For 2b, recorded** (multi-host.md, "Stage 2b, planned"): the answered
+   request ids are in memory only, so a retry after a restart runs again;
+   requests that start processes need caller-chosen idempotency ids the
+   receiver persists. The per-link in-flight cap was cheap and is built:
+   64 of the peer's requests at once, one more answered with an error and
+   not run.
+
+Also: the transcript binds the handshake version and both sides' offers
+(no downgrade of a later build that speaks two); fingerprints are 128 bits
+(16 bytes of SHA-256, hex by fours) in status, peers, connect and the
+pending-pairing notice; on load the state dir is closed to 0700 if group or
+others can open it, and a key file they can read or write is refused (it
+may have been read: the person replaces it, and the code does not quietly
+chmod it).
+
+Tests: security_test.go (one per finding), and the stage-1 and 2a tests
+updated for the new code and for Approve waiting.

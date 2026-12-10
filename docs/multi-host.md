@@ -63,7 +63,8 @@ dial.go, link.go); the commands in `internal/dundcli/peercmd.go`; /dund in
   sent.
 - **Fingerprint**: the first 8 bytes of SHA-256 of the public key, hex in
   fours (`1a2b:3c4d:5e6f:7081`). `dun dund status` prints the name and the
-  fingerprint (and whether dund runs, and the web listener).
+  fingerprint (and whether dund runs, and the web listener). (2a: 16 bytes,
+  after the security review.)
 
 ### /peer
 
@@ -113,7 +114,7 @@ hs.auth is answered with hs.error.
 
 `dun dund connect <host:port>` (or `/dund connect <host:port>`) asks the
 local dund to dial. When the two are not paired, it shows a code (6 of
-`23456789ABCDEFGHJKMNPQRSTUVWXYZ`, shown `ABC-DEF`) and the other dund's
+`23456789ABCDEFGHJKMNPQRSTUVWXYZ`, shown `ABC-DEF`; 2a: `ABC-DEF-GHJK`, below) and the other dund's
 name and fingerprint. On that host, `dun dund pair <code>` approves, within
 5 minutes. Then each side records the other in `<home>/dund/peers.json`
 (0600, atomic write): its name, public key, the address (dialled, or last
@@ -141,7 +142,8 @@ seen from), when paired and last seen. The dialling side marks the peer
   dialler records the peer when the other side says the code was typed; a
   middleman could say that falsely. So connect shows the fingerprint to
   check against `dun dund status` on the other host. (A PAKE would close
-  this; not worth it here.)
+  this; not worth it here.) 2a closed it without one: the code's secret
+  part (see "The handshake (version 3)").
 
 ### Names
 
@@ -200,7 +202,7 @@ dial), forward.go (hub forwarding), manager.go. Tests: dundpeer_test.go
 (stage 1's, updated), stage2_test.go. Decision: decisions.md, "Multi-host
 stage 2a".
 
-What changed from stage 1: the handshake (ephemeral keys, version 2), every
+What changed from stage 1: the handshake (ephemeral keys, version 3), every
 frame after it is sealed, `peer.hello` carries caps and a version range in
 place of `v`, either side redials, and a link may run on any of several
 paths, through a hub too. A stage-1 dund and a 2a one do not link: each is
@@ -247,33 +249,91 @@ candidate kind:
 - QUIC over a punched UDP path would be one more Transport whose Conn is a
   QUIC stream; nothing above it changes.
 
-### The handshake (version 2)
+### The handshake (version 3)
+
+Version 2 was 2a's first build; the security review (decisions.md,
+"Multi-host 2a: pairing fixes after the security review") replaced it
+with version 3:
 
 ```
-dialler → hs.open   {hs: 2, name, key, commit}     commit = SHA-256("dun-peer/2 commit" | nonce | eph)
-dialled → hs.open   {hs: 2, name, key, nonce, eph, sid, known}
-dialler → hs.reveal {nonce, eph, sid, path, seq, replaces}   must match the commit
-dialler → hs.auth {sig}, or hs.pair → hs.pending → (code typed there) → hs.paired → hs.auth
-dialled → hs.auth {sig}
+dialler → hs.open   {hs: 3, offer: [3], name, key, commit}
+                    commit = SHA-256("dun-peer/3 commit" | hs | offer | name | key | nonce | eph)
+dialled → hs.open   {hs: 3, offer: [3], name, key, nonce, eph}
+dialler → hs.reveal {nonce, eph}                         must match the commit
+dialler → hs.auth {sig}                                  it has the dialled side's key paired; or
+dialler → hs.pair                                        to pair (connect only):
+          dialled → hs.pending {expires}; the person types the code there
+          dialled → hs.paired {mac}; the dialler checks mac, then hs.auth
+dialled → hs.auth {sig}                                  after checking the dialler's
 either  → hs.error {error}, and closes
+then, as the first sealed frame each way:
+dialler → hs.link {sid, path, seq, replaces}
+dialled → hs.link {sid}
 ```
 
 - `eph` is each side's fresh X25519 key; `sid` is the link id each side
-  means (below); `path` is the candidate kind the dialler used and `seq`
-  its count of dials; `replaces` is the id of the path the dialler had and
-  lost.
-- The transcript each side signs (with its role) is both names, identity
-  keys, nonces, ephemeral keys and sids, and path, seq and replaces,
-  length-prefixed under "dun-peer/2".
-- **The code** is derived from that transcript, so it commits to both
-  identity keys and both ephemeral keys. The dialler commits to its nonce
-  and eph before it sees the other side's; the dialled side sends its own
-  before it sees the dialler's. A middleman, or a hub that forwards a
-  pairing, has one transcript with each side: if it swaps an identity key
-  or an ephemeral key, the code the dialler shows is not the one the
-  dialled side waits for (TestHubThatSwapsKeysShowsAnotherCode).
-- An `hs` other than 2 (stage 1 sends none) is refused, saying which side
-  to upgrade.
+  means (below); `path` is the candidate kind the dialler used (a known
+  kind, or refused) and `seq` its count of dials; `replaces` is the id of
+  the path the dialler had and lost (empty or 16 bytes, or refused).
+- **The transcript** each side signs (with its role) is the version, both
+  sides' offers, both names, identity keys, nonces and ephemeral keys,
+  length-prefixed under "dun-peer/3". Binding the offers means a later
+  build that speaks two versions cannot be talked down to the older by a
+  middleman that strips one.
+- **Nothing in it can be ground.** Every value the dialler puts in is
+  fixed by its hs.open and the commitment before it sees the dialled
+  side's; the dialled side's nonce and eph answer that before it sees the
+  dialler's; after the reveal neither side adds anything. What the dialler
+  chooses later is not in the transcript: auth or pair is the message it
+  sends, and the link's values (sid, path, seq, replaces) travel sealed in
+  hs.link, after both sides have authenticated. Handshake bodies are read
+  strictly (an unknown field is refused). In version 2 the reveal also
+  carried sid, path, seq and replaces, unchecked and in the code, so a
+  middleman could vary them until the two codes matched
+  (TestMiddlemanCannotSteerTheCode).
+- **The code** is `ABC-DEF-GHJK`. The first six are derived from the
+  transcript and checked by the dialled side: a middleman, or a hub that
+  forwards a pairing, has one transcript with each side, so the code the
+  dialler shows is not the one the dialled side waits for
+  (TestHubThatSwapsKeysShowsAnotherCode), but by 31^-6 per attempt. The
+  last four are random, chosen by the dialler and never sent: they reach
+  the dialled side only through the person, and with them it proves the
+  code was typed there. hs.paired's `mac` is HMAC-SHA256 over the
+  transcript and those four, keyed by HKDF of the handshake's X25519
+  secret ("dun-peer/3 pair confirm"). A middleman that answers the
+  dialler itself holds that secret, so a key-confirmation MAC alone would
+  prove nothing; it does not hold the four, which it gets one guess at
+  per connect (31^-4). The dialler records the peer only after the mac
+  checks and the other side's hs.auth verifies; the dialled side only
+  after the code was typed and the dialler's hs.auth verifies
+  (TestDiallerRecordsOnlyAfterProof, TestApproveRecordsOnlyAfterSignature).
+  `dun dund pair` waits for that, and says how it ended.
+- **Nothing before authentication.** The dialled side's hs.open says
+  nothing about the dialler: not whether its key is paired there, not a
+  link id. An hs.auth it does not take gets one answer for an unknown key
+  and a bad signature alike (`msgNotAccepted`), and it stores no state for
+  the dialler before it authenticates (only the pairing rate limit and
+  the waiting pairing). A dialler whose hs.auth is not taken while
+  connecting pairs again on a new connection (the other side forgot it).
+- **Pinning**: `connect --fp <fingerprint>` refuses any other key before
+  a code is shown; `connect <hub>/<fingerprint>`, and `<hub>/<name>`,
+  pin the key the hub lists.
+- An `hs` the dialled side does not offer (stage 1 sends none, 2a's first
+  build `hs: 2`) is refused, saying which side to upgrade.
+
+### Limits before and after authentication
+
+- A handshake message is at most 64 KiB: the WebSocket transport's read
+  limit refuses a larger one from its header, before reading it. After
+  hs.link the limit is a sealed frame's ceiling, 16 MiB, which a sender
+  checks before sealing and a receiver before opening.
+- Handshakes under way on the dialled side: 64 at once, 8 per remote
+  host (a hub counts as one host); past them /peer answers 503 before the
+  upgrade.
+- Pairings waiting: 16 at once, 4 per host; 5 attempts per host per 5
+  minutes.
+- On a link, 64 of the peer's requests run at once; one more is answered
+  with an error and not run.
 
 ### Sealing
 
@@ -282,8 +342,8 @@ After hs.auth both sides derive, per path:
 ```
 shared = X25519(dialler eph, dialled eph)
 salt   = SHA-256(transcript, role "keys")
-d2s    = HKDF-SHA256(shared, salt, "dun-peer/2 dialler to dialled"), 32 bytes
-s2d    = HKDF-SHA256(shared, salt, "dun-peer/2 dialled to dialler")
+d2s    = HKDF-SHA256(shared, salt, "dun-peer/3 dialler to dialled"), 32 bytes
+s2d    = HKDF-SHA256(shared, salt, "dun-peer/3 dialled to dialler")
 ```
 
 A sealed frame is `counter (8 bytes, big-endian) | ChaCha20-Poly1305(key,
@@ -401,7 +461,13 @@ either   fwd.close {s, own, error}      notice: the stream is over
   linked to, only when the opener names the other by key
   (`fwd.open {to}`), and only when the other takes it. Per opener: 30
   opens a minute and 16 streams at once. A stream whose reader falls
-  behind (256 messages queued) is closed.
+  behind (256 messages, or 32 MiB, queued) is closed, and so is one that
+  carries a message over 8 MiB.
+- The far end does not trust the hub's `from`: it holds each hub link to
+  the same 30 opens a minute and 16 streams, counts its handshakes and
+  pairings against the hub (`via <hub's key>`), never against `from`,
+  and refuses a stream whose handshake is from another key than `from`
+  (TestHubVaryingFromIsCappedPerHub).
 - `dun dund connect <hub>/<peer>` pairs through a linked hub: `peer.list`
   asks the hub for its linked peers (name and key); `<peer>` is a name
   there, or a fingerprint. The peer is kept with the hub as a candidate.
@@ -416,6 +482,13 @@ either   fwd.close {s, own, error}      notice: the stream is over
 - `dun dund peers`: also each peer's path and build (the older side
   marked), and which side needs the upgrade.
 - `dun dund connect <hub>/<peer>`: pair or link through a hub.
+- `dun dund connect <addr> --fp <fingerprint>` (`/dund connect <addr>
+  --fp <fingerprint>`): link only with that key.
+- Fingerprints are 128 bits (the first 16 bytes of SHA-256 of the key, in
+  hex by fours), in status, peers, connect and the waiting-pairing notice.
+- The state dir is closed to 0700 on load when group or others can open
+  it, and a peer-key.pem that group or others can read or write is
+  refused (it may have been read: replace it).
 
 ### Not in 2a
 
@@ -473,6 +546,16 @@ behind the Transport interface, and all carry only sealed streams:
   to C (directly, or through a hub that forwards the sealed link, 2a).
 - The channel is protected first: stage 2a seals every frame, so 2b's
   session commands travel sealed end to end.
+- **Idempotency ids** (from the 2a security review): a link's table of
+  answered request ids is in memory only, so after a restart on the
+  receiving side a request sent again runs again. Every request that
+  starts a process (a session, an engine, a command) carries an
+  idempotency id the caller chooses, and the receiver persists it with
+  the result, so a retry after a restart on either side gets the first
+  result and starts nothing.
+- **In-flight cap**: a link runs at most 64 of the peer's requests at once
+  (built in 2a: one more is answered with an error and not run). 2b keeps
+  it per link, and its long-lived event streams count against it.
 
 ## Stage 3, planned: /dund transfer
 
