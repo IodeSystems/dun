@@ -98,6 +98,9 @@ type Options struct {
 	// TrustedProxies are the peers besides loopback whose X-Forwarded-Proto
 	// and -Host are believed (web.json's trusted_proxies); nil: loopback only.
 	TrustedProxies TrustFunc
+	// Peer, when set, is /peer: another dund's WebSocket (internal/dundpeer).
+	// Its own handshake authenticates it, so it needs no cookie or token.
+	Peer http.Handler
 }
 
 // Handler is the whole HTTP surface.
@@ -200,6 +203,9 @@ func newRouter(svc *dund.Service, o Options, auth bool) (http.Handler, error) {
 		r.Handle("/web/*", http.StripPrefix("/web", spa(app)))
 	case auth: // a source build without one: a page that says so
 		r.Get("/web/*", noAppPage)
+	}
+	if o.Peer != nil {
+		r.Get(peerPath, o.Peer.ServeHTTP)
 	}
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")

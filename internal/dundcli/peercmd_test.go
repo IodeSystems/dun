@@ -1,0 +1,193 @@
+//go:build unix
+
+package dundcli
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"net"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/iodesystems/dun/internal/dund"
+	"github.com/iodesystems/dun/internal/dundapi"
+	"github.com/iodesystems/dun/internal/dundpeer"
+	"github.com/iodesystems/dun/proto"
+)
+
+type syncBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuf) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuf) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+// peerHome is a dund as serve wires it, for the peer commands: its socket,
+// its web listener with /peer, and its peers.
+func peerHome(t *testing.T, name string) (*loader, string) {
+	t.Helper()
+	home := t.TempDir()
+	dir := filepath.Join(home, "dund")
+	if err := dundpeer.WriteName(dir, name); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := dund.New(dir, dund.ExecSpawner{Bin: "/bin/true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Close)
+	srv := dund.NewServer(svc, func(net.Conn) (string, error) { return "unix:1", nil })
+	peers, err := dundpeer.Open(dundpeer.Config{Dir: dir, Build: "test", Notify: func(text string) { srv.Notify("dund_peer", text) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(peers.Close)
+	srv.SetPeers(PeerOps(peers))
+	l := &loader{home: home}
+	ln, err := net.Listen("unix", l.socket())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go srv.Serve(ln)
+	c, err := newWebCtl(home, "/bin/true", svc, dundapi.Options{Peer: peers})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.stop)
+	addr := freeAddr(t)
+	c.start(webState{Enabled: true, Addr: addr})
+	return l, addr
+}
+
+// connect on one dund shows a code; pair on the other, with that code,
+// links them; the other's clients were told a pairing waits; peers shows
+// each connected.
+func TestConnectAndPairCommands(t *testing.T) {
+	la, _ := peerHome(t, "anvil")
+	lb, bAddr := peerHome(t, "basalt")
+
+	// A client of b, to hear the notice.
+	nc, err := net.Dial("unix", lb.socket())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nc.Close()
+	_ = json.NewEncoder(nc).Encode(proto.NewCommand("h", &proto.Hello{Version: "test"}))
+	notice := make(chan string, 1)
+	go func() {
+		sc := bufio.NewScanner(nc)
+		for sc.Scan() {
+			var ev proto.Event
+			if json.Unmarshal(sc.Bytes(), &ev) != nil {
+				continue
+			}
+			if n, ok := ev.Payload.(*proto.Notification); ok && n.Kind == "dund_peer" {
+				notice <- n.Text
+				return
+			}
+		}
+	}()
+
+	out := &syncBuf{}
+	done := make(chan error, 1)
+	go func() { done <- peerAsk(la, out, proto.DundPeer{Op: "connect", Arg: bAddr}, nil) }()
+	codeRE := regexp.MustCompile(`code: ([A-Z0-9]{3}-[A-Z0-9]{3})`)
+	var code string
+	for deadline := time.Now().Add(10 * time.Second); code == "" && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if m := codeRE.FindStringSubmatch(out.String()); m != nil {
+			code = m[1]
+		}
+	}
+	if code == "" {
+		t.Fatalf("no code shown: %q", out.String())
+	}
+	select {
+	case n := <-notice:
+		if !strings.Contains(n, "anvil") || !strings.Contains(n, "dun dund pair") {
+			t.Fatalf("notice: %s", n)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("b's client was not told")
+	}
+	bOut := &syncBuf{}
+	if err := peerAsk(lb, bOut, proto.DundPeer{Op: "pair", Arg: "zzzzzz"}, nil); err == nil {
+		t.Fatal("a wrong code paired")
+	}
+	if err := peerAsk(lb, bOut, proto.DundPeer{Op: "pair", Arg: code}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(bOut.String(), "paired with anvil") {
+		t.Fatalf("pair said %q", bOut.String())
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("connect did not end")
+	}
+	if !strings.Contains(out.String(), "linked with basalt") {
+		t.Fatalf("connect said %q", out.String())
+	}
+	for _, c := range []struct {
+		l    *loader
+		peer string
+	}{{la, "basalt"}, {lb, "anvil"}} {
+		var s string
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			o := &syncBuf{}
+			if err := peerAsk(c.l, o, proto.DundPeer{Op: "peers"}, nil); err != nil {
+				t.Fatal(err)
+			}
+			if s = o.String(); regexp.MustCompile(c.peer + `\s+\S+\s+connected`).MatchString(s) {
+				break
+			}
+		}
+		if !strings.Contains(s, "connected") {
+			t.Fatalf("peers: %s", s)
+		}
+	}
+	// unpair, then peers: none.
+	o := &syncBuf{}
+	if err := peerAsk(lb, o, proto.DundPeer{Op: "unpair", Arg: "anvil"}, nil); err != nil || !strings.Contains(o.String(), "unpaired anvil") {
+		t.Fatalf("unpair: %v %s", err, o.String())
+	}
+}
+
+// With no dund running, status, peers and name read and write the files.
+func TestPeerCommandsOffline(t *testing.T) {
+	l := &loader{home: t.TempDir()}
+	out := &syncBuf{}
+	if err := peerAsk(l, out, proto.DundPeer{Op: "name", Arg: "slate"}, func() error {
+		return dundpeer.WriteName(peerDir(l), "slate")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := offlinePeers(peerDir(l))
+	if err != nil || st.Name != "slate" || st.Fingerprint != "" {
+		t.Fatalf("%+v %v", st, err)
+	}
+	if s := FormatPeers(st); !strings.Contains(s, "made at dund's first start") || !strings.Contains(s, "no peers") {
+		t.Fatal(s)
+	}
+	if err := peerAsk(l, out, proto.DundPeer{Op: "connect", Arg: "h:1"}, nil); err == nil || !strings.Contains(err.Error(), "not running") {
+		t.Fatalf("connect with no dund: %v", err)
+	}
+}

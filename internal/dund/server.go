@@ -65,6 +65,10 @@ type Server struct {
 	// web answers WebSet (dundcli's listener controller), set by SetWeb.
 	web func(proto.WebSet) (proto.WebState, error)
 
+	// peers answers DundPeer (dundcli's peer dunds, internal/dundpeer), set
+	// by SetPeers; it may reply more than once.
+	peers func(p proto.DundPeer, reply func(proto.DundPeers)) error
+
 	mu    sync.Mutex
 	conns map[*conn]struct{}
 }
@@ -86,6 +90,9 @@ func (s *Server) SetBuild(version, exe string, upgrade func(exe, version string)
 // SetWeb answers WebSet with web (nil: refused). Call it before Serve.
 func (s *Server) SetWeb(web func(proto.WebSet) (proto.WebState, error)) { s.web = web }
 
+// SetPeers answers DundPeer with peers (nil: refused). Call it before Serve.
+func (s *Server) SetPeers(peers func(proto.DundPeer, func(proto.DundPeers)) error) { s.peers = peers }
+
 // SetRag serves the rag commands from h. Call it before Serve.
 func (s *Server) SetRag(h *ragd.Host) { s.rag = h }
 
@@ -96,7 +103,15 @@ func (s *Server) SetNoUpgrade(why string) { s.noUpgrade = why }
 // broadcastUpgrade queues st for every connection. A connection that cannot
 // take it now gets it dropped rather than stalling the others: the next
 // change, or its reconnect, brings it up to date.
-func (s *Server) broadcastUpgrade(st proto.UpgradeStatus) {
+func (s *Server) broadcastUpgrade(st proto.UpgradeStatus) { s.broadcast(&st, "an upgrade status") }
+
+// Notify says text to every connection, as a notification of kind (a
+// session-less event: every TUI shows it).
+func (s *Server) Notify(kind, text string) {
+	s.broadcast(&proto.Notification{Kind: kind, Text: text}, "a notice")
+}
+
+func (s *Server) broadcast(payload any, what string) {
 	s.mu.Lock()
 	to := make([]*conn, 0, len(s.conns))
 	for c := range s.conns {
@@ -104,13 +119,13 @@ func (s *Server) broadcastUpgrade(st proto.UpgradeStatus) {
 	}
 	s.mu.Unlock()
 	for _, c := range to {
-		ev := proto.NewEvent(&st)
+		ev := proto.NewEvent(payload)
 		ev.TS = time.Now()
 		select {
 		case c.out <- ev:
 		case <-c.done:
 		default:
-			log.Printf("dund: a connection's queue is full; it misses an upgrade status")
+			log.Printf("dund: a connection's queue is full; it misses %s", what)
 		}
 	}
 }
@@ -493,6 +508,16 @@ func (c *conn) handle(cmd proto.Command) {
 				return
 			}
 			c.reply(cmd, "", &st)
+		}()
+	case *proto.DundPeer:
+		if c.srv.peers == nil {
+			c.ack(cmd, "", errors.New("this dund has no peer dunds"))
+			return
+		}
+		go func() { // connect waits for its code to be typed
+			if err := c.srv.peers(*p, func(r proto.DundPeers) { c.reply(cmd, "", &r) }); err != nil {
+				c.ack(cmd, "", err)
+			}
 		}()
 	case *proto.Procs:
 		list := svc.Procs(c.who)

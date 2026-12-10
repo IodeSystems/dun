@@ -8,6 +8,7 @@
 //	dund token create|list|revoke   named API tokens, one per client
 //	dund rag         search and fill the retrieval indexes (docs/rag.md)
 //	dund enable|disable web|tui   the HTTP listener and /tui, at runtime (web.go)
+//	dund status|name|connect|pair|unpair|peers   peer dunds (peercmd.go)
 //
 // Paths: $DUN_HOME (default ~/.dun) holds dund.sock (0600), mcp.sock (0600:
 // MCP tools for a shell, docs/mcpx-protocol.md), dund.pid, the
@@ -39,6 +40,7 @@ import (
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/dund"
 	"github.com/iodesystems/dun/internal/dundapi"
+	"github.com/iodesystems/dun/internal/dundpeer"
 	"github.com/iodesystems/dun/internal/ragd"
 	"github.com/iodesystems/dun/proto"
 )
@@ -133,7 +135,8 @@ func newRoot() *cobra.Command {
 	}
 	root.PersistentFlags().StringVar(&l.home, "home", "", "state directory (default $DUN_HOME, else ~/.dun)")
 	root.PersistentFlags().StringVar(&l.sock, "socket", "", "unix socket (default <home>/dund.sock)")
-	root.AddCommand(serveCmd(l), sessionsCmd(l), tokenCmd(l), serviceCmd(l), schemaCmd(), ragCmd(l), enableCmd(l), disableCmd(l))
+	root.AddCommand(serveCmd(l), sessionsCmd(l), tokenCmd(l), serviceCmd(l), schemaCmd(), ragCmd(l), enableCmd(l), disableCmd(l),
+		statusCmd(l), nameCmd(l), connectCmd(l), pairCmd(l), unpairCmd(l), peersCmd(l))
 	addPS(root, l)
 	return root
 }
@@ -305,6 +308,18 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string, o dundapi.Optio
 	srv.SetRag(rag)
 	rag.SetSourceGate(dund.SourceGate(svc, rag))
 	stopRagAuto := dund.StartRagAuto(rag)
+	// Peer dunds (docs/multi-host.md): /peer on the HTTP listener, the
+	// links, and the redials of the peers this dund dialled.
+	peers, err := dundpeer.Open(dundpeer.Config{Dir: filepath.Join(l.home, "dund"), Build: Version,
+		Notify: func(text string) { srv.Notify("dund_peer", text) }})
+	if err != nil {
+		ln.Close()
+		rag.Close(0)
+		return err
+	}
+	defer peers.Close()
+	srv.SetPeers(PeerOps(peers))
+	o.Peer = peers
 	// The HTTP listener (web.go): web.json decides; the flag seeds it.
 	webSt, seeded, err := effectiveWeb(l.home, httpAddr)
 	if err != nil {
@@ -340,6 +355,7 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string, o dundapi.Optio
 	}
 	go func() { errc <- srv.Serve(ln) }()
 	go watchSelf(ctx, svc, self)
+	peers.Start()
 	fmt.Fprintf(os.Stderr, "dund: serving %s (engines: %s)\n", sock, bin)
 	if underServiceManager() {
 		rollbackClear(l.home, self) // a build that serves ends the refusal
@@ -383,6 +399,7 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string, o dundapi.Optio
 	// hijacked, which Shutdown leaves open) and the listener stops, before a
 	// re-exec or a handover's exit.
 	web.stop()
+	peers.Close() // its links are hijacked sockets, which the listener's stop leaves
 	ln.Close()
 	os.Remove(sock)
 	if mcpSock != nil {

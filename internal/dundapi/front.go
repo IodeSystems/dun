@@ -34,12 +34,17 @@ const (
 	chooseAgain   = "/?choose=1"
 )
 
+// peerPath is another dund's WebSocket (dundpeer): open, since its
+// handshake is its authentication.
+const peerPath = "/peer"
+
 // openPath: what anyone may reach. /auth is the sign-in itself; hello and
 // /healthz say nothing about sessions; releases are a public download, opened
-// by the app with Linking.openURL, which carries no credentials.
+// by the app with Linking.openURL, which carries no credentials. /peer
+// authenticates itself.
 func openPath(p string) bool {
 	switch {
-	case p == "/api/v1/hello", p == "/healthz", p == apkPath,
+	case p == "/api/v1/hello", p == "/healthz", p == apkPath, p == peerPath,
 		strings.HasPrefix(p, "/auth/"), strings.HasPrefix(p, releasesPath+"/"):
 		return true
 	}
@@ -126,7 +131,7 @@ func (s *Server) ipWarning(r *http.Request) string {
 func (s *Server) toOwnLoopback(w http.ResponseWriter, r *http.Request) bool {
 	p := r.URL.Path
 	if (r.Method != http.MethodGet && r.Method != http.MethodHead) || strings.HasPrefix(p, "/api/") ||
-		p == "/healthz" || p == apkPath || strings.HasPrefix(p, releasesPath+"/") || isUpgrade(r) || s.secure(r) || proxied(r) {
+		p == "/healthz" || p == apkPath || p == peerPath || strings.HasPrefix(p, releasesPath+"/") || isUpgrade(r) || s.secure(r) || proxied(r) {
 		return false
 	}
 	h := s.host(r)
