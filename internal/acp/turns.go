@@ -119,7 +119,6 @@ func (s *session) submit(text string, imgs ...proto.Image) (*prompt, error) {
 	case isCmd:
 		p.slash, p.cmd = true, strings.TrimSpace(strings.TrimPrefix(text, "/"))
 		cmd = &proto.ControlCmd{ID: "slash", Action: strings.TrimPrefix(text, "/")}
-		time.AfterFunc(slashWait, func() { s.slashTimeout(p) })
 	case ask != nil:
 		// The question the turn waits on: this prompt is its answer, and the
 		// turn that goes on with it answers the prompt.
@@ -146,6 +145,11 @@ func (s *session) submit(text string, imgs ...proto.Image) (*prompt, error) {
 	behind := len(s.prompts)
 	s.prompts = append(s.prompts, p)
 	s.mu.Unlock()
+	if p.slash {
+		// Once p is queued: a timer that fired before found no prompt to
+		// answer, and the editor waited on the command's reply.
+		time.AfterFunc(slashWait, func() { s.slashTimeout(p) })
+	}
 	s.trace.note(s.id, fmt.Sprintf("prompt id=%d queued_behind=%d", p.n, behind))
 	s.reportClient(false)
 	if err := s.send(p.cid, cmd); err != nil {
@@ -548,11 +552,19 @@ func (s *session) slashDone(p *prompt) bool {
 // command that says nothing must not hold the editor), and the command's
 // reply is owed a showing for lateWait (slashReply).
 func (s *session) slashTimeout(p *prompt) {
-	if !s.slashDone(p) {
+	// Owed before the prompt is answered: a reply that comes the moment
+	// the editor has its answer finds the debt (it was dropped under load).
+	until := time.Now().Add(lateWait)
+	s.mu.Lock()
+	s.late = append(s.late, until)
+	s.mu.Unlock()
+	if s.slashDone(p) {
 		return
 	}
 	s.mu.Lock()
-	s.late = append(s.late, time.Now().Add(lateWait))
+	if i := slices.Index(s.late, until); i >= 0 {
+		s.late = slices.Delete(s.late, i, i+1)
+	}
 	s.mu.Unlock()
 }
 
