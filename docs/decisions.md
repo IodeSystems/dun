@@ -4326,3 +4326,51 @@ stages 2 and 3, on the same link.
   is the client's, so they need a `dund_reply` field the client acts on
   (the session to open), not only text: added when the first of them
   comes.
+
+## /model and /usage over ACP (Carl 2026-12-09)
+
+- **What**: `/model` and `/usage` are in the engine's command list
+  (enginecmd OwnCommands), as `/context` is, so an ACP editor and the web
+  app are offered them. The engine routes them (routeSlash). `/model`:
+  bare, every role's model and where it came from, and the role table
+  (what each request runs on now, effort wanted and sent), one control
+  event of text (cmd/dun/modelview.go); caps and probe as before
+  (capscmd.go); `<name>`, `<provider> <name>`, `use [<role>]
+  <provider>/<id>`, each with `--session`, set a model. `/usage`: bare,
+  the session's tokens, side calls, cache, cost and limits, and this
+  month's spend and budget (usageview.go); spend with an action is the
+  `spend` control the TUI's Spend tab sends; bare spend, repairs and perf
+  are text. The repairs and perf text is the stats ledger's
+  (internal/repairs, ~13 ms); perf leaves out frame times and the
+  session's command times, which only a TUI has.
+- **Why**: issue i_1m9eq7fc64n9shdxsafvrg: TUI-only commands that are the
+  engine's or the session's config, out of an editor's reach.
+- **One writer of a pick**: the TUI saved /model's choices itself
+  (cfg.Use, SetFacet, SetTier, SaveConfig). Both now save through
+  `dunconfig.ApplyProviderOp` op `use`, which the web's provider control
+  already used; it takes a tier (its effort kept), a role with no provider
+  (main's), and the running provider not yet saved (its URL and key). The
+  TUI still calls it itself, not through the engine: /model has to work
+  when no engine can start (no model chosen yet), the reason
+  ApplyProviderOp says it is the one implementation for both.
+- **A switch of main from the engine** is a `move_request` with the model
+  and URL: dund sets `--model` and `--url` on the session's flags, as
+  `switch_model` does, and moves the engine at its next idle (no turn,
+  question, job or sub-agent), so a running turn is not cut; clients see
+  a model switch. The TUI keeps its own restart (`restart`), which clears
+  its screen for the new engine at once.
+- **The editor's model select** (internal/acp/config.go) stays: it is the
+  session-only switch (`switch_model`), refused while a prompt runs. The
+  slash form also saves the default and waits for idle instead of
+  refusing. Either way the new engine's settings event updates the select
+  (config_option_update); neither duplicates the other's list.
+- **The TUI keeps its own**: the roles window and picker, the stats
+  screen's tabs (engineSlash hands them to modelSlash and usageSlash;
+  tuiRuns lists them once, from this build's list until the engine's has
+  them). /model caps and probe go as the slash line, the spend actions as
+  the `spend` control, which every engine takes. paletteFirst keeps
+  /login, /provider, /model at the top of the palette, now that /model is
+  an engine command (listed first in its group otherwise).
+- **spend login** is answered with the terminal command (`dun spend
+  login`): the Console login opens a browser or reads a pasted code,
+  which neither an engine nor an editor's prompt has.

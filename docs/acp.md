@@ -306,7 +306,21 @@ which the TUI draws as a screen, has it as text: the bare `/plan` (the
 plan, besides the `plan` update), `/mcp tools`, `/suggest`, the bare
 `/context` (the TUI's Context tab as text: the window used of its size,
 the system prompt, compactions, recaps, truncated tool results, the
-settings; `contextview.go`). A command whose view the TUI draws itself
+settings; `contextview.go`), the bare `/model` (the TUI's roles window as
+text: every role's model and where it came from, and what each request
+runs on now; `modelview.go`), the bare `/usage` (the TUI's Usage tab as
+text: the session's tokens, side calls, cache, cost and limits, and this
+month's spend and budget; `usageview.go`) and `/usage spend`, `repairs`
+and `perf`. `/model <provider> <name> [--session]` and `/model use …`
+set a model from the editor: the save is the TUI's
+(`dunconfig.ApplyProviderOp`), and a switch of main restarts the engine
+on it, on the same conversation, at its next idle (a `move_request` with
+the model, which dund carries out as it does `switch_model`); the model select
+then follows the new settings. The select (Config options) is the
+session-only switch, `/model … --session` without the slash.
+`/usage spend login` answers with the terminal command (`dun spend
+login`): the Console login opens a browser or reads a pasted code. A
+command whose view the TUI draws itself
 is offered to an editor only when the engine's list carries it and the
 engine answers it with one control event of text. A plan event
 with no message answers only the bare `/plan`: `/plan summary` ends on its
