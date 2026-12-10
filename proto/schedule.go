@@ -27,8 +27,10 @@ const SelfPaced time.Duration = -1
 //   - "edit": entry ID's text becomes Text (when set), and its gate *Gate
 //     (when set; "" clears it).
 //   - "cancel": entry ID goes.
-//   - "loop_ctl": the asking session's last-fired loop: Stop it, or fire it
-//     next NextIn from now. Reason is the model's, for the person.
+//   - "loop_ctl": the asking session's last-fired loop: Stop it, fire it
+//     next NextIn from now, or carry its own gate (Gate, "" clears it) —
+//     dund records that as the model's. Reason is the model's, for the
+//     person.
 type SchedReq struct {
 	Action string        `json:"action"`
 	ID     int           `json:"id,omitempty"`

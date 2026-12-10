@@ -139,3 +139,53 @@ func TestPeerLinkLoopList(t *testing.T) {
 		t.Fatalf("%+v %v", ls, err)
 	}
 }
+
+// dunctl loop gate is loop_ctl carrying the gate, over the real production
+// link: the wire carries Action loop_ctl with Gate and Reason, the reply's
+// entry becomes the model's LoopState, and the session gets a line about
+// the gate in words a person reads. If peerLink loses LoopGate, the
+// compile-time assertion in schedule.go fails the build and `dunctl loop
+// gate` would answer "this dund link cannot set a gate" in a real session.
+func TestPeerLinkLoopGate(t *testing.T) {
+	var out bytes.Buffer
+	var outMu sync.Mutex
+	link := newPeerLink(&emitter{w: lockedWriter{&out, &outMu}})
+	done := make(chan struct{})
+	var got proto.SchedReq
+	go func() {
+		for {
+			outMu.Lock()
+			line := out.String()
+			outMu.Unlock()
+			if strings.Contains(line, "peer_request") {
+				var ev proto.Event
+				_ = json.Unmarshal([]byte(strings.TrimSpace(line)), &ev)
+				req := ev.Payload.(*proto.PeerRequest)
+				if req.Op == "sched" && req.Sched != nil {
+					got = *req.Sched
+				}
+				link.reply(proto.PeerReply{RID: req.RID, Sched: &proto.SchedReply{Entry: &proto.SchedEntry{ID: 7, Session: "me", Every: proto.SelfPaced, Text: "watch", Gate: "make check", GateBy: "model"}}})
+				close(done)
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
+	st, err := link.LoopGate(context.Background(), "make check", "checks before firing")
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	<-done
+	if st.ID != 7 || st.Stopped {
+		t.Fatalf("st %+v", st)
+	}
+	if got.Action != "loop_ctl" || got.Gate == nil || *got.Gate != "make check" || got.Reason != "checks before firing" {
+		t.Fatalf("wire %+v", got)
+	}
+	outMu.Lock()
+	line := out.String()
+	outMu.Unlock()
+	if !strings.Contains(line, "gate set by the model") || !strings.Contains(line, "checks before firing") {
+		t.Fatalf("session got no line about the gate: %q", line)
+	}
+}

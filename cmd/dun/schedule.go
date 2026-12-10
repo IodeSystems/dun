@@ -518,3 +518,30 @@ func (p *peerLink) LoopCtl(ctx context.Context, nextIn time.Duration, stop bool,
 	p.em.emit(&proto.Notification{Kind: "schedule", Text: what})
 	return st, nil
 }
+
+// peerLink is the real production link — cmd/dun/main.go sets it as the
+// harness's cfg.Loops — so `dunctl loop gate` reaches it: the assertion
+// fails to compile if the method below goes away.
+var _ harness.LoopGater = (*peerLink)(nil)
+
+// LoopGate is loop_ctl carrying a gate: the asking session's own gate on
+// its last-fired loop, which dund records against it as the model's (a
+// gate the person set stands, and dund refuses the change). The reason is
+// the model's to read: it goes out as a line in the session, beside the
+// tool call.
+func (p *peerLink) LoopGate(ctx context.Context, gate string, reason string) (harness.LoopState, error) {
+	rep, err := p.sched(ctx, proto.SchedReq{Action: "loop_ctl", Gate: &gate, Reason: reason})
+	if err != nil {
+		return harness.LoopState{}, err
+	}
+	e := rep.Entry
+	what := fmt.Sprintf("loop %d: gate set by the model: `%s` — the run goes only when it exits 0", e.ID, schedLine(gate, 60))
+	if strings.TrimSpace(gate) == "" {
+		what = fmt.Sprintf("loop %d: gate cleared by the model", e.ID)
+	}
+	if r := strings.TrimSpace(reason); r != "" {
+		what += " — " + r
+	}
+	p.em.emit(&proto.Notification{Kind: "schedule", Text: what})
+	return harness.LoopState{ID: e.ID, Next: e.At}, nil
+}
