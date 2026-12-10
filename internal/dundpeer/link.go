@@ -185,7 +185,8 @@ type Link struct {
 	order    []uint64
 	floor    uint64 // ids up to here are forgotten
 	hello    *Hello
-	helloed  bool // this side has said hello
+	heard    chan struct{} // closed at the peer's first hello
+	helloed  bool          // this side has said hello
 	linger   *time.Timer
 	err      error
 
@@ -199,7 +200,7 @@ func newLink(m *Manager, pub ed25519.PublicKey, sid, peerSID []byte) *Link {
 	ctx, cancel := context.WithCancel(m.ctx)
 	return &Link{m: m, key: keyString(pub), pub: pub, sid: sid, peerSID: peerSID,
 		paths: map[*path]bool{}, calls: map[uint64]*call{}, inflight: map[uint64]bool{}, answered: map[uint64]Envelope{},
-		ctx: ctx, cancel: cancel, done: make(chan struct{})}
+		ctx: ctx, cancel: cancel, done: make(chan struct{}), heard: make(chan struct{})}
 }
 
 // Done is closed when the link goes down for good.
@@ -275,6 +276,9 @@ func (l *Link) Serves(typ string) bool {
 
 func (l *Link) setHello(h Hello) {
 	l.mu.Lock()
+	if l.hello == nil {
+		close(l.heard)
+	}
 	l.hello = &h
 	l.mu.Unlock()
 }
@@ -614,6 +618,10 @@ func maxU(a, b uint64) uint64 {
 	return b
 }
 
+// helloWait is how long a request that came before the peer's hello waits
+// for it.
+var helloWait = 5 * time.Second
+
 // handle: until the peer has said hello, and while the two share no
 // version, only hello is answered.
 func (l *Link) handle(e Envelope) (any, error) {
@@ -627,7 +635,19 @@ func (l *Link) handle(e Envelope) (any, error) {
 		return l.m.hello(), nil
 	}
 	if l.Remote() == nil {
-		return nil, errors.New("say peer.hello first")
+		// Each request is answered on its own goroutine, so a request
+		// the peer sent after its hello (it had our reply) can be
+		// handled before that hello is: wait for it a moment rather
+		// than refuse (seen as a flaky "say peer.hello first" under load).
+		t := time.NewTimer(helloWait)
+		defer t.Stop()
+		select {
+		case <-l.heard:
+		case <-l.ctx.Done():
+			return nil, l.ctx.Err()
+		case <-t.C:
+			return nil, errors.New("say peer.hello first")
+		}
 	}
 	if err := l.upgradeErr(); err != nil {
 		return nil, err

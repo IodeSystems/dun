@@ -48,7 +48,12 @@ func TestSessionListClients(t *testing.T) {
 		t.Fatal("session not listed")
 		return proto.SessionSummary{}
 	}
+	// The session's first event comes from its engine on its own time
+	// (late under load): wait for it, not just the ack.
 	s := sum()
+	for end := time.Now().Add(10 * time.Second); s.LastEvent == "" && time.Now().Before(end); s = sum() {
+		time.Sleep(20 * time.Millisecond)
+	}
 	if len(s.Clients) != 2 || s.Clients[0].Kind != proto.ClientACP || s.Clients[0].Pending != 2 ||
 		s.Clients[0].Name != "IntelliJ 2026.3" || s.Clients[1].Kind != proto.ClientHeadless {
 		t.Fatalf("clients: %+v", s.Clients)
