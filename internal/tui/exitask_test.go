@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/iodesystems/dun/proto"
 )
 
 func exitModel(t *testing.T) (tuiModel, *bytes.Buffer) {
@@ -89,5 +91,16 @@ func TestExit_ClosedPlanIsIdle(t *testing.T) {
 		map[string]any{"id": "2", "title": "b", "status": "dropped"}}})
 	if m.runSlash("/exit"); !m.quitting {
 		t.Errorf("asked about %q", m.confirm.q)
+	}
+}
+
+// The ask node is not an open plan step for /exit (Carl 2026-12-09).
+func TestPlanOpenSteps_SkipsAskNode(t *testing.T) {
+	ev := evMsg{"rows": []any{
+		map[string]any{"status": "doing", "details": "fix it\n\n" + proto.AskTag},
+		map[string]any{"status": "todo"},
+	}}
+	if n := planOpenSteps(ev); n != 1 {
+		t.Errorf("planOpenSteps = %d, want 1", n)
 	}
 }

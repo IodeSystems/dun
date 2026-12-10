@@ -16,6 +16,7 @@ import (
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/taskgraph"
+	"github.com/iodesystems/dun/proto"
 )
 
 // What a fold is asked for (USER 2026-10-30: "500 tokens doesn't sound like
@@ -360,7 +361,7 @@ const (
 )
 
 // askTag marks the one plan node that holds the current ask.
-const askTag = "[fold-ask]"
+const askTag = proto.AskTag
 
 // foldAsk is the turn's ask: the latest user message, and what the person
 // typed mid-turn after it (kindDelivered).

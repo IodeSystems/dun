@@ -94,6 +94,9 @@ func planOpenSteps(ev evMsg) int {
 	n := 0
 	for _, x := range rows {
 		o, _ := x.(map[string]any)
+		if proto.IsAskNode(str(o["details"])) {
+			continue // the current ask: bookkeeping, not a step
+		}
 		switch str(o["status"]) {
 		case "todo", "doing", "blocked":
 			n++

@@ -650,3 +650,17 @@ func TestSettle_TurnStartsNoUntilRun(t *testing.T) {
 		t.Errorf("the person's message started no run: %+v", u)
 	}
 }
+
+// The ask node (proto.AskTag), doing until someone closes it, is not open
+// work: the quiet wake does not fire on it, and /until's plan counts skip it
+// (Carl 2026-12-09: every session ended "left open: Current ask (doing)").
+func TestSettle_AskNodeIsNotOpen(t *testing.T) {
+	h := startSettle(t, &scriptRunner{}, "", noSettleFire)
+	h.planAsk(context.Background(), foldAsk{id: "m1", text: "fix the build"})
+	if got := h.settleOpen(); got != "" {
+		t.Errorf("settleOpen with only the ask node: %q", got)
+	}
+	if open, ready := h.untilPlanCounts(context.Background()); open != 0 || ready != 0 {
+		t.Errorf("untilPlanCounts = %d, %d; want 0, 0", open, ready)
+	}
+}

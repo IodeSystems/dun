@@ -572,6 +572,9 @@ func (h *Harness) untilPlanCounts(ctx context.Context) (open, ready int) {
 		return 0, 0
 	}
 	for _, n := range g.Nodes {
+		if proto.IsAskNode(n.Details) {
+			continue // bookkeeping, not work (proto.AskTag)
+		}
 		switch n.Status {
 		case taskgraph.Todo, taskgraph.Blocked:
 			open++

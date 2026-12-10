@@ -12,6 +12,7 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/fsutil"
+	"github.com/iodesystems/dun/proto"
 )
 
 // settle.go — the quiet wake (docs/attention.md, "Delayed settle").
@@ -205,6 +206,9 @@ func (h *Harness) settleOpen() string {
 		jobs := -1 // read once, at the first own node
 		var stalled, blocked []string
 		for _, n := range g.Nodes {
+			if proto.IsAskNode(n.Details) {
+				continue // bookkeeping, not work (proto.AskTag)
+			}
 			switch n.Status {
 			case taskgraph.Blocked:
 				blocked = append(blocked, n.ID)

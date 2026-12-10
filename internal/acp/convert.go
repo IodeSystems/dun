@@ -176,7 +176,7 @@ func openNote(p *proto.Plan) string {
 	}
 	var lines []string
 	for _, r := range p.Rows {
-		if r.Repeat || onPerson(r) {
+		if r.Repeat || onPerson(r) || proto.IsAskNode(r.Details) {
 			continue
 		}
 		st := r.Status
