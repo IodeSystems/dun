@@ -3731,6 +3731,26 @@ jobs/tb89-v018-dun-20261209-081543, tb89-v018-pi-20261209-081545) is
 what settles it. Scripts: the token split reads dun.jsonl's cumulative
 `spend` events and pi's session `usage` records per call.
 
+**Result (2026-12-09).** The full rerun settled it; the gap is no longer
+tokens but pass rate and time. pi's 21 trials lost to an npm registry
+outage (ETARGET on @aws-sdk/credential-provider-http, 11:43-11:47) were
+rerun (tb89-v018-pi-rerun-20261209-170529), and a regex-chess trial
+stuck past 3h was killed and retried (tb89-v018-pi-regexchess-*):
+
+| arm | pass | in tok/pass | out tok/pass | min/pass |
+|---|---|---|---|---|
+| dun v0.18.0 | 139/174 (79.9%) | 2.54M | 55.6k | 16.5 |
+| pi | 116/178 (65.2%) | 2.40M | 94.1k | 33.0 |
+
+Paired over the 89 tasks: pi - dun = -14.7%, 95% interval [-22.2%,
+-7.3%]; per-task wins dun 29, pi 6, ties 54 (sign test p < 0.001).
+Failures: wrong answers about even (dun 35, pi 37); pi timed out 18
+times, dun never. pi wrote 1.7x the output tokens and took 2x the time
+per pass. dun's 4 `dun exit 1` trials are excluded. The harbor PATH bug
+(e68237bb: dun's upload dir on the model's PATH) did not touch these
+trials: the model never ran `dun`, and dunctl came from the engine's own
+PATH.
+
 ## /exit asks before it stops work under way (Carl 2026-12-09)
 
 - **What.** /exit and /close ask when the session has work under way (a
