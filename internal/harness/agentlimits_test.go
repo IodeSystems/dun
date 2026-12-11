@@ -357,11 +357,20 @@ func TestAgentsHeld_RefusedAtTwiceMax(t *testing.T) {
 	if h.spawnQueuedFor("5") {
 		t.Fatal("the refused spawn was queued")
 	}
-	// Steps 1 and 2 end (idle, held for review); 3 and 4 start.
+	// Steps 1 and 2 end (idle, held for review); 3 and 4 start. Wait for
+	// the spawn accounting to settle, not just the resident counts: a
+	// child's record becoming running and its reservation ending
+	// (spawnStarted) are separate steps on separate goroutines, so
+	// resident 2/2 can hold while spawnQ.starting is still 1 — the
+	// refusal below reads heldLocked(), which counts starting and
+	// waiting too, and would then report "1 queued or starting".
 	g.open(2)
-	waitUntil(t, "the queued starts", func() bool {
+	waitUntil(t, "the queued starts to settle", func() bool {
 		r, i := h.residentAgents()
-		return r == 2 && i == 2
+		h.spawnQ.mu.Lock()
+		settled := h.spawnQ.starting == 0 && len(h.spawnQ.waiting) == 0
+		h.spawnQ.mu.Unlock()
+		return r == 2 && i == 2 && settled
 	})
 	_, msg = ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "5"})
 	if !strings.Contains(msg, "holds 4 sub-agents (2 running, 2 idle, 0 queued or starting)") {

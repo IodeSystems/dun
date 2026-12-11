@@ -118,6 +118,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/agents/", s.serveAgentsAction) // agents.go
 	s.hostRoute("/updates", s.serveUpdates)
 	s.hostRoute("/updates/", s.serveUpdatesAction) // updates.go
+	s.hostRoute("/setup-model", s.serveSetupModel) // dunmodel.go
 	s.hostRoute("/a/", s.serveACPRoute)
 	s.hostRoute("/fs/", s.serveFiles)
 	s.hostRoute("/sessions", s.serveSessions) // sessions.go
@@ -253,6 +254,10 @@ type AgentInfo struct {
 	Error   string `json:"error,omitempty"`   // an agents.json agent that did not verify
 	Setup   string `json:"setup,omitempty"`   // what it needs first ("dun needs a model: …")
 	Docs    string `json:"docs,omitempty"`
+	// Dun is the model status, for a dun agent (dunmodel.go): whether
+	// dun on this host has a model saved, and whether the desk should
+	// offer "Set up a model". Nil for other agents.
+	Dun *ModelStatus `json:"dun,omitempty"`
 }
 
 // agentsAnswer is /agents' answer.
@@ -286,6 +291,7 @@ func (s *Server) agentsAnswer(ctx context.Context) agentsAnswer {
 			info.Init = withLoadSession(a.initRes)
 		}
 		a.mu.Unlock()
+		info.Dun = dunModelStatus(a.cfg)
 		out.Agents = append(out.Agents, info)
 	}
 	s.fillDetection(ctx, &out)

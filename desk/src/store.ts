@@ -160,6 +160,33 @@ export function rememberCwd(host: string, agent: string, cwd: string) {
   localStorage.setItem(cwdKey(host, agent), cwd);
 }
 
+/**
+ * Drives dun's model setup for a dun agent on host from the desk: dun
+ * --setup's steps (provider URL, optional key, model) over
+ * POST /h/<host>/setup-model — host-routed like every host's routes, so a
+ * relay-only host works. The key rides only in this request: it is never
+ * stored (not in the store, not in localStorage) and never echoed back
+ * (the reply carries keySet, not the key). After a save the hosts are
+ * fetched again, so the agent shows configured — re-detection needs
+ * nothing, /agents reads dun's config per request. Returns the problem
+ * if there was one, null when the setup saved.
+ */
+export async function setupModel(host: string, url: string, key: string, model: string): Promise<string | null> {
+  let r: Response;
+  try {
+    r = await api(hostPath(host, "setup-model"), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ url, key, model }),
+    });
+  } catch (e) {
+    return (e as Error).message;
+  }
+  if (!r.ok) return (await r.text()) || `setup-model: ${r.status}`;
+  await refreshHosts().catch(() => {});
+  return null;
+}
+
 // ---- the gateway
 
 async function api(path: string, init?: RequestInit): Promise<Response> {

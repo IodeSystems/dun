@@ -132,6 +132,9 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 .agentHead { display: flex; gap: var(--sp-2); align-items: baseline; }
 .agentNew { display: flex; gap: var(--sp-2); }
 .agentNew input { flex: 1; min-width: 0; }
+.agentSetup { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.setupForm { flex-wrap: wrap; align-items: center; }
+.setupForm .hostErr { flex-basis: 100%; }
 
 .session { display: flex; flex-direction: column; overflow: hidden; }
 /* The log: messages at the prose size, a steady gap between items. */
