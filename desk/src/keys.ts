@@ -1,6 +1,8 @@
-// The desk's keys: Ctrl+K (Cmd+K) for the switcher, and window mode,
+// The desk's keys: Ctrl+K (Cmd+K) for the switcher, Ctrl+P (Cmd+P) for the
+// file finder, Ctrl+S (Cmd+S) to save the focused editor, and window mode,
 // entered by pressing Shift twice, with i3's bindings (docs/dun-acp.md).
 
+import * as editor from "./editor/state";
 import * as store from "./store";
 import * as wm from "./wm";
 
@@ -28,10 +30,28 @@ export function onKeyDown(e: KeyboardEvent) {
   const st = store.get();
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
     e.preventDefault();
+    editor.setFinder(false);
     store.set({ switcher: !st.switcher, mode: null });
     return;
   }
-  if (st.switcher) return; // the switcher has the keys
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "p") {
+    e.preventDefault();
+    e.stopPropagation();
+    store.set({ switcher: false, mode: null });
+    editor.setFinder(!editor.finderOpen());
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") {
+    const w = focusedWin();
+    const win = w ? st.wins[w] : undefined;
+    if (win?.kind === "editor") {
+      e.preventDefault();
+      e.stopPropagation();
+      editor.hooks.save?.(win.path);
+    }
+    return;
+  }
+  if (st.switcher || editor.finderOpen()) return; // the dialog has the keys
 
   if (e.key === "Shift") {
     if (e.repeat) return;

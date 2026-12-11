@@ -4997,3 +4997,28 @@ in its prompt, so nothing is added.
   cross-site to the browser, which withholds a Strict cookie from it; the
   Origin check guards the WebSocket and writes.
 - **The token stays** for scripts and relayed gateways.
+
+## dun-acp's editor: versions are content hashes; a clash is a merge view (2026-12-10)
+
+Choices made building the editor (`dun-acp.md` "The editor as built"),
+which the design left open:
+
+- **A file's version is its content's hash, not its mtime.** Two writes
+  in one second (an agent's, then a save) share an mtime on many file
+  systems; a hash never says "unchanged" for changed text. A write names
+  the version it replaces and is refused (409, with the disk's text)
+  when it is stale, so a save never silently replaces an agent's write.
+- **The desks' file channel is its own WebSocket, `/fs/ws`, not the ACP
+  connections.** A desk has one ACP connection per agent, but its open
+  buffers belong to the browser, not to an agent; asking "which desk has
+  this file dirty" needs one place per browser.
+- **An agent's read waits 3s on a desk's buffer, then reads the disk.**
+  dun waits 10s on its editor and keeps the disk's result on any error;
+  a hung browser tab must not stall an agent's turn for long.
+- **Unsaved changes merge by line.** A change to lines the person has not
+  touched is applied into their unsaved buffer (undoable); the same or
+  adjacent lines are a merge view. Character-level merging of one line
+  makes text neither side wrote.
+- **ACP's `fs/*` are confined to that session's `cwd`; the file API to
+  every session's.** An agent reaches only its own project through the
+  desk; the person browses every project the gateway has a session in.

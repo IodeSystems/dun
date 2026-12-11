@@ -15,7 +15,8 @@ export interface AgentInfo {
 
 export type Win =
   | { id: string; kind: "hosts" }
-  | { id: string; kind: "session"; agent: string; sessionId: string; cwd: string };
+  | { id: string; kind: "session"; agent: string; sessionId: string; cwd: string }
+  | { id: string; kind: "editor"; host: string; path: string }; // editor/
 
 export type Mode = null | "window" | "resize";
 

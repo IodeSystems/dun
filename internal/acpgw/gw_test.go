@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -31,8 +32,11 @@ func TestMain(m *testing.M) {
 
 // fakeAgent is an ACP agent on stdio. Prompts: "hello" answers "hi";
 // "ask" asks permission first and answers with the option picked; "exit"
-// exits mid-turn. session/load is not supported, so a reattach that works
-// was the gateway's.
+// exits mid-turn; "read PATH [LINE LIMIT]" and "write PATH\nCONTENT" call
+// fs/read_text_file and fs/write_text_file and answer with what they got
+// ("read:CONTENT", "wrote", or "error:MESSAGE"); "locate PATH LINE" sends
+// a tool call with that location. session/load is not supported, so a
+// reattach that works was the gateway's.
 func fakeAgent() {
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 1<<20), 32<<20)
@@ -46,6 +50,11 @@ func fakeAgent() {
 	var askedFor struct {
 		id  json.RawMessage
 		sid string
+	}
+	var fsFor struct {
+		id  json.RawMessage
+		sid string
+		op  string
 	}
 	for in.Scan() {
 		var m struct {
@@ -89,10 +98,56 @@ func fakeAgent() {
 			case "exit":
 				os.Exit(3)
 			default:
+				if f := strings.Fields(text); len(f) == 3 && f[0] == "locate" {
+					line, _ := strconv.Atoi(f[2])
+					send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": p.SessionID,
+						"update": map[string]any{"sessionUpdate": "tool_call", "toolCallId": "loc1", "title": "Read " + f[1], "kind": "read",
+							"status": "completed", "locations": []any{map[string]any{"path": f[1], "line": line}}}}})
+					send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
+					break
+				}
+				if op, rest, ok := strings.Cut(text, " "); ok && (op == "read" || op == "write") {
+					fsFor.id, fsFor.sid, fsFor.op = m.ID, p.SessionID, op
+					params := map[string]any{"sessionId": p.SessionID}
+					if op == "read" {
+						f := strings.Fields(rest)
+						params["path"] = f[0]
+						if len(f) == 3 {
+							l, _ := strconv.Atoi(f[1])
+							n, _ := strconv.Atoi(f[2])
+							params["line"], params["limit"] = l, n
+						}
+					} else {
+						path, content, _ := strings.Cut(rest, "\n")
+						params["path"], params["content"] = path, content
+					}
+					send(map[string]any{"id": 200, "method": "fs/" + op + "_text_file", "params": params})
+					break
+				}
 				update(p.SessionID, "hi")
 				send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
 			}
 		case "":
+			if string(m.ID) == "200" {
+				var e struct {
+					Error *struct {
+						Message string `json:"message"`
+					} `json:"error"`
+					Result *struct {
+						Content string `json:"content"`
+					} `json:"result"`
+				}
+				_ = json.Unmarshal(in.Bytes(), &e)
+				switch {
+				case e.Error != nil:
+					update(fsFor.sid, "error:"+e.Error.Message)
+				case fsFor.op == "read" && e.Result != nil:
+					update(fsFor.sid, "read:"+e.Result.Content)
+				default:
+					update(fsFor.sid, "wrote")
+				}
+				send(map[string]any{"id": fsFor.id, "result": map[string]any{"stopReason": "end_turn"}})
+			}
 			if string(m.ID) == "100" {
 				var r struct {
 					Outcome struct {
@@ -204,8 +259,10 @@ func (d *desk) init() json.RawMessage {
 	return g.Result
 }
 
-func (d *desk) newSession() string {
-	id := d.request("session/new", map[string]any{"cwd": "/tmp", "mcpServers": []any{}})
+func (d *desk) newSession() string { return d.newSessionIn("/tmp") }
+
+func (d *desk) newSessionIn(cwd string) string {
+	id := d.request("session/new", map[string]any{"cwd": cwd, "mcpServers": []any{}})
 	g, _ := d.until("session/new answer", isResponse(id))
 	var r struct {
 		SessionID string `json:"sessionId"`
@@ -274,8 +331,8 @@ func TestPrompt(t *testing.T) {
 	if !strings.Contains(res, `"loadSession":true`) {
 		t.Errorf("loadSession not offered: %s", res)
 	}
-	if !strings.Contains(res, `"terminal":false`) || !strings.Contains(res, `"readTextFile":false`) {
-		t.Errorf("the agent was offered what the gateway does not do: %s", res)
+	if !strings.Contains(res, `"terminal":false`) || !strings.Contains(res, `"readTextFile":true`) || !strings.Contains(res, `"writeTextFile":true`) {
+		t.Errorf("the agent was not offered files, or was offered terminals: %s", res)
 	}
 	sid := d.newSession()
 	id := d.request("session/prompt", prompt(sid, "hello"))

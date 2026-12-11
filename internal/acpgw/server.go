@@ -48,6 +48,7 @@ type Server struct {
 	mu     sync.Mutex
 	agents map[string]*Agent
 	names  []string
+	hub    *fileHub // the file API's (files.go)
 }
 
 // NewServer serves cfg's agents with token.
@@ -56,8 +57,10 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 		logf = func(string, ...any) {}
 	}
 	s := &Server{Token: token, Logf: logf, agents: map[string]*Agent{}, names: cfg.Names()}
+	s.hub = newFileHub(s.roots, logf)
 	for _, n := range s.names {
 		s.agents[n] = newAgent(n, cfg.Agents[n], logf)
+		s.agents[n].files = s.hub
 	}
 	return s
 }
@@ -97,6 +100,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveAuth(w, r)
 	case r.URL.Path == "/desks" || strings.HasPrefix(r.URL.Path, "/desks/"):
 		s.serveDesks(w, r)
+	case strings.HasPrefix(r.URL.Path, "/fs/"):
+		s.serveFiles(w, r)
 	default:
 		s.serveDesk(w, r)
 	}
@@ -241,6 +246,7 @@ func (s *Server) Close() {
 	for _, a := range s.agents {
 		a.Stop()
 	}
+	s.hub.close()
 }
 
 // conn is one desk's WebSocket.

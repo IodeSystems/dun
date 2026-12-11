@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Finder } from "./editor/Finder";
+import { basename } from "./editor/open";
+import * as editor from "./editor/state";
 import * as keys from "./keys";
 import { status } from "./session";
 import * as store from "./store";
@@ -6,6 +9,8 @@ import { Switcher } from "./Switcher";
 import { HostsTile } from "./tiles/HostsTile";
 import { SessionTile } from "./tiles/SessionTile";
 import * as wm from "./wm";
+
+const EditorTile = lazy(() => import("./editor/EditorTile")); // CodeMirror loads with the first editor
 
 export function App() {
   const authed = store.useStore((s) => s.authed);
@@ -117,6 +122,7 @@ function Desk() {
         </div>
       )}
       {switcher && <Switcher />}
+      <Finder />
       {toast && (
         <div className="toast" role="status">
           {toast}
@@ -174,16 +180,19 @@ function Tile({ leaf }: { leaf: wm.Leaf }) {
   const sessions = store.useStore((s) => s.sessions);
   const host = store.useStore((s) => s.host);
   const zoom = store.useStore((s) => s.layout.zoom);
+  editor.useTick(); // editors' unsaved marks
   const active = leaf.tabs[leaf.active];
   const win = wins[active];
   const titleOf = (id: string) => {
     const w = wins[id];
     if (!w) return "…";
     if (w.kind === "hosts") return "Hosts & agents";
+    if (w.kind === "editor") return basename(w.path);
     return `${w.agent} @ ${host}`;
   };
   const dotOf = (id: string) => {
     const w = wins[id];
+    if (w?.kind === "editor") return editor.hooks.status?.(w.path) ?? "none";
     if (w?.kind !== "session") return "none";
     const s = sessions[w.sessionId];
     return s ? status(s) : "disconnected";
@@ -206,7 +215,17 @@ function Tile({ leaf }: { leaf: wm.Leaf }) {
           ×
         </button>
       </div>
-      <div className="body">{!win ? null : win.kind === "hosts" ? <HostsTile /> : <SessionTile sessionId={win.sessionId} />}</div>
+      <div className="body">
+        {!win ? null : win.kind === "hosts" ? (
+          <HostsTile />
+        ) : win.kind === "editor" ? (
+          <Suspense fallback={<div className="pane muted">Loading the editor…</div>}>
+            <EditorTile key={win.id} win={win} focused={focused} />
+          </Suspense>
+        ) : (
+          <SessionTile sessionId={win.sessionId} />
+        )}
+      </div>
     </section>
   );
 }

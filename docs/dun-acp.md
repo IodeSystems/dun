@@ -276,9 +276,9 @@ mode 0600, made on first use); `dun-acp agents` lists the agents file.
 
 - **One process per agent**, started by the first desk's `initialize` and
   shared by every desk. The gateway initializes it once with that desk's
-  client capabilities, less files and terminals (offered from step 3), and
-  answers every desk's `initialize` with the agent's answer, with
-  `loadSession` on.
+  client capabilities, with files offered (the gateway answers them; Editor
+  as built, below) and terminals not yet, and answers every desk's
+  `initialize` with the agent's answer, with `loadSession` on.
 - **Ids are the gateway's.** Requests in both directions get a gateway id
   on the way through and their own back on the answer, so desks never
   collide. Fields the gateway does not know pass through unchanged.
@@ -410,6 +410,100 @@ change in what it does).
   test RSA key). The preflight was also run against the real provider on
   2026-12-10: the registered callback passed and `127.0.0.1:7491`'s was
   refused with 400.
+
+## The editor as built (step 3, first cut)
+
+Code: `internal/acpgw/files.go` (roots, the file API), `fshub.go` (the
+desks' `/fs/ws`), `fsagent.go` (ACP `fs/*`); `desk/src/editor/`. Terminals
+(`terminal/*`) are not built yet: agents are still offered none.
+
+- **Roots**: the working directories (`cwd`) of the sessions the gateway
+  holds, from `session/new` and `session/load`. A path is resolved, every
+  symlink followed (for a file that does not exist yet, its longest
+  existing prefix), and must be inside a resolved root; a symlink inside a
+  root that points out of it is refused, and so is a dangling one. With no
+  sessions there are no roots and nothing to browse.
+- **The file API** (token-gated like `/desks`; dun-acp's own, agents never
+  use it):
+  - `GET /fs/roots`; `GET /fs/list?path=` (a directory's entries);
+  - `GET /fs/file?path=` → `{path, content, version}`: text only (no NUL,
+    valid UTF-8), up to 8 MiB. The version is the content's SHA-256 (128
+    bits), not the mtime, so a write the same second is still seen;
+  - `PUT /fs/file?path=` with `{content, version}`: written only if the
+    disk still has that version (`""`: the file must not exist), else 409
+    with the disk's `{version, exists, content}`. Writes are a temporary
+    file renamed over the old one, keeping its mode; missing directories
+    are made;
+  - `GET /fs/find?root=`: the files under a root for the desk's fuzzy
+    finder, skipping `.git`, `node_modules`, `.venv`, `target` and other
+    caches and build output, up to 50,000 files and 20,000 directories
+    (`truncated` says when it stopped);
+  - `GET /fs/ws`, a WebSocket of JSON-RPC messages: the desk says `open`
+    (path, the version it loaded), `close` and `dirty` (it has unsaved
+    changes, or not); the gateway sends `changed` (`{path, version,
+    exists, content, by: agent|desk|disk, agent?, sessionId?}`) for an
+    agent's write, a desk's save, or a change from outside seen with
+    fsnotify on the open files' directories, and asks `buffer` (`{path}` →
+    `{content, dirty}`).
+- **`fs/read_text_file`**, within the session's `cwd`: when a desk has the
+  file open with unsaved changes (the one that said so last), its
+  CodeMirror text, else the disk; `line` (1-based) and `limit` are
+  honored. A desk that does not answer in 3s gets the disk (dun waits 10s
+  on its editor). Errors: outside the root is -32602, a missing file
+  ACP's -32002.
+- **`fs/write_text_file`**, within the session's `cwd`: the disk, then every
+  desk with the file open. The gateway asks nothing: the agent asks first
+  (dun does). dun, offered `fs/*` and mapped with `/mcp map fs`, writes the
+  disk itself and then sends the editor the whole text, so the gateway's
+  write is the same text again; its reads fall back to the disk on any
+  error (docs/acp.md "read and write through the editor").
+- **In the desk**, a buffer with no unsaved changes takes a change as one
+  undoable transaction (Ctrl+Z takes it back), the changed text marked
+  until the next keystroke and the status line saying who changed it. A
+  buffer with unsaved changes takes it too when the two touch different
+  lines (a line-level three-way merge against the text it was loaded or
+  saved from, `editor/merge.ts`); when they touch the same or adjacent
+  lines it shows `@codemirror/merge`'s unified merge view: the buffer's
+  text, the other side's shown deleted, with Keep mine and Take theirs on
+  each difference, Take all theirs and Done. Saving waits until the merge
+  is done. A save that meets a stale version (409) goes the same way.
+- **Editor windows** (`{kind: "editor", host, path}`) tile, stack and zoom
+  like any window and are stored with the desk. A buffer outlives its
+  tile while the window is open (another tab keeps its text and undo);
+  closing a window with unsaved changes keeps the buffer, and says so,
+  until it is opened again. Unsaved changes do not outlive a reload of the
+  page.
+- **Keys**: `Ctrl+P` (`Cmd+P`) finds a file on the focused tile's host
+  (`path:12` opens at line 12; Enter, Ctrl+Enter, Shift+Enter as in the
+  switcher); open files are in the `Ctrl+K` switcher; `Ctrl+S` (`Cmd+S`)
+  saves. Vim keys (`@replit/codemirror-vim`) are a checkbox in the status
+  line and a switcher command, off by default, kept in localStorage
+  (`dun-acp.vim`). Window mode wins: Shift twice in the editor enters it;
+  `Esc` outside window mode is the editor's, so Vim's normal mode keeps
+  it. The focused tile's editor takes the keys when window mode or a
+  dialog ends.
+- **Following the agent**: a tool call's `locations` are links under its
+  card; one opens the file at its line, in the tile already showing a
+  file if there is one, else in a new tile to the right.
+- **Languages** come from `@codemirror/language-data`, each loaded when a
+  file needs it; CodeMirror itself loads with the first editor window
+  (the desk's first page does not carry it).
+- **Tests**: `internal/acpgw/files_test.go`: confinement (a symlinked file
+  and directory pointing out, a dangling link, `..`, a root's sibling, a
+  linked root), the API (versions, a stale write, create-only), and the
+  fake agent's `read`/`write` prompts against a fake desk holding a dirty
+  buffer, an outside change and a removal, a desk that does not answer.
+  `desk/src/editor/editor.test.ts`: the merge decision and the finder's
+  ranking. Checked end to end in headless Chrome: a location link opening
+  a.txt at line 3, the agent reading an unsaved buffer (whole and by
+  line), Ctrl+S, an agent's write shown and undone, a clash as a merge
+  view kept and saved, an outside change, Ctrl+P (node_modules skipped,
+  Go highlighted), the switcher's files, Vim's Esc and Shift twice, and a
+  reload bringing the editor back.
+
+Not yet: terminals, a file tree, following the agent automatically,
+several hosts' files (the file API is not relayed), and keeping unsaved
+changes across a reload.
 
 ## Build order
 
