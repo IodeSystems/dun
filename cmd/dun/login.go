@@ -51,6 +51,9 @@ func engineAsk(em *emitter, in *inputStream) func(actx context.Context, q string
 			}
 			ask := newAskEvent(callID, q, opts, multi, noCustom, rec)
 			ask.Fields = fields
+			if dl, ok := harness.AskDeadlineFrom(actx); ok {
+				ask.Deadline = dl.UTC().Format(time.RFC3339) // dunctl ask --timeout
+			}
 			if id := harness.AskIDFrom(actx); id != "" {
 				ask.AskID = id // asked again after a restart: the same question
 			}

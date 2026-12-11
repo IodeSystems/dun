@@ -3,12 +3,16 @@
 
 import { sessionKey } from "./hosts";
 import type { Queued } from "./queue";
+import { outcomeText } from "./forms/form";
 
 export type Item =
   | { kind: "user"; text: string; steered?: boolean } // steered: sent while a turn ran (queue.ts)
   | { kind: "agent" | "thought"; text: string }
   | { kind: "tool"; id: string }
-  | { kind: "note"; text: string };
+  | { kind: "note"; text: string }
+  // A form the agent asked (the gateway's _dunacp/form) and, once settled,
+  // its outcome (_dunacp/form_done), as a line: never a secret's value.
+  | { kind: "form"; formId: string; message: string; schema?: any; outcome?: string };
 
 export interface ToolCall {
   id: string;
@@ -52,9 +56,57 @@ export function toCommand(c: any): Command | null {
 }
 
 export interface Ask {
-  method: string;
+  method: string; // session/request_permission or elicitation/create
   params: any;
   answer: (result: any) => void;
+  rid?: string; // the request's id (JSON), which $/cancel_request names
+}
+
+/** What an open question is about, in a line (previews, the overview). */
+export function askTitle(a: Ask): string {
+  if (a.method === "elicitation/create") return String(a.params?.message || "The agent asks");
+  return a.params?.toolCall?.title ?? "The agent asks";
+}
+
+/** A session config option (ACP's SessionConfigOption) as the desk keeps
+ *  it: a select's choices flattened, each with its group's name. */
+export interface ConfigChoice {
+  value: string;
+  name: string;
+  description?: string;
+  group?: string;
+}
+
+export type ConfigOption =
+  | { type: "select"; id: string; name: string; description?: string; category?: string; current: string; choices: ConfigChoice[] }
+  | { type: "boolean"; id: string; name: string; description?: string; category?: string; current: boolean };
+
+/** configOptions as the desk keeps them; one it cannot read is left out. */
+export function toConfig(list: any): ConfigOption[] {
+  if (!Array.isArray(list)) return [];
+  const out: ConfigOption[] = [];
+  for (const o of list) {
+    if (!o || typeof o.id !== "string") continue;
+    const base = {
+      id: o.id,
+      name: typeof o.name === "string" && o.name ? o.name : o.id,
+      description: typeof o.description === "string" ? o.description : undefined,
+      category: typeof o.category === "string" ? o.category : undefined,
+    };
+    if (o.type === "boolean") {
+      out.push({ ...base, type: "boolean", current: o.currentValue === true });
+      continue;
+    }
+    if (o.type !== "select" || !Array.isArray(o.options)) continue;
+    const choices: ConfigChoice[] = [];
+    for (const c of o.options) {
+      if (Array.isArray(c?.options)) {
+        for (const g of c.options) if (typeof g?.value === "string") choices.push({ value: g.value, name: g.name ?? g.value, description: g.description, group: c.name ?? c.group });
+      } else if (typeof c?.value === "string") choices.push({ value: c.value, name: c.name ?? c.value, description: c.description });
+    }
+    out.push({ ...base, type: "select", current: String(o.currentValue ?? ""), choices });
+  }
+  return out;
 }
 
 export type Status = "idle" | "working" | "waiting" | "disconnected" | "ended";
@@ -72,6 +124,7 @@ export interface Session {
   plan: PlanEntry[];
   modes: Mode[];
   mode?: string;
+  config: ConfigOption[]; // the session's config options (model, effort, …)
   commands: Command[];
   working: boolean;
   turnEnded?: boolean; // the last prompt finished: the next chunk is a new message
@@ -85,7 +138,7 @@ export interface Session {
 }
 
 export function newSession(id: string, agent: string, cwd: string, host = "", workspace = host): Session {
-  return { id, key: sessionKey(host, agent, id), host, workspace, agent, cwd, items: [], tools: {}, plan: [], modes: [], commands: [], working: false, connected: true, queued: [] };
+  return { id, key: sessionKey(host, agent, id), host, workspace, agent, cwd, items: [], tools: {}, plan: [], modes: [], config: [], commands: [], working: false, connected: true, queued: [] };
 }
 
 export function status(s: Session): Status {
@@ -257,6 +310,9 @@ function step(d: Draft, u: any) {
     case "current_mode_update":
       d.s.mode = u.currentModeId;
       return;
+    case "config_option_update":
+      d.s.config = toConfig(u.configOptions);
+      return;
     case "session_info_update":
       d.s.title = u.title ?? d.s.title;
       return;
@@ -298,6 +354,24 @@ export function applyNotes(s: Session, notes: Note[]): Session {
         d.items().push({ kind: "note", text: String(n.params?.message ?? "Restored from the gateway's log.") });
         d.s.turnEnded = true;
         break;
+      case "_dunacp/form": {
+        const p = n.params ?? {};
+        d.items().push({ kind: "form", formId: String(p.formId ?? ""), message: String(p.message ?? ""), schema: p.requestedSchema });
+        d.s.turnEnded = true;
+        break;
+      }
+      case "_dunacp/form_done": {
+        const id = String(n.params?.formId ?? "");
+        const it = d.items();
+        for (let i = it.length - 1; i >= 0; i--) {
+          const x = it[i];
+          if (x.kind === "form" && x.formId === id) {
+            it[i] = { ...x, outcome: outcomeText(x.schema, n.params) };
+            break;
+          }
+        }
+        break;
+      }
       case "_dunacp/agent_exited":
         d.s.working = false;
         d.s.ask = undefined;
@@ -311,5 +385,6 @@ export function applyNotes(s: Session, notes: Note[]): Session {
 /** Takes in session/new's or session/load's result. */
 export function applyInfo(s: Session, info: any): Session {
   const modes = info?.modes;
-  return modes ? { ...s, modes: modes.availableModes ?? [], mode: modes.currentModeId } : s;
+  const out = modes ? { ...s, modes: modes.availableModes ?? [], mode: modes.currentModeId } : s;
+  return Array.isArray(info?.configOptions) ? { ...out, config: toConfig(info.configOptions) } : out;
 }

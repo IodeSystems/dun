@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
 
@@ -64,8 +65,103 @@ func formScope(session string, a *proto.Ask) *sdk.ElicitationSessionScope {
 	return scope
 }
 
-// elicitRequest is the question as a form, on the tool call that asked.
-func elicitRequest(session string, a *proto.Ask) sdk.CreateElicitationRequest {
+// What a question's form carries beyond the schema (docs/dun-acp.md "The
+// ask contract"): in _meta.dun for a client that reads it (dun-acp's
+// desk), and in the words of the message and the field's title for one
+// that shows only the schema (IntelliJ):
+//
+//   - recommended: the recommended option(s), apart from the default (a
+//     default is only preselected); the field's title names them too;
+//   - deadline (RFC 3339) and onTimeout, for a dunctl ask --timeout: the
+//     message ends "Answer within 2m (by 15:04 UTC); …";
+//   - agent: who asks. Only the root session's engine asks the person: a
+//     sub-agent's dunctl ask goes to its parent (harness askctl.go), so it
+//     is always "dun";
+//   - seq: the question's number since the person's last prompt; from the
+//     second on the message starts "Question 2: ";
+//   - question: the question's own words, without those additions.
+//
+// The options stay a plain enum of the bare option strings: IntelliJ shows
+// a plain enum (the titled oneOf/anyOf the spec also allows is not known
+// to work there), and answers parse unchanged.
+
+// askOnTimeout is what happens when a question's own timeout passes
+// (harness askUser): the question closes and the model decides.
+const askOnTimeout = "the question closes and dun decides without your answer"
+
+// askMeta is _meta.dun of a's form, the seq'th question of the prompt.
+func askMeta(a *proto.Ask, seq int) sdk.Meta {
+	m := map[string]any{"agent": "dun", "question": a.Question}
+	if seq > 0 {
+		m["seq"] = seq
+	}
+	if rec := recommendedOf(a); len(rec) > 0 {
+		m["recommended"] = rec
+	}
+	if a.Deadline != "" {
+		m["deadline"] = a.Deadline
+		m["onTimeout"] = askOnTimeout
+	}
+	b, _ := json.Marshal(m)
+	return sdk.Meta{"dun": json.RawMessage(b)}
+}
+
+// recommendedOf is a's recommended options that are among its options.
+func recommendedOf(a *proto.Ask) []string {
+	rec := a.RecommendedAll
+	if len(rec) == 0 && a.Recommended != "" {
+		rec = []string{a.Recommended}
+	}
+	var out []string
+	for _, r := range rec {
+		if slices.Contains(a.Options, r) && !slices.Contains(out, r) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// askMessage is the form's message: the question, numbered from the
+// second of a prompt, and the deadline with what follows it.
+func askMessage(a *proto.Ask, seq int, now time.Time) string {
+	msg := a.Question
+	if seq > 1 {
+		msg = "Question " + strconv.Itoa(seq) + ": " + msg
+	}
+	if dl, err := time.Parse(time.RFC3339, a.Deadline); err == nil {
+		left := dl.Sub(now).Round(time.Second)
+		if left < 0 {
+			left = 0
+		}
+		msg += "\n\nAnswer within " + shortDuration(left) + " (by " + dl.UTC().Format("15:04 UTC") + "); after that " + askOnTimeout + "."
+	}
+	return msg
+}
+
+// shortDuration is d as "2m", "1m30s", "45s", "1h5m".
+func shortDuration(d time.Duration) string {
+	s := d.String()
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
+	}
+	if strings.HasSuffix(s, "h0m") {
+		s = strings.TrimSuffix(s, "0m")
+	}
+	return s
+}
+
+// elicitRequest is the question as a form, on the tool call that asked:
+// the seq'th question of the person's prompt.
+func elicitRequest(session string, a *proto.Ask, seq int) sdk.CreateElicitationRequest {
+	r := elicitForm(session, a)
+	if r.Form != nil {
+		r.Form.Meta = askMeta(a, seq)
+		r.Form.Message = askMessage(a, seq, time.Now())
+	}
+	return r
+}
+
+func elicitForm(session string, a *proto.Ask) sdk.CreateElicitationRequest {
 	if fileperm.IsAllow(a.Options) {
 		return allowRequest(session, a)
 	}
@@ -78,14 +174,14 @@ func elicitRequest(session string, a *proto.Ask) sdk.CreateElicitationRequest {
 		props[fieldAnswer] = sdk.ElicitationPropertySchema{String: &sdk.ElicitationPropertySchemaString{Type: "string", Title: ptr("Answer")}}
 		required = []string{fieldAnswer}
 	case a.Multi:
-		arr := &sdk.ElicitationPropertySchemaArray{Type: "array", Title: ptr("Choose one or more"),
+		arr := &sdk.ElicitationPropertySchemaArray{Type: "array", Title: ptr(withRecommended("Choose one or more", a)),
 			Items: sdk.MultiSelectItems{String: &sdk.MultiSelectItemsString{Type: "string", Enum: a.Options}}}
 		if len(a.RecommendedAll) > 0 {
 			arr.Default = a.RecommendedAll
 		}
 		props[fieldAnswer] = sdk.ElicitationPropertySchema{Array: arr}
 	default:
-		str := &sdk.ElicitationPropertySchemaString{Type: "string", Title: ptr("Choose one"), Enum: a.Options}
+		str := &sdk.ElicitationPropertySchemaString{Type: "string", Title: ptr(withRecommended("Choose one", a)), Enum: a.Options}
 		if a.Recommended != "" && slices.Contains(a.Options, a.Recommended) {
 			str.Default = ptr(a.Recommended)
 		}
@@ -108,6 +204,15 @@ func elicitRequest(session string, a *proto.Ask) sdk.CreateElicitationRequest {
 			Required:   required,
 		},
 	}}
+}
+
+// withRecommended is a choice field's title naming the recommended
+// option(s), for an editor that shows only the schema.
+func withRecommended(title string, a *proto.Ask) string {
+	if rec := recommendedOf(a); len(rec) > 0 {
+		return title + " (recommended: " + strings.Join(rec, ", ") + ")"
+	}
+	return title
 }
 
 // elicitAnswer is the answer an accepted form gives; "" when it gives none
@@ -257,8 +362,8 @@ func rejectOption(a *proto.Ask) string {
 
 // elicit asks the question as a form. An editor that fails the request is
 // asked as without elicitation: a permission request, or text.
-func (s *session) elicit(ctx context.Context, stop context.CancelFunc, a *proto.Ask) {
-	resp, err := s.peer.CreateElicitation(ctx, elicitRequest(s.id, a))
+func (s *session) elicit(ctx context.Context, stop context.CancelFunc, a *proto.Ask, seq int) {
+	resp, err := s.peer.CreateElicitation(ctx, elicitRequest(s.id, a, seq))
 	if err != nil && ctx.Err() == nil && !a.Multi && len(a.Options) > 0 {
 		s.log.Info("acp: elicitation/create failed; asking with request_permission", "session", s.id, "err", err)
 		s.permission(ctx, stop, a)

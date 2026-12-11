@@ -479,6 +479,11 @@ type Ask struct {
 	// ("cancel", NoCustom), so no client takes a field's value as typed text.
 	// /login asks its address and key this way (cmd/dun/login.go).
 	Fields []AskField `json:"fields,omitempty"`
+	// Deadline is when the question's own timeout passes (dunctl ask
+	// --timeout), RFC 3339; empty when it waits for as long as it takes.
+	// Unanswered by then, the question closes (an answered event, By
+	// "timeout") and the model is told to decide itself.
+	Deadline string `json:"deadline,omitempty"`
 }
 
 // AskField is one field of a form question (Ask.Fields).

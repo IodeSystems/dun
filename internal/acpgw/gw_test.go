@@ -56,6 +56,8 @@ func TestMain(m *testing.M) {
 // request the fake does not know. "flood N" sends N
 // items of a session's log, in turn an agent message (in ten chunks), a
 // command with its output, a thought and an edit, then "flood done".
+// "form", "formwithdraw" and "config" ask a form, withdraw one, and
+// publish config options (forms_test.go).
 func fakeAgent() {
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 1<<20), 32<<20)
@@ -67,6 +69,7 @@ func fakeAgent() {
 	}
 	n := 0
 	slow := &fakeSlow{send: send, update: update, turns: map[string]*slowTurn{}} // fakeslow_test.go
+	forms := &fakeForms{send: send, update: update}                              // forms_test.go
 	mcpServers := map[string]json.RawMessage{}                                   // by session (browser_test.go's prompts)
 	var askedFor struct {
 		id  json.RawMessage
@@ -125,6 +128,9 @@ func fakeAgent() {
 			if f := strings.Fields(text); len(f) == 2 && f[0] == "slow" {
 				secs, _ := strconv.Atoi(f[1])
 				slow.start(m.ID, p.SessionID, secs)
+				break
+			}
+			if forms.prompt(m.ID, p.SessionID, text) {
 				break
 			}
 			if f := strings.Fields(text); len(f) == 2 && f[0] == "flood" {
@@ -226,8 +232,11 @@ func fakeAgent() {
 			slow.unsteer(m.ID, p.SessionID)
 		case "session/cancel":
 			slow.cancelTurn(p.SessionID)
+		case "session/set_config_option", "session/set_mode":
+			forms.set(m.ID, m.Method, m.Params)
 		case "":
 			fakeAnswer(m.ID, in.Bytes()) // term_test.go
+			forms.answer(m.ID, in.Bytes())
 			if string(m.ID) == "200" {
 				var e struct {
 					Error *struct {
