@@ -712,11 +712,14 @@ func (h *Harness) agentStart(id string, d stepDispatch) (string, error) {
 	tier, prov, model, spawnEff := h.spawnChoice(s.Effort, d)
 	// The child's rounds take spawnEff (the call's, else the step's
 	// decimal) on its own model; "" leaves its tier's default.
-	ctx := context.WithValue(context.Background(), spawnKey{}, stepSpawn{step: id, rules: planfile.Rules(s) == "workspace", effort: spawnEff})
+	noted := make(chan struct{})
+	ctx := context.WithValue(context.Background(), spawnKey{}, stepSpawn{step: id, rules: planfile.Rules(s) == "workspace", effort: spawnEff, noted: noted})
 	sa, err := h.spawnAgentFor(ctx, brief, tier, prov, model, spawnEff, mode, "")
 	if err != nil {
 		return "", err
 	}
+	// However the rest goes, the child's done may proceed once this returns.
+	defer close(noted)
 	sa.track.mu.Lock()
 	sa.track.told = told
 	sa.track.mu.Unlock()
@@ -884,6 +887,15 @@ func parseStructured(report string) (structured, bool) {
 // and deviations) and tells the parent: the report as before, or with conduct
 // on, the report after its join.
 func (s *subAgent) childDone(step string) {
+	// A fast child can end before its parent has put the run on record and
+	// announced the dispatch: wait for that, so the run is found (not made up
+	// as a resume's) and "done" follows "dispatch". Bounded: never hang.
+	if s.noted != nil {
+		select {
+		case <-s.noted:
+		case <-time.After(10 * time.Second):
+		}
+	}
 	r := s.parent.root()
 	body := s.reportBody(step)
 	s.mu.Lock()

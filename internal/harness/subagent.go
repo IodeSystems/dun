@@ -79,7 +79,9 @@ type subAgent struct {
 	callID               string    // the parent's agent call that spawned it, "" for one from before (agentRecord); under mu
 	// step is the plan step it works (agents.go), "" for none;
 	// reply its last run's whole final message (the step's report). Under mu.
-	step  string
+	step string
+	// noted: the dispatch is on record (stepSpawn.noted); nil, no wait.
+	noted chan struct{}
 	reply string
 	// askedAt is when it last ran dunctl ask (ls.go: waiting-on-ask
 	// while that is in its current run). Under mu.
@@ -788,7 +790,11 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	}
 	h.agMu.Unlock()
 
-	sa := &subAgent{step: stepOf(run), num: num, prompt: prompt, tier: tier, note: note, model: run.model, provider: run.provider, effort: run.effort, effective: eff.Effective, effortWhy: eff.Reason, parent: h, hb: heartbeat.New(h.agentHeartbeat()), iso: iso}
+	var noted chan struct{}
+	if run.step != nil {
+		noted = run.step.noted
+	}
+	sa := &subAgent{step: stepOf(run), noted: noted, num: num, prompt: prompt, tier: tier, note: note, model: run.model, provider: run.provider, effort: run.effort, effective: eff.Effective, effortWhy: eff.Reason, parent: h, hb: heartbeat.New(h.agentHeartbeat()), iso: iso}
 
 	// Start on a background context: a child outlives the TURN that spawned it
 	// (that is the whole point of an async spawn), so tying it to the caller's

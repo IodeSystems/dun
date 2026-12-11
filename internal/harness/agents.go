@@ -24,6 +24,10 @@ type stepSpawn struct {
 	step   string
 	rules  bool
 	effort string // the call's own level (dunctl agent run --effort): "" none
+	// noted closes once the parent has recorded and announced the dispatch
+	// (agentRunWith); the child's done waits for it, so a fast child never
+	// reports before its run is on record. Nil: no wait.
+	noted chan struct{}
 }
 
 type spawnKey struct{}

@@ -279,8 +279,13 @@ type browserProc struct {
 	cap   *capturer // its tab capture, started on first use
 }
 
-// shell reports whether it is a headless shell (no extensions).
-func (p *browserProc) shell() bool { return strings.HasPrefix(p.product, "HeadlessChrome") }
+// shell reports whether it is a headless shell (no extensions): started
+// as the shell engine, or saying so in its product. The product alone is
+// not enough: chrome-headless-shell 158 says "Chrome/…", not
+// "HeadlessChrome/…".
+func (p *browserProc) shell() bool {
+	return p.engine == engineShell || strings.HasPrefix(p.product, "HeadlessChrome")
+}
 
 // stderrTail keeps the end of the browser's stderr for an error message.
 type stderrTail struct {
