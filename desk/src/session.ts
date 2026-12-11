@@ -152,6 +152,12 @@ export function endTurn(s: Session): Session {
   return { ...s, working: false, turnEnded: true };
 }
 
+/** A note in the conversation (the gateway's, such as a session restored
+ * from its log); the next chunk starts a new message. */
+export function addNote(s: Session, text: string): Session {
+  return { ...s, items: [...s.items, { kind: "note", text }], turnEnded: true };
+}
+
 /** Folds one session/update's `update` into s. */
 export function applyUpdate(s: Session, u: any): Session {
   switch (u?.sessionUpdate) {

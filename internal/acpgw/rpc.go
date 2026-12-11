@@ -58,6 +58,41 @@ func (m msg) withID(id json.RawMessage) msg {
 	return c
 }
 
+// withSessionID is a copy of m with params.sessionId, or else
+// result.sessionId, set to sid; m itself when it has neither.
+func (m msg) withSessionID(sid string) msg {
+	for _, k := range []string{"params", "result"} {
+		var p map[string]json.RawMessage
+		if json.Unmarshal(m[k], &p) != nil || p == nil {
+			continue
+		}
+		if _, ok := p["sessionId"]; !ok {
+			continue
+		}
+		return setIn(m, k, p, "sessionId", sid)
+	}
+	return m
+}
+
+// setParam is a copy of m with params[key] set to v.
+func setParam(m msg, key string, v any) msg {
+	var p map[string]json.RawMessage
+	if json.Unmarshal(m["params"], &p) != nil || p == nil {
+		p = map[string]json.RawMessage{}
+	}
+	return setIn(m, "params", p, key, v)
+}
+
+func setIn(m msg, field string, p map[string]json.RawMessage, key string, v any) msg {
+	p[key], _ = json.Marshal(v)
+	c := make(msg, len(m))
+	for k, v := range m {
+		c[k] = v
+	}
+	c[field], _ = json.Marshal(p)
+	return c
+}
+
 func (m msg) bytes() []byte {
 	b, _ := json.Marshal(m)
 	return b

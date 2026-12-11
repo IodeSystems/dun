@@ -7,7 +7,7 @@ import { AcpConn, AcpError, agentURL, type ConnState } from "./acp";
 import { connKey, cwdKey, migrateWins, sessionKey, type AgentInfo, type HostInfo } from "./hosts";
 import { focusedOf, phoneNow, syncMru } from "./phone/model";
 import { onBrowserNote } from "./browser/open";
-import { applyInfo, applyUpdate, endTurn, newSession, type Session } from "./session";
+import { addNote, applyInfo, applyUpdate, endTurn, newSession, type Session } from "./session";
 import * as wm from "./wm";
 
 export type { AgentInfo, HostInfo } from "./hosts";
@@ -305,6 +305,9 @@ function onNotify(host: string, agent: string, method: string, p: any) {
       break;
     case "_dunacp/prompt_done":
       setSession(key, endTurn);
+      break;
+    case "_dunacp/session_restored": // brought back from the gateway's log after a restart
+      setSession(key, (s) => addNote(s, String(p.message ?? "Restored from the gateway's log.")));
       break;
     case "_dunacp/agent_exited":
       setSession(key, (s) => ({ ...s, working: false, ask: undefined, ended: "the agent exited" }));

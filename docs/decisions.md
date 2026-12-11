@@ -5248,3 +5248,50 @@ the design's CDP-first order (the proxied iframe is later):
   written to disk) as its starting context. What is older than the window,
   and the old agent's internal state, is not carried; dun to dun on the same
   host can instead `session/load` the dund session, which is lossless.
+
+## dun-acp: session logs on disk; a restart rebuilds from them (2026-12-10)
+
+Built toward the entry above (docs/dun-acp.md "Session logs as built").
+
+- **One JSONL file per session, the header first**, under
+  `<home>/logs/<agent>/`, not `sessions/` (sign-in's). The entries are
+  the messages exactly as desks are sent them, so a replay from disk is
+  byte for byte the replay from memory, and the header is the only thing
+  rewritten when what it says changes (a rebuild's id map, new modes).
+- **Appended and flushed per message, no fsync, under the agent's lock.**
+  A write to the page cache does not wait for the disk; a goroutine and
+  queue per session would add ordering and shutdown to get around a stall
+  that only a cache full of dirty pages causes. A killed gateway loses
+  nothing it recorded; a power cut may lose the last seconds of a
+  transcript, which is acceptable.
+- **Compaction at a quarter over the window**, rewriting from the window
+  memory already holds (temp file and rename), so the rewrite costs one
+  sequential write per 16 MiB of traffic. The 64 MiB / 50,000-entry
+  window is unchanged.
+- **Logs are read when asked for, not at startup.** A gateway with many
+  old sessions does not load them all; `session/load` reads one, outside
+  the agent's lock.
+- **An agent with `loadSession` is trusted over the log.** Its own store is
+  lossless (thoughts, tool state, what is older than the window), so the
+  log is started over with its replay instead of merged with it; the log
+  is only the fallback if its load fails.
+- **The desk keeps its session id; the gateway maps it.** A rebuilt
+  session is a new agent session, but the desk's windows, saved desks,
+  editors and terminals are keyed by the old id; mapping `sessionId` at the
+  one place messages cross (both ways, params and result) changes nothing
+  else. The same map gives a new session an id of its own (agent's id,
+  `~`, random) when the agent reuses an id a log already has, so a counter
+  that restarts at 1 cannot overwrite an old session's log.
+- **The transcript is plain text, given once, before the next prompt**, not
+  replayed as fake turns: ACP has no way to give an agent a history, and a
+  text block framed as the earlier conversation works with any agent. It
+  leaves out thoughts and tool output (the agent can re-read files; the
+  output is the bulk of a log) and keeps the newest 256 KiB. It is not
+  sent at rebuild time, as a prompt of its own, because that would cost a
+  turn the person did not ask for.
+- **The note is logged.** A desk that reattaches later sees where the
+  session was rebuilt, in place, rather than only the desk that was there.
+- **The desk sends no `session/close`.** Closing a window does not end a
+  session (another desk or the switcher may show it); logs end by
+  `session/close` from a client that sends it, or by pruning after 30
+  untouched days (`--log-days`).

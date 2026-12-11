@@ -73,8 +73,10 @@ agent to whatever connects to it:
 - **Sessions outlive the browser.** An agent's process belongs to the
   gateway, not to a browser tab. The gateway records each session's updates,
   so when a window reattaches with `session/load` it answers with them,
-  for an agent with no `loadSession` of its own too. When the agent does
-  have `loadSession`, a session also outlives a restart of the gateway.
+  for an agent with no `loadSession` of its own too. The record is kept on
+  disk, so a session also outlives a restart of the gateway: the agent
+  reloads it, or the gateway rebuilds it on a new agent session from its
+  log (Session logs as built, below).
 - **What a client offers an agent:** file reads and writes and terminals
   (ACP's `fs/*` and `terminal/*`), through the desk's editor and terminal
   tiles, on the gateway's host, where the agent is (Editor, below).
@@ -284,10 +286,11 @@ mode 0600, made on first use); `dun-acp agents` lists the agents file.
   collide. Fields the gateway does not know pass through unchanged.
 - **A session's log** holds the agent's `session/update`s and, as
   `user_message_chunk`s, the prompts desks sent (capped at 50,000 entries
-  or 64 MiB). `session/load` for a session the gateway holds attaches the
-  desk, replays the log and answers with the session's modes, models and
-  config options from `session/new`; for one it does not hold it goes to
-  the agent.
+  or 64 MiB), in memory and on disk. `session/load` for a session the
+  gateway holds attaches the desk, replays the log and answers with the
+  session's modes, models and config options from `session/new`; for one
+  it does not hold it is brought back from its log on disk (Session logs
+  as built), or, with no log, goes to the agent.
 - **An agent's question** (`session/request_permission`, elicitation)
   goes to the desk most recently attached to its session. If that desk
   leaves without answering, it goes to another, or waits for one to
@@ -1113,6 +1116,94 @@ design's first way, CDP; the proxied iframe is not built.
 Not yet: the proxied iframe; downloads, file choosers and pop-up windows
 (a page's `window.open` makes a page no window shows); several pages
 (tabs) in one window; dun's ACP agent offering `mcpCapabilities.http`.
+
+## Session logs as built
+
+Code: `internal/acpgw/logs.go` (the files, the window, pruning, the
+transcript), `restore.go` (bringing a session back), `logs_test.go`. The
+decision it builds toward: decisions.md, "dun-acp: moving a session".
+
+- **Where**: `<home>/logs/<agent>/<session id>.jsonl`, the home being
+  `$DUN_ACP_HOME` (else `~/.config/dun-acp`). Directories 0700, files
+  0600. A session id is the agent's choice, so the name keeps letters,
+  digits, `_` and `-` and writes any other byte as `%XX` (`a/b` is
+  `a%2Fb.jsonl`); an id whose name would pass 200 bytes is `%h` and its
+  SHA-256. A gateway with no home (tests) keeps no files.
+- **What**: the first line is a header, `{"dunacpLog":1, "sessionId",
+  "agentSessionId"?, "cwd", "info"}` (`info` is `session/new`'s result less
+  the id: modes, models, config options). Every other line is one entry of
+  the session's log as desks are sent it: the agent's `session/update`s,
+  the desks' prompts as `user_message_chunk`s, `_dunacp/prompt_done` and
+  `_dunacp/session_restored`. **A log is the session's full transcript**:
+  prompts, answers, tool calls with their output and diffs, the files the
+  agent read. Anyone who can read the home can read them, as they can the
+  token.
+- **The window**: the file holds the same window as memory, 50,000 entries
+  or 64 MiB, newest kept. It may run a quarter over (62,500 entries or
+  80 MiB) before it is rewritten without the oldest entries, as a
+  temporary file renamed over it, so a full session is rewritten once per
+  16 MiB of new traffic rather than on every message.
+- **Writing**: each entry is appended and flushed as it is recorded, with
+  no fsync. The write lands in the page cache, so a slow disk does not
+  hold up the message path (only a cache full of dirty pages would), and a
+  gateway that is killed loses nothing it had recorded; a power cut may
+  lose the last seconds. A write that fails stops that session's file (it
+  is logged); the session goes on in memory.
+- **After a restart** (of the gateway, or of the agent, which forgets its
+  sessions), `session/load` for a session the gateway does not hold but
+  has a log of:
+  - **An agent with `loadSession`** (dun) is asked to load it, by its own
+    id. Its replay is the log from then on: the file is started over with
+    it, so the history is not doubled. If it fails, the gateway rebuilds.
+  - **An agent without** (or that failed) gets a **rebuild** (Carl: "We
+    rebuild the session with our message log"): the desk is sent the
+    logged entries, the agent gets a `session/new` in the session's
+    directory (the header's `cwd`, not the desk's), and the desk keeps its
+    old session id. The gateway maps it to the agent's new id both ways,
+    in `params.sessionId` and `result.sessionId` of everything that
+    passes: requests, responses and notifications, the agent's
+    `session/request_permission`, `fs/*` and `terminal/*` included. The
+    map is the header's `agentSessionId`, so a second restart works.
+  - **The earlier conversation** goes to the rebuilt agent once, as the
+    first block of the next prompt: a plain transcript of the log ("User:",
+    "Agent:", and "Tool call: title (status)"; no thoughts, plans or tool
+    output), framed as the earlier conversation given as context, not a
+    request. It is an embedded resource (`dun-acp:transcript/<id>`,
+    text/plain) when the agent's `promptCapabilities.embeddedContext` says
+    it takes them, else text. Past 256 KiB its start is left out. The
+    prompt the log records is the person's own, without it.
+  - **The desk is told** with `_dunacp/session_restored` (`how`: `rebuilt`
+    or `reloaded`, and a `message`), which it shows as a note in the
+    conversation: "Rebuilt from the gateway's log: the agent was restarted
+    and given the earlier conversation." or "Reloaded by the agent: it
+    replayed the conversation from its own store." The note is logged, so
+    a later replay shows it where it happened.
+  - Another desk's `session/load` while one is under way waits for it and
+    is then answered as a reattach.
+- **New sessions and old ids**: an agent that numbers its sessions afresh
+  each time it starts (the tests' fake does) can hand out an id that a log
+  on disk, or a rebuilt session, already has. The desk then gets the
+  agent's id with a `~` and a random suffix, mapped as above, so an old
+  log is never overwritten by a new session.
+- **Closing**: `session/close` from a desk removes the session's file and
+  forgets it; it goes to the agent only when the agent offers it
+  (`sessionCapabilities.close`), else the gateway answers it. The desk
+  never sends it today: closing a session's window is not ending the
+  session (another desk, or the switcher, may show it), so its log stays
+  until pruned.
+- **Pruning**: at startup, `serve` removes logs untouched for
+  `--log-days` days (default 30; 0 keeps them) and temporary files a crash
+  left behind.
+- **Tests** (`logs_test.go`): a rebuild after a restart (the same replay,
+  the note, the header's map, the desk's id on every update, a question
+  and a file read through the map, the transcript once, a new session
+  that would reuse an id, a second restart); `ACPGW_FAKE_LOAD=1` (the
+  agent's replay starts the file over, no doubled history) and `=fail`
+  (falls back to a rebuild); the window on disk with small caps;
+  `session/close`; pruning; file names; the transcript. Checked in
+  headless Chrome: a prompt, the gateway killed (SIGKILL) and started
+  again, the desk reloaded: the history, the note, and the next prompt
+  answered with the earlier conversation given first.
 
 ## Build order
 

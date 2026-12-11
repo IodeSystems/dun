@@ -105,6 +105,7 @@ func serve(dir string, args []string) error {
 	addr := fs.String("addr", "127.0.0.1:7477", "where to listen; a non-loopback address is reachable by others, token or not")
 	desk := fs.String("desk", "", "serve the desk from this built directory (desk/dist) instead of the one built in")
 	name := fs.String("name", "", "this host's name, as other gateways' hosts.json and the desk call it (default: the host's name)")
+	logDays := fs.Int("log-days", acpgw.DefaultLogDays, "remove a session's log (logs/ in the home: full transcripts) untouched this many days, at startup; 0 keeps them")
 	var origins multi
 	fs.Var(&origins, "origin", "a page origin (scheme://host:port) allowed to connect, beside the gateway's own; repeatable")
 	var oc acpgw.OIDCConfig
@@ -132,6 +133,8 @@ func serve(dir string, args []string) error {
 	s := acpgw.NewServer(cfg, tok, log.Printf)
 	s.Origins = origins
 	s.Home = dir
+	s.LogDays = *logDays
+	s.PruneLogs()
 	if *name == "" {
 		if *name, err = acpgw.DefaultName(); err != nil {
 			return err

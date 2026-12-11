@@ -17,7 +17,10 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-const fakeAgentEnv = "ACPGW_FAKE_AGENT"
+const (
+	fakeAgentEnv = "ACPGW_FAKE_AGENT"
+	fakeLoadEnv  = "ACPGW_FAKE_LOAD"
+)
 
 func TestMain(m *testing.M) {
 	if v := os.Getenv(fakeAgentEnv); v != "" {
@@ -39,7 +42,10 @@ func TestMain(m *testing.M) {
 // "tools" runs a command with long output and edits a file; "term …" and
 // "termkill …" use terminal/* (term_test.go); "mcp" and "browse URL" …
 // use the MCP servers session/new gave it (browser_test.go). session/load is not supported, so a
-// reattach that works was the gateway's.
+// reattach that works was the gateway's; with $ACPGW_FAKE_LOAD it is
+// offered, and "1" answers it after replaying one update ("replayed"),
+// anything else fails it. A prompt whose first block is the gateway's
+// transcript (logs_test.go) is answered "transcript:<it>" first.
 func fakeAgent() {
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 1<<20), 32<<20)
@@ -80,7 +86,7 @@ func fakeAgent() {
 		switch m.Method {
 		case "initialize":
 			send(map[string]any{"id": m.ID, "result": map[string]any{"protocolVersion": 1,
-				"agentCapabilities": map[string]any{"loadSession": false, "mcpCapabilities": map[string]any{"http": true}},
+				"agentCapabilities": map[string]any{"loadSession": os.Getenv(fakeLoadEnv) != "", "mcpCapabilities": map[string]any{"http": true}},
 				"agentInfo":         map[string]any{"name": "fake"},
 				"_meta":             map[string]any{"sawClientCapabilities": p.ClientCapabilities}}})
 		case "session/new":
@@ -89,8 +95,18 @@ func fakeAgent() {
 			send(map[string]any{"id": m.ID, "result": map[string]any{"sessionId": fmt.Sprintf("s%d", n),
 				"modes": map[string]any{"currentModeId": "code", "availableModes": []any{map[string]any{"id": "code", "name": "Code"}}}}})
 		case "session/load":
+			if os.Getenv(fakeLoadEnv) == "1" { // logs_test.go: a replay of one update
+				update(p.SessionID, "replayed")
+				send(map[string]any{"id": m.ID, "result": map[string]any{
+					"modes": map[string]any{"currentModeId": "code", "availableModes": []any{map[string]any{"id": "code", "name": "Code"}}}}})
+				break
+			}
 			send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32601, "message": "no load"}})
 		case "session/prompt":
+			if len(p.Prompt) > 1 && strings.HasPrefix(p.Prompt[0].Text, "[The earlier conversation") {
+				update(p.SessionID, "transcript:"+p.Prompt[0].Text) // logs_test.go
+				p.Prompt = p.Prompt[1:]
+			}
 			text := ""
 			if len(p.Prompt) > 0 {
 				text = p.Prompt[0].Text

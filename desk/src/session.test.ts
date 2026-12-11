@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyInfo, applyUpdate, endTurn, newSession, status } from "./session";
+import { addNote, applyInfo, applyUpdate, endTurn, newSession, status } from "./session";
 
 const text = (t: string) => ({ type: "text", text: t });
 
@@ -21,6 +21,18 @@ describe("session", () => {
     ]);
     expect(s.tools.t1.status).toBe("completed");
     expect(s.tools.t1.title).toBe("read a.go");
+  });
+
+  it("puts the gateway's note between messages", () => {
+    let s = newSession("s1", "dun", "/w");
+    s = applyUpdate(s, { sessionUpdate: "agent_message_chunk", content: text("before") });
+    s = addNote(s, "Rebuilt from the gateway's log");
+    s = applyUpdate(s, { sessionUpdate: "agent_message_chunk", content: text("after") });
+    expect(s.items).toEqual([
+      { kind: "agent", text: "before" },
+      { kind: "note", text: "Rebuilt from the gateway's log" },
+      { kind: "agent", text: "after" },
+    ]);
   });
 
   it("describes diffs and keeps the plan, modes and commands", () => {

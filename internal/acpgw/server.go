@@ -46,6 +46,10 @@ type Server struct {
 	// /h/<Name>/<route> is served here (hosts.go). NewServer sets the
 	// host's name; serve --name overrides it.
 	Name string
+	// LogDays is how long a session's log (Home/logs/) is kept untouched
+	// before PruneLogs removes it; 0 keeps it. NewServer sets
+	// DefaultLogDays.
+	LogDays int
 
 	oidc *signIn // signin.go; nil: sign-in is off
 
@@ -66,7 +70,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
-	s := &Server{Token: token, Logf: logf, agents: map[string]*Agent{}, names: cfg.Names()}
+	s := &Server{Token: token, Logf: logf, agents: map[string]*Agent{}, names: cfg.Names(), LogDays: DefaultLogDays}
 	s.hub = newFileHub(s.roots, logf)
 	s.terms = newTermHub(logf)
 	s.browsers = newBrowserHub(s)
@@ -75,6 +79,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 		s.agents[n].files = s.hub
 		s.agents[n].terms = s.terms
 		s.agents[n].browser = s.browsers
+		s.agents[n].logs = &logStore{home: func() string { return s.Home }, agent: n, logf: logf}
 	}
 	s.Name, _ = DefaultName()
 	if s.Name == "" {

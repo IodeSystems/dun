@@ -28,12 +28,11 @@ const (
 	notePromptStarted = "_dunacp/prompt_started"
 	notePromptDone    = "_dunacp/prompt_done"
 	noteAgentExited   = "_dunacp/agent_exited"
-)
-
-// A session's log is capped; the oldest entries go first.
-const (
-	maxLogEntries = 50000
-	maxLogBytes   = 64 << 20
+	// A session the gateway held no more (it restarted, or the agent
+	// did) was brought back from its log: {sessionId, how: "rebuilt" or
+	// "reloaded", message}. Kept in the log, so a replay shows it where
+	// it happened.
+	noteSessionRestored = "_dunacp/session_restored"
 )
 
 // initTimeout bounds the agent's answer to the gateway's initialize.
@@ -45,6 +44,7 @@ type Agent struct {
 	Name    string
 	cfg     AgentConfig
 	logf    func(string, ...any)
+	logs    *logStore   // its sessions' logs on disk (logs.go); nil keeps none
 	files   *fileHub    // answers the agent's fs/* (fsagent.go)
 	terms   *termHub    // answers its terminal/* (term.go)
 	browser *browserHub // the browser offered to its sessions (browsermcp.go)
@@ -55,10 +55,14 @@ type Agent struct {
 	initRes  json.RawMessage
 	initErr  error
 	next     int64
-	out      map[string]*outReq // client requests waiting on the agent, by gateway id
-	in       map[string]*inReq  // agent requests waiting on a desk, by gateway id
-	sessions map[string]*session
-	peers    map[peer]bool
+	out      map[string]*outReq  // client requests waiting on the agent, by gateway id
+	in       map[string]*inReq   // agent requests waiting on a desk, by gateway id
+	sessions map[string]*session // by the desk's session id
+	// agentSids maps the agent's session id to the desk's for a session
+	// the agent knows by another id: one rebuilt on a new agent session,
+	// or a new one whose id a log on disk already had.
+	agentSids map[string]string
+	peers     map[peer]bool
 }
 
 type outReq struct {
@@ -69,6 +73,9 @@ type outReq struct {
 	cwd    string   // session/new's and session/load's
 	mcp    string   // the browser MCP secret offered in it (browsermcp.go)
 	init   chan msg // the gateway's own initialize
+	// restore is the session a session/load (to the agent) or a
+	// session/new (a rebuild) brings back from its log.
+	restore *session
 }
 
 type inReq struct {
@@ -79,14 +86,33 @@ type inReq struct {
 }
 
 type session struct {
-	id        string
+	id        string          // the desk's
+	agentID   string          // the agent's, when it differs (Agent.agentSids)
 	cwd       string          // its working directory: the root of its files
 	info      json.RawMessage // session/new's result less sessionId: modes, models, config options
 	log       []msg
 	logSizes  []int
 	logBytes  int
-	peers     []peer // attached, most recent last
+	disk      *logFile // the log's file (logs.go); nil keeps none
+	peers     []peer   // attached, most recent last
 	prompting bool
+	restoring *restoring // being brought back from its log
+	// context is the earlier conversation, for a rebuilt session's
+	// agent: the next prompt carries it first, once.
+	context string
+}
+
+// restoring is a session/load in progress that brings a session back from
+// its log.
+type restoring struct {
+	saved      *savedLog
+	mcpServers json.RawMessage // the desk's, for a rebuild's session/new
+	waiters    []waiter        // other desks' session/loads meanwhile
+}
+
+type waiter struct {
+	c  peer
+	id json.RawMessage
 }
 
 type process struct {
@@ -100,7 +126,7 @@ func newAgent(name string, cfg AgentConfig, logf func(string, ...any)) *Agent {
 	return &Agent{
 		Name: name, cfg: cfg, logf: logf,
 		out: map[string]*outReq{}, in: map[string]*inReq{},
-		sessions: map[string]*session{}, peers: map[peer]bool{},
+		sessions: map[string]*session{}, agentSids: map[string]string{}, peers: map[peer]bool{},
 	}
 }
 
@@ -301,11 +327,18 @@ func (a *Agent) exited(p *process) {
 		delete(a.out, k)
 	}
 	for _, s := range a.sessions {
+		s.disk.close() // the file stays: a session/load rebuilds the session
 		for _, c := range s.peers {
 			c.send(notification(noteAgentExited, map[string]string{"sessionId": s.id}))
 		}
+		if s.restoring != nil {
+			for _, w := range s.restoring.waiters {
+				w.c.send(errorResponse(w.id, codeInternal, "the agent exited"))
+			}
+		}
 	}
 	a.sessions = map[string]*session{}
+	a.agentSids = map[string]string{}
 	if a.terms != nil {
 		a.terms.agentExited(a.Name) // its sessions' terminals go with them
 	}
@@ -340,8 +373,15 @@ func (s *session) attach(c peer) bool {
 	return true
 }
 
+// record keeps m in the session's log, in memory and on disk.
 func (s *session) record(m msg) {
-	n := len(m.bytes())
+	b := m.bytes()
+	s.remember(m, len(b))
+	s.persist(b)
+}
+
+// remember keeps m, n bytes, in the window in memory.
+func (s *session) remember(m msg, n int) {
 	s.log = append(s.log, m)
 	s.logSizes = append(s.logSizes, n)
 	s.logBytes += n
@@ -361,6 +401,9 @@ func (s *session) broadcast(m msg, except peer) {
 
 // fromClient handles one message from a desk that has initialized.
 func (a *Agent) fromClient(c peer, m msg) {
+	if m.isRequest() && m.method() == "session/load" && a.restore(c, m) {
+		return // brought back from its log (restore.go)
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	switch {
@@ -374,7 +417,9 @@ func (a *Agent) fromClient(c peer, m msg) {
 		return
 	case m.isNotification():
 		if sid := m.sessionID(); sid != "" {
-			a.sessionLocked(sid).attach(c)
+			s := a.sessionLocked(sid)
+			s.attach(c)
+			m = s.toAgentSid(m)
 		}
 		_ = a.toAgent(m)
 		return
@@ -388,12 +433,18 @@ func (a *Agent) fromClient(c peer, m msg) {
 			return
 		}
 	}
+	if method == "session/close" {
+		a.closeSession(c, m, sid)
+		return
+	}
 	if sid != "" {
 		s := a.sessionLocked(sid)
 		s.attach(c)
 		if method == "session/prompt" {
 			a.notePrompt(c, s, m)
+			m = a.withContext(s, m)
 		}
+		m = s.toAgentSid(m)
 	}
 	var mcp string
 	if method == "session/new" || method == "session/load" {
@@ -449,6 +500,11 @@ func (a *Agent) reattach(c peer, s *session, id json.RawMessage) {
 func (a *Agent) fromAgent(m msg) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if len(a.agentSids) > 0 {
+		if d, ok := a.agentSids[m.sessionID()]; ok {
+			m = m.withSessionID(d) // desks know it by their id
+		}
+	}
 	switch {
 	case m.isResponse():
 		o := a.out[idKey(m["id"])]
@@ -511,6 +567,17 @@ func (a *Agent) ask(r *inReq) {
 // what the session's later desks need.
 func (a *Agent) answered(o *outReq, m msg) {
 	_, failed := m["error"]
+	if o.restore != nil {
+		a.restored(o, m) // restore.go
+		return
+	}
+	if o.method == "session/new" && !failed {
+		if as := m.sessionID(); as != "" {
+			if d := a.deskSid(as); d != as {
+				m = m.withSessionID(d)
+			}
+		}
+	}
 	if o.mcp != "" {
 		a.browser.bindMCP(o.mcp, a.Name, o.sid, m.sessionID(), failed)
 	}
@@ -527,19 +594,14 @@ func (a *Agent) answered(o *outReq, m msg) {
 			break
 		}
 		s := a.sessionLocked(sid)
-		var info map[string]json.RawMessage
-		_ = json.Unmarshal(m["result"], &info)
-		if info == nil {
-			info = map[string]json.RawMessage{}
-		}
-		delete(info, "sessionId")
-		s.info, _ = json.Marshal(info)
+		s.info = infoOf(m["result"])
 		if o.cwd != "" {
 			s.cwd = o.cwd
 		}
 		if a.peers[o.from] {
 			s.attach(o.from)
 		}
+		a.startLog(s) // logs.go; a session/load's replay is its log from here
 	case "session/prompt":
 		if s := a.sessions[o.sid]; s != nil {
 			s.prompting = false
