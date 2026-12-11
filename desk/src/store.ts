@@ -4,6 +4,7 @@
 
 import { useSyncExternalStore } from "react";
 import { AcpConn, AcpError, type ConnState } from "./acp";
+import { focusedOf, phoneNow, syncMru } from "./phone/model";
 import { applyInfo, applyUpdate, newSession, type Session } from "./session";
 import * as wm from "./wm";
 
@@ -45,6 +46,8 @@ export interface State {
   switcher: boolean;
   desk: string;
   toast?: string;
+  phone: boolean; // the phone view (phone/), not the tiles
+  mru: string[]; // the windows, most recently used first (phone/model.ts)
 }
 
 let state: State = {
@@ -60,6 +63,8 @@ let state: State = {
   mode: null,
   switcher: false,
   desk: "Main",
+  phone: phoneNow(),
+  mru: [],
 };
 
 const subs = new Set<() => void>();
@@ -71,8 +76,9 @@ export function get(): State {
 export function set(patch: Partial<State> | ((s: State) => Partial<State>)) {
   const p = typeof patch === "function" ? patch(state) : patch;
   state = { ...state, ...p };
+  if ("layout" in p || "wins" in p) state.mru = syncMru(state.mru, Object.keys(state.wins), focusedOf(state.layout));
   for (const f of subs) f();
-  if ("layout" in p || "wins" in p) saveSoon();
+  if ("layout" in p || "wins" in p || "mru" in p) saveSoon();
 }
 
 export function useStore<T>(sel: (s: State) => T): T {
@@ -155,6 +161,7 @@ interface Saved {
   v: 1;
   layout: wm.Layout;
   wins: Record<string, Win>;
+  mru?: string[];
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -163,7 +170,7 @@ function saveSoon() {
   if (!loaded) return;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    const body: Saved = { v: 1, layout: { ...state.layout, zoom: null }, wins: state.wins };
+    const body: Saved = { v: 1, layout: { ...state.layout, zoom: null }, wins: state.wins, mru: state.mru };
     void api(`/desks/${encodeURIComponent(state.desk)}`, { method: "PUT", body: JSON.stringify(body) }).catch(() => {});
   }, 400);
 }
@@ -177,7 +184,7 @@ async function loadDesk() {
     /* a new desk */
   }
   if (saved?.v === 1 && saved.layout?.root) {
-    set({ wins: saved.wins, layout: saved.layout });
+    set({ wins: saved.wins, layout: saved.layout, mru: saved.mru ?? [] });
     for (const w of Object.values(saved.wins)) if (w.kind === "session") reattach(w);
   } else {
     const hosts: Win = { id: "hosts", kind: "hosts" };
@@ -303,7 +310,7 @@ export async function startSession(agent: string, cwd: string, how: "tab" | "rig
   set((st) => ({
     sessions: { ...st.sessions, [sid]: applyInfo(newSession(sid, agent, cwd), res) },
     wins: { ...st.wins, [win.id]: win },
-    layout: wm.open(st.layout, win.id, how),
+    layout: wm.open(st.layout, win.id, st.phone ? "tab" : how),
   }));
 }
 
@@ -358,7 +365,7 @@ export function openHosts(how: "tab" | "right" | "down" = "right") {
     return;
   }
   const hosts: Win = { id: "hosts", kind: "hosts" };
-  set((st) => ({ wins: { ...st.wins, hosts }, layout: wm.open(st.layout, "hosts", how) }));
+  set((st) => ({ wins: { ...st.wins, hosts }, layout: wm.open(st.layout, "hosts", st.phone ? "tab" : how) }));
 }
 
 export function focusWin(id: string) {

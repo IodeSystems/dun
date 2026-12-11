@@ -505,6 +505,62 @@ Not yet: terminals, a file tree, following the agent automatically,
 several hosts' files (the file API is not relayed), and keeping unsaved
 changes across a reload.
 
+## The phone view as built
+
+Carl 2026-12-10: "The mobile view should be less of a tiling manager and
+more of the android experience of phone sized windows that can be swapped
+to." Code: `desk/src/phone/`.
+
+- **When**: the viewport matches `(max-width: 700px), (pointer: coarse)
+  and (max-height: 500px)`, so a phone either way up; a tablet, and a
+  desktop window wider than 700px, keep the tiles. It follows resizing and
+  turning (a `matchMedia` listener). Window mode is off on the phone and
+  the switcher lists no tiling commands.
+- **One window at a time**, full screen: a session, the hosts list or an
+  editor. The header is the window's status dot, its title and working
+  directory, and a count of open windows that opens the overview.
+- **The windows are the desk's own.** The phone shows the focused tile's
+  active window; showing another focuses it, so the desktop finds the
+  same window in front. New sessions, files and the hosts window open as
+  tabs of the focused tile (the store's `phone` flag turns a split into a
+  tab), so the phone adds no splits to the tree, and a desk set up on the
+  desktop keeps its tiles.
+- **Recents order**: the windows, most recently used first (`mru`, kept
+  in the saved desk). Showing a window on either view puts it first.
+- **The overview** (the bar's square, or the header's count): the windows
+  as phone-shaped cards, oldest on the left and the current one centered,
+  scrolled sideways. A card shows the session's last messages and tool
+  calls; one waiting on a permission question says "Waiting on you". Tap
+  a card to show it; swipe it up, or its ×, to close it (its session keeps
+  running on its host).
+- **The bottom bar**: Back, the overview, and + (the switcher, full screen
+  above the bar, for new sessions and jumping). The overview's button
+  counts the sessions waiting on you. Back closes the switcher or the
+  overview, else goes to the window last left (a back stack for this page;
+  after a reload, the next most recent window). The browser's own Back
+  (Android's gesture) closes the overview or the switcher too.
+- **Swiping along the bar** flicks windows as Android's gesture bar does:
+  to the right, the next older window; to the left, back toward the
+  newer. A run of swipes walks one held order; a pause of a second ends it
+  and the window shown becomes the most recent.
+- **Touch**: targets are 44px or more, inputs 16px (no zoom on focus),
+  nothing depends on hover; `viewport-fit=cover` with the safe-area
+  insets, `interactive-widget=resizes-content`, and the view fitted to the
+  visual viewport so Safari's keyboard does not cover the prompt; with the
+  keyboard up the bar hides. Enter in the prompt is a new line; Send sends.
+  Animations are 0.16s and off under `prefers-reduced-motion`.
+- **Tests**: `desk/src/phone/model.test.ts` (the order, Back, closing, the
+  quick switch). Checked in headless Chrome at 390x844 with touch events:
+  a session, the switcher's new session, a permission question and the
+  badge, Back, three cards, a card swiped up, a card tapped, swipes along
+  the bar both ways, the question answered, the keyboard (a shortened
+  viewport), landscape, the saved desk (one tile of tabs, the order), a
+  reload, and the tiles again at 1440x900.
+
+Not yet: card previews of editors' text, a card for each desk, and
+dragging the window with the finger during a swipe along the bar (it
+moves a quarter as far, then switches).
+
 ## Build order
 
 1. **Gateway, one host:**

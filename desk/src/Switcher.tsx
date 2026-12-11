@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { basename, editorWins, openFile } from "./editor/open";
 import * as editor from "./editor/state";
 import * as keys from "./keys";
+import { closeOnPhone } from "./phone/actions";
 import { status, type Status } from "./session";
 import * as store from "./store";
 import * as wm from "./wm";
@@ -62,16 +63,21 @@ export function Switcher() {
     const cmd = (label: string, run: () => void) => rows.push({ kind: "command", label: "> " + label, detail: "", rank: 7, run });
     cmd(`Find a file (${navigator.platform.startsWith("Mac") ? "⌘P" : "Ctrl P"})`, () => editor.setFinder(true));
     cmd(editor.vimOn() ? "Vim keys in editors: turn off" : "Vim keys in editors: turn on", () => editor.setVim(!editor.vimOn()));
-    cmd("Zoom the focused tile", () => store.layout(wm.toggleZoom));
-    cmd("Window mode (Shift Shift)", () => store.set({ mode: "window" }));
-    cmd("Resize the focused tile", () => store.set({ mode: "resize" }));
+    if (!st.phone) {
+      // The phone shows one window at a time: no tiling (phone/).
+      cmd("Zoom the focused tile", () => store.layout(wm.toggleZoom));
+      cmd("Window mode (Shift Shift)", () => store.set({ mode: "window" }));
+      cmd("Resize the focused tile", () => store.set({ mode: "resize" }));
+    }
     cmd("Close the focused window", () => {
       const w = keys.focusedWin();
-      if (w) store.closeWin(w);
+      if (w) (st.phone ? closeOnPhone : store.closeWin)(w);
     });
-    for (const [d, name] of [["h", "left"], ["j", "down"], ["k", "up"], ["l", "right"]] as const) {
-      cmd(`Focus ${name}`, () => store.layout((l) => wm.focusDir(l, d)));
-      cmd(`Move tile ${name}`, () => store.layout((l) => wm.move(l, d)));
+    if (!st.phone) {
+      for (const [d, name] of [["h", "left"], ["j", "down"], ["k", "up"], ["l", "right"]] as const) {
+        cmd(`Focus ${name}`, () => store.layout((l) => wm.focusDir(l, d)));
+        cmd(`Move tile ${name}`, () => store.layout((l) => wm.move(l, d)));
+      }
     }
     return rows;
   }, [st]);
@@ -131,7 +137,7 @@ export function Switcher() {
             setSel(0);
           }}
           onKeyDown={onKey}
-          placeholder="Sessions, agents, windows; > for commands, @host to filter"
+          placeholder={st.phone ? "Sessions, agents, windows; > commands" : "Sessions, agents, windows; > for commands, @host to filter"}
         />
         <div role="listbox" className="rows">
           {rows.map((r, i) => (

@@ -5,6 +5,7 @@ import * as store from "../store";
 
 export function SessionTile({ sessionId }: { sessionId: string }) {
   const s = store.useStore((st) => st.sessions[sessionId]);
+  const phone = store.useStore((st) => st.phone); // Enter is a new line there; Send sends
   const [text, setText] = useState("");
   const log = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -89,10 +90,10 @@ export function SessionTile({ sessionId }: { sessionId: string }) {
           rows={2}
           value={text}
           disabled={!!s.ended}
-          placeholder={`Message ${s.agent}… (Enter sends, Shift+Enter is a new line)`}
+          placeholder={phone ? `Message ${s.agent}…` : `Message ${s.agent}… (Enter sends, Shift+Enter is a new line)`}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            if (e.key === "Enter" && !e.shiftKey && !phone && !e.nativeEvent.isComposing) {
               e.preventDefault();
               send();
             }

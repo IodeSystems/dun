@@ -46,7 +46,7 @@ export function openFile(path: string, opts: { line?: number; how?: "tab" | "rig
   }
   const win: EditorWin = existing ?? { id: wm.newId("e"), kind: "editor", host: st.host, path };
   let l = st.layout;
-  let how = opts.how;
+  let how = st.phone ? "tab" : opts.how; // the phone opens everything as a tab (phone/)
   if (!how) {
     const isEditor = (leaf?: wm.Leaf) => !!leaf && st.wins[leaf.tabs[leaf.active]]?.kind === "editor";
     const shown = wm.leaves(l.root).find((leaf) => isEditor(leaf));

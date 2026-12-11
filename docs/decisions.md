@@ -5022,3 +5022,23 @@ which the design left open:
 - **ACP's `fs/*` are confined to that session's `cwd`; the file API to
   every session's.** An agent reaches only its own project through the
   desk; the person browses every project the gateway has a session in.
+
+## dun-acp's phone view: one window, recents, no tiles (2026-12-10)
+
+Carl asked for Android's phone-sized windows instead of tiles on a phone
+(`dun-acp.md` "The phone view as built"). Choices:
+
+- **The same windows, not a phone layout of its own.** The phone shows the
+  focused tile's active window and opens new ones as tabs of that tile,
+  so the desktop's tree is never re-split by phone use and both views
+  agree on what is in front. A separate phone layout would have had to be
+  kept in step with the tree.
+- **Recents is most recently used, Back is a back stack.** The overview
+  and the swipes along the bar walk recency, as Android's do. Back pops
+  the windows left, so pressing it again goes further back; it does not
+  reorder recents, so the window Back left is still one swipe away.
+- **The breakpoint is the viewport, not the device**: narrow (700px), or
+  a short touch screen (a phone on its side). A tablet gets the tiles.
+- **No gesture library**: pointer events, native sideways scrolling with
+  scroll snap for the cards, `touch-action` to split a card's sideways
+  scroll from its swipe up.

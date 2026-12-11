@@ -52,6 +52,7 @@ export function onKeyDown(e: KeyboardEvent) {
     return;
   }
   if (st.switcher || editor.finderOpen()) return; // the dialog has the keys
+  if (st.phone) return; // no window mode on the phone: one window at a time (phone/)
 
   if (e.key === "Shift") {
     if (e.repeat) return;

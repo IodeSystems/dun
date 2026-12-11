@@ -3,6 +3,8 @@ import { Finder } from "./editor/Finder";
 import { basename } from "./editor/open";
 import * as editor from "./editor/state";
 import * as keys from "./keys";
+import { PHONE_QUERY } from "./phone/model";
+import { Phone } from "./phone/Phone";
 import { status } from "./session";
 import * as store from "./store";
 import { Switcher } from "./Switcher";
@@ -15,15 +17,23 @@ const EditorTile = lazy(() => import("./editor/EditorTile")); // CodeMirror load
 export function App() {
   const authed = store.useStore((s) => s.authed);
   const error = store.useStore((s) => s.error);
+  const phone = store.useStore((s) => s.phone);
   useEffect(() => {
     void store.boot();
     const h = (e: KeyboardEvent) => keys.onKeyDown(e);
     window.addEventListener("keydown", h, true);
-    return () => window.removeEventListener("keydown", h, true);
+    // Phone or tiles, as the viewport turns and resizes (phone/model.ts).
+    const mq = matchMedia(PHONE_QUERY);
+    const m = () => store.set({ phone: mq.matches, mode: null });
+    mq.addEventListener("change", m);
+    return () => {
+      window.removeEventListener("keydown", h, true);
+      mq.removeEventListener("change", m);
+    };
   }, []);
   if (authed === false) return <Login />;
   if (authed === null) return <div className="center muted">{error ?? "Connecting to the gateway…"}</div>;
-  return <Desk />;
+  return phone ? <Phone /> : <Desk />;
 }
 
 function Login() {
