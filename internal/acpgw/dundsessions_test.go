@@ -61,6 +61,7 @@ func writeRows(t *testing.T, path string, rows dundRowsT) {
 type sessionsAnswer struct {
 	Sessions []loggedSession
 	Dund     *dundInfo
+	Listed   map[string]*listedInfo
 }
 
 func getSessions(t *testing.T, hs *httptest.Server, q string) sessionsAnswer {

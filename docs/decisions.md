@@ -5844,3 +5844,16 @@ Carl: "I have a ton of sessions in intellij acp, why do they not show up?
 - **Shown once.** A gateway dun session is a dund session; listing it
   twice would invite opening it twice. The gateway's row wins, with dund's
   clients added.
+
+## dun-acp lists Claude's sessions, and forks one in use (Carl 2026-12-11)
+
+Carl's IntelliJ sessions with Claude are Claude Code's, not dund's. The
+desk lists them through the adapter's ACP `session/list` (a process of its
+own per listing), marked "Claude". There is no live attach in ACP: each
+client runs its own adapter, so two clients on one session write one
+transcript and diverge. A session Claude Code's live registry holds, or
+that changed within two minutes, is opened only after asking, with Fork as
+the primary choice and "Resume anyway" beside it; a saved one is resumed.
+The gateway reads the registry rather than declaring the AIR writer guard,
+because any AIR meta changes the adapter's behavior throughout.
+docs/dun-acp.md "Claude's sessions in the desk".

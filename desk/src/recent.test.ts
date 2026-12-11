@@ -17,12 +17,18 @@ describe("dund's sessions in the lists", () => {
     expect(sourceText(row({ clients: ["dun-acp", "IntelliJ IDEA"] }))).toBe("also open in IntelliJ IDEA");
     expect(sourceText(row({ clients: ["dun-acp"] }))).toBe("");
     expect(sourceText(row({}))).toBe("");
+    // An agent's own (Claude Code's).
+    expect(sourceText(row({ listed: true, source: "Claude", status: "live", inUse: true }))).toBe("Claude · in use");
+    expect(sourceText(row({ listed: true, source: "Claude", status: "recent", inUse: true }))).toBe("Claude · active just now");
+    expect(sourceText(row({ listed: true, source: "Claude", status: "saved" }))).toBe("Claude · saved");
   });
 
   it("asks for more only when dund has more", () => {
     expect(hasMoreDund(undefined)).toBe(false);
     expect(hasMoreDund({ up: true, total: 30, shown: 28, asked: 30 })).toBe(false);
     expect(hasMoreDund({ up: true, total: 31, shown: 30, asked: 30 })).toBe(true);
+    expect(hasMoreDund(undefined, { claude: { shown: 30, asked: 30, more: true } })).toBe(true);
+    expect(hasMoreDund(undefined, { claude: { shown: 3, asked: 30, more: false } })).toBe(false);
   });
 
   it("lists the running ones the desk does not hold in the nav, newest first", () => {
@@ -33,10 +39,12 @@ describe("dund's sessions in the lists", () => {
         row({ sessionId: "c", dund: true, status: "saved" }),
         row({ sessionId: "d", live: true }), // the gateway's own
         row({ sessionId: "e", dund: true, status: "live" }),
+        row({ sessionId: "f", agent: "claude", listed: true, status: "live", inUse: true, updated: "2026-12-11T08:00:00Z" }),
+        row({ sessionId: "g", agent: "claude", listed: true, status: "recent", inUse: true }),
       ],
     };
     const held = { [sessionKey("box", "dun", "e")]: newSession("e", "dun", "/w", "box") };
-    expect(runningElsewhere(logged, held).map((l) => l.sessionId)).toEqual(["b", "a"]);
-    expect(previousOf(logged.box, held).map((l) => l.sessionId)).toEqual(["a", "b", "c", "d"]);
+    expect(runningElsewhere(logged, held).map((l) => l.sessionId)).toEqual(["b", "a", "f"]);
+    expect(previousOf(logged.box, held).map((l) => l.sessionId)).toEqual(["a", "b", "c", "d", "f", "g"]);
   });
 });

@@ -50,6 +50,12 @@ type loggedSession struct {
 	Status  string   `json:"status,omitempty"`
 	State   string   `json:"state,omitempty"`
 	Clients []string `json:"clients,omitempty"`
+	// An agent's own sessions (listed.go): Listed marks one its session/list
+	// gave; InUse, one that looks open in another client (Claude Code's
+	// registry holds it, or it changed within two minutes): the desk offers
+	// a fork rather than resuming it.
+	Listed bool `json:"listed,omitempty"`
+	InUse  bool `json:"inUse,omitempty"`
 }
 
 // serveSessions serves GET /sessions: the sessions with a log on this
@@ -69,6 +75,17 @@ func (s *Server) serveSessions(w http.ResponseWriter, r *http.Request) {
 			rows = append(rows, more...)
 			sort.SliceStable(rows, func(i, j int) bool { return rows[i].Updated.After(rows[j].Updated) })
 			ans["dund"] = info
+		}
+	}
+	na := dundListN
+	if v, err := strconv.Atoi(r.URL.Query().Get("agents")); err == nil {
+		na = max(0, min(v, dundListMax))
+	}
+	if na > 0 {
+		if more, infos := s.listedRows(r.Context(), na, rows); len(infos) > 0 {
+			rows = append(rows, more...)
+			sort.SliceStable(rows, func(i, j int) bool { return rows[i].Updated.After(rows[j].Updated) })
+			ans["listed"] = infos
 		}
 	}
 	ans["sessions"] = rows

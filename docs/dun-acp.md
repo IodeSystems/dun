@@ -2761,6 +2761,77 @@ Not yet: the session window does not say another client has it open; a
 saved session's mark is "dun" when dund forgot it before the gateway saw
 it.
 
+## Claude's sessions in the desk (as built)
+
+An agent that offers ACP's `session/list` has its own sessions listed
+beside the gateway's (internal/acpgw/listed.go). claude-agent-acp does: it
+lists Claude Code's transcript store (`<config>/projects/<encoded cwd>/`),
+so the list holds the sessions IntelliJ's Claude, the `claude` CLI and any
+other client wrote, not only the gateway's.
+
+**Which agents.** One whose initialize (the detection's probe, else its
+running process's) has `loadSession` and `sessionCapabilities.list`, and
+that is not a dun agent (dun's sessions come from dund, the section
+above). claude-agent-acp 0.117.1 advertises both at protocol version 1.
+Its kind (claude, codex, gemini) names the mark: "Claude".
+
+**Listing.** A process of its own: initialize, then `session/list` pages
+(`cursor` from `nextCursor`) until N rows or the end, then the process is
+killed by its PID. The gateway declares no AIR extension, so the adapter
+answers with its plain path (the agent SDK's list, newest first): rows of
+sessionId, cwd, title and updatedAt, and no `_meta` state. One listing at a
+time; it is reused for 10 seconds. `/sessions?agents=N` asks N (30 by
+default, as `dund=`); the answer's `listed` gives each agent's shown,
+asked, more and error, and the desk's More asks 30 more, as for dund.
+
+**In use.** There is no attaching. Every ACP client runs its own adapter
+process; loading a session IntelliJ has open runs a second Claude on one
+transcript and the two diverge. So a row says whether it looks in use:
+
+- *live*: Claude Code's live registry (`<config>/sessions/<pid>.json`,
+  config being the agent's `CLAUDE_CONFIG_DIR`, else the gateway's, else
+  `~/.claude`) holds it. Read with the rules the adapter's own writer guard
+  uses (session-index/live-registry.ts): only `<pid>.json` files whose pid
+  is the file's, of this machine's pid domain, alive, whose recorded
+  `procStart` is the process's (field 22 of /proc/<pid>/stat), a record
+  past a day old only when that start matches, and by session the newest
+  status. The row carries the status (busy, idle) and the entrypoint.
+  The gateway only reads the registry.
+- *recent*: its updatedAt is within two minutes (an older Claude Code
+  writes no registry).
+- *saved*: neither.
+
+**Opening.** A saved one: session/load through the gateway, as any
+previous session (the gateway's own process, with the replay). One in use:
+the desk asks first (ForkAsk) and never resumes it silently. "This Claude
+session is open in another Claude process (…). It may be open in IntelliJ
+or another client. Resuming it here runs a second Claude on the same
+conversation, and the two diverge." Cancel on the left, Resume anyway, and
+Fork, the primary, on the right.
+
+**Fork.** The desk sends `session/fork` (sessionId, cwd). For a session the
+gateway does not hold, the gateway starts a process of its own, sends the
+fork, then `session/load` of the fork on the same process, so the desk gets
+the conversation so far (session/fork replays nothing, and the adapter
+copies the transcript). The desk is answered with the load's result and
+the fork's id; the fork is then an ordinary gateway session, logged, and
+the desk opens it with session/load from the log. The original is not
+touched.
+
+**Not done.** The AIR writer guard (`clientCapabilities._meta.jetbrains.air`
+with `sessionWriterGuard`) would make the adapter refuse a load of a
+session another process writes (`thread_active_writer`). Declaring any AIR
+meta makes the gateway an AIR client, which changes the adapter's behavior
+in many places, so the gateway does not; it reads the same registry
+instead, and a session opened between the list and the click is not
+caught.
+
+**Tests.** TestListedSessions (a fake adapter: paged session/list, a
+registry dir with this test's own pid holding one session, a dead pid, a
+wrong pid and a stranger file; open, fork, a second desk loading the fork).
+recent.test.ts covers the marks and More. The e2e used a fake
+claude-agent-acp (a Python stand-in; no real Claude, no spend).
+
 ## Build order
 
 1. **Gateway, one host:**

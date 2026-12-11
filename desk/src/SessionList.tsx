@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { tilde } from "./hosts";
-import { ago, hasMoreDund, moreDund, previousOf, sourceText, useDundInfo, useLogged, type Logged } from "./recent";
+import { ago, hasMoreDund, listedInfoOf, moreDund, previousOf, sourceText, useDundInfo, useLogged, type Logged } from "./recent";
 import { sessionDetail, sessionRows, statusWord, type SessionRow } from "./sessions";
 import * as store from "./store";
 
@@ -82,7 +82,7 @@ export function PreviousList({ rows, onOpen, how = "right" }: { rows: Logged[]; 
       {rows.map((l) => {
         const open = () => {
           onOpen?.();
-          store.resumeSession(l.host, l.agent, l.sessionId, l.cwd, how);
+          openPrevious(l, how);
         };
         const cwd = tilde(l.cwd, store.homeOf(l.host));
         const mark = sourceText(l);
@@ -92,13 +92,13 @@ export function PreviousList({ rows, onOpen, how = "right" }: { rows: Logged[]; 
             <button
               className="sessMain"
               onClick={open}
-              aria-label={`Open the ${l.dund ? "dun" : "earlier"} session ${l.title || l.prompt || l.sessionId}${mark ? ` (${mark})` : ""} with ${l.agent} @ ${l.host}`}
-              title={l.dund ? `A dun session on ${l.host}, started from ${l.source || "dun"}: opening it ${l.status === "saved" ? "resumes it" : "attaches to it, alongside " + (l.clients?.join(", ") || "its engine")}` : undefined}
+              aria-label={`Open the ${l.dund ? "dun" : l.listed ? l.source : "earlier"} session ${l.title || l.prompt || l.sessionId}${mark ? ` (${mark})` : ""} with ${l.agent} @ ${l.host}`}
+              title={l.listed ? (l.inUse ? `${l.source} may have this session open elsewhere (${l.clients?.join(", ") || "it changed just now"}): opening offers a fork` : `One of ${l.source}'s sessions on ${l.host}: opening resumes it`) : l.dund ? `A dun session on ${l.host}, started from ${l.source || "dun"}: opening it ${l.status === "saved" ? "resumes it" : "attaches to it, alongside " + (l.clients?.join(", ") || "its engine")}` : undefined}
             >
               <span className={"dot " + (l.state === "busy" ? "working" : l.state === "asking" ? "waiting" : running ? "idle" : "none")} />
               <span className="sessText">
                 <span className="sessLabel">
-                  {mark && <span className={"srcMark" + (l.dund ? " " + (l.status ?? "saved") : "")}>{mark}</span>}
+                  {mark && <span className={"srcMark" + (l.dund || l.listed ? " " + (l.inUse ? "inuse" : (l.status ?? "saved")) : "")}>{mark}</span>}
                   {l.title || l.prompt || <span className="muted">No prompt yet</span>}
                 </span>
                 <span className="sessDetail mono">
@@ -164,10 +164,10 @@ function SessionsPanel({ onOpen, how = "right" }: { onOpen: () => void; how?: "t
         const all = previousOf(logged[h] ?? [], st.sessions);
         const limit = shown[h] ?? 8;
         const prev = all.slice(0, limit);
-        const more = all.length > limit || hasMoreDund(dund[h]);
+        const more = all.length > limit || hasMoreDund(dund[h], listedInfoOf(h));
         const showMore = () => {
           setShown({ ...shown, [h]: limit + 20 });
-          if (all.length <= limit + 20 && hasMoreDund(dund[h])) void moreDund(h);
+          if (all.length <= limit + 20 && hasMoreDund(dund[h], listedInfoOf(h))) void moreDund(h);
         };
         if (!act.length && !prev.length) return null;
         return (
@@ -263,3 +263,83 @@ export function SessionSheet() {
 
 /** Whether the session list is open (the phone's Back closes it). */
 export { useListOpen as useSessionListOpen };
+
+// ---- opening a previous session
+
+/**
+ * Opens a previous session: session/load through its host (recent.ts),
+ * except one of an agent's own sessions that looks open in another client
+ * (an editor's Claude): every ACP client runs its own agent process, so
+ * two would write one conversation and diverge. That asks first, a fork
+ * being the safe choice (ForkAsk).
+ */
+export function openPrevious(l: Logged, how: "tab" | "right" | "down" = "right") {
+  if (l.listed && l.inUse) {
+    askFork = { l, how };
+    for (const f of askSubs) f();
+    return;
+  }
+  store.resumeSession(l.host, l.agent, l.sessionId, l.cwd, how);
+}
+
+let askFork: { l: Logged; how: "tab" | "right" | "down" } | null = null;
+const askSubs = new Set<() => void>();
+function closeAsk() {
+  askFork = null;
+  for (const f of askSubs) f();
+}
+
+/** The question before opening a session another client may have open. */
+export function ForkAsk() {
+  const a = useSyncExternalStore(
+    (f) => {
+      askSubs.add(f);
+      return () => askSubs.delete(f);
+    },
+    () => askFork,
+  );
+  const primary = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!a) return;
+    primary.current?.focus();
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && closeAsk();
+    addEventListener("keydown", esc);
+    return () => removeEventListener("keydown", esc);
+  }, [a]);
+  if (!a) return null;
+  const { l, how } = a;
+  const where = l.clients?.length ? `open in another ${l.source} process (${l.clients.join(", ")})` : "active in the last minutes";
+  return (
+    <div className="scrim" onMouseDown={closeAsk}>
+      <div className="forkAsk" role="dialog" aria-modal="true" aria-labelledby="forkAskTitle" onMouseDown={(e) => e.stopPropagation()}>
+        <h2 id="forkAskTitle">{l.title || l.prompt || "This session"}</h2>
+        <p>
+          This {l.source} session is {where}. It may be open in IntelliJ or another client. Resuming it here runs a second {l.source} on the same conversation, and the two diverge.
+        </p>
+        <p className="muted small">A fork is a new session that starts from the conversation so far; the original stays as it is.</p>
+        <div className="forkActs">
+          <button onClick={closeAsk}>Cancel</button>
+          <span className="grow" />
+          <button
+            onClick={() => {
+              closeAsk();
+              store.resumeSession(l.host, l.agent, l.sessionId, l.cwd, how);
+            }}
+          >
+            Resume anyway
+          </button>
+          <button
+            className="primary"
+            ref={primary}
+            onClick={() => {
+              closeAsk();
+              void store.forkSession(l.host, l.agent, l.sessionId, l.cwd, how);
+            }}
+          >
+            Fork
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

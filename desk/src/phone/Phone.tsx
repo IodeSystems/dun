@@ -18,7 +18,7 @@ import { identStyle, useWinIdent, WinIdentIcon } from "../Ident";
 import { askTitle, status, type Session, type Status } from "../session";
 import { Drawer } from "../nav/Drawer";
 import { IconMenu } from "../nav/SideNav";
-import { SessionList, SessionSheet } from "../SessionList";
+import { ForkAsk, SessionList, SessionSheet } from "../SessionList";
 import { closedRows } from "../sessions";
 import { setFallback, useBackLayer, useDeskLayers } from "../back";
 import * as store from "../store";
@@ -298,6 +298,7 @@ export function Phone() {
       {st.switcher && <Switcher />}
       <Finder />
       <FolderPicker />
+      <ForkAsk />
       <MCPPanel />
       <Drawer open={drawer} onOpen={openDrawer} onClose={closeDrawer} />
       <SessionSheet />

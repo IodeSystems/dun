@@ -14,7 +14,7 @@ import { PHONE_QUERY } from "./phone/model";
 import { Phone } from "./phone/Phone";
 import { status } from "./session";
 import * as store from "./store";
-import { Sessions } from "./SessionList";
+import { ForkAsk, Sessions } from "./SessionList";
 import { Switcher } from "./Switcher";
 import { FilesTile } from "./tiles/FilesTile";
 import { HostsTile } from "./tiles/HostsTile";
@@ -177,6 +177,7 @@ function Desk() {
       {switcher && <Switcher />}
       <Finder />
       <FolderPicker />
+      <ForkAsk />
       <MCPPanel />
       {toast && (
         <div className="toast" role="status">

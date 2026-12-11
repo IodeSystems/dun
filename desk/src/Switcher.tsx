@@ -9,6 +9,7 @@ import { pickFolder } from "./FolderPicker";
 import { closeOnPhone } from "./phone/actions";
 import { type Status } from "./session";
 import { ago, previousOf, sourceText, useLogged } from "./recent";
+import { openPrevious } from "./SessionList";
 import { sessionRows } from "./sessions";
 import * as store from "./store";
 import { terminalRows } from "./term/open";
@@ -66,9 +67,9 @@ export function Switcher() {
           id: `${l.host}/${l.agent}/${l.sessionId}`,
           host: l.host,
           label: l.title || l.prompt || "(no prompt)",
-          detail: `${l.dund ? sourceText(l) + " · " : ""}${l.agent} @ ${l.host} · ${l.cwd} · ${l.live ? "running" : "previous"}, ${ago(Date.parse(l.updated))}`,
+          detail: `${l.dund || l.listed ? sourceText(l) + " · " : ""}${l.agent} @ ${l.host} · ${l.cwd} · ${l.live ? "running" : "previous"}, ${ago(Date.parse(l.updated))}`,
           rank: 4.2,
-          run: (how) => store.resumeSession(l.host, l.agent, l.sessionId, l.cwd, how),
+          run: (how) => openPrevious(l, how), // SessionList.tsx: asks first for one open elsewhere
         });
       }
     for (const w of editorWins(st)) {

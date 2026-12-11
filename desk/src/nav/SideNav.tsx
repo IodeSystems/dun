@@ -13,7 +13,7 @@ import { pickFolder } from "../FolderPicker";
 import { tilde } from "../hosts";
 import { IdentIcon, WinIdentIcon } from "../Ident";
 import { identOf } from "../ident";
-import { openSessionList } from "../SessionList";
+import { openPrevious, openSessionList } from "../SessionList";
 import { sourceText, useLogged } from "../recent";
 import { statusWord } from "../sessions";
 import * as store from "../store";
@@ -106,12 +106,12 @@ export function SideNav({ variant, collapsed = false, onDone }: SideNavProps) {
         {elsewhere.length > 0 && (
           <>
             <h3 className="navSubHead">Running elsewhere</h3>
-            <ul className="navList" aria-label="dun sessions running elsewhere">
+            <ul className="navList" aria-label="Sessions running elsewhere">
               {elsewhere.map((l) => {
                 const tip = `${l.title || l.prompt || l.sessionId} · ${sourceText(l)} · ${l.agent} @ ${l.host}: open it here too`;
                 return (
                   <li key={l.host + "/" + l.sessionId}>
-                    <button className="navRow navSess closed" onClick={done(() => store.resumeSession(l.host, l.agent, l.sessionId, l.cwd, how))} aria-label={tip} title={tip}>
+                    <button className="navRow navSess closed" onClick={done(() => openPrevious(l, how))} aria-label={tip} title={tip}>
                       <span className="navSrc" aria-hidden>
                         {(l.source || "dun").slice(0, 1).toUpperCase()}
                       </span>
