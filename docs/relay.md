@@ -330,6 +330,12 @@ its capacity.
 and tested, with the metrics in place first. The relay and the app run on
 the hz box (192.168.1.160, user services as nthalk), not on Carl's desktop (Carl 2026-12-11: "app and relay
 should be on .160 to get off of desktop"); hz fronts them.
+Once the desktop is registered as a host of Carl's system on the app,
+the VPN-only `dun.office.iodesystems.com` (the desktop gateway behind hz,
+with OIDC) is retired: its hz service removed and the gateway reached
+through the app instead (Carl 2026-12-11: "dun.office goes away when we
+get desktop registration for app.dun"). The gateway keeps serving its own
+desk on the VPN address for direct use and recovery.
 
 ## Open questions
 
