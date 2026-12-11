@@ -108,3 +108,6 @@
 .phone .mdCopy { min-height: 32px; min-width: 0; }
 .phone .md { font-size: 16px; }
 .phone .md input[type=checkbox] { min-height: 0; } /* not a 44px target: it only shows a task's state */
+.phone .drow { grid-template-columns: 2.4em 2.4em 1em minmax(0, 1fr); }
+.phone .tmore { min-height: 36px; }
+.phone .toolBody, .phone .tdiffBody { max-height: none; } /* folding keeps them short; no scrolling inside the page */

@@ -78,13 +78,40 @@ kbd { font-size: 11px; padding: 1px 5px; border: 1px solid var(--line2); border-
 
 .session { display: flex; flex-direction: column; overflow: hidden; }
 .log { flex: 1 1 auto; overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.log > * { flex-shrink: 0; } /* entries keep their height; the log scrolls */
 .msg { white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg.user { align-self: flex-end; max-width: 85%; padding: 8px 12px; border-radius: 10px; background: #2a3346; }
 .msg.thought { color: var(--muted); font-style: italic; }
 .msg.note { color: var(--muted); border-left: 2px solid var(--line2); padding-left: 8px; }
-.tool { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.toolHead { display: flex; gap: 8px; padding: 6px 10px; }
-.toolBody { padding: 6px 10px; border-top: 1px solid var(--line); white-space: pre-wrap; color: #c9ced6; max-height: 160px; overflow: auto; }
+.tool { flex: none; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; font-size: 13px; } /* the log is a flex column: never squashed */
+.tool.failed { border-color: #5a2f33; }
+.toolHead { display: flex; align-items: center; gap: 8px; padding: 6px 10px; }
+.ttitle { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tkind { flex: 0 0 auto; padding: 0 6px; border-radius: 4px; background: #262b35; color: #aab3c0; font-size: 11px; line-height: 18px; }
+.tkind.edit, .tkind.delete, .tkind.move { background: #2d2a1d; color: #e5c07b; }
+.tkind.execute { background: #1f2a33; color: #8ab4ff; }
+.tstat { flex: 0 0 auto; font-size: 11px; }
+.tcmd { padding: 4px 10px 6px; color: #c9ced6; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.toolBody { padding: 6px 10px; border-top: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; color: #c9ced6; max-height: 320px; overflow: auto; font-size: 12px; }
+.tmore { display: block; margin-top: 4px; border: 0; padding: 2px 0; color: var(--accent); font-size: 12px; font-family: inherit; }
+.tdiff { border-top: 1px solid var(--line); }
+.tdiffHead { display: flex; align-items: center; gap: 8px; padding: 4px 10px; }
+.tnew { font-size: 11px; color: var(--ok); }
+.tcount { font-size: 12px; }
+.tadd { color: var(--ok); }
+.tdel { color: var(--bad); }
+.tdiffBody { max-height: 420px; overflow: auto; font-size: 12px; line-height: 1.45; background: #15171c; }
+.drow { display: grid; grid-template-columns: 3.2em 3.2em 1.2em minmax(0, 1fr); white-space: pre; }
+.drow .dno { padding-right: 6px; text-align: right; color: #5c6370; user-select: none; }
+.drow .dmark { text-align: center; user-select: none; }
+.drow .dtext { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: 8px; tab-size: 4; }
+.drow.add { background: rgba(127, 209, 155, .12); }
+.drow.add .dmark, .drow.add .dtext { color: #b5e8c4; }
+.drow.del { background: rgba(240, 122, 122, .12); }
+.drow.del .dmark, .drow.del .dtext { color: #f2b3b3; }
+.drow.gap { display: block; padding: 2px 10px; color: var(--muted); background: #1b1e24; font-family: inherit; }
+.tdiffBody .tmore { padding: 4px 10px; }
+.ask .tdiff, .ask .toolBody { border: 1px solid var(--line); border-radius: 6px; margin: 6px 0; overflow: hidden; }
 .tstat.completed { color: var(--ok); }
 .tstat.in_progress, .tstat.pending { color: #8ab4ff; }
 .tstat.failed { color: var(--bad); }
@@ -194,3 +221,17 @@ kbd { font-size: 11px; padding: 1px 5px; border: 1px solid var(--line2); border-
 .md table { border-collapse: collapse; font-size: .95em; }
 .md th, .md td { border: 1px solid var(--line2); padding: 4px 8px; text-align: left; vertical-align: top; }
 .md th { background: #20242c; }
+
+/* Code colours (markdown/highlight.ts; @lezer/highlight's class names). */
+.mdCode .tok-keyword, .mdCode .tok-operatorKeyword, .mdCode .tok-controlKeyword, .mdCode .tok-moduleKeyword { color: #c678dd; }
+.mdCode .tok-string, .mdCode .tok-string2, .mdCode .tok-inserted { color: #98c379; }
+.mdCode .tok-number, .mdCode .tok-bool, .mdCode .tok-atom, .mdCode .tok-literal { color: #d19a66; }
+.mdCode .tok-comment, .mdCode .tok-meta { color: #7f848e; font-style: italic; }
+.mdCode .tok-typeName, .mdCode .tok-className, .mdCode .tok-namespace { color: #e5c07b; }
+.mdCode .tok-variableName.tok-definition, .mdCode .tok-propertyName.tok-definition, .mdCode .tok-function, .mdCode .tok-macroName { color: #61afef; }
+.mdCode .tok-propertyName { color: #e06c75; }
+.mdCode .tok-operator, .mdCode .tok-punctuation { color: #abb2bf; }
+.mdCode .tok-deleted, .mdCode .tok-invalid { color: #e06c75; }
+.mdCode .tok-heading, .mdCode .tok-strong { font-weight: 700; }
+.mdCode .tok-emphasis { font-style: italic; }
+.mdCode .tok-link, .mdCode .tok-url { color: #56b6c2; }

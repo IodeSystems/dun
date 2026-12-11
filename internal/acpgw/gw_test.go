@@ -35,7 +35,8 @@ func TestMain(m *testing.M) {
 // exits mid-turn; "read PATH [LINE LIMIT]" and "write PATH\nCONTENT" call
 // fs/read_text_file and fs/write_text_file and answer with what they got
 // ("read:CONTENT", "wrote", or "error:MESSAGE"); "locate PATH LINE" sends
-// a tool call with that location; "echo TEXT" answers TEXT in pieces. session/load is not supported, so a
+// a tool call with that location; "echo TEXT" answers TEXT in pieces;
+// "tools" runs a command with long output and edits a file. session/load is not supported, so a
 // reattach that works was the gateway's.
 func fakeAgent() {
 	in := bufio.NewScanner(os.Stdin)
@@ -103,6 +104,26 @@ func fakeAgent() {
 					send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": p.SessionID,
 						"update": map[string]any{"sessionUpdate": "tool_call", "toolCallId": "loc1", "title": "Read " + f[1], "kind": "read",
 							"status": "completed", "locations": []any{map[string]any{"path": f[1], "line": line}}}}})
+					send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
+					break
+				}
+				if text == "tools" { // a command with long output, then an edit
+					out := ""
+					for i := 1; i <= 30; i++ {
+						out += "ok  \tpkg/" + strconv.Itoa(i) + "\t0.01s\n"
+					}
+					tc := func(u map[string]any) {
+						send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": p.SessionID, "update": u}})
+					}
+					tc(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "run1", "title": "Run the tests", "kind": "execute", "status": "in_progress",
+						"rawInput": map[string]any{"command": "go test ./..."}})
+					tc(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "run1", "status": "completed",
+						"content": []any{map[string]any{"type": "content", "content": map[string]any{"type": "text", "text": out}}}})
+					old := "package a\n\nfunc A() int {\n\treturn 1\n}\n"
+					tc(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "ed1", "title": "Edit a.go", "kind": "edit", "status": "completed",
+						"locations": []any{map[string]any{"path": "src/a.go", "line": 4}},
+						"content": []any{map[string]any{"type": "diff", "path": "src/a.go", "oldText": old,
+							"newText": "package a\n\n// A answers.\nfunc A() int {\n\treturn 2\n}\n"}}})
 					send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
 					break
 				}

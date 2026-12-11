@@ -11,9 +11,16 @@ export interface ToolCall {
   title: string;
   kind?: string;
   status: string; // pending, in_progress, completed, failed
-  content: string[]; // text, diffs and terminals, rendered to text
+  content: ToolPart[]; // what the call produced: text, edits, terminals
   locations: { path: string; line?: number }[];
+  rawInput?: any; // the agent's own input to the tool (a command, a pattern)
 }
+
+/** One piece of a tool call's content (ACP ToolCallContent), kept whole. */
+export type ToolPart =
+  | { type: "text"; text: string }
+  | { type: "diff"; path: string; oldText: string | null; newText: string }
+  | { type: "terminal"; terminalId: string };
 
 export interface PlanEntry {
   content: string;
@@ -93,16 +100,25 @@ function blockText(b: any): string {
   }
 }
 
-function toolContent(c: any): string {
-  if (!c) return "";
-  if (c.type === "content") return blockText(c.content);
-  if (c.type === "diff") {
-    const oldN = (c.oldText ?? "").split("\n").length;
-    const newN = (c.newText ?? "").split("\n").length;
-    return `${c.path}: ${c.oldText == null ? "new file, " + newN + " lines" : oldN + " → " + newN + " lines"}`;
+/** A tool call content item as a part, or null when it says nothing. */
+export function toolPart(c: any): ToolPart | null {
+  if (!c) return null;
+  if (c.type === "content") {
+    const text = blockText(c.content);
+    return text ? { type: "text", text } : null;
   }
-  if (c.type === "terminal") return `[terminal ${c.terminalId}]`;
-  return "";
+  if (c.type === "diff") return { type: "diff", path: c.path ?? "", oldText: c.oldText ?? null, newText: c.newText ?? "" };
+  if (c.type === "terminal") return { type: "terminal", terminalId: String(c.terminalId ?? "") };
+  return null;
+}
+
+const parts = (cs: any[]): ToolPart[] => cs.map(toolPart).filter((p): p is ToolPart => !!p);
+
+/** A tool call's content as one line of text (previews). */
+export function partText(p: ToolPart): string {
+  if (p.type === "text") return p.text;
+  if (p.type === "diff") return `${p.path}: ${p.oldText === null ? "new file" : "edited"}`;
+  return "terminal";
 }
 
 /** Appends a chunk, joining it to the last item when it is of the same kind. */
@@ -131,8 +147,9 @@ export function applyUpdate(s: Session, u: any): Session {
         title: u.title ?? "tool",
         kind: u.kind,
         status: u.status ?? "pending",
-        content: (u.content ?? []).map(toolContent).filter(Boolean),
+        content: parts(u.content ?? []),
         locations: u.locations ?? [],
+        rawInput: u.rawInput,
       };
       const seen = s.tools[t.id];
       return { ...s, tools: { ...s.tools, [t.id]: t }, items: seen ? s.items : [...s.items, { kind: "tool", id: t.id }] };
@@ -144,8 +161,9 @@ export function applyUpdate(s: Session, u: any): Session {
         title: u.title ?? old.title,
         kind: u.kind ?? old.kind,
         status: u.status ?? old.status,
-        content: u.content ? u.content.map(toolContent).filter(Boolean) : old.content,
+        content: u.content ? parts(u.content) : old.content,
         locations: u.locations ?? old.locations,
+        rawInput: u.rawInput ?? old.rawInput,
       };
       const seen = s.tools[t.id];
       return { ...s, tools: { ...s.tools, [t.id]: t }, items: seen ? s.items : [...s.items, { kind: "tool", id: t.id }] };

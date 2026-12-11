@@ -5,10 +5,11 @@
 // the session's directory), other schemes are not followed. Images are
 // shown as links: a message does not fetch from other hosts.
 
-import { memo, useState, type ReactNode } from "react";
+import { memo, useEffect, useState, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { openFile } from "../editor/open";
+import { highlight, type Piece } from "./highlight";
 import { linkTarget } from "./links";
 
 const plugins = [remarkGfm];
@@ -24,6 +25,17 @@ function textOf(n: ReactNode): string {
 function CodeBlock({ lang, children }: { lang: string; children: ReactNode }) {
   const [copied, setCopied] = useState(false);
   const text = textOf(children).replace(/\n$/, "");
+  const [pieces, setPieces] = useState<Piece[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    // While a reply streams the block grows: colour it once it rests.
+    const t = setTimeout(() => void highlight(text, lang).then((p) => live && setPieces(p)), 120);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [text, lang]);
+  const shown = pieces && pieces.map((p) => p.text).join("") === text ? pieces : null;
   return (
     <div className="mdCode">
       <div className="mdCodeHead">
@@ -42,7 +54,11 @@ function CodeBlock({ lang, children }: { lang: string; children: ReactNode }) {
         </button>
       </div>
       <pre>
-        <code>{text}</code>
+        <code>
+          {shown
+            ? shown.map((p, i) => (p.cls === "\n" ? "\n" : p.cls ? <span key={i} className={p.cls}>{p.text}</span> : p.text))
+            : text}
+        </code>
       </pre>
     </div>
   );

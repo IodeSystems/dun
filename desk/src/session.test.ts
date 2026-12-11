@@ -35,7 +35,7 @@ describe("session", () => {
     s = applyUpdate(s, { sessionUpdate: "plan", entries: [{ content: "step", status: "in_progress" }] });
     s = applyUpdate(s, { sessionUpdate: "available_commands_update", availableCommands: [{ name: "plan" }] });
     s = applyUpdate(s, { sessionUpdate: "current_mode_update", currentModeId: "ask" });
-    expect(s.tools.t2.content).toEqual(["/w/a.go: 2 → 3 lines"]);
+    expect(s.tools.t2.content).toEqual([{ type: "diff", path: "/w/a.go", oldText: "a\nb", newText: "a\nb\nc" }]);
     expect(s.plan[0].status).toBe("in_progress");
     expect(s.commands[0].name).toBe("plan");
     expect(s.mode).toBe("ask");

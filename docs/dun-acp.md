@@ -633,12 +633,42 @@ chat (headings, lists, bold/italic, links, code)."
   (`javascript:`, `data:`, `//host`) is shown as plain text, not a link.
 - **Images** show as links ("🖼 alt"): a message does not fetch from
   other hosts.
-- **Code**: fenced blocks have their language and a Copy button; inline
-  code is set apart. No syntax colouring yet.
+- **Code**: fenced blocks have their language, a Copy button and syntax
+  colours from the editor's own parsers (`highlight.ts`:
+  `@codemirror/language-data` finds the language by its fence name and
+  loads it on first use; `@lezer/highlight`'s class names, coloured as the
+  editor's theme). An unknown language stays plain; a block is coloured
+  once it rests while a reply streams.
 - Tests: `markdown.test.tsx` (the elements, raw HTML, unsafe links, file
   links and lines). Checked in headless Chrome at 1440x900 and 390x844
   with a streamed reply (the fake agent's `echo`), and a file link opening
   the editor.
+
+### Tool calls
+
+Tool calls were a title, a status and their content flattened to text (an
+edit read "a.go: 2 → 3 lines"). `desk/src/tools/` now keeps the content
+whole (`session.ts` `ToolPart`: text, diff, terminal) and the agent's
+`rawInput`:
+
+- **The card**: the call's kind (read, edit, run, search, …), title and
+  status; for a command, `$ command` from `rawInput.command`; the files it
+  touched, each opening in an editor at its line.
+- **Edits** as diffs (`diff.ts`: a line LCS with the common ends trimmed,
+  replaced by "all removed, all added" past 4M cells): line numbers both
+  sides, colours, three lines of context and "N unchanged lines" between
+  hunks, `+added −removed`; a new file shown whole. The path opens the
+  file at the first change.
+- **Output** folds past 12 lines ("Show all N lines"), a diff past 40 rows.
+  On the phone neither scrolls inside the page.
+- **Permission questions** show what is asked the same way: the edit's
+  diff or the command, so an edit is approved having seen it.
+- Terminals (`terminal/*`) are not offered to agents yet; a terminal part
+  says so.
+- Tests: `diff.test.ts`, `toolcard.test.ts`; the fake agent's `tools`
+  prompt (a command with 30 lines of output, an edit) checked in headless
+  Chrome at both sizes, including the cards' height (a flex log had
+  squashed them to a line).
 
 ## Build order
 

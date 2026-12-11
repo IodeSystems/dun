@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { attach, type Attachment } from "../attach";
 import { Markdown } from "../markdown/Markdown";
-import { absolute, openFile, openFiles } from "../editor/open";
-import { status, type Ask } from "../session";
+import { openFiles } from "../editor/open";
+import { status, toolPart, type Ask, type ToolPart } from "../session";
+import { commandOf, ToolCard, ToolParts } from "../tools/ToolCard";
 import * as store from "../store";
 
 export function SessionTile({ sessionId }: { sessionId: string }) {
@@ -138,25 +139,7 @@ export function SessionTile({ sessionId }: { sessionId: string }) {
           if (it.kind !== "tool") return null;
           const t = s.tools[it.id];
           if (!t) return null;
-          return (
-            <div key={i} className="tool">
-              <div className="toolHead mono">
-                <span className={"tstat " + t.status}>{label(t.status)}</span>
-                <span>{t.title}</span>
-              </div>
-              {t.locations.length > 0 && (
-                <div className="locs">
-                  {t.locations.map((l, j) => (
-                    <button key={j} className="loc mono" title="Open in an editor" onClick={() => openFile(absolute(l.path, s.cwd), { line: l.line ?? undefined })}>
-                      {l.path.startsWith(s.cwd + "/") ? l.path.slice(s.cwd.length + 1) : l.path}
-                      {l.line ? `:${l.line}` : ""}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {t.content.length > 0 && <div className="toolBody mono">{t.content.join("\n")}</div>}
-            </div>
-          );
+          return <ToolCard key={i} t={t} cwd={s.cwd} />;
         })}
         {s.plan.length > 0 && (
           <div className="plan">
@@ -168,7 +151,7 @@ export function SessionTile({ sessionId }: { sessionId: string }) {
             ))}
           </div>
         )}
-        {s.ask && <AskCard ask={s.ask} />}
+        {s.ask && <AskCard ask={s.ask} cwd={s.cwd} />}
         {s.ended && <div className="msg note">This session ended: {s.ended}.</div>}
       </div>
       <form
@@ -271,15 +254,11 @@ export function SessionTile({ sessionId }: { sessionId: string }) {
   );
 }
 
-function label(s: string) {
-  return s === "completed" ? "done" : s === "in_progress" ? "running" : s;
-}
-
 // Permission options: refusals on the left, then the broader allows, the
 // narrowest allow on the right as the primary action.
 const order: Record<string, number> = { reject_always: 0, reject_once: 1, allow_always: 2, allow_once: 3 };
 
-function AskCard({ ask }: { ask: Ask }) {
+function AskCard({ ask, cwd }: { ask: Ask; cwd: string }) {
   const p = ask.params;
   const opts: { optionId: string; name: string; kind: string }[] = [...(p.options ?? [])].sort((a, b) => (order[a.kind] ?? 2) - (order[b.kind] ?? 2));
   const allowIdx = opts.map((o) => o.kind.startsWith("reject")).lastIndexOf(true);
@@ -287,13 +266,9 @@ function AskCard({ ask }: { ask: Ask }) {
   return (
     <div className="ask" role="group" aria-label="The agent asks">
       <div className="askHead">{title}</div>
-      {p.toolCall?.content?.map((c: any, i: number) =>
-        c.type === "content" && c.content?.type === "text" ? (
-          <div key={i} className="askBody mono">
-            {c.content.text}
-          </div>
-        ) : null,
-      )}
+      {/* What is asked for: the edit as a diff, the command, its text. */}
+      {commandOf({ kind: p.toolCall?.kind, rawInput: p.toolCall?.rawInput }) && <div className="tcmd mono">$ {commandOf({ kind: p.toolCall?.kind, rawInput: p.toolCall?.rawInput })}</div>}
+      <ToolParts parts={(p.toolCall?.content ?? []).map(toolPart).filter((x: ToolPart | null): x is ToolPart => !!x)} cwd={cwd} />
       <div className="askButtons">
         {opts.map((o, i) => (
           <span key={o.optionId} className="askSlot">
