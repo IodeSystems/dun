@@ -6,6 +6,7 @@ import { useSyncExternalStore } from "react";
 import { AcpConn, AcpError, agentURL, type ConnState } from "./acp";
 import { connKey, cwdKey, migrateWins, sessionKey, type AgentInfo, type HostInfo } from "./hosts";
 import { focusedOf, phoneNow, syncMru } from "./phone/model";
+import { onBrowserNote } from "./browser/open";
 import { applyInfo, applyUpdate, newSession, type Session } from "./session";
 import * as wm from "./wm";
 
@@ -21,7 +22,8 @@ export type Win =
   | { id: string; kind: "session"; host: string; workspace: string; agent: string; sessionId: string; cwd: string }
   | { id: string; kind: "editor"; host: string; path: string } // editor/
   | { id: string; kind: "files"; host: string; root: string; path: string } // tiles/FilesTile.tsx
-  | { id: string; kind: "terminal"; host: string; cwd: string; shell?: string }; // term/: shell is the gateway's id once started
+  | { id: string; kind: "terminal"; host: string; cwd: string; shell?: string } // term/: shell is the gateway's id once started
+  | { id: string; kind: "browser"; host: string; browser: string; agent?: string; sessionId?: string }; // browser/
 
 export type Mode = null | "window" | "resize";
 
@@ -291,6 +293,7 @@ function onConnState(host: string, agent: string, s: ConnState) {
 
 function onNotify(host: string, agent: string, method: string, p: any) {
   if (!p?.sessionId) return;
+  if (method === "_dunacp/browser") return onBrowserNote(host, agent, p); // the agent used its browser
   const key = sessionKey(host, agent, p.sessionId);
   if (!state.sessions[key]) return;
   switch (method) {

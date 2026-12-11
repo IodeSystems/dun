@@ -535,8 +535,8 @@ func TestBrowserMCP(t *testing.T) {
 	if r = <-ch; !strings.Contains(r.text(), "refused") {
 		t.Errorf("refused post: %+v", r)
 	}
-	if strings.HasPrefix(w.info().URL, other.URL) && w.info().Title == "Posted" {
-		t.Error("the refused form was posted")
+	if inf := w.info(); inf.URL != page.URL+"/" {
+		t.Errorf("after a refused post the window is at %s, want the page it was on", inf.URL)
 	}
 	_, _ = callTool(endpoint, auth, "browser_navigate", map[string]any{"url": page.URL})
 	ch = clickAsync()

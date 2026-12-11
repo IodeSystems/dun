@@ -5168,3 +5168,66 @@ the design the coordinator handed over:
 - **Keys in a terminal are the shell's**, except Ctrl/Cmd+K (the switcher)
   and Shift twice (window mode). Ctrl+P is the shell's history there, so
   the finder is Cmd+P only while a terminal has the focus.
+
+## dun-acp's cobrowsing: CDP on a pipe, MCP over HTTP or a stdio shim (2026-12-10)
+
+Choices made building cobrowsing (`dun-acp.md` "Cobrowsing as built"), on
+the design's CDP-first order (the proxied iframe is later):
+
+- **The gateway speaks CDP itself, not through chromedp.** It needs about
+  a dozen methods and events (targets, contexts, screencast, input,
+  Fetch, Runtime.evaluate); `cdp.go` is 250 lines over the WebSocket
+  package the gateway already uses. chromedp would bring its generated
+  protocol packages for that.
+- **The browser it starts is driven over `--remote-debugging-pipe`, not a
+  port.** A debugging port on 127.0.0.1 can be driven by any local user,
+  with every page's cookies. The pipe is the gateway's alone, and there is
+  no port to find or collide on.
+- **The sandbox is never turned off by default.** `no_sandbox` in
+  browser.json is the person's choice, documented with why it exists
+  (Ubuntu 23.10 and later restrict the user namespaces Chromium's sandbox
+  needs); when the browser fails to start for that reason the error says
+  so and names the setting. The tests and the headless check turn it off,
+  loading only their own pages.
+- **One browser per gateway, one browser context per window.** A window
+  has its own cookies and storage, and closing it disposes of its context
+  only. Attached to a person's Chrome (`cdp_url`), windows open in its
+  default context instead, since keeping their logins is why they attach;
+  the gateway then closes its tabs and leaves the browser running.
+- **The agent's MCP server is HTTP when the agent says it takes HTTP, else
+  a stdio shim.** ACP says a client may offer an HTTP server only to an
+  agent whose `mcpCapabilities.http` is true, and every agent takes stdio.
+  HTTP is served by the gateway itself at `/browser/mcp`, a host-scoped
+  route, with the session's secret as a bearer token (in a header, out of
+  URLs and logs). The shim (`dun-acp mcp-shim`) carries stdio lines to the
+  same endpoint with the secret in its environment. dun takes HTTP servers
+  but does not say so, so it gets the shim (an issue asks for the
+  capability).
+- **A secret per session, bound when session/new answers.** The secret is
+  minted when the request passes through and bound to the session id the
+  agent answers with; a refused session/new forgets it. The gateway's own
+  token does not open the MCP endpoint, and the secret opens nothing else.
+- **While the person has taken over, the agent's actions fail at once**
+  with a message saying so, rather than waiting: a tool call that hangs
+  for as long as the person browses would stall the agent's turn with no
+  word to it. Reading the page, screenshots and waiting still work, as
+  they change nothing.
+- **Questions wait for the person, up to five minutes**, and are put to
+  the window, not the session: running script (allow once, for this site,
+  or refuse) and a document request that is not GET or HEAD to an origin
+  the window's main frame has not been at, caught with Fetch at the
+  request stage. A refused post is aborted, so the page stays where it
+  was. Only while the agent drives: the person's own posts are theirs.
+- **The screencast goes at the slowest watcher's pace.** Frames are acked
+  once every desk watching has sent the latest; one not yet sent is
+  replaced by a newer one, not queued. Every frame is acked (the browser
+  keeps two in flight and stalls on a lost ack). With no one watching the
+  screencast stops.
+- **The page is the size of the tile that last said its size.** Several
+  desks of different sizes watch one page; each shows it scaled to fit.
+- **Only http, https and about:blank load**, from the URL bar and the
+  agent's tools: `file:` would show the gateway's host's files outside the
+  sessions' roots.
+- **An agent's first browser action opens the window beside its session
+  without moving the focus** (focus moves only by a key or a click); the
+  gateway says so with `_dunacp/browser`, again when it asks something.

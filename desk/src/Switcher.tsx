@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { browserRows } from "./browser/open";
 import { basename, editorWins, openFile, openFiles } from "./editor/open";
 import * as editor from "./editor/state";
 import { matchHost, winSessionKey } from "./hosts";
@@ -67,6 +68,7 @@ export function Switcher() {
     const terms = terminalRows(st);
     for (const r of terms.open) rows.push({ kind: "window", ...r, rank: 4.6 });
     for (const r of [...terms.dirs, ...terms.hosts]) rows.push({ kind: "new", ...r, rank: 6.5 });
+    rows.push(...browserRows(st));
     // A new-session row per agent on every host that answered.
     for (const h of st.hosts) {
       if (!h.reachable) continue;

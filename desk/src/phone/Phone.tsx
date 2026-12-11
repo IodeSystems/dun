@@ -6,6 +6,7 @@
 // own; the tiles' tree is kept for the desktop.
 
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { BrowserTile } from "../browser/BrowserTile";
 import { Finder } from "../editor/Finder";
 import * as editor from "../editor/state";
 import { connKey, filesHostOf, winSessionKey, winTitle } from "../hosts";
@@ -41,6 +42,7 @@ function look(st: store.State, id: string): Look {
   if (w.kind === "editor") return { title, sub: w.path, dot: editor.hooks.status?.(w.host, w.path) ?? "none" };
   if (w.kind === "files") return { title, sub: w.path, dot: "none" };
   if (w.kind === "terminal") return { title, sub: w.cwd, dot: "none" };
+  if (w.kind === "browser") return { title, sub: w.host, dot: "none" };
   const s = st.sessions[winSessionKey(w)];
   return { title, sub: s?.title ? `${s.title} · ${w.cwd}` : w.cwd, dot: s ? status(s) : "disconnected" };
 }
@@ -257,6 +259,8 @@ export function Phone() {
               <Suspense fallback={<div className="pane muted">Loading the terminal…</div>}>
                 <TerminalTile key={win.id} win={win} focused={!overview && !dialog} />
               </Suspense>
+            ) : win.kind === "browser" ? (
+              <BrowserTile key={win.id} win={win} focused={!overview && !dialog} />
             ) : (
               <SessionTile skey={winSessionKey(win)} />
             )}

@@ -946,6 +946,148 @@ Not yet: the agent's terminal in a tile of its own (xterm), copying a
 terminal's text on a phone, a terminal moving with a session to another
 host.
 
+## Cobrowsing as built
+
+Code: `internal/acpgw/cdp.go` (a CDP client), `browser.go` (the browser,
+its windows, questions), `browserhttp.go` (routes, the windows'
+WebSocket), `browsermcp.go` (the offer in session/new, the MCP endpoint,
+the stdio shim), `browsertools.go` (the tools); `desk/src/browser/`. The
+design's first way, CDP; the proxied iframe is not built.
+
+- **The browser**: one per gateway, started on first use and killed with
+  the gateway (its process group; on Linux also if the gateway dies). It
+  is found from `browser.json` in the gateway's home:
+
+      {"command": "/path/to/chrome", "args": [], "no_sandbox": false, "cdp_url": ""}
+
+  every field optional. With no `command`: `chromium`, `chromium-browser`,
+  `google-chrome`, `google-chrome-stable`, `chrome` or
+  `chrome-headless-shell` on PATH, else Playwright's newest headless shell
+  or Chromium (`~/.cache/ms-playwright`, `~/Library/Caches/ms-playwright`
+  on a Mac). It runs headless with its profile in `<home>/browser/profile`
+  and CDP on a pipe (`--remote-debugging-pipe`), not a port.
+  - **The sandbox**: Chromium's sandbox needs unprivileged user
+    namespaces, which Ubuntu 23.10 and later restrict unless an AppArmor
+    profile allows the binary (Playwright's headless shell has none). The
+    browser then fails to start; the gateway's error says so and names
+    `"no_sandbox": true`, which runs pages with the gateway's own rights.
+    It is never turned off by default.
+  - **A person's own Chrome**: `"cdp_url": "http://127.0.0.1:9222"` (a
+    Chrome started with `--remote-debugging-port=9222`) or its `ws://`
+    URL. Windows then open as tabs in its default context, with the
+    person's logins; the gateway closes its tabs when it stops and leaves
+    the browser running.
+- **Windows**: each its own browser context (cookies, storage), made at
+  1280x800 until a desk says its tile's size. Routes, host-scoped
+  (`/h/<host>/browser/…` reaches another host's browser, whose localhost
+  is that host's):
+  - `GET /browser/windows`; `POST /browser/windows` with `{}` (a person's
+    window) or `{"agent", "sessionId"}` (that session's, made once);
+    `GET` and `DELETE /browser/windows/<id>` (closing closes its page and
+    context, nothing else);
+  - `GET /browser/windows/<id>/ws`: the gateway sends `{"t":"state",
+    url, title, loading, canGoBack, canGoForward, driver, agent?,
+    sessionId?, asks, width, height, gone?}` on every change, `{"t":
+    "frame", data, meta}` (a JPEG screencast frame, base64, with CDP's
+    metadata) and `{"t":"error", message}`; the desk sends `resize` (its
+    tile's size, device pixel ratio, and whether it is a phone: mobile
+    emulation and touch), `mouse`, `wheel`, `key`, `text` (IME and paste),
+    `nav`, `back`, `forward`, `reload`, `stop`, `take`, `give`, `answer`.
+  - The screencast runs while a desk watches, at the size of the tile
+    that last said its size (others show it scaled to fit), and goes at
+    the pace of the slowest desk: frames are acked once every desk has
+    sent the newest, and a frame a desk has not sent yet is replaced by
+    the next.
+  - Input and navigation reach the page only while the person drives: in
+    a person's own window always; in a session's, after **Take over**,
+    until **Give back**. Only http, https and about:blank load (not
+    `file:`); a typed URL gets `https://`, or `http://` for localhost and
+    127.x. A page's `alert()` and `confirm()` are accepted, as no one is
+    there to answer them.
+- **The agent's tools**: in `session/new` and `session/load` going to the
+  agent, the gateway adds `dun-acp-browser` to `mcpServers`, bound to the
+  session by a secret (32 random bytes) made then and bound when the
+  agent answers with the session's id:
+  - **HTTP** when the agent's `agentCapabilities.mcpCapabilities.http` is
+    true: `{"type":"http","url":"http://127.0.0.1:<port>/browser/mcp",
+    "headers":[{"name":"Authorization","value":"Bearer <secret>"}]}`.
+    Streamable HTTP, answered as JSON (no SSE stream): `initialize`,
+    `ping`, `tools/list`, `tools/call`. Only the secret opens it; the
+    gateway's token does not.
+  - **Else stdio**, which every ACP agent takes: `dun-acp mcp-shim`, with
+    `DUN_ACP_MCP_URL` and `DUN_ACP_MCP_SECRET` in its environment, which
+    posts each line to that endpoint and writes the answers back.
+  - The URL is the address `serve` listens on (a wildcard as loopback), so
+    an agent on this host reaches it; an agent run elsewhere (`ssh` in its
+    command) cannot. A session's browser belongs on its workspace host;
+    they are the same today, and `Agent.offerBrowser` is where an offer
+    naming another host's gateway would go.
+  - Tools, each on the session's window (made on first use, driven by the
+    agent): `browser_navigate`, `browser_back`, `browser_forward`,
+    `browser_reload`, `browser_click` (a CSS selector, visible text, or
+    viewport coordinates; scrolled into view; waits for a navigation it
+    starts), `browser_type` (into a selector or the focused element;
+    `clear`, `submit`), `browser_press` (`Enter`, `Control+a`),
+    `browser_scroll`, `browser_read` (the text, and an outline of
+    headings, links, buttons, fields and forms, each with a selector),
+    `browser_screenshot` (a PNG, as an image), `browser_eval` (the value
+    as JSON, promises awaited), `browser_wait` (a selector, a text, or the
+    next load). Actions answer with where the page is now.
+  - The agent's first use tells the session's desks
+    (`_dunacp/browser`, `{sessionId, browserId, reason: "opened"}`); a desk
+    not showing the window opens it beside the session without moving the
+    focus (on the phone, a window in the recents, and a toast).
+- **Asking first**, in the window, with Refuse on the left and Allow for
+  this site, then Allow once (primary), on the right; the tool call waits
+  up to five minutes, and the desk is told again (`reason: "ask"`):
+  - `browser_eval`, unless the person allowed script on the page's origin;
+  - a document request that is not GET or HEAD (a form posted, a POST
+    navigation) to an origin the window's main frame has not been at,
+    while the agent drives; refused, it is aborted and the page stays
+    where it was, and the tool says the person refused.
+- **While the person has taken over**, the agent's actions fail at once:
+  "the person has taken over this browser window: your actions are
+  refused until they give it back". `browser_read`, `browser_screenshot`
+  and `browser_wait` still work.
+- **The desk**: a `browser` window (`{host, browser, agent?, sessionId?}`)
+  with Back, Forward, Reload (Stop while loading), the URL bar, "agent is
+  driving" or "You are driving" and Take over or Give back for a
+  session's window, the screencast scaled to the tile, and the questions
+  over it. The mouse, the wheel and keys map to the page's CSS pixels
+  (`browser/input.ts`, the page's zoom on a phone included). Keys go to
+  the page from a hidden field while the tile is focused and the person
+  drives, so IME composition and pasting work; Shift twice and Ctrl/Cmd+K
+  are still the desk's. On the phone a tap clicks (and raises the
+  keyboard) and a drag scrolls. A window whose browser closed (or whose
+  gateway restarted) offers a new one in its place. Opened from the hosts
+  window's **Browser** per host, the switcher ("Browser @ host", "Browser:
+  agent @ host" for each session's, and the open ones by page title), and
+  the agent's first use.
+- **Tests**: `internal/acpgw/browser_test.go`, with a real headless
+  browser (skipped, saying how to get one, where there is none) against
+  local pages: a window, its screencast at the tile's size, clicks and
+  keys, the URL bar and Back, `file:` refused, closing one window leaving
+  the other and the browser, the browser gone with the gateway; the MCP
+  endpoint (only its secret opens it), every tool, script asked and
+  refused then allowed for the site, a post to a new origin asked and
+  refused then allowed, actions refused while taken over; the fake agent
+  driving the browser through the server it was offered; the offer (HTTP
+  or the shim, bound and forgotten); the shim; a window on another host
+  through the relay. `desk/src/browser/input.test.ts`: the coordinates and
+  keys. Checked end to end in headless Chrome (a gateway with the fake
+  agent): a browser from the hosts window, the URL bar, a click and typed
+  and IME text reaching the page, Shift twice and Ctrl+K from the page,
+  Back, the switcher's rows, an agent's first `browse` opening its window
+  beside the session with the focus kept, a click refused while the agent
+  drives, Take over and a click, the agent refused while taken over,
+  script asked and allowed, a post to a new site asked and refused, and on
+  a phone (390x844) a tap after Take over and an agent's click on a page
+  shown zoomed out.
+
+Not yet: the proxied iframe; downloads, file choosers and pop-up windows
+(a page's `window.open` makes a page no window shows); several pages
+(tabs) in one window; dun's ACP agent offering `mcpCapabilities.http`.
+
 ## Build order
 
 1. **Gateway, one host:**

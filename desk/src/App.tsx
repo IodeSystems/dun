@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { BrowserTile } from "./browser/BrowserTile";
 import { Finder } from "./editor/Finder";
 import * as editor from "./editor/state";
 import { winSessionKey, winTitle } from "./hosts";
@@ -234,6 +235,8 @@ function Tile({ leaf }: { leaf: wm.Leaf }) {
           <Suspense fallback={<div className="pane muted">Loading the terminal…</div>}>
             <TerminalTile key={win.id} win={win} focused={focused} />
           </Suspense>
+        ) : win.kind === "browser" ? (
+          <BrowserTile key={win.id} win={win} focused={focused} />
         ) : (
           <SessionTile skey={winSessionKey(win)} />
         )}

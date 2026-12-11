@@ -3,6 +3,7 @@
 // agent, or why it cannot be reached.
 
 import { useEffect, useState } from "react";
+import { openBrowser } from "../browser/open";
 import { connKey, type HostInfo } from "../hosts";
 import * as store from "../store";
 import { openTerminal } from "../term/open";
@@ -56,6 +57,9 @@ function HostSection({ h, conns }: { h: HostInfo; conns: Record<string, string> 
         <span className="grow" />
         <button className="tbtn" disabled={!h.reachable || !h.home} title={`A shell on ${h.name}, in ${h.home ?? "its home"}`} onClick={() => openTerminal(h.name, h.home ?? "")}>
           Terminal
+        </button>
+        <button className="tbtn hostBrowser" disabled={!h.reachable} onClick={() => void openBrowser(h.name, "right")} title={`A browser on ${h.name}: its localhost is ${h.name}'s`}>
+          Browser
         </button>
       </h3>
       {h.reachable ? (

@@ -322,7 +322,7 @@ func (w *bwin) state(ctx context.Context, p string) (map[string]any, error) {
 // the person is asked about a form it posts).
 func (w *bwin) act(ctx context.Context, f func() error) (map[string]any, error) {
 	w.mu.Lock()
-	nav, load := w.navCh, w.loadCh
+	nav, load, stop := w.navCh, w.loadCh, w.stopCh
 	refused := w.refused
 	w.mu.Unlock()
 	if err := f(); err != nil {
@@ -336,7 +336,7 @@ func (w *bwin) act(ctx context.Context, f func() error) (map[string]any, error) 
 	}
 	select {
 	case <-nav:
-		w.waitLoad(ctx, load, 15*time.Second)
+		w.waitLoad(ctx, load, stop, 15*time.Second)
 	default:
 	}
 	w.mu.Lock()
@@ -349,14 +349,17 @@ func (w *bwin) act(ctx context.Context, f func() error) (map[string]any, error) 
 	return w.state(ctx, note)
 }
 
-// waitLoad waits for load to close, up to limit, and on while the person
-// is being asked something.
-func (w *bwin) waitLoad(ctx context.Context, load chan struct{}, limit time.Duration) {
+// waitLoad waits for the page to load (or its loading to stop: a
+// navigation that failed or was refused), up to limit, and on while the
+// person is being asked something.
+func (w *bwin) waitLoad(ctx context.Context, load, stop chan struct{}, limit time.Duration) {
 	t := time.NewTimer(limit)
 	defer t.Stop()
 	for {
 		select {
 		case <-load:
+			return
+		case <-stop:
 			return
 		case <-ctx.Done():
 			return

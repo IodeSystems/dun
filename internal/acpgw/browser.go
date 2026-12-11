@@ -485,7 +485,7 @@ func (h *browserHub) open(ctx context.Context, agent, sid string) (w *bwin, crea
 		url: "about:blank", driver: "person", agent: agent, sid: sid,
 		visited: map[string]bool{}, scriptOK: map[string]bool{}, viewers: map[*bviewer]bool{},
 		vw: defaultViewW, vh: defaultViewH, dpr: 1,
-		loadCh: make(chan struct{}), navCh: make(chan struct{}), goneCh: make(chan struct{}),
+		loadCh: make(chan struct{}), stopCh: make(chan struct{}), navCh: make(chan struct{}), goneCh: make(chan struct{}),
 	}
 	if agent != "" {
 		w.driver = "agent"
@@ -617,6 +617,7 @@ type bwin struct {
 	dpr      float64
 	mobile   bool
 	loadCh   chan struct{} // closed at the next load
+	stopCh   chan struct{} // closed when the main frame next stops loading (loaded, failed or aborted)
 	navCh    chan struct{} // closed at the next main-frame navigation
 	gone     string        // why it closed; "" while open
 	goneCh   chan struct{}
@@ -782,6 +783,8 @@ func (w *bwin) event(method string, params json.RawMessage) {
 		if p.FrameID == w.targetID {
 			w.mu.Lock()
 			w.loading = false
+			close(w.stopCh)
+			w.stopCh = make(chan struct{})
 			w.mu.Unlock()
 			w.changed()
 		}
@@ -879,7 +882,7 @@ func (w *bwin) paused(params json.RawMessage) {
 		w.mu.Lock()
 		w.refused++
 		w.mu.Unlock()
-		_ = w.call(ctx, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
+		_ = w.call(ctx, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "Aborted"}, nil)
 	}
 }
 
@@ -944,7 +947,7 @@ func (w *bwin) answer(id, choice string) {
 
 // resize sets the page's size to a desk's tile's, and the screencast's.
 func (w *bwin) resize(ctx context.Context, width, height int, dpr float64, mobile bool) error {
-	width, height = clampInt(width, 200, 4096), clampInt(height, 150, 4096)
+	width, height = clampInt(width, 100, 4096), clampInt(height, 100, 4096)
 	if dpr < 1 || dpr != dpr {
 		dpr = 1
 	}
