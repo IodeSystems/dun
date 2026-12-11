@@ -975,6 +975,8 @@ Not yet: the agent's terminal in a tile of its own (xterm), copying a
 terminal's text on a phone, a terminal moving with a session to another
 host.
 
+**Ctrl+D closes the window** (Carl 2026-12-10): a shell that ends cleanly (exit code 0: Ctrl+D, `exit`) closes its terminal window, as a terminal emulator does. A shell that fails or is killed by a signal stays, with its status, and Enter starts a new one.
+
 ## Cobrowsing as built
 
 Code: `internal/acpgw/cdp.go` (a CDP client), `browser.go` (the browser,
