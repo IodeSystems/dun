@@ -20,12 +20,48 @@ export interface Logged {
   updated: string; // RFC 3339
   size: number;
   live: boolean;
+  /** One of dund's sessions the gateway does not hold (an editor's, the TUI's...). */
+  dund?: boolean;
+  /** Who started it: "IntelliJ IDEA", "terminal", "web", "dun-acp", "dun" (unknown). */
+  source?: string;
+  /** dund's: live (an engine, a client on it), idle (an engine, no client), saved; an agent's listed one: live (another process holds it), recent (changed just now), saved. */
+  status?: "live" | "idle" | "saved" | "recent";
+  /** The engine's state while it runs: busy, asking, idle. */
+  state?: string;
+  /** The clients attached now ("IntelliJ IDEA", "terminal"). */
+  clients?: string[];
+  /** One of an agent's own sessions (its session/list: Claude Code's), not the gateway's. */
+  listed?: boolean;
+  /** It looks open in another client: opening offers a fork (internal/acpgw/listed.go). */
+  inUse?: boolean;
+}
+
+/** What a host's gateway says of an agent's own list. */
+export interface ListedInfo {
+  shown: number;
+  asked: number;
+  more: boolean;
+  error?: string;
+}
+
+/** What a host's gateway says about dund's list (internal/acpgw/dundsessions.go). */
+export interface DundInfo {
+  up: boolean;
+  agent?: string;
+  total: number;
+  shown: number;
+  asked: number;
+  error?: string;
 }
 
 // ---- the hosts' logged sessions, kept for the page
 
 let logged: Record<string, Logged[]> = {}; // by host
+let dundInfo: Record<string, DundInfo | undefined> = {}; // by host
+let listedInfo: Record<string, Record<string, ListedInfo> | undefined> = {}; // by host, then agent
+let dundAsk: Record<string, number> = {}; // how many of dund's sessions to ask each host for
 let fetched: Record<string, number> = {};
+const DUND_PAGE = 30;
 const subs = new Set<() => void>();
 const FRESH_MS = 20_000;
 
@@ -38,18 +74,25 @@ export async function refreshLogged(host: string, force = false): Promise<void> 
   if (!force && Date.now() - (fetched[host] ?? 0) < FRESH_MS) return;
   fetched = { ...fetched, [host]: Date.now() };
   try {
-    const r = await gwFetch(hostPath(host, "sessions"), { credentials: "same-origin" });
+    const r = await gwFetch(hostPath(host, `sessions?dund=${dundAsk[host] ?? DUND_PAGE}&agents=${dundAsk[host] ?? DUND_PAGE}`), { credentials: "same-origin" });
     if (!r.ok) return; // an older gateway has no /sessions
     const j = await r.json();
     logged = { ...logged, [host]: (j.sessions ?? []).map((s: Omit<Logged, "host">) => ({ ...s, host })) };
+    dundInfo = { ...dundInfo, [host]: j.dund };
+    listedInfo = { ...listedInfo, [host]: j.listed };
     emit();
   } catch {
     /* unreachable: nothing to offer */
   }
 }
 
-/** The logged sessions of the reachable hosts, fetched as needed. */
-export function useLogged(st: Pick<State, "hosts">): Record<string, Logged[]> {
+/**
+ * The logged sessions of the reachable hosts (with dund's), fetched as
+ * needed: at once with fresh (a list just opened), else when a while old,
+ * and again every POLL_MS while the page shows (dund pushes no list
+ * changes; the gateway reuses a listing for 5 s).
+ */
+export function useLogged(st: Pick<State, "hosts">, fresh = false): Record<string, Logged[]> {
   const v = useSyncExternalStore(
     (f) => {
       subs.add(f);
@@ -59,9 +102,54 @@ export function useLogged(st: Pick<State, "hosts">): Record<string, Logged[]> {
   );
   const names = st.hosts.filter((h) => h.reachable).map((h) => h.name).join("\n");
   useEffect(() => {
-    for (const h of names.split("\n")) if (h) void refreshLogged(h);
-  }, [names]);
+    const all = (force: boolean) => {
+      for (const h of names.split("\n")) if (h) void refreshLogged(h, force);
+    };
+    all(fresh);
+    const t = setInterval(() => document.visibilityState === "visible" && all(false), POLL_MS);
+    return () => clearInterval(t);
+  }, [names, fresh]);
   return v;
+}
+
+const POLL_MS = 30_000;
+
+/** What host's gateway said of dund's list. */
+export function useDundInfo(): Record<string, DundInfo | undefined> {
+  return useSyncExternalStore(
+    (f) => {
+      subs.add(f);
+      return () => subs.delete(f);
+    },
+    () => dundInfo,
+  );
+}
+
+/** Whether host's dund has more sessions than were asked for. */
+export function hasMoreDund(info: DundInfo | undefined, listed?: Record<string, ListedInfo>): boolean {
+  return (!!info && info.total > info.asked) || Object.values(listed ?? {}).some((l) => l.more);
+}
+
+/** What host's gateway said of its agents' own lists. */
+export function listedInfoOf(host: string): Record<string, ListedInfo> | undefined {
+  return listedInfo[host];
+}
+
+/** Asks host for the next page of dund's sessions ("More…"). */
+export async function moreDund(host: string): Promise<void> {
+  dundAsk = { ...dundAsk, [host]: (dundAsk[host] ?? DUND_PAGE) + DUND_PAGE };
+  await refreshLogged(host, true);
+}
+
+/** A previous session's mark: who started it, and dund's state of it ("IntelliJ IDEA · live"). */
+export function sourceText(l: Logged): string {
+  if (l.listed) return `${l.source || l.agent} · ${l.status === "live" ? "in use" : l.status === "recent" ? "active just now" : "saved"}`;
+  if (!l.dund) {
+    const other = (l.clients ?? []).filter((c) => c !== "dun-acp");
+    return other.length ? `also open in ${other.join(", ")}` : "";
+  }
+  const st = l.status === "live" ? (l.state === "busy" ? "working" : l.state === "asking" ? "asking" : "live") : l.status === "idle" ? "idle" : "saved";
+  return `${l.source || "dun"} · ${st}`;
 }
 
 /** Forgets a session the desk ended, so it is not offered again. */

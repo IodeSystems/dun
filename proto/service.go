@@ -367,6 +367,12 @@ type SessionSummary struct {
 	// link hello's. "" when no engine runs or it has not said (`dun dund
 	// version` marks one that differs from the installed binary).
 	Engine string `json:"engine,omitempty"`
+	// Origin is the client the session started from: the first client
+	// that said what it is (client_state: tui, or acp and the editor's
+	// name), or web for one the HTTP API created. Kept across restarts;
+	// nil when no client said (a session from before origins, or a
+	// headless one).
+	Origin *ClientState `json:"origin,omitempty"`
 }
 
 // Session states (SessionSummary.State).
@@ -403,6 +409,9 @@ const (
 	ClientTUI      = "tui"
 	ClientACP      = "acp"
 	ClientHeadless = "headless"
+	// ClientWeb is an origin only: a session the HTTP API created (the web
+	// app, the phone app). No connection sends it.
+	ClientWeb = "web"
 )
 
 // SpinAfter is how long a session with prompts pending, an engine not busy

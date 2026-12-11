@@ -950,6 +950,26 @@ export function resumeSession(host: string, agent: string, sessionId: string, cw
 }
 
 /**
+ * Forks one of an agent's own sessions (one another client may have open,
+ * SessionList.tsx ForkAsk): a new session from the conversation so far. Its
+ * host loads the fork as it makes it, so session/load here replays the
+ * history from the host's log; the original stays as it is.
+ */
+export async function forkSession(host: string, agent: string, sessionId: string, cwd: string, how: "tab" | "right" | "down" = "right") {
+  const c = conn(host, agent);
+  await whenOpen(c);
+  let res: any;
+  try {
+    res = await c.request("session/fork", { sessionId, cwd, mcpServers: [] });
+  } catch (e) {
+    toast(`Could not fork the session: ${(e as Error).message}`);
+    return;
+  }
+  noteLocation(host, cwd);
+  resumeSession(host, agent, res.sessionId, cwd, how);
+}
+
+/**
  * Ends session key for real: session/close, so its host forgets it and
  * removes its log; then the desk drops it and its windows. A session whose
  * agent is gone is dropped even when its host cannot be told.

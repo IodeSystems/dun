@@ -507,6 +507,7 @@ func (s *Server) register(api huma.API, g *gat.Gateway) {
 			if err != nil {
 				return nil, fail(err)
 			}
+			s.svc.SetOrigin(p, id, proto.ClientWeb)
 			o := &IDOutput{}
 			o.Body.ID = id
 			return o, nil

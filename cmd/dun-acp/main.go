@@ -229,6 +229,7 @@ func serve(dir string, args []string) error {
 	s.LogDays = *logDays
 	s.UseDund() // dund's sessions in the messaging namespace (msg.go)
 	s.Version, s.Release = version, released()
+	acpgw.ClientVersion = version
 	s.PruneLogs()
 	if *name == "" {
 		if *name, err = acpgw.DefaultName(); err != nil {

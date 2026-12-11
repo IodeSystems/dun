@@ -5838,3 +5838,54 @@ built)".)
   its earlier answers look like this agent's.
 - **Model setup is not here.** A dun with no model says what to run on
   the host; doing it from the desk is its own piece of work (aw4 issue).
+
+## dun-acp lists dund's sessions through dun, and opens them as dun does (Carl 2026-12-11)
+
+Carl: "I have a ton of sessions in intellij acp, why do they not show up?
+... I thought the ACP would still be using the dund system." (docs/dun-acp.md
+"dund's sessions in the desk (as built)".)
+
+- **dun's list, by running dun.** The gateway runs `dun sessions --all
+  --json` with the host's dun rather than reading dund's registry and the
+  session files itself. That list (dund's live state, the saved files, the
+  last request from each transcript's end) is what the TUI's `/resume`
+  shows, and its code is dun's: linking it into dun-acp would pull in the
+  harness (agentkit and the rest) and fix dun-acp to one version of dun's
+  file layout. A process per listing is cheap next to that, and is cached
+  for 5 s.
+- **The default dun opens them.** A dund session belongs to dund, not to
+  the install that started it; every dun on the host reaches the dund its
+  home names. So dund's rows open with the host's default agent when it
+  is a dun (else the first dun), through `session/load`, the path a
+  gateway session already takes when the gateway holds no log of it.
+- **Attach, never copy.** Opening a live session attaches a second client
+  to the same engine (dund multiplexes them), so IntelliJ and the desk see
+  one conversation, prompts from either shown in both. Copying or
+  rebuilding it under a gateway id would fork the conversation silently.
+- **One resume at a time, in dund.** Two clients resuming one saved
+  conversation at once each started an engine on the same transcript.
+  The fix is dund's (a resume in progress per id; the second waits and
+  gets the first's session), since any two clients can race, not only the
+  gateway and an editor.
+- **The origin is recorded where it is known.** dund records who started
+  a session (the first client to say what it is, or web for the HTTP API)
+  and keeps it in its registry; the gateway remembers the origins it sees,
+  because dund forgets a session an editor closes and the saved file says
+  nothing of its client. Guessing from engine flags (`dun acp` passes
+  `--no-suggest`) was rejected: a person can pass it too.
+- **Shown once.** A gateway dun session is a dund session; listing it
+  twice would invite opening it twice. The gateway's row wins, with dund's
+  clients added.
+
+## dun-acp lists Claude's sessions, and forks one in use (Carl 2026-12-11)
+
+Carl's IntelliJ sessions with Claude are Claude Code's, not dund's. The
+desk lists them through the adapter's ACP `session/list` (a process of its
+own per listing), marked "Claude". There is no live attach in ACP: each
+client runs its own adapter, so two clients on one session write one
+transcript and diverge. A session Claude Code's live registry holds, or
+that changed within two minutes, is opened only after asking, with Fork as
+the primary choice and "Resume anyway" beside it; a saved one is resumed.
+The gateway reads the registry rather than declaring the AIR writer guard,
+because any AIR meta changes the adapter's behavior throughout.
+docs/dun-acp.md "Claude's sessions in the desk".

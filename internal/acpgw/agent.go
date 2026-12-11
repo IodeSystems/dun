@@ -111,6 +111,9 @@ type outReq struct {
 	steer   []json.RawMessage // a _session/steering's message (steer.go)
 	steerID string            // and the desk's id for it
 	modeID  string            // a session/set_mode's (forms.go settingAnswered)
+	// forked: a session/load that follows a desk's session/fork on the
+	// fork's process (forkSession); its answer is the fork's, with its id.
+	forked bool
 }
 
 type inReq struct {
@@ -318,6 +321,10 @@ func withLoadSession(res json.RawMessage) json.RawMessage {
 	return b
 }
 
+// ClientVersion is the version the gateway gives as its clientInfo's
+// (dun-acp's own; cmd/dun-acp sets it).
+var ClientVersion = "dev"
+
 // gatewayInitParams is the desk's initialize with the gateway's own offer:
 // files and terminals, which it answers itself (fsagent.go, term.go).
 func gatewayInitParams(params json.RawMessage) json.RawMessage {
@@ -337,7 +344,9 @@ func gatewayInitParams(params json.RawMessage) json.RawMessage {
 	caps["terminal"] = json.RawMessage("true")
 	caps["elicitation"] = elicitCaps // forms.go
 	p["clientCapabilities"], _ = json.Marshal(caps)
-	p["clientInfo"] = json.RawMessage(`{"name":"dun-acp","title":"dun-acp gateway"}`)
+	// With a version: ACP requires one, and an agent may drop a clientInfo
+	// without (dun's SDK does, and then dund lists its client unnamed).
+	p["clientInfo"], _ = json.Marshal(map[string]string{"name": "dun-acp", "title": "dun-acp gateway", "version": ClientVersion})
 	b, _ := json.Marshal(p)
 	return b
 }
@@ -738,6 +747,10 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 		a.closeSession(c, m, sid)
 		return
 	}
+	if method == "session/fork" && sid != "" && a.sessions[sid] == nil && !a.shared() {
+		a.forkSession(c, m) // listed.go: a session another client may have open
+		return
+	}
 	var p *process
 	if sid != "" {
 		s := a.sessionOf(sid)
@@ -873,6 +886,76 @@ func (a *Agent) loadSession(c peer, m msg) {
 	})
 }
 
+// forkSession starts a process of its own for a desk's session/fork of a
+// session the gateway does not hold (an agent's listed session, which
+// another client may have open), asks it for the fork, and then to load the
+// fork, so the desk gets the conversation so far (session/fork replays
+// nothing). The desk is answered with the load's result and the fork's id.
+func (a *Agent) forkSession(c peer, m msg) {
+	cwd := paramCwd(m)
+	p, err := a.spawn(cwd, "", true)
+	if err != nil {
+		c.send(errResponse(m["id"], err))
+		return
+	}
+	a.onReadyLocked(p, func(err error) {
+		if err != nil {
+			c.send(errorResponse(m["id"], codeInternal, err.Error()))
+			return
+		}
+		st := a.setupFor("", cwd)
+		fm := a.offerSetup(m, st)
+		fm, mcp := a.offerBrowser(fm, "")
+		id := a.gid()
+		a.out[idKey(id)] = &outReq{from: c, id: m["id"], method: "session/fork", cwd: cwd, mcp: mcp, proc: p, setup: st}
+		if err := a.send(p, fm.withID(id)); err != nil {
+			delete(a.out, idKey(id))
+			c.send(errorResponse(m["id"], codeInternal, err.Error()))
+		}
+	})
+}
+
+// forked takes the agent's answer to a desk's session/fork: the fork is
+// loaded on the same process (forkSession), or the desk told it failed.
+func (a *Agent) forked(o *outReq, m msg) {
+	sid := ""
+	if _, failed := m["error"]; !failed {
+		sid = m.sessionID()
+	}
+	if sid == "" {
+		if o.proc != nil && o.proc != a.proc && o.proc.sess == nil {
+			a.stopProc(o.proc)
+		}
+		if o.from != nil && a.peers[o.from] {
+			o.from.send(m.withID(o.id))
+		}
+		return
+	}
+	o.proc.sids[sid] = sid
+	lm := msg{"jsonrpc": rawString("2.0"), "method": rawString("session/load")}
+	lm["params"], _ = json.Marshal(map[string]any{"sessionId": sid, "cwd": o.cwd, "mcpServers": []any{}})
+	id := a.gid()
+	a.out[idKey(id)] = &outReq{from: o.from, id: o.id, method: "session/load", sid: sid, cwd: o.cwd, proc: o.proc, setup: o.setup, forked: true}
+	if err := a.send(o.proc, lm.withID(id)); err != nil {
+		delete(a.out, idKey(id))
+		if o.from != nil && a.peers[o.from] {
+			o.from.send(errorResponse(o.id, codeInternal, err.Error()))
+		}
+	}
+}
+
+// withResultSessionID is m with result.sessionId set to sid.
+func withResultSessionID(m msg, sid string) msg {
+	var r map[string]json.RawMessage
+	if json.Unmarshal(m["result"], &r) != nil || r == nil {
+		r = map[string]json.RawMessage{}
+	}
+	r["sessionId"], _ = json.Marshal(sid)
+	out := m.withID(m["id"])
+	out["result"], _ = json.Marshal(r)
+	return out
+}
+
 // notePrompt records a prompt in the session's log as the user's message,
 // as session/load would replay it, and tells the session's other desks.
 func (a *Agent) notePrompt(c peer, s *session, m msg) {
@@ -1002,6 +1085,13 @@ func (a *Agent) agentNote(p *process, m msg) {
 	s := a.sessions[sid]
 	if s == nil {
 		if p != a.proc {
+			if p.sess == nil {
+				// A session/load's replay of a session the gateway held no
+				// log of (a dund session: dun streams it before it
+				// answers): adopt delivers it once the answer makes the
+				// session.
+				p.early = append(p.early, m)
+			}
 			return
 		}
 		s = a.sessionLocked(sid) // the shared process's, before its session/new answered
@@ -1045,6 +1135,10 @@ func (a *Agent) answered(o *outReq, m msg) {
 	}
 	if o.mcp != "" {
 		a.browser.bindMCP(o.mcp, a.Name, o.sid, m.sessionID(), failed)
+	}
+	if o.method == "session/fork" {
+		a.forked(o, m)
+		return
 	}
 	a.settingAnswered(o, m) // forms.go
 	switch o.method {
@@ -1104,6 +1198,9 @@ func (a *Agent) answered(o *outReq, m msg) {
 			s.record(n)
 			s.broadcast(n, except)
 		}
+	}
+	if o.forked {
+		m = withResultSessionID(m, o.sid) // the fork's answer: its id
 	}
 	if o.from != nil && a.peers[o.from] {
 		o.from.send(m.withID(o.id))

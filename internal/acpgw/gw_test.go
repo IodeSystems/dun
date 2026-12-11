@@ -40,6 +40,10 @@ func TestMain(m *testing.M) {
 				fh.Close()
 			}
 		}
+		if len(os.Args) > 1 && os.Args[1] == "sessions" {
+			fakeDunSessions() // dundsessions_test.go
+			return
+		}
 		if v == "die" {
 			os.Exit(2) // before answering initialize
 		}
@@ -123,7 +127,7 @@ func fakeAgent() {
 		switch m.Method {
 		case "initialize":
 			send(map[string]any{"id": m.ID, "result": map[string]any{"protocolVersion": 1,
-				"agentCapabilities": fakeCaps(), // mcp_test.go
+				"agentCapabilities": fakeListCaps(fakeCaps()), // mcp_test.go, listed_test.go
 				"agentInfo":         fakeInfo(), // detect_test.go
 				"_meta":             map[string]any{"sawClientCapabilities": p.ClientCapabilities}}})
 		case "session/new":
@@ -132,9 +136,18 @@ func fakeAgent() {
 			opened[fmt.Sprintf("s%d", n)] = m.Params
 			send(map[string]any{"id": m.ID, "result": map[string]any{"sessionId": fmt.Sprintf("s%d", n),
 				"modes": map[string]any{"currentModeId": "code", "availableModes": []any{map[string]any{"id": "code", "name": "Code"}}}}})
+		case "session/list", "session/fork":
+			fakeListed(send, update, m.ID, m.Method, m.Params) // listed_test.go
 		case "session/load":
+			if fakeListedLoad(send, update, m.ID, p.SessionID) { // listed_test.go
+				break
+			}
 			mcpServers[p.SessionID] = p.MCPServers
 			opened[p.SessionID] = m.Params
+			if strings.HasPrefix(p.SessionID, "busy-") { // dundsessions_test.go: dun refusing it
+				send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32603, "message": "load dun session " + p.SessionID + ": session " + p.SessionID + " is being resumed by another client"}})
+				break
+			}
 			if os.Getenv(fakeLoadEnv) == "1" { // logs_test.go: a replay of one update
 				update(p.SessionID, "replayed")
 				send(map[string]any{"id": m.ID, "result": map[string]any{

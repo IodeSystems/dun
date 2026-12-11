@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -35,6 +36,26 @@ type loggedSession struct {
 	Updated   time.Time `json:"updated"`          // the log's last write
 	Size      int64     `json:"size"`
 	Live      bool      `json:"live"` // the gateway holds the session now
+	// AgentSessionID is the agent's id when a rebuild gave it another (the
+	// log header's): a dun session's dund id, for the dedupe with dund's.
+	AgentSessionID string `json:"agentSessionId,omitempty"`
+	// dund's sessions (dundsessions.go): Dund marks one the gateway does
+	// not hold; Source is who started it ("IntelliJ IDEA", "terminal",
+	// "web", "dun-acp", "dun" when unknown); Status is live (an engine
+	// runs and a client follows it), idle (an engine, no client) or saved;
+	// State is the engine's (busy, asking, idle). Clients are those
+	// attached now, on a gateway row too.
+	Dund    bool     `json:"dund,omitempty"`
+	Source  string   `json:"source,omitempty"`
+	Status  string   `json:"status,omitempty"`
+	State   string   `json:"state,omitempty"`
+	Clients []string `json:"clients,omitempty"`
+	// An agent's own sessions (listed.go): Listed marks one its session/list
+	// gave; InUse, one that looks open in another client (Claude Code's
+	// registry holds it, or it changed within two minutes): the desk offers
+	// a fork rather than resuming it.
+	Listed bool `json:"listed,omitempty"`
+	InUse  bool `json:"inUse,omitempty"`
 }
 
 // serveSessions serves GET /sessions: the sessions with a log on this
@@ -43,7 +64,32 @@ func (s *Server) serveSessions(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.gate(w, r); !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"host": s.Name, "sessions": s.loggedSessions()})
+	rows := s.loggedSessions()
+	n := dundListN
+	if v, err := strconv.Atoi(r.URL.Query().Get("dund")); err == nil {
+		n = max(0, min(v, dundListMax))
+	}
+	ans := map[string]any{"host": s.Name}
+	if n > 0 {
+		if more, info := s.dundRows(r.Context(), n, rows); info != nil {
+			rows = append(rows, more...)
+			sort.SliceStable(rows, func(i, j int) bool { return rows[i].Updated.After(rows[j].Updated) })
+			ans["dund"] = info
+		}
+	}
+	na := dundListN
+	if v, err := strconv.Atoi(r.URL.Query().Get("agents")); err == nil {
+		na = max(0, min(v, dundListMax))
+	}
+	if na > 0 {
+		if more, infos := s.listedRows(r.Context(), na, rows); len(infos) > 0 {
+			rows = append(rows, more...)
+			sort.SliceStable(rows, func(i, j int) bool { return rows[i].Updated.After(rows[j].Updated) })
+			ans["listed"] = infos
+		}
+	}
+	ans["sessions"] = rows
+	writeJSON(w, http.StatusOK, ans)
 }
 
 func (s *Server) loggedSessions() []loggedSession {
@@ -103,7 +149,7 @@ func scanLog(path string) (loggedSession, bool) {
 	if json.Unmarshal(first, &h) != nil || h.Version != 1 || h.SessionID == "" {
 		return row, false
 	}
-	row.SessionID, row.Cwd = h.SessionID, h.Cwd
+	row.SessionID, row.Cwd, row.AgentSessionID = h.SessionID, h.Cwd, h.AgentSessionID
 	var prompt strings.Builder
 	inPrompt := true // the first prompt is its chunks until another kind of entry
 	for err == nil {
