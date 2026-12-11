@@ -162,6 +162,7 @@ func (a *Agent) Initialize(ctx context.Context, p sdk.InitializeRequest) (sdk.In
 			SessionCapabilities: sdk.SessionCapabilities{Close: &sdk.SessionCloseCapabilities{}},
 			PromptCapabilities:  sdk.PromptCapabilities{EmbeddedContext: true, Image: true},
 			McpCapabilities:     sdk.McpCapabilities{Http: true},
+			Meta:                steeringCaps, // steer.go
 		},
 		AuthMethods: []sdk.AuthMethod{{Agent: &sdk.AuthMethodAgent{
 			Id:          authMethodID,

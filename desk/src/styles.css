@@ -147,7 +147,10 @@ kbd { font-size: 11px; padding: 1px 5px; border: 1px solid var(--line2); border-
 .cSend { width: 36px; height: 36px; min-width: 36px; min-height: 36px; padding: 0; border: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: #3a4150; color: #9aa1ac; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; position: relative; }
 .cSend svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .cSend.stop svg { fill: currentColor; stroke: none; }
-.cSend.ready, .cSend.stop { background: var(--primary); color: #fff; }
+.cSend.ready { background: var(--primary); color: #fff; }
+/* Stop is secondary, left of Send (the primary action stays on the right). */
+.cSend.stop { background: #3a4150; color: var(--text); }
+.cSend.stop:disabled { opacity: .5; }
 .cSend.ready:hover { background: var(--primary); filter: brightness(1.1); }
 .cSend.holding::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid var(--accent); animation: cHold .45s linear forwards; }
 @keyframes cHold { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
@@ -244,3 +247,18 @@ kbd { font-size: 11px; padding: 1px 5px; border: 1px solid var(--line2); border-
 .mdCode .tok-heading, .mdCode .tok-strong { font-weight: 700; }
 .mdCode .tok-emphasis { font-style: italic; }
 .mdCode .tok-link, .mdCode .tok-url { color: #56b6c2; }
+/* Messages sent while the agent works float here, above the message bar,
+   until the model has them (queue.ts); then they move into the log. */
+.qList { list-style: none; margin: 0; padding: 4px 12px 0; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-height: 30vh; overflow-y: auto; }
+.qItem { display: flex; align-items: center; gap: 8px; max-width: 85%; min-width: 0; padding: 4px 6px 4px 10px; border: 1px dashed var(--line2); border-radius: 10px; background: #1d2230; color: var(--muted); font-size: 14px; }
+.qItem.steered { border-color: #3d5a8a; }
+.qState { flex: none; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--accent); }
+.qItem.queued .qState { color: var(--wait); }
+.qText { flex: 1 1 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.qNow, .qX { flex: none; border: 0; background: transparent; color: var(--muted); padding: 2px 6px; border-radius: 6px; font-size: 12px; cursor: pointer; min-height: 24px; }
+.qNow:hover, .qX:hover { background: #2a3140; color: var(--text); }
+.qX { font-size: 16px; line-height: 1; }
+.msg.user.steered { border: 1px dashed #3d5a8a; }
+.steerMark { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
+.earlier { align-self: center; }
+.earlier .linkish { border: 0; background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; }

@@ -76,6 +76,8 @@ type outReq struct {
 	// restore is the session a session/load (to the agent) or a
 	// session/new (a rebuild) brings back from its log.
 	restore *session
+	steer   []json.RawMessage // a _session/steering's message (steer.go)
+	steerID string            // and the desk's id for it
 }
 
 type inReq struct {
@@ -100,6 +102,12 @@ type session struct {
 	// context is the earlier conversation, for a rebuilt session's
 	// agent: the next prompt carries it first, once.
 	context string
+	// steers are steering messages the agent took and has not delivered,
+	// by the desk's id; steerTurn is the one whose delivery started the
+	// running turn ("-" when it had no id), followed until its done
+	// (steer.go).
+	steers    map[string][]json.RawMessage
+	steerTurn string
 }
 
 // restoring is a session/load in progress that brings a session back from
@@ -451,7 +459,11 @@ func (a *Agent) fromClient(c peer, m msg) {
 		m, mcp = a.offerBrowser(m, sid)
 	}
 	id := a.gid()
-	a.out[idKey(id)] = &outReq{from: c, id: m["id"], method: method, sid: sid, cwd: paramCwd(m), mcp: mcp}
+	o := &outReq{from: c, id: m["id"], method: method, sid: sid, cwd: paramCwd(m), mcp: mcp}
+	if method == methodSteering && sid != "" {
+		o.steer, o.steerID = steeringBlocks(m["params"]), steeringID(m["params"])
+	}
+	a.out[idKey(id)] = o
 	if err := a.toAgent(m.withID(id)); err != nil {
 		delete(a.out, idKey(id))
 		c.send(errorResponse(m["id"], codeInternal, err.Error()))
@@ -526,6 +538,10 @@ func (a *Agent) fromAgent(m msg) {
 			return
 		}
 		s := a.sessionLocked(sid)
+		if m.method() == noteSteering {
+			a.onSteering(s, m) // steer.go
+			return
+		}
 		s.record(m)
 		s.broadcast(m, nil)
 	case m.isRequest():
@@ -582,6 +598,10 @@ func (a *Agent) answered(o *outReq, m msg) {
 		a.browser.bindMCP(o.mcp, a.Name, o.sid, m.sessionID(), failed)
 	}
 	switch o.method {
+	case methodSteering:
+		if !failed {
+			a.steerTaken(o) // steer.go
+		}
 	case "session/new", "session/load":
 		if failed {
 			break
@@ -626,6 +646,14 @@ func (a *Agent) answered(o *outReq, m msg) {
 	}
 	if o.from != nil && a.peers[o.from] {
 		o.from.send(m.withID(o.id))
+	}
+	if o.method == "session/prompt" {
+		// A steering message the turn ended before is the next turn's
+		// input: that turn runs on with no prompt (steer.go).
+		if s := a.sessions[o.sid]; s != nil && s.steerTurn != "" && !s.prompting {
+			s.prompting = true
+			s.broadcast(notification(notePromptStarted, map[string]string{"sessionId": s.id}), nil)
+		}
 	}
 }
 

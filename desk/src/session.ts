@@ -2,9 +2,11 @@
 // the gateway's _dunacp/ ones). Pure, so it can be tested and replayed.
 
 import { sessionKey } from "./hosts";
+import type { Queued } from "./queue";
 
 export type Item =
-  | { kind: "user" | "agent" | "thought"; text: string }
+  | { kind: "user"; text: string; steered?: boolean } // steered: sent while a turn ran (queue.ts)
+  | { kind: "agent" | "thought"; text: string }
   | { kind: "tool"; id: string }
   | { kind: "note"; text: string };
 
@@ -76,10 +78,14 @@ export interface Session {
   connected: boolean;
   ended?: string;
   ask?: Ask;
+  // Messages sent while the agent works that the model does not have yet,
+  // floating above the message bar (queue.ts): this desk's only.
+  queued: Queued[];
+  stopping?: boolean; // Stop (or Send now) was asked: what is sent waits for the next prompt
 }
 
 export function newSession(id: string, agent: string, cwd: string, host = "", workspace = host): Session {
-  return { id, key: sessionKey(host, agent, id), host, workspace, agent, cwd, items: [], tools: {}, plan: [], modes: [], commands: [], working: false, connected: true };
+  return { id, key: sessionKey(host, agent, id), host, workspace, agent, cwd, items: [], tools: {}, plan: [], modes: [], commands: [], working: false, connected: true, queued: [] };
 }
 
 export function status(s: Session): Status {
@@ -135,21 +141,61 @@ export function partText(p: ToolPart): string {
   return "terminal";
 }
 
-/** Appends a chunk, joining it to the last item when it is of the same kind. */
-function chunk(s: Session, kind: "user" | "agent" | "thought", text: string): Session {
-  const last = s.items[s.items.length - 1];
-  if (last && last.kind === kind && !s.turnEnded) {
-    const items = s.items.slice(0, -1);
-    items.push({ kind, text: last.text + text });
-    return { ...s, items };
+// A copy of a session that owns its items and tools once it changes them,
+// so a batch of updates (a replay) copies each once, not once per update.
+// Items are never changed in place: a changed item is a new object, so a
+// row that shows an unchanged one need not render again.
+class Draft {
+  s: Session;
+  private ownItems = false;
+  private ownTools = false;
+  constructor(s: Session) {
+    this.s = { ...s };
   }
-  return { ...s, items: [...s.items, { kind, text }], turnEnded: false };
+  items(): Item[] {
+    if (!this.ownItems) {
+      this.s.items = this.s.items.slice();
+      this.ownItems = true;
+    }
+    return this.s.items;
+  }
+  tools(): Record<string, ToolCall> {
+    if (!this.ownTools) {
+      this.s.tools = { ...this.s.tools };
+      this.ownTools = true;
+    }
+    return this.s.tools;
+  }
+}
+
+/** A user_message_chunk's mark from the gateway (internal/acpgw/steer.go):
+ *  sent while a turn ran; part is the block's index in its message. */
+export function steeredPart(u: any): number | undefined {
+  const m = u?._meta?.["dunacp/steered"];
+  return m && typeof m === "object" ? Number(m.part ?? 0) : undefined;
+}
+
+/** Appends a chunk, joining it to the last item when it is of the same
+ *  kind. A steered message's first part starts a message of its own; the
+ *  rest join it, and nothing else does. */
+function chunk(d: Draft, kind: "user" | "agent" | "thought", text: string, steered?: number) {
+  const items = d.s.items;
+  const last = items[items.length - 1];
+  const lastSteered = last?.kind === "user" && !!last.steered;
+  const join = !!last && last.kind === kind && !d.s.turnEnded && (steered === undefined ? !lastSteered : steered > 0 && lastSteered);
+  if (join) {
+    const it = d.items();
+    it[it.length - 1] = { ...last, text: (last as { text: string }).text + text } as Item;
+    return;
+  }
+  d.items().push(kind === "user" && steered !== undefined ? { kind, text, steered: true } : { kind, text });
+  d.s.turnEnded = false;
 }
 
 /** A prompt's turn ended: the next chunk starts a message of its own, so
  *  two prompts with no answer between them are two bubbles. */
 export function endTurn(s: Session): Session {
-  return { ...s, working: false, turnEnded: true };
+  return { ...s, working: false, turnEnded: true, stopping: false };
 }
 
 /** A note in the conversation (the gateway's, such as a session restored
@@ -158,15 +204,19 @@ export function addNote(s: Session, text: string): Session {
   return { ...s, items: [...s.items, { kind: "note", text }], turnEnded: true };
 }
 
-/** Folds one session/update's `update` into s. */
-export function applyUpdate(s: Session, u: any): Session {
+function step(d: Draft, u: any) {
   switch (u?.sessionUpdate) {
-    case "user_message_chunk":
-      return chunk(s, "user", blockText(u.content));
+    case "user_message_chunk": {
+      const part = steeredPart(u);
+      const id = u?._meta?.["dunacp/steered"]?.id;
+      // Delivered: it is in the log now, no longer floating (queue.ts).
+      if (part === 0 && typeof id === "string" && d.s.queued.some((q) => q.id === id)) d.s.queued = d.s.queued.filter((q) => q.id !== id);
+      return chunk(d, "user", blockText(u.content), part);
+    }
     case "agent_message_chunk":
-      return chunk(s, "agent", blockText(u.content));
+      return chunk(d, "agent", blockText(u.content));
     case "agent_thought_chunk":
-      return chunk(s, "thought", blockText(u.content));
+      return chunk(d, "thought", blockText(u.content));
     case "tool_call": {
       const t: ToolCall = {
         id: u.toolCallId,
@@ -177,11 +227,13 @@ export function applyUpdate(s: Session, u: any): Session {
         locations: u.locations ?? [],
         rawInput: u.rawInput,
       };
-      const seen = s.tools[t.id];
-      return { ...s, tools: { ...s.tools, [t.id]: t }, items: seen ? s.items : [...s.items, { kind: "tool", id: t.id }] };
+      const seen = d.s.tools[t.id];
+      d.tools()[t.id] = t;
+      if (!seen) d.items().push({ kind: "tool", id: t.id });
+      return;
     }
     case "tool_call_update": {
-      const old = s.tools[u.toolCallId] ?? { id: u.toolCallId, title: "tool", status: "pending", content: [], locations: [] };
+      const old = d.s.tools[u.toolCallId] ?? { id: u.toolCallId, title: "tool", status: "pending", content: [], locations: [] };
       const t: ToolCall = {
         ...old,
         title: u.title ?? old.title,
@@ -191,20 +243,69 @@ export function applyUpdate(s: Session, u: any): Session {
         locations: u.locations ?? old.locations,
         rawInput: u.rawInput ?? old.rawInput,
       };
-      const seen = s.tools[t.id];
-      return { ...s, tools: { ...s.tools, [t.id]: t }, items: seen ? s.items : [...s.items, { kind: "tool", id: t.id }] };
+      const seen = d.s.tools[t.id];
+      d.tools()[t.id] = t;
+      if (!seen) d.items().push({ kind: "tool", id: t.id });
+      return;
     }
     case "plan":
-      return { ...s, plan: u.entries ?? [] };
+      d.s.plan = u.entries ?? [];
+      return;
     case "available_commands_update":
-      return { ...s, commands: (u.availableCommands ?? []).map(toCommand).filter((c: Command | null): c is Command => !!c) };
+      d.s.commands = (u.availableCommands ?? []).map(toCommand).filter((c: Command | null): c is Command => !!c);
+      return;
     case "current_mode_update":
-      return { ...s, mode: u.currentModeId };
+      d.s.mode = u.currentModeId;
+      return;
     case "session_info_update":
-      return { ...s, title: u.title ?? s.title };
-    default:
-      return s;
+      d.s.title = u.title ?? d.s.title;
+      return;
   }
+}
+
+/** Folds one session/update's `update` into s. */
+export function applyUpdate(s: Session, u: any): Session {
+  const d = new Draft(s);
+  step(d, u);
+  return d.s;
+}
+
+/** A notification of the session from the gateway, as it was sent. */
+export interface Note {
+  method: string;
+  params: any;
+}
+
+/** Folds the session's notifications (session/update and the gateway's
+ *  _dunacp/ ones) into s at once: a replay of a long log is one change,
+ *  not one per message. */
+export function applyNotes(s: Session, notes: Note[]): Session {
+  const d = new Draft(s);
+  for (const n of notes) {
+    switch (n.method) {
+      case "session/update":
+        step(d, n.params?.update);
+        break;
+      case "_dunacp/prompt_started":
+        d.s.working = true;
+        break;
+      case "_dunacp/prompt_done":
+        d.s.working = false;
+        d.s.turnEnded = true;
+        d.s.stopping = false;
+        break;
+      case "_dunacp/session_restored": // brought back from the gateway's log after a restart
+        d.items().push({ kind: "note", text: String(n.params?.message ?? "Restored from the gateway's log.") });
+        d.s.turnEnded = true;
+        break;
+      case "_dunacp/agent_exited":
+        d.s.working = false;
+        d.s.ask = undefined;
+        d.s.ended = "the agent exited";
+        break;
+    }
+  }
+  return d.s;
 }
 
 /** Takes in session/new's or session/load's result. */

@@ -1,12 +1,50 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { attach, type Attachment } from "../attach";
 import { Markdown } from "../markdown/Markdown";
 import { openFiles } from "../editor/open";
 import { openTerminal } from "../term/open";
-import { status, toolPart, type Ask, type ToolPart } from "../session";
+import { status, toolPart, type Ask, type Item, type ToolCall, type ToolPart } from "../session";
 import { commandOf, ToolCard, ToolParts } from "../tools/ToolCard";
 import * as store from "../store";
 import { commandIn, matchCommands, slashQuery } from "../slash";
+import { earlier, nextFrom, type Win } from "../logwin";
+import { preview, type Queued } from "../queue";
+
+const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+/** The Send now keys' name: ⌘↵ on a Mac, Ctrl+↵ elsewhere. */
+const nowKeys = mac ? "⌘↵" : "Ctrl+↵";
+
+/** One item of the log. Memoized: an item is a new object only when it
+ *  changes (session.ts), so a streamed chunk renders the last row only. */
+const Row = memo(function Row({ it, t, cwd, host }: { it: Item; t?: ToolCall; cwd: string; host: string }) {
+  switch (it.kind) {
+    case "user":
+      return (
+        <div className={"msg user" + (it.steered ? " steered" : "")}>
+          {it.text.trim()}
+          {it.steered && <span className="steerMark">sent during the turn</span>}
+        </div>
+      );
+    case "agent":
+      return (
+        <div className="msg agent">
+          <Markdown text={it.text} cwd={cwd} host={host} />
+        </div>
+      );
+    case "thought":
+      return <div className="msg thought">{it.text}</div>;
+    case "note":
+      return <div className="msg note">{it.text}</div>;
+    case "tool":
+      return t ? <ToolCard t={t} cwd={cwd} host={host} /> : null;
+  }
+});
+
+const queuedLabel: Record<Queued["state"], [string, string]> = {
+  queued: ["next turn", "Held by the desk: sent as the next prompt when this turn ends"],
+  sending: ["sending…", "On its way to the agent"],
+  steered: ["queued", "The agent has it: the model reads it with its next tool result, or as the next turn's input"],
+};
 
 // skey is the session's key (hosts.ts sessionKey): its host, agent and id.
 export function SessionTile({ skey }: { skey: string }) {
@@ -35,10 +73,43 @@ export function SessionTile({ skey }: { skey: string }) {
     el.style.height = Math.min(el.scrollHeight, Math.round(innerHeight * 0.35)) + "px";
   }, [text]);
 
+  // The log renders its tail (logwin.ts); "earlier" renders more above,
+  // keeping what is on screen where it is.
+  const win = useRef<Win>({ len: 0, from: null });
+  const anchor = useRef<number | null>(null); // distance from the bottom before "earlier"
+  const top = useRef<HTMLDivElement>(null);
+  const [, redraw] = useState(0);
+  const len = s?.items.length ?? 0;
+  const from = nextFrom(win.current, len, stick.current);
+  win.current = { len, from };
+  const showEarlier = () => {
+    const el = log.current;
+    if (!el || win.current.from === null || win.current.from === 0) return;
+    anchor.current = el.scrollHeight - el.scrollTop;
+    win.current = { ...win.current, from: earlier(win.current.from) };
+    redraw((n) => n + 1);
+  };
+  useLayoutEffect(() => {
+    const el = log.current;
+    if (el && anchor.current !== null) {
+      el.scrollTop = el.scrollHeight - anchor.current;
+      anchor.current = null;
+    }
+  });
   useEffect(() => {
     const el = log.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   });
+  // More renders as the top comes near (or while the tail does not fill
+  // the log); observed again whenever it moves. After the scroll to the
+  // bottom above, so a first render does not see its top.
+  useEffect(() => {
+    const el = top.current;
+    if (!el || !log.current || from === 0) return;
+    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && showEarlier(), { root: log.current, rootMargin: "400px 0px 0px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [from]);
 
   if (!s) return <div className="pane muted">Reattaching…</div>;
   const st = status(s);
@@ -56,14 +127,32 @@ export function SessionTile({ skey }: { skey: string }) {
     requestAnimationFrame(() => input.current?.setSelectionRange(at, at));
     input.current?.focus();
   };
-  const canSend = (!!text.trim() || atts.length > 0) && !s.ended && !s.working;
-  const send = () => {
-    if (!canSend) return;
-    void store.prompt(skey, text, atts.map((a) => a.block));
+  // While the agent works, Send queues (into the turn, or for its end) and
+  // Send now stops the turn and sends; Stop stays beside them.
+  const canSend = (!!text.trim() || atts.length > 0) && !s.ended;
+  const clear = () => {
     atts.forEach((a) => a.preview && URL.revokeObjectURL(a.preview));
     setText("");
     setAtts([]);
   };
+  const send = () => {
+    if (!canSend) return;
+    store.send(skey, text, atts.map((a) => a.block));
+    clear();
+  };
+  const sendNow = () => {
+    if (s.ended) return;
+    store.sendNow(skey, text, atts.map((a) => a.block));
+    clear();
+  };
+  const newline = (el: HTMLTextAreaElement) => {
+    const a = el.selectionStart ?? text.length;
+    const b = el.selectionEnd ?? a;
+    setText(text.slice(0, a) + "\n" + text.slice(b));
+    setCaret(a + 1);
+    requestAnimationFrame(() => input.current?.setSelectionRange(a + 1, a + 1));
+  };
+  const working = st === "working" || (st === "waiting" && s.working);
   const add = async (files: Iterable<File>) => {
     const { ok, refused } = await attach(files, store.promptCaps(s.host, s.agent));
     if (ok.length) setAtts((v) => [...v, ...ok]);
@@ -148,21 +237,16 @@ export function SessionTile({ skey }: { skey: string }) {
         }}
       >
         {s.items.length === 0 && <p className="muted">A new session in {s.cwd}.</p>}
-        {s.items.map((it, i) => {
-          if (it.kind === "user") return <div key={i} className="msg user">{it.text.trim()}</div>;
-          if (it.kind === "agent")
-            return (
-              <div key={i} className="msg agent">
-                <Markdown text={it.text} cwd={s.cwd} host={s.workspace} />
-              </div>
-            );
-          if (it.kind === "thought") return <div key={i} className="msg thought">{it.text}</div>;
-          if (it.kind === "note") return <div key={i} className="msg note">{it.text}</div>;
-          if (it.kind !== "tool") return null;
-          const t = s.tools[it.id];
-          if (!t) return null;
-          return <ToolCard key={i} t={t} cwd={s.cwd} host={s.workspace} />;
-        })}
+        {from > 0 && (
+          <div ref={top} className="earlier">
+            <button type="button" className="linkish" onClick={showEarlier}>
+              {from} earlier
+            </button>
+          </div>
+        )}
+        {s.items.slice(from).map((it, i) => (
+          <Row key={from + i} it={it} t={it.kind === "tool" ? s.tools[it.id] : undefined} cwd={s.cwd} host={s.workspace} />
+        ))}
         {s.plan.length > 0 && (
           <div className="plan">
             <div className="planHead">Plan</div>
@@ -176,6 +260,30 @@ export function SessionTile({ skey }: { skey: string }) {
         {s.ask && <AskCard ask={s.ask} cwd={s.cwd} host={s.workspace} />}
         {s.ended && <div className="msg note">This session ended: {s.ended}.</div>}
       </div>
+      {s.queued.length > 0 && (
+        <ul className="qList" aria-label="Queued messages">
+          {s.queued.map((q) => {
+            const [label, why] = queuedLabel[q.state];
+            const removable = q.state === "queued" || (q.state === "steered" && store.steerCapsOf(skey).unsteer);
+            return (
+              <li key={q.id} className={"qItem " + q.state} title={why}>
+                <span className="qState">{label}</span>
+                <span className="qText">{preview(q)}</span>
+                {s.working && !s.stopping && (
+                  <button type="button" className="qNow" title={`Stop the turn and send this now (${nowKeys})`} onClick={() => store.sendNow(skey)}>
+                    now
+                  </button>
+                )}
+                {removable && (
+                  <button type="button" className="qX" aria-label="Remove this message" title="Remove" onClick={() => store.unqueue(skey, q.id)}>
+                    ×
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
       <form
         className="composer"
         onSubmit={(e) => {
@@ -226,7 +334,15 @@ export function SessionTile({ skey }: { skey: string }) {
             rows={1}
             value={text}
             disabled={!!s.ended}
-            placeholder={s.commands.length ? `Message ${s.agent}… (/ for commands)` : `Message ${s.agent}…`}
+            placeholder={
+              working
+                ? phone
+                  ? "Queue a message…"
+                  : `Queue a message · ${nowKeys} send now`
+                : s.commands.length
+                  ? `Message ${s.agent}… (/ for commands)`
+                  : `Message ${s.agent}…`
+            }
             aria-autocomplete="list"
             aria-expanded={menu.length > 0}
             title={typed?.hint ? `/${typed.name} ${typed.hint}` : undefined}
@@ -244,6 +360,17 @@ export function SessionTile({ skey }: { skey: string }) {
               }
             }}
             onKeyDown={(e) => {
+              // ⌘↵ / Ctrl+↵: Send now. ⌥↵ / Alt+↵ and ⇧↵: a new line.
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault();
+                sendNow();
+                return;
+              }
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && e.altKey) {
+                e.preventDefault();
+                newline(e.currentTarget);
+                return;
+              }
               if (menu.length > 0 && !e.nativeEvent.isComposing) {
                 const k = e.key;
                 if (k === "ArrowDown" || k === "ArrowUp") {
@@ -291,26 +418,33 @@ export function SessionTile({ skey }: { skey: string }) {
               </select>
             )}
             <span className="grow" />
-            {st === "working" ? (
-              <button type="button" className="cSend stop" aria-label="Stop" title="Stop" onClick={() => store.cancel(skey)}>
+            {working && (
+              <button type="button" className="cSend stop" aria-label="Stop" title={s.stopping ? "Stopping…" : "Stop the turn"} disabled={s.stopping} onClick={() => store.cancel(skey)}>
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <rect x="7" y="7" width="10" height="10" rx="2" />
                 </svg>
               </button>
-            ) : (
-              <button
-                type="submit"
-                className={"cSend" + (canSend ? " ready" : "") + (holding ? " holding" : "")}
-                aria-disabled={!canSend}
-                aria-label="Send (hold to attach files)"
-                title={phone ? "Send · hold to attach files" : "Send (Enter) · hold to attach files, or drop them here"}
-                {...sendPress}
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M12 19V6M6 11.5 12 5.5l6 6" />
-                </svg>
-              </button>
             )}
+            <button
+              type="submit"
+              className={"cSend" + (canSend ? " ready" : "") + (holding ? " holding" : "")}
+              aria-disabled={!canSend}
+              aria-label={working ? "Queue (hold to attach files)" : "Send (hold to attach files)"}
+              title={
+                working
+                  ? phone
+                    ? "Queue for the agent · hold to attach files"
+                    : `Queue for the agent (Enter) · ${nowKeys} stops the turn and sends now`
+                  : phone
+                    ? "Send · hold to attach files"
+                    : "Send (Enter) · hold to attach files, or drop them here"
+              }
+              {...sendPress}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 19V6M6 11.5 12 5.5l6 6" />
+              </svg>
+            </button>
           </div>
         </div>
         <input

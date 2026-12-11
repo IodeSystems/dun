@@ -20,6 +20,8 @@ import (
 const (
 	fakeAgentEnv = "ACPGW_FAKE_AGENT"
 	fakeLoadEnv  = "ACPGW_FAKE_LOAD"
+	// fakeNoSteerEnv makes the fake refuse _session/steering (-32601).
+	fakeNoSteerEnv = "ACPGW_FAKE_NOSTEER"
 )
 
 func TestMain(m *testing.M) {
@@ -46,6 +48,14 @@ func TestMain(m *testing.M) {
 // offered, and "1" answers it after replaying one update ("replayed"),
 // anything else fails it. A prompt whose first block is the gateway's
 // transcript (logs_test.go) is answered "transcript:<it>" first.
+// "slow N" streams "tick i. " four times a second for N seconds (ended
+// early, cancelled, by session/cancel); `_session/steering` is answered
+// {"status":"queued"} and its text comes back at the turn's next tick as
+// "steered: TEXT. ", with dun's _dun/steering notifications
+// (fakeslow_test.go); with $ACPGW_FAKE_NOSTEER it is -32601, as is any
+// request the fake does not know. "flood N" sends N
+// items of a session's log, in turn an agent message (in ten chunks), a
+// command with its output, a thought and an edit, then "flood done".
 func fakeAgent() {
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 1<<20), 32<<20)
@@ -56,7 +66,8 @@ func fakeAgent() {
 			"update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": text}}}})
 	}
 	n := 0
-	mcpServers := map[string]json.RawMessage{} // by session (browser_test.go's prompts)
+	slow := &fakeSlow{send: send, update: update, turns: map[string]*slowTurn{}} // fakeslow_test.go
+	mcpServers := map[string]json.RawMessage{}                                   // by session (browser_test.go's prompts)
 	var askedFor struct {
 		id  json.RawMessage
 		sid string
@@ -86,7 +97,7 @@ func fakeAgent() {
 		switch m.Method {
 		case "initialize":
 			send(map[string]any{"id": m.ID, "result": map[string]any{"protocolVersion": 1,
-				"agentCapabilities": map[string]any{"loadSession": os.Getenv(fakeLoadEnv) != "", "mcpCapabilities": map[string]any{"http": true}},
+				"agentCapabilities": map[string]any{"loadSession": os.Getenv(fakeLoadEnv) != "", "mcpCapabilities": map[string]any{"http": true}, "_meta": fakeSteerCaps()},
 				"agentInfo":         map[string]any{"name": "fake"},
 				"_meta":             map[string]any{"sawClientCapabilities": p.ClientCapabilities}}})
 		case "session/new":
@@ -110,6 +121,16 @@ func fakeAgent() {
 			text := ""
 			if len(p.Prompt) > 0 {
 				text = p.Prompt[0].Text
+			}
+			if f := strings.Fields(text); len(f) == 2 && f[0] == "slow" {
+				secs, _ := strconv.Atoi(f[1])
+				slow.start(m.ID, p.SessionID, secs)
+				break
+			}
+			if f := strings.Fields(text); len(f) == 2 && f[0] == "flood" {
+				fakeFlood(send, p.SessionID, f[1])
+				send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
+				break
 			}
 			switch text {
 			case "ask":
@@ -195,6 +216,16 @@ func fakeAgent() {
 				update(p.SessionID, "hi")
 				send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
 			}
+		case "_session/steering":
+			slow.steer(m.ID, m.Params)
+		case "_session/unsteer":
+			if !fakeSteerNotes() {
+				send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32601, "message": "Method not found"}})
+				break
+			}
+			slow.unsteer(m.ID, p.SessionID)
+		case "session/cancel":
+			slow.cancelTurn(p.SessionID)
 		case "":
 			fakeAnswer(m.ID, in.Bytes()) // term_test.go
 			if string(m.ID) == "200" {
@@ -227,8 +258,51 @@ func fakeAgent() {
 				update(askedFor.sid, "answer:"+r.Outcome.OptionID)
 				send(map[string]any{"id": askedFor.id, "result": map[string]any{"stopReason": "end_turn"}})
 			}
+		default:
+			if len(m.ID) > 0 && string(m.ID) != "null" {
+				send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32601, "message": "Method not found: " + m.Method}})
+			}
 		}
 	}
+}
+
+// fakeFlood sends n items of a long session's log ("flood N").
+func fakeFlood(send func(map[string]any), sid, nStr string) {
+	n, _ := strconv.Atoi(nStr)
+	up := func(u map[string]any) {
+		send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": sid, "update": u}})
+	}
+	text := func(kind, t string) map[string]any {
+		return map[string]any{"sessionUpdate": kind, "content": map[string]any{"type": "text", "text": t}}
+	}
+	for i := 0; i < n; i++ {
+		switch i % 4 {
+		case 0:
+			msg := fmt.Sprintf("### Item %d\n\nSome **markdown** with `code`, a [link](https://example.com) and a list:\n\n- one\n- two\n\n```go\nfunc item%d() int {\n\treturn %d\n}\n```\n", i, i, i)
+			for r := []rune(msg); len(r) > 0; {
+				k := min(len(r), len(msg)/10+1)
+				up(text("agent_message_chunk", string(r[:k])))
+				r = r[k:]
+			}
+		case 1:
+			id := fmt.Sprintf("flood-run-%d", i)
+			up(map[string]any{"sessionUpdate": "tool_call", "toolCallId": id, "title": fmt.Sprintf("Run step %d", i), "kind": "execute", "status": "in_progress",
+				"rawInput": map[string]any{"command": fmt.Sprintf("go test ./pkg/%d/...", i)}})
+			out := ""
+			for j := 0; j < 5; j++ {
+				out += fmt.Sprintf("ok  \tpkg/%d/sub%d\t0.0%ds\n", i, j, j)
+			}
+			up(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "completed",
+				"content": []any{map[string]any{"type": "content", "content": map[string]any{"type": "text", "text": out}}}})
+		case 2:
+			up(text("agent_thought_chunk", fmt.Sprintf("Thinking about item %d.", i)))
+		case 3:
+			up(map[string]any{"sessionUpdate": "tool_call", "toolCallId": fmt.Sprintf("flood-ed-%d", i), "title": fmt.Sprintf("Edit f%d.go", i), "kind": "edit", "status": "completed",
+				"content": []any{map[string]any{"type": "diff", "path": fmt.Sprintf("src/f%d.go", i), "oldText": "package f\n\nconst N = 1\n",
+					"newText": fmt.Sprintf("package f\n\n// N is %d.\nconst N = %d\n", i, i)}}})
+		}
+	}
+	up(text("agent_message_chunk", "flood done"))
 }
 
 func newTestServer(t *testing.T) (*Server, *httptest.Server) {

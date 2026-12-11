@@ -1,0 +1,171 @@
+package acpgw
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"sync"
+	"time"
+)
+
+// fakeSteerEnv: "quiet" makes the fake take _session/steering without
+// saying what becomes of it (no _dun/steering, nothing in its
+// capabilities), as an agent other than dun might.
+const fakeSteerEnv = "ACPGW_FAKE_STEER"
+
+// fakeSlow is the fake agent's "slow N" turns and its steering, as dun
+// does it (internal/acp/steer.go): a steering message waits for the turn's
+// next tick (dun: its next tool result), is delivered there, and the
+// turn's end says done; one a turn did not take is withdrawn by
+// session/cancel or _session/unsteer; one sent while no turn runs starts
+// one (delivered with no call).
+type fakeSlow struct {
+	send   func(map[string]any)
+	update func(sid, text string)
+	mu     sync.Mutex
+	turns  map[string]*slowTurn
+}
+
+type steerMsg struct{ id, text string }
+
+type slowTurn struct {
+	pending, delivered []steerMsg
+	cancel             chan struct{}
+}
+
+func fakeSteerNotes() bool {
+	return os.Getenv(fakeSteerEnv) != "quiet" && os.Getenv(fakeNoSteerEnv) == ""
+}
+
+// fakeSteerCaps is the fake's agentCapabilities._meta.
+func fakeSteerCaps() map[string]any {
+	if !fakeSteerNotes() {
+		return map[string]any{}
+	}
+	return map[string]any{"dun/steering": map[string]any{"notifications": true, "unsteer": true}}
+}
+
+func (f *fakeSlow) note(sid string, m steerMsg, state string, extra map[string]any) {
+	if !fakeSteerNotes() {
+		return
+	}
+	p := map[string]any{"sessionId": sid, "text": m.text, "state": state}
+	if m.id != "" {
+		p["id"] = m.id
+	}
+	for k, v := range extra {
+		p[k] = v
+	}
+	f.send(map[string]any{"method": "_dun/steering", "params": p})
+}
+
+func (f *fakeSlow) start(id json.RawMessage, sid string, secs int) {
+	t := &slowTurn{cancel: make(chan struct{}, 1)}
+	f.mu.Lock()
+	f.turns[sid] = t
+	f.mu.Unlock()
+	go func() {
+		reason := "end_turn"
+		tick := time.NewTicker(250 * time.Millisecond)
+		defer tick.Stop()
+		end := time.After(time.Duration(secs) * time.Second)
+	run:
+		for i := 1; ; i++ {
+			select {
+			case <-tick.C:
+				f.mu.Lock()
+				took := t.pending
+				t.pending = nil
+				t.delivered = append(t.delivered, took...)
+				f.mu.Unlock()
+				for _, m := range took {
+					f.note(sid, m, "delivered", map[string]any{"callId": fmt.Sprintf("tick-%d", i)})
+					f.update(sid, "steered: "+m.text+". ")
+				}
+				f.update(sid, fmt.Sprintf("tick %d. ", i))
+			case <-t.cancel:
+				reason = "cancelled"
+				break run
+			case <-end:
+				break run
+			}
+		}
+		f.mu.Lock()
+		delete(f.turns, sid)
+		left := t.pending
+		f.mu.Unlock()
+		if reason == "cancelled" {
+			for _, m := range left {
+				f.note(sid, m, "withdrawn", nil)
+			}
+		}
+		f.send(map[string]any{"id": id, "result": map[string]any{"stopReason": reason}})
+		for _, m := range t.delivered {
+			f.note(sid, m, "done", map[string]any{"stopReason": reason})
+		}
+		if reason != "cancelled" && len(left) > 0 {
+			// Not taken in the turn: the next turn's input.
+			for _, m := range left {
+				f.note(sid, m, "delivered", nil)
+				f.update(sid, "steered: "+m.text+". ")
+				f.note(sid, m, "done", map[string]any{"stopReason": "end_turn"})
+			}
+		}
+	}()
+}
+
+func (f *fakeSlow) steer(mid json.RawMessage, params json.RawMessage) {
+	if os.Getenv(fakeNoSteerEnv) != "" {
+		f.send(map[string]any{"id": mid, "error": map[string]any{"code": -32601, "message": "Method not found"}})
+		return
+	}
+	var p struct {
+		SessionID string `json:"sessionId"`
+		Prompt    []struct {
+			Text string `json:"text"`
+		} `json:"prompt"`
+		Meta map[string]any `json:"_meta"`
+	}
+	_ = json.Unmarshal(params, &p)
+	m := steerMsg{}
+	m.id, _ = p.Meta[steerIDKey].(string)
+	if len(p.Prompt) > 0 {
+		m.text = p.Prompt[0].Text
+	}
+	f.send(map[string]any{"id": mid, "result": map[string]any{"status": "queued"}})
+	f.mu.Lock()
+	t := f.turns[p.SessionID]
+	if t != nil {
+		t.pending = append(t.pending, m)
+	}
+	f.mu.Unlock()
+	if t == nil { // no turn runs: it starts one
+		f.note(p.SessionID, m, "delivered", nil)
+		f.update(p.SessionID, "steered: "+m.text+". ")
+		f.note(p.SessionID, m, "done", map[string]any{"stopReason": "end_turn"})
+	}
+}
+
+func (f *fakeSlow) unsteer(mid json.RawMessage, sid string) {
+	f.mu.Lock()
+	var left []steerMsg
+	if t := f.turns[sid]; t != nil {
+		left, t.pending = t.pending, nil
+	}
+	f.mu.Unlock()
+	f.send(map[string]any{"id": mid, "result": map[string]any{"status": "sent"}})
+	for _, m := range left {
+		f.note(sid, m, "withdrawn", nil)
+	}
+}
+
+func (f *fakeSlow) cancelTurn(sid string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if t := f.turns[sid]; t != nil {
+		select {
+		case t.cancel <- struct{}{}:
+		default:
+		}
+	}
+}

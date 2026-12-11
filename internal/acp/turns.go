@@ -47,6 +47,11 @@ type prompt struct {
 	n     int
 	at    time.Time
 	stuck bool
+	// steer: sent as _session/steering (steer.go), whose request nothing
+	// waits on: the client is told of it by _dun/steering notifications.
+	// steerID is the client's id for it (params._meta["dun/steeringId"]).
+	steer   bool
+	steerID string
 }
 
 type outcome struct {
@@ -80,6 +85,13 @@ var cancelWait = 3 * time.Second
 // submit sends a prompt's text: a slash command, the answer to the open
 // question, or a user message. It returns the prompt to wait on.
 func (s *session) submit(text string, imgs ...proto.Image) (*prompt, error) {
+	return s.submitWith(text, nil, imgs...)
+}
+
+// submitWith is submit with mark applied to the prompt before it is sent,
+// under the session's lock (a steering message's marks: dun's events about
+// it may come before submit returns).
+func (s *session) submitWith(text string, mark func(*prompt), imgs ...proto.Image) (*prompt, error) {
 	if err := s.retryBad(); err != nil {
 		return nil, err
 	}
@@ -142,6 +154,9 @@ func (s *session) submit(text string, imgs ...proto.Image) (*prompt, error) {
 	s.mu.Lock()
 	s.pn++
 	p.n, p.at = s.pn, time.Now()
+	if mark != nil {
+		mark(p)
+	}
 	behind := len(s.prompts)
 	s.prompts = append(s.prompts, p)
 	s.mu.Unlock()
@@ -290,18 +305,36 @@ func (s *session) onEcho(u *proto.UserEcho) {
 // the turn that takes them as input (its turn event) does.
 func (s *session) onDelivered(d *proto.Delivered) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	var steered []*prompt
 	for _, p := range s.prompts {
 		if p.id != "" && slices.Contains(d.IDs, p.id) {
 			p.inTurn = true
 			if d.CallID != "" {
 				p.ran = true
 			}
+			if p.steer {
+				steered = append(steered, p)
+			}
 		}
+	}
+	s.mu.Unlock()
+	for _, p := range steered {
+		s.steering(p, steerDelivered, d.CallID, "")
 	}
 }
 
 func (s *session) onWithdrawn(ids []string) {
+	s.mu.Lock()
+	var steered []*prompt
+	for _, p := range s.prompts {
+		if p.steer && p.id != "" && slices.Contains(ids, p.id) {
+			steered = append(steered, p)
+		}
+	}
+	s.mu.Unlock()
+	for _, p := range steered {
+		s.steering(p, steerWithdrawn, "", "")
+	}
 	s.finish(outcome{stop: sdk.StopReasonCancelled}, func(p *prompt) bool { return p.id != "" && slices.Contains(ids, p.id) })
 }
 

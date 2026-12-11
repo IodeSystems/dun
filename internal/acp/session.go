@@ -24,6 +24,7 @@ type peer interface {
 	CreateElicitation(ctx context.Context, r sdk.CreateElicitationRequest) (sdk.CreateElicitationResponse, error)
 	ReadTextFile(ctx context.Context, r sdk.ReadTextFileRequest) (sdk.ReadTextFileResponse, error)
 	WriteTextFile(ctx context.Context, r sdk.WriteTextFileRequest) (sdk.WriteTextFileResponse, error)
+	NotifyExtension(ctx context.Context, method string, params any) error // _dun/steering (steer.go)
 }
 
 // session is one ACP session: a dund session the bridge follows over its

@@ -594,7 +594,7 @@ request `_session/steering`, not as a second `session/prompt`. dun takes
 it as it takes a mid-turn prompt (above): a queued user message delivered
 into the turn's next tool result, or the next turn's input. The request is
 answered at once with `{"status": "queued"}`; nothing waits for a turn's
-end. Any other `_` method is -32601; an unknown session -32002; params with
+end. Any other `_` method but `_session/unsteer` (below) is -32601; an unknown session -32002; params with
 no text -32602. Code: `steer.go`.
 
 **Inferred, not published:** an Air debug bundle (2026-11-24, keys
@@ -605,6 +605,54 @@ key is unknown. So the bridge takes the text from the first array that
 reads as content blocks; else a string under `text`, `message`, `content`,
 `prompt`, `steering` or `input`; else the params' one string. Params with
 several strings and none of these are refused. Not yet run against Air.
+
+**What became of it** (2026-12-10, for dun-acp's desk: Carl wanted a
+message sent during a turn to float as queued until the model has it,
+then land in the conversation where it was delivered). The response says
+nothing of delivery, and dun sent the client nothing more: a steering
+message's prompt is tracked like any (echo, `delivered`, `withdrawn`), but
+nothing waited on it. Now the bridge says it with the extension
+notification **`_dun/steering`** `{sessionId, id?, text, state, callId?,
+stopReason?}`:
+
+- `delivered`: the model has it: in the tool result of `callId` (dun gives
+  it to the model as a user message after that round's results,
+  `internal/harness/midreply.go`), or with no `callId` as the input of the
+  turn that starts next (the turn ended before a tool result took it);
+- `withdrawn`: taken back before the model read it (`session/cancel`,
+  `_session/unsteer`, another client's unqueue);
+- `done`: the turn that took it ended (`stopReason`). For one delivered
+  with no `callId` this is the only end the client hears of that turn: no
+  prompt started it.
+
+`id` is the client's own, from the request's `_meta["dun/steeringId"]`.
+An extension notification and not a `user_message_chunk` at the delivery
+point: a client that shows its own steering message (Air) would show it
+twice, and unknown extension notifications are ignored. initialize says it
+in `agentCapabilities._meta["dun/steering"]`: `{"notifications": true,
+"unsteer": true}`.
+
+**`_session/unsteer`** `{sessionId}` takes back the session's queued
+messages the model has not read, without stopping the turn: dun's control
+`unqueue`, which takes back every queued message of the session, any
+client's (dun has no way to take back one). Each steering message taken
+back gets `withdrawn`. Answered `{"status": "sent"}` once sent.
+
+**When dun delivers** (the engine, unchanged): a message typed mid-turn is
+buffered (`Harness.SayAs`, `internal/harness/queue.go`) and given to the
+model after the next tool round's results (`liftQueued`, then
+`deliverMidTurn` as its own user message). A tool that blocks (exec's
+grace, an agent wait) returns early when a message is waiting
+(`userWaiting`). If the model is writing its final text (no tool call
+left), the message waits for the turn's end: `flushQueued`
+(`internal/harness/turn.go`) publishes it at once as the next turn's input,
+which starts right away. No settle delay is involved: settle
+(`internal/harness/settle.go`) is a separate 2-minute review wake that a
+person's message cancels, and the bridge's `settleWait` (2 s) only answers
+prompts no turn will. Delivering sooner than a tool round boundary would
+mean interrupting a streaming reply: an engine change, not made.
+Code: `steer.go`, `turns.go` (`onDelivered`, `onWithdrawn`); tests
+`steernotes_test.go`.
 
 ### Stop reasons
 
