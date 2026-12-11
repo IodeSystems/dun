@@ -640,6 +640,16 @@ button. Long press on the send is file upload, also DND should work."
   nothing, a picked file, a dropped file, a binary refused, the send) and
   at 1440x900.
 
+### A new desk build
+
+An open tab keeps the desk it loaded; after a deploy it ran the old one
+until reloaded (Carl closed his last window and the old desk showed no
+welcome screen). `desk/src/version.ts` compares the tab's hashed entry
+script with the one the gateway's (uncached) index.html names now, when the
+tab is shown or focused, when the network comes back, and every 3 minutes,
+and offers "A new version of the desk is ready · Later · Reload" at the top.
+It never reloads on its own: a half-typed message would be lost.
+
 ### The chime
 
 (Carl 2026-12-10: "Desktop doesn't have chime?!") A short synthesized

@@ -356,3 +356,8 @@ button.danger:hover { background: #a63b43; }
 .pkFoot { display: flex; align-items: center; gap: 8px; padding: 12px 18px; }
 .pkHere { flex: 1 1 auto; }
 .pkFoot button { padding: 6px 16px; }
+
+/* version.ts: a new desk build is ready */
+.newDesk { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 50; display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 16px; background: #1b1f26; border: 1px solid #333a46; border-radius: 12px; box-shadow: 0 8px 24px #0008; font-size: 14px; }
+.newDesk button { padding: 5px 12px; border-radius: 8px; }
+.newDesk button.primary { background: #3b82f6; color: #fff; border-color: #3b82f6; }

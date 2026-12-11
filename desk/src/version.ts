@@ -1,0 +1,67 @@
+// A new desk: the gateway serves the desk's index.html uncached and its
+// assets under hashed names, so a new build is a new entry script name. An
+// open tab keeps running the build it loaded; this notices a newer one (on
+// return to the tab, on reconnect, and every few minutes) and offers a
+// reload in a bar at the top. It never reloads by itself: a half-typed
+// message would be lost.
+
+const ENTRY = /\/assets\/index-[\w-]+\.js/;
+const EVERY_MS = 3 * 60_000;
+
+/** The entry script a page of index.html names, or "" (exported for tests). */
+export function entryOf(html: string): string {
+  return ENTRY.exec(html)?.[0] ?? "";
+}
+
+function mine(): string {
+  for (const s of Array.from(document.querySelectorAll<HTMLScriptElement>("script[type=module][src]"))) {
+    const e = entryOf(new URL(s.src, location.href).pathname);
+    if (e) return e;
+  }
+  return ""; // the dev server: no hashed entry, nothing to compare
+}
+
+let shown = false;
+let last = 0;
+
+async function check() {
+  const have = mine();
+  if (!have || shown || Date.now() - last < 15_000) return;
+  last = Date.now();
+  try {
+    const r = await fetch("/", { cache: "no-store", credentials: "same-origin" });
+    if (!r.ok) return;
+    const now = entryOf(await r.text());
+    if (now && now !== have) show();
+  } catch {
+    /* offline: try again later */
+  }
+}
+
+function show() {
+  shown = true;
+  const bar = document.createElement("div");
+  bar.className = "newDesk";
+  bar.setAttribute("role", "status");
+  const text = document.createElement("span");
+  text.textContent = "A new version of the desk is ready.";
+  const later = document.createElement("button");
+  later.type = "button";
+  later.textContent = "Later";
+  later.onclick = () => bar.remove();
+  const go = document.createElement("button");
+  go.type = "button";
+  go.className = "primary";
+  go.textContent = "Reload";
+  go.onclick = () => location.reload();
+  bar.append(text, later, go); // the primary action on the right
+  document.body.append(bar);
+}
+
+export function startVersionCheck() {
+  if (!mine()) return;
+  addEventListener("visibilitychange", () => document.visibilityState === "visible" && void check());
+  addEventListener("online", () => void check());
+  addEventListener("focus", () => void check());
+  setInterval(() => void check(), EVERY_MS);
+}
