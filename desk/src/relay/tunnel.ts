@@ -422,8 +422,12 @@ export async function tunnelFetch(tunnel: HostTunnel, path: string, init: Reques
         const rs = new ReadableStream<Uint8Array>({
           start(c) {
             ctl = c;
-            for (const p of pending) c.enqueue(p);
-            if (ended) c.close();
+            try {
+              for (const p of pending) c.enqueue(p);
+              if (ended) c.close();
+            } catch {
+              /* cancelled before it started */
+            }
           },
           cancel() {
             r.mux.reset(r.id, 1000, "cancelled");
@@ -431,8 +435,17 @@ export async function tunnelFetch(tunnel: HostTunnel, path: string, init: Reques
         });
         resolve(new Response(rs, { status: hd.status, headers: hs }));
       },
-      data: (_b, chunk) => (ctl ? ctl.enqueue(chunk) : pending.push(chunk)),
+      data: (_b, chunk) => {
+        if (ended) return; // nothing after the end
+        if (!ctl) return void pending.push(chunk);
+        try {
+          ctl.enqueue(chunk);
+        } catch {
+          /* the reader went away */
+        }
+      },
       end: () => {
+        if (ended) return;
         ended = true;
         try {
           ctl?.close();

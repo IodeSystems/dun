@@ -107,8 +107,13 @@ async function call(host: string, route: string, body?: unknown): Promise<any> {
     ...(body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   });
   if (!r.ok) throw new Error((await r.text()).trim() || `${r.status}`);
+  // An older dun-acp answers a route it lacks with the desk's page (200,
+  // HTML), not a 404.
+  if (!/json/i.test(r.headers.get("Content-Type") ?? "")) throw new Error(OLD);
   return r.json();
 }
+
+const OLD = "this host's dun-acp predates projects: update it to see them";
 
 function took(host: string, j: any) {
   byHost = { ...byHost, [host]: { host, home: j.home ?? "", projects: j.projects ?? [], stored: !!j.stored } };
@@ -125,7 +130,7 @@ export async function refreshProjects(host: string, force = false): Promise<void
   } catch (e) {
     const msg = (e as Error).message;
     // An older gateway has no /projects: say so once, quietly.
-    byHost = { ...byHost, [host]: { host, home: "", projects: [], stored: false, error: /404|not found/i.test(msg) ? "this host's dun-acp has no projects yet (update it)" : msg } };
+    byHost = { ...byHost, [host]: { host, home: "", projects: [], stored: false, error: /404|not found/i.test(msg) ? OLD : msg } };
     emit();
   }
 }
