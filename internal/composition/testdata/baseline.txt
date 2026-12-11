@@ -1,0 +1,15 @@
+# Ratchet baseline for TestCompositionCoverage.
+# Each line is a cross-package pair (interface -> implementing type) that
+# exists on the module today WITHOUT the full proof (compile-time assertion
+# plus a real-type test). The suite is green with this baseline; the rule
+# (docs/decisions.md) says new pairs must ship with the proof, and this
+# file may only SHRINK: remove entries as pairs gain their proof.
+github.com/iodesystems/dun/internal/harness.LoopLink -> github.com/iodesystems/dun/cmd/dun.peerLink
+github.com/iodesystems/dun/internal/harness.LoopLister -> github.com/iodesystems/dun/cmd/dun.peerLink
+github.com/iodesystems/dun/internal/harness.MCPGateway -> github.com/iodesystems/dun/cmd/dun.peerLink
+github.com/iodesystems/dun/internal/harness.PeerLink -> github.com/iodesystems/dun/cmd/dun.peerLink
+github.com/iodesystems/dun/internal/mcpserver.StartHost -> github.com/iodesystems/dun/internal/harness.startHost
+github.com/iodesystems/dun/internal/mcpx/serve.Backend -> github.com/iodesystems/dun/cmd/dun.oneShot
+github.com/iodesystems/dun/internal/mcpx/serve.Backend -> github.com/iodesystems/dun/internal/dund.MCPSocket
+github.com/iodesystems/dun/internal/mcpx/serve.Backend -> github.com/iodesystems/dun/internal/harness.mcpxBackend
+github.com/iodesystems/dun/internal/memory.Rag -> github.com/iodesystems/dun/internal/harness.dundRag

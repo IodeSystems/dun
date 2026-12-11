@@ -4918,3 +4918,29 @@ Read them before you start, unless your brief says otherwise.` In a
 worktree the paths are the worktree's copies. With its rules on they are
 in its prompt, so nothing is added.
 
+## A new cross-package path ships with a compile-time assertion and one real-composition test (2026-12-10)
+
+- **Why**: dev round 1 of a session-gating change was green on every
+  package suite and dead end to end. Tests were written against fakes
+  (the harness test double for `LoopGater`; a dund test calling
+  `svc.loopCtl` directly), and the production `peerLink` in `cmd/dun`
+  was never wired to `harness.LoopGater`, so the gate could not gate in
+  a real session. Every suite passed; the promise had no proof.
+- **The rule**: a new production type that implements a peer package's
+  interface ships (1) a compile-time assertion —
+  `var _ harness.LoopGater = (*peerLink)(nil)` — and (2) at least one
+  test that drives the real composition of the boundary. A test that
+  substitutes a fake for the peer attests nothing about the path, however
+  green every package's own suite is.
+- **The gate**: `internal/composition` scans the whole module on every
+  `go test` (`TestCompositionCoverage`). A pair of packages with no
+  assertion between them, or an assertion whose interface is never
+  referenced by a real-type test (only fakes, only same-package tests),
+  fails the suite. Pre-existing pairs are ratcheted in
+  `internal/composition/testdata/baseline.txt`; the baseline may only
+  shrink, so new paths cannot ride in on old ones. Blind spots the scan
+  does not cover are listed in `internal/composition/doc.go`.
+- **The incident this cites**: the session-gating round, filed as
+  st_1m9fxjak3c08v1fz22v8zh's round 1 (follow-up
+  sprint_dun_138#4628373 of i_1m9g0ctp94z8nwgnyw7pgb).
+
