@@ -2,6 +2,8 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "rea
 import { attach, type Attachment } from "../attach";
 import { BrowserChip } from "../browser/BrowserChip";
 import { Markdown } from "../markdown/Markdown";
+import { ImageStrip } from "../images/ImageStrip";
+import { ImageScope } from "../images/Thumb";
 import { FormHostContext, ItemAt, saidAfter, type FormHost } from "../markdown/formhost";
 import { openFiles } from "../editor/open";
 import { openTerminal } from "../term/open";
@@ -31,6 +33,7 @@ const Row = memo(function Row({ it, t, cwd, host, at }: { it: Item; t?: ToolCall
         <div className={"msg user" + (it.steered ? " steered" : "") + (it.from ? " fromSession" : "")}>
           {it.from && <span className="fromMark">from {it.from}</span>}
           {it.text.trim()}
+          {it.images && <ImageStrip imgs={it.images} host={host} />}
           {it.steered && <span className="steerMark">sent during the turn</span>}
         </div>
       );
@@ -40,6 +43,7 @@ const Row = memo(function Row({ it, t, cwd, host, at }: { it: Item; t?: ToolCall
           <ItemAt.Provider value={at}>
             <Markdown text={it.text} cwd={cwd} host={host} />
           </ItemAt.Provider>
+          {it.images && <ImageStrip imgs={it.images} host={host} />}
         </div>
       );
     case "thought":
@@ -263,6 +267,7 @@ export function SessionTile({ skey }: { skey: string }) {
     >
       {dropping && <div className="dropHint">Drop to attach</div>}
       <FormHostContext.Provider value={formHost}>
+        <ImageScope.Provider value={skey}>
         <div
           className="log"
           ref={log}
@@ -316,6 +321,7 @@ export function SessionTile({ skey }: { skey: string }) {
             </div>
           )}
         </div>
+        </ImageScope.Provider>
       </FormHostContext.Provider>
       {s.queued.length > 0 && (
         <ul className="qList" aria-label="Queued messages">

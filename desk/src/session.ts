@@ -4,10 +4,12 @@
 import { sessionKey } from "./hosts";
 import type { Queued } from "./queue";
 import { outcomeText } from "./forms/form";
+import { blockImage, refName, type ImageRef } from "./images/ref";
 
 export type Item =
-  | { kind: "user"; text: string; steered?: boolean; from?: string } // steered: sent while a turn ran (queue.ts); from: another session's message (msgFrom)
-  | { kind: "agent" | "thought"; text: string }
+  // images: the message's image blocks (images/ref.ts), shown after its text
+  | { kind: "user"; text: string; steered?: boolean; from?: string; images?: ImageRef[] } // steered: sent while a turn ran (queue.ts); from: another session's message (msgFrom)
+  | { kind: "agent" | "thought"; text: string; images?: ImageRef[] }
   | { kind: "tool"; id: string }
   | { kind: "note"; text: string }
   // A form the agent asked (the gateway's _dunacp/form) and, once settled,
@@ -28,7 +30,8 @@ export interface ToolCall {
 export type ToolPart =
   | { type: "text"; text: string }
   | { type: "diff"; path: string; oldText: string | null; newText: string }
-  | { type: "terminal"; terminalId: string };
+  | { type: "terminal"; terminalId: string }
+  | { type: "image"; img: ImageRef }; // an image block, or a resource that is an image (images/ref.ts)
 
 export interface PlanEntry {
   content: string;
@@ -235,6 +238,8 @@ function blockText(b: any): string {
 export function toolPart(c: any): ToolPart | null {
   if (!c) return null;
   if (c.type === "content") {
+    const img = blockImage(c.content);
+    if (img) return { type: "image", img };
     const text = blockText(c.content);
     return text ? { type: "text", text } : null;
   }
@@ -249,6 +254,7 @@ const parts = (cs: any[]): ToolPart[] => cs.map(toolPart).filter((p): p is ToolP
 export function partText(p: ToolPart): string {
   if (p.type === "text") return p.text;
   if (p.type === "diff") return `${p.path}: ${p.oldText === null ? "new file" : "edited"}`;
+  if (p.type === "image") return "🖼 " + refName(p.img);
   return "terminal";
 }
 
@@ -303,7 +309,7 @@ export function msgFrom(u: any): { name: string; text: string } | undefined {
  *  kind. A steered message's first part starts a message of its own; the
  *  rest join it, and nothing else does. Another session's message is one of
  *  its own, and nothing joins it. */
-function chunk(d: Draft, kind: "user" | "agent" | "thought", text: string, steered?: number, from?: string) {
+function chunk(d: Draft, kind: "user" | "agent" | "thought", text: string, steered?: number, from?: string, img?: ImageRef | null) {
   const items = d.s.items;
   const last = items[items.length - 1];
   const lastSteered = last?.kind === "user" && !!last.steered;
@@ -311,11 +317,13 @@ function chunk(d: Draft, kind: "user" | "agent" | "thought", text: string, steer
   const join = !from && !lastFrom && !!last && last.kind === kind && !d.s.turnEnded && (steered === undefined ? !lastSteered : steered > 0 && lastSteered);
   if (join) {
     const it = d.items();
-    it[it.length - 1] = { ...last, text: (last as { text: string }).text + text } as Item;
+    const l = last as { text: string; images?: ImageRef[] };
+    it[it.length - 1] = { ...last, text: l.text + text, ...(img ? { images: [...(l.images ?? []), img] } : {}) } as Item;
     return;
   }
   const item: Item = kind === "user" && steered !== undefined ? { kind, text, steered: true } : { kind, text };
   if (kind === "user" && from) (item as { from?: string }).from = from;
+  if (img) (item as { images?: ImageRef[] }).images = [img];
   d.items().push(item);
   d.s.turnEnded = false;
 }
@@ -340,10 +348,14 @@ function step(d: Draft, u: any) {
       // Delivered: it is in the log now, no longer floating (queue.ts).
       if (part === 0 && typeof id === "string" && d.s.queued.some((q) => q.id === id)) d.s.queued = d.s.queued.filter((q) => q.id !== id);
       const from = msgFrom(u);
-      return chunk(d, "user", from ? from.text : blockText(u.content), part, from?.name);
+      const img = from ? null : blockImage(u.content);
+      return chunk(d, "user", img ? "" : from ? from.text : blockText(u.content), part, from?.name, img);
     }
-    case "agent_message_chunk":
-      return chunk(d, "agent", blockText(u.content));
+    case "agent_message_chunk": {
+      // An image is shown, not named (its blockText).
+      const img = blockImage(u.content);
+      return chunk(d, "agent", img ? "" : blockText(u.content), undefined, undefined, img);
+    }
     case "agent_thought_chunk":
       return chunk(d, "thought", blockText(u.content));
     case "tool_call": {

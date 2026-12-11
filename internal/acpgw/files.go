@@ -226,6 +226,7 @@ func fileError(w http.ResponseWriter, err error) {
 //	                           disk's {version, content} when version is
 //	                           stale ("" creates a file that must not exist)
 //	GET /fs/find?root=DIR      the files under a root, for fuzzy finding
+//	GET /fs/image?path=FILE    an image's bytes, for a preview (images.go)
 //	GET /fs/ws                 WebSocket: watch open files, answer for buffers
 func (s *Server) serveFiles(w http.ResponseWriter, r *http.Request) {
 	proto, ok := s.gate(w, r)
@@ -262,6 +263,8 @@ func (s *Server) serveFiles(w http.ResponseWriter, r *http.Request) {
 		}
 	case "find":
 		s.fsFind(w, q.Get("root"))
+	case "image":
+		s.fsImage(w, q.Get("path"))
 	case "ws":
 		s.hub.serve(w, r, proto)
 	default:

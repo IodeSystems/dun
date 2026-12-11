@@ -61,6 +61,7 @@ func TestMain(m *testing.M) {
 // ("read:CONTENT", "wrote", or "error:MESSAGE"); "locate PATH LINE" sends
 // a tool call with that location; "code" a Go read and a TypeScript edit;
 // "echo TEXT" answers TEXT in pieces;
+// "images DIR" shows images (fakeimages_test.go);
 // "tools" runs a command with long output and edits a file; "term …" and
 // "termkill …" use terminal/* (term_test.go); "mcp" and "browse URL" …
 // use the MCP servers session/new gave it (browser_test.go). session/load is not supported, so a
@@ -195,6 +196,11 @@ func fakeAgent() {
 					send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": p.SessionID,
 						"update": map[string]any{"sessionUpdate": "tool_call", "toolCallId": "loc1", "title": "Read " + f[1], "kind": "read",
 							"status": "completed", "locations": []any{map[string]any{"path": f[1], "line": line}}}}})
+					send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
+					break
+				}
+				if dir, ok := strings.CutPrefix(text, "images "); ok { // image previews (fakeimages_test.go)
+					fakeImages(send, p.SessionID, strings.TrimSpace(dir))
 					send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
 					break
 				}

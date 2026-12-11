@@ -2,8 +2,10 @@
 // links, code, tables, task lists). react-markdown builds React elements,
 // so raw HTML in the text stays text and nothing is injected. Links: the
 // web opens in a new tab, a path opens the file in an editor (relative to
-// the session's directory), other schemes are not followed. Images are
-// shown as links: a message does not fetch from other hosts.
+// the session's directory), other schemes are not followed. Images
+// (images/): a data: image or a file on the session's host is shown; one
+// from the web waits for the person's leave (images/policy.ts), and so
+// does the preview beside a link to one.
 //
 // Forms (docs/dun-acp.md, "Forms in Markdown"): an ```ask or ```quiz fence
 // is drawn as a form (MdForm.tsx), and a message that writes Generative
@@ -18,6 +20,8 @@ import { openFile } from "../editor/open";
 import { DiagramBlock } from "./DiagramBlock";
 import { FORM_FENCES, growing, hasWidgets } from "./fences";
 import { guessLanguage, highlight, type Piece } from "./highlight";
+import { LinkPreview, Thumb } from "../images/Thumb";
+import { dataURLImage, IMAGE_EXT } from "../images/ref";
 import { linkTarget } from "./links";
 
 const plugins = [remarkGfm];
@@ -106,10 +110,17 @@ export function Link({ href, children, cwd, host }: { href?: string; children?: 
   const t = linkTarget(href, cwd);
   if (!t) return <span className="mdDead">{children}</span>;
   if (t.kind === "web") {
-    return (
+    const a = (
       <a href={t.href} target="_blank" rel="noopener noreferrer">
         {children}
       </a>
+    );
+    // A link to an image: a preview beside it, as images/policy.ts allows.
+    if (!/^https?:/i.test(t.href) || !IMAGE_EXT.test(t.href.replace(/[?#].*$/, ""))) return a;
+    return (
+      <>
+        {a} <LinkPreview url={t.href} host={host} />
+      </>
     );
   }
   return (
@@ -127,18 +138,28 @@ export function Link({ href, children, cwd, host }: { href?: string; children?: 
   );
 }
 
-/** An image, shown as a link to it: a message fetches nothing. */
-export function Img({ src, alt, cwd }: { src?: unknown; alt?: string; cwd: string }) {
-  const t = linkTarget(typeof src === "string" ? src : undefined, cwd);
+/**
+ * An image (docs/dun-acp.md, "Images"): a data: image or a file on the
+ * session's host is shown; one from the web only as images/policy.ts
+ * allows (a placeholder that says from where until then). Anything else
+ * is its name.
+ */
+export function Img({ src, alt, cwd, host }: { src?: unknown; alt?: string; cwd: string; host: string }) {
+  const s = typeof src === "string" ? src : undefined;
   const label = "🖼 " + (alt || "image");
-  if (t?.kind === "web") {
-    return (
-      <a href={t.href} target="_blank" rel="noopener noreferrer">
-        {label}
-      </a>
-    );
-  }
+  const data = s ? dataURLImage(s) : null;
+  if (data) return <Thumb img={{ ...data, name: alt || undefined }} host={host} />;
+  const t = linkTarget(s, cwd);
+  if (t?.kind === "web" && /^https?:/i.test(t.href)) return <Thumb img={{ kind: "url", url: t.href, name: alt || undefined }} host={host} />;
+  if (t?.kind === "file" && IMAGE_EXT.test(t.path)) return <Thumb img={{ kind: "path", path: t.path, name: alt || undefined }} host={host} />;
   return <span className="mdDead">{label}</span>;
+}
+
+/** react-markdown's URL rule, keeping file: links and an image's data: URL of an image type. */
+export function urlTransform(u: string, key: string): string {
+  if (u.startsWith("file:")) return u;
+  if (key === "src" && dataURLImage(u)) return u;
+  return defaultUrlTransform(u);
 }
 
 export function Table({ children }: { children?: ReactNode }) {
@@ -156,7 +177,7 @@ function components(host: string, cwd: string, whole: string): Components {
         {children}
       </Link>
     ),
-    img: ({ src, alt }) => <Img src={src} alt={alt} cwd={cwd} />,
+    img: ({ src, alt }) => <Img src={src} alt={alt} cwd={cwd} host={host} />,
     pre({ children, node }) {
       // The fenced block's <code> carries the language as a class, the rest of its line as data.
       const code = (Array.isArray(children) ? children[0] : children) as { props?: { className?: string; children?: ReactNode } };
@@ -172,7 +193,7 @@ function components(host: string, cwd: string, whole: string): Components {
 export const Markdown = memo(function Markdown({ text, cwd, host }: { text: string; cwd: string; host: string }) {
   const plain = (
     <div className="md">
-      <ReactMarkdown remarkPlugins={plugins} components={components(host, cwd, text)} urlTransform={(u) => (u.startsWith("file:") ? u : defaultUrlTransform(u))} skipHtml={false}>
+      <ReactMarkdown remarkPlugins={plugins} components={components(host, cwd, text)} urlTransform={urlTransform} skipHtml={false}>
         {text}
       </ReactMarkdown>
     </div>
