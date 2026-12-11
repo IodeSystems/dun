@@ -334,6 +334,7 @@ function kindIcon(k: NavWinKind): ReactNode {
     case "terminal":
       return <IconTerminal />;
     case "browser":
+    case "preview":
       return <IconBrowser />;
     case "hosts":
       return <IconHosts />;

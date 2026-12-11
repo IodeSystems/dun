@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useDeskLayers } from "./back";
 import { BrowserTile } from "./browser/BrowserTile";
+import { PreviewTile } from "./preview/PreviewTile";
 import { EmptyDesk } from "./EmptyDesk";
 import { FolderPicker } from "./FolderPicker";
 import { MCPPanel } from "./mcp/MCPPanel";
@@ -284,6 +285,8 @@ function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
           </Suspense>
         ) : win.kind === "browser" ? (
           <BrowserTile key={win.id} win={win} focused={focused} />
+        ) : win.kind === "preview" ? (
+          <PreviewTile key={win.id} win={win} />
         ) : (
           <SessionTile skey={winSessionKey(win)} />
         )}

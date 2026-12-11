@@ -166,6 +166,13 @@ func (s *Server) serveHost(w http.ResponseWriter, r *http.Request, rest string) 
 		http.Error(w, fmt.Sprintf("no host %q (hosts.json on this gateway names the others)", name), http.StatusNotFound)
 		return
 	}
+	if strings.HasPrefix(route, previewContent) {
+		// A preview's own requests carry no credential but its capability,
+		// which the host checks (preview.go): its frame is an opaque origin
+		// and the browser sends it none of this site's cookies.
+		rm.relay(w, r, route, "")
+		return
+	}
 	proto, ok := s.gate(w, r)
 	if !ok {
 		return

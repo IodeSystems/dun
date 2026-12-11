@@ -1,0 +1,38 @@
+// A path or loopback URL in a message (docs/dun-acp.md "Links resolve to
+// previews"): text until the session's host says it can show it, then a
+// link that opens it (act.ts; an image in the viewer). An explicit
+// Markdown link keeps its fallback (the editor, a new tab) while asked or
+// when the host says no.
+
+import { useState, type ReactNode } from "react";
+import { Viewer } from "../images/Viewer";
+import { act } from "./act";
+import { useAnswer } from "./resolve";
+import type { Cand } from "./scan";
+import "../preview/preview.css";
+
+export function RefLink({ cand, host, cwd, children, fallback }: { cand: Cand; host: string; cwd: string; children?: ReactNode; fallback?: ReactNode }) {
+  const a = useAnswer(host, cwd, cand);
+  const [viewing, setViewing] = useState(false);
+  if (!a?.ok) return <>{fallback ?? children}</>;
+  const what = a.kind === "app" ? `localhost:${a.port}${a.urlPath ?? ""}` : (a.path ?? "");
+  const verb = a.kind === "image" ? "View" : a.kind === "html" || a.kind === "app" ? "Preview" : a.kind === "text" ? "Edit" : "Show";
+  return (
+    <>
+      <a
+        href={"#" + what}
+        className="refLink"
+        data-kind={a.kind}
+        title={`${verb} ${what}${cand.kind === "path" && cand.line ? ":" + cand.line : ""} on ${host}`}
+        onClick={(e) => {
+          e.preventDefault();
+          if (a.kind === "image") setViewing(true);
+          else act(host, cwd, cand, a);
+        }}
+      >
+        {children}
+      </a>
+      {viewing && <Viewer set={[{ img: { kind: "path", path: a.path! }, host, at: -1 }]} start={0} onClose={() => setViewing(false)} />}
+    </>
+  );
+}

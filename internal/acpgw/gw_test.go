@@ -233,6 +233,11 @@ func fakeAgent() {
 					send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
 					break
 				}
+				if f := strings.Fields(text); len(f) == 3 && f[0] == "previews" { // links resolve to previews (fakeimages_test.go)
+					fakePreviews(send, p.SessionID, f[1], f[2])
+					send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
+					break
+				}
 				if dir, ok := strings.CutPrefix(text, "images "); ok { // image previews (fakeimages_test.go)
 					fakeImages(send, p.SessionID, strings.TrimSpace(dir))
 					send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})

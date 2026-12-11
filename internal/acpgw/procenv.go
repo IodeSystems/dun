@@ -161,6 +161,26 @@ const mcpxNote = "This session's tool servers (MCP) are reached from bash with `
 	"`dunctl mcp` lists them, `dunctl mcp <server> --help` a server's tools, " +
 	"`dunctl mcp <server> <tool> --help` a tool's flags, and `dunctl mcp <server> <tool> --<flag> <value>` calls it."
 
+// deskNote tells an agent where the person reads it (docs/dun-acp.md
+// "Links resolve to previews"): Carl asked why a session would not show
+// him images; the models did not know the desk shows what they name.
+const deskNote = "The person reads this session in dun-acp's desk, which renders what you reference: " +
+	"an image, HTML or text file named by its path (absolute, or relative to the session's folder; " +
+	"`path:line` opens a file at a line), `![alt](/abs/path.png)`, or a localhost URL (shown through this host). " +
+	"To show the person a screenshot, a page or a file, write its path or URL in your message."
+
+// deskClient reports whether the agent was initialized by the desk (its
+// clientInfo), the only client that renders deskNote. a.mu is held.
+func (a *Agent) deskClient() bool {
+	var p struct {
+		Info struct {
+			Name string `json:"name"`
+		} `json:"clientInfo"`
+	}
+	_ = json.Unmarshal(a.initParams, &p)
+	return p.Info.Name == "dun-acp-desk"
+}
+
 // setup is what a session's process and its session/new or session/load
 // carry: its inline servers and its instructions.
 type setup struct {
@@ -211,6 +231,9 @@ func (a *Agent) setupFor(sid, cwd string) setup {
 	}
 	out.inlineHash = hashOf(out.inline)
 	var parts []string
+	if a.deskClient() {
+		parts = append(parts, deskNote)
+	}
 	if !dun && len(mcpx) > 0 && a.tools != nil && a.tools.get() != "" {
 		var b strings.Builder
 		b.WriteString(mcpxNote)

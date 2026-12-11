@@ -8,6 +8,7 @@
 
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BrowserTile } from "../browser/BrowserTile";
+import { PreviewTile } from "../preview/PreviewTile";
 import { Finder } from "../editor/Finder";
 import * as editor from "../editor/state";
 import { agentLabel, connKey, defaultAgentOf, filesHostOf, winSessionKey, winTitle } from "../hosts";
@@ -56,6 +57,7 @@ function look(st: store.State, id: string): Look {
   if (w.kind === "files") return { title, sub: w.path, dot: "none" };
   if (w.kind === "terminal") return { title, sub: w.cwd, dot: "none" };
   if (w.kind === "browser") return { title, sub: w.host, dot: "none" };
+  if (w.kind === "preview") return { title, sub: w.port ? `localhost:${w.port}${w.urlPath ?? "/"} · ${w.host}` : (w.path ?? ""), dot: "none" };
   const s = st.sessions[winSessionKey(w)];
   return { title, sub: s?.title ? `${s.title} · ${w.cwd}` : w.cwd, dot: s ? status(s) : "disconnected" };
 }
@@ -289,6 +291,8 @@ export function Phone() {
               </Suspense>
             ) : win.kind === "browser" ? (
               <BrowserTile key={win.id} win={win} focused={!overview && !dialog && !drawer} />
+            ) : win.kind === "preview" ? (
+              <PreviewTile key={win.id} win={win} />
             ) : (
               <SessionTile skey={winSessionKey(win)} />
             )}

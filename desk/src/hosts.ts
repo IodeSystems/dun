@@ -131,6 +131,7 @@ export function winTitle(w: Win | undefined, self: string): string {
   if (w.kind === "editor") return base(w.path) + at;
   if (w.kind === "terminal") return "Terminal: " + (w.title || base(w.cwd) || "/") + at;
   if (w.kind === "browser") return (w.agent ? `Browser: ${w.agent}` : "Browser") + at;
+  if (w.kind === "preview") return (w.port ? `localhost:${w.port}` : base(w.path ?? "")) + at;
   return "Files: " + (base(w.path) || "/") + at;
 }
 

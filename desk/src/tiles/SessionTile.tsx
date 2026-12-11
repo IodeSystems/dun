@@ -4,7 +4,8 @@ import { BrowserChip } from "../browser/BrowserChip";
 import { Markdown } from "../markdown/Markdown";
 import { ImageStrip } from "../images/ImageStrip";
 import { ImageScope, ImageSet, SessionImages } from "../images/ctx";
-import { itemImages, sessionImages } from "../images/set";
+import { itemImages, markdownImages, sessionImages } from "../images/set";
+import { RefStrip } from "../refs/RefStrip";
 import { FormHostContext, ItemAt, saidAfter, type FormHost } from "../markdown/formhost";
 import { openFiles } from "../editor/open";
 import { openTerminal } from "../term/open";
@@ -66,6 +67,7 @@ function RowBody({ it, t, cwd, host, at }: { it: Item; t?: ToolCall; cwd: string
             <Markdown text={it.text} cwd={cwd} host={host} />
           </ItemAt.Provider>
           {it.images && <ImageStrip imgs={it.images} host={host} />}
+          <RefStrip text={it.text} host={host} cwd={cwd} shown={shownPaths(it.text, cwd)} />
         </div>
       );
     case "thought":
@@ -82,6 +84,11 @@ function RowBody({ it, t, cwd, host, at }: { it: Item; t?: ToolCall; cwd: string
     case "tool":
       return t ? <ToolCard t={t} cwd={cwd} host={host} /> : null;
   }
+}
+
+/** The host files a message's ![](…) already shows, so its previews do not repeat them. */
+function shownPaths(text: string, cwd: string): string[] {
+  return markdownImages(text, cwd).flatMap((r) => (r.kind === "path" ? [r.path] : []));
 }
 
 const queuedLabel: Record<Queued["state"], [string, string]> = {

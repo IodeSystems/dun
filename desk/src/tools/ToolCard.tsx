@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { absolute, openFile } from "../editor/open";
 import { ImageStrip } from "../images/ImageStrip";
+import { RefStrip } from "../refs/RefStrip";
 import { toolImages } from "../images/set";
 import { highlightLines, type Piece } from "../markdown/highlight";
 import { colour } from "../markdown/Markdown";
@@ -100,6 +101,8 @@ export function ToolParts({ parts, cwd, host, shown = [], path = null }: { parts
     const t = toolImages(parts);
     return { blocks: t.blocks, all: [...t.blocks, ...t.paths] }; // one grid: the blocks, then the paths guessed (quiet)
   }, [parts]);
+  // An HTML file or a loopback page the output names: a preview card (refs/). Not a file's own text (a read).
+  const outText = useMemo(() => (path ? "" : parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n")), [parts, path]);
   return (
     <>
       {parts.map((p, i) =>
@@ -112,6 +115,7 @@ export function ToolParts({ parts, cwd, host, shown = [], path = null }: { parts
         ),
       )}
       <ImageStrip imgs={imgs.all} host={host} quietFrom={imgs.blocks.length} />
+      {outText && <RefStrip text={outText} host={host} cwd={cwd} output />}
     </>
   );
 }

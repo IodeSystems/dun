@@ -70,6 +70,9 @@ func (s *Server) serveBrowser(w http.ResponseWriter, r *http.Request) {
 			var req struct {
 				Agent     string `json:"agent"`
 				SessionID string `json:"sessionId"`
+				// URL, when given, is loaded once the window is open (the
+				// desk's "in the host's browser" for a localhost link).
+				URL string `json:"url"`
 				winSpec
 			}
 			b, _ := io.ReadAll(io.LimitReader(r.Body, 4096))
@@ -88,6 +91,15 @@ func (s *Server) serveBrowser(w http.ResponseWriter, r *http.Request) {
 				s.Logf("dun-acp: browser: %v", err)
 				http.Error(w, err.Error(), http.StatusServiceUnavailable)
 				return
+			}
+			if req.URL != "" {
+				u, err := normalizeURL(req.URL)
+				if err == nil {
+					err = bw.navigate(ctx, u)
+				}
+				if err != nil {
+					s.Logf("dun-acp: browser: %s: %v", req.URL, err)
+				}
 			}
 			writeJSON(w, http.StatusOK, bw.info())
 		default:

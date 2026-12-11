@@ -1,0 +1,29 @@
+/* A preview window (preview/PreviewTile.tsx) and the previews in a session's log (refs/). */
+.preview { display: flex; flex-direction: column; overflow: hidden; }
+.pvBar { flex-wrap: nowrap; }
+.pvWhere { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--muted); padding: 0 4px; }
+.pvNote { flex: 0 0 auto; padding: 1px 8px; border-radius: 10px; border: 1px dashed var(--line2); color: var(--muted); font-size: var(--fs-xs); }
+.pvAct { flex: 0 0 auto; white-space: nowrap; font-size: var(--fs-sm); padding: 3px 8px; }
+.bBar .tbtn.pvAct { min-width: 0; }
+.pvFrame { flex: 1 1 auto; min-height: 0; width: 100%; border: 0; background: #fff; }
+.pvErr { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px; text-align: center; }
+.pvAsk { margin: auto; max-width: 420px; padding: 18px 20px; display: flex; flex-direction: column; gap: 6px; }
+.pvAsk p { margin: 0; }
+.pvAskActs { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.pvAskActs button { min-width: 84px; }
+
+/* A path or URL in a message that the host can show (refs/RefLink.tsx). */
+.md a.refLink, a.refLink { color: var(--accent); text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+a.refLink code { color: var(--accent); }
+.md a.refLink:hover, a.refLink:hover { text-decoration-style: solid; }
+/* The previews under a message (refs/RefStrip.tsx). */
+.refStrip { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.refCards { display: flex; flex-wrap: wrap; gap: 6px; }
+.refCard { display: flex; align-items: center; gap: 10px; max-width: 100%; min-width: 0; padding: 7px 10px; border: 1px solid var(--line2); border-radius: 8px; background: var(--panel); text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.refCard:hover { border-color: var(--primary); }
+.refIcon { flex: 0 0 auto; min-width: 34px; height: 30px; padding: 0 5px; border-radius: 6px; display: grid; place-items: center; font-size: 10px; font-family: var(--font-mono); font-weight: 700; letter-spacing: .02em; background: color-mix(in srgb, var(--primary) 18%, transparent); color: var(--primary); }
+.refIcon.app { background: color-mix(in srgb, var(--ok, #3fb950) 18%, transparent); color: var(--ok, #3fb950); }
+.refText { display: flex; flex-direction: column; min-width: 0; }
+.refText b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.refText span { font-size: var(--fs-xs); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.refLive { color: var(--ok, #3fb950); }

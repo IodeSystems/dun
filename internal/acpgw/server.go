@@ -82,6 +82,7 @@ type Server struct {
 	dund     dundSessions   // dund's sessions for the desk (dundsessions.go)
 	listed   listedSessions // agents' own session lists (listed.go)
 	projects *projectHub    // project folders and their subprojects (projects.go)
+	previews *previewHub    // links resolved to previews (preview.go)
 
 	routes      []hostRoute        // host-scoped routes (hosts.go)
 	remotes     map[string]*remote // the other hosts, by name (hosts.go)
@@ -103,6 +104,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.tools = &toolsDir{home: home}
 	s.msg = newMsgHub(s)
 	s.projects = newProjectHub(home)
+	s.previews = newPreviewHub()
 	s.mcpx.msg = s.msg
 	for _, n := range cfg.Names() {
 		s.addAgentLocked(n, cfg.Agents[n])
@@ -127,6 +129,8 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/msg/mcp", s.serveMsgMCP)    // msg.go   // mcphttp.go
 	s.hostRoute("/projects", s.serveProjects) // projects.go
 	s.hostRoute("/projects/", s.serveProjects)
+	s.hostRoute("/resolve", s.serveResolve)  // preview.go
+	s.hostRoute("/preview/", s.servePreview) // preview.go
 	return s
 }
 

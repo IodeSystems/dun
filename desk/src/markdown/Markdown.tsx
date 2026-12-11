@@ -23,8 +23,11 @@ import { guessLanguage, highlight, type Piece } from "./highlight";
 import { LinkPreview, Thumb } from "../images/Thumb";
 import { dataURLImage, IMAGE_EXT } from "../images/ref";
 import { linkTarget } from "./links";
+import { RefLink } from "../refs/RefLink";
+import { remarkRefs } from "../refs/remark";
+import { parseCand } from "../refs/scan";
 
-const plugins = [remarkGfm];
+const plugins = [remarkGfm, remarkRefs];
 
 const MdForm = lazy(() => import("./MdForm"));
 const WidgetMarkdown = lazy(() => import("./WidgetMarkdown"));
@@ -115,6 +118,14 @@ export function Link({ href, children, cwd, host }: { href?: string; children?: 
         {children}
       </a>
     );
+    // A loopback URL is the session host's, not this browser's: shown through the host when it answers.
+    const loop = parseCand(t.href);
+    if (loop?.kind === "url")
+      return (
+        <RefLink cand={loop} host={host} cwd={cwd} fallback={a}>
+          {children}
+        </RefLink>
+      );
     // A link to an image: a preview beside it, as images/policy.ts allows.
     if (!/^https?:/i.test(t.href) || !IMAGE_EXT.test(t.href.replace(/[?#].*$/, ""))) return a;
     return (
@@ -123,7 +134,7 @@ export function Link({ href, children, cwd, host }: { href?: string; children?: 
       </>
     );
   }
-  return (
+  const file = (
     <a
       href={"#" + t.path}
       className="mdFile"
@@ -135,6 +146,12 @@ export function Link({ href, children, cwd, host }: { href?: string; children?: 
     >
       {children}
     </a>
+  );
+  // What the host says it is decides how it opens (refs/act.ts); until then, the editor.
+  return (
+    <RefLink cand={{ kind: "path", path: t.path, line: t.line, raw: href ?? t.path }} host={host} cwd={cwd} fallback={file}>
+      {children}
+    </RefLink>
   );
 }
 
@@ -172,11 +189,25 @@ export function Table({ children }: { children?: ReactNode }) {
 
 function components(host: string, cwd: string, whole: string): Components {
   return {
-    a: ({ href, children }) => (
-      <Link href={href} cwd={cwd} host={host}>
-        {children}
-      </Link>
-    ),
+    a: ({ href, children, ...rest }) => {
+      // A word or inline code refs/remark.ts marked: shown as text until the host answers.
+      const ref = (rest as Record<string, unknown>)["data-ref"];
+      if (typeof ref === "string") {
+        const c = parseCand(ref, (rest as Record<string, unknown>)["data-loose"] === "1");
+        return c ? (
+          <RefLink cand={c} host={host} cwd={cwd}>
+            {children}
+          </RefLink>
+        ) : (
+          <>{children}</>
+        );
+      }
+      return (
+        <Link href={href} cwd={cwd} host={host}>
+          {children}
+        </Link>
+      );
+    },
     img: ({ src, alt }) => <Img src={src} alt={alt} cwd={cwd} host={host} />,
     pre({ children, node }) {
       // The fenced block's <code> carries the language as a class, the rest of its line as data.

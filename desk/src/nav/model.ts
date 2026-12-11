@@ -83,7 +83,7 @@ export function navModel(st: NavState): NavModel {
   const windows: NavWin[] = [];
   for (const w of Object.values(st.wins)) {
     if (w.kind === "session" || !wm.leafOf(st.layout, w.id)) continue;
-    const detail = w.kind === "terminal" ? w.cwd : w.kind === "files" || w.kind === "editor" ? w.path : w.kind === "browser" ? w.host : "";
+    const detail = w.kind === "terminal" ? w.cwd : w.kind === "files" || w.kind === "editor" ? w.path : w.kind === "browser" ? w.host : w.kind === "preview" ? (w.port ? `localhost:${w.port}${w.urlPath ?? "/"}` : (w.path ?? "")) : "";
     windows.push({ id: w.id, kind: w.kind, win: w, title: winTitle(w, st.host), detail, current: w.id === focused, shown: shownIds.has(w.id) });
   }
 

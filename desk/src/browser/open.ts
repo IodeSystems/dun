@@ -70,6 +70,13 @@ export function openBrowser(host: string, how: "tab" | "right" | "down" = "right
   show({ id: wm.newId("b"), kind: "browser", host, browser: "" }, how);
 }
 
+/** A new throwaway browser window on host at url: a localhost link seen
+ *  live in the host's own browser (refs/, "Links resolve to previews"). */
+export async function openBrowserAt(host: string, url: string, how: "tab" | "right" | "down" = "right") {
+  const info = await create(host, { url });
+  if (info) show({ id: wm.newId("b"), kind: "browser", host, browser: info.id, profile: info.profile, engine: info.engine }, how);
+}
+
 /** Opens win (one not opened yet) throwaway or in a profile, as the person chose. */
 export async function openIn(win: BrowserWin, spec: { profile?: string; engine?: string }) {
   const info = await create(win.host, spec);
