@@ -1,0 +1,434 @@
+package acpgw
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+// tree makes root/{a.txt, sub/b.txt, .git/x, node_modules/y.js}, a
+// directory outside it with secret.txt, and links inside root pointing out.
+func tree(t *testing.T) (root, outside string) {
+	t.Helper()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, outside = filepath.Join(base, "root"), filepath.Join(base, "outside")
+	for p, c := range map[string]string{
+		"root/a.txt": "one\ntwo\nthree\n", "root/sub/b.txt": "b\n", "root/.git/x": "x", "root/node_modules/y.js": "y",
+		"outside/secret.txt": "secret\n",
+	} {
+		p = filepath.Join(base, p)
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		if err := os.WriteFile(p, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must := func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.Symlink(filepath.Join(outside, "secret.txt"), filepath.Join(root, "leak.txt")))
+	must(os.Symlink(outside, filepath.Join(root, "leakdir")))
+	must(os.Symlink(filepath.Join(root, "a.txt"), filepath.Join(root, "alias.txt")))
+	must(os.Symlink(filepath.Join(outside, "nothing-yet.txt"), filepath.Join(root, "dangling.txt")))
+	return root, outside
+}
+
+func TestConfine(t *testing.T) {
+	root, outside := tree(t)
+	roots := []string{root}
+	for _, c := range []struct {
+		path string
+		ok   bool
+		want string
+	}{
+		{root, true, root},
+		{filepath.Join(root, "a.txt"), true, filepath.Join(root, "a.txt")},
+		{filepath.Join(root, "alias.txt"), true, filepath.Join(root, "a.txt")},
+		{filepath.Join(root, "new/dir/c.txt"), true, filepath.Join(root, "new/dir/c.txt")},
+		{filepath.Join(root, "sub/../a.txt"), true, filepath.Join(root, "a.txt")},
+		{filepath.Join(root, "../outside/secret.txt"), false, ""},
+		{filepath.Join(outside, "secret.txt"), false, ""},
+		{filepath.Join(root, "leak.txt"), false, ""},
+		{filepath.Join(root, "leakdir/secret.txt"), false, ""},
+		{filepath.Join(root, "leakdir/new.txt"), false, ""},
+		{filepath.Join(root, "dangling.txt"), false, ""},
+		{"a.txt", false, ""},
+		{root + "x/a.txt", false, ""}, // a sibling sharing the root's prefix
+	} {
+		got, err := confine(c.path, roots)
+		if (err == nil) != c.ok || got != c.want {
+			t.Errorf("confine(%s) = %q, %v; want ok=%v %q", c.path, got, err, c.ok, c.want)
+		}
+	}
+	// A root that is itself a symlink resolves too.
+	link := filepath.Join(filepath.Dir(root), "rootlink")
+	_ = os.Symlink(root, link)
+	if got, err := confine(filepath.Join(link, "a.txt"), []string{link}); err != nil || got != filepath.Join(root, "a.txt") {
+		t.Errorf("through a linked root: %q %v", got, err)
+	}
+}
+
+func TestSliceLines(t *testing.T) {
+	ip := func(n int) *int { return &n }
+	s := "1\n2\n3\n4\n"
+	for _, c := range []struct {
+		line, limit *int
+		want        string
+	}{
+		{nil, nil, s},
+		{ip(2), nil, "2\n3\n4\n"},
+		{ip(2), ip(2), "2\n3\n"},
+		{nil, ip(1), "1\n"},
+		{ip(4), ip(10), "4\n"},
+		{ip(5), nil, ""},
+		{ip(0), ip(1), "1\n"},
+	} {
+		if got := sliceLines(s, c.line, c.limit); got != c.want {
+			t.Errorf("sliceLines(%v, %v) = %q, want %q", c.line, c.limit, got, c.want)
+		}
+	}
+	if got := sliceLines("a\nb", ip(2), nil); got != "b" {
+		t.Errorf("no final newline: %q", got)
+	}
+}
+
+// fileServer is a gateway with a session whose working directory is root.
+func fileServer(t *testing.T, root string) (*httptest.Server, *desk, string) {
+	t.Helper()
+	_, hs := newTestServer(t)
+	d := dial(t, hs)
+	d.init()
+	sid := d.newSessionIn(root)
+	return hs, d, sid
+}
+
+func call(t *testing.T, hs *httptest.Server, method, path string, body any) (int, map[string]any) {
+	t.Helper()
+	var rd io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = strings.NewReader(string(b))
+	}
+	req, _ := http.NewRequest(method, hs.URL+path, rd)
+	req.Header.Set("Authorization", "Bearer tok")
+	r, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Body.Close()
+	b, _ := io.ReadAll(r.Body)
+	var out map[string]any
+	_ = json.Unmarshal(b, &out)
+	if out == nil {
+		out = map[string]any{"text": string(b)}
+	}
+	return r.StatusCode, out
+}
+
+func q(p string) string { return "?path=" + strings.ReplaceAll(p, "/", "%2F") }
+
+func TestFileAPI(t *testing.T) {
+	root, outside := tree(t)
+	_, hs := newTestServer(t)
+	if c, out := call(t, hs, "GET", "/fs/file"+q(filepath.Join(root, "a.txt")), nil); c != http.StatusForbidden {
+		t.Fatalf("before any session has root: %d %v", c, out)
+	}
+	if r, _ := http.Get(hs.URL + "/fs/roots"); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("no token: %d", r.StatusCode)
+	}
+	d := dial(t, hs)
+	d.init()
+	d.newSessionIn(root)
+
+	if c, out := call(t, hs, "GET", "/fs/roots", nil); c != 200 || fmt.Sprint(out["roots"]) != "["+root+"]" {
+		t.Fatalf("roots: %d %v", c, out)
+	}
+	c, out := call(t, hs, "GET", "/fs/list"+q(root), nil)
+	if c != 200 || !strings.Contains(fmt.Sprint(out["entries"]), "name:sub") {
+		t.Fatalf("list: %d %v", c, out)
+	}
+	a := filepath.Join(root, "a.txt")
+	c, out = call(t, hs, "GET", "/fs/file"+q(a), nil)
+	if c != 200 || out["content"] != "one\ntwo\nthree\n" || out["version"] == "" {
+		t.Fatalf("read: %d %v", c, out)
+	}
+	v1 := out["version"].(string)
+	for _, p := range []string{filepath.Join(outside, "secret.txt"), filepath.Join(root, "leak.txt"), filepath.Join(root, "leakdir/secret.txt")} {
+		if c, out := call(t, hs, "GET", "/fs/file"+q(p), nil); c != http.StatusForbidden {
+			t.Errorf("read %s: %d %v", p, c, out)
+		}
+	}
+	if c, _ := call(t, hs, "PUT", "/fs/file"+q(filepath.Join(root, "leakdir/new.txt")), map[string]string{"content": "x", "version": ""}); c != http.StatusForbidden {
+		t.Errorf("write through a link out: %d", c)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "new.txt")); err == nil {
+		t.Fatal("wrote outside the root")
+	}
+
+	// A write names the version it replaces.
+	c, out = call(t, hs, "PUT", "/fs/file"+q(a), map[string]string{"content": "ONE\n", "version": v1})
+	if c != 200 || out["version"] == v1 {
+		t.Fatalf("write: %d %v", c, out)
+	}
+	v2 := out["version"].(string)
+	c, out = call(t, hs, "PUT", "/fs/file"+q(a), map[string]string{"content": "stale\n", "version": v1})
+	if c != http.StatusConflict || out["version"] != v2 || out["content"] != "ONE\n" {
+		t.Fatalf("a stale write: %d %v", c, out)
+	}
+	if b, _ := os.ReadFile(a); string(b) != "ONE\n" {
+		t.Fatalf("the stale write landed: %q", b)
+	}
+	if c, _ := call(t, hs, "PUT", "/fs/file"+q(a), map[string]string{"content": "x"}); c != http.StatusBadRequest {
+		t.Fatalf("a write with no version: %d", c)
+	}
+	// Version "" creates, and only creates.
+	n := filepath.Join(root, "new/c.txt")
+	if c, out := call(t, hs, "PUT", "/fs/file"+q(n), map[string]string{"content": "c\n", "version": ""}); c != 200 {
+		t.Fatalf("create: %d %v", c, out)
+	}
+	if c, out := call(t, hs, "PUT", "/fs/file"+q(n), map[string]string{"content": "again\n", "version": ""}); c != http.StatusConflict || out["exists"] != true {
+		t.Fatalf("create over a file: %d %v", c, out)
+	}
+	_ = os.WriteFile(filepath.Join(root, "bin"), []byte{0, 1, 2}, 0o644)
+	if c, _ := call(t, hs, "GET", "/fs/file"+q(filepath.Join(root, "bin")), nil); c != http.StatusUnsupportedMediaType {
+		t.Fatalf("a binary file: %d", c)
+	}
+
+	c, out = call(t, hs, "GET", "/fs/find?root="+strings.ReplaceAll(root, "/", "%2F"), nil)
+	files := fmt.Sprint(out["files"])
+	if c != 200 || !strings.Contains(files, "sub/b.txt") || !strings.Contains(files, "a.txt") || strings.Contains(files, ".git") || strings.Contains(files, "node_modules") {
+		t.Fatalf("find: %d %v", c, out)
+	}
+	if c, _ := call(t, hs, "GET", "/fs/find?root="+strings.ReplaceAll(outside, "/", "%2F"), nil); c != http.StatusForbidden {
+		t.Fatalf("find outside: %d", c)
+	}
+}
+
+// fsDesk is a desk's /fs/ws: it opens files and holds buffers.
+type fsDesk struct {
+	t   *testing.T
+	ws  *websocket.Conn
+	mu  sync.Mutex
+	buf map[string]string // dirty buffers by path, answered when asked
+	got chan got
+}
+
+func dialFiles(t *testing.T, hs *httptest.Server) *fsDesk {
+	t.Helper()
+	u := "ws" + strings.TrimPrefix(hs.URL, "http") + "/fs/ws"
+	ws, _, err := websocket.DefaultDialer.Dial(u, http.Header{"Authorization": {"Bearer tok"}})
+	if err != nil {
+		t.Fatalf("dial /fs/ws: %v", err)
+	}
+	f := &fsDesk{t: t, ws: ws, buf: map[string]string{}, got: make(chan got, 16)}
+	t.Cleanup(func() { ws.Close() })
+	go func() {
+		for {
+			var g got
+			if err := ws.ReadJSON(&g); err != nil {
+				close(f.got)
+				return
+			}
+			if g.Method == "buffer" {
+				var p struct {
+					Path string `json:"path"`
+				}
+				_ = json.Unmarshal(g.Params, &p)
+				f.mu.Lock()
+				content, dirty := f.buf[p.Path]
+				_ = ws.WriteJSON(map[string]any{"jsonrpc": "2.0", "id": g.ID, "result": map[string]any{"content": content, "dirty": dirty}})
+				f.mu.Unlock()
+				continue
+			}
+			f.got <- g
+		}
+	}()
+	return f
+}
+
+func (f *fsDesk) note(method string, params any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.ws.WriteJSON(map[string]any{"jsonrpc": "2.0", "method": method, "params": params}); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fsDesk) next(what string) got {
+	f.t.Helper()
+	select {
+	case g := <-f.got:
+		return g
+	case <-time.After(10 * time.Second):
+		f.t.Fatalf("no %s", what)
+	}
+	return got{}
+}
+
+type changedParams struct {
+	Path      string `json:"path"`
+	Version   string `json:"version"`
+	Exists    bool   `json:"exists"`
+	Content   string `json:"content"`
+	By        string `json:"by"`
+	SessionID string `json:"sessionId"`
+}
+
+func (f *fsDesk) changed(what string) changedParams {
+	f.t.Helper()
+	g := f.next(what)
+	var p changedParams
+	if g.Method != "changed" || json.Unmarshal(g.Params, &p) != nil {
+		f.t.Fatalf("%s: %s %s", what, g.Method, g.Params)
+	}
+	return p
+}
+
+// turn prompts and returns the agent's message for it.
+func turn(d *desk, sid, text string) string {
+	d.t.Helper()
+	id := d.request("session/prompt", prompt(sid, text))
+	_, seen := d.until("prompt answer", isResponse(id))
+	for _, g := range seen {
+		if c := chunkText(g); strings.HasPrefix(c, "agent_message_chunk:") {
+			return strings.TrimPrefix(c, "agent_message_chunk:")
+		}
+	}
+	d.t.Fatalf("no answer to %q: %+v", text, seen)
+	return ""
+}
+
+// An agent's reads and writes go through the gateway: a dirty buffer
+// answers reads, a write reaches the disk and every desk with the file
+// open, and both stay inside the session's working directory.
+func TestFsProxy(t *testing.T) {
+	root, outside := tree(t)
+	hs, d, sid := fileServer(t, root)
+	a := filepath.Join(root, "a.txt")
+
+	if got := turn(d, sid, "read "+a); got != "read:one\ntwo\nthree\n" {
+		t.Fatalf("read the disk: %q", got)
+	}
+	if got := turn(d, sid, "read "+a+" 2 1"); got != "read:two\n" {
+		t.Fatalf("read line 2: %q", got)
+	}
+	if got := turn(d, sid, "read "+filepath.Join(outside, "secret.txt")); !strings.HasPrefix(got, "error:") || !strings.Contains(got, "outside") {
+		t.Fatalf("read outside: %q", got)
+	}
+	if got := turn(d, sid, "read "+filepath.Join(root, "leak.txt")); !strings.HasPrefix(got, "error:") {
+		t.Fatalf("read through a link out: %q", got)
+	}
+	if got := turn(d, sid, "read "+filepath.Join(root, "missing.txt")); !strings.HasPrefix(got, "error:") {
+		t.Fatalf("read a missing file: %q", got)
+	}
+
+	// A desk opens a.txt (by its alias) with unsaved changes.
+	f := dialFiles(t, hs)
+	alias := filepath.Join(root, "alias.txt")
+	f.mu.Lock()
+	f.buf[alias] = "unsaved 1\nunsaved 2\n"
+	f.mu.Unlock()
+	f.note("open", map[string]string{"path": alias, "version": version([]byte("one\ntwo\nthree\n"))})
+	f.note("dirty", map[string]any{"path": alias, "dirty": true})
+	waitFor(t, func() bool { return turn(d, sid, "read "+a) == "read:unsaved 1\nunsaved 2\n" }, "the buffer answers the read")
+	if got := turn(d, sid, "read "+a+" 2 5"); got != "read:unsaved 2\n" {
+		t.Fatalf("the buffer's line 2: %q", got)
+	}
+	f.note("dirty", map[string]any{"path": alias, "dirty": false})
+	waitFor(t, func() bool { return turn(d, sid, "read "+a) == "read:one\ntwo\nthree\n" }, "clean again: the disk answers")
+
+	// The agent writes: the disk, and the desk is told, by the path it opened.
+	if got := turn(d, sid, "write "+a+"\nwritten\n"); got != "wrote" {
+		t.Fatalf("write: %q", got)
+	}
+	if b, _ := os.ReadFile(a); string(b) != "written\n" {
+		t.Fatalf("the disk after the write: %q", b)
+	}
+	ch := f.changed("the agent's write")
+	if ch.Path != alias || ch.Content != "written\n" || ch.By != "agent" || ch.SessionID != sid || ch.Version != version([]byte("written\n")) {
+		t.Fatalf("changed: %+v", ch)
+	}
+	if got := turn(d, sid, "write "+filepath.Join(root, "leakdir/x.txt")+"\nx"); !strings.HasPrefix(got, "error:") {
+		t.Fatalf("write through a link out: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "x.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the agent wrote outside the root")
+	}
+	if got := turn(d, sid, "write "+filepath.Join(root, "made/new.txt")+"\nnew"); got != "wrote" {
+		t.Fatalf("write a new file: %q", got)
+	}
+
+	// A change from outside is seen, once; the gateway's own writes are
+	// not reported twice.
+	if err := os.WriteFile(a, []byte("from outside\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ch = f.changed("the outside change")
+	if ch.Content != "from outside\n" || ch.By != "disk" {
+		t.Fatalf("outside change: %+v", ch)
+	}
+	_ = os.Remove(a)
+	if ch = f.changed("the removal"); ch.Exists {
+		t.Fatalf("removal: %+v", ch)
+	}
+	select {
+	case g := <-f.got:
+		t.Fatalf("an extra message: %s %s", g.Method, g.Params)
+	case <-time.After(300 * time.Millisecond):
+	}
+
+	// Opening a file outside the roots is refused.
+	f.note("open", map[string]string{"path": filepath.Join(outside, "secret.txt")})
+	if g := f.next("the refusal"); g.Method != "error" {
+		t.Fatalf("open outside: %s %s", g.Method, g.Params)
+	}
+}
+
+// A desk that holds a dirty buffer but does not answer: the read falls
+// back to the disk after bufferWait.
+func TestFsReadSilentDesk(t *testing.T) {
+	old := bufferWait
+	bufferWait = 200 * time.Millisecond
+	t.Cleanup(func() { bufferWait = old })
+	root, _ := tree(t)
+	hs, d, sid := fileServer(t, root)
+	u := "ws" + strings.TrimPrefix(hs.URL, "http") + "/fs/ws"
+	ws, _, err := websocket.DefaultDialer.Dial(u, http.Header{"Authorization": {"Bearer tok"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.Close()
+	a := filepath.Join(root, "a.txt")
+	_ = ws.WriteJSON(map[string]any{"jsonrpc": "2.0", "method": "open", "params": map[string]string{"path": a}})
+	_ = ws.WriteJSON(map[string]any{"jsonrpc": "2.0", "method": "dirty", "params": map[string]any{"path": a, "dirty": true}})
+	time.Sleep(50 * time.Millisecond)
+	if got := turn(d, sid, "read "+a); got != "read:one\ntwo\nthree\n" {
+		t.Fatalf("read: %q", got)
+	}
+}
+
+func waitFor(t *testing.T, ok func() bool, what string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out: %s", what)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}

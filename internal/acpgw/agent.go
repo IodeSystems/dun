@@ -42,9 +42,10 @@ var initTimeout = 60 * time.Second
 // Agent is one configured agent: its process (started on first use), and
 // the sessions on it. One process serves every desk.
 type Agent struct {
-	Name string
-	cfg  AgentConfig
-	logf func(string, ...any)
+	Name  string
+	cfg   AgentConfig
+	logf  func(string, ...any)
+	files *fileHub // answers the agent's fs/* (fsagent.go)
 
 	mu       sync.Mutex
 	proc     *process
@@ -63,6 +64,7 @@ type outReq struct {
 	id     json.RawMessage // the desk's id
 	method string
 	sid    string
+	cwd    string   // session/new's and session/load's
 	init   chan msg // the gateway's own initialize
 }
 
@@ -75,6 +77,7 @@ type inReq struct {
 
 type session struct {
 	id        string
+	cwd       string          // its working directory: the root of its files
 	info      json.RawMessage // session/new's result less sessionId: modes, models, config options
 	log       []msg
 	logSizes  []int
@@ -107,8 +110,8 @@ func idKey(id json.RawMessage) string { return string(id) }
 
 // initialize starts the agent if it is not running and answers a desk's
 // initialize. The agent is initialized once, with the first desk's client
-// capabilities less what the gateway does not offer yet (files and
-// terminals); every desk gets the agent's answer, with loadSession on, as
+// capabilities, files offered (the gateway answers them) and terminals
+// not yet; every desk gets the agent's answer, with loadSession on, as
 // the gateway can reattach any session it holds.
 func (a *Agent) initialize(ctx context.Context, c peer, params json.RawMessage) (json.RawMessage, error) {
 	a.mu.Lock()
@@ -148,8 +151,8 @@ func withLoadSession(res json.RawMessage) json.RawMessage {
 	return b
 }
 
-// gatewayInitParams is the desk's initialize with what the gateway does
-// not offer the agent taken out.
+// gatewayInitParams is the desk's initialize with the gateway's own offer:
+// files, which it answers itself (fsagent.go), and no terminals yet.
 func gatewayInitParams(params json.RawMessage) json.RawMessage {
 	var p map[string]json.RawMessage
 	if json.Unmarshal(params, &p) != nil || p == nil {
@@ -163,7 +166,7 @@ func gatewayInitParams(params json.RawMessage) json.RawMessage {
 	if caps == nil {
 		caps = map[string]json.RawMessage{}
 	}
-	caps["fs"] = json.RawMessage(`{"readTextFile":false,"writeTextFile":false}`)
+	caps["fs"] = json.RawMessage(`{"readTextFile":true,"writeTextFile":true}`)
 	caps["terminal"] = json.RawMessage("false")
 	p["clientCapabilities"], _ = json.Marshal(caps)
 	p["clientInfo"] = json.RawMessage(`{"name":"dun-acp","title":"dun-acp gateway"}`)
@@ -387,7 +390,7 @@ func (a *Agent) fromClient(c peer, m msg) {
 		}
 	}
 	id := a.gid()
-	a.out[idKey(id)] = &outReq{from: c, id: m["id"], method: method, sid: sid}
+	a.out[idKey(id)] = &outReq{from: c, id: m["id"], method: method, sid: sid, cwd: paramCwd(m)}
 	if err := a.toAgent(m.withID(id)); err != nil {
 		delete(a.out, idKey(id))
 		c.send(errorResponse(m["id"], codeInternal, err.Error()))
@@ -460,6 +463,9 @@ func (a *Agent) fromAgent(m msg) {
 		s.record(m)
 		s.broadcast(m, nil)
 	case m.isRequest():
+		if a.fsRequest(m) {
+			return
+		}
 		id := a.gid()
 		r := &inReq{agentID: m["id"], sid: m.sessionID(), m: m.withID(id)}
 		a.in[idKey(id)] = r
@@ -515,6 +521,9 @@ func (a *Agent) answered(o *outReq, m msg) {
 		}
 		delete(info, "sessionId")
 		s.info, _ = json.Marshal(info)
+		if o.cwd != "" {
+			s.cwd = o.cwd
+		}
 		if a.peers[o.from] {
 			s.attach(o.from)
 		}
