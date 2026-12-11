@@ -1,5 +1,6 @@
 // The desk's keys: Ctrl+K (Cmd+K) for the switcher, Ctrl+P (Cmd+P) for the
-// file finder, Ctrl+S (Cmd+S) to save the focused editor, and window mode,
+// file finder, Ctrl+S (Cmd+S) to save the focused editor, Ctrl+B (Cmd+B)
+// for the side navigation, and window mode,
 // entered by pressing Shift twice, with i3's bindings (docs/dun-acp.md).
 
 import * as editor from "./editor/state";
@@ -49,6 +50,17 @@ export function onKeyDown(e: KeyboardEvent) {
     e.stopPropagation();
     store.set({ switcher: false, mode: null });
     editor.setFinder(!editor.finderOpen());
+    return;
+  }
+  // Ctrl/Cmd+B: the side navigation, expanded or its icon rail. In a
+  // terminal Ctrl+B is the shell's (back a character; tmux's prefix), and
+  // in the editor with Vim on it is Vim's (a page up); Cmd+B, and window
+  // mode's b, still toggle it there.
+  const inVim = !!(e.target as Element | null)?.closest?.(".cm-editor") && editor.vimOn();
+  if ((e.metaKey || (e.ctrlKey && !inTerminal && !inVim)) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "b" && !st.phone) {
+    e.preventDefault();
+    e.stopPropagation();
+    store.set({ sidenav: !st.sidenav });
     return;
   }
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") {
@@ -116,6 +128,9 @@ export function onKeyDown(e: KeyboardEvent) {
     case "r":
       store.set({ mode: "resize" });
       return;
+    case "b":
+      store.set({ mode: null, sidenav: !st.sidenav });
+      return;
     case "[":
       store.layout((l) => wm.cycleTab(l, -1));
       return;
@@ -151,6 +166,7 @@ export const windowHints: [string, string][] = [
   ["Tab", "last tile"],
   ["f", "zoom"],
   ["r", "resize"],
+  ["b", "side bar"],
   ["v / s", "split right / down"],
   ["n", "new here"],
   ["[ ]", "prev / next tab"],

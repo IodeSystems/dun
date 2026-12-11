@@ -7,6 +7,7 @@ import * as editor from "./editor/state";
 import { winSessionKey, winTitle } from "./hosts";
 import { identStyle, useWinIdent, WinIdentIcon } from "./Ident";
 import * as keys from "./keys";
+import { IconSidebar, navKey, SideNav } from "./nav/SideNav";
 import { PHONE_QUERY } from "./phone/model";
 import { Phone } from "./phone/Phone";
 import { status } from "./session";
@@ -90,11 +91,23 @@ function Desk() {
   const toast = store.useStore((s) => s.toast);
   const host = store.useStore((s) => s.host);
   const hints = store.useStore((s) => s.hints);
+  const sidenav = store.useStore((s) => s.sidenav);
   const auth = store.useStore((s) => s.auth);
   const zoomed = layout.zoom ? wm.findLeaf(layout, layout.zoom) : undefined;
   return (
     <div className={"desk" + (mode ? " moding" : "")}>
       <header>
+        <button
+          className={"navToggle" + (sidenav ? " on" : "")}
+          aria-label={sidenav ? "Collapse the side bar" : "Expand the side bar"}
+          aria-expanded={sidenav}
+          aria-controls="sidenav"
+          title={`${sidenav ? "Collapse" : "Expand"} the side bar (${navKey})`}
+          onMouseDown={(e) => e.preventDefault()} // the focused tile keeps the keys
+          onClick={() => store.set({ sidenav: !sidenav })}
+        >
+          <IconSidebar />
+        </button>
         <strong>dun-acp</strong>
         <nav aria-label="Desks">
           <button className="deskTab on">Main</button>
@@ -112,10 +125,16 @@ function Desk() {
           </span>
         )}
       </header>
-      <main>
-        {!layout.root && <EmptyDesk />}
-        {zoomed ? <Tile leaf={zoomed} /> : layout.root && <NodeView node={layout.root} />}
-      </main>
+      <div className="deskBody">
+        {/* Clicks here leave the keys with the focused tile; Tab still reaches it. */}
+        <nav id="sidenav" className={"sidenav" + (sidenav ? "" : " collapsed")} aria-label="Side bar: sessions, windows, hosts" onMouseDown={(e) => e.preventDefault()}>
+          <SideNav variant="rail" collapsed={!sidenav} />
+        </nav>
+        <main>
+          {!layout.root && <EmptyDesk />}
+          {zoomed ? <Tile leaf={zoomed} /> : layout.root && <NodeView node={layout.root} />}
+        </main>
+      </div>
       {hints && (
         <footer>
           <span>
@@ -123,6 +142,9 @@ function Desk() {
           </span>
           <span>
             <kbd>{navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K"}</kbd> switch
+          </span>
+          <span>
+            <kbd>{navKey}</kbd> side bar
           </span>
           <span className="grow" />
           <span>

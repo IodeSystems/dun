@@ -5499,3 +5499,31 @@ screencast and video".
   about an eighth of the screencast's bytes while scrolling, VP9 (Chrome's
   software encoder) at several times theirs, so the desk offers H.264,
   VP8, VP9 in that order.
+
+## dun-acp: a side navigation, a rail on the desktop and a drawer on the phone (Carl 2026-12-11)
+
+Carl: "mobile drawer and desktop collapsible sidenav", before the next big
+feature (docs/dun-acp.md "The side navigation").
+
+- **One component, two frames.** The desktop's rail and the phone's
+  drawer render the same `SideNav` from the same pure model
+  (`nav/model.ts`), so a session, window or host looks and acts the same
+  on both; only the frame (rail or drawer) and the targets' size differ.
+  The phone's drawer closes after every action, since it covers the view.
+- **Sessions keep the desk's order, not a status sort.** The session
+  list sorts waiting first, which suits a list opened to pick from; a
+  nav that is always on screen and reorders itself as turns start and
+  stop is hard to click. The state is a badge instead.
+- **Ctrl+B, but not inside a terminal or Vim.** keys.ts had no Ctrl+B,
+  but a shell has (readline's back a character, tmux's prefix) and so
+  does Vim (a page up). As with Ctrl+P, Cmd+B works everywhere and Ctrl+B
+  everywhere else; window mode's b works anywhere.
+- **The hosts window is no longer the first run.** It was the only place
+  to start a session when the desk began; the nav now lists the hosts,
+  their agents and New session at all times, and the empty desk offers
+  them too, so a new desk opens empty. The window stays (the switcher,
+  the empty desk, the nav's Hosts header) for hosts.json's hints and the
+  typed-path start.
+- **Clicks in the rail do not move the keyboard focus** (mousedown does
+  not focus), so the tile being typed in keeps the keys; Tab still
+  reaches the rail.
