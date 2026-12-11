@@ -7,11 +7,11 @@
 
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Finder } from "../editor/Finder";
-import { basename } from "../editor/open";
 import * as editor from "../editor/state";
+import { connKey, filesHostOf, winSessionKey, winTitle } from "../hosts";
 import { status, type Session, type Status } from "../session";
 import * as store from "../store";
-import { lastCwd, Switcher } from "../Switcher";
+import { Switcher } from "../Switcher";
 import { FilesTile } from "../tiles/FilesTile";
 import { HostsTile } from "../tiles/HostsTile";
 import { SessionTile } from "../tiles/SessionTile";
@@ -35,17 +35,18 @@ interface Look {
 function look(st: store.State, id: string): Look {
   const w = st.wins[id];
   if (!w) return { title: "…", sub: "", dot: "none" };
-  if (w.kind === "hosts") return { title: "Hosts & agents", sub: st.host, dot: "none" };
-  if (w.kind === "editor") return { title: basename(w.path), sub: w.path, dot: editor.hooks.status?.(w.path) ?? "none" };
-  if (w.kind === "files") return { title: "Files: " + (basename(w.path) || "/"), sub: w.path, dot: "none" };
-  const s = st.sessions[w.sessionId];
-  return { title: `${w.agent} @ ${st.host}`, sub: s?.title ? `${s.title} · ${w.cwd}` : w.cwd, dot: s ? status(s) : "disconnected" };
+  const title = winTitle(w, st.host);
+  if (w.kind === "hosts") return { title, sub: st.hosts.map((h) => h.name).join(", "), dot: "none" };
+  if (w.kind === "editor") return { title, sub: w.path, dot: editor.hooks.status?.(w.host, w.path) ?? "none" };
+  if (w.kind === "files") return { title, sub: w.path, dot: "none" };
+  const s = st.sessions[winSessionKey(w)];
+  return { title, sub: s?.title ? `${s.title} · ${w.cwd}` : w.cwd, dot: s ? status(s) : "disconnected" };
 }
 
 function waitingOf(st: store.State): string[] {
   return st.mru.filter((id) => {
     const w = st.wins[id];
-    const s = w?.kind === "session" ? st.sessions[w.sessionId] : undefined;
+    const s = w?.kind === "session" ? st.sessions[winSessionKey(w)] : undefined;
     return !!s && status(s) === "waiting";
   });
 }
@@ -119,11 +120,13 @@ export function Phone() {
     closeDialogs();
     setOverview(false);
     const w = cur ? st.wins[cur] : undefined;
-    const agent = w?.kind === "session" ? w.agent : st.agents[0]?.name;
+    // A session's agent host; a file's or a files window's host; else this one.
+    const host = w?.kind === "session" ? w.host : (filesHostOf(w) ?? st.host);
+    const agent = w?.kind === "session" ? w.agent : store.hostInfo(host, st)?.agents[0]?.name;
     if (!agent) return search();
-    const cwd = w?.kind === "session" ? w.cwd : w?.kind === "files" ? w.root : lastCwd(agent) || st.home;
+    const cwd = w?.kind === "session" ? w.cwd : w?.kind === "files" ? w.root : store.lastCwd(host, agent) || store.homeOf(host, st);
     setAnim("fade");
-    void store.startSession(agent, cwd, "tab");
+    void store.startSession(host, agent, cwd, "tab");
   };
   const quick = (dir: 1 | -1) => {
     closeDialogs();
@@ -249,7 +252,7 @@ export function Phone() {
             ) : win.kind === "files" ? (
               <FilesTile win={win} />
             ) : (
-              <SessionTile sessionId={win.sessionId} />
+              <SessionTile skey={winSessionKey(win)} />
             )}
           </div>
         )}
@@ -316,7 +319,7 @@ function Overview({ st, cur, onPick, onClose, onDone }: { st: store.State; cur?:
 function Card({ st, id, current, onPick, onClose }: { st: store.State; id: string; current: boolean; onPick: () => void; onClose: () => void }) {
   const l = look(st, id);
   const w = st.wins[id];
-  const s = w?.kind === "session" ? st.sessions[w.sessionId] : undefined;
+  const s = w?.kind === "session" ? st.sessions[winSessionKey(w)] : undefined;
   const [dy, setDy] = useState(0);
   const [gone, setGone] = useState(false);
   const drag = useRef<{ y: number; x: number; t: number; on: boolean } | null>(null);
@@ -382,11 +385,19 @@ function Card({ st, id, current, onPick, onClose }: { st: store.State; id: strin
         {w?.kind === "session" && <SessionPreview s={s} />}
         {w?.kind === "hosts" && (
           <span className="pPrev">
-            {st.agents.map((a) => (
-              <span key={a.name} className="pLine">
-                {a.name} <span className="muted">· {st.conns[a.name] ?? (a.running ? "running" : "not started")}</span>
-              </span>
-            ))}
+            {st.hosts.flatMap((h) =>
+              h.reachable
+                ? h.agents.map((a) => (
+                    <span key={h.name + "/" + a.name} className="pLine">
+                      {a.name} @ {h.name} <span className="muted">· {st.conns[connKey(h.name, a.name)] ?? (a.running ? "running" : "not started")}</span>
+                    </span>
+                  ))
+                : [
+                    <span key={h.name} className="pLine">
+                      {h.name} <span className="muted">· unreachable</span>
+                    </span>,
+                  ],
+            )}
           </span>
         )}
         {w?.kind === "editor" && (

@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import { agentURL } from "./acp";
+import { connKey, fileKey, filesHostOf, hostPath, matchHost, migrateWins, sessionKey, winSessionKey, winTitle, wsURL } from "./hosts";
+import { newSession } from "./session";
+
+describe("host addressing", () => {
+  it("puts every host-scoped route under /h/<host>/", () => {
+    expect(hostPath("box", "agents")).toBe("/h/box/agents");
+    expect(hostPath("box", "/fs/list?path=%2Fw")).toBe("/h/box/fs/list?path=%2Fw");
+    expect(agentURL("box", "dun", "https://desk.example/x")).toBe("wss://desk.example/h/box/a/dun/acp");
+    expect(agentURL("my.host", "claude-code", "http://127.0.0.1:7477/")).toBe("ws://127.0.0.1:7477/h/my.host/a/claude-code/acp");
+    expect(wsURL(hostPath("box", "fs/ws"), "http://127.0.0.1:7477/")).toBe("ws://127.0.0.1:7477/h/box/fs/ws");
+  });
+
+  it("keys sessions, connections and files by host", () => {
+    // The fake agent on two hosts both call their first session s1.
+    expect(sessionKey("a", "fake", "s1")).not.toBe(sessionKey("b", "fake", "s1"));
+    expect(connKey("a", "fake")).not.toBe(connKey("b", "fake"));
+    expect(fileKey("a", "/w/x")).not.toBe(fileKey("b", "/w/x"));
+    const s = newSession("s1", "fake", "/w", "b");
+    expect(s.key).toBe(sessionKey("b", "fake", "s1"));
+    expect(s.host).toBe("b");
+    expect(winSessionKey({ id: "w1", kind: "session", host: "b", workspace: "b", agent: "fake", sessionId: "s1", cwd: "/w" })).toBe(s.key);
+  });
+
+  it("filters by host for @host", () => {
+    expect(matchHost("bo", "box")).toBe(true);
+    expect(matchHost("BOX", "box")).toBe(true);
+    expect(matchHost("desk", "box")).toBe(false);
+    expect(matchHost("", "box")).toBe(true);
+  });
+});
+
+describe("a saved desk", () => {
+  it("puts windows saved before hosts on this gateway's host", () => {
+    const saved = {
+      hosts: { id: "hosts", kind: "hosts" },
+      w1: { id: "w1", kind: "session", agent: "dun", sessionId: "s1", cwd: "/w" },
+      w2: { id: "w2", kind: "session", host: "box", agent: "dun", sessionId: "s1", cwd: "/w" },
+      e1: { id: "e1", kind: "editor", host: "box", path: "/w/a.go" },
+      e2: { id: "e2", kind: "editor", path: "/w/b.go" },
+      f1: { id: "f1", kind: "files", host: "", root: "/w", path: "/w" },
+    };
+    const wins = migrateWins(saved, "desk");
+    expect(wins.hosts).toEqual({ id: "hosts", kind: "hosts" });
+    expect(filesHostOf(wins.w1)).toBe("desk");
+    expect(filesHostOf(wins.w2)).toBe("box");
+    expect(filesHostOf(wins.e1)).toBe("box");
+    expect(filesHostOf(wins.e2)).toBe("desk");
+    expect(filesHostOf(wins.f1)).toBe("desk");
+    expect(filesHostOf(wins.hosts)).toBe(null);
+    expect((wins.w1 as any).sessionId).toBe("s1");
+    // A session saved without a workspace has its files where its agent is.
+    expect((wins.w2 as any).workspace).toBe("box");
+    expect((wins.w1 as any).workspace).toBe("desk");
+  });
+
+  it("finds a session's files on its workspace host, not its agent's", () => {
+    const moved = { id: "w", kind: "session" as const, host: "gpu", workspace: "laptop", agent: "dun", sessionId: "s", cwd: "/w" };
+    expect(filesHostOf(moved)).toBe("laptop");
+    expect(migrateWins({ w: moved }, "desk").w).toEqual(moved);
+    expect(winSessionKey(moved)).toBe(sessionKey("gpu", "dun", "s")); // its ACP connection is the agent host's
+  });
+
+  it("drops what is not a window", () => {
+    expect(migrateWins({ x: null, y: 3 } as any, "desk")).toEqual({});
+    expect(migrateWins(undefined as any, "desk")).toEqual({});
+  });
+});
+
+describe("titles", () => {
+  it("name the host", () => {
+    expect(winTitle({ id: "w", kind: "session", host: "box", workspace: "box", agent: "dun", sessionId: "s", cwd: "/" }, "desk")).toBe("dun @ box");
+    expect(winTitle({ id: "w", kind: "session", host: "desk", workspace: "desk", agent: "dun", sessionId: "s", cwd: "/" }, "desk")).toBe("dun @ desk");
+    expect(winTitle({ id: "e", kind: "editor", host: "box", path: "/w/a.go" }, "desk")).toBe("a.go @ box");
+    expect(winTitle({ id: "e", kind: "editor", host: "desk", path: "/w/a.go" }, "desk")).toBe("a.go");
+    expect(winTitle({ id: "f", kind: "files", host: "box", root: "/w", path: "/w/sub" }, "desk")).toBe("Files: sub @ box");
+  });
+});

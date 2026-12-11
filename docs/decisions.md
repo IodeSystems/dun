@@ -5058,3 +5058,54 @@ Carl asked for Android's phone-sized windows instead of tiles on a phone
   as image blocks, as the agent's prompt capabilities allow, and the rest
   is refused with the reason. Uploading to the host stays open for files
   an agent should keep (a later step, through the file API).
+
+## dun-acp's many hosts: one relaying gateway, /h/<host>/, raw WebSocket relay (2026-12-10)
+
+Choices made building step 4 (`dun-acp.md` "Many hosts as built"), on
+the design the coordinator handed over:
+
+- **Host-scoped routes are registered, not listed in a switch.**
+  `s.hostRoute(pattern, handler)` makes a route served bare, at
+  `/h/<self>/`, and relayed for every other host, so terminals and
+  browsers (the next steps) each add one line and get the relay, the
+  one-hop guard and the error handling for free. A handler sees the bare
+  path and gates itself, as before, so nothing changed for the routes
+  that existed.
+- **The desk addresses its own host through `/h/<self>/` too.** One
+  addressing path in the desk, and the gateway's own `/h/<self>/` is
+  exercised by every desk. The bare routes stay for scripts and older
+  desks.
+- **The relay is `httputil.ReverseProxy`, a WebSocket relayed as bytes.**
+  It hijacks both sides after the far 101 and copies, so frames, pings
+  and closes pass unchanged and TCP's backpressure applies. Parsing frames
+  to re-send them would add a queue to bound and nothing else. `Rewrite`
+  (not `Director`) drops the `X-Forwarded-*` headers on its own.
+- **The far token goes as a Bearer header, never a subprotocol.** A
+  gateway answers the subprotocol it was offered, and that answer would
+  carry the far token back to the browser. A browser that offered its own
+  token as a subprotocol gets that one answered by the edge.
+- **One hop is a request header, `Dun-Acp-Relayed-By`.** A relayed
+  request to `/h/…` is refused, which also covers a hosts entry whose URL
+  points into another gateway's `/h/`. A browser setting the header only
+  refuses its own request.
+- **The hosts file's URL carries nothing secret** (no user, query or
+  fragment) because `/hosts` shows it. Tokens are read from `token_file`
+  at startup.
+- **`/hosts` probes each host's `/agents` with a 3s timeout and keeps the
+  answer 5s**, so a hosts window refreshing every 15s, on several desks,
+  does not ask each host on every request. A host that is down does not
+  delay the others (they are asked in parallel).
+- **The desk keys everything by host.** Sessions are keyed by host, agent
+  and id, since two hosts' fake agents both say `s1`. Buffers and
+  `fs/ws` connections are keyed by host. A saved desk from before is
+  migrated on load to this gateway's host.
+- **A session window has a workspace host beside its agent host** (Carl,
+  through the coordinator: a session may move to another agent or host
+  while its files stay put). It is equal to the agent's host today.
+  Everything about files uses the workspace. In the gateway, the
+  redirect would go in `Agent.fsRequest`, the one place an agent's
+  `fs/*` is answered.
+- **Switcher rows carry a host field, and `@host` filters on it**, not on
+  the label's text. Rows that are windows are keyed by window id: two
+  sessions with the same agent, host and directory had the same React
+  key, and stale rows survived a filter.

@@ -4,11 +4,12 @@
 // Enter splits down.
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { fileKey, filesHostOf } from "../hosts";
 import * as keys from "../keys";
 import * as store from "../store";
 import { rank, splitLine } from "./fuzzy";
 import { find, openFile, roots } from "./open";
-import { setFinder, useFinder } from "./state";
+import { finderHost, setFinder, useFinder } from "./state";
 import "./editor.css";
 
 interface Listing {
@@ -22,15 +23,16 @@ interface Listing {
 const cache = new Map<string, { at: number; l: Listing }>();
 const FRESH_MS = 30_000;
 
-async function listings(): Promise<Listing[]> {
-  const rs = await roots();
+async function listings(host: string): Promise<Listing[]> {
+  const rs = await roots(host);
   return Promise.all(
     rs.map(async (root) => {
-      const c = cache.get(root);
+      const k = fileKey(host, root);
+      const c = cache.get(k);
       if (c && Date.now() - c.at < FRESH_MS) return c.l;
-      const f = await find(root);
+      const f = await find(host, root);
       const l = { root, ...f };
-      cache.set(root, { at: Date.now(), l });
+      cache.set(k, { at: Date.now(), l });
       return l;
     }),
   );
@@ -38,11 +40,15 @@ async function listings(): Promise<Listing[]> {
 
 export function Finder() {
   const open = useFinder();
-  return open ? <FinderDialog /> : null;
+  if (!open) return null;
+  // The host it was opened for, else the focused window's, else this one.
+  const st = store.get();
+  const w = keys.focusedWin();
+  const host = finderHost() ?? filesHostOf(w ? st.wins[w] : undefined) ?? st.host;
+  return <FinderDialog key={host} host={host} />;
 }
 
-function FinderDialog() {
-  const host = store.useStore((s) => s.host);
+function FinderDialog({ host }: { host: string }) {
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
   const [data, setData] = useState<Listing[] | null>(null);
@@ -50,8 +56,8 @@ function FinderDialog() {
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     input.current?.focus();
-    listings().then(setData, (e) => setErr(String(e.message ?? e)));
-  }, []);
+    listings(host).then(setData, (e) => setErr(String(e.message ?? e)));
+  }, [host]);
 
   const multi = (data?.length ?? 0) > 1;
   const all = useMemo(() => (data ?? []).flatMap((l) => l.files.map((f) => (multi ? `${l.root}/${f}` : f))), [data, multi]);
@@ -63,7 +69,7 @@ function FinderDialog() {
   const close = () => setFinder(false);
   const run = (r: string | undefined, how: "tab" | "right" | "down") => {
     close();
-    if (r) openFile(full(r), { line, how: keys.takeSplit(how) });
+    if (r) openFile(host, full(r), { line, how: keys.takeSplit(how) });
   };
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown" || (e.ctrlKey && e.key === "n")) {

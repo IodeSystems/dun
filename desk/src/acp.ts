@@ -2,6 +2,8 @@
 // RFD's WebSocket: one JSON-RPC message per text frame, initialize first.
 // The gateway's cookie carries the token, so the page never holds it.
 
+import { hostPath, wsURL } from "./hosts";
+
 export type Json = unknown;
 
 export interface RpcError {
@@ -49,10 +51,9 @@ export interface Handlers {
 /** The protocol version this desk speaks. */
 export const PROTOCOL_VERSION = 1;
 
-export function agentURL(agent: string, base = location.href): string {
-  const u = new URL(`/a/${encodeURIComponent(agent)}/acp`, base);
-  u.protocol = u.protocol === "https:" ? "wss:" : "ws:";
-  return u.toString();
+/** An agent's ACP endpoint on host, through the desk's gateway. */
+export function agentURL(host: string, agent: string, base = location.href): string {
+  return wsURL(hostPath(host, `a/${encodeURIComponent(agent)}/acp`), base);
 }
 
 export class AcpConn {
@@ -65,9 +66,10 @@ export class AcpConn {
   state: ConnState = "closed";
 
   constructor(
+    /** Names it in errors: "agent @ host". */
     readonly agent: string,
     private h: Handlers,
-    private url = agentURL(agent),
+    private url: string,
   ) {}
 
   /** Connects, initializes, and reconnects with backoff when dropped. */

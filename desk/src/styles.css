@@ -70,7 +70,10 @@ kbd { font-size: 11px; padding: 1px 5px; border: 1px solid var(--line2); border-
 .dot.ended { background: var(--bad); }
 
 .hosts { padding: 12px 14px; display: flex; flex-direction: column; gap: 14px; }
-.hosts h3 { margin: 0 0 2px; font-size: 14px; }
+.hosts h3 { margin: 0 0 2px; font-size: 14px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.hostsBar { display: flex; align-items: center; gap: 8px; }
+.host.down h3 { opacity: 0.75; }
+.hostErr { margin: 4px 0 0; color: var(--bad); }
 .agent { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .agentHead { display: flex; gap: 8px; align-items: baseline; }
 .agentNew { display: flex; gap: 6px; }

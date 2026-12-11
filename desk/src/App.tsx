@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Finder } from "./editor/Finder";
-import { basename } from "./editor/open";
 import * as editor from "./editor/state";
+import { winSessionKey, winTitle } from "./hosts";
 import * as keys from "./keys";
 import { PHONE_QUERY } from "./phone/model";
 import { Phone } from "./phone/Phone";
@@ -194,19 +194,12 @@ function Tile({ leaf }: { leaf: wm.Leaf }) {
   editor.useTick(); // editors' unsaved marks
   const active = leaf.tabs[leaf.active];
   const win = wins[active];
-  const titleOf = (id: string) => {
-    const w = wins[id];
-    if (!w) return "…";
-    if (w.kind === "hosts") return "Hosts & agents";
-    if (w.kind === "editor") return basename(w.path);
-    if (w.kind === "files") return "Files: " + (basename(w.path) || "/");
-    return `${w.agent} @ ${host}`;
-  };
+  const titleOf = (id: string) => winTitle(wins[id], host);
   const dotOf = (id: string) => {
     const w = wins[id];
-    if (w?.kind === "editor") return editor.hooks.status?.(w.path) ?? "none";
+    if (w?.kind === "editor") return editor.hooks.status?.(w.host, w.path) ?? "none";
     if (w?.kind !== "session") return "none";
-    const s = sessions[w.sessionId];
+    const s = sessions[winSessionKey(w)];
     return s ? status(s) : "disconnected";
   };
   return (
@@ -237,7 +230,7 @@ function Tile({ leaf }: { leaf: wm.Leaf }) {
         ) : win.kind === "files" ? (
           <FilesTile win={win} />
         ) : (
-          <SessionTile sessionId={win.sessionId} />
+          <SessionTile skey={winSessionKey(win)} />
         )}
       </div>
     </section>

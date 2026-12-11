@@ -47,7 +47,7 @@ export function onKeyDown(e: KeyboardEvent) {
     if (win?.kind === "editor") {
       e.preventDefault();
       e.stopPropagation();
-      editor.hooks.save?.(win.path);
+      editor.hooks.save?.(win.host, win.path);
     }
     return;
   }

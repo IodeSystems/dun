@@ -11,6 +11,7 @@ import { languages } from "@codemirror/language-data";
 import { getChunks, unifiedMergeView } from "@codemirror/merge";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { vim } from "@replit/codemirror-vim";
+import { fileKey } from "../hosts";
 import * as store from "../store";
 import { incoming, insertedRanges, textOf } from "./merge";
 import { basename, filesURL, readFile, takeLine, writeFile, type FileText } from "./open";
@@ -68,7 +69,10 @@ export class Buffer {
   private vimC = new Compartment();
   private merge = new Compartment();
 
-  constructor(readonly path: string) {
+  constructor(
+    readonly host: string,
+    readonly path: string,
+  ) {
     this.loaded = this.load();
   }
 
@@ -82,7 +86,7 @@ export class Buffer {
   private async load() {
     let f: FileText;
     try {
-      f = await readFile(this.path);
+      f = await readFile(this.host, this.path);
     } catch (e) {
       this.error = (e as Error).message;
       bump();
@@ -94,7 +98,7 @@ export class Buffer {
     this.exists = f.exists;
     if (!f.exists) this.note = "A new file: saving makes it.";
     this.state = EditorState.create({ doc: f.content, extensions: this.extensions() });
-    fsConn().open(this);
+    fsConn(this.host).open(this);
     bump();
     const desc = LanguageDescription.matchFilename(languages, basename(this.path));
     if (desc) {
@@ -140,7 +144,7 @@ export class Buffer {
     const dirty = !this.state.doc.eq(this.baseDoc) || !this.exists;
     if (dirty !== this.dirty) {
       this.dirty = dirty;
-      fsConn().dirty(this);
+      fsConn(this.host).dirty(this);
     }
     if (this.conflict && trs.some((t) => t.docChanged || t.effects.length) && (getChunks(this.state)?.chunks.length ?? 1) === 0) {
       this.endMerge(); // every difference resolved
@@ -159,14 +163,14 @@ export class Buffer {
       this.version = "";
       this.note = "Deleted on disk; saving makes it again.";
       this.dirty = true;
-      fsConn().dirty(this);
+      fsConn(this.host).dirty(this);
       bump();
       return;
     }
     let theirs = p.content;
     if (theirs === undefined) {
       try {
-        const f = await readFile(this.path);
+        const f = await readFile(this.host, this.path);
         if (f.version !== p.version) return; // changed again; that change's message follows
         theirs = f.content;
       } catch {
@@ -184,7 +188,7 @@ export class Buffer {
     if (r.kind === "same") {
       this.note = undefined;
       this.dirty = !this.state.doc.eq(this.baseDoc);
-      fsConn().dirty(this);
+      fsConn(this.host).dirty(this);
       bump();
       return;
     }
@@ -235,7 +239,7 @@ export class Buffer {
     const taken = this.taken;
     bump();
     try {
-      const r = await writeFile(this.path, content, this.exists ? this.version : "");
+      const r = await writeFile(this.host, this.path, content, this.exists ? this.version : "");
       if (r.ok) {
         // The gateway also tells /fs/ws of the save, and that can come
         // first; then the base is already this save's, or a later one's.
@@ -247,7 +251,7 @@ export class Buffer {
           this.note = undefined;
         }
         this.dirty = !this.state.doc.eq(this.baseDoc);
-        fsConn().dirty(this);
+        fsConn(this.host).dirty(this);
         store.toast(`Saved ${basename(this.path)}`);
       } else {
         store.toast(`${basename(this.path)} changed on disk since it was loaded`);
@@ -263,7 +267,7 @@ export class Buffer {
 
   /** Moves the cursor to the line the opener asked for, if any. */
   gotoPending() {
-    const line = takeLine(this.path);
+    const line = takeLine(this.host, this.path);
     if (!line || !this.state) return;
     const l = this.state.doc.line(Math.max(1, Math.min(line, this.state.doc.lines)));
     this.dispatch({ selection: { anchor: l.from }, effects: EditorView.scrollIntoView(l.from, { y: "center" }) });
@@ -280,56 +284,60 @@ function mergeButton(type: "accept" | "reject", action: (e: MouseEvent) => void)
   return b;
 }
 
-// ---- every open file
+// ---- every open file, by host and path (hosts.ts fileKey)
 
 const buffers = new Map<string, Buffer>();
 
-export function buffer(path: string): Buffer {
-  let b = buffers.get(path);
+export function buffer(host: string, path: string): Buffer {
+  const k = fileKey(host, path);
+  let b = buffers.get(k);
   if (!b) {
-    b = new Buffer(path);
-    buffers.set(path, b);
+    b = new Buffer(host, path);
+    buffers.set(k, b);
   }
   return b;
 }
 
 /** Forgets a buffer whose windows closed, unless it holds unsaved changes. */
-export function release(path: string) {
-  const b = buffers.get(path);
+export function release(host: string, path: string) {
+  const k = fileKey(host, path);
+  const b = buffers.get(k);
   if (!b || b.view) return;
-  if (Object.values(store.get().wins).some((w) => w.kind === "editor" && w.path === path)) return;
+  if (Object.values(store.get().wins).some((w) => w.kind === "editor" && w.host === host && w.path === path)) return;
   if (b.dirty || b.conflict) {
     store.toast(`${basename(path)} keeps its unsaved changes; open it again to save them.`);
     return;
   }
-  buffers.delete(path);
-  fsConn().close(b);
+  buffers.delete(k);
+  fsConn(host).close(b);
 }
 
-hooks.save = (path) => void buffers.get(path)?.save();
-hooks.status = (path) => buffers.get(path)?.status();
-hooks.gotoLine = (path) => buffers.get(path)?.gotoPending();
+hooks.save = (host, path) => void buffers.get(fileKey(host, path))?.save();
+hooks.status = (host, path) => buffers.get(fileKey(host, path))?.status();
+hooks.gotoLine = (host, path) => buffers.get(fileKey(host, path))?.gotoPending();
 hooks.vimChanged = () => {
   for (const b of buffers.values()) b.setVim(vimOn());
 };
 
-// ---- /fs/ws
+// ---- /fs/ws, one per host: that host's gateway asks this desk for its
+// buffers of that host's files (an agent there reading one) and tells it
+// of their changes.
 
 class FsConn {
   private ws: WebSocket | null = null;
   private retry = 500;
 
-  constructor() {
+  constructor(readonly host: string) {
     this.connect();
   }
 
   private connect() {
-    const ws = new WebSocket(filesURL());
+    const ws = new WebSocket(filesURL(this.host));
     this.ws = ws;
     ws.onopen = () => {
       this.retry = 500;
       for (const b of buffers.values()) {
-        if (!b.state) continue;
+        if (!b.state || b.host !== this.host) continue;
         this.open(b);
         if (b.dirty) this.dirty(b);
       }
@@ -366,7 +374,7 @@ class FsConn {
     } catch {
       return;
     }
-    const b = m.params?.path ? buffers.get(m.params.path) : undefined;
+    const b = m.params?.path ? buffers.get(fileKey(this.host, m.params.path)) : undefined;
     if (m.method === "buffer" && m.id != null) {
       // An agent reads the file: the buffer's text, unsaved changes and all.
       const result = b?.state ? { content: b.state.doc.toString(), dirty: b.dirty } : { content: null, dirty: false };
@@ -382,8 +390,12 @@ class FsConn {
   }
 }
 
-let conn: FsConn | null = null;
-function fsConn(): FsConn {
-  conn ??= new FsConn();
-  return conn;
+const conns = new Map<string, FsConn>();
+function fsConn(host: string): FsConn {
+  let c = conns.get(host);
+  if (!c) {
+    c = new FsConn(host);
+    conns.set(host, c);
+  }
+  return c;
 }

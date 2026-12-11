@@ -6,8 +6,9 @@ import { status, toolPart, type Ask, type ToolPart } from "../session";
 import { commandOf, ToolCard, ToolParts } from "../tools/ToolCard";
 import * as store from "../store";
 
-export function SessionTile({ sessionId }: { sessionId: string }) {
-  const s = store.useStore((st) => st.sessions[sessionId]);
+// skey is the session's key (hosts.ts sessionKey): its host, agent and id.
+export function SessionTile({ skey }: { skey: string }) {
+  const s = store.useStore((st) => st.sessions[skey]);
   const phone = store.useStore((st) => st.phone); // Enter is a new line there; Send sends
   const [text, setText] = useState("");
   const [atts, setAtts] = useState<Attachment[]>([]);
@@ -37,13 +38,13 @@ export function SessionTile({ sessionId }: { sessionId: string }) {
   const canSend = (!!text.trim() || atts.length > 0) && !s.ended && !s.working;
   const send = () => {
     if (!canSend) return;
-    void store.prompt(sessionId, text, atts.map((a) => a.block));
+    void store.prompt(skey, text, atts.map((a) => a.block));
     atts.forEach((a) => a.preview && URL.revokeObjectURL(a.preview));
     setText("");
     setAtts([]);
   };
   const add = async (files: Iterable<File>) => {
-    const { ok, refused } = await attach(files, store.promptCaps(s.agent));
+    const { ok, refused } = await attach(files, store.promptCaps(s.host, s.agent));
     if (ok.length) setAtts((v) => [...v, ...ok]);
     if (refused.length) store.toast("Not attached: " + refused.join("; "));
     input.current?.focus();
@@ -131,7 +132,7 @@ export function SessionTile({ sessionId }: { sessionId: string }) {
           if (it.kind === "agent")
             return (
               <div key={i} className="msg agent">
-                <Markdown text={it.text} cwd={s.cwd} />
+                <Markdown text={it.text} cwd={s.cwd} host={s.workspace} />
               </div>
             );
           if (it.kind === "thought") return <div key={i} className="msg thought">{it.text}</div>;
@@ -139,7 +140,7 @@ export function SessionTile({ sessionId }: { sessionId: string }) {
           if (it.kind !== "tool") return null;
           const t = s.tools[it.id];
           if (!t) return null;
-          return <ToolCard key={i} t={t} cwd={s.cwd} />;
+          return <ToolCard key={i} t={t} cwd={s.cwd} host={s.workspace} />;
         })}
         {s.plan.length > 0 && (
           <div className="plan">
@@ -151,7 +152,7 @@ export function SessionTile({ sessionId }: { sessionId: string }) {
             ))}
           </div>
         )}
-        {s.ask && <AskCard ask={s.ask} cwd={s.cwd} />}
+        {s.ask && <AskCard ask={s.ask} cwd={s.cwd} host={s.workspace} />}
         {s.ended && <div className="msg note">This session ended: {s.ended}.</div>}
       </div>
       <form
@@ -175,11 +176,11 @@ export function SessionTile({ sessionId }: { sessionId: string }) {
               ))}
             </div>
           )}
-          <label className="sr" htmlFor={"p-" + sessionId}>
+          <label className="sr" htmlFor={"p-" + skey}>
             Message {s.agent}
           </label>
           <textarea
-            id={"p-" + sessionId}
+            id={"p-" + skey}
             ref={input}
             rows={1}
             value={text}
@@ -201,13 +202,13 @@ export function SessionTile({ sessionId }: { sessionId: string }) {
             }}
           />
           <div className="cBar">
-            <button type="button" className="cIcon" aria-label={"Files in " + s.cwd} title={"Files in " + s.cwd} onClick={() => openFiles(s.cwd)}>
+            <button type="button" className="cIcon" aria-label={"Files in " + s.cwd} title={"Files in " + s.cwd} onClick={() => openFiles(s.workspace, s.cwd)}>
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
               </svg>
             </button>
             {s.modes.length > 0 && (
-              <select className="cMode" aria-label="Mode" value={s.mode} onChange={(e) => void store.setMode(sessionId, e.target.value)}>
+              <select className="cMode" aria-label="Mode" value={s.mode} onChange={(e) => void store.setMode(skey, e.target.value)}>
                 {s.modes.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name}
@@ -217,7 +218,7 @@ export function SessionTile({ sessionId }: { sessionId: string }) {
             )}
             <span className="grow" />
             {st === "working" ? (
-              <button type="button" className="cSend stop" aria-label="Stop" title="Stop" onClick={() => store.cancel(sessionId)}>
+              <button type="button" className="cSend stop" aria-label="Stop" title="Stop" onClick={() => store.cancel(skey)}>
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <rect x="7" y="7" width="10" height="10" rx="2" />
                 </svg>
@@ -258,7 +259,7 @@ export function SessionTile({ sessionId }: { sessionId: string }) {
 // narrowest allow on the right as the primary action.
 const order: Record<string, number> = { reject_always: 0, reject_once: 1, allow_always: 2, allow_once: 3 };
 
-function AskCard({ ask, cwd }: { ask: Ask; cwd: string }) {
+function AskCard({ ask, cwd, host }: { ask: Ask; cwd: string; host: string }) {
   const p = ask.params;
   const opts: { optionId: string; name: string; kind: string }[] = [...(p.options ?? [])].sort((a, b) => (order[a.kind] ?? 2) - (order[b.kind] ?? 2));
   const allowIdx = opts.map((o) => o.kind.startsWith("reject")).lastIndexOf(true);
@@ -268,7 +269,7 @@ function AskCard({ ask, cwd }: { ask: Ask; cwd: string }) {
       <div className="askHead">{title}</div>
       {/* What is asked for: the edit as a diff, the command, its text. */}
       {commandOf({ kind: p.toolCall?.kind, rawInput: p.toolCall?.rawInput }) && <div className="tcmd mono">$ {commandOf({ kind: p.toolCall?.kind, rawInput: p.toolCall?.rawInput })}</div>}
-      <ToolParts parts={(p.toolCall?.content ?? []).map(toolPart).filter((x: ToolPart | null): x is ToolPart => !!x)} cwd={cwd} />
+      <ToolParts parts={(p.toolCall?.content ?? []).map(toolPart).filter((x: ToolPart | null): x is ToolPart => !!x)} cwd={cwd} host={host} />
       <div className="askButtons">
         {opts.map((o, i) => (
           <span key={o.optionId} className="askSlot">

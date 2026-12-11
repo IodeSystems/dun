@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { basename, editorWins, openFile, openFiles } from "./editor/open";
 import * as editor from "./editor/state";
+import { matchHost, winSessionKey } from "./hosts";
 import * as keys from "./keys";
 import { closeOnPhone } from "./phone/actions";
 import { status, type Status } from "./session";
@@ -9,6 +10,8 @@ import * as wm from "./wm";
 
 interface Row {
   kind: "session" | "new" | "window" | "command" | "file";
+  id?: string; // a window's id, when the row is one (labels repeat)
+  host?: string; // what @host filters on
   label: string;
   detail: string;
   status?: Status;
@@ -36,11 +39,13 @@ export function Switcher() {
     const rows: Row[] = [];
     for (const w of Object.values(st.wins)) {
       if (w.kind !== "session") continue;
-      const s = st.sessions[w.sessionId];
+      const s = st.sessions[winSessionKey(w)];
       const stt = s ? status(s) : "disconnected";
       rows.push({
         kind: "session",
-        label: `${w.agent} @ ${st.host}`,
+        id: w.id,
+        host: w.host,
+        label: `${w.agent} @ ${w.host}`,
         detail: `${w.cwd}${s?.title ? " · " + s.title : ""}`,
         status: stt,
         rank: statusRank[stt],
@@ -48,20 +53,29 @@ export function Switcher() {
       });
     }
     for (const w of editorWins(st)) {
-      rows.push({ kind: "file", label: `${basename(w.path)} @ ${w.host}`, detail: w.path, rank: 4.5, run: (how) => openFile(w.path, { how: how === "tab" ? undefined : how }) });
+      rows.push({ kind: "file", id: w.id, host: w.host, label: `${basename(w.path)} @ ${w.host}`, detail: w.path, rank: 4.5, run: (how) => openFile(w.host, w.path, { how: how === "tab" ? undefined : how }) });
     }
-    rows.push({ kind: "window", label: "Hosts & agents", detail: st.host, rank: 5, run: (how) => store.openHosts(how) });
-    const dirs = new Set<string>();
-    for (const w of Object.values(st.wins)) if (w.kind === "session") dirs.add(w.cwd);
-    for (const d of dirs) rows.push({ kind: "window", label: `Files: ${basename(d) || d} @ ${st.host}`, detail: d, rank: 5.5, run: () => openFiles(d) });
-    for (const a of st.agents) {
-      rows.push({
-        kind: "new",
-        label: `New session: ${a.name} @ ${st.host}`,
-        detail: lastCwd(a.name) || st.home,
-        rank: 6,
-        run: (how) => void store.startSession(a.name, lastCwd(a.name) || st.home, how),
-      });
+    rows.push({ kind: "window", label: "Hosts & agents", detail: st.hosts.map((h) => h.name).join(", "), rank: 5, run: (how) => store.openHosts(how) });
+    // A files row per session directory, on its workspace host.
+    const dirs = new Map<string, { host: string; dir: string }>();
+    for (const w of Object.values(st.wins)) if (w.kind === "session") dirs.set(w.workspace + "\n" + w.cwd, { host: w.workspace, dir: w.cwd });
+    for (const { host, dir } of dirs.values()) {
+      rows.push({ kind: "window", host, label: `Files: ${basename(dir) || dir} @ ${host}`, detail: dir, rank: 5.5, run: () => openFiles(host, dir) });
+    }
+    // A new-session row per agent on every host that answered.
+    for (const h of st.hosts) {
+      if (!h.reachable) continue;
+      for (const a of h.agents) {
+        const cwd = () => store.lastCwd(h.name, a.name) || h.home || "";
+        rows.push({
+          kind: "new",
+          host: h.name,
+          label: `New session: ${a.name} @ ${h.name}`,
+          detail: cwd(),
+          rank: 6,
+          run: (how) => void store.startSession(h.name, a.name, cwd(), how),
+        });
+      }
     }
     const cmd = (label: string, run: () => void) => rows.push({ kind: "command", label: "> " + label, detail: "", rank: 7, run });
     cmd(`Find a file (${navigator.platform.startsWith("Mac") ? "⌘P" : "Ctrl P"})`, () => editor.setFinder(true));
@@ -93,7 +107,7 @@ export function Switcher() {
   } else rows = rows.filter((r) => r.kind !== "command");
   const at = query.match(/@(\S*)/);
   if (at) {
-    rows = rows.filter((r) => r.label.toLowerCase().includes("@ " + at[1]));
+    rows = rows.filter((r) => r.host !== undefined && matchHost(at[1], r.host));
     query = query.replace(at[0], "").trim();
   }
   rows = rows.filter((r) => fuzzy(query, (r.label + " " + r.detail).toLowerCase())).sort((a, b) => a.rank - b.rank);
@@ -101,16 +115,21 @@ export function Switcher() {
 
   const run = (r: Row | undefined, how: "tab" | "right" | "down") => {
     store.set({ switcher: false });
-    if (r) r.run(keys.takeSplit(how));
-    else if (q.trim() && st.agents[0]) {
-      // Nothing matches: a new session with the text as its first prompt.
-      const a = st.agents[0].name;
-      void store.startSession(a, lastCwd(a) || st.home, keys.takeSplit(how)).then(() => {
-        const w = keys.focusedWin();
-        const win = w ? store.get().wins[w] : undefined;
-        if (win?.kind === "session") void store.prompt(win.sessionId, q.trim());
-      });
+    if (r) {
+      r.run(keys.takeSplit(how));
+      return;
     }
+    // Nothing matches: a new session with the text as its first prompt,
+    // on the host @host names, else this one, with its first agent.
+    const text = (at ? q.replace(new RegExp("@" + at[1].replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), "") : q).trim();
+    const h = (at && st.hosts.find((x) => x.reachable && x.agents.length > 0 && matchHost(at[1], x.name))) || store.hostInfo(st.host, st);
+    const a = h?.agents[0]?.name;
+    if (!text || !h || !a) return;
+    void store.startSession(h.name, a, store.lastCwd(h.name, a) || h.home || "", keys.takeSplit(how)).then(() => {
+      const w = keys.focusedWin();
+      const win = w ? store.get().wins[w] : undefined;
+      if (win?.kind === "session") void store.prompt(winSessionKey(win), text);
+    });
   };
 
   const onKey = (e: React.KeyboardEvent) => {
@@ -144,7 +163,7 @@ export function Switcher() {
         />
         <div role="listbox" className="rows">
           {rows.map((r, i) => (
-            <button key={r.kind + r.label + r.detail} role="option" aria-selected={i === cur} className={i === cur ? "srow on" : "srow"} onClick={() => run(r, "tab")}>
+            <button key={r.id ?? r.kind + r.label + r.detail} role="option" aria-selected={i === cur} className={i === cur ? "srow on" : "srow"} onClick={() => run(r, "tab")}>
               <span className={"dot " + (r.status ?? "none")} />
               <span className="label">{r.label}</span>
               <span className="detail mono">{r.detail}</span>
@@ -163,12 +182,4 @@ export function Switcher() {
       </div>
     </div>
   );
-}
-
-export function lastCwd(agent: string): string {
-  return localStorage.getItem("dun-acp.cwd." + agent) ?? "";
-}
-
-export function rememberCwd(agent: string, cwd: string) {
-  localStorage.setItem("dun-acp.cwd." + agent, cwd);
 }

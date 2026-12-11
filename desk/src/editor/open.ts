@@ -1,7 +1,10 @@
 // Opening files in editor windows, and the gateway's file API (dun-acp's
 // own, /fs/; internal/acpgw/files.go). No CodeMirror here: the session
-// tiles, the finder and the switcher use it before any editor loads.
+// tiles, the finder and the switcher use it before any editor loads. A
+// file is on a host: the API is reached at /h/<host>/fs/ (hosts.ts), the
+// desk's gateway relaying another host's.
 
+import { fileKey, hostPath, wsURL } from "../hosts";
 import * as store from "../store";
 import * as wm from "../wm";
 import { hooks } from "./state";
@@ -16,12 +19,13 @@ export function absolute(p: string, dir: string): string {
   return dir.replace(/\/+$/, "") + "/" + p.replace(/^\.\//, "");
 }
 
-// The line a file's editor goes to when it next shows it.
+// The line a file's editor goes to when it next shows it, by fileKey.
 const lines = new Map<string, number>();
 
-export function takeLine(path: string): number | undefined {
-  const l = lines.get(path);
-  lines.delete(path);
+export function takeLine(host: string, path: string): number | undefined {
+  const k = fileKey(host, path);
+  const l = lines.get(k);
+  lines.delete(k);
   return l;
 }
 
@@ -30,21 +34,21 @@ export function editorWins(st = store.get()): EditorWin[] {
 }
 
 /**
- * Opens path in an editor window, at line if given. A file already open
- * is shown where it is. Otherwise it opens where how says, or as a tab in
- * the focused tile when that shows a file, or in the nearest tile showing
- * one, or in a new tile to the right.
+ * Opens path on host in an editor window, at line if given. A file
+ * already open is shown where it is. Otherwise it opens where how says,
+ * or as a tab in the focused tile when that shows a file, or in the
+ * nearest tile showing one, or in a new tile to the right.
  */
-export function openFile(path: string, opts: { line?: number; how?: "tab" | "right" | "down" } = {}) {
+export function openFile(host: string, path: string, opts: { line?: number; how?: "tab" | "right" | "down" } = {}) {
   const st = store.get();
-  if (opts.line) lines.set(path, opts.line);
-  const existing = editorWins(st).find((w) => w.path === path);
+  if (opts.line) lines.set(fileKey(host, path), opts.line);
+  const existing = editorWins(st).find((w) => w.host === host && w.path === path);
   if (existing && wm.leafOf(st.layout, existing.id)) {
     store.focusWin(existing.id);
-    hooks.gotoLine?.(path);
+    hooks.gotoLine?.(host, path);
     return;
   }
-  const win: EditorWin = existing ?? { id: wm.newId("e"), kind: "editor", host: st.host, path };
+  const win: EditorWin = existing ?? { id: wm.newId("e"), kind: "editor", host, path };
   let l = st.layout;
   let how = st.phone ? "tab" : opts.how; // the phone opens everything as a tab (phone/)
   if (!how) {
@@ -62,14 +66,15 @@ export function openFile(path: string, opts: { line?: number; how?: "tab" | "rig
 export type FilesWin = Extract<store.Win, { kind: "files" }>;
 
 /**
- * Shows the files under root, at path: the files window already on that
- * root is shown (where it was, without a path), else a new one opens at
- * root as a tab of the focused tile (the phone opens everything as a tab).
+ * Shows the files under root on host, at path: the files window already
+ * on that root is shown (where it was, without a path), else a new one
+ * opens at root as a tab of the focused tile (the phone opens everything
+ * as a tab).
  */
-export function openFiles(root: string, path?: string) {
+export function openFiles(host: string, root: string, path?: string) {
   const st = store.get();
-  const existing = Object.values(st.wins).find((w): w is FilesWin => w.kind === "files" && w.root === root);
-  const win: FilesWin = { ...(existing ?? { id: wm.newId("f"), kind: "files", host: st.host, root }), path: path ?? existing?.path ?? root };
+  const existing = Object.values(st.wins).find((w): w is FilesWin => w.kind === "files" && w.host === host && w.root === root);
+  const win: FilesWin = { ...(existing ?? { id: wm.newId("f"), kind: "files", host, root }), path: path ?? existing?.path ?? root };
   const wins = { ...st.wins, [win.id]: win };
   if (existing && wm.leafOf(st.layout, existing.id)) {
     store.set({ wins });
@@ -93,16 +98,21 @@ export interface DirEntry {
   size?: number;
 }
 
-export async function list(path: string): Promise<DirEntry[]> {
-  const r = await call(`/fs/list?path=${encodeURIComponent(path)}`);
+export async function list(host: string, path: string): Promise<DirEntry[]> {
+  const r = await call(host, `list?path=${encodeURIComponent(path)}`);
   if (!r.ok) throw await failure(r);
   return (await r.json()).entries ?? [];
 }
 
 // ---- the file API
 
-async function call(path: string, init?: RequestInit): Promise<Response> {
-  const r = await fetch(path, { credentials: "same-origin", ...init });
+/** The file API's route on host: /h/<host>/fs/<route>. */
+export function fsPath(host: string, route: string): string {
+  return hostPath(host, "fs/" + route);
+}
+
+async function call(host: string, route: string, init?: RequestInit): Promise<Response> {
+  const r = await fetch(fsPath(host, route), { credentials: "same-origin", ...init });
   if (r.status === 401) store.set({ authed: false });
   return r;
 }
@@ -117,8 +127,8 @@ export interface FileText {
   exists: boolean;
 }
 
-export async function readFile(path: string): Promise<FileText> {
-  const r = await call(`/fs/file?path=${encodeURIComponent(path)}`);
+export async function readFile(host: string, path: string): Promise<FileText> {
+  const r = await call(host, `file?path=${encodeURIComponent(path)}`);
   if (r.status === 404) return { content: "", version: "", exists: false };
   if (!r.ok) throw await failure(r);
   const j = await r.json();
@@ -127,9 +137,9 @@ export async function readFile(path: string): Promise<FileText> {
 
 export type WriteResult = { ok: true; version: string } | { ok: false; conflict: FileText };
 
-/** Writes path if the disk still has version ("" for a new file). */
-export async function writeFile(path: string, content: string, version: string): Promise<WriteResult> {
-  const r = await call(`/fs/file?path=${encodeURIComponent(path)}`, {
+/** Writes path on host if the disk still has version ("" for a new file). */
+export async function writeFile(host: string, path: string, content: string, version: string): Promise<WriteResult> {
+  const r = await call(host, `file?path=${encodeURIComponent(path)}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ content, version }),
@@ -142,21 +152,20 @@ export async function writeFile(path: string, content: string, version: string):
   return { ok: true, version: (await r.json()).version };
 }
 
-export async function roots(): Promise<string[]> {
-  const r = await call("/fs/roots");
+export async function roots(host: string): Promise<string[]> {
+  const r = await call(host, "roots");
   if (!r.ok) throw await failure(r);
   return (await r.json()).roots ?? [];
 }
 
-export async function find(root: string): Promise<{ files: string[]; truncated: boolean }> {
-  const r = await call(`/fs/find?root=${encodeURIComponent(root)}`);
+export async function find(host: string, root: string): Promise<{ files: string[]; truncated: boolean }> {
+  const r = await call(host, `find?root=${encodeURIComponent(root)}`);
   if (!r.ok) throw await failure(r);
   const j = await r.json();
   return { files: j.files ?? [], truncated: !!j.truncated };
 }
 
-export function filesURL(base = location.href): string {
-  const u = new URL("/fs/ws", base);
-  u.protocol = u.protocol === "https:" ? "wss:" : "ws:";
-  return u.toString();
+/** host's /fs/ws, through the desk's gateway. */
+export function filesURL(host: string, base = location.href): string {
+  return wsURL(fsPath(host, "ws"), base);
 }

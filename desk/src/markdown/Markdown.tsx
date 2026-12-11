@@ -64,7 +64,7 @@ function CodeBlock({ lang, children }: { lang: string; children: ReactNode }) {
   );
 }
 
-function components(cwd: string): Components {
+function components(host: string, cwd: string): Components {
   return {
     a({ href, children }) {
       const t = linkTarget(href, cwd);
@@ -83,7 +83,7 @@ function components(cwd: string): Components {
           title={"Open " + t.path + (t.line ? ":" + t.line : "")}
           onClick={(e) => {
             e.preventDefault();
-            openFile(t.path, { line: t.line });
+            openFile(host, t.path, { line: t.line });
           }}
         >
           {children}
@@ -119,10 +119,10 @@ function components(cwd: string): Components {
   };
 }
 
-export const Markdown = memo(function Markdown({ text, cwd }: { text: string; cwd: string }) {
+export const Markdown = memo(function Markdown({ text, cwd, host }: { text: string; cwd: string; host: string }) {
   return (
     <div className="md">
-      <ReactMarkdown remarkPlugins={plugins} components={components(cwd)} urlTransform={(u) => (u.startsWith("file:") ? u : defaultUrlTransform(u))} skipHtml={false}>
+      <ReactMarkdown remarkPlugins={plugins} components={components(host, cwd)} urlTransform={(u) => (u.startsWith("file:") ? u : defaultUrlTransform(u))} skipHtml={false}>
         {text}
       </ReactMarkdown>
     </div>

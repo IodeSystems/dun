@@ -11,6 +11,9 @@ export default defineConfig({
   server: {
     proxy: {
       "/agents": gateway,
+      "/hosts": gateway,
+      "/h": { target: gateway, ws: true }, // every host's routes (/h/<host>/…)
+      "/auth": gateway,
       "/desks": gateway,
       "/login": gateway,
       "/fs": { target: gateway, ws: true },

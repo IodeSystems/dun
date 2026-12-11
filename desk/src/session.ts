@@ -1,6 +1,8 @@
 // A session's state, folded from ACP's session/update notifications (and
 // the gateway's _dunacp/ ones). Pure, so it can be tested and replayed.
 
+import { sessionKey } from "./hosts";
+
 export type Item =
   | { kind: "user" | "agent" | "thought"; text: string }
   | { kind: "tool"; id: string }
@@ -48,7 +50,10 @@ export interface Ask {
 export type Status = "idle" | "working" | "waiting" | "disconnected" | "ended";
 
 export interface Session {
-  id: string;
+  id: string; // the agent's session id
+  key: string; // the desk's: host, agent and id (hosts.ts sessionKey)
+  host: string; // where its agent runs
+  workspace: string; // where its files are (store.ts Win); equal to host today
   agent: string;
   cwd: string;
   title?: string;
@@ -64,8 +69,8 @@ export interface Session {
   ask?: Ask;
 }
 
-export function newSession(id: string, agent: string, cwd: string): Session {
-  return { id, agent, cwd, items: [], tools: {}, plan: [], modes: [], commands: [], working: false, connected: true };
+export function newSession(id: string, agent: string, cwd: string, host = "", workspace = host): Session {
+  return { id, key: sessionKey(host, agent, id), host, workspace, agent, cwd, items: [], tools: {}, plan: [], modes: [], commands: [], working: false, connected: true };
 }
 
 export function status(s: Session): Status {

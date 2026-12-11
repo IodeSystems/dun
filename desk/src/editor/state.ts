@@ -32,9 +32,18 @@ export function finderOpen(): boolean {
   return finder;
 }
 
-export function setFinder(on: boolean) {
+let finderOn: string | undefined;
+
+/** Opens or closes the finder; it finds files on host, else on the focused window's host. */
+export function setFinder(on: boolean, host?: string) {
   finder = on;
+  finderOn = on ? host : undefined;
   emit();
+}
+
+/** The host the finder was opened for, if one was named. */
+export function finderHost(): string | undefined {
+  return finderOn;
 }
 
 export function useFinder(): boolean {
@@ -56,10 +65,10 @@ export function setVim(on: boolean) {
 
 export type BufferStatus = "loading" | "clean" | "dirty" | "conflict" | "error";
 
-/** Set by the editor bundle once it loads. */
+/** Set by the editor bundle once it loads. A file is a host and a path. */
 export const hooks: {
-  save?: (path: string) => void;
-  status?: (path: string) => BufferStatus | undefined;
-  gotoLine?: (path: string) => void;
+  save?: (host: string, path: string) => void;
+  status?: (host: string, path: string) => BufferStatus | undefined;
+  gotoLine?: (host: string, path: string) => void;
   vimChanged?: () => void;
 } = {};

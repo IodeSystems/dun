@@ -29,7 +29,7 @@ export function FilesTile({ win }: { win: FilesWin }) {
   useEffect(() => {
     let live = true;
     setError("");
-    list(win.path)
+    list(win.host, win.path)
       .then((es) => live && setEntries(sortEntries(es)))
       .catch((e) => {
         if (!live) return;
@@ -39,7 +39,7 @@ export function FilesTile({ win }: { win: FilesWin }) {
     return () => {
       live = false;
     };
-  }, [win.path, tick]);
+  }, [win.host, win.path, tick]);
 
   // A folder seen again is read again: files change under it.
   useEffect(() => {
@@ -58,7 +58,7 @@ export function FilesTile({ win }: { win: FilesWin }) {
     if (!n || n.split("/").includes("..")) return;
     setNaming(false);
     setName("");
-    openFile(join(win.path, n));
+    openFile(win.host, join(win.path, n));
   };
 
   return (
@@ -75,7 +75,7 @@ export function FilesTile({ win }: { win: FilesWin }) {
           ))}
         </nav>
         <span className="grow" />
-        <button className="tbtn" onClick={() => setFinder(true)} title="Find a file by name (Ctrl/⌘ P)">
+        <button className="tbtn" onClick={() => setFinder(true, win.host)} title="Find a file by name (Ctrl/⌘ P)">
           Find
         </button>
         <button className="tbtn" onClick={() => setNaming((v) => !v)} aria-pressed={naming}>
@@ -115,7 +115,7 @@ export function FilesTile({ win }: { win: FilesWin }) {
             key={e.name}
             role="listitem"
             className={"frow" + (e.dir ? " dir" : "") + (e.name.startsWith(".") ? " hidden" : "")}
-            onClick={() => (e.dir ? browse(win.id, join(win.path, e.name)) : openFile(join(win.path, e.name)))}
+            onClick={() => (e.dir ? browse(win.id, join(win.path, e.name)) : openFile(win.host, join(win.path, e.name)))}
           >
             <span className="ficon">{e.dir ? "▸" : ""}</span>
             <span className="fname">

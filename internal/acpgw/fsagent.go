@@ -41,6 +41,14 @@ func (a *Agent) roots() []string {
 
 // fsRequest takes an agent's fs/* request, answering it off the lock; it
 // reports false for any other request. a.mu is held.
+//
+// This is the one place an agent's fs/* is answered, and today always by
+// this gateway's own files (a.files), since a session's workspace host is
+// its agent's. When a session can move to an agent on another host while
+// its workspace stays put, the session (a.sessions[sid]) names its
+// workspace host and this hands the request to that host instead: the
+// relay to its /fs/ (hosts.go), which then answers with its desks'
+// buffers. docs/dun-acp.md "Many hosts as built".
 func (a *Agent) fsRequest(m msg) bool {
 	method := m.method()
 	if method != "fs/read_text_file" && method != "fs/write_text_file" {

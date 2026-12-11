@@ -1,22 +1,24 @@
-// The desk's state: the gateway's agents, a connection per agent, the
-// sessions, the windows and their tiling. One store; React reads it with
-// useSyncExternalStore.
+// The desk's state: the hosts and their agents, a connection per agent per
+// host, the sessions, the windows and their tiling. One store; React reads
+// it with useSyncExternalStore.
 
 import { useSyncExternalStore } from "react";
-import { AcpConn, AcpError, type ConnState } from "./acp";
+import { AcpConn, AcpError, agentURL, type ConnState } from "./acp";
+import { connKey, cwdKey, migrateWins, sessionKey, type AgentInfo, type HostInfo } from "./hosts";
 import { focusedOf, phoneNow, syncMru } from "./phone/model";
 import { applyInfo, applyUpdate, newSession, type Session } from "./session";
 import * as wm from "./wm";
 
-export interface AgentInfo {
-  name: string;
-  running: boolean;
-  initialize?: any;
-}
+export type { AgentInfo, HostInfo } from "./hosts";
 
+// Every window but the hosts list is on a host (hosts.ts). A session has
+// two: host, where its agent runs (its ACP connection), and workspace,
+// where its files (and later terminals and browser) are: where it started.
+// They are equal today; a session moved to another agent or host keeps its
+// workspace, so anything about its files uses workspace, never host.
 export type Win =
   | { id: string; kind: "hosts" }
-  | { id: string; kind: "session"; agent: string; sessionId: string; cwd: string }
+  | { id: string; kind: "session"; host: string; workspace: string; agent: string; sessionId: string; cwd: string }
   | { id: string; kind: "editor"; host: string; path: string } // editor/
   | { id: string; kind: "files"; host: string; root: string; path: string }; // tiles/FilesTile.tsx
 
@@ -35,12 +37,10 @@ export interface State {
   authed: boolean | null; // null: not known yet
   auth: AuthInfo;
   error?: string;
-  home: string;
-  host: string;
-  rfd?: string;
-  agents: AgentInfo[];
-  conns: Record<string, ConnState>;
-  sessions: Record<string, Session>;
+  host: string; // the desk's gateway's own host name
+  hosts: HostInfo[]; // /hosts: this host first
+  conns: Record<string, ConnState>; // by connKey(host, agent)
+  sessions: Record<string, Session>; // by sessionKey(host, agent, id)
   wins: Record<string, Win>;
   layout: wm.Layout;
   mode: Mode;
@@ -54,9 +54,8 @@ export interface State {
 let state: State = {
   authed: null,
   auth: { oidc: false, session: false },
-  home: "",
   host: location.host,
-  agents: [],
+  hosts: [],
   conns: {},
   sessions: {},
   wins: {},
@@ -92,8 +91,8 @@ export function useStore<T>(sel: (s: State) => T): T {
   );
 }
 
-function setSession(id: string, f: (s: Session) => Session) {
-  set((st) => (st.sessions[id] ? { sessions: { ...st.sessions, [id]: f(st.sessions[id]) } } : {}));
+function setSession(key: string, f: (s: Session) => Session) {
+  set((st) => (st.sessions[key] ? { sessions: { ...st.sessions, [key]: f(st.sessions[key]) } } : {}));
 }
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -101,6 +100,35 @@ export function toast(text: string) {
   set({ toast: text });
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => set({ toast: undefined }), 3000);
+}
+
+// ---- hosts
+
+/** host's row of /hosts, if the gateway knows it. */
+export function hostInfo(host: string, st = state): HostInfo | undefined {
+  return st.hosts.find((h) => h.name === host);
+}
+
+/** This gateway's own host's agents. */
+export function selfAgents(st = state): AgentInfo[] {
+  return hostInfo(st.host, st)?.agents ?? [];
+}
+
+/** A host's home directory: where a new session starts by default. */
+export function homeOf(host: string, st = state): string {
+  return hostInfo(host, st)?.home ?? "";
+}
+
+/** The directory the last new session with agent on host started in. */
+export function lastCwd(host: string, agent: string): string {
+  const v = localStorage.getItem(cwdKey(host, agent));
+  if (v) return v;
+  // Before hosts, the desk kept one per agent, on its own host.
+  return host === state.host ? (localStorage.getItem("dun-acp.cwd." + agent) ?? "") : "";
+}
+
+export function rememberCwd(host: string, agent: string, cwd: string) {
+  localStorage.setItem(cwdKey(host, agent), cwd);
 }
 
 // ---- the gateway
@@ -123,13 +151,18 @@ export async function loadAuthInfo() {
   }
 }
 
+/** Asks the gateway for its hosts again (each with its agents, or why it is unreachable). */
+export async function refreshHosts(): Promise<void> {
+  const r = await api("/hosts");
+  if (!r.ok) throw new Error(`/hosts: ${r.status}`);
+  const j = await r.json();
+  set({ authed: true, hosts: j.hosts ?? [], host: j.self || location.host });
+}
+
 export async function boot() {
   await loadAuthInfo();
   try {
-    const r = await api("/agents");
-    if (!r.ok) throw new Error(`/agents: ${r.status}`);
-    const j = await r.json();
-    set({ authed: true, agents: j.agents ?? [], rfd: j.rfdRevision, home: j.home ?? "", host: j.host || location.host });
+    await refreshHosts();
   } catch (e) {
     if (state.authed !== false) set({ error: String(e) });
     return;
@@ -195,8 +228,10 @@ async function loadDesk() {
     /* a new desk */
   }
   if (saved?.v === 1 && saved.layout?.root) {
-    set({ wins: saved.wins, layout: saved.layout, mru: saved.mru ?? [] });
-    for (const w of Object.values(saved.wins)) if (w.kind === "session") reattach(w);
+    // Windows saved before they named a host are on this one.
+    const wins = migrateWins(saved.wins, state.host);
+    set({ wins, layout: saved.layout, mru: saved.mru ?? [] });
+    for (const w of Object.values(wins)) if (w.kind === "session") reattach(w);
   } else {
     const hosts: Win = { id: "hosts", kind: "hosts" };
     set({ wins: { hosts }, layout: wm.open(wm.empty, hosts.id) });
@@ -208,15 +243,16 @@ async function loadDesk() {
 
 const conns = new Map<string, AcpConn>();
 
-function conn(agent: string): AcpConn {
-  let c = conns.get(agent);
+function conn(host: string, agent: string): AcpConn {
+  const key = connKey(host, agent);
+  let c = conns.get(key);
   if (c) return c;
-  c = new AcpConn(agent, {
-    notify: (method, p) => onNotify(method, p),
-    request: (method, p) => onRequest(method, p),
-    state: (s) => onConnState(agent, s),
-  });
-  conns.set(agent, c);
+  c = new AcpConn(`${agent} @ ${host}`, {
+    notify: (method, p) => onNotify(host, agent, method, p),
+    request: (method, p) => onRequest(host, agent, method, p),
+    state: (s) => onConnState(host, agent, s),
+  }, agentURL(host, agent));
+  conns.set(key, c);
   c.start();
   return c;
 }
@@ -234,48 +270,49 @@ function whenOpen(c: AcpConn): Promise<void> {
   });
 }
 
-function onConnState(agent: string, s: ConnState) {
-  set((st) => ({ conns: { ...st.conns, [agent]: s } }));
-  const mine = Object.values(state.sessions).filter((x) => x.agent === agent && !x.ended);
+function onConnState(host: string, agent: string, s: ConnState) {
+  set((st) => ({ conns: { ...st.conns, [connKey(host, agent)]: s } }));
+  const mine = Object.values(state.sessions).filter((x) => x.host === host && x.agent === agent && !x.ended);
   if (s === "closed") {
-    for (const x of mine) setSession(x.id, (v) => ({ ...v, connected: false, ask: undefined }));
+    for (const x of mine) setSession(x.key, (v) => ({ ...v, connected: false, ask: undefined }));
   }
   if (s === "open") {
     // Reattach: the gateway replays what we missed and re-asks open questions.
-    for (const x of mine) if (!x.connected) void load(agent, x.id, x.cwd, true);
+    for (const x of mine) if (!x.connected) void load(host, agent, x.id, x.cwd, true, x.workspace);
   }
 }
 
-function onNotify(method: string, p: any) {
-  const sid = p?.sessionId;
-  if (!sid || !state.sessions[sid]) return;
+function onNotify(host: string, agent: string, method: string, p: any) {
+  if (!p?.sessionId) return;
+  const key = sessionKey(host, agent, p.sessionId);
+  if (!state.sessions[key]) return;
   switch (method) {
     case "session/update":
-      setSession(sid, (s) => applyUpdate(s, p.update));
+      setSession(key, (s) => applyUpdate(s, p.update));
       break;
     case "_dunacp/prompt_started":
-      setSession(sid, (s) => ({ ...s, working: true }));
+      setSession(key, (s) => ({ ...s, working: true }));
       break;
     case "_dunacp/prompt_done":
-      setSession(sid, (s) => ({ ...s, working: false }));
+      setSession(key, (s) => ({ ...s, working: false }));
       break;
     case "_dunacp/agent_exited":
-      setSession(sid, (s) => ({ ...s, working: false, ask: undefined, ended: "the agent exited" }));
+      setSession(key, (s) => ({ ...s, working: false, ask: undefined, ended: "the agent exited" }));
       break;
   }
 }
 
-function onRequest(method: string, p: any): Promise<unknown> {
-  const sid = p?.sessionId;
-  if (method === "session/request_permission" && sid && state.sessions[sid]) {
+function onRequest(host: string, agent: string, method: string, p: any): Promise<unknown> {
+  const key = p?.sessionId ? sessionKey(host, agent, p.sessionId) : "";
+  if (method === "session/request_permission" && key && state.sessions[key]) {
     return new Promise((resolve) => {
-      setSession(sid, (s) => ({
+      setSession(key, (s) => ({
         ...s,
         ask: {
           method,
           params: p,
           answer: (result) => {
-            setSession(sid, (v) => ({ ...v, ask: undefined }));
+            setSession(key, (v) => ({ ...v, ask: undefined }));
             resolve(result);
           },
         },
@@ -285,77 +322,89 @@ function onRequest(method: string, p: any): Promise<unknown> {
   return Promise.reject(new AcpError({ code: -32601, message: `the desk does not handle ${method}` }));
 }
 
-async function load(agent: string, sessionId: string, cwd: string, again = false) {
-  const c = conn(agent);
-  await whenOpen(c);
-  if (!again) {
-    set((st) => ({ sessions: { ...st.sessions, [sessionId]: newSession(sessionId, agent, cwd) } }));
-  } else {
-    // The replay rebuilds it from the start.
-    setSession(sessionId, () => ({ ...newSession(sessionId, agent, cwd), connected: false }));
-  }
+// Sessions with a session/load on the way, so a reconnect does not ask twice.
+const loading = new Set<string>();
+
+async function load(host: string, agent: string, sessionId: string, cwd: string, again = false, workspace = host) {
+  const key = sessionKey(host, agent, sessionId);
+  if (loading.has(key)) return;
+  loading.add(key);
   try {
-    const info = await c.request("session/load", { sessionId, cwd, mcpServers: [] });
-    setSession(sessionId, (s) => ({ ...applyInfo(s, info), connected: true }));
-  } catch (e) {
-    setSession(sessionId, (s) => ({ ...s, connected: true, ended: `could not reattach: ${(e as Error).message}` }));
+    const c = conn(host, agent);
+    if (!again) {
+      // Shown at once, as disconnected until its host answers (a host
+      // that is down may take a while).
+      set((st) => ({ sessions: { ...st.sessions, [key]: { ...newSession(sessionId, agent, cwd, host, workspace), connected: false } } }));
+    }
+    await whenOpen(c);
+    // The replay rebuilds it from the start.
+    setSession(key, () => ({ ...newSession(sessionId, agent, cwd, host, workspace), connected: false }));
+    try {
+      const info = await c.request("session/load", { sessionId, cwd, mcpServers: [] });
+      setSession(key, (s) => ({ ...applyInfo(s, info), connected: true }));
+    } catch (e) {
+      setSession(key, (s) => ({ ...s, connected: true, ended: `could not reattach: ${(e as Error).message}` }));
+    }
+  } finally {
+    loading.delete(key);
   }
 }
 
 function reattach(w: Extract<Win, { kind: "session" }>) {
-  void load(w.agent, w.sessionId, w.cwd);
+  void load(w.host, w.agent, w.sessionId, w.cwd, false, w.workspace);
 }
 
-export async function startSession(agent: string, cwd: string, how: "tab" | "right" | "down" = "right") {
-  const c = conn(agent);
+export async function startSession(host: string, agent: string, cwd: string, how: "tab" | "right" | "down" = "right") {
+  const c = conn(host, agent);
   await whenOpen(c);
   let res: any;
   try {
     res = await c.request("session/new", { cwd, mcpServers: [] });
   } catch (e) {
-    toast(`${agent}: ${(e as Error).message}`);
+    toast(`${agent} @ ${host}: ${(e as Error).message}`);
     return;
   }
   const sid: string = res.sessionId;
-  const win: Win = { id: wm.newId("w"), kind: "session", agent, sessionId: sid, cwd };
+  const key = sessionKey(host, agent, sid);
+  const win: Win = { id: wm.newId("w"), kind: "session", host, workspace: host, agent, sessionId: sid, cwd };
   set((st) => ({
-    sessions: { ...st.sessions, [sid]: applyInfo(newSession(sid, agent, cwd), res) },
+    sessions: { ...st.sessions, [key]: applyInfo(newSession(sid, agent, cwd, host), res) },
     wins: { ...st.wins, [win.id]: win },
     layout: wm.open(st.layout, win.id, st.phone ? "tab" : how),
   }));
 }
 
 /** What an agent takes in a prompt besides text (its initialize answer). */
-export function promptCaps(agent: string): { image?: boolean; embeddedContext?: boolean } {
-  return conn(agent).init?.agentCapabilities?.promptCapabilities ?? {};
+export function promptCaps(host: string, agent: string): { image?: boolean; embeddedContext?: boolean } {
+  return conn(host, agent).init?.agentCapabilities?.promptCapabilities ?? {};
 }
 
-export async function prompt(sessionId: string, text: string, attached: any[] = []) {
-  const s = state.sessions[sessionId];
+export async function prompt(key: string, text: string, attached: any[] = []) {
+  const s = state.sessions[key];
   if (!s || (!text.trim() && attached.length === 0)) return;
-  const c = conn(s.agent);
+  const c = conn(s.host, s.agent);
   const blocks = [...(text.trim() ? [{ type: "text", text }] : []), ...attached];
-  setSession(sessionId, (v) => ({ ...blocks.reduce((w, b) => applyUpdate(w, { sessionUpdate: "user_message_chunk", content: b }), v), working: true }));
+  setSession(key, (v) => ({ ...blocks.reduce((w, b) => applyUpdate(w, { sessionUpdate: "user_message_chunk", content: b }), v), working: true }));
   try {
-    await c.request("session/prompt", { sessionId, prompt: blocks });
+    await c.request("session/prompt", { sessionId: s.id, prompt: blocks });
   } catch (e) {
-    setSession(sessionId, (v) => ({ ...v, items: [...v.items, { kind: "note", text: `The prompt failed: ${(e as Error).message}` }] }));
+    setSession(key, (v) => ({ ...v, items: [...v.items, { kind: "note", text: `The prompt failed: ${(e as Error).message}` }] }));
   } finally {
-    setSession(sessionId, (v) => ({ ...v, working: false }));
+    setSession(key, (v) => ({ ...v, working: false }));
   }
 }
 
-export function cancel(sessionId: string) {
-  const s = state.sessions[sessionId];
-  if (s) conn(s.agent).notify("session/cancel", { sessionId });
+export function cancel(key: string) {
+  const s = state.sessions[key];
+  if (s) conn(s.host, s.agent).notify("session/cancel", { sessionId: s.id });
 }
 
-export async function setMode(sessionId: string, modeId: string) {
-  const s = state.sessions[sessionId];
+export async function setMode(key: string, modeId: string) {
+  const s = state.sessions[key];
   if (!s) return;
   try {
-    await conn(s.agent).request("session/set_mode", { sessionId, modeId });
-    setSession(sessionId, (v) => ({ ...v, mode: modeId }));
+    await conn(s.host, s.agent).request("session/set_mode", { sessionId: s.id, modeId });
+    setSession(key, (v) => ({ ...v, mode: modeId }));
   } catch (e) {
     toast(`mode: ${(e as Error).message}`);
   }

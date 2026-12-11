@@ -40,7 +40,7 @@ export function commandOf(t: Pick<ToolCall, "kind" | "rawInput">): string | null
 
 const rel = (p: string, cwd: string) => (p.startsWith(cwd.replace(/\/+$/, "") + "/") ? p.slice(cwd.replace(/\/+$/, "").length + 1) : p);
 
-export function ToolCard({ t, cwd }: { t: ToolCall; cwd: string }) {
+export function ToolCard({ t, cwd, host }: { t: ToolCall; cwd: string; host: string }) {
   const cmd = commandOf(t);
   // An edit's file is named by its diff; its location would say it twice.
   const diffPaths = new Set(t.content.filter((p) => p.type === "diff").map((p) => (p as { path: string }).path));
@@ -56,23 +56,23 @@ export function ToolCard({ t, cwd }: { t: ToolCall; cwd: string }) {
       {locs.length > 0 && (
         <div className="locs">
           {locs.map((l, j) => (
-            <button key={j} className="loc mono" title="Open in an editor" onClick={() => openFile(absolute(l.path, cwd), { line: l.line ?? undefined })}>
+            <button key={j} className="loc mono" title="Open in an editor" onClick={() => openFile(host, absolute(l.path, cwd), { line: l.line ?? undefined })}>
               {rel(l.path, cwd)}
               {l.line ? `:${l.line}` : ""}
             </button>
           ))}
         </div>
       )}
-      <ToolParts parts={t.content} cwd={cwd} />
+      <ToolParts parts={t.content} cwd={cwd} host={host} />
     </div>
   );
 }
 
-export function ToolParts({ parts, cwd }: { parts: ToolPart[]; cwd: string }) {
+export function ToolParts({ parts, cwd, host }: { parts: ToolPart[]; cwd: string; host: string }) {
   return (
     <>
       {parts.map((p, i) =>
-        p.type === "diff" ? <Diff key={i} part={p} cwd={cwd} /> : p.type === "text" ? <Output key={i} text={p.text} /> : <div key={i} className="toolBody muted small">A terminal ({p.terminalId}): terminals are not shown yet.</div>,
+        p.type === "diff" ? <Diff key={i} part={p} cwd={cwd} host={host} /> : p.type === "text" ? <Output key={i} text={p.text} /> : <div key={i} className="toolBody muted small">A terminal ({p.terminalId}): terminals are not shown yet.</div>,
       )}
     </>
   );
@@ -94,7 +94,7 @@ function Output({ text }: { text: string }) {
   );
 }
 
-function Diff({ part, cwd }: { part: Extract<ToolPart, { type: "diff" }>; cwd: string }) {
+function Diff({ part, cwd, host }: { part: Extract<ToolPart, { type: "diff" }>; cwd: string; host: string }) {
   const [all, setAll] = useState(false);
   const e = editRows(part.oldText, part.newText);
   const fold = !all && e.rows.length > FOLD_ROWS + 5;
@@ -103,7 +103,7 @@ function Diff({ part, cwd }: { part: Extract<ToolPart, { type: "diff" }>; cwd: s
   return (
     <div className="tdiff">
       <div className="tdiffHead">
-        <button className="loc mono" title="Open in an editor" onClick={() => openFile(path, { line: e.firstLine })}>
+        <button className="loc mono" title="Open in an editor" onClick={() => openFile(host, path, { line: e.firstLine })}>
           {rel(path, cwd)}
         </button>
         {part.oldText === null && <span className="tnew">new file</span>}

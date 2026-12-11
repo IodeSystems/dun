@@ -6,7 +6,7 @@ import { linkTarget, normalize } from "./links";
 // a stand-in for location is enough to render on the server.
 (globalThis as any).location ??= { host: "test", href: "http://test/" };
 const { Markdown } = await import("./Markdown");
-const md = (t: string) => renderToStaticMarkup(<Markdown text={t} cwd="/w/p" />);
+const md = (t: string) => renderToStaticMarkup(<Markdown text={t} cwd="/w/p" host="h" />);
 
 describe("linkTarget", () => {
   it("opens the web, files, and nothing else", () => {

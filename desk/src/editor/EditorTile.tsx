@@ -14,7 +14,7 @@ export default function EditorTile({ win, focused }: { win: EditorWin; focused: 
   const switcher = store.useStore((s) => s.switcher);
   const finder = useFinder();
   const host = useRef<HTMLDivElement>(null);
-  const b = buffer(win.path);
+  const b = buffer(win.host, win.path);
   const focusedRef = useRef(focused);
   focusedRef.current = focused;
 
@@ -43,9 +43,9 @@ export default function EditorTile({ win, focused }: { win: EditorWin; focused: 
         view.destroy();
       }
       // After the store settles: a tab switch keeps the window, a close does not.
-      setTimeout(() => release(win.path), 0);
+      setTimeout(() => release(win.host, win.path), 0);
     };
-  }, [b, win.path]);
+  }, [b, win.host, win.path]);
 
   // The focused tile's editor takes the keys, once window mode and the
   // switcher are done with them.

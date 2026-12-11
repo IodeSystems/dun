@@ -527,8 +527,8 @@ time, from `GET /fs/list`:
   tab after a reload.
 
 Not yet: terminals, renaming, moving and deleting files, following the
-agent automatically, several hosts' files (the file API is not relayed),
-and keeping unsaved changes across a reload.
+agent automatically, and keeping unsaved changes across a reload. Other
+hosts' files are reached through the relay (Many hosts as built, below).
 
 ## The phone view as built
 
@@ -669,6 +669,158 @@ whole (`session.ts` `ToolPart`: text, diff, terminal) and the agent's
   prompt (a command with 30 lines of output, an edit) checked in headless
   Chrome at both sizes, including the cards' height (a flex log had
   squashed them to a line).
+
+## Many hosts as built (step 4)
+
+Code: `internal/acpgw/hosts.go` (the hosts file, the routes, the relay,
+`/hosts`), `cmd/dun-acp` (`serve --name`, `dun-acp hosts`);
+`desk/src/hosts.ts` and the callers of it. The browser reaches one gateway,
+the desk's; that gateway reaches the others.
+
+- **The hosts file**: `hosts.json` beside `agents.json` (in
+  `$DUN_ACP_HOME`, else `~/.config/dun-acp`):
+
+      {"hosts": {"box": {"url": "http://10.100.0.5:7477", "token_file": "box.token"}}}
+
+  `token_file` holds that gateway's token (what `dun-acp token` prints
+  there); a relative path is relative to the hosts file, `~/` is the home.
+  `"token"` inline also works, but then the hosts file is a secret. Names
+  are checked like agents' (letters, digits, `.`, `_`, `-`, up to 64). The
+  URL is http or https with no user, query or fragment (`/hosts` shows it);
+  a path is a prefix the gateway is served under. A missing file is no
+  other hosts; a bad one, or a host named as this gateway is, stops `serve`.
+  `dun-acp hosts` lists the file (never a token).
+- **This gateway's name**: `serve --name NAME`, by default the host's name
+  (cut at its first dot if the whole is not a valid name). `/agents`
+  reports it as `host`.
+- **Addressing**: every host-scoped route is reachable at
+  `/h/<host>/<route>`. For this gateway's own name that is served here, as
+  is the bare `/<route>` (kept, so scripts and older desks work). The
+  host-scoped routes are `agents`, `a/<name>/acp` (WebSocket) and `fs/*`
+  (HTTP and the `fs/ws` WebSocket). `/login`, `/auth/*`, `/desks*`, `/hosts`
+  and the desk's files are the desk's gateway's own and are not under
+  `/h/`; `/h/<host>/desks` is a 404.
+- **The relay**: `/h/<other>/<route>` is gated at this gateway (its token,
+  cookie or signed-in session, and its Origin check), then reverse-proxied
+  (`httputil.ReverseProxy`) to `<url>/<route>` with the query unchanged.
+  - The far gateway gets that host's token as `Authorization: Bearer`, and
+    `Dun-Acp-Relayed-By: <this name>`. It does not get the browser's
+    `Authorization`, cookies, Origin, Referer, `X-Forwarded-*` or token
+    subprotocol. With no Origin, its Origin check passes the request as a
+    non-browser one.
+  - A WebSocket is relayed as raw bytes both ways once the far side
+    answers 101: frames, pings and closes pass unchanged, and TCP's own
+    backpressure bounds it (no queue grows in the relay). A browser that
+    offered its token as a subprotocol gets that subprotocol answered by
+    this gateway.
+  - The far gateway's `Set-Cookie` is dropped. Its token never reaches the
+    browser or the log: errors name the failure (`host box is unreachable:
+    dial tcp …: connection refused`, 502), not the request.
+  - **One hop**: a request carrying `Dun-Acp-Relayed-By` to `/h/…` is
+    refused (403), so gateways whose hosts files name each other, or a URL
+    pointing at another gateway's `/h/`, cannot loop.
+  - An unknown host is a 404 and a host that does not answer is a 502.
+    Reaching it is bounded by 5s, and its answer's headers by 2 minutes (a
+    `find` over a big tree takes a while).
+- **`GET /hosts`** (gated like `/agents`): `{"self", "hosts": [...]}`, this
+  host first, then the others by name. Each has `name`, `url` (never the
+  token), `reachable`, and either its `/agents` answer (`agents`,
+  `rfdRevision`, `home`) or `error`. The far `/agents` are asked in
+  parallel with a 3s timeout, and each answer is kept 5s.
+- **Auth**: the person signs in to the desk's gateway only (token, cookie or
+  OIDC, as before). The other gateways trust it by their tokens, which it
+  holds.
+- **An agent's `fs/*`** stays on the agent's own gateway, where its files
+  are. A desk editing a far host's file holds a `/h/<host>/fs/ws` through
+  the relay, so that agent's `fs/read_text_file` gets the desk's unsaved
+  buffer across the relay, and its writes reach the desk's editor.
+  - **Where a session's workspace will differ from its agent's host**
+    (Carl: a session may move to another agent or host while its files
+    stay put): today a session's workspace host is always its agent's.
+    The one place an agent's `fs/*` is answered is `Agent.fsRequest`
+    (`fsagent.go`). There, a session that names another workspace host
+    would hand the request to that host's `/fs/` through `hosts.go`'s
+    relay instead of to `a.files`. Terminals and browsers would follow the
+    workspace host too.
+- **The desk**:
+  - Everything that lives on a host names it. Connections are keyed by
+    host and agent and connect to `/h/<host>/a/<agent>/acp`. Sessions are
+    keyed by host, agent and id, since two hosts' agents may both call a
+    session `s1`. Buffers are keyed by host and path, with one `fs/ws` per
+    host. The file API, the finder and the files window use
+    `/h/<host>/fs/…`. Every address goes through `/h/<host>/`, this host's
+    too.
+  - A session window has `host`, where its agent runs, and `workspace`,
+    where its files are (equal today; set when it starts). Everything
+    about its files (the files window, tool-call and Markdown file links,
+    the finder from its tile) uses `workspace`.
+  - A saved desk without hosts is migrated on load: windows with no host
+    are on this gateway's, and a session with no workspace has it equal
+    to its host.
+  - The hosts window lists every host from `/hosts` with its agents and a
+    New session per agent. The working directory is remembered per host
+    and agent, falling back to the old per-agent one on this host and
+    then to that host's home. A host that is down shows its error with
+    New session disabled. The list is asked for again every 15s while the
+    window shows, and ↻ asks at once.
+  - The switcher names the host on every row: sessions, files, "Files:
+    dir @ host" per workspace and directory, and "New session: agent @
+    host" per agent on each reachable host. `@host` filters on the row's
+    host. With nothing matching, Enter starts the session on the host
+    `@host` names, if any.
+  - Titles: a session is always `agent @ host`; an editor or a files
+    window adds `@ host` when it is not this gateway's. The phone shows
+    the same titles.
+- **Tests**: `internal/acpgw/hosts_test.go` runs two gateways (and an echo
+  server standing in for a far one) with the fake agent:
+  - a prompt and a reattach mid-question through `/h/remote/a/fake/acp`,
+    the session held by the far gateway;
+  - the bare and `/h/<self>/` routes, and 404s for routes that are not
+    host-scoped;
+  - `/hosts` with a down host;
+  - an unknown host (404), a down one (502, HTTP and WebSocket), the
+    edge's token and Origin, a second hop refused, a hosts entry through
+    another gateway's `/h/`, and a wrong far token (`/hosts` says so);
+  - the headers the far side gets and the cookie it may not set;
+  - the token subprotocol answered by the edge;
+  - the file API and `fs/ws` through the relay, the far agent reading a
+    dirty buffer held on the near side, and its write reaching it;
+  - the hosts file's checks and the probe's cache.
+
+  Every response, header and log line is checked for the far token.
+  `desk/src/hosts.test.ts` covers addressing, keys, the migration, the
+  workspace host and titles. Checked end to end in headless Chrome
+  against two gateways (`desk` on 7495 relaying `remote` on 7496): the
+  hosts window with both, a session on each with prompts, the remote
+  session's files window and an editor on a remote file, the remote
+  agent reading the editor's unsaved text, a save to the remote disk and
+  the agent's write shown, `@remote` and `@desk` in the switcher, a
+  reload reattaching both and the remote editor, and the phone's title
+  `r.txt @ remote`.
+
+### Adding a host-scoped route
+
+A route that belongs to a host (a terminal, a browser: "on host X", with
+X's `localhost`) is one line in `NewServer` (`server.go`):
+
+    s.hostRoute("/term/", s.serveTerm) // "/term" alone for an exact path
+
+That gives it:
+
+- `/term/…` and `/h/<this host>/term/…`, both served by `serveTerm`, which
+  sees the bare path (`/term/…`), never `/h/…`;
+- `/h/<other>/term/…` relayed to that host's gateway's `/term/…`: HTTP and
+  WebSocket, the query, the method and body, that host's token added, the
+  browser's credentials and Origin removed, one hop only, 404 for an
+  unknown host and 502 for one that is down.
+
+The handler gates its own requests with `s.gate(w, r)`, as `serveAgents`
+does, and answers a WebSocket with the subprotocol `gate` returns. A
+relayed request arrives already gated by the desk's gateway and is gated
+again by this one against its own token. In the desk,
+`hostPath(host, "term/…")` (and `wsURL` for a WebSocket) in
+`desk/src/hosts.ts` is the address. A terminal or browser of a session
+goes on the session's `workspace` host, not its agent's `host`.
 
 ## Build order
 

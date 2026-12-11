@@ -1,38 +1,80 @@
-import { useState } from "react";
+// The hosts window: every host the desk's gateway knows (/hosts: this one
+// first, then hosts.json's), each with its agents and a New session per
+// agent, or why it cannot be reached.
+
+import { useEffect, useState } from "react";
+import { connKey, type HostInfo } from "../hosts";
 import * as store from "../store";
-import { lastCwd, rememberCwd } from "../Switcher";
+
+const REFRESH_MS = 15_000;
 
 export function HostsTile() {
-  const agents = store.useStore((s) => s.agents);
+  const hosts = store.useStore((s) => s.hosts);
   const conns = store.useStore((s) => s.conns);
-  const host = store.useStore((s) => s.host);
-  const home = store.useStore((s) => s.home);
-  const rfd = store.useStore((s) => s.rfd);
+  const [busy, setBusy] = useState(false);
+  const refresh = () => {
+    setBusy(true);
+    store
+      .refreshHosts()
+      .catch((e) => store.toast(`Hosts: ${(e as Error).message}`))
+      .finally(() => setBusy(false));
+  };
+  // Hosts come and go: asked again while the window shows.
+  useEffect(() => {
+    const t = setInterval(() => document.visibilityState === "visible" && void store.refreshHosts().catch(() => {}), REFRESH_MS);
+    return () => clearInterval(t);
+  }, []);
   return (
     <div className="pane hosts">
-      <section>
-        <h3>
-          {host} <span className="muted">· this gateway</span>
-        </h3>
-        <div className="muted mono small">transport RFD {rfd}</div>
-        {agents.length === 0 && <p className="muted">No agents. Add them to agents.json on this host (dun-acp agents shows where).</p>}
-        {agents.map((a) => (
-          <AgentRow key={a.name} name={a.name} state={conns[a.name] ?? (a.running ? "running" : "not started")} home={home} />
-        ))}
-      </section>
-      <p className="muted small">Other hosts come in a later step.</p>
+      <div className="hostsBar">
+        <span className="muted small">
+          {hosts.length} host{hosts.length === 1 ? "" : "s"}
+        </span>
+        <span className="grow" />
+        <button className="tbtn" onClick={refresh} disabled={busy} aria-label="Check the hosts again" title="Check the hosts again">
+          ↻
+        </button>
+      </div>
+      {hosts.map((h) => (
+        <HostSection key={h.name} h={h} conns={conns} />
+      ))}
+      {hosts.length <= 1 && (
+        <p className="muted small">
+          Other hosts: add their gateways to <span className="mono">hosts.json</span> beside this gateway's agents.json (<span className="mono">dun-acp hosts</span> shows where).
+        </p>
+      )}
     </div>
   );
 }
 
-function AgentRow({ name, state, home }: { name: string; state: string; home: string }) {
-  const [cwd, setCwd] = useState(lastCwd(name) || home);
+function HostSection({ h, conns }: { h: HostInfo; conns: Record<string, string> }) {
+  return (
+    <section className={"host" + (h.reachable ? "" : " down")} aria-label={"Host " + h.name}>
+      <h3>
+        <span className={"dot " + (h.reachable ? "idle" : "disconnected")} /> {h.name} <span className="muted">· {h.self ? "this gateway" : h.url}</span>
+      </h3>
+      {h.reachable ? (
+        <div className="muted mono small">transport RFD {h.rfdRevision}</div>
+      ) : (
+        <p className="hostErr small">Unreachable: {h.error || "no answer"}</p>
+      )}
+      {h.reachable && h.agents.length === 0 && <p className="muted">No agents. Add them to agents.json on {h.name} (dun-acp agents shows where).</p>}
+      {h.agents.map((a) => (
+        <AgentRow key={a.name} host={h.name} name={a.name} state={conns[connKey(h.name, a.name)] ?? (a.running ? "running" : "not started")} home={h.home ?? ""} disabled={!h.reachable} />
+      ))}
+    </section>
+  );
+}
+
+function AgentRow({ host, name, state, home, disabled }: { host: string; name: string; state: string; home: string; disabled: boolean }) {
+  const [cwd, setCwd] = useState(store.lastCwd(host, name) || home);
   const start = () => {
     const dir = cwd.trim();
     if (!dir) return;
-    rememberCwd(name, dir);
-    void store.startSession(name, dir, "right");
+    store.rememberCwd(host, name, dir);
+    void store.startSession(host, name, dir, "right");
   };
+  const id = `cwd-${host}-${name}`;
   return (
     <form
       className="agent"
@@ -46,11 +88,13 @@ function AgentRow({ name, state, home }: { name: string; state: string; home: st
         <span className="muted small">{state}</span>
       </div>
       <div className="agentNew">
-        <label className="sr" htmlFor={"cwd-" + name}>
-          Working directory for {name}
+        <label className="sr" htmlFor={id}>
+          Working directory for {name} on {host}
         </label>
-        <input id={"cwd-" + name} className="mono" value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="/path/to/project" />
-        <button type="submit">New session</button>
+        <input id={id} className="mono" value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="/path/to/project" />
+        <button type="submit" disabled={disabled}>
+          New session
+        </button>
       </div>
     </form>
   );
