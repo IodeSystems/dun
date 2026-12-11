@@ -39,6 +39,13 @@ describe("Markdown", () => {
     expect(h).toContain("<table>");
     expect(h).toContain("<del>gone</del>");
   });
+  it("shows a mermaid block's source until it is drawn, with Copy and no diagram yet", () => {
+    const h = md("```mermaid\ngraph TD\n  A-->B\n```");
+    expect(h).toContain('class="mdCode mdDiagram"');
+    expect(h).toMatch(/<span class="mono">mermaid<\/span>.*Copy.*<pre><code>graph TD\n {2}A--&gt;B<\/code><\/pre>/s);
+    expect(h).not.toContain("<svg");
+    expect(h).not.toContain("Source"); // the switch comes with a drawing
+  });
   it("keeps raw HTML as text and follows no unsafe link", () => {
     const h = md('<img src=x onerror=alert(1)> <script>alert(1)</script> [x](javascript:alert(1))');
     expect(h).not.toMatch(/<img|<script|href="javascript/i); // no element, no handler

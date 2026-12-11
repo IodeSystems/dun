@@ -862,6 +862,56 @@ whole (`session.ts` `ToolPart`: text, diff, terminal) and the agent's
   Chrome at both sizes, including the cards' height (a flex log had
   squashed them to a line).
 
+### Diagrams and highlighting
+
+Carl 2026-12-11: "Mermaid diagrams, code snippet hilighting?"
+
+- **Mermaid**: a ` ```mermaid ` block is drawn as a diagram
+  (`markdown/DiagramBlock.tsx`, `mermaid.ts`, `diagram.ts`). `mermaid` is
+  imported on the first diagram, in its own chunks (mermaid.core 670 kB,
+  166 kB gzipped, plus its parser and the diagram type's chunk); the main
+  bundle only gains the loader. Agent text is untrusted:
+  `securityLevel: "strict"` (labels are text; no click callbacks or
+  scripts; mermaid sanitises its SVG), `htmlLabels: false`, and those
+  settings are in mermaid's `secure` list so a diagram's `%%{init}%%`
+  cannot undo them. `mermaid.parse` runs before `render`, so a bad diagram
+  never becomes mermaid's error picture; renders run one at a time and
+  are cached by text.
+- **While a reply streams** the block's text grows: it is drawn once the
+  text rests 250 ms; the last good drawing stays (dimmed, "updating…")
+  while a newer partial text fails; a text that rests failing 1.5 s more
+  shows its source as code with "diagram didn't parse". Before the first
+  drawing the source shows.
+- The diagram scales down to the tile's width; Source/Diagram switches,
+  Copy copies the source; a click opens it full size over the page (Esc,
+  a click, or Back: a `useBackLayer` layer). The same on the phone.
+- The editor has no Markdown preview, so diagrams are in messages only.
+- **Tool calls** (`tools/ToolCard.tsx`): a read's output and edits' diffs
+  (writes are diffs from nothing) are coloured as the file's language,
+  from its name (`highlight.ts` `languageOfPath`: language-data's
+  filename and extension matchers, plus Containerfile/Dockerfile.*, shell
+  dot files and `.jsonc`; no Makefile mode exists, so it stays plain). A
+  read's text may come bare, fenced, or as numbered lines (`12\t`,
+  `12→`), maybe under a header line (`tools/readout.ts`): the fence and
+  numbers stay as they are, only the code is coloured. A diff colours the
+  old and new texts whole, and each row takes its line from its side; the
+  added/removed backgrounds stay. Command output stays plain.
+- **Untagged blocks** are coloured only on a sure, cheap guess
+  (`guessLanguage`): a shebang names the interpreter, or the block is a
+  JSON object or array that parses.
+- **Size cap**: code over 200,000 characters or 5,000 lines stays plain
+  (`MAX_CODE`, `MAX_LINES`), in messages and tool calls alike. Colouring
+  waits until the text rests 120 ms.
+- Tests: `diagram.test.ts` (drawing at rest, stale while streaming, parse
+  error to source, late renders ignored), `mermaid.test.ts` (mermaid
+  mocked: the strict config, no render after a parse error, one render at
+  a time), `highlight.test.ts` (languages from paths, the caps, the
+  guesses), `readout.test.ts`. The fake agent's `code` prompt sends a Go
+  read and a TypeScript edit; checked in headless Chrome at 1440x900 and
+  390x844 with a streamed reply holding two diagrams, a bad one, Go and
+  untagged JSON: no mermaid code loaded before the first diagram, no
+  console errors.
+
 ## Many hosts as built (step 4)
 
 Code: `internal/acpgw/hosts.go` (the hosts file, the routes, the relay,

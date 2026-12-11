@@ -235,19 +235,30 @@ kbd { font-size: 11px; padding: 1px 5px; border: 1px solid var(--line2); border-
 .md th, .md td { border: 1px solid var(--line2); padding: 4px 8px; text-align: left; vertical-align: top; }
 .md th { background: #20242c; }
 
-/* Code colours (markdown/highlight.ts; @lezer/highlight's class names). */
-.mdCode .tok-keyword, .mdCode .tok-operatorKeyword, .mdCode .tok-controlKeyword, .mdCode .tok-moduleKeyword { color: #c678dd; }
-.mdCode .tok-string, .mdCode .tok-string2, .mdCode .tok-inserted { color: #98c379; }
-.mdCode .tok-number, .mdCode .tok-bool, .mdCode .tok-atom, .mdCode .tok-literal { color: #d19a66; }
-.mdCode .tok-comment, .mdCode .tok-meta { color: #7f848e; font-style: italic; }
-.mdCode .tok-typeName, .mdCode .tok-className, .mdCode .tok-namespace { color: #e5c07b; }
-.mdCode .tok-variableName.tok-definition, .mdCode .tok-propertyName.tok-definition, .mdCode .tok-function, .mdCode .tok-macroName { color: #61afef; }
-.mdCode .tok-propertyName { color: #e06c75; }
-.mdCode .tok-operator, .mdCode .tok-punctuation { color: #abb2bf; }
-.mdCode .tok-deleted, .mdCode .tok-invalid { color: #e06c75; }
-.mdCode .tok-heading, .mdCode .tok-strong { font-weight: 700; }
-.mdCode .tok-emphasis { font-style: italic; }
-.mdCode .tok-link, .mdCode .tok-url { color: #56b6c2; }
+/* Mermaid diagrams (markdown/DiagramBlock.tsx): fitted to the width, full size on a click. */
+.mdNote { font-size: 11px; color: var(--wait); margin-left: 8px; }
+.mdNote.quiet { color: var(--muted); }
+.mdSvg { padding: 10px; overflow: hidden; cursor: zoom-in; text-align: center; }
+.mdSvg svg { max-width: 100%; height: auto; }
+.mdSvg.stale { opacity: .6; }
+.mdBig { position: fixed; inset: 0; z-index: 80; display: flex; padding: 24px; background: rgba(5, 6, 8, .85); cursor: zoom-out; overflow: auto; }
+.mdBigSvg { flex: none; margin: auto; padding: 16px; border-radius: 10px; background: #15171c; border: 1px solid var(--line2); }
+.mdBigSvg svg { display: block; width: 100%; max-width: none !important; height: auto; }
+.tgut { color: #5c6370; user-select: none; }
+
+/* Code colours (markdown/highlight.ts; @lezer/highlight's class names), in messages and tool calls. */
+.hl .tok-keyword, .hl .tok-operatorKeyword, .hl .tok-controlKeyword, .hl .tok-moduleKeyword { color: #c678dd; }
+.hl .tok-string, .hl .tok-string2, .hl .tok-inserted { color: #98c379; }
+.hl .tok-number, .hl .tok-bool, .hl .tok-atom, .hl .tok-literal { color: #d19a66; }
+.hl .tok-comment, .hl .tok-meta { color: #7f848e; font-style: italic; }
+.hl .tok-typeName, .hl .tok-className, .hl .tok-namespace { color: #e5c07b; }
+.hl .tok-variableName.tok-definition, .hl .tok-propertyName.tok-definition, .hl .tok-function, .hl .tok-macroName { color: #61afef; }
+.hl .tok-propertyName { color: #e06c75; }
+.hl .tok-operator, .hl .tok-punctuation { color: #abb2bf; }
+.hl .tok-deleted, .hl .tok-invalid { color: #e06c75; }
+.hl .tok-heading, .hl .tok-strong { font-weight: 700; }
+.hl .tok-emphasis { font-style: italic; }
+.hl .tok-link, .hl .tok-url { color: #56b6c2; }
 
 .tabAdd { border: 0; border-radius: 6px; padding: 0 8px; margin: 0 0 4px 2px; min-height: 24px; color: var(--muted); font-size: 16px; line-height: 1; }
 .tabAdd:hover { color: var(--text); }

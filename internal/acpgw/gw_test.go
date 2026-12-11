@@ -40,7 +40,8 @@ func TestMain(m *testing.M) {
 // exits mid-turn; "read PATH [LINE LIMIT]" and "write PATH\nCONTENT" call
 // fs/read_text_file and fs/write_text_file and answer with what they got
 // ("read:CONTENT", "wrote", or "error:MESSAGE"); "locate PATH LINE" sends
-// a tool call with that location; "echo TEXT" answers TEXT in pieces;
+// a tool call with that location; "code" a Go read and a TypeScript edit;
+// "echo TEXT" answers TEXT in pieces;
 // "tools" runs a command with long output and edits a file; "term …" and
 // "termkill …" use terminal/* (term_test.go); "mcp" and "browse URL" …
 // use the MCP servers session/new gave it (browser_test.go). session/load is not supported, so a
@@ -175,6 +176,21 @@ func fakeAgent() {
 						"locations": []any{map[string]any{"path": "src/a.go", "line": 4}},
 						"content": []any{map[string]any{"type": "diff", "path": "src/a.go", "oldText": old,
 							"newText": "package a\n\n// A answers.\nfunc A() int {\n\treturn 2\n}\n"}}})
+					send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
+					break
+				}
+				if text == "code" { // a read of a Go file and an edit of a TypeScript one (the desk colours both)
+					tc := func(u map[string]any) {
+						send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": p.SessionID, "update": u}})
+					}
+					tc(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "rd1", "title": "Read main.go", "kind": "read", "status": "completed",
+						"locations": []any{map[string]any{"path": "cmd/main.go"}},
+						"content": []any{map[string]any{"type": "content", "content": map[string]any{"type": "text",
+							"text": "```\n     1→package main\n     2→\n     3→import \"fmt\"\n     4→\n     5→// main greets.\n     6→func main() {\n     7→\tfmt.Println(\"hi\", 42)\n     8→}\n```"}}}})
+					tc(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "ed2", "title": "Edit store.ts", "kind": "edit", "status": "completed",
+						"content": []any{map[string]any{"type": "diff", "path": "src/store.ts",
+							"oldText": "export function get(): State {\n  return state;\n}\n",
+							"newText": "// The state now.\nexport function get(): State {\n  return { ...state, at: Date.now() };\n}\n"}}})
 					send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
 					break
 				}

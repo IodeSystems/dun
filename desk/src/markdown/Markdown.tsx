@@ -9,7 +9,8 @@ import { memo, useEffect, useState, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { openFile } from "../editor/open";
-import { highlight, type Piece } from "./highlight";
+import { DiagramBlock } from "./DiagramBlock";
+import { guessLanguage, highlight, type Piece } from "./highlight";
 import { linkTarget } from "./links";
 
 const plugins = [remarkGfm];
@@ -22,43 +23,54 @@ function textOf(n: ReactNode): string {
   return "";
 }
 
-function CodeBlock({ lang, children }: { lang: string; children: ReactNode }) {
+function Copy({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      className="mdCopy"
+      onClick={() => {
+        void navigator.clipboard?.writeText(text).then(() => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1200);
+        });
+      }}
+    >
+      {copied ? "Copied" : "Copy"}
+    </button>
+  );
+}
+
+/** Pieces as React nodes, coloured by styles.css's .hl rules. */
+export function colour(pieces: Piece[]): ReactNode[] {
+  return pieces.map((p, i) => (p.cls === "\n" ? "\n" : p.cls ? <span key={i} className={p.cls}>{p.text}</span> : p.text));
+}
+
+function CodeBlock({ lang, children }: { lang: string; children: ReactNode }) {
   const text = textOf(children).replace(/\n$/, "");
   const [pieces, setPieces] = useState<Piece[] | null>(null);
+  const diagram = lang === "mermaid";
+  const as = diagram ? "" : lang || guessLanguage(text); // an untagged block: only a sure guess
   useEffect(() => {
+    if (!as) return;
     let live = true;
     // While a reply streams the block grows: colour it once it rests.
-    const t = setTimeout(() => void highlight(text, lang).then((p) => live && setPieces(p)), 120);
+    const t = setTimeout(() => void highlight(text, as).then((p) => live && setPieces(p)), 120);
     return () => {
       live = false;
       clearTimeout(t);
     };
-  }, [text, lang]);
+  }, [text, as]);
+  if (diagram) return <DiagramBlock text={text} copy={<Copy text={text} />} />;
   const shown = pieces && pieces.map((p) => p.text).join("") === text ? pieces : null;
   return (
-    <div className="mdCode">
+    <div className="mdCode hl">
       <div className="mdCodeHead">
         <span className="mono">{lang}</span>
-        <button
-          type="button"
-          className="mdCopy"
-          onClick={() => {
-            void navigator.clipboard?.writeText(text).then(() => {
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1200);
-            });
-          }}
-        >
-          {copied ? "Copied" : "Copy"}
-        </button>
+        <Copy text={text} />
       </div>
       <pre>
-        <code>
-          {shown
-            ? shown.map((p, i) => (p.cls === "\n" ? "\n" : p.cls ? <span key={i} className={p.cls}>{p.text}</span> : p.text))
-            : text}
-        </code>
+        <code>{shown ? colour(shown) : text}</code>
       </pre>
     </div>
   );

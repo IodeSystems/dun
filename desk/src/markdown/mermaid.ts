@@ -1,0 +1,96 @@
+// Mermaid diagrams for ```mermaid blocks. The library is large, so it is
+// loaded on the first diagram (its own chunks) and never before.
+//
+// An agent's text is untrusted: securityLevel "strict" (labels are text,
+// no click callbacks or scripts; mermaid sanitises its SVG), no HTML
+// labels, and those settings are "secure" so a diagram's own %%{init}%% or
+// front matter cannot turn them back on. A diagram that does not parse is
+// an error to the caller, never mermaid's error picture.
+
+export type Rendered = { svg: string } | { error: string };
+
+type Mermaid = (typeof import("mermaid"))["default"];
+
+let loading: Promise<Mermaid> | null = null;
+let seq = 0;
+let queue: Promise<unknown> = Promise.resolve(); // one render at a time: mermaid keeps state while it draws
+const cache = new Map<string, Rendered>();
+const MAX_CACHE = 50;
+
+// The desk's colours (styles.css).
+const themeVariables = {
+  darkMode: true,
+  background: "#15171c",
+  fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
+  fontSize: "14px",
+  primaryColor: "#262b35",
+  primaryTextColor: "#e6e8eb",
+  primaryBorderColor: "#4a5262",
+  secondaryColor: "#2a3346",
+  tertiaryColor: "#1b1e24",
+  lineColor: "#8a93a3",
+  textColor: "#e6e8eb",
+  mainBkg: "#262b35",
+  nodeBorder: "#4a5262",
+  clusterBkg: "#1b1e24",
+  clusterBorder: "#3a404c",
+  edgeLabelBackground: "#1b1e24",
+  noteBkgColor: "#2d2a1d",
+  noteTextColor: "#e6e8eb",
+  noteBorderColor: "#6b5426",
+};
+
+function load(): Promise<Mermaid> {
+  loading ??= import("mermaid").then(({ default: m }) => {
+    m.initialize({
+      startOnLoad: false,
+      securityLevel: "strict",
+      htmlLabels: false,
+      suppressErrorRendering: true,
+      theme: "dark",
+      themeVariables,
+      secure: ["secure", "securityLevel", "startOnLoad", "maxTextSize", "suppressErrorRendering", "maxEdges", "htmlLabels", "dompurifyConfig"],
+    });
+    return m;
+  });
+  return loading;
+}
+
+function message(e: unknown): string {
+  const m = e instanceof Error ? e.message : typeof e === "string" ? e : (e as { message?: string })?.message;
+  return (m || "the diagram didn't parse").split("\n")[0].slice(0, 200);
+}
+
+/** A drawing already made of this text, without waiting. */
+export function drawn(text: string): string | null {
+  const r = cache.get(text);
+  return r && "svg" in r ? r.svg : null;
+}
+
+/** The diagram drawn as SVG markup, or why it could not be. */
+export function renderMermaid(text: string): Promise<Rendered> {
+  const hit = cache.get(text);
+  if (hit) return Promise.resolve(hit);
+  const run = queue.then(() => draw(text));
+  queue = run.catch(() => undefined);
+  return run;
+}
+
+async function draw(text: string): Promise<Rendered> {
+  let out: Rendered;
+  const id = "dun-mermaid-" + ++seq;
+  try {
+    const m = await load();
+    await m.parse(text); // throws on a bad diagram, before anything is drawn
+    const { svg } = await m.render(id, text);
+    out = { svg };
+  } catch (e) {
+    out = { error: message(e) };
+  } finally {
+    // render draws in a scratch element on the page; a failed one can leave it.
+    if (typeof document !== "undefined") for (const x of [id, "d" + id, "i" + id]) document.getElementById(x)?.remove();
+  }
+  if (cache.size >= MAX_CACHE) cache.delete(cache.keys().next().value!);
+  cache.set(text, out);
+  return out;
+}
