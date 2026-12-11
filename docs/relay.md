@@ -71,6 +71,30 @@ full-length secret instead and skips the guessing question.
 The device list shows each device's last use; revoking one drops its key
 and its open tunnels.
 
+## The shortest path: local first, the relay last
+
+Carl 2026-12-11: "If a host agent is available locally, it doesn't go
+through relay." The tunnel (Noise, above) is the same on every path, so
+the path is only a matter of speed and reach, never of trust; the desk
+tries them in order and moves up when a shorter one appears:
+
+1. **The same machine**: the app (an https page) opens
+   `ws://127.0.0.1:<port>` to the gateway. Browsers treat loopback as
+   secure (no mixed-content block); Chrome's private network access
+   check needs the gateway to answer its preflight
+   (`Access-Control-Allow-Private-Network: true`) for the app's origin.
+2. **The same network** (a LAN, the VPN): a WebRTC data channel between
+   the browser and the gateway, the relay carrying only the signalling
+   (offers, answers, candidates, all inside the tunnel). ICE finds the
+   direct route; an https page cannot open `ws://` to a LAN address, and
+   a data channel is the browser's way to reach one. No TURN server: a
+   pair that cannot connect directly stays on the relay.
+3. **Anywhere else**: the relay.
+
+The desk shows which path a host is on (local, direct, relayed). A
+gateway's own desk reached directly (over the VPN, as now) needs none of
+this.
+
 ## Where the desk's code comes from
 
 If the relay's origin served the desk, its operator could serve a desk
