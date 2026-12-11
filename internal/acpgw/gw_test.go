@@ -40,6 +40,10 @@ func TestMain(m *testing.M) {
 				fh.Close()
 			}
 		}
+		if len(os.Args) > 1 && os.Args[1] == "sessions" {
+			fakeDunSessions() // dundsessions_test.go
+			return
+		}
 		if v == "die" {
 			os.Exit(2) // before answering initialize
 		}
@@ -134,6 +138,10 @@ func fakeAgent() {
 		case "session/load":
 			mcpServers[p.SessionID] = p.MCPServers
 			opened[p.SessionID] = m.Params
+			if strings.HasPrefix(p.SessionID, "busy-") { // dundsessions_test.go: dun refusing it
+				send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32603, "message": "load dun session " + p.SessionID + ": session " + p.SessionID + " is being resumed by another client"}})
+				break
+			}
 			if os.Getenv(fakeLoadEnv) == "1" { // logs_test.go: a replay of one update
 				update(p.SessionID, "replayed")
 				send(map[string]any{"id": m.ID, "result": map[string]any{

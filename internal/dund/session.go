@@ -93,8 +93,11 @@ type session struct {
 	// clients are what each attached connection said it is (client_state),
 	// by connection; dropped when it detaches, leaves or closes.
 	clients map[*conn]proto.ClientState
-	inTurn  bool
-	asking  bool
+	// origin is the client the session started from (SessionSummary.Origin):
+	// the first client_state it got, or web (setOrigin). Kept in the registry.
+	origin proto.ClientState
+	inTurn bool
+	asking bool
 	// turnStated: this engine sends turn_state, and inTurn, asking and ask
 	// follow it alone. Until then (an engine from before turn_state) they
 	// are inferred from turn, done, error, ask, mount and answered.
@@ -404,7 +407,7 @@ func (s *session) summary() proto.SessionSummary {
 	case s.inTurn:
 		state = proto.SessionBusy
 	}
-	lastEv, lastEvAt, engBuild := s.lastEv, s.lastEvAt, s.engBuild
+	lastEv, lastEvAt, engBuild, origin := s.lastEv, s.lastEvAt, s.engBuild, s.origin
 	clients := make([]proto.ClientState, 0, len(s.clients))
 	conns := make([]*conn, 0, len(s.clients))
 	for c, st := range s.clients {
@@ -441,6 +444,9 @@ func (s *session) summary() proto.SessionSummary {
 	if len(clients) > 0 {
 		sum.Clients = clients
 	}
+	if origin.Kind != "" {
+		sum.Origin = &origin
+	}
 	return sum
 }
 
@@ -458,13 +464,24 @@ func (s *session) setEngBuild(eng Engine) {
 }
 
 // setClient records what connection c said it is (client_state).
-func (s *session) setClient(c *conn, st proto.ClientState) {
+// It reports whether that made it the session's origin (its first).
+func (s *session) setClient(c *conn, st proto.ClientState) (origin bool) {
 	s.actMu.Lock()
 	defer s.actMu.Unlock()
 	if s.clients == nil {
 		s.clients = map[*conn]proto.ClientState{}
 	}
 	s.clients[c] = st
+	return s.setOriginLocked(st)
+}
+
+// setOriginLocked makes st the session's origin when it has none. Under actMu.
+func (s *session) setOriginLocked(st proto.ClientState) bool {
+	if s.origin.Kind != "" || st.Kind == "" || st.Kind == proto.ClientHeadless {
+		return false
+	}
+	s.origin = proto.ClientState{Kind: st.Kind, Name: st.Name}
+	return true
 }
 
 // dropClient forgets what c said: it detached, left or closed.

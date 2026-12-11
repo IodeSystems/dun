@@ -9,6 +9,7 @@ import { status, type Session, type Status } from "../session";
 import type { State, Win } from "../store";
 import { costText } from "../forms/settings";
 import * as wm from "../wm";
+import { previousOf, type Logged } from "../recent";
 
 export interface NavSession {
   key: string;
@@ -148,4 +149,16 @@ export function drawerSettle(dx: number, v: number, width: number, from: "open" 
 export function sessionTip(n: NavSession, word: string): string {
   const cost = n.s.usage?.cost ? ` · ${costText(n.s.usage.cost)}` : "";
   return `${n.title} · ${n.s.agent} @ ${n.s.host} · ${n.win ? word : "closed, " + word}${cost}`;
+}
+
+/**
+ * dund's sessions running now that the desk does not hold (an editor's,
+ * a terminal's): the nav lists them under the desk's, newest first, a few.
+ */
+export function runningElsewhere(logged: Record<string, Logged[]>, sessions: State["sessions"], limit = 6): Logged[] {
+  return Object.values(logged)
+    .flatMap((ls) => previousOf(ls, sessions))
+    .filter((l) => l.dund && (l.status === "live" || l.status === "idle"))
+    .sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated))
+    .slice(0, limit);
 }

@@ -48,6 +48,9 @@ type Row struct {
 	Pending      int                 `json:"pending,omitempty"`
 	PendingSince string              `json:"pending_since,omitempty"`
 	Spinning     bool                `json:"spinning,omitempty"`
+	// Origin is the client the session started from, as dund keeps it
+	// (proto.SessionSummary.Origin); nil when dund does not know.
+	Origin *proto.ClientState `json:"origin,omitempty"`
 }
 
 // Live fills r's live columns from dund's summary of the session.
@@ -59,6 +62,7 @@ func (r *Row) Live(s proto.SessionSummary, now time.Time) {
 		r.PendingSince = since.UTC().Format(time.RFC3339)
 	}
 	r.Spinning = s.Spinning(now)
+	r.Origin = s.Origin
 }
 
 // StatusText is the status shown: the engine's state while it runs

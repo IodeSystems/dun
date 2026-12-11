@@ -318,6 +318,10 @@ func withLoadSession(res json.RawMessage) json.RawMessage {
 	return b
 }
 
+// ClientVersion is the version the gateway gives as its clientInfo's
+// (dun-acp's own; cmd/dun-acp sets it).
+var ClientVersion = "dev"
+
 // gatewayInitParams is the desk's initialize with the gateway's own offer:
 // files and terminals, which it answers itself (fsagent.go, term.go).
 func gatewayInitParams(params json.RawMessage) json.RawMessage {
@@ -337,7 +341,9 @@ func gatewayInitParams(params json.RawMessage) json.RawMessage {
 	caps["terminal"] = json.RawMessage("true")
 	caps["elicitation"] = elicitCaps // forms.go
 	p["clientCapabilities"], _ = json.Marshal(caps)
-	p["clientInfo"] = json.RawMessage(`{"name":"dun-acp","title":"dun-acp gateway"}`)
+	// With a version: ACP requires one, and an agent may drop a clientInfo
+	// without (dun's SDK does, and then dund lists its client unnamed).
+	p["clientInfo"], _ = json.Marshal(map[string]string{"name": "dun-acp", "title": "dun-acp gateway", "version": ClientVersion})
 	b, _ := json.Marshal(p)
 	return b
 }
@@ -1002,6 +1008,13 @@ func (a *Agent) agentNote(p *process, m msg) {
 	s := a.sessions[sid]
 	if s == nil {
 		if p != a.proc {
+			if p.sess == nil {
+				// A session/load's replay of a session the gateway held no
+				// log of (a dund session: dun streams it before it
+				// answers): adopt delivers it once the answer makes the
+				// session.
+				p.early = append(p.early, m)
+			}
 			return
 		}
 		s = a.sessionLocked(sid) // the shared process's, before its session/new answered

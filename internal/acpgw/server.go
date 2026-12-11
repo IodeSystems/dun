@@ -71,13 +71,14 @@ type Server struct {
 	managed *Managed
 
 	mu       sync.Mutex
-	hub      *fileHub    // the file API's (files.go)
-	terms    *termHub    // agents' terminals and the person's shells (term.go, shell.go)
-	browsers *browserHub // cobrowsing (browser.go)
-	mcpStore *mcpStore   // MCP servers and rules (mcpconfig.go)
-	mcpx     *mcpxHub    // the agents' mcpx socket (mcpx.go)
-	tools    *toolsDir   // dunctl for the agents' PATH (procenv.go)
-	msg      *msgHub     // sessions messaging each other (msg.go)
+	hub      *fileHub     // the file API's (files.go)
+	terms    *termHub     // agents' terminals and the person's shells (term.go, shell.go)
+	browsers *browserHub  // cobrowsing (browser.go)
+	mcpStore *mcpStore    // MCP servers and rules (mcpconfig.go)
+	mcpx     *mcpxHub     // the agents' mcpx socket (mcpx.go)
+	tools    *toolsDir    // dunctl for the agents' PATH (procenv.go)
+	msg      *msgHub      // sessions messaging each other (msg.go)
+	dund     dundSessions // dund's sessions for the desk (dundsessions.go)
 
 	routes      []hostRoute        // host-scoped routes (hosts.go)
 	remotes     map[string]*remote // the other hosts, by name (hosts.go)

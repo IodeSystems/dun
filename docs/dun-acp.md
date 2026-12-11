@@ -2640,6 +2640,127 @@ agents.
   version.
 - Model setup from the desk is not built (see "What it needs").
 
+## dund's sessions in the desk (as built)
+
+Carl 2026-12-11: "I have a ton of sessions in intellij acp, why do they
+not show up? ... I thought the ACP would still be using the dund system."
+It does: IntelliJ runs `dun acp`, which is a dund client. The desk listed
+only the sessions the gateway had logs of. The decision is decisions.md
+"dun-acp lists dund's sessions through dun, and opens them as dun does".
+Code: `internal/acpgw/dundsessions.go`; dund's origin in
+`internal/dund/session.go` and `service.go`; the desk's `recent.ts`,
+`SessionList.tsx`, `Switcher.tsx`, `nav/`.
+
+- **What is listed.** `GET /h/<host>/sessions` adds dund's sessions to the
+  gateway's own: those dund runs and the saved ones dun can resume,
+  whatever started them (an editor, the TUI, the web app, another
+  gateway). The list is dun's own `dun sessions --all --json -n N
+  --workspace /` (`--workspace /`: no workspace first, newest first), run
+  with the host's dun agent's file and environment. It is what `dun
+  sessions` and the TUI's `/resume` list: dund's live columns for the
+  sessions it knows, the session files for the rest, the last request
+  read from the end of each listed transcript only.
+- **Which dun.** The host's default agent when it is a dun, else the first
+  dun (by name). A dund session is dund's, not one install's: every dun on
+  the host talks to the dund its `DUN_HOME` names, so the default dun is
+  the entry whose dund it is. An agents.json dun whose command is not dun
+  itself (arguments other than `acp`) or that runs shared is not used.
+  With no dun agent, nothing is added.
+- **Each row** is a `/sessions` row with `dund: true` and:
+  - `status`: **live** (an engine runs and a client follows it), **idle**
+    (an engine, no client) or **saved** (stopped, or a file only);
+    `state`, the engine's (busy, asking, idle);
+  - `source`, who started it: the editor's name without its version
+    ("IntelliJ IDEA"), "terminal" (the TUI), "web" (the HTTP API),
+    "dun-acp" (a gateway's own `dun acp`), else "dun";
+  - `clients`, those attached now, by the same names;
+  - `prompt` (the last request, one line, 200 bytes), `cwd` (its
+    workspace), `updated` (its last activity) and `agent`, the dun agent
+    it opens with.
+- **Where the source comes from.** dund keeps each session's **origin**,
+  the first client that said what it is (`client_state`: tui, or acp and
+  the editor's `clientInfo`), or web for one the HTTP API created
+  (`SessionSummary.Origin`, kept in `sessions.json`). The gateway also
+  remembers every origin it sees (dund's, else the first named client) in
+  `<home>/dund-origins.json` (first seen wins, the newest 5000), asking
+  dund's socket every 30 s with `serve` (`ListSessions`, answered from
+  memory). So a session an editor closed, which dund forgets, is still
+  marked once it is only a file. A session dund forgot before either knew
+  is "dun".
+- **Shown once.** A gateway dun session is a dund session too. A dund row
+  whose id is one the gateway holds or has a log of (its id, or the log
+  header's `agentSessionId`), on a dun agent, is dropped; the gateway's
+  row gets dund's `clients` ("also open in IntelliJ IDEA").
+- **Paging.** `?dund=N` asks for N (default 30, at most 500; 0 skips
+  dund). The answer's `dund` says `{up, agent, total, shown, asked,
+  error?}`; the session list's **More…** shows 20 more rows, and asks the
+  host for 30 more of dund's when it runs out and `total > asked`.
+- **Freshness.** A listing is reused for 5 s (every list, the switcher and
+  the empty desk ask at once), one `dun sessions` at a time. The desk asks
+  again when the session list opens, and every 30 s while the page shows.
+  dund pushes no list changes, so there is nothing to subscribe to.
+- **Opening one** is `session/load` of its dund id and workspace on that
+  dun agent, which the gateway sends to a `dun acp` of its own
+  (`loadSession`). `dun acp` subscribes to the session when dund has it
+  (live: attached beside the editor; stopped: dund starts its engine on
+  the next prompt), else has dund resume the saved conversation
+  (`Create` with `Resume`). Its replay, which dun streams before it
+  answers, reaches the desk (it used to be dropped for a session the
+  gateway held no log of). From then on it is a gateway session with a
+  log, and its later loads are the gateway's.
+- **Concurrent clients.** dund multiplexes a session's clients: each
+  subscribes to the one event log, and a prompt from any of them is a
+  message to the one engine, which takes them in turn. A bridge shows
+  another client's prompt as the user's (`onEcho`), so a prompt from the
+  desk shows in IntelliJ and one from IntelliJ in the desk. The unsafe
+  case was two clients **resuming one saved conversation at once** (the
+  desk and an editor opening it in the same second): each `Create` saw no
+  session and spawned an engine on the same transcript. dund now holds a
+  resume in progress per id; a second waits for it and gets the session
+  it started (or fails with "session … is being resumed by another
+  client" after the create timeout), which the desk shows as the load's
+  error.
+- **Relay and hostless.** It is `/sessions`, a host-scoped route: the
+  relay and the direct path carry it as before.
+- **The desk.** The session list's Previous, the empty desk and the
+  switcher show dund's rows with a mark before the title ("IntelliJ IDEA ·
+  live", "terminal · idle", "dun · saved"; green while live). The side
+  bar lists the running ones the desk does not hold under **Running
+  elsewhere**, with their source's initial; the phone's drawer is the
+  same component. Opening any is one click (or Enter in the switcher).
+- **Only this user's sessions.** The gateway runs dun as its own user
+  with its own `DUN_HOME`, so dun reads that user's session files and asks
+  that user's dund, and dund answers a connection with the sessions its
+  peer's uid is a member of. The socket the gateway asks itself (origins)
+  passes `ctl.CheckSocket`'s owner check first, as msg.go's does. Desk
+  users are already the gateway's (its token or its sign-in).
+
+**Tests.** `internal/acpgw/dundsessions_test.go` (a fake `dun sessions`):
+live, idle and saved rows with their marks, the dedupe with the gateway's
+own session and its clients, newest first, `?dund=2` and `0`, the
+arguments, the origin remembered after dund forgets it, opening a dund
+session (its replay reaches the desk, it becomes the gateway's, a second
+desk attaches with the history), and dun refusing a load; `sourceOf`.
+`internal/dund/origin_test.go`: the origin from the first client_state,
+kept across a client change and a restart; web from the API; four
+concurrent resumes of one saved session start one engine.
+`desk/src/recent.test.ts`: the marks, More, Running elsewhere.
+
+**Headless e2e on 2026-12-11** (a scratch `HOME`/`DUN_HOME` with its own
+dund, dun and dun-acp built from this tree, the `tools/ux` stub model, a
+Python ACP client standing in for IntelliJ with `clientInfo` "IntelliJ
+IDEA 2026.3"): the editor's session listed as "IntelliJ IDEA · live" in
+the empty desk, the session list and Running elsewhere; opened, with its
+history; a prompt from the desk received by the editor client, and one
+from the editor shown in the desk; the opened session listed once, as the
+gateway's, with both clients; a saved session (forgotten by dund, a file
+only) resumed from the switcher with its history and a new prompt; the
+phone's drawer.
+
+Not yet: the session window does not say another client has it open; a
+saved session's mark is "dun" when dund forgot it before the gateway saw
+it.
+
 ## Build order
 
 1. **Gateway, one host:**

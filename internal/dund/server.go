@@ -505,7 +505,9 @@ func (c *conn) handle(cmd proto.Command) {
 			}
 			c.told[cmd.Session] = true
 			c.mu.Unlock()
-			ses.setClient(c, *p)
+			if ses.setClient(c, *p) {
+				_ = svc.saveRegistry() // its origin, kept
+			}
 		}
 		c.ack(cmd, cmd.Session, err)
 	case *proto.UIGet:

@@ -401,3 +401,11 @@ button.danger:hover { background: #a63b43; }
 .reconnecting .linkish { border: 0; background: transparent; color: var(--accent, #6ea8fe); cursor: pointer; padding: 0; font: inherit; text-decoration: underline; }
 /* Not a signed release (docs/relay.md "Updating"): the hosts window and the app say so. */
 .devBuild { color: #f5a524; }
+
+/* dund's sessions in the lists (recent.ts sourceText): who started one and
+   its state, before its title. */
+.srcMark { display: inline-block; margin-right: 6px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; font-size: 10.5px; line-height: 16px; color: var(--muted); vertical-align: 1px; }
+.srcMark.live { border-color: #2f5f3f; color: #8fd4a4; }
+.srcMark.idle { border-color: #3a4150; }
+.sessMoreBtn { margin: 2px 10px 6px; padding: 3px 10px; font-size: 12px; border-color: transparent; color: var(--muted); }
+.sessMoreBtn:hover { color: var(--text); }

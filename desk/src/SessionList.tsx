@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { tilde } from "./hosts";
-import { ago, previousOf, useLogged, type Logged } from "./recent";
+import { ago, hasMoreDund, moreDund, previousOf, sourceText, useDundInfo, useLogged, type Logged } from "./recent";
 import { sessionDetail, sessionRows, statusWord, type SessionRow } from "./sessions";
 import * as store from "./store";
 
@@ -85,12 +85,22 @@ export function PreviousList({ rows, onOpen, how = "right" }: { rows: Logged[]; 
           store.resumeSession(l.host, l.agent, l.sessionId, l.cwd, how);
         };
         const cwd = tilde(l.cwd, store.homeOf(l.host));
+        const mark = sourceText(l);
+        const running = l.live || l.status === "live" || l.status === "idle";
         return (
           <li key={l.host + "/" + l.agent + "/" + l.sessionId} className="sessRow">
-            <button className="sessMain" onClick={open} aria-label={`Open the earlier session ${l.title || l.prompt || l.sessionId} with ${l.agent} @ ${l.host}`}>
-              <span className={"dot " + (l.live ? "idle" : "none")} />
+            <button
+              className="sessMain"
+              onClick={open}
+              aria-label={`Open the ${l.dund ? "dun" : "earlier"} session ${l.title || l.prompt || l.sessionId}${mark ? ` (${mark})` : ""} with ${l.agent} @ ${l.host}`}
+              title={l.dund ? `A dun session on ${l.host}, started from ${l.source || "dun"}: opening it ${l.status === "saved" ? "resumes it" : "attaches to it, alongside " + (l.clients?.join(", ") || "its engine")}` : undefined}
+            >
+              <span className={"dot " + (l.state === "busy" ? "working" : l.state === "asking" ? "waiting" : running ? "idle" : "none")} />
               <span className="sessText">
-                <span className="sessLabel">{l.title || l.prompt || <span className="muted">No prompt yet</span>}</span>
+                <span className="sessLabel">
+                  {mark && <span className={"srcMark" + (l.dund ? " " + (l.status ?? "saved") : "")}>{mark}</span>}
+                  {l.title || l.prompt || <span className="muted">No prompt yet</span>}
+                </span>
                 <span className="sessDetail mono">
                   {l.agent} · {cwd}
                 </span>
@@ -143,13 +153,22 @@ function SessionsPanel({ onOpen, how = "right" }: { onOpen: () => void; how?: "t
   const st = store.useStore((s) => s);
   const rows = sessionRows(st);
   const n = rows.length;
-  const logged = useLogged(st);
+  const logged = useLogged(st, true); // asked again as the list opens
+  const dund = useDundInfo();
+  const [shown, setShown] = useState<Record<string, number>>({});
   const hostNames = [...new Set([...st.hosts.map((h) => h.name), ...rows.map((r) => r.s.host)])];
   return (
     <>
       {hostNames.map((h) => {
         const act = rows.filter((r) => r.s.host === h);
-        const prev = previousOf(logged[h] ?? [], st.sessions).slice(0, 8);
+        const all = previousOf(logged[h] ?? [], st.sessions);
+        const limit = shown[h] ?? 8;
+        const prev = all.slice(0, limit);
+        const more = all.length > limit || hasMoreDund(dund[h]);
+        const showMore = () => {
+          setShown({ ...shown, [h]: limit + 20 });
+          if (all.length <= limit + 20 && hasMoreDund(dund[h])) void moreDund(h);
+        };
         if (!act.length && !prev.length) return null;
         return (
           <div key={h} className="sessHost">
@@ -164,6 +183,12 @@ function SessionsPanel({ onOpen, how = "right" }: { onOpen: () => void; how?: "t
               <>
                 <h4>Previous</h4>
                 <PreviousList rows={prev} onOpen={onOpen} how={how} />
+                {more && (
+                  <button className="sessMoreBtn" onClick={showMore}>
+                    More…
+                  </button>
+                )}
+                {dund[h]?.error && <p className="muted small">dun's sessions: {dund[h]?.error}</p>}
               </>
             )}
           </div>

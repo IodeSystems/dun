@@ -14,18 +14,21 @@ import { tilde } from "../hosts";
 import { IdentIcon, WinIdentIcon } from "../Ident";
 import { identOf } from "../ident";
 import { openSessionList } from "../SessionList";
+import { sourceText, useLogged } from "../recent";
 import { statusWord } from "../sessions";
 import * as store from "../store";
 import { openTerminal } from "../term/open";
 import { useHostsRefresh } from "../tiles/HostsTile";
 import { NoAgents } from "../agents/Agents";
-import { navModel, newSessionTarget, sessionTip, type NavHost, type NavSession, type NavWin, type NavWinKind } from "./model";
+import { navModel, newSessionTarget, runningElsewhere, sessionTip, type NavHost, type NavSession, type NavWin, type NavWinKind } from "./model";
 import "./nav.css";
 import * as hostless from "../relay/app";
 import { SystemNav } from "../relay/ui";
 import { PathBadge } from "../relay/path";
 
 type How = "tab" | "right" | "down";
+
+const base = (p: string) => p.replace(/\/+$/, "").split("/").pop() || p || "/";
 
 export interface SideNavProps {
   /** rail: the desktop's, beside the tiles; drawer: the phone's. */
@@ -51,6 +54,7 @@ export function SideNav({ variant, collapsed = false, onDone }: SideNavProps) {
   const st = store.useStore((s) => s);
   const [refresh, busy] = useHostsRefresh();
   const m = navModel(st);
+  const elsewhere = runningElsewhere(useLogged(st), st.sessions);
   const how: How = variant === "drawer" ? "tab" : "right";
   const done = (f: () => void) => () => {
     f();
@@ -98,6 +102,31 @@ export function SideNav({ variant, collapsed = false, onDone }: SideNavProps) {
               </li>
             ))}
           </ul>
+        )}
+        {elsewhere.length > 0 && (
+          <>
+            <h3 className="navSubHead">Running elsewhere</h3>
+            <ul className="navList" aria-label="dun sessions running elsewhere">
+              {elsewhere.map((l) => {
+                const tip = `${l.title || l.prompt || l.sessionId} · ${sourceText(l)} · ${l.agent} @ ${l.host}: open it here too`;
+                return (
+                  <li key={l.host + "/" + l.sessionId}>
+                    <button className="navRow navSess closed" onClick={done(() => store.resumeSession(l.host, l.agent, l.sessionId, l.cwd, how))} aria-label={tip} title={tip}>
+                      <span className="navSrc" aria-hidden>
+                        {(l.source || "dun").slice(0, 1).toUpperCase()}
+                      </span>
+                      <span className="navText">
+                        <span className="navLabel">{l.title || l.prompt || base(l.cwd)}</span>
+                        <span className="navSub">
+                          {sourceText(l)} · <span className="mono">{tilde(l.cwd, home(l.host)) || "~"}</span>
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
         )}
         <button className="navMore" onClick={done(openSessionList)}>
           Previous sessions…

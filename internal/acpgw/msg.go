@@ -819,6 +819,9 @@ func (h *msgHub) loop(stop <-chan struct{}) {
 			return
 		case <-t.C:
 			h.listen(context.Background())
+			if sock := h.dund(); sock != "" {
+				h.s.learnLiveOrigins(context.Background(), sock) // dundsessions.go
+			}
 		}
 	}
 }

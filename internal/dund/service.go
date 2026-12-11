@@ -78,6 +78,9 @@ type Service struct {
 	peerDone *peerDone
 	// pair holds the one-time pairing codes (pair.go).
 	pair pairing
+	// resuming are the saved sessions a Create is resuming now, by id, each
+	// closed when that Create ends (create). Guarded by mu.
+	resuming map[string]chan struct{}
 }
 
 // New opens the registry in dir, loading the sessions it lists. Their engines
@@ -117,6 +120,9 @@ func New(dir string, spawner Spawner) (*Service, error) {
 			members: r.Members, args: r.Args, persist: r.Persist, resume: r.Resume, restored: r.Ask,
 			resumeQuiet: r.ResumeQuiet, continued: r.Continued, cutAgents: r.Agents, queued: r.Queued,
 			fallback: r.Fallback, log: proto.NewLog(r.ID, logCapacity), shown: true}
+		if r.Origin != nil {
+			ses.origin = *r.Origin
+		}
 		// A session nothing was ever asked in is not kept (USER 2026-10-22);
 		// no engine runs yet, so it can simply be left out. One with a
 		// message queued for now is: that message is its first.
@@ -235,9 +241,34 @@ func (s *Service) create(principal, workspace string, args []string, resume stri
 		}
 		s.mu.Lock()
 		_, taken := s.sessions[resume]
+		busy := s.resuming[resume]
+		if !taken && busy == nil {
+			// Two clients resuming one saved conversation at once (an editor
+			// and the desk) would start two engines on one transcript: the
+			// second waits for the first and then finds it running.
+			if s.resuming == nil {
+				s.resuming = map[string]chan struct{}{}
+			}
+			done := make(chan struct{})
+			s.resuming[resume] = done
+			defer func() {
+				s.mu.Lock()
+				delete(s.resuming, resume)
+				s.mu.Unlock()
+				close(done)
+			}()
+		}
 		s.mu.Unlock()
 		if taken {
 			return "", ErrNoSession // someone else's
+		}
+		if busy != nil {
+			select {
+			case <-busy:
+			case <-time.After(createTimeout + 10*time.Second):
+				return "", fmt.Errorf("session %s is being resumed by another client", resume)
+			}
+			return s.create(principal, workspace, args, resume, claimed)
 		}
 	}
 	workspace, err := NormalizeWorkspace(workspace)
@@ -608,6 +639,21 @@ func (s *Service) MoveEngine(principal, id string, force bool) error {
 	return nil
 }
 
+// SetOrigin makes kind the origin of session id when it has none: the HTTP
+// API's create says web, which no client_state would.
+func (s *Service) SetOrigin(principal, id, kind string) {
+	ses, err := s.Get(principal, id)
+	if err != nil {
+		return
+	}
+	ses.actMu.Lock()
+	set := ses.setOriginLocked(proto.ClientState{Kind: kind})
+	ses.actMu.Unlock()
+	if set {
+		_ = s.saveRegistry()
+	}
+}
+
 // Forget stops a session's engine and removes the session: registry entry,
 // log, every member's UI state.
 func (s *Service) Forget(principal, id string) error {
@@ -841,6 +887,8 @@ type record struct {
 	// upgrade's restart left running: used when the next dund cannot adopt
 	// that engine (adopt.go).
 	Fallback *fallbackRec `json:"fallback,omitempty"`
+	// Origin is the client the session started from (session.origin).
+	Origin *proto.ClientState `json:"origin,omitempty"`
 }
 
 func (s *Service) registryPath() string { return filepath.Join(s.dir, "sessions.json") }
@@ -891,6 +939,10 @@ func (s *Service) saveRegistry() error {
 		r.Resume, r.Ask, r.ResumeQuiet, r.Continued = ses.resume, ses.restored, ses.resumeQuiet, ses.continued
 		r.Agents, r.Queued = slices.Clone(ses.cutAgents), slices.Clone(ses.queued)
 		r.Fallback = ses.fallback
+		if ses.origin.Kind != "" {
+			o := ses.origin
+			r.Origin = &o
+		}
 		if fb := ses.fallback; fb != nil && r.Resume == "" && r.Ask == nil {
 			// Also where an older dund reads it (a downgrade): it resumes
 			// the session as before. This dund drops it when it adopts.
