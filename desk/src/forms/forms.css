@@ -64,3 +64,21 @@
 .pTitleBtn { all: unset; display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; cursor: pointer; }
 .pTitleUsage { margin-top: 1px; }
 .ffWhere { color: var(--muted); }
+
+/* A form in an agent's message (markdown/MdForm.tsx): the same card, in the log. */
+.ask.mdForm { margin: 0 0 .6em; max-width: 40em; white-space: normal; }
+.ask.mdForm .ff legend { display: flex; align-items: center; gap: 8px; }
+.ask.mdForm.answered { border-color: var(--line2); background: var(--panel); }
+.ask.mdForm.answered .ffWho { color: var(--muted); }
+.ask.mdForm.answered .ffChoice { cursor: default; }
+.ask.mdForm.answered .ffChoice:not(.on) { opacity: .6; }
+.ask.mdForm.answered .ffChoice:hover:not(.on) { border-color: var(--line2); }
+.ask.mdForm .ffChoice.right { border-color: var(--ok); }
+.mdfDone { padding: 1px 7px; border-radius: 9px; background: #1f3a2a; color: var(--ok); font-size: 12px; }
+.mdfVerdict { padding: 1px 7px; border-radius: 9px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
+.mdfVerdict.right { background: #1f3a2a; color: var(--ok); }
+.mdfVerdict.wrong { background: #3a2020; color: var(--bad); }
+.mdfText > .md > :last-child { margin-bottom: 0; }
+.mdfExplain { color: #c9ced6; border-left: 2px solid var(--line2); padding-left: 8px; }
+.phone .ask.mdForm .ffChoice { min-height: 44px; }
+.phone .ask.mdForm input[type="text"] { font-size: 16px; }

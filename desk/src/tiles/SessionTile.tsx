@@ -1,7 +1,8 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { attach, type Attachment } from "../attach";
 import { BrowserChip } from "../browser/BrowserChip";
 import { Markdown } from "../markdown/Markdown";
+import { FormHostContext, ItemAt, saidAfter, type FormHost } from "../markdown/formhost";
 import { openFiles } from "../editor/open";
 import { openTerminal } from "../term/open";
 import { status, toolPart, type Ask, type Item, type ToolCall, type ToolPart } from "../session";
@@ -19,7 +20,7 @@ const nowKeys = mac ? "⌘↵" : "Ctrl+↵";
 
 /** One item of the log. Memoized: an item is a new object only when it
  *  changes (session.ts), so a streamed chunk renders the last row only. */
-const Row = memo(function Row({ it, t, cwd, host }: { it: Item; t?: ToolCall; cwd: string; host: string }) {
+const Row = memo(function Row({ it, t, cwd, host, at }: { it: Item; t?: ToolCall; cwd: string; host: string; at: number }) {
   switch (it.kind) {
     case "user":
       return (
@@ -31,7 +32,9 @@ const Row = memo(function Row({ it, t, cwd, host }: { it: Item; t?: ToolCall; cw
     case "agent":
       return (
         <div className="msg agent">
-          <Markdown text={it.text} cwd={cwd} host={host} />
+          <ItemAt.Provider value={at}>
+            <Markdown text={it.text} cwd={cwd} host={host} />
+          </ItemAt.Provider>
         </div>
       );
     case "thought":
@@ -120,6 +123,22 @@ export function SessionTile({ skey }: { skey: string }) {
     io.observe(el);
     return () => io.disconnect();
   }, [from]);
+
+  // A form in a message (markdown/MdForm.tsx) sends its answer as the next
+  // message, and reads what was said after it to show it answered.
+  const items = s?.items;
+  const queued = s?.queued;
+  const ended = !!s?.ended;
+  const agent = s?.agent ?? "";
+  const formHost = useMemo<FormHost>(
+    () => ({
+      skey,
+      agent,
+      send: ended ? undefined : (t) => store.send(skey, t),
+      after: (at, until) => saidAfter(items ?? [], queued ?? [], at, until),
+    }),
+    [skey, agent, items, queued, ended],
+  );
 
   if (!s) return <div className="pane muted">Reattaching…</div>;
   const st = status(s);
@@ -238,58 +257,60 @@ export function SessionTile({ skey }: { skey: string }) {
       }}
     >
       {dropping && <div className="dropHint">Drop to attach</div>}
-      <div
-        className="log"
-        ref={log}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-        }}
-      >
-        {s.items.length === 0 && <p className="muted">A new session in {s.cwd}.</p>}
-        {from > 0 && (
-          <div ref={top} className="earlier">
-            <button type="button" className="linkish" onClick={showEarlier}>
-              {from} earlier
-            </button>
-          </div>
-        )}
-        {s.items.slice(from).map((it, i) => (
-          <Row key={from + i} it={it} t={it.kind === "tool" ? s.tools[it.id] : undefined} cwd={s.cwd} host={s.workspace} />
-        ))}
-        {s.plan.length > 0 && (
-          <div className="plan">
-            <div className="planHead">Plan</div>
-            {s.plan.map((p, i) => (
-              <div key={i} className={"planItem " + p.status}>
-                {p.status === "completed" ? "✓" : p.status === "in_progress" ? "→" : "○"} {p.content}
-              </div>
-            ))}
-          </div>
-        )}
-        {s.ask &&
-          (s.ask.method === "elicitation/create" ? (
-            <FormCard key={s.ask.rid} ask={s.ask} agent={s.agent} where={`${s.title || s.cwd.split("/").filter(Boolean).pop() || s.cwd} (${s.agent} @ ${s.host})`} />
-          ) : (
-            <AskCard ask={s.ask} cwd={s.cwd} host={s.workspace} />
+      <FormHostContext.Provider value={formHost}>
+        <div
+          className="log"
+          ref={log}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+          }}
+        >
+          {s.items.length === 0 && <p className="muted">A new session in {s.cwd}.</p>}
+          {from > 0 && (
+            <div ref={top} className="earlier">
+              <button type="button" className="linkish" onClick={showEarlier}>
+                {from} earlier
+              </button>
+            </div>
+          )}
+          {s.items.slice(from).map((it, i) => (
+            <Row key={from + i} at={from + i} it={it} t={it.kind === "tool" ? s.tools[it.id] : undefined} cwd={s.cwd} host={s.workspace} />
           ))}
-        {s.ended && (
-          <div className="msg note reconnecting">
-            This session ended: {s.ended}.{" "}
-            <button type="button" className="linkish" onClick={() => store.resume(s.key)}>
-              Resume
-            </button>
-          </div>
-        )}
-        {!s.ended && !s.connected && (s.stopped || s.retry) && (
-          <div className="msg note reconnecting" role="status">
-            {s.retry ? `Reconnecting to ${s.agent} (${s.retry})…` : `${s.agent} stopped; starting it again…`} Messages you send meanwhile wait and go when it is back.{" "}
-            <button type="button" className="linkish" onClick={() => store.retryNow(s.key)}>
-              Retry now
-            </button>
-          </div>
-        )}
-      </div>
+          {s.plan.length > 0 && (
+            <div className="plan">
+              <div className="planHead">Plan</div>
+              {s.plan.map((p, i) => (
+                <div key={i} className={"planItem " + p.status}>
+                  {p.status === "completed" ? "✓" : p.status === "in_progress" ? "→" : "○"} {p.content}
+                </div>
+              ))}
+            </div>
+          )}
+          {s.ask &&
+            (s.ask.method === "elicitation/create" ? (
+              <FormCard key={s.ask.rid} ask={s.ask} agent={s.agent} where={`${s.title || s.cwd.split("/").filter(Boolean).pop() || s.cwd} (${s.agent} @ ${s.host})`} />
+            ) : (
+              <AskCard ask={s.ask} cwd={s.cwd} host={s.workspace} />
+            ))}
+          {s.ended && (
+            <div className="msg note reconnecting">
+              This session ended: {s.ended}.{" "}
+              <button type="button" className="linkish" onClick={() => store.resume(s.key)}>
+                Resume
+              </button>
+            </div>
+          )}
+          {!s.ended && !s.connected && (s.stopped || s.retry) && (
+            <div className="msg note reconnecting" role="status">
+              {s.retry ? `Reconnecting to ${s.agent} (${s.retry})…` : `${s.agent} stopped; starting it again…`} Messages you send meanwhile wait and go when it is back.{" "}
+              <button type="button" className="linkish" onClick={() => store.retryNow(s.key)}>
+                Retry now
+              </button>
+            </div>
+          )}
+        </div>
+      </FormHostContext.Provider>
       {s.queued.length > 0 && (
         <ul className="qList" aria-label="Queued messages">
           {s.queued.map((q) => {

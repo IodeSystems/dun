@@ -1,0 +1,29 @@
+/* Generative Markdown in a message (WidgetMarkdown.tsx): flowdown's
+   widgets.css, its colours set to the desk's, its form like the desk's. */
+.mdWidgets .flowdown {
+  --fd-bg: #15171c;
+  --fd-fg: var(--text);
+  --fd-fg-soft: #c9ced6;
+  --fd-fg-faint: var(--muted);
+  --fd-border: var(--line);
+  --fd-border-strong: var(--line2);
+  --fd-veil: #262b35;
+  --fd-veil-strong: #2f3644;
+  --fd-radius: 8px;
+  --fd-grip: var(--text);
+  --fd-hue: var(--primary);
+  color-scheme: dark;
+}
+.mdWidgets { display: flex; flex-direction: column; gap: 8px; }
+.mdWidgets [inert] { cursor: default; }
+.mdWidgets.answered .fd-ui-form { opacity: .75; }
+.mdWidgets .fd-ui-form { border: 1px solid #6b5426; background: #241f15; border-radius: 8px; padding: 10px 12px; margin: 0 0 .6em; max-width: 36em; }
+.mdWidgets .fd-ui-form fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.mdWidgets .fd-ui-input input, .mdWidgets textarea { width: 100%; max-width: 32em; }
+.mdWidgets .flowdown .fd-ui-form .fd-ui-button[type="submit"] { width: auto; align-self: flex-end; padding: 5px 14px; background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; min-height: 34px; }
+.mdWidgets .fd-ui-choice { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--line2); border-radius: 8px; min-height: 36px; max-width: 32em; cursor: pointer; }
+.mdWidgets .fd-ui-choice:has(input:checked) { border-color: var(--primary); background: #1b2740; }
+.mdwSend { gap: 8px; }
+.mdwText { margin: 0; padding: 8px 10px; background: #15171c; border: 1px solid var(--line); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; max-height: 40vh; overflow: auto; }
+.mdwDone { padding-left: 2px; }
+.phone .mdwSend .askButtons button, .phone .mdWidgets .fd-ui-button { min-height: 44px; }

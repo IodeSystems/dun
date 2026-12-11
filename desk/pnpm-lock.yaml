@@ -35,6 +35,9 @@ importers:
       '@lezer/highlight':
         specifier: ^1.2.5
         version: 1.2.5
+      '@localix-ai/flowdown':
+        specifier: 0.11.5
+        version: 0.11.5(react@19.3.1)
       '@noble/curves':
         specifier: 2.5.0
         version: 2.5.0
@@ -279,6 +282,15 @@ packages:
 
   '@lezer/yaml@1.0.4':
     resolution: {integrity: sha512-2lrrHqxalACEbxIbsjhqGpSW8kWpUKuY6RHgnSAFZa6qK62wvnPxA8hGOwOoDbwHcOFs5M4o27mjGu+P7TvBmw==}
+
+  '@localix-ai/flowdown@0.11.5':
+    resolution: {integrity: sha512-/Ysvux2lLclrfJuoYfVNbcoWWLm16AXxBwzwXJi8wJ3Is4lq5LGAikEit71Ixb2xxTYLcTP/5i0PQM7kfuthDQ==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      react: ^18.2.0 || ^19.0.0
+    peerDependenciesMeta:
+      react:
+        optional: true
 
   '@marijn/find-cluster-break@1.0.4':
     resolution: {integrity: sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ==}
@@ -1955,6 +1967,10 @@ snapshots:
       '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.13
+
+  '@localix-ai/flowdown@0.11.5(react@19.3.1)':
+    optionalDependencies:
+      react: 19.3.1
 
   '@marijn/find-cluster-break@1.0.4': {}
 

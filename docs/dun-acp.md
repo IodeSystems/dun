@@ -834,6 +834,8 @@ chat (headings, lists, bold/italic, links, code)."
   loads it on first use; `@lezer/highlight`'s class names, coloured as the
   editor's theme). An unknown language stays plain; a block is coloured
   once it rests while a reply streams.
+- **Forms**: ```` ```ask ````/```` ```quiz ```` fences and Generative
+  Markdown's widgets are drawn as forms (below, Forms in Markdown).
 - Tests: `markdown.test.tsx` (the elements, raw HTML, unsafe links, file
   links and lines). Checked in headless Chrome at 1440x900 and 390x844
   with a streamed reply (the fake agent's `echo`), and a file link opening
@@ -1975,6 +1977,173 @@ the replay), `internal/acp/askcontract_test.go` (a test per row),
 against a gateway with the fake agent (its "form", "formall",
 "formmulti", "formwithdraw" and "config" prompts) and against dun
 checked each row and setting on 2026-12-11.
+
+## Forms in Markdown (as built)
+
+Carl 2026-12-11: "Forms in markdown! See flowdown?" An agent that writes
+Markdown can ask with a form in its reply, without the protocol:
+[flowdown](https://github.com/localixai/flowdown)'s ```` ```ask ```` and
+```` ```quiz ```` fences, and its Generative Markdown widgets. Agents may
+use them in any session on the desk (a client that is not the desk shows
+the fence as code, which still reads as a list of choices).
+
+**How it relates to ACP's forms.** Elicitation (above) is for questions
+an agent asks through the protocol: the turn waits for the answer, the
+answer goes back as the request's result, and secrets never reach the
+log. A form in Markdown is for any agent that writes Markdown: it is part
+of the reply, the turn has ended (or goes on), and the answer is the
+person's next message, plain text in the log. Nothing secret belongs in
+one.
+
+### Syntax
+
+- ```` ```ask Title ```` holds a list: one pick by default; `- [ ]`
+  items for several; `- [x]` picked to start with; `- Other: ___` (or
+  `- ___`) a choice with the person's own words; a list of one `- ___`
+  is a typed answer. `## Headings` make several questions in one form;
+  words between a heading and its list are the question's text
+  (Markdown). `{#id}` after the title names the form.
+- ```` ```quiz Title ```` is the same with the right answers marked
+  `- [x]`: one marked is one pick, several marked several picks, every
+  item marked a typed answer (the items are the accepted answers). Words
+  after a list explain the answer, shown once answered.
+- A fence with no list stays code. ```` ```cards ```` (flash cards) is
+  not drawn: it stays code.
+- Generative Markdown: `<state name="" langs={[]} />`, then
+  `<form onsubmit={send("My answers", { name, langs })}>` with
+  `<input bind label>`, `<textarea bind>`, `<checkbox bind value>`,
+  `<radio-group bind>`/`<radio value>`, `<switch>`, `<slider>`,
+  `<button submit>` and `</form>`; layout (`<card>`, `<row>`, `<col>`,
+  `<grid>`), figures (`<metric>`, `<progress>`, `<chart>`),
+  `<let x={…} />`, `{expression}`, `{#each}`/`{#if}`, and
+  `<button onpress={…}>` with `set`, `toggle`, `push`, `send` and
+  `app.copy`. Tags are lowercase and unindented, at the start of a line.
+
+### How the desk draws them
+
+- **Keep react-markdown, add flowdown where it is needed** (route (a) of
+  two; docs/decisions.md). A message without forms renders as before. An
+  ```` ```ask ````/```` ```quiz ```` fence reaches the desk's `pre`
+  handler (`markdown/Markdown.tsx` `Fenced`), which loads
+  `markdown/MdForm.tsx`: flowdown's `/quiz` reads the fence into its
+  model (questions, choices, blanks, the key) and the desk draws it with
+  the elicitation form's classes (`forms/forms.css`): choices as rows,
+  "Other…" revealing its field, checkboxes for several, Submit on the
+  right; on the phone, 44px rows. The question's own words, the intro and
+  the explanations are cut from the fence by flowdown's positions and
+  drawn by the desk's Markdown. A fence still streaming shows "being
+  written…" and takes no answer until it closes (`fences.ts`
+  `tailFence`).
+- **Widgets.** A message with a widget tag at the start of a line
+  (outside code; `fences.ts` `hasWidgets`) is drawn by flowdown's
+  `<Markdown>` with the widgets extension (`markdown/WidgetMarkdown.tsx`),
+  and the desk's own links, images, code blocks, diagrams, tables and
+  ask/quiz forms passed in as its components; `html={false}` (raw HTML
+  is dropped, as react-markdown shows it as text), no coloured words.
+  flowdown's `widgets.css` is used with its colours set to the desk's.
+- **Lazily.** MdForm (10.5 kB, 4 kB gzipped) and flowdown's parser
+  (32 kB, 13.6 kB) load on the first form; WidgetMarkdown (116 kB,
+  42.9 kB, plus 16 kB of CSS) on the first widget message. The main chunk
+  grew 2.6 kB (582.5 → 585.0 kB; 180.6 → 181.6 kB gzipped).
+
+### How an answer returns
+
+- **Submit sends the answer as the person's next message**, through the
+  same path as the message bar (`store.send`): at once when the agent is
+  idle, queued (steered into the turn, or held for its end) while it
+  works. The log shows it as the person's message:
+
+      Answers to "Which database?":
+      - Which database?: Other: DuckDB
+
+  The list is flowdown's `answerText` (a quiz adds "(right)"/"(wrong)");
+  the heading names the form by its title, else its first question.
+- **Answered is read from the log** (`markdown/answers.ts`): a form is
+  answered when a message the person sent after it (or one queued) holds
+  its heading; the lines are read back into the picks and words, so a
+  reload, a replayed log, or the phone shows it read-only with the same
+  choices, and a quiz with its marks and explanations. A later agent
+  message asking the same form again ends the search, so each copy has
+  its own answer. Nothing is recorded besides the message itself.
+- **A widget's send** is shown first ("Send to fake, as your next
+  message", the exact text, Cancel left, Send right); Send sends it as the
+  person's message: the `send` text, then a line a value
+  (`- name: dun`, a list joined with ", "). Cancel sends nothing and
+  draws the form again with its values. A sent widget message is drawn
+  inert with the values it had, recorded on this desk in local storage
+  (by the session and the message's text): the agent writes the send's
+  text, so the log cannot name which widget a message came from. Another
+  desk shows it open.
+
+### The policy for widgets
+
+flowdown evaluates its own expression language (no `eval`, a step
+budget) and calls the host for three kinds of event; the desk's policy
+(`markdown/widgets.ts`):
+
+| Event | Verdict | What happens |
+| --- | --- | --- |
+| `send` | ask | shown to the person, sent as their message only on Send |
+| `state` | allow | the values stay in the page; nothing leaves it |
+| `action` | deny, but `copy` | `app.copy(text)` writes the clipboard; any other `app.*` is dropped before it reaches the desk |
+
+No network and no script: links and images go through the desk's own
+(web links open in a new tab on a click, images are links), raw HTML is
+dropped, and flowdown's HTML parser, math and mermaid are not loaded.
+
+### The Markdown forms note
+
+A draft for the session-instructions route (being built separately): the
+text an agent is given so it knows the desk draws these.
+
+> The person reads your replies in dun-acp's desk, which draws forms in
+> Markdown. To ask a question with choices, write a fence:
+>
+> ````
+> ```ask Which database?
+> - Postgres
+> - SQLite
+> - Other: ___
+> ```
+> ````
+>
+> One pick by default; write `- [ ] item` lines for several picks; `- ___`
+> alone asks for typed words; `## Headings` make several questions. A
+> ```` ```quiz ```` fence is the same with the right answers marked
+> `- [x]`. The person's answer comes back as their next message:
+> `Answers to "Which database?":` and a line per question. For a form of
+> fields, write Generative Markdown: `<state name="" />`, then
+> `<form onsubmit={send("My answers", { name })}>`,
+> `<input bind="name" label="Name" />`, `<button submit>Send</button>`,
+> `</form>`, tags unindented. The person sees and confirms what is sent.
+> Do not ask for secrets this way; a question the turn must wait on is
+> asked through the protocol (elicitation) instead.
+
+### What flowdown could not do
+
+- Its quiz React parts are drawn only inside its own `<Markdown>`
+  renderer and look like flowdown, not the desk; the desk uses its model
+  (`readForm`, `answerText`, `grade`) and draws the form itself.
+- Its remark plugin (`/remark`) is the dialect's callouts and containers,
+  not the quiz or the widgets, so react-markdown cannot draw them through
+  it; widgets need flowdown's renderer.
+- A widget `<form>` marks itself sent on submit whatever the host's
+  policy says; the desk draws it again when the person cancels.
+- `onSend` gets the text without the data (`onEvent` has both).
+- Its quiz steps one question at a time by default; the desk shows every
+  question at once with one Submit, as its elicitation form does.
+
+Tests: `desk/src/markdown/forms.test.tsx` (a fence becomes a form, a
+fence without a list stays code, a streaming fence waits, the answer
+message and reading it back, answered from the log with the picks, a
+quiz's marks, the log window, widgets found outside code only, a widget
+message drawn with the desk's code and links, the policy, the send's
+text). A headless run at 1440x900 and 390x844 against a gateway with the
+fake agent (`echo` of each kind) checked an ask with Other, a quiz with
+several right and a typed answer, a widget form with Cancel and Send,
+actions (`app.open` denied, state kept local), an answer queued
+during a turn, a reload, and an answer on the phone, with no console
+errors, on 2026-12-11.
 
 
 ## Build order
