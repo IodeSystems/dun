@@ -33,10 +33,15 @@ new machinery.
 
 ## The plan
 
-**1. The person's knowledge is a folder of linked markdown, held by
-their hosts.** Per system (work and personal never mix), an
-Obsidian-compatible vault the system's hosts keep in sync (the storage
-Carl calls solved: hosts hold it):
+**1. The person's knowledge is a folder of linked markdown on one
+host.** Per system (work and personal never mix), an Obsidian-compatible
+folder on one host of the system: the organizer's session runs in it and
+each goal helper's in its goal's directory, as the earlier draft has it
+(Carl 2026-12-11: "Vault sync isn't necessary now, as it's acp, it's
+basically a directory for the organizer with directories for the goal
+agents on one of the hosts"). Other hosts reach it the way they reach
+any host (sessions, files, the `org` server as a host-provided MCP
+server); nothing is synced. Moving it is moving the folder.
 
 ```
 me/            who the person is: profile.md (role, preferences, how they
@@ -173,7 +178,7 @@ a stronger one per goal when the person chooses.
 
 ## Build order
 
-1. The vault format and sync across a system's hosts; the indexer for
+1. The vault format on its host; the indexer for
    the link graph and fact log; the `org` MCP server (read, traverse,
    search, propose).
 2. Context packs into sessions (any agent), through the rules route.
@@ -195,8 +200,7 @@ a stronger one per goal when the person chooses.
    granted per connector and action as trust builds? (Recommended.)
 3. **Profile facts**: always ask before recording something about you,
    or record and show in a daily digest you can correct?
-4. **Vault sync** across hosts: plain git between hosts (simple, history
-   for free), or the hosts' own sync over the system tunnel?
+4. ~~Vault sync~~: none; the folder lives on one host (Carl).
 5. **Import**: start from existing material (para's data, CLAUDE.md /
    memory files, aw4 history, dun's memory notes), or start empty and
    learn?
