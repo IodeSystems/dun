@@ -95,6 +95,38 @@ What a hosted-desk user still trusts is the static origin and dun's
 release signing — the trust they already give dun's releases — never the
 relay.
 
+## The app, hostless, and adding hosts
+
+Carl 2026-12-11: "that app is hostless w/ bash curl and download
+instructions for setting up your host agent, and you can add more host
+agents to your existing system."
+
+- **The app** (`app.dun.iodesystems.com`) is static and has no host of its
+  own. A first visit makes this device's key and an empty **system**: the
+  person's set of devices and hosts.
+- **Add a host**: the app shows a pairing code and the line to run on the
+  machine, e.g.
+  `curl -fsSL https://dun.iodesystems.com/install.sh | sh -s -- --pair 7-guitar-orbit-velvet`,
+  with a "download and check it first" alternative beside it (the
+  release archive, its sha256, and the signed manifest it is listed in;
+  the script verifies the same before installing). The script installs
+  `dun-acp` (and `dun` if wanted) for the user, starts it as a user
+  service (systemd user unit with linger, launchd on a Mac), which dials
+  the relay and completes the pairing with the waiting app. No root, no
+  open port. The code in the shell's history is spent once used.
+- **The system**: a list of device and host public keys, each entry
+  signed by a device already in it. Hosts keep the list and accept a
+  tunnel from any device on it; a device sees every host on it. So adding
+  a host from the phone makes it reachable from the laptop too, and a
+  new device (paired from any existing one by the same short code) reaches
+  every host. Removing a device or host is a signed entry every host
+  applies. The relay never holds the list; it only routes mailboxes.
+- **More hosts** are added the same way from any device; the hosts of a
+  system also reach each other through it (the `/h/<host>/` path), so
+  one host's desk can open another's terminal or browser as today.
+- **Without the hosted app**: the gateway's own desk (direct or VPN)
+  offers the same "add a device" and "add a host".
+
 ## Many users on one relay
 
 - **Accounts**: an account is a gateway key (or a person's key that
@@ -116,8 +148,8 @@ relay.
 
 ## Open questions
 
-1. The desk origin's name: `app.dun.iodesystems.com`?
+1. ~~The desk origin~~: `app.dun.iodesystems.com`, hostless (Carl, "Sure").
 2. Free-tier limits, and whether video is in the free tier.
 3. ~~Pairing~~: short codes, wormhole style, with the QR as the same code.
-4. Accounts: per gateway key, or a person key that vouches for gateways?
+4. ~~Accounts~~: a system (signed list of a person's devices and hosts); the relay account is the system's.
 5. Deploying `dun-relay` to hz (public) needs Carl's go-ahead.
