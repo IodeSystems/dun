@@ -75,7 +75,7 @@ export function winTitle(w: Win | undefined, self: string): string {
   if (w.kind === "session") return `${w.agent} @ ${w.host}`;
   const at = w.host && w.host !== self ? ` @ ${w.host}` : "";
   if (w.kind === "editor") return base(w.path) + at;
-  if (w.kind === "terminal") return "Terminal: " + (base(w.cwd) || "/") + at;
+  if (w.kind === "terminal") return "Terminal: " + (w.title || base(w.cwd) || "/") + at;
   if (w.kind === "browser") return (w.agent ? `Browser: ${w.agent}` : "Browser") + at;
   return "Files: " + (base(w.path) || "/") + at;
 }

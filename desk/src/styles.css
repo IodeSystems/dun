@@ -245,6 +245,9 @@ kbd { font-size: 11px; padding: 1px 5px; border: 1px solid var(--line2); border-
 .mdCode .tok-emphasis { font-style: italic; }
 .mdCode .tok-link, .mdCode .tok-url { color: #56b6c2; }
 
+.tabAdd { border: 0; border-radius: 6px; padding: 0 8px; margin: 0 0 4px 2px; min-height: 24px; color: var(--muted); font-size: 16px; line-height: 1; }
+.tabAdd:hover { color: var(--text); }
+
 button.danger { background: #8f2f36; border-color: #a63b43; color: #fff; font-weight: 600; }
 button.danger:hover { background: #a63b43; }
 

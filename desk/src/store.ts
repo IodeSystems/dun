@@ -24,7 +24,7 @@ export type Win =
   | { id: string; kind: "session"; host: string; workspace: string; agent: string; sessionId: string; cwd: string }
   | { id: string; kind: "editor"; host: string; path: string } // editor/
   | { id: string; kind: "files"; host: string; root: string; path: string } // tiles/FilesTile.tsx
-  | { id: string; kind: "terminal"; host: string; cwd: string; shell?: string } // term/: shell is the gateway's id once started
+  | { id: string; kind: "terminal"; host: string; cwd: string; shell?: string; title?: string } // term/: shell is the gateway's id once started; title, what the shell names itself (OSC 0/2)
   | { id: string; kind: "browser"; host: string; browser: string; agent?: string; sessionId?: string }; // browser/
 
 export type Mode = null | "window" | "resize";

@@ -14,6 +14,7 @@ import { Sessions } from "./SessionList";
 import { Switcher } from "./Switcher";
 import { FilesTile } from "./tiles/FilesTile";
 import { HostsTile } from "./tiles/HostsTile";
+import { newTab } from "./term/open";
 import { SessionTile } from "./tiles/SessionTile";
 import * as wm from "./wm";
 
@@ -212,6 +213,11 @@ function Tile({ leaf }: { leaf: wm.Leaf }) {
             {wins[id]?.kind === "session" && id === active && <span className="mono muted small"> {(wins[id] as any).cwd}</span>}
           </button>
         ))}
+        {win?.kind === "terminal" && (
+          <button className="tabAdd" aria-label="New terminal tab" title="New terminal tab, in the same folder (Ctrl+Shift+T)" onClick={() => newTab(win.id)}>
+            +
+          </button>
+        )}
         <span className="grow" />
         <button className="tbtn" onClick={() => store.layout((l) => (l.focus === leaf.id ? wm.toggleZoom(l) : wm.toggleZoom(wm.focus(l, leaf.id))))}>
           {zoom === leaf.id ? "Unzoom" : "Zoom"}

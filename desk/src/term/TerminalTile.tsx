@@ -15,7 +15,7 @@ import "@xterm/xterm/css/xterm.css";
 import { wsURL } from "../hosts";
 import * as store from "../store";
 import { exitLabel } from "./ansi";
-import { endShell, hooks, setShell, termPath, type TermWin } from "./open";
+import { endShell, hooks, setShell, setTitle, tabKey, termPath, type TermWin } from "./open";
 
 type Phase = "starting" | "open" | "reconnecting" | "exited" | "gone" | "failed";
 
@@ -46,7 +46,15 @@ class Client {
     this.term.loadAddon(this.fit);
     // The desk's keys stay the desk's: Ctrl/Cmd+K opens the switcher (keys.ts
     // takes it before xterm sees it; xterm must not send it on too).
-    this.term.attachCustomKeyEventHandler((e) => !((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k"));
+    // The tab keys (open.ts tabKey) are the desk's too.
+    this.term.attachCustomKeyEventHandler((e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") return false;
+      if (tabKey(e, this.winId)) return false;
+      // Their keyups, after the keydown was taken.
+      return !(e.type === "keyup" && ((e.ctrlKey && e.shiftKey && /^[tw]$/i.test(e.key)) || (e.ctrlKey && (e.key === "PageUp" || e.key === "PageDown"))));
+    });
+    // The tab's title: what the shell (or a program in it) calls itself.
+    this.term.onTitleChange((t) => setTitle(this.winId, t));
     this.term.onData((d) => {
       if (this.phase === "exited") {
         if (d === "\r") void this.restart();

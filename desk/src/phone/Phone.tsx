@@ -20,6 +20,7 @@ import { Switcher } from "../Switcher";
 import { FilesTile } from "../tiles/FilesTile";
 import { HostsTile } from "../tiles/HostsTile";
 import { SessionTile } from "../tiles/SessionTile";
+import { newTab } from "../term/open";
 import { closeOnPhone, go, visited } from "./actions";
 import { cards, focusedOf, step } from "./model";
 import "./phone.css";
@@ -128,6 +129,8 @@ export function Phone() {
     closeDialogs();
     setOverview(false);
     const w = cur ? st.wins[cur] : undefined;
+    // A terminal's + is another terminal beside it (term/open.ts).
+    if (w?.kind === "terminal") return newTab(w.id);
     // A session's agent host; a file's or a files window's host; else this one.
     const host = w?.kind === "session" ? w.host : (filesHostOf(w) ?? st.host);
     const agent = w?.kind === "session" ? w.agent : store.hostInfo(host, st)?.agents[0]?.name;
@@ -227,7 +230,7 @@ export function Phone() {
         <button className={"pIcon" + (st.switcher ? " on" : "")} aria-label="Search windows and sessions" aria-pressed={st.switcher} onClick={search}>
           <IconSearch />
         </button>
-        <button className="pIcon" aria-label="New session" onClick={plus}>
+        <button className="pIcon" aria-label={win?.kind === "terminal" ? "New terminal" : "New session"} onClick={plus}>
           <IconPlus />
         </button>
         <button className={"pIcon pCount" + (overview ? " on" : "")} aria-label={`Windows: ${st.mru.length}`} aria-pressed={overview} onClick={() => showOverview(!overview)}>
