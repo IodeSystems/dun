@@ -5572,6 +5572,30 @@ except host-provided servers; the deviations are at the end.
   - **Not** a general network route: the agent's own bash and web
     requests still go out from its own host. A proxy through another
     host for everything would be a separate, opt-in feature.
+- **Sessions message each other, whatever their agent** (Carl
+  2026-12-11: "the organizer, like all acp sessions, should be able to
+  talk to each other (think dunctl msg across acp)"). dun already has it
+  among dun sessions: `dun_sessions` / `dun_send` (cmd/dun/mcpserve.go's
+  `msg` group) and `dun msg` from a shell, through dund's mailbox
+  (internal/dund/mailbox.go, proto/msg.go). dun-acp makes the same
+  available to every session it runs:
+  - **One namespace**: the gateway's sessions (any agent) and dund's,
+    by name and id, with role marks (organizer, goal: …) and, across a
+    system's hosts, `<host>/<name>`. A dun session under dun-acp is one
+    entry, not two.
+  - **Reaching it**: an MCP server the gateway offers every session
+    (the same tools, `dun_sessions` and `dun_send`, so a prompt written
+    for dun works for any agent), and `dun msg` from the agent's bash
+    with its session token (one process per session, above).
+  - **Delivery**: to an idle session, a prompt (woken unless
+    `--no-wake`); to a busy one, a steered message (`_session/steering`
+    where the agent takes it, else queued until its turn ends, as the
+    desk's queue does). The message is marked with its sender in the
+    target's history and the desk ("from organizer"). A reply waits on
+    `dun_send`'s timeout, as in dun.
+  - **Who may**: sessions of the same system; the person sees every
+    message in both sessions' histories. A host-provided session (another
+    host) is reached over the system's tunnel.
 - **Rules** (Carl 2026-12-11, yes): text for the agent at global, project
   and session scope, layered like the servers, rendered with the mcpx
   note by the same route. Short by design: they ride every request.

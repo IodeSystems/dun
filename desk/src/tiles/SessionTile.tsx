@@ -275,7 +275,22 @@ export function SessionTile({ skey }: { skey: string }) {
           ) : (
             <AskCard ask={s.ask} cwd={s.cwd} host={s.workspace} />
           ))}
-        {s.ended && <div className="msg note">This session ended: {s.ended}.</div>}
+        {s.ended && (
+          <div className="msg note reconnecting">
+            This session ended: {s.ended}.{" "}
+            <button type="button" className="linkish" onClick={() => store.resume(s.key)}>
+              Resume
+            </button>
+          </div>
+        )}
+        {!s.ended && !s.connected && (s.stopped || s.retry) && (
+          <div className="msg note reconnecting" role="status">
+            {s.retry ? `Reconnecting to ${s.agent} (${s.retry})…` : `${s.agent} stopped; starting it again…`} Messages you send meanwhile wait and go when it is back.{" "}
+            <button type="button" className="linkish" onClick={() => store.retryNow(s.key)}>
+              Retry now
+            </button>
+          </div>
+        )}
       </div>
       {s.queued.length > 0 && (
         <ul className="qList" aria-label="Queued messages">

@@ -3,12 +3,12 @@ import { readout } from "./readout";
 
 describe("readout", () => {
   it("takes bare text as the code", () => {
-    expect(readout("package a\n\nfunc A() {}\n")).toEqual({ head: [], gutter: ["", "", ""], code: "package a\n\nfunc A() {}", tail: [] });
+    expect(readout("package a\n\nfunc A() {}\n")).toEqual({ head: [], gutter: ["", "", ""], nums: ["", "", ""], code: "package a\n\nfunc A() {}", tail: [] });
   });
   it("takes a fence off", () => {
     const r = readout("```\npackage a\n```");
-    expect(r.head).toEqual(["```"]);
-    expect(r.tail).toEqual(["```"]);
+    expect(r.head).toEqual([]);
+    expect(r.tail).toEqual([]);
     expect(r.code).toBe("package a");
   });
   it("takes line numbers off, after a header line", () => {
@@ -19,8 +19,9 @@ describe("readout", () => {
   });
   it("reads Claude Code's arrows inside a fence", () => {
     const r = readout("````\n     9→func A() {\n    10→}\n````");
-    expect(r.head).toEqual(["````"]);
+    expect(r.head).toEqual([]);
     expect(r.gutter).toEqual(["     9→", "    10→"]);
+    expect(r.nums).toEqual(["9", "10"]);
     expect(r.code).toBe("func A() {\n}");
   });
   it("leaves lines alone that are not all numbered", () => {

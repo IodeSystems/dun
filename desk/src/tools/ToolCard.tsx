@@ -120,23 +120,29 @@ function useColoured(code: string | null, path: string | null): Piece[][] | null
 function Output({ text, path }: { text: string; path: string | null }) {
   const [all, setAll] = useState(false);
   const ls = text.replace(/\n+$/, "").split("\n");
-  const fold = !all && ls.length > FOLD_LINES + 2;
   const r = useMemo(() => (path ? readout(text) : null), [text, path]);
   const coloured = useColoured(r?.code ?? null, path);
-  // One node per line of ls: the head and tail as they are, the code coloured after its number.
+  // A file read: the header as it is, the code (coloured once that is
+  // worked out) after its line number in a gutter; the agent's fence and
+  // number separators ("→", tab) are not shown.
   let rows: ReactNode[] | null = null;
-  if (r && coloured && coloured.length === r.gutter.length && r.head.length + coloured.length + r.tail.length === ls.length) {
+  if (r) {
+    const plain = r.code.split("\n");
+    const lines = coloured && coloured.length === plain.length ? coloured : null;
+    const w = Math.max(0, ...r.nums.map((n) => n.length));
     rows = [
       ...r.head,
-      ...coloured.map((l, i) => (
+      ...plain.map((t, i) => (
         <span key={i}>
-          {r.gutter[i] && <span className="tgut">{r.gutter[i]}</span>}
-          {colour(l)}
+          {r.nums[i] && <span className="tgut">{r.nums[i].padStart(w)} </span>}
+          {lines ? colour(lines[i]) : t}
         </span>
       )),
       ...r.tail,
     ];
   }
+  const total = rows ? rows.length : ls.length;
+  const fold = !all && total > FOLD_LINES + 2;
   const shownRows = rows && (fold ? rows.slice(0, FOLD_LINES) : rows);
   return (
     <div className={"toolBody mono" + (rows ? " hl" : "")}>
@@ -152,7 +158,7 @@ function Output({ text, path }: { text: string; path: string | null }) {
           : text.replace(/\n+$/, "")}
       {fold && (
         <button type="button" className="tmore" onClick={() => setAll(true)}>
-          Show all {ls.length} lines
+          Show all {total} lines
         </button>
       )}
     </div>
