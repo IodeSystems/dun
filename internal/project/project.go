@@ -17,6 +17,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/iodesystems/dun/internal/dunhome"
 	"github.com/iodesystems/dun/internal/fsutil"
@@ -114,26 +115,78 @@ type registry struct {
 // registered for, top is dir's own root. A linked worktree has top != source.
 func Roots(dir string) (source, top string) {
 	abs := RealPath(dir)
+	key := rootsKey(abs)
+	if e, ok := rootsCache.Load(key); ok && e.(rootsEntry).valid(abs) {
+		e := e.(rootsEntry)
+		return e.source, e.top
+	}
 	t := GitLine(abs, "rev-parse", "--show-toplevel")
 	if t == "" {
-		return abs, abs // not a repo: the directory is the project
+		return abs, abs // not a repo: the directory is the project (not cached: a git init would change it)
 	}
 	top = RealPath(t)
-	common := GitLine(top, "rev-parse", "--git-common-dir")
-	if common == "" {
-		return top, top
+	source = top
+	if common := GitLine(top, "rev-parse", "--git-common-dir"); common != "" {
+		if !filepath.IsAbs(common) {
+			common = filepath.Join(top, common)
+		}
+		common = RealPath(common)
+		// <main>/.git is the ordinary case. Anything else (a bare repo, a
+		// submodule's .git/modules/x) has no main worktree to name, so the
+		// toplevel stands for itself.
+		if filepath.Base(common) == ".git" {
+			source = filepath.Dir(common)
+		}
 	}
-	if !filepath.IsAbs(common) {
-		common = filepath.Join(top, common)
+	if fi, err := os.Stat(filepath.Join(top, ".git")); err == nil {
+		rootsCache.Store(key, rootsEntry{source: source, top: top, git: fi})
 	}
-	common = RealPath(common)
-	// <main>/.git is the ordinary case. Anything else (a bare repo, a
-	// submodule's .git/modules/x) has no main worktree to name, so the
-	// toplevel stands for itself.
-	if filepath.Base(common) != ".git" {
-		return top, top
+	return source, top
+}
+
+// rootsCache keeps Roots' answers for a process. An engine's start asked
+// git the same two questions about one directory 40 times over (81 of its
+// 93 git runs, about half its start, 2026-12-11: docs/notes/test-times.md).
+// An entry is used only while what git read to answer is as it was
+// (rootsEntry.valid), so a git init, a nested repo or a moved worktree is
+// seen at once; a directory that is not a repo is never kept.
+var rootsCache sync.Map // rootsKey → rootsEntry
+
+type rootsEntry struct {
+	source, top string
+	git         os.FileInfo // top/.git when answered
+}
+
+// rootsKey is abs with the environment that steers git's discovery.
+func rootsKey(abs string) string {
+	k := abs
+	for _, v := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_CEILING_DIRECTORIES", "GIT_DISCOVERY_ACROSS_FILESYSTEM"} {
+		k += "\x00" + os.Getenv(v)
 	}
-	return filepath.Dir(common), top
+	return k
+}
+
+// valid says git would answer the same for abs: no .git has appeared
+// between abs and top (git takes the nearest), and top/.git is the same
+// directory, or the same unchanged file (a linked worktree's, naming its
+// gitdir).
+func (e rootsEntry) valid(abs string) bool {
+	if abs != e.top && !strings.HasPrefix(abs, e.top+string(filepath.Separator)) {
+		return false
+	}
+	for d := abs; d != e.top; d = filepath.Dir(d) {
+		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
+			return false
+		}
+		if filepath.Dir(d) == d {
+			return false
+		}
+	}
+	fi, err := os.Stat(filepath.Join(e.top, ".git"))
+	if err != nil || !os.SameFile(fi, e.git) || fi.IsDir() != e.git.IsDir() {
+		return false
+	}
+	return fi.IsDir() || (fi.ModTime().Equal(e.git.ModTime()) && fi.Size() == e.git.Size())
 }
 
 // RealPath is the absolute, symlink-resolved form of p, or the absolute form

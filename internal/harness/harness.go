@@ -891,6 +891,10 @@ func (h *Harness) SessionStats() (systemTokens, forcedCalls, notificationsLifted
 
 // Start spawns the servers, waits for tool discovery, and builds the Session.
 func Start(ctx context.Context, cfg Config) (*Harness, error) {
+	// `node --version` (once a process) is read when exec's environment is
+	// built, late in Start: asked now, it runs beside the work before it
+	// (63 ms of an engine's start, 2026-12-11).
+	go nodeTakesImport()
 	// The servers are the built-ins (or a caller's Go-level ones) under the
 	// layered config files, under this session's own switches (mcpscope.go)
 	// and the --rag/--lsp flags. A child takes its parent's resolved list
