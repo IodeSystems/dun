@@ -7,6 +7,7 @@ import { connKey, winSessionKey, winTitle } from "../hosts";
 import { focusedOf } from "../phone/model";
 import { status, type Session, type Status } from "../session";
 import type { State, Win } from "../store";
+import { costText } from "../forms/settings";
 import * as wm from "../wm";
 
 export interface NavSession {
@@ -137,5 +138,6 @@ export function drawerSettle(dx: number, v: number, width: number, from: "open" 
 
 /** A session's line in a tooltip or a label: "title · agent @ host · state". */
 export function sessionTip(n: NavSession, word: string): string {
-  return `${n.title} · ${n.s.agent} @ ${n.s.host} · ${n.win ? word : "closed, " + word}`;
+  const cost = n.s.usage?.cost ? ` · ${costText(n.s.usage.cost)}` : "";
+  return `${n.title} · ${n.s.agent} @ ${n.s.host} · ${n.win ? word : "closed, " + word}${cost}`;
 }

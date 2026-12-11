@@ -240,14 +240,15 @@ export function validate(f: Form, v: Values): Record<string, string> {
 }
 
 /** An accepted form's content: each field with a value, typed as the
- *  schema says. With the custom answer typed, its choice field is left
- *  out: the words are the answer. */
+ *  schema says. With the custom answer typed, a single choice it goes
+ *  with is left out (the words are the answer); several choices are sent
+ *  with the words (dun joins them, as its TUI does). */
 export function contentOf(f: Form, v: Values): Record<string, string | number | boolean | string[]> {
   const out: Record<string, string | number | boolean | string[]> = {};
   const custom = customTyped(f, v);
   for (const x of f.fields) {
     const val = v[x.name];
-    if (custom && f.custom?.with === x.name) continue;
+    if (custom && f.custom?.with === x.name && x.kind === "choice") continue;
     switch (x.kind) {
       case "text": {
         const s = typeof val === "string" ? (x.secret ? val : val.trim()) : "";
@@ -278,6 +279,41 @@ export function contentOf(f: Form, v: Values): Record<string, string | number | 
 function isoDateTime(s: string): string {
   const d = new Date(s);
   return Number.isNaN(d.getTime()) ? s : d.toISOString();
+}
+
+/** What dun says about a question beyond the schema (its request's
+ *  _meta.dun; internal/acp/elicit.go askMeta): the recommended options,
+ *  the deadline and what happens at it, who asks, the question's number
+ *  in the prompt, and the question's own words. */
+export interface AskMeta {
+  recommended: string[];
+  deadline?: number; // ms since the epoch
+  onTimeout?: string;
+  agent?: string;
+  seq?: number;
+  question?: string;
+}
+
+export function askMetaOf(params: any): AskMeta {
+  const m = obj(obj(params?._meta)?.dun) ?? {};
+  const dl = str(m.deadline) ? Date.parse(m.deadline) : NaN;
+  return {
+    recommended: Array.isArray(m.recommended) ? m.recommended.filter((x: unknown) => typeof x === "string") : [],
+    deadline: Number.isFinite(dl) ? dl : undefined,
+    onTimeout: str(m.onTimeout),
+    agent: str(m.agent),
+    seq: num(m.seq),
+    question: str(m.question),
+  };
+}
+
+/** Time left as "1:42", "1:02:03", or "0:00" once past. */
+export function countdown(ms: number): string {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
 
 /** A radio list for a few choices, a select past this many. */

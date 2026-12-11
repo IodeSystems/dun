@@ -293,10 +293,13 @@ mode 0600, made on first use); `dun-acp agents` lists the agents file.
   session's modes, models and config options from `session/new`; for one
   it does not hold it is brought back from its log on disk (Session logs
   as built), or, with no log, goes to the agent.
-- **An agent's question** (`session/request_permission`, elicitation)
-  goes to the desk most recently attached to its session. If that desk
-  leaves without answering, it goes to another, or waits for one to
-  attach; the first answer wins.
+- **An agent's question** (`session/request_permission`,
+  `elicitation/create`) goes to every desk attached to its session, and
+  to each one that attaches while it is open. The first answer wins: the
+  gateway sends it to the agent and `$/cancel_request` to the other
+  desks, which close the question. An error from one desk waits for
+  another while one still has the question. With no desk attached it
+  waits for one. (Forms and session settings, below.)
 - **Extension notifications** to desks, as ACP allows names starting `_`:
   `_dunacp/prompt_started` and `_dunacp/prompt_done` (`stopReason`) tell
   a session's other desks, and one that reattached mid-turn, about a turn
@@ -1815,6 +1818,114 @@ component in both places; `Drawer.tsx`, the phone's; `nav.css`).
 
 Not yet: reordering or pinning sessions, renaming them, and a keyboard
 way into the nav other than Tab.
+
+## Forms and session settings (as built)
+
+### Forms
+
+An agent asks for structured input with `elicitation/create` (form mode).
+The gateway advertises `elicitation: {form: {}}` in the `initialize` it
+sends the agent, and the desk advertises it to the gateway.
+
+- **Routing.** Every desk on the session gets the request (above, An
+  agent's question); the first answer wins and the others get
+  `$/cancel_request`. The agent's own `$/cancel_request` (it withdrew the
+  question) goes to every desk holding it. A desk that reattaches gets
+  every open question again, so a reload shows an open form.
+- **The log.** The gateway records `_dunacp/form` (`formId`, `message`,
+  `requestedSchema`) when asked and `_dunacp/form_done` (`formId`,
+  `action`: accept, decline, cancel, withdrawn or error, and `content`)
+  when settled, and broadcasts both. A replay shows each form as a line,
+  "Asked: … → answer"; a settled form is never asked again.
+- **Secrets.** A field with `writeOnly`, `format: password`,
+  `_meta.secret` or `_meta.dun.secret` is a password input. Its value goes
+  to the agent and nowhere else: the log records the field's name under
+  `secret` and drops the value; the desk's store, its local storage and
+  the console never hold it.
+- **Fields.** string (text; email, uri, date and date-time inputs), enum
+  or titled `oneOf` (radios up to six choices, a select past that),
+  number and integer, boolean (a checkbox), and arrays of enum or `anyOf`
+  (checkboxes). Required fields have a marker; defaults are filled in;
+  the desk checks required, lengths, ranges and patterns before sending.
+  Any other kind is asked as text with a note saying so.
+- **The custom answer.** A string field marked as JetBrains Air marks
+  it (`_meta._askUserQuestionCustomAnswer` or
+  `_meta.jetbrains.air.customAnswer`; dun's "Other") is the "Other…" entry: choosing it
+  reveals the text field and focuses it. For a single choice the typed
+  words replace the pick; for a multi choice both are sent.
+- **Keys and buttons.** Arrows and space move among choices, Enter
+  submits, Esc cancels. Cancel and Decline are on the left, Submit on the
+  right.
+
+### dun's asks: the rendering contract
+
+dun (`internal/acp/elicit.go`) sends a `dunctl ask` as a form with
+`_meta.dun`: `agent`, `question`, `seq`, `recommended` (the recommended
+choices), and, with `--timeout`, `deadline` (RFC 3339) and `onTimeout`.
+For an editor that reads only the schema it also writes what it can into
+the text: the field's title names the recommendation ("Choose one
+(recommended: A)"), the default is the recommendation, the message starts
+"Question N: " from the second ask of a prompt, and a deadline adds
+"Answer within 2m (by 15:04 UTC); after that the question closes and dun
+decides without your answer."
+
+| Row | The desk (desktop) | The desk (phone) | An ACP editor (schema only) |
+| --- | --- | --- | --- |
+| 1. One choice, one recommended | radios; a "recommended" badge on it, preselected | the same, full-width rows | the title names it; it is the default |
+| 2. No recommendation | no badge, nothing preselected | the same | plain title, no default |
+| 3. Several, several recommended | checkboxes; a badge on each recommended one, all preselected | the same | the title names them; they are the default |
+| 4. Typed words | a text field | the same | a text field |
+| 5. "Other…" | an entry that reveals and focuses the text field; typed words replace a single pick | the same; the card keeps its buttons in sight | a separate "Other" text field (its description says it replaces the choices) |
+| 6. A timeout | a countdown in the header and what happens at the deadline | the same | the deadline and its outcome in the message |
+| 7. Several asks in a prompt | "question 2" beside the asker | the same | "Question 2: " in the message |
+| 8. Who asks | "dun asks", and the session's name and host | the same | "dun asks" as the schema's title |
+
+Notes on the rows:
+
+- A sub-agent's `dunctl ask` goes to its parent as a notice and never to
+  the person, so the asker is always the session's dun; `_meta.dun.agent`
+  is there for an agent that does pass them on.
+- A multi answer goes back to dun joined with ", "; the harness splits
+  picks one per line (`splitPicks`), as from the TUI.
+- The token rules are unchanged: an ask is posted only from inside its
+  session.
+- An editor cannot show a badge, a live countdown or an "Other…" entry
+  that reveals a field; it gets them as text. Titled `oneOf` is not used,
+  as editors' support for it is unverified.
+
+### Session settings and usage
+
+- **Config options** (`configOptions` from `session/new` or
+  `session/load`, and `config_option_update`) render by category: `model`
+  and `thought_level` as pickers in the message bar (grouped options as
+  optgroups; a value's description as its tooltip); `mode` and dun's
+  `_turn_cap` together as "Run until … · at most N turns"; the rest after
+  them, booleans as checkboxes. dun's mode shows "goal: next message"
+  while `_meta.dun.goalPending` says the goal waits for the next prompt.
+  With no `mode` option the old modes select (`session/set_mode`) stays.
+- **Setting** goes through `session/set_config_option`; the picker
+  changes at once and shows a spinner until the answer (a model switch can
+  take minutes). An error reverts that picker and shows a toast. The
+  gateway turns a successful set (or `set_mode`) into a
+  `config_option_update` (or `current_mode_update`) for the session's
+  other desks and its log, and keeps the session's options current, so a
+  desk attaching later sees them.
+- **Usage** (`usage_update {size, used, cost}`): a context meter (green,
+  then amber from 70%, red from 90%) and the cost, "≈" when
+  `_meta.estimate`. On the desktop it is in the tile's footer; on the
+  phone, tapping the session's title opens a sheet with the usage and the
+  settings. The side bar's tooltip for a session adds the cost. Usage is
+  in the log, so a reload shows it.
+
+Tests: `internal/acpgw/forms_test.go` (two desks and first-wins, a
+reattach, a withdrawal, an error waiting for another desk, redaction on
+disk and in the replay, settings set, updated, refused and slow, usage in
+the replay), `internal/acp/askcontract_test.go` (a test per row),
+`desk/src/forms/form.test.ts`. A headless run at 1440x900 and 390x844
+against a gateway with the fake agent (its "form", "formall",
+"formmulti", "formwithdraw" and "config" prompts) and against dun
+checked each row and setting on 2026-12-11.
+
 
 ## Build order
 

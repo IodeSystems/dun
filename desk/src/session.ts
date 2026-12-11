@@ -77,9 +77,38 @@ export interface ConfigChoice {
   group?: string;
 }
 
-export type ConfigOption =
-  | { type: "select"; id: string; name: string; description?: string; category?: string; current: string; choices: ConfigChoice[] }
-  | { type: "boolean"; id: string; name: string; description?: string; category?: string; current: boolean };
+interface ConfigBase {
+  id: string;
+  name: string;
+  description?: string;
+  category?: string; // model, mode, thought_level, or the agent's own (_turn_cap)
+  meta?: any; // its _meta: dun's {"dun": {"goalPending": true}} on Run until
+}
+
+export type ConfigOption = (ConfigBase & { type: "select"; current: string; choices: ConfigChoice[] }) | (ConfigBase & { type: "boolean"; current: boolean });
+
+/** The session's context and spend (ACP usage_update): tokens in the
+ *  context of size, and the cost so far; estimate: dun priced it itself
+ *  (the cost's _meta.estimate). */
+export interface Usage {
+  used: number;
+  size: number;
+  cost?: { amount: number; currency: string; estimate: boolean };
+}
+
+/** A usage_update as the desk keeps it, or undefined when it says nothing. */
+export function toUsage(u: any): Usage | undefined {
+  const used = Number(u?.used);
+  const size = Number(u?.size);
+  if (!Number.isFinite(used) || !Number.isFinite(size)) return undefined;
+  const c = u?.cost;
+  const amount = Number(c?.amount);
+  return {
+    used,
+    size,
+    cost: c && Number.isFinite(amount) ? { amount, currency: typeof c.currency === "string" ? c.currency : "", estimate: c?._meta?.estimate === true } : undefined,
+  };
+}
 
 /** configOptions as the desk keeps them; one it cannot read is left out. */
 export function toConfig(list: any): ConfigOption[] {
@@ -92,6 +121,7 @@ export function toConfig(list: any): ConfigOption[] {
       name: typeof o.name === "string" && o.name ? o.name : o.id,
       description: typeof o.description === "string" ? o.description : undefined,
       category: typeof o.category === "string" ? o.category : undefined,
+      meta: o._meta ?? undefined,
     };
     if (o.type === "boolean") {
       out.push({ ...base, type: "boolean", current: o.currentValue === true });
@@ -125,6 +155,8 @@ export interface Session {
   modes: Mode[];
   mode?: string;
   config: ConfigOption[]; // the session's config options (model, effort, …)
+  configBusy?: string[]; // options whose set_config_option is on its way (a model switch takes a while)
+  usage?: Usage; // the last usage_update: context and cost
   commands: Command[];
   working: boolean;
   turnEnded?: boolean; // the last prompt finished: the next chunk is a new message
@@ -312,6 +344,9 @@ function step(d: Draft, u: any) {
       return;
     case "config_option_update":
       d.s.config = toConfig(u.configOptions);
+      return;
+    case "usage_update":
+      d.s.usage = toUsage(u) ?? d.s.usage;
       return;
     case "session_info_update":
       d.s.title = u.title ?? d.s.title;

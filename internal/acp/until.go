@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
@@ -96,8 +97,15 @@ func selectOf(values []string, names map[string]string) sdk.SessionConfigSelectO
 
 // modeOption is the stop condition: off, goal, plan, goal+plan.
 func (c config) modeOption() sdk.SessionConfigOption {
+	var meta sdk.Meta
+	if c.goalPending != nil {
+		// goal chosen, its text not given yet: the next prompt is it. A
+		// client that reads _meta (dun-acp's desk) says "goal: next message".
+		meta = sdk.Meta{"dun": json.RawMessage(`{"goalPending":true}`)}
+	}
 	return sdk.SessionConfigOption{Select: &sdk.SessionConfigOptionSelect{
-		Id: optMode, Name: "Run until", Category: sdk.Ptr(sdk.SessionConfigOptionCategoryMode),
+		Meta: meta,
+		Id:   optMode, Name: "Run until", Category: sdk.Ptr(sdk.SessionConfigOptionCategoryMode),
 		Description: sdk.Ptr("When dun stops starting turns itself (dun's /until). goal: the next prompt is the goal, judged after each turn; " +
 			"plan: until no plan node is ready. Without a turn cap, goal and plan stop at 20 turns."),
 		CurrentValue: sdk.SessionConfigValueId(c.untilNow().mode()),

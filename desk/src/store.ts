@@ -611,16 +611,23 @@ export function cancel(key: string) {
  *  agent answers with every option, the change shown at once. */
 export async function setConfig(key: string, configId: string, value: string | boolean) {
   const s = state.sessions[key];
-  if (!s) return;
-  const before = s.config;
-  setSession(key, (v) => ({ ...v, config: v.config.map((o) => (o.id === configId ? ({ ...o, current: value } as typeof o) : o)) }));
+  const opt = s?.config.find((o) => o.id === configId);
+  if (!s || !opt) return;
+  const was = opt.current;
+  const put = (v: Session, cur: string | boolean) => v.config.map((o) => (o.id === configId ? ({ ...o, current: cur } as typeof o) : o));
+  // Shown at once, and as on its way: a model switch restarts dun's engine
+  // and can take two minutes.
+  setSession(key, (v) => ({ ...v, config: put(v, value), configBusy: [...(v.configBusy ?? []), configId] }));
+  const done = (v: Session): Session => ({ ...v, configBusy: (v.configBusy ?? []).filter((x) => x !== configId) });
   try {
     const params = typeof value === "boolean" ? { sessionId: s.id, configId, type: "boolean", value } : { sessionId: s.id, configId, value };
     const res: any = await conn(s.host, s.agent).request("session/set_config_option", params);
-    if (Array.isArray(res?.configOptions)) setSession(key, (v) => applyInfo(v, { configOptions: res.configOptions }));
+    setSession(key, (v) => done(Array.isArray(res?.configOptions) ? applyInfo(v, { configOptions: res.configOptions }) : v));
   } catch (e) {
-    setSession(key, (v) => ({ ...v, config: before }));
-    toast(`${configId}: ${(e as Error).message}`);
+    // Refused (-32602 a value it does not take, -32600 not now, -32603 it
+    // failed): the picker goes back, the agent's words in a toast.
+    setSession(key, (v) => done({ ...v, config: put(v, was) }));
+    toast(`${opt.name}: ${(e as Error).message}`);
   }
 }
 

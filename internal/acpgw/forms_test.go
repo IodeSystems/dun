@@ -12,13 +12,16 @@ import (
 	"time"
 )
 
-// fakeForms is the fake agent's forms and config options. Prompts:
+// fakeForms is the fake agent's forms and config options; forms carry
+// _meta.dun as dun's do. Prompts:
 //
 //   - "form": a form as dun asks a question: answer (an enum, Green its
 //     default), other (the custom-answer field, with JetBrains' _meta) and
 //     key (a secret, marked as dun marks one). The answer comes back as
 //     "form:ACTION k=v …", a secret's value as its length only;
-//   - "formall": every kind of field the desk renders (the desk's e2e);
+//   - "formall": every kind of field the desk renders (the desk's e2e),
+//     with a deadline two minutes on;
+//   - "formmulti": several choices, two recommended;
 //   - "formwithdraw": a form the agent withdraws ($/cancel_request) after
 //     $ACPGW_FAKE_WITHDRAW_MS (default 300) ms, then "withdrew";
 //   - "config": publishes config options (model in two groups, effort, a
@@ -32,6 +35,11 @@ type fakeForms struct {
 	next   int
 	asked  map[string]fakeAsk // by the form request's id
 	config map[string]any
+	// goalPending: Run until goal chosen, waiting for the next prompt;
+	// usageOn: "config" ran, so each prompt sends a usage_update.
+	goalPending, usageOn bool
+	used                 int
+	seq                  int // forms asked in this prompt
 }
 
 type fakeAsk struct {
@@ -69,28 +77,46 @@ func fakeFormAllSchema() map[string]any {
 	}}
 }
 
-func (f *fakeForms) ask(promptID json.RawMessage, sid, message string, schema map[string]any) int {
+// ask sends a form with _meta.dun as dun sends it (internal/acp/elicit.go
+// askMeta): the question's number in the prompt, and the meta's extras.
+func (f *fakeForms) ask(promptID json.RawMessage, sid, message string, schema map[string]any, extra map[string]any) int {
 	f.mu.Lock()
 	if f.asked == nil {
 		f.asked = map[string]fakeAsk{}
 	}
 	f.next++
+	f.seq++
 	id := 300 + f.next
 	f.asked[fmt.Sprint(id)] = fakeAsk{promptID, sid}
+	meta := map[string]any{"agent": "dun", "question": message, "seq": f.seq}
+	for k, v := range extra {
+		meta[k] = v
+	}
 	f.mu.Unlock()
 	f.send(map[string]any{"id": id, "method": "elicitation/create", "params": map[string]any{
-		"sessionId": sid, "toolCallId": "t-form", "mode": "form", "message": message, "requestedSchema": schema}})
+		"sessionId": sid, "toolCallId": "t-form", "mode": "form", "message": message, "requestedSchema": schema,
+		"_meta": map[string]any{"dun": meta}}})
 	return id
 }
 
 func (f *fakeForms) prompt(id json.RawMessage, sid, text string) bool {
+	f.promptStarted(sid)
+	f.mu.Lock()
+	f.seq = 0 // a prompt's questions count from 1
+	f.mu.Unlock()
 	switch text {
 	case "form":
-		f.ask(id, sid, "Which colour?", fakeFormSchema())
+		f.ask(id, sid, "Which colour?", fakeFormSchema(), map[string]any{"recommended": []string{"Green"}})
 	case "formall":
-		f.ask(id, sid, "Deploy where?", fakeFormAllSchema())
+		f.ask(id, sid, "Deploy where?", fakeFormAllSchema(), map[string]any{
+			"deadline": time.Now().Add(2 * time.Minute).UTC().Format(time.RFC3339), "onTimeout": "the question closes and dun decides without your answer"})
+	case "formmulti":
+		f.ask(id, sid, "Multi-recommend test", map[string]any{"type": "object", "title": "dun asks", "properties": map[string]any{
+			"answer": map[string]any{"type": "array", "title": "Choose one or more (recommended: Green, Blue)", "items": map[string]any{"type": "string", "enum": []string{"Red", "Green", "Blue"}}, "default": []string{"Green", "Blue"}},
+			"other":  map[string]any{"type": "string", "title": "Other", "description": "Your own answer, in place of the choices", "_meta": fakeCustomMeta},
+		}}, map[string]any{"recommended": []string{"Green", "Blue"}})
 	case "formwithdraw":
-		rid := f.ask(id, sid, "Withdrawn soon?", fakeFormSchema())
+		rid := f.ask(id, sid, "Withdrawn soon?", fakeFormSchema(), nil)
 		ms := 300
 		if v := os.Getenv("ACPGW_FAKE_WITHDRAW_MS"); v != "" {
 			fmt.Sscan(v, &ms)
@@ -108,9 +134,12 @@ func (f *fakeForms) prompt(id json.RawMessage, sid, text string) bool {
 			f.send(map[string]any{"id": id, "result": map[string]any{"stopReason": "end_turn"}})
 		})
 	case "config":
-		f.send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": sid,
-			"update": map[string]any{"sessionUpdate": "config_option_update", "configOptions": f.options()}}})
+		f.mu.Lock()
+		f.usageOn = true
+		f.mu.Unlock()
+		f.publish(sid)
 		f.update(sid, "configured")
+		f.usage(sid)
 		f.send(map[string]any{"id": id, "result": map[string]any{"stopReason": "end_turn"}})
 	default:
 		return false
@@ -118,24 +147,77 @@ func (f *fakeForms) prompt(id json.RawMessage, sid, text string) bool {
 	return true
 }
 
+// publish sends the options as a config_option_update.
+func (f *fakeForms) publish(sid string) {
+	f.send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": sid,
+		"update": map[string]any{"sessionUpdate": "config_option_update", "configOptions": f.options()}}})
+}
+
+// promptStarted: every prompt. A pending goal takes the prompt's text (as
+// dun's does), and once "config" ran, each prompt uses more context.
+func (f *fakeForms) promptStarted(sid string) {
+	f.mu.Lock()
+	pending, on := f.goalPending, f.usageOn
+	f.goalPending = false
+	f.mu.Unlock()
+	if pending {
+		f.publish(sid)
+	}
+	if on {
+		f.usage(sid)
+	}
+}
+
+// usage sends a usage_update as dun does: the context and an estimated
+// cost (_meta.estimate), growing with each call.
+func (f *fakeForms) usage(sid string) {
+	f.mu.Lock()
+	f.used += 41000
+	used := f.used
+	f.mu.Unlock()
+	f.send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": sid,
+		"update": map[string]any{"sessionUpdate": "usage_update", "used": used, "size": 200000,
+			"cost": map[string]any{"amount": float64(used) * 0.000003, "currency": "USD", "_meta": map[string]any{"estimate": true}}}}})
+}
+
+// options are dun-shaped (docs/acp.md "Config options"): the model in a
+// group per provider, Thinking's named points with descriptions, Run
+// until (goal pending until the next prompt) and the turn cap, and an
+// option of the fake's own (a boolean).
 func (f *fakeForms) options() []any {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.config == nil {
-		f.config = map[string]any{"model": "anthropic/sonnet", "effort": "medium", "fast": false}
+		f.config = map[string]any{"model": "anthropic/sonnet", "effort": "2.5", "mode": "off", "turn_cap": "off", "fast": false}
 	}
 	opt := func(v, n string) map[string]any { return map[string]any{"value": v, "name": n} }
+	desc := func(v, n, d string) map[string]any { return map[string]any{"value": v, "name": n, "description": d} }
+	mode := map[string]any{"id": "mode", "name": "Run until", "category": "mode", "type": "select", "currentValue": f.config["mode"],
+		"description": "When dun stops starting turns itself (dun's /until).",
+		"options": []any{desc("off", "off", "one turn per prompt"), desc("goal", "goal", "until the goal (the next prompt) is met"),
+			desc("plan", "plan", "until the plan is drained"), desc("goal+plan", "goal+plan", "until either")}}
+	if f.goalPending {
+		mode["_meta"] = map[string]any{"dun": map[string]any{"goalPending": true}}
+	}
 	return []any{
 		map[string]any{"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": f.config["model"], "options": []any{
-			map[string]any{"group": "anthropic", "name": "Anthropic", "options": []any{opt("anthropic/opus", "Opus"), opt("anthropic/sonnet", "Sonnet")}},
-			map[string]any{"group": "local", "name": "Local", "options": []any{opt("local/qwen", "Qwen")}},
+			map[string]any{"group": "anthropic", "name": "anthropic", "options": []any{opt("anthropic/opus", "claude-opus"), opt("anthropic/sonnet", "claude-sonnet")}},
+			map[string]any{"group": "local", "name": "local", "options": []any{opt("local/qwen", "qwen3"), opt("local/slow", "slow (3s switch)"), opt("local/broken", "broken (refused)")}},
 		}},
-		map[string]any{"id": "effort", "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": f.config["effort"],
-			"options": []any{opt("low", "low"), opt("medium", "medium"), opt("high", "high")}},
+		map[string]any{"id": "effort", "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": f.config["effort"], "options": []any{
+			desc("default", "default", "nothing sent: the model's own"), desc("1.0", "lowest (1.0)", "thinking off"),
+			desc("2.5", "medium (2.5)", "medium tier: a moderate budget on this model"), desc("3.9", "highest (3.9)", "the most this model thinks")}},
+		mode,
+		map[string]any{"id": "turn_cap", "name": "Turn cap", "category": "_turn_cap", "type": "select", "currentValue": f.config["turn_cap"],
+			"description": "At most this many turns per prompt.",
+			"options":     []any{opt("off", "off"), opt("5", "5"), opt("10", "10"), opt("20", "20"), opt("50", "50")}},
 		map[string]any{"id": "fast", "name": "Fast", "type": "boolean", "currentValue": f.config["fast"]},
 	}
 }
 
+// set answers session/set_config_option as dun does: -32602 for an
+// unknown option or a value not in its list, -32603 for a switch that
+// fails (local/broken); local/slow takes 3s. session/set_mode is {}.
 func (f *fakeForms) set(id json.RawMessage, method string, params json.RawMessage) {
 	if method == "session/set_mode" {
 		f.send(map[string]any{"id": id, "result": map[string]any{}})
@@ -146,20 +228,54 @@ func (f *fakeForms) set(id json.RawMessage, method string, params json.RawMessag
 		Value    json.RawMessage `json:"value"`
 	}
 	_ = json.Unmarshal(params, &p)
-	f.options() // the defaults
-	f.mu.Lock()
-	_, known := f.config[p.ConfigID]
-	if known {
-		var v any
-		_ = json.Unmarshal(p.Value, &v)
-		f.config[p.ConfigID] = v
+	var v any
+	_ = json.Unmarshal(p.Value, &v)
+	valid := false
+	for _, o := range f.options() {
+		o := o.(map[string]any)
+		if o["id"] != p.ConfigID {
+			continue
+		}
+		if o["type"] == "boolean" {
+			_, valid = v.(bool)
+			break
+		}
+		for _, c := range o["options"].([]any) {
+			c := c.(map[string]any)
+			if subs, ok := c["options"].([]any); ok {
+				for _, g := range subs {
+					valid = valid || g.(map[string]any)["value"] == v
+				}
+			} else {
+				valid = valid || c["value"] == v
+			}
+		}
 	}
-	f.mu.Unlock()
-	if !known {
-		f.send(map[string]any{"id": id, "error": map[string]any{"code": -32602, "message": "no such option"}})
+	fail := func(code int, msg string) {
+		f.send(map[string]any{"id": id, "error": map[string]any{"code": code, "message": msg}})
+	}
+	switch {
+	case !valid:
+		fail(-32602, fmt.Sprintf("%s: %v is not one of its values", p.ConfigID, v))
+		return
+	case v == "local/broken":
+		fail(-32603, "the engine did not report the switch to local/broken in time")
 		return
 	}
-	f.send(map[string]any{"id": id, "result": map[string]any{"configOptions": f.options()}})
+	finish := func() {
+		f.mu.Lock()
+		f.config[p.ConfigID] = v
+		if p.ConfigID == "mode" {
+			f.goalPending = v == "goal" || v == "goal+plan"
+		}
+		f.mu.Unlock()
+		f.send(map[string]any{"id": id, "result": map[string]any{"configOptions": f.options()}})
+	}
+	if v == "local/slow" {
+		time.AfterFunc(3*time.Second, finish)
+		return
+	}
+	finish()
 }
 
 // answer takes a desk's answer to a form.
@@ -469,6 +585,65 @@ func TestConfigOptions(t *testing.T) {
 	id = d1.request("session/set_config_option", map[string]any{"sessionId": sid, "configId": "nope", "value": "x"})
 	if r, _ := d1.until("set answer", isResponse(id)); r.Error == nil {
 		t.Fatalf("set nope: %s", r.Result)
+	}
+	for _, c := range []struct {
+		id, value string
+		code      string
+	}{{"effort", "9.9", "-32602"}, {"model", "local/broken", "-32603"}} {
+		id = d1.request("session/set_config_option", map[string]any{"sessionId": sid, "configId": c.id, "value": c.value})
+		if r, _ := d1.until("set answer", isResponse(id)); !strings.Contains(string(r.Error), c.code) {
+			t.Fatalf("set %s %s: %s %s", c.id, c.value, r.Result, r.Error)
+		}
+	}
+	// Run until goal: pending until the next prompt, which takes it.
+	id = d1.request("session/set_config_option", map[string]any{"sessionId": sid, "configId": "mode", "value": "goal"})
+	if r, _ := d1.until("set answer", isResponse(id)); !strings.Contains(string(r.Result), `"goalPending":true`) {
+		t.Fatalf("set goal: %s %s", r.Result, r.Error)
+	}
+	seen := d1.promptAll(sid, "hello")
+	var kinds []string
+	for _, g := range seen {
+		var p struct {
+			Update struct {
+				Kind string `json:"sessionUpdate"`
+			} `json:"update"`
+		}
+		_ = json.Unmarshal(g.Params, &p)
+		kinds = append(kinds, g.Method+":"+p.Update.Kind)
+		if p.Update.Kind == "config_option_update" && strings.Contains(string(g.Params), "goalPending") {
+			t.Fatalf("still pending: %s", g.Params)
+		}
+	}
+	if !strings.Contains(strings.Join(kinds, " "), "session/update:config_option_update session/update:usage_update") {
+		t.Fatalf("the prompt's updates: %v", kinds)
+	}
+	// The usage is in the log: a later desk's replay has the last one.
+	d4 := dial(t, hs)
+	d4.init()
+	_, replay := d4.load(sid, "/tmp")
+	last := ""
+	for _, g := range replay {
+		if strings.Contains(string(g.Params), `"usage_update"`) {
+			last = string(g.Params)
+		}
+	}
+	if !strings.Contains(last, `"used":82000`) || !strings.Contains(last, `"estimate":true`) {
+		t.Fatalf("replayed usage: %s", last)
+	}
+}
+
+// A model switch that takes a while: the answer comes when it is done.
+func TestConfigSlowSwitch(t *testing.T) {
+	_, hs := newTestServer(t)
+	d := dial(t, hs)
+	d.init()
+	sid := d.newSession()
+	d.promptAll(sid, "config")
+	start := time.Now()
+	id := d.request("session/set_config_option", map[string]any{"sessionId": sid, "configId": "model", "value": "local/slow"})
+	r, _ := d.until("set answer", isResponse(id))
+	if !strings.Contains(string(r.Result), `"currentValue":"local/slow"`) || time.Since(start) < 2*time.Second {
+		t.Fatalf("slow switch after %s: %s %s", time.Since(start), r.Result, r.Error)
 	}
 }
 

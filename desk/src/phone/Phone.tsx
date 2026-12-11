@@ -14,7 +14,7 @@ import { connKey, filesHostOf, winSessionKey, winTitle } from "../hosts";
 import { EmptyDesk } from "../EmptyDesk";
 import { FolderPicker, pickFolder } from "../FolderPicker";
 import { identStyle, useWinIdent, WinIdentIcon } from "../Ident";
-import { status, type Session, type Status } from "../session";
+import { askTitle, status, type Session, type Status } from "../session";
 import { Drawer } from "../nav/Drawer";
 import { IconMenu } from "../nav/SideNav";
 import { closeSessionList, SessionList, SessionSheet, useSessionListOpen } from "../SessionList";
@@ -24,6 +24,7 @@ import { Switcher } from "../Switcher";
 import { FilesTile } from "../tiles/FilesTile";
 import { HostsTile } from "../tiles/HostsTile";
 import { SessionTile } from "../tiles/SessionTile";
+import { SettingsSheet } from "../forms/Settings";
 import { newTab } from "../term/open";
 import { closeOnPhone, go, visited } from "./actions";
 import { cards, focusedOf, step } from "./model";
@@ -70,6 +71,7 @@ export function Phone() {
   const finder = editor.useFinder();
   const [overview, setOverview] = useState(false);
   const [drawer, setDrawer] = useState(false);
+  const [settings, setSettings] = useState(false); // the session's settings sheet (forms/Settings.tsx)
   const sessionList = useSessionListOpen();
   const [streak, setStreak] = useState<{ order: string[]; at: number } | null>(null);
   const [anim, setAnim] = useState<"older" | "newer" | "fade" | "">("");
@@ -243,10 +245,18 @@ export function Phone() {
           <>
             <span className={"dot " + cl.dot} aria-label={cl.dot === "none" ? undefined : cl.dot} />
             <WinIdentIcon win={win} size={22} />
-            <div className="pTitle">
-              <strong>{cl.title}</strong>
-              <span className="mono muted">{cl.sub}</span>
-            </div>
+            {win.kind === "session" ? (
+              // The session's settings and usage: its sheet (forms/Settings.tsx).
+              <button className="pTitle pTitleBtn" aria-label={`${cl.title}: settings and usage`} aria-haspopup="dialog" onClick={() => setSettings(true)}>
+                <strong>{cl.title}</strong>
+                <span className="mono muted">{cl.sub}</span>
+              </button>
+            ) : (
+              <div className="pTitle">
+                <strong>{cl.title}</strong>
+                <span className="mono muted">{cl.sub}</span>
+              </div>
+            )}
           </>
         ) : (
           <strong className="pTitle">dun-acp</strong>
@@ -297,6 +307,7 @@ export function Phone() {
       <FolderPicker />
       <Drawer open={drawer} onOpen={openDrawer} onClose={closeDrawer} />
       <SessionSheet />
+      {settings && win?.kind === "session" && <SettingsSheet skey={winSessionKey(win)} onClose={() => setSettings(false)} />}
       {dialog && (
         <button className="pIcon pDialogClose" aria-label="Close" onClick={closeDialogs}>
           ×
@@ -469,7 +480,7 @@ function SessionPreview({ s }: { s?: Session }) {
     }
     return (
       <span key={i} className={"pLine " + it.kind}>
-        {it.text}
+        {it.kind === "form" ? it.message : it.text}
       </span>
     );
   });
@@ -477,7 +488,7 @@ function SessionPreview({ s }: { s?: Session }) {
     <span className="pPrev">
       {lines.length === 0 && <span className="muted">A new session.</span>}
       {lines}
-      {s.ask && <span className="pLine ask">{s.ask.params?.toolCall?.title ?? "The agent asks"}</span>}
+      {s.ask && <span className="pLine ask">{askTitle(s.ask)}</span>}
     </span>
   );
 }
