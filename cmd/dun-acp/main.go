@@ -40,11 +40,19 @@ const usage = `dun-acp: a desk of ACP agents on many hosts.
       Print the agents file's path and the agents in it.
   dun-acp hosts
       Print the hosts file's path and the hosts in it (never a token).
+  dun-acp mcp-shim
+      The browser's MCP server on stdio, for an agent that takes no HTTP
+      servers: the gateway offers it in session/new with its environment.
 
 Files are in $DUN_ACP_HOME, else ~/.config/dun-acp: agents.json, in the
 shape editors use:
 
   {"agent_servers": {"dun": {"command": "dun", "args": ["acp"]}}}
+
+browser.json, the browser for browser windows and agents' browser tools
+(optional: one is found on PATH or in Playwright's cache):
+
+  {"command": "/path/to/chrome", "no_sandbox": false, "cdp_url": ""}
 
 and hosts.json, the other hosts' gateways, each with the path of a file
 holding that gateway's token (its "dun-acp token"):
@@ -74,6 +82,8 @@ func main() {
 		err = agents(dir)
 	case "hosts":
 		err = hosts(dir)
+	case "mcp-shim":
+		err = acpgw.MCPShimFromEnv()
 	case "-h", "--help", "help":
 		fmt.Printf(usage, acpgw.RFDRevision)
 	default:
@@ -164,6 +174,7 @@ func serve(dir string, args []string) error {
 	if err != nil {
 		return err
 	}
+	s.SetSelfURL(selfURL(ln.Addr()))
 	srv := &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second}
 	log.Printf("dun-acp: gateway %s at http://%s, %d agents from %s, %d other hosts; token: dun-acp token", s.Name, ln.Addr(), len(cfg.Agents), cfgPath, len(hs))
 	if len(cfg.Agents) == 0 {
@@ -185,6 +196,22 @@ func serve(dir string, args []string) error {
 		err = nil
 	}
 	return err
+}
+
+// selfURL is where an agent on this host reaches the gateway: its
+// listening address, a wildcard one as loopback.
+func selfURL(a net.Addr) string {
+	host, port, err := net.SplitHostPort(a.String())
+	if err != nil {
+		return "http://" + a.String()
+	}
+	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
+		host = "127.0.0.1"
+		if ip != nil && ip.To4() == nil {
+			host = "::1"
+		}
+	}
+	return "http://" + net.JoinHostPort(host, port)
 }
 
 // callbackFor is the callback a browser on this host uses for a gateway

@@ -37,7 +37,8 @@ func TestMain(m *testing.M) {
 // ("read:CONTENT", "wrote", or "error:MESSAGE"); "locate PATH LINE" sends
 // a tool call with that location; "echo TEXT" answers TEXT in pieces;
 // "tools" runs a command with long output and edits a file; "term …" and
-// "termkill …" use terminal/* (term_test.go). session/load is not supported, so a
+// "termkill …" use terminal/* (term_test.go); "mcp" and "browse URL" …
+// use the MCP servers session/new gave it (browser_test.go). session/load is not supported, so a
 // reattach that works was the gateway's.
 func fakeAgent() {
 	in := bufio.NewScanner(os.Stdin)
@@ -49,6 +50,7 @@ func fakeAgent() {
 			"update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": text}}}})
 	}
 	n := 0
+	mcpServers := map[string]json.RawMessage{} // by session (browser_test.go's prompts)
 	var askedFor struct {
 		id  json.RawMessage
 		sid string
@@ -72,16 +74,18 @@ func fakeAgent() {
 				Text string `json:"text"`
 			} `json:"prompt"`
 			ClientCapabilities json.RawMessage `json:"clientCapabilities"`
+			MCPServers         json.RawMessage `json:"mcpServers"`
 		}
 		_ = json.Unmarshal(m.Params, &p)
 		switch m.Method {
 		case "initialize":
 			send(map[string]any{"id": m.ID, "result": map[string]any{"protocolVersion": 1,
-				"agentCapabilities": map[string]any{"loadSession": false},
+				"agentCapabilities": map[string]any{"loadSession": false, "mcpCapabilities": map[string]any{"http": true}},
 				"agentInfo":         map[string]any{"name": "fake"},
 				"_meta":             map[string]any{"sawClientCapabilities": p.ClientCapabilities}}})
 		case "session/new":
 			n++
+			mcpServers[fmt.Sprintf("s%d", n)] = p.MCPServers
 			send(map[string]any{"id": m.ID, "result": map[string]any{"sessionId": fmt.Sprintf("s%d", n),
 				"modes": map[string]any{"currentModeId": "code", "availableModes": []any{map[string]any{"id": "code", "name": "Code"}}}}})
 		case "session/load":
@@ -156,6 +160,11 @@ func fakeAgent() {
 					break
 				}
 				if fakeTerm(send, m.ID, p.SessionID, text) { // term_test.go
+					break
+				}
+				if reply, ok := fakeMCPPrompt(text, mcpServers[p.SessionID]); ok {
+					update(p.SessionID, reply)
+					send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
 					break
 				}
 				update(p.SessionID, "hi")

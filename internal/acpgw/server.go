@@ -49,11 +49,12 @@ type Server struct {
 
 	oidc *signIn // signin.go; nil: sign-in is off
 
-	mu     sync.Mutex
-	agents map[string]*Agent
-	names  []string
-	hub    *fileHub // the file API's (files.go)
-	terms  *termHub // agents' terminals and the person's shells (term.go, shell.go)
+	mu       sync.Mutex
+	agents   map[string]*Agent
+	names    []string
+	hub      *fileHub    // the file API's (files.go)
+	terms    *termHub    // agents' terminals and the person's shells (term.go, shell.go)
+	browsers *browserHub // cobrowsing (browser.go)
 
 	routes      []hostRoute        // host-scoped routes (hosts.go)
 	remotes     map[string]*remote // the other hosts, by name (hosts.go)
@@ -68,10 +69,12 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s := &Server{Token: token, Logf: logf, agents: map[string]*Agent{}, names: cfg.Names()}
 	s.hub = newFileHub(s.roots, logf)
 	s.terms = newTermHub(logf)
+	s.browsers = newBrowserHub(s)
 	for _, n := range s.names {
 		s.agents[n] = newAgent(n, cfg.Agents[n], logf)
 		s.agents[n].files = s.hub
 		s.agents[n].terms = s.terms
+		s.agents[n].browser = s.browsers
 	}
 	s.Name, _ = DefaultName()
 	if s.Name == "" {
@@ -84,6 +87,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/a/", s.serveACPRoute)
 	s.hostRoute("/fs/", s.serveFiles)
 	s.hostRoute("/term/", s.serveTerm)
+	s.hostRoute("/browser/", s.serveBrowser) // browserhttp.go
 	return s
 }
 
@@ -289,6 +293,7 @@ func (s *Server) Close() {
 	}
 	s.hub.close()
 	s.terms.close()
+	s.browsers.closeAll()
 }
 
 // conn is one desk's WebSocket.

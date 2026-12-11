@@ -1,0 +1,741 @@
+package acpgw
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+// The cobrowsing tests run a real headless browser (FindBrowser's: on
+// PATH or Playwright's), skipped with a message where there is none. They
+// load only their own pages on 127.0.0.1, so they run it without its
+// sandbox, which Ubuntu 23.10 and later do not let it set up.
+
+func needBrowser(t *testing.T) string {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("a real browser: not in -short")
+	}
+	bin, err := FindBrowser(BrowserConfig{})
+	if err != nil {
+		t.Skipf("no browser for the cobrowsing tests (%v): install Chromium, or npx playwright install chromium-headless-shell", err)
+	}
+	return bin
+}
+
+func browserGateway(t *testing.T) (*Server, *httptest.Server) {
+	t.Helper()
+	bin := needBrowser(t)
+	s, hs := newTestServer(t)
+	s.SetBrowserConfig(BrowserConfig{Command: bin, NoSandbox: true})
+	s.SetSelfURL(hs.URL)
+	return s, hs
+}
+
+// testPages is a page with a button, a field and a form posting to
+// another origin (other), which answers "posted".
+func testPages(t *testing.T) (page, other *httptest.Server) {
+	t.Helper()
+	other = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_ = r.ParseForm()
+		fmt.Fprintf(w, `<!doctype html><title>Posted</title><p id=got>posted %s q=%s</p>`, r.Method, r.FormValue("q"))
+	}))
+	t.Cleanup(other.Close)
+	page = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		if r.URL.Path == "/two" {
+			fmt.Fprint(w, `<!doctype html><title>Two</title><h1>Page two</h1>`)
+			return
+		}
+		fmt.Fprintf(w, `<!doctype html><title>Test page</title>
+<h1>Cobrowse test</h1>
+<p id=out>not yet</p>
+<button id=go onclick="document.getElementById('out').textContent='clicked'">Go</button>
+<input id=name name=name placeholder="Your name">
+<form id=f method=post action="%s/submit"><input name=q value=hello><button id=send type=submit>Send</button></form>
+<a href="/two">Two</a>`, other.URL)
+	}))
+	t.Cleanup(page.Close)
+	return page, other
+}
+
+func postJSON(t *testing.T, u, body string) (int, []byte) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, u, strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer tok")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, b
+}
+
+// viewer is a test desk on a window's WebSocket.
+type viewer struct {
+	t  *testing.T
+	ws *websocket.Conn
+}
+
+type viewerOut struct {
+	T       string          `json:"t"`
+	URL     string          `json:"url"`
+	Title   string          `json:"title"`
+	Loading bool            `json:"loading"`
+	Driver  string          `json:"driver"`
+	Data    string          `json:"data"`
+	Meta    json.RawMessage `json:"meta"`
+	Message string          `json:"message"`
+	Asks    []askView       `json:"asks"`
+	Gone    string          `json:"gone"`
+}
+
+func dialViewer(t *testing.T, base, path string) *viewer {
+	t.Helper()
+	ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(base, "http")+path, http.Header{"Authorization": {"Bearer tok"}})
+	if err != nil {
+		t.Fatalf("viewer: %v", err)
+	}
+	t.Cleanup(func() { ws.Close() })
+	return &viewer{t, ws}
+}
+
+func (v *viewer) send(m map[string]any) {
+	if err := v.ws.WriteJSON(m); err != nil {
+		v.t.Fatal(err)
+	}
+}
+
+func (v *viewer) until(what string, f func(viewerOut) bool) viewerOut {
+	v.t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		_ = v.ws.SetReadDeadline(deadline)
+		var m viewerOut
+		if err := v.ws.ReadJSON(&m); err != nil {
+			v.t.Fatalf("waiting for %s: %v", what, err)
+		}
+		if f(m) {
+			return m
+		}
+	}
+	v.t.Fatalf("no %s", what)
+	return viewerOut{}
+}
+
+// poll waits for the page's expression to be want.
+func poll(t *testing.T, w *bwin, expr, want string) {
+	t.Helper()
+	var last string
+	for i := 0; i < 100; i++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		v, err := w.eval(ctx, expr)
+		cancel()
+		if err == nil {
+			last = jsonString(v)
+			if last == want {
+				return
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("%s: %q, want %q", expr, last, want)
+}
+
+func TestBrowserWindow(t *testing.T) {
+	s, hs := browserGateway(t)
+	page, _ := testPages(t)
+	code, b := postJSON(t, hs.URL+"/browser/windows", "{}")
+	if code != http.StatusOK {
+		t.Fatalf("new window: %d %s", code, b)
+	}
+	var info winInfo
+	_ = json.Unmarshal(b, &info)
+	if info.Driver != "person" || info.Agent != "" {
+		t.Errorf("a person's window: %+v", info)
+	}
+	v := dialViewer(t, hs.URL, "/browser/windows/"+info.ID+"/ws")
+	v.send(map[string]any{"t": "resize", "w": 800, "h": 600, "dpr": 1})
+	v.send(map[string]any{"t": "nav", "url": strings.TrimPrefix(page.URL, "http://")}) // as typed in the URL bar
+	// The page's state and a frame of it at the tile's size, in either order.
+	var f viewerOut
+	loaded := false
+	v.until("the page loaded and a frame of it", func(m viewerOut) bool {
+		if m.T == "frame" && strings.Contains(string(m.Meta), `"deviceWidth":800`) {
+			f = m
+		}
+		loaded = loaded || (m.T == "state" && m.URL == page.URL+"/" && m.Title == "Test page" && !m.Loading)
+		return loaded && f.Data != ""
+	})
+	if jpg, err := base64.StdEncoding.DecodeString(f.Data); err != nil || !bytes.HasPrefix(jpg, []byte{0xff, 0xd8}) {
+		t.Fatalf("frame: not a JPEG (%v)", err)
+	}
+	var meta struct {
+		W float64 `json:"deviceWidth"`
+		H float64 `json:"deviceHeight"`
+	}
+	_ = json.Unmarshal(f.Meta, &meta)
+	if meta.W != 800 || meta.H != 600 {
+		t.Errorf("frame at %gx%g, want the tile's 800x600", meta.W, meta.H)
+	}
+
+	w := s.browsers.window(info.ID)
+	ctx := context.Background()
+	p, err := w.locate(ctx, "#go", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, typ := range []string{"mousePressed", "mouseReleased"} {
+		v.send(map[string]any{"t": "mouse", "type": typ, "x": p.X, "y": p.Y, "button": "left", "clickCount": 1})
+	}
+	poll(t, w, "document.getElementById('out').textContent", "clicked")
+	p, _ = w.locate(ctx, "#name", "")
+	for _, typ := range []string{"mousePressed", "mouseReleased"} {
+		v.send(map[string]any{"t": "mouse", "type": typ, "x": p.X, "y": p.Y, "button": "left", "clickCount": 1})
+	}
+	v.send(map[string]any{"t": "text", "text": "Ada"})
+	v.send(map[string]any{"t": "key", "type": "keyDown", "key": "!", "code": "Digit1", "text": "!", "keyCode": 49})
+	v.send(map[string]any{"t": "key", "type": "keyUp", "key": "!", "code": "Digit1", "keyCode": 49})
+	poll(t, w, "document.getElementById('name').value", "Ada!")
+
+	// The URL bar's history.
+	v.send(map[string]any{"t": "nav", "url": page.URL + "/two"})
+	v.until("page two", func(m viewerOut) bool { return m.T == "state" && m.Title == "Two" })
+	v.send(map[string]any{"t": "back"})
+	v.until("back", func(m viewerOut) bool { return m.T == "state" && m.URL == page.URL+"/" })
+	v.send(map[string]any{"t": "nav", "url": "file:///etc/passwd"})
+	v.until("file: refused", func(m viewerOut) bool { return m.T == "error" && strings.Contains(m.Message, "only http and https") })
+
+	// Closing a window closes its page only.
+	_, b = postJSON(t, hs.URL+"/browser/windows", "{}")
+	var second winInfo
+	_ = json.Unmarshal(b, &second)
+	proc := s.browsers.proc
+	req, _ := http.NewRequest(http.MethodDelete, hs.URL+"/browser/windows/"+info.ID, nil)
+	req.Header.Set("Authorization", "Bearer tok")
+	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("close: %v %v", err, resp)
+	}
+	v.until("closed", func(m viewerOut) bool { return m.T == "state" && m.Gone != "" })
+	w2 := s.browsers.window(second.ID)
+	if w2 == nil || s.browsers.proc != proc {
+		t.Fatal("closing one window took the other, or the browser")
+	}
+	if err := w2.navigate(ctx, page.URL+"/two"); err != nil {
+		t.Fatalf("the other window: %v", err)
+	}
+	poll(t, w2, "document.title", "Two")
+	if s.browsers.launches != 1 {
+		t.Errorf("%d browsers started, want 1 for every window", s.browsers.launches)
+	}
+
+	// Nothing outlives the gateway.
+	pid := proc.cmd.Process.Pid
+	s.browsers.closeAll()
+	select {
+	case <-proc.exited:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the browser outlived the gateway")
+	}
+	if err := syscall.Kill(pid, 0); err == nil {
+		t.Errorf("browser pid %d still there", pid)
+	}
+}
+
+// mcpCall posts one JSON-RPC request to an MCP endpoint.
+func mcpCall(endpoint, auth, method string, params any) (int, json.RawMessage, error) {
+	b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+	req, _ := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(b))
+	req.Header.Set("Content-Type", "application/json")
+	if auth != "" {
+		req.Header.Set("Authorization", auth)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, body, nil
+}
+
+type toolResult struct {
+	Content []struct {
+		Type     string `json:"type"`
+		Text     string `json:"text"`
+		Data     string `json:"data"`
+		MimeType string `json:"mimeType"`
+	} `json:"content"`
+	IsError bool `json:"isError"`
+}
+
+func (r toolResult) text() string {
+	var out []string
+	for _, c := range r.Content {
+		if c.Type == "text" {
+			out = append(out, c.Text)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// callTool is tools/call on an MCP endpoint.
+func callTool(endpoint, auth, name string, args map[string]any) (toolResult, error) {
+	code, body, err := mcpCall(endpoint, auth, "tools/call", map[string]any{"name": name, "arguments": args})
+	if err != nil {
+		return toolResult{}, err
+	}
+	var r struct {
+		Result toolResult `json:"result"`
+		Error  *mcpError  `json:"error"`
+	}
+	if err := json.Unmarshal(body, &r); err != nil || code != http.StatusOK {
+		return toolResult{}, fmt.Errorf("%d %s", code, body)
+	}
+	if r.Error != nil {
+		return toolResult{}, fmt.Errorf("%s", r.Error.Message)
+	}
+	return r.Result, nil
+}
+
+// httpServer is the Streamable HTTP server in an mcpServers list.
+func httpServer(servers json.RawMessage) (endpoint, auth string) {
+	var ss []struct {
+		Type    string `json:"type"`
+		Name    string `json:"name"`
+		URL     string `json:"url"`
+		Headers []struct {
+			Name  string `json:"name"`
+			Value string `json:"value"`
+		} `json:"headers"`
+	}
+	_ = json.Unmarshal(servers, &ss)
+	for _, s := range ss {
+		if s.Type == "http" && s.Name == mcpServerName {
+			for _, h := range s.Headers {
+				if h.Name == "Authorization" {
+					auth = h.Value
+				}
+			}
+			return s.URL, auth
+		}
+	}
+	return "", ""
+}
+
+// fakeMCPPrompt is the fake agent's browser prompts, through the MCP
+// server session/new gave it: "mcp" answers the mcpServers it got;
+// "browse URL" navigates and reads; "bclick TEXT" clicks; "beval SCRIPT"
+// runs script (the person is asked); "bshot" takes a screenshot.
+func fakeMCPPrompt(text string, servers json.RawMessage) (string, bool) {
+	cmd, arg, _ := strings.Cut(text, " ")
+	tools := map[string]func() (string, map[string]any){
+		"browse": func() (string, map[string]any) { return "browser_navigate", map[string]any{"url": arg} },
+		"bclick": func() (string, map[string]any) { return "browser_click", map[string]any{"text": arg} },
+		"beval":  func() (string, map[string]any) { return "browser_eval", map[string]any{"script": arg} },
+		"bshot":  func() (string, map[string]any) { return "browser_screenshot", map[string]any{} },
+		"bread":  func() (string, map[string]any) { return "browser_read", map[string]any{} },
+	}
+	if cmd == "mcp" {
+		return "mcp:" + string(servers), true
+	}
+	tool := tools[cmd]
+	if tool == nil {
+		return "", false
+	}
+	endpoint, auth := httpServer(servers)
+	if endpoint == "" {
+		return "error:no browser MCP server offered", true
+	}
+	if _, _, err := mcpCall(endpoint, auth, "initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "fake"}}); err != nil {
+		return "error:" + err.Error(), true
+	}
+	name, args := tool()
+	r, err := callTool(endpoint, auth, name, args)
+	if err != nil {
+		return "error:" + err.Error(), true
+	}
+	if cmd == "browse" && !r.IsError {
+		if r2, err := callTool(endpoint, auth, "browser_read", map[string]any{"max_chars": 400}); err == nil {
+			r = r2
+		}
+	}
+	out := r.text()
+	for _, c := range r.Content {
+		if c.Type == "image" {
+			out += fmt.Sprintf(" [%s image, %d base64 characters]", c.MimeType, len(c.Data))
+		}
+	}
+	if r.IsError {
+		return "tool error: " + out, true
+	}
+	return "tool: " + out, true
+}
+
+// waitAsk waits for a question in w and answers it.
+type askView struct{ ID, Kind, Origin, Detail string }
+
+func waitAsk(t *testing.T, w *bwin, kind, choice string) askView {
+	t.Helper()
+	for i := 0; i < 200; i++ {
+		w.mu.Lock()
+		var a *bask
+		if len(w.asks) > 0 {
+			a = w.asks[0]
+		}
+		w.mu.Unlock()
+		if a != nil {
+			if a.Kind != kind {
+				t.Fatalf("asked %s, want %s", a.Kind, kind)
+			}
+			w.answer(a.ID, choice)
+			return askView{ID: a.ID, Kind: a.Kind, Origin: a.Origin, Detail: a.Detail}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("no %s question", kind)
+	return askView{}
+}
+
+func TestBrowserMCP(t *testing.T) {
+	s, hs := browserGateway(t)
+	page, other := testPages(t)
+	d := dial(t, hs)
+	d.init()
+	sid := d.newSession()
+	d.request("session/prompt", prompt(sid, "mcp"))
+	g, _ := d.until("the agent's mcpServers", func(g got) bool { return strings.HasPrefix(chunkText(g), "agent_message_chunk:mcp:") })
+	servers := json.RawMessage(strings.TrimPrefix(chunkText(g), "agent_message_chunk:mcp:"))
+	endpoint, auth := httpServer(servers)
+	if endpoint != hs.URL+"/browser/mcp" || !strings.HasPrefix(auth, "Bearer ") || len(auth) < 40 {
+		t.Fatalf("offered %s", servers)
+	}
+
+	// The secret, and nothing else, opens it.
+	for _, a := range []string{"", "Bearer tok", "Bearer nope"} {
+		if code, _, _ := mcpCall(endpoint, a, "tools/list", nil); code != http.StatusUnauthorized {
+			t.Errorf("with %q: %d, want 401", a, code)
+		}
+	}
+	code, body, _ := mcpCall(endpoint, auth, "initialize", map[string]any{"protocolVersion": "2025-06-18"})
+	if code != http.StatusOK || !strings.Contains(string(body), `"protocolVersion":"2025-06-18"`) {
+		t.Fatalf("initialize: %d %s", code, body)
+	}
+	_, body, _ = mcpCall(endpoint, auth, "tools/list", nil)
+	for _, n := range []string{"browser_navigate", "browser_back", "browser_click", "browser_type", "browser_press", "browser_scroll", "browser_read", "browser_screenshot", "browser_eval", "browser_wait"} {
+		if !strings.Contains(string(body), `"`+n+`"`) {
+			t.Errorf("tools/list has no %s", n)
+		}
+	}
+
+	r, err := callTool(endpoint, auth, "browser_navigate", map[string]any{"url": page.URL})
+	if err != nil || r.IsError || !strings.Contains(r.text(), "Test page") {
+		t.Fatalf("navigate: %v %+v", err, r)
+	}
+	// The desk is told, so the window opens beside the session.
+	g, _ = d.until("the browser note", isMethod(noteBrowser))
+	w := s.browsers.sessionWindow("fake", sid)
+	if w == nil || !strings.Contains(string(g.Params), w.ID) || !strings.Contains(string(g.Params), `"opened"`) {
+		t.Fatalf("note %s for window %v", g.Params, w)
+	}
+	if w.info().Driver != "agent" {
+		t.Error("the agent's window is not driven by the agent")
+	}
+
+	r, _ = callTool(endpoint, auth, "browser_read", nil)
+	for _, want := range []string{"Cobrowse test", "not yet", `button "Go"  [#go]`, `[#name]`, "POST " + other.URL + "/submit", "→ /two"} {
+		if !strings.Contains(r.text(), want) {
+			t.Errorf("read has no %q:\n%s", want, r.text())
+		}
+	}
+	if r, _ = callTool(endpoint, auth, "browser_click", map[string]any{"selector": "#go"}); r.IsError {
+		t.Fatalf("click: %s", r.text())
+	}
+	poll(t, w, "document.getElementById('out').textContent", "clicked")
+	if r, _ = callTool(endpoint, auth, "browser_type", map[string]any{"selector": "#name", "text": "Grace"}); r.IsError {
+		t.Fatalf("type: %s", r.text())
+	}
+	if r, _ = callTool(endpoint, auth, "browser_press", map[string]any{"key": "Shift+A"}); r.IsError {
+		t.Fatalf("press: %s", r.text())
+	}
+	poll(t, w, "document.getElementById('name').value", "GraceA")
+	r, _ = callTool(endpoint, auth, "browser_click", map[string]any{"text": "Two"})
+	if !strings.Contains(r.text(), "/two") {
+		t.Errorf("click by text: %s", r.text())
+	}
+	if r, _ = callTool(endpoint, auth, "browser_back", nil); !strings.Contains(r.text(), "Test page") {
+		t.Errorf("back: %s", r.text())
+	}
+	r, _ = callTool(endpoint, auth, "browser_screenshot", nil)
+	if len(r.Content) == 0 || r.Content[0].Type != "image" || r.Content[0].MimeType != "image/png" {
+		t.Fatalf("screenshot: %+v", r)
+	}
+	if png, _ := base64.StdEncoding.DecodeString(r.Content[0].Data); !bytes.HasPrefix(png, []byte("\x89PNG")) {
+		t.Error("screenshot: not a PNG")
+	}
+	if r, _ = callTool(endpoint, auth, "browser_wait", map[string]any{"selector": "#send", "timeout_ms": 2000}); r.IsError {
+		t.Errorf("wait: %s", r.text())
+	}
+	if r, _ = callTool(endpoint, auth, "browser_wait", map[string]any{"selector": "#nothing", "timeout_ms": 300}); !r.IsError {
+		t.Error("wait for nothing did not fail")
+	}
+
+	// Script asks first: refused, then allowed for the site, then not asked.
+	evalAsync := func(script string) chan toolResult {
+		ch := make(chan toolResult, 1)
+		go func() { r, _ := callTool(endpoint, auth, "browser_eval", map[string]any{"script": script}); ch <- r }()
+		return ch
+	}
+	ch := evalAsync("document.title")
+	a := waitAsk(t, w, "script", "refuse")
+	if a.Origin != page.URL || a.Detail != "document.title" {
+		t.Errorf("asked %+v", a)
+	}
+	if r = <-ch; !r.IsError || !strings.Contains(r.text(), "refused") {
+		t.Errorf("refused eval: %+v", r)
+	}
+	ch = evalAsync("1 + 1")
+	waitAsk(t, w, "script", "site")
+	if r = <-ch; r.IsError || r.text() != "2" {
+		t.Errorf("allowed eval: %+v", r)
+	}
+	if r, _ = callTool(endpoint, auth, "browser_eval", map[string]any{"script": "Promise.resolve({a: [1, 'x']})"}); r.text() != `{"a":[1,"x"]}` {
+		t.Errorf("eval once allowed for the site: %+v", r)
+	}
+
+	// A form posted to a site the window has not been to asks; refused, it
+	// does not go.
+	clickAsync := func() chan toolResult {
+		ch := make(chan toolResult, 1)
+		go func() {
+			r, _ := callTool(endpoint, auth, "browser_click", map[string]any{"selector": "#send"})
+			ch <- r
+		}()
+		return ch
+	}
+	ch = clickAsync()
+	a = waitAsk(t, w, "post", "refuse")
+	if a.Origin != other.URL || !strings.HasPrefix(a.Detail, "POST "+other.URL+"/submit") {
+		t.Errorf("asked %+v", a)
+	}
+	if r = <-ch; !strings.Contains(r.text(), "refused") {
+		t.Errorf("refused post: %+v", r)
+	}
+	if strings.HasPrefix(w.info().URL, other.URL) && w.info().Title == "Posted" {
+		t.Error("the refused form was posted")
+	}
+	_, _ = callTool(endpoint, auth, "browser_navigate", map[string]any{"url": page.URL})
+	ch = clickAsync()
+	waitAsk(t, w, "post", "once")
+	if r = <-ch; !strings.Contains(r.text(), "Posted") {
+		t.Errorf("allowed post: %+v", r)
+	}
+	poll(t, w, "document.getElementById('got').textContent", "posted POST q=hello")
+
+	// Taken over: actions are refused, reading is not.
+	_ = w.personInput(context.Background(), viewerMsg{T: "take"})
+	if r, _ = callTool(endpoint, auth, "browser_navigate", map[string]any{"url": page.URL}); !r.IsError || !strings.Contains(r.text(), "taken over") {
+		t.Errorf("navigate while taken over: %+v", r)
+	}
+	if r, _ = callTool(endpoint, auth, "browser_read", nil); r.IsError {
+		t.Errorf("read while taken over: %+v", r)
+	}
+	_ = w.personInput(context.Background(), viewerMsg{T: "give"})
+	if r, _ = callTool(endpoint, auth, "browser_navigate", map[string]any{"url": page.URL}); r.IsError {
+		t.Errorf("navigate once given back: %+v", r)
+	}
+
+	// The desk's "Browser" for the session is the same window.
+	_, b := postJSON(t, hs.URL+"/browser/windows", `{"agent":"fake","sessionId":"`+sid+`"}`)
+	var info winInfo
+	_ = json.Unmarshal(b, &info)
+	if info.ID != w.ID {
+		t.Errorf("the session's window again: %s, want %s", info.ID, w.ID)
+	}
+}
+
+// The fake agent drives the browser through the MCP server it was given,
+// as any ACP agent would.
+func TestBrowserFakeAgent(t *testing.T) {
+	_, hs := browserGateway(t)
+	page, _ := testPages(t)
+	d := dial(t, hs)
+	d.init()
+	sid := d.newSession()
+	id := d.request("session/prompt", prompt(sid, "browse "+page.URL))
+	g, seen := d.until("the reply", func(g got) bool { return strings.HasPrefix(chunkText(g), "agent_message_chunk:tool") })
+	if !strings.Contains(chunkText(g), "Cobrowse test") {
+		t.Errorf("browse: %s", chunkText(g))
+	}
+	noted := false
+	for _, x := range seen {
+		noted = noted || x.Method == noteBrowser
+	}
+	if !noted {
+		t.Error("no browser note before the reply")
+	}
+	d.until("the turn's end", isResponse(id))
+}
+
+func TestOfferBrowser(t *testing.T) {
+	h := &browserHub{mcp: map[string]*mcpBinding{}, selfURL: "http://127.0.0.1:7477", shimExe: "/bin/dun-acp"}
+	a := &Agent{Name: "x", browser: h}
+	m := msg{"jsonrpc": rawString("2.0"), "id": rawString("1"), "method": rawString("session/new"),
+		"params": json.RawMessage(`{"cwd":"/tmp","mcpServers":[{"name":"mine","command":"m","args":[],"env":[]}]}`)}
+
+	// No mcpCapabilities.http: the stdio shim, which every agent takes.
+	a.initRes = json.RawMessage(`{"agentCapabilities":{}}`)
+	out, secret := a.offerBrowser(m, "")
+	var p struct {
+		MCPServers []map[string]any `json:"mcpServers"`
+	}
+	_ = json.Unmarshal(out["params"], &p)
+	if secret == "" || len(p.MCPServers) != 2 || p.MCPServers[0]["name"] != "mine" {
+		t.Fatalf("offer: %s", out["params"])
+	}
+	shim := p.MCPServers[1]
+	if shim["command"] != "/bin/dun-acp" || fmt.Sprint(shim["args"]) != "[mcp-shim]" || shim["type"] != nil ||
+		!strings.Contains(string(mustJSON(shim["env"])), secret) || !strings.Contains(string(mustJSON(shim["env"])), "http://127.0.0.1:7477/browser/mcp") {
+		t.Errorf("stdio offer: %v", shim)
+	}
+	if b, ok := h.binding(secret); !ok || b.sid != "" {
+		t.Errorf("binding before the answer: %+v %v", b, ok)
+	}
+	h.bindMCP(secret, "x", "", "s9", false)
+	if b, _ := h.binding(secret); b.sid != "s9" || b.agent != "x" {
+		t.Errorf("bound to %+v", b)
+	}
+	if again, s2 := a.offerBrowser(out, ""); s2 != "" || string(again["params"]) != string(out["params"]) {
+		t.Error("offered twice")
+	}
+
+	// HTTP when the agent says it takes it.
+	a.initRes = json.RawMessage(`{"agentCapabilities":{"mcpCapabilities":{"http":true}}}`)
+	out, secret = a.offerBrowser(m, "s1")
+	_ = json.Unmarshal(out["params"], &p)
+	srv := p.MCPServers[1]
+	if srv["type"] != "http" || srv["url"] != "http://127.0.0.1:7477/browser/mcp" || !strings.Contains(string(mustJSON(srv["headers"])), "Bearer "+secret) {
+		t.Errorf("http offer: %v", srv)
+	}
+	h.bindMCP(secret, "x", "s1", "", true)
+	if _, ok := h.binding(secret); ok {
+		t.Error("a refused session's secret is kept")
+	}
+
+	// A gateway that does not know its URL offers nothing.
+	h.selfURL = ""
+	if out, s := a.offerBrowser(m, ""); s != "" || string(out["params"]) != string(m["params"]) {
+		t.Error("offered with no URL")
+	}
+}
+
+func TestMCPShim(t *testing.T) {
+	var mu sync.Mutex
+	var auths, sessions []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		auths = append(auths, r.Header.Get("Authorization"))
+		sessions = append(sessions, r.Header.Get("Mcp-Session-Id"))
+		mu.Unlock()
+		var m struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&m)
+		if len(m.ID) == 0 {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		if m.Method == "initialize" {
+			w.Header().Set("Mcp-Session-Id", "sess1")
+		}
+		if m.Method == "boom" {
+			http.Error(w, "no", http.StatusInternalServerError)
+			return
+		}
+		fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"m":%q}}`+"\n", m.ID, m.Method)
+	}))
+	defer srv.Close()
+	in := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize"}` + "\n")
+	var out bytes.Buffer
+	if err := RunMCPShim(in, &out, srv.URL, "sec"); err != nil {
+		t.Fatal(err)
+	}
+	in = strings.NewReader(`{"jsonrpc":"2.0","method":"notifications/initialized"}` + "\n" + `{"jsonrpc":"2.0","id":2,"method":"boom"}` + "\n")
+	if err := RunMCPShim(in, &out, srv.URL, "sec"); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 2 || !strings.Contains(lines[0], `"m":"initialize"`) || !strings.Contains(lines[1], `"id":2`) || !strings.Contains(lines[1], `"error"`) {
+		t.Errorf("shim wrote:\n%s", out.String())
+	}
+	for _, a := range auths {
+		if a != "Bearer sec" {
+			t.Errorf("auth %q", a)
+		}
+	}
+	if err := RunMCPShim(strings.NewReader(""), &out, "", ""); err == nil {
+		t.Error("no URL: no error")
+	}
+}
+
+func TestBrowserRelay(t *testing.T) {
+	bin := needBrowser(t)
+	desk, deskHS, remote, _, logs := twoHosts(t)
+	remote.SetBrowserConfig(BrowserConfig{Command: bin, NoSandbox: true})
+	page, _ := testPages(t)
+	code, b := postJSON(t, deskHS.URL+"/h/remote/browser/windows", "{}")
+	if code != http.StatusOK {
+		t.Fatalf("a window on remote: %d %s", code, b)
+	}
+	var info winInfo
+	_ = json.Unmarshal(b, &info)
+	if remote.browsers.window(info.ID) == nil || desk.browsers.window(info.ID) != nil || desk.browsers.proc != nil {
+		t.Fatal("the window is not on the remote host's browser")
+	}
+	v := dialViewer(t, deskHS.URL, "/h/remote/browser/windows/"+info.ID+"/ws")
+	v.send(map[string]any{"t": "resize", "w": 640, "h": 480, "dpr": 1})
+	v.send(map[string]any{"t": "nav", "url": page.URL})
+	loaded, framed := false, false
+	v.until("the page and a frame, through the relay", func(m viewerOut) bool {
+		loaded = loaded || (m.T == "state" && m.Title == "Test page")
+		framed = framed || (m.T == "frame" && len(m.Data) > 100)
+		return loaded && framed
+	})
+	if code, _ := postJSON(t, deskHS.URL+"/h/nowhere/browser/windows", "{}"); code != http.StatusNotFound {
+		t.Errorf("an unknown host: %d", code)
+	}
+	noToken(t, "logs", logs.String())
+}
+
+func TestNormalizeURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"example.com":            "https://example.com",
+		"localhost:5173/x":       "http://localhost:5173/x",
+		"127.0.0.1:8080":         "http://127.0.0.1:8080",
+		"http://a.b/c?d#e":       "http://a.b/c?d#e",
+		"about:blank":            "about:blank",
+		"file:///etc/passwd":     "",
+		"javascript:alert(1)":    "",
+		"  https://x.example/  ": "https://x.example/",
+	} {
+		got, err := normalizeURL(in)
+		if (want == "") != (err != nil) || got != want {
+			t.Errorf("%q: %q %v, want %q", in, got, err, want)
+		}
+	}
+}

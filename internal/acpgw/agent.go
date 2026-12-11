@@ -42,11 +42,12 @@ var initTimeout = 60 * time.Second
 // Agent is one configured agent: its process (started on first use), and
 // the sessions on it. One process serves every desk.
 type Agent struct {
-	Name  string
-	cfg   AgentConfig
-	logf  func(string, ...any)
-	files *fileHub // answers the agent's fs/* (fsagent.go)
-	terms *termHub // answers its terminal/* (term.go)
+	Name    string
+	cfg     AgentConfig
+	logf    func(string, ...any)
+	files   *fileHub    // answers the agent's fs/* (fsagent.go)
+	terms   *termHub    // answers its terminal/* (term.go)
+	browser *browserHub // the browser offered to its sessions (browsermcp.go)
 
 	mu       sync.Mutex
 	proc     *process
@@ -66,6 +67,7 @@ type outReq struct {
 	method string
 	sid    string
 	cwd    string   // session/new's and session/load's
+	mcp    string   // the browser MCP secret offered in it (browsermcp.go)
 	init   chan msg // the gateway's own initialize
 }
 
@@ -393,8 +395,12 @@ func (a *Agent) fromClient(c peer, m msg) {
 			a.notePrompt(c, s, m)
 		}
 	}
+	var mcp string
+	if method == "session/new" || method == "session/load" {
+		m, mcp = a.offerBrowser(m, sid)
+	}
 	id := a.gid()
-	a.out[idKey(id)] = &outReq{from: c, id: m["id"], method: method, sid: sid, cwd: paramCwd(m)}
+	a.out[idKey(id)] = &outReq{from: c, id: m["id"], method: method, sid: sid, cwd: paramCwd(m), mcp: mcp}
 	if err := a.toAgent(m.withID(id)); err != nil {
 		delete(a.out, idKey(id))
 		c.send(errorResponse(m["id"], codeInternal, err.Error()))
@@ -505,6 +511,9 @@ func (a *Agent) ask(r *inReq) {
 // what the session's later desks need.
 func (a *Agent) answered(o *outReq, m msg) {
 	_, failed := m["error"]
+	if o.mcp != "" {
+		a.browser.bindMCP(o.mcp, a.Name, o.sid, m.sessionID(), failed)
+	}
 	switch o.method {
 	case "session/new", "session/load":
 		if failed {
