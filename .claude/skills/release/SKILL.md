@@ -114,8 +114,9 @@ When Carl says to release vX.Y.Z (in this conversation):
 3. Tag the clean commit: `git tag -a vX.Y.Z -m "dun vX.Y.Z"`; push main and the
    tag: `git push origin main vX.Y.Z`.
 4. **Stage:** `make stage VERSION=vX.Y.Z` (HEAD must be the pushed tag, the
-   tree clean). It builds (`make dist`) and uploads a DRAFT release with an
-   unsigned manifest; clients never see drafts. The tests ran in section 4;
+   tree clean). It builds (`make dist`: dun and dun-acp, each per platform,
+   with dun-acp's desk built by `make desk`) and uploads a DRAFT release
+   with an unsigned manifest that lists both; clients never see drafts. The tests ran in section 4;
    `gh workflow run release.yml -f version=vX.Y.Z` does the same build in CI
    when this machine cannot.
 5. **Sign and publish: Carl approves.** `make release VERSION=vX.Y.Z` checks
@@ -130,6 +131,12 @@ When Carl says to release vX.Y.Z (in this conversation):
    page, 1Password fills dun's key, and his browser signs. YES=1 because his
    signing IS the yes; never sign any other way on his behalf.
    Report the release URL once it is published.
+6. **dun-acp deploys itself.** Publishing is the deploy (Carl 2026-12-11):
+   every installed dun-acp, the hz box included, runs `dun-acp update` from
+   its timer within the hour and restarts onto the release
+   (docs/relay.md "Updating"). After publishing, check that hz took it:
+   the app's System dialog shows `dun-acp vX.Y.Z`, or on hz
+   `journalctl --user -u dun-acp-update`. Nothing is copied to hz by hand.
 
 ## 6. Report
 

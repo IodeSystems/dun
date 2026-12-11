@@ -9,6 +9,7 @@
 package relay
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/subtle"
@@ -78,6 +79,16 @@ type Server struct {
 	// MetricsToken guards /metrics (Authorization: Bearer); "" turns
 	// /metrics off.
 	MetricsToken string
+	// Version is the serving dun-acp's version and Release whether it is a
+	// signed release's build; /relay/info reports both, and the app shows
+	// them ("development build" when Release is false).
+	Version string
+	Release bool
+	// ReleaseKeys are the minisign public key lines (base64) a release
+	// manifest must be signed with: the binary's own pinned keys. /install.sh
+	// carries them, and checks the manifest's signature with them before it
+	// installs anything (docs/relay.md "Updating").
+	ReleaseKeys []string
 
 	mu    sync.Mutex
 	hosts map[string]*hostLink
@@ -109,7 +120,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/relay/info":
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode(map[string]any{"relay": 1, "hostless": true, "public": s.Public(r)})
+		_ = json.NewEncoder(w).Encode(map[string]any{"relay": 1, "hostless": true, "public": s.Public(r), "version": s.Version, "release": s.Release})
 	case r.URL.Path == "/healthz":
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
@@ -125,7 +136,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/install.sh":
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
-		_, _ = w.Write(installScript)
+		_, _ = w.Write(InstallScript(s.ReleaseKeys))
 	default:
 		http.NotFound(w, r)
 	}
@@ -218,8 +229,23 @@ func (s *Server) serveMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// InstallScript is install.sh.
-func InstallScript() []byte { return installScript }
+// keysMark is install.sh's placeholder for the release keys.
+const keysMark = "__DUN_RELEASE_KEYS__"
+
+// InstallScript is install.sh with keys (minisign public key lines) in
+// place of its placeholder. A line that is not base64 is dropped, so the
+// script's single-quoted string cannot be broken out of. With no keys the
+// script refuses to download a release (--binary still works).
+func InstallScript(keys []string) []byte {
+	var ok []string
+	for _, k := range keys {
+		k = strings.TrimSpace(k)
+		if k != "" && strings.Trim(k, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=") == "" {
+			ok = append(ok, k)
+		}
+	}
+	return bytes.Replace(installScript, []byte(keysMark), []byte(strings.Join(ok, " ")), 1)
+}
 
 // originOK refuses a page from another site (a page anywhere could
 // otherwise use a visitor's browser to take nameplates); a client that is

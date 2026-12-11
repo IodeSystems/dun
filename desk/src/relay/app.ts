@@ -34,9 +34,12 @@ export interface HostlessState {
   extractable: boolean;
   /** The relay's public URL, as `serve --hostless --public-url` says (else this page's origin). */
   publicURL: string;
+  /** The serving dun-acp's version, and whether it is a signed release's build (else a development build). */
+  version: string;
+  release: boolean;
 }
 
-let st: HostlessState = { on: null, phase: "setup", sys: null, hosts: [], dialog: null, extractable: false, publicURL: "" };
+let st: HostlessState = { on: null, phase: "setup", sys: null, hosts: [], dialog: null, extractable: false, publicURL: "", version: "", release: false };
 const subs = new Set<() => void>();
 const set = (p: Partial<HostlessState>) => {
   st = { ...st, ...p };
@@ -64,7 +67,12 @@ export async function detect(): Promise<boolean> {
   try {
     const r = await fetch("/relay/info", { cache: "no-store" });
     const j = r.ok && (r.headers.get("Content-Type") ?? "").includes("json") ? await r.json() : null;
-    set({ on: j?.hostless === true, publicURL: typeof j?.public === "string" ? j.public.replace(/\/+$/, "") : "" });
+    set({
+      on: j?.hostless === true,
+      publicURL: typeof j?.public === "string" ? j.public.replace(/\/+$/, "") : "",
+      version: typeof j?.version === "string" ? j.version : "",
+      release: j?.release === true,
+    });
   } catch {
     set({ on: false });
   }
@@ -227,7 +235,7 @@ async function hostsAnswer(): Promise<Response> {
         const r = await tunnelFetch(t, "/agents", { signal: AbortSignal.timeout(8000) });
         if (!r.ok) return { name: h.label, reachable: false, error: `the gateway answered ${r.status}`, agents: [] };
         const a = await r.json();
-        return { name: h.label, reachable: true, rfdRevision: a.rfdRevision, home: a.home, agents: a.agents ?? [] };
+        return { name: h.label, reachable: true, rfdRevision: a.rfdRevision, home: a.home, agents: a.agents ?? [], version: a.version, release: a.release };
       } catch (e) {
         return { name: h.label, reachable: false, error: String(e), agents: [] };
       }

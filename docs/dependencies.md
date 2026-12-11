@@ -59,4 +59,12 @@ Order: agentkit, then the tools (independent of each other), then dun.
    v0.1.1 (2026-10-25) was the first signed release; v0.1.0 is a tag with no
    release (its run failed in tests).
 
+dun-acp (the gateway and the hostless app, `cmd/dun-acp`) is part of dun's
+release, not a release of its own (Carl 2026-12-11): `make dist` builds its
+archives beside dun's, the one manifest lists both, and the one signature
+covers both. Every installed dun-acp (the hz box, each host install.sh set
+up) installs a published release by itself within the hour, so publishing a
+dun release deploys it (docs/relay.md "Updating"). Its desk's npm packages
+are in the release's notices and license check (`make notices`).
+
 Nothing in the cascade pushes or tags without Carl saying so for that repo.

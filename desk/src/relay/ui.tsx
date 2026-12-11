@@ -11,7 +11,20 @@ import * as app from "./app";
 import { createSystem, issuerPending, joinAsDevice, type Pending } from "./flows";
 import { claim, issue, WrongCodeError, type Issued } from "./pair";
 import { base32, checkTOTP, otpauthURI, parseCode } from "./system";
+import { releaseLabel } from "../version";
 import "./relay.css";
+
+/** The app's own release, or "development build" (docs/relay.md "Updating"). */
+function AppRelease() {
+  const version = app.useHostless((s) => s.version);
+  const release = app.useHostless((s) => s.release);
+  if (release && version) return <span title="This app is a signed dun release">{releaseLabel(version, true)}</span>;
+  return (
+    <span className="devBuild" title="Not a signed release: this app's code is not covered by dun's release signature">
+      {version ? releaseLabel(version, false) : "development build"}
+    </span>
+  );
+}
 
 function guessDeviceName(): string {
   const ua = navigator.userAgent;
@@ -194,6 +207,9 @@ function SystemInfo({ close }: { close: () => void }) {
       <p className="small muted">
         This device: {sys?.deviceName}. Relay: <span className="mono">{sys?.relay}</span>
       </p>
+      <p className="small muted">
+        App: <AppRelease />
+      </p>
       <ul className="sysHosts">
         {hosts.map((h) => (
           <li key={h.ref.mailbox}>
@@ -375,9 +391,15 @@ function AddByCode({ kind, close }: { kind: "host" | "device"; close: () => void
 /** The side bar's part: the system's name and its two actions. */
 export function SystemNav({ done }: { done: (f: () => void) => () => void }) {
   const sys = app.useHostless((s) => s.sys);
+  const release = app.useHostless((s) => s.release);
   if (!sys) return null;
   return (
     <div className="sysNav">
+      {!release && (
+        <div className="small">
+          <AppRelease />
+        </div>
+      )}
       <button className="navMore" onClick={done(() => app.openDialog({ kind: "system" }))} title="The system: its hosts and this device">
         System: {sys.name}
       </button>

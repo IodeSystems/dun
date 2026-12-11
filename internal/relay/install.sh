@@ -4,28 +4,44 @@
 #
 #   curl -fsSL https://<app>/install.sh | sh -s -- --pair 7-guitar-orbit-velvet --relay https://<app>
 #
-# It downloads dun-acp for this OS and CPU from the release, checks its
-# sha256 against the release manifest, installs it to ~/.local/bin
-# (DUN_INSTALL_DIR overrides), pairs it with the waiting app (dun-acp pair),
-# and starts it as a user service (systemd --user with linger, or launchd
-# on a Mac) that dials the relay. No root, no open port.
+# It downloads the release manifest (dun-manifest.json) and its minisign
+# signature, checks the signature with dun's release key (below: the key the
+# serving dun-acp pins), then downloads dun-acp for this OS and CPU and checks
+# its sha256 and size against the signed manifest. Only then does anything
+# run: it installs to ~/.local/bin (DUN_INSTALL_DIR overrides), pairs with
+# the waiting app (dun-acp pair), and starts it as a user service (systemd
+# --user with linger, or launchd on a Mac) that dials the relay, with a timer
+# that installs each new signed release (dun-acp update). No root, no open
+# port.
+#
+# The signature is checked by minisign when it is on PATH, else by openssl
+# (Ed25519 and BLAKE2b-512: OpenSSL 1.1.1 or later). The downloaded dun-acp
+# never checks itself: a binary that is not yet verified proves nothing. With
+# neither tool it stops and says how to get minisign. (docs/relay.md
+# "Updating", install.sh's check.)
 #
 # Options:
 #   --pair CODE         the code the app shows (required)
 #   --relay URL         the relay (the app's address) (required)
 #   --name NAME         this host's name in the system (default: the host's)
-#   --release-url URL   where dun-manifest.json and dun-acp_<os>_<arch>.tar.gz
-#                       are (default: the latest GitHub release; file:// works)
+#   --release-url URL   where dun-manifest.json(.minisig) and
+#                       dun-acp_<os>_<arch>.tar.gz are (default: the latest
+#                       GitHub release; file:// works). The signature, not
+#                       the URL, is what is trusted.
 #   --binary PATH       install this dun-acp instead of downloading one (a
 #                       local build, for testing: nothing is verified)
 #   --no-service        install and pair, but start no service; print how
+#   --no-update         a service, but no update timer
 #
 # DUN_ACP_HOME sets the gateway's home (default ~/.config/dun-acp).
 set -eu
 
 dir=${DUN_INSTALL_DIR:-$HOME/.local/bin}
 release=https://github.com/IodeSystems/dun/releases/latest/download
-code= relay= name= binary= service=1
+code= relay= name= binary= service=1 updates=1
+# dun's release keys (minisign public keys, base64), filled in by the
+# dun-acp that serves this script; more than one while a key rotates.
+keys='__DUN_RELEASE_KEYS__'
 
 fail() { echo "install.sh: $*" >&2; exit 1; }
 
@@ -37,6 +53,7 @@ while [ $# -gt 0 ]; do
     --release-url) [ $# -ge 2 ] || fail "--release-url needs a URL"; release=$2; shift 2 ;;
     --binary) [ $# -ge 2 ] || fail "--binary needs a path"; binary=$2; shift 2 ;;
     --no-service) service=0; shift ;;
+    --no-update) updates=0; shift ;;
     *) fail "unknown option $1 (see the top of this script)" ;;
   esac
 done
@@ -71,18 +88,93 @@ plat=${os}_${arch}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
+# verify_minisign KEY FILE SIG: prints the trusted comment when the signature
+# (and the trusted comment's own signature) verify with KEY.
+verify_minisign() {
+  minisign -V -m "$2" -x "$3" -P "$1" -Q 2>/dev/null
+}
+
+# verify_openssl KEY FILE SIG: the same check as minisign's, with openssl:
+# the key id, the Ed25519 signature over FILE's BLAKE2b-512 ("ED") or over
+# FILE ("Ed"), and the global signature over the signature and the trusted
+# comment. Prints the trusted comment.
+verify_openssl() {
+  w=$tmp/verify
+  rm -rf "$w" && mkdir "$w"
+  b64d() { openssl base64 -d -A; }
+  hex() { od -An -tx1 | tr -d ' \n'; }
+  slice() { dd if="$1" bs=1 skip="$2" count="$3" 2>/dev/null; }
+  printf %s "$1" | b64d > "$w/key" 2>/dev/null || return 1
+  [ "$(wc -c < "$w/key" | tr -d ' ')" = 42 ] || return 1
+  sigline=$(sed -n 2p "$3" | tr -d '\r')
+  trusted=$(sed -n 3p "$3" | tr -d '\r')
+  global=$(sed -n 4p "$3" | tr -d '\r')
+  case $trusted in
+    "trusted comment: "*) trusted=${trusted#trusted comment: } ;;
+    *) return 1 ;;
+  esac
+  printf %s "$sigline" | b64d > "$w/sig" 2>/dev/null || return 1
+  [ "$(wc -c < "$w/sig" | tr -d ' ')" = 74 ] || return 1
+  [ "$(slice "$w/key" 2 8 | hex)" = "$(slice "$w/sig" 2 8 | hex)" ] || return 1
+  # An Ed25519 SubjectPublicKeyInfo: a fixed 12-byte prefix (base64
+  # MCowBQYDK2VwAyEA, no padding) and the 32-byte key.
+  {
+    echo "-----BEGIN PUBLIC KEY-----"
+    printf 'MCowBQYDK2VwAyEA%s\n' "$(slice "$w/key" 10 32 | openssl base64 -A)"
+    echo "-----END PUBLIC KEY-----"
+  } > "$w/pub.pem"
+  slice "$w/sig" 10 64 > "$w/sig.bin"
+  case $(slice "$w/sig" 0 2) in
+    ED) openssl dgst -blake2b512 -binary "$2" > "$w/msg" 2>/dev/null || return 1 ;;
+    Ed) cp "$2" "$w/msg" ;;
+    *) return 1 ;;
+  esac
+  openssl pkeyutl -verify -pubin -inkey "$w/pub.pem" -rawin -in "$w/msg" -sigfile "$w/sig.bin" >/dev/null 2>&1 || return 1
+  { cat "$w/sig.bin"; printf %s "$trusted"; } > "$w/gmsg"
+  printf %s "$global" | b64d > "$w/gsig" 2>/dev/null || return 1
+  openssl pkeyutl -verify -pubin -inkey "$w/pub.pem" -rawin -in "$w/gmsg" -sigfile "$w/gsig" >/dev/null 2>&1 || return 1
+  printf '%s\n' "$trusted"
+}
+
+# openssl_ok: this openssl can do the check (Ed25519 with -rawin, BLAKE2b):
+# it verifies a known signature of minisign's own test vector.
+openssl_ok() {
+  command -v openssl >/dev/null 2>&1 || return 1
+  printf test > "$tmp/vec"
+  printf '%s\n' "untrusted comment: signature from minisign secret key" \
+    "RUQf6LRCGA9i559r3g7V1qNyJDApGip8MfqcadIgT9CuhV3EMhHoN1mGTkUidF/z7SrlQgXdy8ofjb7bNJJylDOocrCo8KLzZwo=" \
+    "trusted comment: timestamp:1635443258	file:test	hashed" \
+    "/cj37GK60vryibFn+ftOgbCvW9NKhKYgjVpFFQUcWPAnjO23wrvVDTt7cloNC06maoBli9q6qwZDXXoaxweICQ==" > "$tmp/vec.minisig"
+  verify_openssl RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3 "$tmp/vec" "$tmp/vec.minisig" >/dev/null
+}
+
 if [ -n "$binary" ]; then
   [ -x "$binary" ] || fail "--binary $binary is not an executable file"
   echo "installing the local build $binary (not verified: --binary is for testing)"
   cp "$binary" "$tmp/dun-acp"
 else
-  if command -v curl >/dev/null 2>&1; then
-    get() { curl -fsSL -o "$2" "$1"; }
-  elif command -v wget >/dev/null 2>&1; then
-    get() { wget -qO "$2" "$1"; }
+  case $keys in
+    "" | *[!A-Za-z0-9+/=\ ]*) fail "this install.sh carries no release key: nothing can be verified (use --binary PATH for a local build)" ;;
+  esac
+  if command -v minisign >/dev/null 2>&1; then
+    verifier=minisign
+  elif openssl_ok; then
+    verifier=openssl
   else
-    fail "needs curl or wget"
+    fail "needs minisign (apt install minisign, brew install minisign, https://jedisct1.github.io/minisign/) or OpenSSL 1.1.1+ to check the release's signature"
   fi
+  case $release in
+    file://*)
+      get() { cp "${1#file://}" "$2"; } ;;
+    *)
+      if command -v curl >/dev/null 2>&1; then
+        get() { curl -fsSL -o "$2" "$1"; }
+      elif command -v wget >/dev/null 2>&1; then
+        get() { wget -qO "$2" "$1"; }
+      else
+        fail "needs curl or wget"
+      fi ;;
+  esac
   if command -v sha256sum >/dev/null 2>&1; then
     sum() { sha256sum "$1" | cut -d' ' -f1; }
   elif command -v shasum >/dev/null 2>&1; then
@@ -91,24 +183,48 @@ else
     fail "needs sha256sum or shasum"
   fi
   get "$release/dun-manifest.json" "$tmp/manifest.json" || fail "could not download the release manifest from $release"
-  # The manifest (tools/mkmanifest) lists each artifact's files by platform:
-  # "artifacts": {"dun-acp": {"files": {"linux_amd64": {"sha256": …}}}}.
-  want=$(awk -v plat="\"$plat\"" '
-    /"dun-acp": *\{/ { inart = 1; next }
+  get "$release/dun-manifest.json.minisig" "$tmp/manifest.json.minisig" || fail "could not download the manifest's signature from $release: an unsigned release is not installed"
+  trusted=
+  for k in $keys; do
+    if trusted=$(verify_$verifier "$k" "$tmp/manifest.json" "$tmp/manifest.json.minisig"); then
+      break
+    fi
+    trusted=
+  done
+  [ -n "$trusted" ] || fail "the release manifest's signature does not verify with dun's release key ($verifier): nothing was installed"
+  # The manifest (tools/mkmanifest, Go's indented JSON) is trusted from here.
+  # Its version is the first "version" (the top level's), and the trusted
+  # comment must name it, as dun's own update requires.
+  mver=$(awk '/"version": *"/ { sub(/.*"version": *"/, ""); sub(/".*/, ""); print; exit }' "$tmp/manifest.json")
+  [ "$trusted" = "dun $mver manifest" ] || fail "the signature is for \"$trusted\", not \"dun $mver manifest\": nothing was installed"
+  echo "dun-manifest.json: dun $mver, signature verified ($verifier)"
+  # "artifacts": {"dun-acp": {"files": {"linux_amd64": {"sha256": …, "size": …}}}}:
+  # within the dun-acp entry (until the next line at its indent), the
+  # platform's object.
+  entry=$(awk -v plat="\"$plat\"" '
+    !inart && /^ *"dun-acp": *\{/ { inart = 1; match($0, /^ */); ind = RLENGTH; next }
+    inart { match($0, /^ */); if (RLENGTH <= ind) exit }
     inart && index($0, plat) && /\{/ { inplat = 1; next }
-    inart && inplat && /"sha256"/ { gsub(/.*"sha256": *"|".*/, ""); print; exit }
+    inart && inplat && /"sha256"/ { s = $0; sub(/.*"sha256": *"/, "", s); sub(/".*/, "", s) }
+    inart && inplat && /"size"/ { z = $0; sub(/.*"size": */, "", z); sub(/[^0-9].*/, "", z) }
+    inart && inplat && /\}/ { print s, z; exit }
   ' "$tmp/manifest.json")
-  [ -n "$want" ] || fail "the release manifest lists no dun-acp for $plat"
+  want=${entry% *}
+  size=${entry#* }
+  [ -n "$entry" ] && [ -n "$want" ] && [ -n "$size" ] || fail "release $mver lists no dun-acp for $plat"
   get "$release/dun-acp_$plat.tar.gz" "$tmp/dun-acp.tar.gz" || fail "could not download dun-acp_$plat.tar.gz"
+  have=$(wc -c < "$tmp/dun-acp.tar.gz" | tr -d ' ')
+  [ "$have" = "$size" ] || fail "dun-acp_$plat.tar.gz is $have bytes, the signed manifest says $size: nothing was installed"
   got=$(sum "$tmp/dun-acp.tar.gz")
-  [ "$got" = "$want" ] || fail "sha256 mismatch for dun-acp_$plat.tar.gz: got $got, the manifest says $want"
-  echo "dun-acp_$plat.tar.gz: sha256 $got matches the manifest"
+  [ "$got" = "$want" ] || fail "sha256 mismatch for dun-acp_$plat.tar.gz: got $got, the signed manifest says $want: nothing was installed"
+  echo "dun-acp_$plat.tar.gz: sha256 $got matches the signed manifest"
   tar -xzf "$tmp/dun-acp.tar.gz" -C "$tmp" dun-acp
 fi
 
 mkdir -p "$dir"
-install -m 755 "$tmp/dun-acp" "$dir/dun-acp"
-echo "installed $dir/dun-acp"
+install -m 755 "$tmp/dun-acp" "$dir/dun-acp.new"
+mv -f "$dir/dun-acp.new" "$dir/dun-acp"
+echo "installed $dir/dun-acp ($("$dir/dun-acp" version 2>/dev/null || echo "an older build"))"
 
 echo "pairing with code $code through $relay; confirm it in the app"
 if [ -n "$name" ]; then
@@ -117,65 +233,24 @@ else
   "$dir/dun-acp" pair "$code" --relay "$relay"
 fi
 
-home_env=
-if [ -n "${DUN_ACP_HOME:-}" ]; then home_env=$DUN_ACP_HOME; fi
-args="serve --relay $relay"
-if [ -n "$name" ]; then args="$args --name $name"; fi
+set -- serve --relay "$relay"
+if [ -n "$name" ]; then set -- "$@" --name "$name"; fi
 
 if [ "$service" = 0 ]; then
   echo "paired. Start it with:"
-  if [ -n "$home_env" ]; then
-    echo "  DUN_ACP_HOME=$home_env $dir/dun-acp $args"
+  if [ -n "${DUN_ACP_HOME:-}" ]; then
+    echo "  DUN_ACP_HOME=$DUN_ACP_HOME $dir/dun-acp $*"
   else
-    echo "  $dir/dun-acp $args"
+    echo "  $dir/dun-acp $*"
   fi
+  echo "and keep it on the newest signed release with: $dir/dun-acp service install --update-timer -- $*"
   exit 0
 fi
 
-case $os in
-  linux)
-    command -v systemctl >/dev/null 2>&1 || fail "paired, but no systemctl to start the service: run $dir/dun-acp $args"
-    unit=$HOME/.config/systemd/user/dun-acp.service
-    mkdir -p "$(dirname "$unit")"
-    {
-      echo "[Unit]"
-      echo "Description=dun-acp host (paired with $relay)"
-      echo "After=network-online.target"
-      echo
-      echo "[Service]"
-      if [ -n "$home_env" ]; then echo "Environment=DUN_ACP_HOME=$home_env"; fi
-      echo "ExecStart=$dir/dun-acp $args"
-      echo "Restart=on-failure"
-      echo "RestartSec=5"
-      echo
-      echo "[Install]"
-      echo "WantedBy=default.target"
-    } > "$unit"
-    systemctl --user daemon-reload
-    systemctl --user enable --now dun-acp.service
-    loginctl enable-linger "$(id -un)" 2>/dev/null || echo "note: loginctl enable-linger failed; the service stops when you log out"
-    echo "started: systemctl --user status dun-acp"
-    ;;
-  darwin)
-    plist=$HOME/Library/LaunchAgents/com.iodesystems.dun-acp.plist
-    mkdir -p "$(dirname "$plist")"
-    {
-      echo '<?xml version="1.0" encoding="UTF-8"?>'
-      echo '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
-      echo '<plist version="1.0"><dict>'
-      echo '<key>Label</key><string>com.iodesystems.dun-acp</string>'
-      echo '<key>ProgramArguments</key><array>'
-      echo "<string>$dir/dun-acp</string>"
-      for a in $args; do echo "<string>$a</string>"; done
-      echo '</array>'
-      if [ -n "$home_env" ]; then
-        echo "<key>EnvironmentVariables</key><dict><key>DUN_ACP_HOME</key><string>$home_env</string></dict>"
-      fi
-      echo '<key>RunAtLoad</key><true/><key>KeepAlive</key><true/>'
-      echo '</dict></plist>'
-    } > "$plist"
-    launchctl unload "$plist" 2>/dev/null || true
-    launchctl load -w "$plist"
-    echo "started: launchctl list com.iodesystems.dun-acp"
-    ;;
-esac
+# The service (and its update timer) is written by dun-acp itself, now
+# verified: a systemd user unit, or a launchd agent on a Mac.
+if [ "$updates" = 1 ]; then
+  "$dir/dun-acp" service install --update-timer -- "$@"
+else
+  "$dir/dun-acp" service install -- "$@"
+fi

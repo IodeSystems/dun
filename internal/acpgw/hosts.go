@@ -302,6 +302,8 @@ type HostStatus struct {
 	RFDRevision string      `json:"rfdRevision,omitempty"`
 	Home        string      `json:"home,omitempty"`
 	Agents      []AgentInfo `json:"agents"`
+	Version     string      `json:"version,omitempty"`
+	Release     bool        `json:"release,omitempty"`
 }
 
 // status asks the far gateway's /agents, at most every probeFresh.
@@ -318,6 +320,7 @@ func (rm *remote) status(ctx context.Context) HostStatus {
 	} else {
 		st.Reachable = true
 		st.RFDRevision, st.Home = ans.RFDRevision, ans.Home
+		st.Version, st.Release = ans.Version, ans.Release
 		if ans.Agents != nil {
 			st.Agents = ans.Agents
 		}
@@ -383,7 +386,7 @@ func (s *Server) serveHosts(w http.ResponseWriter, r *http.Request) {
 	}
 	ans := s.agentsAnswer()
 	out := make([]HostStatus, 1+len(s.remoteNames))
-	out[0] = HostStatus{Name: s.Name, Self: true, Reachable: true, RFDRevision: ans.RFDRevision, Home: ans.Home, Agents: ans.Agents}
+	out[0] = HostStatus{Name: s.Name, Self: true, Reachable: true, RFDRevision: ans.RFDRevision, Home: ans.Home, Agents: ans.Agents, Version: ans.Version, Release: ans.Release}
 	var wg sync.WaitGroup
 	for i, n := range s.remoteNames {
 		wg.Add(1)

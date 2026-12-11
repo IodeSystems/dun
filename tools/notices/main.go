@@ -130,23 +130,44 @@ type text struct{ File, Body string }
 func main() {
 	out := flag.String("o", "", "write the notices here (default: check only)")
 	mobile := flag.String("mobile", "mobile", "the web app's directory (pnpm-lock.yaml, node_modules)")
+	desk := flag.String("desk", "desk", "dun-acp's desk directory (pnpm-lock.yaml, node_modules); \"\" skips it")
 	exc := flag.String("exceptions", "tools/notices/exceptions.txt", "packages the owner approved despite their license")
 	flag.Parse()
 	if err := loadExceptions(*exc); err != nil {
 		fail(err)
 	}
+	// A release ships two binaries (dun, and dun-acp with the desk built in);
+	// one notices file covers both, each package once.
 	var pkgs []pkg
 	var problems []string
-	gp, gprob, err := goModules("./cmd/dun")
-	if err != nil {
-		fail(err)
+	listed := map[string]bool{}
+	add := func(ps []pkg, probs []string) {
+		for _, p := range ps {
+			if id := p.Kind + " " + p.Name + "@" + p.Version; !listed[id] {
+				listed[id] = true
+				pkgs = append(pkgs, p)
+			}
+		}
+		problems = append(problems, probs...)
 	}
-	pkgs, problems = append(pkgs, gp...), append(problems, gprob...)
-	np, nprob, err := npmPackages(*mobile)
-	if err != nil {
-		fail(err)
+	for _, main := range []string{"./cmd/dun", "./cmd/dun-acp"} {
+		gp, gprob, err := goModules(main)
+		if err != nil {
+			fail(err)
+		}
+		add(gp, gprob)
 	}
-	pkgs, problems = append(pkgs, np...), append(problems, nprob...)
+	webs := []string{*mobile}
+	if *desk != "" {
+		webs = append(webs, *desk)
+	}
+	for _, dir := range webs {
+		np, nprob, err := npmPackages(dir)
+		if err != nil {
+			fail(err)
+		}
+		add(np, nprob)
+	}
 	if len(problems) > 0 {
 		sort.Strings(problems)
 		for _, p := range problems {
@@ -337,9 +358,18 @@ func npmPackages(dir string) ([]pkg, []string, error) {
 	// Where each name@version is installed. mobile/.npmrc hoists
 	// (node-linker=hoisted): top-level node_modules, with a nested
 	// node_modules where a version differs.
+	// desk/ uses pnpm's default layout instead: every package under
+	// node_modules/.pnpm/<name>@<version>/node_modules/<name>.
 	installed := map[string]string{}
 	if err := scanModules(filepath.Join(dir, "node_modules"), installed); err != nil {
 		return nil, nil, fmt.Errorf("%s (run pnpm install --frozen-lockfile in %s first): %w", dir, dir, err)
+	}
+	if stores, _ := filepath.Glob(filepath.Join(dir, "node_modules", ".pnpm", "*", "node_modules")); len(stores) > 0 {
+		for _, nm := range stores {
+			if err := scanModules(nm, installed); err != nil {
+				return nil, nil, err
+			}
+		}
 	}
 	find := func(name, version string) string { return installed[name+"@"+version] }
 	seen := map[string]bool{}
@@ -399,6 +429,16 @@ func npmPackages(dir string) ([]pkg, []string, error) {
 					if b, err := os.ReadFile(filepath.Join(path, e.Name())); err == nil {
 						p.Texts = append(p.Texts, text{File: e.Name(), Body: string(b)})
 					}
+				}
+			}
+		}
+		// No license in package.json (khroma): the license file says it, if
+		// a rule knows the text.
+		if p.License == "" {
+			for _, t := range p.Texts {
+				if l := classify(t.Body); l != "" && licenseFile.MatchString(t.File) {
+					p.License = l
+					break
 				}
 			}
 		}

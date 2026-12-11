@@ -14,8 +14,9 @@ import (
 
 // A manifest is what one dun release publishes beside its archives
 // (dun-manifest.json, signed as a whole by dun-manifest.json.minisig): the
-// downloads of dun and its tools (poly-lsp-mcp, raglit) at the versions tested
-// together. Each file names its URL, sha256 and size per os_arch:
+// downloads of dun, dun-acp (the gateway, cmd/dun-acp) and dun's tools
+// (poly-lsp-mcp, raglit) at the versions tested together. Each file names its
+// URL, sha256 and size per os_arch:
 //
 //	{"schema": 1, "version": "v0.4.0", "published": "2026-11-02T10:00:00Z",
 //	 "summary": "one line on what changed",
@@ -27,6 +28,12 @@ import (
 // that signs this manifest (a minisign signature over the key's base64
 // line). A client that verifies such a manifest trusts the next key from
 // then on (State.Keys), so a later manifest signed by it verifies.
+//
+// A new binary is a new key in "artifacts", never a new schema: every client
+// since v0.1.1 parses every entry the same way (a release version, files with
+// an http(s) URL, a sha256 and a size) and looks up only the names it knows,
+// so "dun-acp" (added 2026-12-11) is read by old dun builds and ignored.
+// TestManifest_OldClients pins this.
 
 // Schema is the manifest format this build reads.
 const Schema = 1

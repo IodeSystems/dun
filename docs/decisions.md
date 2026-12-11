@@ -5709,3 +5709,41 @@ Markdown").
 - **All questions at once, one Submit.** flowdown steps through a form's
   questions; the desk's elicitation form shows its fields together with
   one Submit, and the two should behave alike.
+
+## dun-acp ships in dun's signed release and updates itself (Carl 2026-12-11)
+
+Carl: "the steady state is a signed release that hz pulls itself; his
+websign signature is the deploy approval." (docs/relay.md "Updating".)
+
+- **Part of dun's release, not its own.** `make dist` builds
+  `dun-acp_<os>_<arch>.tar.gz` beside dun's, and the one manifest lists it
+  as the artifact `dun-acp`. A second manifest or a second key would be a
+  second thing to sign and to rotate; one signature already covers the
+  tools dun pins.
+- **A new artifact, not a new schema.** Every dun since v0.1.1 refuses a
+  schema it does not know but reads any artifact; a schema bump would
+  strand every installed dun. `TestManifest_OldClients` pins it, and
+  v0.19.0's update code was run against a manifest with `dun-acp` in it.
+- **dun's update code, not a copy.** `update.Updater` gained `Artifact`
+  (which entry, and which file in the archive), `KeepPrevious` (the old
+  binary as `.prev`, by a hard link taken before the rename) and `RunNow`
+  (no daily limit); every check (the key, `key_next`, the trusted
+  comment, the replay and downgrade refusals, the sha256 and size) is the
+  one dun runs.
+- **A timer, not a loop in the server.** A oneshot unit on a timer
+  (`dun-acp service install --update-timer`) installs and then restarts
+  the gateway's unit with `systemctl --user`. The gateway itself carries
+  no update code path, and a failed update cannot take the gateway down
+  with it. `update --watch` exists for a host with no systemd; under
+  systemd as its own unit it exits 75 for the unit to restart it.
+- **install.sh does not trust what it has not verified.** It checks the
+  manifest's signature with minisign, or with openssl doing minisign's
+  checks itself, before it runs anything it downloaded; asking the
+  downloaded dun-acp to check its own archive proves nothing. The key is
+  the one the serving dun-acp pins, filled in when it serves the script.
+- **A release serves only its own desk.** The hostless app's page holds
+  the device keys' use and the tunnels' plaintext, so a release refuses
+  `--desk`; a development build may, and says "development build".
+- **Testing with a throwaway key.** The `updatetest` build tag (never in
+  `make dist`) reads the key and the manifest URL from the environment;
+  a release binary cannot be pointed at another key.

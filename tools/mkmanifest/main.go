@@ -1,6 +1,7 @@
-// mkmanifest writes a release's dun-manifest.json (make dist): dun's
-// entries from the archives in -dist (dun_<os>_<arch>.tar.gz, sha256 and
-// size computed here, URL -url/<archive>), the tools' entries copied from
+// mkmanifest writes a release's dun-manifest.json (make dist): dun's and
+// dun-acp's entries from the archives in -dist (dun_<os>_<arch>.tar.gz and
+// dun-acp_<os>_<arch>.tar.gz, sha256 and size computed here, URL
+// -url/<archive>), the tools' entries copied from
 // -deps (release/deps.json, the same file the release builds embed), and
 // key_next from -key-next when that file exists. It signs nothing: make
 // release runs the minisign CLI on its output.
@@ -40,6 +41,12 @@ func main() {
 	}
 }
 
+// Products are the binaries a dun release builds, each <name>_<os>_<arch>.tar.gz
+// holding the binary <name>: dun, and dun-acp (the gateway, with the desk
+// built in; docs/relay.md "Updating"). Each is an artifact of the one
+// manifest, at the release's version.
+var Products = []string{"dun", "dun-acp"}
+
 func run(version, dist, deps, base, keyNext, summary, out string) error {
 	if _, err := update.ParseVersion(version); err != nil {
 		return err
@@ -60,21 +67,23 @@ func run(version, dist, deps, base, keyNext, summary, out string) error {
 	if m.Artifacts == nil {
 		m.Artifacts = map[string]update.Artifact{}
 	}
-	dunArt := update.Artifact{Version: version, Files: map[string]update.File{}}
-	archives, _ := filepath.Glob(filepath.Join(dist, "dun_*_*.tar.gz"))
-	if len(archives) == 0 {
-		return fmt.Errorf("no dun_<os>_<arch>.tar.gz in %s", dist)
-	}
-	for _, a := range archives {
-		name := filepath.Base(a)
-		plat := strings.TrimSuffix(strings.TrimPrefix(name, "dun_"), ".tar.gz")
-		sum, size, err := hashFile(a)
-		if err != nil {
-			return err
+	for _, prod := range Products {
+		art := update.Artifact{Version: version, Files: map[string]update.File{}}
+		archives, _ := filepath.Glob(filepath.Join(dist, prod+"_*_*.tar.gz"))
+		if len(archives) == 0 {
+			return fmt.Errorf("no %s_<os>_<arch>.tar.gz in %s", prod, dist)
 		}
-		dunArt.Files[plat] = update.File{URL: strings.TrimSuffix(base, "/") + "/" + name, SHA256: sum, Size: size}
+		for _, a := range archives {
+			name := filepath.Base(a)
+			plat := strings.TrimSuffix(strings.TrimPrefix(name, prod+"_"), ".tar.gz")
+			sum, size, err := hashFile(a)
+			if err != nil {
+				return err
+			}
+			art.Files[plat] = update.File{URL: strings.TrimSuffix(base, "/") + "/" + name, SHA256: sum, Size: size}
+		}
+		m.Artifacts[prod] = art
 	}
-	m.Artifacts["dun"] = dunArt
 	if kb, err := os.ReadFile(keyNext); err == nil {
 		var e update.Endorsement
 		if err := json.Unmarshal(kb, &e); err != nil {

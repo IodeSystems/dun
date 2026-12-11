@@ -65,31 +65,59 @@ type Updater struct {
 	Platform    string      // Platform(runtime.GOOS, runtime.GOARCH)
 	Fetch       *Fetcher
 	Now         func() time.Time
+	// Artifact is the manifest entry this binary is, and the file in its
+	// archive: "dun" when empty, "dun-acp" for the gateway (cmd/dun-acp).
+	Artifact string
+	// KeepPrevious keeps the binary an install replaces at Exe+PrevSuffix,
+	// for Rollback.
+	KeepPrevious bool
 }
 
-// Result is what a check did. Staged: a new dun is at Exe.
+// PrevSuffix names the binary an update replaced, beside it.
+const PrevSuffix = ".prev"
+
+func (u *Updater) artifact() string {
+	if u.Artifact == "" {
+		return "dun"
+	}
+	return u.Artifact
+}
+
+// Result is what a check did. Staged: a new build is at Exe.
 type Result struct {
 	Checked bool
 	Staged  bool
 	From    string
 	To      string
 	Summary string
+	// Previous is where the replaced build was kept (KeepPrevious).
+	Previous string
 }
 
 // ErrNotDue: the last check was less than Interval ago.
 var ErrNotDue = errors.New("checked less than a day ago")
 
 // Run checks once, unless the last check was less than Interval ago.
-func (u *Updater) Run(ctx context.Context) (res Result, err error) {
+func (u *Updater) Run(ctx context.Context) (Result, error) {
+	now := time.Now
+	if u.Now != nil {
+		now = u.Now
+	}
+	if d := now().Sub(loadState(StateFile(u.Home)).Checked); d >= 0 && d < Interval {
+		return Result{}, ErrNotDue
+	}
+	return u.RunNow(ctx)
+}
+
+// RunNow is Run without the daily limit (dun-acp update, run by its timer
+// or by hand).
+func (u *Updater) RunNow(ctx context.Context) (res Result, err error) {
 	now := time.Now
 	if u.Now != nil {
 		now = u.Now
 	}
 	sf := StateFile(u.Home)
 	st := loadState(sf)
-	if d := now().Sub(st.Checked); d >= 0 && d < Interval {
-		return Result{}, ErrNotDue
-	}
 	cur, err := ParseVersion(u.Current)
 	if err != nil {
 		return Result{}, fmt.Errorf("this build: %w", err)
@@ -114,26 +142,106 @@ func (u *Updater) Run(ctx context.Context) (res Result, err error) {
 		return res, err
 	}
 
-	a, file, ok := m.File("dun", u.Platform)
+	name := u.artifact()
+	a, file, ok := m.File(name, u.Platform)
 	if !ok {
 		return res, nil // no build for this platform in this release
 	}
 	av, err := ParseVersion(a.Version)
 	if err != nil {
-		return res, &VerifyError{"dun's version: " + err.Error()}
+		return res, &VerifyError{name + "'s version: " + err.Error()}
 	}
 	switch c := av.Compare(cur); {
 	case c == 0:
 		return res, nil
 	case c < 0:
-		return res, &VerifyError{fmt.Sprintf("the manifest offers dun %s, older than this %s: a downgrade is refused", a.Version, u.Current)}
+		return res, &VerifyError{fmt.Sprintf("the manifest offers %s %s, older than this %s: a downgrade is refused", name, a.Version, u.Current)}
 	}
-	if _, err := u.Fetch.Install(ctx, file, "dun", u.Exe); err != nil {
+	if u.KeepPrevious {
+		if res.Previous, err = keepPrevious(u.Exe); err != nil {
+			return res, err
+		}
+	}
+	if _, err := u.Fetch.Install(ctx, file, name, u.Exe); err != nil {
 		return res, err
 	}
 	st.Staged = a.Version
 	res.Staged, res.To, res.Summary = true, a.Version, m.Summary
 	return res, nil
+}
+
+// Available is what dun-acp update --check prints: the newest release's
+// entry for this binary, verified as RunNow verifies it, and whether it is
+// newer than Current. It installs nothing and records nothing.
+func (u *Updater) Available(ctx context.Context) (string, bool, error) {
+	m, err := Latest(ctx, u.Fetch, u.ManifestURL, u.Keys, u.Home)
+	if err != nil {
+		return "", false, err
+	}
+	a, _, ok := m.File(u.artifact(), u.Platform)
+	if !ok {
+		return "", false, fmt.Errorf("release %s has no %s for %s", m.Version, u.artifact(), u.Platform)
+	}
+	av, err := ParseVersion(a.Version)
+	if err != nil {
+		return "", false, &VerifyError{u.artifact() + "'s version: " + err.Error()}
+	}
+	cur, err := ParseVersion(u.Current)
+	if err != nil {
+		return a.Version, false, nil // a development build is never behind
+	}
+	return a.Version, av.Compare(cur) > 0, nil
+}
+
+// keepPrevious puts a second name on exe's file, exe+PrevSuffix (replacing
+// one kept before), so the rename that installs the new build leaves the
+// old one there. A hard link costs nothing; a copy where links fail.
+func keepPrevious(exe string) (string, error) {
+	prev := exe + PrevSuffix
+	tmp := exe + ".prev-tmp"
+	if err := linkOrCopy(exe, tmp); err != nil {
+		return "", fmt.Errorf("keep the previous build: %w", err)
+	}
+	if err := os.Rename(tmp, prev); err != nil {
+		_ = os.Remove(tmp)
+		return "", fmt.Errorf("keep the previous build: %w", err)
+	}
+	return prev, nil
+}
+
+func linkOrCopy(src, dst string) error {
+	_ = os.Remove(dst)
+	if os.Link(src, dst) == nil {
+		return nil
+	}
+	b, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	st, err := os.Stat(src)
+	if err != nil {
+		return err
+	}
+	return fsutil.WriteAtomic(dst, b, st.Mode().Perm())
+}
+
+// Rollback swaps exe and the build an update replaced (exe+PrevSuffix): the
+// previous build runs at the next start, and the one rolled back from is
+// kept as the new .prev, so a second Rollback undoes the first.
+func Rollback(exe string) error {
+	prev := exe + PrevSuffix
+	if _, err := os.Stat(prev); err != nil {
+		return fmt.Errorf("no previous build at %s", prev)
+	}
+	tmp := exe + ".rollback-tmp"
+	if err := linkOrCopy(exe, tmp); err != nil {
+		return err
+	}
+	if err := os.Rename(prev, exe); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, prev)
 }
 
 // verified fetches the newest release's manifest and its signature,
