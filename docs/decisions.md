@@ -5629,3 +5629,45 @@ feature (docs/dun-acp.md "The side navigation").
 - **Clicks in the rail do not move the keyboard focus** (mousedown does
   not focus), so the tile being typed in keeps the keys; Tab still
   reaches the rail.
+
+## dun-acp: forms in Markdown through flowdown, drawn by the desk, answered in the log (Carl 2026-12-11)
+
+Carl: "Forms in markdown! See flowdown?" (docs/dun-acp.md "Forms in
+Markdown").
+
+- **Keep react-markdown; take flowdown's model, and its renderer only for
+  widgets.** Two routes: (a) keep react-markdown and add flowdown's
+  fences and widgets; (b) replace the renderer with flowdown's
+  `<Markdown>`. (b) would work (its `components` take `a`, `img`, `pre`,
+  `table` and a `diagram`, so the desk's links, code, mermaid and tables
+  port) but changes every message: its own parser, callouts, steps, tabs
+  and `$` handling, raw HTML parsed and sanitised instead of shown as
+  text, and a 40 kB renderer in the main chunk, for forms most messages
+  do not have. (a) as asked does not integrate fully: flowdown's remark
+  plugin is its callouts and containers, not the quiz or the widgets,
+  and its quiz React parts render only inside its own `<Markdown>`. So:
+  react-markdown stays; an ask/quiz fence is read by flowdown's quiz
+  model and drawn by the desk (which also makes it look like the
+  elicitation form, as asked); and only a message with widget tags is
+  drawn by flowdown's `<Markdown>`, lazily, with the desk's components.
+  Nothing a message without forms renders changes.
+- **The answer is the person's next message, and the record.** Sent like
+  a typed message (queued while a turn runs), with a heading naming the
+  form, so the agent reads it and the desk reads it back: a form is
+  answered when a later message of the person's holds its heading. A
+  reload, a replayed log and another desk agree without anything stored
+  beside the log. A record (local storage, or a gateway note) was the
+  other choice; it would be per-desk, or a new log kind, for what the
+  message already says.
+- **Widgets are recorded on the desk instead.** A widget's `send` text is
+  the agent's own words, so a message cannot be tied to the widget that
+  sent it; this desk keeps what it sent (local storage, by the session
+  and the message) to draw the widget as sent after a reload.
+- **Every widget send is shown before it goes.** The asked rule was "if it
+  differs from the visible form"; a widget's message is the agent's text
+  plus the values, never what the form shows, so it always differs: the
+  desk always shows it. State stays in the page; of the app's actions
+  only copy is allowed (flowdown drops any other before the host).
+- **All questions at once, one Submit.** flowdown steps through a form's
+  questions; the desk's elicitation form shows its fields together with
+  one Submit, and the two should behave alike.

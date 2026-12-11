@@ -4,16 +4,26 @@
 // web opens in a new tab, a path opens the file in an editor (relative to
 // the session's directory), other schemes are not followed. Images are
 // shown as links: a message does not fetch from other hosts.
+//
+// Forms (docs/dun-acp.md, "Forms in Markdown"): an ```ask or ```quiz fence
+// is drawn as a form (MdForm.tsx), and a message that writes Generative
+// Markdown's tags (<form>, <input>, <state>, …) is drawn by flowdown
+// (WidgetMarkdown.tsx) with this file's links, code and tables. Both load
+// only when a message holds them.
 
-import { memo, useEffect, useState, type ReactNode } from "react";
+import { lazy, memo, Suspense, useEffect, useState, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { openFile } from "../editor/open";
 import { DiagramBlock } from "./DiagramBlock";
+import { FORM_FENCES, growing, hasWidgets } from "./fences";
 import { guessLanguage, highlight, type Piece } from "./highlight";
 import { linkTarget } from "./links";
 
 const plugins = [remarkGfm];
+
+const MdForm = lazy(() => import("./MdForm"));
+const WidgetMarkdown = lazy(() => import("./WidgetMarkdown"));
 
 function textOf(n: ReactNode): string {
   if (n === null || n === undefined || typeof n === "boolean") return "";
@@ -23,7 +33,7 @@ function textOf(n: ReactNode): string {
   return "";
 }
 
-function Copy({ text }: { text: string }) {
+export function Copy({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
@@ -46,8 +56,8 @@ export function colour(pieces: Piece[]): ReactNode[] {
   return pieces.map((p, i) => (p.cls === "\n" ? "\n" : p.cls ? <span key={i} className={p.cls}>{p.text}</span> : p.text));
 }
 
-function CodeBlock({ lang, children }: { lang: string; children: ReactNode }) {
-  const text = textOf(children).replace(/\n$/, "");
+function CodeBlock({ lang, text: raw }: { lang: string; text: string }) {
+  const text = raw.replace(/\n$/, "");
   const [pieces, setPieces] = useState<Piece[] | null>(null);
   const diagram = lang === "mermaid";
   const as = diagram ? "" : lang || guessLanguage(text); // an untagged block: only a sure guess
@@ -76,67 +86,102 @@ function CodeBlock({ lang, children }: { lang: string; children: ReactNode }) {
   );
 }
 
-function components(host: string, cwd: string): Components {
+/**
+ * A fenced block: a form for ```ask and ```quiz (shown as its code until
+ * the form's module is there, and if it holds no question), else code or
+ * a diagram. `whole` is the message: a form waits for its fence to close.
+ */
+export function Fenced({ lang, meta, body, whole, cwd, host }: { lang: string; meta: string; body: string; whole: string; cwd: string; host: string }) {
+  const code = <CodeBlock lang={lang} text={body} />;
+  if (!FORM_FENCES.has(lang)) return code;
+  return (
+    <Suspense fallback={code}>
+      <MdForm kind={lang as "ask" | "quiz"} body={body} meta={meta} growing={growing(whole, lang, body)} md={(t) => <Markdown text={t} cwd={cwd} host={host} />} fallback={code} />
+    </Suspense>
+  );
+}
+
+/** A link: the web in a new tab, a path in an editor, nothing else followed. */
+export function Link({ href, children, cwd, host }: { href?: string; children?: ReactNode; cwd: string; host: string }) {
+  const t = linkTarget(href, cwd);
+  if (!t) return <span className="mdDead">{children}</span>;
+  if (t.kind === "web") {
+    return (
+      <a href={t.href} target="_blank" rel="noopener noreferrer">
+        {children}
+      </a>
+    );
+  }
+  return (
+    <a
+      href={"#" + t.path}
+      className="mdFile"
+      title={"Open " + t.path + (t.line ? ":" + t.line : "")}
+      onClick={(e) => {
+        e.preventDefault();
+        openFile(host, t.path, { line: t.line });
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
+/** An image, shown as a link to it: a message fetches nothing. */
+export function Img({ src, alt, cwd }: { src?: unknown; alt?: string; cwd: string }) {
+  const t = linkTarget(typeof src === "string" ? src : undefined, cwd);
+  const label = "🖼 " + (alt || "image");
+  if (t?.kind === "web") {
+    return (
+      <a href={t.href} target="_blank" rel="noopener noreferrer">
+        {label}
+      </a>
+    );
+  }
+  return <span className="mdDead">{label}</span>;
+}
+
+export function Table({ children }: { children?: ReactNode }) {
+  return (
+    <div className="mdTable">
+      <table>{children}</table>
+    </div>
+  );
+}
+
+function components(host: string, cwd: string, whole: string): Components {
   return {
-    a({ href, children }) {
-      const t = linkTarget(href, cwd);
-      if (!t) return <span className="mdDead">{children}</span>;
-      if (t.kind === "web") {
-        return (
-          <a href={t.href} target="_blank" rel="noopener noreferrer">
-            {children}
-          </a>
-        );
-      }
-      return (
-        <a
-          href={"#" + t.path}
-          className="mdFile"
-          title={"Open " + t.path + (t.line ? ":" + t.line : "")}
-          onClick={(e) => {
-            e.preventDefault();
-            openFile(host, t.path, { line: t.line });
-          }}
-        >
-          {children}
-        </a>
-      );
+    a: ({ href, children }) => (
+      <Link href={href} cwd={cwd} host={host}>
+        {children}
+      </Link>
+    ),
+    img: ({ src, alt }) => <Img src={src} alt={alt} cwd={cwd} />,
+    pre({ children, node }) {
+      // The fenced block's <code> carries the language as a class, the rest of its line as data.
+      const code = (Array.isArray(children) ? children[0] : children) as { props?: { className?: string; children?: ReactNode } };
+      const lang = /language-(\S+)/.exec(code?.props?.className ?? "")?.[1] ?? "";
+      const first = node?.children[0];
+      const meta = (first && "data" in first ? (first.data as { meta?: string } | undefined)?.meta : undefined) ?? "";
+      return <Fenced lang={lang} meta={meta} body={textOf(code?.props?.children ?? children)} whole={whole} cwd={cwd} host={host} />;
     },
-    img({ src, alt }) {
-      const t = linkTarget(typeof src === "string" ? src : undefined, cwd);
-      const label = "🖼 " + (alt || "image");
-      if (t?.kind === "web") {
-        return (
-          <a href={t.href} target="_blank" rel="noopener noreferrer">
-            {label}
-          </a>
-        );
-      }
-      return <span className="mdDead">{label}</span>;
-    },
-    pre({ children }) {
-      // The fenced block's <code> carries the language as a class.
-      const code = Array.isArray(children) ? children[0] : children;
-      const cls = (code as { props?: { className?: string } })?.props?.className ?? "";
-      const lang = /language-(\S+)/.exec(cls)?.[1] ?? "";
-      return <CodeBlock lang={lang}>{(code as { props?: { children?: ReactNode } })?.props?.children ?? children}</CodeBlock>;
-    },
-    table({ children }) {
-      return (
-        <div className="mdTable">
-          <table>{children}</table>
-        </div>
-      );
-    },
+    table: ({ children }) => <Table>{children}</Table>,
   };
 }
 
 export const Markdown = memo(function Markdown({ text, cwd, host }: { text: string; cwd: string; host: string }) {
-  return (
+  const plain = (
     <div className="md">
-      <ReactMarkdown remarkPlugins={plugins} components={components(host, cwd)} urlTransform={(u) => (u.startsWith("file:") ? u : defaultUrlTransform(u))} skipHtml={false}>
+      <ReactMarkdown remarkPlugins={plugins} components={components(host, cwd, text)} urlTransform={(u) => (u.startsWith("file:") ? u : defaultUrlTransform(u))} skipHtml={false}>
         {text}
       </ReactMarkdown>
     </div>
+  );
+  if (!hasWidgets(text)) return plain;
+  // Generative Markdown: flowdown draws the message once its module is here.
+  return (
+    <Suspense fallback={plain}>
+      <WidgetMarkdown text={text} cwd={cwd} host={host} />
+    </Suspense>
   );
 });
