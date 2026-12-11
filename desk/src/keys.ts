@@ -35,6 +35,13 @@ export function onKeyDown(e: KeyboardEvent) {
     store.set({ switcher: !st.switcher, mode: null });
     return;
   }
+  // A dialog (the folder picker, the session list, the switcher) has the
+  // keys: window mode must not start behind it, nor q close the window
+  // under it. Ctrl/Cmd+K (above) still toggles the switcher.
+  if (document.querySelector('[role="dialog"]')) {
+    if (st.mode) store.set({ mode: null });
+    return;
+  }
   // In a terminal, Ctrl+P is the shell's (its history); Cmd+P still finds.
   const inTerminal = !!(e.target as Element | null)?.closest?.(".xterm");
   if ((e.metaKey || (e.ctrlKey && !inTerminal)) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "p") {
