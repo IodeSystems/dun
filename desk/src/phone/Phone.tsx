@@ -1,7 +1,8 @@
 // The phone view (docs/dun-acp.md "Phone"): one window at a time, full
 // screen; an overview of the open windows as cards, as Android's recents;
-// a bottom bar with Back, the overview and the switcher, along which a
-// swipe flicks to the previous or next window. The windows are the desk's
+// the top bar holds search (the switcher), + (a new session like this one)
+// and the overview, and a swipe along it flicks to the previous or next
+// window. No bottom bar: the phone's own Back closes a layer. The windows are the desk's
 // own; the tiles' tree is kept for the desktop.
 
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -10,10 +11,10 @@ import { basename } from "../editor/open";
 import * as editor from "../editor/state";
 import { status, type Session, type Status } from "../session";
 import * as store from "../store";
-import { Switcher } from "../Switcher";
+import { lastCwd, Switcher } from "../Switcher";
 import { HostsTile } from "../tiles/HostsTile";
 import { SessionTile } from "../tiles/SessionTile";
-import { canGoBack, closeOnPhone, go, goBack, visited } from "./actions";
+import { closeOnPhone, go, visited } from "./actions";
 import { cards, focusedOf, step } from "./model";
 import "./phone.css";
 
@@ -103,20 +104,24 @@ export function Phone() {
     setOverview(false);
     go(id);
   };
-  const back = () => {
-    if (dialog) return closeDialogs();
-    if (overview) return setOverview(false);
-    settle();
-    if (canGoBack(st)) {
-      setAnim("older");
-      goBack();
-    }
-  };
-  const plus = () => {
+  const search = () => {
     settle();
     setOverview(false);
     if (finder) editor.setFinder(false);
     store.set({ switcher: !st.switcher, mode: null });
+  };
+  // + starts a session like the one shown (its agent, its directory), or
+  // with the first agent; with no agent at all it is the switcher.
+  const plus = () => {
+    settle();
+    closeDialogs();
+    setOverview(false);
+    const w = cur ? st.wins[cur] : undefined;
+    const agent = w?.kind === "session" ? w.agent : st.agents[0]?.name;
+    if (!agent) return search();
+    const cwd = w?.kind === "session" ? w.cwd : lastCwd(agent) || st.home;
+    setAnim("fade");
+    void store.startSession(agent, cwd, "tab");
   };
   const quick = (dir: 1 | -1) => {
     closeDialogs();
@@ -153,7 +158,7 @@ export function Phone() {
     };
   }, [layer]);
 
-  // Swipes along the bottom bar; a tap still reaches its buttons.
+  // Swipes along the top bar; a tap still reaches its buttons.
   const drag = useRef<{ x: number; y: number; id: number; on: boolean } | null>(null);
   const swallow = useRef(false);
   const bar = {
@@ -195,7 +200,7 @@ export function Phone() {
   const cl = look(st, cur ?? "");
   return (
     <div ref={root} className={"phone" + (kb ? " kb" : "")}>
-      <header className="pHead">
+      <header className="pHead" {...bar}>
         {win ? (
           <>
             <span className={"dot " + cl.dot} aria-label={cl.dot === "none" ? undefined : cl.dot} />
@@ -207,8 +212,19 @@ export function Phone() {
         ) : (
           <strong className="pTitle">dun-acp</strong>
         )}
-        <button className="pIcon pCount" aria-label={`Windows: ${st.mru.length}`} onClick={() => showOverview(!overview)}>
+        <button className={"pIcon" + (st.switcher ? " on" : "")} aria-label="Search windows and sessions" aria-pressed={st.switcher} onClick={search}>
+          <IconSearch />
+        </button>
+        <button className="pIcon" aria-label="New session" onClick={plus}>
+          <IconPlus />
+        </button>
+        <button className={"pIcon pCount" + (overview ? " on" : "")} aria-label={`Windows: ${st.mru.length}`} aria-pressed={overview} onClick={() => showOverview(!overview)}>
           <span>{st.mru.length}</span>
+          {waiting.length > 0 && (
+            <span className="pBadge" aria-label={`${waiting.length} waiting on you`}>
+              {waiting.length}
+            </span>
+          )}
         </button>
       </header>
       <main className="pBody" onPointerDownCapture={() => streak && settle()}>
@@ -216,7 +232,7 @@ export function Phone() {
           <div className="pEmpty">
             <p className="muted">Nothing open.</p>
             <button onClick={() => store.openHosts("tab")}>Hosts &amp; agents</button>
-            <button className="primary" onClick={plus}>
+            <button className="primary" onClick={search}>
               New session…
             </button>
           </div>
@@ -242,22 +258,6 @@ export function Phone() {
           ×
         </button>
       )}
-      <nav className="pNav" aria-label="Windows" {...bar}>
-        <button className="pIcon" aria-label="Back" onClick={back} disabled={!dialog && !overview && !canGoBack(st)}>
-          <IconBack />
-        </button>
-        <button className={"pIcon" + (overview ? " on" : "")} aria-label="Overview" aria-pressed={overview} onClick={() => showOverview(!overview)}>
-          <IconOverview />
-          {waiting.length > 0 && (
-            <span className="pBadge" aria-label={`${waiting.length} waiting on you`}>
-              {waiting.length}
-            </span>
-          )}
-        </button>
-        <button className={"pIcon" + (st.switcher ? " on" : "")} aria-label="Switch to or start…" aria-pressed={st.switcher} onClick={plus}>
-          <IconPlus />
-        </button>
-      </nav>
       {st.toast && (
         <div className="toast" role="status">
           {st.toast}
@@ -462,18 +462,11 @@ function useVisualViewport(root: React.RefObject<HTMLDivElement | null>): boolea
 
 const svg = { width: 22, height: 22, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
 
-function IconBack() {
+function IconSearch() {
   return (
     <svg {...svg}>
-      <path d="M16 4 7 12l9 8z" />
-    </svg>
-  );
-}
-
-function IconOverview() {
-  return (
-    <svg {...svg}>
-      <rect x="5" y="5" width="14" height="14" rx="2.5" />
+      <circle cx="10.5" cy="10.5" r="6" />
+      <path d="m15 15 5 5" />
     </svg>
   );
 }

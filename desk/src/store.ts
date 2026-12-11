@@ -314,13 +314,19 @@ export async function startSession(agent: string, cwd: string, how: "tab" | "rig
   }));
 }
 
-export async function prompt(sessionId: string, text: string) {
+/** What an agent takes in a prompt besides text (its initialize answer). */
+export function promptCaps(agent: string): { image?: boolean; embeddedContext?: boolean } {
+  return conn(agent).init?.agentCapabilities?.promptCapabilities ?? {};
+}
+
+export async function prompt(sessionId: string, text: string, attached: any[] = []) {
   const s = state.sessions[sessionId];
-  if (!s || !text.trim()) return;
+  if (!s || (!text.trim() && attached.length === 0)) return;
   const c = conn(s.agent);
-  setSession(sessionId, (v) => ({ ...applyUpdate(v, { sessionUpdate: "user_message_chunk", content: { type: "text", text } }), working: true }));
+  const blocks = [...(text.trim() ? [{ type: "text", text }] : []), ...attached];
+  setSession(sessionId, (v) => ({ ...blocks.reduce((w, b) => applyUpdate(w, { sessionUpdate: "user_message_chunk", content: b }), v), working: true }));
   try {
-    await c.request("session/prompt", { sessionId, prompt: [{ type: "text", text }] });
+    await c.request("session/prompt", { sessionId, prompt: blocks });
   } catch (e) {
     setSession(sessionId, (v) => ({ ...v, items: [...v.items, { kind: "note", text: `The prompt failed: ${(e as Error).message}` }] }));
   } finally {

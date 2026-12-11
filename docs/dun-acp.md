@@ -517,8 +517,13 @@ to." Code: `desk/src/phone/`.
   turning (a `matchMedia` listener). Window mode is off on the phone and
   the switcher lists no tiling commands.
 - **One window at a time**, full screen: a session, the hosts list or an
-  editor. The header is the window's status dot, its title and working
-  directory, and a count of open windows that opens the overview.
+  editor. The top bar is the window's status dot, its title and working
+  directory, then search (the switcher, full screen), + (a new session
+  with the shown session's agent and directory, else the first agent's)
+  and a count of open windows that opens the overview, with a badge
+  counting the sessions waiting on you. There is no bottom bar (Carl
+  2026-12-10: "Get rid of the mobile nav bar, the upper tabs is great, it
+  should have the search and + in there").
 - **The windows are the desk's own.** The phone shows the focused tile's
   active window; showing another focuses it, so the desktop finds the
   same window in front. New sessions, files and the hosts window open as
@@ -527,27 +532,24 @@ to." Code: `desk/src/phone/`.
   desktop keeps its tiles.
 - **Recents order**: the windows, most recently used first (`mru`, kept
   in the saved desk). Showing a window on either view puts it first.
-- **The overview** (the bar's square, or the header's count): the windows
+- **The overview** (the top bar's count): the windows
   as phone-shaped cards, oldest on the left and the current one centered,
   scrolled sideways. A card shows the session's last messages and tool
   calls; one waiting on a permission question says "Waiting on you". Tap
   a card to show it; swipe it up, or its ×, to close it (its session keeps
   running on its host).
-- **The bottom bar**: Back, the overview, and + (the switcher, full screen
-  above the bar, for new sessions and jumping). The overview's button
-  counts the sessions waiting on you. Back closes the switcher or the
-  overview, else goes to the window last left (a back stack for this page;
-  after a reload, the next most recent window). The browser's own Back
-  (Android's gesture) closes the overview or the switcher too.
-- **Swiping along the bar** flicks windows as Android's gesture bar does:
-  to the right, the next older window; to the left, back toward the
+- **Back** is the phone's own (Android's gesture or button): it closes the
+  overview or the switcher. A back stack of windows (`actions.ts`) is kept
+  but has no button since the bottom bar went.
+- **Swiping along the top bar** flicks windows as Android's gesture bar
+  did: to the right, the next older window; to the left, back toward the
   newer. A run of swipes walks one held order; a pause of a second ends it
   and the window shown becomes the most recent.
 - **Touch**: targets are 44px or more, inputs 16px (no zoom on focus),
   nothing depends on hover; `viewport-fit=cover` with the safe-area
   insets, `interactive-widget=resizes-content`, and the view fitted to the
   visual viewport so Safari's keyboard does not cover the prompt; with the
-  keyboard up the bar hides. Enter in the prompt is a new line; Send sends.
+  Enter in the prompt is a new line; Send sends.
   Animations are 0.16s and off under `prefers-reduced-motion`.
 - **Tests**: `desk/src/phone/model.test.ts` (the order, Back, closing, the
   quick switch). Checked in headless Chrome at 390x844 with touch events:
@@ -558,8 +560,36 @@ to." Code: `desk/src/phone/`.
   reload, and the tiles again at 1440x900.
 
 Not yet: card previews of editors' text, a card for each desk, and
-dragging the window with the finger during a swipe along the bar (it
+dragging the window with the finger during a swipe along the top bar (it
 moves a quarter as far, then switches).
+
+### The message bar
+
+Carl 2026-12-10: "16pt font, no armor or lame gutters and embed the send
+button. Long press on the send is file upload, also DND should work."
+
+- One field with no frame around it and a thin margin, its text 16px; it
+  grows with what is typed up to about a third of the screen. The mode
+  select sits small at its bottom left, Send (an arrow in a circle,
+  Stop while the agent works) at its bottom right.
+- **Attaching**: a long press on Send (450ms; a ring fills while held)
+  opens the file picker; files dropped anywhere on the session, or pasted
+  into the field, attach too. Attached files show as chips (an image's
+  thumbnail) with a × each, and can be sent without text.
+- **What a file becomes** (`desk/src/attach.ts`): a browser file has no
+  path the agent can read, so it travels in the prompt. An image goes as
+  an `image` block when the agent's `promptCapabilities.image` says it
+  takes them; a text file (by type, by name, or with no extension; UTF-8,
+  up to 1 MiB) as an embedded `resource` (`attachment:///<name>`) when the
+  agent takes embedded context, else as text in an `<attachment name="…">`
+  tag. Anything else, or anything over 10 MiB, is refused with a toast
+  saying why. dun takes both images and embedded context.
+- The log names attached files ("📎 name") instead of showing them whole,
+  on the desk and on a reload from the gateway's log.
+- Tests: `attach.test.ts`, `session.test.ts`; checked in headless Chrome
+  on a phone (16px, the long press opening the picker and sending
+  nothing, a picked file, a dropped file, a binary refused, the send) and
+  at 1440x900.
 
 ## Build order
 

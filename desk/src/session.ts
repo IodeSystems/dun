@@ -71,15 +71,22 @@ export function status(s: Session): Status {
 function blockText(b: any): string {
   if (!b || typeof b !== "object") return "";
   switch (b.type) {
-    case "text":
-      return b.text ?? "";
+    case "text": {
+      // A file attached as text (attach.ts) is named, not shown whole.
+      const m = /^<attachment name="([^"]*)">\n[\s\S]*\n<\/attachment>$/.exec(b.text ?? "");
+      return m ? "\n📎 " + m[1] : (b.text ?? "");
+    }
     case "image":
-      return "[image]";
+      return "\n📎 image";
     case "audio":
       return "[audio]";
     case "resource_link":
       return `[${b.name ?? b.uri}]`;
     case "resource":
+      // A file the person attached is named, not shown whole.
+      if (typeof b.resource?.uri === "string" && b.resource.uri.startsWith("attachment:///")) {
+        return "\n📎 " + decodeURIComponent(b.resource.uri.slice("attachment:///".length));
+      }
       return b.resource?.text ?? `[${b.resource?.uri ?? "resource"}]`;
     default:
       return "";

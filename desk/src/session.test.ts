@@ -61,3 +61,13 @@ describe("errorText", () => {
     expect(errorText({ code: -32603, message: "Internal error" })).toBe("Internal error");
   });
 });
+
+describe("attachments in the log", () => {
+  it("names attached files instead of showing them", () => {
+    let s = newSession("s", "a", "/p");
+    s = applyUpdate(s, { sessionUpdate: "user_message_chunk", content: text("look") });
+    s = applyUpdate(s, { sessionUpdate: "user_message_chunk", content: { type: "text", text: '<attachment name="a.go">\npackage a\n</attachment>' } });
+    s = applyUpdate(s, { sessionUpdate: "user_message_chunk", content: { type: "resource", resource: { uri: "attachment:///b%20c.md", text: "x" } } });
+    expect(s.items[0]).toEqual({ kind: "user", text: "look\n📎 a.go\n📎 b c.md" });
+  });
+});

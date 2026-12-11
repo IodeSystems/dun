@@ -5042,3 +5042,19 @@ Carl asked for Android's phone-sized windows instead of tiles on a phone
 - **No gesture library**: pointer events, native sideways scrolling with
   scroll snap for the cards, `touch-action` to split a card's sideways
   scroll from its swipe up.
+
+## dun-acp: the phone's bar is on top; files travel in the prompt (Carl 2026-12-10)
+
+- **No bottom bar on the phone.** Carl: "Get rid of the mobile nav bar,
+  the upper tabs is great, it should have the search and + in there." The
+  top bar holds search (the switcher), + and the windows count; the swipe
+  that flicked windows moved to the top bar; Back is the phone's own.
+- **+ starts a session like the one shown** (same agent and directory),
+  since search already covers picking another agent or directory.
+- **Attached files go in the prompt, not to the host's disk.** A browser
+  file has no path the agent can read; writing uploads into the session's
+  directory would put files in the person's project they did not place
+  there. So text goes as an embedded resource (or tagged text) and images
+  as image blocks, as the agent's prompt capabilities allow, and the rest
+  is refused with the reason. Uploading to the host stays open for files
+  an agent should keep (a later step, through the file API).
