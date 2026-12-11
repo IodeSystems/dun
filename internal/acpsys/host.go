@@ -46,6 +46,15 @@ func MailboxID(signPub []byte) string {
 	return hex.EncodeToString(h[:16])
 }
 
+// RelaySystemID is the id an invite-only relay knows a system by: the
+// first 16 bytes of SHA-256 over a label and the system's id (its first
+// entry's random 16 bytes), in hex. It names no member and nothing the
+// list says; desk/src/relay/system.ts computes the same.
+func RelaySystemID(system []byte) string {
+	h := sha256.Sum256(append([]byte("dun-relay-system-v1\n"), system...))
+	return hex.EncodeToString(h[:16])
+}
+
 type keyFile struct {
 	Sign []byte `json:"sign"` // the Ed25519 seed
 	DH   []byte `json:"dh"`   // the X25519 private key

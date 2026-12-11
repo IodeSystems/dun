@@ -1,0 +1,116 @@
+// An invite-only relay from the app's side (docs/relay.md "Invite-only
+// relays"): the bytes a device signs, pinned to Go's
+// (internal/relay/authvec_test.go), and the live flow against the Go relay
+// in invite mode (internal/hostlink/interop -invite): no code without an
+// invite; an invite checked, then redeemed for a new system; a code opened
+// as a member; a host added (vouched, so it gets on with no invite of its
+// own) and reached through its tunnel; the invite then used up.
+
+import { afterAll, describe, expect, it } from "vitest";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { existsSync, mkdtempSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { admission, checkInvite, normalizeInvite, pairAuthBytes, redeem, redeemBytes, RelayRefused, vouch, vouchBytes } from "./admit";
+import { hex, sha256 } from "./bytes";
+import { generate } from "./devkey";
+import { createSystem, hostsOf, issuerPending, type SysCall } from "./flows";
+import { issue } from "./pair";
+import { hotp, relaySystemID, totpCounter, verifyList } from "./system";
+import { HostTunnel, tunnelFetch } from "./tunnel";
+import { b64 } from "./bytes";
+
+const fill = (n: number, base: number) => Uint8Array.from({ length: n }, (_, i) => base + i);
+
+describe("the bytes a device signs to the relay", () => {
+  it("match Go's", async () => {
+    const sys = await relaySystemID(b64(fill(16, 0)));
+    expect(sys).toBe("8d69f274fbd881fa6e81809919718729");
+    const key = fill(32, 0x40);
+    const m = fill(32, 0x80);
+    expect(hex(await sha256(redeemBytes("abcd-EFGH 2345", sys, key, 1765400000123, [m])))).toBe("2390672d04f557a3d74591c3e23490c6ef0416fa21319e77c048ded44978bde2");
+    expect(hex(await sha256(vouchBytes(sys, key, 1765400000123, [m, key])))).toBe("1d7843a0d501d46d594b19c1d727163024e394c343b13e22e9640285f06dc492");
+    expect(hex(await sha256(pairAuthBytes(m, key)))).toBe("85bf2f177779df805069932b9d701668fe8418efe62c4f89909729d59a7c1090");
+    expect(normalizeInvite("ab-cd ef\n27")).toBe("ABCDEF27");
+  });
+});
+
+const repo = resolve(__dirname, "../../..");
+const goBin = [process.env.GO, join(homedir(), ".local/go/bin/go"), "/usr/local/go/bin/go", "go"].find((g) => g && (g === "go" ? spawnSync("go", ["version"]).status === 0 : existsSync(g)));
+
+let proc: ChildProcess | null = null;
+afterAll(() => {
+  proc?.stdin?.end();
+  proc?.kill();
+});
+
+describe.skipIf(!goBin)("live against an invite-only Go relay", () => {
+  it("admits a system by its invite, and its new host by the device's vouch", { timeout: 180_000 }, async () => {
+    const out = join(mkdtempSync(join(tmpdir(), "dun-interop-")), "interop");
+    const b = spawnSync(goBin!, ["build", "-o", out, "./internal/hostlink/interop"], { cwd: repo, encoding: "utf8" });
+    expect(b.status, b.stderr).toBe(0);
+    proc = spawn(out, ["-invite"], { stdio: ["pipe", "pipe", "inherit"] });
+    const lines = createInterface({ input: proc.stdout! })[Symbol.asyncIterator]();
+    const nextLine = async () => JSON.parse((await lines.next()).value as string);
+    const { relay, invite } = await nextLine();
+    expect(invite).toMatch(/^[a-z2-7]{127}$/);
+    expect((await (await fetch(relay + "/relay/info")).json()).invite).toBe(true);
+
+    const { keys } = await generate();
+    let { sys, secret } = await createSystem("Invited", "vitest", keys, relay);
+    const rsid = await relaySystemID(sys.entries[0].system);
+
+    // Not admitted: no code, as a member or not.
+    await expect(issue(relay)).rejects.toThrow(/invite-only/);
+    await expect(issue(relay, undefined, keys.sign)).rejects.toThrow(/invite-only/);
+    expect(await admission(relay, rsid)).toMatchObject({ invite: true, admitted: false });
+    // A mangled invite is refused; the real one checks, then redeems.
+    await expect(checkInvite(relay, invite.slice(0, 60) + "a" + invite.slice(61))).rejects.toThrow(/not an invite for this relay/);
+    await checkInvite(relay, invite.toUpperCase());
+    await redeem(relay, invite, rsid, keys.sign);
+    expect(await admission(relay, rsid)).toMatchObject({ invite: true, admitted: true });
+
+    // A code, as a member; the host joins, vouched by this device.
+    const iss = await issue(relay, undefined, keys.sign);
+    proc.stdin!.write(JSON.stringify({ code: iss.code }) + "\n");
+    const ch = await iss.accept();
+    const call: SysCall = async () => {
+      throw new Error("no hosts yet");
+    };
+    const vouched: string[] = [];
+    const pending = await issuerPending(
+      ch,
+      sys,
+      keys,
+      call,
+      async (s) => {
+        sys = s;
+      },
+      async (members) => {
+        vouched.push(...members.map(b64));
+        await vouch(relay, rsid, keys.sign, members);
+      },
+    );
+    sys = await pending.confirm(await hotp(secret, totpCounter(Date.now() / 1000)));
+    const [host] = await hostsOf(await verifyList(sys.entries));
+    expect(vouched).toEqual([b64(host.key)]);
+    const ready = await nextLine();
+    expect(ready.error).toBeUndefined();
+    expect(ready.mailbox).toBe(host.mailbox);
+
+    const t = new HostTunnel({ url: relay.replace(/^http/, "ws") + "/relay/dev/" + host.mailbox, hostDH: host.dh, device: keys.dh });
+    expect((await (await tunnelFetch(t, "/agents")).json()).host).toBe("gohost");
+    t.stop();
+
+    // The invite admitted one system: another is refused, with the reason.
+    const other = (await generate()).keys;
+    const err = await redeem(relay, invite, await relaySystemID(b64(fill(16, 9))), other.sign).catch((e) => e);
+    expect(err).toBeInstanceOf(RelayRefused);
+    expect(err.reason).toBe("used_up");
+    expect(err.message).toMatch(/used up/);
+    // And an outsider cannot vouch itself into the admitted system.
+    const err2 = await vouch(relay, rsid, other.sign, [other.sign.pub]).catch((e) => e);
+    expect(err2.reason).toBe("not_admitted");
+  });
+});

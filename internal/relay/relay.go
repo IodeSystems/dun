@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -89,6 +90,12 @@ type Server struct {
 	// carries them, and checks the manifest's signature with them before it
 	// installs anything (docs/relay.md "Updating").
 	ReleaseKeys []string
+	// InviteKeys are the operator's invite keys (EnableInvites): with any,
+	// the relay is invite-only.
+	InviteKeys []ed25519.PublicKey
+
+	adm *admissions
+	now func() time.Time
 
 	mu    sync.Mutex
 	hosts map[string]*hostLink
@@ -103,6 +110,29 @@ type metrics struct {
 	hostClaims, hostClaimsBad, deviceConns, deviceRefused atomic.Int64
 	bytesToHost, bytesToDevice                            atomic.Int64
 	plates, platesClaimed, platesUnknown, platesExpired   atomic.Int64
+
+	lmu     sync.Mutex
+	labeled map[string]int64 // "name\x00label\x00value" → count
+}
+
+// count adds one to a counter with one label (label "" for none).
+func (m *metrics) count(name, label, value string) {
+	m.lmu.Lock()
+	defer m.lmu.Unlock()
+	if m.labeled == nil {
+		m.labeled = map[string]int64{}
+	}
+	m.labeled[name+"\x00"+label+"\x00"+value]++
+}
+
+// labeledHelp: the labeled counters, always shown (at 0 until counted).
+var labeledHelp = []struct{ name, label, help string }{
+	{"dun_relay_invites_redeemed_total", "", "Invites redeemed: systems admitted."},
+	{"dun_relay_invites_refused_total", "reason", "Invite redemptions refused, by reason."},
+	{"dun_relay_vouches_total", "", "Members admitted by a member of their system."},
+	{"dun_relay_vouches_refused_total", "reason", "Vouches refused, by reason."},
+	{"dun_relay_not_admitted_total", "at", "Requests refused because the system is not admitted (host, device, pair, vouch)."},
+	{"dun_relay_revocations_total", "kind", "Revocations applied (system, invite)."},
 }
 
 // New makes a relay.
@@ -110,8 +140,29 @@ func New(logf func(string, ...any)) *Server {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
-	return &Server{Logf: logf, hosts: map[string]*hostLink{}, pairs: newPlates()}
+	return &Server{Logf: logf, hosts: map[string]*hostLink{}, pairs: newPlates(), now: time.Now}
 }
+
+// EnableInvites makes the relay invite-only: only systems admitted by an
+// invite signed with one of keys use it. Its admissions are kept in
+// stateDir (AdmitFile), so they last across restarts.
+func (s *Server) EnableInvites(keys []ed25519.PublicKey, stateDir string) error {
+	if len(keys) == 0 {
+		return errors.New("no invite keys")
+	}
+	a, err := openAdmissions(stateDir)
+	if err != nil {
+		return err
+	}
+	s.InviteKeys, s.adm = keys, a
+	return nil
+}
+
+// InviteOnly reports whether the relay admits only invited systems.
+func (s *Server) InviteOnly() bool { return s.adm != nil }
+
+// SetClock replaces the relay's clock (tests).
+func (s *Server) SetClock(now func() time.Time) { s.now = now }
 
 // ServeHTTP serves /relay/info, /relay/host, /relay/dev/<mailbox>,
 // /relay/pair and /install.sh.
@@ -120,7 +171,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/relay/info":
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode(map[string]any{"relay": 1, "hostless": true, "public": s.Public(r), "version": s.Version, "release": s.Release})
+		_ = json.NewEncoder(w).Encode(map[string]any{"relay": 1, "hostless": true, "public": s.Public(r), "version": s.Version, "release": s.Release, "invite": s.InviteOnly()})
 	case r.URL.Path == "/healthz":
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
@@ -133,6 +184,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveDevice(w, r, strings.TrimPrefix(r.URL.Path, "/relay/dev/"))
 	case r.URL.Path == "/relay/pair":
 		s.servePair(w, r)
+	case r.URL.Path == "/relay/redeem":
+		s.serveRedeem(w, r)
+	case r.URL.Path == "/relay/vouch":
+		s.serveVouch(w, r)
+	case r.URL.Path == "/relay/revoke":
+		s.serveRevoke(w, r)
+	case r.URL.Path == "/relay/admitted":
+		s.serveAdmitted(w, r)
 	case r.URL.Path == "/install.sh":
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
@@ -205,12 +264,20 @@ func (s *Server) serveMetrics(w http.ResponseWriter, r *http.Request) {
 	s.pairs.mu.Lock()
 	open := len(s.pairs.open)
 	s.pairs.mu.Unlock()
+	inviteOnly, admittedN, revokedN := 0, 0, 0
+	if s.adm != nil {
+		inviteOnly = 1
+		admittedN, revokedN = s.adm.counts()
+	}
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 	m := &s.m
 	for _, l := range []struct {
 		name, kind, help string
 		v                int64
 	}{
+		{"dun_relay_invite_only", "gauge", "1 when the relay admits only invited systems.", int64(inviteOnly)},
+		{"dun_relay_systems_admitted", "gauge", "Systems admitted by an invite and not revoked.", int64(admittedN)},
+		{"dun_relay_systems_revoked", "gauge", "Systems whose admission was revoked.", int64(revokedN)},
 		{"dun_relay_hosts_connected", "gauge", "Hosts on the relay now.", int64(hosts)},
 		{"dun_relay_devices_connected", "gauge", "Device channels open now.", int64(devices)},
 		{"dun_relay_nameplates_open", "gauge", "Pairing codes waiting now.", int64(open)},
@@ -226,6 +293,31 @@ func (s *Server) serveMetrics(w http.ResponseWriter, r *http.Request) {
 		{"dun_relay_nameplates_expired_total", "counter", "Pairing codes that expired unclaimed.", m.platesExpired.Load()},
 	} {
 		fmt.Fprintf(w, "# HELP %s %s\n# TYPE %s %s\n%s %d\n", l.name, l.help, l.name, l.kind, l.name, l.v)
+	}
+	m.lmu.Lock()
+	defer m.lmu.Unlock()
+	for _, l := range labeledHelp {
+		fmt.Fprintf(w, "# HELP %s %s\n# TYPE %s counter\n", l.name, l.help, l.name)
+		var rows []string
+		for k, v := range m.labeled {
+			name, rest, _ := strings.Cut(k, "\x00")
+			label, value, _ := strings.Cut(rest, "\x00")
+			if name != l.name {
+				continue
+			}
+			if label == "" {
+				rows = append(rows, fmt.Sprintf("%s %d", name, v))
+			} else {
+				rows = append(rows, fmt.Sprintf("%s{%s=%q} %d", name, label, value, v))
+			}
+		}
+		if len(rows) == 0 && l.label == "" {
+			rows = append(rows, l.name+" 0")
+		}
+		sort.Strings(rows)
+		for _, r := range rows {
+			fmt.Fprintln(w, r)
+		}
 	}
 }
 
@@ -326,6 +418,14 @@ type hostLink struct {
 	next  uint32
 }
 
+// closeWith tells the host why, then drops it.
+func (h *hostLink) closeWith(code int, why string) {
+	h.wmu.Lock()
+	_ = h.ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(code, why), time.Now().Add(time.Second))
+	h.wmu.Unlock()
+	h.shut()
+}
+
 func (h *hostLink) shut() {
 	h.once.Do(func() {
 		close(h.done)
@@ -421,6 +521,12 @@ func (s *Server) serveHost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mb := acpsys.MailboxID(key)
+	if !s.admittedMailbox(mb) {
+		closeWS(ws, CloseNotAdmitted, NotAdmitted)
+		s.m.count("dun_relay_not_admitted_total", "at", "host")
+		s.Logf("relay: host %s refused: its system is not admitted", short(mb))
+		return
+	}
 	h := &hostLink{s: s, mailbox: mb, ws: ws, out: make(chan []byte, hostQueue), done: make(chan struct{}), chans: map[uint32]*devLink{}}
 	s.mu.Lock()
 	old := s.hosts[mb]
@@ -572,6 +678,12 @@ func (s *Server) serveDevice(w http.ResponseWriter, r *http.Request, mb string) 
 	s.mu.Lock()
 	h := s.hosts[mb]
 	s.mu.Unlock()
+	if !s.admittedMailbox(mb) {
+		s.m.deviceRefused.Add(1)
+		s.m.count("dun_relay_not_admitted_total", "at", "device")
+		closeWS(ws, CloseNotAdmitted, NotAdmitted)
+		return
+	}
 	if h == nil {
 		s.m.deviceRefused.Add(1)
 		_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(4404, "host offline"), time.Now().Add(time.Second))

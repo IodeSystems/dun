@@ -151,6 +151,11 @@ export async function mailboxID(signPub: Uint8Array): Promise<string> {
   return hex((await sha256(utf8("dun-mailbox-v1\n"), signPub)).subarray(0, 16));
 }
 
+/** The id an invite-only relay knows a system by (internal/acpsys.RelaySystemID); `system` is the entries' base64 system id. */
+export async function relaySystemID(system: string): Promise<string> {
+  return hex((await sha256(utf8("dun-relay-system-v1\n"), fromB64(system))).subarray(0, 16));
+}
+
 // ---- TOTP (RFC 6238: HMAC-SHA1, 6 digits, 30 seconds)
 
 const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";

@@ -54,6 +54,10 @@ func WSURL(relay, path string) (string, error) {
 	return u.String(), nil
 }
 
+// ErrNotAdmitted: an invite-only relay refused the host, whose system is
+// not admitted (docs/relay.md "Invite-only relays").
+var ErrNotAdmitted = errors.New("relay: " + NotAdmitted + "; redeem an invite for it in the app's System dialog (the host retries)")
+
 // DialHost connects to relay and claims the mailbox of key.
 func DialHost(ctx context.Context, relay string, key ed25519.PrivateKey) (*HostLink, error) {
 	u, err := WSURL(relay, "/relay/host")
@@ -92,6 +96,13 @@ func DialHost(ctx context.Context, relay string, key ed25519.PrivateKey) (*HostL
 	}
 	if err := ws.ReadJSON(&ok); err != nil || ok.T != "ok" {
 		_ = ws.Close()
+		var ce *websocket.CloseError
+		if errors.As(err, &ce) && ce.Code == CloseNotAdmitted {
+			return nil, ErrNotAdmitted
+		}
+		if errors.As(err, &ce) && ce.Text != "" {
+			return nil, errors.New("relay: the claim was refused: " + ce.Text)
+		}
 		return nil, errors.New("relay: the claim was refused")
 	}
 	_ = ws.SetReadDeadline(time.Now().Add(readWait))

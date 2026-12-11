@@ -21,3 +21,9 @@
 .sysNavRow .navMore { flex: 1; }
 .addFirstHost { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px 16px; border: 1px dashed var(--line, #333); border-radius: 8px; margin: 8px 0; max-width: 52ch; }
 .addFirstHost p { margin: 0; }
+.sysCard textarea, .sysDialog textarea { padding: 7px 9px; resize: vertical; }
+.sysInvite { word-break: break-all; font-size: 12px; }
+.sysNote { padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid var(--accent, #c90); border-radius: 6px; }
+.sysAdmission { display: flex; flex-direction: column; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.sysRelayID { user-select: all; word-break: break-all; }
+.sysNavWarn { color: var(--err, #e66); }

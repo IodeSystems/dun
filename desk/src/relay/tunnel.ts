@@ -143,8 +143,13 @@ export class HostTunnel {
       this.ws = null;
       this.session.detach();
       if (this.stopped) return;
-      const offline = ev.code === 4404;
-      const why = offline ? "the host is not connected to the relay" : this.why || "reconnecting";
+      const offline = ev.code === 4404 || ev.code === 4403;
+      const why =
+        ev.code === 4403
+          ? "this relay is invite-only and this system is not admitted: redeem an invite in the System dialog"
+          : offline
+            ? "the host is not connected to the relay"
+            : this.why || "reconnecting";
       this.setState(offline ? "offline" : "connecting", why);
       this.timer = setTimeout(() => this.connect(), this.retry);
       this.retry = Math.min(this.retry * 2, 10000);

@@ -5,7 +5,9 @@
 // from CPace's key (HKDF-Expand), counter nonces. A wrong code: the first
 // message does not decrypt, and the code is spent.
 
-import { aesKey, dec, hkdfExpand32, nonce, open, own, seal, utf8, type Bytes } from "./bytes";
+import { pairAuth } from "./admit";
+import { aesKey, dec, fromB64, hkdfExpand32, nonce, open, own, seal, utf8, type Bytes } from "./bytes";
+import type { SignKey } from "./devkey";
 import { contextInfo, exchange, start } from "./cpace";
 import { formatCode, newWords } from "./system";
 
@@ -163,11 +165,16 @@ export interface Issued {
   cancel(): void;
 }
 
-/** Shows a code: allocates a nameplate at relay. */
-export async function issue(relay: string, WS?: typeof WebSocket): Promise<Issued> {
+/** Shows a code: allocates a nameplate at relay. On an invite-only relay, member is this device's key, proving it is in an admitted system (admit.ts). */
+export async function issue(relay: string, WS?: typeof WebSocket, member?: SignKey): Promise<Issued> {
   const sock = new PairSocket(pairURL(relay), WS);
   await sock.opened();
-  sock.sendJSON({ t: "allocate" });
+  if (member) {
+    sock.sendJSON({ t: "challenge" });
+    const c = await sock.control();
+    if (c.t !== "challenge" || typeof c.nonce !== "string") throw new Error("the relay sent no challenge");
+    sock.sendJSON({ t: "allocate", auth: await pairAuth(member, fromB64(c.nonce)) });
+  } else sock.sendJSON({ t: "allocate" });
   const m = await sock.control();
   if (m.t !== "nameplate") throw new Error("the relay gave no code");
   const code = formatCode(m.n, newWords());

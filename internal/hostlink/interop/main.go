@@ -11,6 +11,8 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -35,9 +37,27 @@ func main() {
 		log.Fatal(err)
 	}
 	rs := relay.New(log.Printf)
+	hello := map[string]string{}
+	// -invite: an invite-only relay; it prints an invite (one use) with
+	// its URL (desk/src/relay/admit.test.ts).
+	if len(os.Args) > 1 && os.Args[1] == "-invite" {
+		_, op, _ := ed25519.GenerateKey(rand.Reader)
+		state, err := os.MkdirTemp("", "dun-interop-relay-")
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer os.RemoveAll(state)
+		if err := rs.EnableInvites([]ed25519.PublicKey{op.Public().(ed25519.PublicKey)}, state); err != nil {
+			log.Fatal(err)
+		}
+		if hello["invite"], _, err = relay.MintInvite(op, time.Now().Add(time.Hour), 1); err != nil {
+			log.Fatal(err)
+		}
+	}
 	go func() { _ = http.Serve(ln, rs) }()
 	relayURL := "http://" + ln.Addr().String()
-	_ = out.Encode(map[string]string{"relay": relayURL})
+	hello["relay"] = relayURL
+	_ = out.Encode(hello)
 
 	in := bufio.NewScanner(os.Stdin)
 	if !in.Scan() {

@@ -80,8 +80,11 @@ async function applyEverywhere(sys: LocalSystem, entry: Entry, code: string, cal
   return got;
 }
 
-/** The side that showed the code: reads who arrived and waits for the person's confirmation. */
-export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: DeviceKeys, call: SysCall, save: (s: LocalSystem) => Promise<void>): Promise<Pending> {
+/**
+ * The side that showed the code: reads who arrived and waits for the person's confirmation.
+ * vouch admits the newcomer's key on an invite-only relay (admit.ts) before it is told it joined, so a new host's first dial is not refused.
+ */
+export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: DeviceKeys, call: SysCall, save: (s: LocalSystem) => Promise<void>, vouch?: (members: Bytes[]) => Promise<void>): Promise<Pending> {
   const hello = await ch.recv<Hello>();
   if (hello.t !== "hello" || (hello.kind !== "host" && hello.kind !== "device")) throw new Error("the other side said something else");
   const m = { kind: hello.kind, key: fromB64(hello.sign), dh: fromB64(hello.dh), name: hello.name };
@@ -95,6 +98,8 @@ export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: Dev
       try {
         const entry = await nextEntry(sys.entries, "add", m, keys.sign);
         await verifyList([...sys.entries, entry], 1);
+        // Admitted on the relay first: if the relay refuses, nothing has changed.
+        if (vouch) await vouch([m.key]);
         let entries: Entry[];
         let secret: Bytes | undefined;
         const st = await verifyList(sys.entries);

@@ -2,6 +2,7 @@ package pairing
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -112,11 +113,35 @@ type Issuer struct {
 
 // Allocate asks relayURL for a nameplate and makes the code.
 func Allocate(ctx context.Context, relayURL string) (*Issuer, error) {
+	return AllocateAs(ctx, relayURL, nil)
+}
+
+// AllocateAs is Allocate as a member whose Ed25519 key is key: an
+// invite-only relay opens codes only for members of admitted systems. A
+// nil key sends no proof (an open relay).
+func AllocateAs(ctx context.Context, relayURL string, key ed25519.PrivateKey) (*Issuer, error) {
 	ws, err := dialPair(ctx, relayURL)
 	if err != nil {
 		return nil, err
 	}
-	if err := ws.WriteJSON(map[string]string{"t": "allocate"}); err != nil {
+	req := map[string]any{"t": "allocate"}
+	if key != nil {
+		if err := ws.WriteJSON(map[string]string{"t": "challenge"}); err != nil {
+			_ = ws.Close()
+			return nil, err
+		}
+		var c struct {
+			T     string `json:"t"`
+			Nonce []byte `json:"nonce"`
+		}
+		if err := ws.ReadJSON(&c); err != nil || c.T != "challenge" || len(c.Nonce) != 32 {
+			_ = ws.Close()
+			return nil, errors.New("relay: no challenge")
+		}
+		pub := key.Public().(ed25519.PublicKey)
+		req["auth"] = map[string][]byte{"key": pub, "sig": ed25519.Sign(key, relay.PairAuthBytes(c.Nonce, pub))}
+	}
+	if err := ws.WriteJSON(req); err != nil {
 		_ = ws.Close()
 		return nil, err
 	}

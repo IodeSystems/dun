@@ -10,7 +10,8 @@ import * as store from "../store";
 import * as app from "./app";
 import { createSystem, issuerPending, joinAsDevice, type Pending } from "./flows";
 import { claim, issue, WrongCodeError, type Issued } from "./pair";
-import { base32, checkTOTP, otpauthURI, parseCode } from "./system";
+import { checkInvite, redeem } from "./admit";
+import { base32, checkTOTP, otpauthURI, parseCode, relaySystemID } from "./system";
 import { releaseLabel } from "../version";
 import "./relay.css";
 
@@ -52,9 +53,22 @@ export function Onboard() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState("");
   const extractable = app.useHostless((s) => s.extractable);
+  const inviteOnly = app.useHostless((s) => s.invite);
+  const [invite, setInvite] = useState("");
 
   const make = async () => {
     setErr(null);
+    if (inviteOnly) {
+      // Checked now, spent when the system is made (after the authenticator).
+      setBusy("Checking the invite…");
+      try {
+        await checkInvite(relayURL(), invite);
+      } catch (e) {
+        return setErr(e instanceof Error ? e.message : String(e));
+      } finally {
+        setBusy("");
+      }
+    }
     const keys = await app.deviceKeys();
     setMade(await createSystem(sysName.trim(), devName.trim(), keys, relayURL()));
     setStep("totp");
@@ -63,6 +77,17 @@ export function Onboard() {
     if (!made) return;
     setErr(null);
     if (!(await checkTOTP(made.secret, code))) return setErr("That code is not right. Check the authenticator's clock, and type the code it shows now.");
+    if (inviteOnly) {
+      try {
+        setBusy("Redeeming the invite…");
+        const keys = await app.deviceKeys();
+        await redeem(relayURL(), invite, await relaySystemID(made.sys.entries[0].system), keys.sign);
+      } catch (e) {
+        return setErr(e instanceof Error ? e.message : String(e));
+      } finally {
+        setBusy("");
+      }
+    }
     await app.adopt(made.sys);
     made.secret.fill(0);
     await store.afterSystem();
@@ -94,6 +119,11 @@ export function Onboard() {
           <>
             <p>This app reaches your hosts through an end-to-end encrypted relay: it carries only ciphertext, and keeps no keys.</p>
             <p className="muted small">A system is your devices and hosts. Create one on your first device; join it from the others with a code.</p>
+            {inviteOnly && (
+              <p className="small sysNote" role="note">
+                This relay is invite-only. To create a system here, ask its operator for an invite, or run your own relay (<span className="mono">dun-acp serve --hostless</span>). Joining a system that is already here needs only a code from one of its devices.
+              </p>
+            )}
             <Buttons>
               <button onClick={() => setStep("join")}>Join with a code</button>
               <button className="primary" onClick={() => setStep("name")} autoFocus>
@@ -113,11 +143,24 @@ export function Onboard() {
             <input id="sysName" value={sysName} onChange={(e) => setSysName(e.target.value)} maxLength={64} autoFocus />
             <label htmlFor="devName">This device's name</label>
             <input id="devName" value={devName} onChange={(e) => setDevName(e.target.value)} maxLength={64} />
+            {inviteOnly && (
+              <>
+                <label htmlFor="invite">Invite code</label>
+                <textarea id="invite" className="mono sysInvite" rows={3} value={invite} onChange={(e) => setInvite(e.target.value)} placeholder="The invite the relay's operator gave you" autoCapitalize="none" autoComplete="off" spellCheck={false} />
+                <p className="muted small">This relay is invite-only: an invite admits one system, and every host and device you add to it after.</p>
+              </>
+            )}
+            {busy && (
+              <p className="muted small" role="status">
+                {busy}
+              </p>
+            )}
+            {err && <p className="err">{err}</p>}
             <Buttons>
               <button type="button" onClick={() => setStep("choose")}>
                 Back
               </button>
-              <button className="primary" type="submit" disabled={!sysName.trim() || !devName.trim()}>
+              <button className="primary" type="submit" disabled={!sysName.trim() || !devName.trim() || (inviteOnly && !invite.trim()) || !!busy}>
                 Next
               </button>
             </Buttons>
@@ -143,12 +186,23 @@ export function Onboard() {
             </details>
             <label htmlFor="totp">The code the authenticator shows</label>
             <input id="totp" className="mono" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} maxLength={8} autoFocus />
+            {busy && (
+              <p className="muted small" role="status">
+                {busy}
+              </p>
+            )}
             {err && <p className="err">{err}</p>}
             <Buttons>
-              <button type="button" onClick={() => setStep("name")}>
+              <button
+                type="button"
+                onClick={() => {
+                  setErr(null);
+                  setStep("name");
+                }}
+              >
                 Back
               </button>
-              <button className="primary" type="submit" disabled={code.replace(/\s/g, "").length !== 6}>
+              <button className="primary" type="submit" disabled={code.replace(/\s/g, "").length !== 6 || !!busy}>
                 Create the system
               </button>
             </Buttons>
@@ -198,6 +252,76 @@ export function Dialogs() {
   );
 }
 
+/** An invite-only relay's view of the system, and redeeming an invite for it (an existing system the relay does not admit yet). */
+function Admission() {
+  const adm = app.useHostless((s) => s.admission);
+  const relaySys = app.useHostless((s) => s.relaySys);
+  const [open, setOpen] = useState(false);
+  const [invite, setInvite] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    void app.refreshAdmission();
+  }, []);
+  if (!adm?.invite) return null;
+  const go = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await app.redeemInvite(invite);
+      setDone(true);
+      setOpen(false);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="sysAdmission">
+      <p className="small muted">
+        {adm.admitted ? (
+          <>The relay is invite-only; this system is admitted{done ? ": its hosts reconnect within half a minute" : ""}.</>
+        ) : adm.revoked ? (
+          <span className="err">The relay's operator withdrew this system's admission.</span>
+        ) : (
+          <span className="err">This relay is invite-only, and this system is not admitted: its hosts and devices cannot use it until you redeem an invite from the relay's operator.</span>
+        )}{" "}
+        Its id on the relay: <span className="mono sysRelayID">{relaySys}</span>
+      </p>
+      {!adm.admitted && !adm.revoked && !open && (
+        <Buttons>
+          <button className="primary" onClick={() => setOpen(true)}>
+            Redeem an invite
+          </button>
+        </Buttons>
+      )}
+      {open && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void go();
+          }}
+        >
+          <label htmlFor="redeemInvite">Invite code</label>
+          <textarea id="redeemInvite" className="mono sysInvite" rows={3} value={invite} onChange={(e) => setInvite(e.target.value)} autoFocus autoCapitalize="none" autoComplete="off" spellCheck={false} />
+          <p className="muted small">It admits this system with every host and device it has now.</p>
+          {err && <p className="err">{err}</p>}
+          <Buttons>
+            <button type="button" onClick={() => setOpen(false)} disabled={busy}>
+              Cancel
+            </button>
+            <button className="primary" type="submit" disabled={busy || !invite.trim()}>
+              {busy ? "Redeeming…" : "Redeem"}
+            </button>
+          </Buttons>
+        </form>
+      )}
+    </div>
+  );
+}
+
 function SystemInfo({ close }: { close: () => void }) {
   const sys = app.useHostless((s) => s.sys);
   const hosts = app.useHostless((s) => s.hosts);
@@ -210,6 +334,7 @@ function SystemInfo({ close }: { close: () => void }) {
       <p className="small muted">
         App: <AppRelease />
       </p>
+      <Admission />
       <ul className="sysHosts">
         {hosts.map((h) => (
           <li key={h.ref.mailbox}>
@@ -250,11 +375,11 @@ function AddByCode({ kind, close }: { kind: "host" | "device"; close: () => void
     void (async () => {
       try {
         const sys = app.get().sys!;
-        mine = await issue(relayURL());
+        mine = await issue(relayURL(), undefined, await app.memberKey());
         if (!live.current) return mine.cancel();
         setIss(mine);
         const ch = await mine.accept();
-        const p = await issuerPending(ch, sys, await app.deviceKeys(), app.sysCall, async (s) => app.adopt(s));
+        const p = await issuerPending(ch, sys, await app.deviceKeys(), app.sysCall, async (s) => app.adopt(s), app.vouchMembers);
         if (!live.current) return;
         setPending(p);
         setPhase("confirm");
@@ -392,6 +517,7 @@ function AddByCode({ kind, close }: { kind: "host" | "device"; close: () => void
 export function SystemNav({ done }: { done: (f: () => void) => () => void }) {
   const sys = app.useHostless((s) => s.sys);
   const release = app.useHostless((s) => s.release);
+  const adm = app.useHostless((s) => s.admission);
   if (!sys) return null;
   return (
     <div className="sysNav">
@@ -399,6 +525,11 @@ export function SystemNav({ done }: { done: (f: () => void) => () => void }) {
         <div className="small">
           <AppRelease />
         </div>
+      )}
+      {adm?.invite && !adm.admitted && (
+        <button className="navMore sysNavWarn" onClick={done(() => app.openDialog({ kind: "system" }))} title="This relay is invite-only and does not admit this system">
+          Not admitted: redeem an invite
+        </button>
       )}
       <button className="navMore" onClick={done(() => app.openDialog({ kind: "system" }))} title="The system: its hosts and this device">
         System: {sys.name}

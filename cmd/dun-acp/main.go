@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"flag"
 	"fmt"
@@ -45,11 +46,17 @@ const usage = `dun-acp: a desk of ACP agents on many hosts.
       anywhere through an end-to-end encrypted tunnel (docs/relay.md).
   dun-acp serve --hostless [--addr 127.0.0.1:7477] [--public-url URL] [--desk DIR]
                 [--metrics-token-file FILE] [--origin URL]...
+                [--invite-key PUB]... [--invite-keys-file FILE] [--state DIR]
       Run the app with no host of its own: the desk and the relay
       (mailboxes, pairing) at /relay/..., /install.sh for new hosts,
       /healthz, and /metrics (with a bearer token). It holds no keys and
       sees no content. Self-host it at any address (docs/relay.md
-      "Self-hosting").
+      "Self-hosting"). With an invite key (dun-acp relay keygen) it is
+      invite-only: only systems that redeemed an invite signed with it use
+      it; its admissions are kept in --state (default relay/ in the home).
+  dun-acp relay keygen | invite [--uses N] [--expires 7d] [--note TEXT] | revoke
+      The operator's invites for an invite-only relay, made on the
+      operator's own machine (dun-acp relay help).
   dun-acp pair CODE --relay URL [--name NAME]
       Join this host to a system: CODE is what the app shows under "Add a
       host"; the app confirms with the system's authenticator code.
@@ -124,6 +131,8 @@ func main() {
 		err = serve(dir, os.Args[2:])
 	case "pair":
 		err = pair(dir, os.Args[2:])
+	case "relay":
+		err = relayCmd(dir, os.Args[2:])
 	case "system":
 		err = system(dir)
 	case "token":
@@ -179,9 +188,17 @@ func serve(dir string, args []string) error {
 	publicURL := fs.String("public-url", "", "--hostless: the app's public URL (https://dun.example.org); default: from each request, honouring X-Forwarded-Proto/Host")
 	metricsTokenFile := fs.String("metrics-token-file", "", "--hostless: a file holding the bearer token /metrics requires (no file: /metrics is off)")
 	relayURL := fs.String("relay", "", "dial this relay as a host of its system (default: the relay it was paired through; \"off\": none)")
+	var inviteKeys multi
+	fs.Var(&inviteKeys, "invite-key", "--hostless: an operator's invite public key (dun-acp relay keygen); with any, the relay is invite-only; repeatable")
+	inviteKeysFile := fs.String("invite-keys-file", "", "--hostless: a file of invite public keys, one a line (# comments); with any, the relay is invite-only")
+	stateDir := fs.String("state", "", "--hostless: where an invite-only relay keeps its admissions (default: relay/ in dun-acp's home)")
 	_ = fs.Parse(args)
 	if *hostless {
-		return serveHostless(*addr, *desk, origins, *publicURL, *metricsTokenFile)
+		inv := inviteOpts{keys: inviteKeys, keysFile: *inviteKeysFile, state: *stateDir}
+		if inv.state == "" {
+			inv.state = filepath.Join(dir, "relay")
+		}
+		return serveHostless(*addr, *desk, origins, *publicURL, *metricsTokenFile, inv)
 	}
 	if err := oc.Check(); err != nil {
 		return err
@@ -365,8 +382,50 @@ func startLink(ctx context.Context, dir, relayURL, self, token string) error {
 }
 
 // serveHostless is serve --hostless: the desk and the relay, no agents.
-func serveHostless(addr, desk string, origins []string, publicURL, metricsTokenFile string) error {
+// inviteOpts are serve --hostless's invite flags.
+type inviteOpts struct {
+	keys     []string
+	keysFile string
+	state    string
+}
+
+func (o inviteOpts) load() ([]ed25519.PublicKey, error) {
+	var out []ed25519.PublicKey
+	for _, k := range o.keys {
+		pk, err := relay.ParsePublicKey(k)
+		if err != nil {
+			return nil, fmt.Errorf("--invite-key: %w", err)
+		}
+		out = append(out, pk)
+	}
+	if o.keysFile != "" {
+		b, err := os.ReadFile(o.keysFile)
+		if err != nil {
+			return nil, fmt.Errorf("--invite-keys-file: %w", err)
+		}
+		ks, err := relay.ParsePublicKeys(string(b))
+		if err != nil {
+			return nil, fmt.Errorf("--invite-keys-file %s: %w", o.keysFile, err)
+		}
+		if len(ks) == 0 {
+			return nil, fmt.Errorf("--invite-keys-file %s: no keys in it", o.keysFile)
+		}
+		out = append(out, ks...)
+	}
+	return out, nil
+}
+
+func serveHostless(addr, desk string, origins []string, publicURL, metricsTokenFile string, inv inviteOpts) error {
 	rs := relay.New(log.Printf)
+	keys, err := inv.load()
+	if err != nil {
+		return err
+	}
+	if len(keys) > 0 {
+		if err := rs.EnableInvites(keys, inv.state); err != nil {
+			return fmt.Errorf("--state %s: %w", inv.state, err)
+		}
+	}
 	rs.Origins = origins
 	rs.Version, rs.Release = version, released()
 	keyFile, _, _ := updateSource()
@@ -427,6 +486,12 @@ func serveHostless(addr, desk string, origins []string, publicURL, metricsTokenF
 		pub = "(from each request)"
 	}
 	log.Printf("%s: hostless at http://%s, public URL %s: the desk, the relay (/relay/), /install.sh, /healthz; /metrics %s", versionLine(), ln.Addr(), pub, map[bool]string{true: "on (bearer token)", false: "off"}[rs.MetricsToken != ""])
+	if rs.InviteOnly() {
+		n, _ := rs.Admitted()
+		log.Printf("dun-acp: the relay is invite-only: %d invite key(s), %d system(s) admitted, admissions in %s", len(keys), n, filepath.Join(inv.state, relay.AdmitFile))
+	} else {
+		log.Printf("dun-acp: the relay is open: anyone who reaches it may register hosts and open codes (--invite-key makes it invite-only)")
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	errc := make(chan error, 1)

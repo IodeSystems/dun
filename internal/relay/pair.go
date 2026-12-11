@@ -1,6 +1,8 @@
 package relay
 
 import (
+	"crypto/rand"
+	"encoding/base64"
 	"net/http"
 	"sync"
 	"time"
@@ -18,6 +20,16 @@ import (
 //	→ {"t":"allocate"}          ← {"t":"nameplate","n":7,"expires":<unix ms>}
 //	→ {"t":"claim","n":7}       ← {"t":"peer"} (both sides), or {"t":"error",…}
 //	then binary messages either way; either side closing closes the other.
+//
+// On an invite-only relay only a member of an admitted system opens a
+// code: it first asks for a nonce and signs it (PairAuthBytes):
+//
+//	→ {"t":"challenge"}         ← {"t":"challenge","nonce":<base64>}
+//	→ {"t":"allocate","auth":{"key":<base64>,"sig":<base64>}}
+//
+// A claim needs nothing: the code's issuer is a member, and the claimer
+// is who it is adding. A client that sends allocate or claim first (an
+// older one) works on an open relay as before.
 
 var (
 	// PlateTTL is how long a code waits for its other side.
@@ -27,6 +39,8 @@ var (
 	pairLife = 10 * time.Minute
 	// maxPlates bounds the nameplates open at once.
 	maxPlates = 1000
+	// maxPlatesPerSystem is one admitted system's share of them.
+	maxPlatesPerSystem = 16
 	// maxPairFrames and maxPairFrame bound what one side sends.
 	maxPairFrames = 64
 	maxPairFrame  = 64 << 10
@@ -92,6 +106,7 @@ func (e *pairEnd) pump() {
 
 type plate struct {
 	n      int
+	owner  string // whose share it counts against ("": none)
 	issuer *pairEnd
 	timer  *time.Timer
 }
@@ -104,17 +119,28 @@ type plates struct {
 func newPlates() *plates { return &plates{open: map[int]*plate{}} }
 
 // allocate takes the lowest free nameplate for issuer.
-func (ps *plates) allocate(issuer *pairEnd, logf func(string, ...any)) (int, bool) {
+func (ps *plates) allocate(issuer *pairEnd, owner string, logf func(string, ...any)) (int, string) {
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
 	if len(ps.open) >= maxPlates {
-		return 0, false
+		return 0, "the relay has too many codes open; try again soon"
+	}
+	if owner != "" {
+		mine := 0
+		for _, p := range ps.open {
+			if p.owner == owner {
+				mine++
+			}
+		}
+		if mine >= maxPlatesPerSystem {
+			return 0, "this system has too many codes open; finish or cancel one first"
+		}
 	}
 	n := 1
 	for ps.open[n] != nil {
 		n++
 	}
-	p := &plate{n: n, issuer: issuer}
+	p := &plate{n: n, owner: owner, issuer: issuer}
 	p.timer = time.AfterFunc(PlateTTL, func() {
 		ps.mu.Lock()
 		mine := ps.open[n] == p
@@ -129,7 +155,7 @@ func (ps *plates) allocate(issuer *pairEnd, logf func(string, ...any)) (int, boo
 		}
 	})
 	ps.open[n] = p
-	return n, true
+	return n, ""
 }
 
 // take removes nameplate n, returning its issuer: a code is used once.
@@ -156,8 +182,9 @@ func (ps *plates) drop(n int, issuer *pairEnd) {
 }
 
 type pairReq struct {
-	T string `json:"t"`
-	N int    `json:"n"`
+	T    string    `json:"t"`
+	N    int       `json:"n"`
+	Auth *pairAuth `json:"auth,omitempty"`
 }
 
 func (s *Server) servePair(w http.ResponseWriter, r *http.Request) {
@@ -175,12 +202,33 @@ func (s *Server) servePair(w http.ResponseWriter, r *http.Request) {
 		e.shut()
 		return
 	}
+	var nonce []byte
+	if req.T == "challenge" {
+		nonce = make([]byte, 32)
+		if _, err := rand.Read(nonce); err != nil || e.writeJSON(map[string]string{"t": "challenge", "nonce": base64.StdEncoding.EncodeToString(nonce)}) != nil {
+			e.shut()
+			return
+		}
+		if err := ws.ReadJSON(&req); err != nil {
+			e.shut()
+			return
+		}
+	}
 	_ = ws.SetReadDeadline(time.Time{})
 	switch req.T {
 	case "allocate":
-		n, ok := s.pairs.allocate(e, func(f string, a ...any) { s.m.platesExpired.Add(1); s.Logf(f, a...) })
-		if !ok {
-			_ = e.writeJSON(map[string]string{"t": "error", "error": "the relay has too many codes open; try again soon"})
+		owner, err := s.pairOwner(nonce, req.Auth)
+		if err != nil {
+			if err.Error() == NotAdmitted {
+				s.m.count("dun_relay_not_admitted_total", "at", "pair")
+			}
+			_ = e.writeJSON(map[string]string{"t": "error", "error": err.Error(), "reason": "not_admitted"})
+			e.shut()
+			return
+		}
+		n, why := s.pairs.allocate(e, owner, func(f string, a ...any) { s.m.platesExpired.Add(1); s.Logf(f, a...) })
+		if why != "" {
+			_ = e.writeJSON(map[string]string{"t": "error", "error": why})
 			e.shut()
 			return
 		}

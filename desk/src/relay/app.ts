@@ -11,7 +11,9 @@ import { useSyncExternalStore } from "react";
 
 import { fromStored, generate, idbDelete, idbGet, idbPut, type DeviceKeys, type StoredKeys } from "./devkey";
 import { hostsOf, type HostRef, type LocalSystem } from "./flows";
-import { verifyList, type Entry } from "./system";
+import { admission, redeem, vouch } from "./admit";
+import type { Bytes } from "./bytes";
+import { relaySystemID, verifyList, type Entry } from "./system";
 import { HostTunnel, TunnelSocket, tunnelFetch, type TunnelState } from "./tunnel";
 
 export interface HostView {
@@ -37,9 +39,15 @@ export interface HostlessState {
   /** The serving dun-acp's version, and whether it is a signed release's build (else a development build). */
   version: string;
   release: boolean;
+  /** The serving relay is invite-only (/relay/info): creating a system takes an invite. */
+  invite: boolean;
+  /** The system's relay id (acpsys.RelaySystemID), what an invite-only relay knows it by. */
+  relaySys: string;
+  /** What the system's relay says of it (null: not asked yet, or it did not answer). */
+  admission: { invite: boolean; admitted: boolean; revoked?: boolean } | null;
 }
 
-let st: HostlessState = { on: null, phase: "setup", sys: null, hosts: [], dialog: null, extractable: false, publicURL: "", version: "", release: false };
+let st: HostlessState = { on: null, phase: "setup", sys: null, hosts: [], dialog: null, extractable: false, publicURL: "", version: "", release: false, invite: false, relaySys: "", admission: null };
 const subs = new Set<() => void>();
 const set = (p: Partial<HostlessState>) => {
   st = { ...st, ...p };
@@ -72,6 +80,7 @@ export async function detect(): Promise<boolean> {
       publicURL: typeof j?.public === "string" ? j.public.replace(/\/+$/, "") : "",
       version: typeof j?.version === "string" ? j.version : "",
       release: j?.release === true,
+      invite: j?.invite === true,
     });
   } catch {
     set({ on: false });
@@ -114,8 +123,56 @@ export async function adopt(sys: LocalSystem, persist = true) {
     if (sys.entries.length !== 1) throw e;
   });
   if (persist) await idbPut("system", sys);
-  set({ sys, phase: "ready" });
+  set({ sys, phase: "ready", relaySys: await relaySystemID(sys.entries[0].system) });
+  void refreshAdmission();
   await connectHosts();
+}
+
+/** Asks the system's relay whether it admits the system. */
+export async function refreshAdmission() {
+  const sys = st.sys;
+  if (!sys) return;
+  try {
+    set({ admission: await admission(sys.relay, await relaySystemID(sys.entries[0].system)) });
+  } catch {
+    set({ admission: null });
+  }
+}
+
+/** The members' signing keys but this device's. */
+async function otherMembers(sys: LocalSystem): Promise<Bytes[]> {
+  const k = await deviceKeys();
+  const state = await verifyList(sys.entries).catch(() => null);
+  return (state?.members ?? []).map((m) => m.key).filter((key) => !key.every((x, i) => x === k.sign.pub[i]));
+}
+
+/**
+ * Redeems an invite for this browser's system on its relay: the system's
+ * existing hosts and devices are admitted with it (an existing system that
+ * was on the relay before it was invite-only). The hosts get back on by
+ * themselves (they redial within half a minute).
+ */
+export async function redeemInvite(invite: string) {
+  const sys = st.sys;
+  if (!sys) throw new Error("no system");
+  const k = await deviceKeys();
+  await redeem(sys.relay, invite, await relaySystemID(sys.entries[0].system), k.sign, await otherMembers(sys));
+  await refreshAdmission();
+  dropAll();
+}
+
+/** flows.issuerPending's vouch: admits a newcomer on an invite-only relay. */
+export async function vouchMembers(members: Bytes[]) {
+  const sys = st.sys;
+  if (!sys || !(st.admission?.invite ?? st.invite)) return;
+  const k = await deviceKeys();
+  await vouch(sys.relay, await relaySystemID(sys.entries[0].system), k.sign, members);
+}
+
+/** The key to prove membership with when opening a code (an invite-only relay), else none. */
+export async function memberKey() {
+  if (!(st.admission?.invite ?? st.invite)) return undefined;
+  return (await deviceKeys()).sign;
 }
 
 /** Forgets the system and this device's keys (a fresh start). */
@@ -125,7 +182,7 @@ export async function forget() {
   await idbDelete("system");
   await idbDelete("device");
   keys = null;
-  set({ sys: null, hosts: [], phase: "setup" });
+  set({ sys: null, hosts: [], phase: "setup", relaySys: "", admission: null });
 }
 
 const tunnels = new Map<string, HostTunnel>(); // by mailbox
