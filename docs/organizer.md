@@ -185,6 +185,39 @@ client id secret for Gmail for instance)"). A connector is:
   (which would push personal setups to "In production", unverified, for
   their own account).
 
+**Bring-your-own tools: personal access tokens, no admin** (Carl
+2026-12-11: "My connectors there are slack, jira, git, confluence,
+Gmail. I don't have admin to those accounts, so I built tools on my host
+with pats to script access."). At work, OAuth apps need an admin, so the
+person's own scripts with their own tokens are the connectors. So a
+connector can also be:
+
+- **a script or CLI on the host** (with its PAT in the host's config),
+  wrapped as an MCP server by a small manifest: each command a tool,
+  its arguments a schema, and each tool marked **read**, **draft** or
+  **visible** for the outbox. dun-acp runs the wrapper; nothing about the
+  script changes;
+- with a **watcher** that is the same script on the scan schedule
+  (`jira search 'updated > -15m'`, `slack history …`), its output turned
+  into events.
+
+**Making the outbox hold, not just ask.** A tool marked visible is not
+run when the agent calls it: the gateway puts the call in the outbox and
+runs it after the person approves. That holds only if the agent cannot
+reach the token another way. An agent with bash on the same host, as the
+same user, can read the PAT files and call the API itself, and then the
+outbox is a convention. To enforce it:
+
+- connector tools reach the agent only through the gateway (mcpx, or an
+  inline server proxied by the gateway), never as a server the agent
+  starts itself;
+- the agent's process runs without read access to the connectors'
+  tokens: in a sandbox (bubblewrap or a rootless container, the host's
+  folders mounted, the token directory not), or as a second user. The
+  connectors and the gateway keep the tokens.
+
+The work system should run this way; the personal one can choose.
+
 **7. The surfaces** (Muse's shape). The organizer's and the goal
 helpers' sessions are **ordinary sessions in the standard desk** (Carl
 2026-12-11: "The goal sessions and organizer sessions should be loadable
@@ -271,6 +304,10 @@ to accept. Carl's own start: empty.
    use.
 
 ## Questions for Carl
+
+0. **Enforcing the outbox at work**: run agents sandboxed from the
+   connector tokens (recommended for the work system), or keep the
+   outbox as a convention the agents follow?
 
 1. ~~Connectors first~~: GitHub, aw4, Gmail and Calendar (the Google two
    with the person's own OAuth client), the first pass (Carl 2026-12-11).
