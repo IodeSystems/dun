@@ -21,12 +21,13 @@ security.
 
 ## Parts
 
-- **Relay** (`dun-relay`, in this repo, one Go binary): WebSocket
+- **Relay** (part of `dun-acp`, its hostless mode, an internal package;
+  no separate binary — Carl 2026-12-11): WebSocket
   mailboxes. A gateway dials out and claims its mailbox by signing a
   challenge with its key; devices dial the mailbox by its id (a hash of
   the gateway's public key). The relay forwards opaque frames between
-  them. No keys, no content, no desk code. Self-hosting is the same
-  binary with a config file.
+  them. No keys, no content, no desk code. Self-hosting is `dun-acp serve
+  --hostless` with a config file.
 - **Gateway** (`dun-acp serve --relay wss://relay.dun.iodesystems.com`):
   dials out, so a host needs no open port, VPN or NAT rule. It keeps its
   paired devices' public keys and is the only party that accepts or
@@ -350,7 +351,7 @@ gate for registration to prevent automated abuse."
 
 An invite from a permitted account (a single-use code it makes in its
 account view) skips provisional, a few invites a month each. An operator
-can move any account by hand (`dun-relay account set <id> permitted|banned`).
+can move any account by hand (`dun-acp relay account set <id> permitted|banned`).
 
 **The human gate at registration** (Carl 2026-12-11: "target some
 abstract layer of validation and go for compute early and a checkbox w/
