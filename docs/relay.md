@@ -328,7 +328,7 @@ its capacity.
 
 **Deploy**: Carl approved a public deploy on hz (2026-12-11), once built
 and tested, with the metrics in place first. The relay and the app run on
-the .160 machine, not on Carl's desktop (Carl 2026-12-11: "app and relay
+the hz box (192.168.1.160, user services as nthalk), not on Carl's desktop (Carl 2026-12-11: "app and relay
 should be on .160 to get off of desktop"); hz fronts them.
 
 ## Open questions
