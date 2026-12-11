@@ -5668,6 +5668,38 @@ feature (docs/dun-acp.md "The side navigation").
   not focus), so the tile being typed in keeps the keys; Tab still
   reaches the rail.
 
+## dun-acp: no desktop header; windows pop out into their own browser window (Carl 2026-12-11)
+
+Carl: "header bar on desktop (switch to, domain, session, closed) doesn't
+need to exist; session should be full height" and "there should be a way
+to break a tab out into its own window" (docs/dun-acp.md "No header bar"
+and "Pop-out windows").
+
+- **The side bar holds what the header did.** The side bar is always
+  there (expanded or its rail), so its top is the place for its own
+  toggle and Switch to…, and its foot for the host and the sessions'
+  count. Kept out of `SideNav.tsx` (`NavEnds.tsx`), whose lists change
+  often.
+- **A pop-out is the desk's page, not a window the desk drives.** It
+  boots and connects on its own (`/?win=<id>`), as a second desk on the
+  same session already does, instead of the desk relaying its state over
+  a channel. So it needs no new protocol to the gateway, works the same
+  for direct desks and the hostless app (its own tunnels; the device keys
+  are in this browser's storage), and keeps working when the desk closes
+  or reloads. The cost is a second connection (and in the hostless app a
+  second handshake) per pop-out.
+- **The desk keeps the tile, marked, rather than removing it.** The
+  layout stays as it was, Bring back is one click from the place it went
+  from, and there is nothing to restore; a closed pop-out just shows its
+  tile again.
+- **Liveness by a Web Lock, a poll where there are none.** A lock the
+  pop-out holds is freed however it ends (closed, crashed), with no timers
+  that a hidden window's throttling would make lie; plain-http desks on a
+  LAN address have no locks, so there the desk asks who is out every 10 s
+  (messages are not throttled as timers are).
+- **The pop-out saves nothing.** Only the desk writes the desk, so two
+  pages cannot overwrite each other's layout.
+
 ## dun-acp: forms in Markdown through flowdown, drawn by the desk, answered in the log (Carl 2026-12-11)
 
 Carl: "Forms in markdown! See flowdown?" (docs/dun-acp.md "Forms in

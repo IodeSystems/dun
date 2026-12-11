@@ -358,7 +358,7 @@ function IconFile() {
   );
 }
 
-/** The side bar's icon (the header's toggle, the phone's menu). */
+/** The side bar's icon (the side bar's own toggle, NavEnds.tsx). */
 export function IconSidebar() {
   return (
     <svg {...svg}>

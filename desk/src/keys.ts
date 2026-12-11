@@ -4,6 +4,7 @@
 // entered by pressing Shift twice, with i3's bindings (docs/dun-acp.md).
 
 import * as editor from "./editor/state";
+import { popOut } from "./popout";
 import * as store from "./store";
 import * as wm from "./wm";
 
@@ -30,6 +31,7 @@ function dirOf(e: KeyboardEvent): { d: wm.Dir; shift: boolean } | null {
 
 export function onKeyDown(e: KeyboardEvent) {
   const st = store.get();
+  if (st.popout) return popoutKey(e, st);
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
     e.preventDefault();
     editor.setFinder(false);
@@ -137,6 +139,12 @@ export function onKeyDown(e: KeyboardEvent) {
     case "]":
       store.layout((l) => wm.cycleTab(l, 1));
       return;
+    case "o": {
+      const w = focusedWin();
+      store.set({ mode: null });
+      if (w) popOut(w);
+      return;
+    }
     case "q": {
       const w = focusedWin();
       if (w) store.closeWin(w);
@@ -149,6 +157,18 @@ export function onKeyDown(e: KeyboardEvent) {
       pendingSplit = e.key === "s" ? "down" : e.key === "v" ? "right" : "tab";
       store.set({ mode: null, switcher: true });
       return;
+  }
+}
+
+/** A pop-out's keys (popout.ts): one window, so no switcher and no window mode; Ctrl/Cmd+S still saves its editor. */
+function popoutKey(e: KeyboardEvent, st: store.State) {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") {
+    const win = st.popout ? st.wins[st.popout] : undefined;
+    if (win?.kind === "editor") {
+      e.preventDefault();
+      e.stopPropagation();
+      editor.hooks.save?.(win.host, win.path);
+    }
   }
 }
 
@@ -170,6 +190,7 @@ export const windowHints: [string, string][] = [
   ["v / s", "split right / down"],
   ["n", "new here"],
   ["[ ]", "prev / next tab"],
+  ["o", "pop out: its own window"],
   ["q", "close"],
   ["Esc / Enter / Shift Shift", "back to typing"],
 ];

@@ -59,7 +59,16 @@ export interface State {
   toast?: string;
   phone: boolean; // the phone view (phone/), not the tiles
   mru: string[]; // the windows, most recently used first (phone/model.ts)
+  popout: string | null; // this page is one window popped out of the desk (popout.ts): its id
+  popped: Record<string, true>; // the desk's windows shown in their own browser window (popout.ts)
+  popoutDone?: "back" | "closed" | "missing"; // a pop-out whose window went back or closed (when it cannot close itself), or that the desk does not have
 }
+
+/** The key a popped-out window is kept under in this browser (popout.ts). */
+export const POPOUT_KEY = "dun-acp.popout.";
+
+/** The window this page shows on its own (?win=<id>), else null: the desk. */
+export const popoutId: string | null = typeof location !== "undefined" ? new URLSearchParams(location.search).get("win") || null : null;
 
 let state: State = {
   authed: null,
@@ -75,8 +84,10 @@ let state: State = {
   sidenav: true,
   switcher: false,
   desk: "Main",
-  phone: phoneNow(),
+  phone: phoneNow() && !popoutId, // a pop-out is one tile, however narrow
   mru: [],
+  popout: popoutId,
+  popped: {},
 };
 
 const subs = new Set<() => void>();
@@ -299,6 +310,7 @@ let loaded = false;
 function saveNow(keepalive = false) {
   clearTimeout(saveTimer);
   saveTimer = undefined;
+  if (state.popout) return; // a pop-out shows the desk's window; the desk is the desk's to save
   const body: Saved = { v: 1, layout: { ...state.layout, zoom: null }, wins: state.wins, mru: state.mru, hints: state.hints, sidenav: state.sidenav, kept: keptOf(state) };
   void api(`/desks/${encodeURIComponent(state.desk)}`, { method: "PUT", body: JSON.stringify(body), keepalive }).catch(() => {});
 }
@@ -316,6 +328,7 @@ if (typeof addEventListener === "function") {
 }
 
 async function loadDesk() {
+  if (state.popout) return loadPopout(state.popout);
   let saved: Saved | null = null;
   try {
     const r = await api(`/desks/${encodeURIComponent(state.desk)}`);
@@ -336,6 +349,34 @@ async function loadDesk() {
   // hosts and their agents, and the empty desk offers a new session. The
   // hosts window is still in the switcher and among the empty desk's tools.
   loaded = true;
+}
+
+/**
+ * A pop-out's one window (popout.ts): as the desk left it in this browser
+ * when it popped it out, else as the saved desk has it. Only its own
+ * session is attached; nothing is saved.
+ */
+async function loadPopout(id: string) {
+  let win: Win | undefined;
+  try {
+    win = JSON.parse(localStorage.getItem(POPOUT_KEY + id) ?? "null") ?? undefined;
+  } catch {
+    /* not kept: the saved desk's */
+  }
+  if (!win) {
+    try {
+      const r = await api(`/desks/${encodeURIComponent(state.desk)}`);
+      if (r.ok) win = ((await r.json()) as Saved).wins?.[id];
+    } catch {
+      /* none */
+    }
+  }
+  loaded = true;
+  if (!win) return set({ popoutDone: "missing" });
+  const wins = migrateWins({ [id]: win }, state.host);
+  set({ wins, layout: wm.open(wm.empty, id), sidenav: false, hints: false });
+  const w = wins[id];
+  if (w?.kind === "session") reattach(w);
 }
 
 // ---- agents and sessions

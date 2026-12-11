@@ -37,11 +37,6 @@ kbd { font-size: 11px; padding: 1px 5px; border: 1px solid var(--line2); border-
 .login .or { margin: 8px 0 0; padding-top: 12px; border-top: 1px solid var(--line); text-align: center; }
 
 .desk { height: 100%; display: flex; flex-direction: column; position: relative; }
-.desk > header { display: flex; align-items: center; gap: 14px; padding: 7px 14px; border-bottom: 1px solid #262a32; background: #16181d; flex-wrap: wrap; }
-.desk > header nav { display: flex; gap: 4px; }
-.deskTab.on { background: var(--bar); }
-.switch { display: flex; gap: 10px; min-width: 240px; align-items: center; color: var(--muted); background: var(--bg); }
-.switch span { flex: 1; text-align: left; }
 .deskBody { flex: 1 1 auto; min-height: 0; display: flex; }
 .deskBody > main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; padding: 4px; }
 .desk > footer { display: flex; gap: 18px; padding: 5px 14px; border-top: 1px solid #262a32; background: #16181d; color: var(--muted); flex-wrap: wrap; font-size: 12px; }
@@ -60,6 +55,20 @@ kbd { font-size: 11px; padding: 1px 5px; border: 1px solid var(--line2); border-
 .tab { border: 0; border-radius: 6px 6px 0 0; padding: 5px 10px; color: var(--muted); white-space: nowrap; display: flex; gap: 6px; align-items: center; }
 .tab.on { background: var(--panel); color: var(--text); }
 .tbtn { border: 0; padding: 2px 8px; margin-bottom: 4px; background: var(--line); color: #c9ced6; }
+.tbtnIcon { display: inline-flex; align-items: center; padding: 3px 6px; }
+.tabOut { color: #8ab4ff; flex: none; }
+
+/* a window in its own browser window (popout.ts): its tile on the desk, and the pop-out */
+.popped { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; color: var(--muted); text-align: center; }
+.popped p { margin: 0; }
+.popped strong { color: var(--text); font-weight: 600; }
+.poppedIcon { width: 28px; height: 28px; color: #8ab4ff; }
+.poppedButtons { display: flex; gap: 8px; justify-content: center; }
+.desk.popout { padding: 0; }
+.popMain { flex: 1 1 auto; min-height: 0; display: flex; }
+.tile.alone { border: 0; border-radius: 0; box-shadow: none; }
+.popGone { display: flex; flex-direction: column; gap: 12px; padding: 22px 24px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.popGone p { margin: 0; }
 .body { flex: 1 1 auto; min-height: 0; display: flex; }
 .pane { flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; }
 
