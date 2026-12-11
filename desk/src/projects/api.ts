@@ -1,0 +1,180 @@
+// The hosts' projects (internal/acpgw/projects.go, docs/dun-acp.md
+// "Projects (as built)"): GET /h/<host>/projects and its actions, kept for
+// the page per host. Works the same direct and through the relay: every
+// call is a host-scoped route through gwFetch.
+
+import { useEffect, useSyncExternalStore } from "react";
+import { hostPath } from "../hosts";
+import { gwFetch } from "../net";
+
+export type ProjectStatus = "active" | "finishing" | "done";
+
+export interface NodeSession {
+  agent: string;
+  sessionId: string;
+  /** As the gateway holds it: working, asking, idle, asleep, gone. */
+  state: string;
+}
+
+export interface Teardown {
+  session: string; // "agent:sessionId"
+  started: string;
+  from: string;
+  stalled?: boolean;
+}
+
+export interface Outcome {
+  status: "done" | "open" | "blocked";
+  reason?: string;
+  at: string;
+  by?: string;
+}
+
+export interface ProjectNode {
+  path: string;
+  name: string;
+  rel?: string;
+  title: string;
+  root?: boolean;
+  status: ProjectStatus;
+  created: string;
+  done?: string;
+  agent?: string;
+  prompt?: string;
+  branch?: string;
+  sessions?: NodeSession[];
+  teardown?: Teardown;
+  outcome?: Outcome;
+  git?: { top: string; branch?: string; worktree?: boolean };
+  startupFrom?: string;
+  teardownFrom?: string;
+  missing?: boolean;
+  children?: ProjectNode[];
+}
+
+export interface HostProjects {
+  host: string;
+  home: string;
+  projects: ProjectNode[];
+  stored: boolean;
+  error?: string;
+}
+
+export interface SlugCheck {
+  slug: string;
+  valid: boolean;
+  free: boolean;
+  reason?: string;
+  git: boolean;
+  startup?: string;
+  startupFrom?: string;
+}
+
+export interface SubprojectReq {
+  parent: string;
+  prompt: string;
+  slug?: string;
+  agent?: string;
+  worktree?: boolean;
+  start?: boolean;
+}
+
+export interface SubprojectRes {
+  path: string;
+  slug: string;
+  title: string;
+  branch?: string;
+  agent?: string;
+  sessionId?: string;
+  session?: string;
+  startupFrom?: string;
+  warning?: string;
+}
+
+let byHost: Record<string, HostProjects | undefined> = {};
+let fetched: Record<string, number> = {};
+const subs = new Set<() => void>();
+const FRESH_MS = 4_000;
+const POLL_MS = 15_000;
+
+function emit() {
+  for (const f of subs) f();
+}
+
+async function call(host: string, route: string, body?: unknown): Promise<any> {
+  const r = await gwFetch(hostPath(host, route), {
+    credentials: "same-origin",
+    ...(body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  });
+  if (!r.ok) throw new Error((await r.text()).trim() || `${r.status}`);
+  return r.json();
+}
+
+function took(host: string, j: any) {
+  byHost = { ...byHost, [host]: { host, home: j.home ?? "", projects: j.projects ?? [], stored: !!j.stored } };
+  fetched = { ...fetched, [host]: Date.now() };
+  emit();
+}
+
+/** Asks host for its projects (again, once they are a few seconds old). */
+export async function refreshProjects(host: string, force = false): Promise<void> {
+  if (!force && Date.now() - (fetched[host] ?? 0) < FRESH_MS) return;
+  fetched = { ...fetched, [host]: Date.now() };
+  try {
+    took(host, await call(host, "projects"));
+  } catch (e) {
+    const msg = (e as Error).message;
+    // An older gateway has no /projects: say so once, quietly.
+    byHost = { ...byHost, [host]: { host, home: "", projects: [], stored: false, error: /404|not found/i.test(msg) ? "this host's dun-acp has no projects yet (update it)" : msg } };
+    emit();
+  }
+}
+
+/** The projects of the reachable hosts, fetched as needed and every 15 s while shown. */
+export function useProjects(hosts: string[]): Record<string, HostProjects | undefined> {
+  const v = useSyncExternalStore(
+    (f) => {
+      subs.add(f);
+      return () => subs.delete(f);
+    },
+    () => byHost,
+  );
+  const key = hosts.join("\n");
+  useEffect(() => {
+    const all = (force: boolean) => {
+      for (const h of key.split("\n")) if (h) void refreshProjects(h, force);
+    };
+    all(true);
+    const t = setInterval(() => document.visibilityState === "visible" && all(false), POLL_MS);
+    return () => clearInterval(t);
+  }, [key]);
+  return v;
+}
+
+export function projectsOf(host: string): HostProjects | undefined {
+  return byHost[host];
+}
+
+export async function markProject(host: string, path: string): Promise<void> {
+  took(host, await call(host, "projects/mark", { path }));
+}
+
+export async function unmarkProject(host: string, path: string): Promise<void> {
+  took(host, await call(host, "projects/unmark", { path }));
+}
+
+/** Done (runs the teardown), retry, force-done, reopen. */
+export async function projectAction(host: string, path: string, action: "done" | "retry" | "force-done" | "reopen"): Promise<void> {
+  took(host, await call(host, "projects/status", { path, action }));
+}
+
+export function checkSlug(host: string, parent: string, prompt: string, slug: string): Promise<SlugCheck> {
+  const q = new URLSearchParams({ parent, prompt: prompt.slice(0, 400), slug });
+  return call(host, "projects/slug?" + q.toString());
+}
+
+export async function newSubproject(host: string, req: SubprojectReq): Promise<SubprojectRes> {
+  const res: SubprojectRes = await call(host, "projects/new", req);
+  void refreshProjects(host, true);
+  return res;
+}

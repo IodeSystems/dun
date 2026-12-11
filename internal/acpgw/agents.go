@@ -69,6 +69,7 @@ func (s *Server) addAgentLocked(name string, cfg AgentConfig) *Agent {
 	a.store, a.mcpx, a.tools = s.mcpStore, s.mcpx, s.tools
 	a.logs = &logStore{home: func() string { return s.Home }, agent: name, logf: s.Logf}
 	a.reg = s
+	a.turnEnd = func(sid string) { s.projects.turnEnded(name, sid) } // projectsrun.go
 	s.agents[name] = a
 	s.names = append(s.names, name)
 	sort.Strings(s.names)

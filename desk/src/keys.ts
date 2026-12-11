@@ -3,6 +3,7 @@
 // for the side navigation, and window mode,
 // entered by pressing Shift twice, with i3's bindings (docs/dun-acp.md).
 
+import { onModeKey } from "./nav/modes";
 import * as editor from "./editor/state";
 import { popOut } from "./popout";
 import * as store from "./store";
@@ -120,6 +121,7 @@ export function onKeyDown(e: KeyboardEvent) {
     store.layout((l) => (dir.shift ? wm.move(l, dir.d) : wm.focusDir(l, dir.d)));
     return;
   }
+  if (onModeKey(e)) return; // 1 … 9: the side bar's modes (nav/modes.tsx)
   switch (e.key) {
     case "Tab":
       store.layout(wm.focusLast);

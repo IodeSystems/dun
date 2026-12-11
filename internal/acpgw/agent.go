@@ -53,11 +53,13 @@ var (
 // is started on first use, and a session whose process stopped (idle, or
 // reloaded) is brought back on its next use.
 type Agent struct {
-	Name    string
-	cfg     AgentConfig
-	logf    func(string, ...any)
-	logs    *logStore     // its sessions' logs on disk (logs.go); nil keeps none
-	files   *fileHub      // answers the agent's fs/* (fsagent.go)
+	Name  string
+	cfg   AgentConfig
+	logf  func(string, ...any)
+	logs  *logStore // its sessions' logs on disk (logs.go); nil keeps none
+	files *fileHub  // answers the agent's fs/* (fsagent.go)
+	// turnEnd is told a session's turn ended with nothing more to run.
+	turnEnd func(sid string)
 	terms   *termHub      // answers its terminal/* (term.go)
 	browser *browserHub   // the browser offered to its sessions (browsermcp.go)
 	store   *mcpStore     // MCP servers and rules (mcpconfig.go); nil: none
@@ -1218,6 +1220,9 @@ func (a *Agent) answered(o *outReq, m msg) {
 		}
 		if s := a.sessions[o.sid]; s != nil {
 			a.flushHeld(s) // msg.go
+			if !s.prompting && a.turnEnd != nil {
+				go a.turnEnd(o.sid) // a teardown's turn ended (projectsrun.go)
+			}
 		}
 	}
 }

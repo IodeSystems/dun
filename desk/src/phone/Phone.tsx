@@ -17,6 +17,7 @@ import { MCPPanel } from "../mcp/MCPPanel";
 import { identStyle, useWinIdent, WinIdentIcon } from "../Ident";
 import { askTitle, status, type Session, type Status } from "../session";
 import { Drawer } from "../nav/Drawer";
+import { NewSubprojectDialog } from "../projects/NewSubproject";
 import { IconMenu } from "../nav/SideNav";
 import { ForkAsk, SessionList, SessionSheet } from "../SessionList";
 import { closedRows } from "../sessions";
@@ -298,6 +299,7 @@ export function Phone() {
       {st.switcher && <Switcher />}
       <Finder />
       <FolderPicker />
+      <NewSubprojectDialog />
       <ForkAsk />
       <MCPPanel />
       <Drawer open={drawer} onOpen={openDrawer} onClose={closeDrawer} />

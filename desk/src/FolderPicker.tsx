@@ -15,12 +15,15 @@ import * as store from "./store";
 import { crumbs, filterEntries, sortEntries } from "./tiles/files";
 import type { DirEntry } from "./editor/open";
 import { gwFetch } from "./net";
+import { markProject } from "./projects/api";
 
 export interface PickRequest {
   host: string;
   agent?: string; // "": the host's default
   cwd?: string;
   how?: "tab" | "right" | "down";
+  /** Pick a folder to mark as a project (Projects' Add project…), not to start a session in. */
+  mark?: boolean;
 }
 
 let req: PickRequest | null = null;
@@ -134,6 +137,22 @@ function Picker({ r }: { r: PickRequest }) {
     await store.startSession(r.host, agent, dir, r.how ?? (st.phone ? "tab" : "right"));
   };
 
+  // Mark as project (docs/dun-acp.md "Projects"): the folder becomes a
+  // project, or a subproject of the project holding it.
+  const mark = async (cwd: string) => {
+    const dir = cwd.trim();
+    if (!dir || busy) return;
+    setBusy(true);
+    try {
+      await markProject(r.host, dir);
+      closePicker();
+      store.toast(`${base(dir)} is a project: the side bar's Projects (${navigator.platform.startsWith("Mac") ? "⌘2" : "Ctrl 2"}) shows it`);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+
   const root = home && (path === home || path.startsWith(home + "/")) ? home : "/";
   const steps = crumbs(root, path);
   if (root === home && steps.length) steps[0] = { name: "~", path: home };
@@ -158,7 +177,7 @@ function Picker({ r }: { r: PickRequest }) {
     if (e.ctrlKey || e.metaKey || e.altKey) {
       if (e.key === "Enter") {
         e.preventDefault();
-        void start(typed);
+        void (r.mark ? mark(typed) : start(typed));
       }
       return;
     }
@@ -183,25 +202,27 @@ function Picker({ r }: { r: PickRequest }) {
   const none = !!info && info.reachable && agentsOf(info).length === 0;
   return (
     <div className="scrim" onMouseDown={closePicker}>
-      <div className="picker" role="dialog" aria-label="New session: where" ref={box} tabIndex={-1} onKeyDown={onKey} onMouseDown={(e) => e.stopPropagation()}>
+      <div className="picker" role="dialog" aria-label={r.mark ? "Add project: which folder" : "New session: where"} ref={box} tabIndex={-1} onKeyDown={onKey} onMouseDown={(e) => e.stopPropagation()}>
         <div className="pkHead">
           <div>
-            <h2>New session</h2>
-            <p className="muted small">Pick the folder it works in. The agent reads and changes files there.</p>
+            <h2>{r.mark ? "Add project" : "New session"}</h2>
+            <p className="muted small">{r.mark ? "Pick its folder. Its subprojects are folders in it, made from a prompt." : "Pick the folder it works in. The agent reads and changes files there."}</p>
           </div>
           <span className="grow" />
-          <label className="pkAgent">
-            <span className="sr">Agent</span>
-            <AgentChoice h={info} value={agent} onChange={setAgent} />
-          </label>
+          {!r.mark && (
+            <label className="pkAgent">
+              <span className="sr">Agent</span>
+              <AgentChoice h={info} value={agent} onChange={setAgent} />
+            </label>
+          )}
         </div>
-        {none && info && <NoAgents h={info} />}
-        <AgentSetupNote a={agentOn(info, agent)} />
+        {!r.mark && none && info && <NoAgents h={info} />}
+        {!r.mark && <AgentSetupNote a={agentOn(info, agent)} />}
         <form
           className="pkPath"
           onSubmit={(e) => {
             e.preventDefault();
-            void start(typed);
+            void (r.mark ? mark(typed) : start(typed));
           }}
         >
           <label htmlFor="pkPath" className="sr">
@@ -226,7 +247,7 @@ function Picker({ r }: { r: PickRequest }) {
               <ul>
                 {recents.map((x) => (
                   <li key={x.cwd}>
-                    <button className={"pkLoc" + (x.cwd === path ? " on" : "")} onClick={() => void start(x.cwd)} title={`Start a session in ${x.cwd}`}>
+                    <button className={"pkLoc" + (x.cwd === path ? " on" : "")} onClick={() => (r.mark ? go(x.cwd) : void start(x.cwd))} title={r.mark ? `Browse ${x.cwd}` : `Start a session in ${x.cwd}`}>
                       <span className="pkLocName">{base(x.cwd)}</span>
                       <span className="pkLocPath mono">{tilde(x.cwd, home)}</span>
                       <span className="pkLocWhen">{x.at ? ago(x.at) : ""}</span>
@@ -303,12 +324,23 @@ function Picker({ r }: { r: PickRequest }) {
           <span className="muted small pkHere">
             {listing && !error ? `${listing.files} file${listing.files === 1 ? "" : "s"} in ${base(typed || path)}` : ""}
           </span>
+          {!r.mark && (
+            <button type="button" disabled={!typed.trim() || busy} onClick={() => void mark(typed)} title="Make this folder a project (the side bar's Projects), without starting a session">
+              Mark as project
+            </button>
+          )}
           <button type="button" onClick={closePicker}>
             Cancel
           </button>
-          <button type="button" className="primary" disabled={!typed.trim() || busy || !agent} onClick={() => void start(typed)}>
-            Start session here
-          </button>
+          {r.mark ? (
+            <button type="button" className="primary" disabled={!typed.trim() || busy} onClick={() => void mark(typed)}>
+              Mark as project
+            </button>
+          ) : (
+            <button type="button" className="primary" disabled={!typed.trim() || busy || !agent} onClick={() => void start(typed)}>
+              Start session here
+            </button>
+          )}
         </div>
       </div>
     </div>

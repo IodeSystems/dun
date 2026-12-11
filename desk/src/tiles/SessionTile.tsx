@@ -37,6 +37,16 @@ const Row = memo(function Row({ it, t, cwd, host, at }: { it: Item; t?: ToolCall
 function RowBody({ it, t, cwd, host, at }: { it: Item; t?: ToolCall; cwd: string; host: string; at: number }) {
   switch (it.kind) {
     case "user":
+      if (it.instr)
+        return (
+          <details className="msg instr">
+            <summary>
+              {it.instr.kind === "teardown" ? "Teardown" : "Startup"} instructions from {it.instr.from}
+            </summary>
+            <Markdown text={it.text} cwd={cwd} host={host} />
+            {it.instr.file && <span className="instrFile mono">{it.instr.file}</span>}
+          </details>
+        );
       return (
         <div className={"msg user" + (it.steered ? " steered" : "") + (it.from ? " fromSession" : "")}>
           {it.from && <span className="fromMark">from {it.from}</span>}
