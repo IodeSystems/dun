@@ -188,9 +188,13 @@ agents to your existing system."
     (each signs) resets the TOTP secret; with only one device left, the
     reset is from a host's own desk over the VPN or at the machine
     (`dun-acp system totp reset`).
-  - Optionally, instead of or as well as TOTP: **approve on another
-    device** (a request shown on the person's other devices, one tap
-    signs it), as messaging apps do for linking.
+  - **TOTP first** (Carl 2026-12-11: "other device approve as an alt,
+    but first one should be totp"): creating a system requires setting
+    up TOTP, and a TOTP code is the default for every change. **Approve
+    on another device** is the alternative: the change is shown on the
+    person's other devices and one tap there signs it, as messaging apps
+    do for linking. With a single device only TOTP is possible, so the
+    first device always has it.
   The relay account itself (standing, tier, deleting it) is changed by a
   device of the system signing the request; the same TOTP is asked there
   too, checked by the relay against a copy the system gives it for that
