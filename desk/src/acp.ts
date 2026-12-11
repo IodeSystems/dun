@@ -12,8 +12,22 @@ export interface RpcError {
 
 export class AcpError extends Error {
   constructor(public rpc: RpcError) {
-    super(rpc.message);
+    super(errorText(rpc));
   }
+}
+
+// errorText is the agent's own words when it gave any: "Internal error"
+// alone tells the person nothing, the data's error or message does.
+export function errorText(rpc: RpcError): string {
+  const d = rpc.data;
+  if (typeof d === "string" && d) return d;
+  if (d && typeof d === "object" && !Array.isArray(d)) {
+    const o = d as Record<string, Json>;
+    for (const k of ["error", "message", "details"]) {
+      if (typeof o[k] === "string" && o[k]) return o[k] as string;
+    }
+  }
+  return rpc.message;
 }
 
 interface Pending {

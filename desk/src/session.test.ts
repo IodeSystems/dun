@@ -51,3 +51,13 @@ describe("session", () => {
     expect(status({ ...s, ended: "the agent exited" })).toBe("ended");
   });
 });
+
+import { errorText } from "./acp";
+
+describe("errorText", () => {
+  it("prefers the agent's own words", () => {
+    expect(errorText({ code: -32603, message: "Internal error", data: { error: "dun: not logged in" } })).toBe("dun: not logged in");
+    expect(errorText({ code: -32603, message: "Internal error", data: "boom" })).toBe("boom");
+    expect(errorText({ code: -32603, message: "Internal error" })).toBe("Internal error");
+  });
+});
