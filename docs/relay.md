@@ -200,6 +200,27 @@ agents to your existing system."
   too, checked by the relay against a copy the system gives it for that
   purpose only (a separate secret, so the relay's copy opens nothing in
   the system).
+- **Several systems in one app** (Carl 2026-12-11: "two accounts on
+  app.dun, my work and my personal"). The app holds any number of
+  systems side by side, each with its own device key, TOTP, hosts,
+  relay (work may use a self-hosted relay, personal the hosted one) and
+  desk state (layout, recent folders, session list). Nothing is shared
+  between them: separate keys and separate browser storage per system,
+  so a work host never learns of a personal one and a revoked device in
+  one system keeps its place in the other.
+  - **Switching**: a system switcher at the top of the sidenav (and in
+    the phone's drawer), each system with its own name and colour
+    ("Work", "Personal"), and the desk takes on that colour so it is
+    always clear which one is in front. Ctrl/Cmd+K lists the other
+    system's sessions too, marked, and opening one switches.
+  - **Both stay live**: the systems not in front keep their tunnels, so
+    a chime, a question or a finished turn in the other system still
+    shows (a badge on the switcher, the chime); answering it switches.
+  - **One host, one system**: a host belongs to one system. To serve
+    both from one machine, it runs two gateways, each with its own home
+    and its own registration.
+  - Adding a system is the first-visit flow again ("Add a system" in the
+    switcher): a new device key, its own TOTP, its own hosts.
 - **More hosts** are added the same way from any device; the hosts of a
   system also reach each other through it (the `/h/<host>/` path), so
   one host's desk can open another's terminal or browser as today.
