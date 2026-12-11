@@ -292,6 +292,89 @@ func TestProject_OrphanedAndRelink(t *testing.T) {
 	}
 }
 
+// A moved clone that already started a session under a newer id: relink
+// --merge takes the old id's files into the new one instead of refusing.
+func TestProject_RelinkMergeFlag(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	setDund(t, 0, false)
+
+	dirA, dirB := t.TempDir(), t.TempDir()
+	pa, err := project.Ensure(dirA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pb, err := project.Ensure(dirB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pa.ID == pb.ID {
+		t.Fatalf("two unrelated dirs share id %s", pa.ID)
+	}
+
+	// The target id holds state of its own — including a session named the
+	// same as the source's, so the merge has a collision to report — and the
+	// source holds two files of its own to move.
+	plant := func(id string, store int, name, body string) {
+		dir := project.Stores(id)[store]
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plant(pa.ID, 1, "f", "old-sessions")  // collides with the target's
+	plant(pa.ID, 2, "notes.jsonl", "old") // moves: the target has no such name
+	plant(pb.ID, 1, "f", "target-sessions")
+	plant(pb.ID, 2, "seed", "target")
+
+	// Without --merge the same relink is refused, as it always was.
+	var out, errb bytes.Buffer
+	if rc := projectsCmd([]string{"relink", pa.ID, pb.ID}, &out, &errb); rc == 0 || !strings.Contains(errb.String(), "holds state of its own") {
+		t.Fatalf("relink without --merge: %d %s%s", rc, out.String(), errb.String())
+	}
+
+	out.Reset()
+	errb.Reset()
+	if rc := projectsCmd([]string{"relink", pa.ID, pb.ID, "--merge"}, &out, &errb); rc != 0 {
+		t.Fatalf("relink --merge: %d %s%s", rc, out.String(), errb.String())
+	}
+	if !strings.Contains(out.String(), "relinked "+pa.ID+" → "+pb.ID) {
+		t.Fatalf("output:\n%s", out.String())
+	}
+	// The collision is said, not swallowed, and the source's other file moved.
+	if !strings.Contains(out.String(), "kept in the source store") {
+		t.Fatalf("output does not report the collision:\n%s", out.String())
+	}
+	// Neither side overwrote the other: each kept its own "f".
+	if b, err := os.ReadFile(filepath.Join(project.Stores(pa.ID)[1], "f")); err != nil || string(b) != "old-sessions" {
+		t.Fatalf("source's colliding file: %q %v", b, err)
+	}
+	if b, err := os.ReadFile(filepath.Join(project.Stores(pb.ID)[1], "f")); err != nil || string(b) != "target-sessions" {
+		t.Fatalf("target's file, overwritten: %q %v", b, err)
+	}
+	if b, err := os.ReadFile(filepath.Join(project.Stores(pb.ID)[2], "notes.jsonl")); err != nil || string(b) != "old" {
+		t.Fatalf("moved file: %q %v", b, err)
+	}
+	if r := project.Resolve(dirA); r == nil || r.ID != pb.ID {
+		t.Fatalf("dirA resolves to %+v, want %s", r, pb.ID)
+	}
+	if r := project.Resolve(dirB); r == nil || r.ID != pb.ID {
+		t.Fatalf("dirB resolves to %+v, want %s", r, pb.ID)
+	}
+
+	// A fourth argument that is not --merge is a usage error, not a relink.
+	out.Reset()
+	errb.Reset()
+	if rc := projectsCmd([]string{"relink", pa.ID, pb.ID, "--frobnicate"}, &out, &errb); rc != 2 {
+		t.Fatalf("bad flag: rc=%d %s%s", rc, out.String(), errb.String())
+	}
+	// The help shown with the error is the one that gained the --merge line.
+	if !strings.Contains(errb.String(), "--merge") {
+		t.Errorf("usage does not mention --merge:\n%s", errb.String())
+	}
+}
+
 // group, groups and group --clear.
 func TestProject_GroupCommands(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())

@@ -3,6 +3,7 @@ package project
 import (
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"log"
 	"maps"
 	"os"
@@ -24,20 +25,30 @@ import (
 // every step skips what is already done.
 //
 // Either way a target that already holds state is refused: two states are
-// never merged. dund must be down (the caller checks): it holds the rag
-// indexes of an id open.
+// never merged — unless the relink is asked to merge (RelinkMerge): then
+// the source's store files move into the target's one by one, a file the
+// target already has by name stays in the source and is reported, and the
+// journal carries the merge so a crash mid-merge is finished the same way.
+// dund must be down (the caller checks): it holds the rag indexes of an id
+// open.
 
 // RelinkResult says what a relink did.
 type RelinkResult struct {
 	From, To string // ids
 	Dir      string // the directory the id now resolves from, to a directory
 	Dropped  string // the target's empty id, given up for From
-	Moved    []string
+	Moved    []string // a rename: the store dirs that moved, destination paths; a merge: the files that moved
+	Collisions []string // a merge: files that stayed in the source store because the target already held that name
 }
 
 type journal struct {
 	From string `json:"from"`
 	To   string `json:"to"`
+	// Merge marks a --merge journal: the target held state, so the files
+	// move one by one instead of the stores renaming whole. omitempty keeps
+	// journals written by an older dun — which knew only the rename —
+	// readable, and they resume as renames, which is what they were.
+	Merge bool `json:"merge,omitempty"`
 }
 
 func journalFile() string { return filepath.Join(dunHome(), "relink.json") }
@@ -65,7 +76,24 @@ func Relink(old, target string) (*RelinkResult, error) {
 	if Slug(target) != target {
 		return nil, fmt.Errorf("dun: %s is neither a directory nor a project id", target)
 	}
-	return relinkID(old, target)
+	return relinkID(old, target, false)
+}
+
+// RelinkMerge is Relink to an id with merging: a target that already holds
+// state is not refused. The source's store files move into the target's one
+// by one, a file the target already has by name stays in the source store
+// and is reported in the result, and the journal carries the merge, so a
+// crash mid-merge is finished by the next Ensure the way a crashed rename
+// is. A relink to a directory moves no files and has nothing to merge; it
+// runs as Relink does.
+func RelinkMerge(old, target string) (*RelinkResult, error) {
+	if st, err := os.Stat(target); err == nil && st.IsDir() {
+		return Relink(old, target)
+	}
+	if Slug(target) != target {
+		return nil, fmt.Errorf("dun: %s is neither a directory nor a project id", target)
+	}
+	return relinkID(old, target, true)
 }
 
 func relinkDir(old, dir string) (*RelinkResult, error) {
@@ -110,7 +138,7 @@ func relinkDir(old, dir string) (*RelinkResult, error) {
 	return res, nil
 }
 
-func relinkID(old, to string) (*RelinkResult, error) {
+func relinkID(old, to string, merge bool) (*RelinkResult, error) {
 	res := &RelinkResult{To: to}
 	err := update(func(reg *registry) error {
 		from := reg.idOf(old)
@@ -119,17 +147,19 @@ func relinkID(old, to string) (*RelinkResult, error) {
 			return fmt.Errorf("dun: no project %q: not an id nor a registered path (dun project list --orphaned)", old)
 		case from == to:
 			return fmt.Errorf("dun: %s is already project %s", old, to)
-		case hasState(to):
+		case hasState(to) && !merge:
 			return fmt.Errorf("dun: project %s holds state of its own; two states are not merged", to)
 		}
 		res.From = from
-		j := journal{From: from, To: to}
+		// A merge is only needed when the target holds state of its own;
+		// an empty target is renamed wholesale, the faster way.
+		j := journal{From: from, To: to, Merge: merge && hasState(to)}
 		b, _ := json.Marshal(j)
 		if err := os.WriteFile(journalFile(), b, 0o600); err != nil {
 			return err
 		}
-		moved, err := j.apply(reg)
-		res.Moved = moved
+		moved, collisions, err := j.apply(reg)
+		res.Moved, res.Collisions = moved, collisions
 		return err
 	})
 	if err != nil {
@@ -188,11 +218,44 @@ func rewriteSessionWorktreePaths(from, to string) {
 	}
 }
 
-// apply renames j.From's stores to j.To's and remaps the registry in reg,
-// which the caller saves. Each step is skipped when done, so a journal left
-// by a crash is applied again from the start.
-func (j journal) apply(reg *registry) (moved []string, err error) {
+// apply moves j.From's stores to j.To's and remaps the registry in reg,
+// which the caller saves. A merge journal moves the stores file by file
+// (mergeStores); a rename journal renames them whole (renameStores). Each
+// step is skipped when done, so a journal left by a crash is applied again
+// from the start: what already moved is gone from the source, and a
+// colliding file collides again and stays.
+func (j journal) apply(reg *registry) (moved, collisions []string, err error) {
 	from, to := Stores(j.From), Stores(j.To)
+	var mergeErr error
+	if j.Merge {
+		moved, collisions, mergeErr = mergeStores(from, to)
+	} else {
+		moved, mergeErr = renameStores(j, from, to)
+	}
+	if mergeErr != nil {
+		return moved, collisions, mergeErr
+	}
+	for _, m := range []map[string]string{reg.Projects, reg.Keys} {
+		for k, v := range m {
+			if v == j.From {
+				m[k] = j.To
+			}
+		}
+	}
+	if h := reg.Homes[j.From]; h != "" {
+		if reg.Homes[j.To] == "" {
+			reg.Homes[j.To] = h
+		}
+		delete(reg.Homes, j.From)
+	}
+	return moved, collisions, nil
+}
+
+// renameStores moves each of from's stores onto to's wholesale, the way a
+// relink did before merging existed. A target that already holds files is
+// an error: the caller refused that before the journal was written, and a
+// journal replayed after the target gained files must not overwrite them.
+func renameStores(j journal, from, to []string) (moved []string, err error) {
 	for i := range from {
 		if !exists(from[i]) {
 			continue
@@ -213,20 +276,76 @@ func (j journal) apply(reg *registry) (moved []string, err error) {
 		}
 		moved = append(moved, to[i])
 	}
-	for _, m := range []map[string]string{reg.Projects, reg.Keys} {
-		for k, v := range m {
-			if v == j.From {
-				m[k] = j.To
-			}
-		}
-	}
-	if h := reg.Homes[j.From]; h != "" {
-		if reg.Homes[j.To] == "" {
-			reg.Homes[j.To] = h
-		}
-		delete(reg.Homes, j.From)
-	}
 	return moved, nil
+}
+
+// mergeStores moves from's stores' files into to's one by one: a file the
+// target already has by name stays in the source and is returned as a
+// collision, and nothing is ever overwritten. A source store that gives up
+// every file is removed empty, as a rename would have taken it; one that
+// keeps a collision stays on disk, and the collision is reported.
+//
+// A replay is safe: what moved is gone from the source, and a collision
+// collides again and stays.
+func mergeStores(from, to []string) (moved, collisions []string, err error) {
+	for i := range from {
+		if !exists(from[i]) {
+			continue
+		}
+		m, c, err := mergeDir(from[i], to[i])
+		if err != nil {
+			return moved, collisions, fmt.Errorf("dun: relink: merge %s → %s: %w", from[i], to[i], err)
+		}
+		moved = append(moved, m...)
+		collisions = append(collisions, c...)
+	}
+	return moved, collisions, nil
+}
+
+// mergeDir moves every file under src into dst, keeping in src any file
+// whose name dst already has. It returns the files moved (at their
+// destinations) and the ones kept.
+func mergeDir(src, dst string) (moved, kept []string, err error) {
+	// The destination store may not exist yet — the target id only held
+	// state in some of its stores — and a rename into a missing directory
+	// fails; create the root the walk moves into.
+	if err := os.MkdirAll(dst, 0o700); err != nil {
+		return moved, kept, err
+	}
+	err = filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if rel == "." {
+				return nil
+			}
+			return os.MkdirAll(filepath.Join(dst, rel), 0o700)
+		}
+		target := filepath.Join(dst, rel)
+		if exists(target) {
+			kept = append(kept, p)
+			return nil
+		}
+		if err := os.Rename(p, target); err != nil {
+			return err
+		}
+		moved = append(moved, target)
+		return nil
+	})
+	if err != nil {
+		return moved, kept, err
+	}
+	if len(kept) == 0 {
+		if err := os.RemoveAll(src); err != nil {
+			return moved, kept, err
+		}
+	}
+	return moved, kept, nil
 }
 
 // finishRelink applies a journal a crash left, under the registry lock.
@@ -245,13 +364,21 @@ func finishRelink(reg *registry) error {
 	if err != nil {
 		return fmt.Errorf("dun: %s: %v", journalFile(), err)
 	}
-	if _, err := j.apply(reg); err != nil {
+	_, collisions, err := j.apply(reg)
+	if err != nil {
 		return err
 	}
 	if err := saveRegistry(reg); err != nil {
 		return err
 	}
-	log.Printf("dun: finished an interrupted relink of %s to %s", j.From, j.To)
+	kind := "relink"
+	if j.Merge {
+		kind = "merge"
+	}
+	log.Printf("dun: finished an interrupted %s of %s to %s", kind, j.From, j.To)
+	for _, c := range collisions {
+		log.Printf("dun: %s kept in the source store", c)
+	}
 	_ = os.Remove(journalFile())
 	repairWorktrees("", movedWorktrees(j.To))
 	rewriteSessionWorktreePaths(j.From, j.To)

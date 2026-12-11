@@ -292,6 +292,157 @@ func TestRelink_RewritesMovedSessionWorktreePaths(t *testing.T) {
 	})
 }
 
+// putFile writes body to path, creating the directories above it.
+func putFile(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// mergeSetup is the stranded user: a project whose directory moved, and a
+// clone at the new path where an older dun minted a new id and started a
+// session. The source's every store holds a file named "f"; the target id
+// holds state — a sessions file named "f" that collides, and a memory file
+// that collides with nothing. Returns the source directory and its id.
+func mergeSetup(t *testing.T) (string, string) {
+	t.Helper()
+	dir := plainDir(t, t.TempDir(), "app")
+	p, err := Ensure(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fillStores(t, p.ID)
+	putFile(t, filepath.Join(idDir("sessions", "target-id"), "f"), "target")
+	putFile(t, filepath.Join(idDir("memory", "target-id"), "s1.jsonl"), `{"target":true}`)
+	return dir, p.ID
+}
+
+// Merging onto an id that holds state: the source's non-colliding files
+// move into the target, a file the target already has by name stays in the
+// source and is reported, and the registry resolves the old directory to
+// the target id. Without the merge the same relink is still refused with
+// the old message. A journal left mid-merge is finished by the next
+// Ensure.
+func TestRelink_MergeMovesNonCollidingFiles(t *testing.T) {
+	const target = "target-id"
+
+	t.Run("merge", func(t *testing.T) {
+		t.Setenv("DUN_HOME", t.TempDir())
+		dir, id := mergeSetup(t)
+
+		res, err := RelinkMerge(dir, target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.From != id || res.To != target {
+			t.Fatalf("result %+v", res)
+		}
+		// The collision: the source's sessions "f" stays where it was,
+		// reported, and the target's own "f" is untouched.
+		src := filepath.Join(idDir("sessions", id), "f")
+		if !exists(src) {
+			t.Errorf("the colliding file left the source store")
+		}
+		if len(res.Collisions) != 1 || res.Collisions[0] != src {
+			t.Fatalf("Collisions = %v, want [%s]", res.Collisions, src)
+		}
+		if b, err := os.ReadFile(filepath.Join(idDir("sessions", target), "f")); err != nil || string(b) != "target" {
+			t.Errorf("the target's colliding file changed: %q (%v)", b, err)
+		}
+		// The non-colliding files moved: the target's memory holds its
+		// own s1.jsonl plus the source's f; the source's memory store,
+		// having given up every file, is gone.
+		if b, err := os.ReadFile(filepath.Join(idDir("memory", target), "s1.jsonl")); err != nil || string(b) != `{"target":true}` {
+			t.Errorf("the target's own memory changed: %q (%v)", b, err)
+		}
+		if b, err := os.ReadFile(filepath.Join(idDir("memory", target), "f")); err != nil || string(b) != id {
+			t.Errorf("the source's memory f not moved: %q (%v)", b, err)
+		}
+		if exists(idDir("memory", id)) {
+			t.Error("the source's memory store stayed on disk")
+		}
+		for _, s := range []string{"projects", "strategies"} {
+			if b, err := os.ReadFile(filepath.Join(idDir(s, target), "f")); err != nil || string(b) != id {
+				t.Errorf("store %s not moved: %q (%v)", s, b, err)
+			}
+		}
+		// The rag index's store moved too, and the source's sessions store
+		// stayed on disk: the collision lives on in it.
+		if b, err := os.ReadFile(filepath.Join(dunHome(), "dund", "rag", target, "f")); err != nil || string(b) != id {
+			t.Errorf("store dund/rag not moved: %q (%v)", b, err)
+		}
+		if !exists(idDir("sessions", id)) {
+			t.Error("the source's sessions store, holding the collision, was removed")
+		}
+		if len(res.Moved) != 4 {
+			t.Errorf("Moved = %v, want the 4 non-colliding files", res.Moved)
+		}
+		// The registry: the old directory resolves to the target id.
+		if r := Resolve(dir); r == nil || r.ID != target {
+			t.Fatalf("Resolve = %+v, want %s", r, target)
+		}
+		if exists(journalFile()) {
+			t.Error("journal left behind")
+		}
+	})
+
+	t.Run("without the merge it is still refused", func(t *testing.T) {
+		t.Setenv("DUN_HOME", t.TempDir())
+		dir, id := mergeSetup(t)
+		if _, err := Relink(dir, target); err == nil || !strings.Contains(err.Error(), "not merged") {
+			t.Fatalf("Relink onto a state-holding id = %v", err)
+		}
+		if _, err := os.ReadFile(filepath.Join(idDir("memory", id), "f")); err != nil {
+			t.Errorf("the refused relink moved files: %v", err)
+		}
+		if _, err := os.ReadFile(filepath.Join(idDir("sessions", target), "f")); err != nil {
+			t.Errorf("the refused relink touched the target: %v", err)
+		}
+	})
+
+	t.Run("a journal left mid-merge is finished by the next Ensure", func(t *testing.T) {
+		t.Setenv("DUN_HOME", t.TempDir())
+		dir, id := mergeSetup(t)
+		j, _ := json.Marshal(journal{From: id, To: target, Merge: true})
+		if err := os.WriteFile(journalFile(), j, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// The crash happened after the memory store's file moved:
+		// finish it as if the merge had been cut there.
+		if err := os.Rename(filepath.Join(idDir("memory", id), "f"), filepath.Join(idDir("memory", target), "f")); err != nil {
+			t.Fatal(err)
+		}
+		logs := captureLog(t)
+		got, err := Ensure(dir)
+		if err != nil || got.ID != target {
+			t.Fatalf("Ensure = %+v %v, want %s", got, err, target)
+		}
+		// What the crash left is finished: the rest of the files moved,
+		// the collision still collides and stays, and it is reported.
+		for _, s := range []string{"projects", "strategies"} {
+			if b, err := os.ReadFile(filepath.Join(idDir(s, target), "f")); err != nil || string(b) != id {
+				t.Errorf("store %s not finished: %q (%v)", s, b, err)
+			}
+		}
+		if b, err := os.ReadFile(filepath.Join(idDir("sessions", id), "f")); err != nil || string(b) != id {
+			t.Errorf("the collision did not stay in the source: %q (%v)", b, err)
+		}
+		if !strings.Contains(logs.String(), "finished an interrupted merge") {
+			t.Errorf("log %q does not say the merge was finished", logs)
+		}
+		if !strings.Contains(logs.String(), "kept in the source store") {
+			t.Errorf("log %q does not report the collision", logs)
+		}
+		if exists(journalFile()) {
+			t.Error("journal left behind")
+		}
+	})
+}
+
 // A repo relinked to its moved clone: the root commit now finds it there.
 func TestRelink_RepoTakesItsKey(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())

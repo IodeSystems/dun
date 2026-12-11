@@ -27,6 +27,11 @@ const projectsHelp = `dun project — the project registry
                                registered for) to directory <new>, or rename
                                it to id <new>; refused while dund runs, and
                                when <new> already holds state
+  dun project relink <old> <new> --merge
+                               as above, but when <new> already holds state
+                               <old>'s files move into it where the names do
+                               not collide; a name that collides is reported
+                               rather than overwritten, and stays where it was
   dun project group <dir> <name>
                                put <dir> and what is below it in group <name>
   dun project group <dir> --clear
@@ -58,7 +63,13 @@ func projectsCmd(args []string, out, errw io.Writer) int {
 	case args[0] == "re-point" && n == 3:
 		return projectsRepoint(args[1], args[2], out, errw)
 	case args[0] == "relink" && n == 3:
-		return projectsRelink(args[1], args[2], out, errw)
+		return projectsRelink(args[1], args[2], false, out, errw)
+	case args[0] == "relink" && n == 4 && args[3] == "--merge":
+		return projectsRelink(args[1], args[2], true, out, errw)
+	case args[0] == "relink" && n == 4:
+		fmt.Fprintln(errw, "dun project relink: unknown argument "+args[3])
+		fmt.Fprint(errw, projectsHelp)
+		return 2
 	case args[0] == "group" && n == 3:
 		name := args[2]
 		if name == "--clear" {
@@ -141,24 +152,39 @@ func projectsRepoint(id, newPath string, out, errw io.Writer) int {
 }
 
 // projectsRelink refuses while dund runs: it holds an id's rag indexes
-// open, and its sessions hold the id.
-func projectsRelink(old, target string, out, errw io.Writer) int {
+// open, and its sessions hold the id. With merge, a target that already
+// holds state takes the source's files where the names do not collide.
+func projectsRelink(old, target string, merge bool, out, errw io.Writer) int {
 	if pid, up := dundRunning(); up {
 		fmt.Fprintf(errw, "dun project relink: dund is running (pid %d) and holds project ids; stop it (kill %d), relink, and the next dun starts it again\n", pid, pid)
 		return 1
 	}
-	res, err := project.Relink(old, target)
+	var (
+		res *project.RelinkResult
+		err error
+	)
+	if merge {
+		res, err = project.RelinkMerge(old, target)
+	} else {
+		res, err = project.Relink(old, target)
+	}
 	if err != nil {
 		fmt.Fprintln(errw, "dun project relink:", err)
 		return 1
 	}
 	if res.Dir != "" {
 		fmt.Fprintf(out, "relinked %s → %s\n", res.From, res.Dir)
+	} else if merge {
+		// A merge's Moved holds the files that moved, not the store dirs.
+		fmt.Fprintf(out, "relinked %s → %s (%d files moved)\n", res.From, res.To, len(res.Moved))
 	} else {
 		fmt.Fprintf(out, "relinked %s → %s (%d stores moved)\n", res.From, res.To, len(res.Moved))
 	}
 	if res.Dropped != "" {
 		fmt.Fprintf(out, "%s had nothing in it and is gone\n", res.Dropped)
+	}
+	for _, c := range res.Collisions {
+		fmt.Fprintf(out, "%s kept in the source store (name already taken in %s)\n", c, res.To)
 	}
 	return 0
 }
