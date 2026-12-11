@@ -89,6 +89,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	// relayed to another host at /h/<host>/… (hosts.go). A new one is one
 	// line here (docs/dun-acp.md "Adding a host-scoped route").
 	s.hostRoute("/agents", s.serveAgents)
+	s.hostRoute("/setup-model", s.serveSetupModel) // dunmodel.go
 	s.hostRoute("/a/", s.serveACPRoute)
 	s.hostRoute("/fs/", s.serveFiles)
 	s.hostRoute("/term/", s.serveTerm)
@@ -207,6 +208,10 @@ type AgentInfo struct {
 	Name    string          `json:"name"`
 	Running bool            `json:"running"`
 	Init    json.RawMessage `json:"initialize,omitempty"` // the agent's initialize answer, once it ran
+	// Dun is the model status, for a dun agent (dunmodel.go): whether
+	// dun on this host has a model saved, and whether the desk should
+	// offer "Set up a model". Nil for other agents.
+	Dun *ModelStatus `json:"dun,omitempty"`
 }
 
 // agentsAnswer is /agents' answer.
@@ -235,6 +240,7 @@ func (s *Server) agentsAnswer() agentsAnswer {
 			info.Init = withLoadSession(a.initRes)
 		}
 		a.mu.Unlock()
+		info.Dun = dunModelStatus(a.cfg)
 		out.Agents = append(out.Agents, info)
 	}
 	return out

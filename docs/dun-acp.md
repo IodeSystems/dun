@@ -311,6 +311,39 @@ mode 0600, made on first use); `dun-acp agents` lists the agents file.
   `TestRealAgent` against a real agent; it passed against dun on
   2026-12-10.
 
+## Agents on a host as built
+
+Code: `internal/acpgw/dunmodel.go` (the status read, the setup route);
+`internal/acpgw/dunmodel_test.go` (`TestDeskModelSetupComposition` walks
+the whole path). The decision behind the shape: decisions.md, "dun-acp:
+model setup from a desk is a gateway route, not ACP `authenticate`".
+
+- **Model status in `/agents`.** Each agent's entry gains a `dun` field
+  when the agent is dun itself (its command's base name is `dun`):
+  `{"configured", "setup", "provider"?, "model"?, "keySet"?}`. The
+  gateway reads dun's own config — `$DUN_HOME/config.json` on the
+  gateway's host, the config the dun agents it spawns inherit — through
+  the same `dunconfig` code `dun --setup` writes with. A missing or
+  corrupt config reads as no model. `setup` is true exactly when the
+  agent is dun's and has no model: that is the desk's cue to offer a
+  runnable "Set up a model" action instead of a static note. **The
+  status never carries the key** — only `keySet`, whether one is saved.
+- **`POST /setup-model`** (gated like `/agents`, host-scoped at
+  `/h/<host>/setup-model`, so a relay-only host works) carries
+  `dun --setup`'s steps as a form: `{"url", "key", "model"}`. URL and
+  model are required; the key is optional — an endpoint may need none,
+  and a re-setup of a URL that already has a saved key keeps that key.
+  The provider's name is the URL's host; the provider and model become
+  the saved defaults, through `dunconfig.SaveConfig`: dun's own config
+  on the host (`$DUN_HOME/config.json`, mode 0600). Nothing else is
+  written — not the gateway's config, not a session log, not a log line
+  carrying the key (the route logs the path, URL and model, and whether
+  a key was saved). The reply echoes the provider, URL, model, `keySet`
+  and `configured` — never the key.
+- **Re-detection needs nothing.** `/agents` reads the config per
+  request, so after a desk-driven setup the next listing shows the
+  agent configured with its model and no longer offers setup.
+
 ## The desk as built (step 2, first cut)
 
 Code: `desk/` (React 19, Vite, TypeScript); `make desk` builds it into
@@ -725,8 +758,9 @@ the desk's; that gateway reaches the others.
 - **Addressing**: every host-scoped route is reachable at
   `/h/<host>/<route>`. For this gateway's own name that is served here, as
   is the bare `/<route>` (kept, so scripts and older desks work). The
-  host-scoped routes are `agents`, `a/<name>/acp` (WebSocket), `term/*`
-  (Terminals as built) and `fs/*` (HTTP and the `fs/ws` WebSocket).
+  host-scoped routes are `agents`, `setup-model` (Agents on a host as
+  built), `a/<name>/acp` (WebSocket), `term/*` (Terminals as built) and
+  `fs/*` (HTTP and the `fs/ws` WebSocket).
   `/login`, `/auth/*`, `/desks*`, `/hosts` and the desk's files are the
   desk's gateway's own and are not under `/h/`; `/h/<host>/desks` is a
   404.

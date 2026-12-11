@@ -5295,3 +5295,39 @@ Built toward the entry above (docs/dun-acp.md "Session logs as built").
   session (another desk or the switcher may show it); logs end by
   `session/close` from a client that sends it, or by pruning after 30
   untouched days (`--log-days`).
+
+## dun-acp: model setup from a desk is a gateway route, not ACP `authenticate` (2026-12-10)
+
+A dun agent dun-acp detects or installs on a host with no model configured
+was offered only a static note — run `dun --setup` on the host — which
+assumes a terminal on that host. A user who installed dun from the desk,
+on a host reachable only through the relay, has no such fallback: the
+agent is detected but unusable. The desk now drives the setup itself.
+
+- **Why a plain-HTTP route and not ACP `authenticate`.** ACP has an
+  `authenticate` method with advertised auth methods, and it is the
+  standard way a client would drive a login. But dun exposes no auth
+  methods today (verified on base: its ACP side advertises none; its
+  model setup is the terminal wizard `dun --setup`, and the TUI's
+  `/provider`), so there is nothing for `authenticate` to offer and the
+  desk could not drive it. The alternative — adding auth methods to dun
+  — is a change to dun's ACP surface for a flow that is three fields
+  (URL, optional key, model). So the gateway carries it as a route:
+  `POST /setup-model`, gated and host-scoped like `/agents`, reachable
+  through `/h/<host>/` so a relay-only host works. If dun ever
+  advertises auth methods, the route can shrink to a wrapper over them.
+- **The key lands in dun's own config, never the gateway's.** The route
+  writes through `dunconfig.SaveConfig` — `$DUN_HOME/config.json` on the
+  gateway's host, mode 0600 — the same file and the same save path
+  `dun --setup` writes. It never touches the gateway's config, hosts
+  file or token.
+- **The secret never appears in a session log, or in any log line.** A
+  setup request carries no session and passes no session log; the
+  route's own log line names the config path, the URL, the model and
+  whether a key was saved — never the key — and the answers (the
+  route's, and `/agents`'s `dun` status) echo `keySet`, never the key.
+  The composition test proves all four: setup through the route, the
+  key in `$DUN_HOME/config.json` and nowhere under the gateway's home,
+  no secret in a session log that exists, and re-detection showing the
+  agent configured with setup no longer offered
+  (`TestDeskModelSetupComposition`).
