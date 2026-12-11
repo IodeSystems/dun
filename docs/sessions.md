@@ -1,0 +1,1458 @@
+# Sessions
+
+A dun session runs the `default` profile (Carl, 2026-11-28; first built
+2026-11-27, aw4 i_1m8f8y9z8bb1yrbabtpevh): the model gets three tools, the
+plan is a Markdown file, and plan and sub-agent operations are dun commands
+it runs through bash. Why and the choices made where the spec was silent:
+`docs/decisions.md`, "Lean mode" and "Default profile". "Lean" was this
+mode's name until 2026-12-10, when it became the only one and the name was
+dropped from the code and the docs ("lean" is still read wherever it was
+a setting: below).
+
+## Profiles
+
+A session runs under one profile, by name, fixed when it starts (the tool
+list and the system prompt never change in it: the provider's prompt cache).
+
+- `default`: described here. `lean`, its old name, is an alias. The only one.
+- `legacy`: removed 2026-11-30. Every spelling is refused with "the legacy
+  profile was removed (2026-11-30); dun has one mode: drop the flag":
+  `--profile legacy`, `--lean=false`, `DUN_PROFILE=legacy`, `DUN_LEAN=0`
+  (also `false`, `off`, `no`), `dun nudges --legacy`, and dund's `--profile
+  legacy`. `--profile default|lean`, `--lean` and `DUN_LEAN=1` stay as
+  no-ops. A bad name is an error (dund refuses it before the engine).
+
+Resolution, first that is set wins: `--profile <name>`, `--lean`,
+`DUN_PROFILE`, `DUN_LEAN`, then `default` (`harness.ProfileWanted`). This is
+the same for interactive and non-interactive runs. `dun nudges` resolves it
+the same way from the environment.
+
+The mechanism stays for A/B testing (Carl 2026-12-09): a candidate profile is
+a new name in `profiles` (`internal/harness/profiles.go`) and the code that reads
+it. The profile is kept in the session's meta (`<id>.meta.json`, `profile`;
+`lean: true` beside it, so an older dun does not read the session as
+legacy). `harness.ProfileFor` decides at start:
+
+- a new session (no history) takes the profile asked for, or `default`;
+- a resumed one keeps its own; asking for another prints `dun: this session
+  runs under profile X, fixed when it started; Y is not applied` on stderr;
+- a meta with `lean` and no `profile` (2026-11-28 to 2026-12-09) is
+  `default`, and gains the name;
+- a meta whose profile has since been removed resumes under `default`, said
+  on stderr;
+- a legacy meta (`lean` false, no `profile`) resumes under `default`, below.
+
+The TUI passes `--profile` to its engine only when something asked for one.
+
+### Resuming an old session
+
+No switch: a session started under the removed legacy profile, with
+history, always resumes under `default` (`harness.ProfileFor`).
+
+On that resume (`harness/legacyresume.go`), once:
+
+- the meta is rewritten (`profile: default`, `lean: true`, and
+  `from_legacy: true` until the engine has done the rest);
+- the legacy plan (`<id>.plan.json`, owners `agent:N`) becomes the plan
+  file through the plan-import path (`PlanImport`, replace): archived
+  steps are left out, a step a sub-agent owned loses its owner and a doing
+  one is todo again (the child's process is gone), and a closed step with
+  no account or reason gets one ("closed in the legacy session"); a plan
+  the import refuses stays as it was, and the note and the line say why;
+- one note for the model, appended to the session at once (a
+  notification entry, `[profile] …`; a later replay shows it as a notice):
+  the session continued under the default profile, the older tools its
+  earlier calls used (by name, in order of first use), the plan line, and
+  the stopped sub-agents;
+- one UI line: a `notification` event of kind `profile` (stderr without
+  `-p`); the TUI draws it dim (`↻ …`);
+- the legacy sub-agents come back stopped, also in a session that
+  persists (their transcripts use the old tools), and the old children
+  note (it names the `agent` tool) is not sent.
+
+The history is not rewritten. agentkit sends calls to tools the request
+does not declare unchanged, and the body stays valid by each dialect's
+rules (llamacpp, openai, openrouter, anthropic-compat, the Messages API:
+`TestLegacyHistory_WireEveryDialect`, a fake provider; not run against a
+live provider). Clients draw the old calls with their legacy renderers
+(TUI, web, ACP kinds). The first request after the move misses the prompt
+cache (the tools and the system prompt changed), once.
+
+Harbor: `examples/harbor/dun_agent.py` defaults no profile; runs are default,
+with only dunctl's dir on the model's PATH (`old_mode`; before 2026-12-09 a
+run naming no profile got the old mode's PATH). A baseline arm in the old
+mode is a pinned old binary (`DUN_HARBOR_BIN`) with `DUN_PROFILE=legacy`
+passed through.
+
+That old binary needs mcpshell beside it (`make -C examples/harbor bin
+MCPSHELL_VERSION=v0.17.0`): this tree's dun runs no mcpshell and has no
+`eval` (`decisions.md`, "mcpshell and eval removed"). An old session's
+`eval` calls still load and render.
+
+## Tools
+
+`bash`, `read`, `write`; nothing else (`internal/harness/tools.go`).
+
+- **bash** is exec: the same job hand-off, cap and spill, `cd` nudge.
+  Parameters `command`, `timeout` (default 30 s, at most 300), `stdin`.
+- **read** is file_read, with its access checks and whole-file rule.
+  `outline: true` returns the file's structure (a directory's tree) as ids,
+  `node: <id>` one part's lines, and `write {path, node, content}` replaces
+  that part (docs/outline.md; rules in `.dun/read_tree_rules.json`).
+  `outline` with `grep` filters the outline: a directory's tree is the files
+  with matches, each with its count (`glob` narrows); a file's (or `node`'s)
+  is the parts holding matches, the matching lines under them (`context`,
+  at most 10). Matching as grep alone (`internal/harness/outlinegrep.go`).
+- **write** has three forms in one schema: `{path, content}` creates or
+  replaces (file_write, overwrite); `{path, old, new}` replaces one exact
+  string (file_edit: an absent or repeated `old` is an error naming the
+  count); `{path, section, content}` replaces a Markdown section by its
+  heading id: a plan step's id (`## 3 [ ] …` is `3`), else the heading's
+  GitHub-style slug. Content that starts with a heading replaces the heading
+  too; otherwise the heading stays and content is the body. The section runs
+  to the next heading of its level or above.
+
+Clients (TUI, web, ACP) are sent the names of the tools that run the calls:
+exec, file_read, and file_write or file_edit by write's form (a plan-file
+write is file_edit), live and in history; the session file keeps bash, read
+and write (`docs/session-events.md` "Tool calls").
+
+Each server has a mode, per scope (the `via` switch):
+
+- **scripted** (default; `via` shell — the value kept from when mcpshell
+  hosted scripted servers, so existing files load — or unset at every scope): the server's
+  tools are not in the list. bash reaches them through mcpx
+  (`docs/mcpx-protocol.md`): `dunctl mcp`, Python
+  `from dun_mcp.servers import <server>`, JS
+  `@iodesystems/dun-mcp/servers/<server>` (`internal/harness/mcpctl.go`).
+  `default_via` is not read (`/mcp default` was removed).
+- **direct** (`via` direct, set at a scope): its tools are also in the
+  model's list, after bash, read and write, and bash still reaches them
+  through mcpx. Names as in the default profile: a built-in's bare, any
+  other server's `<id>__<tool>`. Built-ins may be direct. A server that is
+  off adds nothing. With no server direct the list is bash, read and write,
+  byte for byte. (`internal/harness/direct.go`.)
+
+A mode change reconnects nothing: the server stays up and only the list
+changes, at the next rebuild (after the turn ends). Prompt cache resets. The
+model gets one notice naming each server and the tools that joined or left,
+merged with the `MCP servers changed:` lines:
+
+```
+Your tools changed: vay is direct: its tools joined your list: vay__ping; jira is scripted: its tools left your list (`dunctl mcp jira` still reaches them): jira__search.
+```
+
+Also `X is off: its tools left your list`, `X gained:` / `X lost:`; nothing
+when nothing changed, and not on the first build. A call to a name that is
+not in the list is refused, naming the tools there are. Children: a
+sub-agent's list follows its parent's direct servers at the spawn; the call
+goes through the parent's connection, or the child's own with instance
+`agent`. Gone: eval, jobs, recap (`dunctl recap` instead), file_edit, the
+plan_* tools, agent, ask_user, asks, memory, skill. A call to one of dun's
+own names (`exec`, `file_edit`) is refused.
+
+## MCP servers
+
+The prompt ends with one line per server on for the session, as it was when
+the session started (the session waits up to 5 s for its servers first):
+
+```
+MCP servers: `dunctl mcp <server> --help` lists a server's tools; Python `from dun_mcp.servers import <server>`; JS `@iodesystems/dun-mcp/servers/<server>`.
+- playwright (25 tools): browser automation
+- jira (needs login): issues and sprints
+```
+
+A direct server's line ends ` (direct: tools in your list)`.
+
+The count is the tools on (switches apply); "(needs login)", "(starting)",
+"(not available: <why>)" replace it. The why is a few stable words (timed
+out, auth failed, could not run its command, not installed, kept exiting,
+unreachable, exited, start failed), never the raw error: a line that
+changes is a notice. The blurb, at most 60 characters: the
+server's `description` in mcp.json, else its extension manifest's line,
+else the first sentence of its initialize instructions, else its serverInfo
+title or name; a longer one is cut at a word with "…", and brackets it
+leaves open are closed after it ("(air-plugin:idea…)": a line ending in an
+open parenthesis read as cut off mid-thought, i_1m99g3s3m9qw91121yv5f0,
+2026-12-07). Never a tool's name or schema. A server that starts, stops,
+or changes its tools later (`tools/list_changed`: dun restarts it to list
+them again, at most once per 10 s, since agentkit does not re-list) is a
+notice in the same form (`MCP servers changed:`); `dunctl mcp` prints the
+same lines, off servers too. The notice is an aside: it rides the next tool
+result or the next turn that runs anyway, and never wakes an idle session
+(i_1m99g3s3m9qw91121yv5f0, 2026-12-07: a gdrive start that timed out after
+the answer was given cost a model turn of its own, to say so).
+
+The runtimes are written into `<isoTmp>/lib` (a child's `lib.<n>`), and
+each running server's generated module is linked there
+(`internal/mcpx/gencache`); bash has `PYTHONPATH=<lib>/python`,
+`NODE_PATH=<lib>/node`, `NODE_OPTIONS=--import …/register.mjs` (left out on
+a host whose node is older than 18.19 / 20.6: it would refuse to start)
+and `DUN_MCP_JS`. Under `--docker` the isolation tmp's read-only mount
+carries them. mcp.call writes images and long text into `<isoTmp>/mcp-out`.
+
+## Plan file
+
+`<session>.plan/plan.md` beside the session file in `$DUN_HOME` (Carl,
+2026-11-27: dun writes nothing into the repos it works on), `$DUN_PLAN` in
+bash's environment and in the prompt; read and write take `$DUN_PLAN` as a
+path too. Written at session start with a header comment that states the
+format; the first message of the person becomes `# Plan: <goal>`. The dir
+also holds the preamble and the children's reports.
+
+The file is the view and the edit surface, not the store (agreed with
+agentkit): the session's `<session>.plan.json` (`internal/harness/plan.go`)
+stays authoritative, so `/plan` shows the plan and a resume writes the
+file again from it. A text is parsed, validated against the stored graph and
+merged into it by id, keeping ClosedAt, ClosedBy and Meta from the stored
+step (a step the text closes gets a ClosedAt).
+
+Who uses what (Carl, 2026-12-01; docs/decisions.md "plan go"): the model
+adds, changes, starts (`[ ]` to `[>]`) and blocks (`[!]`) steps by editing
+the file; close, drop and reopen are `dunctl plan` verbs only (Refused
+edits); sub-agents start only with `dunctl plan go` or `dunctl agent run
+--step N`. `owner:` is dun's (a file edit may not write `owner: child N`),
+and `effort:` picks a child's tier when a child starts: writing either
+starts nothing. `dunctl plan add|start|block|needs` still work.
+
+```
+## <id> [<box>] <title>
+effort: 1.0-3.9|low|medium|high|… · owner: child 2 · needs: 1,2
+done when: <a check>
+account: <for done> / reason: <for block or drop>
+
+<free Markdown body>
+```
+
+Box: `[ ]` todo, `[>]` doing, `[x]` done, `[!]` blocked, `[-]` dropped. Field
+lines run to the first blank line; ` · ` joins fields on one line. Fields:
+effort, owner, needs, done when, account, reason, replaces, rules (`rules:
+workspace`: a child on the step reads the workspace's rules), report (what a
+child's report on it must contain), result (where the received report is),
+and the step contract: risks, files, provides (docs/plan-format.md, kept in
+`Node.Meta` like rules). Only `## <id>
+[<box>] <title>` starts a step; another `##` line (`## Notes`) is body.
+Free Markdown between `# Plan: <goal>` and the first step is the preamble
+(Carl, 2026-11-27): not a step and not a problem; dun keeps it in
+`<session>.plan/preamble.md` (the store has no place for it) and
+writes it back after the goal line.
+
+Validation (`internal/planfile`), every problem at once with its line and the
+form expected (`line 9: step 3 is [x] without "account:" — add "account:
+<what was done>"`): ids unique, needs exist, no cycle, done when on every
+step, account on done, reason on blocked and dropped, a step never deleted
+(dropped instead), replaces names another step, effort one of the three, a
+heading or a field in the format.
+
+Every write through `write` or `dunctl plan` is checked against the last valid
+plan before it is saved; a refused one leaves the file as it was. A change
+made around them (bash, a job, a child) is checked after each tool call and
+as each turn begins: one that validates is the plan; one that does not is put
+back to the last valid plan, and the call's result (or the turn's aside) says
+so with the problems.
+
+A text's status changes are held to the same moves as `dunctl plan`
+(`planfile.Transitions`): taskgraph's `Validate` checks a text's shape only,
+so dun replays each changed step through `SetStatus` on a copy of the plan.
+A `[>]` or `[x]` on a step whose needs are open is refused with the CLI's
+words ("step 2 cannot start: needs 1 (todo)"); todo to `[x]` starts the step
+first, as `dunctl plan close` does; done to `[>]` has no edge. The order of
+the steps in the text does not matter.
+
+The form, the parser, the canonical text and the rules are agentkit's
+taskgraph (v0.44.2: `ParseMarkdown`, `Graph.Markdown`, `Validate`, and the
+status rules: a start needs its needs done, done needs an account).
+`internal/planfile` is the thin dun layer for what taskgraph does not do: the
+header comment, the `rules` field (`Node.Meta`, behind `planfile.Rules`;
+`report` and `result` are taskgraph's `Node.Report`/`Node.Result`), the merge into the
+store, and the wording ("step", the form expected, `dunctl plan show`).
+
+### Refused edits
+
+An edit of the plan file (the write tool, or a bash edit that dun's check
+picks up) is refused whole, and the file put back from the store, when it:
+
+- sets a step to `[x]` or `[-]`, or moves a done step back (`[ ]`): use
+  `dunctl plan close N --account …` (it runs the done-when check and keeps
+  the records), `dunctl plan drop N --reason …`, `dunctl plan reopen N
+  --reason …`. A dropped step stays dropped; add a new step. Other status
+  changes (`[ ]` to `[>]`, `[!]`) stay file edits;
+- changes the status or the `owner:` line of a `[>]` step a sub-agent works
+  (`owner: child N`), or writes an `owner: child N` line dun did not set:
+  those are dun's (conductor, join, `dunctl agent`);
+- is a sub-agent's and changes anything but the details (the text under the
+  fields) of its own step: another step, the goal, the preamble, the set or
+  order of steps, or its own step's fields. A sub-agent reads the whole file;
+- changes one of dun's fields (below): a `result:` line, or the account of
+  a done step.
+
+### Dun's fields
+
+Some values in the file are dun's: `result:` (the path of a sub-agent's
+report, set when it is saved), the `account:` of a done step (`dunctl plan
+close`), `owner: child N` (the conductor, `dunctl agent`), and the notes a
+join puts in a dependent step's body (a paragraph starting "Note from step
+N"). ClosedAt and ClosedBy are not in the file and are kept from the store.
+A text that leaves one of them out keeps it (`planfile.Keep`, before the
+text is validated, so a done step whose account line was dropped is not a
+problem), and the file is then written from the plan so it shows them. A
+text that changes the result or a done step's account is refused (owner:
+"Refused edits" above). A note is append-only, not refused: the text may
+add to the body, and a note it removed or reworded is put back word for
+word at the end of the body.
+
+The file is read under the session's lock when it is checked, so a check
+cannot save an older text over a newer store.
+
+### Revisions
+
+Each step has a rev in the store (`Node.Meta["rev"]`, not in the file): the
+plan's rev at which its section last changed, by any writer (write, bash,
+`dunctl plan`, a join's note, a report's result line). The plan's rev is the
+largest step rev; the file shows it in one comment line after the header,
+`<!-- rev 7: … -->` (one line for the plan, not one per step: less noise in
+a file the model reads whole). dun sets that line on every save, so a text
+it keeps always names the rev it is.
+
+A whole text (write with content alone, or a bash edit) whose rev line is
+older than the plan's is checked against each step changed since: one the
+text does not hold as it is now (it would undo or contradict the change) is
+refused, with a short diff per step (`-` the text's line, `+` the plan's)
+and the plan's rev. A text that holds every such step as it is now is kept.
+write with `old`/`new` or `section` (and a `node` that is a step) is put
+into the file as it is under the session's lock, so it goes on while its
+own step did not change. A text with no rev line (a seed plan, or a model
+that dropped the line) is not checked so; the goal and the preamble have no
+rev.
+
+
+## Commands (through bash)
+
+```
+dunctl plan add "<title>" --effort 1.0-3.9|low|medium|high|… --needs 1,2 --done-when '`<command>` <check>' [--files a.go,pkg/] [--risks "<risk>"] [--report "<what to report>"] [< body.md|--note "<text>"]
+dunctl plan start N | close N --account "…" | block N --reason "…" | drop N --reason "…" | show [N]
+dunctl plan needs N --set 1,3|none      (replace step N's needs)
+dunctl plan import [<file>] [--replace] | result [--path <file>] | reopen N --reason "…"
+dunctl plan go [--dry]                  (every step that can go, to a sub-agent; --dry: the list only)
+dunctl plan set-agent-max [n]           (agents.max for this session, as /limits agents; no n: show it)
+dunctl agent run --step N [--tier low|medium|high] [--model <id>] [--effort 1.0-3.9|low|medium|high|…] | tell N "<msg>" | stop N | ls
+dunctl bash ls | kill N [--signal TERM] | monitor N [--every 60s] [--every-bytes N] [--mute on|off] [--match RE] [--ignore RE] [--heartbeat 5m]
+dunctl skill ls | show <name>   (the skills the session can use: ~/.claude/skills, ~/.dun/skills, MCP, project; /skill off hides one)
+dunctl loop [ls] | next <interval> [--reason "…"] | stop [--reason "…"]   (this session's /loop; next and stop: the loop that fired last; docs/scheduling.md)
+dunctl session [show] | parent   (this session's facts; a sub-agent's parent and step)
+dunctl sessions                  (the user's other live root sessions under dund; read only)
+dunctl memory search "<query>" | add "<note>" [--question "…"] [--kind memory|strategy|constraint] [--name …] [--tags a,b] [--scope session|project|global] | rm <id> --why "…" --source user|code
+dunctl search "<query>" [--in code,docs,memory,sessions] [--limit N] [--path <glob>]   (root and child; ranked hits: file:lines, symbol, score, 3 snippet lines)
+dunctl ask "<question>" --option A --option B [--recommend A] [--multi] [--timeout 5m]   (root: the user; a child: its parent)
+dunctl recap [--summary "…"] [--from "<phrase>"] [--keep a,b] [--drop c] [< summary.md]
+```
+
+`close N` on a todo step starts it, then closes it (its needs must be
+done, and it still takes `--account`); a step a child owns is refused.
+`close N` runs done when's command and bounds it: 5 minutes by default
+(`--check-timeout 10m` or `DUN_CHECK_TIMEOUT` for one close or all), then
+the check is killed, the step stays open, and the refusal names the command
+and the time. A check runs under the call: the client leaving kills it, and
+a second close of a step whose check is running waits on that one. Do not
+wrap close in `timeout`; it prints a line to stderr every 30s while it waits.
+Before the check it says on stderr what it runs (`running step N's
+done-when: `<command>` (up to 5m; do not run it yourself too)`, from
+`plan.check_command`): a close once ran a check for minutes with no word of
+it, and the agent ran the same command beside it, a server on one fixed
+port. A close killed by a signal (`timeout`'s TERM, ^C) says so and exits
+143: the check is killed and the step stays open, where it once exited 0
+with nothing printed. The plan board (`[plan] plan: …`) is not queued again
+when it says what the last one said: one turn got nine identical boards.
+`block N` works from todo as from doing.
+
+`dunctl` is dun's binary run by that name (argv[0]'s base name): then it
+is these commands only, and the root `dun` command has none of them.
+`dunctl --help` lists every command (its usage and first sentence);
+`--help` on every group and verb. All of it, and the parser, is made from
+one table (`internal/ctl/cli.go`): each method's params are a JSON Schema
+(names, types, required, descriptions; `Verb.Params`), so a later MCP
+front end (mcpx) can serve the same table as tools. A body comes from stdin when stdin is a file or a
+pipe. The session: `--session` > `DUN_SESSION` > `DUN_SESSION_ID`. Exit 0
+done, 1 refused or failed (the reason on stderr), 2 a usage error.
+
+### Skills
+
+dun has no skill tool. `dunctl skill ls` prints `name: description` per skill that is on and
+not user-only; `dunctl skill show <name>` prints the skill's text and the paths of its other files.
+Same sources, `/skill` switches and loader as the skill tool (`skills.go`). The system prompt
+names the two commands in one line. The person's `/skill <name> [text]` (the TUI, an ACP
+editor's `/<name>`) sends `harness.SkillUse`, and a skill the skills index surfaces is a cue
+to run `dunctl skill show <name>`; both named the removed skill tool until 2026-12-08. The
+`/skill` modes (listed, surfaced) chose whether the skill tool listed the skills; with the
+tool gone they change nothing, and are kept so a settings file naming one still loads.
+
+#### Skill extraction
+
+Code: `internal/harness/skillextract.go` (episodes, gate, the call, the
+checks), `skilldrafts.go` (the drafts and their review),
+`internal/memory/lesson.go` (`SkillSpecific`: the lesson checks, reused).
+Carl 2026-11-30: "configurable - either it's post churn, or post task - we
+need stats on how much tokens/spend is on skill extraction, and how often
+it happens." Off by default; churn is the recommended setting.
+
+- **Setting.** `skills.extract: off|churn|task` in the `skills` section of
+  dun.json (`$DUN_HOME/mcp.json` < the repo's `dun.json` <
+  `dun.local.json`, later wins); `DUN_SKILL_EXTRACT` over all of them.
+- **Episodes** (recorded at every tool result, root and sub-agents,
+  `withWatch`):
+  - churn: 3+ failed results in a row from one agent, ended by a result
+    that worked on the target of one of the failed calls. A target is the
+    tool and its path, or for a command its first word and, when that is a
+    word, its second (`exec go test`). The last 6 failed calls and the fix.
+  - task: a plan step closed done (`saveAs`) after 4+ calls made for
+    it; its title, done-when, account and last 6 calls.
+- **Gate.** Held in memory (12 at most, the oldest go) until a root turn
+  ends without an error with the plan verified: a step done and none open.
+  Then, in the background, one `learn` side call per episode (low tier by
+  default: `side_calls.learn`), at most 3 a session; the rest are dropped.
+  No tools, no history, 900 tokens out; the task's own text is not in the
+  prompt. The answer is `{name, description, when, steps}` or skip.
+- **Checks**, deterministic: shape (description 200 bytes, when 300, 2-8
+  steps of 240, a name of 6 words); then the lesson checks over the whole
+  draft (`docs/strategies.md` "Genericity filter": paths, file names, URLs,
+  hashes, the task's marked words, the episode's identifiers, the
+  workspace's file names; a path of only dots and globs, `./...`, `./*`,
+  is a generic command argument and passes); then duplicates: a loaded skill, a draft, or a
+  rejected draft of the same name or 70% of the words of name and
+  description. dund does not index skills, so the check runs over the
+  loaded list, not `dunctl search`.
+- **Drafts** are `<name>/SKILL.md` under `$DUN_HOME/projects/<id>/skill-drafts`
+  (no project: `$DUN_HOME/skill-drafts`), never in the repo, and are not
+  loaded. Frontmatter `extracted: <trigger> <date>` and `extracted-from:
+  <session>`; body "When to use" and numbered "Steps".
+- **Review** is the person's act (Carl 2026-12-01): `/skill drafts`,
+  `/skill show|approve|reject <name> [--global]`, in the TUI and through the
+  engine's slash router (ACP and other clients). The model has only
+  `dunctl skill drafts` (main session, read-only) to tell the person drafts
+  exist; there is no dunctl approve or reject. Approve moves the
+  draft to the project's `.dun/skills` (the person's command creates it)
+  or with `--global` to `$DUN_HOME/skills`; `skills.go` lists it from the
+  next request. Reject moves it under `skill-drafts/.rejected/`, where the
+  duplicate check finds it.
+- **Stats.** The usage event's `skills` (harness `SkillStats`): episodes,
+  dropped, fired, drafted, rejected, duplicate, skipped, failed, tokens,
+  reported cost, approved, declined (both the person's).
+  `/usage` shows them, the `learn` side-call row (with its reported cost),
+  and the month's: each extraction is a `skill_extract` stats-ledger line
+  (trigger, outcome, name, tokens, cost), each review a `skill_review`
+  line (`repairs.Report.Skills`, `dun usage --repairs`).
+- **From a review.** `/session-review extract <n>|all` (below) hands a
+  review's `[skill]` items to the same call, checks and drafts, with
+  trigger `review` (`extracted: review <date>`). The person's act: the
+  setting, the gate and the cap of 3 do not apply.
+
+#### Session review
+
+Code: `internal/harness/sessionreview.go`; routed by `cmd/dun/commands.go`
+(`session-review`) to the engine's `sessionreview` control
+(`cmd/dun/engine.go`, `sessionreview.go`). Carl 2026-12-09: "a
+/session-review that ends with the breakdown that I commonly need to write
+to improve the thrash and churn."
+
+`/session-review [session id]` reviews this session, or another of the
+project's by id or a prefix only one id has (looked up beside this
+session's file). In the TUI, the web client and an ACP editor, from the
+engine's command list.
+
+- **Facts first, no model** (`reviewFacts`). The log is the session file
+  and its recap archives (`<session>.recapN.jsonl`), by time, each entry
+  once; the person's commands are left out. A turn starts at a person's
+  message (not one typed mid-turn); calls are numbered `#1…` in log order.
+  Episodes:
+  - loop cut: dun's loop-guard refusal in a result, agentkit's `tool_loop`
+    and `repetition` notices;
+  - fail streak: skill extraction's churn, 3+ failed results in a row,
+    resolved or not on a failed call's target (`skillTarget`);
+  - repeated failure: one target failing 3+ times with the same error line
+    (numbers ignored), test and build runs aside;
+  - failing runs: a test (`testCmdRe`, the fold's) or build command
+    failing 2+ times, with its last error;
+  - edit undone: an edit whose old and new swap an earlier one's, a write
+    of a content the file had before, `git checkout --`/`restore`/`stash`/
+    `reset --hard`; file redone: one file changed 5+ times;
+  - retry: agentkit's repair notices (`repairNoticeTags`), a turn error;
+    timeout: a turn error or a failed result that says it timed out;
+  - no file change: 20+ calls in a row with no edit or write through the
+    file tools and no `git commit` (a command's own writes are not seen).
+  Per turn: the ask, calls, failed calls, rounds, prompt and output tokens
+  (the entries' `Usage`), wall time. A fold's span is a summary in the log,
+  so its calls are not counted; the facts say how many folds there were.
+  Sub-agents' logs are not read.
+- **Then one side call** (kind `review`, the session's model by default:
+  the person asked, and it judges a whole session). The prompt is the
+  instruction, the facts, and excerpts: every person's message and each
+  episode's entries with one entry either side, 600 runes an entry (1200 a
+  message), gaps counted, bounded with `boundLines` (start and end, as
+  `/journal now`) at half the window by the measured chars per token, at
+  most 60k runes. The answer has three sections: Thrash and churn (each
+  episode, its turns and calls, the root cause: missing tool, wrong
+  assumption, unclear instructions, harness bug, model habit), What would
+  prevent it (each item `[skill]`, `[rule]`, `[harness]` or `[prompt]`),
+  Keep.
+- **Output.** The review, then the facts, is the command's reply (kept in
+  the session as the person's command, replayed on resume, never the
+  model's) and is saved as `<session>.reviewN.md` beside the session file;
+  the reply says where. `/close` removes the reviews with the session. A
+  session with no file is reviewed but not saved.
+- **Skills.** The reply lists the `[skill]` items, numbered;
+  `/session-review extract <n>|all` (`2`, `1,3`) drafts them (above).
+  Nothing is drafted until the person asks. The last review is held in
+  memory, so extract follows a review in the same engine.
+
+### Memory
+
+Decision (aw4 i_1m8qf95g0f3arfwb6kwye5): memory is kept; the
+learning phase (strategy candidates, learn.go) is not. With a RagLink (dund,
+or with dund down the notes on disk) dun opens the same stores as the
+default set (`memoryctl.go`), so `/memories` lists and `/remember` saves.
+What the model gets:
+
+- `dunctl search` (`search.go`; root and child) is the one search verb.
+  `code` and `docs` are a rag_search of dund's indexes under the workspace
+  (codeLink; poly-lsp segments give the symbol; in a linked worktree the
+  worktree's branch); `memory` the notes and strategies (as `memory
+  search`); `sessions` this session's folded history, then the project's other
+  sessions' (closed ones kept 30 days; marked `(past session)`; a hit is the
+  span file to `read`). `code` and `docs` hits of files the session read or
+  wrote rank higher (written x1.5, read x1.3, halving every 10 turns;
+  `ragboost.go`, rag.md "search priority"). Each source gives at most 6 hits
+  (`--limit`, 20 at most), each at most 3 snippet lines of 110 characters,
+  the reply at most 7000 bytes; a hit's `read` takes the rest. `--path` is a
+  glob over the workspace-relative path (`**`, `*`, `?`; with no `/` it
+  matches the name in any directory). dund down: code, docs and sessions say
+  "use grep"; notes are searched on disk. `DUN_CODE_SEARCH=0` (Harbor)
+  removes code and docs from the verb (said when asked with `--in`) and
+  from the prompt line; with no source left (also `DUN_MEMORY=0`) the verb
+  line is not in the prompt.
+- `dunctl memory add|search|rm` (a child may add and search, at any
+  `--scope` as the root; its session scope is the root's, and add a memory or a strategy; rm is the
+  parent's: a child's rm is refused, and it tells its parent in its
+  report. A child's `--kind constraint` is refused: constraints come from
+  the user, and the child names the rule in its report). add is the memory tool's add; rm is its void, with the
+  same required evidence (`--why`, `--source user|code`), and takes the id
+  search prints (`memory:<name>`) or a note's file path (what recall shows).
+  To correct a note: rm, then add.
+- `read memory:<name>` (and `strategy:`, `constraint:`) reads an item.
+- Recall: the default set's proactive search over the notes only (no docs
+  server, no code index), its notices worded for read and dunctl.
+- The standing list of important items, at the root's prompt end, and one
+  line naming the commands (the root's; a child's is shorter: add and
+  search, "you cannot remove notes", ~75 tokens). A child gets no standing
+  list: it costs ~64 tokens plus ~10 per item (up to 12) on every child,
+  children are short and scoped, and with nothing listed recall surfaces
+  the important items by relevance (it skips only the ones a list shows).
+- A note a child adds carries `by: child <session> step <N>` in its
+  frontmatter and the tag `from-child`, so the parent reviews them
+  (`dunctl memory search from-child`) and rm's the wrong ones. Notes are
+  added one at a time per process: two children adding the same `--name`
+  at once both save, the second under `<name>-<hash of its text>` (a
+  strategy or constraint name taken is refused, as for the root).
+- `/remember` forks forced to bash (the turn's own tool set, so the prefix
+  stays cached) and runs only a plain `dunctl memory add` from it. A
+  `dunctl memory add` through bash counts as a memory call for the memory
+  triggers.
+
+Cost (len/4): the command line is 288 bytes (~72 tokens); the standing
+list is 255 bytes (~64 tokens) with one item, ~10 tokens per further item
+(up to `memory.ImportantCap`). Without a RagLink, nothing is added.
+
+### Session info
+
+Carl (2026-11-30): "dunctl should be able to find details about other root
+sessions, owned backgrounded bash, parent session. root sessions are
+different than agents here". Read only (`sessionctl.go`):
+
+- `dunctl session` (`show`): id; root, or which sub-agent of which session
+  and its step; dund's name, busy/idle, last activity and task for a root;
+  workspace and branch; profile, model, effort; how many background jobs
+  run (`dunctl bash ls` lists them) and, on a root, sub-agents (`dunctl
+  agent ls`).
+- `dunctl session parent`: for a sub-agent, the session that started it
+  (one level: the root), dund's row for it (name, busy/idle, last
+  activity, task), its workspace, and the plan step the sub-agent works. A
+  root says it has none.
+- `dunctl sessions`: dund's peer list (the one dun_list used; `Peers`, live
+  sessions only), without the asker's own row, listeners (`dun msg`) and
+  sessions another principal owns and shared (`PeerSession.Shared`, new):
+  name, id, idle/busy, last activity (`PeerSession.LastActive`, new: the
+  transcript's mtime, else dund's last touch), workspace, task. No
+  messaging. Sub-agents are not root sessions and are not in it.
+
+Without dund there is no name, state or session list. None of it is in
+the system prompt; `dunctl --help` lists it.
+
+### Asking the user
+
+`dunctl ask` (`internal/harness/askctl.go`) is ask_user's question from
+bash: the root's goes to `Config.Ask`, the same `proto.Ask` (TUI ask panel,
+web AskPanel, MCP `dun_answer`, ACP `session/request_permission` or an
+elicitation form, text otherwise). The bash call waits and prints the
+answer: the picked option, one line per pick with `--multi` (the clients
+join picks with ", "; dun splits them back by the options, longest first,
+and what matches no option is one line of the user's own words), or the
+user's own text. The checks are ask_user's (USER 2026-10-21): at least two
+`--option`s and the `--recommend`ed one (with `--multi`, any number of
+them), each as written; a failed check is exit 1 and the user sees nothing.
+`--option` and `--recommend` repeat, each value whole (commas kept).
+`--timeout <dur>` ends the wait: exit 1, "no answer in <dur>", and an
+`answered` event (by `timeout`, value "(no answer: the question timed
+out)") closes the question in every client. With no `--timeout` the client
+waits a week (`ctl.AskWait`). A non-interactive session has no one to ask:
+exit 1, decide yourself. A round dun added (`autoRound`) refuses it, as it
+refused ask_user.
+
+Two paths, one behaviour while dun runs:
+
+- A bash command that is only `dunctl ask …` (no pipe, list, redirect,
+  expansion, glob or second line: `askWords`) is answered in the
+  engine (`withAsk`), no subprocess: bash's timeout and job hand-off do
+  not apply, and the call is replayable (`replay.go`). A stop of the engine
+  while it waits (dund's restart or upgrade, a model switch, `/exit`)
+  suspends it; the next engine asks the same question again (same ask id
+  and call id) and the answer is that bash call's result. dund treats it as
+  any held question (`QuestionPending`): it does not hold the upgrade. An
+  interrupt cancels it (the call's result says the user interrupted it).
+  Clients are told the call as `ask_user` (`askClient`, events and
+  history), so no bash row shows beside the question; a refused ask stays bash.
+- Any other form (`dunctl ask … && x`, inside a script) runs the binary,
+  which calls the socket's `ask`: the same question, but not replayable.
+  A stop while it waits ends it: dunctl exits 1 with "the ask was lost …
+  ask again". bash's timeout applies (a long wait becomes a background job).
+
+The prompt says to run it as the whole bash command. A sub-agent's
+`dunctl ask` is a question to its parent (`step N: child K asks: …`, with
+the options and the recommendation when given), as ask_parent was: the
+child ends its turn and `dunctl agent tell N` is the answer.
+
+### Recap
+
+`dunctl recap` is the recap tool's fold (Carl 2026-11-27: "Recap cues should
+be handlable by a dun recap command similar to the agent and plan"): this
+turn's work since the latest message, replaced by the summary (stdin, else
+`--summary`), with each removed call left as a one-line stub. `--from`,
+`--keep`, `--drop` are the tool's `from`, `keep`, `drop` (keep and drop are
+comma lists). It acts on the caller's own context: a parent's token and a
+child's both may use it (method `recap`, internal/harness/recapctl.go).
+
+The fold is applied when the bash call that ran it returns, before that
+call's result is stored (Carl: "The apply should happen at the bash call
+result such that the result is in the compacted session"). The socket
+call only checks and queues it. The session then reads [before the span]
+[summary] [bash call] [bash result]; the result ends with the recap's
+account (`[recap] Done — …`), and the next request is the folded one. The
+UI gets the recap event, as for the tool. The recap cues
+(docs/nudges.md: recap-repeat, recap-large, recap-window, whole-read) name
+`dunctl recap` in place of the tool.
+
+The prompt names it in the clipped-output line (2026-12-07,
+i_1m99g3s3m9qw91121yv5f0 improvement 1): a session saw `dunctl recap` only
+in the reactive recap-window note, after the window had filled, and asked for
+it up front. The clause says when (output no longer needed verbatim fills the
+context), what it does (this turn's calls become the summary and one-line
+stubs) and the 8000-character cap, so the summary is not refused.
+
+The socket refuses a summary over 8000 characters and a `--keep`/`--drop`
+term over 200, saying to keep it short and put code and long notes in files
+(2026-12-07, aw4 i_1m93t2q2g1kd5dwvqrav6b ask 3). The summary is paid twice,
+in the bash call that carries it and as the entry that replaces the span: a
+Terminal-Bench recap whose stdin was 90k characters of notes and C sources
+grew the window by twice that and kept every fold over budget. 8000 is the
+after-fold note's cap on the ask, some 2-3k tokens, about what a fold writes
+for a whole 96k window. Refused rather than clipped, so the model knows to
+rewrite it; a term is a phrase matched against a call's arguments, and a
+longer one is a note in the wrong place.
+
+## Control socket
+
+Each dun process opens one socket (`internal/ctl`), the root harness's:
+`<isoTmp>/ctl.sock` (`$TMPDIR/dun-<session>/ctl.sock`), else
+`$DUN_HOME/run/<session>.sock` (dir 0700) when the first path is over 104
+bytes or cannot be bound. Mode 0600. It works with no dund, with the engine
+on stdio, and in the Harbor container. The engine link (`--listen`) is not
+reused: it is one connection with a replay ring.
+
+One JSON line request, one JSON line reply, one call per connection:
+
+```
+{"id": 1, "method": "plan.add", "token": "<hex>", "session": "<id>", "params": {…}}
+{"id": 1, "result": {"text": "Added step 1 [ ] build."}}
+{"id": 1, "error": {"message": "…"}}
+```
+
+Methods are namespaced: `plan.add`, `plan.start`, `plan.close`,
+`plan.block`, `plan.drop`, `plan.show`, `plan.import`, `plan.result`,
+`plan.reopen`, `agent.run`, `agent.tell`,
+`agent.stop`, `ask`; `mcp.servers`, `mcp.tools`, `mcp.bindings` and
+`mcp.call` are mcpx's (`mcpx-protocol.md`). A result for a reader is
+`{"text": …}`. `internal/ctl` imports nothing of dun's, so another
+binary can be its client.
+
+A token (32 random bytes, hex) names a caller: a harness and its role. Every
+harness of a process has one, given at its start and revoked at its
+close; the root's is role `parent` (plan and agent operations), a child's is
+`child` (`ask` only: no plan changes, no grandchildren). A request whose
+`session` is not the token's is refused, as is an unknown or missing token.
+
+bash's environment (`withExecEnv`): `DUN_SESSION`, `DUN_SESSION_ID`,
+`DUN_CTL=<socket>`, `DUN_SESSION_TOKEN=<token>`, `DUN_PLAN=<plan file>`, and
+mcpx's import paths ("MCP servers" above); on the host `PATH` begins
+with `<isoTmp>/bin`, which holds only `dunctl`, a link to the running
+binary (dun itself is not on the model's PATH). Under `--docker` the binary
+(static) is mounted read-only as `/usr/local/bin/dunctl`
+and the jobs dir and the plan dir read-write at their own paths (bash in
+the container edits `$DUN_PLAN`); the isolation tmp is already mounted (read-only
+is enough to connect), and the container runs as the host's uid:gid, so the
+0600 socket is reachable (`Test_CLIThroughBash_Docker`).
+
+## Jobs
+
+A command still running after its timeout hands off as by default; the
+notice gives its pid (process group) and `<temp>/dun-jobs/<session>/N.out`
+(stdout and stderr together, as the backends capture them) and, with
+`stdin:true`, `N.in` (a FIFO: `echo … > N.in`). The model uses tail, kill and
+echo, or `dunctl bash` (the notice names it). The job's end arrives as a notice.
+The jobs dir is `dun-jobs/<session>` in the temp dir (`/var/folders/…/T` on
+macOS), and read, grep and list open it with no question, as they do the
+isolation tmp and the plan dir; a sub-agent's open its ancestors' too
+(2026-12-07: a session was asked for its own job's output).
+
+`dunctl bash` (Carl, 2026-11-27; internal/harness/ls.go) works on the
+caller's own jobs, from either token: a child sees its jobs, not its
+parent's.
+
+- `ls`: one line per job; the state is running, `exited N`, killed or
+  `error (…)`:
+
+      1 · pid 4321 · running · 12s · `make test` · out …/1.out · in …/1.in · monitor: end notice
+- `kill N`: the jobs tool's kill (SIGTERM to the process group, SIGKILL
+  after the grace). `--signal INT|HUP|KILL|QUIT|USR1|USR2|STOP|CONT` sends
+  that one to the group instead (host jobs only). The end notice comes as
+  usual, in the same result: the bash running `dunctl bash kill` is not handed
+  off because the job ended.
+- `monitor N`: the jobs tool's settings and nothing more: `--every`
+  (every_secs: a report of new output at most this often, at least 60s, 0
+  off), `--every-bytes` (every_bytes), `--mute on|off` (mute: no reports, no
+  end notice, no heartbeat), `--match RE` (a notice when a complete output
+  line matches the Go regex, carrying the line and the 2 lines before it;
+  at most 30 an hour, apart from the reports' cap, until the person's next
+  message), `--ignore RE` (lines it matches are noise: never a match, not
+  context in a match notice, not in a report's +bytes/+lines, not the
+  job's last line, and not output for how long the job has been quiet, so
+  a server's health-check lines neither wake the model nor keep `dun run`
+  waiting on a job that is otherwise quiet; the log and its totals keep
+  them; a line not yet ended counts as output unless what there is of it
+  already matches), `--heartbeat 10m` (the still-running reminder
+  after this much silence, 1m to 60m, default `jobs.heartbeat` 5m; outside,
+  clamped with a note; from the next reminder). Answers with the job's `ls`
+  line, which shows the heartbeat. bash's `heartbeat: "10m"` sets it when the
+  command becomes a job.
+
+There is no `N.err`: see docs/decisions.md.
+
+At most `jobs.max` (default 8; `DUN_JOBS_MAX`, `/limits jobs N`) background
+jobs run per session (each sub-agent counts its own). A command that
+outlives its wait while that many run is not handed off: it stays in the
+foreground until it ends, a job ends (then it is handed off), or the turn
+is interrupted, and its result ends with a `[jobs] it stayed in the
+foreground …` line. Held, not refused: the command has already run, and a
+refusal would kill its work.
+
+## Notices
+
+A child's report, a child's question, a job's end, a person's message: queued
+and lifted into the next tool result (`liftQueued`), once each, in order;
+never in the system prompt. When the turn has ended, the wake that a finish
+always made starts the next turn with them.
+
+Sub-agent reports (a sub-agent's, with its join under conduct, and a
+legacy agent's) share a budget per parent turn, `agents.notice_chars`
+(default 4000; `DUN_AGENTS_NOTICE_CHARS`, `/limits notice N`, 0 for none):
+in order, each that fits is delivered (the turn's first always is), and the
+rest become one line in place of the first of them, `K more sub-agents
+finished: dunctl agent ls (children #4, #5; each report is its step's result
+file)`. Other notices are not counted or folded. The reports stay saved (the
+step's `result:` file; `agent({id})` in legacy).
+
+## Sub-agents
+
+`dunctl agent run --step N` starts a child whose first message is step N's
+section (title, fields, body) and what to report. It marks a todo step
+`[>]` (its needs must be done). The child has bash, read and write, the short
+child prompt, the user's and the workspace's rules off unless the step says
+`rules: workspace`, and the step's effort. With its rules off, a child whose
+workspace has rules files (AGENTS.md, CLAUDE.md at its root; in a worktree,
+the worktree's) is told so after its brief, with their paths, and to read
+them unless its brief says otherwise (`rulesNotice`, Carl 2026-12-10). One child per step;
+`tell N`/`stop N` address it by step, and the step shows `owner: child K`
+while it works (cleared by stop, close or drop). `dunctl agent ls` (parent
+only): `step 1 · child 1 · running · effort low · low: m (gw) · $0.0123 ·
+42s · <its report's first line>` (the cost is `~$` for an estimate the gateway
+computed, `partial` when only some rounds reported one, `cost unknown` when
+none did); the state is running, `waiting-job (12m)` (its turn ended and its
+background jobs run: it is still working), waiting-on-ask (idle after a
+`dunctl ask` in its current run), done (idle) or stopped.
+
+**Report back** (Carl, 2026-11-27): the brief ends with `Report back: <the
+step's report>`, or by default "what you changed (files), how you checked
+done when (the command and its result), what is left or uncertain". The
+child's whole final message is its report: dun saves it to
+`<session>.plan/<N>.report.md`, sets the step's `result:` to that (absolute) path,
+and the parent gets `step N: child K done after …: <the first 6 lines, at most
+600 characters>`, `The whole report: <path>`, the step's done when and how to
+close it. The parent checks and closes the step; dun never closes a step
+from a report. `dunctl ask` from the child is `step N: child K asks: …` at the
+parent, and the child ends its turn; `dunctl agent tell N` is the answer.
+
+### Children that stop working
+
+(USER 2026-12-01; `internal/harness/childmon.go`, docs/decisions.md
+"Monitors, not a held prompt".) The parent's turn, and an ACP prompt, may
+end while children work; these keep that honest.
+
+- **Jobs keep a child working.** A child whose turn ends while its
+  background jobs run stays running (`waiting-job`): a job's end, or its
+  heartbeat when that escalates, starts a turn; a tell is queued for it. It
+  settles idle only when every job it runs looks hung, read from /proc as
+  the heartbeat reads it (asleep with no CPU, IO or network and no output
+  for 2m, nothing left in its group, only zombies, or asleep on a pipe read:
+  its stdin), on two samples 2s apart. Its report then names each job
+  (`job #1 `cat` is still running but looks hung: blocked reading its
+  stdin …`) and how to have it killed. Quiet output alone does not end it.
+- **A stopped child takes its jobs with it.** `dunctl agent stop N` (and
+  `agent({dismiss})`) kills the child's running jobs and the answer lists
+  them.
+- **Idle with its step open.** A child that settles idle while its step is
+  still `[>]` and `owner: child K`: after `agents.idle_open` (120s; 0 off)
+  it is told once, `[plan] Your step N is still open … finish it, or end your
+  turn saying what blocks it` (a child cannot close its step; the parent
+  does). Idle again with the step still open, after the same wait the parent
+  is woken once: `[agents] step N: child K is idle, and the step is still
+  open ([>], owner child K). Close it …, give the child more …, take it
+  over, or end the child (dunctl agent stop N).` A child waiting on its
+  question goes straight to the parent's line. Once each per idle episode: a
+  tell from the parent starts a new one. A close, drop or stop, or a join in
+  flight (it is waited for), ends or defers it.
+- **The plan says it.** In ACP a doing step a child owns reads `build
+  (child 2: working)`, `(child 2: waiting on job, 12m)` or `(child 2:
+  idle)`; an agents event sends the plan again when a child's state changes.
+
+### Plan go
+
+(Carl, 2026-12-01; `internal/harness/go.go`.) Outside conduct nothing
+starts a sub-agent but `dunctl agent run --step N` and `dunctl plan go`.
+`go` takes the eligible steps, in plan order: a step with an effort (the
+delegate signal), no child working or queued on it, and either todo with
+its needs done, or the `[>]` step auto-advance gave the parent (`owner:
+parent`) that the parent has not worked yet (dun chose it, not the model,
+and at most one root round has passed since: the one that reads the notice,
+which may be the one that calls go). A step the model started, or one dun
+gave it longer ago, stays the parent's. Overlapping `files:` do not hold a
+step back (Carl, 2026-12-01): go starts it and prints `Note: steps 3 and 5
+both touch internal/x.go` per collision with a busy step or an earlier pick
+(a step with no `files:` is no information, not a collision). The conductor
+keeps its own rule (a step whose files overlap a busy step's waits); it does
+not share this code. If no open step has `needs:` or `files:`, the plan says
+nothing on what may run together: go keeps one child running, starts one,
+and prints `started 1 sub-agent: the plan has no needs:/files: to order or
+separate steps; raise with `dunctl plan set-agent-max <n>``. It starts at
+most the free agents.max slots (it never queues) through the agent run path, then the plan settles
+once (the parent's step handed off: the next ready step is its). Each line:
+`step 4 · <title> · 2.5 → medium: <model>, effort high` (the step's effort,
+the tier, its model and the level it asks for: the tier table below, with no
+call choices), then the agent run answer; the steps left are
+listed with why (`agents.max 2 reached`). `--dry`
+prints the same list and starts nothing. Under conduct, go says conduct is
+on and does nothing.
+
+After every plan change outside conduct (a write, a bash edit, a verb), when
+a todo step can go that the last such notice did not name, the next tool
+result says ``[plan] steps 3, 5 can go to sub-agents; none runs them until
+`dunctl plan go` (--dry: the list).`` A set that only shrank, or the same
+set, says nothing; the parent's own step is named by the advance notice
+instead. Off with `DUN_PLAN_HANDOFF=0`.
+
+### One level, and limits
+
+(Carl, 2026-11-28; `internal/harness/agentlimits.go`, docs/decisions.md
+"One level of sub-agents; limits with defaults".)
+
+- **One level.** A child does not start children or add steps. Its
+  `dunctl agent run` and `dunctl plan add` (every parent verb) are refused:
+  "sub-agents are one level: … Propose the split as plan steps in your result
+  (a title, effort and done when for each); your parent adds them (dunctl plan
+  add …) and runs them." Checked on the socket, in the default-profile run and in every
+  spawn (`spawnAgentFor`, the legacy agent call), not only by the child's
+  tool set. A child edits only the details of its own step (Refused edits).
+- **agents.max** (default 2; `DUN_AGENTS_MAX`, config `nudges.agents.max`,
+  `/limits agents N`): children running at once, for `dunctl agent run`, the
+  legacy agent tool and the conductor. A live child is one running or
+  starting; an idle (finished) one is not. A run over the limit is queued,
+  not refused: the answer is `Step N is queued: 2 running (limit 2); it
+  starts when one finishes (…, 1st in the queue)`, the step goes `[>]` (out
+  of the ready lists), `agent ls` lists it (`· queued (1st) ·`), `agent stop
+  N` takes it out, and the start is a notice, `[agents] the queued sub-agent
+  on step N started (it waited 40s): …`. First in, first out. A tell that
+  gives an idle child more work is not a spawn and is not held.
+- **Held children** (2 × agents.max): a session holds at most twice
+  agents.max children, running, starting, idle and queued. A run at it is
+  refused, not queued: `agents.max: this session holds 4 sub-agents (2
+  running, 2 idle, 0 queued or starting), the most it holds (2 × agents.max
+  2); …` with the ways out. Closing or dropping a step dismisses its child
+  (the answer ends `Dismissed agent #K. Its transcript is at …`) and takes
+  a queued run for it out of the queue; `dunctl agent stop N` ends one.
+- **agents.budget** (default 0: none; `DUN_AGENTS_BUDGET`, `/limits budget
+  N`): sub-agent tokens a session spends (every child's total); at it a
+  spawn, or a queued start, is refused with the count. Running children go on.
+- `/limits` shows each limit in force and its source (default, file, env,
+  session); `/limits <agents|jobs|notice|budget> N` sets one for this
+  session, `… default` reverts. `dun nudges set agents.max 4` / `dun nudges
+  reset agents.max` save to config.json.
+
+### A changed step
+
+The brief is the step as it was when the child started. When the step
+changes while a running child works it (`[>]`, `owner: child K`, before and
+after the change), dun tells that child through `tell`, the path `dunctl
+agent tell` takes: `[plan] Step N, which you work, changed in the plan while
+you work it (- before, + now):` and the lines of its section that changed
+(title, done when, needs, files, the body, at most 20), and a line for each
+need that was done and is not now (reopened). Any writer's change counts
+(write, bash, `dunctl plan`, a join's deviation note on a dependent), but the
+child's own edit of its details and the `result:` line dun sets as the run
+ends. An idle child (it has reported) is not told: the main session reads
+the report against the step as it is. The tells are queued at the save
+(`queueTells`, under the session's lock) and sent after it
+(`sendTells`).
+
+`/plan tell <step> <text>` (the person) reaches the child that works a plan
+step (`owner: child K`), as it does an `agent:N` node's owner; with no child
+it goes to the main session.
+
+
+### Which model a step's child runs on
+
+(USER 2026-12-01; `internal/harness/tier.go`, `effortscale.go`,
+`internal/planfile/effort.go`.) Effort is one scale, N.F from 1.0 to 3.9:
+N is the tier the child runs on (1 low, 2 medium, 3 high), F the thinking
+level on that tier's model: `.0` thinking off (Carl 2026-12-09), `.1` its
+lowest level and `.9` its highest. A model that cannot turn thinking off
+takes `.0` as its lowest level, and `/effort`'s rows say so (`.0: low on m
+(it cannot turn thinking off: .0 is its lowest level)`). It is the only
+effort language of a step's `effort:`, `dunctl plan add
+--effort`, `dunctl agent run --effort`, plan go and conduct. Words are named
+points on it:
+
+| word | point | word | point |
+|---|---|---|---|
+| `lowest` | 1.0 (off) | `highest` | 3.9 |
+| `low` | 1.5 | `low-low`, `low-medium`, `low-high` | 1.1, 1.5, 1.9 |
+| `medium` | 2.5 | `medium-low`, `medium-medium`, `medium-high` | 2.1, 2.5, 2.9 |
+| `high` | 3.5 | `high-low`, `high-medium`, `high-high` | 3.1, 3.5, 3.9 |
+
+`lowest` is off on the cheapest tier, as the role intent `lowest` (fold,
+rescue, a tier's built-in) always was: none where the model can, else its
+lowest level. `<tier>-low` is the tier's lowest thinking, `.1`.
+
+A bare `1`, `2` or `3`, or no effort (the default tier: `default_tier`, else
+medium), names no level: the child runs at the tier's default effort
+(`tiers.<t>.effort`, else the child default's effort if set, else the
+built-in: low the model's lowest, high `high`, medium the saved `/effort`
+value's decimal). Anything else (`4`, `0.5`, `2.55`, `huge`) is refused, in the plan
+file and by `dunctl`, with the scale's words. A provider level word
+(`xhigh`, `minimal`, `none`) is no effort here: it is refused, pointing to
+the scale. Provider levels stay internal: the ladder below, the clamp, logs,
+`dun doctor`.
+
+`.0` is off where the model can turn thinking off: agentkit's clamp keeps
+none (a model the record knows nothing of can; one that refuses is learned
+from its 400 and resent at its lowest level). `.1` to `.9` are spread over
+the levels the tier's model takes: the ten decimals cut into one run per
+level, the runs at the ends no shorter than the inner ones, `.0` then
+taken by off. So a decimal above `.0` asks what it did before `.0` was
+off; on a model that cannot turn thinking off, `.0` asks what `.1` does.
+
+| levels the model takes | .0 | .1 | .2 | .3 | .4 | .5 | .6 | .7 | .8 | .9 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| low medium high xhigh | off | low | low | medium | medium | high | high | xhigh | xhigh | xhigh |
+| minimal … max (6) | off | minimal | low | low | medium | high | xhigh | xhigh | max | max |
+| low medium high | off | low | low | low | medium | medium | high | high | high | high |
+
+Off is agentkit's `llm.EffortNone`, written per dialect (agentkit
+v0.49.0 `llm/reasoning.go`): OpenAI and a Messages-API shim
+`reasoning_effort: "none"`; OpenRouter `reasoning: {enabled: false}`;
+llama.cpp `chat_template_kwargs.enable_thinking: false` and
+`reasoning_budget_tokens: 0`; Anthropic-compatible no `thinking` block. A
+model whose record says it cannot (`reasoning.thinking_only`, OpenRouter's
+`reasoning.mandatory`, a model list's `thinking_modes` with no off, a
+learned 400 to none) is clamped to its lowest level.
+
+The levels are agentkit's clamp over the model's capability record (minimal
+… max, less the ones its dialect does not express). Until the record knows
+a refused level, only low, medium, high, xhigh and the levels the record
+has seen served count, so a guess never asks for max; after a refusal, the
+levels the record says it takes. A model with no client that clamps uses
+low, medium, high, xhigh. A level the endpoint refuses is learned from its
+400 and resent one lower (agentkit). `dun doctor` prints each configured
+tier's runs (`high scale 3.x: .0 off · .1-.2 low · …`); `dunctl plan go` prints a
+step's point as tier, model and level (`2.5 → medium: m on gw, effort
+high`).
+
+A tier's default effort is the decimal alone, a string in config.json
+(`"effort": ".5"`; `"0.5"` is read as it), set in `/model` with `e` on the
+tier's row (`.0`, `.1`, `.3`, `.5`, `.7`, `.9`, then unset), which shows
+the level it is on the model (`.7 (xhigh)`, `.0 (off)`). A provider word
+there (the form before) is read as legacy and written as its decimal on the
+next save (none, off, lowest `.0`; minimal, low `.1`; medium `.3`; high
+`.5`; xhigh `.7`; max `.9`).
+
+The tier's model comes from `config.json`'s `tiers` (`/model` edits them);
+with none configured, a tier has no model and the child runs on the child
+default (`facets.child`, `--child-model`, else the session's model), as
+before tiers; a decimal is then on that model's ladder. Per field, the call
+beats the step beats the config:
+
+| field | call | step | config |
+|---|---|---|---|
+| tier | `--tier`, else `--effort`'s N | its effort's N | default tier |
+| model | `--model` (`[provider/]model`) | the tier's | child default |
+| effort | `--effort`'s F | its F | the tier's effort |
+
+The parent's own `[>]` step sets its own level as a child's does: its
+decimal on the session model's ladder (`high` 3.5 is `.5`; USER 2026-12-01,
+the 2026-11-28 rule that kept `low`, `medium`, `high` as the model's lowest,
+middle and highest is gone). The session's model is fixed for the session,
+so the step's integer picks no model. A bare integer leaves the session's
+level. The session's own `/effort` is the scale too (below). The step-up on a fail streak (nudge `effort-step-up`) raises the thinking
+budget only, not the level; the tier is fixed at spawn. A tier that cannot run (provider logged
+out, no tool support) falls back to the child default, said in the result.
+
+### The main session's effort
+
+(USER 2026-12-01, option b; `internal/harness/effort.go`, `effortscale.go`,
+`cmd/dun/tiers.go`.) `/effort`, `facets.main.effort` and the ACP thinking
+option take the same scale as a step: a value (`/effort 2.7`), a named point
+(`/effort high` is 3.5), a bare integer, or `default` (nothing sent: the
+server decides). It is kept as a number (`"level": "3.5"` in
+`$DUN_HOME/effort.json`), so a stored word is never read as the provider
+level of the same name. A provider level word (`xhigh`, `none`, `off`,
+`minimal`, `max`) is refused with the scale's words, as for a child;
+thinking off is `.0` (`/effort 1.0`, `lowest`; Carl 2026-12-09).
+
+Main's effort picks a tier and a thinking level, as a child's does:
+
+| field | rule |
+|---|---|
+| model | main's own model wins, from any layer: `--model`, `DUN_MODEL`, `facets.main` (what `/model main` saves), a `/model` or ACP Model switch (they restart the engine with `--model`). With none, the integer's tier's model (`tiers.<t>`, its provider's URL and key; a tier with no model or an unsaved provider: none, as before). |
+| level | the decimal on main's model's ladder, as a child's (2.5 is `.5`). A bare integer is the tier's default effort on main's model (`tiers.<t>.effort`, else the built-in: low `lowest`, medium nothing sent, high `high`). `default` sends nothing. |
+| value | `/effort` in this session > the saved `/effort` value > `facets.main.effort` > default |
+
+The model is chosen when the engine starts. When main's model came from a
+tier and `/effort` (or ACP Thinking) names another tier, the session
+switches to that tier's model at its next idle: the engine asks dund
+(`move_request`) to restart it on the same flags and conversation, so the
+model, its window, caps, URL and key are resolved as at any start, and a
+running turn, question, job or sub-agent ends first. The reply says
+`now on <tier>: <model>, effort <level>`; ACP's Model and Thinking options
+update from the new engine's settings. A tier with no model, or whose
+provider is off, keeps the current model and the reply says so. A main with
+a model of its own takes only the decimal. A child with no effort of its own takes the saved value's decimal
+on its own model.
+
+The `/effort` picker and the ACP thinking option list `default` and ten
+points, each with its tier and the level it sends on the session's model:
+`lowest` 1.0 (off), `low-low` 1.1, `low` 1.5, `low-high` 1.9, `medium-low`
+2.1, `medium` 2.5, `medium-high` 2.9, `high-low` 3.1, `high` 3.5, `highest`
+3.9 (high-high is highest). Another tier's off is typed: `/effort 2.0`. ACP's value is the point, its name the
+word (`medium (2.5)`). `/status` shows the value, its word, and what it
+sends (`2.5 (medium) · tier medium, .5: high on m`).
+
+A value saved at `.0` before 2026-12-09 (effort.json, `facets.main.effort`,
+`tiers.<t>.effort`) asked for the lowest thinking level; it is kept and now
+turns thinking off. The first engine start after names each such value
+once on stderr (`dun: effort .0 is thinking off now …: /effort 1.0,
+tiers.low.effort .0`) and marks effort.json (`"scale": 2`), so it is said
+once. Set `.1` for the lowest thinking.
+
+A provider level saved before (effort.json, `facets.main.effort`) is
+migrated: the integer is the session's tier (the tier whose model is main's,
+else `default_tier`, else medium), the decimal the word's place on the
+ladder, as a tier's legacy effort. effort.json is rewritten once at start
+(said on stderr); config.json's `facets.main.effort` on load, written on the
+next save. On the medium tier:
+
+| saved | point |
+|---|---|
+| `none`, `off`, `lowest` | 2.0 (off) |
+| `minimal`, `low` | 2.1 |
+| `medium` | 2.3 |
+| `high` | 2.5 |
+| `xhigh` | 2.7 |
+| `max` | 2.9 |
+| `default` | default (kept) |
+
+The tiers were named fast, work and think before 2026-12-01; the old names
+are read everywhere a tier is named (config keys, `default_tier`,
+`side_calls`, `--tier-fast`, `DUN_TIER_FAST`, `--tier fast`) and a save
+writes the new ones.
+
+Carl's setup:
+
+```json
+"tiers": {
+  "high":   {"provider": "neon",     "model": "<model>", "effort": ".5"},
+  "medium": {"provider": "deepseek", "model": "<model>", "effort": ".5"},
+  "low":    {"provider": "deepseek", "model": "<model>", "effort": ".0"}
+}
+```
+
+A local Swift-27B behind corrallm is a bulk option: point `low` at its
+provider and model instead.
+
+## Auto-advance
+
+(Carl, 2026-11-27; `internal/harness/advance.go`.) After every plan
+change (an add, a status change, a hand-off, a stop, a kept write or bash
+edit of the file), when the parent has no `[>]` step of its own, dun gives it
+the next ready step: the first in plan order that is todo, has its needs
+done and is not a child's (`planfile.Next`). It is marked `[>]` with `owner:
+parent` through the same validated path as `dunctl plan start`, and the model
+hears it once, with its next tool result:
+
+```
+[plan] step 3 is now yours: <title> · effort: low
+done when: <check>
+Self-contained (clear done when, few files)? Hand it off: dunctl agent run --step 3. Otherwise work on it here.
+```
+
+A low or medium step with a done when leads with the hand-off; otherwise
+(high, no effort) the last line is "Work on it here; hand off sub-steps if
+they are self-contained." The first add of a plan is the first assignment.
+Nothing ready while children work: `[plan] waiting on step N (child K);
+nothing else is ready.` (said once per change). Child reports stay notices
+and the parent closes their steps; dun never closes a step.
+
+Stuck steps (`planfile.StuckSteps`), said once per change after every plan
+change: a step whose need is dropped or blocked can never be ready —
+`[plan] step N waits on dropped step M: change its needs (dunctl plan needs N
+--set …) or drop it.`; a `[>]` step whose need was reopened (done to todo,
+which taskgraph allows) — `[plan] child K works step N, but its need M was
+reopened (todo): …`. With nothing ready and no child working, the notice is
+`[plan] nothing is ready.` followed by those lines.
+
+The model's choice wins: `dunctl plan start M` takes M, and a step dun gave
+goes back to todo; a step the model started (or marked `[>]` by hand) is
+never moved off. `dunctl plan start` on the step dun gave is taking it (no
+error). A hand-off (`dunctl agent run --step N` of the parent's step) frees
+the parent, which then advances to the next ready step that does not need
+the child's.
+
+`DUN_PLAN_ADVANCE=0` (`false`, `off`, `no`) turns it off; Harbor passes it
+through. The `handoff` knob of the `plan-advance` entry (`DUN_PLAN_HANDOFF`,
+default 1) is the hand-off sentence: with `DUN_PLAN_HANDOFF=0` the notice for
+a low or medium step omits "Hand it off: dunctl agent run --step N" and
+recommends `here` (a control arm in which the main session executes every
+step). Conduct is unaffected.
+
+The plan check (planfile.Lint, docs/plan-format.md "Warnings") warns, never
+refuses, at `plan add`, plan file writes and import: no done when, prose only,
+vague, existence-only, marker or self-attested checks; each once per unchanged
+step.
+
+Done when is a `command` in backticks (single-quoted in bash, else the shell
+runs it): the examples in the prompt and in `dunctl plan add --help` show it,
+and one prompt line says "a command in backticks that fails until the step is
+done; test behaviour, not that a file exists". Self-written plans had none
+(0 of 52 done-whens), so no close was ever checked.
+
+When the main session closes a step (`dunctl plan close N`) and its done when
+has a `command`, dun runs it as a conductor join does, records it (the step's
+`check`, a `plan_step` `join` event with exit, ok and output tail), and a
+failing check refuses the close: the step stays open and the answer says why
+and to fix and close again, or block it. (Refused, not just warned: the
+close is the model's claim that done when holds. `dunctl plan block` is the
+way out of a check that cannot pass.) A step with no command, or with conduct
+on (its join ran), is not checked again. Events: `plan_advance {step, recommend: handoff|here, text}` on
+every assignment.
+
+## Plan hand-off and conductor
+
+(Carl, 2026-11-28; docs/plan-format.md has the format, the settings, the
+result file and the events; `internal/harness/import.go`,
+`conduct.go`.) A plan written outside the session is imported (`dun
+--plan`, `dunctl plan import`, the control command `plan-import`), and its
+result is written as JSON when the session ends. Every step a child works
+is recorded: model, provider, tier, effort, tokens, the cost the gateway
+reported (unknown when it reported none, never priced by dun), rounds, reads,
+rereads, report, files changed, deviations; a `plan_step` event says each dispatch, run end, join, reopen
+and block. The child's brief follows `DUN_SUB_CONTEXT` and asks for a
+closing JSON block (`files_changed`, `deviations`).
+
+Conductor (`--conduct`, `DUN_CONDUCT=1`; the `conduct` entry of the nudge
+registry, its knob `max` = `DUN_CONDUCT_MAX`): auto-advance gives no step to
+the parent; every ready step goes to a sub-agent (the `agent run --step`
+path), and `dunctl plan start` of a todo step is refused (a blocked one is
+the parent's to decide). A run's end is joined in stages (merge,
+conformance, deviations), and the report reaches the parent with the join;
+the parent closes or reopens. A join in flight counts as a child working
+for a driver with no person (`ChildrenRunning`). The prompt has one more
+line, fixed for the session.
+
+How many at once: `conduct.max` (`DUN_CONDUCT_MAX`, `--conduct` with a
+count; default 1), clamped to `agents.max` (so `conduct.max` 5 with
+`agents.max` 2 runs 2). The conductor dispatches only into a free slot: it
+never queues, and children started by hand count against the same limit.
+
+Parallel steps in one shared tree (Carl, 2026-11-28: "a project with two
+modules, API and client: as soon as the stubs exist, both can be worked
+on"): with `conduct.max` above 1 the conductor runs ready steps at once when
+their `files:` do not overlap, and runs overlapping ones one after the other
+(serialized, not refused). `files:` is the step's WRITE set: reads are free
+("out of file reads are ok"), so a read outside it is never a deviation or a
+conflict. Two entries overlap when one is the other or a directory above it
+(`api/` and `api/x.go`); a glob is compared by its part before the first
+wildcard, and a bare `*.go` overlaps everything. A step with no `files:`
+writes anywhere, so it runs alone. A busy step is one with a live or queued
+child until it is closed, dropped or stopped (a joined step waiting for the
+main session's close still holds its files). At the join, a write outside
+the step's `files:` is a problem as before (conformance); one that lands in
+another busy step's `files:` is a deviation for both: the join's notice
+names the other step, the other step's run records it in its deviations,
+and its child is told at once to read the file again. `dunctl agent run
+--step N` by hand is warned, not refused, when its files overlap a busy
+step's ("Note: its files overlap step 1's, worked now in the same tree").
+
+Phase 2 (not built): `worktree` and `copy` isolation per dispatch (the
+hook: `stepDispatch.iso`, `conductSpawnMode`, `joinMerge`), so overlapping
+steps can run at once too; a merge conflict handed back as a reopen.
+
+## Effort per request
+
+The main role's effort is the parent's own `[>]` step's (the step it was
+given or started; else its first doing step that no child works). A
+step's point is its decimal on the model's own ladder (USER 2026-12-01; the
+Carl 2026-11-28 rule, low the lowest level, medium the middle, high the
+highest, is replaced by the scale's: `high` 3.5 is `.5`, `high-high` 3.9
+the highest), from the capability record (the levels the model takes as
+asked, once the record knows a refused level). The session's level (a
+saved `/effort` value, facets.main) is its decimal the same way; the level
+is then agentkit's clamp: a refused level goes to the nearest lower level
+taken. agentkit (v0.44.3) learns a
+refusal that lists the levels taken (llama.cpp's "supported levels: low,
+medium, xhigh") and resends once, clamped; the next request maps the
+step's word on the learned ladder. No such step (planning before the first add, waiting on
+children): the session's level (a saved `/effort` value, facets.main, the
+default); that is deliberate, planning is where thinking pays, and which
+level is an eval arm's setting. A level set with `/effort` in this session
+wins over all of it; a saved one from before is only the session's level
+(before 2026-11-27 a saved level also turned step effort off, so Harbor's
+effort.json made it inert). Step-up: after 2 failed tool results in a row,
+the thinking budget one rung up (below), at most 4 rungs; back to none when
+the step changes. It does not move the effort level (USER 2026-12-07:
+raise the thinking, not the model's effort). Until then it climbed the
+ladder of levels the model takes, and a fail streak sent max on every
+request after it, while the level barely changes how long the model thinks
+and the budget does. A child's base is its step's effort, set at spawn.
+
+### Thinking budget
+
+The effort word alone barely changes how long Qwen3.8 thinks (eval arm L3,
+2026-11-27: a low step spent 9.4k output tokens in 2 requests), so a step
+that is doing also sends a thinking budget (`reasoning_budget_tokens`, with
+`reasoning_budget_message`): low 2048, medium 6144, high the request's
+whole reserve (max_tokens less 4096, the answer's room after the cut).
+Every budget is also at most a quarter of the context left (the window
+less this request's prompt; USER 2026-12-07): with a 131k window, about
+25k at a 30k prompt and 13k at an 80k one. A step-up's doubling stops
+there, as high's reserve does.
+`DUN_THINK_BUDGET="low=2048,medium=6144"` overrides (high too, by number).
+A step-up raises the budget one word per rung. Outside a step
+mode, the time is budgeted too (70% of reasoning tokens fell there): planning
+(no step started yet) 6144, between steps (none doing, one started or done
+before) 4096; `DUN_THINK_BUDGET="plan=6144,between=4096"`, 0 sends nothing.
+A step doing with no effort word (the model's own steps, the current-ask
+step, a child's decimal) is budgeted as planning is: plan's number, doubled
+per step-up rung, at most the reserve. It used to go out with none, on the
+reading that the endpoint caps it (corrallm injected at most 8192). basalt
+injects none: in the v8 held-out run (2026-12-07) 610 of 2539 requests went
+out unbudgeted, 37 of the 48 over 8k tokens were among them, and three
+thought to the 32768 output cap and were cut with no answer.
+Every budget is clamped to max_tokens less 4096. Probed
+against corrallm 2026-11-27: a budget of 400 stopped thinking at 409
+tokens, mid-word, the message appended, the think block closed and the full
+answer after it. `internal/harness/thinkbudget.go`; every `request` event
+carries the `thinkBudget` sent and its `thinkPhase` (step, plan, between).
+
+#### Thinking outside a step
+
+A step-up outside a step (no plan, or between steps) doubles the phase's
+budget per rung, at most the reserve, which is what high gets in a step,
+and at most a quarter of the context left: plan 6144, then 12288, 24576,
+and the ceiling after that. Before 2026-12-05
+it moved only the effort word, which the measurement above says barely
+moves the thinking. The case that showed it was polyglot-c-py (
+Qwen4-35B-A3B, saved medium, no plan, 2026-12-05). Failed results stepped
+the word up to max, and every request still went out with 6144. The one
+long think in its stuck stretch (round 247, right after a fold) was cut at
+the budget mid-analysis. The model wrote "I need to stop this loop" and
+then started a new one.
+
+What the budget did NOT do there: it did not stop the thinking. Of 323
+rounds, 7 thought at all. The other 316 sent 0 reasoning tokens against
+a cap of 6144, alternating replies of 187 and 189 tokens. The stale
+(legacy-profile) build on the same task sent `reasoning_effort=medium` with no
+budget (corrallm's own cap, about 8.2k at most then), thought in 16 of 43
+rounds, and failed the task too. A budget is a ceiling, and a model in a
+rhythm of quick tool calls never gets near it. Replayed against the same
+endpoint, the stuck context at effort max and budget 6144 gave a
+0-reasoning, 189-token pgBA.c. With the near-loop note on the last result
+(docs/nudges.md `near-loop`), it gave 993 tokens: "I'm stuck in a loop
+testing the same file. Let me break out and think clearly." The reasoning
+was in the reply's text, still not in its think block, and a different
+experiment followed. So the medium mapping costs thinking on the rare long
+thinks of hard tasks (6144 against the stale ~8.2k, and against the 24k
+corrallm's backend allows). It is not why the run looped. The step-up
+lifting the phase budget fixes the first. `near-loop` is what answers the
+second.
+
+One cause, now addressed and not yet measured: dun did not replay
+reasoning (agentkit `ShaperPolicy.ReplayReasoning` was left at none).
+Qwen-style chat templates render the turn's earlier assistant messages with
+an empty think block, so inside one long tool loop the model's own history
+showed it never thinking. On the same tasks Qwen4-35B-A3B on basalt thought
+in 13% of dun's rounds and 74% of pi's, and pi sends each thinking block
+back (2026-12-07). Since 2026-12-07 the turn's reasoning goes back within
+its tool loop when the model's capability says so, and never across user
+turns (docs/providers-and-cost.md "Reasoning replay within the turn").
+`DUN_REPLAY_REASONING=turn|none` forces either arm for an A/B run. The
+startup line `dun: reasoning replay within the turn: …` names the arm and
+its source.
+
+#### Deliberation in the reply
+
+The same skipped think block has a second cost. Held-out runs v2, v7 and v8
+(2026-12-07, 209 trials, 22.5k rounds; aw4 i_1m947a0bxegaphw0pbj789 item 3)
+had 22 rounds whose reply text ran 8k to 96k chars before the call
+("...Let me write it."), in 8 trials of write-compressor, polyglot-rust-c
+and polyglot-c-py. None of the 22 streamed any reasoning. It was not a
+budget cut: the 116 rounds that thought to their budget wrote 143 chars of
+reply on average, and no round that thought wrote more than 4.3k. A bigger
+budget does nothing for it. The working-out is not waste either:
+write-compressor passed in all 6 trials that had it and in 5 of the 10
+that did not. The waste is a reply that reaches the output cap before its
+call: one reply ran to 32768 tokens and its write was cut off (5 minutes
+lost), another used 28126 of 32768 (7 minutes). Each then sat in history
+as one message of 94-97k chars, and a fold followed.
+
+So dun stops a round whose reply has streamed half its output cap (by
+content deltas, one token each on basalt) with no reasoning and no tool
+call. The request is cancelled, so the server stops generating. The text is
+kept as the reply, and the round runs again with a note: the working-out
+is in context, do not repeat it, make the call it leads to. On
+2026-12-07's runs the guard would have stopped 3 rounds, not the 19
+shorter ones. It is the `reply-deliberation` cue (docs/nudges.md;
+`DUN_REPLY_DELIBERATION_PCT`, 0 off). `internal/harness/deliberation.go`.
+
+Effort follows the assignment (Carl: "when a task is assigned, thinking is
+assumed, and when a handoff happens, the previous thinking is restored"):
+assign (auto or start) saves the parent's level and takes the step's; a
+hand-off runs the child at the step's level and restores the parent's; a
+close, block or drop restores it; then an advance takes the next step's.
+Every change is an engine event `effort {level, asked, source: step|restore|stepup|user,
+step}` (level as sent, after the clamp; asked as asked: `{level:
+"xhigh", asked: "high"}`), and every `request` event carries the
+`effort` it was sent with.
+
+## Rules switch
+
+`DUN_WORKSPACE_RULES=0` leaves the workspace's rules files (AGENTS.md,
+CLAUDE.md, their imports, project and session `/rules add`s) out, beside
+`DUN_USER_RULES=0`. A sub-agent has both off unless its step says `rules:
+workspace`. The root keeps the rules as configured.
+
+## System prompt
+
+The system prompt is its own (profiles.go `systemHead` +
+`requests` + `systemTail`; the interactive root's `flowAsk` adds
+the ask rule to `requests`, a child has `systemChild`), adding
+only the conductor line when conducting, the bash start-dir rule, the
+clipped-output and recap line (`systemClip`), the memory and search
+lines when on, the deadline line when set, the MCP servers, the
+non-interactive line, `SystemNote` (`dun -p`'s answer delimiter) and the
+rules block, then the standing notes (profiles.go `system`). 1877 bytes
+for a non-interactive root at `/app` with no rules, memory, search,
+deadline or tool servers (v8 text, 2026-12-08; 1223 when first measured,
+against the default prompt's 2024 of the same config; tool definitions
+then about 3830 bytes against 13055, with no tool servers on either
+side); the plan rule
+(2026-12-01: edit the file, close/drop/reopen by verb, `dunctl plan go`,
+owner is dun's) added 132; the recap clause (below) 240. It and write's
+description say that output is capped per reply, so a large file is a
+skeleton then `{old, new}` fills (Carl, 2026-11-27: a pilot write was cut
+at the cap after 312 s).
+
+The request line (Carl, 2026-12-05) replaced the standing research, plan,
+execute order: the model judges each request itself. A question is
+answered; a clarification or change of direction changes the work in
+progress (the affected steps, whose agents are told); a task is done whole,
+or, when it splits into parts that can each be checked on their own, written
+as steps first. A step with an effort goes to an agent on `dunctl plan go`;
+one with none is the root's. The order had every task planned (74 TB2
+trials: 41 plans, mostly a 1-4 step restatement of the task; 3 used
+`plan go`) and "Do small steps yourself" undoing it for small ones. The
+plan's format, done-when rule and verbs moved to the plan file's header
+(planfile.Header), read when planning. The standing skeleton-then-fill line
+went too: the length-cut note gives it when a write is cut, naming the call
+(overflow.go). The finish line keeps "remove builds, probes and scratch
+files you made" and drops "build and test outside the directories the
+result goes in" (with it: 5.1 /tmp writes a trial against pi's 0.9).
+
+Built-in core v8 (2026-12-08, Carl: "we like the latest prompt"): the
+request line cut to one sentence plus the plan rule; "your messages are your
+memory between steps: when thinking settles something, state it in one
+line"; read a file whole, once; batch related commands; a script refined and
+rerun over steps repeated by hand; check each requirement the way it will be
+used; leave the deliverable holding only what was asked for, keeping reusable
+tooling out of its way. On the held set (14 tasks x 3, Qwen4-35B-A3B) it
+scored 24-26/42 against v8b's 20/42 on the same tree, and 31/42 with
+reasoning replay on (providers-and-cost.md). It was run as an override file
+first.
+
+Override without a build (prompt.go): a file replaces the fixed core
+(persona, request line, finish line; `child-prompt.md` a sub-agent's),
+first of `$DUN_PROMPT`, the workspace's `.dun/prompt.md`,
+`$DUN_HOME/prompt.md`. What dun adds at run time is still added after
+it. Harbor uploads the host file named by `DUN_PROMPT` /
+`DUN_CHILD_PROMPT`. The names before 2026-12-10 (`lean-prompt.md`,
+`lean-child-prompt.md`, `$DUN_LEAN_PROMPT`, `$DUN_LEAN_CHILD_PROMPT`) are
+still read, after the new ones.
+
+An interactive root has the same request line plus one rule:
+ask the user only before actions with external effects or when no option is
+clearly better; otherwise start. When it asks, it recommends one option, or
+with no clear one gives each option's pros, cons, risks and its confidence,
+and it asks with `dunctl ask` as the whole bash command ("Asking the user").
+There is no confirm-the-approach step.
+
+Wall-time budget (docs/nudges.md `deadline`): with `--deadline`,
+`DUN_DEADLINE` or `/limits deadline` set, the prompt ends with a line that
+names the budget <D> (a child's prompt too, with its own share). Unset: no
+line.
+
+## Harbor
+
+`examples/harbor/dun_agent.py` passes `DUN_LEAN` and `DUN_WORKSPACE_RULES`
+through, and `DUN_REPLAY_REASONING` for an A/B of reasoning replay, and the conduct and sub-agent settings. With `DUN_SEED_PLAN_DIR`
+set it uploads `<dir>/<task>.md` and runs `--plan` with it; the result file
+lands in the trial's agent logs (`plan.result.json`). Rebuild the bins (`make -C examples/harbor bin`) for a run.
+
+## Not yet
+
+- `N.err`: stderr is not split from stdout (`N.out` has both); the backends
+  run every command on one combined pipe.
+- A child's `step` is not in its saved record: a resumed child reports in
+  the default form.

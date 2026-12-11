@@ -9,7 +9,7 @@ import (
 
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/dunconfig"
-	"github.com/iodesystems/dun/internal/leanplan"
+	"github.com/iodesystems/dun/internal/planfile"
 )
 
 // Roles and model profiles (USER 2026-11-18): one resolver, one precedence,
@@ -140,7 +140,7 @@ func TestClamp_Lowest(t *testing.T) {
 func TestEffortPicker_Points(t *testing.T) {
 	h := &Harness{client: &scriptRunner{}, cfg: Config{Endpoint: Endpoint{Model: "m"}}}
 	rows := h.EffortPicker()
-	if len(rows) != 1+len(leanplan.MainPoints) || rows[0].Level != EffortDefault {
+	if len(rows) != 1+len(planfile.MainPoints) || rows[0].Level != EffortDefault {
 		t.Fatalf("rows %+v", rows)
 	}
 	for _, want := range []EffortPick{

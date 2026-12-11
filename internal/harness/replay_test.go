@@ -176,10 +176,10 @@ func TestReplay_UntilPausedResumes(t *testing.T) {
 	testHome(t)
 	testUserHome(t)
 	ws := t.TempDir()
-	r := &replayRunner{call: nudgeCall("q1", "bash", leanAskCmd)}
+	r := &replayRunner{call: nudgeCall("q1", "bash", askCmd)}
 	sf := filepath.Join(t.TempDir(), "s.jsonl")
 	var seen []seenAsk
-	h := startLeanReplay(t, r, ws, sf, suspendAsk(&seen))
+	h := startReplayHarness(t, r, ws, sf, suspendAsk(&seen))
 	untilSet(t, h, "turns 5")
 	if _, err := h.Ask(context.Background(), "go now"); !errors.Is(err, ErrSuspended) {
 		t.Fatalf("turn ended %v", err)
@@ -191,7 +191,7 @@ func TestReplay_UntilPausedResumes(t *testing.T) {
 
 	var h2 *Harness
 	var during UntilSnapshot
-	h2 = startLeanReplay(t, r, ws, sf, func(context.Context, string, []string, bool, bool, []string) (string, error) {
+	h2 = startReplayHarness(t, r, ws, sf, func(context.Context, string, []string, bool, bool, []string) (string, error) {
 		during = h2.Until()
 		return "b", nil
 	})

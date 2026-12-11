@@ -250,7 +250,7 @@ func TestForgetSessionFolds_RetriedWhenDundIsBack(t *testing.T) {
 func TestSessionIndex_ClosedSessionFoundThenPruned(t *testing.T) {
 	parallel(t)
 	rag := &fakeRag{}
-	h, ws := leanHarness(t, func(c *Config) { c.Rag = rag })
+	h, ws := harness(t, func(c *Config) { c.Rag = rag })
 	old := foldsDir(SessionFile(ws, "old"))
 	writeRule(t, filepath.Join(old, "fold-1.md"), "# older\n\nkey: fold-1\n\nzebra crossing")
 	writeRule(t, SessionFile(ws, "old"), "{}\n")
@@ -265,7 +265,7 @@ func TestSessionIndex_ClosedSessionFoundThenPruned(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(old, "fold-1.md")); err != nil {
 		t.Fatalf("span gone: %v", err)
 	}
-	out, msg := ctlCall(t, h, h.lean.token, "search", map[string]any{"query": "zebra", "in": "sessions"})
+	out, msg := ctlCall(t, h, h.control.token, "search", map[string]any{"query": "zebra", "in": "sessions"})
 	if msg != "" || !strings.Contains(out, filepath.Join(old, "fold-1.md")) || !strings.Contains(out, "(past session)") {
 		t.Fatalf("not found: %q %q", out, msg)
 	}
@@ -283,7 +283,7 @@ func TestSessionIndex_ClosedSessionFoundThenPruned(t *testing.T) {
 	if last := q[len(q)-1]; !slices.Equal(last.Gone, []string{filepath.Join(old, "fold-1.md")}) {
 		t.Errorf("dund not told: %+v", last)
 	}
-	out, _ = ctlCall(t, h, h.lean.token, "search", map[string]any{"query": "zebra", "in": "sessions"})
+	out, _ = ctlCall(t, h, h.control.token, "search", map[string]any{"query": "zebra", "in": "sessions"})
 	if strings.Contains(out, "fold-1.md") {
 		t.Errorf("found after prune: %q", out)
 	}

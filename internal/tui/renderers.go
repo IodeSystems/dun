@@ -170,7 +170,7 @@ func execRender(rc renderCtx) (string, string) {
 	}
 	// A background start is not a result — it is a receipt. Say so, and carry
 	// the job id, because that id is the only handle on it afterwards. The
-	// harness reads its own handoff wording (leanjobs.go HandedOffJob); the
+	// harness reads its own handoff wording (jobsctl.go HandedOffJob); the
 	// hint is the person's: /jobs, not the model's tool.
 	if job, ok := harness.HandedOffJob(rc.result); ok {
 		return StDim.Render("  → ") + stSecondary.Render(fmt.Sprintf("⏱ background job #%d", job)) +

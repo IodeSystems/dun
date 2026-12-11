@@ -40,8 +40,8 @@ const recapArgsMax = 80
 // an absolute path per line cost ~15-20 of a stub's ~35-50 tokens.
 const recapStubHead = "Calls removed from context (outcome, result size, result file; read it with file_read)"
 
-// leanStubHead is recapStubHead in lean, whose read tool is read.
-const leanStubHead = "Calls removed from context (outcome, result size, result file; read it with read)"
+// stubHead is recapStubHead, whose read tool is read.
+const stubHead = "Calls removed from context (outcome, result size, result file; read it with read)"
 
 // recapStubDir introduces the one directory all of a list's files are in.
 const recapStubDir = " — files in "
@@ -200,7 +200,7 @@ func carriedStubs(subsumed []agent.Entry) (lines []stubLine, counts []string) {
 		}
 		_, rest, ok := strings.Cut(e.Content, recapStubHead)
 		if !ok {
-			if _, rest, ok = strings.Cut(e.Content, leanStubHead); !ok {
+			if _, rest, ok = strings.Cut(e.Content, stubHead); !ok {
 				continue
 			}
 		}

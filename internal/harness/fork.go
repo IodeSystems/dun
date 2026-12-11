@@ -129,5 +129,5 @@ func (h *Harness) Remember(ctx context.Context, what string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return h.leanRemember(ctx, what, scope, note) // leanmemory.go
+	return h.remember(ctx, what, scope, note) // memoryctl.go
 }

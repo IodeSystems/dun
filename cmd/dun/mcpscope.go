@@ -113,13 +113,13 @@ func runViaCmd(ctx context.Context, h *harness.Harness, f []string) string {
 		return "mcp mode: " + err.Error()
 	}
 	before, _ := stateOf(h, id)
-	return runLeanModeCmd(ctx, h, id, via, scope, before)
+	return runModeCmd(ctx, h, id, via, scope, before)
 }
 
-// runLeanModeCmd is /mcp mode in a lean session: scripted (reached
+// runModeCmd is /mcp mode in a session: scripted (reached
 // through mcpx only) or direct (its tools also in the model's list),
 // stored in the via switch at scope, and answered with the effect.
-func runLeanModeCmd(ctx context.Context, h *harness.Harness, id, word, scope string, before harness.ServerState) string {
+func runModeCmd(ctx context.Context, h *harness.Harness, id, word, scope string, before harness.ServerState) string {
 	const usage = "usage: /mcp mode <id> direct|scripted|unset [--global|--project|--session] (bare: this session)"
 	var via string
 	switch word {
@@ -135,17 +135,17 @@ func runLeanModeCmd(ctx context.Context, h *harness.Harness, id, word, scope str
 		return "mcp mode: " + err.Error()
 	}
 	st, _ := stateOf(h, id)
-	return leanModeReply(before, st, scope, via)
+	return modeReply(before, st, scope, via)
 }
 
-// leanModeReply is what a lean mode change did: the mode, and what it
+// modeReply is what a mode change did: the mode, and what it
 // does to the model's tool list and the prompt cache.
-func leanModeReply(before, st harness.ServerState, scope, via string) string {
+func modeReply(before, st harness.ServerState, scope, via string) string {
 	set := "unset at " + scope
 	if via != "" {
-		set = "set " + map[string]string{mcpserver.ViaDirect: mcpserver.LeanDirect, mcpserver.ViaScripted: mcpserver.LeanScripted}[via] + " at " + scope
+		set = "set " + map[string]string{mcpserver.ViaDirect: mcpserver.Direct, mcpserver.ViaScripted: mcpserver.Scripted}[via] + " at " + scope
 	}
-	if before.LeanMode == st.LeanMode {
+	if before.Mode == st.Mode {
 		return st.ID + ": mode unchanged (" + mcptable.ViaCell(st) + ") — " + set + "; the tool list and the prompt cache are as they were"
 	}
 	tools := "its tools"
@@ -154,16 +154,16 @@ func leanModeReply(before, st harness.ServerState, scope, via string) string {
 	}
 	var effect string
 	switch {
-	case st.LeanMode == mcpserver.LeanDirect && !st.Auto:
+	case st.Mode == mcpserver.Direct && !st.Auto:
 		effect = tools + " join the model's list when it is on; prompt cache resets then"
-	case st.LeanMode == mcpserver.LeanDirect:
+	case st.Mode == mcpserver.Direct:
 		effect = tools + " join the model's list next turn; prompt cache resets"
 	case !st.Auto:
 		effect = "off: nothing in the model's list changes"
 	default:
 		effect = tools + " leave the model's list next turn (bash still reaches them: dunctl mcp " + st.ID + "); prompt cache resets"
 	}
-	return st.ID + ": " + st.LeanMode + " (" + set + ") — " + effect
+	return st.ID + ": " + st.Mode + " (" + set + ") — " + effect
 }
 
 // runInstanceCmd sets a server's instance: instance <id>

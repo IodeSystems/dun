@@ -34,8 +34,8 @@ func legacyWireHistory() []llm.Message {
 	return append(msgs, llm.Message{Role: "user", Content: "continue"})
 }
 
-// leanWireTools are the default profile's tools: bash, read, write.
-func leanWireTools() []llm.ToolDef {
+// wireTools are the default profile's tools: bash, read, write.
+func wireTools() []llm.ToolDef {
 	var out []llm.ToolDef
 	for _, n := range []string{"bash", "read", "write"} {
 		var d llm.ToolDef
@@ -84,7 +84,7 @@ func bodyServer(t *testing.T, messages bool) (*httptest.Server, func() (string, 
 	}
 }
 
-// N1(a), docs/lean.md "Resuming an old session": agentkit sends a history
+// N1(a), docs/sessions.md "Resuming an old session": agentkit sends a history
 // whose tool calls name tools the request does not declare unchanged, in
 // every dialect, and the body stays valid by the dialect's own rules (each
 // call answered by its result, by id; the tools list non-empty). So a
@@ -111,7 +111,7 @@ func TestLegacyHistory_WireEveryDialect(t *testing.T) {
 				c.SetReasoningDialect(tc.dialect)
 			}
 			c.RetryBudget = time.Millisecond
-			text, errMsg, _, err := collectText(context.Background(), c, legacyWireHistory(), leanWireTools(), &llm.ChatOpts{})
+			text, errMsg, _, err := collectText(context.Background(), c, legacyWireHistory(), wireTools(), &llm.ChatOpts{})
 			if err != nil || errMsg != "" || text == "" {
 				t.Fatalf("request: %q %q %v", text, errMsg, err)
 			}

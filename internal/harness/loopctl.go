@@ -6,7 +6,7 @@ import (
 )
 
 // The model's hand on a /loop (docs/scheduling.md): `dunctl loop`
-// (leanloop.go) through LoopLink. A loop is dund's (internal/dund/schedule.go):
+// (loop.go) through LoopLink. A loop is dund's (internal/dund/schedule.go):
 // it fires a prompt into this session again and again; the model paces it or
 // stops it. The legacy profile's loop_ctl tool is gone; the wire command keeps
 // its name.

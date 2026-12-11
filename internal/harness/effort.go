@@ -13,7 +13,7 @@ import (
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/fsutil"
-	"github.com/iodesystems/dun/internal/leanplan"
+	"github.com/iodesystems/dun/internal/planfile"
 )
 
 // Effort: how much the model thinks before it answers, set with /effort
@@ -206,7 +206,7 @@ func ZeroOffNotice(config map[string]string) string {
 		return ""
 	}
 	return "dun: effort .0 is thinking off now, where the model can turn it off (it was the lowest thinking level; .1 is that now): " +
-		strings.Join(at, ", ") + " (docs/lean.md \"The main session's effort\")"
+		strings.Join(at, ", ") + " (docs/sessions.md \"The main session's effort\")"
 }
 
 // atZero says whether v is a scale value (2.0) or a tier's decimal (.0)
@@ -235,7 +235,7 @@ func writeEffort(v string) error {
 }
 
 // MainEffortWords names what /effort takes.
-const MainEffortWords = "default (nothing sent), or the scale: " + leanplan.EffortScaleWords
+const MainEffortWords = "default (nothing sent), or the scale: " + planfile.EffortScaleWords
 
 // CanonMainEffort is v as the main session keeps it: default, or the
 // scale as it writes it ("medium" is "2.5"). A provider level word (xhigh,
@@ -248,7 +248,7 @@ func CanonMainEffort(v string) (string, error) {
 	if err := checkScale(v); err != nil {
 		return "", fmt.Errorf("%w; or default (nothing sent)", err)
 	}
-	return leanplan.CanonEffort(v)
+	return planfile.CanonEffort(v)
 }
 
 // SetEffort sets the main session's effort (a scale value, a named point,
@@ -265,7 +265,7 @@ func (h *Harness) SetEffort(v string) error {
 	h.effortSrc.Store(srcEffort)
 	h.effortHere.Store(true)
 	h.writeHarnessInfo()
-	h.leanEffortNote(v, effortFromUser, "")
+	h.effortNote(v, effortFromUser, "")
 	return nil
 }
 
@@ -276,10 +276,10 @@ type EffortPick struct {
 }
 
 // EffortPicker is the /effort picker's rows: default, then the named
-// points (leanplan.MainPoints), each with the level it sends now.
+// points (planfile.MainPoints), each with the level it sends now.
 func (h *Harness) EffortPicker() []EffortPick {
 	out := []EffortPick{{Level: EffortDefault, About: h.EffortWords(EffortDefault)}}
-	for _, p := range leanplan.MainPoints {
+	for _, p := range planfile.MainPoints {
 		out = append(out, EffortPick{Level: p.Value, About: p.Name + ": " + h.EffortWords(p.Value)})
 	}
 	return out

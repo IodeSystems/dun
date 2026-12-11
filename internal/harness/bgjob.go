@@ -599,7 +599,7 @@ func (j *bgJob) completionNote() string {
 	if j.mon.Mute {
 		return ""
 	}
-	return j.leanCompletion()
+	return j.completion()
 }
 
 // settle decides ONCE who reports this command: the tool call that started it,
@@ -657,7 +657,7 @@ func (j *bgJob) settle() (ExecResult, bool) {
 //
 // Caller must hold j.mu.
 func (j *bgJob) openLogLocked() {
-	j.leanOpenLogLocked() // N.out and N.in in the jobs dir (leanjobs.go)
+	j.openJobLogLocked() // N.out and N.in in the jobs dir (jobsctl.go)
 }
 
 // handoffNotice is what the model reads when a command outlives its grace.
@@ -675,7 +675,7 @@ func (j *bgJob) openLogLocked() {
 // line names the one blind spot: a monitor counts only stdout/stderr, and
 // that run sent its output to files.
 func (j *bgJob) handoffNotice(waited time.Duration) string {
-	return j.leanHandoff(waited) // leanjobs.go
+	return j.handoff(waited) // jobsctl.go
 }
 
 // logLine cites the job's log by path, in the session's isolation tmp: the

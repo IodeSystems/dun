@@ -7,13 +7,13 @@ import (
 
 var (
 	mdHeading = regexp.MustCompile(`^ {0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$`)
-	mdStep    = regexp.MustCompile(`^(\S+)\s+\[.\]`) // a lean plan step: "3 [x] title" is step 3
+	mdStep    = regexp.MustCompile(`^(\S+)\s+\[.\]`) // a plan step: "3 [x] title" is step 3
 	mdFence   = regexp.MustCompile("^ {0,3}(```|~~~)")
 )
 
 // parseMarkdown: a node per ATX heading, from it to the next heading of its
 // level or above (trailing blank lines left out). The segment is the
-// heading as written, "## Install"; a lean plan step's is "## 3", so its
+// heading as written, "## Install"; a plan step's is "## 3", so its
 // id does not change with its box or its title. Fenced code is skipped.
 func parseMarkdown(t *Tree, ls *lines) {
 	type open struct {

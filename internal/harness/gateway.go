@@ -736,7 +736,7 @@ func (g *Gateway) answer(ctx context.Context, up *gwUpstream, method string, raw
 		return map[string]any{"tools": tools}, nil
 	case "tools/call":
 		// As the server sent it: images, structuredContent and isError
-		// reach the engine (and a lean session's mcp.call) unrendered.
+		// reach the engine (and a session's mcp.call) unrendered.
 		res, err := g.mgr.CallToolRaw(ctx, up.key, p.Name, p.Arguments)
 		if err != nil {
 			return nil, fail(errors.New(strings.TrimPrefix(err.Error(), "mcp call "+p.Name+": ")))

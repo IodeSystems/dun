@@ -11,11 +11,11 @@ import (
 
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/taskgraph"
-	"github.com/iodesystems/dun/internal/leanplan"
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/repairs"
 )
 
-// skillHarness is a lean harness with extraction set to mode, whose model
+// skillHarness is a harness with extraction set to mode, whose model
 // answers each extraction with the next of replies.
 func skillHarness(t *testing.T, mode string, replies ...string) (*Harness, *scriptRunner) {
 	t.Helper()
@@ -27,7 +27,7 @@ func skillHarness(t *testing.T, mode string, replies ...string) (*Harness, *scri
 				Cost: llm.Cost{Amount: 0.0012, Currency: "USD", Reported: true}}}
 		})
 	}
-	h, _ := leanHarness(t, func(c *Config) { c.SkillExtract = mode; c.Client = sr })
+	h, _ := harness(t, func(c *Config) { c.SkillExtract = mode; c.Client = sr })
 	return h, sr
 }
 
@@ -91,22 +91,22 @@ func TestSkillChurnEpisode(t *testing.T) {
 func TestSkillTaskEpisode(t *testing.T) {
 	h, _ := skillHarness(t, "task")
 	add := func(title string) {
-		_ = h.leanPlanEdit(func(p *taskgraph.Graph) error {
-			n, err := leanplan.Add(p, title, "low", nil, "it builds", "", "")
+		_ = h.planEdit(func(p *taskgraph.Graph) error {
+			n, err := planfile.Add(p, title, "low", nil, "it builds", "", "")
 			if err != nil {
 				return err
 			}
-			return leanplan.SetStatus(p, n.ID, taskgraph.Doing, "")
+			return planfile.SetStatus(p, n.ID, taskgraph.Doing, "")
 		})
 	}
 	add("a")
 	for range 4 {
 		h.skillNoteCall(skillExec("make"), "ok", false)
 	}
-	_ = h.leanPlanEdit(func(p *taskgraph.Graph) error { return leanplan.SetStatus(p, "1", taskgraph.Done, "make passed") })
+	_ = h.planEdit(func(p *taskgraph.Graph) error { return planfile.SetStatus(p, "1", taskgraph.Done, "make passed") })
 	add("b")
 	h.skillNoteCall(skillExec("make"), "ok", false)
-	_ = h.leanPlanEdit(func(p *taskgraph.Graph) error { return leanplan.SetStatus(p, "2", taskgraph.Done, "done") })
+	_ = h.planEdit(func(p *taskgraph.Graph) error { return planfile.SetStatus(p, "2", taskgraph.Done, "done") })
 	if len(h.skill.pending) != 1 || h.skill.pending[0].Step != "a" || h.skill.pending[0].Account != "make passed" || len(h.skill.pending[0].Tried) != 4 {
 		t.Fatalf("pending %+v", h.skill.pending)
 	}
@@ -165,18 +165,18 @@ func TestSkillFlush_Outcomes(t *testing.T) {
 func TestSkillAfterTurn_Gate(t *testing.T) {
 	h, sr := skillHarness(t, "churn", goodDraft)
 	h.skillHold(skillEpisode{Trigger: "churn", Fails: 3, Fix: skillCall{Tool: "exec"}})
-	_ = h.leanPlanEdit(func(p *taskgraph.Graph) error {
-		if _, err := leanplan.Add(p, "a", "low", nil, "x", "", ""); err != nil {
+	_ = h.planEdit(func(p *taskgraph.Graph) error {
+		if _, err := planfile.Add(p, "a", "low", nil, "x", "", ""); err != nil {
 			return err
 		}
-		return leanplan.SetStatus(p, "1", taskgraph.Doing, "")
+		return planfile.SetStatus(p, "1", taskgraph.Doing, "")
 	})
 	h.skillAfterTurn(context.Background(), nil)
 	h.skill.wg.Wait()
 	if sr.calls() != 0 {
 		t.Fatalf("flushed with a step open")
 	}
-	_ = h.leanPlanEdit(func(p *taskgraph.Graph) error { return leanplan.SetStatus(p, "1", taskgraph.Done, "ok") })
+	_ = h.planEdit(func(p *taskgraph.Graph) error { return planfile.SetStatus(p, "1", taskgraph.Done, "ok") })
 	h.skillAfterTurn(context.Background(), context.Canceled)
 	h.skill.wg.Wait()
 	if sr.calls() != 0 {
@@ -211,7 +211,7 @@ func TestSkillLedger(t *testing.T) {
 				Cost: llm.Cost{Amount: 0.002, Currency: "USD", Reported: true}}}
 		})
 	}
-	h, _ := leanHarness(t, func(c *Config) { c.SkillExtract = "task"; c.Client = sr; c.StatsLedger = NewStatsLedger(dir) })
+	h, _ := harness(t, func(c *Config) { c.SkillExtract = "task"; c.Client = sr; c.StatsLedger = NewStatsLedger(dir) })
 	h.skillHold(skillEpisode{Trigger: "task", Step: "s", Tried: []skillCall{{Tool: "exec"}}})
 	h.skillHold(skillEpisode{Trigger: "task", Step: "s", Tried: []skillCall{{Tool: "exec"}}})
 	h.skillFlush(context.Background())

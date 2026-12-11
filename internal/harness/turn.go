@@ -56,7 +56,7 @@ func (h *Harness) History() []HistoryItem {
 		}
 		sa.mu.Unlock()
 	}
-	return attachEdits(withSpawns(historyItems(h.store.History(), h.clientNames(h.leanPlanPath())), spawns), h.store.edits())
+	return attachEdits(withSpawns(historyItems(h.store.History(), h.clientNames(h.planPath())), spawns), h.store.edits())
 }
 
 // RoundUsages is the saved cost of each model round in the conversation, in
@@ -88,7 +88,7 @@ func SessionHistory(sessionFile string) []HistoryItem {
 	if err != nil {
 		return nil
 	}
-	plan := strings.TrimSuffix(sessionFile, ".jsonl") + ".plan/plan.md" // leanPlanDir
+	plan := strings.TrimSuffix(sessionFile, ".jsonl") + ".plan/plan.md" // planDir
 	return attachEdits(withSpawns(historyItems(st.History(), newClientNames(plan)), agentSpawns(sessionFile)), st.edits())
 }
 
@@ -111,7 +111,7 @@ func withSpawns(items []HistoryItem, spawns map[string]int) []HistoryItem {
 type clientNames struct {
 	plan   string
 	byCall map[string]string
-	// ask is a lean root's leanAskClient: a bash call that is only
+	// ask is a root's askClient: a bash call that is only
 	// `dunctl ask` is told to clients as ask_user. nil: none.
 	ask func(tool, rawArgs string) (map[string]any, bool)
 }
@@ -119,7 +119,7 @@ type clientNames struct {
 // clientNames is newClientNames for this session's history.
 func (h *Harness) clientNames(plan string) *clientNames {
 	c := newClientNames(plan)
-	c.ask = h.leanAskClient
+	c.ask = h.askClient
 	return c
 }
 
@@ -135,7 +135,7 @@ func (c *clientNames) call(tool, id string, args map[string]any) string {
 	return n
 }
 
-// result is a tool_result's name: its call's, else lean's name mapped as
+// result is a tool_result's name: its call's, else dun's name mapped as
 // far as it can be without the arguments.
 func (c *clientNames) result(tool, id string) string {
 	if n, ok := c.byCall[id]; ok {
@@ -311,10 +311,10 @@ func (h *Harness) prepare(ctx context.Context, first bool) {
 	if first {
 		h.planTurnLine() // before flushSilent: it rides this turn (plan.go)
 	}
-	// Lean: the plan file as the turn begins; a change that does not
+	// the plan file as the turn begins; a change that does not
 	// validate (a job, a child's bash) is put back, and the turn hears it.
 	if h.parent == nil {
-		if note := h.leanPlanCheck(); note != "" {
+		if note := h.planCheck(); note != "" {
 			h.Aside(note)
 		}
 	}

@@ -93,8 +93,8 @@ func TestFoldBackoff_BuildsExtendEachOther(t *testing.T) {
 		id := "r" + itoa(int(at))
 		for _, e := range []agent.Entry{
 			{ID: id + "a", Kind: agent.KindAssistant, Content: "next file"},
-			{ID: id + "c", Kind: agent.KindToolCall, ToolName: leanRead, ToolCallID: id, Content: `{"path":"f` + id + `.go"}`},
-			{ID: id + "r", Kind: agent.KindToolResult, ToolName: leanRead, ToolCallID: id, Content: strings.Repeat("func x() {} // "+id+"\n", 300)},
+			{ID: id + "c", Kind: agent.KindToolCall, ToolName: toolRead, ToolCallID: id, Content: `{"path":"f` + id + `.go"}`},
+			{ID: id + "r", Kind: agent.KindToolResult, ToolName: toolRead, ToolCallID: id, Content: strings.Repeat("func x() {} // "+id+"\n", 300)},
 		} {
 			e.CreatedAt = at
 			at++

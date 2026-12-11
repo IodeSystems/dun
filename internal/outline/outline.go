@@ -1,6 +1,6 @@
 // Package outline turns a file into a tree of named parts (a Go func, a
 // Markdown section, a JSON key, an HTML element) with stable ids, and
-// renders the tree compactly: what lean's read returns for outline:true,
+// renders the tree compactly: what dun's read returns for outline:true,
 // and what read and write address by node:<id>. docs/outline.md has the
 // formats, the ids and the rules file.
 //

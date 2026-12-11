@@ -61,7 +61,7 @@ func ScanTrigger(entries []agent.Entry) Trigger {
 				t.Claimed = true
 			}
 		case agent.KindToolCall:
-			// lean: the model saves with `dunctl memory add` through bash.
+			// the model saves with `dunctl memory add` through bash.
 			if e.ToolName == "memory" || (e.ToolName == "bash" || e.ToolName == "exec") && strings.Contains(e.Content, "dunctl memory add") {
 				t.Called = true
 			}

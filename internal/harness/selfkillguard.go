@@ -169,7 +169,7 @@ func selfKillGuard(command string) (spec killSpec, matchedCmdline string, reason
 // selfKillRefusal is the refusal text for a matched pattern: it names the
 // matched process, says to kill by exact PID, and how to find that PID:
 // $! right after starting a background process, or `dunctl bash ls` for
-// dun's own background jobs (leanls.go; its "pid N" is the job's process
+// dun's own background jobs (ls.go; its "pid N" is the job's process
 // group leader, and `dunctl bash kill N` stops the job). Carl, 2026-12-07.
 //
 // It does not suggest a narrower pattern: the owner's standing rule is no

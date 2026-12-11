@@ -88,16 +88,16 @@ func TestPhaseThinkBudget(t *testing.T) {
 	}
 }
 
-// The options dun builds per request (roundOpts), lean mode, openai
+// The options dun builds per request (roundOpts), openai
 // dialect: planning sends no budget; each step word its budget, with the
 // budget message; a step-up raises it; the request event's budget follows.
-func TestRoundOpts_LeanStepBudget(t *testing.T) {
+func TestRoundOpts_StepBudget(t *testing.T) {
 	capsHome(t)
 	srv := newLevelServer(t, []string{"low", "medium", "xhigh"})
 	c := srv.client()
 	SetReasoningDialect(c, llm.DialectOpenAI)
-	h, _ := leanHarness(t, func(cfg *Config) { cfg.Client = c; cfg.NoPlanAdvance = true })
-	tok := h.lean.token
+	h, _ := harness(t, func(cfg *Config) { cfg.Client = c; cfg.NoPlanAdvance = true })
+	tok := h.control.token
 	build := func() *llm.ChatOpts {
 		t.Helper()
 		opts := &llm.ChatOpts{}
@@ -151,8 +151,8 @@ func TestRoundOpts_LeanStepBudget(t *testing.T) {
 	if o := build(); budgetOf(o) != 2048 {
 		t.Fatalf("step 4: %d", budgetOf(o))
 	}
-	h.leanNoteResult(true)
-	h.leanNoteResult(true)
+	h.noteResult(true)
+	h.noteResult(true)
 	if o := build(); budgetOf(o) != 6144 {
 		t.Errorf("step 4 after a step-up: %d, want 6144", budgetOf(o))
 	}
@@ -161,13 +161,13 @@ func TestRoundOpts_LeanStepBudget(t *testing.T) {
 // End to end, through the client to a fake server, openai dialect: the
 // body carries reasoning_budget_tokens (and the message) for each step's
 // word, 6144 while planning, 4096 between steps, none with between=0.
-func TestLean_ThinkBudgetOnTheWire(t *testing.T) {
+func Test_ThinkBudgetOnTheWire(t *testing.T) {
 	capsHome(t)
 	srv := newLevelServer(t, []string{"low", "medium", "xhigh"})
 	c := srv.client()
 	SetReasoningDialect(c, llm.DialectOpenAI)
-	h, _ := leanHarness(t, func(cfg *Config) { cfg.Client = c; cfg.NoPlanAdvance = true })
-	tok := h.lean.token
+	h, _ := harness(t, func(cfg *Config) { cfg.Client = c; cfg.NoPlanAdvance = true })
+	tok := h.control.token
 	send := func() map[string]any {
 		t.Helper()
 		opts := &llm.ChatOpts{}
@@ -267,7 +267,7 @@ func TestRoundOpts_PlanPhaseStepUp(t *testing.T) {
 	c := srv.client()
 	SetReasoningDialect(c, llm.DialectOpenAI)
 	// The trial's: a saved medium (a default level has no rung to climb).
-	h, _ := leanHarness(t, func(cfg *Config) { cfg.Client = c; cfg.NoPlanAdvance = true; cfg.Effort = "medium" })
+	h, _ := harness(t, func(cfg *Config) { cfg.Client = c; cfg.NoPlanAdvance = true; cfg.Effort = "medium" })
 	build := func() int {
 		t.Helper()
 		opts := &llm.ChatOpts{}
@@ -279,12 +279,12 @@ func TestRoundOpts_PlanPhaseStepUp(t *testing.T) {
 	if n := build(); n != 6144 {
 		t.Fatalf("planning: %d", n)
 	}
-	h.leanNoteResult(true)
-	h.leanNoteResult(true)
+	h.noteResult(true)
+	h.noteResult(true)
 	if n := build(); n != 12288 || h.sentPhase.Load() != "plan" {
 		t.Errorf("after a step-up: %d %v, want 12288 plan", n, h.sentPhase.Load())
 	}
-	h.leanForceStepUp()
+	h.forceStepUp()
 	if n := build(); n != 24576 {
 		t.Errorf("after a forced step-up: %d, want 24576", n)
 	}
@@ -299,8 +299,8 @@ func TestRoundOpts_UnwordedStepBudget(t *testing.T) {
 	srv := newLevelServer(t, []string{"low", "medium", "xhigh"})
 	c := srv.client()
 	SetReasoningDialect(c, llm.DialectOpenAI)
-	h, _ := leanHarness(t, func(cfg *Config) { cfg.Client = c; cfg.NoPlanAdvance = true; cfg.Effort = "medium" })
-	tok := h.lean.token
+	h, _ := harness(t, func(cfg *Config) { cfg.Client = c; cfg.NoPlanAdvance = true; cfg.Effort = "medium" })
+	tok := h.control.token
 	build := func() int {
 		t.Helper()
 		opts := &llm.ChatOpts{}
@@ -318,12 +318,12 @@ func TestRoundOpts_UnwordedStepBudget(t *testing.T) {
 	if n := build(); n != 6144 || h.sentPhase.Load() != "step" {
 		t.Fatalf("own step, no word: %d %v, want 6144 step", n, h.sentPhase.Load())
 	}
-	h.leanNoteResult(true)
-	h.leanNoteResult(true)
+	h.noteResult(true)
+	h.noteResult(true)
 	if n := build(); n != 12288 {
 		t.Errorf("after a step-up: %d, want 12288", n)
 	}
-	// The person's /effort: nothing of lean's, as for a worded step.
+	// The person's /effort: nothing of dun's, as for a worded step.
 	h.effortHere.Store(true)
 	if n := build(); n != -1 {
 		t.Errorf("with /effort here: %d, want none", n)

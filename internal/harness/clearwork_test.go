@@ -12,7 +12,7 @@ import (
 // ClearItems lists the open plan steps; closed ones are not listed.
 // DropOpenWork drops each.
 func TestClearItemsAndDrop(t *testing.T) {
-	h, _ := leanHarness(t, func(c *Config) { c.NoPlanAdvance = true })
+	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
 	addSteps(t, h, "write the docs", "done already")
 	_ = planStore{h}.Update(context.Background(), func(g *taskgraph.Graph) error {
 		for _, n := range g.Nodes {

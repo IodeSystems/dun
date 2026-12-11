@@ -143,7 +143,7 @@ func trimFile(p string) string {
 	return p
 }
 
-// boostSearch is the code or docs search of leanSearchIndex with the
+// boostSearch is the code or docs search of searchIndex with the
 // session set applied: it asks for the pool, reranks, and returns the hits
 // in the new order (not yet cut to limit).
 func (h *Harness) boostSearch(ctx context.Context, l *codeLink, q proto.RagSearch, limit int) ([]proto.RagHit, error) {

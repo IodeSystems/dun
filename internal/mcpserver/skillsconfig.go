@@ -6,7 +6,7 @@ import (
 )
 
 // SkillsConfig is the "skills" section of dun.json: skill extraction
-// (harness/skillextract.go, docs/lean.md "Skill extraction"). Read across the same layers as
+// (harness/skillextract.go, docs/sessions.md "Skill extraction"). Read across the same layers as
 // LoadRag ($DUN_HOME/mcp.json < dun.json < dun.local.json); a later layer's
 // value wins.
 type SkillsConfig struct {

@@ -66,7 +66,7 @@ func ParseScope(s string) (string, bool) {
 }
 
 // ViaFromDefault is the ViaFrom value beside the scope names: no scope set a
-// mode, and the server is scripted. InstanceFrom takes it too (leanInstance).
+// mode, and the server is scripted. InstanceFrom takes it too (resolvedInstance).
 const ViaFromDefault = "default"
 
 // Scopes is one server's switches at each scope, and which one
@@ -89,7 +89,7 @@ type Scopes struct {
 }
 
 // GlobalOn is the global switch as shown: unset is off. The mode does not
-// decide on or off (D6 of the lean-mode issue; MigrateLeanGlobalOn kept on
+// decide on or off (D6 of the default-profile issue; MigrateGlobalOn kept on
 // the servers that rule turned off).
 func (s Scopes) GlobalOn() bool {
 	return s.Global != nil && *s.Global
@@ -243,7 +243,7 @@ func switchesOnly(s Spec) bool {
 // it runs as. ok=false: the server is not in this workspace (disabled, or
 // only switches name it).
 //
-// The mode (Via) at the nearest scope is Server.LeanMode (unset is
+// The mode (Via) at the nearest scope is Server.Mode (unset is
 // scripted), and Server.Via is "": dun connects to every server. The mode
 // does not decide on or off (unset global is off), and a built-in may be
 // scripted or direct.
@@ -287,9 +287,9 @@ func (e catalogEntry) resolve(sess SessionServer, flag *bool, workspace, raglitH
 	default:
 		sc.ViaFrom = ViaFromDefault
 	}
-	leanMode := LeanDirect
+	mode := Direct
 	if via == ViaScripted {
-		leanMode = LeanScripted
+		mode = Scripted
 	}
 	instance, err := resolveInstance(s.ID, &sc, e.global.Instance, e.project.Instance, sess.Instance)
 	if err != nil {
@@ -312,7 +312,7 @@ func (e catalogEntry) resolve(sess SessionServer, flag *bool, workspace, raglitH
 	default:
 		on, sc.OnFrom = sc.GlobalOn(), ScopeGlobal
 	}
-	instance = leanInstance(s.ID, &sc, on, instance)
+	instance = resolvedInstance(s.ID, &sc, on, instance)
 	return Server{
 		ID:             s.ID,
 		URL:            s.URL,
@@ -327,7 +327,7 @@ func (e catalogEntry) resolve(sess SessionServer, flag *bool, workspace, raglitH
 		ProjectTools:   e.project.Tools,
 		SessionTools:   sess.Tools,
 		Instance:       instance,
-		LeanMode:       leanMode,
+		Mode:           mode,
 		PerWorkspace:   workspaceKeyed(s),
 		Bearer:         s.Bearer,
 		TokenCmd:       s.TokenCmd,
@@ -370,23 +370,23 @@ func workspaceKeyed(s Spec) bool {
 }
 
 // LocalOn reports a server switched on below global (project, session, or
-// this run's flag): in lean its connection is that scope's own (D3).
+// this run's flag): its connection is that scope's own (D3).
 func LocalOn(on bool, onFrom string) bool {
 	return on && onFrom != ScopeGlobal
 }
 
-// LeanInstanceValid reports whether instance may be the instance of a server
-// on at onFrom in lean (D3): on at global, shared, session or agent; on below
+// InstanceValid reports whether instance may be the instance of a server
+// on at onFrom (D3): on at global, shared, session or agent; on below
 // global, session or agent — the shared connection is the global switch's.
-func LeanInstanceValid(on bool, onFrom, instance string) bool {
+func InstanceValid(on bool, onFrom, instance string) bool {
 	return !LocalOn(on, onFrom) || instance != InstanceShared
 }
 
-// leanInstance is D3 in a lean resolve: a server on below global whose
+// resolvedInstance is D3 in a resolve: a server on below global whose
 // instance no scope sets, or is set shared, runs as session (InstanceFrom
 // "default"). A built-in keeps its fixed instance.
-func leanInstance(id string, sc *Scopes, on bool, instance string) string {
-	if _, _, fixed := BuiltinInstance(id); fixed || LeanInstanceValid(on, sc.OnFrom, instance) {
+func resolvedInstance(id string, sc *Scopes, on bool, instance string) string {
+	if _, _, fixed := BuiltinInstance(id); fixed || InstanceValid(on, sc.OnFrom, instance) {
 		return instance
 	}
 	sc.InstanceFrom = ViaFromDefault

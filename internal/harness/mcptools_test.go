@@ -70,7 +70,7 @@ func modelTools(h *Harness) []string {
 	specs := slices.Clone(h.specs)
 	h.srvMu.Unlock()
 	for _, s := range specs {
-		if s.LeanMode == mcpserver.LeanDirect {
+		if s.Mode == mcpserver.Direct {
 			continue // in the tool list
 		}
 		for _, w := range h.mcpxToolList(s).wire {

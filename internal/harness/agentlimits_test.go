@@ -47,7 +47,7 @@ func (g *gateRunner) open(n int) {
 func addSteps(t *testing.T, h *Harness, titles ...string) {
 	t.Helper()
 	for _, s := range titles {
-		if _, msg := ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": s, "effort": "low", "agent": "sub", "done_when": "it is"}); msg != "" {
+		if _, msg := ctlCall(t, h, h.control.token, "plan.add", map[string]any{"title": s, "effort": "low", "agent": "sub", "done_when": "it is"}); msg != "" {
 			t.Fatal(msg)
 		}
 	}
@@ -56,33 +56,33 @@ func addSteps(t *testing.T, h *Harness, titles ...string) {
 // agents.max: the third run is queued, not refused; it starts when one ends,
 // and the start is a notice. A queued step is out of the ready list, listed
 // by agent ls, and agent stop takes it out.
-func TestAgentsMax_LeanQueues(t *testing.T) {
+func TestAgentsMax_Queues(t *testing.T) {
 	g := newGate()
-	h, _ := leanHarness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
+	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
 	addSteps(t, h, "a", "b", "c", "d")
 	for _, id := range []string{"1", "2"} {
-		if out, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": id}); msg != "" || !strings.Contains(out, "Started child") {
+		if out, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": id}); msg != "" || !strings.Contains(out, "Started child") {
 			t.Fatalf("run %s: %q %q", id, out, msg)
 		}
 	}
-	out, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "3"})
+	out, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "3"})
 	if msg != "" || !strings.Contains(out, "queued: 2 running (limit 2); it starts when one finishes") {
 		t.Fatalf("third: %q %q", out, msg)
 	}
-	if _, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "3"}); !strings.Contains(msg, "queued already") {
+	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "3"}); !strings.Contains(msg, "queued already") {
 		t.Errorf("queued twice: %q", msg)
 	}
-	if out, _ := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "4"}); !strings.Contains(out, "2nd in the queue") {
+	if out, _ := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "4"}); !strings.Contains(out, "2nd in the queue") {
 		t.Errorf("fourth: %q", out)
 	}
-	if s := h.leanPlanNow().Get("3"); s.Status != taskgraph.Doing || !h.leanStepHasChild("3") {
+	if s := h.currentPlan().Get("3"); s.Status != taskgraph.Doing || !h.stepHasChild("3") {
 		t.Errorf("queued step: %+v", s)
 	}
-	if ls, _ := ctlCall(t, h, h.lean.token, "agent.ls", nil); !strings.Contains(ls, "sub-agent on step 3 · queued (1st)") ||
+	if ls, _ := ctlCall(t, h, h.control.token, "agent.ls", nil); !strings.Contains(ls, "sub-agent on step 3 · queued (1st)") ||
 		!strings.Contains(ls, "running 2 of 2 at once") {
 		t.Errorf("ls:\n%s", ls)
 	}
-	if out, _ := ctlCall(t, h, h.lean.token, "agent.stop", map[string]any{"step": "4"}); !strings.Contains(out, "queued sub-agent will not start") {
+	if out, _ := ctlCall(t, h, h.control.token, "agent.stop", map[string]any{"step": "4"}); !strings.Contains(out, "queued sub-agent will not start") {
 		t.Errorf("stop queued: %q", out)
 	}
 	if n := len(h.agentList()); n != 2 {
@@ -104,10 +104,10 @@ func TestAgentsMax_LeanQueues(t *testing.T) {
 // A raised limit starts what waits; default reverts; the sources say so.
 func TestLimits_SessionSetAndDefault(t *testing.T) {
 	g := newGate()
-	h, _ := leanHarness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
+	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
 	addSteps(t, h, "a", "b", "c")
 	for _, id := range []string{"1", "2", "3"} {
-		ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": id})
+		ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": id})
 	}
 	if !h.spawnQueuedFor("3") {
 		t.Fatal("step 3 not queued")
@@ -138,12 +138,12 @@ func TestLimits_SessionSetAndDefault(t *testing.T) {
 
 // conduct.max is clamped to agents.max.
 func TestConductMax_ClampedToAgentsMax(t *testing.T) {
-	h, _ := leanHarness(t, func(c *Config) { c.ConductMax = 5 })
-	if n := h.leanConductMax(); n != 2 {
+	h, _ := harness(t, func(c *Config) { c.ConductMax = 5 })
+	if n := h.conductMax(); n != 2 {
 		t.Errorf("conduct max %d, want 2", n)
 	}
 	t.Setenv("DUN_AGENTS_MAX", "4")
-	if n := h.leanConductMax(); n != 4 {
+	if n := h.conductMax(); n != 4 {
 		t.Errorf("conduct max %d, want 4", n)
 	}
 	if _, err := ConductSettings(3, ""); err != nil {
@@ -155,11 +155,11 @@ func TestConductMax_ClampedToAgentsMax(t *testing.T) {
 func TestAgentsBudget_RefusesNewSpawns(t *testing.T) {
 	g := newGate()
 	t.Setenv("DUN_AGENTS_BUDGET", "500")
-	h, _ := leanHarness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
+	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
 	addSteps(t, h, "a", "b")
-	ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"})
+	ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"})
 	h.agentByID(1).setTokens(600)
-	_, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "2"})
+	_, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "2"})
 	if !strings.Contains(msg, "agents.budget") || !strings.Contains(msg, "running ones go on") {
 		t.Errorf("over budget: %q", msg)
 	}
@@ -172,7 +172,7 @@ func TestAgentsBudget_RefusesNewSpawns(t *testing.T) {
 // in place, in order; other notices are untouched; the next turn starts over.
 func TestNoticeBudget_Folds(t *testing.T) {
 	t.Setenv("DUN_AGENTS_NOTICE_CHARS", "100")
-	h, _ := leanHarness(t)
+	h, _ := harness(t)
 	long := strings.Repeat("x", 60)
 	h.notifyChildEnded(3, "child 3 "+long)
 	h.Notify("a job ended")
@@ -201,7 +201,7 @@ func TestNoticeBudget_Folds(t *testing.T) {
 // and its result says why.
 func TestJobsMax_HoldsInForeground(t *testing.T) {
 	parallel(t)
-	h, ws := leanHarness(t, withEnv(map[string]string{"DUN_JOBS_MAX": "1"}))
+	h, ws := harness(t, withEnv(map[string]string{"DUN_JOBS_MAX": "1"}))
 	out := fileCall(t, h, "bash", map[string]any{"command": "sleep 30", "timeout": 0})
 	if !strings.Contains(out, "background job 1") {
 		t.Fatalf("first: %s", out)
@@ -266,8 +266,8 @@ func TestConduct_SharedParallelByFiles(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			g := newGate()
-			h, _ := leanHarness(t, func(cf *Config) { cf.Client = g; cf.Conduct = true; cf.ConductMax = 2 })
-			if _, err := h.LeanPlanImport(c.plan, filepath.Join(t.TempDir(), "p.md"), false); err != nil {
+			h, _ := harness(t, func(cf *Config) { cf.Client = g; cf.Conduct = true; cf.ConductMax = 2 })
+			if _, err := h.PlanImport(c.plan, filepath.Join(t.TempDir(), "p.md"), false); err != nil {
 				t.Fatal(err)
 			}
 			waitUntil(t, "a dispatch", func() bool { return g.calls.Load() >= 1 })
@@ -277,8 +277,8 @@ func TestConduct_SharedParallelByFiles(t *testing.T) {
 			}
 			if c.want == 1 {
 				g.open(1) // the first ends; the second waits for its close
-				waitUntil(t, "the join", func() bool { return h.LeanChildrenRunning() == 0 })
-				if _, msg := ctlCall(t, h, h.lean.token, "plan.close", map[string]any{"id": "1", "account": "checked"}); msg != "" {
+				waitUntil(t, "the join", func() bool { return h.ChildrenRunning() == 0 })
+				if _, msg := ctlCall(t, h, h.control.token, "plan.close", map[string]any{"id": "1", "account": "checked"}); msg != "" {
 					t.Fatal(msg)
 				}
 				waitUntil(t, "the second dispatch", func() bool { return g.calls.Load() == 2 })
@@ -292,26 +292,26 @@ func TestConduct_SharedParallelByFiles(t *testing.T) {
 // and its child is told.
 func TestConduct_CrossWriteIsBothSteps(t *testing.T) {
 	g := newGate()
-	h, _ := leanHarness(t, func(cf *Config) { cf.Client = g; cf.Conduct = true; cf.ConductMax = 2 })
-	if _, err := h.LeanPlanImport(twoModules, filepath.Join(t.TempDir(), "p.md"), false); err != nil {
+	h, _ := harness(t, func(cf *Config) { cf.Client = g; cf.Conduct = true; cf.ConductMax = 2 })
+	if _, err := h.PlanImport(twoModules, filepath.Join(t.TempDir(), "p.md"), false); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, "two children", func() bool { return g.calls.Load() == 2 })
-	pl := h.leanPlanNow()
+	pl := h.currentPlan()
 	jc := &joinCtx{r: h, step: "1", node: pl.Get("1"), run: &stepRun{FilesChanged: []string{"api/a.go", "client/c.go"}}}
 	joinConform(jc)
 	joined := strings.Join(jc.problems, "\n")
 	if !strings.Contains(joined, "changed client/c.go, outside the step's files: api/") || !strings.Contains(joined, "in step 2's files") {
 		t.Errorf("problems:\n%s", joined)
 	}
-	h.lean.mu.Lock()
-	crossed := strings.Join(h.leanStat("2").crossed, "\n")
-	h.lean.mu.Unlock()
+	h.control.mu.Lock()
+	crossed := strings.Join(h.stat("2").crossed, "\n")
+	h.control.mu.Unlock()
 	if !strings.Contains(crossed, "step 1's child changed client/c.go") {
 		t.Errorf("step 2's record: %q", crossed)
 	}
 	// Step 2's child was told (a tell to a running child is queued for it).
-	sa, err := h.leanAgentOn("2")
+	sa, err := h.agentOn("2")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,12 +324,12 @@ func TestConduct_CrossWriteIsBothSteps(t *testing.T) {
 // A manual run whose files overlap a busy step's is warned, not refused.
 func TestAgentRun_OverlapWarns(t *testing.T) {
 	g := newGate()
-	h, _ := leanHarness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
-	if _, err := h.LeanPlanImport(strings.Replace(twoModules, "files: client/", "files: api/x.go", 1), filepath.Join(t.TempDir(), "p.md"), false); err != nil {
+	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
+	if _, err := h.PlanImport(strings.Replace(twoModules, "files: client/", "files: api/x.go", 1), filepath.Join(t.TempDir(), "p.md"), false); err != nil {
 		t.Fatal(err)
 	}
-	ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"})
-	out, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "2"})
+	ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"})
+	out, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "2"})
 	if msg != "" || !strings.Contains(out, "Started child") || !strings.Contains(out, "overlap step 1's") {
 		t.Errorf("overlap: %q %q", out, msg)
 	}
@@ -340,14 +340,14 @@ func TestAgentRun_OverlapWarns(t *testing.T) {
 // child counts until its step is closed, which dismisses it.
 func TestAgentsHeld_RefusedAtTwiceMax(t *testing.T) {
 	g := newGate()
-	h, _ := leanHarness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
+	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
 	addSteps(t, h, "a", "b", "c", "d", "e")
 	for _, id := range []string{"1", "2", "3", "4"} {
-		if _, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": id}); msg != "" {
+		if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": id}); msg != "" {
 			t.Fatalf("run %s: %q", id, msg)
 		}
 	}
-	_, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "5"})
+	_, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "5"})
 	for _, want := range []string{"agents.max: this session holds 4 sub-agents (2 running, 0 idle, 2 queued or starting)",
 		"(2 × agents.max 2)", "dunctl plan close N", "dunctl agent stop N", "/limits agents"} {
 		if !strings.Contains(msg, want) {
@@ -363,7 +363,7 @@ func TestAgentsHeld_RefusedAtTwiceMax(t *testing.T) {
 		r, i := h.residentAgents()
 		return r == 2 && i == 2
 	})
-	_, msg = ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "5"})
+	_, msg = ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "5"})
 	if !strings.Contains(msg, "holds 4 sub-agents (2 running, 2 idle, 0 queued or starting)") {
 		t.Fatalf("idle children not counted: %q", msg)
 	}
@@ -374,21 +374,21 @@ func TestAgentsHeld_RefusedAtTwiceMax(t *testing.T) {
 	// Closing a finished step dismisses its child, and frees a place.
 	var idle *subAgent
 	for _, sa := range h.agentList() {
-		if st, _, _, _ := sa.snapshot(); st == agentIdle && sa.leanStep == "1" {
+		if st, _, _, _ := sa.snapshot(); st == agentIdle && sa.step == "1" {
 			idle = sa
 		}
 	}
 	if idle == nil {
 		t.Fatal("no idle child on step 1")
 	}
-	out, msg := ctlCall(t, h, h.lean.token, "plan.close", map[string]any{"id": "1", "account": "checked"})
+	out, msg := ctlCall(t, h, h.control.token, "plan.close", map[string]any{"id": "1", "account": "checked"})
 	if msg != "" || !strings.Contains(out, "Dismissed agent #") {
 		t.Fatalf("close: %q %q", out, msg)
 	}
 	if !idle.isDismissed() {
 		t.Fatal("the closed step's child is still resident")
 	}
-	if out, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "5"}); msg != "" || !strings.Contains(out, "queued: 2 running") {
+	if out, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "5"}); msg != "" || !strings.Contains(out, "queued: 2 running") {
 		t.Fatalf("after the close: %q %q", out, msg)
 	}
 }
@@ -396,15 +396,15 @@ func TestAgentsHeld_RefusedAtTwiceMax(t *testing.T) {
 // Dropping a step whose spawn is queued takes the spawn out of the queue.
 func TestAgentsHeld_DropUnqueues(t *testing.T) {
 	g := newGate()
-	h, _ := leanHarness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
+	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
 	addSteps(t, h, "a", "b", "c")
 	for _, id := range []string{"1", "2", "3"} {
-		ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": id})
+		ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": id})
 	}
 	if !h.spawnQueuedFor("3") {
 		t.Fatal("step 3 not queued")
 	}
-	out, msg := ctlCall(t, h, h.lean.token, "plan.drop", map[string]any{"id": "3", "reason": "not needed"})
+	out, msg := ctlCall(t, h, h.control.token, "plan.drop", map[string]any{"id": "3", "reason": "not needed"})
 	if msg != "" || !strings.Contains(out, "queued sub-agent will not start") {
 		t.Fatalf("drop: %q %q", out, msg)
 	}

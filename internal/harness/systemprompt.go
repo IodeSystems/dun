@@ -28,7 +28,7 @@ func (h *Harness) SystemParts() SystemBreakdown {
 }
 
 // systemAlone is --non-interactive's: no one is there during the run
-// (lean.go adds it to the lean prompt).
+// (profiles.go adds it to the prompt).
 const systemAlone = "\n\nThis run is non-interactive: no one reads your messages until you finish, and no one answers questions. You are on your own to reach the goal."
 
 func execDirRule(name string, exec ExecBackend) string {

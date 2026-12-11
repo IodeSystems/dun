@@ -15,7 +15,7 @@ The engine emits events as line-delimited JSON objects. Each has a `"type"` fiel
 | `ready` | The engine takes messages; servers still starting join later | `tools[]`, `servers[]`, `hint`, `startup` (`total_ms`, `phases[]` of `name`, `ms`: where the start's time went) |
 | `server` | Server status changed (`/rag`, `/lsp`) | `id`, `action`, `message`, `tools[]`, `servers[]` |
 | `token` | Streaming assistant text | `text` (chunk) |
-| `tool_call` | A tool call started | `call_id`, `tool`, `args`. A lean root's bash call that is only `dunctl ask …` (and shown to the user) is sent as `tool` `ask_user` with `args` `question`, `options[]`, `recommended[]`, `multi`, as are its `tool_result` and the `history` items: the ask panel and question row are its row, no bash row. Other bash calls are `exec` |
+| `tool_call` | A tool call started | `call_id`, `tool`, `args`. A root's bash call that is only `dunctl ask …` (and shown to the user) is sent as `tool` `ask_user` with `args` `question`, `options[]`, `recommended[]`, `multi`, as are its `tool_result` and the `history` items: the ask panel and question row are its row, no bash row. Other bash calls are `exec` |
 | `tool_result` | Tool returned | `call_id`, `tool`, `result`, `is_error`, `elapsed_ms`, `edits[]` (see File edits) |
 | `message` | Turn reply finalized | `role`, `content`, `id` (the reply's history item id) |
 | `suggestions` | Predicted next messages | `items[]` |
@@ -71,9 +71,9 @@ created) and poly-lsp's `node_edit` and `node_delete` (`file`, or the file of
 `node`). Not read, so no `edits`: `exec`, `eval` (an old session's), `node_refactor`
 and `node_rename_file` (they change files their arguments do not name), any
 other MCP server's tools, and a sub-agent's calls. A file another process
-changed during the call is in its edit too. A lean write of the plan file is
+changed during the call is in its edit too. A write of the plan file is
 saved by dun, not the file tools; its edit is recorded the same way
-(`leantools.go` `withLeanWrite`).
+(`tools.go` `withWrite`).
 
 `skipped` names a file whose texts are left out: `too_large` (over 1 MiB,
 before or after), `binary` (a NUL byte, or not UTF-8), `directory`,
@@ -136,7 +136,7 @@ cancels it: the result says the user cancelled it, and the turn ends
 (`done` `interrupted`). A client that matched the first `ask` by
 `ask_id` shows the second as the same question.
 The questions that survive: ask_user's, the file-access question, and a
-lean bash call that is only `dunctl ask …` (docs/lean.md "Asking the
+bash call that is only `dunctl ask …` (docs/sessions.md "Asking the
 user"). A question whose own timeout passes (`dunctl ask --timeout`) is
 closed with `answered` `{"by":"timeout"}`.
 

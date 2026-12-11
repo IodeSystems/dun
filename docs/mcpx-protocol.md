@@ -8,14 +8,14 @@ Go types: `internal/mcpx/protocol`. JSON Schemas:
 `internal/mcpx/testdata/calls/` (its README gives the format).
 
 v1 is tools only: no resources, prompts or sampling. It replaces the
-`mcp.list` name `lean.md` reserved.
+`mcp.list` name `sessions.md` reserved.
 
 ## Sockets
 
 Two servers speak it, with the same methods:
 
-- **Session socket.** A lean dun process's ctl socket (`internal/ctl`,
-  `lean.md` "Control socket"): `$DUN_CTL`. It serves the servers of the
+- **Session socket.** A dun process's ctl socket (`internal/ctl`,
+  `sessions.md` "Control socket"): `$DUN_CTL`. It serves the servers of the
   caller's own harness, with that harness's switches. It works with no
   dund, with the engine on stdio, and in Docker and Harbor.
 - **dund mcp socket.** `$DUN_HOME/mcp.sock` (`dundcli.SocketFile(home,
@@ -32,7 +32,7 @@ Two servers speak it, with the same methods:
 
 Both sockets answer the four methods with `internal/mcpx/serve` (params,
 hashes, the stale check, files, bindings); each supplies a `serve.Backend`
-(the session: `internal/harness/leanmcp.go`, `mcpxBackend`; dund:
+(the session: `internal/harness/mcpctl.go`, `mcpxBackend`; dund:
 `MCPSocket`). Params are decoded strictly: an unknown field is
 `bad_request`.
 
@@ -102,7 +102,7 @@ file. Any live named token is taken (each stands for the owner), and a
 revocation (`dund token revoke`) takes effect at the next call.
 
 `DUN_MCP_TOKEN` is never in a model's environment: a host command's is
-blanked (`internal/harness/exec.go`, `noMCPToken`), and a lean session
+blanked (`internal/harness/exec.go`, `noMCPToken`), and a session
 sets `DUN_CTL`, which step 1 of the lookup takes first. A command inside a
 dun session (`DUN_SESSION_ID` set) with no `DUN_CTL` does not go on to the
 dund socket either: exit 4. A refused token or session is `not_allowed`.

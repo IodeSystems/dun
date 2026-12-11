@@ -10,7 +10,7 @@ import (
 	"charm.land/lipgloss/v2"
 	xansi "github.com/charmbracelet/x/ansi"
 
-	"github.com/iodesystems/dun/internal/leanplan"
+	"github.com/iodesystems/dun/internal/planfile"
 )
 
 // A step opened in the pager (toolrun.go's page), other than exec
@@ -329,7 +329,7 @@ func editsDiff(edits []any) string {
 			b.WriteString("changed; too large for a diff\n")
 			continue
 		}
-		for _, ln := range leanplan.LineDiff(oldT, newT) {
+		for _, ln := range planfile.LineDiff(oldT, newT) {
 			b.WriteString(ln[:1] + ln[2:] + "\n") // "- x" is "-x"
 		}
 	}

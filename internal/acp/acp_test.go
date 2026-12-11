@@ -285,9 +285,9 @@ func TestToolKind(t *testing.T) {
 	}
 }
 
-// Lean's names (an older engine sent them as they are) and the dunctl
+// dun's names (an older engine sent them as they are) and the dunctl
 // commands a shell call runs.
-func TestToolKindLean(t *testing.T) {
+func TestToolKindDefault(t *testing.T) {
 	for _, c := range []struct {
 		tool, cmd string
 		want      sdk.ToolKind
@@ -320,8 +320,8 @@ func TestToolKindLean(t *testing.T) {
 // "bash: …", execute; dunctl plan as think), read as file_read, write as
 // file_edit with its diff, live and on session/load; a replay whose
 // results have no edits recorded gets its diffs from the calls' arguments,
-// lean's write and an old file_edit alike.
-func TestLeanCallsLiveAndLoad(t *testing.T) {
+// dun's write and an old file_edit alike.
+func TestCallsLiveAndLoad(t *testing.T) {
 	r := newRig(t)
 	sid := r.newSession()
 	<-r.d.creates

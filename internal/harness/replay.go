@@ -116,18 +116,18 @@ func (h *Harness) replayable(name, args string) bool {
 		return true
 	}
 	if name == "exec" {
-		_, ok := leanAskCall(args) // only `dunctl ask …` (leanask.go)
+		_, ok := askCall(args) // only `dunctl ask …` (askctl.go)
 		return ok
 	}
 	ft := h.fileTools()
 	return ft != nil && ft.Handles(name)
 }
 
-// modelToolName is the name the model called a tool by: a lean call's
-// (bash, read) where dun runs it as exec or file_read (withLeanNames). The
+// modelToolName is the name the model called a tool by: a call's
+// (bash, read) where dun runs it as exec or file_read (withNames). The
 // replay dispatches it by that name, as the model's call did.
 func (h *Harness) modelToolName(name string) string {
-	for model, dun := range leanNames {
+	for model, dun := range toolNames {
 		if dun == name {
 			return model
 		}

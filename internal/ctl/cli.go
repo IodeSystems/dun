@@ -414,7 +414,7 @@ func (v Verb) HelpText() string {
 }
 
 // PlanFileNote heads `dunctl plan --help`: the file is the edit surface,
-// the verbs are for what the file may not do (docs/lean.md "Plan file").
+// the verbs are for what the file may not do (docs/sessions.md "Plan file").
 const PlanFileNote = "The plan is the file $DUN_PLAN: edit it to add, change, start [>] or block [!] steps. " +
 	"close, drop and reopen are verbs only; go (or agent run --step N) starts sub-agents."
 
@@ -681,7 +681,7 @@ func Run(args []string, getenv func(string) string, stdin io.Reader, stdinData b
 	}
 	env := FromEnv(session, getenv)
 	if env.Sock == "" {
-		fmt.Fprintf(stderr, "%s: no control socket: run it from a lean dun session's bash (DUN_CTL, DUN_SESSION)\n", v.full())
+		fmt.Fprintf(stderr, "%s: no control socket: run it from a dun session's bash (DUN_CTL, DUN_SESSION)\n", v.full())
 		return 1
 	}
 	raw, _ := json.Marshal(params)

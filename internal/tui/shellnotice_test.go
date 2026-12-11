@@ -48,9 +48,9 @@ func TestNotice_HeredocKeepsLines(t *testing.T) {
 	}
 }
 
-// The notice a lean job ends with (leanjobs.go leanCompletion: no "#", the
+// The notice a job ends with (jobsctl.go completion: no "#", the
 // output's path after the duration) draws as a job's end, not a raw line.
-func TestNotice_LeanCompletion(t *testing.T) {
+func TestNotice_Completion(t *testing.T) {
 	text := "background job 2 FAILED (exit 1) — `make test` (3s). Output: /tmp/dun-jobs/s/2.out\nboom"
 	e := noticeEntry(text, 100)
 	if got := ansi.Strip(e.collapsed); !strings.Contains(got, "background job 2 FAILED (exit 1) (3s) · $ make test") {

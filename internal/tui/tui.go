@@ -75,11 +75,11 @@ type TuiOpts struct {
 	// here as rag/lsp = "false".
 	NoTools bool
 	// Profile is --profile / --lean / DUN_PROFILE / DUN_LEAN (never legacy: refused) when one of them
-	// says (harness lean.go): passed to the engine. "" leaves it to the
+	// says (harness profiles.go): passed to the engine. "" leaves it to the
 	// engine (the default, or the resumed session's own).
 	Profile string
 	// Plan is --plan (an absolute path) and Conduct --conduct: passed to the
-	// engine (harness leanimport.go, leanconduct.go). A plan starts a new
+	// engine (harness import.go, conduct.go). A plan starts a new
 	// session.
 	Plan    string
 	Conduct bool

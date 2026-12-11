@@ -292,7 +292,7 @@ func TestFileAccess_SubAgentAsksThroughRoot(t *testing.T) {
 	mid, _, _ := accessHarness(t, nil)
 	child, _, outside := accessHarness(t, nil)
 	mid.cfg.AgentID = 2
-	child.cfg.AgentID, child.cfg.LeanStep = 1, "3"
+	child.cfg.AgentID, child.cfg.Step = 1, "3"
 	setParent(mid, root)
 	setParent(child, mid)
 	defer setParent(child, nil)

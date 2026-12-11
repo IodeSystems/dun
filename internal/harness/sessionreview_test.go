@@ -179,7 +179,7 @@ func TestReviewSession_SavesAndExtracts(t *testing.T) {
 			out <- llm.StreamChunk{Done: true, Usage: &llm.Usage{PromptTokens: 900, CompletionTokens: 150}}
 		})
 	}
-	h, _ := leanHarness(t, func(c *Config) { c.Client = sr })
+	h, _ := harness(t, func(c *Config) { c.Client = sr })
 	for _, e := range synthLog() {
 		if err := h.store.Append(context.Background(), "dun", e); err != nil {
 			t.Fatal(err)
@@ -252,7 +252,7 @@ func TestReviewSession_SavesAndExtracts(t *testing.T) {
 // Another session by id or prefix, beside this one; its recap archive
 // adds what the recap took out.
 func TestReviewLog_OtherSession(t *testing.T) {
-	h, _ := leanHarness(t)
+	h, _ := harness(t)
 	dir := filepath.Dir(h.cfg.SessionFile)
 	entries := synthLog()
 	write := func(p string, es []agent.Entry) {

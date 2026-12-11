@@ -17,7 +17,7 @@ import (
 //
 // loopguard.go catches byte-identical calls back to back and nothing else,
 // on purpose (see its header). The loop that shape misses, measured
-// (polyglot-c-py, lean, Qwen4-35B-A3B, 2026-12-05): 160 rounds, 12 minutes,
+// (polyglot-c-py, Qwen4-35B-A3B, 2026-12-05): 160 rounds, 12 minutes,
 // to the task's timeout, of
 //
 //	cd /tmp/polytest && printf '#if 0\ny = 2\n#endif\ny = 3\n' > d213.c && gcc -E d213.c …
@@ -55,7 +55,7 @@ import (
 // context (one request to the endpoint), the model answered the note with
 // "I'm stuck in a loop testing the same file. Let me break out and think
 // clearly." and a different experiment; without it, pgBA.c. At twice calls:
-// the note again, firmer, and the effort steps up one rung (leanForceStepUp).
+// the note again, firmer, and the effort steps up one rung (forceStepUp).
 // At three times: a near-copy is not run (nearLoopRefusal) until a call that
 // is not one arrives.
 //
@@ -239,7 +239,7 @@ func withNearLoop(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
 			note = nearLoopNote(run)
 		case 2 * calls:
 			note = nearLoopNote(run) + " " + nearLoopFirmer
-			h.leanForceStepUp()
+			h.forceStepUp()
 		default:
 			return out, err
 		}

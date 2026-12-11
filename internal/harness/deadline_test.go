@@ -57,7 +57,7 @@ func TestDeadline_OncePerThreshold(t *testing.T) {
 }
 
 // With a background job running, the warn notice carries its line from
-// leanJobsLs; with none, it does not.
+// jobsLs; with none, it does not.
 func TestDeadline_NoticeNamesRunningJobs(t *testing.T) {
 	h, now := deadlineHarness(t, 100*time.Minute)
 	j := testJob(h, 1, "make test")
@@ -109,12 +109,12 @@ func TestDeadline_SystemLineOnlyWhenSet(t *testing.T) {
 	if s := h.systemDeadline(); s != "" {
 		t.Errorf("unset: %q", s)
 	}
-	if s := h.leanSystem(); strings.Contains(s, "wall-time budget") {
-		t.Errorf("lean unset: %q", s)
+	if s := h.system(); strings.Contains(s, "wall-time budget") {
+		t.Errorf("unset: %q", s)
 	}
 	h.cfg.Deadline = h.cfg.DeadlineStart.Add(time.Hour)
-	if s := h.leanSystem(); !strings.Contains(s, "wall-time budget of 1h00m") {
-		t.Errorf("lean set: %q", s)
+	if s := h.system(); !strings.Contains(s, "wall-time budget of 1h00m") {
+		t.Errorf("set: %q", s)
 	}
 }
 

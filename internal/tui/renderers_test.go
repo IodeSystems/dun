@@ -389,15 +389,15 @@ func TestInformative(t *testing.T) {
 	}
 }
 
-// A lean bash call's handoff (leanjobs.go leanHandoff; the harness tests
+// A bash call's handoff (jobsctl.go handoff; the harness tests
 // feed HandedOffJob its real output) is a receipt with the job's number.
-func TestExecRender_LeanHandoffIsAReceipt(t *testing.T) {
+func TestExecRender_HandoffIsAReceipt(t *testing.T) {
 	got, _ := renderToolResult(renderCtx{tool: "exec",
 		result: "`make` is still running after 30s (not failed): background job 3, pid 4242 (its process group: kill -- -4242). " +
 			"Output: /tmp/dun-jobs/s/3.out (tail it); its stdin is /dev/null. Its end arrives as a notice: do other work or end your turn, " +
 			"do not sleep or poll. dunctl bash ls|kill|monitor 3 manages it."})
 	if plain := ansi.Strip(got); !strings.Contains(plain, "⏱ background job #3") || !strings.Contains(plain, "/jobs") {
-		t.Errorf("lean handoff: %q", plain)
+		t.Errorf("handoff: %q", plain)
 	}
 }
 

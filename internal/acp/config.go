@@ -12,7 +12,7 @@ import (
 	sdk "github.com/coder/acp-go-sdk"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
-	"github.com/iodesystems/dun/internal/leanplan"
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -180,7 +180,7 @@ func (c config) savedRef(value string) (modelRef, bool) {
 // effortName is a thinking value's name in the editor: the scale's named
 // point and its value, "medium (2.5)"; another value as it is.
 func effortName(v string) string {
-	if n := leanplan.PointName(v); n != "" {
+	if n := planfile.PointName(v); n != "" {
 		return n + " (" + v + ")"
 	}
 	return v

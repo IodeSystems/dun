@@ -9,16 +9,16 @@ import (
 	"github.com/google/uuid"
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/taskgraph"
-	"github.com/iodesystems/dun/internal/leanplan"
+	"github.com/iodesystems/dun/internal/planfile"
 )
 
-// An old session resumed in the default profile (docs/lean.md "Resuming an
+// An old session resumed in the default profile (docs/sessions.md "Resuming an
 // old session"). A session that started under the legacy profile always
 // resumes in the default profile (the legacy profile was removed).
 // ProfileFor rewrites the session's meta to the default profile and marks
 // it (SessionMeta.FromLegacy); the next Start of the session then, once:
 //   - imports the legacy plan graph (owners agent:N, a child that no longer
-//     runs) through the plan-import path (LeanPlanImport) as the plan file;
+//     runs) through the plan-import path (PlanImport) as the plan file;
 //   - appends one note for the model (a notification entry, tag profile):
 //     the session continued under the default profile, and the older tools
 //     its earlier calls used;
@@ -40,9 +40,9 @@ func legacyResumePending(sessionFile string) bool {
 	return sessionFile != "" && loadMetaFile(sessionMetaFile(sessionFile)).FromLegacy
 }
 
-// leanFromLegacy runs the move once, on a root at Start. The plan import,
+// resumeFromLegacy runs the move once, on a root at Start. The plan import,
 // the model's note and the UI line; then the mark is cleared.
-func (h *Harness) leanFromLegacy() {
+func (h *Harness) resumeFromLegacy() {
 	if h.parent != nil || !h.fromLegacy {
 		return
 	}
@@ -133,7 +133,7 @@ func (h *Harness) legacyPlanImport() (string, error) {
 			freed++
 		}
 	}
-	if _, err := h.leanImport(leanplan.Markdown(&g), "", true, true); err != nil {
+	if _, err := h.planImport(planfile.Markdown(&g), "", true, true); err != nil {
 		return "", err
 	}
 	h.planMu.Lock()

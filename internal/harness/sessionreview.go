@@ -22,7 +22,7 @@ import (
 
 // /session-review [id] (Carl 2026-12-09, aw4 i_1m9e5hwka46hwq6s7rg3z9): the
 // breakdown Carl wrote by hand after a session that thrashed: where, why,
-// and what would prevent it. docs/lean.md "Session review".
+// and what would prevent it. docs/sessions.md "Session review".
 //
 //  1. Facts, from the log, no model (reviewFacts): repeated failing calls,
 //     fail streaks (skill extraction's churn), loop cuts, edits undone or
@@ -116,10 +116,10 @@ var (
 	reviewDigits = regexp.MustCompile(`[0-9]+`)
 )
 
-// reviewExec: the call ran a command (lean's bash, exec).
-func reviewExec(tool string) bool { return tool == leanBash || tool == "exec" }
+// reviewExec: the call ran a command (dun's bash, exec).
+func reviewExec(tool string) bool { return tool == toolBash || tool == "exec" }
 
-// reviewFailed reads a result as the ledger does (ToolFailed), lean's bash
+// reviewFailed reads a result as the ledger does (ToolFailed), dun's bash
 // as exec.
 func reviewFailed(tool, out string) bool {
 	if reviewExec(tool) {
@@ -314,7 +314,7 @@ func reviewFacts(entries []agent.Entry) ReviewFacts {
 			add(ReviewEpisode{Kind: epTimeout, Text: "#" + strconv.Itoa(c.N) + " " + c.Target + ": " + headLine(lastLines(c.Out, 2), 140), calls: []reviewCall{c}})
 		}
 		path := editedPath(strings.TrimPrefix(c.Tool, "file_"), c.Args)
-		if c.Tool == leanWrite {
+		if c.Tool == toolWrite {
 			path = editedPath("write", c.Args)
 		}
 		if path != "" && !c.Failed {
@@ -669,7 +669,7 @@ func reviewSection(text, name string) string {
 // by time, each entry once. The current session's comes from its store,
 // which holds what the file does.
 func (h *Harness) reviewLog(id string) (entries []agent.Entry, file, name string, err error) {
-	r := h.leanRoot()
+	r := h.root()
 	file = r.cfg.SessionFile
 	if id == "" {
 		if r.store != nil {
@@ -779,7 +779,7 @@ func (h *Harness) reviewBudget() int {
 // ReviewSession is /session-review [id]: the facts, one side call, the
 // review saved beside the session. id "" is this session.
 func (h *Harness) ReviewSession(ctx context.Context, id string) (*SessionReview, error) {
-	r := h.leanRoot()
+	r := h.root()
 	r.review.mu.Lock()
 	if r.review.busy {
 		r.review.mu.Unlock()
@@ -865,7 +865,7 @@ var skillReviewInstruction = strings.Replace(skillInstruction,
 // drafts and stats). The person's act: extraction's setting and cap do
 // not apply.
 func (h *Harness) ReviewExtract(ctx context.Context, which string) (string, error) {
-	r := h.leanRoot()
+	r := h.root()
 	r.review.mu.Lock()
 	rv := r.review.last
 	r.review.mu.Unlock()

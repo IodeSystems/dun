@@ -1,4 +1,4 @@
-// Package ctl is a dun process's control socket (docs/lean.md "Control
+// Package ctl is a dun process's control socket (docs/sessions.md "Control
 // socket"): one JSON line request, one JSON line reply, over a unix socket
 // (0600). The commands a model runs through bash (`dunctl plan …`, `dunctl agent
 // …`, `dunctl ask`) are its clients; the mcp.* methods (docs/mcpx-protocol.md)

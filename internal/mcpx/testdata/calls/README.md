@@ -23,7 +23,7 @@ language (Go, Python, TypeScript) replays them; `internal/mcpx/protocol`'s
 ```
 
 - `name` is the file name without `NN-` and `.json`.
-- `socket`: `session` is a lean dun session's ctl socket (`DUN_CTL`, token
+- `socket`: `session` is a dun session's ctl socket (`DUN_CTL`, token
   `DUN_SESSION_TOKEN`, `session` = `DUN_SESSION`); `dund` is dund's mcp
   socket (token `DUN_MCP_TOKEN`, no `session`); `none` is the case with no
   socket at all: `request` and `reply` are null and `exit` is 4.

@@ -16,7 +16,7 @@ import (
 // defaults"; docs/nudges.md "Limits").
 //
 //   - Depth: sub-agents are one level. Every spawn path refuses a child's
-//     spawn here (spawnAgentFor, leanAgentRunWith) and on the socket
+//     spawn here (spawnAgentFor, agentRunWith) and on the socket
 //     (parentOnly), not only by the child's tool set: "more than one level
 //     is the description of work, not parallel execution".
 //   - agents.max (default 2): sub-agents running at once, for every spawn
@@ -29,7 +29,7 @@ import (
 //     2 × agents.max children: running, starting, idle (finished, holding
 //     its harness for the parent's review) and queued. A spawn at it is
 //     refused, not queued (heldRefusal): the parent frees one by closing or
-//     dropping a step, whose child is then dismissed (leanStepRelease), or
+//     dropping a step, whose child is then dismissed (stepRelease), or
 //     by stopping a child. Without it idle children accumulated with no
 //     bound (docs/decisions.md "A cap on held sub-agents").
 //   - agents.notice_chars (default 4000): the sub-agent report notices a
@@ -50,7 +50,7 @@ const (
 )
 
 // depthRefusal is what a sub-agent's spawn, or its plan change, is answered
-// with. A lean child may edit only the details of its own step (docs/lean.md
+// with. A sub-agent may edit only the details of its own step (docs/sessions.md
 // "Refused edits"), so a split it proposes goes in its result.
 func depthRefusal() string {
 	return "sub-agents are one level: a sub-agent does not start sub-agents or add plan steps. " +
@@ -103,12 +103,12 @@ func (h *Harness) agentsHeldMax() int { return 2 * h.agentsMax() }
 // queuedSpawn is a spawn waiting for a slot.
 type queuedSpawn struct {
 	what string // "sub-agent on step 3": how the notices name it
-	step string // the lean step it is for, "" none
+	step string // the plan step it is for, "" none
 	// start is the whole spawn, its checks included; later: it runs from
 	// the queue, after the call that asked for it returned.
 	start func(later bool) (string, error)
 	// onQueue runs once the spawn is to wait, before it is in the queue
-	// (a lean step goes [>], out of the ready lists).
+	// (a plan step goes [>], out of the ready lists).
 	onQueue func()
 	at      time.Time
 }
@@ -304,7 +304,7 @@ func (h *Harness) startQueued(e *queuedSpawn) {
 	h.notifyAndWake(fmt.Sprintf("[agents] the queued %s started (it waited %s): %s", e.what, roundDur(time.Since(e.at)), out))
 }
 
-// spawnQueuedFor: a queued spawn is for lean step step.
+// spawnQueuedFor: a queued spawn is for plan step step.
 func (h *Harness) spawnQueuedFor(step string) bool {
 	q := &h.spawnQ
 	q.mu.Lock()
@@ -317,7 +317,7 @@ func (h *Harness) spawnQueuedFor(step string) bool {
 	return false
 }
 
-// unqueueStep drops lean step step's queued spawn; false when none.
+// unqueueStep drops plan step step's queued spawn; false when none.
 func (h *Harness) unqueueStep(step string) bool {
 	q := &h.spawnQ
 	q.mu.Lock()
@@ -361,7 +361,7 @@ var limitKeys = []struct{ word, key, desc string }{
 // LimitsCmd is /limits: alone, every limit in force and its source;
 // "<word> <n>" sets one for this session; "<word> default" drops that.
 func (h *Harness) LimitsCmd(action string) (string, error) {
-	r := h.leanRoot()
+	r := h.root()
 	f := strings.Fields(strings.ToLower(action))
 	if len(f) == 0 {
 		return r.limitsShow(), nil
@@ -420,7 +420,7 @@ func (h *Harness) limitsShow() string {
 	}
 	fmt.Fprintf(&b, "  %-7s %-16s %s\n", "deadline", h.deadlineLine(), "wall-time budget for the session (--deadline)")
 	fmt.Fprintf(&b, "  conduct %-16s conductor sub-agents at once: conduct.max %s, clamped to agents (conduct %s)\n",
-		strconv.Itoa(h.leanConductMax()), h.limitLine(nudgeConduct+".max"), onOff(h.leanConductOn()))
+		strconv.Itoa(h.conductMax()), h.limitLine(nudgeConduct+".max"), onOff(h.conductOn()))
 	running, queued := h.agentsLive(), len(h.queuedSpawns())
 	fmt.Fprintf(&b, "now: %d sub-agent(s) running of %d, %d queued; %d background job(s) of %d", running, h.agentsMax(), queued,
 		h.BackgroundRunning(), h.jobsMax())

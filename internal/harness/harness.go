@@ -167,13 +167,13 @@ type Config struct {
 	// OnPlanNote is OnPlan with a quiet line for the UI alone (auto-archive:
 	// "archived 2 trees"), never put in the model's context.
 	OnPlanNote func(msg string)
-	// OnEffort says lean mode changed the main role's effort
-	// (leanadvance.go); OnPlanAdvance says auto-advance gave the parent a
-	// step. Lean only.
+	// OnEffort says dun changed the main role's effort
+	// (advance.go); OnPlanAdvance says auto-advance gave the parent a
+	// step.
 	OnEffort      func(EffortNote)
 	OnPlanAdvance func(PlanAdvanceNote)
 	// OnPlanStep says a step's sub-agent work moved: a dispatch, a child
-	// done, a join, a reopen, a block (leanconduct.go). Lean only.
+	// done, a join, a reopen, a block (conduct.go).
 	OnPlanStep func(PlanStepNote)
 	// OnUntil says the stop conditions or their run changed (until.go): a
 	// client reads them again with Until().
@@ -236,10 +236,10 @@ type Config struct {
 	// which forbids t.Parallel: the harness tests ran one at a time
 	// (i_1m7rcydjs33e96z8aghtwq, 2026-12-07).
 	Getenv func(string) string
-	// LeanBin is the dun bash runs as dunctl; "" is this binary
-	// (leanBinary). A test sets a dun it built, per harness so the test can
+	// Bin is the dun bash runs as dunctl; "" is this binary
+	// (binary). A test sets a dun it built, per harness so the test can
 	// run in parallel (i_1m7rcydjs33e96z8aghtwq, 2026-12-07).
-	LeanBin string
+	Bin string
 	// Waits overrides fixed waits for this harness; a zero field is the
 	// default. For tests, which used to set package vars and so could not
 	// run in parallel (i_1m7rcydjs33e96z8aghtwq, 2026-12-07). A child
@@ -365,23 +365,23 @@ type Config struct {
 	NoUserRules bool
 	// NoWorkspaceRules leaves the workspace's rules files (AGENTS.md,
 	// CLAUDE.md and what they import, and /rules add's files) out of the
-	// rules block: DUN_WORKSPACE_RULES=0, and a lean child's default
-	// (lean.go).
+	// rules block: DUN_WORKSPACE_RULES=0, and a sub-agent's default
+	// (profiles.go).
 	NoWorkspaceRules bool
-	// LeanStep is a lean child's plan step: its brief, its effort and its
+	// Step is a sub-agent's plan step: its brief, its effort and its
 	// reports name it. "" for a root.
-	LeanStep string
-	// LeanEffort is the level the call that started the child asked for
+	Step string
+	// SpawnEffort is the level the call that started the child asked for
 	// (dunctl agent run --effort): it stands in for the step's effort.
-	LeanEffort string
+	SpawnEffort string
 	// SkillExtract is when the session drafts skills (skillextract.go):
 	// "" or off, churn, task. The skills section of dun.json, else
 	// DUN_SKILL_EXTRACT; cmd/dun resolves it.
 	SkillExtract string
-	// NoPlanAdvance turns lean's plan auto-advance off (DUN_PLAN_ADVANCE=0,
-	// leanadvance.go): the model starts every step itself.
+	// NoPlanAdvance turns dun's plan auto-advance off (DUN_PLAN_ADVANCE=0,
+	// advance.go): the model starts every step itself.
 	NoPlanAdvance bool
-	// Conduct is --conduct (leanconduct.go): every ready step goes to a
+	// Conduct is --conduct (conduct.go): every ready step goes to a
 	// sub-agent and the main session only joins their work. DUN_CONDUCT=1
 	// turns it on too (the conduct entry of the nudge registry). ConductMax
 	// is --conduct's concurrency (0: DUN_CONDUCT_MAX, else 1); ConductIso the
@@ -390,7 +390,7 @@ type Config struct {
 	ConductMax int
 	ConductIso string
 	// SubContext is what a step's sub-agent is given beside its step
-	// (DUN_SUB_CONTEXT; "": step+notes; leanconduct.go).
+	// (DUN_SUB_CONTEXT; "": step+notes; conduct.go).
 	SubContext string
 	// Worker (--worker): a session an MCP client started with dun_start. Its
 	// replies go to that client's model: no answer formatting, no thinking
@@ -423,9 +423,9 @@ var CompactionPause func() (resume func())
 type Harness struct {
 	// media is the session's /media choices (mediapolicy.go).
 	media mediaSettings
-	// lean is lean mode's state (leanctl.go): the control socket, the
+	// control is control mode's state (ctl.go): the control socket, the
 	// token, the plan file's last valid text.
-	lean leanState
+	control controlState
 	// skill is skill extraction's state (skillextract.go): the root's
 	// episodes, calls by step and stats; skillStreak this agent's own
 	// failure streak.
@@ -601,7 +601,7 @@ type Harness struct {
 	// follows a reload (indexstate.go's retry) waits for none to be.
 	reloads atomic.Int32
 	// churn counts what switching servers cost this session: connections
-	// stopped and started, and shell restarts (a lean mode change must cost
+	// stopped and started, and shell restarts (a mode change must cost
 	// none of them).
 	churn struct{ stops, starts, shellRestarts atomic.Int32 }
 	// effort is /effort's level (effort.go), applied on every request.
@@ -624,8 +624,8 @@ type Harness struct {
 	// sentPhase is the phase that budget was for (thinkStep, thinkPlan,
 	// thinkBetween); "" none.
 	sentPhase atomic.Value
-	// effortHere: the person set /effort in this session (SetEffort); lean's
-	// step effort does not apply then (leaneffort.go).
+	// effortHere: the person set /effort in this session (SetEffort); dun's
+	// step effort does not apply then (effortctl.go).
 	effortHere atomic.Bool
 	// windows caches the windows of other clients' models (runnerProfile,
 	// profile.go): provider+model to tokens, 0 unknown.
@@ -714,9 +714,9 @@ type Harness struct {
 	// handDispatch is the last rebuild's dispatch, for a call the person
 	// makes by hand (byhand.go); nil with no tools.
 	handDispatch atomic.Pointer[agent.ToolDispatcher]
-	// leanAlias is call id -> the alias name the model sent (leanAliases),
-	// held from withLeanNames to withToolEvents.
-	leanAlias sync.Map
+	// alias is call id -> the alias name the model sent (aliases),
+	// held from withNames to withToolEvents.
+	alias sync.Map
 
 	// memory is the note store when the session has a RagLink, else nil.
 	// Set by rebuildTools; read by /remember from another goroutine.
@@ -915,11 +915,11 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 		}
 		base = mcpserver.ExtServers(base, exts)
 		sessSw = mcpserver.LoadSessionServers(cfg.SessionFile)
-		// unset global is off in lean; once, keep what was on for being scripted
-		if on, path, err := mcpserver.MigrateLeanGlobalOn(base); err != nil {
-			log.Printf("dun: lean: servers' global switches not migrated: %v", err)
+		// unset global is off; once, keep what was on for being scripted
+		if on, path, err := mcpserver.MigrateGlobalOn(base); err != nil {
+			log.Printf("dun: servers' global switches not migrated: %v", err)
 		} else if len(on) > 0 {
-			log.Printf("dun: lean: %s on at global in %s (they were on for being scripted)", strings.Join(on, ", "), path)
+			log.Printf("dun: %s on at global in %s (they were on for being scripted)", strings.Join(on, ", "), path)
 		}
 		var err error
 		servers, err = mcpserver.Resolve(dir, cfg.Workspace, cfg.RaglitHome, base, sessSw, cfg.AutostartOverride)
@@ -958,7 +958,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 		sideCalls: &sideCallStats{}, surfacing: &surfacingStats{}, cache: &cacheStats{},
 		procs: &procstat.Sampler{}}
 	store.onToolResult = h.deliverLifted
-	h.lean.listChanged.delay = cfg.Waits.ListChanged
+	h.control.listChanged.delay = cfg.Waits.ListChanged
 	// Every request's trace id (trace.go): a child's are its parent's ids.
 	if cfg.Parent != nil {
 		h.trace = cfg.Parent.trace.child(cfg.AgentID)
@@ -1022,11 +1022,11 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// user can fix the binary and /rag on without losing the session.
 	//
 	// Every server starts in the background, all at once. The session waits
-	// for them up to leanServerGrace: one that answers by then is in the
+	// for them up to serverGrace: one that answers by then is in the
 	// first prompt's server list, and one that does not — poly-lsp indexing
 	// a big repo took a minute, a remote server behind a login gate burns
 	// its whole discovery timeout — does not hold the session up. It joins
-	// when it is up (leanMCPAnnounce), and OnServerStarted reports it.
+	// when it is up (mCPAnnounce), and OnServerStarted reports it.
 	// Servers() says it is starting until then.
 	var starting sync.WaitGroup
 	for _, s := range servers {
@@ -1035,7 +1035,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 		}
 		h.markStarting(s.ID)
 		// Every one, up to the grace: the prompt lists the servers as they
-		// are once the session starts (leanmcp.go).
+		// are once the session starts (mcpctl.go).
 		starting.Add(1)
 		go func() {
 			defer starting.Done()
@@ -1138,7 +1138,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	cfg.StartClock.Mark("reasoning replay")
 	// Old media: a label, read back by its media:<hex> (mediapolicy.go).
 	setMediaStub(&shaper.Policy)
-	shaper.Policy.MediaReadTool = leanRead // lean's read tool; file_read is not one of its tools
+	shaper.Policy.MediaReadTool = toolRead // dun's read tool; file_read is not one of its tools
 	sess := &agent.Session{
 		// agentkit derives prompt_cache_key from it: one shared value would put
 		// every dun session on one endpoint in one cache slot.
@@ -1182,10 +1182,10 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	}
 	// $DUN_HARNESS in exec's environment, and the file it names written
 	// before the first request (harnessinfo.go).
-	// Lean mode's control socket and token (leanctl.go), before exec's
+	// The session's control socket and token (ctl.go), before exec's
 	// environment names them.
 	h.fromLegacy = h.parent == nil && legacyResumePending(h.cfg.SessionFile)
-	if err := h.leanStart(); err != nil {
+	if err := h.start(); err != nil {
 		if ownsMgr {
 			mgr.Close()
 		}
@@ -1241,7 +1241,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 		}
 		h.agentsChanged()
 	}
-	h.leanFromLegacy() // an old session's move to the default profile, once (legacyresume.go)
+	h.resumeFromLegacy() // an old session's move to the default profile, once (legacyresume.go)
 	// What dun is in this session, for dun session <id> info (harnessinfo.go).
 	// Not on a goroutine: a write landing after the caller closed the session
 	// (a test's temp dir removed) fails its cleanup.
@@ -1270,11 +1270,11 @@ func (h *Harness) AskAs(ctx context.Context, id, task string) (agent.TurnResult,
 	// earlier word: no settle.
 	origin := textOrigin(task)
 	if origin == originUserSet {
-		task = leanLoopText(task) // a loop's bracket names dunctl loop (leanloop.go)
+		task = loopText(task) // a loop's bracket names dunctl loop (loop.go)
 	}
 	person := origin == originPerson
 	if person {
-		h.leanPlanGoal(task) // lean: the plan's goal, from the first message (leanplanfile.go)
+		h.planGoal(task) // the plan's goal, from the first message (planfile.go)
 	}
 	ctx, end := h.interruptible(ctx)
 	defer end()
@@ -1360,10 +1360,10 @@ func (h *Harness) Close() {
 	h.markClosed()
 	h.settleClose()
 	h.netWaitClose()
-	h.leanEnd()         // lean: the plan's result file (leanimport.go)
+	h.end()             // the plan's result file (import.go)
 	h.spawnQueueClose() // nothing queued starts now (agentlimits.go)
 	h.closeAgents()
-	h.leanClose() // the control socket (leanctl.go)
+	h.close() // the control socket (ctl.go)
 	// A sync of folded history in flight gets a moment, so a one-shot run
 	// that folded does not exit before its spans reach dund.
 	if !h.isChild() && h.sessIdx != nil {

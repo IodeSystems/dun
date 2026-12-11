@@ -16,7 +16,7 @@ import (
 
 // toolKinds maps dun's tool names to ACP's kinds. A name not here is
 // "other"; an MCP server's tool ("<server>__<tool>") is looked up by its own
-// name. bash, read and write are lean's names, which the engine sends as
+// name. bash, read and write are dun's names, which the engine sends as
 // exec, file_read and file_write/file_edit (harness clientToolName); an
 // older engine sent them as they are.
 var toolKinds = map[string]sdk.ToolKind{
@@ -63,7 +63,7 @@ func argCommand(args map[string]any) string {
 }
 
 // dunctlKind is the kind of a command line that is a dunctl command (docs/
-// lean.md "Commands"): plan, recap and agent are dun's bookkeeping
+// sessions.md "Commands"): plan, recap and agent are dun's bookkeeping
 // (think); bash works on jobs (execute); mcp <server> <tool> is its tool's
 // kind. ok=false: not dunctl, or a dunctl command not named here.
 func dunctlKind(cmd string) (sdk.ToolKind, bool) {

@@ -28,7 +28,7 @@ var flagGroups = []struct {
 }{
 	{"start and sessions", []string{"setup", "continue", "resume", "new", "sessions", "tui", "p", "version"}},
 	{"model and provider", []string{"url", "model", "key", "tier-low", "tier-medium", "tier-high", "default-tier", "child-model", "child-provider", "child-effort", "timeout", "timeout-grace", "no-suggest", "rephrase", "bare"}},
-	{"workspace and isolation", []string{"workspace", "no-dir", "worktree", "docker", "docker-network", "rag", "lsp", "no-tools", "lean", "plan", "conduct", "media"}},
+	{"workspace and isolation", []string{"workspace", "no-dir", "worktree", "docker", "docker-network", "rag", "lsp", "no-tools", "plan", "conduct", "media"}},
 	{"experimental", []string{"exp-iterm-tabcontrol"}},
 	{"advanced", []string{"tier-fast", "tier-work", "tier-think", "engine", "listen", "persist", "disable-exit", "pick", "replay", "replay-speed", "input-delay", "max-gap"}},
 }
@@ -146,7 +146,8 @@ func writeUsage(w io.Writer, fs *flag.FlagSet, width int, all bool) {
 		fmt.Fprintln(w, head)
 		writeIndented(w, help+flagDefault(f, help), 6, width)
 	}
-	hidden := map[string]bool{"help-all": true}
+	// --lean: the default profile's name until 2026-12-10, still accepted.
+	hidden := map[string]bool{"help-all": true, "lean": true}
 	for n := range removedFlags {
 		hidden[n] = true // accepted, not listed
 	}

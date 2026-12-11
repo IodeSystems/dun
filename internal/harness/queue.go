@@ -458,9 +458,9 @@ func (h *Harness) BackgroundRunning() int {
 // manager already acts on or that mean nothing to a conversation, and
 // forwarding them would train the model to skim what it sees here.
 func (h *Harness) noteServerNotification(n mcpmgr.Notification) {
-	// Lean: a server's tools changed; mcpx lists them again (leanmcp.go).
+	// a server's tools changed; mcpx lists them again (mcpctl.go).
 	if n.Method == toolsListChanged {
-		h.lean.listChanged.kick(n.ServerID, func() { h.leanMCPListChanged(n.ServerID) })
+		h.control.listChanged.kick(n.ServerID, func() { h.mCPListChanged(n.ServerID) })
 		return
 	}
 	if n.Method != "notifications/message" {

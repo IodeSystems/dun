@@ -343,7 +343,7 @@ func openBrackets(s string) string {
 
 // ServerLine is a server's one line: "- <id> (<n> tools): <description>",
 // the state in place of the count when it does not run. The same form as
-// a lean session's prompt and its notices.
+// a session's prompt and its notices.
 func ServerLine(s protocol.Server) string {
 	var what string
 	switch {
@@ -374,7 +374,7 @@ func ServerLine(s protocol.Server) string {
 
 // failReason is a few stable words on why a server is not available, from
 // its state and Error: "" when nothing is known. Short and stable on
-// purpose: the line is in the prompt, and a lean session's notice is sent
+// purpose: the line is in the prompt, and a session's notice is sent
 // when a line changes, so a raw error (a port, a pid, a time) would make
 // every retry news (i_1m99g3s3m9qw91121yv5f0, 2026-12-07: the model was
 // told "gdrive (not available)" and nothing on why).

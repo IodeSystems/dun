@@ -33,11 +33,11 @@ func itemHarness(t *testing.T, f *fakeRag) (*Harness, string) {
 	return h, ws
 }
 
-// memCall is one dunctl memory call's core (leanMemoryCall); a refusal
+// memCall is one dunctl memory call's core (memoryCall); a refusal
 // comes back as its text.
 func memCall(t *testing.T, h *Harness, a map[string]any) string {
 	t.Helper()
-	out, err := h.leanMemoryCall(a)
+	out, err := h.memoryCall(a)
 	if err != nil {
 		return "memory: " + err.Error()
 	}

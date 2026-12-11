@@ -93,11 +93,11 @@ func warnShipRemoved() {
 	}
 }
 func main() {
-	// dun run as dunctl (a link named dunctl, bash's PATH in lean mode): the
+	// dun run as dunctl (a link named dunctl, bash's PATH): the
 	// model-facing commands only, over the session's control socket
-	// (leancmd.go, internal/ctl). Nothing else of dun is reachable as dunctl.
+	// (cmd.go, internal/ctl). Nothing else of dun is reachable as dunctl.
 	if isCtlName(os.Args[0]) {
-		os.Exit(leanCmd(os.Args[1:]))
+		os.Exit(cmd(os.Args[1:]))
 	}
 	// `ps --watch` on a terminal is the interactive view (internal/psview).
 	dundcli.Interactive = psview.Run
@@ -283,10 +283,10 @@ func main() {
 	noRag := flag.Bool("no-rag", false, "do not start the docs server (raglit) this run; same as --rag=false")
 	noLsp := flag.Bool("no-lsp", false, "do not start the code server (poly-lsp-mcp) this run; same as --lsp=false")
 	noTools := flag.Bool("no-tools", false, "a plain chat: the model gets no tools at all, and no tool server starts")
-	leanFlag := flag.Bool("lean", false, "alias of --profile default (a no-op: dun has one mode; --lean=false is refused). Also DUN_LEAN=1")
-	profileFlag := flag.String("profile", "", "the session's profile: default (lean mode: the tools are bash, read and write; the plan is a file and dunctl plan|agent|bash|ask|recap run through bash, docs/lean.md) (\"lean\" is an alias; the legacy profile was removed 2026-11-30 and is refused). Also DUN_PROFILE. Fixed for a session")
-	planFlag := flag.String("plan", "", "start the session with this plan `file` (docs/plan-format.md): it is checked, every problem reported with its line, and becomes the session's plan; its result is written beside it (<name>.result.json, or DUN_PLAN_RESULT) when the session ends. Lean mode; with -p and no task, the task is to carry it out")
-	conductFlag := flag.Bool("conduct", false, "conductor mode (lean): every ready step goes to a sub-agent, the main session joins their reports and closes or reopens each step. Also DUN_CONDUCT=1; DUN_CONDUCT_MAX (1, clamped to DUN_AGENTS_MAX), DUN_SUB_CONTEXT (step|step+notes|step+notes+files)")
+	profileAliasFlag := flag.Bool("lean", false, "alias of --profile default (a no-op: dun has one mode; --lean=false is refused). Also DUN_LEAN=1")
+	profileFlag := flag.String("profile", "", "the session's profile: default (the tools are bash, read and write; the plan is a file and dunctl plan|agent|bash|ask|recap run through bash, docs/sessions.md) (\"lean\" is an alias; the legacy profile was removed 2026-11-30 and is refused). Also DUN_PROFILE. Fixed for a session")
+	planFlag := flag.String("plan", "", "start the session with this plan `file` (docs/plan-format.md): it is checked, every problem reported with its line, and becomes the session's plan; its result is written beside it (<name>.result.json, or DUN_PLAN_RESULT) when the session ends. With -p and no task, the task is to carry it out")
+	conductFlag := flag.Bool("conduct", false, "conductor mode: every ready step goes to a sub-agent, the main session joins their reports and closes or reopens each step. Also DUN_CONDUCT=1; DUN_CONDUCT_MAX (1, clamped to DUN_AGENTS_MAX), DUN_SUB_CONTEXT (step|step+notes|step+notes+files)")
 	var media mediaFlag
 	flag.Var(&media, "media", "attach the image `file` (png, jpeg, gif, webp) to the task's first message; repeat for more: dun --media shot.png -p \"what is wrong here\"")
 	// `dun completion [shell]` and its `dun __complete sessions`: after the
@@ -560,7 +560,7 @@ func main() {
 	// one mode you had to ask for. `dun -p "task"` runs headless: that is the
 	// scripting path and scripts must not suddenly open a UI.
 	if *tuiFlag || (firstTask == "" && !*prog) {
-		if err := tui.RunTUI(tui.TuiOpts{Workspace: absWS, Model: *model, Url: *url, Key: effKey, Docker: resolveDockerImage(*docker), DockerNetwork: *dockerNetwork, Worktree: *worktree, Cont: *cont, Resume: *resume, DisableExit: *disableExit, Pick: *pick, Suggest: !*noSuggest, Rag: ragFlag.String(), Lsp: lspFlag.String(), Rephrase: *rephrase, Fresh: *fresh || *planFlag != "", NoDir: *noDir, NoTools: *noTools, Profile: tuiProfile(*leanFlag, *profileFlag), ItermTabs: *itermTabs, Flags: modelFlags,
+		if err := tui.RunTUI(tui.TuiOpts{Workspace: absWS, Model: *model, Url: *url, Key: effKey, Docker: resolveDockerImage(*docker), DockerNetwork: *dockerNetwork, Worktree: *worktree, Cont: *cont, Resume: *resume, DisableExit: *disableExit, Pick: *pick, Suggest: !*noSuggest, Rag: ragFlag.String(), Lsp: lspFlag.String(), Rephrase: *rephrase, Fresh: *fresh || *planFlag != "", NoDir: *noDir, NoTools: *noTools, Profile: tuiProfile(*profileAliasFlag, *profileFlag), ItermTabs: *itermTabs, Flags: modelFlags,
 			Plan: *planFlag, Conduct: *conductFlag}); err != nil {
 			fatal(err)
 		}
@@ -603,10 +603,10 @@ func main() {
 	// Every command dun runs knows the session it runs in: dun session info
 	// with no id reads it (sessioninfo.go).
 	_ = os.Setenv("DUN_SESSION_ID", sessionID)
-	// The profile (harness/lean.go): a legacy spelling is refused; the
+	// The profile (harness/profiles.go): a legacy spelling is refused; the
 	// session's meta records it, and a legacy session's move to default
 	// (legacyresume.go).
-	profWant, profAsked, perr := wantedProfile(*leanFlag, *profileFlag)
+	profWant, profAsked, perr := wantedProfile(*profileAliasFlag, *profileFlag)
 	if perr != nil {
 		fatal(perr)
 	}
@@ -659,7 +659,7 @@ func main() {
 		// There is nothing to learn by waiting: the path and branch are known
 		// the moment the worktree exists.
 		if sessionID != "" {
-			meta := harness.LoadSessionMeta(absWS, sessionID) // keeps what else it records (lean)
+			meta := harness.LoadSessionMeta(absWS, sessionID) // keeps what else it records
 			meta.WorktreePath, meta.Branch = wt.Path, wt.Branch
 			_ = harness.SaveSessionMeta(absWS, sessionID, meta)
 		}
@@ -897,12 +897,12 @@ func main() {
 	cfg.NoUserRules = os.Getenv("DUN_USER_RULES") == "0"
 	// The workspace's rules files likewise: DUN_WORKSPACE_RULES=0, not.
 	cfg.NoWorkspaceRules = os.Getenv("DUN_WORKSPACE_RULES") == "0"
-	// Lean's plan auto-advance: on, DUN_PLAN_ADVANCE=0 off (docs/lean.md).
+	// dun's plan auto-advance: on, DUN_PLAN_ADVANCE=0 off (docs/sessions.md).
 	cfg.NoPlanAdvance = harness.PlanAdvanceOff(os.Getenv("DUN_PLAN_ADVANCE"))
 	// Skill extraction (dun/skillextract.go): the skills section of
 	// dun.json, DUN_SKILL_EXTRACT over it; off by default.
 	cfg.SkillExtract = skillExtract(absWS)
-	// Conductor mode and the step sub-agents' context (dun/leanconduct.go):
+	// Conductor mode and the step sub-agents' context (dun/conduct.go):
 	// checked here, so a refused setting stops the run before a session.
 	cfg.Conduct = *conductFlag
 	if v := os.Getenv("DUN_CONDUCT_MAX"); v != "" {
@@ -1024,7 +1024,7 @@ func main() {
 				em.emit(untilEvent(h))
 			}
 		}
-		// Lean: an effort change and an auto-advance (dun/leanadvance.go).
+		// an effort change and an auto-advance (dun/advance.go).
 		cfg.OnEffort = func(n harness.EffortNote) {
 			em.emit(&proto.Effort{Level: n.Level, Asked: n.Asked, Source: n.Source, Step: n.Step})
 		}
@@ -1216,7 +1216,7 @@ func main() {
 	}
 	defer h.Close()
 
-	// --plan: the session's plan, before the first turn (leanimport.go).
+	// --plan: the session's plan, before the first turn (import.go).
 	if *planFlag != "" {
 		if err := importStartPlan(h, *planFlag); err != nil {
 			if em != nil {
@@ -1437,19 +1437,19 @@ func newAskEvent(callID, question string, options []string, multi, noCustom bool
 
 // wantedProfile resolves --profile, --lean, DUN_PROFILE and DUN_LEAN
 // (harness.ProfileWanted): the profile, and whether anything asked.
-func wantedProfile(leanFlag bool, profile string) (name string, asked bool, err error) {
-	var profSet, leanSet bool
+func wantedProfile(profileAliasFlag bool, profile string) (name string, asked bool, err error) {
+	var profSet, set bool
 	flag.Visit(func(f *flag.Flag) {
 		profSet = profSet || f.Name == "profile"
-		leanSet = leanSet || f.Name == "lean"
+		set = set || f.Name == "lean"
 	})
-	return harness.ProfileWanted(profSet, profile, leanSet, leanFlag, os.Getenv("DUN_PROFILE"), os.Getenv("DUN_LEAN"))
+	return harness.ProfileWanted(profSet, profile, set, profileAliasFlag, os.Getenv("DUN_PROFILE"), os.Getenv("DUN_LEAN"))
 }
 
 // tuiProfile is the profile name for the TUI's engine when something asked
 // for one, "" otherwise.
-func tuiProfile(leanFlag bool, profile string) string {
-	name, asked, err := wantedProfile(leanFlag, profile)
+func tuiProfile(profileAliasFlag bool, profile string) string {
+	name, asked, err := wantedProfile(profileAliasFlag, profile)
 	if err != nil {
 		fatal(err)
 	}

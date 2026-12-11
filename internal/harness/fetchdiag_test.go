@@ -21,7 +21,7 @@ func fetchDiagHarness(t *testing.T) (*Harness, string) {
 	srv := []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Autostart: true}}
 	// Use the same ws as the covered root, so files written under it are
 	// "covered" by the fake's child LSP.
-	h, _ := leanHarness(t, func(c *Config) { c.Servers = srv; c.Workspace = ws })
+	h, _ := harness(t, func(c *Config) { c.Servers = srv; c.Workspace = ws })
 	if err := h.StartServer(context.Background(), mcpserver.ServerCode); err != nil {
 		t.Fatal(err)
 	}
@@ -48,8 +48,8 @@ func TestFetchDiag(t *testing.T) {
 		t.Fatalf("no diagnostics block:\n%q\nlog:\n%s", got, string(mustRead(logPathOf(t, h))))
 	}
 	lines := strings.Split(strings.TrimPrefix(got, "diagnostics:\n  "), "\n  ")
-	if len(lines) != leanDiagMaxLines+1 {
-		t.Fatalf("capped to %d lines, want %d:\n%s", len(lines), leanDiagMaxLines+1, got)
+	if len(lines) != diagMaxLines+1 {
+		t.Fatalf("capped to %d lines, want %d:\n%s", len(lines), diagMaxLines+1, got)
 	}
 	for i, want := range []string{
 		broken + ":2: one", broken + ":3: two", broken + ":4: three", broken + ":5: four", broken + ":6: five",

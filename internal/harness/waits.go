@@ -10,7 +10,7 @@ import (
 // a parallel test would see another's value (i_1m7rcydjs33e96z8aghtwq,
 // 2026-12-07). A zero field is the default.
 type Waits struct {
-	// ServerGrace is how long Start waits for the servers (leanServerGrace).
+	// ServerGrace is how long Start waits for the servers (serverGrace).
 	ServerGrace time.Duration
 	// ExecGraceMax caps a model-set exec timeout (execGraceMax).
 	ExecGraceMax time.Duration
@@ -36,7 +36,7 @@ func orDefault(d, def time.Duration) time.Duration {
 }
 
 func (h *Harness) serverGrace() time.Duration {
-	return orDefault(h.cfg.Waits.ServerGrace, leanServerGrace)
+	return orDefault(h.cfg.Waits.ServerGrace, serverGrace)
 }
 
 func (h *Harness) execGraceMax() time.Duration {

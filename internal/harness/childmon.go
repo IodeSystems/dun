@@ -24,7 +24,7 @@ import (
 //     It settles idle only when every job it runs looks hung (the
 //     heartbeat's /proc verdict) or is blocked on stdin, and its report
 //     names those jobs.
-//   - A lean child idle with its step still [>] and its own: after
+//   - A sub-agent idle with its step still [>] and its own: after
 //     agents.idle_open seconds (default 120) it is nudged once; idle again
 //     with the step still open, the parent is woken once.
 //   - A stopped child's jobs are killed, and the stop's answer names them.
@@ -44,7 +44,7 @@ func (h *Harness) agentHeartbeat() time.Duration {
 	return time.Duration(h.nudgeKnob(nudgeAgents, "heartbeat")) * time.Minute
 }
 
-// idleOpenAfter is how long a lean child is idle with its step open before
+// idleOpenAfter is how long a sub-agent is idle with its step open before
 // the monitor acts (agents.idle_open); 0 is off.
 func (h *Harness) idleOpenAfter() time.Duration {
 	if d := h.cfg.Waits.IdleOpen; d > 0 {
@@ -215,13 +215,13 @@ func (h *Harness) killJobsOnQuit() string {
 // episode: 0 nothing, 1 nudged the child, 2 woke the parent (and stops).
 // An episode ends when the child is told something by anyone else.
 
-// idleOpenArm starts the monitor's clock for a lean child that just
+// idleOpenArm starts the monitor's clock for a sub-agent that just
 // settled idle. It does nothing once the parent was woken this episode.
 func (s *subAgent) idleOpenArm() {
-	if s.leanStep == "" || s.parent == nil {
+	if s.step == "" || s.parent == nil {
 		return
 	}
-	d := s.parent.leanRoot().idleOpenAfter()
+	d := s.parent.root().idleOpenAfter()
 	if d <= 0 {
 		return
 	}
@@ -255,19 +255,19 @@ func (s *subAgent) idleOpenResetLocked() {
 
 // stepOpen reports whether the child's step is still [>] with it as owner.
 func (s *subAgent) stepOpen() bool {
-	r := s.parent.leanRoot()
-	r.lean.mu.Lock()
-	num, ok := r.lean.steps[s.leanStep]
-	r.lean.mu.Unlock()
+	r := s.parent.root()
+	r.control.mu.Lock()
+	num, ok := r.control.steps[s.step]
+	r.control.mu.Unlock()
 	if !ok || num != s.num {
 		return false
 	}
-	pl := r.leanPlanNow()
+	pl := r.currentPlan()
 	if pl == nil {
 		return false
 	}
-	n := pl.Get(s.leanStep)
-	return n != nil && n.Status == taskgraph.Doing && n.Owner == leanChildOwner(s.num)
+	n := pl.Get(s.step)
+	return n != nil && n.Status == taskgraph.Doing && n.Owner == childOwner(s.num)
 }
 
 // idleOpenFire is the clock's end: the child is nudged, or the parent woken.
@@ -277,16 +277,16 @@ func (s *subAgent) idleOpenFire() {
 	if state != agentIdle || !s.stepOpen() {
 		return
 	}
-	r := s.parent.leanRoot()
-	r.lean.mu.Lock()
-	joining := r.lean.joining
-	r.lean.mu.Unlock()
+	r := s.parent.root()
+	r.control.mu.Lock()
+	joining := r.control.joining
+	r.control.mu.Unlock()
 	if joining > 0 { // a join's notice is still to come: look again later
 		s.idleOpenArm()
 		return
 	}
 	s.mu.Lock()
-	asked := !s.leanAskedAt.IsZero() && !s.leanAskedAt.Before(s.started)
+	asked := !s.askedAt.IsZero() && !s.askedAt.Before(s.started)
 	phase := s.idlePhase
 	if phase == 0 && asked {
 		phase = 1 // it waits on the parent's answer: nothing to nudge it about
@@ -297,7 +297,7 @@ func (s *subAgent) idleOpenFire() {
 		s.idleNudging = true
 	}
 	s.mu.Unlock()
-	step := s.leanStep
+	step := s.step
 	if phase == 0 {
 		s.tell(fmt.Sprintf("[plan] Your step %s is still open ([>], owner child %d) and you are idle. "+
 			"If it is finished, end your turn with your report; if it is not, finish it, "+

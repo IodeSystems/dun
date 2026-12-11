@@ -12,25 +12,25 @@ import (
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
-// TestLeanWritePostEditDiagnostics drives one lean write through the four
+// TestWritePostEditDiagnostics drives one write through the four
 // post-edit diagnostic paths in one flow:
 //
 //  1. Covered broken: the fake poly-lsp covers the workspace, so a broken
-//     Go file in it gets the server's diagnostics, capped to leanDiagMaxLines.
+//     Go file in it gets the server's diagnostics, capped to diagMaxLines.
 //  2. Clean: a clean file in the covered workspace gets no diagnostic line.
 //  3. Uncovered broken: the server is stopped, so fetchDiag returns "" and
 //     cheapDiag (gofmt -e) takes over; a broken Go file gets the parser's
 //     error lines, capped to cheapDiagCap.
-//  4. Time-bounded: a server that hangs past leanDiagTimeout yields no
+//  4. Time-bounded: a server that hangs past diagTimeout yields no
 //     diagnostic line; the write result is unchanged and the file is on disk.
 //     The file is .rs so cheapDiag has no check for it — the LSP is the
 //     only check, and it times out.
-func TestLeanWritePostEditDiagnostics(t *testing.T) {
+func TestWritePostEditDiagnostics(t *testing.T) {
 	h, ws := fetchDiagHarness(t)
 
 	// 1. Covered broken: the server's diagnostics, capped.
 	brokenContent := "package x\n// ERR: one\n// ERR: two\nfunc f() {\n}\n"
-	out := leanCall(t, h, "w1", "write", map[string]any{"path": "broken.go", "content": brokenContent})
+	out := dispatchCall(t, h, "w1", "write", map[string]any{"path": "broken.go", "content": brokenContent})
 	if !strings.Contains(out, "diagnostics:") {
 		t.Fatalf("covered broken: no diagnostics block:\n%q", out)
 	}
@@ -40,7 +40,7 @@ func TestLeanWritePostEditDiagnostics(t *testing.T) {
 
 	// 2. Clean: no diagnostic line.
 	cleanContent := "package x\nfunc ok() {}\n"
-	out2 := leanCall(t, h, "w2", "write", map[string]any{"path": "clean.go", "content": cleanContent})
+	out2 := dispatchCall(t, h, "w2", "write", map[string]any{"path": "clean.go", "content": cleanContent})
 	if strings.Contains(out2, "diagnostics:") {
 		t.Errorf("clean: unexpected diagnostics:\n%q", out2)
 	}
@@ -51,7 +51,7 @@ func TestLeanWritePostEditDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 	brokenGo := "package x\nfunc f() {\n" // missing closing brace: gofmt -e reports it
-	out3 := leanCall(t, h, "w3", "write", map[string]any{"path": "broken3.go", "content": brokenGo})
+	out3 := dispatchCall(t, h, "w3", "write", map[string]any{"path": "broken3.go", "content": brokenGo})
 	if !strings.Contains(out3, "diagnostics:") {
 		t.Errorf("uncovered broken (go): no diagnostics block:\n%q", out3)
 	}
@@ -63,9 +63,9 @@ func TestLeanWritePostEditDiagnostics(t *testing.T) {
 	// 4. Time-bounded: a server that sleeps past the bound yields no line.
 	//    The file is .rs so cheapDiag has no check for it; the LSP is the
 	//    only check, and it times out.
-	origTimeout := leanDiagTimeout
-	leanDiagTimeout = 100 * time.Millisecond
-	defer func() { leanDiagTimeout = origTimeout }()
+	origTimeout := diagTimeout
+	diagTimeout = 100 * time.Millisecond
+	defer func() { diagTimeout = origTimeout }()
 
 	slowLsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp",
 		fakeDiagRootEnv+"="+ws, fakeDiagSlowMs+"=500")
@@ -77,7 +77,7 @@ func TestLeanWritePostEditDiagnostics(t *testing.T) {
 	}
 
 	slowContent := "// ERR: hung\nfn main() { }\n"
-	out4 := leanCall(t, h, "w4", "write", map[string]any{"path": "slow.rs", "content": slowContent})
+	out4 := dispatchCall(t, h, "w4", "write", map[string]any{"path": "slow.rs", "content": slowContent})
 	if strings.Contains(out4, "diagnostics:") {
 		t.Errorf("time-bounded: unexpected diagnostics:\n%q", out4)
 	}
@@ -98,7 +98,7 @@ func diagRecordHarness(t *testing.T) (*Harness, func(callID string) ToolEnd) {
 	srv := []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Autostart: true}}
 	var mu sync.Mutex
 	ends := map[string]ToolEnd{}
-	h, _ := leanHarness(t, func(c *Config) {
+	h, _ := harness(t, func(c *Config) {
 		c.Servers = srv
 		c.Workspace = ws
 		c.OnToolEnd = func(e ToolEnd) { mu.Lock(); ends[e.CallID] = e; mu.Unlock() }
@@ -118,7 +118,7 @@ func diagRecordHarness(t *testing.T) (*Harness, func(callID string) ToolEnd) {
 func TestToolResultEventKeepsAppendedDiagnostics(t *testing.T) {
 	h, endOf := diagRecordHarness(t)
 	broken := "package x\n// ERR: one\nfunc f() {\n}\n"
-	out := leanCall(t, h, "d1", "write", map[string]any{"path": "broken.go", "content": broken})
+	out := dispatchCall(t, h, "d1", "write", map[string]any{"path": "broken.go", "content": broken})
 	if !strings.Contains(out, "diagnostics:") {
 		t.Fatalf("the model saw no diagnostics:\n%q", out)
 	}
@@ -141,7 +141,7 @@ func TestToolResultEventKeepsAppendedDiagnostics(t *testing.T) {
 func TestCleanWriteResultUnchangedInRecord(t *testing.T) {
 	h, endOf := diagRecordHarness(t)
 	clean := "package x\nfunc ok() {}\n"
-	out := leanCall(t, h, "d2", "write", map[string]any{"path": "clean.go", "content": clean})
+	out := dispatchCall(t, h, "d2", "write", map[string]any{"path": "clean.go", "content": clean})
 	if strings.Contains(out, "diagnostics:") {
 		t.Fatalf("clean write got diagnostics:\n%q", out)
 	}

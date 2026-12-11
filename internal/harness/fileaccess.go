@@ -164,8 +164,8 @@ func (h *Harness) fileAsk() AskFunc {
 		return nil
 	}
 	who := "Sub-agent " + h.agentPath()
-	if h.cfg.LeanStep != "" {
-		who += " (step " + h.cfg.LeanStep + ")"
+	if h.cfg.Step != "" {
+		who += " (step " + h.cfg.Step + ")"
 	}
 	return func(ctx context.Context, q string, opts []string, multi, noCustom bool, rec []string) (string, error) {
 		// Not the root's call: its replay (pendingWrapAsk) would keep the

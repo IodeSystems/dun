@@ -26,8 +26,8 @@ import (
 //     resume and a fold; a session with no file keeps it in memory.
 //     Read on first use, and again if the session's file changed (as the
 //     the journal is).
-//   - The model reaches it through the plan file and `dunctl plan` (lean,
-//     leanplanfile.go); the tools that dispatched it (plan_add and the
+//   - The model reaches it through the plan file and `dunctl plan`
+//     (planfile.go); the tools that dispatched it (plan_add and the
 //     rest) went with the legacy profile. Tests still build graphs with
 //     taskgraph's Dispatch (planCall).
 //   - A turn that begins while the plan has open nodes carries a short line
@@ -673,9 +673,9 @@ func (h *Harness) planTellOwner(id, text string) (string, error) {
 	}
 	msg := fmt.Sprintf("[control/plan] The user, about plan step %s (%q): %s\n"+
 		"Change the plan to match (write $DUN_PLAN, or dunctl plan), then carry on.", id, n.Title, text)
-	k, lean, isAgent := planChildNum(n.Owner)
+	k, stepChild, isAgent := planChildNum(n.Owner)
 	cmsg := msg // the child's
-	if lean {
+	if stepChild {
 		cmsg = fmt.Sprintf("[control/plan] The user, about step %s (%q), which you work: %s\n"+
 			"Work to it. Your step's details in $DUN_PLAN are yours to change; for anything else, say so in your report "+
 			"or ask with dunctl ask \"<question>\".", id, n.Title, text)
@@ -726,10 +726,10 @@ const planActorUser = "user"
 // planOwner is a child as a node's owner: "agent:N".
 func planOwner(num int) string { return "agent:" + strconv.Itoa(num) }
 
-// planChildNum is the child an owner names: "agent:N", or a lean step's
-// "child N" (lean true).
-func planChildNum(owner string) (num int, lean, ok bool) {
-	if k, ok := leanOwnerNum(owner); ok {
+// planChildNum is the child an owner names: "agent:N", or a plan step's
+// "child N" (stepChild true).
+func planChildNum(owner string) (num int, stepChild, ok bool) {
+	if k, ok := ownerNum(owner); ok {
 		return k, true, true
 	}
 	k, ok := planAgentNum(owner)
@@ -785,7 +785,7 @@ func (h *Harness) planShouldRelease(k int) bool {
 // planReleaseOrphans gives back the unfinished nodes of children this session
 // no longer has, or has dismissed (a resume after a crash that kept no record
 // of one). Called from restoreAgents; it does not release stopped agents,
-// because a legacy import (leanFromLegacy) needs the owner intact to reset
+// because a legacy import (resumeFromLegacy) needs the owner intact to reset
 // statuses. ReleaseOnView uses the extended condition for the TUI path.
 func (h *Harness) planReleaseOrphans() {
 	g, _ := h.planNow().store.View(context.Background())

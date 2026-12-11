@@ -408,7 +408,7 @@ func (h *Harness) applyRecapText(sp recapSpan, summary string) (string, string, 
 	carried, counts := carriedStubs(sp.Subsumes)
 	lines := append(carried, h.saveRemoved(sp.Removed, recapFileTag(sidecar))...)
 	text := withSaid(summary, sp.Said)
-	if block := stubBlockAs(lines, counts, leanStubHead); block != "" {
+	if block := stubBlockAs(lines, counts, stubHead); block != "" {
 		text = strings.TrimRight(text, "\n") + "\n\n" + block
 	}
 	now := time.Now().UnixNano()
@@ -756,14 +756,14 @@ func entryKey(e agent.Entry) string {
 // recapAdvice is the one wording, so every trigger says it the same way: the
 // reason, then the call. No `from`: the span defaults to this turn, which is
 // the commonest call and the one that cannot be misquoted.
-// recapAdviceFor is recapAdvice, or in lean (no recap tool) the same advice
-// naming dunctl recap (leanrecap.go).
+// recapAdviceFor is recapAdvice, or (no recap tool) the same advice
+// naming dunctl recap (recapctl.go).
 func (h *Harness) recapAdviceFor(detail string) string {
-	return leanRecapAdvice(detail)
+	return recapAdvice(detail)
 }
 
-// leanRecapAdvice is recapAdvice for a lean session.
-func leanRecapAdvice(detail string) string {
+// recapAdvice is recapAdvice for a session.
+func recapAdvice(detail string) string {
 	return fmt.Sprintf("Context note — %s. If you no longer need it verbatim, remove it: "+
 		"dunctl recap with the summary on stdin (what happened and what is true now), keeping anything "+
 		"still needed with --keep \"<a phrase from the call>\". Nothing is lost; it moves "+
@@ -808,7 +808,7 @@ func (h *Harness) capOnce(command, out string) string {
 	}
 	h.recapMu.Unlock()
 
-	capped := capExecOutputAs(out, command, h.spillExec, leanRead)
+	capped := capExecOutputAs(out, command, h.spillExec, toolRead)
 
 	h.recapMu.Lock()
 	if h.capped == nil {

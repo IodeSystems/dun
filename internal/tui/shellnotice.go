@@ -66,7 +66,7 @@ func noticeEntry(text string, w int) convoEntry {
 // noticeEntryAt is noticeEntry's rows, cut for w columns.
 func noticeEntryAt(text string, w int) convoEntry {
 	// A finished job's notice, read by the harness that wrote it
-	// (leanjobs.go ParseJobNotice).
+	// (jobsctl.go ParseJobNotice).
 	if n, ok := harness.ParseJobNotice(text); ok {
 		cmd := strings.TrimSpace(n.Command)
 		first, _, several := strings.Cut(cmd, "\n")

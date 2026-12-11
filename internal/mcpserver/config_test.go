@@ -778,12 +778,12 @@ func TestServerSpec_ViaRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if byID(got)["corp"].LeanMode != LeanScripted || byID(got)["db"].LeanMode != LeanDirect {
+	if byID(got)["corp"].Mode != Scripted || byID(got)["db"].Mode != Direct {
 		t.Errorf("corp %+v db %+v", byID(got)["corp"], byID(got)["db"])
 	}
 	// A project file can move it back with an explicit "direct".
 	writeJSON(t, dir, project.ProjectServersFile, `{"servers":[{"id":"corp","via":"direct"}]}`)
-	if got, _ := load(dir); byID(got)["corp"].LeanMode != LeanDirect {
+	if got, _ := load(dir); byID(got)["corp"].Mode != Direct {
 		t.Errorf("direct over shell: %+v", byID(got)["corp"])
 	}
 	writeJSON(t, dir, project.ProjectServersFile, `{"servers":[{"id":"corp","via":"sideways"}]}`)
@@ -791,7 +791,7 @@ func TestServerSpec_ViaRoundTrip(t *testing.T) {
 		t.Errorf("bad via: %v", err)
 	}
 	writeJSON(t, dir, project.ProjectServersFile, `{"servers":[{"id":"code","via":"shell"}]}`)
-	if got, err := load(dir); err != nil || byID(got)[ServerCode].LeanMode != LeanScripted {
+	if got, err := load(dir); err != nil || byID(got)[ServerCode].Mode != Scripted {
 		t.Errorf("a scripted built-in: %v", err)
 	}
 }
@@ -804,15 +804,15 @@ func TestLoadServers_Profile(t *testing.T) {
 	if _, err := PutUserServer(Spec{ID: "corp", Command: "corp-mcp", Via: ViaScripted}); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []struct{ profile, lean string }{{"", ""}, {"default", ""}, {"legacy", ""}, {"", "0"}, {"", "1"}} {
+	for _, c := range []struct{ profile, aliasEnv string }{{"", ""}, {"default", ""}, {"legacy", ""}, {"", "0"}, {"", "1"}} {
 		t.Setenv("DUN_PROFILE", c.profile)
-		t.Setenv("DUN_LEAN", c.lean)
+		t.Setenv("DUN_LEAN", c.aliasEnv)
 		got, err := LoadServers(t.TempDir(), "/ws", "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if corp := byID(got)["corp"]; corp.Via != "" || corp.LeanMode != LeanScripted || corp.Autostart {
-			t.Errorf("lean corp: %+v", corp)
+		if corp := byID(got)["corp"]; corp.Via != "" || corp.Mode != Scripted || corp.Autostart {
+			t.Errorf("corp: %+v", corp)
 		}
 	}
 }

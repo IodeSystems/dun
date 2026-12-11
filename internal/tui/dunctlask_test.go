@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// A lean session's `dunctl ask` is a bash call whose ask event opens the
+// A session's `dunctl ask` is a bash call whose ask event opens the
 // same panel ask_user's did (no ask_user tool in the session); the pick is
 // sent as the answer to that ask id, and the answered event closes it.
 func TestAsk_DunctlAskFromBash(t *testing.T) {

@@ -149,7 +149,7 @@ type Spec struct {
 	// a fresh value. Mutually exclusive with Bearer and OAuth.
 	TokenCmd string `json:"token_cmd,omitempty"`
 	// Description is the person's one line on what the server is for: a
-	// lean session's prompt lists it beside the id (harness/leanmcp.go).
+	// session's prompt lists it beside the id (harness/mcpctl.go).
 	Description string `json:"description,omitempty"`
 	// Attach names indexes the server's search role reads ("project:index")
 	// and Detach ones it does not, at this scope; the nearest scope that
@@ -299,16 +299,16 @@ func NormalizeVia(via string) (string, error) {
 	case ViaScripted, ModeScripted:
 		return ViaScripted, nil
 	}
-	return "", fmt.Errorf("mode %q: want %s or %s", via, LeanDirect, LeanScripted)
+	return "", fmt.Errorf("mode %q: want %s or %s", via, Direct, Scripted)
 }
 
-// A server's mode (Server.LeanMode), read from Via: ViaScripted (or unset
-// at every scope) is LeanScripted — reached through mcpx only; ViaDirect
-// set at a scope is LeanDirect — its tools also in the model's tool list,
+// A server's mode (Server.Mode), read from Via: ViaScripted (or unset
+// at every scope) is Scripted — reached through mcpx only; ViaDirect
+// set at a scope is Direct — its tools also in the model's tool list,
 // and still reachable through mcpx.
 const (
-	LeanScripted = "scripted"
-	LeanDirect   = "direct"
+	Scripted = "scripted"
+	Direct   = "direct"
 )
 
 // Instances a Spec.Instance may name (docs/mcp-and-tools.md, "One
@@ -369,13 +369,13 @@ type ConfigFile struct {
 	// from the session. Later layers win.
 	Skills *SkillsConfig `json:"skills,omitempty"`
 	// DefaultVia is the removed /mcp default's value: "" or ViaDirect, or
-	// ViaScripted. Read from $DUN_HOME/mcp.json by the one-time lean
-	// migration only (MigrateLeanGlobalOn, LoadDefaultVia); a server with
+	// ViaScripted. Read from $DUN_HOME/mcp.json by the one-time
+	// migration only (MigrateGlobalOn, LoadDefaultVia); a server with
 	// no mode is scripted.
 	DefaultVia string `json:"default_via,omitempty"`
-	// LeanMigrated records the lean profile's one-time migration
-	// (MigrateLeanGlobalOn): 1 once it ran. $DUN_HOME/mcp.json only.
-	LeanMigrated int `json:"lean_migrated,omitempty"`
+	// Migrated records the default profile's one-time migration
+	// (MigrateGlobalOn): 1 once it ran. $DUN_HOME/mcp.json only.
+	Migrated int `json:"lean_migrated,omitempty"`
 	// Tools overrides where dun's own tools come from: tools.<name>.path is
 	// the binary run instead of the pinned copy (tools.go). Read from
 	// $DUN_HOME/mcp.json only; a project file's is ignored.
@@ -389,7 +389,7 @@ type ConfigFile struct {
 }
 
 // LoadDefaultVia is $DUN_HOME/mcp.json's default_via, for the one-time
-// lean migration: ViaScripted or ViaDirect. Unset is ViaDirect.
+// migration: ViaScripted or ViaDirect. Unset is ViaDirect.
 func LoadDefaultVia() (string, error) {
 	path := UserServersFile()
 	f, err := ReadConfig(path)

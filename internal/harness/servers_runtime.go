@@ -75,7 +75,7 @@ type ServerState struct {
 	// Log is the newest of its activity log (serverlog.go), oldest first.
 	Log []ServerLogLine `json:"log,omitempty"`
 	// Via is an added server's placement: ViaDirect; "" for a built-in,
-	// which has no choice. A lean session's mode is LeanMode.
+	// which has no choice. A session's mode is Mode.
 	Via string `json:"via,omitempty"`
 	// Cost is what the server adds to every request: for a direct server
 	// its enabled tools' schemas (see toolTokens), for a scripted one its
@@ -99,13 +99,13 @@ type ServerState struct {
 	ViaProject string `json:"viaProject,omitempty"`
 	ViaSession string `json:"viaSession,omitempty"`
 	ViaFrom    string `json:"viaFrom,omitempty"`
-	// Lean: a lean session, whose servers are reached through mcpx; the
+	// ViaMCPX: a session, whose servers are reached through mcpx; the
 	// legacy mode (Via) does not apply.
-	Lean bool `json:"lean,omitempty"`
-	// LeanMode is a lean session's mode, mcpserver.LeanScripted or
-	// LeanDirect, read from the Via switches (ViaFrom "default": unset,
+	ViaMCPX bool `json:"lean,omitempty"`
+	// Mode is a session's mode, mcpserver.Scripted or
+	// Direct, read from the Via switches (ViaFrom "default": unset,
 	// scripted); "" in a legacy session.
-	LeanMode string `json:"leanMode,omitempty"`
+	Mode string `json:"mode,omitempty"`
 	// Instance is the resolved instance (InstanceShared, InstanceSession,
 	// InstanceAgent; a built-in's fixed one), InstanceGlobal, InstanceProject
 	// and InstanceSession the switch at each scope ("" unset), InstanceFrom
@@ -210,8 +210,8 @@ func (h *Harness) serversLocked() ([]ServerState, []mcpserver.Server) {
 			ViaProject:   s.Scopes.ViaProject,
 			ViaSession:   s.Scopes.ViaSession,
 			ViaFrom:      s.Scopes.ViaFrom,
-			Lean:         true,
-			LeanMode:     s.LeanMode,
+			ViaMCPX:      true,
+			Mode:         s.Mode,
 
 			Instance:        s.Instance,
 			InstanceGlobal:  s.Scopes.InstanceGlobal,
@@ -777,7 +777,7 @@ func (h *Harness) rebuildTools() {
 		h.useNoTools()
 		return
 	}
-	h.rebuildLean() // bash, read, write (leantools.go)
+	h.rebuild() // bash, read, write (tools.go)
 }
 
 func toolsByServer(tools []mcpmgr.MCPTool) map[string][]string {

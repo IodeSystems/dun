@@ -9,13 +9,13 @@ import (
 
 	sdk "github.com/coder/acp-go-sdk"
 
-	"github.com/iodesystems/dun/internal/leanplan"
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/proto"
 )
 
 func effortCommands(state string) *proto.Commands {
 	choices := []proto.CommandChoice{{Value: "default", Description: "the server decides"}}
-	for _, p := range leanplan.MainPoints {
+	for _, p := range planfile.MainPoints {
 		choices = append(choices, proto.CommandChoice{Value: p.Value, Description: p.Name})
 	}
 	return &proto.Commands{Items: []proto.CommandSpec{{Name: "effort", State: state, Choices: choices}}}

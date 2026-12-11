@@ -57,7 +57,7 @@ engine's memory, not in the sidecar: `/mcp map` and `/mcp unmap`
 `add` flags: `--env K=V`, `--header 'K: V'`, `--bearer T`, `--timeout S`,
 `--mode M`, `--instance I`. The rest is a URL or a command with args.
 Add `"description": "<a few words>"` to an `mcp.json` entry to say what the
-server is for (see Lean mode).
+server is for (see "Session servers").
 
 ### By hand, in the TUI: `/mcpx`
 
@@ -217,11 +217,11 @@ error (they are redacted).
   neither dund's socket nor `$DUN_HOME`, only the session socket and the
   read-only lib dir. Do not add a mount that covers `$DUN_HOME`.
 
-## Lean mode
+## Session servers
 
 - A scripted server's tools (the default) are not in the model's tool
   list; the model reaches them through bash (`dunctl mcp`, Python, JS). A
-  direct server's tools are also in the list (`docs/lean.md`), and bash
+  direct server's tools are also in the list (`docs/sessions.md`), and bash
   still reaches them. With none direct the list stays bash, read and write.
 - The system prompt gets one section, made at session start:
 

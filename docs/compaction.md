@@ -72,7 +72,7 @@ prompt estimate counts images").
   the target, which a big window never reaches (a `snow sql` session went
   65k → 230k tokens on twelve 10-20k results, every one under the 20k clip;
   aw4 i_1m99g3s3m9qw91121yv5f0, approved 2026-12-07), its stub names an
-  event_id no lean tool reads, and forcing it early (`AlwaysLOD`) stubs
+  event_id none of the model's tools reads, and forcing it early (`AlwaysLOD`) stubs
   every tool's results, reads too, at a boundary that moves every round.
 - **Rehead (`internal/harness/rehead.go`) [M].** Older copies of a re-read target become
   stubs, just before a fold, so the cache breaks once for both. Basis: 42%

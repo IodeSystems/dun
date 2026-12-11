@@ -51,7 +51,7 @@ func TestUntil_SettledPlanDoneClears(t *testing.T) {
 	defer h.Close()
 	addSteps(t, h, "one", "two")
 	for _, id := range []string{"1", "2"} {
-		if _, msg := ctlCall(t, h, h.lean.token, "plan.start", map[string]any{"id": id}); msg != "" {
+		if _, msg := ctlCall(t, h, h.control.token, "plan.start", map[string]any{"id": id}); msg != "" {
 			t.Fatal(msg)
 		}
 	}
@@ -64,7 +64,7 @@ func TestUntil_SettledPlanDoneClears(t *testing.T) {
 			return nil
 		}
 		raw, _ := json.Marshal(map[string]any{"id": string(rune('0' + k)), "account": "done it"})
-		_, _ = ctl.Call(context.Background(), h.lean.sock, ctl.Request{Method: "plan.close", Token: h.lean.token, Params: raw})
+		_, _ = ctl.Call(context.Background(), h.control.sock, ctl.Request{Method: "plan.close", Token: h.control.token, Params: raw})
 		return untilExec(k, "true")
 	}
 	if got := drive(t, h); !strings.HasPrefix(got, "plan drained") {

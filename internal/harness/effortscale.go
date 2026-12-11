@@ -8,11 +8,11 @@ import (
 
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/dunconfig"
-	"github.com/iodesystems/dun/internal/leanplan"
+	"github.com/iodesystems/dun/internal/planfile"
 )
 
 // effortscale.go: the effort scale N.F, 1.0 to 3.9 (USER 2026-12-01;
-// leanplan.ParseEffort reads it). N is the tier (1 low, 2 medium, 3 high);
+// planfile.ParseEffort reads it). N is the tier (1 low, 2 medium, 3 high);
 // F is the thinking level on the model that serves it (Carl 2026-12-09):
 // .0 thinking off, where the model can turn it off, else its lowest level;
 // .1 to .9 over the levels that model takes (scaleLadder), lowest to
@@ -44,7 +44,7 @@ var scaleDefaultLadder = []string{EffortLow, EffortMedium, EffortHigh, EffortXHi
 // with a digit (parseScale refuses one that is malformed).
 func isScale(s string) bool {
 	s = strings.TrimSpace(s)
-	return s != "" && (s[0] >= '0' && s[0] <= '9' || leanplan.IsScaleWord(s))
+	return s != "" && (s[0] >= '0' && s[0] <= '9' || planfile.IsScaleWord(s))
 }
 
 // checkScale refuses an effort that is not on the scale: a provider level
@@ -56,7 +56,7 @@ func checkScale(e string) error {
 	}
 	if _, _, err := parseScale(e); err != nil {
 		if _, ok := NormalizeEffort(e); ok && !isScale(e) {
-			return fmt.Errorf("effort %q is a provider level; efforts are on the scale now: %s", e, leanplan.EffortScaleWords)
+			return fmt.Errorf("effort %q is a provider level; efforts are on the scale now: %s", e, planfile.EffortScaleWords)
 		}
 		return err
 	}
@@ -194,8 +194,8 @@ func StoredScaleLevel(url, model, dialect string, frac int) string {
 	return scaleLevelWord(scaleLevel(ProfileOf("", model, c, 0), frac))
 }
 
-// parseScale is leanplan.ParseEffort: the tier and the decimal (-1 none).
-func parseScale(s string) (tier string, frac int, err error) { return leanplan.ParseEffort(s) }
+// parseScale is planfile.ParseEffort: the tier and the decimal (-1 none).
+func parseScale(s string) (tier string, frac int, err error) { return planfile.ParseEffort(s) }
 
 // isScaleValue says whether v is a scale value as the main session keeps
 // it: a number ("2.5", "2"). A word is not: the main value is stored as a

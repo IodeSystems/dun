@@ -72,14 +72,14 @@ func TestNudgesCmd_Table(t *testing.T) {
 	}
 }
 
-func TestNudgesCmd_LeanAndJSON(t *testing.T) {
+func TestNudgesCmd_AndJSON(t *testing.T) {
 	nudgesHome(t, "")
 	out := runNudges(t, nil, "--json", "--lean")
 	var rep nudgesReport
 	if err := json.Unmarshal([]byte(out), &rep); err != nil {
 		t.Fatalf("%v:\n%s", err, out)
 	}
-	if !rep.Lean || len(rep.Nudges) == 0 {
+	if !rep.DefaultPreset || len(rep.Nudges) == 0 {
 		t.Fatalf("%+v", rep)
 	}
 	for _, n := range rep.Nudges {
@@ -90,7 +90,7 @@ func TestNudgesCmd_LeanAndJSON(t *testing.T) {
 			}
 		case "plan-line", "recap-large":
 			if !n.On || n.OnSource != "default" {
-				t.Errorf("%s: lean changes only its preset: %+v", n.Name, n)
+				t.Errorf("%s: the profile changes only its preset: %+v", n.Name, n)
 			}
 		}
 	}
@@ -104,10 +104,10 @@ func TestNudgesCmd_LeanAndJSON(t *testing.T) {
 	if out, code := runNudgesArgs(t, nil, "--legacy"); code != 2 || !strings.Contains(out, "legacy profile was removed") {
 		t.Errorf("--legacy: code %d out %q", code, out)
 	}
-	if !strings.Contains(runNudges(t, nil), "lean preset:") {
+	if !strings.Contains(runNudges(t, nil), "default preset:") {
 		t.Error("the default profile shows the preset")
 	}
-	if !strings.Contains(runNudges(t, map[string]string{"DUN_LEAN": "1"}), "lean preset: plan-advance=on") {
+	if !strings.Contains(runNudges(t, map[string]string{"DUN_LEAN": "1"}), "default preset: plan-advance=on") {
 		t.Error("DUN_LEAN=1 shows the preset")
 	}
 }

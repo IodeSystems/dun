@@ -8,7 +8,7 @@ i_1m8fkjjp1e66t10r5x499v). The registry is the index and the config; each
 nudge's text stays next to its trigger, in the file the table names.
 
 `dun nudges` prints the table with each value in force and its source;
-`--json` for a script, `--lean` is the default profile's preset (the only mode; `--legacy` is refused, the legacy profile was removed).
+`--json` for a script, `--legacy` is refused (the legacy profile was removed); `--lean`, the old name of the default, is still accepted and changes nothing.
 
 ## Config
 
@@ -41,7 +41,7 @@ flat object per nudge: `on` and the knob values. Example:
 
 The highest source that says something wins:
 
-- on: fixed notice > an off env var (`DUN_PLAN_ADVANCE=0`) > lean preset >
+- on: fixed notice > an off env var (`DUN_PLAN_ADVANCE=0`) > default preset >
   flag > env var > file > default
 - a knob: flag (or `/context config`, for `recap-window.tokens`) > env var
   > file > default
@@ -57,7 +57,7 @@ a session's flags.
 `agents` and `jobs` are limits, not cues (`Limit` in the registry): always
 in force, `on` is not used (a file's `"on"` is listed under "not used"), the
 knobs are the setting; `dun nudges` shows `limit` in the on column.
-internal/harness/agentlimits.go; docs/lean.md "One level, and limits".
+internal/harness/agentlimits.go; docs/sessions.md "One level, and limits".
 
 ```json
 {"nudges": {"agents": {"max": 4, "notice_chars": 6000, "budget": 2000000}, "jobs": {"max": 12}}}
@@ -80,10 +80,10 @@ internal/harness/agentlimits.go; docs/lean.md "One level, and limits".
   --heartbeat 10m` (a duration or whole minutes, clamped with a note).
 - `agents.heartbeat` (5, `DUN_AGENTS_HEARTBEAT`): the same for a quiet
   sub-agent's reminder.
-- `agents.idle_open` (120 seconds, `DUN_AGENTS_IDLE_OPEN`, 0 off): a lean
-  child idle with its step still open is nudged after this long, once; idle
+- `agents.idle_open` (120 seconds, `DUN_AGENTS_IDLE_OPEN`, 0 off): a
+  sub-agent idle with its step still open is nudged after this long, once; idle
   again with the step open, the parent is woken after this long, once
-  (docs/lean.md "Children that stop working").
+  (docs/sessions.md "Children that stop working").
 
 Precedence for a limit's knob: `/limits` in this session (source
 `session`) > flag > env var > file > default. `/limits agents 4` sets it
@@ -93,10 +93,10 @@ a knob (or `<name>.on true|false` for a cue) into config.json; `dun nudges
 reset <name>.<knob>` removes it (and the entry when it is left empty). Both
 take effect in a new session; they work for every entry, not only limits.
 
-## Lean preset
+## Default preset
 
-Lean mode (docs/lean.md) is a preset over the registry, `leanNudges` in
-nudges.go: `plan-advance` on (lean's plan auto-advance, docs/lean.md
+The default profile (docs/sessions.md) is a preset over the registry, `nudges` in
+nudges.go: `plan-advance` on (dun's plan auto-advance, docs/sessions.md
 "Auto-advance"; `DUN_PLAN_ADVANCE=0` still turns it off). Nothing else
 differs from the default. The plan nudges (`plan-rounds`, `plan-fails`,
 `plan-stall`) and `asks-line` went with the legacy profile: a config entry
@@ -111,9 +111,9 @@ this turn and this turn's tool results by tool ("bash 102,000 characters in
 7 results, file_read 25,000 in 1"): one item named alone pointed at a read
 while a dozen mid-sized bash outputs made the bulk.
 
-In lean the recap cues (`recap-repeat`, `recap-large`, `recap-window`,
+The recap cues (`recap-repeat`, `recap-large`, `recap-window`,
 `whole-read`) name `dunctl recap` in place of the recap tool
-(`leanRecapAdvice`, `wholeAsideLean*`); the default wording is unchanged.
+(`recapAdvice`, `wholeAside*`).
 
 ## Events
 
@@ -143,10 +143,10 @@ On: the default. Fixed: a notice, always on, no knobs. Limit: always in force, s
 | `loop-guard` | on | ERROR: this call was NOT run (byte-identical repeat); a refusal in place of the result | repeats identical calls in a row; at repeats+ask_after the person is asked | `repeats` 3 calls (`DUN_LOOP_REPEATS`), `ask_after` 2 calls | loopguard.go |
 | `near-loop` | on | [loop] your last N calls were near-copies with the same output; reason about why, then one different experiment or another approach; at 2×calls again, firmer, and the effort steps up; from 3×calls a near-copy is NOT run | calls calls in a row, each like one of the 4 before it (same tool, arguments and result at least similarity alike) | `calls` 6 calls (`DUN_NEAR_LOOP`; 0 off), `similarity` 80 percent (50 to 100) | nearloop.go |
 | `cd-nudge` | on | Each exec starts in the project dir; cd'ing into it is not needed | an exec command that cd's into the dir it starts in, up to max lines a session | `max` 3 lines | execcd.go |
-| `effort-step-up` | on | (silent) the request's thinking budget one rung up (not its effort level); no text is sent | lean mode: after failed tool results in a row, until the step changes | `after` 2 results, `notify` 0 bool | leaneffort.go |
+| `effort-step-up` | on | (silent) the request's thinking budget one rung up (not its effort level); no text is sent | after failed tool results in a row, until the step changes | `after` 2 results, `notify` 0 bool | effortctl.go |
 | `reply-deliberation` | on | dun stopped your last reply after N tokens of working-out with no thinking and no tool call; it stays in context: act on it now (the round is stopped and run again with this) | a round streams pct of its output cap as reply text with no reasoning and no tool call | `pct` 50 percent (`DUN_REPLY_DELIBERATION_PCT`; 0 off) | deliberation.go |
-| `plan-advance` | off | [plan] step N is now yours: <title> · effort; a hand-off recommendation for a low or medium step | lean mode: a plan change leaves the parent with no [>] step and one is ready | `handoff` 1 (`DUN_PLAN_HANDOFF`; 0 drops the hand-off sentence) (`DUN_PLAN_ADVANCE=0` off) | leanadvance.go |
-| `conduct` | off | [conduct] a step's report with dun's join of it (check, files, deviations) and how to close or reopen; every step closed: verify the goal | lean mode, --conduct or DUN_CONDUCT=1: every ready step goes to a sub-agent; a child's run ends | `max` 1 agents (`DUN_CONDUCT_MAX`; clamped to `agents.max`; in a shared tree only steps whose `files:` do not overlap run at once) (`DUN_CONDUCT=1` on) | leanconduct.go |
+| `plan-advance` | off | [plan] step N is now yours: <title> · effort; a hand-off recommendation for a low or medium step | a plan change leaves the parent with no [>] step and one is ready | `handoff` 1 (`DUN_PLAN_HANDOFF`; 0 drops the hand-off sentence) (`DUN_PLAN_ADVANCE=0` off) | advance.go |
+| `conduct` | off | [conduct] a step's report with dun's join of it (check, files, deviations) and how to close or reopen; every step closed: verify the goal | --conduct or DUN_CONDUCT=1: every ready step goes to a sub-agent; a child's run ends | `max` 1 agents (`DUN_CONDUCT_MAX`; clamped to `agents.max`; in a shared tree only steps whose `files:` do not overlap run at once) (`DUN_CONDUCT=1` on) | conduct.go |
 | `agents` | limit | queued: N running (limit M), the queued start; K more sub-agents finished: dunctl agent ls; the budget refusal | a sub-agent spawn (dunctl agent run, the agent tool, the conductor); a parent turn's sub-agent notices | `max` 2 agents (`DUN_AGENTS_MAX`), `notice_chars` 4000 chars (`DUN_AGENTS_NOTICE_CHARS`), `budget` 0 tokens (`DUN_AGENTS_BUDGET`), `heartbeat` 5 minutes (`DUN_AGENTS_HEARTBEAT`, 1 to 60), `idle_open` 120 seconds (`DUN_AGENTS_IDLE_OPEN`, 0 off) | agentlimits.go, childmon.go |
 | `jobs` | limit | [jobs] it stayed in the foreground past its wait: N background jobs were running | a command outlives its wait at the limit | `max` 8 jobs (`DUN_JOBS_MAX`), `heartbeat` 5 minutes (`DUN_JOBS_HEARTBEAT`, 1 to 60) | agentlimits.go, childmon.go |
 | `memory-trigger` | off | (no model text) runs the memory fork; the person sees a line | a turn's words call for memory | - | memtrigger.go |
@@ -159,15 +159,13 @@ On: the default. Fixed: a notice, always on, no knobs. Limit: always in force, s
 | `skills-changed` | fixed | skills added, gone or edited | the skills dir changed | - | skills.go |
 | `index-failure` | fixed | [<server> index] the index failed | a code index failed | - | indexstate.go |
 | `restored-agents` | fixed | the sub-agents a resume restarted | a resumed session with agents | - | subagent.go |
-| `job-notice` | fixed | a job was handed off, or ended, with its tail | a command outlived its wait; a job ended | - | bgjob.go |
+| `job-notice` | fixed | a job was handed off, or ended, with its tail | a command outlived its wait; a job ended | - | bgjob.go, jobsctl.go |
 | `job-heartbeat` | fixed | a running job's progress | every_secs set on a job | - | bgjob.go |
-| `agent-notice` | fixed | a sub-agent's report, question or heartbeat | a child settles, asks, or reports progress | - | subagent.go |
+| `agent-notice` | fixed | a sub-agent started, or its report, question or heartbeat | a step's child starts, settles, asks, or reports progress | - | subagent.go, agents.go |
 | `aside-escalate` | fixed | an aside that waited too long wakes a turn | --aside-escalate-ms / DUN_ASIDE_ESCALATE_MS | - | asidettl.go |
 | `peer-message` | fixed | a message from another session (under dund) | a peer writes | - | peers.go |
 | `server-wake` | fixed | a tool server's message; it starts a turn only with "wake": true in mcp.json (rate limited) | a server speaks | - | serverwake.go |
-| `lean-plan-revert` | fixed | [plan] the plan file was not valid and was put back | lean: the model wrote a bad plan file | - | leanplanfile.go |
-| `lean-job-notice` | fixed | lean's job handoff and completion notices | lean: a command outlived its wait; a job ended | - | leanjobs.go |
-| `lean-agent-notice` | fixed | lean's child started and child report notices | lean: a step's child started or reported | - | leanagents.go |
+| `plan-revert` | fixed | [plan] the plan file was not valid and was put back | the model wrote a bad plan file | - | planfile.go |
 
 Notes:
 
@@ -194,5 +192,5 @@ Notes:
 - `effort-step-up` is silent: `notify` is listed, not wired to any text.
 - `memory-trigger` gives the model no text; it runs the memory fork, and
   the person sees a line.
-- `exec-clip`'s 20000 is quoted in the default and the lean system prompts,
+- `exec-clip`'s 20000 is quoted in the system prompts,
   so it is fixed here; making it a knob changes both prompts' text paths.

@@ -144,9 +144,9 @@ func gatewayStatus(s string) string {
 }
 
 // netWaitOn: the wait resumes open asks, and no session keeps asks since
-// the legacy profile went (lean has no asks ledger), so it never starts.
+// the legacy profile went (dun has no asks ledger), so it never starts.
 // Kept, with its state and turn_state's net_wait, until it resumes
-// something lean has (its plan's step).
+// something a session has (its plan's step).
 func (h *Harness) netWaitOn() bool { return false }
 
 func netWaitPath(sessionFile string) string {

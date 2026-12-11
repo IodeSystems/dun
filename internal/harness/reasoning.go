@@ -37,7 +37,7 @@ type reasoningTee struct {
 	// trace names each round's request (trace.go); nil sends none.
 	trace *tracer
 	// usage, when set, gets each round's usage once its stream ended: a
-	// child's own track of what its rounds cost (leanconduct.go).
+	// child's own track of what its rounds cost (conduct.go).
 	usage func(llm.Usage)
 	// deliberation, when set, is the content tokens a round with this
 	// output cap may stream with no reasoning and no tool call (0: off), and

@@ -178,10 +178,10 @@ func TestArgForms_NoGoDump(t *testing.T) {
 	}
 }
 
-// Lean's write {path, old, new}, which the engine names file_edit: its
+// dun's write {path, old, new}, which the engine names file_edit: its
 // diff drawn live and on a resume. Refused, its old and new are drawn from
 // the call's top-level old and new.
-func TestStepBody_LeanWriteDiff(t *testing.T) {
+func TestStepBody_WriteDiff(t *testing.T) {
 	args := map[string]any{"path": "main.go", "old": "hello", "new": "hi"}
 	res := "edited main.go: +1 -1\n@@ -4,5 +4,5 @@\n func main() {\n-\tfmt.Println(\"hello\")\n+\tfmt.Println(\"hi\")\n }"
 	live := newTUIModel(&dunProc{}, "/ws")
@@ -218,7 +218,7 @@ func TestStepBody_LeanWriteDiff(t *testing.T) {
 	}
 }
 
-// A lean section, node or plan-file write answers in words; its diff is the
+// A section, node or plan-file write answers in words; its diff is the
 // result's edits[], drawn live and on a resume (as ACP draws them).
 func TestStepBody_EditsDiff(t *testing.T) {
 	args := map[string]any{"path": "plan.md", "section": "2", "content": "new body\n"}

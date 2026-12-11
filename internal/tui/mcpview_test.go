@@ -15,19 +15,19 @@ import (
 )
 
 func tableStates() []harness.ServerState {
-	d, sc := mcpserver.LeanDirect, mcpserver.LeanScripted
+	d, sc := mcpserver.Direct, mcpserver.Scripted
 	return []harness.ServerState{
-		{ID: "playwright", Proto: "stdio", Auto: true, Via: mcpserver.ViaDirect, LeanMode: sc, ViaFrom: mcpserver.ScopeGlobal, ViaGlobal: mcpserver.ViaScripted,
+		{ID: "playwright", Proto: "stdio", Auto: true, Via: mcpserver.ViaDirect, Mode: sc, ViaFrom: mcpserver.ScopeGlobal, ViaGlobal: mcpserver.ViaScripted,
 			Global: "on", From: mcpserver.ScopeGlobal, Instance: mcpserver.InstanceShared, InstanceFrom: mcpserver.ScopeGlobal, InstanceGlobal: mcpserver.InstanceShared},
-		{ID: "figma", Proto: "http", Auto: true, Running: true, Tools: 3, Via: mcpserver.ViaDirect, LeanMode: d, ViaFrom: mcpserver.ScopeSession,
+		{ID: "figma", Proto: "http", Auto: true, Running: true, Tools: 3, Via: mcpserver.ViaDirect, Mode: d, ViaFrom: mcpserver.ScopeSession,
 			ViaSession: mcpserver.ViaDirect, Global: "off", Project: "on", From: mcpserver.ScopeProject,
 			Instance: mcpserver.InstanceAgent, InstanceSession: mcpserver.InstanceAgent, InstanceFrom: mcpserver.ScopeSession},
 		{ID: mcpserver.ServerDocs, Proto: "stdio", Global: "on", Session: "off", From: mcpserver.ScopeSession, Instance: mcpserver.InstanceShared},
 		// Mode set at global and overridden by the project; instance set at global.
-		{ID: "acme", Proto: "http", Auto: true, Via: mcpserver.ViaDirect, LeanMode: d, ViaFrom: mcpserver.ScopeProject, ViaGlobal: mcpserver.ViaScripted, ViaProject: mcpserver.ViaDirect,
+		{ID: "acme", Proto: "http", Auto: true, Via: mcpserver.ViaDirect, Mode: d, ViaFrom: mcpserver.ScopeProject, ViaGlobal: mcpserver.ViaScripted, ViaProject: mcpserver.ViaDirect,
 			Global: "on", From: mcpserver.ScopeGlobal, Instance: mcpserver.InstanceSession, InstanceGlobal: mcpserver.InstanceSession, InstanceFrom: mcpserver.ScopeGlobal},
 		// Nothing sets a mode: scripted.
-		{ID: "dflt", Proto: "http", Auto: true, Via: mcpserver.ViaDirect, LeanMode: sc, ViaFrom: mcpserver.ViaFromDefault,
+		{ID: "dflt", Proto: "http", Auto: true, Via: mcpserver.ViaDirect, Mode: sc, ViaFrom: mcpserver.ViaFromDefault,
 			Global: "on", From: mcpserver.ScopeGlobal, Instance: mcpserver.InstanceShared, InstanceFrom: mcpserver.ScopeGlobal},
 	}
 }
@@ -282,7 +282,7 @@ func TestServerBody_InWords(t *testing.T) {
 		}
 	}
 	st = harness.ServerState{ID: "vay", Auto: true, Running: true, Global: "off", Session: "on", From: mcpserver.ScopeSession,
-		Via: mcpserver.ViaDirect, LeanMode: mcpserver.LeanScripted, ViaFrom: mcpserver.ScopeProject, Tools: 112,
+		Via: mcpserver.ViaDirect, Mode: mcpserver.Scripted, ViaFrom: mcpserver.ScopeProject, Tools: 112,
 		Title: "Vay Platform", Version: "2.3.1", Instructions: "Use vay to query orders.\nPrefer batch calls."}
 	b = serverBody(st, "")
 	for _, want := range []string{"Vay Platform", "version 2.3.1", "it says: Use vay to query orders.\n  Prefer batch calls.",
@@ -297,7 +297,7 @@ func TestServerBody_InWords(t *testing.T) {
 	if b = serverBody(st, ""); !strings.Contains(b, "15 tools · scripted: ~25 tokens per request (direct would add ~6.8k) — t lists them, type to filter") {
 		t.Errorf("scripted detail:\n%s", b)
 	}
-	st.LeanMode, st.Cost = mcpserver.LeanDirect, 6800
+	st.Mode, st.Cost = mcpserver.Direct, 6800
 	if b = serverBody(st, ""); !strings.Contains(b, "15 tools · direct: ~6.8k tokens in every request — t lists them, type to filter") ||
 		strings.Contains(b, "scripted: ~") {
 		t.Errorf("direct detail:\n%s", b)
@@ -342,19 +342,19 @@ func TestMCPServersView_ReplyFlash(t *testing.T) {
 }
 
 // The mode column reads scripted (mcpx) or direct (+mcpx).
-func TestMCPServersView_LeanCell(t *testing.T) {
-	st := harness.ServerState{ID: "vay", Proto: "https", ViaFrom: mcpserver.ScopeGlobal, Lean: true, LeanMode: mcpserver.LeanScripted}
+func TestMCPServersView_Cell(t *testing.T) {
+	st := harness.ServerState{ID: "vay", Proto: "https", ViaFrom: mcpserver.ScopeGlobal, ViaMCPX: true, Mode: mcpserver.Scripted}
 	if got := mcptable.ViaCell(st); got != "scripted (mcpx)" {
-		t.Errorf("lean cell %q", got)
+		t.Errorf("cell %q", got)
 	}
-	st.LeanMode = mcpserver.LeanDirect
+	st.Mode = mcpserver.Direct
 	if got := mcptable.ViaCell(st); got != "direct (+mcpx)" {
-		t.Errorf("lean direct cell %q", got)
+		t.Errorf("direct cell %q", got)
 	}
 }
 
-// leanTable is the /mcp table on lean rows.
-func leanTable(t *testing.T, states []harness.ServerState) (*tuiModel, *bytes.Buffer) {
+// table is the /mcp table on its rows.
+func table(t *testing.T, states []harness.ServerState) (*tuiModel, *bytes.Buffer) {
 	t.Helper()
 	var buf bytes.Buffer
 	m := newTUIModel(&dunProc{stdin: bufCloser{&buf}}, "/ws")
@@ -372,17 +372,17 @@ func leanTable(t *testing.T, states []harness.ServerState) (*tuiModel, *bytes.Bu
 	return &m, &buf
 }
 
-// In lean, m cycles scripted ↔ direct where the mode is decided and the
+// M cycles scripted ↔ direct where the mode is decided and the
 // flash says what that does; i cycles only the instances valid for the
 // scope that switched the server on (D3); the detail says what m does.
-func TestMCPServersView_LeanKeys(t *testing.T) {
-	scripted := harness.ServerState{ID: "vay", Proto: "https", Auto: true, Lean: true, LeanMode: mcpserver.LeanScripted,
+func TestMCPServersView_ResolvedKeys(t *testing.T) {
+	scripted := harness.ServerState{ID: "vay", Proto: "https", Auto: true, ViaMCPX: true, Mode: mcpserver.Scripted,
 		ViaFrom: mcpserver.ViaFromDefault, From: mcpserver.ScopeGlobal, Global: "on", Instance: mcpserver.InstanceShared, InstanceFrom: mcpserver.ScopeGlobal}
 	direct := scripted
-	direct.ID, direct.LeanMode, direct.ViaFrom, direct.ViaSession = "wex", mcpserver.LeanDirect, mcpserver.ScopeSession, mcpserver.ViaDirect
+	direct.ID, direct.Mode, direct.ViaFrom, direct.ViaSession = "wex", mcpserver.Direct, mcpserver.ScopeSession, mcpserver.ViaDirect
 	direct.From, direct.Session, direct.Global = mcpserver.ScopeProject, "", "off"
 	direct.Project, direct.Instance, direct.InstanceFrom = "on", mcpserver.InstanceSession, mcpserver.ViaFromDefault
-	m, buf := leanTable(t, []harness.ServerState{scripted, direct})
+	m, buf := table(t, []harness.ServerState{scripted, direct})
 	m.pg.cur = 0
 	if got := pressKey(m, buf, "m"); got != "mcp mode vay direct --global" {
 		t.Errorf("m on scripted: %q", got)
@@ -403,14 +403,14 @@ func TestMCPServersView_LeanKeys(t *testing.T) {
 	// On at project: session, agent; never shared.
 	for cur, want := range map[string]string{"": mcpserver.InstanceSession, mcpserver.InstanceSession: mcpserver.InstanceAgent,
 		mcpserver.InstanceAgent: mcpserver.InstanceSession, mcpserver.InstanceShared: mcpserver.InstanceSession} {
-		if got := nextLeanInstance(cur, mcpserver.ScopeGlobal, mcpserver.ScopeProject); got != want {
+		if got := nextValidInstance(cur, mcpserver.ScopeGlobal, mcpserver.ScopeProject); got != want {
 			t.Errorf("on at project, %q at global: %q, want %q", cur, got, want)
 		}
 	}
-	if got := nextLeanInstance(mcpserver.InstanceAgent, mcpserver.ScopeSession, mcpserver.ScopeSession); got != "unset" {
+	if got := nextValidInstance(mcpserver.InstanceAgent, mcpserver.ScopeSession, mcpserver.ScopeSession); got != "unset" {
 		t.Errorf("agent at session: %q", got)
 	}
-	if got := nextLeanInstance(mcpserver.InstanceAgent, mcpserver.ScopeGlobal, mcpserver.ScopeGlobal); got != mcpserver.InstanceShared {
+	if got := nextValidInstance(mcpserver.InstanceAgent, mcpserver.ScopeGlobal, mcpserver.ScopeGlobal); got != mcpserver.InstanceShared {
 		t.Errorf("agent on at global: %q", got)
 	}
 	if b := serverBody(direct, ""); !strings.Contains(b, "mode: direct: its tools are in the model's tool list") || !strings.Contains(b, "prompt cache resets") {
@@ -418,41 +418,41 @@ func TestMCPServersView_LeanKeys(t *testing.T) {
 	}
 }
 
-// The mode control states its cost: in a lean session, both the detail line
+// The mode control states its cost: in a session, both the detail line
 // under the row and the m key's flash say that changing mode changes the
 // model's tool list AND resets the prompt cache — each half asserted on its
 // own, in both directions. A built-in server has no mode control, so neither
 // sentence is shown for it at all.
-func TestLeanTUIModeControlStatesCost(t *testing.T) {
+func TestTUIModeControlStatesCost(t *testing.T) {
 	// The detail line: both halves, in both directions.
 	for _, st := range []harness.ServerState{
-		{ID: "vay", Proto: "https", Lean: true, Auto: true, Running: true, LeanMode: mcpserver.LeanScripted},
-		{ID: "vay", Proto: "https", Lean: true, Auto: true, Running: true, LeanMode: mcpserver.LeanDirect},
+		{ID: "vay", Proto: "https", ViaMCPX: true, Auto: true, Running: true, Mode: mcpserver.Scripted},
+		{ID: "vay", Proto: "https", ViaMCPX: true, Auto: true, Running: true, Mode: mcpserver.Direct},
 	} {
 		b := serverBody(st, "")
 		if !strings.Contains(b, "mode: ") {
-			t.Errorf("%s: detail has no mode line:\n%s", st.LeanMode, b)
+			t.Errorf("%s: detail has no mode line:\n%s", st.Mode, b)
 			continue
 		}
 		have, change := "the model's tool list has none of them", "join the list next turn"
-		if st.LeanMode == mcpserver.LeanDirect {
+		if st.Mode == mcpserver.Direct {
 			have, change = "its tools are in the model's tool list", "leave the list next turn"
 		}
 		for _, w := range []string{have, change, "prompt cache resets"} {
 			if !strings.Contains(b, w) {
-				t.Errorf("%s detail lacks %q:\n%s", st.LeanMode, w, b)
+				t.Errorf("%s detail lacks %q:\n%s", st.Mode, w, b)
 			}
 		}
 	}
 
 	// The flash when m is pressed: both halves for the direction it switches
 	// to, and the command matches that direction.
-	scripted := harness.ServerState{ID: "vay", Proto: "https", Auto: true, Lean: true, LeanMode: mcpserver.LeanScripted,
+	scripted := harness.ServerState{ID: "vay", Proto: "https", Auto: true, ViaMCPX: true, Mode: mcpserver.Scripted,
 		ViaFrom: mcpserver.ViaFromDefault, From: mcpserver.ScopeGlobal, Global: "on"}
 	direct := scripted
-	direct.ID, direct.LeanMode = "wex", mcpserver.LeanDirect
+	direct.ID, direct.Mode = "wex", mcpserver.Direct
 	builtin := harness.ServerState{ID: harness.BuiltinPrefix + "poly-lsp", Auto: true, Running: true, From: mcpserver.ScopeGlobal}
-	m, buf := leanTable(t, []harness.ServerState{scripted, direct, builtin})
+	m, buf := table(t, []harness.ServerState{scripted, direct, builtin})
 
 	m.pg.cur = 0
 	if got := pressKey(m, buf, "m"); got != "mcp mode vay direct --global" {

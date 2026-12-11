@@ -186,8 +186,8 @@ leaves them out (the Harbor adapter's default, for repeatable runs);
 `docs/decisions.md`, "User rules files".
 
 **dun writes nothing into the repos it works on** — no `.dun/`, no
-`.gitignore` entry to ask of anyone (lean mode's plan file is in
-`$DUN_HOME` too; `docs/lean.md`). What it keeps per project lives in
+`.gitignore` entry to ask of anyone (the session's plan file is in
+`$DUN_HOME` too; `docs/sessions.md`). What it keeps per project lives in
 `$DUN_HOME/projects/<id>/` (default `~/.dun`):
 
     $DUN_HOME/projects.json                  absolute repo dir → id (minted on first sight)

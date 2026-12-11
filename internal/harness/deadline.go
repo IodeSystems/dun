@@ -203,7 +203,7 @@ func (h *Harness) noteDeadline() {
 	h.fired(nudgeDeadline)
 	pct := st.Knob([]string{"warn1", "warn2", "warn3"}[crossed])
 	text := fmt.Sprintf("[deadline] %s left of %s. %s", fmtDeadline(h.deadlineLeft()), fmtDeadline(total), deadlineAdvice(pct))
-	if jobs := h.leanJobsLs(); jobs != noJobsLine {
+	if jobs := h.jobsLs(); jobs != noJobsLine {
 		text += "\n" + jobs
 	}
 	h.AsideWith(text, AsideOpts{Key: "deadline", Tag: "deadline"})
@@ -219,7 +219,7 @@ func (h *Harness) noteDeadlinePast(total time.Duration) {
 	h.fired(nudgeDeadline)
 	text := fmt.Sprintf("[deadline] The %s time budget is spent. Tool calls from here on are not run. "+
 		"Write a short status now: what is done, what is left, and where it stands; then end the turn.", fmtDeadline(total))
-	if jobs := h.leanJobsLs(); jobs != noJobsLine {
+	if jobs := h.jobsLs(); jobs != noJobsLine {
 		text += "\nStill running:\n" + jobs
 	}
 	h.AsideWith(text, AsideOpts{Key: "deadline", Tag: "deadline", TurnScoped: true})
@@ -244,7 +244,7 @@ func (h *Harness) withDeadline(inner agent.ToolDispatcher) agent.ToolDispatcher 
 // this session (a duration counts from now), "off" clears it, "default"
 // goes back to --deadline / DUN_DEADLINE.
 func (h *Harness) DeadlineCmd(arg string) (string, error) {
-	r := h.leanRoot()
+	r := h.root()
 	d := &r.deadline
 	now := r.deadlineNow()
 	switch strings.ToLower(strings.TrimSpace(arg)) {

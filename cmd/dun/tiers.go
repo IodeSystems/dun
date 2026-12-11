@@ -11,8 +11,8 @@ import (
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/harness"
-	"github.com/iodesystems/dun/internal/leanplan"
 	"github.com/iodesystems/dun/internal/mcpserver"
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -258,7 +258,7 @@ func migrateMainEffort(fc dunconfig.DunConfig, main dunconfig.Resolved, w io.Wri
 	set := fc.ResolveTiers(tierFlags, os.Getenv, dunconfig.RepoTiers{})
 	tier := dunconfig.SessionTier(set, main.Provider, main.Model, set.Default)
 	if from, to, ok := harness.MigrateSavedEffort(tier); ok {
-		fmt.Fprintf(w, "dun: /effort's saved level %s is %s on the effort scale now (tier %s; docs/lean.md \"The main session's effort\")\n", from, to, tier)
+		fmt.Fprintf(w, "dun: /effort's saved level %s is %s on the effort scale now (tier %s; docs/sessions.md \"The main session's effort\")\n", from, to, tier)
 	}
 }
 
@@ -272,7 +272,7 @@ func mainTierModel(fc dunconfig.DunConfig, main dunconfig.Resolved, effort strin
 	if main.Model != "" {
 		return main, false
 	}
-	tier, _, err := leanplan.ParseEffort(effort)
+	tier, _, err := planfile.ParseEffort(effort)
 	if err != nil || tier == "" || !(effort[0] >= '0' && effort[0] <= '9') {
 		return main, false
 	}

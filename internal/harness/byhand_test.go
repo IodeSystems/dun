@@ -14,7 +14,7 @@ import (
 // notice waiting for the model in the queue, and no tool event shows it.
 func TestCallByHand_SameResultNotTheModels(t *testing.T) {
 	var events atomic.Int32
-	h, ws := leanHarness(t, func(c *Config) {
+	h, ws := harness(t, func(c *Config) {
 		c.OnToolStart = func(ToolStart) { events.Add(1) }
 		c.OnToolEnd = func(ToolEnd) { events.Add(1) }
 	})

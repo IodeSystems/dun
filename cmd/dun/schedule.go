@@ -492,7 +492,7 @@ func (p *peerLink) sched(ctx context.Context, req proto.SchedReq) (proto.SchedRe
 	return *rep.Sched, nil
 }
 
-// LoopList is this session's loops, for `dunctl loop` (lean).
+// LoopList is this session's loops, for `dunctl loop`.
 func (p *peerLink) LoopList(ctx context.Context) ([]harness.LoopInfo, error) {
 	rep, err := p.sched(ctx, proto.SchedReq{Action: "list"})
 	if err != nil {

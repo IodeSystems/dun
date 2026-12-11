@@ -90,7 +90,7 @@ effort" below).
   (as it cleared `model`); rename moves every facet on it.
 - `facets.main.effort` applies only when `/effort` has saved no value
   (`effort.json`), so `/effort` keeps working as before. Both are on the
-  effort scale (1.0-3.9, `docs/lean.md` "The main session's effort"); a
+  effort scale (1.0-3.9, `docs/sessions.md` "The main session's effort"); a
   provider level word there from before is migrated on load.
 - Bare `/model` opens the roles window (`tui/roles.go`): one row per role,
   its model on its provider and where it came from (`flag`, `env`, `config`,
@@ -125,7 +125,7 @@ read everywhere, a save writes the new ones), set in `config.json` beside
 `facets`, and in `/model` (a row per tier: enter its model, e its default
 effort, x reset). A tier's effort is the thinking decimal within the tier
 (`.0` its model's lowest level … `.9` its highest; a provider word there is
-legacy, written as a decimal on save; `lean.md`):
+legacy, written as a decimal on save; `sessions.md`):
 
 ```json
 "tiers": {
@@ -137,7 +137,7 @@ legacy, written as a decimal on save; `lean.md`):
 ```
 
 - A plan step's effort (the scale 1.0-3.9, or low 1.5, medium 2.5, high
-  3.5 …) picks its child's tier and the level on it: `lean.md` "Which model a step's child runs on");
+  3.5 …) picks its child's tier and the level on it: `sessions.md` "Which model a step's child runs on");
   `dunctl agent run --tier`, `--model` override it. A tier with no model
   (here: medium) is the child default: `facets.child` (legacy: no longer a
   `/model` row, still read), `--child-model` (legacy), else the session's
@@ -165,7 +165,7 @@ legacy, written as a decimal on save; `lean.md`):
   on the session's model, logged. A tier call refused before it replies is
   asked once more on the session's model. Spend from a side call on a tier
   is filed under the role `model`, as a child's is. `learn` (skill
-  extraction, `lean.md` "Skill extraction") defaults to low. Each side
+  extraction, `sessions.md` "Skill extraction") defaults to low. Each side
   call's row in the usage event carries the cost the endpoint reported
   (`cost`, `cur`, `cost_calls`).
 - `/model` shows each tier as config.json has it (the rows) and the tiers
@@ -241,10 +241,10 @@ Code: `internal/harness/spend.go`, `ledger.go`. Source: agentkit reads what a ga
   one it computed from its own list as "USD estimate"). One in-tree consumer
   per view, same figure: the session total and ledger (spend meter), `/usage`
   Spend tab (this month by model in dollars from the ledger, and tokens by
-  model; nothing to add there), and a lean step run (`stepRun.Cost`, summed from the
+  model; nothing to add there), and a plan step run (`stepRun.Cost`, summed from the
   child's rounds in its runner tee, `reasoning.go`). A model whose gateway
   reports nothing has tokens and no cost: unknown, never $0. A step run
-  records its model, provider, tier and effort beside its cost (docs/lean.md,
+  records its model, provider, tier and effort beside its cost (docs/sessions.md,
   plan-format.md), so a mixed-model run reads per model. The Harbor adapter
   takes `spend.session_cost` from the last usage event when every call
   reported one, else prices per model from `DUN_PRICES` and leaves the cost
@@ -345,7 +345,7 @@ ledger under the sub-agent's own model). The kinds:
 | `cancel` | a turn was stopped before it finished | `cause` `user` (TUI, web and ACP session/cancel all reach `Interrupt("")`), `budget`, `restart`, `other`; `reason` |
 | `turn_cap` | the Turn hit MaxTurns | `attempt` rounds, `max` |
 | `tool_error` | a tool result was an error | `tool`, `cause` `error`, `malformed_json`, `truncated`, `unknown_tool`, `warned` (node_edit landed incomplete or unvalidated). A call an interrupt cut or skipped is not one |
-| `skill_extract` | a skill extraction call ended (`lean.md` "Skill extraction") | `cause` the trigger (`churn`, `task`), `outcome` (`drafted`, `rejected`, `duplicate`, `skipped`, `failed`), `key` the draft's name, `reason`, `prompt`, `completion`, `cost`, `cur` |
+| `skill_extract` | a skill extraction call ended (`sessions.md` "Skill extraction") | `cause` the trigger (`churn`, `task`), `outcome` (`drafted`, `rejected`, `duplicate`, `skipped`, `failed`), `key` the draft's name, `reason`, `prompt`, `completion`, `cost`, `cur` |
 | `skill_review` | a draft was approved or rejected | `outcome` (`approved`, `rejected`), `key`, `cause` `user` (only the person reviews: `/skill`) |
 | `cmd_time` | a command finished | `cmd`, `ms`, `surface`: `tui` is keypress to the first frame that shows the result (`internal/tui/cmdtime.go`); `engine` is the control line's arrival to the first event that answers it (`cmd/dun/cmdtime.go`) |
 | `media` | a media limit applied to a file_read (agentkit `OnMedia`, `harness/mediapolicy.go`): scaled, or not sent | `outcome` `scaled`, `unscaled` (sent as is, the scaler failed), `off` or `refused`; `tool` the scaler (`magick`, `convert`, `ffmpeg`, `vipsthumbnail`, `stdlib`, `host` = dun's x/image, `none`); `cause` the kind (`image`, `audio`, `video`, `pdf`); `key` the file's type, `sent` what was sent; `before`, `after` bytes; `reason` |

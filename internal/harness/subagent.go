@@ -77,16 +77,16 @@ type subAgent struct {
 	parent               *Harness
 	iso                  isolation // where it works, when not in its parent's tree (subisolation.go)
 	callID               string    // the parent's agent call that spawned it, "" for one from before (agentRecord); under mu
-	// leanStep is the lean plan step it works (leanagents.go), "" for none;
+	// step is the plan step it works (agents.go), "" for none;
 	// reply its last run's whole final message (the step's report). Under mu.
-	leanStep string
-	reply    string
-	// leanAskedAt is when it last ran dunctl ask (leanls.go: waiting-on-ask
+	step  string
+	reply string
+	// askedAt is when it last ran dunctl ask (ls.go: waiting-on-ask
 	// while that is in its current run). Under mu.
-	leanAskedAt time.Time
+	askedAt time.Time
 	// track is its reads, writes and usage for its step's record
-	// (leanconduct.go).
-	track leanTrack
+	// (conduct.go).
+	track track
 
 	mu sync.Mutex
 	h  *Harness // nil for a stopped child until it is resumed
@@ -194,10 +194,10 @@ func (s *subAgent) heartbeat() {
 				line += "\nlast status: " + status
 			}
 			switch {
-			case s.leanStep != "":
-				// Lean: the dun CLI, by step (leanagents.go).
+			case s.step != "":
+				// the dun CLI, by step (agents.go).
 				line = fmt.Sprintf("step %s: child %d %s, quiet for %s. dunctl agent tell %s \"…\" gives it more; dunctl agent stop %s ends it.",
-					s.leanStep, s.num, what, roundDur(quiet), s.leanStep, s.leanStep)
+					s.step, s.num, what, roundDur(quiet), s.step, s.step)
 			case state == agentIdle:
 				line += fmt.Sprintf("\nIt is holding its context open. Give it work with "+
 					"agent({id:%d, tell:\"…\"}) or end it with agent({id:%d, dismiss:true}).", s.num, s.num)
@@ -281,8 +281,8 @@ func (s *subAgent) settleReporting(state agentState) {
 		if s.hb != nil {
 			s.hb.Spoke()
 		}
-		if s.leanStep != "" {
-			s.leanChildDone(s.leanStep) // recorded, joined under conduct, then the report (leanconduct.go)
+		if s.step != "" {
+			s.childDone(s.step) // recorded, joined under conduct, then the report (conduct.go)
 			if state == agentIdle {
 				s.idleOpenArm() // its step still open later: nudge, then the parent (childmon.go)
 			}
@@ -577,8 +577,8 @@ func childConfig(parent *Harness, num int, cc childRun, iso isolation) Config {
 	cfg.OnAgents = nil
 	cfg.OnAgentEntry = nil
 	cfg.OnJobs = nil
-	if cc.lean != nil {
-		leanChildConfig(&cfg, *cc.lean)
+	if cc.step != nil {
+		stepChildConfig(&cfg, *cc.step)
 	}
 	iso.apply(&cfg) // after the shell: an isolated child's exec is on its own tree
 	return cfg
@@ -593,16 +593,16 @@ type childRun struct {
 	// fellBack is why the model asked for is not the one this runs on
 	// (clientFor fell back to the parent's client); "" when it is.
 	fellBack string
-	// lean is a lean spawn's step and rules (leanagents.go); nil otherwise.
-	lean *leanSpawn
+	// step is a step spawn's step and rules (agents.go); nil otherwise.
+	step *stepSpawn
 }
 
-// leanStepOf is the lean step a run works, "" for none.
-func leanStepOf(r childRun) string {
-	if r.lean == nil {
+// stepOf is the plan step a run works, "" for none.
+func stepOf(r childRun) string {
+	if r.step == nil {
 		return ""
 	}
-	return r.lean.step
+	return r.step.step
 }
 
 // name is the model a child runs on, in words.
@@ -655,7 +655,7 @@ func (h *Harness) clientFor(provider, model string) (childRun, error) {
 
 // spawnAgentFor starts a child and registers it. The child is RUNNING when
 // this returns; the caller decides whether to wait for it. The only way here
-// is leanAgentStart, under spawnGated (agentlimits.go).
+// is agentStart, under spawnGated (agentlimits.go).
 // dir is where it works ("" is h's workspace; subisolation.go).
 func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, model, effort, mode, dir string) (*subAgent, error) {
 	// One level, on every path (agentlimits.go): not only because a child's
@@ -664,7 +664,7 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 		return nil, errors.New(depthRefusal())
 	}
 	// The held bound too (agentlimits.go): the gate is the only way in
-	// today (leanAgentStart), and a new path must not hold children without
+	// today (agentStart), and a new path must not hold children without
 	// bound.
 	if err := h.residentCheck(); err != nil {
 		return nil, err
@@ -773,8 +773,8 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	} else {
 		run.effort = eff.Effective
 	}
-	if ls, ok := ctx.Value(leanSpawnKey{}).(leanSpawn); ok {
-		run.lean = &ls
+	if ls, ok := ctx.Value(spawnKey{}).(stepSpawn); ok {
+		run.step = &ls
 	}
 	iso, err := h.newIsolation(mode, dir)
 	if err != nil {
@@ -788,7 +788,7 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	}
 	h.agMu.Unlock()
 
-	sa := &subAgent{leanStep: leanStepOf(run), num: num, prompt: prompt, tier: tier, note: note, model: run.model, provider: run.provider, effort: run.effort, effective: eff.Effective, effortWhy: eff.Reason, parent: h, hb: heartbeat.New(h.agentHeartbeat()), iso: iso}
+	sa := &subAgent{step: stepOf(run), num: num, prompt: prompt, tier: tier, note: note, model: run.model, provider: run.provider, effort: run.effort, effective: eff.Effective, effortWhy: eff.Reason, parent: h, hb: heartbeat.New(h.agentHeartbeat()), iso: iso}
 
 	// Start on a background context: a child outlives the TURN that spawned it
 	// (that is the whole point of an async spawn), so tying it to the caller's
@@ -827,7 +827,7 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	h.agentsChanged()
 
 	h.ledgerAgent(num, headLine(prompt, 80), "started", "") // the turn ledger (ledger.go)
-	go sa.run(runCtx, prompt+iso.brief())
+	go sa.run(runCtx, prompt+iso.brief()+rulesNotice(child))
 	go sa.heartbeat()
 	return sa, nil
 }
@@ -1584,10 +1584,10 @@ func (h *Harness) agentsChanged() {
 	h.cfg.OnAgents(h.Agents())
 }
 
-// childNames names a child's calls; a lean child writes its parent's
+// childNames names a child's calls; a sub-agent writes its parent's
 // plan file.
 func (h *Harness) childNames() *clientNames {
-	return newClientNames(h.leanPlanPath())
+	return newClientNames(h.planPath())
 }
 
 // AgentHistory returns a child's conversation as replayable items — the same

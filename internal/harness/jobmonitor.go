@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// A background job's monitor (dunctl bash monitor, leanls.go): its
+// A background job's monitor (dunctl bash monitor, ls.go): its
 // report thresholds and mute.
 
 // tuneJob applies the monitor settings given. It returns what the model is

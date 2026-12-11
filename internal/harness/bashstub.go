@@ -27,7 +27,7 @@ import (
 //     the shape target, or below a stepped boundary once a fold has happened
 //     (FoldMidLOD). On a big window (that session's was far past 230k) the
 //     target is never reached, so they never fire. Their stub also names an
-//     event_id no lean tool reads, so the stubbed middle cannot be got back.
+//     event_id none of the model's tools reads, so the stubbed middle cannot be got back.
 //     Tuning them to fire early (AlwaysLOD) would stub every tool's results,
 //     reads included, at a boundary that moves every round.
 //   - The pre-fold clip (foldclip.go) runs only just before a fold, on
@@ -77,9 +77,9 @@ const (
 // bashStubMark opens a stub.
 const bashStubMark = "[dun: old bash output, "
 
-// bashStubTools are the tools whose results this stubs: lean's bash, and
-// exec, its name outside lean.
-var bashStubTools = map[string]bool{leanBash: true, "exec": true}
+// bashStubTools are the tools whose results this stubs: dun's bash, and
+// exec, its name in the legacy profile.
+var bashStubTools = map[string]bool{toolBash: true, "exec": true}
 
 // savedTo finds the file the 20k clip saved the whole output to
 // (capExecOutputAs), so a clipped result is not saved again as its clipped self.
@@ -226,6 +226,6 @@ func bashStub(out, path string) string {
 		t = t[i+1:]
 	}
 	return fmt.Sprintf("%s%s characters, %d or more rounds old; the whole output is in %s: read it with %s({path:%q, grep:\"…\"}) or a line range]\n%s…[%s characters not shown]…\n%s",
-		bashStubMark, numfmt.Grouped(len(out)), bashStubRounds, path, leanRead, path, h,
+		bashStubMark, numfmt.Grouped(len(out)), bashStubRounds, path, toolRead, path, h,
 		numfmt.Grouped(len(out)-len(h)-len(t)), t)
 }

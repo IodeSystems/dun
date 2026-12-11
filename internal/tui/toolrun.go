@@ -520,7 +520,7 @@ func (m *tuiModel) callResult(id, tool, result string, failed *bool, edits []any
 		it.failed = toolFailed(it.tool, result)
 	}
 	// The edits the engine recorded are the call's diff when the result is
-	// not one: a lean write of a section, a node or the plan file answers
+	// not one: a write of a section, a node or the plan file answers
 	// in words.
 	if d := editsDiff(edits); d != "" && !it.failed && !isDiff(result) {
 		it.diff, it.output = d, colorizeDiff(d)

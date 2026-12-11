@@ -244,7 +244,7 @@ Tool kinds:
 An MCP server's tool (`<server>__<tool>`) is looked up by its own name.
 The default profile's `bash`, `read` and `write` reach the bridge as exec,
 file_read and file_write/file_edit (`session-events.md` "Tool calls"); the
-lean names in the table are for an older engine. An exec (or bash) call
+names in the table are for an older engine. An exec (or bash) call
 whose command is a dunctl command takes that command's kind:
 `dunctl plan …`, `dunctl recap`, `dunctl agent …` are `think`;
 `dunctl bash …` is `execute`; `dunctl mcp <server> <tool> …` is the
@@ -256,7 +256,7 @@ plan-file write (dun writes the plan itself and records its edit): exec,
 eval, node_refactor and node_rename_file change files the editor is not
 shown a diff for. On `session/load` a result with no recorded edits (a
 session from before the edits sidecar) gets its diff from its call's
-arguments: each `{old, new}` of file_edit (or lean's write) as a diff of
+arguments: each `{old, new}` of file_edit (or dun's write) as a diff of
 the two texts, a whole-file write's `content` as a new file's; a section
 or node write has none (`convert.go` `argEdits`).
 
@@ -402,7 +402,7 @@ the session's cwd: `.dun/skills`, `.claude/skills`, `~/.dun/skills`,
 
 Choosing one sends the message the TUI's `/skill <name> [text]` sends
 (`harness.SkillUse`): ``Use the skill <name> (run `dunctl skill show
-<name>` first): <text>``. The model loads it through bash, as any lean
+<name>` first): <text>``. The model loads it through bash, as any
 session does: the engine is the same as the TUI's, with `dunctl` first on
 bash's PATH, the session's `DUN_*` variables, and the project root the
 ACP cwd (checked end to end 2026-12-08: `dunctl skill ls` and `show` find
@@ -665,7 +665,7 @@ then **waiting on you**.
   open) is the plan entry and the note at the turn's end (`plan`, in
   "Updates"), at priority `medium`.
 
-dun's `ask` (an `ask_user` call, a lean session's `dunctl ask` bash call,
+dun's `ask` (an `ask_user` call, a session's `dunctl ask` bash call,
 or a file tool's question about a path outside the workspace,
 `harness/fileaccess.go`). A `dunctl ask` question is on its bash call
 (`call_id`), so the request or form names that tool call; its
@@ -761,7 +761,7 @@ config options), all `select`, in this order:
 | id | category | values | current | set sends |
 |---|---|---|---|---|
 | `model` | `model` | every saved provider's models (control `models`, as the web app's picker): one group per provider when there are several, a provider whose list failed left out; value `<provider>/<model id>` | the `settings` event's model and URL, listed even when its provider's list did not come | dund `switch_model {url, model}`: the engine restarts on the same conversation with its other flags (the web app's switchModel; the TUI's /model without saving a default) |
-| `effort` ("Thinking") | `thought_level` | the `effort` command's choices in the `commands` event: `default` (nothing sent) and the effort scale's named points, value the point and name the word with it (`1.0` "lowest (1.0)", thinking off, `1.1` low-low, `1.5` low, `1.9` low-high, `2.1` medium-low, `2.5` medium, `2.9` medium-high, `3.1` high-low, `3.5` high, `3.9` highest); each description says its tier and the level it sends on the session's model | that command's state (a value set elsewhere, `2.7`, is listed too) | control `effort <value>`: dun's /effort, which is saved for every session (docs/lean.md "The main session's effort") |
+| `effort` ("Thinking") | `thought_level` | the `effort` command's choices in the `commands` event: `default` (nothing sent) and the effort scale's named points, value the point and name the word with it (`1.0` "lowest (1.0)", thinking off, `1.1` low-low, `1.5` low, `1.9` low-high, `2.1` medium-low, `2.5` medium, `2.9` medium-high, `3.1` high-low, `3.5` high, `3.9` highest); each description says its tier and the level it sends on the session's model | that command's state (a value set elsewhere, `2.7`, is listed too) | control `effort <value>`: dun's /effort, which is saved for every session (docs/sessions.md "The main session's effort") |
 | `mode` ("Run until") | `mode` | `off`, `goal`, `plan`, `goal+plan` | the `until` event's conditions | control `until <line>` (dun's /until), with the turn cap's condition kept; `goal` waits for its text (below) |
 | `turn_cap` | `_turn_cap` (custom) | `off`, `5`, `10`, `20`, `50`, and a cap set elsewhere (the TUI's `/until turns 15`) | the `until` event's `turns` condition | control `until <line>`, with the mode's conditions kept |
 
@@ -852,7 +852,7 @@ By default each server the editor offers is connected as a dun server of
 this session: a session-scope definition (docs/mcpx.md "Scopes") laid over
 the files' ones, with the description "the editor's MCP server <name>
 (<client>)", so it is in `/mcp` and reached through mcpx (`dunctl mcp
-<id> ...`) like any server, one prompt line in lean. Its instance is
+<id> ...`) like any server, one prompt line. Its instance is
 `session`: dund does not share it with other sessions. The definition,
 with the editor's env and header values, is held in the engine's memory
 only; the bridge sends it again to a new engine.

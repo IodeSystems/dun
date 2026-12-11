@@ -243,7 +243,7 @@ func overflowHint(n OverflowNote) string {
 	}
 	// A cut write is a file too big for one reply: say how to write it in
 	// pieces with the write tool's own forms. This replaced a standing line in
-	// the lean system prompt (2026-12-05): the advice is only needed after a
+	// the system prompt (2026-12-05): the advice is only needed after a
 	// cut, and in the prompt it turned ordinary writes into several.
 	if writeCut(n.Tools) {
 		b = append(b, "Write the file in pieces: first a skeleton with every section present but short, "+
@@ -285,12 +285,12 @@ func (h *Harness) clearOverflowHints() {
 	}
 }
 
-// writeCut is whether a cut landed in a file write: lean's write, or
-// file_write / file_edit outside lean.
+// writeCut is whether a cut landed in a file write: dun's write, or
+// file_write / file_edit in the legacy profile.
 func writeCut(tools []string) bool {
 	for _, n := range tools {
 		switch n {
-		case leanWrite, "file_write", "file_edit":
+		case toolWrite, "file_write", "file_edit":
 			return true
 		}
 	}

@@ -9,11 +9,11 @@ import (
 	"github.com/iodesystems/agentkit/agent"
 )
 
-// triggerHarness is a lean root with notes and a fork runner that saves
+// triggerHarness is a root with notes and a fork runner that saves
 // with dunctl memory add.
-func triggerHarness(t *testing.T) (*Harness, *leanForkRunner) {
-	h, _, _ := leanMemHarness(t)
-	r := &leanForkRunner{}
+func triggerHarness(t *testing.T) (*Harness, *memoryForkRunner) {
+	h, _, _ := memHarness(t)
+	r := &memoryForkRunner{}
 	h.Session.Runner = r
 	return h, r
 }

@@ -57,7 +57,7 @@ func TestAddServer_ExplicitStandaloneOverScripted(t *testing.T) {
 	if _, err := h.AddServer(ctx, spec); err != nil || via() != mcpserver.ViaScripted {
 		t.Fatalf("unspecified keeps scripted: %q %v", via(), err)
 	}
-	// Scripted with instance agent is a lean server like any (mcpx reaches
+	// Scripted with instance agent is a server like any (mcpx reaches
 	// a child's own connection).
 	agent := spec
 	agent.Instance = mcpserver.InstanceAgent

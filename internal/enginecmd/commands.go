@@ -12,8 +12,8 @@ import (
 
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/harness"
-	"github.com/iodesystems/dun/internal/leanplan"
 	"github.com/iodesystems/dun/internal/mcpserver"
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/proto"
 )
@@ -387,14 +387,14 @@ func EffortWords(level string) string {
 }
 
 // effortChoices are the /effort picker's rows: default and the scale's
-// named points (leanplan.MainPoints), each with its tier and the level it
+// named points (planfile.MainPoints), each with its tier and the level it
 // sends on the session's model (harness.Harness.EffortPicker). Before the
 // harness is up, each point's name and tier.
 func effortChoices() []proto.CommandChoice {
 	h, _ := EngineHarness.Load().(*harness.Harness)
 	if h == nil {
 		out := []proto.CommandChoice{{Value: harness.EffortDefault, Description: EffortWords(harness.EffortDefault)}}
-		for _, p := range leanplan.MainPoints {
+		for _, p := range planfile.MainPoints {
 			out = append(out, proto.CommandChoice{Value: p.Value, Description: p.Name})
 		}
 		return out

@@ -90,7 +90,7 @@ func uriPath(u string) string {
 // question it waits on from other waiting, so every such node is plain
 // waiting.
 //
-// A doing step a child owns ("child N", a lean step; "agent:N", a plan
+// A doing step a child owns ("child N", a plan step; "agent:N", a plan
 // node) says the child's state from agents, as of now: "(child 2:
 // working)", "(child 2: waiting on job, 12m)", "(child 2: idle)". The turn
 // may end while children work (USER 2026-12-01), so the entry shows whether
@@ -238,7 +238,7 @@ func waitingNote(p *proto.Plan) string {
 	return "Waiting on you:\n" + strings.Join(lines, "\n")
 }
 
-// childOwner is the child number in a step's owner line: "child N" (lean)
+// childOwner is the child number in a step's owner line: "child N"
 // or "agent:N" (a plan node).
 func childOwner(owner string) (int, bool) {
 	rest, ok := strings.CutPrefix(owner, "child ")
@@ -399,7 +399,7 @@ func replayItems(items []proto.HistoryItem, cwd string) []sdk.SessionUpdate {
 }
 
 // argEdits are the edits a file tool's arguments say it made: each {old,
-// new} of file_edit (edits[], or old and new; lean's write with old and
+// new} of file_edit (edits[], or old and new; dun's write with old and
 // new) as a diff of the two texts, and a whole-file write's content as a
 // new file's. None for any other call, or a path that is not a file's
 // ("$DUN_PLAN"): a section or node write's content is a part of the file.

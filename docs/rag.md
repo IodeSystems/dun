@@ -504,8 +504,8 @@ wiring), `internal/harness/notify.go` (the groups' kind and pointer).
 - **`/rag on`.** The docs server no longer ingests the workspace
   (`workspace.open` is skipped while code search is on): the workspace is
   dund's. `/rag workspace` matters only with code search off.
-- **Lean: `dunctl search`.** The lean profile's search over code, docs, notes
-  and the session's folds (`internal/harness/leansearch.go`, docs/lean.md):
+- **`dunctl search`.** The search over code, docs, notes
+  and the session's folds (`internal/harness/search.go`, docs/sessions.md):
   one rag_search per index with the workspace as `Root`, `--path` as a
   `PathPrefix` of its literal directory head plus a glob filter, hits shown
   as `path:start-(end-1) symbol [score] snippet`. `DUN_CODE_SEARCH=0` takes
@@ -559,7 +559,7 @@ USER 2026-11-17. Code: `internal/harness/sessionindex_dund.go`, `internal/ragd/r
 ## Built: search priority (session set)
 
 Decided (USER 2026-11-30); `internal/harness/ragboost.go`. The root and every
-child note the files they read or write (`withLeanTrack`) in one set on the
+child note the files they read or write (`withTrack`) in one set on the
 root. `dunctl search` (code and docs) asks raglit for 3x the hits, multiplies
 a touched file's hits by 1.5 (written) or 1.3 (read), the excess over 1
 halving every 10 turns, sorts (stable) and cuts: no raglit change. Not yet:
@@ -683,7 +683,7 @@ d      closed sessions' history: 30 → 60 days for every project; ...
 ## Built: search priority (session set)
 
 Decided (USER 2026-11-30); `internal/harness/ragboost.go`. The root and every
-child note the files they read or write (`withLeanTrack`) in one set on the
+child note the files they read or write (`withTrack`) in one set on the
 root. `dunctl search` (code and docs) asks raglit for 3x the hits, multiplies
 a touched file's hits by 1.5 (written) or 1.3 (read), the excess over 1
 halving every 10 turns, sorts (stable) and cuts: no raglit change. Not yet:

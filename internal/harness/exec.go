@@ -156,14 +156,14 @@ func capExecOutput(out, command string, spill func(command, output string) strin
 	return capExecOutputAs(out, command, spill, "file_read")
 }
 
-// CapExecOutput is the foreground clip in lean's words, for output dun ran
+// CapExecOutput is the foreground clip in dun's words, for output dun ran
 // on the model's behalf outside a tool call (dund's loop gates).
 func CapExecOutput(out, command string, spill func(command, output string) string) string {
-	return capExecOutputAs(out, command, spill, leanRead)
+	return capExecOutputAs(out, command, spill, toolRead)
 }
 
 // capExecOutputAs is capExecOutput whose note names read, the read tool
-// (lean's is read).
+// (dun's is read).
 func capExecOutputAs(out, command string, spill func(command, output string) string, read string) string {
 	if len(out) <= execInlineMax {
 		return out
@@ -821,19 +821,19 @@ type DockerExec struct {
 	Live func() []string
 	// Env is passed to the container (-e): DUN_HARNESS names a file in TmpDir.
 	Env []string
-	// LeanBin is the host's dun binary (static), mounted read-only as
-	// /usr/local/bin/dunctl (LeanCtlPath) for lean mode's dunctl; JobsDir is
-	// lean mode's jobs dir, mounted read-write at its own path (its .in
+	// Bin is the host's dun binary (static), mounted read-only as
+	// /usr/local/bin/dunctl (CtlPath) for the session's dunctl; JobsDir is
+	// the session's jobs dir, mounted read-write at its own path (its .in
 	// FIFOs take input). "" mounts nothing.
-	LeanBin, JobsDir string
-	// PlanDir is lean mode's plan dir ($DUN_PLAN's, in DUN_HOME), mounted
+	Bin, JobsDir string
+	// PlanDir is the session's plan dir ($DUN_PLAN's, in DUN_HOME), mounted
 	// read-write at its own path, so bash in here edits the plan file.
 	PlanDir string
 }
 
-// LeanCtlPath is where a container has dunctl: on the image's PATH, and
+// CtlPath is where a container has dunctl: on the image's PATH, and
 // under that name only (run as dunctl, the binary is the model-facing CLI).
-const LeanCtlPath = "/usr/local/bin/dunctl"
+const CtlPath = "/usr/local/bin/dunctl"
 
 // runArgs builds the `docker run` argv for one command in a container called
 // name.
@@ -860,8 +860,8 @@ func (d DockerExec) runArgs(name, command string) []string {
 	if d.TmpDir != "" {
 		args = append(args, "-v", d.TmpDir+":"+d.TmpDir+":ro")
 	}
-	if d.LeanBin != "" {
-		args = append(args, "-v", d.LeanBin+":"+LeanCtlPath+":ro")
+	if d.Bin != "" {
+		args = append(args, "-v", d.Bin+":"+CtlPath+":ro")
 	}
 	if d.JobsDir != "" {
 		args = append(args, "-v", d.JobsDir+":"+d.JobsDir)
@@ -1220,7 +1220,7 @@ type execArgs struct {
 	Command string
 	Timeout *int
 	Stdin   bool
-	// Heartbeat is the job's reminder interval if it becomes one (lean's
+	// Heartbeat is the job's reminder interval if it becomes one (dun's
 	// bash; childmon.go), "" the session's.
 	Heartbeat string
 }

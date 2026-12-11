@@ -457,11 +457,11 @@ func TestPlan_ArchiveNotKeptWhenSaveFails(t *testing.T) {
 
 // setParent makes a started harness act as a child (isChild) from here on,
 // or a root again with nil. It first waits out what Start and the last turn
-// left running that reads h.parent: the lean MCP announce and the turn's
+// left running that reads h.parent: the MCP announce and the turn's
 // trigger goroutine. Setting it under them was a data race
 // (i_1m8akc8k1a2gjby8zfe0y7, i_1m7x2eyh3ds49p8tnnts27, 2026-12-07).
 func setParent(h, parent *Harness) {
-	h.lean.announcing.Wait()
+	h.control.announcing.Wait()
 	h.WaitTriggers()
 	h.parent = parent
 }

@@ -20,7 +20,7 @@ func importStartPlan(h *harness.Harness, path string) error {
 	if err != nil {
 		return fmt.Errorf("--plan: %w", err)
 	}
-	out, err := h.LeanPlanImport(string(b), path, false)
+	out, err := h.PlanImport(string(b), path, false)
 	if err != nil {
 		return fmt.Errorf("--plan %s: %w", path, err)
 	}
@@ -53,7 +53,7 @@ func planImportCmd(h *harness.Harness, action string) string {
 		}
 		p.Text = string(b)
 	}
-	out, err := h.LeanPlanImport(p.Text, p.Path, p.Replace)
+	out, err := h.PlanImport(p.Text, p.Path, p.Replace)
 	if err != nil {
 		return err.Error()
 	}

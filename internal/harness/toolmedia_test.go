@@ -37,9 +37,9 @@ func TestWrappersKeepMediaParts(t *testing.T) {
 		{"files", func(d agent.ToolDispatcher) agent.ToolDispatcher {
 			return withFiles(d, ts, nil, h, h.readWhole, report)
 		}},
-		{"leancap", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withLeanCap(d, h) }},
-		{"leanwatch", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withLeanWatch(d, h) }},
-		{"leantrack", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withLeanTrack(d, h) }},
+		{"cap", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withCap(d, h) }},
+		{"watch", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withWatch(d, h) }},
+		{"track", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withTrack(d, h) }},
 		{"liftedqueue", func(d agent.ToolDispatcher) agent.ToolDispatcher { return withLiftedQueue(d, h) }},
 		{"requiredargs", func(d agent.ToolDispatcher) agent.ToolDispatcher {
 			return withRequiredArgs(d, func() []llm.ToolDef { return nil })

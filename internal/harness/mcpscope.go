@@ -117,8 +117,8 @@ func (h *Harness) reconcileServers(ctx context.Context, restart map[string]bool)
 	for _, s := range next {
 		now[s.ID] = s
 	}
-	// dun connects every server that is on, whatever its lean mode: the
-	// mode changes only what the model is offered (leanmcp.go).
+	// dun connects every server that is on, whatever its mode: the
+	// mode changes only what the model is offered (mcpctl.go).
 	direct := func(s mcpserver.Server, ok bool) bool { return ok && s.Autostart }
 	// Stops first, so the starts see the new set.
 	freshRestart := map[string]bool{}
@@ -264,7 +264,7 @@ func (h *Harness) SetServerVia(ctx context.Context, id, scope, via string) (stri
 	case "": // unset: the next scope down; at global, scripted
 	case mcpserver.ViaDirect, mcpserver.ViaScripted:
 	default:
-		return "", fmt.Errorf("mode %q: want %s or %s", via, mcpserver.LeanDirect, mcpserver.LeanScripted)
+		return "", fmt.Errorf("mode %q: want %s or %s", via, mcpserver.Direct, mcpserver.Scripted)
 	}
 	path, err := h.writeScope(id, scope,
 		func(s *mcpserver.Spec) { s.Via = via },
@@ -300,7 +300,7 @@ func (h *Harness) SetServerInstance(ctx context.Context, id, scope, instance str
 	default:
 		return "", fmt.Errorf("instance %q: want %s, %s or %s", instance, mcpserver.InstanceShared, mcpserver.InstanceSession, mcpserver.InstanceAgent)
 	}
-	if instance == mcpserver.InstanceShared && !mcpserver.LeanInstanceValid(s.Autostart, s.Scopes.OnFrom, instance) {
+	if instance == mcpserver.InstanceShared && !mcpserver.InstanceValid(s.Autostart, s.Scopes.OnFrom, instance) {
 		return "", fmt.Errorf("%s is on at %s scope, so its connection is that scope's own: instance %s or %s (shared is for a server on at global)",
 			id, s.Scopes.OnFrom, mcpserver.InstanceSession, mcpserver.InstanceAgent)
 	}

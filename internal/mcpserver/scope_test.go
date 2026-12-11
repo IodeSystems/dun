@@ -52,8 +52,8 @@ func TestResolve_SessionOverProjectOverGlobal(t *testing.T) {
 	}
 	// Via resolves the same way, independently.
 	via := map[string]SessionServer{"x": {Via: ViaScripted}}
-	if s := get(via); s.LeanMode != LeanScripted || s.Scopes.ViaFrom != ScopeSession || s.Scopes.OnFrom != ScopeProject {
-		t.Fatalf("via: %+v %q", s.Scopes, s.LeanMode)
+	if s := get(via); s.Mode != Scripted || s.Scopes.ViaFrom != ScopeSession || s.Scopes.OnFrom != ScopeProject {
+		t.Fatalf("via: %+v %q", s.Scopes, s.Mode)
 	}
 	// Unset at project: the global value again, and the stub entry is gone.
 	if _, err := UpdateLocalServer(dir, "x", func(s *Spec) { s.Autostart = nil }); err != nil {
@@ -153,12 +153,12 @@ func TestResolve_ExistingFilesKeepTheirMeaning(t *testing.T) {
 	}
 	for _, id := range order {
 		o, n := old[id], now[id]
-		mode := LeanScripted
+		mode := Scripted
 		if via, _ := NormalizeVia(o.Via); o.Via != "" && via == "" {
-			mode = LeanDirect
+			mode = Direct
 		}
-		if wantOn := o.Autostart != nil && *o.Autostart; n.Autostart != wantOn || n.LeanMode != mode {
-			t.Errorf("%s: on %v mode %q, was on %v mode %q", id, n.Autostart, n.LeanMode, wantOn, mode)
+		if wantOn := o.Autostart != nil && *o.Autostart; n.Autostart != wantOn || n.Mode != mode {
+			t.Errorf("%s: on %v mode %q, was on %v mode %q", id, n.Autostart, n.Mode, wantOn, mode)
 		}
 		for _, tool := range []string{"t1", "t2", "t3", "search_figures", "search"} {
 			on, _, _ := n.ToolState(tool)

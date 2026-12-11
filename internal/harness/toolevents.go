@@ -26,8 +26,8 @@ type ToolStart struct {
 	// Agent is the sub-agent an agent call acts on (args.id); 0 for a
 	// spawn, whose number ToolEnd carries, and for any other tool.
 	Agent int
-	// Alias is the name the model sent when lean ran the call as another
-	// tool (shell as bash): Tool is lean's name. "" otherwise.
+	// Alias is the name the model sent when dun ran the call as another
+	// tool (shell as bash): Tool is dun's name. "" otherwise.
 	Alias string
 }
 
@@ -110,7 +110,7 @@ func (c *toolCur) frameLocked(match func(*toolFrame) bool) *toolFrame {
 }
 
 // appendShown adds text to call id's shown result, when a reporter gave
-// one: what a wrapper adds after the call (a lean plan notice) is in the
+// one: what a wrapper adds after the call (a plan notice) is in the
 // tool_result event too, as the model got it.
 func (c *toolCur) appendShown(id, text string) {
 	c.mu.Lock()
@@ -162,17 +162,17 @@ func withToolEvents(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher
 		}
 		var args map[string]any
 		_ = json.Unmarshal([]byte(tc.Function.Arguments), &args)
-		// The client's name (lean's write as file_write or file_edit); the
+		// The client's name (dun's write as file_write or file_edit); the
 		// frame keeps the dispatched one, which the reporters name.
 		name, alias := tc.Function.Name, ""
-		if v, ok := h.leanAlias.LoadAndDelete(tc.ID); ok { // withLeanNames ran it as another tool
+		if v, ok := h.alias.LoadAndDelete(tc.ID); ok { // withNames ran it as another tool
 			alias = v.(string)
 		}
-		if name == leanWrite {
-			name = clientToolName(name, args, h.leanPlanPath())
+		if name == toolWrite {
+			name = clientToolName(name, args, h.planPath())
 		}
-		if a, ok := h.leanAskClient(name, tc.Function.Arguments); ok {
-			name, args = "ask_user", a // the ask panel is its row (leanask.go)
+		if a, ok := h.askClient(name, tc.Function.Arguments); ok {
+			name, args = "ask_user", a // the ask panel is its row (askctl.go)
 		}
 		if start != nil {
 			start(ToolStart{CallID: tc.ID, Tool: name, Args: args, Agent: agentArgID(name, args), Alias: alias})

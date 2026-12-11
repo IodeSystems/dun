@@ -305,7 +305,7 @@ func (l *rulesLoader) homeName(p string) string {
 // loadRules is the session's rules: the user's files unless NoUserRules,
 // then the workspace's unless NoWorkspaceRules, then the files /rules add
 // made root files. A child has its parent's Config, so the same, except a
-// lean child (lean.go: rules off unless its step says rules: workspace).
+// sub-agent (profiles.go: rules off unless its step says rules: workspace).
 func (h *Harness) loadRules() rulesSet {
 	return loadRulesAdded(h.Workspace(), !h.cfg.NoUserRules, !h.cfg.NoWorkspaceRules, h.rulesAdds())
 }

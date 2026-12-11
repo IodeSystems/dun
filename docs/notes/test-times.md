@@ -94,7 +94,7 @@ What a parallel test may not do (parallel_test.go says it too):
   harness's own env reads go through Config.Getenv (withEnv).
 - Set a package var. Timings a test shortens are Config.Waits (server
   grace, exec grace cap, "still" ticker, idle-open, child job poll,
-  list_changed delay); the dunctl binary is Config.LeanBin (withDun).
+  list_changed delay); the dunctl binary is Config.Bin (withDun).
 - Write the global home: the user server list, global notes and
   strategies, extensions, rag sources. A parallel test reading the shared
   home would see them (an extra "strategies" index sync failed

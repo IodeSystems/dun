@@ -389,8 +389,8 @@ func TestTurnErr_LiveTurnIsUntouched(t *testing.T) {
 // total and the heavy hint say so.
 func TestServerListing_ScriptedCostIsItsLine(t *testing.T) {
 	out := serverListing([]harness.ServerState{
-		{ID: "gdrive", Running: true, Via: mcpserver.ViaDirect, LeanMode: mcpserver.LeanScripted, Tools: 15, Cost: 25, DirectCost: 6800},
-		{ID: "dir", Running: true, Via: mcpserver.ViaDirect, LeanMode: mcpserver.LeanDirect, Tools: 15, Cost: 6800, DirectCost: 6800},
+		{ID: "gdrive", Running: true, Via: mcpserver.ViaDirect, Mode: mcpserver.Scripted, Tools: 15, Cost: 25, DirectCost: 6800},
+		{ID: "dir", Running: true, Via: mcpserver.ViaDirect, Mode: mcpserver.Direct, Tools: 15, Cost: 6800, DirectCost: 6800},
 	})
 	for _, want := range []string{"15 tools · scripted: ~25 tokens per request (direct would add ~6.8k)",
 		"15 tools · direct: ~6.8k tokens in every request", "added to every request: ~6.8k tokens, from 2 running servers",

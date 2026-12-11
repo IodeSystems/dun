@@ -9,7 +9,7 @@ Other docs: `README.md` (use), `decisions.md` (why the code is the way it is),
 `event-protocol.md` (engine wire format), `mid-turn-messages.md`,
 `tui-architecture.md`, `node_query.md` (tool cheat sheet),
 `sessions-and-dund.md`, `session-events.md`, `providers-and-cost.md`, `mcp-and-tools.md`,
-`memory.md`, `scheduling.md`, `acp.md` (editors over ACP), `lean.md` (lean mode),
+`memory.md`, `scheduling.md`, `acp.md` (editors over ACP), `sessions.md` (sessions, the plan, sub-agents),
 `nudges.md` (every cue dun injects, and its config).
 
 ## What dun composes
@@ -55,7 +55,7 @@ engine: `dun --engine` — one process per session (internal/harness/harness.go)
   dund reports another live session of its owner, or one messages it.
 - Tool servers are sibling MCP servers bridged into one session. A server is
   scripted (the default: bash reaches it through mcpx, its schemas out of the
-  prompt) or direct (its tools also in the model's list); see `lean.md`.
+  prompt) or direct (its tools also in the model's list); see `sessions.md`.
   mcpshell and its `eval` were removed (`decisions.md`, "mcpshell and eval
   removed").
 - Servers are declarative: built-in defaults, then `dun.json` (committed,

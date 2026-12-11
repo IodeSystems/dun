@@ -190,7 +190,7 @@ func (c *mcpCLI) conn() (*mcpConn, error) {
 		return &mcpConn{kind: "session", sock: env.Sock, token: env.Token, session: env.Session}, nil
 	}
 	if c.getenv("DUN_SESSION_ID") != "" {
-		return nil, exitWith(protocol.ExitNoSocket, errors.New("a dun session's command with no $DUN_CTL (a lean session's) does not use your dund's socket"))
+		return nil, exitWith(protocol.ExitNoSocket, errors.New("a dun session's command with no $DUN_CTL (a session's) does not use your dund's socket"))
 	}
 	if c.getenv("DUN_HOME") != "" {
 		c.home = c.getenv("DUN_HOME")
@@ -325,7 +325,7 @@ func (c *mcpCLI) list(ctx context.Context, id string, asJSON, full bool) error {
 		}
 		return nil
 	}
-	// One line a server, as dunctl mcp and a lean session's prompt print it.
+	// One line a server, as dunctl mcp and a session's prompt print it.
 	fmt.Fprintln(c.stdout, "MCP servers (dun mcp tools <server> lists a server's tools; dun mcp status for state and auth):")
 	for _, s := range r.Servers {
 		fmt.Fprintln(c.stdout, mcpxcli.ServerLine(s))
@@ -641,13 +641,13 @@ func (c *mcpCLI) knownServer(id string) bool {
 // DUN_SESSION_TOKEN.
 //
 // The session's half is mcp.scope (docs/mcpx-protocol.md), handled by
-// harness.MCPScope (registered in internal/harness/leanmcp.go).
+// harness.MCPScope (registered in internal/harness/mcpctl.go).
 func (c *mcpCLI) sessionEdit(ctx context.Context, e mcpEdit) error {
 	env := ctlpkg.FromEnv(e.Session, c.getenv)
 	if env.Sock == "" {
 		who := "this command is in no dun session"
 		if e.Session != "" {
-			who = "no socket for session " + e.Session + " (a lean session's)"
+			who = "no socket for session " + e.Session + " (a session's)"
 		}
 		return exitWith(protocol.ExitNoSocket, errors.New(who+": --session edits go to the session; use --global or --project here"))
 	}

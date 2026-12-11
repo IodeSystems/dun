@@ -68,7 +68,7 @@ func TestSkillDrafts_DunctlListsOnly(t *testing.T) {
 	h, _ := skillHarness(t, "churn", goodDraft)
 	h.skillHold(skillEpisode{Trigger: "churn", Fails: 3, Fix: skillCall{Tool: "exec"}})
 	h.skillFlush(context.Background())
-	tok := h.lean.token
+	tok := h.control.token
 	if out, msg := ctlCall(t, h, tok, "skill.drafts", nil); msg != "" || !strings.Contains(out, "bisect-failing-build") {
 		t.Fatalf("drafts: %q %q", out, msg)
 	}

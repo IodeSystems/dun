@@ -83,22 +83,22 @@ existing files load (`TestResolve_ViaShellLoadsAsScripted`). mcpshell, the
 - Servers other than the built-ins get tool names `<id>__<tool>` (two
   servers may share a tool name). Built-in names stay unprefixed.
 
-## Lean: switches own connections, mode only exposes (2026-11-30)
+## Switches own connections, mode only exposes (2026-11-30)
 
-Lean per-server mode: `docs/lean.md`, `docs/decisions.md`. The legacy
+Per-server mode: `docs/sessions.md`, `docs/decisions.md`. The legacy
 profile was retired; this is the model dun follows.
 
 - **on/off owns the connection.** The switch at each scope (global, project,
-  session, run flag) starts and stops it. Unset global is off in lean (D6);
+  session, run flag) starts and stops it. Unset global is off (D6);
   the mode no longer feeds on/off.
 - **Mode never reconnects.** `via`: shell or unset = scripted (mcpx only),
   direct = also in the model's tool list. Changing it is 0 stops, 0 starts
-  (`TestLeanMode_ExposureOnlyNoChurn`); only the
+  (`TestMode_ExposureOnlyNoChurn`); only the
   list and the prompt change. Built-ins take either mode (D4); an agent
   instance takes either mode.
 - **Instance change = stop + start.** Another connection.
 - **Instance validity (D3)**, by the scope that switched the server on
-  (`mcpserver.LeanInstanceValid`):
+  (`mcpserver.InstanceValid`):
 
   | on at | shared | session | agent |
   |---|---|---|---|
@@ -107,12 +107,12 @@ profile was retired; this is the model dun follows.
 
   The setter refuses shared for a server on below global and says why. A
   stored shared runs as session. A built-in keeps its fixed instance.
-- **D6 migration.** Lean once read unset global as on for a scripted
-  server. It now reads unset as off. `MigrateLeanGlobalOn` runs once at a
-  lean root's start: each server on at global only for being scripted gets
+- **D6 migration.** The default profile once read unset global as on for a scripted
+  server. It now reads unset as off. `MigrateGlobalOn` runs once at a
+  root's start: each server on at global only for being scripted gets
   an explicit global on; `lean_migrated: 1` in `$DUN_HOME/mcp.json` records
   it and it never runs again. Only the global layer is read.
-- **`/mcp mode`** in lean takes `direct|scripted|unset` and replies with the
+- **`/mcp mode`** takes `direct|scripted|unset` and replies with the
   effect, or that the mode is unchanged. TUI `m` cycles scripted and direct
   where the mode is decided; `i` cycles only the instances valid for the
   enabling scope.
@@ -188,10 +188,10 @@ unset it.
 
 **Default mode.** A server no scope sets a mode for is scripted. The
 global default `/mcp default standalone|scripted` (2026-11-16, stored as
-`"default_via"` in `$DUN_HOME/mcp.json`) was removed with mcpshell: lean
+`"default_via"` in `$DUN_HOME/mcp.json`) was removed with mcpshell: dun
 never read it, and honouring it would turn every server of a
-`default_via: "direct"` user direct. The one-time lean migration
-(`MigrateLeanGlobalOn`) still reads it. A global direct set with `/mcp mode
+`default_via: "direct"` user direct. The one-time migration
+(`MigrateGlobalOn`) still reads it. A global direct set with `/mcp mode
 <id> direct --global` is stored as `"via": "direct"`; `unset --global`
 removes it.
 

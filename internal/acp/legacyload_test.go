@@ -31,7 +31,7 @@ func legacyHistory(t *testing.T) []proto.HistoryItem {
 	return out
 }
 
-// session/load of a legacy session (docs/lean.md "Resuming an old
+// session/load of a legacy session (docs/sessions.md "Resuming an old
 // session"): each legacy call by its kind (the N3 mapping), and the old
 // file_edit's diff from its arguments.
 func TestLoadLegacySession(t *testing.T) {

@@ -56,9 +56,9 @@ func (h *Harness) CallByHand(ctx context.Context, tool string, args json.RawMess
 	return out, err != nil || ToolFailed(dunToolName(tool), out.Text), err
 }
 
-// dunToolName is lean's name as dun runs the tool (bash as exec).
+// dunToolName is dun's name as dun runs the tool (bash as exec).
 func dunToolName(tool string) string {
-	if n, ok := leanNames[tool]; ok {
+	if n, ok := toolNames[tool]; ok {
 		return n
 	}
 	return tool

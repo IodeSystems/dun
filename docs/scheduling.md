@@ -3,7 +3,7 @@
 Why `/schedule`, `/loop` and `dunctl loop` (the legacy profile's
 `loop_ctl` tool) are built the way they are. Code:
 `internal/dund/schedule.go` (the scheduler), `cmd/dun/schedule.go` (the
-commands, the time parser), `internal/harness/leanloop.go` (`dunctl loop`),
+commands, the time parser), `internal/harness/loop.go` (`dunctl loop`),
 `internal/harness/loopctl.go` (the link to dund; the legacy tool is gone),
 `proto/schedule.go` (the wire types).
 
@@ -135,7 +135,7 @@ otherwise, it supplies the output as a part of the llm trigger". Code:
   (head and tail on line boundaries, the one-long-line case paged by
   offset), and the whole is saved as `gate-<loop>-<run>.out` in the
   session's jobs dir, `harness.JobsDir(harness.SessionFile(workspace, id))`
-  — `<temp>/dun-jobs/<session>/`, the dir lean's job output goes to, which
+  — `<temp>/dun-jobs/<session>/`, the dir dun's job output goes to, which
   the model reads with no grant (`sessionReadDirs`). dund calls the
   harness's own functions for the clip and the path rather than copying
   them: dund already imports harness (`SessionFile`, `PersonText`).
@@ -157,7 +157,7 @@ otherwise, it supplies the output as a part of the llm trigger". Code:
 
 ## dunctl loop
 
-Lean (the default profile) has no loop_ctl tool; the model runs (aw4
+dun has no loop_ctl tool; the model runs (aw4
 i_1m8qf95g0f3arfwb6kwye5, D4):
 
 ```
@@ -173,8 +173,8 @@ dunctl loop stop [--reason …]             the loop that fired last ends
 - The root's: a child may list (its root's loops), not pace or stop, as a
   child never had loop_ctl.
 - Nothing in the system prompt. dund does not know the session's profile,
-  so a lean engine rewrites the firing's bracket as it takes the message
-  (`leanLoopText`): ``[loop 3, run 2, self-paced: `dunctl loop next
+  so the engine rewrites the firing's bracket as it takes the message
+  (`loopText`): ``[loop 3, run 2, self-paced: `dunctl loop next
   <interval>` sets the next run (else 20m), `dunctl loop stop` ends it]``,
   ``[loop 3, run 2, every 10m: `dunctl loop stop` ends it]``.
 

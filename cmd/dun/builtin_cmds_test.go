@@ -201,7 +201,7 @@ func TestRagStatus_ShowsSavingsAndRecommend(t *testing.T) {
 	}
 }
 
-// Under the default profile (lean): /mcp add starts a server and lists it;
+// Under the default profile: /mcp add starts a server and lists it;
 // /skill lists the skills and switches one off.
 func TestDefaultProfile_MCPAndSkillCommands(t *testing.T) {
 	home := t.TempDir()
@@ -223,7 +223,7 @@ func TestDefaultProfile_MCPAndSkillCommands(t *testing.T) {
 	}
 	defer h.Close()
 	if names := strings.Join(h.ToolNames(), ","); !strings.Contains(names, "bash") || strings.Contains(names, "file_edit") {
-		t.Fatalf("not lean: %s", names)
+		t.Fatalf("not the default tools: %s", names)
 	}
 	spec, _ := json.Marshal(mcpserver.Spec{ID: "extra", URL: fakeToolServer(t, "ping").URL})
 	if out := runMCPCmd(ctx, h, "add --session "+string(spec)); !strings.Contains(out, "extra added") {

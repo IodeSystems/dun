@@ -51,7 +51,7 @@ func ViaCell(st harness.ServerState) string {
 	if strings.HasPrefix(st.ID, harness.BuiltinPrefix) {
 		return "dun's own tools"
 	}
-	if st.LeanMode == mcpserver.LeanDirect {
+	if st.Mode == mcpserver.Direct {
 		return "direct (+mcpx)"
 	}
 	return "scripted (mcpx)"
@@ -154,7 +154,7 @@ const protoW = 5
 // server's tools are not in the model's list: only its prompt line is sent.
 func CostSentence(st harness.ServerState) string {
 	n := textfmt.Plural(st.Tools, "tool")
-	if st.LeanMode == mcpserver.LeanScripted && !mcpserver.IsBuiltin(st.ID) {
+	if st.Mode == mcpserver.Scripted && !mcpserver.IsBuiltin(st.ID) {
 		return n + " · scripted: ~" + numfmt.KTokens(st.Cost) + " tokens per request (direct would add ~" + numfmt.KTokens(st.DirectCost) + ")"
 	}
 	return n + " · direct: ~" + numfmt.KTokens(st.Cost) + " tokens in every request"

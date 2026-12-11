@@ -188,7 +188,7 @@ type Request struct {
 	// after the clamp; absent when none was set (the provider's default).
 	Effort string `json:"effort,omitempty"`
 	// ThinkBudget is the thinking budget (reasoning_budget_tokens) the
-	// request was sent with: a lean step's; absent when none was set.
+	// request was sent with: a plan step's; absent when none was set.
 	ThinkBudget int `json:"thinkBudget,omitempty"`
 	// ThinkPhase is what that budget was for: "step", "plan" (no step
 	// started yet) or "between" (steps, none doing); absent with no budget.
@@ -749,8 +749,8 @@ type ServerState struct {
 	ViaProject string `json:"viaProject,omitempty"`
 	ViaSession string `json:"viaSession,omitempty"`
 	ViaFrom    string `json:"viaFrom,omitempty"`
-	Lean       bool   `json:"lean,omitempty"`     // a lean session: servers are reached through mcpx, Via does not apply
-	LeanMode   string `json:"leanMode,omitempty"` // a lean session's mode, "scripted" or "direct", read from the Via switches
+	ViaMCPX    bool   `json:"lean,omitempty"` // a session: servers are reached through mcpx, Via does not apply
+	Mode       string `json:"mode,omitempty"` // a session's mode, "scripted" or "direct", read from the Via switches
 	// Instance is "shared", "session" or "agent" (a built-in's fixed one,
 	// "workspace" too); InstanceGlobal/InstanceProject/InstanceSession its
 	// switch at each scope, InstanceFrom the deciding scope ("" for a
@@ -1453,7 +1453,7 @@ type ExtVerb struct {
 // whenever the plan changes, whoever changed it (the model's plan tool or a
 // person). Rows are in tree order; a node with several parents has a row
 // under each, the later ones with Repeat set.
-// Effort: lean mode changed the main role's reasoning level (docs/lean.md
+// Effort: dun changed the main role's reasoning level (docs/sessions.md
 // "Effort follows the step"). Level is the level sent, clamped to
 // the levels the model takes; Asked is the level asked for;
 // Source is why: "step" (a step was assigned), "restore" (the parent's step
@@ -1466,7 +1466,7 @@ type Effort struct {
 	Step   string `json:"step,omitempty"`
 }
 
-// PlanAdvance: lean mode's auto-advance gave the parent a step (docs/lean.md
+// PlanAdvance: the session's auto-advance gave the parent a step (docs/sessions.md
 // "Auto-advance"). Recommend is "handoff" or "here"; Text is the notice the
 // model gets with its next tool result.
 type PlanAdvance struct {
@@ -1475,7 +1475,7 @@ type PlanAdvance struct {
 	Text      string `json:"text,omitempty"`
 }
 
-// PlanStep: a lean plan step's sub-agent work moved (docs/plan-format.md
+// PlanStep: a plan step's sub-agent work moved (docs/plan-format.md
 // "Events"). Kind: dispatch (a child started on it), done (the child's run
 // ended), join (dun's join of that run: merge, conformance, deviations),
 // reopen (sent back to a sub-agent), block (reopened too often), finish

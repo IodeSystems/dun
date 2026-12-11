@@ -39,14 +39,14 @@ type Server struct {
 	ProjectTools   map[string]bool
 	SessionTools   map[string]bool
 	// Via is a base server's mode (Spec.Via), read by the global layer;
-	// "" once resolved, where the mode is LeanMode.
+	// "" once resolved, where the mode is Mode.
 	Via string
 	// Instance is how many connections it gets, resolved: InstanceShared,
 	// InstanceSession or InstanceAgent; a built-in's fixed one
 	// (Builtin.Instance). See Spec.Instance.
 	Instance string
-	// LeanMode is the resolved mode, LeanScripted or LeanDirect (Resolve).
-	LeanMode string
+	// Mode is the resolved mode, Scripted or Direct (Resolve).
+	Mode string
 	// PerWorkspace: its args or env name {{workspace}}, so a child isolated
 	// in a tree of its own gets an instance of its own for that tree
 	// (harness/servers_share.go childOwn).

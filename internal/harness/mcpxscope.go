@@ -17,7 +17,7 @@ import (
 // the caller's role: a sub-agent's harness shares its parent's servers and
 // may not change them.
 //
-// The session socket's mcp.scope handler (leanMCPHandlers) calls this;
+// The session socket's mcp.scope handler (mCPHandlers) calls this;
 // a *protocol.Error carries the code.
 func (h *Harness) MCPScope(ctx context.Context, child bool, p protocol.ScopeParams) (protocol.ScopeResult, error) {
 	bad := func(format string, a ...any) error {

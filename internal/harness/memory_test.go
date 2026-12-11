@@ -39,7 +39,7 @@ func (r *forkRunner) ChatStream(ctx context.Context, msgs []llm.Message, tools [
 // dunctl memory add — every tool rides along for the cache, no other call
 // may run.
 func TestRemember_ForksWithTheTurnsPrefixAndRunsOnlyMemory(t *testing.T) {
-	h, _, _ := leanMemHarness(t)
+	h, _, _ := memHarness(t)
 	r := &forkRunner{}
 	h.Session.Runner = r
 	ctx := context.Background()

@@ -38,7 +38,7 @@ func dispatchFile(t *testing.T, h *Harness, name, args string) string {
 	return out.Text
 }
 
-// Lean's read and write are the file tools; a files config that turns
+// dun's read and write are the file tools; a files config that turns
 // them off leaves bash alone, and read only keeps write listed (it refuses,
 // TestFileTools_ReadOnlyRefuses).
 func TestFileTools_Config(t *testing.T) {
@@ -56,7 +56,7 @@ func TestFileTools_Config(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			h, _ := leanHarness(t, func(cfg *Config) { cfg.Files = c.files })
+			h, _ := harness(t, func(cfg *Config) { cfg.Files = c.files })
 			if got := h.ToolNames(); !reflect.DeepEqual(got, c.want) {
 				t.Fatalf("tools = %v, want %v", got, c.want)
 			}

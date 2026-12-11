@@ -8,7 +8,7 @@ import (
 // wide?"): asked when the person asks dun to remember something, through
 // the session's Ask as the file-access question is (internal/fileperm,
 // whose option style this copies). The harness asks it
-// (harness/leanmemory.go); a note the model saves on its own is not asked
+// (harness/memoryctl.go); a note the model saves on its own is not asked
 // about.
 
 // The where question's options.

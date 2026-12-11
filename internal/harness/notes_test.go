@@ -20,7 +20,7 @@ func newNoteHarness(t *testing.T) *Harness {
 	}
 	h := &Harness{store: s, wake: make(chan struct{}, 1),
 		cfg: Config{SessionFile: testSessionFile(t, t.TempDir())}}
-	h.leanPlanInit() // as a started session's: the plan file is there
+	h.planInit() // as a started session's: the plan file is there
 	return h
 }
 

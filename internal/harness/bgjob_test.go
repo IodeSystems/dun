@@ -301,7 +301,7 @@ func TestTuneJobIgnore(t *testing.T) {
 	if j.mon.Ignore == nil || j.mon.Ignore.String() != "^DEBUG" {
 		t.Fatalf("ignore not set: %v", j.mon.Ignore)
 	}
-	if got := leanMonitorLine(j.mon); got != "end notice, match /fail/, ignore /^DEBUG/" {
+	if got := monitorLine(j.mon); got != "end notice, match /fail/, ignore /^DEBUG/" {
 		t.Errorf("line: %q", got)
 	}
 	if told := tuneJob(h, j, nil, nil, "", "(", nil, ""); !strings.HasPrefix(told, "ERROR: ignore") {

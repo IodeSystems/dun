@@ -8,7 +8,7 @@ import (
 	"github.com/iodesystems/dun/proto"
 )
 
-// A lean session's `dunctl ask` (a bash call, then its ask) ends a
+// A session's `dunctl ask` (a bash call, then its ask) ends a
 // dun_start/dun_wait reply as "asking", with the question and options;
 // dun_answer's answer (it names no ask id) is that question's.
 func TestMCP_DunctlAsk(t *testing.T) {

@@ -184,17 +184,17 @@ func (h *Harness) withExecEnv(e ExecBackend) ExecBackend {
 	} else if h.cfg.Parent != nil {
 		env = append(env, "DUN_SESSION_ID=")
 	}
-	// Lean mode (leanctl.go): the session, the control socket and the
+	// dunctl (ctl.go): the session, the control socket and the
 	// token; on the host, a dir with only `dunctl` first on PATH; in a
 	// container, this binary mounted as /usr/local/bin/dunctl and the jobs
-	// dir (leanjobs.go).
-	lean := h.leanEnv()
-	host := append(slices.Clone(env), lean...)
-	if lean != nil {
-		if dir := h.leanBinDir(); dir != "" {
+	// dir (jobsctl.go).
+	ctlEnv := h.env()
+	host := append(slices.Clone(env), ctlEnv...)
+	if ctlEnv != nil {
+		if dir := h.binDir(); dir != "" {
 			host = append(host, "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 		}
-		host = append(host, h.leanMCPEnv(true, DockerExec{})...) // dun_mcp, @iodesystems/dun-mcp (leanmcplib.go)
+		host = append(host, h.mCPEnv(true, DockerExec{})...) // dun_mcp, @iodesystems/dun-mcp (mcplib.go)
 	}
 	switch b := e.(type) {
 	case *HostShell:
@@ -203,12 +203,12 @@ func (h *Harness) withExecEnv(e ExecBackend) ExecBackend {
 		b.Env, b.Live = host, h.liveEnv
 		return b
 	case DockerExec:
-		b.Env, b.Live = append(env, lean...), h.liveEnv
-		if lean != nil {
-			b.Env = append(b.Env, h.leanMCPEnv(false, b)...) // the lib is in the isolation tmp's mount
-			b.LeanBin, _ = h.leanBin()
-			b.JobsDir = h.leanJobsDir()
-			b.PlanDir = h.leanPlanDir()
+		b.Env, b.Live = append(env, ctlEnv...), h.liveEnv
+		if ctlEnv != nil {
+			b.Env = append(b.Env, h.mCPEnv(false, b)...) // the lib is in the isolation tmp's mount
+			b.Bin, _ = h.bin()
+			b.JobsDir = h.jobsDir()
+			b.PlanDir = h.planDir()
 			_ = os.MkdirAll(b.PlanDir, 0o755) // a missing volume source is made by the daemon, as root
 		}
 		return b

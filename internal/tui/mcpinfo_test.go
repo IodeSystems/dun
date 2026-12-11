@@ -14,13 +14,13 @@ import (
 // infoServers: a built-in, a heavy direct server, a light one, a scripted
 // one, one that did not start, and an extension that is off.
 func infoServers() []harness.ServerState {
-	d, sc := mcpserver.LeanDirect, mcpserver.LeanScripted
+	d, sc := mcpserver.Direct, mcpserver.Scripted
 	return []harness.ServerState{
 		{ID: "code", Running: true, Auto: true, Tools: 1},
-		{ID: "notes", Running: true, Auto: true, Tools: 12, Via: mcpserver.ViaDirect, LeanMode: d},
-		{ID: "tiny", Running: true, Auto: true, Tools: 2, Via: mcpserver.ViaDirect, LeanMode: d},
-		{ID: "corp", Running: true, Auto: true, Tools: 30, Via: mcpserver.ViaDirect, LeanMode: sc, Cost: 25, DirectCost: 9000},
-		{ID: "figma", Auto: true, Via: mcpserver.ViaDirect, LeanMode: d, Err: "connect: connection refused"},
+		{ID: "notes", Running: true, Auto: true, Tools: 12, Via: mcpserver.ViaDirect, Mode: d},
+		{ID: "tiny", Running: true, Auto: true, Tools: 2, Via: mcpserver.ViaDirect, Mode: d},
+		{ID: "corp", Running: true, Auto: true, Tools: 30, Via: mcpserver.ViaDirect, Mode: sc, Cost: 25, DirectCost: 9000},
+		{ID: "figma", Auto: true, Via: mcpserver.ViaDirect, Mode: d, Err: "connect: connection refused"},
 		{ID: "raglit", Slash: "raglit"},
 	}
 }

@@ -55,8 +55,8 @@ func TestLegacyResume_Meta(t *testing.T) {
 		if p, note, err := ProfileFor(ws, legacyFixtureID, sess, ProfileDefault, asked); p != ProfileDefault || note != "" || err != nil {
 			t.Fatalf("asked=%v: profile %q note %q err %v, want default", asked, p, note, err)
 		}
-		if m := LoadSessionMeta(ws, legacyFixtureID); m.Profile != ProfileDefault || !m.Lean || !m.FromLegacy {
-			t.Fatalf("meta %+v, want default, lean and from_legacy", m)
+		if m := LoadSessionMeta(ws, legacyFixtureID); m.Profile != ProfileDefault || !m.NotLegacy || !m.FromLegacy {
+			t.Fatalf("meta %+v, want default, not legacy and from_legacy", m)
 		}
 		if p, _, err := ProfileFor(ws, legacyFixtureID, sess, ProfileDefault, false); p != ProfileDefault || err != nil {
 			t.Fatalf("second resume: profile %q err %v", p, err)
@@ -120,10 +120,10 @@ func TestLegacyResume_StartAndTurn(t *testing.T) {
 	if !strings.Contains(note, "default profile") || !strings.Contains(note, "plan file") || strings.Contains(note, "\n") {
 		t.Errorf("UI line %q", note)
 	}
-	if m := LoadSessionMeta(ws, legacyFixtureID); !m.Lean || m.FromLegacy {
-		t.Errorf("meta after start %+v, want lean, mark cleared", m)
+	if m := LoadSessionMeta(ws, legacyFixtureID); !m.NotLegacy || m.FromLegacy {
+		t.Errorf("meta after start %+v, want not legacy, mark cleared", m)
 	}
-	plan, err := os.ReadFile(h.leanPlanPath())
+	plan, err := os.ReadFile(h.planPath())
 	if err != nil {
 		t.Fatal(err)
 	}

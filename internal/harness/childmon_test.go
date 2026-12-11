@@ -33,7 +33,7 @@ func TestChildMon_QuietJobKeepsChildWaiting(t *testing.T) {
 	}}
 	h := startParentOf(t, child, shortChildJobPoll)
 	sa := spawnKid(t, h, "run a job")
-	leanWait(t, "waiting-job", func() bool { return agentInfoState(h, sa.num) == agentStateWaitingJob })
+	wait(t, "waiting-job", func() bool { return agentInfoState(h, sa.num) == agentStateWaitingJob })
 	for _, a := range h.Agents() {
 		if a.ID == sa.num && a.WaitSince == 0 {
 			t.Errorf("waiting-job with no wait_since: %+v", a)
@@ -95,7 +95,7 @@ func TestChildMon_StopKillsJobs(t *testing.T) {
 	}}
 	h := startParentOf(t, child, shortChildJobPoll)
 	sa := spawnKid(t, h, "run a long job")
-	leanWait(t, "waiting-job", func() bool { return agentInfoState(h, sa.num) == agentStateWaitingJob })
+	wait(t, "waiting-job", func() bool { return agentInfoState(h, sa.num) == agentStateWaitingJob })
 	sa.mu.Lock()
 	j := sa.h.bgJobByID(1)
 	sa.mu.Unlock()
@@ -108,19 +108,19 @@ func TestChildMon_StopKillsJobs(t *testing.T) {
 	}
 }
 
-// A lean child idle with its step still open is nudged once; idle again
+// A sub-agent idle with its step still open is nudged once; idle again
 // with the step open, the parent is woken once; nothing more after that.
 func TestChildMon_IdleOpenNudgeThenParent(t *testing.T) {
 	parallel(t)
-	h, _ := leanHarness(t, func(c *Config) { c.Waits.IdleOpen = 150 * time.Millisecond })
+	h, _ := harness(t, func(c *Config) { c.Waits.IdleOpen = 150 * time.Millisecond })
 	run := h.cfg.Client.(*scriptRunner)
-	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "c", "effort": "low", "agent": "sub", "done_when": "x"})
-	if _, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
+	ctlCall(t, h, h.control.token, "plan.add", map[string]any{"title": "c", "effort": "low", "agent": "sub", "done_when": "x"})
+	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
 		t.Fatal(msg)
 	}
 	sa := h.agentByID(1)
 	const wake = "[agents] step 1: child 1 is idle, and the step is still open"
-	leanWait(t, "the parent woken", func() bool { return strings.Contains(queuedText(h), wake) })
+	wait(t, "the parent woken", func() bool { return strings.Contains(queuedText(h), wake) })
 	time.Sleep(600 * time.Millisecond) // four more intervals: nothing more
 	if n := strings.Count(queuedText(h), wake); n != 1 {
 		t.Errorf("parent woken %d times, want 1", n)
@@ -133,7 +133,7 @@ func TestChildMon_IdleOpenNudgeThenParent(t *testing.T) {
 	}
 	// A tell from the parent ends the episode: the monitor may act again.
 	sa.tell("more")
-	leanWait(t, "the parent woken again", func() bool { return strings.Count(queuedText(h), wake) == 2 })
+	wait(t, "the parent woken again", func() bool { return strings.Count(queuedText(h), wake) == 2 })
 	if n := run.calls(); n != 4 {
 		t.Errorf("child rounds %d, want 4 (the tell, then one nudge)", n)
 	}
@@ -142,15 +142,15 @@ func TestChildMon_IdleOpenNudgeThenParent(t *testing.T) {
 // A closed step is not the monitor's: no nudge, no wake.
 func TestChildMon_ClosedStepNotNudged(t *testing.T) {
 	parallel(t)
-	h, _ := leanHarness(t, func(c *Config) { c.Waits.IdleOpen = 100 * time.Millisecond })
+	h, _ := harness(t, func(c *Config) { c.Waits.IdleOpen = 100 * time.Millisecond })
 	run := h.cfg.Client.(*scriptRunner)
-	ctlCall(t, h, h.lean.token, "plan.add", map[string]any{"title": "c", "effort": "low", "agent": "sub", "done_when": "x"})
-	if _, msg := ctlCall(t, h, h.lean.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
+	ctlCall(t, h, h.control.token, "plan.add", map[string]any{"title": "c", "effort": "low", "agent": "sub", "done_when": "x"})
+	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
 		t.Fatal(msg)
 	}
 	sa := h.agentByID(1)
 	waitIdle(t, sa)
-	if _, msg := ctlCall(t, h, h.lean.token, "plan.close", map[string]any{"id": "1", "account": "x held"}); msg != "" {
+	if _, msg := ctlCall(t, h, h.control.token, "plan.close", map[string]any{"id": "1", "account": "x held"}); msg != "" {
 		t.Fatal(msg)
 	}
 	time.Sleep(400 * time.Millisecond)
@@ -166,7 +166,7 @@ func TestChildMon_ClosedStepNotNudged(t *testing.T) {
 // clamped to 1m..60m with a note; the ls line shows it.
 func TestChildMon_JobHeartbeatSetting(t *testing.T) {
 	parallel(t)
-	h, _ := leanHarness(t)
+	h, _ := harness(t)
 	out := fileCall(t, h, "bash", map[string]any{"command": "sleep 5", "timeout": 1, "heartbeat": "30s"})
 	if !strings.Contains(out, "[jobs] heartbeat 30s is outside 1m to 60m: it is 1m.") {
 		t.Errorf("handoff: %s", out)
@@ -175,19 +175,19 @@ func TestChildMon_JobHeartbeatSetting(t *testing.T) {
 	if d := j.hb.Interval(); d != time.Minute {
 		t.Errorf("interval %s", d)
 	}
-	got, msg := ctlCall(t, h, h.lean.token, "bash.monitor", map[string]any{"id": "1", "heartbeat": "10m"})
+	got, msg := ctlCall(t, h, h.control.token, "bash.monitor", map[string]any{"id": "1", "heartbeat": "10m"})
 	if msg != "" || !strings.Contains(got, "heartbeat every 10m.") || !strings.Contains(got, "monitor: end notice, heartbeat 10m") {
 		t.Errorf("monitor: %q %q", got, msg)
 	}
-	if _, msg := ctlCall(t, h, h.lean.token, "bash.monitor", map[string]any{"id": "1", "heartbeat": "soon"}); msg == "" {
+	if _, msg := ctlCall(t, h, h.control.token, "bash.monitor", map[string]any{"id": "1", "heartbeat": "soon"}); msg == "" {
 		t.Error("no error for heartbeat soon")
 	}
-	_, _ = ctlCall(t, h, h.lean.token, "bash.kill", map[string]any{"id": "1"})
+	_, _ = ctlCall(t, h, h.control.token, "bash.kill", map[string]any{"id": "1"})
 }
 
 // The session default: jobs.heartbeat in minutes, clamped with a warning.
 func TestChildMon_HeartbeatKnob(t *testing.T) {
-	h, _ := leanHarness(t)
+	h, _ := harness(t)
 	if d := h.jobHeartbeat(); d != heartbeat.Default {
 		t.Errorf("default %s", d)
 	}

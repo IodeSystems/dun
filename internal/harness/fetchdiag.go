@@ -10,7 +10,7 @@ import (
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
-// Post-edit diagnostics for the lean write (docs/notes/poly-lsp-plain-file-
+// Post-edit diagnostics for the write (docs/notes/poly-lsp-plain-file-
 // diagnostics.md). The bundled code server's only fresh per-file diagnostics
 // surface is the node_edit response: the poly-lsp-mcp://diagnostics resource
 // is a workspace-wide snapshot of what the child LSPs have ALREADY published,
@@ -18,16 +18,16 @@ import (
 // A file the server does not cover gets a parse-only answer (no diagnostics,
 // no validated), which reads as "no diagnostic line" — as it should.
 
-// leanDiagMaxLines caps how many diagnostic lines ride the write result:
+// diagMaxLines caps how many diagnostic lines ride the write result:
 // enough for a broken edit to be seen in the same round, short enough to
 // never out-weigh the edit itself.
-const leanDiagMaxLines = 5
+const diagMaxLines = 5
 
-// leanDiagTimeout bounds the whole check. It runs after the write has
+// diagTimeout bounds the whole check. It runs after the write has
 // already landed and the result is otherwise complete, so a slow or hung
 // server never delays the model — the cap and the timeout both end in "no
 // diagnostic line". A test swaps it to a short constant.
-var leanDiagTimeout = 3 * time.Second
+var diagTimeout = 3 * time.Second
 
 type fetchDiagClient interface {
 	CallTool(ctx context.Context, serverID, toolName string, args map[string]any) (string, error)
@@ -49,7 +49,7 @@ func fetchDiag(ctx context.Context, c fetchDiagClient, file, content string) str
 	if strings.TrimSpace(content) == "" {
 		return ""
 	}
-	cctx, cancel := context.WithTimeout(ctx, leanDiagTimeout)
+	cctx, cancel := context.WithTimeout(ctx, diagTimeout)
 	defer cancel()
 	res, err := c.CallTool(cctx, mcpserver.ServerCode, "node_edit", map[string]any{
 		"node":    file,
@@ -84,9 +84,9 @@ func fetchDiag(ctx context.Context, c fetchDiagClient, file, content string) str
 	if len(lines) == 0 {
 		return "" // clean, or parse-only (no child LSP for the language)
 	}
-	if len(lines) > leanDiagMaxLines {
-		rest := len(lines) - leanDiagMaxLines
-		lines = lines[:leanDiagMaxLines]
+	if len(lines) > diagMaxLines {
+		rest := len(lines) - diagMaxLines
+		lines = lines[:diagMaxLines]
 		lines = append(lines, fmt.Sprintf("… %d more", rest))
 	}
 	return "diagnostics:\n  " + strings.Join(lines, "\n  ")

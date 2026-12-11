@@ -47,9 +47,9 @@ func TestNudges_RegistryWellFormed(t *testing.T) {
 			knobs[k.Name] = true
 		}
 	}
-	for n := range leanNudges {
+	for n := range nudges {
 		if d, ok := nudgeDef(n); !ok || d.Fixed {
-			t.Fatalf("lean preset names %s: not a cue in the registry", n)
+			t.Fatalf("default preset names %s: not a cue in the registry", n)
 		}
 	}
 }
@@ -124,22 +124,22 @@ func TestNudges_OnEnv(t *testing.T) {
 	}
 }
 
-// plan-advance: on in the lean preset only; DUN_PLAN_ADVANCE=0 turns it
+// plan-advance: on in the default preset only; DUN_PLAN_ADVANCE=0 turns it
 // off over the preset.
 func TestNudges_PlanAdvance(t *testing.T) {
 	d := mustDef(t, nudgePlanAdvance)
 	if st := ResolveNudge(d, NudgeInput{Getenv: noEnv}); st.On {
-		t.Fatalf("off outside lean: %+v", st)
+		t.Fatalf("off in the legacy profile: %+v", st)
 	}
-	if st := ResolveNudge(d, NudgeInput{Getenv: noEnv, Lean: true}); !st.On || st.OnSource != NudgeSrcProfile {
-		t.Fatalf("on in lean: %+v", st)
+	if st := ResolveNudge(d, NudgeInput{Getenv: noEnv, DefaultPreset: true}); !st.On || st.OnSource != NudgeSrcProfile {
+		t.Fatalf("on: %+v", st)
 	}
 	off := envOf(map[string]string{"DUN_PLAN_ADVANCE": "0"})
-	if st := ResolveNudge(d, NudgeInput{Getenv: off, Lean: true}); st.On || st.OnSource != NudgeSrcEnv {
-		t.Fatalf("DUN_PLAN_ADVANCE=0 in lean: %+v", st)
+	if st := ResolveNudge(d, NudgeInput{Getenv: off, DefaultPreset: true}); st.On || st.OnSource != NudgeSrcEnv {
+		t.Fatalf("DUN_PLAN_ADVANCE=0: %+v", st)
 	}
-	if st := ResolveNudge(d, NudgeInput{Getenv: envOf(map[string]string{"DUN_PLAN_ADVANCE": "1"}), Lean: true}); !st.On {
-		t.Fatalf("DUN_PLAN_ADVANCE=1 in lean: %+v", st)
+	if st := ResolveNudge(d, NudgeInput{Getenv: envOf(map[string]string{"DUN_PLAN_ADVANCE": "1"}), DefaultPreset: true}); !st.On {
+		t.Fatalf("DUN_PLAN_ADVANCE=1: %+v", st)
 	}
 }
 

@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// Human-in-the-loop: `dunctl ask` (leanask.go). The turn PAUSES at that
+// Human-in-the-loop: `dunctl ask` (askctl.go). The turn PAUSES at that
 // call until the answer comes back (over the --engine `ask` event → a UI
 // picker → an `answer` event, or a terminal prompt), and the answer becomes
 // the call's result so the turn continues.

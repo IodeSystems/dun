@@ -206,7 +206,7 @@ func mkParentDirs(t *testing.T, sf string) bool {
 	return true
 }
 
-// Lean mode's jobs dir (dun-jobs/<session>, its N.out files) is read with
+// Jobs dir (dun-jobs/<session>, its N.out files) is read with
 // no question, by the session and by its sub-agent; another session's
 // jobs dir is not opened. It was refused: the session read dirs held the
 // isolation tmp and the plan dir, not the jobs dir the notices cite (USER
@@ -215,7 +215,7 @@ func TestSessionDirs_JobsDirReadable(t *testing.T) {
 	a := &accessAsker{ans: fileperm.Deny}
 	h, sf := sessionDirsHarness(t, a)
 	t.Cleanup(func() { _ = os.RemoveAll(JobsDir(sf)) })
-	out1 := filepath.Join(h.leanJobsDir(), "1.out")
+	out1 := filepath.Join(h.jobsDir(), "1.out")
 	if err := os.WriteFile(out1, []byte("job one ran\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

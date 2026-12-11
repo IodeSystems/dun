@@ -13,7 +13,7 @@ import (
 	"github.com/iodesystems/agentkit/taskgraph"
 )
 
-// thinkbudget.go — a thinking budget per lean step effort.
+// thinkbudget.go — a thinking budget per plan step effort.
 //
 // The step's effort word alone barely changes how long Qwen3.8 thinks (eval
 // arm L3, 2026-11-27: a low step spent 9.4k output tokens in 2 requests),
@@ -32,10 +32,9 @@ import (
 // ("low=2048,medium=6144,high=12288"). A step-up raises the budget one word
 // per rung (low → medium → high). A step doing with no word (the model's
 // own steps, the current-ask step, a child's decimal) is budgeted as
-// planning is (leanUnwordedStep). Lean off: nothing changes — the request
-// carries what it did before (see stepBudgetOpts).
+// planning is (unwordedStep).
 //
-// Outside a step, in lean mode, the time is budgeted too (eval, 2026-11-27:
+// Outside a step, the time is budgeted too (eval, 2026-11-27:
 // 70% of reasoning tokens fell outside steps): planning (no step doing, none
 // started yet) 6144, between steps (none doing, one done or started before)
 // 4096. DUN_THINK_BUDGET keys plan= and between=; 0 sends nothing (the
@@ -44,9 +43,9 @@ import (
 // A step-up outside a step doubles the phase's budget per rung, at most the
 // request's reserve (what high gets in a step). Before 2026-12-05 it raised
 // only the effort word, which per the measurement above barely moves the
-// thinking: polyglot-c-py (lean, Qwen4-35B-A3B) stepped up to max and every
+// thinking: polyglot-c-py (Qwen4-35B-A3B) stepped up to max and every
 // request still went out with 6144, and the one long think of its stuck
-// stretch was cut there, mid-analysis (docs/lean.md "Thinking outside a
+// stretch was cut there, mid-analysis (docs/sessions.md "Thinking outside a
 // step").
 
 // thinkAnswerRoom is the part of max_tokens a budget never takes: the answer
@@ -166,7 +165,7 @@ func phaseThinkBudget(phase string, bump, maxTokens, ctxLeft int) (int, bool) {
 
 // roundOpts is the main role's options for the next request, in order: the
 // window's caps (applyGeneration), the effort (sessionOpts: /effort or the
-// lean step's, clamped to the model), then the thinking budget
+// plan step's, clamped to the model), then the thinking budget
 // (stepBudgetOpts), which the request event reports. gen, ok are
 // applyGeneration's.
 func (h *Harness) roundOpts(opts *llm.ChatOpts, window, promptTokens int) (gen int, ok bool) {
@@ -183,13 +182,13 @@ func (h *Harness) roundOpts(opts *llm.ChatOpts, window, promptTokens int) (gen i
 // budget sent (0 none) and its phase (thinkStep, thinkPlan, thinkBetween; ""
 // when none, or the window's own).
 //
-//   - A lean step doing (this harness's own, leanStep) with an effort word
+//   - A plan step doing (this harness's own, step) with an effort word
 //     and no /effort of the person's: the step's budget.
-//   - Lean, no step doing, no /effort of the person's: the plan or between
-//     budget (leanPhase), unless set to 0.
-//   - Lean, a step of this harness's doing with no effort word, no
+//   - No step doing, no /effort of the person's: the plan or between
+//     budget (phase), unless set to 0.
+//   - A step of this harness's doing with no effort word, no
 //     /effort of the person's: plan's budget raised by the step's step-up
-//     (leanUnwordedStep).
+//     (unwordedStep).
 //   - Otherwise the request is as before, but for the openai dialect: there
 //     agentkit before v0.45 dropped any budget, and since then sends it, so
 //     the window budget applyGeneration put there is taken off — the
@@ -198,19 +197,19 @@ func (h *Harness) stepBudgetOpts(opts *llm.ChatOpts, ctxLeft int) (int, string) 
 	if opts == nil {
 		return 0, ""
 	}
-	if word, bump, ok := h.leanBudgetWord(); ok {
+	if word, bump, ok := h.budgetWord(); ok {
 		if n, ok := stepThinkBudget(word, bump, opts.MaxTokens, ctxLeft); ok {
 			opts.ReasoningBudgetTokens = &n
 			opts.ReasoningBudgetMessage = llm.DefaultBudgetMessage
 			return n, thinkStep
 		}
-	} else if phase := h.leanPhase(); phase != "" {
-		if n, ok := phaseThinkBudget(phase, h.leanPhaseBump(), opts.MaxTokens, ctxLeft); ok {
+	} else if phase := h.phase(); phase != "" {
+		if n, ok := phaseThinkBudget(phase, h.phaseBump(), opts.MaxTokens, ctxLeft); ok {
 			opts.ReasoningBudgetTokens = &n
 			opts.ReasoningBudgetMessage = llm.DefaultBudgetMessage
 			return n, phase
 		}
-	} else if bump, ok := h.leanUnwordedStep(); ok {
+	} else if bump, ok := h.unwordedStep(); ok {
 		if n, ok := phaseThinkBudget(thinkPlan, bump, opts.MaxTokens, ctxLeft); ok {
 			opts.ReasoningBudgetTokens = &n
 			opts.ReasoningBudgetMessage = llm.DefaultBudgetMessage
@@ -226,18 +225,18 @@ func (h *Harness) stepBudgetOpts(opts *llm.ChatOpts, ctxLeft int) (int, string) 
 	return 0, ""
 }
 
-// leanPhase is the phase of a lean request outside a step: thinkPlan while
+// phase is the phase of a request outside a step: thinkPlan while
 // no step has been started, thinkBetween once one has (done, blocked or
-// dropped, or doing in another agent's name); "" when lean is off, the
-// person set /effort, or a step of this harness is doing (leanBudgetWord).
-func (h *Harness) leanPhase() string {
+// dropped, or doing in another agent's name); "" when the
+// person set /effort, or a step of this harness is doing (budgetWord).
+func (h *Harness) phase() string {
 	if h.effortHere.Load() {
 		return ""
 	}
-	if id, _ := h.leanStep(); id != "" {
+	if id, _ := h.step(); id != "" {
 		return ""
 	}
-	for _, n := range h.leanPlanNow().Nodes {
+	for _, n := range h.currentPlan().Nodes {
 		if n.Status != taskgraph.Todo {
 			return thinkBetween
 		}
@@ -245,7 +244,7 @@ func (h *Harness) leanPhase() string {
 	return thinkPlan
 }
 
-// leanUnwordedStep reports a step of this harness's doing with no effort
+// unwordedStep reports a step of this harness's doing with no effort
 // word a budget is set for — the model's own steps and the current-ask
 // step carry none, a child's decimal is not a word — and its step-up
 // rungs. Such a step is budgeted as planning is (plan's number, doubled per
@@ -254,49 +253,49 @@ func (h *Harness) leanPhase() string {
 // injects none, and in the v8 held-out run (2026-12-07) these 610 of 2539
 // requests thought up to the 32768 output cap: 37 of the 48 requests over
 // 8k tokens, and every one cut at the cap with no answer.
-func (h *Harness) leanUnwordedStep() (bump int, ok bool) {
+func (h *Harness) unwordedStep() (bump int, ok bool) {
 	if h.effortHere.Load() {
 		return 0, false
 	}
-	id, eff := h.leanStep()
+	id, eff := h.step()
 	if id == "" || slices.Contains(thinkWords, eff) {
 		return 0, false
 	}
-	h.lean.mu.Lock()
-	if id == h.lean.bumpStep {
-		bump = h.lean.bump
+	h.control.mu.Lock()
+	if id == h.control.bumpStep {
+		bump = h.control.bump
 	}
-	h.lean.mu.Unlock()
+	h.control.mu.Unlock()
 	return bump, true
 }
 
-// leanPhaseBump is the step-up's rungs outside a step (leaneffort.go: the
+// phaseBump is the step-up's rungs outside a step (effortctl.go: the
 // count is kept for the step id "", no step).
-func (h *Harness) leanPhaseBump() int {
-	h.lean.mu.Lock()
-	defer h.lean.mu.Unlock()
-	if h.lean.bumpStep != "" {
+func (h *Harness) phaseBump() int {
+	h.control.mu.Lock()
+	defer h.control.mu.Unlock()
+	if h.control.bumpStep != "" {
 		return 0
 	}
-	return h.lean.bump
+	return h.control.bump
 }
 
-// leanBudgetWord is the step word this request's budget is for, and the
-// step-up's rungs: lean on, no /effort of the person's in this session, a
+// budgetWord is the step word this request's budget is for, and the
+// step-up's rungs: no /effort of the person's in this session, a
 // step of this harness's that is doing with an effort word.
-func (h *Harness) leanBudgetWord() (word string, bump int, ok bool) {
+func (h *Harness) budgetWord() (word string, bump int, ok bool) {
 	if h.effortHere.Load() {
 		return "", 0, false
 	}
-	id, eff := h.leanStep()
+	id, eff := h.step()
 	if id == "" || !slices.Contains(thinkWords, eff) {
 		return "", 0, false
 	}
-	h.lean.mu.Lock()
-	if id == h.lean.bumpStep {
-		bump = h.lean.bump
+	h.control.mu.Lock()
+	if id == h.control.bumpStep {
+		bump = h.control.bump
 	}
-	h.lean.mu.Unlock()
+	h.control.mu.Unlock()
 	return eff, bump, true
 }
 

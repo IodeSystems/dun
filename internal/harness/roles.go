@@ -164,11 +164,11 @@ func (h *Harness) sessionOpts(opts *llm.ChatOpts, role string) EffortChoice {
 	if role == RoleMain {
 		// The scale value as a level on the session's model (mainLevel).
 		wanted = rr.mainLevel(h.sessionProfile(), rr.main(RoleArg{}).Effort.Wanted)
-		// Lean mode: the [>] step's effort, and the step-up (leaneffort.go).
-		if w := h.leanEffort(wanted); w != "" {
+		// the [>] step's effort, and the step-up (effortctl.go).
+		if w := h.requestEffort(wanted); w != "" {
 			wanted = w
 		}
-		h.leanEffortRefresh()
+		h.effortRefresh()
 	} else {
 		wanted = rr.side(role, RoleArg{}).Effort.Wanted
 	}

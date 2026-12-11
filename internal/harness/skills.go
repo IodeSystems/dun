@@ -550,7 +550,7 @@ func clipSkill(s string) string {
 // on or off. The modes no longer change anything: they chose whether the
 // skill tool's description listed the skills, and the skill tool went with
 // the legacy profile (09768cad). In either mode the model lists and loads
-// the skills that are on with `dunctl skill ls|show` (leanskill.go), an ACP
+// the skills that are on with `dunctl skill ls|show` (skill.go), an ACP
 // editor offers each as /<name> (acp/skills.go), and with the skills index
 // on a skill that fits a turn is hinted beside it (notify.go). The mode is
 // kept so a settings file that names one still loads.

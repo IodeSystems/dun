@@ -61,8 +61,8 @@ func runHuman(ctx context.Context, h *harness.Harness, task, workspace string, i
 	reply = res.Reply
 
 	for {
-		if h.LeanChildrenRunning() > 0 {
-			// A lean session's children report by a wake (docs/lean.md).
+		if h.ChildrenRunning() > 0 {
+			// A session's children report by a wake (docs/sessions.md).
 			select {
 			case <-h.Wake():
 			case <-ctx.Done():

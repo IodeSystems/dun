@@ -86,7 +86,7 @@ func TestFollowServers_GlobalChangeReachesARunningSession(t *testing.T) {
 		t.Error("the session switch must hold over the global one")
 	}
 	// The mode switches the connection's use, never the connection: scripted
-	// keeps it running (docs/lean.md).
+	// keeps it running (docs/sessions.md).
 	if _, err := h.SetServerVia(ctx, "el", mcpserver.ScopeSession, mcpserver.ViaScripted); err != nil || !h.mgr.ServerStarted("el") {
 		t.Errorf("scripted: still running: %v", err)
 	}

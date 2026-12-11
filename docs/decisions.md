@@ -2657,12 +2657,12 @@ history.
   tools (bash, read, write), the plan as a Markdown file, and plan and
   sub-agent operations as `dunctl plan|agent|ask` through bash over a control
   socket. The spec's decisions are Carl's; docs/lean.md is the whole design.
-  Code: internal/harness/lean*.go, internal/leanplan, internal/ctl,
-  cmd/dun/leancmd.go.
+  Code: internal/harness/lean*.go, internal/planfile, internal/ctl,
+  cmd/dun/cmd.go.
 - **The plan's store is <session>.plan.json; the file is the view** (agreed
   with agentkit, 2026-11-27): the form and its rules are agentkit
   taskgraph's (v0.44.1); a text is validated against the stored graph and
-  merged by id (ClosedAt, ClosedBy, Meta kept). internal/leanplan is the dun
+  merged by id (ClosedAt, ClosedBy, Meta kept). internal/planfile is the dun
   layer: the header comment, `rules:` in Meta, the merge, the wording. A
   child's step shows `owner: child N`.
 - **Fixed per session** for the prompt cache: `--lean` / `DUN_LEAN`, kept in
@@ -2771,7 +2771,7 @@ history.
   with no config the behavior and the system prompt are byte-identical
   (the prompt sha tests). config.json's nudges never make the file
   unreadable: a bad value is kept aside and `dun nudges` names it.
-- **Lean**: a preset over the registry (`leanNudges`): asks line and plan
+- **Lean**: a preset over the registry (`nudges`): asks line and plan
   nudges off, as before. The recap cues stay on in lean (Carl: "Recap
   cues should be handlable by a dun recap command similar to the agent and
   plan") and name `dunctl recap` there (docs/lean.md "Recap"); its fold is
@@ -2788,7 +2788,7 @@ history.
   `dunctl …`, not `dun …`. Carl: the model-facing CLI must not share the
   root `dun` command; "dunctl … tuned to this". One binary, multi-call:
   dun run with argv[0]'s base name `dunctl` is those commands only
-  (cmd/dun/leancmd.go). The root `dun` has none of them; lean was
+  (cmd/dun/cmd.go). The root `dun` has none of them; lean was
   unreleased, so no aliases.
 - **PATH**: bash's PATH on the host begins with `<isoTmp>/bin`, which holds
   only a `dunctl` link to the running binary; in a container the static
@@ -2814,9 +2814,9 @@ history.
   options should not be risen for confirmation. If a plan has an obvious
   direction, just start." The interactive lean flow is research, plan,
   execute, as non-interactive, plus one rule: ask only before external
-  effects or when no option is clearly better (`leanFlowAsk`, lean.go).
+  effects or when no option is clearly better (`flowAsk`, profiles.go).
 - Carl, same day: "presenting options should have pros/cons/risks/confidence
-  if there's no clear recommendation." Added to `leanFlowAsk`.
+  if there's no clear recommendation." Added to `flowAsk`.
 
 ## Default profile (Carl 2026-11-28)
 
@@ -2939,7 +2939,7 @@ history.
     many finished children for review as run; past that a queue only grows
     and an idle child only costs. One knob means `/limits agents 4` raises
     both, which is what someone who wants more parallelism means.
-  - Closing or dropping a step dismisses its child (`leanStepRelease`) and
+  - Closing or dropping a step dismisses its child (`stepRelease`) and
     takes a queued spawn for it out of the queue. Without that the held cap
     would fill with unnameable children and refuse forever. A dismissal keeps
     the transcript and a worktree that holds work (`isolation.release`); a
@@ -2947,7 +2947,7 @@ history.
 - **Every path.** The gate (`spawnGated`) checks the held bound;
   `spawnAgentFor` checks resident children against the same bound, so a
   future path that skips the gate cannot hold children without one. Today
-  `leanAgentStart`, under the gate, is `spawnAgentFor`'s only caller: the
+  `agentStart`, under the gate, is `spawnAgentFor`'s only caller: the
   legacy agent tool and plan-node spawn no longer exist, so the issue's
   "the legacy paths may not honour agents.max" has nothing left to fix.
   The conductor dispatches only when `agentSlotFree`, which now also needs
@@ -3032,7 +3032,7 @@ history.
 - **`/mcp default` removed.** Lean never read `default_via` (unset is
   scripted). Honouring it would turn every server of a user who once set
   `/mcp default standalone` direct, which is not what lean showed them. The
-  field stays only for the one-time lean migration (`MigrateLeanGlobalOn`).
+  field stays only for the one-time lean migration (`MigrateGlobalOn`).
 - **Kept for old sessions**: the renderers of an `eval` call in history
   (TUI `evalrender.go`, ACP tool kinds, the web registry) and
   `modelToolName`; a session with eval calls loads and renders.
@@ -3109,8 +3109,8 @@ history.
   tier at its default effort. `/model` has a row per tier (main, high,
   medium, low, then the retrieval roles) that edits its provider, model
   (enter) and default effort (e); the child row is gone. Code:
-  `internal/dunconfig/tiers.go`, `internal/leanplan/effort.go`,
-  `internal/harness/effortscale.go`, `leantier.go`, `leaneffort.go`,
+  `internal/dunconfig/tiers.go`, `internal/planfile/effort.go`,
+  `internal/harness/effortscale.go`, `tier.go`, `effortctl.go`,
   `internal/tui/roles.go`. Design: docs/lean.md "Which model a step's
   child runs on".
 - **Why**: the step's effort words and the tier names said the same thing
@@ -3217,9 +3217,9 @@ failure was dun's own (`sideguard.go` fails any side call on a length stop).
   level, as a child's: 2.5 is the medium tier's model at `.5`. Code:
   `internal/harness/effort.go` (CanonMainEffort, SetEffort, the saved
   value, MigrateSavedEffort), `effortscale.go` (mainLevel, MainTierMove),
-  `leaneffort.go` (stepLevel), `cmd/dun/tiers.go` (mainTierModel,
+  `effortctl.go` (stepLevel), `cmd/dun/tiers.go` (mainTierModel,
   migrateMainEffort), `internal/dunconfig/tiers.go` (MainEffortScale,
-  SessionTier), `internal/leanplan/effort.go` (CanonEffort, MainPoints),
+  SessionTier), `internal/planfile/effort.go` (CanonEffort, MainPoints),
   `internal/acp/config.go`. Design: docs/lean.md "The main session's
   effort".
 - **Why**: one effort language for every role; main named provider levels
@@ -4096,7 +4096,7 @@ i_1m9e5hxf171rsbvkx56y3k.
   `planAssign`, `planBrief`, `planFix`, the `agentNo*` refusals, the spawn
   queue's node), `subAgent.peek`, `memoryCall`, `childPlanNote`.
 - **The mechanism kept**: profiles by name (`profiles`, `ProfileNamed`,
-  `ProfileWanted`, `ProfileFor` in internal/harness/lean.go), `--profile`,
+  `ProfileWanted`, `ProfileFor` in internal/harness/profiles.go), `--profile`,
   `DUN_PROFILE`, and the aliases `lean`, `--lean`, `DUN_LEAN=1`. The name
   is in the session's meta (`profile`) and fixed at start: a resume keeps
   its own and says so on stderr when another was asked; a meta whose
@@ -4889,3 +4889,32 @@ After a `make install` on a Mac with dozens of rag indexes, dund walked every in
 - **Left in place**: `fileperm.WithScope`/`CutScope` (the scope suffix on a
   follow-up's answer): the bridge no longer sends it, but the harness
   still reads it from an older bridge.
+
+## "Lean" is dropped as a name (Carl 2026-12-10)
+
+- **Why**: lean mode has been dun's only mode since the legacy profile went
+  (2026-11-30), so "lean" named nothing to tell apart, and "a lean
+  sub-agent" read as a kind of sub-agent there is no other of.
+- **What**: gone from identifiers (renamed with gopls, which refuses a
+  rename that shadows or collides), file names, the `leanplan` package (now
+  `internal/planfile`), comments, messages and the current docs
+  (`docs/lean.md` is `docs/sessions.md`). The prompt override files are
+  `prompt.md` / `child-prompt.md` and `$DUN_PROMPT` / `$DUN_CHILD_PROMPT`;
+  the fixed nudge entries `lean-job-notice` and `lean-agent-notice` merged
+  into `job-notice` and `agent-notice`, `lean-plan-revert` is
+  `plan-revert`.
+- **Kept, as settings people or files have**: `--lean` (hidden from help),
+  `DUN_LEAN`, profile `lean` as an alias of `default`, the session meta's
+  `"lean"` key, the `"lean"` key in proto and `servers_runtime` JSON,
+  `lean_migrated` in mcp.json, and the old prompt file and variable names
+  (read after the new ones). This file's dated entries keep the word.
+
+## A sub-agent is told its workspace's rules files (Carl 2026-12-10)
+
+A step's child has the rules off unless the step says `rules: workspace`,
+and nothing told it the workspace had any. Now, with its rules off, its
+first message ends with `[rules] Your workspace has rules files: <paths>.
+Read them before you start, unless your brief says otherwise.` In a
+worktree the paths are the worktree's copies. With its rules on they are
+in its prompt, so nothing is added.
+

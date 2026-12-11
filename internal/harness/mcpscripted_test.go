@@ -46,7 +46,7 @@ func TestSetServerVia_RunningRemoteOffGlobalOnSession(t *testing.T) {
 			t.Fatalf("%s: %v", scope, err)
 		}
 		st := state()
-		if st.LeanMode != mcpserver.LeanScripted || !h.mgr.ServerStarted("vay") {
+		if st.Mode != mcpserver.Scripted || !h.mgr.ServerStarted("vay") {
 			t.Errorf("%s: want scripted and still running: started %v %+v", scope, h.mgr.ServerStarted("vay"), st)
 		}
 	}

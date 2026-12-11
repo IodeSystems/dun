@@ -10,7 +10,7 @@ import (
 	"github.com/iodesystems/dun/proto"
 )
 
-// dunctlAsk is a lean session's `dunctl ask`: a bash (exec) call c1 and
+// dunctlAsk is a session's `dunctl ask`: a bash (exec) call c1 and
 // the question it asks, on that call.
 func dunctlAsk(multi bool) (*proto.ToolCall, *proto.Ask) {
 	cmd := `dunctl ask "Which db?" --option Postgres --option SQLite --recommend SQLite`

@@ -17,8 +17,8 @@ The index is dund's since rag slice 5 (`rag.md`, "Built: slice 5"): the
 memory tool is there whenever the session has a link to dund, with or
 without `/rag on`. With dund down, recall is a word search of the note files
 and the index catches up on the next contact.
-Lean (the default profile) has no memory tool: the same stores, recall and
-standing list are reached through `dunctl memory search|add|rm` (lean.md
+dun has no memory tool: the same stores, recall and
+standing list are reached through `dunctl memory search|add|rm` (sessions.md
 "Memory").
 
 **Surfaced text is not a one-time cost.** The Entry stays in history, so it is
@@ -105,7 +105,7 @@ dun's decisions:
   project by default.
 - **Everywhere is global and important**, so the standing list names it
   in the system prompt of every session (Personalization, below).
-- **Sub-agents (lean; Carl 2026-11-30)** add and search notes and
+- **Sub-agents (Carl 2026-11-30)** add and search notes and
   strategies, at any scope as the root does (session is the root's); only the parent removes
   (a child's rm is refused). A child cannot add a constraint (refused:
   constraints come from the user, and a child never hears the user); it

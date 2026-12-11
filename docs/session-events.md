@@ -42,7 +42,7 @@ makes the right thing obvious"). Wire format and the full type list:
   `[exit: …]`), omitted when false. History's `tool_call`/`tool_result`
   items carry the same `call_id`, and `tool_result` items `is_error`.
 - `tool` is the name clients draw, not always the model's: the default
-  (lean) profile's `bash`, `read` and `write` go out as `exec`, `file_read`
+  profile's `bash`, `read` and `write` go out as `exec`, `file_read`
   and, by the arguments, `file_write` (`{path, content}`) or `file_edit`
   (`{path, old, new}`, a `section`, a `node`, or a write of the plan file),
   live and in history alike (`harness.clientToolName`). The session file
@@ -179,10 +179,10 @@ derive them from `turn`, tokens, tool calls or `done`.
 - `effort` on every `request` phase: the main role's reasoning level the
   round was sent with, after the clamp to the model; absent when none was
   set (the provider's default). The log says the level sent, not only the
-  one asked for (lean pilot audit, 2026-11-27).
+  one asked for (default-profile pilot audit, 2026-11-27).
 - `thinkBudget` on every `request` phase: the thinking budget
-  (`reasoning_budget_tokens`) the round was sent with, a lean step's
-  (docs/lean.md "Thinking budget"); absent when none was set. `thinkPhase`
+  (`reasoning_budget_tokens`) the round was sent with, a plan step's
+  (docs/sessions.md "Thinking budget"); absent when none was set. `thinkPhase`
   says what it was for: `step`, `plan` or `between`.
 - `request` is state: a snapshot keeps the last one, and it is the whole
   status bar. Clients show it and add nothing up, so a reconnect does not

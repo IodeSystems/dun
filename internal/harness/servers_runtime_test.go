@@ -30,7 +30,7 @@ func TestStart_FailingAutostartIsNotFatal(t *testing.T) {
 		t.Fatalf("a failing server should not fail Start: %v", err)
 	}
 	defer h.Close()
-	// Start waits only leanServerGrace for an autostart server; a loaded
+	// Start waits only serverGrace for an autostart server; a loaded
 	// machine can spend longer spawning sh. Wait for the start to settle.
 	h.WaitServers(context.Background())
 

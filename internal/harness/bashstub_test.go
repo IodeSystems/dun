@@ -141,7 +141,7 @@ func TestBashStub_RecentResultStaysWhole(t *testing.T) {
 func TestBashStub_ClippedResultNamesTheClipsFile(t *testing.T) {
 	h := newNoteHarness(t)
 	whole := strings.Repeat(sqlDump()+"\n", 3)
-	clipped := capExecOutputAs(whole, "snow sql", h.spillExec, leanRead)
+	clipped := capExecOutputAs(whole, "snow sql", h.spillExec, toolRead)
 	stubSession(t, h, clipped, 30)
 	es, _ := h.shaperStore(&agent.Shaper{}).Context(context.Background(), "dun")
 	got := stubEntry(es, "qr").Content

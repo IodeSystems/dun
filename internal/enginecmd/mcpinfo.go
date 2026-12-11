@@ -65,7 +65,7 @@ func McpInfo(in McpInfoIn) string {
 		}
 		switch {
 		case !in.Counted || !st.Running:
-		case st.LeanMode == mcpserver.LeanScripted && !mcpserver.IsBuiltin(st.ID):
+		case st.Mode == mcpserver.Scripted && !mcpserver.IsBuiltin(st.ID):
 			// no schemas in the request: its prompt line, and what direct would add
 			f = append(f, fact("~"+numfmt.TokN(st.Cost)+" tokens per request")+" (direct would add "+fact("~"+numfmt.TokN(st.DirectCost))+")")
 		default:
@@ -115,7 +115,7 @@ func scriptHints(in McpInfoIn, cost map[string]int) []string {
 	var out []string
 	for _, st := range in.Servers {
 		n := cost[st.ID]
-		if mcpserver.IsBuiltin(st.ID) || st.LeanMode != mcpserver.LeanDirect || !st.Running || n < harness.HeavyServerTokens {
+		if mcpserver.IsBuiltin(st.ID) || st.Mode != mcpserver.Direct || !st.Running || n < harness.HeavyServerTokens {
 			continue
 		}
 		out = append(out, "  "+fact("/mcp mode "+st.ID+" scripted")+" — saves "+fact("~"+numfmt.TokN(n)+" tokens"))
@@ -150,10 +150,10 @@ func infoMode(st harness.ServerState) string {
 	if st.Via == "" {
 		return "built-in"
 	}
-	if st.LeanMode == mcpserver.LeanDirect {
-		return mcpserver.LeanDirect
+	if st.Mode == mcpserver.Direct {
+		return mcpserver.Direct
 	}
-	return mcpserver.LeanScripted
+	return mcpserver.Scripted
 }
 
 // McpHelp is /mcp help: the actions, one line each, from the command's own

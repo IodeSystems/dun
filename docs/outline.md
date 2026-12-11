@@ -1,11 +1,11 @@
 # Outlines: read and write by structure
 
-Lean mode's `read` and `write` address a file by its parts (Carl,
+dun's `read` and `write` address a file by its parts (Carl,
 2026-11-27: "read outline … summarizes large items (34 direct children),
 collapses single child items and has some pretuned that can be overridden in
 .dun/read_tree_rules.json"). The parser is `internal/outline` (no dun
-imports); the wiring is `internal/harness/leanoutline.go` and
-`leanoutlinewrite.go`. Default mode's `file_read` does not have it.
+imports); the wiring is `internal/harness/outline.go` and
+`outlinewrite.go`. Default mode's `file_read` does not have it.
 
 ## Calls
 
@@ -88,7 +88,7 @@ parser's error in the header note.
 | xml | xml svg xsd plist csproj pom … | elements (encoding/xml, strict, case kept) | `Project/PropertyGroup~2/Nullable` |
 | csv, tsv | csv, tsv tab | none; the header note is the columns and the row count | — |
 | text | everything else | blocks: a line after a blank one, or an unindented line after indented ones, starts one; one block is "no structure found" | `block 3` |
-| dir | a directory | directories and files, as `git ls-files --cached --others --exclude-standard` lists them, else a walk honoring .gitignore; other agents' worktree copies left out | `internal/harness/`, `internal/harness/lean.go` (a path read takes) |
+| dir | a directory | directories and files, as `git ls-files --cached --others --exclude-standard` lists them, else a walk honoring .gitignore; other agents' worktree copies left out | `internal/harness/`, `internal/harness/profiles.go` (a path read takes) |
 
 A segment is the element's name with `#id`, else `.first-class`. A segment
 repeated among siblings gets `~2`, `~3`, … from the second on. Ids are stable

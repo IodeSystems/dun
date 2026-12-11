@@ -19,35 +19,34 @@ import (
 
 const nudgesHelp = `dun nudges — every cue and notice dun gives the model, and their settings
 
-  dun nudges [--json] [--lean|--legacy]
+  dun nudges [--json]
   dun nudges set <name>.<knob> <value>     save a knob (or <name>.on true|false) in config.json
   dun nudges reset <name>.<knob>           remove it from config.json (the default, or the env)
 
-Each row: the name, on or off and why (default, file, env, lean; fixed is a
+Each row: the name, on or off and why (default, file, env, profile; fixed is a
 notice that is always on, limit is a limit whose knobs are the setting:
 agents.max, jobs.max), and each knob's value and its source. The file is
 $DUN_HOME/config.json's "nudges":
 
   "nudges": {"plan-rounds": {"on": false}, "recap-large": {"chars": 30000}}
 
-Precedence: on — lean preset > flag > env > file > default; a knob — a
+Precedence: on — default preset > flag > env > file > default; a knob — a
 session's /limits > flag (or /context config) > env > file > default. A session's flags win over
 what this prints.
 
 Flags:
 
   --json      the rows as a JSON object
-  --lean      with the default profile's preset (the only mode; the default)
   -h, --help  this text
 `
 
 // nudgesReport is dun nudges --json.
 type nudgesReport struct {
-	Config  string                `json:"config"`
-	Lean    bool                  `json:"lean"`
-	Preset  []string              `json:"lean_preset"`
-	Nudges  []harness.NudgeStatus `json:"nudges"`
-	Unknown []string              `json:"unknown,omitempty"`
+	Config        string                `json:"config"`
+	DefaultPreset bool                  `json:"lean"`
+	Preset        []string              `json:"default_preset"`
+	Nudges        []harness.NudgeStatus `json:"nudges"`
+	Unknown       []string              `json:"unknown,omitempty"`
 }
 
 func nudgesCmd(args []string, getenv func(string) string, out, errw io.Writer) int {
@@ -62,7 +61,7 @@ func nudgesCmd(args []string, getenv func(string) string, out, errw io.Writer) i
 	}
 	asJSON := false
 	prof, _, perr := harness.ProfileWanted(false, "", false, false, getenv("DUN_PROFILE"), getenv("DUN_LEAN"))
-	lean := prof == harness.ProfileDefault // the preset is the default profile's
+	preset := prof == harness.ProfileDefault // the preset is the default profile's
 	if perr != nil {
 		fmt.Fprintf(errw, "dun nudges: %v\n", perr)
 		return 2
@@ -75,7 +74,7 @@ func nudgesCmd(args []string, getenv func(string) string, out, errw io.Writer) i
 		case "--json":
 			asJSON = true
 		case "--lean":
-			lean = true
+			preset = true
 		case "--legacy":
 			fmt.Fprintf(errw, "dun nudges: --legacy: %v\n", harness.ErrLegacyRemoved)
 			return 2
@@ -86,8 +85,8 @@ func nudgesCmd(args []string, getenv func(string) string, out, errw io.Writer) i
 	}
 	path := dunconfig.ConfigPath()
 	file := dunconfig.LoadConfigFile(path).Nudges
-	rows, unknown := harness.NudgeTable(harness.NudgeInput{File: file, Getenv: getenv, Lean: lean})
-	rep := nudgesReport{Config: path, Lean: lean, Preset: harness.LeanNudgePreset(), Nudges: rows, Unknown: unknown}
+	rows, unknown := harness.NudgeTable(harness.NudgeInput{File: file, Getenv: getenv, DefaultPreset: preset})
+	rep := nudgesReport{Config: path, DefaultPreset: preset, Preset: harness.NudgePreset(), Nudges: rows, Unknown: unknown}
 	if asJSON {
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")
@@ -104,8 +103,8 @@ func nudgesCmd(args []string, getenv func(string) string, out, errw io.Writer) i
 // writeNudges is the table.
 func writeNudges(out io.Writer, rep nudgesReport) {
 	fmt.Fprintf(out, "config: %s\n", rep.Config)
-	if rep.Lean {
-		fmt.Fprintf(out, "lean preset: %s\n", strings.Join(rep.Preset, " "))
+	if rep.DefaultPreset {
+		fmt.Fprintf(out, "default preset: %s\n", strings.Join(rep.Preset, " "))
 	}
 	fmt.Fprintln(out)
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)

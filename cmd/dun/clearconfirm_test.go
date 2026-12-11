@@ -92,7 +92,7 @@ func clearRigPlan(t *testing.T, exec, plan bool) (*engineRig, *clearRunner) {
 		t.Fatalf("job #1 should run on after the turn: %+v", g.h.RunningJobs())
 	}
 	if plan {
-		if _, err := g.h.LeanPlanImport("# Plan: the old task\n\n## 1 [ ] the old task\ndone when: it is done\n", "", false); err != nil {
+		if _, err := g.h.PlanImport("# Plan: the old task\n\n## 1 [ ] the old task\ndone when: it is done\n", "", false); err != nil {
 			t.Fatal(err)
 		}
 	}

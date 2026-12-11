@@ -27,7 +27,7 @@ import (
 //
 // Precedence, the highest that says something wins:
 //
-//	on:    a fixed notice > the lean preset > a flag > an env var > the file > the default
+//	on:    a fixed notice > the default preset > a flag > an env var > the file > the default
 //	knobs: a flag (or /context config) > an env var > the file > the default
 //
 // A knob marked ZeroOff turns its nudge off at 0, from any source but the
@@ -46,7 +46,7 @@ const (
 	NudgeSrcEnv     = "env"
 	NudgeSrcFlag    = "flag"
 	NudgeSrcContext = "context" // /context config, per model (window.go)
-	NudgeSrcProfile = "profile" // the session profile's preset (lean: leanNudges)
+	NudgeSrcProfile = "profile" // the session profile's preset (nudges)
 	NudgeSrcFixed   = "fixed"   // a notice: always on
 	NudgeSrcLimit   = "limit"   // a limit: always in force, its knobs set it
 	NudgeSrcSession = "session" // /limits in this session (agentlimits.go)
@@ -85,7 +85,7 @@ type NudgeDef struct {
 	Off   bool   // off by default
 	OnEnv string // an env var that turns it on at "1", off at any other value
 	// OffEnv is an env var that turns it off at 0, false, off or no; it
-	// is above the lean preset (DUN_PLAN_ADVANCE=0 in lean).
+	// is above the default preset (DUN_PLAN_ADVANCE=0).
 	OffEnv string
 	Knobs  []NudgeKnob
 }
@@ -233,11 +233,11 @@ var Nudges = []NudgeDef{
 		Desc:    "Each exec starts in the project dir; cd'ing into it is not needed",
 		Trigger: "an exec command that cd's into the dir it starts in, up to max lines a session",
 		Knobs:   []NudgeKnob{{Name: "max", Unit: "lines", Default: cdNudgeMax, Desc: "lines a session (a fold or recap allows more)"}}},
-	{Name: nudgeEffortStepUp, Where: "leaneffort.go",
+	{Name: nudgeEffortStepUp, Where: "effortctl.go",
 		Desc:    "(silent) the request's effort one level up; no text is sent",
-		Trigger: "lean mode: after failed tool results in a row, until the step changes",
+		Trigger: "after failed tool results in a row, until the step changes",
 		Knobs: []NudgeKnob{
-			{Name: "after", Unit: "results", Default: leanStepUpAfter, Desc: "failed results in a row"},
+			{Name: "after", Unit: "results", Default: stepUpAfter, Desc: "failed results in a row"},
 			{Name: "notify", Unit: "bool", Default: 0, Desc: "tell the model (not wired: no text yet)"}}},
 	{Name: nudgeDeliberation, Where: "deliberation.go",
 		Desc: "dun stopped your last reply after N tokens of working-out with no thinking and no tool call; it stays in context: " +
@@ -245,14 +245,14 @@ var Nudges = []NudgeDef{
 		Trigger: "a round streams pct of its output cap as reply text with no reasoning and no tool call",
 		Knobs: []NudgeKnob{{Name: "pct", Unit: "percent", Default: defaultDeliberationPct, ZeroOff: true, Max: 100,
 			Env: "DUN_REPLY_DELIBERATION_PCT", Desc: "share of the round's output cap"}}},
-	{Name: nudgePlanAdvance, Where: "leanadvance.go", Off: true, OffEnv: "DUN_PLAN_ADVANCE",
+	{Name: nudgePlanAdvance, Where: "advance.go", Off: true, OffEnv: "DUN_PLAN_ADVANCE",
 		Desc:    "[plan] step N is now yours: <title> · effort; a hand-off recommendation for a low or medium step",
-		Trigger: "lean mode: a plan change leaves the parent with no [>] step and one is ready",
+		Trigger: "a plan change leaves the parent with no [>] step and one is ready",
 		Knobs: []NudgeKnob{{Name: "handoff", Unit: "bool", Default: 1, Env: "DUN_PLAN_HANDOFF", ParseEnv: envBool,
 			Desc: "1: the notice for a low or medium step offers the hand-off (dunctl agent run --step N); 0: it does not (the parent works every step)"}}},
-	{Name: nudgeConduct, Where: "leanconduct.go", Off: true, OnEnv: "DUN_CONDUCT",
+	{Name: nudgeConduct, Where: "conduct.go", Off: true, OnEnv: "DUN_CONDUCT",
 		Desc:    "[conduct] a step's report with dun's join of it (check, files, deviations) and how to close or reopen; every step closed: verify the goal",
-		Trigger: "lean mode, --conduct or DUN_CONDUCT=1: every ready step goes to a sub-agent; a child's run ends",
+		Trigger: "--conduct or DUN_CONDUCT=1: every ready step goes to a sub-agent; a child's run ends",
 		Knobs: []NudgeKnob{{Name: "max", Unit: "agents", Default: 1, Env: "DUN_CONDUCT_MAX",
 			Flag: func(c *Config) (int, string) {
 				if c.ConductMax > 0 {
@@ -275,7 +275,7 @@ var Nudges = []NudgeDef{
 			{Name: "heartbeat", Unit: "minutes", Default: defaultHeartbeatMin, Env: "DUN_AGENTS_HEARTBEAT", Min: 1, Max: 60,
 				Desc: "a quiet sub-agent's still-there reminder, every this many minutes (1 to 60; outside, clamped)"},
 			{Name: "idle_open", Unit: "seconds", Default: defaultIdleOpenSecs, Env: "DUN_AGENTS_IDLE_OPEN",
-				Desc: "a lean child idle with its step still open: after this long it is nudged once, then the parent is woken once (0: off)"}}},
+				Desc: "a sub-agent idle with its step still open: after this long it is nudged once, then the parent is woken once (0: off)"}}},
 	{Name: nudgeJobs, Where: "agentlimits.go", Limit: true,
 		Desc:    "a command past its wait with max jobs in the background stays in the foreground, with a note, until it ends or one ends",
 		Trigger: "a command outlives its wait",
@@ -307,36 +307,32 @@ var Nudges = []NudgeDef{
 		Desc: "[<server> index] the index failed", Trigger: "a code index failed"},
 	{Name: "restored-agents", Where: "subagent.go", Fixed: true,
 		Desc: "the sub-agents a resume restarted", Trigger: "a resumed session with agents"},
-	{Name: "job-notice", Where: "bgjob.go", Fixed: true,
+	{Name: "job-notice", Where: "bgjob.go, jobsctl.go", Fixed: true,
 		Desc: "a job was handed off, or ended, with its tail", Trigger: "a command outlived its wait; a job ended"},
 	{Name: "job-heartbeat", Where: "bgjob.go", Fixed: true,
 		Desc: "a running job's progress", Trigger: "every_secs set on a job"},
-	{Name: "agent-notice", Where: "subagent.go", Fixed: true,
-		Desc: "a sub-agent's report, question or heartbeat", Trigger: "a child settles, asks, or reports progress"},
+	{Name: "agent-notice", Where: "subagent.go, agents.go", Fixed: true,
+		Desc: "a sub-agent started, or its report, question or heartbeat", Trigger: "a step's child starts, settles, asks, or reports progress"},
 	{Name: "aside-escalate", Where: "asidettl.go", Fixed: true,
 		Desc: "an aside that waited too long wakes a turn", Trigger: "--aside-escalate-ms / DUN_ASIDE_ESCALATE_MS"},
 	{Name: "peer-message", Where: "peers.go", Fixed: true,
 		Desc: "a message from another session (under dund)", Trigger: "a peer writes"},
 	{Name: "server-wake", Where: "serverwake.go", Fixed: true,
 		Desc: "a tool server's message; it starts a turn only with \"wake\": true in mcp.json (rate limited)", Trigger: "a server speaks"},
-	{Name: "lean-plan-revert", Where: "leanplanfile.go", Fixed: true,
-		Desc: "[plan] the plan file was not valid and was put back", Trigger: "lean: the model wrote a bad plan file"},
-	{Name: "lean-job-notice", Where: "leanjobs.go", Fixed: true,
-		Desc: "lean's job handoff and completion notices", Trigger: "lean: a command outlived its wait; a job ended"},
-	{Name: "lean-agent-notice", Where: "leanagents.go", Fixed: true,
-		Desc: "lean's child started and child report notices", Trigger: "lean: a step's child started or reported"},
+	{Name: "plan-revert", Where: "planfile.go", Fixed: true,
+		Desc: "[plan] the plan file was not valid and was put back", Trigger: "the model wrote a bad plan file"},
 }
 
-// leanNudges is lean mode's preset over the registry (docs/lean.md): on,
-// plan-advance (lean only). The one place lean turns a nudge on or off.
-var leanNudges = map[string]bool{
+// nudges is the session's preset over the registry (docs/sessions.md): on,
+// plan-advance. The one place the profile turns a nudge on or off.
+var nudges = map[string]bool{
 	nudgePlanAdvance: true,
 }
 
-// LeanNudgePreset is leanNudges, sorted by name, for dun nudges and docs.
-func LeanNudgePreset() []string {
+// NudgePreset is nudges, sorted by name, for dun nudges and docs.
+func NudgePreset() []string {
 	var out []string
-	for n, on := range leanNudges {
+	for n, on := range nudges {
 		out = append(out, n+"="+onOff(on))
 	}
 	sort.Strings(out)
@@ -345,10 +341,10 @@ func LeanNudgePreset() []string {
 
 // NudgeInput is what a nudge's state is resolved from.
 type NudgeInput struct {
-	File   map[string]dunconfig.NudgeSetting // config.json's "nudges"
-	Getenv func(string) string               // nil: os.Getenv
-	Cfg    *Config                           // the flags; nil: none
-	Lean   bool                              // the lean preset applies
+	File          map[string]dunconfig.NudgeSetting // config.json's "nudges"
+	Getenv        func(string) string               // nil: os.Getenv
+	Cfg           *Config                           // the flags; nil: none
+	DefaultPreset bool                              // the default preset applies
 }
 
 // KnobStatus is one knob's value in force.
@@ -480,8 +476,8 @@ func ResolveNudge(d NudgeDef, in NudgeInput) NudgeStatus {
 		}
 	case d.OffEnv != "" && PlanAdvanceOff(getenv(d.OffEnv)):
 		st.On, st.OnSource = false, NudgeSrcEnv
-	case in.Lean && hasLean(d.Name):
-		st.On, st.OnSource = leanNudges[d.Name], NudgeSrcProfile
+	case in.DefaultPreset && has(d.Name):
+		st.On, st.OnSource = nudges[d.Name], NudgeSrcProfile
 	case zeroOn != nil:
 		st.On, st.OnSource = *zeroOn, zeroSrc
 	case d.OnEnv != "" && getenv(d.OnEnv) != "":
@@ -496,7 +492,7 @@ func ResolveNudge(d NudgeDef, in NudgeInput) NudgeStatus {
 	return st
 }
 
-func hasLean(name string) bool { _, ok := leanNudges[name]; return ok }
+func has(name string) bool { _, ok := nudges[name]; return ok }
 
 // NudgeTable is every nudge's state, in registry order, and the file's
 // names that are not in the registry.
@@ -526,11 +522,11 @@ func (h *Harness) nudgeAt(name string) NudgeStatus {
 	}
 	in := NudgeInput{Cfg: cfg}
 	if cfg != nil {
-		in.File, in.Lean, in.Getenv = cfg.Nudges, true, cfg.Getenv
+		in.File, in.DefaultPreset, in.Getenv = cfg.Nudges, true, cfg.Getenv
 	}
 	st := ResolveNudge(d, in)
 	if h != nil {
-		h.leanRoot().limits.apply(&st) // /limits, this session (agentlimits.go)
+		h.root().limits.apply(&st) // /limits, this session (agentlimits.go)
 	}
 	return st
 }

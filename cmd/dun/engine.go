@@ -17,9 +17,9 @@ import (
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/enginecmd"
 	"github.com/iodesystems/dun/internal/harness"
-	"github.com/iodesystems/dun/internal/leanplan"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/numfmt"
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/proto"
 )
@@ -1029,9 +1029,9 @@ func drainStep(ctx context.Context, h *harness.Harness, em *emitter) bool {
 	if headlessHalted(h) {
 		return false
 	}
-	// A lean session's children (dunctl agent run) are waited for: their
-	// reports are what the model ended its turn to wait on (docs/lean.md).
-	if h.LeanChildrenRunning() > 0 {
+	// A session's children (dunctl agent run) are waited for: their
+	// reports are what the model ended its turn to wait on (docs/sessions.md).
+	if h.ChildrenRunning() > 0 {
 		select {
 		case <-h.Wake():
 		case <-ctx.Done():
@@ -1463,7 +1463,7 @@ func reportHousekeeping(res harness.PruneResult, sessions []string) {
 // tier medium, .5: high on m".
 func effortSaid(h *harness.Harness, v string) string {
 	said := v
-	if n := leanplan.PointName(v); n != "" {
+	if n := planfile.PointName(v); n != "" {
 		said += " (" + n + ")"
 	}
 	return said + " — " + h.EffortWords(v)

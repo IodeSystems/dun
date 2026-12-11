@@ -2,8 +2,8 @@
 
 A plan written by another agent (a Claude Code session, a script, a seed
 plan of an eval) that a dun session executes (Carl, 2026-11-28). It is the
-format of lean mode's plan file (docs/lean.md "Plan file"), parsed by
-`internal/leanplan` over agentkit's taskgraph. Extended for this hand-off
+format of the session's plan file (docs/sessions.md "Plan file"), parsed by
+`internal/planfile` over agentkit's taskgraph. Extended for this hand-off
 with three optional one-line fields, the step contract: `risks`, `files`,
 `provides`; and one convention: a `backticked` command in `done when` is
 the check dun runs.
@@ -23,7 +23,6 @@ the check dun runs.
 Every problem is reported at once, each with its line, and nothing is
 imported. A session whose plan has steps keeps it unless `--replace`
 (`"replace": true`); a replace is refused while a sub-agent works a step.
-Lean mode only (the `default` profile).
 
 ## Syntax
 
@@ -53,14 +52,14 @@ step+notes context modes.>
 - An HTML comment before the first step is ignored. In a session's plan
   file dun keeps one, `<!-- rev N: … -->`: the plan's revision; a whole
   text with an older one is refused where it would undo a step changed
-  since (docs/lean.md "Revisions"). A plan written outside dun has none.
+  since (docs/sessions.md "Revisions"). A plan written outside dun has none.
 
 ## Fields
 
 | field | required | value |
 |---|---|---|
 | `done when` | yes | the check that says the step is done. A `` `command` `` in it (the first backticked span) is what dun runs to check it: exit 0 passes. Prose only: the checker judges. |
-| `effort` | no | `low`, `medium` or `high`: how hard the requests on it think (mapped onto the model's own levels: docs/lean.md "Effort per request") |
+| `effort` | no | `low`, `medium` or `high`: how hard the requests on it think (mapped onto the model's own levels: docs/sessions.md "Effort per request") |
 | `needs` | no | comma list of step ids it waits on: it starts only when each is done |
 | `risks` | no | one line: what could go wrong. A sub-agent on a step that needs this one gets it (step+notes) |
 | `files` | no | comma list: the paths it may touch. `dir/` or `dir/**` is everything below dir; `*.md` any base name; `cmd/*/main.go` a glob (Go's `filepath.Match`). A child's changed file outside it is a deviation and the step does not conform |
@@ -75,7 +74,7 @@ step+notes context modes.>
 out. In a session's plan file a text that leaves out a dun value (result, a
 done step's account, a child's owner line, a join's "Note from step N" in a
 body) keeps it, and one that changes the result or a done step's account
-is refused (docs/lean.md "Dun's fields").
+is refused (docs/sessions.md "Dun's fields").
 
 ## Validation
 
@@ -89,8 +88,8 @@ without "account:" — …`):
 - done has an account, blocked and dropped a reason; `replaces` names a step;
 - a heading or a field line not in this form.
 
-In lean mode's plan file a few changes are refused, by write and by bash
-alike (docs/lean.md "Refused edits"): `[x]`, `[-]` and a reopen go through
+In the session's plan file a few changes are refused, by write and by bash
+alike (docs/sessions.md "Refused edits"): `[x]`, `[-]` and a reopen go through
 `dunctl plan close|drop|reopen`; the status and owner of a step a sub-agent
 works are dun's; a sub-agent changes only its own step's details.
 
@@ -140,7 +139,7 @@ not warned about again.
 
 ## Conductor mode
 
-`--conduct` or `DUN_CONDUCT=1` (docs/lean.md "Conductor"): dun gives every
+`--conduct` or `DUN_CONDUCT=1` (docs/sessions.md "Conductor"): dun gives every
 ready step (todo, each need done) to a sub-agent, at most `DUN_CONDUCT_MAX`
 (default 1) at once. The main session does not work steps; it reads each
 report with dun's join of it and closes the step (`dunctl plan close N
@@ -154,7 +153,7 @@ The join, in order: **merge** (nothing in a shared tree), **conformance**
 (done when's command exits 0; the files changed are within `files`; each
 path in `provides` exists), **deviations** (recorded; each dependent open
 step's body gets a note, so its sub-agent reads it; a sub-agent working a
-dependent is told, as it is of any change of its step: docs/lean.md "A
+dependent is told, as it is of any change of its step: docs/sessions.md "A
 changed step"), then the main session's close or reopen.
 
 Settings:
@@ -162,7 +161,7 @@ Settings:
 | env | values | default |
 |---|---|---|
 | `DUN_CONDUCT` | `1` on | off |
-| `DUN_CONDUCT_MAX` | sub-agents at once | 1; clamped to `agents.max` (2); with `shared`, only steps whose `files:` do not overlap run at once (docs/lean.md "Plan hand-off and conductor") |
+| `DUN_CONDUCT_MAX` | sub-agents at once | 1; clamped to `agents.max` (2); with `shared`, only steps whose `files:` do not overlap run at once (docs/sessions.md "Plan hand-off and conductor") |
 | `DUN_CONDUCT_ISOLATION` | `shared` (the session's tree), `worktree`, `copy` | `shared`; the other two are refused until their merge is built |
 | `DUN_SUB_CONTEXT` | `step` (the step's section), `step+notes` (and the plan's notes and the risks of the steps it needs), `step+notes+files` (and each file earlier steps changed, with its sha256 now: one unchanged needs no reread) | `step+notes` |
 | `DUN_PLAN_RESULT` | the result file's path | beside the plan |

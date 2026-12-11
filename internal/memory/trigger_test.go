@@ -57,9 +57,9 @@ func TestAssistantClaimRx(t *testing.T) {
 	}
 }
 
-// A lean turn saves through bash (`dunctl memory add`): that is a call,
+// A turn saves through bash (`dunctl memory add`): that is a call,
 // and the trigger does not fire again.
-func TestScanTrigger_LeanBashCall(t *testing.T) {
+func TestScanTrigger_BashCall(t *testing.T) {
 	es := []agent.Entry{
 		{Kind: agent.KindUser, Content: "Remember, deploys go through make site-push."},
 		{Kind: agent.KindToolCall, ToolName: "bash", Content: `{"command":"dunctl memory add \"Deploys use make site-push\""}`},

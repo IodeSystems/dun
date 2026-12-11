@@ -151,7 +151,7 @@ func (h *Harness) tmpReaders() []*filetools.Toolset {
 
 // sessionReadDirs are the directories where dun saves files for this session
 // and gives the model their paths: the isolation tmp (job logs, clipped exec
-// output, harness.json; isotmp.go), the plan dir and lean mode's jobs dir
+// output, harness.json; isotmp.go), the plan dir and the session's jobs dir
 // (dun-jobs/<session>, its N.out files). Read, grep and list open them with no grant and no
 // question: the model was refused the log of a job dun started for it
 // (macOS, /var/folders/…/dun-<id>/job-18.log). A sub-agent gets its
@@ -173,13 +173,13 @@ func (h *Harness) sessionReadDirs() []string {
 	} else {
 		add(h.bgLogDir()) // saveBoth's path then: no isolation tmp
 	}
-	// the plan file and the children's reports (leanplanfile.go)
-	d := h.leanPlanDir()
+	// the plan file and the children's reports (planfile.go)
+	d := h.planDir()
 	_ = os.MkdirAll(d, 0o755)
 	add(d)
-	// lean mode's job output, N.out (leanjobs.go): made now, as the first
+	// the session's job output, N.out (jobsctl.go): made now, as the first
 	// job would, so the reader built with the tool set has it
-	add(h.leanJobsDir())
+	add(h.jobsDir())
 	for f := parentSessionFile(h.cfg.SessionFile); f != ""; f = parentSessionFile(f) {
 		add(IsoTmpDir(f))
 		add(JobsDir(f))

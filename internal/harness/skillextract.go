@@ -21,20 +21,20 @@ import (
 	"github.com/iodesystems/dun/internal/project"
 )
 
-// skillextract.go — skill extraction (docs/lean.md "Skill extraction";
+// skillextract.go — skill extraction (docs/sessions.md "Skill extraction";
 // Carl 2026-11-30: "configurable - either it's post churn, or post task - we
 // need stats on how much tokens/spend is on skill extraction, and how often
 // it happens"). Off by default; skills.extract in dun.json (or
 // DUN_SKILL_EXTRACT) turns it on: churn (the recommended setting) or task.
 //
 // Episodes, recorded at every tool result of the root and its sub-agents
-// (withLeanWatch):
+// (withWatch):
 //   - churn: at least skillChurnMin failed results in a row from one agent,
 //     ended by a result that worked on the target of one of the failed calls
 //     (skillTarget: the tool and its path, or the command's first words).
 //     A streak ended on another target, or never ended, is nothing: a skill
 //     comes from a resolution.
-//   - task: a plan step closed done (leanSaveAs) after at least
+//   - task: a plan step closed done (saveAs) after at least
 //     skillTaskMin calls made for it; the step's title, done-when and
 //     account, and its last calls.
 //
@@ -145,7 +145,7 @@ type skillStreak struct {
 
 // skillMode is the session's setting: off, churn or task.
 func (h *Harness) skillMode() string {
-	m := h.leanRoot().cfg.SkillExtract
+	m := h.root().cfg.SkillExtract
 	if m == "" {
 		return mcpserver.SkillExtractOff
 	}
@@ -163,10 +163,10 @@ func (h *Harness) skillNoteCall(tc llm.ToolCall, out string, failed bool) {
 	}
 	c := skillCall{Tool: tc.Function.Name, Target: skillTarget(tc.Function.Name, tc.Function.Arguments),
 		Args: clipBytes(tc.Function.Arguments, skillArgsMax), Out: clipBytes(out, skillOutMax), Failed: failed}
-	r := h.leanRoot()
+	r := h.root()
 	switch h.skillMode() {
 	case mcpserver.SkillExtractTask:
-		step, _ := h.leanStep()
+		step, _ := h.step()
 		if step == "" {
 			return
 		}
@@ -203,7 +203,7 @@ func (h *Harness) skillNoteCall(tc llm.ToolCall, out string, failed bool) {
 }
 
 // skillStepsDone makes a task episode of each step that went to done
-// between stored and next. The caller holds lean.mu (leanSaveAs); this
+// between stored and next. The caller holds control.mu (saveAs); this
 // takes skill.mu only.
 func (r *Harness) skillStepsDone(stored, next *taskgraph.Graph) {
 	if r.parent != nil || r.skillMode() != mcpserver.SkillExtractTask || next == nil {
@@ -271,7 +271,7 @@ func (h *Harness) skillAfterTurn(ctx context.Context, err error) {
 
 // skillVerified: the plan has a done step and none open.
 func (h *Harness) skillVerified() bool {
-	g := h.leanPlanNow()
+	g := h.currentPlan()
 	if g == nil {
 		return false
 	}
@@ -389,7 +389,7 @@ func (h *Harness) skillNoteUsage(u *llm.Usage) {
 // SkillStats is the session's skill extraction so far; nil when it is off
 // and nothing happened.
 func (h *Harness) SkillStats() *SkillStats {
-	r := h.leanRoot()
+	r := h.root()
 	r.skill.mu.Lock()
 	defer r.skill.mu.Unlock()
 	s := r.skill.stats
@@ -689,7 +689,7 @@ func episodeText(ep skillEpisode) string {
 // state dir ($DUN_HOME/projects/<id>/skill-drafts), never the repo (dun
 // never creates .dun); with no project, $DUN_HOME/skill-drafts.
 func (h *Harness) skillDraftsDir() string {
-	if dir := h.leanRoot().configDir(); dir != "" {
+	if dir := h.root().configDir(); dir != "" {
 		if p, err := project.Ensure(dir); err == nil {
 			return filepath.Join(p.StateDir, "skill-drafts")
 		}

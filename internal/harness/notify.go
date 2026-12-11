@@ -128,13 +128,13 @@ type hitSources struct {
 	// extension's document by its id (raglit's get_document,
 	// modelToolName); "" without one.
 	reader string
-	// lean: the notice names lean's commands (read, dunctl memory), not
-	// file_read and the memory tool (leanmemory.go).
-	lean bool
+	// dunctlWords: the notice names dunctlWords's commands (read, dunctl memory), not
+	// file_read and the memory tool (memoryctl.go).
+	dunctlWords bool
 }
 
-// leanHitWording is a recall notice's wording for lean.
-var leanHitWording = strings.NewReplacer(
+// hitWording is a recall notice's wording.
+var hitWording = strings.NewReplacer(
 	"memory action=refine (or void if it no longer applies) with why and source", "dunctl memory rm <id> --why \"…\" --source user|code, then add the corrected note",
 	"memory action=refine or void fixes one that is wrong, with why and source", "dunctl memory rm <path> --why \"…\" --source user|code voids one that is wrong",
 	"Read it with file_read if it helps.", "Read it with read if it helps.")
@@ -602,8 +602,8 @@ func docsPreparer(store *sessionStore, finder agent.DocFinder, opts agent.Finder
 					infos = append(infos, info)
 					fmt.Fprintf(&b, "A skill matches what you are working on (%s): %q — %s\n", info.Why(), sk.Name, sk.Description)
 					fmt.Fprintf(&b, "Source: %s\n", info.Source())
-					// Lean has no skill tool: the model loads it through bash
-					// (leanskill.go).
+					// dun has no skill tool: the model loads it through bash
+					// (skill.go).
 					fmt.Fprintf(&b, "If it applies, run `dunctl skill show %s` and follow it before you act.", sk.Name)
 					if sk.File != "" {
 						// The match was in a file the skill points at: say
@@ -657,8 +657,8 @@ func docsPreparer(store *sessionStore, finder agent.DocFinder, opts agent.Finder
 				}
 			}
 			content := b.String()
-			if src != nil && src.lean {
-				content = leanHitWording.Replace(content)
+			if src != nil && src.dunctlWords {
+				content = hitWording.Replace(content)
 			}
 			if err := store.Append(ctx, sessionID, agent.Entry{
 				ID: uuid.New().String(), Kind: agent.KindNotification, Tag: tagDocs,
