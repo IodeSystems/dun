@@ -231,7 +231,12 @@ kbd { font-size: 11px; padding: 1px 5px; border: 1px solid var(--line2); border-
 .mdCode pre { margin: 0; padding: 8px 10px; overflow-x: auto; white-space: pre; tab-size: 4; }
 .mdCode code { padding: 0; background: none; font-size: 12.5px; line-height: 1.45; }
 .mdTable { overflow-x: auto; }
-.md table { border-collapse: collapse; font-size: .95em; }
+.md .mdTable { overflow-x: auto; max-width: 100%; }
+.md table { border-collapse: collapse; font-size: .95em; overflow-wrap: normal; word-break: normal; }
+.md th { white-space: nowrap; }
+.md td { max-width: 48ch; overflow-wrap: break-word; }
+.md td code { white-space: nowrap; }
+.md tbody tr:nth-child(even) td { background: rgba(255, 255, 255, .025); }
 .md th, .md td { border: 1px solid var(--line2); padding: 4px 8px; text-align: left; vertical-align: top; }
 .md th { background: #20242c; }
 
