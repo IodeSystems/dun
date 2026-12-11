@@ -4,7 +4,7 @@
 // (Sessions, below); the empty desk and the phone's overview show the
 // closed ones.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { tilde } from "./hosts";
 import { ago, previousOf, useLogged, type Logged } from "./recent";
 import { sessionDetail, sessionRows, statusWord, type SessionRow } from "./sessions";
@@ -109,17 +109,82 @@ export function PreviousList({ rows, onOpen, how = "right" }: { rows: Logged[]; 
   );
 }
 
+// Whether the session list is open: the top bar's count opens it, and so
+// do the side navigation's "Previous sessions…" (nav/SideNav.tsx) and, on
+// the phone, its drawer (as a full-screen sheet, SessionSheet).
+let listOpen = false;
+const listSubs = new Set<() => void>();
+function setListOpen(v: boolean) {
+  if (listOpen === v) return;
+  listOpen = v;
+  for (const f of listSubs) f();
+}
+function useListOpen(): boolean {
+  return useSyncExternalStore(
+    (f) => {
+      listSubs.add(f);
+      return () => listSubs.delete(f);
+    },
+    () => listOpen,
+  );
+}
+
+/** Opens the session list (the top bar's popover; a sheet on the phone). */
+export function openSessionList() {
+  setListOpen(true);
+}
+
+export function closeSessionList() {
+  setListOpen(false);
+}
+
+/** The list's body: each host's active sessions and its previous ones. */
+function SessionsPanel({ onOpen, how = "right" }: { onOpen: () => void; how?: "tab" | "right" | "down" }) {
+  const st = store.useStore((s) => s);
+  const rows = sessionRows(st);
+  const n = rows.length;
+  const logged = useLogged(st);
+  const hostNames = [...new Set([...st.hosts.map((h) => h.name), ...rows.map((r) => r.s.host)])];
+  return (
+    <>
+      {hostNames.map((h) => {
+        const act = rows.filter((r) => r.s.host === h);
+        const prev = previousOf(logged[h] ?? [], st.sessions).slice(0, 8);
+        if (!act.length && !prev.length) return null;
+        return (
+          <div key={h} className="sessHost">
+            {hostNames.length > 1 && <h3 className="sessHostName">{h}</h3>}
+            {act.length > 0 && (
+              <>
+                <h4>Active</h4>
+                <SessionList rows={act} onOpen={onOpen} how={how} autoFocus={h === hostNames[0]} />
+              </>
+            )}
+            {prev.length > 0 && (
+              <>
+                <h4>Previous</h4>
+                <PreviousList rows={prev} onOpen={onOpen} how={how} />
+              </>
+            )}
+          </div>
+        );
+      })}
+      {n === 0 && !hostNames.some((h) => previousOf(logged[h] ?? [], st.sessions).length) && <p className="muted sessNone">No sessions yet. Start one from the side bar, the empty desk, or the switcher.</p>}
+    </>
+  );
+}
+
 /** The top bar's session count, and the list it opens. */
 export function Sessions() {
   const st = store.useStore((s) => s);
-  const [open, setOpen] = useState(false);
+  const open = useListOpen();
   const rows = sessionRows(st);
   const closed = rows.filter((r) => !r.win).length;
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setListOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setListOpen(false);
     addEventListener("pointerdown", away);
     addEventListener("keydown", esc);
     return () => {
@@ -128,11 +193,9 @@ export function Sessions() {
     };
   }, [open]);
   const n = rows.length;
-  const logged = useLogged(st);
-  const hostNames = [...new Set([...st.hosts.map((h) => h.name), ...rows.map((r) => r.s.host)])];
   return (
     <div className="sessMenu" ref={box}>
-      <button className={"sessCount" + (open ? " on" : "")} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(!open)} title="The sessions on this desk: open, and closed but still running">
+      <button className={"sessCount" + (open ? " on" : "")} aria-expanded={open} aria-haspopup="dialog" onClick={() => setListOpen(!open)} title="The sessions on this desk: open, and closed but still running">
         {n} session{n === 1 ? "" : "s"}
         {closed > 0 && <span className="sessClosed">{closed} closed</span>}
       </button>
@@ -142,31 +205,36 @@ export function Sessions() {
             <strong>Sessions</strong>
             <span className="muted small">Closing a window keeps its session running; End stops it.</span>
           </div>
-          {hostNames.map((h) => {
-            const act = rows.filter((r) => r.s.host === h);
-            const prev = previousOf(logged[h] ?? [], st.sessions).slice(0, 8);
-            if (!act.length && !prev.length) return null;
-            return (
-              <div key={h} className="sessHost">
-                {hostNames.length > 1 && <h3 className="sessHostName">{h}</h3>}
-                {act.length > 0 && (
-                  <>
-                    <h4>Active</h4>
-                    <SessionList rows={act} onOpen={() => setOpen(false)} autoFocus={h === hostNames[0]} />
-                  </>
-                )}
-                {prev.length > 0 && (
-                  <>
-                    <h4>Previous</h4>
-                    <PreviousList rows={prev} onOpen={() => setOpen(false)} />
-                  </>
-                )}
-              </div>
-            );
-          })}
-          {n === 0 && !hostNames.some((h) => previousOf(logged[h] ?? [], st.sessions).length) && <p className="muted sessNone">No sessions yet. Start one from the empty desk, Hosts &amp; agents, or the switcher.</p>}
+          <SessionsPanel onOpen={() => setListOpen(false)} />
         </div>
       )}
     </div>
   );
 }
+
+/** The phone's session list: the same list, full screen, Done to leave. */
+export function SessionSheet() {
+  const open = useListOpen();
+  useEffect(() => {
+    if (!open) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setListOpen(false);
+    addEventListener("keydown", esc);
+    return () => removeEventListener("keydown", esc);
+  }, [open]);
+  if (!open) return null;
+  return (
+    <div className="pSheet" role="dialog" aria-modal="true" aria-label="Sessions">
+      <div className="pOvHead">
+        <strong>Sessions</strong>
+        <span className="grow" />
+        <button onClick={() => setListOpen(false)}>Done</button>
+      </div>
+      <div className="pSheetBody">
+        <SessionsPanel how="tab" onOpen={() => setListOpen(false)} />
+      </div>
+    </div>
+  );
+}
+
+/** Whether the session list is open (the phone's Back closes it). */
+export { useListOpen as useSessionListOpen };

@@ -1,0 +1,141 @@
+// The side navigation's model (nav/SideNav.tsx, docs/dun-acp.md "The side
+// navigation"): the desk's sessions, its other windows and the hosts with
+// their agents, as the desktop's rail and the phone's drawer list them.
+// Pure, built from the store's state, so it is tested.
+
+import { connKey, winSessionKey, winTitle } from "../hosts";
+import { focusedOf } from "../phone/model";
+import { status, type Session, type Status } from "../session";
+import type { State, Win } from "../store";
+import * as wm from "../wm";
+
+export interface NavSession {
+  key: string;
+  s: Session;
+  status: Status;
+  title: string; // the session's title, else its folder's name
+  win?: string; // its window, if it has one on the desk; none: closed, still running
+  current: boolean; // its window is the focused one
+}
+
+export type NavWinKind = Exclude<Win["kind"], "session">;
+
+export interface NavWin {
+  id: string;
+  kind: NavWinKind;
+  win: Win;
+  title: string;
+  detail: string;
+  current: boolean; // the focused window
+  shown: boolean; // its tile's active tab
+}
+
+export interface NavAgent {
+  name: string;
+  state: string; // its connection's state, else whether its host runs it
+}
+
+export interface NavHost {
+  name: string;
+  self: boolean;
+  reachable: boolean;
+  error?: string;
+  home: string;
+  agents: NavAgent[];
+}
+
+export interface NavModel {
+  sessions: NavSession[];
+  windows: NavWin[];
+  hosts: NavHost[];
+  waiting: number; // sessions waiting on the person
+  working: number;
+}
+
+const base = (p: string) => p.replace(/\/+$/, "").slice(p.replace(/\/+$/, "").lastIndexOf("/") + 1) || p || "/";
+
+type NavState = Pick<State, "wins" | "layout" | "sessions" | "hosts" | "conns" | "host">;
+
+/**
+ * The nav's sections. Sessions keep the order the desk took them in (a
+ * list that reorders itself as agents start and stop working is hard to
+ * click), with the ended ones last; the other windows are those on the
+ * tiles, in the order they opened.
+ */
+export function navModel(st: NavState): NavModel {
+  const focused = focusedOf(st.layout);
+  const shownIds = new Set(wm.leaves(st.layout.root).map((l) => l.tabs[l.active]));
+  const winOf = new Map<string, string>();
+  for (const w of Object.values(st.wins)) if (w.kind === "session" && wm.leafOf(st.layout, w.id)) winOf.set(winSessionKey(w), w.id);
+
+  const sessions: NavSession[] = Object.entries(st.sessions).map(([key, s]) => {
+    const win = winOf.get(key);
+    return { key, s, status: status(s), title: s.title?.trim() || base(s.cwd), win, current: !!win && win === focused };
+  });
+  sessions.sort((a, b) => Number(a.status === "ended") - Number(b.status === "ended"));
+
+  const windows: NavWin[] = [];
+  for (const w of Object.values(st.wins)) {
+    if (w.kind === "session" || !wm.leafOf(st.layout, w.id)) continue;
+    const detail = w.kind === "terminal" ? w.cwd : w.kind === "files" || w.kind === "editor" ? w.path : w.kind === "browser" ? w.host : "";
+    windows.push({ id: w.id, kind: w.kind, win: w, title: winTitle(w, st.host), detail, current: w.id === focused, shown: shownIds.has(w.id) });
+  }
+
+  const hosts: NavHost[] = st.hosts.map((h) => ({
+    name: h.name,
+    self: !!h.self || h.name === st.host,
+    reachable: h.reachable,
+    error: h.error,
+    home: h.home ?? "",
+    agents: h.agents.map((a) => ({ name: a.name, state: st.conns[connKey(h.name, a.name)] ?? (a.running ? "running" : "not started") })),
+  }));
+
+  return {
+    sessions,
+    windows,
+    hosts,
+    waiting: sessions.filter((x) => x.status === "waiting").length,
+    working: sessions.filter((x) => x.status === "working").length,
+  };
+}
+
+export interface NewTarget {
+  host: string;
+  agent: string;
+  cwd: string;
+}
+
+/**
+ * What the rail's + starts: a session like the focused one (its agent,
+ * host and folder), else with the first agent of the first reachable host
+ * (this gateway's first), in the folder it last started in, else the
+ * host's home. Null when no agent answers.
+ */
+export function newSessionTarget(st: NavState, lastCwd: (host: string, agent: string) => string = () => ""): NewTarget | null {
+  const w = st.wins[focusedOf(st.layout) ?? ""];
+  if (w?.kind === "session") return { host: w.host, agent: w.agent, cwd: w.cwd };
+  const hosts = [...st.hosts].sort((a, b) => Number(b.name === st.host) - Number(a.name === st.host));
+  for (const h of hosts) {
+    if (!h.reachable || h.agents.length === 0) continue;
+    const agent = h.agents[0].name;
+    return { host: h.name, agent, cwd: lastCwd(h.name, agent) || h.home || "" };
+  }
+  return null;
+}
+
+/**
+ * Where the phone's drawer settles when a finger lets go of it (Drawer.tsx):
+ * dx is how far it moved (px, + to the right), v how fast at the end (px per
+ * ms). Swiping in from the edge (from "closed") opens it past a third of its
+ * width, or on a flick; swiping it back (from "open") closes it the same way.
+ */
+export function drawerSettle(dx: number, v: number, width: number, from: "open" | "closed"): "open" | "closed" {
+  const FLICK = 0.5;
+  if (from === "closed") return dx > width / 3 || (v > FLICK && dx > 24) ? "open" : "closed";
+  return dx < -width / 3 || (v < -FLICK && dx < -24) ? "closed" : "open";
+}
+
+/** A session's line in a tooltip or a label: "title · agent @ host · state". */
+export function sessionTip(n: NavSession, word: string): string {
+  return `${n.title} · ${n.s.agent} @ ${n.s.host} · ${n.win ? word : "closed, " + word}`;
+}

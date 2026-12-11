@@ -1,0 +1,121 @@
+/* The side navigation (nav/SideNav.tsx): the desktop's rail beside the
+   tiles, expanded or icons only, and the phone's drawer (nav/Drawer.tsx). */
+
+/* ---- the desktop's rail */
+.navToggle { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 28px; padding: 0; margin-left: -6px; border: 0; border-radius: 7px; color: var(--muted); }
+.navToggle:hover { color: var(--text); background: #232833; }
+.navToggle.on { color: #c9ced6; }
+
+.sidenav { flex: 0 0 248px; width: 248px; min-height: 0; display: flex; flex-direction: column; background: #14161b; border-right: 1px solid #262a32; overflow: hidden; transition: flex-basis .16s ease-out, width .16s ease-out; }
+.sidenav.collapsed { flex-basis: 52px; width: 52px; }
+
+.navBody { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 10px 6px 14px; display: flex; flex-direction: column; gap: 16px; scrollbar-width: thin; scrollbar-color: #2d313a transparent; }
+.navSec { display: flex; flex-direction: column; gap: 2px; }
+.navSec h2 { display: flex; align-items: center; gap: 6px; margin: 0 2px 2px 10px; min-height: 26px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.navCount { padding: 0 6px; border-radius: 8px; background: #20242c; color: #aab3c0; font-size: 10px; letter-spacing: 0; line-height: 16px; }
+.navIconBtn { flex: 0 0 auto; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
+.navIconBtn:hover:not(:disabled) { color: var(--text); background: #232833; }
+.navIconBtn svg { width: 16px; height: 16px; }
+.navNone { margin: 2px 10px 4px; font-size: 12px; color: var(--muted); }
+
+.navList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.navRow { position: relative; width: 100%; min-height: 38px; display: flex; align-items: center; gap: 10px; padding: 5px 8px 5px 10px; border: 0; border-radius: 8px; text-align: left; color: var(--text); }
+.navRow:hover { background: #1c1f26; }
+.navRow.on { background: #20242e; }
+.navRow.on::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 2px 2px 0; background: var(--ident, var(--accent)); }
+.navRow:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
+.navText { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.navLabel, .navSub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.navSub { font-size: 11px; color: var(--muted); }
+.navRow.closed .navLabel { color: #b4bac4; }
+.navRow.closed .ident { opacity: .7; }
+.navRow.ended { opacity: .6; }
+.navRow.waiting { background: rgba(240, 167, 66, .07); }
+.navRow.waiting:hover { background: rgba(240, 167, 66, .12); }
+.navKind { flex: 0 0 18px; display: inline-flex; justify-content: center; color: #8ab4ff; }
+.navKind svg { width: 16px; height: 16px; }
+
+/* a session's state: working spins, waiting on you asks */
+.navSpin { flex: 0 0 auto; width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(91, 156, 255, .25); border-top-color: var(--accent); animation: navSpin .9s linear infinite; }
+@keyframes navSpin { to { transform: rotate(360deg); } }
+.navWait { flex: 0 0 auto; width: 16px; height: 16px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--wait); color: #1b1408; font-size: 11px; font-weight: 800; line-height: 1; }
+.navEnded { flex: 0 0 auto; font-size: 11px; color: var(--muted); }
+
+.navMore { align-self: stretch; margin-top: 2px; padding: 5px 10px; border: 0; border-radius: 8px; text-align: left; font-size: 12px; color: var(--muted); }
+.navMore:hover { color: var(--text); background: #1c1f26; }
+
+/* the hosts and their agents */
+.navHost { display: flex; flex-direction: column; gap: 1px; }
+.navHost + .navHost { margin-top: 6px; }
+.navHostHead { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 2px 0 10px; }
+.navHostName { min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.navHostSelf { flex: 0 0 auto; font-size: 11px; color: var(--muted); }
+.navHost.down .navHostName { color: var(--muted); }
+.navHostErr { margin: 0 10px 4px 26px; font-size: 11px; color: var(--bad); overflow-wrap: anywhere; }
+.navAgentIcon { flex: 0 0 22px; height: 22px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; background: #1f2a3f; color: #9cc4ff; font-size: 11px; font-weight: 700; }
+.navNew { flex: 0 0 auto; padding: 2px 9px; border: 1px solid var(--line2); border-radius: 6px; font-size: 11px; color: #c9ced6; }
+.navAgent:hover .navNew, .navAgent:focus-visible .navNew { background: var(--primary); border-color: var(--primary); color: #fff; }
+.dot.up { background: var(--ok); }
+
+/* ---- the collapsed rail: icons, with tooltips */
+.rail { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+.rail::-webkit-scrollbar { display: none; }
+.railBtn { position: relative; flex: 0 0 36px; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
+.railBtn:hover { background: #1c1f26; color: var(--text); }
+.railBtn.on { background: #20242e; color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ident, var(--accent)) 55%, transparent); }
+.railBtn:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent); }
+.railBtn svg { width: 18px; height: 18px; }
+.railBtn svg.ident { width: 22px; height: 22px; }
+.railNew { color: var(--text); border: 1px dashed var(--line2); }
+.railNew:hover { border-style: solid; border-color: var(--accent); color: #9cc4ff; }
+.railSess.closed .ident { opacity: .55; }
+.railSess.ended .ident { opacity: .35; }
+.railSess.waiting { background: rgba(240, 167, 66, .1); }
+.railBadge { position: absolute; right: 0; bottom: 0; display: inline-flex; padding: 2px; border-radius: 50%; background: #14161b; }
+.railBadge .navSpin { width: 10px; height: 10px; border-width: 2px; }
+.railBadge .navWait { width: 13px; height: 13px; font-size: 9px; }
+.railBadge .dot { width: 8px; height: 8px; flex-basis: 8px; }
+.railSess.waiting .railBadge { top: 0; bottom: auto; }
+.railSep { flex: 0 0 1px; width: 22px; margin: 4px 0; background: #262a32; }
+.railHost.down { color: #5c6370; }
+.navTip { position: fixed; z-index: 70; transform: translateY(-50%); max-width: 360px; padding: 5px 9px; border-radius: 7px; background: #262b36; border: 1px solid var(--line2); color: var(--text); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; box-shadow: 0 8px 22px rgba(0, 0, 0, .45); }
+
+/* ---- the phone's drawer */
+.pMenu { margin-left: -6px; }
+.pEdge { position: absolute; left: 0; top: calc(52px + env(safe-area-inset-top)); bottom: 0; width: 14px; z-index: 30; touch-action: none; }
+.pScrim { position: absolute; inset: 0; z-index: 57; background: rgba(5, 6, 8, .6); animation: pScrimIn .2s ease-out; touch-action: pan-y; }
+.pScrim.leaving { animation: pScrimOut .18s ease-in forwards; }
+.pDrawer { position: absolute; left: 0; top: 0; bottom: 0; z-index: 58; width: min(86vw, 340px); display: flex; flex-direction: column; background: #14161b; border-right: 1px solid var(--line); box-shadow: 16px 0 40px rgba(0, 0, 0, .5); padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left); outline: none; touch-action: pan-y; animation: pDrawerIn .2s ease-out; }
+.pDrawer.leaving { animation: pDrawerOut .18s ease-in forwards; }
+@keyframes pDrawerIn { from { transform: translateX(-100%); } }
+@keyframes pDrawerOut { to { transform: translateX(-100%); } }
+@keyframes pScrimIn { from { opacity: 0; } }
+@keyframes pScrimOut { to { opacity: 0; } }
+.pDrawerHead { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 4px 6px 4px 16px; border-bottom: 1px solid #262a32; }
+.pDrawerMark { flex: 0 0 auto; }
+.pDrawerFoot { display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 16px; border-top: 1px solid #262a32; }
+.pDrawer .navBody { padding: 12px 8px 16px; gap: 20px; }
+.pDrawer .navSec h2 { min-height: 32px; font-size: 12px; }
+.pDrawer .navRow { min-height: 52px; padding: 8px 10px 8px 12px; gap: 12px; font-size: 15px; border-radius: 10px; }
+.pDrawer .navSub { font-size: 12px; }
+.pDrawer .navIconBtn { width: 44px; height: 44px; }
+.pDrawer .navIconBtn svg { width: 20px; height: 20px; }
+.pDrawer .navKind svg { width: 20px; height: 20px; }
+.pDrawer .navKind { flex-basis: 24px; }
+.pDrawer .navAgentIcon { flex-basis: 28px; height: 28px; font-size: 13px; }
+.pDrawer .navNew { padding: 6px 12px; font-size: 13px; background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+.pDrawer .navMore { min-height: 48px; font-size: 14px; padding: 8px 12px; }
+.pDrawer .navHostHead { min-height: 44px; }
+.pDrawer .navRow.on::before { top: 12px; bottom: 12px; }
+.pDrawer .navRow:active { background: #262b35; }
+
+/* the phone's session list, from the drawer */
+.pSheet { position: absolute; inset: 0; z-index: 59; display: flex; flex-direction: column; background: #0c0d11; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+.pSheetBody { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 10px 12px; }
+.pSheetBody .sessList { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sidenav { transition: none; }
+  .navSpin { animation: none; border-color: var(--accent); }
+  .pDrawer, .pScrim, .pDrawer.leaving, .pScrim.leaving { animation: none; }
+}

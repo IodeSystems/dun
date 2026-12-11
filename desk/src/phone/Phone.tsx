@@ -1,11 +1,12 @@
 // The phone view (docs/dun-acp.md "Phone"): one window at a time, full
 // screen; an overview of the open windows as cards, as Android's recents;
-// the top bar holds search (the switcher), + (a new session like this one)
+// the top bar holds the menu (the side navigation as a drawer, nav/), search
+// (the switcher), + (a new session like this one)
 // and the overview, and a swipe along it flicks to the previous or next
 // window. No bottom bar: the phone's own Back closes a layer. The windows are the desk's
 // own; the tiles' tree is kept for the desktop.
 
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BrowserTile } from "../browser/BrowserTile";
 import { Finder } from "../editor/Finder";
 import * as editor from "../editor/state";
@@ -14,7 +15,9 @@ import { EmptyDesk } from "../EmptyDesk";
 import { FolderPicker, pickFolder } from "../FolderPicker";
 import { identStyle, useWinIdent, WinIdentIcon } from "../Ident";
 import { status, type Session, type Status } from "../session";
-import { SessionList } from "../SessionList";
+import { Drawer } from "../nav/Drawer";
+import { IconMenu } from "../nav/SideNav";
+import { closeSessionList, SessionList, SessionSheet, useSessionListOpen } from "../SessionList";
 import { closedRows } from "../sessions";
 import * as store from "../store";
 import { Switcher } from "../Switcher";
@@ -66,6 +69,8 @@ export function Phone() {
   editor.useTick(); // editors' unsaved marks
   const finder = editor.useFinder();
   const [overview, setOverview] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+  const sessionList = useSessionListOpen();
   const [streak, setStreak] = useState<{ order: string[]; at: number } | null>(null);
   const [anim, setAnim] = useState<"older" | "newer" | "fade" | "">("");
   const [pull, setPull] = useState(0);
@@ -154,9 +159,20 @@ export function Phone() {
     timer.current = setTimeout(settle, QUICK_SWITCH_MS);
   };
 
-  // The system's Back (Android's gesture or button) closes the overview or
-  // a dialog, not the desk: each pushes a history entry while it is open.
-  const layer = overview || dialog;
+  // The drawer (nav/Drawer.tsx): the side navigation, from the menu button
+  // or a swipe in from the left edge.
+  const openDrawer = () => {
+    settle();
+    closeDialogs();
+    setOverview(false);
+    setDrawer(true);
+  };
+  const closeDrawer = useCallback(() => setDrawer(false), []);
+
+  // The system's Back (Android's gesture or button) closes the overview, the
+  // drawer or a dialog, not the desk: each pushes a history entry while it
+  // is open.
+  const layer = overview || dialog || drawer || sessionList;
   useEffect(() => {
     if (!layer) return;
     history.pushState({ dunPhone: true }, "");
@@ -165,6 +181,8 @@ export function Phone() {
       if (history.state?.dunPhone) return; // a stale entry of ours, not the one under it
       popped = true;
       setOverview(false);
+      setDrawer(false);
+      closeSessionList();
       store.set({ switcher: false });
       editor.setFinder(false);
     };
@@ -218,6 +236,9 @@ export function Phone() {
   return (
     <div ref={root} className={"phone" + (kb ? " kb" : "")}>
       <header className={"pHead" + ident.className} style={ident.style} {...bar}>
+        <button className={"pIcon pMenu" + (drawer ? " on" : "")} aria-label="Menu: sessions, windows, hosts" aria-expanded={drawer} aria-haspopup="dialog" onClick={openDrawer}>
+          <IconMenu />
+        </button>
         {win ? (
           <>
             <span className={"dot " + cl.dot} aria-label={cl.dot === "none" ? undefined : cl.dot} />
@@ -254,16 +275,16 @@ export function Phone() {
               <HostsTile />
             ) : win.kind === "editor" ? (
               <Suspense fallback={<div className="pane muted">Loading the editor…</div>}>
-                <EditorTile key={win.id} win={win} focused={!overview && !dialog} />
+                <EditorTile key={win.id} win={win} focused={!overview && !dialog && !drawer} />
               </Suspense>
             ) : win.kind === "files" ? (
               <FilesTile win={win} />
             ) : win.kind === "terminal" ? (
               <Suspense fallback={<div className="pane muted">Loading the terminal…</div>}>
-                <TerminalTile key={win.id} win={win} focused={!overview && !dialog} />
+                <TerminalTile key={win.id} win={win} focused={!overview && !dialog && !drawer} />
               </Suspense>
             ) : win.kind === "browser" ? (
-              <BrowserTile key={win.id} win={win} focused={!overview && !dialog} />
+              <BrowserTile key={win.id} win={win} focused={!overview && !dialog && !drawer} />
             ) : (
               <SessionTile skey={winSessionKey(win)} />
             )}
@@ -274,6 +295,8 @@ export function Phone() {
       {st.switcher && <Switcher />}
       <Finder />
       <FolderPicker />
+      <Drawer open={drawer} onOpen={openDrawer} onClose={closeDrawer} />
+      <SessionSheet />
       {dialog && (
         <button className="pIcon pDialogClose" aria-label="Close" onClick={closeDialogs}>
           ×
