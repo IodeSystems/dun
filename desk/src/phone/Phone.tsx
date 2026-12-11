@@ -17,15 +17,16 @@ import { identStyle, useWinIdent, WinIdentIcon } from "../Ident";
 import { status, type Session, type Status } from "../session";
 import { Drawer } from "../nav/Drawer";
 import { IconMenu } from "../nav/SideNav";
-import { closeSessionList, SessionList, SessionSheet, useSessionListOpen } from "../SessionList";
+import { SessionList, SessionSheet } from "../SessionList";
 import { closedRows } from "../sessions";
+import { setFallback, useBackLayer, useDeskLayers } from "../back";
 import * as store from "../store";
 import { Switcher } from "../Switcher";
 import { FilesTile } from "../tiles/FilesTile";
 import { HostsTile } from "../tiles/HostsTile";
 import { SessionTile } from "../tiles/SessionTile";
 import { newTab } from "../term/open";
-import { closeOnPhone, go, visited } from "./actions";
+import { closeOnPhone, go, goBack, hasHistory, visited } from "./actions";
 import { cards, focusedOf, step } from "./model";
 import "./phone.css";
 
@@ -70,7 +71,6 @@ export function Phone() {
   const finder = editor.useFinder();
   const [overview, setOverview] = useState(false);
   const [drawer, setDrawer] = useState(false);
-  const sessionList = useSessionListOpen();
   const [streak, setStreak] = useState<{ order: string[]; at: number } | null>(null);
   const [anim, setAnim] = useState<"older" | "newer" | "fade" | "">("");
   const [pull, setPull] = useState(0);
@@ -169,29 +169,20 @@ export function Phone() {
   };
   const closeDrawer = useCallback(() => setDrawer(false), []);
 
-  // The system's Back (Android's gesture or button) closes the overview, the
-  // drawer or a dialog, not the desk: each pushes a history entry while it
-  // is open.
-  const layer = overview || dialog || drawer || sessionList;
+  // The system's Back (Android's gesture or button) closes the overview,
+  // the drawer or a dialog, then goes to the window shown before, and only
+  // then leaves the desk (back.ts).
+  useDeskLayers(false);
+  useBackLayer(overview, () => setOverview(false));
+  useBackLayer(drawer, closeDrawer);
   useEffect(() => {
-    if (!layer) return;
-    history.pushState({ dunPhone: true }, "");
-    let popped = false;
-    const onPop = () => {
-      if (history.state?.dunPhone) return; // a stale entry of ours, not the one under it
-      popped = true;
-      setOverview(false);
-      setDrawer(false);
-      closeSessionList();
-      store.set({ switcher: false });
-      editor.setFinder(false);
-    };
-    addEventListener("popstate", onPop);
-    return () => {
-      removeEventListener("popstate", onPop);
-      if (!popped && history.state?.dunPhone) history.back();
-    };
-  }, [layer]);
+    setFallback(() => {
+      if (!hasHistory()) return false;
+      goBack();
+      return true;
+    });
+    return () => setFallback(null);
+  }, []);
 
   // Swipes along the top bar; a tap still reaches its buttons.
   const drag = useRef<{ x: number; y: number; id: number; on: boolean } | null>(null);

@@ -51,6 +51,17 @@ async function dirs(host: string, path: string): Promise<{ entries: DirEntry[]; 
   return { entries: j.entries ?? [], files: j.files ?? 0 };
 }
 
+/** Whether the folder picker is open. */
+export function usePickerOpen(): boolean {
+  return useSyncExternalStore(
+    (f) => {
+      subs.add(f);
+      return () => subs.delete(f);
+    },
+    () => req,
+  ) !== null;
+}
+
 export function FolderPicker() {
   const r = useSyncExternalStore(
     (f) => {

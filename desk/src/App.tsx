@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useDeskLayers } from "./back";
 import { BrowserTile } from "./browser/BrowserTile";
 import { EmptyDesk } from "./EmptyDesk";
 import { FolderPicker } from "./FolderPicker";
@@ -85,6 +86,7 @@ function Login() {
 }
 
 function Desk() {
+  useDeskLayers(true);
   const layout = store.useStore((s) => s.layout);
   const mode = store.useStore((s) => s.mode);
   const switcher = store.useStore((s) => s.switcher);

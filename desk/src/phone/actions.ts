@@ -17,6 +17,11 @@ export function visited(from: string | undefined, to: string | undefined) {
   else hist = visit(hist, from, to);
 }
 
+/** Whether a window was left on this page (the system Back's next step). */
+export function hasHistory(): boolean {
+  return hist.length > 0;
+}
+
 /** Whether Back has somewhere to go. */
 export function canGoBack(st: store.State): boolean {
   return st.mru.length > 1;

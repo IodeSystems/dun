@@ -287,6 +287,14 @@ export function SessionTile({ skey }: { skey: string }) {
       )}
       <form
         className="composer"
+        onMouseDown={(e) => {
+          // A press on the box's background (around the text, between the
+          // buttons) puts the caret in the text, as on a text field.
+          const t = e.target as HTMLElement;
+          if (t.closest("button, a, input, textarea, select, label, [role=button], [role=listbox], [contenteditable]")) return;
+          e.preventDefault();
+          input.current?.focus();
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           send();
