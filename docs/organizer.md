@@ -1,14 +1,145 @@
-# The organizer: goals pushed to done by agents (design, 2026-12-10)
+# The organizer: knowing the person, pushing their goals (design)
 
-Status: draft for Carl. Nothing here is built.
+Status: plan for Carl, 2026-12-11. Nothing here is built. The 2026-12-10
+draft (three roles, the GOAL.md DAG, the loop) is kept below, under
+"Earlier draft", as the goal engine this plan builds on.
 
-Carl (2026-12-10): "something LIKE [para] (not IT, because it is far too
-complex as it is). A simple re-imagining of a master prompt, and child
-prompts that intend to help the user push goals along to completion - that
-have extensive plan dags with responsible parties, cron checks, etc." —
-"I was expecting an organizer root helper, then a goal helper who has task
-dag that gets subagent-ed and loop checked" — "the organizer can be run on
-any host, and it's subagents are on the same."
+Carl (2026-12-11): "Storage is solved more generically, with hosts
+holding - but the organizer... Let's analyze best in class stuff here.
+… muse, grokbot, and Claude duet. There are also things like obsidian
+and graph traversal and rag. … The goal is to know about the account
+user, about their projects, and be able to push their goals along with
+tools, connectors, and context. What's our plan?" And earlier (12-10):
+"something LIKE [para] (not IT, because it is far too complex as it is)".
+
+## What the best ones do (read 2026-12-11)
+
+| system | what it is | what to take |
+|---|---|---|
+| Meta Muse (Sep 2026) | a personal agent: one main conversation with persistent memory, side chats per project, a Goals view; makes a plan from a goal and advances it on its own; asks before critical actions; runs in its own VM | the shape of the surface: one main thread, project threads, a goals view; approval before side effects |
+| Claude Duet (preview Oct, GA Dec 2026) | proactive: watches connected services (mail, calendar, chat) and starts tasks, messages you first; thousands of connectors; never sees credentials; refuses money moves | proactivity from watchers on connectors; credentials stay with the connector; a short list of never-do actions |
+| Grok Build memory (Sep 2026) | markdown notes per project and global, read back in later sessions; `/memory` to inspect, `/dream` to consolidate | memory as plain files the person can read; a periodic consolidation pass |
+| Letta / Mem0 / Zep-Graphiti | memory as self-edited blocks / vector facts / a temporal knowledge graph (facts with validity windows, supersession) | facts change over time: record when a fact held and what replaced it, not just the latest; and Letta's own finding that plain files score as well as specialised stores on LoCoMo — files first |
+| Obsidian | a folder of markdown with `[[links]]`, backlinks and a graph view | the person's knowledge is files with links; the graph comes from the links, so it is editable by hand and by any agent |
+| GraphRAG and kin | an entity graph over a corpus for questions vector search answers badly ("what's going on across my projects") | traverse from the entities in play (this project, this goal, this person) before searching text |
+
+dun already has the pieces under these: memory notes that surface by
+retrieval with attest/void/confirm and staleness checks (`memory.md`,
+`surfacing.md`), dund's code and docs indexes and raglit (`rag.md`),
+session search, the scheduler (`scheduling.md`), nudges (`nudges.md`),
+skills extraction, aw4 for work items, and now forms, MCP layers and
+host-provided servers in dun-acp. The plan joins them; it adds little
+new machinery.
+
+## The plan
+
+**1. The person's knowledge is a folder of linked markdown, held by
+their hosts.** Per system (work and personal never mix), an
+Obsidian-compatible vault the system's hosts keep in sync (the storage
+Carl calls solved: hosts hold it):
+
+```
+me/            who the person is: profile.md (role, preferences, how they
+               work, constraints), people/<name>.md
+projects/      one note per project: what it is, where it lives (host,
+               folder, repo), status, its goals, links
+goals/         one folder per goal: GOAL.md (the DAG from the earlier draft)
+notes/         anything else; daily/ for the consolidation pass's digest
+```
+
+Notes link with `[[…]]` and carry small typed frontmatter (`type:
+project`, `host:`, `repo:`, `status:`, `owner:`). The person can open it
+in Obsidian; any agent reads and edits it as files. This is the truth;
+everything below is derived from it and can be rebuilt.
+
+**2. Three derived indexes, rebuilt from the folder and the sessions.**
+
+- **The link graph**: notes, their links and typed fields, plus entities
+  found in them (people, repos, hosts). Answers "what's related to this
+  project", "what does this goal depend on".
+- **The fact timeline** (Graphiti's idea, kept simple): a fact is a line
+  with a source (a session, a note, a connector event), when it was
+  learned, and, when replaced, by what. "Carl's deploy target is the hz
+  box" supersedes the older one rather than deleting it, so "what did we
+  think in November" still answers. Stored as a log on the host, shown
+  in the notes it touches.
+- **Text retrieval**: dund's indexes and raglit over the folder, the
+  projects' code and docs, and past sessions.
+
+**3. Context comes to work, not the other way round.** When a session
+starts in a project (any agent, through dun-acp), the gateway assembles
+a small **context pack**: the profile's relevant lines, the project note,
+its open goals and their next tasks, recent decisions, and links. It is
+delivered through the system-prompt route already designed for rules (so
+it survives compaction), within a token budget. During the session,
+dun's surfacing rule (a miss is cheaper than noise) and an `org` MCP
+server let the agent pull more: traverse the graph, search facts, read
+and propose edits to notes.
+
+**4. Knowledge is written back by consolidation, with the person in
+charge of what's said about them.** After sessions end (and nightly, as
+Grok's `/dream`), a pass on the local model (no spend) reads what
+happened and proposes: new facts and what they supersede, decisions,
+project status, task progress. Project and goal updates apply and are
+logged; anything about the person (profile, people) is a proposal the
+person accepts, edits or rejects in the desk. Every fact keeps its
+source, so "why do you think that" always has an answer.
+
+**5. Goals move by the engine from the earlier draft.** Organizer, goal
+helper and task workers as sessions; GOAL.md task DAGs with owners,
+checks and schedules (dund's scheduler); workers are ordinary sessions
+on the host that has the project. Questions reach the person as forms
+(built), with the chime and, off-desk, a push.
+
+**6. Proactive, from connectors, within standing permissions.** Watchers
+on connected MCP servers (GitHub, aw4, mail, calendar — host-provided,
+credentials staying on their host) turn events into triage: note it,
+update a goal, propose an action, or start a worker. What runs unasked
+is set per connector and action (read freely; write only what the
+person allowed; never: money, sending messages as the person without an
+explicit yes, deleting). Everything else is a proposal.
+
+**7. The surfaces** (Muse's shape): a **Today** view in the desk (what
+waits on you, proposals to accept, goals moving and stuck, what ran
+overnight), the **main conversation** with the organizer, and **project
+threads** that are the project's sessions. The vault is browsable in the
+desk (files window, rendered markdown, Mermaid, the link graph).
+
+**8. Kept small.** No areas, sources, egress rules or vault domains
+(para's weight). One container for work (a goal), one for knowledge (a
+note), one for context (a project). Models: local for background passes,
+a stronger one per goal when the person chooses.
+
+## Build order
+
+1. The vault format and sync across a system's hosts; the indexer for
+   the link graph and fact log; the `org` MCP server (read, traverse,
+   search, propose).
+2. Context packs into sessions (any agent), through the rules route.
+3. Consolidation after sessions and nightly; the proposals inbox.
+4. The goal engine (earlier draft): organizer, goal helpers, workers,
+   checks.
+5. Watchers on connectors and standing permissions.
+6. The Today view and the vault in the desk.
+7. Measure: recall on a private set of the person's own questions
+   (LongMemEval-style), proposal acceptance rate, context pack size vs.
+   use.
+
+## Questions for Carl
+
+1. **Connectors first**: GitHub and aw4 (both already reachable), then
+   mail and calendar (Google)? Or calendar earlier?
+2. **Autonomy default**: propose-only at first, with permissions
+   granted per connector and action as trust builds? (Recommended.)
+3. **Profile facts**: always ask before recording something about you,
+   or record and show in a daily digest you can correct?
+4. **Vault sync** across hosts: plain git between hosts (simple, history
+   for free), or the hosts' own sync over the system tunnel?
+5. **Import**: start from existing material (para's data, CLAUDE.md /
+   memory files, aw4 history, dun's memory notes), or start empty and
+   learn?
+
+## Earlier draft (2026-12-10): the goal engine
 
 ## What it is
 
@@ -158,7 +289,7 @@ on you" count), and per goal its DAG drawn from `after:` (the task list on a
 phone), each task linking to its runs' sessions and reports. "Waiting on
 you" is also a badge in the top bar. Every session is a normal window.
 
-## Open questions for Carl
+## Open questions for Carl (2026-12-10; superseded by "Questions for Carl" above where they overlap)
 
 1. **Storage: a folder of markdown (above), or the gateway's own store?**
    Recommendation: the folder — readable, git-able, editable by hand and by
