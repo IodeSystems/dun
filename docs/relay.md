@@ -168,6 +168,34 @@ agents to your existing system."
   new device (paired from any existing one by the same short code) reaches
   every host. Removing a device or host is a signed entry every host
   applies. The relay never holds the list; it only routes mailboxes.
+- **A second factor for changing the system** (Carl 2026-12-11: "totp
+  for host registration?"). A stolen, unlocked phone holds a device key;
+  without more, it could add a host or another device and keep access
+  after the phone is revoked. So every change to the system's list (add
+  or remove a device or a host, export a server to another host, make an
+  invite) also carries a **TOTP code**:
+  - The TOTP secret is made when the system is created, shown once as a
+    QR for an authenticator app (1Password, a hardware key's TOTP), and
+    kept by the system's **hosts**, in the encrypted list, never by the
+    relay. Each host checks the code before it applies the change, and
+    remembers used codes so one cannot be replayed within its window.
+  - The relay cannot check it and does not need to: it is untrusted for
+    this, and the hosts are the ones who accept or refuse.
+  - So a change needs the device key **and** the authenticator. Keep the
+    authenticator somewhere other than the phone the app is on (or
+    behind its own lock) for this to count.
+  - Losing the authenticator: a change approved on two existing devices
+    (each signs) resets the TOTP secret; with only one device left, the
+    reset is from a host's own desk over the VPN or at the machine
+    (`dun-acp system totp reset`).
+  - Optionally, instead of or as well as TOTP: **approve on another
+    device** (a request shown on the person's other devices, one tap
+    signs it), as messaging apps do for linking.
+  The relay account itself (standing, tier, deleting it) is changed by a
+  device of the system signing the request; the same TOTP is asked there
+  too, checked by the relay against a copy the system gives it for that
+  purpose only (a separate secret, so the relay's copy opens nothing in
+  the system).
 - **More hosts** are added the same way from any device; the hosts of a
   system also reach each other through it (the `/h/<host>/` path), so
   one host's desk can open another's terminal or browser as today.
