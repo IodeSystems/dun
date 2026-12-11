@@ -865,7 +865,10 @@ only; the bridge sends it again to a new engine.
 - Transports: stdio (dun runs the command, args and env on the dun host:
   an IDE path that is only on the IDE's machine fails, and the failure is
   in `/mcp` and `/acp`) and http (Streamable HTTP, the headers sent as
-  given). sse and acp servers are shown, not connected.
+  given). sse and acp servers are shown, not connected. At `initialize`,
+  `agentCapabilities.mcpCapabilities` carries `http: true` — the agent
+  connects Streamable HTTP servers the editor offers — and no sse, since
+  sse servers are never connected.
 - Choices, kept per scope in `acp.json` (session: `<session>.acp.json`
   beside the session file; project: `$DUN_HOME/projects/<id>/acp.json`;
   global: `$DUN_HOME/acp.json`), the nearest scope that names a server

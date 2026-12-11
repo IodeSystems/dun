@@ -155,9 +155,13 @@ func (a *Agent) Initialize(ctx context.Context, p sdk.InitializeRequest) (sdk.In
 		ProtocolVersion: sdk.ProtocolVersionNumber,
 		AgentInfo:       &sdk.Implementation{Name: "dun", Version: a.version},
 		AgentCapabilities: sdk.AgentCapabilities{
-			LoadSession:         true,
+			LoadSession: true,
+			// Http only: dun connects stdio and Streamable HTTP servers the
+			// editor offers, never sse (internal/harness/editorSupported), so
+			// sse stays unadvertised.
 			SessionCapabilities: sdk.SessionCapabilities{Close: &sdk.SessionCloseCapabilities{}},
 			PromptCapabilities:  sdk.PromptCapabilities{EmbeddedContext: true, Image: true},
+			McpCapabilities:     sdk.McpCapabilities{Http: true},
 		},
 		AuthMethods: []sdk.AuthMethod{{Agent: &sdk.AuthMethodAgent{
 			Id:          authMethodID,
