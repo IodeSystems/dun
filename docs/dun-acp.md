@@ -344,7 +344,7 @@ a gateway on 127.0.0.1:7477 started with `--origin http://localhost:5173`.
   move, the switcher, and a reload that brings the desk back and reattaches
   the session from the gateway's log.
 
-Not yet: several desks in the header, elicitation forms, rendered
+Not yet: several desks, elicitation forms, rendered
 Markdown and slash-command completion.
 
 ### Sign-in with OIDC (as built)
@@ -397,7 +397,8 @@ change in what it does).
   why.
 - **The desk**: when `/auth/info` says sign-in is on, the login page leads
   with a primary "Sign in" button, the token form below it; signed in by a
-  session, the header shows the email and "Log out".
+  session, the side bar's foot shows the email and "Log out" (the header,
+  until it went: "No header bar").
 - **The token stays**, for scripts and for gateways behind the desk's: only
   the gateway serving the desk signs people in, and it holds the tokens of
   the gateways it relays, which never see the browser.
@@ -1824,7 +1825,7 @@ component in both places; `Drawer.tsx`, the phone's; `nav.css`).
     stop. A click shows its window, or opens a new one if it was closed
     (closed rows are dimmer). + starts a new session like the focused
     one (else with this gateway's first agent) through the folder picker.
-    **Previous sessions…** opens the session list (the top bar's).
+    **Previous sessions…** opens the session list.
   - **Windows**: the terminals, browsers, files and editor windows on the
     tiles; a click focuses one.
   - **Hosts**: each host with a dot (green: it answers), Terminal and
@@ -1836,7 +1837,7 @@ component in both places; `Drawer.tsx`, the phone's; `nav.css`).
   Collapsed it is icons with tooltips: + (new session), each session's
   identicon with its state as a badge, Previous sessions, each window's
   kind, and the hosts at the bottom with their dots (a click expands the
-  nav). The header's first button toggles it, as do **Ctrl+B** (Cmd+B)
+  nav). The toggle at the top of the side bar toggles it, as do **Ctrl+B** (Cmd+B)
   and window mode's **b**. In a terminal Ctrl+B stays the shell's (back a
   character, tmux's prefix), and in the editor with Vim on it stays Vim's
   (a page up); Cmd+B and window mode's b work there. Expanded or
@@ -1862,7 +1863,7 @@ component in both places; `Drawer.tsx`, the phone's; `nav.css`).
   1440x900 the first run (empty desk, no hosts window), a new session from
   the nav, a prompt's round trip, a terminal from the host row, the
   waiting and working badges, a closed session reopened from the nav, the
-  focus staying in the tile, Ctrl+B, window mode's b, the header's
+  focus staying in the tile, Ctrl+B, window mode's b, the toggle
   button, the tooltip, a reload keeping it collapsed, Shift Shift window
   mode and Ctrl+K; at 390x844 with touch the menu, a session tapped, the
   edge swipe (and a short one that springs back), Esc, the scrim, the
@@ -1870,6 +1871,83 @@ component in both places; `Drawer.tsx`, the phone's; `nav.css`).
 
 Not yet: reordering or pinning sessions, renaming them, and a keyboard
 way into the nav other than Tab.
+
+### No header bar (as built)
+
+Carl 2026-12-11: "header bar on desktop (switch to, domain, session,
+closed) doesn't need to exist; session should be full height". The
+desktop desk has no top bar; the side bar and the tiles take the full
+height. What the bar held moved to the side bar's ends
+(`desk/src/nav/NavEnds.tsx`, outside `SideNav.tsx`):
+
+- **The side bar's toggle** and **Switch to…** (with its Ctrl/Cmd+K) are
+  its first row; collapsed, both are icons at the top of the rail.
+- **The foot**, expanded only and small: `dun-acp <host>`, the sessions'
+  count (its list opens above it, beside the side bar), and, signed in
+  with OIDC, the email and Log out. Collapsed, the rail's hosts stand for
+  it.
+- **The hostless app's marks** (the system, "development build", not
+  admitted) were already in the side bar's Hosts section (`SystemNav`).
+- The "Main" desk tab, a placeholder for several desks, went with the bar.
+- The bottom hint bar stays (Shift Shift H hides it); the phone is
+  unchanged.
+
+## Pop-out windows (as built)
+
+Carl 2026-12-11: "there should be a way to break a tab out into its own
+window". Code: `desk/src/popout.ts` (tested in `popout.test.ts`), the
+tile in `App.tsx`, `store.ts`'s `popout`/`popped` and `loadPopout`.
+
+- **Any window** (session, terminal, files, editor, browser, hosts) pops
+  out from its tile's ↗ button or window mode's **o**: `window.open` of
+  `/?win=<window id>`, named `dun-win-<id>` (popping it again reaches the
+  same window), sized and placed as the tile. A blocked pop-up is a toast
+  saying to allow pop-ups for the desk's address. An editor with unsaved
+  changes asks to save first. Not on the phone.
+- **The pop-out is the desk's own page** in single-window mode: it boots
+  as the desk does (its own gateway calls and ACP connection, or in the
+  hostless app its own relay tunnels from the device keys and system in
+  this browser's storage: the relay takes many channels per mailbox), so
+  it keeps working if the desk closes. It shows the one tile full size,
+  with Bring back and × in its tab bar; no side bar, switcher or window
+  mode, and narrow it is still a tile (never the phone view). It saves
+  nothing: the desk is the desk's to save. Something it opens (a file a
+  session links) opens on the desk. Back in it does nothing harmful (it
+  has no layers, and no page before it).
+- **The desk keeps the window in its layout**, its tab marked ↗ and its
+  body "in its own window" with Show it and **Bring back**. A session
+  stays attached on the desk too (its badges in the side bar go on); a
+  terminal's client on the desk is dropped while it is out (two would
+  fight over the shell's size) and reattaches with the scrollback when it
+  is back.
+- **Sync**: a BroadcastChannel (`dun-acp.popout`). The pop-out says
+  `out` at start and to every `who`, `win` when its window changes (a
+  terminal's shell id, a browser's id), `gone` on pagehide, `back` and
+  `close` for its buttons; the desk says `who`, `back`, `close` and
+  `ack`. The window as the desk had it is kept in localStorage
+  (`dun-acp.popout.<id>`), which the pop-out reads and a desk starting up
+  takes as out until shown otherwise.
+- **Liveness**: on https or localhost the pop-out holds a Web Lock
+  (`dun-acp.popout.<id>`) while it lives and the desk waits on it, so a
+  closed or crashed pop-out frees it and the tile comes back; elsewhere
+  (plain http on another address, no locks) the desk asks `who` every
+  10 s and a pop-out that did not answer the last one is gone. A `gone`
+  waits 2 s for the same window's `out` (a reload). The desk's own handle
+  to the window (`closed`) is checked every second while it has one.
+- **Bring back** from the desk closes the pop-out; from the pop-out, a
+  desk that has it answers `ack` and the pop-out closes; with no desk
+  open in this browser the pop-out becomes the desk (it loads `/`).
+  Closed (×) on either side closes it on both.
+- **Checked** in headless Chrome against a gateway with the fake agent:
+  the side bar's ends (no header, the tile at the top, Switch to… and
+  Ctrl+K, the toggle and its collapsed icons, the foot's sessions list,
+  window mode, 820px wide); a session popped out (one tile, its log, a
+  round trip in it, Back), the desk reloaded while it is out, the pop-out
+  reloaded, closed (the tile back with the pop-out's messages), window
+  mode's o, Bring back from each side, a terminal popped out and back on
+  the same shell, a blocked pop-up's toast; and in the hostless app (a
+  relay, a paired host): a session popped out over its own tunnel, a
+  round trip, closed and back.
 
 ## Forms and session settings (as built)
 

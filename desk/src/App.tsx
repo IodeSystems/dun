@@ -9,12 +9,13 @@ import * as editor from "./editor/state";
 import { winSessionKey, winTitle } from "./hosts";
 import { identStyle, useWinIdent, WinIdentIcon } from "./Ident";
 import * as keys from "./keys";
-import { IconSidebar, navKey, SideNav } from "./nav/SideNav";
+import { navKey, SideNav } from "./nav/SideNav";
+import { NavFoot, NavHead, switchKey } from "./nav/NavEnds";
+import * as popout from "./popout";
 import { PHONE_QUERY } from "./phone/model";
 import { Phone } from "./phone/Phone";
 import { status } from "./session";
 import * as store from "./store";
-import { Sessions } from "./SessionList";
 import { Switcher } from "./Switcher";
 import { FilesTile } from "./tiles/FilesTile";
 import { HostsTile } from "./tiles/HostsTile";
@@ -37,7 +38,7 @@ export function App() {
     window.addEventListener("keydown", h, true);
     // Phone or tiles, as the viewport turns and resizes (phone/model.ts).
     const mq = matchMedia(PHONE_QUERY);
-    const m = () => store.set({ phone: mq.matches, mode: null });
+    const m = () => store.set({ phone: mq.matches && !store.popoutId, mode: null });
     mq.addEventListener("change", m);
     return () => {
       window.removeEventListener("keydown", h, true);
@@ -45,12 +46,13 @@ export function App() {
     };
   }, []);
   const hl = hostless.useHostless((s) => s.on && s.phase);
+  const popout = store.useStore((s) => s.popout);
   if (hl === "setup") return <Onboard />;
   if (authed === false) return <Login />;
   if (authed === null) return <div className="center muted">{error ?? "Connecting to the gateway…"}</div>;
   return (
     <>
-      {phone ? <Phone /> : <Desk />}
+      {popout ? <PopOut id={popout} /> : phone ? <Phone /> : <Desk />}
       {hl === "ready" && <Dialogs />}
     </>
   );
@@ -101,46 +103,17 @@ function Desk() {
   const mode = store.useStore((s) => s.mode);
   const switcher = store.useStore((s) => s.switcher);
   const toast = store.useStore((s) => s.toast);
-  const host = store.useStore((s) => s.host);
   const hints = store.useStore((s) => s.hints);
   const sidenav = store.useStore((s) => s.sidenav);
-  const auth = store.useStore((s) => s.auth);
   const zoomed = layout.zoom ? wm.findLeaf(layout, layout.zoom) : undefined;
   return (
     <div className={"desk" + (mode ? " moding" : "")}>
-      <header>
-        <button
-          className={"navToggle" + (sidenav ? " on" : "")}
-          aria-label={sidenav ? "Collapse the side bar" : "Expand the side bar"}
-          aria-expanded={sidenav}
-          aria-controls="sidenav"
-          title={`${sidenav ? "Collapse" : "Expand"} the side bar (${navKey})`}
-          onMouseDown={(e) => e.preventDefault()} // the focused tile keeps the keys
-          onClick={() => store.set({ sidenav: !sidenav })}
-        >
-          <IconSidebar />
-        </button>
-        <strong>dun-acp</strong>
-        <nav aria-label="Desks">
-          <button className="deskTab on">Main</button>
-        </nav>
-        <span className="grow" />
-        <button className="switch" onClick={() => store.set({ switcher: true })}>
-          <span>Switch to…</span>
-          <kbd>{navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K"}</kbd>
-        </button>
-        <span className="muted">{host}</span>
-        <Sessions />
-        {auth.session && (
-          <span className="muted">
-            {auth.email} <button onClick={() => void store.logOut()}>Log out</button>
-          </span>
-        )}
-      </header>
       <div className="deskBody">
         {/* Clicks here leave the keys with the focused tile; Tab still reaches it. */}
         <nav id="sidenav" className={"sidenav" + (sidenav ? "" : " collapsed")} aria-label="Side bar: sessions, windows, hosts" onMouseDown={(e) => e.preventDefault()}>
+          <NavHead open={sidenav} />
           <SideNav variant="rail" collapsed={!sidenav} />
+          <NavFoot open={sidenav} />
         </nav>
         <main>
           {!layout.root && <EmptyDesk />}
@@ -153,10 +126,13 @@ function Desk() {
             <kbd>Shift Shift</kbd> window mode: <kbd>h j k l</kbd> focus, <kbd>H J K L</kbd> move, <kbd>f</kbd> zoom, <kbd>r</kbd> resize
           </span>
           <span>
-            <kbd>{navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K"}</kbd> switch
+            <kbd>{switchKey}</kbd> switch
           </span>
           <span>
             <kbd>{navKey}</kbd> side bar
+          </span>
+          <span>
+            <kbd>Shift Shift o</kbd> own window
           </span>
           <span className="grow" />
           <span>
@@ -229,8 +205,9 @@ function SplitChild({ split, i, kid }: { split: wm.Split; i: number; kid: wm.Nod
   );
 }
 
-function Tile({ leaf }: { leaf: wm.Leaf }) {
+function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
   const focused = store.useStore((s) => s.layout.focus === leaf.id);
+  const popped = store.useStore((s) => s.popped);
   const wins = store.useStore((s) => s.wins);
   const sessions = store.useStore((s) => s.sessions);
   const host = store.useStore((s) => s.host);
@@ -248,13 +225,14 @@ function Tile({ leaf }: { leaf: wm.Leaf }) {
     return s ? status(s) : "disconnected";
   };
   return (
-    <section className={"tile" + (focused ? " focused" : "") + ident.className} style={ident.style} onPointerDown={() => store.layout((l) => wm.focus(l, leaf.id))} aria-label={titleOf(active)}>
+    <section className={"tile" + (focused ? " focused" : "") + (alone ? " alone" : "") + ident.className} style={ident.style} data-win={active} onPointerDown={() => store.layout((l) => wm.focus(l, leaf.id))} aria-label={titleOf(active)}>
       <div className="tabs" role="tablist">
         {leaf.tabs.map((id) => (
           <button key={id} role="tab" aria-selected={id === active} className={id === active ? "tab on" : "tab"} onClick={() => store.focusWin(id)}>
             <span className={"dot " + dotOf(id)} />
             <WinIdentIcon win={wins[id]} />
             {titleOf(id)}
+            {popped[id] && <IconPopOut className="tabOut" title="In its own window" />}
             {wins[id]?.kind === "session" && id === active && <span className="mono muted small"> {(wins[id] as any).cwd}</span>}
           </button>
         ))}
@@ -264,15 +242,30 @@ function Tile({ leaf }: { leaf: wm.Leaf }) {
           </button>
         )}
         <span className="grow" />
-        <button className="tbtn" onClick={() => store.layout((l) => (l.focus === leaf.id ? wm.toggleZoom(l) : wm.toggleZoom(wm.focus(l, leaf.id))))}>
-          {zoom === leaf.id ? "Unzoom" : "Zoom"}
-        </button>
+        {alone ? (
+          <button className="tbtn" title="Back into its tile on the desk, and close this window" onClick={popout.popoutBack}>
+            Bring back
+          </button>
+        ) : (
+          <>
+            {win && !popped[active] && (
+              <button className="tbtn tbtnIcon" aria-label="Pop out" title="Pop out: into its own browser window (Shift Shift o)" onClick={() => popout.popOut(active)}>
+                <IconPopOut />
+              </button>
+            )}
+            <button className="tbtn" onClick={() => store.layout((l) => (l.focus === leaf.id ? wm.toggleZoom(l) : wm.toggleZoom(wm.focus(l, leaf.id))))}>
+              {zoom === leaf.id ? "Unzoom" : "Zoom"}
+            </button>
+          </>
+        )}
         <button className="tbtn" aria-label="Close" onClick={() => store.closeWin(active)}>
           ×
         </button>
       </div>
       <div className="body">
-        {!win ? null : win.kind === "hosts" ? (
+        {!win ? null : popped[active] && !alone ? (
+          <Popped id={active} title={titleOf(active)} />
+        ) : win.kind === "hosts" ? (
           <HostsTile />
         ) : win.kind === "editor" ? (
           <Suspense fallback={<div className="pane muted">Loading the editor…</div>}>
@@ -291,5 +284,75 @@ function Tile({ leaf }: { leaf: wm.Leaf }) {
         )}
       </div>
     </section>
+  );
+}
+
+/** A tile's window while it is in its own browser window (popout.ts). */
+function Popped({ id, title }: { id: string; title: string }) {
+  return (
+    <div className="popped">
+      <IconPopOut className="poppedIcon" />
+      <p>
+        <strong>{title}</strong> is in its own window.
+      </p>
+      <div className="poppedButtons">
+        <button onClick={() => popout.showPopout(id)}>Show it</button>
+        <button className="primary" onClick={() => popout.bringBack(id)}>
+          Bring back
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A pop-out: the one window, the whole browser window (popout.ts). No side
+ * bar, no window mode; its tab bar has Bring back and close.
+ */
+function PopOut({ id }: { id: string }) {
+  const layout = store.useStore((s) => s.layout);
+  const win = store.useStore((s) => s.wins[id]);
+  const host = store.useStore((s) => s.host);
+  const done = store.useStore((s) => s.popoutDone);
+  const toast = store.useStore((s) => s.toast);
+  const leaf = wm.findLeaf(layout, layout.focus);
+  useEffect(() => {
+    document.title = win ? winTitle(win, host) : "dun-acp";
+  }, [win, host]);
+  if (!done && (!leaf || !win)) return <div className="center muted">Loading…</div>;
+  if (done || !leaf || !win)
+    return (
+      <div className="center">
+        <div className="popGone">
+          <p>{done === "back" ? "This window is back on the desk." : done === "closed" ? "This window was closed." : "This window is not on the desk any more."}</p>
+          <div className="poppedButtons">
+            <button onClick={() => window.close()}>Close</button>
+            <button className="primary" onClick={() => location.assign(popout.popoutURL(id).replace(/[?].*$/, ""))}>
+              Open the desk
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  return (
+    <div className="desk popout">
+      <main className="popMain">
+        <Tile leaf={leaf} alone />
+      </main>
+      {toast && (
+        <div className="toast" role="status">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function IconPopOut({ className, title }: { className?: string; title?: string }) {
+  return (
+    <svg className={className} width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden={title ? undefined : true} role={title ? "img" : undefined} aria-label={title}>
+      {title && <title>{title}</title>}
+      <path d="M14 4.5h5.5V10M19.5 4.5 11 13M10 5.5H6a1.5 1.5 0 0 0-1.5 1.5v11A1.5 1.5 0 0 0 6 19.5h11a1.5 1.5 0 0 0 1.5-1.5v-4" />
+    </svg>
   );
 }

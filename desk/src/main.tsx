@@ -5,10 +5,12 @@ import "./styles.css";
 import { startChime } from "./chime";
 import { startVersionCheck } from "./version";
 import { startBack } from "./back";
+import { startPopouts } from "./popout";
 
 startChime();
 startVersionCheck();
 startBack();
+startPopouts();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
