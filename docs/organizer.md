@@ -242,9 +242,8 @@ to accept. Carl's own start: empty.
 
 ## Questions for Carl
 
-1. **Connectors first**: GitHub and aw4 (both already reachable), then
-   Gmail and Calendar with the person's own Google client? Or
-   Google earlier?
+1. ~~Connectors first~~: GitHub, aw4, Gmail and Calendar (the Google two
+   with the person's own OAuth client), the first pass (Carl 2026-12-11).
 2. **Autonomy default**: propose-only at first, with permissions
    granted per connector and action as trust builds? (Recommended.)
 3. **Profile facts**: always ask before recording something about you,
