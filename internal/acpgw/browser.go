@@ -257,6 +257,10 @@ type browserHub struct {
 	shimExe  string                 // the stdio shim's binary; "" is this one
 	closed   bool
 	launches int // browsers started, for tests
+	// Ownership (browserowner.go): what a session is told in its next
+	// tool call, and a lock per session getting its window.
+	notices   map[string]ownerNotice
+	acquiring map[string]*sync.Mutex
 }
 
 func newBrowserHub(s *Server) *browserHub {
@@ -483,7 +487,7 @@ func (h *browserHub) open(ctx context.Context, agent, sid string) (w *bwin, crea
 	w = &bwin{
 		h: h, b: p, ID: newBrowserID(), ctxID: bctx, targetID: t.TargetID, sess: a.SessionID,
 		url: "about:blank", driver: "person", agent: agent, sid: sid,
-		visited: map[string]bool{}, scriptOK: map[string]bool{}, viewers: map[*bviewer]bool{},
+		visited: map[string]bool{}, scriptOK: map[string]bool{}, viewers: map[*bviewer]bool{}, declined: map[string]bool{}, born: time.Now(),
 		vw: defaultViewW, vh: defaultViewH, dpr: 1,
 		loadCh: make(chan struct{}), stopCh: make(chan struct{}), navCh: make(chan struct{}), goneCh: make(chan struct{}),
 	}
@@ -600,8 +604,12 @@ type bwin struct {
 	canBack  bool
 	canFwd   bool
 	driver   string // "agent" or "person"
-	agent    string // the session it belongs to; "" for a person's window
+	agent    string // the session it belongs to, its owner (browserowner.go); "" for none
 	sid      string
+	acts     int64           // the owner's tool calls on it, for the desks' "driving"
+	acting   int             // its tool calls running now
+	declined map[string]bool // sessions the person would not let use it (ownerKey)
+	born     time.Time
 	visited  map[string]bool // origins its main frame has been at (or allowed to post to)
 	scriptOK map[string]bool // origins the person let the agent run script on
 	asks     []*bask
@@ -627,11 +635,14 @@ type bwin struct {
 // script, or posting to a site the window has not been to.
 type bask struct {
 	ID     string `json:"id"`
-	Kind   string `json:"kind"` // "script" or "post"
+	Kind   string `json:"kind"` // "script", "post" or "claim" (a session asks to use the window)
 	Origin string `json:"origin"`
 	Detail string `json:"detail"`
-	once   sync.Once
-	ch     chan string
+	// Agent and SessionID are the session asking.
+	Agent     string `json:"agent,omitempty"`
+	SessionID string `json:"sessionId,omitempty"`
+	once      sync.Once
+	ch        chan string
 }
 
 func (a *bask) answer(choice string) {
@@ -650,6 +661,8 @@ type winInfo struct {
 	Agent     string  `json:"agent,omitempty"`
 	SessionID string  `json:"sessionId,omitempty"`
 	Asks      []*bask `json:"asks"`
+	Acts      int64   `json:"acts"`   // the owner's tool calls so far
+	Acting    bool    `json:"acting"` // one is running now
 	Width     int     `json:"width"`
 	Height    int     `json:"height"`
 	Gone      string  `json:"gone,omitempty"`
@@ -661,7 +674,7 @@ func (w *bwin) infoLocked() winInfo {
 		asks = []*bask{}
 	}
 	return winInfo{ID: w.ID, URL: w.url, Title: w.title, Loading: w.loading, CanBack: w.canBack, CanFwd: w.canFwd,
-		Driver: w.driver, Agent: w.agent, SessionID: w.sid, Asks: asks, Width: w.vw, Height: w.vh, Gone: w.gone}
+		Driver: w.driver, Agent: w.agent, SessionID: w.sid, Asks: asks, Acts: w.acts, Acting: w.acting > 0, Width: w.vw, Height: w.vh, Gone: w.gone}
 }
 
 func (w *bwin) info() winInfo {
@@ -891,10 +904,18 @@ func (w *bwin) paused(params json.RawMessage) {
 // window closes). The session's desks are told, so a desk that does not
 // show the window opens it.
 func (w *bwin) ask(ctx context.Context, kind, origin, detail string) string {
+	w.mu.Lock()
+	agent, sid := w.agent, w.sid
+	w.mu.Unlock()
+	return w.askAs(ctx, kind, origin, detail, agent, sid)
+}
+
+// askAs is ask for agent's session sid, which need not own the window.
+func (w *bwin) askAs(ctx context.Context, kind, origin, detail, agent, sid string) string {
 	if len(detail) > 4000 {
 		detail = detail[:4000] + "…"
 	}
-	a := &bask{ID: newConnID()[:8], Kind: kind, Origin: origin, Detail: detail, ch: make(chan string, 1)}
+	a := &bask{ID: newConnID()[:8], Kind: kind, Origin: origin, Detail: detail, Agent: agent, SessionID: sid, ch: make(chan string, 1)}
 	w.mu.Lock()
 	if w.gone != "" {
 		w.mu.Unlock()

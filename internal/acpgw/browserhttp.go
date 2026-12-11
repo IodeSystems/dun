@@ -128,7 +128,7 @@ func (v *bviewer) tell(err error) {
 
 // viewerMsg is a desk's message on a window's WebSocket.
 type viewerMsg struct {
-	T          string  `json:"t"` // resize, mouse, wheel, key, text, nav, back, forward, reload, stop, take, give, answer
+	T          string  `json:"t"` // resize, mouse, wheel, key, text, nav, back, forward, reload, stop, take, give, answer, assign
 	Type       string  `json:"type"`
 	X          float64 `json:"x"`
 	Y          float64 `json:"y"`
@@ -149,6 +149,8 @@ type viewerMsg struct {
 	H          int     `json:"h"`
 	DPR        float64 `json:"dpr"`
 	Mobile     bool    `json:"mobile"`
+	Agent      string  `json:"agent"`     // assign: the session to give the window to ("" releases it)
+	SessionID  string  `json:"sessionId"` // assign
 }
 
 // serveViewer is a window's WebSocket. The gateway sends JSON text
@@ -293,6 +295,8 @@ func (w *bwin) personInput(ctx context.Context, m viewerMsg) error {
 	case "answer":
 		w.answer(m.ID, m.Choice)
 		return nil
+	case "assign":
+		return w.h.assign(w, m.Agent, m.SessionID)
 	case "take", "give":
 		w.mu.Lock()
 		if w.agent != "" {

@@ -6,8 +6,30 @@
 .bUrl { flex: 1 1 160px; min-width: 0; display: flex; }
 .bUrl input { flex: 1 1 auto; min-width: 0; height: 28px; padding: 3px 8px; }
 .bUrl input:disabled { opacity: 0.75; }
-.bDriver { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12px; color: var(--muted); padding: 0 4px; }
-.bDriver.agent { color: var(--accent); }
+/* Who has the window (Driver.tsx): a strip under the bar, in the owning session's colour. */
+.bWho { --ident: var(--line2); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 36px; padding: 4px 6px 4px 10px; border-bottom: 1px solid var(--line); background: var(--panel); border-left: 3px solid transparent; font-size: 12px; }
+.bWho.owned { border-left-color: var(--ident); background: color-mix(in srgb, var(--ident) 7%, var(--panel)); }
+.bWho.acting { animation: bPulse 1.6s ease-out; }
+@keyframes bPulse { 0% { background: color-mix(in srgb, var(--ident) 22%, var(--panel)); } 100% { background: color-mix(in srgb, var(--ident) 7%, var(--panel)); } }
+.bWhoName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bState { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px; border-radius: 10px; font-size: 11px; white-space: nowrap; border: 1px solid var(--line2); color: var(--muted); }
+.bState.on { border-color: color-mix(in srgb, var(--ident) 60%, transparent); color: var(--ident); }
+.bState.on::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.bWho.acting .bState.on::before { animation: bBlink .5s ease-in-out 3 alternate; }
+@keyframes bBlink { to { opacity: .2; } }
+.bState.quiet { opacity: .8; }
+.bState.you { color: var(--text); }
+.bNobody { width: 20px; height: 20px; flex: 0 0 auto; border-radius: 4px; border: 1px dashed var(--line2); }
+.bNobody.small { width: 16px; height: 16px; }
+.bGive { position: relative; }
+.bGiveBtn, .bWho .bTake { height: 28px; padding: 3px 10px; white-space: nowrap; }
+.bMenu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; min-width: 260px; max-width: min(360px, 80vw); max-height: 50vh; overflow: auto; display: flex; flex-direction: column; padding: 4px; background: var(--panel); border: 1px solid var(--line2); border-radius: 8px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5); }
+.bMenu button { display: flex; align-items: center; gap: 8px; border: 0; text-align: left; padding: 7px 8px; }
+.bMenu button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bMenu hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+.bMenuEmpty { padding: 8px; }
+.bAsk.claim { border-color: var(--ident, var(--wait)); }
+.bClaimHead { display: flex; align-items: center; gap: 8px; }
 .bTake { white-space: nowrap; height: 28px; padding: 3px 10px; }
 .bScreen { position: relative; flex: 1 1 auto; min-height: 0; background: #0c0d10; overflow: hidden; }
 .bScreen img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; user-select: none; touch-action: none; cursor: not-allowed; }
@@ -26,7 +48,6 @@
   .bBar .tbtn, .bUrl input, .bTake { height: 40px; }
   .bBar .tbtn { min-width: 40px; }
   .bUrl input { font-size: 16px; }
-  .bDriver { order: 10; flex: 1 1 auto; }
-  .bTake { order: 11; }
+  .bGiveBtn, .bWho .bTake { height: 40px; }
   .bAskBtns button { min-height: 44px; }
 }

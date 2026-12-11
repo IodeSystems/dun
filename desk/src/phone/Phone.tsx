@@ -12,6 +12,7 @@ import * as editor from "../editor/state";
 import { connKey, filesHostOf, winSessionKey, winTitle } from "../hosts";
 import { EmptyDesk } from "../EmptyDesk";
 import { FolderPicker, pickFolder } from "../FolderPicker";
+import { identStyle, useWinIdent, WinIdentIcon } from "../Ident";
 import { status, type Session, type Status } from "../session";
 import { SessionList } from "../SessionList";
 import { closedRows } from "../sessions";
@@ -73,6 +74,7 @@ export function Phone() {
 
   const cur = streak ? streak.order[streak.at] : (focusedOf(st.layout) ?? st.mru[0]);
   const win = cur ? st.wins[cur] : undefined;
+  const ident = identStyle(useWinIdent(win)); // the session's colour (Ident.tsx)
   const waiting = waitingOf(st);
 
   // The back stack follows the window shown; a run of swipes counts once,
@@ -215,10 +217,11 @@ export function Phone() {
   const cl = look(st, cur ?? "");
   return (
     <div ref={root} className={"phone" + (kb ? " kb" : "")}>
-      <header className="pHead" {...bar}>
+      <header className={"pHead" + ident.className} style={ident.style} {...bar}>
         {win ? (
           <>
             <span className={"dot " + cl.dot} aria-label={cl.dot === "none" ? undefined : cl.dot} />
+            <WinIdentIcon win={win} size={22} />
             <div className="pTitle">
               <strong>{cl.title}</strong>
               <span className="mono muted">{cl.sub}</span>

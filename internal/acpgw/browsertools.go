@@ -1,7 +1,7 @@
 package acpgw
 
-// The browser's MCP tools: each acts on the calling session's window (made
-// on first use, browser.go). Actions (navigate, click, type, …) are refused
+// The browser's MCP tools: each acts on the calling session's window, the
+// one it owns (got on first use, browserowner.go), and on no other. Actions (navigate, click, type, …) are refused
 // while the person has taken over; reading the page, screenshots and
 // waiting are not, as they change nothing. Running script asks the person
 // first, and so does a form posted to a site the window has not been to
@@ -17,7 +17,7 @@ import (
 	"unicode/utf8"
 )
 
-const browserInstructions = `A browser window the person watches live in their desk, shared with them: they see every action, and can take over (your actions are then refused until they give it back). Start with browser_navigate, then browser_read for the page's text and an outline of its elements with CSS selectors to use in browser_click and browser_type. browser_eval and forms posted to a site the window has not visited ask the person first; the call waits for their answer.`
+const browserInstructions = `A browser window the person watches live in their desk, shared with them: they see every action, and can take over (your actions are then refused until they give it back). Start with browser_navigate, then browser_read for the page's text and an outline of its elements with CSS selectors to use in browser_click and browser_type. browser_eval and forms posted to a site the window has not visited ask the person first; the call waits for their answer. The window is this session's alone: no other session acts on it. The person may give it to another session or release it; your next browser call then says so, and the one after gets you a new window.`
 
 type toolDef struct {
 	Name        string         `json:"name"`
@@ -86,24 +86,47 @@ func (h *browserHub) callTool(ctx context.Context, b mcpBinding, name string, ar
 	if b.sid == "" {
 		return toolErr("the session has not started yet")
 	}
-	w, created, err := h.open(ctx, b.agent, b.sid)
+	n, noted := h.takeNotice(b.agent, b.sid)
+	if noted && n.lost {
+		return toolErr(n.text)
+	}
+	w, created, err := h.acquire(ctx, b)
 	if err != nil {
 		return toolErr("no browser on this host: " + err.Error())
 	}
 	if created {
 		h.announce(w, "opened")
 	}
-	res, err := w.tool(ctx, name, args)
+	w.begin()
+	res, err := w.tool(ctx, b, name, args)
+	w.end()
 	if err != nil {
 		return toolErr(err.Error())
+	}
+	if noted {
+		res = prefix(res, n.text)
 	}
 	return res
 }
 
 var errTakenOver = errors.New("the person has taken over this browser window: your actions are refused until they give it back (browser_read, browser_screenshot and browser_wait still work)")
 
-// agentMay reports why the agent may not act now, if it may not.
-func (w *bwin) agentMay() error {
+// owned reports whether b's session owns w; a tool on a window another
+// session owns is refused.
+func (w *bwin) owned(b mcpBinding) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.agent != b.agent || w.sid != b.sid {
+		return errNotYours(w)
+	}
+	return nil
+}
+
+// agentMay reports why b's agent may not act now, if it may not.
+func (w *bwin) agentMay(b mcpBinding) error {
+	if err := w.owned(b); err != nil {
+		return err
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.gone != "" {
@@ -132,7 +155,7 @@ type toolArgs struct {
 	TimeoutMS int      `json:"timeout_ms"`
 }
 
-func (w *bwin) tool(ctx context.Context, name string, raw json.RawMessage) (map[string]any, error) {
+func (w *bwin) tool(ctx context.Context, b mcpBinding, name string, raw json.RawMessage) (map[string]any, error) {
 	var a toolArgs
 	if len(raw) > 0 && string(raw) != "null" {
 		if err := json.Unmarshal(raw, &a); err != nil {
@@ -141,8 +164,11 @@ func (w *bwin) tool(ctx context.Context, name string, raw json.RawMessage) (map[
 	}
 	switch name {
 	case "browser_read", "browser_screenshot", "browser_wait":
+		if err := w.owned(b); err != nil {
+			return nil, err
+		}
 	default:
-		if err := w.agentMay(); err != nil {
+		if err := w.agentMay(b); err != nil {
 			return nil, err
 		}
 	}
@@ -258,7 +284,7 @@ func (w *bwin) tool(ctx context.Context, name string, raw json.RawMessage) (map[
 			case "refuse":
 				return nil, errors.New("the person refused to run this script")
 			}
-			if err := w.agentMay(); err != nil {
+			if err := w.agentMay(b); err != nil {
 				return nil, err
 			}
 		}

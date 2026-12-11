@@ -5330,3 +5330,44 @@ and ran on at the gateway, but nothing listed it (docs/dun-acp.md
   window stacked in a tile, so window mode, the phone's recents and the
   saved desk need nothing new. Ctrl+Shift+W does not ask: the gateway
   cannot yet say what runs in a shell's foreground.
+
+## dun-acp: a browser window has one owner session; sessions have a colour and an icon (Carl 2026-12-10)
+
+(Carl: "cannot tell which agent is connected, if any? We don't want two
+agents messing with the same browser. This means agent windows get custom
+border colors and custom gravatar style hash-icons, so we can see who is
+using the browser.") Built as docs/dun-acp.md "Session identity" and
+"Browser ownership".
+
+- **Ownership is the gateway's, not the desk's.** A window's owner is a
+  field of the window, and every tool call checks it before acting, so a
+  desk that is out of date, or none at all, cannot let two agents share a
+  window. The tools still name no window: a session acts on "its" window,
+  which keeps the agent's view simple and leaves nothing to guess.
+- **A session holds at most one window.** Giving a session a window lets
+  its old one go, unowned rather than closed: the person may be looking
+  at it, and closing is theirs to do.
+- **Losing a window fails the next call, once, and does nothing.** An
+  agent mid-task that silently found itself on a new blank page would act
+  on the wrong thing; one that silently kept going on the given-away
+  window would fight the new owner. The failure says what happened and
+  that the next call gets a new window, so the agent can re-navigate. The
+  new owner's next result is prefixed instead: it gained something, and
+  its call is still worth doing.
+- **An unowned window is used only if the person says so, and only if
+  someone is watching it.** A person's own window may hold their logins;
+  an agent taking it unasked would act as them. Nobody watching means
+  nobody to ask, so the agent gets its own window at once rather than
+  waiting. The question waits 30 seconds, not the five minutes other
+  questions wait: refusing is the safe default and the agent has
+  somewhere else to go.
+- **Identity is derived, not assigned.** The colour and icon are hashes of
+  the session key, so every desk and the phone agree with no state to
+  keep or sync, and a session keeps its look across reloads and
+  restarts. Twelve colours collide sometimes; the icon (32 768 patterns)
+  and the name beside it tell two same-coloured sessions apart.
+- **No red or amber in the palette**: those mean danger and "waiting on
+  you" in the desk, and an agent's colour must not read as either.
+  Neighbouring hues alternate light and deep so two sessions of nearby
+  hues still look different; the blue is deeper than the focus blue, so a
+  focused unowned window is not taken for an owned one.

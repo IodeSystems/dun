@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { attach, type Attachment } from "../attach";
+import { BrowserChip } from "../browser/BrowserChip";
 import { Markdown } from "../markdown/Markdown";
 import { openFiles } from "../editor/open";
 import { openTerminal } from "../term/open";
@@ -281,6 +282,7 @@ export function SessionTile({ skey }: { skey: string }) {
                 <path d="M7 10l3 2-3 2M12.5 15h4.5" />
               </svg>
             </button>
+            <BrowserChip s={s} />
             {s.modes.length > 0 && (
               <select className="cMode" aria-label="Mode" value={s.mode} onChange={(e) => void store.setMode(skey, e.target.value)}>
                 {s.modes.map((m) => (

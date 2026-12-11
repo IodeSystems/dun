@@ -1029,7 +1029,8 @@ folder. On the phone, + in a terminal's top bar opens another terminal.
 Code: `internal/acpgw/cdp.go` (a CDP client), `browser.go` (the browser,
 its windows, questions), `browserhttp.go` (routes, the windows'
 WebSocket), `browsermcp.go` (the offer in session/new, the MCP endpoint,
-the stdio shim), `browsertools.go` (the tools); `desk/src/browser/`. The
+the stdio shim), `browsertools.go` (the tools), `browserowner.go` (who
+owns a window, below); `desk/src/browser/`, `desk/src/ident.ts`. The
 design's first way, CDP; the proxied iframe is not built.
 
 - **The browser**: one per gateway, started on first use and killed with
@@ -1065,12 +1066,16 @@ design's first way, CDP; the proxied iframe is not built.
     context, nothing else);
   - `GET /browser/windows/<id>/ws`: the gateway sends `{"t":"state",
     url, title, loading, canGoBack, canGoForward, driver, agent?,
-    sessionId?, asks, width, height, gone?}` on every change, `{"t":
+    sessionId?, asks, acts, acting, width, height, gone?}` on every
+    change (`agent` and `sessionId` are its owner; `acts` counts the
+    owner's tool calls and `acting` is true while one runs), `{"t":
     "frame", data, meta}` (a JPEG screencast frame, base64, with CDP's
     metadata) and `{"t":"error", message}`; the desk sends `resize` (its
     tile's size, device pixel ratio, and whether it is a phone: mobile
     emulation and touch), `mouse`, `wheel`, `key`, `text` (IME and paste),
-    `nav`, `back`, `forward`, `reload`, `stop`, `take`, `give`, `answer`.
+    `nav`, `back`, `forward`, `reload`, `stop`, `take`, `give`, `answer`,
+    and `assign` (`{agent, sessionId}`: give the window to that session;
+    empty: release it).
   - The screencast runs while a desk watches, at the size of the tile
     that last said its size (others show it scaled to fit), and goes at
     the pace of the slowest desk: frames are acked once every desk has
@@ -1100,8 +1105,8 @@ design's first way, CDP; the proxied iframe is not built.
     command) cannot. A session's browser belongs on its workspace host;
     they are the same today, and `Agent.offerBrowser` is where an offer
     naming another host's gateway would go.
-  - Tools, each on the session's window (made on first use, driven by the
-    agent): `browser_navigate`, `browser_back`, `browser_forward`,
+  - Tools, each on the session's window and no other (got on first use,
+    "Browser ownership" below; driven by the agent): `browser_navigate`, `browser_back`, `browser_forward`,
     `browser_reload`, `browser_click` (a CSS selector, visible text, or
     viewport coordinates; scrolled into view; waits for a navigation it
     starts), `browser_type` (into a selector or the focused element;
@@ -1114,7 +1119,10 @@ design's first way, CDP; the proxied iframe is not built.
   - The agent's first use tells the session's desks
     (`_dunacp/browser`, `{sessionId, browserId, reason: "opened"}`); a desk
     not showing the window opens it beside the session without moving the
-    focus (on the phone, a window in the recents, and a toast).
+    focus (on the phone, a window in the recents, and a toast). `reason`
+    is also `"ask"` (below), `"given"` (the session owns the window now)
+    and `"lost"` (it no longer does); a desk refreshes who owns what on
+    every note.
 - **Asking first**, in the window, with Refuse on the left and Allow for
   this site, then Allow once (primary), on the right; the tool call waits
   up to five minutes, and the desk is told again (`reason: "ask"`):
@@ -1127,11 +1135,11 @@ design's first way, CDP; the proxied iframe is not built.
   "the person has taken over this browser window: your actions are
   refused until they give it back". `browser_read`, `browser_screenshot`
   and `browser_wait` still work.
-- **The desk**: a `browser` window (`{host, browser, agent?, sessionId?}`)
-  with Back, Forward, Reload (Stop while loading), the URL bar, "agent is
-  driving" or "You are driving" and Take over or Give back for a
-  session's window, the screencast scaled to the tile, and the questions
-  over it. The mouse, the wheel and keys map to the page's CSS pixels
+- **The desk**: a `browser` window (`{host, browser, agent?, sessionId?}`,
+  the owner kept up to date from the window's state) with Back, Forward,
+  Reload (Stop while loading), the URL bar, the strip saying who has it
+  ("Browser ownership" below), the screencast scaled to the tile, and the
+  questions over it. The mouse, the wheel and keys map to the page's CSS pixels
   (`browser/input.ts`, the page's zoom on a phone included). Keys go to
   the page from a hidden field while the tile is focused and the person
   drives, so IME composition and pasting work; Shift twice and Ctrl/Cmd+K
@@ -1162,9 +1170,99 @@ design's first way, CDP; the proxied iframe is not built.
   a phone (390x844) a tap after Take over and an agent's click on a page
   shown zoomed out.
 
+### Session identity
+
+Every agent session has a colour and an identicon, derived from its
+session key (host, agent, id: `desk/src/ident.ts`), so every desk shows the
+same session the same way and two agents can be told apart at a glance.
+
+- **The colour**: FNV-1a of the key picks one of twelve hues, even steps
+  of OKLCH hue from 112° to 345° (lime through pink), alternately light
+  and deep so neighbouring hues still differ. No red, orange or amber:
+  the desk uses those for danger and for waiting on the person; the blue
+  is deeper than the desk's focus blue.
+- **The icon**: a GitHub-style 5x5 pattern, the left three columns from
+  fifteen bits of a second hash and mirrored, in the session's colour on
+  a faint square of it; a pattern too sparse or too full to read as a
+  shape is redrawn from the next hash.
+- **Where**: a session window's tab (the icon) and its tile's border (its
+  colour, dimmer while not focused, with a line along the tab strip); a
+  browser window's tab, border and strip while a session owns it
+  (neutral otherwise); the phone's title bar (the icon, and a line in the
+  colour under the bar); the switcher's rows for sessions and browser
+  windows. `vitest` checks it is deterministic (the hash pinned), mirrored
+  and readable, spread over the whole palette, and free of red and amber.
+
+### Browser ownership
+
+`internal/acpgw/browserowner.go`; the desk's side is
+`desk/src/browser/Driver.tsx` (the strip), `owners.ts` (who owns what)
+and `BrowserChip.tsx`.
+
+- **A window has at most one owner, a session**, or none (a person's own
+  window, or one released). Its owner is in its state (`agent`,
+  `sessionId`).
+- **A session's browser tools act on the window it owns, and on no
+  other.** A tool call checks the window's owner before it acts (reading
+  and screenshots included); a window another session owns answers "this
+  browser window belongs to another session … (this action was
+  refused)". The tools name no window, so a session cannot ask for
+  another's; the check holds across a hand-over that lands mid-call.
+- **A session with no window gets one on its first browser call**, one at
+  a time per session: an unowned window a desk is watching, if the person
+  there allows (below), else a new window of its own, as before.
+- **Asking to use an unowned window**: the newest unowned window someone
+  watches, not refused to this session before, with no other session
+  asking there, gets a question (`kind: "claim"`, with the asking
+  session's `agent` and `sessionId`): "Give it its own window" on the left,
+  "Let it use this one" (primary) on the right. Allowed, the window is the
+  session's and its agent drives; refused, or unanswered in 30 seconds,
+  the session gets its own window and is not asked about that one again.
+  Nobody watching: nobody is asked.
+- **The person gives a window to another session** ("Give to…" in the
+  window: the sessions of this desk on the window's host, by icon, agent
+  and title; `assign`). The gateway checks the session exists. The new
+  owner's agent drives; the questions the old owner had open are
+  refused; a window the new owner already had becomes unowned (the
+  person keeps it, so a session never holds two). The old owner's next
+  tool call fails, saying the person gave its window away and that this
+  call did nothing; the call after gets it a window of its own. The new
+  owner's next result starts "The person gave you a browser window, at
+  <URL>". Both sessions' desks are told (`"lost"`, `"given"`).
+- **The person releases a window** ("Release: no agent has it"): it is
+  unowned and the person drives it; the old owner is told as above.
+- **Taking over stays as it was**: the owner keeps the window while the
+  person drives it, and its actions are refused until Give back.
+- **The strip**, under the URL bar: nobody ("No agent has this window",
+  You are driving) or the owner by its icon, agent and session title (else
+  its directory), with "connected" while it is bound and idle, "driving"
+  while a tool call runs (the strip flashes in its colour on each call),
+  and "You are driving · <agent> connected" after Take over; then Give
+  to… and Take over or Give back. The window's border is the owner's
+  colour while it has one.
+- **The session window's chip**: in its message bar, the page its browser
+  is at, in its colour; a click shows the window (opening it beside the
+  session if this desk does not show it). None while the session holds
+  no window.
+- **Tests**: `browserowner_test.go`, with two (and three) sessions of the
+  fake agent on a real headless browser: each gets its own window, one's
+  tools refused on the other's (navigate, read, click), a hand-over to a
+  missing session refused, the hand-over (the new owner's old window
+  unowned, the old owner told once and doing nothing, then given a new
+  window; the new owner told and reading the page), the release, and an
+  unowned watched window asked for: refused (a window of its own), then
+  allowed for a third session (its own). Checked end to end in headless
+  Chrome (a gateway with the fake agent, two sessions browsing): different
+  colours and icons, each browser window bordered in its owner's colour,
+  the second session's click never reaching the first's page, Give to…,
+  both agents told, Release, the claim asked and allowed, and the phone's
+  title bar and browser strip.
+
 Not yet: the proxied iframe; downloads, file choosers and pop-up windows
 (a page's `window.open` makes a page no window shows); several pages
-(tabs) in one window; dun's ACP agent offering `mcpCapabilities.http`.
+(tabs) in one window; dun's ACP agent offering `mcpCapabilities.http`;
+giving a window to a session no desk of the person's shows (the gateway
+takes any; the menu lists only the desk's).
 
 ## Session logs as built
 
