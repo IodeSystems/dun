@@ -203,8 +203,8 @@ func TestDeskModelSetupComposition(t *testing.T) {
 func assertNoFileUnder(t *testing.T, root, secret string) {
 	t.Helper()
 	err := filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() {
-			return err
+		if err != nil || !info.Mode().IsRegular() {
+			return err // directories, and sockets (the session MCP server's run/mcpx.sock)
 		}
 		b, readErr := os.ReadFile(p)
 		if readErr != nil {
