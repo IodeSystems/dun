@@ -7,6 +7,7 @@ import { onModeKey } from "./nav/modes";
 import * as editor from "./editor/state";
 import { popOut } from "./popout";
 import * as store from "./store";
+import { dragging } from "./tiles/TabDrag";
 import * as wm from "./wm";
 
 const DOUBLE_SHIFT_MS = 350;
@@ -31,6 +32,7 @@ function dirOf(e: KeyboardEvent): { d: wm.Dir; shift: boolean } | null {
 }
 
 export function onKeyDown(e: KeyboardEvent) {
+  if (dragging()) return; // a dragged tab has the keys: Esc drops it where it was (tiles/TabDrag.tsx)
   const st = store.get();
   if (st.popout) return popoutKey(e, st);
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {

@@ -2226,6 +2226,75 @@ tile in `App.tsx`, `store.ts`'s `popout`/`popped` and `loadPopout`.
   relay, a paired host): a session popped out over its own tunnel, a
   round trip, closed and back.
 
+## Dragging tabs (as built)
+
+Carl 2026-12-11: "Dragging a tab should be able to move the tab to
+another window or out of a window." Code: `desk/src/wm.ts` `moveTab`
+(tested in `wm.test.ts`), `desk/src/tiles/tabdrag.ts` (where a drop
+lands; `tabdrag.test.ts`), `desk/src/tiles/TabDrag.tsx` (the drag and
+what it shows), the tab strip in `App.tsx`. Window mode's H J K L still
+move a whole tile.
+
+- **Where a tab can go**, shown while it is dragged (a ghost of the tab
+  under the pointer):
+  - another tile's **tab strip**: before the tab whose half the pointer
+    is in (a caret between tabs); its own strip **reorders**;
+  - a tile's **body**: its middle adds the tab there (the body shaded);
+    its edges (the outer quarter on each side) **split** the tile and put
+    the tab in the new half (the half shaded, as VS Code and IntelliJ
+    do). Its own tile splits only if it has other tabs;
+  - the desk's **outer edge** (24px inside the left, right and bottom
+    edges, 10px at the top where the strips start): a new full-height
+    column or full-width row along that edge, 30% of the desk (window
+    mode's H J K L at the edge make the same);
+  - **out of the desk**: see below.
+  Dropped where it changes nothing (beside itself, its own body's
+  middle), nothing is shaded and nothing moves.
+- **One layout step**: `wm.moveTab(layout, tab, target)` with a target
+  of `{pane, index}`, `{split pane, side}` or `{desk edge side}`; pure,
+  saved with the desk like any layout change. A tile left with no tabs
+  goes (as closing its last tab does); the focus follows the tab, its tab
+  active; a zoom ends. An unknown tile, a lone tab to its own tile's edge
+  or the desk's only tab to an edge are no-ops.
+- **Out of the desk** is the pop-out (popout.ts, above). Browsers say
+  nothing about a pointer drag dropped outside the page, so: while a tab
+  is dragged the **side bar becomes a drop zone**, "Drop here to open in
+  its own window" (it is never a place for a tab, and it is towards the
+  outside); and a mouse **released past the page's edge** pops it out
+  too, the window opening where it was let go (the tab holds the
+  pointer's capture, so Chrome keeps reporting the moves and the release
+  outside the page while the button is down; checked in headless Chrome).
+  A new window needs the click that asked for it (transient activation,
+  about 5 s in Chrome): a drag held longer than that gets a small "Open
+  in its own window" button at the top instead, which opens it with its
+  own click (Esc or 10 s dismiss it). A tab already out shows its
+  window.
+- **Pointer events**, so mouse, pen and touch: a mouse or pen starts a
+  drag after 5px (a click still selects; the tile's × is its own button);
+  a finger by holding still 450ms (a long press), so a swipe is still a
+  swipe. Esc cancels (window mode does not see it). The phone has no
+  tiles and no drag; a pop-out's own tab does not drag.
+- **A moved session keeps its state**: its tile remounts in the new
+  place, so SessionTile keeps, per session in memory, its draft, its
+  attachments, whether it was at the bottom, its scroll position and the
+  rows rendered, and the next tile for that session starts from them.
+  The log is the store's (no reload). The same holds when another tab is
+  shown in its place and back: before, a tile's session view was reused
+  across its tabs, and a draft followed the tile, not the session.
+  Terminals reattach with their scrollback as before; editors keep their
+  buffers.
+- **The tab strip** lets a long folder in the active tab ellipsize, so
+  the other tabs and the tile's buttons stay in reach (they were pushed
+  out of the strip, and could not be clicked or dropped beside).
+- **Checked** in headless Chrome against a gateway with the fake agent
+  (CDP mouse and touch events): a click still selects; reorder; a move
+  to another tile's strip (its tile goes); a drop on a body's middle;
+  a split by each edge; the desk's right edge; Esc; the drop zone (a new
+  `?win=` target appears, Target.targetCreated); a release past the
+  page's right edge; a drag held past 5 s (the button); touch: a swipe is
+  not a drag, a long press then a move is; a moved session's draft,
+  scroll and rendered rows (no session/load); the layout kept on reload.
+
 ## Forms and session settings (as built)
 
 ### Forms

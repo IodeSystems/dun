@@ -24,6 +24,7 @@ import { FilesTile } from "./tiles/FilesTile";
 import { HostsTile } from "./tiles/HostsTile";
 import { newTab } from "./term/open";
 import { SessionTile } from "./tiles/SessionTile";
+import { tabPress, TabDragLayer } from "./tiles/TabDrag";
 import * as wm from "./wm";
 import * as hostless from "./relay/app";
 import { Dialogs, Onboard } from "./relay/ui";
@@ -137,6 +138,7 @@ function Desk() {
           <span>
             <kbd>Shift Shift o</kbd> own window
           </span>
+          <span className="hintDrag">drag a tab: move, split, own window</span>
           <span className="grow" />
           <span>
             <kbd>Shift Shift H</kbd> hide this bar
@@ -159,6 +161,7 @@ function Desk() {
       <NewSubprojectDialog />
       <ForkAsk />
       <MCPPanel />
+      <TabDragLayer />
       {toast && (
         <div className="toast" role="status">
           {toast}
@@ -230,10 +233,18 @@ function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
     return s ? status(s) : "disconnected";
   };
   return (
-    <section className={"tile" + (focused ? " focused" : "") + (alone ? " alone" : "") + ident.className} style={ident.style} data-win={active} onPointerDown={() => store.layout((l) => wm.focus(l, leaf.id))} aria-label={titleOf(active)}>
+    <section className={"tile" + (focused ? " focused" : "") + (alone ? " alone" : "") + ident.className} style={ident.style} data-win={active} data-leaf={alone ? undefined : leaf.id} onPointerDown={() => store.layout((l) => wm.focus(l, leaf.id))} aria-label={titleOf(active)}>
       <div className="tabs" role="tablist">
         {leaf.tabs.map((id) => (
-          <button key={id} role="tab" aria-selected={id === active} className={id === active ? "tab on" : "tab"} onClick={() => store.focusWin(id)}>
+          <button
+            key={id}
+            role="tab"
+            aria-selected={id === active}
+            className={id === active ? "tab on" : "tab"}
+            data-tab={id}
+            onClick={() => store.focusWin(id)}
+            onPointerDown={alone ? undefined : (e) => tabPress(e, id, leaf.id, titleOf(id))}
+          >
             <span className={"dot " + dotOf(id)} />
             <WinIdentIcon win={wins[id]} />
             {titleOf(id)}
@@ -285,7 +296,7 @@ function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
         ) : win.kind === "browser" ? (
           <BrowserTile key={win.id} win={win} focused={focused} />
         ) : (
-          <SessionTile skey={winSessionKey(win)} />
+          <SessionTile key={win.id} skey={winSessionKey(win)} />
         )}
       </div>
     </section>

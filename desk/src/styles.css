@@ -96,6 +96,10 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 .tabs { display: flex; align-items: center; gap: 2px; padding: var(--sp-1) 6px 0; background: var(--bar); border-bottom: 1px solid var(--line); min-height: 34px; overflow: hidden; font-size: var(--fs-ui); }
 .tab { border: 0; border-radius: var(--r-2) var(--r-2) 0 0; padding: 5px 10px; color: var(--muted); white-space: nowrap; display: flex; gap: 6px; align-items: center; }
 .tab.on { background: var(--panel); color: var(--text); }
+/* A long folder in the active tab gives way first, so the other tabs and the tile's buttons stay in reach. */
+.tabs > .tab { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.tab > .mono { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tabs > .tbtn, .tabs > .tabAdd { flex: none; }
 .tile.focused .tab.on { box-shadow: inset 0 2px 0 color-mix(in srgb, var(--ident, var(--accent)) 70%, transparent); }
 .tbtn { border: 0; padding: 2px var(--sp-2); margin-bottom: var(--sp-1); background: var(--line); color: var(--text-2); font-size: var(--fs-ui); }
 .tbtnIcon { display: inline-flex; align-items: center; padding: 3px 6px; }

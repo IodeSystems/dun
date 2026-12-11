@@ -309,3 +309,89 @@ export function prune(l: Layout, known: (w: string) => boolean): Layout {
   for (const leaf of leaves(l.root)) for (const w of leaf.tabs) if (!known(w)) out = close(out, w);
   return out;
 }
+
+export type Side = "left" | "right" | "top" | "bottom";
+
+/**
+ * Where a dragged tab goes (moveTab): into a tile's tabs before index
+ * (0..tabs.length; within its own tile, a reorder); into a new tile that
+ * splits a tile on one side; or into a new full-height or full-width tile
+ * along one of the desk's edges.
+ */
+export type Target = { kind: "pane"; pane: string; index: number } | { kind: "split"; pane: string; side: Side } | { kind: "edge"; side: Side };
+
+const EDGE_SHARE = 0.3; // a tile put along the desk's edge, as move's
+
+/** Takes window w out of its tile; a tile left with no tabs goes. */
+function takeOut(n: Node, w: string): Node | null {
+  const leaf = leaves(n).find((x) => x.tabs.includes(w));
+  if (!leaf) return n;
+  if (leaf.tabs.length === 1) return remove(n, leaf.id);
+  return mapNode(n, (k) => {
+    if (k.t !== "leaf" || k.id !== leaf.id) return k;
+    const i = k.tabs.indexOf(w);
+    const tabs = k.tabs.filter((x) => x !== w);
+    const active = i < k.active ? k.active - 1 : Math.min(k.active, tabs.length - 1);
+    return { ...k, tabs, active };
+  });
+}
+
+/**
+ * Moves window w's tab to target t (a tab dragged on the desk), in one
+ * step, with the focus on the tile it lands in, its tab active. A tile left
+ * with no tabs goes, as close does. A target that would change nothing,
+ * or names a tile that is not there, returns l itself.
+ */
+export function moveTab(l: Layout, w: string, t: Target): Layout {
+  const from = leafOf(l, w);
+  if (!from || !l.root) return l;
+  const done = (root: Node | null): Layout => {
+    const at = leaves(root).find((x) => x.tabs.includes(w))!;
+    const has = (id: string | null) => !!id && id !== at.id && !!findLeaf({ ...l, root }, id);
+    return { root, focus: at.id, last: has(l.focus) ? l.focus : has(l.last) ? l.last : null, zoom: null };
+  };
+  const fresh = (): Leaf => ({ t: "leaf", id: newId("t"), tabs: [w], active: 0 });
+  const across = (s: Side) => (s === "left" || s === "right" ? "row" : "col");
+  const first = (s: Side) => s === "left" || s === "top";
+  switch (t.kind) {
+    case "pane": {
+      const to = findLeaf(l, t.pane);
+      if (!to || !Number.isFinite(t.index)) return l;
+      const index = Math.max(0, Math.min(Math.trunc(t.index), to.tabs.length));
+      if (to.id === from.id) {
+        // A reorder: index counts the tabs as they are, the moved one among them.
+        const i = from.tabs.indexOf(w);
+        const j = index > i ? index - 1 : index;
+        if (j === i) return l;
+        const tabs = from.tabs.filter((x) => x !== w);
+        tabs.splice(j, 0, w);
+        return done(mapNode(l.root, (n) => (n.t === "leaf" && n.id === from.id ? { ...n, tabs, active: j } : n)));
+      }
+      const rest = takeOut(l.root, w)!; // the target tile stays, so something does
+      const root = mapNode(rest, (n) => {
+        if (n.t !== "leaf" || n.id !== to.id) return n;
+        const tabs = n.tabs.slice();
+        tabs.splice(index, 0, w);
+        return { ...n, tabs, active: index };
+      });
+      return done(root);
+    }
+    case "split": {
+      const rest = takeOut(l.root, w);
+      // Its own tile with nothing else in it: nothing is left to split.
+      if (!rest || !leaves(rest).some((x) => x.id === t.pane)) return l;
+      const root = mapNode(rest, (n) =>
+        n.t === "leaf" && n.id === t.pane ? { t: "split", id: newId("s"), dir: across(t.side), sizes: [0.5, 0.5], kids: first(t.side) ? [fresh(), n] : [n, fresh()] } : n,
+      );
+      return done(normalize(root));
+    }
+    case "edge": {
+      const rest = takeOut(l.root, w);
+      if (!rest) return l; // the desk's only tab is already the whole desk
+      const kids = first(t.side) ? [fresh(), rest] : [rest, fresh()];
+      const sizes = first(t.side) ? [EDGE_SHARE, 1 - EDGE_SHARE] : [1 - EDGE_SHARE, EDGE_SHARE];
+      return done(normalize({ t: "split", id: newId("s"), dir: across(t.side), sizes, kids }));
+    }
+  }
+  return l;
+}
