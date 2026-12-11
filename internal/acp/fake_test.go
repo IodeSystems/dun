@@ -273,6 +273,7 @@ func (f *fakeDund) next() proto.Command {
 type fakeEditor struct {
 	mu      sync.Mutex
 	updates []sdk.SessionUpdate
+	ext     []string // extension notifications: "method params"
 	perm    func(sdk.RequestPermissionRequest) sdk.RequestPermissionResponse
 	asked   chan sdk.RequestPermissionRequest
 	// elicit answers elicitation/create; with none, a request blocks until
@@ -283,6 +284,31 @@ type fakeEditor struct {
 	// readFile and writeFile answer fs/*; nil: method not found.
 	readFile  func(sdk.ReadTextFileRequest) (sdk.ReadTextFileResponse, error)
 	writeFile func(sdk.WriteTextFileRequest) error
+}
+
+// HandleExtensionMethod keeps the agent's extension notifications
+// (_dun/steering) when the editor is the rig's client.
+func (e *fakeEditor) HandleExtensionMethod(ctx context.Context, method string, params json.RawMessage) (any, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.ext = append(e.ext, method+" "+string(params))
+	return nil, nil
+}
+
+// NotifyExtension is the same when the editor stands in for the peer.
+func (e *fakeEditor) NotifyExtension(ctx context.Context, method string, params any) error {
+	b, _ := json.Marshal(params)
+	_, err := e.HandleExtensionMethod(ctx, method, b)
+	return err
+}
+
+// takeExt returns the extension notifications so far and forgets them.
+func (e *fakeEditor) takeExt() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	x := e.ext
+	e.ext = nil
+	return x
 }
 
 func (e *fakeEditor) SessionUpdate(ctx context.Context, n sdk.SessionNotification) error {

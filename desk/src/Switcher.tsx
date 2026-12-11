@@ -152,7 +152,7 @@ export function Switcher() {
     void store.startSession(h.name, a, store.lastCwd(h.name, a) || h.home || "", keys.takeSplit(how)).then(() => {
       const w = keys.focusedWin();
       const win = w ? store.get().wins[w] : undefined;
-      if (win?.kind === "session") void store.prompt(winSessionKey(win), text);
+      if (win?.kind === "session") store.send(winSessionKey(win), text);
     });
   };
 

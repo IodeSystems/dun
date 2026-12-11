@@ -7,9 +7,10 @@ import { AcpConn, AcpError, agentURL, type ConnState } from "./acp";
 import { connKey, cwdKey, migrateWins, sessionKey, type AgentInfo, type HostInfo } from "./hosts";
 import { focusedOf, phoneNow, syncMru } from "./phone/model";
 import { onBrowserNote } from "./browser/open";
-import { addNote, applyInfo, applyUpdate, endTurn, newSession, type Session } from "./session";
 import { dropLogged, noteLocation } from "./recent";
 import { keptOf, reopened, type Kept } from "./sessions";
+import { addNote, applyInfo, applyNotes, applyUpdate, endTurn, newSession, type Note, type Session } from "./session";
+import { blocksOf, held, merged, queuedId, route, steerCaps, steeredNotes, withState, without, type Queued, type SteerCaps } from "./queue";
 import * as wm from "./wm";
 
 export type { AgentInfo, HostInfo } from "./hosts";
@@ -295,6 +296,7 @@ function onConnState(host: string, agent: string, s: ConnState) {
     for (const x of mine) setSession(x.key, (v) => ({ ...v, connected: false, ask: undefined }));
   }
   if (s === "open") {
+    noSteer.delete(connKey(host, agent)); // maybe another agent now: try again
     // Reattach: the gateway replays what we missed and re-asks open questions.
     for (const x of mine) if (!x.connected) void load(host, agent, x.id, x.cwd, true, x.workspace);
   }
@@ -304,24 +306,16 @@ function onNotify(host: string, agent: string, method: string, p: any) {
   if (!p?.sessionId) return;
   if (method === "_dunacp/browser") return onBrowserNote(host, agent, p); // the agent used its browser
   const key = sessionKey(host, agent, p.sessionId);
-  if (!state.sessions[key]) return;
-  switch (method) {
-    case "session/update":
-      setSession(key, (s) => applyUpdate(s, p.update));
-      break;
-    case "_dunacp/prompt_started":
-      setSession(key, (s) => ({ ...s, working: true }));
-      break;
-    case "_dunacp/prompt_done":
-      setSession(key, endTurn);
-      break;
-    case "_dunacp/session_restored": // brought back from the gateway's log after a restart
-      setSession(key, (s) => addNote(s, String(p.message ?? "Restored from the gateway's log.")));
-      break;
-    case "_dunacp/agent_exited":
-      setSession(key, (s) => ({ ...s, working: false, ask: undefined, ended: "the agent exited" }));
-      break;
+  // A replay (session/load) is folded in at once when it is answered.
+  const replay = replays.get(key);
+  if (replay) {
+    replay.push({ method, params: p });
+    return;
   }
+  if (!state.sessions[key]) return;
+  if (method === "_dun/steering") return onSteering(key, p);
+  setSession(key, (s) => applyNotes(s, [{ method, params: p }]));
+  if (method === "_dunacp/prompt_done") void drain(key); // another desk's turn ended
 }
 
 function onRequest(host: string, agent: string, method: string, p: any): Promise<unknown> {
@@ -347,6 +341,11 @@ function onRequest(host: string, agent: string, method: string, p: any): Promise
 // Sessions with a session/load on the way, so a reconnect does not ask twice.
 const loading = new Set<string>();
 
+// The notifications of a session/load's replay, by session key, until it
+// is answered: a long log is then one change of state and one render, not
+// one per message (docs/dun-acp.md, "Long sessions").
+const replays = new Map<string, Note[]>();
+
 async function load(host: string, agent: string, sessionId: string, cwd: string, again = false, workspace = host) {
   const key = sessionKey(host, agent, sessionId);
   if (loading.has(key)) return;
@@ -359,15 +358,22 @@ async function load(host: string, agent: string, sessionId: string, cwd: string,
       set((st) => ({ sessions: { ...st.sessions, [key]: { ...newSession(sessionId, agent, cwd, host, workspace), connected: false } } }));
     }
     await whenOpen(c);
-    // The replay rebuilds it from the start.
-    setSession(key, () => ({ ...newSession(sessionId, agent, cwd, host, workspace), connected: false }));
+    // The replay rebuilds it from the start; what was shown stays until it
+    // is in, so a reconnect does not empty the log meanwhile.
+    const notes: Note[] = [];
+    replays.set(key, notes);
+    const fresh = () => newSession(sessionId, agent, cwd, host, workspace);
     try {
       const info = await c.request("session/load", { sessionId, cwd, mcpServers: [] });
-      setSession(key, (s) => ({ ...applyInfo(s, info), connected: true }));
+      replays.delete(key);
+      setSession(key, (s) => ({ ...applyInfo(applyNotes(fresh(), notes), info), queued: s.queued, connected: true }));
+      void drain(key); // a turn that ended while the desk was away
     } catch (e) {
-      setSession(key, (s) => ({ ...s, connected: true, ended: `could not reattach: ${(e as Error).message}` }));
+      replays.delete(key);
+      setSession(key, (s) => ({ ...applyNotes(fresh(), notes), queued: s.queued, connected: true, ended: `could not reattach: ${(e as Error).message}` }));
     }
   } finally {
+    replays.delete(key);
     loading.delete(key);
   }
 }
@@ -402,24 +408,174 @@ export function promptCaps(host: string, agent: string): { image?: boolean; embe
   return conn(host, agent).init?.agentCapabilities?.promptCapabilities ?? {};
 }
 
-export async function prompt(key: string, text: string, attached: any[] = []) {
+async function prompt(key: string, text: string, attached: any[] = []) {
   const s = state.sessions[key];
-  if (!s || (!text.trim() && attached.length === 0)) return;
+  if (!s) return;
+  const blocks = blocksOf(text, attached);
+  if (blocks.length === 0) return;
   const c = conn(s.host, s.agent);
-  const blocks = [...(text.trim() ? [{ type: "text", text }] : []), ...attached];
   setSession(key, (v) => ({ ...blocks.reduce((w, b) => applyUpdate(w, { sessionUpdate: "user_message_chunk", content: b }), v), working: true }));
   try {
     await c.request("session/prompt", { sessionId: s.id, prompt: blocks });
   } catch (e) {
-    setSession(key, (v) => ({ ...v, items: [...v.items, { kind: "note", text: `The prompt failed: ${(e as Error).message}` }] }));
+    setSession(key, (v) => addNote(v, `The prompt failed: ${(e as Error).message}`));
   } finally {
     setSession(key, endTurn);
+    void drain(key);
   }
+}
+
+// Agents (by connKey) that answered _session/steering with -32601: their
+// messages during a turn wait for its end. Not known until tried; forgotten
+// when the connection opens again (the agent may have been replaced).
+const noSteer = new Set<string>();
+
+/** What the session's agent says it does with steering (queue.ts). */
+export function steerCapsOf(key: string): SteerCaps {
+  const s = state.sessions[key];
+  return steerCaps(s ? conn(s.host, s.agent).init : null);
+}
+
+/**
+ * Sends what the person wrote (docs/dun-acp.md, "Messages while the agent
+ * works"): with no turn running, as a prompt, with anything the desk holds
+ * first; during a turn, into it as steering, or held for its end when the
+ * agent takes no steering, an image is attached, or the turn is stopping.
+ * Either way it floats above the message bar until the agent has it.
+ */
+export function send(key: string, text: string, attached: any[] = []) {
+  const s = state.sessions[key];
+  if (!s || s.ended || blocksOf(text, attached).length === 0) return;
+  const ck = connKey(s.host, s.agent);
+  const r = route(s.working, noSteer.has(ck) ? false : undefined, attached, s.stopping);
+  if (r.how === "prompt") {
+    const qs = held(s.queued);
+    const q = merged([...qs, { text, atts: attached }]);
+    setSession(key, (v) => ({ ...v, queued: v.queued.filter((x) => !qs.includes(x)) }));
+    void prompt(key, q.text, q.atts);
+    return;
+  }
+  const item: Queued = { id: queuedId(), text, atts: attached, state: r.how === "steer" ? "sending" : "queued" };
+  setSession(key, (v) => ({ ...v, queued: [...v.queued, item] }));
+  if (r.how === "queue") {
+    if (r.why === "image") toast("An image can't go into a running turn: queued for its end.");
+    return;
+  }
+  void steer(key, item);
+}
+
+/**
+ * Send now (⌘↵ / Ctrl+↵, or "now" on a queued message): stops the turn and
+ * sends what is queued, this message last, as the next prompt. With no turn
+ * running it is Send. dun takes back the messages it was holding for the
+ * turn as it stops (withdrawn): they go in the same prompt.
+ */
+export function sendNow(key: string, text = "", attached: any[] = []) {
+  const s = state.sessions[key];
+  if (!s || s.ended) return;
+  if (!s.working) {
+    if (blocksOf(text, attached).length > 0 || held(s.queued).length > 0) send(key, text, attached);
+    return;
+  }
+  if (blocksOf(text, attached).length > 0) {
+    const item: Queued = { id: queuedId(), text, atts: attached, state: "queued" };
+    setSession(key, (v) => ({ ...v, queued: [...v.queued, item] }));
+  }
+  cancel(key);
+}
+
+async function steer(key: string, item: Queued) {
+  const s = state.sessions[key];
+  if (!s) return;
+  const c = conn(s.host, s.agent);
+  const ck = connKey(s.host, s.agent);
+  const blocks = blocksOf(item.text, item.atts);
+  try {
+    await c.request("_session/steering", { sessionId: s.id, prompt: blocks, _meta: { "dun/steeringId": item.id } });
+    if (steerCaps(c.init).notifications) {
+      // The agent says when the model has it (onSteering); until then it
+      // floats. It may have said so already.
+      setSession(key, (v) => ({ ...v, queued: v.queued.map((q) => (q.id === item.id && q.state === "sending" ? { ...q, state: "steered" } : q)) }));
+    } else {
+      // Nothing more will be said: taken is as delivered as it gets.
+      setSession(key, (v) => ({ ...applyNotes(v, steeredNotes(v.id, blocks, item.id)), queued: without(v.queued, item.id) }));
+    }
+    return;
+  } catch (e) {
+    if (e instanceof AcpError && e.rpc.code === -32601) {
+      if (!noSteer.has(ck)) toast(`${s.agent} takes no messages during a turn: queued for its end.`);
+      noSteer.add(ck);
+    } else {
+      toast(`Queued for the turn's end: ${(e as Error).message}`);
+    }
+  }
+  setSession(key, (v) => ({ ...v, queued: withState(v.queued, item.id, "queued") }));
+  void drain(key); // the turn may have ended meanwhile
+}
+
+// Steered messages the person removed: their withdrawal is not put back.
+const dropping = new Set<string>();
+
+/** dun's _dun/steering: a message it held was taken back (withdrawn). The
+ *  person's own removal drops it; a Stop holds it for the next prompt;
+ *  anything else (another client's unqueue, or the person removing a
+ *  message beside it) sends it into the turn again. Delivery needs nothing
+ *  here: the gateway's logged user_message_chunk carries the id. */
+function onSteering(key: string, p: any) {
+  if (p?.state !== "withdrawn" || typeof p.id !== "string") return;
+  const s = state.sessions[key];
+  const q = s?.queued.find((x) => x.id === p.id);
+  if (!s || !q) return;
+  if (dropping.delete(p.id)) {
+    setSession(key, (v) => ({ ...v, queued: without(v.queued, p.id) }));
+    return;
+  }
+  if (s.working && !s.stopping) {
+    setSession(key, (v) => ({ ...v, queued: withState(v.queued, p.id, "sending") }));
+    void steer(key, q);
+    return;
+  }
+  setSession(key, (v) => ({ ...v, queued: withState(v.queued, p.id, "queued") }));
+  void drain(key);
+}
+
+/** Sends what the desk holds as the next prompt, once no turn runs. */
+async function drain(key: string) {
+  const s = state.sessions[key];
+  if (!s || s.working || s.ended || !s.connected || s.ask) return;
+  const qs = held(s.queued);
+  if (qs.length === 0) return;
+  const q = merged(qs);
+  setSession(key, (v) => ({ ...v, queued: v.queued.filter((x) => !qs.includes(x)) }));
+  await prompt(key, q.text, q.atts);
+}
+
+/** Takes back a queued message before the model has it. One the agent
+ *  holds is taken back with _session/unsteer, which takes back all of the
+ *  session's (dun has no way to take back one); the others are sent again. */
+export function unqueue(key: string, id: string) {
+  const s = state.sessions[key];
+  const q = s?.queued.find((x) => x.id === id);
+  if (!s || !q) return;
+  if (q.state === "queued") {
+    setSession(key, (v) => ({ ...v, queued: without(v.queued, id) }));
+    return;
+  }
+  if (q.state !== "steered" || !steerCapsOf(key).unsteer) return;
+  dropping.add(id);
+  conn(s.host, s.agent)
+    .request("_session/unsteer", { sessionId: s.id })
+    .catch((e) => {
+      dropping.delete(id);
+      toast(`Could not take it back: ${(e as Error).message}`);
+    });
 }
 
 export function cancel(key: string) {
   const s = state.sessions[key];
-  if (s) conn(s.host, s.agent).notify("session/cancel", { sessionId: s.id });
+  if (!s) return;
+  if (s.working) setSession(key, (v) => ({ ...v, stopping: true }));
+  conn(s.host, s.agent).notify("session/cancel", { sessionId: s.id });
 }
 
 export async function setMode(key: string, modeId: string) {

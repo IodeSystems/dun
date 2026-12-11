@@ -619,8 +619,9 @@ button. Long press on the send is file upload, also DND should work."
 
 - One field with no frame around it and a thin margin, its text 16px; it
   grows with what is typed up to about a third of the screen. The mode
-  select sits small at its bottom left, Send (an arrow in a circle,
-  Stop while the agent works) at its bottom right.
+  select sits small at its bottom left, Send (an arrow in a circle) at its
+  bottom right, with Stop to its left while the agent works (Messages
+  while the agent works, below).
 - **Attaching**: a long press on Send (450ms; a ring fills while held)
   opens the file picker; files dropped anywhere on the session, or pasted
   into the field, attach too. Attached files show as chips (an image's
@@ -687,6 +688,125 @@ Turns: two prompts with no answer between them used to join into one
 bubble (user chunks were merged with the message before). The end of a turn
 (`_dunacp/prompt_done`, now also kept in the session's log so a replay has
 it) ends the message; the next chunk starts a new one.
+
+### Messages while the agent works
+
+Carl 2026-12-10: "no message queueing? I like our OOB delivery system --
+can we get this back?"; then: "I'd like them to be registered as queued
+and floating until they drain - and it should drain quicker than
+intellij". Send used to be disabled while a turn ran. Now the field stays
+usable and Send queues; Stop sits beside it.
+
+- **Keys**: Enter sends (queues while the agent works); Shift+Enter and
+  Alt+Enter (⌥↵) insert a new line; **⌘↵ on a Mac, Ctrl+↵ elsewhere, is
+  Send now**: while a turn runs it stops the turn and sends this message,
+  with everything queued, as the next prompt; while idle it is Send. The
+  placeholder says so while the agent works ("Queue a message · ⌘↵ send
+  now"). On the phone Enter stays a new line; Send queues, and each queued
+  message has a **now** action (the long press on Send still attaches
+  files).
+- **The bar while working**: Stop (a square, secondary) then Send (the
+  arrow, primary, rightmost).
+- **Queued messages float** above the message bar, not in the log, each
+  with what it waits for, a **now** action and a ×:
+  - `queued`: the agent has it and has not given it to the model; it
+    lands in the log, as the user's message marked "sent during the
+    turn", where the model took it;
+  - `next turn`: the desk holds it and sends it when the turn ends;
+  - `sending…`: on its way.
+- **How it is sent** (`desk/src/queue.ts`, `store.ts` `send`): during a
+  turn, as `_session/steering` (`{sessionId, prompt, _meta:
+  {"dun/steeringId": id}}`) when the agent takes it. **Detection: try it.**
+  dun advertises it (`agentCapabilities._meta["dun/steering"]`), but an
+  agent may take the method without advertising, and one that does not
+  know it answers -32601, which a desk can only learn by asking. So the
+  desk sends it, and on -32601 holds the message (and every later one to
+  that agent, until its connection opens again) for the turn's end, with a
+  toast saying so. The capability says only what follows: with
+  `notifications` (dun) the message floats as `queued` until dun's
+  `_dun/steering` says `delivered` (docs/acp.md, "Steering"); without, it
+  goes into the log on the answer.
+- **Held messages go as one prompt** when the turn ends: their texts
+  joined by a blank line, then their attachments. They were written as one
+  train of thought while the agent worked; one prompt each would spend a
+  turn answering each, the next arriving mid-answer (dun likewise hands
+  the model everything queued at once). A message sent while idle takes
+  any held ones with it.
+- **Images** cannot be steered (dun takes no images in steering): a
+  message with an image is held for the turn's end, with a toast. Text
+  attachments go as they do in a prompt.
+- **Removing**: × on a `next turn` message drops it. On a `queued` one it
+  sends `_session/unsteer` (dun takes back all of the session's queued
+  messages; it has no way to take back one); the desk then sends the
+  others into the turn again. Not offered when the agent does not say
+  `unsteer`.
+- **Send now and Stop**: the turn is stopped (`session/cancel`); dun takes
+  back what it held (`withdrawn`), which the desk holds again, and
+  everything held goes as the next prompt when the turn's end comes.
+  While stopping, Send holds too.
+- **The gateway** (`internal/acpgw/steer.go`) forwards `_session/steering`
+  and `_session/unsteer` like any request of a session, and logs the
+  message as `user_message_chunk`s marked `_meta["dunacp/steered"] =
+  {part, id}` when the model has it: on dun's `delivered`, or, for an agent
+  that says nothing more, on its answer. So every desk on the session and
+  every replay shows it where it landed. dun's `_dun/steering` is not
+  logged; `withdrawn` goes to the desks. One delivered as the next turn's
+  input starts a turn no prompt did: the gateway follows it as a prompt's
+  (`_dunacp/prompt_started`, then `_dunacp/prompt_done` on dun's `done`),
+  so the desk shows the agent working and Stop works.
+- Other desks do not see a desk's held messages, and they last as long
+  as the tab.
+- **When it reaches the model**: with dun's next tool round, or at the
+  turn's end as the next turn's input; no settle delay (docs/acp.md,
+  "Steering", has the engine's code). JetBrains Air sends steering too and
+  is answered the same way.
+- Tests: `queue.test.ts` (routing, merging, a delivered message leaving
+  the queue and landing marked); `internal/acpgw/steer_test.go`
+  (delivered into the turn, for every desk and the replay and the file;
+  starting a turn; unsteer; an agent that says nothing more; -32601);
+  `internal/acp/steernotes_test.go`. Checked in headless Chrome against
+  the fake agent's `slow N` (three personas: dun's notifications, quiet,
+  no steering) at 1440x900 and on a phone, and against dun.
+
+### Long sessions
+
+Carl 2026-12-10: "when loading a session, it renders all of it instead
+of tail up - it can take a while". A reattach replays the whole log
+(thousands of notifications: a streamed message is many chunks), and the
+desk applied and rendered each one: a state change, a copy of the items,
+and a render of every item, per notification.
+
+- **The replay is folded at once** (`store.ts` `load`, `session.ts`
+  `applyNotes`): the notifications of a `session/load` are collected until
+  its answer and applied in one state change, on a draft that copies the
+  items and tool calls once. What was shown stays until then, so a
+  reconnect does not empty the log meanwhile.
+- **The tail renders first** (`logwin.ts`, `SessionTile.tsx`): the last
+  60 items (about two screens), scrolled to the bottom. Above them an
+  "N earlier" line, observed with an IntersectionObserver 400px ahead,
+  renders 60 more as the person scrolls up, keeping what is on screen in
+  place (the distance from the bottom is restored after the render).
+  While the person is at the bottom of a live session and more than two
+  pages are rendered, the top is let go.
+- **Rows are memoized** on their item: an item is a new object only when
+  it changes, so a streamed chunk renders the last row, not the log.
+  Markdown and code colouring run only for rendered rows (a code block is
+  coloured in an effect, once it rests).
+- **The gateway still sends the whole log.** With the desk folding it in
+  one change the transfer is not the cost (2000 items, 1.4 MB, are in
+  and rendered in about a third of a second); a tail-only `session/load`
+  would need a way to fetch older entries and would break
+  the replay being "the log as desks are sent it". Not built.
+- Measured with the fake agent's `flood N` (N items: a streamed Markdown
+  message in ten chunks, a command with output, a thought, an edit), 2000
+  items (7,000 log entries, 1.4 MB), reload to the last item rendered with
+  the field usable, headless Chrome at 1440x900, three reloads each:
+  - 250 items: before 13.0, 12.9, 18.3 s; after 88, 80, 62 ms.
+  - 2000 items: before, not done after 13 minutes (stopped); after 331,
+    344, 321 ms, 61 rows rendered. Scrolling to the top renders 60 more
+    a step, the view staying where it was, down to all 2000.
+- Tests: `logwin.test.ts`, `queue.test.ts` (a folded replay equals one
+  update at a time; an unchanged item keeps its identity).
 
 ### Agent messages as Markdown
 

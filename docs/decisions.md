@@ -5371,3 +5371,58 @@ using the browser.") Built as docs/dun-acp.md "Session identity" and
   Neighbouring hues alternate light and deep so two sessions of nearby
   hues still look different; the blue is deeper than the focus blue, so a
   focused unowned window is not taken for an owned one.
+
+## dun-acp: messages during a turn are steered, float until delivered, and go held as one prompt (Carl 2026-12-10)
+
+Carl: "no message queueing? I like our OOB delivery system"; "registered
+as queued and floating until they drain". docs/dun-acp.md, "Messages while
+the agent works"; docs/acp.md, "Steering".
+
+- **`_session/steering`, not a second `session/prompt`.** dun takes both,
+  but a mid-turn `session/prompt` has no meaning in ACP: another agent may
+  refuse it or (the Go SDK cancels a prompt's context when a newer one
+  comes) cancel the running one, and a desk cannot tell in advance. An
+  extension method is explicit, and an agent that does not know it says
+  so (-32601), which makes trying it safe. It is answered at once, so the
+  gateway's one-prompt-per-turn bookkeeping is untouched.
+- **Detection is trying, not a flag.** dun advertises
+  `agentCapabilities._meta["dun/steering"]`, but the capability only says
+  what follows (notifications, unsteer); an agent that takes the method
+  without advertising it still works, and -32601 is the one answer a
+  desk can act on. The refusal is remembered per agent until its
+  connection opens again.
+- **dun says delivery with an extension notification** (`_dun/steering`),
+  not a `user_message_chunk` at the delivery point: Air shows its own
+  steering message, so a chunk would double it, and unknown extension
+  notifications are ignored. The gateway turns `delivered` into logged,
+  marked user chunks, so the log stays ACP for every desk and replay.
+- **Held messages go as one prompt**: written as one train of thought;
+  one prompt each would cost a turn each and arrive mid-answer.
+- **Removing a steered message takes back all and re-sends the rest**:
+  dun's `unqueue` has no per-message form; the bridge exposes it as
+  `_session/unsteer` rather than change the engine.
+- **No engine change for speed.** dun delivers at the next tool round, or
+  at the turn's end as the next turn's input with no settle wait (code in
+  docs/acp.md). Sooner would mean cutting into a streaming reply.
+- **Known gap**: a turn a steered message starts (delivered with no call)
+  is followed through dun's `done` for it; an agent with steering but no
+  notifications gives no such end, and its turn shows idle.
+
+## dun-acp: a long session loads tail first, its replay folded at once (Carl 2026-12-10)
+
+Carl: "when loading a session, it renders all of it instead of tail up".
+docs/dun-acp.md, "Long sessions".
+
+- **Fold the replay in one state change**, not one per notification: the
+  cost was a copy of the items and a render of the whole log per chunk
+  (250 items took 13 s to reload; 2000 did not finish in 13 minutes).
+  Collected until `session/load` answers, which also keeps the old log on
+  screen during a reconnect.
+- **Render the tail, grow upward on demand**, a window over the items
+  rather than a virtual list: rows vary in height (diffs, Markdown,
+  folded output) and a virtual list would have to measure them; 60 rows
+  render in a third of a second and the page only grows as far as the
+  person scrolls.
+- **The gateway sends the whole log**: the desk-side changes brought 2000
+  items to about 330 ms, and a tail-only load would need paging over a
+  log whose replay is meant to be exactly what desks were sent.
