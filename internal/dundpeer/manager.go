@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -249,10 +250,18 @@ func (m *Manager) Close() {
 	m.mu.Lock()
 	m.closed = true
 	links := m.linkList()
+	conns := make([]io.Closer, 0, len(m.conns))
 	for c := range m.conns {
-		_ = c.Close()
+		conns = append(conns, c)
 	}
 	m.mu.Unlock()
+	// Closed outside m.mu: a forwarded conn's close tells its link, and a
+	// failed write there takes the path down, which wakes the redial under
+	// m.mu (wake), as untrack also locks it. Closed under it, Close hung
+	// (TestFingerprintPins, 1 run in ~60, 2026-12-10).
+	for _, c := range conns {
+		_ = c.Close()
+	}
 	m.cancel()
 	for _, l := range links {
 		l.Close()
