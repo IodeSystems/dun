@@ -1,0 +1,459 @@
+package acpgw
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+const fakeAgentEnv = "ACPGW_FAKE_AGENT"
+
+func TestMain(m *testing.M) {
+	if v := os.Getenv(fakeAgentEnv); v != "" {
+		if v == "die" {
+			os.Exit(2) // before answering initialize
+		}
+		fakeAgent()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+// fakeAgent is an ACP agent on stdio. Prompts: "hello" answers "hi";
+// "ask" asks permission first and answers with the option picked; "exit"
+// exits mid-turn. session/load is not supported, so a reattach that works
+// was the gateway's.
+func fakeAgent() {
+	in := bufio.NewScanner(os.Stdin)
+	in.Buffer(make([]byte, 1<<20), 32<<20)
+	out := json.NewEncoder(os.Stdout)
+	send := func(v map[string]any) { v["jsonrpc"] = "2.0"; _ = out.Encode(v) }
+	update := func(sid, text string) {
+		send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": sid,
+			"update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": text}}}})
+	}
+	n := 0
+	var askedFor struct {
+		id  json.RawMessage
+		sid string
+	}
+	for in.Scan() {
+		var m struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+			Params json.RawMessage `json:"params"`
+			Result json.RawMessage `json:"result"`
+		}
+		_ = json.Unmarshal(in.Bytes(), &m)
+		var p struct {
+			SessionID string `json:"sessionId"`
+			Prompt    []struct {
+				Text string `json:"text"`
+			} `json:"prompt"`
+			ClientCapabilities json.RawMessage `json:"clientCapabilities"`
+		}
+		_ = json.Unmarshal(m.Params, &p)
+		switch m.Method {
+		case "initialize":
+			send(map[string]any{"id": m.ID, "result": map[string]any{"protocolVersion": 1,
+				"agentCapabilities": map[string]any{"loadSession": false},
+				"agentInfo":         map[string]any{"name": "fake"},
+				"_meta":             map[string]any{"sawClientCapabilities": p.ClientCapabilities}}})
+		case "session/new":
+			n++
+			send(map[string]any{"id": m.ID, "result": map[string]any{"sessionId": fmt.Sprintf("s%d", n),
+				"modes": map[string]any{"currentModeId": "code", "availableModes": []any{map[string]any{"id": "code", "name": "Code"}}}}})
+		case "session/load":
+			send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32601, "message": "no load"}})
+		case "session/prompt":
+			text := ""
+			if len(p.Prompt) > 0 {
+				text = p.Prompt[0].Text
+			}
+			switch text {
+			case "ask":
+				askedFor.id, askedFor.sid = m.ID, p.SessionID
+				send(map[string]any{"id": 100, "method": "session/request_permission", "params": map[string]any{
+					"sessionId": p.SessionID, "toolCall": map[string]any{"toolCallId": "t1"},
+					"options": []any{map[string]any{"optionId": "allow", "name": "Allow", "kind": "allow_once"}}}})
+			case "exit":
+				os.Exit(3)
+			default:
+				update(p.SessionID, "hi")
+				send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
+			}
+		case "":
+			if string(m.ID) == "100" {
+				var r struct {
+					Outcome struct {
+						OptionID string `json:"optionId"`
+					} `json:"outcome"`
+				}
+				_ = json.Unmarshal(m.Result, &r)
+				update(askedFor.sid, "answer:"+r.Outcome.OptionID)
+				send(map[string]any{"id": askedFor.id, "result": map[string]any{"stopReason": "end_turn"}})
+			}
+		}
+	}
+}
+
+func newTestServer(t *testing.T) (*Server, *httptest.Server) {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{Agents: map[string]AgentConfig{"fake": {Command: exe, Env: map[string]string{fakeAgentEnv: "1"}}}}
+	s := NewServer(cfg, "tok", t.Logf)
+	hs := httptest.NewServer(s)
+	t.Cleanup(func() { hs.Close(); s.Close() })
+	return s, hs
+}
+
+type desk struct {
+	t  *testing.T
+	ws *websocket.Conn
+	id int
+}
+
+func dial(t *testing.T, hs *httptest.Server) *desk {
+	t.Helper()
+	u := "ws" + strings.TrimPrefix(hs.URL, "http") + "/a/fake/acp"
+	ws, resp, err := websocket.DefaultDialer.Dial(u, http.Header{"Authorization": {"Bearer tok"}})
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	if resp.Header.Get("Acp-Connection-Id") == "" {
+		t.Error("no Acp-Connection-Id")
+	}
+	d := &desk{t: t, ws: ws}
+	t.Cleanup(func() { ws.Close() })
+	return d
+}
+
+func (d *desk) request(method string, params any) int {
+	d.id++
+	if err := d.ws.WriteJSON(map[string]any{"jsonrpc": "2.0", "id": d.id, "method": method, "params": params}); err != nil {
+		d.t.Fatal(err)
+	}
+	return d.id
+}
+
+func (d *desk) respond(id json.RawMessage, result any) {
+	if err := d.ws.WriteJSON(map[string]any{"jsonrpc": "2.0", "id": id, "result": result}); err != nil {
+		d.t.Fatal(err)
+	}
+}
+
+type got struct {
+	ID     json.RawMessage `json:"id"`
+	Method string          `json:"method"`
+	Params json.RawMessage `json:"params"`
+	Result json.RawMessage `json:"result"`
+	Error  json.RawMessage `json:"error"`
+}
+
+func (d *desk) next() got {
+	d.t.Helper()
+	_ = d.ws.SetReadDeadline(time.Now().Add(10 * time.Second))
+	var g got
+	if err := d.ws.ReadJSON(&g); err != nil {
+		d.t.Fatalf("read: %v", err)
+	}
+	return g
+}
+
+// until reads until want matches, returning what it read on the way.
+func (d *desk) until(what string, want func(got) bool) (got, []got) {
+	d.t.Helper()
+	var seen []got
+	for i := 0; i < 50; i++ {
+		g := d.next()
+		if want(g) {
+			return g, seen
+		}
+		seen = append(seen, g)
+	}
+	d.t.Fatalf("no %s in %d messages", what, len(seen))
+	return got{}, nil
+}
+
+func isResponse(id int) func(got) bool {
+	return func(g got) bool { return g.Method == "" && string(g.ID) == fmt.Sprint(id) }
+}
+
+func isMethod(m string) func(got) bool { return func(g got) bool { return g.Method == m } }
+
+func (d *desk) init() json.RawMessage {
+	id := d.request("initialize", map[string]any{"protocolVersion": 1,
+		"clientCapabilities": map[string]any{"fs": map[string]any{"readTextFile": true, "writeTextFile": true}, "terminal": true}})
+	g, _ := d.until("initialize answer", isResponse(id))
+	if g.Error != nil {
+		d.t.Fatalf("initialize: %s", g.Error)
+	}
+	return g.Result
+}
+
+func (d *desk) newSession() string {
+	id := d.request("session/new", map[string]any{"cwd": "/tmp", "mcpServers": []any{}})
+	g, _ := d.until("session/new answer", isResponse(id))
+	var r struct {
+		SessionID string `json:"sessionId"`
+	}
+	_ = json.Unmarshal(g.Result, &r)
+	if r.SessionID == "" {
+		d.t.Fatalf("session/new: %s %s", g.Result, g.Error)
+	}
+	return r.SessionID
+}
+
+func prompt(sid, text string) map[string]any {
+	return map[string]any{"sessionId": sid, "prompt": []any{map[string]any{"type": "text", "text": text}}}
+}
+
+func chunkText(g got) string {
+	var p struct {
+		Update struct {
+			SessionUpdate string `json:"sessionUpdate"`
+			Content       struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"update"`
+	}
+	_ = json.Unmarshal(g.Params, &p)
+	return p.Update.SessionUpdate + ":" + p.Update.Content.Text
+}
+
+func TestGate(t *testing.T) {
+	_, hs := newTestServer(t)
+	u := "ws" + strings.TrimPrefix(hs.URL, "http") + "/a/fake/acp"
+	if _, resp, err := websocket.DefaultDialer.Dial(u, nil); err == nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("no token: %v %v", err, resp)
+	}
+	h := http.Header{"Authorization": {"Bearer tok"}, "Origin": {"http://evil.example"}}
+	if _, resp, err := websocket.DefaultDialer.Dial(u, h); err == nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("another origin: %v %v", err, resp)
+	}
+	dl := websocket.Dialer{Subprotocols: []string{TokenProtocolPrefix + "tok"}}
+	ws, resp, err := dl.Dial(u, http.Header{"Origin": {hs.URL}})
+	if err != nil {
+		t.Fatalf("token in the subprotocol, same origin: %v", err)
+	}
+	ws.Close()
+	if resp.Header.Get("Sec-WebSocket-Protocol") != TokenProtocolPrefix+"tok" {
+		t.Errorf("subprotocol not answered: %q", resp.Header.Get("Sec-WebSocket-Protocol"))
+	}
+	if r, err := http.Get(hs.URL + "/agents"); err != nil || r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("/agents without a token: %v %v", err, r)
+	}
+}
+
+func TestInitializeFirst(t *testing.T) {
+	_, hs := newTestServer(t)
+	d := dial(t, hs)
+	id := d.request("session/new", map[string]any{"cwd": "/"})
+	if g := d.next(); string(g.ID) != fmt.Sprint(id) || g.Error == nil {
+		t.Fatalf("before initialize: %+v", g)
+	}
+}
+
+func TestPrompt(t *testing.T) {
+	_, hs := newTestServer(t)
+	d := dial(t, hs)
+	res := string(d.init())
+	if !strings.Contains(res, `"loadSession":true`) {
+		t.Errorf("loadSession not offered: %s", res)
+	}
+	if !strings.Contains(res, `"terminal":false`) || !strings.Contains(res, `"readTextFile":false`) {
+		t.Errorf("the agent was offered what the gateway does not do: %s", res)
+	}
+	sid := d.newSession()
+	id := d.request("session/prompt", prompt(sid, "hello"))
+	g, seen := d.until("prompt answer", isResponse(id))
+	if !strings.Contains(string(g.Result), "end_turn") {
+		t.Fatalf("prompt: %s %s", g.Result, g.Error)
+	}
+	if len(seen) != 1 || chunkText(seen[0]) != "agent_message_chunk:hi" {
+		t.Fatalf("updates: %+v", seen)
+	}
+}
+
+// A desk that goes away mid-question; another reattaches with session/load
+// (which the fake agent cannot do), gets the conversation and the question,
+// and answers it.
+func TestReattach(t *testing.T) {
+	_, hs := newTestServer(t)
+	d1 := dial(t, hs)
+	d1.init()
+	sid := d1.newSession()
+	d1.request("session/prompt", prompt(sid, "ask"))
+	d1.until("the question", isMethod("session/request_permission"))
+	d1.ws.Close()
+
+	d2 := dial(t, hs)
+	d2.init()
+	id := d2.request("session/load", map[string]any{"sessionId": sid, "cwd": "/tmp", "mcpServers": []any{}})
+	g, seen := d2.until("session/load answer", isResponse(id))
+	if g.Error != nil || !strings.Contains(string(g.Result), `"currentModeId":"code"`) {
+		t.Fatalf("session/load: %s %s", g.Result, g.Error)
+	}
+	if len(seen) != 2 || chunkText(seen[0]) != "user_message_chunk:ask" || seen[1].Method != notePromptStarted {
+		t.Fatalf("replay: %+v", seen)
+	}
+	q, _ := d2.until("the question again", isMethod("session/request_permission"))
+	d2.respond(q.ID, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": "allow"}})
+	c, _ := d2.until("the answer", isMethod("session/update"))
+	if chunkText(c) != "agent_message_chunk:answer:allow" {
+		t.Fatalf("after the answer: %s", c.Params)
+	}
+	done, _ := d2.until("the turn's end", isMethod(notePromptDone))
+	if !strings.Contains(string(done.Params), "end_turn") {
+		t.Fatalf("prompt_done: %s", done.Params)
+	}
+}
+
+// Two desks on one session: the other sees the prompt, the updates and the
+// turn's end; the one that prompted gets the response.
+func TestTwoDesks(t *testing.T) {
+	_, hs := newTestServer(t)
+	d1, d2 := dial(t, hs), dial(t, hs)
+	d1.init()
+	d2.init()
+	sid := d1.newSession()
+	lid := d2.request("session/load", map[string]any{"sessionId": sid, "cwd": "/tmp", "mcpServers": []any{}})
+	d2.until("session/load answer", isResponse(lid))
+	id := d1.request("session/prompt", prompt(sid, "hello"))
+	d1.until("prompt answer", isResponse(id))
+	_, seen := d2.until("the turn's end", isMethod(notePromptDone))
+	var texts []string
+	for _, g := range seen {
+		texts = append(texts, g.Method+" "+chunkText(g))
+	}
+	want := "session/update user_message_chunk:hello|" + notePromptStarted + " :|session/update agent_message_chunk:hi"
+	if strings.Join(texts, "|") != want {
+		t.Fatalf("the other desk saw\n%s\nwant\n%s", strings.Join(texts, "|"), want)
+	}
+}
+
+func TestAgentExit(t *testing.T) {
+	s, hs := newTestServer(t)
+	d := dial(t, hs)
+	d.init()
+	sid := d.newSession()
+	id := d.request("session/prompt", prompt(sid, "exit"))
+	g, _ := d.until("prompt answer", isResponse(id))
+	if g.Error == nil {
+		t.Fatalf("a prompt the agent died on: %s", g.Result)
+	}
+	d.until("agent_exited", isMethod(noteAgentExited))
+	// The next initialize starts it again.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		s.agents["fake"].mu.Lock()
+		gone := s.agents["fake"].proc == nil
+		s.agents["fake"].mu.Unlock()
+		if gone || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	d2 := dial(t, hs)
+	d2.init()
+	d2.newSession()
+}
+
+func TestAgentsList(t *testing.T) {
+	_, hs := newTestServer(t)
+	req, _ := http.NewRequest("GET", hs.URL+"/agents", nil)
+	req.Header.Set("Authorization", "Bearer tok")
+	r, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Body.Close()
+	var out struct {
+		RFDRevision string      `json:"rfdRevision"`
+		Agents      []AgentInfo `json:"agents"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	if out.RFDRevision != RFDRevision || len(out.Agents) != 1 || out.Agents[0].Name != "fake" || out.Agents[0].Running {
+		t.Fatalf("/agents: %+v", out)
+	}
+}
+
+func TestLoadConfig(t *testing.T) {
+	dir := t.TempDir()
+	p := dir + "/agents.json"
+	if c, err := LoadConfig(p); err != nil || len(c.Agents) != 0 {
+		t.Fatalf("missing file: %v %v", c, err)
+	}
+	_ = os.WriteFile(p, []byte(`{"agent_servers":{"dun":{"command":"dun","args":["acp"]},"bad name":{"command":"x"}}}`), 0o600)
+	if _, err := LoadConfig(p); err == nil || !strings.Contains(err.Error(), "bad name") {
+		t.Fatalf("a bad name: %v", err)
+	}
+	_ = os.WriteFile(p, []byte(`{"agent_servers":{"dun":{"command":"dun","args":["acp"]}}}`), 0o600)
+	c, err := LoadConfig(p)
+	if err != nil || c.Agents["dun"].Args[0] != "acp" {
+		t.Fatalf("%v %v", c, err)
+	}
+	tok, err := LoadOrCreateToken(dir)
+	if err != nil || len(tok) < 40 {
+		t.Fatalf("token: %q %v", tok, err)
+	}
+	if again, _ := LoadOrCreateToken(dir); again != tok {
+		t.Fatal("the token changed")
+	}
+	if fi, _ := os.Stat(dir + "/token"); fi.Mode().Perm() != 0o600 {
+		t.Fatalf("token mode %v", fi.Mode())
+	}
+}
+
+func TestAgentDiesAtStart(t *testing.T) {
+	exe, _ := os.Executable()
+	s := NewServer(Config{Agents: map[string]AgentConfig{"fake": {Command: exe, Env: map[string]string{fakeAgentEnv: "die"}}}}, "tok", t.Logf)
+	hs := httptest.NewServer(s)
+	defer func() { hs.Close(); s.Close() }()
+	for i := 0; i < 2; i++ { // and again: a failed start is tried afresh
+		d := dial(t, hs)
+		id := d.request("initialize", map[string]any{"protocolVersion": 1})
+		g, _ := d.until("initialize answer", isResponse(id))
+		if g.Error == nil || !strings.Contains(string(g.Error), "exited") {
+			t.Fatalf("try %d: %s %s", i, g.Result, g.Error)
+		}
+	}
+}
+
+// TestRealAgent runs a real agent behind the gateway: initialize and
+// session/new, no prompt. Off unless $ACPGW_REAL_AGENT names its command,
+// e.g. ACPGW_REAL_AGENT="dun acp". dun acp starts a dund that outlives the
+// test, under $DUN_HOME: set it to a scratch home and stop that dund after.
+func TestRealAgent(t *testing.T) {
+	line := os.Getenv("ACPGW_REAL_AGENT")
+	if line == "" {
+		t.Skip("set ACPGW_REAL_AGENT to an agent command line, e.g. \"dun acp\"")
+	}
+	f := strings.Fields(line)
+	s := NewServer(Config{Agents: map[string]AgentConfig{"fake": {Command: f[0], Args: f[1:]}}}, "tok", t.Logf)
+	hs := httptest.NewServer(s)
+	defer func() { hs.Close(); s.Close() }()
+	d := dial(t, hs)
+	res := d.init()
+	t.Logf("initialize: %.600s", res)
+	cwd := t.TempDir()
+	id := d.request("session/new", map[string]any{"cwd": cwd, "mcpServers": []any{}})
+	g, seen := d.until("session/new answer", isResponse(id))
+	if g.Error != nil {
+		t.Fatalf("session/new: %s", g.Error)
+	}
+	t.Logf("session/new: %.400s (%d notifications before it)", g.Result, len(seen))
+}

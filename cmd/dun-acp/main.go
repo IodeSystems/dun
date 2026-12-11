@@ -1,0 +1,137 @@
+// Command dun-acp serves a desk of ACP agents on many hosts. This is its
+// gateway: it runs the agents in ~/.config/dun-acp/agents.json and serves
+// each over ACP's WebSocket transport. Design: docs/dun-acp.md.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/iodesystems/dun/internal/acpgw"
+)
+
+const usage = `dun-acp: a desk of ACP agents on many hosts.
+
+  dun-acp serve [--addr 127.0.0.1:7477] [--origin URL]...
+      Run this host's gateway: the agents in agents.json, each at
+      /a/<name>/acp (ACP over WebSocket, transport RFD revision %s),
+      and the list at /agents. Every request needs the token.
+  dun-acp token
+      Print the gateway's token (made on first use).
+  dun-acp agents
+      Print the agents file's path and the agents in it.
+
+Files are in $DUN_ACP_HOME, else ~/.config/dun-acp: agents.json, in the
+shape editors use:
+
+  {"agent_servers": {"dun": {"command": "dun", "args": ["acp"]}}}
+`
+
+func main() {
+	log.SetFlags(0)
+	if len(os.Args) < 2 {
+		fmt.Fprintf(os.Stderr, usage, acpgw.RFDRevision)
+		os.Exit(2)
+	}
+	dir, err := acpgw.DefaultDir()
+	if err != nil {
+		log.Fatalf("dun-acp: %v", err)
+	}
+	switch os.Args[1] {
+	case "serve":
+		err = serve(dir, os.Args[2:])
+	case "token":
+		var t string
+		if t, err = acpgw.LoadOrCreateToken(dir); err == nil {
+			fmt.Println(t)
+		}
+	case "agents":
+		err = agents(dir)
+	case "-h", "--help", "help":
+		fmt.Printf(usage, acpgw.RFDRevision)
+	default:
+		fmt.Fprintf(os.Stderr, "dun-acp: no command %q\n\n"+usage, os.Args[1], acpgw.RFDRevision)
+		os.Exit(2)
+	}
+	if err != nil {
+		log.Fatalf("dun-acp: %v", err)
+	}
+}
+
+type multi []string
+
+func (m *multi) String() string     { return strings.Join(*m, ",") }
+func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
+
+func serve(dir string, args []string) error {
+	fs := flag.NewFlagSet("serve", flag.ExitOnError)
+	addr := fs.String("addr", "127.0.0.1:7477", "where to listen; a non-loopback address is reachable by others, token or not")
+	var origins multi
+	fs.Var(&origins, "origin", "a page origin (scheme://host:port) allowed to connect, beside the gateway's own; repeatable")
+	_ = fs.Parse(args)
+
+	cfgPath := filepath.Join(dir, "agents.json")
+	cfg, err := acpgw.LoadConfig(cfgPath)
+	if err != nil {
+		return err
+	}
+	tok, err := acpgw.LoadOrCreateToken(dir)
+	if err != nil {
+		return err
+	}
+	s := acpgw.NewServer(cfg, tok, log.Printf)
+	s.Origins = origins
+	ln, err := net.Listen("tcp", *addr)
+	if err != nil {
+		return err
+	}
+	hs := &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second}
+	log.Printf("dun-acp: gateway at http://%s, %d agents from %s; token: dun-acp token", ln.Addr(), len(cfg.Agents), cfgPath)
+	if len(cfg.Agents) == 0 {
+		log.Printf("dun-acp: no agents yet; add them to %s", cfgPath)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	errc := make(chan error, 1)
+	go func() { errc <- hs.Serve(ln) }()
+	select {
+	case err = <-errc:
+	case <-ctx.Done():
+		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = hs.Shutdown(sctx)
+		cancel()
+	}
+	s.Close()
+	if errors.Is(err, http.ErrServerClosed) {
+		err = nil
+	}
+	return err
+}
+
+func agents(dir string) error {
+	p := filepath.Join(dir, "agents.json")
+	cfg, err := acpgw.LoadConfig(p)
+	if err != nil {
+		return err
+	}
+	fmt.Println(p)
+	if len(cfg.Agents) == 0 {
+		fmt.Println("  (no agents)")
+	}
+	for _, n := range cfg.Names() {
+		a := cfg.Agents[n]
+		fmt.Printf("  %s: %s %s\n", n, a.Command, strings.Join(a.Args, " "))
+	}
+	return nil
+}

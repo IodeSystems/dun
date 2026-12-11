@@ -233,6 +233,46 @@ front of both:
 The proposed order is CDP first and the proxied iframe later, for a
 person's own apps; Carl's CDP message leans that way.
 
+## The gateway as built (step 1)
+
+Code: `internal/acpgw`, `cmd/dun-acp`. `dun-acp serve` listens on
+127.0.0.1:7477; `dun-acp token` prints the token (`token` in the home,
+mode 0600, made on first use); `dun-acp agents` lists the agents file.
+
+- **One process per agent**, started by the first desk's `initialize` and
+  shared by every desk. The gateway initializes it once with that desk's
+  client capabilities, less files and terminals (offered from step 3), and
+  answers every desk's `initialize` with the agent's answer, with
+  `loadSession` on.
+- **Ids are the gateway's.** Requests in both directions get a gateway id
+  on the way through and their own back on the answer, so desks never
+  collide. Fields the gateway does not know pass through unchanged.
+- **A session's log** holds the agent's `session/update`s and, as
+  `user_message_chunk`s, the prompts desks sent (capped at 50,000 entries
+  or 64 MiB). `session/load` for a session the gateway holds attaches the
+  desk, replays the log and answers with the session's modes, models and
+  config options from `session/new`; for one it does not hold it goes to
+  the agent.
+- **An agent's question** (`session/request_permission`, elicitation)
+  goes to the desk most recently attached to its session. If that desk
+  leaves without answering, it goes to another, or waits for one to
+  attach; the first answer wins.
+- **Extension notifications** to desks, as ACP allows names starting `_`:
+  `_dunacp/prompt_started` and `_dunacp/prompt_done` (`stopReason`) tell
+  a session's other desks, and one that reattached mid-turn, about a turn
+  whose response goes to the desk that prompted; `_dunacp/agent_exited`
+  says the agent died and its sessions went with it. The next `initialize`
+  starts it again.
+- **A desk that falls 8,192 messages behind is dropped**, to reattach with
+  `session/load`, rather than slowing the agent.
+- **The WebSocket transport only.** A request without the upgrade gets
+  405; the RFD lets a server offer WebSocket alone.
+- **Tests**: `internal/acpgw` with a fake agent (the test binary): the
+  gate, prompts, a reattach mid-question, two desks on a session, an agent
+  dying mid-turn and at start. `ACPGW_REAL_AGENT="dun acp"` runs
+  `TestRealAgent` against a real agent; it passed against dun on
+  2026-12-10.
+
 ## Build order
 
 1. **Gateway, one host:**
