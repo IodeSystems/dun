@@ -512,8 +512,200 @@ It writes `dun-acp.service` (`ExecStart=` that command,
 `Restart=on-failure`), `dun-acp-update.service` and `dun-acp-update.timer`
 in `~/.config/systemd/user`, enables them, and turns on linger ("Updating").
 The hostless mode keeps no state on disk beyond what the flags name and
-the update's `update.json` and `update.log` in `$DUN_ACP_HOME`. The relay
-is memory only: after a restart, hosts redial and devices resume.
+the update's `update.json` and `update.log` in `$DUN_ACP_HOME`, and, when
+it is invite-only, its admissions (`--state`, below). Mailboxes and codes
+are memory only: after a restart, hosts redial and devices resume.
+
+## Invite-only relays
+
+Carl 2026-12-11: "limit registration to invite codes that you can
+generate for me, and put it on public". Built the same day. This is the
+"invite" gate of "Running it in public", on its own for now: no
+standing, compute or checkbox gates, and no limits. Rate limits per
+address and per account come next (Carl: "per-IP / per-user rate limits
+come after going public — the invite gate is enough for now").
+
+**Open or invite-only.** Without an invite key the relay is open, as
+before (a self-hoster's default): anyone who reaches it may register
+host mailboxes and open pairing codes. With one it serves only
+**admitted systems**; everyone else gets the app page, which says "This
+relay is invite-only … ask its operator for an invite, or run your own
+relay". The startup log says which, and `/relay/info` carries
+`"invite": true|false`.
+
+**The operator's flow**, on the operator's own machine (no access to the
+server needed, and no secret on it):
+
+```
+dun-acp relay keygen                 # once: writes the private key, prints the public key
+dun-acp relay invite --note "office" # an invite: 1 system, 7 days
+dun-acp relay invite --uses 3 --expires 30d --note "team"
+dun-acp relay revoke --system <relay id> --relay https://dun.example.org
+dun-acp relay revoke --invite <invite id> --relay https://dun.example.org
+```
+
+- `relay keygen [--key FILE]` writes an Ed25519 key, mode 0600, to
+  `relay-operator.key` in dun-acp's home (`$DUN_ACP_HOME`, else
+  `~/.config/dun-acp`) and prints its public key (base64). Run again, it
+  keeps the key and prints the public key again.
+- `relay invite [--uses N] [--expires D] [--note TEXT]` prints an invite.
+  `--uses` (default 1) is how many systems it may admit; `--expires`
+  takes `12h`, `7d` (the default), `30d` or `never`. The note goes only
+  to `invites.log` beside the key (time, the invite's id, uses, expiry,
+  note); it is not in the invite.
+- `relay revoke` prints a signed revocation and, with `--relay URL`,
+  delivers it (`POST /relay/revoke`). A system's relay id is shown in its
+  System dialog; an invite's id is in `invites.log`.
+
+The relay is started with the public key:
+
+```
+dun-acp serve --hostless --addr 127.0.0.1:7600 \
+  --public-url https://dun.example.org \
+  --metrics-token-file ~/.config/dun-acp/metrics.token \
+  --invite-key <public key>            # repeatable; or --invite-keys-file FILE
+  [--state DIR]                        # default: relay/ in dun-acp's home
+```
+
+`--invite-keys-file` holds one key a line (`#` comments), for a second
+operator or a key rotation. The relay keeps its admissions in
+`DIR/admissions.json` (0600): each admitted system's member ids, the
+invite that admitted it and when; each invite's count of systems
+admitted; and the revocations. They outlast a restart.
+
+**Why this design.** The hz service runs as a user whose files Carl's
+account cannot read, so an admin endpoint guarded by a token in the
+server's state would need server access to use. A signature checked
+against a public key needs none: the operator mints anywhere, and
+nothing on the server can mint (a server compromise reveals no way to
+make invites). Revocations are the same: signed offline, delivered by
+anyone over HTTP, applied only if they verify.
+
+**The invite.** 79 bytes, written as lowercase base32 (127 characters;
+case, spaces and dashes are ignored, so a phone that capitalises it or a
+chat that wraps it does no harm):
+
+| bytes | field |
+| --- | --- |
+| 1 | version (1) |
+| 8 | id, random: what the relay counts uses by, and what `invites.log` and the relay's log name |
+| 4 | expiry, unix seconds (0: never) |
+| 2 | uses |
+| 64 | Ed25519 signature over `dun-relay-invite-v1\n` and the 15 bytes before it |
+
+Base32 rather than words: 79 bytes is about 60 words, and an Ed25519
+signature cannot be shortened. It is pasted, not typed. A revocation is
+`version, kind ('s' or 'i'), id (16 or 8 bytes), time, signature` under
+its own label (`dun-relay-revoke-v1\n`), so neither passes for the other.
+
+**What an invite admits: a system.** The relay never holds a system's
+list (it would learn names), so it cannot check membership against it.
+Instead it keeps, per admitted system, the **member ids** it has been
+told of, each `MailboxID(key)` of a member's Ed25519 key (for a host,
+its mailbox id). The system is known by its **relay id**,
+`hex(sha256("dun-relay-system-v1\n" + system id)[:16])` (the system id is
+the first entry's random 16 bytes; `acpsys.RelaySystemID`,
+`relaySystemID` in system.ts): no name and nothing from the list.
+
+- **Redeeming** (`POST /relay/redeem`): a device signs, with its own
+  Ed25519 key, the invite, the relay id, its key, the time and any other
+  member keys it names (`RedeemBytes`). The relay checks the invite
+  (signature, expiry, revocation, uses left), the device's signature,
+  and the time (within 10 min), then admits the relay id with the device
+  and the named keys as members and counts one use. Redeeming again for
+  an admitted system (a retry) spends nothing; a key that is not a
+  member of it is refused ("admitted already, but not with this device").
+  `{"check": true}` checks an invite without spending it.
+- **Vouching** (`POST /relay/vouch`): a member admits new members of its
+  system by signing their keys (`VouchBytes`). The app does it when it
+  adds a host or a device, after the person confirms and before the
+  pairing tells the newcomer it joined (and before any host applies the
+  change, so a refusal leaves nothing half done). So a system's new
+  hosts and devices need no invite.
+- **Hosts** claim a mailbox only if their key is a member of an admitted,
+  unrevoked system; else the relay closes with 4403 and the host logs
+  "this relay is invite-only and this system is not admitted; redeem an
+  invite for it in the app's System dialog" and keeps retrying (every
+  30 s at most), so it gets on by itself once its system is admitted.
+- **Devices** reach only an admitted system's mailbox: 4403 otherwise,
+  which the app shows as "this relay is invite-only and this system is
+  not admitted: redeem an invite in the System dialog". An admitted
+  host that is offline is still 4404.
+- **Pairing codes**: on an invite-only relay a client first asks for a
+  nonce (`{"t":"challenge"}`), then sends `allocate` with its key and its
+  signature over the nonce (`PairAuthBytes`); only a member of an
+  admitted system gets a code, and each system may have 16 open at once
+  (beside the relay's 1000). A claim needs nothing: the code's issuer is
+  a member, and the claimer is who it is adding. A client that sends
+  `allocate` or `claim` first (an older one) works on an open relay as
+  before.
+
+**Membership is proven by a signature, so no one rides another's
+admission.** Mailbox ids and relay ids are not secrets, and the relay
+never takes one as proof: claiming a mailbox needs the host's key
+(signing the relay's nonce), opening a code needs a member's key
+(signing a fresh nonce), vouching needs a member's signature, and
+redeeming into an admitted system needs a member's key. A non-member
+who dials an admitted host's mailbox reaches the host's Noise
+handshake, which refuses any key not on the system's list.
+
+**Where the invite is entered.** In the app's first visit: "Create a
+system" shows an "Invite code" field when the relay is invite-only. It
+is checked (not spent) on Next, and redeemed when the system is made,
+after the authenticator code, so going back to change a name spends
+nothing. Joining a system that is already admitted needs only the
+pairing code. `dun-acp pair` and install.sh need nothing new: a host
+only ever claims a code a member opened, and the member vouches for it.
+
+**An existing system (grandfathering).** A system made while the relay
+was open is not admitted when it becomes invite-only: its hosts are
+refused and its devices see "not admitted". Its side bar says "Not
+admitted: redeem an invite", and the System dialog has **Redeem an
+invite**: the device redeems it naming every member key on its list
+(hosts and devices), so the whole system is admitted at once and its
+hosts get back on within half a minute. No server access is needed. For
+Carl's "Personal" system: make an invite (`dun-acp relay invite --note
+Personal`), switch the relay to invite-only, open the app in the
+browser that is in "Personal", and redeem it from the System dialog.
+
+**Threat model.**
+
+- A leaked invite admits whoever redeems it first, up to its uses (one
+  system each), until it expires. `relay revoke --invite ID` stops the
+  rest; a system it admitted is revoked by its relay id.
+- A revoked system's hosts are dropped at once and refused after; its
+  devices cannot open codes or reach its mailboxes; its relay id cannot
+  be admitted again.
+- The relay learns, for each admitted system, which keys belong to it:
+  it can now tell that two mailboxes are one person's (the price of
+  admitting systems rather than mailboxes). It also sees device keys
+  when they sign (redeem, vouch, a code). It learns no names, no list
+  and no content.
+- A compromised member device can vouch for keys of its choosing into
+  its own system: what it could already do on the system's hosts, with
+  the authenticator, it can now do on the relay without one. The relay's
+  admission is about who may use the relay, not who is in the system;
+  the hosts still refuse any key not on their list.
+- The operator's private key is the root: whoever holds it mints invites
+  and revocations. Keep it off the server (that is the point); a second
+  key in `--invite-keys-file` allows a rotation.
+
+**Metrics** (beside "Self-hosting"'s): `dun_relay_invite_only`,
+`dun_relay_systems_admitted`, `dun_relay_systems_revoked` (gauges);
+`dun_relay_invites_redeemed_total`,
+`dun_relay_invites_refused_total{reason}` (bad_code, expired, used_up,
+revoked, system_revoked, not_member, stale, bad_signature, bad_request),
+`dun_relay_vouches_total`, `dun_relay_vouches_refused_total{reason}`,
+`dun_relay_not_admitted_total{at}` (host, device, pair, vouch) and
+`dun_relay_revocations_total{kind}`. They name no system, key or invite.
+The log names an invite by its id and a system by the first 8 hex of its
+relay id, never an invite's code.
+
+**Next** (not built): rate limits per address and per account (on
+`/relay/` connections, pairing attempts and redemptions), the standing
+and gates of "Running it in public", and listing admissions
+(`dun-acp relay list` needs the server's state; a signed "status"
+request like a revocation would not).
 
 ## Updating
 
@@ -655,7 +847,7 @@ and OIDC all still work as before.
 | --- | --- | --- |
 | System list, TOTP | `internal/acpsys` | `desk/src/relay/system.ts`, `flows.ts` |
 | Noise tunnel, session, streams | `internal/tunnel` | `noise.ts`, `session.ts`, `tunnel.ts` |
-| Relay (mailboxes, pairing rendezvous, `/install.sh`, `/healthz`, `/metrics`) | `internal/relay` | — |
+| Relay (mailboxes, pairing rendezvous, `/install.sh`, `/healthz`, `/metrics`; invites, admission: "Invite-only relays") | `internal/relay` | `admit.ts` |
 | Pairing (codes, CPace, channel) | `internal/pairing` | `cpace.ts`, `pair.ts` |
 | Host side: link to the relay, proxy to the gateway, `/_sys/*` | `internal/hostlink` | — |
 | The app (keys in IndexedDB, a tunnel per host, `/h/<host>/` through it) | — | `app.ts`, `ui.tsx`, `desk/src/net.ts` |
@@ -858,7 +1050,7 @@ calls, and resumes after a drop.
 - Hand the TOTP secret from host to host directly, sealed to the new
   host's key, so the device never holds it.
 - Host to host over the relay. Local-first paths. Readdressing.
-- Relay limits, standing and gates. Fuller metrics per the design.
+- Relay limits, standing and the other gates (the invite gate is built: "Invite-only relays"). Fuller metrics per the design.
 - Several systems per app.
 - Approve on another device. OPAQUE.
 - Removing the old host system.

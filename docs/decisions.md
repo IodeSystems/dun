@@ -5747,3 +5747,23 @@ websign signature is the deploy approval." (docs/relay.md "Updating".)
 - **Testing with a throwaway key.** The `updatetest` build tag (never in
   `make dist`) reads the key and the manifest URL from the environment;
   a release binary cannot be pointed at another key.
+
+## dun-acp: an invite-only relay, invites signed offline (Carl 2026-12-11)
+
+Carl: "limit registration to invite codes that you can generate for me,
+and put it on public". docs/relay.md "Invite-only relays".
+
+- **Invites are Ed25519-signed by an operator key the relay never holds.**
+  The hz service runs as a user whose state Carl cannot read, so a token
+  in its state would need server access to use; a public key on the
+  server needs none, and a compromised server cannot mint.
+- **An invite admits a system, and members admit members.** The relay
+  cannot read the list (it would learn names), so it keeps hashed member
+  keys per system relay id; a device redeems with its own signature, and
+  vouches (signs) for each host or device it adds. A mailbox or relay id
+  is never proof: every entry point checks a signature by a member key.
+- **Redeemed after the authenticator, checked before it.** Going back in
+  the first visit makes a new system id; redeeming at the end spends the
+  invite once, on the system that is kept.
+- **Rate limits later** (Carl 2026-12-11: "per-IP / per-user rate limits
+  come after going public — the invite gate is enough for now").
