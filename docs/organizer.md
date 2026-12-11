@@ -118,13 +118,43 @@ checks and schedules (dund's scheduler); workers are ordinary sessions
 on the host that has the project. Questions reach the person as forms
 (built), with the chime and, off-desk, a push.
 
-**6. Proactive, from connectors, within standing permissions.** Watchers
-on connected MCP servers (GitHub, aw4, mail, calendar — host-provided,
-credentials staying on their host) turn events into triage: note it,
-update a goal, propose an action, or start a worker. What runs unasked
-is set per connector and action (read freely; write only what the
-person allowed; never: money, sending messages as the person without an
-explicit yes, deleting). Everything else is a proposal.
+**6. Proactive, under an I/O policy the person sets.** (Carl 2026-12-11:
+"The autonomy should be configurable but with a sensible default. At work
+I have io policy, input scan schedule, and output mailbox of verifying
+everything an agent makes public on behalf of me (if there's a linkable
+draft, Gmail, pr, etc, then it does it and links to me, but if it is
+immediately visible, I need to approve it and discuss-edit it).") The
+policy is per system, editable in the desk, and this is its default:
+
+- **Input: a scan schedule.** Per connector, what is read and how often
+  (Gmail every 15 min, Calendar hourly and before each day starts,
+  GitHub and aw4 notifications every 15 min; on demand any time).
+  Reading is free: watchers note, triage, update goals and propose.
+- **Output: everything made public goes through the outbox.** An action
+  someone else can see is sorted by whether the service has a draft:
+  - **A draft exists** (a Gmail draft, a draft PR, an unpublished
+    calendar event, an aw4 issue the person has not filed): the agent
+    makes the draft and puts a link to it in the outbox, with what it
+    is for. Nothing is visible to anyone else until the person sends it
+    from the service, or says "send" in the outbox.
+  - **Immediately visible** (sending a mail, a comment, a review, a
+    merge, a chat message, accepting an invite): the agent does not do
+    it. It goes to the outbox as a proposal; the person approves it, or
+    opens it to **discuss and edit** (a session with the agent on that
+    item: "shorter", "don't mention the date") and approves the result.
+    Only then does the agent act, and the outbox keeps the link to what
+    was published.
+  - **Never**, whatever the policy: moving money, deleting the person's
+    data, accepting terms, changing account security.
+- **Private writes** (the vault, the person's own goals and notes, a
+  branch nobody else watches) need no outbox.
+- **Configurable**: per connector and action, the person can loosen
+  (e.g. "comments on my own repos' issues: send") or tighten (drafts
+  too need a look first); each change is logged, and the organizer
+  says what a change allows.
+
+The outbox is a desk view (and a section of Today), with a chime and an
+off-desk push for items that wait on the person.
 
 **Connectors are MCP servers plus a little code** (Carl 2026-12-11:
 "Connectors are just mCP servers, with some custom code. So, Claude duet
@@ -244,8 +274,9 @@ to accept. Carl's own start: empty.
 
 1. ~~Connectors first~~: GitHub, aw4, Gmail and Calendar (the Google two
    with the person's own OAuth client), the first pass (Carl 2026-12-11).
-2. **Autonomy default**: propose-only at first, with permissions
-   granted per connector and action as trust builds? (Recommended.)
+2. ~~Autonomy~~: configurable per system; the default is the I/O policy
+   (scan schedule in, outbox out: drafts made and linked, anything
+   immediately visible approved or discussed and edited first).
 3. **Profile facts**: always ask before recording something about you,
    or record and show in a daily digest you can correct?
 4. ~~Vault sync~~: none; the folder lives on one host (Carl).
