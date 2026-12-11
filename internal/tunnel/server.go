@@ -108,6 +108,14 @@ func (sv *Server) Serve(c Conn) error {
 		sv.mu.Unlock()
 	})
 	sv.mu.Lock()
+	// Allowed at the handshake, but a removal (CloseWhere) may have run since,
+	// before this session was in sv.sessions to be closed: ask again under the
+	// lock CloseWhere takes, so a removed device never keeps a session.
+	if sv.Allow == nil || !sv.Allow(peer) {
+		sv.mu.Unlock()
+		_ = t.Close()
+		return errors.New("tunnel: not a device of this system")
+	}
 	if len(sv.sessions) >= maxSessions {
 		sv.mu.Unlock()
 		_ = t.Close()

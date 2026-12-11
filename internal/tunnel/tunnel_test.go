@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -26,10 +27,23 @@ func pipe() (*pipeEnd, *pipeEnd) {
 }
 
 func (p *pipeEnd) ReadMessage() ([]byte, error) {
+	// What was written before a close is read first, as over a real
+	// connection: a select on both picks at random when both are ready, and
+	// dropped a close frame (TestCloseWhereEndsSessions, 1 in 3 under load).
+	select {
+	case b := <-p.in:
+		return b, nil
+	default:
+	}
 	select {
 	case b := <-p.in:
 		return b, nil
 	case <-p.done:
+		select {
+		case b := <-p.in:
+			return b, nil
+		default:
+		}
 		return nil, errors.New("closed")
 	}
 }
@@ -344,4 +358,27 @@ func TestMuxRefusesEvenIDsAndBadFrames(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatal("a malformed frame did not end the session")
+}
+
+// A device removed between its handshake and its session's registration
+// gets no session: the server asks again under the lock CloseWhere takes.
+func TestRemovedDuringHandshakeGetsNoSession(t *testing.T) {
+	dev, host := keys(t)
+	sv := echoServer(host, dev.Public)
+	var calls atomic.Int32
+	sv.Allow = func(p []byte) bool { return calls.Add(1) == 1 && bytes.Equal(p, dev.Public) }
+	cl := &Client{Static: dev, HostStatic: host.Public}
+	a, b := pipe()
+	errc := make(chan error, 1)
+	go func() { errc <- sv.Serve(b) }()
+	_ = cl.Connect(a)
+	if err := <-errc; err == nil {
+		t.Fatal("Serve kept a session for a device removed during its handshake")
+	}
+	sv.mu.Lock()
+	n := len(sv.sessions)
+	sv.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("%d sessions kept", n)
+	}
 }
