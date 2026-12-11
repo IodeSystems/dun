@@ -136,8 +136,9 @@ web: ## build the client (mobile/, react-native-web) and install it for dund's -
 	@mv $(WEB_ROOT).new $(WEB_ROOT) && rm -rf $(WEB_ROOT).old
 	@echo "installed the web client → $(WEB_ROOT)"
 
-# Release builds: one tar.gz per platform and an UNSIGNED dun-manifest.json
-# (tools/mkmanifest: dun's entries from these archives, the tools' from
+# Release builds: one tar.gz per binary (dun, dun-acp) and platform, and an
+# UNSIGNED dun-manifest.json (tools/mkmanifest: dun's and dun-acp's entries
+# from these archives, the tools' from
 # release/deps.json, and key_next from release/key_next.json when it is
 # there). make dist uploads nothing; make stage builds and uploads the draft;
 # make release signs and publishes it. The signing key is never here: it is
@@ -161,8 +162,11 @@ desk: ## dun-acp's desk (desk/) → internal/acpgw/deskdist, which dun-acp's rel
 	cd desk && pnpm install --frozen-lockfile && pnpm run build
 	rm -rf internal/acpgw/deskdist && cp -r desk/dist internal/acpgw/deskdist
 
-dun-acp: desk ## ./dun-acp with the desk built in (docs/dun-acp.md)
-	go build -tags release -o dun-acp ./cmd/dun-acp
+# A local dun-acp has the desk built in but is not a release (no
+# main.channel=release): it says "development build" in the desk and does not
+# update itself. make dist builds the release ones (docs/relay.md "Updating").
+dun-acp: desk ## ./dun-acp with the desk built in (docs/dun-acp.md); a development build
+	go build -tags release -ldflags "-X main.version=$(VERSION)" -o dun-acp ./cmd/dun-acp
 
 webapp: ## the web app (mobile/, exported for the web) → internal/dundapi/webdist, which a release build embeds (pnpm, node)
 	@tools/doctor.sh webapp >/dev/null || tools/doctor.sh webapp
@@ -174,14 +178,15 @@ webapp: ## the web app (mobile/, exported for the web) → internal/dundapi/webd
 	done
 
 # make notices: the license check over every dependency a release ships (Go
-# modules linked into cmd/dun, mobile/'s production npm packages) and
-# THIRD_PARTY_NOTICES.md. It fails on an unknown or non-allowed license
-# (tools/notices). Needs mobile/node_modules (make webapp installs it). make
+# modules linked into cmd/dun and cmd/dun-acp, mobile/'s and desk/'s
+# production npm packages) and THIRD_PARTY_NOTICES.md. It fails on an unknown
+# or non-allowed license (tools/notices). Needs mobile/node_modules and
+# desk/node_modules (make webapp and make desk install them). make
 # release runs it and puts the file in dist/<version>/ and every tarball.
-notices: ## check dependency licenses; write THIRD_PARTY_NOTICES.md (needs pnpm install in mobile/)
+notices: ## check dependency licenses; write THIRD_PARTY_NOTICES.md (needs pnpm install in mobile/ and desk/)
 	GOWORK=off go run ./tools/notices -o THIRD_PARTY_NOTICES.md
 
-dist: webapp ## release builds + unsigned dun-manifest.json → dist/<version>/ (RELEASE_VERSION=vX.Y.Z)
+dist: webapp desk ## release builds (dun, dun-acp) + unsigned dun-manifest.json → dist/<version>/ (RELEASE_VERSION=vX.Y.Z)
 	@case "$(RELEASE_VERSION)" in v[0-9]*.[0-9]*.[0-9]*-*|*-dirty|*-g*) echo "make dist: $(RELEASE_VERSION) is not vX.Y.Z (tag a clean commit, or RELEASE_VERSION=vX.Y.Z)"; exit 1;; v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "make dist: $(RELEASE_VERSION) is not vX.Y.Z (tag a clean commit, or RELEASE_VERSION=vX.Y.Z)"; exit 1;; esac
 	@if grep -q PLACEHOLDER release/minisign.pub; then echo; echo "WARNING: release/minisign.pub is the PLACEHOLDER: these builds can never update (aw4 issue i_1m5r9bx5a53x000taq6xar)"; echo; fi
 	rm -rf $(RELEASE_DIR) && mkdir -p $(RELEASE_DIR)
@@ -192,6 +197,10 @@ dist: webapp ## release builds + unsigned dun-manifest.json → dist/<version>/ 
 		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -tags release -ldflags "$(RELEASE_LDFLAGS)" -o $$d/dun ./cmd/dun || exit 1; \
 		cp LICENSE $$d/LICENSE && cp $(RELEASE_DIR)/THIRD_PARTY_NOTICES.md $$d/ || exit 1; \
 		tar -C $$d -czf $(RELEASE_DIR)/dun_$${os}_$${arch}.tar.gz dun LICENSE THIRD_PARTY_NOTICES.md || exit 1; rm -rf $$d; \
+		d=$(RELEASE_DIR)/dun-acp_$${os}_$${arch}; mkdir -p $$d || exit 1; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -tags release -ldflags "$(RELEASE_LDFLAGS)" -o $$d/dun-acp ./cmd/dun-acp || exit 1; \
+		cp LICENSE $$d/LICENSE && cp $(RELEASE_DIR)/THIRD_PARTY_NOTICES.md $$d/ || exit 1; \
+		tar -C $$d -czf $(RELEASE_DIR)/dun-acp_$${os}_$${arch}.tar.gz dun-acp LICENSE THIRD_PARTY_NOTICES.md || exit 1; rm -rf $$d; \
 	done
 	go run ./tools/mkmanifest -version $(RELEASE_VERSION) -dist $(RELEASE_DIR) -url $(RELEASE_URL) \
 		-summary "$(RELEASE_SUMMARY)" -o $(RELEASE_DIR)/dun-manifest.json

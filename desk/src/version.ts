@@ -5,6 +5,18 @@
 // reload in a bar at the top. It never reloads by itself: a half-typed
 // message would be lost.
 
+/**
+ * What a dun-acp says it is, for the hosts window and the System dialog:
+ * "dun-acp v0.20.0" for a signed release's build, else the version with
+ * "development build" (docs/relay.md "Updating"). An older gateway reports
+ * no version: "".
+ */
+export function releaseLabel(version: string | undefined, release: boolean | undefined): string {
+  if (release && version) return `dun-acp ${version}`;
+  if (!version) return "";
+  return `dun-acp ${version} · development build`;
+}
+
 const ENTRY = /\/assets\/index-[\w-]+\.js/;
 const EVERY_MS = 3 * 60_000;
 

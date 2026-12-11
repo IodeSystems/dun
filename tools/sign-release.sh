@@ -10,7 +10,8 @@
 # 2. Its assets are downloaded and checked (tools/checkrelease) against the
 #    tag's own release/deps.json and release/minisign.pub: the manifest is
 #    for this version, names exactly the draft's dun archives with their
-#    sha256 and size, carries the tag's tool pins, and a key_next is endorsed.
+#    sha256 and size (dun_* and dun-acp_*), carries the tag's tool pins, and
+#    a key_next is endorsed.
 # 3. The manifest is signed (tools/opsign.sh: websign, so Carl approves in
 #    his browser, 1Password filling the key), and the signature checked the
 #    way a client checks it. A draft that already carries a signature which
@@ -34,7 +35,7 @@ git show "$version:release/deps.json" > "$work/deps.json"
 git show "$version:release/minisign.pub" > "$work/minisign.pub"
 
 echo "downloading the draft's assets…"
-gh release download "$version" -R "$repo" -D "$work/assets" --pattern 'dun-manifest.json' --pattern 'dun_*.tar.gz'
+gh release download "$version" -R "$repo" -D "$work/assets" --pattern 'dun-manifest.json' --pattern 'dun_*.tar.gz' --pattern 'dun-acp_*.tar.gz'
 go run ./tools/checkrelease -version "$version" -dir "$work/assets" -deps "$work/deps.json" \
 	-keys "$work/minisign.pub" -url "https://github.com/$repo/releases/download/$version"
 

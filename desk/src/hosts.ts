@@ -22,6 +22,9 @@ export interface HostInfo {
   rfdRevision?: string;
   home?: string;
   agents: AgentInfo[];
+  /** The host's dun-acp version, and whether it is a signed release's build. */
+  version?: string;
+  release?: boolean;
 }
 
 /** The desk gateway's path to route on host: /h/<host>/<route>. */

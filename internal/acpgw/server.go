@@ -50,6 +50,11 @@ type Server struct {
 	// before PruneLogs removes it; 0 keeps it. NewServer sets
 	// DefaultLogDays.
 	LogDays int
+	// Version is this dun-acp's version, and Release whether it is a signed
+	// release's build (else a development build). /agents reports both, and
+	// the desk shows them (docs/relay.md "Updating").
+	Version string
+	Release bool
 
 	oidc *signIn // signin.go; nil: sign-in is off
 
@@ -216,6 +221,8 @@ type agentsAnswer struct {
 	Host        string      `json:"host"` // this host's name
 	Home        string      `json:"home"` // a default working directory for new sessions
 	Agents      []AgentInfo `json:"agents"`
+	Version     string      `json:"version,omitempty"` // this dun-acp's
+	Release     bool        `json:"release,omitempty"` // a signed release's build
 }
 
 func (s *Server) serveAgents(w http.ResponseWriter, r *http.Request) {
@@ -227,7 +234,7 @@ func (s *Server) serveAgents(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) agentsAnswer() agentsAnswer {
 	home, _ := os.UserHomeDir()
-	out := agentsAnswer{RFDRevision: RFDRevision, Host: s.Name, Home: home, Agents: []AgentInfo{}}
+	out := agentsAnswer{RFDRevision: RFDRevision, Host: s.Name, Home: home, Agents: []AgentInfo{}, Version: s.Version, Release: s.Release}
 	for _, n := range s.names {
 		a := s.agents[n]
 		a.mu.Lock()

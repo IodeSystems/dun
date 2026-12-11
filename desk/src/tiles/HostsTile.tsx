@@ -8,6 +8,7 @@ import { connKey, type HostInfo } from "../hosts";
 import * as store from "../store";
 import { pickFolder } from "../FolderPicker";
 import { openTerminal } from "../term/open";
+import { releaseLabel } from "../version";
 
 const REFRESH_MS = 15_000;
 
@@ -73,7 +74,14 @@ function HostSection({ h, conns }: { h: HostInfo; conns: Record<string, string> 
         </button>
       </h3>
       {h.reachable ? (
-        <div className="muted mono small">transport RFD {h.rfdRevision}</div>
+        <div className="muted mono small">
+          {releaseLabel(h.version, h.release) && (
+            <span className={h.release ? "" : "devBuild"} title={h.release ? "A signed dun release" : "Not a signed release: built from source"}>
+              {releaseLabel(h.version, h.release)} ·{" "}
+            </span>
+          )}
+          transport RFD {h.rfdRevision}
+        </div>
       ) : (
         <p className="hostErr small">Unreachable: {h.error || "no answer"}</p>
       )}

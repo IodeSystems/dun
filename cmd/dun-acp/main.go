@@ -25,6 +25,7 @@ import (
 	"github.com/iodesystems/dun/internal/hostlink"
 	"github.com/iodesystems/dun/internal/pairing"
 	"github.com/iodesystems/dun/internal/relay"
+	"github.com/iodesystems/dun/internal/update"
 )
 
 const usage = `dun-acp: a desk of ACP agents on many hosts.
@@ -63,6 +64,21 @@ const usage = `dun-acp: a desk of ACP agents on many hosts.
   dun-acp mcp-shim
       The browser's MCP server on stdio, for an agent that takes no HTTP
       servers: the gateway offers it in session/new with its environment.
+  dun-acp update [--check] [--watch [DURATION]] [--restart auto|systemd|launchd|exit|none]
+                 [--unit NAME] [--rollback]
+      A release build installs the newest signed dun release's dun-acp
+      over itself (the manifest's signature checked with the key built in,
+      the archive's sha256 and size against it; never older), keeps the old
+      one as dun-acp.prev, and restarts the gateway's service. --check only
+      prints; --watch repeats every DURATION (1h); --rollback puts back
+      dun-acp.prev. docs/relay.md "Updating".
+  dun-acp service install [--unit dun-acp] [--update-timer [--update-every 1h]]
+                          [--no-start] -- serve ARGS...
+      Run "dun-acp serve ARGS" as a user service (systemd --user, or launchd),
+      and with --update-timer the timer that runs dun-acp update.
+  dun-acp version
+      Print this build's version ("development build" when it is not a
+      signed release's).
 
 Files are in $DUN_ACP_HOME, else ~/.config/dun-acp: agents.json, in the
 shape editors use:
@@ -108,6 +124,12 @@ func main() {
 		err = hosts(dir)
 	case "mcp-shim":
 		err = acpgw.MCPShimFromEnv()
+	case "update":
+		err = updateCmd(dir, os.Args[2:])
+	case "service":
+		err = serviceCmd(os.Args[2:])
+	case "version", "--version":
+		fmt.Println(versionLine())
 	case "-h", "--help", "help":
 		fmt.Printf(usage, acpgw.RFDRevision)
 	default:
@@ -165,6 +187,7 @@ func serve(dir string, args []string) error {
 	s.Origins = origins
 	s.Home = dir
 	s.LogDays = *logDays
+	s.Version, s.Release = version, released()
 	s.PruneLogs()
 	if *name == "" {
 		if *name, err = acpgw.DefaultName(); err != nil {
@@ -210,7 +233,7 @@ func serve(dir string, args []string) error {
 	}
 	s.SetSelfURL(selfURL(ln.Addr()))
 	srv := &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second}
-	log.Printf("dun-acp: gateway %s at http://%s, %d agents from %s, %d other hosts; token: dun-acp token", s.Name, ln.Addr(), len(cfg.Agents), cfgPath, len(hs))
+	log.Printf("%s: gateway %s at http://%s, %d agents from %s, %d other hosts; token: dun-acp token", versionLine(), s.Name, ln.Addr(), len(cfg.Agents), cfgPath, len(hs))
 	if len(cfg.Agents) == 0 {
 		log.Printf("dun-acp: no agents yet; add them to %s", cfgPath)
 	}
@@ -331,6 +354,13 @@ func startLink(ctx context.Context, dir, relayURL, self, token string) error {
 func serveHostless(addr, desk string, origins []string, publicURL, metricsTokenFile string) error {
 	rs := relay.New(log.Printf)
 	rs.Origins = origins
+	rs.Version, rs.Release = version, released()
+	keyFile, _, _ := updateSource()
+	if keys, err := update.ParseKeys(keyFile); err == nil {
+		for _, k := range keys {
+			rs.ReleaseKeys = append(rs.ReleaseKeys, k.Line())
+		}
+	}
 	if publicURL != "" {
 		u, err := url.Parse(publicURL)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || (u.Path != "" && u.Path != "/") {
@@ -350,6 +380,14 @@ func serveHostless(addr, desk string, origins []string, publicURL, metricsTokenF
 	var d http.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "the desk is not built in (make desk; or serve --desk DIR)", http.StatusNotFound)
 	})
+	// The app's page is what every device trusts with its keys and its
+	// tunnels' plaintext (docs/relay.md "Where the desk's code comes from"):
+	// a release serves only the desk built into it, the one its signed
+	// manifest's sha256 covers. A development build may serve any, and
+	// says "development build" in the app.
+	if desk != "" && released() {
+		return fmt.Errorf("--desk %s: a release serves only the desk built into it (signed with the release); --desk is for a development build", desk)
+	}
 	if desk != "" {
 		if _, err := os.Stat(filepath.Join(desk, "index.html")); err != nil {
 			return fmt.Errorf("--desk %s: no index.html", desk)
@@ -374,7 +412,7 @@ func serveHostless(addr, desk string, origins []string, publicURL, metricsTokenF
 	if pub == "" {
 		pub = "(from each request)"
 	}
-	log.Printf("dun-acp: hostless at http://%s, public URL %s: the desk, the relay (/relay/), /install.sh, /healthz; /metrics %s", ln.Addr(), pub, map[bool]string{true: "on (bearer token)", false: "off"}[rs.MetricsToken != ""])
+	log.Printf("%s: hostless at http://%s, public URL %s: the desk, the relay (/relay/), /install.sh, /healthz; /metrics %s", versionLine(), ln.Addr(), pub, map[bool]string{true: "on (bearer token)", false: "off"}[rs.MetricsToken != ""])
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	errc := make(chan error, 1)

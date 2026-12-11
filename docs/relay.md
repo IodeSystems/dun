@@ -455,15 +455,22 @@ dun-acp serve --hostless \
   relay's WebSockets. The public URL's origin and the request's own are
   always allowed.
 - `/healthz` answers `ok` with no auth, for the proxy's health check.
-- `--desk DIR` serves a desk build from disk instead of the embedded one.
+- The desk is the one built into the binary. A release serves only that
+  one, which its signed manifest's sha256 covers, and refuses `--desk`.
+  A development build (`make dun-acp`, or any build `make dist` did not
+  stamp) may serve `--desk DIR` from disk, and the app says
+  "development build" in its side bar and System dialog ("Updating").
 
 **A host** joins any relay: run
 `dun-acp pair CODE --relay https://dun.example.org`, then
 `dun-acp serve --relay https://dun.example.org`. `install.sh` (served by
-the relay at `/install.sh`) does both. Its download base is
+the relay at `/install.sh`) does both, from a verified release (below),
+and installs the service with its update timer. Its download base is
 `--release-url URL` (default: the project's latest GitHub release;
-`file://` works). For a local build, `--binary PATH` skips the download
-and the check. `--no-service` pairs without installing a service.
+`file://` works; the signature, not the URL, is what is trusted). For a
+local build, `--binary PATH` skips the download and the check.
+`--no-service` pairs without installing a service; `--no-update` installs
+the service without the update timer.
 
 **Behind a proxy** (for example HAProxy on hz, which terminates TLS):
 
@@ -493,10 +500,144 @@ backend dun_app
   option httpchk GET /healthz
 ```
 
-As a user service, the same command goes in `ExecStart=` with
-`Restart=on-failure`. The hostless mode keeps no state on disk beyond
-what the flags name. The relay is memory only: after a restart, hosts
-redial and devices resume.
+As a user service that keeps itself on the newest signed release:
+
+```
+dun-acp service install --update-timer -- serve --hostless \
+  --addr 127.0.0.1:7600 --public-url https://dun.example.org \
+  --metrics-token-file ~/.config/dun-acp/metrics.token
+```
+
+It writes `dun-acp.service` (`ExecStart=` that command,
+`Restart=on-failure`), `dun-acp-update.service` and `dun-acp-update.timer`
+in `~/.config/systemd/user`, enables them, and turns on linger ("Updating").
+The hostless mode keeps no state on disk beyond what the flags name and
+the update's `update.json` and `update.log` in `$DUN_ACP_HOME`. The relay
+is memory only: after a restart, hosts redial and devices resume.
+
+## Updating
+
+Carl 2026-12-11: "the steady state is a signed release that hz pulls
+itself; his websign signature is the deploy approval." So dun-acp has no
+deploy script: it is part of dun's release, and every dun-acp (the hz
+box, and each host install.sh set up) installs a new release by itself.
+
+**What a release ships.** `make dist` builds, per platform (linux amd64
+and arm64, darwin amd64 and arm64), `dun_<os>_<arch>.tar.gz` and
+`dun-acp_<os>_<arch>.tar.gz`. The second holds `dun-acp`, built with
+`-tags release` (the desk embedded, from `make desk`) and stamped
+`main.version=vX.Y.Z main.channel=release`, with LICENSE and
+THIRD_PARTY_NOTICES.md (now over both binaries and both web bundles).
+`tools/mkmanifest` lists both in the one `dun-manifest.json`:
+
+```
+"artifacts": {
+  "dun":     {"version": "v0.20.0", "files": {"linux_amd64": {"url", "sha256", "size"}, …}},
+  "dun-acp": {"version": "v0.20.0", "files": {"linux_amd64": {"url", "sha256", "size"}, …}},
+  "poly-lsp-mcp": …, "raglit": …}
+```
+
+The manifest's schema is unchanged (1): a new binary is a new key in
+`artifacts`. Every dun since v0.1.1 parses every entry the same way and
+looks up only the names it knows, so an older dun reads the new manifest
+and updates itself as before (`TestManifest_OldClients`; checked by hand
+against v0.19.0's code on 2026-12-11). `tools/checkrelease` checks both
+binaries' archives against the draft before signing, and
+`make release` downloads both. One signature, Carl's through websign,
+covers every archive.
+
+**`dun-acp update`** (a release build only; a development build refuses
+and says so) is dun's own update (`internal/update`), for the entry
+`dun-acp`:
+
+1. fetch the newest release's `dun-manifest.json` and `.minisig`
+   (release/key.go's `ManifestURL`, the same as dun's);
+2. verify the signature with the key compiled in (`release/minisign.pub`,
+   the key dun pins), or a `key_next` a trusted key endorsed before; the
+   trusted comment must be `dun <version> manifest`;
+3. refuse a manifest older than one seen before or than this build (a
+   replay), and a `dun-acp` entry older than this build (a downgrade);
+4. download this platform's archive, check its size and sha256 against the
+   manifest, copy the `dun-acp` out of it, and rename it over the running
+   binary (on one filesystem: atomic). The old binary is kept as
+   `dun-acp.prev` beside it (a hard link made before the rename);
+5. restart the gateway onto it (`--restart`, default `auto`): `systemd`
+   runs `systemctl --user restart dun-acp.service` (`--unit`), `launchd`
+   runs `launchctl kickstart -k gui/<uid>/com.iodesystems.dun-acp`, `exit`
+   exits 75 for a supervisor that restarts on failure, `none` leaves it to
+   the next start. `auto` picks the installed unit or agent, else `exit`
+   when it runs under systemd itself (`INVOCATION_ID`: `update --watch`
+   as its own unit), else `none`.
+
+It needs no root: the binary is the user's (`~/.local/bin`). What it did
+goes to stderr (the journal) and `$DUN_ACP_HOME/update.log`; its state
+(`checked`, the newest manifest seen, endorsed next keys) is
+`$DUN_ACP_HOME/update.json`. `--check` prints this version and the newest
+release's, installing nothing. `--watch [DURATION]` repeats every DURATION
+(1h) for a host with no timer. `--rollback` swaps `dun-acp` and
+`dun-acp.prev` and restarts; the timer will install the newest release
+again on its next run, so stop it first
+(`systemctl --user disable --now dun-acp-update.timer`) to stay back.
+
+**The timer.** `dun-acp service install --update-timer` (install.sh does
+it) adds `dun-acp-update.timer`: 5 min after boot, then every
+`--update-every` (1h), with up to 5 min of random delay. It runs
+`dun-acp update --restart systemd --unit dun-acp`. A published release
+reaches every host within about an hour, with no one logged in to it. On
+a Mac the same is a launchd agent with `StartInterval`.
+
+**install.sh's check.** install.sh carries dun's release keys: the relay
+serving it fills them in from the keys its own binary pins
+(`relay.InstallScript`). It downloads `dun-manifest.json` and its
+`.minisig` and verifies them **before anything downloaded runs**:
+
+- with `minisign` when it is on PATH;
+- else with `openssl` (1.1.1 or later): the same checks as minisign's, in
+  the script (key id, Ed25519 over the manifest's BLAKE2b-512, and the
+  global signature over the trusted comment). The script first proves its
+  openssl can do it on minisign's own test vector;
+- else it stops and says how to get minisign.
+
+It then requires the trusted comment to be `dun <version> manifest` for
+the manifest's version, checks the archive's size and sha256 against the
+signed manifest, and only then extracts, installs, runs `dun-acp pair`,
+and `dun-acp service install --update-timer`. The downloaded dun-acp is
+never asked to verify itself (a binary that is not yet verified proves
+nothing), and a sha256 from an unsigned manifest proves only that the
+manifest and the archive came from the same place. What a person running
+`curl … /install.sh | sh` still trusts is the relay for the script
+itself, the same trust as for the app's page ("Where the desk's code comes
+from"); from the script on, only dun's key.
+
+**The desk shows its release.** `/agents` and `/hosts` carry each host's
+`version` and `release`; the hosts window shows `dun-acp v0.20.0` beside
+the transport, or `… · development build`. The hostless app reads its
+own from `/relay/info` and shows it in the System dialog, and a
+development build says "development build" in the side bar too.
+
+**Testing.** The build tag `updatetest` (never set by `make dist`) takes
+the release key and manifest URL from `DUN_ACP_TEST_RELEASE_KEY` and
+`DUN_ACP_TEST_MANIFEST_URL` (plain http to 127.0.0.1 only), so a fake
+release signed with a throwaway minisign key can be installed and updated
+from. `internal/relay/install_test.go` runs install.sh against such a
+release with minisign and with openssl alone.
+
+**The hz box**, once (Carl's go; it replaces the hand-built binary):
+
+1. install the published release's `dun-acp` for linux_amd64 into
+   `~/.local/bin` by hand (install.sh pairs a host; the hostless box is
+   none): download `dun-manifest.json`, its `.minisig` and
+   `dun-acp_linux_amd64.tar.gz`, `minisign -Vm dun-manifest.json -p
+   release/minisign.pub`, compare `sha256sum` with the manifest's
+   `dun-acp` entry, extract `dun-acp`;
+2. `dun-acp service install --update-timer -- serve --hostless --addr
+   192.168.1.160:7600 --public-url https://<its address>
+   --metrics-token-file …` (the flags it runs with now; `--unit` if its
+   unit has another name), which replaces the unit's `ExecStart`;
+3. from then on, each published release is on hz within the hour:
+   `systemctl --user list-timers dun-acp-update.timer`,
+   `journalctl --user -u dun-acp-update`, and the app's System dialog say
+   which.
 
 ## As built (phase 1)
 
@@ -676,8 +817,9 @@ calls, and resumes after a drop.
   (`totpPending`). When a later host joins, the secret passes from an
   existing host through the device to the new host, over the pairing
   channel. It is zeroed after use.
-- `install.sh` checks sha256 against the release manifest it downloads
-  over TLS. It does not check the manifest's minisign signature.
+- (Done 2026-12-11, "Updating": `install.sh` checks the manifest's
+  minisign signature, with minisign or openssl, before the archive's
+  sha256 and size against it.)
 - Phase 2 items: TOTP reset, device removal in the app, and the desk's
   self-check against the signed manifest.
 
@@ -687,9 +829,9 @@ calls, and resumes after a drop.
    - `install.sh` is embedded in the binary (`internal/relay/install.sh`)
      and served by the relay at `/install.sh`, so it always matches the
      relay serving it. It does not live in `site/`.
-   - Releases do not yet ship `dun-acp_<os>_<arch>.tar.gz` or list it
-     in `dun-manifest.json`, so today only `--binary` installs. Adding
-     both to `release/` is phase 2.
+   - Since 2026-12-11 releases ship `dun-acp_<os>_<arch>.tar.gz` and
+     list it in `dun-manifest.json` ("Updating"); before, only `--binary`
+     installed.
 2. **The CPace variant** is filippo.io/cpace, which is "loosely based on
    draft-haase-cpace-01" and is not the current CFRG draft. The browser
    mirrors it byte for byte, which the shared vectors check.
@@ -708,8 +850,9 @@ calls, and resumes after a drop.
 - Device and host removal in the app, and a device list with last use.
   The Go side already supports removal.
 - TOTP reset (`dun-acp system totp reset`, and the two-device reset).
-- Release archives for dun-acp in the manifest, and a minisign check in
-  install.sh.
+- (Done 2026-12-11, "Updating": release archives for dun-acp in the
+  manifest, `dun-acp update` and its timer, and a minisign check in
+  install.sh.)
 - The desk's self-check against the signed release manifest.
 - Bind the relay URL into the host's claim.
 - Hand the TOTP secret from host to host directly, sealed to the new
@@ -719,7 +862,8 @@ calls, and resumes after a drop.
 - Several systems per app.
 - Approve on another device. OPAQUE.
 - Removing the old host system.
-- The hz deployment, per "Self-hosting".
+- The hz deployment, per "Self-hosting" and "Updating" (its one-time
+  setup; then each release reaches it by itself).
 
 ## Open questions
 

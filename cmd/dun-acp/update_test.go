@@ -1,0 +1,208 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+// fakeWorld is a restarter whose commands, environment and exit are recorded.
+type fakeWorld struct {
+	*restarter
+	ran    [][]string
+	exited int
+	env    map[string]string
+	fail   error
+}
+
+func newFake(t *testing.T, goos string) *fakeWorld {
+	f := &fakeWorld{env: map[string]string{}, exited: -1}
+	f.restarter = &restarter{
+		goos:   goos,
+		getenv: func(k string) string { return f.env[k] },
+		run: func(name string, args ...string) error {
+			f.ran = append(f.ran, append([]string{name}, args...))
+			return f.fail
+		},
+		exit:      func(code int) { f.exited = code },
+		unitDir:   filepath.Join(t.TempDir(), "systemd", "user"),
+		agentsDir: filepath.Join(t.TempDir(), "LaunchAgents"),
+		uid:       1000,
+	}
+	return f
+}
+
+func TestRestart(t *testing.T) {
+	home := t.TempDir()
+	for _, c := range []struct {
+		name, goos, mode string
+		setup            func(f *fakeWorld)
+		ran              [][]string
+		exit             int
+	}{
+		{name: "auto, nothing installed", goos: "linux", mode: "auto"},
+		{name: "auto, a systemd unit", goos: "linux", mode: "auto", setup: func(f *fakeWorld) {
+			os.MkdirAll(f.unitDir, 0o755)
+			os.WriteFile(filepath.Join(f.unitDir, "dun-acp.service"), []byte("[Unit]"), 0o644)
+		}, ran: [][]string{{"systemctl", "--user", "restart", "dun-acp.service"}}},
+		{name: "auto, under systemd with no gateway unit", goos: "linux", mode: "auto", setup: func(f *fakeWorld) {
+			f.env["INVOCATION_ID"] = "abc"
+		}, exit: exitUpdated},
+		{name: "auto, a launchd agent", goos: "darwin", mode: "auto", setup: func(f *fakeWorld) {
+			os.MkdirAll(f.agentsDir, 0o755)
+			os.WriteFile(filepath.Join(f.agentsDir, "com.iodesystems.dun-acp.plist"), []byte("<plist/>"), 0o644)
+		}, ran: [][]string{{"launchctl", "kickstart", "-k", "gui/1000/com.iodesystems.dun-acp"}}},
+		{name: "systemd, by name", goos: "linux", mode: "systemd", ran: [][]string{{"systemctl", "--user", "restart", "dun-acp.service"}}},
+		{name: "exit", goos: "linux", mode: "exit", exit: exitUpdated},
+		{name: "none", goos: "linux", mode: "none", setup: func(f *fakeWorld) { f.env["INVOCATION_ID"] = "abc" }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFake(t, c.goos)
+			if c.setup != nil {
+				c.setup(f)
+			}
+			if err := f.after(home, c.mode, "dun-acp"); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(f.ran, c.ran) {
+				t.Fatalf("ran %v, want %v", f.ran, c.ran)
+			}
+			want := c.exit
+			if want == 0 {
+				want = -1
+			}
+			if f.exited != want {
+				t.Fatalf("exit %d, want %d", f.exited, want)
+			}
+		})
+	}
+	f := newFake(t, "linux")
+	f.fail = errors.New("no bus")
+	if err := f.after(home, "systemd", "dun-app"); err == nil {
+		t.Fatal("a failed systemctl was not reported")
+	}
+	if err := f.after(home, "reboot", "dun-acp"); err == nil {
+		t.Fatal("an unknown mode")
+	}
+	if b, _ := os.ReadFile(filepath.Join(home, "update.log")); !strings.Contains(string(b), "restarted dun-acp.service (systemctl --user)") {
+		t.Fatalf("update.log: %s", b)
+	}
+}
+
+func TestServiceInstall(t *testing.T) {
+	f := newFake(t, "linux")
+	s := service{unit: "dun-acp", exe: "/home/me/.local/bin/dun-acp", args: []string{"serve", "--hostless", "--public-url", "https://dun.example.org", "--origin", "a b"},
+		home: "/home/me/acp home", updates: true, every: 2 * time.Hour}
+	if err := f.install(s, true); err != nil {
+		t.Fatal(err)
+	}
+	read := func(n string) string {
+		b, err := os.ReadFile(filepath.Join(f.unitDir, n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	svc := read("dun-acp.service")
+	for _, want := range []string{
+		`ExecStart=/home/me/.local/bin/dun-acp serve --hostless --public-url https://dun.example.org --origin "a b"` + "\n",
+		`Environment="DUN_ACP_HOME=/home/me/acp home"`,
+		"Restart=on-failure",
+	} {
+		if !strings.Contains(svc, want) {
+			t.Fatalf("dun-acp.service lacks %q:\n%s", want, svc)
+		}
+	}
+	if u := read("dun-acp-update.service"); !strings.Contains(u, "ExecStart=/home/me/.local/bin/dun-acp update --restart systemd --unit dun-acp\n") || !strings.Contains(u, "Type=oneshot") {
+		t.Fatalf("update service:\n%s", u)
+	}
+	if tm := read("dun-acp-update.timer"); !strings.Contains(tm, "OnUnitActiveSec=7200s") || !strings.Contains(tm, "WantedBy=timers.target") {
+		t.Fatalf("timer:\n%s", tm)
+	}
+	want := [][]string{
+		{"systemctl", "--user", "daemon-reload"},
+		{"systemctl", "--user", "enable", "dun-acp.service"},
+		{"systemctl", "--user", "restart", "dun-acp.service"},
+		{"systemctl", "--user", "enable", "--now", "dun-acp-update.timer"},
+	}
+	if len(f.ran) < len(want) || !reflect.DeepEqual(f.ran[:len(want)], want) {
+		t.Fatalf("ran %v", f.ran)
+	}
+
+	// No timer, not started: one file, nothing run.
+	f = newFake(t, "linux")
+	s.updates = false
+	if err := f.install(s, false); err != nil {
+		t.Fatal(err)
+	}
+	if ents, _ := os.ReadDir(f.unitDir); len(ents) != 1 || len(f.ran) != 0 {
+		t.Fatalf("files %v, ran %v", ents, f.ran)
+	}
+
+	// A Mac: two agents, the update one on an interval.
+	f = newFake(t, "darwin")
+	s.updates = true
+	if err := f.install(s, true); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(f.agentsDir, "com.iodesystems.dun-acp-update.plist"))
+	if err != nil || !strings.Contains(string(b), "<key>StartInterval</key><integer>7200</integer>") || !strings.Contains(string(b), "<string>launchd</string>") {
+		t.Fatalf("update agent: %s %v", b, err)
+	}
+	b, _ = os.ReadFile(filepath.Join(f.agentsDir, "com.iodesystems.dun-acp.plist"))
+	if !strings.Contains(string(b), "<string>a b</string>") || !strings.Contains(string(b), "<string>/home/me/acp home</string>") {
+		t.Fatalf("agent: %s", b)
+	}
+}
+
+func TestSdQuote(t *testing.T) {
+	for in, want := range map[string]string{
+		"serve":                  "serve",
+		"https://x.example:8443": "https://x.example:8443",
+		"a b":                    `"a b"`,
+		`say "hi"`:               `"say \"hi\""`,
+		"100%":                   "100%%",
+		"$HOME":                  "$$HOME",
+		"":                       `""`,
+	} {
+		if got := sdQuote(in); got != want {
+			t.Errorf("sdQuote(%q) = %s, want %s", in, got, want)
+		}
+	}
+}
+
+func TestWatchFlag(t *testing.T) {
+	if got := joinWatch([]string{"--watch", "6h", "--restart", "exit"}); !reflect.DeepEqual(got, []string{"--watch=6h", "--restart", "exit"}) {
+		t.Fatalf("%v", got)
+	}
+	if got := joinWatch([]string{"--watch", "--check"}); !reflect.DeepEqual(got, []string{"--watch", "--check"}) {
+		t.Fatalf("%v", got)
+	}
+	w := &watchFlag{every: defaultEvery}
+	if err := w.Set("true"); err != nil || !w.on || w.every != time.Hour {
+		t.Fatalf("%+v %v", w, err)
+	}
+	if err := w.Set("30m"); err != nil || w.every != 30*time.Minute {
+		t.Fatalf("%+v %v", w, err)
+	}
+	if err := w.Set("5s"); err == nil {
+		t.Fatal("a 5s watch")
+	}
+}
+
+// A development build does not update, and says why.
+func TestDevBuildDoesNotUpdate(t *testing.T) {
+	if released() {
+		t.Skip("a test binary is never a release")
+	}
+	if _, err := acpUpdater(t.TempDir(), "/x/dun-acp"); err == nil || !strings.Contains(err.Error(), "development build") {
+		t.Fatalf("%v", err)
+	}
+	if !strings.Contains(versionLine(), "(development build)") {
+		t.Fatal(versionLine())
+	}
+}
