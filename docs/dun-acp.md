@@ -978,6 +978,63 @@ showed only as text; "image previews". `desk/src/images/`:
   file; the placeholder (no request to the site until Load), Always from;
   the viewer's zoom, Back and Esc.
 
+## The look (as built)
+
+Carl 2026-12-11: "make the font more readable, the NEON border and agent
+colors are too painful on the eyes. The message icons are too large, and
+have too much padding." The desk's look is a handful of variables at the
+top of `desk/src/styles.css` (`:root`); every other stylesheet uses them
+rather than its own pixel values.
+
+- **Type.** `--font-ui` is the system's UI face (-apple-system, Segoe UI,
+  Inter if installed, Roboto, Noto Sans, Ubuntu, then sans-serif); no web
+  font is downloaded. `--font-mono` is ui-monospace, SF Mono, JetBrains
+  Mono, Menlo, Consolas. The sizes: `--fs-xs` 11px (badges, counts, kbd),
+  `--fs-sm` 12px (meta lines, hints), `--fs-ui` 13px (dense chrome: tabs,
+  tool titles, the side bar), `--fs-md` 14px (the default: buttons,
+  inputs, lists, dialogs), `--fs-body` 15px (messages), `--fs-lg` 17px,
+  `--fs-xl` 20px, `--fs-2xl` 22px, and `--fs-mono` 13.5px, mono's size at
+  the prose's x-height (code blocks, tool output, diffs, the editor, the
+  terminal). Line heights: `--lh-prose` 1.55, `--lh-ui` 1.4, `--lh-mono`
+  1.45, `--lh-tight` 1.25. `--measure` (84ch) caps a message's paragraphs,
+  lists, quotes and headings; code blocks, tables, diagrams and tool output
+  use the whole width.
+- **Spacing.** `--sp-1`..`--sp-5`: 4, 8, 12, 16, 24px; radii `--r-1`..`--r-4`:
+  4, 6, 8, 12px. The log's items are `--sp-3` apart; a tool card's head is
+  6px by `--sp-3`, its output `--sp-2` by `--sp-3`; the side bar's rows,
+  section heads and host rows share one left edge (`--sp-3` inside an
+  `--sp-2` gutter).
+- **Colour.** Text is `#dcdfe4`, not near-white (12.5:1 on the panel);
+  `--text-2` (`#c3c8d0`) is output and quotes, `--muted` (`#9aa1ac`) meta,
+  `--faint` (`#838a97`) the quietest labels (a tool's kind and status). The
+  accent (`#7aa5e6`, links and focus rings) and the primary button
+  (`#3268d2`, white text 5.2:1) are calmer blues. `--sunken` is code and
+  output, `--hover` and `--select` the row states.
+- **The focused window** has a border a few steps lighter than the rest
+  (`--line-focus`, `#636c7e`, 3.2:1 on the panel) and a 2px mark on its
+  tab in the session's colour (or the accent); no glow. A session's
+  window is otherwise tinted 22% toward its colour.
+- **Identity colours** (Session identity above) are muted: OKLCH chroma
+  0.07–0.09 instead of 0.12–0.17, each 4.9:1 or more on the panel; the
+  identicon's square is 12% of its colour.
+- **Icons and badges.** A session's icon is 16px in the side bar, 18px in
+  the rail and the phone's title bar, 20px in the drawer; an agent's letter
+  is 18px (24 on the empty desk) in a grey square. A tool card's kind
+  (TOOL, RUN, READ, EDIT) is an 11px uppercase label with no box, and
+  "done" is `--faint`; the message bar's icons are 17px in 30px buttons.
+- **The phone** sets the scale a step up on `.phone`: `--fs-body` 16px (and
+  every input 16px, `--fs-input`, so iOS does not zoom), `--fs-md` 15,
+  `--fs-ui` 14, `--fs-sm` 13, `--fs-xs` 12, `--fs-mono` 14; the message
+  bar's buttons are 44px.
+- **Drawn text** follows the same variables: xterm reads `--font-mono` and
+  `--fs-mono` when a terminal opens (`desk/src/look.ts`), CodeMirror's
+  scroller uses them in its theme, and mermaid's theme the UI face and the
+  softer text colour.
+- **Checked** in headless Chrome at 1440x900 and 390x844 (a session with
+  prose, a table, code, a diagram, tool cards, images and an ask; the side
+  bar; the hosts window; the empty desk; the phone's session and drawer),
+  before and after.
+
 ## Many hosts as built (step 4)
 
 Code: `internal/acpgw/hosts.go` (the hosts file, the routes, the relay,
@@ -1440,18 +1497,20 @@ same session the same way and two agents can be told apart at a glance.
 
 - **The colour**: FNV-1a of the key picks one of twelve hues, even steps
   of OKLCH hue from 112° to 345° (lime through pink), alternately light
-  and deep so neighbouring hues still differ. No red, orange or amber:
+  and deep so neighbouring hues still differ, and muted (chroma 0.07 to
+  0.09: "The look"). No red, orange or amber:
   the desk uses those for danger and for waiting on the person; the blue
   is deeper than the desk's focus blue.
 - **The icon**: a GitHub-style 5x5 pattern, the left three columns from
   fifteen bits of a second hash and mirrored, in the session's colour on
   a faint square of it; a pattern too sparse or too full to read as a
   shape is redrawn from the next hash.
-- **Where**: a session window's tab (the icon) and its tile's border (its
-  colour, dimmer while not focused, with a line along the tab strip); a
+- **Where**: a session window's tab (the icon) and its tile's border (a
+  faint tint of its colour; focused, the calm focus border and a thin mark
+  in its colour on the tab); a
   browser window's tab, border and strip while a session owns it
-  (neutral otherwise); the phone's title bar (the icon, and a line in the
-  colour under the bar); the switcher's rows for sessions and browser
+  (neutral otherwise); the phone's title bar (the icon, and a thin line in
+  the colour under the bar); the switcher's rows for sessions and browser
   windows. `vitest` checks it is deterministic (the hash pinned), mirrored
   and readable, spread over the whole palette, and free of red and amber.
 

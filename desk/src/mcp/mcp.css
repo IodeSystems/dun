@@ -3,11 +3,11 @@
 .mcpHead { display: flex; align-items: center; gap: 10px; padding: 14px 18px 10px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .mcpTabs { display: flex; gap: 4px; }
 .mcpTabs button { padding: 4px 10px; }
-.mcpTabs button.on { background: #262b35; border-color: var(--accent); }
+.mcpTabs button.on { background: var(--hover); border-color: var(--accent); }
 .mcpProject { display: flex; align-items: center; gap: 8px; padding: 10px 18px 0; flex-wrap: wrap; }
 .mcpProject input { flex: 1 1 320px; }
 .mcpScope { padding: 6px 18px 10px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
-.mcpScope h4, .mcpResolved h4 { margin: 10px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.mcpScope h4, .mcpResolved h4 { margin: 10px 0 6px; font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .mcpList { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .mcpRow { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; }
 .mcpId { font-weight: 600; min-width: 90px; }
@@ -16,7 +16,7 @@
 .mcpRules { width: 100%; box-sizing: border-box; resize: vertical; }
 .mcpForm { border: 1px solid var(--line2); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
 .mcpGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
-.mcpGrid label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+.mcpGrid label { display: flex; flex-direction: column; gap: 3px; font-size: var(--fs-sm); color: var(--muted); }
 .mcpGrid input, .mcpGrid textarea, .mcpGrid select { color: var(--text); }
 .mcpSave { display: flex; align-items: center; gap: 8px; padding-top: 6px; }
 .mcpErr { color: #ff8a8a; padding: 6px 18px; }

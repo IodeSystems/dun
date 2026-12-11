@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from "react";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
+import { monoFont } from "../look";
 import { wsURL } from "../hosts";
 import * as store from "../store";
 import { exitLabel } from "./ansi";
@@ -38,11 +39,12 @@ class Client {
     this.el.className = "xtermHost";
     this.term = new Terminal({
       cursorBlink: true,
-      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace',
-      fontSize: 13,
+      fontFamily: monoFont().family, // the desk's mono scale (look.ts)
+      fontSize: monoFont().size,
+      lineHeight: 1.15,
       scrollback: 5000,
       allowProposedApi: false,
-      theme: { background: "#14161b", foreground: "#e6e8eb", cursor: "#5b9cff", selectionBackground: "#3d7bf066" },
+      theme: { background: "#14161b", foreground: "#d9dce1", cursor: "#7aa5e6", selectionBackground: "#3268d266" },
     });
     this.term.loadAddon(this.fit);
     // The desk's keys stay the desk's: Ctrl/Cmd+K opens the switcher (keys.ts

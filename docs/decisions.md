@@ -5838,3 +5838,50 @@ built)".)
   its earlier answers look like this agent's.
 - **Model setup is not here.** A dun with no model says what to run on
   the host; doing it from the desk is its own piece of work (aw4 issue).
+
+## dun-acp: the desk's look is a type, spacing and colour scale, and calm (Carl 2026-12-11)
+
+Carl: "Let's make the font more readable, the NEON border and agent
+colors are too painful on the eyes. The message icons are too large, and
+have too much padding. Our main focus next is legibility of fonts, size,
+spacing, and padding/margins." He kept the bottom hint bar; the primary
+action stays on the right. The scale is in docs/dun-acp.md "The look".
+
+- **Variables, not pixels.** The desk had sizes from 9 to 24px chosen
+  rule by rule (fifteen of them, with 12.5 and 11.5), so related text
+  drifted apart. A scale of eight sizes, one mono size and five spaces
+  in `:root` makes "the same kind of text" one value; the phone changes
+  the scale, not the rules.
+- **Prose 15px at 1.55, capped at 84ch; code and output full width.**
+  Messages were 13px at 1.45 across the whole tile (over 160 characters
+  a line at 1440px). The cap is on a message's paragraphs, lists and
+  headings, not on the message, so a table, a code block or a diagram is
+  not squeezed to the prose's width.
+- **Mono at 13.5px.** A mono face's x-height is larger than the UI face's
+  at the same size; 13.5px mono sits at 15px prose's x-height, so inline
+  code, code blocks and output read as the same size. The terminal and
+  the editor take the same value (xterm cannot read CSS, so `look.ts`
+  reads the variable when a terminal opens).
+- **The system face, no web font.** Inter was first in the old stack but
+  never shipped, so most machines fell through to system-ui anyway. A
+  download would add a request and a flash for a small gain; the stack
+  names each platform's UI face.
+- **No glow on focus.** The focused window had a 2px border in the
+  session's saturated colour (teal, often) or the bright blue; on a dark
+  desk it is the brightest thing on screen and pulls the eye away from the
+  text. Focus is now a border a few steps lighter (3.2:1 against the
+  panel, the WCAG 1.4.11 minimum for a UI boundary) and a 2px mark on the
+  tab in the session's colour.
+- **Muted identity colours.** The twelve hues keep their OKLCH hue and
+  light/deep alternation, so sessions stay told apart; chroma drops to
+  0.07–0.09. Each still has 4.9:1 or more on the panel. Every desk's
+  colours change once (the hash is unchanged, so a session keeps its hue).
+- **Text softened, contrast kept.** Body text from `#e6e8eb` to
+  `#dcdfe4` (13.6 to 12.5:1); the primary button from `#3d7bf0` (white
+  3.97:1, under AA) to `#3268d2` (5.19:1). Muted, faint, links, code and
+  the kind labels are 4.8:1 or more; diff line numbers 3.3:1 (they are
+  not read as text).
+- **Tool cards: the kind is a label, not a badge.** "tool", "run", "read"
+  were boxed chips as loud as the title; now an 11px uppercase word in
+  `--faint` (edit and run keep a hint of their colour), and "done" is
+  `--faint` too, so the title and the output carry the card.

@@ -121,7 +121,7 @@ export class Buffer {
       this.merge.of([]),
       flashField,
       keymap.of([{ key: "Mod-s", preventDefault: true, run: () => (void this.save(), true) }]),
-      EditorView.theme({ "&": { height: "100%" }, ".cm-scroller": { fontFamily: "var(--mono, ui-monospace, monospace)" } }),
+      EditorView.theme({ "&": { height: "100%" }, ".cm-scroller": { fontFamily: "var(--font-mono)", fontSize: "var(--fs-mono)", lineHeight: "var(--lh-mono)" } }),
     ];
   }
 

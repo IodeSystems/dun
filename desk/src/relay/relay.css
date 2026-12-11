@@ -3,8 +3,8 @@
 .sysCard, .sysDialog { width: 460px; max-width: 100%; display: flex; flex-direction: column; gap: 10px; padding: 24px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
 .sysCard { margin-top: 8vh; }
 .sysDialog { width: 620px; max-width: 94%; box-shadow: 0 24px 70px rgba(0, 0, 0, .65); }
-.sysCard h1 { margin: 0; font-size: 22px; }
-.sysCard h2, .sysDialog h2 { margin: 0; font-size: 17px; }
+.sysCard h1 { margin: 0; font-size: var(--fs-2xl); }
+.sysCard h2, .sysDialog h2 { margin: 0; font-size: var(--fs-lg); }
 .sysCard p, .sysDialog p { margin: 0; line-height: 1.45; }
 .sysCard form, .sysDialog form { display: flex; flex-direction: column; gap: 8px; }
 .sysCard input, .sysDialog input { padding: 7px 9px; }
@@ -13,7 +13,7 @@
 .sysQR { align-self: center; width: 220px; height: 220px; padding: 8px; background: #fff; border-radius: 8px; }
 .sysQR svg { width: 100%; height: 100%; display: block; }
 .sysSecret { user-select: all; word-break: break-all; }
-.sysLine { white-space: pre-wrap; word-break: break-all; padding: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; user-select: all; margin: 0; font-size: 13px; }
+.sysLine { white-space: pre-wrap; word-break: break-all; padding: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; user-select: all; margin: 0; font-size: var(--fs-ui); }
 .sysCode { font-size: 24px; text-align: center; padding: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; user-select: all; }
 .sysHosts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .sysNav { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
@@ -22,23 +22,23 @@
 .addFirstHost { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px 16px; border: 1px dashed var(--line, #333); border-radius: 8px; margin: 8px 0; max-width: 52ch; }
 .addFirstHost p { margin: 0; }
 .sysCard textarea, .sysDialog textarea { padding: 7px 9px; resize: vertical; }
-.sysInvite { word-break: break-all; font-size: 12px; }
+.sysInvite { word-break: break-all; font-size: var(--fs-sm); }
 .sysNote { padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid var(--accent, #c90); border-radius: 6px; }
 .sysAdmission { display: flex; flex-direction: column; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .sysRelayID { user-select: all; word-break: break-all; }
 .sysNavWarn { color: var(--err, #e66); }
 /* The path a host's traffic takes (path.tsx). */
-.pathBadge { flex: 0 0 auto; font: inherit; font-size: 11px; line-height: 1; padding: 2px 6px; border-radius: 999px; border: 1px solid var(--line2); background: transparent; color: var(--muted); cursor: pointer; }
+.pathBadge { flex: 0 0 auto; font: inherit; font-size: var(--fs-xs); line-height: 1; padding: 2px 6px; border-radius: 999px; border: 1px solid var(--line2); background: transparent; color: var(--muted); cursor: pointer; }
 .pathBadge:hover, .pathBadge:focus-visible { color: var(--text); border-color: var(--muted); }
 .pathBadge.direct { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
-.pathWhat { font-size: 14px; }
+.pathWhat { font-size: var(--fs-md); }
 .pathList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; }
-.pathList li { display: grid; grid-template-columns: 9em 1fr; gap: 2px 10px; padding: 8px 10px; font-size: 13px; line-height: 1.45; }
+.pathList li { display: grid; grid-template-columns: 9em 1fr; gap: 2px 10px; padding: 8px 10px; font-size: var(--fs-ui); line-height: 1.45; }
 .pathList li + li { border-top: 1px solid var(--line); }
 .pathName { font-weight: 600; grid-row: span 2; }
-.pathAddr { word-break: break-all; color: var(--muted); font-size: 12px; }
+.pathAddr { word-break: break-all; color: var(--muted); font-size: var(--fs-sm); }
 .pathOn { color: var(--ok); }
-.pathPrefer { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.pathPrefer { display: flex; align-items: center; gap: 8px; font-size: var(--fs-ui); }
 @media (max-width: 560px) {
   .pathList li { grid-template-columns: 1fr; }
   .pathName { grid-row: auto; }

@@ -8,12 +8,13 @@
 
 /**
  * Twelve hues at even steps of OKLCH hue from 112° to 345° (lime through
- * pink: no red, orange or amber), readable on the dark desk. Neighbours
- * alternate light (L 0.82, C 0.12) and deep (L 0.68, C 0.15), so two
- * sessions of nearby hues still differ; the blue at 260° is deeper still
- * (L 0.62, C 0.17, 268°), apart from the desk's focus blue.
+ * pink: no red, orange or amber), muted so they mark without glaring
+ * (docs/dun-acp.md "Look"). Neighbours alternate light (L 0.79, C 0.07)
+ * and deep (L 0.68, C 0.085), so two sessions of nearby hues still differ;
+ * the blue at 260° is deeper (L 0.64, C 0.09, 268°), apart from the desk's
+ * accent blue. Each is 4.9:1 or more on the panel.
  */
-export const PALETTE = ["#c6cc6c", "#72ab42", "#81dba1", "#00b594", "#4cdcde", "#00add5", "#75cfff", "#5b7deb", "#b7bbff", "#ab7fe4", "#eba9f0", "#d76fad"] as const;
+export const PALETTE = ["#bbc08c", "#84a46d", "#98c8a7", "#5aaa96", "#83c9ca", "#54a5bb", "#91c1e3", "#758ac3", "#b2b6e7", "#a28cc4", "#d1acd4", "#bf83a4"] as const;
 
 /** FNV-1a, 32 bits. */
 export function fnv1a(s: string): number {
@@ -84,5 +85,5 @@ function svgOf(cells: boolean[], color: string, size: number): string {
   const rs = rects(cells)
     .map((p) => `<rect x="${p.x}" y="${p.y}" width="1" height="1"/>`)
     .join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 6 6" shape-rendering="crispEdges"><rect width="6" height="6" rx="1" fill="${color}" fill-opacity="0.16"/><g fill="${color}">${rs}</g></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 6 6" shape-rendering="crispEdges"><rect width="6" height="6" rx="1" fill="${color}" fill-opacity="0.12"/><g fill="${color}">${rs}</g></svg>`;
 }

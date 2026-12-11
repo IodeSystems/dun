@@ -15,11 +15,11 @@
 .estatus .tbtn { margin: 0; }
 .mergeBar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: #3a2c14; border-bottom: 1px solid var(--wait); }
 .cm-dunacp-changed { background: rgba(91, 156, 255, .22); }
-.cm-dunacp-merge { font-size: 11px; padding: 1px 8px; margin: 2px 4px 2px 0; }
+.cm-dunacp-merge { font-size: var(--fs-xs); padding: 1px 8px; margin: 2px 4px 2px 0; }
 .cm-dunacp-merge.accept { border-color: var(--ok); }
 .cm-dunacp-merge.reject { border-color: var(--wait); }
 .dot.dirty { background: var(--wait); border-radius: 50%; }
 .dot.conflict { background: var(--bad); }
 .locs { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 10px 6px; }
-.loc { font-size: 11px; padding: 1px 6px; color: var(--accent); border-color: var(--line); }
+.loc { font-size: var(--fs-xs); padding: 1px 6px; color: var(--accent); border-color: var(--line); }
 .finder .srow .label { flex: 0 0 auto; }
