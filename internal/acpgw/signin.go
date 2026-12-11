@@ -250,7 +250,7 @@ func (s *Server) serveAuth(w http.ResponseWriter, r *http.Request) {
 		}
 		s.Logf("dun-acp: %s signed in", c.Email)
 		http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: tok, Path: "/", HttpOnly: true,
-			SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil, MaxAge: int(SessionTTL / time.Second)})
+			SameSite: http.SameSiteLaxMode, Secure: viaHTTPS(r), MaxAge: int(SessionTTL / time.Second)})
 		if ret == "" {
 			ret = "/"
 		}
@@ -269,7 +269,7 @@ func (s *Server) serveAuth(w http.ResponseWriter, r *http.Request) {
 			s.oidc.end(c.Value)
 		}
 		http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: "", Path: "/", HttpOnly: true,
-			SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil, MaxAge: -1})
+			SameSite: http.SameSiteLaxMode, Secure: viaHTTPS(r), MaxAge: -1})
 		if r.Method == http.MethodGet {
 			http.Redirect(w, r, "/", http.StatusFound)
 			return

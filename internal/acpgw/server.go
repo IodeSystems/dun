@@ -435,7 +435,7 @@ func (s *Server) serveLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: TokenCookie, Value: s.Token, Path: "/", HttpOnly: true,
-		SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil, MaxAge: 400 * 24 * 3600})
+		SameSite: http.SameSiteStrictMode, Secure: viaHTTPS(r), MaxAge: 400 * 24 * 3600})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -551,4 +551,27 @@ func (s *Server) serveDesk(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable") // hashed names
 	}
 	http.ServeContent(w, r, p, time.Time{}, bytes.NewReader(b))
+}
+
+// viaHTTPS reports whether the browser reached the gateway over HTTPS: its
+// own TLS, or a proxy in front that says so (X-Forwarded-Proto, which hz's
+// HAProxy sets, or RFC 7239's Forwarded: proto=). It only decides whether
+// cookies are marked Secure, so no proxy has to be trusted for it: a client
+// that fakes the header gets Secure cookies its plain-HTTP browser will not
+// send back, which breaks only its own sign-in.
+func viaHTTPS(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	if p, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Proto"), ","); strings.EqualFold(strings.TrimSpace(p), "https") {
+		return true
+	}
+	first, _, _ := strings.Cut(r.Header.Get("Forwarded"), ",")
+	for _, kv := range strings.Split(first, ";") {
+		k, v, _ := strings.Cut(strings.TrimSpace(kv), "=")
+		if strings.EqualFold(k, "proto") && strings.EqualFold(strings.Trim(v, `"`), "https") {
+			return true
+		}
+	}
+	return false
 }
