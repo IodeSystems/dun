@@ -327,7 +327,9 @@ rise in failed handshakes or limit refusals, and the box itself near
 its capacity.
 
 **Deploy**: Carl approved a public deploy on hz (2026-12-11), once built
-and tested, with the metrics in place first.
+and tested, with the metrics in place first. The relay and the app run on
+the .160 machine, not on Carl's desktop (Carl 2026-12-11: "app and relay
+should be on .160 to get off of desktop"); hz fronts them.
 
 ## Open questions
 
