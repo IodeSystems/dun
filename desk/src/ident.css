@@ -11,7 +11,7 @@
 .pHead.ident { box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--ident) 60%, transparent); }
 
 /* A session window's browser chip (browser/BrowserChip.tsx). */
-.bChip { display: inline-flex; align-items: center; gap: 6px; max-width: 220px; height: 28px; padding: 0 8px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--ident, var(--line2)) 35%, var(--line2)); font-size: var(--fs-sm); color: var(--text); }
-.bChip:hover { background: color-mix(in srgb, var(--ident, #fff) 10%, transparent); }
-.bChip svg.globe { width: 14px; height: 14px; fill: none; stroke: var(--ident, currentColor); stroke-width: 1.6; flex: 0 0 auto; }
-.bChip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The session's browser: the message bar's icon, in the session's colour (active). */
+.cIcon.bChip.active { color: var(--ident, var(--accent)); }
+.cIcon.bChip.active svg.globe { fill: none; stroke: currentColor; }
+.cIcon.bChip.active:hover { background: color-mix(in srgb, var(--ident, #fff) 14%, transparent); }
