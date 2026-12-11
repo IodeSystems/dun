@@ -105,8 +105,8 @@ charge of what's said about them.** After sessions end (and nightly, as
 Grok's `/dream`), a pass on the local model (no spend) reads what
 happened and proposes: new facts and what they supersede, decisions,
 project status, task progress. Project and goal updates apply and are
-logged; anything about the person (profile, people) is a proposal the
-person accepts, edits or rejects in the desk. Every fact keeps its
+logged; anything about the person (profile, people) is recorded and shown in
+"What I know about you", where it can be discussed, corrected or removed. Every fact keeps its
 source, so "why do you think that" always has an answer.
 
 **5. Goals move by the engine from the earlier draft.** The organizer,
@@ -201,6 +201,25 @@ connector can also be:
   (`jira search 'updated > -15m'`, `slack history …`), its output turned
   into events.
 
+**No code per connector** (Carl asked whether this means custom code per
+connector). The outbox needs only one fact per tool: read, draft or
+visible. Where that comes from, in order:
+
+1. **The tool's own MCP annotations**: MCP tools may carry
+   `readOnlyHint` (and `destructiveHint`, `openWorldHint`); a read-only
+   tool is read.
+2. **Well-known manifests we ship** for common servers and APIs (GitHub's
+   MCP server with a PAT; Atlassian's Jira and Confluence REST with an
+   API token; Slack with a user token; Gmail): which of their tools are
+   drafts and which are visible.
+3. **The person's own manifest** for a script: a few lines per command
+   (name, command line, arguments, read/draft/visible). Config, not code.
+4. **Anything unmarked that writes is visible**: it goes to the outbox.
+   A new tool can never publish unasked by being forgotten.
+
+The sandbox (below) is one mechanism for every agent and connector, not
+per connector either.
+
 **Making the outbox hold, not just ask.** A tool marked visible is not
 run when the agent calls it: the gateway puts the call in the outbox and
 runs it after the person approves. That holds only if the agent cannot
@@ -278,9 +297,14 @@ empty." What a person has, in order:
    when something new becomes possible (a connector added, a host
    joined), and when a goal stalls for want of something the person
    could enable. Never a tour that blocks; each step is skippable.
-4. **Learning starts with use**: consolidation after sessions proposes
+4. **Learning starts with use**: consolidation after sessions writes
    project notes for the folders the person works in, and facts about
-   them for their approval.
+   them, without asking first, but never out of sight (Carl
+   2026-12-11: "no, but we should be able to see these things and
+   discuss them"): **What I know about you** in the desk lists every
+   fact with its source and when it was learned; any one can be
+   opened to discuss it with the organizer, corrected or removed, and
+   a removed fact is not learned again from the same source.
 
 **Import is opt-in and per source**, offered in the organizer, never at
 setup: find projects on a host (git repos, folders with past sessions)
@@ -314,8 +338,8 @@ to accept. Carl's own start: empty.
 2. ~~Autonomy~~: configurable per system; the default is the I/O policy
    (scan schedule in, outbox out: drafts made and linked, anything
    immediately visible approved or discussed and edited first).
-3. **Profile facts**: always ask before recording something about you,
-   or record and show in a daily digest you can correct?
+3. ~~Profile facts~~: recorded without asking, always visible with
+   their sources, discussable and removable (Carl).
 4. ~~Vault sync~~: none; the folder lives on one host (Carl).
 5. ~~Import~~: start empty; import is opt-in per source, later (Carl).
 
