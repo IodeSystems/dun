@@ -46,14 +46,30 @@ WebSocket, terminals, files, browser frames and video, `/h/<host>/` to
 the person's other hosts. A paired device key stands in for the OIDC
 sign-in on the relay path; OIDC stays for the direct (VPN) path.
 
-**Pairing**, once per device: a desk already signed in to the gateway
-(directly, over the VPN, or from an already paired device) shows a QR
-code: the gateway's public key, its mailbox, a one-time secret. The new
-device scans it, runs the handshake with the secret mixed in
-(`Noise_IKpsk2`), and the gateway adds its key, named ("Carl's phone").
+**Pairing**, once per device, by a short code, wormhole style (Carl
+2026-12-11: "I like short codes, wormhole style (if secure)"). A desk
+already signed in to the gateway (directly over the VPN, or from a paired
+device) shows a code like `7-guitar-orbit-velvet`: a nameplate number
+(which pending pairing, so the relay can match the two sides) and words
+from a fixed list. The new device types it (or scans the same code as a
+QR). Both sides run a PAKE (CPace over ristretto255: Go on the gateway,
+@noble/curves in the browser) keyed by the code, through the relay, and
+end with a shared key that only the two holders of the code can have;
+under it the gateway sends its public key and mailbox, the device its
+own, each confirmed. Then the gateway adds the device's key, named
+("Carl's phone").
+
+Why a short code is secure here, as in magic-wormhole: the PAKE gives an
+attacker, the relay included, exactly one online guess per code and
+nothing to test offline. The code is single use, expires (5 min), and a
+failed attempt kills it and says so on the gateway's desk ("someone tried
+a wrong code"), so the person sees an attack rather than having it
+succeed quietly. With three words from a 256-word list plus the nameplate
+that one guess succeeds 1 in 16.7 million times. A QR code carries a
+full-length secret instead and skips the guessing question.
+
 The device list shows each device's last use; revoking one drops its key
-and its open tunnels. A short typed code instead of a QR needs a PAKE
-(e.g. CPace); later if wanted.
+and its open tunnels.
 
 ## Where the desk's code comes from
 
@@ -102,6 +118,6 @@ relay.
 
 1. The desk origin's name: `app.dun.iodesystems.com`?
 2. Free-tier limits, and whether video is in the free tier.
-3. Pairing by QR only at first?
+3. ~~Pairing~~: short codes, wormhole style, with the QR as the same code.
 4. Accounts: per gateway key, or a person key that vouches for gateways?
 5. Deploying `dun-relay` to hz (public) needs Carl's go-ahead.
