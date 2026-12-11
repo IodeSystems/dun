@@ -619,6 +619,18 @@ button. Long press on the send is file upload, also DND should work."
   nothing, a picked file, a dropped file, a binary refused, the send) and
   at 1440x900.
 
+### The chime
+
+(Carl 2026-12-10: "Desktop doesn't have chime?!") A short synthesized
+sound (`desk/src/chime.ts`, Web Audio, no asset) when an agent's turn ends
+(two falling notes) or it starts waiting on the person (rising notes; the
+phone also vibrates), unless the person is watching that session: its
+window focused and the page visible and focused. A reattach's replay makes
+no sound, and neither does an agent that exited. Browsers allow sound only
+after the person has pressed a key or the pointer on the page, so the
+first chime of a fresh tab can be silent. Off: `localStorage
+"dunacp.chime" = "off"` (`toggleChime`; a switch in the desk is to come).
+
 ### Slash commands
 
 (Carl 2026-12-10: "We also need to handle slash commands in dun-acp".) An
