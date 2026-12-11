@@ -827,8 +827,8 @@ chat (headings, lists, bold/italic, links, code)."
   file in an editor, relative to the session's directory, at a line given
   as `path:12`, `path:12:3` or `path#L12`; any other scheme
   (`javascript:`, `data:`, `//host`) is shown as plain text, not a link.
-- **Images** show as links ("🖼 alt"): a message does not fetch from
-  other hosts.
+- **Images**: shown as below (Images); one from the web waits for the
+  person's leave.
 - **Code**: fenced blocks have their language, a Copy button and syntax
   colours from the editor's own parsers (`highlight.ts`:
   `@codemirror/language-data` finds the language by its fence name and
@@ -917,6 +917,66 @@ Carl 2026-12-11: "Mermaid diagrams, code snippet hilighting?"
   390x844 with a streamed reply holding two diagrams, a bad one, Go and
   untagged JSON: no mermaid code loaded before the first diagram, no
   console errors.
+
+### Images
+
+Carl 2026-12-11: screenshots a tool wrote, and an agent's image URLs,
+showed only as text; "image previews". `desk/src/images/`:
+
+- **Where images come from** (`ref.ts`): an ACP `image` block (base64 and
+  its type; PNG, JPEG, GIF, WebP, SVG, AVIF, BMP only), a `resource` whose
+  blob is an image or whose `file://` uri is one, a `resource_link` to an
+  image file or URL; in a tool call's content (`ToolPart` `image`) or in
+  a message (the item's `images`, shown after its text; the person's own
+  attachments stay named). A **tool's text output** is read for image
+  paths: dun's mcp.call label (`[image image/png 4.4MB → /path]`,
+  `internal/mcpx/render`), dun's readfile line (`/path.png: image/png,
+  3324×1528, …`), and an absolute image path alone on its line. A path
+  inside other text (code naming `logo.png`, a quoted string, a numbered
+  file line) is not taken; at most 50 per text. A guessed path that is no
+  image there (404, 415) shows nothing; a refused or too-large one says so.
+  **Markdown** `![alt](src)`: a data: image of those types or a host path
+  is shown; a link to an image URL gets a "preview" beside it.
+- **Host files** come from `GET /fs/image?path=` (`internal/acpgw/images.go`)
+  through `gwFetch` (net.ts), so the same on a host's own desk, through
+  another host's gateway (`/h/<host>/`), and in the hostless app over the
+  relay's tunnel. It serves an image only (sniffed; an SVG by its name and
+  `<svg>`), at most 20 MiB (413 with `X-Size`), with `nosniff` and a
+  sandboxing CSP, from a session root or from where dun's tools write:
+  `$TMPDIR/dun-*` (a session's isolation tmp, where mcp.call puts a
+  screenshot) and `$DUN_HOME/mcp-out` and `images`. Anything else is 403.
+- **Thumbnails** (`Thumb.tsx`, `ImageStrip.tsx`) are bounded (360×240, the
+  tile's width on a phone), aspect kept, the first 4 of a card or message
+  with "Show N more". One loads when it comes within 800px of the log's
+  view (an IntersectionObserver on the log) and lets go of its image past
+  that, keeping its size. An SVG is only ever an `<img>` from a blob URL:
+  it runs nothing.
+- **Memory** (`load.ts`): one object URL per image, shared; images whole
+  (96 MB) and thumbnails (24 MB, drawn at 720px on a canvas, GIFs and SVGs
+  as they are) in two caches; an entry no one holds goes oldest first past
+  its budget and its URL is revoked. With the log's own windowing (Long
+  sessions) a long session keeps a bounded few decoded.
+- **The viewer** (`Viewer.tsx`), on a click: the image whole over the desk
+  (the whole screen on a phone), Fit or a zoom (− and +, `+`/`-`/`0`/`1`,
+  Ctrl and the wheel; drag to pan), its size, Download, × ; Esc and Back
+  (a `useBackLayer` layer) close it.
+- **Images from the web are not loaded by themselves** (`policy.ts`):
+  loading one tells its site this browser's address and that the message
+  was read. A placeholder says "Image from upload.wikimedia.org" with
+  **Load** (this one, for the page's life), **Always from
+  upload.wikimedia.org** and **All in this session**, both kept in
+  localStorage (`dun-acp.images.remote`). An allowed image loads with no
+  referrer. Data: images and the host's files are not the web's and load
+  at once.
+- Tests: `images.test.tsx` (paths: dun's label and readfile line, plain
+  paths, false positives; blocks; rendering; the remote policy),
+  `load.test.ts` (sharing, budget, the cap), `images_test.go` (`/fs/image`:
+  roots, dun's dirs, 403 elsewhere and through links, not an image, SVG,
+  413). The fake agent's `images DIR` prompt; checked in headless Chrome
+  at 1440x900 and 390x844: thumbnails from an image block, a command's
+  output and a readfile line; a message's block, data: image and host
+  file; the placeholder (no request to the site until Load), Always from;
+  the viewer's zoom, Back and Esc.
 
 ## Many hosts as built (step 4)
 

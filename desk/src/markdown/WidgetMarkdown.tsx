@@ -34,7 +34,7 @@ function components(text: string, cwd: string, host: string): MarkdownComponents
         {children}
       </Link>
     ),
-    img: ({ src, alt }: { src?: unknown; alt?: string }) => <Img src={src} alt={alt} cwd={cwd} />,
+    img: ({ src, alt }: { src?: unknown; alt?: string }) => <Img src={src} alt={alt} cwd={cwd} host={host} />,
     pre: ({ node }: { node?: FlowNode }) => <Fenced lang={node?.lang ?? ""} meta={node?.meta ?? ""} body={node?.value ?? ""} whole={text} cwd={cwd} host={host} />,
     table: ({ children }: { children?: ReactNode }) => <Table>{children}</Table>,
     diagram: ({ source }: { source: string }) => <DiagramBlock text={source} copy={<Copy text={source} />} />,

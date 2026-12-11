@@ -52,12 +52,12 @@ describe("Markdown", () => {
     expect(h).toContain("&lt;img src=x onerror=alert(1)&gt;"); // shown as the text it is
     expect(h).toContain('<span class="mdDead">x</span>');
   });
-  it("links the web out and files to the editor; images become links", () => {
+  it("links the web out and files to the editor; a web image waits to be loaded", () => {
     const h = md("[docs](https://x.dev) [a](src/a.go:3) ![pic](https://x.dev/p.png)");
     expect(h).toContain('href="https://x.dev" target="_blank" rel="noopener noreferrer"');
     expect(h).toContain('class="mdFile"');
     expect(h).toContain('title="Open /w/p/src/a.go:3"');
     expect(h).not.toContain("<img");
-    expect(h).toContain("🖼 pic");
+    expect(h).toMatch(/class="imgGate".*🖼 <b>pic<\/b> from <span class="mono">x.dev<\/span>.*Load/s);
   });
 });
