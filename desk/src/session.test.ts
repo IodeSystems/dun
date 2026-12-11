@@ -118,3 +118,14 @@ describe("an agent that stops", () => {
     expect(status(s)).toBe("disconnected");
   });
 });
+
+describe("dun's /clear", () => {
+  it("records where the new conversation starts", () => {
+    let s = newSession("s1", "dun", "/w", "box");
+    s = applyNotes(s, [{ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "before" } } } }]);
+    const n = s.items.length;
+    s = applyNotes(s, [{ method: "_dun/reset", params: { sessionId: "s1" } }]);
+    expect(s.clearedAt).toBe(n);
+    expect(s.ended).toBeUndefined();
+  });
+});

@@ -162,6 +162,7 @@ export interface Session {
   turnEnded?: boolean; // the last prompt finished: the next chunk is a new message
   connected: boolean;
   ended?: string;
+  clearedAt?: number; // items before this index predate the last /clear
   stopped?: number; // times its agent stopped since the desk last reached it; reattach retries
   retry?: string; // why the last reattach failed, while it is retried
   // The install the session started on is gone or changed (the gateway's
@@ -451,6 +452,11 @@ export function applyNotes(s: Session, notes: Note[]): Session {
         }
         break;
       }
+      case "_dun/reset":
+        // dun's /clear: a new conversation from here; the tile folds what
+        // came before (the model no longer sees it).
+        d.s.clearedAt = d.items().length;
+        break;
       case "_dunacp/agent_exited":
         // The agent's process stopped (its gateway restarted, or it
         // crashed): the session is not over. The desk reattaches

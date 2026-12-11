@@ -215,6 +215,25 @@ func (s *session) resendPlan() {
 
 func (s *session) text(t string) { s.update(sdk.UpdateAgentMessageText(t)) }
 
+// noteReset tells a client that knows it (dun-acp's desk) that /clear
+// started a new conversation: it folds what came before.
+const noteReset = "_dun/reset"
+
+// resetText is what any editor shows at a /clear: ACP has no way to clear
+// an editor's transcript, so the boundary is said in the conversation.
+const resetText = "\n\n---\n\n*Conversation cleared (/clear): the agent starts fresh from here. What is above stays on screen, but the model no longer sees it.*\n\n"
+
+// onReset is a /clear done: the conversation the model sees starts over.
+func (s *session) onReset() {
+	s.mu.Lock()
+	s.streamed = false
+	s.mu.Unlock()
+	s.text(resetText)
+	if err := s.peer.NotifyExtension(s.ctx, noteReset, map[string]string{"sessionId": s.id}); err != nil {
+		s.log.Debug("acp: "+noteReset, "session", s.id, "err", err)
+	}
+}
+
 // presencePing is the least time between two presence controls, as the
 // TUI's (internal/tui/presence.go).
 var presencePing = 10 * time.Second
@@ -539,6 +558,8 @@ func (s *session) handle(ev proto.Event) {
 		s.noteCut(p)
 	case *proto.EditorFs:
 		go s.onEditorFs(ev, p)
+	case *proto.ResetEvent:
+		s.onReset()
 	case *proto.Notification:
 		// A media line ("describing image 1 with …") shows as a thought:
 		// the vision fallback is a wait of up to minutes before the turn.

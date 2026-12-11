@@ -98,8 +98,13 @@ export function SessionTile({ skey }: { skey: string }) {
   const top = useRef<HTMLDivElement>(null);
   const [, redraw] = useState(0);
   const len = s?.items.length ?? 0;
-  const from = nextFrom(win.current, len, stick.current);
-  win.current = { len, from };
+  const winFrom = nextFrom(win.current, len, stick.current);
+  win.current = { len, from: winFrom };
+  // What came before dun's last /clear stays folded until asked for.
+  const [preClear, setPreClear] = useState<number | undefined>(undefined);
+  const cleared = s?.clearedAt !== undefined && preClear !== s.clearedAt ? s.clearedAt : 0;
+  const from = Math.max(winFrom, Math.min(cleared, len));
+  const foldedByClear = cleared > 0 && from === cleared;
   const showEarlier = () => {
     const el = log.current;
     if (!el || win.current.from === null || win.current.from === 0) return;
@@ -274,9 +279,15 @@ export function SessionTile({ skey }: { skey: string }) {
           {s.items.length === 0 && <p className="muted">A new session in {s.cwd}.</p>}
           {from > 0 && (
             <div ref={top} className="earlier">
-              <button type="button" className="linkish" onClick={showEarlier}>
-                {from} earlier
-              </button>
+              {foldedByClear ? (
+                <button type="button" className="linkish" onClick={() => setPreClear(s.clearedAt)}>
+                  {from} before /clear (the agent no longer sees them)
+                </button>
+              ) : (
+                <button type="button" className="linkish" onClick={showEarlier}>
+                  {from} earlier
+                </button>
+              )}
             </div>
           )}
           {s.items.slice(from).map((it, i) => (
