@@ -85,6 +85,40 @@ func TestSeed_WithoutCounts(t *testing.T) {
 	}
 }
 
+// A seed carries the per-model money from the session's ledger lines: the
+// next engine's per-model totals are what the session spent per model,
+// another session's lines are not in them, and live spend joins the
+// seeded totals.
+func TestSeed_PerModelFromLedger(t *testing.T) {
+	dir := t.TempDir()
+	one := NewMeter()
+	one.SetLedger(NewLedger(dir), "fp")
+	one.SetSession("s1")
+	big := one.NoteAs(Source{Provider: "p", Key: "fp", Model: "big"})
+	big(costed(0.30, "USD"))
+	big(costed(0.10, "USD"))
+	one.NoteAs(Source{Provider: "p", Key: "fp", Model: "small"})(costed(0.05, "USD"))
+	other := NewMeter()
+	other.SetLedger(NewLedger(dir), "fp")
+	other.SetSession("s2")
+	other.NoteAs(Source{Provider: "p", Key: "fp", Model: "big"})(costed(9, "USD"))
+
+	two := NewMeter() // the next engine on the session
+	l := NewLedger(dir)
+	two.SetLedger(l, "fp")
+	two.SetSession("s1")
+	two.Seed(l.SessionEntries("s1"), nil)
+	models := two.Snapshot().Models
+	if len(models) != 2 || !near(models["big"]["USD"], 0.40) || !near(models["small"]["USD"], 0.05) {
+		t.Errorf("seeded models = %+v", models)
+	}
+	two.NoteAs(Source{Provider: "p", Key: "fp", Model: "third"})(costed(1, "USD"))
+	two.NoteAs(Source{Provider: "p", Key: "fp", Model: "big"})(costed(0.01, "USD"))
+	if models = two.Snapshot().Models; !near(models["third"]["USD"], 1) || !near(models["big"]["USD"], 0.41) || len(models) != 3 {
+		t.Errorf("after live spend: %+v", models)
+	}
+}
+
 // Lines from before the session field are no session's.
 func TestSessionEntries_OldLinesAreNoSessions(t *testing.T) {
 	dir := t.TempDir()

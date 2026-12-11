@@ -383,6 +383,13 @@ type Spend struct {
 	// role, the busiest first (/usage's Spend tab). Sent at start and with
 	// each turn's end; a later Spend without it keeps the last.
 	Models []ModelTokens `json:"models,omitempty"`
+
+	// ModelSpend is this session's spend per model: model → currency →
+	// amount, the session's whole history (seeded from the ledger's lines
+	// for the session, joined by what the process spent), not this month's.
+	// The /provider view reads this rather than re-deriving spend from
+	// ledger lines. Absent when no model has spent.
+	ModelSpend map[string]map[string]float64 `json:"model_spend,omitempty"`
 }
 
 // ModelTokens is one model's tokens over a window. Prompt includes Cached,
