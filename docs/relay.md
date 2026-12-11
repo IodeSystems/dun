@@ -187,17 +187,46 @@ agents to your existing system."
 - **What is kept**: accounts, their limits and counters. No frame content
   (it is ciphertext anyway), no per-connection IP logs past what abuse
   handling needs (a short window).
-- **Tiers** (the pay angle): free (rate limited, enough for prompts and
-  terminals; no browser video relayed, which still works on a local or
-  direct path), paid (higher limits), self-hosted (no
-  limits but the box's). Billing is later and outside the relay's data
-  path.
+- **Limits, simple to state** (Carl 2026-12-11: "reasonable limits like
+  daily total and burst max kbps … This also goes for uploads/file
+  transfers"): two numbers per account, counted on relayed bytes in both
+  directions (prompts, replies, terminals, file reads and writes,
+  uploads, downloads, browser frames alike; the relay cannot tell them
+  apart and does not try):
+  - **daily total**: bytes per UTC day;
+  - **burst max**: a token bucket, a sustained kbps with a short burst on
+    top, so a prompt or a small file goes at once and a large transfer is
+    paced.
+  Local and direct paths count nothing: they never touch the relay.
+  Starting values for the free tier, to tune from use: 100 MB a day,
+  256 kbps sustained with a 2 MB burst. Paid: higher numbers; self-hosted:
+  whatever its owner sets (unlimited by default).
+- **The desk says so** (Carl: "include a banner / account which relays
+  this constraint"):
+  - **An account view** (from the sidenav): the tier, today's use against
+    the daily total, the burst rate, when the day resets, and the paths
+    each host is on; how to raise it (self-host, upgrade).
+  - **A banner** when a relayed host nears or reaches a limit: "Relay:
+    80 MB of 100 MB today" at 80%, and at the limit "Relay limit reached
+    until 00:00 UTC; local and direct connections still work", with the
+    account link. A paced transfer shows its rate in its own progress
+    ("uploading at 256 kbps on the free relay").
+  - **Before a big transfer** on the relay (an upload or download larger
+    than what is left today), the desk says so first and offers to wait
+    for a local path.
+  The relay reports the counters to the account's devices inside its own
+  control messages (not the tunnel: they are the relay's numbers, signed
+  by it).
+- **Tiers** (the pay angle): free (the limits above; no browser video
+  relayed, which still works on a local or direct path), paid (higher
+  limits, video), self-hosted (its owner's limits). Billing is later and
+  outside the relay's data path.
 - **Carl's own account**: unlimited, the same protocol as everyone's.
 
 ## Open questions
 
 1. ~~The desk origin~~: `app.dun.iodesystems.com`, hostless (Carl, "Sure").
-2. Free-tier limits (numbers to set). ~~Video~~: browser video is not carried by the free relay; it works on the local and direct paths, and relayed on paid and self-hosted relays (Carl 2026-12-11). On the free relay the desk falls back to the screencast at a low rate, or says why it shows none.
+2. ~~Free-tier limits~~: daily total and burst kbps, starting at 100 MB/day, 256 kbps + 2 MB burst; uploads and transfers count the same. ~~Video~~: browser video is not carried by the free relay; it works on the local and direct paths, and relayed on paid and self-hosted relays (Carl 2026-12-11). On the free relay the desk falls back to the screencast at a low rate, or says why it shows none.
 3. ~~Pairing~~: short codes, wormhole style, with the QR as the same code.
 4. ~~Accounts~~: a system (signed list of a person's devices and hosts); the relay account is the system's.
 5. Deploying `dun-relay` to hz (public) needs Carl's go-ahead.
