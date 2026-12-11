@@ -4,11 +4,13 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -456,4 +458,54 @@ func TestRealAgent(t *testing.T) {
 		t.Fatalf("session/new: %s", g.Error)
 	}
 	t.Logf("session/new: %.400s (%d notifications before it)", g.Result, len(seen))
+}
+
+func TestLoginDesksAndFiles(t *testing.T) {
+	s, hs := newTestServer(t)
+	s.Home = t.TempDir()
+	s.Desk = fstest.MapFS{"index.html": {Data: []byte("<desk>")}, "assets/a.js": {Data: []byte("js")}}
+	get := func(path string, cookie *http.Cookie) (int, string) {
+		req, _ := http.NewRequest("GET", hs.URL+path, nil)
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		b, _ := io.ReadAll(r.Body)
+		return r.StatusCode, string(b)
+	}
+	if c, b := get("/some/route", nil); c != 200 || b != "<desk>" {
+		t.Fatalf("a desk route: %d %q", c, b)
+	}
+	if c, b := get("/assets/a.js", nil); c != 200 || b != "js" {
+		t.Fatalf("an asset: %d %q", c, b)
+	}
+	if r, _ := http.Post(hs.URL+"/login", "text/plain", strings.NewReader("nope")); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("a wrong token: %d", r.StatusCode)
+	}
+	r, err := http.Post(hs.URL+"/login", "application/x-www-form-urlencoded", strings.NewReader("token=tok"))
+	if err != nil || r.StatusCode != http.StatusNoContent || len(r.Cookies()) != 1 || !r.Cookies()[0].HttpOnly {
+		t.Fatalf("login: %v %+v", err, r)
+	}
+	ck := r.Cookies()[0]
+	if c, _ := get("/desks", nil); c != http.StatusUnauthorized {
+		t.Fatalf("/desks without the cookie: %d", c)
+	}
+	req, _ := http.NewRequest("PUT", hs.URL+"/desks/Main", strings.NewReader(`{"tree":1}`))
+	req.AddCookie(ck)
+	if r, err := http.DefaultClient.Do(req); err != nil || r.StatusCode != http.StatusNoContent {
+		t.Fatalf("put: %v %+v", err, r)
+	}
+	if c, b := get("/desks/Main", ck); c != 200 || b != `{"tree":1}` {
+		t.Fatalf("get: %d %q", c, b)
+	}
+	if c, b := get("/desks", ck); c != 200 || strings.TrimSpace(b) != `["Main"]` {
+		t.Fatalf("list: %d %q", c, b)
+	}
+	if c, _ := get("/desks/..%2Fx", ck); c != http.StatusBadRequest {
+		t.Fatalf("a bad name: %d", c)
+	}
 }

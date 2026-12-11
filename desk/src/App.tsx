@@ -1,0 +1,194 @@
+import { useEffect, useRef, useState } from "react";
+import * as keys from "./keys";
+import { status } from "./session";
+import * as store from "./store";
+import { Switcher } from "./Switcher";
+import { HostsTile } from "./tiles/HostsTile";
+import { SessionTile } from "./tiles/SessionTile";
+import * as wm from "./wm";
+
+export function App() {
+  const authed = store.useStore((s) => s.authed);
+  const error = store.useStore((s) => s.error);
+  useEffect(() => {
+    void store.boot();
+    const h = (e: KeyboardEvent) => keys.onKeyDown(e);
+    window.addEventListener("keydown", h, true);
+    return () => window.removeEventListener("keydown", h, true);
+  }, []);
+  if (authed === false) return <Login />;
+  if (authed === null) return <div className="center muted">{error ?? "Connecting to the gateway…"}</div>;
+  return <Desk />;
+}
+
+function Login() {
+  const [token, setToken] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <div className="center">
+      <form
+        className="login"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setErr(await store.login(token.trim()));
+        }}
+      >
+        <h1>dun-acp</h1>
+        <label htmlFor="token">This gateway's token</label>
+        <input id="token" type="password" autoFocus value={token} onChange={(e) => setToken(e.target.value)} />
+        <p className="muted small">
+          On the gateway's host, <span className="mono">dun-acp token</span> prints it. It is kept in an HttpOnly cookie.
+        </p>
+        {err && <p className="err">{err}</p>}
+        <button className="primary" type="submit" disabled={!token.trim()}>
+          Log in
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function Desk() {
+  const layout = store.useStore((s) => s.layout);
+  const mode = store.useStore((s) => s.mode);
+  const switcher = store.useStore((s) => s.switcher);
+  const toast = store.useStore((s) => s.toast);
+  const host = store.useStore((s) => s.host);
+  const n = store.useStore((s) => Object.keys(s.sessions).length);
+  const zoomed = layout.zoom ? wm.findLeaf(layout, layout.zoom) : undefined;
+  return (
+    <div className={"desk" + (mode ? " moding" : "")}>
+      <header>
+        <strong>dun-acp</strong>
+        <nav aria-label="Desks">
+          <button className="deskTab on">Main</button>
+        </nav>
+        <span className="grow" />
+        <button className="switch" onClick={() => store.set({ switcher: true })}>
+          <span>Switch to…</span>
+          <kbd>{navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K"}</kbd>
+        </button>
+        <span className="muted">
+          {host} · {n} session{n === 1 ? "" : "s"}
+        </span>
+      </header>
+      <main>
+        {!layout.root && (
+          <div className="center muted">
+            Nothing open. <button onClick={() => store.openHosts("tab")}>Hosts &amp; agents</button>
+          </div>
+        )}
+        {zoomed ? <Tile leaf={zoomed} /> : layout.root && <NodeView node={layout.root} />}
+      </main>
+      <footer>
+        <span>
+          <kbd>Shift Shift</kbd> window mode: <kbd>h j k l</kbd> focus, <kbd>H J K L</kbd> move, <kbd>f</kbd> zoom, <kbd>r</kbd> resize
+        </span>
+        <span>
+          <kbd>{navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K"}</kbd> switch
+        </span>
+      </footer>
+      {mode && (
+        <div className="keybar" role="status">
+          <strong>{mode === "resize" ? "RESIZE" : "WINDOW"}</strong>
+          {(mode === "resize" ? keys.resizeHints : keys.windowHints).map(([k, d]) => (
+            <span key={k}>
+              <kbd>{k}</kbd> {d}
+            </span>
+          ))}
+        </div>
+      )}
+      {switcher && <Switcher />}
+      {toast && (
+        <div className="toast" role="status">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function NodeView({ node }: { node: wm.Node }) {
+  if (node.t === "leaf") return <Tile leaf={node} />;
+  return (
+    <div className={"split " + node.dir}>
+      {node.kids.map((k, i) => (
+        <SplitChild key={k.id} split={node} i={i} kid={k} />
+      ))}
+    </div>
+  );
+}
+
+function SplitChild({ split, i, kid }: { split: wm.Split; i: number; kid: wm.Node }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const onDown = (e: React.PointerEvent) => {
+    const parent = ref.current?.parentElement;
+    if (!parent) return;
+    e.preventDefault();
+    const box = parent.getBoundingClientRect();
+    const start = split.sizes.slice(0, i).reduce((a, b) => a + b, 0);
+    const move = (ev: PointerEvent) => {
+      const pos = split.dir === "row" ? (ev.clientX - box.left) / box.width : (ev.clientY - box.top) / box.height;
+      store.layout((l) => wm.drag(l, split.id, i, pos - start));
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      document.body.classList.remove("dragging");
+    };
+    document.body.classList.add("dragging");
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+  return (
+    <>
+      <div ref={ref} className="kid" style={{ flex: `${split.sizes[i]} 1 0` }}>
+        <NodeView node={kid} />
+      </div>
+      {i < split.kids.length - 1 && <div className={"gap " + split.dir} role="separator" aria-label="Resize" onPointerDown={onDown} />}
+    </>
+  );
+}
+
+function Tile({ leaf }: { leaf: wm.Leaf }) {
+  const focused = store.useStore((s) => s.layout.focus === leaf.id);
+  const wins = store.useStore((s) => s.wins);
+  const sessions = store.useStore((s) => s.sessions);
+  const host = store.useStore((s) => s.host);
+  const zoom = store.useStore((s) => s.layout.zoom);
+  const active = leaf.tabs[leaf.active];
+  const win = wins[active];
+  const titleOf = (id: string) => {
+    const w = wins[id];
+    if (!w) return "…";
+    if (w.kind === "hosts") return "Hosts & agents";
+    return `${w.agent} @ ${host}`;
+  };
+  const dotOf = (id: string) => {
+    const w = wins[id];
+    if (w?.kind !== "session") return "none";
+    const s = sessions[w.sessionId];
+    return s ? status(s) : "disconnected";
+  };
+  return (
+    <section className={"tile" + (focused ? " focused" : "")} onPointerDown={() => store.layout((l) => wm.focus(l, leaf.id))} aria-label={titleOf(active)}>
+      <div className="tabs" role="tablist">
+        {leaf.tabs.map((id) => (
+          <button key={id} role="tab" aria-selected={id === active} className={id === active ? "tab on" : "tab"} onClick={() => store.focusWin(id)}>
+            <span className={"dot " + dotOf(id)} />
+            {titleOf(id)}
+            {wins[id]?.kind === "session" && id === active && <span className="mono muted small"> {(wins[id] as any).cwd}</span>}
+          </button>
+        ))}
+        <span className="grow" />
+        <button className="tbtn" onClick={() => store.layout((l) => (l.focus === leaf.id ? wm.toggleZoom(l) : wm.toggleZoom(wm.focus(l, leaf.id))))}>
+          {zoom === leaf.id ? "Unzoom" : "Zoom"}
+        </button>
+        <button className="tbtn" aria-label="Close" onClick={() => store.closeWin(active)}>
+          ×
+        </button>
+      </div>
+      <div className="body">{!win ? null : win.kind === "hosts" ? <HostsTile /> : <SessionTile sessionId={win.sessionId} />}</div>
+    </section>
+  );
+}

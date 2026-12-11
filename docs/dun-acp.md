@@ -308,6 +308,64 @@ mode 0600, made on first use); `dun-acp agents` lists the agents file.
   `TestRealAgent` against a real agent; it passed against dun on
   2026-12-10.
 
+## The desk as built (step 2, first cut)
+
+Code: `desk/` (React 19, Vite, TypeScript); `make desk` builds it into
+`internal/acpgw/deskdist`, which `make dun-acp` embeds (`-tags release`);
+`serve --desk desk/dist` serves a build from disk; `make test-desk` runs its
+type check and unit tests. In development, `pnpm dev` in `desk/` proxies to
+a gateway on 127.0.0.1:7477 started with `--origin http://localhost:5173`.
+
+- `wm.ts`: the split tree and its operations (focus by geometry, move with
+  swap and edge-out, split, tabs, close, resize, drag, zoom), pure and
+  unit-tested.
+- `acp.ts`: an ACP connection per agent, reconnecting with backoff;
+  `store.ts` reattaches every session on reconnect with `session/load`.
+- `session.ts`: a session folded from `session/update` (messages, thoughts,
+  tool calls with diffs described, plan, modes, commands) and the
+  gateway's `_dunacp/` notifications.
+- Tiles: hosts and agents (a working directory and New session per agent),
+  sessions (log, permission questions in the tile with the narrowest allow
+  as the primary action on the right, prompt, Stop, mode). Window mode and
+  the switcher as designed.
+- The gateway serves the desk's files without the token, asks for it once
+  (`POST /login` sets an HttpOnly, SameSite=Strict cookie) and stores desks
+  (`/desks/<name>`, JSON the gateway does not read).
+- Checked end to end in headless Chrome against a fake agent: log in, a new
+  session, a prompt, a permission question answered, window mode focus and
+  move, the switcher, and a reload that brings the desk back and reattaches
+  the session from the gateway's log.
+
+Not yet: several desks in the header, elicitation forms, rendered
+Markdown, slash-command completion, and sign-in.
+
+### Sign-in with OIDC (planned)
+
+Carl 2026-12-10: "Login via oicd? Ask aw4 it just implemented this." aw4
+(internal/server/oidc.go, copied from hz) and dund (internal/dundapi/oidc.go)
+both sign people in with Zitadel. dun-acp takes dund's shape, which suits a
+gateway with no safe place for a secret:
+
+- **PKCE with no client secret** (a public app; client id in the token
+  request body), state and nonce per login, the ID token checked for the
+  audience, the nonce and a verified email.
+- **Who may sign in**: a list of emails, and optionally groups (from the
+  groups claim) and email domains, as aw4 has. Half the settings is a
+  startup error, never an open gateway.
+- **A preflight**: at startup, probe the provider's authorize endpoint with
+  the client id and callback (a 302 is good; a 400 means the app or the
+  redirect URI is missing), as corrallm does and aw4 lacks.
+- **The session**: an opaque random cookie (HttpOnly, SameSite=Lax for the
+  provider's redirect back), its SHA-256 kept in a file store in the
+  gateway's home, with logout.
+- **Shared code**: dund's OIDC moves into a package both use, rather than
+  a third copy.
+- **The token stays**, for scripts and for gateways behind the desk's: only
+  the gateway serving the desk signs people in, and it holds the tokens of
+  the gateways it relays, which never see the browser.
+- **Open**: a Zitadel app for dun-acp (a PKCE public app, with each desk
+  origin's callback registered) needs Carl's go-ahead to create it.
+
 ## Build order
 
 1. **Gateway, one host:**

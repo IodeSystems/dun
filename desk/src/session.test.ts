@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import { applyInfo, applyUpdate, newSession, status } from "./session";
+
+const text = (t: string) => ({ type: "text", text: t });
+
+describe("session", () => {
+  it("joins chunks of one kind and keeps tool calls in order", () => {
+    let s = newSession("s1", "dun", "/w");
+    s = applyUpdate(s, { sessionUpdate: "user_message_chunk", content: text("fix it") });
+    s = applyUpdate(s, { sessionUpdate: "agent_thought_chunk", content: text("hmm ") });
+    s = applyUpdate(s, { sessionUpdate: "agent_thought_chunk", content: text("ok") });
+    s = applyUpdate(s, { sessionUpdate: "tool_call", toolCallId: "t1", title: "read a.go", kind: "read", status: "pending" });
+    s = applyUpdate(s, { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" });
+    s = applyUpdate(s, { sessionUpdate: "agent_message_chunk", content: text("Done") });
+    s = applyUpdate(s, { sessionUpdate: "agent_message_chunk", content: text(".") });
+    expect(s.items).toEqual([
+      { kind: "user", text: "fix it" },
+      { kind: "thought", text: "hmm ok" },
+      { kind: "tool", id: "t1" },
+      { kind: "agent", text: "Done." },
+    ]);
+    expect(s.tools.t1.status).toBe("completed");
+    expect(s.tools.t1.title).toBe("read a.go");
+  });
+
+  it("describes diffs and keeps the plan, modes and commands", () => {
+    let s = newSession("s1", "dun", "/w");
+    s = applyInfo(s, { modes: { currentModeId: "code", availableModes: [{ id: "code", name: "Code" }] } });
+    s = applyUpdate(s, {
+      sessionUpdate: "tool_call",
+      toolCallId: "t2",
+      title: "edit",
+      content: [{ type: "diff", path: "/w/a.go", oldText: "a\nb", newText: "a\nb\nc" }],
+    });
+    s = applyUpdate(s, { sessionUpdate: "plan", entries: [{ content: "step", status: "in_progress" }] });
+    s = applyUpdate(s, { sessionUpdate: "available_commands_update", availableCommands: [{ name: "plan" }] });
+    s = applyUpdate(s, { sessionUpdate: "current_mode_update", currentModeId: "ask" });
+    expect(s.tools.t2.content).toEqual(["/w/a.go: 2 → 3 lines"]);
+    expect(s.plan[0].status).toBe("in_progress");
+    expect(s.commands[0].name).toBe("plan");
+    expect(s.mode).toBe("ask");
+    expect(s.modes[0].name).toBe("Code");
+  });
+
+  it("says what state it is in", () => {
+    const s = newSession("s1", "dun", "/w");
+    expect(status(s)).toBe("idle");
+    expect(status({ ...s, working: true })).toBe("working");
+    expect(status({ ...s, working: true, ask: { method: "m", params: {}, answer: () => {} } })).toBe("waiting");
+    expect(status({ ...s, connected: false })).toBe("disconnected");
+    expect(status({ ...s, ended: "the agent exited" })).toBe("ended");
+  });
+});

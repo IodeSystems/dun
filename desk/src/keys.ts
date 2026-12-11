@@ -1,0 +1,123 @@
+// The desk's keys: Ctrl+K (Cmd+K) for the switcher, and window mode,
+// entered by pressing Shift twice, with i3's bindings (docs/dun-acp.md).
+
+import * as store from "./store";
+import * as wm from "./wm";
+
+const DOUBLE_SHIFT_MS = 350;
+const arrows: Record<string, wm.Dir> = { ArrowLeft: "h", ArrowDown: "j", ArrowUp: "k", ArrowRight: "l" };
+
+let lastShift = 0;
+
+/** The focused tile's active window. */
+export function focusedWin(): string | undefined {
+  const st = store.get();
+  const leaf = wm.findLeaf(st.layout, st.layout.focus);
+  return leaf?.tabs[leaf.active];
+}
+
+function dirOf(e: KeyboardEvent): { d: wm.Dir; shift: boolean } | null {
+  if (arrows[e.key]) return { d: arrows[e.key], shift: e.shiftKey };
+  const k = e.key;
+  if ("hjkl".includes(k) && k.length === 1) return { d: k as wm.Dir, shift: false };
+  if ("HJKL".includes(k) && k.length === 1) return { d: k.toLowerCase() as wm.Dir, shift: true };
+  return null;
+}
+
+export function onKeyDown(e: KeyboardEvent) {
+  const st = store.get();
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    store.set({ switcher: !st.switcher, mode: null });
+    return;
+  }
+  if (st.switcher) return; // the switcher has the keys
+
+  if (e.key === "Shift") {
+    if (e.repeat) return;
+    const now = performance.now();
+    if (lastShift && now - lastShift < DOUBLE_SHIFT_MS) {
+      lastShift = 0;
+      store.set({ mode: st.mode ? null : "window" });
+    } else lastShift = now;
+    return;
+  }
+  lastShift = 0;
+  if (!st.mode) return;
+
+  // Window mode owns every key until it ends.
+  e.preventDefault();
+  e.stopPropagation();
+  const dir = dirOf(e);
+
+  if (st.mode === "resize") {
+    if (e.key === "Escape" || e.key === "Enter") store.set({ mode: "window" });
+    else if (dir) store.layout((l) => wm.resize(l, dir.d));
+    return;
+  }
+
+  if (e.key === "Escape" || e.key === "Enter") {
+    store.set({ mode: null });
+    return;
+  }
+  if (dir) {
+    store.layout((l) => (dir.shift ? wm.move(l, dir.d) : wm.focusDir(l, dir.d)));
+    return;
+  }
+  switch (e.key) {
+    case "Tab":
+      store.layout(wm.focusLast);
+      return;
+    case "f":
+      store.layout(wm.toggleZoom);
+      return;
+    case "r":
+      store.set({ mode: "resize" });
+      return;
+    case "[":
+      store.layout((l) => wm.cycleTab(l, -1));
+      return;
+    case "]":
+      store.layout((l) => wm.cycleTab(l, 1));
+      return;
+    case "q": {
+      const w = focusedWin();
+      if (w) store.closeWin(w);
+      return;
+    }
+    case "n":
+    case "v":
+    case "s":
+      // New things are picked in the switcher; v and s say where they go.
+      pendingSplit = e.key === "s" ? "down" : e.key === "v" ? "right" : "tab";
+      store.set({ mode: null, switcher: true });
+      return;
+  }
+}
+
+/** Where the switcher's next choice opens, set by n, v and s in window mode. */
+export let pendingSplit: "tab" | "right" | "down" | null = null;
+export function takeSplit(fallback: "tab" | "right" | "down"): "tab" | "right" | "down" {
+  const s = pendingSplit ?? fallback;
+  pendingSplit = null;
+  return s;
+}
+
+export const windowHints: [string, string][] = [
+  ["h j k l / arrows", "focus"],
+  ["H J K L / Shift arrows", "move tile"],
+  ["Tab", "last tile"],
+  ["f", "zoom"],
+  ["r", "resize"],
+  ["v / s", "split right / down"],
+  ["n", "new here"],
+  ["[ ]", "prev / next tab"],
+  ["q", "close"],
+  ["Esc / Enter / Shift Shift", "back to typing"],
+];
+
+export const resizeHints: [string, string][] = [
+  ["l j / → ↓", "grow"],
+  ["h k / ← ↑", "shrink"],
+  ["Esc / Enter", "back to window mode"],
+];

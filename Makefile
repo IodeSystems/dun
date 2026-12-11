@@ -47,7 +47,7 @@ DUN_BIN := $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/dun/dun
 # Where `make web` installs the built client that dund serves (--web-root).
 WEB_ROOT := $(if $(XDG_DATA_HOME),$(XDG_DATA_HOME),$(HOME)/.local/share)/dun/web
 
-.PHONY: doctor fresh-build build install install-launcher run test test-clients test-pinned test-changed test-pkg clean schema web ux webapp notices dist stage release sign-release site site-push
+.PHONY: doctor fresh-build build install install-launcher run test test-clients test-desk test-pinned test-changed test-pkg clean schema web ux webapp desk dun-acp notices dist stage release sign-release site site-push
 
 doctor: ## check the toolchain to build and test, each tool run, not just found; FIX=1 installs it (apt or brew); RELEASE=1 adds the release and site tools (tools/doctor.sh)
 	@tools/doctor.sh $(if $(FIX),--fix) $(if $(RELEASE),--release)
@@ -97,6 +97,9 @@ test-clients: ## mcpx conformance: fixtures, Python + JS runtimes, generated-mod
 	go test -count=1 ./internal/mcpx/protocol/... ./internal/mcpx/crosscheck/...
 	cd clients/python && python3 -I -B -m unittest discover -s tests -t .
 	cd clients/js && node --test test/*.test.js
+
+test-desk: ## dun-acp's desk (desk/): type check and unit tests (pnpm, node)
+	cd desk && pnpm install --frozen-lockfile && pnpm run typecheck && pnpm run test
 
 # While working: test only what a change touches (tools/test-changed.sh).
 # Run the full `make test` once, before a merge.
@@ -150,6 +153,13 @@ RELEASE_TARGETS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
 RELEASE_URL     := https://github.com/IodeSystems/dun/releases/download/$(RELEASE_VERSION)
 RELEASE_LDFLAGS := -s -w -X main.version=$(RELEASE_VERSION) -X main.channel=release
 RELEASE_SUMMARY ?=
+
+desk: ## dun-acp's desk (desk/) → internal/acpgw/deskdist, which dun-acp's release build embeds (pnpm, node)
+	cd desk && pnpm install --frozen-lockfile && pnpm run build
+	rm -rf internal/acpgw/deskdist && cp -r desk/dist internal/acpgw/deskdist
+
+dun-acp: desk ## ./dun-acp with the desk built in (docs/dun-acp.md)
+	go build -tags release -o dun-acp ./cmd/dun-acp
 
 webapp: ## the web app (mobile/, exported for the web) → internal/dundapi/webdist, which a release build embeds (pnpm, node)
 	@tools/doctor.sh webapp >/dev/null || tools/doctor.sh webapp

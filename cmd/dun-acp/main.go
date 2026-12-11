@@ -23,10 +23,11 @@ import (
 
 const usage = `dun-acp: a desk of ACP agents on many hosts.
 
-  dun-acp serve [--addr 127.0.0.1:7477] [--origin URL]...
+  dun-acp serve [--addr 127.0.0.1:7477] [--desk DIR] [--origin URL]...
       Run this host's gateway: the agents in agents.json, each at
       /a/<name>/acp (ACP over WebSocket, transport RFD revision %s),
-      and the list at /agents. Every request needs the token.
+      and the list at /agents, and the desk at /. Every request but the
+      desk's own files needs the token; the desk asks for it once.
   dun-acp token
       Print the gateway's token (made on first use).
   dun-acp agents
@@ -77,6 +78,7 @@ func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
 func serve(dir string, args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	addr := fs.String("addr", "127.0.0.1:7477", "where to listen; a non-loopback address is reachable by others, token or not")
+	desk := fs.String("desk", "", "serve the desk from this built directory (desk/dist) instead of the one built in")
 	var origins multi
 	fs.Var(&origins, "origin", "a page origin (scheme://host:port) allowed to connect, beside the gateway's own; repeatable")
 	_ = fs.Parse(args)
@@ -92,6 +94,15 @@ func serve(dir string, args []string) error {
 	}
 	s := acpgw.NewServer(cfg, tok, log.Printf)
 	s.Origins = origins
+	s.Home = dir
+	if *desk != "" {
+		if _, err := os.Stat(filepath.Join(*desk, "index.html")); err != nil {
+			return fmt.Errorf("--desk %s: no index.html", *desk)
+		}
+		s.Desk = os.DirFS(*desk)
+	} else if d, ok := acpgw.EmbeddedDesk(); ok {
+		s.Desk = d
+	}
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
 		return err

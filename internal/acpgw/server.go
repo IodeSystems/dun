@@ -1,16 +1,20 @@
 package acpgw
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +37,11 @@ type Server struct {
 	// as "scheme://host:port".
 	Origins []string
 	Logf    func(string, ...any)
+	// Desk is the desk's built files (index.html at its root); nil serves
+	// a page saying it is not built.
+	Desk fs.FS
+	// Home holds desks/ (each desk's layout); "" stores none.
+	Home string
 
 	mu     sync.Mutex
 	agents map[string]*Agent
@@ -80,11 +89,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveAgents(w, r)
 	case strings.HasPrefix(r.URL.Path, "/a/") && strings.HasSuffix(r.URL.Path, "/acp"):
 		s.serveACP(w, r, strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/a/"), "/acp"))
-	case r.URL.Path == "/":
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_, _ = w.Write([]byte("dun-acp gateway. The desk is not built yet; agents: /agents, ACP: /a/<agent>/acp (WebSocket).\n"))
+	case r.URL.Path == "/login":
+		s.serveLogin(w, r)
+	case r.URL.Path == "/desks" || strings.HasPrefix(r.URL.Path, "/desks/"):
+		s.serveDesks(w, r)
 	default:
-		http.NotFound(w, r)
+		s.serveDesk(w, r)
 	}
 }
 
@@ -155,10 +165,14 @@ func (s *Server) serveAgents(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.gate(w, r); !ok {
 		return
 	}
+	home, _ := os.UserHomeDir()
+	host, _ := os.Hostname()
 	out := struct {
 		RFDRevision string      `json:"rfdRevision"`
+		Host        string      `json:"host"` // this host's name
+		Home        string      `json:"home"` // a default working directory for new sessions
 		Agents      []AgentInfo `json:"agents"`
-	}{RFDRevision: RFDRevision, Agents: []AgentInfo{}}
+	}{RFDRevision: RFDRevision, Host: host, Home: home, Agents: []AgentInfo{}}
 	for _, n := range s.names {
 		a := s.agents[n]
 		a.mu.Lock()
@@ -328,4 +342,147 @@ func (c *conn) serve(a *Agent) {
 		}
 		a.fromClient(c, m)
 	}
+}
+
+// serveLogin trades the token for a cookie: POST /login with the token as
+// the form value "token" or the body. The desk's page asks for it; the
+// cookie is HttpOnly, so the page's script never holds the token after.
+func (s *Server) serveLogin(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		http.Error(w, "POST the token", http.StatusMethodNotAllowed)
+		return
+	}
+	if !s.originOK(r) {
+		http.Error(w, "origin not allowed", http.StatusForbidden)
+		return
+	}
+	b, _ := io.ReadAll(io.LimitReader(r.Body, 4096))
+	t := strings.TrimSpace(string(b))
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
+		if v, err := url.ParseQuery(string(b)); err == nil {
+			t = strings.TrimSpace(v.Get("token"))
+		}
+	}
+	if t == "" || subtle.ConstantTimeCompare([]byte(t), []byte(s.Token)) != 1 {
+		http.Error(w, "that is not this gateway's token (dun-acp token prints it)", http.StatusUnauthorized)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: TokenCookie, Value: s.Token, Path: "/", HttpOnly: true,
+		SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil, MaxAge: 400 * 24 * 3600})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+var deskName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$`)
+
+// maxDesk bounds one desk's stored layout.
+const maxDesk = 1 << 20
+
+// serveDesks stores desks' layouts, which the gateway does not read:
+// GET /desks lists them, GET and PUT /desks/<name> read and write one,
+// DELETE removes it.
+func (s *Server) serveDesks(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.gate(w, r); !ok {
+		return
+	}
+	if s.Home == "" {
+		http.Error(w, "this gateway stores no desks", http.StatusNotFound)
+		return
+	}
+	dir := filepath.Join(s.Home, "desks")
+	name := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/desks"), "/")
+	if name == "" {
+		if r.Method != http.MethodGet {
+			http.Error(w, "GET /desks", http.StatusMethodNotAllowed)
+			return
+		}
+		names := []string{}
+		ents, _ := os.ReadDir(dir)
+		for _, e := range ents {
+			if n, ok := strings.CutSuffix(e.Name(), ".json"); ok && deskName.MatchString(n) {
+				names = append(names, n)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(names)
+		return
+	}
+	if !deskName.MatchString(name) {
+		http.Error(w, "a desk's name: letters, digits, space, '.', '_' and '-', up to 64", http.StatusBadRequest)
+		return
+	}
+	p := filepath.Join(dir, name+".json")
+	switch r.Method {
+	case http.MethodGet:
+		b, err := os.ReadFile(p)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(b)
+	case http.MethodPut:
+		b, err := io.ReadAll(io.LimitReader(r.Body, maxDesk+1))
+		if err != nil || len(b) > maxDesk || !json.Valid(b) {
+			http.Error(w, "a desk is JSON, up to 1 MiB", http.StatusBadRequest)
+			return
+		}
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		tmp := p + ".tmp"
+		if err := os.WriteFile(tmp, b, 0o600); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if err := os.Rename(tmp, p); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	case http.MethodDelete:
+		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		w.Header().Set("Allow", "GET, PUT, DELETE")
+		http.Error(w, "GET, PUT or DELETE", http.StatusMethodNotAllowed)
+	}
+}
+
+// serveDesk serves the desk's files, which hold nothing secret: index.html
+// for any path that is not a file, so the desk's own routes load it.
+func (s *Server) serveDesk(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "GET", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	if s.Desk == nil {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte("dun-acp gateway. The desk is not built in (make desk; or serve --desk DIR). Agents: /agents; ACP: /a/<agent>/acp over WebSocket.\n"))
+		return
+	}
+	p := strings.TrimPrefix(r.URL.Path, "/")
+	if p == "" {
+		p = "index.html"
+	}
+	if fi, err := fs.Stat(s.Desk, p); err != nil || fi.IsDir() {
+		p = "index.html"
+	}
+	b, err := fs.ReadFile(s.Desk, p)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if p == "index.html" {
+		w.Header().Set("Cache-Control", "no-cache")
+	} else if strings.HasPrefix(p, "assets/") {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable") // hashed names
+	}
+	http.ServeContent(w, r, p, time.Time{}, bytes.NewReader(b))
 }

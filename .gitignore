@@ -26,3 +26,8 @@ dun.local.json
 
 # local settings and secrets (websign proposer token: websign enroll)
 .env.local
+/internal/acpgw/deskdist/
+/desk/node_modules/
+/desk/dist/
+/dun-acp
+/desk/*.tsbuildinfo
