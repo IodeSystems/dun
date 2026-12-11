@@ -10,7 +10,9 @@ import { useEffect, useRef, useState } from "react";
 import { hostPath, wsURL } from "../hosts";
 import * as store from "../store";
 import { keyDown, leaveToField, modifiers, mouseButton, toPage, typedURL, type FrameMeta } from "./input";
+import { ClaimAsk, DriverStrip } from "./Driver";
 import { pageTitles, reopen, type BrowserInfo, type BrowserWin } from "./open";
+import { noteInfo } from "./owners";
 import "./browser.css";
 
 export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolean }) {
@@ -70,6 +72,11 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
         const m = JSON.parse(ev.data);
         if (m.t === "state") {
           setInfo(m);
+          noteInfo(win.host, m);
+          // Given to another session, or released: the window follows its owner.
+          const cur = store.get().wins[win.id];
+          if (cur?.kind === "browser" && !m.gone && ((m.agent || undefined) !== cur.agent || (m.sessionId || undefined) !== cur.sessionId))
+            store.set((s) => ({ wins: { ...s.wins, [win.id]: { ...cur, agent: m.agent || undefined, sessionId: m.sessionId || undefined } } }));
           pageTitles.set(win.id, m.title || m.url);
           if (m.gone) setGone(m.gone);
         } else if (m.t === "frame") {
@@ -300,23 +307,8 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
             }}
           />
         </form>
-        {info?.agent && (
-          <span className={"bDriver " + info.driver} role="status">
-            <span className={"dot " + (info.driver === "agent" ? "working" : "idle")} />
-            {info.driver === "agent" ? `${info.agent} is driving` : "You are driving"}
-          </span>
-        )}
-        {info?.agent &&
-          (info.driver === "agent" ? (
-            <button className="primary bTake" onClick={() => send({ t: "take" })}>
-              Take over
-            </button>
-          ) : (
-            <button className="bTake" onClick={() => send({ t: "give" })}>
-              Give back
-            </button>
-          ))}
       </div>
+      {info && <DriverStrip host={win.host} info={info} send={send} />}
       <div ref={screen} className={"bScreen" + (driving ? " driving" : "")}>
         <img
           ref={img}
@@ -350,22 +342,24 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
             {note}
           </div>
         )}
-        {info?.asks.map((a) => (
-          <div key={a.id} className="bAsk" role="alertdialog" aria-label="The agent asks">
-            <strong>
-              {a.kind === "script" ? `${agent ?? "The agent"} wants to run script on ${a.origin}` : `${agent ?? "The agent"} is posting a form to ${a.origin}, a site this window has not visited`}
-            </strong>
-            <pre className="mono">{a.detail}</pre>
-            <div className="bAskBtns">
-              <button onClick={() => send({ t: "answer", id: a.id, choice: "refuse" })}>Refuse</button>
-              <span className="grow" />
-              <button onClick={() => send({ t: "answer", id: a.id, choice: "site" })}>Allow for this site</button>
-              <button className="primary" onClick={() => send({ t: "answer", id: a.id, choice: "once" })}>
-                Allow once
-              </button>
+        {info?.asks.map((a) =>
+          a.kind === "claim" ? (
+            <ClaimAsk key={a.id} host={win.host} ask={a} send={send} />
+          ) : (
+            <div key={a.id} className="bAsk" role="alertdialog" aria-label="The agent asks">
+              <strong>{a.kind === "script" ? `${agent ?? "The agent"} wants to run script on ${a.origin}` : `${agent ?? "The agent"} is posting a form to ${a.origin}, a site this window has not visited`}</strong>
+              <pre className="mono">{a.detail}</pre>
+              <div className="bAskBtns">
+                <button onClick={() => send({ t: "answer", id: a.id, choice: "refuse" })}>Refuse</button>
+                <span className="grow" />
+                <button onClick={() => send({ t: "answer", id: a.id, choice: "site" })}>Allow for this site</button>
+                <button className="primary" onClick={() => send({ t: "answer", id: a.id, choice: "once" })}>
+                  Allow once
+                </button>
+              </div>
             </div>
-          </div>
-        ))}
+          ),
+        )}
       </div>
     </div>
   );

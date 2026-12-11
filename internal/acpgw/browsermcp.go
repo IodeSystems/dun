@@ -162,8 +162,9 @@ func (h *browserHub) binding(secret string) (mcpBinding, bool) {
 
 // noteBrowser is the notification that tells a session's desks about its
 // browser window: on the agent's first use ("opened") and when it asks the
-// person something ("ask"). A desk not showing the window opens it beside
-// the session.
+// person something ("ask"); a desk not showing the window opens it beside
+// the session. Also when the session is given a window ("given") or loses
+// it ("lost", browserowner.go), for the desks' record of who owns what.
 const noteBrowser = "_dunacp/browser"
 
 // announce tells w's session's desks about it.

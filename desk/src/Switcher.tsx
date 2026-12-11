@@ -3,6 +3,7 @@ import { browserRows } from "./browser/open";
 import { basename, editorWins, openFile, openFiles } from "./editor/open";
 import * as editor from "./editor/state";
 import { matchHost, winSessionKey } from "./hosts";
+import { WinIdentIcon } from "./Ident";
 import * as keys from "./keys";
 import { closeOnPhone } from "./phone/actions";
 import { status, type Status } from "./session";
@@ -172,6 +173,7 @@ export function Switcher() {
           {rows.map((r, i) => (
             <button key={r.id ?? r.kind + r.label + r.detail} role="option" aria-selected={i === cur} className={i === cur ? "srow on" : "srow"} onClick={() => run(r, "tab")}>
               <span className={"dot " + (r.status ?? "none")} />
+              {r.id && <WinIdentIcon win={st.wins[r.id]} />}
               <span className="label">{r.label}</span>
               <span className="detail mono">{r.detail}</span>
               <span className="kind">{r.kind}</span>

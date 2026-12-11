@@ -3,6 +3,7 @@ import { BrowserTile } from "./browser/BrowserTile";
 import { Finder } from "./editor/Finder";
 import * as editor from "./editor/state";
 import { winSessionKey, winTitle } from "./hosts";
+import { identStyle, useWinIdent, WinIdentIcon } from "./Ident";
 import * as keys from "./keys";
 import { PHONE_QUERY } from "./phone/model";
 import { Phone } from "./phone/Phone";
@@ -196,6 +197,7 @@ function Tile({ leaf }: { leaf: wm.Leaf }) {
   editor.useTick(); // editors' unsaved marks
   const active = leaf.tabs[leaf.active];
   const win = wins[active];
+  const ident = identStyle(useWinIdent(win)); // the session's colour (Ident.tsx)
   const titleOf = (id: string) => winTitle(wins[id], host);
   const dotOf = (id: string) => {
     const w = wins[id];
@@ -205,11 +207,12 @@ function Tile({ leaf }: { leaf: wm.Leaf }) {
     return s ? status(s) : "disconnected";
   };
   return (
-    <section className={"tile" + (focused ? " focused" : "")} onPointerDown={() => store.layout((l) => wm.focus(l, leaf.id))} aria-label={titleOf(active)}>
+    <section className={"tile" + (focused ? " focused" : "") + ident.className} style={ident.style} onPointerDown={() => store.layout((l) => wm.focus(l, leaf.id))} aria-label={titleOf(active)}>
       <div className="tabs" role="tablist">
         {leaf.tabs.map((id) => (
           <button key={id} role="tab" aria-selected={id === active} className={id === active ? "tab on" : "tab"} onClick={() => store.focusWin(id)}>
             <span className={"dot " + dotOf(id)} />
+            <WinIdentIcon win={wins[id]} />
             {titleOf(id)}
             {wins[id]?.kind === "session" && id === active && <span className="mono muted small"> {(wins[id] as any).cwd}</span>}
           </button>

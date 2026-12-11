@@ -7,6 +7,7 @@
 import { hostPath } from "../hosts";
 import * as store from "../store";
 import * as wm from "../wm";
+import { refresh as refreshOwners } from "./owners";
 
 export type BrowserWin = Extract<store.Win, { kind: "browser" }>;
 
@@ -21,7 +22,9 @@ export interface BrowserInfo {
   driver: "agent" | "person";
   agent?: string;
   sessionId?: string;
-  asks: { id: string; kind: "script" | "post"; origin: string; detail: string }[];
+  asks: { id: string; kind: "script" | "post" | "claim"; origin: string; detail: string; agent?: string; sessionId?: string }[];
+  acts: number; // the owner's tool calls so far (browserowner.go)
+  acting: boolean; // one is running now
   width: number;
   height: number;
   gone?: string;
@@ -82,6 +85,8 @@ export async function openSessionBrowser(workspace: string, agent: string, sessi
  * a toast says so.
  */
 export function onBrowserNote(host: string, agent: string, p: { sessionId: string; browserId: string; reason?: string }) {
+  void refreshOwners(host); // who owns which window may have changed
+  if (p.reason === "lost" || p.reason === "given") return; // the person did it, in the window
   const st = store.get();
   const shown = browserWins(st).find((w) => w.host === host && w.browser === p.browserId);
   const asking = p.reason === "ask";
@@ -127,7 +132,14 @@ export function browserRows(st: store.State) {
   for (const w of Object.values(st.wins)) {
     if (w.kind !== "session") continue;
     if (browserWins(st).some((b) => b.host === w.workspace && b.sessionId === w.sessionId && b.agent === w.agent)) continue;
-    rows.push({ kind: "window", host: w.workspace, label: `Browser: ${w.agent} @ ${w.workspace}`, detail: `the session's · ${w.cwd}`, rank: 5.6, run: (how) => void openSessionBrowser(w.workspace, w.agent, w.sessionId, how) });
+    rows.push({
+      kind: "window",
+      host: w.workspace,
+      label: `Browser: ${w.agent} @ ${w.workspace}`,
+      detail: `the session's · ${w.cwd}`,
+      rank: 5.6,
+      run: (how) => void openSessionBrowser(w.workspace, w.agent, w.sessionId, how),
+    });
   }
   for (const h of st.hosts) {
     if (h.reachable) rows.push({ kind: "window", host: h.name, label: `Browser @ ${h.name}`, detail: "a new browser window", rank: 5.7, run: (how) => void openBrowser(h.name, how) });
