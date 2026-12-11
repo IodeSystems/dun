@@ -235,6 +235,11 @@ func dialFiles(t *testing.T, hs *httptest.Server) *fsDesk {
 	if err != nil {
 		t.Fatalf("dial /fs/ws: %v", err)
 	}
+	return serveFsDesk(t, ws)
+}
+
+// serveFsDesk is a desk on the /fs/ws ws: it answers buffer requests.
+func serveFsDesk(t *testing.T, ws *websocket.Conn) *fsDesk {
 	f := &fsDesk{t: t, ws: ws, buf: map[string]string{}, got: make(chan got, 16)}
 	t.Cleanup(func() { ws.Close() })
 	go func() {

@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -23,23 +24,32 @@ import (
 
 const usage = `dun-acp: a desk of ACP agents on many hosts.
 
-  dun-acp serve [--addr 127.0.0.1:7477] [--desk DIR] [--origin URL]...
+  dun-acp serve [--addr 127.0.0.1:7477] [--name NAME] [--desk DIR] [--origin URL]...
                 [--oidc-issuer URL --oidc-client-id ID --oidc-allow EMAIL...]
       Run this host's gateway: the agents in agents.json, each at
       /a/<name>/acp (ACP over WebSocket, transport RFD revision %s),
       and the list at /agents, and the desk at /. Every request but the
       desk's own files needs the token; the desk asks for it once.
+      The hosts in hosts.json are relayed at /h/<host>/..., and /hosts
+      lists them all; --name is this host's name (default: the host's).
       With --oidc-*, people may sign in with the identity provider
       instead (a public PKCE app); the token keeps working.
   dun-acp token
       Print the gateway's token (made on first use).
   dun-acp agents
       Print the agents file's path and the agents in it.
+  dun-acp hosts
+      Print the hosts file's path and the hosts in it (never a token).
 
 Files are in $DUN_ACP_HOME, else ~/.config/dun-acp: agents.json, in the
 shape editors use:
 
   {"agent_servers": {"dun": {"command": "dun", "args": ["acp"]}}}
+
+and hosts.json, the other hosts' gateways, each with the path of a file
+holding that gateway's token (its "dun-acp token"):
+
+  {"hosts": {"box": {"url": "http://10.0.0.5:7477", "token_file": "box.token"}}}
 `
 
 func main() {
@@ -62,6 +72,8 @@ func main() {
 		}
 	case "agents":
 		err = agents(dir)
+	case "hosts":
+		err = hosts(dir)
 	case "-h", "--help", "help":
 		fmt.Printf(usage, acpgw.RFDRevision)
 	default:
@@ -82,6 +94,7 @@ func serve(dir string, args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	addr := fs.String("addr", "127.0.0.1:7477", "where to listen; a non-loopback address is reachable by others, token or not")
 	desk := fs.String("desk", "", "serve the desk from this built directory (desk/dist) instead of the one built in")
+	name := fs.String("name", "", "this host's name, as other gateways' hosts.json and the desk call it (default: the host's name)")
 	var origins multi
 	fs.Var(&origins, "origin", "a page origin (scheme://host:port) allowed to connect, beside the gateway's own; repeatable")
 	var oc acpgw.OIDCConfig
@@ -109,6 +122,23 @@ func serve(dir string, args []string) error {
 	s := acpgw.NewServer(cfg, tok, log.Printf)
 	s.Origins = origins
 	s.Home = dir
+	if *name == "" {
+		if *name, err = acpgw.DefaultName(); err != nil {
+			return err
+		}
+	}
+	if !acpgw.ValidName(*name) {
+		return fmt.Errorf("--name %q: letters, digits, '.', '_' and '-', up to 64", *name)
+	}
+	s.Name = *name
+	hostsPath := filepath.Join(dir, "hosts.json")
+	hs, err := acpgw.LoadHosts(hostsPath)
+	if err != nil {
+		return err
+	}
+	if err := s.SetHosts(hs); err != nil {
+		return fmt.Errorf("%s: %w", hostsPath, err)
+	}
 	if *desk != "" {
 		if _, err := os.Stat(filepath.Join(*desk, "index.html")); err != nil {
 			return fmt.Errorf("--desk %s: no index.html", *desk)
@@ -134,20 +164,20 @@ func serve(dir string, args []string) error {
 	if err != nil {
 		return err
 	}
-	hs := &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second}
-	log.Printf("dun-acp: gateway at http://%s, %d agents from %s; token: dun-acp token", ln.Addr(), len(cfg.Agents), cfgPath)
+	srv := &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second}
+	log.Printf("dun-acp: gateway %s at http://%s, %d agents from %s, %d other hosts; token: dun-acp token", s.Name, ln.Addr(), len(cfg.Agents), cfgPath, len(hs))
 	if len(cfg.Agents) == 0 {
 		log.Printf("dun-acp: no agents yet; add them to %s", cfgPath)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	errc := make(chan error, 1)
-	go func() { errc <- hs.Serve(ln) }()
+	go func() { errc <- srv.Serve(ln) }()
 	select {
 	case err = <-errc:
 	case <-ctx.Done():
 		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		_ = hs.Shutdown(sctx)
+		_ = srv.Shutdown(sctx)
 		cancel()
 	}
 	s.Close()
@@ -184,6 +214,27 @@ func agents(dir string) error {
 	for _, n := range cfg.Names() {
 		a := cfg.Agents[n]
 		fmt.Printf("  %s: %s %s\n", n, a.Command, strings.Join(a.Args, " "))
+	}
+	return nil
+}
+
+func hosts(dir string) error {
+	p := filepath.Join(dir, "hosts.json")
+	hs, err := acpgw.LoadHosts(p)
+	if err != nil {
+		return err
+	}
+	fmt.Println(p)
+	if len(hs) == 0 {
+		fmt.Println("  (no other hosts)")
+	}
+	names := make([]string, 0, len(hs))
+	for n := range hs {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		fmt.Printf("  %s: %s\n", n, hs[n].URL)
 	}
 	return nil
 }

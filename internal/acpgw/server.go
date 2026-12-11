@@ -42,6 +42,10 @@ type Server struct {
 	Desk fs.FS
 	// Home holds desks/ (each desk's layout); "" stores none.
 	Home string
+	// Name is this gateway's host name: /agents reports it, and
+	// /h/<Name>/<route> is served here (hosts.go). NewServer sets the
+	// host's name; serve --name overrides it.
+	Name string
 
 	oidc *signIn // signin.go; nil: sign-in is off
 
@@ -49,6 +53,10 @@ type Server struct {
 	agents map[string]*Agent
 	names  []string
 	hub    *fileHub // the file API's (files.go)
+
+	routes      []hostRoute        // host-scoped routes (hosts.go)
+	remotes     map[string]*remote // the other hosts, by name (hosts.go)
+	remoteNames []string
 }
 
 // NewServer serves cfg's agents with token.
@@ -62,6 +70,16 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 		s.agents[n] = newAgent(n, cfg.Agents[n], logf)
 		s.agents[n].files = s.hub
 	}
+	s.Name, _ = DefaultName()
+	if s.Name == "" {
+		s.Name = "local"
+	}
+	// The host-scoped routes: served here bare and at /h/<s.Name>/…,
+	// relayed to another host at /h/<host>/… (hosts.go). A new one is one
+	// line here (docs/dun-acp.md "Adding a host-scoped route").
+	s.hostRoute("/agents", s.serveAgents)
+	s.hostRoute("/a/", s.serveACPRoute)
+	s.hostRoute("/fs/", s.serveFiles)
 	return s
 }
 
@@ -89,19 +107,23 @@ func LoadOrCreateToken(dir string) (string, error) {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if rest, ok := strings.CutPrefix(r.URL.Path, "/h/"); ok {
+		s.serveHost(w, r, rest)
+		return
+	}
+	if h := s.route(r.URL.Path); h != nil {
+		h(w, r)
+		return
+	}
 	switch {
-	case r.URL.Path == "/agents":
-		s.serveAgents(w, r)
-	case strings.HasPrefix(r.URL.Path, "/a/") && strings.HasSuffix(r.URL.Path, "/acp"):
-		s.serveACP(w, r, strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/a/"), "/acp"))
+	case r.URL.Path == "/hosts":
+		s.serveHosts(w, r)
 	case r.URL.Path == "/login":
 		s.serveLogin(w, r)
 	case strings.HasPrefix(r.URL.Path, "/auth/"):
 		s.serveAuth(w, r)
 	case r.URL.Path == "/desks" || strings.HasPrefix(r.URL.Path, "/desks/"):
 		s.serveDesks(w, r)
-	case strings.HasPrefix(r.URL.Path, "/fs/"):
-		s.serveFiles(w, r)
 	default:
 		s.serveDesk(w, r)
 	}
@@ -174,18 +196,24 @@ type AgentInfo struct {
 	Init    json.RawMessage `json:"initialize,omitempty"` // the agent's initialize answer, once it ran
 }
 
+// agentsAnswer is /agents' answer.
+type agentsAnswer struct {
+	RFDRevision string      `json:"rfdRevision"`
+	Host        string      `json:"host"` // this host's name
+	Home        string      `json:"home"` // a default working directory for new sessions
+	Agents      []AgentInfo `json:"agents"`
+}
+
 func (s *Server) serveAgents(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.gate(w, r); !ok {
 		return
 	}
+	writeJSON(w, http.StatusOK, s.agentsAnswer())
+}
+
+func (s *Server) agentsAnswer() agentsAnswer {
 	home, _ := os.UserHomeDir()
-	host, _ := os.Hostname()
-	out := struct {
-		RFDRevision string      `json:"rfdRevision"`
-		Host        string      `json:"host"` // this host's name
-		Home        string      `json:"home"` // a default working directory for new sessions
-		Agents      []AgentInfo `json:"agents"`
-	}{RFDRevision: RFDRevision, Host: host, Home: home, Agents: []AgentInfo{}}
+	out := agentsAnswer{RFDRevision: RFDRevision, Host: s.Name, Home: home, Agents: []AgentInfo{}}
 	for _, n := range s.names {
 		a := s.agents[n]
 		a.mu.Lock()
@@ -196,12 +224,21 @@ func (s *Server) serveAgents(w http.ResponseWriter, r *http.Request) {
 		a.mu.Unlock()
 		out.Agents = append(out.Agents, info)
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(out)
+	return out
 }
 
 // maxMessage bounds one message from a desk (images ride in prompts).
 const maxMessage = 32 << 20
+
+// serveACPRoute serves /a/<name>/acp.
+func (s *Server) serveACPRoute(w http.ResponseWriter, r *http.Request) {
+	name, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/a/"), "/acp")
+	if !ok || strings.Contains(name, "/") {
+		http.NotFound(w, r)
+		return
+	}
+	s.serveACP(w, r, name)
+}
 
 func (s *Server) serveACP(w http.ResponseWriter, r *http.Request, name string) {
 	a := s.agents[name]
