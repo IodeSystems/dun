@@ -47,7 +47,7 @@ DUN_BIN := $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/dun/dun
 # Where `make web` installs the built client that dund serves (--web-root).
 WEB_ROOT := $(if $(XDG_DATA_HOME),$(XDG_DATA_HOME),$(HOME)/.local/share)/dun/web
 
-.PHONY: doctor fresh-build build install install-launcher run test test-clients test-desk test-pinned test-changed test-pkg test-list clean schema web ux webapp desk dun-acp notices dist stage release sign-release site site-push
+.PHONY: doctor fresh-build build install install-launcher run test test-clients test-desk test-pinned test-changed test-pkg test-list clean schema web ux webapp desk dun-acp notices dist tag stage release sign-release site site-push
 
 doctor: ## check the toolchain to build and test, each tool run, not just found; FIX=1 installs it (apt or brew); RELEASE=1 adds the release and site tools (tools/doctor.sh)
 	@tools/doctor.sh $(if $(FIX),--fix) $(if $(RELEASE),--release)
@@ -209,6 +209,9 @@ dist: webapp desk ## release builds (dun, dun-acp) + unsigned dun-manifest.json 
 # make stage VERSION=vX.Y.Z: the release builds, uploaded as a DRAFT release
 # (clients never see a draft). VERSION must be a pushed tag on HEAD, with a
 # clean tree. Again for the same version replaces the draft's files.
+tag: ## tag HEAD vX.Y.Z once ci.yml passed on it, push the tag, start release.yml (VERSION=vX.Y.Z)
+	tools/tag-release.sh "$(VERSION)"
+
 stage: ## build vX.Y.Z and upload it as a draft release (VERSION=vX.Y.Z, a pushed tag at HEAD; gh)
 	tools/stage-release.sh "$(VERSION)"
 

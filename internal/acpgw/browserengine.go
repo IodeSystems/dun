@@ -279,6 +279,9 @@ type browserProc struct {
 	cap   *capturer // its tab capture, started on first use
 }
 
+// browserStartTimeout is how long a started browser has to answer CDP.
+var browserStartTimeout = 60 * time.Second
+
 // shell reports whether it is a headless shell (no extensions): started
 // as the shell engine, or saying so in its product. The product alone is
 // not enough: chrome-headless-shell 158 says "Chrome/…", not
@@ -364,7 +367,9 @@ func launchBrowser(e engine, dataDir string, profile bool, logf func(string, ...
 		p.conn.close()
 		close(p.exited)
 	}()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	// A cold start can be slow (a snap's Chromium, a busy machine: 20s was
+	// not enough in CI); one that never answers still fails, with its stderr.
+	ctx, cancel := context.WithTimeout(context.Background(), browserStartTimeout)
 	defer cancel()
 	var v struct {
 		Product string `json:"product"`

@@ -1,6 +1,10 @@
 # A release of dun. It runs only when started by hand (workflow_dispatch),
-# never on a push or a tag: tag a commit vX.Y.Z, then
+# never on a push or a tag. The flow (Carl 2026-12-11: "ci clean => tag =>
+# release off of ci commit"): push to main; ci.yml passes on that commit;
+# tag that commit vX.Y.Z (make tag VERSION=vX.Y.Z checks ci first); then
 #   gh workflow run release.yml -f version=vX.Y.Z
+# This workflow runs no tests of its own: it refuses a tag whose commit
+# ci.yml has not passed, and builds from that commit.
 # It builds and leaves a DRAFT release with an unsigned dun-manifest.json:
 # the signing key is not in CI. The owner signs and publishes the draft on
 # their own machine: make release
@@ -19,11 +23,12 @@ on:
 
 permissions:
   contents: write # gh release create
+  actions: read # ci.yml's runs: did it pass on this commit
 
 jobs:
   release:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45 # tests (20) + web build + the draft
+    timeout-minutes: 30 # web build + the draft (the tests are ci.yml's)
     env:
       VERSION: ${{ inputs.version }} # used as "$VERSION": never pasted into a script
     steps:
@@ -41,13 +46,21 @@ jobs:
       - name: the release key
         run: |
           if grep -q PLACEHOLDER release/minisign.pub; then echo "release/minisign.pub is the placeholder: see aw4 issue i_1m5r9bx5a53x000taq6xar"; exit 1; fi
-      # The tests start the tools (poly-lsp-mcp, raglit), so they run against
-      # the versions this release ships: deps.json's tarballs
-      # (tools/pinned-tools.sh), checked against its sha256.
-      - name: the tools
-        run: tools/pinned-tools.sh --github "$RUNNER_TEMP/pinned"
-      - name: test
-        run: make test
+      # No tests here: ci.yml ran them on this commit (against the pinned
+      # tools, as make test-pinned does). A tag whose commit it has not
+      # passed is refused, so what is released is what CI passed.
+      - name: ci passed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          n=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$sha&status=success" --jq '.total_count')
+          if [ "${n:-0}" -lt 1 ]; then
+            echo "ci.yml has not passed on $sha ($VERSION): push it to main, wait for ci to pass, then tag that commit"
+            exit 1
+          fi
+          echo "ci.yml passed on $sha"
       # The web app is embedded in the release builds (make dist runs make
       # webapp: mobile/ exported for the web), and dun-acp's desk (make desk).
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

@@ -111,14 +111,20 @@ When Carl says to release vX.Y.Z (in this conversation):
    or force a pushed branch.
 2. Pick the version: minor for features or breaking changes in 0.x, patch for
    fixes only. Last tags: `git tag --sort=-creatordate | head`.
-3. Tag the clean commit: `git tag -a vX.Y.Z -m "dun vX.Y.Z"`; push main and the
-   tag: `git push origin main vX.Y.Z`.
-4. **Stage:** `make stage VERSION=vX.Y.Z` (HEAD must be the pushed tag, the
-   tree clean). It builds (`make dist`: dun and dun-acp, each per platform,
-   with dun-acp's desk built by `make desk`) and uploads a DRAFT release
-   with an unsigned manifest that lists both; clients never see drafts. The tests ran in section 4;
-   `gh workflow run release.yml -f version=vX.Y.Z` does the same build in CI
-   when this machine cannot.
+3. **CI clean, then tag, then release from CI's commit** (Carl 2026-12-11:
+   "ci clean => tag => release off of ci commit"). Push main
+   (`git push origin main`); ci.yml runs `make test` against the pinned tools
+   on that commit. Then `make tag VERSION=vX.Y.Z`: it waits for ci.yml on
+   HEAD, refuses if it failed (fix, push, and tag the commit it passes on;
+   never tag a commit CI has not passed), tags that commit, pushes the tag,
+   and starts release.yml. Locally, `make test-changed` while working is
+   enough: the full suite's authority is CI's run on the commit you tag.
+4. **Stage:** release.yml builds the DRAFT from the tagged commit (`make
+   dist`: dun and dun-acp per platform, with the desk) with an unsigned
+   manifest; clients never see drafts. It runs no tests and refuses a tag
+   whose commit ci.yml has not passed. `make stage VERSION=vX.Y.Z` does the
+   same build locally when this machine can (its node must have TypeScript
+   support for the web app's expo export).
 5. **Sign and publish: Carl approves.** `make release VERSION=vX.Y.Z` checks
    the draft against the tag (versions, every archive's sha256 and size, the
    tool pins, key_next), has the manifest signed, checks the signature as a
