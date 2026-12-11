@@ -5546,6 +5546,31 @@ Not built yet; the design to build from.
   (`GEMINI_SYSTEM_MD` replaces rather than adds). With no route the
   gateway prefixes the session's first prompt and again after a rebuild
   or reload; the desk shows the person's words, not the prefix.
+- **Host-provided servers** (Carl 2026-12-11: "host provided mCP? Such
+  that other host acp launches network through the provider host"). A
+  server runs on the host that has what it needs (the credentials, the
+  network, the files) and agents on the person's other hosts use it
+  there:
+  - The provider host's config marks a server **exported**, to all hosts
+    of its system or to named ones; nothing is exported by default.
+  - Another host lists it as `<host>:<id>` (`office:github`) at any
+    scope, inline or mcpx, like its own servers. Its gateway carries the
+    calls to the provider's gateway over the host-to-host path
+    (`/h/<host>/` today; the relay tunnel or a direct path once the relay
+    exists), and the provider runs the server: its tokens never leave it,
+    and the server's own network traffic goes out from the provider's
+    network.
+  - inline: the agent's `mcpServers` entry points at its own gateway
+    (HTTP, or the stdio shim), which forwards; mcpx: the gateway's mcpx
+    socket forwards. The agent cannot tell a host-provided server from a
+    local one.
+  - The provider sees which host called which tool (in its log, not the
+    content beyond the gateway's own call log); it can switch an export
+    off, and a call from a host not allowed is refused there, whatever
+    the caller's config says.
+  - **Not** a general network route: the agent's own bash and web
+    requests still go out from its own host. A proxy through another
+    host for everything would be a separate, opt-in feature.
 - **Rules** (Carl 2026-12-11, yes): text for the agent at global, project
   and session scope, layered like the servers, rendered with the mcpx
   note by the same route. Short by design: they ride every request.
