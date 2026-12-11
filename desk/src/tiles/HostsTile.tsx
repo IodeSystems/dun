@@ -7,6 +7,7 @@ import { openBrowser } from "../browser/open";
 import { connKey, type HostInfo } from "../hosts";
 import * as store from "../store";
 import { pickFolder } from "../FolderPicker";
+import { openMCP } from "../mcp/MCPPanel";
 import { openTerminal } from "../term/open";
 
 const REFRESH_MS = 15_000;
@@ -70,6 +71,9 @@ function HostSection({ h, conns }: { h: HostInfo; conns: Record<string, string> 
         </button>
         <button className="tbtn hostBrowser" disabled={!h.reachable} onClick={() => void openBrowser(h.name, "right")} title={`A browser on ${h.name}: its localhost is ${h.name}'s`}>
           Browser
+        </button>
+        <button className="tbtn" disabled={!h.reachable} onClick={() => openMCP({ host: h.name })} title={`MCP servers and rules for every agent on ${h.name}`}>
+          MCP &amp; rules
         </button>
       </h3>
       {h.reachable ? (

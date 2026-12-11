@@ -7,6 +7,7 @@ import { useEffect } from "react";
 import type { ConfigOption, Session } from "../session";
 import * as store from "../store";
 import { costText, currentName, goalPending, grouped, layoutConfig, meter } from "./settings";
+import { openMCP } from "../mcp/MCPPanel";
 import "./forms.css";
 
 function Picker({ o, skey, label }: { o: ConfigOption; skey: string; label?: boolean }) {
@@ -155,7 +156,18 @@ export function SettingsSheet({ skey, onClose }: { skey: string; onClose: () => 
             </select>
           </div>
         )}
-        {s.config.length === 0 && s.modes.length === 0 && !s.usage && <p className="muted">This agent has no settings to show.</p>}
+        <div className="cfgRow">
+          <span className="cfgName">Servers &amp; rules</span>
+          <button
+            onClick={() => {
+              onClose();
+              openMCP({ host: s.host, agent: s.agent, sessionId: s.id, cwd: s.cwd });
+            }}
+          >
+            This session's MCP servers and rules…
+          </button>
+          <span className="ffDesc">Its own, over its project's and the host's. A change reloads the session.</span>
+        </div>
       </div>
     </div>
   );

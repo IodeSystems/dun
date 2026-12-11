@@ -38,8 +38,20 @@ const (
 // initTimeout bounds the agent's answer to the gateway's initialize.
 var initTimeout = 60 * time.Second
 
-// Agent is one configured agent: its process (started on first use), and
-// the sessions on it. One process serves every desk.
+// idleTick is how often idle processes are looked for; probeIdle is how
+// long the process that answered the desks' initialize, which runs no
+// session, is kept. Variables for tests.
+var (
+	idleTick  = time.Minute
+	probeIdle = 2 * time.Minute
+)
+
+// Agent is one configured agent and the sessions on it. By default each
+// session runs in a process of its own (docs/dun-acp.md "MCP, mcpx and
+// rules (as built)"), started with that session's environment; with
+// "process": "shared" one process serves them all. Either way a process
+// is started on first use, and a session whose process stopped (idle, or
+// reloaded) is brought back on its next use.
 type Agent struct {
 	Name    string
 	cfg     AgentConfig
@@ -48,21 +60,29 @@ type Agent struct {
 	files   *fileHub    // answers the agent's fs/* (fsagent.go)
 	terms   *termHub    // answers its terminal/* (term.go)
 	browser *browserHub // the browser offered to its sessions (browsermcp.go)
+	store   *mcpStore   // MCP servers and rules (mcpconfig.go); nil: none
+	mcpx    *mcpxHub    // the mcpx socket (mcpx.go); nil: none
+	tools   *toolsDir   // dunctl for agents' PATH (procenv.go)
 
-	mu       sync.Mutex
-	proc     *process
-	ready    chan struct{} // closed when initialize answered (or failed)
-	initRes  json.RawMessage
-	initErr  error
-	next     int64
-	out      map[string]*outReq  // client requests waiting on the agent, by gateway id
-	in       map[string]*inReq   // agent requests waiting on a desk, by gateway id
-	sessions map[string]*session // by the desk's session id
-	// agentSids maps the agent's session id to the desk's for a session
-	// the agent knows by another id: one rebuilt on a new agent session,
-	// or a new one whose id a log on disk already had.
-	agentSids map[string]string
-	peers     map[peer]bool
+	mu sync.Mutex
+	// proc is the process that answered the desks' initialize: with
+	// "shared", the one every session runs in; else one that runs no
+	// session, kept a little for a request that names none.
+	proc       *process
+	procs      map[*process]bool // every process running
+	ready      chan struct{}     // closed when initialize answered (or failed)
+	initRes    json.RawMessage
+	initErr    error
+	initParams json.RawMessage // the first desk's initialize, for every process
+	next       int64
+	out        map[string]*outReq  // client requests waiting on the agent, by gateway id
+	in         map[string]*inReq   // agent requests waiting on a desk, by gateway id
+	sessions   map[string]*session // by the desk's session id
+	peers      map[peer]bool
+	stopIdle   chan struct{}
+	// The idle stop's timings, read from the variables when made (tests).
+	tick, idleOverride, probeLimit time.Duration
+	closed                         bool
 }
 
 type outReq struct {
@@ -73,9 +93,16 @@ type outReq struct {
 	cwd    string   // session/new's and session/load's
 	mcp    string   // the browser MCP secret offered in it (browsermcp.go)
 	init   chan msg // the gateway's own initialize
+	proc   *process // the process it went to
 	// restore is the session a session/load (to the agent) or a
 	// session/new (a rebuild) brings back from its log.
 	restore *session
+	// wake is the session a session/load or session/new brings back on a
+	// process of its own after its last one stopped (wake); why is what
+	// its desks are told ("" nothing, for a load).
+	wake    *session
+	why     string
+	setup   setup             // the servers and instructions it carried
 	steer   []json.RawMessage // a _session/steering's message (steer.go)
 	steerID string            // and the desk's id for it
 	modeID  string            // a session/set_mode's (forms.go settingAnswered)
@@ -84,6 +111,7 @@ type outReq struct {
 type inReq struct {
 	agentID json.RawMessage
 	sid     string
+	proc    *process      // the process that asked
 	m       msg           // as sent to desks, with the gateway id
 	sentTo  map[peer]bool // the desks that have it (forms.go ask)
 	// A form's id in the session's log, and its requested schema (which
@@ -94,7 +122,7 @@ type inReq struct {
 
 type session struct {
 	id        string          // the desk's
-	agentID   string          // the agent's, when it differs (Agent.agentSids)
+	agentID   string          // the agent's, when it differs (process.sids)
 	cwd       string          // its working directory: the root of its files
 	info      json.RawMessage // session/new's result less sessionId: modes, models, config options
 	log       []msg
@@ -113,6 +141,31 @@ type session struct {
 	// (steer.go).
 	steers    map[string][]json.RawMessage
 	steerTurn string
+
+	// proc is the process the session runs in; nil while it has none
+	// (stopped idle, or reloading), when its next message wakes it.
+	proc *process
+	// waking: a process is being started and the session loaded or
+	// rebuilt in it; loading: by session/load, whose replay the log
+	// already has. pending is the desks' messages meanwhile.
+	waking, loading bool
+	pending         []queued
+	// What it was opened with: a change to its servers or instructions
+	// reloads it (reloadIfChanged); reloadAfterTurn defers one past a
+	// running turn.
+	inlineHash, instrHash string
+	reloadAfterTurn       bool
+	// instrPending: the prompt route's instructions go before the next
+	// prompt (its first, and after every reload or rebuild).
+	instrPending bool
+	// Messages from other sessions (msg.go): held for the turn's end (an
+	// agent without steering), and waiting for the next prompt (no_wake).
+	held, nextPrompt []json.RawMessage
+}
+
+type queued struct {
+	c peer
+	m msg
 }
 
 // restoring is a session/load in progress that brings a session back from
@@ -133,14 +186,38 @@ type process struct {
 	q       *queue
 	done    chan struct{} // closed once the process is gone and accounted for
 	errDone chan struct{} // closed when its stderr is drained
+
+	isReady bool // initialize answered or failed: initErr says which
+	initErr error
+	onReady []func(error)
+
+	// sids maps the agent's session ids to the desk's.
+	sids map[string]string
+	// sess is the session a process of its own runs (nil before its
+	// session/new answers, and for the shared and probe processes);
+	// early holds the agent's notifications before that answer.
+	sess  *session
+	early []msg
+
+	token   string       // its mcpx token ("" none)
+	binding *mcpxBinding // what the token names
+	termEnv []string     // the session's environment for its terminals
+	rmDir   string       // an instructions file's folder, removed at exit
+	instr   string       // the instructions it was started with (arg, env)
+
+	stopping bool // stopped on purpose (idle, a reload, the gateway's close)
+	last     time.Time
 }
 
 func newAgent(name string, cfg AgentConfig, logf func(string, ...any)) *Agent {
-	return &Agent{
+	a := &Agent{
 		Name: name, cfg: cfg, logf: logf,
-		out: map[string]*outReq{}, in: map[string]*inReq{},
-		sessions: map[string]*session{}, agentSids: map[string]string{}, peers: map[peer]bool{},
+		out: map[string]*outReq{}, in: map[string]*inReq{}, procs: map[*process]bool{},
+		sessions: map[string]*session{}, peers: map[peer]bool{}, stopIdle: make(chan struct{}),
 	}
+	a.tick, a.idleOverride, a.probeLimit = idleTick, idleIn, probeIdle
+	go a.idleLoop()
+	return a
 }
 
 func (a *Agent) gid() json.RawMessage {
@@ -154,13 +231,39 @@ func idKey(id json.RawMessage) string { return string(id) }
 // initialize. The agent is initialized once, with the first desk's client
 // capabilities, files and terminals offered (the gateway answers them);
 // every desk gets the agent's answer, with loadSession on, as
-// the gateway can reattach any session it holds.
+// the gateway can reattach any session it holds. Later processes (one per
+// session) are initialized with the same.
 func (a *Agent) initialize(ctx context.Context, c peer, params json.RawMessage) (json.RawMessage, error) {
 	a.mu.Lock()
 	a.peers[c] = true
+	if a.initParams == nil {
+		a.initParams = params
+	}
 	if a.ready == nil {
-		a.ready = make(chan struct{})
-		go a.start(a.ready, params)
+		ready := make(chan struct{})
+		a.ready = ready
+		a.initErr = nil
+		p, err := a.spawn("", "", false)
+		if err != nil {
+			a.initErr = err
+			close(ready)
+			a.ready = nil
+		} else {
+			a.proc = p
+			a.onReadyLocked(p, func(err error) {
+				if err != nil {
+					a.initErr = err
+					if a.ready == ready {
+						a.ready = nil
+					}
+				}
+				close(ready)
+			})
+		}
+		if err != nil {
+			a.mu.Unlock()
+			return nil, err
+		}
 	}
 	ready := a.ready
 	a.mu.Unlock()
@@ -171,8 +274,11 @@ func (a *Agent) initialize(ctx context.Context, c peer, params json.RawMessage) 
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.initErr != nil {
-		return nil, a.initErr
+	if a.initRes == nil {
+		if a.initErr != nil {
+			return nil, a.initErr
+		}
+		return nil, fmt.Errorf("agent %s did not start", a.Name)
 	}
 	return withLoadSession(a.initRes), nil
 }
@@ -217,43 +323,70 @@ func gatewayInitParams(params json.RawMessage) json.RawMessage {
 	return b
 }
 
-// start runs the agent and initializes it, closing ready when that is
-// settled; on failure the next initialize tries again.
-func (a *Agent) start(ready chan struct{}, params json.RawMessage) {
-	fail := func(err error) {
-		a.mu.Lock()
-		a.initErr = err
-		close(ready)
-		if a.ready == ready {
-			a.ready = nil
-		}
-		a.mu.Unlock()
+// spawn starts a process and sends it initialize; its answer is awaited
+// in the background (onReadyLocked). For a session's own process (own),
+// cwd is its folder and sid its id ("" for a new one): the process gets
+// that session's environment. a.mu is held.
+func (a *Agent) spawn(cwd, sid string, own bool) (*process, error) {
+	if a.closed {
+		return nil, errors.New("the gateway is stopping")
 	}
-	cmd := exec.Command(a.cfg.Command, a.cfg.Args...)
-	cmd.Env = os.Environ()
+	p := &process{done: make(chan struct{}), errDone: make(chan struct{}), sids: map[string]string{}, last: time.Now()}
+	args := a.cfg.Args
+	env := cleanEnv(os.Environ())
 	for k, v := range a.cfg.Env {
-		cmd.Env = append(cmd.Env, k+"="+v)
+		env = append(env, k+"="+v)
+	}
+	if own {
+		st := a.setupFor(sid, cwd)
+		if a.mcpx != nil && !a.isDun() {
+			p.token, _, p.binding = a.mcpx.grant(a.Name, cwd)
+		}
+		sock := ""
+		if p.token != "" {
+			sock = a.mcpx.listen()
+		}
+		args, env, p.rmDir = a.procCmd(p.token, sock, st.instr)
+		p.termEnv = a.sessionEnv(p.token, sock)
+		p.instr = st.instr
+	}
+	cmd := exec.Command(a.cfg.Command, args...)
+	cmd.Env = env
+	if own && cwd != "" {
+		if fi, err := os.Stat(cwd); err == nil && fi.IsDir() {
+			cmd.Dir = cwd
+		}
+	}
+	p.cmd = cmd
+	cleanup := func() {
+		if a.mcpx != nil {
+			a.mcpx.revoke(p.token)
+		}
+		if p.rmDir != "" {
+			_ = os.RemoveAll(p.rmDir)
+		}
 	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		fail(err)
-		return
+		cleanup()
+		return nil, err
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		fail(err)
-		return
+		cleanup()
+		return nil, err
 	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
-		fail(err)
-		return
+		cleanup()
+		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
-		fail(fmt.Errorf("agent %s: %w", a.Name, err))
-		return
+		cleanup()
+		return nil, fmt.Errorf("agent %s: %w", a.Name, err)
 	}
-	p := &process{cmd: cmd, q: newQueue(stdin), done: make(chan struct{}), errDone: make(chan struct{})}
+	p.q = newQueue(stdin)
+	a.procs[p] = true
 	go func() {
 		defer close(p.errDone)
 		sc := bufio.NewScanner(stderr)
@@ -263,39 +396,74 @@ func (a *Agent) start(ready chan struct{}, params json.RawMessage) {
 		}
 	}()
 	got := make(chan msg, 1)
-	a.mu.Lock()
-	a.proc = p
 	id := a.gid()
-	a.out[idKey(id)] = &outReq{method: "initialize", init: got}
-	p.q.put(msg{"jsonrpc": rawString("2.0"), "id": id, "method": rawString("initialize"), "params": gatewayInitParams(params)}.bytes())
-	a.mu.Unlock()
+	a.out[idKey(id)] = &outReq{method: "initialize", init: got, proc: p}
+	p.q.put(msg{"jsonrpc": rawString("2.0"), "id": id, "method": rawString("initialize"), "params": gatewayInitParams(a.initParams)}.bytes())
 	go a.read(p, stdout)
+	go func() {
+		var res msg
+		var err error
+		select {
+		case res = <-got:
+			if e, ok := res["error"]; ok {
+				err = fmt.Errorf("agent %s refused initialize: %s", a.Name, e)
+			}
+		case <-p.done:
+			err = fmt.Errorf("agent %s exited before answering initialize", a.Name)
+		case <-time.After(initTimeout):
+			err = fmt.Errorf("agent %s did not answer initialize in %s", a.Name, initTimeout)
+		}
+		if err != nil {
+			_ = cmd.Process.Kill()
+		}
+		a.mu.Lock()
+		if err == nil && a.initRes == nil {
+			a.initRes = res["result"]
+		}
+		a.procReady(p, err)
+		a.mu.Unlock()
+	}()
+	return p, nil
+}
 
-	var res msg
-	select {
-	case res = <-got:
-	case <-p.done:
-		fail(fmt.Errorf("agent %s exited before answering initialize", a.Name))
-		return
-	case <-time.After(initTimeout):
-		_ = cmd.Process.Kill()
-		fail(fmt.Errorf("agent %s did not answer initialize in %s", a.Name, initTimeout))
+// procReady settles p's initialize and runs what waited on it. a.mu is
+// held.
+func (a *Agent) procReady(p *process, err error) {
+	if p.isReady {
 		return
 	}
-	if e, ok := res["error"]; ok {
-		_ = cmd.Process.Kill()
-		fail(fmt.Errorf("agent %s refused initialize: %s", a.Name, e))
+	p.isReady, p.initErr = true, err
+	fs := p.onReady
+	p.onReady = nil
+	for _, f := range fs {
+		f(err)
+	}
+}
+
+// onReadyLocked runs f (under a.mu) once p's initialize is settled: at
+// once when it is.
+func (a *Agent) onReadyLocked(p *process, f func(error)) {
+	if p.isReady {
+		f(p.initErr)
 		return
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.proc != p { // it exited as it answered
-		a.initErr = fmt.Errorf("agent %s exited after answering initialize", a.Name)
-		close(ready)
-		return
+	p.onReady = append(p.onReady, f)
+}
+
+// procFor is the process a session (in cwd) runs in: a new one of its
+// own, or the shared one (started when none runs). a.mu is held.
+func (a *Agent) procFor(sid, cwd string) (*process, error) {
+	if !a.shared() {
+		return a.spawn(cwd, sid, true)
 	}
-	a.initRes, a.initErr = res["result"], nil
-	close(ready)
+	if a.proc != nil && !a.proc.stopping {
+		return a.proc, nil
+	}
+	p, err := a.spawn("", "", false)
+	if err == nil {
+		a.proc = p
+	}
+	return p, err
 }
 
 // read routes the agent's messages until its stdout closes.
@@ -305,7 +473,7 @@ func (a *Agent) read(p *process, r io.Reader) {
 		line, err := br.ReadBytes('\n')
 		if len(line) > 0 {
 			if m, perr := parseMsg(line); perr == nil {
-				a.fromAgent(m)
+				a.fromAgent(p, m)
 			} else if len(line) > 1 {
 				a.logf("%s: not JSON-RPC on stdout: %.200s", a.Name, line)
 			}
@@ -321,26 +489,62 @@ func (a *Agent) read(p *process, r io.Reader) {
 	close(p.done)
 }
 
-// exited fails what waited on the process and forgets its sessions; the
-// next initialize starts it again.
+// exited fails what waited on the process. A process stopped on purpose
+// leaves its sessions asleep, to be woken on their next use; one that
+// died ends them (the desks are told; a session/load brings one back from
+// its log).
 func (a *Agent) exited(p *process) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.proc != p {
+	if !a.procs[p] {
 		return
 	}
-	a.logf("%s: exited (%v)", a.Name, p.cmd.ProcessState)
-	if a.initRes != nil { // initialized: the next initialize starts it again
-		a.ready = nil
+	delete(a.procs, p)
+	if a.mcpx != nil {
+		a.mcpx.revoke(p.token)
 	}
-	a.proc, a.initRes = nil, nil
+	if p.rmDir != "" {
+		_ = os.RemoveAll(p.rmDir)
+	}
+	if !p.stopping {
+		a.logf("%s: exited (%v)", a.Name, p.cmd.ProcessState)
+	}
+	a.procReady(p, fmt.Errorf("agent %s exited before answering initialize", a.Name))
+	if a.proc == p {
+		a.proc = nil
+		if a.shared() && !p.stopping && a.initRes != nil { // as before: the next initialize starts it again
+			a.ready, a.initRes = nil, nil
+		}
+	}
 	for k, o := range a.out {
-		if o.from != nil {
-			o.from.send(errorResponse(o.id, codeInternal, "the agent exited"))
+		if o.proc != p {
+			continue
 		}
 		delete(a.out, k)
+		switch {
+		case o.wake != nil:
+			a.wakeFailed(o.wake, errors.New("the agent exited"))
+		case o.from != nil:
+			o.from.send(errorResponse(o.id, codeInternal, "the agent exited"))
+		}
+	}
+	for k, r := range a.in {
+		if r.proc == p {
+			delete(a.in, k)
+			a.settle(r, nil, nil)
+		}
 	}
 	for _, s := range a.sessions {
+		if s.proc != p {
+			continue
+		}
+		s.proc = nil
+		if a.terms != nil {
+			a.terms.sessionEnded(a.Name, s.id) // its terminals' ids were that process's
+		}
+		if p.stopping {
+			continue // asleep: its next use wakes it
+		}
 		s.disk.close() // the file stays: a session/load rebuilds the session
 		for _, c := range s.peers {
 			c.send(notification(noteAgentExited, map[string]string{"sessionId": s.id}))
@@ -350,20 +554,18 @@ func (a *Agent) exited(p *process) {
 				w.c.send(errorResponse(w.id, codeInternal, "the agent exited"))
 			}
 		}
+		a.failPending(s, "the agent exited")
+		delete(a.sessions, s.id)
 	}
-	a.sessions = map[string]*session{}
-	a.agentSids = map[string]string{}
-	if a.terms != nil {
-		a.terms.agentExited(a.Name) // its sessions' terminals go with them
-	}
-	a.in = map[string]*inReq{}
 }
 
-func (a *Agent) toAgent(m msg) error {
-	if a.proc == nil {
+// send writes m to p; an error when p is gone.
+func (a *Agent) send(p *process, m msg) error {
+	if p == nil || !a.procs[p] {
 		return errors.New("the agent is not running")
 	}
-	a.proc.q.put(m.bytes())
+	p.last = time.Now()
+	p.q.put(m.bytes())
 	return nil
 }
 
@@ -420,17 +622,52 @@ func (a *Agent) fromClient(c peer, m msg) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.fromClientLocked(c, m)
+}
+
+// sessionOf is the session a desk's message names, made as a stub for the
+// shared process (whose agent may know it); nil when there is none.
+func (a *Agent) sessionOf(sid string) *session {
+	if s := a.sessions[sid]; s != nil {
+		return s
+	}
+	if !a.shared() || a.proc == nil {
+		return nil
+	}
+	s := a.sessionLocked(sid)
+	s.proc = a.proc
+	return s
+}
+
+// asleep reports whether s has no process to take a message now.
+func (s *session) asleep() bool {
+	return s.waking || (s.proc == nil && s.info != nil && s.restoring == nil)
+}
+
+func (a *Agent) fromClientLocked(c peer, m msg) {
 	switch {
 	case m.isResponse():
 		a.fromDesk(c, m) // forms.go
 		return
 	case m.isNotification():
-		if sid := m.sessionID(); sid != "" {
-			s := a.sessionLocked(sid)
-			s.attach(c)
-			m = s.toAgentSid(m)
+		sid := m.sessionID()
+		if sid == "" {
+			_ = a.send(a.proc, m)
+			return
 		}
-		_ = a.toAgent(m)
+		s := a.sessionOf(sid)
+		if s == nil {
+			return
+		}
+		s.attach(c)
+		if s.asleep() {
+			if m.method() != "session/cancel" { // nothing runs to cancel
+				s.pending = append(s.pending, queued{c, m})
+				a.wake(s, "")
+			}
+			return
+		}
+		_ = a.send(s.proc, s.toAgentSid(m))
 		return
 	case !m.isRequest():
 		return
@@ -446,32 +683,139 @@ func (a *Agent) fromClient(c peer, m msg) {
 		a.closeSession(c, m, sid)
 		return
 	}
+	var p *process
 	if sid != "" {
-		s := a.sessionLocked(sid)
+		s := a.sessionOf(sid)
+		if s == nil && method == "session/load" {
+			a.loadSession(c, m) // one the agent itself may know
+			return
+		}
+		if s == nil {
+			c.send(errorResponse(m["id"], codeInvalidParams, "no session "+sid+" on "+a.Name+" (session/load brings back one with a log)"))
+			return
+		}
 		s.attach(c)
+		if s.asleep() {
+			s.pending = append(s.pending, queued{c, m})
+			a.wake(s, "")
+			return
+		}
 		if method == "session/prompt" {
+			m = withHeld(s, m) // msg.go
 			a.notePrompt(c, s, m)
 			m = a.withContext(s, m)
+			m = a.withInstructions(s, m)
 		}
 		m = s.toAgentSid(m)
+		p = s.proc
+	} else if method == "session/new" && !a.shared() {
+		a.newSession(c, m)
+		return
+	} else {
+		if a.proc == nil {
+			var err error
+			if a.proc, err = a.spawn("", "", false); err != nil {
+				c.send(errorResponse(m["id"], codeInternal, err.Error()))
+				return
+			}
+		}
+		p = a.proc
 	}
 	var mcp string
+	var st setup
 	if method == "session/new" || method == "session/load" {
+		cwd := paramCwd(m)
+		if s := a.sessions[sid]; s != nil && s.cwd != "" {
+			cwd = s.cwd
+		}
+		st = a.setupFor(sid, cwd)
+		m = a.offerSetup(m, st)
 		m, mcp = a.offerBrowser(m, sid)
 	}
 	id := a.gid()
-	o := &outReq{from: c, id: m["id"], method: method, sid: sid, cwd: paramCwd(m), mcp: mcp}
+	o := &outReq{from: c, id: m["id"], method: method, sid: sid, cwd: paramCwd(m), mcp: mcp, proc: p, setup: st}
 	if method == methodSteering && sid != "" {
 		o.steer, o.steerID = steeringBlocks(m["params"]), steeringID(m["params"])
 	}
 	if method == "session/set_mode" {
 		o.modeID = modeOf(m)
 	}
-	a.out[idKey(id)] = o
-	if err := a.toAgent(m.withID(id)); err != nil {
-		delete(a.out, idKey(id))
-		c.send(errorResponse(m["id"], codeInternal, err.Error()))
+	if p == nil {
+		c.send(errorResponse(m["id"], codeInternal, "the agent is not running"))
+		return
 	}
+	send := func() {
+		a.out[idKey(id)] = o
+		if err := a.send(p, m.withID(id)); err != nil {
+			delete(a.out, idKey(id))
+			c.send(errorResponse(m["id"], codeInternal, err.Error()))
+		}
+	}
+	if p.isReady {
+		send()
+		return
+	}
+	a.onReadyLocked(p, func(err error) {
+		if err != nil {
+			c.send(errorResponse(m["id"], codeInternal, err.Error()))
+			return
+		}
+		send()
+	})
+}
+
+// newSession starts a process of its own for a desk's session/new, with
+// the session's environment, and asks it for the session.
+func (a *Agent) newSession(c peer, m msg) {
+	cwd := paramCwd(m)
+	p, err := a.spawn(cwd, "", true)
+	if err != nil {
+		c.send(errorResponse(m["id"], codeInternal, err.Error()))
+		return
+	}
+	a.onReadyLocked(p, func(err error) {
+		if err != nil {
+			c.send(errorResponse(m["id"], codeInternal, err.Error()))
+			return
+		}
+		st := a.setupFor("", cwd)
+		nm := a.offerSetup(m, st)
+		nm, mcp := a.offerBrowser(nm, "")
+		id := a.gid()
+		a.out[idKey(id)] = &outReq{from: c, id: m["id"], method: "session/new", cwd: cwd, mcp: mcp, proc: p, setup: st}
+		if err := a.send(p, nm.withID(id)); err != nil {
+			delete(a.out, idKey(id))
+			c.send(errorResponse(m["id"], codeInternal, err.Error()))
+		}
+	})
+}
+
+// loadSession starts a process of its own for a desk's session/load of a
+// session the gateway holds no log of (the agent may know it: dun's are
+// dund's), and asks it to load it there.
+func (a *Agent) loadSession(c peer, m msg) {
+	sid, cwd := m.sessionID(), paramCwd(m)
+	p, err := a.spawn(cwd, sid, true)
+	if err != nil {
+		c.send(errorResponse(m["id"], codeInternal, err.Error()))
+		return
+	}
+	p.sids[sid] = sid
+	a.onReadyLocked(p, func(err error) {
+		if err != nil {
+			c.send(errorResponse(m["id"], codeInternal, err.Error()))
+			return
+		}
+		st := a.setupFor(sid, cwd)
+		lm := a.offerSetup(m, st)
+		lm, mcp := a.offerBrowser(lm, sid)
+		id := a.gid()
+		a.out[idKey(id)] = &outReq{from: c, id: m["id"], method: "session/load", sid: sid, cwd: cwd, mcp: mcp, proc: p, setup: st}
+		if err := a.send(p, lm.withID(id)); err != nil {
+			delete(a.out, idKey(id))
+			c.send(errorResponse(m["id"], codeInternal, err.Error()))
+		}
+	})
 }
 
 // notePrompt records a prompt in the session's log as the user's message,
@@ -491,6 +835,34 @@ func (a *Agent) notePrompt(c peer, s *session, m msg) {
 	}
 	s.prompting = true
 	s.broadcast(notification(notePromptStarted, map[string]string{"sessionId": s.id}), c)
+}
+
+// withInstructions puts the session's instructions before a prompt's
+// blocks when its agent's route is the prompt, on its first prompt and
+// the first after a reload or rebuild. The log has the person's prompt
+// as sent (notePrompt), so no desk shows them.
+func (a *Agent) withInstructions(s *session, m msg) msg {
+	if !s.instrPending {
+		return m
+	}
+	s.instrPending = false
+	if a.route().Route != "prompt" {
+		return m
+	}
+	text := a.setupFor(s.id, s.cwd).instr
+	if text == "" {
+		return m
+	}
+	var p map[string]json.RawMessage
+	if json.Unmarshal(m["params"], &p) != nil || p == nil {
+		return m
+	}
+	var blocks []json.RawMessage
+	_ = json.Unmarshal(p["prompt"], &blocks)
+	p["prompt"], _ = json.Marshal(append([]json.RawMessage{instrBlock(text)}, blocks...))
+	out := m.withID(m["id"])
+	out["params"], _ = json.Marshal(p)
+	return out
 }
 
 // reattach answers session/load for a session the gateway holds: the desk
@@ -517,13 +889,21 @@ func (a *Agent) reattach(c peer, s *session, id json.RawMessage) {
 	}
 }
 
-// fromAgent routes one message from the agent.
-func (a *Agent) fromAgent(m msg) {
+// fromAgent routes one message from the agent's process p.
+func (a *Agent) fromAgent(p *process, m msg) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if len(a.agentSids) > 0 {
-		if d, ok := a.agentSids[m.sessionID()]; ok {
-			m = m.withSessionID(d) // desks know it by their id
+	p.last = time.Now()
+	if sid := m.sessionID(); sid != "" {
+		if d, ok := p.sids[sid]; ok {
+			if d != sid {
+				m = m.withSessionID(d) // desks know it by their id
+			}
+		} else if p.sess != nil && !m.isResponse() { // a response's is a new id, for answered to map
+			m = m.withSessionID(p.sess.id) // a process of its own runs one session
+		} else if p != a.proc && m.isNotification() {
+			p.early = append(p.early, m) // before its session/new answered
+			return
 		}
 	}
 	switch {
@@ -539,36 +919,51 @@ func (a *Agent) fromAgent(m msg) {
 		}
 		a.answered(o, m)
 	case m.isNotification():
-		if m.method() == methodCancelRequest && a.agentCancels(m) {
-			return // forms.go: withdrawn from the desks
-		}
-		sid := m.sessionID()
-		if sid == "" {
-			for c := range a.peers {
-				c.send(m)
-			}
-			return
-		}
-		s := a.sessionLocked(sid)
-		if m.method() == noteSteering {
-			a.onSteering(s, m) // steer.go
-			return
-		}
-		if m.method() == "session/update" {
-			s.configUpdated(m) // forms.go
-		}
-		s.record(m)
-		s.broadcast(m, nil)
+		a.agentNote(p, m)
 	case m.isRequest():
-		if a.fsRequest(m) || a.termRequest(m) {
+		if a.fsRequest(p, m) || a.termRequest(p, m) {
 			return
 		}
 		id := a.gid()
-		r := &inReq{agentID: m["id"], sid: m.sessionID(), m: m.withID(id)}
+		r := &inReq{agentID: m["id"], sid: m.sessionID(), proc: p, m: m.withID(id)}
 		a.in[idKey(id)] = r
 		a.noteAsked(r) // forms.go: a form, in the session's log
 		a.ask(r)
 	}
+}
+
+// agentNote routes one notification of p's, its session id the desk's.
+func (a *Agent) agentNote(p *process, m msg) {
+	if m.method() == methodCancelRequest && a.agentCancels(p, m) {
+		return // forms.go: withdrawn from the desks
+	}
+	sid := m.sessionID()
+	if sid == "" {
+		for c := range a.peers {
+			c.send(m)
+		}
+		return
+	}
+	s := a.sessions[sid]
+	if s == nil {
+		if p != a.proc {
+			return
+		}
+		s = a.sessionLocked(sid) // the shared process's, before its session/new answered
+		s.proc = p
+	}
+	if s.loading && m.method() == "session/update" {
+		return // a wake's session/load replays what the log has
+	}
+	if m.method() == noteSteering {
+		a.onSteering(s, m) // steer.go
+		return
+	}
+	if m.method() == "session/update" {
+		s.configUpdated(m) // forms.go
+	}
+	s.record(m)
+	s.broadcast(m, nil)
 }
 
 // answered sends the agent's response to the desk that asked, and keeps
@@ -579,12 +974,19 @@ func (a *Agent) answered(o *outReq, m msg) {
 		a.restored(o, m) // restore.go
 		return
 	}
+	if o.wake != nil {
+		a.woke(o, m)
+		return
+	}
 	if o.method == "session/new" && !failed {
 		if as := m.sessionID(); as != "" {
-			if d := a.deskSid(as); d != as {
+			if d := a.deskSid(o.proc, as); d != as {
 				m = m.withSessionID(d)
 			}
 		}
+	}
+	if (o.method == "session/new" || o.method == "session/load") && failed && o.proc != nil && o.proc != a.proc && o.proc.sess == nil {
+		a.stopProc(o.proc) // its own process, for a session that did not start
 	}
 	if o.mcp != "" {
 		a.browser.bindMCP(o.mcp, a.Name, o.sid, m.sessionID(), failed)
@@ -611,10 +1013,18 @@ func (a *Agent) answered(o *outReq, m msg) {
 		if o.cwd != "" {
 			s.cwd = o.cwd
 		}
+		if o.proc != nil {
+			s.proc = o.proc
+		}
+		s.inlineHash, s.instrHash = o.setup.inlineHash, hashOf(o.setup.instr)
+		if o.method == "session/new" {
+			s.instrPending = true
+		}
 		if a.peers[o.from] {
 			s.attach(o.from)
 		}
 		a.startLog(s) // logs.go; a session/load's replay is its log from here
+		a.adopt(o.proc, s)
 	case "session/prompt":
 		if s := a.sessions[o.sid]; s != nil {
 			s.prompting = false
@@ -647,6 +1057,32 @@ func (a *Agent) answered(o *outReq, m msg) {
 			s.prompting = true
 			s.broadcast(notification(notePromptStarted, map[string]string{"sessionId": s.id}), nil)
 		}
+		if s := a.sessions[o.sid]; s != nil && !s.prompting && s.reloadAfterTurn {
+			s.reloadAfterTurn = false
+			a.reload(s)
+		}
+		if s := a.sessions[o.sid]; s != nil {
+			a.flushHeld(s) // msg.go
+		}
+	}
+}
+
+// adopt makes s the session of p, a process of its own: its token names
+// s from now on, and what it sent before the answer is s's.
+func (a *Agent) adopt(p *process, s *session) {
+	if p == nil || p == a.proc && a.shared() {
+		return
+	}
+	if p.sess == nil && p != a.proc {
+		p.sess = s
+	}
+	if a.mcpx != nil && p.token != "" {
+		a.mcpx.bind(p.token, p.binding, s.id, s.cwd)
+	}
+	early := p.early
+	p.early = nil
+	for _, m := range early {
+		a.agentNote(p, m.withSessionID(s.id))
 	}
 }
 
@@ -667,6 +1103,13 @@ func (a *Agent) detach(c peer) {
 				break
 			}
 		}
+		kept := s.pending[:0]
+		for _, q := range s.pending {
+			if q.c != c {
+				kept = append(kept, q)
+			}
+		}
+		s.pending = kept
 	}
 	for _, r := range a.in {
 		if r.sentTo[c] {
@@ -678,20 +1121,345 @@ func (a *Agent) detach(c peer) {
 	}
 }
 
-// Stop ends the agent's process.
-func (a *Agent) Stop() {
-	a.mu.Lock()
-	p := a.proc
-	a.mu.Unlock()
-	if p == nil {
+// stopProc stops p on purpose: its sessions sleep, and their next use
+// starts another. a.mu is held.
+func (a *Agent) stopProc(p *process) {
+	if p == nil || p.stopping {
 		return
 	}
+	p.stopping = true
+	for _, s := range a.sessions {
+		if s.proc == p {
+			s.proc = nil
+		}
+	}
+	if a.proc == p {
+		a.proc = nil
+	}
 	p.q.close()
-	select {
-	case <-p.done:
-	case <-time.After(3 * time.Second):
-		_ = p.cmd.Process.Kill()
-		<-p.done
+	go func() {
+		select {
+		case <-p.done:
+		case <-time.After(3 * time.Second):
+			_ = p.cmd.Process.Kill()
+		}
+	}()
+}
+
+// Stop ends the agent's processes.
+func (a *Agent) Stop() {
+	a.mu.Lock()
+	if !a.closed {
+		a.closed = true
+		close(a.stopIdle)
+	}
+	var ps []*process
+	for p := range a.procs {
+		p.stopping = true
+		ps = append(ps, p)
+	}
+	a.mu.Unlock()
+	for _, p := range ps {
+		p.q.close()
+	}
+	for _, p := range ps {
+		select {
+		case <-p.done:
+		case <-time.After(3 * time.Second):
+			_ = p.cmd.Process.Kill()
+			<-p.done
+		}
+	}
+}
+
+// running is how many processes the agent runs.
+func (a *Agent) running() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.procs)
+}
+
+// idleAfter is how long a session's process may sit idle; 0 never.
+func (a *Agent) idleAfter() time.Duration {
+	switch m := a.cfg.IdleMinutes; {
+	case m < 0:
+		return 0
+	case m == 0:
+		return DefaultIdleMinutes * time.Minute
+	default:
+		return time.Duration(m) * time.Minute
+	}
+}
+
+// idleIn overrides idleAfter in tests.
+var idleIn time.Duration
+
+func (a *Agent) idleLoop() {
+	t := time.NewTicker(a.tick)
+	defer t.Stop()
+	for {
+		select {
+		case <-a.stopIdle:
+			return
+		case <-t.C:
+			a.stopIdleProcs()
+		}
+	}
+}
+
+// stopIdleProcs stops every process with nothing going on for long
+// enough: no turn, no request either way, no desk message waiting.
+func (a *Agent) stopIdleProcs() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	idle := a.idleAfter()
+	if a.idleOverride > 0 {
+		idle = a.idleOverride
+	}
+	if idle == 0 {
+		return
+	}
+	busy := map[*process]bool{}
+	for _, o := range a.out {
+		busy[o.proc] = true
+	}
+	for _, r := range a.in {
+		busy[r.proc] = true
+	}
+	for _, s := range a.sessions {
+		if s.prompting || s.waking || len(s.pending) > 0 || s.restoring != nil {
+			busy[s.proc] = true
+		}
+	}
+	for p := range a.procs {
+		if busy[p] || p.stopping || !p.isReady {
+			continue
+		}
+		limit := idle
+		if p == a.proc && !a.shared() {
+			limit = min(idle, a.probeLimit)
+		}
+		if time.Since(p.last) >= limit {
+			a.stopProc(p)
+		}
+	}
+}
+
+// wake brings s back on a process (its own, or the shared one) after its
+// last one stopped: session/load when the agent loads sessions, whose
+// replay is dropped (the log has it), else a rebuild from the log. why is
+// what its desks are told ("" for an idle wake by load: nothing). a.mu is
+// held.
+func (a *Agent) wake(s *session, why string) {
+	if s.waking {
+		return
+	}
+	s.waking = true
+	p, err := a.procFor(s.id, s.cwd)
+	if err != nil {
+		a.wakeFailed(s, err)
+		return
+	}
+	s.proc = nil
+	a.onReadyLocked(p, func(err error) {
+		if err != nil {
+			a.wakeFailed(s, err)
+			return
+		}
+		if a.sessions[s.id] != s {
+			if p != a.proc {
+				a.stopProc(p)
+			}
+			return
+		}
+		if agentLoads(a.initRes) {
+			a.wakeLoad(p, s, why)
+		} else {
+			a.wakeRebuild(p, s, why)
+		}
+	})
+}
+
+func (a *Agent) wakeLoad(p *process, s *session, why string) {
+	as := s.agentID
+	if as == "" {
+		as = s.id
+	}
+	p.sids[as] = s.id
+	if p != a.proc {
+		p.sess = s
+	}
+	s.loading = true
+	lm := msg{"jsonrpc": rawString("2.0"), "method": rawString("session/load")}
+	lm["params"], _ = json.Marshal(map[string]any{"sessionId": as, "cwd": s.cwd, "mcpServers": []any{}})
+	st := a.setupFor(s.id, s.cwd)
+	lm = a.offerSetup(lm, st)
+	lm, mcp := a.offerBrowser(lm, s.id)
+	id := a.gid()
+	a.out[idKey(id)] = &outReq{method: "session/load", sid: s.id, cwd: s.cwd, mcp: mcp, proc: p, wake: s, why: why, setup: st}
+	if err := a.send(p, lm.withID(id)); err != nil {
+		delete(a.out, idKey(id))
+		a.wakeFailed(s, err)
+	}
+}
+
+func (a *Agent) wakeRebuild(p *process, s *session, why string) {
+	s.loading = false
+	if p != a.proc {
+		p.sess = s
+	}
+	nm := msg{"jsonrpc": rawString("2.0"), "method": rawString("session/new")}
+	nm["params"], _ = json.Marshal(map[string]any{"cwd": s.cwd, "mcpServers": []any{}})
+	st := a.setupFor(s.id, s.cwd)
+	nm = a.offerSetup(nm, st)
+	nm, mcp := a.offerBrowser(nm, s.id)
+	id := a.gid()
+	a.out[idKey(id)] = &outReq{method: "session/new", sid: s.id, cwd: s.cwd, mcp: mcp, proc: p, wake: s, why: why, setup: st}
+	if err := a.send(p, nm.withID(id)); err != nil {
+		delete(a.out, idKey(id))
+		a.wakeFailed(s, err)
+	}
+}
+
+// What a woken session's desks are told.
+const (
+	msgWokeRebuilt = "Rebuilt from the gateway's log: the agent's process had stopped while idle, and a new one was given the earlier conversation."
+	msgReloadedFor = "The session's servers or instructions changed: "
+)
+
+// woke takes the agent's answer to a wake's session/load or session/new.
+func (a *Agent) woke(o *outReq, m msg) {
+	s, p := o.wake, o.proc
+	_, failed := m["error"]
+	if o.mcp != "" {
+		a.browser.bindMCP(o.mcp, a.Name, s.id, s.id, failed)
+	}
+	if a.sessions[s.id] != s {
+		if p != a.proc {
+			a.stopProc(p)
+		}
+		return
+	}
+	if failed {
+		if o.method == "session/load" {
+			a.logf("dun-acp: %s: session/load %s failed (%s); rebuilding it from the log", a.Name, s.id, m["error"])
+			a.wakeRebuild(p, s, o.why)
+			return
+		}
+		if p != a.proc {
+			a.stopProc(p)
+		}
+		a.wakeFailed(s, fmt.Errorf("the agent did not start the session again: %s", m["error"]))
+		return
+	}
+	note := ""
+	if o.method == "session/new" {
+		as := m.sessionID()
+		if s.agentID != "" {
+			delete(p.sids, s.agentID)
+		}
+		s.agentID = ""
+		if as != "" && as != s.id {
+			s.agentID = as
+		}
+		if as != "" {
+			p.sids[as] = s.id
+		}
+		s.context = transcript(s.log)
+		note = msgWokeRebuilt
+		if o.why != "" {
+			note = msgReloadedFor + "the agent was restarted and given the earlier conversation."
+		}
+		if info := infoOf(m["result"]); string(info) != "{}" {
+			s.info = info
+		}
+	} else if o.why != "" {
+		note = msgReloadedFor + "the agent reloaded the session with them."
+	}
+	s.proc, s.waking, s.loading = p, false, false
+	s.inlineHash, s.instrHash = o.setup.inlineHash, hashOf(o.setup.instr)
+	s.instrPending = true
+	a.adopt(p, s)
+	if o.method == "session/new" {
+		a.startLog(s) // the header has the agent's new id
+	}
+	if note != "" {
+		how := "reloaded"
+		if o.method == "session/new" {
+			how = "rebuilt"
+		}
+		n := notification(noteSessionRestored, map[string]string{"sessionId": s.id, "how": how, "message": note})
+		s.record(n)
+		s.broadcast(n, nil)
+	}
+	pending := s.pending
+	s.pending = nil
+	for _, q := range pending {
+		if a.peers[q.c] {
+			a.fromClientLocked(q.c, q.m)
+		}
+	}
+}
+
+// wakeFailed answers what waited on a wake with err. a.mu is held.
+func (a *Agent) wakeFailed(s *session, err error) {
+	s.waking, s.loading = false, false
+	a.logf("dun-acp: %s: session %s could not be brought back: %v", a.Name, s.id, err)
+	a.failPending(s, err.Error())
+}
+
+func (a *Agent) failPending(s *session, why string) {
+	pending := s.pending
+	s.pending = nil
+	for _, q := range pending {
+		if q.m.isRequest() && a.peers[q.c] {
+			q.c.send(errorResponse(q.m["id"], codeInternal, why))
+		}
+	}
+}
+
+// reload starts s again with its current servers and instructions: in a
+// new process of its own (the old one stopped), or on the shared one.
+// a.mu is held.
+func (a *Agent) reload(s *session) {
+	if s.waking || s.info == nil || s.restoring != nil {
+		return
+	}
+	if s.prompting {
+		s.reloadAfterTurn = true
+		return
+	}
+	if p := s.proc; p != nil && p != a.proc {
+		a.stopProc(p)
+	}
+	s.proc = nil
+	a.wake(s, "reload")
+}
+
+// reloadIfChanged reloads every live session whose inline servers or
+// instructions changed (the prompt route only marks its next prompt).
+func (a *Agent) reloadIfChanged() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	route := a.route().Route
+	for _, s := range a.sessions {
+		if s.info == nil || s.restoring != nil {
+			continue
+		}
+		st := a.setupFor(s.id, s.cwd)
+		instr := hashOf(st.instr)
+		if st.inlineHash == s.inlineHash && instr == s.instrHash {
+			continue
+		}
+		if st.inlineHash == s.inlineHash && (route == "prompt" || route == "none") {
+			s.instrHash = instr
+			s.instrPending = true
+			continue
+		}
+		if s.proc == nil && !s.waking {
+			continue // asleep: it wakes with them
+		}
+		a.reload(s)
 	}
 }
 

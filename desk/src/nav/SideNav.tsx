@@ -7,7 +7,8 @@
 
 import { useState, type ReactNode } from "react";
 import { openBrowser } from "../browser/open";
-import { IconBrowser, IconFiles, IconHosts, IconTerminal } from "../EmptyDesk";
+import { IconBrowser, IconFiles, IconHosts, IconPlug, IconTerminal } from "../EmptyDesk";
+import { openMCP } from "../mcp/MCPPanel";
 import { pickFolder } from "../FolderPicker";
 import { tilde } from "../hosts";
 import { IdentIcon, WinIdentIcon } from "../Ident";
@@ -165,6 +166,9 @@ function HostBlock({ h, how, done }: { h: NavHost; how: How; done: (f: () => voi
         </button>
         <button className="navIconBtn" disabled={!h.reachable} aria-label={`Browser on ${h.name}`} title={`Browser on ${h.name}: its localhost is ${h.name}'s`} onClick={done(() => void openBrowser(h.name, how))}>
           <IconBrowser />
+        </button>
+        <button className="navIconBtn" disabled={!h.reachable} aria-label={`MCP servers and rules on ${h.name}`} title={`MCP servers & rules on ${h.name}: for every agent's sessions`} onClick={done(() => openMCP({ host: h.name }))}>
+          <IconPlug />
         </button>
       </div>
       {!h.reachable && <p className="navHostErr">Unreachable{h.error ? `: ${h.error}` : ""}</p>}

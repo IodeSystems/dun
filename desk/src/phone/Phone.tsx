@@ -13,6 +13,7 @@ import * as editor from "../editor/state";
 import { connKey, filesHostOf, winSessionKey, winTitle } from "../hosts";
 import { EmptyDesk } from "../EmptyDesk";
 import { FolderPicker, pickFolder } from "../FolderPicker";
+import { MCPPanel } from "../mcp/MCPPanel";
 import { identStyle, useWinIdent, WinIdentIcon } from "../Ident";
 import { askTitle, status, type Session, type Status } from "../session";
 import { Drawer } from "../nav/Drawer";
@@ -297,6 +298,7 @@ export function Phone() {
       {st.switcher && <Switcher />}
       <Finder />
       <FolderPicker />
+      <MCPPanel />
       <Drawer open={drawer} onOpen={openDrawer} onClose={closeDrawer} />
       <SessionSheet />
       {settings && win?.kind === "session" && <SettingsSheet skey={winSessionKey(win)} onClose={() => setSettings(false)} />}

@@ -25,6 +25,10 @@ const (
 )
 
 func TestMain(m *testing.M) {
+	if os.Getenv(fakeMCPServerEnv) != "" {
+		fakeMCPServer() // mcp_test.go
+		return
+	}
 	if v := os.Getenv(fakeAgentEnv); v != "" {
 		if v == "die" {
 			os.Exit(2) // before answering initialize
@@ -72,6 +76,8 @@ func fakeAgent() {
 	slow := &fakeSlow{send: send, update: update, turns: map[string]*slowTurn{}} // fakeslow_test.go
 	forms := &fakeForms{send: send, update: update}                              // forms_test.go
 	mcpServers := map[string]json.RawMessage{}                                   // by session (browser_test.go's prompts)
+	opened := map[string]json.RawMessage{}                                       // session/new's and session/load's params, by session (mcp_test.go)
+	instrSeen := map[string]string{}                                             // the prompt route's prefix, by session (mcp_test.go)
 	var askedFor struct {
 		id  json.RawMessage
 		sid string
@@ -101,15 +107,18 @@ func fakeAgent() {
 		switch m.Method {
 		case "initialize":
 			send(map[string]any{"id": m.ID, "result": map[string]any{"protocolVersion": 1,
-				"agentCapabilities": map[string]any{"loadSession": os.Getenv(fakeLoadEnv) != "", "mcpCapabilities": map[string]any{"http": true}, "_meta": fakeSteerCaps()},
+				"agentCapabilities": fakeCaps(), // mcp_test.go
 				"agentInfo":         map[string]any{"name": "fake"},
 				"_meta":             map[string]any{"sawClientCapabilities": p.ClientCapabilities}}})
 		case "session/new":
 			n++
 			mcpServers[fmt.Sprintf("s%d", n)] = p.MCPServers
+			opened[fmt.Sprintf("s%d", n)] = m.Params
 			send(map[string]any{"id": m.ID, "result": map[string]any{"sessionId": fmt.Sprintf("s%d", n),
 				"modes": map[string]any{"currentModeId": "code", "availableModes": []any{map[string]any{"id": "code", "name": "Code"}}}}})
 		case "session/load":
+			mcpServers[p.SessionID] = p.MCPServers
+			opened[p.SessionID] = m.Params
 			if os.Getenv(fakeLoadEnv) == "1" { // logs_test.go: a replay of one update
 				update(p.SessionID, "replayed")
 				send(map[string]any{"id": m.ID, "result": map[string]any{
@@ -121,6 +130,15 @@ func fakeAgent() {
 			if len(p.Prompt) > 1 && strings.HasPrefix(p.Prompt[0].Text, "[The earlier conversation") {
 				update(p.SessionID, "transcript:"+p.Prompt[0].Text) // logs_test.go
 				p.Prompt = p.Prompt[1:]
+			}
+			if len(p.Prompt) > 1 && strings.HasPrefix(p.Prompt[0].Text, "[Instructions for this session") {
+				instrSeen[p.SessionID] = p.Prompt[0].Text // mcp_test.go
+				p.Prompt = p.Prompt[1:]
+			}
+			if len(p.Prompt) > 0 && strings.HasPrefix(p.Prompt[0].Text, "[Message from") { // msg_test.go: the text after the header
+				if _, rest, ok := strings.Cut(p.Prompt[0].Text, "\n\n"); ok {
+					p.Prompt[0].Text = rest
+				}
 			}
 			text := ""
 			if len(p.Prompt) > 0 {
@@ -228,6 +246,11 @@ func fakeAgent() {
 					break
 				}
 				if fakeTerm(send, m.ID, p.SessionID, text) { // term_test.go
+					break
+				}
+				if reply, ok := fakeSessionPrompt(text, opened[p.SessionID], instrSeen[p.SessionID]); ok { // mcp_test.go
+					update(p.SessionID, reply)
+					send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
 					break
 				}
 				if reply, ok := fakeMCPPrompt(text, mcpServers[p.SessionID]); ok {

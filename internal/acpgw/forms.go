@@ -86,7 +86,7 @@ func (a *Agent) fromDesk(c peer, m msg) {
 	}
 	delete(a.in, idKey(m["id"]))
 	a.settle(r, c, m)
-	_ = a.toAgent(m.withID(r.agentID))
+	_ = a.send(r.proc, m.withID(r.agentID))
 }
 
 // settle withdraws r from the desks that have it but did not answer, with
@@ -116,15 +116,15 @@ func (a *Agent) settle(r *inReq, by peer, answer msg) {
 // agentCancels takes the agent's $/cancel_request for one of its requests
 // a desk has not answered (a question answered elsewhere, or a turn that
 // ended): the desks' copies are withdrawn. It reports whether it was one.
-func (a *Agent) agentCancels(m msg) bool {
-	var p struct {
+func (a *Agent) agentCancels(p *process, m msg) bool {
+	var rp struct {
 		RequestID json.RawMessage `json:"requestId"`
 	}
-	if json.Unmarshal(m["params"], &p) != nil || len(p.RequestID) == 0 {
+	if json.Unmarshal(m["params"], &rp) != nil || len(rp.RequestID) == 0 {
 		return false
 	}
 	for k, r := range a.in {
-		if sameID(r.agentID, p.RequestID) {
+		if r.proc == p && sameID(r.agentID, rp.RequestID) {
 			delete(a.in, k)
 			a.settle(r, nil, nil)
 			return true

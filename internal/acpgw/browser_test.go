@@ -625,7 +625,10 @@ func TestOfferBrowser(t *testing.T) {
 		MCPServers []map[string]any `json:"mcpServers"`
 	}
 	_ = json.Unmarshal(out["params"], &p)
-	if secret == "" || len(p.MCPServers) != 2 || p.MCPServers[0]["name"] != "mine" {
+	// Three: the desk's, the browser's and the messages' (msg.go), which
+	// has the same secret at /msg/mcp.
+	if secret == "" || len(p.MCPServers) != 3 || p.MCPServers[0]["name"] != "mine" || p.MCPServers[2]["name"] != msgServerName ||
+		!strings.Contains(string(mustJSON(p.MCPServers[2]["env"])), "http://127.0.0.1:7477/msg/mcp") || !strings.Contains(string(mustJSON(p.MCPServers[2]["env"])), secret) {
 		t.Fatalf("offer: %s", out["params"])
 	}
 	shim := p.MCPServers[1]

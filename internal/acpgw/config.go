@@ -25,6 +25,49 @@ type AgentConfig struct {
 	Command string            `json:"command"`
 	Args    []string          `json:"args,omitempty"`
 	Env     map[string]string `json:"env,omitempty"`
+	// Process is "session" (unset: one process per session, with that
+	// session's environment) or "shared" (one process for every session,
+	// as before; an env or arg instructions route then carries none).
+	Process string `json:"process,omitempty"`
+	// IdleMinutes is how long a session's process may sit with nothing
+	// going on before it is stopped (it comes back on the session's next
+	// use): 0 is DefaultIdleMinutes, below 0 never.
+	IdleMinutes int `json:"idle_minutes,omitempty"`
+	// Instructions is how the session's instructions (the mcpx note and
+	// the person's rules) reach the model (procenv.go); nil: the ACP
+	// systemPrompt field when the agent says it takes it, else a prefix
+	// on the first prompt.
+	Instructions *InstructionsRoute `json:"instructions,omitempty"`
+	// Dun marks dun itself (nil: when its initialize names it "dun"): it
+	// gets no mcpx note and only the session scope's servers.
+	Dun *bool `json:"dun,omitempty"`
+}
+
+// The process modes.
+const (
+	ProcessSession = "session"
+	ProcessShared  = "shared"
+)
+
+// DefaultIdleMinutes is how long an idle session's process runs on.
+const DefaultIdleMinutes = 30
+
+// InstructionsRoute is how an agent takes text for its system prompt.
+// Routes: "param" (ACP's session/new and session/load systemPrompt,
+// {mode, content}), "meta" (a key of _meta in them), "arg" (arguments to
+// the agent's command), "env" (a variable of its environment), "prompt" (a
+// prefix on the session's first prompt, and again after a reload or a
+// rebuild) and "none". In Args and Value, {text} is the text, {json} the
+// text as a JSON string, {file} a file holding it and {dir} that file's
+// folder.
+type InstructionsRoute struct {
+	Route string   `json:"route"`
+	Key   string   `json:"key,omitempty"`  // meta: a dotted path in _meta ("systemPrompt.append"); param: the field (default systemPrompt)
+	Mode  string   `json:"mode,omitempty"` // param: append (default) or override
+	Args  []string `json:"args,omitempty"` // arg
+	Name  string   `json:"name,omitempty"` // env: the variable
+	Value string   `json:"value,omitempty"`
+	File  string   `json:"file,omitempty"` // the file's name for {file} and {dir} (default instructions.md)
 }
 
 // Config is the agents file: ~/.config/dun-acp/agents.json.
@@ -73,6 +116,16 @@ func LoadConfig(path string) (Config, error) {
 		}
 		if a.Command == "" {
 			return c, fmt.Errorf("%s: agent %q has no command", path, name)
+		}
+		if a.Process != "" && a.Process != ProcessSession && a.Process != ProcessShared {
+			return c, fmt.Errorf("%s: agent %q: process %q: session or shared", path, name, a.Process)
+		}
+		if r := a.Instructions; r != nil {
+			switch r.Route {
+			case "param", "meta", "arg", "env", "prompt", "none":
+			default:
+				return c, fmt.Errorf("%s: agent %q: instructions route %q: param, meta, arg, env, prompt or none", path, name, r.Route)
+			}
 		}
 	}
 	return c, nil

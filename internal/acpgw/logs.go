@@ -268,6 +268,9 @@ func (s *Server) PruneLogs() {
 				if err := os.Remove(filepath.Join(dir, e.Name())); err != nil {
 					s.Logf("dun-acp: pruning logs: %v", err)
 				}
+				if base, ok := strings.CutSuffix(e.Name(), ".jsonl"); ok {
+					_ = os.Remove(filepath.Join(dir, base+".mcp.json")) // its servers and rules (mcpconfig.go)
+				}
 			}
 		}
 	}

@@ -133,11 +133,11 @@ func TestRebuildAfterRestart(t *testing.T) {
 		t.Fatalf("the header after the rebuild: %+v", hdr)
 	}
 
-	// A new session whose id (the agent's s2) is the rebuilt one's gets
-	// another.
+	// A new session whose id (each process of the fake numbers from s1) a
+	// held or logged session has gets another.
 	sidC := d3.newSessionIn(cwd)
-	if !strings.HasPrefix(sidC, "s2~") {
-		t.Fatalf("a new session that would reuse s2: %q", sidC)
+	if !strings.HasPrefix(sidC, "s1~") {
+		t.Fatalf("a new session that would reuse s1: %q", sidC)
 	}
 
 	// The next prompt carries the transcript first; the one after does not.

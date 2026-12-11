@@ -172,5 +172,6 @@ func (a *Agent) onSteering(s *session, m msg) {
 		n := notification(notePromptDone, map[string]any{"sessionId": s.id, "stopReason": p.StopReason})
 		s.record(n)
 		s.broadcast(n, nil)
+		a.flushHeld(s) // msg.go
 	}
 }

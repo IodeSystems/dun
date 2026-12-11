@@ -113,7 +113,7 @@ func (a *Agent) offerBrowser(m msg, sid string) (msg, string) {
 	h.mu.Lock()
 	h.mcp[secret] = &mcpBinding{agent: a.Name, sid: sid}
 	h.mu.Unlock()
-	return out, secret
+	return a.offerMsg(out, secret), secret // msg.go
 }
 
 // mcpHTTP reports whether an initialize answer says the agent takes MCP
@@ -205,6 +205,12 @@ type mcpError struct {
 // The secret is the bearer token; the gateway's own token does not open it,
 // and nothing else does.
 func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
+	s.serveMCPWith(w, r, s.browsers.mcpAnswer)
+}
+
+// serveMCPWith serves one JSON-RPC message of a session's MCP server
+// (the browser's, msg.go's), answered by answer.
+func (s *Server) serveMCPWith(w http.ResponseWriter, r *http.Request, answer func(context.Context, mcpBinding, string, json.RawMessage) (any, *mcpError)) {
 	if !s.originOK(r) {
 		http.Error(w, "origin not allowed", http.StatusForbidden)
 		return
@@ -212,7 +218,7 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	secret, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	b, ok := s.browsers.binding(secret)
 	if secret == "" || !ok {
-		http.Error(w, "this is a session's browser MCP server: its secret is required", http.StatusUnauthorized)
+		http.Error(w, "this is a session's MCP server: its secret is required", http.StatusUnauthorized)
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -233,7 +239,7 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
-	result, rpcErr := s.browsers.mcpAnswer(r.Context(), b, m.Method, m.Params)
+	result, rpcErr := answer(r.Context(), b, m.Method, m.Params)
 	out := map[string]any{"jsonrpc": "2.0", "id": m.ID}
 	if rpcErr != nil {
 		out["error"] = rpcErr
