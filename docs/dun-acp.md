@@ -1716,8 +1716,8 @@ nice file browser (with search) and have recent locations". Code:
   per agent (the first one's Start is primary), Files / Terminal /
   Browser / Hosts as four tiles, and the keys (Ctrl/Cmd+K, Ctrl/Cmd+P,
   Shift twice). The phone shows the same in one column, the tools two by
-  two, without the keys. A desk saved with nothing open opens empty (a new
-  desk still opens on the hosts window).
+  two, without the keys. A desk saved with nothing open opens empty, and
+  so does a new desk since the side navigation (below) lists the hosts.
 - **Starting a session picks its folder** (`FolderPicker.tsx`): the hosts
   window's New session..., the switcher's New session rows, the empty
   desk's agents and the phone's + open a dialog on the agent's host with:
@@ -1753,6 +1753,68 @@ nice file browser (with search) and have recent locations". Code:
 Not yet: removing a previous session's log from the list (it is pruned
 after 30 days), the picker searching a whole home, and previous sessions
 of agents the gateway no longer configures.
+
+## The side navigation (as built)
+
+Carl 2026-12-11: "mobile drawer and desktop collapsible sidenav". Code:
+`desk/src/nav/` (`model.ts`, pure and tested; `SideNav.tsx`, one
+component in both places; `Drawer.tsx`, the phone's; `nav.css`).
+
+- **What it lists**, in three sections:
+  - **Sessions**: every session the desk holds, with its identicon and
+    colour, its title (else its folder's name), agent and folder, and its
+    state at the end of the row: a spinner while it works, an amber ! while
+    it waits on you, a hollow dot while it reconnects, "ended". The order
+    is the desk's (ended last), so rows do not jump as turns start and
+    stop. A click shows its window, or opens a new one if it was closed
+    (closed rows are dimmer). + starts a new session like the focused
+    one (else with this gateway's first agent) through the folder picker.
+    **Previous sessions…** opens the session list (the top bar's).
+  - **Windows**: the terminals, browsers, files and editor windows on the
+    tiles; a click focuses one.
+  - **Hosts**: each host with a dot (green: it answers), Terminal and
+    Browser buttons, and its agents, each a row whose **New session**
+    (on the right) opens the folder picker. ↻ asks for the hosts again
+    (they are also asked every 15 s while the nav shows); the window icon
+    opens the Hosts & agents window.
+- **Desktop**: a rail left of the tiles, 248px expanded, 52px collapsed.
+  Collapsed it is icons with tooltips: + (new session), each session's
+  identicon with its state as a badge, Previous sessions, each window's
+  kind, and the hosts at the bottom with their dots (a click expands the
+  nav). The header's first button toggles it, as do **Ctrl+B** (Cmd+B)
+  and window mode's **b**. In a terminal Ctrl+B stays the shell's (back a
+  character, tmux's prefix), and in the editor with Vim on it stays Vim's
+  (a page up); Cmd+B and window mode's b work there. Expanded or
+  collapsed is saved with the desk (`sidenav`, beside `hints`).
+  Clicking in the nav does not take the keys from the focused tile (its
+  mousedown does not focus); Tab reaches every row.
+- **The hosts window is no longer opened by default**: a new desk opens
+  empty, the nav and the empty desk offering a new session. It is still
+  in the switcher, the empty desk's tools and the nav's Hosts header.
+- **Phone**: the same component as a drawer from the left, over a scrim:
+  the menu button at the left of the top bar opens it, and so does a
+  swipe in from the left edge (the drawer follows the finger; it opens
+  past a third of its width or on a flick). A tap on the scrim, Esc,
+  Back, ×, or a swipe back to the left closes it, and so does anything
+  done in it (a session, a window, New session, a terminal...). Rows are
+  52px; the agents' New session is a primary button. It is a modal dialog
+  (`role="dialog"`, `aria-modal`) and takes the focus as it opens.
+  Previous sessions… shows the session list full screen (Done to leave).
+  The overview, search and + are unchanged.
+- **Tests**: `desk/src/nav/model.test.ts` (the sections from the store's
+  state, the order, the new-session target, where the drawer settles).
+  Checked in headless Chrome against a gateway with the fake agent: at
+  1440x900 the first run (empty desk, no hosts window), a new session from
+  the nav, a prompt's round trip, a terminal from the host row, the
+  waiting and working badges, a closed session reopened from the nav, the
+  focus staying in the tile, Ctrl+B, window mode's b, the header's
+  button, the tooltip, a reload keeping it collapsed, Shift Shift window
+  mode and Ctrl+K; at 390x844 with touch the menu, a session tapped, the
+  edge swipe (and a short one that springs back), Esc, the scrim, the
+  swipe back, Back, Previous sessions, the overview and a round trip.
+
+Not yet: reordering or pinning sessions, renaming them, and a keyboard
+way into the nav other than Tab.
 
 ## Build order
 

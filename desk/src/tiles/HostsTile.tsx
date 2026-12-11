@@ -11,10 +11,17 @@ import { openTerminal } from "../term/open";
 
 const REFRESH_MS = 15_000;
 
-export function HostsTile() {
-  const hosts = store.useStore((s) => s.hosts);
-  const conns = store.useStore((s) => s.conns);
+/**
+ * Hosts come and go: asked again every 15 seconds while the caller shows
+ * (this window, the side navigation) and the page is visible. Returns a
+ * refresh now, and whether one is on the way.
+ */
+export function useHostsRefresh(): [() => void, boolean] {
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const t = setInterval(() => document.visibilityState === "visible" && void store.refreshHosts().catch(() => {}), REFRESH_MS);
+    return () => clearInterval(t);
+  }, []);
   const refresh = () => {
     setBusy(true);
     store
@@ -22,11 +29,13 @@ export function HostsTile() {
       .catch((e) => store.toast(`Hosts: ${(e as Error).message}`))
       .finally(() => setBusy(false));
   };
-  // Hosts come and go: asked again while the window shows.
-  useEffect(() => {
-    const t = setInterval(() => document.visibilityState === "visible" && void store.refreshHosts().catch(() => {}), REFRESH_MS);
-    return () => clearInterval(t);
-  }, []);
+  return [refresh, busy];
+}
+
+export function HostsTile() {
+  const hosts = store.useStore((s) => s.hosts);
+  const conns = store.useStore((s) => s.conns);
+  const [refresh, busy] = useHostsRefresh();
   return (
     <div className="pane hosts">
       <div className="hostsBar">

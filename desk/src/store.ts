@@ -51,6 +51,7 @@ export interface State {
   layout: wm.Layout;
   mode: Mode;
   hints: boolean; // the bottom hint bar (App.tsx), toggled by Shift Shift H
+  sidenav: boolean; // the desktop's side navigation expanded, else its icon rail (nav/SideNav.tsx); Ctrl/Cmd+B
   switcher: boolean;
   desk: string;
   toast?: string;
@@ -69,6 +70,7 @@ let state: State = {
   layout: wm.empty,
   mode: null,
   hints: true,
+  sidenav: true,
   switcher: false,
   desk: "Main",
   phone: phoneNow(),
@@ -86,7 +88,7 @@ export function set(patch: Partial<State> | ((s: State) => Partial<State>)) {
   state = { ...state, ...p };
   if ("layout" in p || "wins" in p) state.mru = syncMru(state.mru, Object.keys(state.wins), focusedOf(state.layout));
   for (const f of subs) f();
-  if ("layout" in p || "wins" in p || "mru" in p || "hints" in p) saveSoon();
+  if ("layout" in p || "wins" in p || "mru" in p || "hints" in p || "sidenav" in p) saveSoon();
 }
 
 /** Calls f after every change; returns the unsubscribe. */
@@ -211,6 +213,7 @@ interface Saved {
   wins: Record<string, Win>;
   mru?: string[];
   hints?: boolean;
+  sidenav?: boolean;
   kept?: Kept[]; // sessions with no window, still running (sessions.ts)
 }
 
@@ -219,7 +222,7 @@ let loaded = false;
 function saveNow(keepalive = false) {
   clearTimeout(saveTimer);
   saveTimer = undefined;
-  const body: Saved = { v: 1, layout: { ...state.layout, zoom: null }, wins: state.wins, mru: state.mru, hints: state.hints, kept: keptOf(state) };
+  const body: Saved = { v: 1, layout: { ...state.layout, zoom: null }, wins: state.wins, mru: state.mru, hints: state.hints, sidenav: state.sidenav, kept: keptOf(state) };
   void api(`/desks/${encodeURIComponent(state.desk)}`, { method: "PUT", body: JSON.stringify(body), keepalive }).catch(() => {});
 }
 function saveSoon() {
@@ -248,13 +251,13 @@ async function loadDesk() {
   if (saved?.v === 1 && saved.layout) {
     // Windows saved before they named a host are on this one.
     const wins = migrateWins(saved.wins, state.host);
-    set({ wins, layout: saved.layout, mru: saved.mru ?? [], hints: saved.hints ?? true });
+    set({ wins, layout: saved.layout, mru: saved.mru ?? [], hints: saved.hints ?? true, sidenav: saved.sidenav ?? true });
     for (const w of Object.values(wins)) if (w.kind === "session") reattach(w);
     for (const k of saved.kept ?? []) void load(k.host, k.agent, k.sessionId, k.cwd, false, k.workspace || k.host);
-  } else {
-    const hosts: Win = { id: "hosts", kind: "hosts" };
-    set({ wins: { hosts }, layout: wm.open(wm.empty, hosts.id) });
   }
+  // A new desk opens empty: the side navigation (nav/SideNav.tsx) lists the
+  // hosts and their agents, and the empty desk offers a new session. The
+  // hosts window is still in the switcher and among the empty desk's tools.
   loaded = true;
 }
 
@@ -643,7 +646,7 @@ export function layout(f: (l: wm.Layout) => wm.Layout) {
  * keeps running and stays in the switcher and the session list (sessions.ts).
  */
 export function closeWin(id: string) {
-  if (state.wins[id]?.kind === "session" && !state.phone) toast("Closed the window; the session keeps running. Sessions, at the top, or Ctrl/⌘ K opens it again.");
+  if (state.wins[id]?.kind === "session" && !state.phone) toast("Closed the window; the session keeps running. The side bar, or Ctrl/⌘ K, opens it again.");
   set((st) => {
     const wins = { ...st.wins };
     delete wins[id];

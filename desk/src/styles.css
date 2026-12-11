@@ -42,7 +42,8 @@ kbd { font-size: 11px; padding: 1px 5px; border: 1px solid var(--line2); border-
 .deskTab.on { background: var(--bar); }
 .switch { display: flex; gap: 10px; min-width: 240px; align-items: center; color: var(--muted); background: var(--bg); }
 .switch span { flex: 1; text-align: left; }
-.desk > main { flex: 1 1 auto; min-height: 0; display: flex; padding: 4px; }
+.deskBody { flex: 1 1 auto; min-height: 0; display: flex; }
+.deskBody > main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; padding: 4px; }
 .desk > footer { display: flex; gap: 18px; padding: 5px 14px; border-top: 1px solid #262a32; background: #16181d; color: var(--muted); flex-wrap: wrap; font-size: 12px; }
 
 .split { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; }

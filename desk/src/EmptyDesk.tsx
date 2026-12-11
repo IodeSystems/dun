@@ -143,7 +143,7 @@ function Mark() {
   );
 }
 
-function IconFiles() {
+export function IconFiles() {
   return (
     <svg {...svg}>
       <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
@@ -151,7 +151,7 @@ function IconFiles() {
   );
 }
 
-function IconTerminal() {
+export function IconTerminal() {
   return (
     <svg {...svg}>
       <rect x="3" y="4.5" width="18" height="15" rx="2.5" />
@@ -160,7 +160,7 @@ function IconTerminal() {
   );
 }
 
-function IconBrowser() {
+export function IconBrowser() {
   return (
     <svg {...svg}>
       <circle cx="12" cy="12" r="8.5" />
@@ -169,7 +169,7 @@ function IconBrowser() {
   );
 }
 
-function IconHosts() {
+export function IconHosts() {
   return (
     <svg {...svg}>
       <rect x="4" y="4.5" width="16" height="6" rx="2" />
