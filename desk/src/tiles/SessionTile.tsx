@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { attach, type Attachment } from "../attach";
 import { Markdown } from "../markdown/Markdown";
 import { openFiles } from "../editor/open";
+import { openTerminal } from "../term/open";
 import { status, toolPart, type Ask, type ToolPart } from "../session";
 import { commandOf, ToolCard, ToolParts } from "../tools/ToolCard";
 import * as store from "../store";
@@ -205,6 +206,12 @@ export function SessionTile({ skey }: { skey: string }) {
             <button type="button" className="cIcon" aria-label={"Files in " + s.cwd} title={"Files in " + s.cwd} onClick={() => openFiles(s.workspace, s.cwd)}>
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
+              </svg>
+            </button>
+            <button type="button" className="cIcon" aria-label={"Terminal in " + s.cwd} title={"Terminal in " + s.cwd} onClick={() => openTerminal(s.workspace, s.cwd, "down", true)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="5" width="18" height="14" rx="2" />
+                <path d="M7 10l3 2-3 2M12.5 15h4.5" />
               </svg>
             </button>
             {s.modes.length > 0 && (

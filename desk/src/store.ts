@@ -20,7 +20,8 @@ export type Win =
   | { id: string; kind: "hosts" }
   | { id: string; kind: "session"; host: string; workspace: string; agent: string; sessionId: string; cwd: string }
   | { id: string; kind: "editor"; host: string; path: string } // editor/
-  | { id: string; kind: "files"; host: string; root: string; path: string }; // tiles/FilesTile.tsx
+  | { id: string; kind: "files"; host: string; root: string; path: string } // tiles/FilesTile.tsx
+  | { id: string; kind: "terminal"; host: string; cwd: string; shell?: string }; // term/: shell is the gateway's id once started
 
 export type Mode = null | "window" | "resize";
 
@@ -79,6 +80,12 @@ export function set(patch: Partial<State> | ((s: State) => Partial<State>)) {
   if ("layout" in p || "wins" in p) state.mru = syncMru(state.mru, Object.keys(state.wins), focusedOf(state.layout));
   for (const f of subs) f();
   if ("layout" in p || "wins" in p || "mru" in p) saveSoon();
+}
+
+/** Calls f after every change; returns the unsubscribe. */
+export function subscribe(f: () => void): () => void {
+  subs.add(f);
+  return () => subs.delete(f);
 }
 
 export function useStore<T>(sel: (s: State) => T): T {

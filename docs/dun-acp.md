@@ -276,8 +276,8 @@ mode 0600, made on first use); `dun-acp agents` lists the agents file.
 
 - **One process per agent**, started by the first desk's `initialize` and
   shared by every desk. The gateway initializes it once with that desk's
-  client capabilities, with files offered (the gateway answers them; Editor
-  as built, below) and terminals not yet, and answers every desk's
+  client capabilities, with files and terminals offered (the gateway answers
+  them; Editor and Terminals as built, below), and answers every desk's
   `initialize` with the agent's answer, with `loadSession` on.
 - **Ids are the gateway's.** Requests in both directions get a gateway id
   on the way through and their own back on the answer, so desks never
@@ -414,8 +414,8 @@ change in what it does).
 ## The editor as built (step 3, first cut)
 
 Code: `internal/acpgw/files.go` (roots, the file API), `fshub.go` (the
-desks' `/fs/ws`), `fsagent.go` (ACP `fs/*`); `desk/src/editor/`. Terminals
-(`terminal/*`) are not built yet: agents are still offered none.
+desks' `/fs/ws`), `fsagent.go` (ACP `fs/*`); `desk/src/editor/`. Terminals are
+in Terminals as built, below.
 
 - **Roots**: the working directories (`cwd`) of the sessions the gateway
   holds, from `session/new` and `session/load`. A path is resolved, every
@@ -526,7 +526,7 @@ time, from `GET /fs/list`:
   window back in the same folder, a new file created, and the desktop's
   tab after a reload.
 
-Not yet: terminals, renaming, moving and deleting files, following the
+Not yet: renaming, moving and deleting files, following the
 agent automatically, and keeping unsaved changes across a reload. Other
 hosts' files are reached through the relay (Many hosts as built, below).
 
@@ -663,8 +663,8 @@ whole (`session.ts` `ToolPart`: text, diff, terminal) and the agent's
   On the phone neither scrolls inside the page.
 - **Permission questions** show what is asked the same way: the edit's
   diff or the command, so an edit is approved having seen it.
-- Terminals (`terminal/*`) are not offered to agents yet; a terminal part
-  says so.
+- An agent's terminal (`terminal/*`) shows its output live in the card
+  (Terminals as built, below).
 - Tests: `diff.test.ts`, `toolcard.test.ts`; the fake agent's `tools`
   prompt (a command with 30 lines of output, an edit) checked in headless
   Chrome at both sizes, including the cards' height (a flex log had
@@ -696,10 +696,11 @@ the desk's; that gateway reaches the others.
 - **Addressing**: every host-scoped route is reachable at
   `/h/<host>/<route>`. For this gateway's own name that is served here, as
   is the bare `/<route>` (kept, so scripts and older desks work). The
-  host-scoped routes are `agents`, `a/<name>/acp` (WebSocket) and `fs/*`
-  (HTTP and the `fs/ws` WebSocket). `/login`, `/auth/*`, `/desks*`, `/hosts`
-  and the desk's files are the desk's gateway's own and are not under
-  `/h/`; `/h/<host>/desks` is a 404.
+  host-scoped routes are `agents`, `a/<name>/acp` (WebSocket), `term/*`
+  (Terminals as built) and `fs/*` (HTTP and the `fs/ws` WebSocket).
+  `/login`, `/auth/*`, `/desks*`, `/hosts` and the desk's files are the
+  desk's gateway's own and are not under `/h/`; `/h/<host>/desks` is a
+  404.
 - **The relay**: `/h/<other>/<route>` is gated at this gateway (its token,
   cookie or signed-in session, and its Origin check), then reverse-proxied
   (`httputil.ReverseProxy`) to `<url>/<route>` with the query unchanged.
@@ -821,6 +822,129 @@ again by this one against its own token. In the desk,
 `hostPath(host, "term/…")` (and `wsURL` for a WebSocket) in
 `desk/src/hosts.ts` is the address. A terminal or browser of a session
 goes on the session's `workspace` host, not its agent's `host`.
+
+## Terminals as built
+
+Code: `internal/acpgw/term.go` (ACP `terminal/*`, `/term/ws`),
+`shell.go` (the person's shells), `term_linux.go`/`term_other.go`;
+`desk/src/term/`. Decisions: docs/decisions.md "dun-acp's terminals".
+
+- **Agents are offered terminals** (`clientCapabilities.terminal: true`),
+  which the gateway answers itself, on its host (`Agent.termRequest`):
+  - `terminal/create` `{sessionId, command, args?, env?, cwd?,
+    outputByteLimit?}` → `{terminalId}`, at once. `cwd` (default: the
+    session's) must resolve inside the session's directory, as `fs/*`
+    paths must, and be a directory; else -32602. No `args`: the command
+    line runs in `bash -c` (`/bin/sh -c` without bash); with `args`, the
+    command is executed directly. stdin is `/dev/null`; stdout and stderr
+    go to one pipe, in order. `env` is added to the gateway's environment
+    (less tmux's, the terminal program's and the service manager's
+    variables). At most 64 live terminals per agent.
+  - `terminal/output` → `{output, truncated, exitStatus?}`: the newest
+    `outputByteLimit` bytes (1 MiB when unset, 16 MiB at most), cut at a
+    UTF-8 boundary, so possibly a few bytes fewer.
+  - `terminal/wait_for_exit` → `{exitCode?, signal?}` (`SIGTERM`, …), once
+    the command exits.
+  - `terminal/kill`: SIGTERM to the command's process group, SIGKILL
+    after 2s; the terminal stays for `output` and `wait_for_exit`.
+  - `terminal/release`: kills it, and the id stops working for the agent
+    (-32002). Desks can still watch it (the last 64 released are kept).
+  - A terminal of another session, or an unknown id, is -32002.
+- **Nothing outlives the gateway**: an agent that exits takes its
+  terminals with it (its sessions went), `Close` kills the rest, and on
+  Linux the kernel kills a command whose gateway died (`Pdeathsig`).
+- **Desks watch** at `GET /term/ws?id=<terminalId>` (WebSocket,
+  host-scoped, gated): `hello` `{command, args, cwd, sessionId, agent,
+  output, truncated, exitStatus?, released}` with the newest 1 MiB of
+  output, then `output` `{data}` as it comes and `exit` `{exitCode?,
+  signal?}`.
+- **The tool card** (`term/AgentTerm.tsx`): a tool call's
+  `{type: "terminal", terminalId}` part connects to its session's
+  workspace host and shows the output as text: escape sequences dropped,
+  a carriage return redrawing its line (`term/ansi.ts`), a frame at a
+  time. The command (unless the card already shows it), `● live` while
+  it runs, then `exit N` (red when not 0) or the signal; past 12 lines
+  only the newest 12, with "Show all N lines". After a gateway restart
+  the output is gone and the card says so.
+- **The person's shells** (`/term/shell`, host-scoped, gated):
+  - `POST {cwd, cols?, rows?}` starts `$SHELL -l` (else `/bin/sh`) on a
+    pty, as the gateway's user, with `TERM=xterm-256color`. `cwd` must be
+    a session's directory or under one, or the home (Many hosts' roots,
+    plus the home so a host with no sessions has a terminal). At most 32
+    live shells per gateway (429 beyond).
+  - `GET ?id=` → `{id, cwd, shell, cols, rows, running, exitStatus?}`;
+    `DELETE ?id=` hangs it up (SIGHUP to its group, SIGKILL after 2s) and
+    forgets it.
+  - `GET /term/shell/ws?id=` (WebSocket): `hello` (JSON text), the
+    scrollback (the last 512 KiB, binary), then the output live (binary)
+    and `exit` (JSON text). The desk sends binary `0x00` + keys and `0x01`
+    + cols, rows (big-endian uint16s), as `internal/webterm` does. Several
+    desks may attach; each gets everything. A desk 1,024 frames behind is
+    dropped and reattaches.
+  - A shell outlives its WebSockets; an exited one is kept (the last 32)
+    so a reattach shows how it ended.
+- **Terminal windows** (`{kind: "terminal", host, cwd, shell?}`,
+  `term/TerminalTile.tsx`, xterm.js with the fit addon, loaded with the
+  first terminal):
+  - Opened from the hosts window's **Terminal** per host (its home), the
+    switcher's "Terminal @ host" and "Terminal in <dir> @ host" (each
+    session directory, on its workspace host) and its rows for open
+    terminals, and the message bar's terminal button next to the folder
+    (the session's directory on its workspace host; it shows the one
+    already open there, if any). The others always open a new one.
+  - The window starts its shell and saves its id in the desk, so a reload
+    (or another browser on the desk) reattaches with the scrollback; a
+    shell the gateway no longer has (it restarted) is replaced by a new
+    one, saying so. When the shell exits, Enter or New shell starts
+    another in the same directory.
+  - Its xterm and WebSocket live outside the tile, so hiding the window
+    (another tab, another window on the phone) keeps its screen and
+    connection. Closing the window ends the shell.
+  - It fits its tile (a ResizeObserver, and the visual viewport on a
+    phone) and tells the pty.
+  - **Keys** go to the shell while it has the focus, except Ctrl/Cmd+K
+    (the switcher) and Shift twice (window mode); Ctrl+P is the shell's
+    (Cmd+P still finds a file). The focused tile's terminal takes the
+    focus when window mode or the switcher ends.
+  - **On the phone** it fills the screen under the top bar, with a row of
+    keys the on-screen keyboard lacks: Ctrl (held for the next key: Ctrl,
+    then c, is ^C), Esc, Tab and the arrows. A press keeps the focus, so
+    the keyboard stays up.
+- **Security**: every route is gated as the file API is (token, cookie or
+  signed-in session; Origin checked; relayed to other hosts with their
+  tokens, one hop). A shell is the gateway user's login shell: whoever
+  holds the token can run anything as that user, as they already could
+  through an agent. The start directory is checked, not the shell's later
+  `cd`s.
+- **dun and terminals**: dun takes the offer but runs its commands
+  itself (`internal/harness/editor.go`, docs/acp.md "What the editor
+  offers"), so a dun session's commands do not show as terminals; its
+  tool calls carry their output as text, as before. An agent that does
+  use `terminal/*` would have its commands sent to the session's
+  workspace host from `Agent.termRequest` when sessions can move.
+- **Tests**: `internal/acpgw/term_test.go`: the fake agent's `term`,
+  `termkill` and `termhold` prompts (output and exit code, a cwd under the
+  root, args without a shell, env, the byte limit cut at a rune, cwds
+  outside the root and through a symlink refused, kill with SIGTERM and
+  with SIGKILL after the grace, release, the agent exiting, `Close`); a
+  desk watching live and after release, Origin and token; a shell started,
+  typed into (`echo`), resized (`stty size`), reattached with its
+  scrollback, exited, deleted, at bare and `/h/<self>/` paths; a far
+  agent's terminal and a far shell through `/h/remote/`.
+  `desk/src/term/term.test.ts`: the text folding and the windows and
+  switcher rows. Checked in headless Chrome against a gateway with the
+  fake agent at 1440x900 and 390x844: a terminal from the message bar
+  (`echo`, `pwd` in the session's directory), a resize followed by the
+  pty, Ctrl+K and Shift twice from the terminal and Ctrl+P going to the
+  shell, an agent's command shown live and then `exit 0`, a failing one
+  folded, a second terminal as a tab and the first's screen and shell
+  kept, a reload reattaching the same shell with its scrollback, a closed
+  window's shell gone, and the phone with its key row (Ctrl then c, ↑)
+  and a shorter viewport.
+
+Not yet: the agent's terminal in a tile of its own (xterm), copying a
+terminal's text on a phone, a terminal moving with a session to another
+host.
 
 ## Build order
 

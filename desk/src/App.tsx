@@ -14,6 +14,7 @@ import { SessionTile } from "./tiles/SessionTile";
 import * as wm from "./wm";
 
 const EditorTile = lazy(() => import("./editor/EditorTile")); // CodeMirror loads with the first editor
+const TerminalTile = lazy(() => import("./term/TerminalTile")); // xterm, with the first terminal
 
 export function App() {
   const authed = store.useStore((s) => s.authed);
@@ -229,6 +230,10 @@ function Tile({ leaf }: { leaf: wm.Leaf }) {
           </Suspense>
         ) : win.kind === "files" ? (
           <FilesTile win={win} />
+        ) : win.kind === "terminal" ? (
+          <Suspense fallback={<div className="pane muted">Loading the terminal…</div>}>
+            <TerminalTile key={win.id} win={win} focused={focused} />
+          </Suspense>
         ) : (
           <SessionTile skey={winSessionKey(win)} />
         )}

@@ -20,6 +20,7 @@ import { cards, focusedOf, step } from "./model";
 import "./phone.css";
 
 const EditorTile = lazy(() => import("../editor/EditorTile"));
+const TerminalTile = lazy(() => import("../term/TerminalTile"));
 
 const QUICK_SWITCH_MS = 1000; // a pause this long ends a run of swipes along the bar
 const SWIPE_START = 16; // px along the bar before it is a swipe, not a tap
@@ -39,6 +40,7 @@ function look(st: store.State, id: string): Look {
   if (w.kind === "hosts") return { title, sub: st.hosts.map((h) => h.name).join(", "), dot: "none" };
   if (w.kind === "editor") return { title, sub: w.path, dot: editor.hooks.status?.(w.host, w.path) ?? "none" };
   if (w.kind === "files") return { title, sub: w.path, dot: "none" };
+  if (w.kind === "terminal") return { title, sub: w.cwd, dot: "none" };
   const s = st.sessions[winSessionKey(w)];
   return { title, sub: s?.title ? `${s.title} · ${w.cwd}` : w.cwd, dot: s ? status(s) : "disconnected" };
 }
@@ -251,6 +253,10 @@ export function Phone() {
               </Suspense>
             ) : win.kind === "files" ? (
               <FilesTile win={win} />
+            ) : win.kind === "terminal" ? (
+              <Suspense fallback={<div className="pane muted">Loading the terminal…</div>}>
+                <TerminalTile key={win.id} win={win} focused={!overview && !dialog} />
+              </Suspense>
             ) : (
               <SessionTile skey={winSessionKey(win)} />
             )}

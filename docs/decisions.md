@@ -5109,3 +5109,62 @@ the design the coordinator handed over:
   the label's text. Rows that are windows are keyed by window id: two
   sessions with the same agent, host and directory had the same React
   key, and stale rows survived a filter.
+
+## dun-acp's terminals: the gateway runs them; dun keeps its own (2026-12-10)
+
+- **The gateway answers `terminal/*` itself, on its own host.** An agent's
+  command runs where its files are, confined like `fs/*`: the cwd, the
+  session's or one the agent names, must resolve inside the session's
+  directory (symlinks followed), else -32602. A desk does not run commands:
+  it watches them (`/term/ws`), so the agent's command never depends on a
+  browser being open.
+- **dun does not use them.** dun records the `terminal` capability in its
+  editor offer and runs commands itself (`internal/harness/editor.go`:
+  "not used: dun runs commands itself (bash's background jobs, output caps,
+  process-group kill)"; docs/acp.md "What the editor offers"). So moving a
+  dun session's controller to another host does not move its commands with
+  it through ACP: dun's own process runs them. For agents that do use
+  `terminal/*` (Zed-style clients' agents), `Agent.termRequest`
+  (`internal/acpgw/term.go`) is the one place to send them to the
+  session's workspace host, beside `fsRequest`.
+- **A command line with no `args` runs in `bash -c` (else `/bin/sh -c`);
+  with `args` it is executed directly.** Agents send whole shell lines
+  written for bash. The person's login shell is not used for them: a fish
+  or zsh user would get an agent's bash syntax misread.
+- **Each command is its own process group** (`Setpgid`), so kill reaches
+  what it started: SIGTERM, then SIGKILL after 2s. Released terminals, and
+  those of an agent that exited (its sessions went with it), are killed.
+  `Close` kills all. On Linux `Pdeathsig` kills the command if the gateway
+  is killed outright; on macOS a crash can leave a command running, and a
+  shell's pty hangs up when the gateway's end closes.
+- **Output is kept twice**: within the agent's `outputByteLimit` (1 MiB if
+  unset, at most 16 MiB) for `terminal/output`, and the newest 1 MiB for
+  desks. Both drop the oldest bytes and then skip to the next UTF-8 rune
+  start, as ACP requires. A read that stops mid-rune holds the rest for the
+  next read. A released terminal stays watchable (the last 64), because a
+  tool call that embeds it should keep showing its output.
+- **The tool card shows an agent's terminal as text, not xterm.js.** The
+  output is a command's, not an interactive screen: a pre with escape
+  sequences dropped and `\r` honoured (progress bars) can be selected,
+  folds like the card's other output, wraps on a phone and costs nothing
+  per card. The fold keeps the newest 12 lines, as a running command's end
+  is what says most. xterm.js is for the person's own shells.
+- **The person's shells are ptys the gateway keeps** (`creack/pty`, already
+  in go.mod for webterm). Unlike `internal/webterm`, a shell is not tied to
+  its WebSocket: it outlives a reload, and its last 512 KiB of output are
+  replayed on attach (cut at a line start where one is near, so a replay
+  rarely begins mid-escape). The framing is webterm's (0x00 keys, 0x01
+  resize; output as binary frames) with `hello`/`exit` as JSON text frames.
+- **A shell starts in a session's directory or the home, never elsewhere.**
+  The start directory is checked like the file API's roots, with the home
+  added so "Terminal @host" works on a host with no sessions. This is not
+  a sandbox: whoever holds the token can already run agents, and a shell
+  can `cd` anywhere. The gate (token or sign-in, Origin) is the security.
+- **Closing a terminal window ends its shell; hiding it does not.** The
+  desk keeps each window's xterm and WebSocket in a module-level client,
+  moved into whichever tile shows it, so another tab or the phone's other
+  windows leave its screen alone. The close is seen as the window leaving
+  the store (the tiles' ×, `q`, the phone's swipe), which sends DELETE.
+- **Keys in a terminal are the shell's**, except Ctrl/Cmd+K (the switcher)
+  and Shift twice (window mode). Ctrl+P is the shell's history there, so
+  the finder is Cmd+P only while a terminal has the focus.

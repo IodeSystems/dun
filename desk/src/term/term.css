@@ -1,0 +1,28 @@
+/* Terminals: an agent's in its tool card (AgentTerm.tsx), the person's in a
+   window (TerminalTile.tsx). */
+
+.tterm { border-top: 1px solid var(--line); }
+.ttermHead { display: flex; align-items: center; gap: 8px; padding: 4px 10px; color: #c9ced6; }
+.ttermCmd { overflow-wrap: anywhere; }
+.ttermStat { color: var(--muted); white-space: nowrap; }
+.tterm.running .ttermStat { color: var(--accent); }
+.ttermStat.ok { color: var(--ok); }
+.ttermStat.bad { color: var(--bad); }
+.tterm .tmore { margin: 0 0 4px; }
+.ask .tterm .toolBody { border: 0; margin: 0; }
+
+.cIcon + .cIcon { margin-left: -4px; }
+
+.pane.term { display: flex; flex-direction: column; overflow: hidden; background: #14161b; }
+.termBox { flex: 1 1 auto; min-height: 0; position: relative; padding: 4px 0 0 6px; }
+.xtermHost { position: absolute; inset: 4px 0 0 6px; }
+.xtermHost .xterm { height: 100%; }
+.xtermHost .xterm-viewport { background: #14161b !important; }
+.termBar { display: flex; align-items: center; gap: 8px; padding: 4px 10px; background: var(--bar); border-bottom: 1px solid var(--line); color: var(--muted); }
+.termBar.bad { color: var(--bad); }
+.termBar .tbtn { margin: 0; }
+
+/* The phone's row of keys the on-screen keyboard lacks. */
+.termKeys { display: flex; gap: 4px; padding: 4px 6px calc(4px + env(safe-area-inset-bottom)); background: var(--bar); border-top: 1px solid var(--line); }
+.termKeys button { flex: 1 1 0; min-height: 44px; min-width: 0; padding: 0; border-color: var(--line2); font-size: 15px; background: #16181d; touch-action: manipulation; }
+.termKeys button.on { background: var(--primary); border-color: var(--primary); color: #fff; }

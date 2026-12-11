@@ -6,6 +6,7 @@ import * as keys from "./keys";
 import { closeOnPhone } from "./phone/actions";
 import { status, type Status } from "./session";
 import * as store from "./store";
+import { terminalRows } from "./term/open";
 import * as wm from "./wm";
 
 interface Row {
@@ -62,6 +63,10 @@ export function Switcher() {
     for (const { host, dir } of dirs.values()) {
       rows.push({ kind: "window", host, label: `Files: ${basename(dir) || dir} @ ${host}`, detail: dir, rank: 5.5, run: () => openFiles(host, dir) });
     }
+    // Terminals: the open ones, one per session directory, one per host (term/open.ts).
+    const terms = terminalRows(st);
+    for (const r of terms.open) rows.push({ kind: "window", ...r, rank: 4.6 });
+    for (const r of [...terms.dirs, ...terms.hosts]) rows.push({ kind: "new", ...r, rank: 6.5 });
     // A new-session row per agent on every host that answered.
     for (const h of st.hosts) {
       if (!h.reachable) continue;

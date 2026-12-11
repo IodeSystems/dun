@@ -34,7 +34,9 @@ export function onKeyDown(e: KeyboardEvent) {
     store.set({ switcher: !st.switcher, mode: null });
     return;
   }
-  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "p") {
+  // In a terminal, Ctrl+P is the shell's (its history); Cmd+P still finds.
+  const inTerminal = !!(e.target as Element | null)?.closest?.(".xterm");
+  if ((e.metaKey || (e.ctrlKey && !inTerminal)) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "p") {
     e.preventDefault();
     e.stopPropagation();
     store.set({ switcher: false, mode: null });

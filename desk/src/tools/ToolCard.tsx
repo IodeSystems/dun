@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { absolute, openFile } from "../editor/open";
 import type { ToolCall, ToolPart } from "../session";
+import { AgentTerm } from "../term/AgentTerm";
 import { editRows } from "./diff";
 
 const FOLD_LINES = 12; // output longer than this shows its first lines
@@ -63,16 +64,16 @@ export function ToolCard({ t, cwd, host }: { t: ToolCall; cwd: string; host: str
           ))}
         </div>
       )}
-      <ToolParts parts={t.content} cwd={cwd} host={host} />
+      <ToolParts parts={t.content} cwd={cwd} host={host} shown={[t.title, cmd ?? ""]} />
     </div>
   );
 }
 
-export function ToolParts({ parts, cwd, host }: { parts: ToolPart[]; cwd: string; host: string }) {
+export function ToolParts({ parts, cwd, host, shown = [] }: { parts: ToolPart[]; cwd: string; host: string; shown?: string[] }) {
   return (
     <>
       {parts.map((p, i) =>
-        p.type === "diff" ? <Diff key={i} part={p} cwd={cwd} host={host} /> : p.type === "text" ? <Output key={i} text={p.text} /> : <div key={i} className="toolBody muted small">A terminal ({p.terminalId}): terminals are not shown yet.</div>,
+        p.type === "diff" ? <Diff key={i} part={p} cwd={cwd} host={host} /> : p.type === "text" ? <Output key={i} text={p.text} /> : <AgentTerm key={i} host={host} id={p.terminalId} shown={shown} />,
       )}
     </>
   );

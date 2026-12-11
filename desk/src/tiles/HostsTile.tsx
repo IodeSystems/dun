@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { connKey, type HostInfo } from "../hosts";
 import * as store from "../store";
+import { openTerminal } from "../term/open";
 
 const REFRESH_MS = 15_000;
 
@@ -52,6 +53,10 @@ function HostSection({ h, conns }: { h: HostInfo; conns: Record<string, string> 
     <section className={"host" + (h.reachable ? "" : " down")} aria-label={"Host " + h.name}>
       <h3>
         <span className={"dot " + (h.reachable ? "idle" : "disconnected")} /> {h.name} <span className="muted">· {h.self ? "this gateway" : h.url}</span>
+        <span className="grow" />
+        <button className="tbtn" disabled={!h.reachable || !h.home} title={`A shell on ${h.name}, in ${h.home ?? "its home"}`} onClick={() => openTerminal(h.name, h.home ?? "")}>
+          Terminal
+        </button>
       </h3>
       {h.reachable ? (
         <div className="muted mono small">transport RFD {h.rfdRevision}</div>
