@@ -344,6 +344,14 @@ function retryLoad(key: string) {
   retries.set(key, { n, t });
 }
 
+/** Resumes an ended session: session/load starts its agent again (dun reattaches; others are rebuilt from the log). */
+export function resume(key: string) {
+  const s = state.sessions[key];
+  if (!s) return;
+  setSession(key, (v) => ({ ...v, ended: undefined, connected: false, retry: undefined, stopped: 1 }));
+  retryNow(key);
+}
+
 /** Reattaches session key now (the "Retry now" on a session that is reconnecting). */
 export function retryNow(key: string) {
   const r = retries.get(key);
