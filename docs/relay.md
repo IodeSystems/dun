@@ -26,7 +26,8 @@ security.
   mailboxes. A gateway dials out and claims its mailbox by signing a
   challenge with its key; devices dial the mailbox by its id (a hash of
   the gateway's public key). The relay forwards opaque frames between
-  them. No keys, no content, no desk code. Self-hosting is `dun-acp serve
+  them. No keys, no content; the desk the hostless mode serves is a
+  signed release ("One binary", below). Self-hosting is `dun-acp serve
   --hostless` with a config file.
 - **Gateway** (`dun-acp serve --relay wss://relay.dun.iodesystems.com`):
   dials out, so a host needs no open port, VPN or NAT rule. It keeps its
