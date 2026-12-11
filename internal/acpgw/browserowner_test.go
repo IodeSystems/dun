@@ -130,7 +130,10 @@ func TestBrowserOwnership(t *testing.T) {
 	v := dialViewer(t, hs.URL, "/browser/windows/"+w1.ID+"/ws")
 	v.until("the window's state", func(m viewerOut) bool { return m.T == "state" })
 	ch := make(chan toolResult, 1)
-	go func() { r, _ := callTool(e2, a2, "browser_navigate", map[string]any{"url": page.URL + "/two"}); ch <- r }()
+	go func() {
+		r, _ := callTool(e2, a2, "browser_navigate", map[string]any{"url": page.URL + "/two"})
+		ch <- r
+	}()
 	if a := waitAsk(t, w1, "claim", "refuse"); a.Kind != "claim" {
 		t.Errorf("asked %+v", a)
 	}

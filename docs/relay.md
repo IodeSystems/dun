@@ -885,7 +885,9 @@ update`, and `--watch`), after the managed dun, runs `dun update` for each
 one that is on, still a release build at that path, whose `--version` is
 older than the release's dun. Each run goes to `update.log`, and its result
 to the setting, which the desk shows. With none on, the step fetches
-nothing.
+nothing. dun's own `/upgrade off` (its config's `no_updates`) stops it too:
+the toggle is an automatic update, which that setting refuses; the
+Update button is a request and still runs.
 
 **Running sessions.** No update stops one. A process keeps the file it
 started; the managed dun keeps the previous version beside the new one; a
