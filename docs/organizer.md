@@ -152,7 +152,13 @@ client id secret for Gmail for instance)"). A connector is:
   (which would push personal setups to "In production", unverified, for
   their own account).
 
-**7. The surfaces** (Muse's shape): a **Today** view in the desk (what
+**7. The surfaces** (Muse's shape). The organizer's and the goal
+helpers' sessions are **ordinary sessions in the standard desk** (Carl
+2026-12-11: "The goal sessions and organizer sessions should be loadable
+in the standard UI as well"): in the sidenav and the session list,
+opened as tiles, talked to, moved, reopened and rebuilt from the log like
+any other, marked with their role (organizer, goal: …). The views below
+are on top of them, not instead of them: a **Today** view in the desk (what
 waits on you, proposals to accept, goals moving and stuck, what ran
 overnight), the **main conversation** with the organizer, and **project
 threads** that are the project's sessions. The vault is browsable in the
@@ -196,6 +202,16 @@ empty." What a person has, in order:
    session opened in it. Its first message offers, never assumes: tell it
    about yourself and what you're working on, or add a first goal, or
    just start working and let it learn from sessions.
+   **It introduces itself and guides** (Carl 2026-12-11: "Organizer
+   should introduce and guide with what can be done"): its first
+   message says what it can do here, with what this system has (its
+   hosts, agents, connectors), and offers next steps as choices (a form):
+   add a goal, tell it about yourself, connect GitHub or Google (the
+   setup guide), look at a project, or just work. It keeps a short
+   "what you can do" it brings up when asked ("what can you do?"),
+   when something new becomes possible (a connector added, a host
+   joined), and when a goal stalls for want of something the person
+   could enable. Never a tour that blocks; each step is skippable.
 4. **Learning starts with use**: consolidation after sessions proposes
    project notes for the folders the person works in, and facts about
    them for their approval.
