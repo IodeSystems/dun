@@ -196,7 +196,7 @@ function patchHost(name: string, a: any) {
     hosts: st.hosts.map((h) =>
       h.name !== name
         ? h
-        : { ...h, agents: a.agents ?? h.agents, defaultAgent: a.defaultAgent, failed: a.failed, agentSetup: a.agentSetup, install: a.install, detected: a.detected },
+        : { ...h, agents: a.agents ?? h.agents, defaultAgent: a.defaultAgent, failed: a.failed, agentSetup: a.agentSetup, install: a.install, detected: a.detected, updates: a.updates ?? h.updates },
     ),
   }));
 }

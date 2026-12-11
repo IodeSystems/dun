@@ -59,6 +59,8 @@ export interface Detection {
   agentSetup?: AgentSetup;
   install?: InstallStatus;
   detected?: string;
+  /** What may be updated on the host (internal/acpgw/updates.go), for the badge. */
+  updates?: { available: number; release?: string };
 }
 
 /** One row of the gateway's /hosts: this host first, then the others. */

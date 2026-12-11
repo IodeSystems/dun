@@ -16,7 +16,6 @@ import (
 	"github.com/iodesystems/dun/internal/buildinfo"
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/update"
-	"github.com/iodesystems/dun/release"
 )
 
 // Updates is /upgrade off|on: release updates for every dun of this user
@@ -41,12 +40,13 @@ func Updates(on bool) (string, error) {
 // build has no release.PublicKey; the manifest is signed with the same
 // key as the registry (release/key.go).
 func NewSwitcher(target string) (*update.Updater, error) {
-	keys, err := update.ParseKeys(release.RegistryKey)
+	keyFile, manifestURL, allowHTTP := source()
+	keys, err := update.ParseKeys(keyFile)
 	if err != nil {
 		return nil, errors.New("this build carries no release key")
 	}
-	return &update.Updater{ManifestURL: release.ManifestURL, Keys: keys, Current: buildinfo.Version, Exe: target,
-		Home: dunconfig.DunHome(), Platform: update.Platform(runtime.GOOS, runtime.GOARCH), Fetch: &update.Fetcher{}}, nil
+	return &update.Updater{ManifestURL: manifestURL, Keys: keys, Current: buildinfo.Version, Exe: target,
+		Home: dunconfig.DunHome(), Platform: update.Platform(runtime.GOOS, runtime.GOARCH), Fetch: &update.Fetcher{AllowHTTP: allowHTTP}}, nil
 }
 
 // Switched is a switch's outcome: where the release went, its version,

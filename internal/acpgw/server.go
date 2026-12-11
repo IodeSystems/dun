@@ -69,6 +69,7 @@ type Server struct {
 	dmu     sync.Mutex
 	det     *detection
 	managed *Managed
+	upd     *gwUpdates // updates.go; nil: off
 
 	mu       sync.Mutex
 	hub      *fileHub       // the file API's (files.go)
@@ -113,6 +114,8 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	// line here (docs/dun-acp.md "Adding a host-scoped route").
 	s.hostRoute("/agents", s.serveAgents)
 	s.hostRoute("/agents/", s.serveAgentsAction) // agents.go
+	s.hostRoute("/updates", s.serveUpdates)
+	s.hostRoute("/updates/", s.serveUpdatesAction) // updates.go
 	s.hostRoute("/a/", s.serveACPRoute)
 	s.hostRoute("/fs/", s.serveFiles)
 	s.hostRoute("/sessions", s.serveSessions) // sessions.go
@@ -282,6 +285,7 @@ func (s *Server) agentsAnswer(ctx context.Context) agentsAnswer {
 		out.Agents = append(out.Agents, info)
 	}
 	s.fillDetection(ctx, &out)
+	out.Updates = s.updatesSummary(ctx)
 	return out
 }
 

@@ -599,9 +599,13 @@ function PinBanner({ s }: { s: Session }) {
   const def = p.default;
   const defName = def ? def.label || [def.id, def.version].filter(Boolean).join(" ") : "";
   const [busy, setBusy] = useState(false);
-  const what =
-    p.reason === "version"
-      ? `This session started on ${pinned}; that install is now ${p.current?.version ?? "another version"}.`
+  // An update of the install (dun update, the managed dun's update): the
+  // same install, at a new version; continuing on it is the plain choice.
+  const updated = p.reason === "version" && !!p.current?.version;
+  const what = updated
+    ? `This session started on ${pinned}, which was updated to ${p.current!.version}. Continue it on ${p.current!.version}?`
+    : p.reason === "version"
+      ? `This session started on ${pinned}; that install is now another version.`
       : `This session started on ${pinned}, which is no longer on ${s.host}.`;
   return (
     <div className="pinBanner" role="alert">
@@ -611,12 +615,29 @@ function PinBanner({ s }: { s: Session }) {
           Could not continue it with {defName}: {p.failed}
         </p>
       )}
-      <p className="muted small">It was not started on anything else. Continue it with {def ? defName : "an agent on " + s.host}, or leave it as it is.</p>
+      <p className="muted small">
+        {updated
+          ? "It was not started on the new version without asking. Other sessions keep running as they are."
+          : `It was not started on anything else. Continue it with ${def ? defName : "an agent on " + s.host}, or leave it as it is.`}
+      </p>
       <div className="pinActions">
         <button type="button" onClick={() => store.leavePinned(s.key)} disabled={busy}>
           Not now
         </button>
-        {def && (
+        {updated && (
+          <button
+            type="button"
+            className="primary"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              void store.continueOn(s.key, s.agent).finally(() => setBusy(false));
+            }}
+          >
+            Continue on {p.current!.version}
+          </button>
+        )}
+        {!updated && def && (
           <button
             type="button"
             className="primary"

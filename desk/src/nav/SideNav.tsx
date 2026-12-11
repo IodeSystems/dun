@@ -25,6 +25,7 @@ import "./nav.css";
 import * as hostless from "../relay/app";
 import { SystemNav } from "../relay/ui";
 import { PathBadge } from "../relay/path";
+import { UpdateBadge } from "../tiles/Updates";
 
 type How = "tab" | "right" | "down";
 
@@ -190,6 +191,7 @@ function HostBlock({ h, how, done }: { h: NavHost; how: How; done: (f: () => voi
           {h.name}
         </span>
         {h.self && <span className="navHostSelf">this gateway</span>}
+        <UpdateBadge h={h.info} onOpen={done} />
         {hostless.active() && h.reachable && <PathBadge label={h.name} onOpen={done} />}
         <span className="grow" />
         <button className="navIconBtn" disabled={!h.reachable || !h.home} aria-label={`Terminal on ${h.name}`} title={`Terminal on ${h.name}, in ${h.home || "its home"}`} onClick={done(() => openTerminal(h.name, h.home, how))}>

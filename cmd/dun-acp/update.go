@@ -112,6 +112,13 @@ func updateCmd(dir string, args []string) error {
 	// The managed dun first: a restart onto a new dun-acp may end this
 	// process (--restart exit).
 	updateManaged(ctx, dir, *check)
+	// Then each release dun whose Update automatically is on: its own
+	// dun update (acpgw.AutoUpdates); --check lists every dun install.
+	if *check {
+		checkInstalls(ctx, dir)
+	} else {
+		autoUpdates(ctx, dir)
+	}
 	u, err := acpUpdater(dir, exe)
 	if err != nil {
 		return err
@@ -157,6 +164,7 @@ func updateCmd(dir string, args []string) error {
 		case <-time.After(w.every):
 		}
 		updateManaged(ctx, dir, false)
+		autoUpdates(ctx, dir)
 	}
 }
 

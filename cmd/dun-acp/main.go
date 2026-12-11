@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"syscall"
@@ -181,6 +182,7 @@ func serve(dir string, args []string) error {
 	addr := fs.String("addr", "127.0.0.1:7477", "where to listen; a non-loopback address is reachable by others, token or not")
 	desk := fs.String("desk", "", "serve the desk from this built directory (desk/dist) instead of the one built in")
 	name := fs.String("name", "", "this host's name, as other gateways' hosts.json and the desk call it (default: the host's name)")
+	unit := fs.String("unit", "dun-acp", "the gateway's service (service install --unit): its update timer is <unit>-update, which the desk's Updates may start")
 	detect := fs.Bool("detect", true, "find the ACP agents on this host (PATH, the managed dun) beside agents.json's")
 	logDays := fs.Int("log-days", acpgw.DefaultLogDays, "remove a session's log (logs/ in the home: full transcripts) untouched this many days, at startup; 0 keeps them")
 	var origins multi
@@ -208,7 +210,7 @@ func serve(dir string, args []string) error {
 		if inv.state == "" {
 			inv.state = filepath.Join(dir, "relay")
 		}
-		return serveHostless(*addr, *desk, origins, *publicURL, *metricsTokenFile, inv)
+		return serveHostless(dir, *addr, *desk, origins, *publicURL, *metricsTokenFile, inv)
 	}
 	if err := oc.Check(); err != nil {
 		return err
@@ -276,6 +278,9 @@ func serve(dir string, args []string) error {
 		d.Logf = log.Printf
 		s.EnableDetection(dctx, d, m)
 		cancel()
+		if u := gatewayUpdates(dir, *unit, d.Env); u != nil {
+			s.EnableUpdates(u)
+		}
 	}
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
@@ -419,7 +424,7 @@ func (o inviteOpts) load() ([]ed25519.PublicKey, error) {
 	return out, nil
 }
 
-func serveHostless(addr, desk string, origins []string, publicURL, metricsTokenFile string, inv inviteOpts) error {
+func serveHostless(dir, addr, desk string, origins []string, publicURL, metricsTokenFile string, inv inviteOpts) error {
 	rs := relay.New(log.Printf)
 	keys, err := inv.load()
 	if err != nil {
@@ -432,6 +437,18 @@ func serveHostless(addr, desk string, origins []string, publicURL, metricsTokenF
 	}
 	rs.Origins = origins
 	rs.Version, rs.Release = version, released()
+	if c := releaseChecker(dir); c != nil {
+		plat := update.Platform(runtime.GOOS, runtime.GOARCH)
+		rs.Latest = func() string {
+			c.Kick() // in the background, when due
+			if m := c.Last().Manifest; m != nil {
+				if a, _, ok := m.File("dun-acp", plat); ok {
+					return a.Version
+				}
+			}
+			return ""
+		}
+	}
 	keyFile, _, _ := updateSource()
 	if keys, err := update.ParseKeys(keyFile); err == nil {
 		for _, k := range keys {

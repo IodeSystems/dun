@@ -15,6 +15,7 @@ import { openTerminal } from "../term/open";
 import * as relayApp from "../relay/app";
 import { releaseLabel } from "../version";
 import { PathBadge } from "../relay/path";
+import { UpdatesSection } from "./Updates";
 
 const REFRESH_MS = 15_000;
 
@@ -151,6 +152,7 @@ function HostSection({ h, conns }: { h: HostInfo; conns: Record<string, string> 
         </p>
       ))}
       {agents.length > 0 && <Failures h={h} />}
+      {h.reachable && h.updates !== undefined && <UpdatesSection h={h} />}
     </section>
   );
 }

@@ -318,6 +318,7 @@ type detectAnswer struct {
 	Setup    *AgentSetup     `json:"agentSetup,omitempty"`
 	Install  *InstallStatus  `json:"install,omitempty"`
 	Detected *time.Time      `json:"detected,omitempty"`
+	Updates  *UpdatesSummary `json:"updates,omitempty"` // updates.go
 }
 
 // fillDetection adds the detection's view to /agents' answer: each served

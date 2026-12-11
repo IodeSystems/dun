@@ -65,6 +65,8 @@ export interface HostlessState {
   /** The serving dun-acp's version, and whether it is a signed release's build (else a development build). */
   version: string;
   release: boolean;
+  /** The newest signed release's dun-acp, from the app's own check (/relay/info; "" not known). */
+  latest: string;
   /** The serving relay is invite-only (/relay/info): creating a system takes an invite. */
   invite: boolean;
   /** The system's relay id (acpsys.RelaySystemID), what an invite-only relay knows it by. */
@@ -80,7 +82,7 @@ export interface HostlessState {
   loopback: "unknown" | "granted" | "prompt" | "denied" | "unsupported";
 }
 
-let st: HostlessState = { on: null, phase: "setup", sys: null, hosts: [], dialog: null, extractable: false, publicURL: "", version: "", release: false, invite: false, relaySys: "", admission: null, loopback: "unknown" };
+let st: HostlessState = { on: null, phase: "setup", sys: null, hosts: [], dialog: null, extractable: false, publicURL: "", version: "", release: false, latest: "", invite: false, relaySys: "", admission: null, loopback: "unknown" };
 const subs = new Set<() => void>();
 const set = (p: Partial<HostlessState>) => {
   st = { ...st, ...p };
@@ -113,6 +115,7 @@ export async function detect(): Promise<boolean> {
       publicURL: typeof j?.public === "string" ? j.public.replace(/\/+$/, "") : "",
       version: typeof j?.version === "string" ? j.version : "",
       release: j?.release === true,
+      latest: typeof j?.latest === "string" ? j.latest : "",
       invite: j?.invite === true,
     });
   } catch {
@@ -564,6 +567,7 @@ async function hostsAnswer(): Promise<Response> {
           agentSetup: a.agentSetup,
           install: a.install,
           detected: a.detected,
+          updates: a.updates,
         };
       } catch (e) {
         return { name: h.label, reachable: false, error: String(e), agents: [] };

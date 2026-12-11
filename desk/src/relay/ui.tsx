@@ -20,12 +20,34 @@ import "./relay.css";
 function AppRelease() {
   const version = app.useHostless((s) => s.version);
   const release = app.useHostless((s) => s.release);
-  if (release && version) return <span title="This app is a signed dun release">{releaseLabel(version, true)}</span>;
+  const latest = app.useHostless((s) => s.latest);
+  if (release && version) {
+    const state = latest ? appUpdateWords(version, latest) : "";
+    return (
+      <span title="This app is a signed dun release">
+        {releaseLabel(version, true)}
+        {state && <span className="muted"> · {state}</span>}
+      </span>
+    );
+  }
   return (
     <span className="devBuild" title="Not a signed release: this app's code is not covered by dun's release signature">
       {version ? releaseLabel(version, false) : "development build"}
     </span>
   );
+}
+
+/** The app against the newest release: its operator's update timer installs it. */
+function appUpdateWords(version: string, latest: string): string {
+  if (version === latest) return "the newest release";
+  return cmpVersion(latest, version) > 0 ? `update available: ${latest} (the operator's update timer installs it)` : `newer than the release (${latest})`;
+}
+
+function cmpVersion(a: string, b: string): number {
+  const p = (v: string) => v.replace(/^v/, "").split(/[-+]/)[0].split(".").map((n) => parseInt(n, 10) || 0);
+  const [x, y] = [p(a), p(b)];
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i];
+  return 0;
 }
 
 function guessDeviceName(): string {

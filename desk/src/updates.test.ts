@@ -1,0 +1,42 @@
+import { describe, expect, it } from "vitest";
+import { actionLabel, hasUpdate, originWords, runWords, selfWords, stateWords, type InstallUpdate } from "./updates";
+
+describe("updates", () => {
+  it("says where an install stands", () => {
+    expect(stateWords("available", "v0.20.0", "v0.21.0")).toBe("update available: v0.21.0");
+    expect(stateWords("current")).toBe("up to date");
+    expect(stateWords("newer", "v0.22.0", "v0.21.0")).toBe("newer than the release (v0.21.0)");
+    expect(stateWords("source", "v0.19.0-27")).toBe("can't tell (a source build)");
+    expect(stateWords("unknown", "dev")).toBe("can't tell");
+    expect(originWords("go install")).toBe("go install");
+    expect(originWords("whatever")).toBe("installed some other way");
+  });
+
+  it("offers a button only where dun-acp may run the update", () => {
+    const u = (o: Partial<InstallUpdate>): InstallUpdate => ({ id: "x", label: "x", origin: "release", state: "available", ...o });
+    expect(actionLabel(u({ action: "self-update" }))).toBe("Update");
+    expect(actionLabel(u({ action: "self-update", state: "current" }))).toBe("");
+    expect(actionLabel(u({ origin: "managed", action: "install" }))).toBe("Update now");
+    expect(actionLabel(u({ origin: "go install", command: "go install …" }))).toBe("");
+    expect(actionLabel(u({ origin: "source", state: "source" }))).toBe("");
+  });
+
+  it("says a run's result", () => {
+    expect(runWords({ state: "done", from: "v0.20.0", to: "v0.21.0" })).toBe("Updated from v0.20.0 to v0.21.0.");
+    expect(runWords({ state: "done", to: "v0.21.0", auto: true })).toBe("Updated to v0.21.0 (automatically).");
+    expect(runWords({ state: "failed", error: "bad key" })).toBe("Update failed: bad key");
+    expect(runWords({ state: "running", done: 50, total: 100 })).toBe("Updating… 50%");
+    expect(runWords(undefined)).toBe("");
+  });
+
+  it("badges a host with an update", () => {
+    expect(hasUpdate({ available: 1 })).toBe(true);
+    expect(hasUpdate({ available: 0 })).toBe(false);
+    expect(hasUpdate(undefined)).toBe(false);
+  });
+
+  it("names dun-acp's own state", () => {
+    expect(selfWords({ current: "v0.20.0", latest: "v0.21.0", state: "available", release: true, auto: true })).toBe("dun-acp v0.20.0 · update available: v0.21.0");
+    expect(selfWords({ current: "v0.19.0-3-gabc", state: "unknown", release: false, auto: false })).toBe("dun-acp v0.19.0-3-gabc · development build");
+  });
+});

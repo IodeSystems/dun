@@ -69,6 +69,10 @@ func stagedLine(res update.Result, asked bool) string {
 	return "dun " + res.To + " is ready (" + what + "); " + when + " · /upgrade off to stop updates"
 }
 
+// AskDundUpgrade is askDundUpgrade, for dun update (cmd/dun/updatecmd.go):
+// the same coordinated move the daily check asks for.
+func AskDundUpgrade(exe, ver string) bool { return askDundUpgrade(exe, ver) }
+
 // askDundUpgrade asks a running dund that coordinates upgrades to move to
 // exe (build ver) once nothing is busy. It never starts dund: one that is
 // not running starts on the new file anyway. A variable for the tests.

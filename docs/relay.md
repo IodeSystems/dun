@@ -816,12 +816,102 @@ the transport, or `… · development build`. The hostless app reads its
 own from `/relay/info` and shows it in the System dialog, and a
 development build says "development build" in the side bar too.
 
+### What the desk is told
+
+Carl 2026-12-11: "I'd like for dun-acp upgrade to inform my service of
+dun upgrade opportunity." Code: `internal/update/check.go` (the check),
+`internal/acpgw/updates.go` (per host), `cmd/dun-acp/updates.go` (the
+timer), `cmd/dun/updatecmd.go` (`dun update`), and the desk's
+`src/updates.ts` and `src/tiles/Updates.tsx`.
+
+**One check, cached.** The gateway reads the newest release's signed
+manifest (`update.Checker`: `update.Latest`'s signature checks with the
+keys compiled in and any endorsed `key_next`, and the replay refusal
+against the manifest the timer saw in `update.json`, which it only reads).
+It checks when asked and a check is due: every 6 h after one that worked;
+after one that failed, 15 min, doubled each failure up to 6 h. A desk's
+poll never waits on the network (`Kick` checks in the background), and a
+gateway no one looks at fetches nothing. Check now forces one, at most once
+a minute. A manifest that does not verify (another key, another product, a
+replay) drops what the gateway knew: no update info rather than wrong info.
+The network failing keeps the last verified manifest, with the error.
+
+**Per host** (`GET /updates`, a host-scoped route: direct, through another
+gateway, and through the relay alike): dun-acp's own version against the
+release's `dun-acp`, whether the update timer is installed (and its
+interval), the last line of `update.log` and the last error in
+`update.json`; and each dun detection found (docs/dun-acp.md "Agents on a
+host"), its origin read from the file's Go build info without running it
+(`update.OfFile`), and its version against the release's `dun`:
+
+| Origin | How it is told | State | What the desk offers |
+|---|---|---|---|
+| managed | `source: managed` | current, available | Update now: dun-acp's own install of the managed dun (the timer does it too) |
+| release | `-tags release` in its build info | current, available, newer | Update: runs its own `dun update` as the user (since v0.20.0; older: "it updates itself at its TUI's daily check"); Update automatically |
+| go install | a module version, no VCS stamp | current, available, newer | `go install github.com/iodesystems/dun/cmd/dun@vX.Y.Z` with Copy; nothing runs |
+| source | `main.srcDir` or a VCS stamp | can't tell | "Built from source (<commit>[, modified]): pull and rebuild"; never touched |
+| launcher | tools/dun.sh's marker | can't tell | rebuilds itself from its checkout |
+| homebrew | under `/opt/homebrew`, a `Cellar`, linuxbrew | current, available | `brew upgrade dun` (likely) |
+| unknown | anything else | by version | "Update it the way you installed it" |
+
+`/agents` (and so `/hosts`, and the hostless app's hosts) carries
+`updates: {available, release}`: how many have an update the desk can do
+or name a command for. The side bar's host row shows a dot when it is above
+0; the hosts window has the Updates section. `POST /updates/check`,
+`/updates/run {"id"}` (managed: the install; release: `dun update`; others:
+refused with the command), `/updates/auto {"id", "on"}` and `/updates/self`
+(dun-acp's update timer's unit, now: `systemctl --user start --no-block
+dun-acp-update.service` or `launchctl kickstart`; there only when the timer
+is installed, else the desk shows `dun-acp update`) answer with the new
+state. `serve --unit` names the gateway's service when it is not dun-acp.
+`dun-acp update --check` prints the same per install.
+
+**`dun update`** is dun's own updater, non-interactive: on a release build
+it is the daily check's code without the day's wait (the manifest verified
+with the key compiled in, replay and downgrade refused, the archive's
+sha256 and size checked, renamed over its own file), then a running dund is
+asked to move to it at its next quiet moment, as the TUI asks; `--json`
+answers `{origin, current, latest, available, updated, to, path, dund, how,
+note, error}`; any other build installs nothing and exits 3 with how it
+updates. An explicit run: `/upgrade off` stops the daily check, not this.
+dun-acp runs `<path> update --json` and never puts its own installer over
+a dun it did not install. A dun before v0.20.0 refuses the word
+("unknown command"); the desk does not offer it there.
+
+**Update automatically** (Carl, 2026-12-11): a release dun only, off by
+default, kept in `updates-settings.json` in the gateway's home by the
+install's id (with its path, and its last run). The update timer (`dun-acp
+update`, and `--watch`), after the managed dun, runs `dun update` for each
+one that is on, still a release build at that path, whose `--version` is
+older than the release's dun. Each run goes to `update.log`, and its result
+to the setting, which the desk shows. With none on, the step fetches
+nothing.
+
+**Running sessions.** No update stops one. A process keeps the file it
+started; the managed dun keeps the previous version beside the new one; a
+release dun's file is renamed over. A session pinned to the old version is
+not started on the new one without asking (docs/dun-acp.md "Sessions
+pinned to their install"): the desk says "This session started on dun
+v0.20.0 · …, which was updated to v0.20.1. Continue it on v0.20.1?" with
+Not now on the left and Continue on v0.20.1 on the right.
+
+**A new desk.** When dun-acp itself updated and restarted, the desk it
+serves changed: a desk connected to it notices the version in `/hosts`
+change and its entry script with it, and says "dun-acp updated to v0.20.1
+— reload to get the new desk." with Later and, on the right, Reload. The
+hostless app's System dialog shows its own version against the newest
+release (`/relay/info`'s `latest`, from the same check): "update available:
+v0.20.1 (the operator's update timer installs it)".
+
 **Testing.** The build tag `updatetest` (never set by `make dist`) takes
 the release key and manifest URL from `DUN_ACP_TEST_RELEASE_KEY` and
 `DUN_ACP_TEST_MANIFEST_URL` (plain http to 127.0.0.1 only), so a fake
 release signed with a throwaway minisign key can be installed and updated
-from. `internal/relay/install_test.go` runs install.sh against such a
-release with minisign and with openssl alone.
+from; dun's `dun update` reads `DUN_TEST_RELEASE_KEY` and
+`DUN_TEST_MANIFEST_URL` with the same tag (`internal/relswitch`).
+`internal/update/updatetest` makes such releases for Go tests.
+`internal/relay/install_test.go` runs install.sh against such a release
+with minisign and with openssl alone.
 
 **The hz box**, once (Carl's go; it replaces the hand-built binary):
 

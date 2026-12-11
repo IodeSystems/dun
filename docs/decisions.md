@@ -5889,3 +5889,27 @@ the primary choice and "Resume anyway" beside it; a saved one is resumed.
 The gateway reads the registry rather than declaring the AIR writer guard,
 because any AIR meta changes the adapter's behavior throughout.
 docs/dun-acp.md "Claude's sessions in the desk".
+
+## dun-acp tells the desk what may be updated, and updates only what is its to update (Carl 2026-12-11)
+
+Carl: "How are upgrades handled? I'd like for dun-acp upgrade to inform my
+service of dun upgrade opportunity." Then: a per-install "Update
+automatically" for release duns. (docs/relay.md "What the desk is told".)
+
+- **Each install by its origin.** The managed dun is dun-acp's, so dun-acp
+  updates it. A release dun has its own updater, so dun-acp runs that
+  (`dun update`), never its own installer over it: one way a binary
+  changes, the one its owner chose. A go install, Homebrew or source build
+  is told how, not touched; a source build cannot be compared with a
+  release at all.
+- **`dun update` rather than a copy of it in dun-acp.** dun's update is
+  more than a download: its own state file, dund's coordinated move to the
+  new build. The command keeps that in dun.
+- **No info rather than wrong info.** The check verifies the manifest
+  exactly as an update does; one that fails forgets what it knew.
+- **Cached, background.** A desk polls `/agents` every 15 s; the release is
+  read every few hours, in the background, and never because of a poll
+  alone.
+- **Update automatically is opt-in, per install, release only.** It runs
+  what the Update button runs, from the timer that already updates the
+  managed dun; its last result is kept for the desk.

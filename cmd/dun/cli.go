@@ -20,6 +20,7 @@ type subcommand struct{ name, help string }
 var subcommands = []subcommand{
 	{"doctor", "check providers, tools, dund and the service"},
 	{"tools", "the tools against the versions this dun pins"},
+	{"update", "install the newest signed release over this dun now (a release build)"},
 	{"tmux", "the tmux.conf lines that show dun's state"},
 	{"mcp", "your MCP servers from a shell (list, call, gen, add…); bare: dun's sessions as an MCP server on stdio"},
 	{"acp", "dun as an Agent Client Protocol agent, for editors"},

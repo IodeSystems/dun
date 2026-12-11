@@ -154,6 +154,11 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "tools" {
 		os.Exit(toolsCmd(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	// `dun update`: a release build's update, now, with no terminal
+	// (updatecmd.go; dun-acp's desk runs it).
+	if len(os.Args) > 1 && os.Args[1] == "update" {
+		os.Exit(updateCmd(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	// `dun project` (or projects): the registry: list, relink, group, forget
 	// (projectscmd.go).
 	if len(os.Args) > 1 && (os.Args[1] == "projects" || os.Args[1] == "project") {

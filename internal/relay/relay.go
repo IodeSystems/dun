@@ -85,6 +85,10 @@ type Server struct {
 	// them ("development build" when Release is false).
 	Version string
 	Release bool
+	// Latest is the newest signed release's dun-acp ("" not known), from
+	// the app's release check (update.Checker): /relay/info reports it
+	// beside Version, and the System dialog shows both. nil: none.
+	Latest func() string
 	// ReleaseKeys are the minisign public key lines (base64) a release
 	// manifest must be signed with: the binary's own pinned keys. /install.sh
 	// carries them, and checks the manifest's signature with them before it
@@ -171,7 +175,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/relay/info":
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode(map[string]any{"relay": 1, "hostless": true, "public": s.Public(r), "version": s.Version, "release": s.Release, "invite": s.InviteOnly()})
+		info := map[string]any{"relay": 1, "hostless": true, "public": s.Public(r), "version": s.Version, "release": s.Release, "invite": s.InviteOnly()}
+		if s.Latest != nil {
+			if v := s.Latest(); v != "" {
+				info["latest"] = v
+			}
+		}
+		_ = json.NewEncoder(w).Encode(info)
 	case r.URL.Path == "/healthz":
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")

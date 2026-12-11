@@ -35,6 +35,23 @@ function mine(): string {
 
 let shown = false;
 let last = 0;
+// The serving dun-acp's version, asked when its desk changed: "dun-acp
+// updated to v0.21.0" (main.tsx gives it; none: the plain words).
+let versionOf: (() => Promise<string>) | undefined;
+
+/** What the reload bar says: the dun-acp the new desk came with, when known (exported for tests). */
+export function newDeskWords(version: string): string {
+  return version ? `dun-acp updated to ${version} — reload to get the new desk.` : "A new version of the desk is ready.";
+}
+
+/**
+ * The gateway may have restarted on a new build (its version changed in
+ * /hosts): look for a new desk now rather than at the next interval.
+ */
+export function checkDeskSoon() {
+  last = 0;
+  void check();
+}
 
 async function check() {
   const have = mine();
@@ -44,19 +61,19 @@ async function check() {
     const r = await fetch("/", { cache: "no-store", credentials: "same-origin" });
     if (!r.ok) return;
     const now = entryOf(await r.text());
-    if (now && now !== have) show();
+    if (now && now !== have) show(await (versionOf?.() ?? Promise.resolve("")).catch(() => ""));
   } catch {
     /* offline: try again later */
   }
 }
 
-function show() {
+function show(version: string) {
   shown = true;
   const bar = document.createElement("div");
   bar.className = "newDesk";
   bar.setAttribute("role", "status");
   const text = document.createElement("span");
-  text.textContent = "A new version of the desk is ready.";
+  text.textContent = newDeskWords(version);
   const later = document.createElement("button");
   later.type = "button";
   later.textContent = "Later";
@@ -70,7 +87,8 @@ function show() {
   document.body.append(bar);
 }
 
-export function startVersionCheck() {
+export function startVersionCheck(version?: () => Promise<string>) {
+  versionOf = version;
   if (!mine()) return;
   addEventListener("visibilitychange", () => document.visibilityState === "visible" && void check());
   addEventListener("online", () => void check());

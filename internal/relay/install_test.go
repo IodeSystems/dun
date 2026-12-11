@@ -284,6 +284,16 @@ func TestInfoReportsVersion(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &info); err != nil || info.Version != "v0.20.0" || !info.Release {
 		t.Fatalf("%s %v", rec.Body, err)
 	}
+	// The newest release, from the app's check: the System dialog's "update available".
+	if strings.Contains(rec.Body.String(), "latest") {
+		t.Fatalf("latest with no check: %s", rec.Body)
+	}
+	s.Latest = func() string { return "v0.21.0" }
+	rec = httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("GET", "/relay/info", nil))
+	if !strings.Contains(rec.Body.String(), `"latest":"v0.21.0"`) {
+		t.Fatalf("latest: %s", rec.Body)
+	}
 	s.ReleaseKeys = []string{"RWQabc"}
 	rec = httptest.NewRecorder()
 	s.ServeHTTP(rec, httptest.NewRequest("GET", "/install.sh", nil))

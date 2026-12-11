@@ -2769,6 +2769,17 @@ agent's source, path, id and what it needs, what failed and why, the
 default selector, Install dun when there is no managed dun, and Refresh
 agents.
 
+### Updates of the duns found
+
+The hosts window's Updates section, and `GET /updates`, say for each dun
+found here (and for dun-acp itself) where it came from and where it stands
+against the newest signed release; the side bar's host row shows a dot
+when one has an update. The managed dun is updated with dun-acp's own
+install, a release dun with its own `dun update` (and, when its Update
+automatically is on, by the update timer), and a go install, Homebrew or
+source build is told how, never touched. docs/relay.md "What the desk is
+told" has the check, the origins and the routes.
+
 ### Known gaps
 
 - `dunctl` in a session's tools folder links to the host's own dun, not

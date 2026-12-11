@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { entryOf, releaseLabel } from "./version";
+import { entryOf, newDeskWords, releaseLabel } from "./version";
 
 describe("new desk check", () => {
   it("finds the hashed entry script", () => {
@@ -14,5 +14,12 @@ describe("release label", () => {
     expect(releaseLabel("v0.19.0-4-gabc1234", false)).toBe("dun-acp v0.19.0-4-gabc1234 · development build");
     expect(releaseLabel("dev", false)).toContain("development build");
     expect(releaseLabel(undefined, undefined)).toBe("");
+  });
+});
+
+describe("the reload bar", () => {
+  it("names the dun-acp the new desk came with", () => {
+    expect(newDeskWords("v0.21.0")).toBe("dun-acp updated to v0.21.0 — reload to get the new desk.");
+    expect(newDeskWords("")).toBe("A new version of the desk is ready.");
   });
 });
