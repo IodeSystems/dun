@@ -91,6 +91,20 @@ tries them in order and moves up when a shorter one appears:
    pair that cannot connect directly stays on the relay.
 3. **Anywhere else**: the relay.
 
+**A host has several addresses, and they move** (Carl 2026-12-11:
+"each host has multiple addresses, and readdressing is done on relay for
+realigning local movements"). A host's current set is its loopback port,
+its LAN and VPN addresses, and the WebRTC candidates it gathers. When it
+changes (a laptop joins another network, DHCP renews, the VPN comes up,
+the gateway restarts on another port), the host sends a readdress over
+the relay, inside the tunnel to each connected device and as an
+encrypted notice in its mailbox for devices that connect later; the
+relay forwards it without being able to read it, so it learns no LAN
+address. A device that gets one tries the new addresses (an ICE restart
+for the data channel) and moves to the shortest path that answers. The
+relay is the one fixed point both sides can always find; everything
+local is re-found through it.
+
 **Falling back and back again** (Carl: "But it falls back when
 unavailable"): the relay path stays open in the background while a
 shorter one is used. When the short path fails (the laptop leaves the
@@ -174,7 +188,8 @@ agents to your existing system."
   (it is ciphertext anyway), no per-connection IP logs past what abuse
   handling needs (a short window).
 - **Tiers** (the pay angle): free (rate limited, enough for prompts and
-  terminals, video at low rates), paid (higher limits), self-hosted (no
+  terminals; no browser video relayed, which still works on a local or
+  direct path), paid (higher limits), self-hosted (no
   limits but the box's). Billing is later and outside the relay's data
   path.
 - **Carl's own account**: unlimited, the same protocol as everyone's.
@@ -182,7 +197,7 @@ agents to your existing system."
 ## Open questions
 
 1. ~~The desk origin~~: `app.dun.iodesystems.com`, hostless (Carl, "Sure").
-2. Free-tier limits, and whether video is in the free tier.
+2. Free-tier limits (numbers to set). ~~Video~~: browser video is not carried by the free relay; it works on the local and direct paths, and relayed on paid and self-hosted relays (Carl 2026-12-11). On the free relay the desk falls back to the screencast at a low rate, or says why it shows none.
 3. ~~Pairing~~: short codes, wormhole style, with the QR as the same code.
 4. ~~Accounts~~: a system (signed list of a person's devices and hosts); the relay account is the system's.
 5. Deploying `dun-relay` to hz (public) needs Carl's go-ahead.
