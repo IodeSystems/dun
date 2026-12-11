@@ -6,6 +6,7 @@ import { openTerminal } from "../term/open";
 import { status, toolPart, type Ask, type ToolPart } from "../session";
 import { commandOf, ToolCard, ToolParts } from "../tools/ToolCard";
 import * as store from "../store";
+import { commandIn, matchCommands, slashQuery } from "../slash";
 
 // skey is the session's key (hosts.ts sessionKey): its host, agent and id.
 export function SessionTile({ skey }: { skey: string }) {
@@ -20,6 +21,11 @@ export function SessionTile({ skey }: { skey: string }) {
   const picker = useRef<HTMLInputElement>(null);
   const hold = useRef<{ timer?: ReturnType<typeof setTimeout>; fired: boolean }>({ fired: false });
   const [holding, setHolding] = useState(false);
+  // The slash menu: the caret (it decides what is being typed), the row
+  // picked, and the text Esc closed it for.
+  const [caret, setCaret] = useState(0);
+  const [pick, setPick] = useState(0);
+  const [shut, setShut] = useState<string | null>(null);
 
   // The field grows with what is typed, up to a third of the screen.
   useEffect(() => {
@@ -36,6 +42,20 @@ export function SessionTile({ skey }: { skey: string }) {
 
   if (!s) return <div className="pane muted">Reattaching…</div>;
   const st = status(s);
+  const q = slashQuery(text, caret);
+  const menu = q === null || shut === text ? [] : matchCommands(s.commands, q, 8);
+  const cur = Math.min(pick, Math.max(menu.length - 1, 0));
+  const typed = commandIn(text, s.commands);
+  const complete = (name: string) => {
+    const rest = text.replace(/^\/\S*\s?/, "");
+    const v = "/" + name + " " + rest;
+    setText(v);
+    setPick(0);
+    const at = name.length + 2;
+    setCaret(at);
+    requestAnimationFrame(() => input.current?.setSelectionRange(at, at));
+    input.current?.focus();
+  };
   const canSend = (!!text.trim() || atts.length > 0) && !s.ended && !s.working;
   const send = () => {
     if (!canSend) return;
@@ -177,6 +197,26 @@ export function SessionTile({ skey }: { skey: string }) {
               ))}
             </div>
           )}
+          {menu.length > 0 && (
+            <ul className="cSlash" role="listbox" aria-label="Commands">
+              {menu.map((c, i) => (
+                <li
+                  key={c.name}
+                  role="option"
+                  aria-selected={i === cur}
+                  className={i === cur ? "on" : undefined}
+                  onMouseDown={(e) => {
+                    e.preventDefault(); // keep the field focused
+                    complete(c.name);
+                  }}
+                >
+                  <span className="cSlashName">/{c.name}</span>
+                  {c.hint && <span className="cSlashHint">{c.hint}</span>}
+                  {c.description && <span className="cSlashDesc">{c.description}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
           <label className="sr" htmlFor={"p-" + skey}>
             Message {s.agent}
           </label>
@@ -186,8 +226,16 @@ export function SessionTile({ skey }: { skey: string }) {
             rows={1}
             value={text}
             disabled={!!s.ended}
-            placeholder={`Message ${s.agent}…`}
-            onChange={(e) => setText(e.target.value)}
+            placeholder={s.commands.length ? `Message ${s.agent}… (/ for commands)` : `Message ${s.agent}…`}
+            aria-autocomplete="list"
+            aria-expanded={menu.length > 0}
+            title={typed?.hint ? `/${typed.name} ${typed.hint}` : undefined}
+            onChange={(e) => {
+              setText(e.target.value);
+              setCaret(e.target.selectionStart ?? e.target.value.length);
+              setPick(0);
+            }}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
             onPaste={(e) => {
               const files = Array.from(e.clipboardData.files);
               if (files.length) {
@@ -196,6 +244,25 @@ export function SessionTile({ skey }: { skey: string }) {
               }
             }}
             onKeyDown={(e) => {
+              if (menu.length > 0 && !e.nativeEvent.isComposing) {
+                const k = e.key;
+                if (k === "ArrowDown" || k === "ArrowUp") {
+                  e.preventDefault();
+                  setPick((cur + (k === "ArrowDown" ? 1 : menu.length - 1)) % menu.length);
+                  return;
+                }
+                if (k === "Tab" || (k === "Enter" && !e.shiftKey && menu[cur].name !== q)) {
+                  e.preventDefault();
+                  complete(menu[cur].name);
+                  return;
+                }
+                if (k === "Escape") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setShut(text);
+                  return;
+                }
+              }
               if (e.key === "Enter" && !e.shiftKey && !phone && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 send();

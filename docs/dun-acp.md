@@ -616,6 +616,32 @@ button. Long press on the send is file upload, also DND should work."
   nothing, a picked file, a dropped file, a binary refused, the send) and
   at 1440x900.
 
+### Slash commands
+
+(Carl 2026-12-10: "We also need to handle slash commands in dun-acp".) An
+agent publishes its commands with `available_commands_update`; ACP has no
+command call, so a command is a prompt whose text starts with `/name`, sent
+as typed. The desk keeps each command's name (a leading `/` dropped), its
+description and its input hint (`input.hint`; `session.ts` `toCommand`).
+
+- Typing `/` at the start of an empty message opens a menu above the field
+  (`slash.ts`): name prefixes first, then a word of the name (`rag-setup`
+  for `set`), then, from two letters on, the name or description containing
+  what is typed. Eight rows at most.
+- ↑/↓ pick, Tab or Enter complete (`/name ` with the caret after it), Esc
+  closes it for that text. Enter on a name typed in full sends it; on the
+  phone, Enter in the menu completes, as a tap on a row does.
+- The menu closes once the name is followed by a space; the command's hint
+  is the field's tooltip. With commands published the placeholder says
+  "/ for commands".
+- Nothing is run by the desk: `/plan the release` goes to the agent as that
+  text, which is what ACP's spec says a client does.
+
+Turns: two prompts with no answer between them used to join into one
+bubble (user chunks were merged with the message before). The end of a turn
+(`_dunacp/prompt_done`, now also kept in the session's log so a replay has
+it) ends the message; the next chunk starts a new one.
+
 ### Agent messages as Markdown
 
 Carl 2026-12-10: "we want markdown rendering for agent messages in the

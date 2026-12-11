@@ -103,6 +103,15 @@ func fakeAgent() {
 					"options": []any{map[string]any{"optionId": "allow", "name": "Allow", "kind": "allow_once"}}}})
 			case "exit":
 				os.Exit(3)
+			case "commands":
+				// Slash commands, as an agent publishes them (usually right after session/new).
+				send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": p.SessionID,
+					"update": map[string]any{"sessionUpdate": "available_commands_update", "availableCommands": []any{
+						map[string]any{"name": "plan", "description": "Write a plan first", "input": map[string]any{"hint": "what to plan"}},
+						map[string]any{"name": "compact", "description": "Fold the conversation"},
+						map[string]any{"name": "model", "description": "Pick the model"},
+					}}}})
+				send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
 			default:
 				if f := strings.Fields(text); len(f) == 3 && f[0] == "locate" {
 					line, _ := strconv.Atoi(f[2])

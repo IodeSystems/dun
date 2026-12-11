@@ -555,7 +555,11 @@ func (a *Agent) answered(o *outReq, m msg) {
 			if !a.peers[o.from] {
 				except = nil
 			}
-			s.broadcast(notification(notePromptDone, done), except)
+			// Logged too: a replay needs the turn's end to keep two prompts
+			// with no answer between them apart.
+			n := notification(notePromptDone, done)
+			s.record(n)
+			s.broadcast(n, except)
 		}
 	}
 	if o.from != nil && a.peers[o.from] {

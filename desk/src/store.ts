@@ -7,7 +7,7 @@ import { AcpConn, AcpError, agentURL, type ConnState } from "./acp";
 import { connKey, cwdKey, migrateWins, sessionKey, type AgentInfo, type HostInfo } from "./hosts";
 import { focusedOf, phoneNow, syncMru } from "./phone/model";
 import { onBrowserNote } from "./browser/open";
-import { applyInfo, applyUpdate, newSession, type Session } from "./session";
+import { applyInfo, applyUpdate, endTurn, newSession, type Session } from "./session";
 import * as wm from "./wm";
 
 export type { AgentInfo, HostInfo } from "./hosts";
@@ -304,7 +304,7 @@ function onNotify(host: string, agent: string, method: string, p: any) {
       setSession(key, (s) => ({ ...s, working: true }));
       break;
     case "_dunacp/prompt_done":
-      setSession(key, (s) => ({ ...s, working: false }));
+      setSession(key, endTurn);
       break;
     case "_dunacp/agent_exited":
       setSession(key, (s) => ({ ...s, working: false, ask: undefined, ended: "the agent exited" }));
@@ -400,7 +400,7 @@ export async function prompt(key: string, text: string, attached: any[] = []) {
   } catch (e) {
     setSession(key, (v) => ({ ...v, items: [...v.items, { kind: "note", text: `The prompt failed: ${(e as Error).message}` }] }));
   } finally {
-    setSession(key, (v) => ({ ...v, working: false }));
+    setSession(key, endTurn);
   }
 }
 

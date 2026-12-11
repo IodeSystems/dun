@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyInfo, applyUpdate, newSession, status } from "./session";
+import { applyInfo, applyUpdate, endTurn, newSession, status } from "./session";
 
 const text = (t: string) => ({ type: "text", text: t });
 
@@ -69,5 +69,18 @@ describe("attachments in the log", () => {
     s = applyUpdate(s, { sessionUpdate: "user_message_chunk", content: { type: "text", text: '<attachment name="a.go">\npackage a\n</attachment>' } });
     s = applyUpdate(s, { sessionUpdate: "user_message_chunk", content: { type: "resource", resource: { uri: "attachment:///b%20c.md", text: "x" } } });
     expect(s.items[0]).toEqual({ kind: "user", text: "look\n📎 a.go\n📎 b c.md" });
+  });
+});
+
+describe("turns", () => {
+  it("keeps two prompts with no answer between them apart", () => {
+    const user = (text: string) => ({ sessionUpdate: "user_message_chunk", content: { type: "text", text } });
+    let s = newSession("s1", "dun", "/w");
+    s = applyUpdate(s, user("commands"));
+    s = endTurn(s);
+    s = applyUpdate(s, user("/plan it"));
+    s = applyUpdate(s, user(" more")); // the same prompt's next block
+    expect(s.items.map((i) => ("text" in i ? i.text : ""))).toEqual(["commands", "/plan it more"]);
+    expect(s.turnEnded).toBe(false);
   });
 });

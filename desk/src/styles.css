@@ -129,8 +129,14 @@ kbd { font-size: 11px; padding: 1px 5px; border: 1px solid var(--line2); border-
 /* The composer: one field, no frame around it; Send sits inside, bottom
    right (a long press attaches files); files dropped on the session attach. */
 .composer { padding: 4px 8px 8px; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
-.cField { display: flex; flex-direction: column; background: #22262e; border-radius: 18px; padding: 4px 6px 6px 14px; }
+.cField { position: relative; display: flex; flex-direction: column; background: #22262e; border-radius: 18px; padding: 4px 6px 6px 14px; }
 .cField:focus-within { background: #252a33; }
+.cSlash { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 5; list-style: none; margin: 0; padding: 4px; background: #1b1f26; border: 1px solid #333a46; border-radius: 12px; box-shadow: 0 8px 24px #0008; max-height: 40vh; overflow-y: auto; }
+.cSlash li { display: flex; gap: 10px; align-items: baseline; padding: 7px 10px; border-radius: 8px; cursor: pointer; min-width: 0; }
+.cSlash li.on, .cSlash li:hover { background: #2a3140; }
+.cSlashName { font-family: var(--mono, ui-monospace, monospace); color: #9cc4ff; flex: none; }
+.cSlashHint { color: #8a93a3; font-style: italic; flex: none; }
+.cSlashDesc { color: #aab2c0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .cField textarea { font-size: 16px; line-height: 1.45; border: 0; outline: 0; background: transparent; padding: 8px 6px 2px 0; resize: none; min-height: 0; max-height: 35vh; overflow-y: auto; }
 .cBar { display: flex; align-items: center; gap: 6px; min-height: 36px; }
 .cIcon { width: 34px; height: 34px; min-width: 34px; min-height: 34px; padding: 0; border: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); margin-left: -8px; }

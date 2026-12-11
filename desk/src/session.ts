@@ -39,6 +39,14 @@ export interface Mode {
 export interface Command {
   name: string;
   description?: string;
+  hint?: string; // what to type after it, when it takes input
+}
+
+/** ACP's AvailableCommand as the desk keeps it. */
+export function toCommand(c: any): Command | null {
+  if (!c || typeof c.name !== "string" || !c.name) return null;
+  const hint = c.input?.hint ?? c.input?.unstructured?.hint;
+  return { name: c.name.replace(/^\//, ""), description: typeof c.description === "string" ? c.description : undefined, hint: typeof hint === "string" && hint ? hint : undefined };
 }
 
 export interface Ask {
@@ -64,6 +72,7 @@ export interface Session {
   mode?: string;
   commands: Command[];
   working: boolean;
+  turnEnded?: boolean; // the last prompt finished: the next chunk is a new message
   connected: boolean;
   ended?: string;
   ask?: Ask;
@@ -129,12 +138,18 @@ export function partText(p: ToolPart): string {
 /** Appends a chunk, joining it to the last item when it is of the same kind. */
 function chunk(s: Session, kind: "user" | "agent" | "thought", text: string): Session {
   const last = s.items[s.items.length - 1];
-  if (last && last.kind === kind) {
+  if (last && last.kind === kind && !s.turnEnded) {
     const items = s.items.slice(0, -1);
     items.push({ kind, text: last.text + text });
     return { ...s, items };
   }
-  return { ...s, items: [...s.items, { kind, text }] };
+  return { ...s, items: [...s.items, { kind, text }], turnEnded: false };
+}
+
+/** A prompt's turn ended: the next chunk starts a message of its own, so
+ *  two prompts with no answer between them are two bubbles. */
+export function endTurn(s: Session): Session {
+  return { ...s, working: false, turnEnded: true };
 }
 
 /** Folds one session/update's `update` into s. */
@@ -176,7 +191,7 @@ export function applyUpdate(s: Session, u: any): Session {
     case "plan":
       return { ...s, plan: u.entries ?? [] };
     case "available_commands_update":
-      return { ...s, commands: u.availableCommands ?? [] };
+      return { ...s, commands: (u.availableCommands ?? []).map(toCommand).filter((c: Command | null): c is Command => !!c) };
     case "current_mode_update":
       return { ...s, mode: u.currentModeId };
     case "session_info_update":
