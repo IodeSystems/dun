@@ -122,7 +122,8 @@ describe("rendering", () => {
     expect(imgs.blocks).toHaveLength(1);
     expect(imgs.paths).toEqual([{ kind: "path", path: "/tmp/dun-a/mcp-out/s.png" }]);
     const h = renderToStaticMarkup(<ToolParts parts={parts} cwd="/w" host="h" />);
-    expect((h.match(/class="imgThumb waiting"/g) ?? []).length).toBe(2); // loaded when on screen
+    expect((h.match(/class="imgThumb cell waiting"/g) ?? []).length).toBe(2); // loaded when on screen; two are a grid
+    expect(h).toContain('class="imgGrid" style="--cols:2"');
     expect(h).toContain("🖼 s.png");
   });
   it("folds many images behind Show more", () => {

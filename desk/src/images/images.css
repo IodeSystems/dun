@@ -10,6 +10,18 @@
 .imgWait { padding: 6px 10px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .imgNote { display: inline-block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .imgMore { align-self: center; margin: 0; }
+
+/* Two or more images: a compact grid of equal cells, each cropped (the viewer shows it whole). */
+.imgGrid { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 170px)); gap: 6px; margin: 8px 0 2px; white-space: normal; }
+.msg.user .imgGrid { justify-content: end; }
+.imgGrid > * { min-width: 0; }
+.imgThumb.cell, .imgGate.cell, .imgNote.cell { width: 100%; aspect-ratio: 4 / 3; }
+.imgThumb.cell img { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: cover; }
+.imgThumb.cell.waiting { min-width: 0; min-height: 0; }
+.imgGate.cell { flex-direction: column; justify-content: center; gap: 6px; margin: 0; padding: 6px; text-align: center; cursor: zoom-in; overflow: hidden; }
+.imgGate.cell button { padding: 2px 10px; font-size: 12px; }
+.imgNote.cell { display: flex; align-items: center; justify-content: center; padding: 6px; border: 1px dashed var(--line2); border-radius: 6px; text-align: center; }
+.imgGrid .imgMore { grid-column: 1 / -1; justify-self: start; }
 .imgGate { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; max-width: 100%; margin: 2px 0; padding: 6px 8px; border: 1px dashed var(--line2); border-radius: 6px; color: var(--muted); font-size: 12.5px; white-space: normal; vertical-align: middle; }
 .imgGate b { color: var(--text); font-weight: 600; }
 .igActs { display: inline-flex; flex-wrap: wrap; gap: 6px; }
@@ -31,10 +43,60 @@
 .ivStage.fit img { max-width: 100%; max-height: 100%; flex: 0 1 auto; object-fit: contain; cursor: default; }
 .ivErr { margin: auto; color: var(--muted); }
 
+/* The viewer's set: the image's neighbours, its place, the filmstrip, a comparison. */
+.ivMain { position: relative; flex: 1; min-height: 0; display: flex; }
+.ivStage.fit { touch-action: pinch-zoom; }
+.ivNav { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 64px; padding: 0; border: 1px solid var(--line2); border-radius: 8px; background: rgba(20, 23, 29, 0.72); color: var(--text); font-size: 28px; line-height: 1; opacity: 0.85; }
+.ivNav:hover:not(:disabled) { opacity: 1; border-color: var(--accent); background: rgba(20, 23, 29, 0.9); }
+.ivNav:disabled { opacity: 0.25; cursor: default; }
+.ivNav.prev { left: 10px; }
+.ivNav.next { right: 10px; }
+.ivSet { flex: none; background: var(--bar); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+.ivSetBar { display: flex; align-items: center; gap: 8px; padding: 5px 10px 0; font-size: 12.5px; }
+.ivSetBar button { padding: 2px 10px; font-size: 12.5px; }
+.ivCount { color: var(--muted); white-space: nowrap; }
+.ivAll.on { border-color: var(--accent); color: var(--text); background: #2a3346; }
+.ivPickHint { color: var(--accent); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ivFilm { display: flex; gap: 6px; overflow-x: auto; overflow-y: hidden; padding: 6px 10px 8px; scrollbar-width: thin; }
+.ivCell { flex: none; width: 64px; height: 48px; padding: 0; overflow: hidden; border: 2px solid transparent; border-radius: 5px; background: #0c0e12; opacity: 0.7; }
+.ivCell:hover { opacity: 1; border-color: var(--line2); background: #0c0e12; }
+.ivCell.on { opacity: 1; border-color: var(--accent); }
+.picking .ivCell.pickable { opacity: 1; border-color: var(--line2); border-style: dashed; }
+.picking .ivCell.pickable:hover { border-color: var(--accent); }
+.ivCell img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ivCellNote { color: var(--muted); font-size: 11px; }
+.cmpNames { font-weight: 600; }
+.cmpViews { display: inline-flex; }
+.cmpViews button { border-radius: 0; margin-left: -1px; white-space: nowrap; }
+.cmpBack { white-space: nowrap; }
+.cmpViews button:first-child { border-radius: 6px 0 0 6px; }
+.cmpViews button:last-child { border-radius: 0 6px 6px 0; }
+.cmpViews button.on { background: #2a3346; border-color: var(--accent); color: var(--text); position: relative; }
+.cmpSide { flex: 1; min-height: 0; display: flex; gap: 2px; }
+.cmpCol { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; display: flex; }
+.cmpPane { flex: 1; min-width: 0; }
+.cmpTag { position: absolute; top: 8px; left: 8px; z-index: 1; padding: 1px 7px; border-radius: 4px; background: rgba(20, 23, 29, 0.8); color: var(--text); font-size: 12px; font-weight: 600; pointer-events: none; }
+.cmpTag.right { left: auto; right: 8px; }
+.cmpOver { position: relative; flex: 1; min-height: 0; margin: 12px; touch-action: pinch-zoom; }
+.cmpOver.slider { cursor: ew-resize; }
+.cmpOver img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; user-select: none; }
+.cmpOver .ivErr { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.cmpLine { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent); pointer-events: none; }
+.cmpMix { display: flex; align-items: center; gap: 8px; padding: 6px 14px 10px; padding-bottom: max(10px, env(safe-area-inset-bottom)); background: var(--bar); border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+.cmpMix input { flex: 1; }
+
 @media (max-width: 700px) {
   .ivSize { display: none; }
+  .ivNav { width: 32px; height: 52px; font-size: 24px; }
+  .ivNav.prev { left: 4px; }
+  .ivNav.next { right: 4px; }
+  .cmpSide { flex-direction: column; }
+  .cmpViews button { padding: 3px 8px; }
+  .cmpBar { flex-wrap: wrap; row-gap: 6px; }
+  .cmpNames { display: none; }
 }
-/* The phone: as wide as the log allows. */
+/* The phone: as wide as the log allows; a grid two across, as wide as the log. */
+.phone .imgGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: calc(100cqw - 40px); }
 .phone .imgThumb img { max-width: calc(100cqw - 40px); max-height: 50vh; }
 .phone .igActs button { min-height: 36px; }
 .phone .imgPeek { min-height: 0; min-width: 0; }
