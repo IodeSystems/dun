@@ -868,6 +868,85 @@ whole (`session.ts` `ToolPart`: text, diff, terminal) and the agent's
   Chrome at both sizes, including the cards' height (a flex log had
   squashed them to a line).
 
+### Tool call groups
+
+Carl 2026-12-11: "dun cli has strategies for packaging lots of items, so
+does IDEA's ACP — with tool calls being single line, expandable, with a
+growing list: '32 tool calls, current: bash …'." A session where the
+agent made forty calls was forty cards, and the answer scrolled out of
+view. `desk/src/tools/`: `groups.ts` (what a run is, its summary),
+`ToolRun.tsx` (drawing one), `fold.ts` (what is open), `ToolsMenu.tsx`.
+
+- **A run** is consecutive tool calls with nothing but the agent's
+  thoughts between them: from a call, every call and thought after it
+  up to an agent message, the person's message, a note, a form, or the
+  last /clear (a run never crosses it). Thoughts between and after calls
+  are rows of the run (one line, a click opens the text); a thought
+  before the run's first call stays a thought of its own.
+- **Its line**: ▸, a small bar of the kinds in proportion (read, edit,
+  run, search, fetch, other, each its colour), "24 tool calls", the
+  breakdown when there is more than one kind ("7 runs · 6 edits · 6
+  searches · 4 reads · 1 other"), then chips: "2 images" (a click opens
+  the viewer on the run's images, `images/`), "1 failed" in red, and the
+  time from the first call's start to the last one's end. While the run
+  is the log's last block and the agent works, a spinner, and under the
+  line "current: RUN Run the tests $ go test ./pkg/2/..." (the last call
+  not finished) with the last 3 lines of its text output as a live peek;
+  "thinking…" when a thought is the run's last row.
+- **Open**, a line per call: ▸, kind, title, a command after it in mono
+  when it differs; an edit's +added −removed; "N images" (the viewer on
+  that call's); its time; ✓, "failed" or a spinner. A click on a call's
+  line opens today's full card in its place (the diff, the output, the
+  terminal, the image grid); the card's head, with ▾, folds it back.
+- **A lone call** is a run of one, drawn as that call's line (as
+  IntelliJ does), with the same chips; its peek shows under it while it
+  runs.
+- **Always shown, the run shut**: a failed call's line, in red, with the
+  first two lines of its output; the call a permission question is about
+  (`session/request_permission`'s `toolCall.toolCallId`), open as its card,
+  marked "waiting for you", above the question itself; the running call
+  and its peek on the run's line.
+- **What is open** (`fold.ts`) is kept per session in memory, outside the
+  rows: a run by its first call's id, a call by its id, a thought by its
+  place. It lasts through re-renders, the log's paging (Long sessions) and
+  new turns, until the page is reloaded. **Expand all** opens every run
+  and call (as cards) and **Collapse all** shuts them; one opened or shut
+  after that keeps its own state. Both are in the message bar's tool calls
+  menu (the ≡ icon) and on Ctrl+Shift+E (⌘⇧E), which turns between them.
+- **The setting** in the same menu: Tool calls **Grouped** (the default)
+  or **Always expanded** (every call its card, as before), kept in
+  localStorage (`dun-acp.tools.view`).
+- **Times**: the gateway's log carries no times, so a call is timed only
+  when this desk saw it live (`session.ts`: `applyNotes`'s `now`, set by
+  `store.ts` for a live notification, gives a call `started` when first
+  seen and `ended` when it first finishes). A run replayed after a reload
+  shows no time.
+- **Incremental**: `groupLog` takes the last step's blocks and the items;
+  items are only added at the end (a changed item is replaced by one of
+  the same kind), so only the log's last run is walked again; another log
+  (a reload: a new first item, or a shorter log) or a new /clear is
+  walked whole. The tile keeps it in a ref and works it out when the
+  items change. With the log's window (Long sessions) a run that begins
+  above the window is drawn whole (`blockAt`). A run's row is memoized on
+  its calls and thoughts, so a streamed chunk elsewhere does not draw it.
+- **The phone**: the same; each line and chip is a 44px target.
+- Tests: `groups.test.tsx` (boundaries, thoughts in a run, prose and
+  notes ending one, a lone call, the /clear, the window's block, random
+  streams grown a step at a time equal to a whole walk, a session's live
+  updates, the summary and breakdown, times live and replayed, the peek;
+  drawing: shut, live with current and peek, failed rows shown, the call
+  waiting on permission open, Expand/Collapse all per session, a lone
+  edit's counts and an images chip; the setting in localStorage). The fake
+  agent's `toolrun N [MS]` (`faketoolrun_test.go`: N calls of four kinds,
+  one failing, a thought half way, two images, an edit asking permission
+  and waiting) checked in headless Chrome at 1440x900 and 390x844: the
+  line and its growing count and current while it runs, the peek, the
+  failed row while shut, the images chip and its viewer, the waiting call
+  open, the time when done, opening the run and a call's card and folding
+  it, the state kept across a new turn, Ctrl+Shift+E both ways, the
+  menu's Expand all, Collapse all and setting (kept across a reload), the
+  phone's 44px targets.
+
 ### Diagrams and highlighting
 
 Carl 2026-12-11: "Mermaid diagrams, code snippet hilighting?"

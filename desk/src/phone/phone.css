@@ -142,3 +142,9 @@
 .phone .fSearch input { font-size: var(--fs-input); }
 .phone .fScope button { min-height: 36px; min-width: 0; }
 .phone .fSearchBtn kbd { display: none; }
+/* Runs of tool calls: lines a finger can hit. */
+.phone .trunHead, .phone .tlineHead { min-height: 44px; }
+.phone .trunMain, .phone .tlineMain, .phone .tthought { min-height: 44px; align-items: center; }
+.phone .toolHead.foldable { min-height: 44px; align-items: center; }
+.phone .tchip { line-height: 24px; padding: 0 10px; border-radius: 13px; }
+.phone .tmenu button { min-height: 44px; }

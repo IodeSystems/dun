@@ -17,7 +17,7 @@ import { readout } from "./readout";
 const FOLD_LINES = 12; // output longer than this shows its first lines
 const FOLD_ROWS = 40; // a diff longer than this, its first rows
 
-const kindLabel: Record<string, string> = {
+export const kindLabel: Record<string, string> = {
   read: "read",
   edit: "edit",
   delete: "delete",
@@ -30,7 +30,7 @@ const kindLabel: Record<string, string> = {
   other: "tool",
 };
 
-function statusLabel(s: string) {
+export function statusLabel(s: string) {
   return s === "completed" ? "done" : s === "in_progress" ? "running" : s;
 }
 
@@ -54,18 +54,28 @@ export function readPath(t: Pick<ToolCall, "kind" | "locations" | "rawInput">, c
   return typeof p === "string" && p ? absolute(p, cwd) : null;
 }
 
-export function ToolCard({ t, cwd, host }: { t: ToolCall; cwd: string; host: string }) {
+/** onFold: the card was opened from its line in a run (ToolRun.tsx); its head folds it back. */
+export function ToolCard({ t, cwd, host, onFold, waiting }: { t: ToolCall; cwd: string; host: string; onFold?: () => void; waiting?: boolean }) {
   const cmd = commandOf(t);
   // An edit's file is named by its diff; its location would say it twice.
   const diffPaths = new Set(t.content.filter((p) => p.type === "diff").map((p) => (p as { path: string }).path));
   const locs = t.locations.filter((l) => !diffPaths.has(absolute(l.path, cwd)) && !diffPaths.has(l.path));
   return (
-    <div className={"tool " + t.status}>
-      <div className="toolHead">
-        <span className={"tkind " + (t.kind ?? "other")}>{kindLabel[t.kind ?? "other"] ?? t.kind}</span>
-        <span className="ttitle">{t.title}</span>
-        <span className={"tstat " + t.status}>{statusLabel(t.status)}</span>
-      </div>
+    <div className={"tool " + t.status + (waiting ? " waiting" : "")} data-call={t.id}>
+      {onFold ? (
+        <button type="button" className="toolHead foldable" aria-expanded="true" title="Fold to one line" onClick={onFold}>
+          <span className="tchev" aria-hidden="true">▾</span>
+          <span className={"tkind " + (t.kind ?? "other")}>{kindLabel[t.kind ?? "other"] ?? t.kind}</span>
+          <span className="ttitle">{t.title}</span>
+          <span className={"tstat " + t.status}>{waiting ? "waiting for you" : statusLabel(t.status)}</span>
+        </button>
+      ) : (
+        <div className="toolHead">
+          <span className={"tkind " + (t.kind ?? "other")}>{kindLabel[t.kind ?? "other"] ?? t.kind}</span>
+          <span className="ttitle">{t.title}</span>
+          <span className={"tstat " + t.status}>{waiting ? "waiting for you" : statusLabel(t.status)}</span>
+        </div>
+      )}
       {cmd && cmd !== t.title && <div className="tcmd mono">$ {cmd}</div>}
       {locs.length > 0 && (
         <div className="locs">

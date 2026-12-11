@@ -24,6 +24,10 @@ export interface ToolCall {
   content: ToolPart[]; // what the call produced: text, edits, terminals
   locations: { path: string; line?: number }[];
   rawInput?: any; // the agent's own input to the tool (a command, a pattern)
+  // When this desk saw it start and finish (ms), for calls seen live; a
+  // replayed log carries no times, so its calls have none.
+  started?: number;
+  ended?: number;
 }
 
 /** One piece of a tool call's content (ACP ToolCallContent), kept whole. */
@@ -265,6 +269,7 @@ export function partText(p: ToolPart): string {
 // row that shows an unchanged one need not render again.
 class Draft {
   s: Session;
+  now?: number; // the time of a live update (applyNotes's now); undefined in a replay
   private ownItems = false;
   private ownTools = false;
   constructor(s: Session) {
@@ -364,6 +369,16 @@ export function addNote(s: Session, text: string): Session {
   return { ...s, items: [...s.items, { kind: "note", text }], turnEnded: true };
 }
 
+const finished = (st: string) => st === "completed" || st === "failed";
+
+/** Times a call seen live: started when first seen, ended when it first finishes. */
+function timed(t: ToolCall, seen: ToolCall | undefined, now: number | undefined) {
+  if (seen?.started !== undefined) t.started = seen.started;
+  else if (now !== undefined && !seen) t.started = now;
+  if (seen?.ended !== undefined) t.ended = seen.ended;
+  else if (now !== undefined && t.started !== undefined && finished(t.status)) t.ended = now;
+}
+
 function step(d: Draft, u: any) {
   switch (u?.sessionUpdate) {
     case "user_message_chunk": {
@@ -395,6 +410,7 @@ function step(d: Draft, u: any) {
         rawInput: u.rawInput,
       };
       const seen = d.s.tools[t.id];
+      timed(t, seen, d.now);
       d.tools()[t.id] = t;
       if (!seen) d.items().push({ kind: "tool", id: t.id });
       return;
@@ -411,6 +427,7 @@ function step(d: Draft, u: any) {
         rawInput: u.rawInput ?? old.rawInput,
       };
       const seen = d.s.tools[t.id];
+      timed(t, seen, d.now);
       d.tools()[t.id] = t;
       if (!seen) d.items().push({ kind: "tool", id: t.id });
       return;
@@ -451,9 +468,11 @@ export interface Note {
 
 /** Folds the session's notifications (session/update and the gateway's
  *  _dunacp/ ones) into s at once: a replay of a long log is one change,
- *  not one per message. */
-export function applyNotes(s: Session, notes: Note[]): Session {
+ *  not one per message. now: a live notification's time (tool calls are
+ *  timed by it); none for a replay. */
+export function applyNotes(s: Session, notes: Note[], now?: number): Session {
   const d = new Draft(s);
+  d.now = now;
   for (const n of notes) {
     switch (n.method) {
       case "session/update":
