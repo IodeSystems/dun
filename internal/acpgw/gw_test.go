@@ -158,12 +158,15 @@ func fakeAgent() {
 			}
 			send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32601, "message": "no load"}})
 		case "session/prompt":
-			if len(p.Prompt) > 1 && strings.HasPrefix(p.Prompt[0].Text, "[The earlier conversation") {
-				update(p.SessionID, "transcript:"+p.Prompt[0].Text) // logs_test.go
-				p.Prompt = p.Prompt[1:]
-			}
-			if len(p.Prompt) > 1 && strings.HasPrefix(p.Prompt[0].Text, "[Instructions for this session") {
-				instrSeen[p.SessionID] = p.Prompt[0].Text // mcp_test.go
+			// A rebuild's transcript and the instructions, in either order.
+			for len(p.Prompt) > 1 {
+				if strings.HasPrefix(p.Prompt[0].Text, "[The earlier conversation") {
+					update(p.SessionID, "transcript:"+p.Prompt[0].Text) // logs_test.go
+				} else if strings.HasPrefix(p.Prompt[0].Text, "[Instructions for this session") {
+					instrSeen[p.SessionID] = p.Prompt[0].Text // mcp_test.go
+				} else {
+					break
+				}
 				p.Prompt = p.Prompt[1:]
 			}
 			if len(p.Prompt) > 0 && strings.HasPrefix(p.Prompt[0].Text, "[Message from") { // msg_test.go: the text after the header
