@@ -3,6 +3,7 @@ import { useDeskLayers } from "./back";
 import { BrowserTile } from "./browser/BrowserTile";
 import { EmptyDesk } from "./EmptyDesk";
 import { FolderPicker } from "./FolderPicker";
+import { MCPPanel } from "./mcp/MCPPanel";
 import { Finder } from "./editor/Finder";
 import * as editor from "./editor/state";
 import { winSessionKey, winTitle } from "./hosts";
@@ -167,6 +168,7 @@ function Desk() {
       {switcher && <Switcher />}
       <Finder />
       <FolderPicker />
+      <MCPPanel />
       {toast && (
         <div className="toast" role="status">
           {toast}

@@ -160,12 +160,12 @@ func termShell() string {
 // instead, so the commands keep running where the files are (a route on
 // that gateway taking the same calls, reached through hosts.go's relay).
 // docs/dun-acp.md "Terminals as built".
-func (a *Agent) termRequest(m msg) bool {
+func (a *Agent) termRequest(proc *process, m msg) bool {
 	method := m.method()
 	if !strings.HasPrefix(method, "terminal/") {
 		return false
 	}
-	p, id, sid := a.proc, m["id"], m.sessionID()
+	p, id, sid := proc, m["id"], m.sessionID()
 	cwd := ""
 	if s := a.sessions[sid]; s != nil {
 		cwd = s.cwd
@@ -191,7 +191,7 @@ func (a *Agent) termRequest(m msg) bool {
 				answer(errorResponse(id, codeInvalidParams, method+": the gateway does not know session "+sid+"'s working directory"))
 				return
 			}
-			answer(h.create(id, a.Name, sid, cwd, m["params"]))
+			answer(h.create(id, a.Name, sid, cwd, m["params"], proc.termEnv))
 		case "terminal/output", "terminal/wait_for_exit", "terminal/kill", "terminal/release":
 			t := h.agentTerm(a.Name, sid, tp.TerminalID)
 			if t == nil {
@@ -222,7 +222,7 @@ func (a *Agent) termRequest(m msg) bool {
 }
 
 // create starts a command for an agent's terminal/create.
-func (h *termHub) create(id json.RawMessage, agent, sid, root string, params json.RawMessage) msg {
+func (h *termHub) create(id json.RawMessage, agent, sid, root string, params json.RawMessage, sessEnv []string) msg {
 	var p struct {
 		Command string   `json:"command"`
 		Args    []string `json:"args"`
@@ -275,7 +275,7 @@ func (h *termHub) create(id json.RawMessage, agent, sid, root string, params jso
 		cmd = exec.Command(p.Command, p.Args...)
 	}
 	cmd.Dir = real
-	cmd.Env = webterm.CleanEnv(os.Environ())
+	cmd.Env = append(cleanEnv(webterm.CleanEnv(os.Environ())), sessEnv...) // the session's mcpx socket and dunctl (procenv.go)
 	for _, e := range p.Env {
 		if e.Name != "" && !strings.Contains(e.Name, "=") {
 			cmd.Env = append(cmd.Env, e.Name+"="+e.Value)
@@ -455,6 +455,22 @@ func (h *termHub) agentExited(agent string) {
 	var mine []*agentTerm
 	for _, t := range h.terms {
 		if t.agent == agent && !t.released {
+			mine = append(mine, t)
+		}
+	}
+	h.mu.Unlock()
+	for _, t := range mine {
+		go h.release(t)
+	}
+}
+
+// sessionEnded releases the terminals of one session of agent: the
+// process that made them is gone.
+func (h *termHub) sessionEnded(agent, sid string) {
+	h.mu.Lock()
+	var mine []*agentTerm
+	for _, t := range h.terms {
+		if t.agent == agent && t.sid == sid && !t.released {
 			mine = append(mine, t)
 		}
 	}

@@ -12,6 +12,8 @@ import { earlier, nextFrom, type Win } from "../logwin";
 import { preview, type Queued } from "../queue";
 import { FormCard } from "../forms/FormCard";
 import { ConfigBar, UsageMeter } from "../forms/Settings";
+import { IconPlug } from "../EmptyDesk";
+import { openMCP } from "../mcp/MCPPanel";
 
 const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 /** The Send now keys' name: ⌘↵ on a Mac, Ctrl+↵ elsewhere. */
@@ -432,6 +434,17 @@ export function SessionTile({ skey }: { skey: string }) {
               </svg>
             </button>
             <BrowserChip s={s} />
+            {!phone && (
+              <button
+                type="button"
+                className="cIcon"
+                aria-label="Servers and rules for this session"
+                title="MCP servers & rules: this session's, its project's and the host's"
+                onClick={() => openMCP({ host: s.host, agent: s.agent, sessionId: s.id, cwd: s.cwd })}
+              >
+                <IconPlug />
+              </button>
+            )}
             {!phone && <ConfigBar s={s} />}
             {s.modes.length > 0 && !s.config.some((o) => o.category === "mode") && (
               <select className="cMode" aria-label="Mode" value={s.mode} onChange={(e) => void store.setMode(skey, e.target.value)}>

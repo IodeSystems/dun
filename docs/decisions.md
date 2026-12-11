@@ -5507,7 +5507,8 @@ setup to the dun mCP global, project, session", "Inline means regular
 mCP, mcpx means mcpx contained mcp", and on an MCP front for mcpx:
 "adding another mCP lookup area is kinda complex" — mcpx goes through
 bash instead: "Don't we start our acp? Don't we provide bash on hosts?"
-Not built yet; the design to build from.
+Built 2026-12-11 (docs/dun-acp.md "MCP, mcpx and rules (as built)"),
+except host-provided servers; the deviations are at the end.
 
 - **Scopes as dun's**: global (the gateway's own `mcp.json`, so per host),
   project (by the session's folder, kept in the gateway's home so tokens
@@ -5577,6 +5578,30 @@ Not built yet; the design to build from.
 - **dun** gets no note (it already tells its model) and runs its own
   global and project layers: the gateway hands it the session layer, the
   session's rules and the browser server only.
+- **As built, where it differs:**
+  - **Only references go through dund.** dund's mcp socket runs only
+    servers in dun's own config, so a server defined in dun-acp's files
+    cannot pass through it. Such a server runs in the gateway, with
+    agentkit's manager: one connection across the gateway's sessions.
+    An id the gateway's scopes only name (no definition) is dun's, called
+    through dund's socket when dund runs (dund's token stays in the
+    gateway), else run by the gateway from dun's config.
+  - **via is resolved on its own**, like on/off: a scope can make a
+    server defined lower inline, by naming its id.
+  - **The routes, read from source** (2026-12-11), differ from what was
+    guessed:
+    - ACP now has a `systemPrompt` request field, with a capability in
+      `sessionCapabilities`. Claude's adapter (`claude-agent-acp`) and
+      Codex's (`codex-acp`) both take it, Codex in append mode only.
+      With no route configured, the gateway uses it when it is offered.
+    - Gemini CLI has no per-session route, so it gets the prompt prefix.
+      `GEMINI_SYSTEM_MD` would replace its whole prompt.
+    - dun reads no system-prompt field yet, so it also gets the prompt
+      prefix.
+  - **A process is per session, with a probe.** The process that answers
+    the desk's `initialize` serves no session and stops after 2 minutes.
+    `"process": "shared"` keeps the old one-process mode, in which the
+    `arg` and `env` routes carry nothing.
 
 ## dun-acp: a side navigation, a rail on the desktop and a drawer on the phone (Carl 2026-12-11)
 

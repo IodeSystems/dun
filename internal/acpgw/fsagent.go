@@ -49,12 +49,12 @@ func (a *Agent) roots() []string {
 // workspace host and this hands the request to that host instead: the
 // relay to its /fs/ (hosts.go), which then answers with its desks'
 // buffers. docs/dun-acp.md "Many hosts as built".
-func (a *Agent) fsRequest(m msg) bool {
+func (a *Agent) fsRequest(proc *process, m msg) bool {
 	method := m.method()
 	if method != "fs/read_text_file" && method != "fs/write_text_file" {
 		return false
 	}
-	p, id, sid := a.proc, m["id"], m.sessionID()
+	p, id, sid := proc, m["id"], m.sessionID()
 	cwd := ""
 	if s := a.sessions[sid]; s != nil {
 		cwd = s.cwd

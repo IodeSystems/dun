@@ -1977,6 +1977,251 @@ against a gateway with the fake agent (its "form", "formall",
 checked each row and setting on 2026-12-11.
 
 
+## MCP, mcpx and rules (as built)
+
+The design is decisions.md "dun-acp: MCP servers for any agent, inline
+or mcpx, at global, project and session scope". What was built, and where
+it differs:
+
+### Scopes and the config
+
+- **Three files, all in the gateway's home** (mode 0600, written
+  atomically; `internal/acpgw/mcpconfig.go`):
+  - global: `mcp.json`, this host's, for every agent's sessions;
+  - project: `mcp-projects/<sha256(folder)[:8]>.json`, with the folder in
+    its `path`. A session uses the nearest project at or above its
+    folder. Kept in the home, not the repo, so a token never lands in a
+    commit;
+  - session: `logs/<agent>/<session>.mcp.json`, beside the session's log.
+    Closing the session or pruning its log removes it.
+- **An entry** is dun's server entry (`id`, `command`/`args`/`env`,
+  `url`/`bearer`/`headers`, `timeout`, `description`, `disabled`), plus:
+  - `on`: a switch at this scope;
+  - `via`: `inline` or `mcpx`, mcpx when unset. dun's `direct` and
+    `standalone` read as inline; `shell` and `scripted` read as mcpx;
+  - `image`: run with rootless podman, as `podman run -i --rm -e K=V…
+    <image> <args>…`. Never docker, and so never the docker group.
+- **Env values.** A value that is only `$NAME` or `${NAME}` is read from
+  the gateway's environment when the server starts.
+- **Ids.** An id with `:` is refused: `<host>:<id>` is kept for
+  host-provided servers, which are not built. The resolver and the desk
+  treat an id as opaque, so those servers fit without a format change.
+- **Resolution** (`resolveServers`): the nearest scope that says
+  something decides each of three things on its own: the definition, the
+  on/off and the via.
+  - So a session can switch off, or make inline, a server the host
+    defines, by naming only its id.
+  - A defined server is on unless something says off.
+  - An entry with no definition anywhere is a **reference**: dun's server
+    of that id (below).
+- **Rules** are joined host, then project, then session, each at most
+  16 KiB.
+
+### Inline servers
+
+- **Where they go.** Resolved inline servers go into `mcpServers` of
+  `session/new` and `session/load`, after the desk's own entries and the
+  browser server. A name the desk already sent is not sent twice.
+- **Transport.**
+  - With `mcpCapabilities.http`, a url server goes as `{type: "http",
+    url, headers}`, with the bearer as `Authorization`.
+  - Otherwise a url server is not offered (the log says so).
+  - A command or image server goes as stdio `{name, command, args, env}`.
+- **Changing the set.** A change to a live session's inline set or its
+  instructions (compared by hash) reloads the session:
+  - `session/load` in a new process when the agent can load;
+  - otherwise a rebuild from the gateway's log.
+  - A busy session reloads at the end of its turn.
+  - The desk gets a `_dunacp/session_restored` note: "The session's
+    servers or instructions changed …".
+
+### One process per session
+
+- **Each session has its own agent process** (`process` in agents.json:
+  `session`, the default, or `shared`).
+  - The process that answers the desk's `initialize` is only a probe. It
+    stops after `min(idle, 2 min)` with no session.
+  - `session/new`, `session/load` and a restore each start their own
+    process.
+- **Its environment** (`procenv.go`):
+  - the gateway's own, with `DUN_MCP_TOKEN`, `DUN_CTL`,
+    `DUN_SESSION_TOKEN`, `DUN_SESSION` and `DUN_SESSION_ID` removed (so
+    dund's owner token never reaches an agent);
+  - then the agent's `env`;
+  - then `PATH=<home>/bin:$PATH`, where `<home>/bin` links `dunctl` and
+    `dun` to the dun next to `dun-acp` or on PATH;
+  - `DUN_CTL=<the gateway's mcpx socket>`;
+  - `DUN_SESSION_TOKEN=<a random token for this process>`.
+  - The gateway's `terminal/create` shells for that session get the same
+    three.
+- **Idle.** A process with no turn running, no request in flight and no
+  desk activity for `idle_minutes` (default 30; below 0 never) is
+  stopped.
+  - The session stays and is marked asleep.
+  - Its next request wakes it: `session/load` in a new process, or a
+    rebuild with the note "the agent's process had stopped while idle".
+  - Requests that arrive meanwhile are queued, then sent in order.
+  - A crash still ends the session as before. Only a deliberate stop
+    leaves it asleep.
+- **Cost, measured on 2026-12-11.** Each figure is the median of 5:
+  spawn, `initialize`, then `session/new`, then RSS one second later.
+
+  | agent | spawn to `initialize` answer | spawn to `session/new` answer | RSS per process |
+  |---|---|---|---|
+  | fake agent (test binary) | 5 ms | 5 ms | 12.4 MiB |
+  | dun v0.19.0-27 (`dun acp`) | 38 ms | 278 ms | 48.9 MiB |
+
+  - dun's own work (the engine, about 58 MiB per workspace, under dund)
+    is shared across its sessions in a workspace, as before. Only the
+    `dun acp` front is per session.
+  - The first `dun acp` on a host also starts dund.
+  - Twenty open dun sessions therefore cost about 1 GB of fronts while
+    awake. The idle stop is what keeps that bounded.
+
+### The mcpx socket
+
+- **Where.** `<home>/run/mcpx.sock`; if that path is too long for a
+  socket, `$TMPDIR/dun-acp-<uid>/<hash>.sock`. It speaks the mcpx
+  protocol (`internal/mcpx/serve`, the methods `mcp.servers`,
+  `mcp.tools`, `mcp.bindings` and `mcp.call`) over dun's ctl envelope.
+- **Who may call.** Only this uid (`SO_PEERCRED`), and only with a token
+  the gateway gave a running process.
+  - The token binds to that process's session(s). A token sent with
+    another session's id is refused, as is an unknown one.
+  - A stopped process's token is revoked.
+- **What runs where** (`sessionBackend` in `mcpx.go`):
+  - A server **defined at a gateway scope** runs in the gateway, with
+    agentkit's MCP manager (as dun's sessions and dund do). It keys on the
+    server's spec, so one connection serves every session that uses it.
+    It stops 2 minutes after its last call.
+  - A **reference** (an id with no definition at any gateway scope) is
+    dun's: it is called through dund's mcp socket with dund's owner token
+    when dund runs, so it shares dund's connection. Otherwise the gateway
+    runs it from dun's config (`mcpserver.Resolve` for the session's
+    folder).
+  - **Deviation:** the design passed every call through dund. But dund's
+    socket runs only servers in dun's own config; it cannot run one that
+    exists only in dun-acp's files. So gateway-defined servers run in the
+    gateway (one connection across the gateway's sessions), and only
+    references go to dund.
+- `dunctl mcp` from the agent's bash lists, describes and calls them,
+  exactly as in a dun session (it finds `DUN_CTL` and
+  `DUN_SESSION_TOKEN`).
+
+### Instructions: the mcpx note and the rules
+
+- **What is sent.**
+  - The note, when the session has mcpx servers on and the host has
+    dunctl: "This session's tool servers (MCP) are reached from bash with
+    `dunctl mcp` …".
+  - Then "Rules from the person you work for:" and the joined rules.
+  - Nothing, if neither applies.
+- **The route** is the agent's `instructions` in agents.json:
+  - `param`: ACP's `systemPrompt: {mode, content: [text]}` on
+    `session/new` and `session/load` (`key`, and `mode` `append` by
+    default or `override`).
+  - `meta`: a dotted `_meta` key on the same requests (for example
+    `systemPrompt.append`).
+  - `arg`: arguments added to the agent's command.
+  - `env`: a variable of its environment. For `arg` and `env`, `{text}`,
+    `{json}`, `{file}` and `{dir}` are filled in, the file being
+    `<home>/run/instructions/<hash>/instructions.md`.
+  - `prompt`: a text block before the person's on the session's first
+    prompt, and again after a reload or rebuild.
+  - `none`.
+  - **Unset:** `param` when the agent's `initialize` offers
+    `agentCapabilities.sessionCapabilities.systemPrompt`, else `prompt`.
+- **The prompt route's block** is headed "[Instructions for this session,
+  from dun-acp; they are not the person's message]". The gateway adds it
+  as the request goes to the agent. The log keeps the desk's prompt, so
+  the desk and a replay show the person's words only.
+- **Shared processes** cannot carry `arg` or `env` per session. Those
+  routes then carry nothing.
+- **Routes in the adapters**, read from their sources on GitHub `main` on
+  2026-12-11. The pages showed no line numbers, so the references are by
+  file and function:
+
+  | agent | route | adds or replaces | source |
+  |---|---|---|---|
+  | Claude (`agentclientprotocol/claude-agent-acp`, formerly `zed-industries/claude-code-acp`) | `param`, found from its capability; also `_meta.systemPrompt` | `append` adds to the `claude_code` preset; `override` replaces it; a string `_meta.systemPrompt` replaces it, an object one (`{append}`) adds | `src/client-system-prompt.ts` (`clientSystemPrompt`, `sessionSystemPrompt`; it covers `session/new`, `load`, `resume` and `fork`; advertises `SYSTEM_PROMPT_CAPABILITY = {mode: {override: {}}}`) |
+  | Codex (`agentclientprotocol/codex-acp`, which replaced the archived `zed-industries/codex-acp`) | `param`, append only | adds (as developer instructions) | `src/ClientSystemPrompt.ts` (`clientSystemPromptText` refuses anything but `mode: "append"` with text) |
+  | Gemini CLI (`google-gemini/gemini-cli`) | none per session: `prompt` | `GEMINI_SYSTEM_MD` would *replace* the whole base prompt, for the process; not used | `packages/cli/src/acp/acpSessionManager.ts` (`newSession({cwd, mcpServers})` reads neither `_meta` nor `systemPrompt`); `packages/core/src/prompts/promptProvider.ts` (`GEMINI_SYSTEM_MD`) |
+  | dun | none yet: `prompt` | — | dun's ACP server reads no system-prompt field (`grep systemPrompt cmd/dun internal/acp` finds nothing) |
+
+  - The ACP schema has `SessionCapabilities.systemPrompt`
+    (`schema/v1/schema.json` in `agentclientprotocol/agent-client-protocol`).
+    The gateway also accepts `agentCapabilities.systemPrompt` from older
+    drafts.
+  - Claude's adapter notes that the CLI records the system prompt on the
+    first request and reuses it on resume, so a changed prompt on a later
+    resume takes effect at the next compaction. A rebuild starts fresh and
+    has no such delay.
+- **dun** (named `dun` in `initialize`, or `"dun": true`):
+  - gets no note: dun reaches its own mcpx in its own sessions;
+  - keeps its own global and project layers;
+  - is handed only the gateway's session layer, every server inline (dun
+    decides what to do with each), plus the browser server and the
+    session's rules (by the prompt route until dun takes `systemPrompt`).
+
+### The desk
+
+- **The "MCP servers & rules" panel** (`desk/src/mcp/`) opens from:
+  - the plug on a host's row in the side bar;
+  - "MCP & rules" in the hosts window;
+  - the plug in a session's message bar, which opens its session scope;
+  - "Servers & rules" in the phone's session sheet.
+- **Layout.** One tab per scope: This session, Project (a folder; known
+  projects are offered), Host.
+  - Each server row has on/off, inline/mcpx, Edit and Remove. A server
+    defined below can be "switched here".
+  - The rules text sits below the servers.
+  - For a session, an "In effect" list says where each server's switch,
+    via and definition came from.
+  - Revert and Save sit at the right. In the server form, Cancel and then
+    Add/Done, the primary action on the right.
+- **Secrets.**
+  - The gateway sends env values, header values and bearers masked
+    (`KEY=••••••••`). `$NAME` references are shown as they are.
+  - A save that sends a mask back keeps the stored value.
+  - The desk keeps nothing in localStorage, and nothing is logged.
+- **Routes.** `GET /mcp/config?agent=&session=&cwd=`, `PUT /mcp/global`,
+  `PUT /mcp/project?path=`, `PUT /mcp/session?agent=&session=` and
+  `DELETE /mcp/project?path=`. These are host routes, so `/h/<host>/mcp/…`
+  reaches another host's.
+
+### Tests and checks
+
+- **Go:** `internal/acpgw/mcp_test.go` covers:
+  - `TestResolveServers` and `TestMaskAndPodman`: layering, masking, ids
+    and podman's argv;
+  - `TestProcessPerSession`: a pid per session; the env has the token
+    and dunctl but not dund's owner token, though the gateway has it;
+  - `TestMCPXSocket`: a wrong token or another session's is refused; a
+    call goes through the gateway's runner, one start across three
+    sessions; a session's off switch; a closed session's token revoked;
+  - `TestDunctlFromAgentBash`: the host's real dun as `dunctl mcp`, from
+    the fake agent's `sh`;
+  - `TestInlineAndReload`;
+  - `TestInstructionsRoutes`: `prompt`, `param`, `meta`, `env` and `arg`,
+    with no prefix in the replay;
+  - `TestIdleStopAndWake`.
+- `mcpdund_test.go`: a reference passes through a stand-in dund socket
+  with the owner token.
+- **Desk:** `desk/src/mcp/mcp.test.ts`.
+- **Headless e2e on 2026-12-11.** A gateway on its own port and home,
+  with the fake agent and `dun acp` (its own `DUN_HOME`):
+  - the fake agent's env and `dunctl mcp` from its bash, with a wrong
+    token refused;
+  - the prompt route, and a masked save that keeps the secret;
+  - the reload on a session change, and the replay without the prefix;
+  - dun given a session-scope server: on reload it took the server
+    inline, called it through its own `dunctl mcp`, and followed the
+    session's rule;
+  - the panel at 1440x900 and 390x844.
+- No other ACP agent (Claude's adapter, Codex, Gemini) was installed on
+  the test host, so their routes are read from source only.
+
+
 ## Build order
 
 1. **Gateway, one host:**

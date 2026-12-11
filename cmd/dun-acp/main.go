@@ -49,6 +49,19 @@ shape editors use:
 
   {"agent_servers": {"dun": {"command": "dun", "args": ["acp"]}}}
 
+Each session gets its own agent process (stopped when idle, back on next
+use); an agent may say "process": "shared", "idle_minutes": N, and
+"instructions": {"route": "param"|"meta"|"arg"|"env"|"prompt"|"none", ...},
+how the session's rules reach its system prompt (docs/dun-acp.md "MCP,
+mcpx and rules (as built)").
+
+mcp.json, this host's MCP servers and rules for every agent's sessions
+(projects' and sessions' are beside it; the desk edits all three):
+
+  {"servers": [{"id": "github", "command": "github-mcp-server", "args": ["stdio"],
+                "env": ["GITHUB_PERSONAL_ACCESS_TOKEN=$GH_TOKEN"], "via": "mcpx"}],
+   "rules": "Short text for every session's system prompt."}
+
 browser.json, the browser for browser windows and agents' browser tools
 (optional: one is found on PATH or in Playwright's cache):
 
