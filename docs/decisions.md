@@ -5503,31 +5503,37 @@ screencast and video".
 ## dun-acp: MCP servers for any agent, inline or mcpx, at global, project and session scope (Carl 2026-12-11)
 
 Carl: "mCP can per host, but also per session, we should have a similar
-setup to the dun mCP global, project, session", and "Inline means regular
-mCP, mcpx means mcpx contained mcp". Not built yet; the design to build
-from.
+setup to the dun mCP global, project, session", "Inline means regular
+mCP, mcpx means mcpx contained mcp", and on an MCP front for mcpx:
+"adding another mCP lookup area is kinda complex" — mcpx goes through
+bash instead: "Don't we start our acp? Don't we provide bash on hosts?"
+Not built yet; the design to build from.
 
 - **Scopes as dun's**: global (the gateway's own `mcp.json`, so per host),
-  project (by the session's folder), session (set from the desk). Nearest
-  scope wins for a server's definition and its on/off. Each host keeps its
-  own, so a server's token stays on the host whose agents use it.
-- **Two ways to hand a server to the agent**, chosen per server:
-  - **inline**: a regular MCP server, passed in ACP's `session/new`
-    `mcpServers` as itself (stdio or HTTP); its tools are in the model's
-    list.
-  - **mcpx**: contained behind one MCP server the gateway offers in
-    `mcpServers`, fronting every mcpx server of the session. It exposes a
-    few tools (list, describe, call), so the servers' schemas stay out of
-    the model's context until asked, and a shell gets `dunctl`-style
-    access with a token for that session only. dun's scripted mode, for
-    any ACP agent.
-- **When the set changes mid-session**: ACP takes servers only at
-  `session/new` and `session/load`, so a change reloads the session (dun
-  reloads itself; others are rebuilt from the gateway's log). The mcpx
-  server's own set can change without a reload, as dun's does.
-- **dun as the agent** runs its own global and project layers; the
-  gateway hands it the session layer and the browser server only, so no
-  server runs twice.
-- **Open**: where project scope is kept (proposed: the gateway's home,
-  keyed by folder, so tokens stay out of repos); whether the mcpx front
-  rides on dund's gateway (one connection per server across sessions).
+  project (by the session's folder, kept in the gateway's home so tokens
+  stay out of repos), session (set from the desk). Nearest scope wins for
+  a server's definition and its on/off.
+- **inline**: a regular MCP server, passed in ACP's `session/new` /
+  `session/load` `mcpServers` as itself; its tools are in the model's
+  list. Changing the inline set reloads the session (non-dun agents are
+  rebuilt from the gateway's log).
+- **mcpx**: reached from bash with `dunctl mcp`, as in dun. No MCP server
+  fronts it.
+  - **One agent process per session.** The gateway starts the agent, so it
+    sets that session's environment: PATH with the host's `dunctl` (none
+    on the host: no mcpx, the session still runs), `DUN_CTL` (the
+    gateway's mcpx socket) and a token for that session. Every bash the
+    agent runs inherits it, its own or the gateway's `terminal/*`. An idle
+    session's process can stop; `session/load` (or the log) brings it
+    back.
+  - **The gateway's socket** speaks the mcpx protocol (`internal/mcpx/serve`),
+    resolves the session's three layers and passes calls through to
+    dund's mcp socket, so a server is one connection across sessions.
+    dund's owner token never reaches an agent; the gateway's session
+    token stands in for it.
+- **What the model sees**: inline servers as tools, and for mcpx only a
+  short note the gateway puts ahead of the session's first prompt (ACP
+  prompt prefixing) saying `dunctl mcp` lists and calls its servers. The
+  desk shows the person's words, not the note. dun gets no note (it
+  already tells its model) and runs its own global and project layers:
+  the gateway hands it the session layer and the browser server only.
