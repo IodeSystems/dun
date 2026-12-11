@@ -223,10 +223,67 @@ agents to your existing system."
   outside the relay's data path.
 - **Carl's own account**: unlimited, the same protocol as everyone's.
 
+## Running it in public: standing, registration, metrics
+
+Carl 2026-12-11: "Yes, deploy publicly, but we need metrics on it to
+ensure we are not being abused. And have three layers of [users]:
+permitted, provisional, and banned. And I'd like to work out some human
+gate for registration to prevent automated abuse."
+
+**Standing**, per account (a system), set by the operator or by rule:
+
+| standing | what it gets |
+|---|---|
+| provisional | every new account: a lower daily total and burst (a fraction of the free tier's), one host, no new pairings past a small number a day; promoted to permitted after a quiet period (e.g. 7 days in use without tripping an abuse rule) or by the operator |
+| permitted | its tier's limits (free, paid) |
+| banned | refused at connect, its mailboxes closed; the account's devices see "this relay refused your account" and how to self-host |
+
+An invite from a permitted account (a single-use code it makes in its
+account view) skips provisional, a few invites a month each. An operator
+can move any account by hand (`dun-relay account set <id> permitted|banned`).
+
+**The human gate at registration** (to settle; see the open question):
+registering is claiming a system on the relay, once per person, from the
+app. Candidates:
+
+- an account at the operator's identity provider with a verified email
+  (for the hosted relay, id.iodesystems.com, Zitadel, already running);
+  the relay keeps the account's id, never shows it to anyone;
+- a CAPTCHA at that sign-up (Zitadel or a privacy-preserving one);
+- a proof-of-work at registration (costs a bot, not a person, a few
+  seconds; not proof of a human on its own);
+- an invite (above), the strongest and the simplest.
+
+Whatever the gate, an account starts provisional, so a bot that passes
+it still gets little before a rule or the operator notices.
+
+**Metrics**, so abuse shows (Prometheus on the relay, scraped over the
+VPN only, with a dashboard and alerts on hz):
+
+- per standing and tier: accounts, connected gateways and devices,
+  bytes relayed in and out, refusals by reason (limit, banned, bad
+  handshake), registrations and their gate outcome, promotions, bans;
+- the top accounts by bytes today (ids only), and accounts at their
+  limits;
+- relay health: connections, frame queue depth, dropped frames, CPU,
+  memory, bandwidth against the box's capacity;
+- registration and connection rates per source network (/24, /48),
+  kept a short window, to see a flood.
+
+Never in metrics or logs: content (there is none to see), LAN addresses
+(readdress notices are encrypted), or which accounts talk to which.
+Alerts: registration spikes, one account near the box's bandwidth, a
+rise in failed handshakes or limit refusals, and the box itself near
+its capacity.
+
+**Deploy**: Carl approved a public deploy on hz (2026-12-11), once built
+and tested, with the metrics in place first.
+
 ## Open questions
 
 1. ~~The desk origin~~: `app.dun.iodesystems.com`, hostless (Carl, "Sure").
 2. ~~Free-tier limits~~: daily total and burst kbps, starting at 100 MB/day, 256 kbps + 2 MB burst; uploads and transfers count the same. ~~Video~~: browser video is not carried by the free relay; it works on the local and direct paths, and relayed on paid and self-hosted relays (Carl 2026-12-11). On the free relay a browser window shows the screencast, frame-rate limited to fit the thresholds (Carl 2026-12-11): the gateway paces frames to a share of the burst rate left after the session's other traffic and to what remains of the daily total, lowering quality first, then frames per second (down to a frame on change, then one every few seconds); the window shows its current rate and why ("free relay: 2 fps"). A local or direct path lifts the limit at once.
 3. ~~Pairing~~: short codes, wormhole style, with the QR as the same code.
 4. ~~Accounts~~: a system (signed list of a person's devices and hosts); the relay account is the system's.
-5. Deploying `dun-relay` to hz (public) needs Carl's go-ahead.
+5. ~~Deploy~~: approved for hz, public, with metrics (above).
+6. The human gate at registration: verified email at id.iodesystems.com, plus a CAPTCHA, proof-of-work or invite-only?
