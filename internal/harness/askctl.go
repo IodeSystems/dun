@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
@@ -78,6 +79,7 @@ func (h *Harness) askUser(ctx context.Context, p askParams) (string, error) {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, d)
 		defer cancel()
+		ctx = context.WithValue(ctx, askDeadlineKey{}, time.Now().Add(d))
 	}
 	ans, err := ask(ctx, q, p.Options, p.Multi, false, p.Recommended)
 	switch {
@@ -96,6 +98,18 @@ func (h *Harness) askUser(ctx context.Context, p askParams) (string, error) {
 		return ans, nil
 	}
 	return strings.Join(splitPicks(ans, p.Options), "\n"), nil
+}
+
+// askDeadlineKey carries a question's own deadline (--timeout) to the
+// engine's ask, which puts it on the ask event (proto.Ask.Deadline).
+type askDeadlineKey struct{}
+
+// AskDeadlineFrom is when the question asked under ctx times out by its
+// own --timeout; false when it has none (a deadline ctx has for another
+// reason is not the question's).
+func AskDeadlineFrom(ctx context.Context) (time.Time, bool) {
+	t, ok := ctx.Value(askDeadlineKey{}).(time.Time)
+	return t, ok
 }
 
 // splitPicks is a multi answer's picks: the clients join them with ", "

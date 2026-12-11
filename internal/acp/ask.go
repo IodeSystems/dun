@@ -49,6 +49,8 @@ func (s *session) onAsk(a *proto.Ask) {
 		return
 	}
 	s.lastAsk, s.askCall = a.AskID, a.CallID
+	s.askSeq++
+	seq := s.askSeq
 	form := s.caps.form
 	s.mu.Unlock()
 	if len(a.Fields) > 0 { // a form (/login's): never text (form.go)
@@ -64,7 +66,7 @@ func (s *session) onAsk(a *proto.Ask) {
 	s.perm, s.permStop = a.AskID, stop
 	s.mu.Unlock()
 	if form {
-		go s.elicit(ctx, stop, a)
+		go s.elicit(ctx, stop, a, seq)
 		return
 	}
 	go s.permission(ctx, stop, a)

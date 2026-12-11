@@ -102,6 +102,11 @@ func TestUntilGoalFromPrompt(t *testing.T) {
 	if current(opts, optMode) != "goal" {
 		t.Fatalf("answer %+v", opts)
 	}
+	for _, o := range opts { // pending until the prompt gives its text
+		if o.Select != nil && string(o.Select.Id) == optMode && string(o.Select.Meta["dun"]) != `{"goalPending":true}` {
+			t.Fatalf("mode's _meta %s", o.Select.Meta)
+		}
+	}
 	select {
 	case c := <-r.d.cmds:
 		t.Fatalf("sent %s at the set", c.Type)

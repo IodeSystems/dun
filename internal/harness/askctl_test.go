@@ -151,6 +151,34 @@ func TestAsk_Timeout(t *testing.T) {
 	}
 }
 
+// --timeout's deadline reaches the engine's ask (proto.Ask.Deadline); a
+// question with none has no deadline.
+func TestAsk_DeadlineToEngine(t *testing.T) {
+	parallel(t)
+	var got []bool
+	var at time.Time
+	h, _ := harness(t, func(c *Config) {
+		c.NonInteractive = false
+		c.Ask = func(ctx context.Context, _ string, _ []string, _, _ bool, _ []string) (string, error) {
+			dl, ok := AskDeadlineFrom(ctx)
+			got = append(got, ok)
+			if ok {
+				at = dl
+			}
+			return "a", nil
+		}
+	})
+	start := time.Now()
+	fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "q?" --option a --option b --recommend a --timeout 2m`})
+	fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "r?" --option a --option b --recommend a`})
+	if len(got) != 2 || !got[0] || got[1] {
+		t.Fatalf("deadlines: %v", got)
+	}
+	if d := at.Sub(start); d < 2*time.Minute-time.Second || d > 2*time.Minute+5*time.Second {
+		t.Errorf("deadline %s after the call", d)
+	}
+}
+
 // A non-interactive session has no one to ask: the model is told to decide.
 func TestAsk_NonInteractive(t *testing.T) {
 	h, _ := harness(t)

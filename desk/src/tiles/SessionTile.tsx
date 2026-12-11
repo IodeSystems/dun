@@ -10,6 +10,8 @@ import * as store from "../store";
 import { commandIn, matchCommands, slashQuery } from "../slash";
 import { earlier, nextFrom, type Win } from "../logwin";
 import { preview, type Queued } from "../queue";
+import { FormCard } from "../forms/FormCard";
+import { ConfigBar, UsageMeter } from "../forms/Settings";
 
 const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 /** The Send now keys' name: ⌘↵ on a Mac, Ctrl+↵ elsewhere. */
@@ -36,6 +38,13 @@ const Row = memo(function Row({ it, t, cwd, host }: { it: Item; t?: ToolCall; cw
       return <div className="msg thought">{it.text}</div>;
     case "note":
       return <div className="msg note">{it.text}</div>;
+    case "form": // asked, and how it was answered (never a secret's value)
+      return (
+        <div className="msg formLog">
+          <span className="fq">Asked: {it.message}</span>
+          {it.outcome ? <span className={"fa" + (/^(declined|cancelled|no longer|not answered)/.test(it.outcome) ? " no" : "")}> → {it.outcome}</span> : <span> · open</span>}
+        </div>
+      );
     case "tool":
       return t ? <ToolCard t={t} cwd={cwd} host={host} /> : null;
   }
@@ -258,7 +267,12 @@ export function SessionTile({ skey }: { skey: string }) {
             ))}
           </div>
         )}
-        {s.ask && <AskCard ask={s.ask} cwd={s.cwd} host={s.workspace} />}
+        {s.ask &&
+          (s.ask.method === "elicitation/create" ? (
+            <FormCard key={s.ask.rid} ask={s.ask} agent={s.agent} where={`${s.title || s.cwd.split("/").filter(Boolean).pop() || s.cwd} (${s.agent} @ ${s.host})`} />
+          ) : (
+            <AskCard ask={s.ask} cwd={s.cwd} host={s.workspace} />
+          ))}
         {s.ended && <div className="msg note">This session ended: {s.ended}.</div>}
       </div>
       {s.queued.length > 0 && (
@@ -418,7 +432,8 @@ export function SessionTile({ skey }: { skey: string }) {
               </svg>
             </button>
             <BrowserChip s={s} />
-            {s.modes.length > 0 && (
+            {!phone && <ConfigBar s={s} />}
+            {s.modes.length > 0 && !s.config.some((o) => o.category === "mode") && (
               <select className="cMode" aria-label="Mode" value={s.mode} onChange={(e) => void store.setMode(skey, e.target.value)}>
                 {s.modes.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -428,6 +443,7 @@ export function SessionTile({ skey }: { skey: string }) {
               </select>
             )}
             <span className="grow" />
+            {!phone && <UsageMeter s={s} />}
             {working && (
               <button type="button" className="cSend stop" aria-label="Stop" title={s.stopping ? "Stopping…" : "Stop the turn"} disabled={s.stopping} onClick={() => store.cancel(skey)}>
                 <svg viewBox="0 0 24 24" aria-hidden="true">

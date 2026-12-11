@@ -78,13 +78,18 @@ type outReq struct {
 	restore *session
 	steer   []json.RawMessage // a _session/steering's message (steer.go)
 	steerID string            // and the desk's id for it
+	modeID  string            // a session/set_mode's (forms.go settingAnswered)
 }
 
 type inReq struct {
 	agentID json.RawMessage
 	sid     string
-	m       msg // as sent to desks, with the gateway id
-	sentTo  peer
+	m       msg           // as sent to desks, with the gateway id
+	sentTo  map[peer]bool // the desks that have it (forms.go ask)
+	// A form's id in the session's log, and its requested schema (which
+	// fields are secret), for its outcome (forms.go).
+	formID string
+	schema json.RawMessage
 }
 
 type session struct {
@@ -205,6 +210,7 @@ func gatewayInitParams(params json.RawMessage) json.RawMessage {
 	}
 	caps["fs"] = json.RawMessage(`{"readTextFile":true,"writeTextFile":true}`)
 	caps["terminal"] = json.RawMessage("true")
+	caps["elicitation"] = elicitCaps // forms.go
 	p["clientCapabilities"], _ = json.Marshal(caps)
 	p["clientInfo"] = json.RawMessage(`{"name":"dun-acp","title":"dun-acp gateway"}`)
 	b, _ := json.Marshal(p)
@@ -416,12 +422,7 @@ func (a *Agent) fromClient(c peer, m msg) {
 	defer a.mu.Unlock()
 	switch {
 	case m.isResponse():
-		r := a.in[idKey(m["id"])]
-		if r == nil {
-			return // answered already, by another desk
-		}
-		delete(a.in, idKey(m["id"]))
-		_ = a.toAgent(m.withID(r.agentID))
+		a.fromDesk(c, m) // forms.go
 		return
 	case m.isNotification():
 		if sid := m.sessionID(); sid != "" {
@@ -463,6 +464,9 @@ func (a *Agent) fromClient(c peer, m msg) {
 	if method == methodSteering && sid != "" {
 		o.steer, o.steerID = steeringBlocks(m["params"]), steeringID(m["params"])
 	}
+	if method == "session/set_mode" {
+		o.modeID = modeOf(m)
+	}
 	a.out[idKey(id)] = o
 	if err := a.toAgent(m.withID(id)); err != nil {
 		delete(a.out, idKey(id))
@@ -500,9 +504,14 @@ func (a *Agent) reattach(c peer, s *session, id json.RawMessage) {
 		c.send(notification(notePromptStarted, map[string]string{"sessionId": s.id}))
 	}
 	c.send(msg{"jsonrpc": rawString("2.0"), "id": id, "result": s.info})
+	// Every question still open, even one this desk had: a desk that loads
+	// a session again has started it over (the desk keeps one it shows).
 	for _, r := range a.in {
-		if r.sid == s.id && (r.sentTo == nil || !a.peers[r.sentTo]) {
-			r.sentTo = c
+		if r.sid == s.id {
+			if r.sentTo == nil {
+				r.sentTo = map[peer]bool{}
+			}
+			r.sentTo[c] = true
 			c.send(r.m)
 		}
 	}
@@ -530,6 +539,9 @@ func (a *Agent) fromAgent(m msg) {
 		}
 		a.answered(o, m)
 	case m.isNotification():
+		if m.method() == methodCancelRequest && a.agentCancels(m) {
+			return // forms.go: withdrawn from the desks
+		}
 		sid := m.sessionID()
 		if sid == "" {
 			for c := range a.peers {
@@ -542,6 +554,9 @@ func (a *Agent) fromAgent(m msg) {
 			a.onSteering(s, m) // steer.go
 			return
 		}
+		if m.method() == "session/update" {
+			s.configUpdated(m) // forms.go
+		}
 		s.record(m)
 		s.broadcast(m, nil)
 	case m.isRequest():
@@ -551,31 +566,8 @@ func (a *Agent) fromAgent(m msg) {
 		id := a.gid()
 		r := &inReq{agentID: m["id"], sid: m.sessionID(), m: m.withID(id)}
 		a.in[idKey(id)] = r
+		a.noteAsked(r) // forms.go: a form, in the session's log
 		a.ask(r)
-	}
-}
-
-// ask sends an agent's request to the desk most recently attached to its
-// session, or holds it until one attaches.
-func (a *Agent) ask(r *inReq) {
-	r.sentTo = nil
-	var to peer
-	if s := a.sessions[r.sid]; s != nil {
-		for i := len(s.peers) - 1; i >= 0; i-- {
-			if a.peers[s.peers[i]] {
-				to = s.peers[i]
-				break
-			}
-		}
-	} else if r.sid == "" {
-		for c := range a.peers {
-			to = c
-			break
-		}
-	}
-	if to != nil {
-		r.sentTo = to
-		to.send(r.m)
 	}
 }
 
@@ -597,6 +589,7 @@ func (a *Agent) answered(o *outReq, m msg) {
 	if o.mcp != "" {
 		a.browser.bindMCP(o.mcp, a.Name, o.sid, m.sessionID(), failed)
 	}
+	a.settingAnswered(o, m) // forms.go
 	switch o.method {
 	case methodSteering:
 		if !failed {
@@ -676,8 +669,11 @@ func (a *Agent) detach(c peer) {
 		}
 	}
 	for _, r := range a.in {
-		if r.sentTo == c {
-			a.ask(r)
+		if r.sentTo[c] {
+			delete(r.sentTo, c)
+			if !a.live(r, nil) {
+				a.ask(r)
+			}
 		}
 	}
 }

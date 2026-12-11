@@ -58,15 +58,18 @@ type session struct {
 	// the prompt it holds is not over, the next engine asks again.
 	suspended bool
 	lastAsk   string // the ask id handled last (ask and turn_state both carry it)
-	askCall   string // that ask's call id: its result in the history closes it
-	perm      string // the ask id a permission request is open for
-	permStop  context.CancelFunc
-	seq       uint64 // the last event seen, to resubscribe after
-	epoch     string
-	snapped   bool // the first snapshot is in
-	replay    bool // session/load: stream the first snapshot's history
-	ready     chan struct{}
-	closed    bool
+	// askSeq counts the questions asked since the person's last prompt:
+	// the form says "question 2" (elicit.go askMeta).
+	askSeq   int
+	askCall  string // that ask's call id: its result in the history closes it
+	perm     string // the ask id a permission request is open for
+	permStop context.CancelFunc
+	seq      uint64 // the last event seen, to resubscribe after
+	epoch    string
+	snapped  bool // the first snapshot is in
+	replay   bool // session/load: stream the first snapshot's history
+	ready    chan struct{}
+	closed   bool
 
 	// The config options (config.go): what they are made from, the list
 	// the editor has (cfgSent, once cfgLive), the set_config_options under

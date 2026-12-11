@@ -271,7 +271,7 @@ function conn(host: string, agent: string): AcpConn {
   if (c) return c;
   c = new AcpConn(`${agent} @ ${host}`, {
     notify: (method, p) => onNotify(host, agent, method, p),
-    request: (method, p) => onRequest(host, agent, method, p),
+    request: (method, p, id) => onRequest(host, agent, method, p, id),
     state: (s) => onConnState(host, agent, s),
   }, agentURL(host, agent));
   conns.set(key, c);
@@ -297,6 +297,7 @@ function onConnState(host: string, agent: string, s: ConnState) {
   const mine = Object.values(state.sessions).filter((x) => x.host === host && x.agent === agent && !x.ended);
   if (s === "closed") {
     for (const x of mine) setSession(x.key, (v) => ({ ...v, connected: false, ask: undefined }));
+    for (const k of pendingAsks.keys()) if (k.startsWith(connKey(host, agent) + " ")) pendingAsks.delete(k); // asked again on reattach
   }
   if (s === "open") {
     noSteer.delete(connKey(host, agent)); // maybe another agent now: try again
@@ -306,6 +307,7 @@ function onConnState(host: string, agent: string, s: ConnState) {
 }
 
 function onNotify(host: string, agent: string, method: string, p: any) {
+  if (method === "$/cancel_request") return withdrawn(host, agent, p?.requestId); // answered on another desk, or the agent withdrew it
   if (!p?.sessionId) return;
   if (method === "_dunacp/browser") return onBrowserNote(host, agent, p); // the agent used its browser
   const key = sessionKey(host, agent, p.sessionId);
@@ -321,17 +323,29 @@ function onNotify(host: string, agent: string, method: string, p: any) {
   if (method === "_dunacp/prompt_done") void drain(key); // another desk's turn ended
 }
 
-function onRequest(host: string, agent: string, method: string, p: any): Promise<unknown> {
+// The agent's open questions, by connection and request id: withdrawn
+// ($/cancel_request) when another desk answered first or the agent took
+// it back. Every desk on a session has the question; the first answer wins
+// (internal/acpgw/forms.go).
+const pendingAsks = new Map<string, { key: string; reject: (e: Error) => void }>();
+
+function onRequest(host: string, agent: string, method: string, p: any, rid = ""): Promise<unknown> {
   const key = p?.sessionId ? sessionKey(host, agent, p.sessionId) : "";
-  if (method === "session/request_permission" && key && state.sessions[key]) {
-    return new Promise((resolve) => {
+  if ((method === "session/request_permission" || method === "elicitation/create") && key && state.sessions[key]) {
+    const pk = connKey(host, agent) + " " + rid;
+    // Sent again after a session/load: the desk shows it already.
+    if (rid && pendingAsks.has(pk) && state.sessions[key].ask?.rid === rid) return new Promise(() => {});
+    return new Promise((resolve, reject) => {
+      pendingAsks.set(pk, { key, reject });
       setSession(key, (s) => ({
         ...s,
         ask: {
           method,
           params: p,
+          rid,
           answer: (result) => {
-            setSession(key, (v) => ({ ...v, ask: undefined }));
+            pendingAsks.delete(pk);
+            setSession(key, (v) => (v.ask?.rid === rid ? { ...v, ask: undefined } : v));
             resolve(result);
           },
         },
@@ -339,6 +353,16 @@ function onRequest(host: string, agent: string, method: string, p: any): Promise
     });
   }
   return Promise.reject(new AcpError({ code: -32601, message: `the desk does not handle ${method}` }));
+}
+
+function withdrawn(host: string, agent: string, requestId: unknown) {
+  const rid = JSON.stringify(requestId);
+  const pk = connKey(host, agent) + " " + rid;
+  const a = pendingAsks.get(pk);
+  if (!a) return;
+  pendingAsks.delete(pk);
+  setSession(a.key, (v) => (v.ask?.rid === rid ? { ...v, ask: undefined } : v));
+  a.reject(new AcpError({ code: -32800, message: "withdrawn" }));
 }
 
 // Sessions with a session/load on the way, so a reconnect does not ask twice.
@@ -369,7 +393,9 @@ async function load(host: string, agent: string, sessionId: string, cwd: string,
     try {
       const info = await c.request("session/load", { sessionId, cwd, mcpServers: [] });
       replays.delete(key);
-      setSession(key, (s) => ({ ...applyInfo(applyNotes(fresh(), notes), info), queued: s.queued, connected: true }));
+      // The info first: the log's later updates (a mode, a config option
+      // changed since) win over session/new's. An open question stays.
+      setSession(key, (s) => ({ ...applyNotes(applyInfo(fresh(), info), notes), queued: s.queued, ask: s.ask, connected: true }));
       void drain(key); // a turn that ended while the desk was away
     } catch (e) {
       replays.delete(key);
@@ -579,6 +605,30 @@ export function cancel(key: string) {
   if (!s) return;
   if (s.working) setSession(key, (v) => ({ ...v, stopping: true }));
   conn(s.host, s.agent).notify("session/cancel", { sessionId: s.id });
+}
+
+/** Sets a session config option (ACP session/set_config_option); the
+ *  agent answers with every option, the change shown at once. */
+export async function setConfig(key: string, configId: string, value: string | boolean) {
+  const s = state.sessions[key];
+  const opt = s?.config.find((o) => o.id === configId);
+  if (!s || !opt) return;
+  const was = opt.current;
+  const put = (v: Session, cur: string | boolean) => v.config.map((o) => (o.id === configId ? ({ ...o, current: cur } as typeof o) : o));
+  // Shown at once, and as on its way: a model switch restarts dun's engine
+  // and can take two minutes.
+  setSession(key, (v) => ({ ...v, config: put(v, value), configBusy: [...(v.configBusy ?? []), configId] }));
+  const done = (v: Session): Session => ({ ...v, configBusy: (v.configBusy ?? []).filter((x) => x !== configId) });
+  try {
+    const params = typeof value === "boolean" ? { sessionId: s.id, configId, type: "boolean", value } : { sessionId: s.id, configId, value };
+    const res: any = await conn(s.host, s.agent).request("session/set_config_option", params);
+    setSession(key, (v) => done(Array.isArray(res?.configOptions) ? applyInfo(v, { configOptions: res.configOptions }) : v));
+  } catch (e) {
+    // Refused (-32602 a value it does not take, -32600 not now, -32603 it
+    // failed): the picker goes back, the agent's words in a toast.
+    setSession(key, (v) => done({ ...v, config: put(v, was) }));
+    toast(`${opt.name}: ${(e as Error).message}`);
+  }
 }
 
 export async function setMode(key: string, modeId: string) {

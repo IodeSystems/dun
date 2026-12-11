@@ -159,6 +159,7 @@ func (s *session) submitWith(text string, mark func(*prompt), imgs ...proto.Imag
 	}
 	behind := len(s.prompts)
 	s.prompts = append(s.prompts, p)
+	s.askSeq = 0 // a new prompt: its questions count from 1
 	s.mu.Unlock()
 	if p.slash {
 		// Once p is queued: a timer that fired before found no prompt to

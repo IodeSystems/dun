@@ -1,0 +1,66 @@
+/* Forms (FormCard.tsx), session settings and the usage meter (Settings.tsx). */
+
+/* The form: the ask card's frame, fields stacked. */
+.ask.form { gap: 12px; }
+.ffHead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 400; color: var(--muted); font-size: 13px; }
+.ffWho { font-weight: 600; color: var(--wait); }
+.ffSeq { padding: 1px 7px; border-radius: 9px; background: #3a3020; color: var(--wait); font-size: 12px; }
+.ffClock { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--text); }
+.ffClock.soon { color: var(--bad); font-weight: 600; }
+.ffQ { font-size: 15px; font-weight: 600; white-space: pre-wrap; }
+.ff { display: flex; flex-direction: column; gap: 4px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.ff legend { padding: 0; margin-bottom: 4px; }
+.ffLabel { font-weight: 600; font-size: 13px; }
+.ffReq { color: var(--bad); }
+.ffDesc { color: var(--muted); font-size: 12px; white-space: pre-wrap; }
+.ffErr { color: var(--bad); font-size: 12px; }
+.ff input[type="text"], .ff input[type="password"], .ff input[type="email"], .ff input[type="url"], .ff input[type="number"], .ff input[type="date"], .ff input[type="datetime-local"], .ff select, .ffOther input { width: 100%; max-width: 32em; box-sizing: border-box; }
+.ff [aria-invalid="true"] { border-color: var(--bad); }
+.ffChoices { display: flex; flex-direction: column; gap: 4px; }
+.ffChoice { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--line2); border-radius: 8px; cursor: pointer; min-height: 36px; box-sizing: border-box; max-width: 32em; }
+.ffChoice:hover { border-color: var(--accent); }
+.ffChoice.on { border-color: var(--primary); background: #1b2740; }
+.ffChoice input { margin: 0; accent-color: var(--primary); }
+.ffRec { margin-left: auto; padding: 1px 7px; border-radius: 9px; background: #1f3a2a; color: var(--ok); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
+.ffOther { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.ffBool { flex-direction: row; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ask.form .askButtons button { min-height: 34px; }
+
+/* Settings in the message bar: small, quiet, the value shown. */
+.cfg { display: inline-flex; align-items: center; gap: 4px; min-width: 0; position: relative; }
+.cfg select { border: 0; background: transparent; color: var(--muted); font-size: 13px; padding: 4px 2px; max-width: 11em; text-overflow: ellipsis; }
+.cfg select:hover, .cfg select:focus { color: var(--text); outline: 0; }
+.cfg.busy select { opacity: 0.6; }
+.cfgBool { font-size: 13px; color: var(--muted); }
+.cfgName { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.cfgRun { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+.cfgRun .cfg select { max-width: 7em; }
+.cfgPending { font-size: 11px; color: var(--wait); border: 1px dashed var(--wait); border-radius: 8px; padding: 0 6px; white-space: nowrap; }
+.cfgSpin { width: 10px; height: 10px; border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%; animation: cfgSpin 0.8s linear infinite; }
+@keyframes cfgSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .cfgSpin { animation: none; } }
+
+/* The context meter and the cost. */
+.usage { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.usageBar { width: 44px; height: 5px; border-radius: 3px; background: #343a46; overflow: hidden; display: inline-block; }
+.usageBar > span { display: block; height: 100%; background: var(--ok); }
+.usage.warn .usageBar > span { background: var(--wait); }
+.usage.full .usageBar > span { background: var(--bad); }
+.usage.full .usagePct { color: var(--bad); }
+
+/* The form's line in the log: what was asked, and how it was answered. */
+.msg.formLog { color: var(--muted); font-size: 13px; border-left: 2px solid #6b5426; padding: 2px 10px; }
+.msg.formLog .fq { color: var(--text); }
+.msg.formLog .fa { color: var(--ok); }
+.msg.formLog .fa.no { color: var(--muted); }
+
+/* The phone's session sheet. */
+.cfgSheetBody { display: flex; flex-direction: column; gap: 10px; }
+.cfgRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.cfgRow > .cfgName { flex: 1 0 100%; font-size: 13px; color: var(--text); font-weight: 600; }
+.cfgRow .cfg select { max-width: 100%; font-size: 16px; color: var(--text); border: 1px solid var(--line2); background: #16181d; padding: 8px; }
+.cfgRow .usageBar { width: 120px; height: 7px; }
+.cfgRow .usage { font-size: 14px; }
+.pTitleBtn { all: unset; display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; cursor: pointer; }
+.pTitleUsage { margin-top: 1px; }
+.ffWhere { color: var(--muted); }

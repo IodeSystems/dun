@@ -43,7 +43,7 @@ export interface Handlers {
   /** A notification from the agent (session/update, _dunacp/…). */
   notify(method: string, params: any): void;
   /** A request from the agent; resolve with its result or throw an AcpError. */
-  request(method: string, params: any): Promise<Json>;
+  request(method: string, params: any, id: string): Promise<Json>;
   /** The connection opened (initialized) or closed. */
   state(s: ConnState, init?: any): void;
 }
@@ -96,7 +96,7 @@ export class AcpConn {
       try {
         this.init = await this.request("initialize", {
           protocolVersion: PROTOCOL_VERSION,
-          clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+          clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, elicitation: { form: {} } },
           clientInfo: { name: "dun-acp-desk", title: "dun-acp desk" },
         });
         this.retry = 500;
@@ -145,7 +145,7 @@ export class AcpConn {
     }
     if (m.method && m.id !== undefined && m.id !== null) {
       try {
-        const result = await this.h.request(m.method, m.params);
+        const result = await this.h.request(m.method, m.params, JSON.stringify(m.id));
         this.send({ id: m.id, result: result ?? null });
       } catch (e) {
         const rpc = e instanceof AcpError ? e.rpc : { code: -32603, message: String(e) };
