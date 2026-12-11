@@ -164,12 +164,36 @@ export interface Session {
   ended?: string;
   stopped?: number; // times its agent stopped since the desk last reached it; reattach retries
   retry?: string; // why the last reattach failed, while it is retried
+  // The install the session started on is gone or changed (the gateway's
+  // pin, internal/acpgw/pin.go): not retried; the person picks.
+  pin?: PinIssue;
   ask?: Ask;
   // Messages sent while the agent works that the model does not have yet,
   // floating above the message bar (queue.ts): this desk's only.
   queued: Queued[];
   stopping?: boolean; // Stop (or Send now) was asked: what is sent waits for the next prompt
 }
+
+/** An agent install as a session's pin names it. */
+export interface PinnedAgent {
+  id: string;
+  version?: string;
+  path?: string;
+  label?: string;
+}
+
+/** The gateway's codeAgentChanged error's data, with its message. */
+export interface PinIssue {
+  reason: "gone" | "version" | string;
+  message: string;
+  pinned: PinnedAgent;
+  current?: PinnedAgent;
+  default?: PinnedAgent;
+  failed?: string; // why going on with the default did not work
+}
+
+/** The JSON-RPC code of a session whose install is gone or changed. */
+export const CODE_AGENT_CHANGED = -32050;
 
 export function newSession(id: string, agent: string, cwd: string, host = "", workspace = host): Session {
   return { id, key: sessionKey(host, agent, id), host, workspace, agent, cwd, items: [], tools: {}, plan: [], modes: [], config: [], commands: [], working: false, connected: true, queued: [] };

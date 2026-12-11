@@ -2481,6 +2481,165 @@ with two fake sessions and a `dun acp` session built from this tree:
   through its dund listener.
 
 
+## Agents on a host (as built)
+
+Carl 2026-12-11: "When we start an agent in a host, we should be able to
+select any agent, and it should be able to see what ACP enabled agents we
+have on the host; if none, we propose dun." The decision is decisions.md
+"dun-acp finds a host's ACP agents, installs dun from its signed release,
+and pins sessions to their install". Code: `internal/acpgw/detect.go`
+(finding and verifying), `managed.go` (the managed dun), `agents.go` (the
+gateway's routes and state), `pin.go` (sessions pinned to an install),
+`cmd/dun-acp/agentscmd.go` (the CLI), and the desk's `src/agents/`.
+
+### Finding agents
+
+At start (`serve --detect`, on by default) and on Refresh, the gateway
+gathers candidates, in this order, and verifies each:
+
+| Source | What | Run as |
+|---|---|---|
+| `agents.json` | every entry, as written (highest priority; its name is its id) | its `command` and `args` |
+| managed | the dun dun-acp installed (`dun.managed`) | `<dir>/dun/<version>/dun acp` |
+| PATH and install folders | the table below, by file name | the table's arguments |
+
+| Kind | Files | Arguments | Setup guide |
+|---|---|---|---|
+| dun | `dun` | `acp` | github.com/iodesystems/dun |
+| claude | `claude-agent-acp`, `claude-code-acp` (older name) | none | github.com/zed-industries/claude-code-acp |
+| codex | `codex-acp` | none | github.com/zed-industries/codex-acp |
+| gemini | `gemini` | `--experimental-acp` | github.com/google-gemini/gemini-cli |
+
+The table (`KnownAgents`) is the one place to add a kind. Nothing that is
+neither on it nor in agents.json is ever run. The install folders searched
+beside PATH (a service's PATH is short) are `~/.local/bin`, `~/bin`,
+`~/go/bin`, `~/.npm-global/bin`, `~/.bun/bin`, `~/.volta/bin`,
+`~/.cargo/bin`, `~/.local/share/pnpm`, `/usr/local/bin` and
+`/opt/homebrew/bin`; `DUN_ACP_AGENT_DIRS` (a PATH-style list) replaces
+them.
+
+- **Verified, not assumed.** Each candidate is started with its arguments
+  and sent one `initialize`; its answer's `agentInfo` (name, title,
+  version) and `agentCapabilities` are kept. A program that writes
+  something other than JSON-RPC ("not an ACP agent: it wrote …"), exits,
+  or does not answer within 10 s (`DUN_ACP_PROBE_TIMEOUT`) is a failure,
+  with its reason and stderr's tail. The probe is killed by its PID as
+  soon as it answered or timed out; at most four run at once.
+- **Cached by file.** A result is kept in `<home>/agents-cache.json`,
+  keyed by the real path, size, mtime, arguments and environment; a
+  rebuilt binary is probed again. A failure is retried only on Refresh.
+- **One install, one agent; deduped by real path.** Two names for one file
+  (a symlink, PATH listing a folder twice) are one row. Each install has a
+  stable id: the file name and its folder relative to the home
+  (`dun.local-bin`, `dun.opt-dun-bin`, `claude-agent-acp.local-bin`);
+  where that is not unique or not a valid name, the file name and 8 hex of
+  the path's sha256. agents.json's keep their own names; one with the
+  same command as a detected install hides that install's row.
+- **Labelled to be told apart.** `dun v0.19.0-27 · ~/.local/bin (source
+  build)`, `dun v0.20.0 · managed`: the agent's name and version (`-g<hash>`
+  dropped), where it is, and for a Go binary whose build info says so,
+  "source build" (`main.srcDir` set) or nothing (a release).
+- **What it needs.** A dun with no model configured (dunconfig: no
+  provider, or no main model) says `dun needs a model: run \`dun --setup\`
+  on the host (or /login in dun's TUI)`; the desk shows it under the
+  agent. Setting a model up from the desk is not built (aw4 issue).
+
+`dun-acp agents` prints the same: agents.json's path, the managed dun's
+state, each agent (`*` the default) with its path and what it needs, and
+what failed and why.
+
+### The default
+
+New session starts with the host's default: the one set (`dun-acp agents
+default ID`, or the Hosts window's selector; kept in
+`<home>/agents-settings.json`), else the newest managed dun, else the
+first found. A default that is no longer found falls back the same way.
+
+### The managed dun
+
+`dun-acp agents install dun` (or Install dun in the desk) installs dun
+from dun's signed release for dun-acp's own use, never on PATH and never
+over a dun the person installed:
+
+- **Where.** `$DUN_ACP_HOME/agents` if `DUN_ACP_HOME` is set, else
+  `$XDG_DATA_HOME/dun-acp/agents`, else `~/.local/share/dun-acp/agents`;
+  each version in `dun/<version>/dun`, and `managed.json` saying which is
+  current and which previous. A Mac uses the same `~/.local/share` path
+  rather than `~/Library/Application Support`: dun-acp's other files are
+  under `~/.config` and `~/.local` there too, and a path without a space
+  is simpler in units and in agents.json.
+- **Checked as dun-acp update checks itself.** The manifest's minisign
+  signature with the keys this build pins (or an endorsed `key_next`), the
+  trusted comment, the replay and downgrade refusals (the replay state is
+  the same `update.json`), the archive's size and sha256; a version that
+  is not a plain `vX.Y.Z[-pre]` is refused before it names a folder. An
+  unsigned release, another key's, or a bad archive installs nothing and
+  says why. A development dun-acp installs from the same signed releases:
+  the check is the key's.
+- **Updated with dun-acp.** `dun-acp update` (and its timer) updates the
+  managed dun first, also in a development build, before it updates
+  itself. A new version goes beside the old; the current one becomes the
+  previous, and older ones are removed. `dun-acp agents rollback dun`
+  swaps them back. The gateway notices `managed.json` change on its next
+  `/agents` and serves the new version for new sessions.
+- **Running sessions keep running.** A session's process is the file it
+  started; the previous version's file stays while it is the previous.
+
+### Sessions pinned to their install
+
+A session's log header (`logs/<agent>/<sid>.jsonl`) carries its install:
+`"agent": {"id", "version", "path", "label"}`, the version being what the
+process said in `initialize`. A later process for it (a wake after idle,
+a `session/load` after a restart) runs that path, and must say that
+version:
+
+- the file is gone, or its agent no longer detected: **gone**;
+- the file says another version (a rebuilt dun): **version**.
+
+Either is the JSON-RPC error `-32050` with `data: {reason, pinned,
+current, default}`; the session is not started on anything else. The
+desk shows it on the session ("This session started on dun v0.19.0-27 ·
+~/.local/bin, which is no longer on box.") with Not now (closes its
+window) and, on the right, Continue with the default. Continuing is a
+`session/load` with `_meta: {"dunacp/agent": {"accept": true}}` on the
+same agent (pinned again to it as it is), or `{"from": "<old id>"}` on
+another: the gateway moves the log to that agent's folder (refused while
+the session runs, or when that agent already has a session of the id)
+and rebuilds the session there from it. An agent whose install is gone
+but whose logs remain is served as "gone" (initialize answers with
+`_meta: {"dunacp/gone": true}`) so its sessions' desks are told rather
+than refused. agents.json's shared-process agents are not pinned.
+
+### Routes and the desk
+
+`GET /h/<host>/agents` adds `defaultAgent`, `failed`, `agentSetup`
+(`install: ["dun"]` and the setup guides, when nothing is found), and
+`install` (the managed dun's install: `state`, `version`, `done`,
+`total`, `error`) to each agent's `kind`, `version`, `path`, `source`,
+`label`, `default` and `setup`. `/hosts` carries them for each host, and
+the hostless app's `/hosts` (relay/app.ts) passes them through, so all of
+it works relayed. `POST /h/<host>/agents/refresh`, `.../default {"id"}`
+and `.../install {"kind": "dun"}` (asynchronous; the desk polls
+`/agents`) answer with the new state.
+
+In the desk, every place that starts a session (the empty desk, the side
+bar's host rows, the folder picker, the phone's +, the switcher) lists
+every agent by its label, the default first, or, with none, "No ACP
+agents here", Install dun (its progress, its error) and links to the
+Claude, Codex and Gemini adapters' setup. The Hosts window shows each
+agent's source, path, id and what it needs, what failed and why, the
+default selector, Install dun when there is no managed dun, and Refresh
+agents.
+
+### Known gaps
+
+- `dunctl` in a session's tools folder links to the host's own dun, not
+  the managed one.
+- The probe process the desk's `initialize` is answered from is the
+  agent's at start; a pinned session's later process may be another
+  version.
+- Model setup from the desk is not built (see "What it needs").
+
 ## Build order
 
 1. **Gateway, one host:**

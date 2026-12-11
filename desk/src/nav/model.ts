@@ -3,7 +3,7 @@
 // their agents, as the desktop's rail and the phone's drawer list them.
 // Pure, built from the store's state, so it is tested.
 
-import { connKey, winSessionKey, winTitle } from "../hosts";
+import { agentsOf, connKey, defaultAgentOf, splitLabel, winSessionKey, winTitle, type HostInfo } from "../hosts";
 import { focusedOf } from "../phone/model";
 import { status, type Session, type Status } from "../session";
 import type { State, Win } from "../store";
@@ -34,6 +34,9 @@ export interface NavWin {
 export interface NavAgent {
   name: string;
   state: string; // its connection's state, else whether its host runs it
+  what: string; // "dun v0.20.0" (its label's first half), else its name
+  where: string; // "managed", "~/.local/bin (source build)"
+  default: boolean;
 }
 
 export interface NavHost {
@@ -42,7 +45,8 @@ export interface NavHost {
   reachable: boolean;
   error?: string;
   home: string;
-  agents: NavAgent[];
+  agents: NavAgent[]; // those that may start a session, the default first
+  info: HostInfo; // for "No ACP agents here" and Install dun
 }
 
 export interface NavModel {
@@ -88,7 +92,11 @@ export function navModel(st: NavState): NavModel {
     reachable: h.reachable,
     error: h.error,
     home: h.home ?? "",
-    agents: h.agents.map((a) => ({ name: a.name, state: st.conns[connKey(h.name, a.name)] ?? (a.running ? "running" : "not started") })),
+    agents: agentsOf(h).map((a) => {
+      const [what, where] = splitLabel(a);
+      return { name: a.name, state: st.conns[connKey(h.name, a.name)] ?? (a.running ? "running" : "not started"), what, where, default: !!a.default };
+    }),
+    info: h,
   }));
 
   return {
@@ -108,8 +116,8 @@ export interface NewTarget {
 
 /**
  * What the rail's + starts: a session like the focused one (its agent,
- * host and folder), else with the first agent of the first reachable host
- * (this gateway's first), in the folder it last started in, else the
+ * host and folder), else with the default agent of the first reachable host
+ * with one (this gateway's first), in the folder it last started in, else the
  * host's home. Null when no agent answers.
  */
 export function newSessionTarget(st: NavState, lastCwd: (host: string, agent: string) => string = () => ""): NewTarget | null {
@@ -117,8 +125,8 @@ export function newSessionTarget(st: NavState, lastCwd: (host: string, agent: st
   if (w?.kind === "session") return { host: w.host, agent: w.agent, cwd: w.cwd };
   const hosts = [...st.hosts].sort((a, b) => Number(b.name === st.host) - Number(a.name === st.host));
   for (const h of hosts) {
-    if (!h.reachable || h.agents.length === 0) continue;
-    const agent = h.agents[0].name;
+    const agent = h.reachable ? defaultAgentOf(h)?.name : undefined;
+    if (!agent) continue;
     return { host: h.name, agent, cwd: lastCwd(h.name, agent) || h.home || "" };
   }
   return null;

@@ -15,6 +15,8 @@ import { FormCard } from "../forms/FormCard";
 import { ConfigBar, UsageMeter } from "../forms/Settings";
 import { IconPlug } from "../EmptyDesk";
 import { openMCP } from "../mcp/MCPPanel";
+import type { Session } from "../session";
+import "../agents/agents.css";
 
 const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 /** The Send now keys' name: ⌘↵ on a Mac, Ctrl+↵ elsewhere. */
@@ -304,7 +306,8 @@ export function SessionTile({ skey }: { skey: string }) {
               </button>
             </div>
           )}
-          {!s.ended && !s.connected && (s.stopped || s.retry) && (
+          {s.pin && <PinBanner s={s} />}
+          {!s.ended && !s.connected && !s.pin && (s.stopped || s.retry) && (
             <div className="msg note reconnecting" role="status">
               {s.retry ? `Reconnecting to ${s.agent} (${s.retry})…` : `${s.agent} stopped; starting it again…`} Messages you send meanwhile wait and go when it is back.{" "}
               <button type="button" className="linkish" onClick={() => store.retryNow(s.key)}>
@@ -563,6 +566,52 @@ function AskCard({ ask, cwd, host }: { ask: Ask; cwd: string; host: string }) {
             </button>
           </span>
         ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The session's agent install is gone or changed (the gateway's pin): it
+ * is not started on anything else until the person says so. Not now on
+ * the left, Continue on the right.
+ */
+function PinBanner({ s }: { s: Session }) {
+  const p = s.pin!;
+  const pinned = p.pinned.label || [p.pinned.id, p.pinned.version].filter(Boolean).join(" ");
+  const def = p.default;
+  const defName = def ? def.label || [def.id, def.version].filter(Boolean).join(" ") : "";
+  const [busy, setBusy] = useState(false);
+  const what =
+    p.reason === "version"
+      ? `This session started on ${pinned}; that install is now ${p.current?.version ?? "another version"}.`
+      : `This session started on ${pinned}, which is no longer on ${s.host}.`;
+  return (
+    <div className="pinBanner" role="alert">
+      <p>{what}</p>
+      {p.failed && (
+        <p className="hostErr small" role="alert">
+          Could not continue it with {defName}: {p.failed}
+        </p>
+      )}
+      <p className="muted small">It was not started on anything else. Continue it with {def ? defName : "an agent on " + s.host}, or leave it as it is.</p>
+      <div className="pinActions">
+        <button type="button" onClick={() => store.leavePinned(s.key)} disabled={busy}>
+          Not now
+        </button>
+        {def && (
+          <button
+            type="button"
+            className="primary"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              void store.continueOn(s.key).finally(() => setBusy(false));
+            }}
+          >
+            Continue with {defName}
+          </button>
+        )}
       </div>
     </div>
   );

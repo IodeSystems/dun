@@ -8,7 +8,8 @@
 // action, on the right; Cancel on its left.
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { hostPath, tilde } from "./hosts";
+import { agentOn, agentsOf, defaultAgentOf, hostPath, tilde } from "./hosts";
+import { AgentChoice, AgentSetupNote, NoAgents } from "./agents/Agents";
 import { ago, localLocations, recentLocations, useLogged } from "./recent";
 import * as store from "./store";
 import { crumbs, filterEntries, sortEntries } from "./tiles/files";
@@ -17,7 +18,7 @@ import { gwFetch } from "./net";
 
 export interface PickRequest {
   host: string;
-  agent: string;
+  agent?: string; // "": the host's default
   cwd?: string;
   how?: "tab" | "right" | "down";
 }
@@ -72,15 +73,18 @@ export function FolderPicker() {
     () => req,
   );
   if (!r) return null;
-  return <Picker key={r.host + "/" + r.agent} r={r} />;
+  return <Picker key={r.host + "/" + (r.agent ?? "")} r={r} />;
 }
 
 function Picker({ r }: { r: PickRequest }) {
   const st = store.useStore((s) => s);
   const info = store.hostInfo(r.host, st);
   const home = (info?.home ?? "").replace(/\/+$/, "");
-  const [agent, setAgent] = useState(r.agent);
-  const first = r.cwd || store.lastCwd(r.host, r.agent) || home || "/";
+  const [picked, setAgent] = useState(r.agent ?? "");
+  // The one asked for while the host offers it, else its default (it may
+  // have been installed while the picker was open).
+  const agent = (picked && agentOn(info, picked) ? picked : defaultAgentOf(info)?.name) ?? "";
+  const first = r.cwd || store.lastCwd(r.host, agent) || home || "/";
   // The browser starts where the typed path is; a relative one is shown as
   // typed, browsing from the home.
   const [path, setPath] = useState((first.startsWith("/") ? first : home || "/").replace(/(.)\/+$/, "$1"));
@@ -123,7 +127,7 @@ function Picker({ r }: { r: PickRequest }) {
   };
   const start = async (cwd: string) => {
     const dir = cwd.trim();
-    if (!dir || busy) return;
+    if (!dir || busy || !agent) return;
     setBusy(true);
     store.rememberCwd(r.host, agent, dir);
     closePicker();
@@ -176,7 +180,7 @@ function Picker({ r }: { r: PickRequest }) {
     }
   };
 
-  const agents = info?.agents ?? [];
+  const none = !!info && info.reachable && agentsOf(info).length === 0;
   return (
     <div className="scrim" onMouseDown={closePicker}>
       <div className="picker" role="dialog" aria-label="New session: where" ref={box} tabIndex={-1} onKeyDown={onKey} onMouseDown={(e) => e.stopPropagation()}>
@@ -188,21 +192,11 @@ function Picker({ r }: { r: PickRequest }) {
           <span className="grow" />
           <label className="pkAgent">
             <span className="sr">Agent</span>
-            {agents.length > 1 ? (
-              <select value={agent} onChange={(e) => setAgent(e.target.value)}>
-                {agents.map((a) => (
-                  <option key={a.name} value={a.name}>
-                    {a.name} @ {r.host}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <span className="pkAgentName">
-                {agent} <span className="muted">@ {r.host}</span>
-              </span>
-            )}
+            <AgentChoice h={info} value={agent} onChange={setAgent} />
           </label>
         </div>
+        {none && info && <NoAgents h={info} />}
+        <AgentSetupNote a={agentOn(info, agent)} />
         <form
           className="pkPath"
           onSubmit={(e) => {
@@ -312,7 +306,7 @@ function Picker({ r }: { r: PickRequest }) {
           <button type="button" onClick={closePicker}>
             Cancel
           </button>
-          <button type="button" className="primary" disabled={!typed.trim() || busy} onClick={() => void start(typed)}>
+          <button type="button" className="primary" disabled={!typed.trim() || busy || !agent} onClick={() => void start(typed)}>
             Start session here
           </button>
         </div>

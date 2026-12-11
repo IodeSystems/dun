@@ -292,7 +292,21 @@ async function hostsAnswer(): Promise<Response> {
         const r = await tunnelFetch(t, "/agents", { signal: AbortSignal.timeout(8000) });
         if (!r.ok) return { name: h.label, reachable: false, error: `the gateway answered ${r.status}`, agents: [] };
         const a = await r.json();
-        return { name: h.label, reachable: true, rfdRevision: a.rfdRevision, home: a.home, agents: a.agents ?? [], version: a.version, release: a.release };
+        return {
+          name: h.label,
+          reachable: true,
+          rfdRevision: a.rfdRevision,
+          home: a.home,
+          agents: a.agents ?? [],
+          version: a.version,
+          release: a.release,
+          // the host's agent detection (hosts.ts Detection)
+          defaultAgent: a.defaultAgent,
+          failed: a.failed,
+          agentSetup: a.agentSetup,
+          install: a.install,
+          detected: a.detected,
+        };
       } catch (e) {
         return { name: h.label, reachable: false, error: String(e), agents: [] };
       }

@@ -771,6 +771,13 @@ release's, installing nothing. `--watch [DURATION]` repeats every DURATION
 again on its next run, so stop it first
 (`systemctl --user disable --now dun-acp-update.timer`) to stay back.
 
+**The managed dun.** If dun-acp installed a dun for its own use
+(`dun-acp agents install dun`; docs/dun-acp.md "Agents on a host (as
+built)"), `dun-acp update` updates it first, with the same checks, also
+in a development build: the new version goes beside the old, which is
+kept as the previous for the sessions running on it, and `dun-acp agents
+rollback dun` goes back to it. A dun on PATH is never touched.
+
 **The timer.** `dun-acp service install --update-timer` (install.sh does
 it) adds `dun-acp-update.timer`: 5 min after boot, then every
 `--update-every` (1h), with up to 5 min of random delay. It runs

@@ -1,10 +1,13 @@
 // The hosts window: every host the desk's gateway knows (/hosts: this one
-// first, then hosts.json's), each with its agents and a New session per
-// agent, or why it cannot be reached.
+// first, then hosts.json's), each with its agents (found on it: agents.json's,
+// the managed dun, those on PATH; agents/Agents.tsx), the default New
+// session starts with, what was found but did not answer, Refresh, and a
+// New session per agent; or why it cannot be reached.
 
 import { useEffect, useState } from "react";
 import { openBrowser } from "../browser/open";
-import { connKey, type HostInfo } from "../hosts";
+import { agentsOf, connKey, type AgentInfo, type HostInfo } from "../hosts";
+import { AgentName, AgentSetupNote, Failures, InstallDun, NoAgents } from "../agents/Agents";
 import * as store from "../store";
 import { pickFolder } from "../FolderPicker";
 import { openMCP } from "../mcp/MCPPanel";
@@ -71,6 +74,18 @@ export function HostsTile() {
 }
 
 function HostSection({ h, conns }: { h: HostInfo; conns: Record<string, string> }) {
+  const agents = agentsOf(h);
+  const broken = h.agents.filter((a) => a.error); // agents.json's that did not answer
+  const detects = h.agentSetup !== undefined;
+  const [busy, setBusy] = useState(false);
+  const redetect = () => {
+    setBusy(true);
+    store
+      .refreshAgents(h.name)
+      .catch((e) => store.toast(`${h.name}: ${(e as Error).message}`))
+      .finally(() => setBusy(false));
+  };
+  const hasManaged = h.agents.some((a) => a.source === "managed");
   return (
     <section className={"host" + (h.reachable ? "" : " down")} aria-label={"Host " + h.name}>
       <h3>
@@ -98,15 +113,48 @@ function HostSection({ h, conns }: { h: HostInfo; conns: Record<string, string> 
       ) : (
         <p className="hostErr small">Unreachable: {h.error || "no answer"}</p>
       )}
-      {h.reachable && h.agents.length === 0 && <p className="muted">No agents. Add them to agents.json on {h.name} (dun-acp agents shows where).</p>}
-      {h.agents.map((a) => (
-        <AgentRow key={a.name} host={h.name} name={a.name} state={conns[connKey(h.name, a.name)] ?? (a.running ? "running" : "not started")} home={h.home ?? ""} disabled={!h.reachable} />
+      {h.reachable && detects && (
+        <div className="agHostBar">
+          {agents.length > 1 && (
+            <label className="small">
+              <span className="muted">New session starts with</span>
+              <select
+                className="agSelect"
+                value={agents.find((a) => a.default)?.name ?? agents[0].name}
+                onChange={(e) => void store.setDefaultAgent(h.name, e.target.value).catch((err) => store.toast(`Default agent: ${(err as Error).message}`))}
+                aria-label={`Default agent on ${h.name}`}
+              >
+                {agents.map((a) => (
+                  <option key={a.name} value={a.name}>
+                    {a.label || a.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <span className="grow" />
+          {agents.length > 0 && !hasManaged && <InstallDun h={h} quiet />}
+          <button className="tbtn" onClick={redetect} disabled={busy} title={`Look for ACP agents on ${h.name} again`}>
+            {busy ? "Looking…" : "Refresh agents"}
+          </button>
+        </div>
+      )}
+      {h.reachable && agents.length === 0 && <NoAgents h={h} />}
+      {agents.map((a) => (
+        <AgentRow key={a.name} host={h.name} a={a} state={conns[connKey(h.name, a.name)] ?? (a.running ? "running" : "not started")} home={h.home ?? ""} disabled={!h.reachable} />
       ))}
+      {broken.map((a) => (
+        <p key={a.name} className="hostErr small">
+          {a.name} (agents.json): {a.error}
+        </p>
+      ))}
+      {agents.length > 0 && <Failures h={h} />}
     </section>
   );
 }
 
-function AgentRow({ host, name, state, home, disabled }: { host: string; name: string; state: string; home: string; disabled: boolean }) {
+function AgentRow({ host, a, state, home, disabled }: { host: string; a: AgentInfo; state: string; home: string; disabled: boolean }) {
+  const name = a.name;
   const [cwd, setCwd] = useState(store.lastCwd(host, name) || home);
   const start = () => {
     const dir = cwd.trim();
@@ -124,9 +172,20 @@ function AgentRow({ host, name, state, home, disabled }: { host: string; name: s
       }}
     >
       <div className="agentHead">
-        <strong>{name}</strong>
+        <strong>
+          <AgentName a={a} />
+        </strong>
+        {a.default && <span className="agDefault">default</span>}
         <span className="muted small">{state}</span>
       </div>
+      {a.source && (
+        <div className="agMeta muted small">
+          <span>{a.source === "managed" ? "installed by dun-acp" : a.source === "PATH" ? "found on PATH" : "agents.json"}</span>
+          {a.path && <span className="mono agPath">{a.path}</span>}
+          <span className="mono">{a.name}</span>
+        </div>
+      )}
+      <AgentSetupNote a={a} />
       <div className="agentNew">
         <label className="sr" htmlFor={id}>
           Working directory for {name} on {host}

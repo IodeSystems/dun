@@ -18,6 +18,7 @@ import { statusWord } from "../sessions";
 import * as store from "../store";
 import { openTerminal } from "../term/open";
 import { useHostsRefresh } from "../tiles/HostsTile";
+import { NoAgents } from "../agents/Agents";
 import { navModel, newSessionTarget, sessionTip, type NavHost, type NavSession, type NavWin, type NavWinKind } from "./model";
 import "./nav.css";
 import * as hostless from "../relay/app";
@@ -172,7 +173,7 @@ function HostBlock({ h, how, done }: { h: NavHost; how: How; done: (f: () => voi
         </button>
       </div>
       {!h.reachable && <p className="navHostErr">Unreachable{h.error ? `: ${h.error}` : ""}</p>}
-      {h.reachable && h.agents.length === 0 && <p className="navNone">No agents in its agents.json.</p>}
+      {h.reachable && h.agents.length === 0 && <NoAgents h={h.info} compact />}
       {h.reachable && h.agents.length > 0 && (
         <ul className="navList">
           {h.agents.map((a) => (
@@ -180,15 +181,18 @@ function HostBlock({ h, how, done }: { h: NavHost; how: How; done: (f: () => voi
               <button
                 className="navRow navAgent"
                 onClick={done(() => pickFolder({ host: h.name, agent: a.name, cwd: store.lastCwd(h.name, a.name) || h.home, how }))}
-                aria-label={`New session with ${a.name} @ ${h.name}`}
-                title={`New session with ${a.name} @ ${h.name} (${a.state})`}
+                aria-label={`New session with ${a.what}${a.where ? ` (${a.where})` : ""} @ ${h.name}`}
+                title={`New session with ${a.what}${a.where ? ` · ${a.where}` : ""} @ ${h.name} (${a.state}${a.default ? ", the default" : ""})`}
               >
                 <span className="navAgentIcon" aria-hidden>
-                  {a.name.slice(0, 1).toUpperCase()}
+                  {a.what.slice(0, 1).toUpperCase()}
                 </span>
                 <span className="navText">
-                  <span className="navLabel">{a.name}</span>
-                  <span className="navSub">{a.state}</span>
+                  <span className="navLabel">{a.what}</span>
+                  <span className="navSub">
+                    {a.where ? `${a.where} · ` : ""}
+                    {a.state}
+                  </span>
                 </span>
                 <span className="navNew">New session</span>
               </button>

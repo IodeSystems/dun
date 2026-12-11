@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { browserRows } from "./browser/open";
 import { basename, editorWins, openFile, openFiles } from "./editor/open";
 import * as editor from "./editor/state";
-import { matchHost, winSessionKey } from "./hosts";
+import { defaultAgentOf, matchHost, winSessionKey } from "./hosts";
 import { WinIdentIcon } from "./Ident";
 import * as keys from "./keys";
 import { pickFolder } from "./FolderPicker";
@@ -144,10 +144,10 @@ export function Switcher() {
       return;
     }
     // Nothing matches: a new session with the text as its first prompt,
-    // on the host @host names, else this one, with its first agent.
+    // on the host @host names, else this one, with its default agent.
     const text = (at ? q.replace(new RegExp("@" + at[1].replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), "") : q).trim();
-    const h = (at && st.hosts.find((x) => x.reachable && x.agents.length > 0 && matchHost(at[1], x.name))) || store.hostInfo(st.host, st);
-    const a = h?.agents[0]?.name;
+    const h = (at && st.hosts.find((x) => x.reachable && !!defaultAgentOf(x) && matchHost(at[1], x.name))) || store.hostInfo(st.host, st);
+    const a = defaultAgentOf(h)?.name;
     if (!text || !h || !a) return;
     void store.startSession(h.name, a, store.lastCwd(h.name, a) || h.home || "", keys.takeSplit(how)).then(() => {
       const w = keys.focusedWin();

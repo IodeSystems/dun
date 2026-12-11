@@ -5767,3 +5767,42 @@ and put it on public". docs/relay.md "Invite-only relays".
   invite once, on the system that is kept.
 - **Rate limits later** (Carl 2026-12-11: "per-IP / per-user rate limits
   come after going public — the invite gate is enough for now").
+
+## dun-acp finds a host's ACP agents, installs dun from its signed release, and pins sessions to their install (Carl 2026-12-11)
+
+Carl: "When we start an agent in a host, we should be able to select any
+agent, and it should be able to see what ACP enabled agents we have on the
+host; if none, we propose dun." (docs/dun-acp.md "Agents on a host (as
+built)".)
+
+- **A table, not a scan.** Only the files a known table names (dun,
+  claude-agent-acp and claude-code-acp, codex-acp, gemini) and agents.json's
+  entries are ever run. Running whatever is on PATH to see whether it
+  speaks ACP would run anything.
+- **Verified with initialize.** A file of the right name is not an agent:
+  each is asked, the answer gives its name and version, and one that does
+  not answer is listed with why rather than offered. Cached by path, size
+  and mtime, so a gateway start costs a probe only for what changed.
+- **One install, one agent.** Two dun installs (a source build in
+  `~/.local/bin`, a release) are two agents with stable ids from their
+  folder, labelled by version and place, deduped by real path. One "dun"
+  agent that resolves to whichever is first on PATH would make a session
+  run a different binary after a PATH change.
+- **The managed dun beside, never over, the person's.** It goes in
+  dun-acp's own data folder, one folder per version, not on PATH. A
+  person's `~/.local/bin/dun` is theirs (Carl's is a source build); a
+  tool that replaced it would be a tool to distrust.
+- **dun's update code and key.** The install is `update.Updater` with
+  every check dun and dun-acp make for themselves; no second path to
+  verify, and an unsigned or altered release installs nothing.
+- **Previous kept, not every version.** The current and the previous
+  version stay, so a session started before an update keeps its file
+  through one update, and a rollback has something to go back to; older
+  ones are removed.
+- **Sessions pinned, never moved silently.** A session runs the install
+  it started on; if that is gone or now says another version, the desk is
+  told and the person chooses to go on with the default. Resuming a
+  conversation on another agent or version without saying so would make
+  its earlier answers look like this agent's.
+- **Model setup is not here.** A dun with no model says what to run on
+  the host; doing it from the desk is its own piece of work (aw4 issue).

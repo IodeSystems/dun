@@ -1,0 +1,139 @@
+// A host's ACP agents in the desk (docs/dun-acp.md "Agents on a host (as
+// built)"): the agent picker New session uses everywhere, and what a host
+// with no agent shows: "No ACP agents here", Install dun (from its signed
+// release, checked on the host) and the adapters' setup guides. Carl
+// 2026-12-11: "it should be able to see what ACP enabled agents we have on
+// the host; if none, we propose dun."
+
+import { agentLabel, agentsOf, progressText, splitLabel, type AgentInfo, type HostInfo } from "../hosts";
+import * as store from "../store";
+import "./agents.css";
+
+/** The agent picker: every agent on the host, the default first, each with its label. */
+export function AgentChoice({ h, value, onChange, id }: { h: HostInfo | undefined; value: string; onChange: (name: string) => void; id?: string }) {
+  const agents = agentsOf(h);
+  if (agents.length === 0) return null;
+  if (agents.length === 1) {
+    return (
+      <span className="agChosen" title={agents[0].path ?? agents[0].name}>
+        <AgentName a={agents[0]} /> <span className="muted">@ {h?.name}</span>
+      </span>
+    );
+  }
+  return (
+    <select id={id} className="agSelect" value={value} onChange={(e) => onChange(e.target.value)} aria-label={`Agent on ${h?.name}`}>
+      {agents.map((a) => (
+        <option key={a.name} value={a.name} title={a.path}>
+          {agentLabel(a)}
+          {a.default ? " — default" : ""}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** An agent's name and version, and where it is, muted. */
+export function AgentName({ a }: { a: AgentInfo }) {
+  const [what, where] = splitLabel(a);
+  return (
+    <span className="agName">
+      <span>{what}</span>
+      {where && <span className="muted"> · {where}</span>}
+    </span>
+  );
+}
+
+/** What an agent needs first ("dun needs a model: …"), if anything. */
+export function AgentSetupNote({ a }: { a: AgentInfo | undefined }) {
+  if (!a?.setup) return null;
+  return (
+    <p className="agSetup small" role="note">
+      {a.setup}
+    </p>
+  );
+}
+
+/** Install dun on host, with its progress, result and error. Primary unless quiet. */
+export function InstallDun({ h, quiet }: { h: HostInfo; quiet?: boolean }) {
+  const i = h.install;
+  const can = (h.agentSetup?.install ?? []).includes("dun");
+  if (!can) return null;
+  if (i?.state === "running") {
+    const pct = i.total ? Math.round(((i.done ?? 0) * 100) / i.total) : 0;
+    return (
+      <div className="agInstall" aria-live="polite">
+        <div className="agBar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={`Installing dun on ${h.name}`}>
+          <span style={{ width: `${Math.max(4, pct)}%` }} />
+        </div>
+        <span className="muted small">{i.total ? `Downloading dun: ${progressText(i)}` : "Checking dun's signed release…"}</span>
+      </div>
+    );
+  }
+  return (
+    <div className="agInstall">
+      {i?.state === "failed" && (
+        <p className="hostErr small" role="alert">
+          Could not install dun: {i.error}
+        </p>
+      )}
+      <button className={quiet ? "agInstallBtn" : "primary agInstallBtn"} disabled={!h.reachable} onClick={() => void store.installDun(h.name)} title={`Install dun on ${h.name} from its signed release (checked on ${h.name}), in dun-acp's own folder: nothing on your PATH changes`}>
+        {i?.state === "failed" ? "Try again" : "Install dun"}
+      </button>
+    </div>
+  );
+}
+
+/** A host with no ACP agent: say so, offer dun, and link the adapters' guides. */
+export function NoAgents({ h, compact }: { h: HostInfo; compact?: boolean }) {
+  const docs = h.agentSetup?.docs ?? [];
+  const detected = h.agentSetup !== undefined; // an older gateway does not detect
+  return (
+    <div className={"agNone" + (compact ? " compact" : "")} role="group" aria-label={`No ACP agents on ${h.name}`}>
+      <p className="agNoneHead">No ACP agents here</p>
+      {!compact && (
+        <p className="muted small">
+          {detected
+            ? `dun-acp looked on ${h.name}'s PATH and found no agent that speaks ACP. Install dun: it comes from dun's signed release, is checked on ${h.name}, and goes in dun-acp's own folder.`
+            : `Add agents to agents.json on ${h.name} (dun-acp agents shows where).`}
+        </p>
+      )}
+      <InstallDun h={h} quiet={compact} />
+      {!compact && docs.length > 0 && (
+        <p className="muted small agDocs">
+          Or set up an ACP adapter:{" "}
+          {docs.map((d, i) => (
+            <span key={d.kind}>
+              {i > 0 && " · "}
+              <a href={d.url} target="_blank" rel="noreferrer">
+                {d.title}
+              </a>
+            </span>
+          ))}
+          , then Refresh.
+        </p>
+      )}
+      {!compact && <Failures h={h} />}
+    </div>
+  );
+}
+
+/** What was found on the host but did not answer as an ACP agent, and why. */
+export function Failures({ h }: { h: HostInfo }) {
+  const f = h.failed ?? [];
+  if (f.length === 0) return null;
+  return (
+    <details className="agFailed">
+      <summary className="muted small">
+        {f.length} found that did not answer as an ACP agent
+      </summary>
+      <ul>
+        {f.map((x) => (
+          <li key={x.id} className="small">
+            <span className="mono">{x.path || x.id}</span>
+            <span className="hostErr"> {x.error}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}

@@ -7,13 +7,62 @@
 import type { Win } from "./store";
 
 export interface AgentInfo {
-  name: string;
+  name: string; // its id on the host: /a/<name>/acp
   running: boolean;
   initialize?: any;
+  // With the host's agent detection (internal/acpgw/agents.go): what it is
+  // and where it came from.
+  kind?: string; // dun, claude, codex, gemini
+  title?: string;
+  version?: string;
+  path?: string;
+  source?: "agents.json" | "PATH" | "managed" | string;
+  label?: string; // "dun v0.19.0-27 · ~/.local/bin (source build)"
+  build?: string;
+  default?: boolean; // New session's on its host
+  error?: string; // an agents.json agent that did not answer
+  setup?: string; // what it needs first ("dun needs a model: …")
+  docs?: string;
+}
+
+/** A program found on a host that did not answer as an ACP agent. */
+export interface DetectFailure {
+  id: string;
+  kind?: string;
+  source: string;
+  path?: string;
+  label: string;
+  error: string;
+  docs?: string;
+}
+
+/** What a host with no agent may do: install dun, or set up an adapter. */
+export interface AgentSetup {
+  install?: string[];
+  docs?: { kind: string; title: string; url: string }[];
+}
+
+/** The managed dun's install, as the host's /agents says. */
+export interface InstallStatus {
+  kind?: string;
+  state?: "running" | "done" | "failed";
+  version?: string;
+  done?: number;
+  total?: number;
+  error?: string;
+}
+
+/** What a host's /agents adds with detection (and /hosts carries). */
+export interface Detection {
+  defaultAgent?: string;
+  failed?: DetectFailure[];
+  agentSetup?: AgentSetup;
+  install?: InstallStatus;
+  detected?: string;
 }
 
 /** One row of the gateway's /hosts: this host first, then the others. */
-export interface HostInfo {
+export interface HostInfo extends Detection {
   name: string;
   url?: string;
   self?: boolean;
@@ -111,6 +160,46 @@ export function tilde(path: string, home?: string): string {
   const h = (home ?? "").replace(/\/+$/, "");
   if (!h) return path;
   return path === h ? "~" : path.startsWith(h + "/") ? "~" + path.slice(h.length) : path;
+}
+
+// ---- a host's agents (docs/dun-acp.md "Agents on a host (as built)")
+
+/** A host's agents that may start a session, the default first. */
+export function agentsOf(h: HostInfo | undefined): AgentInfo[] {
+  const ok = (h?.agents ?? []).filter((a) => !a.error);
+  return [...ok].sort((a, b) => Number(!!b.default || b.name === h?.defaultAgent) - Number(!!a.default || a.name === h?.defaultAgent));
+}
+
+/** The agent New session on h starts with: its default, else its first. */
+export function defaultAgentOf(h: HostInfo | undefined): AgentInfo | undefined {
+  return agentsOf(h)[0];
+}
+
+/** How the desk names an agent: its label, else its name. */
+export function agentLabel(a: AgentInfo | undefined, fallback = ""): string {
+  return a?.label || a?.name || fallback;
+}
+
+/**
+ * A label in two: what it is ("dun v0.19.0-27") and where it is ("~/.local/bin
+ * (source build)", "managed").
+ */
+export function splitLabel(a: AgentInfo): [string, string] {
+  const l = agentLabel(a);
+  const i = l.indexOf(" · ");
+  return i < 0 ? [l, ""] : [l.slice(0, i), l.slice(i + 3)];
+}
+
+/** The agent called name on h, if h offers it. */
+export function agentOn(h: HostInfo | undefined, name: string): AgentInfo | undefined {
+  return h?.agents.find((a) => a.name === name);
+}
+
+/** "12.4 of 40.0 MB" for an install's download. */
+export function progressText(i: InstallStatus | undefined): string {
+  if (!i?.total) return "";
+  const mb = (n: number) => (n / (1 << 20)).toFixed(1);
+  return `${mb(i.done ?? 0)} of ${mb(i.total)} MB`;
 }
 
 /** Hosts whose name starts with or contains q, for the switcher's @host. */

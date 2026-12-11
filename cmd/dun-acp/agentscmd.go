@@ -167,15 +167,19 @@ func listAgents(dir string) error {
 	} else {
 		fmt.Println()
 	}
+	w := 16 // the id column: as wide as the widest id
+	for _, r := range rows {
+		w = max(w, len(r.ID))
+	}
 	for _, r := range ok {
 		mark := " "
 		if r.ID == def {
 			mark = "*"
 		}
-		fmt.Printf("%s %-24s %-12s %s\n", mark, r.ID, r.Source, r.Label)
-		fmt.Printf("  %-24s %-12s %s\n", "", "", r.Path)
+		fmt.Printf("%s %-*s %-12s %s\n", mark, w, r.ID, r.Source, r.Label)
+		fmt.Printf("  %-*s %-12s %s\n", w, "", "", r.Path)
 		if r.Setup != "" {
-			fmt.Printf("  %-24s %-12s ! %s\n", "", "", r.Setup)
+			fmt.Printf("  %-*s %-12s ! %s\n", w, "", "", r.Setup)
 		}
 	}
 	if len(failed) > 0 {
@@ -185,7 +189,7 @@ func listAgents(dir string) error {
 			if where == "" {
 				where = r.Found
 			}
-			fmt.Printf("  %-24s %-12s %s: %s\n", r.ID, r.Source, where, r.Error)
+			fmt.Printf("  %-*s %-12s %s: %s\n", w, r.ID, r.Source, where, r.Error)
 		}
 	}
 	if def != "" {

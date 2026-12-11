@@ -10,7 +10,8 @@ import { openBrowser } from "./browser/open";
 import { basename, openFiles, roots } from "./editor/open";
 import { setFinder } from "./editor/state";
 import { pickFolder } from "./FolderPicker";
-import { tilde } from "./hosts";
+import { agentsOf, splitLabel, tilde } from "./hosts";
+import { NoAgents } from "./agents/Agents";
 import { previousOf, useLogged } from "./recent";
 import { PreviousList, SessionList } from "./SessionList";
 import { closedRows } from "./sessions";
@@ -38,7 +39,17 @@ export function EmptyDesk() {
     roots(st.host).then(setGwRoots, () => setGwRoots([]));
   }, [st.host]);
   const filesRoot = Object.values(st.sessions).find((s) => s.workspace === st.host)?.cwd ?? gwRoots[0];
-  const agents = st.hosts.flatMap((h) => (h.reachable ? h.agents.map((a) => ({ host: h.name, agent: a.name, cwd: store.lastCwd(h.name, a.name) || h.home || "" })) : []));
+  // Every agent on every host, each host's default first (this host's first).
+  const agents = st.hosts.flatMap((h) =>
+    h.reachable
+      ? agentsOf(h).map((a) => {
+          const [what, where] = splitLabel(a);
+          return { host: h.name, agent: a.name, what, where, isDefault: !!a.default, cwd: store.lastCwd(h.name, a.name) || h.home || "" };
+        })
+      : [],
+  );
+  // Hosts with none, which may get dun.
+  const bare = st.hosts.filter((h) => h.reachable && agentsOf(h).length === 0 && h.agentSetup);
   const hostless = !!relayApp.useHostless((s) => s.sys);
   const hostCount = st.hosts.length;
   const how = st.phone ? "tab" : "right";
@@ -72,20 +83,24 @@ export function EmptyDesk() {
           <h2>New session</h2>
           {agents.length === 0 && hostless && hostCount === 0 ? (
             <AddFirstHost />
+          ) : agents.length === 0 && bare.length > 0 ? (
+            bare.map((h) => <NoAgents key={h.name} h={h} />)
           ) : agents.length === 0 ? (
             <p className="edNote muted">No agent answers yet. Hosts &amp; agents shows why{hostless ? "" : ", and where agents.json is"}.</p>
           ) : (
             <ul className="edAgents">
               {agents.map((a, i) => (
                 <li key={a.host + "/" + a.agent}>
-                  <button className="edAgent" onClick={() => pickFolder({ host: a.host, agent: a.agent, cwd: a.cwd, how })} aria-label={`New session: ${a.agent} @ ${a.host} in ${a.cwd}`}>
+                  <button className="edAgent" onClick={() => pickFolder({ host: a.host, agent: a.agent, cwd: a.cwd, how })} aria-label={`New session: ${a.what}${a.where ? ` (${a.where})` : ""} @ ${a.host} in ${a.cwd}`}>
                     <span className="edAgentIcon" aria-hidden>
-                      {a.agent.slice(0, 1).toUpperCase()}
+                      {a.what.slice(0, 1).toUpperCase()}
                     </span>
                     <span className="edAgentText">
                       <span>
-                        {a.agent} <span className="muted">@ {a.host}</span>
+                        {a.what} <span className="muted">@ {a.host}</span>
+                        {a.isDefault && st.hosts.length > 0 && agents.filter((x) => x.host === a.host).length > 1 && <span className="agDefault"> default</span>}
                       </span>
+                      {a.where && <span className="muted small">{a.where}</span>}
                       <span className="mono muted small">{tilde(a.cwd, store.homeOf(a.host, st)) || "~"}</span>
                     </span>
                     <span className={"edStart" + (i === 0 ? " first" : "")}>Start</span>

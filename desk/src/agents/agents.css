@@ -1,0 +1,28 @@
+/* A host's agents (agents/Agents.tsx). */
+.agSelect { max-width: 100%; min-width: 0; padding: 5px 8px; border: 1px solid var(--line2); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; }
+.agChosen { display: inline-flex; gap: 4px; align-items: baseline; min-width: 0; }
+.agName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agSetup { margin: 4px 0 0; padding: 6px 9px; border-left: 2px solid var(--wait); color: #f3c987; background: rgba(240, 167, 66, .08); border-radius: 0 6px 6px 0; }
+.agNone { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px dashed var(--line2); border-radius: 10px; }
+.agNone.compact { gap: 6px; padding: 8px 10px; margin: 2px 10px 4px; border-radius: 8px; }
+.agNoneHead { margin: 0; font-weight: 600; }
+.agNone.compact .agNoneHead { font-size: 12px; font-weight: 500; color: var(--muted); }
+.agNone p { margin: 0; }
+.agInstall { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+.agNone.compact .agInstall { align-items: stretch; }
+.agInstallBtn { align-self: flex-end; }
+.agNone.compact .agInstallBtn { align-self: stretch; padding: 4px 8px; font-size: 12px; }
+.agBar { align-self: stretch; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.agBar > span { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+.agDocs a { color: var(--accent); }
+.agFailed summary { cursor: pointer; }
+.agFailed ul { margin: 6px 0 0; padding-left: 18px; }
+.agFailed li { margin: 2px 0; overflow-wrap: anywhere; }
+.agDefault { font-size: 10px; letter-spacing: .04em; text-transform: uppercase; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 4px; padding: 0 4px; }
+.agMeta { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+.agPath { overflow-wrap: anywhere; }
+.agHostBar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0 2px; }
+.agHostBar label { display: inline-flex; gap: 6px; align-items: center; }
+.pinBanner { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--wait) 55%, transparent); border-radius: 8px; background: rgba(240, 167, 66, .07); }
+.pinBanner p { margin: 0; }
+.pinActions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }

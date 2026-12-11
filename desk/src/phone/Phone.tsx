@@ -10,7 +10,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { BrowserTile } from "../browser/BrowserTile";
 import { Finder } from "../editor/Finder";
 import * as editor from "../editor/state";
-import { connKey, filesHostOf, winSessionKey, winTitle } from "../hosts";
+import { agentLabel, connKey, defaultAgentOf, filesHostOf, winSessionKey, winTitle } from "../hosts";
 import { EmptyDesk } from "../EmptyDesk";
 import { FolderPicker, pickFolder } from "../FolderPicker";
 import { MCPPanel } from "../mcp/MCPPanel";
@@ -133,7 +133,7 @@ export function Phone() {
     store.set({ switcher: !st.switcher, mode: null });
   };
   // + starts a session like the one shown (its agent, its directory), or
-  // with the first agent; with no agent at all it is the switcher.
+  // with the host's default agent; with no agent at all it is the switcher.
   const plus = () => {
     settle();
     closeDialogs();
@@ -143,7 +143,7 @@ export function Phone() {
     if (w?.kind === "terminal") return newTab(w.id);
     // A session's agent host; a file's or a files window's host; else this one.
     const host = w?.kind === "session" ? w.host : (filesHostOf(w) ?? st.host);
-    const agent = w?.kind === "session" ? w.agent : store.hostInfo(host, st)?.agents[0]?.name;
+    const agent = w?.kind === "session" ? w.agent : defaultAgentOf(store.hostInfo(host, st))?.name;
     if (!agent) return search();
     const cwd = w?.kind === "session" ? w.cwd : w?.kind === "files" ? w.root : store.lastCwd(host, agent) || store.homeOf(host, st);
     pickFolder({ host, agent, cwd, how: "tab" });
@@ -440,7 +440,7 @@ function Card({ st, id, current, onPick, onClose }: { st: store.State; id: strin
               h.reachable
                 ? h.agents.map((a) => (
                     <span key={h.name + "/" + a.name} className="pLine">
-                      {a.name} @ {h.name} <span className="muted">· {st.conns[connKey(h.name, a.name)] ?? (a.running ? "running" : "not started")}</span>
+                      {agentLabel(a)} @ {h.name} <span className="muted">· {st.conns[connKey(h.name, a.name)] ?? (a.running ? "running" : "not started")}</span>
                     </span>
                   ))
                 : [

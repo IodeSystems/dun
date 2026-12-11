@@ -4,12 +4,12 @@
 
 import { useSyncExternalStore } from "react";
 import { AcpConn, AcpError, agentURL, type ConnState } from "./acp";
-import { connKey, cwdKey, migrateWins, sessionKey, type AgentInfo, type HostInfo } from "./hosts";
+import { connKey, cwdKey, defaultAgentOf, hostPath, migrateWins, sessionKey, type AgentInfo, type HostInfo } from "./hosts";
 import { focusedOf, phoneNow, syncMru } from "./phone/model";
 import { onBrowserNote } from "./browser/open";
 import { dropLogged, noteLocation } from "./recent";
 import { keptOf, reopened, type Kept } from "./sessions";
-import { addNote, applyInfo, applyNotes, applyUpdate, endTurn, newSession, type Note, type Session } from "./session";
+import { addNote, applyInfo, applyNotes, applyUpdate, CODE_AGENT_CHANGED, endTurn, newSession, type Note, type PinIssue, type Session } from "./session";
 import { blocksOf, held, merged, queuedId, route, steerCaps, steeredNotes, withState, without, type Queued, type SteerCaps } from "./queue";
 import * as wm from "./wm";
 import { gwFetch } from "./net";
@@ -177,6 +177,63 @@ export async function refreshHosts(): Promise<void> {
   set({ authed: true, hosts: j.hosts ?? [], host: j.self || location.host });
 }
 
+// ---- a host's agents (internal/acpgw/agents.go)
+
+/** host's row with what its /agents (or an action's answer) says now. */
+function patchHost(name: string, a: any) {
+  set((st) => ({
+    hosts: st.hosts.map((h) =>
+      h.name !== name
+        ? h
+        : { ...h, agents: a.agents ?? h.agents, defaultAgent: a.defaultAgent, failed: a.failed, agentSetup: a.agentSetup, install: a.install, detected: a.detected },
+    ),
+  }));
+}
+
+async function agentsCall(host: string, action?: string, body?: unknown): Promise<any> {
+  const init: RequestInit | undefined = action ? { method: "POST", body: JSON.stringify(body ?? {}), headers: { "Content-Type": "application/json" } } : undefined;
+  const r = await api(hostPath(host, action ? `agents/${action}` : "agents"), init);
+  if (!r.ok) throw new Error((await r.text()).trim() || `${r.status}`);
+  const a = await r.json();
+  patchHost(host, a);
+  return a;
+}
+
+/** Finds host's agents again (what failed is tried again). */
+export function refreshAgents(host: string): Promise<any> {
+  return agentsCall(host, "refresh");
+}
+
+/** Makes id the agent New session on host starts with. */
+export function setDefaultAgent(host: string, id: string): Promise<any> {
+  return agentsCall(host, "default", { id });
+}
+
+/**
+ * Installs dun on host from its signed release (the host checks it), and
+ * follows the install until it is done; the host's row then lists it.
+ */
+export async function installDun(host: string): Promise<void> {
+  try {
+    await agentsCall(host, "install", { kind: "dun" });
+  } catch (e) {
+    toast(`Install dun on ${host}: ${(e as Error).message}`);
+    return;
+  }
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 600));
+    let a: any;
+    try {
+      a = await agentsCall(host);
+    } catch {
+      continue; // the host may be busy; asked again
+    }
+    if (a.install?.state === "running") continue;
+    if (a.install?.state === "done") toast(`dun ${a.install.version ?? ""} is installed on ${host}.`);
+    return;
+  }
+}
+
 export async function boot() {
   if (await hostless.detect()) {
     // The hostless app: no gateway of its own; its system's hosts, through
@@ -322,7 +379,7 @@ function onConnState(host: string, agent: string, s: ConnState) {
   if (s === "open") {
     noSteer.delete(connKey(host, agent)); // maybe another agent now: try again
     // Reattach: the gateway replays what we missed and re-asks open questions.
-    for (const x of mine) if (!x.connected) void load(host, agent, x.id, x.cwd, true, x.workspace);
+    for (const x of mine) if (!x.connected && !x.pin) void load(host, agent, x.id, x.cwd, true, x.workspace);
   }
 }
 
@@ -355,7 +412,7 @@ function retryLoad(key: string) {
   const n = r ? r.n + 1 : 0;
   const t = setTimeout(() => {
     const s = state.sessions[key];
-    if (!s || s.ended || s.connected) {
+    if (!s || s.ended || s.connected || s.pin) {
       retries.delete(key);
       return;
     }
@@ -368,8 +425,58 @@ function retryLoad(key: string) {
 export function resume(key: string) {
   const s = state.sessions[key];
   if (!s) return;
-  setSession(key, (v) => ({ ...v, ended: undefined, connected: false, retry: undefined, stopped: 1 }));
+  setSession(key, (v) => ({ ...v, ended: undefined, connected: false, retry: undefined, pin: undefined, stopped: 1 }));
   retryNow(key);
+}
+
+/**
+ * Not now, for a session whose install is gone or changed: its windows
+ * close; it stays in the session list as it is, and opening it again asks
+ * again.
+ */
+export function leavePinned(key: string) {
+  for (const w of Object.values(state.wins)) if (w.kind === "session" && sessionKey(w.host, w.agent, w.sessionId) === key) closeWin(w.id);
+}
+
+/**
+ * Goes on with a session whose install is gone or changed (its pin) on
+ * target, the host's default unless named: the same agent as it is now, or
+ * another, which the session moves to (the gateway moves its log, and
+ * rebuilds it there). The session's windows follow it.
+ */
+export async function continueOn(key: string, target?: string) {
+  const s = state.sessions[key];
+  if (!s?.pin) return;
+  const to = target ?? s.pin.default?.id;
+  if (!to) return;
+  const pin = s.pin;
+  if (to === s.agent) {
+    setSession(key, (v) => ({ ...v, pin: undefined, retry: undefined, ended: undefined }));
+    const err = await load(s.host, s.agent, s.id, s.cwd, true, s.workspace, { accept: true });
+    if (err) setSession(key, (v) => ({ ...v, pin: { ...pin, failed: err } }));
+    return;
+  }
+  const nkey = sessionKey(s.host, to, s.id);
+  set((st) => {
+    const sessions = { ...st.sessions };
+    delete sessions[key];
+    sessions[nkey] = { ...s, key: nkey, agent: to, pin: undefined, connected: false, retry: undefined, ended: undefined };
+    const wins = { ...st.wins };
+    for (const w of Object.values(wins)) if (w.kind === "session" && sessionKey(w.host, w.agent, w.sessionId) === key) wins[w.id] = { ...w, agent: to };
+    return { sessions, wins };
+  });
+  const err = await load(s.host, to, s.id, s.cwd, true, s.workspace, { from: s.agent });
+  if (!err) return;
+  // Not moved: back where it was, saying why.
+  set((st) => {
+    const sessions = { ...st.sessions };
+    const moved = sessions[nkey];
+    delete sessions[nkey];
+    sessions[key] = { ...(moved ?? s), key, agent: s.agent, connected: false, pin: { ...pin, failed: err } };
+    const wins = { ...st.wins };
+    for (const w of Object.values(wins)) if (w.kind === "session" && sessionKey(w.host, w.agent, w.sessionId) === nkey) wins[w.id] = { ...w, agent: s.agent };
+    return { sessions, wins };
+  });
 }
 
 /** Reattaches session key now (the "Retry now" on a session that is reconnecting). */
@@ -431,7 +538,23 @@ const loading = new Set<string>();
 // one per message (docs/dun-acp.md, "Long sessions").
 const replays = new Map<string, Note[]>();
 
-async function load(host: string, agent: string, sessionId: string, cwd: string, again = false, workspace = host) {
+/** The session's install is gone or changed: what the gateway said. */
+function pinIssueOf(e: unknown): PinIssue | null {
+  if (!(e instanceof AcpError) || e.rpc.code !== CODE_AGENT_CHANGED) return null;
+  const d: any = e.rpc.data ?? {};
+  return { reason: d.reason ?? "gone", message: e.rpc.message, pinned: d.pinned ?? { id: "" }, current: d.current, default: d.default };
+}
+
+/** session/load's override of the session's pin (internal/acpgw/pin.go). */
+interface LoadMeta {
+  accept?: boolean; // the same agent, as it is now
+  from?: string; // moved here from this agent
+}
+
+// With meta (a pin override), a failure is not retried: the load would
+// then be a plain one, which could attach to another session of the same
+// id there; its message is returned instead.
+async function load(host: string, agent: string, sessionId: string, cwd: string, again = false, workspace = host, meta?: LoadMeta): Promise<string | undefined> {
   const key = sessionKey(host, agent, sessionId);
   if (loading.has(key)) return;
   loading.add(key);
@@ -449,17 +572,34 @@ async function load(host: string, agent: string, sessionId: string, cwd: string,
     replays.set(key, notes);
     const fresh = () => newSession(sessionId, agent, cwd, host, workspace);
     try {
-      const info = await c.request("session/load", { sessionId, cwd, mcpServers: [] });
+      const params: any = { sessionId, cwd, mcpServers: [] };
+      if (meta) params._meta = { "dunacp/agent": meta };
+      const info = await c.request("session/load", params);
       replays.delete(key);
       // The info first: the log's later updates (a mode, a config option
       // changed since) win over session/new's. An open question stays.
-      setSession(key, (s) => ({ ...applyNotes(applyInfo(fresh(), info), notes), queued: s.queued, ask: s.ask, connected: true }));
+      setSession(key, (s) => ({ ...applyNotes(applyInfo(fresh(), info), notes), queued: s.queued, ask: s.ask, connected: true, pin: undefined }));
       const r = retries.get(key);
       if (r) clearTimeout(r.t);
       retries.delete(key);
       void drain(key); // a turn that ended while the desk was away; what was queued meanwhile
     } catch (e) {
       replays.delete(key);
+      const pin = pinIssueOf(e);
+      if (pin) {
+        // Its install is gone or changed: not retried, and not started on
+        // another without the person (SessionTile's choice).
+        void refreshHosts(); // the host's agents changed
+        const r = retries.get(key);
+        if (r) clearTimeout(r.t);
+        retries.delete(key);
+        setSession(key, (s) => ({ ...(notes.length ? applyNotes(fresh(), notes) : s), queued: s.queued, connected: false, retry: undefined, pin }));
+        return;
+      }
+      if (meta) {
+        setSession(key, (s) => ({ ...s, connected: false, retry: undefined }));
+        return (e as Error).message;
+      }
       // Not the end: the host may be restarting, or the agent slow to come
       // back. Shown as reconnecting, retried; the person can end it.
       setSession(key, (s) => ({ ...(notes.length ? applyNotes(fresh(), notes) : s), queued: s.queued, connected: false, retry: (e as Error).message }));
@@ -476,6 +616,11 @@ function reattach(w: Extract<Win, { kind: "session" }>) {
 }
 
 export async function startSession(host: string, agent: string, cwd: string, how: "tab" | "right" | "down" = "right") {
+  if (!agent) agent = defaultAgentOf(hostInfo(host))?.name ?? "";
+  if (!agent) {
+    toast(`No ACP agent on ${host}: Hosts & agents offers to install dun.`);
+    return;
+  }
   const c = conn(host, agent);
   await whenOpen(c);
   let res: any;
@@ -511,7 +656,9 @@ async function prompt(key: string, text: string, attached: any[] = []) {
   try {
     await c.request("session/prompt", { sessionId: s.id, prompt: blocks });
   } catch (e) {
-    setSession(key, (v) => addNote(v, `The prompt failed: ${(e as Error).message}`));
+    const pin = pinIssueOf(e);
+    if (pin) setSession(key, (v) => ({ ...addNote(v, "The prompt was not sent: the session's agent install changed."), connected: false, pin }));
+    else setSession(key, (v) => addNote(v, `The prompt failed: ${(e as Error).message}`));
   } finally {
     setSession(key, endTurn);
     void drain(key);
