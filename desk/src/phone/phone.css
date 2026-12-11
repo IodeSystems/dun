@@ -111,3 +111,27 @@
 .phone .drow { grid-template-columns: 2.4em 2.4em 1em minmax(0, 1fr); }
 .phone .tmore { min-height: 36px; }
 .phone .toolBody, .phone .tdiffBody { max-height: none; } /* folding keeps them short; no scrolling inside the page */
+
+/* The empty desk, the session list and the folder picker on the phone. */
+.phone .ed { border-radius: 0; }
+.phone .edCol { padding: 28px 14px calc(28px + env(safe-area-inset-bottom)); gap: 22px; }
+.phone .edTools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.phone .edAgent { min-height: 56px; }
+.phone .sessEnd { opacity: 1; }
+.phone .sessRow { flex-wrap: wrap; padding-right: 8px; }
+.phone .sessAsk { flex-wrap: wrap; padding: 0 0 6px 28px; }
+.pClosed { padding: 0 10px 10px; max-height: 38%; overflow: auto; }
+.pClosed h2 { margin: 4px 4px 6px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+.pClosed .sessList { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
+.phone .picker { width: 100%; max-width: none; max-height: none; height: 100%; border: 0; border-radius: 0; box-shadow: none; }
+.phone .pkHead { padding: 12px 14px 8px; flex-wrap: wrap; }
+.phone .pkPath { padding: 0 14px 10px; }
+.phone .pkBody { flex-direction: column; }
+.phone .pkRecent { flex: 0 0 auto; max-height: 34%; border-right: 0; border-bottom: 1px solid var(--line); }
+.phone .pkLoc { min-height: 48px; }
+.phone .pkFoot { padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
+.phone .pkFoot .pkHere { display: none; }
+.phone .pkFoot button { flex: 1 1 0; }
+.phone .fSearch input { font-size: 16px; }
+.phone .fScope button { min-height: 36px; min-width: 0; }
+.phone .fSearchBtn kbd { display: none; }

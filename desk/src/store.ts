@@ -8,6 +8,8 @@ import { connKey, cwdKey, migrateWins, sessionKey, type AgentInfo, type HostInfo
 import { focusedOf, phoneNow, syncMru } from "./phone/model";
 import { onBrowserNote } from "./browser/open";
 import { addNote, applyInfo, applyUpdate, endTurn, newSession, type Session } from "./session";
+import { dropLogged, noteLocation } from "./recent";
+import { keptOf, reopened, type Kept } from "./sessions";
 import * as wm from "./wm";
 
 export type { AgentInfo, HostInfo } from "./hosts";
@@ -205,6 +207,7 @@ interface Saved {
   layout: wm.Layout;
   wins: Record<string, Win>;
   mru?: string[];
+  kept?: Kept[]; // sessions with no window, still running (sessions.ts)
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -212,7 +215,7 @@ let loaded = false;
 function saveNow(keepalive = false) {
   clearTimeout(saveTimer);
   saveTimer = undefined;
-  const body: Saved = { v: 1, layout: { ...state.layout, zoom: null }, wins: state.wins, mru: state.mru };
+  const body: Saved = { v: 1, layout: { ...state.layout, zoom: null }, wins: state.wins, mru: state.mru, kept: keptOf(state) };
   void api(`/desks/${encodeURIComponent(state.desk)}`, { method: "PUT", body: JSON.stringify(body), keepalive }).catch(() => {});
 }
 function saveSoon() {
@@ -236,11 +239,14 @@ async function loadDesk() {
   } catch {
     /* a new desk */
   }
-  if (saved?.v === 1 && saved.layout?.root) {
+  // A desk saved with every window closed stays empty (App.tsx's empty
+  // desk); its closed sessions are kept.
+  if (saved?.v === 1 && saved.layout) {
     // Windows saved before they named a host are on this one.
     const wins = migrateWins(saved.wins, state.host);
     set({ wins, layout: saved.layout, mru: saved.mru ?? [] });
     for (const w of Object.values(wins)) if (w.kind === "session") reattach(w);
+    for (const k of saved.kept ?? []) void load(k.host, k.agent, k.sessionId, k.cwd, false, k.workspace || k.host);
   } else {
     const hosts: Win = { id: "hosts", kind: "hosts" };
     set({ wins: { hosts }, layout: wm.open(wm.empty, hosts.id) });
@@ -379,6 +385,7 @@ export async function startSession(host: string, agent: string, cwd: string, how
   }
   const sid: string = res.sessionId;
   const key = sessionKey(host, agent, sid);
+  noteLocation(host, cwd); // recent.ts
   const win: Win = { id: wm.newId("w"), kind: "session", host, workspace: host, agent, sessionId: sid, cwd };
   set((st) => ({
     sessions: { ...st.sessions, [key]: applyInfo(newSession(sid, agent, cwd, host), res) },
@@ -429,7 +436,12 @@ export function layout(f: (l: wm.Layout) => wm.Layout) {
   set((st) => ({ layout: f(st.layout) }));
 }
 
+/**
+ * Closes window id. A session's window is hidden, not ended: the session
+ * keeps running and stays in the switcher and the session list (sessions.ts).
+ */
 export function closeWin(id: string) {
+  if (state.wins[id]?.kind === "session" && !state.phone) toast("Closed the window; the session keeps running. Sessions, at the top, or Ctrl/⌘ K opens it again.");
   set((st) => {
     const wins = { ...st.wins };
     delete wins[id];
@@ -449,4 +461,52 @@ export function openHosts(how: "tab" | "right" | "down" = "right") {
 
 export function focusWin(id: string) {
   layout((l) => wm.activate(l, id));
+}
+
+/** Shows session key: its window, else a new one (sessions.ts). */
+export function reopenSession(key: string, how: "tab" | "right" | "down" = "right") {
+  set((st) => reopened(st, key, how));
+}
+
+/**
+ * Opens a session the desk does not hold, from its host's logs (recent.ts):
+ * session/load reattaches a live one, and brings back an earlier one
+ * (reloaded by its agent, or rebuilt from the log by the gateway).
+ */
+export function resumeSession(host: string, agent: string, sessionId: string, cwd: string, how: "tab" | "right" | "down" = "right") {
+  const key = sessionKey(host, agent, sessionId);
+  if (!state.sessions[key]) void load(host, agent, sessionId, cwd, false, host);
+  reopenSession(key, how);
+}
+
+/**
+ * Ends session key for real: session/close, so its host forgets it and
+ * removes its log; then the desk drops it and its windows. A session whose
+ * agent is gone is dropped even when its host cannot be told.
+ */
+export async function endSession(key: string): Promise<boolean> {
+  const s = state.sessions[key];
+  if (!s) return true;
+  try {
+    await conn(s.host, s.agent).request("session/close", { sessionId: s.id });
+  } catch (e) {
+    if (!s.ended) {
+      toast(`Could not end the session: ${(e as Error).message}`);
+      return false;
+    }
+  }
+  dropLogged(s.host, s.agent, s.id);
+  set((st) => {
+    const sessions = { ...st.sessions };
+    delete sessions[key];
+    const wins = { ...st.wins };
+    let layout = st.layout;
+    for (const w of Object.values(st.wins)) {
+      if (w.kind !== "session" || sessionKey(w.host, w.agent, w.sessionId) !== key) continue;
+      delete wins[w.id];
+      layout = wm.close(layout, w.id);
+    }
+    return { sessions, wins, layout };
+  });
+  return true;
 }

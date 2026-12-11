@@ -4,8 +4,11 @@ import { basename, editorWins, openFile, openFiles } from "./editor/open";
 import * as editor from "./editor/state";
 import { matchHost, winSessionKey } from "./hosts";
 import * as keys from "./keys";
+import { pickFolder } from "./FolderPicker";
 import { closeOnPhone } from "./phone/actions";
-import { status, type Status } from "./session";
+import { type Status } from "./session";
+import { ago, previousOf, useLogged } from "./recent";
+import { sessionRows } from "./sessions";
 import * as store from "./store";
 import { terminalRows } from "./term/open";
 import * as wm from "./wm";
@@ -32,6 +35,7 @@ export function fuzzy(q: string, text: string): boolean {
 
 export function Switcher() {
   const st = store.useStore((s) => s);
+  const logged = useLogged(st);
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -39,21 +43,33 @@ export function Switcher() {
 
   const all = useMemo<Row[]>(() => {
     const rows: Row[] = [];
-    for (const w of Object.values(st.wins)) {
-      if (w.kind !== "session") continue;
-      const s = st.sessions[winSessionKey(w)];
-      const stt = s ? status(s) : "disconnected";
+    // Every session the desk holds, its window closed or not (sessions.ts).
+    for (const r of sessionRows(st)) {
+      const s = r.s;
       rows.push({
         kind: "session",
-        id: w.id,
-        host: w.host,
-        label: `${w.agent} @ ${w.host}`,
-        detail: `${w.cwd}${s?.title ? " · " + s.title : ""}`,
-        status: stt,
-        rank: statusRank[stt],
-        run: () => store.focusWin(w.id),
+        id: r.key,
+        host: s.host,
+        label: `${s.agent} @ ${s.host}`,
+        detail: `${s.cwd}${s.title ? " · " + s.title : ""}${r.win ? "" : " · closed, still running"}`,
+        status: r.status,
+        rank: statusRank[r.status] + (r.win ? 0 : 0.5),
+        run: (how) => store.reopenSession(r.key, how),
       });
     }
+    // Earlier sessions the hosts have logs of (recent.ts): session/load brings one back.
+    for (const ls of Object.values(logged))
+      for (const l of previousOf(ls, st.sessions).slice(0, 30)) {
+        rows.push({
+          kind: "session",
+          id: `${l.host}/${l.agent}/${l.sessionId}`,
+          host: l.host,
+          label: l.title || l.prompt || "(no prompt)",
+          detail: `${l.agent} @ ${l.host} · ${l.cwd} · ${l.live ? "running" : "previous"}, ${ago(Date.parse(l.updated))}`,
+          rank: 4.2,
+          run: (how) => store.resumeSession(l.host, l.agent, l.sessionId, l.cwd, how),
+        });
+      }
     for (const w of editorWins(st)) {
       rows.push({ kind: "file", id: w.id, host: w.host, label: `${basename(w.path)} @ ${w.host}`, detail: w.path, rank: 4.5, run: (how) => openFile(w.host, w.path, { how: how === "tab" ? undefined : how }) });
     }
@@ -80,7 +96,7 @@ export function Switcher() {
           label: `New session: ${a.name} @ ${h.name}`,
           detail: cwd(),
           rank: 6,
-          run: (how) => void store.startSession(h.name, a.name, cwd(), how),
+          run: (how) => pickFolder({ host: h.name, agent: a.name, cwd: cwd(), how }),
         });
       }
     }
@@ -104,7 +120,7 @@ export function Switcher() {
       }
     }
     return rows;
-  }, [st]);
+  }, [st, logged]);
 
   let query = q.trim().toLowerCase();
   let rows = all;

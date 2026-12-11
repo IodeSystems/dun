@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { openBrowser } from "../browser/open";
 import { connKey, type HostInfo } from "../hosts";
 import * as store from "../store";
+import { pickFolder } from "../FolderPicker";
 import { openTerminal } from "../term/open";
 
 const REFRESH_MS = 15_000;
@@ -101,8 +102,8 @@ function AgentRow({ host, name, state, home, disabled }: { host: string; name: s
           Working directory for {name} on {host}
         </label>
         <input id={id} className="mono" value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="/path/to/project" />
-        <button type="submit" disabled={disabled}>
-          New session
+        <button type="button" disabled={disabled} onClick={() => pickFolder({ host, agent: name, cwd: cwd.trim() || home })} title="Pick the folder, from recent locations or by browsing (Enter in the field starts at the typed path)">
+          New session…
         </button>
       </div>
     </form>
