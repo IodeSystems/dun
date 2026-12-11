@@ -84,6 +84,7 @@ function Desk() {
   const switcher = store.useStore((s) => s.switcher);
   const toast = store.useStore((s) => s.toast);
   const host = store.useStore((s) => s.host);
+  const hints = store.useStore((s) => s.hints);
   const auth = store.useStore((s) => s.auth);
   const n = store.useStore((s) => Object.keys(s.sessions).length);
   const zoomed = layout.zoom ? wm.findLeaf(layout, layout.zoom) : undefined;
@@ -116,14 +117,20 @@ function Desk() {
         )}
         {zoomed ? <Tile leaf={zoomed} /> : layout.root && <NodeView node={layout.root} />}
       </main>
-      <footer>
-        <span>
-          <kbd>Shift Shift</kbd> window mode: <kbd>h j k l</kbd> focus, <kbd>H J K L</kbd> move, <kbd>f</kbd> zoom, <kbd>r</kbd> resize
-        </span>
-        <span>
-          <kbd>{navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K"}</kbd> switch
-        </span>
-      </footer>
+      {hints && (
+        <footer>
+          <span>
+            <kbd>Shift Shift</kbd> window mode: <kbd>h j k l</kbd> focus, <kbd>H J K L</kbd> move, <kbd>f</kbd> zoom, <kbd>r</kbd> resize
+          </span>
+          <span>
+            <kbd>{navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K"}</kbd> switch
+          </span>
+          <span className="grow" />
+          <span>
+            <kbd>Shift Shift H</kbd> hide this bar
+          </span>
+        </footer>
+      )}
       {mode && (
         <div className="keybar" role="status">
           <strong>{mode === "resize" ? "RESIZE" : "WINDOW"}</strong>

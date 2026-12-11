@@ -47,6 +47,7 @@ export interface State {
   wins: Record<string, Win>;
   layout: wm.Layout;
   mode: Mode;
+  hints: boolean; // the bottom hint bar (App.tsx), toggled by Shift Shift H
   switcher: boolean;
   desk: string;
   toast?: string;
@@ -64,6 +65,7 @@ let state: State = {
   wins: {},
   layout: wm.empty,
   mode: null,
+  hints: true,
   switcher: false,
   desk: "Main",
   phone: phoneNow(),
@@ -81,7 +83,7 @@ export function set(patch: Partial<State> | ((s: State) => Partial<State>)) {
   state = { ...state, ...p };
   if ("layout" in p || "wins" in p) state.mru = syncMru(state.mru, Object.keys(state.wins), focusedOf(state.layout));
   for (const f of subs) f();
-  if ("layout" in p || "wins" in p || "mru" in p) saveSoon();
+  if ("layout" in p || "wins" in p || "mru" in p || "hints" in p) saveSoon();
 }
 
 /** Calls f after every change; returns the unsubscribe. */
@@ -205,6 +207,7 @@ interface Saved {
   layout: wm.Layout;
   wins: Record<string, Win>;
   mru?: string[];
+  hints?: boolean;
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -212,7 +215,7 @@ let loaded = false;
 function saveNow(keepalive = false) {
   clearTimeout(saveTimer);
   saveTimer = undefined;
-  const body: Saved = { v: 1, layout: { ...state.layout, zoom: null }, wins: state.wins, mru: state.mru };
+  const body: Saved = { v: 1, layout: { ...state.layout, zoom: null }, wins: state.wins, mru: state.mru, hints: state.hints };
   void api(`/desks/${encodeURIComponent(state.desk)}`, { method: "PUT", body: JSON.stringify(body), keepalive }).catch(() => {});
 }
 function saveSoon() {
@@ -239,7 +242,7 @@ async function loadDesk() {
   if (saved?.v === 1 && saved.layout?.root) {
     // Windows saved before they named a host are on this one.
     const wins = migrateWins(saved.wins, state.host);
-    set({ wins, layout: saved.layout, mru: saved.mru ?? [] });
+    set({ wins, layout: saved.layout, mru: saved.mru ?? [], hints: saved.hints ?? true });
     for (const w of Object.values(wins)) if (w.kind === "session") reattach(w);
   } else {
     const hosts: Win = { id: "hosts", kind: "hosts" };

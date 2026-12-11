@@ -10,6 +10,7 @@ const DOUBLE_SHIFT_MS = 350;
 const arrows: Record<string, wm.Dir> = { ArrowLeft: "h", ArrowDown: "j", ArrowUp: "k", ArrowRight: "l" };
 
 let lastShift = 0;
+let pendingShift = 0; // one Shift of a Shift Shift H, waiting to see if an H follows
 
 /** The focused tile's active window. */
 export function focusedWin(): string | undefined {
@@ -61,9 +62,20 @@ export function onKeyDown(e: KeyboardEvent) {
     const now = performance.now();
     if (lastShift && now - lastShift < DOUBLE_SHIFT_MS) {
       lastShift = 0;
+      pendingShift = now; // a Shift Shift H follows with the H to toggle the hint bar
       store.set({ mode: st.mode ? null : "window" });
     } else lastShift = now;
     return;
+  }
+  if (pendingShift) {
+    const quick = performance.now() - pendingShift < DOUBLE_SHIFT_MS;
+    pendingShift = 0;
+    if (quick && e.key.toLowerCase() === "h" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // The pair meant the hint bar, not window mode: leave it and toggle.
+      e.preventDefault();
+      store.set({ mode: null, hints: !store.get().hints });
+      return;
+    }
   }
   lastShift = 0;
   if (!st.mode) return;
