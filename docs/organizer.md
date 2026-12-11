@@ -118,6 +118,35 @@ is set per connector and action (read freely; write only what the
 person allowed; never: money, sending messages as the person without an
 explicit yes, deleting). Everything else is a proposal.
 
+**Connectors are MCP servers plus a little code** (Carl 2026-12-11:
+"Connectors are just mCP servers, with some custom code. So, Claude duet
+has one for … Gmail and others, we would be similar (but with self setup
+client id secret for Gmail for instance)"). A connector is:
+
+- **an MCP server** in the system's MCP layers (built: inline or mcpx,
+  global/project/session, host-provided so its credentials stay on the
+  host that runs it); an existing one where it exists (Gmail, Calendar,
+  GitHub, Slack, …), ours where none does;
+- **a watcher**: a little code that turns the service's changes into
+  events for triage (Gmail's history since the last id, Calendar's sync
+  token, GitHub's notifications, aw4's issues); polling first, push only
+  where it needs no public endpoint;
+- **a setup guide in the desk** for its credentials. Google is the model
+  case: the person makes their own OAuth client in their Google Cloud
+  project (we cannot ship one: a shared client for Gmail's restricted
+  scopes needs Google's verification and a security assessment), pastes
+  the client id and secret, and the secret is kept on the host. dun
+  already does OAuth for MCP servers with a hand-registered Google client
+  (`mcp-and-tools.md` "Remote servers and OAuth"); its one gap is that
+  the redirect is loopback only, so the browser must be on the host.
+  **The fix**: the redirect goes to the app (`app.dun…/oauth/callback`
+  or the host's own desk), and the desk passes the code to the host
+  through the system's tunnel; with PKCE the code is useless to anyone
+  without the host's verifier. To check when building: whether a Google
+  client in "Testing" status still expires refresh tokens after 7 days
+  (which would push personal setups to "In production", unverified, for
+  their own account).
+
 **7. The surfaces** (Muse's shape): a **Today** view in the desk (what
 waits on you, proposals to accept, goals moving and stuck, what ran
 overnight), the **main conversation** with the organizer, and **project
@@ -160,7 +189,8 @@ a stronger one per goal when the person chooses.
 ## Questions for Carl
 
 1. **Connectors first**: GitHub and aw4 (both already reachable), then
-   mail and calendar (Google)? Or calendar earlier?
+   Gmail and Calendar with the person's own Google client? Or
+   Google earlier?
 2. **Autonomy default**: propose-only at first, with permissions
    granted per connector and action as trust builds? (Recommended.)
 3. **Profile facts**: always ask before recording something about you,
