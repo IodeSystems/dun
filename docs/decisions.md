@@ -4944,3 +4944,27 @@ in its prompt, so nothing is added.
   st_1m9fxjak3c08v1fz22v8zh's round 1 (follow-up
   sprint_dun_138#4628373 of i_1m9g0ctp94z8nwgnyw7pgb).
 
+
+## dun-acp: a tiled web desk for ACP agents on many hosts (Carl 2026-12-10)
+
+- **What**: a separate binary, `dun-acp`, in this repo, that replaces
+  dun-web once it covers what dun-web is used for. Every window is a
+  session with an ACP agent on some host; any ACP agent, not only dun.
+  Design: `dun-acp.md`.
+- **Why separate and ACP only**: Carl, "If it's ACP only, then it can be
+  a separate webserver binary, for people who might want to use their own
+  or other harnesses with acp." dun-web needs dund and reaches one host;
+  "Dun web has the same problem that a regular harness cli has: it was
+  too centralized."
+- **Transport**: stdio to agents, the remote transport RFD's WebSocket
+  everywhere else, at its latest revision ("we would use the latest
+  draft for the websocket"). Nothing of dun-acp's own between hosts;
+  dundpeer is not used.
+- **The desk**: tiled, keyboard first in the manner of i3 and sway; window
+  mode on Shift twice (Ctrl+Space rejected: "pretty bad"); arrows as well
+  as `h j k l`; Shift with a direction moves the pane; Ctrl+K (Cmd+K)
+  switcher. React, Vite and TypeScript.
+- **Cobrowsing**: browsers driven over CDP, on the agent's gateway, the
+  desk's, or any CDP URL, shown in a tile; the agent gets the browser
+  tools as an MCP server through `session/new`. A proxied iframe may come
+  later for a person's own apps.

@@ -1,0 +1,264 @@
+# dun-acp: a web desktop for ACP agents on many hosts
+
+Status: approved (Carl 2026-12-10: "Okay, looks good, let's go"), being
+built in the build order below. Mockup of the desk:
+https://claude.ai/artifact/XA2j5FVX3bTQJVD8aNHRG1. It replaces dun-web
+(`mobile/` exported for the web, served by dund) once it covers what dun-web
+is used for; the mobile app is a separate decision.
+
+Carl: "Dun web has the same problem that a regular harness cli has: it was
+too centralized. I'd like to build this dun-acp product, that should replace
+dun-web, where we can manage and organize multiple hosts and acp servers
+with moveable and resizable windows." And: "If it's ACP only, then it can be
+a separate webserver binary, for people who might want to use their own or
+other harnesses with acp."
+
+## What it is
+
+A separate binary, `dun-acp`, in this repo (`cmd/dun-acp`). It serves a web
+desktop in which every window is a session with an ACP agent on some host:
+dun (`dun acp`), Claude Code's ACP adapter, Gemini CLI, Codex, Qwen Code, or
+any other. It speaks only ACP. It does not need dund, and dund does not need
+it. Views particular to dun (the plan, sub-agents, jobs) are shown only for
+an agent that sends them, in ACP's `_meta` extensions.
+
+## ACP's transports
+
+ACP is JSON-RPC 2.0, like MCP. The spec's transports page still defines only
+stdio: the client starts the agent as a subprocess and they exchange one
+message per line. Remote ACP is the Streamable HTTP & WebSocket transport
+RFD (agentclientprotocol.com/rfds/streamable-http-websocket-transport, Active
+since 2026-07-02, revised 2026-10-30; read 2026-12-10):
+
+- One endpoint, `/acp`. The client starts a connection either with
+  `POST /acp` carrying `initialize`, which answers with an
+  `Acp-Connection-Id` header, or with a WebSocket upgrade, `GET /acp`,
+  where every message is a text frame and `initialize` is still sent first.
+- One connection can host many sessions.
+- "Sessions survive disconnects": a client reconnects and resumes a session
+  with `session/load`. In-flight messages are not replayed, and v1 has no
+  stream resumption.
+- Authentication is "orthogonal and layered on top via HTTP headers, query
+  parameters, or WebSocket subprotocols". Checking the Origin is planned
+  hardening.
+- The RFD says nothing about one server hosting several agents, or about
+  listing them.
+- Clients "MUST support both Streamable HTTP and WebSocket"; servers may
+  offer WebSocket only.
+
+dun-acp uses ACP over stdio to agents and the RFD's WebSocket transport
+everywhere else, following the RFD's latest revision (Carl 2026-12-10: "we
+would use the latest draft for the websocket"; 2026-10-30 when this was
+written). When the RFD changes, dun-acp follows it, and the revision it
+implements is named in its code and in `/agents`. It adds nothing to ACP between its own processes. The
+coder/acp-go-sdk that dun uses (v0.20.0) has no remote transport, but its
+connections take an `io.Reader` and `io.Writer`, so a WebSocket adapted to a
+message stream is enough.
+
+## The pieces
+
+### The gateway: `dun-acp serve`
+
+One process per host. It is an ACP client to that host's agents and an ACP
+agent to whatever connects to it:
+
+- **Agents** are configured per host, in the shape editors already use, so a
+  person can copy their `agent_servers` entries over:
+  `~/.config/dun-acp/agents.json`, with
+  `{"agent_servers": {"<name>": {"command", "args", "env"}}}`. Each agent is
+  served at `/a/<name>/acp` (an endpoint as the RFD has it), and `/agents`
+  lists them with their names, icons and capabilities. An agent's command
+  may be `ssh <host> <agent>`: ACP over stdio carried by ssh, with nothing
+  installed on the remote host, but the session ends with the connection.
+- **Sessions outlive the browser.** An agent's process belongs to the
+  gateway, not to a browser tab. The gateway records each session's updates,
+  so when a window reattaches with `session/load` it answers with them,
+  for an agent with no `loadSession` of its own too. When the agent does
+  have `loadSession`, a session also outlives a restart of the gateway.
+- **What a client offers an agent:** file reads and writes and terminals
+  (ACP's `fs/*` and `terminal/*`) run on the gateway's host, where the agent
+  is. They are offered only to a connected window, and a write or a
+  terminal asks the person in that window first, as an editor would.
+- **Other hosts:** a gateway can reach agents on another gateway or on any
+  ACP endpoint by URL, and relays them at `/h/<host>/a/<name>/acp`. The
+  browser therefore needs to reach only one gateway.
+- **Security:** it listens on 127.0.0.1 by default. A person reaches another
+  machine's gateway the way they reach dund: `ssh -L`, a VPN, or TLS that
+  they configure. Every request carries a token. Browsers cannot set headers
+  on a WebSocket, so the token goes in the WebSocket subprotocol, or in a
+  cookie for the gateway that serves the page. The Origin is checked, which
+  guards a localhost gateway against DNS rebinding. A relayed host's token
+  is held by the gateway that relays it and is never sent to the browser.
+
+### The web desktop
+
+React, Vite and TypeScript, built into the binary with `go:embed`. It
+shares no code with `mobile/`, whose react-native-web is tied to dund's
+GraphQL API and is weak at dragging and resizing windows.
+
+- **Tiled windows** (Carl 2026-12-10: "we would want a tiled windowing
+  system"). A desk is a tree of splits, as in i3 or tmux. Windows fill the
+  desk and never overlap:
+  - Dragging the gap between two tiles resizes them.
+  - Dropping a window on a tile's edge splits that tile; dropping it on a
+    tile's tab bar stacks it there as a tab.
+  - Zoom fills the desk with one tile until it is unzoomed.
+- **The keyboard first** (Carl 2026-12-10: "With a strong focus on
+  keyboard navigation from best in class tileing window managers"). The
+  bindings follow i3 and sway, in a mode of their own:
+  - **Window mode**, entered by pressing Shift twice (Carl 2026-12-10:
+    "ctrl space is pretty bad, perhaps shift+shift to go into
+    window-manager mode?").
+    - A browser cannot take the Super key, Alt types characters on a Mac,
+      `Ctrl+Space` switches input sources on a Mac, and the prompt box
+      needs plain keys. Two Shifts with no other key between them collide
+      with none of these: typing capitals always puts a letter between
+      them.
+    - Two Shift presses within 350 ms count; a held Shift's key repeat
+      does not.
+    - The mode stays on, so `h h l` moves focus three times, until `Esc`,
+      `Enter` or Shift twice again. Keys that open something (`n`, the
+      switcher) leave it.
+  - **In window mode:**
+    - `h j k l`, or the arrow keys: move focus between tiles by geometry;
+    - `H J K L`, or Shift with an arrow: move the focused tile that way
+      (Carl 2026-12-10: "In mangement mode, using shift+direction should
+      move the pane"). It swaps places with the tile it moves onto, and
+      keeps the focus. At the desk's edge, as in i3, it leaves its split
+      and becomes a new split along that edge;
+    - `Tab`: the previous tile (i3's back-and-forth);
+    - `v` / `s`: split right / down;
+    - `f`: zoom;
+    - `[` / `]`: the previous or next tab in a stack;
+    - `n`: new session in the tile;
+    - `q`: close the tile (its session keeps running);
+    - `1`-`9`: go to a desk; `Shift` plus a digit sends the tile there.
+  - **Resize mode** (`r`, as in i3): `h j k l` or the arrows grow or shrink the focused
+    tile; `Esc` or `Enter` goes back to window mode.
+  - **A key bar** (like which-key) names the mode and lists its keys while
+    it is on, so nothing has to be memorized.
+  - **The focused tile** is always marked, and focus never moves without
+    a key or a click. Every binding is in the switcher's commands too.
+- **The switcher, `Ctrl+K` (`Cmd+K` on a Mac).** One fuzzy list:
+  - the sessions on every connected gateway, those on other desks or none
+    included;
+  - new sessions with any agent on any host;
+  - desks and browsers.
+
+  Sessions waiting on the person come first.
+  - `>` lists commands (every key binding is one).
+  - `@host` filters to a host.
+  - `Enter` opens the choice in the focused tile; `Ctrl+Enter` splits
+    right, `Shift+Enter` splits down.
+  - When nothing matches, `Enter` starts a new session with the typed text
+    as its first prompt.
+- **What a window holds:**
+  - a session with an agent on a host;
+  - the host and agent list;
+  - a file or a diff an agent showed;
+  - a terminal an agent opened;
+  - a browser (Cobrowsing, below).
+- **Desks:** each named split tree is stored on the gateway, so another
+  browser opens the same desk.
+- **A session window** shows the messages, thoughts, tool calls and their
+  results, diffs, the plan (ACP's own `plan` update, and dun's `_meta` where
+  present) and the prompt box. ACP's mode and model selectors, its config
+  options and its slash commands are shown too. Permission requests and
+  questions (elicitation) open in the window that raised them, with the
+  primary action on the right, never in a modal that blocks the other
+  windows.
+- **The title bar** shows `agent @ host`, the working directory, and the
+  session's state: working, waiting on you, idle, or disconnected.
+
+### Cobrowsing
+
+Carl 2026-12-10: "can we also implement something like cobrowsing with a
+scriptable iframe here?" Both the person and the agent can use a browser
+window: the agent drives it while the person watches, and the person can
+take over.
+
+- **The agent's tools:** ACP's `session/new` hands an agent the MCP
+  servers its client offers. The gateway offers a browser server with tools
+  to navigate, click, type, read the page, take a screenshot and run
+  script, all acting on that session's browser window. So any ACP agent
+  can cobrowse, without support of its own.
+- **Asking first:** running script in a page, and submitting a form to a
+  site the window has not been to before, ask the person in the window
+  first.
+- **One browser:** everyone with the desk open sees the same browser, and
+  the window shows who is driving.
+
+There are two ways to make a page scriptable, with the same tools in
+front of both:
+
+1. **A browser driven over CDP** (the Chrome DevTools Protocol). The
+   window shows the page as a CDP screencast (`Page.startScreencast`) and
+   sends the person's input back (`Input.dispatch*`). Carl 2026-12-10: "a
+   headless chrome that runs CDP either on the agent node or on the host
+   process". A browser is therefore something any gateway offers, and each
+   browser window says which one it uses:
+   - **On the agent's gateway:** its `localhost` is the agent host's, and
+     it keeps running while no desk is open.
+   - **On the gateway serving the desk:** its `localhost` is the person's
+     machine.
+   - **Any CDP URL:** the person's own Chrome started with
+     `--remote-debugging-port`, which keeps their logins, or a hosted
+     browser.
+
+   Hermes's browser tools work the same way. They drive CDP at a
+   configured endpoint: a local Chrome, or a hosted one such as
+   Browserless, Steel, Notte or Browser Use. Hermes does not show the page
+   itself, though: watching comes from the backend, as a VNC link or the
+   vendor's live viewer. In dun-acp the page is shown in a tile of the
+   desk.
+2. **A proxied iframe.** The gateway serves a target, such as a dev
+   server, at an origin of its own, and injects a bridge script that the
+   tools reach over `postMessage`.
+   - The person gets the real DOM and their own devtools.
+   - The origin must be the desk's site but never its origin, since the
+     desk holds the tokens.
+   - The limits all follow from the page running at an address it does
+     not expect, inside the person's tab:
+     - absolute URLs and redirects leave the proxy;
+     - CORS lists, SSO and OAuth `redirect_uri`s name the real address,
+       and identity providers refuse to be framed;
+     - the app's own CSP must be rewritten to let the bridge in;
+     - with no desk open there is no browser, and two viewers get two
+       pages;
+     - frames from other sites inside the app are opaque;
+     - a page cannot take a true screenshot of itself.
+
+     It suits a person's own dev apps, not third-party sites.
+
+The proposed order is CDP first and the proxied iframe later, for a
+person's own apps; Carl's CDP message leans that way.
+
+## Build order
+
+1. **Gateway, one host:**
+   - the agents file and stdio spawn;
+   - an ACP proxy over WebSocket at `/a/<name>/acp`, and `/agents`;
+   - the token, the Origin check, and the update log with `session/load`
+     replay;
+   - tests with a fake agent and with `dun acp`.
+2. **The desktop:**
+   - the window manager;
+   - the host and agent list;
+   - the session window: streaming, tool calls, permission and question
+     forms;
+   - desks.
+3. **What a client offers:** `fs/*` and `terminal/*`, asked in the window.
+4. **Many hosts:** add a host by URL, relaying through a gateway, and
+   agents run over ssh.
+5. **dun's extras** from `_meta`: the plan, sub-agents and jobs.
+6. **Retiring dun-web:** a checklist of what dun-web does, met or
+   declined, then `mobile/`'s web export and dund's `--web-root` are
+   removed.
+
+## Open questions
+
+- Tokens: one per gateway (generated at first start, like dund's), or one
+  per person with several people on one gateway?
+- Desks: per gateway, or carried by the browser?
+- Does Streamable HTTP, which the RFD requires a client to support, wait
+  until an endpoint that offers only HTTP appears?
