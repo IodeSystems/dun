@@ -1,0 +1,117 @@
+{
+  "wordsSHA256": "92b1070497cac679fd007db243a3b85d0dc36aa19ed26d063bb0154e62b5503b",
+  "noise": {
+    "prologue": "dun-tunnel-v1",
+    "devStatic": "a95f20e1e807a87d59092c303be209139537bba70f04f8d3365e79bbd458e4f4",
+    "devStaticPub": "f6a5c36d061f6ea087094966186f3ad181ef9b5fb26d03263da95abe7c96e53e",
+    "hostStatic": "a6c6ba3237beebff4532b693d011bde9e75e49587886d75b28e12bed703e3ea0",
+    "hostStaticPub": "1afc458b1fe364e9c1dd32d4a9dbd72af4df6ecdeaa6558cdfed45d6a065a14a",
+    "devEph": "a8a3f5b23ac4804c63ffb3422d14ddb0110cd3cd00875836368f64c984056adc",
+    "devEphPub": "9fa0fd784e9c3f01cc20763cbdf2a33e72b5536d8d070f1f3946dec9a856ce5f",
+    "hostEph": "fc064bac471343a805d390d5f7409687b832041742336839f515774e1be8071f",
+    "hostEphPub": "4f45961ab495285122f4a0f11fddafd331f1e4dcf9b0956f6e34e45b5e257120",
+    "payload1": "{\"v\":1,\"recv\":0}",
+    "payload2": "{\"v\":1,\"session\":\"S\",\"recv\":0,\"resumed\":false}",
+    "msg1": "9fa0fd784e9c3f01cc20763cbdf2a33e72b5536d8d070f1f3946dec9a856ce5fcbcc549bef6eb63315bae52745dc3dcf792f769f23c7f297d999818bf4a7d816440cf430a27a50b9f687b2114361b22dcd746f653547b663da4e1fd54513c3c6784ca2251c144b09be6c2d331e0b9d56",
+    "msg2": "4f45961ab495285122f4a0f11fddafd331f1e4dcf9b0956f6e34e45b5e257120b7700e297f1ef41994e8abba934a6688d28a2f66bad706dd02b6d539edc60d075cf1a1f7d5e0a76dc67f30603c9f3c4c65e684fafe7cea2e4ca99c7054fb",
+    "transport": [
+      {
+        "fromDevice": true,
+        "plain": "first from the device",
+        "cipher": "b7eb44bb119eb4927f0d3eb88f023d83ed6c133e980f23b553ab4a7f08483365b947bf5745"
+      },
+      {
+        "fromDevice": false,
+        "plain": "first from the host",
+        "cipher": "33ca1292e0f3c95fc7e5f87fb3ce0ec4aee384de30f13f5a61191c233281846e85e564"
+      },
+      {
+        "fromDevice": true,
+        "plain": "second from the device",
+        "cipher": "97454724b33fc4afd3f2ea4ca385f4e1ebf86bef2b6aaf640a3a53bee9888ab1b6d186684eff"
+      },
+      {
+        "fromDevice": true,
+        "plain": "",
+        "cipher": "884b27a35e9cf4707bc5bc0a7ac71936"
+      },
+      {
+        "fromDevice": false,
+        "plain": "second from the host",
+        "cipher": "2dc215bae6f47cf0c1cf573783efcb381bd760aeaeac419d604a0052fc6cfd18db99e23b"
+      }
+    ],
+    "rekey": {
+      "key": "e776920ef72bd975a7417b61f73d1bc89cbade675625a7fdb2e9297257832db4",
+      "rekeyed": "92d391e37312b38c3e336096a1d3dce472e5229cc379fc2e4f956dd696523714"
+    },
+    "frames": [
+      {
+        "type": 1,
+        "seq": 1,
+        "ack": 0,
+        "op": 1,
+        "stream": 1,
+        "flags": 0,
+        "body": "{\"kind\":\"http\",\"method\":\"GET\",\"path\":\"/agents\"}",
+        "encoded": "01000000000000000100000000000000000100000001007b226b696e64223a2268747470222c226d6574686f64223a22474554222c2270617468223a222f6167656e7473227d"
+      },
+      {
+        "type": 1,
+        "seq": 7,
+        "ack": 3,
+        "op": 3,
+        "stream": 5,
+        "flags": 3,
+        "body": "hello",
+        "encoded": "010000000000000007000000000000000303000000050368656c6c6f"
+      },
+      {
+        "type": 2,
+        "seq": 0,
+        "ack": 9,
+        "op": 0,
+        "stream": 0,
+        "flags": 0,
+        "body": "",
+        "encoded": "0200000000000000000000000000000009"
+      }
+    ]
+  },
+  "cpace": {
+    "code": "7-guitar-orbit-velvet",
+    "nameplate": 7,
+    "context": "000a63706163652d72323535000f64756e2d706169722d697373756572001064756e2d706169722d636c61696d6572001764756e2d706169722d7631206e616d65706c6174652037",
+    "salt": "4bc49b9fb07182d517372f7ae6110047",
+    "scalarA": "ff5e27364867796aa05a264a5ff18ef06bc3d81eab2848bdd1371f2c052ce88a44a07721f9ece2789ff650bc7ba22583d754e4db22f7a7a0a654a07133d6593f",
+    "scalarB": "defc75c9c547cb39bb7fa9f42fcf788be58bfbafa9e7e293689bb9581e62f9e5f862e4e43fd7972a87d2c59c471649a770248c03265ae5f68bb9586f9ad5a9fa",
+    "generator": "72a350de183bbdc82b723ff96805e3dd5bc5b1581b48ec649100ee1a20da006a",
+    "msgA": "4bc49b9fb07182d517372f7ae61100474e62f7189e705381cea81ffc56495cc0f6f28dfd5e1b9fb907911a7b0b647711",
+    "msgB": "423a2f4ab850f783d3f69a081f9cfb90635db0ca3b8b89f60e0a796907f23350",
+    "key": "e5c57f7bd812db85f19ef6d2bdd79511e646a97aa34a9424d2e6458776f375fb",
+    "toClaimer": "df355397df3d5b4cdb23edbd54959cabb9424d03cbb99e75a0d050f5fcda7677",
+    "toIssuer": "157e76d6f76c176195b26598d9517ef3f11eaf68131036d6f57923fbb39285b0",
+    "helloCipher": "1d585ad63268ef97a26081de232ed983f2bedece7b15c7bcee52eaee5b"
+  },
+  "system": {
+    "deviceSeed": "b927779aab288a10d2d0bba2c6423d72d456d8cd1994588d553101db4091aa3e",
+    "devicePub": "990f35c35a6cb860a7a1d5b698aeab2a6c7fc5e586d93a2c9e71ac6074064d87",
+    "deviceDH": "9dae6b55bbf2349dc060a8d256f12c479ca5df2bf41017c22f1545793d02345b",
+    "hostSeed": "e7ce5af476cb4ce5fc0fdb146b0ab17b8e17c9ab70a9c293112eafe6bba18e82",
+    "hostPub": "a0fef8a6d7deee8dd905f2df14b298612546cf4cb77466278a6fc5ee02700313",
+    "system": "5f5562a6237587b79b982d592e1e6f48",
+    "at": 1800000000000,
+    "signed": "64756e2d73797374656d2d656e7472792d76310a000000105f5562a6237587b79b982d592e1e6f4800000008000000000000000000000000000000066372656174650000000664657669636500000020990f35c35a6cb860a7a1d5b698aeab2a6c7fc5e586d93a2c9e71ac6074064d87000000209dae6b55bbf2349dc060a8d256f12c479ca5df2bf41017c22f1545793d02345b0000000c4361726c27732070686f6e650000000c506572736f6e616c20e29c9300000008000001a3185c500000000020990f35c35a6cb860a7a1d5b698aeab2a6c7fc5e586d93a2c9e71ac6074064d87",
+    "sig": "c8167f9c7c98b7c9977f4f5dfddaa38164497b5a781cde06dacdee4fc18a0fc7c00696101a0ef597b57bf7df12f73de15da9a3254f9ca770cb10fc1d4f050103",
+    "hash": "0200e9218efb7558f287586940e63c9d8330c5b42f918f616732a6f17cad1947",
+    "attest": "eb36e1f56105514339e0681805bcc73c01ba736ba167515867bc31c297478f1b66f64bd72ce2f861428b22899335035f00bcc9bf7219ca979f8df65979683d04",
+    "mailbox": "106c787b3df4ad2c5e3453166702a75a",
+    "entryJSON": "{\"system\":\"X1VipiN1h7ebmC1ZLh5vSA==\",\"seq\":0,\"op\":\"create\",\"kind\":\"device\",\"key\":\"mQ81w1psuGCnodW2mK6rKmx/xeWG2TosnnGsYHQGTYc=\",\"dh\":\"na5rVbvyNJ3AYKjSVvEsR5yl3yv0EBfCLxVFeT0CNFs=\",\"name\":\"Carl's phone\",\"sysname\":\"Personal ✓\",\"at\":1800000000000,\"by\":\"mQ81w1psuGCnodW2mK6rKmx/xeWG2TosnnGsYHQGTYc=\",\"sig\":\"yBZ/nHyYt8mXf09d/dqjgWRJe1p4HN4G2s3uT8GKD8fABpYQGg71l7V7998S9z3hXamjJU+cp3DLEPwdTwUBAw==\",\"att\":[{\"host\":\"oP74ptfe7o3ZBfLfFLKYYSVGz0y3dGYnim/F7gJwAxM=\",\"sig\":\"6zbh9WEFUUM54GgYBbzHPAG6c2uhZ1FYZ7wxwpdHjxtm9kvXLOL4YUKLIomTNQNfALzJv3IZypefjfZZeWg9BA==\"}]}"
+  },
+  "totp": {
+    "secret": "RWK37YOAUU7T57MOQA7HH3624UWTKUXW",
+    "unix": 1800000015,
+    "code": "206392",
+    "otpauth": "otpauth://totp/dun:Personal?secret=RWK37YOAUU7T57MOQA7HH3624UWTKUXW\u0026issuer=dun\u0026algorithm=SHA1\u0026digits=6\u0026period=30"
+  }
+}

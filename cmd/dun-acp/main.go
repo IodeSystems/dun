@@ -20,6 +20,10 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/acpgw"
+	"github.com/iodesystems/dun/internal/acpsys"
+	"github.com/iodesystems/dun/internal/hostlink"
+	"github.com/iodesystems/dun/internal/pairing"
+	"github.com/iodesystems/dun/internal/relay"
 )
 
 const usage = `dun-acp: a desk of ACP agents on many hosts.
@@ -34,6 +38,18 @@ const usage = `dun-acp: a desk of ACP agents on many hosts.
       lists them all; --name is this host's name (default: the host's).
       With --oidc-*, people may sign in with the identity provider
       instead (a public PKCE app); the token keeps working.
+      With --relay URL (or the relay it was paired through), the host
+      also dials that relay, so its system's devices reach it from
+      anywhere through an end-to-end encrypted tunnel (docs/relay.md).
+  dun-acp serve --hostless [--addr 127.0.0.1:7477] [--desk DIR] [--origin URL]...
+      Run the app with no host of its own: the desk and the relay
+      (mailboxes, pairing) at /relay/..., and /install.sh for new hosts.
+      It holds no keys and sees no content.
+  dun-acp pair CODE --relay URL [--name NAME]
+      Join this host to a system: CODE is what the app shows under "Add a
+      host"; the app confirms with the system's authenticator code.
+  dun-acp system
+      Print this host's system: its name, devices and hosts, and relay.
   dun-acp token
       Print the gateway's token (made on first use).
   dun-acp agents
@@ -73,6 +89,10 @@ func main() {
 	switch os.Args[1] {
 	case "serve":
 		err = serve(dir, os.Args[2:])
+	case "pair":
+		err = pair(dir, os.Args[2:])
+	case "system":
+		err = system(dir)
 	case "token":
 		var t string
 		if t, err = acpgw.LoadOrCreateToken(dir); err == nil {
@@ -116,7 +136,12 @@ func serve(dir string, args []string) error {
 	fs.Var((*multi)(&oc.AllowDomains), "oidc-allow-domain", "an email domain whose people may sign in; repeatable")
 	fs.StringVar(&oc.GroupsClaim, "oidc-groups-claim", "groups", "the ID token's claim that holds the groups")
 	fs.StringVar(&oc.Redirect, "oidc-redirect", "", "the callback the provider sends people back to (default: /auth/callback on the address the browser used)")
+	hostless := fs.Bool("hostless", false, "run the app with no host of its own: the desk and the relay (docs/relay.md)")
+	relayURL := fs.String("relay", "", "dial this relay as a host of its system (default: the relay it was paired through; \"off\": none)")
 	_ = fs.Parse(args)
+	if *hostless {
+		return serveHostless(*addr, *desk, origins)
+	}
 	if err := oc.Check(); err != nil {
 		return err
 	}
@@ -185,6 +210,9 @@ func serve(dir string, args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if err := startLink(ctx, dir, *relayURL, selfURL(ln.Addr()), tok); err != nil {
+		return err
+	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 	select {
@@ -265,6 +293,140 @@ func hosts(dir string) error {
 	sort.Strings(names)
 	for _, n := range names {
 		fmt.Printf("  %s: %s\n", n, hs[n].URL)
+	}
+	return nil
+}
+
+// startLink dials the host's relay when it is in a system (hostlink).
+func startLink(ctx context.Context, dir, relayURL, self, token string) error {
+	if relayURL == "off" {
+		return nil
+	}
+	h, err := acpsys.OpenHost(dir)
+	if err != nil {
+		return err
+	}
+	if relayURL == "" {
+		relayURL = h.Relay()
+	}
+	if relayURL == "" {
+		return nil
+	}
+	if !h.Joined() {
+		log.Printf("dun-acp: --relay %s, but this host is in no system yet: dun-acp pair <code> --relay %s", relayURL, relayURL)
+		return nil
+	}
+	l := &hostlink.Link{Host: h, Relay: relayURL, Gateway: self, Token: token, Logf: log.Printf}
+	go func() { _ = l.Run(ctx) }()
+	return nil
+}
+
+// serveHostless is serve --hostless: the desk and the relay, no agents.
+func serveHostless(addr, desk string, origins []string) error {
+	rs := relay.New(log.Printf)
+	rs.Origins = origins
+	var d http.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "the desk is not built in (make desk; or serve --desk DIR)", http.StatusNotFound)
+	})
+	if desk != "" {
+		if _, err := os.Stat(filepath.Join(desk, "index.html")); err != nil {
+			return fmt.Errorf("--desk %s: no index.html", desk)
+		}
+		d = acpgw.DeskHandler(os.DirFS(desk))
+	} else if fsys, ok := acpgw.EmbeddedDesk(); ok {
+		d = acpgw.DeskHandler(fsys)
+	}
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if relay.Handles(r.URL.Path) {
+			rs.ServeHTTP(w, r)
+			return
+		}
+		d.ServeHTTP(w, r)
+	})
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	log.Printf("dun-acp: hostless at http://%s: the desk, the relay (/relay/), /install.sh", ln.Addr())
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	errc := make(chan error, 1)
+	go func() { errc <- srv.Serve(ln) }()
+	select {
+	case err = <-errc:
+	case <-ctx.Done():
+		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = srv.Shutdown(sctx)
+		cancel()
+	}
+	if errors.Is(err, http.ErrServerClosed) {
+		err = nil
+	}
+	return err
+}
+
+// pair is dun-acp pair CODE --relay URL: join this host to a system.
+func pair(dir string, args []string) error {
+	fs := flag.NewFlagSet("pair", flag.ExitOnError)
+	relayURL := fs.String("relay", "", "the relay the app is on (its address)")
+	name := fs.String("name", "", "this host's name in the system (default: the host's)")
+	var code string
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		code, args = args[0], args[1:]
+	}
+	_ = fs.Parse(args)
+	if code == "" && fs.NArg() > 0 {
+		code = fs.Arg(0)
+	}
+	if code == "" || *relayURL == "" {
+		return errors.New("usage: dun-acp pair CODE --relay URL [--name NAME]")
+	}
+	c, err := pairing.ParseCode(code)
+	if err != nil {
+		return err
+	}
+	if *name == "" {
+		if *name, err = acpgw.DefaultName(); err != nil {
+			return err
+		}
+	}
+	if !acpgw.ValidName(*name) {
+		return fmt.Errorf("--name %q: letters, digits, '.', '_' and '-', up to 64", *name)
+	}
+	h, err := acpsys.OpenHost(dir)
+	if err != nil {
+		return err
+	}
+	log.Printf("dun-acp: pairing as %q through %s; confirm it in the app with the authenticator code", *name, *relayURL)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	sys, err := pairing.PairHost(ctx, *relayURL, c, *name, h)
+	if err != nil {
+		return fmt.Errorf("pairing: %w", err)
+	}
+	log.Printf("dun-acp: paired: %s is a host of the system %q; serve dials %s", *name, sys, *relayURL)
+	return nil
+}
+
+// system prints the host's system.
+func system(dir string) error {
+	h, err := acpsys.OpenHost(dir)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("this host's mailbox: %s\n", h.Keys.Mailbox())
+	st := h.State()
+	if st == nil {
+		fmt.Println("in no system yet (dun-acp pair <code> --relay <url>)")
+		return nil
+	}
+	fmt.Printf("system %q, relay %s, %d entries\n", st.Name, h.Relay(), st.Len)
+	for _, m := range st.Members {
+		fmt.Printf("  %-6s %-24s %s\n", m.Kind, m.Name, acpsys.MailboxID(m.Key)[:12])
+	}
+	if !h.Joined() {
+		fmt.Println("this host is no longer a member")
 	}
 	return nil
 }
