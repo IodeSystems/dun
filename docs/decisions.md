@@ -5231,3 +5231,20 @@ the design's CDP-first order (the proxied iframe is later):
 - **An agent's first browser action opens the window beside its session
   without moving the focus** (focus moves only by a key or a click); the
   gateway says so with `_dunacp/browser`, again when it asks something.
+
+## dun-acp: moving a session: its agent stays with its files; the log rebuilds it (Carl 2026-12-10)
+
+- **The agent runs where the session's directory is.** (Carl: "keep process
+  on original host, moving dir is a bit nutty".) Moving a session changes
+  which desk and gateway drive it, through the `/h/<host>/` relay; its
+  agent process, files, terminals and browser stay on the host it started
+  on. So an agent that runs its own commands (dun does, not through ACP
+  `terminal/*`) still runs them on the right machine, and nothing has to
+  route an agent's `fs/*` or `terminal/*` to another host.
+- **Moving to another agent rebuilds the session from the gateway's log.**
+  (Carl: "We rebuild the session with our message log".) The new agent,
+  started on the same host in the same directory, is given the messages the
+  gateway kept (the session's 64 MB sliding window, durable once the log is
+  written to disk) as its starting context. What is older than the window,
+  and the old agent's internal state, is not carried; dun to dun on the same
+  host can instead `session/load` the dund session, which is lossless.
