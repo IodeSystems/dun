@@ -13,8 +13,9 @@ export default defineConfig({
       "/agents": gateway,
       "/desks": gateway,
       "/login": gateway,
+      "/fs": { target: gateway, ws: true },
       "/a": { target: gateway, ws: true },
     },
   },
-  build: { outDir: "dist", sourcemap: true },
+  build: { outDir: "dist", sourcemap: true, chunkSizeWarningLimit: 800 }, // the editor's chunk (CodeMirror, Vim, merge) loads lazily
 });

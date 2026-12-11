@@ -1,0 +1,25 @@
+/* The editor tile, the finder and file links (desk/src/editor/). */
+.pane.editor { display: flex; flex-direction: column; overflow: hidden; }
+.cmHost { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.cmHost .cm-editor { height: 100%; }
+.cmHost .cm-editor.cm-focused { outline: none; }
+.editorErr { padding: 16px; }
+.estatus { display: flex; align-items: center; gap: 10px; padding: 3px 8px; border-top: 1px solid var(--line); background: var(--bar); white-space: nowrap; overflow: hidden; }
+.estatus .path, .estatus .note { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.estatus .path { color: var(--muted); flex-basis: 40%; }
+.estatus > :not(.path):not(.note) { flex-shrink: 0; }
+.estate { padding: 0 6px; border-radius: 4px; background: var(--line); }
+.estate.dirty { background: #4a3a1c; color: var(--wait); }
+.estate.conflict, .estate.error { background: #4a2020; color: var(--bad); }
+.estatus .vim { display: flex; gap: 4px; align-items: center; color: var(--muted); }
+.estatus .tbtn { margin: 0; }
+.mergeBar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: #3a2c14; border-bottom: 1px solid var(--wait); }
+.cm-dunacp-changed { background: rgba(91, 156, 255, .22); }
+.cm-dunacp-merge { font-size: 11px; padding: 1px 8px; margin: 2px 4px 2px 0; }
+.cm-dunacp-merge.accept { border-color: var(--ok); }
+.cm-dunacp-merge.reject { border-color: var(--wait); }
+.dot.dirty { background: var(--wait); border-radius: 50%; }
+.dot.conflict { background: var(--bad); }
+.locs { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 10px 6px; }
+.loc { font-size: 11px; padding: 1px 6px; color: var(--accent); border-color: var(--line); }
+.finder .srow .label { flex: 0 0 auto; }

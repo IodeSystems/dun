@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { basename, editorWins, openFile } from "./editor/open";
+import * as editor from "./editor/state";
 import * as keys from "./keys";
 import { status, type Status } from "./session";
 import * as store from "./store";
 import * as wm from "./wm";
 
 interface Row {
-  kind: "session" | "new" | "window" | "command";
+  kind: "session" | "new" | "window" | "command" | "file";
   label: string;
   detail: string;
   status?: Status;
@@ -44,6 +46,9 @@ export function Switcher() {
         run: () => store.focusWin(w.id),
       });
     }
+    for (const w of editorWins(st)) {
+      rows.push({ kind: "file", label: `${basename(w.path)} @ ${w.host}`, detail: w.path, rank: 4.5, run: (how) => openFile(w.path, { how: how === "tab" ? undefined : how }) });
+    }
     rows.push({ kind: "window", label: "Hosts & agents", detail: st.host, rank: 5, run: (how) => store.openHosts(how) });
     for (const a of st.agents) {
       rows.push({
@@ -55,6 +60,8 @@ export function Switcher() {
       });
     }
     const cmd = (label: string, run: () => void) => rows.push({ kind: "command", label: "> " + label, detail: "", rank: 7, run });
+    cmd(`Find a file (${navigator.platform.startsWith("Mac") ? "⌘P" : "Ctrl P"})`, () => editor.setFinder(true));
+    cmd(editor.vimOn() ? "Vim keys in editors: turn off" : "Vim keys in editors: turn on", () => editor.setVim(!editor.vimOn()));
     cmd("Zoom the focused tile", () => store.layout(wm.toggleZoom));
     cmd("Window mode (Shift Shift)", () => store.set({ mode: "window" }));
     cmd("Resize the focused tile", () => store.set({ mode: "resize" }));

@@ -34,8 +34,9 @@ func TestMain(m *testing.M) {
 // "ask" asks permission first and answers with the option picked; "exit"
 // exits mid-turn; "read PATH [LINE LIMIT]" and "write PATH\nCONTENT" call
 // fs/read_text_file and fs/write_text_file and answer with what they got
-// ("read:CONTENT", "wrote", or "error:MESSAGE"). session/load is not supported, so a reattach that works
-// was the gateway's.
+// ("read:CONTENT", "wrote", or "error:MESSAGE"); "locate PATH LINE" sends
+// a tool call with that location. session/load is not supported, so a
+// reattach that works was the gateway's.
 func fakeAgent() {
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 1<<20), 32<<20)
@@ -97,6 +98,14 @@ func fakeAgent() {
 			case "exit":
 				os.Exit(3)
 			default:
+				if f := strings.Fields(text); len(f) == 3 && f[0] == "locate" {
+					line, _ := strconv.Atoi(f[2])
+					send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": p.SessionID,
+						"update": map[string]any{"sessionUpdate": "tool_call", "toolCallId": "loc1", "title": "Read " + f[1], "kind": "read",
+							"status": "completed", "locations": []any{map[string]any{"path": f[1], "line": line}}}}})
+					send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
+					break
+				}
 				if op, rest, ok := strings.Cut(text, " "); ok && (op == "read" || op == "write") {
 					fsFor.id, fsFor.sid, fsFor.op = m.ID, p.SessionID, op
 					params := map[string]any{"sessionId": p.SessionID}

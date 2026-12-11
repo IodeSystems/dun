@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { absolute, openFile } from "../editor/open";
 import { status, type Ask } from "../session";
 import * as store from "../store";
 
@@ -46,6 +47,16 @@ export function SessionTile({ sessionId }: { sessionId: string }) {
                 <span className={"tstat " + t.status}>{label(t.status)}</span>
                 <span>{t.title}</span>
               </div>
+              {t.locations.length > 0 && (
+                <div className="locs">
+                  {t.locations.map((l, j) => (
+                    <button key={j} className="loc mono" title="Open in an editor" onClick={() => openFile(absolute(l.path, s.cwd), { line: l.line ?? undefined })}>
+                      {l.path.startsWith(s.cwd + "/") ? l.path.slice(s.cwd.length + 1) : l.path}
+                      {l.line ? `:${l.line}` : ""}
+                    </button>
+                  ))}
+                </div>
+              )}
               {t.content.length > 0 && <div className="toolBody mono">{t.content.join("\n")}</div>}
             </div>
           );
