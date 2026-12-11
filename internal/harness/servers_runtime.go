@@ -384,6 +384,7 @@ func (h *Harness) unmarkStarting(id string, gen uint64) {
 // one-shot run, whose single task should have every tool it was started
 // with; an interactive session never waits.
 func (h *Harness) WaitServers(ctx context.Context) {
+	wait := pollBackoff()
 	for {
 		h.srvMu.Lock()
 		n := len(h.starting)
@@ -394,7 +395,7 @@ func (h *Harness) WaitServers(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(100 * time.Millisecond):
+		case <-time.After(wait()):
 		}
 	}
 }
@@ -714,8 +715,15 @@ func (sh startHost) LSPSwitches() []string {
 // waitServerTools blocks until the named server has reported at least one tool,
 // its discovery has failed, or timeout. Discovery is async — StartServer
 // returning nil only means the handshake worked.
+//
+// mcpmgr has no ready signal to wait on, so this polls, first after 5 ms
+// and doubling to 200 ms (pollBackoff). A flat 200 ms made every server
+// start take at least that though a local server's discovery takes a few
+// ms: a session's start waited it (serverGrace), and so did every test
+// that starts a server (docs/notes/test-times.md, 2026-12-11).
 func waitServerTools(ctx context.Context, mgr *mcpmgr.Manager, id string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
+	wait := pollBackoff()
 	for {
 		if err := mgr.ServerReadyErr(id); err != nil {
 			return err
@@ -740,8 +748,20 @@ func waitServerTools(ctx context.Context, mgr *mcpmgr.Manager, id string, timeou
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(200 * time.Millisecond):
+		case <-time.After(wait()):
 		}
+	}
+}
+
+// pollBackoff is a poll's waits: 5 ms first, doubling to 200 ms. A state
+// that settles in a few ms is seen in a few, and one that takes seconds is
+// looked at no more often than a flat 200 ms poll would.
+func pollBackoff() func() time.Duration {
+	d := 5 * time.Millisecond
+	return func() time.Duration {
+		cur := d
+		d = min(2*d, 200*time.Millisecond)
+		return cur
 	}
 }
 
