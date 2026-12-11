@@ -176,6 +176,36 @@ A goal can name a different agent or model than the default.
 note), one for context (a project). Models: local for background passes,
 a stronger one per goal when the person chooses.
 
+## A new account, from empty
+
+Carl 2026-12-11: "What exists for a new account? I would, for me, start
+empty." What a person has, in order:
+
+1. **The system** (app.dun, first visit): this device's key, TOTP, a
+   name. No hosts yet; the app shows "Add a host" with the install line.
+2. **A host**: its agents as found on it (dun, Claude Code, Codex, … —
+   whatever the install finds or the person adds), the browser, its
+   terminal and files. No MCP servers but the gateway's own (the browser),
+   no rules. Everything from here works without the organizer: sessions,
+   terminals, the browser.
+3. **The organizer, on first open** ("Start your organizer", choosing
+   the host and the agent): the folder is made with a skeleton and
+   nothing in it about the person:
+   `me/profile.md` (headings only), empty `projects/`, `goals/`,
+   `notes/`, the three role prompts as defaults, and the organizer's
+   session opened in it. Its first message offers, never assumes: tell it
+   about yourself and what you're working on, or add a first goal, or
+   just start working and let it learn from sessions.
+4. **Learning starts with use**: consolidation after sessions proposes
+   project notes for the folders the person works in, and facts about
+   them for their approval.
+
+**Import is opt-in and per source**, offered in the organizer, never at
+setup: find projects on a host (git repos, folders with past sessions)
+as proposed project notes; read existing notes (an Obsidian vault,
+CLAUDE.md and memory files, para's data, aw4); each lands as proposals
+to accept. Carl's own start: empty.
+
 ## Build order
 
 1. The vault format on its host; the indexer for
@@ -201,9 +231,7 @@ a stronger one per goal when the person chooses.
 3. **Profile facts**: always ask before recording something about you,
    or record and show in a daily digest you can correct?
 4. ~~Vault sync~~: none; the folder lives on one host (Carl).
-5. **Import**: start from existing material (para's data, CLAUDE.md /
-   memory files, aw4 history, dun's memory notes), or start empty and
-   learn?
+5. ~~Import~~: start empty; import is opt-in per source, later (Carl).
 
 ## Earlier draft (2026-12-10): the goal engine
 
