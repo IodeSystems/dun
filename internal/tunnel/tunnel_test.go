@@ -30,7 +30,18 @@ func (p *pipeEnd) ReadMessage() ([]byte, error) {
 	case b := <-p.in:
 		return b, nil
 	case <-p.done:
-		return nil, errors.New("closed")
+		// What was written before the close is read first, as on a real
+		// connection. A select picks among ready cases at random, so a
+		// message the peer wrote and then closed after (a session's
+		// close frame) was lost about one time in two once both were
+		// ready: TestMuxRefusesEvenIDsAndBadFrames then waited out its
+		// deadline (2026-12-11, under load).
+		select {
+		case b := <-p.in:
+			return b, nil
+		default:
+			return nil, errors.New("closed")
+		}
 	}
 }
 

@@ -709,9 +709,18 @@ func TestBrowserVideo(t *testing.T) {
 	v2 := dialRaw(t, hs.URL, info.ID)
 	v2.until("a screencast frame", func(m rawMsg) bool { return m.kind() == 1 })
 	v.until("video still", func(m rawMsg) bool { return m.kind() == 2 })
-	bw.mu.Lock()
-	st := bw.stats
-	bw.mu.Unlock()
+	// A frame is counted sent after its write returns, so the desk can
+	// hold it before the count moves: wait for the count, not a moment
+	// (CastSent read 0 under load, 2026-12-11).
+	var st winStats
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		bw.mu.Lock()
+		st = bw.stats
+		bw.mu.Unlock()
+		if (st.VideoChunks != 0 && st.VideoKeys >= 2 && st.VideoBytes != 0 && st.CastSent != 0) || time.Now().After(deadline) {
+			break
+		}
+	}
 	if st.VideoChunks == 0 || st.VideoKeys < 2 || st.VideoBytes == 0 || st.CastSent == 0 {
 		t.Errorf("stats: %+v", st)
 	}
