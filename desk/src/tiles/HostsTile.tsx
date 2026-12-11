@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from "react";
 import { openBrowser } from "../browser/open";
-import { connKey, type HostInfo } from "../hosts";
+import { connKey, modelSetupAction, type AgentInfo, type HostInfo } from "../hosts";
 import * as store from "../store";
 import { openTerminal } from "../term/open";
 
@@ -69,34 +69,99 @@ function HostSection({ h, conns }: { h: HostInfo; conns: Record<string, string> 
       )}
       {h.reachable && h.agents.length === 0 && <p className="muted">No agents. Add them to agents.json on {h.name} (dun-acp agents shows where).</p>}
       {h.agents.map((a) => (
-        <AgentRow key={a.name} host={h.name} name={a.name} state={conns[connKey(h.name, a.name)] ?? (a.running ? "running" : "not started")} home={h.home ?? ""} disabled={!h.reachable} />
+        <AgentRow key={a.name} host={h.name} a={a} state={conns[connKey(h.name, a.name)] ?? (a.running ? "running" : "not started")} home={h.home ?? ""} disabled={!h.reachable} />
       ))}
     </section>
   );
 }
 
-function AgentRow({ host, name, state, home, disabled }: { host: string; name: string; state: string; home: string; disabled: boolean }) {
+function AgentRow({ host, a, state, home, disabled }: { host: string; a: AgentInfo; state: string; home: string; disabled: boolean }) {
+  const name = a.name;
   const [cwd, setCwd] = useState(store.lastCwd(host, name) || home);
+  // The desk's cue for "Set up a model": a dun agent whose host has no
+  // model (hosts.ts modelSetupAction) — never for a configured one, never
+  // for another agent.
+  const setup = modelSetupAction(a);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [url, setUrl] = useState("");
+  const [key, setKey] = useState("");
+  const [model, setModel] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
   const start = () => {
     const dir = cwd.trim();
     if (!dir) return;
     store.rememberCwd(host, name, dir);
     void store.startSession(host, name, dir, "right");
   };
+  // The form is component state only: the key never enters the store or
+  // localStorage, and every field — the key included — is dropped on save,
+  // cancel, or failure.
+  const closeSetup = () => {
+    setSetupOpen(false);
+    setUrl("");
+    setKey("");
+    setModel("");
+    setErr(null);
+  };
+  const saveSetup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr(null);
+    const problem = await store.setupModel(host, url.trim(), key.trim(), model.trim());
+    setBusy(false);
+    if (problem) {
+      setKey("");
+      setErr(problem);
+      return;
+    }
+    closeSetup();
+  };
   const id = `cwd-${host}-${name}`;
   return (
-    <form
-      className="agent"
-      onSubmit={(e) => {
-        e.preventDefault();
-        start();
-      }}
-    >
+    <div className="agent">
       <div className="agentHead">
         <strong>{name}</strong>
         <span className="muted small">{state}</span>
       </div>
-      <div className="agentNew">
+      {setup && (
+        <div className="agentSetup">
+          {!setupOpen ? (
+            <button type="button" className="tbtn" disabled={disabled} onClick={() => setSetupOpen(true)} title={`Set up ${name}'s model from the desk — provider, key, model — no terminal on ${host} needed`}>
+              Set up a model
+            </button>
+          ) : (
+            <form className="agentNew setupForm" onSubmit={saveSetup}>
+              <label className="sr" htmlFor={`setup-url-${host}-${name}`}>
+                Provider URL for {name} on {host}
+              </label>
+              <input id={`setup-url-${host}-${name}`} className="mono" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://provider endpoint" required />
+              <label className="sr" htmlFor={`setup-key-${host}-${name}`}>
+                Key for {name} on {host} (optional)
+              </label>
+              <input id={`setup-key-${host}-${name}`} className="mono" type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="key (optional)" autoComplete="off" />
+              <label className="sr" htmlFor={`setup-model-${host}-${name}`}>
+                Model for {name} on {host}
+              </label>
+              <input id={`setup-model-${host}-${name}`} className="mono" value={model} onChange={(e) => setModel(e.target.value)} placeholder="model" required />
+              <button type="submit" disabled={busy || !url.trim() || !model.trim()}>
+                {busy ? "Saving…" : "Save"}
+              </button>
+              <button type="button" onClick={closeSetup}>
+                Cancel
+              </button>
+              {err && <span className="hostErr small">{err}</span>}
+            </form>
+          )}
+        </div>
+      )}
+      <form
+        className="agentNew"
+        onSubmit={(e) => {
+          e.preventDefault();
+          start();
+        }}
+      >
         <label className="sr" htmlFor={id}>
           Working directory for {name} on {host}
         </label>
@@ -104,7 +169,7 @@ function AgentRow({ host, name, state, home, disabled }: { host: string; name: s
         <button type="submit" disabled={disabled}>
           New session
         </button>
-      </div>
-    </form>
+      </form>
+    </div>
   );
 }

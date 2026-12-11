@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { agentURL } from "./acp";
-import { connKey, fileKey, filesHostOf, hostPath, matchHost, migrateWins, sessionKey, winSessionKey, winTitle, wsURL } from "./hosts";
+import { connKey, fileKey, filesHostOf, hostPath, matchHost, migrateWins, modelSetupAction, sessionKey, winSessionKey, winTitle, wsURL, type AgentInfo } from "./hosts";
 import { newSession } from "./session";
 
 describe("host addressing", () => {
@@ -65,6 +65,31 @@ describe("a saved desk", () => {
   it("drops what is not a window", () => {
     expect(migrateWins({ x: null, y: 3 } as any, "desk")).toEqual({});
     expect(migrateWins(undefined as any, "desk")).toEqual({});
+  });
+});
+
+describe("the setup-model action for an unconfigured dun agent", () => {
+  const agent = (dun?: AgentInfo["dun"]): AgentInfo => ({ name: "dun", running: false, dun });
+
+  it("is offered for a dun agent whose host has no model", () => {
+    const status = { configured: false, setup: true };
+    expect(modelSetupAction(agent(status))).toEqual(status);
+  });
+
+  it("is not offered for a dun agent that is configured", () => {
+    expect(modelSetupAction(agent({ configured: true, setup: false, provider: "api.example.com", model: "m", keySet: true }))).toBe(null);
+  });
+
+  it("is not offered for an agent that is not dun's", () => {
+    expect(modelSetupAction({ name: "claude-code", running: true })).toBe(null);
+  });
+
+  it("is not offered on a contradictory row (setup set, a model configured)", () => {
+    expect(modelSetupAction(agent({ configured: true, setup: true }))).toBe(null);
+  });
+
+  it("submits host-routed, so a relay-only host works", () => {
+    expect(hostPath("box", "setup-model")).toBe("/h/box/setup-model");
   });
 });
 

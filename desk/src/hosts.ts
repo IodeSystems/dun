@@ -10,6 +10,32 @@ export interface AgentInfo {
   name: string;
   running: boolean;
   initialize?: any;
+  /** A dun agent's model state (gateway internal/acpgw/dunmodel.go). Never
+   * carries the key — only keySet, whether one is saved. */
+  dun?: DunModelStatus;
+}
+
+/** One host's dun model state, as /agents reports it for a dun agent. */
+export interface DunModelStatus {
+  configured: boolean;
+  /** True exactly when the agent is dun's and has no model: the desk's cue
+   * to offer a runnable "Set up a model" action. */
+  setup: boolean;
+  provider?: string;
+  model?: string;
+  keySet?: boolean;
+}
+
+/**
+ * The "Set up a model" action for an agent, if the desk offers one: only a
+ * dun agent on a host with no model saved. Null for a configured dun agent
+ * and for every other agent — the desk never offers it where `dun --setup`
+ * on the host would be the only way, or no way at all, needed. The desk
+ * trusts the gateway's setup flag but re-checks it against configured, so a
+ * contradictory row never offers the action.
+ */
+export function modelSetupAction(a: AgentInfo): DunModelStatus | null {
+  return a.dun && a.dun.setup && !a.dun.configured ? a.dun : null;
 }
 
 /** One row of the gateway's /hosts: this host first, then the others. */
