@@ -1,3 +1,4 @@
 # Packages approved by the owner although their license is not on the
 # allow-list in main.go. One "<name> <reason>" per line: a Go module path or an
 # npm package name. Empty means none.
+elkjs Dual-licensed EPL-2.0 OR GPL-3.0; taken under EPL-2.0 (Carl, 2026-12-11). EPL-2.0 is file-level copyleft: it binds elkjs's own files only, not the desk that bundles it. Ship its notice and point to its source (https://github.com/kieler/elkjs). Pulled in by mermaid's ELK layout in dun-acp's desk.
