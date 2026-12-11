@@ -217,8 +217,8 @@ agents to your existing system."
   The relay reports the counters to the account's devices inside its own
   control messages (not the tunnel: they are the relay's numbers, signed
   by it).
-- **Tiers** (the pay angle): free (the limits above; no browser video
-  relayed, which still works on a local or direct path), paid (higher
+- **Tiers** (the pay angle): free (the limits above; browser windows as
+  a screencast paced to fit them, video on a local or direct path), paid (higher
   limits, video), self-hosted (its owner's limits). Billing is later and
   outside the relay's data path.
 - **Carl's own account**: unlimited, the same protocol as everyone's.
@@ -226,7 +226,7 @@ agents to your existing system."
 ## Open questions
 
 1. ~~The desk origin~~: `app.dun.iodesystems.com`, hostless (Carl, "Sure").
-2. ~~Free-tier limits~~: daily total and burst kbps, starting at 100 MB/day, 256 kbps + 2 MB burst; uploads and transfers count the same. ~~Video~~: browser video is not carried by the free relay; it works on the local and direct paths, and relayed on paid and self-hosted relays (Carl 2026-12-11). On the free relay the desk falls back to the screencast at a low rate, or says why it shows none.
+2. ~~Free-tier limits~~: daily total and burst kbps, starting at 100 MB/day, 256 kbps + 2 MB burst; uploads and transfers count the same. ~~Video~~: browser video is not carried by the free relay; it works on the local and direct paths, and relayed on paid and self-hosted relays (Carl 2026-12-11). On the free relay a browser window shows the screencast, frame-rate limited to fit the thresholds (Carl 2026-12-11): the gateway paces frames to a share of the burst rate left after the session's other traffic and to what remains of the daily total, lowering quality first, then frames per second (down to a frame on change, then one every few seconds); the window shows its current rate and why ("free relay: 2 fps"). A local or direct path lifts the limit at once.
 3. ~~Pairing~~: short codes, wormhole style, with the QR as the same code.
 4. ~~Accounts~~: a system (signed list of a person's devices and hosts); the relay account is the system's.
 5. Deploying `dun-relay` to hz (public) needs Carl's go-ahead.
