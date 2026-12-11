@@ -5531,9 +5531,24 @@ Not built yet; the design to build from.
     dund's mcp socket, so a server is one connection across sessions.
     dund's owner token never reaches an agent; the gateway's session
     token stands in for it.
-- **What the model sees**: inline servers as tools, and for mcpx only a
-  short note the gateway puts ahead of the session's first prompt (ACP
-  prompt prefixing) saying `dunctl mcp` lists and calls its servers. The
-  desk shows the person's words, not the note. dun gets no note (it
-  already tells its model) and runs its own global and project layers:
-  the gateway hands it the session layer and the browser server only.
+- **What the model sees**: inline servers as tools, and the session's
+  instructions: the mcpx note (`dunctl mcp` lists and calls its servers)
+  and the person's rules. Carl: "The tool inclusion should be like the
+  system prompt … sensible harnesses would re render it before the
+  compaction summary." So they go into the agent's system prompt where
+  the agent takes an addition, which it re-renders every request and so
+  keeps past compaction. ACP has no system-prompt field; each agent's
+  entry in `agents.json` says its route: a `_meta` key in `session/new`,
+  a command-line flag or an env var (one process per session makes the
+  last two per session), or none. Routes to verify from each adapter's
+  source before relying on them: Claude Code's adapter (`_meta`; the CLI
+  has `--append-system-prompt`), Codex (`-c` instructions), Gemini
+  (`GEMINI_SYSTEM_MD` replaces rather than adds). With no route the
+  gateway prefixes the session's first prompt and again after a rebuild
+  or reload; the desk shows the person's words, not the prefix.
+- **Rules** (Carl 2026-12-11, yes): text for the agent at global, project
+  and session scope, layered like the servers, rendered with the mcpx
+  note by the same route. Short by design: they ride every request.
+- **dun** gets no note (it already tells its model) and runs its own
+  global and project layers: the gateway hands it the session layer, the
+  session's rules and the browser server only.
