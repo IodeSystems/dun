@@ -6,6 +6,7 @@
 import { hostPath } from "../hosts";
 import * as store from "../store";
 import * as wm from "../wm";
+import { gwFetch } from "../net";
 
 export type TermWin = Extract<store.Win, { kind: "terminal" }>;
 
@@ -98,7 +99,7 @@ export function tabKey(e: KeyboardEvent, id: string, mac = navigator.platform.st
 
 /** Ends a shell on its host. */
 export function endShell(host: string, shell: string) {
-  void fetch(termPath(host, "shell?id=" + encodeURIComponent(shell)), { method: "DELETE", credentials: "same-origin", keepalive: true }).catch(() => {});
+  void gwFetch(termPath(host, "shell?id=" + encodeURIComponent(shell)), { method: "DELETE", credentials: "same-origin", keepalive: true }).catch(() => {});
 }
 
 /** The tile's hook: a window closed, so its client goes (TerminalTile.tsx). */

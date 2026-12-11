@@ -20,6 +20,8 @@ import { HostsTile } from "./tiles/HostsTile";
 import { newTab } from "./term/open";
 import { SessionTile } from "./tiles/SessionTile";
 import * as wm from "./wm";
+import * as hostless from "./relay/app";
+import { Dialogs, Onboard } from "./relay/ui";
 
 const EditorTile = lazy(() => import("./editor/EditorTile")); // CodeMirror loads with the first editor
 const TerminalTile = lazy(() => import("./term/TerminalTile")); // xterm, with the first terminal
@@ -41,9 +43,16 @@ export function App() {
       mq.removeEventListener("change", m);
     };
   }, []);
+  const hl = hostless.useHostless((s) => s.on && s.phase);
+  if (hl === "setup") return <Onboard />;
   if (authed === false) return <Login />;
   if (authed === null) return <div className="center muted">{error ?? "Connecting to the gateway…"}</div>;
-  return phone ? <Phone /> : <Desk />;
+  return (
+    <>
+      {phone ? <Phone /> : <Desk />}
+      {hl === "ready" && <Dialogs />}
+    </>
+  );
 }
 
 function Login() {

@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -41,10 +42,13 @@ const usage = `dun-acp: a desk of ACP agents on many hosts.
       With --relay URL (or the relay it was paired through), the host
       also dials that relay, so its system's devices reach it from
       anywhere through an end-to-end encrypted tunnel (docs/relay.md).
-  dun-acp serve --hostless [--addr 127.0.0.1:7477] [--desk DIR] [--origin URL]...
+  dun-acp serve --hostless [--addr 127.0.0.1:7477] [--public-url URL] [--desk DIR]
+                [--metrics-token-file FILE] [--origin URL]...
       Run the app with no host of its own: the desk and the relay
-      (mailboxes, pairing) at /relay/..., and /install.sh for new hosts.
-      It holds no keys and sees no content.
+      (mailboxes, pairing) at /relay/..., /install.sh for new hosts,
+      /healthz, and /metrics (with a bearer token). It holds no keys and
+      sees no content. Self-host it at any address (docs/relay.md
+      "Self-hosting").
   dun-acp pair CODE --relay URL [--name NAME]
       Join this host to a system: CODE is what the app shows under "Add a
       host"; the app confirms with the system's authenticator code.
@@ -137,10 +141,12 @@ func serve(dir string, args []string) error {
 	fs.StringVar(&oc.GroupsClaim, "oidc-groups-claim", "groups", "the ID token's claim that holds the groups")
 	fs.StringVar(&oc.Redirect, "oidc-redirect", "", "the callback the provider sends people back to (default: /auth/callback on the address the browser used)")
 	hostless := fs.Bool("hostless", false, "run the app with no host of its own: the desk and the relay (docs/relay.md)")
+	publicURL := fs.String("public-url", "", "--hostless: the app's public URL (https://dun.example.org); default: from each request, honouring X-Forwarded-Proto/Host")
+	metricsTokenFile := fs.String("metrics-token-file", "", "--hostless: a file holding the bearer token /metrics requires (no file: /metrics is off)")
 	relayURL := fs.String("relay", "", "dial this relay as a host of its system (default: the relay it was paired through; \"off\": none)")
 	_ = fs.Parse(args)
 	if *hostless {
-		return serveHostless(*addr, *desk, origins)
+		return serveHostless(*addr, *desk, origins, *publicURL, *metricsTokenFile)
 	}
 	if err := oc.Check(); err != nil {
 		return err
@@ -322,9 +328,25 @@ func startLink(ctx context.Context, dir, relayURL, self, token string) error {
 }
 
 // serveHostless is serve --hostless: the desk and the relay, no agents.
-func serveHostless(addr, desk string, origins []string) error {
+func serveHostless(addr, desk string, origins []string, publicURL, metricsTokenFile string) error {
 	rs := relay.New(log.Printf)
 	rs.Origins = origins
+	if publicURL != "" {
+		u, err := url.Parse(publicURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || (u.Path != "" && u.Path != "/") {
+			return fmt.Errorf("--public-url %q: an http(s) URL with no path, e.g. https://dun.example.org", publicURL)
+		}
+		rs.PublicURL = strings.TrimRight(publicURL, "/")
+	}
+	if metricsTokenFile != "" {
+		b, err := os.ReadFile(metricsTokenFile)
+		if err != nil {
+			return fmt.Errorf("--metrics-token-file: %w", err)
+		}
+		if rs.MetricsToken = strings.TrimSpace(string(b)); len(rs.MetricsToken) < 16 {
+			return errors.New("--metrics-token-file: the token is shorter than 16 characters")
+		}
+	}
 	var d http.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "the desk is not built in (make desk; or serve --desk DIR)", http.StatusNotFound)
 	})
@@ -348,7 +370,11 @@ func serveHostless(addr, desk string, origins []string) error {
 		return err
 	}
 	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
-	log.Printf("dun-acp: hostless at http://%s: the desk, the relay (/relay/), /install.sh", ln.Addr())
+	pub := rs.PublicURL
+	if pub == "" {
+		pub = "(from each request)"
+	}
+	log.Printf("dun-acp: hostless at http://%s, public URL %s: the desk, the relay (/relay/), /install.sh, /healthz; /metrics %s", ln.Addr(), pub, map[bool]string{true: "on (bearer token)", false: "off"}[rs.MetricsToken != ""])
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	errc := make(chan error, 1)

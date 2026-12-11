@@ -11,10 +11,13 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/iodesystems/dun/internal/acpsys"
 	"github.com/iodesystems/dun/internal/relay"
+	"github.com/iodesystems/dun/internal/tunnel"
 )
 
 // wsConn is a MsgConn over the relay's /relay/pair WebSocket.
 type wsConn struct{ ws *websocket.Conn }
+
+var _ tunnel.Conn = (*wsConn)(nil)
 
 func (c wsConn) ReadMessage() ([]byte, error) {
 	for {

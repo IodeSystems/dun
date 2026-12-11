@@ -8,6 +8,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { hostPath, sessionKey } from "./hosts";
 import type { State } from "./store";
+import { gwFetch } from "./net";
 
 export interface Logged {
   host: string;
@@ -37,7 +38,7 @@ export async function refreshLogged(host: string, force = false): Promise<void> 
   if (!force && Date.now() - (fetched[host] ?? 0) < FRESH_MS) return;
   fetched = { ...fetched, [host]: Date.now() };
   try {
-    const r = await fetch(hostPath(host, "sessions"), { credentials: "same-origin" });
+    const r = await gwFetch(hostPath(host, "sessions"), { credentials: "same-origin" });
     if (!r.ok) return; // an older gateway has no /sessions
     const j = await r.json();
     logged = { ...logged, [host]: (j.sessions ?? []).map((s: Omit<Logged, "host">) => ({ ...s, host })) };

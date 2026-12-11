@@ -11,11 +11,13 @@ package relay
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/subtle"
 	_ "embed"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -67,10 +69,29 @@ type Server struct {
 	Logf func(string, ...any)
 	// Origins a browser page may connect from, beside the relay's own.
 	Origins []string
+	// PublicURL is where people reach the app and relay
+	// (https://dun.example.org); "" derives it from each request (its
+	// Host, and X-Forwarded-Proto / X-Forwarded-Host / Forwarded from a
+	// proxy in front). Nothing in the relay names a fixed domain: anyone
+	// self-hosts it at theirs (docs/relay.md "Self-hosting").
+	PublicURL string
+	// MetricsToken guards /metrics (Authorization: Bearer); "" turns
+	// /metrics off.
+	MetricsToken string
 
 	mu    sync.Mutex
 	hosts map[string]*hostLink
 	pairs *plates
+
+	m metrics
+}
+
+// metrics are the relay's counters: connections and bytes, never who
+// talks to whom or what.
+type metrics struct {
+	hostClaims, hostClaimsBad, deviceConns, deviceRefused atomic.Int64
+	bytesToHost, bytesToDevice                            atomic.Int64
+	plates, platesClaimed, platesUnknown, platesExpired   atomic.Int64
 }
 
 // New makes a relay.
@@ -88,7 +109,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/relay/info":
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode(map[string]any{"relay": 1, "hostless": true})
+		_ = json.NewEncoder(w).Encode(map[string]any{"relay": 1, "hostless": true, "public": s.Public(r)})
+	case r.URL.Path == "/healthz":
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write([]byte("ok\n"))
+	case r.URL.Path == "/metrics":
+		s.serveMetrics(w, r)
 	case r.URL.Path == "/relay/host":
 		s.serveHost(w, r)
 	case strings.HasPrefix(r.URL.Path, "/relay/dev/"):
@@ -106,7 +133,89 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // Handles reports whether path is the relay's.
 func Handles(path string) bool {
-	return strings.HasPrefix(path, "/relay/") || path == "/install.sh"
+	return strings.HasPrefix(path, "/relay/") || path == "/install.sh" || path == "/healthz" || path == "/metrics"
+}
+
+// Public is the app's public URL: PublicURL, else what r says it reached
+// (through a proxy: X-Forwarded-Proto and X-Forwarded-Host, or RFC 7239's
+// Forwarded). The desk shows it in the install line, so a code always
+// travels with its relay.
+func (s *Server) Public(r *http.Request) string {
+	if s.PublicURL != "" {
+		return strings.TrimRight(s.PublicURL, "/")
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	host := r.Host
+	if p, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Proto"), ","); strings.TrimSpace(p) != "" {
+		scheme = strings.ToLower(strings.TrimSpace(p))
+	}
+	if h, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Host"), ","); strings.TrimSpace(h) != "" {
+		host = strings.TrimSpace(h)
+	}
+	first, _, _ := strings.Cut(r.Header.Get("Forwarded"), ",")
+	for _, kv := range strings.Split(first, ";") {
+		k, v, _ := strings.Cut(strings.TrimSpace(kv), "=")
+		v = strings.Trim(v, `"`)
+		switch strings.ToLower(k) {
+		case "proto":
+			scheme = strings.ToLower(v)
+		case "host":
+			host = v
+		}
+	}
+	if scheme != "https" {
+		scheme = "http"
+	}
+	return scheme + "://" + host
+}
+
+func (s *Server) serveMetrics(w http.ResponseWriter, r *http.Request) {
+	if s.MetricsToken == "" {
+		http.NotFound(w, r)
+		return
+	}
+	got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if subtle.ConstantTimeCompare([]byte(got), []byte(s.MetricsToken)) != 1 {
+		http.Error(w, "a bearer token is required", http.StatusUnauthorized)
+		return
+	}
+	s.mu.Lock()
+	hosts := len(s.hosts)
+	devices := 0
+	for _, h := range s.hosts {
+		h.mu.Lock()
+		devices += len(h.chans)
+		h.mu.Unlock()
+	}
+	s.mu.Unlock()
+	s.pairs.mu.Lock()
+	open := len(s.pairs.open)
+	s.pairs.mu.Unlock()
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+	m := &s.m
+	for _, l := range []struct {
+		name, kind, help string
+		v                int64
+	}{
+		{"dun_relay_hosts_connected", "gauge", "Hosts on the relay now.", int64(hosts)},
+		{"dun_relay_devices_connected", "gauge", "Device channels open now.", int64(devices)},
+		{"dun_relay_nameplates_open", "gauge", "Pairing codes waiting now.", int64(open)},
+		{"dun_relay_host_claims_total", "counter", "Mailbox claims that verified.", m.hostClaims.Load()},
+		{"dun_relay_host_claims_bad_total", "counter", "Mailbox claims that did not verify.", m.hostClaimsBad.Load()},
+		{"dun_relay_device_connections_total", "counter", "Device connections to a connected host.", m.deviceConns.Load()},
+		{"dun_relay_device_refused_total", "counter", "Device connections refused (host offline, too many).", m.deviceRefused.Load()},
+		{"dun_relay_bytes_to_host_total", "counter", "Bytes relayed from devices to hosts.", m.bytesToHost.Load()},
+		{"dun_relay_bytes_to_device_total", "counter", "Bytes relayed from hosts to devices.", m.bytesToDevice.Load()},
+		{"dun_relay_nameplates_total", "counter", "Pairing codes allocated.", m.plates.Load()},
+		{"dun_relay_nameplates_claimed_total", "counter", "Pairing codes claimed.", m.platesClaimed.Load()},
+		{"dun_relay_nameplates_unknown_total", "counter", "Claims of no such code.", m.platesUnknown.Load()},
+		{"dun_relay_nameplates_expired_total", "counter", "Pairing codes that expired unclaimed.", m.platesExpired.Load()},
+	} {
+		fmt.Fprintf(w, "# HELP %s %s\n# TYPE %s %s\n%s %d\n", l.name, l.help, l.name, l.kind, l.name, l.v)
+	}
 }
 
 // InstallScript is install.sh.
@@ -125,6 +234,9 @@ func (s *Server) originOK(r *http.Request) bool {
 		return false
 	}
 	if strings.EqualFold(u.Host, r.Host) {
+		return true
+	}
+	if p, err := url.Parse(s.Public(r)); err == nil && strings.EqualFold(u.Host, p.Host) {
 		return true
 	}
 	for _, a := range s.Origins {
@@ -278,6 +390,7 @@ func (s *Server) serveHost(w http.ResponseWriter, r *http.Request) {
 		!ed25519.Verify(ed25519.PublicKey(key), append([]byte(ClaimLabel), nonce...), sig) {
 		_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(4401, "bad claim"), time.Now().Add(time.Second))
 		_ = ws.Close()
+		s.m.hostClaimsBad.Add(1)
 		s.Logf("relay: a host's claim did not verify")
 		return
 	}
@@ -300,6 +413,7 @@ func (s *Server) serveHost(w http.ResponseWriter, r *http.Request) {
 	if err := ws.WriteJSON(map[string]string{"t": "ok", "mailbox": mb}); err != nil {
 		h.shut()
 	}
+	s.m.hostClaims.Add(1)
 	s.Logf("relay: host %s connected", short(mb))
 	go h.writer()
 	keepAlive(ws, &h.wmu, h.done)
@@ -411,6 +525,7 @@ func (d *devLink) writer() {
 				return
 			}
 			d.outN.Add(int64(len(b)))
+			d.h.s.m.bytesToDevice.Add(int64(len(b)))
 		}
 	}
 }
@@ -432,6 +547,7 @@ func (s *Server) serveDevice(w http.ResponseWriter, r *http.Request, mb string) 
 	h := s.hosts[mb]
 	s.mu.Unlock()
 	if h == nil {
+		s.m.deviceRefused.Add(1)
 		_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(4404, "host offline"), time.Now().Add(time.Second))
 		_ = ws.Close()
 		return
@@ -451,6 +567,7 @@ func (s *Server) serveDevice(w http.ResponseWriter, r *http.Request, mb string) 
 	if !h.send(linkFrame(OpOpen, d.ch, nil)) {
 		d.shut()
 	}
+	s.m.deviceConns.Add(1)
 	s.Logf("relay: device channel %d on %s opened", d.ch, short(mb))
 	go d.writer()
 	keepAlive(ws, &d.wmu, d.done)
@@ -478,6 +595,7 @@ func (s *Server) serveDevice(w http.ResponseWriter, r *http.Request, mb string) 
 			return
 		}
 		d.in.Add(int64(len(b)))
+		s.m.bytesToHost.Add(int64(len(b)))
 		if !h.send(linkFrame(OpData, d.ch, b)) {
 			return
 		}

@@ -35,7 +35,8 @@ func TestHostClaimAndDeviceFrames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ch, err := h.Accept()
+	var ch *Channel // the host's end, the tunnel.Conn the Noise tunnel runs over
+	ch, err = h.Accept()
 	if err != nil {
 		t.Fatal(err)
 	}

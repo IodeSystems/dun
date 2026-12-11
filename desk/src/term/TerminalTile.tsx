@@ -16,6 +16,7 @@ import { wsURL } from "../hosts";
 import * as store from "../store";
 import { exitLabel } from "./ansi";
 import { endShell, hooks, setShell, setTitle, tabKey, termPath, type TermWin } from "./open";
+import { gwFetch, gwSocket } from "../net";
 
 type Phase = "starting" | "open" | "reconnecting" | "exited" | "gone" | "failed";
 
@@ -126,7 +127,7 @@ class Client {
     let shell = w.shell;
     if (shell) {
       // Is it still there? A gateway that restarted has none.
-      const r = await fetch(termPath(w.host, "shell?id=" + encodeURIComponent(shell)), { credentials: "same-origin" }).catch(() => null);
+      const r = await gwFetch(termPath(w.host, "shell?id=" + encodeURIComponent(shell)), { credentials: "same-origin" }).catch(() => null);
       if (r && r.status === 404) {
         this.term.write("\x1b[2mThe shell this window had is gone (the gateway restarted, or it ended long ago). Starting a new one…\x1b[0m\r\n");
         shell = undefined;
@@ -137,7 +138,7 @@ class Client {
       }
     }
     if (!shell) {
-      const r = await fetch(termPath(w.host, "shell"), {
+      const r = await gwFetch(termPath(w.host, "shell"), {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -161,7 +162,7 @@ class Client {
   }
 
   private connect(host: string, shell: string) {
-    const ws = new WebSocket(wsURL(termPath(host, "shell/ws?id=" + encodeURIComponent(shell))));
+    const ws = gwSocket(wsURL(termPath(host, "shell/ws?id=" + encodeURIComponent(shell))));
     ws.binaryType = "arraybuffer";
     this.ws = ws;
     ws.onmessage = (e) => {

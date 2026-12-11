@@ -8,6 +8,7 @@ import { fileKey, hostPath, wsURL } from "../hosts";
 import * as store from "../store";
 import * as wm from "../wm";
 import { hooks } from "./state";
+import { gwFetch } from "../net";
 
 export type EditorWin = Extract<store.Win, { kind: "editor" }>;
 
@@ -112,7 +113,7 @@ export function fsPath(host: string, route: string): string {
 }
 
 async function call(host: string, route: string, init?: RequestInit): Promise<Response> {
-  const r = await fetch(fsPath(host, route), { credentials: "same-origin", ...init });
+  const r = await gwFetch(fsPath(host, route), { credentials: "same-origin", ...init });
   if (r.status === 401) store.set({ authed: false });
   return r;
 }

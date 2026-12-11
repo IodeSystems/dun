@@ -1,0 +1,106 @@
+// The live cross-implementation test: this desk code against the Go host
+// (internal/hostlink/interop, built here with go). The desk creates a
+// system, issues a pairing code through the Go relay; the Go host claims it
+// (CPace between @noble/curves and filippo.io/cpace), checks the desk's
+// signed entries and TOTP code, and goes on the relay; then the desk opens
+// a Noise tunnel to it (WebCrypto against flynn/noise), calls its gateway
+// over HTTP and a WebSocket, drops the connection and resumes. Skipped
+// when no go toolchain is found.
+
+import { afterAll, describe, expect, it } from "vitest";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { existsSync, mkdtempSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { fromB64 } from "./bytes";
+import { generate } from "./devkey";
+import { createSystem, issuerPending, hostsOf, type SysCall } from "./flows";
+import { issue } from "./pair";
+import { hotp, totpCounter, verifyList } from "./system";
+import { HostTunnel, TunnelSocket, tunnelFetch } from "./tunnel";
+
+const repo = resolve(__dirname, "../../..");
+const goBin = [process.env.GO, join(homedir(), ".local/go/bin/go"), "/usr/local/go/bin/go", "go"].find((g) => g && (g === "go" ? spawnSync("go", ["version"]).status === 0 : existsSync(g)));
+
+let proc: ChildProcess | null = null;
+afterAll(() => {
+  proc?.stdin?.end();
+  proc?.kill();
+});
+
+const until = async (f: () => boolean, ms = 10000) => {
+  for (let t = 0; t < ms; t += 20) {
+    if (f()) return;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw new Error("timed out");
+};
+
+describe.skipIf(!goBin)("live against the Go host", () => {
+  it("pairs, tunnels, and resumes", { timeout: 180_000 }, async () => {
+    const out = join(mkdtempSync(join(tmpdir(), "dun-interop-")), "interop");
+    const b = spawnSync(goBin!, ["build", "-o", out, "./internal/hostlink/interop"], { cwd: repo, encoding: "utf8" });
+    expect(b.status, b.stderr).toBe(0);
+    proc = spawn(out, [], { stdio: ["pipe", "pipe", "inherit"] });
+    const lines = createInterface({ input: proc.stdout! })[Symbol.asyncIterator]();
+    const nextLine = async () => JSON.parse((await lines.next()).value as string);
+    const { relay } = await nextLine();
+
+    const { keys } = await generate();
+    expect(keys.extractable).toBe(false); // node's WebCrypto has Ed25519 and X25519
+    let { sys, secret } = await createSystem("Interop", "vitest", keys, relay);
+
+    const iss = await issue(relay);
+    proc.stdin!.write(JSON.stringify({ code: iss.code }) + "\n");
+    const ch = await iss.accept();
+    const call: SysCall = async () => {
+      throw new Error("no hosts yet");
+    };
+    const pending = await issuerPending(ch, sys, keys, call, async (s) => {
+      sys = s;
+    });
+    expect(pending.hello.kind).toBe("host");
+    expect(pending.hello.name).toBe("gohost");
+    const code = await hotp(secret, totpCounter(Date.now() / 1000));
+    sys = await pending.confirm(code);
+    expect(sys.totpPending).toBeUndefined();
+    const st = await verifyList(sys.entries);
+    const [host] = await hostsOf(st);
+    expect(host.name).toBe("gohost");
+
+    const ready = await nextLine();
+    expect(ready.mailbox).toBe(host.mailbox);
+    expect(fromB64(ready.dh)).toEqual(host.dh);
+
+    const url = relay.replace(/^http/, "ws") + "/relay/dev/" + host.mailbox;
+    const t = new HostTunnel({ url, hostDH: host.dh, device: keys.dh });
+    const agents = await (await tunnelFetch(t, "/agents")).json();
+    expect(agents.host).toBe("gohost");
+    const list = await (await tunnelFetch(t, "/_sys/list")).json();
+    expect(list.name).toBe("Interop");
+    expect(list.entries.length).toBe(2);
+
+    const ws = new TunnelSocket("tunnel:/echo", t, "/echo");
+    ws.binaryType = "arraybuffer";
+    const got: string[] = [];
+    ws.onmessage = (e) => got.push(typeof e.data === "string" ? e.data : `bin:${(e.data as ArrayBuffer).byteLength}`);
+    await until(() => ws.readyState === 1);
+    ws.send("one");
+    ws.send(new Uint8Array(200_000)); // fragments
+    await until(() => got.length === 2);
+    expect(got).toEqual(["one", "bin:200000"]);
+
+    // The relay connection drops; the tunnel reconnects, a new handshake,
+    // and the session resumes: the WebSocket inside never closed.
+    let closed = false;
+    ws.onclose = () => (closed = true);
+    t.drop();
+    ws.send("while away");
+    await until(() => got.length === 3);
+    expect(got[2]).toBe("while away");
+    expect(closed).toBe(false);
+    expect(t.state).toBe("open");
+    t.stop();
+  });
+});

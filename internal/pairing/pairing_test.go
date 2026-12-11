@@ -5,14 +5,17 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/iodesystems/dun/internal/acpsys"
 	"github.com/iodesystems/dun/internal/relay"
+	"github.com/iodesystems/dun/internal/tunnel"
 )
 
 func TestParseCode(t *testing.T) {
@@ -74,6 +77,8 @@ func make32(b byte) []byte {
 }
 
 func TestPairHost(t *testing.T) {
+	// Allocate and Claim run the CPace exchange over wsConn, the real
+	// /relay/pair WebSocket (a tunnel.Conn), against the real relay.
 	rs := relayServer(t)
 	is, err := Allocate(context.Background(), rs.URL)
 	if err != nil {
@@ -184,5 +189,39 @@ func TestRefusedByIssuer(t *testing.T) {
 	h, _ := acpsys.OpenHost(t.TempDir())
 	if _, err := PairHost(context.Background(), rs.URL, is.Code, "box", h); err == nil || !strings.Contains(err.Error(), "said no") {
 		t.Fatalf("refused: %v", err)
+	}
+}
+
+// wsConn itself: binary frames pass, the relay's text frames are skipped,
+// and its error frame ends the read.
+func TestWSConn(t *testing.T) {
+	up := websocket.Upgrader{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := up.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer ws.Close()
+		_, b, _ := ws.ReadMessage()
+		_ = ws.WriteMessage(websocket.TextMessage, []byte(`{"t":"peer"}`))
+		_ = ws.WriteMessage(websocket.BinaryMessage, b)
+		_ = ws.WriteMessage(websocket.TextMessage, []byte(`{"t":"error","error":"gone"}`))
+		_, _, _ = ws.ReadMessage()
+	}))
+	defer srv.Close()
+	ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c tunnel.Conn = wsConn{ws}
+	defer c.Close()
+	if err := c.WriteMessage([]byte("hi")); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := c.ReadMessage(); err != nil || string(b) != "hi" {
+		t.Fatalf("%q %v", b, err)
+	}
+	if _, err := c.ReadMessage(); err == nil || !strings.Contains(err.Error(), "gone") {
+		t.Fatalf("the relay's error: %v", err)
 	}
 }

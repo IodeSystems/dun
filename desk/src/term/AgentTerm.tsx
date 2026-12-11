@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { hostPath, wsURL } from "../hosts";
 import { exitLabel, plainText } from "./ansi";
 import "./term.css";
+import { gwSocket } from "../net";
 
 const FOLD_LINES = 12; // as the card's other output
 
@@ -47,7 +48,7 @@ export function AgentTerm({ host, id, shown = [] }: { host: string; id: string; 
       if (live && add) setV((x) => ({ ...x, raw: x.raw + add }));
     };
     const connect = () => {
-      ws = new WebSocket(wsURL(hostPath(host, "term/ws?id=" + encodeURIComponent(id))));
+      ws = gwSocket(wsURL(hostPath(host, "term/ws?id=" + encodeURIComponent(id))));
       let hello = false;
       ws.onmessage = (e) => {
         let m: any;

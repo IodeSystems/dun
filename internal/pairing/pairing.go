@@ -29,6 +29,8 @@ import (
 
 	"filippo.io/cpace"
 	"golang.org/x/crypto/hkdf"
+
+	"github.com/iodesystems/dun/internal/tunnel"
 )
 
 // Code is a pairing code.
@@ -100,12 +102,9 @@ func ContextInfo(nameplate int) *cpace.ContextInfo {
 	return cpace.NewContextInfo(IDIssuer, IDClaimer, []byte(label+" nameplate "+strconv.Itoa(nameplate)))
 }
 
-// MsgConn carries the pairing's binary messages (the relay's /relay/pair).
-type MsgConn interface {
-	ReadMessage() ([]byte, error)
-	WriteMessage([]byte) error
-	Close() error
-}
+// MsgConn carries the pairing's binary messages (the relay's /relay/pair):
+// the same message connection the tunnel runs over.
+type MsgConn = tunnel.Conn
 
 // Channel is the pairing's encrypted channel.
 type Channel struct {

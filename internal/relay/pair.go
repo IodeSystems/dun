@@ -178,13 +178,14 @@ func (s *Server) servePair(w http.ResponseWriter, r *http.Request) {
 	_ = ws.SetReadDeadline(time.Time{})
 	switch req.T {
 	case "allocate":
-		n, ok := s.pairs.allocate(e, s.Logf)
+		n, ok := s.pairs.allocate(e, func(f string, a ...any) { s.m.platesExpired.Add(1); s.Logf(f, a...) })
 		if !ok {
 			_ = e.writeJSON(map[string]string{"t": "error", "error": "the relay has too many codes open; try again soon"})
 			e.shut()
 			return
 		}
 		defer s.pairs.drop(n, e)
+		s.m.plates.Add(1)
 		s.Logf("relay: nameplate %d allocated", n)
 		if e.writeJSON(map[string]any{"t": "nameplate", "n": n, "expires": time.Now().Add(PlateTTL).UnixMilli()}) != nil {
 			e.shut()
@@ -196,6 +197,7 @@ func (s *Server) servePair(w http.ResponseWriter, r *http.Request) {
 		if issuer == nil {
 			_ = e.writeJSON(map[string]string{"t": "error", "error": "no such code: it was used, it expired, or it is mistyped"})
 			e.shut()
+			s.m.platesUnknown.Add(1)
 			s.Logf("relay: a claim of an unknown nameplate")
 			return
 		}
@@ -203,6 +205,7 @@ func (s *Server) servePair(w http.ResponseWriter, r *http.Request) {
 		issuer.peer = e
 		issuer.mu.Unlock()
 		e.peer = issuer
+		s.m.platesClaimed.Add(1)
 		s.Logf("relay: nameplate %d claimed", req.N)
 		// The claimer hears first: the issuer starts the exchange as soon
 		// as it hears, and its first message must not overtake the

@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/iodesystems/dun/internal/tunnel"
 )
 
 // HostLink is a host's connection to its relay: devices arrive as
@@ -198,6 +200,8 @@ func (h *HostLink) read() {
 }
 
 // Channel is one device's connection through the relay: a tunnel.Conn.
+var _ tunnel.Conn = (*Channel)(nil)
+
 type Channel struct {
 	h    *HostLink
 	id   uint32

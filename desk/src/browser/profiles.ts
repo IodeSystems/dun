@@ -3,6 +3,7 @@
 // agents allowed to use it without asking. /h/<host>/browser/profiles.
 
 import { hostPath } from "../hosts";
+import { gwFetch } from "../net";
 
 export interface ProfileInfo {
   name: string;
@@ -22,7 +23,7 @@ export interface ProfilesAnswer {
 }
 
 async function call<T>(host: string, path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(hostPath(host, "browser/profiles" + path), { credentials: "same-origin", ...init });
+  const r = await gwFetch(hostPath(host, "browser/profiles" + path), { credentials: "same-origin", ...init });
   if (!r.ok) throw new Error((await r.text()).trim() || `${r.status}`);
   return r.status === 204 ? (undefined as T) : r.json();
 }

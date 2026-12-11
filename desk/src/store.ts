@@ -12,6 +12,8 @@ import { keptOf, reopened, type Kept } from "./sessions";
 import { addNote, applyInfo, applyNotes, applyUpdate, endTurn, newSession, type Note, type Session } from "./session";
 import { blocksOf, held, merged, queuedId, route, steerCaps, steeredNotes, withState, without, type Queued, type SteerCaps } from "./queue";
 import * as wm from "./wm";
+import { gwFetch } from "./net";
+import * as hostless from "./relay/app";
 
 export type { AgentInfo, HostInfo } from "./hosts";
 
@@ -150,7 +152,7 @@ export function rememberCwd(host: string, agent: string, cwd: string) {
 // ---- the gateway
 
 async function api(path: string, init?: RequestInit): Promise<Response> {
-  const r = await fetch(path, { credentials: "same-origin", ...init });
+  const r = await gwFetch(path, { credentials: "same-origin", ...init });
   if (r.status === 401) {
     set({ authed: false });
     throw new Error("not logged in");
@@ -160,7 +162,7 @@ async function api(path: string, init?: RequestInit): Promise<Response> {
 
 export async function loadAuthInfo() {
   try {
-    const r = await fetch("/auth/info", { credentials: "same-origin" });
+    const r = await gwFetch("/auth/info", { credentials: "same-origin" });
     if (r.ok) set({ auth: { oidc: false, session: false, ...(await r.json()) } });
   } catch {
     // an older gateway, or none: the token form is enough
@@ -176,6 +178,17 @@ export async function refreshHosts(): Promise<void> {
 }
 
 export async function boot() {
+  if (await hostless.detect()) {
+    // The hostless app: no gateway of its own; its system's hosts, through
+    // the relay (relay/app.ts). With no system yet, App shows the first
+    // visit (relay/ui.tsx), which calls afterSystem.
+    set({ auth: { oidc: false, session: false } });
+    if (!(await hostless.load())) {
+      set({ authed: true });
+      return;
+    }
+    return afterSystem();
+  }
   await loadAuthInfo();
   try {
     await refreshHosts();
@@ -186,8 +199,15 @@ export async function boot() {
   await loadDesk();
 }
 
+/** The hostless app has a system now (made, joined or loaded): its hosts and the desk. */
+export async function afterSystem() {
+  set({ authed: true });
+  await refreshHosts().catch((e) => set({ error: String(e) }));
+  if (!loaded) await loadDesk();
+}
+
 export async function login(token: string): Promise<string | null> {
-  const r = await fetch("/login", { method: "POST", body: token, credentials: "same-origin" });
+  const r = await gwFetch("/login", { method: "POST", body: token, credentials: "same-origin" });
   if (!r.ok) return (await r.text()) || `login: ${r.status}`;
   set({ authed: null });
   await boot();
@@ -201,7 +221,7 @@ export function signIn() {
 
 // logOut ends the signed-in session and shows the login page.
 export async function logOut() {
-  await fetch("/auth/logout", { method: "POST", credentials: "same-origin" });
+  await gwFetch("/auth/logout", { method: "POST", credentials: "same-origin" });
   location.assign("/");
 }
 

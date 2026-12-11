@@ -3,6 +3,7 @@
 // The gateway's cookie carries the token, so the page never holds it.
 
 import { hostPath, wsURL } from "./hosts";
+import { gwSocket } from "./net";
 
 export type Json = unknown;
 
@@ -90,7 +91,7 @@ export class AcpConn {
 
   private connect() {
     this.setState("connecting");
-    const ws = new WebSocket(this.url);
+    const ws = gwSocket(this.url);
     this.ws = ws;
     ws.onopen = async () => {
       try {
