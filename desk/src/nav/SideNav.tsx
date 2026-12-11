@@ -19,6 +19,8 @@ import { openTerminal } from "../term/open";
 import { useHostsRefresh } from "../tiles/HostsTile";
 import { navModel, newSessionTarget, sessionTip, type NavHost, type NavSession, type NavWin, type NavWinKind } from "./model";
 import "./nav.css";
+import * as hostless from "../relay/app";
+import { SystemNav } from "../relay/ui";
 
 type How = "tab" | "right" | "down";
 
@@ -140,6 +142,8 @@ export function SideNav({ variant, collapsed = false, onDone }: SideNavProps) {
         {m.hosts.map((h) => (
           <HostBlock key={h.name} h={h} how={how} done={done} />
         ))}
+        {hostless.active() && m.hosts.length === 0 && <p className="navNone">No hosts yet. Add one: the app shows the line to run on it.</p>}
+        {hostless.active() && <SystemNav done={done} />}
       </section>
     </div>
   );
@@ -154,6 +158,7 @@ function HostBlock({ h, how, done }: { h: NavHost; how: How; done: (f: () => voi
           {h.name}
         </span>
         {h.self && <span className="navHostSelf">this gateway</span>}
+        {hostless.active() && h.reachable && <span className="navHostSelf" title="Through the relay, end-to-end encrypted">relayed</span>}
         <span className="grow" />
         <button className="navIconBtn" disabled={!h.reachable || !h.home} aria-label={`Terminal on ${h.name}`} title={`Terminal on ${h.name}, in ${h.home || "its home"}`} onClick={done(() => openTerminal(h.name, h.home, how))}>
           <IconTerminal />

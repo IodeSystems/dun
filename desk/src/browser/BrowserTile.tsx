@@ -21,6 +21,7 @@ import { BrowserChooser, ProfileAsk } from "./Profiles";
 import { parseFrame, VideoSink, videoFamilies, videoMeta } from "./stream";
 import { sessionName } from "./Driver";
 import "./browser.css";
+import { gwFetch, gwSocket } from "../net";
 
 export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolean }) {
   const phone = store.useStore((s) => s.phone);
@@ -130,7 +131,7 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
     setMode("img");
     meta.current = null;
     const connect = () => {
-      const w = new WebSocket(wsURL(hostPath(win.host, `browser/windows/${encodeURIComponent(win.browser)}/ws`)));
+      const w = gwSocket(wsURL(hostPath(win.host, `browser/windows/${encodeURIComponent(win.browser)}/ws`)));
       w.binaryType = "arraybuffer";
       ws.current = w;
       setConn("connecting");
@@ -181,7 +182,7 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
         if (!live || ws.current !== w) return;
         setConn("closed");
         try {
-          const r = await fetch(hostPath(win.host, `browser/windows/${encodeURIComponent(win.browser)}`), { credentials: "same-origin" });
+          const r = await gwFetch(hostPath(win.host, `browser/windows/${encodeURIComponent(win.browser)}`), { credentials: "same-origin" });
           if (r.status === 404) {
             if (live) setGone((g) => g || "it closed, or its gateway restarted");
             return;

@@ -1,0 +1,394 @@
+// The hostless app's screens (docs/relay.md "The app, hostless, and adding
+// hosts"): the first visit (create a system with its authenticator, or join
+// one with a code), and the dialogs that add a host or a device by a code.
+// Buttons: the primary action on the right, refusing or going back on the
+// left (Carl's rule).
+
+import { useEffect, useRef, useState } from "react";
+import { renderSVG } from "uqr";
+import * as store from "../store";
+import * as app from "./app";
+import { createSystem, issuerPending, joinAsDevice, type Pending } from "./flows";
+import { claim, issue, WrongCodeError, type Issued } from "./pair";
+import { base32, checkTOTP, otpauthURI, parseCode } from "./system";
+import "./relay.css";
+
+function guessDeviceName(): string {
+  const ua = navigator.userAgent;
+  const browser = /Firefox\//.test(ua) ? "Firefox" : /Edg\//.test(ua) ? "Edge" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser";
+  const os = /Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iOS" : /Mac OS X/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "";
+  return os ? `${browser} on ${os}` : browser;
+}
+
+/** The relay's public address: what it says it is, else this page's origin. */
+export function relayURL(): string {
+  return app.get().publicURL || location.origin;
+}
+
+function Buttons({ children }: { children: React.ReactNode }) {
+  return <div className="sysButtons">{children}</div>;
+}
+
+/** The first visit: no system in this browser yet. */
+export function Onboard() {
+  const [step, setStep] = useState<"choose" | "name" | "totp" | "join">("choose");
+  const [sysName, setSysName] = useState("Personal");
+  const [devName, setDevName] = useState(guessDeviceName);
+  const [made, setMade] = useState<Awaited<ReturnType<typeof createSystem>> | null>(null);
+  const [code, setCode] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState("");
+  const extractable = app.useHostless((s) => s.extractable);
+
+  const make = async () => {
+    setErr(null);
+    const keys = await app.deviceKeys();
+    setMade(await createSystem(sysName.trim(), devName.trim(), keys, relayURL()));
+    setStep("totp");
+  };
+  const finish = async () => {
+    if (!made) return;
+    setErr(null);
+    if (!(await checkTOTP(made.secret, code))) return setErr("That code is not right. Check the authenticator's clock, and type the code it shows now.");
+    await app.adopt(made.sys);
+    made.secret.fill(0);
+    await store.afterSystem();
+  };
+  const join = async () => {
+    const c = parseCode(code);
+    if (!c) return setErr("A code is a number and three words, e.g. 7-guitar-orbit-velvet.");
+    setErr(null);
+    try {
+      setBusy("Connecting…");
+      const ch = await claim(relayURL(), c);
+      setBusy("Confirm on the other device: it asks for the authenticator code.");
+      const keys = await app.deviceKeys();
+      const sys = await joinAsDevice(ch, keys, devName.trim());
+      await app.adopt(sys);
+      await store.afterSystem();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy("");
+    }
+  };
+
+  return (
+    <div className="center sysPage">
+      <div className="sysCard" role="main">
+        <h1>dun</h1>
+        {step === "choose" && (
+          <>
+            <p>This app reaches your hosts through an end-to-end encrypted relay: it carries only ciphertext, and keeps no keys.</p>
+            <p className="muted small">A system is your devices and hosts. Create one on your first device; join it from the others with a code.</p>
+            <Buttons>
+              <button onClick={() => setStep("join")}>Join with a code</button>
+              <button className="primary" onClick={() => setStep("name")} autoFocus>
+                Create a system
+              </button>
+            </Buttons>
+          </>
+        )}
+        {step === "name" && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void make();
+            }}
+          >
+            <label htmlFor="sysName">The system's name</label>
+            <input id="sysName" value={sysName} onChange={(e) => setSysName(e.target.value)} maxLength={64} autoFocus />
+            <label htmlFor="devName">This device's name</label>
+            <input id="devName" value={devName} onChange={(e) => setDevName(e.target.value)} maxLength={64} />
+            <Buttons>
+              <button type="button" onClick={() => setStep("choose")}>
+                Back
+              </button>
+              <button className="primary" type="submit" disabled={!sysName.trim() || !devName.trim()}>
+                Next
+              </button>
+            </Buttons>
+          </form>
+        )}
+        {step === "totp" && made && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void finish();
+            }}
+          >
+            <h2>Set up the authenticator</h2>
+            <p className="small">
+              Every change to the system (a new host, a new device) needs a code from an authenticator app as well as this device. Scan this once; it is not shown again. Keep the authenticator somewhere other than this device if you can.
+            </p>
+            <div className="sysQR" aria-label="The authenticator's QR code" dangerouslySetInnerHTML={{ __html: renderSVG(otpauthURI(made.sys.name, made.secret), { ecc: "M", border: 2 }) }} />
+            <details className="small">
+              <summary>Can't scan it?</summary>
+              <p>
+                Type this key: <code className="mono sysSecret">{base32(made.secret).replace(/(.{4})/g, "$1 ").trim()}</code>
+              </p>
+            </details>
+            <label htmlFor="totp">The code the authenticator shows</label>
+            <input id="totp" className="mono" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} maxLength={8} autoFocus />
+            {err && <p className="err">{err}</p>}
+            <Buttons>
+              <button type="button" onClick={() => setStep("name")}>
+                Back
+              </button>
+              <button className="primary" type="submit" disabled={code.replace(/\s/g, "").length !== 6}>
+                Create the system
+              </button>
+            </Buttons>
+          </form>
+        )}
+        {step === "join" && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void join();
+            }}
+          >
+            <p className="small">On a device already in the system, choose Add a device: it shows a code. Type it here.</p>
+            <label htmlFor="joinCode">The code</label>
+            <input id="joinCode" className="mono" placeholder="7-guitar-orbit-velvet" value={code} onChange={(e) => setCode(e.target.value)} autoFocus autoCapitalize="none" spellCheck={false} />
+            <label htmlFor="devName2">This device's name</label>
+            <input id="devName2" value={devName} onChange={(e) => setDevName(e.target.value)} maxLength={64} />
+            {busy && <p className="muted small" role="status">{busy}</p>}
+            {err && <p className="err">{err}</p>}
+            <Buttons>
+              <button type="button" onClick={() => setStep("choose")} disabled={!!busy}>
+                Back
+              </button>
+              <button className="primary" type="submit" disabled={!!busy || !code.trim() || !devName.trim()}>
+                Join
+              </button>
+            </Buttons>
+          </form>
+        )}
+        {extractable && <p className="muted small">This browser's WebCrypto lacks Ed25519 or X25519, so this device's keys are kept in a form the page can read.</p>}
+      </div>
+    </div>
+  );
+}
+
+/** The hostless app's dialogs over the desk. */
+export function Dialogs() {
+  const d = app.useHostless((s) => s.dialog);
+  if (!d) return null;
+  const close = () => app.openDialog(null);
+  return (
+    <div className="scrim" onMouseDown={close}>
+      <div className="sysDialog" role="dialog" aria-label={d.kind === "addHost" ? "Add a host" : d.kind === "addDevice" ? "Add a device" : "The system"} onMouseDown={(e) => e.stopPropagation()}>
+        {d.kind === "system" ? <SystemInfo close={close} /> : <AddByCode kind={d.kind === "addHost" ? "host" : "device"} close={close} />}
+      </div>
+    </div>
+  );
+}
+
+function SystemInfo({ close }: { close: () => void }) {
+  const sys = app.useHostless((s) => s.sys);
+  const hosts = app.useHostless((s) => s.hosts);
+  return (
+    <>
+      <h2>{sys?.name}</h2>
+      <p className="small muted">
+        This device: {sys?.deviceName}. Relay: <span className="mono">{sys?.relay}</span>
+      </p>
+      <ul className="sysHosts">
+        {hosts.map((h) => (
+          <li key={h.ref.mailbox}>
+            <span className={"dot " + (h.state === "open" ? "up" : "disconnected")} /> {h.label} <span className="muted small">{h.state === "open" ? "relayed" : h.why || h.state}</span>
+          </li>
+        ))}
+      </ul>
+      <Buttons>
+        <button onClick={() => app.dropAll()} title="Drop every relay connection; sessions resume on the new ones">
+          Reconnect
+        </button>
+        <button className="primary" onClick={close}>
+          Done
+        </button>
+      </Buttons>
+    </>
+  );
+}
+
+function AddByCode({ kind, close }: { kind: "host" | "device"; close: () => void }) {
+  const [iss, setIss] = useState<Issued | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [phase, setPhase] = useState<"code" | "confirm" | "working" | "done" | "failed">("code");
+  const [err, setErr] = useState<string | null>(null);
+  const [totp, setTotp] = useState("");
+  const [now, setNow] = useState(Date.now());
+  const [round, setRound] = useState(0);
+  const live = useRef(true);
+  const hosts = app.useHostless((s) => s.hosts);
+
+  useEffect(() => {
+    live.current = true;
+    let mine: Issued | null = null;
+    setErr(null);
+    setPending(null);
+    setPhase("code");
+    setTotp("");
+    void (async () => {
+      try {
+        const sys = app.get().sys!;
+        mine = await issue(relayURL());
+        if (!live.current) return mine.cancel();
+        setIss(mine);
+        const ch = await mine.accept();
+        const p = await issuerPending(ch, sys, await app.deviceKeys(), app.sysCall, async (s) => app.adopt(s));
+        if (!live.current) return;
+        setPending(p);
+        setPhase("confirm");
+      } catch (e) {
+        if (!live.current) return;
+        setErr(e instanceof WrongCodeError ? "Someone tried a wrong code, so this code is now spent. If that was not you, someone is guessing." : e instanceof Error ? e.message : String(e));
+        setPhase("failed");
+      }
+    })();
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => {
+      live.current = false;
+      clearInterval(t);
+      mine?.cancel();
+    };
+  }, [round]);
+
+  const confirm = async () => {
+    if (!pending) return;
+    setPhase("working");
+    setErr(null);
+    try {
+      await pending.confirm(totp.replace(/\s/g, ""));
+      setPhase("done");
+      void store.refreshHosts().catch(() => {});
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+      setPhase("failed");
+    }
+  };
+
+  const origin = relayURL();
+  const line = iss ? `curl -fsSL ${origin}/install.sh | sh -s -- --pair ${iss.code} --relay ${origin}` : "";
+  const left = iss ? Math.max(0, Math.round((iss.expires - now) / 1000)) : 0;
+  const title = kind === "host" ? "Add a host" : "Add a device";
+  const needHost = kind === "device" && hosts.length === 0;
+
+  return (
+    <>
+      <h2>{title}</h2>
+      {needHost && <p className="err">Add a host first: a host checks the authenticator code for every change, devices included.</p>}
+      {phase === "code" && !needHost && (
+        <>
+          {!iss && <p className="muted">Asking the relay for a code…</p>}
+          {iss && (
+            <>
+              <p className="small">{kind === "host" ? "On the machine to add, run:" : "On the new device, open this app, choose Join with a code, and type:"}</p>
+              {kind === "host" ? (
+                <pre className="sysLine mono" aria-label="The install line">
+                  {line}
+                </pre>
+              ) : (
+                <p className="sysCode mono" aria-label="The code">
+                  {iss.code}
+                </p>
+              )}
+              {kind === "host" && (
+                <details className="small">
+                  <summary>Download and check it first</summary>
+                  <p>
+                    The script is <a href={`${origin}/install.sh`}>{origin}/install.sh</a>: read it, then run it with <span className="mono">--pair {iss.code} --relay {origin}</span>. It downloads dun-acp from the release, checks its sha256 against the release manifest, installs it to ~/.local/bin, pairs it, and starts it as a user service. The code is{" "}
+                    <span className="mono">{iss.code}</span>.
+                  </p>
+                </details>
+              )}
+              <p className="muted small" role="status">
+                Waiting for the {kind}… The code works once and expires in {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}.
+              </p>
+            </>
+          )}
+          <Buttons>
+            <button onClick={close}>Cancel</button>
+          </Buttons>
+        </>
+      )}
+      {(phase === "confirm" || phase === "working") && pending && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void confirm();
+          }}
+        >
+          <p>
+            {pending.hello.kind === "host" ? "Host" : "Device"} <strong>{pending.hello.name}</strong> wants to join <strong>{app.get().sys?.name}</strong>.
+          </p>
+          <label htmlFor="addTotp">The authenticator's code</label>
+          <input id="addTotp" className="mono" inputMode="numeric" autoComplete="one-time-code" value={totp} onChange={(e) => setTotp(e.target.value)} maxLength={8} autoFocus disabled={phase === "working"} />
+          <Buttons>
+            <button
+              type="button"
+              disabled={phase === "working"}
+              onClick={() => {
+                void pending.refuse();
+                close();
+              }}
+            >
+              Refuse
+            </button>
+            <button className="primary" type="submit" disabled={phase === "working" || totp.replace(/\s/g, "").length !== 6}>
+              {pending.hello.kind === "host" ? "Add the host" : "Add the device"}
+            </button>
+          </Buttons>
+        </form>
+      )}
+      {phase === "done" && pending && (
+        <>
+          <p role="status">
+            <strong>{pending.hello.name}</strong> is in the system{pending.hello.kind === "host" ? "; its agents show in the side bar." : "."}
+          </p>
+          <Buttons>
+            <button className="primary" onClick={close} autoFocus>
+              Done
+            </button>
+          </Buttons>
+        </>
+      )}
+      {phase === "failed" && (
+        <>
+          <p className="err" role="alert">
+            {err}
+          </p>
+          <Buttons>
+            <button onClick={close}>Close</button>
+            <button className="primary" onClick={() => setRound((r) => r + 1)}>
+              New code
+            </button>
+          </Buttons>
+        </>
+      )}
+    </>
+  );
+}
+
+/** The side bar's part: the system's name and its two actions. */
+export function SystemNav({ done }: { done: (f: () => void) => () => void }) {
+  const sys = app.useHostless((s) => s.sys);
+  if (!sys) return null;
+  return (
+    <div className="sysNav">
+      <button className="navMore" onClick={done(() => app.openDialog({ kind: "system" }))} title="The system: its hosts and this device">
+        System: {sys.name}
+      </button>
+      <div className="sysNavRow">
+        <button className="navMore" onClick={done(() => app.openDialog({ kind: "addDevice" }))}>
+          Add a device
+        </button>
+        <button className="navMore" onClick={done(() => app.openDialog({ kind: "addHost" }))}>
+          Add a host
+        </button>
+      </div>
+    </div>
+  );
+}

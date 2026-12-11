@@ -1,6 +1,7 @@
 # The relay: reaching your gateways from anywhere, end to end encrypted
 
-Design draft (Carl 2026-12-11), not built. Carl: "public relay endpoint
+Design (Carl 2026-12-11); phase 1 is built: see "As built (phase 1)"
+and "Self-hosting" near the end. Carl: "public relay endpoint
 with encrypted coordination. I really don't want any plaintext to go
 through, but two computers (my phone, and my laptop, and my computer at
 desk at work) should be able to coordinate securely", then: "a
@@ -29,7 +30,7 @@ security.
   them. No keys, no content; the desk the hostless mode serves is a
   signed release ("One binary", below). Self-hosting is `dun-acp serve
   --hostless` with a config file.
-- **Gateway** (`dun-acp serve --relay wss://relay.dun.iodesystems.com`):
+- **Gateway** (`dun-acp serve --relay https://<app>`, any relay's address):
   dials out, so a host needs no open port, VPN or NAT rule. It keeps its
   paired devices' public keys and is the only party that accepts or
   revokes them.
@@ -155,7 +156,10 @@ agents to your existing system."
   person's set of devices and hosts.
 - **Add a host**: the app shows a pairing code and the line to run on the
   machine, e.g.
-  `curl -fsSL https://dun.iodesystems.com/install.sh | sh -s -- --pair 7-guitar-orbit-velvet`,
+  `curl -fsSL https://<app>/install.sh | sh -s -- --pair 7-guitar-orbit-velvet --relay https://<app>`
+  (`<app>` is wherever the hostless mode runs: Carl's instance or a
+  self-hosted one; the line always carries the relay, since a code means
+  nothing without it),
   with a "download and check it first" alternative beside it (the
   release archive, its sha256, and the signed manifest it is listed in;
   the script verifies the same before installing). The script installs
@@ -416,6 +420,306 @@ with OIDC) is retired: its hz service removed and the gateway reached
 through the app instead (Carl 2026-12-11: "dun.office goes away when we
 get desktop registration for app.dun"). The gateway keeps serving its own
 desk on the VPN address for direct use and recovery.
+
+## Self-hosting
+
+The hostless mode runs at any address; nothing in dun-acp, the desk or
+install.sh names a fixed domain (Carl 2026-12-11). Carl's own instance
+is one deployment of it, not a default the code knows.
+
+```
+dun-acp serve --hostless \
+  --addr 127.0.0.1:7600 \
+  --public-url https://dun.example.org \
+  --metrics-token-file ~/.config/dun-acp/metrics.token
+```
+
+- `--public-url URL`: the address people use (scheme and host, no
+  path). The relay reports it at `/relay/info`, and the desk uses it for
+  the relay and in the install line it shows. A pairing code is useless
+  without its relay, so the line always carries `--relay URL`. Without
+  this flag the URL comes from each request: its Host, or
+  `X-Forwarded-Proto` with `X-Forwarded-Host`, or RFC 7239 `Forwarded`
+  when behind a proxy. That is the same rule the gateway's `viaHTTPS`
+  uses. The desk falls back to its own origin.
+- `--addr`: where it listens. Behind a proxy, use a loopback or LAN
+  address.
+- `--metrics-token-file FILE`: turns on `/metrics` (Prometheus text). It
+  requires `Authorization: Bearer <token>` with the token held in FILE,
+  at least 16 characters, compared in constant time. Without the flag,
+  `/metrics` answers 404. The metrics are counters and gauges only:
+  hosts and device channels connected, claims good and bad, devices
+  refused, bytes each way, and nameplates allocated, claimed, unknown and
+  expired. They name no mailbox and no address.
+- `--origin URL` (repeatable): other page origins allowed to open the
+  relay's WebSockets. The public URL's origin and the request's own are
+  always allowed.
+- `/healthz` answers `ok` with no auth, for the proxy's health check.
+- `--desk DIR` serves a desk build from disk instead of the embedded one.
+
+**A host** joins any relay: run
+`dun-acp pair CODE --relay https://dun.example.org`, then
+`dun-acp serve --relay https://dun.example.org`. `install.sh` (served by
+the relay at `/install.sh`) does both. Its download base is
+`--release-url URL` (default: the project's latest GitHub release;
+`file://` works). For a local build, `--binary PATH` skips the download
+and the check. `--no-service` pairs without installing a service.
+
+**Behind a proxy** (for example HAProxy on hz, which terminates TLS):
+
+- Pass WebSocket upgrades through on `/relay/host`, `/relay/dev/…` and
+  `/relay/pair`.
+- These connections last for hours. Set the tunnel or idle timeout well
+  above the relay's ping interval of 25 s. The relay drops a peer silent
+  for 60 s. In HAProxy, `timeout tunnel 1h` or more, and `timeout client`
+  and `timeout server` of at least 75 s.
+- Send `X-Forwarded-Proto https` and `X-Forwarded-Host` (or
+  `Forwarded`), or set `--public-url`. Then the desk uses `wss://` and
+  the install line names the public address.
+- Do not buffer WebSocket frames, and do not compress them; the frames
+  are ciphertext anyway.
+- Do not expose `/metrics` publicly; scrape it over the VPN with the
+  token.
+
+For example:
+
+```
+backend dun_app
+  timeout tunnel 2h
+  timeout server 90s
+  http-request set-header X-Forwarded-Proto https
+  http-request set-header X-Forwarded-Host %[req.hdr(host)]
+  server app 192.168.1.160:7600 check inter 10s
+  option httpchk GET /healthz
+```
+
+As a user service, the same command goes in `ExecStart=` with
+`Restart=on-failure`. The hostless mode keeps no state on disk beyond
+what the flags name. The relay is memory only: after a restart, hosts
+redial and devices resume.
+
+## As built (phase 1)
+
+Built 2026-12-11 on the branch `worktree-agent-a087ef496845460e0`. Its
+scope is the hostless mode, the system, the tunnel, pairing, adding a
+host or a device, and the app's first visit. Not built: the local-first
+paths, readdressing, limits, standing, gates, several systems per app,
+OPAQUE, approve-on-another-device, host-provided MCP, and removing the
+old host system. `hosts.json`, `/h/<host>/` between gateways, the token
+and OIDC all still work as before.
+
+### Where it is
+
+| Part | Go | Browser |
+| --- | --- | --- |
+| System list, TOTP | `internal/acpsys` | `desk/src/relay/system.ts`, `flows.ts` |
+| Noise tunnel, session, streams | `internal/tunnel` | `noise.ts`, `session.ts`, `tunnel.ts` |
+| Relay (mailboxes, pairing rendezvous, `/install.sh`, `/healthz`, `/metrics`) | `internal/relay` | — |
+| Pairing (codes, CPace, channel) | `internal/pairing` | `cpace.ts`, `pair.ts` |
+| Host side: link to the relay, proxy to the gateway, `/_sys/*` | `internal/hostlink` | — |
+| The app (keys in IndexedDB, a tunnel per host, `/h/<host>/` through it) | — | `app.ts`, `ui.tsx`, `desk/src/net.ts` |
+| Commands | `dun-acp serve --hostless`, `serve --relay`, `pair`, `system` | |
+
+Libraries:
+
+| Library | Version | Used for |
+| --- | --- | --- |
+| github.com/flynn/noise | v1.1.0 | Go: Noise_IK_25519_AESGCM_SHA256 |
+| filippo.io/cpace | v0.0.0-20210101143347-24d601e2e469 | Go: CPace |
+| github.com/gtank/ristretto255 | v0.1.2 | Go: the group under CPace |
+| github.com/gorilla/websocket | v1.5.3 | Go: WebSockets |
+| Go standard library | — | Ed25519, X25519, AES-GCM, HKDF, HMAC-SHA1 for TOTP |
+| WebCrypto | — | the browser's Ed25519, X25519, AES-GCM, HKDF, HMAC, SHA-256 |
+| @noble/curves | 2.5.0 | the browser's ristretto255 hash-to-group for CPace, and the Ed25519/X25519 fallback |
+| uqr | 0.1.3 | the TOTP QR |
+
+The browser's Noise initiator is written in this repo
+(`desk/src/relay/noise.ts`) over WebCrypto, following the Noise
+specification rev 34. It was not taken from a library.
+
+### The wire
+
+- **Relay.**
+  - A host opens `/relay/host`. It gets a 32-byte nonce, then signs
+    `"dun-relay-claim-v1\n" + nonce` with its Ed25519 key.
+  - Its mailbox is `hex(sha256("dun-mailbox-v1\n" + pub)[:16])`.
+  - Frames between host and relay are `[op u8][chan u32][payload]`, with
+    ops open, data and close.
+  - A device opens `/relay/dev/<mailbox>`. Code 4404 means the host is
+    offline.
+  - Frames are at most 65535 bytes. The relay forwards them unread and
+    logs only connections and byte counts.
+- **Tunnel.**
+  - The handshake is `Noise_IK_25519_AESGCM_SHA256` with the prologue
+    `dun-tunnel-v1`. The device's static key is its X25519 key from the
+    system list, and the host's comes from the list too.
+  - The handshake payloads carry `{v, session, recv}` so a session can
+    resume.
+  - Both sides rekey every 65536 messages.
+- **Session.**
+  - Frames are `[type u8][seq u64][ack u64][payload]`.
+  - The receiver acks after 16 frames or 50 ms.
+  - The sender keeps unacked frames, up to 16 MiB, and resends them on
+    the next connection. A gap or duplicate is a protocol error.
+  - A host keeps a detached session for 2 min. Only the same device
+    static key may resume it, compared in constant time.
+- **Streams.**
+  - Inside a session, `[op u8][stream u32][flags u8][body]`, with ops
+    open, head, data, end and close.
+  - Each stream is an HTTP request or a WebSocket to the host's own
+    gateway: the device's `/h/<host>/route` becomes the host's `/route`.
+  - A WebSocket message may be split into fragments and is reassembled
+    up to 32 MiB.
+  - A session carries at most 512 streams.
+- **System entries.**
+  - Each entry is signed by a device of the system. The signature covers
+    `"dun-system-entry-v1\n"` followed by length-prefixed fields.
+  - The fields are: system, seq, prev, op, kind, key, dh, name, sysname,
+    at, by.
+  - Each entry after the first is also attested by a host that applied
+    it, with a signature over `"dun-system-attest-v1\n" + hash`.
+- **TOTP.**
+  - RFC 6238 with SHA-1, 6 digits and a 30 s step, allowing ±1 step.
+  - A host refuses a step at or below the last one it accepted.
+  - The secret is 20 bytes. Hosts keep it in `system.json`, mode 0600.
+- **Pairing.**
+  - A code is `N-word-word-word`, with words from a 256-word list.
+  - The relay's nameplates (`/relay/pair`) are single use and expire in
+    5 min.
+  - The two sides run CPace over ristretto255 with the normalized code
+    as the password and `dun-pair-v1 nameplate N` in the context.
+  - Two AES-256-GCM keys come from the CPace key by HKDF, one per
+    direction. Nonces are counters.
+  - A first message that fails to decrypt means a wrong code, and both
+    sides stop. The relay is told nothing, and the code is already spent.
+
+Shared vectors (`desk/src/relay/vectors.json`, made by
+`go test ./internal/pairing -update`) check the browser's code against
+Go. They cover entry signing, TOTP, mailbox ids, the CPace mirror and a
+full Noise handshake with fixed ephemerals.
+`desk/src/relay/interop.test.ts` runs live: the browser code pairs with
+a Go host through a Go relay, opens a tunnel, makes HTTP and WebSocket
+calls, and resumes after a drop.
+
+### Threat model
+
+**The relay operator can:**
+
+- See which mailboxes talk, from which IP addresses, when, and how much.
+  Mailbox ids are stable per host. Nameplate numbers show when a pairing
+  happens.
+- Drop, delay or cut connections, which is denial of service. A
+  reordered, replayed, altered or injected frame fails AEAD or the
+  sequence check, and the tunnel closes.
+- Make one online guess per pairing code by joining as the other side.
+  A wrong guess kills the code, and the issuing desk says "someone tried
+  a wrong code". A guess succeeds 1 in 16.7 million times.
+- **Serve a different desk.** The hostless mode serves the desk's
+  JavaScript, so an operator who changes it gets whatever the page can
+  reach: tunnel plaintext, and signing with the device key (not
+  exporting it, since the key is non-extractable). This is the trust the
+  design names ("Where the desk's code comes from"). The self-check
+  against a signed manifest is not built. Mitigations: self-host, or use
+  a host's own desk.
+- Hand a host's claim challenge to another relay. The claim does not
+  name the relay, so that relay could route the host's mailbox. What
+  passes is still ciphertext.
+
+**The relay operator cannot:**
+
+- Read or change tunnel content: Noise IK, with the host's static key
+  pinned from the signed system list.
+- Pose as a host to a device: it lacks the host's X25519 key.
+- Pose as a device to a host: the host accepts only static keys on its
+  verified list.
+- Add or remove a member. A change needs a device's Ed25519 signature,
+  and every host checks a fresh TOTP code before applying it.
+- Replay a TOTP code: the used step is remembered on each host.
+- Learn the TOTP secret. It crosses the relay only inside the CPace
+  channel or a tunnel.
+- Learn a pairing code by watching: CPace leaks nothing to test offline.
+
+**Other parties:**
+
+- **A stolen, unlocked device** holds a device key. It can reach every
+  host. It cannot change the list without the authenticator. Removing a
+  device is in the Go code and closes its open sessions, but the app has
+  no button for it yet (phase 2).
+- **A compromised host** has the TOTP secret and the list. It can serve
+  its own sessions as it likes. It cannot add members without a device
+  signature.
+
+**Hardening in place:**
+
+- Constant-time comparison for keys, session resume, TOTP codes and the
+  metrics token.
+- Noise nonces are counters and are rekeyed before they wrap. Pairing
+  nonces are per-direction counters.
+- Frame and message size caps: relay frames 65535, session data
+  just under 64 KiB, unacked 16 MiB, WebSocket messages 32 MiB, 512 streams.
+- Handshake and claim deadlines.
+- Every protocol error closes the tunnel, the pairing channel or the
+  relay link.
+- Relay logs name no content. The end-to-end run checks this, and the
+  hostlink test also checks raw frames for plaintext.
+
+**Not achieved in phase 1:**
+
+- Key zeroing is best effort. Go zeroes the keys and secrets it holds
+  where it can, but flynn/noise keeps its cipher state internally. The
+  browser relies on non-extractable CryptoKeys. Where WebCrypto lacks
+  Ed25519 or X25519 it falls back to @noble/curves with raw keys, and
+  the app says so.
+- There is no traffic padding, so sizes and timing are visible.
+- The device holds the TOTP secret for a while. From creating a system
+  until its first host joins, it keeps the secret in IndexedDB
+  (`totpPending`). When a later host joins, the secret passes from an
+  existing host through the device to the new host, over the pairing
+  channel. It is zeroed after use.
+- `install.sh` checks sha256 against the release manifest it downloads
+  over TLS. It does not check the manifest's minisign signature.
+- Phase 2 items: TOTP reset, device removal in the app, and the desk's
+  self-check against the signed manifest.
+
+### Deviations from the design above
+
+1. **install.sh's home and the release**:
+   - `install.sh` is embedded in the binary (`internal/relay/install.sh`)
+     and served by the relay at `/install.sh`, so it always matches the
+     relay serving it. It does not live in `site/`.
+   - Releases do not yet ship `dun-acp_<os>_<arch>.tar.gz` or list it
+     in `dun-manifest.json`, so today only `--binary` installs. Adding
+     both to `release/` is phase 2.
+2. **The CPace variant** is filippo.io/cpace, which is "loosely based on
+   draft-haase-cpace-01" and is not the current CFRG draft. The browser
+   mirrors it byte for byte, which the shared vectors check.
+3. **Adding a device needs a host first.** Hosts are what check the TOTP
+   code, so a system with no host cannot add a device. The app says so.
+4. **The TOTP secret's path** to a later host goes through the device
+   (above). The design kept it "by hosts" only.
+5. **The relay claim** does not bind the relay's URL (above).
+6. **The hostless desk's layouts** are kept in the browser
+   (localStorage), not on a host. The design leaves this open.
+7. **Host to host** through the relay (`/h/<host>/` between hosts of a
+   system) is not built. The app reaches each host itself.
+
+### Phase 2
+
+- Device and host removal in the app, and a device list with last use.
+  The Go side already supports removal.
+- TOTP reset (`dun-acp system totp reset`, and the two-device reset).
+- Release archives for dun-acp in the manifest, and a minisign check in
+  install.sh.
+- The desk's self-check against the signed release manifest.
+- Bind the relay URL into the host's claim.
+- Hand the TOTP secret from host to host directly, sealed to the new
+  host's key, so the device never holds it.
+- Host to host over the relay. Local-first paths. Readdressing.
+- Relay limits, standing and gates. Fuller metrics per the design.
+- Several systems per app.
+- Approve on another device. OPAQUE.
+- Removing the old host system.
+- The hz deployment, per "Self-hosting".
 
 ## Open questions
 

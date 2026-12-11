@@ -576,3 +576,11 @@ func viaHTTPS(r *http.Request) bool {
 	}
 	return false
 }
+
+// DeskHandler serves only the desk's files, as a gateway does at /: the
+// hostless mode's app (cmd/dun-acp serve --hostless), which has no
+// gateway of its own.
+func DeskHandler(desk fs.FS) http.Handler {
+	s := &Server{Desk: desk}
+	return http.HandlerFunc(s.serveDesk)
+}

@@ -8,6 +8,7 @@ import { hostPath } from "../hosts";
 import * as store from "../store";
 import * as wm from "../wm";
 import { refresh as refreshOwners } from "./owners";
+import { gwFetch } from "../net";
 
 export type BrowserWin = Extract<store.Win, { kind: "browser" }>;
 
@@ -43,7 +44,7 @@ export function browserWins(st = store.get()): BrowserWin[] {
 
 async function create(host: string, body: object): Promise<BrowserInfo | null> {
   try {
-    const r = await fetch(hostPath(host, "browser/windows"), { method: "POST", credentials: "same-origin", body: JSON.stringify(body) });
+    const r = await gwFetch(hostPath(host, "browser/windows"), { method: "POST", credentials: "same-origin", body: JSON.stringify(body) });
     if (!r.ok) throw new Error((await r.text()).trim() || `${r.status}`);
     return await r.json();
   } catch (e) {

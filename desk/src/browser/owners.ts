@@ -7,6 +7,7 @@
 import { useSyncExternalStore } from "react";
 import { hostPath } from "../hosts";
 import type { BrowserInfo } from "./open";
+import { gwFetch } from "../net";
 
 let byHost: Record<string, Record<string, BrowserInfo>> = {};
 const subs = new Set<() => void>();
@@ -31,7 +32,7 @@ export function noteInfo(host: string, info: BrowserInfo) {
 export async function refresh(host: string) {
   asked.add(host);
   try {
-    const r = await fetch(hostPath(host, "browser/windows"), {
+    const r = await gwFetch(hostPath(host, "browser/windows"), {
       credentials: "same-origin",
     });
     if (!r.ok) return;

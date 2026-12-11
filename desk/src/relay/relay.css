@@ -1,0 +1,21 @@
+/* The hostless app's screens (ui.tsx). */
+.sysPage { overflow: auto; padding: 24px 12px; align-items: flex-start; }
+.sysCard, .sysDialog { width: 460px; max-width: 100%; display: flex; flex-direction: column; gap: 10px; padding: 24px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.sysCard { margin-top: 8vh; }
+.sysDialog { width: 620px; max-width: 94%; box-shadow: 0 24px 70px rgba(0, 0, 0, .65); }
+.sysCard h1 { margin: 0; font-size: 22px; }
+.sysCard h2, .sysDialog h2 { margin: 0; font-size: 17px; }
+.sysCard p, .sysDialog p { margin: 0; line-height: 1.45; }
+.sysCard form, .sysDialog form { display: flex; flex-direction: column; gap: 8px; }
+.sysCard input, .sysDialog input { padding: 7px 9px; }
+.sysButtons { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+.sysButtons > :first-child:not(:last-child) { margin-right: auto; } /* refuse/back on the left, the primary action on the right */
+.sysQR { align-self: center; width: 220px; height: 220px; padding: 8px; background: #fff; border-radius: 8px; }
+.sysQR svg { width: 100%; height: 100%; display: block; }
+.sysSecret { user-select: all; word-break: break-all; }
+.sysLine { white-space: pre-wrap; word-break: break-all; padding: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; user-select: all; margin: 0; font-size: 13px; }
+.sysCode { font-size: 24px; text-align: center; padding: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; user-select: all; }
+.sysHosts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sysNav { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
+.sysNavRow { display: flex; gap: 4px; }
+.sysNavRow .navMore { flex: 1; }

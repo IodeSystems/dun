@@ -13,6 +13,7 @@ import { ago, localLocations, recentLocations, useLogged } from "./recent";
 import * as store from "./store";
 import { crumbs, filterEntries, sortEntries } from "./tiles/files";
 import type { DirEntry } from "./editor/open";
+import { gwFetch } from "./net";
 
 export interface PickRequest {
   host: string;
@@ -45,7 +46,7 @@ const base = (p: string) => p.replace(/\/+$/, "").slice(p.replace(/\/+$/, "").la
 const editable = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT");
 
 async function dirs(host: string, path: string): Promise<{ entries: DirEntry[]; files: number }> {
-  const r = await fetch(hostPath(host, "fs/dirs?path=" + encodeURIComponent(path)), { credentials: "same-origin" });
+  const r = await gwFetch(hostPath(host, "fs/dirs?path=" + encodeURIComponent(path)), { credentials: "same-origin" });
   if (!r.ok) throw new Error((await r.text()).trim() || `${r.status}`);
   const j = await r.json();
   return { entries: j.entries ?? [], files: j.files ?? 0 };

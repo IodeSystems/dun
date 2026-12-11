@@ -16,6 +16,7 @@ import * as store from "../store";
 import { incoming, insertedRanges, textOf } from "./merge";
 import { basename, filesURL, readFile, takeLine, writeFile, type FileText } from "./open";
 import { bump, hooks, vimOn, type BufferStatus } from "./state";
+import { gwSocket } from "../net";
 
 // ---- showing what an outside change changed
 
@@ -332,7 +333,7 @@ class FsConn {
   }
 
   private connect() {
-    const ws = new WebSocket(filesURL(this.host));
+    const ws = gwSocket(filesURL(this.host));
     this.ws = ws;
     ws.onopen = () => {
       this.retry = 500;
