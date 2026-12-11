@@ -2222,6 +2222,96 @@ it differs:
   the test host, so their routes are read from source only.
 
 
+## Messages between sessions (as built)
+
+The design is the decisions.md bullet "Sessions message each other,
+whatever their agent". It is built in `internal/acpgw/msg.go`, with
+`dun msg`'s session route in `cmd/dun/msgcmd.go`.
+
+- **One namespace.** It holds the gateway's sessions, of every agent, and
+  dund's live sessions, each by name or id.
+  - A gateway session is named `<folder>-<agent>`, with `-2`, `-3` … when
+    two share a name: `proj-fake`, `sub-claude`.
+  - A dun session under dun-acp is one entry, with dund's name for it. Its
+    `where` is `dun-acp+dund`.
+  - Each entry carries its state (idle, working or asleep for the
+    gateway's; dund's own), its agent, its workspace, dund's task line and
+    "you".
+  - A target `<host>/<name>` is refused with "messages between hosts are
+    not built yet". `msgRemote` is the hook for the system's tunnel.
+- **Reaching it.** There are two ways:
+  - **The tools `dun_sessions` and `dun_send`**, named and shaped as in
+    `dun mcp`. dun_send takes `session`, `text`, `timeout_s` (default 600;
+    0 sends only) and `no_wake`.
+    - They come in a second MCP server, `dun-acp-msg`, which the gateway
+      offers in every `session/new` and `session/load` beside
+      `dun-acp-browser`, over HTTP (`/msg/mcp`) or the stdio shim.
+    - It uses the same per-session secret as the browser server, so the
+      gateway's own token does not open it.
+  - **`dun msg` from the agent's bash.** `dun msg --who` and
+    `dun msg <to> <text>` first try `$DUN_CTL`'s `msg.who` and `msg.send`
+    with `$DUN_SESSION_TOKEN`.
+    - Under dun-acp that is the gateway's mcpx socket, so the message goes
+      as that session.
+    - Anywhere else (a dun session's own socket answers "unknown method",
+      or there is no socket), `dun msg` talks to dund as before.
+- **Delivery to a gateway session** (`Agent.deliver`):
+  - **Idle:** the message is sent as a prompt. A session whose process
+    stopped while idle is woken for it.
+  - **Busy:** it is sent as `_session/steering`. If the agent answers
+    -32601, it is held and sent as a prompt when the turn ends; several
+    held messages go as one prompt.
+  - **`no_wake` to an idle session:** it waits and goes before the
+    session's next prompt, whoever sends that prompt.
+  - **What the agent receives.** The block's text starts with "[Message
+    from `<name>` (a `<agent>` session, id `<id>`), through dun-acp. Your
+    reply in this turn goes back to it; dun_send reaches it later.]".
+    The block's `_meta["dunacp/from"]` is `{name, id, agent, msg}`. It is
+    logged like any user message, so every desk and every replay has it,
+    and the desk shows "from `<name>`" above the text, without the header.
+  - **The reply** is the text of the turn that read the message, from the
+    message to that turn's end. Its sender waits up to its timeout; if
+    none comes, dun_send says "no reply within …".
+- **dund's sessions** (with `dun-acp serve` only: `Server.UseDund`; tests
+  never see the host's dund):
+  - **Listed** with dund's `msg_who`.
+  - **Sent to** with `msg_send`, as a dund listener named for the sending
+    session. A dun session's `dun_msg` reply to that name comes back as
+    the reply.
+  - **Every gateway session is a dund listener**, kept every 30 seconds.
+    So a dun session sees it in `dun_list` and reaches it with `dun_msg`,
+    and `dun msg <name>` from a shell reaches it. What arrives is
+    delivered as above, from that dun session, or from "dun msg (a
+    shell)".
+- **Same system only.** Every session on this host may message every
+  other. The person sees each message in the target's history, and in the
+  sender's as the tool call that sent it.
+
+**Tests.** `internal/acpgw/msg_test.go`:
+
+- `TestMsgBetweenSessions`: who, send, the reply, the mark for a desk and
+  in the log, by id, to itself, another host, nobody;
+- `TestMsgToBusySession`: steered, and held then prompted for an agent
+  without steering;
+- `TestMsgNoWake`;
+- `TestMsgToolsAndSocket`: offered beside the browser, the secret, the
+  tools; `msg.who` and `msg.send` with a session's token, a wrong one
+  refused.
+
+`desk/src/session.test.ts` covers the mark.
+
+**Headless e2e on 2026-12-11.** A gateway on its own port and DUN_HOME,
+with two fake sessions and a `dun acp` session built from this tree:
+
+- `dun msg --who` and `dun msg sub-fake …` from the fake agent's bash;
+- the dun session listed once;
+- dun calling `dun_sessions` and `dun_send` (through its own
+  `dunctl mcp dun-acp-msg`) and getting the fake's reply;
+- a fake session messaging dun, which answered in its session;
+- `dun msg sub-fake …` from a plain shell reaching the gateway session
+  through its dund listener.
+
+
 ## Build order
 
 1. **Gateway, one host:**

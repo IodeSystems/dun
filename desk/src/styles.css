@@ -395,6 +395,7 @@ button.danger:hover { background: #a63b43; }
 .qX { font-size: 16px; line-height: 1; }
 .msg.user.steered { border: 1px dashed #3d5a8a; }
 .steerMark { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
+.fromMark { display: block; margin-bottom: 2px; font-size: 11px; font-weight: 600; color: var(--accent); }
 .earlier { align-self: center; }
 .earlier .linkish { border: 0; background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; }
 .reconnecting .linkish { border: 0; background: transparent; color: var(--accent, #6ea8fe); cursor: pointer; padding: 0; font: inherit; text-decoration: underline; }

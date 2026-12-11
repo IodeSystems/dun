@@ -158,6 +158,9 @@ type session struct {
 	// instrPending: the prompt route's instructions go before the next
 	// prompt (its first, and after every reload or rebuild).
 	instrPending bool
+	// Messages from other sessions (msg.go): held for the turn's end (an
+	// agent without steering), and waiting for the next prompt (no_wake).
+	held, nextPrompt []json.RawMessage
 }
 
 type queued struct {
@@ -698,6 +701,7 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 			return
 		}
 		if method == "session/prompt" {
+			m = withHeld(s, m) // msg.go
 			a.notePrompt(c, s, m)
 			m = a.withContext(s, m)
 			m = a.withInstructions(s, m)
@@ -1056,6 +1060,9 @@ func (a *Agent) answered(o *outReq, m msg) {
 		if s := a.sessions[o.sid]; s != nil && !s.prompting && s.reloadAfterTurn {
 			s.reloadAfterTurn = false
 			a.reload(s)
+		}
+		if s := a.sessions[o.sid]; s != nil {
+			a.flushHeld(s) // msg.go
 		}
 	}
 }

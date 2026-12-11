@@ -6,7 +6,7 @@ import type { Queued } from "./queue";
 import { outcomeText } from "./forms/form";
 
 export type Item =
-  | { kind: "user"; text: string; steered?: boolean } // steered: sent while a turn ran (queue.ts)
+  | { kind: "user"; text: string; steered?: boolean; from?: string } // steered: sent while a turn ran (queue.ts); from: another session's message (msgFrom)
   | { kind: "agent" | "thought"; text: string }
   | { kind: "tool"; id: string }
   | { kind: "note"; text: string }
@@ -262,20 +262,37 @@ export function steeredPart(u: any): number | undefined {
   return m && typeof m === "object" ? Number(m.part ?? 0) : undefined;
 }
 
+/** Another session's message (internal/acpgw/msg.go): the sender, from the
+ *  block's _meta, and its text without the header the model reads. */
+export function msgFrom(u: any): { name: string; text: string } | undefined {
+  const f = u?.content?._meta?.["dunacp/from"];
+  if (!f || typeof f !== "object") return undefined;
+  let text = blockText(u.content);
+  if (text.startsWith("[Message from")) {
+    const i = text.indexOf("\n\n");
+    if (i >= 0) text = text.slice(i + 2);
+  }
+  return { name: String(f.name ?? "another session"), text };
+}
+
 /** Appends a chunk, joining it to the last item when it is of the same
  *  kind. A steered message's first part starts a message of its own; the
- *  rest join it, and nothing else does. */
-function chunk(d: Draft, kind: "user" | "agent" | "thought", text: string, steered?: number) {
+ *  rest join it, and nothing else does. Another session's message is one of
+ *  its own, and nothing joins it. */
+function chunk(d: Draft, kind: "user" | "agent" | "thought", text: string, steered?: number, from?: string) {
   const items = d.s.items;
   const last = items[items.length - 1];
   const lastSteered = last?.kind === "user" && !!last.steered;
-  const join = !!last && last.kind === kind && !d.s.turnEnded && (steered === undefined ? !lastSteered : steered > 0 && lastSteered);
+  const lastFrom = last?.kind === "user" && !!last.from;
+  const join = !from && !lastFrom && !!last && last.kind === kind && !d.s.turnEnded && (steered === undefined ? !lastSteered : steered > 0 && lastSteered);
   if (join) {
     const it = d.items();
     it[it.length - 1] = { ...last, text: (last as { text: string }).text + text } as Item;
     return;
   }
-  d.items().push(kind === "user" && steered !== undefined ? { kind, text, steered: true } : { kind, text });
+  const item: Item = kind === "user" && steered !== undefined ? { kind, text, steered: true } : { kind, text };
+  if (kind === "user" && from) (item as { from?: string }).from = from;
+  d.items().push(item);
   d.s.turnEnded = false;
 }
 
@@ -298,7 +315,8 @@ function step(d: Draft, u: any) {
       const id = u?._meta?.["dunacp/steered"]?.id;
       // Delivered: it is in the log now, no longer floating (queue.ts).
       if (part === 0 && typeof id === "string" && d.s.queued.some((q) => q.id === id)) d.s.queued = d.s.queued.filter((q) => q.id !== id);
-      return chunk(d, "user", blockText(u.content), part);
+      const from = msgFrom(u);
+      return chunk(d, "user", from ? from.text : blockText(u.content), part, from?.name);
     }
     case "agent_message_chunk":
       return chunk(d, "agent", blockText(u.content));

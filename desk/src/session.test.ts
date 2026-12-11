@@ -23,6 +23,17 @@ describe("session", () => {
     expect(s.tools.t1.title).toBe("read a.go");
   });
 
+  it("shows another session's message as its own, from its sender, without the model's header", () => {
+    let s = newSession("s1", "dun", "/w");
+    const from = { type: "text", text: "[Message from proj-claude (a claude session, id 7), through dun-acp. …]\n\nare the tests green?", _meta: { "dunacp/from": { name: "proj-claude", id: "7", agent: "claude" } } };
+    s = applyUpdate(s, { sessionUpdate: "user_message_chunk", content: from });
+    s = applyUpdate(s, { sessionUpdate: "user_message_chunk", content: text("and mine") });
+    expect(s.items).toEqual([
+      { kind: "user", text: "are the tests green?", from: "proj-claude" },
+      { kind: "user", text: "and mine" },
+    ]);
+  });
+
   it("puts the gateway's note between messages", () => {
     let s = newSession("s1", "dun", "/w");
     s = applyUpdate(s, { sessionUpdate: "agent_message_chunk", content: text("before") });

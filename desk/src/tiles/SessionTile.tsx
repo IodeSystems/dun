@@ -25,7 +25,8 @@ const Row = memo(function Row({ it, t, cwd, host }: { it: Item; t?: ToolCall; cw
   switch (it.kind) {
     case "user":
       return (
-        <div className={"msg user" + (it.steered ? " steered" : "")}>
+        <div className={"msg user" + (it.steered ? " steered" : "") + (it.from ? " fromSession" : "")}>
+          {it.from && <span className="fromMark">from {it.from}</span>}
           {it.text.trim()}
           {it.steered && <span className="steerMark">sent during the turn</span>}
         </div>

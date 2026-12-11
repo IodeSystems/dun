@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -8,10 +9,12 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"strings"
 	"text/tabwriter"
 	"time"
 
+	ctlpkg "github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/dundcli"
 	"github.com/iodesystems/dun/internal/tui"
@@ -43,6 +46,11 @@ What a listener prints, one message at a time:
   FROM><h>                            a message of several lines: its lines,
   ...                                 then </h> alone on a line; h is a hash
   </h>                                of the message, so no line of it is </h>
+
+In a session dun-acp runs (any agent's), --who and sending go through the
+session's own socket ($DUN_CTL, with $DUN_SESSION_TOKEN): the namespace is
+then the gateway's sessions and dund's, and a message is sent as that
+session.
 
 Sessions see listeners in dun_list and reach them with dun_msg; a reply
 from a session comes FROM its name. A dund restart (an upgrade) does not
@@ -166,7 +174,52 @@ func (m *msgConn) ask(cmd proto.Command) (proto.Event, error) {
 	}
 }
 
+// msgCtl calls method on the session's socket ($DUN_CTL) when it answers
+// msg.* (dun-acp's mcpx socket, internal/acpgw/msg.go); ok false: it does
+// not (a dun session's own, or none), and dund is asked as before.
+func msgCtl(method string, params, out any) (ok bool, err error) {
+	sock, tok := os.Getenv("DUN_CTL"), os.Getenv("DUN_SESSION_TOKEN")
+	if sock == "" || tok == "" {
+		return false, nil
+	}
+	raw, _ := json.Marshal(params)
+	rep, err := ctlpkg.Call(context.Background(), sock, ctlpkg.Request{ID: 1, Method: method, Token: tok, Params: raw})
+	if err != nil {
+		return false, nil
+	}
+	if rep.Error != nil {
+		if rep.Error.Code == ctlpkg.CodeBadRequest && strings.HasPrefix(rep.Error.Message, "unknown method") {
+			return false, nil
+		}
+		return true, errors.New(rep.Error.Message)
+	}
+	return true, json.Unmarshal(rep.Result, out)
+}
+
+// ctlWho is msg.who's answer.
+type ctlWho struct {
+	Sessions []struct {
+		Name, ID, Agent, Workspace, State, Task string
+		You                                     bool
+	} `json:"sessions"`
+}
+
 func msgWho(w io.Writer) error {
+	var cw ctlWho
+	if ok, err := msgCtl("msg.who", struct{}{}, &cw); ok {
+		if err != nil {
+			return err
+		}
+		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+		for _, s := range cw.Sessions {
+			you := ""
+			if s.You {
+				you = "(you)"
+			}
+			fmt.Fprintf(tw, "%s\tsession\t%s\t%s\t%s\t%s\n", s.Name, s.State, s.Agent, s.Task, you)
+		}
+		return tw.Flush()
+	}
 	m, err := dialMsg()
 	if err != nil {
 		return err
@@ -195,6 +248,17 @@ func msgWho(w io.Writer) error {
 }
 
 func msgSend(p proto.MsgSend, w io.Writer) error {
+	if p.Token == "" {
+		var r struct{ To, Detail string }
+		ok, err := msgCtl("msg.send", map[string]any{"to": p.To, "text": p.Text, "no_wake": p.NoWake, "timeout_s": 0}, &r)
+		if ok {
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(w, "sent to %s (%s)\n", r.To, r.Detail)
+			return nil
+		}
+	}
 	m, err := dialMsg()
 	if err != nil {
 		return err

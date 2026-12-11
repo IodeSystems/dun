@@ -62,6 +62,8 @@ func fakeSessionPrompt(text string, opened json.RawMessage, instr string) (strin
 		return string(opened), true
 	case text == "instr":
 		return instr, true
+	case strings.HasPrefix(text, "reply "): // msg_test.go
+		return strings.TrimPrefix(text, "reply "), true
 	case strings.HasPrefix(text, "sh "):
 		out, err := exec.Command("sh", "-c", strings.TrimPrefix(text, "sh ")).CombinedOutput()
 		if err != nil {

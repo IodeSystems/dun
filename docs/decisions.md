@@ -5596,6 +5596,19 @@ except host-provided servers; the deviations are at the end.
   - **Who may**: sessions of the same system; the person sees every
     message in both sessions' histories. A host-provided session (another
     host) is reached over the system's tunnel.
+  - **Built 2026-12-11, same host only** (docs/dun-acp.md "Messages
+    between sessions (as built)"). `<host>/<name>` is refused at the
+    `msgRemote` hook. Where it differs:
+    - The tools are a second MCP server, `dun-acp-msg`, rather than
+      part of the browser's, though they share its per-session secret.
+    - `dun msg` reaches the gateway by trying `$DUN_CTL`'s `msg.*`
+      first, and falls back to dund when that socket does not know them.
+    - dund's sessions are reached through dund's mailbox (`msg_send`).
+      The gateway holds a dund listener per gateway session, so a dun
+      session's `dun_msg` reply, or a message it starts, comes back.
+    - The reply is the text of the turn that read the message.
+    - Gateway sessions have no role marks yet (no organizer exists); dund
+      sessions show their task line.
 - **Rules** (Carl 2026-12-11, yes): text for the agent at global, project
   and session scope, layered like the servers, rendered with the mcpx
   note by the same route. Short by design: they ride every request.

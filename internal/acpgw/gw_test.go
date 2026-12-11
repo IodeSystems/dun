@@ -135,6 +135,11 @@ func fakeAgent() {
 				instrSeen[p.SessionID] = p.Prompt[0].Text // mcp_test.go
 				p.Prompt = p.Prompt[1:]
 			}
+			if len(p.Prompt) > 0 && strings.HasPrefix(p.Prompt[0].Text, "[Message from") { // msg_test.go: the text after the header
+				if _, rest, ok := strings.Cut(p.Prompt[0].Text, "\n\n"); ok {
+					p.Prompt[0].Text = rest
+				}
+			}
 			text := ""
 			if len(p.Prompt) > 0 {
 				text = p.Prompt[0].Text

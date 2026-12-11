@@ -62,6 +62,7 @@ type Server struct {
 	mcpStore *mcpStore   // MCP servers and rules (mcpconfig.go)
 	mcpx     *mcpxHub    // the agents' mcpx socket (mcpx.go)
 	tools    *toolsDir   // dunctl for the agents' PATH (procenv.go)
+	msg      *msgHub     // sessions messaging each other (msg.go)
 
 	routes      []hostRoute        // host-scoped routes (hosts.go)
 	remotes     map[string]*remote // the other hosts, by name (hosts.go)
@@ -81,6 +82,8 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.mcpStore = newMCPStore(home)
 	s.mcpx = newMCPXHub(s.mcpStore, home, logf)
 	s.tools = &toolsDir{home: home}
+	s.msg = newMsgHub(s)
+	s.mcpx.msg = s.msg
 	for _, n := range s.names {
 		s.agents[n] = newAgent(n, cfg.Agents[n], logf)
 		s.agents[n].files = s.hub
@@ -102,7 +105,8 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/sessions", s.serveSessions) // sessions.go
 	s.hostRoute("/term/", s.serveTerm)
 	s.hostRoute("/browser/", s.serveBrowser) // browserhttp.go
-	s.hostRoute("/mcp/", s.serveMCPConfig)   // mcphttp.go
+	s.hostRoute("/mcp/", s.serveMCPConfig)
+	s.hostRoute("/msg/mcp", s.serveMsgMCP) // msg.go   // mcphttp.go
 	return s
 }
 
@@ -310,6 +314,7 @@ func (s *Server) Close() {
 	s.terms.close()
 	s.browsers.closeAll()
 	s.mcpx.close()
+	s.msg.close()
 }
 
 // conn is one desk's WebSocket.

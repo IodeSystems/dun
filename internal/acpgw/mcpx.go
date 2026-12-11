@@ -61,6 +61,7 @@ func (b *mcpxBinding) get() (sid, cwd string) {
 
 // mcpxHub is the socket and the servers run behind it.
 type mcpxHub struct {
+	msg   *msgHub // msg.who, msg.send (msg.go)
 	store *mcpStore
 	logf  func(string, ...any)
 	home  func() string
@@ -137,6 +138,19 @@ func (h *mcpxHub) listen() string {
 				}
 				return res, err
 			})
+	}
+	if h.msg != nil {
+		for name, fn := range h.msg.ctlMethods() {
+			srv.HandleWith(name, ctl.MethodOpts{Default: 30 * time.Second, Max: msgWaitMax + time.Minute},
+				func(ctx context.Context, c ctl.Caller, params json.RawMessage) (any, error) {
+					b, _ := c.Ref.(*mcpxBinding)
+					if b == nil {
+						return nil, &ctl.Error{Message: "not allowed", Code: ctl.CodeNotAllowed}
+					}
+					sid, _ := b.get()
+					return fn(ctx, b.agent, sid, params)
+				})
+		}
 	}
 	h.srv = srv
 	return srv.Path()

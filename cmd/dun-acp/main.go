@@ -147,6 +147,7 @@ func serve(dir string, args []string) error {
 	s.Origins = origins
 	s.Home = dir
 	s.LogDays = *logDays
+	s.UseDund() // dund's sessions in the messaging namespace (msg.go)
 	s.PruneLogs()
 	if *name == "" {
 		if *name, err = acpgw.DefaultName(); err != nil {
