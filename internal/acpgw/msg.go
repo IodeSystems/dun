@@ -903,6 +903,9 @@ func (h *msgHub) callTool(ctx context.Context, b mcpBinding, name string, raw js
 		}
 		return toolText(sentText(r))
 	}
+	if r, ok := h.s.projectTool(ctx, b, name, raw); ok { // projectsrun.go
+		return r
+	}
 	return toolErr("no tool " + name)
 }
 
@@ -920,11 +923,11 @@ func (h *msgHub) mcpAnswer(ctx context.Context, b mcpBinding, method string, raw
 			}
 		}
 		return map[string]any{"protocolVersion": v, "capabilities": map[string]any{"tools": map[string]any{}},
-			"serverInfo": map[string]any{"name": msgServerName, "title": "dun-acp messages", "version": "1"}, "instructions": msgInstructions}, nil
+			"serverInfo": map[string]any{"name": msgServerName, "title": "dun-acp messages", "version": "1"}, "instructions": msgInstructions + projectsInstructions}, nil
 	case "ping":
 		return map[string]any{}, nil
 	case "tools/list":
-		return map[string]any{"tools": msgTools()}, nil
+		return map[string]any{"tools": append(msgTools(), projectTools()...)}, nil
 	case "tools/call":
 		var p struct {
 			Name      string          `json:"name"`

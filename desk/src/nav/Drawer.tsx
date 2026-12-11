@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as store from "../store";
 import { drawerSettle } from "./model";
-import { SideNav } from "./SideNav";
+import { NavModes } from "./modes";
 
 const START = 10; // px sideways before a touch is a swipe, not a tap or a scroll
 
@@ -150,7 +150,7 @@ export function Drawer({ open, onOpen, onClose }: { open: boolean; onOpen: () =>
                 ×
               </button>
             </div>
-            <SideNav variant="drawer" onDone={onClose} />
+            <NavModes variant="drawer" onDone={onClose} />
             {auth.session && (
               <div className="pDrawerFoot">
                 <span className="muted small">{auth.email}</span>

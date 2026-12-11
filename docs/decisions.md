@@ -5889,3 +5889,72 @@ the primary choice and "Resume anyway" beside it; a saved one is resumed.
 The gateway reads the registry rather than declaring the AIR writer guard,
 because any AIR meta changes the adapter's behavior throughout.
 docs/dun-acp.md "Claude's sessions in the desk".
+
+## dun-acp: projects are registered folders; a project's AGENTS.md says how its subprojects start and finish (Carl 2026-12-11)
+
+Carl: "I frequently, in IntelliJ, have organization of agents, so I can
+quickly start new goals within some sort of project context. A project
+folder with subfolders, and I can create a new subfolder from a prompt";
+then "GOAL.md is not required. A parent project may just have rules about
+subprojects like AGENTS.md", and "rebase on main as a teardown and deal
+with conflicts, but ask me a question for a clarification". (docs/dun-acp.md
+"Projects (as built)".)
+
+- **Registered in the gateway, not marked on disk.** A project is a path in
+  `<home>/projects.json` (with its title, prompt, status, sessions), so any
+  folder can be one and nothing is written into it. The first cut made a
+  folder a subproject iff it held a GOAL.md, and walked the tree for them;
+  Carl dropped it: a marker file per goal is a convention every project
+  would have to adopt, and the walk cost grows with the tree. The tree is
+  the registered paths' nesting, read from one small file; no walk, no
+  symlink loop to guard. Unregistered folders are not shown ("Mark as
+  project" registers one, as a subproject when a project holds it).
+- **How subprojects start and finish is the project's own text.** A
+  `## Subprojects` section with `### Startup` and `### Teardown` in the
+  project's AGENTS.md (CLAUDE.md when AGENTS.md has none), found from the
+  parent folder up to the top project, the nearest winning. AGENTS.md
+  because the agents read it anyway and the person edits it there; a
+  `.dun/project.md` was the other choice, rejected as one more file only
+  dun knows. The section describes a project's *subprojects*, so a
+  subproject's own teardown comes from above it, and a subproject that is a
+  parent overrides for its subtree. A git worktree carries the repo's
+  AGENTS.md with it, so a worktree subproject usually "defines" the same
+  section for its own subprojects: the nearest copy is the same text.
+- **Startup owns git.** The gateway makes the folder empty (git takes an
+  empty folder for a worktree), starts the session there, and sends the
+  startup and the person's prompt as two blocks of the first prompt: the
+  model reads both, the desk shows the prompt as the message and the
+  startup collapsed ("Startup instructions from <project>", by its
+  `_meta["dunacp/instructions"]`). Only with no startup anywhere up does
+  the dialog offer the gateway's own worktree (branch `goal/<slug>`, at the
+  subproject's folder, its path added to the repo's `info/exclude` so the
+  parent checkout's status and `git add -A` pass it by). Nested in the
+  parent rather than a sibling directory, so the tree and the agents' walk
+  up for AGENTS.md/CLAUDE.md hold.
+- **Done is a process when there is a teardown.** The subproject becomes
+  *finishing*, the teardown goes as a prompt to its last session the
+  gateway holds (held for its turn's end if busy; a new session in its
+  folder if none), and the agent reports with `dun_project_status`: done
+  (it moves to Done), open (back to active, with the reason), blocked
+  (waiting on a question). A teardown may run long and ask through the
+  normal permission and form flow; the gateway lists that session as
+  "asking", so the tree says "waiting on you" without a desk holding it. A
+  turn that ends with no report since the teardown started marks it
+  stalled (Retry, Mark done anyway, Reopen). Without a teardown, Done is
+  done. Nothing is deleted.
+- **The gateway's own client.** The desk's dialog and the `dun_subproject`
+  tool both go through `POST /projects/new`: the gateway is the ACP client
+  that makes the session and sends the first prompt, and leaves at the
+  prompt's answer or the agent's first question, so the question waits for
+  a desk as for any session no desk shows. One code path for both, tested
+  in Go; the desk only opens the session after.
+- **Names from the prompt, no model.** The folder's name is the first
+  sentence's words less filler, five words and 40 bytes at most, unique in
+  the parent (a folder or a `goal/<name>` branch taken adds -2); editable
+  before creating. Lower-case letters, digits and single `-_.` between,
+  so it is a valid branch name too.
+- **The side bar's modes are a list.** Main (the side navigation as it was)
+  and Projects, Ctrl/Cmd+1 and +2, remembered in the browser; a mode is an
+  entry in `navModes` (`desk/src/nav/modes.tsx`), so an organizer Inbox
+  is one more. The switch lives outside `SideNav.tsx` so builders changing
+  the side navigation do not collide with it.

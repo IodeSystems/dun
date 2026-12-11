@@ -8,7 +8,7 @@ import { blockImage, refName, type ImageRef } from "./images/ref";
 
 export type Item =
   // images: the message's image blocks (images/ref.ts), shown after its text
-  | { kind: "user"; text: string; steered?: boolean; from?: string; images?: ImageRef[] } // steered: sent while a turn ran (queue.ts); from: another session's message (msgFrom)
+  | { kind: "user"; text: string; steered?: boolean; from?: string; images?: ImageRef[]; instr?: Instr } // steered: sent while a turn ran (queue.ts); from: another session's message (msgFrom); instr: a project's startup or teardown (instrOf)
   | { kind: "agent" | "thought"; text: string; images?: ImageRef[] }
   | { kind: "tool"; id: string }
   | { kind: "note"; text: string }
@@ -306,16 +306,38 @@ export function msgFrom(u: any): { name: string; text: string } | undefined {
   return { name: String(f.name ?? "another session"), text };
 }
 
+/** A project's startup or teardown instructions (internal/acpgw/projectsrun.go). */
+export interface Instr {
+  kind: string; // startup, teardown
+  from: string; // the project's title
+  file: string;
+}
+
+/** A prompt block that is a project's startup or teardown instructions:
+ *  its mark, and its text without the header the model reads. The desk
+ *  shows it collapsed, the person's own prompt (its next block) as the
+ *  message. */
+export function instrOf(u: any): { instr: Instr; text: string } | undefined {
+  const m = u?.content?._meta?.["dunacp/instructions"];
+  if (!m || typeof m !== "object") return undefined;
+  let text = blockText(u.content);
+  if (text.startsWith("[")) {
+    const i = text.indexOf("\n\n");
+    if (i >= 0) text = text.slice(i + 2);
+  }
+  return { instr: { kind: String(m.kind ?? ""), from: String(m.from ?? "the project"), file: String(m.file ?? "") }, text };
+}
+
 /** Appends a chunk, joining it to the last item when it is of the same
  *  kind. A steered message's first part starts a message of its own; the
  *  rest join it, and nothing else does. Another session's message is one of
  *  its own, and nothing joins it. */
-function chunk(d: Draft, kind: "user" | "agent" | "thought", text: string, steered?: number, from?: string, img?: ImageRef | null) {
+function chunk(d: Draft, kind: "user" | "agent" | "thought", text: string, steered?: number, from?: string, img?: ImageRef | null, instr?: Instr) {
   const items = d.s.items;
   const last = items[items.length - 1];
   const lastSteered = last?.kind === "user" && !!last.steered;
-  const lastFrom = last?.kind === "user" && !!last.from;
-  const join = !from && !lastFrom && !!last && last.kind === kind && !d.s.turnEnded && (steered === undefined ? !lastSteered : steered > 0 && lastSteered);
+  const lastFrom = last?.kind === "user" && (!!last.from || !!last.instr);
+  const join = !from && !instr && !lastFrom && !!last && last.kind === kind && !d.s.turnEnded && (steered === undefined ? !lastSteered : steered > 0 && lastSteered);
   if (join) {
     const it = d.items();
     const l = last as { text: string; images?: ImageRef[] };
@@ -324,6 +346,7 @@ function chunk(d: Draft, kind: "user" | "agent" | "thought", text: string, steer
   }
   const item: Item = kind === "user" && steered !== undefined ? { kind, text, steered: true } : { kind, text };
   if (kind === "user" && from) (item as { from?: string }).from = from;
+  if (kind === "user" && instr) (item as { instr?: Instr }).instr = instr;
   if (img) (item as { images?: ImageRef[] }).images = [img];
   d.items().push(item);
   d.s.turnEnded = false;
@@ -348,6 +371,8 @@ function step(d: Draft, u: any) {
       const id = u?._meta?.["dunacp/steered"]?.id;
       // Delivered: it is in the log now, no longer floating (queue.ts).
       if (part === 0 && typeof id === "string" && d.s.queued.some((q) => q.id === id)) d.s.queued = d.s.queued.filter((q) => q.id !== id);
+      const ins = instrOf(u);
+      if (ins) return chunk(d, "user", ins.text, part, undefined, null, ins.instr);
       const from = msgFrom(u);
       const img = from ? null : blockImage(u.content);
       return chunk(d, "user", img ? "" : from ? from.text : blockText(u.content), part, from?.name, img);

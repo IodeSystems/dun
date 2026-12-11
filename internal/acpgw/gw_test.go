@@ -128,7 +128,7 @@ func fakeAgent() {
 		case "initialize":
 			send(map[string]any{"id": m.ID, "result": map[string]any{"protocolVersion": 1,
 				"agentCapabilities": fakeListCaps(fakeCaps()), // mcp_test.go, listed_test.go
-				"agentInfo":         fakeInfo(), // detect_test.go
+				"agentInfo":         fakeInfo(),               // detect_test.go
 				"_meta":             map[string]any{"sawClientCapabilities": p.ClientCapabilities}}})
 		case "session/new":
 			n++
@@ -167,6 +167,16 @@ func fakeAgent() {
 			if len(p.Prompt) > 0 && strings.HasPrefix(p.Prompt[0].Text, "[Message from") { // msg_test.go: the text after the header
 				if _, rest, ok := strings.Cut(p.Prompt[0].Text, "\n\n"); ok {
 					p.Prompt[0].Text = rest
+				}
+			}
+			// A project's startup or teardown (projects_test.go): said back, and
+			// a teardown alone is acted on as a prompt ("ask", "echo …").
+			if len(p.Prompt) > 0 && (strings.HasPrefix(p.Prompt[0].Text, "[Startup instructions") || strings.HasPrefix(p.Prompt[0].Text, "[Teardown instructions")) {
+				_, body, _ := strings.Cut(p.Prompt[0].Text, "\n\n")
+				update(p.SessionID, "instructions:"+body+"|")
+				p.Prompt[0].Text = body
+				if len(p.Prompt) > 1 {
+					p.Prompt = p.Prompt[1:]
 				}
 			}
 			text := ""

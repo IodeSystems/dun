@@ -9,8 +9,10 @@ import * as editor from "./editor/state";
 import { winSessionKey, winTitle } from "./hosts";
 import { identStyle, useWinIdent, WinIdentIcon } from "./Ident";
 import * as keys from "./keys";
-import { navKey, SideNav } from "./nav/SideNav";
+import { navKey } from "./nav/SideNav";
 import { NavFoot, NavHead, switchKey } from "./nav/NavEnds";
+import { NavModes, useModeKeys } from "./nav/modes";
+import { NewSubprojectDialog } from "./projects/NewSubproject";
 import * as popout from "./popout";
 import { PHONE_QUERY } from "./phone/model";
 import { Phone } from "./phone/Phone";
@@ -100,6 +102,7 @@ function Login() {
 
 function Desk() {
   useDeskLayers(true);
+  useModeKeys(); // nav/modes.tsx: Ctrl/Cmd+1, +2
   const layout = store.useStore((s) => s.layout);
   const mode = store.useStore((s) => s.mode);
   const switcher = store.useStore((s) => s.switcher);
@@ -113,7 +116,7 @@ function Desk() {
         {/* Clicks here leave the keys with the focused tile; Tab still reaches it. */}
         <nav id="sidenav" className={"sidenav" + (sidenav ? "" : " collapsed")} aria-label="Side bar: sessions, windows, hosts" onMouseDown={(e) => e.preventDefault()}>
           <NavHead open={sidenav} />
-          <SideNav variant="rail" collapsed={!sidenav} />
+          <NavModes variant="rail" collapsed={!sidenav} />
           <NavFoot open={sidenav} />
         </nav>
         <main>
@@ -154,6 +157,7 @@ function Desk() {
       {switcher && <Switcher />}
       <Finder />
       <FolderPicker />
+      <NewSubprojectDialog />
       <ForkAsk />
       <MCPPanel />
       {toast && (

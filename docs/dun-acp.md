@@ -2970,6 +2970,212 @@ wrong pid and a stranger file; open, fork, a second desk loading the fork).
 recent.test.ts covers the marks and More. The e2e used a fake
 claude-agent-acp (a Python stand-in; no real Claude, no spend).
 
+## Projects (as built)
+
+Carl 2026-12-11: "I frequently, in IntelliJ, have organization of agents,
+so I can quickly start new goals within some sort of project context. A
+project folder with subfolders, and I can create a new subfolder from a
+prompt ... nested arbitrarily, backed on a host in a folder somewhere";
+"it should be a tree of projects — the sidebar can be switchable between
+main, projects". The decision is decisions.md "dun-acp: projects are
+registered folders; a project's AGENTS.md says how its subprojects start
+and finish". Code: `internal/acpgw/projects.go` (the registry, the tree,
+the routes), `projectsrun.go` (instructions, creating, finishing, the
+tools); the desk's `src/projects/` and `src/nav/modes.tsx`.
+
+### Projects and subprojects
+
+- **A project is a folder the gateway was told about**, kept in
+  `<home>/projects.json` on its host: path, title, the prompt it was made
+  from, status, created and done dates, its agent, the sessions started
+  for it, the last outcome an agent reported. Nothing is written into the
+  folder.
+- **The tree is the paths' nesting.** A project's parent is the nearest
+  project above it; one with none is a top project. Nesting is arbitrary;
+  a subproject several folders down shows its path from its parent
+  (`goals/fix-login`).
+- **Marking.** "Add project…" in the Projects view (the folder picker in
+  its mark mode) or "Mark as project" in the New session picker registers
+  a folder: a top project, or a subproject of the project holding it.
+  Forget / Remove from projects unregisters it (the folder stays; its own
+  subprojects move up to the next project). Under the user's home only,
+  and never the home itself, unless the host's `projects.json` says
+  `"allowOutsideHome": true` (set by hand there; no route sets it).
+- **What the tree reads**: each project's git checkout (its top, branch,
+  whether it is a linked worktree, from `.git` without running git), and
+  where its instructions come from. Cached 3 s; any change the gateway
+  makes drops it. The desk asks again every 15 s while the view shows.
+
+### How subprojects start and finish
+
+A project says it in its own AGENTS.md (CLAUDE.md when AGENTS.md has
+none), which the agents working there read anyway:
+
+```markdown
+## Subprojects
+
+### Startup
+Make a git worktree on branch goal/{slug} in this subproject's folder, from main.
+
+### Teardown
+Rebase on main. If there are conflicts, ask me before resolving them.
+```
+
+- Any heading level works: the section is a heading named Subprojects,
+  its subsections deeper headings named Startup and Teardown, each to the
+  next heading at its level or above; headings in fenced code do not count.
+- **Inherited.** A new subproject's startup is looked up from its parent
+  folder up to the top project, and a subproject's teardown from its
+  parent up; the nearest folder with the subsection wins. So the section
+  describes a project's subprojects, and a subproject that is a parent
+  overrides for its own subtree. (A worktree carries the repo's AGENTS.md:
+  its own subprojects then find the same text in it.)
+- `{slug}`, `{path}`, `{parent}` and `{title}` in the text are filled in.
+  The header the model reads says them too.
+- **The tree also gives context for free**: a session in a subproject's
+  folder is under its parents, so dun's rules, Claude Code's CLAUDE.md and
+  other agents' AGENTS.md walks find the parent projects' files as they
+  find any parent folder's.
+- `GET /projects/instructions?path=` and the `dun_project_instructions`
+  tool give what is in effect for a folder.
+
+### New subproject from a prompt
+
+On a project's card (Projects view), New subproject opens a dialog:
+
+- **The prompt** (several lines): the new session's first message.
+- **The folder's name**, from the prompt (its first sentence's words less
+  filler, five words and 40 bytes at most; no model is asked), checked
+  free on the host as it changes (no folder there, and in a git checkout
+  no `goal/<name>` branch); editable; lower-case letters and digits
+  joined by single `-`, `_` or `.`.
+- **The agent**: the host's agents, the parent's agent or the host's
+  default first.
+- **What it starts with**: the startup instructions in effect, collapsed,
+  with their file; or, with none anywhere up and the parent in a git
+  checkout, "New git worktree on branch goal/<name>". Then the gateway
+  makes the worktree itself at the subproject's folder and adds its path
+  to the repo's `info/exclude`, so the parent's `git status` and
+  `git add -A` pass it by.
+- Cancel on the left, **Create** on the right (Ctrl/Cmd+Enter).
+
+Create is `POST /projects/new {parent, prompt, slug, agent, worktree,
+start}`: the folder (empty: startup may make it a worktree), the
+registration, then a session there whose first prompt is two blocks, the
+startup instructions (with a header for the model and
+`_meta["dunacp/instructions"]: {kind, from, file}`) and the person's
+prompt. The gateway is that session's first client and leaves once the
+turn has it (its answer, or the agent's first question, which then waits
+for a desk). The desk opens the session (`session/load` reattaches it):
+the prompt is the person's message, the startup above it collapsed as
+"Startup instructions from <project>".
+
+### Done, and teardown
+
+- **Done** on an active subproject's card: with a teardown in effect, it
+  becomes **finishing** and the teardown goes as a prompt to its last
+  session the gateway holds (woken if asleep; held for its turn's end if
+  busy), else to a new session in its folder with its agent. Without one,
+  it is **done** at once.
+- **The agent reports** with `dun_project_status`:
+  - `done`: it moves to Done (collapsed under "Done (n)" in its parent);
+  - `open` with a reason: back to active; the card shows "Kept open:
+    <reason>";
+  - `blocked` with the question: it stays finishing, waiting on the person.
+  A teardown may run long and ask (permission requests, forms): the
+  gateway lists that session as asking, and the tree shows "finishing:
+  waiting on you".
+- **A turn that ends with no report** since the teardown started marks it
+  "teardown didn't finish": Retry teardown, Mark done anyway, Reopen.
+- Reopen on a done one makes it active again. Nothing is ever deleted.
+- `POST /projects/status {path, action}`: done, retry, force-done, reopen.
+
+### The tools
+
+In the `dun-acp-msg` MCP server every session is offered (beside
+`dun_sessions` and `dun_send`), on the same host only:
+
+| tool | does |
+|---|---|
+| `dun_projects` | the tree: title, status, folder, sessions and their states; "(you are here)" on the session's project |
+| `dun_subproject` | `{prompt, slug?, agent?, parent?, start?}`: a subproject of the session's project (or of `parent`), started as from the desk (startup included); answers its folder and its session's name (for `dun_send`) |
+| `dun_project_status` | `{status: done, open or blocked, reason?, path?}`: the outcome, for the session's subproject unless `path` |
+| `dun_project_instructions` | `{path?}`: the startup and teardown in effect, and their files |
+
+### The side bar's modes
+
+- A compact switch at the top of the side bar: **Main** (sessions,
+  running elsewhere, windows, hosts: the side navigation as before) and
+  **Projects**. Ctrl/Cmd+1 and +2 pick one (not behind a dialog;
+  expanding a collapsed side bar); the choice is kept in this browser.
+  Collapsed, the switch is two icons above Main's rail. The phone's
+  drawer has the same switch.
+- **Extensible**: a mode is an entry in `navModes`
+  (`desk/src/nav/modes.tsx`): an id, a label, an icon and its view. The
+  organizer's Inbox would be the third.
+- **Projects** lists host → its projects → their subprojects. A row: the
+  title, its path (top projects) or its relative path or state, its
+  sessions' count, and a mark: a spinner while one works or the teardown
+  runs, an amber ! while one waits on you, a red ! for a stalled
+  teardown, ✓ for done, a grey dot when its sessions are idle. Done
+  ones sit under a collapsed "Done (n)" per parent.
+- **A click selects** a row and opens its card under it: its folder and
+  branch, its prompt (collapsed to the first line), its state line, the
+  last outcome's reason, its sessions (a click opens one: the desk's
+  window, or loads it), New session here, **New subproject** (primary),
+  and Done… / Retry teardown, Mark done anyway, Reopen / Forget.
+- **Sessions are grouped by folder**: a session belongs to the deepest
+  project holding its cwd, whatever started it (the desk, the tool,
+  dund's and Claude's own sessions the host lists), and to the project
+  that lists it as its own.
+
+### Relay and hostless
+
+`/projects` and `/projects/…` are host-scoped routes: `/h/<host>/projects`
+direct, through another gateway's hosts.json, and through the hostless
+app's tunnels.
+
+### Tests
+
+- `internal/acpgw/projects_test.go`: the section parser (levels, fences,
+  outside the section); names and titles; marking (twice, outside the
+  home, the home itself, relative, allowOutsideHome, a deep folder as a
+  subproject, unmarking the top); a plain subproject (no file written,
+  the prompt alone as the first message, the answer, unique names, a taken
+  or invalid name, a parent that is no project, nesting, Done with no
+  teardown, Reopen); the gateway's worktree (branch, the parent's clean
+  status, git info, the branch taking the name); startup and teardown
+  (the startup block marked and filled in, then the prompt; Done →
+  finishing → the agent asks → asking in the tree → a desk answers → the
+  agent reports done → done; an overriding teardown that ends with no
+  report → stalled; open with a reason → active; open without a reason
+  refused; force-done); the tools (create from a session with its
+  CLAUDE.md startup, the tree with "you are here", the instructions, the
+  top project's status refused, a session in no project, tools/list).
+- `desk/src/projects/model.test.ts`: owners by prefix, sessions grouped
+  under the deepest node, marks, Done (n), the slug preview, the
+  instructions item in a session's log. `desk/src/nav/modes.test.ts`: the
+  mode keys and the remembered mode.
+- **Headless e2e on 2026-12-11** (a gateway on its own port and home, a
+  Python fake agent that makes the worktree its startup asks for, asks
+  during teardown, and reports with `dun_project_status` over the MCP
+  server's HTTP): Ctrl+2; Add project…; Mark as project from the New
+  session picker; New subproject with the startup shown, the worktree made
+  by the agent on `goal/<name>`, the session opened with the startup
+  collapsed and the prompt; a sub-subproject; Done → finishing → waiting on
+  you → the question answered in its session → done, under Done (1); Done →
+  the person keeps it open → active with the reason; a project with no
+  instructions (no worktree offer outside git, Done is done at once); the
+  gateway-made worktree in a repo with no instructions (the parent's status
+  clean); a reload keeping Projects; the collapsed rail and Ctrl+1
+  expanding it; the phone's drawer, a node's card and the dialog. And
+  through a second gateway relaying `/h/box/projects…`: the tree, a new
+  subproject and Done.
+
+Not yet: unregistered folders under a project are not listed (Mark as
+project from the picker registers one); renaming a project; moving a
+subproject; the organizer's Inbox mode.
+
 ## Build order
 
 1. **Gateway, one host:**

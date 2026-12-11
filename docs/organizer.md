@@ -1,8 +1,22 @@
 # The organizer: knowing the person, pushing their goals (design)
 
-Status: plan for Carl, 2026-12-11. Nothing here is built. The 2026-12-10
-draft (three roles, the GOAL.md DAG, the loop) is kept below, under
-"Earlier draft", as the goal engine this plan builds on.
+Status: plan for Carl, 2026-12-11. The 2026-12-10 draft (three roles, the
+GOAL.md DAG, the loop) is kept below, under "Earlier draft", as the goal
+engine this plan builds on.
+
+**Its foundation is built: projects** (docs/dun-acp.md "Projects (as
+built)"). The organizer is a project like any other: its folder (below) is
+a project registered on its host, and each goal is a subproject of it, made
+from a prompt by the person (New subproject) or by the organizer itself
+(`dun_subproject`), with a session started there. How a goal starts and
+how it finishes are the organizer folder's own AGENTS.md `## Subprojects`
+section (Startup: e.g. write the goal's GOAL.md task DAG; Teardown: e.g.
+summarize into notes/ and close the tasks, asking the person what is
+unclear), and goal helpers report the outcome with `dun_project_status`.
+So GOAL.md is the organizer's convention, written by its startup, not
+something dun-acp requires; the side bar's Projects mode is the goals
+view, and an Inbox mode is the slot left for the organizer's own view.
+The rest of this plan is not built.
 
 Carl (2026-12-11): "Storage is solved more generically, with hosts
 holding - but the organizer... Let's analyze best in class stuff here.
