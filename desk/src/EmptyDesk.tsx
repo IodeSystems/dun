@@ -16,6 +16,8 @@ import { PreviousList, SessionList } from "./SessionList";
 import { closedRows } from "./sessions";
 import * as store from "./store";
 import { openTerminal } from "./term/open";
+import * as relayApp from "./relay/app";
+import { AddFirstHost } from "./tiles/HostsTile";
 
 const mac = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
 
@@ -37,6 +39,8 @@ export function EmptyDesk() {
   }, [st.host]);
   const filesRoot = Object.values(st.sessions).find((s) => s.workspace === st.host)?.cwd ?? gwRoots[0];
   const agents = st.hosts.flatMap((h) => (h.reachable ? h.agents.map((a) => ({ host: h.name, agent: a.name, cwd: store.lastCwd(h.name, a.name) || h.home || "" })) : []));
+  const hostless = !!relayApp.useHostless((s) => s.sys);
+  const hostCount = st.hosts.length;
   const how = st.phone ? "tab" : "right";
 
   return (
@@ -66,8 +70,10 @@ export function EmptyDesk() {
 
         <section className="edSec" aria-label="New session">
           <h2>New session</h2>
-          {agents.length === 0 ? (
-            <p className="edNote muted">No agent answers yet. Hosts &amp; agents shows why, and where agents.json is.</p>
+          {agents.length === 0 && hostless && hostCount === 0 ? (
+            <AddFirstHost />
+          ) : agents.length === 0 ? (
+            <p className="edNote muted">No agent answers yet. Hosts &amp; agents shows why{hostless ? "" : ", and where agents.json is"}.</p>
           ) : (
             <ul className="edAgents">
               {agents.map((a, i) => (

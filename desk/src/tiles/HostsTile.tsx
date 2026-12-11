@@ -9,6 +9,7 @@ import * as store from "../store";
 import { pickFolder } from "../FolderPicker";
 import { openMCP } from "../mcp/MCPPanel";
 import { openTerminal } from "../term/open";
+import * as relayApp from "../relay/app";
 
 const REFRESH_MS = 15_000;
 
@@ -37,6 +38,8 @@ export function HostsTile() {
   const hosts = store.useStore((s) => s.hosts);
   const conns = store.useStore((s) => s.conns);
   const [refresh, busy] = useHostsRefresh();
+  const sys = relayApp.useHostless((s) => s.sys); // the hostless app: hosts join by pairing
+  const addHost = () => relayApp.openDialog({ kind: "addHost" });
   return (
     <div className="pane hosts">
       <div className="hostsBar">
@@ -44,6 +47,11 @@ export function HostsTile() {
           {hosts.length} host{hosts.length === 1 ? "" : "s"}
         </span>
         <span className="grow" />
+        {sys && (
+          <button className="tbtn" onClick={addHost}>
+            Add a host
+          </button>
+        )}
         <button className="tbtn" onClick={refresh} disabled={busy} aria-label="Check the hosts again" title="Check the hosts again">
           ↻
         </button>
@@ -51,7 +59,8 @@ export function HostsTile() {
       {hosts.map((h) => (
         <HostSection key={h.name} h={h} conns={conns} />
       ))}
-      {hosts.length <= 1 && (
+      {sys && hosts.length === 0 && <AddFirstHost />}
+      {!sys && hosts.length <= 1 && (
         <p className="muted small">
           Other hosts: add their gateways to <span className="mono">hosts.json</span> beside this gateway's agents.json (<span className="mono">dun-acp hosts</span> shows where).
         </p>
@@ -120,5 +129,17 @@ function AgentRow({ host, name, state, home, disabled }: { host: string; name: s
         </button>
       </div>
     </form>
+  );
+}
+
+/** No host yet in the hostless app: the one thing to do, with its button. */
+export function AddFirstHost() {
+  return (
+    <div className="addFirstHost">
+      <p>No hosts yet. A host is a machine of yours that runs your agents: add one with a line to run on it, and confirm with your authenticator.</p>
+      <button className="primary" onClick={() => relayApp.openDialog({ kind: "addHost" })}>
+        Add a host
+      </button>
+    </div>
   );
 }
