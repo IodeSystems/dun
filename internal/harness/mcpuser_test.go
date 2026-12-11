@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -53,6 +55,7 @@ func TestMain(m *testing.M) {
 	userHomeDir = func() (string, error) { return home, nil } // and ~/.claude/skills
 	isolateTools(home)
 	code := m.Run()
+	stopTestRaglit(home)
 	os.RemoveAll(home)
 	os.Exit(code)
 }
@@ -147,4 +150,32 @@ func isolateTools(dir string) {
 	os.Setenv("POLY_LSP_HOME", dir+"/poly-lsp") // the daemon's own dir, once poly-lsp reads it
 	os.Setenv("XDG_RUNTIME_DIR", dir)
 	os.Setenv("RAGLIT_ROOT", dir+"/rag")
+	// raglit's daemon: one on a port of this run's, never the shared
+	// 127.0.0.1:7420. With only RAGLIT_ROOT, a raglit the tests started
+	// used the person's daemon, or with none running started one on 7420
+	// under the tests' root, which outlived them (2026-12-04 to 2026-12-10:
+	// aw4's search was dead behind it, aw4 i_1m9h8vms0fh34qw3914dqf).
+	if l, err := net.Listen("tcp", "127.0.0.1:0"); err == nil {
+		os.Setenv("RAGLIT_DAEMON", "http://"+l.Addr().String())
+		l.Close()
+	}
+}
+
+// stopTestRaglit stops the raglit daemon the tests started under dir, by
+// the pid in its state file; one that is not this run's is left alone.
+func stopTestRaglit(dir string) {
+	b, err := os.ReadFile(filepath.Join(dir, "rag", "daemon.json"))
+	if err != nil {
+		return
+	}
+	var st struct {
+		PID  int    `json:"pid"`
+		Root string `json:"root"`
+	}
+	if json.Unmarshal(b, &st) != nil || st.PID <= 1 || st.Root != filepath.Join(dir, "rag") {
+		return
+	}
+	if p, err := os.FindProcess(st.PID); err == nil {
+		_ = p.Signal(syscall.SIGTERM)
+	}
 }
