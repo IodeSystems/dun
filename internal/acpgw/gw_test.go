@@ -35,7 +35,7 @@ func TestMain(m *testing.M) {
 // exits mid-turn; "read PATH [LINE LIMIT]" and "write PATH\nCONTENT" call
 // fs/read_text_file and fs/write_text_file and answer with what they got
 // ("read:CONTENT", "wrote", or "error:MESSAGE"); "locate PATH LINE" sends
-// a tool call with that location. session/load is not supported, so a
+// a tool call with that location; "echo TEXT" answers TEXT in pieces. session/load is not supported, so a
 // reattach that works was the gateway's.
 func fakeAgent() {
 	in := bufio.NewScanner(os.Stdin)
@@ -103,6 +103,15 @@ func fakeAgent() {
 					send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": p.SessionID,
 						"update": map[string]any{"sessionUpdate": "tool_call", "toolCallId": "loc1", "title": "Read " + f[1], "kind": "read",
 							"status": "completed", "locations": []any{map[string]any{"path": f[1], "line": line}}}}})
+					send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
+					break
+				}
+				if rest, ok := strings.CutPrefix(text, "echo "); ok {
+					for r := []rune(rest); len(r) > 0; { // in pieces, as a model streams
+						n := min(len(r), 40)
+						update(p.SessionID, string(r[:n]))
+						r = r[n:]
+					}
 					send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
 					break
 				}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { attach, type Attachment } from "../attach";
+import { Markdown } from "../markdown/Markdown";
 import { absolute, openFile, openFiles } from "../editor/open";
 import { status, type Ask } from "../session";
 import * as store from "../store";
@@ -126,7 +127,12 @@ export function SessionTile({ sessionId }: { sessionId: string }) {
         {s.items.length === 0 && <p className="muted">A new session in {s.cwd}.</p>}
         {s.items.map((it, i) => {
           if (it.kind === "user") return <div key={i} className="msg user">{it.text.trim()}</div>;
-          if (it.kind === "agent") return <div key={i} className="msg agent">{it.text}</div>;
+          if (it.kind === "agent")
+            return (
+              <div key={i} className="msg agent">
+                <Markdown text={it.text} cwd={s.cwd} />
+              </div>
+            );
           if (it.kind === "thought") return <div key={i} className="msg thought">{it.text}</div>;
           if (it.kind === "note") return <div key={i} className="msg note">{it.text}</div>;
           if (it.kind !== "tool") return null;

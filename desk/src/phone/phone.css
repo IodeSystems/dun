@@ -105,3 +105,6 @@
 .phone .crumb { min-height: 40px; min-width: 0; font-size: 14px; }
 .phone .filesBar .tbtn { min-height: 40px; }
 .phone .cIcon { min-width: 40px; min-height: 40px; }
+.phone .mdCopy { min-height: 32px; min-width: 0; }
+.phone .md { font-size: 16px; }
+.phone .md input[type=checkbox] { min-height: 0; } /* not a 44px target: it only shows a task's state */

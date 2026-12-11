@@ -616,6 +616,30 @@ button. Long press on the send is file upload, also DND should work."
   nothing, a picked file, a dropped file, a binary refused, the send) and
   at 1440x900.
 
+### Agent messages as Markdown
+
+Carl 2026-12-10: "we want markdown rendering for agent messages in the
+chat (headings, lists, bold/italic, links, code)."
+
+- `desk/src/markdown/`: `react-markdown` with `remark-gfm` (tables,
+  strikethrough, task lists, autolinks) renders each agent message as it
+  streams in. Your own messages and the agent's thoughts stay plain text.
+- **Nothing is injected**: react-markdown builds React elements, so raw
+  HTML in a message shows as the text it is.
+- **Links** (`links.ts`): http, https and mailto open in a new tab
+  (`noopener noreferrer`); a link with no scheme, or `file://`, opens the
+  file in an editor, relative to the session's directory, at a line given
+  as `path:12`, `path:12:3` or `path#L12`; any other scheme
+  (`javascript:`, `data:`, `//host`) is shown as plain text, not a link.
+- **Images** show as links ("🖼 alt"): a message does not fetch from
+  other hosts.
+- **Code**: fenced blocks have their language and a Copy button; inline
+  code is set apart. No syntax colouring yet.
+- Tests: `markdown.test.tsx` (the elements, raw HTML, unsafe links, file
+  links and lines). Checked in headless Chrome at 1440x900 and 390x844
+  with a streamed reply (the fake agent's `echo`), and a file link opening
+  the editor.
+
 ## Build order
 
 1. **Gateway, one host:**

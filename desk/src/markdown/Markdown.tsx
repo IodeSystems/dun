@@ -1,0 +1,114 @@
+// An agent's message rendered as Markdown (GFM: headings, lists, emphasis,
+// links, code, tables, task lists). react-markdown builds React elements,
+// so raw HTML in the text stays text and nothing is injected. Links: the
+// web opens in a new tab, a path opens the file in an editor (relative to
+// the session's directory), other schemes are not followed. Images are
+// shown as links: a message does not fetch from other hosts.
+
+import { memo, useState, type ReactNode } from "react";
+import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { openFile } from "../editor/open";
+import { linkTarget } from "./links";
+
+const plugins = [remarkGfm];
+
+function textOf(n: ReactNode): string {
+  if (n === null || n === undefined || typeof n === "boolean") return "";
+  if (typeof n === "string" || typeof n === "number") return String(n);
+  if (Array.isArray(n)) return n.map(textOf).join("");
+  if (typeof n === "object" && "props" in n) return textOf((n as { props: { children?: ReactNode } }).props.children);
+  return "";
+}
+
+function CodeBlock({ lang, children }: { lang: string; children: ReactNode }) {
+  const [copied, setCopied] = useState(false);
+  const text = textOf(children).replace(/\n$/, "");
+  return (
+    <div className="mdCode">
+      <div className="mdCodeHead">
+        <span className="mono">{lang}</span>
+        <button
+          type="button"
+          className="mdCopy"
+          onClick={() => {
+            void navigator.clipboard?.writeText(text).then(() => {
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1200);
+            });
+          }}
+        >
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+      <pre>
+        <code>{text}</code>
+      </pre>
+    </div>
+  );
+}
+
+function components(cwd: string): Components {
+  return {
+    a({ href, children }) {
+      const t = linkTarget(href, cwd);
+      if (!t) return <span className="mdDead">{children}</span>;
+      if (t.kind === "web") {
+        return (
+          <a href={t.href} target="_blank" rel="noopener noreferrer">
+            {children}
+          </a>
+        );
+      }
+      return (
+        <a
+          href={"#" + t.path}
+          className="mdFile"
+          title={"Open " + t.path + (t.line ? ":" + t.line : "")}
+          onClick={(e) => {
+            e.preventDefault();
+            openFile(t.path, { line: t.line });
+          }}
+        >
+          {children}
+        </a>
+      );
+    },
+    img({ src, alt }) {
+      const t = linkTarget(typeof src === "string" ? src : undefined, cwd);
+      const label = "🖼 " + (alt || "image");
+      if (t?.kind === "web") {
+        return (
+          <a href={t.href} target="_blank" rel="noopener noreferrer">
+            {label}
+          </a>
+        );
+      }
+      return <span className="mdDead">{label}</span>;
+    },
+    pre({ children }) {
+      // The fenced block's <code> carries the language as a class.
+      const code = Array.isArray(children) ? children[0] : children;
+      const cls = (code as { props?: { className?: string } })?.props?.className ?? "";
+      const lang = /language-(\S+)/.exec(cls)?.[1] ?? "";
+      return <CodeBlock lang={lang}>{(code as { props?: { children?: ReactNode } })?.props?.children ?? children}</CodeBlock>;
+    },
+    table({ children }) {
+      return (
+        <div className="mdTable">
+          <table>{children}</table>
+        </div>
+      );
+    },
+  };
+}
+
+export const Markdown = memo(function Markdown({ text, cwd }: { text: string; cwd: string }) {
+  return (
+    <div className="md">
+      <ReactMarkdown remarkPlugins={plugins} components={components(cwd)} urlTransform={(u) => (u.startsWith("file:") ? u : defaultUrlTransform(u))} skipHtml={false}>
+        {text}
+      </ReactMarkdown>
+    </div>
+  );
+});
