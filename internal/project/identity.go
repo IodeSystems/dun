@@ -206,7 +206,9 @@ func Stores(id string) []string {
 	return []string{idDir("projects", id), idDir("sessions", id), idDir("memory", id), idDir("strategies", id), filepath.Join(dunHome(), "dund", "rag", id)}
 }
 
-// said keeps a note to once per process.
+// said is the in-process fast path: within one process a note is said once.
+// Notes that must survive the process — the pinned-clone note — are marked in
+// the registry (registry.Said) before they reach here.
 var said sync.Map
 
 func sayOnce(note string) {

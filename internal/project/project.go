@@ -107,6 +107,7 @@ type registry struct {
 	Homes    map[string]string `json:"homes,omitempty"`  // id → its home source dir
 	Groups   map[string]string `json:"groups,omitempty"` // absolute dir → group name
 	Roots    map[string]string `json:"roots,omitempty"`  // source dir → root commit, a cache
+	Said     map[string]bool   `json:"said,omitempty"`   // a resolution's note, by its text: said to the user once per registry, not once per process
 }
 
 // Roots finds what dir belongs to: source is the directory the id is
@@ -240,12 +241,26 @@ func register(dir string) (r resolution, minted bool, err error) {
 		}
 		minted = true
 	}
-	if r.record(reg) {
+	// The resolution's note is said once per registry, not once per process:
+	// mark it here, under the lock this function holds, so the mark rides the
+	// save below — or forces one, record not counting it as a change. A note
+	// an older dun said through the process-local map is said once more after
+	// the upgrade: that is the one-time cost of persisting the mark.
+	sayNote := r.note != "" && !reg.Said[r.note]
+	if sayNote {
+		if reg.Said == nil {
+			reg.Said = map[string]bool{}
+		}
+		reg.Said[r.note] = true
+	}
+	if r.record(reg) || sayNote {
 		if err := saveRegistry(reg); err != nil {
 			return r, false, err
 		}
 	}
-	sayOnce(r.note)
+	if sayNote {
+		sayOnce(r.note)
+	}
 	if r.takeover != "" {
 		sayOnce(fmt.Sprintf("dun: %s is gone; %s is now project %s's home", r.takeover, r.source, r.id))
 	}

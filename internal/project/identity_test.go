@@ -201,3 +201,105 @@ func TestIdentity_RefusesToMergeTwoStates(t *testing.T) {
 		t.Fatalf("with no state of its own b joins the repo's: %+v %v", q, err)
 	}
 }
+
+// The pinned note is said once per registry, not once per process: a fresh
+// registry load with the process-local map cleared stays silent about the
+// same note, a situation whose note text changes is said once like any
+// other, and a directory that is not pinned says nothing and writes no
+// said-mark.
+func TestIdentity_PinnedNoteSaidOncePerRegistry(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	base := t.TempDir()
+	a := newRepo(t, base, "a")
+	b := filepath.Join(base, "b")
+	git(t, base, "clone", "-q", a, b)
+	b = RealPath(b)
+	writeRegistry(t, map[string]string{a: "a-111111", b: "b-222222"})
+	putState(t, "a-111111")
+	putState(t, "b-222222")
+
+	// The first load: a adopts the repo's key, then b keeps its own id over
+	// the repo's and is told about it — once, and the telling is persisted.
+	logs := captureLog(t)
+	if p, err := Ensure(a); err != nil || p.ID != "a-111111" {
+		t.Fatalf("Ensure(a) = %+v %v", p, err)
+	}
+	if q, err := Ensure(b); err != nil || q.ID != "b-222222" {
+		t.Fatalf("Ensure(b) = %+v %v", q, err)
+	}
+	if n := strings.Count(logs.String(), "has state of its own under b-222222"); n != 1 {
+		t.Fatalf("the pinned note was said %d times, want once:\n%s", n, logs)
+	}
+	reg, _ := readRegistry()
+	var marked int
+	for k := range reg.Said {
+		if strings.Contains(k, "has state of its own under b-222222") {
+			marked++
+		}
+	}
+	if marked != 1 {
+		t.Fatalf("said marks %v: want b's pinned note marked", reg.Said)
+	}
+
+	// A fresh process's worth of state — the in-process fast path cleared,
+	// the registry reloaded from disk — stays silent about the same note.
+	// Without the persisted mark this says the note again: the test fails.
+	said.Clear()
+	logs = captureLog(t)
+	if _, err := Ensure(b); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(logs.String(), "has state of its own") {
+		t.Fatalf("the pinned note was said again on a fresh load:\n%s", logs)
+	}
+
+	// The situation changes: b's own id is a different one, so the note's ids
+	// change with it and the new note is said once — then never again.
+	reg, _ = readRegistry()
+	reg.Projects[b] = "b-333333"
+	if err := saveRegistry(reg); err != nil {
+		t.Fatal(err)
+	}
+	putState(t, "b-333333")
+	said.Clear()
+	logs = captureLog(t)
+	if _, err := Ensure(b); err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(logs.String(), "has state of its own under b-333333"); n != 1 {
+		t.Fatalf("the changed note was said %d times, want once:\n%s", n, logs)
+	}
+	said.Clear()
+	logs = captureLog(t)
+	if _, err := Ensure(b); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(logs.String(), "has state of its own") {
+		t.Fatalf("the changed note was said again on a fresh load:\n%s", logs)
+	}
+
+	// Absence: a directory whose own id and its key's id agree is not
+	// pinned. It says nothing and writes no said-mark of its own.
+	d := newRepo(t, base, "d")
+	reg, _ = readRegistry()
+	reg.Projects[d] = "d-444444"
+	reg.Keys[gitKey(git(t, d, "rev-list", "--max-parents=0", "HEAD"))] = "d-444444"
+	reg.Homes["d-444444"] = d
+	if err := saveRegistry(reg); err != nil {
+		t.Fatal(err)
+	}
+	said.Clear()
+	logs = captureLog(t)
+	if p, err := Ensure(d); err != nil || p.ID != "d-444444" {
+		t.Fatalf("Ensure(d) = %+v %v", p, err)
+	}
+	if logs.String() != "" {
+		t.Errorf("an unpinned directory said %q", logs)
+	}
+	reg, _ = readRegistry()
+	for k := range reg.Said {
+		if strings.Contains(k, "d-444444") {
+			t.Errorf("an unpinned directory wrote a said-mark for %q", k)
+		}
+	}
+}
