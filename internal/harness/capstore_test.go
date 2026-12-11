@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/agentkit/llm"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // capsHome points DUN_HOME at a fresh dir and, before the dir is removed,
@@ -62,16 +63,10 @@ func TestCaps_LearnStoreSeed(t *testing.T) {
 	}
 	// Stored in the background: wait for the file.
 	snap := c.Capabilities()
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		if _, ok := LoadCaps(snap.Endpoint, snap.Model).Facts[llm.CapReasoningThinkingOnly]; ok {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the learned fact was not stored in DUN_HOME")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testwait.Until(t, "the learned fact stored in DUN_HOME", 2*time.Second, func() bool {
+		_, ok := LoadCaps(snap.Endpoint, snap.Model).Facts[llm.CapReasoningThinkingOnly]
+		return ok
+	})
 	if only, ok := newClient().Capabilities().ThinkingOnly(); !ok || !only {
 		t.Error("a new client was not seeded from the store")
 	}

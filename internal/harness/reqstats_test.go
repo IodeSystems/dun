@@ -11,6 +11,7 @@ import (
 
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/mcpserver"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // fakeClock is a time the test moves.
@@ -299,15 +300,12 @@ func TestReqMeter_TeeCancelled(t *testing.T) {
 	close(src)
 	for range out {
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if evs := log.all(); len(evs) > 0 && evs[len(evs)-1].Phase == "done" {
-			if f := evs[len(evs)-1].Finish; f != "cancelled" {
-				t.Fatalf("finish %q, want cancelled", f)
-			}
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
+	testwait.Until(t, "the done event", 2*time.Second, func() bool {
+		evs := log.all()
+		return len(evs) > 0 && evs[len(evs)-1].Phase == "done"
+	})
+	evs := log.all()
+	if f := evs[len(evs)-1].Finish; f != "cancelled" {
+		t.Fatalf("finish %q, want cancelled", f)
 	}
-	t.Fatal("no done event")
 }

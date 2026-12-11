@@ -10,6 +10,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/heartbeat"
 	"github.com/iodesystems/dun/internal/procstat"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // testHarness is the smallest Harness a background job needs: a store (Notify
@@ -417,13 +418,7 @@ func fastHeartbeat() *heartbeat.Beat {
 
 func waitFor(t *testing.T, limit time.Duration, ok func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(limit)
-	for !ok() {
-		if time.Now().After(deadline) {
-			t.Fatalf("condition never held within %s", limit)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testwait.Until(t, "the condition", limit, ok)
 }
 
 // The human's view of a job is pushed, not polled: once on start (so a running

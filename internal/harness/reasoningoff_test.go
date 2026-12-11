@@ -13,6 +13,7 @@ import (
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // mandatoryBody is the user's 400, verbatim (2026-11-18, google/gemini-4-hydrogen
@@ -169,16 +170,10 @@ func TestReasoningOff_RescueFoldOnMandatoryReasoning(t *testing.T) {
 func waitThinkingOnly(t *testing.T, c *llm.Client) {
 	t.Helper()
 	snap := c.Capabilities()
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		if f, ok := LoadCaps(snap.Endpoint, snap.Model).Facts[llm.CapReasoningThinkingOnly]; ok && f.Value == "true" {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("reasoning.thinking_only was not stored")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testwait.Until(t, "reasoning.thinking_only stored", 2*time.Second, func() bool {
+		f, ok := LoadCaps(snap.Endpoint, snap.Model).Facts[llm.CapReasoningThinkingOnly]
+		return ok && f.Value == "true"
+	})
 }
 
 // A round at /effort off (a child's none; the scale's .0, Carl

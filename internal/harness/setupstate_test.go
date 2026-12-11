@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/mcpserver"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // startSetup starts a session whose code server is the fake poly-lsp
@@ -33,13 +34,12 @@ func startSetup(t *testing.T, mode string) (*Harness, chan string) {
 // waitSetup waits for the code server's setup report to be kept.
 func waitSetup(t *testing.T, h *Harness) *SetupReport {
 	t.Helper()
-	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if r := codeState(h).Setup; r != nil {
-			return r
-		}
-	}
-	t.Fatal("no setup report")
-	return nil
+	var r *SetupReport
+	testwait.Until(t, "the setup report", 15*time.Second, func() bool {
+		r = codeState(h).Setup
+		return r != nil
+	})
+	return r
 }
 
 func noLine(t *testing.T, lines chan string) {

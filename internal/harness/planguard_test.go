@@ -9,6 +9,7 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 func guardPlan(t *testing.T) *Harness {
@@ -96,12 +97,7 @@ func childOn(t *testing.T, h *Harness) *Harness {
 	if out, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
 		t.Fatalf("agent run: %q %q", out, msg)
 	}
-	for i := 0; h.currentPlan().Get("1").Result == ""; i++ {
-		if i == 200 {
-			t.Fatal("the child's report was not saved")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testwait.Until(t, "the child's report saved", 10*time.Second, func() bool { return h.currentPlan().Get("1").Result != "" })
 	sa := h.agentByID(1)
 	sa.mu.Lock()
 	defer sa.mu.Unlock()

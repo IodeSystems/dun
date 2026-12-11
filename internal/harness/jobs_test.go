@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // Every_bytes and every_secs report that output was written and how much,
@@ -21,16 +23,15 @@ func TestJobs_ProgressSaysHowMuchNotWhat(t *testing.T) {
 	j.mu.Lock()
 	j.mon.EverySecs = 1
 	j.mu.Unlock()
-	deadline := time.Now().Add(4 * time.Second)
 	var got string
-	for time.Now().Before(deadline) && got == "" {
+	testwait.Within(4*time.Second, func() bool {
 		for _, n := range h.notes() {
 			if strings.Contains(n, "since the last report") {
 				got = n
 			}
 		}
-		time.Sleep(100 * time.Millisecond)
-	}
+		return got != ""
+	})
 	if !strings.Contains(got, "+4 B, +1 line") || strings.Contains(got, "zhh") {
 		t.Fatalf("progress report: %q", got)
 	}

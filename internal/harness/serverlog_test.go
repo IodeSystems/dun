@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/mcpserver"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 func TestServerLog_CommandLineHidesCredentials(t *testing.T) {
@@ -97,13 +98,21 @@ func TestServerLog_StderrAsItComes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	for deadline := time.Now().Add(1500 * time.Millisecond); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+	// The line is in the log while the start is in flight: the marker is
+	// read before the log, so a line seen then was there during the start.
+	var during bool
+	if testwait.Within(10*time.Second, func() bool {
+		starting := h.isStarting(mcpserver.ServerDocs)
 		st, _ := serverState(h, mcpserver.ServerDocs)
 		for _, l := range st.Log {
 			if l.Stderr && l.Text == "warming up" {
-				return
+				during = starting
+				return true
 			}
 		}
+		return false
+	}) && during {
+		return
 	}
 	st, _ := serverState(h, mcpserver.ServerDocs)
 	t.Errorf("no stderr line while it starts:\n%s", logText(st))
@@ -149,11 +158,7 @@ func TestServerLog_OffWhileStartingStopsTheStart(t *testing.T) {
 		_, err := h.AddServer(context.Background(), mcpserver.Spec{ID: "slow", Command: slow, Args: []string{"mcp", "--root", ws}, Timeout: 30})
 		added <- err
 	}()
-	for deadline := time.Now().Add(5 * time.Second); !h.isStarting("slow"); time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the start never began")
-		}
-	}
+	testwait.Until(t, "the start to begin", 5*time.Second, func() bool { return h.isStarting("slow") })
 	off := false
 	t0 := time.Now()
 	if _, err := h.SetServerOn(context.Background(), "slow", mcpserver.ScopeGlobal, &off); err != nil {

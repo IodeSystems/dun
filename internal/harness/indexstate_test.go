@@ -10,6 +10,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/project"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // startIndexed starts a session whose code server is the fake poly-lsp in
@@ -54,15 +55,14 @@ func codeState(h *Harness) ServerState {
 // waitIndex waits for the code server's index to reach state.
 func waitIndex(t *testing.T, h *Harness, state string) ServerState {
 	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
-	for time.Now().Before(deadline) {
-		if st := codeState(h); st.Index == state {
-			return st
-		}
-		time.Sleep(20 * time.Millisecond)
+	var st ServerState
+	if !testwait.Within(15*time.Second, func() bool {
+		st = codeState(h)
+		return st.Index == state
+	}) {
+		t.Fatalf("index never %s: %+v", state, codeState(h))
 	}
-	t.Fatalf("index never %s: %+v", state, codeState(h))
-	return ServerState{}
+	return st
 }
 
 // argLines are the fake's "args" lines: one per spawn.
