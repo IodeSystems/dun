@@ -157,10 +157,20 @@ otherwise, it supplies the output as a part of the llm trigger". Code:
   said it works — no engine need be live to answer, so a closed gate costs
   no engine start here as on the person's path): a `--docker` session's
   gate is a bare `docker run` of the session's isolation
-  (`harness.DockerExec` with its image, network setting and mounts; dun's
-  default image `ubuntu:24.04`, as dund does not see the engine's image
-  resolution), stopped with the run when the bound passes; a `--worktree`
-  session whose engine has reported a worktree runs `bash -c` in it;
+  (`harness.DockerExec` with its image, network setting and mounts),
+  stopped with the run when the bound passes. The PRESENCE of `--docker`
+  is the docker kind, not its value: a flag carrying no image, or dun's
+  `true` sentinel, runs the gate in dun's default image `ubuntu:24.04`
+  (cmd/dun's own `defaultDockerImage` for `--docker=true`), because dund
+  does not see the engine's image resolution — persisting that into
+  session state so the gate can run the engine's image is a question of
+  its own. Egress follows the engine's `--docker-network` default (on):
+  args that never mention it still get egress, and only an explicit
+  `--docker-network=false` gives the gate container `--network none`.
+  The container carries none of the session's own setup — no dunctl, no
+  plan dir, none of the session's env — so a gate command in a docker
+  session must be self-contained. A `--worktree` session whose engine has
+  reported a worktree runs `bash -c` in it;
   anything else runs `bash -c` in the workspace, exactly as a person's
   gate does. The bound, the kill, the clip and the spill into dun-jobs
   are the person gate's, whoever set the gate

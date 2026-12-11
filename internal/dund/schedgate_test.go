@@ -351,7 +351,10 @@ func addModelGated(t *testing.T, svc *Service, a, g string) int {
 // backend, the worktree — not on the host, and the loop fires only once
 // it has run; a person's gate on the same fixture still runs on the host.
 func TestModelGateRunsInsideSessionIsolation(t *testing.T) {
-	type run struct{ kind, dir, image, cmd string }
+	type run struct {
+		kind, dir, image, cmd string
+		network               bool
+	}
 	var mu sync.Mutex
 	var calls []run
 	snapshot := func() []run {
@@ -362,7 +365,7 @@ func TestModelGateRunsInsideSessionIsolation(t *testing.T) {
 	old := gateRunner
 	gateRunner = func(iso gateIsolation, sessionFile, cmd string, _ time.Duration) (string, proto.GateRun) {
 		mu.Lock()
-		calls = append(calls, run{iso.kind, iso.dir, iso.image, cmd})
+		calls = append(calls, run{iso.kind, iso.dir, iso.image, cmd, iso.network})
 		mu.Unlock()
 		return "ran in isolation", proto.GateRun{Exit: 0, First: "ran in isolation"}
 	}
@@ -384,8 +387,8 @@ func TestModelGateRunsInsideSessionIsolation(t *testing.T) {
 	real, _ := filepath.EvalSymlinks(ws)
 	got1 := snapshot()
 	if len(got1) != 1 || got1[0].kind != "docker" || got1[0].image != "dun:local" ||
-		got1[0].cmd != "echo hi" || (got1[0].dir != ws && got1[0].dir != real) {
-		t.Fatalf("the gate was given %+v, want docker dun:local in %s", got1, ws)
+		got1[0].cmd != "echo hi" || (got1[0].dir != ws && got1[0].dir != real) || !got1[0].network {
+		t.Fatalf("the gate was given %+v, want docker dun:local in %s with egress on (the engine's --docker-network default)", got1, ws)
 	}
 
 	// A --worktree session whose engine reported its worktree: the model's
@@ -407,6 +410,34 @@ func TestModelGateRunsInsideSessionIsolation(t *testing.T) {
 		t.Fatalf("the gate was given %+v, want worktree in %s", got2, wt)
 	}
 
+	// A --docker session whose flag carries NO image: the PRESENCE of the
+	// flag is the docker kind, so the gate is still isolated — in dun's
+	// default image — and never falls through to the host path.
+	c, err := svc.Create(alice, t.TempDir(), []string{"--docker="}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id3 := addModelGated(t, svc, c, "echo default image")
+	_ = waitGate(t, svc, id3)
+	got4 := snapshot()
+	if len(got4) != 3 || got4[2].kind != "docker" || got4[2].image != gateDockerImage || !got4[2].network {
+		t.Fatalf("the gate was given %+v, want docker %s with egress on", got4, gateDockerImage)
+	}
+
+	// Dun's "true" sentinel resolves to the same default, and an explicit
+	// --docker-network=false turns the gate's egress off, as the engine's
+	// flag parser reads it.
+	d, err := svc.Create(alice, t.TempDir(), []string{"--docker=true", "--docker-network=false"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id4 := addModelGated(t, svc, d, "echo no egress")
+	_ = waitGate(t, svc, id4)
+	got5 := snapshot()
+	if len(got5) != 4 || got5[3].kind != "docker" || got5[3].image != gateDockerImage || got5[3].network {
+		t.Fatalf("the gate was given %+v, want docker %s with egress off", got5, gateDockerImage)
+	}
+
 	// The absence case: a person's gate on the --docker session runs on
 	// the host, in the workspace, as today — the isolation runner is not
 	// called for it.
@@ -415,7 +446,7 @@ func TestModelGateRunsInsideSessionIsolation(t *testing.T) {
 	if pe.GateLast == nil || !strings.Contains(pe.GateLast.First, "host "+real) {
 		t.Errorf("the person's gate did not run on the host in the workspace: %+v %+v", pe, pe.GateLast)
 	}
-	if got3 := snapshot(); len(got3) != 2 {
+	if got3 := snapshot(); len(got3) != 4 {
 		t.Errorf("the person's gate went through the isolation runner: %+v", got3)
 	}
 }

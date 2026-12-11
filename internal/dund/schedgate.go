@@ -46,9 +46,12 @@ const gateKeep = 5
 // errGateModel refuses a gate in loop_ctl, the model's.
 var errGateModel = harness.ErrLoopGate
 
-// gateDockerImage is the image a --docker session's gate runs in. The
+// gateDockerImage is the image a --docker session's gate runs in when the
+// session's --docker flag carries no image, or dun's "true" sentinel —
+// matching cmd/dun's own defaultDockerImage for --docker=true. The
 // session's engine runs in whatever image dun resolved when it started;
-// dund does not see that resolution, so the gate takes dun's default.
+// dund does not see that resolution (an issue of its own to persist it),
+// so the gate takes dun's default.
 var gateDockerImage = "ubuntu:24.04"
 
 // gateIsolation is where a session keeps its own commands off the host:
@@ -73,12 +76,18 @@ func (s *session) isolation() gateIsolation {
 	wt := s.worktree
 	s.actMu.Unlock()
 	iso := gateIsolation{dir: s.workspace}
-	if img := flagOf(args, "--docker"); img != "" {
-		iso.kind, iso.image = "docker", img
-		if iso.image == "" {
+	// The PRESENCE of --docker is the docker kind, not its value: a
+	// --docker session whose flag carries no image (or dun's "true"
+	// sentinel) is still isolated — its gate runs in dun's default image,
+	// never falling through to the host path a person's gate uses.
+	if hasFlag(args, "--docker") {
+		iso.kind = "docker"
+		if img := flagOf(args, "--docker"); img != "" && img != "true" {
+			iso.image = img
+		} else {
 			iso.image = gateDockerImage
 		}
-		iso.network = hasFlag(args, "--docker-network")
+		iso.network = gateNetwork(args)
 		if abs, err := filepath.Abs(s.workspace); err == nil {
 			iso.mounts = mcpserver.LoadMounts(abs, abs)
 		}
@@ -103,6 +112,25 @@ func hasFlag(args []string, name string) bool {
 	return false
 }
 
+// gateNetwork is whether a --docker session's gate container gets egress.
+// The engine's own --docker-network defaults to TRUE (cmd/dun/main.go), so
+// args carrying no mention of it still get egress — presence alone is not
+// the default; only an explicit --docker-network=false turns it off, as
+// the engine's flag parser reads it.
+func gateNetwork(args []string) bool {
+	network := true
+	for _, a := range args {
+		if v, ok := strings.CutPrefix(a, "--docker-network="); ok {
+			if b, err := strconv.ParseBool(v); err == nil {
+				network = b
+			}
+		} else if a == "--docker-network" {
+			network = true
+		}
+	}
+	return network
+}
+
 // gateRunner runs a model-set gate command inside the session's isolation
 // and reports its output and run, clipped as a person's gate's are. The
 // default starts the session's docker backend, or bash in its worktree;
@@ -118,7 +146,10 @@ var gateRunner = func(iso gateIsolation, sessionFile, cmd string, timeout time.D
 
 // dockerGate runs cmd in a bare `docker run` of the session's isolation —
 // its image, network setting and mounts — with no engine started, the
-// container stopped with it when the bound passes.
+// container stopped with it when the bound passes. The container carries
+// none of the session's own setup: no dunctl (Bin), no plan dir, none of
+// the session's env — a model gate command in a docker session must be
+// self-contained (docs/scheduling.md "Gates").
 func dockerGate(iso gateIsolation, sessionFile, cmd string, timeout time.Duration) (string, proto.GateRun) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
