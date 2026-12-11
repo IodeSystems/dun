@@ -168,17 +168,26 @@ const noteBrowser = "_dunacp/browser"
 
 // announce tells w's session's desks about it.
 func (h *browserHub) announce(w *bwin, reason string) {
-	if w.agent == "" {
+	w.mu.Lock()
+	agent, sid := w.agent, w.sid
+	w.mu.Unlock()
+	h.announceTo(agent, sid, w.ID, reason)
+}
+
+// announceTo tells agent's session sid's desks about window id: "opened",
+// "ask", "given" (it owns the window now) or "lost" (it no longer does).
+func (h *browserHub) announceTo(agent, sid, id, reason string) {
+	if agent == "" || h.s == nil {
 		return
 	}
-	a := h.s.agents[w.agent]
+	a := h.s.agents[agent]
 	if a == nil {
 		return
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if s := a.sessions[w.sid]; s != nil {
-		s.broadcast(notification(noteBrowser, map[string]string{"sessionId": w.sid, "browserId": w.ID, "reason": reason}), nil)
+	if s := a.sessions[sid]; s != nil {
+		s.broadcast(notification(noteBrowser, map[string]string{"sessionId": sid, "browserId": id, "reason": reason}), nil)
 	}
 }
 

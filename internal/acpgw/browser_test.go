@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"syscall"
@@ -21,7 +22,8 @@ import (
 // The cobrowsing tests run a real headless browser (FindBrowser's: on
 // PATH or Playwright's), skipped with a message where there is none. They
 // load only their own pages on 127.0.0.1, so they run it without its
-// sandbox, which Ubuntu 23.10 and later do not let it set up.
+// sandbox, which Ubuntu 23.10 and later do not let it set up, unless the
+// headless shell in /opt (sandboxedShell) is there, which can.
 
 func needBrowser(t *testing.T) string {
 	t.Helper()
@@ -35,11 +37,20 @@ func needBrowser(t *testing.T) string {
 	return bin
 }
 
+// sandboxedShell is a headless shell installed with what its sandbox
+// needs (an AppArmor profile, or a setuid sandbox helper): the tests run
+// it with its sandbox where it is there.
+const sandboxedShell = "/opt/chrome-headless-shell/chrome-headless-shell"
+
 func browserGateway(t *testing.T) (*Server, *httptest.Server) {
 	t.Helper()
 	bin := needBrowser(t)
+	cfg := BrowserConfig{Command: bin, NoSandbox: true}
+	if _, err := os.Stat(sandboxedShell); err == nil {
+		cfg = BrowserConfig{Command: sandboxedShell}
+	}
 	s, hs := newTestServer(t)
-	s.SetBrowserConfig(BrowserConfig{Command: bin, NoSandbox: true})
+	s.SetBrowserConfig(cfg)
 	s.SetSelfURL(hs.URL)
 	return s, hs
 }
