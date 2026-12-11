@@ -79,7 +79,8 @@ func TestMain(m *testing.M) {
 // {"status":"queued"} and its text comes back at the turn's next tick as
 // "steered: TEXT. ", with dun's _dun/steering notifications
 // (fakeslow_test.go); with $ACPGW_FAKE_NOSTEER it is -32601, as is any
-// request the fake does not know. "flood N" sends N
+// request the fake does not know. "toolrun N [MS]" sends a run of N tool
+// calls (faketoolrun_test.go). "flood N" sends N
 // items of a session's log, in turn an agent message (in ten chunks), a
 // command with its output, a thought and an edit, then "flood done".
 // "form", "formwithdraw" and "config" ask a form, withdraw one, and
@@ -180,6 +181,10 @@ func fakeAgent() {
 				break
 			}
 			if forms.prompt(m.ID, p.SessionID, text) {
+				break
+			}
+			if args, ok := strings.CutPrefix(text, "toolrun "); ok { // a run of tool calls (faketoolrun_test.go)
+				fakeToolrun(send, m.ID, p.SessionID, args)
 				break
 			}
 			if f := strings.Fields(text); len(f) == 2 && f[0] == "flood" {
@@ -335,6 +340,15 @@ func fakeAgent() {
 					update(fsFor.sid, "wrote")
 				}
 				send(map[string]any{"id": fsFor.id, "result": map[string]any{"stopReason": "end_turn"}})
+			}
+			if string(m.ID) == "101" { // faketoolrun_test.go's question
+				var r struct {
+					Outcome struct {
+						OptionID string `json:"optionId"`
+					} `json:"outcome"`
+				}
+				_ = json.Unmarshal(m.Result, &r)
+				toolrunAnswer <- r.Outcome.OptionID
 			}
 			if string(m.ID) == "100" {
 				var r struct {

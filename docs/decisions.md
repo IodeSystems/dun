@@ -5960,3 +5960,53 @@ action stays on the right. The scale is in docs/dun-acp.md "The look".
   were boxed chips as loud as the title; now an 11px uppercase word in
   `--faint` (edit and run keep a hint of their colour), and "done" is
   `--faint` too, so the title and the output carry the card.
+
+## dun-acp: a run of tool calls is one line that grows (Carl 2026-12-11)
+
+Carl: "After that comes readability: dun cli has strategies for
+packaging lots of items, so does IDEA's ACP — with tool calls being
+single line, expandable, with a growing list: '32 tool calls, current:
+bash …'." What was built is in docs/dun-acp.md "Tool call groups".
+
+- **From dun's TUI** (`internal/tui/toolrun.go`): the run as the unit
+  (the calls of a turn and the thinking between them; a reply, a user
+  message or a notification ends it); a header that carries the summary
+  and changes in place ("⚙ 5 steps — exec ×4 · 1 failed"), counts by
+  kind most used first; a failed call keeps its first lines of error
+  visible; one call is drawn as that call's line, with no summary over it
+  (`single`); nothing above a live run shrinks while it grows.
+- **From IntelliJ's ACP view**: every call is a single line, expandable;
+  the group's line names the call running now ("current: …"); a lone
+  call is a line too, not a card.
+- **Not taken from the TUI**: its per-tool grouping inside a run (`read
+  ×4: a.go, b.go`): the desk has room for a line per call once the run is
+  open, and a line per call is what opens to that call's card. And its
+  box with a height cap that scrolls inside: in a browser the log scrolls;
+  a second scroller inside it is harder to use with a wheel and on a phone.
+- **A lone call is a line.** A tile of cards made every call as loud as
+  the answer. The things a card showed that matter at a glance stay on
+  the line: an edit's +added −removed, "N images", failed in red, the
+  time. Edits' diffs are one click away, not gone.
+- **What needs the person is never folded.** A failed call (red row and
+  its error), the call a permission question is about (open as its card),
+  the running call and its last output lines: shut, the run still shows
+  them, so collapsing never hides a reason to act.
+- **Thoughts join the run, prose ends it.** Reasoning between calls is
+  part of the work the run summarizes; an agent message is what the
+  person reads, so it stands alone and starts a new run after it. A
+  thought before the first call stays itself, so a thought already drawn
+  does not move into a run when a call follows.
+- **Grouped by default, a setting for the old look.** Someone reviewing
+  every edit can choose Always expanded (localStorage); Expand all and
+  Collapse all are per session and per page (memory), because what one
+  opened is about that session now, not a preference.
+- **Times only when seen live.** The gateway's log has no timestamps; a
+  replay would make every call take 0ms. A call is timed when this desk
+  saw it start and finish, and a replayed run shows no time rather than a
+  wrong one. Recording times in the gateway's log would fix that; not
+  done (the log is "what desks are sent").
+- **Computed from the last step.** A long session's log is thousands of
+  items and each streamed chunk is a state change; walking it whole on
+  each would be the cost Long sessions removed. Items are only appended
+  (or replaced by one of the same kind), so only the last run is walked
+  again; a reload or a new /clear walks the log once.

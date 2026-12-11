@@ -437,7 +437,7 @@ function onNotify(host: string, agent: string, method: string, p: any) {
   }
   if (!state.sessions[key]) return;
   if (method === "_dun/steering") return onSteering(key, p);
-  setSession(key, (s) => applyNotes(s, [{ method, params: p }]));
+  setSession(key, (s) => applyNotes(s, [{ method, params: p }], Date.now()));
   if (method === "_dunacp/prompt_done") void drain(key); // another desk's turn ended
   if (method === "_dunacp/agent_exited") retryLoad(key); // reattach: session/load starts it again
 }

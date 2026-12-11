@@ -10,6 +10,10 @@ import { openFiles } from "../editor/open";
 import { openTerminal } from "../term/open";
 import { status, toolPart, type Ask, type Item, type ToolCall, type ToolPart } from "../session";
 import { commandOf, ToolCard, ToolParts } from "../tools/ToolCard";
+import { ToolRun, type Entry } from "../tools/ToolRun";
+import { blockAt, groupLog, type Grouping } from "../tools/groups";
+import * as fold from "../tools/fold";
+import { foldKey, ToolsMenu } from "../tools/ToolsMenu";
 import * as store from "../store";
 import { commandIn, matchCommands, slashQuery } from "../slash";
 import { earlier, nextFrom, type Win } from "../logwin";
@@ -117,6 +121,11 @@ export function SessionTile({ skey }: { skey: string }) {
   const cleared = s?.clearedAt !== undefined && preClear !== s.clearedAt ? s.clearedAt : 0;
   const from = Math.max(winFrom, Math.min(cleared, len));
   const foldedByClear = cleared > 0 && from === cleared;
+  // Runs of tool calls (tools/groups.ts), worked out from the last step's:
+  // only the log's last run is walked again as it grows.
+  const view = (fold.useFolds(), fold.getView());
+  const grouping = useRef<{ items: Item[] | null; g: Grouping | null }>({ items: null, g: null });
+  if (s && grouping.current.items !== s.items) grouping.current = { items: s.items, g: groupLog(grouping.current.g, s.items, s.clearedAt ?? 0) };
   const showEarlier = () => {
     const el = log.current;
     if (!el || win.current.from === null || win.current.from === 0) return;
@@ -265,6 +274,7 @@ export function SessionTile({ skey }: { skey: string }) {
   return (
     <div
       className={"pane session" + (dropping ? " dropping" : "")}
+      onKeyDown={(e) => foldKey(e, skey)}
       onDragEnter={(e) => {
         if (!hasFiles(e) || s.ended) return;
         e.preventDefault();
@@ -312,9 +322,34 @@ export function SessionTile({ skey }: { skey: string }) {
               )}
             </div>
           )}
-          {s.items.slice(from).map((it, i) => (
-            <Row key={from + i} at={from + i} it={it} t={it.kind === "tool" ? s.tools[it.id] : undefined} cwd={s.cwd} host={s.workspace} />
-          ))}
+          {view === "expanded" || !grouping.current.g
+            ? s.items.slice(from).map((it, i) => <Row key={from + i} at={from + i} it={it} t={it.kind === "tool" ? s.tools[it.id] : undefined} cwd={s.cwd} host={s.workspace} />)
+            : (() => {
+                // A run that begins above the window is drawn whole.
+                const bs = grouping.current.g.blocks;
+                const askId = s.ask?.method === "session/request_permission" ? s.ask.params?.toolCall?.toolCallId : undefined;
+                const live = s.working && !s.ended;
+                const out = [];
+                for (let k = blockAt(bs, from); k < bs.length; k++) {
+                  const b = bs[k];
+                  if (b.kind === "item") {
+                    const it = s.items[b.at];
+                    out.push(<Row key={b.at} at={b.at} it={it} t={it.kind === "tool" ? s.tools[it.id] : undefined} cwd={s.cwd} host={s.workspace} />);
+                    continue;
+                  }
+                  const entries: Entry[] = [];
+                  for (let j = b.start; j < b.end; j++) {
+                    const it = s.items[j];
+                    if (it.kind === "tool") {
+                      const t = s.tools[it.id];
+                      if (t) entries.push({ at: j, t });
+                    } else if (it.kind === "thought") entries.push({ at: j, thought: it.text });
+                  }
+                  if (!entries.some((e) => "t" in e)) continue;
+                  out.push(<ToolRun key={b.start} skey={skey} entries={entries} cwd={s.cwd} host={s.workspace} live={live && k === bs.length - 1} askId={askId} />);
+                }
+                return out;
+              })()}
           {s.plan.length > 0 && (
             <div className="plan">
               <div className="planHead">Plan</div>
@@ -508,6 +543,7 @@ export function SessionTile({ skey }: { skey: string }) {
                 <path d="M7 10l3 2-3 2M12.5 15h4.5" />
               </svg>
             </button>
+            <ToolsMenu skey={skey} />
             <BrowserChip s={s} />
             {!phone && (
               <button
