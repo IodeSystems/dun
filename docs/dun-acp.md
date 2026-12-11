@@ -337,34 +337,79 @@ a gateway on 127.0.0.1:7477 started with `--origin http://localhost:5173`.
   the session from the gateway's log.
 
 Not yet: several desks in the header, elicitation forms, rendered
-Markdown, slash-command completion, and sign-in.
+Markdown and slash-command completion.
 
-### Sign-in with OIDC (planned)
+### Sign-in with OIDC (as built)
 
 Carl 2026-12-10: "Login via oicd? Ask aw4 it just implemented this." aw4
-(internal/server/oidc.go, copied from hz) and dund (internal/dundapi/oidc.go)
-both sign people in with Zitadel. dun-acp takes dund's shape, which suits a
-gateway with no safe place for a secret:
+(internal/server/oidc.go, copied from hz) and dund both signed people in
+with Zitadel. dun-acp takes dund's shape, which suits a gateway with no safe
+place for a secret, and the same code: `internal/oidclogin` is the relying
+party both use (dund's `internal/dundapi/oidc.go` is now its caller, with no
+change in what it does).
 
-- **PKCE with no client secret** (a public app; client id in the token
-  request body), state and nonce per login, the ID token checked for the
-  audience, the nonce and a verified email.
-- **Who may sign in**: a list of emails, and optionally groups (from the
-  groups claim) and email domains, as aw4 has. Half the settings is a
-  startup error, never an open gateway.
-- **A preflight**: at startup, probe the provider's authorize endpoint with
-  the client id and callback (a 302 is good; a 400 means the app or the
-  redirect URI is missing), as corrallm does and aw4 lacks.
-- **The session**: an opaque random cookie (HttpOnly, SameSite=Lax for the
-  provider's redirect back), its SHA-256 kept in a file store in the
-  gateway's home, with logout.
-- **Shared code**: dund's OIDC moves into a package both use, rather than
-  a third copy.
+- **The relying party** (`internal/oidclogin`): PKCE (S256) with no client
+  secret (a public app; the client id in the token request's body), a state
+  and a nonce per sign-in, the state good once and for ten minutes. The ID
+  token is checked for its signature, issuer, audience (the client id),
+  expiry, the nonce and a verified email. Discovery is cached and bounded
+  by 10 seconds; a trailing slash on the issuer is tolerated. Who may sign
+  in is the caller's `Admit`.
+- **Flags** on `dun-acp serve`: `--oidc-issuer`, `--oidc-client-id`,
+  `--oidc-allow EMAIL`, `--oidc-allow-group GROUP`,
+  `--oidc-allow-domain DOMAIN` (each repeatable), `--oidc-groups-claim`
+  (default `groups`; a list of strings, or an object whose keys are the
+  groups, as Zitadel's role claims are) and `--oidc-redirect` (default:
+  `/auth/callback` on the address the browser used). One of issuer and
+  client id without the other, or both with no allow rule, stops the
+  gateway at startup: never an open gateway.
+- **Who may sign in**: a verified email on the list, or one of its groups
+  on the list, or its domain on the list (exactly; a subdomain is not the
+  domain).
+- **The preflight**: at startup the gateway asks the provider's authorize
+  endpoint for a sign-in with the client id, the callback and PKCE, not
+  following the redirect. A 302 is good; a 4xx (Zitadel answers 400 when
+  the app or the redirect URI is missing) or an unreachable provider stops
+  the gateway with a message naming the client and the callback. The
+  callback it checks is `--oidc-redirect`, else `http://<--addr>/auth/callback`
+  (a wildcard address as `localhost`): give `--oidc-redirect` when browsers
+  reach the gateway at another address.
+- **The session**: `GET /auth/callback` sets `dun_acp_session`, 32 random
+  bytes, HttpOnly, SameSite=Lax (the provider's redirect back is a
+  cross-site navigation), Secure over TLS, for 7 days. The gateway keeps
+  only its SHA-256, as `<home>/sessions/<sha256>.json` (the email and the
+  expiry, mode 0600); expired ones are removed when met and swept at each
+  new sign-in. A session opens exactly what the token opens: `/agents`,
+  `/a/*/acp` and `/desks`.
+- **Endpoints**: `GET /auth/info` (no token: whether sign-in is on, the
+  issuer, and whether this browser has a session and for which email),
+  `GET /auth/login?return=/path` (a path on this site only), `GET
+  /auth/callback`, and `POST` (or `GET`) `/auth/logout`, which deletes the
+  session and expires the cookie. A refused sign-in is a 403 page saying
+  why.
+- **The desk**: when `/auth/info` says sign-in is on, the login page leads
+  with a primary "Sign in" button, the token form below it; signed in by a
+  session, the header shows the email and "Log out".
 - **The token stays**, for scripts and for gateways behind the desk's: only
   the gateway serving the desk signs people in, and it holds the tokens of
   the gateways it relays, which never see the browser.
-- **Open**: a Zitadel app for dun-acp (a PKCE public app, with each desk
-  origin's callback registered) needs Carl's go-ahead to create it.
+- **The Zitadel app**: client id `403426415938109442` at
+  `https://id.iodesystems.com`, a public PKCE app (auth method none) in dev
+  mode, with `http://127.0.0.1:7477/auth/callback` and
+  `http://localhost:7477/auth/callback` registered:
+
+      dun-acp serve --oidc-issuer https://id.iodesystems.com \
+        --oidc-client-id 403426415938109442 --oidc-allow you@example.com
+
+  A gateway at another address needs that address's callback registered on
+  the app.
+- **Tests**: `internal/oidclogin` and `internal/acpgw` (`signin_test.go`)
+  against a fake provider (`internal/oidclogin/oidctest`: discovery, keys,
+  an authorize endpoint that knows its callbacks, a token endpoint that
+  refuses Basic auth and checks the PKCE verifier; ID tokens signed with a
+  test RSA key). The preflight was also run against the real provider on
+  2026-12-10: the registered callback passed and `127.0.0.1:7491`'s was
+  refused with 400.
 
 ## Build order
 

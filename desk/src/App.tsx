@@ -22,6 +22,7 @@ export function App() {
 }
 
 function Login() {
+  const auth = store.useStore((s) => s.auth);
   const [token, setToken] = useState("");
   const [err, setErr] = useState<string | null>(null);
   return (
@@ -34,13 +35,24 @@ function Login() {
         }}
       >
         <h1>dun-acp</h1>
+        {auth.oidc && (
+          <>
+            <p className="muted small">
+              Sign in with <span className="mono">{auth.issuer}</span>.
+            </p>
+            <button className="primary" type="button" autoFocus onClick={() => store.signIn()}>
+              Sign in
+            </button>
+            <p className="or muted small">or with this gateway's token</p>
+          </>
+        )}
         <label htmlFor="token">This gateway's token</label>
-        <input id="token" type="password" autoFocus value={token} onChange={(e) => setToken(e.target.value)} />
+        <input id="token" type="password" autoFocus={!auth.oidc} value={token} onChange={(e) => setToken(e.target.value)} />
         <p className="muted small">
           On the gateway's host, <span className="mono">dun-acp token</span> prints it. It is kept in an HttpOnly cookie.
         </p>
         {err && <p className="err">{err}</p>}
-        <button className="primary" type="submit" disabled={!token.trim()}>
+        <button className={auth.oidc ? "" : "primary"} type="submit" disabled={!token.trim()}>
           Log in
         </button>
       </form>
@@ -54,6 +66,7 @@ function Desk() {
   const switcher = store.useStore((s) => s.switcher);
   const toast = store.useStore((s) => s.toast);
   const host = store.useStore((s) => s.host);
+  const auth = store.useStore((s) => s.auth);
   const n = store.useStore((s) => Object.keys(s.sessions).length);
   const zoomed = layout.zoom ? wm.findLeaf(layout, layout.zoom) : undefined;
   return (
@@ -71,6 +84,11 @@ function Desk() {
         <span className="muted">
           {host} · {n} session{n === 1 ? "" : "s"}
         </span>
+        {auth.session && (
+          <span className="muted">
+            {auth.email} <button onClick={() => void store.logOut()}>Log out</button>
+          </span>
+        )}
       </header>
       <main>
         {!layout.root && (

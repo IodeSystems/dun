@@ -19,8 +19,18 @@ export type Win =
 
 export type Mode = null | "window" | "resize";
 
+// AuthInfo is the gateway's /auth/info: whether sign-in with the identity
+// provider is on, and whether this browser is signed in by a session.
+export interface AuthInfo {
+  oidc: boolean;
+  issuer?: string;
+  session: boolean;
+  email?: string;
+}
+
 export interface State {
   authed: boolean | null; // null: not known yet
+  auth: AuthInfo;
   error?: string;
   home: string;
   host: string;
@@ -38,6 +48,7 @@ export interface State {
 
 let state: State = {
   authed: null,
+  auth: { oidc: false, session: false },
   home: "",
   host: location.host,
   agents: [],
@@ -95,7 +106,17 @@ async function api(path: string, init?: RequestInit): Promise<Response> {
   return r;
 }
 
+export async function loadAuthInfo() {
+  try {
+    const r = await fetch("/auth/info", { credentials: "same-origin" });
+    if (r.ok) set({ auth: { oidc: false, session: false, ...(await r.json()) } });
+  } catch {
+    // an older gateway, or none: the token form is enough
+  }
+}
+
 export async function boot() {
+  await loadAuthInfo();
   try {
     const r = await api("/agents");
     if (!r.ok) throw new Error(`/agents: ${r.status}`);
@@ -114,6 +135,17 @@ export async function login(token: string): Promise<string | null> {
   set({ authed: null });
   await boot();
   return null;
+}
+
+// signIn goes to the identity provider, which comes back to the desk.
+export function signIn() {
+  location.assign("/auth/login?return=" + encodeURIComponent(location.pathname + location.search));
+}
+
+// logOut ends the signed-in session and shows the login page.
+export async function logOut() {
+  await fetch("/auth/logout", { method: "POST", credentials: "same-origin" });
+  location.assign("/");
 }
 
 // ---- desks

@@ -4974,3 +4974,26 @@ in its prompt, so nothing is added.
   `terminal/*`, which without an editor would only reach the same disk
   the agent already reaches. The gateway's file API for the desk is the
   one thing of dun-acp's own besides desks.
+
+## dun-acp signs people in with OIDC, through dund's relying party (Carl 2026-12-10)
+
+- **What**: `dun-acp serve --oidc-issuer … --oidc-client-id …` with at
+  least one of `--oidc-allow`, `--oidc-allow-group`, `--oidc-allow-domain`
+  signs people in with Zitadel; a 7-day session cookie then opens what the
+  token opens. Details: `dun-acp.md`, "Sign-in with OIDC (as built)".
+- **One relying party, not three**: dund's code moved to
+  `internal/oidclogin` and both use it; aw4 and hz keep their own copies.
+  The shape is dund's because neither server has a safe place for a
+  secret: a public app, PKCE, client id in the token request's body,
+  state and nonce, a verified email.
+- **Never an open gateway**: half the flags, or no allow rule, is a startup
+  error. A gateway whose callback the provider does not know fails at
+  startup too (the preflight: 302 good, 400 the app or the redirect URI is
+  missing), not at the first person's sign-in.
+- **The session is opaque and stored hashed**: a random cookie, its SHA-256
+  in a file under the gateway's home, so reading the home does not yield a
+  live cookie, and logout deletes it. SameSite=Lax, not Strict like the
+  token cookie: the page load that ends the provider's redirect back is
+  cross-site to the browser, which withholds a Strict cookie from it; the
+  Origin check guards the WebSocket and writes.
+- **The token stays** for scripts and relayed gateways.

@@ -43,6 +43,8 @@ type Server struct {
 	// Home holds desks/ (each desk's layout); "" stores none.
 	Home string
 
+	oidc *signIn // signin.go; nil: sign-in is off
+
 	mu     sync.Mutex
 	agents map[string]*Agent
 	names  []string
@@ -91,6 +93,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveACP(w, r, strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/a/"), "/acp"))
 	case r.URL.Path == "/login":
 		s.serveLogin(w, r)
+	case strings.HasPrefix(r.URL.Path, "/auth/"):
+		s.serveAuth(w, r)
 	case r.URL.Path == "/desks" || strings.HasPrefix(r.URL.Path, "/desks/"):
 		s.serveDesks(w, r)
 	default:
@@ -98,8 +102,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// authorized reports whether r carries the token, and the subprotocol to
-// answer with when it came in one.
+// authorized reports whether r carries the token or a signed-in session
+// (signin.go), and the subprotocol to answer with when the token came in
+// one.
 func (s *Server) authorized(r *http.Request) (bool, string) {
 	ok := func(t string) bool {
 		return t != "" && subtle.ConstantTimeCompare([]byte(t), []byte(s.Token)) == 1
@@ -113,6 +118,9 @@ func (s *Server) authorized(r *http.Request) (bool, string) {
 		}
 	}
 	if c, err := r.Cookie(TokenCookie); err == nil && ok(c.Value) {
+		return true, ""
+	}
+	if _, signedIn := s.sessionOf(r); signedIn {
 		return true, ""
 	}
 	return false, ""

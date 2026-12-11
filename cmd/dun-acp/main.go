@@ -24,10 +24,13 @@ import (
 const usage = `dun-acp: a desk of ACP agents on many hosts.
 
   dun-acp serve [--addr 127.0.0.1:7477] [--desk DIR] [--origin URL]...
+                [--oidc-issuer URL --oidc-client-id ID --oidc-allow EMAIL...]
       Run this host's gateway: the agents in agents.json, each at
       /a/<name>/acp (ACP over WebSocket, transport RFD revision %s),
       and the list at /agents, and the desk at /. Every request but the
       desk's own files needs the token; the desk asks for it once.
+      With --oidc-*, people may sign in with the identity provider
+      instead (a public PKCE app); the token keeps working.
   dun-acp token
       Print the gateway's token (made on first use).
   dun-acp agents
@@ -81,7 +84,18 @@ func serve(dir string, args []string) error {
 	desk := fs.String("desk", "", "serve the desk from this built directory (desk/dist) instead of the one built in")
 	var origins multi
 	fs.Var(&origins, "origin", "a page origin (scheme://host:port) allowed to connect, beside the gateway's own; repeatable")
+	var oc acpgw.OIDCConfig
+	fs.StringVar(&oc.Issuer, "oidc-issuer", "", "sign people in with this OpenID provider (e.g. https://id.iodesystems.com)")
+	fs.StringVar(&oc.ClientID, "oidc-client-id", "", "the provider's client id for this gateway: a public app with PKCE, no secret")
+	fs.Var((*multi)(&oc.Allow), "oidc-allow", "an email that may sign in; repeatable")
+	fs.Var((*multi)(&oc.AllowGroups), "oidc-allow-group", "a group (in --oidc-groups-claim) whose members may sign in; repeatable")
+	fs.Var((*multi)(&oc.AllowDomains), "oidc-allow-domain", "an email domain whose people may sign in; repeatable")
+	fs.StringVar(&oc.GroupsClaim, "oidc-groups-claim", "groups", "the ID token's claim that holds the groups")
+	fs.StringVar(&oc.Redirect, "oidc-redirect", "", "the callback the provider sends people back to (default: /auth/callback on the address the browser used)")
 	_ = fs.Parse(args)
+	if err := oc.Check(); err != nil {
+		return err
+	}
 
 	cfgPath := filepath.Join(dir, "agents.json")
 	cfg, err := acpgw.LoadConfig(cfgPath)
@@ -102,6 +116,19 @@ func serve(dir string, args []string) error {
 		s.Desk = os.DirFS(*desk)
 	} else if d, ok := acpgw.EmbeddedDesk(); ok {
 		s.Desk = d
+	}
+	if oc.On() {
+		if err := s.EnableOIDC(oc); err != nil {
+			return err
+		}
+		cb := oc.Redirect
+		if cb == "" {
+			cb = callbackFor(*addr)
+		}
+		if err := s.PreflightOIDC(context.Background(), cb); err != nil {
+			return fmt.Errorf("sign-in: %w", err)
+		}
+		log.Printf("dun-acp: sign-in with %s (client %s, callback %s)", oc.Issuer, oc.ClientID, cb)
 	}
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
@@ -128,6 +155,20 @@ func serve(dir string, args []string) error {
 		err = nil
 	}
 	return err
+}
+
+// callbackFor is the callback a browser on this host uses for a gateway
+// listening on addr: the preflight's guess when --oidc-redirect is not
+// given. A wildcard address is reached as localhost.
+func callbackFor(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "http://" + addr + "/auth/callback"
+	}
+	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
+		host = "localhost"
+	}
+	return "http://" + net.JoinHostPort(host, port) + "/auth/callback"
 }
 
 func agents(dir string) error {
