@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/internal/tunnel"
 )
 
@@ -40,20 +41,12 @@ func dialDirect(t *testing.T, u, origin string) (*websocket.Conn, *http.Response
 // waitPublic waits until the host has learnt the relay's public URL.
 func (w *world) waitPublic(t *testing.T) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	testwait.Until(t, "the host to learn the relay's public URL", 5*time.Second, func() bool {
 		d := w.link.directPath()
 		d.mu.Lock()
-		p := d.public
-		d.mu.Unlock()
-		if p == appOrigin {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the host did not learn the relay's public URL (%q)", p)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		defer d.mu.Unlock()
+		return d.public == appOrigin
+	})
 }
 
 func TestDirectMembersOnly(t *testing.T) {
@@ -295,7 +288,7 @@ func TestDirectMovesTheSession(t *testing.T) {
 	// The direct path drops; a frame is sent meanwhile; the session goes
 	// back through the relay with the frame.
 	_ = ws.Close()
-	time.Sleep(100 * time.Millisecond)
+	testwait.Until(t, "the session to lose the direct path", 0, func() bool { return !cl.S.Attached() })
 	_ = st.Data(false, []byte("in between"))
 	w.dial(t, cl)
 	if cl.S.ID != id {
