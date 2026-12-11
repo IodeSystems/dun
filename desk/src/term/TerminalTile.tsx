@@ -176,6 +176,13 @@ class Client {
         this.send(1, new Uint8Array([cols >> 8, cols & 0xff, rows >> 8, rows & 0xff]));
       } else if (m.method === "exit") {
         const how = exitLabel(m.params);
+        // A shell that ends cleanly (Ctrl+D, `exit`) closes its window, as a
+        // terminal emulator does; one that failed stays, so its last words
+        // and the exit status can be read, and Enter starts a new shell.
+        if (!m.params?.signal && m.params?.exitCode === 0) {
+          store.closeWin(this.winId);
+          return;
+        }
         this.changed("exited", how);
         this.term.write(`\r\n\x1b[2m[the shell ended: ${how}. Enter starts a new one]\x1b[0m\r\n`);
       }
