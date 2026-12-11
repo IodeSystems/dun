@@ -91,7 +91,16 @@ tries them in order and moves up when a shorter one appears:
    pair that cannot connect directly stays on the relay.
 3. **Anywhere else**: the relay.
 
-The desk shows which path a host is on (local, direct, relayed). A
+**Falling back and back again** (Carl: "But it falls back when
+unavailable"): the relay path stays open in the background while a
+shorter one is used. When the short path fails (the laptop leaves the
+LAN, the data channel drops, the gateway restarts on another port), the
+desk moves to the next path at once, and when a shorter path answers
+again it moves back. A move does not end anything: the tunnel carries
+numbered frames and each side resends what the other has not
+acknowledged, so a session, a terminal or a browser view continues
+across the switch, as it does now across a reconnect. The desk shows
+which path a host is on (local, direct, relayed). A
 gateway's own desk reached directly (over the VPN, as now) needs none of
 this.
 
