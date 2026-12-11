@@ -367,14 +367,23 @@ func TestEngineLoginForm_KeyStaysOut(t *testing.T) {
 		t.Errorf("cancel: %v", r)
 	}
 
-	time.Sleep(200 * time.Millisecond) // the session's appends
+	// The session's appends land after the replies: wait for them, not a
+	// fixed time (a loaded box took longer than 200ms).
+	var sess []byte
+	for end := time.Now().Add(10 * time.Second); ; {
+		var err error
+		sess, err = os.ReadFile(filepath.Join(g.home, "s.jsonl"))
+		if err == nil && strings.Contains(string(sess), "logged in to gw") && strings.Contains(string(sess), "cancelled") {
+			break
+		}
+		if time.Now().After(end) {
+			break // the checks below say what is missing
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	g.mu.Lock()
 	stream := strings.Join(g.lines, "\n")
 	g.mu.Unlock()
-	sess, err := os.ReadFile(filepath.Join(g.home, "s.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	if !strings.Contains(string(sess), "logged in to gw") {
 		t.Errorf("the session file does not keep the login's reply:\n%s", sess)
 	}
