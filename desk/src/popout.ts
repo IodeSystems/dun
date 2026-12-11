@@ -177,8 +177,13 @@ export function onDeskMsg(m: Msg) {
   }
 }
 
-/** Pops window id out into its own browser window (the tile's button, window mode's o). */
-export function popOut(id: string) {
+/**
+ * Pops window id out into its own browser window (the tile's button,
+ * window mode's o, a tab dragged out). Placed as its tile is; a tab
+ * dropped past the page's edge gives `at`, where it was let go (page
+ * coordinates), and the window opens there.
+ */
+export function popOut(id: string, at?: { x: number; y: number }) {
   const st = store.get();
   const win = st.wins[id];
   if (!win || st.phone || st.popout) return;
@@ -190,7 +195,8 @@ export function popOut(id: string) {
   localStorage.setItem(store.POPOUT_KEY + id, JSON.stringify(win));
   const tile = document.querySelector(`[data-win="${CSS.escape(id)}"]`)?.getBoundingClientRect();
   const chromeH = Math.max(0, window.outerHeight - window.innerHeight);
-  const r = tile ? { x: tile.x, y: tile.y, w: tile.width, h: tile.height } : null;
+  let r = tile ? { x: tile.x, y: tile.y, w: tile.width, h: tile.height } : null;
+  if (at) r = { x: at.x - 40, y: at.y - 12, w: r?.w ?? 900, h: r?.h ?? 700 };
   const w = window.open(popoutURL(id), popoutName(id), popoutFeatures(r, window.screenX, window.screenY, chromeH));
   if (!w) {
     localStorage.removeItem(store.POPOUT_KEY + id);

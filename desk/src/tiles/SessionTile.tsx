@@ -90,15 +90,32 @@ const queuedLabel: Record<Queued["state"], [string, string]> = {
   steered: ["queued", "The agent has it: the model reads it with its next tool result, or as the next turn's input"],
 };
 
+/**
+ * What a session's tile had when it went (its tab dragged to another
+ * tile, or another tab shown in its place), so the next one for the same
+ * session starts where it was: the draft, its attachments, the scroll.
+ * In memory, per page.
+ */
+interface Kept {
+  text: string;
+  atts: Attachment[];
+  stick: boolean;
+  top: number; // scrollTop, when not stuck to the bottom: the same rows render (win)
+  win: Win;
+  preClear: number | undefined;
+}
+const kept = new Map<string, Kept>();
+
 // skey is the session's key (hosts.ts sessionKey): its host, agent and id.
 export function SessionTile({ skey }: { skey: string }) {
   const s = store.useStore((st) => st.sessions[skey]);
   const phone = store.useStore((st) => st.phone); // Enter is a new line there; Send sends
-  const [text, setText] = useState("");
-  const [atts, setAtts] = useState<Attachment[]>([]);
+  const [was] = useState(() => kept.get(skey));
+  const [text, setText] = useState(was?.text ?? "");
+  const [atts, setAtts] = useState<Attachment[]>(was?.atts ?? []);
   const [dropping, setDropping] = useState(false);
   const log = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
+  const stick = useRef(was?.stick ?? true);
   const input = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const hold = useRef<{ timer?: ReturnType<typeof setTimeout>; fired: boolean }>({ fired: false });
@@ -119,15 +136,16 @@ export function SessionTile({ skey }: { skey: string }) {
 
   // The log renders its tail (logwin.ts); "earlier" renders more above,
   // keeping what is on screen where it is.
-  const win = useRef<Win>({ len: 0, from: null });
+  const win = useRef<Win>(was?.win ?? { len: 0, from: null });
   const anchor = useRef<number | null>(null); // distance from the bottom before "earlier"
+  const lastTop = useRef(was?.top ?? 0);
   const top = useRef<HTMLDivElement>(null);
   const [, redraw] = useState(0);
   const len = s?.items.length ?? 0;
   const winFrom = nextFrom(win.current, len, stick.current);
   win.current = { len, from: winFrom };
   // What came before dun's last /clear stays folded until asked for.
-  const [preClear, setPreClear] = useState<number | undefined>(undefined);
+  const [preClear, setPreClear] = useState<number | undefined>(was?.preClear);
   const cleared = s?.clearedAt !== undefined && preClear !== s.clearedAt ? s.clearedAt : 0;
   const from = Math.max(winFrom, Math.min(cleared, len));
   const foldedByClear = cleared > 0 && from === cleared;
@@ -164,6 +182,16 @@ export function SessionTile({ skey }: { skey: string }) {
     io.observe(el);
     return () => io.disconnect();
   }, [from]);
+
+  // Kept as it changes (Kept, above), for the next tile of this session:
+  // that one renders before this one goes, so it cannot wait for the unmount.
+  useLayoutEffect(() => {
+    const el = log.current;
+    if (el && was && !was.stick) el.scrollTop = was.top;
+  }, []);
+  useLayoutEffect(() => {
+    kept.set(skey, { text, atts, preClear, stick: stick.current, top: lastTop.current, win: win.current });
+  });
 
   // A form in a message (markdown/MdForm.tsx) sends its answer as the next
   // message, and reads what was said after it to show it answered.
@@ -316,6 +344,9 @@ export function SessionTile({ skey }: { skey: string }) {
           onScroll={(e) => {
             const el = e.currentTarget;
             stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+            lastTop.current = el.scrollTop;
+            const k = kept.get(skey);
+            if (k) Object.assign(k, { stick: stick.current, top: el.scrollTop });
           }}
         >
           {s.items.length === 0 && <p className="muted">A new session in {s.cwd}.</p>}

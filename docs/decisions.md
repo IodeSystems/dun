@@ -6079,3 +6079,61 @@ bash …'." What was built is in docs/dun-acp.md "Tool call groups".
   each would be the cost Long sessions removed. Items are only appended
   (or replaced by one of the same kind), so only the last run is walked
   again; a reload or a new /clear walks the log once.
+
+## dun-acp: a tab drags to a tile, a tile's edge, the desk's edge, or out (Carl 2026-12-11)
+
+Carl: "Dragging a tab should be able to move the tab to another window
+or out of a window." What was built is in docs/dun-acp.md "Dragging
+tabs".
+
+- **One pure layout step, moveTab.** Every target (a strip position, a
+  tile's side, the desk's edge) is one `wm.moveTab` with a typed target,
+  so the drag's code only measures and asks, and every move is tested
+  without a browser. Where a drop lands is also pure (`tiles/tabdrag.ts`,
+  rectangles in, a target out), so the geometry is tested too.
+- **Pointer events, not HTML5 drag and drop.** HTML5 drag gives no
+  control over the image, no touch, and fires dragend with no position
+  outside the page; pointer events with pointer capture work for mouse,
+  pen and touch, keep coming over iframes (a browser tile) and, while a
+  mouse button is down, past the page's edge.
+- **A threshold for mouse and pen, a long press for touch.** 5px, so a
+  click still selects a tab (the click that ends a drag is eaten). On
+  touch a drag would take the swipe; holding still 450ms starts one, so
+  swipes stay swipes.
+- **Out of the desk: the side bar as a drop zone, and a release past the
+  page's edge.** Browsers do not report where a pointer drag ended
+  outside the page as a drop. Chrome does deliver pointerup with
+  coordinates outside the viewport while the pointer is captured, so that
+  release pops out, at the release point. Where that is not reported,
+  the visible zone always works; the side bar is that zone because it is
+  never a target for a tab (a strip at the top would cover the top tiles'
+  tab strips, the drop targets people aim for most). Both reuse
+  popout.ts.
+- **A drag longer than the browser's activation asks for a click.** A
+  pop-up needs transient activation (about 5 s after the press in
+  Chrome, and mousemove does not renew it); after that `window.open`
+  is blocked, and the "allow pop-ups" toast would be wrong. So a late drop
+  shows an "Open in its own window" button, whose click is fresh
+  activation.
+- **Nothing happens where nothing would change.** Beside itself in its
+  own strip, its own body's middle, a lone tab to its own tile's edge, the
+  desk's only tab to an edge: no shade, and moveTab returns the same
+  layout. A highlight always means a change.
+- **The desk's outer band before tiles' edges.** Left, right and bottom
+  24px; the top only 10px, because the top tiles' tab strips start just
+  below it and strips win over edges everywhere else. Only a split at a
+  desk-edge tile's edge and a desk edge differ by that band; the shade
+  shows which.
+- **A session's view keeps its state per session, not per tile.** A move
+  remounts the tile's body (React cannot reparent), so SessionTile keeps
+  its draft, attachments, scroll and rendered rows in a per-session map
+  written as they change (the new tile renders before the old one
+  unmounts, so an unmount save is too late), and it is keyed by window:
+  before, one SessionTile was reused across a tile's tabs and a draft
+  followed the tile from one session to another. Moving bodies' DOM
+  between tiles was rejected: scroll offsets do not survive a detach, and
+  an iframe reloads.
+- **A long folder in the active tab gives way.** The tab strip hides its
+  overflow; a long cwd pushed the other tabs and the tile's buttons out
+  of reach, so they could be neither clicked nor dropped beside. The cwd
+  now ellipsizes first.
