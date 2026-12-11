@@ -242,20 +242,38 @@ An invite from a permitted account (a single-use code it makes in its
 account view) skips provisional, a few invites a month each. An operator
 can move any account by hand (`dun-relay account set <id> permitted|banned`).
 
-**The human gate at registration** (to settle; see the open question):
-registering is claiming a system on the relay, once per person, from the
-app. Candidates:
+**The human gate at registration** (Carl 2026-12-11: "target some
+abstract layer of validation and go for compute early and a checkbox w/
+user/mouse events … We don't have outbound mail, and I don't want that
+to get abused either. But the idea of an invite code is also good.")
 
-- an account at the operator's identity provider with a verified email
-  (for the hosted relay, id.iodesystems.com, Zitadel, already running);
-  the relay keeps the account's id, never shows it to anyone;
-- a CAPTCHA at that sign-up (Zitadel or a privacy-preserving one);
-- a proof-of-work at registration (costs a bot, not a person, a few
-  seconds; not proof of a human on its own);
-- an invite (above), the strongest and the simplest.
-
-Whatever the gate, an account starts provisional, so a bot that passes
-it still gets little before a rule or the operator notices.
+- **An abstract layer**: registration runs a chain of gates, each a
+  small interface on the relay (`Gate`: issue a challenge, verify an
+  answer, a score and a reason) with its client half in the app. The
+  operator's config picks the chain and the score to pass; a self-hosted
+  relay may run none. New gates (a third-party CAPTCHA, a payment
+  check, an identity provider) slot in later without touching the
+  protocol.
+- **First gates**:
+  - **compute**: a proof-of-work the relay issues (a fresh, single-use
+    nonce, a memory-hard hash such as Argon2id, a difficulty the relay
+    sets and raises when registrations spike); a few seconds for a
+    person's device, a real cost per account for a bot farm.
+  - **the checkbox**: an "I'm a person" checkbox whose interaction is
+    scored from the events around it: pointer or touch movement toward
+    it, timing, the press and release, focus changes. The app sends
+    summary features, never a raw trace, and the relay scores them.
+    Keyboard and assistive-technology use (Tab, Space, no pointer at
+    all) must pass too; it is scored on its own pattern, not failed for
+    lacking a mouse.
+  - **an invite**: a single-use code from a permitted account skips the
+    other gates and provisional standing.
+- **No email**: the relay sends no mail and asks for no address, so
+  there is nothing to abuse there and nothing personal kept.
+- **Honest limits**: synthesized events and paid solvers can pass a
+  checkbox, so it only raises the cost. Provisional standing, the
+  compute cost and the metrics are what contain an account that gets
+  through.
 
 **Metrics**, so abuse shows (Prometheus on the relay, scraped over the
 VPN only, with a dashboard and alerts on hz):
@@ -286,4 +304,4 @@ and tested, with the metrics in place first.
 3. ~~Pairing~~: short codes, wormhole style, with the QR as the same code.
 4. ~~Accounts~~: a system (signed list of a person's devices and hosts); the relay account is the system's.
 5. ~~Deploy~~: approved for hz, public, with metrics (above).
-6. The human gate at registration: verified email at id.iodesystems.com, plus a CAPTCHA, proof-of-work or invite-only?
+6. ~~The human gate~~: a pluggable chain; compute (proof-of-work) and an event-scored checkbox first, invites skip both; no email.
