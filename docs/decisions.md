@@ -5295,3 +5295,38 @@ Built toward the entry above (docs/dun-acp.md "Session logs as built").
   session (another desk or the switcher may show it); logs end by
   `session/close` from a client that sends it, or by pruning after 30
   untouched days (`--log-days`).
+
+## dun-acp: closing a session's window hides it; End ends it; a new session picks its folder (Carl 2026-12-10)
+
+Carl: "I closed a window with q, and it said sessions 1, and I couldn't
+open it back up?" The window went, the session stayed in the desk's store
+and ran on at the gateway, but nothing listed it (docs/dun-acp.md
+"Sessions: closing, reopening, starting").
+
+- **Close is hide, never end.** A session is work an agent may still be
+  doing; a key that ends it by accident loses that. Closing keeps the
+  session, says so in a toast, lists it everywhere a session can be
+  picked (switcher, the session count, the empty desk, the phone's
+  overview) and saves it with the desk, so a reload keeps it. Ending is a
+  separate, asked-for action (End, then End session on the right), the
+  only place the desk sends `session/close`.
+- **The desk keeps its closed sessions in the saved desk (`kept`)**
+  rather than asking the gateway which sessions it holds: the desk knows
+  which sessions are its own, and another desk's sessions are not this
+  desk's closed windows. The gateway's list is for what the desk does not
+  know: previous sessions.
+- **Previous sessions come from the logs (`GET /sessions`)**, newest
+  first, bounded (200 rows, 256 KiB read per log), with the first prompt
+  as the name people recognize. Reopening one is `session/load`, which
+  the gateway already answers by reload or rebuild; no new protocol.
+- **A new session's folder is picked, not typed** (Carl: "should use the
+  nice file browser (with search) and have recent locations"), on the
+  host the session runs on. `/fs/dirs` is new and wider than the file
+  API (the home, not only session roots), so it names folders only and
+  counts files: enough to pick a folder, and nothing an agent started
+  there could not already read. Recent locations are the logs' folders
+  plus this browser's own, so a fresh browser still has them.
+- **Terminal tabs are the tiles' tabs**: a terminal tab is a terminal
+  window stacked in a tile, so window mode, the phone's recents and the
+  saved desk need nothing new. Ctrl+Shift+W does not ask: the gateway
+  cannot yet say what runs in a shell's foreground.

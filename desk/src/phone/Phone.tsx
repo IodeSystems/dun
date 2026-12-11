@@ -10,12 +10,17 @@ import { BrowserTile } from "../browser/BrowserTile";
 import { Finder } from "../editor/Finder";
 import * as editor from "../editor/state";
 import { connKey, filesHostOf, winSessionKey, winTitle } from "../hosts";
+import { EmptyDesk } from "../EmptyDesk";
+import { FolderPicker, pickFolder } from "../FolderPicker";
 import { status, type Session, type Status } from "../session";
+import { SessionList } from "../SessionList";
+import { closedRows } from "../sessions";
 import * as store from "../store";
 import { Switcher } from "../Switcher";
 import { FilesTile } from "../tiles/FilesTile";
 import { HostsTile } from "../tiles/HostsTile";
 import { SessionTile } from "../tiles/SessionTile";
+import { newTab } from "../term/open";
 import { closeOnPhone, go, visited } from "./actions";
 import { cards, focusedOf, step } from "./model";
 import "./phone.css";
@@ -124,13 +129,14 @@ export function Phone() {
     closeDialogs();
     setOverview(false);
     const w = cur ? st.wins[cur] : undefined;
+    // A terminal's + is another terminal beside it (term/open.ts).
+    if (w?.kind === "terminal") return newTab(w.id);
     // A session's agent host; a file's or a files window's host; else this one.
     const host = w?.kind === "session" ? w.host : (filesHostOf(w) ?? st.host);
     const agent = w?.kind === "session" ? w.agent : store.hostInfo(host, st)?.agents[0]?.name;
     if (!agent) return search();
     const cwd = w?.kind === "session" ? w.cwd : w?.kind === "files" ? w.root : store.lastCwd(host, agent) || store.homeOf(host, st);
-    setAnim("fade");
-    void store.startSession(host, agent, cwd, "tab");
+    pickFolder({ host, agent, cwd, how: "tab" });
   };
   const quick = (dir: 1 | -1) => {
     closeDialogs();
@@ -224,7 +230,7 @@ export function Phone() {
         <button className={"pIcon" + (st.switcher ? " on" : "")} aria-label="Search windows and sessions" aria-pressed={st.switcher} onClick={search}>
           <IconSearch />
         </button>
-        <button className="pIcon" aria-label="New session" onClick={plus}>
+        <button className="pIcon" aria-label={win?.kind === "terminal" ? "New terminal" : "New session"} onClick={plus}>
           <IconPlus />
         </button>
         <button className={"pIcon pCount" + (overview ? " on" : "")} aria-label={`Windows: ${st.mru.length}`} aria-pressed={overview} onClick={() => showOverview(!overview)}>
@@ -238,13 +244,7 @@ export function Phone() {
       </header>
       <main className="pBody" onPointerDownCapture={() => streak && settle()}>
         {!win ? (
-          <div className="pEmpty">
-            <p className="muted">Nothing open.</p>
-            <button onClick={() => store.openHosts("tab")}>Hosts &amp; agents</button>
-            <button className="primary" onClick={search}>
-              New session…
-            </button>
-          </div>
+          <EmptyDesk />
         ) : (
           <div key={cur} className={"pWin " + (pull ? "" : anim)} style={pull ? { transform: `translateX(${pull / 4}px)` } : undefined} onAnimationEnd={() => setAnim("")}>
             {win.kind === "hosts" ? (
@@ -270,6 +270,7 @@ export function Phone() {
       {overview && <Overview st={st} cur={cur} onPick={pick} onClose={closeOnPhone} onDone={() => setOverview(false)} />}
       {st.switcher && <Switcher />}
       <Finder />
+      <FolderPicker />
       {dialog && (
         <button className="pIcon pDialogClose" aria-label="Close" onClick={closeDialogs}>
           ×
@@ -289,6 +290,7 @@ export function Phone() {
 function Overview({ st, cur, onPick, onClose, onDone }: { st: store.State; cur?: string; onPick: (id: string) => void; onClose: (id: string) => void; onDone: () => void }) {
   const strip = useRef<HTMLDivElement>(null);
   const ids = cards(st.mru);
+  const closed = closedRows(st);
   useLayoutEffect(() => {
     const el = strip.current?.querySelector<HTMLElement>(`[data-win="${cur}"]`);
     el?.scrollIntoView({ inline: "center", block: "nearest", behavior: "instant" as ScrollBehavior });
@@ -304,7 +306,7 @@ function Overview({ st, cur, onPick, onClose, onDone }: { st: store.State; cur?:
       </div>
       {ids.length === 0 ? (
         <div className="pEmpty">
-          <p className="muted">Nothing open.</p>
+          <p className="muted">No window open.</p>
           <button
             onClick={() => {
               onDone();
@@ -321,7 +323,15 @@ function Overview({ st, cur, onPick, onClose, onDone }: { st: store.State; cur?:
           ))}
         </div>
       )}
-      <p className="pHint muted small">Swipe a card up to close it; its session keeps running.</p>
+      {ids.length > 0 && <p className="pHint muted small">Swipe a card up to close it; its session keeps running.</p>}
+      {closed.length > 0 && (
+        <section className="pClosed" aria-label="Closed sessions, still running">
+          <h2>
+            Closed, still running <span className="edCount">{closed.length}</span>
+          </h2>
+          <SessionList rows={closed} how="tab" onOpen={onDone} />
+        </section>
+      )}
     </div>
   );
 }

@@ -1,0 +1,180 @@
+// The empty desk: what a desk with no window open shows, centered (Carl
+// 2026-12-10: "empty desktop options should be centered and beautiful").
+// The sessions closed but still running come first, to pick up again; then
+// a new session per agent; then files, a terminal, a browser and the hosts
+// list; then the keys that reach everything else. The phone shows it too
+// (phone/Phone.tsx), in one column.
+
+import { useEffect, useState } from "react";
+import { openBrowser } from "./browser/open";
+import { basename, openFiles, roots } from "./editor/open";
+import { setFinder } from "./editor/state";
+import { pickFolder } from "./FolderPicker";
+import { tilde } from "./hosts";
+import { previousOf, useLogged } from "./recent";
+import { PreviousList, SessionList } from "./SessionList";
+import { closedRows } from "./sessions";
+import * as store from "./store";
+import { openTerminal } from "./term/open";
+
+const mac = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
+
+export function EmptyDesk() {
+  const st = store.useStore((s) => s);
+  const closed = closedRows(st);
+  // The hosts' earlier sessions, newest first: a few, the session list has them all.
+  const logged = useLogged(st);
+  const previous = Object.values(logged)
+    .flatMap((ls) => previousOf(ls, st.sessions))
+    .sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated))
+    .slice(0, closed.length ? 3 : 5);
+  const self = store.hostInfo(st.host, st);
+  // A files window needs a session directory (the gateway serves no other):
+  // a session's own on this host, else any the gateway has.
+  const [gwRoots, setGwRoots] = useState<string[]>([]);
+  useEffect(() => {
+    roots(st.host).then(setGwRoots, () => setGwRoots([]));
+  }, [st.host]);
+  const filesRoot = Object.values(st.sessions).find((s) => s.workspace === st.host)?.cwd ?? gwRoots[0];
+  const agents = st.hosts.flatMap((h) => (h.reachable ? h.agents.map((a) => ({ host: h.name, agent: a.name, cwd: store.lastCwd(h.name, a.name) || h.home || "" })) : []));
+  const how = st.phone ? "tab" : "right";
+
+  return (
+    <div className="ed">
+      <div className="edCol">
+        <div className="edHead">
+          <Mark />
+          <h1>Nothing open</h1>
+          <p>{closed.length || previous.length ? "Pick up where you left off, or start something new." : "Start a session with an agent, or open a tool."}</p>
+        </div>
+
+        {closed.length > 0 && (
+          <section className="edSec" aria-label="Sessions to reopen">
+            <h2>
+              Still running <span className="edCount">{closed.length}</span>
+            </h2>
+            <SessionList rows={closed} how={how} />
+          </section>
+        )}
+
+        {previous.length > 0 && (
+          <section className="edSec" aria-label="Previous sessions">
+            <h2>Previous sessions</h2>
+            <PreviousList rows={previous} how={how} />
+          </section>
+        )}
+
+        <section className="edSec" aria-label="New session">
+          <h2>New session</h2>
+          {agents.length === 0 ? (
+            <p className="edNote muted">No agent answers yet. Hosts &amp; agents shows why, and where agents.json is.</p>
+          ) : (
+            <ul className="edAgents">
+              {agents.map((a, i) => (
+                <li key={a.host + "/" + a.agent}>
+                  <button className="edAgent" onClick={() => pickFolder({ host: a.host, agent: a.agent, cwd: a.cwd, how })} aria-label={`New session: ${a.agent} @ ${a.host} in ${a.cwd}`}>
+                    <span className="edAgentIcon" aria-hidden>
+                      {a.agent.slice(0, 1).toUpperCase()}
+                    </span>
+                    <span className="edAgentText">
+                      <span>
+                        {a.agent} <span className="muted">@ {a.host}</span>
+                      </span>
+                      <span className="mono muted small">{tilde(a.cwd, store.homeOf(a.host, st)) || "~"}</span>
+                    </span>
+                    <span className={"edStart" + (i === 0 ? " first" : "")}>Start</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="edSec" aria-label="Open">
+          <h2>Open</h2>
+          <div className="edTools">
+            <Tool icon={<IconFiles />} label="Files" sub={filesRoot ? basename(filesRoot) : "after a session starts"} disabled={!filesRoot} onClick={() => filesRoot && openFiles(st.host, filesRoot)} />
+            <Tool icon={<IconTerminal />} label="Terminal" sub={self?.home ? basename(self.home) : st.host} disabled={!self?.home} onClick={() => self?.home && openTerminal(st.host, self.home, how)} />
+            <Tool icon={<IconBrowser />} label="Browser" sub={st.host} disabled={!self?.reachable} onClick={() => void openBrowser(st.host, how)} />
+            <Tool icon={<IconHosts />} label="Hosts" sub={`${st.hosts.length} host${st.hosts.length === 1 ? "" : "s"}, agents`} onClick={() => store.openHosts("tab")} />
+          </div>
+        </section>
+
+        {!st.phone && (
+          <div className="edKeys" aria-label="Keys">
+            <button onClick={() => store.set({ switcher: true })}>
+              <kbd>{mac ? "⌘ K" : "Ctrl K"}</kbd> switch to anything
+            </button>
+            <button onClick={() => setFinder(true)}>
+              <kbd>{mac ? "⌘ P" : "Ctrl P"}</kbd> find a file
+            </button>
+            <span>
+              <kbd>Shift Shift</kbd> window mode
+            </span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Tool({ icon, label, sub, onClick, disabled }: { icon: React.ReactNode; label: string; sub: string; onClick: () => void; disabled?: boolean }) {
+  return (
+    <button className="edTool" onClick={onClick} disabled={disabled}>
+      <span className="edToolIcon">{icon}</span>
+      <span className="edToolLabel">{label}</span>
+      <span className="edToolSub mono">{sub}</span>
+    </button>
+  );
+}
+
+// ---- icons (24px, stroked, as the phone's)
+
+const svg = { width: 22, height: 22, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
+
+function Mark() {
+  return (
+    <svg className="edMark" width="44" height="44" viewBox="0 0 44 44" aria-hidden>
+      <rect x="1" y="1" width="42" height="42" rx="11" fill="#1b2130" stroke="#2f3a52" />
+      <rect x="10" y="11" width="11" height="22" rx="3" fill="none" stroke="#5b9cff" strokeWidth="2" />
+      <rect x="24" y="11" width="10" height="9" rx="3" fill="none" stroke="#5b9cff" strokeWidth="2" opacity=".65" />
+      <rect x="24" y="24" width="10" height="9" rx="3" fill="none" stroke="#5b9cff" strokeWidth="2" opacity=".4" />
+    </svg>
+  );
+}
+
+function IconFiles() {
+  return (
+    <svg {...svg}>
+      <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
+    </svg>
+  );
+}
+
+function IconTerminal() {
+  return (
+    <svg {...svg}>
+      <rect x="3" y="4.5" width="18" height="15" rx="2.5" />
+      <path d="m7.5 10 2.5 2-2.5 2M12.5 15h4" />
+    </svg>
+  );
+}
+
+function IconBrowser() {
+  return (
+    <svg {...svg}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M3.5 12h17M12 3.5c2.4 2.3 3.5 5.1 3.5 8.5s-1.1 6.2-3.5 8.5c-2.4-2.3-3.5-5.1-3.5-8.5s1.1-6.2 3.5-8.5z" />
+    </svg>
+  );
+}
+
+function IconHosts() {
+  return (
+    <svg {...svg}>
+      <rect x="4" y="4.5" width="16" height="6" rx="2" />
+      <rect x="4" y="13.5" width="16" height="6" rx="2" />
+      <path d="M7.5 7.5h.01M7.5 16.5h.01" />
+    </svg>
+  );
+}

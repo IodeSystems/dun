@@ -1,5 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { BrowserTile } from "./browser/BrowserTile";
+import { EmptyDesk } from "./EmptyDesk";
+import { FolderPicker } from "./FolderPicker";
 import { Finder } from "./editor/Finder";
 import * as editor from "./editor/state";
 import { winSessionKey, winTitle } from "./hosts";
@@ -8,9 +10,11 @@ import { PHONE_QUERY } from "./phone/model";
 import { Phone } from "./phone/Phone";
 import { status } from "./session";
 import * as store from "./store";
+import { Sessions } from "./SessionList";
 import { Switcher } from "./Switcher";
 import { FilesTile } from "./tiles/FilesTile";
 import { HostsTile } from "./tiles/HostsTile";
+import { newTab } from "./term/open";
 import { SessionTile } from "./tiles/SessionTile";
 import * as wm from "./wm";
 
@@ -86,7 +90,6 @@ function Desk() {
   const host = store.useStore((s) => s.host);
   const hints = store.useStore((s) => s.hints);
   const auth = store.useStore((s) => s.auth);
-  const n = store.useStore((s) => Object.keys(s.sessions).length);
   const zoomed = layout.zoom ? wm.findLeaf(layout, layout.zoom) : undefined;
   return (
     <div className={"desk" + (mode ? " moding" : "")}>
@@ -100,9 +103,8 @@ function Desk() {
           <span>Switch to…</span>
           <kbd>{navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K"}</kbd>
         </button>
-        <span className="muted">
-          {host} · {n} session{n === 1 ? "" : "s"}
-        </span>
+        <span className="muted">{host}</span>
+        <Sessions />
         {auth.session && (
           <span className="muted">
             {auth.email} <button onClick={() => void store.logOut()}>Log out</button>
@@ -110,11 +112,7 @@ function Desk() {
         )}
       </header>
       <main>
-        {!layout.root && (
-          <div className="center muted">
-            Nothing open. <button onClick={() => store.openHosts("tab")}>Hosts &amp; agents</button>
-          </div>
-        )}
+        {!layout.root && <EmptyDesk />}
         {zoomed ? <Tile leaf={zoomed} /> : layout.root && <NodeView node={layout.root} />}
       </main>
       {hints && (
@@ -143,6 +141,7 @@ function Desk() {
       )}
       {switcher && <Switcher />}
       <Finder />
+      <FolderPicker />
       {toast && (
         <div className="toast" role="status">
           {toast}
@@ -221,6 +220,11 @@ function Tile({ leaf }: { leaf: wm.Leaf }) {
             {wins[id]?.kind === "session" && id === active && <span className="mono muted small"> {(wins[id] as any).cwd}</span>}
           </button>
         ))}
+        {win?.kind === "terminal" && (
+          <button className="tabAdd" aria-label="New terminal tab" title="New terminal tab, in the same folder (Ctrl+Shift+T)" onClick={() => newTab(win.id)}>
+            +
+          </button>
+        )}
         <span className="grow" />
         <button className="tbtn" onClick={() => store.layout((l) => (l.focus === leaf.id ? wm.toggleZoom(l) : wm.toggleZoom(wm.focus(l, leaf.id))))}>
           {zoom === leaf.id ? "Unzoom" : "Zoom"}

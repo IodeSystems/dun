@@ -91,6 +91,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/agents", s.serveAgents)
 	s.hostRoute("/a/", s.serveACPRoute)
 	s.hostRoute("/fs/", s.serveFiles)
+	s.hostRoute("/sessions", s.serveSessions) // sessions.go
 	s.hostRoute("/term/", s.serveTerm)
 	s.hostRoute("/browser/", s.serveBrowser) // browserhttp.go
 	return s

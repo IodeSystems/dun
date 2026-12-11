@@ -75,7 +75,7 @@ export function winTitle(w: Win | undefined, self: string): string {
   if (w.kind === "session") return `${w.agent} @ ${w.host}`;
   const at = w.host && w.host !== self ? ` @ ${w.host}` : "";
   if (w.kind === "editor") return base(w.path) + at;
-  if (w.kind === "terminal") return "Terminal: " + (base(w.cwd) || "/") + at;
+  if (w.kind === "terminal") return "Terminal: " + (w.title || base(w.cwd) || "/") + at;
   if (w.kind === "browser") return (w.agent ? `Browser: ${w.agent}` : "Browser") + at;
   return "Files: " + (base(w.path) || "/") + at;
 }
@@ -101,6 +101,13 @@ export function migrateWins(wins: Record<string, any>, self: string): Record<str
 /** The working directory a new session with agent on host starts in, last time. */
 export function cwdKey(host: string, agent: string): string {
   return `dun-acp.cwd.${host}/${agent}`;
+}
+
+/** path with home written as ~, as a shell prompt shows it. */
+export function tilde(path: string, home?: string): string {
+  const h = (home ?? "").replace(/\/+$/, "");
+  if (!h) return path;
+  return path === h ? "~" : path.startsWith(h + "/") ? "~" + path.slice(h.length) : path;
 }
 
 /** Hosts whose name starts with or contains q, for the switcher's @host. */

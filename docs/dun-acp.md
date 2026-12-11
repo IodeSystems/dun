@@ -132,7 +132,9 @@ GraphQL API and is weak at dragging and resizing windows.
     - `f`: zoom;
     - `[` / `]`: the previous or next tab in a stack;
     - `n`: new session in the tile;
-    - `q`: close the tile (its session keeps running);
+    - `q`: close the tile's window; a session's keeps running and is
+      reopened from the switcher or the session list ("Sessions:
+      closing, reopening, starting", below);
     - `1`-`9`: go to a desk; `Shift` plus a digit sends the tile there.
   - **Resize mode** (`r`, as in i3): `h j k l` or the arrows grow or shrink the focused
     tile; `Esc` or `Enter` goes back to window mode.
@@ -515,7 +517,8 @@ time, from `GET /fs/list`:
 - Folders first, then files, by name as people sort them; sizes; dot
   files dimmed; `..` and the path above (each step a button) go back up.
 - Tap a folder to go in, a file to open it in an editor (the desktop's
-  usual place for it; a tab on the phone). **Find** opens the finder,
+  usual place for it; a tab on the phone). **Search** (or `/`) filters
+  the folder (below),
   **New file** opens an editor on a name not yet on disk (its first save
   creates it, folders included), ↻ reads the folder again (it also does
   when the page is shown again).
@@ -528,6 +531,24 @@ time, from `GET /fs/list`:
   folder, a file edited and saved to disk, the switcher bringing the
   window back in the same folder, a new file created, and the desktop's
   tab after a reload.
+
+**Search** (Carl 2026-12-10: "file browser should have a search "/"?"):
+
+- `/`, when the window has the keys (focus is in it, or on nothing while
+  it is the focused window) and not in a field, or the Search button
+  (the phone's way), opens a search field above the listing. Typing
+  filters the folder at once, fuzzily on names (the finder's scoring,
+  `editor/fuzzy.ts`; folders first among equals).
+- **Everywhere**: Tab, the field's Here / Everywhere switch, or the last
+  row ("Search everywhere in <root> for ...") searches the whole tree
+  under the window's root: `/fs/find`'s files (bounded by the gateway:
+  50,000 files, 20,000 folders, `node_modules` and the like skipped) and
+  every folder above them, read once and kept 30 seconds. A match shows
+  its folder beside its name.
+- The arrows move the selection, Enter opens it (a file in an editor, a
+  folder entered, which ends the search), Esc ends the search. The
+  Ctrl/Cmd+P finder is unchanged: it searches every session root of the
+  host from anywhere; `/` is this window's own.
 
 Not yet: renaming, moving and deleting files, following the
 agent automatically, and keeping unsaved changes across a reload. Other
@@ -987,6 +1008,20 @@ Not yet: the agent's terminal in a tile of its own (xterm), copying a
 terminal's text on a phone, a terminal moving with a session to another
 host.
 
+**Tabs** (Carl 2026-12-10: "terminal windows should be able to have
+multiple tabs"): a tile showing a terminal has a + after its tabs, which
+opens another terminal on the same host, in the same folder, as a tab of
+the same tile. While a terminal has the keys: Ctrl+Shift+T a new tab,
+Ctrl+Shift+W closes it (its shell ends, without asking: the gateway does
+not say whether a program other than the shell is running),
+Ctrl+PageUp/PageDown, or Cmd+Shift+[ / ] on a Mac, the previous or next
+tab. Chrome keeps Ctrl+Shift+T, Ctrl+Shift+W and Ctrl+PageUp/PageDown for
+itself in a browser tab (a page never sees them); they reach the desk when
+it runs as an installed app, and the + and window mode's `[` `]` work
+everywhere. A tab is titled by what its shell calls itself (OSC 0 or 2:
+"user@host: ~/src/dun" is "dun"; a program's own title is kept), else its
+folder. On the phone, + in a terminal's top bar opens another terminal.
+
 **Ctrl+D closes the window** (Carl 2026-12-10): a shell that ends cleanly (exit code 0: Ctrl+D, `exit`) closes its terminal window, as a terminal emulator does. A shell that fails or is killed by a signal stays, with its status, and Enter starts a new one.
 
 ## Cobrowsing as built
@@ -1202,9 +1237,15 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
 - **Closing**: `session/close` from a desk removes the session's file and
   forgets it; it goes to the agent only when the agent offers it
   (`sessionCapabilities.close`), else the gateway answers it. The desk
-  never sends it today: closing a session's window is not ending the
-  session (another desk, or the switcher, may show it), so its log stays
-  until pruned.
+  sends it only from End in its session list, after asking: closing a
+  session's window is not ending the session (another desk, or the
+  switcher, may show it), so its log stays until pruned.
+- **Listing**: `GET /sessions` (host-scoped, gated) lists the sessions
+  with a log, live or not, newest first, at most 200: agent, id, cwd, the
+  first prompt (its first 200 characters), the latest title, last write,
+  size and whether the gateway holds it now. Only the first 256 KiB of
+  each log is read. The desk's session list and recent locations use it
+  (below).
 - **Pruning**: at startup, `serve` removes logs untouched for
   `--log-days` days (default 30; 0 keeps them) and temporary files a crash
   left behind.
@@ -1218,6 +1259,85 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
   headless Chrome: a prompt, the gateway killed (SIGKILL) and started
   again, the desk reloaded: the history, the note, and the next prompt
   answered with the earlier conversation given first.
+
+## Sessions: closing, reopening, starting (as built)
+
+Carl 2026-12-10: "I closed a window with q, and it said sessions 1, and I
+couldn't open it back up?"; "getting back active sessions or restoring
+previous sessions would be good"; "The dun open session should use the
+nice file browser (with search) and have recent locations". Code:
+`desk/src/sessions.ts`, `SessionList.tsx`, `recent.ts`,
+`FolderPicker.tsx`, `EmptyDesk.tsx`; the gateway's
+`internal/acpgw/sessions.go`.
+
+- **Why it was lost**: closing a session's window removed the window and
+  kept the session in the desk's store (so the top bar counted it), but
+  the switcher listed sessions only from their windows, and the saved
+  desk held only windows. The session ran on at the gateway with no way
+  back to it, and a reload forgot it.
+- **Closing a session's window hides it; it never ends it.** The session
+  keeps running and the desk keeps it: it is in the switcher ("closed,
+  still running"), the session list, the empty desk and the phone's
+  overview, and the saved desk lists it (`kept`), so a reload reattaches
+  it. The desktop says so in a toast as the window closes. Opening it
+  again makes a new window for it (a tab on the phone).
+- **Ending a session** is End in the session list, which asks first
+  (Cancel left, End session right): `session/close`, so its host forgets
+  it and deletes its log, then the desk drops it and its windows. A
+  session whose agent has exited is dropped even when its host cannot be
+  told.
+- **The session list**: the top bar's count is a button ("2 sessions",
+  and "1 closed" when some are). It opens a list grouped by host:
+  **Active** (the desk's sessions, with a window or closed: status, folder,
+  Show or Open, End...) and **Previous** (sessions the host has logs of
+  that the desk does not hold: first prompt or title, agent, folder, when;
+  "running" if the gateway still holds one). Opening a previous session is
+  `session/load` with its id and folder: the gateway reattaches a live
+  one, and brings back an ended one (the agent reloads it, or the gateway
+  rebuilds it from the log; Session logs as built). The switcher lists
+  both kinds too.
+- **The empty desk**: with no window open the desk shows one centered
+  column: sessions still running, a few previous sessions, a new session
+  per agent (the first one's Start is primary), Files / Terminal /
+  Browser / Hosts as four tiles, and the keys (Ctrl/Cmd+K, Ctrl/Cmd+P,
+  Shift twice). The phone shows the same in one column, the tools two by
+  two, without the keys. A desk saved with nothing open opens empty (a new
+  desk still opens on the hosts window).
+- **Starting a session picks its folder** (`FolderPicker.tsx`): the hosts
+  window's New session..., the switcher's New session rows, the empty
+  desk's agents and the phone's + open a dialog on the agent's host with:
+  - **Recent locations**: the folders of the host's logged sessions and
+    those this browser started sessions in (localStorage), most recent
+    first, twelve; one click starts there.
+  - **A folder browser**: the files window's crumbs and listing, folders
+    only, from `GET /fs/dirs?path=` (host-scoped, gated; under the gateway
+    user's home or a session root; names folders and counts files, never
+    names them). `/` filters the folders as the files window does; the
+    arrows and Enter go in, Backspace goes up. There is no Everywhere
+    here: a home is too big to walk.
+  - **The path**, to type or paste (Enter, or Ctrl/Cmd+Enter anywhere,
+    starts there); browsing fills it in.
+  - Cancel on the left, **Start session here** (primary) on the right; the
+    agent is chosen in the corner when the host has several. Enter in the
+    hosts window's field still starts at the typed path at once. The
+    phone's + in a terminal opens another terminal instead.
+- **Tests**: `desk/src/sessions.test.ts` (closing keeps, reopening, the
+  phone, kept and ended sessions, previous sessions, recent locations),
+  `tiles/files.test.ts` (the filter's ranking, the tree), `term/
+  term.test.ts` (terminal tabs), `internal/acpgw/sessions_test.go`
+  (`/sessions`: order, first prompt, title, live, bound, gate;
+  `/fs/dirs`: folders only, confined to the home). Checked in headless
+  Chrome at 1440x900 and 390x844: q in window mode, the switcher and the
+  session list reopening it, the empty desk centered, a reload keeping
+  the closed session, a desk without it finding it under Previous and
+  resuming it with its conversation, the folder picker (recent, browse,
+  `/`, Enter, start), the files window's `/`, arrows, Esc, Tab and Enter,
+  terminal tabs, End asking first, and on the phone the empty desk, the
+  picker and the overview's closed sessions.
+
+Not yet: removing a previous session's log from the list (it is pruned
+after 30 days), the picker searching a whole home, and previous sessions
+of agents the gateway no longer configures.
 
 ## Build order
 

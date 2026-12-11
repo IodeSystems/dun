@@ -1,0 +1,187 @@
+package acpgw
+
+// The sessions this host has logs of, for the desk's session list and its
+// recent locations (docs/dun-acp.md "Closing a session's window"), and the
+// folders a new session may start in (/fs/dirs).
+
+import (
+	"bufio"
+	"encoding/json"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// maxListed bounds /sessions' answer; maxScan, how much of each log is
+// read for its first prompt and its title.
+var (
+	maxListed = 200
+	maxScan   = int64(256 << 10)
+)
+
+// loggedSession is one row of /sessions.
+type loggedSession struct {
+	Agent     string    `json:"agent"`
+	SessionID string    `json:"sessionId"`
+	Cwd       string    `json:"cwd"`
+	Title     string    `json:"title,omitempty"`  // the agent's session_info_update, if any in the scanned part
+	Prompt    string    `json:"prompt,omitempty"` // the first prompt's start
+	Updated   time.Time `json:"updated"`          // the log's last write
+	Size      int64     `json:"size"`
+	Live      bool      `json:"live"` // the gateway holds the session now
+}
+
+// serveSessions serves GET /sessions: the sessions with a log on this
+// host, live or not, newest first, at most maxListed.
+func (s *Server) serveSessions(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.gate(w, r); !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"host": s.Name, "sessions": s.loggedSessions()})
+}
+
+func (s *Server) loggedSessions() []loggedSession {
+	out := []loggedSession{}
+	if s.Home == "" {
+		return out
+	}
+	type file struct {
+		agent, path string
+		fi          fs.FileInfo
+	}
+	var files []file
+	for _, n := range s.names {
+		dir := filepath.Join(s.Home, "logs", n)
+		ents, _ := os.ReadDir(dir)
+		for _, e := range ents {
+			if !strings.HasSuffix(e.Name(), ".jsonl") {
+				continue
+			}
+			if fi, err := e.Info(); err == nil && fi.Mode().IsRegular() {
+				files = append(files, file{n, filepath.Join(dir, e.Name()), fi})
+			}
+		}
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].fi.ModTime().After(files[j].fi.ModTime()) })
+	for _, f := range files {
+		if len(out) >= maxListed {
+			break
+		}
+		row, ok := scanLog(f.path)
+		if !ok {
+			continue
+		}
+		row.Agent, row.Updated, row.Size = f.agent, f.fi.ModTime(), f.fi.Size()
+		a := s.agents[f.agent]
+		a.mu.Lock()
+		row.Live = a.sessions[row.SessionID] != nil
+		a.mu.Unlock()
+		out = append(out, row)
+	}
+	return out
+}
+
+// scanLog reads a log's header and, from its first maxScan bytes, the
+// first prompt and the latest title.
+func scanLog(path string) (loggedSession, bool) {
+	var row loggedSession
+	f, err := os.Open(path)
+	if err != nil {
+		return row, false
+	}
+	defer f.Close()
+	br := bufio.NewReaderSize(io.LimitReader(f, maxScan), 64<<10)
+	first, err := br.ReadBytes('\n')
+	var h logHeader
+	if json.Unmarshal(first, &h) != nil || h.Version != 1 || h.SessionID == "" {
+		return row, false
+	}
+	row.SessionID, row.Cwd = h.SessionID, h.Cwd
+	var prompt strings.Builder
+	inPrompt := true // the first prompt is its chunks until another kind of entry
+	for err == nil {
+		var line []byte
+		line, err = br.ReadBytes('\n')
+		var m struct {
+			Method string `json:"method"`
+			Params struct {
+				Update struct {
+					Kind    string `json:"sessionUpdate"`
+					Title   *string
+					Content struct {
+						Type string `json:"type"`
+						Text string `json:"text"`
+					} `json:"content"`
+				} `json:"update"`
+			} `json:"params"`
+		}
+		if json.Unmarshal(line, &m) != nil || m.Method == "" {
+			continue
+		}
+		u := m.Params.Update
+		switch {
+		case u.Kind == "user_message_chunk" && inPrompt:
+			if u.Content.Type == "text" && prompt.Len() < 400 {
+				prompt.WriteString(u.Content.Text)
+			}
+		case u.Kind == "session_info_update" && u.Title != nil:
+			row.Title = *u.Title
+		default:
+			if prompt.Len() > 0 {
+				inPrompt = false
+			}
+		}
+	}
+	row.Prompt = strings.Join(strings.Fields(prompt.String()), " ")
+	if len(row.Prompt) > 200 {
+		row.Prompt = row.Prompt[:200]
+		for !utf8.ValidString(row.Prompt) {
+			row.Prompt = row.Prompt[:len(row.Prompt)-1]
+		}
+		row.Prompt += "…"
+	}
+	return row, true
+}
+
+// fsDirs serves GET /fs/dirs?path=DIR: DIR's folders, for picking where a
+// new session starts. It is confined to the gateway user's home and the
+// session roots, and names folders only: no file names, no contents (a
+// session started there can read them, as the agent can).
+func (s *Server) fsDirs(w http.ResponseWriter, p string) {
+	allowed := s.roots()
+	if home, err := os.UserHomeDir(); err == nil {
+		allowed = append(allowed, home)
+	}
+	real, err := confine(p, allowed)
+	if err != nil {
+		fileError(w, err)
+		return
+	}
+	ents, err := os.ReadDir(real)
+	if err != nil {
+		fileError(w, err)
+		return
+	}
+	out := make([]dirEntry, 0, len(ents))
+	files := 0
+	for _, e := range ents {
+		isDir := e.IsDir()
+		if e.Type()&fs.ModeSymlink != 0 {
+			if fi, err := os.Stat(filepath.Join(real, e.Name())); err == nil {
+				isDir = fi.IsDir()
+			}
+		}
+		if !isDir {
+			files++
+			continue
+		}
+		out = append(out, dirEntry{Name: e.Name(), Dir: true, Link: e.Type()&fs.ModeSymlink != 0})
+	}
+	writeJSON(w, 200, map[string]any{"path": p, "entries": out, "files": files})
+}
