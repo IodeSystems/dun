@@ -4968,3 +4968,9 @@ in its prompt, so nothing is added.
   desk's, or any CDP URL, shown in a tile; the agent gets the browser
   tools as an MCP server through `session/new`. A proxied iframe may come
   later for a person's own apps.
+- **Editor** (Carl 2026-12-10, "Let's get an editor in there"): editor
+  tiles on CodeMirror 6, Vim keys optional and off by default. With them
+  the gateway offers agents ACP's `fs/*` (open buffers first) and
+  `terminal/*`, which without an editor would only reach the same disk
+  the agent already reaches. The gateway's file API for the desk is the
+  one thing of dun-acp's own besides desks.

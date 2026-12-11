@@ -76,9 +76,8 @@ agent to whatever connects to it:
   for an agent with no `loadSession` of its own too. When the agent does
   have `loadSession`, a session also outlives a restart of the gateway.
 - **What a client offers an agent:** file reads and writes and terminals
-  (ACP's `fs/*` and `terminal/*`) run on the gateway's host, where the agent
-  is. They are offered only to a connected window, and a write or a
-  terminal asks the person in that window first, as an editor would.
+  (ACP's `fs/*` and `terminal/*`), through the desk's editor and terminal
+  tiles, on the gateway's host, where the agent is (Editor, below).
 - **Other hosts:** a gateway can reach agents on another gateway or on any
   ACP endpoint by URL, and relays them at `/h/<host>/a/<name>/acp`. The
   browser therefore needs to reach only one gateway.
@@ -155,7 +154,7 @@ GraphQL API and is weak at dragging and resizing windows.
 - **What a window holds:**
   - a session with an agent on a host;
   - the host and agent list;
-  - a file or a diff an agent showed;
+  - an editor (Editor, below);
   - a terminal an agent opened;
   - a browser (Cobrowsing, below).
 - **Desks:** each named split tree is stored on the gateway, so another
@@ -169,6 +168,42 @@ GraphQL API and is weak at dragging and resizing windows.
   windows.
 - **The title bar** shows `agent @ host`, the working directory, and the
   session's state: working, waiting on you, idle, or disconnected.
+
+### Editor
+
+Carl 2026-12-10: "Let's get an editor in there." With an editor in the
+desk, the desk is to an agent what Zed or IntelliJ is, and ACP's file and
+terminal calls do what they are for.
+
+- **The component** is CodeMirror 6 (Carl's choice): it is modular and
+  light enough for many tiles, and has a merge view. Languages come from
+  Lezer grammars; LSP features may come later from a language server on
+  the gateway. **Vim keys** are a setting, off by default; in Vim's normal
+  mode `Esc` stays with the editor, and Shift twice still enters window
+  mode.
+- **Editor tiles** open files on any host's gateway, within the roots of
+  that host's sessions (their working directories). An open file is a tab
+  in a tile, so it tiles, stacks and zooms like any window. `Ctrl+P`
+  (`Cmd+P` on a Mac) finds a file on the focused tile's host; files are in
+  the switcher too.
+- **What the gateway offers agents** once the editor is built:
+  - `fs/read_text_file` answers with the open buffer, unsaved changes
+    included, when a desk has the file open, else with the disk;
+  - `fs/write_text_file` writes the disk and every open buffer of the
+    file, shown as a diff the person can undo; a buffer with unsaved
+    changes that clash gets a merge view, never a silent overwrite;
+  - `terminal/*` runs commands in terminal tiles the person can watch and
+    type into.
+
+  Writes and commands are still asked about by the agent (dun asks
+  itself), as in IntelliJ, with the flow Carl approved there.
+- **Following the agent:** tool calls name the files and lines they touch,
+  and an editor tile can follow them.
+- **The gateway's file API.** ACP has nothing for a person browsing files,
+  so the gateway serves the desk a small API of its own: list, read, write
+  and watch, within the session roots, relayed to other hosts as agents
+  are. It is the one thing of dun-acp's own besides desks; agents never
+  use it.
 
 ### Cobrowsing
 
@@ -287,7 +322,8 @@ mode 0600, made on first use); `dun-acp agents` lists the agents file.
    - the session window: streaming, tool calls, permission and question
      forms;
    - desks.
-3. **What a client offers:** `fs/*` and `terminal/*`, asked in the window.
+3. **The editor:** CodeMirror tiles, the gateway's file API, then `fs/*`
+   (buffers first) and `terminal/*` offered to agents.
 4. **Many hosts:** add a host by URL, relaying through a gateway, and
    agents run over ssh.
 5. **dun's extras** from `_meta`: the plan, sub-agents and jobs.
