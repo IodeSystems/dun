@@ -14,16 +14,42 @@ import { hostsOf, type HostRef, type LocalSystem } from "./flows";
 import { admission, redeem, vouch } from "./admit";
 import type { Bytes } from "./bytes";
 import { relaySystemID, verifyList, type Entry } from "./system";
-import { HostTunnel, TunnelSocket, tunnelFetch, type TunnelState } from "./tunnel";
+import { HostTunnel, TunnelSocket, tunnelFetch, type TunnelPath, type TunnelState } from "./tunnel";
+
+/** What the app knows of a host's direct path on this machine (docs/relay.md "As built (direct: loopback)"). */
+export interface DirectView {
+  /** The host's loopback address (ws://127.0.0.1:<port>/tunnel/<nonce>), as it told us inside the tunnel; "" if none. */
+  addr: string;
+  /**
+   * none: the host announced no direct path (yet); untried; trying;
+   * connected; failed (nothing answered: another machine, or the host
+   * restarted); blocked (the browser refused local access); ask (the
+   * browser will ask the person first); off (the person prefers the relay).
+   */
+  state: "none" | "untried" | "trying" | "connected" | "failed" | "blocked" | "ask" | "off";
+  why: string;
+  /** When it was last tried (ms since the epoch), 0 if never. */
+  at: number;
+}
 
 export interface HostView {
   label: string; // the desk's name for it: /h/<label>/
   ref: HostRef;
   state: TunnelState;
   why: string;
+  /** The path the host's frames take now. */
+  path: TunnelPath;
+  direct: DirectView;
+  /** The last handshake's time per path (ms). */
+  handshakeMs: Partial<Record<TunnelPath, number>>;
+  /** The person prefers the relay for this host (kept in this browser). */
+  preferRelay: boolean;
+  /** The host's dun-acp version and whether it is a signed release (from /_sys/paths). */
+  version: string;
+  release: boolean;
 }
 
-export type Dialog = null | { kind: "addHost" } | { kind: "addDevice" } | { kind: "system" };
+export type Dialog = null | { kind: "addHost" } | { kind: "addDevice" } | { kind: "system" } | { kind: "path"; mailbox: string };
 
 export interface HostlessState {
   /** The desk is the hostless app (null: not known yet). */
@@ -45,9 +71,16 @@ export interface HostlessState {
   relaySys: string;
   /** What the system's relay says of it (null: not asked yet, or it did not answer). */
   admission: { invite: boolean; admitted: boolean; revoked?: boolean } | null;
+  /**
+   * The browser's loopback permission (Chrome's Local Network Access,
+   * "loopback-network"): unsupported where the browser has no such
+   * permission or does not gate this page (one on loopback itself), so
+   * loopback goes through.
+   */
+  loopback: "unknown" | "granted" | "prompt" | "denied" | "unsupported";
 }
 
-let st: HostlessState = { on: null, phase: "setup", sys: null, hosts: [], dialog: null, extractable: false, publicURL: "", version: "", release: false, invite: false, relaySys: "", admission: null };
+let st: HostlessState = { on: null, phase: "setup", sys: null, hosts: [], dialog: null, extractable: false, publicURL: "", version: "", release: false, invite: false, relaySys: "", admission: null, loopback: "unknown" };
 const subs = new Set<() => void>();
 const set = (p: Partial<HostlessState>) => {
   st = { ...st, ...p };
@@ -177,6 +210,10 @@ export async function memberKey() {
 
 /** Forgets the system and this device's keys (a fresh start). */
 export async function forget() {
+  for (const mb of tunnels.keys()) {
+    localStorage.removeItem(DIRECT_KEY + mb);
+    localStorage.removeItem(PREFER_KEY + mb);
+  }
   for (const t of tunnels.values()) t.stop();
   tunnels.clear();
   await idbDelete("system");
@@ -186,6 +223,187 @@ export async function forget() {
 }
 
 const tunnels = new Map<string, HostTunnel>(); // by mailbox
+
+// ---- the direct path (docs/relay.md "As built (direct: loopback)")
+
+const DIRECT_KEY = "dun-acp.hostless.direct."; // + mailbox: the host's announced loopback address
+const PREFER_KEY = "dun-acp.hostless.prefer."; // + mailbox: "relay" when the person prefers it
+
+/** A host's loopback address as /_sys/paths gives it. */
+interface Loopback {
+  port: number;
+  nonce: string;
+  hosts?: string[];
+}
+
+function storedLoopback(mailbox: string): Loopback | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(DIRECT_KEY + mailbox) ?? "null");
+    return v && Number.isInteger(v.port) && v.port > 0 && v.port < 65536 && typeof v.nonce === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(v.nonce) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function loopbackURL(lb: Loopback | null): string {
+  return lb ? `ws://127.0.0.1:${lb.port}/tunnel/${lb.nonce}` : "";
+}
+
+const preferRelayOf = (mailbox: string) => localStorage.getItem(PREFER_KEY + mailbox) === "relay";
+
+/** Updates one host's view. */
+function patchHost(mailbox: string, f: (h: HostView) => Partial<HostView>) {
+  set({ hosts: st.hosts.map((h) => (h.ref.mailbox === mailbox ? { ...h, ...f(h) } : h)) });
+}
+const patchDirect = (mailbox: string, d: Partial<DirectView>) => patchHost(mailbox, (h) => ({ direct: { ...h.direct, ...d } }));
+
+/** Why the browser will not let the app reach loopback, in words, with what to do. */
+export const BLOCKED_WHY = "the browser blocked local network access for this app";
+export const ASK_WHY = "the browser asks before the app may reach this machine";
+
+/** Whether the app may try the direct path for a host now, without asking the person; its address if so. */
+function directNow(mailbox: string): string | null {
+  const h = st.hosts.find((x) => x.ref.mailbox === mailbox);
+  if (!h || h.preferRelay || !h.direct.addr) return null;
+  // Not before the browser has said (a request in "prompt" would ask the
+  // person on page load, for a host that may well be on another machine).
+  if (st.loopback !== "granted" && st.loopback !== "unsupported") return null;
+  // Backing off: a host on another machine never answers here.
+  if (h.direct.state === "failed" && Date.now() - h.direct.at < backoff(mailbox)) return null;
+  return h.direct.addr;
+}
+
+const fails = new Map<string, number>(); // consecutive failed attempts, by mailbox
+function backoff(mailbox: string) {
+  const n = fails.get(mailbox) ?? 0;
+  return n === 0 ? 0 : Math.min(15000 * 2 ** (n - 1), 10 * 60000);
+}
+
+/** The direct state a host shows when it is not on the direct path. */
+function idleDirect(h: HostView): Pick<DirectView, "state" | "why"> {
+  if (h.preferRelay) return { state: "off", why: "you chose the relay for this host" };
+  if (!h.direct.addr) return { state: "none", why: "" };
+  if (st.loopback === "denied") return { state: "blocked", why: BLOCKED_WHY };
+  if (st.loopback === "prompt") return { state: "ask", why: ASK_WHY };
+  if (h.direct.state === "failed" || h.direct.state === "untried") return { state: h.direct.state, why: h.direct.why };
+  return { state: "untried", why: "" };
+}
+
+function refreshIdle(mailbox: string) {
+  patchHost(mailbox, (h) => (h.path === "direct" && h.state === "open" ? {} : { direct: { ...h.direct, ...idleDirect(h) } }));
+}
+
+function pageOnLoopback(): boolean {
+  const h = location.hostname.replace(/^\[|\]$/g, "");
+  return h === "localhost" || h.endsWith(".localhost") || h === "::1" || /^127\.\d+\.\d+\.\d+$/.test(h);
+}
+
+let permWatched = false;
+/** Reads the browser's loopback permission and follows its changes. */
+async function watchLoopbackPermission() {
+  if (permWatched) return;
+  permWatched = true;
+  // A page on loopback itself (a host's own address, a test) is not gated:
+  // Chrome checks requests that go to a more private address space than
+  // the page's, yet still reports "prompt" for one on loopback.
+  const known = (v: HostlessState["loopback"]) => {
+    set({ loopback: v });
+    for (const mb of tunnels.keys()) refreshIdle(mb);
+    if (v === "granted" || v === "unsupported") probeAll(true);
+  };
+  if (pageOnLoopback()) return known("unsupported");
+  try {
+    // "loopback-network" only: the older "local-network-access" name can
+    // crash an older Chrome's renderer (Chrome's own guidance).
+    const p = await navigator.permissions.query({ name: "loopback-network" as PermissionName });
+    known(p.state as HostlessState["loopback"]);
+    p.addEventListener("change", () => known(p.state as HostlessState["loopback"]));
+  } catch {
+    known("unsupported"); // no such permission: loopback is not gated
+  }
+}
+
+/** Asks a host for its direct addresses (inside its tunnel) and keeps them. */
+async function learnPaths(mailbox: string) {
+  const t = tunnels.get(mailbox);
+  if (!t) return;
+  try {
+    const r = await tunnelFetch(t, "/_sys/paths", { signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return; // an older host: no direct path
+    const j: { loopback?: Loopback; version?: string; release?: boolean } = await r.json();
+    const lb = j.loopback && Number.isInteger(j.loopback.port) && typeof j.loopback.nonce === "string" ? { port: j.loopback.port, nonce: j.loopback.nonce, hosts: j.loopback.hosts } : null;
+    if (lb) localStorage.setItem(DIRECT_KEY + mailbox, JSON.stringify(lb));
+    else localStorage.removeItem(DIRECT_KEY + mailbox);
+    const addr = loopbackURL(lb);
+    if (addr !== st.hosts.find((h) => h.ref.mailbox === mailbox)?.direct.addr) fails.delete(mailbox); // a new address: try it now
+    patchHost(mailbox, (h) => ({ version: j.version ?? "", release: j.release === true, direct: { ...h.direct, addr, ...(addr !== h.direct.addr ? { state: "untried" as const, why: "" } : {}) } }));
+    refreshIdle(mailbox);
+    void probe(mailbox);
+  } catch {
+    /* next time the tunnel opens */
+  }
+}
+
+/** Tries a host's direct path if it may be tried now; long: the person asked (the browser may prompt them). */
+async function probe(mailbox: string, asked = false): Promise<string | null> {
+  const t = tunnels.get(mailbox);
+  const h = st.hosts.find((x) => x.ref.mailbox === mailbox);
+  if (!t || !h) return "no such host";
+  if (t.path === "direct" && t.state === "open") return null;
+  const addr = asked ? h.direct.addr || null : directNow(mailbox);
+  if (!addr) return "not now";
+  patchDirect(mailbox, { state: "trying", why: "", at: Date.now() });
+  // The browser's own prompt waits for the person: give them time.
+  return t.tryDirect(addr, asked ? 60000 : undefined);
+}
+
+/** Tries every host's direct path that may be tried now (a timer, the page shown again, the network changed). */
+function probeAll(reset = false) {
+  if (reset) fails.clear();
+  for (const [mb, t] of tunnels) if (t.state === "open" && t.path === "relay") void probe(mb);
+}
+
+let probing: ReturnType<typeof setInterval> | undefined;
+function startProbing() {
+  if (probing) return;
+  probing = setInterval(() => probeAll(), 30000);
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && probeAll(true));
+  window.addEventListener("online", () => probeAll(true));
+}
+
+/** The dialog's "Try direct again": a person's click, so the browser may ask them. */
+export async function tryDirectAgain(mailbox: string): Promise<string | null> {
+  fails.delete(mailbox);
+  const t = tunnels.get(mailbox);
+  if (t && t.state === "open" && t.path === "relay") void learnPaths(mailbox); // the host may have a new address
+  const why = await probe(mailbox, true);
+  if (st.loopback !== "unsupported") await recheckPermission();
+  return why;
+}
+
+async function recheckPermission() {
+  try {
+    const p = await navigator.permissions.query({ name: "loopback-network" as PermissionName });
+    set({ loopback: p.state as HostlessState["loopback"] });
+  } catch {
+    /* unsupported */
+  }
+}
+
+/** The person's choice for a host: the relay always, or the shortest path. */
+export async function setPreferRelay(mailbox: string, on: boolean) {
+  if (on) localStorage.setItem(PREFER_KEY + mailbox, "relay");
+  else localStorage.removeItem(PREFER_KEY + mailbox);
+  patchHost(mailbox, () => ({ preferRelay: on }));
+  refreshIdle(mailbox);
+  const t = tunnels.get(mailbox);
+  if (!t) return;
+  if (on && t.path === "direct") await t.toRelay();
+  if (!on) {
+    fails.delete(mailbox);
+    await probe(mailbox);
+  }
+}
 
 function relayWS(relay: string, mailbox: string): string {
   const u = new URL("/relay/dev/" + mailbox, relay);
@@ -208,18 +426,56 @@ async function connectHosts() {
     for (let i = 2; used.has(label); i++) label = `${ref.name}-${i}`;
     used.add(label);
     let t = tunnels.get(ref.mailbox);
-    const view: HostView = { label, ref, state: t?.state ?? "connecting", why: t?.why ?? "" };
+    const old = st.hosts.find((h) => h.ref.mailbox === ref.mailbox);
+    const preferRelay = preferRelayOf(ref.mailbox);
+    const addr = loopbackURL(storedLoopback(ref.mailbox));
+    const view: HostView = old
+      ? { ...old, label, ref }
+      : {
+          label,
+          ref,
+          state: t?.state ?? "connecting",
+          why: t?.why ?? "",
+          path: t?.path ?? "relay",
+          direct: { addr, state: "untried", why: "", at: 0 },
+          handshakeMs: {},
+          preferRelay,
+          version: "",
+          release: false,
+        };
+    if (!old) Object.assign(view.direct, idleDirect(view));
     if (!t) {
+      const mb = ref.mailbox;
       t = new HostTunnel({
-        url: relayWS(sys.relay, ref.mailbox),
+        url: relayWS(sys.relay, mb),
         hostDH: ref.dh,
         device: k.dh,
+        direct: () => directNow(mb),
         onState: (s, why) => {
-          set({ hosts: st.hosts.map((h) => (h.ref.mailbox === ref.mailbox ? { ...h, state: s, why: why ?? "" } : h)) });
-          if (s === "open") void syncFrom(ref.mailbox);
+          const tt = tunnels.get(mb);
+          patchHost(mb, (h) => ({ state: s, why: why ?? "", path: tt?.path ?? h.path, handshakeMs: { ...(tt?.handshakeMs ?? {}) } }));
+          if (s === "open") {
+            void syncFrom(mb);
+            void learnPaths(mb);
+          } else if (tt?.path === "direct") {
+            // The direct path dropped: the tunnel goes back to the relay.
+            patchDirect(mb, { state: "failed", why: why || "the direct connection dropped", at: Date.now() });
+          }
+        },
+        onPath: (p, attempt) => {
+          const tt = tunnels.get(mb);
+          patchHost(mb, () => ({ path: p, handshakeMs: { ...(tt?.handshakeMs ?? {}) } }));
+          if (attempt?.ok) {
+            fails.delete(mb);
+            patchDirect(mb, { state: "connected", why: "", at: Date.now() });
+          } else if (attempt) {
+            fails.set(mb, (fails.get(mb) ?? 0) + 1);
+            const why = st.loopback === "denied" ? BLOCKED_WHY : attempt.why;
+            patchDirect(mb, { state: st.loopback === "denied" ? "blocked" : "failed", why, at: Date.now() });
+          } else refreshIdle(mb);
         },
       });
-      tunnels.set(ref.mailbox, t);
+      tunnels.set(mb, t);
     }
     views.push(view);
   }
@@ -230,6 +486,8 @@ async function connectHosts() {
     }
   }
   set({ hosts: views });
+  void watchLoopbackPermission();
+  startProbing();
 }
 
 /** Takes a longer valid list from a host (a change another device made). */
@@ -342,5 +600,10 @@ export function hsocket(url: string, protocols?: string | string[]): WebSocket {
 /** Drops every relay connection (they reconnect and resume): the "reconnect" check. */
 export function dropAll() {
   for (const t of tunnels.values()) t.drop();
+}
+
+/** A host's view by its desk label (/h/<label>/), for the side bar and the Hosts window. */
+export function hostByLabel(label: string): HostView | undefined {
+  return st.hosts.find((h) => h.label === label);
 }
 

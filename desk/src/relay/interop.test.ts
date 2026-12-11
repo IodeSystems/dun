@@ -72,6 +72,7 @@ describe.skipIf(!goBin)("live against the Go host", () => {
     const ready = await nextLine();
     expect(ready.mailbox).toBe(host.mailbox);
     expect(fromB64(ready.dh)).toEqual(host.dh);
+    (globalThis as any).__interop = { keys, host, relay }; // the next test's
 
     const url = relay.replace(/^http/, "ws") + "/relay/dev/" + host.mailbox;
     const t = new HostTunnel({ url, hostDH: host.dh, device: keys.dh });
@@ -101,6 +102,79 @@ describe.skipIf(!goBin)("live against the Go host", () => {
     expect(got[2]).toBe("while away");
     expect(closed).toBe(false);
     expect(t.state).toBe("open");
+    t.stop();
+  });
+
+  // docs/relay.md "As built (direct: loopback)": the same session moves to
+  // the host's loopback listener and back, its WebSocket never closing.
+  it("moves to the direct path and falls back to the relay", { timeout: 60_000 }, async () => {
+    const { keys, host, relay } = (globalThis as any).__interop as { keys: Awaited<ReturnType<typeof generate>>["keys"]; host: { mailbox: string; dh: Uint8Array }; relay: string };
+    let directUp = true; // what the app's direct() says: the listener is there
+    let addr = "";
+    const paths: string[] = [];
+    const t = new HostTunnel({
+      url: relay.replace(/^http/, "ws") + "/relay/dev/" + host.mailbox,
+      hostDH: host.dh,
+      device: keys.dh,
+      direct: () => (addr ? (directUp ? addr : addr.replace(/:\d+\//, ":1/")) : null),
+      onPath: (p, a) => paths.push(a ? `${p}:${a.ok ? "ok" : "fail"}` : p),
+    });
+    await until(() => t.state === "open");
+    expect(t.path).toBe("relay"); // no address known yet
+    // The address comes inside the tunnel.
+    const p = await (await tunnelFetch(t, "/_sys/paths")).json();
+    expect(p.v).toBe(1);
+    expect(p.loopback.hosts[0]).toBe("127.0.0.1");
+    addr = `ws://127.0.0.1:${p.loopback.port}/tunnel/${p.loopback.nonce}`;
+
+    const ws = new TunnelSocket("tunnel:/echo", t, "/echo");
+    const got: string[] = [];
+    let closed = false;
+    ws.onmessage = (e) => got.push(String(e.data));
+    ws.onclose = () => (closed = true);
+    await until(() => ws.readyState === 1);
+    ws.send("relayed");
+    await until(() => got.length === 1);
+
+    // An address from an earlier run of the host: a 404, the relay kept.
+    expect(await t.tryDirect(addr.replace(/tunnel\/.*/, "tunnel/stale-nonce-00"))).not.toBeNull();
+    expect(t.path).toBe("relay");
+    ws.send("still relayed");
+    await until(() => got.length === 2);
+
+    // Direct.
+    expect(await t.tryDirect()).toBeNull();
+    expect(t.path).toBe("direct");
+    expect(t.state).toBe("open");
+    ws.send("direct");
+    await until(() => got.length === 3);
+
+    // The direct path drops, and the listener is gone: the tunnel tries it,
+    // falls back to the relay, and the session resumes with what was sent
+    // meanwhile.
+    directUp = false;
+    t.drop();
+    ws.send("while falling back");
+    await until(() => got.length === 4 && t.state === "open");
+    expect(t.path).toBe("relay");
+
+    // Back again.
+    directUp = true;
+    expect(await t.tryDirect()).toBeNull();
+    expect(t.path).toBe("direct");
+    ws.send("direct again");
+    await until(() => got.length === 5);
+
+    // The person prefers the relay: the session moves back.
+    expect(await t.toRelay()).toBeNull();
+    expect(t.path).toBe("relay");
+    ws.send("relayed by choice");
+    await until(() => got.length === 6);
+
+    expect(got).toEqual(["relayed", "still relayed", "direct", "while falling back", "direct again", "relayed by choice"]);
+    expect(closed).toBe(false);
+    expect(paths).toContain("direct:ok");
+    expect(paths).toContain("relay:fail"); // a failed direct attempt, the relay path kept
     t.stop();
   });
 });

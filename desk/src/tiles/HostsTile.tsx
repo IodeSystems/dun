@@ -11,6 +11,7 @@ import { openMCP } from "../mcp/MCPPanel";
 import { openTerminal } from "../term/open";
 import * as relayApp from "../relay/app";
 import { releaseLabel } from "../version";
+import { PathBadge } from "../relay/path";
 
 const REFRESH_MS = 15_000;
 
@@ -75,6 +76,7 @@ function HostSection({ h, conns }: { h: HostInfo; conns: Record<string, string> 
     <section className={"host" + (h.reachable ? "" : " down")} aria-label={"Host " + h.name}>
       <h3>
         <span className={"dot " + (h.reachable ? "idle" : "disconnected")} /> {h.name} <span className="muted">· {h.self ? "this gateway" : h.url}</span>
+        {relayApp.active() && h.reachable && <PathBadge label={h.name} />}
         <span className="grow" />
         <button className="tbtn" disabled={!h.reachable || !h.home} title={`A shell on ${h.name}, in ${h.home ?? "its home"}`} onClick={() => openTerminal(h.name, h.home ?? "")}>
           Terminal

@@ -1,10 +1,14 @@
-// A tunnel to one host through the relay (docs/relay.md "The tunnel"): a
-// WebSocket to the host's mailbox, a Noise_IK handshake with the host's
-// static key from the system's list, and a resumable session over it. When
-// the WebSocket drops, the tunnel reconnects (with backoff), runs a new
-// handshake and resumes the session, so the streams inside (an agent's ACP
-// connection, a terminal) carry on. TunnelSocket and tunnelFetch make a
-// stream look like the WebSocket and fetch the desk already uses.
+// A tunnel to one host (docs/relay.md "The tunnel", "The shortest path"):
+// a WebSocket to the host, through the relay's mailbox or straight to the
+// host's loopback listener when this browser is on its machine; a
+// Noise_IK handshake with the host's static key from the system's list;
+// and a resumable session over it. The session outlives its WebSockets:
+// when one drops, or the tunnel moves between the relay and the direct
+// path, a new handshake resumes it, so the streams inside (an agent's ACP
+// connection, a terminal) carry on. Only the handshake says a direct
+// address is the host: another process on 127.0.0.1 lacks its key.
+// TunnelSocket and tunnelFetch make a stream look like the WebSocket and
+// fetch the desk already uses.
 
 import { dec, utf8, type Bytes } from "./bytes";
 import type { DHKey } from "./devkey";
@@ -15,6 +19,14 @@ export const TUNNEL_VERSION = 1;
 
 export type TunnelState = "connecting" | "open" | "offline" | "closed";
 
+/** The way a tunnel's frames go: through the relay, or straight to the host on this machine. */
+export type TunnelPath = "relay" | "direct";
+
+/** How long a direct attempt may take before the relay is used: loopback answers at once. */
+export const DIRECT_TIMEOUT = 2500;
+/** A relay attempt's bound (a hung proxy must not hold the tunnel forever). */
+const RELAY_TIMEOUT = 20000;
+
 export interface TunnelOptions {
   /** The relay's WebSocket URL for the host's mailbox (wss://…/relay/dev/<mailbox>). */
   url: string;
@@ -22,7 +34,15 @@ export interface TunnelOptions {
   hostDH: Uint8Array;
   /** This device's X25519 key. */
   device: DHKey;
+  /**
+   * The host's direct address (ws://127.0.0.1:<port>/tunnel/<nonce>) when
+   * it may be tried now without asking the person, else null. Asked before
+   * each attempt.
+   */
+  direct?: () => string | null;
   onState?: (s: TunnelState, why?: string) => void;
+  /** The path changed, or a direct attempt ended (ok: it connected; else why not). */
+  onPath?: (p: TunnelPath, attempt?: { ok: boolean; why: string; ms: number }) => void;
   /** A WebSocket constructor (tests); the browser's by default. */
   WebSocket?: typeof WebSocket;
 }
@@ -30,16 +50,24 @@ export interface TunnelOptions {
 export class HostTunnel {
   state: TunnelState = "connecting";
   why = "";
+  /** The path the session's frames take now (the last one, while connecting). */
+  path: TunnelPath = "relay";
+  /** The last handshake's time on each path, in ms (a round trip and some crypto). */
+  handshakeMs: Partial<Record<TunnelPath, number>> = {};
   private session = new Session();
   private mux = new Mux(this.session);
-  private ws: WebSocket | null = null;
+  private ws: WebSocket | null = null; // the attached transport's
   private retry = 500;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
   private everOpen = false;
+  private connecting = false;
+  private probing = false;
+  private lostWhileProbing = false;
+  private relayCode = 0; // the relay's last close code (4404: the host is not on it)
 
   constructor(private o: TunnelOptions) {
-    this.connect();
+    void this.connect();
   }
 
   private setState(s: TunnelState, why = "") {
@@ -66,94 +94,210 @@ export class HostTunnel {
     this.setState("closed");
   }
 
-  private connect() {
-    if (this.stopped) return;
-    this.setState(this.everOpen ? "connecting" : this.state === "offline" ? "offline" : "connecting", this.why);
-    const WS = this.o.WebSocket ?? WebSocket;
-    const ws = new WS(this.o.url);
-    ws.binaryType = "arraybuffer";
-    this.ws = ws;
-    let transport: Transport | null = null;
-    let init: Initiator | null = null;
-    let failed = false;
-    const fail = (why: string) => {
-      if (failed) return;
-      failed = true;
-      try {
-        ws.close();
-      } catch {
-        /* closed */
-      }
-      this.why = why;
-    };
-    ws.onopen = async () => {
-      try {
-        init = new Initiator(this.o.device, this.o.hostDH);
-        const hello = { v: TUNNEL_VERSION, session: this.session.id || undefined, recv: this.session.recv };
-        ws.send(await init.writeMessage(utf8(JSON.stringify(hello))));
-      } catch (e) {
-        fail("handshake: " + String(e));
-      }
-    };
-    let chain: Promise<void> = Promise.resolve();
-    ws.onmessage = (ev) => {
-      const m = new Uint8Array(ev.data as ArrayBuffer) as Bytes;
-      chain = chain.then(async () => {
-        if (failed || this.ws !== ws) return;
-        if (!transport) {
-          if (!init) return fail("a message before the handshake");
-          const r = await init.readMessage(m);
-          const w = JSON.parse(dec.decode(r.payload));
-          if (w.v !== TUNNEL_VERSION || typeof w.session !== "string" || !w.session) return fail("a welcome of another version");
-          transport = new Transport(r.send, r.recv);
-          const t = transport;
-          if (!(w.resumed && w.session === this.session.id)) {
-            // A new session: the host restarted (or this is the first);
-            // the old one's streams close, and their owners reconnect.
-            if (this.session.id) {
-              this.session.close("the host restarted", false);
-              this.session = new Session();
-              this.mux = new Mux(this.session);
-            }
-            this.session.id = w.session;
-          }
-          this.session.attach(
-            {
-              send: (f) => {
-                if (this.ws !== ws || failed) return;
-                t.encrypt(f).then(
-                  (c) => this.ws === ws && ws.readyState === 1 && ws.send(c),
-                  () => fail("encrypt"),
-                );
-              },
-            },
-            Number(w.recv) || 0,
-          );
-          this.retry = 500;
-          this.everOpen = true;
-          this.setState("open");
-          return;
-        }
-        const p = await transport.decrypt(m);
-        this.session.receive(p);
-      }).catch((e) => fail(e instanceof ProtocolError ? "protocol" : "the tunnel broke: " + String(e)));
-    };
-    ws.onclose = (ev) => {
-      if (this.ws !== ws) return;
-      this.ws = null;
-      this.session.detach();
+  /**
+   * Moves the session to the direct path if it is not there: url is the
+   * host's direct address (default: what options.direct says). Resolves
+   * with null once direct, else why not; the relay path is kept or
+   * restored on failure.
+   */
+  tryDirect(url?: string | null, timeout = DIRECT_TIMEOUT): Promise<string | null> {
+    const u = url ?? this.o.direct?.() ?? null;
+    if (!u) return Promise.resolve("no direct address");
+    return this.move("direct", u, timeout);
+  }
+
+  /** Moves the session back to the relay (the person prefers it for this host). */
+  toRelay(): Promise<string | null> {
+    return this.move("relay", this.o.url, RELAY_TIMEOUT);
+  }
+
+  private async move(path: TunnelPath, url: string, timeout: number): Promise<string | null> {
+    if (this.stopped) return "the tunnel is closed";
+    if (this.path === path && this.state === "open") return null;
+    if (this.probing || this.connecting) return "busy";
+    this.probing = true;
+    this.lostWhileProbing = false;
+    const why = await this.dial(url, path, timeout);
+    this.probing = false;
+    const lost = this.lostWhileProbing;
+    this.lostWhileProbing = false;
+    if (why === null) this.connected();
+    else if (lost || !this.ws) {
+      // The host let go of the old transport for the attempt (or it
+      // dropped meanwhile): reconnect at once.
+      this.retry = 0;
+      this.lost("reconnecting");
+    }
+    return why;
+  }
+
+  /** Connects with no transport: the direct path first when it may be tried, else (or failing) the relay. */
+  private async connect() {
+    if (this.stopped || this.connecting) return;
+    this.connecting = true;
+    clearTimeout(this.timer);
+    this.setState(this.state === "offline" && !this.everOpen ? "offline" : "connecting", this.why);
+    try {
+      const d = this.o.direct?.() ?? null;
+      if (d && (await this.dial(d, "direct", DIRECT_TIMEOUT)) === null) return this.connected();
       if (this.stopped) return;
-      const offline = ev.code === 4404 || ev.code === 4403;
-      const why =
-        ev.code === 4403
-          ? "this relay is invite-only and this system is not admitted: redeem an invite in the System dialog"
-          : offline
-            ? "the host is not connected to the relay"
-            : this.why || "reconnecting";
+      const why = await this.dial(this.o.url, "relay", RELAY_TIMEOUT);
+      if (why === null) return this.connected();
+      if (this.stopped) return;
+      const offline = this.relayCode === 4404 || this.relayCode === 4403;
       this.setState(offline ? "offline" : "connecting", why);
-      this.timer = setTimeout(() => this.connect(), this.retry);
-      this.retry = Math.min(this.retry * 2, 10000);
-    };
+      this.timer = setTimeout(() => void this.connect(), this.retry);
+      this.retry = Math.min(Math.max(this.retry, 250) * 2, 10000);
+    } finally {
+      this.connecting = false;
+    }
+  }
+
+  private connected() {
+    clearTimeout(this.timer);
+    this.retry = 500;
+    this.everOpen = true;
+    this.setState("open");
+  }
+
+  /** The attached transport dropped. */
+  private lost(why: string) {
+    if (this.stopped) return;
+    if (this.probing) {
+      this.lostWhileProbing = true; // tryDirect decides once it is done
+      return;
+    }
+    const offline = this.path === "relay" && (this.relayCode === 4404 || this.relayCode === 4403);
+    this.setState(offline ? "offline" : "connecting", why);
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.connect(), this.retry);
+    this.retry = Math.min(Math.max(this.retry, 250) * 2, 10000);
+  }
+
+  /**
+   * One WebSocket and handshake: on success it is the session's transport
+   * (the old one, on the other path, is closed) and null is returned; else
+   * why not. A transport that drops later calls lost().
+   */
+  private dial(url: string, path: TunnelPath, timeout: number): Promise<string | null> {
+    return new Promise((resolve) => {
+      const started = performance.now();
+      const WS = this.o.WebSocket ?? WebSocket;
+      let ws: WebSocket;
+      try {
+        ws = new WS(url);
+      } catch (e) {
+        return resolve(String(e));
+      }
+      ws.binaryType = "arraybuffer";
+      let transport: Transport | null = null;
+      let init: Initiator | null = null;
+      let settled = false;
+      let failWhy = "";
+      const settle = (why: string | null) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (why !== null) {
+          try {
+            ws.close();
+          } catch {
+            /* closed */
+          }
+        }
+        if (path === "direct") this.o.onPath?.(this.path, { ok: why === null, why: why ?? "", ms: Math.round(performance.now() - started) });
+        resolve(why);
+      };
+      const fail = (why: string) => {
+        failWhy ||= why;
+        if (!settled) return settle(why);
+        try {
+          ws.close();
+        } catch {
+          /* closed */
+        }
+      };
+      const timer = setTimeout(() => settle(path === "direct" ? "no answer on this machine" : "the relay did not answer"), timeout);
+      ws.onopen = async () => {
+        try {
+          init = new Initiator(this.o.device, this.o.hostDH);
+          const hello = { v: TUNNEL_VERSION, session: this.session.id || undefined, recv: this.session.recv };
+          ws.send(await init.writeMessage(utf8(JSON.stringify(hello))));
+        } catch (e) {
+          fail("handshake: " + String(e));
+        }
+      };
+      let chain: Promise<void> = Promise.resolve();
+      ws.onmessage = (ev) => {
+        const m = new Uint8Array(ev.data as ArrayBuffer) as Bytes;
+        chain = chain
+          .then(async () => {
+            if (failWhy || (settled && this.ws !== ws)) return;
+            if (!transport) {
+              if (!init) return fail("a message before the handshake");
+              const r = await init.readMessage(m);
+              if (settled) return; // timed out meanwhile
+              const w = JSON.parse(dec.decode(r.payload));
+              if (w.v !== TUNNEL_VERSION || typeof w.session !== "string" || !w.session) return fail("a welcome of another version");
+              transport = new Transport(r.send, r.recv);
+              const t = transport;
+              if (!(w.resumed && w.session === this.session.id)) {
+                // A new session: the host restarted (or this is the first);
+                // the old one's streams close, and their owners reconnect.
+                if (this.session.id) {
+                  this.session.close("the host restarted", false);
+                  this.session = new Session();
+                  this.mux = new Mux(this.session);
+                }
+                this.session.id = w.session;
+              }
+              // This socket is the transport now; the other path's goes.
+              const old = this.ws;
+              this.ws = ws;
+              this.session.detach();
+              if (old && old !== ws) old.close();
+              if (path === "relay") this.relayCode = 0;
+              const pathChanged = this.path !== path;
+              this.path = path;
+              this.handshakeMs[path] = Math.round(performance.now() - started);
+              this.session.attach(
+                {
+                  send: (f) => {
+                    if (this.ws !== ws) return;
+                    t.encrypt(f).then(
+                      (c) => this.ws === ws && ws.readyState === 1 && ws.send(c),
+                      () => fail("encrypt"),
+                    );
+                  },
+                },
+                Number(w.recv) || 0,
+              );
+              settle(null);
+              if (pathChanged && path === "relay") this.o.onPath?.(path);
+              return;
+            }
+            const p = await transport.decrypt(m);
+            this.session.receive(p);
+          })
+          .catch((e) => fail(e instanceof ProtocolError ? "protocol" : "the tunnel broke: " + String(e)));
+      };
+      ws.onclose = (ev) => {
+        if (path === "relay" && ev.code >= 4000) this.relayCode = ev.code;
+        const why =
+          path === "direct"
+            ? failWhy || (ev.code === 1006 && !transport ? "nothing answered on this machine (or the browser blocked it)" : "the direct connection closed")
+            : ev.code === 4403
+              ? "this relay is invite-only and this system is not admitted: redeem an invite in the System dialog"
+              : ev.code === 4404
+                ? "the host is not connected to the relay"
+                : failWhy || "reconnecting";
+        if (!settled) return settle(why);
+        if (this.ws !== ws) return; // replaced by the other path
+        this.ws = null;
+        this.session.detach();
+        this.lost(why);
+      };
+    });
   }
 
   /** Opens a stream (queued until the tunnel is up). */

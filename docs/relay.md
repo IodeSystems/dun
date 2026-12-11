@@ -86,6 +86,8 @@ tries them in order and moves up when a shorter one appears:
    secure (no mixed-content block); Chrome's private network access
    check needs the gateway to answer its preflight
    (`Access-Control-Allow-Private-Network: true`) for the app's origin.
+   (Built: "As built (direct: loopback)". Chrome has since replaced
+   that preflight with a permission, Local Network Access.)
 2. **The same network** (a LAN, the VPN): a WebRTC data channel between
    the browser and the gateway, the relay carrying only the signalling
    (offers, answers, candidates, all inside the tunnel). ICE finds the
@@ -836,7 +838,8 @@ release with minisign and with openssl alone.
 Built 2026-12-11 on the branch `worktree-agent-a087ef496845460e0`. Its
 scope is the hostless mode, the system, the tunnel, pairing, adding a
 host or a device, and the app's first visit. Not built: the local-first
-paths, readdressing, limits, standing, gates, several systems per app,
+paths (the same machine came next: "As built (direct: loopback)"),
+readdressing, limits, standing, gates, several systems per app,
 OPAQUE, approve-on-another-device, host-provided MCP, and removing the
 old host system. `hosts.json`, `/h/<host>/` between gateways, the token
 and OIDC all still work as before.
@@ -1049,13 +1052,223 @@ calls, and resumes after a drop.
 - Bind the relay URL into the host's claim.
 - Hand the TOTP secret from host to host directly, sealed to the new
   host's key, so the device never holds it.
-- Host to host over the relay. Local-first paths. Readdressing.
+- Host to host over the relay. Local-first paths: the same machine is
+  built ("As built (direct: loopback)"); the same network (WebRTC) and
+  readdress notices are not.
 - Relay limits, standing and the other gates (the invite gate is built: "Invite-only relays"). Fuller metrics per the design.
 - Several systems per app.
 - Approve on another device. OPAQUE.
 - Removing the old host system.
 - The hz deployment, per "Self-hosting" and "Updating" (its one-time
   setup; then each release reaches it by itself).
+
+## As built (direct: loopback)
+
+Built 2026-12-11, after Carl's report that Chrome on his Mac showed the
+Mac's own host as "relayed": every frame went to hz and back. This is
+the first of "The shortest path"'s three paths, the same machine. The
+same network (WebRTC) and readdress notices are not built.
+
+### The host
+
+- `serve`, when it dials a relay, also listens on loopback: 127.0.0.1
+  and ::1 on one port. `--direct-port N` picks the port: 0 (the
+  default) takes any free one, and -1 turns the direct path off. If the
+  port is taken, the host logs it and runs relay-only. The log line is
+  "the direct path for this machine's browsers on 127.0.0.1 and ::1,
+  port N".
+- It serves one path, `/tunnel/<nonce>`. The nonce is 16 random bytes
+  (base64url), new for each run of the host. A WebSocket there carries
+  the same binary Noise messages as through the relay: the same
+  `Noise_IK` handshake and the same hello and welcome. It goes into the
+  same `tunnel.Server`, so a session resumes on either path.
+- **Members only.** Coming from loopback earns nothing. Only a device
+  key on the system's list gets past the handshake, and another process
+  on 127.0.0.1 cannot pose as the host because it lacks the host's
+  static key.
+- Before the handshake it checks:
+  - The Host header must be a loopback address or `localhost`, which
+    stops a page that rebinds its own name to 127.0.0.1 (403).
+  - The Origin, when present, must be one of the app's origins (403
+    otherwise):
+    - the origin of the relay URL the host dials;
+    - the public URL that relay reports at `/relay/info`, which the host
+      asks for each time it connects (for when it dials a LAN address or
+      a proxy);
+    - any `--origin`.
+
+    A client with no Origin is not a page (a tool, a test), and goes on
+    to the handshake.
+  - A wrong nonce, such as an address from an earlier run, gets 404.
+  - A request that is not a WebSocket upgrade gets 426.
+  - At most 32 handshakes run at once (503).
+- **Preflight.** An `OPTIONS` request from an allowed origin gets 204,
+  with:
+  - `Access-Control-Allow-Origin: <origin>`;
+  - `Access-Control-Allow-Methods: GET`;
+  - the requested headers echoed;
+  - `Access-Control-Allow-Private-Network: true` when it is asked for;
+  - `Access-Control-Max-Age: 600`;
+  - `Vary: Origin, Access-Control-Request-Private-Network`.
+
+  Any other origin gets 403. Chrome 159 sends no such preflight for a
+  WebSocket (below). Answering costs nothing and serves an older Chrome.
+- **The announcement** is `/_sys/paths` inside the tunnel:
+  `{"v":1,"loopback":{"port":N,"nonce":"…","hosts":["127.0.0.1","::1"]},"version":"…","release":true|false}`.
+  The relay never sees the port or the nonce in plaintext.
+  `TestDirectAnnouncedInsideTheTunnel` checks the raw relayed frames and
+  the relay's log for them.
+
+### The app
+
+- **Learning the address.** Each time a host's tunnel opens, the app
+  asks `/_sys/paths` and keeps the address in localStorage
+  (`dun-acp.hostless.direct.<mailbox>`). A host that restarts gets a new
+  port and nonce, and the app learns them the next time it connects
+  through the relay. A host's version and release in the connection
+  dialog come from the same answer.
+- **When it tries.** Only when the browser allows it without asking the
+  person (below):
+  - On connecting, it tries direct first, with a 2.5 s bound, and the
+    relay after.
+  - While relayed, it probes after learning an address and every 30 s.
+    For a host that never answers, such as one on another machine, it
+    backs off from 15 s, doubling up to 10 min.
+  - It also probes when the page is shown again, on `online`, when the
+    permission turns to granted, and on "Try direct again".
+- **A move** is a new WebSocket and a handshake that resumes the session
+  (phase 1's machinery). The host attaches the new transport and closes
+  the old one, each side resends what the other has not acknowledged,
+  and nothing inside ends: agents' ACP connections, terminals and
+  requests carry on. If the attempt fails, the relay path stays. If the
+  host had already let go of the relay transport for it, the app redials
+  the relay at once.
+- **Falling back.** When the direct WebSocket drops, the tunnel
+  reconnects: direct first (refused at once when the listener is gone),
+  then the relay. The relay's WebSocket is not kept open beside the
+  direct one, because redialing it is one round trip and keeping it
+  would cost the relay a channel per device.
+- **The same machine is proven only by the handshake.** The address
+  comes from the host inside the tunnel, and whatever answers on it must
+  complete `Noise_IK` with the host's static key from the signed list.
+- **"Always use the relay"** for a host is kept in
+  `dun-acp.hostless.prefer.<mailbox>`. It moves a direct session to the
+  relay at once, and back when unticked.
+- **What the person sees**:
+  - **The label.** Beside each host, in the side bar (and so the
+    phone's drawer), the Hosts window and the System dialog, a small
+    button says **direct** or **relayed**. On a relayed host its tooltip
+    says why it is not direct: "you chose the relay", "the browser
+    blocked local network access for this app", "the browser needs your
+    permission to reach this machine", "the host did not answer on this
+    machine", or "the host offers no direct path".
+  - **The connection dialog** opens from a click on the label. It says,
+    in plain words, what the current path means:
+    - relayed: "End-to-end encrypted through <relay>; the relay sees
+      only sizes and timing";
+    - direct: "Straight to this host on this machine, no relay".
+  - The dialog lists each path with its state:
+    - **This machine**: the loopback address, and connected (with the
+      handshake time), trying, not tried yet, failed and why, blocked
+      (with how to allow it), the browser asks first, off (relay
+      preferred) or none;
+    - **Relay**: the URL, and connected (with the handshake time),
+      standing by, or why not;
+    - **Same network**: not available yet.
+  - Below them are the host's release and "Always use the relay for
+    this host". Close is on the left and "Try direct again" on the right.
+
+### What Chrome does (Chrome 159, checked 2026-12-11)
+
+Chrome's Local Network Access replaced Private Network Access
+preflights. A page in the public address space (app.dun…) that opens a
+connection to loopback needs the site's **loopback-network** permission;
+a LAN address needs "local-network". WebSockets are covered.
+
+| `navigator.permissions.query({name: "loopback-network"})` | What happens to `ws://127.0.0.1:…` |
+| --- | --- |
+| `prompt` (a new site) | The attempt shows Chrome's permission prompt for the site to reach apps and services on this device. Headless Chrome cannot show it and denies. |
+| `granted` (Allow, remembered per site) | It connects and sends the page's Origin. |
+| `denied` (Block) | It fails within milliseconds: the page sees close code 1006, the console `net::ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS`, and nothing reaches the port. |
+
+- No preflight is sent.
+- `ws://` to a loopback literal from an https page is not mixed content.
+- A plain-http top-level page in the public space is denied outright, so
+  the app must be https (app.dun is).
+- A page that is itself on loopback (a host's own desk, a test on
+  `http://127.0.0.1`) is not gated, though the query still says
+  `prompt`, so the app treats it as not gated.
+- The older permission name `local-network-access` is not queried: it
+  can crash an older Chrome's renderer (Chrome's guidance).
+
+**The app makes no loopback request while the permission is `prompt`
+unless the person clicks.** It cannot know a host is on this machine
+until it tries, and a prompt on a phone for a laptop's host would only
+puzzle. So on Carl's Mac the first visit shows the Mac as **relayed**,
+with the tooltip "the browser needs your permission to reach this
+machine". Then:
+
+1. The dialog's "Try direct again" brings up Chrome's prompt.
+2. Allow makes it **direct**.
+3. From then on every page load goes direct first, by itself.
+
+Block, or "Local network access" / "Loopback network" set to Block in
+the site's settings, shows **blocked** in the dialog with how to allow
+it. A permission changed in the site settings is followed live: allowing
+it moves the host to direct with no click. Firefox and Safari have no
+such permission (the query throws), so the app simply tries. Neither has
+been checked by hand.
+
+### Privacy and the relay's numbers
+
+The relay learns nothing new. The address travels only inside the
+tunnel, and the relay sees fewer bytes and a device channel that closes
+once the device moves. That closing is a hint: a device whose channel
+ends soon after opening while its host stays connected has probably
+found a shorter path, likely the same machine. Direct traffic counts
+toward no relay limit ("Many users on one relay": local and direct
+count nothing). The e2e below checks the relay's
+`dun_relay_bytes_to_host_total` and `dun_relay_bytes_to_device_total`.
+They stay unchanged across a prompt round trip and terminal use while
+the host is direct, and grow when it is relayed.
+
+### Tests
+
+- **Go** (`internal/hostlink/direct_test.go`, `-race`):
+  - members only on both loopback addresses: a key not on the list is
+    refused, and garbage or text instead of a handshake is closed;
+  - a stale nonce gets 404, and plain HTTP gets 426;
+  - the origin allow-list: the relay, its public URL, `--origin`, case;
+    refused are another site, `null`, a lookalike, another scheme or
+    port, and a rebound Host;
+  - the preflight's headers;
+  - the announcement only inside the tunnel;
+  - a session moved relay → direct → relay with a WebSocket stream
+    carrying on, and no bytes at the relay while direct.
+- **vitest** (`desk/src/relay/interop.test.ts`, live against the Go host
+  and relay): a tunnel moves to direct, refuses a stale address while
+  keeping the relay, and falls back when the direct WebSocket drops with
+  its listener gone (frames sent meanwhile arrive). It then moves back,
+  and to the relay by choice. The WebSocket inside never closes.
+- **End to end**: a relay, a host and headless Chrome on one box.
+  - **On `http://127.0.0.1`:**
+    - the host goes direct;
+    - a prompt round trip and a terminal work, with the relay's byte
+      counters and device channels unchanged;
+    - a drop on the direct path resumes direct;
+    - "Always use the relay" moves the live session to the relay, and
+      the terminal carries on; the choice outlasts a reload;
+    - the label shows in the Hosts window and the phone's drawer;
+    - after a host restart on a new port the app falls back, learns the
+      new address through the relay, and goes direct again.
+  - **On https under a name Chrome treats as public** (a self-signed
+    front, `--ip-address-space-overrides`), Local Network Access
+    applies:
+    - prompt: relayed, and the dialog says the browser asks first;
+    - granted: direct by itself, with the relay's counters unchanged;
+    - denied, then a drop: relayed, with the session and terminal
+      intact and the dialog saying blocked and how to allow it;
+    - granted again: direct, with no click.
 
 ## Open questions
 

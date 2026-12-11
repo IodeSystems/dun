@@ -32,8 +32,18 @@ type Link struct {
 	Gateway string // the gateway's own base URL, e.g. http://127.0.0.1:7477
 	Token   string // the gateway's token
 	Logf    func(string, ...any)
+	// DirectPort is the loopback port of the direct path (direct.go): 0
+	// picks one, -1 turns the direct path off.
+	DirectPort int
+	// Origins are page origins, besides the relay's own and the public URL
+	// it reports, that may open the direct path.
+	Origins []string
+	// Version and Release are this dun-acp's, for /_sys/paths.
+	Version string
+	Release bool
 
 	srv    *tunnel.Server
+	direct *direct
 	client *http.Client
 	mu     sync.Mutex
 	up     bool
@@ -73,6 +83,18 @@ func (l *Link) Run(ctx context.Context) error {
 		l.srv.CloseWhere(func(peer []byte) bool { return !l.Host.IsDevice(peer) }, errors.New("this device was removed from the system"))
 	})
 	defer l.srv.CloseAll()
+	if l.DirectPort >= 0 {
+		d, err := l.startDirect(l.DirectPort)
+		if err != nil {
+			l.Logf("dun-acp: the direct path (loopback) is off: %v", err)
+		} else {
+			l.mu.Lock()
+			l.direct = d
+			l.mu.Unlock()
+			defer d.close()
+			l.Logf("dun-acp: the direct path for this machine's browsers on %s, port %d", strings.Join(d.hosts, " and "), d.port)
+		}
+	}
 	wait := time.Second
 	for ctx.Err() == nil {
 		hl, err := relay.DialHost(ctx, l.Relay, l.Host.Keys.Sign)
@@ -88,6 +110,9 @@ func (l *Link) Run(ctx context.Context) error {
 		wait = time.Second
 		l.setUp(true)
 		l.Logf("dun-acp: on the relay %s as mailbox %s", l.Relay, hl.Mailbox)
+		if d := l.directPath(); d != nil {
+			go d.learnPublic(ctx)
+		}
 		go func() {
 			<-ctx.Done()
 			_ = hl.Close()
@@ -107,6 +132,20 @@ func (l *Link) Run(ctx context.Context) error {
 		if ctx.Err() == nil {
 			l.Logf("dun-acp: the relay link dropped (%v); redialing", hl.Err())
 		}
+	}
+	return nil
+}
+
+func (l *Link) directPath() *direct {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.direct
+}
+
+// DirectAddr reports the direct path's address, nil when it is off.
+func (l *Link) DirectAddr() *Loopback {
+	if d := l.directPath(); d != nil {
+		return d.loopback()
 	}
 	return nil
 }
@@ -173,6 +212,14 @@ func (l *Link) serveSys(st *tunnel.Stream, peer []byte) {
 			return
 		}
 		answer(st, http.StatusOK, map[string]any{"name": s.Name, "entries": l.Host.Entries()})
+	case st.Open.Path == "/_sys/paths" && st.Open.Method == http.MethodGet:
+		// The direct addresses, only ever inside the tunnel: the relay
+		// learns no port and no nonce.
+		p := Paths{V: 1, Version: l.Version, Release: l.Release}
+		if d := l.directPath(); d != nil {
+			p.Loopback = d.loopback()
+		}
+		answer(st, http.StatusOK, p)
 	case st.Open.Path == "/_sys/change" && st.Open.Method == http.MethodPost:
 		var req struct {
 			Entry acpsys.Entry `json:"entry"`
