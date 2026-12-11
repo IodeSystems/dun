@@ -395,7 +395,14 @@ func TestAutoUpdates(t *testing.T) {
 		t.Fatal("AnyAutoUpdate")
 	}
 	var logs []string
-	a := &AutoUpdates{Home: home, Latest: "v0.20.0", Logf: func(f string, args ...any) { logs = append(logs, f) }}
+	off_ := true
+	a := &AutoUpdates{Home: home, Latest: "v0.21.0", Logf: func(f string, args ...any) { logs = append(logs, f) }, Off: func() bool { return off_ }}
+	// dun's /upgrade off: Update automatically runs nothing, even with a newer release.
+	if ran := a.Do(context.Background()); len(ran) != 0 {
+		t.Fatalf("/upgrade off, ran %v", ran)
+	}
+	off_ = false
+	a.Latest = "v0.20.0"
 	if ran := a.Do(context.Background()); len(ran) != 0 {
 		t.Fatalf("nothing newer, ran %v", ran)
 	}

@@ -28,6 +28,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/iodesystems/dun/internal/dunconfig"
 	"io"
 	"net/http"
 	"os"
@@ -746,6 +747,9 @@ type AutoUpdates struct {
 	VersionOf func(ctx context.Context, path string) (string, error)
 	// Run is dun update (RunDunUpdate).
 	Run func(ctx context.Context, path string, env []string) SelfUpdateRun
+	// Off is dun's /upgrade off (the user's dun config's no_updates): Update
+	// automatically then runs nothing. A button press still does: it asks.
+	Off func() bool
 }
 
 // AnyAutoUpdate: some install in home has Update automatically on.
@@ -769,7 +773,14 @@ func (a *AutoUpdates) Do(ctx context.Context) map[string]SelfUpdateRun {
 	if a.Logf == nil {
 		a.Logf = func(string, ...any) {}
 	}
+	if a.Off == nil {
+		a.Off = func() bool { return dunconfig.LoadConfig().NoUpdates }
+	}
 	out := map[string]SelfUpdateRun{}
+	if a.Off() {
+		a.Logf("dun installs: /upgrade off in dun's config; Update automatically runs nothing")
+		return out
+	}
 	for id, in := range loadUpdateSettings(a.Home).Auto {
 		if !in.On || in.Path == "" {
 			continue
