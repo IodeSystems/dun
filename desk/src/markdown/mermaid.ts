@@ -21,22 +21,22 @@ const MAX_CACHE = 50;
 const themeVariables = {
   darkMode: true,
   background: "#15171c",
-  fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
-  fontSize: "14px",
+  fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Noto Sans", Ubuntu, system-ui, sans-serif', // --font-ui
+  fontSize: "14px", // --fs-md
   primaryColor: "#262b35",
-  primaryTextColor: "#e6e8eb",
+  primaryTextColor: "#dcdfe4",
   primaryBorderColor: "#4a5262",
-  secondaryColor: "#2a3346",
+  secondaryColor: "#262d3b",
   tertiaryColor: "#1b1e24",
   lineColor: "#8a93a3",
-  textColor: "#e6e8eb",
+  textColor: "#dcdfe4",
   mainBkg: "#262b35",
   nodeBorder: "#4a5262",
   clusterBkg: "#1b1e24",
   clusterBorder: "#3a404c",
   edgeLabelBackground: "#1b1e24",
   noteBkgColor: "#2d2a1d",
-  noteTextColor: "#e6e8eb",
+  noteTextColor: "#dcdfe4",
   noteBorderColor: "#6b5426",
 };
 

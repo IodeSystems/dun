@@ -5,22 +5,25 @@
   position: fixed; left: 0; right: 0; top: var(--vvtop, 0); height: var(--vvh, 100dvh);
   display: flex; flex-direction: column; overflow: hidden;
   padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right);
-  font-size: 15px; -webkit-tap-highlight-color: transparent;
+  -webkit-tap-highlight-color: transparent;
+  /* The scale a step up (styles.css :root): prose at 16px, inputs 16px. */
+  --fs-xs: 12px; --fs-sm: 13px; --fs-ui: 14px; --fs-md: 15px; --fs-body: 16px; --fs-mono: 14px;
+  font-size: var(--fs-md);
 }
 .phone button { min-height: 44px; min-width: 44px; }
 .phone button:hover { background: transparent; }
 .phone button.primary:hover { background: var(--primary); }
-.phone button:active { background: #262b35; }
-.phone input, .phone textarea, .phone select { font-size: 16px; min-height: 44px; }
+.phone button:active { background: var(--hover); }
+.phone input, .phone textarea, .phone select { font-size: var(--fs-input); min-height: 44px; }
 .phone kbd { display: none; }
 
-.pHead { display: flex; align-items: center; gap: 10px; padding: env(safe-area-inset-top) 6px 0 14px; min-height: calc(52px + env(safe-area-inset-top)); background: #16181d; border-bottom: 1px solid #262a32; flex: 0 0 auto; }
+.pHead { display: flex; align-items: center; gap: var(--sp-2); padding: env(safe-area-inset-top) 6px 0 var(--sp-3); min-height: calc(52px + env(safe-area-inset-top)); background: var(--field); border-bottom: 1px solid #262a32; flex: 0 0 auto; }
 .pTitle { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
 .pTitle strong, .pTitle span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pTitle span { font-size: 12px; }
-.pIcon { border: 0; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; position: relative; padding: 0 12px; color: #c9ced6; }
+.pTitle span { font-size: var(--fs-sm); }
+.pIcon { border: 0; border-radius: var(--r-4); display: inline-flex; align-items: center; justify-content: center; position: relative; padding: 0 var(--sp-3); color: var(--text-2); }
 .pIcon.on { color: var(--accent); }
-.pCount span { min-width: 24px; height: 24px; padding: 0 4px; border: 2px solid currentColor; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
+.pCount span { min-width: 24px; height: 24px; padding: 0 4px; border: 2px solid currentColor; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; font-size: var(--fs-sm); font-weight: 700; }
 
 .pBody { flex: 1 1 auto; min-height: 0; display: flex; background: var(--panel); }
 .pWin { flex: 1 1 auto; min-width: 0; display: flex; }
@@ -33,14 +36,17 @@
 .pEmpty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; }
 
 /* the windows, full screen */
-.phone .log { padding: 12px; overscroll-behavior: contain; }
+.phone .log { padding: var(--sp-3); overscroll-behavior: contain; }
+.phone .cField textarea { font-size: var(--fs-input); }
+.pHead svg.ident { width: 18px; height: 18px; }
 .phone .msg.user { max-width: 88%; }
 .phone .cField textarea { min-height: 0; max-height: 30dvh; }
-.phone .cSend { min-width: 40px; min-height: 40px; width: 40px; height: 40px; }
+.phone .cSend { min-width: 44px; min-height: 44px; width: 44px; height: 44px; }
+.phone .cSend svg, .phone .cIcon svg { width: 20px; height: 20px; }
 .phone .cMode { min-height: 36px; }
 .phone .cX { min-height: 32px; min-width: 32px; }
 .phone .askButtons button, .phone .loc { min-height: 44px; }
-.phone .loc { font-size: 12px; }
+.phone .loc { font-size: var(--fs-sm); }
 .phone .toolBody { max-height: 120px; }
 .phone .hosts { padding: 12px; }
 .phone .agentNew { flex-wrap: wrap; }
@@ -53,7 +59,7 @@
 .pHead { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .pHead .pIcon { padding: 0 8px; }
 .pCount { position: relative; }
-.pBadge { position: absolute; top: 2px; right: 0; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--wait); color: #1b1408; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.pBadge { position: absolute; top: 2px; right: 0; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--wait); color: #1b1408; font-size: var(--fs-xs); font-weight: 700; line-height: 18px; text-align: center; }
 
 /* the overview */
 .pOverview { position: absolute; left: 0; right: 0; top: 0; bottom: calc(var(--navh) + env(safe-area-inset-bottom)); z-index: 55; display: flex; flex-direction: column; background: #0c0d11; padding-top: env(safe-area-inset-top); }
@@ -63,7 +69,7 @@
 .pStrip { flex: 1 1 auto; min-height: 0; display: flex; gap: 14px; align-items: center; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; padding: 8px 15vw; scrollbar-width: none; overscroll-behavior-x: contain; }
 .pStrip::-webkit-scrollbar { display: none; }
 .pCard { flex: 0 0 70vw; height: 92%; max-height: 640px; scroll-snap-align: center; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line2); border-radius: 18px; overflow: hidden; touch-action: pan-x; position: relative; transition: transform .16s ease-out, opacity .16s ease-out; box-shadow: 0 12px 30px rgba(0, 0, 0, .5); }
-.pCard.cur { border-color: var(--accent); }
+.pCard.cur { border-color: var(--line-focus); }
 .pCard.dragging { transition: none; }
 .pCard.gone { transform: translateY(-110%) !important; opacity: 0 !important; }
 .pCardHead { display: flex; align-items: center; gap: 8px; padding: 0 0 0 12px; background: var(--bar); border-bottom: 1px solid var(--line); }
@@ -71,20 +77,20 @@
 .pClose { font-size: 20px; }
 .pCardBody { flex: 1 1 auto; min-height: 0; border: 0; border-radius: 0; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; text-align: left; align-items: stretch; justify-content: flex-start; overflow: hidden; }
 .pCardSub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pPrev { display: flex; flex-direction: column; gap: 6px; font-size: 12px; overflow: hidden; }
+.pPrev { display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-sm); overflow: hidden; }
 .pLine { display: block; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
-.pLine.user { align-self: flex-end; max-width: 85%; padding: 4px 8px; border-radius: 8px; background: #2a3346; }
+.pLine.user { align-self: flex-end; max-width: 85%; padding: 4px 8px; border-radius: 8px; background: var(--select); }
 .pLine.thought, .pLine.note { color: var(--muted); }
 .pLine.tool { padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; }
 .pLine.ask { padding: 4px 8px; border: 1px solid #6b5426; background: #241f15; border-radius: 6px; }
-.pWait { align-self: flex-start; padding: 2px 10px; border-radius: 10px; background: var(--wait); color: #1b1408; font-size: 12px; font-weight: 700; }
+.pWait { align-self: flex-start; padding: 2px 10px; border-radius: 10px; background: var(--wait); color: #1b1408; font-size: var(--fs-sm); font-weight: 700; }
 .pHint { text-align: center; margin: 4px 0 10px; }
 
 /* the switcher and the finder, full screen above the bar */
 .phone .scrim { bottom: calc(var(--navh) + env(safe-area-inset-bottom)); padding: env(safe-area-inset-top) 0 0; background: var(--panel); align-items: stretch; }
 .phone.kb .scrim { bottom: 0; }
 .phone .switcher { width: 100%; max-width: none; border: 0; border-radius: 0; box-shadow: none; display: flex; flex-direction: column; }
-.phone .switcher input { font-size: 16px; min-height: 56px; padding-right: 60px; }
+.phone .switcher input { font-size: var(--fs-input); min-height: 56px; padding-right: 60px; }
 .phone .rows { flex: 1 1 auto; max-height: none; }
 .phone .srow { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 2px; min-height: 52px; padding: 8px 10px; }
 .phone .srow .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -101,12 +107,12 @@
 }
 
 /* the files window on the phone */
-.phone .frow { min-height: 48px; font-size: 16px; }
-.phone .crumb { min-height: 40px; min-width: 0; font-size: 14px; }
+.phone .frow { min-height: 48px; font-size: var(--fs-body); }
+.phone .crumb { min-height: 40px; min-width: 0; font-size: var(--fs-md); }
 .phone .filesBar .tbtn { min-height: 40px; }
-.phone .cIcon { min-width: 40px; min-height: 40px; }
+.phone .cIcon { min-width: 44px; min-height: 44px; }
 .phone .mdCopy { min-height: 32px; min-width: 0; }
-.phone .md { font-size: 16px; }
+.phone .md { font-size: var(--fs-body); }
 .phone .md input[type=checkbox] { min-height: 0; } /* not a 44px target: it only shows a task's state */
 .phone .drow { grid-template-columns: 2.4em 2.4em 1em minmax(0, 1fr); }
 .phone .tmore { min-height: 36px; }
@@ -121,7 +127,7 @@
 .phone .sessRow { flex-wrap: wrap; padding-right: 8px; }
 .phone .sessAsk { flex-wrap: wrap; padding: 0 0 6px 28px; }
 .pClosed { padding: 0 10px 10px; max-height: 38%; overflow: auto; }
-.pClosed h2 { margin: 4px 4px 6px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+.pClosed h2 { margin: 4px 4px 6px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); display: flex; gap: 8px; align-items: center; }
 .pClosed .sessList { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
 .phone .picker { width: 100%; max-width: none; max-height: none; height: 100%; border: 0; border-radius: 0; box-shadow: none; }
 .phone .pkHead { padding: 12px 14px 8px; align-items: center; }
@@ -133,6 +139,6 @@
 .phone .pkFoot { padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
 .phone .pkFoot .pkHere { display: none; }
 .phone .pkFoot button { flex: 1 1 0; }
-.phone .fSearch input { font-size: 16px; }
+.phone .fSearch input { font-size: var(--fs-input); }
 .phone .fScope button { min-height: 36px; min-width: 0; }
 .phone .fSearchBtn kbd { display: none; }

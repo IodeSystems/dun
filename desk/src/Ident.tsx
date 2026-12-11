@@ -14,7 +14,7 @@ export function IdentIcon({ skey, size = 14, title }: { skey: string; size?: num
   return (
     <svg className="ident" width={size} height={size} viewBox="0 0 6 6" shapeRendering="crispEdges" role={title ? "img" : undefined} aria-label={title} aria-hidden={title ? undefined : true}>
       {title && <title>{title}</title>}
-      <rect width="6" height="6" rx="1" fill={id.color} fillOpacity={0.16} />
+      <rect width="6" height="6" rx="1" fill={id.color} fillOpacity={0.12} />
       <g fill={id.color}>
         {rects(id.cells).map((p) => (
           <rect key={p.x * 10 + p.y} x={p.x} y={p.y} width="1" height="1" />
