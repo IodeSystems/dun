@@ -227,6 +227,63 @@ agents to your existing system."
 - **Without the hosted app**: the gateway's own desk (direct or VPN)
   offers the same "add a device" and "add a host".
 
+## One binary: dun-acp, hosted or hostless
+
+Carl 2026-12-11: "dun-acp should be what powers app.dun in hostless mode,
+and the host system should be stripped out, and dun-acp gets the account
+system that relay uses."
+
+- **`dun-acp serve --hostless`** is app.dun: the desk, the relay
+  (mailboxes, limits, standing, registration gates, metrics) and the
+  account system, with no agents of its own. A self-hoster runs the same
+  command.
+- **`dun-acp serve`** (with agents) is a host: it registers into a
+  system, dials its relay, and serves its own desk on its own address
+  for direct use.
+- **The old host system goes**: `hosts.json`, the static host list, the
+  `/h/<host>/` relay between gateways configured by hand, and the
+  per-gateway token and OIDC sign-in for the desk. A system's hosts find
+  and reach each other as members of the system (direct, else the
+  relay), and a desk signs in with the system's device keys (below), on
+  app.dun or on a host's own address. `dun-acp token` stays for scripts
+  on the host itself.
+- **One account system** in dun-acp, used by both modes: systems, their
+  signed member lists, TOTP, device approval, the login below; the
+  hostless mode adds the relay's side (accounts, standing, limits).
+- **The desk's code** (above): with app.dun served by the same process
+  as the relay, the code's integrity rests on it being a signed,
+  reproducible release (the desk checks itself against the signed
+  manifest it was built in, and the app shows the release it runs), not
+  on two origins. For Carl's relay the operator and the person are the
+  same; anyone who does not trust an operator self-hosts the hostless
+  mode or uses a host's own desk.
+
+## Signing in on another device
+
+Carl 2026-12-11: "What's the story for multi device login?" Three ways,
+any of which adds this device's key to the system:
+
+1. **From a device already in**: it shows a short code (wormhole style,
+   above); the new device types it; TOTP (or approval on another
+   device) confirms. The usual way.
+2. **From nothing but what you know and have**: the system's name, its
+   **passphrase**, and a **TOTP code**, typed on app.dun from any
+   browser. The passphrase is checked with **OPAQUE** (an asymmetric
+   password exchange): the system's hosts store only a value that does
+   not reveal it and cannot be tested offline without breaking into a
+   host, and neither the relay nor the app server ever sees it. Hosts
+   allow a few tries an hour per system and show every failure. This is
+   what a lost phone or a new laptop uses when no other device is at
+   hand.
+3. **At a host**: its own desk (on the VPN, or at the machine) adds a
+   device directly, after TOTP; the recovery path.
+
+The passphrase is set with the system, can be changed with TOTP from any
+member device, and is not stored on devices. Each device keeps its own
+key (non-extractable) and is listed with its name and last use;
+removing one is a signed change every host applies, and closes its
+tunnels at once.
+
 ## Many users on one relay
 
 - **Accounts**: an account is a gateway key (or a person's key that
