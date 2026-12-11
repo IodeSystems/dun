@@ -47,7 +47,7 @@ DUN_BIN := $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/dun/dun
 # Where `make web` installs the built client that dund serves (--web-root).
 WEB_ROOT := $(if $(XDG_DATA_HOME),$(XDG_DATA_HOME),$(HOME)/.local/share)/dun/web
 
-.PHONY: doctor fresh-build build install install-launcher run test test-clients test-desk test-pinned test-changed test-pkg clean schema web ux webapp desk dun-acp notices dist stage release sign-release site site-push
+.PHONY: doctor fresh-build build install install-launcher run test test-clients test-desk test-pinned test-changed test-pkg test-list clean schema web ux webapp desk dun-acp notices dist stage release sign-release site site-push
 
 doctor: ## check the toolchain to build and test, each tool run, not just found; FIX=1 installs it (apt or brew); RELEASE=1 adds the release and site tools (tools/doctor.sh)
 	@tools/doctor.sh $(if $(FIX),--fix) $(if $(RELEASE),--release)
@@ -110,6 +110,9 @@ test-changed: ## test the packages changed vs BASE (default main) and the packag
 P ?= ./...
 test-pkg: ## test the packages P names (P=./internal/tui/...), make test's flags
 	go test $(P)
+
+test-list: ## list every test in the corpus: Go, Python under examples/, jest under mobile/ (tools/testlist)
+	@go run ./tools/testlist
 
 # A UX walk: hermetic dun + stub LLM, recorded at each of the walk's sizes;
 # writes tmp/ux-run-<walk>-<stamp>-<cols>x<rows>/ per size
