@@ -109,7 +109,10 @@ logged; anything about the person (profile, people) is a proposal the
 person accepts, edits or rejects in the desk. Every fact keeps its
 source, so "why do you think that" always has an answer.
 
-**5. Goals move by the engine from the earlier draft.** Organizer, goal
+**5. Goals move by the engine from the earlier draft.** The organizer,
+goal helpers and workers talk to each other (and to any other session)
+by the cross-agent messaging in decisions.md (the MCP design entry,
+"Sessions message each other"), whatever agent runs each. Organizer, goal
 helper and task workers as sessions; GOAL.md task DAGs with owners,
 checks and schedules (dund's scheduler); workers are ordinary sessions
 on the host that has the project. Questions reach the person as forms
