@@ -82,6 +82,8 @@ type detection struct {
 	def     string     // the default's id
 	at      time.Time
 	stamp   time.Time // managed.json's, at that detection
+	seq     uint64    // refreshes started; each takes the next number
+	stored  uint64    // the number of the refresh rows came from
 	install InstallStatus
 }
 
@@ -150,6 +152,11 @@ func SaveDefaultSetting(home, id string, rows []Detected) error {
 func (s *Server) RefreshAgents(ctx context.Context, retry bool) []Detected {
 	s.dmu.Lock()
 	det := s.det
+	var seq uint64
+	if det != nil {
+		det.seq++
+		seq = det.seq
+	}
 	s.dmu.Unlock()
 	if det == nil {
 		return nil
@@ -159,6 +166,18 @@ func (s *Server) RefreshAgents(ctx context.Context, retry bool) []Detected {
 	def := DefaultAgent(DefaultSetting(s.Home), rows)
 	sortRows(rows, def)
 
+	// Refreshes overlap (a periodic one, the desk's, the one after an
+	// install): one that started earlier and finishes later must not put
+	// back what it saw before the newer one's change.
+	s.dmu.Lock()
+	stale := seq < det.stored
+	s.dmu.Unlock()
+	if stale {
+		s.dmu.Lock()
+		rows = det.rows
+		s.dmu.Unlock()
+		return rows
+	}
 	s.amu.Lock()
 	live := map[string]bool{}
 	for _, r := range rows {
@@ -185,7 +204,11 @@ func (s *Server) RefreshAgents(ctx context.Context, retry bool) []Detected {
 	s.ensureLogAgents()
 
 	s.dmu.Lock()
-	det.rows, det.def, det.at, det.stamp = rows, def, time.Now(), stamp
+	if seq >= det.stored {
+		det.rows, det.def, det.at, det.stamp, det.stored = rows, def, time.Now(), stamp, seq
+	} else {
+		rows = det.rows
+	}
 	s.dmu.Unlock()
 	return rows
 }
