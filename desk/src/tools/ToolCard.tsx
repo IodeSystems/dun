@@ -3,11 +3,14 @@
 // (each opens in an editor), its edits as diffs and its output, long output
 // folded to its first lines.
 
-import { useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { absolute, openFile } from "../editor/open";
+import { highlightLines, type Piece } from "../markdown/highlight";
+import { colour } from "../markdown/Markdown";
 import type { ToolCall, ToolPart } from "../session";
 import { AgentTerm } from "../term/AgentTerm";
 import { editRows } from "./diff";
+import { readout } from "./readout";
 
 const FOLD_LINES = 12; // output longer than this shows its first lines
 const FOLD_ROWS = 40; // a diff longer than this, its first rows
@@ -41,6 +44,14 @@ export function commandOf(t: Pick<ToolCall, "kind" | "rawInput">): string | null
 
 const rel = (p: string, cwd: string) => (p.startsWith(cwd.replace(/\/+$/, "") + "/") ? p.slice(cwd.replace(/\/+$/, "").length + 1) : p);
 
+/** The file a read call read, when it names one: its output is that file's text. */
+export function readPath(t: Pick<ToolCall, "kind" | "locations" | "rawInput">, cwd: string): string | null {
+  if (t.kind !== "read") return null;
+  const r = t.rawInput;
+  const p = t.locations.length === 1 ? t.locations[0].path : r && typeof r === "object" ? (r.file_path ?? r.path ?? r.abs_path) : null;
+  return typeof p === "string" && p ? absolute(p, cwd) : null;
+}
+
 export function ToolCard({ t, cwd, host }: { t: ToolCall; cwd: string; host: string }) {
   const cmd = commandOf(t);
   // An edit's file is named by its diff; its location would say it twice.
@@ -64,28 +75,81 @@ export function ToolCard({ t, cwd, host }: { t: ToolCall; cwd: string; host: str
           ))}
         </div>
       )}
-      <ToolParts parts={t.content} cwd={cwd} host={host} shown={[t.title, cmd ?? ""]} />
+      <ToolParts parts={t.content} cwd={cwd} host={host} shown={[t.title, cmd ?? ""]} path={readPath(t, cwd)} />
     </div>
   );
 }
 
-export function ToolParts({ parts, cwd, host, shown = [] }: { parts: ToolPart[]; cwd: string; host: string; shown?: string[] }) {
+/** Text parts are a file's text when path is given (a read), coloured by its language; else plain. */
+export function ToolParts({ parts, cwd, host, shown = [], path = null }: { parts: ToolPart[]; cwd: string; host: string; shown?: string[]; path?: string | null }) {
   return (
     <>
       {parts.map((p, i) =>
-        p.type === "diff" ? <Diff key={i} part={p} cwd={cwd} host={host} /> : p.type === "text" ? <Output key={i} text={p.text} /> : <AgentTerm key={i} host={host} id={p.terminalId} shown={shown} />,
+        p.type === "diff" ? (
+          <Diff key={i} part={p} cwd={cwd} host={host} />
+        ) : p.type === "text" ? (
+          <Output key={i} text={p.text} path={path} />
+        ) : (
+          <AgentTerm key={i} host={host} id={p.terminalId} shown={shown} />
+        ),
       )}
     </>
   );
 }
 
-function Output({ text }: { text: string }) {
+/**
+ * A file's text coloured by its path's language, a list of pieces per
+ * line; null while it is worked out, when the language is unknown, or when
+ * the text is too large (highlight.ts's MAX_CODE, MAX_LINES).
+ */
+function useColoured(code: string | null, path: string | null): Piece[][] | null {
+  const [got, setGot] = useState<{ code: string; path: string; lines: Piece[][] | null } | null>(null);
+  useEffect(() => {
+    if (code === null || !path) return;
+    let live = true;
+    // A call's content can grow while it runs: colour it once it rests.
+    const t = setTimeout(() => void highlightLines(code, path).then((lines) => live && setGot({ code, path, lines })), 120);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [code, path]);
+  return got && got.code === code && got.path === path ? got.lines : null;
+}
+
+function Output({ text, path }: { text: string; path: string | null }) {
   const [all, setAll] = useState(false);
   const ls = text.replace(/\n+$/, "").split("\n");
   const fold = !all && ls.length > FOLD_LINES + 2;
+  const r = useMemo(() => (path ? readout(text) : null), [text, path]);
+  const coloured = useColoured(r?.code ?? null, path);
+  // One node per line of ls: the head and tail as they are, the code coloured after its number.
+  let rows: ReactNode[] | null = null;
+  if (r && coloured && coloured.length === r.gutter.length && r.head.length + coloured.length + r.tail.length === ls.length) {
+    rows = [
+      ...r.head,
+      ...coloured.map((l, i) => (
+        <span key={i}>
+          {r.gutter[i] && <span className="tgut">{r.gutter[i]}</span>}
+          {colour(l)}
+        </span>
+      )),
+      ...r.tail,
+    ];
+  }
+  const shownRows = rows && (fold ? rows.slice(0, FOLD_LINES) : rows);
   return (
-    <div className="toolBody mono">
-      {fold ? ls.slice(0, FOLD_LINES).join("\n") : text.replace(/\n+$/, "")}
+    <div className={"toolBody mono" + (rows ? " hl" : "")}>
+      {shownRows
+        ? shownRows.map((n, i) => (
+            <span key={i}>
+              {i > 0 && "\n"}
+              {n}
+            </span>
+          ))
+        : fold
+          ? ls.slice(0, FOLD_LINES).join("\n")
+          : text.replace(/\n+$/, "")}
       {fold && (
         <button type="button" className="tmore" onClick={() => setAll(true)}>
           Show all {ls.length} lines
@@ -101,6 +165,13 @@ function Diff({ part, cwd, host }: { part: Extract<ToolPart, { type: "diff" }>; 
   const fold = !all && e.rows.length > FOLD_ROWS + 5;
   const rows = fold ? e.rows.slice(0, FOLD_ROWS) : e.rows;
   const path = absolute(part.path, cwd);
+  const before = useColoured(part.oldText ?? "", path);
+  const after = useColoured(part.newText, path);
+  // A row's text coloured from the side it is on; as it is when that is not to hand.
+  const text = (r: (typeof rows)[number]) => {
+    const l = r.kind === "-" ? before?.[r.oldNo! - 1] : r.newNo !== undefined ? after?.[r.newNo - 1] : undefined;
+    return l && l.map((p) => p.text).join("") === r.text ? colour(l) : r.text;
+  };
   return (
     <div className="tdiff">
       <div className="tdiffHead">
@@ -114,7 +185,7 @@ function Diff({ part, cwd, host }: { part: Extract<ToolPart, { type: "diff" }>; 
           {e.added === 0 && e.removed === 0 && <span className="muted">no change</span>}
         </span>
       </div>
-      <div className="tdiffBody mono" role="table" aria-label={"Changes to " + rel(path, cwd)}>
+      <div className={"tdiffBody mono" + (before || after ? " hl" : "")} role="table" aria-label={"Changes to " + rel(path, cwd)}>
         {rows.map((r, i) =>
           r.kind === "gap" ? (
             <div key={i} className="drow gap" role="row">
@@ -125,7 +196,7 @@ function Diff({ part, cwd, host }: { part: Extract<ToolPart, { type: "diff" }>; 
               <span className="dno">{r.oldNo ?? ""}</span>
               <span className="dno">{r.newNo ?? ""}</span>
               <span className="dmark">{r.kind === " " ? "" : r.kind === "-" ? "−" : "+"}</span>
-              <span className="dtext">{r.text}</span>
+              <span className="dtext">{text(r)}</span>
             </div>
           ),
         )}
