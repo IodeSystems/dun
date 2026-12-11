@@ -22,12 +22,16 @@ export interface BrowserInfo {
   driver: "agent" | "person";
   agent?: string;
   sessionId?: string;
-  asks: { id: string; kind: "script" | "post" | "claim"; origin: string; detail: string; agent?: string; sessionId?: string }[];
+  asks: { id: string; kind: "script" | "post" | "claim" | "profile"; origin: string; detail: string; agent?: string; sessionId?: string }[];
   acts: number; // the owner's tool calls so far (browserowner.go)
   acting: boolean; // one is running now
   width: number;
   height: number;
   gone?: string;
+  profile?: string; // the profile it is in; none: throwaway
+  engine?: string;
+  video?: boolean; // it can be shown as video
+  pageScale?: number; // the page's zoom, to map points on its video
 }
 
 /** The page each shown browser window is at, for the switcher's rows. */
@@ -57,10 +61,18 @@ function show(win: BrowserWin, how: "tab" | "right" | "down") {
   store.set((s) => ({ wins: { ...s.wins, [win.id]: win }, layout: wm.open(s.layout, win.id, s.phone ? "tab" : how) }));
 }
 
-/** A new browser window of the person's own on host. */
-export async function openBrowser(host: string, how: "tab" | "right" | "down" = "right") {
-  const info = await create(host, {});
-  if (info) show({ id: wm.newId("b"), kind: "browser", host, browser: info.id }, how);
+/**
+ * A new browser window of the person's own on host. It opens on the
+ * choice of where (BrowserChooser): throwaway, or a profile.
+ */
+export function openBrowser(host: string, how: "tab" | "right" | "down" = "right") {
+  show({ id: wm.newId("b"), kind: "browser", host, browser: "" }, how);
+}
+
+/** Opens win (one not opened yet) throwaway or in a profile, as the person chose. */
+export async function openIn(win: BrowserWin, spec: { profile?: string; engine?: string }) {
+  const info = await create(win.host, spec);
+  if (info) store.set((s) => (s.wins[win.id] ? { wins: { ...s.wins, [win.id]: { ...win, browser: info.id, profile: info.profile, engine: info.engine } } } : {}));
 }
 
 /**
@@ -117,7 +129,9 @@ export function onBrowserNote(host: string, agent: string, p: { sessionId: strin
  * one in its place: the session's again, or a new one of the person's.
  */
 export async function reopen(win: BrowserWin) {
-  const info = await create(win.host, win.agent && win.sessionId ? { agent: win.agent, sessionId: win.sessionId } : {});
+  // In the profile (or engine) it was in, the session's if it was one's.
+  const spec = { profile: win.profile, engine: win.engine };
+  const info = await create(win.host, win.agent && win.sessionId ? { agent: win.agent, sessionId: win.sessionId, ...spec } : spec);
   if (info) store.set((s) => (s.wins[win.id] ? { wins: { ...s.wins, [win.id]: { ...win, browser: info.id } } } : {}));
 }
 

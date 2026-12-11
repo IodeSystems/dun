@@ -5,14 +5,21 @@
 // person (their input reaches the page; Give back returns it). Questions
 // from the agent's tools (running script, posting a form to a new site)
 // show here, with the narrowest allow as the primary action on the right.
+// The page comes as screencast frames (JPEG, binary) or, where the window
+// and this browser have it, as video decoded with WebCodecs onto a canvas
+// (stream.ts). A window not opened yet offers throwaway or a profile
+// (Profiles.tsx).
 
 import { useEffect, useRef, useState } from "react";
 import { hostPath, wsURL } from "../hosts";
 import * as store from "../store";
 import { keyDown, leaveToField, modifiers, mouseButton, toPage, typedURL, type FrameMeta } from "./input";
 import { ClaimAsk, DriverStrip } from "./Driver";
-import { pageTitles, reopen, type BrowserInfo, type BrowserWin } from "./open";
+import { openIn, pageTitles, reopen, type BrowserInfo, type BrowserWin } from "./open";
 import { noteInfo } from "./owners";
+import { BrowserChooser, ProfileAsk } from "./Profiles";
+import { parseFrame, VideoSink, videoFamilies, videoMeta } from "./stream";
+import { sessionName } from "./Driver";
 import "./browser.css";
 
 export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolean }) {
@@ -24,8 +31,16 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
   const [note, setNote] = useState("");
   const [typed, setTyped] = useState<string | null>(null); // the URL bar while it is edited
   const [framed, setFramed] = useState(false);
+  const [mode, setMode] = useState<"img" | "video">("img"); // what shows the page
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const infoRef = useRef<BrowserInfo | null>(null);
+  infoRef.current = info;
   const ws = useRef<WebSocket | null>(null);
   const img = useRef<HTMLImageElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const sink = useRef<VideoSink | null>(null);
+  const jpegURL = useRef<string[]>([]);
   const screen = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const meta = useRef<FrameMeta | null>(null);
@@ -51,32 +66,109 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
     send({ t: "resize", w: Math.floor(el.clientWidth), h: Math.floor(el.clientHeight), dpr: Math.min(window.devicePixelRatio || 1, 2), mobile: store.get().phone });
   };
 
+  // A screencast frame, shown in the img; each frame's URL is let go once
+  // the next has loaded.
+  const showJpeg = (jpeg: Uint8Array) => {
+    const el = img.current;
+    if (!el) return;
+    const u = URL.createObjectURL(new Blob([jpeg as BlobPart], { type: "image/jpeg" }));
+    jpegURL.current.push(u);
+    el.onload = () => {
+      while (jpegURL.current.length > 1) URL.revokeObjectURL(jpegURL.current.shift()!);
+    };
+    el.src = u;
+    setFramed(true);
+    if (modeRef.current !== "img") setMode("img");
+  };
+
+  // The video's decoder, onto the canvas.
+  const videoSink = () => {
+    sink.current ??= new VideoSink({
+      decoder: (output, error) => {
+        const d = new VideoDecoder({ output: output as (f: VideoFrame) => void, error: error as (e: DOMException) => void });
+        return {
+          get state() {
+            return d.state;
+          },
+          configure: (c) => d.configure(c),
+          decode: (c) => d.decode(new EncodedVideoChunk(c)),
+          reset: () => d.reset(),
+          close: () => d.close(),
+        };
+      },
+      draw: (fr) => {
+        const f = fr as VideoFrame;
+        const c = canvas.current;
+        if (c) {
+          if (c.width !== f.displayWidth || c.height !== f.displayHeight) {
+            c.width = f.displayWidth;
+            c.height = f.displayHeight;
+          }
+          c.getContext("2d")?.drawImage(f, 0, 0);
+          setFramed(true);
+          if (modeRef.current !== "video") setMode("video");
+        }
+        f.close();
+      },
+      keyframe: () => send({ t: "keyframe" }),
+      giveUp: (why) => {
+        flash(why);
+        send({ t: "hello", binary: true, video: [] }); // the screencast, then
+      },
+    });
+    return sink.current;
+  };
+
   useEffect(() => {
+    if (!win.browser) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let backoff = 500;
     setGone("");
     setInfo(null);
     setFramed(false);
+    setMode("img");
     meta.current = null;
     const connect = () => {
       const w = new WebSocket(wsURL(hostPath(win.host, `browser/windows/${encodeURIComponent(win.browser)}/ws`)));
+      w.binaryType = "arraybuffer";
       ws.current = w;
       setConn("connecting");
       w.onopen = () => {
         backoff = 500;
         setConn("open");
+        // Binary frames, and video in what this browser decodes.
+        void videoFamilies().then((video) => {
+          if (w.readyState === WebSocket.OPEN) w.send(JSON.stringify({ t: "hello", binary: true, video }));
+        });
         sendSize();
       };
       w.onmessage = (ev) => {
+        if (typeof ev.data !== "string") {
+          const f = parseFrame(ev.data as ArrayBuffer);
+          if (f?.kind === "jpeg") {
+            if (f.meta) meta.current = f.meta;
+            showJpeg(f.jpeg);
+          } else if (f?.kind === "chunk") sink.current?.chunk(f.key, f.timestamp, f.data);
+          return;
+        }
         const m = JSON.parse(ev.data);
+        if (m.t === "video") {
+          videoSink().configure(m.codec, m.width, m.height);
+          return;
+        }
         if (m.t === "state") {
           setInfo(m);
           noteInfo(win.host, m);
-          // Given to another session, or released: the window follows its owner.
+          // Given to another session, or released: the window follows its
+          // owner; and it reopens in the profile (and engine) it is in.
           const cur = store.get().wins[win.id];
-          if (cur?.kind === "browser" && !m.gone && ((m.agent || undefined) !== cur.agent || (m.sessionId || undefined) !== cur.sessionId))
-            store.set((s) => ({ wins: { ...s.wins, [win.id]: { ...cur, agent: m.agent || undefined, sessionId: m.sessionId || undefined } } }));
+          if (
+            cur?.kind === "browser" &&
+            !m.gone &&
+            ((m.agent || undefined) !== cur.agent || (m.sessionId || undefined) !== cur.sessionId || (m.profile || undefined) !== cur.profile || (m.engine || undefined) !== cur.engine)
+          )
+            store.set((s) => ({ wins: { ...s.wins, [win.id]: { ...cur, agent: m.agent || undefined, sessionId: m.sessionId || undefined, profile: m.profile || undefined, engine: m.engine || undefined } } }));
           pageTitles.set(win.id, m.title || m.url);
           if (m.gone) setGone(m.gone);
         } else if (m.t === "frame") {
@@ -107,6 +199,9 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
       clearTimeout(timer);
       ws.current?.close();
       ws.current = null;
+      sink.current?.close();
+      sink.current = null;
+      for (const u of jpegURL.current.splice(0)) URL.revokeObjectURL(u);
     };
   }, [win.host, win.browser]);
 
@@ -131,7 +226,13 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
     if (focused && driving && !dialog && !phone && document.activeElement?.tagName !== "INPUT") field.current?.focus({ preventScroll: true });
   }, [focused, driving, dialog, phone]);
 
-  const at = (e: { clientX: number; clientY: number }) => (img.current ? toPage(e.clientX, e.clientY, img.current.getBoundingClientRect(), meta.current) : null);
+  // What shows the page now, and how its points map to the page's.
+  const shown = () => (modeRef.current === "video" ? canvas.current : img.current);
+  const curMeta = () => (modeRef.current === "video" ? videoMeta(infoRef.current) : meta.current);
+  const at = (e: { clientX: number; clientY: number }) => {
+    const el = shown();
+    return el ? toPage(e.clientX, e.clientY, el.getBoundingClientRect(), curMeta()) : null;
+  };
 
   const mouse = (type: string, e: React.MouseEvent) => {
     if (!drivingRef.current) {
@@ -166,14 +267,16 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
 
   // The wheel and touch need listeners that may preventDefault.
   useEffect(() => {
-    const el = img.current;
-    if (!el) return;
+    const els: HTMLElement[] = [];
+    if (img.current) els.push(img.current);
+    if (canvas.current) els.push(canvas.current);
+    if (!els.length) return;
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
       if (!drivingRef.current) return;
       const p = at(e);
       if (!p) return;
-      const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1;
+      const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? (shown()?.clientHeight ?? 1) : 1;
       send({ t: "wheel", ...p, dx: e.deltaX * k, dy: e.deltaY * k, modifiers: modifiers(e) });
     };
     // Touch: a tap is a click (and raises the keyboard), a drag scrolls.
@@ -191,7 +294,9 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
       if (Math.hypot(t.clientX - start.x, t.clientY - start.y) > 8) start.moved = true;
       if (start.moved && drivingRef.current) {
         const p = at(t);
-        const scale = meta.current && img.current ? meta.current.deviceWidth / Math.max(1, img.current.getBoundingClientRect().width) : 1;
+        const m = curMeta();
+        const el = shown();
+        const scale = m && el ? m.deviceWidth / Math.max(1, el.getBoundingClientRect().width) : 1;
         if (p) send({ t: "wheel", ...p, dx: (start.lx - t.clientX) * scale, dy: (start.ly - t.clientY) * scale, modifiers: 0 });
       }
       start.lx = t.clientX;
@@ -213,17 +318,21 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
       send({ t: "mouse", type: "mousePressed", ...p, button: "left", buttons: 1, clickCount: 1, modifiers: 0 });
       send({ t: "mouse", type: "mouseReleased", ...p, button: "left", buttons: 0, clickCount: 1, modifiers: 0 });
     };
-    el.addEventListener("wheel", wheel, { passive: false });
-    el.addEventListener("touchstart", ts, { passive: false });
-    el.addEventListener("touchmove", tm, { passive: false });
-    el.addEventListener("touchend", te, { passive: false });
+    for (const el of els) {
+      el.addEventListener("wheel", wheel, { passive: false });
+      el.addEventListener("touchstart", ts, { passive: false });
+      el.addEventListener("touchmove", tm, { passive: false });
+      el.addEventListener("touchend", te, { passive: false });
+    }
     return () => {
-      el.removeEventListener("wheel", wheel);
-      el.removeEventListener("touchstart", ts);
-      el.removeEventListener("touchmove", tm);
-      el.removeEventListener("touchend", te);
+      for (const el of els) {
+        el.removeEventListener("wheel", wheel);
+        el.removeEventListener("touchstart", ts);
+        el.removeEventListener("touchmove", tm);
+        el.removeEventListener("touchend", te);
+      }
     };
-  }, [gone]);
+  }, [gone, win.browser]);
 
   // Keys, from a hidden field that also takes IME composition and pastes.
   const composing = useRef(false);
@@ -254,6 +363,13 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
   };
 
   const agent = info?.agent || win.agent;
+  if (!win.browser) {
+    return (
+      <div className="pane browser">
+        <BrowserChooser host={win.host} onPick={(spec) => void openIn(win, spec)} />
+      </div>
+    );
+  }
   if (gone) {
     return (
       <div className="pane browser">
@@ -278,6 +394,12 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
         <button className="tbtn" aria-label={info?.loading ? "Stop" : "Reload"} title={info?.loading ? "Stop" : "Reload"} disabled={!driving} onClick={() => send({ t: info?.loading ? "stop" : "reload" })}>
           {info?.loading ? "✕" : "↻"}
         </button>
+        <span
+          className={"bProfile" + (info?.profile ? " kept" : "")}
+          title={info?.profile ? `Profile ${info.profile}: its logins are kept on ${win.host}` : "Throwaway: nothing is kept when it closes"}
+        >
+          {info ? (info.profile ?? "Throwaway") : (win.profile ?? "…")}
+        </span>
         <form
           className="bUrl"
           onSubmit={(e) => {
@@ -313,8 +435,18 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
         <img
           ref={img}
           alt={info ? `The page: ${info.title || info.url}` : ""}
-          className={framed ? "" : "bNoFrame"}
+          className={framed && mode === "img" ? "" : "bNoFrame"}
           draggable={false}
+          onMouseDown={(e) => mouse("mousePressed", e)}
+          onMouseUp={(e) => mouse("mouseReleased", e)}
+          onMouseMove={onMove}
+          onContextMenu={(e) => e.preventDefault()}
+        />
+        <canvas
+          ref={canvas}
+          aria-label={info && mode === "video" ? `The page, as video: ${info.title || info.url}` : undefined}
+          className={"bVideo" + (framed && mode === "video" ? "" : " bNoFrame")}
+          data-mode={mode}
           onMouseDown={(e) => mouse("mousePressed", e)}
           onMouseUp={(e) => mouse("mouseReleased", e)}
           onMouseMove={onMove}
@@ -345,6 +477,19 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
         {info?.asks.map((a) =>
           a.kind === "claim" ? (
             <ClaimAsk key={a.id} host={win.host} ask={a} send={send} />
+          ) : a.kind === "profile" ? (
+            <ProfileAsk
+              key={a.id}
+              ask={a}
+              profile={info.profile}
+              send={send}
+              who={
+                <span>
+                  {a.agent ?? "An agent"}
+                  {a.agent && a.sessionId && <span className="muted"> · {sessionName(win.host, a.agent, a.sessionId)}</span>}
+                </span>
+              }
+            />
           ) : (
             <div key={a.id} className="bAsk" role="alertdialog" aria-label="The agent asks">
               <strong>{a.kind === "script" ? `${agent ?? "The agent"} wants to run script on ${a.origin}` : `${agent ?? "The agent"} is posting a form to ${a.origin}, a site this window has not visited`}</strong>

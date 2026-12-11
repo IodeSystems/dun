@@ -5426,3 +5426,76 @@ docs/dun-acp.md, "Long sessions".
 - **The gateway sends the whole log**: the desk-side changes brought 2000
   items to about 330 ms, and a tail-only load would need paging over a
   log whose replay is meant to be exactly what desks were sent.
+
+## dun-acp: browser engines, profiles, password guards, and video over the WebSocket (Carl 2026-12-10)
+
+(Carl: offer both engines, full Chrome and the headless shell; persistent
+profiles; agents never read passwords; video with WebCodecs over the
+existing WebSocket, no relay and no WebRTC.) Built as docs/dun-acp.md
+"Browser engines and profiles", "Password guards" and "The transport:
+screencast and video".
+
+- **Two engines, each where it is good.** The headless shell starts fast
+  and light and has no extensions: right for throwaway windows. Full
+  Chrome (`--headless=new`) has extensions and tab capture: right for
+  profiles, which are where a person keeps logins and wants video. Both
+  are found by themselves, and a browser.json from before engines still
+  means what it meant.
+- **One process per open profile, stopped with its last window.** A
+  profile is a Chrome user-data directory, which Chrome locks to one
+  process; separate processes also keep one profile's cookies out of
+  another's. Stopping it with Browser.close (not a kill) is what writes
+  the cookies to disk, so a login survives a restart; the same graceful
+  stop runs when the gateway stops.
+- **Profiles are plain directories, 0700, and the docs say so.** A
+  headless server has no keyring, so Chrome's cookie store is readable to
+  whoever reads the directory. The alternative, encrypting them with a key
+  the gateway holds, protects nothing against the user the gateway runs
+  as; saying it plainly, where a profile is made, is the honest version.
+- **An agent's use of a profile is the person's choice, per agent.** A
+  profile acts as the person on every site it is signed in to, so an
+  agent not on the profile's list is asked in a window of the profile
+  (once, always for this agent, or refuse), and a watched unowned window
+  of the profile asks the same question rather than the plain claim, so
+  the person always learns it is a profile being asked for.
+- **Password guards are in the tools, not the page.** The tools that
+  return page content (read, the names in click and type answers,
+  screenshots) leave guarded values out; the person's own view is not
+  changed. It is best effort: a page can hide a secret anywhere, which is
+  why eval stays asked first and the question says when a filled guarded
+  field is on the page.
+- **Capture: an extension of dun-acp's own, loaded through CDP, using
+  `chrome.tabCapture`.** Tried and rejected: `getDisplayMedia` needs a
+  picker and a gesture (no person at the headless browser);
+  `Page.startScreencast` is what we had (JPEG per frame, no inter-frame
+  compression); CDP has no video stream. `--load-extension` no longer
+  works in branded Chrome (137 and later), so the extension is loaded with
+  `Extensions.loadUnpacked`, which needs
+  `--enable-unsafe-extension-debugging`; that is safe here because CDP is
+  on a pipe only the gateway holds. Its key pins its id, and
+  `--allowlisted-extension-id` with that id lets `tabCapture` run without
+  a user gesture. Tab capture cannot see pages in a created browser
+  context, so throwaway windows (each its own context) stay on the
+  screencast; profile windows are in the default context and get video.
+- **The encoder runs in the browser, the chunks come back over a
+  WebSocket to the gateway, and the gateway relays them.** No new port,
+  no relay server, no WebRTC: the desk already has a WebSocket per window
+  (through `/h/<host>/` for other hosts, which passes binary through),
+  and the gateway already decides which desk gets what. The encoder's
+  WebSocket is checked by its origin (the extension's) and a one-time
+  secret.
+- **Binary frames, and the JSON path kept for desks that send no
+  hello.** Hosts upgrade one at a time and a desk reaches another host's
+  gateway through the relay, so a gateway can meet an older desk; it
+  then sends the old JSON frames. A desk says what it takes in its first
+  message, so no version numbers are compared.
+- **Backpressure by dropping, recovery by keyframes.** A slow desk loses
+  frames, never time: the screencast replaces an unsent frame with the
+  next and drops quality while frames queue; video drops a desk's queue
+  and asks for a keyframe, which every decoder can start from. A desk
+  whose decoder fails asks for a keyframe; one that keeps failing goes
+  back to the screencast, so a codec quirk costs bandwidth, not the view.
+- **Codecs offered best first by measurement**: H.264 and VP8 came in at
+  about an eighth of the screencast's bytes while scrolling, VP9 (Chrome's
+  software encoder) at several times theirs, so the desk offers H.264,
+  VP8, VP9 in that order.

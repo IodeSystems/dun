@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "dun-acp capture",
+  "description": "dun-acp's tab capture: encodes a browser window's page as video for the desks watching it (internal/acpgw/browservideo.go).",
+  "version": "1",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyAS9H6VOIpHgi+ozQ/IX34is0LuLDPnyEJZWx+w4vBzvPH2wW2fm7txB4FkxTZV+NPNF8RlOMojOUDsJeh6kifLXKHRccZRFPjDawR8qpiuyi/R7PrZyanpuXiGWXY0iYDEB1lYDrxj2JrMs4OuFVra8R0fIL2QxFskhnoOAxXlKK+ZdTbYE6eVwoetz63K1oLJRn45u4SdCaxQY8wglTg6o31sXP6ypPr5+iakE+awevkI40kMOKQGszQANYika5SvTYxcs7c/WZBnoq09KTNxKd4+J6OoArFsyMEbzaM3b9AdFDDTYNdc+fRc8RNQHqV00Ok8blcnEc7ByR63cSQIDAQAB",
+  "permissions": ["tabCapture", "debugger"]
+}

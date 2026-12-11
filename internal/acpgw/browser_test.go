@@ -235,7 +235,7 @@ func TestBrowserWindow(t *testing.T) {
 	_, b = postJSON(t, hs.URL+"/browser/windows", "{}")
 	var second winInfo
 	_ = json.Unmarshal(b, &second)
-	proc := s.browsers.proc
+	proc := s.browsers.procByKey("e:shell")
 	req, _ := http.NewRequest(http.MethodDelete, hs.URL+"/browser/windows/"+info.ID, nil)
 	req.Header.Set("Authorization", "Bearer tok")
 	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != http.StatusNoContent {
@@ -243,7 +243,7 @@ func TestBrowserWindow(t *testing.T) {
 	}
 	v.until("closed", func(m viewerOut) bool { return m.T == "state" && m.Gone != "" })
 	w2 := s.browsers.window(second.ID)
-	if w2 == nil || s.browsers.proc != proc {
+	if w2 == nil || s.browsers.procByKey("e:shell") != proc {
 		t.Fatal("closing one window took the other, or the browser")
 	}
 	if err := w2.navigate(ctx, page.URL+"/two"); err != nil {
@@ -360,6 +360,16 @@ func fakeMCPPrompt(text string, servers json.RawMessage) (string, bool) {
 		"beval":  func() (string, map[string]any) { return "browser_eval", map[string]any{"script": arg} },
 		"bshot":  func() (string, map[string]any) { return "browser_screenshot", map[string]any{} },
 		"bread":  func() (string, map[string]any) { return "browser_read", map[string]any{} },
+		// "pbrowse PROFILE URL": navigate in a window of that profile.
+		"pbrowse": func() (string, map[string]any) {
+			p, u, _ := strings.Cut(arg, " ")
+			return "browser_navigate", map[string]any{"url": u, "profile": p}
+		},
+		// "btype SELECTOR TEXT": type into a field.
+		"btype": func() (string, map[string]any) {
+			sel, txt, _ := strings.Cut(arg, " ")
+			return "browser_type", map[string]any{"selector": sel, "text": txt}
+		},
 	}
 	if cmd == "mcp" {
 		return "mcp:" + string(servers), true
@@ -380,7 +390,7 @@ func fakeMCPPrompt(text string, servers json.RawMessage) (string, bool) {
 	if err != nil {
 		return "error:" + err.Error(), true
 	}
-	if cmd == "browse" && !r.IsError {
+	if (cmd == "browse" || cmd == "pbrowse") && !r.IsError {
 		if r2, err := callTool(endpoint, auth, "browser_read", map[string]any{"max_chars": 400}); err == nil {
 			r = r2
 		}
@@ -715,7 +725,7 @@ func TestBrowserRelay(t *testing.T) {
 	}
 	var info winInfo
 	_ = json.Unmarshal(b, &info)
-	if remote.browsers.window(info.ID) == nil || desk.browsers.window(info.ID) != nil || desk.browsers.proc != nil {
+	if remote.browsers.window(info.ID) == nil || desk.browsers.window(info.ID) != nil || desk.browsers.procByKey("e:shell") != nil {
 		t.Fatal("the window is not on the remote host's browser")
 	}
 	v := dialViewer(t, deskHS.URL, "/h/remote/browser/windows/"+info.ID+"/ws")

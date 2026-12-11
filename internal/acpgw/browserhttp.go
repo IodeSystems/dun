@@ -12,14 +12,21 @@ package acpgw
 //	GET    /browser/windows/<id>      one
 //	DELETE /browser/windows/<id>      close it (its page and context only)
 //	GET    /browser/windows/<id>/ws   watch and use it (below)
+//	GET    /browser/windows/<id>/stats what it has sent its desks
+//	/browser/profiles[/<name>]        profiles (browserprofile.go)
 //	POST   /browser/mcp               the agents' MCP server
+//	GET    /browser/capture           the capture extension's WebSocket
+//	                                  (browservideo.go), by its secret
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -33,12 +40,21 @@ func (s *Server) serveBrowser(w http.ResponseWriter, r *http.Request) {
 		s.serveMCP(w, r)
 		return
 	}
+	if r.URL.Path == "/browser/capture" {
+		s.serveCapture(w, r)
+		return
+	}
 	proto, ok := s.gate(w, r)
 	if !ok {
 		return
 	}
 	h := s.browsers
 	rest := strings.TrimPrefix(r.URL.Path, "/browser/")
+	if rest == "profiles" || strings.HasPrefix(rest, "profiles/") {
+		name, _ := url.PathUnescape(strings.TrimPrefix(strings.TrimPrefix(rest, "profiles"), "/"))
+		h.serveProfiles(w, r, name)
+		return
+	}
 	if rest == "windows" {
 		switch r.Method {
 		case http.MethodGet:
@@ -54,6 +70,7 @@ func (s *Server) serveBrowser(w http.ResponseWriter, r *http.Request) {
 			var req struct {
 				Agent     string `json:"agent"`
 				SessionID string `json:"sessionId"`
+				winSpec
 			}
 			b, _ := io.ReadAll(io.LimitReader(r.Body, 4096))
 			if len(strings.TrimSpace(string(b))) > 0 && json.Unmarshal(b, &req) != nil {
@@ -66,7 +83,7 @@ func (s *Server) serveBrowser(w http.ResponseWriter, r *http.Request) {
 			}
 			ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 			defer cancel()
-			bw, _, err := h.open(ctx, req.Agent, req.SessionID)
+			bw, _, err := h.open(ctx, req.Agent, req.SessionID, req.winSpec)
 			if err != nil {
 				s.Logf("dun-acp: browser: %v", err)
 				http.Error(w, err.Error(), http.StatusServiceUnavailable)
@@ -97,6 +114,11 @@ func (s *Server) serveBrowser(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	case tail == "ws":
 		s.serveViewer(w, r, bw, proto)
+	case tail == "stats" && r.Method == http.MethodGet:
+		bw.mu.Lock()
+		st := bw.stats
+		bw.mu.Unlock()
+		writeJSON(w, http.StatusOK, st)
 	default:
 		http.NotFound(w, r)
 	}
@@ -110,6 +132,15 @@ type bviewer struct {
 	sentFrame int64 // under the window's mu
 	mu        sync.Mutex
 	errs      []string // to tell the desk
+
+	// Under the window's mu: what the desk said it takes (its hello),
+	// and its video.
+	binary  bool     // binary frames (else JSON with base64, as desks before them)
+	codecs  []string // the video codec families it decodes ("avc1", "vp8", "vp09")
+	video   bool     // it is on video now (else the screencast)
+	vq      []vitem  // video messages waiting to be sent to it
+	vqBytes int
+	waitKey bool // its next video chunk must be a keyframe
 }
 
 func (v *bviewer) poke() {
@@ -128,36 +159,51 @@ func (v *bviewer) tell(err error) {
 
 // viewerMsg is a desk's message on a window's WebSocket.
 type viewerMsg struct {
-	T          string  `json:"t"` // resize, mouse, wheel, key, text, nav, back, forward, reload, stop, take, give, answer, assign
-	Type       string  `json:"type"`
-	X          float64 `json:"x"`
-	Y          float64 `json:"y"`
-	Button     string  `json:"button"`
-	Buttons    int     `json:"buttons"`
-	ClickCount int     `json:"clickCount"`
-	Modifiers  int     `json:"modifiers"`
-	DX         float64 `json:"dx"`
-	DY         float64 `json:"dy"`
-	Key        string  `json:"key"`
-	Code       string  `json:"code"`
-	Text       string  `json:"text"`
-	KeyCode    int     `json:"keyCode"`
-	URL        string  `json:"url"`
-	ID         string  `json:"id"`
-	Choice     string  `json:"choice"`
-	W          int     `json:"w"`
-	H          int     `json:"h"`
-	DPR        float64 `json:"dpr"`
-	Mobile     bool    `json:"mobile"`
-	Agent      string  `json:"agent"`     // assign: the session to give the window to ("" releases it)
-	SessionID  string  `json:"sessionId"` // assign
+	T          string   `json:"t"` // hello, keyframe, resize, mouse, wheel, key, text, nav, back, forward, reload, stop, take, give, answer, assign
+	Type       string   `json:"type"`
+	X          float64  `json:"x"`
+	Y          float64  `json:"y"`
+	Button     string   `json:"button"`
+	Buttons    int      `json:"buttons"`
+	ClickCount int      `json:"clickCount"`
+	Modifiers  int      `json:"modifiers"`
+	DX         float64  `json:"dx"`
+	DY         float64  `json:"dy"`
+	Key        string   `json:"key"`
+	Code       string   `json:"code"`
+	Text       string   `json:"text"`
+	KeyCode    int      `json:"keyCode"`
+	URL        string   `json:"url"`
+	ID         string   `json:"id"`
+	Choice     string   `json:"choice"`
+	W          int      `json:"w"`
+	H          int      `json:"h"`
+	DPR        float64  `json:"dpr"`
+	Mobile     bool     `json:"mobile"`
+	Agent      string   `json:"agent"`     // assign: the session to give the window to ("" releases it)
+	SessionID  string   `json:"sessionId"` // assign
+	Binary     bool     `json:"binary"`    // hello: binary frames
+	Video      []string `json:"video"`     // hello: the video codec families it decodes
 }
 
-// serveViewer is a window's WebSocket. The gateway sends JSON text
-// messages: {"t":"state", …winInfo} when anything changes, {"t":"frame",
-// "data": base64 JPEG, "meta": the screencast's metadata} at the pace the
-// slowest viewer takes them, {"t":"error","message"}. The desk sends
-// viewerMsg; its input reaches the page only while the person drives.
+// serveViewer is a window's WebSocket. The desk's first message is its
+// hello, {"t":"hello","binary":true,"video":["avc1","vp8",…]}: binary
+// frames, and the video codec families it decodes. The gateway sends JSON
+// text messages {"t":"state", …winInfo} when anything changes,
+// {"t":"error","message"}, and {"t":"video", codec, width, height} before
+// video of a new configuration; and binary messages, each a type byte and
+// its body:
+//
+//	1, u32 n, n bytes of the frame's metadata (JSON), a JPEG: a screencast
+//	   frame, at the pace the slowest desk on the screencast takes them;
+//	2, u8 flags (1: a keyframe), f64 timestamp (µs), an encoded chunk:
+//	   video (browservideo.go).
+//
+// A desk that sends no hello (one from before binary frames: another
+// host's gateway may be older or newer than this one) gets each frame as
+// JSON, {"t":"frame","data": base64 JPEG,"meta"}, and no video. The desk
+// sends viewerMsg; its input reaches the page only while the person
+// drives.
 func (s *Server) serveViewer(w http.ResponseWriter, r *http.Request, bw *bwin, proto string) {
 	if !websocket.IsWebSocketUpgrade(r) {
 		http.Error(w, "a WebSocket", http.StatusBadRequest)
@@ -172,16 +218,11 @@ func (s *Server) serveViewer(w http.ResponseWriter, r *http.Request, bw *bwin, p
 		return
 	}
 	ws.SetReadLimit(1 << 20)
-	v := &bviewer{ws: ws, wake: make(chan struct{}, 1)}
+	v := &bviewer{ws: ws, wake: make(chan struct{}, 1), sentVer: -1} // the state first, whatever its version
 	bw.mu.Lock()
-	first := len(bw.viewers) == 0
 	bw.viewers[v] = true
 	bw.mu.Unlock()
-	if first {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		_ = bw.startCast(ctx)
-		cancel()
-	}
+	bw.retune()
 	done := make(chan struct{})
 	go s.viewerWrite(bw, v, done)
 	v.poke()
@@ -190,11 +231,10 @@ func (s *Server) serveViewer(w http.ResponseWriter, r *http.Request, bw *bwin, p
 		_ = ws.Close()
 		bw.mu.Lock()
 		delete(bw.viewers, v)
-		last := len(bw.viewers) == 0 && bw.gone == ""
+		gone := bw.gone != ""
 		bw.mu.Unlock()
-		if last {
-			bw.stopCast()
-		} else {
+		if !gone {
+			bw.retune()
 			bw.frameSent(nil, 0) // the others may have sent it already
 		}
 	}()
@@ -206,6 +246,22 @@ func (s *Server) serveViewer(w http.ResponseWriter, r *http.Request, bw *bwin, p
 			return
 		}
 		_ = ws.SetReadDeadline(time.Now().Add(readWait))
+		switch m.T {
+		case "hello":
+			bw.mu.Lock()
+			v.binary, v.codecs = m.Binary, families(m.Video)
+			bw.mu.Unlock()
+			bw.retune()
+			continue
+		case "keyframe": // its decoder needs one
+			bw.mu.Lock()
+			if v.video {
+				v.waitKey = true
+			}
+			bw.mu.Unlock()
+			bw.askKey(true)
+			continue
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		err := bw.personInput(ctx, m)
 		cancel()
@@ -220,12 +276,40 @@ func (s *Server) serveViewer(w http.ResponseWriter, r *http.Request, bw *bwin, p
 	}
 }
 
+// castHeader is a binary screencast frame's header: its type and its
+// metadata's length.
+func castHeader(meta []byte) []byte {
+	h := make([]byte, 5, 5+len(meta))
+	h[0] = 1
+	binary.BigEndian.PutUint32(h[1:], uint32(len(meta)))
+	return append(h, meta...)
+}
+
 func (s *Server) viewerWrite(bw *bwin, v *bviewer, done chan struct{}) {
 	t := time.NewTicker(pingEvery)
 	defer t.Stop()
+	fail := func() {
+		_ = v.ws.Close()
+	}
 	write := func(x any) bool {
 		_ = v.ws.SetWriteDeadline(time.Now().Add(20 * time.Second))
 		return v.ws.WriteJSON(x) == nil
+	}
+	writeMsg := func(typ int, parts ...[]byte) (int, bool) {
+		_ = v.ws.SetWriteDeadline(time.Now().Add(20 * time.Second))
+		wr, err := v.ws.NextWriter(typ)
+		if err != nil {
+			return 0, false
+		}
+		n := 0
+		for _, p := range parts {
+			k, err := wr.Write(p)
+			n += k
+			if err != nil {
+				return n, false
+			}
+		}
+		return n, wr.Close() == nil
 	}
 	for {
 		select {
@@ -233,7 +317,7 @@ func (s *Server) viewerWrite(bw *bwin, v *bviewer, done chan struct{}) {
 			return
 		case <-t.C:
 			if v.ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(10*time.Second)) != nil {
-				_ = v.ws.Close()
+				fail()
 				return
 			}
 			continue
@@ -244,9 +328,12 @@ func (s *Server) viewerWrite(bw *bwin, v *bviewer, done chan struct{}) {
 		seq := bw.frameSeq
 		var frame []byte
 		var meta json.RawMessage
-		if seq > v.sentFrame && bw.frame != nil {
+		if !v.video && seq > v.sentFrame && bw.frame != nil {
 			frame, meta = bw.frame, bw.meta
 		}
+		vq := v.vq
+		v.vq, v.vqBytes = nil, 0
+		bin := v.binary
 		bw.mu.Unlock()
 		v.mu.Lock()
 		errs := v.errs
@@ -254,7 +341,7 @@ func (s *Server) viewerWrite(bw *bwin, v *bviewer, done chan struct{}) {
 		v.mu.Unlock()
 		for _, e := range errs {
 			if !write(map[string]any{"t": "error", "message": e}) {
-				_ = v.ws.Close()
+				fail()
 				return
 			}
 		}
@@ -264,24 +351,66 @@ func (s *Server) viewerWrite(bw *bwin, v *bviewer, done chan struct{}) {
 				T string `json:"t"`
 				winInfo
 			}{"state", info}) {
-				_ = v.ws.Close()
+				fail()
 				return
 			}
 		}
+		if len(vq) > 0 {
+			var sent, bytes int64
+			for _, it := range vq {
+				typ := websocket.BinaryMessage
+				if it.text {
+					typ = websocket.TextMessage
+				}
+				n, ok := writeMsg(typ, it.b)
+				if !ok {
+					fail()
+					return
+				}
+				if !it.text {
+					sent++
+					bytes += int64(n)
+				}
+			}
+			bw.mu.Lock()
+			bw.stats.VideoSent += sent
+			bw.stats.VideoBytes += bytes
+			bw.mu.Unlock()
+		}
 		if frame != nil {
-			if !write(map[string]any{"t": "frame", "data": string(frame), "meta": meta}) {
-				_ = v.ws.Close()
+			start := time.Now()
+			var n int
+			ok := false
+			if bin {
+				n, ok = writeMsg(websocket.BinaryMessage, castHeader(meta), frame)
+			} else {
+				m, _ := json.Marshal(map[string]any{"t": "frame", "data": base64.StdEncoding.EncodeToString(frame), "meta": meta})
+				n, ok = writeMsg(websocket.TextMessage, m)
+			}
+			if !ok {
+				fail()
 				return
+			}
+			bw.mu.Lock()
+			bw.stats.CastSent++
+			bw.stats.CastBytes += int64(n)
+			bw.mu.Unlock()
+			if time.Since(start) > slowFrame {
+				bw.lagged() // the desk's link is not keeping up
 			}
 			bw.frameSent(v, seq)
 		}
 		if info.Gone != "" {
 			_ = v.ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, "the window closed"), time.Now().Add(time.Second))
-			_ = v.ws.Close()
+			fail()
 			return
 		}
 	}
 }
+
+// slowFrame is how long a frame may take to write before its desk counts
+// as falling behind.
+const slowFrame = 150 * time.Millisecond
 
 var errAgentDriving = errors.New("the agent is driving: Take over to use the page")
 

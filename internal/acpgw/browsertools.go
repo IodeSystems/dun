@@ -12,12 +12,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 )
 
-const browserInstructions = `A browser window the person watches live in their desk, shared with them: they see every action, and can take over (your actions are then refused until they give it back). Start with browser_navigate, then browser_read for the page's text and an outline of its elements with CSS selectors to use in browser_click and browser_type. browser_eval and forms posted to a site the window has not visited ask the person first; the call waits for their answer. The window is this session's alone: no other session acts on it. The person may give it to another session or release it; your next browser call then says so, and the one after gets you a new window.`
+const browserInstructions = `A browser window the person watches live in their desk, shared with them: they see every action, and can take over (your actions are then refused until they give it back). Start with browser_navigate, then browser_read for the page's text and an outline of its elements with CSS selectors to use in browser_click and browser_type. browser_eval and forms posted to a site the window has not visited ask the person first; the call waits for their answer. The window is this session's alone: no other session acts on it. The person may give it to another session or release it; your next browser call then says so, and the one after gets you a new window. Every tool takes an optional profile: the name of one of the person's browser profiles (browser_profiles lists them), which keep their logins; your window is then one in that profile (a new one; the window you had stays with the person), and using a profile your agent is not allowed in asks the person first. Without profile you stay in the window you have (a throwaway one at first, with no logins); profile "" asks for a throwaway one. Password fields' values are never shown to you, in browser_read or screenshots.`
 
 type toolDef struct {
 	Name        string         `json:"name"`
@@ -39,7 +40,20 @@ func num(desc string) map[string]any { return map[string]any{"type": "number", "
 
 var readOnly = map[string]any{"readOnlyHint": true}
 
+// profileProp is every tool's optional profile.
+var profileProp = str("act in a window of this browser profile (browser_profiles lists them; \"\" a throwaway window); without it, in the window you have")
+
 func browserTools() []toolDef {
+	ts := browserToolDefs()
+	for _, t := range ts {
+		if p, ok := t.InputSchema["properties"].(map[string]any); ok && t.Name != "browser_profiles" {
+			p["profile"] = profileProp
+		}
+	}
+	return ts
+}
+
+func browserToolDefs() []toolDef {
 	return []toolDef{
 		{"browser_navigate", "Load a URL in the session's browser window (http or https; a bare host gets https://, localhost http://). Waits for the page to load.",
 			obj(map[string]any{"url": str("the URL")}, "url"), nil},
@@ -56,7 +70,8 @@ func browserTools() []toolDef {
 			obj(map[string]any{"dx": num("pixels right"), "dy": num("pixels down"), "selector": str("scroll this element into view instead")}), nil},
 		{"browser_read", "The page's URL, title, visible text, and an outline of its headings, links, buttons and form fields, each with a CSS selector.",
 			obj(map[string]any{"max_chars": num("cap on the text (default 20000)")}), readOnly},
-		{"browser_screenshot", "A PNG screenshot of the window as it is shown.", obj(map[string]any{}), readOnly},
+		{"browser_screenshot", "A PNG screenshot of the window as it is shown (filled password fields painted over).", obj(map[string]any{}), readOnly},
+		{"browser_profiles", "The person's browser profiles on this host (each keeps its logins), and whether your agent may use each without asking.", obj(map[string]any{}), readOnly},
 		{"browser_eval", "Run JavaScript in the page and return its value (JSON); a promise is awaited. The person is asked first, unless they allowed script on this site.",
 			obj(map[string]any{"script": str("an expression or an IIFE")}, "script"), nil},
 		{"browser_wait", "Wait until a selector matches, a text appears, or the next page load (navigation: true). Default timeout 10s, at most 60s.",
@@ -90,9 +105,16 @@ func (h *browserHub) callTool(ctx context.Context, b mcpBinding, name string, ar
 	if noted && n.lost {
 		return toolErr(n.text)
 	}
-	w, created, err := h.acquire(ctx, b)
+	var pa struct {
+		Profile *string `json:"profile"`
+	}
+	_ = json.Unmarshal(args, &pa)
+	if name == "browser_profiles" {
+		return h.profilesTool(b)
+	}
+	w, created, err := h.acquire(ctx, b, pa.Profile)
 	if err != nil {
-		return toolErr("no browser on this host: " + err.Error())
+		return toolErr("no browser window: " + err.Error())
 	}
 	if created {
 		h.announce(w, "opened")
@@ -266,10 +288,18 @@ func (w *bwin) tool(ctx context.Context, b mcpBinding, name string, raw json.Raw
 		if err := w.call(ctx, "Page.captureScreenshot", map[string]any{"format": "png"}, &r); err != nil {
 			return nil, err
 		}
+		data, masked, err := w.maskShot(ctx, r.Data)
+		if err != nil {
+			return nil, fmt.Errorf("the screenshot could not be checked for password fields, so it is not given: %w", err)
+		}
 		inf := w.info()
+		note := ""
+		if masked > 0 {
+			note = fmt.Sprintf("; %d filled password field(s) painted over", masked)
+		}
 		return map[string]any{"content": []any{
-			map[string]any{"type": "image", "data": r.Data, "mimeType": "image/png"},
-			map[string]any{"type": "text", "text": fmt.Sprintf("%s — %s (%dx%d)", inf.URL, inf.Title, inf.Width, inf.Height)},
+			map[string]any{"type": "image", "data": data, "mimeType": "image/png"},
+			map[string]any{"type": "text", "text": fmt.Sprintf("%s — %s (%dx%d)%s", inf.URL, inf.Title, inf.Width, inf.Height, note)},
 		}}, nil
 	case "browser_eval":
 		if strings.TrimSpace(a.Script) == "" {
@@ -280,7 +310,11 @@ func (w *bwin) tool(ctx context.Context, b mcpBinding, name string, raw json.Raw
 		ok := w.scriptOK[origin]
 		w.mu.Unlock()
 		if !ok {
-			switch w.ask(ctx, "script", origin, a.Script) {
+			detail := a.Script
+			if w.guardedFilled(ctx) {
+				detail = "This page holds a filled password field: a script can read it.\n\n" + detail
+			}
+			switch w.ask(ctx, "script", origin, detail) {
 			case "refuse":
 				return nil, errors.New("the person refused to run this script")
 			}
@@ -448,8 +482,9 @@ type located struct {
 // locateJS finds an element by selector or visible text, scrolls it into
 // view and answers its centre in viewport coordinates.
 const locateJS = `((sel, text) => {
+  ` + guardJS + `
   const vis = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
-  const name = (e) => (e.getAttribute('aria-label') || e.innerText || e.value || e.title || e.placeholder || e.alt || '').trim().replace(/\s+/g, ' ');
+  const name = (e) => (e.getAttribute('aria-label') || e.innerText || (guarded(e) ? '' : e.value) || e.title || e.placeholder || e.alt || '').trim().replace(/\s+/g, ' ');
   let el = null;
   if (sel) {
     try { el = document.querySelector(sel); } catch (err) { return { error: 'not a CSS selector: ' + sel }; }
@@ -570,6 +605,7 @@ func (w *bwin) press(ctx context.Context, spec string) error {
 // readJS is the page as text and an outline of its elements with
 // selectors.
 const readJS = `((max) => {
+  ` + guardJS + `
   const vis = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
   const uniq = (s) => { try { return document.querySelectorAll(s).length === 1; } catch { return false; } };
   const selector = (e) => {
@@ -613,7 +649,7 @@ const readJS = `((max) => {
     const n = nameOf(e);
     if (n) l += ' "' + n + '"';
     if (e.tagName === 'FORM') l += ' (' + (e.getAttribute('method') || 'get').toUpperCase() + ' ' + (e.action || location.href) + ')';
-    if ('value' in e && e.tagName !== 'BUTTON' && e.value && e.type !== 'password' && e.type !== 'submit') l += ' value="' + String(e.value).slice(0, 80) + '"';
+    if ('value' in e && e.tagName !== 'BUTTON' && e.value && e.type !== 'submit') l += guarded(e) ? ' (filled; its value is not shown: a password field)' : ' value="' + String(e.value).slice(0, 80) + '"';
     if (e.checked) l += ' checked';
     if (e.disabled) l += ' disabled';
     if (e.tagName === 'A') l += ' → ' + e.getAttribute('href');
@@ -691,4 +727,36 @@ func (w *bwin) wait(ctx context.Context, a toolArgs) (map[string]any, error) {
 		case <-time.After(150 * time.Millisecond):
 		}
 	}
+}
+
+// profilesTool is browser_profiles: the profiles by name, engine, whether
+// b's agent may use each without asking, and where b's window is.
+func (h *browserHub) profilesTool(b mcpBinding) map[string]any {
+	ps, err := h.profiles()
+	if err != nil {
+		return toolErr(err.Error())
+	}
+	var sb strings.Builder
+	if len(ps) == 0 {
+		sb.WriteString("No browser profiles on this host: the person makes them, in a browser window. Your windows are throwaway (no logins).")
+	}
+	for _, p := range ps {
+		allowed := "asks the person first"
+		if slices.Contains(p.Agents, b.agent) {
+			allowed = "allowed for " + b.agent
+		}
+		eng := p.Engine
+		if eng == "" {
+			eng = "default engine"
+		}
+		fmt.Fprintf(&sb, "- %s (%s): %s\n", p.Name, eng, allowed)
+	}
+	if w := h.sessionWindow(b.agent, b.sid); w != nil {
+		where := "a throwaway window"
+		if w.profile != "" {
+			where = "a window of profile " + w.profile
+		}
+		fmt.Fprintf(&sb, "\nYour window is %s.", where)
+	}
+	return toolText(strings.TrimSpace(sb.String()))
 }

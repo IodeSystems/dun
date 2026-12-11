@@ -32,9 +32,30 @@
 .bClaimHead { display: flex; align-items: center; gap: 8px; }
 .bTake { white-space: nowrap; height: 28px; padding: 3px 10px; }
 .bScreen { position: relative; flex: 1 1 auto; min-height: 0; background: #0c0d10; overflow: hidden; }
-.bScreen img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; user-select: none; touch-action: none; cursor: not-allowed; }
-.bScreen.driving img { cursor: default; }
-.bScreen img.bNoFrame { visibility: hidden; }
+.bScreen img, .bScreen canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; user-select: none; touch-action: none; cursor: not-allowed; }
+.bScreen.driving img, .bScreen.driving canvas { cursor: default; }
+.bScreen .bNoFrame { visibility: hidden; }
+/* Where the window is: a profile (its logins kept) or throwaway. */
+.bProfile { flex: 0 1 auto; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 8px; border-radius: 10px; border: 1px dashed var(--line2); color: var(--muted); font-size: 12px; }
+.bProfile.kept { border-style: solid; border-color: color-mix(in srgb, var(--ok) 55%, transparent); color: var(--ok); }
+/* Opening a browser: throwaway or a profile (Profiles.tsx). */
+.bChoose { display: flex; flex-direction: column; gap: 8px; padding: 16px; overflow: auto; max-width: 560px; width: 100%; margin: 0 auto; }
+.bChoose h3 { margin: 0 0 4px; font-size: 15px; }
+.bChoice { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 12px; }
+.bChoice span { font-size: 12px; opacity: 0.8; }
+.bChooseHead { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; }
+.bProfiles { display: flex; flex-direction: column; gap: 6px; }
+.bNew { border-style: dashed; }
+.bNewForm { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.bNewForm input { flex: 1 1 160px; min-width: 0; height: 30px; padding: 3px 8px; }
+.bManage { display: flex; flex-direction: column; gap: 8px; }
+.bManRow { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.bManHead { display: flex; align-items: baseline; gap: 8px; }
+.bAgents { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.bAgent { display: inline-flex; gap: 4px; align-items: center; }
+.bAsk.bInline { position: static; }
+.bChooseErr { color: var(--bad); }
+.bPrivacy { margin: 8px 0 0; }
 .bWait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
 .bField { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; padding: 0; border: 0; resize: none; font-size: 16px; pointer-events: none; }
 .bNote { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); padding: 6px 12px; border-radius: 6px; background: #2a3346; border: 1px solid var(--line2); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4); max-width: 90%; }

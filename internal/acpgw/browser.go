@@ -1,262 +1,47 @@
 package acpgw
 
 // Cobrowsing: headless browser windows on this gateway's host, driven over
-// CDP (cdp.go), shown to desks as a screencast and used by agents through
-// MCP tools (browsermcp.go, browsertools.go). One browser process per
-// gateway, started on first use; one browser context (its own cookies)
-// per window. Every desk watching a window sees the same page; the window
-// says who is driving, the agent or the person, and the person can take
-// over. Design: docs/dun-acp.md "Cobrowsing as built".
+// CDP (cdp.go), shown to desks as a screencast or a video
+// (browservideo.go) and used by agents through MCP tools (browsermcp.go,
+// browsertools.go). A window is throwaway (its own browser context in its
+// engine's browser, browserengine.go) or in a profile (that profile's own
+// browser, browserprofile.go); each browser process starts on first use.
+// Every desk watching a window sees the same page; the window says who is
+// driving, the agent or the person, and the person can take over. Design:
+// docs/dun-acp.md "Cobrowsing as built", "Browser engines and profiles".
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
-	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
-// BrowserConfig is browser.json in the gateway's home. Every field is
-// optional: with none, the gateway finds a browser itself.
-type BrowserConfig struct {
-	// Command is the browser's binary (Chromium, Chrome or
-	// chrome-headless-shell); else the first of those on PATH, else
-	// Playwright's.
-	Command string `json:"command,omitempty"`
-	// Args are more flags for it.
-	Args []string `json:"args,omitempty"`
-	// NoSandbox runs it with --no-sandbox. Only where its sandbox cannot
-	// run (Ubuntu 23.10 and later restrict the unprivileged user
-	// namespaces it needs, unless an AppArmor profile allows the binary):
-	// a page then runs with the gateway's own rights.
-	NoSandbox bool `json:"no_sandbox,omitempty"`
-	// CDPURL attaches to a running browser instead of starting one:
-	// http://127.0.0.1:9222 (a Chrome started with
-	// --remote-debugging-port) or its ws:// URL. Windows then open in its
-	// default context, with its logins; the gateway closes the tabs it
-	// opened and leaves the browser running.
-	CDPURL string `json:"cdp_url,omitempty"`
-}
-
-// LoadBrowserConfig reads path; a missing file is the defaults.
-func LoadBrowserConfig(path string) (BrowserConfig, error) {
-	var c BrowserConfig
-	b, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return c, nil
-	}
-	if err != nil {
-		return c, err
-	}
-	if err := json.Unmarshal(b, &c); err != nil {
-		return c, fmt.Errorf("%s: %w", path, err)
-	}
-	return c, nil
-}
-
-// browserCandidates are the names looked for on PATH, in order.
-var browserCandidates = []string{"chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome", "chrome-headless-shell"}
-
-// FindBrowser is the browser binary cfg names, else one on PATH, else
-// Playwright's newest headless shell or Chromium.
-func FindBrowser(cfg BrowserConfig) (string, error) {
-	if cfg.Command != "" {
-		p, err := exec.LookPath(cfg.Command)
-		if err != nil {
-			return "", fmt.Errorf("browser.json command %q: %w", cfg.Command, err)
-		}
-		return p, nil
-	}
-	for _, n := range browserCandidates {
-		if p, err := exec.LookPath(n); err == nil {
-			return p, nil
-		}
-	}
-	home, _ := os.UserHomeDir()
-	var globs []string
-	switch runtime.GOOS {
-	case "darwin":
-		globs = []string{
-			"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-			"/Applications/Chromium.app/Contents/MacOS/Chromium",
-			filepath.Join(home, "Library/Caches/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-mac*/chrome-headless-shell"),
-			filepath.Join(home, "Library/Caches/ms-playwright/chromium-*/chrome-mac*/Chromium.app/Contents/MacOS/Chromium"),
-		}
-	default:
-		globs = []string{
-			filepath.Join(home, ".cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell"),
-			filepath.Join(home, ".cache/ms-playwright/chromium-*/chrome-linux*/chrome"),
-		}
-	}
-	for _, g := range globs {
-		ms, _ := filepath.Glob(g)
-		sort.Sort(sort.Reverse(sort.StringSlice(ms))) // the newest build first
-		for _, m := range ms {
-			if fi, err := os.Stat(m); err == nil && !fi.IsDir() {
-				return m, nil
-			}
-		}
-	}
-	return "", errors.New("no browser found: install Chromium or Chrome, or set \"command\" in browser.json (or \"cdp_url\" for a running one)")
-}
-
-// browserProc is the running browser: one the gateway started, or one it
-// attached to.
-type browserProc struct {
-	conn     *cdpConn
-	cmd      *exec.Cmd // nil when attached
-	attached bool
-	exited   chan struct{} // closed when the process (or the connection) is gone
-	tmpDir   string        // a user-data dir to remove, for a gateway with no home
-}
-
-// stderrTail keeps the end of the browser's stderr for an error message.
-type stderrTail struct {
-	mu sync.Mutex
-	b  []byte
-}
-
-func (t *stderrTail) Write(p []byte) (int, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.b = append(t.b, p...)
-	if len(t.b) > 4096 {
-		t.b = t.b[len(t.b)-4096:]
-	}
-	return len(p), nil
-}
-
-func (t *stderrTail) String() string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return strings.TrimSpace(string(t.b))
-}
-
-// launchBrowser starts the browser with its CDP on a pipe
-// (--remote-debugging-pipe): no port, so no other local user can drive it.
-func launchBrowser(cfg BrowserConfig, dataDir string, logf func(string, ...any)) (*browserProc, error) {
-	bin, err := FindBrowser(cfg)
-	if err != nil {
-		return nil, err
-	}
-	if err := os.MkdirAll(dataDir, 0o700); err != nil {
-		return nil, err
-	}
-	args := []string{
-		"--headless", "--remote-debugging-pipe", "--user-data-dir=" + dataDir,
-		"--no-first-run", "--no-default-browser-check", "--disable-background-networking",
-		"--disable-sync", "--disable-features=Translate,MediaRouter", "--hide-scrollbars",
-		"--mute-audio", "--password-store=basic", "--use-mock-keychain",
-	}
-	if cfg.NoSandbox {
-		args = append(args, "--no-sandbox")
-	}
-	args = append(append(args, cfg.Args...), "about:blank")
-	cmd := exec.Command(bin, args...)
-	inR, inW, err := os.Pipe() // the browser reads fd 3
-	if err != nil {
-		return nil, err
-	}
-	outR, outW, err := os.Pipe() // and writes fd 4
-	if err != nil {
-		inR.Close()
-		inW.Close()
-		return nil, err
-	}
-	cmd.ExtraFiles = []*os.File{inR, outW}
-	tail := &stderrTail{}
-	cmd.Stderr = tail
-	cmd.SysProcAttr = browserSysProcAttr()
-	if err := cmd.Start(); err != nil {
-		inR.Close()
-		inW.Close()
-		outR.Close()
-		outW.Close()
-		return nil, fmt.Errorf("browser %s: %w", bin, err)
-	}
-	inR.Close()
-	outW.Close()
-	p := &browserProc{cmd: cmd, exited: make(chan struct{})}
-	p.conn = newCDPConn(&pipeTransport{r: bufio.NewReaderSize(outR, 1<<20), w: inW, rc: outR})
-	go func() {
-		_ = cmd.Wait()
-		p.conn.close()
-		close(p.exited)
-	}()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	var v struct {
-		Product string `json:"product"`
-	}
-	if err := p.conn.call(ctx, "", "Browser.getVersion", nil, &v); err != nil {
-		p.kill()
-		msg := tail.String()
-		hint := ""
-		if !cfg.NoSandbox && strings.Contains(strings.ToLower(msg), "sandbox") {
-			hint = "; its sandbox cannot run here: set \"no_sandbox\": true in browser.json if you accept pages running with the gateway's rights (docs/dun-acp.md \"Cobrowsing as built\")"
-		}
-		if msg != "" {
-			msg = ": " + lastLines(msg, 3)
-		}
-		return nil, fmt.Errorf("browser %s did not start%s%s", bin, msg, hint)
-	}
-	logf("dun-acp: browser %s (%s), pid %d", v.Product, bin, cmd.Process.Pid)
-	return p, nil
-}
-
-func lastLines(s string, n int) string {
-	ls := strings.Split(s, "\n")
-	if len(ls) > n {
-		ls = ls[len(ls)-n:]
-	}
-	return strings.Join(ls, " / ")
-}
-
-// kill ends the browser and its children (its process group).
-func (p *browserProc) kill() {
-	if p.cmd == nil {
-		p.conn.close()
-		return
-	}
-	if p.cmd.Process != nil {
-		_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
-		_ = p.cmd.Process.Kill()
-	}
-	select {
-	case <-p.exited:
-	case <-time.After(5 * time.Second):
-	}
-	if p.tmpDir != "" {
-		_ = os.RemoveAll(p.tmpDir)
-	}
-}
-
-// browserHub is the gateway's browser and its windows.
+// browserHub is the gateway's browsers and their windows.
 type browserHub struct {
 	s    *Server
 	logf func(string, ...any)
 
 	openMu sync.Mutex // one window opened at a time (a session's is made once)
+	profMu sync.Mutex // profile.json files (browserprofile.go)
 
-	mu       sync.Mutex
-	cfg      *BrowserConfig // nil: browser.json, read on first use
-	proc     *browserProc
-	wins     map[string]*bwin
-	mcp      map[string]*mcpBinding // by secret (browsermcp.go)
-	selfURL  string                 // this gateway's own URL, for agents on this host
-	shimExe  string                 // the stdio shim's binary; "" is this one
-	closed   bool
-	launches int // browsers started, for tests
+	mu        sync.Mutex
+	cfg       *BrowserConfig          // nil: browser.json, read when a browser starts
+	procs     map[string]*browserProc // by key: "e:<engine>" (throwaway windows), "p:<profile>", "cdp"
+	launching map[string]*sync.Mutex  // one start at a time per key
+	wins      map[string]*bwin
+	mcp       map[string]*mcpBinding // by secret (browsermcp.go)
+	caps      map[string]*capturer   // tab capture connections, by secret (browservideo.go)
+	selfURL   string                 // this gateway's own URL, for agents on this host
+	shimExe   string                 // the stdio shim's binary; "" is this one
+	closed    bool
+	launches  int // browsers started, for tests
 	// Ownership (browserowner.go): what a session is told in its next
 	// tool call, and a lock per session getting its window.
 	notices   map[string]ownerNotice
@@ -264,33 +49,90 @@ type browserHub struct {
 }
 
 func newBrowserHub(s *Server) *browserHub {
-	return &browserHub{s: s, logf: s.Logf, wins: map[string]*bwin{}, mcp: map[string]*mcpBinding{}}
+	return &browserHub{s: s, logf: s.Logf, wins: map[string]*bwin{}, mcp: map[string]*mcpBinding{},
+		procs: map[string]*browserProc{}, launching: map[string]*sync.Mutex{}, caps: map[string]*capturer{}}
 }
 
 // SetSelfURL is where agents on this host reach this gateway (the MCP
-// server it offers them): http://127.0.0.1:<port> for the address it
-// listens on. Without it, agents are offered no browser.
+// server it offers them, and the capture extension's video): http://
+// 127.0.0.1:<port> for the address it listens on. Without it, agents are
+// offered no browser and windows have no video.
 func (s *Server) SetSelfURL(u string) {
 	s.browsers.mu.Lock()
 	s.browsers.selfURL = strings.TrimRight(u, "/")
 	s.browsers.mu.Unlock()
 }
 
-// SetBrowserConfig sets the browser's config instead of browser.json.
+// SetBrowserConfig sets the browsers' config instead of browser.json.
 func (s *Server) SetBrowserConfig(c BrowserConfig) {
 	s.browsers.mu.Lock()
 	s.browsers.cfg = &c
 	s.browsers.mu.Unlock()
 }
 
-// browser is the running browser, started (or attached to) on first use.
-func (h *browserHub) browser(ctx context.Context) (*browserProc, error) {
+// config is the browsers' config: SetBrowserConfig's, else browser.json
+// as it is now.
+func (h *browserHub) config() (BrowserConfig, error) {
+	h.mu.Lock()
+	cfg := h.cfg
+	h.mu.Unlock()
+	if cfg != nil {
+		return *cfg, nil
+	}
+	if h.s.Home == "" {
+		return BrowserConfig{}, nil
+	}
+	return LoadBrowserConfig(filepath.Join(h.s.Home, "browser.json"))
+}
+
+// winSpec is where a window opens: in a profile, or throwaway in an
+// engine's browser ("" the default engine).
+type winSpec struct {
+	Profile string `json:"profile,omitempty"`
+	Engine  string `json:"engine,omitempty"`
+}
+
+// proc is the running browser for spec, started (or attached to) on
+// first use.
+func (h *browserHub) proc(ctx context.Context, spec winSpec) (*browserProc, error) {
+	cfg, err := h.config()
+	if err != nil {
+		return nil, err
+	}
+	var key string
+	var prof Profile
+	switch {
+	case spec.Profile != "":
+		if cfg.CDPURL != "" {
+			return nil, errors.New("browser.json attaches to a running browser (cdp_url): profiles are not offered")
+		}
+		if prof, err = h.profile(spec.Profile); err != nil {
+			return nil, err
+		}
+		key = "p:" + prof.Name
+	case cfg.CDPURL != "":
+		key = "cdp"
+	default:
+		if spec.Engine == "" {
+			spec.Engine = cfg.throwawayEngine()
+		}
+		key = "e:" + spec.Engine
+	}
 	h.mu.Lock()
 	if h.closed {
 		h.mu.Unlock()
 		return nil, errors.New("the gateway is closing")
 	}
-	if p := h.proc; p != nil {
+	l := h.launching[key]
+	if l == nil {
+		l = &sync.Mutex{}
+		h.launching[key] = l
+	}
+	h.mu.Unlock()
+	l.Lock()
+	defer l.Unlock()
+	h.mu.Lock()
+	if p := h.procs[key]; p != nil {
 		select {
 		case <-p.exited:
 		default:
@@ -298,35 +140,50 @@ func (h *browserHub) browser(ctx context.Context) (*browserProc, error) {
 			return p, nil
 		}
 	}
-	cfg := h.cfg
 	h.mu.Unlock()
-	if cfg == nil {
-		c := BrowserConfig{}
-		if h.s.Home != "" {
-			var err error
-			if c, err = LoadBrowserConfig(filepath.Join(h.s.Home, "browser.json")); err != nil {
-				return nil, err
-			}
-		}
-		cfg = &c
-	}
+
 	var p *browserProc
-	var err error
-	if cfg.CDPURL != "" {
+	switch {
+	case key == "cdp":
 		var conn *cdpConn
 		if conn, err = dialCDP(ctx, cfg.CDPURL); err == nil {
 			p = &browserProc{conn: conn, attached: true, exited: make(chan struct{})}
 			go func() { <-conn.done; close(p.exited) }()
 		}
-	} else {
+	case prof.Name != "":
+		name := prof.Engine
+		if name == "" {
+			name = cfg.profileEngine()
+		}
+		e, fell, eerr := cfg.engineFor(name)
+		if eerr != nil {
+			return nil, eerr
+		}
+		if fell {
+			h.logf("dun-acp: profile %s: engine %s is not on this host; using %s", prof.Name, name, e.Name)
+		}
+		dir, _ := h.profileDir(prof.Name)
+		if p, err = launchBrowser(e, filepath.Join(dir, "chrome"), true, h.logf); err == nil {
+			p.profile = prof.Name
+			h.loadCapture(ctx, p)
+			h.loadExtensions(ctx, p, prof)
+		}
+	default:
+		e, fell, eerr := cfg.engineFor(spec.Engine)
+		if eerr != nil {
+			return nil, eerr
+		}
+		if fell {
+			h.logf("dun-acp: engine %s is not on this host; throwaway windows use %s", spec.Engine, e.Name)
+		}
 		dir, tmp := "", ""
 		if h.s.Home != "" {
-			dir = filepath.Join(h.s.Home, "browser", "profile")
+			dir = filepath.Join(h.s.Home, "browser", "engines", e.Name)
 		} else if tmp, err = os.MkdirTemp("", "dun-acp-browser-"); err == nil {
 			dir = tmp
 		}
 		if err == nil {
-			p, err = launchBrowser(*cfg, dir, h.logf)
+			p, err = launchBrowser(e, dir, false, h.logf)
 		}
 		if p != nil {
 			p.tmpDir = tmp
@@ -337,7 +194,8 @@ func (h *browserHub) browser(ctx context.Context) (*browserProc, error) {
 	if err != nil {
 		return nil, err
 	}
-	p.conn.handle("", h.browserEvent)
+	p.key = key
+	p.conn.handle("", func(m string, params json.RawMessage) { h.browserEvent(p, m, params) })
 	_ = p.conn.call(ctx, "", "Target.setDiscoverTargets", map[string]any{"discover": true}, nil)
 	h.mu.Lock()
 	if h.closed {
@@ -345,7 +203,7 @@ func (h *browserHub) browser(ctx context.Context) (*browserProc, error) {
 		p.kill()
 		return nil, errors.New("the gateway is closing")
 	}
-	h.proc = p
+	h.procs[key] = p
 	h.launches++
 	h.mu.Unlock()
 	go func() {
@@ -355,11 +213,18 @@ func (h *browserHub) browser(ctx context.Context) (*browserProc, error) {
 	return p, nil
 }
 
+// procByKey is the running browser under key, if there is one.
+func (h *browserHub) procByKey(key string) *browserProc {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.procs[key]
+}
+
 // gone closes the windows of a browser that went away.
 func (h *browserHub) gone(p *browserProc) {
 	h.mu.Lock()
-	if h.proc == p {
-		h.proc = nil
+	if h.procs[p.key] == p {
+		delete(h.procs, p.key)
 	}
 	var ws []*bwin
 	for _, w := range h.wins {
@@ -371,45 +236,97 @@ func (h *browserHub) gone(p *browserProc) {
 	for _, w := range ws {
 		h.drop(w, "the browser exited")
 	}
+	p.stopCapture()
 }
 
-// browserEvent is the browser's own events: titles and closed pages.
-func (h *browserHub) browserEvent(method string, params json.RawMessage) {
+// retire closes a profile's browser once it shows no window: Chrome locks
+// its directory while it runs, and closing it cleanly writes out its
+// cookies. Throwaway windows' browsers stay up for the next window.
+func (h *browserHub) retire(p *browserProc) {
+	if p.profile == "" {
+		return
+	}
+	l := h.launchLock(p.key)
+	l.Lock() // a window opening meanwhile waits for it to be gone
+	defer l.Unlock()
+	h.mu.Lock()
+	for _, w := range h.wins {
+		if w.b == p {
+			h.mu.Unlock()
+			return
+		}
+	}
+	if h.procs[p.key] == p {
+		delete(h.procs, p.key)
+	}
+	h.mu.Unlock()
+	p.stopCapture()
+	p.shutdown()
+}
+
+// retireNow closes key's browser whatever it shows.
+func (h *browserHub) retireNow(key string) {
+	h.mu.Lock()
+	p := h.procs[key]
+	delete(h.procs, key)
+	h.mu.Unlock()
+	if p != nil {
+		p.stopCapture()
+		p.shutdown()
+	}
+}
+
+func (h *browserHub) launchLock(key string) *sync.Mutex {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	l := h.launching[key]
+	if l == nil {
+		l = &sync.Mutex{}
+		h.launching[key] = l
+	}
+	return l
+}
+
+// browserEvent is a browser's own events: titles and closed pages.
+func (h *browserHub) browserEvent(p *browserProc, method string, params json.RawMessage) {
 	switch method {
 	case "Target.targetInfoChanged":
-		var p struct {
+		var x struct {
 			Info struct {
 				TargetID string `json:"targetId"`
 				Title    string `json:"title"`
 				URL      string `json:"url"`
 			} `json:"targetInfo"`
 		}
-		_ = json.Unmarshal(params, &p)
-		if w := h.byTarget(p.Info.TargetID); w != nil {
+		_ = json.Unmarshal(params, &x)
+		if w := h.byTarget(p, x.Info.TargetID); w != nil {
 			w.mu.Lock()
-			w.title = p.Info.Title
-			if p.Info.URL != "" {
-				w.url = p.Info.URL
+			w.title = x.Info.Title
+			if x.Info.URL != "" {
+				w.url = x.Info.URL
 			}
 			w.mu.Unlock()
 			w.changed()
 		}
 	case "Target.targetDestroyed", "Target.targetCrashed":
-		var p struct {
+		var x struct {
 			TargetID string `json:"targetId"`
 		}
-		_ = json.Unmarshal(params, &p)
-		if w := h.byTarget(p.TargetID); w != nil {
-			go h.drop(w, "the page closed")
+		_ = json.Unmarshal(params, &x)
+		if w := h.byTarget(p, x.TargetID); w != nil {
+			go func() {
+				h.drop(w, "the page closed")
+				h.retire(p)
+			}()
 		}
 	}
 }
 
-func (h *browserHub) byTarget(id string) *bwin {
+func (h *browserHub) byTarget(p *browserProc, id string) *bwin {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, w := range h.wins {
-		if w.targetID == id {
+		if w.b == p && w.targetID == id {
 			return w
 		}
 	}
@@ -440,9 +357,9 @@ const (
 	defaultViewH = 800
 )
 
-// open makes a window: a person's (agent ""), or agent's session's, made
-// once (the same window again after).
-func (h *browserHub) open(ctx context.Context, agent, sid string) (w *bwin, created bool, err error) {
+// open makes a window in spec: a person's (agent ""), or agent's
+// session's, made once (the same window again after).
+func (h *browserHub) open(ctx context.Context, agent, sid string, spec winSpec) (w *bwin, created bool, err error) {
 	h.openMu.Lock()
 	defer h.openMu.Unlock()
 	if agent != "" {
@@ -450,13 +367,18 @@ func (h *browserHub) open(ctx context.Context, agent, sid string) (w *bwin, crea
 			return w, false, nil
 		}
 	}
-	p, err := h.browser(ctx)
+	return h.openLocked(ctx, agent, sid, spec)
+}
+
+// openLocked makes a window; openMu held.
+func (h *browserHub) openLocked(ctx context.Context, agent, sid string, spec winSpec) (w *bwin, created bool, err error) {
+	p, err := h.proc(ctx, spec)
 	if err != nil {
 		return nil, false, err
 	}
 	c := p.conn
 	var bctx string
-	if !p.attached {
+	if !p.attached && p.profile == "" {
 		var r struct {
 			ID string `json:"browserContextId"`
 		}
@@ -468,6 +390,11 @@ func (h *browserHub) open(ctx context.Context, agent, sid string) (w *bwin, crea
 	params := map[string]any{"url": "about:blank", "background": true}
 	if bctx != "" {
 		params["browserContextId"] = bctx
+	}
+	if p.profile != "" {
+		// A window of its own, so its page is the one shown there (a
+		// background tab would not be painted, nor captured).
+		params["newWindow"] = true
 	}
 	var t struct {
 		TargetID string `json:"targetId"`
@@ -486,9 +413,10 @@ func (h *browserHub) open(ctx context.Context, agent, sid string) (w *bwin, crea
 	}
 	w = &bwin{
 		h: h, b: p, ID: newBrowserID(), ctxID: bctx, targetID: t.TargetID, sess: a.SessionID,
+		profile: p.profile, engine: p.engine,
 		url: "about:blank", driver: "person", agent: agent, sid: sid,
 		visited: map[string]bool{}, scriptOK: map[string]bool{}, viewers: map[*bviewer]bool{}, declined: map[string]bool{}, born: time.Now(),
-		vw: defaultViewW, vh: defaultViewH, dpr: 1,
+		vw: defaultViewW, vh: defaultViewH, dpr: 1, pageScale: 1, cast: castState{q: castQuality},
 		loadCh: make(chan struct{}), stopCh: make(chan struct{}), navCh: make(chan struct{}), goneCh: make(chan struct{}),
 	}
 	if agent != "" {
@@ -529,13 +457,15 @@ func (h *browserHub) disposeContext(p *browserProc, bctx string) {
 	_ = p.conn.call(ctx, "", "Target.disposeBrowserContext", map[string]any{"browserContextId": bctx}, nil)
 }
 
-// close closes a window: its page and its context, nothing else.
+// close closes a window: its page and its context, nothing else (and a
+// profile's browser when it was its last window).
 func (h *browserHub) close(w *bwin) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = w.b.conn.call(ctx, "", "Target.closeTarget", map[string]any{"targetId": w.targetID}, nil)
 	h.disposeContext(w.b, w.ctxID)
 	h.drop(w, "closed")
+	h.retire(w.b)
 }
 
 // drop forgets a window and tells its watchers why.
@@ -557,38 +487,53 @@ func (h *browserHub) drop(w *bwin, why string) {
 	for _, a := range asks {
 		a.answer("refuse")
 	}
+	w.stopVideo()
 	w.changed()
 }
 
-// closeAll ends every window and the browser: nothing outlives the gateway.
+// closeAll ends every window and browser: nothing outlives the gateway. A
+// profile's browser is closed cleanly, so its cookies are written out.
 func (h *browserHub) closeAll() {
 	h.mu.Lock()
 	h.closed = true
-	p := h.proc
-	h.proc = nil
+	ps := make([]*browserProc, 0, len(h.procs))
+	for _, p := range h.procs {
+		ps = append(ps, p)
+	}
+	h.procs = map[string]*browserProc{}
 	ws := make([]*bwin, 0, len(h.wins))
 	for _, w := range h.wins {
 		ws = append(ws, w)
 	}
 	h.mu.Unlock()
-	if p == nil {
-		return
-	}
-	if p.attached {
-		for _, w := range ws {
-			h.close(w)
+	for _, w := range ws {
+		if w.b.attached {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_ = w.b.conn.call(ctx, "", "Target.closeTarget", map[string]any{"targetId": w.targetID}, nil)
+			cancel()
 		}
-	} else {
-		for _, w := range ws {
-			h.drop(w, "the gateway stopped")
-		}
+		h.drop(w, "the gateway stopped")
 	}
-	p.kill()
+	var wg sync.WaitGroup
+	for _, p := range ps {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			p.stopCapture()
+			if p.profile != "" {
+				p.shutdown()
+			} else {
+				p.kill()
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 func newBrowserID() string { return "b" + newConnID()[:10] }
 
-// bwin is one browser window: a page in its own context.
+// bwin is one browser window: a page in its own context (throwaway) or in
+// a profile's browser.
 type bwin struct {
 	h        *browserHub
 	b        *browserProc
@@ -609,33 +554,42 @@ type bwin struct {
 	acts     int64           // the owner's tool calls on it, for the desks' "driving"
 	acting   int             // its tool calls running now
 	declined map[string]bool // sessions the person would not let use it (ownerKey)
+	reserved string          // a session being asked about this window's profile (ownerKey): no other claims it
 	born     time.Time
 	visited  map[string]bool // origins its main frame has been at (or allowed to post to)
 	scriptOK map[string]bool // origins the person let the agent run script on
 	asks     []*bask
 	refused  int // forms the person refused to let it post
 	viewers  map[*bviewer]bool
-	ver      int64 // its state's version, for the viewers
-	frame    []byte
-	meta     json.RawMessage
+	ver      int64           // its state's version, for the viewers
+	frame    []byte          // the newest screencast frame, a JPEG
+	meta     json.RawMessage // its metadata
 	frameSeq int64
 	ackIDs   []int64 // screencast frames waiting for their acks (the browser keeps two in flight)
 	casting  bool
 	vw, vh   int
 	dpr      float64
 	mobile   bool
-	loadCh   chan struct{} // closed at the next load
-	stopCh   chan struct{} // closed when the main frame next stops loading (loaded, failed or aborted)
-	navCh    chan struct{} // closed at the next main-frame navigation
-	gone     string        // why it closed; "" while open
-	goneCh   chan struct{}
+	// pageScale is the page's zoom (a phone's page with no viewport meta
+	// is shown zoomed out), for desks mapping a video's points.
+	pageScale float64
+	profile   string     // the profile it is in; "" throwaway
+	engine    string     // the engine it runs in
+	cast      castState  // the screencast's quality (browsercast.go)
+	vid       videoState // its video (browservideo.go)
+	stats     winStats
+	loadCh    chan struct{} // closed at the next load
+	stopCh    chan struct{} // closed when the main frame next stops loading (loaded, failed or aborted)
+	navCh     chan struct{} // closed at the next main-frame navigation
+	gone      string        // why it closed; "" while open
+	goneCh    chan struct{}
 }
 
 // bask is a question for the person in the window: running the agent's
 // script, or posting to a site the window has not been to.
 type bask struct {
 	ID     string `json:"id"`
-	Kind   string `json:"kind"` // "script", "post" or "claim" (a session asks to use the window)
+	Kind   string `json:"kind"` // "script", "post", "claim" (a session asks to use the window) or "profile" (to use a profile)
 	Origin string `json:"origin"`
 	Detail string `json:"detail"`
 	// Agent and SessionID are the session asking.
@@ -666,6 +620,10 @@ type winInfo struct {
 	Width     int     `json:"width"`
 	Height    int     `json:"height"`
 	Gone      string  `json:"gone,omitempty"`
+	Profile   string  `json:"profile,omitempty"` // the profile it is in; "" throwaway
+	Engine    string  `json:"engine,omitempty"`
+	Video     bool    `json:"video"`     // it can be shown as video (a profile in Chrome)
+	PageScale float64 `json:"pageScale"` // the page's zoom
 }
 
 func (w *bwin) infoLocked() winInfo {
@@ -674,7 +632,8 @@ func (w *bwin) infoLocked() winInfo {
 		asks = []*bask{}
 	}
 	return winInfo{ID: w.ID, URL: w.url, Title: w.title, Loading: w.loading, CanBack: w.canBack, CanFwd: w.canFwd,
-		Driver: w.driver, Agent: w.agent, SessionID: w.sid, Asks: asks, Acts: w.acts, Acting: w.acting > 0, Width: w.vw, Height: w.vh, Gone: w.gone}
+		Driver: w.driver, Agent: w.agent, SessionID: w.sid, Asks: asks, Acts: w.acts, Acting: w.acting > 0, Width: w.vw, Height: w.vh, Gone: w.gone,
+		Profile: w.profile, Engine: w.engine, Video: w.videoOKLocked(), PageScale: w.pageScale}
 }
 
 func (w *bwin) info() winInfo {
@@ -716,28 +675,7 @@ func (w *bwin) call(ctx context.Context, method string, params any, out any) err
 func (w *bwin) event(method string, params json.RawMessage) {
 	switch method {
 	case "Page.screencastFrame":
-		var p struct {
-			Data      string          `json:"data"`
-			Metadata  json.RawMessage `json:"metadata"`
-			SessionID int64           `json:"sessionId"`
-		}
-		_ = json.Unmarshal(params, &p)
-		w.mu.Lock()
-		w.frame, w.meta = []byte(p.Data), p.Metadata
-		w.frameSeq++
-		w.ackIDs = append(w.ackIDs, p.SessionID)
-		none := len(w.viewers) == 0
-		vs := make([]*bviewer, 0, len(w.viewers))
-		for v := range w.viewers {
-			vs = append(vs, v)
-		}
-		w.mu.Unlock()
-		if none {
-			w.ackFrame()
-		}
-		for _, v := range vs {
-			v.poke()
-		}
+		w.castFrame(params)
 	case "Page.frameNavigated":
 		var p struct {
 			Frame struct {
@@ -809,6 +747,7 @@ func (w *bwin) event(method string, params json.RawMessage) {
 		w.mu.Unlock()
 		w.changed()
 		go w.history()
+		go w.refreshScale()
 	case "Page.javascriptDialogOpening":
 		// A headless page has no one to answer alert() or confirm():
 		// accepted, so the page does not hang.
@@ -924,7 +863,11 @@ func (w *bwin) askAs(ctx context.Context, kind, origin, detail, agent, sid strin
 	w.asks = append(w.asks, a)
 	w.mu.Unlock()
 	w.changed()
-	w.h.announce(w, "ask")
+	if kind == "profile" {
+		w.h.announceTo(agent, sid, w.ID, "ask") // the window is not the session's yet
+	} else {
+		w.h.announce(w, "ask")
+	}
 	var choice string
 	select {
 	case choice = <-a.ch:
@@ -945,9 +888,11 @@ func (w *bwin) askAs(ctx context.Context, kind, origin, detail, agent, sid strin
 	return choice
 }
 
-// answer is the person's answer to a question.
+// answer is the person's answer to a question: "once", "site" (script
+// and posts: for this site), "always" (a profile: for this agent) or
+// anything else, refused.
 func (w *bwin) answer(id, choice string) {
-	if choice != "once" && choice != "site" {
+	if choice != "once" && choice != "site" && choice != "always" {
 		choice = "refuse"
 	}
 	w.mu.Lock()
@@ -986,6 +931,8 @@ func (w *bwin) resize(ctx context.Context, width, height int, dpr float64, mobil
 	}
 	_ = w.call(ctx, "Emulation.setTouchEmulationEnabled", map[string]any{"enabled": mobile}, nil)
 	w.changed()
+	go w.refreshScale()
+	w.videoResize()
 	if casting {
 		return w.startCast(ctx)
 	}
@@ -993,66 +940,6 @@ func (w *bwin) resize(ctx context.Context, width, height int, dpr float64, mobil
 }
 
 func clampInt(v, lo, hi int) int { return max(lo, min(v, hi)) }
-
-// startCast (re)starts the screencast at the page's size.
-func (w *bwin) startCast(ctx context.Context) error {
-	w.mu.Lock()
-	mw, mh := int(float64(w.vw)*w.dpr), int(float64(w.vh)*w.dpr)
-	was := w.casting
-	w.casting = true
-	w.mu.Unlock()
-	if was {
-		_ = w.call(ctx, "Page.stopScreencast", nil, nil) // a running one is not restarted
-	}
-	return w.call(ctx, "Page.startScreencast", map[string]any{"format": "jpeg", "quality": 70, "maxWidth": mw, "maxHeight": mh, "everyNthFrame": 1}, nil)
-}
-
-func (w *bwin) stopCast() {
-	w.mu.Lock()
-	w.casting = false
-	w.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_ = w.call(ctx, "Page.stopScreencast", nil, nil)
-}
-
-// ackFrame acks the frame waiting for it, so the browser sends the next:
-// the screencast goes at the pace of the slowest desk watching.
-func (w *bwin) ackFrame() {
-	w.mu.Lock()
-	ids := w.ackIDs
-	w.ackIDs = nil
-	w.mu.Unlock()
-	if len(ids) == 0 {
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		for _, id := range ids {
-			_ = w.call(ctx, "Page.screencastFrameAck", map[string]any{"sessionId": id}, nil)
-		}
-	}()
-}
-
-// frameSent notes that v has sent frame seq; once every viewer has, the
-// browser gets its ack.
-func (w *bwin) frameSent(v *bviewer, seq int64) {
-	w.mu.Lock()
-	if v != nil {
-		v.sentFrame = seq
-	}
-	all := true
-	for x := range w.viewers {
-		if x.sentFrame < w.frameSeq {
-			all = false
-		}
-	}
-	w.mu.Unlock()
-	if all {
-		w.ackFrame()
-	}
-}
 
 // navigate loads u in the main frame.
 func (w *bwin) navigate(ctx context.Context, u string) error {

@@ -1156,25 +1156,30 @@ folder. On the phone, + in a terminal's top bar opens another terminal.
 
 ## Cobrowsing as built
 
-Code: `internal/acpgw/cdp.go` (a CDP client), `browser.go` (the browser,
-its windows, questions), `browserhttp.go` (routes, the windows'
+Code: `internal/acpgw/cdp.go` (a CDP client), `browser.go` (the browsers,
+the windows, questions), `browserengine.go` (engines, starting a
+browser), `browserprofile.go` (profiles), `browserguard.go` (password
+guards), `browsercast.go` (the screencast), `browservideo.go` and
+`captureext/` (video), `browserhttp.go` (routes, the windows'
 WebSocket), `browsermcp.go` (the offer in session/new, the MCP endpoint,
 the stdio shim), `browsertools.go` (the tools), `browserowner.go` (who
 owns a window, below); `desk/src/browser/`, `desk/src/ident.ts`. The
 design's first way, CDP; the proxied iframe is not built.
 
-- **The browser**: one per gateway, started on first use and killed with
-  the gateway (its process group; on Linux also if the gateway dies). It
-  is found from `browser.json` in the gateway's home:
+- **The browsers**: one process per engine for throwaway windows and one
+  per open profile ("Browser engines and profiles" below), each started
+  on first use and stopped with the gateway (Browser.close, then its
+  process group; on Linux also killed if the gateway dies). They run
+  headless with CDP on a pipe (`--remote-debugging-pipe`), not a port.
+  `browser.json` in the gateway's home, every field optional:
 
-      {"command": "/path/to/chrome", "args": [], "no_sandbox": false, "cdp_url": ""}
+      {"command": "/path/to/chrome", "args": [], "no_sandbox": false, "cdp_url": "",
+       "engines": {"shell": {"command": "…"}, "chrome": {"command": "…", "args": [], "no_sandbox": false}},
+       "default": "shell", "profile_default": "chrome"}
 
-  every field optional. With no `command`: `chromium`, `chromium-browser`,
-  `google-chrome`, `google-chrome-stable`, `chrome` or
-  `chrome-headless-shell` on PATH, else Playwright's newest headless shell
-  or Chromium (`~/.cache/ms-playwright`, `~/Library/Caches/ms-playwright`
-  on a Mac). It runs headless with its profile in `<home>/browser/profile`
-  and CDP on a pipe (`--remote-debugging-pipe`), not a port.
+  A browser.json from before engines (`command`, `args`, `no_sandbox`)
+  works as it did: `command` is the throwaway engine's binary, and `args`
+  and `no_sandbox` apply to every engine that does not set its own.
   - **The sandbox**: Chromium's sandbox needs unprivileged user
     namespaces, which Ubuntu 23.10 and later restrict unless an AppArmor
     profile allows the binary (Playwright's headless shell has none). The
@@ -1191,26 +1196,37 @@ design's first way, CDP; the proxied iframe is not built.
   (`/h/<host>/browser/…` reaches another host's browser, whose localhost
   is that host's):
   - `GET /browser/windows`; `POST /browser/windows` with `{}` (a person's
-    window) or `{"agent", "sessionId"}` (that session's, made once);
+    throwaway window), `{"engine"}` (in that engine), `{"profile"}` (in
+    that profile) or `{"agent", "sessionId"}` (that session's, made once;
+    with `profile` too when the desk reopens one that was in a profile);
     `GET` and `DELETE /browser/windows/<id>` (closing closes its page and
-    context, nothing else);
-  - `GET /browser/windows/<id>/ws`: the gateway sends `{"t":"state",
+    context, nothing else; a profile's last window closes its browser);
+    `GET /browser/windows/<id>/stats` (the transport's counters: frames,
+    chunks, bytes, drops);
+  - `GET /browser/windows/<id>/ws`: the desk's first message is its
+    hello, `{"t":"hello","binary":true,"video":["avc1","vp8","vp09"]}`
+    (the codec families it decodes). The gateway sends `{"t":"state",
     url, title, loading, canGoBack, canGoForward, driver, agent?,
-    sessionId?, asks, acts, acting, width, height, gone?}` on every
-    change (`agent` and `sessionId` are its owner; `acts` counts the
-    owner's tool calls and `acting` is true while one runs), `{"t":
-    "frame", data, meta}` (a JPEG screencast frame, base64, with CDP's
-    metadata) and `{"t":"error", message}`; the desk sends `resize` (its
+    sessionId?, asks, acts, acting, width, height, profile?, engine,
+    video, pageScale, gone?}` on every change (`agent` and `sessionId` are
+    its owner; `acts` counts the owner's tool calls and `acting` is true
+    while one runs; `video`: the window can send video), `{"t":"video",
+    codec, width, height}` before video of a new configuration,
+    `{"t":"error", message}`, and the page as binary messages ("The
+    transport" below). A desk that sends no hello (another host's older
+    desk) gets `{"t":"frame", data, meta}` (a JPEG, base64, with CDP's
+    metadata) as before. The desk sends `hello`, `keyframe` (its decoder
+    needs one), `resize` (its
     tile's size, device pixel ratio, and whether it is a phone: mobile
     emulation and touch), `mouse`, `wheel`, `key`, `text` (IME and paste),
     `nav`, `back`, `forward`, `reload`, `stop`, `take`, `give`, `answer`,
     and `assign` (`{agent, sessionId}`: give the window to that session;
     empty: release it).
-  - The screencast runs while a desk watches, at the size of the tile
-    that last said its size (others show it scaled to fit), and goes at
-    the pace of the slowest desk: frames are acked once every desk has
-    sent the newest, and a frame a desk has not sent yet is replaced by
-    the next.
+  - The page goes as the screencast or as video ("The transport" below)
+    while a desk watches, at the size of the tile that last said its size
+    (others show it scaled to fit). The screencast goes at the pace of the
+    slowest desk: frames are acked once every desk has sent the newest,
+    and a frame a desk has not sent yet is replaced by the next.
   - Input and navigation reach the page only while the person drives: in
     a person's own window always; in a session's, after **Take over**,
     until **Give back**. Only http, https and about:blank load (not
@@ -1387,6 +1403,177 @@ and `BrowserChip.tsx`.
   the second session's click never reaching the first's page, Give to…,
   both agents told, Release, the claim asked and allowed, and the phone's
   title bar and browser strip.
+
+### Browser engines and profiles
+
+`internal/acpgw/browserengine.go`, `browserprofile.go`; the desk's side
+is `desk/src/browser/Profiles.tsx` and `profiles.ts`.
+
+- **Two engines, built in**: `shell`, chrome-headless-shell (light, no
+  extensions; throwaway windows by default), and `chrome`, full Google
+  Chrome run with `--headless=new` (extensions, so tab capture and video;
+  profiles by default). Each is found by itself: `shell` as
+  `chrome-headless-shell` on PATH, `/opt/chrome-headless-shell/`,
+  Playwright's newest headless shell, else a Chromium or Chrome binary;
+  `chrome` as `/opt/google/chrome/chrome`, the Mac's Google Chrome.app,
+  `google-chrome`, `google-chrome-stable`, else Chromium. `browser.json`'s
+  `engines` names other binaries for them, or other engines (which need
+  a `command`); `default` is the throwaway windows' engine and
+  `profile_default` a new profile's. An engine not found falls back to
+  the other built-in one; the windows say which engine they are in.
+- **One process per engine** for throwaway windows, each window its own
+  browser context, with the engine's data in `<home>/browser/engines/
+  <engine>` (the windows' contexts keep nothing there). **One process per
+  open profile**: a profile is a Chrome user-data directory, and Chrome
+  allows one process per directory; it starts with the profile's first
+  window and stops (Browser.close, so its cookies are written) when its
+  last window closes, and with the gateway.
+- **A profile** is `<home>/browser/profiles/<name>/` (0700):
+  `profile.json` (0600: engine, the agents allowed, extensions, created)
+  and `chrome/`, the user-data directory. Its windows share the default
+  context, so its logins, cookies and storage persist across windows,
+  closing, and gateway restarts. **It holds live logins**: on a host with
+  no OS keyring (a headless server) Chrome stores its cookies encrypted
+  with a fixed key, so anyone who can read the directory can use them.
+  The directory is private to the user the gateway runs as; nothing else
+  protects it, and the desk says so where a profile is made.
+- **Extensions only in profiles**: throwaway windows run with
+  `--disable-extensions`. A profile's `extensions` (unpacked directories)
+  are loaded at its start through CDP's `Extensions.loadUnpacked`
+  (Chrome 137 and later ignore `--load-extension` in branded Chrome).
+  dun-acp's own capture extension is loaded the same way ("The
+  transport").
+- **Routes**: `GET /browser/profiles` (the profiles, the engines and
+  whether each was found, the defaults); `POST /browser/profiles`
+  `{"name", "engine"?, "agents"?}`; `GET`, `PATCH` (`{"name"?, "engine"?,
+  "agents"?, "extensions"?}`; renaming is refused while it is open) and
+  `DELETE /browser/profiles/<name>` (its windows close, its directory is
+  deleted). Names: letters, digits, space, `_`, `.`, `-`, up to 64,
+  starting with a letter or digit.
+- **The desk**: opening a browser shows a chooser in the new tile:
+  Throwaway window (primary), Throwaway window in Chrome, the profiles,
+  and New profile… (a name; Cancel left, Create right), and Manage…:
+  rename, delete (asked: Keep it left, Delete right) and the agents that
+  may use it without asking. The URL bar starts with where the window
+  is: "Throwaway" (dashed) or the profile's name.
+- **Agents**: every browser tool takes an optional `profile`;
+  `browser_profiles` lists them and which this agent may use. A session
+  whose window is not in the profile it names gets one that is (its old
+  window let go to the person, as in a hand-over). An agent on the
+  profile's list gets it without asking; any other is asked in a window
+  of the profile (`kind: "profile"`): Refuse on the left, Always for
+  this agent, then Allow once (primary) on the right. Always adds the
+  agent to the profile's list. A watched unowned window of the profile is
+  asked about this way instead of with the plain claim; else a new window
+  of the profile asks, kept from other sessions while it does, and is
+  closed if refused. Refused, the tool says so and did nothing.
+- **A person's own Chrome** (`cdp_url`): its windows open in it as
+  before; profiles and engines are not offered then.
+
+### Password guards
+
+`internal/acpgw/browserguard.go`. What an agent's tools return never
+carries a password the person typed, as far as the page can be read:
+
+- **Guarded fields**: `type=password`; `autocomplete` of
+  `current-password`, `new-password` or `one-time-code`; and every input
+  in a form that looks like a login (it has a password input, or its
+  action, id, name or class says log in, sign in, auth, session,
+  password, OTP, 2FA or MFA): best effort, as a page can name its form
+  anything.
+- **`browser_read`** shows a guarded field by its role and name and
+  "(filled; its value is not shown: a password field)", never its value;
+  its text skips the values too. `browser_type` into one still works.
+- **`browser_screenshot`** paints over every filled guarded field (a
+  password's dots still tell its length; a one-time code and a login
+  form's other fields show in clear) and says how many it painted over. The
+  screencast and video the person sees are not painted.
+- **`browser_eval`** stays asked first; the question warns when a filled
+  guarded field is on the page, since script can read it.
+
+### The transport: screencast and video
+
+`internal/acpgw/browsercast.go`, `browservideo.go`, `captureext/`;
+`desk/src/browser/stream.ts`.
+
+- **Binary frames**: a screencast frame goes as a binary WebSocket
+  message, `1`, a u32 length, CDP's metadata (JSON), then the JPEG as it
+  came, not base64 in JSON (a third fewer bytes, no parse of a large
+  string). A video chunk: `2`, flags (1: a keyframe), an f64 timestamp
+  (µs), the chunk. The desk shows the JPEG in its `img` from a blob URL,
+  and the video on a canvas.
+- **Adaptive screencast**: JPEG quality 60 while the page moves; when
+  frames queue (three dropped within a second, or a desk taking over
+  150 ms to send one) it restarts at 35 until the next motion. ~300 ms
+  after the last frame a sharp frame (a screenshot at 85) replaces it
+  (Chrome's screenshot makes one more screencast frame, which is
+  swallowed). Frames are capped at the tile's device pixels.
+- **Video**, in windows of a profile on the `chrome` engine, for desks
+  whose browser decodes it (WebCodecs): dun-acp's capture extension
+  (`captureext/`, embedded in the binary, written to
+  `<home>/browser/capture-ext` and loaded with `Extensions.loadUnpacked`;
+  its key pins its id, which is allow-listed with
+  `--allowlisted-extension-id` so `chrome.tabCapture` needs no gesture)
+  runs a page in the profile's browser that connects back to the gateway
+  (`/browser/capture`, its origin and a one-time secret checked). Per
+  window it captures the tab (`tabCapture.getMediaStreamId`, the tab
+  found from CDP's target id by `chrome.debugger.getTargets`), at the
+  window's device pixels, encodes with WebCodecs' `VideoEncoder` (the
+  first family the desks decode, best first: H.264 Annex B, VP8, VP9;
+  realtime, a per-frame quantizer where the encoder takes it, else
+  variable bitrate), and sends chunks; the gateway relays them to the
+  desks on video. Input frames are dropped while the encoder is behind;
+  ~300 ms after motion stops the last frame is encoded again sharp.
+- **Keyframes and backpressure**: a desk starts at a keyframe, dropping
+  deltas until one comes, and asks for one (`keyframe`, at most every
+  half second) after a decoder error or a new configuration. A desk
+  whose queue passes 45 chunks or 4 MB drops its queue and waits for a
+  keyframe, which the gateway asks the encoder for; the extension drops
+  and forces a keyframe when its own socket backs up. A desk whose
+  decoder keeps failing goes back to the screencast (`hello` with no
+  video); a window whose capture fails goes back to the screencast for
+  good. Throwaway windows, the `shell` engine and a person's own Chrome
+  have the screencast only (tab capture cannot see a window in a created
+  browser context).
+- **Measured** (`browsermeasure_test.go`, `DUN_ACP_MEASURE=1`; a
+  1280x800 window, a page with a moving box and a long text, scrolled
+  continuously by wheel events, idle; latency: a click to the first
+  frame or chunk after it, median; this machine, software encoding):
+
+  | | idle B/s | scrolling B/s | msg/s | latency |
+  |-|-|-|-|-|
+  | before: JSON base64, q70, shell | 0 | 8.9 MB/s | 58.5 | 32 ms |
+  | screencast, shell (throwaway) | 0 | 5.4 MB/s | 54.0 | 43 ms |
+  | screencast, chrome (profile) | 0 | 5.7 MB/s | 57.2 | 41 ms |
+  | video H.264, chrome (profile) | 0 | 748 KB/s | 29.8 | 37 ms |
+  | video VP8, chrome (profile) | 0 | 705 KB/s | 29.8 | 29 ms |
+  | video VP9, chrome (profile) | 0 | 3.3 MB/s | 29.5 | 35 ms |
+
+  Idle is nothing on every path (no frames while nothing changes, after
+  the one sharp frame). Video is ~30 fps (tab capture's rate) at about
+  an eighth of the screencast's bytes; VP9 from Chrome's software
+  encoder is several times H.264's and VP8's, so the desk offers it last.
+  Latency is the same within noise.
+- **Tests**: `browserprofile_test.go`: engines chosen and falling back,
+  a legacy browser.json; a profile made (0700), one process per profile,
+  a cookie kept across closing its window and a gateway restart, renaming
+  refused while open, deleting; an agent asked for a profile (refused,
+  then always), then not asked, a watched window of the profile asked
+  about as the profile and allowed once; password guards on a real login
+  page (read, screenshot painted, eval's question); binary frames and the
+  JSON fallback; video chunks from a keyframe on and a keyframe on
+  request; the extension's id from its key. `desk/src/browser/
+  stream.test.ts`: frames parsed, the video sink's keyframe rules,
+  decoder errors, codec probing, profile names. Checked end to end in
+  headless Chrome (a gateway with the fake agent, both engines): the
+  chooser, a throwaway window on the shell (binary screencast), a new
+  profile on Chrome showing video on the canvas (not blank), logging in
+  to a local page by clicks and keys on the video, the throwaway window
+  not logged in, an agent asked for the profile (Always), its read and
+  screenshot not showing the password it typed, the profile's browser
+  stopping with its last window, reopening still logged in, a gateway
+  restart and still logged in with video, the manager, and the window on
+  a phone (390x844) as video.
 
 Not yet: the proxied iframe; downloads, file choosers and pop-up windows
 (a page's `window.open` makes a page no window shows); several pages
