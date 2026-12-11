@@ -45,6 +45,8 @@ type logHeader struct {
 	AgentSessionID string          `json:"agentSessionId,omitempty"` // the agent's, when a rebuild gave it another
 	Cwd            string          `json:"cwd,omitempty"`
 	Info           json.RawMessage `json:"info,omitempty"` // session/new's result less sessionId
+	// Agent is the install the session started on (pin.go).
+	Agent *agentPin `json:"agent,omitempty"`
 }
 
 // logStore is an agent's logs: <Home>/logs/<agent>/<session>.jsonl. Off
@@ -161,7 +163,7 @@ func writeLog(path string, s *session, logf func(string, ...any)) (*logFile, err
 		return nil, err
 	}
 	lf := &logFile{path: path, f: f, w: bufio.NewWriterSize(f, 64<<10), logf: logf}
-	hdr, _ := json.Marshal(logHeader{Version: 1, SessionID: s.id, AgentSessionID: s.agentID, Cwd: s.cwd, Info: s.info})
+	hdr, _ := json.Marshal(logHeader{Version: 1, SessionID: s.id, AgentSessionID: s.agentID, Cwd: s.cwd, Info: s.info, Agent: s.pin})
 	_, _ = lf.w.Write(append(hdr, '\n'))
 	for _, m := range s.log {
 		b := m.bytes()

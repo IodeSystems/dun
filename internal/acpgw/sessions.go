@@ -56,7 +56,8 @@ func (s *Server) loggedSessions() []loggedSession {
 		fi          fs.FileInfo
 	}
 	var files []file
-	for _, n := range s.names {
+	for _, a := range s.agentList() {
+		n := a.Name
 		dir := filepath.Join(s.Home, "logs", n)
 		ents, _ := os.ReadDir(dir)
 		for _, e := range ents {
@@ -78,7 +79,7 @@ func (s *Server) loggedSessions() []loggedSession {
 			continue
 		}
 		row.Agent, row.Updated, row.Size = f.agent, f.fi.ModTime(), f.fi.Size()
-		a := s.agents[f.agent]
+		a := s.agent(f.agent)
 		a.mu.Lock()
 		row.Live = a.sessions[row.SessionID] != nil
 		a.mu.Unlock()

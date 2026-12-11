@@ -152,13 +152,8 @@ func (h *msgHub) who(ctx context.Context, agent, sid string) []msgEntry {
 		}
 	}
 	byID := map[string]int{}
-	agents := make([]string, 0, len(h.s.agents))
-	for n := range h.s.agents {
-		agents = append(agents, n)
-	}
-	sort.Strings(agents)
-	for _, an := range agents {
-		a := h.s.agents[an]
+	for _, a := range h.s.agentList() {
+		an := a.Name
 		a.mu.Lock()
 		dun := a.isDun()
 		ids := make([]string, 0, len(a.sessions))
@@ -297,7 +292,7 @@ func (h *msgHub) send(ctx context.Context, agent, sid, to, text string, noWake b
 	if e.Where == "dund" {
 		return h.sendDund(ctx, from, e, text, noWake, wait)
 	}
-	a := h.s.agents[e.Agent]
+	a := h.s.agent(e.Agent)
 	if a == nil {
 		return sendResult{}, fmt.Errorf("no agent %s", e.Agent)
 	}
@@ -770,7 +765,7 @@ func (l *dundListener) run() {
 			l.mu.Unlock()
 			if ch != nil {
 				ch <- p.Text
-			} else if a := l.h.s.agents[l.agent]; a != nil {
+			} else if a := l.h.s.agent(l.agent); a != nil {
 				go func(from, text string) {
 					_, err := a.deliver(context.Background(), l.sid, dundSender(from), text, false, 0, l.name)
 					if err != nil {

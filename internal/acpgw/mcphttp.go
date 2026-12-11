@@ -62,7 +62,7 @@ func (s *Server) serveMCPConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		agent, sid, cwd := q.Get("agent"), q.Get("session"), q.Get("cwd")
 		if agent != "" && sid != "" {
-			if a := s.agents[agent]; a != nil {
+			if a := s.agent(agent); a != nil {
 				a.mu.Lock()
 				if ss := a.sessions[sid]; ss != nil && cwd == "" {
 					cwd = ss.cwd
@@ -136,7 +136,7 @@ func (s *Server) serveMCPConfig(w http.ResponseWriter, r *http.Request) {
 			next.Path = dir
 		case "session":
 			agent, sid := q.Get("agent"), q.Get("session")
-			if s.agents[agent] == nil || sid == "" {
+			if s.agent(agent) == nil || sid == "" {
 				http.Error(w, "agent and session: a session of one of this host's agents", http.StatusBadRequest)
 				return
 			}
@@ -179,17 +179,18 @@ func (s *Server) serveMCPConfig(w http.ResponseWriter, r *http.Request) {
 // mcpChanged reloads the live sessions whose servers or instructions a
 // change touched.
 func (s *Server) mcpChanged() {
-	for _, n := range s.names {
-		go s.agents[n].reloadIfChanged()
+	for _, a := range s.agentList() {
+		go a.reloadIfChanged()
 	}
 }
 
 // scanLogHeader is a logged session's folder, "" when it has no log.
 func scanLogHeader(s *Server, agent, sid string) (string, error) {
-	if s.Home == "" || s.agents[agent] == nil {
+	a := s.agent(agent)
+	if s.Home == "" || a == nil {
 		return "", nil
 	}
-	row, ok := scanLog(s.agents[agent].logs.path(sid))
+	row, ok := scanLog(a.logs.path(sid))
 	if !ok {
 		return "", nil
 	}

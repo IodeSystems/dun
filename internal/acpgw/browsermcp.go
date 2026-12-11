@@ -181,7 +181,7 @@ func (h *browserHub) announceTo(agent, sid, id, reason string) {
 	if agent == "" || h.s == nil {
 		return
 	}
-	a := h.s.agents[agent]
+	a := h.s.agent(agent)
 	if a == nil {
 		return
 	}

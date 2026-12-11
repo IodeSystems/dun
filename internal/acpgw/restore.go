@@ -28,6 +28,13 @@ func (a *Agent) restore(c peer, m msg) bool {
 	if sid == "" || !a.logs.on() {
 		return false
 	}
+	accept, from := loadOverride(m) // pin.go
+	if from != "" && from != a.Name && a.reg != nil {
+		if err := a.reg.moveSession(from, a.Name, sid); err != nil {
+			c.send(errorResponse(m["id"], codeInvalidRequest, err.Error()))
+			return true
+		}
+	}
 	// waits for a restore under way; false when the session is held.
 	queued := func() (bool, bool) {
 		s := a.sessions[sid]
@@ -58,6 +65,15 @@ func (a *Agent) restore(c peer, m msg) bool {
 	if held, took := queued(); held {
 		return took
 	}
+	pin := saved.hdr.Agent
+	if accept {
+		pin = nil // pinned again to what runs it now
+	}
+	exe, perr := a.pinExe(pin)
+	if perr != nil {
+		c.send(errResponse(m["id"], perr))
+		return true
+	}
 	if a.initRes == nil {
 		c.send(errorResponse(m["id"], codeInternal, "the agent is not running"))
 		return true
@@ -72,11 +88,12 @@ func (a *Agent) restore(c peer, m msg) bool {
 		s.cwd = paramCwd(m)
 	}
 	s.info = nil
+	s.pin = pin
 	s.restoring = &restoring{saved: saved, mcpServers: p.MCPServers}
 	s.attach(c)
-	proc, err := a.procFor(sid, s.cwd)
+	proc, err := a.procForExe(sid, s.cwd, exe)
 	if err != nil {
-		a.restoreFailed(s, c, m["id"], errorResponse(nil, codeInternal, err.Error()))
+		a.restoreFailed(s, c, m["id"], errResponse(nil, err))
 		return true
 	}
 	a.onReadyLocked(proc, func(err error) {
@@ -88,6 +105,13 @@ func (a *Agent) restore(c peer, m msg) bool {
 			if proc != a.proc {
 				a.stopProc(proc)
 			}
+			return
+		}
+		if err := a.pinCheck(pin, proc); err != nil {
+			if proc != a.proc {
+				a.stopProc(proc)
+			}
+			a.restoreFailed(s, c, m["id"], errResponse(nil, err))
 			return
 		}
 		if proc != a.proc {
@@ -193,6 +217,9 @@ func (a *Agent) restored(o *outReq, m msg) {
 	}
 	s.info = infoOf(m["result"])
 	s.proc = o.proc
+	if s.pin == nil {
+		s.pin = a.pinOf(o.proc) // pin.go
+	}
 	s.inlineHash, s.instrHash = o.setup.inlineHash, hashOf(o.setup.instr)
 	s.instrPending = true
 	waiters := s.restoring.waiters

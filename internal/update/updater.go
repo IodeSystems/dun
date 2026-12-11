@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"time"
 
@@ -322,6 +323,66 @@ func (u *Updater) Switch(ctx context.Context) (Result, error) {
 	res.Staged, res.To, res.Summary = true, a.Version, m.Summary
 	return res, nil
 }
+
+// InstallNew installs the newest release's Artifact at dst(its version), a
+// file of its own per version, never over one that may be running: the way
+// dun-acp keeps the dun it manages (docs/dun-acp.md "Agents on a host").
+// Every check RunNow makes is made: the manifest's signature with Keys (and
+// a next key endorsed before), the replay refusals, the archive's size and
+// sha256. Current is the version installed now ("" when none is): the same
+// version installs nothing, an older one is refused as a downgrade. dst's
+// folder is made (0755). The version is checked with SafeVersion before it
+// names a path.
+func (u *Updater) InstallNew(ctx context.Context, dst func(version string) string) (Result, error) {
+	sf := StateFile(u.Home)
+	st := loadState(sf)
+	res := Result{Checked: true, From: u.Current}
+	var cur *Version
+	if u.Current != "" {
+		v, err := ParseVersion(u.Current)
+		if err != nil {
+			return res, fmt.Errorf("the installed %s: %w", u.artifact(), err)
+		}
+		cur = &v
+	}
+	m, err := u.verified(ctx, &st, sf, nil)
+	if err != nil {
+		return res, err
+	}
+	name := u.artifact()
+	a, file, ok := m.File(name, u.Platform)
+	if !ok {
+		return res, fmt.Errorf("release %s has no %s for %s", m.Version, name, u.Platform)
+	}
+	av, err := ParseVersion(a.Version)
+	if err != nil || !SafeVersion(a.Version) {
+		return res, &VerifyError{fmt.Sprintf("%s's version %q is not a release version", name, a.Version)}
+	}
+	if cur != nil {
+		switch c := av.Compare(*cur); {
+		case c == 0:
+			return res, nil
+		case c < 0:
+			return res, &VerifyError{fmt.Sprintf("the manifest offers %s %s, older than the installed %s: a downgrade is refused", name, a.Version, u.Current)}
+		}
+	}
+	path := dst(a.Version)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return res, err
+	}
+	if _, err := u.Fetch.Install(ctx, file, name, path); err != nil {
+		return res, err
+	}
+	res.Staged, res.To, res.Summary = true, a.Version, m.Summary
+	return res, nil
+}
+
+// SafeVersion: v is a release version made only of what a file name may
+// hold (vMAJOR.MINOR.PATCH, a pre-release of letters, digits, '.' and '-'),
+// so it may name a folder.
+func SafeVersion(v string) bool { return safeVersion.MatchString(v) }
+
+var safeVersion = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]{0,63})?$`)
 
 // Latest fetches and verifies the newest release's manifest at url, with the
 // keys this build trusts and any next key endorsed before (in StateFile), and

@@ -32,6 +32,9 @@ const MaxBinary = 512 << 20
 type Fetcher struct {
 	Client    *http.Client
 	AllowHTTP bool
+	// Progress, when set, is told how much of an archive has come in
+	// (done of total bytes) as Install downloads it.
+	Progress func(done, total int64)
 }
 
 func (f *Fetcher) client() *http.Client {
@@ -99,7 +102,11 @@ func (f *Fetcher) Install(ctx context.Context, file File, entry, dst string) (st
 		return "", err
 	}
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(archive, h), io.LimitReader(body, file.Size+1))
+	var w io.Writer = io.MultiWriter(archive, h)
+	if f.Progress != nil {
+		w = &progressWriter{w: w, total: file.Size, f: f.Progress}
+	}
+	n, err := io.Copy(w, io.LimitReader(body, file.Size+1))
 	body.Close()
 	if err != nil {
 		return "", fmt.Errorf("download %s: %w", file.URL, err)
@@ -117,6 +124,21 @@ func (f *Fetcher) Install(ctx context.Context, file File, entry, dst string) (st
 		return "", err
 	}
 	return dst, nil
+}
+
+// progressWriter reports the bytes written through it.
+type progressWriter struct {
+	w     io.Writer
+	done  int64
+	total int64
+	f     func(done, total int64)
+}
+
+func (p *progressWriter) Write(b []byte) (int, error) {
+	n, err := p.w.Write(b)
+	p.done += int64(n)
+	p.f(p.done, p.total)
+	return n, err
 }
 
 // extract copies the regular file named entry (at the archive's top, or in

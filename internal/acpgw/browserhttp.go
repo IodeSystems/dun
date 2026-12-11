@@ -77,7 +77,7 @@ func (s *Server) serveBrowser(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "a JSON object: {} or {\"agent\", \"sessionId\"}", http.StatusBadRequest)
 				return
 			}
-			if req.Agent != "" && (s.agents[req.Agent] == nil || req.SessionID == "") {
+			if req.Agent != "" && (s.agent(req.Agent) == nil || req.SessionID == "") {
 				http.Error(w, "no such agent, or no sessionId", http.StatusBadRequest)
 				return
 			}

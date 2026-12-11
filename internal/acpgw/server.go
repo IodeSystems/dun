@@ -58,9 +58,19 @@ type Server struct {
 
 	oidc *signIn // signin.go; nil: sign-in is off
 
+	cfg Config // agents.json
+	// The agents served, by name, and their names in order: agents.json's
+	// and, with detection, those found on the host (agents.go). Read with
+	// agent() and agentList().
+	amu    sync.RWMutex
+	agents map[string]*Agent
+	names  []string
+	// Detection (agents.go); nil det: off, agents.json's only.
+	dmu     sync.Mutex
+	det     *detection
+	managed *Managed
+
 	mu       sync.Mutex
-	agents   map[string]*Agent
-	names    []string
 	hub      *fileHub    // the file API's (files.go)
 	terms    *termHub    // agents' terminals and the person's shells (term.go, shell.go)
 	browsers *browserHub // cobrowsing (browser.go)
@@ -79,7 +89,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
-	s := &Server{Token: token, Logf: logf, agents: map[string]*Agent{}, names: cfg.Names(), LogDays: DefaultLogDays}
+	s := &Server{Token: token, Logf: logf, cfg: cfg, agents: map[string]*Agent{}, LogDays: DefaultLogDays}
 	s.hub = newFileHub(s.roots, logf)
 	s.terms = newTermHub(logf)
 	s.browsers = newBrowserHub(s)
@@ -89,13 +99,8 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.tools = &toolsDir{home: home}
 	s.msg = newMsgHub(s)
 	s.mcpx.msg = s.msg
-	for _, n := range s.names {
-		s.agents[n] = newAgent(n, cfg.Agents[n], logf)
-		s.agents[n].files = s.hub
-		s.agents[n].terms = s.terms
-		s.agents[n].browser = s.browsers
-		s.agents[n].store, s.agents[n].mcpx, s.agents[n].tools = s.mcpStore, s.mcpx, s.tools
-		s.agents[n].logs = &logStore{home: func() string { return s.Home }, agent: n, logf: logf}
+	for _, n := range cfg.Names() {
+		s.addAgentLocked(n, cfg.Agents[n])
 	}
 	s.Name, _ = DefaultName()
 	if s.Name == "" {
@@ -105,6 +110,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	// relayed to another host at /h/<host>/… (hosts.go). A new one is one
 	// line here (docs/dun-acp.md "Adding a host-scoped route").
 	s.hostRoute("/agents", s.serveAgents)
+	s.hostRoute("/agents/", s.serveAgentsAction) // agents.go
 	s.hostRoute("/a/", s.serveACPRoute)
 	s.hostRoute("/fs/", s.serveFiles)
 	s.hostRoute("/sessions", s.serveSessions) // sessions.go
@@ -226,6 +232,18 @@ type AgentInfo struct {
 	Name    string          `json:"name"`
 	Running bool            `json:"running"`
 	Init    json.RawMessage `json:"initialize,omitempty"` // the agent's initialize answer, once it ran
+	// With detection (agents.go): what it is and where it came from.
+	Kind    string `json:"kind,omitempty"`
+	Title   string `json:"title,omitempty"`   // its agentInfo's title or name
+	Version string `json:"version,omitempty"` // its agentInfo's version
+	Path    string `json:"path,omitempty"`
+	Source  string `json:"source,omitempty"` // agents.json, PATH, managed
+	Label   string `json:"label,omitempty"`  // "dun v0.19.0-27 · ~/.local/bin (source build)"
+	Build   string `json:"build,omitempty"`
+	Default bool   `json:"default,omitempty"` // New session's
+	Error   string `json:"error,omitempty"`   // an agents.json agent that did not verify
+	Setup   string `json:"setup,omitempty"`   // what it needs first ("dun needs a model: …")
+	Docs    string `json:"docs,omitempty"`
 }
 
 // agentsAnswer is /agents' answer.
@@ -236,28 +254,32 @@ type agentsAnswer struct {
 	Agents      []AgentInfo `json:"agents"`
 	Version     string      `json:"version,omitempty"` // this dun-acp's
 	Release     bool        `json:"release,omitempty"` // a signed release's build
+	detectAnswer
 }
 
 func (s *Server) serveAgents(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.gate(w, r); !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, s.agentsAnswer())
+	writeJSON(w, http.StatusOK, s.agentsAnswer(r.Context()))
 }
 
-func (s *Server) agentsAnswer() agentsAnswer {
+func (s *Server) agentsAnswer(ctx context.Context) agentsAnswer {
 	home, _ := os.UserHomeDir()
 	out := agentsAnswer{RFDRevision: RFDRevision, Host: s.Name, Home: home, Agents: []AgentInfo{}, Version: s.Version, Release: s.Release}
-	for _, n := range s.names {
-		a := s.agents[n]
+	for _, a := range s.agentList() {
+		if a.isGone() {
+			continue // kept for its sessions; not offered
+		}
 		a.mu.Lock()
-		info := AgentInfo{Name: n, Running: len(a.procs) > 0}
+		info := AgentInfo{Name: a.Name, Running: len(a.procs) > 0}
 		if a.initRes != nil {
 			info.Init = withLoadSession(a.initRes)
 		}
 		a.mu.Unlock()
 		out.Agents = append(out.Agents, info)
 	}
+	s.fillDetection(ctx, &out)
 	return out
 }
 
@@ -275,7 +297,7 @@ func (s *Server) serveACPRoute(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) serveACP(w http.ResponseWriter, r *http.Request, name string) {
-	a := s.agents[name]
+	a := s.agent(name)
 	if a == nil {
 		http.NotFound(w, r)
 		return
@@ -314,7 +336,7 @@ func newConnID() string {
 
 // Close stops every agent.
 func (s *Server) Close() {
-	for _, a := range s.agents {
+	for _, a := range s.agentList() {
 		a.Stop()
 	}
 	s.hub.close()

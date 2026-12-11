@@ -56,15 +56,20 @@ type Agent struct {
 	Name    string
 	cfg     AgentConfig
 	logf    func(string, ...any)
-	logs    *logStore   // its sessions' logs on disk (logs.go); nil keeps none
-	files   *fileHub    // answers the agent's fs/* (fsagent.go)
-	terms   *termHub    // answers its terminal/* (term.go)
-	browser *browserHub // the browser offered to its sessions (browsermcp.go)
-	store   *mcpStore   // MCP servers and rules (mcpconfig.go); nil: none
-	mcpx    *mcpxHub    // the mcpx socket (mcpx.go); nil: none
-	tools   *toolsDir   // dunctl for agents' PATH (procenv.go)
+	logs    *logStore     // its sessions' logs on disk (logs.go); nil keeps none
+	files   *fileHub      // answers the agent's fs/* (fsagent.go)
+	terms   *termHub      // answers its terminal/* (term.go)
+	browser *browserHub   // the browser offered to its sessions (browsermcp.go)
+	store   *mcpStore     // MCP servers and rules (mcpconfig.go); nil: none
+	mcpx    *mcpxHub      // the mcpx socket (mcpx.go); nil: none
+	tools   *toolsDir     // dunctl for agents' PATH (procenv.go)
+	reg     agentRegistry // the gateway's other agents (agents.go, pin.go); nil: none
 
 	mu sync.Mutex
+	// gone: no longer found on the host (agents.go): its live sessions run
+	// on; nothing new starts. label and version are its detection's.
+	gone           bool
+	label, version string
 	// proc is the process that answered the desks' initialize: with
 	// "shared", the one every session runs in; else one that runs no
 	// session, kept a little for a request that names none.
@@ -121,6 +126,9 @@ type inReq struct {
 }
 
 type session struct {
+	// pin is the install it started on (pin.go); nil: none kept (a log
+	// from before pins, the shared process).
+	pin       *agentPin
 	id        string          // the desk's
 	agentID   string          // the agent's, when it differs (process.sids)
 	cwd       string          // its working directory: the root of its files
@@ -207,6 +215,9 @@ type process struct {
 
 	stopping bool // stopped on purpose (idle, a reload, the gateway's close)
 	last     time.Time
+
+	exe     string // the file it runs
+	version string // its initialize's agentInfo.version
 }
 
 func newAgent(name string, cfg AgentConfig, logf func(string, ...any)) *Agent {
@@ -236,6 +247,14 @@ func idKey(id json.RawMessage) string { return string(id) }
 func (a *Agent) initialize(ctx context.Context, c peer, params json.RawMessage) (json.RawMessage, error) {
 	a.mu.Lock()
 	a.peers[c] = true
+	if a.gone && a.initRes == nil {
+		// Nothing to start: the desk is answered so it can reach its
+		// sessions, and each is told its install is gone (pin.go).
+		a.mu.Unlock()
+		b, _ := json.Marshal(map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"loadSession": true},
+			"agentInfo": map[string]any{"name": a.Name}, "_meta": map[string]any{"dunacp/gone": true}})
+		return b, nil
+	}
 	if a.initParams == nil {
 		a.initParams = params
 	}
@@ -328,8 +347,17 @@ func gatewayInitParams(params json.RawMessage) json.RawMessage {
 // cwd is its folder and sid its id ("" for a new one): the process gets
 // that session's environment. a.mu is held.
 func (a *Agent) spawn(cwd, sid string, own bool) (*process, error) {
+	return a.spawnExe(cwd, sid, own, "")
+}
+
+// spawnExe is spawn running exe ("" the agent's command): a pinned
+// session's own file (pin.go).
+func (a *Agent) spawnExe(cwd, sid string, own bool, exe string) (*process, error) {
 	if a.closed {
 		return nil, errors.New("the gateway is stopping")
+	}
+	if a.gone && exe == "" {
+		return nil, a.pinErr("gone", agentPin{ID: a.Name}, "")
 	}
 	p := &process{done: make(chan struct{}), errDone: make(chan struct{}), sids: map[string]string{}, last: time.Now()}
 	args := a.cfg.Args
@@ -350,8 +378,13 @@ func (a *Agent) spawn(cwd, sid string, own bool) (*process, error) {
 		p.termEnv = a.sessionEnv(p.token, sock)
 		p.instr = st.instr
 	}
-	cmd := exec.Command(a.cfg.Command, args...)
+	command := a.cfg.Command
+	if exe != "" {
+		command = exe
+	}
+	cmd := exec.Command(command, args...)
 	cmd.Env = env
+	p.exe = cmd.Path
 	if own && cwd != "" {
 		if fi, err := os.Stat(cwd); err == nil && fi.IsDir() {
 			cmd.Dir = cwd
@@ -420,10 +453,24 @@ func (a *Agent) spawn(cwd, sid string, own bool) (*process, error) {
 		if err == nil && a.initRes == nil {
 			a.initRes = res["result"]
 		}
+		if err == nil {
+			p.version = agentVersion(res["result"])
+		}
 		a.procReady(p, err)
 		a.mu.Unlock()
 	}()
 	return p, nil
+}
+
+// agentVersion is an initialize answer's agentInfo.version.
+func agentVersion(res json.RawMessage) string {
+	var r struct {
+		Info struct {
+			Version string `json:"version"`
+		} `json:"agentInfo"`
+	}
+	_ = json.Unmarshal(res, &r)
+	return r.Info.Version
 }
 
 // procReady settles p's initialize and runs what waited on it. a.mu is
@@ -453,8 +500,13 @@ func (a *Agent) onReadyLocked(p *process, f func(error)) {
 // procFor is the process a session (in cwd) runs in: a new one of its
 // own, or the shared one (started when none runs). a.mu is held.
 func (a *Agent) procFor(sid, cwd string) (*process, error) {
+	return a.procForExe(sid, cwd, "")
+}
+
+// procForExe is procFor running exe for a session of its own (pin.go).
+func (a *Agent) procForExe(sid, cwd, exe string) (*process, error) {
 	if !a.shared() {
-		return a.spawn(cwd, sid, true)
+		return a.spawnExe(cwd, sid, true, exe)
 	}
 	if a.proc != nil && !a.proc.stopping {
 		return a.proc, nil
@@ -675,6 +727,9 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 	method, sid := m.method(), m.sessionID()
 	if method == "session/load" {
 		if s := a.sessions[sid]; s != nil && s.info != nil {
+			if accept, _ := loadOverride(m); accept && s.proc == nil {
+				s.pin = nil // its next process pins it as the install is now
+			}
 			a.reattach(c, s, m["id"])
 			return
 		}
@@ -715,7 +770,7 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 		if a.proc == nil {
 			var err error
 			if a.proc, err = a.spawn("", "", false); err != nil {
-				c.send(errorResponse(m["id"], codeInternal, err.Error()))
+				c.send(errResponse(m["id"], err))
 				return
 			}
 		}
@@ -770,7 +825,7 @@ func (a *Agent) newSession(c peer, m msg) {
 	cwd := paramCwd(m)
 	p, err := a.spawn(cwd, "", true)
 	if err != nil {
-		c.send(errorResponse(m["id"], codeInternal, err.Error()))
+		c.send(errResponse(m["id"], err))
 		return
 	}
 	a.onReadyLocked(p, func(err error) {
@@ -797,7 +852,7 @@ func (a *Agent) loadSession(c peer, m msg) {
 	sid, cwd := m.sessionID(), paramCwd(m)
 	p, err := a.spawn(cwd, sid, true)
 	if err != nil {
-		c.send(errorResponse(m["id"], codeInternal, err.Error()))
+		c.send(errResponse(m["id"], err))
 		return
 	}
 	p.sids[sid] = sid
@@ -1019,6 +1074,9 @@ func (a *Agent) answered(o *outReq, m msg) {
 		s.inlineHash, s.instrHash = o.setup.inlineHash, hashOf(o.setup.instr)
 		if o.method == "session/new" {
 			s.instrPending = true
+		}
+		if s.pin == nil {
+			s.pin = a.pinOf(o.proc) // pin.go
 		}
 		if a.peers[o.from] {
 			s.attach(o.from)
@@ -1255,7 +1313,12 @@ func (a *Agent) wake(s *session, why string) {
 		return
 	}
 	s.waking = true
-	p, err := a.procFor(s.id, s.cwd)
+	exe, err := a.pinExe(s.pin) // pin.go: the file it started on
+	if err != nil {
+		a.wakeFailed(s, err)
+		return
+	}
+	p, err := a.procForExe(s.id, s.cwd, exe)
 	if err != nil {
 		a.wakeFailed(s, err)
 		return
@@ -1270,6 +1333,13 @@ func (a *Agent) wake(s *session, why string) {
 			if p != a.proc {
 				a.stopProc(p)
 			}
+			return
+		}
+		if err := a.pinCheck(s.pin, p); err != nil {
+			if p != a.proc {
+				a.stopProc(p)
+			}
+			a.wakeFailed(s, err)
 			return
 		}
 		if agentLoads(a.initRes) {
@@ -1380,8 +1450,12 @@ func (a *Agent) woke(o *outReq, m msg) {
 	s.inlineHash, s.instrHash = o.setup.inlineHash, hashOf(o.setup.instr)
 	s.instrPending = true
 	a.adopt(p, s)
-	if o.method == "session/new" {
-		a.startLog(s) // the header has the agent's new id
+	repin := s.pin == nil && a.pinOf(p) != nil
+	if repin {
+		s.pin = a.pinOf(p) // accepted as the install is now (pin.go)
+	}
+	if o.method == "session/new" || repin {
+		a.startLog(s) // the header has the agent's new id, and the pin
 	}
 	if note != "" {
 		how := "reloaded"
@@ -1405,15 +1479,21 @@ func (a *Agent) woke(o *outReq, m msg) {
 func (a *Agent) wakeFailed(s *session, err error) {
 	s.waking, s.loading = false, false
 	a.logf("dun-acp: %s: session %s could not be brought back: %v", a.Name, s.id, err)
-	a.failPending(s, err.Error())
+	a.failPendingErr(s, err)
 }
 
 func (a *Agent) failPending(s *session, why string) {
+	a.failPendingErr(s, errors.New(why))
+}
+
+// failPendingErr answers what waited on s with err (a pinError with its
+// data).
+func (a *Agent) failPendingErr(s *session, err error) {
 	pending := s.pending
 	s.pending = nil
 	for _, q := range pending {
 		if q.m.isRequest() && a.peers[q.c] {
-			q.c.send(errorResponse(q.m["id"], codeInternal, why))
+			q.c.send(errResponse(q.m["id"], err))
 		}
 	}
 }

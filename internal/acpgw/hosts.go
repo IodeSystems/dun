@@ -384,7 +384,7 @@ func (s *Server) serveHosts(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.gate(w, r); !ok {
 		return
 	}
-	ans := s.agentsAnswer()
+	ans := s.agentsAnswer(r.Context())
 	out := make([]HostStatus, 1+len(s.remoteNames))
 	out[0] = HostStatus{Name: s.Name, Self: true, Reachable: true, RFDRevision: ans.RFDRevision, Home: ans.Home, Agents: ans.Agents, Version: ans.Version, Release: ans.Release}
 	var wg sync.WaitGroup

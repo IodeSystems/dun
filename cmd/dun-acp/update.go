@@ -20,7 +20,8 @@ import (
 )
 
 // dun-acp update: a release build installs the newest signed release of
-// itself (docs/relay.md "Updating"). It is dun's own update
+// itself (docs/relay.md "Updating"), and any build updates the dun it
+// manages (agentscmd.go) from the same release, first. It is dun's own update
 // (internal/update): the manifest dun's releases publish, its minisign
 // signature checked with the key compiled in (and a key_next it endorsed),
 // a replayed or older manifest refused, the platform's dun-acp archive
@@ -99,6 +100,8 @@ func updateCmd(dir string, args []string) error {
 		return err
 	}
 	rs := newRestarter()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	if *rollback {
 		if err := update.Rollback(exe); err != nil {
 			return err
@@ -106,12 +109,13 @@ func updateCmd(dir string, args []string) error {
 		note(dir, "rolled back %s to the previous build (kept: the one rolled back from, at %s%s); an update timer installs the newest release again on its next run", exe, exe, update.PrevSuffix)
 		return rs.after(dir, *mode, *unit)
 	}
+	// The managed dun first: a restart onto a new dun-acp may end this
+	// process (--restart exit).
+	updateManaged(ctx, dir, *check)
 	u, err := acpUpdater(dir, exe)
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	if *check {
 		v, newer, err := u.Available(ctx)
 		if err != nil {
@@ -152,6 +156,7 @@ func updateCmd(dir string, args []string) error {
 			return nil
 		case <-time.After(w.every):
 		}
+		updateManaged(ctx, dir, false)
 	}
 }
 

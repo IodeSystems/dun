@@ -279,7 +279,7 @@ func (h *browserHub) claim(ctx context.Context, b mcpBinding, want *string) (*bw
 // the person still has it).
 func (h *browserHub) assign(w *bwin, agent, sid string) error {
 	if agent != "" {
-		a := h.s.agents[agent]
+		a := h.s.agent(agent)
 		if a == nil || sid == "" {
 			return fmt.Errorf("no session %s of %s to give the window to", sid, agent)
 		}

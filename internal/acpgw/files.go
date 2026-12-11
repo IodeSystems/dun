@@ -182,8 +182,8 @@ func writeText(real, content string) (string, error) {
 func (s *Server) roots() []string {
 	seen := map[string]bool{}
 	var out []string
-	for _, n := range s.names {
-		for _, r := range s.agents[n].roots() {
+	for _, a := range s.agentList() {
+		for _, r := range a.roots() {
 			if !seen[r] {
 				seen[r] = true
 				out = append(out, r)

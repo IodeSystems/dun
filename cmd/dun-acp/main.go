@@ -33,7 +33,8 @@ const usage = `dun-acp: a desk of ACP agents on many hosts.
 
   dun-acp serve [--addr 127.0.0.1:7477] [--name NAME] [--desk DIR] [--origin URL]...
                 [--oidc-issuer URL --oidc-client-id ID --oidc-allow EMAIL...]
-      Run this host's gateway: the agents in agents.json, each at
+      Run this host's gateway: the agents in agents.json and those found
+      on the host (dun-acp agents; --detect=false: agents.json's only), each at
       /a/<name>/acp (ACP over WebSocket, transport RFD revision %s),
       and the list at /agents, and the desk at /. Every request but the
       desk's own files needs the token; the desk asks for it once.
@@ -64,8 +65,12 @@ const usage = `dun-acp: a desk of ACP agents on many hosts.
       Print this host's system: its name, devices and hosts, and relay.
   dun-acp token
       Print the gateway's token (made on first use).
-  dun-acp agents
-      Print the agents file's path and the agents in it.
+  dun-acp agents [install dun | rollback dun | default [ID]]
+      The ACP agents on this host: agents.json's, the dun dun-acp manages,
+      and dun, claude-agent-acp, codex-acp and gemini found on PATH, each
+      verified with an ACP initialize. install dun puts dun from the
+      newest signed release in dun-acp's own folder (not on PATH); dun-acp
+      update keeps it up to date. default picks New session's agent.
   dun-acp hosts
       Print the hosts file's path and the hosts in it (never a token).
   dun-acp mcp-shim
@@ -141,7 +146,7 @@ func main() {
 			fmt.Println(t)
 		}
 	case "agents":
-		err = agents(dir)
+		err = agentsCmd(dir, os.Args[2:])
 	case "hosts":
 		err = hosts(dir)
 	case "mcp-shim":
@@ -173,6 +178,7 @@ func serve(dir string, args []string) error {
 	addr := fs.String("addr", "127.0.0.1:7477", "where to listen; a non-loopback address is reachable by others, token or not")
 	desk := fs.String("desk", "", "serve the desk from this built directory (desk/dist) instead of the one built in")
 	name := fs.String("name", "", "this host's name, as other gateways' hosts.json and the desk call it (default: the host's name)")
+	detect := fs.Bool("detect", true, "find the ACP agents on this host (PATH, the managed dun) beside agents.json's")
 	logDays := fs.Int("log-days", acpgw.DefaultLogDays, "remove a session's log (logs/ in the home: full transcripts) untouched this many days, at startup; 0 keeps them")
 	var origins multi
 	fs.Var(&origins, "origin", "a page origin (scheme://host:port) allowed to connect, beside the gateway's own; repeatable")
@@ -258,15 +264,24 @@ func serve(dir string, args []string) error {
 		}
 		log.Printf("dun-acp: sign-in with %s (client %s, callback %s)", oc.Issuer, oc.ClientID, cb)
 	}
+	if *detect {
+		m := managedDun(dir)
+		dctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		d := newDetector(dir, m)
+		d.Logf = log.Printf
+		s.EnableDetection(dctx, d, m)
+		cancel()
+	}
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
 		return err
 	}
 	s.SetSelfURL(selfURL(ln.Addr()))
 	srv := &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second}
-	log.Printf("%s: gateway %s at http://%s, %d agents from %s, %d other hosts; token: dun-acp token", versionLine(), s.Name, ln.Addr(), len(cfg.Agents), cfgPath, len(hs))
-	if len(cfg.Agents) == 0 {
-		log.Printf("dun-acp: no agents yet; add them to %s", cfgPath)
+	nAgents := s.AgentCount()
+	log.Printf("%s: gateway %s at http://%s, %d agents (%d from %s), %d other hosts; token: dun-acp token", versionLine(), s.Name, ln.Addr(), nAgents, len(cfg.Agents), cfgPath, len(hs))
+	if nAgents == 0 {
+		log.Printf("dun-acp: no ACP agents here: the desk offers to install dun (dun-acp agents install dun), or add them to %s", cfgPath)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -317,23 +332,6 @@ func callbackFor(addr string) string {
 		host = "localhost"
 	}
 	return "http://" + net.JoinHostPort(host, port) + "/auth/callback"
-}
-
-func agents(dir string) error {
-	p := filepath.Join(dir, "agents.json")
-	cfg, err := acpgw.LoadConfig(p)
-	if err != nil {
-		return err
-	}
-	fmt.Println(p)
-	if len(cfg.Agents) == 0 {
-		fmt.Println("  (no agents)")
-	}
-	for _, n := range cfg.Names() {
-		a := cfg.Agents[n]
-		fmt.Printf("  %s: %s %s\n", n, a.Command, strings.Join(a.Args, " "))
-	}
-	return nil
 }
 
 func hosts(dir string) error {

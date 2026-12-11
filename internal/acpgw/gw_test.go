@@ -29,9 +29,24 @@ func TestMain(m *testing.M) {
 		fakeMCPServer() // mcp_test.go
 		return
 	}
+	if dir := os.Getenv(fakeReleaseEnv); dir != "" {
+		fakeReleaseMain(dir) // agents_test.go: the e2e's signed release
+		return
+	}
 	if v := os.Getenv(fakeAgentEnv); v != "" {
+		if f := os.Getenv(fakeStartsEnv); f != "" { // detect_test.go: count the starts
+			if fh, err := os.OpenFile(f, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+				fmt.Fprintf(fh, "%d %s\n", os.Getpid(), strings.Join(os.Args[1:], " "))
+				fh.Close()
+			}
+		}
 		if v == "die" {
 			os.Exit(2) // before answering initialize
+		}
+		if v == "hang" {
+			_, _ = io.Copy(io.Discard, os.Stdin) // reads, never answers (detect_test.go)
+			time.Sleep(time.Hour)
+			return
 		}
 		fakeAgent()
 		return
@@ -108,7 +123,7 @@ func fakeAgent() {
 		case "initialize":
 			send(map[string]any{"id": m.ID, "result": map[string]any{"protocolVersion": 1,
 				"agentCapabilities": fakeCaps(), // mcp_test.go
-				"agentInfo":         map[string]any{"name": "fake"},
+				"agentInfo":         fakeInfo(), // detect_test.go
 				"_meta":             map[string]any{"sawClientCapabilities": p.ClientCapabilities}}})
 		case "session/new":
 			n++

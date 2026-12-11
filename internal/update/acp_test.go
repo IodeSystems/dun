@@ -214,3 +214,50 @@ func TestUpdater_DunACPRefuses(t *testing.T) {
 		t.Fatal("a dev build updated")
 	}
 }
+
+// InstallNew puts each version in a file of its own (the managed dun,
+// internal/acpgw/managed.go), with every check RunNow makes.
+func TestInstallNew(t *testing.T) {
+	srv, key, u := acpSetup(t)
+	u.Artifact, u.KeepPrevious, u.Current = "dun", false, ""
+	dir := t.TempDir()
+	dst := func(v string) string { return filepath.Join(dir, v, "dun") }
+	acpRelease(t, srv, key, "v0.20.0", nil)
+	res, err := u.InstallNew(context.Background(), dst)
+	if err != nil || !res.Staged || res.To != "v0.20.0" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if b, _ := os.ReadFile(dst("v0.20.0")); string(b) != "dun v0.20.0" {
+		t.Fatalf("installed %q", b)
+	}
+	u.Current = "v0.20.0"
+	if res, err := u.InstallNew(context.Background(), dst); err != nil || res.Staged {
+		t.Fatalf("the same version again: %+v %v", res, err)
+	}
+	acpRelease(t, srv, key, "v0.21.0", nil)
+	if res, err := u.InstallNew(context.Background(), dst); err != nil || !res.Staged {
+		t.Fatalf("v0.21.0: %+v %v", res, err)
+	}
+	if b, _ := os.ReadFile(dst("v0.20.0")); string(b) != "dun v0.20.0" {
+		t.Fatal("the old version was touched")
+	}
+	u.Current = "v0.22.0"
+	if _, err := u.InstallNew(context.Background(), dst); err == nil || !strings.Contains(err.Error(), "downgrade") {
+		t.Fatalf("downgrade: %v", err)
+	}
+	// A version that is no folder name is refused before it names a path.
+	u.Current = ""
+	acpRelease(t, srv, key, "v0.23.0", func(m *Manifest) {
+		a := m.Artifacts["dun"]
+		a.Version = "v0.23.0-x/../../evil"
+		m.Artifacts["dun"] = a
+	})
+	if _, err := u.InstallNew(context.Background(), dst); err == nil {
+		t.Fatal("an unsafe version installed")
+	}
+	for v, ok := range map[string]bool{"v0.20.0": true, "v0.19.0-27": true, "v1.2.3-rc.1": true, "0.20.0": false, "v0.20.0-../x": false, "v0.20.0/x": false, "": false} {
+		if SafeVersion(v) != ok {
+			t.Errorf("SafeVersion(%q) = %v", v, !ok)
+		}
+	}
+}
