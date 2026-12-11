@@ -17,10 +17,9 @@ func TestRequestWaitsForHello(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := newLink(d.m, pub, []byte("sid"), []byte("peer"))
-	go func() {
-		time.Sleep(50 * time.Millisecond)
-		l.setHello(d.m.hello())
-	}()
+	// The hello comes late: a peer's, 50ms after the request.
+	late := time.AfterFunc(50*time.Millisecond, func() { l.setHello(d.m.hello()) })
+	defer late.Stop()
 	if _, err := l.handle(Envelope{Type: ReqPing}); err != nil {
 		t.Fatalf("ping before hello: %v", err)
 	}
