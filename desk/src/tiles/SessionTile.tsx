@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { attach, type Attachment } from "../attach";
-import { absolute, openFile } from "../editor/open";
+import { absolute, openFile, openFiles } from "../editor/open";
 import { status, type Ask } from "../session";
 import * as store from "../store";
 
@@ -212,6 +212,11 @@ export function SessionTile({ sessionId }: { sessionId: string }) {
             }}
           />
           <div className="cBar">
+            <button type="button" className="cIcon" aria-label={"Files in " + s.cwd} title={"Files in " + s.cwd} onClick={() => openFiles(s.cwd)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
+              </svg>
+            </button>
             {s.modes.length > 0 && (
               <select className="cMode" aria-label="Mode" value={s.mode} onChange={(e) => void store.setMode(sessionId, e.target.value)}>
                 {s.modes.map((m) => (

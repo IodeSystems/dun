@@ -59,6 +59,46 @@ export function openFile(path: string, opts: { line?: number; how?: "tab" | "rig
   store.set({ wins: { ...st.wins, [win.id]: win }, layout: wm.open(l, win.id, how) });
 }
 
+export type FilesWin = Extract<store.Win, { kind: "files" }>;
+
+/**
+ * Shows the files under root, at path: the files window already on that
+ * root is shown (where it was, without a path), else a new one opens at
+ * root as a tab of the focused tile (the phone opens everything as a tab).
+ */
+export function openFiles(root: string, path?: string) {
+  const st = store.get();
+  const existing = Object.values(st.wins).find((w): w is FilesWin => w.kind === "files" && w.root === root);
+  const win: FilesWin = { ...(existing ?? { id: wm.newId("f"), kind: "files", host: st.host, root }), path: path ?? existing?.path ?? root };
+  const wins = { ...st.wins, [win.id]: win };
+  if (existing && wm.leafOf(st.layout, existing.id)) {
+    store.set({ wins });
+    store.focusWin(existing.id);
+    return;
+  }
+  store.set({ wins, layout: wm.open(st.layout, win.id, "tab") });
+}
+
+/** Moves a files window to another directory under its root. */
+export function browse(id: string, path: string) {
+  const st = store.get();
+  const w = st.wins[id];
+  if (w?.kind === "files") store.set({ wins: { ...st.wins, [id]: { ...w, path } } });
+}
+
+export interface DirEntry {
+  name: string;
+  dir: boolean;
+  link?: boolean;
+  size?: number;
+}
+
+export async function list(path: string): Promise<DirEntry[]> {
+  const r = await call(`/fs/list?path=${encodeURIComponent(path)}`);
+  if (!r.ok) throw await failure(r);
+  return (await r.json()).entries ?? [];
+}
+
 // ---- the file API
 
 async function call(path: string, init?: RequestInit): Promise<Response> {

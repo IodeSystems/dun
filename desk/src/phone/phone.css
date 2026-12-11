@@ -99,3 +99,9 @@
   .pWin.older, .pWin.newer, .pWin.fade { animation: none; }
   .pCard { transition: none; }
 }
+
+/* the files window on the phone */
+.phone .frow { min-height: 48px; font-size: 16px; }
+.phone .crumb { min-height: 40px; min-width: 0; font-size: 14px; }
+.phone .filesBar .tbtn { min-height: 40px; }
+.phone .cIcon { min-width: 40px; min-height: 40px; }

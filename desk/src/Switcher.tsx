@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { basename, editorWins, openFile } from "./editor/open";
+import { basename, editorWins, openFile, openFiles } from "./editor/open";
 import * as editor from "./editor/state";
 import * as keys from "./keys";
 import { closeOnPhone } from "./phone/actions";
@@ -51,6 +51,9 @@ export function Switcher() {
       rows.push({ kind: "file", label: `${basename(w.path)} @ ${w.host}`, detail: w.path, rank: 4.5, run: (how) => openFile(w.path, { how: how === "tab" ? undefined : how }) });
     }
     rows.push({ kind: "window", label: "Hosts & agents", detail: st.host, rank: 5, run: (how) => store.openHosts(how) });
+    const dirs = new Set<string>();
+    for (const w of Object.values(st.wins)) if (w.kind === "session") dirs.add(w.cwd);
+    for (const d of dirs) rows.push({ kind: "window", label: `Files: ${basename(d) || d} @ ${st.host}`, detail: d, rank: 5.5, run: () => openFiles(d) });
     for (const a of st.agents) {
       rows.push({
         kind: "new",

@@ -8,6 +8,7 @@ import { Phone } from "./phone/Phone";
 import { status } from "./session";
 import * as store from "./store";
 import { Switcher } from "./Switcher";
+import { FilesTile } from "./tiles/FilesTile";
 import { HostsTile } from "./tiles/HostsTile";
 import { SessionTile } from "./tiles/SessionTile";
 import * as wm from "./wm";
@@ -198,6 +199,7 @@ function Tile({ leaf }: { leaf: wm.Leaf }) {
     if (!w) return "…";
     if (w.kind === "hosts") return "Hosts & agents";
     if (w.kind === "editor") return basename(w.path);
+    if (w.kind === "files") return "Files: " + (basename(w.path) || "/");
     return `${w.agent} @ ${host}`;
   };
   const dotOf = (id: string) => {
@@ -232,6 +234,8 @@ function Tile({ leaf }: { leaf: wm.Leaf }) {
           <Suspense fallback={<div className="pane muted">Loading the editor…</div>}>
             <EditorTile key={win.id} win={win} focused={focused} />
           </Suspense>
+        ) : win.kind === "files" ? (
+          <FilesTile win={win} />
         ) : (
           <SessionTile sessionId={win.sessionId} />
         )}

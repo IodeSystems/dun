@@ -17,7 +17,8 @@ export interface AgentInfo {
 export type Win =
   | { id: string; kind: "hosts" }
   | { id: string; kind: "session"; agent: string; sessionId: string; cwd: string }
-  | { id: string; kind: "editor"; host: string; path: string }; // editor/
+  | { id: string; kind: "editor"; host: string; path: string } // editor/
+  | { id: string; kind: "files"; host: string; root: string; path: string }; // tiles/FilesTile.tsx
 
 export type Mode = null | "window" | "resize";
 
@@ -166,13 +167,23 @@ interface Saved {
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let loaded = false;
+function saveNow(keepalive = false) {
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
+  const body: Saved = { v: 1, layout: { ...state.layout, zoom: null }, wins: state.wins, mru: state.mru };
+  void api(`/desks/${encodeURIComponent(state.desk)}`, { method: "PUT", body: JSON.stringify(body), keepalive }).catch(() => {});
+}
 function saveSoon() {
   if (!loaded) return;
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    const body: Saved = { v: 1, layout: { ...state.layout, zoom: null }, wins: state.wins, mru: state.mru };
-    void api(`/desks/${encodeURIComponent(state.desk)}`, { method: "PUT", body: JSON.stringify(body) }).catch(() => {});
-  }, 400);
+  saveTimer = setTimeout(() => saveNow(), 400);
+}
+// A change still waiting is saved as the page goes: a reload, a closed
+// tab, or a phone switching to another app.
+if (typeof addEventListener === "function") {
+  const flush = () => saveTimer !== undefined && saveNow(true);
+  addEventListener("pagehide", flush);
+  addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flush());
 }
 
 async function loadDesk() {

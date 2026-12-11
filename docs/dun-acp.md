@@ -501,9 +501,34 @@ desks' `/fs/ws`), `fsagent.go` (ACP `fs/*`); `desk/src/editor/`. Terminals
   Go highlighted), the switcher's files, Vim's Esc and Shift twice, and a
   reload bringing the editor back.
 
-Not yet: terminals, a file tree, following the agent automatically,
-several hosts' files (the file API is not relayed), and keeping unsaved
-changes across a reload.
+### The files window
+
+Carl 2026-12-10: "can we see/edit files in the dir?" The editor was
+reachable only by Ctrl/Cmd+P and tool-call links, neither of which a phone
+has. The files window (`desk/src/tiles/FilesTile.tsx`, window kind
+`files`: host, root, path) lists one session directory a folder at a
+time, from `GET /fs/list`:
+
+- Folders first, then files, by name as people sort them; sizes; dot
+  files dimmed; `..` and the path above (each step a button) go back up.
+- Tap a folder to go in, a file to open it in an editor (the desktop's
+  usual place for it; a tab on the phone). **Find** opens the finder,
+  **New file** opens an editor on a name not yet on disk (its first save
+  creates it, folders included), ↻ reads the folder again (it also does
+  when the page is shown again).
+- Opened from the folder button at the left of the session's message bar,
+  or the switcher's "Files: <dir>" row for each session directory. One
+  window per directory; opening it again shows it where it was.
+- The desk is now saved as the page goes (a reload, a closed tab, a phone
+  switching apps), not only 0.4s after a change.
+- Checked in headless Chrome on a phone: the session's folder button, a
+  folder, a file edited and saved to disk, the switcher bringing the
+  window back in the same folder, a new file created, and the desktop's
+  tab after a reload.
+
+Not yet: terminals, renaming, moving and deleting files, following the
+agent automatically, several hosts' files (the file API is not relayed),
+and keeping unsaved changes across a reload.
 
 ## The phone view as built
 

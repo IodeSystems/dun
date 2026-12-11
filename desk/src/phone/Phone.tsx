@@ -12,6 +12,7 @@ import * as editor from "../editor/state";
 import { status, type Session, type Status } from "../session";
 import * as store from "../store";
 import { lastCwd, Switcher } from "../Switcher";
+import { FilesTile } from "../tiles/FilesTile";
 import { HostsTile } from "../tiles/HostsTile";
 import { SessionTile } from "../tiles/SessionTile";
 import { closeOnPhone, go, visited } from "./actions";
@@ -36,6 +37,7 @@ function look(st: store.State, id: string): Look {
   if (!w) return { title: "…", sub: "", dot: "none" };
   if (w.kind === "hosts") return { title: "Hosts & agents", sub: st.host, dot: "none" };
   if (w.kind === "editor") return { title: basename(w.path), sub: w.path, dot: editor.hooks.status?.(w.path) ?? "none" };
+  if (w.kind === "files") return { title: "Files: " + (basename(w.path) || "/"), sub: w.path, dot: "none" };
   const s = st.sessions[w.sessionId];
   return { title: `${w.agent} @ ${st.host}`, sub: s?.title ? `${s.title} · ${w.cwd}` : w.cwd, dot: s ? status(s) : "disconnected" };
 }
@@ -119,7 +121,7 @@ export function Phone() {
     const w = cur ? st.wins[cur] : undefined;
     const agent = w?.kind === "session" ? w.agent : st.agents[0]?.name;
     if (!agent) return search();
-    const cwd = w?.kind === "session" ? w.cwd : lastCwd(agent) || st.home;
+    const cwd = w?.kind === "session" ? w.cwd : w?.kind === "files" ? w.root : lastCwd(agent) || st.home;
     setAnim("fade");
     void store.startSession(agent, cwd, "tab");
   };
@@ -244,6 +246,8 @@ export function Phone() {
               <Suspense fallback={<div className="pane muted">Loading the editor…</div>}>
                 <EditorTile key={win.id} win={win} focused={!overview && !dialog} />
               </Suspense>
+            ) : win.kind === "files" ? (
+              <FilesTile win={win} />
             ) : (
               <SessionTile sessionId={win.sessionId} />
             )}
