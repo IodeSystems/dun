@@ -77,6 +77,15 @@ type Meter struct {
 	// next engine's seed (seed.go).
 	sessionID string
 	ended     int
+
+	// modelBudgets is the user-set per-model spend budget (budget.go),
+	// keyed by model name.
+	modelBudgets map[string]modelBudget
+}
+
+type modelBudget struct {
+	currency string
+	limit    float64
 }
 
 type turnSpend struct {
@@ -243,6 +252,11 @@ type Snapshot struct {
 	// ledger is wired at all.
 	Ledger   Summary
 	LedgerOn bool
+
+	// ModelBudgets is the state of each user-set per-model budget
+	// (budget.go): what the model has spent in the budget's currency, the
+	// limit, and whether it is reached. Only models with a budget are listed.
+	ModelBudgets []ModelBudgetState
 }
 
 func (m *Meter) Snapshot() Snapshot {
@@ -283,6 +297,7 @@ func (m *Meter) Snapshot() Snapshot {
 			s.Models[model] = cp
 		}
 	}
+	s.ModelBudgets = m.budgetStates()
 	l, key := m.ledger, m.ledgerKey
 	m.mu.Unlock()
 	// The ledger is read off the meter's lock: it is file IO, and Note must
