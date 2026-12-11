@@ -5499,3 +5499,35 @@ screencast and video".
   about an eighth of the screencast's bytes while scrolling, VP9 (Chrome's
   software encoder) at several times theirs, so the desk offers H.264,
   VP8, VP9 in that order.
+
+## dun-acp: MCP servers for any agent, inline or mcpx, at global, project and session scope (Carl 2026-12-11)
+
+Carl: "mCP can per host, but also per session, we should have a similar
+setup to the dun mCP global, project, session", and "Inline means regular
+mCP, mcpx means mcpx contained mcp". Not built yet; the design to build
+from.
+
+- **Scopes as dun's**: global (the gateway's own `mcp.json`, so per host),
+  project (by the session's folder), session (set from the desk). Nearest
+  scope wins for a server's definition and its on/off. Each host keeps its
+  own, so a server's token stays on the host whose agents use it.
+- **Two ways to hand a server to the agent**, chosen per server:
+  - **inline**: a regular MCP server, passed in ACP's `session/new`
+    `mcpServers` as itself (stdio or HTTP); its tools are in the model's
+    list.
+  - **mcpx**: contained behind one MCP server the gateway offers in
+    `mcpServers`, fronting every mcpx server of the session. It exposes a
+    few tools (list, describe, call), so the servers' schemas stay out of
+    the model's context until asked, and a shell gets `dunctl`-style
+    access with a token for that session only. dun's scripted mode, for
+    any ACP agent.
+- **When the set changes mid-session**: ACP takes servers only at
+  `session/new` and `session/load`, so a change reloads the session (dun
+  reloads itself; others are rebuilt from the gateway's log). The mcpx
+  server's own set can change without a reload, as dun's does.
+- **dun as the agent** runs its own global and project layers; the
+  gateway hands it the session layer and the browser server only, so no
+  server runs twice.
+- **Open**: where project scope is kept (proposed: the gateway's home,
+  keyed by folder, so tokens stay out of repos); whether the mcpx front
+  rides on dund's gateway (one connection per server across sessions).
