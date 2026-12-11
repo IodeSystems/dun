@@ -634,6 +634,10 @@ type Harness struct {
 	windowSrc string
 	closed    chan struct{}
 	closeOnce sync.Once
+	// infoMu: a harness.json write holds it; Close takes it after marking
+	// closed, so no write lands after Close returns (harnessinfo.go).
+	infoMu     sync.Mutex
+	infoClosed bool
 	// ingestNote is the last workspace ingest's summary, for /rag and the
 	// ready hint, and ingestID the server it went to. Guarded by srvMu.
 	ingestNote string
@@ -1358,6 +1362,9 @@ func (h *Harness) WaitTriggers() {
 // gone would keep working against tools that no longer answer.
 func (h *Harness) Close() {
 	h.markClosed()
+	h.infoMu.Lock()
+	h.infoClosed = true // writeHarnessInfo writes nothing from here on
+	h.infoMu.Unlock()
 	h.settleClose()
 	h.netWaitClose()
 	h.end()             // the plan's result file (import.go)

@@ -138,9 +138,16 @@ func HarnessInfoFile(sessionFile string) string {
 // <id> info and attribution. A child has its own (<parent>.sub<N>.harness.json):
 // its model and effort are not its parent's, and its commands' $DUN_SESSION_ID
 // names it (withExecEnv). Quiet: a session without a file, or a failed write,
-// says nothing.
+// says nothing. After Close it writes nothing: a late caller (an effort
+// change, a turn ending) could otherwise write after the session's folder
+// was let go.
 func (h *Harness) writeHarnessInfo() {
 	if h.cfg.SessionFile == "" {
+		return
+	}
+	h.infoMu.Lock()
+	defer h.infoMu.Unlock()
+	if h.infoClosed {
 		return
 	}
 	b, err := json.MarshalIndent(h.HarnessInfo(), "", "  ")
