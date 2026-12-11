@@ -46,6 +46,7 @@ type Agent struct {
 	cfg   AgentConfig
 	logf  func(string, ...any)
 	files *fileHub // answers the agent's fs/* (fsagent.go)
+	terms *termHub // answers its terminal/* (term.go)
 
 	mu       sync.Mutex
 	proc     *process
@@ -110,8 +111,8 @@ func idKey(id json.RawMessage) string { return string(id) }
 
 // initialize starts the agent if it is not running and answers a desk's
 // initialize. The agent is initialized once, with the first desk's client
-// capabilities, files offered (the gateway answers them) and terminals
-// not yet; every desk gets the agent's answer, with loadSession on, as
+// capabilities, files and terminals offered (the gateway answers them);
+// every desk gets the agent's answer, with loadSession on, as
 // the gateway can reattach any session it holds.
 func (a *Agent) initialize(ctx context.Context, c peer, params json.RawMessage) (json.RawMessage, error) {
 	a.mu.Lock()
@@ -152,7 +153,7 @@ func withLoadSession(res json.RawMessage) json.RawMessage {
 }
 
 // gatewayInitParams is the desk's initialize with the gateway's own offer:
-// files, which it answers itself (fsagent.go), and no terminals yet.
+// files and terminals, which it answers itself (fsagent.go, term.go).
 func gatewayInitParams(params json.RawMessage) json.RawMessage {
 	var p map[string]json.RawMessage
 	if json.Unmarshal(params, &p) != nil || p == nil {
@@ -167,7 +168,7 @@ func gatewayInitParams(params json.RawMessage) json.RawMessage {
 		caps = map[string]json.RawMessage{}
 	}
 	caps["fs"] = json.RawMessage(`{"readTextFile":true,"writeTextFile":true}`)
-	caps["terminal"] = json.RawMessage("false")
+	caps["terminal"] = json.RawMessage("true")
 	p["clientCapabilities"], _ = json.Marshal(caps)
 	p["clientInfo"] = json.RawMessage(`{"name":"dun-acp","title":"dun-acp gateway"}`)
 	b, _ := json.Marshal(p)
@@ -303,6 +304,9 @@ func (a *Agent) exited(p *process) {
 		}
 	}
 	a.sessions = map[string]*session{}
+	if a.terms != nil {
+		a.terms.agentExited(a.Name) // its sessions' terminals go with them
+	}
 	a.in = map[string]*inReq{}
 }
 
@@ -463,7 +467,7 @@ func (a *Agent) fromAgent(m msg) {
 		s.record(m)
 		s.broadcast(m, nil)
 	case m.isRequest():
-		if a.fsRequest(m) {
+		if a.fsRequest(m) || a.termRequest(m) {
 			return
 		}
 		id := a.gid()

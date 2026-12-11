@@ -36,13 +36,14 @@ func TestMain(m *testing.M) {
 // fs/read_text_file and fs/write_text_file and answer with what they got
 // ("read:CONTENT", "wrote", or "error:MESSAGE"); "locate PATH LINE" sends
 // a tool call with that location; "echo TEXT" answers TEXT in pieces;
-// "tools" runs a command with long output and edits a file. session/load is not supported, so a
+// "tools" runs a command with long output and edits a file; "term …" and
+// "termkill …" use terminal/* (term_test.go). session/load is not supported, so a
 // reattach that works was the gateway's.
 func fakeAgent() {
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 1<<20), 32<<20)
 	out := json.NewEncoder(os.Stdout)
-	send := func(v map[string]any) { v["jsonrpc"] = "2.0"; _ = out.Encode(v) }
+	send := func(v map[string]any) { v["jsonrpc"] = "2.0"; fakeOut.Lock(); _ = out.Encode(v); fakeOut.Unlock() }
 	update := func(sid, text string) {
 		send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": sid,
 			"update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": text}}}})
@@ -154,10 +155,14 @@ func fakeAgent() {
 					send(map[string]any{"id": 200, "method": "fs/" + op + "_text_file", "params": params})
 					break
 				}
+				if fakeTerm(send, m.ID, p.SessionID, text) { // term_test.go
+					break
+				}
 				update(p.SessionID, "hi")
 				send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
 			}
 		case "":
+			fakeAnswer(m.ID, in.Bytes()) // term_test.go
 			if string(m.ID) == "200" {
 				var e struct {
 					Error *struct {
@@ -361,8 +366,8 @@ func TestPrompt(t *testing.T) {
 	if !strings.Contains(res, `"loadSession":true`) {
 		t.Errorf("loadSession not offered: %s", res)
 	}
-	if !strings.Contains(res, `"terminal":false`) || !strings.Contains(res, `"readTextFile":true`) || !strings.Contains(res, `"writeTextFile":true`) {
-		t.Errorf("the agent was not offered files, or was offered terminals: %s", res)
+	if !strings.Contains(res, `"terminal":true`) || !strings.Contains(res, `"readTextFile":true`) || !strings.Contains(res, `"writeTextFile":true`) {
+		t.Errorf("the agent was not offered files and terminals: %s", res)
 	}
 	sid := d.newSession()
 	id := d.request("session/prompt", prompt(sid, "hello"))

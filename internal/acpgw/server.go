@@ -53,6 +53,7 @@ type Server struct {
 	agents map[string]*Agent
 	names  []string
 	hub    *fileHub // the file API's (files.go)
+	terms  *termHub // agents' terminals and the person's shells (term.go, shell.go)
 
 	routes      []hostRoute        // host-scoped routes (hosts.go)
 	remotes     map[string]*remote // the other hosts, by name (hosts.go)
@@ -66,9 +67,11 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	}
 	s := &Server{Token: token, Logf: logf, agents: map[string]*Agent{}, names: cfg.Names()}
 	s.hub = newFileHub(s.roots, logf)
+	s.terms = newTermHub(logf)
 	for _, n := range s.names {
 		s.agents[n] = newAgent(n, cfg.Agents[n], logf)
 		s.agents[n].files = s.hub
+		s.agents[n].terms = s.terms
 	}
 	s.Name, _ = DefaultName()
 	if s.Name == "" {
@@ -80,6 +83,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/agents", s.serveAgents)
 	s.hostRoute("/a/", s.serveACPRoute)
 	s.hostRoute("/fs/", s.serveFiles)
+	s.hostRoute("/term/", s.serveTerm)
 	return s
 }
 
@@ -284,6 +288,7 @@ func (s *Server) Close() {
 		a.Stop()
 	}
 	s.hub.close()
+	s.terms.close()
 }
 
 // conn is one desk's WebSocket.
