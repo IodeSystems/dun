@@ -373,8 +373,10 @@ func TestModelGateRunsInsideSessionIsolation(t *testing.T) {
 
 	// A --docker session: the model's gate is given the docker isolation,
 	// in the session's own image.
+	// The folders are made before the service: cleanups run last-first, so
+	// the service closes before they are removed (it may still write in them).
+	ws, ws2, wt, ws3, ws4 := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
 	svc, sp, _ := newSvc(t)
-	ws := t.TempDir()
 	a, err := svc.Create(alice, ws, []string{"--docker", "dun:local"}, "")
 	if err != nil {
 		t.Fatal(err)
@@ -393,12 +395,10 @@ func TestModelGateRunsInsideSessionIsolation(t *testing.T) {
 
 	// A --worktree session whose engine reported its worktree: the model's
 	// gate is given the worktree.
-	ws2 := t.TempDir()
 	b, err := svc.Create(alice, ws2, []string{"--worktree"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	wt := t.TempDir()
 	ses, _ := svc.Get(alice, b)
 	ses.actMu.Lock()
 	ses.worktree = wt
@@ -413,7 +413,7 @@ func TestModelGateRunsInsideSessionIsolation(t *testing.T) {
 	// A --docker session whose flag carries NO image: the PRESENCE of the
 	// flag is the docker kind, so the gate is still isolated — in dun's
 	// default image — and never falls through to the host path.
-	c, err := svc.Create(alice, t.TempDir(), []string{"--docker="}, "")
+	c, err := svc.Create(alice, ws3, []string{"--docker="}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -427,7 +427,7 @@ func TestModelGateRunsInsideSessionIsolation(t *testing.T) {
 	// Dun's "true" sentinel resolves to the same default, and an explicit
 	// --docker-network=false turns the gate's egress off, as the engine's
 	// flag parser reads it.
-	d, err := svc.Create(alice, t.TempDir(), []string{"--docker=true", "--docker-network=false"}, "")
+	d, err := svc.Create(alice, ws4, []string{"--docker=true", "--docker-network=false"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}

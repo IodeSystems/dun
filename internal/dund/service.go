@@ -162,7 +162,7 @@ func New(dir string, spawner Spawner) (*Service, error) {
 	}
 	go s.reapIdle()
 	go s.resumeFlagged()
-	go sched.run(s.done)
+	sched.start(s.done)
 	return s, nil
 }
 
@@ -850,6 +850,10 @@ func (s *Service) Close() {
 		}()
 	}
 	wg.Wait()
+	// The scheduler stops at done; its last save may follow the sessions'.
+	if s.sched != nil {
+		s.sched.wait(5 * time.Second)
+	}
 	if gw := s.gwh.get(false); gw != nil {
 		gw.Close()
 	}

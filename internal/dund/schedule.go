@@ -114,6 +114,9 @@ type scheduler struct {
 	spawn func(func())
 
 	saveMu sync.Mutex // orders writes, as Service.saveMu does
+	// wg: run and the gates spawn started; Service.Close waits for them, so
+	// nothing writes the schedule after it returns.
+	wg sync.WaitGroup
 
 	mu      sync.Mutex
 	next    int
@@ -131,8 +134,14 @@ func loadScheduler(path string, now func() time.Time) (*scheduler, error) {
 		busy: func(string) bool { return false }, deliver: func(schedEntry) error { return nil },
 		held:   func() bool { return false },
 		gate:   func(schedEntry, time.Duration) gateResult { return gateResult{} },
-		spawn:  func(f func()) { go f() },
 		gating: map[int]bool{}, passed: map[int]gateResult{}}
+	sc.spawn = func(f func()) {
+		sc.wg.Add(1)
+		go func() {
+			defer sc.wg.Done()
+			f()
+		}()
+	}
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return sc, nil
@@ -195,6 +204,25 @@ func (sc *scheduler) changed() {
 }
 
 // run fires entries as they fall due, until done closes.
+// start runs the scheduler until done closes; wait waits for it to stop.
+func (sc *scheduler) start(done <-chan struct{}) {
+	sc.wg.Add(1)
+	go func() {
+		defer sc.wg.Done()
+		sc.run(done)
+	}()
+}
+
+// wait waits for run and the gates it spawned, at most d.
+func (sc *scheduler) wait(d time.Duration) {
+	ch := make(chan struct{})
+	go func() { sc.wg.Wait(); close(ch) }()
+	select {
+	case <-ch:
+	case <-time.After(d):
+	}
+}
+
 func (sc *scheduler) run(done <-chan struct{}) {
 	for {
 		sc.fireDue()
