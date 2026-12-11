@@ -105,11 +105,12 @@ otherwise, it supplies the output as a part of the llm trigger". Code:
 
 - **The gate runs in dund, before the firing.** A closed gate costs no
   engine start and no model call: that is the point of a gate, and why it
-  is not something the model runs at the top of each run. It runs as the
-  person (dund's user), `bash -c`, in the session's workspace (the folder
-  it was started in; a `--worktree` session's worktree is not known to dund
-  across restarts, so not that), stdin /dev/null, stdout and stderr into
-  one buffer in order, as exec captures them (8 MiB kept in memory).
+  is not something the model runs at the top of each run. A person's gate
+  runs as the person (dund's user), `bash -c`, in the session's workspace
+  (the folder it was started in; a `--worktree` session's worktree is not
+  known to dund across restarts on this path, so not that), stdin
+  /dev/null, stdout and stderr into one buffer in order, as exec captures
+  them (8 MiB kept in memory). Where a model's gate runs is below.
 - **Its time limit** is 5m (`gateTimeoutMax`), and for a fixed loop under
   half its interval (a 1m loop's gate gets 30s): a gate that ran into the
   next run's time would stack runs. A timed-out gate's process group is
@@ -142,15 +143,29 @@ otherwise, it supplies the output as a part of the llm trigger". Code:
 - **Old saves**: the newest 5 per loop are kept (`gateKeep`), older ones
   removed when a new one is written. A loop only needs its latest; a few
   more let the model compare runs.
-- **Only a person sets a gate** (deliberate limit). `/loop` and `/schedule
-  edit` are client commands; `dunctl loop` refuses `gate` as a verb or a
-  flag (ctl `refused`), the loop.* handlers refuse a `gate` param, and dund
-  refuses a gate in `loop_ctl`, each saying why: the gate runs on the host,
-  as the person, outside the session's isolation (a `--docker` session's
-  container, a sub-agent's worktree). A model that could set one could run
-  anything outside its sandbox every few minutes. Model-set gates that run
-  inside the session's isolation are left for later (aw4
-  i_1m9efm0j89qb0danfzq8th).
+- **Whoever set the gate, the entry keeps** (`SchedEntry.GateBy`:
+  `person` from `/loop` or `/schedule edit`, `model` from `dunctl loop
+  gate`; a save from before provenance reads as the person's — the safe
+  reading). `/schedule list` and `/loop` show the model's gates as such.
+  A gate the person set stands: `loop_ctl` (and so `dunctl loop gate`)
+  changing or removing it is refused with `harness.ErrLoopGate`, which
+  says the person sets or clears it with `/loop --gate` or `/schedule
+  edit`. The model's gate is its own loop's.
+- **Where it runs follows who set it.** A person's gate runs on the host,
+  as above. A model's gate runs inside the session's own isolation
+  (`session.isolation`, read from its start args and where its engine last
+  said it works — no engine need be live to answer, so a closed gate costs
+  no engine start here as on the person's path): a `--docker` session's
+  gate is a bare `docker run` of the session's isolation
+  (`harness.DockerExec` with its image, network setting and mounts; dun's
+  default image `ubuntu:24.04`, as dund does not see the engine's image
+  resolution), stopped with the run when the bound passes; a `--worktree`
+  session whose engine has reported a worktree runs `bash -c` in it;
+  anything else runs `bash -c` in the workspace, exactly as a person's
+  gate does. The bound, the kill, the clip and the spill into dun-jobs
+  are the person gate's, whoever set the gate
+  (`TestModelGateRunsInsideSessionIsolation`,
+  `TestModelGateBoundedAsPersonGate`).
 - Wire: new optional fields only (`SchedReq.Gate`, a pointer so `""`
   clears; `SchedEntry.Gate`, `Gated`, `GateLast`), so schedule.json from
   before gates loads, and no `v` bump.
@@ -161,9 +176,10 @@ dun has no loop_ctl tool; the model runs (aw4
 i_1m8qf95g0f3arfwb6kwye5, D4):
 
 ```
-dunctl loop [ls]                          this session's loops: id, pace, runs, next run, prompt
+dunctl loop [ls]                          this session's loops: id, pace, runs, next run, gate, prompt
 dunctl loop next <interval> [--reason …]  the loop that fired last runs next <interval> from now (clamped 1m..24h)
 dunctl loop stop [--reason …]             the loop that fired last ends
+dunctl loop gate '<cmd>' [--reason …]     the loop that fired last carries this gate; '' removes its own
 ```
 
 - Same link (`Config.Loops`, the engine's peer link) and the same dund
@@ -192,7 +208,7 @@ it and the wire command keeps the name.
   change made from another session is pushed to a loaded engine, and an
   engine started for a session with a loop is told at once (`attach`). The
   dispatch is always wired, so a late call still answers.
-- Args: `next_in` (a duration string), `stop`, `reason`. It acts on the
+- Args: `next_in` (a duration string), `stop`, `gate`, `reason`. It acts on the
   session's loop that fired last; no id argument, because a session with two
   loops is rare and an id is one more thing in the schema. The reason goes to
   the person as a ⏲ line.

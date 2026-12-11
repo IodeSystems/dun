@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -329,5 +331,141 @@ func TestGateTimeout(t *testing.T) {
 	}
 	if d := gateTimeout(schedEntry{SchedEntry: proto.SchedEntry{Every: proto.SelfPaced}}); d != 5*time.Minute {
 		t.Errorf("self-paced bound %s", d)
+	}
+}
+
+// --- the model's gate: the session's isolation, the person's bound ---
+
+// addModelGated adds a loop for session a due now, carrying gate g as the
+// model set it (loop_ctl records it that way: SchedEntry.GateBy model).
+func addModelGated(t *testing.T, svc *Service, a, g string) int {
+	t.Helper()
+	e := msg(alice, a, time.Now(), "look")
+	e.Every, e.Gate, e.GateBy = 10*time.Minute, g, gateByModel
+	l := svc.sched.add(e)
+	svc.sched.poke()
+	return l.ID
+}
+
+// A model-set gate runs inside the session's isolation — the docker
+// backend, the worktree — not on the host, and the loop fires only once
+// it has run; a person's gate on the same fixture still runs on the host.
+func TestModelGateRunsInsideSessionIsolation(t *testing.T) {
+	type run struct{ kind, dir, image, cmd string }
+	var mu sync.Mutex
+	var calls []run
+	snapshot := func() []run {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(calls)
+	}
+	old := gateRunner
+	gateRunner = func(iso gateIsolation, sessionFile, cmd string, _ time.Duration) (string, proto.GateRun) {
+		mu.Lock()
+		calls = append(calls, run{iso.kind, iso.dir, iso.image, cmd})
+		mu.Unlock()
+		return "ran in isolation", proto.GateRun{Exit: 0, First: "ran in isolation"}
+	}
+	t.Cleanup(func() { gateRunner = old })
+
+	// A --docker session: the model's gate is given the docker isolation,
+	// in the session's own image.
+	svc, sp, _ := newSvc(t)
+	ws := t.TempDir()
+	a, err := svc.Create(alice, ws, []string{"--docker", "dun:local"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addModelGated(t, svc, a, "echo hi")
+	got := waitRecord(t, sp, "user "+a+": [loop ") // fired only after the gate ran
+	if !strings.Contains(got, "ran in isolation") {
+		t.Errorf("the firing lacks the model gate's output:\n%s", got)
+	}
+	real, _ := filepath.EvalSymlinks(ws)
+	got1 := snapshot()
+	if len(got1) != 1 || got1[0].kind != "docker" || got1[0].image != "dun:local" ||
+		got1[0].cmd != "echo hi" || (got1[0].dir != ws && got1[0].dir != real) {
+		t.Fatalf("the gate was given %+v, want docker dun:local in %s", got1, ws)
+	}
+
+	// A --worktree session whose engine reported its worktree: the model's
+	// gate is given the worktree.
+	ws2 := t.TempDir()
+	b, err := svc.Create(alice, ws2, []string{"--worktree"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt := t.TempDir()
+	ses, _ := svc.Get(alice, b)
+	ses.actMu.Lock()
+	ses.worktree = wt
+	ses.actMu.Unlock()
+	id2 := addModelGated(t, svc, b, "echo wt")
+	_ = waitGate(t, svc, id2)
+	got2 := snapshot()
+	if len(got2) != 2 || got2[1].kind != "worktree" || got2[1].dir != wt {
+		t.Fatalf("the gate was given %+v, want worktree in %s", got2, wt)
+	}
+
+	// The absence case: a person's gate on the --docker session runs on
+	// the host, in the workspace, as today — the isolation runner is not
+	// called for it.
+	pid := addGated(t, svc, sp, a, `echo "host $(pwd)"`)
+	pe := waitGate(t, svc, pid)
+	if pe.GateLast == nil || !strings.Contains(pe.GateLast.First, "host "+real) {
+		t.Errorf("the person's gate did not run on the host in the workspace: %+v %+v", pe, pe.GateLast)
+	}
+	if got3 := snapshot(); len(got3) != 2 {
+		t.Errorf("the person's gate went through the isolation runner: %+v", got3)
+	}
+}
+
+// A model-set gate that sleeps past the bound is killed at the same limit
+// a person-set gate of the same kind is, GateLast records TimedOut, and
+// the loop moves on by its pace — as TestGateTimeout shows for a person's
+// gate at the exec layer.
+func TestModelGateBoundedAsPersonGate(t *testing.T) {
+	old := gateTimeoutMax
+	gateTimeoutMax = 300 * time.Millisecond
+	t.Cleanup(func() { gateTimeoutMax = old })
+
+	svc, sp, _ := newSvc(t)
+	a, _ := svc.Create(alice, t.TempDir(), nil, "")
+	id := addModelGated(t, svc, a, "echo started; sleep 30")
+	e := waitGate(t, svc, id)
+	if e.GateLast == nil || !e.GateLast.TimedOut || e.Gated != 1 || e.Iteration != 0 {
+		t.Fatalf("after a timed-out model gate: %+v %+v", e, e.GateLast)
+	}
+	if !strings.Contains(e.GateLast.First, "timed out") {
+		t.Errorf("gate run: %+v", e.GateLast)
+	}
+	// The loop moved on by its pace: nothing delivered, next run in the
+	// future by the interval.
+	time.Sleep(50 * time.Millisecond)
+	for _, r := range sp.got {
+		if strings.Contains(r, "[loop ") {
+			t.Errorf("delivered %q", r)
+		}
+	}
+	if cur, _ := svc.sched.get(alice, id); !cur.At.After(time.Now()) {
+		t.Errorf("next run %v, want after now", cur.At)
+	}
+
+	// The bound is the person gate's, whoever set the gate: a fixed loop
+	// under half its interval, else the max (asserted as TestGateTimeout
+	// asserts them for a person's gate).
+	gateTimeoutMax = 5 * time.Minute
+	for _, c := range []struct {
+		every time.Duration
+		want  time.Duration
+	}{
+		{time.Minute, 30 * time.Second},
+		{4 * time.Minute, 2 * time.Minute},
+		{proto.SelfPaced, 5 * time.Minute},
+	} {
+		e := schedEntry{SchedEntry: proto.SchedEntry{Every: c.every, GateBy: gateByModel}}
+		if d := gateTimeout(e); d != c.want {
+			t.Errorf("%v loop's bound %s, want %s", c.every, d, c.want)
+		}
 	}
 }

@@ -9,12 +9,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/mcpserver"
 	dunproc "github.com/iodesystems/dun/internal/proc"
 	"github.com/iodesystems/dun/proto"
 )
@@ -43,6 +45,107 @@ const gateKeep = 5
 
 // errGateModel refuses a gate in loop_ctl, the model's.
 var errGateModel = harness.ErrLoopGate
+
+// gateDockerImage is the image a --docker session's gate runs in. The
+// session's engine runs in whatever image dun resolved when it started;
+// dund does not see that resolution, so the gate takes dun's default.
+var gateDockerImage = "ubuntu:24.04"
+
+// gateIsolation is where a session keeps its own commands off the host:
+// the engine's docker backend (--docker), its worktree (--worktree), or
+// nothing. It is read from the session's start args and where its engine
+// last said it works — no engine need be live to answer, so a closed gate
+// costs no engine start, as it does on the person's path.
+type gateIsolation struct {
+	kind    string // "", "docker", "worktree"
+	dir     string // where the gate's command runs: the worktree, else the workspace
+	image   string // the docker image (docker only)
+	network bool   // docker: egress allowed, as the session was started
+	mounts  []mcpserver.MountSpec
+}
+
+// isolation is where this session's own commands run.
+func (s *session) isolation() gateIsolation {
+	s.mu.Lock()
+	args := slices.Clone(s.args)
+	s.mu.Unlock()
+	s.actMu.Lock()
+	wt := s.worktree
+	s.actMu.Unlock()
+	iso := gateIsolation{dir: s.workspace}
+	if img := flagOf(args, "--docker"); img != "" {
+		iso.kind, iso.image = "docker", img
+		if iso.image == "" {
+			iso.image = gateDockerImage
+		}
+		iso.network = hasFlag(args, "--docker-network")
+		if abs, err := filepath.Abs(s.workspace); err == nil {
+			iso.mounts = mcpserver.LoadMounts(abs, abs)
+		}
+		return iso
+	}
+	if hasFlag(args, "--worktree") && wt != "" {
+		// The worktree is the engine's to report; until it has (or reports
+		// the workspace itself, which isolation() left ""), the gate runs
+		// in the workspace.
+		iso.kind, iso.dir = "worktree", wt
+	}
+	return iso
+}
+
+// hasFlag is a --name in args (either spelling), present or not.
+func hasFlag(args []string, name string) bool {
+	for _, a := range args {
+		if a == name || strings.HasPrefix(a, name+"=") {
+			return true
+		}
+	}
+	return false
+}
+
+// gateRunner runs a model-set gate command inside the session's isolation
+// and reports its output and run, clipped as a person's gate's are. The
+// default starts the session's docker backend, or bash in its worktree;
+// tests swap it to watch what a gate was given.
+var gateRunner = func(iso gateIsolation, sessionFile, cmd string, timeout time.Duration) (string, proto.GateRun) {
+	if iso.kind == "docker" {
+		return dockerGate(iso, sessionFile, cmd, timeout)
+	}
+	// A worktree IS that session's isolation, and a session without one is
+	// bounded and run exactly as a person's gate is.
+	return execGate(cmd, iso.dir, timeout)
+}
+
+// dockerGate runs cmd in a bare `docker run` of the session's isolation —
+// its image, network setting and mounts — with no engine started, the
+// container stopped with it when the bound passes.
+func dockerGate(iso gateIsolation, sessionFile, cmd string, timeout time.Duration) (string, proto.GateRun) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	d := harness.DockerExec{
+		Dir:         iso.dir,
+		Image:       iso.image,
+		Network:     iso.network,
+		ExtraMounts: iso.mounts,
+		TmpDir:      harness.MkIsoTmp(sessionFile),
+		JobsDir:     harness.JobsDir(sessionFile),
+	}
+	var buf capBuf
+	buf.max = gateOutMax
+	res := d.Run(ctx, cmd, &buf)
+	out := buf.String()
+	run := proto.GateRun{First: firstLine(out)}
+	switch {
+	case ctx.Err() == context.DeadlineExceeded:
+		run.Exit, run.TimedOut = -1, true
+		run.First = "timed out after " + timeout.String()
+	case res.Err != "":
+		run.Exit, run.First = -1, res.Err
+	default:
+		run.Exit = res.Code
+	}
+	return out, run
+}
 
 // gateResult is one gate run, and on a pass the block the firing carries.
 type gateResult struct {
@@ -104,17 +207,25 @@ func gateRetry(e *schedEntry) time.Duration {
 	return selfPaceDefault
 }
 
-// runGate runs e's gate as the person, with bash -c, in its session's
-// workspace, stdin /dev/null, stdout and stderr together; on a pass it
-// renders the block the firing carries, spilling a large output to the
-// session's jobs dir.
+// runGate runs e's gate and files what came of it: a person's gate on the
+// host, as the person, with bash -c, in its session's workspace, stdin
+// /dev/null, stdout and stderr together; a model's gate inside the
+// session's isolation, with the same bound, kill, clip and spill. On a
+// pass both render the block the firing carries, spilling a large output
+// to the session's jobs dir.
 func (s *Service) runGate(e schedEntry, timeout time.Duration) gateResult {
 	ses, err := s.Get(e.Owner, e.Session)
 	if err != nil {
 		return gateResult{run: proto.GateRun{At: time.Now(), Exit: -1, First: err.Error()}}
 	}
-	dir, sessionFile := ses.workspace, harness.SessionFile(ses.workspace, ses.id)
-	out, run := execGate(e.Gate, dir, timeout)
+	sessionFile := harness.SessionFile(ses.workspace, ses.id)
+	var out string
+	var run proto.GateRun
+	if e.GateBy == gateByModel {
+		out, run = gateRunner(ses.isolation(), sessionFile, e.Gate, timeout)
+	} else {
+		out, run = execGate(e.Gate, ses.workspace, timeout)
+	}
 	run.At = time.Now()
 	r := gateResult{run: run}
 	if run.Passed() {
