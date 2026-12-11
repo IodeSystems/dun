@@ -52,9 +52,9 @@ var KnownAgents = []KnownAgent{
 	// claude-agent-acp is the adapter's current name; claude-code-acp is
 	// @zed-industries/claude-code-acp, the name it had before.
 	{Kind: "claude", Bins: []string{"claude-agent-acp", "claude-code-acp"}, Title: "Claude Code",
-		Docs: "https://github.com/zed-industries/claude-code-acp"},
+		Docs: "https://github.com/agentclientprotocol/claude-agent-acp"},
 	{Kind: "codex", Bins: []string{"codex-acp"}, Title: "Codex",
-		Docs: "https://github.com/zed-industries/codex-acp"},
+		Docs: "https://github.com/agentclientprotocol/codex-acp"},
 	{Kind: "gemini", Bins: []string{"gemini"}, Args: []string{"--experimental-acp"}, Title: "Gemini CLI",
 		Docs: "https://github.com/google-gemini/gemini-cli"},
 }

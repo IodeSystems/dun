@@ -2506,8 +2506,8 @@ gathers candidates, in this order, and verifies each:
 | Kind | Files | Arguments | Setup guide |
 |---|---|---|---|
 | dun | `dun` | `acp` | github.com/iodesystems/dun |
-| claude | `claude-agent-acp`, `claude-code-acp` (older name) | none | github.com/zed-industries/claude-code-acp |
-| codex | `codex-acp` | none | github.com/zed-industries/codex-acp |
+| claude | `claude-agent-acp`, `claude-code-acp` (older name) | none | github.com/agentclientprotocol/claude-agent-acp |
+| codex | `codex-acp` | none | github.com/agentclientprotocol/codex-acp |
 | gemini | `gemini` | `--experimental-acp` | github.com/google-gemini/gemini-cli |
 
 The table (`KnownAgents`) is the one place to add a kind. Nothing that is
