@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addNote, applyInfo, applyUpdate, endTurn, newSession, status } from "./session";
+import { addNote, applyInfo, applyNotes, applyUpdate, endTurn, newSession, status } from "./session";
 
 const text = (t: string) => ({ type: "text", text: t });
 
@@ -94,5 +94,16 @@ describe("turns", () => {
     s = applyUpdate(s, user(" more")); // the same prompt's next block
     expect(s.items.map((i) => ("text" in i ? i.text : ""))).toEqual(["commands", "/plan it more"]);
     expect(s.turnEnded).toBe(false);
+  });
+});
+
+describe("an agent that stops", () => {
+  it("leaves the session reconnecting, not ended", () => {
+    const s = applyNotes({ ...newSession("s1", "dun", "/w", "box"), working: true }, [{ method: "_dunacp/agent_exited", params: { sessionId: "s1" } }]);
+    expect(s.ended).toBeUndefined();
+    expect(s.connected).toBe(false);
+    expect(s.working).toBe(false);
+    expect(s.stopped).toBe(1);
+    expect(status(s)).toBe("disconnected");
   });
 });

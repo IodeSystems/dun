@@ -162,6 +162,8 @@ export interface Session {
   turnEnded?: boolean; // the last prompt finished: the next chunk is a new message
   connected: boolean;
   ended?: string;
+  stopped?: number; // times its agent stopped since the desk last reached it; reattach retries
+  retry?: string; // why the last reattach failed, while it is retried
   ask?: Ask;
   // Messages sent while the agent works that the model does not have yet,
   // floating above the message bar (queue.ts): this desk's only.
@@ -408,9 +410,14 @@ export function applyNotes(s: Session, notes: Note[]): Session {
         break;
       }
       case "_dunacp/agent_exited":
+        // The agent's process stopped (its gateway restarted, or it
+        // crashed): the session is not over. The desk reattaches
+        // (store.ts, retryLoad) and a session/load starts the agent again;
+        // what the person queued meanwhile is sent then.
         d.s.working = false;
         d.s.ask = undefined;
-        d.s.ended = "the agent exited";
+        d.s.connected = false;
+        d.s.stopped = (d.s.stopped ?? 0) + 1;
         break;
     }
   }

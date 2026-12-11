@@ -321,6 +321,36 @@ function onNotify(host: string, agent: string, method: string, p: any) {
   if (method === "_dun/steering") return onSteering(key, p);
   setSession(key, (s) => applyNotes(s, [{ method, params: p }]));
   if (method === "_dunacp/prompt_done") void drain(key); // another desk's turn ended
+  if (method === "_dunacp/agent_exited") retryLoad(key); // reattach: session/load starts it again
+}
+
+// Reattaching after the agent stopped, or after a session/load failed:
+// retried with backoff until it works or the person ends the session.
+// Messages typed meanwhile wait in the queue and are sent once it is back.
+const retries = new Map<string, { n: number; t: ReturnType<typeof setTimeout> }>();
+const RETRY_MS = [500, 1000, 2000, 5000, 10000, 30000];
+function retryLoad(key: string) {
+  const r = retries.get(key);
+  if (r) clearTimeout(r.t);
+  const n = r ? r.n + 1 : 0;
+  const t = setTimeout(() => {
+    const s = state.sessions[key];
+    if (!s || s.ended || s.connected) {
+      retries.delete(key);
+      return;
+    }
+    void load(s.host, s.agent, s.id, s.cwd, true, s.workspace);
+  }, RETRY_MS[Math.min(n, RETRY_MS.length - 1)]);
+  retries.set(key, { n, t });
+}
+
+/** Reattaches session key now (the "Retry now" on a session that is reconnecting). */
+export function retryNow(key: string) {
+  const r = retries.get(key);
+  if (r) clearTimeout(r.t);
+  retries.delete(key);
+  const s = state.sessions[key];
+  if (s && !s.ended) void load(s.host, s.agent, s.id, s.cwd, true, s.workspace);
 }
 
 // The agent's open questions, by connection and request id: withdrawn
@@ -396,10 +426,16 @@ async function load(host: string, agent: string, sessionId: string, cwd: string,
       // The info first: the log's later updates (a mode, a config option
       // changed since) win over session/new's. An open question stays.
       setSession(key, (s) => ({ ...applyNotes(applyInfo(fresh(), info), notes), queued: s.queued, ask: s.ask, connected: true }));
-      void drain(key); // a turn that ended while the desk was away
+      const r = retries.get(key);
+      if (r) clearTimeout(r.t);
+      retries.delete(key);
+      void drain(key); // a turn that ended while the desk was away; what was queued meanwhile
     } catch (e) {
       replays.delete(key);
-      setSession(key, (s) => ({ ...applyNotes(fresh(), notes), queued: s.queued, connected: true, ended: `could not reattach: ${(e as Error).message}` }));
+      // Not the end: the host may be restarting, or the agent slow to come
+      // back. Shown as reconnecting, retried; the person can end it.
+      setSession(key, (s) => ({ ...(notes.length ? applyNotes(fresh(), notes) : s), queued: s.queued, connected: false, retry: (e as Error).message }));
+      retryLoad(key);
     }
   } finally {
     replays.delete(key);
@@ -475,6 +511,12 @@ export function steerCapsOf(key: string): SteerCaps {
 export function send(key: string, text: string, attached: any[] = []) {
   const s = state.sessions[key];
   if (!s || s.ended || blocksOf(text, attached).length === 0) return;
+  if (!s.connected) {
+    // Reconnecting (the host restarting, the agent starting again): it
+    // waits in the queue and goes once the session is back (drain).
+    setSession(key, (v) => ({ ...v, queued: [...v.queued, { id: queuedId(), text, atts: attached, state: "queued" }] }));
+    return;
+  }
   const ck = connKey(s.host, s.agent);
   const r = route(s.working, noSteer.has(ck) ? false : undefined, attached, s.stopping);
   if (r.how === "prompt") {

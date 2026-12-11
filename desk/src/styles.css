@@ -397,3 +397,4 @@ button.danger:hover { background: #a63b43; }
 .steerMark { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
 .earlier { align-self: center; }
 .earlier .linkish { border: 0; background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; }
+.reconnecting .linkish { border: 0; background: transparent; color: var(--accent, #6ea8fe); cursor: pointer; padding: 0; font: inherit; text-decoration: underline; }
