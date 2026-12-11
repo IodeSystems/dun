@@ -76,6 +76,25 @@ dun's surfacing rule (a miss is cheaper than noise) and an `org` MCP
 server let the agent pull more: traverse the graph, search facts, read
 and propose edits to notes.
 
+**The harness brings its own** (Carl 2026-12-11: "with acp, we leverage
+the harnesses features, which may include rag tooling, right?"). Yes: an
+ACP agent arrives with its harness's features — dun with its surfacing,
+memory notes, dund and raglit indexes, skills; Claude Code with its own
+memory files and sub-agents; others with less. The organizer does not
+duplicate them; it supplies only what no harness has, the person's
+vault and goals, and fills gaps per agent:
+
+- each agent's entry says what its harness already does (retrieval,
+  memory, scheduling);
+- for **dun**, the vault is registered as one more index (raglit, dund),
+  so dun's own surfacing finds it, and the context pack is just the
+  short orientation (profile lines, project, goals) — no second
+  retrieval layer on top of dun's;
+- for an agent **without retrieval**, the gateway's context pack and the
+  `org` MCP server's search carry it;
+- the `org` server is offered to every agent either way, since only it
+  can traverse the vault's graph and propose edits.
+
 **4. Knowledge is written back by consolidation, with the person in
 charge of what's said about them.** After sessions end (and nightly, as
 Grok's `/dream`), a pass on the local model (no spend) reads what
