@@ -173,7 +173,7 @@ func cleanInput(r []rune) []rune {
 
 func (m *multilineInput) Reset() {
 	m.buf, m.cursor, m.scroll, m.pastes, m.images = nil, 0, 0, nil, nil
-	edits.forget(composerID) // the text went: nothing to undo back to
+	edits.do(func(st *editState) { st.forget(composerID) }) // the text went: nothing to undo back to
 }
 
 func (m *multilineInput) Focus() {
@@ -669,7 +669,7 @@ func (m *multilineInput) HandleKey(msg tea.KeyPressMsg) multilineInput {
 		return *m
 	}
 	before := editSnap{buf: m.buf, cur: m.cursor}
-	defer func() { edits.noteTyped(composerID, before, m.buf) }()
+	defer func() { edits.do(func(st *editState) { st.noteTyped(composerID, before, m.buf) }) }()
 
 	switch msg.String() {
 	// A newline has to be typeable: enter submits, so the composer needs its own

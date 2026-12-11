@@ -64,7 +64,7 @@ func (m *tuiModel) composerKey(msg tea.KeyPressMsg) (tea.KeyPressMsg, tea.Cmd, b
 		if m.ctrlCClears() {
 			e := editBuf{buf: m.input.buf, cur: len(m.input.buf), lo: 0, hi: len(m.input.buf), written: m.input.written}
 			e.cur = 0
-			edits.kill(&e, len(m.input.buf), "")
+			edits.do(func(st *editState) { st.kill(&e, len(m.input.buf), "") })
 			edits.last = ""
 			m.input.Reset()
 			m.refresh()
@@ -182,6 +182,6 @@ func (m *tuiModel) editorDone(msg editorDoneMsg) {
 	before := editSnap{buf: m.input.buf, cur: m.input.cursor}
 	m.input.SetValue(msg.text)
 	m.input.CursorEnd()
-	edits.pushUndo(composerID, before) // ctrl+_ takes the edit back
+	edits.do(func(st *editState) { st.pushUndo(composerID, before) }) // ctrl+_ takes the edit back
 	m.refresh()
 }

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"strings"
+	"sync"
 	"unicode"
 
 	"charm.land/bubbles/v2/textinput"
@@ -38,8 +39,12 @@ import (
 // editRing is how many kills are kept.
 const editRing = 16
 
-// editState is the shared ring and each field's undo history.
+// editState is the shared ring and each field's undo history. mu guards it:
+// it is one per process, and models (the TUI's tests run in parallel) may
+// use it at once. It is taken at the entry points (editKey, do); the
+// methods below assume it is held.
 type editState struct {
+	mu       sync.Mutex
 	kills    []string
 	last     string // what the previous key did: "kill", "yank", "type" or ""
 	lastID   string // the field it did it in
@@ -55,6 +60,13 @@ type editSnap struct {
 
 // edits is the one editState the TUI has: a terminal has one keyboard.
 var edits = &editState{}
+
+// do runs f with edits held, for a caller outside editKey.
+func (st *editState) do(f func(*editState)) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	f(st)
+}
 
 // editUndoDepth is how many states a field can go back.
 const editUndoDepth = 64
@@ -97,6 +109,8 @@ func (e *editBuf) nextAt(i int) int {
 // key was an editing key; e is changed in place.
 func editKey(id, key string, e *editBuf) bool {
 	st := edits
+	st.mu.Lock()
+	defer st.mu.Unlock()
 	prev := st.last
 	if st.lastID != id {
 		prev = "" // a kill or yank in another field does not continue here
@@ -396,6 +410,6 @@ func editField(ti *textinput.Model, id string, msg tea.Msg) tea.Cmd {
 	}
 	var cmd tea.Cmd
 	*ti, cmd = ti.Update(msg)
-	edits.noteTyped(id, before, []rune(ti.Value()))
+	edits.do(func(st *editState) { st.noteTyped(id, before, []rune(ti.Value())) })
 	return cmd
 }
