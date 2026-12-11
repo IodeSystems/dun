@@ -10,6 +10,7 @@ import { openBrowser } from "./browser/open";
 import { basename, openFiles, roots } from "./editor/open";
 import { setFinder } from "./editor/state";
 import { pickFolder } from "./FolderPicker";
+import { tilde } from "./hosts";
 import { previousOf, useLogged } from "./recent";
 import { PreviousList, SessionList } from "./SessionList";
 import { closedRows } from "./sessions";
@@ -79,7 +80,7 @@ export function EmptyDesk() {
                       <span>
                         {a.agent} <span className="muted">@ {a.host}</span>
                       </span>
-                      <span className="mono muted small">{a.cwd || "home"}</span>
+                      <span className="mono muted small">{tilde(a.cwd, store.homeOf(a.host, st)) || "~"}</span>
                     </span>
                     <span className={"edStart" + (i === 0 ? " first" : "")}>Start</span>
                   </button>
@@ -95,7 +96,7 @@ export function EmptyDesk() {
             <Tool icon={<IconFiles />} label="Files" sub={filesRoot ? basename(filesRoot) : "after a session starts"} disabled={!filesRoot} onClick={() => filesRoot && openFiles(st.host, filesRoot)} />
             <Tool icon={<IconTerminal />} label="Terminal" sub={self?.home ? basename(self.home) : st.host} disabled={!self?.home} onClick={() => self?.home && openTerminal(st.host, self.home, how)} />
             <Tool icon={<IconBrowser />} label="Browser" sub={st.host} disabled={!self?.reachable} onClick={() => void openBrowser(st.host, how)} />
-            <Tool icon={<IconHosts />} label="Hosts & agents" sub={`${st.hosts.length} host${st.hosts.length === 1 ? "" : "s"}`} onClick={() => store.openHosts("tab")} />
+            <Tool icon={<IconHosts />} label="Hosts" sub={`${st.hosts.length} host${st.hosts.length === 1 ? "" : "s"}, agents`} onClick={() => store.openHosts("tab")} />
           </div>
         </section>
 

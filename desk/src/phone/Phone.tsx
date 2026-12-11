@@ -323,7 +323,7 @@ function Overview({ st, cur, onPick, onClose, onDone }: { st: store.State; cur?:
           ))}
         </div>
       )}
-      <p className="pHint muted small">Swipe a card up to close it; its session keeps running.</p>
+      {ids.length > 0 && <p className="pHint muted small">Swipe a card up to close it; its session keeps running.</p>}
       {closed.length > 0 && (
         <section className="pClosed" aria-label="Closed sessions, still running">
           <h2>

@@ -5,6 +5,7 @@
 // closed ones.
 
 import { useEffect, useRef, useState } from "react";
+import { tilde } from "./hosts";
 import { ago, previousOf, useLogged, type Logged } from "./recent";
 import { sessionDetail, sessionRows, statusWord, type SessionRow } from "./sessions";
 import * as store from "./store";
@@ -32,7 +33,7 @@ export function SessionList({ rows, onOpen, how = "right", autoFocus = false }: 
                 <span className="sessLabel">
                   {s.agent} <span className="muted">@ {s.host}</span>
                 </span>
-                <span className="sessDetail mono">{sessionDetail(s)}</span>
+                <span className="sessDetail mono">{tilde(sessionDetail(s), store.homeOf(s.host))}</span>
               </span>
               <span className={"sessState " + r.status}>{r.win ? statusWord[r.status] : r.status === "ended" ? "ended" : "closed · " + statusWord[r.status]}</span>
             </button>
@@ -83,8 +84,7 @@ export function PreviousList({ rows, onOpen, how = "right" }: { rows: Logged[]; 
           onOpen?.();
           store.resumeSession(l.host, l.agent, l.sessionId, l.cwd, how);
         };
-        const hm = store.homeOf(l.host);
-        const cwd = hm && l.cwd.startsWith(hm + "/") ? "~" + l.cwd.slice(hm.length) : l.cwd;
+        const cwd = tilde(l.cwd, store.homeOf(l.host));
         return (
           <li key={l.host + "/" + l.agent + "/" + l.sessionId} className="sessRow">
             <button className="sessMain" onClick={open} aria-label={`Open the earlier session ${l.title || l.prompt || l.sessionId} with ${l.agent} @ ${l.host}`}>

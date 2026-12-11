@@ -8,7 +8,7 @@
 // action, on the right; Cancel on its left.
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { hostPath } from "./hosts";
+import { hostPath, tilde } from "./hosts";
 import { ago, localLocations, recentLocations, useLogged } from "./recent";
 import * as store from "./store";
 import { crumbs, filterEntries, sortEntries } from "./tiles/files";
@@ -69,8 +69,10 @@ function Picker({ r }: { r: PickRequest }) {
   const home = (info?.home ?? "").replace(/\/+$/, "");
   const [agent, setAgent] = useState(r.agent);
   const first = r.cwd || store.lastCwd(r.host, r.agent) || home || "/";
-  const [path, setPath] = useState(first.replace(/(.)\/+$/, "$1"));
-  const [typed, setTyped] = useState(path);
+  // The browser starts where the typed path is; a relative one is shown as
+  // typed, browsing from the home.
+  const [path, setPath] = useState((first.startsWith("/") ? first : home || "/").replace(/(.)\/+$/, "$1"));
+  const [typed, setTyped] = useState(first);
   const [listing, setListing] = useState<{ entries: DirEntry[]; files: number } | null>(null);
   const [error, setError] = useState("");
   const [q, setQ] = useState<string | null>(null);
@@ -220,7 +222,7 @@ function Picker({ r }: { r: PickRequest }) {
                   <li key={x.cwd}>
                     <button className={"pkLoc" + (x.cwd === path ? " on" : "")} onClick={() => void start(x.cwd)} title={`Start a session in ${x.cwd}`}>
                       <span className="pkLocName">{base(x.cwd)}</span>
-                      <span className="pkLocPath mono">{x.cwd.startsWith(home + "/") ? "~" + x.cwd.slice(home.length) : x.cwd}</span>
+                      <span className="pkLocPath mono">{tilde(x.cwd, home)}</span>
                       <span className="pkLocWhen">{x.at ? ago(x.at) : ""}</span>
                     </button>
                   </li>

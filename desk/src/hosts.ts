@@ -103,6 +103,13 @@ export function cwdKey(host: string, agent: string): string {
   return `dun-acp.cwd.${host}/${agent}`;
 }
 
+/** path with home written as ~, as a shell prompt shows it. */
+export function tilde(path: string, home?: string): string {
+  const h = (home ?? "").replace(/\/+$/, "");
+  if (!h) return path;
+  return path === h ? "~" : path.startsWith(h + "/") ? "~" + path.slice(h.length) : path;
+}
+
 /** Hosts whose name starts with or contains q, for the switcher's @host. */
 export function matchHost(q: string, host: string): boolean {
   return host.toLowerCase().includes(q.toLowerCase());
