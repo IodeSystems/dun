@@ -105,6 +105,19 @@ overnight), the **main conversation** with the organizer, and **project
 threads** that are the project's sessions. The vault is browsable in the
 desk (files window, rendered markdown, Mermaid, the link graph).
 
+**Who does the work** (Carl 2026-12-11: "The organizer uses configured
+keys and models by the system, yeah? Or a configured acp session"). Each
+role is set per system, in the system's config its hosts hold:
+
+| role | runs as |
+|---|---|
+| organizer, goal helper, task worker | a configured ACP agent on a host of the system (dun, Claude Code, Codex, …), as ordinary sessions |
+| consolidation, triage of connector events, context packs | either a configured ACP agent, or a direct model call with the system's own provider keys and model choice |
+
+Provider keys live on the system's hosts with the rest of its config,
+never on the relay or in the app; work and personal each have their own.
+A goal can name a different agent or model than the default.
+
 **8. Kept small.** No areas, sources, egress rules or vault domains
 (para's weight). One container for work (a goal), one for knowledge (a
 note), one for context (a project). Models: local for background passes,
