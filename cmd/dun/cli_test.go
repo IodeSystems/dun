@@ -5,9 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 )
 
@@ -59,28 +57,11 @@ func TestHeadlessTask(t *testing.T) {
 	}
 }
 
-var (
-	cliBinOnce sync.Once
-	cliBin     string
-	cliBinErr  string
-)
-
 // testDun builds this dun once per test run, under the test home TestMain
-// removes.
+// removes (cliBuild, prebuild_test.go).
 func testDun(t *testing.T) string {
 	t.Helper()
-	cliBinOnce.Do(func() {
-		cliBin = filepath.Join(os.Getenv("DUN_HOME"), "bin", "dun")
-		build := exec.Command("go", "build", "-o", cliBin, ".")
-		build.Env = append(os.Environ(), "CGO_ENABLED=0")
-		if out, err := build.CombinedOutput(); err != nil {
-			cliBinErr = err.Error() + "\n" + string(out)
-		}
-	})
-	if cliBinErr != "" {
-		t.Fatalf("go build: %s", cliBinErr)
-	}
-	return cliBin
+	return cliBuild.get(t)
 }
 
 // runDun runs the built dun in a temp workspace with no provider, stdin from

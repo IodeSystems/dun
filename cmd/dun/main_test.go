@@ -31,6 +31,7 @@ func TestMain(m *testing.M) {
 	os.Setenv("XDG_RUNTIME_DIR", home)
 	os.Setenv("RAGLIT_ROOT", home+"/rag")
 	os.Setenv("DUN_REGISTRY", "off") // never the network
+	prebuild()
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)

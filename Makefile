@@ -33,7 +33,9 @@ VERSION := $(shell git -C $(SRCDIR) describe --tags --always --dirty 2>/dev/null
 LDFLAGS := -X main.version=$(VERSION) -X main.srcDir=$(SRCDIR)
 # The toolchains `make doctor FIX=1` installs come first, ahead of a distro
 # node built without TypeScript support (tools/doctor.sh).
-export PATH := $(foreach d,/usr/local/node/bin /usr/local/go/bin,$(if $(wildcard $(d)),$(d):))$(PATH)
+# (foreach leaves a space between and before its words: " b:" is not the
+# directory b, so go was found only when it was on PATH already.)
+export PATH := $(subst : ,:,$(strip $(foreach d,/usr/local/node/bin /usr/local/go/bin,$(if $(wildcard $(d)),$(d):))))$(PATH)
 
 GOBIN   := $(shell go env GOBIN 2>/dev/null)
 ifeq ($(GOBIN),)
@@ -47,7 +49,7 @@ DUN_BIN := $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/dun/dun
 # Where `make web` installs the built client that dund serves (--web-root).
 WEB_ROOT := $(if $(XDG_DATA_HOME),$(XDG_DATA_HOME),$(HOME)/.local/share)/dun/web
 
-.PHONY: doctor fresh-build build install install-launcher run test test-clients test-desk test-pinned test-changed test-pkg test-list clean schema web ux webapp desk dun-acp notices dist stage release sign-release site site-push
+.PHONY: doctor fresh-build build install install-launcher run test test-clients test-desk test-pinned test-pinned-all test-changed test-pkg test-list clean schema web ux webapp desk dun-acp notices dist stage release sign-release site site-push
 
 doctor: ## check the toolchain to build and test, each tool run, not just found; FIX=1 installs it (apt or brew); RELEASE=1 adds the release and site tools (tools/doctor.sh)
 	@tools/doctor.sh $(if $(FIX),--fix) $(if $(RELEASE),--release)
@@ -78,16 +80,27 @@ install-launcher: ## put the self-rebuilding launcher on PATH (dun is always the
 run: ## build + launch the TUI
 	go run -ldflags "$(LDFLAGS)" ./cmd/dun -tui
 
+# make test: the steps run side by side (tools/parallel.sh), and go test
+# runs the packages whose serial tests are the long pole in shards
+# (tools/gotest.sh: SHARDS=… to change, SHARDS= for plain go test ./...).
+# docs/notes/test-times.md has the timings and the reasons.
 test: ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own module)
-	go build ./... && go vet ./... && GOOS=darwin go vet ./... && go test ./...
-	cd tools/ttyrec && go vet ./... && go test ./...
+	tools/parallel.sh 'go build ./...' 'go vet ./...' 'GOOS=darwin go vet ./...' \
+	  tools/gotest.sh 'cd tools/ttyrec && go vet ./... && go test ./...'
 
-# make test-pinned: make test against the tools release/deps.json pins, not the
-# ones on this box. tools/pinned-tools.sh downloads them for this os/arch into
-# $(XDG_CACHE_HOME or ~/.cache)/dun/pinned (sha256-checked, cached) and exports
-# DUN_POLY_LSP_MCP, DUN_RAGLIT and PATH. CI runs the same script.
+# make test-pinned: the tests that can reach the tools release/deps.json pins,
+# against those pins, not the ones on this box. tools/pinned-tools.sh downloads
+# them for this os/arch into $(XDG_CACHE_HOME or ~/.cache)/dun/pinned
+# (sha256-checked, cached) and exports DUN_POLY_LSP_MCP, DUN_RAGLIT and PATH.
+# Only the packages whose tests import the code that resolves or runs the tools
+# are tested (tools/pinned-pkgs.sh); the build, the vets and the other packages
+# do not change with the pins, and make test ran them. make test-pinned-all is
+# the whole of make test under the pins, as CI runs it.
 # Run it before a merge or release. Needs jq, curl, sha256sum, tar.
-test-pinned: ## make test against the tools release/deps.json pins (before a merge or release)
+test-pinned: ## the packages that reach the pinned tools, against the release/deps.json pins (before a merge or release)
+	eval "$$(tools/pinned-tools.sh)" && PKGS="$$(tools/pinned-pkgs.sh)" tools/gotest.sh
+
+test-pinned-all: ## make test, all of it, against the release/deps.json pins (what CI runs)
 	eval "$$(tools/pinned-tools.sh)" && $(MAKE) test
 
 # make test-clients: mcpx conformance. Go replays the call fixtures and the

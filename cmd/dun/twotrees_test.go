@@ -48,6 +48,9 @@ func TestTwoWorktreesRunTheSuiteAtOnceAndBothPass(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs a package's tests in two worktrees")
 	}
+	// Its own processes, dirs and env (d4Env): beside the others. It was
+	// the serial part's 31-38 s of cmd/dun's 60-88 (test-times.md).
+	t.Parallel()
 	repo, head := d4FixtureRepo(t)
 
 	dir := t.TempDir()
@@ -95,7 +98,12 @@ func TestTwoWorktreesRunTheSuiteAtOnceAndBothPass(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			c := exec.CommandContext(ctx, "go", "test", "-p", "4", "-count=1", "-timeout", "4m", subset)
+			// -trimpath: without it a package's build is keyed by its
+			// directory, and the worktrees are new temp dirs every run, so
+			// each run compiled internal/dund and all it imports twice and
+			// left both in the build cache. Trimmed, the two share one
+			// build, and the next run finds it.
+			c := exec.CommandContext(ctx, "go", "test", "-trimpath", "-p", "4", "-count=1", "-timeout", "4m", subset)
 			c.Dir = wt
 			c.Env = d4Env()
 			<-release

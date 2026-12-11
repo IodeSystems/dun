@@ -78,30 +78,12 @@ func adoptAcrossRestart(t *testing.T, viaManager string) {
 	}
 	bins := t.TempDir()
 	v1, v2 := filepath.Join(bins, "v1", "dun"), filepath.Join(bins, "v2", "dun")
-	// The two builds differ only in the link: side by side, not one after
-	// the other.
-	var builds sync.WaitGroup
-	buildErr := make(chan string, 2)
-	for exe, ver := range map[string]string{v1: "v9.9.1", v2: "v9.9.2"} {
-		args := []string{"build", "-o", exe, "-ldflags", "-X main.version=" + ver}
-		if raceBuild {
-			args = append(args, "-race")
-		}
-		build := exec.Command("go", append(args, ".")...)
-		build.Env = append(os.Environ(), "GOWORK=off")
-		builds.Add(1)
-		go func() {
-			defer builds.Done()
-			if out, err := build.CombinedOutput(); err != nil {
-				buildErr <- fmt.Sprintf("go build %s: %v\n%s", ver, err, out)
-			}
-		}()
-	}
-	builds.Wait()
-	close(buildErr)
-	for e := range buildErr {
-		t.Fatal(e)
-	}
+	// The two builds differ only in the link, and are made side by side,
+	// once a run (prebuild_test.go). Each test copies them: a handover
+	// writes the new build over the unit's binary.
+	go adoptV2.run()
+	adoptV1.copyTo(t, v1)
+	adoptV2.copyTo(t, v2)
 
 	// The fake LLM: the turn's request streams w01..w30 slowly; anything
 	// else (a suggestion, a title) is answered at once.

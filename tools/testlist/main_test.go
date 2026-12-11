@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -35,6 +36,40 @@ func repoRoot(t *testing.T) string {
 // PATH for the run (to make a toolchain unreachable).
 func runEntry(t *testing.T, root, pathEnv string) (string, string, int) {
 	t.Helper()
+	r := entry(root, pathEnv)
+	if r.err != nil {
+		t.Fatalf("running the entry point: %v\nstderr:\n%s", r.err, r.stderr)
+	}
+	return r.stdout, r.stderr, r.code
+}
+
+// entryRun is one run of the entry point.
+type entryRun struct {
+	stdout, stderr string
+	code           int
+	err            error // it did not run (not a non-zero exit)
+}
+
+// fullPath is the run with the box's PATH, made once: two tests read the
+// same listing. Each run is a `go test ./... -list` of the whole module
+// (every test binary linked), 7-9 s under load, and the three tests ran
+// one after another (docs/notes/test-times.md, 2026-12-11).
+var fullPath struct {
+	once sync.Once
+	r    entryRun
+}
+
+// runEntryFullPath is runEntry with the box's PATH, run once a test run.
+func runEntryFullPath(t *testing.T, root string) (string, string, int) {
+	t.Helper()
+	fullPath.once.Do(func() { fullPath.r = entry(root, "") })
+	if fullPath.r.err != nil {
+		t.Fatalf("running the entry point: %v\nstderr:\n%s", fullPath.r.err, fullPath.r.stderr)
+	}
+	return fullPath.r.stdout, fullPath.r.stderr, fullPath.r.code
+}
+
+func entry(root, pathEnv string) entryRun {
 	cmd := exec.Command("go", "run", ".", "-root", root)
 	cmd.Dir = filepath.Join(root, "tools", "testlist")
 	if pathEnv != "" {
@@ -50,15 +85,42 @@ func runEntry(t *testing.T, root, pathEnv string) (string, string, int) {
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	err := cmd.Run()
-	code := 0
+	r := entryRun{}
 	if err != nil {
 		var ee *exec.ExitError
 		if !errors.As(err, &ee) {
-			t.Fatalf("running the entry point: %v\nstderr:\n%s", err, stderr.String())
+			r.err = err
+		} else {
+			r.code = ee.ExitCode()
 		}
-		code = ee.ExitCode()
 	}
-	return stdout.String(), stderr.String(), code
+	r.stdout, r.stderr = stdout.String(), stderr.String()
+	return r
+}
+
+// goOnlyPath is a PATH of one temp dir holding the go command and the C
+// compiler go uses (`go env CC`, by the same name), nothing else: python3,
+// node and jest are not on it. The C compiler is there so the listing's
+// builds are the ones this run's go test made: without it cgo is off, and
+// every package of the module compiled again, under keys of its own
+// (34 s of the package's 51, 2026-12-11).
+func goOnlyPath(t *testing.T, goBin string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Symlink(goBin, filepath.Join(dir, "go")); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(goBin, "env", "CC").Output(); err == nil {
+		cc := strings.TrimSpace(string(out))
+		if cc != "" && !strings.ContainsAny(cc, " /") {
+			if p, err := exec.LookPath(cc); err == nil {
+				if err := os.Symlink(p, filepath.Join(dir, cc)); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	return dir
 }
 
 // The shapes every stdout line must have: a bare Go identifier, a Python
@@ -76,8 +138,9 @@ var (
 // and (when the TS toolchain is installed) at least one jest test under
 // mobile/ — with nothing on stdout that is not a test name.
 func TestTestListCoversNonGoCorpus(t *testing.T) {
+	t.Parallel() // its own process; the listing it reads is shared
 	root := repoRoot(t)
-	stdout, stderr, code := runEntry(t, root, "")
+	stdout, stderr, code := runEntryFullPath(t, root)
 	if code != 0 {
 		t.Fatalf("exit status %d, want 0\nstderr:\n%s", code, stderr)
 	}
@@ -125,12 +188,13 @@ func TestTestListCoversNonGoCorpus(t *testing.T) {
 // a stderr note, exit status must stay 0, and stdout must hold nothing but
 // Go test names — no note may leak onto the name stream.
 func TestTestListDegradesWhenToolchainsMissing(t *testing.T) {
+	t.Parallel() // its own process and PATH (cmd.Env)
 	root := repoRoot(t)
 	goBin, err := exec.LookPath("go")
 	if err != nil {
 		t.Skip("go not found")
 	}
-	stdout, stderr, code := runEntry(t, root, filepath.Dir(goBin))
+	stdout, stderr, code := runEntry(t, root, goOnlyPath(t, goBin))
 	if code != 0 {
 		t.Fatalf("exit status %d with the other toolchains missing, want 0\nstderr:\n%s", code, stderr)
 	}
