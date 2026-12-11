@@ -383,6 +383,7 @@ func (m *Meter) NoteAs(src Source) func(u llm.Usage) {
 		}
 		m.mu.Lock()
 		l, now, sess, turn := m.ledger, m.now(), m.sessionID, m.ended
+		m.addModel(src.Model, u.Cost.Currency, u.Cost.Amount)
 		m.mu.Unlock()
 		_ = l.Append(Entry{Time: now, Provider: src.Provider, Key: src.Key, Model: src.Model,
 			Cost: u.Cost.Amount, Currency: u.Cost.Currency, Session: sess, Turn: turn})

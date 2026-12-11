@@ -47,6 +47,8 @@ type Meter struct {
 
 	hours map[int64]float64 // the session's cost by unix hour, in its currency
 
+	models map[string]map[string]float64 // the session's cost by model: model → currency → amount
+
 	turn       float64 // since the last EndTurn
 	turnCalls  int
 	turnCosted int
@@ -138,6 +140,20 @@ func (m *Meter) Note(u llm.Usage) {
 	}
 }
 
+// addModel folds one costed response into the model's total. The caller
+// holds the lock.
+func (m *Meter) addModel(model, cur string, v float64) {
+	if m.models == nil {
+		m.models = map[string]map[string]float64{}
+	}
+	by := m.models[model]
+	if by == nil {
+		by = map[string]float64{}
+		m.models[model] = by
+	}
+	by[cur] += v
+}
+
 // EndTurn closes the current turn's spend: everything since the previous
 // EndTurn, which includes side calls made between the two turns.
 func (m *Meter) EndTurn() {
@@ -186,6 +202,11 @@ type Snapshot struct {
 	Mixed    bool
 
 	Session float64
+	// Models is the session's spend by model: model → currency → amount,
+	// the same shape as the ledger's Summary.ByModel but this session's
+	// whole history (seeded from the ledger lines and what the process has
+	// spent), not this month's. A copy: the caller may keep it.
+	Models map[string]map[string]float64
 	// The session's spend this hour, today (local) and over the interval
 	// (IntervalStart on, counted from the start of that hour).
 	SessionHour, SessionToday, SessionInterval float64
@@ -250,6 +271,16 @@ func (m *Meter) Snapshot() Snapshot {
 		}
 		if h >= s.IntervalStart.Unix()/3600 {
 			s.SessionInterval += v
+		}
+	}
+	if len(m.models) > 0 {
+		s.Models = map[string]map[string]float64{}
+		for model, by := range m.models {
+			cp := map[string]float64{}
+			for c, v := range by {
+				cp[c] = v
+			}
+			s.Models[model] = cp
 		}
 	}
 	l, key := m.ledger, m.ledgerKey

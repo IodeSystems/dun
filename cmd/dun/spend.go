@@ -59,6 +59,9 @@ func spendProto(s spendmeter.Snapshot, now time.Time) *proto.Spend {
 	if !s.LimitsAt.IsZero() {
 		p.LimitsAt = s.LimitsAt.UTC().Format(time.RFC3339)
 	}
+	if len(s.Models) > 0 {
+		p.ModelSpend = s.Models
+	}
 	if s.LedgerOn {
 		l := s.Ledger
 		p.Ledger = &proto.SpendLedger{Hour: l.Hour, Today: l.Today, Week: l.Week, Month: l.Month, Year: l.Year,

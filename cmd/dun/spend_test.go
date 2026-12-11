@@ -16,7 +16,7 @@ var spendNow = time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
 // The snapshot → wire mapping keeps "not reported" absent.
 func TestSpendProto(t *testing.T) {
 	m := spendmeter.NewMeter()
-	if p := spendProto(m.Snapshot(), spendNow); p.Session != nil || p.LastTurn != nil || p.Key != nil || p.Limits != nil {
+	if p := spendProto(m.Snapshot(), spendNow); p.Session != nil || p.LastTurn != nil || p.Key != nil || p.Limits != nil || p.ModelSpend != nil {
 		t.Errorf("empty meter = %+v", p)
 	}
 	m.Note(llm.Usage{
@@ -35,6 +35,19 @@ func TestSpendProto(t *testing.T) {
 	}
 	if len(p.Limits) != 1 || p.Limits[0].Limit != nil || p.Limits[0].Remaining == nil || *p.Limits[0].Remaining != 0 {
 		t.Errorf("limits = %+v", p.Limits)
+	}
+}
+
+// Per-model spend from the meter reaches the wire shape.
+func TestSpendProto_PerModel(t *testing.T) {
+	m := spendmeter.NewMeter()
+	m.SetSession("s")
+	m.NoteAs(spendmeter.Source{Provider: "p", Key: "k", Model: "big"})(llm.Usage{
+		Cost: llm.Cost{Amount: 0.3, Currency: "USD", Reported: true},
+	})
+	p := spendProto(m.Snapshot(), spendNow)
+	if len(p.ModelSpend) != 1 || p.ModelSpend["big"]["USD"] != 0.3 {
+		t.Errorf("ModelSpend = %+v", p.ModelSpend)
 	}
 }
 

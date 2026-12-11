@@ -149,6 +149,29 @@ func TestPollBudgetPokeHonoursGap(t *testing.T) {
 	}
 }
 
+// NoteAs totals the session's spend by model: every client's costed
+// responses land under their model, an unpriced response adds nothing, and
+// the currency stays a key inside each model.
+func TestNoteAsPerModel(t *testing.T) {
+	m := NewMeter()
+	big := m.NoteAs(Source{Provider: "p", Key: "fp", Model: "big"})
+	small := m.NoteAs(Source{Provider: "p", Key: "fp", Model: "small"})
+	big(costed(0.30, "USD"))
+	big(llm.Usage{}) // not priced: a call, but no line and no money
+	small(costed(0.02, "EUR"))
+	big(costed(0.10, "USD"))
+	models := m.Snapshot().Models
+	if len(models) != 2 || !near(models["big"]["USD"], 0.40) || len(models["big"]) != 1 {
+		t.Errorf("big = %+v (models %+v)", models["big"], models)
+	}
+	if !near(models["small"]["EUR"], 0.02) {
+		t.Errorf("small = %+v", models["small"])
+	}
+	if s := m.Snapshot(); !near(s.Session, 0.42) {
+		t.Errorf("session = %v", s.Session)
+	}
+}
+
 // End to end through agentkit: a LiteLLM-shaped response reaches the meter via
 // OnUsage, with cost, key budget and limits.
 func TestSpendMeterFromLiteLLMResponse(t *testing.T) {

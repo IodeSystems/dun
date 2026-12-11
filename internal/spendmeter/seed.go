@@ -44,8 +44,8 @@ func (m *Meter) SetSession(id string) {
 }
 
 // Seed sets the meter to what the session had before this process: the
-// money from entries (the session's ledger lines, Ledger.SessionEntries)
-// and the rest from c (nil: none was saved). Called once, before the first
+// money from entries (the session's ledger lines, Ledger.SessionEntries) —
+// total and per model — and the rest from c (nil: none was saved). Called once, before the first
 // response. Without c (a stats file lost, or never written), every line's
 // turn counts as ended and the newest one is the last turn; calls are at
 // least the priced ones.
@@ -72,6 +72,7 @@ func (m *Meter) Seed(entries []Entry, c *Counts) {
 		}
 		m.costed++
 		m.session += e.Cost
+		m.addModel(e.Model, e.Currency, e.Cost)
 		if m.hours == nil {
 			m.hours = map[int64]float64{}
 		}
