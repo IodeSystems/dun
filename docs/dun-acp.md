@@ -1135,6 +1135,163 @@ showed only as text; "image previews". `desk/src/images/`:
   skin, Esc and Back; on the phone the two-across grid, swipes (CDP touch
   events), the filmstrip following the image, compare stacked.
 
+### Links resolve to previews
+
+Carl 2026-12-11: "I tried to get a dun session to show me images, is it
+that the models don't know how to do this? … if there's a 127 or a
+localhost or a path, if we can resolve these, we should be able to render
+them … HTML would render in an iframe (and would load related resources).
+Text files would be editors. Images rendered." And then: "We want to scan
+the output, and ask the session host if they can/or do proxy the
+resource. Proxied resources have a LRU." Decisions: docs/decisions.md
+"dun-acp: links resolve to previews".
+
+- **Why images did not show.** Before this, a path was shown only as an
+  image block, a path alone on a line or a readfile line in a tool's
+  output, or `![](path)` in a message. A model that wrote "saved to
+  `/tmp/shot.png`" got nothing, and nothing told it the desk renders
+  anything. Both ends are fixed:
+  - **The agent is told** (`deskNote`, `internal/acpgw/procenv.go`): the
+    session's instructions start with "The person reads this session in
+    dun-acp's desk, which renders what you reference: an image, HTML or
+    text file named by its path (absolute, or relative to the session's
+    folder; `path:line` opens a file at a line), `![alt](/abs/path.png)`,
+    or a localhost URL (shown through this host). …". Only when the agent
+    was initialized by the desk (`clientInfo.name` `dun-acp-desk`); it
+    rides the instructions route ("Instructions: the mcpx note and the
+    rules"), the prompt's prefix for dun.
+  - **The desk scans** (`desk/src/refs/scan.ts`). In a message: inline
+    code that is one whole path or URL, a Markdown link's target, and the
+    prose's words. A path is absolute, `~/`, `./`, `../`, or `dir/file.ext`;
+    a bare `name.ext` only in code or with a line (`notes.txt:3`);
+    `path:12`, `path:12:3` and `path#L12` go to a line. A loopback URL is
+    `localhost`, `*.localhost`, `127.x.x.x`, `[::1]` or `0.0.0.0`, with or
+    without `http://` (a bare host needs its port). Fenced code, the web,
+    versions, `and/or`, `Node.js` and the like are not taken; at most 24 per
+    text; a last word still streaming is not asked. In a tool's output only
+    a loopback URL anywhere and a path alone on its line (a grep's
+    `file:line:` would make the output all links).
+- **The host answers** (`POST /h/<host>/resolve`, `internal/acpgw/preview.go`):
+  one request per batch (the candidates seen within 25 ms, per host and
+  folder, up to 64), with the session's folder. Per candidate: `ok`, its
+  kind (`image`, `html`, `text`, `dir`, `other`; `app` for a port), the
+  resolved path, size and mtime, the port and path, and whether a preview
+  of it is open there (`proxied`) or its cache holds it (`cached`). A file
+  must be where the file routes let this user read: the session roots
+  (`confine`), and for images and HTML also dun's output places
+  (`confineImage`); a port must be listening (a 400 ms dial). The desk
+  keeps a yes for 5 minutes and a no for 15 seconds, asked again on the
+  next new answer (new output). **A candidate is text until the host says
+  yes**: no stat per thumbnail, and a missing or refused file stays as
+  written.
+- **How each kind shows** (`refs/RefLink.tsx`, `refs/RefStrip.tsx`,
+  `refs/act.ts`): the words become links (dotted underline), and under the
+  message:
+  - **image**: a thumbnail (the image strip, `/fs/image`), and the link
+    opens the viewer. One the message's `![](…)` shows already is not
+    repeated.
+  - **html**: a card ("HTML", name, path, size, "open on box" when a
+    preview is open there); a click opens a **preview window**.
+  - **app** (a port): a card ":5173 localhost:5173"; a click opens a
+    preview window, which first asks.
+  - **text**: the link opens the editor, at the line when one was given.
+  - **dir** and **other**: the link opens the files window there.
+  - An explicit `[text](path)` keeps its old meaning (the editor) until
+    the host answers; `[x](http://localhost:3000/)` opens a new tab until
+    then, and the preview after.
+- **The preview window** (`desk/src/preview/`, window kind `preview`): a
+  bar (reload, where, "In box's browser" for a port, and a direct
+  `localhost:5173 ↗` when this browser is on the host itself), and a
+  sandboxed frame:
+  - `POST /h/<host>/preview/open` `{path}` or `{port}` (gated as every
+    route) gives a **capability**: `preview/c/<cap>/…`, 24 random bytes,
+    for the HTML file's folder or the port (one per target, reused; idle
+    12 h; at most 256).
+  - `GET /h/<host>/preview/c/<cap>/<rest>` serves the folder's files
+    (confined to the folder: `..`, a symlink out and anything outside the
+    read places are refused; a folder's `index.html`; read only) or
+    proxies the port (any method, streamed, WebSocket too). It is the only
+    route the capability opens, and it takes no other credential.
+  - Root-relative URLs (`/style.css`, as a dev server writes them) mean
+    the capability's root: in an HTML page's attributes and CSS they are
+    made relative, an import map sends a module's `/src/main.ts` there,
+    and a small script first in the page does the same for `fetch`,
+    `XMLHttpRequest`, `WebSocket` and `EventSource` (also for
+    `http://localhost:PORT/…`). Redirects to the port's own origin stay
+    under the capability. An app that routes by `location.pathname` sees
+    the capability's path; for those, "In box's browser" shows it live in
+    the host's own browser window (`POST /browser/windows` takes a `url`).
+  - **A port asks first**: "Show localhost:5173 from box?" (Cancel left,
+    Show right), kept per host and port in this browser
+    (`dun-acp.previews.ports`). A folder does not ask: it is a file the
+    person can already open.
+- **Security** (decisions.md has the reasoning):
+  - The frame is an **opaque origin** twice: its `sandbox` lacks
+    `allow-same-origin`, and every answer of `/preview/c/` carries
+    `Content-Security-Policy: sandbox …; frame-ancestors 'self'`, so even
+    opened in a tab of its own it is opaque. Checked in Chrome: it cannot
+    read the desk's `localStorage` or document, has no `document.cookie`,
+    and its requests to the gateway carry **none of the desk's cookies**
+    (SameSite Lax and Strict are not sent from an opaque origin, `Origin:
+    null`); the desk's API answers 401/403 (and its CORS is closed).
+  - Answers are stripped of `Set-Cookie`, `Clear-Site-Data`, HSTS,
+    `Alt-Svc`, `Service-Worker-Allowed` and the app's own CSP and CORS
+    headers, so a previewed app cannot set or clear the gateway site's
+    cookies; they carry `Access-Control-Allow-Origin: *` without
+    credentials (an opaque origin's modules and fetches are cross-origin),
+    `nosniff`, `Referrer-Policy: no-referrer`.
+  - The proxy reaches **only this host's loopback**: the dialer ignores
+    the URL's host and dials `127.0.0.1:PORT`, then `[::1]:PORT`, and
+    refuses a connection whose far end is not loopback. No name is looked
+    up, so DNS rebinding has nothing to aim; `resolve` refuses a URL whose
+    host is not a loopback name or address as written (`localtest.me`,
+    `10.0.0.1`, `example.com`). The request reaches the port without the
+    desk's cookies, `Authorization` (a relaying gateway's bearer token),
+    `Referer`, the relay header or `X-Forwarded-*`; its `Origin` is the
+    port's own (`http://localhost:PORT`).
+  - Through another gateway, `/h/<host>/preview/c/` is relayed **ungated**
+    (the frame has no credential to give); the far host checks the
+    capability. `resolve` and `open` are gated as every route.
+- **The cache** (`internal/acpgw/lru.go`): on the host, least recently
+  used first past 64 MiB or 4096 entries (8 MiB an item). A file is kept
+  by its path, mtime and size (an edit is a new key). A port's answer is
+  kept when it is a 200 to a GET without `Range`, not `no-store`, with no
+  `Vary` but `Accept-Encoding`, and with an `ETag` or `Last-Modified` (asked
+  again each time, a 304 served from the cache) or a `max-age` (served
+  while fresh). Every answer carries an ETag the browser revalidates, so
+  a repeat view crosses a hop or the tunnel as a 304. `GET
+  /h/<host>/preview/stats` gives entries, bytes, hits, misses and open
+  previews; the hosts window shows them on the host's line.
+- **Through the relay (the hostless app).** The desk reaches a host only
+  from JavaScript, through the end-to-end tunnel; a frame's own requests
+  would go to the relay's origin in the clear. A service worker cannot
+  carry them: checked in Chrome, it does not control an opaque-origin
+  document (neither a sandboxed frame's navigation nor the subresources of
+  a document its own answer sandboxed). So the hostless app asks for the
+  page with `?dun-bundle=1`: the host inlines its stylesheets (and their
+  `url()`s and `@import`s), scripts and images as `data:` (up to 24 MiB),
+  through the tunnel, and the frame gets it as `srcdoc`, sandboxed, with a
+  CSP that allows no network at all. The bar says "snapshot": what the page
+  fetches later does not load; "In <host>'s browser" shows it live (the
+  browser window streams through the tunnel).
+- Tests: `desk/src/refs/refs.test.tsx` (detection in prose, inline code,
+  relative, `path:line`, every loopback spelling, false positives, the
+  cap, a streaming last word; tool output; one batch per host and folder,
+  per-host answers, a no forgotten soon, an unreachable host; text until
+  yes; links by kind; thumbnails and cards; opening each kind; the port
+  permission per host). `internal/acpgw/preview_test.go` (`resolve`'s
+  kinds and refusals and its auth; a folder's preview: no credential
+  needed, sandbox and CORS headers, rewriting, ETag/304, `..`, encoded
+  `..` and a symlink out refused, read only, unknown capability, the API
+  refusing `Origin: null`, the cache's hits, the bundle; a port: the
+  desk's cookie and tokens never reach it, its `Set-Cookie` and
+  `Clear-Site-Data` dropped, revalidated from the cache, `no-store` not
+  kept, redirects, streaming, a preflight, WebSocket, a closed port; the
+  dialer reaching only loopback whatever the URL names; relayed through
+  another gateway without a credential, gated `resolve`; the desk note).
+  Headless e2e: the fake agent's `previews DIR PORT` with two gateways
+  (box relaying far) and a site on loopback.
+
 ## The look (as built)
 
 Carl 2026-12-11: "make the font more readable, the NEON border and agent

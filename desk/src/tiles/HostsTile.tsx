@@ -16,6 +16,9 @@ import * as relayApp from "../relay/app";
 import { releaseLabel } from "../version";
 import { PathBadge } from "../relay/path";
 import { UpdatesSection } from "./Updates";
+import { gwFetch } from "../net";
+import { hostPath } from "../hosts";
+import { size } from "../refs/act";
 
 const REFRESH_MS = 15_000;
 
@@ -112,6 +115,7 @@ function HostSection({ h, conns }: { h: HostInfo; conns: Record<string, string> 
             </span>
           )}
           transport RFD {h.rfdRevision}
+          <PreviewCache host={h.name} />
         </div>
       ) : (
         <p className="hostErr small">Unreachable: {h.error || "no answer"}</p>
@@ -154,6 +158,31 @@ function HostSection({ h, conns }: { h: HostInfo; conns: Record<string, string> 
       {agents.length > 0 && <Failures h={h} />}
       {h.reachable && h.updates !== undefined && <UpdatesSection h={h} />}
     </section>
+  );
+}
+
+/** The host's previews cache (internal/acpgw/lru.go): what it keeps of the files and pages it showed. */
+function PreviewCache({ host }: { host: string }) {
+  const [st, setSt] = useState<{ cache: { entries: number; bytes: number; maxBytes: number; hits: number; misses: number }; open: number } | null>(null);
+  useEffect(() => {
+    let live = true;
+    gwFetch(hostPath(host, "preview/stats"), { credentials: "same-origin" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then(
+        (j) => live && setSt(j),
+        () => {},
+      );
+    return () => {
+      live = false;
+    };
+  }, [host]);
+  if (!st) return null;
+  const c = st.cache;
+  return (
+    <span title={`Previews: ${st.open} open; the cache holds ${c.entries} answers, ${size(c.bytes)} of ${size(c.maxBytes)}; ${c.hits} hits, ${c.misses} misses`}>
+      {" "}
+      · previews: {st.open} open, {c.entries} kept ({size(c.bytes)}), {c.hits} of {c.hits + c.misses} from the cache
+    </span>
   );
 }
 

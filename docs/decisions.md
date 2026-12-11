@@ -6173,3 +6173,121 @@ tabs".
   overflow; a long cwd pushed the other tabs and the tile's buttons out
   of reach, so they could be neither clicked nor dropped beside. The cwd
   now ellipsizes first.
+
+## dun-acp: links resolve to previews; the host says what it can show (Carl 2026-12-11)
+
+Carl: "I tried to get a dun session to show me images, is it that the
+models don't know how to do this? … if there's a 127 or a localhost or a
+path, if we can resolve these, we should be able to render them … HTML
+would render in an iframe (and would load related resources). Text files
+would be editors. Images rendered." Then (USER, 2026-12-11): "We want to
+scan the output, and ask the session host if they can/or do proxy the
+resource. Proxied resources have a LRU." What was built is in
+docs/dun-acp.md "Links resolve to previews".
+
+- **Both ends: the model was never told, and the desk did not look.** The
+  desk showed a path only alone on a line or in `![]()`; a model writes
+  "saved to `/tmp/shot.png`". The fix is a sentence in the session's
+  instructions (`deskNote`) and a scan of prose and inline code. The note
+  goes only to an agent the desk initialized (`clientInfo.name`
+  `dun-acp-desk`): dun's TUI, `dun acp` under another client, and the
+  gateway's own headless initializations are not the desk, and a model
+  told it can show images where it cannot would claim to have shown them.
+  It rides the existing instructions route, one place, not a new one.
+- **The desk scans, the host decides (USER).** Detection is generous (a
+  word with a slash and an extension, inline code, a loopback URL in any
+  spelling) because a false candidate costs one line in a batch, never a
+  wrong link: a candidate is text until the host answers yes. One POST per
+  batch per host and folder, not a stat per thumbnail; a yes is kept 5
+  minutes, a no 15 seconds (the agent may write the file next), and stale
+  answers are asked again when new answers arrive, which is what new
+  output brings. Tool output is scanned narrowly (a loopback URL, a path
+  alone on its line): a grep's `file:line:` lines would otherwise all be
+  links.
+- **The host says "can" and "do"**: `proxied` (a preview of it is open)
+  and `cached` (its LRU holds it), shown on the card ("open on box").
+- **A capability, not the desk's credential, opens a preview.** The
+  frame must be an opaque origin (below), and an opaque origin's requests
+  carry none of the desk's cookies, checked in Chrome: SameSite Lax and
+  Strict cookies are not sent, `Sec-Fetch-Site: cross-site`, `Origin:
+  null`, no `Referer` even under `unsafe-url`. So a frame cannot
+  authenticate with the desk's sign-in at all, by design, and the URL
+  carries its own credential: `/preview/c/<cap>/`, 24 random bytes,
+  granted by a gated `POST /preview/open` for one folder or one port. A
+  relaying gateway passes `/preview/c/` through without its gate (it has
+  nothing to check) and the host checks the capability; everything else
+  under `/h/<host>/` stays gated. The cost: a leaked capability URL shows
+  that folder or port to whoever has it until it idles out (12 h) or the
+  gateway restarts; it opens nothing else.
+- **Opaque origin twice, not a separate origin.** A separate origin per
+  preview (a subdomain, a port) would let root-relative URLs work
+  untouched, but needs wildcard DNS or another listener, which hz's HTTPS
+  proxy, a LAN address and the relay do not have. `*.localhost` works only
+  for a desk on loopback. So previews share the gateway's origin and are
+  made opaque: the frame's `sandbox` without `allow-same-origin`, and the
+  answer's own `Content-Security-Policy: sandbox`, which holds when the
+  URL is opened in a tab directly (the attribute alone would not).
+  `frame-ancestors 'self'` keeps other sites from framing it. The page
+  keeps scripts, forms, popups and modals: previews are of the person's
+  own work, and a page without its scripts is not a preview.
+- **What a previewed app may not send back**: `Set-Cookie` (an app on
+  the port could set `dun_acp_token` on the gateway's site; a cookie set
+  in a cross-site context is still a cookie of that site),
+  `Clear-Site-Data` (it could sign the desk out), HSTS, `Alt-Svc`,
+  `Service-Worker-Allowed`, and its own CSP and CORS. Checked in the e2e:
+  the site sets `dun_acp_token=stolen` and the desk's cookie is unchanged.
+  Apps that need their own cookies do not work in the frame; the host's
+  browser window (below) does.
+- **Loopback only, by construction.** The proxy's dialer ignores the
+  URL's host and dials `127.0.0.1:PORT` then `[::1]:PORT`, refusing a far
+  end that is not loopback. Nothing is resolved by name, so DNS rebinding
+  (a name that answers 127.0.0.1 once and another address later) has
+  nothing to aim at, and `resolve` accepts only loopback names and
+  addresses as written (`localtest.me` is refused though it resolves to
+  127.0.0.1: what the host reaches must not depend on DNS). The desk's
+  cookies, a relaying gateway's bearer token (`Authorization`), `Referer`,
+  the relay header and `X-Forwarded-*` are removed on the way to the port.
+- **Only ports the person opened.** A port is a service with its own
+  data; the first preview of one asks "Show localhost:5173 from box?",
+  kept per host and port in this browser. The gateway does not keep the
+  list: any signed-in desk could open a port anyway (it has a terminal),
+  so the ask is the person's intent, not a boundary. Files do not ask:
+  they are files the person can already open in the editor, and only from
+  the places the file routes allow (session roots; images and HTML also
+  from dun's output places, as `/fs/image`), confined to the HTML file's
+  folder for its relative loads.
+- **Root-relative URLs are the capability's root.** Dev servers write
+  `/src/main.ts` and `/style.css`; under a path prefix they would hit the
+  gateway. Attributes and CSS are rewritten to relative, an import map
+  maps `/` (and the root to itself), and a first script maps the URLs
+  scripts make (`fetch`, XHR, WebSocket, EventSource; and
+  `http://localhost:PORT/…`). A Referer-based redirect was the other way
+  and does not work: an opaque origin sends no Referer. What is still
+  wrong: an app that routes on `location.pathname`. "In box's browser"
+  opens the URL live in the host's own browser window (cobrowsing),
+  where its localhost is the host's and nothing is rewritten.
+- **The LRU is the host's (USER).** It saves re-reading and re-asking the
+  port (a dev server's transform is slow), keyed by path, mtime and size
+  for files and by port, path and query for answers, with validators:
+  `no-store` is never kept, a `max-age` is served while fresh, an
+  `ETag`/`Last-Modified` is revalidated each time. The coordinator's note
+  that it saves tunnel crossings is not quite so: a cache on the far side
+  of the tunnel cannot save the crossing. What saves it is the browser's
+  own cache: every answer carries an ETag, so a repeat view is a 304 of a
+  few bytes through the hop or the tunnel. Budgets: 64 MiB, 4096 entries,
+  8 MiB an item; numbers at `/preview/stats` and on the hosts window.
+- **The relay: the host inlines the page, the frame has no network.** The
+  E2E property means the relay sees ciphertext only. A frame's requests go
+  to its URL's origin (the relay's) in the clear, so the frame must make
+  none. A service worker on the app's origin was the obvious carrier and
+  does not work: checked in Chrome 159 (headless shell), a sandboxed
+  frame's navigation is not given to the service worker, and a document
+  the service worker answered with `CSP: sandbox` (opaque) has its
+  subresources fetched from the network, not the worker. A postMessage
+  bridge would need to patch every way a page loads (`<img>`, CSS
+  `url()`). So the hostless desk asks the host for a bundle
+  (`?dun-bundle=1`): stylesheets with their `url()` and `@import`, scripts
+  and images inlined as `data:`, fetched through the tunnel, shown as a
+  sandboxed `srcdoc` with `default-src 'none'` (data: and inline only).
+  It is a snapshot; a live view of a port through the relay is the host's
+  browser window, which already streams through the tunnel.

@@ -96,3 +96,30 @@ func fakeGallery(send func(map[string]any), sid, dir string) {
 	tc(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "gal3", "title": "one screenshot", "kind": "other", "status": "completed",
 		"content": []any{block(500, 280, color.RGBA{0, 60, 0, 255})}})
 }
+
+// fakePreviews answers "previews DIR PORT" (the desk's e2e of links that
+// resolve to previews, docs/dun-acp.md): it writes a screenshot, a page
+// with its stylesheet, script and image, and a text file in DIR (the
+// session's folder), then names them as a model would: in inline code,
+// relative, path:line, a loopback URL in prose and in a dev server's
+// output, and a path that is not there.
+func fakePreviews(send func(map[string]any), sid, dir, port string) {
+	_ = os.MkdirAll(filepath.Join(dir, "site", "img"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "shot.png"), pic(800, 400, color.RGBA{40, 120, 255, 255}), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "site", "index.html"), []byte(`<!doctype html><html><head><title>Report</title><link rel="stylesheet" href="style.css"></head>`+
+		`<body><h1 id="h">Report</h1><img src="img/logo.png" width="120"><p id="js">script did not run</p><script src="app.js"></script></body></html>`), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "site", "style.css"), []byte("body { background: rgb(255, 240, 200); font-family: sans-serif; } h1 { color: rgb(200, 30, 30); }"), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "site", "app.js"), []byte(`document.getElementById("js").textContent = "script ran";`), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "site", "img", "logo.png"), pic(120, 60, color.RGBA{0, 160, 80, 255}), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("one\ntwo\nthe third line\nfour\nfive\n"), 0o644)
+	up := func(u map[string]any) {
+		send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": sid, "update": u}})
+	}
+	up(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "dev1", "title": "npm run dev", "kind": "execute", "status": "completed",
+		"rawInput": map[string]any{"command": "npm run dev"},
+		"content": []any{map[string]any{"type": "content", "content": map[string]any{"type": "text",
+			"text": "  VITE v5.4.0  ready in 312 ms\n\n  ➜  Local:   http://localhost:" + port + "/\n  ➜  Network: use --host to expose\n"}}}})
+	up(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "I saved the screenshot to `" + dir + "/shot.png`. " +
+		"The report is `site/index.html`, the notes' third line is notes.txt:3, and the dev server runs at localhost:" + port + ". " +
+		"The old capture `" + dir + "/gone.png` was removed.\n"}})
+}

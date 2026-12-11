@@ -28,7 +28,8 @@ export type Win =
   | { id: string; kind: "editor"; host: string; path: string } // editor/
   | { id: string; kind: "files"; host: string; root: string; path: string } // tiles/FilesTile.tsx
   | { id: string; kind: "terminal"; host: string; cwd: string; shell?: string; title?: string } // term/: shell is the gateway's id once started; title, what the shell names itself (OSC 0/2)
-  | { id: string; kind: "browser"; host: string; browser: string; agent?: string; sessionId?: string; profile?: string; engine?: string }; // browser/ ("" browser: not opened yet, the chooser)
+  | { id: string; kind: "browser"; host: string; browser: string; agent?: string; sessionId?: string; profile?: string; engine?: string } // browser/ ("" browser: not opened yet, the chooser)
+  | { id: string; kind: "preview"; host: string; path?: string; port?: number; urlPath?: string }; // preview/: an HTML file's folder, or a loopback port, on host
 
 export type Mode = null | "window" | "resize";
 

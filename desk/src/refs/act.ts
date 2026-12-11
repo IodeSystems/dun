@@ -1,0 +1,58 @@
+// What opening a resolved candidate does (docs/dun-acp.md "Links resolve to
+// previews"): an HTML file or a loopback port in a preview window, a text
+// file in the editor (at its line), a folder or another file in the files
+// window. An image opens the viewer, which is the caller's (a React state).
+
+import { openFile, openFiles } from "../editor/open";
+import { openPreview } from "../preview/open";
+import type { Answer } from "./resolve";
+import type { Cand } from "./scan";
+
+const dirOf = (p: string) => p.slice(0, Math.max(1, p.lastIndexOf("/")));
+
+/** The files window's root for path: the session's folder when it holds it, else the path's own folder. */
+export function rootFor(cwd: string, dir: string): string {
+  const c = cwd.replace(/\/+$/, "");
+  return c && (dir === c || dir.startsWith(c + "/")) ? c : dir;
+}
+
+/** Opens what a answers for c; false for an image (the caller shows it) or nothing to open. */
+export function act(host: string, cwd: string, c: Cand, a: Answer): boolean {
+  if (!a.ok) return false;
+  switch (a.kind) {
+    case "html":
+      openPreview(host, { path: a.path! });
+      return true;
+    case "app":
+      openPreview(host, { port: a.port!, urlPath: a.urlPath });
+      return true;
+    case "text":
+      openFile(host, a.path!, { line: c.kind === "path" ? c.line : undefined });
+      return true;
+    case "dir":
+      openFiles(host, rootFor(cwd, a.path!), a.path!);
+      return true;
+    case "other": {
+      const d = dirOf(a.path!);
+      openFiles(host, rootFor(cwd, d), d);
+      return true;
+    }
+  }
+  return false;
+}
+
+/** A short description of an answer: "HTML · 2.1 KB", "localhost:5173 · open on box". */
+export function describe(a: Answer, host: string): string {
+  const parts: string[] = [];
+  if (a.kind === "app") parts.push(`a page on ${host}'s localhost:${a.port}`);
+  else if (a.size !== undefined) parts.push(size(a.size));
+  if (a.proxied) parts.push(`open on ${host}`);
+  else if (a.cached) parts.push(`kept on ${host}`);
+  return parts.join(" · ");
+}
+
+export function size(n: number): string {
+  if (n < 1024) return n + " B";
+  if (n < 1 << 20) return (n / 1024).toFixed(1) + " KB";
+  return (n / (1 << 20)).toFixed(1) + " MB";
+}
