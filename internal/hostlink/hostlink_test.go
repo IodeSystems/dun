@@ -105,6 +105,8 @@ type world struct {
 	relay  *httptest.Server
 	rlog   *logBuf
 	host   *acpsys.Host
+	link   *Link
+	hlog   *logBuf
 	phone  device
 	cancel context.CancelFunc
 	now    time.Time
@@ -114,8 +116,10 @@ type world struct {
 
 func setup(t *testing.T) *world {
 	t.Helper()
-	w := &world{rlog: &logBuf{}, sniff: &bytes.Buffer{}}
-	w.relay = httptest.NewServer(relay.New(w.rlog.logf))
+	w := &world{rlog: &logBuf{}, hlog: &logBuf{}, sniff: &bytes.Buffer{}}
+	rs := relay.New(w.rlog.logf)
+	rs.PublicURL = appOrigin // the app's address: not the one the host dials
+	w.relay = httptest.NewServer(rs)
 	t.Cleanup(w.relay.Close)
 	gw := gateway(t, "tok")
 	t.Cleanup(gw.Close)
@@ -138,7 +142,8 @@ func setup(t *testing.T) *world {
 	ctx, cancel := context.WithCancel(context.Background())
 	w.cancel = cancel
 	t.Cleanup(cancel)
-	l := &Link{Host: h, Relay: w.relay.URL, Gateway: gw.URL, Token: "tok"}
+	l := &Link{Host: h, Relay: w.relay.URL, Gateway: gw.URL, Token: "tok", Origins: []string{extraOrigin}, Logf: w.hlog.logf}
+	w.link = l
 	go func() { _ = l.Run(ctx) }()
 	deadline := time.Now().Add(5 * time.Second)
 	for !l.Up() {

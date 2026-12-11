@@ -45,6 +45,9 @@ const usage = `dun-acp: a desk of ACP agents on many hosts.
       With --relay URL (or the relay it was paired through), the host
       also dials that relay, so its system's devices reach it from
       anywhere through an end-to-end encrypted tunnel (docs/relay.md).
+      It also listens on loopback (--direct-port, default any free
+      port; -1: off), so a browser on this machine reaches it past the
+      relay: the same tunnel, members only.
   dun-acp serve --hostless [--addr 127.0.0.1:7477] [--public-url URL] [--desk DIR]
                 [--metrics-token-file FILE] [--origin URL]...
                 [--invite-key PUB]... [--invite-keys-file FILE] [--state DIR]
@@ -194,6 +197,7 @@ func serve(dir string, args []string) error {
 	publicURL := fs.String("public-url", "", "--hostless: the app's public URL (https://dun.example.org); default: from each request, honouring X-Forwarded-Proto/Host")
 	metricsTokenFile := fs.String("metrics-token-file", "", "--hostless: a file holding the bearer token /metrics requires (no file: /metrics is off)")
 	relayURL := fs.String("relay", "", "dial this relay as a host of its system (default: the relay it was paired through; \"off\": none)")
+	directPort := fs.Int("direct-port", 0, "with a relay: the loopback port this machine's browsers reach the host on directly, past the relay (0: any free port; -1: off)")
 	var inviteKeys multi
 	fs.Var(&inviteKeys, "invite-key", "--hostless: an operator's invite public key (dun-acp relay keygen); with any, the relay is invite-only; repeatable")
 	inviteKeysFile := fs.String("invite-keys-file", "", "--hostless: a file of invite public keys, one a line (# comments); with any, the relay is invite-only")
@@ -285,7 +289,7 @@ func serve(dir string, args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := startLink(ctx, dir, *relayURL, selfURL(ln.Addr()), tok); err != nil {
+	if err := startLink(ctx, dir, *relayURL, selfURL(ln.Addr()), tok, *directPort, origins); err != nil {
 		return err
 	}
 	errc := make(chan error, 1)
@@ -356,7 +360,7 @@ func hosts(dir string) error {
 }
 
 // startLink dials the host's relay when it is in a system (hostlink).
-func startLink(ctx context.Context, dir, relayURL, self, token string) error {
+func startLink(ctx context.Context, dir, relayURL, self, token string, directPort int, origins []string) error {
 	if relayURL == "off" {
 		return nil
 	}
@@ -374,7 +378,8 @@ func startLink(ctx context.Context, dir, relayURL, self, token string) error {
 		log.Printf("dun-acp: --relay %s, but this host is in no system yet: dun-acp pair <code> --relay %s", relayURL, relayURL)
 		return nil
 	}
-	l := &hostlink.Link{Host: h, Relay: relayURL, Gateway: self, Token: token, Logf: log.Printf}
+	l := &hostlink.Link{Host: h, Relay: relayURL, Gateway: self, Token: token, Logf: log.Printf,
+		DirectPort: directPort, Origins: origins, Version: version, Release: released()}
 	go func() { _ = l.Run(ctx) }()
 	return nil
 }

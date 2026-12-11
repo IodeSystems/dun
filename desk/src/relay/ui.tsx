@@ -13,6 +13,7 @@ import { claim, issue, WrongCodeError, type Issued } from "./pair";
 import { checkInvite, redeem } from "./admit";
 import { base32, checkTOTP, otpauthURI, parseCode, relaySystemID } from "./system";
 import { releaseLabel } from "../version";
+import { PathBadge, PathDialog } from "./path";
 import "./relay.css";
 
 /** The app's own release, or "development build" (docs/relay.md "Updating"). */
@@ -245,8 +246,8 @@ export function Dialogs() {
   const close = () => app.openDialog(null);
   return (
     <div className="scrim" onMouseDown={close}>
-      <div className="sysDialog" role="dialog" aria-label={d.kind === "addHost" ? "Add a host" : d.kind === "addDevice" ? "Add a device" : "The system"} onMouseDown={(e) => e.stopPropagation()}>
-        {d.kind === "system" ? <SystemInfo close={close} /> : <AddByCode kind={d.kind === "addHost" ? "host" : "device"} close={close} />}
+      <div className="sysDialog" role="dialog" aria-label={d.kind === "addHost" ? "Add a host" : d.kind === "addDevice" ? "Add a device" : d.kind === "path" ? "The connection to a host" : "The system"} onMouseDown={(e) => e.stopPropagation()}>
+        {d.kind === "system" ? <SystemInfo close={close} /> : d.kind === "path" ? <PathDialog mailbox={d.mailbox} close={close} /> : <AddByCode kind={d.kind === "addHost" ? "host" : "device"} close={close} />}
       </div>
     </div>
   );
@@ -338,12 +339,12 @@ function SystemInfo({ close }: { close: () => void }) {
       <ul className="sysHosts">
         {hosts.map((h) => (
           <li key={h.ref.mailbox}>
-            <span className={"dot " + (h.state === "open" ? "up" : "disconnected")} /> {h.label} <span className="muted small">{h.state === "open" ? "relayed" : h.why || h.state}</span>
+            <span className={"dot " + (h.state === "open" ? "up" : "disconnected")} /> {h.label} {h.state === "open" ? <PathBadge label={h.label} /> : <span className="muted small">{h.why || h.state}</span>}
           </li>
         ))}
       </ul>
       <Buttons>
-        <button onClick={() => app.dropAll()} title="Drop every relay connection; sessions resume on the new ones">
+        <button onClick={() => app.dropAll()} title="Drop every connection to the hosts; sessions resume on the new ones">
           Reconnect
         </button>
         <button className="primary" onClick={close}>
