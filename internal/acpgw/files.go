@@ -219,6 +219,8 @@ func fileError(w http.ResponseWriter, err error) {
 //
 //	GET /fs/roots              the session roots
 //	GET /fs/list?path=DIR      a directory's entries
+//	GET /fs/dirs?path=DIR      a directory's folders, for picking where a
+//	                           session starts: under the home or a root
 //	GET /fs/file?path=FILE     {path, content, version}
 //	PUT /fs/file?path=FILE     {content, version} → {version}; 409 with the
 //	                           disk's {version, content} when version is
@@ -236,6 +238,8 @@ func (s *Server) serveFiles(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"roots": append([]string{}, s.roots()...)})
 	case "list":
 		s.fsList(w, q.Get("path"))
+	case "dirs":
+		s.fsDirs(w, q.Get("path")) // sessions.go
 	case "file":
 		switch r.Method {
 		case http.MethodGet:
