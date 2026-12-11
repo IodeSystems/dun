@@ -1,18 +1,21 @@
 // A thumbnail of an image in a session's log; a click shows it whole
-// (Viewer.tsx). It loads when it comes near the screen and lets go of its
+// (Viewer.tsx), paging through the images of its card or message (ctx.ts
+// ImageSet). It loads when it comes near the screen and lets go of its
 // image when it is far off it (load.ts keeps a bounded few), keeping its
 // size so the log does not jump. An image from the web loads only as
 // policy.ts allows: until then it is a placeholder that says from where.
+// In a grid (ImageStrip.tsx, cell) it is cropped to the cell.
 
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { ImageScope, ImageSet } from "./ctx";
 import { acquire, ImageError, type Loaded } from "./load";
 import { allowDomain, allowSession, loadOnce, remoteAllowed, usePolicy } from "./policy";
 import { domainOf, refName, type ImageRef } from "./ref";
+import { findIn, type SetEntry } from "./set";
 import { Viewer } from "./Viewer";
 import "./images.css";
 
-/** The session whose log this is (its key): "always load in this session". */
-export const ImageScope = createContext("");
+export { ImageScope } from "./ctx";
 
 const NEAR = "800px 0px"; // load this far ahead of the screen; let go beyond it
 
@@ -25,7 +28,8 @@ function scroller(e: Element): Element | null {
   return null;
 }
 
-function useNear<T extends Element>(): [React.RefObject<T | null>, boolean] {
+/** Whether an element is near its root's view: root, else the nearest that scrolls. */
+export function useNear<T extends Element>(root?: () => Element | null, margin = NEAR): [React.RefObject<T | null>, boolean] {
   const el = useRef<T>(null);
   const [near, setNear] = useState(false);
   useEffect(() => {
@@ -36,24 +40,50 @@ function useNear<T extends Element>(): [React.RefObject<T | null>, boolean] {
       return;
     }
     // The margin counts on the root only: the log that scrolls, not the window.
-    const io = new IntersectionObserver((es) => setNear(es[es.length - 1].isIntersecting), { root: scroller(e), rootMargin: NEAR });
+    const io = new IntersectionObserver((es) => setNear(es[es.length - 1].isIntersecting), { root: root ? root() : scroller(e), rootMargin: margin });
     io.observe(e);
     return () => io.disconnect();
   }, []);
   return [el, near];
 }
 
-/** quiet: a path only found in a tool's text; when it is not an image there, nothing is shown. */
-export function Thumb({ img, host, quiet = false }: { img: ImageRef; host: string; quiet?: boolean }) {
-  const scope = useContext(ImageScope);
-  usePolicy();
-  if (img.kind === "url" && !remoteAllowed(img.url, scope)) return <RemoteGate url={img.url} name={img.name} scope={scope} />;
-  return <Loaded img={img} host={host} quiet={quiet} />;
+/** Opens the viewer on img, in the set of its card or message: [open, the viewer while open]. */
+function useViewer(img: ImageRef, host: string): [() => void, boolean, ReactNode] {
+  const set = useContext(ImageSet);
+  const [open, setOpen] = useState<{ set: SetEntry[]; at: number } | null>(null);
+  const show = () => {
+    const i = set ? findIn(set, img, host) : -1;
+    setOpen(i >= 0 ? { set: set!, at: i } : { set: [{ img, host, at: -1 }], at: 0 });
+  };
+  return [show, !!open, open && <Viewer set={open.set} start={open.at} onClose={() => setOpen(null)} />];
 }
 
-function Loaded({ img, host, quiet }: { img: ImageRef; host: string; quiet: boolean }) {
+/** quiet: a path only found in a tool's text; when it is not an image there, nothing is shown.
+ *  cell: drawn in a grid's cell, cropped to it. */
+export function Thumb({ img, host, quiet = false, cell = false }: { img: ImageRef; host: string; quiet?: boolean; cell?: boolean }) {
+  const scope = useContext(ImageScope);
+  usePolicy();
+  // The viewer is the Thumb's: it stays open when a web image allowed in it turns from placeholder to image.
+  const [show, open, viewer] = useViewer(img, host);
+  const gated = img.kind === "url" && !remoteAllowed(img.url, scope);
+  return (
+    <>
+      {gated ? (
+        cell ? (
+          <GateCell img={img} show={show} />
+        ) : (
+          <RemoteGate url={img.url} name={img.name} scope={scope} />
+        )
+      ) : (
+        <LoadedThumb img={img} host={host} quiet={quiet} cell={cell} show={show} open={open} />
+      )}
+      {viewer}
+    </>
+  );
+}
+
+function LoadedThumb({ img, host, quiet, cell, show, open }: { img: ImageRef; host: string; quiet: boolean; cell: boolean; show: () => void; open: boolean }) {
   const [box, near] = useNear<HTMLButtonElement>();
-  const [open, setOpen] = useState(false);
   const [got, setGot] = useState<Loaded | null>(null);
   const [err, setErr] = useState<ImageError | null>(null);
   const [broken, setBroken] = useState(false);
@@ -81,37 +111,58 @@ function Loaded({ img, host, quiet }: { img: ImageRef; host: string; quiet: bool
   if (err || broken) {
     if (quiet && (broken || err?.quiet)) return null;
     return (
-      <span className="imgNote" title={img.kind === "path" ? img.path : undefined}>
+      <span className={"imgNote" + (cell ? " cell" : "")} title={img.kind === "path" ? img.path : undefined}>
         🖼 {name}: {err ? err.message : "could not be shown"}
       </span>
     );
   }
-  const keep = !got && size.current ? { width: size.current.w, height: size.current.h } : undefined;
+  const keep = !cell && !got && size.current ? { width: size.current.w, height: size.current.h } : undefined;
   return (
-    <>
+    <button
+      ref={box}
+      type="button"
+      className={"imgThumb" + (cell ? " cell" : "") + (got ? "" : " waiting")}
+      style={keep}
+      title={(img.kind === "path" ? img.path : img.kind === "url" ? img.url : name) + " — click to view"}
+      onClick={show}
+    >
+      {got ? (
+        <img
+          src={got.url}
+          alt={name}
+          referrerPolicy="no-referrer"
+          decoding="async"
+          onLoad={(e) => (size.current = { w: e.currentTarget.offsetWidth, h: e.currentTarget.offsetHeight })}
+          onError={() => setBroken(true)}
+        />
+      ) : (
+        <span className="imgWait">🖼 {name}</span>
+      )}
+    </button>
+  );
+}
+
+/** A web image not loaded, in a grid's cell: where from, Load; a click opens
+ *  the viewer, which offers the other choices. */
+function GateCell({ img, show }: { img: Extract<ImageRef, { kind: "url" }>; show: () => void }) {
+  const d = domainOf(img.url);
+  return (
+    <span className="imgGate cell" title={img.url} role="button" tabIndex={0} onClick={show} onKeyDown={(e) => e.key === "Enter" && show()}>
+      <span className="igText">
+        🖼 {img.name ? <b>{img.name}</b> : "Image"} from <span className="mono">{d || "the web"}</span>
+      </span>
       <button
-        ref={box}
         type="button"
-        className={"imgThumb" + (got ? "" : " waiting")}
-        style={keep}
-        title={(img.kind === "path" ? img.path : img.kind === "url" ? img.url : name) + " — click to view"}
-        onClick={() => setOpen(true)}
+        className="primary"
+        onClick={(e) => {
+          e.stopPropagation();
+          loadOnce(img.url);
+        }}
+        title="Load this image: its site sees your address and that you read this"
       >
-        {got ? (
-          <img
-            src={got.url}
-            alt={name}
-            referrerPolicy="no-referrer"
-            decoding="async"
-            onLoad={(e) => (size.current = { w: e.currentTarget.offsetWidth, h: e.currentTarget.offsetHeight })}
-            onError={() => setBroken(true)}
-          />
-        ) : (
-          <span className="imgWait">🖼 {name}</span>
-        )}
+        Load
       </button>
-      {open && <Viewer img={img} host={host} onClose={() => setOpen(false)} />}
-    </>
+    </span>
   );
 }
 

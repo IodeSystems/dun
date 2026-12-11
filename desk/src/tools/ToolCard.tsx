@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { absolute, openFile } from "../editor/open";
 import { ImageStrip } from "../images/ImageStrip";
-import { imagePaths, MAX_PATHS, type ImageRef } from "../images/ref";
+import { toolImages } from "../images/set";
 import { highlightLines, type Piece } from "../markdown/highlight";
 import { colour } from "../markdown/Markdown";
 import type { ToolCall, ToolPart } from "../session";
@@ -82,33 +82,14 @@ export function ToolCard({ t, cwd, host }: { t: ToolCall; cwd: string; host: str
   );
 }
 
-/** The images a call's content holds (image blocks), and those its text
- *  output names by path (images/ref.ts imagePaths): the second are only
- *  guesses, shown quietly. */
-export function toolImages(parts: ToolPart[]): { blocks: ImageRef[]; paths: ImageRef[] } {
-  const blocks: ImageRef[] = [];
-  const seen = new Set<string>();
-  for (const p of parts) {
-    if (p.type !== "image") continue;
-    blocks.push(p.img);
-    if (p.img.kind === "path") seen.add(p.img.path);
-  }
-  const paths: ImageRef[] = [];
-  for (const p of parts) {
-    if (p.type !== "text") continue;
-    for (const f of imagePaths(p.text)) {
-      if (!seen.has(f) && paths.length < MAX_PATHS) {
-        seen.add(f);
-        paths.push({ kind: "path", path: f });
-      }
-    }
-  }
-  return { blocks, paths };
-}
+export { toolImages } from "../images/set";
 
 /** Text parts are a file's text when path is given (a read), coloured by its language; else plain. */
 export function ToolParts({ parts, cwd, host, shown = [], path = null }: { parts: ToolPart[]; cwd: string; host: string; shown?: string[]; path?: string | null }) {
-  const imgs = useMemo(() => toolImages(parts), [parts]);
+  const imgs = useMemo(() => {
+    const t = toolImages(parts);
+    return { blocks: t.blocks, all: [...t.blocks, ...t.paths] }; // one grid: the blocks, then the paths guessed (quiet)
+  }, [parts]);
   return (
     <>
       {parts.map((p, i) =>
@@ -120,8 +101,7 @@ export function ToolParts({ parts, cwd, host, shown = [], path = null }: { parts
           <AgentTerm key={i} host={host} id={p.terminalId} shown={shown} />
         ),
       )}
-      <ImageStrip imgs={imgs.blocks} host={host} />
-      <ImageStrip imgs={imgs.paths} host={host} quiet />
+      <ImageStrip imgs={imgs.all} host={host} quietFrom={imgs.blocks.length} />
     </>
   );
 }

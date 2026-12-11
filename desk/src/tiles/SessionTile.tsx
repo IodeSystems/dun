@@ -3,7 +3,8 @@ import { attach, type Attachment } from "../attach";
 import { BrowserChip } from "../browser/BrowserChip";
 import { Markdown } from "../markdown/Markdown";
 import { ImageStrip } from "../images/ImageStrip";
-import { ImageScope } from "../images/Thumb";
+import { ImageScope, ImageSet, SessionImages } from "../images/ctx";
+import { itemImages, sessionImages } from "../images/set";
 import { FormHostContext, ItemAt, saidAfter, type FormHost } from "../markdown/formhost";
 import { openFiles } from "../editor/open";
 import { openTerminal } from "../term/open";
@@ -27,6 +28,13 @@ const nowKeys = mac ? "⌘↵" : "Ctrl+↵";
 /** One item of the log. Memoized: an item is a new object only when it
  *  changes (session.ts), so a streamed chunk renders the last row only. */
 const Row = memo(function Row({ it, t, cwd, host, at }: { it: Item; t?: ToolCall; cwd: string; host: string; at: number }) {
+  // The images a viewer opened here pages through (images/set.ts).
+  const imgs = it.kind === "user" || it.kind === "agent" || it.kind === "tool" ? itemImages(it, t, cwd, host, at) : null;
+  const row = RowBody({ it, t, cwd, host, at });
+  return imgs && imgs.length > 0 ? <ImageSet.Provider value={imgs}>{row}</ImageSet.Provider> : row;
+});
+
+function RowBody({ it, t, cwd, host, at }: { it: Item; t?: ToolCall; cwd: string; host: string; at: number }) {
   switch (it.kind) {
     case "user":
       return (
@@ -60,7 +68,7 @@ const Row = memo(function Row({ it, t, cwd, host, at }: { it: Item; t?: ToolCall
     case "tool":
       return t ? <ToolCard t={t} cwd={cwd} host={host} /> : null;
   }
-});
+}
 
 const queuedLabel: Record<Queued["state"], [string, string]> = {
   queued: ["next turn", "Held by the desk: sent as the next prompt when this turn ends"],
@@ -144,6 +152,14 @@ export function SessionTile({ skey }: { skey: string }) {
   const queued = s?.queued;
   const ended = !!s?.ended;
   const agent = s?.agent ?? "";
+  // Every image in the session, gathered when a viewer asks (images/set.ts): rendered rows or not.
+  const allImages = useMemo(
+    () => () => {
+      const x = store.get().sessions[skey];
+      return x ? sessionImages(x) : [];
+    },
+    [skey],
+  );
   const formHost = useMemo<FormHost>(
     () => ({
       skey,
@@ -273,6 +289,7 @@ export function SessionTile({ skey }: { skey: string }) {
       {dropping && <div className="dropHint">Drop to attach</div>}
       <FormHostContext.Provider value={formHost}>
         <ImageScope.Provider value={skey}>
+        <SessionImages.Provider value={allImages}>
         <div
           className="log"
           ref={log}
@@ -332,6 +349,7 @@ export function SessionTile({ skey }: { skey: string }) {
             </div>
           )}
         </div>
+        </SessionImages.Provider>
         </ImageScope.Provider>
       </FormHostContext.Provider>
       {s.queued.length > 0 && (

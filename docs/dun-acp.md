@@ -945,9 +945,15 @@ showed only as text; "image previews". `desk/src/images/`:
   sandboxing CSP, from a session root or from where dun's tools write:
   `$TMPDIR/dun-*` (a session's isolation tmp, where mcp.call puts a
   screenshot) and `$DUN_HOME/mcp-out` and `images`. Anything else is 403.
-- **Thumbnails** (`Thumb.tsx`, `ImageStrip.tsx`) are bounded (360×240, the
-  tile's width on a phone), aspect kept, the first 4 of a card or message
-  with "Show N more". One loads when it comes within 800px of the log's
+- **Thumbnails** (`Thumb.tsx`, `ImageStrip.tsx`): one image in a card or
+  message is bounded (360×240, the tile's width on a phone), aspect kept.
+  Two or more are a **grid** of equal 4:3 cells, each cover-cropped (the
+  viewer shows it whole): 2 side by side, 3 and 4 two by two, more three
+  across once shown; two across on a phone, as wide as the log. A card's
+  image blocks and the paths its output names are one grid. The first 4
+  show, the rest behind "Show N more". A web image not allowed is a
+  placeholder cell (where from, Load; a click opens the viewer, which has
+  the other choices). One loads when it comes within 800px of the log's
   view (an IntersectionObserver on the log) and lets go of its image past
   that, keeping its size. An SVG is only ever an `<img>` from a blob URL:
   it runs nothing.
@@ -960,6 +966,32 @@ showed only as text; "image previews". `desk/src/images/`:
   (the whole screen on a phone), Fit or a zoom (− and +, `+`/`-`/`0`/`1`,
   Ctrl and the wheel; drag to pan), its size, Download, × ; Esc and Back
   (a `useBackLayer` layer) close it.
+- **Several images** (Carl 2026-12-11, "what about multi-image?";
+  `set.ts`, `ctx.ts`): the viewer pages through a set, by default the
+  images of the card or message it was opened from (each log row provides
+  its own, `itemImages`: a message's Markdown images and links to web
+  images in order, then its image blocks; a card's blocks, then its
+  guessed paths). ← and →, Home and End, the ‹ › buttons beside the image
+  and a sideways swipe (touch, at Fit) move, stopping at the ends; "3 of
+  7"; a filmstrip of the set along the bottom (a click jumps; it scrolls
+  to keep the current cell in view). Each image starts at Fit. The image
+  shown and its neighbours (±1) are held whole; a filmstrip cell loads its
+  thumbnail when it scrolls near (an IntersectionObserver on the strip).
+  - **All images in this session** (a toggle under the image) pages
+    through every image of the session in log order (`sessionImages`),
+    including those above the log's rendered tail: gathered from the
+    session's items and tool calls as refs, nothing loaded until shown.
+    Toggling keeps the image shown (found by its row and bytes; else the
+    card's first). The set is taken when toggled on.
+  - **Compare**: "Compare with…", then a pick in the filmstrip: two
+    images **side by side** (one above the other on a phone) with one
+    zoom and one pan (the other pane follows to the same place in its
+    range), or one over the other: a **slider** (drag on the image or the
+    range) or **onion skin** (the range is B's opacity). Esc and Back (a
+    second layer) return to the one image.
+  - A web image not allowed is its placeholder in the set, in the viewer
+    (the same choices) and in the filmstrip ("web"), and is not asked for
+    until allowed; Load there shows it in place.
 - **Images from the web are not loaded by themselves** (`policy.ts`):
   loading one tells its site this browser's address and that the message
   was read. A placeholder says "Image from upload.wikimedia.org" with
@@ -976,7 +1008,20 @@ showed only as text; "image previews". `desk/src/images/`:
   at 1440x900 and 390x844: thumbnails from an image block, a command's
   output and a readfile line; a message's block, data: image and host
   file; the placeholder (no request to the site until Load), Always from;
-  the viewer's zoom, Back and Esc.
+  the viewer's zoom, Back and Esc. Several images: `set.test.tsx` (a
+  message's Markdown images, set order, session-wide order across cards,
+  keeping the image when the set changes, navigation bounds, neighbours,
+  compare state, the grid's columns and placeholder cell); the fake
+  agent's `gallery DIR` (five blocks in a card, two host files in a
+  command's output, three blocks and a web image in a message, one alone),
+  checked in headless Chrome after `images DIR` and `flood 120` and a
+  reload (so the first images are above the rendered tail): the grids and
+  their cells, the viewer's counter, arrows, Home/End, buttons, filmstrip
+  jump, zoom reset, the session-wide toggle crossing cards and reaching
+  unrendered rows, the web image's placeholder in the set (no request
+  until Load), compare side by side (zoom, synced pan), slider, onion
+  skin, Esc and Back; on the phone the two-across grid, swipes (CDP touch
+  events), the filmstrip following the image, compare stacked.
 
 ## The look (as built)
 
