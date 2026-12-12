@@ -84,6 +84,25 @@ type Config struct {
 	Interfaces func() ([]IfAddr, error)
 	// Transports by candidate kind, over the defaults (tests).
 	Transports map[string]Transport
+	// Gate, when set, is consulted at the handshake seam (docs/relay.md,
+	// Gates): Admit decides whether a link from this remote address, with
+	// this key, may be answered — before any framing. The manager's own
+	// caps still apply on top. A dund's own manager sets no gate.
+	Gate Gate
+	// StreamBytes, when set, sees every frame a hub forwards between two
+	// of its linked peers: from and to are the link keys the frame
+	// crosses, out says it runs opener-to-far, s is the stream's id on
+	// that leg, n the frame's size in bytes. A false answer closes that
+	// stream (fwdClose), never the link — the bandwidth and quota seams
+	// (docs/relay.md, Limits).
+	StreamBytes func(from, to string, out bool, s uint64, n int) bool
+}
+
+// Gate is a relay's policy at the handshake seam: Admit answers whether
+// the remote address with this key may bring up a link here. It is called
+// once per handshake, before the handshake is answered.
+type Gate interface {
+	Admit(addr string, key ed25519.PublicKey) error
 }
 
 // Manager is this dund's side of every peer: identity, peers.json, the
@@ -136,7 +155,9 @@ type Manager struct {
 
 	// tap, in tests, sees every frame this dund opens on its links (what a
 	// hub could see).
-	tap atomic.Pointer[func([]byte)]
+	tap         atomic.Pointer[func([]byte)]
+	gate        Gate
+	streamBytes func(from, to string, out bool, s uint64, n int) bool
 }
 
 type pending struct {
@@ -164,7 +185,8 @@ func Open(c Config) (*Manager, error) {
 		forward: !c.NoForward, candFn: c.Candidates, ifsFn: c.Interfaces,
 		id: id, peers: ps, links: map[string]*Link{}, sids: map[string][]byte{}, lastErr: map[string]string{},
 		pending: map[string]*pending{}, tries: map[string][]time.Time{}, keepers: map[string]chan struct{}{},
-		conns: map[Conn]bool{}, hsHosts: map[string]int{}, hsMax: hsMax, hsPer: hsPerHost, handlers: map[string]Handler{}, fwd: map[fwdKey]*fwdEnd{}, fwdOpens: map[string][]time.Time{}}
+		conns: map[Conn]bool{}, hsHosts: map[string]int{}, hsMax: hsMax, hsPer: hsPerHost, handlers: map[string]Handler{}, fwd: map[fwdKey]*fwdEnd{}, fwdOpens: map[string][]time.Time{},
+		gate: c.Gate, streamBytes: c.StreamBytes}
 	if m.protoMin == 0 {
 		m.protoMin = ProtoMin
 	}
@@ -197,7 +219,7 @@ func Open(c Config) (*Manager, error) {
 	}
 	ws := wsTransport{}
 	m.transports = map[string]Transport{KindLAN: ws, KindPublic: ws, KindOverlay: ws, KindTunnel: ws,
-		KindHub: fwdTransport{m}, KindRelay: relayTransport{}}
+		KindHub: fwdTransport{m}, KindRelay: relayTransport{m}}
 	for k, t := range c.Transports {
 		m.transports[k] = t
 	}
@@ -791,6 +813,35 @@ func (m *Manager) hsAcquire(host string) bool {
 	m.hsCount++
 	m.hsHosts[host]++
 	return true
+}
+
+// Pub is this dund's own key: what its peers invite, and what a relay's
+// allowlist holds.
+func (m *Manager) Pub() ed25519.PublicKey { return m.id.Pub() }
+
+// LinkedKeys lists the keys of the peers linked here now.
+func (m *Manager) LinkedKeys() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []string
+	for k, l := range m.links {
+		if l.Up() {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// CloseLink closes the link to the peer with this key, if one is up: how
+// revocation drops a link a relay no longer admits (docs/relay.md). The
+// keeper dials it again, and the handshake refuses.
+func (m *Manager) CloseLink(key string) {
+	m.mu.Lock()
+	l := m.links[key]
+	m.mu.Unlock()
+	if l != nil {
+		l.Close()
+	}
 }
 
 func (m *Manager) hsRelease(host string) {

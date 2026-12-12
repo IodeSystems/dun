@@ -136,6 +136,15 @@ func (m *Manager) fwdNotice(l *Link, e Envelope) {
 		}
 		return
 	}
+	// The bandwidth and quota seams (docs/relay.md, Limits): on the legs a
+	// hub holds, every frame between two linked peers passes here. The
+	// policy answers without this manager's locks held.
+	if m.streamBytes != nil && end.other != nil && !m.streamBytes(l.key, end.other.l.key, end.opener == l.key, b.S, len(b.D)) {
+		m.fwdDrop(k)
+		sendClose(k, "the stream's byte limit")
+		sendClose(*end.other, "the stream's byte limit")
+		return
+	}
 	if end.q != nil {
 		if !end.q.put(b.D) {
 			m.fwdDrop(k)
