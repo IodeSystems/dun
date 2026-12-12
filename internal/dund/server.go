@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"os"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -19,6 +20,9 @@ import (
 // connBuffer is how many frames may wait for one slow connection before it
 // is closed. Each subscription has its own, larger buffer in the Log.
 const connBuffer = 1024
+
+// started is when this process started, for Hello's reply.
+var started = time.Now().Format(time.RFC3339)
 
 // Principal names who is on the other end of a connection.
 type Principal func(net.Conn) (string, error)
@@ -544,7 +548,7 @@ func (c *conn) handle(cmd proto.Command) {
 		c.mu.Unlock()
 		c.reply(cmd, "", &proto.HelloReply{Version: c.srv.version, Exe: c.srv.exe, Upgradable: c.srv.upgrade != nil,
 			NoUpgrade: c.srv.noUpgrade, Busy: svc.Busy(), Coordinated: true, Upgrade: svc.UpgradeStatus(),
-			Commands: CommandSpecs()})
+			Commands: CommandSpecs(), PID: os.Getpid(), Started: started})
 	case *proto.Upgrade:
 		if p.Exe == "" && p.Now {
 			c.ack(cmd, "", svc.UpgradeNow())
