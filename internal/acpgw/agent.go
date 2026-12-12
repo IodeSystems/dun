@@ -38,6 +38,14 @@ const (
 // initTimeout bounds the agent's answer to the gateway's initialize.
 var initTimeout = 60 * time.Second
 
+// startBound is how many of an agent's engine processes may be starting at
+// once — spawned, initialize not yet settled. A restore, loadSession or
+// wake arriving while that many are starting is held in arrival order
+// until one settles; session/new starts no engine and is never held. The
+// bound is the gateway's own, beside any desk-side politeness. Variable so
+// tests can set it small.
+var startBound = 3
+
 // Agent is one configured agent: its process (started on first use), and
 // the sessions on it. One process serves every desk.
 type Agent struct {
@@ -63,6 +71,15 @@ type Agent struct {
 	// or a new one whose id a log on disk already had.
 	agentSids map[string]string
 	peers     map[peer]bool
+	startQ    []heldStart // restores held at startBound, in arrival order
+}
+
+// heldStart is a session/load held while the agent's starting processes
+// are at startBound (holdIfBound): it is restored, in arrival order, once
+// one settles.
+type heldStart struct {
+	c peer
+	m msg
 }
 
 type outReq struct {
@@ -213,6 +230,7 @@ func (a *Agent) start(ready chan struct{}, params json.RawMessage) {
 		if a.ready == ready {
 			a.ready = nil
 		}
+		a.admitLocked() // the start settled, with an error: the next waits
 		a.mu.Unlock()
 	}
 	cmd := exec.Command(a.cfg.Command, a.cfg.Args...)
@@ -282,6 +300,7 @@ func (a *Agent) start(ready chan struct{}, params json.RawMessage) {
 	}
 	a.initRes, a.initErr = res["result"], nil
 	close(ready)
+	a.admitLocked() // the start settled: the next held restore runs
 }
 
 // read routes the agent's messages until its stdout closes.
@@ -343,6 +362,7 @@ func (a *Agent) exited(p *process) {
 		a.terms.agentExited(a.Name) // its sessions' terminals go with them
 	}
 	a.in = map[string]*inReq{}
+	a.admitLocked() // the process is gone: a start settled, held restores run
 }
 
 func (a *Agent) toAgent(m msg) error {
@@ -401,6 +421,9 @@ func (s *session) broadcast(m msg, except peer) {
 
 // fromClient handles one message from a desk that has initialized.
 func (a *Agent) fromClient(c peer, m msg) {
+	if m.isRequest() && m.method() == "session/load" && a.holdIfBound(c, m) {
+		return // a start is settling: the restore waits its turn (restore.go)
+	}
 	if m.isRequest() && m.method() == "session/load" && a.restore(c, m) {
 		return // brought back from its log (restore.go)
 	}

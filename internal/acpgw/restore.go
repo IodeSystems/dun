@@ -98,6 +98,54 @@ func (a *Agent) restore(c peer, m msg) bool {
 	return true
 }
 
+// holdIfBound holds a session/load when the agent already has startBound
+// processes starting — spawned, initialize not yet settled — so a burst
+// of restores after a gateway restart does not swamp the machine with
+// engine starts. The request waits in arrival order for one to settle
+// (admitLocked); it is not refused. session/new starts no engine, and no
+// other method is held.
+func (a *Agent) holdIfBound(c peer, m msg) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.startingLocked() < startBound {
+		return false
+	}
+	a.startQ = append(a.startQ, heldStart{c: c, m: m})
+	return true
+}
+
+// startingLocked is how many of the agent's processes are starting:
+// spawned, initialize not yet settled — a start that settled with an
+// error has ready cleared, so it no longer holds a slot. One process
+// serves the agent, so this is 0 or 1.
+func (a *Agent) startingLocked() int {
+	if a.proc != nil && a.initRes == nil && a.ready != nil {
+		return 1
+	}
+	return 0
+}
+
+// admitLocked admits held restores in arrival order while a start slot is
+// free: a start settled, successfully or with an error, or the agent
+// exited. restore takes the lock again itself, so each admission drops it
+// around the call.
+func (a *Agent) admitLocked() {
+	for len(a.startQ) > 0 && a.startingLocked() < startBound {
+		h := a.startQ[0]
+		a.startQ = a.startQ[1:]
+		a.mu.Unlock()
+		ok := a.restore(h.c, h.m)
+		a.mu.Lock()
+		if !ok {
+			if s := a.sessions[h.m.sessionID()]; s != nil && s.info != nil {
+				a.reattach(h.c, s, h.m["id"])
+				continue
+			}
+			h.c.send(errorResponse(h.m["id"], codeInternal, "the agent is not running"))
+		}
+	}
+}
+
 // rebuild replays s's saved log to the desk that asked and starts a new
 // agent session in its directory; restored finishes it.
 func (a *Agent) rebuild(c peer, deskID json.RawMessage, s *session) {

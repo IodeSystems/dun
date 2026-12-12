@@ -10,6 +10,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -20,11 +21,19 @@ import (
 const (
 	fakeAgentEnv = "ACPGW_FAKE_AGENT"
 	fakeLoadEnv  = "ACPGW_FAKE_LOAD"
+	// fakeStallEnv makes the fake agent sleep this long before answering
+	// initialize, holding a start open (the bound's tests).
+	fakeStallEnv = "ACPGW_FAKE_STALL"
 )
 
 func TestMain(m *testing.M) {
 	if v := os.Getenv(fakeAgentEnv); v != "" {
 		if v == "die" {
+			if s := os.Getenv(fakeStallEnv); s != "" {
+				if d, err := time.ParseDuration(s); err == nil {
+					time.Sleep(d) // a start stays open long enough to hold a restore
+				}
+			}
 			os.Exit(2) // before answering initialize
 		}
 		fakeAgent()
@@ -85,10 +94,21 @@ func fakeAgent() {
 		_ = json.Unmarshal(m.Params, &p)
 		switch m.Method {
 		case "initialize":
-			send(map[string]any{"id": m.ID, "result": map[string]any{"protocolVersion": 1,
-				"agentCapabilities": map[string]any{"loadSession": os.Getenv(fakeLoadEnv) != "", "mcpCapabilities": map[string]any{"http": true}},
-				"agentInfo":         map[string]any{"name": "fake"},
-				"_meta":             map[string]any{"sawClientCapabilities": p.ClientCapabilities}}})
+			ans := func() {
+				send(map[string]any{"id": m.ID, "result": map[string]any{"protocolVersion": 1,
+					"agentCapabilities": map[string]any{"loadSession": os.Getenv(fakeLoadEnv) != "", "mcpCapabilities": map[string]any{"http": true}},
+					"agentInfo":         map[string]any{"name": "fake"},
+					"_meta":             map[string]any{"sawClientCapabilities": p.ClientCapabilities}}})
+			}
+			if s := os.Getenv(fakeStallEnv); s != "" {
+				if d, err := time.ParseDuration(s); err == nil {
+					// answer after the stall, from a goroutine: the start stays
+					// open while the loop still serves later requests.
+					go func() { time.Sleep(d); ans() }()
+					continue
+				}
+			}
+			ans()
 		case "session/new":
 			n++
 			mcpServers[fmt.Sprintf("s%d", n)] = p.MCPServers
@@ -633,5 +653,303 @@ func TestLoginDesksAndFiles(t *testing.T) {
 	}
 	if c, _ := get("/desks/..%2Fx", ck); c != http.StatusBadRequest {
 		t.Fatalf("a bad name: %d", c)
+	}
+}
+
+// ---- the bound on starting engine processes (agent.go startBound) ----
+
+// capPeer is a desk's peer that only collects what the gateway sends it.
+type capPeer struct {
+	mu   sync.Mutex
+	sent []got
+}
+
+func (p *capPeer) send(m msg) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	b, _ := json.Marshal(m)
+	var g got
+	_ = json.Unmarshal(b, &g)
+	p.sent = append(p.sent, g)
+}
+
+// notes lists the session ids of the restore notes it got, in order.
+func (p *capPeer) notes() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var sids []string
+	for _, g := range p.sent {
+		if g.Method == noteSessionRestored {
+			sids = append(sids, sidOf(g))
+		}
+	}
+	return sids
+}
+
+func (p *capPeer) len() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.sent)
+}
+
+func loadMsg(id int, sid, cwd string) msg {
+	m := msg{"jsonrpc": rawString("2.0"), "id": rawString(fmt.Sprint(id)), "method": rawString("session/load")}
+	m["params"], _ = json.Marshal(map[string]any{"sessionId": sid, "cwd": cwd, "mcpServers": []any{}})
+	return m
+}
+
+func sessionNewMsg(id int, cwd string) msg {
+	m := msg{"jsonrpc": rawString("2.0"), "id": rawString(fmt.Sprint(id)), "method": rawString("session/new")}
+	m["params"], _ = json.Marshal(map[string]any{"cwd": cwd, "mcpServers": []any{}})
+	return m
+}
+
+// loggedHome starts a gateway, makes and prompts the given sessions so
+// their logs are on disk, and stops it — the state a restart finds.
+func loggedHome(t *testing.T, cwd string, n int) (string, []string) {
+	t.Helper()
+	home := t.TempDir()
+	g := newHomeServer(t, home, nil)
+	d := dial(t, g.hs)
+	d.init()
+	var sids []string
+	for i := 0; i < n; i++ {
+		sid := d.newSessionIn(cwd)
+		d.promptAll(sid, "hello")
+		sids = append(sids, sid)
+	}
+	g.stop()
+	return home, sids
+}
+
+// startingServer starts a gateway over home with the fake agent's
+// initialize stalled, and a desk whose initialize holds a start open.
+func startingServer(t *testing.T, home, stall string) (*homeServer, *Agent, *desk, int) {
+	t.Helper()
+	g := newHomeServer(t, home, map[string]string{fakeStallEnv: stall})
+	a := g.s.agents["fake"]
+	d := dial(t, g.hs)
+	initID := d.request("initialize", map[string]any{"protocolVersion": 1})
+	waitFor(t, func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.proc != nil && a.initRes == nil
+	}, "the agent to be starting")
+	return g, a, d, initID
+}
+
+// A session/load arriving while the agent's starting processes are at the
+// bound is held: no engine process is started for it, and it waits, in
+// arrival order, for one to settle.
+func TestRestoreQueuesWhenStartingProcessesAtBound(t *testing.T) {
+	cwd := t.TempDir()
+	home, sids := loggedHome(t, cwd, 2)
+	old := startBound
+	startBound = 1
+	t.Cleanup(func() { startBound = old })
+
+	g, a, d, initID := startingServer(t, home, "2s")
+	defer g.stop()
+	proc := func() *process {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.proc
+	}
+	p0 := proc()
+
+	p := &capPeer{}
+	a.fromClient(p, loadMsg(1, sids[0], cwd))
+
+	a.mu.Lock()
+	held := len(a.startQ)
+	a.mu.Unlock()
+	if held != 1 {
+		t.Fatalf("the restore: %d held, want 1", held)
+	}
+	if p.len() != 0 {
+		t.Fatalf("the held desk got %d messages, want none", p.len())
+	}
+	if proc() != p0 {
+		t.Fatal("a second process started for the held restore")
+	}
+
+	// A second one queues behind the first, in arrival order.
+	a.fromClient(p, loadMsg(2, sids[1], cwd))
+	a.mu.Lock()
+	held, head := len(a.startQ), string(a.startQ[0].m["params"])
+	a.mu.Unlock()
+	if held != 2 || !strings.Contains(head, sids[0]) {
+		t.Fatalf("the queue: %d held, head %s, want 2 with %s first", held, head, sids[0])
+	}
+
+	// The start settles: both restores run, in arrival order.
+	if r, _ := d.until("initialize answer", isResponse(initID)); r.Error != nil {
+		t.Fatalf("initialize: %s", r.Error)
+	}
+	waitFor(t, func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return len(a.startQ) == 0
+	}, "the held restores to run")
+	waitFor(t, func() bool { return len(p.notes()) == 2 }, "the restore notes")
+	if n := p.notes(); n[0] != sids[0] {
+		t.Fatalf("the first note: %s, want %s", n[0], sids[0])
+	}
+}
+
+// When one of the agent's starting processes settles initialize —
+// successfully or with an error — the next queued request is admitted, in
+// arrival order.
+func TestSettledStartAdmitsNextQueuedInOrder(t *testing.T) {
+	cwd := t.TempDir()
+	home, sids := loggedHome(t, cwd, 2)
+	old := startBound
+	startBound = 1
+	t.Cleanup(func() { startBound = old })
+
+	g, a, d, initID := startingServer(t, home, "2s")
+	defer g.stop()
+	p := &capPeer{}
+	a.fromClient(p, loadMsg(1, sids[0], cwd))
+	a.fromClient(p, loadMsg(2, sids[1], cwd))
+
+	// The start settles successfully: the queue admits both, in order.
+	if r, _ := d.until("initialize answer", isResponse(initID)); r.Error != nil {
+		t.Fatalf("initialize: %s", r.Error)
+	}
+	waitFor(t, func() bool { return len(p.notes()) == 2 }, "the restore notes")
+	if n := p.notes(); n[0] != sids[0] || n[1] != sids[1] {
+		t.Fatalf("the notes: %q, want %q", n, sids)
+	}
+	a.mu.Lock()
+	q := len(a.startQ)
+	a.mu.Unlock()
+	if q != 0 {
+		t.Fatalf("%d still held, want none", q)
+	}
+
+	// And a start that settles with an error admits the next too: the
+	// held restore is answered, not swallowed.
+	g2 := newHomeServer(t, home, map[string]string{fakeAgentEnv: "die", fakeStallEnv: "1s"})
+	a2 := g2.s.agents["fake"]
+	defer g2.stop()
+	d2 := dial(t, g2.hs)
+	initID2 := d2.request("initialize", map[string]any{"protocolVersion": 1})
+	waitFor(t, func() bool {
+		a2.mu.Lock()
+		defer a2.mu.Unlock()
+		return a2.proc != nil && a2.initRes == nil
+	}, "the agent to be starting")
+	p2 := &capPeer{}
+	a2.fromClient(p2, loadMsg(1, sids[0], cwd))
+	if r, _ := d2.until("initialize answer", isResponse(initID2)); r.Error == nil {
+		t.Fatal("initialize should fail when the agent dies")
+	}
+	waitFor(t, func() bool { return p2.len() > 0 }, "the held restore to be answered")
+	if g := p2.sent[0]; g.Method != "" || g.Error == nil {
+		t.Fatalf("the held restore's answer: %+v, want an error", g)
+	}
+}
+
+// session/new is never held behind the bound: it starts no engine, so it
+// goes to the agent — even with the bound already taken by a starting
+// process.
+func TestSessionNewBypassesTheBound(t *testing.T) {
+	cwd := t.TempDir()
+	home := t.TempDir()
+	old := startBound
+	startBound = 1
+	t.Cleanup(func() { startBound = old })
+
+	g, a, _, _ := startingServer(t, home, "2s")
+	defer g.stop()
+
+	p := &capPeer{}
+	a.mu.Lock()
+	a.peers[p] = true // answered() sends a desk its answer only to a known peer
+	a.mu.Unlock()
+	a.fromClient(p, sessionNewMsg(1, cwd))
+	waitFor(t, func() bool {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		for _, x := range p.sent {
+			if x.Method == "" {
+				return true
+			}
+		}
+		return false
+	}, "the session/new answer")
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var sid string
+	for _, x := range p.sent {
+		if x.Method == "" {
+			var r struct {
+				SessionID string `json:"sessionId"`
+			}
+			_ = json.Unmarshal(x.Result, &r)
+			sid = r.SessionID
+		}
+	}
+	if sid == "" {
+		t.Fatalf("session/new answered with no sessionId: %+v", p.sent)
+	}
+	// And it did not wait: the start is still open and the queue is empty.
+	a.mu.Lock()
+	starting := a.startingLocked()
+	q := len(a.startQ)
+	a.mu.Unlock()
+	if starting != 1 || q != 0 {
+		t.Fatalf("starting %d, queue %d: want the start still open and nothing held", starting, q)
+	}
+}
+
+// Two desks and a script's session/loads exceed the bound for one agent:
+// at most that many processes are started, and every further request is
+// queued — per agent, so other agents are unaffected.
+func TestBoundIsPerAgentAcrossClients(t *testing.T) {
+	cwd := t.TempDir()
+	home, sids := loggedHome(t, cwd, 2)
+	old := startBound
+	startBound = 1
+	t.Cleanup(func() { startBound = old })
+
+	g, a, d, initID := startingServer(t, home, "2s")
+	defer g.stop()
+	proc := func() *process {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.proc
+	}
+	p0 := proc()
+
+	// Two desks' requests, for sessions the gateway does not hold.
+	p1, p2 := &capPeer{}, &capPeer{}
+	a.fromClient(p1, loadMsg(1, sids[0], cwd))
+	a.fromClient(p2, loadMsg(2, sids[1], cwd))
+
+	a.mu.Lock()
+	q, starting := len(a.startQ), a.startingLocked()
+	a.mu.Unlock()
+	if starting > startBound {
+		t.Fatalf("starting processes: %d, want at most %d", starting, startBound)
+	}
+	if q != 2 {
+		t.Fatalf("the queue: %d held, want 2", q)
+	}
+	if p1.len()+p2.len() != 0 {
+		t.Fatalf("the desks got %d and %d messages, want none", p1.len(), p2.len())
+	}
+	if proc() != p0 {
+		t.Fatal("more than one process started past the bound")
+	}
+
+	// The start settles: both are admitted, each to its own desk.
+	if r, _ := d.until("initialize answer", isResponse(initID)); r.Error != nil {
+		t.Fatalf("initialize: %s", r.Error)
+	}
+	waitFor(t, func() bool { return len(p1.notes()) == 1 && len(p2.notes()) == 1 }, "both desks' notes")
+	if p1.notes()[0] != sids[0] || p2.notes()[0] != sids[1] {
+		t.Fatalf("the notes: %q and %q, want %q and %q", p1.notes(), p2.notes(), sids[0], sids[1])
 	}
 }
