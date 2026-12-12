@@ -140,6 +140,7 @@ type builder struct {
 func (b *builder) run(j job) {
 	c := &jobCtx{b: b, j: j}
 	if err := j.do(b, c); err != nil {
+		fmt.Fprintf(os.Stderr, "testfixtures: %s: %v\n", strings.Join(j.names[c.next:], ", "), err)
 		for _, n := range j.names[c.next:] {
 			b.mark(n, ".err", err.Error()+"\n")
 			b.mu.Lock()
