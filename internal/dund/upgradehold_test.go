@@ -161,10 +161,14 @@ func TestUpgradeRecordFailureAborts(t *testing.T) {
 	if u := ev.Payload.(*proto.UpgradeStatus); !strings.Contains(u.Error, "none was interrupted") {
 		t.Fatalf("error: %q", u.Error)
 	}
+	// The sync point: the loop has tried again (upgradeRetry) and failed
+	// again. ready is sent only on a pass whose record was written, so it
+	// is due now had a failed pass sent it.
+	upgradePasses(t, svc, 1)
 	select {
 	case <-svc.UpgradeReady():
 		t.Fatal("restarted without the record")
-	case <-time.After(50 * time.Millisecond):
+	default:
 	}
 	if n := count(sp, "interrupt "+busy); n != 0 {
 		t.Fatalf("interrupted without the record: %q", sp.received())

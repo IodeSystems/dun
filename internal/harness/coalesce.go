@@ -3,6 +3,8 @@ package harness
 import (
 	"sync"
 	"time"
+
+	"github.com/iodesystems/dun/internal/vclock"
 )
 
 // listChangedDelay is how long a server's tools/list_changed waits for
@@ -18,6 +20,10 @@ type coalescer struct {
 	// The tests set it, not the var: a run in flight read the var while a
 	// test put it back, a data race (i_1m7x2eyh3ds49p8tnnts27, 2026-12-07).
 	delay time.Duration
+	// clock arms the waits; nil is the real one. A test sets a
+	// vclock.Fake and advances it past the delay instead of waiting it
+	// out (i_1m9ktqh59cpyntnz7b23v9). Set before the first kick.
+	clock vclock.Clock
 	mu    sync.Mutex
 	busy  map[string]bool
 	dirty map[string]bool
@@ -36,19 +42,23 @@ func (c *coalescer) kick(key string, run func()) {
 	}
 	c.busy[key] = true
 	c.mu.Unlock()
-	go func() {
-		for {
-			time.Sleep(orDefault(c.delay, listChangedDelay))
-			c.mu.Lock()
-			if !c.dirty[key] {
-				delete(c.busy, key)
-				delete(c.dirty, key)
-				c.mu.Unlock()
-				return
-			}
-			c.dirty[key] = false
+	c.arm(key, run)
+}
+
+// arm waits the delay, then runs run if the key was kicked since the last
+// run, and waits again; a wait that finds no kick ends the key's turn.
+func (c *coalescer) arm(key string, run func()) {
+	vclock.Or(c.clock).AfterFunc(orDefault(c.delay, listChangedDelay), func() {
+		c.mu.Lock()
+		if !c.dirty[key] {
+			delete(c.busy, key)
+			delete(c.dirty, key)
 			c.mu.Unlock()
-			run()
+			return
 		}
-	}()
+		c.dirty[key] = false
+		c.mu.Unlock()
+		run()
+		c.arm(key, run)
+	})
 }

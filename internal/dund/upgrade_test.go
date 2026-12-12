@@ -417,10 +417,13 @@ func TestUpgradeInstallRunsAtTheQuietPointAndCanFail(t *testing.T) {
 	if svc.UpgradeStatus() != nil {
 		t.Fatal("still pending after the failure")
 	}
+	// No wait: a failed install ends the loop (failUpgrade says "failed",
+	// then the loop returns), and ready is sent only past a successful
+	// install, so it is never coming.
 	select {
 	case <-svc.UpgradeReady():
 		t.Fatal("restarted after a failed install")
-	case <-time.After(50 * time.Millisecond):
+	default:
 	}
 	for _, g := range sp.received() {
 		if strings.HasPrefix(g, "interrupt ") {

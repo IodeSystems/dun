@@ -19,6 +19,7 @@ import (
 	"github.com/iodesystems/agentkit/mcpmgr"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/oauth"
+	"github.com/iodesystems/dun/internal/vclock"
 )
 
 // One connection per server (docs/mcp-and-tools.md, "One connection per
@@ -157,6 +158,13 @@ func NewGateway(b *oauth.Broker) *Gateway {
 		afterFunc: func(d time.Duration, f func()) gwTimer { return time.AfterFunc(d, f) }}
 	g.mgr.SetNotificationHandler(g.notify)
 	return g
+}
+
+// SetClock makes c the gateway's clock: the tools/list_changed wait and
+// the grace stop. A test's vclock.Fake; set before the gateway's first use.
+func (g *Gateway) SetClock(c vclock.Clock) {
+	g.listChanged.clock = c
+	g.afterFunc = func(d time.Duration, f func()) gwTimer { return c.AfterFunc(d, f) }
 }
 
 // Key is the upstream a request shares: the spec, and for InstanceAgent

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/vclock"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -24,6 +25,9 @@ var shareTimeout = 6 * time.Minute
 type gatewayHolder struct {
 	mu sync.Mutex
 	gw *harness.Gateway
+	// clock is the gateway's (Gateway.SetClock); nil is the real one. A
+	// test sets a vclock.Fake before the gateway's first use.
+	clock vclock.Clock
 }
 
 // get is the gateway, made first when create; nil when none was made.
@@ -32,6 +36,9 @@ func (h *gatewayHolder) get(create bool) *harness.Gateway {
 	defer h.mu.Unlock()
 	if h.gw == nil && create {
 		h.gw = harness.NewGateway(oauthBroker())
+		if h.clock != nil {
+			h.gw.SetClock(h.clock)
+		}
 	}
 	return h.gw
 }

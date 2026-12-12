@@ -15,6 +15,7 @@ import (
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/mcpx/protocol"
 	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/dun/internal/vclock"
 )
 
 // fakeMCPEnv makes the test binary a stdio MCP server (TestMain).
@@ -23,12 +24,14 @@ const fakeMCPEnv = "DUND_FAKE_MCP"
 // fakeStdioMCP serves tools on stdin/stdout, one JSON-RPC message a line:
 // echo (text in, text out), img (a 1-pixel PNG), typed (structuredContent,
 // outputSchema), fail (isError), bad (a -32602 error), change (adds the
-// tool "added" and sends tools/list_changed) and pid (the process id).
+// tool "added" and sends tools/list_changed) and pid (the process id, and
+// how many tools/list it answered: "<pid> <lists>").
 func fakeStdioMCP() {
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 1<<20), 1<<24)
 	out := json.NewEncoder(os.Stdout)
 	changed := false // "change" adds the tool "added" and says list_changed
+	lists := 0       // tools/list answered
 	for in.Scan() {
 		var msg struct {
 			ID     json.RawMessage `json:"id"`
@@ -47,6 +50,7 @@ func fakeStdioMCP() {
 			rep["result"] = map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{"tools": map[string]any{}},
 				"serverInfo": map[string]any{"name": "fake", "version": "1"}}
 		case "tools/list":
+			lists++
 			text := map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string"}}, "required": []string{"text"}}
 			open := map[string]any{"type": "object"}
 			rep["result"] = map[string]any{"tools": []map[string]any{
@@ -79,7 +83,7 @@ func fakeStdioMCP() {
 				changed = true
 				rep["result"] = map[string]any{"content": []map[string]any{{"type": "text", "text": "changed"}}}
 			case "pid", "added":
-				rep["result"] = map[string]any{"content": []map[string]any{{"type": "text", "text": strconv.Itoa(os.Getpid())}}}
+				rep["result"] = map[string]any{"content": []map[string]any{{"type": "text", "text": strconv.Itoa(os.Getpid()) + " " + strconv.Itoa(lists)}}}
 			default:
 				rep["error"] = map[string]any{"code": -32602, "message": "bad arguments"}
 			}
@@ -422,37 +426,76 @@ func TestMCPSocket_StartErrorRedacted(t *testing.T) {
 
 // tools/list_changed: the gateway lists the upstream's tools again on its
 // live connection, so mcp.tools has the new tool and the process is the
-// same one.
+// same one. The listing waits listChangedDelay (2 s) for more of the same:
+// on a fake clock, not at 1.999 s, once at 2 s, and no second listing
+// after (i_1m9ktqh59cpyntnz7b23v9).
 func TestMCPSocket_ListChanged(t *testing.T) {
 	e := newMCPSock(t)
-	pid := func() string {
+	clk := vclock.NewFake(time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC))
+	e.svc.gwh.mu.Lock()
+	if e.svc.gwh.gw != nil {
+		t.Fatal("the gateway was made before the test set its clock")
+	}
+	e.svc.gwh.clock = clk
+	e.svc.gwh.mu.Unlock()
+	// pid is the server's process id and how many tools/list it answered.
+	pid := func() (string, int) {
 		var cr protocol.CallResult
 		r := e.call(t, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "pid"})
 		if r.Error != nil || json.Unmarshal(r.Result, &cr) != nil || len(cr.Content) == 0 {
 			t.Fatalf("pid: %+v", r.Error)
 		}
-		return cr.Content[0].Text
+		f := strings.Fields(cr.Content[0].Text)
+		n, _ := strconv.Atoi(f[1])
+		return f[0], n
 	}
-	before := pid()
-	if r := e.call(t, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "change"}); r.Error != nil {
-		t.Fatal(r.Error)
-	}
-	var last []byte
-	if !testwait.Within(10*time.Second, func() bool {
+	hasAdded := func() bool {
 		var tr protocol.ToolsResult
 		r := e.call(t, protocol.MethodTools, protocol.ToolsParams{Server: "fake"})
 		if r.Error != nil || json.Unmarshal(r.Result, &tr) != nil {
 			t.Fatalf("tools: %+v", r.Error)
 		}
-		last = r.Result
 		return strings.Contains(string(r.Result), `"name":"added"`)
-	}) {
-		t.Fatalf("no new tool: %s", last)
 	}
-	if after := pid(); after != before {
+	before, lists := pid()
+	// The upstream's grace stop is armed already (it is on the fake clock
+	// too, and 2 minutes long): the wait is one more timer.
+	armed := clk.Pending()
+	if r := e.call(t, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "change"}); r.Error != nil {
+		t.Fatal(r.Error)
+	}
+	// The sync point: the notification reached the coalescer, which armed
+	// its wait.
+	if !clk.WaitPending(armed+1, testwait.Limit) {
+		t.Fatal("tools/list_changed armed no wait")
+	}
+	clk.Advance(listChangedWait - time.Millisecond)
+	if _, n := pid(); n != lists || hasAdded() {
+		t.Fatalf("listed again before the wait: %d listings, was %d", n, lists)
+	}
+	// Advance runs the listing before it returns.
+	clk.Advance(time.Millisecond)
+	if !hasAdded() {
+		t.Fatal("no new tool after the wait")
+	}
+	after, n := pid()
+	if after != before {
 		t.Errorf("restarted: pid %s, then %s", before, after)
 	}
+	if n != lists+1 {
+		t.Errorf("%d listings after the wait, want %d", n, lists+1)
+	}
+	// The wait after the listing finds nothing new: the key goes idle,
+	// with no second listing.
+	clk.Advance(listChangedWait)
+	if _, m := pid(); m != n || clk.Pending() != armed {
+		t.Errorf("after the quiet wait: %d listings (want %d), %d timers armed (want %d)", m, n, clk.Pending(), armed)
+	}
 }
+
+// listChangedWait is the harness's tools/list_changed wait
+// (harness.listChangedDelay), which the gateway's coalescer uses.
+const listChangedWait = 2 * time.Second
 
 // mcp.servers carries mcp.json's description, shortened as a session's.
 func TestMCPSocket_Description(t *testing.T) {
