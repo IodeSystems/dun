@@ -86,3 +86,42 @@ func TestStartupPhases_ReachTheEditor(t *testing.T) {
 		}
 	}
 }
+
+// A startup phase that came before session/new's response is held for
+// the first prompt; a later one sent live supersedes it. The held one
+// used to go out at the first prompt anyway, after the live done: the
+// editor's last word on the start was "setup" at 0.3s, and the desk showed
+// "Starting dun: setup… 0.3s" for good (Carl, 2026-12-11).
+func TestStartupPhases_HeldOneDoesNotOutliveTheDone(t *testing.T) {
+	r := newRig(t)
+	// The snapshot at subscribe: the engine is in its setup phase.
+	r.d.state = []any{&proto.Phases{Scope: proto.PhasesStartup, Running: "setup", ElapsedMS: 300,
+		Timing: &proto.Timing{TotalMS: 300, Running: "setup"}}}
+	sid := r.newSession()
+	r.d.emit(&proto.Phases{Scope: proto.PhasesStartup, ElapsedMS: 900, Done: true,
+		Timing: &proto.Timing{TotalMS: 900, Phases: []proto.Phase{{Name: "setup", MS: 900}}}})
+	r.barrier()
+	r.prompt(sid, "hi")
+	r.d.next() // the message: the prompt's held updates are out
+	r.barrier()
+	var last *phasesMeta
+	for _, u := range r.ed.take() {
+		if u.SessionInfoUpdate == nil {
+			continue
+		}
+		m, ok := u.SessionInfoUpdate.Meta.Value()
+		if !ok || m[phasesKey] == nil {
+			continue
+		}
+		var pm phasesMeta
+		if err := json.Unmarshal(m[phasesKey], &pm); err != nil {
+			t.Fatal(err)
+		}
+		if pm.Scope == proto.PhasesStartup {
+			last = &pm
+		}
+	}
+	if last == nil || !last.Done {
+		t.Fatalf("the editor's last startup phases: %+v, want the done", last)
+	}
+}
