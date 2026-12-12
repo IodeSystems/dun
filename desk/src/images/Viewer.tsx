@@ -22,6 +22,7 @@ import { remoteAllowed, usePolicy } from "./policy";
 import { refName, type ImageRef } from "./ref";
 import { back, clampIndex, entryKey, navigate, neighbours, pick, rescope, type CompareView, type Mode, type Nav, type SetEntry } from "./set";
 import { RemoteGate, useNear } from "./Thumb";
+import { useZoomWheel } from "./zoomwheel";
 
 const ZOOMS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
 type Zoom = number | "fit";
@@ -169,6 +170,7 @@ export function Viewer({ set, start, onClose }: { set: SetEntry[]; start: number
   };
   const comparing = mode.kind === "compare";
   const zoomBy = (dir: 1 | -1) => (comparing ? setCz((z) => stepZoom(z, dir, 1)) : setZoom((z) => stepZoom(z, dir, fitScale())));
+  useZoomWheel(stage, zoomBy); // Ctrl/⌘ + wheel, pinch: non-passive (zoomwheel.ts)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -258,11 +260,6 @@ export function Viewer({ set, start, onClose }: { set: SetEntry[]; start: number
               className={"ivStage" + (fit ? " fit" : "")}
               onClick={(e) => {
                 if (e.target === e.currentTarget && !pan.moved() && !swipe.current) close.current();
-              }}
-              onWheel={(e) => {
-                if (!e.ctrlKey && !e.metaKey) return;
-                e.preventDefault();
-                zoomBy(e.deltaY < 0 ? 1 : -1);
               }}
               {...pan.handlers}
               onPointerDown={(e) => {
@@ -508,6 +505,8 @@ function Shown({ e, f, scope, style, className, onLoad }: { e: SetEntry; f: Full
 
 function Side(p: { a: SetEntry; b: SetEntry; fa: Full; fb: Full; zoom: Zoom; zoomBy: (d: 1 | -1) => void; scope: string }) {
   const panes = [useRef<HTMLDivElement>(null), useRef<HTMLDivElement>(null)];
+  useZoomWheel(panes[0], p.zoomBy);
+  useZoomWheel(panes[1], p.zoomBy);
   const [nat, setNat] = useState<({ w: number; h: number } | null)[]>([null, null]);
   const fit = p.zoom === "fit";
   const pans = [useDragPan(panes[0], !fit), useDragPan(panes[1], !fit)];
@@ -536,11 +535,6 @@ function Side(p: { a: SetEntry; b: SetEntry; fa: Full; fb: Full; zoom: Zoom; zoo
               ref={panes[j]}
               className={"ivStage cmpPane" + (fit ? " fit" : "")}
               onScroll={() => sync(j)}
-              onWheel={(ev) => {
-                if (!ev.ctrlKey && !ev.metaKey) return;
-                ev.preventDefault();
-                p.zoomBy(ev.deltaY < 0 ? 1 : -1);
-              }}
               {...pans[j].handlers}
             >
               <Shown e={e} f={f} scope={p.scope} style={style} onLoad={(w, h) => setNat((x) => (j === 0 ? [{ w, h }, x[1]] : [x[0], { w, h }]))} />
