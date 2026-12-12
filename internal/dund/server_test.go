@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/oauth"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -368,20 +369,16 @@ func TestServerLeavesTheViewsOfAClientThatWent(t *testing.T) {
 	a.c.Close()
 
 	want := []string{"agent " + id + ": view 1", "agent " + id + ": leave 1", "agent " + id + ": view 2", "agent " + id + ": leave 2"}
-	deadline := time.Now().Add(5 * time.Second)
 	var got []string
-	for time.Now().Before(deadline) {
+	testwait.Within(5*time.Second, func() bool {
 		got = got[:0]
 		for _, r := range sp.received() {
 			if strings.HasPrefix(r, "agent ") {
 				got = append(got, r)
 			}
 		}
-		if len(got) >= len(want) {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		return len(got) >= len(want)
+	})
 	if !slices.Equal(got, want) {
 		t.Fatalf("the engine received %q, want %q", got, want)
 	}
@@ -420,17 +417,18 @@ func TestServerOAuthCommand(t *testing.T) {
 	a.until(ackOf("c2"))
 	req, _ := json.Marshal(proto.PeerRequest{RID: "r1", Op: "oauth", OAuth: &proto.OAuthReq{Op: "status", ID: "eleven", URL: "https://x.example/mcp", Spec: spec}})
 	a.send("c3", id, &proto.User{Content: "peer-request " + string(req)})
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		for _, g := range sp.received() {
+	var g string
+	if !testwait.Within(5*time.Second, func() bool {
+		for _, g = range sp.received() {
 			if strings.HasPrefix(g, "reply "+id+": ") && strings.Contains(g, `"rid":"r1"`) {
-				if !strings.Contains(g, `"oauth":{"status":`) || strings.Contains(g, `"error"`) {
-					t.Fatalf("peer reply: %s", g)
-				}
-				return
+				return true
 			}
 		}
-		time.Sleep(10 * time.Millisecond)
+		return false
+	}) {
+		t.Fatalf("no peer reply: %q", sp.received())
 	}
-	t.Fatalf("no peer reply: %q", sp.received())
+	if !strings.Contains(g, `"oauth":{"status":`) || strings.Contains(g, `"error"`) {
+		t.Fatalf("peer reply: %s", g)
+	}
 }

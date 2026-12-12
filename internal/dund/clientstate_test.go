@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -50,10 +51,8 @@ func TestSessionListClients(t *testing.T) {
 	}
 	// The session's first event comes from its engine on its own time
 	// (late under load): wait for it, not just the ack.
-	s := sum()
-	for end := time.Now().Add(10 * time.Second); s.LastEvent == "" && time.Now().Before(end); s = sum() {
-		time.Sleep(20 * time.Millisecond)
-	}
+	var s proto.SessionSummary
+	testwait.Within(10*time.Second, func() bool { s = sum(); return s.LastEvent != "" })
 	if len(s.Clients) != 2 || s.Clients[0].Kind != proto.ClientACP || s.Clients[0].Pending != 2 ||
 		s.Clients[0].Name != "IntelliJ 2026.3" || s.Clients[1].Kind != proto.ClientHeadless {
 		t.Fatalf("clients: %+v", s.Clients)
@@ -79,12 +78,8 @@ func TestSessionListClients(t *testing.T) {
 		t.Fatalf("tui: %+v", s.Clients)
 	}
 	b.c.Close()
-	deadline := time.Now().Add(10 * time.Second)
-	for len(sum().Clients) != 0 {
-		if time.Now().After(deadline) {
-			t.Fatalf("after close: %+v", sum().Clients)
-		}
-		time.Sleep(10 * time.Millisecond)
+	if !testwait.Within(10*time.Second, func() bool { return len(sum().Clients) == 0 }) {
+		t.Fatalf("after close: %+v", sum().Clients)
 	}
 }
 
