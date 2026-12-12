@@ -372,6 +372,22 @@ func costBlock(s *contextStats, now time.Time) string {
 		notReported("key budget", "")
 	}
 
+	// The per-model spend budgets set in /context config, and the spend
+	// against each: what the engine's stop gates on (the stop names the
+	// budget as its reason).
+	for _, mb := range sp.ModelBudgets {
+		note := curNote(mb.Spent, mb.Currency)
+		if mb.Limit > 0 {
+			note += numfmt.Commaf(" of %s", ctxMoney(mb.Limit))
+		} else {
+			note += " (no limit)"
+		}
+		if mb.Reached {
+			note += " · reached — the run stops"
+		}
+		b.WriteString(ctxRow(mb.Model, ctxMoney(mb.Spent), note))
+	}
+
 	// Rate limits, as the latest response reported them.
 	if len(sp.Limits) == 0 {
 		notReported("rate limits", "")

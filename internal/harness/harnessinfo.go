@@ -62,6 +62,7 @@ type ContextInfo struct {
 	RecapNudge    int    `json:"recap_nudge"`
 	Ceiling       int    `json:"ceiling"`
 	CacheTTL      int    `json:"cache_ttl,omitempty"`
+	Budget        float64 `json:"budget,omitempty"` // per-model spend budget (money), 0 = not set
 }
 
 // SessionID is this session's id: its log's name; "" in memory.
@@ -91,10 +92,10 @@ func (h *Harness) HarnessInfo() HarnessInfo {
 	if v == "" {
 		v = "dev"
 	}
-	max, from, buf, lod, nudge, ceil, ttl := h.ContextSettings()
+	max, from, buf, lod, nudge, ceil, ttl, budget := h.ContextSettings()
 	in := HarnessInfo{Name: "dun", Icon: Icon, Version: v, Harness: "dun", Workspace: h.cfg.Workspace,
 		Model: h.cfg.Endpoint.Model, Provider: h.cfg.Provider, Effort: h.Effort(),
-		Context: &ContextInfo{Max: max, MaxFrom: from, CompactBuffer: buf, ToolLOD: lod, RecapNudge: nudge, Ceiling: ceil, CacheTTL: ttl},
+		Context: &ContextInfo{Max: max, MaxFrom: from, CompactBuffer: buf, ToolLOD: lod, RecapNudge: nudge, Ceiling: ceil, CacheTTL: ttl, Budget: budget},
 		Updated: time.Now().UTC().Format(time.RFC3339)}
 	if h.cfg.SessionFile != "" {
 		in.SessionID = h.SessionID()

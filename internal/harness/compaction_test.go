@@ -124,7 +124,7 @@ func TestContextBudget_CeilingBoundsTheTarget(t *testing.T) {
 func TestContextBudget_CeilingFromConfig(t *testing.T) {
 	h := NewTestHarness(Endpoint{URL: "https://litellm.corp/v1", Model: "ceiling-test"})
 	testHome(t)
-	if _, err := h.ConfigureContext(context.Background(), map[string]int{"ceiling": 64 * 1000}); err != nil {
+	if _, err := h.ConfigureContext(context.Background(), map[string]float64{"ceiling": 64 * 1000}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { applyContextConfig(ContextConfig{}) })
@@ -138,7 +138,7 @@ func TestContextBudget_CeilingFromConfig(t *testing.T) {
 	if !strings.Contains(h.ContextStatus(), "ceiling 64,000") {
 		t.Errorf("status lacks the ceiling: %s", h.ContextStatus())
 	}
-	if _, err := h.ConfigureContext(context.Background(), map[string]int{"ceiling": 0}); err != nil {
+	if _, err := h.ConfigureContext(context.Background(), map[string]float64{"ceiling": 0}); err != nil {
 		t.Fatal(err)
 	}
 	if ceilingTokens() != 0 {

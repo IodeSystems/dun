@@ -1152,8 +1152,8 @@ func settingsEvent() *proto.Settings {
 	}
 	ev.Tiers, ev.DefaultTier = tiersProto(engineTiers, roles), engineTiers.Default
 	if h != nil {
-		max, from, buf, lod, nudge, ceil, ttl := h.ContextSettings()
-		ev.Context = &proto.ContextSettings{Max: max, MaxFrom: from, CompactBuffer: buf, ToolLOD: lod, RecapNudge: nudge, Ceiling: ceil, CacheTTL: ttl}
+		max, from, buf, lod, nudge, ceil, ttl, budget := h.ContextSettings()
+		ev.Context = &proto.ContextSettings{Max: max, MaxFrom: from, CompactBuffer: buf, ToolLOD: lod, RecapNudge: nudge, Ceiling: ceil, CacheTTL: ttl, Budget: budget}
 	}
 	return ev
 }
@@ -1167,7 +1167,7 @@ func contextConfigCmd(ctx context.Context, h *harness.Harness, action string) (s
 	if len(f) == 0 {
 		return h.ContextStatus(), false, nil
 	}
-	changes := map[string]int{}
+	changes := map[string]float64{}
 	for i := 0; i < len(f); i++ {
 		k, v, hasEq := strings.Cut(strings.TrimLeft(f[i], "-"), "=")
 		if !strings.HasPrefix(f[i], "--") || !slices.Contains(harness.ContextKeys, k) {
@@ -1184,11 +1184,20 @@ func contextConfigCmd(ctx context.Context, h *harness.Harness, action string) (s
 			changes[k] = 0
 			continue
 		}
+		if k == "budget" {
+			// The budget is money, not tokens: 20, 20.5, not 20k.
+			n, err := strconv.ParseFloat(v, 64)
+			if err != nil || n < 0 {
+				return "", false, fmt.Errorf("--%s: %q wants a number (money, e.g. 20)", k, v)
+			}
+			changes[k] = n
+			continue
+		}
 		n, err := harness.ParseTokens(v)
 		if err != nil {
 			return "", false, fmt.Errorf("--%s: %v", k, err)
 		}
-		changes[k] = n
+		changes[k] = float64(n)
 	}
 	msg, err := h.ConfigureContext(ctx, changes)
 	return msg, true, err

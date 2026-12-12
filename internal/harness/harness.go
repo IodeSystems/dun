@@ -978,6 +978,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	}
 	if cfg.Parent == nil {
 		applyContextConfig(savedContext(cfg.Endpoint)) // /context config, saved for this model (window.go)
+		h.applyModelBudget()                           // its budget to the spend meter (window.go)
 	}
 	// A resumed session's history is not this session's to act on: the
 	// memory triggers look only at what arrives from here on.
