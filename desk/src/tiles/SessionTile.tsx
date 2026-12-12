@@ -12,6 +12,7 @@ import { openTerminal } from "../term/open";
 import { phasesStatus, status, toolPart, type Ask, type Item, type ToolCall, type ToolPart } from "../session";
 import { commandOf, ToolCard, ToolParts } from "../tools/ToolCard";
 import { ToolRun, type Entry } from "../tools/ToolRun";
+import { Prof, useMutations } from "../debug/prof";
 import { blockAt, groupLog, type Grouping } from "../tools/groups";
 import * as fold from "../tools/fold";
 import { foldKey, ToolsMenu } from "../tools/ToolsMenu";
@@ -122,6 +123,7 @@ export function SessionTile({ skey }: { skey: string }) {
   const [atts, setAtts] = useState<Attachment[]>(was?.atts ?? []);
   const [dropping, setDropping] = useState(false);
   const log = useRef<HTMLDivElement>(null);
+  useMutations(log, !!s); // the debug panel's DOM mutations a second (debug/)
   const stick = useRef(was?.stick ?? true);
   const input = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -345,6 +347,7 @@ export function SessionTile({ skey }: { skey: string }) {
       <FormHostContext.Provider value={formHost}>
         <ImageScope.Provider value={skey}>
         <SessionImages.Provider value={allImages}>
+        <Prof id="transcript">
         <div
           className="log"
           ref={log}
@@ -394,7 +397,7 @@ export function SessionTile({ skey }: { skey: string }) {
                     } else if (it.kind === "thought") entries.push({ at: j, thought: it.text });
                   }
                   if (!entries.some((e) => "t" in e)) continue;
-                  out.push(<ToolRun key={b.start} skey={skey} entries={entries} cwd={s.cwd} host={s.workspace} live={live && k === bs.length - 1} askId={askId} />);
+                  out.push(<Prof key={b.start} id="tool groups"><ToolRun skey={skey} entries={entries} cwd={s.cwd} host={s.workspace} live={live && k === bs.length - 1} askId={askId} /></Prof>);
                 }
                 return out;
               })()}
@@ -437,6 +440,7 @@ export function SessionTile({ skey }: { skey: string }) {
             </div>
           )}
         </div>
+        </Prof>
         </SessionImages.Provider>
         </ImageScope.Provider>
       </FormHostContext.Provider>

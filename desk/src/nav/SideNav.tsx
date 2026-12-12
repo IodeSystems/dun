@@ -143,7 +143,7 @@ export function SideNav({ variant, collapsed = false, onDone }: SideNavProps) {
           <ul className="navList">
             {m.windows.map((w) => {
               // Its folder under the title, unless the title already says it ("Terminal: ~").
-              const sub = w.detail ? tilde(w.detail, w.win.kind === "hosts" ? "" : home(w.win.host)) : "";
+              const sub = w.detail ? tilde(w.detail, w.win.kind === "hosts" || w.win.kind === "debug" ? "" : home(w.win.host)) : "";
               return (
                 <li key={w.id}>
                   <button className={"navRow" + (w.current ? " on" : "")} onClick={openWin(w)} aria-current={w.current ? "true" : undefined} title={w.detail ? `${w.title} · ${w.detail}` : w.title}>

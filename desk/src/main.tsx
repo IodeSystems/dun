@@ -1,14 +1,21 @@
+import "./debug/boot"; // first: the debug panel's network, error and long-task hooks (debug/)
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./styles.css";
 import { startChime } from "./chime";
-import { checkDeskSoon, startVersionCheck } from "./version";
+import { checkDeskSoon, deskBuild, startVersionCheck } from "./version";
 import * as store from "./store";
 import * as hostless from "./relay/app";
 import { startBack } from "./back";
 import { startPopouts } from "./popout";
 import { startApp } from "./pwa";
+import { Prof } from "./debug/prof";
+import { ROOT, rec } from "./debug/recorder";
+import { Boundary } from "./debug/Boundary";
+import { buildReport, context } from "./debug/report";
+import { startShare } from "./debug/share";
+import { startErrorReports } from "./debug/reports";
 
 startChime();
 // The dun-acp serving this desk: the app's own (hostless), else this
@@ -30,8 +37,32 @@ startBack();
 startPopouts();
 startApp();
 
+// The debug panel's context, the hostless tunnels' states, pop-outs of the
+// panel, and uncaught errors to the tracker where the server has one (debug/).
+context.get = () => {
+  const st = store.get();
+  return {
+    desk: deskBuild(),
+    serving: servingVersion(),
+    hostless: hostless.active(),
+    hosts: st.hosts.map((h) => ({ name: h.name, version: h.version ?? "", reachable: h.reachable, agents: h.agents.map((a) => ({ name: a.name, version: a.version ?? "" })) })),
+  };
+};
+hostless.subscribe(() => {
+  for (const h of hostless.get().hosts) rec.tunnel(h.label, { state: h.state, path: h.path, why: h.why, direct: h.direct.state, handshakeMs: h.handshakeMs as Record<string, number> });
+});
+if (!store.popoutId) startShare();
+// The recorder from the browser's console: dunDebug.report() is what the
+// panel's Download gives (redacted).
+(globalThis as any).dunDebug = { report: () => buildReport(), commits: () => rec.totalCommits, rec };
+startErrorReports();
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <Boundary where="desk">
+      <Prof id={ROOT}>
+        <App />
+      </Prof>
+    </Boundary>
   </StrictMode>,
 );

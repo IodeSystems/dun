@@ -33,6 +33,7 @@ import { newTab } from "../term/open";
 import { closeOnPhone, go, goBack, hasHistory, visited } from "./actions";
 import { cards, focusedOf, step } from "./model";
 import "./phone.css";
+import { DebugTile } from "../debug/DebugTile";
 
 const EditorTile = lazy(() => import("../editor/EditorTile"));
 const TerminalTile = lazy(() => import("../term/TerminalTile"));
@@ -53,6 +54,7 @@ function look(st: store.State, id: string): Look {
   if (!w) return { title: "…", sub: "", dot: "none" };
   const title = winTitle(w, st.host);
   if (w.kind === "hosts") return { title, sub: st.hosts.map((h) => h.name).join(", "), dot: "none" };
+  if (w.kind === "debug") return { title, sub: "Network, rendering, timings, errors", dot: "none" };
   if (w.kind === "editor") return { title, sub: w.path, dot: editor.hooks.status?.(w.host, w.path) ?? "none" };
   if (w.kind === "files") return { title, sub: w.path, dot: "none" };
   if (w.kind === "terminal") return { title, sub: w.cwd, dot: "none" };
@@ -279,6 +281,8 @@ export function Phone() {
           <div key={cur} className={"pWin " + (pull ? "" : anim)} style={pull ? { transform: `translateX(${pull / 4}px)` } : undefined} onAnimationEnd={() => setAnim("")}>
             {win.kind === "hosts" ? (
               <HostsTile />
+            ) : win.kind === "debug" ? (
+              <DebugTile />
             ) : win.kind === "editor" ? (
               <Suspense fallback={<div className="pane muted">Loading the editor…</div>}>
                 <EditorTile key={win.id} win={win} focused={!overview && !dialog && !drawer} />

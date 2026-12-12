@@ -547,6 +547,19 @@ func (s *Server) pairOwner(nonce []byte, auth *pairAuth) (string, error) {
 	return "sys " + sys, nil
 }
 
+// Member reports whether key (an Ed25519 public key) is a member of the
+// admitted, unrevoked system sys: checked is false on an open relay, which
+// keeps no admissions and so can check nothing. A signed bug report's
+// check (internal/bugreport, the hostless app's /debug/ routes).
+func (s *Server) Member(sys string, key []byte) (checked, ok bool) {
+	if s.adm == nil {
+		return false, false
+	}
+	s.adm.mu.Lock()
+	defer s.adm.mu.Unlock()
+	return true, s.adm.memberOfLocked(sys, acpsys.MailboxID(key))
+}
+
 // admittedMailbox: on an open relay every mailbox; on an invite-only one,
 // a member of an admitted system's.
 func (s *Server) admittedMailbox(mb string) bool {

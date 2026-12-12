@@ -4,6 +4,7 @@
 
 import { hostPath, wsURL } from "./hosts";
 import { gwSocket } from "./net";
+import { rec } from "./debug/recorder";
 
 export type Json = unknown;
 
@@ -114,6 +115,7 @@ export class AcpConn {
       this.pending.clear();
       this.setState("closed");
       if (this.wantOpen) {
+        rec.retry(`acp ${this.agent}`, this.retry, "the connection closed"); // the debug panel (debug/)
         setTimeout(() => this.wantOpen && this.connect(), this.retry);
         this.retry = Math.min(this.retry * 2, 15000);
       }

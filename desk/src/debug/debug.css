@@ -1,0 +1,54 @@
+/* The debug panel (Panel.tsx) and Report a bug (BugDialog.tsx): small type, tables. */
+.dbgHost { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; }
+.dbg { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; font-size: var(--fs-sm); }
+.dbgBar { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.dbgBar .tbtn { margin: 0; font-size: var(--fs-sm); }
+.dbgBar .tbtn.primary { background: var(--primary); color: #fff; }
+.dbgTabs { display: flex; gap: 2px; }
+.dbgTab { border: 0; border-radius: var(--r-1); padding: 2px var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+.dbgTab.on { background: var(--select); color: var(--text); }
+.dbgCount { margin-left: 4px; padding: 0 5px; border-radius: 8px; font-size: var(--fs-xs); color: #111; }
+.dbgCount.red { background: var(--bad); }
+.dbgCount.amber { background: var(--wait); }
+.dbgBody { flex: 1 1 auto; overflow: auto; padding: var(--sp-2) var(--sp-3) var(--sp-4); }
+.dbgBody h4 { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
+.dbgFlags { list-style: none; margin: 0 0 var(--sp-2); padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.dbgFlags li { display: flex; gap: var(--sp-2); align-items: baseline; padding: 4px var(--sp-2); border-radius: var(--r-1); background: var(--sunken); }
+.dbgFlags li.red { border-left: 3px solid var(--bad); }
+.dbgFlags li.amber { border-left: 3px solid var(--wait); }
+.dbgDot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; }
+.dbgDot.red { background: var(--bad); }
+.dbgDot.amber { background: var(--wait); }
+.dbgOk { color: var(--ok); margin: 0 0 var(--sp-2); }
+.dbgFigs { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-2) 0; }
+.dbgFig { min-width: 84px; padding: 4px var(--sp-2); border: 1px solid var(--line); border-radius: var(--r-2); }
+.dbgFig.red { border-color: var(--bad); }
+.dbgFig.amber { border-color: var(--wait); }
+.dbgFigV { font: 600 var(--fs-md) var(--font-mono); font-variant-numeric: tabular-nums; }
+.dbgFig.red .dbgFigV { color: var(--bad); }
+.dbgFig.amber .dbgFigV { color: var(--wait); }
+.dbgFigL { color: var(--muted); font-size: var(--fs-xs); }
+.dbgTable { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.dbgTable th { text-align: left; font-weight: 500; color: var(--muted); padding: 2px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.dbgTable td { padding: 2px 6px; border-bottom: 1px solid var(--sunken); vertical-align: top; overflow-wrap: anywhere; }
+.dbgTable .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dbgTable tr.red td { color: var(--bad); }
+.dbgTable tr.amber td, .dbgTable td.amber { color: var(--wait); }
+.dbgTable td.ok { color: var(--ok); }
+.dbgTable.kv th { width: 1%; }
+.dbgTable pre { margin: 4px 0 0; white-space: pre-wrap; color: var(--text-2); }
+.dbgSpark rect { fill: var(--accent); }
+.dbgSpark rect.idle { fill: var(--bad); }
+.dbgSend { display: flex; align-items: center; gap: 6px; margin-bottom: var(--sp-2); }
+.boundary { padding: var(--sp-4); }
+.bugScrim { position: fixed; }
+.bugForm { width: 520px; max-width: 94%; background: var(--panel); border: 1px solid var(--line2); border-radius: 14px; box-shadow: 0 24px 70px rgba(0, 0, 0, .65); padding: 18px 20px 14px; display: flex; flex-direction: column; gap: var(--sp-2); }
+.bugForm h2 { margin: 0; font-size: var(--fs-body); }
+.bugForm p { margin: 0; }
+.bugForm textarea { width: 100%; font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line2); border-radius: var(--r-2); padding: var(--sp-2); resize: vertical; }
+.bugCheck { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.dlgButtons { display: flex; gap: var(--sp-2); align-items: center; margin-top: var(--sp-1); }
+.dlgButtons .grow, .dbgBar .grow { flex: 1; }
+.bugKinds { display: flex; gap: var(--sp-3); }
+.bugWho { display: flex; gap: var(--sp-2); }
+.bugWho input { flex: 1; min-width: 0; font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line2); border-radius: var(--r-2); padding: 4px var(--sp-2); }

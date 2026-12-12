@@ -3735,6 +3735,169 @@ Not yet: unregistered folders under a project are not listed (Mark as
 project from the picker registers one); renaming a project; moving a
 subproject; the organizer's Inbox mode.
 
+## The debug panel (as built)
+
+Carl (2026-12-11): "Perhaps we need shift shift d for debug so we can get
+app.dun debug logs - network, rendering, timings, etc". Ctrl K's "Debug
+panel" (or the side bar's foot) opens it as a window like any other: it
+docks, splits, and pops out (a popped-out panel shows the desk's figures
+over a BroadcastChannel, `dun-acp.debug`). Shift Shift is likely to give
+way to Ctrl K (once: the palette; twice: a sticky keyboard mode), so the
+panel has no Shift Shift chord of its own: its actions have ids
+(desk/src/debug/actions.ts: `debug.toggle`, `debug.open`,
+`debug.report`), and today's keyboard mode binds `d` to `debug.toggle`, so
+a keymap change moves one line.
+
+**Recording** (desk/src/debug/recorder.ts) is always on and costs a counter
+per event: ring buffers (500 requests, 300 socket events, 200 errors and
+retries, 120 one-second buckets), no timers, no React state. Measured in
+headless Chrome: 0.9 µs a React commit, 0.4 µs a socket frame, 12 µs a
+request (most of it redacting the URL). With the panel closed the desk's
+commits are the same as before it opened (0 over 5 s idle, both before and
+after; one commit right after closing as the side bar drops its row).
+
+- *Network*: every `fetch` (method, the redacted path, status, ms, bytes),
+  every WebSocket (relay, direct tunnel, the ACP socket, terminals: opens,
+  closes with code and reason, frames and bytes a second), the hostless
+  tunnels' state and path (direct or relayed), and each retry with its
+  backoff and reason (tunnel.ts, acp.ts).
+- *Rendering*: React's Profiler around the root, the side bar, hosts, the
+  session tile, the transcript and each tool group. The release build uses
+  `react-dom/profiling` (vite.config.ts aliases `react-dom/client`) so
+  `onRender` runs there too. Commits a second, per component, the top
+  ones, *idle* commits (in seconds when nothing came in: no frame, no fetch
+  answer, no input), long tasks, layout shifts, DOM mutations on the
+  transcript.
+- *Timings*: the navigation timing, the first session shown,
+  session/new's time, its first update, dun's `_meta["dun/phases"]`, each
+  prompt's time to its first chunk, the last turn.
+- *Errors*: console errors and warnings, uncaught errors and rejections,
+  error boundaries (each tile's body and the desk have one, with Try
+  again), failed fetches; the same message is one row with a count.
+- *Context*: the desk's build, the gateway's or app's version, each host
+  with its dun and dun-acp versions, the browser, display mode, window size.
+
+**The panel** (Panel.tsx) renders in its own React root, so its renders are
+never in the counts, and reads the recorder at most twice a second. Tabs:
+Overview (flags, figures, context), Network, Rendering, Timings, Errors.
+Flags: red for an idle render loop (more than 4 commits a second for 3
+idle seconds; it names the busiest component), a reconnect loop (5 a
+minute), and errors; amber for a hot component (30 a second), a slow
+request (3 s), warnings, long tasks, layout shift. loop.test.tsx mounts a
+component that re-renders from its own effect (the shape of the session
+view's "flashing" bug) under the real Profiler and checks it is flagged,
+and a quiet one is not. `dunDebug.report()` in the browser's console gives
+the same report as Download.
+
+**Redaction** (redact.ts), applied as each event is recorded and again to
+the whole report on Copy, Download and sending: no bodies, ever; query
+values and fragments become `‹redacted›`; the segment after `/preview/c/`,
+`/tunnel/`, `/relay/dev/`, `/relay/host/`, `/invite(s)/`, `/pair/`,
+`/login/`, `/token/`, `/oauth/`, `/callback/`; `Authorization`, `Cookie`,
+`Bearer …`, `token=`-like pairs and JSON keys; runs of four or more
+pairing words (an invite code); token-shaped strings (16+ base64
+characters with letters and digits); any object key naming a token,
+secret, password, cookie, authorization, invite, capability, nonce or API
+key. The server scrubs a report again (bugreport.Scrub) and strips its own
+secrets (the tracker's key) before anything leaves it.
+
+## Bug reports and error logs (as built)
+
+Carl (2026-12-11): "Perhaps we need to integrate with aw4 to get bug
+reports!", "and error logs", then: hide it behind an interface; every user
+may report; the reporter is the system and the device.
+
+**Where.** "Report a bug" (the panel, Ctrl K, the side bar's foot) is a
+form: something wrong or something missing (bug, feature), what happened,
+an optional name and contact, "Attach the debug report" (on), "Attach a
+screenshot" (off; the browser asks which screen; one JPEG frame). Cancel
+left, "Report to <label>" right. The desk posts to the server that served
+it: `GET /debug/info` (`{available, label, screenshots, signed}`), `POST
+/debug/report`, `POST /debug/error`. The hostless app (app.dun) answers on
+its own origin; a gateway on its own. A user's host never forwards
+anything. With no tracker the form says "Bug reports are not set up here"
+and offers Copy report and Download; errors stay in the panel.
+
+**Error logs.** Uncaught errors, unhandled rejections and error boundaries
+go to `/debug/error` once per distinct error (its message and top stack
+frame) per page load, at most 10 a page, with the last ten seconds of the
+recorder (flags, requests, socket events) as context. The System dialog's
+"Send this app's errors to its issue tracker" turns it off (on by
+default; kept per browser).
+
+**The interface** (internal/bugreport): a `Sink` (`Name`, `Label`,
+`Screenshots`, `File(ctx, Report) (Ref, error)`, `Secrets`) and a `Handler`
+for the routes, with per-device rate limits (10 reports and 30 errors an
+hour, 300 a server) and a 6 MB body limit. The core knows no tracker; the
+config picks one: `none` (the default) or `aw4` (internal/bugreport/aw4).
+
+**Config** (`serve --reporter-config FILE`, default `reporter.json` in
+dun-acp's home; on app.dun and on an operator's gateway only; no real URL
+or key is in the repo):
+
+```json
+{"kind": "aw4",
+ "url": "https://aw4.example.org",
+ "ingest_key_file": "/etc/dun-acp/aw4-ingest-key",
+ "label": "dun's tracker",
+ "issue_url": "https://aw4.example.org/p/dun/issues/{issue}",
+ "reporter_field": false}
+```
+
+- `ingest_key_file`: aw4's project ingest key (report-only), relative to
+  the config's directory if not absolute. No write token, no person's
+  token: the sink has no field for one. It is never logged, never in a
+  response, and scrubbed from errors.
+- `label`: what the form calls the tracker. `issue_url`: a link for the
+  answer (`{issue}` is replaced); without it the issue is shown as text.
+- `reporter_field`: send the `reporter` object (below). Off by default,
+  because aw4's `POST /api/v1/report` refuses unknown fields today (huma's
+  decoder; `AllowAdditionalPropertiesByDefault: false`); aw4 tracks adding
+  it as i_1m9kxv7gy8ry6qa0ngwxbc.
+
+**To aw4**: `POST /api/v1/report` with `Authorization: Bearer <key>` (and
+`X-Aw4-Key`, which aw4 reads today). Kinds: bug, feature, crash (uncaught),
+handled (an error boundary). `summary` and `detail` are the person's words,
+`contact` what they gave, `version` the desk's build and the server's
+version, `doing` the route, `message`/`stack` for errors, `context` a
+string map: the redacted debug report (`debug_report`) or an error's
+recent context (`recent`), and the reporter as unverified labels:
+`reporter.system`, `reporter.device`, `reporter.deviceName`,
+`reporter.displayName`, `reporter.verified`, and when known
+`reporter.user.id`, `.name`, `.email`, `.emailVerified`. With
+`reporter_field` on, `reporter: {system, device, deviceName, displayName,
+user}` too. aw4's answer `{issue, first, status}`: when `status` is there
+(`awaiting_approval`: every report is read by an agent and approved or
+declined by a person) the form says "Reported as <issue>; waiting for
+review". A `status` that is a path (aw4's follow-up link, which carries a
+reporter token) is never passed on.
+
+**Who reported it: the trust chain.**
+
+- *On app.dun* the device signs each report with its Ed25519 device key:
+  `SignedBytes` = "dun-report-v1\n" then, each with a 4-byte length, the
+  system's relay id, the key, the time (ms, 8 bytes), a 16-byte nonce, and
+  the payload's SHA-256 (the wire is `{payload: "<json>", auth}` so the
+  bytes signed are the bytes sent; both sides test one vector). The app
+  checks the signature, the time (±10 minutes), the nonce (once), and that
+  the relay admitted the system with this key as a member
+  (`relay.Server.Member`).
+- *On a gateway* the session's login is the identity: the gateway's name
+  as the system, the token's holder or the OIDC email as the device.
+- *What it proves*: the report came from a device holding a key that a
+  system admitted to this relay has as a member (and so from that
+  system), sent within ten minutes, once. On a gateway, from someone
+  logged in to it.
+- *What it does not*: who the person is; the device's name and the display
+  name are what the device says ("unverified" in context); on an open
+  relay (no admissions) the system id is only as the device states it
+  (`reporter.verified` says which); a member device can still send
+  nonsense, inside the rate limit.
+- *A user* (`reporter.user = {id, email, name}`): app.dun's user ids are
+  being added separately. `bugreport.Signed.Users` takes a `Users`
+  (`UserOf(system) *User`); setting it in `hostlessReports` is the one line
+  that fills it.
+
 ## Build order
 
 1. **Gateway, one host:**

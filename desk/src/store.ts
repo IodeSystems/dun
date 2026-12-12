@@ -13,6 +13,7 @@ import { addNote, applyInfo, applyNotes, applyUpdate, CODE_AGENT_CHANGED, endTur
 import { blocksOf, held, merged, queuedId, route, steerCaps, steeredNotes, withState, without, type Queued, type SteerCaps } from "./queue";
 import * as wm from "./wm";
 import { gwFetch } from "./net";
+import * as timings from "./debug/timings";
 import * as hostless from "./relay/app";
 
 export type { AgentInfo, HostInfo } from "./hosts";
@@ -24,6 +25,7 @@ export type { AgentInfo, HostInfo } from "./hosts";
 // workspace, so anything about its files uses workspace, never host.
 export type Win =
   | { id: string; kind: "hosts" }
+  | { id: string; kind: "debug" } // debug/: the debug panel (Ctrl K "Debug panel"; debug.toggle)
   | { id: string; kind: "session"; host: string; workspace: string; agent: string; sessionId: string; cwd: string }
   | { id: string; kind: "editor"; host: string; path: string } // editor/
   | { id: string; kind: "files"; host: string; root: string; path: string } // tiles/FilesTile.tsx
@@ -455,6 +457,7 @@ function onConnState(host: string, agent: string, s: ConnState) {
 function onNotify(host: string, agent: string, method: string, p: any) {
   if (method === "$/cancel_request") return withdrawn(host, agent, p?.requestId); // answered on another desk, or the agent withdrew it
   if (!p?.sessionId) return;
+  timings.note(host, agent, method, p); // the debug panel's Timings (debug/)
   if (method === "_dunacp/browser") return onBrowserNote(host, agent, p); // the agent used its browser
   const key = sessionKey(host, agent, p.sessionId);
   // A replay (session/load) is folded in at once when it is answered.
@@ -693,6 +696,7 @@ export async function startSession(host: string, agent: string, cwd: string, how
   const c = conn(host, agent);
   await whenOpen(c);
   let res: any;
+  const t0 = timings.newStart();
   try {
     res = await c.request("session/new", { cwd, mcpServers: [] });
   } catch (e) {
@@ -700,6 +704,7 @@ export async function startSession(host: string, agent: string, cwd: string, how
     return;
   }
   const sid: string = res.sessionId;
+  timings.newDone(host, agent, sid, t0);
   const key = sessionKey(host, agent, sid);
   noteLocation(host, cwd); // recent.ts
   const win: Win = { id: wm.newId("w"), kind: "session", host, workspace: host, agent, sessionId: sid, cwd };
@@ -722,8 +727,10 @@ async function prompt(key: string, text: string, attached: any[] = []) {
   if (blocks.length === 0) return;
   const c = conn(s.host, s.agent);
   setSession(key, (v) => ({ ...blocks.reduce((w, b) => applyUpdate(w, { sessionUpdate: "user_message_chunk", content: b }), v), working: true }));
+  const turnDone = timings.promptStart(s.host, s.agent, s.id);
   try {
     await c.request("session/prompt", { sessionId: s.id, prompt: blocks });
+    turnDone();
   } catch (e) {
     const pin = pinIssueOf(e);
     if (pin) setSession(key, (v) => ({ ...addNote(v, "The prompt was not sent: the session's agent install changed."), connected: false, pin }));
@@ -946,6 +953,23 @@ export function closeWin(id: string) {
     return { wins, layout: wm.close(st.layout, id) };
   });
 }
+
+/** The debug panel's window (debug/; the action debug.toggle): opens it at the right, or closes it. */
+export function toggleDebug(open = !wm.leafOf(state.layout, DEBUG_WIN)) {
+  if (!open) {
+    if (state.wins[DEBUG_WIN]) closeWin(DEBUG_WIN);
+    return;
+  }
+  if (state.wins[DEBUG_WIN] && wm.leafOf(state.layout, DEBUG_WIN)) {
+    layout((l) => wm.activate(l, DEBUG_WIN));
+    return;
+  }
+  const w: Win = { id: DEBUG_WIN, kind: "debug" };
+  set((st) => ({ wins: { ...st.wins, [DEBUG_WIN]: w }, layout: wm.open(st.layout, DEBUG_WIN, st.phone ? "tab" : "right") }));
+}
+
+/** The debug panel's window id: one per desk. */
+export const DEBUG_WIN = "debug";
 
 export function openHosts(how: "tab" | "right" | "down" = "right") {
   const existing = state.wins.hosts;

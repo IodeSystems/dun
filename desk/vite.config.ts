@@ -8,6 +8,10 @@ const gateway = process.env.DUN_ACP_GATEWAY ?? "http://127.0.0.1:7477";
 
 export default defineConfig({
   plugins: [react()],
+  // React's profiling build in the release: its Profiler counts commits
+  // (the debug panel, src/debug/prof.tsx); the production build's does
+  // nothing. A little slower than production, a lot less than development.
+  resolve: { alias: [{ find: /^react-dom\/client$/, replacement: "react-dom/profiling" }] },
   server: {
     proxy: {
       "/agents": gateway,
@@ -18,6 +22,7 @@ export default defineConfig({
       "/login": gateway,
       "/fs": { target: gateway, ws: true },
       "/a": { target: gateway, ws: true },
+      "/debug": gateway, // bug reports and error logs (src/debug/reports.ts)
     },
   },
   build: { outDir: "dist", sourcemap: true, chunkSizeWarningLimit: 800 }, // the editor's chunk (CodeMirror, Vim, merge) loads lazily
