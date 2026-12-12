@@ -95,7 +95,11 @@ func TestTwoWorktreesRunTheSuiteAtOnceAndBothPass(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			c := exec.CommandContext(ctx, "go", "test", "-p", "4", "-count=1", "-timeout", "4m", subset)
+			// -trimpath makes the build cache keys content-addressed, so the two
+			// worktrees share compile entries with each other and with later
+			// runs instead of each compiling from scratch under its fresh
+			// temp-dir path (~20 s saved per run; docs/notes/test-times.md).
+			c := exec.CommandContext(ctx, "go", "test", "-p", "4", "-count=1", "-trimpath", "-timeout", "4m", subset)
 			c.Dir = wt
 			c.Env = d4Env()
 			<-release

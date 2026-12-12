@@ -101,3 +101,38 @@ What a parallel test may not do (parallel_test.go says it too):
   TestSessionIndex_StartSyncsExistingFolds).
 - Share a session id: it names TMPDIR/dun-<id> (and ctl.sock),
   dun-jobs/<id> and dun-plans/<id>; testSessionFile makes it unique.
+
+## two-worktree guard with -trimpath (2026-12-12, st_1m9kv5sqmbgwqf2at50agn)
+
+Where the guard actually lives: `cmd/dun/twotrees_test.go`,
+TestTwoWorktreesRunTheSuiteAtOnceAndBothPass, inside `make test`'s
+`go test ./...` — there is no tools/two-worktrees.sh. It copies the
+checkout into a fixture repo, adds two `git worktree`s under t.TempDir(),
+and runs `go test -p 4 -count=1 ./internal/dund/...` in each at once.
+
+The cost was compilation, not tests: each run's fresh temp-dir paths are
+new build-cache keys, so both worktrees compiled internal/dund and its
+dependencies from scratch. Passing -trimpath to the inner go test makes
+the keys content-addressed, so the two runs share entries with each other
+and with every later run.
+
+Measured (fresh copy dirs per arm, two concurrent inner runs per arm,
+wall-clock of the pair):
+
+| | pair time (s) |
+|---|---:|
+| cold, no -trimpath | 44 |
+| warm, no -trimpath (same dirs) | 30 |
+| cold, -trimpath (fresh dirs) | 23 |
+| warm, -trimpath (fresh dirs) | 21 |
+
+The guard's t.TempDir() is always cold, so steady state is the cold row:
+~44 s → ~23 s, about 20 s saved per `make test`. The outer `go test ./...`
+in the Makefile is left untrimmed: trimming both would churn every cache
+key of the whole suite for little extra, since the trimmed inner runs
+already share entries with each other and with later runs.
+
+Smaller package? No change: the guard asserts pass/fail and overlap,
+never wall-clock, and the 6 s of tests in ./internal/dund/... is no
+longer the cost — compilation was. The subset stays as the settled design
+(docs/notes/two-worktree-suite-guard.md) chose it.
