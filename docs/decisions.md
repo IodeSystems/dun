@@ -6308,3 +6308,41 @@ docs/dun-acp.md "Links resolve to previews".
 - **Nothing about the provider is kept on disk.** After the above a cache
   saves one round trip, and would serve a window or template from before a
   model swap for its TTL. Why: `docs/notes/startup-probes.md`.
+
+## Tests: no sleeps, no builds; the local gate is the change and the pins (Carl 2026-12-11)
+
+- **No time.Sleep in a test.** "we want to drop out all time.Sleep, right?
+  bad in test." A test waits for what it means: a channel or hook the code
+  has, `internal/testwait` (a bounded poll of a state whose deadline is a
+  failure), or an injected clock; "nothing happened" is a sync point and
+  then an assertion. About 250 sleeps went; the few that pace a fake on
+  purpose are in `tools/testlint/allow.txt`, each with why.
+- **No test runs the go command.** "We should NOT build binaries in test.
+  Running a binary for artifact conformance seems normal." What tests run
+  is built by `tools/testfixtures` beside go test (`make test-fixtures`);
+  the two-worktree guard, which runs go test by its nature, is a make step
+  (`tools/two-worktrees.sh`). `tools/testlint` is a test that fails on
+  either, and on an allow entry that matches nothing.
+- **The local gate is `make test-changed` and `make test-pinned`.**
+  test-changed runs the changed packages and their importers, then the
+  new or changed tests with -count=5; test-pinned runs only the packages
+  whose tests reach the pinned tools (`tools/pinned-pkgs.sh`), with
+  `DUN_POLY_LSP_MCP`/`DUN_RAGLIT` and not PATH, so it keeps the test cache.
+  The full suite is CI's run on the tagged commit; `make test-pinned-all`
+  is that run locally. Was: the full make test once and the pinned full
+  suite again before every merge.
+- **make test's steps run side by side**, and go test runs internal/harness
+  and internal/acpgw in shards (`tools/gotest.sh`), their serial tests being
+  the long pole. Timings: `docs/notes/test-times.md`.
+
+## project.Roots answers from a per-process cache while the tree is unchanged (2026-12-11)
+
+An engine's start ran git 93 times, 81 of them the same two `rev-parse`
+questions about one directory. `Roots` keeps an answer while what git
+read is as it was: no `.git` between the directory and its top, and
+`top/.git` the same directory or the same unchanged file (a linked
+worktree's). A non-repo is never kept, so a `git init` is seen at once;
+the git discovery env vars are part of the key. 23 git runs remain. Not
+shared across processes: each engine is its own, and a cross-process
+cache would have to be invalidated by the same checks, which cost what
+they save.
