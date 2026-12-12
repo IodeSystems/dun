@@ -36,6 +36,10 @@ type APIToken struct {
 	Name    string    `json:"name"`
 	Hash    string    `json:"hash"`
 	Created time.Time `json:"created"`
+	// LastUsed is the newest check this token passed, saved at most once
+	// apiTokenLastUseWindow apart; zero says it has not been used since
+	// this field existed.
+	LastUsed time.Time `json:"lastUsed,omitempty"`
 }
 
 var apiTokensMu sync.Mutex
@@ -127,22 +131,40 @@ func RevokeAPIToken(dir, name string) error {
 	return saveAPITokens(dir, m)
 }
 
-// CheckAPIToken reports whether tok is a live named token.
-func (s *Service) CheckAPIToken(tok string) bool {
+// CheckAPIToken reports whether tok is a live named token, recording the
+// use as that token's last use.
+func (s *Service) CheckAPIToken(tok string) bool { return CheckAPITokenFile(s.dir, tok) }
+
+// apiTokenLastUseWindow bounds how often a passing check saves the file
+// back: a check is every request, a save is a file write. Last use is a
+// device list's column; a minute's error in it is nothing.
+const apiTokenLastUseWindow = time.Minute
+
+// CheckAPITokenFile reports whether tok is a live named token in dir,
+// recording the use as last use in api-tokens.json (saved at most once a
+// window; a failed save does not fail the check — the next one records
+// it). The list of a host's devices is this file: one token per device,
+// so last use is the device's last use.
+func CheckAPITokenFile(dir, tok string) bool {
 	if len(tok) <= len(apiTokenPrefix) || tok[:len(apiTokenPrefix)] != apiTokenPrefix {
 		return false
 	}
 	apiTokensMu.Lock()
 	defer apiTokensMu.Unlock()
-	m, err := loadAPITokens(s.dir)
+	m, err := loadAPITokens(dir)
 	if err != nil {
 		return false
 	}
 	got := []byte(hashToken(tok))
 	ok := false
-	for _, t := range m {
+	for name, t := range m {
 		if subtle.ConstantTimeCompare(got, []byte(t.Hash)) == 1 {
 			ok = true
+			if time.Since(t.LastUsed) > apiTokenLastUseWindow {
+				t.LastUsed = time.Now().UTC()
+				m[name] = t
+				_ = saveAPITokens(dir, m)
+			}
 		}
 	}
 	return ok

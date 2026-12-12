@@ -376,9 +376,19 @@ func (s *Server) SetHosts(hosts map[string]HostConfig) error {
 }
 
 // serveHosts is GET /hosts: this host first, then each other host, with
-// its agents or why it cannot be reached. Never a token.
+// its agents or why it cannot be reached. Never a token. DELETE
+// /hosts/<name> removes one host system (removeHost).
 func (s *Server) serveHosts(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.gate(w, r); !ok {
+		return
+	}
+	if r.Method == http.MethodDelete {
+		name, ok := strings.CutPrefix(r.URL.Path, "/hosts/")
+		if !ok {
+			http.Error(w, "DELETE /hosts/<name> removes one host system", http.StatusMethodNotAllowed)
+			return
+		}
+		s.removeHost(w, r, name)
 		return
 	}
 	ans := s.agentsAnswer()
@@ -396,6 +406,58 @@ func (s *Server) serveHosts(w http.ResponseWriter, r *http.Request) {
 	}
 	wg.Wait()
 	writeJSON(w, http.StatusOK, map[string]any{"self": s.Name, "hosts": out})
+}
+
+// removeHost is DELETE /hosts/<name>: forget one host system. Its entry
+// leaves hosts.json (the file every later load reads) and this gateway's
+// relay set, so nothing can address it through here again — the old
+// system's access from this gateway is gone. The far system's own keys
+// (its gateway token, its devices) are its own to revoke; removing the
+// row is what retires it from this account's list.
+func (s *Server) removeHost(w http.ResponseWriter, r *http.Request, name string) {
+	if s.Home == "" {
+		http.Error(w, "this gateway stores no hosts file", http.StatusNotFound)
+		return
+	}
+	if !ValidName(name) {
+		http.Error(w, "not a valid host name", http.StatusBadRequest)
+		return
+	}
+	p := filepath.Join(s.Home, "hosts.json")
+	b, err := os.ReadFile(p)
+	if err != nil {
+		http.Error(w, "no hosts file to remove from", http.StatusNotFound)
+		return
+	}
+	var f HostsFile
+	if err := json.Unmarshal(b, &f); err != nil {
+		http.Error(w, "hosts.json is unreadable: "+scrub(err), http.StatusInternalServerError)
+		return
+	}
+	if _, ok := f.Hosts[name]; !ok {
+		http.Error(w, "no such host", http.StatusNotFound)
+		return
+	}
+	delete(f.Hosts, name)
+	b, err = json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		http.Error(w, "hosts.json: "+scrub(err), http.StatusInternalServerError)
+		return
+	}
+	if err := os.WriteFile(p, append(b, '\n'), 0o600); err != nil {
+		http.Error(w, "hosts.json: "+scrub(err), http.StatusInternalServerError)
+		return
+	}
+	hosts, err := LoadHosts(p)
+	if err != nil {
+		http.Error(w, "hosts.json: "+scrub(err), http.StatusInternalServerError)
+		return
+	}
+	if err := s.SetHosts(hosts); err != nil {
+		http.Error(w, scrub(err), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"removed": name})
 }
 
 // DefaultName is this gateway's name when serve has no --name: the

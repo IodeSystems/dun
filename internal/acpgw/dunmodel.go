@@ -18,12 +18,15 @@ package acpgw
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
+	"github.com/iodesystems/dun/internal/dund"
 )
 
 // isDunAgent reports whether a's command is dun itself (by its base name:
@@ -148,4 +151,78 @@ func validEndpointURL(u string) bool {
 		return false
 	}
 	return (pu.Scheme == "http" || pu.Scheme == "https") && pu.Host != ""
+}
+
+// deviceInfo is one row of /devices.
+type deviceInfo struct {
+	Name     string    `json:"name"`
+	Created  time.Time `json:"created"`
+	LastUsed time.Time `json:"lastUsed,omitempty"`
+}
+
+// serveDevices is GET /devices, host-scoped: the account's dun-acp
+// devices on this host, with created and last use. A device is dund's
+// named API token — "That token is the device's handle"
+// (docs/decisions.md, the QR pairing decision) — so the list is dund's
+// token store read through internal/dund. The desk's own gateway token
+// and sign-in sessions are not devices and never appear.
+func (s *Server) serveDevices(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.gate(w, r); !ok {
+		return
+	}
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		http.Error(w, "GET the device list", http.StatusMethodNotAllowed)
+		return
+	}
+	toks, err := dund.ListAPITokens(s.devicesDir())
+	if err != nil {
+		http.Error(w, "the device store: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	out := make([]deviceInfo, 0, len(toks))
+	for _, t := range toks {
+		out = append(out, deviceInfo{Name: t.Name, Created: t.Created, LastUsed: t.LastUsed})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"devices": out})
+}
+
+// serveDeviceRemove is DELETE /devices/<name>, host-scoped: remove one
+// device. Its token leaves dund's store, which is re-read on every
+// check — so the device is cut off at its next request, and the list
+// then shows the remaining devices with their last use.
+func (s *Server) serveDeviceRemove(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.gate(w, r); !ok {
+		return
+	}
+	if r.Method != http.MethodDelete {
+		w.Header().Set("Allow", "DELETE")
+		http.Error(w, "DELETE /devices/<name> removes one device", http.StatusMethodNotAllowed)
+		return
+	}
+	name := strings.TrimPrefix(r.URL.Path, "/devices/")
+	if !ValidName(name) {
+		http.Error(w, "not a device name", http.StatusBadRequest)
+		return
+	}
+	if err := dund.RevokeAPIToken(s.devicesDir(), name); err != nil {
+		switch {
+		case errors.Is(err, dund.ErrNoSuchToken):
+			http.Error(w, "no device of that name", http.StatusNotFound)
+		default:
+			http.Error(w, "the device store: "+err.Error(), http.StatusInternalServerError)
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"removed": name})
+}
+
+// devicesDir is dund's state dir, where the device tokens live
+// (api-tokens.json); "" is $DUN_HOME (else ~/.dun)/dund — the same place
+// `dun dund token list` reads.
+func (s *Server) devicesDir() string {
+	if s.DundDir != "" {
+		return s.DundDir
+	}
+	return filepath.Join(dunconfig.DunHome(), "dund")
 }

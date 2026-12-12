@@ -42,6 +42,9 @@ type Server struct {
 	Desk fs.FS
 	// Home holds desks/ (each desk's layout); "" stores none.
 	Home string
+	// DundDir is dund's state dir, where /devices reads and revokes the
+	// device tokens; "" is $DUN_HOME (else ~/.dun)/dund (dunmodel.go).
+	DundDir string
 	// Name is this gateway's host name: /agents reports it, and
 	// /h/<Name>/<route> is served here (hosts.go). NewServer sets the
 	// host's name; serve --name overrides it.
@@ -90,6 +93,8 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	// line here (docs/dun-acp.md "Adding a host-scoped route").
 	s.hostRoute("/agents", s.serveAgents)
 	s.hostRoute("/setup-model", s.serveSetupModel) // dunmodel.go
+	s.hostRoute("/devices", s.serveDevices)        // dunmodel.go
+	s.hostRoute("/devices/", s.serveDeviceRemove)
 	s.hostRoute("/a/", s.serveACPRoute)
 	s.hostRoute("/fs/", s.serveFiles)
 	s.hostRoute("/term/", s.serveTerm)
@@ -130,8 +135,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
-	case r.URL.Path == "/hosts":
-		s.serveHosts(w, r)
+	case r.URL.Path == "/hosts" || strings.HasPrefix(r.URL.Path, "/hosts/"):
+		s.serveHosts(w, r) // GET lists; DELETE /hosts/<name> removes one (hosts.go)
 	case r.URL.Path == "/login":
 		s.serveLogin(w, r)
 	case strings.HasPrefix(r.URL.Path, "/auth/"):
