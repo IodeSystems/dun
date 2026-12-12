@@ -11,6 +11,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // Bubble Tea v2's renderer is a cell diff with hard-scroll optimisation: when
@@ -93,29 +95,25 @@ func startScreen(t *testing.T, m tuiModel, w, h int) *screenRun {
 // settle waits for the renderer to go quiet, feeds what it wrote to the
 // emulator, and returns those bytes.
 //
-// Quiet is 5 ticks (50 ms) with no new byte once the frame has begun. A
-// message that changes nothing on screen writes no frame (a token: the
-// stream shows on a render tick, and quiet drops commands): for that, 50
-// ticks (500 ms, about 30 renderer frames) with nothing at all is quiet too,
-// not the whole 5 s deadline. The first frame (nothing fed yet) is always
-// waited for.
+// Quiet is 50 ms with no new byte once the frame has begun. A message that
+// changes nothing on screen writes no frame (a token: the stream shows on a
+// render tick, and quiet drops commands): for that, 500 ms (about 30
+// renderer frames) with nothing at all is quiet too, not the whole 5 s
+// deadline. The first frame (nothing fed yet) is always waited for. The
+// renderer has no "frame written" signal, so quiet is the bytes' length
+// unchanged for that long; at the deadline settle takes what there is.
 func (r *screenRun) settle() []byte {
 	r.t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	last, stable := -1, 0
-	for time.Now().Before(deadline) {
+	last, since := -1, time.Now()
+	testwait.Within(5*time.Second, func() bool {
 		n := len(r.out.bytes())
-		if n == last {
-			stable++
-			if (n > r.fed && stable >= 5) || (r.fed > 0 && stable >= 50) {
-				break
-			}
-		} else {
-			stable = 0
+		if n != last {
+			last, since = n, time.Now()
+			return false
 		}
-		last = n
-		time.Sleep(10 * time.Millisecond)
-	}
+		quiet := time.Since(since)
+		return (n > r.fed && quiet >= 50*time.Millisecond) || (r.fed > 0 && quiet >= 500*time.Millisecond)
+	})
 	b := r.out.bytes()[r.fed:]
 	r.fed += len(b)
 	r.emu.feed(r.t, b)
