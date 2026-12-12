@@ -1,8 +1,12 @@
 package main
 
 import (
+	"fmt"
+	"sync"
 	"time"
 
+	"github.com/iodesystems/agentkit/llm"
+	"github.com/iodesystems/dun/internal/numfmt"
 	"github.com/iodesystems/dun/internal/spendmeter"
 	"github.com/iodesystems/dun/proto"
 )
@@ -74,3 +78,53 @@ func spendProto(s spendmeter.Snapshot, now time.Time) *proto.Spend {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// The per-model budget stop: the meter owns the reached state
+// (spendmeter/budget.go, set from /context config); this is the run's half
+// of it. After every usage note the model's state is read, and the first
+// time it reaches its budget the run is stopped and the budget reported as
+// the reason — the way the turn budget's marks do (budgetHooks in main.go,
+// turnclock.go). The stop is engine-owned: an explicit event on the run,
+// never something a client infers from the spend events.
+type budgetStop struct {
+	mu      sync.Mutex
+	stopped map[string]bool
+}
+
+// reached is the model's budget state the first time it is reached, and
+// nothing after: the stop happens once per model, not on every later usage
+// note of a model already over its budget.
+func (b *budgetStop) reached(m *spendmeter.Meter, model string) (spendmeter.ModelBudgetState, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.stopped == nil {
+		b.stopped = map[string]bool{}
+	}
+	if b.stopped[model] {
+		return spendmeter.ModelBudgetState{}, false
+	}
+	for _, st := range m.ModelBudgets() {
+		if st.Model == model && st.Reached {
+			b.stopped[model] = true
+			return st, true
+		}
+	}
+	return spendmeter.ModelBudgetState{}, false
+}
+
+// gateUsage wraps a usage note with the budget check: the note first (the
+// spend counts), then the stop. report says the budget as the reason; halt
+// stops the run.
+func gateUsage(note func(llm.Usage), stop *budgetStop, m *spendmeter.Meter, model string, report, halt func(string)) func(llm.Usage) {
+	return func(u llm.Usage) {
+		note(u)
+		st, ok := stop.reached(m, model)
+		if !ok {
+			return
+		}
+		why := fmt.Sprintf("model %s reached its spend budget: %s of %s",
+			st.Model, numfmt.MoneyOf(st.Spent, st.Currency), numfmt.MoneyOf(st.Limit, st.Currency))
+		report(why)
+		halt(why)
+	}
+}
