@@ -6592,3 +6592,36 @@ can't be shortened in tests: virtual clock?" and "raglit: virtual clock?"
   (raglit's own: i_1m9kv17mv57717698kx3w7); once released, dund's
   TestRagCommandsOverTheSocket (0.56 s, a real runner) and the three
   runner tests stop paying it too.
+
+## dund proves it answers, and one stuck part does not stop the rest (2026-12-11)
+
+- **The check is a client's hello on the socket's path, from inside.** A
+  heartbeat from the accept loop would have passed on 2026-12-11: the
+  accept loop was alive and the hello was what hung. The reply must name
+  this pid, so a socket path another dund took is no answer either. The
+  exit dumps the stacks first: the SIGQUIT a person sends comes hours late
+  and loses them if pasted partly. It exits without a clean stop: a clean
+  stop takes the locks that are wedged.
+- **Lists and hello never wait on one session.** Summaries are bounded
+  (250 ms for all, a stale value past it) rather than lock-free
+  snapshots kept by every writer: the writers are many, the readers are
+  two. A held lock is named in the log and dumped once, so the next wedge
+  says who holds it.
+- **The pidfile is a lock, not a pid.** `kill(pid, 0)` answers yes for a
+  zombie and for a reused pid; the kernel drops a flock when the process
+  dies. The old pid test stays only for a dund of an older build, and
+  then requires a live, non-zombie `dund serve` command line.
+- **Engine starts are capped at 4, and the wait is outside the session's
+  lock**: a start holds its session's lock through the handshake, and a
+  queue under the lock would have made the cap a new way to hang lists.
+- **The check's copy of the registry is 0600.** It was written with
+  `DirEntry.Type().Perm()`, which is always 0: `service install --start`
+  refused on every machine with mailboxes or a schedule. It had passed
+  tests only because the corrupt-registry test failed on the unreadable
+  copy instead of on the corruption.
+- **raglit's stale worker is worked around in dun, and written up for
+  raglit.** v0.11.1's `Runner.runQueue` caches `workers[index name]` for
+  the runner's life; ragd's caps close and reopen sets, so the cached
+  Worker held a closed Store. ragd now gives a reopened index a new name
+  for the runners. Drop that once raglit keys its workers by Store (or
+  drops one whose Store is closed).
