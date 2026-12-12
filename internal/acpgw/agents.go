@@ -78,14 +78,17 @@ func (s *Server) addAgentLocked(name string, cfg AgentConfig) *Agent {
 
 // detection is the gateway's view of its host's agents.
 type detection struct {
-	d       *Detector
-	rows    []Detected // the last detection, the default first
-	def     string     // the default's id
-	at      time.Time
-	stamp   time.Time // managed.json's, at that detection
-	seq     uint64    // refreshes started; each takes the next number
-	stored  uint64    // the number of the refresh rows came from
-	install InstallStatus
+	d     *Detector
+	rows  []Detected // the last detection, the default first
+	def   string     // the default's id
+	at    time.Time
+	stamp string // the files the gateway's own actions write (actionStamp), at that detection
+	// settling is closed when the look at changed files that is running
+	// (recheckFiles) is done: one at a time, the others wait for it.
+	settling chan struct{}
+	seq      uint64 // refreshes started; each takes the next number
+	stored   uint64 // the number of the refresh rows came from
+	install  InstallStatus
 }
 
 // InstallStatus is an install of the managed dun from the desk.
@@ -162,7 +165,7 @@ func (s *Server) RefreshAgents(ctx context.Context, retry bool) []Detected {
 	if det == nil {
 		return nil
 	}
-	stamp := s.managed.stamp()
+	stamp := s.actionStamp()
 	rows := det.d.Detect(ctx, s.cfg, retry)
 	def := DefaultAgent(DefaultSetting(s.Home), rows)
 	sortRows(rows, def)
@@ -235,21 +238,73 @@ func (s *Server) ensureLogAgents() {
 }
 
 // detected is the last detection's rows and default, after a refresh when
-// the managed dun changed since (an update by the timer, a rollback).
+// the managed dun changed since (an update by the timer, a rollback), an
+// install's update ran (the timer's Update automatically, in its own
+// process, records it), or a row's file changed (recheckFiles).
 func (s *Server) detected(ctx context.Context) ([]Detected, string, bool) {
 	s.dmu.Lock()
 	det := s.det
-	stale := det != nil && !s.managed.stamp().Equal(det.stamp)
+	stale := det != nil && s.actionStamp() != det.stamp
 	s.dmu.Unlock()
 	if det == nil {
 		return nil, "", false
 	}
 	if stale {
 		s.RefreshAgents(ctx, false)
+	} else {
+		s.recheckFiles(ctx, det)
 	}
 	s.dmu.Lock()
 	defer s.dmu.Unlock()
 	return det.rows, det.def, true
+}
+
+// actionStamp names the state of the files the gateway's own actions on a
+// dun write: managed.json (the managed dun's install, the timer's update, a
+// rollback) and updates-settings.json (each install's last update run, the
+// timer's Update automatically's too). Either changing is a reason to
+// detect again.
+func (s *Server) actionStamp() string {
+	st := ""
+	if s.Home != "" {
+		st = fileState(filepath.Join(s.Home, updatesFile))
+	}
+	return s.managed.stamp().String() + "\x00" + st
+}
+
+// recheckFiles detects again when a row's file changed since it was
+// verified (a dun installed again at its path, as install.sh does; a
+// symlink moved; the file removed): a stat per row on each look, a probe
+// only of what changed, once it has kept still (Detector.settle), so a
+// file being written is not run half-written. One look at a time: a
+// request that comes meanwhile waits for it.
+func (s *Server) recheckFiles(ctx context.Context, det *detection) {
+	s.dmu.Lock()
+	if ch := det.settling; ch != nil {
+		s.dmu.Unlock()
+		select {
+		case <-ch:
+		case <-ctx.Done():
+		}
+		return
+	}
+	changed := changedFiles(det.rows)
+	if len(changed) == 0 {
+		s.dmu.Unlock()
+		return
+	}
+	ch := make(chan struct{})
+	det.settling = ch
+	s.dmu.Unlock()
+	defer func() {
+		s.dmu.Lock()
+		det.settling = nil
+		s.dmu.Unlock()
+		close(ch)
+	}()
+	if det.d.settle(ctx, changed) {
+		s.RefreshAgents(ctx, false)
+	}
 }
 
 // describe is agent id's row in the last detection.

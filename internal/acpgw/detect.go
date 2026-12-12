@@ -95,6 +95,10 @@ type Detected struct {
 	Error   string          `json:"error,omitempty"` // why it did not verify
 	Setup   string          `json:"setup,omitempty"` // what it needs before it works
 	Docs    string          `json:"docs,omitempty"`
+	// file is its file as it was when it was verified (fileState): a
+	// row whose file is no longer so is detected again (agents.go
+	// recheckFiles). "" for one not found.
+	file string
 }
 
 // OK reports whether it verified.
@@ -116,6 +120,12 @@ type Detector struct {
 	// own check (dunNeedsModel). Tests replace it.
 	NeedsModel func() string
 	Logf       func(string, ...any)
+	// Settle is how long a changed file must stay the same (its size and
+	// modification time on two looks) before it is probed again, so a
+	// file being written is not run half-written: DefaultSettle when 0.
+	// After waits it (time.After when nil); tests replace it.
+	Settle time.Duration
+	After  func(time.Duration) <-chan time.Time
 
 	mu     sync.Mutex
 	cache  map[string]probeResult
@@ -344,15 +354,98 @@ type probeResult struct {
 	Release bool            `json:"release,omitempty"`
 }
 
-// cacheKey is a file as it is now: its resolved path, size, modification
-// time, and how it is run.
-func cacheKey(c candidate) (string, bool) {
-	fi, err := os.Stat(c.real)
+// fileState is the file at path as it is now: its size, modification time
+// and inode ("" when it is not there). Two equal states are the same file,
+// unchanged, as far as a stat can tell.
+func fileState(path string) string {
+	fi, err := os.Stat(path)
 	if err != nil {
-		return "", false
+		return ""
+	}
+	_, ino, _ := fileOwner(fi)
+	return fmt.Sprintf("%d\x00%d\x00%d", fi.Size(), fi.ModTime().UnixNano(), ino)
+}
+
+// cacheKey is a file as it is now: its resolved path, its state
+// (fileState), and how it is run. state is the state it was keyed with.
+func cacheKey(c candidate) (key, state string, ok bool) {
+	state = fileState(c.real)
+	if state == "" {
+		return "", "", false
 	}
 	env, _ := json.Marshal(c.env)
-	return fmt.Sprintf("%s\x00%d\x00%d\x00%s\x00%s", c.real, fi.Size(), fi.ModTime().UnixNano(), strings.Join(c.args, " "), env), true
+	return fmt.Sprintf("%s\x00%s\x00%s\x00%s", c.real, state, strings.Join(c.args, " "), env), state, true
+}
+
+// rowFile is what a row's file is now: where its name leads (symlinks
+// resolved) and that file's state; "" when it is gone.
+func rowFile(found string) string {
+	real, err := filepath.EvalSymlinks(found)
+	if err != nil {
+		return ""
+	}
+	st := fileState(real)
+	if st == "" {
+		return ""
+	}
+	return real + "\x00" + st
+}
+
+// DefaultSettle is how long a changed file must keep still before it is
+// probed again.
+const DefaultSettle = time.Second
+
+// settleTries bounds the waits for a file that keeps changing: after them
+// the answer is the last detection's, and the next look tries again.
+const settleTries = 5
+
+// changed is the rows whose file is no longer what was verified (a new
+// build at the same path, a symlink moved, the file gone), each with what
+// it is now.
+func changedFiles(rows []Detected) map[string]string {
+	var out map[string]string
+	for _, r := range rows {
+		if r.file == "" || r.Found == "" {
+			continue
+		}
+		if now := rowFile(r.Found); now != r.file {
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[r.Found] = now
+		}
+	}
+	return out
+}
+
+// settle waits until each of files (found → its state, rowFile) is the
+// same on two looks Settle apart; false when one keeps changing past
+// settleTries, or ctx ends.
+func (d *Detector) settle(ctx context.Context, files map[string]string) bool {
+	after, wait := d.After, d.Settle
+	if after == nil {
+		after = time.After
+	}
+	if wait <= 0 {
+		wait = DefaultSettle
+	}
+	for range settleTries {
+		select {
+		case <-after(wait):
+		case <-ctx.Done():
+			return false
+		}
+		still := true
+		for f, was := range files {
+			if now := rowFile(f); now != was {
+				files[f], still = now, false
+			}
+		}
+		if still {
+			return true
+		}
+	}
+	return false
 }
 
 func (d *Detector) cachePath() string {
@@ -401,7 +494,10 @@ func (d *Detector) verify(ctx context.Context, c candidate, retry bool) Detected
 		r.Label = d.label(r, c)
 		return r
 	}
-	key, ok := cacheKey(c)
+	key, state, ok := cacheKey(c)
+	if ok && c.found != "" {
+		r.file = c.real + "\x00" + state
+	}
 	var res probeResult
 	d.mu.Lock()
 	d.loadCacheLocked()

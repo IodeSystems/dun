@@ -866,6 +866,23 @@ is installed, else the desk shows `dun-acp update`) answer with the new
 state. `serve --unit` names the gateway's service when it is not dun-acp.
 `dun-acp update --check` prints the same per install.
 
+**A dun installed again is seen at its new version** (Carl, 2026-12-11:
+his v0.19.0 at `~/.local/bin`, reinstalled with install.sh, said v0.20.3
+to `dun --version` while the desk still showed v0.19.0 with "update
+available", until a Refresh). The rows come from the last detection,
+cached by file; now each `/agents` and `/updates` stats each install's
+file, and one whose size, modification time or inode differ from what was
+probed (or whose symlink leads elsewhere, or that is gone) is probed again
+once it is the same on two looks a second apart: its version, origin,
+build and state follow. A stat per install per look, a probe only on a
+change. One that is gone is no longer listed, not listed at its old
+version. The hosts window's 15 s `/hosts` poll is such a look, and a new
+detection moves `detected`, which asks `/updates` again. After the
+gateway's own actions (the managed install, a `dun update` run, a release
+install) it detects again at once; the update timer's Update automatically
+runs in its own process and records its result in
+`updates-settings.json`, whose change does the same.
+
 **`dun update`** is dun's own updater, non-interactive: on a release build
 it is the daily check's code without the day's wait (the manifest verified
 with the key compiled in, replay and downgrade refused, the archive's

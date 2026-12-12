@@ -5914,6 +5914,34 @@ automatically" for release duns. (docs/relay.md "What the desk is told".)
   what the Update button runs, from the timer that already updates the
   managed dun; its last result is kept for the desk.
 
+## dun-acp: an install's file is looked at on every poll, probed only when it changed (Carl 2026-12-11)
+
+Carl reinstalled his v0.19.0 dun with install.sh; `dun --version` said
+v0.20.3 and the desk kept saying v0.19.0, "update available", until a
+Refresh. Detection ran at start and on Refresh only. (docs/relay.md "What
+the desk is told", docs/dun-acp.md "Finding agents".)
+
+- **A stat per install per look, a probe per change.** `/agents` and
+  `/updates` stat each row's file and resolve its symlinks again; probing
+  on every poll would start every agent every 15 s. Size, mtime and inode:
+  an installer that renames a same-size file over the old one changes the
+  inode, one that writes in place changes the mtime. The probe cache's key
+  has the inode too.
+- **Debounced, so nothing runs half-written.** A changed file is probed
+  once it is the same on two stats a second apart (five tries, then the
+  last answer and the next poll tries again). The request that sees the
+  change waits for it, about a second, so the answer it gives is the new
+  one; a concurrent request waits on the same look instead of starting
+  its own. The wait is an injected `After`, so tests do not sleep.
+- **Gone is gone.** A file that vanished is detected again (after the same
+  wait: a reinstall may remove before it writes) and drops out, rather than
+  being shown at the version it had.
+- **The gateway's own actions re-detect.** The managed install and a run
+  of `dun update` or a release install already refresh when they end; the
+  update timer's Update automatically runs in another process, so the
+  gateway watches `updates-settings.json` (where each run's result goes)
+  as it watches `managed.json`.
+
 ## dun-acp: the desk's look is a type, spacing and colour scale, and calm (Carl 2026-12-11)
 
 Carl: "Let's make the font more readable, the NEON border and agent

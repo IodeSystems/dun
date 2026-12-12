@@ -62,11 +62,19 @@ func starts(t *testing.T, f string) int {
 	return strings.Count(string(b), "\n")
 }
 
+// settled is a Detector.After that waits for nothing: a changed file is
+// looked at again at once (the tests write theirs whole).
+func settled(time.Duration) <-chan time.Time {
+	c := make(chan time.Time, 1)
+	c <- time.Time{}
+	return c
+}
+
 // testDetector is a detector whose world is a temp home: PATH is path
 // only, no install folders, and dun has a model unless needs says not.
 func testDetector(t *testing.T, home, userHome, path string) *Detector {
 	return &Detector{Home: home, UserHome: userHome, PATH: path, Table: KnownAgents, Timeout: 3 * time.Second,
-		Env: cleanEnv(os.Environ()), NeedsModel: func() string { return "" }, Logf: t.Logf}
+		Env: cleanEnv(os.Environ()), NeedsModel: func() string { return "" }, Logf: t.Logf, After: settled}
 }
 
 func byID(rows []Detected) map[string]Detected {

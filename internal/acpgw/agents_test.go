@@ -148,12 +148,15 @@ type detGW struct {
 	hs *httptest.Server
 }
 
-func newDetGW(t *testing.T, cfg Config, home, userHome, path string, m *Managed) *detGW {
+func newDetGW(t *testing.T, cfg Config, home, userHome, path string, m *Managed, opts ...func(*Detector)) *detGW {
 	t.Helper()
 	s := NewServer(cfg, "tok", t.Logf)
 	s.Home = home
 	d := testDetector(t, home, userHome, path)
 	d.Managed = m
+	for _, o := range opts {
+		o(d)
+	}
 	s.EnableDetection(context.Background(), d, m)
 	g := &detGW{s: s, hs: httptest.NewServer(s)}
 	t.Cleanup(g.stop)

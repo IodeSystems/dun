@@ -194,8 +194,8 @@ func classify(r Detected) (origin string, o update.Origin) {
 		return OriginManaged, o
 	}
 	p := r.Path
-	if fi, err := os.Stat(p); err == nil {
-		key := fmt.Sprintf("%s\x00%d\x00%d", p, fi.Size(), fi.ModTime().UnixNano())
+	if st := fileState(p); st != "" {
+		key := p + "\x00" + st
 		classMu.Lock()
 		c, ok := classCache[key]
 		classMu.Unlock()

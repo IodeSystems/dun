@@ -3107,8 +3107,18 @@ them.
   with its reason and stderr's tail. The probe is killed by its PID as
   soon as it answered or timed out; at most four run at once.
 - **Cached by file.** A result is kept in `<home>/agents-cache.json`,
-  keyed by the real path, size, mtime, arguments and environment; a
+  keyed by the real path, size, mtime, inode, arguments and environment; a
   rebuilt binary is probed again. A failure is retried only on Refresh.
+- **A file that changed is seen without Refresh.** Each `/agents` and
+  `/updates` stats every row's file (its symlinks resolved again): one
+  whose size, mtime or inode is not what was probed, whose link now leads
+  elsewhere, or that is gone, is detected again once it has kept still
+  (the same on two looks 1 s apart, up to five looks; `Detector.Settle`,
+  `After`), so a file still being written is not run. Only it is probed;
+  a gone one is no longer offered. One look at a time; a request that comes
+  meanwhile waits for it. The gateway's own writes do the same:
+  `managed.json` and `updates-settings.json` (each install's last update
+  run, the update timer's too) changing re-detect on the next look.
 - **One install, one agent; deduped by real path.** Two names for one file
   (a symlink, PATH listing a folder twice) are one row. Each install has a
   stable id: the file name and its folder relative to the home
