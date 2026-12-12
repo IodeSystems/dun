@@ -849,8 +849,25 @@ func main() {
 	// session's money from them (tally.go).
 	spend.SetSession(sessionID)
 	tally.spend = spend
+	// The per-model budget stop (spend.go): when a model's spend reaches the
+	// budget set in /context config, the run is stopped and the budget
+	// reported as the reason, the way the turn budget's marks do below.
+	stopBudgets := &budgetStop{}
 	usageFor := func(u, k, model, role string) func(llm.Usage) {
-		return spend.NoteAs(spendmeter.Source{Provider: providerLabel(fc, u), Key: spendmeter.KeyFingerprint(k), Model: model, Role: role})
+		note := spend.NoteAs(spendmeter.Source{Provider: providerLabel(fc, u), Key: spendmeter.KeyFingerprint(k), Model: model, Role: role})
+		return gateUsage(note, stopBudgets, spend, model,
+			func(why string) {
+				if em != nil {
+					em.emit(&proto.Notification{Kind: "budget", Text: why})
+				} else {
+					fmt.Fprintf(os.Stderr, "\ndun: %s\n", why)
+				}
+			},
+			func(why string) {
+				if h, ok := started.Load().(*harness.Harness); ok {
+					h.Interrupt(why)
+				}
+			})
 	}
 	client.OnUsage = usageFor(*url, effKey, *model, spendmeter.RoleMain)
 	var runner agent.LLMRunner = client
