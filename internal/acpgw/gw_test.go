@@ -108,6 +108,7 @@ func fakeAgent() {
 	mcpServers := map[string]json.RawMessage{}                                   // by session (browser_test.go's prompts)
 	opened := map[string]json.RawMessage{}                                       // session/new's and session/load's params, by session (mcp_test.go)
 	instrSeen := map[string]string{}                                             // the prompt route's prefix, by session (mcp_test.go)
+	prompted := map[string]bool{}                                                // sessions a prompt reached (closeempty_test.go)
 	var askedFor struct {
 		id  json.RawMessage
 		sid string
@@ -165,7 +166,10 @@ func fakeAgent() {
 				break
 			}
 			send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32601, "message": "no load"}})
+		case "_dun/session/delete":
+			fakeDeleteEmpty(send, m.ID, m.Params, prompted) // closeempty_test.go
 		case "session/prompt":
+			prompted[p.SessionID] = true
 			// A rebuild's transcript and the instructions, in either order.
 			for len(p.Prompt) > 1 {
 				if strings.HasPrefix(p.Prompt[0].Text, "[The earlier conversation") {

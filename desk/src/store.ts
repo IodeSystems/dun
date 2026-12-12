@@ -8,6 +8,8 @@ import { connKey, cwdKey, defaultAgentOf, hostPath, migrateWins, sessionKey, typ
 import { focusedOf, phoneNow, syncMru } from "./phone/model";
 import { onBrowserNote } from "./browser/open";
 import { dropLogged, noteLocation } from "./recent";
+import * as drafts from "./drafts";
+import { closedLine, letGo, notEmpty, type CloseAnswer } from "./emptyclose";
 import { keptOf, reopened, type Kept } from "./sessions";
 import { addNote, applyInfo, applyNotes, applyUpdate, CODE_AGENT_CHANGED, endTurn, newSession, type Note, type PinIssue, type Session } from "./session";
 import { blocksOf, held, merged, queuedId, route, steerCaps, steeredNotes, withState, without, type Queued, type SteerCaps } from "./queue";
@@ -946,12 +948,90 @@ export function layout(f: (l: wm.Layout) => wm.Layout) {
  * keeps running and stays in the switcher and the session list (sessions.ts).
  */
 export function closeWin(id: string) {
-  if (state.wins[id]?.kind === "session" && !state.phone) toast("Closed the window; the session keeps running. The side bar, or Ctrl/⌘ K, opens it again.");
+  const empty = emptyOnClose(id);
+  const popped = !!state.popped[id];
+  if (state.wins[id]?.kind === "session" && !state.phone && !empty) toast(KEEPS_RUNNING);
   set((st) => {
     const wins = { ...st.wins };
     delete wins[id];
     return { wins, layout: wm.close(st.layout, id) };
   });
+  // A pop-out showing it lets go of it first (popout.ts), so the gateway
+  // does not count it as another desk.
+  if (empty) void (popped && popoutHooks.left ? popoutHooks.left(id) : Promise.resolve()).then(() => closeEmpty(empty));
+}
+
+/** Set by popout.ts: waits until window id's pop-out let go of its session (or a while). */
+export const popoutHooks: { left?: (id: string) => Promise<void> } = {};
+
+/**
+ * Lets go of session window w's session on its gateway (a pop-out's page,
+ * before it closes): _dunacp/session/leave. Waits at most a moment.
+ */
+export function leaveSession(w: Win | undefined): Promise<void> {
+  if (!w || w.kind !== "session") return Promise.resolve();
+  const c = conns.get(connKey(w.host, w.agent));
+  if (!c || c.state !== "open") return Promise.resolve();
+  const asked = c.request("_dunacp/session/leave", { sessionId: w.sessionId }).then(
+    () => {},
+    () => {},
+  );
+  return Promise.race([asked, new Promise<void>((r) => setTimeout(r, 1500))]);
+}
+
+const KEEPS_RUNNING = "Closed the window; the session keeps running. The side bar, or Ctrl/⌘ K, opens it again.";
+
+/**
+ * The session whose last window id is, when closing it leaves the session
+ * empty as the desk sees it (emptyclose.ts): its key, else null. Not in a
+ * pop-out's page: its desk decides, when the pop-out says it closed.
+ */
+export function emptyOnClose(id: string, st = state): string | null {
+  const w = st.wins[id];
+  if (!w || w.kind !== "session" || st.popout) return null;
+  const key = sessionKey(w.host, w.agent, w.sessionId);
+  const s = st.sessions[key];
+  if (!s) return null;
+  const otherWindow = Object.values(st.wins).some((x) => x.id !== id && x.kind === "session" && sessionKey(x.host, x.agent, x.sessionId) === key);
+  return notEmpty(s, { draft: drafts.hasDraft(key), otherWindow }) ? null : key;
+}
+
+/**
+ * Asks session key's gateway to close it as empty (emptyclose.ts): closed
+ * (dun deleted it), or another desk has it, and this desk lets it go; kept,
+ * it stays as any closed window's session does.
+ */
+export async function closeEmpty(key: string): Promise<void> {
+  const s = state.sessions[key];
+  if (!s) return;
+  let a: CloseAnswer | null = null;
+  try {
+    a = await conn(s.host, s.agent).request("_dunacp/session/close_empty", { sessionId: s.id });
+  } catch {
+    /* an older gateway: as before */
+  }
+  if (!a || !letGo(a)) {
+    if (!state.phone) toast(KEEPS_RUNNING);
+    return;
+  }
+  const line = closedLine(s.id, a);
+  console.info("dun-acp: " + line);
+  dropLogged(s.host, s.agent, s.id);
+  drafts.dropDraft(key);
+  set((st) => {
+    if (Object.values(st.wins).some((w) => w.kind === "session" && sessionKey(w.host, w.agent, w.sessionId) === key && !a.closed)) return {}; // opened again meanwhile, and still there
+    const sessions = { ...st.sessions };
+    delete sessions[key];
+    const wins = { ...st.wins };
+    let layout = st.layout;
+    for (const w of Object.values(st.wins)) {
+      if (w.kind !== "session" || sessionKey(w.host, w.agent, w.sessionId) !== key) continue;
+      delete wins[w.id];
+      layout = wm.close(layout, w.id);
+    }
+    return { sessions, wins, layout };
+  });
+  if (!state.phone) toast(a.closed ? "Closed the empty session: nothing was in it, so it is gone." : "Closed the window; another desk still has the session.");
 }
 
 /** The debug panel's window (debug/; the action debug.toggle): opens it at the right, or closes it. */
@@ -1038,6 +1118,7 @@ export async function endSession(key: string): Promise<boolean> {
     }
   }
   dropLogged(s.host, s.agent, s.id);
+  drafts.dropDraft(key);
   set((st) => {
     const sessions = { ...st.sessions };
     delete sessions[key];

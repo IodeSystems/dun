@@ -116,6 +116,11 @@ type outReq struct {
 	// forked: a session/load that follows a desk's session/fork on the
 	// fork's process (forkSession); its answer is the fork's, with its id.
 	forked bool
+	// done, when set, takes the agent's answer (or the gateway's error
+	// when the process exits first) in place of the usual handling: a
+	// request the gateway makes of its own for a desk's (closeempty.go).
+	// a.mu is held.
+	done func(msg)
 }
 
 type inReq struct {
@@ -585,6 +590,8 @@ func (a *Agent) exited(p *process) {
 		}
 		delete(a.out, k)
 		switch {
+		case o.done != nil:
+			o.done(errorResponse(o.id, codeInternal, "the agent exited"))
 		case o.wake != nil:
 			a.wakeFailed(o.wake, errors.New("the agent exited"))
 		case o.from != nil:
@@ -747,6 +754,14 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 	}
 	if method == "session/close" {
 		a.closeSession(c, m, sid)
+		return
+	}
+	if method == methodCloseEmpty { // closeempty.go
+		a.closeEmpty(c, m, sid)
+		return
+	}
+	if method == methodLeaveSession {
+		a.leaveSession(c, m, sid)
 		return
 	}
 	if method == "session/fork" && sid != "" && a.sessions[sid] == nil && !a.shared() {
@@ -1055,6 +1070,10 @@ func (a *Agent) fromAgent(p *process, m msg) {
 		delete(a.out, idKey(m["id"]))
 		if o.init != nil {
 			o.init <- m
+			return
+		}
+		if o.done != nil {
+			o.done(m)
 			return
 		}
 		a.answered(o, m)

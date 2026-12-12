@@ -60,6 +60,7 @@ let logged: Record<string, Logged[]> = {}; // by host
 let dundInfo: Record<string, DundInfo | undefined> = {}; // by host
 let listedInfo: Record<string, Record<string, ListedInfo> | undefined> = {}; // by host, then agent
 let dundAsk: Record<string, number> = {}; // how many of dund's sessions to ask each host for
+let emptyLogs: Record<string, number> = {}; // by host: logs of sessions nothing was asked in, not listed (internal/acpgw/sessions.go)
 let fetched: Record<string, number> = {};
 const DUND_PAGE = 30;
 const subs = new Set<() => void>();
@@ -80,6 +81,7 @@ export async function refreshLogged(host: string, force = false): Promise<void> 
     logged = { ...logged, [host]: (j.sessions ?? []).map((s: Omit<Logged, "host">) => ({ ...s, host })) };
     dundInfo = { ...dundInfo, [host]: j.dund };
     listedInfo = { ...listedInfo, [host]: j.listed };
+    emptyLogs = { ...emptyLogs, [host]: Number(j.empty) || 0 };
     emit();
   } catch {
     /* unreachable: nothing to offer */
@@ -133,6 +135,27 @@ export function hasMoreDund(info: DundInfo | undefined, listed?: Record<string, 
 /** What host's gateway said of its agents' own lists. */
 export function listedInfoOf(host: string): Record<string, ListedInfo> | undefined {
   return listedInfo[host];
+}
+
+/** How many empty sessions' logs host leaves out of its list (nothing was asked in them). */
+export function useEmptyLogs(): Record<string, number> {
+  return useSyncExternalStore(
+    (f) => {
+      subs.add(f);
+      return () => subs.delete(f);
+    },
+    () => emptyLogs,
+  );
+}
+
+/** The list's "Clean up N empty sessions": host's gateway removes those logs (POST /sessions/cleanup). */
+export async function cleanUpEmpty(host: string): Promise<number> {
+  const r = await gwFetch(hostPath(host, "sessions/cleanup"), { method: "POST", credentials: "same-origin" });
+  if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+  const j = await r.json();
+  console.info(`dun-acp: removed ${j.removed} empty sessions' logs on ${host}`);
+  await refreshLogged(host, true);
+  return Number(j.removed) || 0;
 }
 
 /** Asks host for the next page of dund's sessions ("More…"). */

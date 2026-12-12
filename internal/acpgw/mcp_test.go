@@ -30,7 +30,11 @@ const (
 )
 
 func fakeCaps() map[string]any {
-	caps := map[string]any{"loadSession": os.Getenv(fakeLoadEnv) != "", "mcpCapabilities": map[string]any{"http": true}, "_meta": fakeSteerCaps()}
+	meta := fakeSteerCaps()
+	if os.Getenv(fakeDeleteEnv) != "" { // closeempty_test.go: as dun
+		meta["dun/deleteEmpty"] = map[string]any{"method": "_dun/session/delete"}
+	}
+	caps := map[string]any{"loadSession": os.Getenv(fakeLoadEnv) != "", "mcpCapabilities": map[string]any{"http": true}, "_meta": meta}
 	if os.Getenv(fakeSPEnv) != "" {
 		caps["sessionCapabilities"] = map[string]any{"systemPrompt": map[string]any{}} // as claude-agent-acp and codex-acp
 	}

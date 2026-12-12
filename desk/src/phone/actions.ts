@@ -48,10 +48,12 @@ export function go(w: string) {
  */
 export function closeOnPhone(w: string) {
   const st = store.get();
+  const empty = store.emptyOnClose(w, st); // nothing in it: it goes (emptyclose.ts)
   const next = afterClose(st.mru, w);
   const wins = { ...st.wins };
   delete wins[w];
   let layout = wm.close(st.layout, w);
   if (next) layout = wm.activate(layout, next);
   store.set({ wins, layout });
+  if (empty) void store.closeEmpty(empty);
 }
