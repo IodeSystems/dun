@@ -34,10 +34,10 @@ import (
 
 // RelinkResult says what a relink did.
 type RelinkResult struct {
-	From, To string // ids
-	Dir      string // the directory the id now resolves from, to a directory
-	Dropped  string // the target's empty id, given up for From
-	Moved    []string // a rename: the store dirs that moved, destination paths; a merge: the files that moved
+	From, To   string   // ids
+	Dir        string   // the directory the id now resolves from, to a directory
+	Dropped    string   // the target's empty id, given up for From
+	Moved      []string // a rename: the store dirs that moved, destination paths; a merge: the files that moved
 	Collisions []string // a merge: files that stayed in the source store because the target already held that name
 }
 

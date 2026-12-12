@@ -56,9 +56,9 @@ type roundLine struct {
 }
 
 type sessionEntry struct {
-	Kind     string `json:"Kind"`
-	Content  string `json:"Content"`
-	ToolName string `json:"ToolName"`
+	Kind      string `json:"Kind"`
+	Content   string `json:"Content"`
+	ToolName  string `json:"ToolName"`
 	CreatedAt int64  `json:"CreatedAt"`
 }
 

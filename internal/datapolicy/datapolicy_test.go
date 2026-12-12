@@ -88,12 +88,12 @@ func TestHonours(t *testing.T) {
 		{p("http://127.0.0.1:8111/v1"), true},
 		{p("http://localhost:8111/v1"), true},
 		{p("http://[::1]:8111/v1"), true},
-		{p("http://127.0.0.1:8112/v1"), true},      // corrallm on loopback: a gateway
+		{p("http://127.0.0.1:8112/v1"), true},     // corrallm on loopback: a gateway
 		{p("http://192.168.1.160:8111/v1"), true}, // a plain server on the LAN: local again
-		{p("http://192.168.1.161:8111/v1"), true},  // corrallm on the LAN
-		{p("http://100.101.1.2/v1"), true},         // an overlay's address
-		{p("https://llm.home.example/v1"), true},   // a name resolving only to the LAN
-		{p("https://hz.example.net/v1"), true},     // a host of the person's system
+		{p("http://192.168.1.161:8111/v1"), true}, // corrallm on the LAN
+		{p("http://100.101.1.2/v1"), true},        // an overlay's address
+		{p("https://llm.home.example/v1"), true},  // a name resolving only to the LAN
+		{p("https://hz.example.net/v1"), true},    // a host of the person's system
 		{dunconfig.ProviderConfig{URL: "https://gw.example.com/v1", Gateway: "provider-fields"}, true},
 		{dunconfig.ProviderConfig{URL: "http://203.0.113.9:8111/v1", AccountZDR: true}, false},
 		{p("https://api.example.com/v1"), false},
