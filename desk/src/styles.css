@@ -146,7 +146,6 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 .log > * { flex-shrink: 0; } /* entries keep their height; the log scrolls */
 .msg { white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg.user { align-self: flex-end; max-width: min(85%, var(--measure)); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-4); background: #262d3b; }
-.msg.thought { color: var(--muted); font-style: italic; max-width: var(--measure); }
 .msg.note { color: var(--muted); border-left: 2px solid var(--line2); padding-left: var(--sp-2); font-size: var(--fs-md); }
 /* A tool call: a quiet card; its kind a small label, its status a word. */
 .tool { flex: none; border: 1px solid var(--line); border-radius: var(--r-3); overflow: hidden; font-size: var(--fs-ui); line-height: var(--lh-ui); } /* the log is a flex column: never squashed */
@@ -158,7 +157,7 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 .tkind.execute { color: #8a9cbf; }
 .tstat { flex: 0 0 auto; font-size: var(--fs-xs); color: var(--faint); }
 .tcmd { padding: 0 var(--sp-3) 6px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-mono); line-height: var(--lh-mono); }
-.toolBody { padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-2); background: var(--sunken); max-height: 320px; overflow: auto; font-size: var(--fs-mono); line-height: var(--lh-mono); }
+.toolBody { padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-2); background: var(--sunken); max-height: 40vh; overflow: auto; font-size: var(--fs-mono); line-height: var(--lh-mono); }
 .tmore { display: block; margin-top: var(--sp-1); border: 0; padding: 2px 0; color: var(--accent); font-size: var(--fs-sm); font-family: var(--font-ui); }
 .tdiff { border-top: 1px solid var(--line); }
 .tdiffHead { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-3); }
@@ -166,7 +165,7 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 .tcount { font-size: var(--fs-sm); }
 .tadd { color: var(--ok); }
 .tdel { color: var(--bad); }
-.tdiffBody { max-height: 420px; overflow: auto; font-size: var(--fs-mono); line-height: var(--lh-mono); background: var(--sunken); }
+.tdiffBody { max-height: 40vh; overflow: auto; font-size: var(--fs-mono); line-height: var(--lh-mono); background: var(--sunken); }
 .drow { display: grid; grid-template-columns: 3.2em 3.2em 1.2em minmax(0, 1fr); white-space: pre; }
 .drow .dno { padding-right: 6px; text-align: right; color: #646b78; user-select: none; }
 .drow .dmark { text-align: center; user-select: none; }
@@ -187,22 +186,23 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 .tool.waiting { border-color: #5c4a28; }
 .tool.waiting .tstat { color: var(--wait); }
 .tchev { flex: none; width: 1em; color: var(--faint); font-size: var(--fs-xs); text-align: center; }
-.trun { flex: none; border: 1px solid var(--line); border-radius: var(--r-3); font-size: var(--fs-ui); line-height: var(--lh-ui); }
-.trun.hasFailed { border-color: #4a3034; }
-.trunHead, .tlineHead { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3) 0 0; min-height: 30px; }
-.trunMain, .tlineMain { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: var(--sp-2); border: 0; border-radius: var(--r-3); background: transparent; padding: 5px var(--sp-1) 5px var(--sp-2); text-align: left; cursor: pointer; }
+/* No box, no bar: a run is a quiet line in the transcript (docs/dun-acp.md, "Tool call groups"). */
+.trunBlock { flex: none; display: flex; flex-direction: column; font-size: var(--fs-ui); line-height: var(--lh-ui); }
+.trunHead, .tlineHead { display: flex; align-items: center; gap: var(--sp-2); min-height: 26px; padding-right: var(--sp-1); border-radius: var(--r-2); }
+.trunMain, .tlineMain { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 6px; border: 0; border-radius: var(--r-2); background: transparent; padding: 3px var(--sp-1) 3px 0; text-align: left; cursor: pointer; white-space: nowrap; }
 .trunMain:hover, .tlineMain:hover { background: transparent; }
 .trunHead:hover, .tlineHead:hover { background: var(--hover); }
-.trunCount { flex: none; color: var(--text); font-weight: 500; }
-.trunKinds { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
-.kbar { flex: none; align-self: center; display: inline-flex; width: 36px; height: 6px; border-radius: 3px; overflow: hidden; gap: 1px; background: var(--line); }
-.kseg { flex-basis: 0; min-width: 3px; background: var(--faint); }
-.kseg.read { background: #7d8fa8; }
-.kseg.edit, .kseg.delete, .kseg.move { background: #b9a36f; }
-.kseg.execute { background: #8a9cbf; }
-.kseg.search { background: #8fb3a3; }
-.kseg.fetch { background: #a993c2; }
-.kseg.think { background: #6b7280; }
+.trunCount { flex: none; color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.trunSep { flex: none; color: var(--faint); font-size: var(--fs-xs); }
+.trunWhat { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
+.trunWhat.thinking { color: var(--muted); font-style: italic; }
+.trunWhat .tkind { margin-right: 2px; }
+.tlast { color: var(--faint); font-size: calc(var(--fs-mono) - 1px); }
+.tbad { flex: none; font-size: var(--fs-xs); color: var(--bad); white-space: nowrap; }
+.trunShown, .trunRows { display: flex; flex-direction: column; gap: 2px; padding-left: calc(1em + 6px); }
+.trunRows .tool { margin: 2px 0; }
+.tline .ttitle { color: var(--text-2); }
+.tline .tlineMain .ttitle { white-space: nowrap; }
 .tchip { flex: none; padding: 0 6px; border: 1px solid var(--line2); border-radius: 9px; font-size: var(--fs-xs); line-height: 16px; color: var(--muted); background: transparent; white-space: nowrap; }
 button.tchip { cursor: zoom-in; }
 button.tchip:hover { color: var(--text); border-color: var(--accent); }
@@ -211,25 +211,29 @@ button.tchip:hover { color: var(--text); border-color: var(--accent); }
 .tspin { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--accent) 30%, transparent); border-top-color: var(--accent); animation: tspin .9s linear infinite; }
 @keyframes tspin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .tspin { animation: none; } }
-.trunNow { padding: 0 var(--sp-3) 4px calc(var(--sp-2) + 1em + var(--sp-2)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
-.trunNow .tkind { margin-right: 2px; }
 .tcmdInline { color: var(--muted); font-size: calc(var(--fs-mono) - 1px); }
-.tpeek { margin: 0 var(--sp-3) 6px calc(var(--sp-2) + 1em + var(--sp-2)); padding-left: var(--sp-2); border-left: 2px solid var(--line2); color: var(--muted); font-size: calc(var(--fs-mono) - 1px); line-height: var(--lh-mono); }
-.tpeek > div, .tfail > div { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
-.trunRows { display: flex; flex-direction: column; gap: 2px; padding: 2px var(--sp-1) var(--sp-1) var(--sp-4); border-top: 1px solid var(--line); }
-.trunRows .tool { margin: 2px 0; }
-.tline .ttitle { color: var(--text-2); }
-.tline .tlineMain .ttitle { white-space: nowrap; }
-.tline.alone { border: 1px solid var(--line); border-radius: var(--r-3); flex: none; font-size: var(--fs-ui); line-height: var(--lh-ui); }
 .tline.failed .ttitle { color: var(--bad); }
-.tline.alone.failed { border-color: #5a2f33; }
 .tline .tcount { flex: none; font-size: var(--fs-xs); }
 .tline .tstat.completed { color: var(--ok); opacity: .8; }
-.tfail { margin: 0 var(--sp-3) 6px calc(var(--sp-2) + 1em + var(--sp-2)); color: #e9b7b7; font-size: calc(var(--fs-mono) - 1px); }
-.tthought { display: flex; align-items: baseline; gap: var(--sp-2); width: 100%; border: 0; border-radius: var(--r-2); padding: 3px var(--sp-1) 3px var(--sp-2); background: transparent; text-align: left; color: var(--muted); font-style: italic; }
-.tthought .tthoughtText { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tthought.open .tthoughtText { white-space: pre-wrap; }
-.tthought .tkind { font-style: normal; }
+.tfail { margin: 0 var(--sp-3) 4px calc(1em + 6px); color: #e9b7b7; font-size: calc(var(--fs-mono) - 1px); }
+/* Long content scrolls in place: a box of at most 2/5 of the screen that
+   follows its bottom (tools/hold.ts); a fade at an edge says there is more. */
+.sbox { max-height: 40vh; overflow: auto; }
+.sbox.fadeTop { mask-image: linear-gradient(to bottom, transparent 0, #000 1.5em); }
+.sbox.fadeBottom { mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5em), transparent 100%); }
+.sbox.fadeTop.fadeBottom { mask-image: linear-gradient(to bottom, transparent 0, #000 1.5em, #000 calc(100% - 1.5em), transparent 100%); }
+/* A thought: one muted line, its text below while its turn runs (tools/Think.tsx). */
+.think { flex: none; display: flex; flex-direction: column; max-width: var(--measure); font-size: var(--fs-ui); line-height: var(--lh-ui); }
+.thinkLine { display: flex; align-items: baseline; gap: 6px; min-height: 26px; width: 100%; border: 0; border-radius: var(--r-2); padding: 3px var(--sp-1) 3px 0; background: transparent; text-align: left; color: var(--muted); white-space: nowrap; cursor: pointer; }
+.thinkLine:hover { background: var(--hover); }
+.thinkHead { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-style: italic; }
+.thinkMeta { flex: none; color: var(--faint); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.think.live .thinkHead { color: var(--text-2); }
+.thinkBody { margin: 2px 0 var(--sp-1) calc(.5em - 1px); padding: 0 var(--sp-2) 0 calc(.5em + 6px); border-left: 1px solid var(--line2); color: var(--muted); font-size: var(--fs-md); line-height: var(--lh-prose); }
+.thinkBody > :first-child { margin-top: 0; }
+.thinkBody > :last-child { margin-bottom: 0; }
+.thinkBody .md h1, .thinkBody .md h2, .thinkBody .md h3, .thinkBody .md h4 { margin: .8em 0 .2em; font-size: 1em; font-weight: 600; color: var(--text-2); }
+.thinkBody .md p { margin: 0 0 .4em; }
 .tmenuBox { position: relative; display: inline-flex; }
 .tmenu { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 20; min-width: 200px; display: flex; flex-direction: column; padding: var(--sp-1); border: 1px solid var(--line2); border-radius: var(--r-3); background: var(--bar); box-shadow: 0 6px 24px rgba(0, 0, 0, .4); font-size: var(--fs-md); }
 .tmenu button { display: flex; align-items: center; gap: var(--sp-2); border: 0; text-align: left; padding: 6px var(--sp-2); }

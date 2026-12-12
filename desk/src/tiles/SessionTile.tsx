@@ -12,6 +12,9 @@ import { openTerminal } from "../term/open";
 import { phasesStatus, status, toolPart, type Ask, type Item, type ToolCall, type ToolPart } from "../session";
 import { commandOf, ToolCard, ToolParts } from "../tools/ToolCard";
 import { ToolRun, type Entry } from "../tools/ToolRun";
+import { Think } from "../tools/Think";
+import { demoteStepHeads } from "../tools/think";
+import { turnStart } from "../tools/hold";
 import { Prof, useMutations } from "../debug/prof";
 import { blockAt, groupLog, type Grouping } from "../tools/groups";
 import * as fold from "../tools/fold";
@@ -34,14 +37,16 @@ const nowKeys = mac ? "⌘↵" : "Ctrl+↵";
 
 /** One item of the log. Memoized: an item is a new object only when it
  *  changes (session.ts), so a streamed chunk renders the last row only. */
-const Row = memo(function Row({ it, t, cwd, host, at }: { it: Item; t?: ToolCall; cwd: string; host: string; at: number }) {
+type RowProps = { it: Item; t?: ToolCall; cwd: string; host: string; at: number; skey: string; live?: boolean; active?: boolean };
+const Row = memo(function Row(p: RowProps) {
+  const { it, t, cwd, host, at } = p;
   // The images a viewer opened here pages through (images/set.ts).
   const imgs = it.kind === "user" || it.kind === "agent" || it.kind === "tool" ? itemImages(it, t, cwd, host, at) : null;
-  const row = RowBody({ it, t, cwd, host, at });
+  const row = RowBody(p);
   return imgs && imgs.length > 0 ? <ImageSet.Provider value={imgs}>{row}</ImageSet.Provider> : row;
 });
 
-function RowBody({ it, t, cwd, host, at }: { it: Item; t?: ToolCall; cwd: string; host: string; at: number }) {
+function RowBody({ it, t, cwd, host, at, skey, live, active }: RowProps) {
   switch (it.kind) {
     case "user":
       if (it.instr)
@@ -66,14 +71,14 @@ function RowBody({ it, t, cwd, host, at }: { it: Item; t?: ToolCall; cwd: string
       return (
         <div className="msg agent">
           <ItemAt.Provider value={at}>
-            <Markdown text={it.text} cwd={cwd} host={host} />
+            <Markdown text={demoteStepHeads(it.text)} cwd={cwd} host={host} />
           </ItemAt.Provider>
           {it.images && <ImageStrip imgs={it.images} host={host} />}
           <RefStrip text={it.text} host={host} cwd={cwd} shown={shownPaths(it.text, cwd)} />
         </div>
       );
-    case "thought":
-      return <div className="msg thought">{it.text}</div>;
+    case "thought": // one line, its text below while its turn runs (tools/Think.tsx)
+      return <Think skey={skey} at={at} text={it.text} started={it.started} ended={it.ended} live={!!live} active={!!active} cwd={cwd} host={host} />;
     case "note":
       return <div className="msg note">{it.text}</div>;
     case "form": // asked, and how it was answered (never a secret's value)
@@ -377,34 +382,39 @@ export function SessionTile({ skey }: { skey: string }) {
               )}
             </div>
           )}
-          {view === "expanded" || !grouping.current.g
-            ? s.items.slice(from).map((it, i) => <Row key={from + i} at={from + i} it={it} t={it.kind === "tool" ? s.tools[it.id] : undefined} cwd={s.cwd} host={s.workspace} />)
-            : (() => {
-                // A run that begins above the window is drawn whole.
-                const bs = grouping.current.g.blocks;
-                const askId = s.ask?.method === "session/request_permission" ? s.ask.params?.toolCall?.toolCallId : undefined;
-                const live = s.working && !s.ended;
-                const out = [];
-                for (let k = blockAt(bs, from); k < bs.length; k++) {
-                  const b = bs[k];
-                  if (b.kind === "item") {
-                    const it = s.items[b.at];
-                    out.push(<Row key={b.at} at={b.at} it={it} t={it.kind === "tool" ? s.tools[it.id] : undefined} cwd={s.cwd} host={s.workspace} />);
-                    continue;
-                  }
-                  const entries: Entry[] = [];
-                  for (let j = b.start; j < b.end; j++) {
-                    const it = s.items[j];
-                    if (it.kind === "tool") {
-                      const t = s.tools[it.id];
-                      if (t) entries.push({ at: j, t });
-                    } else if (it.kind === "thought") entries.push({ at: j, thought: it.text });
-                  }
-                  if (!entries.some((e) => "t" in e)) continue;
-                  out.push(<Prof key={b.start} id="tool groups"><ToolRun skey={skey} entries={entries} cwd={s.cwd} host={s.workspace} live={live && k === bs.length - 1} askId={askId} /></Prof>);
-                }
-                return out;
-              })()}
+          {(() => {
+            // The turn running now: its blocks are held (tools/hold.ts), no bounce.
+            const live = s.working && !s.ended;
+            const turn = live ? turnStart(s.items) : s.items.length;
+            const last = s.items.length - 1;
+            const row = (at: number) => {
+              const it = s.items[at];
+              return <Row key={at} at={at} it={it} t={it.kind === "tool" ? s.tools[it.id] : undefined} cwd={s.cwd} host={s.workspace} skey={skey} live={live && at === last} active={at >= turn} />;
+            };
+            if (view === "expanded" || !grouping.current.g) return s.items.slice(from).map((_, i) => row(from + i));
+            // A run that begins above the window is drawn whole.
+            const bs = grouping.current.g.blocks;
+            const askId = s.ask?.method === "session/request_permission" ? s.ask.params?.toolCall?.toolCallId : undefined;
+            const out = [];
+            for (let k = blockAt(bs, from); k < bs.length; k++) {
+              const b = bs[k];
+              if (b.kind === "item") {
+                out.push(row(b.at));
+                continue;
+              }
+              const entries: Entry[] = [];
+              for (let j = b.start; j < b.end; j++) {
+                const it = s.items[j];
+                if (it.kind === "tool") {
+                  const t = s.tools[it.id];
+                  if (t) entries.push({ at: j, t });
+                } else if (it.kind === "thought") entries.push({ at: j, thought: it.text, started: it.started, ended: it.ended });
+              }
+              if (!entries.some((e) => "t" in e)) continue;
+              out.push(<Prof key={b.start} id="tool groups"><ToolRun skey={skey} entries={entries} cwd={s.cwd} host={s.workspace} live={live && k === bs.length - 1} active={b.end > turn} askId={askId} /></Prof>);
+            }
+            return out;
+          })()}
           {s.plan.length > 0 && (
             <div className="plan">
               <div className="planHead">Plan</div>

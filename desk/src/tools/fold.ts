@@ -45,6 +45,13 @@ export function isOpen(skey: string, id: string, dflt = false): boolean {
   return f?.open.get(id) ?? f?.all ?? dflt;
 }
 
+/** What the person said of a run, call or thought (opened, shut, or by
+ *  Expand all / Collapse all); undefined when they said nothing. */
+export function said(skey: string, id: string): boolean | undefined {
+  const f = folds.get(skey);
+  return f?.open.get(id) ?? f?.all;
+}
+
 export function setOpen(skey: string, id: string, open: boolean) {
   fold(skey).open.set(id, open);
   changed();

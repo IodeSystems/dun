@@ -1,0 +1,230 @@
+[
+ {
+  "name": "empty",
+  "text": "",
+  "live": true,
+  "want": ""
+ },
+ {
+  "name": "blank",
+  "text": " \n\n",
+  "live": false,
+  "want": ""
+ },
+ {
+  "name": "live: the latest step",
+  "text": "# Thinking: read the config\nmore\n# Thinking: find the bug\nbody",
+  "live": true,
+  "want": "find the bug"
+ },
+ {
+  "name": "live: a step still arriving",
+  "text": "# Thinking: read the config\n# Thinking: find the b",
+  "live": true,
+  "want": "find the b"
+ },
+ {
+  "name": "live: a heading still arriving is the title as it stands",
+  "text": "# Thinking: read the config\n# Thin",
+  "live": true,
+  "want": "Thin"
+ },
+ {
+  "name": "live: a bare marker is not a heading",
+  "text": "# Thinking: read the config\n# Thinking:",
+  "live": true,
+  "want": "read the config"
+ },
+ {
+  "name": "done: the last summary",
+  "text": "# Thinking: a\n# Thinking: b\n# Summary: found it\n",
+  "live": false,
+  "want": "found it"
+ },
+ {
+  "name": "done: the last of two summaries",
+  "text": "# Summary: first\n# Thinking: c\n# Summary: second",
+  "live": false,
+  "want": "second"
+ },
+ {
+  "name": "done, no summary: the last step",
+  "text": "# Thinking: a\nbody\n# Thinking: b\nbody",
+  "live": false,
+  "want": "b"
+ },
+ {
+  "name": "live, only a summary so far: the first line",
+  "text": "# Summary: done\n",
+  "live": true,
+  "want": "Summary: done"
+ },
+ {
+  "name": "no headings: the first line",
+  "text": "\n\n  Let me look at this.\nThen more.",
+  "live": false,
+  "want": "Let me look at this."
+ },
+ {
+  "name": "no headings, live",
+  "text": "Let me look",
+  "live": true,
+  "want": "Let me look"
+ },
+ {
+  "name": "case and spaces",
+  "text": "   #   THINKING :  Loud  \n#summary:quiet",
+  "live": false,
+  "want": "quiet"
+ },
+ {
+  "name": "case and spaces, live",
+  "text": "   #thinking:  Loud  ",
+  "live": true,
+  "want": "Loud"
+ },
+ {
+  "name": "more hashes",
+  "text": "## Thinking: deeper",
+  "live": true,
+  "want": "deeper"
+ },
+ {
+  "name": "a heading mid-line is not one",
+  "text": "see # Thinking: x\nfirst",
+  "live": true,
+  "want": "see # Thinking: x"
+ },
+ {
+  "name": "crlf",
+  "text": "# Thinking: a\r\n# Summary: b\r\n",
+  "live": false,
+  "want": "b"
+ },
+ {
+  "name": "inside a fence it still counts",
+  "text": "```sh\n# Thinking: in a script\n```\nafter",
+  "live": true,
+  "want": "in a script"
+ },
+ {
+  "name": "a markdown title as the fallback",
+  "text": "# Plan\nbody",
+  "live": false,
+  "want": "Plan"
+ },
+ {
+  "name": "live: the latest bold title",
+  "text": "**Read the config**\n\nbody\n\n**Find the bug**\nmore",
+  "live": true,
+  "want": "Find the bug"
+ },
+ {
+  "name": "done, no summary: the latest bold title",
+  "text": "**Read the config**\n\nbody\n\n**Find the bug**\nmore",
+  "live": false,
+  "want": "Find the bug"
+ },
+ {
+  "name": "a colon inside the bold",
+  "text": "**Checking the exec path:**\nbody",
+  "live": true,
+  "want": "Checking the exec path"
+ },
+ {
+  "name": "a colon after the bold",
+  "text": "**Plan**:\nbody",
+  "live": true,
+  "want": "Plan"
+ },
+ {
+  "name": "underscores",
+  "text": "  __Plan__  \nbody",
+  "live": true,
+  "want": "Plan"
+ },
+ {
+  "name": "bold inside a sentence is not a title",
+  "text": "I will **not** guess.\nmore",
+  "live": true,
+  "want": "I will **not** guess."
+ },
+ {
+  "name": "two bold spans are not a title",
+  "text": "**a** and **b**",
+  "live": true,
+  "want": "**a** and **b**"
+ },
+ {
+  "name": "a bold title still arriving",
+  "text": "**Read**\n\n**Find the b",
+  "live": true,
+  "want": "Read"
+ },
+ {
+  "name": "an empty bold is not a title",
+  "text": "****\nbody",
+  "live": true,
+  "want": "****"
+ },
+ {
+  "name": "an old summary wins over a later bold title",
+  "text": "**a**\n# Summary: done\n**b**",
+  "live": false,
+  "want": "done"
+ },
+ {
+  "name": "bold and old headings: the latest",
+  "text": "# Thinking: a\n**b**",
+  "live": true,
+  "want": "b"
+ },
+ {
+  "name": "a plain heading is the title",
+  "text": "# I should check the logs\nbody",
+  "live": true,
+  "want": "I should check the logs"
+ },
+ {
+  "name": "done: the latest plain heading",
+  "text": "# Read the config\nbody\n## Find the bug\nmore",
+  "live": false,
+  "want": "Find the bug"
+ },
+ {
+  "name": "a plain heading starting with the keyword",
+  "text": "# Thinking about the logs\nbody",
+  "live": true,
+  "want": "Thinking about the logs"
+ },
+ {
+  "name": "a summary wins over a later plain heading, done",
+  "text": "# a\n# Summary: done\n# b",
+  "live": false,
+  "want": "done"
+ },
+ {
+  "name": "level four is not a title",
+  "text": "# real\n#### deeper\nbody",
+  "live": true,
+  "want": "real"
+ },
+ {
+  "name": "a hash with no space is not a heading",
+  "text": "#123 is the issue",
+  "live": true,
+  "want": "123 is the issue"
+ },
+ {
+  "name": "a comment in a code fence is not a title",
+  "text": "**Plan**\n```sh\n# install deps\n```",
+  "live": true,
+  "want": "Plan"
+ },
+ {
+  "name": "closing hashes are dropped",
+  "text": "## Check the logs ##",
+  "live": true,
+  "want": "Check the logs"
+ }
+]

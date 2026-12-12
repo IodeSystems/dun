@@ -9,7 +9,8 @@ import { blockImage, refName, type ImageRef } from "./images/ref";
 export type Item =
   // images: the message's image blocks (images/ref.ts), shown after its text
   | { kind: "user"; text: string; steered?: boolean; from?: string; images?: ImageRef[]; instr?: Instr } // steered: sent while a turn ran (queue.ts); from: another session's message (msgFrom); instr: a project's startup or teardown (instrOf)
-  | { kind: "agent" | "thought"; text: string; images?: ImageRef[] }
+  // started, ended: a thought seen live, its first and last chunk's times (ms)
+  | { kind: "agent" | "thought"; text: string; images?: ImageRef[]; started?: number; ended?: number }
   | { kind: "tool"; id: string }
   | { kind: "note"; text: string }
   // A form the agent asked (the gateway's _dunacp/form) and, once settled,
@@ -384,13 +385,15 @@ function chunk(d: Draft, kind: "user" | "agent" | "thought", text: string, steer
   if (join) {
     const it = d.items();
     const l = last as { text: string; images?: ImageRef[] };
-    it[it.length - 1] = { ...last, text: l.text + text, ...(img ? { images: [...(l.images ?? []), img] } : {}) } as Item;
+    const timed = kind === "thought" && d.now !== undefined && (last as { started?: number }).started !== undefined;
+    it[it.length - 1] = { ...last, text: l.text + text, ...(img ? { images: [...(l.images ?? []), img] } : {}), ...(timed ? { ended: d.now } : {}) } as Item;
     return;
   }
   const item: Item = kind === "user" && steered !== undefined ? { kind, text, steered: true } : { kind, text };
   if (kind === "user" && from) (item as { from?: string }).from = from;
   if (kind === "user" && instr) (item as { instr?: Instr }).instr = instr;
   if (img) (item as { images?: ImageRef[] }).images = [img];
+  if (kind === "thought" && d.now !== undefined) Object.assign(item, { started: d.now, ended: d.now }); // a thought seen live is timed
   d.items().push(item);
   d.s.turnEnded = false;
 }

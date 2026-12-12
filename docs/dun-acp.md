@@ -950,7 +950,11 @@ chat (headings, lists, bold/italic, links, code)."
 
 - `desk/src/markdown/`: `react-markdown` with `remark-gfm` (tables,
   strikethrough, task lists, autolinks) renders each agent message as it
-  streams in. Your own messages and the agent's thoughts stay plain text.
+  streams in. Your own messages stay plain text; a thought's text is
+  Markdown in its box (Thinking, below). A reply that leaks a thinking
+  step heading (`# Thinking: …`, `# Summary: …`) shows it as a plain
+  italic line, not a heading, as the TUI does (`tools/think.ts`
+  `demoteStepHeads`).
 - **Nothing is injected**: react-markdown builds React elements, so raw
   HTML in a message shows as the text it is.
 - **Links** (`links.ts`): http, https and mailto open in a new tab
@@ -989,7 +993,8 @@ whole (`session.ts` `ToolPart`: text, diff, terminal) and the agent's
   hunks, `+added −removed`; a new file shown whole. The path opens the
   file at the first change.
 - **Output** folds past 12 lines ("Show all N lines"), a diff past 40 rows.
-  On the phone neither scrolls inside the page.
+  Shown all, either is a box of at most 40vh that scrolls (No bounce,
+  below). On the phone neither scrolls inside the page.
 - **Permission questions** show what is asked the same way: the edit's
   diff or the command, so an edit is approved having seen it.
 - An agent's terminal (`terminal/*`) shows its output live in the card
@@ -1012,31 +1017,38 @@ view. `desk/src/tools/`: `groups.ts` (what a run is, its summary),
   thoughts between them: from a call, every call and thought after it
   up to an agent message, the person's message, a note, a form, or the
   last /clear (a run never crosses it). Thoughts between and after calls
-  are rows of the run (one line, a click opens the text); a thought
+  are rows of the run (a thought's line, Thinking below); a thought
   before the run's first call stays a thought of its own.
-- **Its line**: ▸, a small bar of the kinds in proportion (read, edit,
-  run, search, fetch, other, each its colour), "24 tool calls", the
-  breakdown when there is more than one kind ("7 runs · 6 edits · 6
-  searches · 4 reads · 1 other"), then chips: "2 images" (a click opens
-  the viewer on the run's images, `images/`), "1 failed" in red, and the
-  time from the first call's start to the last one's end. While the run
-  is the log's last block and the agent works, a spinner, and under the
-  line "current: RUN Run the tests $ go test ./pkg/2/..." (the last call
-  not finished) with the last 3 lines of its text output as a live peek;
-  "thinking…" when a thought is the run's last row.
-- **Open**, a line per call: ▸, kind, title, a command after it in mono
-  when it differs; an edit's +added −removed; "N images" (the viewer on
-  that call's); its time; ✓, "failed" or a spinner. A click on a call's
-  line opens today's full card in its place (the diff, the output, the
-  terminal, the image grid); the card's head, with ▾, folds it back.
-- **A lone call** is a run of one, drawn as that call's line (as
-  IntelliJ does), with the same chips; its peek shows under it while it
-  runs.
+- **Its line** (Carl 2026-12-11: "it also doesn't need to be two lines,
+  and the count can be smaller, doesn't need a big bar, or even a
+  container box"): one line, no border, no background, no bar of kinds.
+  ▸, "24 tool calls" small and muted, "·", then what the run is doing:
+  while it is the log's last block and the agent works, the call running
+  now ("RUN Run the tests $ go test ./pkg/2/... — ok pkg/2/sub3", its
+  output's last line after the dash) or, when a thought is the run's last
+  row, that thought's title in italics; after, the breakdown ("7 runs · 6
+  edits · 6 searches · 4 reads · 1 other"), or the last call when there
+  is one kind. Then "2 images" (a click opens the viewer on the run's
+  images, `images/`), "1 failed" in red, a spinner while live, and the
+  time from the first call's start to the last one's end. The whole
+  summary is the line's tooltip. It is 26px high, as a thought's line.
+- **Open**, a line per call and thought, in a box of at most 40vh that
+  scrolls in place and follows its bottom while the run grows (No
+  bounce, below). A call's line: ▸, kind, title, a command after it in
+  mono when it differs; an edit's +added −removed; "N images" (the viewer
+  on that call's); its time; ✓, "failed" or a spinner. A click opens the
+  call's full card in its place (the diff, the output, the terminal, the
+  image grid); the card's head, with ▾, folds it back.
+- **A lone call** (one call, no thought) is drawn as that call's line (as
+  IntelliJ does), with the same chips and, while it runs, its output's
+  last line on the line. There is no peek under it: lines under it that
+  go when it ends were the bounce.
 - **Always shown, the run shut**: a failed call's line, in red, with the
   first two lines of its output; the call a permission question is about
   (`session/request_permission`'s `toolCall.toolCallId`), open as its card,
-  marked "waiting for you", above the question itself; the running call
-  and its peek on the run's line.
+  marked "waiting for you", above the question itself; and, while the
+  run's turn runs (it is held, No bounce), the run's latest thought, open,
+  so thinking is read as it streams.
 - **What is open** (`fold.ts`) is kept per session in memory, outside the
   rows: a run by its first call's id, a call by its id, a thought by its
   place. It lasts through re-renders, the log's paging (Long sessions) and
@@ -1077,6 +1089,97 @@ view. `desk/src/tools/`: `groups.ts` (what a run is, its summary),
   it, the state kept across a new turn, Ctrl+Shift+E both ways, the
   menu's Expand all, Collapse all and setting (kept across a reload), the
   phone's 44px targets.
+
+### Thinking
+
+Carl 2026-12-11: thinking "doesn't need to be two lines"; "Long thinking
+needs to be boxed as well"; "We used to have a convention of influencing
+thinking with # Show To User. And that would end up being the summary
+line"; "we don't want to prefix it, it can just be '# I should check the
+logs'". `desk/src/tools/Think.tsx` (drawing), `think.ts` (the title).
+
+- **One line**: ▸, the thought's title in muted italics, then how long
+  and how much: live "Reading updates.go · 4s · 120 words" (the time
+  ticks), finished "Checked the release flow · thought for 8s · 312
+  words". A replayed thought (the gateway's log has no times) gives its
+  words only. `session.ts` times a thought seen live from its first chunk
+  to its last.
+- **The title, as the TUI reads it** (`internal/tui/thinking.go`
+  `thinkTitle`, `boldTitle`, `headingValue`, `thinkHeadline`, ported rule
+  for rule): a line that is only a bold span (`**what**`, `__what__`, a
+  colon allowed) or a plain Markdown heading (`# what`, levels 1 to 3,
+  outside a code fence); the older `# Thinking: what` (the title is what
+  follows the prefix) and `# Summary: what`, any case, any number of #s.
+  Live, the latest title, swapped in place as it streams; finished, the
+  last Summary, else the latest title, else the first line. A line still
+  arriving counts as it stands; a bold span counts once it is closed.
+  The cases are `desk/src/tools/thinktitle.json`; `think.test.ts` also
+  runs the TUI's `internal/tui/testdata/thinktitle.json` when that file
+  is there, so the two cannot drift.
+- **Its text**, open: Markdown (titles as small headings) in a box of at
+  most 40vh that scrolls in place and follows its bottom while it
+  streams, unless the person scrolled up in it; a fade at an edge with
+  more beyond it; a thin rule at its left, no background. Short text is
+  its own height.
+- **Open while its turn runs, then its line**: a thought of the turn
+  running now shows its text (boxed, so a long one never pushes the log
+  down more than 40vh); after the turn it folds to its line once it is
+  out of view (No bounce). The person's own open or shut, and Expand all
+  / Collapse all, win (`fold.ts` `said`).
+- **Keys**: the line is a button with `aria-expanded`; Enter or Space
+  opens and folds it.
+
+### No bounce
+
+Carl 2026-12-11: "like the TUI, the web UI should strive to not have
+bounce - I see with toolcalls/thinking, we remove the last causing the
+box to jump up". The TUI's rule (`docs/ui-decisions.md`): while a turn
+streams, what is on screen only grows. `desk/src/tools/hold.ts`.
+
+- **What bounced**: a run's live area came and went under its line (the
+  "current:" line and its three-line peek went between calls and at the
+  end; "thinking…" took their place and went); a lone call's peek went
+  when it finished; and a thought after a lone call was drawn whole, then
+  folded into the run, a line, when the next call came. Pinned to the
+  bottom, each was the log shrinking: everything moved down by it, then
+  up again as the next line came. Measured over the fake agent's
+  `thinkrun 20 150 2500` at 1280x720: 19 shrinks of the log, up to 83px
+  each; an earlier message moved down 7 times, up to 83px; the long
+  thought was 4999px of italic text, the open run 776px.
+- **A block of the turn is held** (`useHold`): a thought or a run in the
+  turn running now (after the person's last message) never gets shorter;
+  its min-height is the tallest it has been, set on the element (no
+  render, so a measure cannot loop). Its line is one line live and
+  finished, so a call ending, the next starting, a thought folding into
+  its run change no height.
+- **After the turn, let go out of view**: a held block lets go (a thought
+  folds to its line, a run drops its thought) only once it is out of the
+  log's view (an IntersectionObserver), so nothing the person is looking
+  at moves; above the view, the browser's scroll anchoring keeps what is
+  in view still (by hand where there is none: the scroll less what it
+  gave up).
+- **The person's toggle is theirs**: opening or shutting a run or thought
+  takes its own height at once, held from there.
+- **Long content scrolls in place** (`useFollow`, CSS `.sbox`): an open
+  run's rows, a thought's text, a call's output and diff are boxes of at
+  most 40vh (2/5 of the screen) that scroll; one follows its bottom while
+  it grows unless the person scrolled up in it.
+- Tests: `hold.test.ts` (held never shorter while its turn runs; let go
+  only out of view; held again at a new turn; not held from a replay; a
+  toggle's own height; the scroll given back; the turn's start; thought
+  times and their line), `think.test.ts`, `groups.test.tsx` (one line,
+  no bar, no second line; the thought on the line and open under it while
+  its turn runs, gone after). The fake agent's `thinkrun N [MS] [W]`
+  (`faketoolrun_test.go`: a titled thought W words long, N calls with a
+  long output every fifth, a titled thought every fourth call, a
+  Summary) in headless Chrome at 1280x720, sampling every frame, DOM
+  change and scroll: during `thinkrun 20 150 2500`, 0 shrinks of the log
+  and an earlier message never moved down (it moves up only as far as
+  the log grew, pinned); after the turn the answer in view moved 0px over
+  2 s; the run's line 26px, no border or background; the 3871-word
+  thought's box 288px (40vh), scrolling; the open run 288px of 698px;
+  Enter folds a thought; scrolled away and back, the turn's thoughts
+  are their lines.
 
 ### Diagrams and highlighting
 

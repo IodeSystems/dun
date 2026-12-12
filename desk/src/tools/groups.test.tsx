@@ -161,12 +161,31 @@ describe("drawing a run", () => {
   });
   it("says what runs now while the run is live, with its output's tail", () => {
     const h = draw([call("1", "read"), call("2", "execute", "in_progress", { title: "Run tests", content: [{ type: "text", text: "ok a\nok b\n" }] })], { live: true });
-    expect(h).toContain("current:");
-    expect(h).toContain("Run tests");
-    expect(h).toContain("ok b");
+    // On the run's one line: the call running now and its output's last line.
+    const line = h.slice(h.indexOf('class="trunMain"'), h.indexOf("</button>"));
+    expect(line).toContain("Run tests");
+    expect(line).toContain("ok b");
+    expect(line).not.toContain("ok a");
     expect(h).toContain("tspin");
-    // Not live (the turn ended without finishing it): no "current".
-    expect(draw([call("1", "read"), call("2", "execute", "in_progress")])).not.toContain("current:");
+    expect(h).not.toContain("kbar"); // no bar
+    expect(h).not.toContain("trunNow"); // no second line
+    // Not live (the turn ended without finishing it): the kinds it made, no spinner.
+    const done = draw([call("1", "read"), call("2", "execute", "in_progress")]);
+    expect(done).toContain("1 run · 1 read");
+    expect(done).not.toContain("tspin");
+  });
+  it("says the thought streaming now, by its title, on the same line", () => {
+    const h = renderToStaticMarkup(
+      <ToolRun skey="k" entries={[{ at: 1, t: call("1", "read") }, { at: 2, t: call("2", "read") }, { at: 3, thought: "**Checking the logs**\nsome words" }]} cwd="/w" host="h" live active />,
+    );
+    const line = h.slice(h.indexOf('class="trunMain"'), h.indexOf("</button>"));
+    expect(line).toContain("Checking the logs");
+    // While its turn runs, the thought shows under the line, open, in its box.
+    expect(h).toContain('class="think live open"');
+    expect(h).toContain("some words");
+    // Its turn over (and let go): the run is its line.
+    const after = renderToStaticMarkup(<ToolRun skey="k" entries={[{ at: 1, t: call("1", "read") }, { at: 2, t: call("2", "read") }, { at: 3, thought: "**Checking the logs**\nsome words" }]} cwd="/w" host="h" live={false} />);
+    expect(after).not.toContain("some words");
   });
   it("keeps failed calls shown, shut, with their first lines", () => {
     const h = draw([call("1", "read"), call("2", "execute", "failed", { title: "Run lint", content: [{ type: "text", text: "lint: 2 problems\nmore" }] }), call("3", "edit")]);

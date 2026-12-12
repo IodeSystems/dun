@@ -6149,6 +6149,54 @@ bash …'." What was built is in docs/dun-acp.md "Tool call groups".
   (or replaced by one of the same kind), so only the last run is walked
   again; a reload or a new /clear walks the log once.
 
+## dun-acp: no bounce in the log; a run and a thought are one quiet line; long content is a 40vh box (Carl 2026-12-11)
+
+Carl: "like the TUI, the web UI should strive to not have bounce - I see
+with toolcalls/thinking, we remove the last causing the box to jump up -
+it also doesn't need to be two lines, and the count can be smaller,
+doesn't need a big bar, or even a container box - I like the systems
+that if there's a lot of something it opens a scroll box that is about
+2/5ths of the screen height so you can scroll it"; "Long thinking needs
+to be boxed as well"; thinking titles as the TUI's, "it can just be '#
+I should check the logs'". Built: docs/dun-acp.md "Thinking" and "No
+bounce".
+
+- **The cause was things that go.** A run's "current:" line and peek
+  under its line, "thinking…" in their place, a lone call's peek, a
+  thought drawn whole that folded into a run: each left when the next
+  thing came, and pinned to the bottom a shorter log moves everything.
+  So the line carries what changes (the call running now and its last
+  output line, or the thought's title), and nothing under a line comes
+  and goes while the turn runs.
+- **Held, not just designed not to shrink** (`tools/hold.ts`): a block
+  of the running turn keeps the tallest height it had, as the TUI's
+  `maxH`. Designing each part not to shrink is not enough: a permission
+  card, a failed call's lines or a thought replaced by the next one
+  change heights in ways no one listed. The hold is set on the element
+  by a ResizeObserver, never through React state, so a measure cannot
+  start a render loop (the log's window, `logwin.ts`, had one).
+- **Let go only out of view.** Folding the turn's thoughts when it ends
+  would move what the person is reading at the moment they read the
+  answer. A held block lets go once an IntersectionObserver says it is
+  out of the log's view; above the view, scroll anchoring (by hand where
+  the browser has none) keeps what is in view still. Measured after the
+  turn: the answer in view moved 0px.
+- **A thought is open while its turn runs.** Carl wants thinking read as
+  it streams and boxed when long; after the turn, its title line is
+  enough. The title rules are the TUI's, ported rule for rule, with the
+  cases in one JSON shape (`desk/src/tools/thinktitle.json`); the desk's
+  test also runs the TUI's `internal/tui/testdata/thinktitle.json` when
+  it exists, so the two say the same line.
+- **Reverses "not taken from the TUI: its box with a height cap"** (the
+  entry above): a second scroller in the log was thought harder to use;
+  Carl asked for it. It is capped at 40vh, so the log itself always has
+  room to scroll past it, and the wheel carries on into the log at the
+  box's ends (no `overscroll-behavior: contain`), so scrolling the
+  transcript over a box does not get stuck.
+- **No container box, no kinds bar.** The run is a line in the
+  transcript, as quiet as a thought's; the breakdown by kind stays as
+  words (after the turn) and in the tooltip.
+
 ## dun-acp: model setup from a desk is a gateway route, not ACP `authenticate` (2026-12-10)
 
 A dun agent dun-acp detects or installs on a host with no model configured

@@ -212,6 +212,10 @@ func fakeAgent() {
 				fakeToolrun(send, m.ID, p.SessionID, args)
 				break
 			}
+			if args, ok := strings.CutPrefix(text, "thinkrun "); ok { // thinking and calls, no question (faketoolrun_test.go)
+				fakeThinkrun(send, m.ID, p.SessionID, args)
+				break
+			}
 			if f := strings.Fields(text); len(f) == 2 && f[0] == "flood" {
 				fakeFlood(send, p.SessionID, f[1])
 				send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
