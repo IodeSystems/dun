@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/iodesystems/agentkit/agent"
@@ -233,31 +234,108 @@ func SessionAskedIn(dir, id string) bool {
 }
 
 // fileAsked reports whether a transcript file holds a user message (typed, or
-// delivered mid-turn), or cannot be read. It reads the whole file: one user
-// message after any number of notices still counts.
+// delivered mid-turn), or cannot be read. One user message after any number
+// of notices still counts, so a file with none is read to its end — once:
+// dund's session list asks this of every saved session of every workspace on
+// each call, and it re-read whole transcripts every time (2026-12-11).
+// askedCache keeps, per file, the answer and how far it was read: a yes is
+// kept (a transcript is appended to, never unasked), a no is read on from
+// where it stopped once the file grows, and a file that shrank (rewritten)
+// is read again from its start.
 func fileAsked(path string) bool {
-	f, err := os.Open(path)
+	st, err := os.Stat(path)
 	if err != nil {
 		return !os.IsNotExist(err)
 	}
+	askedMu.Lock()
+	c, ok := askedCache[path]
+	askedMu.Unlock()
+	if ok && c.asked && st.Size() >= c.size {
+		return true
+	}
+	from := int64(0)
+	if ok && st.Size() >= c.size {
+		if st.Size() == c.size && st.ModTime().Equal(c.mtime) {
+			return false
+		}
+		from = c.size // read on from the end of the last read
+	}
+	asked, size, partial, err := scanAsked(path, from)
+	if err != nil {
+		return true // cannot be read: kept, as before
+	}
+	if partial {
+		return asked // its last line is still being written: not kept
+	}
+	askedMu.Lock()
+	if len(askedCache) > askedCacheMax {
+		clear(askedCache)
+	}
+	askedCache[path] = askedEntry{size: size, mtime: st.ModTime(), asked: asked}
+	askedMu.Unlock()
+	return asked
+}
+
+type askedEntry struct {
+	size  int64 // read up to here (whole lines)
+	mtime time.Time
+	asked bool
+}
+
+var (
+	askedMu    sync.Mutex
+	askedCache = map[string]askedEntry{}
+)
+
+const askedCacheMax = 50_000
+
+// scanAsked reads path from offset from (a line start) for a user message:
+// whether one is there, the offset just past the last whole line read, and
+// whether the answer came from a last line without its newline yet.
+func scanAsked(path string, from int64) (asked bool, off int64, partial bool, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return false, 0, false, err
+	}
 	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
-	for sc.Scan() {
-		if len(strings.TrimSpace(sc.Text())) == 0 {
-			continue
+	if _, err := f.Seek(from, io.SeekStart); err != nil {
+		return false, 0, false, err
+	}
+	r := bufio.NewReaderSize(f, 64*1024)
+	off = from
+	for {
+		line, err := r.ReadBytes('\n')
+		if err != nil {
+			// A last line without its newline is still being written: not
+			// counted as read, so the next call reads it whole.
+			if err == io.EOF {
+				if strings.TrimSpace(string(line)) != "" {
+					return lineAsked(line), off, true, nil
+				}
+				return false, off, false, nil
+			}
+			return false, 0, false, err
 		}
-		var e struct {
-			Kind string `json:"Kind"`
-		}
-		if json.Unmarshal(sc.Bytes(), &e) != nil {
-			return true
-		}
-		if e.Kind == string(agent.KindUser) || e.Kind == string(kindDelivered) {
-			return true
+		off += int64(len(line))
+		if lineAsked(line) {
+			return true, off, false, nil
 		}
 	}
-	return sc.Err() != nil
+}
+
+// lineAsked: a transcript line that is a user message, or not JSON (a
+// file that cannot be read is kept).
+func lineAsked(line []byte) bool {
+	if len(strings.TrimSpace(string(line))) == 0 {
+		return false
+	}
+	var e struct {
+		Kind string `json:"Kind"`
+	}
+	if json.Unmarshal(line, &e) != nil {
+		return true
+	}
+	return e.Kind == string(agent.KindUser) || e.Kind == string(kindDelivered)
 }
 
 // SessionFile is the path for a specific session id under root.

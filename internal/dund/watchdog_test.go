@@ -107,8 +107,8 @@ func TestWatchdogFailuresCountFromTheFirst(t *testing.T) {
 	}
 }
 
-// SelfProbe is answered by a dund that serves, and not by one whose
-// sessions' locks are held: hello asks every session whether it is busy.
+// SelfProbe is answered by a dund that serves, also while one session's
+// lock is held: hello says busy then (HelloBusy), rather than wait with it.
 func TestSelfProbe(t *testing.T) {
 	svc, _, _ := newSvc(t)
 	sock, _ := serve(t, svc)
@@ -124,10 +124,13 @@ func TestSelfProbe(t *testing.T) {
 		t.Fatal(err)
 	}
 	ses.mu.Lock()
-	err = SelfProbe(sock, 300*time.Millisecond)()
+	r, err := ProbeHello(sock, 5*time.Second)
 	ses.mu.Unlock()
-	if err == nil || !strings.Contains(err.Error(), "no hello reply") {
-		t.Fatalf("a held session lock: %v", err)
+	if err != nil || !r.Busy {
+		t.Fatalf("a held session lock: %+v, %v", r, err)
+	}
+	if r.PID == 0 || r.Started == "" {
+		t.Errorf("hello names no process: %+v", r)
 	}
 	if err := SelfProbe(filepath.Join(t.TempDir(), "gone.sock"), time.Second)(); err == nil {
 		t.Fatal("a socket that is gone answered")

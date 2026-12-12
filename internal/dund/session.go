@@ -55,6 +55,10 @@ type session struct {
 	args      []string
 	log       *proto.Log
 
+	// sum is the last summary taken (listSummaries): what a list shows
+	// while the session's locks are held too long to take a new one.
+	sum sessionSum
+
 	mu           sync.Mutex
 	persist      bool // keeps running when its last client leaves, and past the idle stop
 	eng          Engine
@@ -396,6 +400,95 @@ func (s *session) touch() {
 }
 
 func (s *session) isMember(principal string) bool { return slices.Contains(s.members, principal) }
+
+// sessionSum is a session's summary as listSummaries keeps it. Its own
+// lock is a leaf: nothing else is taken under it.
+type sessionSum struct {
+	mu      sync.Mutex
+	pending chan struct{} // closed when the summary under way is in
+	last    proto.SessionSummary
+	have    bool
+	since   time.Time // when the summary under way started
+	said    bool      // the wait was logged, for the one under way
+}
+
+// listWait bounds how long a list waits for its sessions' summaries, all of
+// them together. A summary takes the session's locks (actMu, then mu); one
+// held for long — an engine start holds mu through its handshake, and on
+// 2026-12-11 a session's lock was held for hours — made every list (the
+// TUI's, dun sessions, doctor, the desk) wait with it. Past listWait the
+// list shows that session's last summary (or its id, workspace and owner)
+// and the summary goes on in the background, for the next list.
+var listWait = 250 * time.Millisecond
+
+// listSummaries is each session's summary, in order, waiting at most
+// listWait for all of them.
+func listSummaries(sess []*session) []proto.SessionSummary {
+	pend := make([]chan struct{}, len(sess))
+	for i, ses := range sess {
+		pend[i] = ses.startSummary()
+	}
+	deadline := time.NewTimer(listWait)
+	defer deadline.Stop()
+	late := false
+	out := make([]proto.SessionSummary, len(sess))
+	for i, ses := range sess {
+		if !late {
+			select {
+			case <-pend[i]:
+			case <-deadline.C:
+				late = true
+			}
+		}
+		out[i] = ses.lastSummary()
+	}
+	return out
+}
+
+// startSummary takes a summary in the background, unless one is under way:
+// the channel closes when it is in.
+func (s *session) startSummary() chan struct{} {
+	s.sum.mu.Lock()
+	defer s.sum.mu.Unlock()
+	if s.sum.pending != nil {
+		return s.sum.pending
+	}
+	ch := make(chan struct{})
+	s.sum.pending, s.sum.since, s.sum.said = ch, time.Now(), false
+	// Held this long, the lock's holder is a bug to find: its stack, in
+	// the log, without a person's SIGQUIT (and without the exit the
+	// watchdog takes for a dund that answers nothing).
+	stuck := time.AfterFunc(stuckLockDump, func() { dumpStacks("session " + s.id + "'s locks held for " + stuckLockDump.String()) })
+	go func() {
+		sum := s.summary()
+		stuck.Stop()
+		s.sum.mu.Lock()
+		if s.sum.said {
+			log.Printf("dund: session %s: its summary waited %s on its locks", s.id, time.Since(s.sum.since).Round(time.Millisecond))
+		}
+		s.sum.last, s.sum.have, s.sum.pending = sum, true, nil
+		s.sum.mu.Unlock()
+		close(ch)
+	}()
+	return ch
+}
+
+// lastSummary is the last summary taken; with none yet, what is known
+// without the session's locks. A summary still under way is logged once:
+// the session whose lock is held is named in dund's log.
+func (s *session) lastSummary() proto.SessionSummary {
+	s.sum.mu.Lock()
+	defer s.sum.mu.Unlock()
+	if s.sum.pending != nil && !s.sum.said {
+		s.sum.said = true
+		log.Printf("dund: session %s: its locks are held (summary waiting since %s); the list shows what it last knew",
+			s.id, s.sum.since.Format(time.RFC3339))
+	}
+	if s.sum.have {
+		return s.sum.last
+	}
+	return proto.SessionSummary{ID: s.id, Workspace: s.workspace, Owner: s.owner}
+}
 
 func (s *session) summary() proto.SessionSummary {
 	s.actMu.Lock()

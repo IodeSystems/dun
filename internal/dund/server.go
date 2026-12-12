@@ -547,7 +547,7 @@ func (c *conn) handle(cmd proto.Command) {
 		c.build, c.hello = p.Version, true
 		c.mu.Unlock()
 		c.reply(cmd, "", &proto.HelloReply{Version: c.srv.version, Exe: c.srv.exe, Upgradable: c.srv.upgrade != nil,
-			NoUpgrade: c.srv.noUpgrade, Busy: svc.Busy(), Coordinated: true, Upgrade: svc.UpgradeStatus(),
+			NoUpgrade: c.srv.noUpgrade, Busy: svc.HelloBusy(), Coordinated: true, Upgrade: svc.UpgradeStatus(),
 			Commands: CommandSpecs(), PID: os.Getpid(), Started: started})
 	case *proto.Upgrade:
 		if p.Exe == "" && p.Now {

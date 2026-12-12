@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"os"
+	"runtime/pprof"
 	"sync"
 	"time"
 
@@ -173,4 +175,28 @@ func ProbeHello(sock string, limit time.Duration) (*proto.HelloReply, error) {
 		return nil, err
 	}
 	return nil, errors.New("the connection closed before a hello reply")
+}
+
+// stuckLockDump is how long a session's summary may wait on its locks
+// before dund writes every goroutine's stack to its log (dumpStacks).
+var stuckLockDump = WatchLimit
+
+var (
+	dumpMu   sync.Mutex
+	dumpLast time.Time
+)
+
+// dumpStacks writes every goroutine's stack to dund's log, saying why; at
+// most once in ten minutes, so one stuck lock does not fill the log.
+func dumpStacks(why string) {
+	dumpMu.Lock()
+	defer dumpMu.Unlock()
+	if !dumpLast.IsZero() && time.Since(dumpLast) < 10*time.Minute {
+		log.Printf("dund: %s (stacks were written at %s)", why, dumpLast.Format(time.RFC3339))
+		return
+	}
+	dumpLast = time.Now()
+	log.Printf("dund: %s — every goroutine's stack follows", why)
+	_ = pprof.Lookup("goroutine").WriteTo(log.Writer(), 2)
+	log.Printf("dund: end of stacks")
 }

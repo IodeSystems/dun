@@ -43,6 +43,13 @@ type Service struct {
 	dir     string // registry and UI state live here
 	spawner Spawner
 
+	// helloBusy is Busy as hello says it (HelloBusy).
+	helloBusy struct {
+		mu      sync.Mutex
+		pending chan struct{}
+		last    bool
+	}
+
 	// saveMu orders registry writes: two at once shared one temp file, and
 	// the one that read the registry first could land last.
 	saveMu sync.Mutex
@@ -438,10 +445,7 @@ func (s *Service) List(principal string) []proto.SessionSummary {
 		}
 	}
 	s.mu.Unlock()
-	out := make([]proto.SessionSummary, 0, len(mine))
-	for _, ses := range mine {
-		out = append(out, ses.summary())
-	}
+	out := listSummaries(mine) // bounded: a session whose lock is held does not hold the list
 	for _, ws := range wss {
 		// Newest id first, asked-in only (harness.SessionAsked), no sidecars.
 		// Registry sessions are skipped after the limit: they count toward it.
@@ -809,6 +813,39 @@ func (s *Service) dropIfEmpty(ses *session) {
 // Busy reports whether any session's engine is doing something a restart
 // would cut short.
 func (s *Service) Busy() bool { return len(s.Waiting()) > 0 }
+
+// HelloBusy is Busy for hello's reply, within listWait: Busy asks every
+// session under its lock, and a session whose lock is held made every hello
+// — the first thing each client says, and the watchdog's probe — wait with
+// it. Past the wait it says busy (an upgrade waits; the truth comes with
+// the next hello), and the one Busy under way is shared, not repeated.
+func (s *Service) HelloBusy() bool {
+	b := &s.helloBusy
+	b.mu.Lock()
+	ch := b.pending
+	if ch == nil {
+		ch = make(chan struct{})
+		b.pending = ch
+		go func() {
+			busy := s.Busy()
+			b.mu.Lock()
+			b.last, b.pending = busy, nil
+			b.mu.Unlock()
+			close(ch)
+		}()
+	}
+	b.mu.Unlock()
+	t := time.NewTimer(listWait)
+	defer t.Stop()
+	select {
+	case <-ch:
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return b.last
+	case <-t.C:
+		return true
+	}
+}
 
 // all is every session, copied out: a session's own lock is never taken
 // under s.mu (session.exited takes them the other way round).
