@@ -322,9 +322,21 @@ type detectAnswer struct {
 	Updates  *UpdatesSummary `json:"updates,omitempty"` // updates.go
 }
 
+// installStatus is the managed dun's install, if one was asked for.
+func (s *Server) installStatus() *InstallStatus {
+	s.dmu.Lock()
+	defer s.dmu.Unlock()
+	if s.det == nil || s.det.install.State == "" {
+		return nil
+	}
+	in := s.det.install
+	return &in
+}
+
 // fillDetection adds the detection's view to /agents' answer: each served
-// agent's row, the default first; what failed; the install.
-func (s *Server) fillDetection(ctx context.Context, ans *agentsAnswer) {
+// agent's row, the default first; what failed; the install (inst, read by
+// the caller before it listed the agents).
+func (s *Server) fillDetection(ctx context.Context, ans *agentsAnswer, inst *InstallStatus) {
 	rows, def, on := s.detected(ctx)
 	if !on {
 		return
@@ -360,11 +372,8 @@ func (s *Server) fillDetection(ctx context.Context, ans *agentsAnswer) {
 	s.dmu.Lock()
 	at := s.det.at
 	ans.Detected = &at
-	if s.det.install.State != "" {
-		in := s.det.install
-		ans.Install = &in
-	}
 	s.dmu.Unlock()
+	ans.Install = inst
 	st := &AgentSetup{}
 	if m := s.managed; m != nil && len(m.Keys) > 0 && m.ManifestURL != "" {
 		st.Install = []string{"dun"}

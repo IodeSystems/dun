@@ -9,6 +9,7 @@ import (
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // execDispatcher wires withExec the way servers_runtime does, over a REAL
@@ -119,10 +120,14 @@ func TestHostShell_DonationFreesTheShellForTheNextCommand(t *testing.T) {
 
 	promote := make(chan struct{})
 	done := make(chan ExecResult, 1)
+	// The shell reports its process group as it takes the command, holding
+	// the shell: from then the command is the shell's.
+	holding := make(chan int, 1)
+	ctx := withPGIDSink(context.Background(), func(pgid int) { holding <- pgid })
 	go func() {
-		done <- hs.RunPromotable(context.Background(), "sleep 3; echo slow-done", nil, promote)
+		done <- hs.RunPromotable(ctx, "sleep 3; echo slow-done", nil, promote)
 	}()
-	time.Sleep(200 * time.Millisecond) // let it reach the read loop
+	testwait.Recv(t, "the command in the shell", 10*time.Second, holding)
 	close(promote)
 
 	start := time.Now()

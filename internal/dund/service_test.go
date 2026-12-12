@@ -177,9 +177,14 @@ func TestStopDoesNotRestartAndASendStartsAgain(t *testing.T) {
 	if st := next(t, sub, "engine").Payload.(*proto.EngineState); st.State != "stopped" {
 		t.Fatalf("stop: %+v", st)
 	}
-	time.Sleep(5 * restartDelay)
-	if n := len(sp.spawnArgs()); n != 1 || svc.List(alice)[0].Running {
-		t.Fatalf("restarted after a stop: %d spawns", n)
+	// exited decides on the restart as it logs the engine's end: a stopped
+	// engine is logged "stopped", one to restart "restarting" and a timer.
+	restarting := hasEvent(logEvents(t, ses), func(ev proto.Event) bool {
+		st, ok := ev.Payload.(*proto.EngineState)
+		return ok && st.State == "restarting"
+	})
+	if n := len(sp.spawnArgs()); n != 1 || restarting != 0 || svc.List(alice)[0].Running {
+		t.Fatalf("restarted after a stop: %d spawns, %d restarting", n, restarting)
 	}
 	_ = ses.send(proto.NewCommand("", &proto.User{Content: "again"}))
 	next(t, sub, "message")
@@ -329,15 +334,32 @@ func TestForgetRemovesTheSession(t *testing.T) {
 	}
 }
 
+// waitStarted waits for the fake engine's startup events (it ends them
+// with ready) to have been tracked: the log gets each after track.
+func waitStarted(t *testing.T, ses *session) {
+	t.Helper()
+	waitFor(t, func() bool {
+		return hasEvent(logEvents(t, ses), func(ev proto.Event) bool { _, ok := ev.Payload.(*proto.Ready); return ok }) > 0
+	})
+}
+
+// quietFor puts the session's last activity d in the past, as d of quiet
+// would: idle measures the time since it.
+func quietFor(ses *session, d time.Duration) {
+	ses.actMu.Lock()
+	ses.lastActive = time.Now().Add(-d)
+	ses.actMu.Unlock()
+}
+
 // An engine nobody follows and nothing occupies is stopped; one in a turn,
 // asking, or followed is not.
 func TestIdleEnginesStop(t *testing.T) {
 	svc, _, _ := newSvc(t)
 	id, _ := svc.Create(alice, t.TempDir(), nil, "")
 	ses, _ := svc.Get(alice, id)
-	time.Sleep(20 * time.Millisecond) // the fake's startup events land
+	waitStarted(t, ses)
 	d := 10 * time.Millisecond
-	time.Sleep(2 * d)
+	quietFor(ses, 2*d)
 	if !ses.idle(d) {
 		t.Fatal("an unfollowed, unoccupied engine should be idle")
 	}
@@ -349,7 +371,7 @@ func TestIdleEnginesStop(t *testing.T) {
 	for _, busy := range []any{&proto.Turn{Kind: "user"}, &proto.Ask{Question: "?"},
 		&proto.Jobs{Jobs: []proto.JobInfo{{State: "running"}}}, &proto.Agents{Agents: []proto.AgentInfo{{State: "running"}}}} {
 		ses.track(proto.NewEvent(busy))
-		time.Sleep(2 * d)
+		quietFor(ses, 2*d)
 		if ses.idle(d) {
 			t.Errorf("idle during %T", busy)
 		}
@@ -360,7 +382,7 @@ func TestIdleEnginesStop(t *testing.T) {
 	}
 	ses.track(proto.NewEvent(&proto.Turn{Kind: "user"}))
 	ses.track(proto.NewEvent(&proto.Done{}))
-	time.Sleep(2 * d)
+	quietFor(ses, 2*d)
 	if !ses.idle(d) {
 		t.Error("after done it is idle again")
 	}
@@ -373,7 +395,7 @@ func TestIdleFollowsTurnState(t *testing.T) {
 	svc, _, _ := newSvc(t)
 	id, _ := svc.Create(alice, t.TempDir(), nil, "")
 	ses, _ := svc.Get(alice, id)
-	time.Sleep(20 * time.Millisecond) // the fake's startup events land
+	waitStarted(t, ses)
 	d := 10 * time.Millisecond
 	state := func(phase string) *proto.TurnState {
 		return &proto.TurnState{Phase: phase, Queued: []proto.QueuedMsg{}}
@@ -381,20 +403,20 @@ func TestIdleFollowsTurnState(t *testing.T) {
 	ses.track(proto.NewEvent(state(proto.PhaseIdle)))
 	ses.track(proto.NewEvent(&proto.Turn{Kind: "user"}))
 	ses.track(proto.NewEvent(&proto.Ask{Question: "?"}))
-	time.Sleep(2 * d)
+	quietFor(ses, 2*d)
 	if !ses.idle(d) {
 		t.Fatal("raw events said busy after turn_state said idle")
 	}
 	for _, phase := range []string{proto.PhaseWorking, proto.PhaseWaitingAnswer, proto.PhaseInterrupting, proto.PhaseRetrying} {
 		ses.track(proto.NewEvent(state(phase)))
 		ses.track(proto.NewEvent(&proto.Done{})) // ignored: turn_state owns it
-		time.Sleep(2 * d)
+		quietFor(ses, 2*d)
 		if ses.idle(d) {
 			t.Errorf("idle while %s", phase)
 		}
 	}
 	ses.track(proto.NewEvent(state(proto.PhaseIdle)))
-	time.Sleep(2 * d)
+	quietFor(ses, 2*d)
 	if !ses.idle(d) {
 		t.Error("turn_state idle, but not idle")
 	}
@@ -404,7 +426,7 @@ func TestIdleFollowsTurnState(t *testing.T) {
 	ses.running = true
 	ses.mu.Unlock()
 	ses.track(proto.NewEvent(&proto.Turn{Kind: "user"}))
-	time.Sleep(2 * d)
+	quietFor(ses, 2*d)
 	if ses.idle(d) {
 		t.Error("an engine without turn_state: its turn event no longer counts")
 	}

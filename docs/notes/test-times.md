@@ -101,3 +101,140 @@ What a parallel test may not do (parallel_test.go says it too):
   TestSessionIndex_StartSyncsExistingFolds).
 - Share a session id: it names TMPDIR/dun-<id> (and ctl.sock),
   dun-jobs/<id> and dun-plans/<id>; testSessionFile makes it unique.
+
+## No builds in tests (2026-12-11)
+
+Carl: "We should NOT build binaries in test. Running a binary for artifact
+conformance seems normal." No `_test.go` runs the go command now. What the
+tests built, tools/testfixtures builds into `$DUN_TEST_FIXTURES` (default
+tmp/testfixtures), with the same flags: the static dun (cmd/dun's testDun,
+harness's dunctl), the adoption test's v9.9.1/v9.9.2, the cross-build pair
+(old, and a copy of the tree with proto.Version+1), internal/update's six
+tiny-module builds, internal/acpgw's fake duns and source build, cmd/dun's
+go-installed fake tool. A test waits for the one it runs
+(internal/testfixture: `Path`, `Copy`, `Fact`), and fails on a build error,
+a missing fixture, a dead build, or a fixture older than the module's Go
+source or built by another toolchain (its .ok's go= fact against the
+test's runtime.Version).
+
+The cache: go test keys a result on the size and mtime of every file the
+test opened or stat'ed inside the module. The first cut cleared the dir
+and rewrote every fixture each run, so cmd/dun, the harness shards and
+acpgw never showed "(cached)". Now the dir is kept; each fixture is still
+built every run (the build cache makes that mostly links) but put in place
+only if its bytes differ, and its .ok rewritten only if the facts differ or
+it is older than the newest Go source. The builds are reproducible for
+that: sources at the same path each run, git commits at a fixed date. A
+test whose fixture is fresh reads just NAME.ok (and runs or copies NAME),
+never .building or .err, and testfixture.NewestSource lists the module
+through syscall, not os, so the walk is not recorded (its directories'
+entries, .git and tmp/ among them, change all the time); a source change
+that matters reaches the test as its rewritten .ok. A source edit rewrites
+every .ok, so the fixture packages run once more after one.
+
+Concurrent, not first: make test (and test-pkg, test-changed, test-pinned)
+marks the dir `.building` and runs the fixture build as one more parallel
+step beside go test. The build is about 25 s under load
+40-50 (five dun links, the rest small); the packages that run none of the
+fixtures never wait for it, and go test spends that time compiling. The
+two-worktree guard went the same way: it runs go test, so it is
+tools/two-worktrees.sh, another parallel step
+(two-worktree-suite-guard.md); 45 s alone at load 40.
+
+`go test -count=1` of the packages, before (ed72448f, builds in the tests)
+and after (fixtures built beforehand), one run each, same box:
+
+| package | load (1 min) | before wall (s) | after wall (s) |
+|---|---|---:|---:|
+| cmd/dun | 55 / 39 | 68.1 (test 41.7) | 23.0 (test 16.8) |
+| internal/update | 74 / 37 | 2.6 | 1.2 |
+| internal/acpgw | 72 / 36 | 48.1 (test 44.0) | 41.8 (test 37.5) |
+
+cmd/dun's "before" also held the two-worktree guard's two inner suites.
+
+## make test side by side, no sleeps, the local gate (2026-12-11)
+
+Carl: "can we perhaps look into improving test time?", then "we want to
+drop out all time.Sleep" and "stop running the full suite twice per local
+gate". Same 24-core box, shared with other sessions; loads are the 1-minute
+average at the start and end of each run.
+
+**make test, by step** (before: 344af01b, the steps one after another;
+after: tools/parallel.sh, every step at once, each step's time as printed):
+
+| step | before (s) | after, uncached (s) | after, warm (s) |
+|---|---:|---:|---:|
+| go build ./... | 5.2 | 17 (beside the rest) | 8 |
+| go vet ./... | 3.2 | 38 | 3 |
+| GOOS=darwin go vet ./... | 14.2 | 39 | 3 |
+| go test (tools/gotest.sh) | 138.6 (load 57-60), 97.6 (load 42) | 63 | 47 |
+| test fixtures (tools/testfixtures) | (built inside the tests) | 46 | 9 |
+| two-worktree guard | (a test: 31-38) | 73 | 57 |
+| ttyrec vet + test | 1.9 | 2 | 1 |
+| **make test wall** | **about 122-163** | **73** (load 35-52, one acpgw flake, fixed since) | **57** (load 59) |
+
+The go test step alone, uncached (`tools/gotest.sh -count=1`, fixtures
+built): 34 s at load 47-58, against 138.6 s and 97.6 s before. The
+two-worktree guard is now the long pole (an aw4 issue).
+
+**make test-pinned**: was the whole make test again under the pins. Now the
+24 packages that reach the pinned tools (tools/pinned-pkgs.sh), with
+DUN_POLY_LSP_MCP and DUN_RAGLIT but not PATH: 37-44 s the first time
+(load 33-71), 8.5 s the second (every package "(cached)").
+
+**The slowest tests before, and after** (`-count=1`; before at load 57-60
+and 42; after at load 47-58):
+
+| test | package | before (s) | after (s) | what changed |
+|---|---|---:|---:|---|
+| TestGeneratedModulesAgree | mcpx/crosscheck | 49.8 / 35.9 | package 4.1 | the 63 language pairs run in parallel subtests |
+| TestTwoWorktreesRunTheSuiteAtOnceAndBothPass | cmd/dun | 38.5 / 31.2 | (a make step) | tools/two-worktrees.sh; no go tool in a test |
+| TestTestListDegradesWhenToolchainsMissing | tools/testlist | 33.9 / 5.7 | 8.9 | in-process entry, C compiler kept on the go-only PATH |
+| TestCrossBuildHandshake | cmd/dun | 25.6 / 5.4 | 1.0 | binaries from the fixtures |
+| TestAdoptAcrossDundReexec | cmd/dun | 15.1 / 8.1 | 3.8 | fixtures; waits on the engine and socket |
+| TestCLI_BareWordIsRefused (and the other CLI tests) | cmd/dun | 10.5 / 4.3 | 0.07 | the dun binary from the fixtures |
+| TestMode_InstanceSetterByOnScope | harness | 10.1 / 9.3 | 4.5 | server readiness polled from 5 ms, not 200 |
+| TestTestListCoversNonGoCorpus | tools/testlist | 7.8 / 6.8 | 6.8 | (the listing itself: go test -list of the module) |
+| TestSourceGate | dund | 6.2 / 6.2 | 0.04 | an injected clock, not two 3 s sleeps |
+| TestTier_NoTiersUnchanged | harness | 5.6 / 5.8 | 5.8 | not looked into |
+| TestInstallScript | relay | 5.8 / 5.1 | 7.3 | not looked into (load) |
+| Test_RecapCLI_FoldAtBashResult | harness | 5.5 / 5.7 | 0.17 | the dunctl binary from the fixtures |
+| TestAgentExit | acpgw | 5.1 / 5.1 | 0.05 | waits on agent_exited, not a 5 s poll that never held |
+| TestBrowserProfiles | acpgw | 5.1 / 3.2 | 5.1 | a real headless Chrome |
+| TestManagedDun | acpgw | 0.4 (flaked 3 in 30) | 0.7 (60 of 60) | install status read before the agent list |
+
+**What changed, and why each is safe:**
+- Steps side by side: the build, the vets and go test only read the tree and
+  share the go build cache, which is safe for concurrent go commands.
+- Shards (tools/gotest.sh): internal/harness in 4 processes and acpgw in 3,
+  each a `-run` share of the package's tests from `go test -list`. Every
+  test still runs once; serial tests stay serial within their process, and
+  each process has its own TestMain home.
+- No time.Sleep in a test (248 gone, 4 allowed in
+  tools/testlint/allow.txt with why): each waits for what it meant. Where
+  a test proved nothing happened, it now has a sync point first. The
+  product gained only test hooks that do nothing unless a test sets them
+  (a clock var, a done channel's accessor, an atomic pass counter).
+  Several tests got stronger: TestServerLog_StderrAsItComes had checked
+  after the start returned; the turn clock is checked at the exact instant.
+- No go tool in a test: the fixtures are built with the flags the tests used;
+  a fixture is used only when it is newer than the module's source and
+  built by this toolchain, so a stale binary is never run.
+- Caching: a fixture rebuilt to the same bytes is left alone, so go test's
+  cache holds (it keys a result on the mtime and size of what the test
+  read); test-pinned no longer changes PATH.
+- Flakes fixed event-driven: TestManagedDun, TestMuxRefusesEvenIDsAndBadFrames,
+  TestBrowserVideo, TestInviteOnly (relay counted a refusal after closing),
+  TestLoopbackOnly (a fake that answered before the request).
+
+**The local gate** is make test-changed (changed packages and importers,
+then the new or changed tests with -count=5) and make test-pinned. The
+full suite is CI's, on the tagged commit (make test-pinned-all locally).
+
+**Engine start** (not a test, but measured with the same tools): an engine
+against a fake provider started in 0.36-0.50 s, and in 0.97-1.08 s when
+the provider adds 50 ms per request; now 0.17-0.24 s and 0.18-0.27 s.
+`dun -p` to its first chat request: 0.93-1.05 s → 0.29-0.40 s at 50 ms.
+What went: 81 of 93 git runs (project.Roots' cache), and 15 provider probes
+made one after another (now in parallel, /props read once a process:
+startup-probes.md).

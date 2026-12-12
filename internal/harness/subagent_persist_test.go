@@ -10,6 +10,7 @@ import (
 
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/mcpserver"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // Persist carries the sub-agents: a persisted root's resume restarts the
@@ -80,13 +81,7 @@ func spawnKidOn(t *testing.T, h *Harness, prompt, model string) *subAgent {
 // waitRunning waits until r has been asked for a round.
 func waitRunning(t *testing.T, r *scriptRunner) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for r.calls() == 0 {
-		if time.Now().After(deadline) {
-			t.Fatal("the child never asked its model")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testwait.Until(t, "the child to ask its model", 10*time.Second, func() bool { return r.calls() > 0 })
 }
 
 func agentStates(h *Harness) map[int]string {

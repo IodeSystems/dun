@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/mcpserver"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 func TestServerLog_CommandLineHidesCredentials(t *testing.T) {
@@ -92,18 +93,29 @@ func TestServerLog_StderrAsItComes(t *testing.T) {
 		Workspace: t.TempDir(),
 		Servers: []mcpserver.Server{{ID: mcpserver.ServerDocs, Command: "sh", Timeout: 3, Autostart: true,
 			Args: []string{"-c", "echo 'warming up' >&2; sleep 2"}}},
+		// Start returns at once, the start still in flight: the log is
+		// read while it is.
+		Waits: Waits{ServerGrace: time.Millisecond},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	for deadline := time.Now().Add(1500 * time.Millisecond); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+	// The line is in the log while the start is in flight: the marker is
+	// read before the log, so a line seen then was there during the start.
+	var during bool
+	if testwait.Within(10*time.Second, func() bool {
+		starting := h.isStarting(mcpserver.ServerDocs)
 		st, _ := serverState(h, mcpserver.ServerDocs)
 		for _, l := range st.Log {
 			if l.Stderr && l.Text == "warming up" {
-				return
+				during = starting
+				return true
 			}
 		}
+		return false
+	}) && during {
+		return
 	}
 	st, _ := serverState(h, mcpserver.ServerDocs)
 	t.Errorf("no stderr line while it starts:\n%s", logText(st))
@@ -114,7 +126,8 @@ func TestServerLog_ASlowStartSaysItIsStillAtIt(t *testing.T) {
 	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
-	lsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeSlowEnv+"=1200")
+	gate, openGate := fakeGate(t) // slow until the log says it is still at it
+	lsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp", gate)
 	h, err := Start(context.Background(), Config{
 		Workspace: ws, Client: &scriptRunner{}, Waits: Waits{StillEvery: 200 * time.Millisecond},
 		Servers: []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Args: []string{"mcp", "--root", ws}, Timeout: 20, Autostart: true}},
@@ -125,11 +138,16 @@ func TestServerLog_ASlowStartSaysItIsStillAtIt(t *testing.T) {
 	defer h.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	h.WaitServers(ctx)
-	st, _ := serverState(h, mcpserver.ServerCode)
-	if log := logText(st); !strings.Contains(log, "still waiting for") || !strings.Contains(log, "of the 20s timeout") {
+	var log string
+	if !testwait.Within(15*time.Second, func() bool {
+		st, _ := serverState(h, mcpserver.ServerCode)
+		log = logText(st)
+		return strings.Contains(log, "still waiting for") && strings.Contains(log, "of the 20s timeout")
+	}) {
 		t.Errorf("log:\n%s", log)
 	}
+	openGate()
+	h.WaitServers(ctx)
 }
 
 // Switched off while it starts, a server stops starting: the off does not
@@ -143,17 +161,14 @@ func TestServerLog_OffWhileStartingStopsTheStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	slow, _ := fakeBin(t, "slow-mcp", "poly-lsp", fakeSlowEnv+"=20000")
+	gate, _ := fakeGate(t) // never opened: it never answers
+	slow, _ := fakeBin(t, "slow-mcp", "poly-lsp", gate)
 	added := make(chan error, 1)
 	go func() {
 		_, err := h.AddServer(context.Background(), mcpserver.Spec{ID: "slow", Command: slow, Args: []string{"mcp", "--root", ws}, Timeout: 30})
 		added <- err
 	}()
-	for deadline := time.Now().Add(5 * time.Second); !h.isStarting("slow"); time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the start never began")
-		}
-	}
+	testwait.Until(t, "the start to begin", 5*time.Second, func() bool { return h.isStarting("slow") })
 	off := false
 	t0 := time.Now()
 	if _, err := h.SetServerOn(context.Background(), "slow", mcpserver.ScopeGlobal, &off); err != nil {

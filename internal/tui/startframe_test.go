@@ -8,6 +8,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // The first frame does not wait for the session. Live, a new engine took
@@ -43,7 +45,7 @@ func TestFirstFrame_DrawsBeforeTheAttachAnswers(t *testing.T) {
 	e := newEmu(w, h)
 	fed := 0
 	var screen string
-	for time.Since(t0) < 3*time.Second {
+	testwait.Within(3*time.Second, func() bool {
 		b := out.bytes()
 		if len(b) > fed {
 			e.feed(t, b[fed:])
@@ -54,11 +56,8 @@ func TestFirstFrame_DrawsBeforeTheAttachAnswers(t *testing.T) {
 			rows = append(rows, e.row(i))
 		}
 		screen = strings.Join(rows, "\n")
-		if strings.Contains(screen, "starting session…") {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		return strings.Contains(screen, "starting session…")
+	})
 	if !strings.Contains(screen, "starting session…") {
 		t.Fatalf("no first frame naming the wait within 3s:\n%s", screen)
 	}

@@ -367,6 +367,7 @@ func (h *Harness) mcpxReady(ctx context.Context, id string) (mcpserver.Server, e
 	}
 	o := h.mcpxOwner(id)
 	mgr := o.mgrFor(id)
+	wait := pollBackoff()
 	for {
 		if mgr.ServerReady(id) {
 			return s, nil
@@ -377,7 +378,7 @@ func (h *Harness) mcpxReady(ctx context.Context, id string) (mcpserver.Server, e
 		select { // another start is in flight: wait for it
 		case <-ctx.Done():
 			return s, mcpxErr(protocol.CodeTimeout, id+" is still starting", nil)
-		case <-time.After(100 * time.Millisecond):
+		case <-time.After(wait()):
 		}
 	}
 	if !mgr.ServerReady(id) {

@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // queuedText is the harness's queued notices, one per line.
@@ -20,14 +22,7 @@ func queuedText(h *Harness) string {
 // wait polls f for up to 10s.
 func wait(t *testing.T, what string, f func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		if f() {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatalf("timed out: %s", what)
+	testwait.Until(t, what, 10*time.Second, f)
 }
 
 // dunctl bash ls and monitor through the socket: the line, the jobs tool's

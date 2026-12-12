@@ -1,12 +1,12 @@
 package main
 
 import (
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -30,35 +30,71 @@ func repoRoot(t *testing.T) string {
 	}
 }
 
-// runEntry runs the entry point against the real checkout and returns
-// stdout, stderr and the exit status. pathEnv, when non-empty, replaces
-// PATH for the run (to make a toolchain unreachable).
-func runEntry(t *testing.T, root, pathEnv string) (string, string, int) {
+// runEntry runs the entry point (list, in-process: a test does not build
+// the tool with `go run`) against the real checkout and returns stdout,
+// stderr and the exit status, with PATH as it is.
+func runEntry(t *testing.T, root string) (string, string, int) {
 	t.Helper()
-	cmd := exec.Command("go", "run", ".", "-root", root)
-	cmd.Dir = filepath.Join(root, "tools", "testlist")
-	if pathEnv != "" {
-		var env []string
-		for _, e := range os.Environ() {
-			if !strings.HasPrefix(e, "PATH=") {
-				env = append(env, e)
+	r := entry(root)
+	return r.stdout, r.stderr, r.code
+}
+
+// entryRun is one run of the entry point.
+type entryRun struct {
+	stdout, stderr string
+	code           int
+}
+
+// fullPath is the run with the box's PATH, made once: two tests read the
+// same listing. Each run is a `go test ./... -list` of the whole module
+// (every test binary linked), 7-9 s under load, and the three tests ran
+// one after another (docs/notes/test-times.md, 2026-12-11).
+var fullPath struct {
+	once sync.Once
+	r    entryRun
+}
+
+// runEntryFullPath is runEntry with the box's PATH, run once a test run.
+// Its callers are parallel tests: they run after every serial one, so
+// after the PATH change of the one that makes the toolchains missing.
+func runEntryFullPath(t *testing.T, root string) (string, string, int) {
+	t.Helper()
+	fullPath.once.Do(func() { fullPath.r = entry(root) })
+	return fullPath.r.stdout, fullPath.r.stderr, fullPath.r.code
+}
+
+func entry(root string) entryRun {
+	var stdout, stderr strings.Builder
+	code := list(root, &stdout, &stderr)
+	return entryRun{stdout: stdout.String(), stderr: stderr.String(), code: code}
+}
+
+// goOnlyPath is a PATH of one temp dir holding the go command and the C
+// compilers go may use (CC, or gcc, clang and cc, whichever are on PATH),
+// nothing else: python3, node and jest are not on it. The C compiler is
+// there so the listing's builds are the ones this run's go test made:
+// without it cgo is off, and every package of the module compiled again,
+// under keys of its own (34 s of the package's 51, 2026-12-11). They are
+// found by name, not by asking `go env CC`: a test does not run the go
+// command.
+func goOnlyPath(t *testing.T, goBin string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Symlink(goBin, filepath.Join(dir, "go")); err != nil {
+		t.Fatal(err)
+	}
+	ccs := []string{"gcc", "clang", "cc"}
+	if cc := os.Getenv("CC"); cc != "" && !strings.ContainsAny(cc, " /") {
+		ccs = []string{cc}
+	}
+	for _, cc := range ccs {
+		if p, err := exec.LookPath(cc); err == nil {
+			if err := os.Symlink(p, filepath.Join(dir, cc)); err != nil {
+				t.Fatal(err)
 			}
 		}
-		cmd.Env = append(env, "PATH="+pathEnv)
 	}
-	var stdout, stderr strings.Builder
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	code := 0
-	if err != nil {
-		var ee *exec.ExitError
-		if !errors.As(err, &ee) {
-			t.Fatalf("running the entry point: %v\nstderr:\n%s", err, stderr.String())
-		}
-		code = ee.ExitCode()
-	}
-	return stdout.String(), stderr.String(), code
+	return dir
 }
 
 // The shapes every stdout line must have: a bare Go identifier, a Python
@@ -76,8 +112,9 @@ var (
 // and (when the TS toolchain is installed) at least one jest test under
 // mobile/ — with nothing on stdout that is not a test name.
 func TestTestListCoversNonGoCorpus(t *testing.T) {
+	t.Parallel() // the listing it reads is shared
 	root := repoRoot(t)
-	stdout, stderr, code := runEntry(t, root, "")
+	stdout, stderr, code := runEntryFullPath(t, root)
 	if code != 0 {
 		t.Fatalf("exit status %d, want 0\nstderr:\n%s", code, stderr)
 	}
@@ -124,13 +161,17 @@ func TestTestListCoversNonGoCorpus(t *testing.T) {
 // the Go toolchain on PATH: the Python and jest sections must degrade with
 // a stderr note, exit status must stay 0, and stdout must hold nothing but
 // Go test names — no note may leak onto the name stream.
+//
+// Serial: the entry point runs in this process, so the PATH it sees is the
+// process's (t.Setenv).
 func TestTestListDegradesWhenToolchainsMissing(t *testing.T) {
 	root := repoRoot(t)
 	goBin, err := exec.LookPath("go")
 	if err != nil {
 		t.Skip("go not found")
 	}
-	stdout, stderr, code := runEntry(t, root, filepath.Dir(goBin))
+	t.Setenv("PATH", goOnlyPath(t, goBin))
+	stdout, stderr, code := runEntry(t, root)
 	if code != 0 {
 		t.Fatalf("exit status %d with the other toolchains missing, want 0\nstderr:\n%s", code, stderr)
 	}

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/dund"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -166,15 +167,13 @@ func TestAskBuilds(t *testing.T) {
 	// create's ack: the list may come before it (test-pinned, 2026-12-10).
 	var hello *proto.HelloReply
 	var list []proto.SessionSummary
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+	testwait.Within(10*time.Second, func() bool {
 		hello, list, err = askBuilds(l.socket())
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(list) != 1 || list[0].Engine != "" || time.Now().After(deadline) {
-			break
-		}
-	}
+		return len(list) != 1 || list[0].Engine != ""
+	})
 	if hello.Version != "v-dund" {
 		t.Fatalf("dund's build: %q", hello.Version)
 	}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/agentkit/llm"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // runningChild starts a child on step 1 whose first round waits for
@@ -40,18 +41,14 @@ func runningChild(t *testing.T) (h *Harness, release chan struct{}, second *[]ll
 
 func secondText(t *testing.T, h *Harness, mu *sync.Mutex, second *[]llm.Message) string {
 	t.Helper()
-	for i := 0; ; i++ {
+	var got string
+	testwait.Until(t, "the child's second round", 5*time.Second, func() bool {
 		mu.Lock()
-		got := llmText(*second)
-		mu.Unlock()
-		if got != "" {
-			return got
-		}
-		if i == 500 {
-			t.Fatal("the child had no second round")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		defer mu.Unlock()
+		got = llmText(*second)
+		return got != ""
+	})
+	return got
 }
 
 // M3: a running child hears that its step's done when changed (the main

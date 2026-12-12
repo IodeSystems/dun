@@ -285,6 +285,11 @@ func (s *Server) serveAgents(w http.ResponseWriter, r *http.Request) {
 func (s *Server) agentsAnswer(ctx context.Context) agentsAnswer {
 	home, _ := os.UserHomeDir()
 	out := agentsAnswer{RFDRevision: RFDRevision, Host: s.Name, Home: home, Agents: []AgentInfo{}, Version: s.Version, Release: s.Release}
+	// The install's state is read before the agents: an install serves its
+	// agent (a detection) before it says it is done, so "done" then lists
+	// the agent. Read after, a "done" could come with a list taken before
+	// the agent was served (TestManagedDun failed so, 3 runs in 30).
+	inst := s.installStatus()
 	for _, a := range s.agentList() {
 		if a.isGone() {
 			continue // kept for its sessions; not offered
@@ -298,7 +303,7 @@ func (s *Server) agentsAnswer(ctx context.Context) agentsAnswer {
 		info.Dun = dunModelStatus(a.cfg)
 		out.Agents = append(out.Agents, info)
 	}
-	s.fillDetection(ctx, &out)
+	s.fillDetection(ctx, &out, inst)
 	out.Updates = s.updatesSummary(ctx)
 	return out
 }

@@ -4,6 +4,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // tierHarness is a session whose ClientFor records what a child
@@ -41,15 +43,11 @@ func runStep(t *testing.T, h *Harness, effort string, extra map[string]any) {
 
 func askedOnce(t *testing.T, asked *[]askedFor, mu *sync.Mutex) []askedFor {
 	t.Helper()
-	for range 500 {
+	testwait.Within(5*time.Second, func() bool {
 		mu.Lock()
-		n := len(*asked)
-		mu.Unlock()
-		if n > 0 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		defer mu.Unlock()
+		return len(*asked) > 0
+	})
 	mu.Lock()
 	defer mu.Unlock()
 	return append([]askedFor(nil), *asked...)

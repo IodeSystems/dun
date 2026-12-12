@@ -8,6 +8,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/oauth"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // slowDundHarness has two OAuth servers whose dund status call blocks for
@@ -27,6 +28,14 @@ func slowDundHarness(t *testing.T, hold time.Duration, calls *atomic.Int32) *Har
 		return oauth.Result{Status: oauth.Status{LoggedIn: true, Fresh: true}}, nil
 	}
 	return h
+}
+
+// authSettled is whether no auth refresh is in flight and n servers' states
+// are kept.
+func authSettled(h *Harness, n int) bool {
+	h.authMu.Lock()
+	defer h.authMu.Unlock()
+	return len(h.authFlight) == 0 && len(h.authCache) == n
 }
 
 // Servers returns within the wait when dund hangs, and the auth column
@@ -49,7 +58,7 @@ func TestServers_AuthDoesNotBlockOnSlowDund(t *testing.T) {
 			t.Errorf("%s: first call %q", s.ID, s.Auth)
 		}
 	}
-	time.Sleep(900 * time.Millisecond)
+	testwait.Until(t, "the auth refreshes", 10*time.Second, func() bool { return authSettled(h, 2) })
 	for _, s := range h.Servers() {
 		if s.Auth != "oauth: logged in" {
 			t.Errorf("%s: later call %q", s.ID, s.Auth)
@@ -71,7 +80,9 @@ func TestServers_AuthRefreshShared(t *testing.T) {
 	for range 5 {
 		<-done
 	}
-	time.Sleep(800 * time.Millisecond)
+	// The callers' refreshes go on after they return: once none is in
+	// flight, every dund call they made is counted.
+	testwait.Until(t, "the auth refreshes", 10*time.Second, func() bool { return authSettled(h, 2) })
 	if n := calls.Load(); n != 2 {
 		t.Errorf("dund asked %d times for 2 servers by 5 callers", n)
 	}

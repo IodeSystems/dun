@@ -9,6 +9,7 @@ import (
 
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/mcpserver"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // exiterHarness is a session running the fake "exiter" as server ex.
@@ -134,14 +135,9 @@ func TestRestart_DuringInFlightStart(t *testing.T) {
 	ctx := context.Background()
 	// The window: running, tools not listed (the in-flight start is in
 	// waitServerTools, and stays there while the gate is shut).
-	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the server never came up")
-		}
-		if h.mgr.ServerStarted(mcpserver.ServerCode) && h.isStarting(mcpserver.ServerCode) {
-			break
-		}
-	}
+	testwait.Until(t, "the server to come up", 30*time.Second, func() bool {
+		return h.mgr.ServerStarted(mcpserver.ServerCode) && h.isStarting(mcpserver.ServerCode)
+	})
 	// The old start says why it stopped: the restart, not its timeout.
 	cancelled := func() bool {
 		for _, l := range h.ServerLog(mcpserver.ServerCode) {
@@ -161,17 +157,15 @@ func TestRestart_DuringInFlightStart(t *testing.T) {
 	atGate := make(chan seen, 1)
 	go func() {
 		defer openGate()
-		for countStarts(log) < 2 || !cancelled() {
-			if time.Since(t0) > limit {
-				atGate <- seen{}
-				return
-			}
-			time.Sleep(10 * time.Millisecond)
+		if !testwait.Within(limit-time.Since(t0), func() bool { return countStarts(log) >= 2 && cancelled() }) {
+			atGate <- seen{}
+			return
 		}
 		// The cancelled start clears its marker on its way out, just after
-		// it logs; give it that moment.
-		time.Sleep(100 * time.Millisecond)
-		atGate <- seen{cancelled: true, marker: h.isStarting(mcpserver.ServerCode)}
+		// it logs: the new start's marker must outlast that moment (the new
+		// start is held at the gate, so nothing else clears it).
+		cleared := testwait.Within(100*time.Millisecond, func() bool { return !h.isStarting(mcpserver.ServerCode) })
+		atGate <- seen{cancelled: true, marker: !cleared}
 	}()
 	if _, changed, err := h.SetIndexExclude(ctx, mcpserver.ServerCode, ".claude/worktrees/", true); err != nil || !changed {
 		t.Fatalf("SetIndexExclude: changed=%v %v", changed, err)

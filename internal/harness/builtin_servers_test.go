@@ -22,6 +22,7 @@ import (
 	"github.com/iodesystems/agentkit/llm"
 
 	"github.com/iodesystems/dun/internal/mcpserver"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // startFakeRaglit starts a harness on ws whose raglit is the fake, with the
@@ -57,19 +58,16 @@ func startFakeRaglitRag(t *testing.T, ws string, start bool, rag RagLink, others
 func logHas(t *testing.T, logPath, prefix string, parts ...string) string {
 	t.Helper()
 	var found string
-	deadline := time.Now().Add(10 * time.Second)
-	for found == "" {
+	look := func() bool {
 		for _, l := range fakeLog(logPath) {
 			if strings.HasPrefix(l, prefix) && containsAll(l, parts) {
 				found = l
 			}
 		}
-		if found == "" {
-			if time.Now().After(deadline) {
-				t.Fatalf("no %q line with %q in the log:\n%s", prefix, parts, strings.Join(fakeLog(logPath), "\n"))
-			}
-			time.Sleep(20 * time.Millisecond)
-		}
+		return found != ""
+	}
+	if !testwait.Within(10*time.Second, look) {
+		t.Fatalf("no %q line with %q in the log:\n%s", prefix, parts, strings.Join(fakeLog(logPath), "\n"))
 	}
 	return found
 }

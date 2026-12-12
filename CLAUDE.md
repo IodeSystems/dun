@@ -12,10 +12,16 @@ this overrides the global Planning rule.
   docs/design.md, docs/decisions.md and the topic files beside them;
   docs/notes/ holds short answered questions.
 - Testing: while working, run `make test-changed` (the packages changed
-  vs main, BASE=… for another base, and the packages that import them) or
-  `make test-pkg P=./internal/tui/...`. Run the full `make test` once,
-  before a merge, and `make test-pinned` (tests against release/deps.json's
-  tools) before a merge or release. Timings: docs/notes/test-times.md.
+  vs main, BASE=… for another base, and the packages that import them;
+  then the new or changed tests again with -count=5) or
+  `make test-pkg P=./internal/tui/...`. The local gate before a merge is
+  `make test-changed` and `make test-pinned` (the packages that reach
+  release/deps.json's tools, against those pins); the full suite is CI's
+  run on main's commit before a tag (`make test` locally only when a change is
+  wide). A plain `go test` of a package that runs a built binary needs
+  `make test-fixtures` first; the make targets build them. No time.Sleep
+  and no go tool in a test (tools/testlint fails on both; wait with
+  internal/testwait). Timings: docs/notes/test-times.md.
 - A release: CI clean, then tag, then release from CI's commit. Push main,
   let ci.yml pass on that commit, then `make tag VERSION=vX.Y.Z` (it waits
   for and checks ci.yml, tags, starts release.yml, which builds from that

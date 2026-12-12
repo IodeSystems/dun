@@ -377,7 +377,10 @@ func (s *session) onIdle(ts *proto.TurnState) {
 	for _, q := range ts.Queued {
 		queued = append(queued, q.ID)
 	}
-	time.AfterFunc(settleWait, func() { s.settle(n, queued) })
+	time.AfterFunc(settleWait, func() {
+		s.settle(n, queued)
+		observed(s, "settled")
+	})
 }
 
 // settle: dun's engine idle, no question open, and no turn_state since

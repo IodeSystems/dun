@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
@@ -117,6 +118,9 @@ type upgrader struct {
 	// gen counts the hold's changes (proto.UpgradeHold.Gen): up when an
 	// upgrade becomes pending, and when it fails.
 	gen int64
+	// passes counts upgradeLoop's passes: a test waits on it to know the
+	// loop has looked again (nothing else says so when nothing changed).
+	passes atomic.Int64
 }
 
 func (u *upgrader) init() {
@@ -235,6 +239,7 @@ func (s *Service) upgradeLoop() {
 	first := true
 	var recordFailed time.Time // the first failed resume record
 	for {
+		s.up.passes.Add(1)
 		waiting := s.Waiting()
 		s.up.mu.Lock()
 		forced := s.up.now || time.Since(s.up.since) >= upgradeGrace

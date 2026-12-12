@@ -67,8 +67,9 @@ func TestWritePostEditDiagnostics(t *testing.T) {
 	diagTimeout = 100 * time.Millisecond
 	defer func() { diagTimeout = origTimeout }()
 
+	gate, _ := fakeGate(t) // never opened: the LSP hangs past the bound
 	slowLsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp",
-		fakeDiagRootEnv+"="+ws, fakeDiagSlowMs+"=500")
+		fakeDiagRootEnv+"="+ws, fakeDiagGateEnv+strings.TrimPrefix(gate, fakeGateEnv))
 	h.srvMu.Lock()
 	h.specs = []mcpserver.Server{{ID: mcpserver.ServerCode, Command: slowLsp, Autostart: true}}
 	h.srvMu.Unlock()

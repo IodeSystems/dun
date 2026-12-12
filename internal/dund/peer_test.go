@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -19,17 +20,19 @@ func init() {
 // prefix, and returns it.
 func waitRecord(t *testing.T, sp *fakeSpawner, prefix string) string {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
+	var got string
+	if !testwait.Within(3*time.Second, func() bool {
 		for _, r := range sp.received() {
 			if strings.HasPrefix(r, prefix) {
-				return r
+				got = r
+				return true
 			}
 		}
-		time.Sleep(5 * time.Millisecond)
+		return false
+	}) {
+		t.Fatalf("no %q among %q", prefix, sp.received())
 	}
-	t.Fatalf("no %q among %q", prefix, sp.received())
-	return ""
+	return got
 }
 
 func peerIDs(ps []proto.PeerSession) []string {

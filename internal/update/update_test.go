@@ -13,13 +13,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/iodesystems/dun/internal/testfixture"
 )
 
 // Real minisign output (from github.com/jedisct1/go-minisign's tests): the
@@ -474,66 +475,46 @@ func TestLdflagX(t *testing.T) {
 	}
 }
 
-// A real binary's build info: built here with go build, in a temp module,
-// as a plain build, a checkout build and a release build.
+// A real binary's build info: a tiny module built by tools/testfixtures
+// (updateJob) as a plain build, a release build, and from a git checkout:
+// clean, stamped as make install stamps (a srcDir with a space too), and
+// modified.
 func TestOfFile_RealBinaries(t *testing.T) {
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("no go")
-	}
 	if testing.Short() {
-		t.Skip("builds binaries")
+		t.Skip("reads built binaries")
 	}
-	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/tiny\n\ngo 1.22\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644)
-	build := func(out string, args ...string) Origin {
+	of := func(name string) Origin {
 		t.Helper()
-		cmd := exec.Command("go", append(append([]string{"build", "-o", out}, args...), ".")...)
-		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOFLAGS=", "GOWORK=off")
-		if b, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("go build: %v\n%s", err, b)
-		}
-		o, err := OfFile(out)
+		o, err := OfFile(testfixture.Path(t, name))
 		if err != nil {
 			t.Fatal(err)
 		}
 		return o
 	}
-	if o := build(filepath.Join(t.TempDir(), "plain"), "-buildvcs=false"); o.Kind != GoBuild || o.Module != "example.com/tiny" || o.CGO {
+	if o := of("update-plain"); o.Kind != GoBuild || o.Module != "example.com/tiny" || o.CGO {
 		t.Errorf("plain: %+v", o)
 	}
-	if o := build(filepath.Join(t.TempDir(), "rel"), "-buildvcs=false", "-trimpath", "-tags", "release"); o.Kind != Release {
+	if o := of("update-rel"); o.Kind != Release {
 		t.Errorf("release: %+v", o)
 	}
-	if _, err := exec.LookPath("git"); err != nil {
-		return
-	}
-	git := func(args ...string) {
-		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"}, args...)...)
-		cmd.Dir = dir
-		if b, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, b)
-		}
-	}
-	git("init", "-q")
-	git("add", ".")
-	git("commit", "-qm", "x")
-	o := build(filepath.Join(t.TempDir(), "co"))
+	o := of("update-co")
 	if o.Kind != Checkout || len(o.Revision) != 7 || o.Modified {
 		t.Errorf("checkout: %+v", o)
 	}
 	// make install's stamp: the checkout it came from, a path with a space
 	// too (the go command records -ldflags as given, quotes and all); and
 	// the version go stamps from the repository (a pseudo-version, no tag).
-	for _, src := range []string{"/the/checkout", "/the check out"} {
-		o := build(filepath.Join(t.TempDir(), "stamped"), "-ldflags", "-X main.version=v9 -X 'main.srcDir="+src+"'")
+	for _, name := range []string{"update-stamped", "update-stamped-space"} {
+		src := testfixture.Fact(t, name, "srcdir")
+		if src == "" {
+			t.Fatalf("%s: no srcdir in its facts", name)
+		}
+		o := of(name)
 		if o.SrcDir != src || o.Kind != Checkout || !strings.HasPrefix(o.Version, "v0.0.0-") {
 			t.Errorf("stamped %q: %+v", src, o)
 		}
 	}
-	os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nfunc main() { println() }\n"), 0o644)
-	if o := build(filepath.Join(t.TempDir(), "mod")); !o.Modified || !strings.HasSuffix(o.String(), ", modified") {
+	if o := of("update-mod"); !o.Modified || !strings.HasSuffix(o.String(), ", modified") {
 		t.Errorf("modified checkout: %+v", o)
 	}
 }

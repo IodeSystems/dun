@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -27,6 +28,7 @@ func TestPauseClock_NoTurnRunning(t *testing.T) {
 // fold and resumes it after. A fold that takes longer than the remaining
 // budget must NOT cancel the turn's context while paused.
 func TestPauseClock_StopsBudgetForFold(t *testing.T) {
+	k := useFakeTime(t)
 	parent := context.Background()
 	c := newTurnClock(parent, 100*time.Millisecond, 0)
 	curClock.Store(c)
@@ -35,18 +37,19 @@ func TestPauseClock_StopsBudgetForFold(t *testing.T) {
 
 	resume := pauseClock()
 	// While paused, burning well past the (100ms) budget must not cancel the ctx.
-	time.Sleep(150 * time.Millisecond)
+	k.advance(150 * time.Millisecond)
 	if c.ctx.Err() != nil {
 		t.Fatalf("turn clock canceled while the fold was paused: %v", c.ctx.Err())
 	}
 	resume()
-	// After resume, the leftover budget is gone; it should fire promptly.
-	deadline := time.Now().Add(200 * time.Millisecond)
-	for c.ctx.Err() == nil {
-		if time.Now().After(deadline) {
-			t.Fatal("turn clock did not resume burning its budget after the fold")
-		}
-		time.Sleep(5 * time.Millisecond)
+	// After resume, the budget left at the pause (all of it) burns again.
+	k.advance(99 * time.Millisecond)
+	if c.ctx.Err() != nil {
+		t.Fatalf("turn clock canceled before its budget was spent: %v", c.ctx.Err())
+	}
+	k.advance(time.Millisecond)
+	if c.ctx.Err() == nil {
+		t.Fatal("turn clock did not resume burning its budget after the fold")
 	}
 	if c.ctx.Err() != context.Canceled {
 		t.Fatalf("expected context.Canceled after budget expiry, got %v", c.ctx.Err())
@@ -79,18 +82,26 @@ func watchMarks(t *testing.T) *markLog {
 // runs on through the grace. Only the end of the grace cuts it, with the
 // budget as the cause.
 func TestTurnClock_SoftThenCut(t *testing.T) {
+	k := useFakeTime(t)
 	m := watchMarks(t)
 	c := newTurnClock(context.Background(), 30*time.Millisecond, 150*time.Millisecond)
 	defer c.Stop()
 
-	waitUntil(t, func() bool { return m.spent.Load() == 1 }, "the spent mark")
+	k.advance(30 * time.Millisecond)
+	if m.spent.Load() != 1 {
+		t.Fatal("no spent mark at the budget")
+	}
 	if c.ctx.Err() != nil {
 		t.Fatal("the budget running out cancelled the turn; it must only warn")
 	}
-	if m.cut.Load() != 0 {
+	k.advance(149 * time.Millisecond)
+	if m.cut.Load() != 0 || c.ctx.Err() != nil {
 		t.Fatal("cut before the grace ran out")
 	}
-	<-c.ctx.Done()
+	k.advance(time.Millisecond)
+	if c.ctx.Err() == nil {
+		t.Fatal("not cut at the end of the grace")
+	}
 	var cut harness.BudgetCut
 	if !errors.As(context.Cause(c.ctx), &cut) || cut.Budget != 30*time.Millisecond || cut.Grace != 150*time.Millisecond {
 		t.Fatalf("cause = %v, want the budget cut", context.Cause(c.ctx))
@@ -103,25 +114,32 @@ func TestTurnClock_SoftThenCut(t *testing.T) {
 // A paused clock (ask_user, compaction) reaches neither mark, in the budget or
 // in the grace; resumed, it reaches them.
 func TestTurnClock_PausedDoesNotExpire(t *testing.T) {
+	k := useFakeTime(t)
 	m := watchMarks(t)
 	c := newTurnClock(context.Background(), 30*time.Millisecond, 300*time.Millisecond)
 	defer c.Stop()
 
 	c.Pause()
-	time.Sleep(120 * time.Millisecond)
+	k.advance(120 * time.Millisecond)
 	if m.spent.Load() != 0 || c.ctx.Err() != nil {
 		t.Fatal("a paused budget expired")
 	}
 	c.Resume()
-	waitUntil(t, func() bool { return m.spent.Load() == 1 }, "the spent mark")
+	k.advance(30 * time.Millisecond)
+	if m.spent.Load() != 1 {
+		t.Fatal("no spent mark once the resumed budget ran out")
+	}
 
 	c.Pause() // now in the grace
-	time.Sleep(120 * time.Millisecond)
+	k.advance(400 * time.Millisecond)
 	if m.cut.Load() != 0 || c.ctx.Err() != nil {
 		t.Fatal("a paused grace cut the turn")
 	}
 	c.Resume()
-	<-c.ctx.Done()
+	k.advance(300 * time.Millisecond)
+	if c.ctx.Err() == nil {
+		t.Fatal("the resumed grace did not cut the turn")
+	}
 	if m.spent.Load() != 1 || m.cut.Load() != 1 {
 		t.Fatalf("marks: spent %d, cut %d; want one each", m.spent.Load(), m.cut.Load())
 	}
@@ -129,10 +147,11 @@ func TestTurnClock_PausedDoesNotExpire(t *testing.T) {
 
 // A turn that ends before its budget reaches no mark.
 func TestTurnClock_StopBeforeBudget(t *testing.T) {
+	k := useFakeTime(t)
 	m := watchMarks(t)
 	c := newTurnClock(context.Background(), 20*time.Millisecond, 20*time.Millisecond)
 	c.Stop()
-	time.Sleep(80 * time.Millisecond)
+	k.advance(80 * time.Millisecond)
 	if m.spent.Load() != 0 || m.cut.Load() != 0 {
 		t.Fatal("a stopped clock reached a mark")
 	}
@@ -171,14 +190,74 @@ func TestTurnErr_BudgetCutIsNotTheUser(t *testing.T) {
 	}
 }
 
-// waitUntil polls cond for up to two seconds.
-func waitUntil(t *testing.T, cond func() bool, what string) {
+// fakeTime is the turn clock's time in a test (clockNow, clockAfter): it
+// moves only when the test advances it, and a timer whose time comes fires
+// then, on the test's goroutine, so what the clock does at a mark is done
+// when advance returns.
+type fakeTime struct {
+	mu     sync.Mutex
+	now    time.Time
+	timers []*fakeTimer
+}
+
+type fakeTimer struct {
+	at  time.Time
+	f   func()
+	off bool // fired or stopped
+}
+
+func useFakeTime(t *testing.T) *fakeTime {
 	t.Helper()
-	for i := 0; i < 100; i++ {
-		if cond() {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
+	k := &fakeTime{now: time.Unix(1_000_000_000, 0)}
+	now, after := clockNow, clockAfter
+	clockNow, clockAfter = k.Now, k.after
+	t.Cleanup(func() { clockNow, clockAfter = now, after })
+	return k
+}
+
+func (k *fakeTime) Now() time.Time {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.now
+}
+
+func (k *fakeTime) after(d time.Duration, f func()) func() bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	tm := &fakeTimer{at: k.now.Add(d), f: f}
+	k.timers = append(k.timers, tm)
+	return func() bool {
+		k.mu.Lock()
+		defer k.mu.Unlock()
+		was := !tm.off
+		tm.off = true
+		return was
 	}
-	t.Fatalf("timed out waiting for %s", what)
+}
+
+// advance moves time on by d, firing each timer whose time comes, earliest
+// first, with the time at its own.
+func (k *fakeTime) advance(d time.Duration) {
+	k.mu.Lock()
+	end := k.now.Add(d)
+	for {
+		var next *fakeTimer
+		for _, tm := range k.timers {
+			if !tm.off && !tm.at.After(end) && (next == nil || tm.at.Before(next.at)) {
+				next = tm
+			}
+		}
+		if next == nil {
+			break
+		}
+		next.off = true
+		if next.at.After(k.now) {
+			k.now = next.at
+		}
+		k.mu.Unlock()
+		next.f()
+		k.mu.Lock()
+	}
+	k.now = end
+	k.mu.Unlock()
 }

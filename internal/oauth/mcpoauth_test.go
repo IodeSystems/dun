@@ -12,6 +12,7 @@ import (
 
 	"github.com/iodesystems/agentkit/mcpmgr"
 	"github.com/iodesystems/dun/internal/oauth/oauthtest"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // client is w's server's login as spec, shown to b.
@@ -122,15 +123,13 @@ func TestOAuth_IssuerModeAndIDToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for deadline := time.Now().Add(5 * time.Second); len(mgr.GetTools()) == 0; {
+	// harness's waitServerTools, in short
+	testwait.Until(t, "the tools discovered", 0, func() bool {
 		if err := mgr.ServerReadyErr("sup"); err != nil {
 			t.Fatal(err)
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("no tools discovered") // harness's waitServerTools, in short
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+		return len(mgr.GetTools()) != 0
+	})
 }
 
 // An id token whose nonce is not this login's is refused.

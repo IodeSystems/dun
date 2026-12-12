@@ -5,6 +5,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 func kinds(h *Harness) (asides, notes []string) {
@@ -160,9 +162,13 @@ func TestHeartbeat_DeliveredDoesNotCount(t *testing.T) {
 	h := newNoteHarness(t)
 	h.cfg.AsideEscalate = 20 * time.Millisecond
 	var n atomic.Int32
+	due := time.Now().Add(h.cfg.AsideEscalate)
 	h.AsideWith("exec #1 quiet", h.heartbeatOpts("job:1:quiet", &n, true))
 	h.liftQueued("r")
-	time.Sleep(60 * time.Millisecond)
+	// Past its escalation time, the escalation pass (the one its timer
+	// runs) would count it, were it still queued.
+	testwait.Until(t, "the escalation time", time.Second, func() bool { return time.Now().After(due) })
+	h.escalateDue()
 	if n.Load() != 0 {
 		t.Errorf("a delivered heartbeat counted as an escalation: %d", n.Load())
 	}

@@ -5,7 +5,6 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/proto"
 )
@@ -28,7 +27,7 @@ func TestJobUsage_SamplesTheJobsGroup(t *testing.T) {
 	if u.Error != "" || len(u.Usage.Procs) != 1 || u.Usage.Procs[0].Name != "sleep" {
 		t.Fatalf("job 3: %+v", u)
 	}
-	time.Sleep(200 * time.Millisecond)
+	// Rates are since the last sample, however short the interval.
 	if u = svc.JobUsage(alice, id, 3); !u.Usage.Rated {
 		t.Errorf("a second ask should have rates: %+v", u.Usage)
 	}

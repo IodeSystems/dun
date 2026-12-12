@@ -7,6 +7,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // group starts sh -c script as the leader of its own process group.
@@ -22,7 +24,6 @@ func group(t *testing.T, script string) int {
 		_ = syscall.Kill(-pid, syscall.SIGKILL)
 		_ = cmd.Wait()
 	})
-	time.Sleep(200 * time.Millisecond)
 	return pid
 }
 
@@ -36,16 +37,13 @@ func TestSample_BusyAndIdle(t *testing.T) {
 	// under the Verdict's busy line. So the live read asserts what load
 	// does not change: every member found, rated, CPU read, both yes
 	// runnable; TestVerdict_Busy holds the busy line. A sample comes each
-	// 100ms until the group is rated with CPU, so a slow start is waited for.
+	// poll until the group is rated with CPU, so a slow start is waited for.
 	s.Sample(busy)
 	var u Usage
-	for deadline := time.Now().Add(10 * time.Second); ; {
-		time.Sleep(100 * time.Millisecond)
+	testwait.Within(10*time.Second, func() bool {
 		u = s.Sample(busy)
-		if (len(u.Procs) == 3 && u.Rated && u.CPU > 0) || time.Now().After(deadline) {
-			break
-		}
-	}
+		return len(u.Procs) == 3 && u.Rated && u.CPU > 0
+	})
 	if len(u.Procs) != 3 || !u.Rated {
 		t.Fatalf("busy group: %d procs, rated %v: %+v", len(u.Procs), u.Rated, u.Procs)
 	}
@@ -61,9 +59,13 @@ func TestSample_BusyAndIdle(t *testing.T) {
 		}
 	}
 
+	// Once sh has exec'd sleep, a rate between two samples is the sleep's
+	// alone: asleep, it gets no CPU however short the interval.
 	idle := group(t, "exec sleep 30")
-	s.Sample(idle)
-	time.Sleep(300 * time.Millisecond)
+	testwait.Until(t, "the group to be sleep, asleep", 10*time.Second, func() bool {
+		u = s.Sample(idle)
+		return len(u.Procs) == 1 && strings.HasSuffix(u.Procs[0].Name, "sleep") && u.Procs[0].State == "S"
+	})
 	u = s.Sample(idle)
 	if len(u.Procs) != 1 || u.Procs[0].State != "S" {
 		t.Fatalf("idle group: %+v", u.Procs)

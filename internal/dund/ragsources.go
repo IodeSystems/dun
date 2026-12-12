@@ -31,6 +31,13 @@ const sourceGateTTL = 3 * time.Second
 // with neither, the project's own file cannot be read and the user file
 // decides alone.
 func SourceGate(svc *Service, h *ragd.Host) func(project, index string) bool {
+	return sourceGate(svc, h, time.Now)
+}
+
+// sourceGate is SourceGate on the clock now: a test moves it past
+// sourceGateTTL instead of sleeping through it (two sleeps were 6 s, the
+// package's slowest test).
+func sourceGate(svc *Service, h *ragd.Host, now func() time.Time) func(project, index string) bool {
 	type entry struct {
 		off map[string]bool
 		at  time.Time
@@ -49,8 +56,8 @@ func SourceGate(svc *Service, h *ragd.Host) func(project, index string) bool {
 		mu.Lock()
 		defer mu.Unlock()
 		e, ok := cache[project]
-		if !ok || time.Since(e.at) > sourceGateTTL {
-			e = entry{off: map[string]bool{}, at: time.Now()}
+		if !ok || now().Sub(e.at) > sourceGateTTL {
+			e = entry{off: map[string]bool{}, at: now()}
 			for _, n := range mcpserver.RagSources {
 				e.off[n] = !mcpserver.SourceOn(root, n)
 			}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/raglit"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -235,9 +236,15 @@ func TestMemRecall_DundDownDegradesAndReconcilesOnReconnect(t *testing.T) {
 	if g := byProject[""]; len(g.Files) != 0 || len(g.Gone) != 1 || strings.HasSuffix(g.Gone[0], voidSuffix) {
 		t.Errorf("global sync %+v, want the voided note as gone", g)
 	}
-	// Synced: another contact does not send the set again.
+	// Synced: another contact does not send the set again. Once the link
+	// holds the sync as done, a contact decides on its own goroutine, so
+	// a second sync would have been counted when Find returns.
+	waitFor(t, 5*time.Second, func() bool {
+		mf.l.mu.Lock()
+		defer mf.l.mu.Unlock()
+		return mf.l.synced && !mf.l.syncing
+	})
 	_, _ = mf.Find(context.Background(), []string{"stash"})
-	time.Sleep(50 * time.Millisecond)
 	if n := len(f.syncCalls()); n != 2 {
 		t.Errorf("%d syncs after a second contact, want 2", n)
 	}
@@ -306,13 +313,7 @@ func TestMemRecall_SessionScope(t *testing.T) {
 
 func waitFor(t *testing.T, limit time.Duration, ok func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(limit)
-	for !ok() {
-		if time.Now().After(deadline) {
-			t.Fatalf("condition never held within %s", limit)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testwait.Until(t, "the condition", limit, ok)
 }
 
 // fakeRaglitClient records the layer a document went to and serves forgets;

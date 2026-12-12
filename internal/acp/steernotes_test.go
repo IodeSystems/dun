@@ -4,10 +4,10 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
 
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -15,10 +15,10 @@ import (
 func (e *fakeEditor) waitExt(t *testing.T, n int) []string {
 	t.Helper()
 	var got []string
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline) && len(got) < n; time.Sleep(10 * time.Millisecond) {
+	if !testwait.Within(0, func() bool {
 		got = append(got, e.takeExt()...)
-	}
-	if len(got) < n {
+		return len(got) >= n
+	}) {
 		t.Fatalf("want %d extension notifications, got %q", n, got)
 	}
 	return got
@@ -73,7 +73,7 @@ func TestSteeringNotifications(t *testing.T) {
 	if !strings.Contains(got[0], `"id":"q1"`) || !strings.Contains(got[0], `"state":"done"`) || !strings.Contains(got[0], `"stopReason":"end_turn"`) {
 		t.Fatalf("done: %s", got[0])
 	}
-	time.Sleep(50 * time.Millisecond)
+	r.barrier() // any notification after the done is with the editor
 	if x := r.ed.takeExt(); len(x) != 0 {
 		t.Fatalf("more: %q (a withdrawn message has no done)", x)
 	}

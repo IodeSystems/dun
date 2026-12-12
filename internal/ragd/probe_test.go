@@ -19,6 +19,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -349,19 +350,15 @@ func storeOf(t *testing.T, h *Host, name string) *raglit.Store {
 
 func waitNoMissing(t *testing.T, st *raglit.Store) {
 	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
-	for {
-		n, err := st.MissingVectors()
-		if err != nil {
+	n := 0
+	if !testwait.Within(20*time.Second, func() bool {
+		var err error
+		if n, err = st.MissingVectors(); err != nil {
 			t.Fatal(err)
 		}
-		if n == 0 {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%d fragments still have no vector", n)
-		}
-		time.Sleep(50 * time.Millisecond)
+		return n == 0
+	}) {
+		t.Fatalf("%d fragments still have no vector", n)
 	}
 }
 
@@ -504,20 +501,16 @@ func TestReembedWhileAJobRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(20 * time.Second)
-	for {
+	if !testwait.Within(20*time.Second, func() bool {
 		js, err := h.Jobs(proto.RagJobs{Project: "p", Index: "docs", State: "running"})
 		if err != nil {
+			close(release)
 			t.Fatal(err)
 		}
-		if len(js.Jobs) > 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			close(release)
-			t.Fatal("the slow job never ran")
-		}
-		time.Sleep(20 * time.Millisecond)
+		return len(js.Jobs) > 0
+	}) {
+		close(release)
+		t.Fatal("the slow job never ran")
 	}
 	re, err := h.Reembed(proto.RagReembed{Project: "p", Index: "docs"})
 	close(release)

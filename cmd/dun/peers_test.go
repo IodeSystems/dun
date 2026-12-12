@@ -55,27 +55,14 @@ func TestInputStreamRoutesPeerFrames(t *testing.T) {
 // A dun_list call goes out as a peer_request and returns on the reply with
 // its rid.
 func TestPeerLinkRoundTrip(t *testing.T) {
-	var out bytes.Buffer
-	var outMu sync.Mutex
-	em := &emitter{w: lockedWriter{&out, &outMu}}
-	link := newPeerLink(em)
+	wire := newPeerWire()
+	link := newPeerLink(&emitter{w: wire})
 	go func() {
-		for {
-			outMu.Lock()
-			line := out.String()
-			outMu.Unlock()
-			if strings.Contains(line, "peer_request") {
-				var ev proto.Event
-				_ = json.Unmarshal([]byte(strings.TrimSpace(line)), &ev)
-				req := ev.Payload.(*proto.PeerRequest)
-				link.reply(proto.PeerReply{RID: "other"}) // someone else's: dropped
-				link.reply(proto.PeerReply{RID: req.RID, Sessions: []proto.PeerSession{
-					{ID: "20261021-222836", Name: "dun:222836", Worktree: "/w/dun-worktree-1", Branch: "dun/1", You: true,
-						LastActive: "2026-10-21T22:28:36Z", Shared: true}}})
-				return
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
+		req := <-wire.reqs
+		link.reply(proto.PeerReply{RID: "other"}) // someone else's: dropped
+		link.reply(proto.PeerReply{RID: req.RID, Sessions: []proto.PeerSession{
+			{ID: "20261021-222836", Name: "dun:222836", Worktree: "/w/dun-worktree-1", Branch: "dun/1", You: true,
+				LastActive: "2026-10-21T22:28:36Z", Shared: true}}})
 	}()
 	ps, err := link.List(context.Background())
 	if err != nil || len(ps) != 1 || ps[0].Name != "dun:222836" || !ps[0].You || ps[0].Worktree == "" || ps[0].LastActive.Hour() != 22 || !ps[0].Shared {
@@ -93,42 +80,49 @@ func TestPeerLinkTimesOutWithoutDund(t *testing.T) {
 	}
 }
 
-type lockedWriter struct {
-	b  *bytes.Buffer
-	mu *sync.Mutex
+// peerWire is a peer link's wire in a test: it keeps what the link writes
+// and hands each peer_request to reqs as it is written, so a test answers a
+// request when it goes out.
+type peerWire struct {
+	mu   sync.Mutex
+	b    bytes.Buffer
+	reqs chan *proto.PeerRequest
 }
 
-func (w lockedWriter) Write(p []byte) (int, error) {
+func newPeerWire() *peerWire { return &peerWire{reqs: make(chan *proto.PeerRequest, 8)} }
+
+func (w *peerWire) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	w.b.Write(p)
+	w.mu.Unlock()
+	var ev proto.Event
+	if bytes.Contains(p, []byte("peer_request")) && json.Unmarshal(p, &ev) == nil {
+		if req, ok := ev.Payload.(*proto.PeerRequest); ok {
+			w.reqs <- req
+		}
+	}
+	return len(p), nil
+}
+
+func (w *peerWire) String() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.b.Write(p)
+	return w.b.String()
 }
 
 // answerPeer answers link's next peer_request with rep (its rid set).
-func answerPeer(link *peerLink, out *bytes.Buffer, outMu *sync.Mutex, rep proto.PeerReply) {
-	for {
-		outMu.Lock()
-		line := out.String()
-		outMu.Unlock()
-		if strings.Contains(line, "peer_request") {
-			var ev proto.Event
-			_ = json.Unmarshal([]byte(strings.TrimSpace(line)), &ev)
-			rep.RID = ev.Payload.(*proto.PeerRequest).RID
-			link.reply(rep)
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+func answerPeer(link *peerLink, wire *peerWire, rep proto.PeerReply) {
+	rep.RID = (<-wire.reqs).RID
+	link.reply(rep)
 }
 
 // dunctl loop lists the asking session's loops only, not its one-shot
 // messages or another session's loops.
 func TestPeerLinkLoopList(t *testing.T) {
-	var out bytes.Buffer
-	var outMu sync.Mutex
-	link := newPeerLink(&emitter{w: lockedWriter{&out, &outMu}})
+	wire := newPeerWire()
+	link := newPeerLink(&emitter{w: wire})
 	at := time.Now().Add(time.Hour)
-	go answerPeer(link, &out, &outMu, proto.PeerReply{Sched: &proto.SchedReply{Self: "me", Entries: []proto.SchedEntry{
+	go answerPeer(link, wire, proto.PeerReply{Sched: &proto.SchedReply{Self: "me", Entries: []proto.SchedEntry{
 		{ID: 1, Session: "me", Every: proto.SelfPaced, Text: "watch", Iteration: 2},
 		{ID: 2, Session: "me", At: at, Text: "one shot"},
 		{ID: 3, Session: "other", Every: time.Hour},
@@ -147,29 +141,17 @@ func TestPeerLinkLoopList(t *testing.T) {
 // compile-time assertion in schedule.go fails the build and `dunctl loop
 // gate` would answer "this dund link cannot set a gate" in a real session.
 func TestPeerLinkLoopGate(t *testing.T) {
-	var out bytes.Buffer
-	var outMu sync.Mutex
-	link := newPeerLink(&emitter{w: lockedWriter{&out, &outMu}})
+	wire := newPeerWire()
+	link := newPeerLink(&emitter{w: wire})
 	done := make(chan struct{})
 	var got proto.SchedReq
 	go func() {
-		for {
-			outMu.Lock()
-			line := out.String()
-			outMu.Unlock()
-			if strings.Contains(line, "peer_request") {
-				var ev proto.Event
-				_ = json.Unmarshal([]byte(strings.TrimSpace(line)), &ev)
-				req := ev.Payload.(*proto.PeerRequest)
-				if req.Op == "sched" && req.Sched != nil {
-					got = *req.Sched
-				}
-				link.reply(proto.PeerReply{RID: req.RID, Sched: &proto.SchedReply{Entry: &proto.SchedEntry{ID: 7, Session: "me", Every: proto.SelfPaced, Text: "watch", Gate: "make check", GateBy: "model"}}})
-				close(done)
-				return
-			}
-			time.Sleep(5 * time.Millisecond)
+		req := <-wire.reqs
+		if req.Op == "sched" && req.Sched != nil {
+			got = *req.Sched
 		}
+		link.reply(proto.PeerReply{RID: req.RID, Sched: &proto.SchedReply{Entry: &proto.SchedEntry{ID: 7, Session: "me", Every: proto.SelfPaced, Text: "watch", Gate: "make check", GateBy: "model"}}})
+		close(done)
 	}()
 	st, err := link.LoopGate(context.Background(), "make check", "checks before firing")
 	if err != nil {
@@ -182,9 +164,7 @@ func TestPeerLinkLoopGate(t *testing.T) {
 	if got.Action != "loop_ctl" || got.Gate == nil || *got.Gate != "make check" || got.Reason != "checks before firing" {
 		t.Fatalf("wire %+v", got)
 	}
-	outMu.Lock()
-	line := out.String()
-	outMu.Unlock()
+	line := wire.String()
 	if !strings.Contains(line, "gate set by the model") || !strings.Contains(line, "checks before firing") {
 		t.Fatalf("session got no line about the gate: %q", line)
 	}

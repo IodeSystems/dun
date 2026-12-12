@@ -1,6 +1,7 @@
 package dund
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -49,6 +50,16 @@ func tokenIs(text string) func(proto.Event) bool {
 		tk, ok := ev.Payload.(*proto.Token)
 		return ok && tk.Text == text
 	}
+}
+
+// linkSynced returns once dund has read every event l's engine wrote so
+// far: a marker goes after them on the link and is waited for in the log
+// (dund reads the link in order, and acts on each event as it reads it).
+func linkSynced(t *testing.T, ses *session, l *fakeLink) {
+	t.Helper()
+	mark := fmt.Sprintf("sync-%d", syncSeq.Add(1))
+	l.inject(&proto.Token{Text: mark})
+	waitFor(t, func() bool { return hasEvent(logEvents(t, ses), tokenIs(mark)) > 0 })
 }
 
 func recordOf(t *testing.T, dir, id string) record {
@@ -293,8 +304,13 @@ func TestAdoptedOldBuildMovesAtIdle(t *testing.T) {
 		defer ses.actMu.Unlock()
 		return ses.live
 	})
-	time.Sleep(50 * time.Millisecond)
-	if len(sp2.spawnArgs()) != 0 || l.ended() {
+	// Past the live line, and the move decision dund makes as it reads it
+	// (checkStale): a move would be under way now.
+	linkSynced(t, ses, l)
+	ses.actMu.Lock()
+	moving := ses.moving
+	ses.actMu.Unlock()
+	if moving || len(sp2.spawnArgs()) != 0 || l.ended() {
 		t.Fatal("moved while working")
 	}
 	_ = svc2.Send(alice, id, proto.NewCommand("", &proto.User{Content: "finish"}))
@@ -322,7 +338,7 @@ func TestAdoptUnprovableEngineBlocksTheSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(svc2.Close)
-	time.Sleep(100 * time.Millisecond)
+	startResumed(t, svc2) // what the start wakes has been tried
 	if len(sp2.spawnArgs()) != 0 {
 		t.Fatalf("a second engine started: %v", sp2.spawnArgs())
 	}
@@ -463,7 +479,7 @@ func TestAdoptedSessionFromTheStartGetsTheConversation(t *testing.T) {
 		return ok && strings.Contains(n.Text, "shared MCP servers")
 	}
 	waitFor(t, func() bool { return hasEvent(logEvents(t, ses), isNotice) > 0 })
-	time.Sleep(50 * time.Millisecond) // a second copy would be here by now
+	linkSynced(t, ses, l) // a second copy, from the engine or from dund, would be in the log now
 	if n := hasEvent(logEvents(t, ses), isNotice); n != 1 {
 		t.Fatalf("shared-servers notice %d times in the log", n)
 	}

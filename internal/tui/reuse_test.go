@@ -5,25 +5,25 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // waitDetached waits until dund counts no client in session id.
 func waitDetached(t *testing.T, id string) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
+	testwait.Until(t, "session "+id+" to have no client attached", 3*time.Second, func() bool {
 		list, err := dundSessions()
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, s := range list {
 			if s.ID == id && s.Attached == 0 {
-				return
+				return true
 			}
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("session %s still has a client attached", id)
+		return false
+	})
 }
 
 // A plain dun resumes the workspace's newest session nobody is in, and says
