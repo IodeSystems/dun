@@ -813,8 +813,9 @@ config options), all `select`, in this order:
 | `mode` ("Run until") | `mode` | `off`, `goal`, `plan`, `goal+plan` | the `until` event's conditions | control `until <line>` (dun's /until), with the turn cap's condition kept; `goal` waits for its text (below) |
 | `turn_cap` | `_turn_cap` (custom) | `off`, `5`, `10`, `20`, `50`, and a cap set elsewhere (the TUI's `/until turns 15`) | the `until` event's `turns` condition | control `until <line>`, with the mode's conditions kept |
 
-session/new waits up to 5 s for the model list, the settings and the
-commands; an option whose events come later arrives as a
+session/new does not wait for the model list, the settings and the
+commands (it waited up to 5 s until 2026-12-11; "Startup phases" below);
+an option whose events come later arrives as a
 `config_option_update`. Until the engine's settings come, session/new's
 model option is the model dun's config and environment name for the main
 role (the engine resolves the same with no `--model`), on its saved
@@ -878,6 +879,45 @@ for, `turn_cap` the most turns it takes:
 No `modes`: `session/set_mode` is method-not-found; the stop conditions are
 the `mode` config option. Plan mode (`/plan mode on|off`) gates file
 changes until approval; it is not a run type and is not shown.
+
+## Startup phases
+
+session/new answers once dund has the session's id: the engine names its
+session before its worktree, servers, provider probes and tools, and the
+bridge does not wait for its settings (above). The start goes on after
+the answer, and each of its phases reaches the editor as it runs: a
+`session_info_update` (ACP's update of a session's metadata) whose
+`_meta["dun/phases"]` is
+
+```json
+{"scope": "startup", "running": "tools", "elapsedMs": 140,
+ "done": false, "summary": "…", "bridge": {…}, "engine": {…}}
+```
+
+`scope` is `startup` (the engine's start, from its process start to
+ready) or `turn` (a turn's work from the message to its first model
+request: setup, docs and memory recall, the prompt's build). `running` is
+the phase in progress; the last update of a scope has `done` and
+`summary` ("0.32s (tools 0.04, …; background: housekeeping 0.02)").
+`engine` and `bridge` are timings (`total_ms`, `phases[]` of `name`,
+`start_ms`, `ms`, `bg` for a phase beside the path); `bridge`, on
+startup's, is the bridge's own part of session/new: reaching (or
+starting) dund, its hello, the create (the engine's process start to its
+session's id), the subscribe and the first snapshot. Updates that come
+before session/new's response are held and the latest is sent with the
+first prompt (an editor drops updates for a session it does not know
+yet). An editor that does not know the key ignores it. The desk shows
+"Starting dun: <running>… <elapsed>" and keeps the summaries in the
+session's settings ("Startup", "Last turn, before the model").
+
+`dun acp --timings` (or `DUN_TIMINGS=1` in its environment) prints the
+bridge's phases and each scope's summary to stderr, the editor's agent
+log; the bridge logs the session/new summary at info always
+(`acp: session open … timing=…`). The engine logs `dun: startup …` and
+`dun: turn N: first model request after …` in its log
+(`$DUN_HOME/dund/engines/<pid>.log`) and keeps every ledger beside the
+session (`<id>.timings.jsonl`); `dun doctor` shows the newest session's.
+Why: `decisions.md`, "Startup: instant, and every phase timed".
 
 ## What the editor offers (`/acp`)
 

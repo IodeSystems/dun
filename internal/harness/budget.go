@@ -109,6 +109,7 @@ func (h *Harness) withBudgetNotice(inner agent.NotificationPreparer) agent.Notif
 		if inner == nil {
 			return nil
 		}
+		h.turnPhase("docs and memory recall") // the turn's ledger (timings.go)
 		return inner.PrepareNotifications(ctx, sessionID)
 	})
 }

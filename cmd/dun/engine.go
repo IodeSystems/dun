@@ -27,11 +27,6 @@ import (
 // skillPoll is how often the engine looks for changed skill files.
 var skillPoll = 3 * time.Second
 
-// startClock times the engine's start, from package init (the process's
-// start, near enough) to ready, in phases (harness.PhaseClock): ready
-// carries it, and a client says where the time went when it is long.
-var startClock = harness.NewPhaseClock(time.Now())
-
 func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *inputStream, peers *peerLink, firstTask string, cc closeCtx) {
 	// Stop the turn in flight (proto.Interrupt, /interrupt). On the reader
 	// goroutine: it only cancels a context, and the turn loop reports the end
@@ -52,9 +47,9 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 		}
 	}
 	in.setInterrupt(interruptCmd)
-	startClock.Mark("session history")
+	startup := startupDone(cc.sessionFile, em.emit, os.Stderr) // the ledger: log, session file, clients (timings.go)
 	em.emit(&proto.Ready{Version: buildinfo.Version, Tools: h.ToolNames(), Servers: enginecmd.ServersProto(h.Servers()),
-		Hint: withToolWarnings(enginecmd.ServerHint(h.Servers())), Startup: startClock.Timing()})
+		Hint: withToolWarnings(enginecmd.ServerHint(h.Servers())), Startup: startup})
 	em.emit(catalogEvent(h))
 	em.emit(settingsEvent())
 	em.emit(commandsEvent(h))

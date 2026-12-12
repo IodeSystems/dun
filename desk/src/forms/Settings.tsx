@@ -80,7 +80,7 @@ export function UsageMeter({ s }: { s: Session }) {
   const m = meter(u);
   const cost = u.cost ? costText(u.cost) : "";
   return (
-    <span className={"usage " + m.level} title={`Context: ${m.text} (${m.pct})${u.cost ? ` · cost so far ${cost}${u.cost.estimate ? " (estimated by the agent)" : ""}` : ""}`}>
+    <span className={"usage " + m.level} title={`Context: ${m.text} (${m.pct})${u.cost ? ` · cost so far ${cost}${u.cost.estimate ? " (estimated by the agent)" : ""}` : ""}${s.startup?.summary ? ` · startup: ${s.startup.summary}` : ""}`}>
       <span className="usageBar" role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={u.size} aria-valuenow={u.used} aria-valuetext={`${m.pct} of the context`}>
         <span style={{ width: m.pct }} />
       </span>
@@ -136,6 +136,18 @@ export function SettingsSheet({ skey, onClose }: { skey: string; onClose: () => 
             <UsageMeter s={s} />
           </div>
         ) : null}
+        {s.startup?.summary && (
+          <div className="cfgRow">
+            <span className="cfgName">Startup</span>
+            <span className="mono">{s.startup.summary}</span>
+          </div>
+        )}
+        {s.turnPhases?.summary && (
+          <div className="cfgRow">
+            <span className="cfgName">Last turn, before the model</span>
+            <span className="mono">{s.turnPhases.summary}</span>
+          </div>
+        )}
         {[...l.pickers, ...(l.mode ? [l.mode] : []), ...(l.cap ? [l.cap] : []), ...l.rest].map((o) => (
           <div key={o.id} className="cfgRow">
             {o.type === "select" && <span className="cfgName">{o.name}</span>}

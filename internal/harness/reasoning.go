@@ -28,6 +28,8 @@ type reasoningTee struct {
 	// save (interrupt.go). Every ChatStream call through the tee is a round of
 	// the turn: side calls untee first.
 	round *roundCapture
+	// firstRequest ends the turn's ledger as a round is sent (timings.go).
+	firstRequest func()
 	// req, when set, measures each round's speed (reqstats.go).
 	req *reqMeter
 	// offRefused, when set, is told when a round asked for off on a model
@@ -53,7 +55,7 @@ func (h *Harness) teeTurn(r agent.LLMRunner, on func(string)) agent.LLMRunner {
 		return r
 	}
 	h.req = h.newReqMeter()
-	return &reasoningTee{LLMRunner: r, on: on, round: &h.round, req: h.req, offRefused: h.noteOffRefused, trace: h.trace,
+	return &reasoningTee{LLMRunner: r, on: on, round: &h.round, req: h.req, firstRequest: h.firstRequest, offRefused: h.noteOffRefused, trace: h.trace,
 		deliberation: h.deliberationLimit, onDeliberation: h.noteDeliberationCut,
 		usage: func(u llm.Usage) {
 			if h.self != nil {
@@ -77,6 +79,9 @@ func (t *reasoningTee) ChatStream(ctx context.Context, msgs []llm.Message, tools
 		return nil, err
 	}
 	t.req.begin() // the request is sent from here: ttft counts from now
+	if t.firstRequest != nil {
+		t.firstRequest() // the turn's ledger ends here (timings.go)
+	}
 	var in <-chan llm.StreamChunk
 	var err error
 	r := t.LLMRunner

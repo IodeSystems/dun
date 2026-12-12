@@ -31,6 +31,7 @@ import (
 	"github.com/iodesystems/dun/internal/raglit"
 	"github.com/iodesystems/dun/internal/spendmeter"
 	"github.com/iodesystems/dun/internal/tokenmeter"
+	"github.com/iodesystems/dun/proto"
 )
 
 // Config configures a dun harness.
@@ -39,6 +40,10 @@ type Config struct {
 	// StartClock, when set, is marked at each phase of Start (phaseclock.go):
 	// where an engine's start spent its time. Nil: not timed.
 	StartClock *PhaseClock
+	// OnTurnPhase, when set, gets a root turn's ledger as each phase
+	// before its first model request starts or ends (timings.go); done on
+	// the last, when the request goes.
+	OnTurnPhase func(t *proto.Timing, done bool)
 	// RaglitHome overrides where raglit keeps its index. Empty — the normal
 	// case — lets raglit resolve its own home and namespace this workspace by
 	// project, so the index survives the session. It used to be a temp dir
@@ -874,13 +879,15 @@ type Harness struct {
 	// alongside the other session-level counters.
 	overflowCuts        int
 	overflowFolds       int
-	lastDeliberation    deliberationCut // the last round deliberation.go stopped
-	systemTokens        int             // system prompt + tool schemas; exact when the endpoint can tokenize
-	systemParts         SystemBreakdown // the same total, broken down and labelled exact/estimated
-	systemGen           atomic.Int64    // the latest build of the system prompt: an exact count for an older one is dropped
-	tokenizerProbed     chan struct{}   // closed when the tokenizer discovery started with the session is done; nil when none was (probes.go)
-	forcedCallsTotal    int             // total forced tool calls injected this session
-	notificationsLifted int             // notifications delivered via liftQueued (smuggled)
+	lastDeliberation    deliberationCut           // the last round deliberation.go stopped
+	systemTokens        int                       // system prompt + tool schemas; exact when the endpoint can tokenize
+	systemParts         SystemBreakdown           // the same total, broken down and labelled exact/estimated
+	systemGen           atomic.Int64              // the latest build of the system prompt: an exact count for an older one is dropped
+	turnSeq             int                       // the root turns run, for the turn ledger (timings.go)
+	turnTiming          atomic.Pointer[turnClock] // the running turn's ledger, to its first request
+	tokenizerProbed     chan struct{}             // closed when the tokenizer discovery started with the session is done; nil when none was (probes.go)
+	forcedCallsTotal    int                       // total forced tool calls injected this session
+	notificationsLifted int                       // notifications delivered via liftQueued (smuggled)
 }
 
 func (h *Harness) SessionStats() (systemTokens, forcedCalls, notificationsLifted int) {
@@ -891,12 +898,18 @@ func (h *Harness) SessionStats() (systemTokens, forcedCalls, notificationsLifted
 
 // startBackground lives in bgjob.go, with the job registry and the monitor.
 
+// WarmUp asks, in the background, what Start reads late and costs a
+// process to learn (`node --version`, 30-60ms): a host calls it as early
+// as it knows a session will start, so Start does not wait for it.
+func WarmUp() { go nodeTakesImport() }
+
 // Start spawns the servers, waits for tool discovery, and builds the Session.
 func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// `node --version` (once a process) is read when exec's environment is
 	// built, late in Start: asked now, it runs beside the work before it
 	// (63 ms of an engine's start, 2026-12-11).
-	go nodeTakesImport()
+	go nodeTakesImport() // a no-op when WarmUp asked already
+	cfg.StartClock.Begin("config")
 	// The servers are the built-ins (or a caller's Go-level ones) under the
 	// layered config files, under this session's own switches (mcpscope.go)
 	// and the --rag/--lsp flags. A child takes its parent's resolved list
@@ -947,7 +960,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// instance agent, and, for a child isolated in a tree of its own, each
 	// server keyed on {{workspace}}. They run in a manager of the child's,
 	// under the same ids, so the tool names the model sees do not change.
-	cfg.StartClock.Mark("config")
+	cfg.StartClock.Begin("session")
 	mgr, ownsMgr := cfg.Parent.managerFor()
 	var own map[string]bool
 	if cfg.Parent != nil {
@@ -1053,7 +1066,9 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 		starting.Add(1)
 		go func() {
 			defer starting.Done()
+			span := cfg.StartClock.Span("server " + s.ID)
 			err := h.startServer(ctx, s)
+			span()
 			var miss *mcpserver.MissingError
 			if err != nil && !errors.As(err, &miss) { // not installed: the UI says it, once
 				log.Printf("dun: %s did not start: %s", s.ID, mcpserver.Redact(s, err.Error()))
@@ -1063,13 +1078,13 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 			}
 		}()
 	}
-	cfg.StartClock.Mark("session")
+	cfg.StartClock.Begin("built-in servers")
 	// Measured 2026-11-24: a slow poly-lsp takes the whole grace, 1.5s of a
 	// 1.76s start. Not moved to the first turn: code that runs while a
 	// built-in starts (the code guard, index-anyway) counts on the session
 	// not existing until the grace is over.
 	waitGrace(&starting, h.serverGrace())
-	cfg.StartClock.Mark("built-in servers")
+	cfg.StartClock.Begin("model's context window")
 	// Carry the client's own retry narration out to the UI. Without this the
 	// waiting is only ever logged, and a TUI's log is not on screen.
 	applyRetryPolicy(cfg.Client)
@@ -1081,7 +1096,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// ensureWindow for why one missed request must not disarm a whole session.
 	w := <-probes.win
 	h.window.Store(int64(h.adoptWindow(w.n, w.src)))
-	cfg.StartClock.Mark("model's context window")
+	cfg.StartClock.Begin("reasoning replay")
 	if h.windowTokens() == 0 {
 		h.windowRunner = cfg.Client
 	}
@@ -1150,7 +1165,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// capability says so, never across user turns (replayreasoning.go;
 	// Carl 2026-12-07).
 	shaper.Policy.ReplayReasoning = (<-probes.rep).mode
-	cfg.StartClock.Mark("reasoning replay")
+	cfg.StartClock.Begin("tools: the session's shaping")
 	// Old media: a label, read back by its media:<hex> (mediapolicy.go).
 	setMediaStub(&shaper.Policy)
 	shaper.Policy.MediaReadTool = toolRead // dun's read tool; file_read is not one of its tools
@@ -1200,6 +1215,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// The session's control socket and token (ctl.go), before exec's
 	// environment names them.
 	h.fromLegacy = h.parent == nil && legacyResumePending(h.cfg.SessionFile)
+	cfg.StartClock.Begin("tools: control socket")
 	if err := h.start(); err != nil {
 		if ownsMgr {
 			mgr.Close()
@@ -1208,10 +1224,12 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	}
 	// withExecEnv reads the backend under srvMu (mcpxBase), and a server
 	// that came up in the grace may be announcing already.
+	cfg.StartClock.Begin("tools: exec environment")
 	ex := h.withExecEnv(h.cfg.Exec)
 	h.srvMu.Lock()
 	h.cfg.Exec = ex
 	h.srvMu.Unlock()
+	cfg.StartClock.Begin("tools: harness info")
 	h.writeHarnessInfo()
 	// Tools, Dispatch, System and Preparer all depend on WHICH servers are
 	// running, and that changes mid-session (/rag on, /lsp off). applyTools
@@ -1223,12 +1241,13 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	h.turnMu.Lock()
 	h.Session = sess
 	h.applyPending.Store(false)
+	cfg.StartClock.Begin("tools") // the tool list and the system prompt
 	h.rebuildTools()
 	h.turnMu.Unlock()
 	if h.applyPending.Load() { // a server came up while the lock was held
 		h.applyTools()
 	}
-	cfg.StartClock.Mark("tools")
+	cfg.StartClock.Begin("index")
 	// The workspace into dund's code and docs indexes, in the background
 	// (codesearch.go); again at each turn end.
 	h.codeReindex()
@@ -1243,7 +1262,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// are not. Register them (restarted, in a session that persists; else
 	// stopped) and SAY so — a model that spawned an agent last session must
 	// not assume it is still working.
-	cfg.StartClock.Mark("index")
+	cfg.StartClock.Begin("sub-agents")
 	if !ownsMgr {
 		return h, nil // a child does not have children: depth stays at 1
 	}
@@ -1262,7 +1281,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// (a test's temp dir removed) fails its cleanup.
 	h.writeHarnessInfo()
 	h.netWaitResume() // a wait for the network the last engine left on (netwait.go)
-	cfg.StartClock.Mark("sub-agents")
+	cfg.StartClock.End()
 	return h, nil
 }
 
@@ -1291,6 +1310,7 @@ func (h *Harness) AskAs(ctx context.Context, id, task string) (agent.TurnResult,
 	if person {
 		h.planGoal(task) // the plan's goal, from the first message (planfile.go)
 	}
+	h.beginTurnClock() // the turn's work before its first request, timed (timings.go)
 	ctx, end := h.interruptible(ctx)
 	defer end()
 	h.clearBudgetNotes()
@@ -1303,12 +1323,17 @@ func (h *Harness) AskAs(ctx context.Context, id, task string) (agent.TurnResult,
 	}
 	st := h.settleBegin(person)
 	h.turnBegin(origin)
+	h.turnPhase("plan archive")
 	h.planAutoArchive(ctx)
+	h.turnPhase("prepare turn")
 	h.prepareTurn(ctx)
+	h.turnPhase("turn ledger")
 	h.ledgerBegin()
+	h.turnPhase("the message into the session")
 	h.store.publish(agent.Entry{
 		ID: id, Kind: agent.KindUser, Content: task, CreatedAt: time.Now().UnixNano(),
 	})
+	h.turnPhase("turn start")
 	res, err := h.turnThenTriggers(ctx)
 	h.settleEnd(person, st, err)
 	res, err = h.finishInterrupt(ctx, res, err)

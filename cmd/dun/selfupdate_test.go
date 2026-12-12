@@ -105,6 +105,35 @@ func TestLocalReplaceDirs(t *testing.T) {
 	}
 }
 
+// A repository's list: only its build inputs count, not a nested module's,
+// testdata's or a file the list does not name (an ignored run directory).
+func TestListedNewerThan(t *testing.T) {
+	root := t.TempDir()
+	for _, f := range []string{"main.go", "tools/x/go.mod", "tools/x/x.go", "a/testdata/t.go", "jobs/run.go", "README.md"} {
+		p := filepath.Join(root, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(root, "main.go"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	listed := []string{"main.go", "tools/x/go.mod", "tools/x/x.go", "a/testdata/t.go", "README.md"} // jobs/ is ignored
+	for i := range listed {
+		listed[i] = filepath.FromSlash(listed[i])
+	}
+	if listedNewerThan(root, listed, old.Add(time.Minute)) {
+		t.Fatal("only a nested module's, testdata's or an unlisted file is newer: not a change")
+	}
+	if !listedNewerThan(root, append(listed, filepath.FromSlash("jobs/run.go")), old.Add(time.Minute)) {
+		t.Fatal("a listed build input newer than the binary is a change")
+	}
+}
+
 func TestTreeNewerThanSkipsNestedModules(t *testing.T) {
 	root := t.TempDir()
 	nested := filepath.Join(root, "tools", "ttydrive")

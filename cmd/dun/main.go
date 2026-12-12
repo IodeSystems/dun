@@ -93,6 +93,9 @@ func warnShipRemoved() {
 	}
 }
 func main() {
+	// The startup ledger (timings.go): --timings prints it as it goes.
+	timingsInit()
+	startClock.Begin("flags and config")
 	// dun run as dunctl (a link named dunctl, bash's PATH): the
 	// model-facing commands only, over the session's control socket
 	// (cmd.go, internal/ctl). Nothing else of dun is reachable as dunctl.
@@ -271,6 +274,9 @@ func main() {
 	// A TUI flag: it changes only this client's terminal, so procArgs does
 	// not pass it to the engine or dund (iterm.go).
 	itermTabs := flag.Bool("exp-iterm-tabcontrol", false, "experimental, iTerm2 only: title and colour the tab by what dun waits on (working, question, done)")
+	// Read before the parse (timingsWanted), so the phases before it print
+	// too; defined so the parse takes it.
+	flag.Bool("timings", false, "print each startup phase and each turn's phases before its first model request to stderr as they end (also DUN_TIMINGS=1); the session's <id>.timings.jsonl keeps them either way, and dun doctor shows the last session's")
 	rephrase := flag.Bool("rephrase", false, "rephrase each user prompt for specificity before acting on it (toggle at runtime: /rephrase on)")
 
 	timeout := flag.Duration("timeout", 30*time.Minute, "overall timeout")
@@ -510,8 +516,15 @@ func main() {
 	// rebuild in place and re-exec the fresh binary. Skipped for spawned children
 	// (DUN_CHILD) and the --engine mode; no-op for released binaries (srcDir="").
 	if !*prog {
-		selfUpdate()
+		// Beside the start (selfupdate.go); a line about it on stderr, but
+		// not under the TUI, whose screen it would tear.
+		var say func(string)
+		if !(*tuiFlag || firstTask == "") {
+			say = func(s string) { fmt.Fprintln(os.Stderr, s) }
+		}
+		selfUpdate(say)
 	}
+	startClock.Begin("project registry")
 
 	absWS, err := filepath.Abs(*ws)
 	if err != nil {
@@ -591,7 +604,8 @@ func main() {
 		}
 	}
 
-	startClock.Mark("flags and config")
+	startClock.Begin("session file and profile")
+	harness.WarmUp() // what Start reads late, asked now (node's version)
 	// Session persistence, scoped by the workspace ROOT (~/.dun/sessions/<id>/).
 	var sessionFile, sessionID string
 	switch {
@@ -620,6 +634,26 @@ func main() {
 	} else if pnote != "" {
 		fmt.Fprintln(os.Stderr, "dun: "+pnote)
 	}
+	// The engine names its session now, before the worktree, the
+	// housekeeping, the servers and the provider's probes: dund's create
+	// (and an editor's session/new behind it) returns at this event, and a
+	// message sent meanwhile waits in the input stream for the first turn
+	// (docs/decisions.md, "Startup: instant, and every phase timed"). The
+	// phases that follow go to the clients as they run (proto.Phases).
+	var em *emitter
+	var in *inputStream
+	if *prog {
+		em = &emitter{}
+		in = newInputStream()
+		if link != nil {
+			em.w = link
+			in = newInputStreamFrom(link.in)
+			link.setSession(sessionID)
+		}
+		em.setSession(sessionID)
+		em.emit(&proto.Session{ID: sessionID})
+		startClock.OnPhase(phaseEvents(startClock, proto.PhasesStartup, em.emit))
+	}
 	// No per-session raglit home. It used to be an os.MkdirTemp deleted on exit,
 	// which re-embedded the whole workspace every session and discarded it —
 	// and made a durable index impossible by construction. raglit now resolves
@@ -631,7 +665,7 @@ func main() {
 	// the worktree (symlink) and the Docker container (volume mount).
 	// Loaded from dun.json / dun.local.json and auto-discovered from go.mod.
 	mounts := mcpserver.LoadMounts(absWS, absWS)
-	startClock.Mark("project")
+	startClock.Begin("worktree")
 
 	// Isolation tier 1: a git worktree (with --worktree). The agent's file
 	// changes land here on a fresh branch, not on the checked-out branch.
@@ -677,35 +711,44 @@ func main() {
 		wt, _ = harness.WorktreeInPlace(absWS)
 	}
 
-	startClock.Mark("worktree")
 	// Housekeeping, once the live worktree is known so it is never a candidate:
 	// remove session trees that hold nothing, drop registrations whose directory
 	// is gone, and bound the session history. Anything holding work is reported,
 	// never removed — a branch with unpushed commits may exist nowhere else.
+	//
+	// In the background (Carl 2026-12-11, "dun starting should be INSTANT"):
+	// nothing a session needs to start waits on it, and it is repository
+	// commands and dund requests (20-60ms measured here, more with many
+	// sessions or trees). A headless run that ends first leaves the rest to
+	// the next start.
+	startClock.Begin("repository root")
 	if repoRoot := harness.RepoRoot(absWS); repoRoot != "" {
-		live := ""
-		if wt != nil {
-			live = wt.Path
-		}
-		res := harness.PruneWorktrees(repoRoot, live)
-		gone := harness.PruneSessions(absWS, repoRoot, sessionID)
-		// A pruned session's folded history leaves dund's sessions index; its
-		// span files stay, as its other archives do (dun.pruneTranscript).
-		if link := sessionRag(); link != nil {
-			// Closed sessions' folded history is kept 30 days (/discard).
-			harness.PruneClosedFolds(link, absWS, time.Now(), mcpserver.SessionKeepDays(absWS))
-			for _, id := range gone {
-				if err := harness.ForgetSessionFolds(link, absWS, id); err != nil {
-					fmt.Fprintf(os.Stderr, "dun: session %s: folded history not yet removed from dund: %v\n", id, err)
+		go func() {
+			defer startClock.Span("housekeeping")()
+			live := ""
+			if wt != nil {
+				live = wt.Path
+			}
+			res := harness.PruneWorktrees(repoRoot, live)
+			gone := harness.PruneSessions(absWS, repoRoot, sessionID)
+			// A pruned session's folded history leaves dund's sessions index; its
+			// span files stay, as its other archives do (dun.pruneTranscript).
+			if link := sessionRag(); link != nil {
+				// Closed sessions' folded history is kept 30 days (/discard).
+				harness.PruneClosedFolds(link, absWS, time.Now(), mcpserver.SessionKeepDays(absWS))
+				for _, id := range gone {
+					if err := harness.ForgetSessionFolds(link, absWS, id); err != nil {
+						fmt.Fprintf(os.Stderr, "dun: session %s: folded history not yet removed from dund: %v\n", id, err)
+					}
 				}
 			}
-		}
-		if !*prog {
-			reportHousekeeping(res, gone)
-		}
+			if !*prog {
+				reportHousekeeping(res, gone)
+			}
+		}()
 	}
 
-	startClock.Mark("housekeeping")
+	startClock.Begin("setup")
 	// Isolation tier 2: exec runs in a Docker container (--docker IMAGE), or host.
 	// --docker=true resolves to the default image (ubuntu:24.04).
 	dockerImage := resolveDockerImage(*docker)
@@ -754,8 +797,6 @@ func main() {
 	// are installed on cfg before it exists. atomic because the breakdown
 	// measurement runs on its own goroutine.
 	var started atomic.Value
-	var em *emitter
-	var in *inputStream
 	client := llm.NewClient(*url, effKey, *model)
 	tuneClient(fc, client, *url) // its /effort dialect and retries; the env wins, below
 	tagSession(fc, client, *url, sessionID)
@@ -933,16 +974,10 @@ func main() {
 	cfg.NoFormatPrompt = os.Getenv("DUN_FORMAT_PROMPT") == "0" || !*prog
 	var peers *peerLink
 	if *prog {
-		em = &emitter{}
 		em.fs = newEditorFS(em.emit)
 		cfg.EditorFS = em.fs.call // an ACP editor's fs (harness/editorfs.go)
 		em.turn = newTurnTracker(em, func() *harness.Harness { h, _ := started.Load().(*harness.Harness); return h })
 		cfg.OnNetWait = em.turn.netWaitChanged
-		in = newInputStream()
-		if link != nil {
-			em.w = link
-			in = newInputStreamFrom(link.in)
-		}
 		// Under dund, the model can see and message the other live sessions
 		// (peers.go); standalone, the tools are absent.
 		if underDund() {
@@ -1187,8 +1222,14 @@ func main() {
 	for _, n := range (harness.RoleResolver{Cfg: cfg}).TierDefaultNotes() {
 		fmt.Fprintln(os.Stderr, "dun: "+n)
 	}
-	startClock.Mark("setup")
+
 	cfg.StartClock = startClock
+	if em != nil {
+		// A turn's phases before its first model request, as they run.
+		cfg.OnTurnPhase = func(t *proto.Timing, done bool) {
+			em.emit(&proto.Phases{Scope: proto.PhasesTurn, Running: t.Running, ElapsedMS: t.TotalMS, Done: done, Timing: t})
+		}
+	}
 	h, err := harness.Start(ctx, cfg)
 	if h != nil {
 		started.Store(h)
@@ -1220,6 +1261,7 @@ func main() {
 		fatal(err)
 	}
 	defer h.Close()
+	startClock.Begin("session history and totals")
 
 	// --plan: the session's plan, before the first turn (import.go).
 	if *planFlag != "" {
@@ -1241,11 +1283,6 @@ func main() {
 	}
 
 	if *prog {
-		em.setSession(sessionID)
-		if link != nil {
-			link.setSession(sessionID)
-		}
-		em.emit(&proto.Session{ID: sessionID, Resumed: h.Resumed()})
 		// Replay the loaded conversation so a resuming client rebuilds scrollback
 		// (the model already holds it as context; this is pure display).
 		if items := h.History(); len(items) > 0 {
@@ -1315,7 +1352,7 @@ func main() {
 	}
 
 	if *prog {
-		runProgrammatic(ctx, h, em, in, peers, firstTask, closeCtx{workspace: absWS, sessionID: sessionID, wt: wt, rag: cfg.Rag})
+		runProgrammatic(ctx, h, em, in, peers, firstTask, closeCtx{workspace: absWS, sessionID: sessionID, sessionFile: sessionFile, wt: wt, rag: cfg.Rag})
 		if code := engineExit.Load(); code != 0 {
 			// os.Exit skips the defers: what they would do, first.
 			h.Close()
@@ -1326,6 +1363,7 @@ func main() {
 		}
 		return
 	}
+	startupDone(sessionFile, nil, timingsLog())
 	reply := runHuman(ctx, h, firstTask, absWS, media.inputs(), *noTools)
 	if answerMode {
 		fmt.Println(safeOut(answerOf(reply)))
@@ -1358,10 +1396,11 @@ func main() {
 // closeCtx is what /close needs and the harness cannot supply: which workspace
 // and which session this engine is serving, plus the worktree it made.
 type closeCtx struct {
-	workspace string
-	sessionID string
-	wt        *harness.Worktree
-	rag       harness.RagLink // nil: DUN_MEMORY=0
+	workspace   string
+	sessionID   string
+	sessionFile string // its timings file beside it (timings.go)
+	wt          *harness.Worktree
+	rag         harness.RagLink // nil: DUN_MEMORY=0
 }
 
 // sessionRag is the session's link to dund's retrieval, nil with

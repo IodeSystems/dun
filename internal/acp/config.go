@@ -29,8 +29,15 @@ const (
 
 // configWait bounds session/new's wait for the model list and the
 // session's settings: the response carries the options when they come in
-// time, a config_option_update when they come later. A variable for tests.
-var configWait = 5 * time.Second
+// time, a config_option_update when they come later. None by default
+// (Carl 2026-12-11, "dun starting should be INSTANT"): the response carries
+// the provisional model option (provisionalConfig) and what the engine
+// said by then, and the rest follows as config_option_update, which ACP
+// clients take at any time. It was 5s, which held session/new for the
+// engine's whole start and its model list. A variable for tests.
+var configWait = configWaitDefault
+
+const configWaitDefault time.Duration = 0
 
 // setWait bounds set_config_option's wait for the engine to report the new
 // value; a model switch starts a new engine.
@@ -272,6 +279,9 @@ func effortSpec(c *proto.Commands) *proto.CommandSpec {
 // awaitConfig waits, up to configWait, for the model list and the
 // session's settings and thinking levels.
 func (s *session) awaitConfig(ctx context.Context) {
+	if configWait <= 0 {
+		return
+	}
 	deadline := time.After(configWait)
 	for {
 		s.mu.Lock()

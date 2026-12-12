@@ -142,6 +142,7 @@ func fixable(f finding) func() error {
 func runDoctor(fix bool) int {
 	d := check(fix) // with fix, tools() installs and updates tools as it checks
 	code := d.report()
+	printLastTimings(os.Stdout) // the newest session's start and turns, by phase (timings.go)
 	if !fix {
 		return code
 	}

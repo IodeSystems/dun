@@ -2,7 +2,9 @@ package harness
 
 import (
 	"context"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -58,5 +60,46 @@ func TestPhaseClock(t *testing.T) {
 	tm := c.Timing()
 	if tm.TotalMS < 1000 || len(tm.Phases) != 2 || tm.Phases[0].Name != "a" || tm.Phases[1].Name != "b" || tm.Phases[1].MS < 15 {
 		t.Fatalf("timing %+v", tm)
+	}
+}
+
+// Begin names the phase running, End and the next Begin end it with its
+// start and time, a Span runs beside them, and a listener hears each start
+// and end: on an injected clock.
+func TestPhaseClock_BeginSpanListener(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+	now := t0
+	c := NewPhaseClock(t0)
+	c.SetNow(func() time.Time { return now })
+	var heard []string
+	c.OnPhase(func(n PhaseNote) {
+		if n.Done {
+			heard = append(heard, fmt.Sprintf("end %s %d+%d", n.Name, n.StartMS, n.MS))
+		} else {
+			heard = append(heard, "start "+n.Name)
+		}
+	})
+	now = t0.Add(10 * time.Millisecond)
+	c.Begin("a")
+	if c.Timing().Running != "a" {
+		t.Fatalf("running %q, want a", c.Timing().Running)
+	}
+	end := c.Span("bg")
+	now = t0.Add(30 * time.Millisecond)
+	c.Begin("b")
+	now = t0.Add(60 * time.Millisecond)
+	end()
+	end() // once
+	c.End()
+	tm := c.Timing()
+	want := []proto.Phase{{Name: "a", StartMS: 10, MS: 20}, {Name: "bg", StartMS: 10, MS: 50, Bg: true}, {Name: "b", StartMS: 30, MS: 30}}
+	if tm.Running != "" || tm.TotalMS != 60 || !slices.Equal(tm.Phases, want) {
+		t.Fatalf("timing %+v, want phases %+v", tm, want)
+	}
+	if got := strings.Join(heard, ", "); got != "start a, start bg, end a 10+20, start b, end bg 10+50, end b 30+30" {
+		t.Fatalf("heard %s", got)
+	}
+	if s := tm.Summary(); s != "0.06s (a 0.02, b 0.03; background: bg 0.05)" {
+		t.Fatalf("summary %q", s)
 	}
 }

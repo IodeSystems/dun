@@ -6410,3 +6410,76 @@ the git discovery env vars are part of the key. 23 git runs remain. Not
 shared across processes: each engine is its own, and a cross-process
 cache would have to be invalidated by the same checks, which cost what
 they save.
+
+## Startup: instant, and every phase timed (Carl 2026-12-11)
+
+"dun starting should be INSTANT, dun ready doesn't have to be, but I'd
+like to know WHAT is taking all the time." The desk's open session looked
+like it did nothing for too long.
+
+**The ledger.** `harness.PhaseClock` times a start from the process's own
+start (the kernel's record: /proc on Linux, sysctl on macOS, so the
+runtime's and the packages' init are its first phase) to ready, and a
+turn from the message to its first model request. Each phase has a start
+offset and a time; `Begin` names the phase that runs now (so a client can
+say it), `Span` times one beside the path (the staleness check, the
+housekeeping, a server's start). Always on: a phase is a lock and an
+append. It goes everywhere at once: `--timings`/`DUN_TIMINGS=1` print it
+as it runs; the engine's log always gets `dun: startup …` and `dun: turn
+N: first model request after …`; `<session>.timings.jsonl` keeps every
+ledger and `dun doctor` shows the newest; the engine sends `phases`
+events (a state type, so a late snapshot has the latest), which the ACP
+bridge passes on as `session_info_update` `_meta["dun/phases"]` with its
+own part of session/new (`docs/acp.md`, "Startup phases"), and the desk
+shows "Starting dun: <phase>… <s>" and keeps the summaries in the
+session's settings. Over ACP because the desk on Carl's Mac (a release
+build, through the relay) is where the slow case is and nothing here can
+reach it: the phases say there what took the time.
+
+**What was slow, and what changed** (desktop, warm repo, the base being
+main after the probe work, `docs/notes/startup-probes.md`):
+
+- *session/new waited for the engine's whole start, then up to 5 s for
+  its settings and model list.* dund's create returns at the engine's
+  `session` event, which came after `harness.Start`; then `awaitConfig`.
+  Now the engine names its session right after its session file and
+  profile (before the worktree, the housekeeping, the servers, the
+  provider's probes and the tools), and the bridge answers with the
+  provisional model option; the rest is `config_option_update`. A message
+  sent meanwhile waits in the engine's input stream for the first turn.
+  A failure of `Start` after the name is a fatal error event in the
+  session (dund's capped restarts end it) instead of create's error.
+  session/new 0.15-0.24 s → 0.08-0.09 s (0.6-1.2 s before the probe
+  work); of that, ~0.05-0.07 s is the engine's process start and package
+  init (chroma's lexers and styles, jsonschema: `GODEBUG=inittrace=1`),
+  which only a lazier import graph would cut.
+- *The source-staleness check ran before every start of a source build*
+  (1.08 s measured on Carl's desktop; a replay of its walk over the dun
+  checkout: 0.8 s warm, 8.6 s cold, 21,000 directories of benchmark output
+  under the ignored examples/harbor/jobs). Now it runs beside the start,
+  lists the repository's files (`ls-files -co --exclude-standard`, 10 ms)
+  instead of walking, skips nested repositories and worktrees on the walk
+  it falls back to, and a stale binary is rebuilt in the background in a
+  process of its own (beside the binary, then renamed over it; one at a
+  time, `$DUN_HOME/logs/rebuild.log`). The next start runs it: this one
+  no longer re-execs. `DUN_AUTOBUILD=wait` is the old way.
+- *Housekeeping* (pruning trees and sessions, the closed folds in dund:
+  20-60 ms) runs in the background; nothing a session needs waits on it.
+- `node --version` (30-60 ms) is asked when the session file is known,
+  not when Start begins.
+- *The prompt build.* Carl's 0.66 s between "tools ready" and "built
+  prompt" did not reproduce here (0.03-0.09 s from the message to the
+  first request, warm, with and without dund); the turn ledger now names
+  its parts (turn setup, prepare turn, turn ledger, the message into the
+  session, turn start, docs and memory recall, prompt build), so the next
+  slow one says which.
+- *The cold 3.5 s* did not reproduce either: a fresh `DUN_HOME` and a
+  fresh repository, no dund, was ready in 0.19 s and sent its request at
+  0.22 s; a cold dund start is ~0.16 s of session/new. Its candidates
+  (a tool fetch, dund's first index of the project, the registry's
+  refresh) now show as phases where they block.
+
+Not done: the per-process package init, and a dund-chosen session id
+(which would let create answer before the engine runs at all): the first
+needs the import graph split, the second changes how dund and the engine
+agree on a new session.

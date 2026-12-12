@@ -84,7 +84,7 @@ func (c *PhaseClock) Begin(name string) {
 	notes = append(notes, PhaseNote{Name: name, StartMS: now.Sub(c.start).Milliseconds(), TotalMS: now.Sub(c.start).Milliseconds()})
 	ls := c.listeners
 	c.mu.Unlock()
-	tell(ls, notes)
+	tellPhase(ls, notes)
 }
 
 // End ends the phase Begin started; nothing when none runs. Nil-safe.
@@ -102,7 +102,7 @@ func (c *PhaseClock) End() {
 	c.open, c.last = "", now
 	ls := c.listeners
 	c.mu.Unlock()
-	tell(ls, []PhaseNote{n})
+	tellPhase(ls, []PhaseNote{n})
 }
 
 // Mark ends the phase name: the time since the last mark is its (a phase
@@ -123,7 +123,7 @@ func (c *PhaseClock) Mark(name string) {
 	c.last = now
 	ls := c.listeners
 	c.mu.Unlock()
-	tell(ls, notes)
+	tellPhase(ls, notes)
 }
 
 // Span starts a phase that runs beside the others (a background job, a
@@ -137,7 +137,7 @@ func (c *PhaseClock) Span(name string) (end func()) {
 	from := c.now()
 	ls := c.listeners
 	c.mu.Unlock()
-	tell(ls, []PhaseNote{{Name: name, StartMS: from.Sub(c.start).Milliseconds(), TotalMS: from.Sub(c.start).Milliseconds(), Bg: true}})
+	tellPhase(ls, []PhaseNote{{Name: name, StartMS: from.Sub(c.start).Milliseconds(), TotalMS: from.Sub(c.start).Milliseconds(), Bg: true}})
 	var once sync.Once
 	return func() {
 		once.Do(func() {
@@ -145,7 +145,7 @@ func (c *PhaseClock) Span(name string) (end func()) {
 			n := c.addLocked(name, from, c.now(), true)
 			ls := c.listeners
 			c.mu.Unlock()
-			tell(ls, []PhaseNote{n})
+			tellPhase(ls, []PhaseNote{n})
 		})
 	}
 }
@@ -166,7 +166,7 @@ func (c *PhaseClock) addLocked(name string, from, to time.Time, bg bool) PhaseNo
 	return PhaseNote{Name: name, StartMS: startMS, MS: d, TotalMS: total, Done: true, Bg: bg}
 }
 
-func tell(ls []func(PhaseNote), notes []PhaseNote) {
+func tellPhase(ls []func(PhaseNote), notes []PhaseNote) {
 	for _, n := range notes {
 		for _, f := range ls {
 			f(n)
