@@ -33,11 +33,14 @@ type testDund struct {
 	cands    atomic.Pointer[[]Candidate]
 	trs      map[string]Transport
 	noFwd    bool
+	relayURL string // bound into this dund's claim as a relay candidate
 }
 
-func newDund(t *testing.T, name string) *testDund {
+func newDund(t *testing.T, name string) *testDund { return newDundWith(t, name, "") }
+
+func newDundWith(t *testing.T, name, relayURL string) *testDund {
 	t.Helper()
-	d := &testDund{t: t, dir: t.TempDir()}
+	d := &testDund{t: t, dir: t.TempDir(), relayURL: relayURL}
 	_ = os.Chmod(d.dir, 0o700) // as dund makes it; a test's dir may be 0775 (checkPerms)
 	if err := WriteName(d.dir, name); err != nil {
 		t.Fatal(err)
@@ -53,7 +56,7 @@ func (d *testDund) open() {
 		Now:       func() time.Time { return time.Now().Add(time.Duration(d.now.Load())) },
 		Backoff:   func(int) time.Duration { return 20 * time.Millisecond },
 		PingEvery: time.Second, Linger: 3 * time.Second, PollEvery: time.Hour, Stagger: 50 * time.Millisecond,
-		NoForward: d.noFwd, Transports: d.trs,
+		NoForward: d.noFwd, Transports: d.trs, RelayURL: d.relayURL,
 		Candidates: func() []Candidate {
 			if p := d.cands.Load(); p != nil {
 				return append([]Candidate(nil), (*p)...)
