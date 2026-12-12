@@ -18,7 +18,10 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-24.04
+    # Pushes to main run on Carl's desktop (the gh-runner user, label dun:
+    # 24 cores, a warm cache, ~1 min); pull requests stay on GitHub's
+    # runners, since the repo is public and a PR's code must not run there.
+    runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && fromJSON('["self-hosted","dun"]') || 'ubuntu-24.04' }}
     # A run is 5-8 min on a warm cache; a cold one (go.sum changed: the
     # cache is keyed on it) was 16.5 min on 2026-12-12, go build 14 of it.
     # A hung test is named by go test's own 5 min timeout (tools/gotest.sh).
@@ -35,6 +38,7 @@ jobs:
       # Saved by every run, even a failed or cancelled one, so the next run
       # starts from what this one built.
       - name: restore the go cache
+        if: runner.environment == 'github-hosted'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -54,7 +58,7 @@ jobs:
       - name: test
         run: make test-go
       - name: save the go cache
-        if: always()
+        if: always() && runner.environment == 'github-hosted'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
