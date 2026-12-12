@@ -146,5 +146,6 @@
 .phone .trunHead, .phone .tlineHead { min-height: 44px; }
 .phone .trunMain, .phone .tlineMain, .phone .thinkLine { min-height: 44px; align-items: center; }
 .phone .toolHead.foldable { min-height: 44px; align-items: center; }
+.phone .tfailMark, .phone .tfailStep { min-height: 44px; min-width: 44px; }
 .phone .tchip { line-height: 24px; padding: 0 10px; border-radius: 13px; }
 .phone .tmenu button { min-height: 44px; }

@@ -101,6 +101,27 @@ export const kindOf = (t: Pick<ToolCall, "kind">) => (t.kind && kindWord[t.kind]
 
 export const isRunning = (t: Pick<ToolCall, "status">) => t.status === "pending" || t.status === "in_progress";
 
+/** A call that failed: its status says so, or its command exited non-zero. */
+export const isFailed = (t: Pick<ToolCall, "status" | "exit">) => t.status === "failed" || (t.exit !== undefined && t.exit !== 0 && !isRunning(t));
+
+/** How a failed call says it failed: "exit 2" for a command, else "failed". */
+export const failText = (t: Pick<ToolCall, "status" | "exit">) => (t.exit !== undefined && t.exit !== 0 ? `exit ${t.exit}` : "failed");
+
+/** The ids of a run's failed calls, in order: what its failure marker walks. */
+export const failedIds = (calls: Pick<ToolCall, "id" | "status" | "exit">[]) => calls.filter(isFailed).map((t) => t.id);
+
+/**
+ * The failed call a step of the marker's ‹ › goes to: from the one shown
+ * (cur), by d (-1 the earlier, 1 the later); with none shown yet, the last.
+ * It stops at the ends (no wrap): undefined when there is no further one.
+ */
+export function failStep(ids: string[], cur: string | null, d: -1 | 1): string | undefined {
+  if (!ids.length) return undefined;
+  const i = cur === null ? -1 : ids.indexOf(cur);
+  if (i < 0) return ids[ids.length - 1];
+  return ids[i + d];
+}
+
 export interface RunSummary {
   calls: number;
   kinds: { kind: string; n: number }[]; // most first
@@ -121,7 +142,7 @@ export function summarize(calls: ToolCall[], images = 0, now = Date.now()): RunS
   for (const t of calls) {
     const k = kindOf(t);
     by.set(k, (by.get(k) ?? 0) + 1);
-    if (t.status === "failed") failed++;
+    if (isFailed(t)) failed++;
     if (isRunning(t)) running = t;
     if (t.started === undefined) timed = false;
     else {

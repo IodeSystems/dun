@@ -25,10 +25,21 @@ export interface ToolCall {
   content: ToolPart[]; // what the call produced: text, edits, terminals
   locations: { path: string; line?: number }[];
   rawInput?: any; // the agent's own input to the tool (a command, a pattern)
+  // A command's exit code, when the agent's rawOutput says one (exitCode,
+  // exit_code, exitStatus.exitCode, returncode): a non-zero one is a
+  // failure even when the call's status says completed (tools/groups.ts isFailed).
+  exit?: number;
   // When this desk saw it start and finish (ms), for calls seen live; a
   // replayed log carries no times, so its calls have none.
   started?: number;
   ended?: number;
+}
+
+/** A command's exit code from a tool call's rawOutput, if it says one. */
+export function exitOf(r: any): number | undefined {
+  if (!r || typeof r !== "object") return undefined;
+  const c = r.exitCode ?? r.exit_code ?? r.exitStatus?.exitCode ?? r.returncode ?? r.returnCode;
+  return typeof c === "number" && Number.isFinite(c) ? c : undefined;
 }
 
 /** One piece of a tool call's content (ACP ToolCallContent), kept whole. */
@@ -449,6 +460,7 @@ function step(d: Draft, u: any) {
         content: parts(u.content ?? []),
         locations: u.locations ?? [],
         rawInput: u.rawInput,
+        exit: exitOf(u.rawOutput),
       };
       const seen = d.s.tools[t.id];
       timed(t, seen, d.now);
@@ -466,6 +478,7 @@ function step(d: Draft, u: any) {
         content: u.content ? parts(u.content) : old.content,
         locations: u.locations ?? old.locations,
         rawInput: u.rawInput ?? old.rawInput,
+        exit: exitOf(u.rawOutput) ?? old.exit,
       };
       const seen = d.s.tools[t.id];
       timed(t, seen, d.now);

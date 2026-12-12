@@ -136,6 +136,10 @@ func fakeThinkrun(send func(map[string]any), id json.RawMessage, sid, args strin
 	if len(f) > 2 {
 		extra, _ = strconv.Atoi(f[2])
 	}
+	every := 0 // every F-th call fails (0: none)
+	if len(f) > 3 {
+		every, _ = strconv.Atoi(f[3])
+	}
 	think := func(t string) {
 		ws := strings.SplitAfter(t, " ")
 		step := max(1, len(ws)/80) // a long thought in about 80 chunks
@@ -155,11 +159,25 @@ func fakeThinkrun(send func(map[string]any), id json.RawMessage, sid, args strin
 		think("**Looking around the repository**\n\nThe package layout is the usual one: cmd for the binaries, internal for the rest, and the tests beside the code they test. I will read the files the change touches, run their tests, then search for the callers." + long)
 		for i := 0; i < n; i++ {
 			cid := fmt.Sprintf("th-%d", i)
+			// A failing call: a run's command exits 1 (its status still
+			// completed, its rawOutput says the exit), the others fail.
+			failing := every > 0 && i%every == every-1
+			done := func(content []any) map[string]any {
+				u := map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": cid, "status": "completed"}
+				if content != nil {
+					u["content"] = content
+				}
+				if failing {
+					u["status"] = "failed"
+					u["content"] = text(fmt.Sprintf("error: call %d failed\nsee the log for more\n", i))
+				}
+				return u
+			}
 			switch i % 3 {
 			case 0:
 				up(map[string]any{"sessionUpdate": "tool_call", "toolCallId": cid, "title": fmt.Sprintf("Read pkg/f%d.go", i), "kind": "read", "status": "in_progress"})
 				nap(1)
-				up(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": cid, "status": "completed", "content": text(fmt.Sprintf("package f\n\nfunc F%d() int { return %d }\n", i, i))})
+				up(done(text(fmt.Sprintf("package f\n\nfunc F%d() int { return %d }\n", i, i))))
 			case 1:
 				up(map[string]any{"sessionUpdate": "tool_call", "toolCallId": cid, "title": "Run the tests", "kind": "execute", "status": "in_progress",
 					"rawInput": map[string]any{"command": fmt.Sprintf("go test ./pkg/%d/...", i)}})
@@ -175,12 +193,17 @@ func fakeThinkrun(send func(map[string]any), id json.RawMessage, sid, args strin
 					out += fmt.Sprintf("ok  \tpkg/%d/sub%d\t0.0%ds\n", i, j, j%10)
 					up(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": cid, "content": text(out)})
 				}
-				up(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": cid, "status": "completed"})
+				if failing {
+					out += fmt.Sprintf("--- FAIL: TestF%d (0.00s)\nFAIL\tpkg/%d\n", i, i)
+					up(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": cid, "status": "completed", "content": text(out), "rawOutput": map[string]any{"exitCode": 1}})
+				} else {
+					up(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": cid, "status": "completed"})
+				}
 			case 2:
 				up(map[string]any{"sessionUpdate": "tool_call", "toolCallId": cid, "title": fmt.Sprintf("Search for F%d", i), "kind": "search", "status": "in_progress",
 					"rawInput": map[string]any{"pattern": fmt.Sprintf("F%d", i)}})
 				nap(1)
-				up(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": cid, "status": "completed", "content": text(fmt.Sprintf("pkg/f%d.go:3\npkg/use.go:%d\n", i, i))})
+				up(done(text(fmt.Sprintf("pkg/f%d.go:3\npkg/use.go:%d\n", i, i))))
 			}
 			if i%4 == 3 {
 				think(fmt.Sprintf("# Checking the callers of F%d\n\nCall %d done; the callers so far agree with the change, so on to the next file.", i, i))

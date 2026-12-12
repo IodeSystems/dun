@@ -13,6 +13,7 @@ import { colour } from "../markdown/Markdown";
 import type { ToolCall, ToolPart } from "../session";
 import { AgentTerm } from "../term/AgentTerm";
 import { editRows } from "./diff";
+import { failText, isFailed } from "./groups";
 import { readout } from "./readout";
 
 const FOLD_LINES = 12; // output longer than this shows its first lines
@@ -56,25 +57,28 @@ export function readPath(t: Pick<ToolCall, "kind" | "locations" | "rawInput">, c
 }
 
 /** onFold: the card was opened from its line in a run (ToolRun.tsx); its head folds it back. */
-export function ToolCard({ t, cwd, host, onFold, waiting }: { t: ToolCall; cwd: string; host: string; onFold?: () => void; waiting?: boolean }) {
+export function ToolCard({ t, cwd, host, onFold, waiting, focused }: { t: ToolCall; cwd: string; host: string; onFold?: () => void; waiting?: boolean; focused?: boolean }) {
   const cmd = commandOf(t);
   // An edit's file is named by its diff; its location would say it twice.
   const diffPaths = new Set(t.content.filter((p) => p.type === "diff").map((p) => (p as { path: string }).path));
   const locs = t.locations.filter((l) => !diffPaths.has(absolute(l.path, cwd)) && !diffPaths.has(l.path));
+  const bad = isFailed(t);
+  const stat = waiting ? "waiting for you" : bad ? "✕ " + failText(t) : statusLabel(t.status);
+  const statCls = "tstat " + (bad ? "failed" : t.status);
   return (
-    <div className={"tool " + t.status + (waiting ? " waiting" : "")} data-call={t.id}>
+    <div className={"tool " + t.status + (bad && t.status !== "failed" ? " failed" : "") + (waiting ? " waiting" : "") + (focused ? " tfocus" : "")} data-call={t.id}>
       {onFold ? (
         <button type="button" className="toolHead foldable" aria-expanded="true" title="Fold to one line" onClick={onFold}>
           <span className="tchev" aria-hidden="true">▾</span>
           <span className={"tkind " + (t.kind ?? "other")}>{kindLabel[t.kind ?? "other"] ?? t.kind}</span>
           <span className="ttitle">{t.title}</span>
-          <span className={"tstat " + t.status}>{waiting ? "waiting for you" : statusLabel(t.status)}</span>
+          <span className={statCls}>{stat}</span>
         </button>
       ) : (
         <div className="toolHead">
           <span className={"tkind " + (t.kind ?? "other")}>{kindLabel[t.kind ?? "other"] ?? t.kind}</span>
           <span className="ttitle">{t.title}</span>
-          <span className={"tstat " + t.status}>{waiting ? "waiting for you" : statusLabel(t.status)}</span>
+          <span className={statCls}>{stat}</span>
         </div>
       )}
       {cmd && cmd !== t.title && <div className="tcmd mono">$ {cmd}</div>}

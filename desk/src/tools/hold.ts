@@ -44,6 +44,23 @@ export const reset = (h: Hold): Hold => ({ ...h, max: 0 });
  *  where it was. top: the scroll before; was, now: the block's heights. */
 export const restoreTop = (top: number, was: number, now: number, above: boolean) => (above ? Math.max(0, top - (was - now)) : top);
 
+/** A box's scroll that shows a row in it: unchanged when the row is wholly
+ *  in view; else the row's top at the box's top (less pad), so a card
+ *  taller than the box shows its head. Rects in the page's coordinates. */
+export function showIn(scrollTop: number, box: { top: number; bottom: number }, row: { top: number; bottom: number }, pad = 4): number {
+  if (row.top >= box.top && row.bottom <= box.bottom) return scrollTop;
+  return Math.max(0, scrollTop + row.top - box.top - pad);
+}
+
+/** The log's scroll that brings a block into its view, moving as little as
+ *  it can (scrollIntoView's "nearest", on the log alone); its top wins
+ *  when it is taller than the view. */
+export function nearestTop(scrollTop: number, view: { top: number; bottom: number }, el: { top: number; bottom: number }): number {
+  if (el.top < view.top) return scrollTop + el.top - view.top;
+  if (el.bottom > view.bottom) return scrollTop + Math.min(el.bottom - view.bottom, el.top - view.top);
+  return scrollTop;
+}
+
 /** Where the turn running now begins in a log: after the person's last
  *  message (a turn's blocks are the items from there). */
 export function turnStart(items: Item[]): number {
@@ -148,6 +165,9 @@ export function useFollow(ref: RefObject<HTMLElement | null>) {
       edges();
     };
     const fit = () => {
+      // A box the person was taken to a place in (a failed call, ToolRun.tsx)
+      // stays there: it does not follow its bottom until let go.
+      if (el.dataset.nofollow) return edges();
       if (stuck && el.scrollTop !== el.scrollHeight - el.clientHeight) el.scrollTop = el.scrollHeight;
       edges();
     };

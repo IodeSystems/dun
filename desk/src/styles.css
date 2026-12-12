@@ -199,6 +199,20 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 .trunWhat .tkind { margin-right: 2px; }
 .tlast { color: var(--faint); font-size: calc(var(--fs-mono) - 1px); }
 .tbad { flex: none; font-size: var(--fs-xs); color: var(--bad); white-space: nowrap; }
+/* The failure marker: "✕ 2 failed", a button; while it shows a failed call,
+   "failed 2 of 3 ‹ ›" (tools/ToolRun.tsx). The call it shows is outlined,
+   with a brief flash (none with reduced motion). */
+.tfailNav { flex: none; display: inline-flex; align-items: center; gap: 2px; }
+button.tfailMark { border: 0; border-radius: var(--r-2); padding: 0 4px; background: transparent; line-height: 18px; cursor: pointer; }
+button.tfailMark:hover, button.tfailMark:focus-visible { background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.tfailStep { flex: none; width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--r-2); background: transparent; color: var(--bad); font-size: var(--fs-ui); line-height: 16px; cursor: pointer; }
+.tfailStep:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.tfailStep:disabled { color: var(--faint); opacity: .5; cursor: default; }
+.tline.tfocus, .tool.tfocus { outline: 1px solid color-mix(in srgb, var(--bad) 55%, transparent); outline-offset: -1px; }
+.tline.tfocus { border-radius: var(--r-2); }
+.tflash { animation: tflash 1.2s ease-out 1; }
+@keyframes tflash { from { box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 45%, transparent); } to { box-shadow: 0 0 0 3px transparent; } }
+@media (prefers-reduced-motion: reduce) { .tflash { animation: none; } }
 .trunShown, .trunRows { display: flex; flex-direction: column; gap: 2px; padding-left: calc(1em + 6px); }
 .trunRows .tool { margin: 2px 0; }
 .tline .ttitle { color: var(--text-2); }

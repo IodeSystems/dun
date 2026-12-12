@@ -1029,8 +1029,9 @@ view. `desk/src/tools/`: `groups.ts` (what a run is, its summary),
   row, that thought's title in italics; after, the breakdown ("7 runs · 6
   edits · 6 searches · 4 reads · 1 other"), or the last call when there
   is one kind. Then "2 images" (a click opens the viewer on the run's
-  images, `images/`), "1 failed" in red, a spinner while live, and the
-  time from the first call's start to the last one's end. The whole
+  images, `images/`), "✕ 1 failed" in red, a spinner while live, and the
+  time from the first call's start to the last one's end ("✕ 1 failed"
+  is a button: failed calls, from the line, below). The whole
   summary is the line's tooltip. It is 26px high, as a thought's line.
 - **Open**, a line per call and thought, in a box of at most 40vh that
   scrolls in place and follows its bottom while the run grows (No
@@ -1049,6 +1050,39 @@ view. `desk/src/tools/`: `groups.ts` (what a run is, its summary),
   marked "waiting for you", above the question itself; and, while the
   run's turn runs (it is held, No bounce), the run's latest thought, open,
   so thinking is read as it streams.
+- **Failed calls, from the line** (Carl 2026-12-11: "I want to be able
+  to click the failed, have the box open, scroll to the failed and open
+  that one. It should open the last failed command, and if there's more,
+  have a way to navigate to the previous or next"). A call failed when
+  its status is failed or its command exited non-zero (`session.ts`
+  keeps `exit` from the agent's `rawOutput`: `exitCode`, `exit_code`,
+  `exitStatus.exitCode`, `returncode`; `groups.ts` `isFailed`). The
+  line's "✕ 2 failed" is a button, shown while the run shows, during the
+  turn and after it. A click (or Enter on it) opens the run, opens the
+  last failed call as its card, outlined and briefly flashed (no flash
+  with reduced motion), and scrolls the run's box so the call is in it
+  (its top at the box's top when it was not wholly in view); the log
+  scrolls only to bring the run into view, as scrollIntoView's
+  "nearest" would, on the log alone. With more than one, the marker
+  reads "✕ failed 2 of 3" and ‹ › ("Previous failed call", "Next failed
+  call") step through them; in the run, `[` `]` and Alt+↑ ↓ do too (with
+  none shown yet, either goes to the last), Esc ends the walk. Keyboard
+  mode has every key while it is on, so its `[` `]` (tabs) never reach
+  the run; outside it nothing else uses them, nor Alt+↑ ↓ outside a text
+  box. Decisions: **a step folds the card it leaves**, unless the person
+  had it open before: the box stays a list of lines with one card in it,
+  so where the walk is reads at a glance and a 40vh box is not a stack
+  of outputs; **it stops at the ends** (‹ or › disabled), as "1 of 3"
+  says where it is, and a wrap would jump the box from one end to the
+  other; a step that reaches an end gives the focus to the marker, so
+  the keys stay in the run. **Nothing moves**: while a walk lasts the box
+  does not follow its bottom (`useFollow` leaves a box with
+  `data-nofollow`), never gets shorter (a folded card does not shrink
+  it), and the run is never shorter than it was shut (its failed rows,
+  with a card open among them, can be taller than the box). A call
+  alone shows the same "✕ failed" / "✕ exit 2" on its line; a command
+  that exited non-zero shows its output's last two lines under it (a
+  status failed, its first two).
 - **What is open** (`fold.ts`) is kept per session in memory, outside the
   rows: a run by its first call's id, a call by its id, a thought by its
   place. It lasts through re-renders, the log's paging (Long sessions) and
@@ -1088,7 +1122,23 @@ view. `desk/src/tools/`: `groups.ts` (what a run is, its summary),
   open, the time when done, opening the run and a call's card and folding
   it, the state kept across a new turn, Ctrl+Shift+E both ways, the
   menu's Expand all, Collapse all and setting (kept across a reload), the
-  phone's 44px targets.
+  phone's 44px targets. The failure marker: `failnav.test.tsx` (failed
+  statuses and non-zero exits counted, not exit 0 nor a running call;
+  `rawOutput`'s exit kept; the marker kept after the turn; a click opens
+  the run at the last failed call, its card outlined; ‹ › in order,
+  folding the card left, not one the person opened, stopping at the
+  ends; `[` `]` Alt+↑ ↓ Esc; one failure has no steps; a lone call's
+  marker; the box's and the log's scroll). The fake agent's `thinkrun N
+  [MS] [W] [F]` fails every F-th call (a run's command exits 1, status
+  completed; a read or search fails), checked in headless Chrome at
+  1280x720 with `thinkrun 21 150 0 7` (3 failures): the marker during
+  the turn, clicked live, the focused call kept in the box as rows came
+  and 0 shrinks of the log; after the turn "✕ 3 failed" on the 26px
+  line; a click opens the 288px (40vh) box with the last failed call's
+  card in its view; ‹ ‹ › walk them in order, the left card folded; the
+  keys; the message above the run moved 0px over the open, the steps
+  and the keys (the log at its bottom), and never down when pinned; on
+  the phone the marker is 44px high.
 
 ### Thinking
 
