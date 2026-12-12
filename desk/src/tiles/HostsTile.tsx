@@ -15,6 +15,7 @@ import { openTerminal } from "../term/open";
 import * as relayApp from "../relay/app";
 import { releaseLabel } from "../version";
 import { PathBadge } from "../relay/path";
+import { HostStatusNote, openHost } from "../relay/hoststatus";
 import { UpdatesSection } from "./Updates";
 import { gwFetch } from "../net";
 import { hostPath } from "../hosts";
@@ -106,7 +107,13 @@ function HostSection({ h, conns }: { h: HostInfo; conns: Record<string, string> 
         <button className="tbtn" disabled={!h.reachable} onClick={() => openMCP({ host: h.name })} title={`MCP servers and rules for every agent on ${h.name}`}>
           MCP &amp; rules
         </button>
+        {!h.self && (
+          <button className="tbtn" onClick={() => openHost(h.name)} title={`${h.name}: its status, when it was last seen, and its fixes (restart, pair again, remove)`}>
+            Details…
+          </button>
+        )}
       </h3>
+      {!h.self && <HostStatusNote name={h.name} className="hostErr small" />}
       {h.reachable ? (
         <div className="muted mono small">
           {releaseLabel(h.version, h.release) && (
@@ -117,9 +124,9 @@ function HostSection({ h, conns }: { h: HostInfo; conns: Record<string, string> 
           transport RFD {h.rfdRevision}
           <PreviewCache host={h.name} />
         </div>
-      ) : (
+      ) : h.self ? (
         <p className="hostErr small">Unreachable: {h.error || "no answer"}</p>
-      )}
+      ) : null}
       {h.reachable && detects && (
         <div className="agHostBar">
           {agents.length > 1 && (

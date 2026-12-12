@@ -120,6 +120,7 @@ export function useStore<T>(sel: (s: State) => T): T {
       return () => subs.delete(f);
     },
     () => sel(state),
+    () => sel(state), // server rendering (tests)
   );
 }
 
@@ -211,11 +212,26 @@ export async function loadAuthInfo() {
 }
 
 /** Asks the gateway for its hosts again (each with its agents, or why it is unreachable). */
-export async function refreshHosts(): Promise<void> {
-  const r = await api("/hosts");
+export async function refreshHosts(fresh = false): Promise<void> {
+  const r = await api(fresh ? "/hosts?fresh=1" : "/hosts"); // fresh: past the gateway's probe cache (Try again)
   if (!r.ok) throw new Error(`/hosts: ${r.status}`);
   const j = await r.json();
-  set({ authed: true, hosts: j.hosts ?? [], host: j.self || location.host });
+  const hosts: HostInfo[] = j.hosts ?? [];
+  for (const h of hosts) if (h.os) localStorage.setItem(HOST_OS_KEY + h.name, h.os); // for the restart line while it is down
+  set({ authed: true, hosts, host: j.self || location.host });
+}
+
+const HOST_OS_KEY = "dun-acp.hostos.";
+
+/** A host's OS as its gateway last said (gateway mode), "" not known. */
+export const hostOS = (name: string) => localStorage.getItem(HOST_OS_KEY + name) ?? "";
+
+/** Removes a host from the gateway's hosts.json (gateway mode: the desk's "Remove from hosts.json"). */
+export async function unlistHost(name: string): Promise<void> {
+  const r = await api(`/hosts/${encodeURIComponent(name)}`, { method: "DELETE" });
+  if (!r.ok) throw new Error((await r.text()).trim() || `the gateway answered ${r.status}`);
+  localStorage.removeItem(HOST_OS_KEY + name);
+  await refreshHosts(true);
 }
 
 // ---- a host's agents (internal/acpgw/agents.go)

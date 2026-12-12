@@ -14,6 +14,9 @@ import { checkInvite, redeem, type Admission as AdmissionInfo, type RelayUser } 
 import { base32, checkTOTP, otpauthURI, parseCode, relaySystemID } from "./system";
 import { releaseLabel } from "../version";
 import { PathBadge, PathDialog } from "./path";
+import { HostStatusNote, openHost, openRemoveDevice, useMembers, CommandBlock } from "./hoststatus";
+import { repairLines } from "./status";
+import { b64, equal } from "./bytes";
 import { KeyboardSettings } from "../keymap/KeysUI";
 import "./relay.css";
 import { sendErrors, setSendErrors } from "../debug/reports";
@@ -277,7 +280,7 @@ export function Dialogs() {
   return (
     <div className="scrim" onMouseDown={close}>
       <div className="sysDialog" role="dialog" aria-label={d.kind === "addHost" ? "Add a host" : d.kind === "addDevice" ? "Add a device" : d.kind === "path" ? "The connection to a host" : "The system"} onMouseDown={(e) => e.stopPropagation()}>
-        {d.kind === "system" ? <SystemInfo close={close} /> : d.kind === "path" ? <PathDialog mailbox={d.mailbox} close={close} /> : <AddByCode kind={d.kind === "addHost" ? "host" : "device"} close={close} />}
+        {d.kind === "system" ? <SystemInfo close={close} redeem={d.redeem} /> : d.kind === "path" ? <PathDialog mailbox={d.mailbox} close={close} /> : <AddByCode kind={d.kind === "addHost" ? "host" : "device"} replaces={d.kind === "addHost" ? d.replaces : undefined} close={close} />}
       </div>
     </div>
   );
@@ -393,11 +396,19 @@ function ConfirmEmail({ adm }: { adm: AdmissionInfo }) {
   );
 }
 
-/** An invite-only relay's view of the system, and redeeming an invite for it (an existing system the relay does not admit yet). */
-export function Admission() {
+/**
+ * An invite-only relay's view of the system, and redeeming an invite for
+ * it (an existing system the relay does not admit yet). The way in is never
+ * hidden: when the relay's answer did not come (admissionError), it says
+ * why and still offers to redeem; the redemption itself says whether one
+ * is needed.
+ */
+export function Admission({ startOpen = false }: { startOpen?: boolean }) {
   const adm = app.useHostless((s) => s.admission);
+  const admErr = app.useHostless((s) => s.admissionError);
+  const inviteOnly = app.useHostless((s) => s.invite);
   const relaySys = app.useHostless((s) => s.relaySys);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   const [invite, setInvite] = useState("");
   const [needWho, setNeedWho] = useState(false);
   const [email, setEmail] = useState("");
@@ -405,10 +416,12 @@ export function Admission() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const [checking, setChecking] = useState(false);
   useEffect(() => {
     void app.refreshAdmission();
   }, []);
-  if (!adm?.invite) return null;
+  const unknown = !adm && (!!admErr || inviteOnly);
+  if (!adm?.invite && !unknown && !open) return null;
   const go = async () => {
     setBusy(true);
     setErr(null);
@@ -425,6 +438,59 @@ export function Admission() {
       setBusy(false);
     }
   };
+  const form = open && (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void go();
+      }}
+    >
+      <label htmlFor="redeemInvite">Invite code</label>
+      <textarea id="redeemInvite" className="mono sysInvite" rows={3} value={invite} onChange={(e) => setInvite(e.target.value)} autoFocus autoCapitalize="none" autoComplete="off" spellCheck={false} />
+      <p className="muted small">It admits this system with every host and device it has now.</p>
+      {needWho && <WhoFields email={email} setEmail={setEmail} name={name} setName={setName} />}
+      {err && <p className="err">{err}</p>}
+      <Buttons>
+        <button type="button" onClick={() => setOpen(false)} disabled={busy}>
+          Cancel
+        </button>
+        <button className="primary" type="submit" disabled={busy || !invite.trim() || (needWho && (!email.trim() || !name.trim()))}>
+          {busy ? "Redeeming…" : "Redeem"}
+        </button>
+      </Buttons>
+    </form>
+  );
+  if (!adm)
+    return (
+      <div className="sysAdmission">
+        <p className="small" role="status">
+          {admErr ? (
+            <span className="err">The relay did not say whether it admits this system ({admErr}).</span>
+          ) : (
+            <span className="muted">Asking the relay whether it admits this system…</span>
+          )}{" "}
+          <span className="muted">If it is not admitted, redeem an invite from the relay's operator; redeeming says whether one is needed. Its id on the relay: </span>
+          <span className="mono sysRelayID">{relaySys}</span>
+        </p>
+        {!open && (
+          <Buttons>
+            <button
+              disabled={checking}
+              onClick={() => {
+                setChecking(true);
+                void app.refreshAdmission().finally(() => setChecking(false));
+              }}
+            >
+              {checking ? "Asking…" : "Ask again"}
+            </button>
+            <button className="primary" onClick={() => setOpen(true)}>
+              Redeem an invite
+            </button>
+          </Buttons>
+        )}
+        {form}
+      </div>
+    );
   return (
     <div className="sysAdmission">
       {adm.admitted && adm.user && <SignedInAs user={adm.user} />}
@@ -446,28 +512,7 @@ export function Admission() {
           </button>
         </Buttons>
       )}
-      {open && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void go();
-          }}
-        >
-          <label htmlFor="redeemInvite">Invite code</label>
-          <textarea id="redeemInvite" className="mono sysInvite" rows={3} value={invite} onChange={(e) => setInvite(e.target.value)} autoFocus autoCapitalize="none" autoComplete="off" spellCheck={false} />
-          <p className="muted small">It admits this system with every host and device it has now.</p>
-          {needWho && <WhoFields email={email} setEmail={setEmail} name={name} setName={setName} />}
-          {err && <p className="err">{err}</p>}
-          <Buttons>
-            <button type="button" onClick={() => setOpen(false)} disabled={busy}>
-              Cancel
-            </button>
-            <button className="primary" type="submit" disabled={busy || !invite.trim() || (needWho && (!email.trim() || !name.trim()))}>
-              {busy ? "Redeeming…" : "Redeem"}
-            </button>
-          </Buttons>
-        </form>
-      )}
+      {!adm.admitted && !adm.revoked && form}
     </div>
   );
 }
@@ -490,9 +535,58 @@ function SendErrors() {
   );
 }
 
-function SystemInfo({ close }: { close: () => void }) {
-  const sys = app.useHostless((s) => s.sys);
+/** The system's devices and hosts, each with its status and Remove (Leave for this device). */
+function Members() {
+  const members = useMembers();
   const hosts = app.useHostless((s) => s.hosts);
+  const [me, setMe] = useState<Uint8Array | null>(null);
+  useEffect(() => {
+    void app.deviceKeys().then((k) => setMe(k.sign.pub));
+  }, []);
+  if (!members) return null;
+  return (
+    <ul className="sysMembers" aria-label="The system's devices and hosts">
+      {members.map((m) => {
+        const h = m.kind === "host" ? hosts.find((x) => equal(x.ref.key, m.key)) : undefined;
+        const mine = m.kind === "device" && !!me && equal(m.key, me);
+        return (
+          <li key={b64(m.key)}>
+            <span className="sysMemberKind">{m.kind}</span>
+            {h && <span className={"dot " + (h.state === "open" ? "up" : "disconnected")} />}
+            <span className="grow">
+              {h ? h.label : m.name}
+              {mine && <span className="muted small"> · this device</span>}
+              {h && h.state === "open" && (
+                <>
+                  {" "}
+                  <PathBadge label={h.label} />
+                </>
+              )}
+              {h && h.state !== "open" && <HostStatusNote name={h.label} className="small hostErr" />}
+            </span>
+            {h ? (
+              <>
+                <button className="tbtn" onClick={() => openHost(h.label)}>
+                  Details…
+                </button>
+                <button className="tbtn" onClick={() => openHost(h.label, "remove")} aria-label={`Remove host ${h.label}`}>
+                  Remove…
+                </button>
+              </>
+            ) : (
+              <button className="tbtn" onClick={() => openRemoveDevice(b64(m.key), m.name)} aria-label={mine ? "Leave this system" : `Remove device ${m.name}`}>
+                {mine ? "Leave this system…" : "Remove…"}
+              </button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function SystemInfo({ close, redeem }: { close: () => void; redeem?: boolean }) {
+  const sys = app.useHostless((s) => s.sys);
   return (
     <>
       <h2>{sys?.name}</h2>
@@ -502,15 +596,9 @@ function SystemInfo({ close }: { close: () => void }) {
       <p className="small muted">
         App: <AppRelease />
       </p>
-      <Admission />
+      <Admission startOpen={redeem} />
       <SendErrors />
-      <ul className="sysHosts">
-        {hosts.map((h) => (
-          <li key={h.ref.mailbox}>
-            <span className={"dot " + (h.state === "open" ? "up" : "disconnected")} /> {h.label} {h.state === "open" ? <PathBadge label={h.label} /> : <span className="muted small">{h.why || h.state}</span>}
-          </li>
-        ))}
-      </ul>
+      <Members />
       <KeyboardSettings />
       <Buttons>
         <button onClick={() => app.dropAll()} title="Drop every connection to the hosts; sessions resume on the new ones">
@@ -524,7 +612,7 @@ function SystemInfo({ close }: { close: () => void }) {
   );
 }
 
-function AddByCode({ kind, close }: { kind: "host" | "device"; close: () => void }) {
+function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: () => void; replaces?: string }) {
   const [iss, setIss] = useState<Issued | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [phase, setPhase] = useState<"code" | "confirm" | "working" | "done" | "failed">("code");
@@ -584,7 +672,8 @@ function AddByCode({ kind, close }: { kind: "host" | "device"; close: () => void
   const origin = relayURL();
   const line = iss ? `curl -fsSL ${origin}/install.sh | sh -s -- --pair ${iss.code} --relay ${origin}` : "";
   const left = iss ? Math.max(0, Math.round((iss.expires - now) / 1000)) : 0;
-  const title = kind === "host" ? "Add a host" : "Add a device";
+  const title = replaces ? `Pair ${replaces} again` : kind === "host" ? "Add a host" : "Add a device";
+  const old = replaces ? hosts.find((h) => h.label === replaces) : undefined;
   const needHost = kind === "device" && hosts.length === 0;
 
   return (
@@ -596,8 +685,10 @@ function AddByCode({ kind, close }: { kind: "host" | "device"; close: () => void
           {!iss && <p className="muted">Asking the relay for a code…</p>}
           {iss && (
             <>
-              <p className="small">{kind === "host" ? "On the machine to add, run:" : "On the new device, open this app, choose Join with a code, and type:"}</p>
-              {kind === "host" ? (
+              <p className="small">{replaces ? `On ${replaces}, run one of these (it joins the system again as a new host; then remove the old entry):` : kind === "host" ? "On the machine to add, run:" : "On the new device, open this app, choose Join with a code, and type:"}</p>
+              {replaces ? (
+                repairLines(iss.code, origin).map((c) => <CommandBlock key={c.line} c={c} />)
+              ) : kind === "host" ? (
                 <pre className="sysLine mono" aria-label="The install line">
                   {line}
                 </pre>
@@ -659,7 +750,22 @@ function AddByCode({ kind, close }: { kind: "host" | "device"; close: () => void
           <p role="status">
             <strong>{pending.hello.name}</strong> is in the system{pending.hello.kind === "host" ? "; its agents show in the side bar." : "."}
           </p>
+          {old && old.state !== "open" && (
+            <p className="small">
+              The old entry for {replaces} is still in the system and down. Remove it (a new authenticator code: each code works once).
+            </p>
+          )}
           <Buttons>
+            {old && old.state !== "open" ? (
+              <button
+                onClick={() => {
+                  close();
+                  openHost(old.label, "remove");
+                }}
+              >
+                Remove the old {replaces}…
+              </button>
+            ) : null}
             <button className="primary" onClick={close} autoFocus>
               Done
             </button>
@@ -688,6 +794,8 @@ export function SystemNav({ done }: { done: (f: () => void) => () => void }) {
   const sys = app.useHostless((s) => s.sys);
   const release = app.useHostless((s) => s.release);
   const adm = app.useHostless((s) => s.admission);
+  const admErr = app.useHostless((s) => s.admissionError);
+  const inviteOnly = app.useHostless((s) => s.invite);
   if (!sys) return null;
   return (
     <div className="sysNav">
@@ -696,9 +804,14 @@ export function SystemNav({ done }: { done: (f: () => void) => () => void }) {
           <AppRelease />
         </div>
       )}
-      {adm?.invite && !adm.admitted && (
-        <button className="navMore sysNavWarn" onClick={done(() => app.openDialog({ kind: "system" }))} title="This relay is invite-only and does not admit this system">
+      {adm?.invite && !adm.admitted && !adm.revoked && (
+        <button className="navMore sysNavWarn" onClick={done(() => app.openDialog({ kind: "system", redeem: true }))} title="This relay is invite-only and does not admit this system">
           Not admitted: redeem an invite
+        </button>
+      )}
+      {!adm && admErr && inviteOnly && (
+        <button className="navMore sysNavWarn" onClick={done(() => app.openDialog({ kind: "system", redeem: true }))} title={"The relay's admission check failed: " + admErr}>
+          Relay check failed: redeem an invite?
         </button>
       )}
       <button className="navMore" onClick={done(() => app.openDialog({ kind: "system" }))} title="The system: its hosts and this device">

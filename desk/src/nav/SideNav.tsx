@@ -25,6 +25,7 @@ import "./nav.css";
 import * as hostless from "../relay/app";
 import { SystemNav } from "../relay/ui";
 import { PathBadge } from "../relay/path";
+import { HostStatusNote } from "../relay/hoststatus";
 import { UpdateBadge } from "../tiles/Updates";
 
 type How = "tab" | "right" | "down";
@@ -204,7 +205,8 @@ function HostBlock({ h, how, done }: { h: NavHost; how: How; done: (f: () => voi
           <IconPlug />
         </button>
       </div>
-      {!h.reachable && <p className="navHostErr">Unreachable{h.error ? `: ${h.error}` : ""}</p>}
+      {!h.self && <HostStatusNote name={h.name} onOpen={done} />}
+      {!h.reachable && h.self && <p className="navHostErr">Unreachable{h.error ? `: ${h.error}` : ""}</p>}
       {h.reachable && h.agents.length === 0 && <NoAgents h={h.info} compact />}
       {h.reachable && h.agents.length > 0 && (
         <ul className="navList">

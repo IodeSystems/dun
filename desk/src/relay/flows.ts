@@ -22,6 +22,12 @@ export interface LocalSystem {
   entries: Entry[];
   /** base32; only until the first host has it. */
   totpPending?: string;
+  /**
+   * Hosts removed while they were off, on a relay that keeps no systems
+   * (an open one): the app gives each the list that removes it when the
+   * relay next sees it on, so it closes and stops (app.ts deliverNotices).
+   */
+  notices?: { name: string; key: string; dh: string; mailbox: string }[];
 }
 
 export interface HostRef {
@@ -137,6 +143,71 @@ export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: Dev
       }
     },
   };
+}
+
+/** No host of the system is on to check the authenticator code. */
+export class NoHostError extends Error {}
+
+/** A member to remove, as the list names it. */
+export interface MemberRef {
+  kind: "device" | "host";
+  key: Uint8Array;
+  dh: Uint8Array;
+  name: string;
+}
+
+/**
+ * Removes a host or a device (docs/relay.md "Removing a host or a
+ * device"): this device signs the remove entry; one host that is on
+ * checks the authenticator code, applies and attests it (another host
+ * than the one removed when one is on, so a dead host can be removed);
+ * the other hosts that are on take the attested list by sync, the
+ * removed host too, which then closes its tunnels and stops. A host that
+ * is off takes it when it next serves the list. up: whether a host's
+ * tunnel is open now. A wrong code is the host's answer, and is not tried
+ * on another.
+ */
+export async function removeFromSystem(sys: LocalSystem, m: MemberRef, code: string, keys: DeviceKeys, call: SysCall, up: (h: HostRef) => boolean): Promise<{ sys: LocalSystem; by: HostRef; told: HostRef[] }> {
+  const st = await verifyList(sys.entries);
+  const entry = await nextEntry(sys.entries, "remove", m, keys.sign);
+  await verifyList([...sys.entries, entry], 1); // no such member, or the last device: refused here
+  const hosts = await hostsOf(st);
+  const others = hosts.filter((h) => !equal(h.key, m.key) && up(h));
+  const self = hosts.filter((h) => equal(h.key, m.key) && up(h));
+  const order = [...others, ...self];
+  if (!order.length)
+    throw new NoHostError(
+      hosts.length <= 1 && m.kind === "host"
+        ? `${m.name} is this system's only host, and it is not on: a host checks the authenticator code for every change. Bring it back (restart dun-acp on it) to remove it, or add another host first.`
+        : "No host of this system is on to check the authenticator code: bring one back (restart dun-acp on it), then try again.",
+    );
+  let got: { entries: Entry[]; by: HostRef } | null = null;
+  const errors: string[] = [];
+  for (const h of order) {
+    let r: any;
+    try {
+      r = await call(h, "/_sys/change", { entry, totp: code });
+    } catch (e) {
+      errors.push(`${h.name}: ${e instanceof Error ? e.message : String(e)}`);
+      continue; // the tunnel broke: another host
+    }
+    if (r?.error) throw new Error(`${h.name}: ${r.error}`);
+    got = { entries: r.entries, by: h };
+    break;
+  }
+  if (!got) throw new Error(errors.join("; ") || "no host of the system answered");
+  const after = await verifyList(got.entries);
+  if (after.members.some((x) => equal(x.key, m.key))) throw new Error(`${got.by.name} answered with a list that still has ${m.name}`);
+  const next: LocalSystem = { ...sys, entries: got.entries };
+  const rest = hosts.filter((h) => h !== got!.by && up(h));
+  const told: HostRef[] = [got.by];
+  await Promise.allSettled(
+    rest.map(async (h) => {
+      const r = await call(h, "/_sys/sync", { entries: got!.entries });
+      if (!r?.error) told.push(h);
+    }),
+  );
+  return { sys: next, by: got.by, told };
 }
 
 /** The side that typed the code: a new device joining. */
