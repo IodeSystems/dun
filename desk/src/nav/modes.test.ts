@@ -4,7 +4,7 @@ import { modeIndexOf, restoredMode } from "./modekeys";
 const k = (key: string, m: Partial<{ ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean }> = {}) => ({ key, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...m });
 
 describe("the side bar's mode keys", () => {
-  it("a digit (in window mode) picks the mode at that place", () => {
+  it("a digit (in keyboard mode) picks the mode at that place", () => {
     expect(modeIndexOf(k("1"), 2)).toBe(0);
     expect(modeIndexOf(k("2"), 2)).toBe(1);
   });

@@ -178,7 +178,7 @@ export function onDeskMsg(m: Msg) {
 
 /**
  * Pops window id out into its own browser window (the tile's button,
- * window mode's o, a tab dragged out). Placed as its tile is; a tab
+ * keyboard mode's o, a tab dragged out). Placed as its tile is; a tab
  * dropped past the page's edge gives `at`, where it was let go (page
  * coordinates), and the window opens there.
  */

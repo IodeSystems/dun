@@ -5,6 +5,9 @@ import * as editor from "./editor/state";
 import { defaultAgentOf, matchHost, winSessionKey } from "./hosts";
 import { WinIdentIcon } from "./Ident";
 import * as keys from "./keys";
+import * as prefs from "./keymap/prefs";
+import { modeKeys, paletteKeys } from "./keymap/table";
+import * as kui from "./keymap/ui";
 import { pickFolder } from "./FolderPicker";
 import { closeOnPhone } from "./phone/actions";
 import { type Status } from "./session";
@@ -42,6 +45,9 @@ export function Switcher() {
   const [sel, setSel] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);
+  useEffect(() => keys.setPaletteQuery(q), [q]);
+  useEffect(() => () => keys.setPaletteQuery(""), []);
+  prefs.usePrefs();
 
   const all = useMemo<Row[]>(() => {
     const rows: Row[] = [];
@@ -103,13 +109,19 @@ export function Switcher() {
       }
     }
     const cmd = (label: string, run: () => void) => rows.push({ kind: "command", label: "> " + label, detail: "", rank: 7, run });
-    cmd(`Find a file (${navigator.platform.startsWith("Mac") ? "⌘P" : "Ctrl P"})`, () => editor.setFinder(true));
+    const mac = prefs.mac;
+    cmd(`Find a file (${mac ? "⌘P" : "Ctrl P"})`, () => editor.setFinder(true));
+    if (!st.phone) cmd(`Side bar: ${st.sidenav ? "collapse" : "expand"} (${mac ? "⌘B" : "Ctrl B"})`, () => store.set({ sidenav: !st.sidenav }));
+    cmd("Keyboard shortcuts", () => kui.openHelp());
+    cmd("Keyboard intro", () => kui.showIntro());
+    cmd(prefs.emacsOn() ? "Emacs keys in text boxes: turn off" : "Emacs keys in text boxes: turn on", () => prefs.setEmacs(!prefs.emacsOn()));
     cmd(editor.vimOn() ? "Vim keys in editors: turn off" : "Vim keys in editors: turn on", () => editor.setVim(!editor.vimOn()));
     if (!st.phone) {
       // The phone shows one window at a time: no tiling (phone/).
       cmd("Zoom the focused tile", () => store.layout(wm.toggleZoom));
-      cmd("Window mode (Shift Shift)", () => store.set({ mode: "window" }));
+      cmd(`Keyboard mode (${paletteKeys(mac, prefs.altIsMeta())[0]} twice)`, () => store.set({ mode: "window" }));
       cmd("Resize the focused tile", () => store.set({ mode: "resize" }));
+      cmd(st.hints ? "Key hints bar: hide" : "Key hints bar: show", () => store.set({ hints: !st.hints }));
     }
     cmd("Close the focused window", () => {
       const w = keys.focusedWin();
@@ -168,6 +180,7 @@ export function Switcher() {
       e.preventDefault();
       run(rows[cur], e.ctrlKey || e.metaKey ? "right" : e.shiftKey ? "down" : "tab");
     } else if (e.key === "Escape") {
+      e.preventDefault(); // the palette's Esc: not the intro's
       store.set({ switcher: false });
     }
   };
@@ -186,6 +199,7 @@ export function Switcher() {
           onKeyDown={onKey}
           placeholder={st.phone ? "Sessions, agents, windows; > commands" : "Sessions, agents, windows; > for commands, @host to filter"}
         />
+        {!st.phone && <ModeStrip />}
         <div role="listbox" className="rows">
           {rows.map((r, i) => (
             <button key={r.id ?? r.kind + r.label + r.detail} role="option" aria-selected={i === cur} className={i === cur ? "srow on" : "srow"} onClick={() => run(r, "tab")}>
@@ -206,6 +220,23 @@ export function Switcher() {
           <span>Esc close</span>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** The palette's strip: its key again is keyboard mode, and that mode's keys. */
+function ModeStrip() {
+  const k = paletteKeys(prefs.mac, prefs.altIsMeta())[0];
+  return (
+    <div className="modeStrip" aria-label="Keyboard mode's keys">
+      <span>
+        <kbd>{k}</kbd> again: <strong>keyboard mode</strong>
+      </span>
+      {modeKeys(!!keys.debugHook.toggle).map(([key, what]) => (
+        <span key={key}>
+          <kbd>{key}</kbd> {what}
+        </span>
+      ))}
     </div>
   );
 }

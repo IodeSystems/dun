@@ -1,5 +1,5 @@
-// The side bar's mode keys (nav/modes.tsx): in window mode (Shift Shift),
-// 1 … 9 pick the mode at that place. Not Ctrl/Cmd+digit: browsers keep
+// The side bar's mode keys (nav/modes.tsx): in keyboard mode (the palette
+// key twice), 1 … 9 pick the mode at that place. Not Ctrl/Cmd+digit: browsers keep
 // those for switching tabs and a page cannot have them. Pure, so it is tested.
 
 export interface KeyLike {

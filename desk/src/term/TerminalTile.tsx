@@ -279,7 +279,7 @@ export default function TerminalTile({ win, focused }: { win: TermWin; focused: 
     };
   }, [c]);
 
-  // Keys go to the focused tile's shell once window mode or a dialog ends.
+  // Keys go to the focused tile's shell once keyboard mode or a dialog ends.
   useEffect(() => {
     if (focused && !mode && !switcher) c.term.focus();
   }, [c, focused, mode, switcher]);

@@ -47,7 +47,7 @@ export default function EditorTile({ win, focused }: { win: EditorWin; focused: 
     };
   }, [b, win.host, win.path]);
 
-  // The focused tile's editor takes the keys, once window mode and the
+  // The focused tile's editor takes the keys, once keyboard mode and the
   // switcher are done with them.
   useEffect(() => {
     if (focused && !mode && !switcher && !finder) b.view?.focus();

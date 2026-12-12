@@ -53,7 +53,7 @@ export interface State {
   wins: Record<string, Win>;
   layout: wm.Layout;
   mode: Mode;
-  hints: boolean; // the bottom hint bar (App.tsx), toggled by Shift Shift H
+  hints: boolean; // the bottom bar's key hints (App.tsx), toggled from the palette
   sidenav: boolean; // the desktop's side navigation expanded, else its icon rail (nav/SideNav.tsx); Ctrl/Cmd+B
   switcher: boolean;
   desk: string;
@@ -939,7 +939,7 @@ export function layout(f: (l: wm.Layout) => wm.Layout) {
  * keeps running and stays in the switcher and the session list (sessions.ts).
  */
 export function closeWin(id: string) {
-  if (state.wins[id]?.kind === "session" && !state.phone) toast("Closed the window; the session keeps running. The side bar, or Ctrl/⌘ K, opens it again.");
+  if (state.wins[id]?.kind === "session" && !state.phone) toast("Closed the window; the session keeps running. The side bar, or the palette (Alt X, ⌘K), opens it again.");
   set((st) => {
     const wins = { ...st.wins };
     delete wins[id];

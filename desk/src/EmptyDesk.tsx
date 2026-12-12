@@ -124,13 +124,13 @@ export function EmptyDesk() {
         {!st.phone && (
           <div className="edKeys" aria-label="Keys">
             <button onClick={() => store.set({ switcher: true })}>
-              <kbd>{mac ? "⌘ K" : "Ctrl K"}</kbd> switch to anything
+              <kbd>{mac ? "⌘ K" : "Alt X"}</kbd> switch to anything
             </button>
             <button onClick={() => setFinder(true)}>
               <kbd>{mac ? "⌘ P" : "Ctrl P"}</kbd> find a file
             </button>
             <span>
-              <kbd>Shift Shift</kbd> window mode
+              <kbd>{mac ? "⌘ K ⌘ K" : "Alt X Alt X"}</kbd> keyboard mode
             </span>
           </div>
         )}

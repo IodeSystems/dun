@@ -3,7 +3,7 @@
 // the side bar, and the mode's view below it. Main is the side navigation
 // as it was (SideNav.tsx); Projects is the tree of project folders across
 // the hosts (projects/ProjectsView.tsx). A later mode (an organizer Inbox)
-// is one more entry in navModes. Window mode's 1, 2 … pick one (Shift Shift, then the digit); the choice is
+// is one more entry in navModes. Keyboard mode's 1, 2 … pick one (keys.ts); the choice is
 // kept in this browser. The phone's drawer has the same switch.
 
 import { useSyncExternalStore, type ReactNode } from "react";
@@ -63,17 +63,17 @@ export function useNavMode(): string {
   );
 }
 
-export const modeKey = (i: number) => `Shift Shift ${i + 1}`;
+export const modeKey = (i: number) => `keyboard mode: ${i + 1}`;
 
 /**
- * In window mode (keys.ts), 1 … 9 pick a mode and expand a collapsed side
- * bar to show it; window mode then ends. True when e was one.
+ * In keyboard mode (keys.ts), 1 … 9 pick a mode and expand a collapsed side
+ * bar to show it; keyboard mode stays on. True when e was one.
  */
 export function onModeKey(e: KeyboardEvent): boolean {
   const i = modeIndexOf(e, navModes.length);
   if (i === null) return false;
   setNavMode(navModes[i].id);
-  store.set({ mode: null, ...(!store.get().phone && !store.get().sidenav ? { sidenav: true } : {}) });
+  if (!store.get().phone && !store.get().sidenav) store.set({ sidenav: true });
   return true;
 }
 

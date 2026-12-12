@@ -1,7 +1,7 @@
 // The desktop side bar's two ends (Carl 2026-12-11: "header bar on desktop
 // (switch to, domain, session, closed) doesn't need to exist; session
 // should be full height"): what the desk's header held. At the top, the
-// side bar's own toggle and Switch to… (Ctrl/Cmd+K); at the foot, small,
+// side bar's own toggle and Switch to… (the palette: Alt+X, ⌘K); at the foot, small,
 // this desk's host, its sessions' count (and its list) and the signed-in
 // account. Collapsed to icons, the top keeps both as icons and the foot
 // goes (the rail's hosts stand for it).
@@ -13,7 +13,8 @@ import * as store from "../store";
 import { IconSidebar, navKey } from "./SideNav";
 
 const mac = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
-export const switchKey = mac ? "⌘K" : "Ctrl K";
+/** The palette's key (keymap/palette.ts): ⌘K on a Mac, Alt X elsewhere (and Ctrl K outside a text box). */
+export const switchKey = mac ? "⌘K" : "Alt X";
 
 export function NavHead({ open }: { open: boolean }) {
   const toggle = (

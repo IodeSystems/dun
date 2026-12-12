@@ -1,20 +1,21 @@
-// The desk's keys: Ctrl+K (Cmd+K) for the switcher, Ctrl+P (Cmd+P) for the
-// file finder, Ctrl+S (Cmd+S) to save the focused editor, Ctrl+B (Cmd+B)
-// for the side navigation, and window mode,
-// entered by pressing Shift twice, with i3's bindings (docs/dun-acp.md).
+// The desk's keys (docs/dun-acp.md "Keys"): the palette on Alt+X anywhere,
+// Ctrl+K outside a text box and ⌘K on a Mac; that key again, with the
+// palette empty, turns on keyboard mode (sticky single keys for the tiles,
+// keymap/palette.ts); Ctrl+P (⌘P) finds a file and Ctrl+B (⌘B) toggles the
+// side bar outside a text box; Ctrl+S (⌘S) saves the focused editor; and
+// Emacs keys in the text boxes (keymap/emacsdom.ts). Shift Shift is gone
+// (docs/decisions.md).
 
-import { onModeKey } from "./nav/modes";
 import * as editor from "./editor/state";
+import { emacs, emacsTarget, isTextTarget } from "./keymap/emacsdom";
+import { deskCtrl, modeAction, onPaletteKey, paletteKeyOf, type Where } from "./keymap/palette";
+import * as prefs from "./keymap/prefs";
+import * as kui from "./keymap/ui";
+import { navModes, onModeKey } from "./nav/modes";
 import { popOut } from "./popout";
 import * as store from "./store";
 import { dragging } from "./tiles/TabDrag";
 import * as wm from "./wm";
-
-const DOUBLE_SHIFT_MS = 350;
-const arrows: Record<string, wm.Dir> = { ArrowLeft: "h", ArrowDown: "j", ArrowUp: "k", ArrowRight: "l" };
-
-let lastShift = 0;
-let pendingShift = 0; // one Shift of a Shift Shift H, waiting to see if an H follows
 
 /** The focused tile's active window. */
 export function focusedWin(): string | undefined {
@@ -23,54 +24,102 @@ export function focusedWin(): string | undefined {
   return leaf?.tabs[leaf.active];
 }
 
-function dirOf(e: KeyboardEvent): { d: wm.Dir; shift: boolean } | null {
-  if (arrows[e.key]) return { d: arrows[e.key], shift: e.shiftKey };
-  const k = e.key;
-  if ("hjkl".includes(k) && k.length === 1) return { d: k as wm.Dir, shift: false };
-  if ("HJKL".includes(k) && k.length === 1) return { d: k.toLowerCase() as wm.Dir, shift: true };
-  return null;
+/** The palette's query, as the switcher has it (Switcher.tsx): the palette key again with it empty is keyboard mode. */
+let paletteQuery = "";
+export function setPaletteQuery(q: string) {
+  paletteQuery = q;
+}
+
+// HOOK(debug panel): keyboard mode's d runs this; the debug panel's builder sets it to its `debug.toggle` action.
+export const debugHook: { toggle?: () => void } = {};
+
+/** An Esc that stands for Meta (a Mac with Option typing its characters): the next key is Meta+key. */
+let escArmed = false;
+/** This Esc was the desk's (keyboard mode, the palette, a dialog's): it neither closes the intro nor arms Meta. */
+let escUsed = false;
+
+function where(e: KeyboardEvent, st: store.State): Where {
+  return {
+    mac: prefs.mac,
+    inText: isTextTarget(e.target),
+    emacs: prefs.emacsOn(),
+    altMeta: prefs.altIsMeta(),
+    ours: st.switcher || !!st.mode,
+  };
 }
 
 export function onKeyDown(e: KeyboardEvent) {
   if (dragging()) return; // a dragged tab has the keys: Esc drops it where it was (tiles/TabDrag.tsx)
   const st = store.get();
-  if (st.popout) return popoutKey(e, st);
-  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
+  const armed = escArmed;
+  escArmed = false;
+  if (e.key === "Escape") escUsed = !!st.mode || st.switcher || editor.finderOpen() || !!document.querySelector('[role="dialog"]');
+
+  if (st.popout) return popoutKey(e, st, armed);
+
+  // The palette's key: open it, again for keyboard mode, or leave keyboard mode.
+  const w = where(e, st);
+  const pk = armed && !e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "x" ? "alt-x" : paletteKeyOf(e, w);
+  if (pk) {
     e.preventDefault();
-    editor.setFinder(false);
-    store.set({ switcher: !st.switcher, mode: null });
+    e.stopPropagation();
+    switch (onPaletteKey({ open: st.switcher, query: paletteQuery, mode: !!st.mode, phone: st.phone })) {
+      case "mode-off":
+        store.set({ mode: null });
+        break;
+      case "open":
+        editor.setFinder(false);
+        store.set({ switcher: true });
+        break;
+      case "close":
+        store.set({ switcher: false });
+        break;
+      case "keyboard-mode":
+        store.set({ switcher: false, mode: "window" });
+        break;
+    }
     return;
   }
+
+  // Emacs keys in a text box (not while keyboard mode has every key).
+  if (!st.mode && prefs.emacsOn()) {
+    const el = emacsTarget(e.target);
+    if (el && emacs.key(e, el, { meta: prefs.altIsMeta(), escMeta: armed })) {
+      e.preventDefault();
+      e.stopPropagation();
+      kui.introEvent("emacs");
+      return;
+    }
+  }
+
   // A dialog (the folder picker, the session list, the switcher) has the
-  // keys: window mode must not start behind it, nor q close the window
-  // under it. Ctrl/Cmd+K (above) still toggles the switcher.
+  // keys: keyboard mode must not start behind it, nor q close the window
+  // under it. The palette key (above) still toggles the switcher.
   if (document.querySelector('[role="dialog"]')) {
     if (st.mode) store.set({ mode: null });
     return;
   }
-  // In a terminal, Ctrl+P is the shell's (its history); Cmd+P still finds.
-  const inTerminal = !!(e.target as Element | null)?.closest?.(".xterm");
-  if ((e.metaKey || (e.ctrlKey && !inTerminal)) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "p") {
+  // Ctrl+P: in a terminal it is the shell's (its history), in a text box Emacs's; ⌘P still finds.
+  if (deskCtrl(e, "p", w)) {
     e.preventDefault();
     e.stopPropagation();
     store.set({ switcher: false, mode: null });
     editor.setFinder(!editor.finderOpen());
     return;
   }
-  // Ctrl/Cmd+B: the side navigation, expanded or its icon rail. In a
-  // terminal Ctrl+B is the shell's (back a character; tmux's prefix), and
-  // in the editor with Vim on it is Vim's (a page up); Cmd+B, and window
-  // mode's b, still toggle it there.
+  // Ctrl+B: the side navigation, expanded or its icon rail. In a terminal
+  // it is the shell's (tmux's prefix), in a text box Emacs's, in the
+  // editor with Vim on Vim's (a page up); ⌘B and keyboard mode's b work there.
   const inVim = !!(e.target as Element | null)?.closest?.(".cm-editor") && editor.vimOn();
-  if ((e.metaKey || (e.ctrlKey && !inTerminal && !inVim)) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "b" && !st.phone) {
+  if (deskCtrl(e, "b", { ...w, inText: w.inText || inVim }) && !st.phone) {
     e.preventDefault();
     e.stopPropagation();
     store.set({ sidenav: !st.sidenav });
     return;
   }
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") {
-    const w = focusedWin();
-    const win = w ? st.wins[w] : undefined;
+    const fw = focusedWin();
+    const win = fw ? st.wins[fw] : undefined;
     if (win?.kind === "editor") {
       e.preventDefault();
       e.stopPropagation();
@@ -78,94 +127,92 @@ export function onKeyDown(e: KeyboardEvent) {
     }
     return;
   }
-  if (st.switcher || editor.finderOpen()) return; // the dialog has the keys
-  if (st.phone) return; // no window mode on the phone: one window at a time (phone/)
+  if (st.switcher || editor.finderOpen()) return; // the dialog has the keys: typing in the palette always searches
+  if (st.phone || !st.mode) return; // no keyboard mode on the phone: one window at a time (phone/)
+  if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
 
-  if (e.key === "Shift") {
-    if (e.repeat) return;
-    const now = performance.now();
-    if (lastShift && now - lastShift < DOUBLE_SHIFT_MS) {
-      lastShift = 0;
-      pendingShift = now; // a Shift Shift H follows with the H to toggle the hint bar
-      store.set({ mode: st.mode ? null : "window" });
-    } else lastShift = now;
-    return;
-  }
-  if (pendingShift) {
-    const quick = performance.now() - pendingShift < DOUBLE_SHIFT_MS;
-    pendingShift = 0;
-    if (quick && e.key.toLowerCase() === "h" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      // The pair meant the hint bar, not window mode: leave it and toggle.
-      e.preventDefault();
-      store.set({ mode: null, hints: !store.get().hints });
-      return;
-    }
-  }
-  lastShift = 0;
-  if (!st.mode) return;
-
-  // Window mode owns every key until it ends.
+  // Keyboard mode owns every key until it ends.
   e.preventDefault();
   e.stopPropagation();
-  const dir = dirOf(e);
+  modeKey(e, st);
+}
 
-  if (st.mode === "resize") {
-    if (e.key === "Escape" || e.key === "Enter") store.set({ mode: "window" });
-    else if (dir) store.layout((l) => wm.resize(l, dir.d));
-    return;
-  }
-
-  if (e.key === "Escape" || e.key === "Enter") {
-    store.set({ mode: null });
-    return;
-  }
-  if (dir) {
-    store.layout((l) => (dir.shift ? wm.move(l, dir.d) : wm.focusDir(l, dir.d)));
-    return;
-  }
-  if (onModeKey(e)) return; // 1 … 9: the side bar's modes (nav/modes.tsx)
-  switch (e.key) {
-    case "Tab":
-      store.layout(wm.focusLast);
+/** One key in keyboard mode. Sticky: only Esc, o and n v s end it. */
+function modeKey(e: KeyboardEvent, st: store.State) {
+  const a = modeAction(e, st.mode === "resize" ? "resize" : "window", navModes.length);
+  switch (a.t) {
+    case "back":
+      return store.set({ mode: "window" });
+    case "grow":
+      return store.layout((l) => wm.resize(l, a.d));
+    case "off":
+      return store.set({ mode: null });
+    case "focus":
+      kui.introEvent("mode-move");
+      return store.layout((l) => wm.focusDir(l, a.d));
+    case "move":
+      return store.layout((l) => wm.move(l, a.d));
+    case "pick":
+      onModeKey(e);
       return;
-    case "f":
-      store.layout(wm.toggleZoom);
+    case "zoom":
+      return store.layout(wm.toggleZoom);
+    case "resize":
+      return store.set({ mode: "resize" });
+    case "sidebar":
+      return store.set({ sidenav: !st.sidenav });
+    case "debug":
+      debugHook.toggle?.();
       return;
-    case "r":
-      store.set({ mode: "resize" });
-      return;
-    case "b":
-      store.set({ mode: null, sidenav: !st.sidenav });
-      return;
-    case "[":
-      store.layout((l) => wm.cycleTab(l, -1));
-      return;
-    case "]":
-      store.layout((l) => wm.cycleTab(l, 1));
-      return;
-    case "o": {
+    case "last":
+      return store.layout(wm.focusLast);
+    case "tab":
+      return store.layout((l) => wm.cycleTab(l, a.n));
+    case "own": {
       const w = focusedWin();
       store.set({ mode: null });
       if (w) popOut(w);
       return;
     }
-    case "q": {
+    case "close": {
       const w = focusedWin();
       if (w) store.closeWin(w);
       return;
     }
-    case "n":
-    case "v":
-    case "s":
+    case "new":
       // New things are picked in the switcher; v and s say where they go.
-      pendingSplit = e.key === "s" ? "down" : e.key === "v" ? "right" : "tab";
-      store.set({ mode: null, switcher: true });
-      return;
+      pendingSplit = a.how;
+      return store.set({ mode: null, switcher: true });
   }
 }
 
-/** A pop-out's keys (popout.ts): one window, so no switcher and no window mode; Ctrl/Cmd+S still saves its editor. */
-function popoutKey(e: KeyboardEvent, st: store.State) {
+/** After every handler has had the key (a bubbling listener): an unused Esc closes the intro, and arms Meta where Esc is Meta. */
+export function afterKeyDown(e: KeyboardEvent) {
+  if (e.key !== "Escape" || e.defaultPrevented || escUsed) {
+    escUsed = false;
+    return;
+  }
+  if (prefs.escIsMeta()) escArmed = true;
+  kui.introEvent("skip");
+}
+
+/** A click: keyboard mode ends, and the Emacs keys forget the last command (the next kill is a new entry). */
+export function onPointerDown(e: Event) {
+  emacs.reset();
+  escArmed = false;
+  if (store.get().mode && !(e.target as Element | null)?.closest?.("[data-keymode]")) store.set({ mode: null });
+}
+
+/** A pop-out's keys (popout.ts): one window, so no palette and no keyboard mode; Emacs keys, and Ctrl/Cmd+S saves its editor. */
+function popoutKey(e: KeyboardEvent, st: store.State, armed: boolean) {
+  if (prefs.emacsOn()) {
+    const el = emacsTarget(e.target);
+    if (el && emacs.key(e, el, { meta: prefs.altIsMeta(), escMeta: armed })) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+  }
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") {
     const win = st.popout ? st.wins[st.popout] : undefined;
     if (win?.kind === "editor") {
@@ -176,31 +223,10 @@ function popoutKey(e: KeyboardEvent, st: store.State) {
   }
 }
 
-/** Where the switcher's next choice opens, set by n, v and s in window mode. */
+/** Where the switcher's next choice opens, set by n, v and s in keyboard mode. */
 export let pendingSplit: "tab" | "right" | "down" | null = null;
 export function takeSplit(fallback: "tab" | "right" | "down"): "tab" | "right" | "down" {
   const s = pendingSplit ?? fallback;
   pendingSplit = null;
   return s;
 }
-
-export const windowHints: [string, string][] = [
-  ["h j k l / arrows", "focus"],
-  ["H J K L / Shift arrows", "move tile"],
-  ["Tab", "last tile"],
-  ["f", "zoom"],
-  ["r", "resize"],
-  ["b", "side bar"],
-  ["v / s", "split right / down"],
-  ["n", "new here"],
-  ["[ ]", "prev / next tab"],
-  ["o", "pop out: its own window"],
-  ["q", "close"],
-  ["Esc / Enter / Shift Shift", "back to typing"],
-];
-
-export const resizeHints: [string, string][] = [
-  ["l j / → ↓", "grow"],
-  ["h k / ← ↑", "shrink"],
-  ["Esc / Enter", "back to window mode"],
-];

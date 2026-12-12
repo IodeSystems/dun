@@ -40,7 +40,7 @@ function put(s: Partial<State>) {
 }
 const subscribe = (f: () => void) => (subs.add(f), () => void subs.delete(f));
 
-/** A tab is being dragged: window mode and the desk's keys stand aside (keys.ts). */
+/** A tab is being dragged: keyboard mode and the desk's keys stand aside (keys.ts). */
 export const dragging = () => state.drag !== null;
 
 const rectOf = (el: Element): Rect => {

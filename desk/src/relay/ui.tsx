@@ -14,6 +14,7 @@ import { checkInvite, redeem } from "./admit";
 import { base32, checkTOTP, otpauthURI, parseCode, relaySystemID } from "./system";
 import { releaseLabel } from "../version";
 import { PathBadge, PathDialog } from "./path";
+import { KeyboardSettings } from "../keymap/KeysUI";
 import "./relay.css";
 
 /** The app's own release, or "development build" (docs/relay.md "Updating"). */
@@ -365,6 +366,7 @@ function SystemInfo({ close }: { close: () => void }) {
           </li>
         ))}
       </ul>
+      <KeyboardSettings />
       <Buttons>
         <button onClick={() => app.dropAll()} title="Drop every connection to the hosts; sessions resume on the new ones">
           Reconnect

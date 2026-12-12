@@ -10,8 +10,11 @@ import * as editor from "./editor/state";
 import { winSessionKey, winTitle } from "./hosts";
 import { identStyle, useWinIdent, WinIdentIcon } from "./Ident";
 import * as keys from "./keys";
+import { KeysHelp, KeysIntro } from "./keymap/KeysUI";
+import * as prefs from "./keymap/prefs";
+import { modeKeys, paletteKeys, resizeKeys } from "./keymap/table";
 import { navKey } from "./nav/SideNav";
-import { NavFoot, NavHead, switchKey } from "./nav/NavEnds";
+import { NavFoot, NavHead } from "./nav/NavEnds";
 import { NavModes } from "./nav/modes";
 import { NewSubprojectDialog } from "./projects/NewSubproject";
 import * as popout from "./popout";
@@ -41,12 +44,16 @@ export function App() {
     void store.boot();
     const h = (e: KeyboardEvent) => keys.onKeyDown(e);
     window.addEventListener("keydown", h, true);
+    window.addEventListener("keydown", keys.afterKeyDown);
+    window.addEventListener("pointerdown", keys.onPointerDown, true);
     // Phone or tiles, as the viewport turns and resizes (phone/model.ts).
     const mq = matchMedia(PHONE_QUERY);
     const m = () => store.set({ phone: mq.matches && !store.popoutId, mode: null });
     mq.addEventListener("change", m);
     return () => {
       window.removeEventListener("keydown", h, true);
+      window.removeEventListener("keydown", keys.afterKeyDown);
+      window.removeEventListener("pointerdown", keys.onPointerDown, true);
       mq.removeEventListener("change", m);
     };
   }, []);
@@ -110,6 +117,8 @@ function Desk() {
   const toast = store.useStore((s) => s.toast);
   const hints = store.useStore((s) => s.hints);
   const sidenav = store.useStore((s) => s.sidenav);
+  prefs.usePrefs();
+  const pk = paletteKeys(prefs.mac, prefs.altIsMeta());
   const zoomed = layout.zoom ? wm.findLeaf(layout, layout.zoom) : undefined;
   return (
     <div className={"desk" + (mode ? " moding" : "")}>
@@ -125,31 +134,32 @@ function Desk() {
           {zoomed ? <Tile leaf={zoomed} /> : layout.root && <NodeView node={layout.root} />}
         </main>
       </div>
-      {hints && (
-        <footer>
-          <span>
-            <kbd>Shift Shift</kbd> window mode: <kbd>h j k l</kbd> focus, <kbd>H J K L</kbd> move, <kbd>f</kbd> zoom, <kbd>r</kbd> resize
-          </span>
-          <span>
-            <kbd>{switchKey}</kbd> switch
-          </span>
-          <span>
-            <kbd>{navKey}</kbd> side bar
-          </span>
-          <span>
-            <kbd>Shift Shift o</kbd> own window
-          </span>
-          <span className="hintDrag">drag a tab: move, split, own window</span>
-          <span className="grow" />
-          <span>
-            <kbd>Shift Shift H</kbd> hide this bar
-          </span>
-        </footer>
-      )}
+      <footer>
+        {hints && (
+          <>
+            <span>
+              <kbd>{pk[0]}</kbd> palette, twice: keyboard mode (<kbd>h j k l</kbd> focus, <kbd>H J K L</kbd> move, <kbd>f</kbd> zoom, <kbd>r</kbd> resize, <kbd>o</kbd> own window)
+            </span>
+            <span>
+              <kbd>{navKey}</kbd> side bar
+            </span>
+            <span className="hintDrag">drag a tab: move, split, own window</span>
+          </>
+        )}
+        <button
+          className={"kbModeBtn" + (mode ? " on" : "")}
+          data-keymode
+          aria-pressed={!!mode}
+          title={`Keyboard mode: single keys for the tiles until Esc (${pk[0]} twice)`}
+          onClick={() => store.set({ mode: mode ? null : "window" })}
+        >
+          ⌨ Keyboard mode
+        </button>
+      </footer>
       {mode && (
         <div className="keybar" role="status">
-          <strong>{mode === "resize" ? "RESIZE" : "WINDOW"}</strong>
-          {(mode === "resize" ? keys.resizeHints : keys.windowHints).map(([k, d]) => (
+          <strong>{mode === "resize" ? "RESIZE" : "KEYBOARD MODE"}</strong>
+          {(mode === "resize" ? resizeKeys : modeKeys(!!keys.debugHook.toggle)).map(([k, d]) => (
             <span key={k}>
               <kbd>{k}</kbd> {d}
             </span>
@@ -163,6 +173,8 @@ function Desk() {
       <ForkAsk />
       <MCPPanel />
       <TabDragLayer />
+      <KeysHelp />
+      <KeysIntro />
       {toast && (
         <div className="toast" role="status">
           {toast}
@@ -266,7 +278,7 @@ function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
         ) : (
           <>
             {win && !popped[active] && (
-              <button className="tbtn tbtnIcon" aria-label="Pop out" title="Pop out: into its own browser window (Shift Shift o)" onClick={() => popout.popOut(active)}>
+              <button className="tbtn tbtnIcon" aria-label="Pop out" title="Pop out: into its own browser window (keyboard mode: o)" onClick={() => popout.popOut(active)}>
                 <IconPopOut />
               </button>
             )}
@@ -326,7 +338,7 @@ function Popped({ id, title }: { id: string; title: string }) {
 
 /**
  * A pop-out: the one window, the whole browser window (popout.ts). No side
- * bar, no window mode; its tab bar has Bring back and close.
+ * bar, no keyboard mode; its tab bar has Bring back and close.
  */
 function PopOut({ id }: { id: string }) {
   const layout = store.useStore((s) => s.layout);
