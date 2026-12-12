@@ -824,7 +824,16 @@ and a render of every item, per notification.
   renders 60 more as the person scrolls up, keeping what is on screen in
   place (the distance from the bottom is restored after the render).
   While the person is at the bottom of a live session and more than two
-  pages are rendered, the top is let go.
+  pages are rendered, the top is let go — only when new items came, and
+  never below what the tail needed to fill the log. Carl 2026-12-11:
+  "MASSIVE flashing, hyper flash" on loading a session. A long run of
+  tool calls folds to one line, so 60 items did not fill the log; the top
+  in view rendered 60 more, the next render let go of them (more than two
+  pages, at the bottom), the top was in view again: a render and a
+  repaint every frame (60 commits a second, idle), the "N earlier" line
+  cycling 194 → 134 → 74. Now a step up while at the bottom records the
+  window as the tail the log needs (`logwin.ts` `grown`, `Win.tail`), and
+  `nextFrom` lets go only on growth, down to that tail.
 - **Rows are memoized** on their item: an item is a new object only when
   it changes, so a streamed chunk renders the last row, not the log.
   Markdown and code colouring run only for rendered rows (a code block is

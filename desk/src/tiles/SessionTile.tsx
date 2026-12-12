@@ -17,7 +17,7 @@ import * as fold from "../tools/fold";
 import { foldKey, ToolsMenu } from "../tools/ToolsMenu";
 import * as store from "../store";
 import { commandIn, matchCommands, slashQuery } from "../slash";
-import { earlier, nextFrom, type Win } from "../logwin";
+import { grown, nextFrom, type Win } from "../logwin";
 import { preview, type Queued } from "../queue";
 import { FormCard } from "../forms/FormCard";
 import { ConfigBar, UsageMeter } from "../forms/Settings";
@@ -150,7 +150,7 @@ export function SessionTile({ skey }: { skey: string }) {
   const [, redraw] = useState(0);
   const len = s?.items.length ?? 0;
   const winFrom = nextFrom(win.current, len, stick.current);
-  win.current = { len, from: winFrom };
+  win.current = { ...win.current, len, from: winFrom };
   // What came before dun's last /clear stays folded until asked for.
   const [preClear, setPreClear] = useState<number | undefined>(was?.preClear);
   const cleared = s?.clearedAt !== undefined && preClear !== s.clearedAt ? s.clearedAt : 0;
@@ -165,7 +165,7 @@ export function SessionTile({ skey }: { skey: string }) {
     const el = log.current;
     if (!el || win.current.from === null || win.current.from === 0) return;
     anchor.current = el.scrollHeight - el.scrollTop;
-    win.current = { ...win.current, from: earlier(win.current.from) };
+    win.current = grown(win.current, stick.current);
     redraw((n) => n + 1);
   };
   useLayoutEffect(() => {
