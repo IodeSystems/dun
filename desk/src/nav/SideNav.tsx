@@ -21,6 +21,7 @@ import { openTerminal } from "../term/open";
 import { useHostsRefresh } from "../tiles/HostsTile";
 import { NoAgents } from "../agents/Agents";
 import { navModel, newSessionTarget, runningElsewhere, sessionTip, type NavHost, type NavSession, type NavWin, type NavWinKind } from "./model";
+import { menuProps, SessMenu, SessRow, useUi } from "./SessRows";
 import "./nav.css";
 import * as hostless from "../relay/app";
 import { SystemNav } from "../relay/ui";
@@ -55,8 +56,11 @@ function newSession(how: How) {
 export function SideNav({ variant, collapsed = false, onDone }: SideNavProps) {
   const st = store.useStore((s) => s);
   const [refresh, busy] = useHostsRefresh();
-  const m = navModel(st);
-  const elsewhere = runningElsewhere(useLogged(st), st.sessions);
+  const logged = useLogged(st);
+  const m = navModel(st, logged);
+  const elsewhere = runningElsewhere(logged, st.sessions);
+  const ui = useUi();
+  const [showOlder, setShowOlder] = useState(false);
   const how: How = variant === "drawer" ? "tab" : "right";
   const done = (f: () => void) => () => {
     f();
@@ -64,7 +68,14 @@ export function SideNav({ variant, collapsed = false, onDone }: SideNavProps) {
   };
   const openSession = (n: NavSession) => done(() => store.reopenSession(n.key, how));
   const openWin = (w: NavWin) => done(() => store.focusWin(w.id));
-  if (collapsed) return <Rail m={m} how={how} openSession={openSession} openWin={openWin} />;
+  const menu = <SessMenu sessions={m.sessions} onOpen={(n) => openSession(n)()} />;
+  if (collapsed)
+    return (
+      <>
+        <Rail m={m} how={how} openSession={openSession} openWin={openWin} />
+        {menu}
+      </>
+    );
 
   const home = (host: string) => store.homeOf(host, st);
   return (
@@ -74,6 +85,16 @@ export function SideNav({ variant, collapsed = false, onDone }: SideNavProps) {
           <span id="navSessions">Sessions</span>
           {m.sessions.length > 0 && <span className="navCount">{m.sessions.length}</span>}
           <span className="grow" />
+          {m.clearable.length > 0 && (
+            <button
+              className="navClear"
+              aria-label={`Remove ${m.clearable.length} ended or idle session${m.clearable.length === 1 ? "" : "s"} from the list`}
+              title="Remove the ended sessions and the closed idle ones from the list: they stay on their hosts, under Previous sessions"
+              onClick={() => store.releaseSessions(m.clearable)}
+            >
+              Remove {m.clearable.length}
+            </button>
+          )}
           <button className="navIconBtn" aria-label="New session" title="New session" onClick={done(() => newSession(how))}>
             <IconPlus />
           </button>
@@ -82,27 +103,20 @@ export function SideNav({ variant, collapsed = false, onDone }: SideNavProps) {
           <p className="navNone">No sessions yet. Start one with an agent below.</p>
         ) : (
           <ul className="navList">
-            {m.sessions.map((n) => (
-              <li key={n.key}>
-                <button
-                  className={"navRow navSess " + n.status + (n.current ? " on" : "") + (n.win ? "" : " closed")}
-                  style={{ "--ident": identColor(n.key) } as React.CSSProperties}
-                  onClick={openSession(n)}
-                  aria-current={n.current ? "true" : undefined}
-                  aria-label={sessionTip(n, statusWord[n.status])}
-                  title={sessionTip(n, statusWord[n.status])}
-                >
-                  <IdentIcon skey={n.key} size={variant === "drawer" ? 24 : 18} />
-                  <span className="navText">
-                    <span className="navLabel">{n.title}</span>
-                    <span className="navSub mono">
-                      {n.s.agent} · {tilde(n.s.cwd, home(n.s.host)) || "~"}
-                    </span>
+            {m.listed.map((n) => (
+              <SessRow key={n.key} n={n} home={home(n.s.host)} size={variant === "drawer" ? 24 : 18} onOpen={openSession(n)} ask={ui.ask} />
+            ))}
+            {m.older.length > 0 && (
+              <li>
+                <button className="navOlder" aria-expanded={showOlder} onClick={() => setShowOlder(!showOlder)} title="Closed sessions idle for over 3 days, and ended ones over a day old">
+                  <span className="navOlderCaret" aria-hidden>
+                    {showOlder ? "▾" : "▸"}
                   </span>
-                  <Badge n={n} />
+                  {m.older.length} older
                 </button>
               </li>
-            ))}
+            )}
+            {showOlder && m.older.map((n) => <SessRow key={n.key} n={n} home={home(n.s.host)} size={variant === "drawer" ? 24 : 18} onOpen={openSession(n)} ask={ui.ask} />)}
           </ul>
         )}
         {elsewhere.length > 0 && (
@@ -179,6 +193,7 @@ export function SideNav({ variant, collapsed = false, onDone }: SideNavProps) {
         {hostless.active() && m.hosts.length === 0 && <p className="navNone">No hosts yet. Add one: the app shows the line to run on it.</p>}
         {hostless.active() && <SystemNav done={done} />}
       </section>
+      {menu}
     </div>
   );
 }
@@ -241,26 +256,6 @@ function HostBlock({ h, how, done }: { h: NavHost; how: How; done: (f: () => voi
   );
 }
 
-/** A session's state at the end of its row: working spins, waiting asks. */
-function Badge({ n }: { n: NavSession }) {
-  switch (n.status) {
-    case "working":
-      return <span className="navSpin" role="img" aria-label="working" />;
-    case "waiting":
-      return (
-        <span className="navWait" role="img" aria-label="waiting on you">
-          !
-        </span>
-      );
-    case "disconnected":
-      return <span className="dot disconnected" role="img" aria-label="reconnecting" />;
-    case "ended":
-      return <span className="navEnded">ended</span>;
-    default:
-      return null;
-  }
-}
-
 // ---- the collapsed rail
 
 function Rail({ m, how, openSession, openWin }: { m: ReturnType<typeof navModel>; how: How; openSession: (n: NavSession) => () => void; openWin: (w: NavWin) => () => void }) {
@@ -279,12 +274,14 @@ function Rail({ m, how, openSession, openWin }: { m: ReturnType<typeof navModel>
         <IconPlus />
       </RailBtn>
       {m.sessions.length > 0 && <span className="railSep" />}
-      {m.sessions.map((n) => (
+      {m.listed.map((n) => (
         <RailBtn
           key={n.key}
           className={"railSess " + n.status + (n.current ? " on" : "") + (n.win ? "" : " closed")}
           style={{ "--ident": identColor(n.key) } as React.CSSProperties}
           {...tipProps(sessionTip(n, statusWord[n.status]))}
+          {...menuProps(n.key)}
+          aria-haspopup="menu"
           onClick={openSession(n)}
         >
           <IdentIcon skey={n.key} size={22} />

@@ -6,6 +6,7 @@
 // window. No bottom bar: the phone's own Back closes a layer. The windows are the desk's
 // own; the tiles' tree is kept for the desktop.
 
+import { Toast } from "../Toast";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BrowserTile } from "../browser/BrowserTile";
 import { PreviewTile } from "../preview/PreviewTile";
@@ -318,11 +319,7 @@ export function Phone() {
           ×
         </button>
       )}
-      {st.toast && (
-        <div className="toast" role="status">
-          {st.toast}
-        </div>
-      )}
+      <Toast />
     </div>
   );
 }

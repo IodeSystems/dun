@@ -7,7 +7,7 @@ import { AcpConn, AcpError, agentURL, type ConnState } from "./acp";
 import { connKey, cwdKey, defaultAgentOf, hostPath, migrateWins, sessionKey, type AgentInfo, type HostInfo } from "./hosts";
 import { focusedOf, phoneNow, syncMru } from "./phone/model";
 import { onBrowserNote } from "./browser/open";
-import { dropLogged, noteLocation } from "./recent";
+import { dropLogged, noteLocation, refreshLogged } from "./recent";
 import * as drafts from "./drafts";
 import { closedLine, letGo, notEmpty, type CloseAnswer } from "./emptyclose";
 import { keptOf, reopened, type Kept } from "./sessions";
@@ -62,6 +62,7 @@ export interface State {
   switcher: boolean;
   desk: string;
   toast?: string;
+  toastAction?: ToastAction; // a button in the toast (Undo), while it shows
   phone: boolean; // the phone view (phone/), not the tiles
   mru: string[]; // the windows, most recently used first (phone/model.ts)
   popout: string | null; // this page is one window popped out of the desk (popout.ts): its id
@@ -130,11 +131,26 @@ function setSession(key: string, f: (s: Session) => Session) {
   set((st) => (st.sessions[key] ? { sessions: { ...st.sessions, [key]: f(st.sessions[key]) } } : {}));
 }
 
+/** A toast's one button: Undo after removing sessions from the list. */
+export interface ToastAction {
+  label: string;
+  run: () => void;
+}
+
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
-export function toast(text: string) {
-  set({ toast: text });
+/** Shows text at the bottom for a while (ms), with a button if action is given. */
+export function toast(text: string, action?: ToastAction, ms = action ? 6000 : 3000) {
+  set({ toast: text, toastAction: action });
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => set({ toast: undefined }), 3000);
+  toastTimer = setTimeout(() => set({ toast: undefined, toastAction: undefined }), ms);
+}
+
+/** The toast's button was pressed: it runs once, and the toast goes. */
+export function runToastAction() {
+  const a = state.toastAction;
+  clearTimeout(toastTimer);
+  set({ toast: undefined, toastAction: undefined });
+  a?.run();
 }
 
 // ---- hosts
@@ -443,6 +459,12 @@ function conn(host: string, agent: string): AcpConn {
   conns.set(key, c);
   c.start();
   return c;
+}
+
+/** Tests only: host's agent's connection is c (a fake with a state and request). */
+export function setConnForTest(host: string, agent: string, c: Pick<AcpConn, "state" | "request"> | null) {
+  if (c) conns.set(connKey(host, agent), c as AcpConn);
+  else conns.delete(connKey(host, agent));
 }
 
 function whenOpen(c: AcpConn): Promise<void> {
@@ -1116,6 +1138,116 @@ export async function forkSession(host: string, agent: string, sessionId: string
   }
   noteLocation(host, cwd);
   resumeSession(host, agent, res.sessionId, cwd, how);
+}
+
+// ---- removing sessions from the list
+
+/**
+ * What removing sessions from the list did, for its undo: the sessions as
+ * they were, in the desk's order, and which had a window.
+ */
+export interface Released {
+  order: string[]; // the desk's session keys before, in order
+  gone: Session[];
+  hadWin: string[]; // keys whose window was open
+  deleted: Set<string>; // empty ones its host deleted (nothing to bring back)
+}
+
+/**
+ * Removes sessions from the desk's list without ending them (the side
+ * bar's ×, its menu's Remove from list, a row's swipe, Remove N; docs/
+ * dun-acp.md "Removing sessions from the side bar"): the desk drops them
+ * and their windows, and tells each one's gateway it lets go
+ * (_dunacp/session/leave), which keeps the session and its log; the
+ * gateway's own idle stop puts its agent to sleep (30 min by default) as
+ * for any session. The host's list then has it, so Previous sessions
+ * brings it back with its history. One with nothing in it goes as closing
+ * its last window would (emptyclose.ts): close_empty. A toast says so,
+ * with Undo, unless quiet.
+ */
+export function releaseSessions(keys: string[], quiet = false): Released | null {
+  const st = state;
+  const gone = keys.map((k) => st.sessions[k]).filter((s): s is Session => !!s);
+  if (!gone.length) return null;
+  const goneKeys = new Set(gone.map((s) => s.key));
+  const r: Released = {
+    order: Object.keys(st.sessions),
+    gone,
+    hadWin: gone.filter((s) => Object.values(st.wins).some((w) => w.kind === "session" && sessionKey(w.host, w.agent, w.sessionId) === s.key && wm.leafOf(st.layout, w.id))).map((s) => s.key),
+    deleted: new Set(),
+  };
+  const empty = new Set(gone.filter((s) => notEmpty(s, { draft: drafts.hasDraft(s.key), otherWindow: false }) === "").map((s) => s.key));
+  for (const k of goneKeys) {
+    const t = retries.get(k);
+    if (t) clearTimeout(t.t);
+    retries.delete(k);
+  }
+  set((st) => {
+    const sessions = { ...st.sessions };
+    const wins = { ...st.wins };
+    let layout = st.layout;
+    for (const k of goneKeys) delete sessions[k];
+    for (const w of Object.values(st.wins)) {
+      if (w.kind !== "session" || !goneKeys.has(sessionKey(w.host, w.agent, w.sessionId))) continue;
+      delete wins[w.id];
+      layout = wm.close(layout, w.id);
+    }
+    return { sessions, wins, layout };
+  });
+  const hosts = new Set<string>();
+  const told = gone.map(async (s) => {
+    if (s.ended) return;
+    const c = conns.get(connKey(s.host, s.agent));
+    if (!c || c.state !== "open") return; // the gateway lets go as the connection ends
+    hosts.add(s.host);
+    if (empty.has(s.key)) {
+      try {
+        const a: CloseAnswer = await c.request("_dunacp/session/close_empty", { sessionId: s.id });
+        if (a?.closed) {
+          console.info("dun-acp: " + closedLine(s.id, a));
+          r.deleted.add(s.key);
+          dropLogged(s.host, s.agent, s.id);
+          drafts.dropDraft(s.key);
+          return;
+        }
+      } catch {
+        /* an older gateway: let go as for any */
+      }
+    }
+    await c.request("_dunacp/session/leave", { sessionId: s.id }).catch(() => {});
+  });
+  void Promise.all(told).then(() => {
+    for (const h of hosts) void refreshLogged(h, true); // Previous sessions lists them now
+  });
+  if (!quiet) {
+    const one = gone.length === 1 ? `“${gone[0].title?.trim() || gone[0].cwd.replace(/\/+$/, "").split("/").pop() || gone[0].id}”` : `${gone.length} sessions`;
+    toast(`Removed ${one} from the list. Previous sessions… has ${gone.length === 1 ? "it" : "them"}.`, { label: "Undo", run: () => restoreSessions(r) });
+  }
+  return r;
+}
+
+/**
+ * Undoes releaseSessions: the sessions are the desk's again, where they
+ * were in its list, reattached (session/load) and their windows opened
+ * again; those deleted as empty stay gone.
+ */
+export function restoreSessions(r: Released) {
+  const back = r.gone.filter((s) => !r.deleted.has(s.key) && !state.sessions[s.key]);
+  if (!back.length) return;
+  set((st) => {
+    const add = new Map(back.map((s) => [s.key, s.ended ? s : { ...s, connected: false }]));
+    const sessions: Record<string, Session> = {};
+    for (const k of r.order) {
+      const v = add.get(k) ?? st.sessions[k];
+      if (v) sessions[k] = v;
+    }
+    for (const [k, v] of Object.entries(st.sessions)) if (!sessions[k]) sessions[k] = v;
+    return { sessions, wins: st.wins }; // wins: saved with the desk again (kept)
+  });
+  for (const s of back) {
+    if (!s.ended) void load(s.host, s.agent, s.id, s.cwd, true, s.workspace);
+    if (r.hadWin.includes(s.key)) reopenSession(s.key, "right");
+  }
 }
 
 /**

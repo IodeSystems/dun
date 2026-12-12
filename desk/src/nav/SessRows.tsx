@@ -1,0 +1,378 @@
+// The side bar's session rows and what they offer besides opening
+// (docs/dun-acp.md "Removing sessions from the side bar"; Carl
+// 2026-12-11: "How do I get rid of old sessions? They crowd my menu
+// bar?"): Remove from the list (the ×, the menu, a swipe left on touch),
+// which lets go of a session without ending it, and End session…, which
+// asks first. One word for the first everywhere: Remove. The menu opens
+// on a right-click, a long press, Shift+F10 or the Menu key.
+
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { IdentIcon } from "../Ident";
+import { identOf } from "../ident";
+import { tilde } from "../hosts";
+import { statusWord } from "../sessions";
+import * as store from "../store";
+import { sessionTip, type NavSession } from "./model";
+import { ACTION_W, claims, lockAxis, rowOffset, rowSettle, type Axis } from "./swipe";
+
+// ---- the rows' state: one question, one swiped row, one menu at a time
+
+export interface RowUi {
+  ask: { key: string; kind: "remove" | "end" } | null;
+  swiped: string | null; // the row slid open to show Remove
+  menu: { key: string; x: number; y: number; back?: HTMLElement | null } | null;
+}
+
+let ui: RowUi = { ask: null, swiped: null, menu: null };
+const subs = new Set<() => void>();
+export function setUi(p: Partial<RowUi>) {
+  ui = { ...ui, ...p };
+  for (const f of subs) f();
+}
+export function getUi(): RowUi {
+  return ui;
+}
+export function useUi(): RowUi {
+  return useSyncExternalStore(
+    (f) => {
+      subs.add(f);
+      return () => subs.delete(f);
+    },
+    () => ui,
+    () => ui,
+  );
+}
+
+/** Whether removing a session asks first: a turn runs, or it waits on the person. */
+export const removeAsks = (n: Pick<NavSession, "status">) => n.status === "working" || n.status === "waiting";
+
+/**
+ * Removes n from the list (store.releaseSessions), asking first while a
+ * turn runs or a question waits; from the collapsed rail the question
+ * opens the side bar, where it is asked in the row.
+ */
+export function removeFromList(n: NavSession) {
+  setUi({ swiped: null, menu: null });
+  if (removeAsks(n)) {
+    setUi({ ask: { key: n.key, kind: "remove" } });
+    if (!store.get().sidenav && !store.get().phone) store.set({ sidenav: true });
+    return;
+  }
+  store.releaseSessions([n.key]);
+}
+
+/** Asks in n's row whether to end it for real (End session…). */
+export function askEnd(n: NavSession) {
+  setUi({ swiped: null, menu: null, ask: { key: n.key, kind: "end" } });
+  if (!store.get().sidenav && !store.get().phone) store.set({ sidenav: true });
+}
+
+/** Opens n's menu at x, y (a right-click, a long press), or under el (the keys). */
+export function openMenu(key: string, x: number, y: number, back?: HTMLElement | null) {
+  setUi({ menu: { key, x, y, back }, swiped: null });
+}
+
+const menuKey = (e: React.KeyboardEvent) => e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey);
+
+/** The props that open a row's menu: right-click, Shift+F10, the Menu key. */
+export function menuProps(key: string) {
+  return {
+    onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
+      e.preventDefault();
+      const r = e.currentTarget.getBoundingClientRect();
+      // A keyboard's contextmenu comes at 0,0 (or the element's corner): under the row then.
+      const kb = e.clientX === 0 && e.clientY === 0;
+      openMenu(key, kb ? r.left + 12 : e.clientX, kb ? r.bottom : e.clientY, e.currentTarget);
+    },
+    onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
+      if (!menuKey(e)) return;
+      e.preventDefault();
+      const r = e.currentTarget.getBoundingClientRect();
+      openMenu(key, r.left + 12, r.bottom, e.currentTarget);
+    },
+  };
+}
+
+// ---- the swipe and the long press
+
+const LONG_MS = 550;
+
+/**
+ * A row's touch handling: a swipe left slides it open to show Remove (a
+ * swipe right closes it), a long press opens its menu. A vertical move
+ * first is a scroll, left to the list; a rightward one on a closed row
+ * is not the row's, so the drawer's own swipe still works there. Mouse
+ * pointers are left alone (the × and right-click are theirs).
+ */
+function useRowTouch(key: string) {
+  const g = useRef<{ x: number; y: number; id: number; axis: Axis; claimed: boolean; lx: number; lt: number; v: number; open: boolean } | null>(null);
+  const swallow = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [dx, setDx] = useState<number | null>(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const handlers = {
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.pointerType === "mouse") return;
+      swallow.current = false;
+      const open = ui.swiped === key;
+      if (ui.swiped && !open) setUi({ swiped: null }); // one open row at a time
+      g.current = { x: e.clientX, y: e.clientY, id: e.pointerId, axis: "none", claimed: false, lx: e.clientX, lt: e.timeStamp, v: 0, open };
+      const at = { x: e.clientX, y: e.clientY, el: e.currentTarget.querySelector<HTMLElement>(".navSess") };
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => {
+        if (!g.current || g.current.axis !== "none") return;
+        g.current = null;
+        swallow.current = true; // the click the press ends in
+        openMenu(key, at.x, at.y, at.el);
+      }, LONG_MS);
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+      const d = g.current;
+      if (!d || d.id !== e.pointerId) return;
+      const mx = e.clientX - d.x;
+      if (d.axis === "none") {
+        d.axis = lockAxis(mx, e.clientY - d.y);
+        if (d.axis === "none") return;
+        clearTimeout(timer.current);
+      }
+      if (!d.claimed) {
+        if (!claims(d.axis, mx, d.open)) {
+          g.current = null; // a scroll, or the drawer's
+          return;
+        }
+        d.claimed = true;
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+      }
+      e.stopPropagation(); // not the drawer's
+      d.v = (e.clientX - d.lx) / Math.max(1, e.timeStamp - d.lt);
+      d.lx = e.clientX;
+      d.lt = e.timeStamp;
+      setDx(mx);
+    },
+    onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
+      clearTimeout(timer.current);
+      const d = g.current;
+      g.current = null;
+      if (!d?.claimed) return;
+      e.stopPropagation();
+      swallow.current = true;
+      setDx(null);
+      setUi({ swiped: rowSettle(e.clientX - d.x, d.v, d.open) ? key : null });
+    },
+    onPointerCancel: () => {
+      clearTimeout(timer.current);
+      const d = g.current;
+      g.current = null;
+      if (d?.claimed) setDx(null);
+    },
+    onClickCapture: (e: React.MouseEvent) => {
+      if (!swallow.current) return;
+      swallow.current = false;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+  };
+  return { handlers, dx };
+}
+
+// ---- a row
+
+export function SessRow({ n, home, size, onOpen, ask }: { n: NavSession; home: string; size: number; onOpen: () => void; ask: RowUi["ask"] }) {
+  const u = useUi();
+  const { handlers, dx } = useRowTouch(n.key);
+  const open = u.swiped === n.key;
+  const offset = dx !== null ? rowOffset(dx, open) : open ? -ACTION_W : 0;
+  const tip = sessionTip(n, statusWord[n.status]);
+  const asking = ask?.key === n.key ? ask : null;
+  const li = useRef<HTMLLIElement>(null);
+  // A tap anywhere else closes an open row.
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => !li.current?.contains(e.target as Node) && setUi({ swiped: null });
+    addEventListener("pointerdown", away, true);
+    return () => removeEventListener("pointerdown", away, true);
+  }, [open]);
+  return (
+    <li ref={li} className={"navSessItem" + (open ? " swiped" : "") + (dx !== null ? " dragging" : "") + (asking ? " asking" : "")} data-skey={n.key} {...handlers}>
+      {(open || offset < 0) && (
+        <button className="navSwipeAct" tabIndex={open ? 0 : -1} aria-label={`Remove ${n.title} from the list`} onClick={() => removeFromList(n)}>
+          Remove
+        </button>
+      )}
+      <div className="navSwipe" style={offset ? { transform: `translateX(${offset}px)` } : undefined}>
+        <button
+          className={"navRow navSess " + n.status + (n.current ? " on" : "") + (n.win ? "" : " closed")}
+          style={{ "--ident": identOf(n.key).color } as CSSProperties}
+          onClick={() => (open ? setUi({ swiped: null }) : onOpen())}
+          aria-current={n.current ? "true" : undefined}
+          aria-label={tip}
+          aria-haspopup="menu"
+          title={tip}
+          {...menuProps(n.key)}
+        >
+          <IdentIcon skey={n.key} size={size} />
+          <span className="navText">
+            <span className="navLabel">{n.title}</span>
+            <span className="navSub mono">
+              {n.s.agent} · {tilde(n.s.cwd, home) || "~"}
+            </span>
+          </span>
+          <Badge n={n} />
+        </button>
+        <button className="navX" aria-label={`Remove ${n.title} from the list`} title="Remove from the list: it stays on its host, under Previous sessions" onClick={() => removeFromList(n)}>
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
+            <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
+        </button>
+      </div>
+      {asking && <RowAsk n={n} kind={asking.kind} />}
+    </li>
+  );
+}
+
+/** The question in a row: End (always), or Remove while it works or waits. Cancel left, the action right. */
+function RowAsk({ n, kind }: { n: NavSession; kind: "remove" | "end" }) {
+  const [busy, setBusy] = useState(false);
+  const cancel = () => setUi({ ask: null });
+  const text =
+    kind === "end"
+      ? n.status === "ended"
+        ? "End it? The desk forgets it."
+        : "End it? The agent stops, and its host deletes the conversation's log."
+      : `It is ${n.status === "working" ? "working" : "waiting on you"}. Remove it from the list? It keeps running on ${n.s.host}; Previous sessions… brings it back.`;
+  return (
+    <div className="navAsk" role="group" aria-label={kind === "end" ? `End ${n.title}?` : `Remove ${n.title} from the list?`} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), cancel())}>
+      <span className="small">{text}</span>
+      <div className="navAskActs">
+        <button onClick={cancel} autoFocus>
+          Cancel
+        </button>
+        {kind === "end" ? (
+          <button
+            className="danger"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              const ok = await store.endSession(n.key);
+              setBusy(false);
+              if (ok) setUi({ ask: null });
+            }}
+          >
+            End session
+          </button>
+        ) : (
+          <button
+            className="primary"
+            onClick={() => {
+              setUi({ ask: null });
+              store.releaseSessions([n.key]);
+            }}
+          >
+            Remove
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** A session's state at the end of its row: working spins, waiting asks. */
+export function Badge({ n }: { n: NavSession }) {
+  switch (n.status) {
+    case "working":
+      return <span className="navSpin" role="img" aria-label="working" />;
+    case "waiting":
+      return (
+        <span className="navWait" role="img" aria-label="waiting on you">
+          !
+        </span>
+      );
+    case "disconnected":
+      return <span className="dot disconnected" role="img" aria-label="reconnecting" />;
+    case "ended":
+      return <span className="navEnded">ended</span>;
+    default:
+      return null;
+  }
+}
+
+// ---- the menu
+
+/**
+ * A session's menu: Open (Show), Remove from list, End session…. ↑ ↓ Home
+ * End move, Enter picks, Esc or Tab closes and gives the row the focus
+ * back; a click outside closes it.
+ */
+export function SessMenu({ sessions, onOpen }: { sessions: NavSession[]; onOpen: (n: NavSession) => void }) {
+  const u = useUi();
+  const box = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const m = u.menu;
+  const n = m ? sessions.find((x) => x.key === m.key) : undefined;
+  const close = (focusBack = true) => {
+    const back = ui.menu?.back;
+    setUi({ menu: null });
+    if (focusBack && back?.isConnected) back.focus({ preventScroll: true });
+  };
+  useLayoutEffect(() => {
+    if (!m || !box.current) return setPos(null);
+    const r = box.current.getBoundingClientRect();
+    setPos({ left: Math.max(4, Math.min(m.x, innerWidth - r.width - 4)), top: Math.max(4, Math.min(m.y, innerHeight - r.height - 4)) });
+  }, [m]);
+  // Placed (it is hidden until then, and a hidden item takes no focus): its first item has the focus.
+  useLayoutEffect(() => {
+    if (pos) box.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true });
+  }, [pos]);
+  useEffect(() => {
+    if (!m) return;
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && close(false);
+    addEventListener("pointerdown", away, true);
+    return () => removeEventListener("pointerdown", away, true);
+  }, [m]);
+  if (!m || !n) return null;
+  const pick = (f: () => void) => () => {
+    close(false);
+    f();
+  };
+  const items: { label: ReactNode; run: () => void; danger?: boolean }[] = [
+    { label: n.win ? "Show" : "Open", run: pick(() => onOpen(n)) },
+    { label: "Remove from list", run: pick(() => removeFromList(n)) },
+    { label: "End session…", run: pick(() => askEnd(n)), danger: true },
+  ];
+  const onKey = (e: React.KeyboardEvent) => {
+    const all = [...(box.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+    const i = all.indexOf(document.activeElement as HTMLElement);
+    const go = (j: number) => all[(j + all.length) % all.length]?.focus();
+    switch (e.key) {
+      case "ArrowDown":
+        go(i + 1);
+        break;
+      case "ArrowUp":
+        go(i - 1);
+        break;
+      case "Home":
+        go(0);
+        break;
+      case "End":
+        go(all.length - 1);
+        break;
+      case "Escape":
+      case "Tab":
+        close();
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  return (
+    <div ref={box} className="navMenu" role="menu" aria-label={`${n.title}: session`} style={pos ? { left: pos.left, top: pos.top } : { left: m.x, top: m.y, visibility: "hidden" }} onKeyDown={onKey} onContextMenu={(e) => e.preventDefault()}>
+      {items.map((it, i) => (
+        <button key={i} role="menuitem" tabIndex={-1} className={"navMenuItem" + (it.danger ? " danger" : "")} onClick={it.run}>
+          {it.label}
+        </button>
+      ))}
+    </div>
+  );
+}

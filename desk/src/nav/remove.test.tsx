@@ -1,0 +1,319 @@
+// @vitest-environment happy-dom
+// Removing sessions from the side bar (SessRows.tsx, store.releaseSessions;
+// docs/dun-acp.md "Removing sessions from the side bar"): the × and the
+// menu's Remove from list let go of a session without ending it (its
+// gateway is told _dunacp/session/leave and keeps the log, so Previous
+// sessions has it), asking first while it works; End session… asks, Cancel
+// left, End session right; Remove N and its Undo; the menu by right-click,
+// Shift+F10 and the Menu key; the swipe on touch.
+
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { applyNotes, newSession, type Session } from "../session";
+import * as store from "../store";
+import * as wm from "../wm";
+import { navModel, type NavSession } from "./model";
+import { getUi, SessMenu, SessRow, setUi, useUi } from "./SessRows";
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+// The host's list asked again after a removal (recent.ts): no gateway here.
+globalThis.fetch = async () => new Response("", { status: 404 });
+
+// A gateway connection that answers and remembers what it was asked.
+let asked: [string, any][] = [];
+let emptyAnswer: any = { closed: false, kept: "it has messages" };
+const fake = {
+  state: "open" as const,
+  request: async (method: string, params: any) => {
+    asked.push([method, params]);
+    if (method === "_dunacp/session/close_empty") return emptyAnswer;
+    return {};
+  },
+};
+
+const said = (id: string) => ({ method: "session/update", params: { sessionId: id, update: { sessionUpdate: "user_message_chunk", content: { type: "text", text: "fix it" } } } });
+function used(id: string, cwd: string, extra: Partial<Session> = {}): Session {
+  return { ...applyNotes(newSession(id, "fake", cwd, "box"), [said(id)], 0), ...extra };
+}
+
+function desk() {
+  const a = used("s1", "/w/alpha", { title: "Alpha" });
+  const b = used("s2", "/w/beta", { working: true });
+  const c = used("s3", "/w/gamma");
+  const d = used("s4", "/w/delta", { ended: "the agent exited" });
+  const wa: store.Win = { id: "wa", kind: "session", host: "box", workspace: "box", agent: "fake", sessionId: "s1", cwd: "/w/alpha" };
+  store.set({ host: "box", hosts: [], conns: {}, sessions: { [a.key]: a, [b.key]: b, [c.key]: c, [d.key]: d }, wins: { wa }, layout: wm.open(wm.empty, "wa"), phone: false, popout: null, sidenav: true, toast: undefined, toastAction: undefined });
+}
+const keys = () => Object.keys(store.get().sessions).map((k) => k.split("/")[2]);
+const flush = () => act(async () => {});
+
+let host: HTMLDivElement;
+let root: Root;
+beforeEach(() => {
+  asked = [];
+  emptyAnswer = { closed: false, kept: "it has messages" };
+  store.setConnForTest("box", "fake", fake);
+  desk();
+  setUi({ ask: null, swiped: null, menu: null });
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  store.setConnForTest("box", "fake", null);
+});
+
+describe("removing a session from the list (the store)", () => {
+  it("drops it and its window, tells its gateway it lets go, and keeps the log (no session/close)", async () => {
+    const r = store.releaseSessions(["box/fake/s1"]);
+    await flush();
+    expect(keys()).toEqual(["s2", "s3", "s4"]);
+    expect(store.get().wins.wa).toBeUndefined();
+    expect(wm.leafOf(store.get().layout, "wa")).toBeFalsy();
+    expect(asked).toEqual([["_dunacp/session/leave", { sessionId: "s1" }]]);
+    expect(r?.hadWin).toEqual(["box/fake/s1"]);
+    expect(store.get().toast).toMatch(/^Removed “Alpha” from the list\. Previous sessions… has it\.$/);
+    expect(store.get().toastAction?.label).toBe("Undo");
+  });
+
+  it("Undo brings it back where it was in the list, reattached and with its window", async () => {
+    store.releaseSessions(["box/fake/s1", "box/fake/s3"]);
+    await flush();
+    expect(keys()).toEqual(["s2", "s4"]);
+    expect(store.get().toast).toBe("Removed 2 sessions from the list. Previous sessions… has them.");
+    asked = [];
+    store.runToastAction();
+    await flush();
+    expect(keys()).toEqual(["s1", "s2", "s3", "s4"]);
+    expect(asked.map(([m, p]) => [m, p.sessionId])).toEqual([
+      ["session/load", "s1"],
+      ["session/load", "s3"],
+    ]);
+    expect(store.get().toast).toBeUndefined();
+    const w = Object.values(store.get().wins).find((x) => x.kind === "session" && x.sessionId === "s1");
+    expect(w && wm.leafOf(store.get().layout, w.id)).toBeTruthy();
+  });
+
+  it("one with nothing in it goes as closing its last window would: deleted, and Undo leaves it gone", async () => {
+    const e = newSession("s9", "fake", "/w/empty", "box");
+    store.set((st) => ({ sessions: { ...st.sessions, [e.key]: e } }));
+    emptyAnswer = { closed: true, deleted: true, removed: ["s9.jsonl"] };
+    store.releaseSessions([e.key]);
+    await flush();
+    expect(asked).toEqual([["_dunacp/session/close_empty", { sessionId: "s9" }]]);
+    store.runToastAction();
+    await flush();
+    expect(keys()).not.toContain("s9");
+  });
+
+  it("an ended one is only forgotten by the desk: nothing to tell its gateway", async () => {
+    store.releaseSessions(["box/fake/s4"]);
+    await flush();
+    expect(asked).toEqual([]);
+    expect(keys()).toEqual(["s1", "s2", "s3"]);
+  });
+
+  it("Remove N takes the ended and closed idle ones, and Undo puts them all back", async () => {
+    const m = navModel(store.get());
+    expect(m.clearable).toEqual(["box/fake/s3", "box/fake/s4"]); // s1 has a window, s2 works
+    store.releaseSessions(m.clearable);
+    await flush();
+    expect(keys()).toEqual(["s1", "s2"]);
+    store.runToastAction();
+    await flush();
+    expect(keys()).toEqual(["s1", "s2", "s3", "s4"]);
+  });
+});
+
+// ---- the rows
+
+function Rows({ onOpen = () => {} }: { onOpen?: (n: NavSession) => void }) {
+  const st = store.useStore((s) => s);
+  const ui = useUi();
+  const m = navModel(st);
+  return (
+    <ul>
+      {m.sessions.map((n) => (
+        <SessRow key={n.key} n={n} home="/home/me" size={18} onOpen={() => onOpen(n)} ask={ui.ask} />
+      ))}
+      <SessMenu sessions={m.sessions} onOpen={onOpen} />
+    </ul>
+  );
+}
+
+const row = (id: string) => host.querySelector<HTMLElement>(`li[data-skey="box/fake/${id}"]`)!;
+const rowBtn = (id: string) => row(id).querySelector<HTMLButtonElement>(".navSess")!;
+const x = (id: string) => row(id).querySelector<HTMLButtonElement>(".navX")!;
+const menu = () => document.querySelector<HTMLElement>('[role="menu"]');
+const items = () => [...(menu()?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])].map((e) => e.textContent);
+const key = (el: Element, k: string, shift = false) => act(() => void el.dispatchEvent(new KeyboardEvent("keydown", { key: k, shiftKey: shift, bubbles: true })));
+const click = (el: Element) => act(() => (el as HTMLElement).click());
+
+describe("the row's × and its question", () => {
+  it("× is labelled and removes an idle row at once", async () => {
+    act(() => root.render(<Rows />));
+    expect(x("s3").getAttribute("aria-label")).toBe("Remove gamma from the list");
+    click(x("s3"));
+    await flush();
+    expect(keys()).toEqual(["s1", "s2", "s4"]);
+    expect(row("s3")).toBeNull();
+  });
+
+  it("asks first while a turn runs: Cancel left keeps it, Remove right removes it", async () => {
+    act(() => root.render(<Rows />));
+    click(x("s2"));
+    const ask = row("s2").querySelector<HTMLElement>('[role="group"]')!;
+    expect(ask.textContent).toContain("It is working. Remove it from the list? It keeps running on box");
+    expect([...ask.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Cancel", "Remove"]);
+    expect(keys()).toContain("s2");
+    click(ask.querySelectorAll("button")[0]);
+    expect(row("s2").querySelector('[role="group"]')).toBeNull();
+    click(x("s2"));
+    click(row("s2").querySelectorAll<HTMLElement>('[role="group"] button')[1]);
+    await flush();
+    expect(keys()).not.toContain("s2");
+    expect(asked).toEqual([["_dunacp/session/leave", { sessionId: "s2" }]]);
+  });
+
+  it("a click on the row still opens it", () => {
+    const got: string[] = [];
+    act(() => root.render(<Rows onOpen={(n) => got.push(n.s.id)} />));
+    click(rowBtn("s3"));
+    expect(got).toEqual(["s3"]);
+  });
+});
+
+describe("the row's menu", () => {
+  it("opens on a right-click with Open, Remove from list, End session…", () => {
+    act(() => root.render(<Rows />));
+    act(() => void rowBtn("s3").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 50 })));
+    expect(items()).toEqual(["Open", "Remove from list", "End session…"]);
+    expect(document.activeElement?.textContent).toBe("Open");
+  });
+
+  it("opens on Shift+F10 and the Menu key; arrows move, Esc closes and gives the row the focus back", () => {
+    act(() => root.render(<Rows />));
+    rowBtn("s1").focus();
+    key(rowBtn("s1"), "F10", true);
+    expect(items()).toEqual(["Show", "Remove from list", "End session…"]); // s1 has a window
+    key(document.activeElement!, "ArrowDown");
+    expect(document.activeElement?.textContent).toBe("Remove from list");
+    key(document.activeElement!, "End");
+    expect(document.activeElement?.textContent).toBe("End session…");
+    key(document.activeElement!, "ArrowDown");
+    expect(document.activeElement?.textContent).toBe("Open".replace("Open", "Show")); // wraps
+    key(document.activeElement!, "Escape");
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(rowBtn("s1"));
+    key(rowBtn("s1"), "ContextMenu");
+    expect(menu()).not.toBeNull();
+  });
+
+  it("Remove from list removes; End session… asks (Cancel left, End session right) and ends", async () => {
+    act(() => root.render(<Rows />));
+    act(() => void rowBtn("s3").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 1, clientY: 1 })));
+    click([...menu()!.querySelectorAll("button")].find((b) => b.textContent === "End session…")!);
+    expect(menu()).toBeNull();
+    const ask = row("s3").querySelector<HTMLElement>('[role="group"]')!;
+    expect(ask.getAttribute("aria-label")).toBe("End gamma?");
+    const bs = [...ask.querySelectorAll("button")];
+    expect(bs.map((b) => [b.textContent, b.className])).toEqual([
+      ["Cancel", ""],
+      ["End session", "danger"],
+    ]);
+    click(bs[1]);
+    await flush();
+    expect(asked).toEqual([["session/close", { sessionId: "s3" }]]);
+    expect(keys()).not.toContain("s3");
+
+    act(() => void rowBtn("s4").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 1, clientY: 1 })));
+    click([...menu()!.querySelectorAll("button")].find((b) => b.textContent === "Remove from list")!);
+    await flush();
+    expect(keys()).toEqual(["s1", "s2"]);
+  });
+});
+
+describe("the row's swipe", () => {
+  const pe = (el: Element, type: string, x: number, y = 100) =>
+    act(() => void el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: "touch", pointerId: 7, clientX: x, clientY: y })));
+
+  it("left shows Remove and removes nothing; Remove removes it", async () => {
+    act(() => root.render(<Rows />));
+    const b = rowBtn("s3");
+    pe(b, "pointerdown", 200);
+    pe(b, "pointermove", 190);
+    pe(b, "pointermove", 140);
+    pe(b, "pointerup", 140);
+    expect(getUi().swiped).toBe("box/fake/s3");
+    expect(row("s3").className).toContain("swiped");
+    expect(keys()).toContain("s3");
+    const act_ = row("s3").querySelector<HTMLButtonElement>(".navSwipeAct")!;
+    expect(act_.textContent).toBe("Remove");
+    pe(act_, "pointerdown", 330); // a tap on it
+    pe(act_, "pointerup", 330);
+    click(act_);
+    await flush();
+    expect(keys()).not.toContain("s3");
+  });
+
+  it("a very long swipe still only shows the button", () => {
+    act(() => root.render(<Rows />));
+    const b = rowBtn("s3");
+    pe(b, "pointerdown", 380);
+    pe(b, "pointermove", 360);
+    pe(b, "pointermove", 0);
+    pe(b, "pointerup", 0);
+    expect(getUi().swiped).toBe("box/fake/s3");
+    expect(keys()).toContain("s3");
+  });
+
+  it("only one row is open; a tap elsewhere or a swipe back closes it", () => {
+    act(() => root.render(<Rows />));
+    for (const id of ["s3", "s4"]) {
+      pe(rowBtn(id), "pointerdown", 200);
+      pe(rowBtn(id), "pointermove", 140);
+      pe(rowBtn(id), "pointerup", 140);
+    }
+    expect(getUi().swiped).toBe("box/fake/s4");
+    act(() => void document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })));
+    expect(getUi().swiped).toBeNull();
+    pe(rowBtn("s4"), "pointerdown", 200);
+    pe(rowBtn("s4"), "pointermove", 140);
+    pe(rowBtn("s4"), "pointerup", 140);
+    pe(rowBtn("s4"), "pointerdown", 140);
+    pe(rowBtn("s4"), "pointermove", 160);
+    pe(rowBtn("s4"), "pointermove", 210);
+    pe(rowBtn("s4"), "pointerup", 210);
+    expect(getUi().swiped).toBeNull();
+  });
+
+  it("a vertical move is a scroll, and a rightward swipe on a closed row is the drawer's", () => {
+    let parentMoves = 0;
+    act(() =>
+      root.render(
+        <div onPointerMove={() => parentMoves++}>
+          <Rows />
+        </div>,
+      ),
+    );
+    const b = rowBtn("s3");
+    pe(b, "pointerdown", 200, 100);
+    pe(b, "pointermove", 195, 130);
+    pe(b, "pointerup", 195, 130);
+    expect(getUi().swiped).toBeNull();
+    parentMoves = 0;
+    pe(b, "pointerdown", 100);
+    pe(b, "pointermove", 150);
+    pe(b, "pointerup", 150);
+    expect(getUi().swiped).toBeNull();
+    expect(parentMoves).toBe(1); // the drawer saw it
+    parentMoves = 0;
+    pe(b, "pointerdown", 200);
+    pe(b, "pointermove", 150);
+    expect(parentMoves).toBe(0); // the row's: the drawer does not close
+    pe(b, "pointerup", 150);
+  });
+});
