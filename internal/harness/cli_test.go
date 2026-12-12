@@ -4,51 +4,30 @@ import (
 	"context"
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/testfixture"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
 
-// The dun CLI through bash, end to end: a dun built from this tree (static),
+// The dun CLI through bash, end to end: a dun built from this tree (static,
+// tools/testfixtures),
 // `dunctl plan …` over the control socket, on the host and in a container.
 
-var (
-	dunOnce sync.Once
-	dunPath string
-	dunErr  error
-)
-
-// builtDun is a static dun built from this module, once per test run. A
-// serial test's harnesses run it as dunctl; a parallel test passes it on
+// builtDun is a static dun built from this module (CGO_ENABLED=0), by
+// tools/testfixtures: a test runs it, it does not build it. A serial
+// test's harnesses run it as dunctl; a parallel test passes it on
 // (Config.Bin, withDun): binary is every test's.
 func builtDun(t *testing.T) string {
 	t.Helper()
 	if testing.Short() {
-		t.Skip("builds dun")
+		t.Skip("runs the dun binary")
 	}
-	dunOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "dun-ctl-")
-		if err != nil {
-			dunErr = err
-			return
-		}
-		dunPath = filepath.Join(dir, "dun")
-		cmd := exec.Command("go", "build", "-o", dunPath, "./cmd/dun")
-		cmd.Dir = filepath.Join("..", "..")
-		cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			dunErr = err
-			t.Logf("%s", out)
-		}
-	})
-	if dunErr != nil {
-		t.Fatalf("build dun: %v", dunErr)
-	}
+	dunPath := testfixture.Path(t, "dun")
 	if isParallel(t) {
 		return dunPath
 	}

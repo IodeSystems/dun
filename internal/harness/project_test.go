@@ -2,13 +2,13 @@ package harness
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/project"
+	"golang.org/x/mod/modfile"
 )
 
 // repoClean fails the test when dun left anything in the repo: the whole point
@@ -122,13 +122,18 @@ func TestProject_ConfigPrecedence_CommittedRepoFilesReadNotWritten(t *testing.T)
 }
 
 // The proof that moving session worktrees out of the repo costs nothing: a
-// go.mod "replace => ../x" still builds inside one, through the mount symlink
-// beside it, and the repo — go.mod included — is untouched.
+// go.mod "replace => ../x" still resolves inside one, through the mount
+// symlink beside it, and the repo — go.mod included — is untouched.
+//
+// It used to `go build` in the worktree; a test does not build (Carl,
+// 2026-12-11). What the build proved is that the go command finds the
+// replaced module: it joins a relative replace path to the directory of
+// the go.mod (lexically, filepath.Join: "../x" is the worktree's sibling,
+// not the target of a symlink's parent), and that directory must hold a
+// go.mod declaring the module and its source. That is checked here, from
+// the worktree's own go.mod.
 func TestNewWorktree_OutsideRepo_RelativeReplaceBuilds(t *testing.T) {
 	parallel(t)
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("no go toolchain")
-	}
 	testHome(t)
 	base := t.TempDir()
 	x, app := filepath.Join(base, "x"), filepath.Join(base, "app")
@@ -161,15 +166,27 @@ func TestNewWorktree_OutsideRepo_RelativeReplaceBuilds(t *testing.T) {
 		t.Fatalf("worktree %s is not in the project's worktrees dir", wt.Path)
 	}
 
-	build := exec.Command("go", "build", "-o", os.DevNull, ".")
-	build.Dir = wt.Path
-	build.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod", "GOTOOLCHAIN=local", "GOPROXY=off")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("go build in the session worktree: %v\n%s", err, out)
-	}
 	gomod, _ := os.ReadFile(filepath.Join(wt.Path, "go.mod"))
 	if !strings.Contains(string(gomod), "=> ../x") {
 		t.Errorf("the worktree's go.mod must not be rewritten:\n%s", gomod)
+	}
+	mf, err := modfile.Parse("go.mod", gomod, nil)
+	if err != nil {
+		t.Fatalf("the worktree's go.mod: %v", err)
+	}
+	if len(mf.Replace) != 1 || mf.Replace[0].Old.Path != "example.com/x" || !modfile.IsDirectoryPath(mf.Replace[0].New.Path) {
+		t.Fatalf("the worktree's go.mod replaces %+v, want example.com/x => a directory", mf.Replace)
+	}
+	dir := filepath.Join(wt.Path, mf.Replace[0].New.Path) // as the go command resolves it
+	xmod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil {
+		t.Fatalf("the replace %s does not resolve from the session worktree: %v", mf.Replace[0].New.Path, err)
+	}
+	if p := modfile.ModulePath(xmod); p != "example.com/x" {
+		t.Errorf("%s/go.mod declares %q, want example.com/x", dir, p)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "x.go")); err != nil {
+		t.Errorf("the replaced module's source is not there from the worktree: %v", err)
 	}
 	repoClean(t, app)
 }
