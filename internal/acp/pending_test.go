@@ -8,6 +8,7 @@ import (
 
 	sdk "github.com/coder/acp-go-sdk"
 
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -37,7 +38,7 @@ func TestPendingUpgradeSaidAtPrompt(t *testing.T) {
 	sid := r.newSession()
 	job := proto.UpgradeWait{Session: "s2", What: "job", ID: 3, Detail: "go test ./..."}
 	r.d.broadcast(pendingStatus(job))
-	time.Sleep(50 * time.Millisecond)
+	r.barrier() // the status is handled
 	ch := r.prompt(sid, "hello")
 	got := r.ed.waitSaid(t, "/upgrade now")
 	for _, w := range []string{"dund is restarting into build v2", "job #3 go test ./... in session s2", "not held", "at the latest at"} {
@@ -48,7 +49,7 @@ func TestPendingUpgradeSaidAtPrompt(t *testing.T) {
 	r.d.next() // the user message went to dun: not held
 
 	r.d.broadcast(pendingStatus(job))
-	time.Sleep(50 * time.Millisecond)
+	r.barrier() // anything it said is with the editor
 	if s := said(r.ed); strings.Contains(s, "restarting") {
 		t.Errorf("the same status said again: %q", s)
 	}
@@ -115,7 +116,7 @@ func TestPromptWaitsForRestart(t *testing.T) {
 	<-r.d.subscribes
 	r.d.set(func(f *fakeDund) { f.down = true })
 	r.d.restart("e2", nil)
-	time.Sleep(100 * time.Millisecond) // the link is lost
+	testwait.Recv(t, "a refused redial: the link is lost", 0, r.d.refused)
 	ch := r.prompt(sid, "hello")
 	r.ed.waitSaid(t, "sent once the bridge has reconnected")
 	pending(t, ch, "dund down")
@@ -134,7 +135,7 @@ func TestFailedUpgradeSaid(t *testing.T) {
 	r := newRig(t)
 	sid := r.newSession()
 	r.d.broadcast(pendingStatus(proto.UpgradeWait{Session: "s1", What: "turn"}))
-	time.Sleep(50 * time.Millisecond)
+	r.barrier() // the status is handled
 	ch := r.prompt(sid, "hello")
 	r.ed.waitSaid(t, "restarting into build v2")
 	r.d.next()

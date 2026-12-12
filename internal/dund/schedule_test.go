@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -250,19 +251,19 @@ func schedReq(t *testing.T, svc *Service, sp *fakeSpawner, from string, req prot
 	if err := svc.Send(alice, from, proto.NewCommand("", &proto.User{Content: "peer-request " + string(js)})); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
+	var rep proto.PeerReply
+	if !testwait.Within(3*time.Second, func() bool {
 		for _, r := range sp.received()[before:] {
 			if b, ok := strings.CutPrefix(r, "reply "+from+": "); ok {
-				var rep proto.PeerReply
 				_ = json.Unmarshal([]byte(b), &rep)
-				return rep
+				return true
 			}
 		}
-		time.Sleep(5 * time.Millisecond)
+		return false
+	}) {
+		t.Fatalf("no reply among %q", sp.received())
 	}
-	t.Fatalf("no reply among %q", sp.received())
-	return proto.PeerReply{}
+	return rep
 }
 
 // A message scheduled into a session in a turn is delivered as a user
@@ -291,8 +292,8 @@ func TestSchedDeliversToABusySession(t *testing.T) {
 	_ = svc.Send(alice, a, proto.NewCommand("", &proto.User{Content: "slow"}))
 	next(t, sub, "turn")
 	rep = schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now().Add(-time.Second), Every: proto.SelfPaced, Text: "poll"})
-	svc.sched.fireDue()
-	time.Sleep(50 * time.Millisecond)
+	svc.sched.fireDue() // delivers what it fires before it returns
+	engineSynced(t, svc, sp, a)
 	for _, r := range sp.received() {
 		if strings.Contains(r, "[loop ") {
 			t.Fatalf("a loop fired into a busy session: %q", r)

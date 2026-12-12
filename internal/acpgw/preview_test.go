@@ -1,6 +1,7 @@
 package acpgw
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -11,11 +12,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 func postAuth(t *testing.T, url, auth string, body any) (int, []byte) {
@@ -272,6 +275,9 @@ func TestPreviewPort(t *testing.T) {
 	var seen atomic.Value
 	var hits atomic.Int32
 	up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	firstRead := make(chan struct{}) // /events: the desk has the first event
+	var once sync.Once
+	release := func() { once.Do(func() { close(firstRead) }) }
 	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen.Store(r.Header.Clone())
 		switch r.URL.Path {
@@ -298,10 +304,18 @@ func TestPreviewPort(t *testing.T) {
 			w.WriteHeader(302)
 		case "/events":
 			w.Header().Set("Content-Type", "text/event-stream")
+			// The rest waits until the desk has the first: a proxy
+			// that buffers never gives it.
 			for i := 0; i < 3; i++ {
 				fmt.Fprintf(w, "data: %d\n\n", i)
 				w.(http.Flusher).Flush()
-				time.Sleep(50 * time.Millisecond)
+				if i == 0 {
+					select {
+					case <-firstRead:
+					case <-r.Context().Done():
+						return
+					}
+				}
 			}
 		case "/ws":
 			c, err := up.Upgrade(w, r, nil)
@@ -321,6 +335,7 @@ func TestPreviewPort(t *testing.T) {
 		}
 	}))
 	defer app.Close()
+	defer release() // before app.Close: a stream left waiting ends
 	port := app.Listener.Addr().(*net.TCPAddr).Port
 
 	_, hs := newTestServer(t)
@@ -366,17 +381,22 @@ func TestPreviewPort(t *testing.T) {
 	if r, _ := plain(t, base+"abs", nil); r.Header.Get("Location") != "./x" {
 		t.Errorf("absolute redirect: %q", r.Header.Get("Location"))
 	}
-	// Streams as it comes.
-	start := time.Now()
+	// Streams as it comes: the first event arrives while the app holds
+	// the rest.
 	res, err := http.Get(base + "events")
 	if err != nil {
 		t.Fatal(err)
 	}
-	line := make([]byte, 64)
-	k, _ := res.Body.Read(line)
-	if !strings.HasPrefix(string(line[:k]), "data: 0") || time.Since(start) > 90*time.Millisecond {
-		t.Errorf("the first event: %q after %v", line[:k], time.Since(start))
+	first := make(chan string, 1)
+	go func() {
+		line := make([]byte, 64)
+		k, _ := res.Body.Read(line)
+		first <- string(line[:k])
+	}()
+	if line := testwait.Recv(t, "the first event, the rest held", 0, first); !strings.HasPrefix(line, "data: 0") {
+		t.Errorf("the first event: %q", line)
 	}
+	release()
 	res.Body.Close()
 	// A preflight is answered here.
 	req, _ := http.NewRequest("OPTIONS", base+"api", nil)
@@ -420,6 +440,13 @@ func TestLoopbackOnly(t *testing.T) {
 	go func() {
 		c, err := ln.Accept()
 		if err == nil {
+			// Answer the request once it is read: an answer written before
+			// it is an "unsolicited response" to the transport, which drops
+			// the connection (failed under load, 2026-12-11).
+			if _, err := http.ReadRequest(bufio.NewReader(c)); err != nil {
+				c.Close()
+				return
+			}
 			fmt.Fprint(c, "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nhere")
 			c.Close()
 		}

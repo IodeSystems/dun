@@ -9,12 +9,15 @@ import (
 	"github.com/iodesystems/agentkit/mcpmgr"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/oauth"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
-// slowSource is a login whose Status takes d, as dund's does when it is slow.
+// slowSource is a login whose Status is slow, as dund's is when it is slow:
+// it answers when release is closed, or (release nil) after d.
 type slowSource struct {
 	oauth.Source
 	d       time.Duration
+	release <-chan struct{}
 	calls   *atomic.Int32
 	started chan struct{}
 }
@@ -25,12 +28,22 @@ func (s slowSource) Status() oauth.Status {
 	case s.started <- struct{}{}:
 	default:
 	}
-	time.Sleep(s.d)
+	if s.release != nil {
+		<-s.release
+	} else {
+		time.Sleep(s.d) // BenchmarkBareMCP: dund's latency is what it times
+	}
 	return oauth.Status{LoggedIn: true}
 }
 
 // authHarness has n OAuth servers whose auth state takes d each.
 func authHarness(t testing.TB, n int, d time.Duration) (*Harness, *atomic.Int32, chan struct{}) {
+	return authHarnessGated(t, n, d, nil)
+}
+
+// authHarnessGated is authHarness whose auth states answer when release
+// is closed.
+func authHarnessGated(t testing.TB, n int, d time.Duration, release <-chan struct{}) (*Harness, *atomic.Int32, chan struct{}) {
 	t.Helper()
 	h := &Harness{mgr: mcpmgr.NewManager(), lastErr: map[string]string{}, lastStart: map[string]time.Duration{},
 		oauth: map[string]oauthEntry{}}
@@ -40,7 +53,7 @@ func authHarness(t testing.TB, n int, d time.Duration) (*Harness, *atomic.Int32,
 		spec := oauth.Spec{ClientID: "c"}
 		s := mcpserver.Server{ID: fmt.Sprintf("s%d", i), URL: "http://127.0.0.1:1/mcp", OAuth: &spec}
 		h.specs = append(h.specs, s)
-		h.oauth[s.ID] = oauthEntry{url: s.URL, spec: spec, src: slowSource{d: d, calls: calls, started: started}}
+		h.oauth[s.ID] = oauthEntry{url: s.URL, spec: spec, src: slowSource{d: d, release: release, calls: calls, started: started}}
 	}
 	return h, calls, started
 }
@@ -50,37 +63,32 @@ func authHarness(t testing.TB, n int, d time.Duration) (*Harness, *atomic.Int32,
 // at the same time, and srvMu is free while it is.
 func TestServersAuth_OncePerServerConcurrentUnlocked(t *testing.T) {
 	parallel(t)
-	const n, d = 4, 200 * time.Millisecond
-	h, calls, started := authHarness(t, n, d)
+	const n = 4
+	release := make(chan struct{})
+	h, calls, started := authHarnessGated(t, n, 0, release)
 
-	done := make(chan []ServerState)
-	t0 := time.Now()
+	done := make(chan []ServerState, 1)
 	go func() { done <- h.Servers() }()
-	for i := 0; i < n; i++ { // every Status is in flight at once
-		select {
-		case <-started:
-		case <-time.After(d / 2):
-			t.Fatalf("only %d of %d auth states asked within %v: not concurrent", i, n, d/2)
-		}
+	// Every Status is in flight at once: none answers until release, so
+	// asked one after the other only the first would start.
+	for i := 0; i < n; i++ {
+		testwait.Recv(t, fmt.Sprintf("auth state %d of %d asked while the others are in flight", i+1, n), 10*time.Second, started)
 	}
 	lock := make(chan struct{})
 	go func() { h.HasOAuth("s0"); close(lock) }() // takes srvMu
 	select {
 	case <-lock:
-	case <-time.After(d / 4):
+	case <-time.After(10 * time.Second):
 		t.Error("srvMu is held while the auth state is asked")
 	}
-	var got []ServerState
-	select {
-	case got = <-done:
-	case <-time.After(5 * d):
-		t.Fatal("Servers did not return")
-	}
+	close(release)
+	got := testwait.Recv(t, "Servers to return", 10*time.Second, done)
+	t1 := time.Now()
 	for i := 0; i < 3; i++ {
 		h.Servers()
 	}
-	if el := time.Since(t0); el > 2*d {
-		t.Errorf("four Servers() took %v, want about %v", el, d)
+	if el := time.Since(t1); el > authWait {
+		t.Errorf("three more Servers() took %v: they waited, not served what was kept", el)
 	}
 	if c := calls.Load(); c != n {
 		t.Errorf("auth states asked %d times, want %d (one per server)", c, n)

@@ -3,8 +3,8 @@ package acp
 import (
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -15,21 +15,17 @@ func TestResetMarksTheClear(t *testing.T) {
 	r.ed.take()
 	r.ed.takeExt()
 	r.d.emit(&proto.ResetEvent{})
-	deadline := time.Now().Add(5 * time.Second)
 	var text string
 	var ext []string
-	for time.Now().Before(deadline) {
+	testwait.Within(0, func() bool {
 		for _, u := range r.ed.take() {
 			if u.AgentMessageChunk != nil && u.AgentMessageChunk.Content.Text != nil {
 				text += u.AgentMessageChunk.Content.Text.Text
 			}
 		}
 		ext = append(ext, r.ed.takeExt()...)
-		if text != "" && len(ext) > 0 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		return text != "" && len(ext) > 0
+	})
 	if !strings.Contains(text, "Conversation cleared") {
 		t.Fatalf("no visible marker: %q", text)
 	}

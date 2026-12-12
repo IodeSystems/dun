@@ -16,7 +16,8 @@ func TestStart_MarksItsPhases(t *testing.T) {
 	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
-	lsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeSlowEnv+"=3000")
+	gate, _ := fakeGate(t) // never opened: the server is slow past the grace
+	lsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp", gate)
 	clk := NewPhaseClock(time.Now())
 	h, err := Start(context.Background(), Config{
 		Workspace: ws, Client: &scriptRunner{}, SessionFile: testSessionFile(t, ws), StartClock: clk,
@@ -49,7 +50,9 @@ func TestPhaseClock(t *testing.T) {
 	}
 	c := NewPhaseClock(time.Now().Add(-time.Second))
 	c.Mark("a")
-	time.Sleep(20 * time.Millisecond)
+	c.mu.Lock()
+	c.last = c.last.Add(-20 * time.Millisecond) // phase b ran 20ms
+	c.mu.Unlock()
 	c.Mark("b")
 	c.Mark("a")
 	tm := c.Timing()

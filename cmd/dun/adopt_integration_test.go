@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/dun/internal/testfixture"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -78,30 +80,11 @@ func adoptAcrossRestart(t *testing.T, viaManager string) {
 	}
 	bins := t.TempDir()
 	v1, v2 := filepath.Join(bins, "v1", "dun"), filepath.Join(bins, "v2", "dun")
-	// The two builds differ only in the link: side by side, not one after
-	// the other.
-	var builds sync.WaitGroup
-	buildErr := make(chan string, 2)
-	for exe, ver := range map[string]string{v1: "v9.9.1", v2: "v9.9.2"} {
-		args := []string{"build", "-o", exe, "-ldflags", "-X main.version=" + ver}
-		if raceBuild {
-			args = append(args, "-race")
-		}
-		build := exec.Command("go", append(args, ".")...)
-		build.Env = append(os.Environ(), "GOWORK=off")
-		builds.Add(1)
-		go func() {
-			defer builds.Done()
-			if out, err := build.CombinedOutput(); err != nil {
-				buildErr <- fmt.Sprintf("go build %s: %v\n%s", ver, err, out)
-			}
-		}()
-	}
-	builds.Wait()
-	close(buildErr)
-	for e := range buildErr {
-		t.Fatal(e)
-	}
+	// The two builds differ only in the version they are stamped with
+	// (tools/testfixtures). Each test copies them: a handover writes the
+	// new build over the unit's binary.
+	testfixture.Copy(t, raceFixture("dun-adopt-v9.9.1"), v1)
+	testfixture.Copy(t, raceFixture("dun-adopt-v9.9.2"), v2)
 
 	// The fake LLM: the turn's request streams w01..w30 slowly; anything
 	// else (a suggestion, a title) is answered at once.
@@ -118,10 +101,14 @@ func adoptAcrossRestart(t *testing.T, viaManager string) {
 			w.(http.Flusher).Flush()
 		}
 		if strings.Contains(string(body), "COUNT SLOWLY") && !strings.Contains(string(body), "w01") {
+			// A slow model: a word every wordGap, the stream the restart
+			// waits out (pacing a fake, not waiting for an event).
+			tick := time.NewTicker(wordGap)
 			for i := 1; i <= words; i++ {
 				chunk(fmt.Sprintf("w%02d ", i))
-				time.Sleep(wordGap)
+				<-tick.C
 			}
+			tick.Stop()
 		} else {
 			chunk("ok")
 		}
@@ -203,12 +190,12 @@ func adoptAcrossRestart(t *testing.T, viaManager string) {
 				default:
 				}
 				// A non-successful exit relaunches (SuccessfulExit=false),
-				// after ThrottleInterval (3 in the agent).
-				time.Sleep(3 * time.Second)
+				// after ThrottleInterval (3 in the agent): the manager's
+				// own delay, played as it is; a stop ends it early.
 				select {
 				case <-stopCh:
 					return
-				default:
+				case <-time.After(3 * time.Second):
 				}
 				mu.Lock()
 				running = proc()
@@ -382,16 +369,12 @@ func adoptAcrossRestart(t *testing.T, viaManager string) {
 	}
 
 	// Idle now: the v1 engine moves to v2.
-	deadline := time.Now().Add(60 * time.Second)
-	for {
-		infos := engineInfos(engines)
-		if len(infos) == 1 && infos[0].Version == "v9.9.2" && infos[0].Session == id && infos[0].Pid != enginePid {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the adopted engine did not move to v9.9.2: %+v", infos)
-		}
-		time.Sleep(100 * time.Millisecond)
+	var infos []proto.EngineInfo
+	if !testwait.Within(60*time.Second, func() bool {
+		infos = engineInfos(engines)
+		return len(infos) == 1 && infos[0].Version == "v9.9.2" && infos[0].Session == id && infos[0].Pid != enginePid
+	}) {
+		t.Fatalf("the adopted engine did not move to v9.9.2: %+v", infos)
 	}
 	if syscall.Kill(enginePid, 0) == nil {
 		t.Fatal("the old engine still runs")
@@ -433,20 +416,18 @@ type adoptConn struct {
 // dialAdoptDund connects to a dund's socket, waiting for it to listen.
 func dialAdoptDund(t *testing.T, sock string) *adoptConn {
 	t.Helper()
-	deadline := time.Now().Add(60 * time.Second)
-	for {
-		c, err := net.Dial("unix", sock)
-		if err == nil {
-			t.Cleanup(func() { c.Close() })
-			sc := bufio.NewScanner(c)
-			sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-			return &adoptConn{t: t, c: c, sc: sc}
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("dund did not listen on %s: %v", sock, err)
-		}
-		time.Sleep(50 * time.Millisecond)
+	var c net.Conn
+	var err error
+	if !testwait.Within(60*time.Second, func() bool {
+		c, err = net.Dial("unix", sock)
+		return err == nil
+	}) {
+		t.Fatalf("dund did not listen on %s: %v", sock, err)
 	}
+	t.Cleanup(func() { c.Close() })
+	sc := bufio.NewScanner(c)
+	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
+	return &adoptConn{t: t, c: c, sc: sc}
 }
 
 func (d *adoptConn) send(cid, session string, payload any) {

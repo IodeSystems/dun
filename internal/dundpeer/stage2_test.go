@@ -546,32 +546,38 @@ func TestBothDialOneLinkRemains(t *testing.T) {
 }
 
 // holeTransport is the WebSocket transport with a switch that drops
-// everything this side writes (a path that died without a word).
-type holeTransport struct{ drop *atomic.Bool }
+// everything this side writes (a path that died without a word); dropped
+// counts the writes it dropped.
+type holeTransport struct {
+	drop    *atomic.Bool
+	dropped *atomic.Int32
+}
 
 func (h holeTransport) Dial(ctx context.Context, c Candidate, to ed25519.PublicKey) (Conn, error) {
 	conn, err := wsTransport{}.Dial(ctx, c, to)
 	if err != nil {
 		return nil, err
 	}
-	return &holeConn{Conn: conn, drop: h.drop}, nil
+	return &holeConn{Conn: conn, drop: h.drop, dropped: h.dropped}, nil
 }
 
 type holeConn struct {
 	Conn
-	drop *atomic.Bool
+	drop    *atomic.Bool
+	dropped *atomic.Int32
 }
 
 func (h *holeConn) WriteMsg(b []byte) error {
 	if h.drop.Load() {
+		h.dropped.Add(1)
 		return nil
 	}
 	return h.Conn.WriteMsg(b)
 }
 
 func TestNetworkChangeLosesNoRequest(t *testing.T) {
-	drop := &atomic.Bool{}
-	a := &testDund{t: t, dir: t.TempDir(), trs: map[string]Transport{KindTunnel: holeTransport{drop}}}
+	drop, dropped := &atomic.Bool{}, &atomic.Int32{}
+	a := &testDund{t: t, dir: t.TempDir(), trs: map[string]Transport{KindTunnel: holeTransport{drop, dropped}}}
 	WriteName(a.dir, "anvil")
 	a.open()
 	a.listen("127.0.0.1:0")
@@ -597,8 +603,23 @@ func TestNetworkChangeLosesNoRequest(t *testing.T) {
 		}
 		res <- err
 	}()
-	time.Sleep(200 * time.Millisecond)
+	// The call goes on record, then its frame into the hole: the first
+	// write dropped after that is it (pings come each 30s). Past it the
+	// request has been sent, and the dead path did not carry it.
+	n0 := int32(-1)
+	eventually(t, "the request sent into the hole", func() bool {
+		if n0 < 0 {
+			l.mu.Lock()
+			if len(l.calls) == 1 {
+				n0 = dropped.Load()
+			}
+			l.mu.Unlock()
+			return false
+		}
+		return dropped.Load() > n0
+	})
 	if runs.Load() != 0 {
+
 		t.Fatal("the request got through a dead path")
 	}
 	// b's network changes: it has a LAN address now, and says so.

@@ -14,6 +14,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/mcpx/protocol"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // fakeMCPEnv makes the test binary a stdio MCP server (TestMain).
@@ -201,13 +202,13 @@ func TestMCPSocket_PeerUID(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ln.Close()
-	go func() {
-		c, err := net.Dial("unix", filepath.Join(dir, "p.sock"))
-		if err == nil {
-			time.Sleep(time.Second)
-			c.Close()
-		}
-	}()
+	// The peer stays connected until the checks are done (a unix dial is
+	// queued for Accept: it needs no goroutine).
+	peer, err := net.Dial("unix", filepath.Join(dir, "p.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
 	c, err := ln.Accept()
 	if err != nil {
 		t.Fatal(err)
@@ -436,20 +437,17 @@ func TestMCPSocket_ListChanged(t *testing.T) {
 	if r := e.call(t, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "change"}); r.Error != nil {
 		t.Fatal(r.Error)
 	}
-	deadline := time.Now().Add(10 * time.Second)
-	for {
+	var last []byte
+	if !testwait.Within(10*time.Second, func() bool {
 		var tr protocol.ToolsResult
 		r := e.call(t, protocol.MethodTools, protocol.ToolsParams{Server: "fake"})
 		if r.Error != nil || json.Unmarshal(r.Result, &tr) != nil {
 			t.Fatalf("tools: %+v", r.Error)
 		}
-		if strings.Contains(string(r.Result), `"name":"added"`) {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("no new tool: %s", r.Result)
-		}
-		time.Sleep(50 * time.Millisecond)
+		last = r.Result
+		return strings.Contains(string(r.Result), `"name":"added"`)
+	}) {
+		t.Fatalf("no new tool: %s", last)
 	}
 	if after := pid(); after != before {
 		t.Errorf("restarted: pid %s, then %s", before, after)

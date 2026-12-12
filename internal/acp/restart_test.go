@@ -31,7 +31,7 @@ func resubscribed(t *testing.T, r *rig) proto.Subscribe {
 	t.Helper()
 	select {
 	case s := <-r.d.subscribes:
-		time.Sleep(50 * time.Millisecond) // the snapshot is handled
+		r.barrier() // the snapshot, written before it, is handled
 		return s
 	case <-time.After(5 * time.Second):
 		t.Fatal("the bridge did not subscribe again")
@@ -101,7 +101,7 @@ func TestIdleTurnStateNoGap(t *testing.T) {
 	r.d.next()
 	r.d.emit(&proto.TurnState{Phase: proto.PhaseIdle, Queued: []proto.QueuedMsg{}},
 		&proto.UserEcho{ID: "m1", Content: "go"})
-	time.Sleep(2 * settleWait)
+	r.waitSettled()
 	pending(t, ch, "idle turn_state before the prompt's turn")
 	r.d.emit(&proto.Turn{Kind: "user"}, &proto.Done{})
 	endedTurn(t, ch)

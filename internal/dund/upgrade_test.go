@@ -2,6 +2,7 @@ package dund
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -57,13 +59,47 @@ func working(t *testing.T, svc *Service, job bool) string {
 
 func waitFor(t *testing.T, ok func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !ok() {
-		if time.Now().After(deadline) {
-			t.Fatal("timed out")
+	testwait.Until(t, "the condition", 5*time.Second, ok)
+}
+
+// upgradePasses waits until the upgrade loop has made n whole passes
+// from now: one under way when it is called is not counted.
+func upgradePasses(t *testing.T, svc *Service, n int64) {
+	t.Helper()
+	from := svc.up.passes.Load()
+	testwait.Until(t, fmt.Sprintf("%d passes of the upgrade loop", n), 0, func() bool { return svc.up.passes.Load() > from+n })
+}
+
+// startResumed waits until svc's start has woken what it flagged
+// (resumeFlagged): past it, a session not woken will not be by the start.
+func startResumed(t *testing.T, svc *Service) {
+	t.Helper()
+	testwait.Until(t, "the start's resumes", 0, func() bool {
+		select {
+		case <-svc.resumed:
+			return true
+		default:
+			return false
 		}
-		time.Sleep(5 * time.Millisecond)
+	})
+}
+
+var syncSeq atomic.Int64
+
+// engineSynced returns once every command already written to session id's
+// engine has reached it: a marker goes after them on the same stdin, and
+// is waited for. A session with no engine running has nothing in flight.
+func engineSynced(t *testing.T, svc *Service, sp *fakeSpawner, id string) {
+	t.Helper()
+	ses, err := svc.Get(alice, id)
+	if err != nil {
+		t.Fatal(err)
 	}
+	mark := fmt.Sprintf("sync-%d", syncSeq.Add(1))
+	if ses.sendLoaded(proto.NewCommand("", &proto.AgentCmd{Action: mark})) != nil {
+		return
+	}
+	waitRecord(t, sp, "agent "+id+": "+mark+" ")
 }
 
 func upgradeOf(state string) func(proto.Event) bool {
@@ -157,7 +193,10 @@ func TestUpgradeTellsBusySessionsToWrapUp(t *testing.T) {
 	if !strings.Contains(got, "upgraded to v2") || !strings.Contains(got, "end your turn") || !strings.Contains(got, "minutes") {
 		t.Errorf("notice: %q", got)
 	}
-	time.Sleep(3 * upgradePoll)
+	// The loop looks twice more; whatever it sent has reached the engines.
+	upgradePasses(t, svc, 2)
+	engineSynced(t, svc, sp, id)
+	engineSynced(t, svc, sp, idle)
 	n := 0
 	for _, r := range sp.received() {
 		if strings.HasPrefix(r, "notice "+id+": ") {
@@ -449,8 +488,9 @@ func TestUpgradeHoldsSchedUntilItFails(t *testing.T) {
 	l := msg(alice, idle, time.Now().Add(-time.Second), "poll")
 	l.Every = 10 * time.Minute
 	svc.sched.add(l)
-	svc.sched.fireDue()
-	time.Sleep(5 * upgradePoll)
+	svc.sched.fireDue() // held: it fires nothing, and the loop looks again
+	upgradePasses(t, svc, 2)
+	engineSynced(t, svc, sp, idle)
 	for _, r := range sp.received() {
 		if strings.HasPrefix(r, "user "+idle) {
 			t.Fatalf("fired while an upgrade was pending: %q", r)
@@ -459,7 +499,8 @@ func TestUpgradeHoldsSchedUntilItFails(t *testing.T) {
 	_ = svc.Send(alice, busy, proto.NewCommand("", &proto.User{Content: "finish"})) // quiet point: the install fails
 	waitRecord(t, sp, "user "+idle+": [scheduled ")
 	waitRecord(t, sp, "user "+idle+": [loop ")
-	time.Sleep(5 * upgradePoll)
+	svc.sched.fireDue() // anything still due goes now
+	engineSynced(t, svc, sp, idle)
 	n := 0
 	for _, r := range sp.received() {
 		if strings.HasPrefix(r, "user "+idle) {
@@ -504,7 +545,9 @@ func TestUpgradeHoldsSchedAcrossTheRestart(t *testing.T) {
 	}
 	defer svc2.Close()
 	waitRecord(t, sp2, "user "+idle+": [loop 1, run 1,")
-	time.Sleep(50 * time.Millisecond)
+	startResumed(t, svc2)
+	svc2.sched.fireDue() // anything still due goes now
+	engineSynced(t, svc2, sp2, idle)
 	n := 0
 	for _, r := range sp2.received() {
 		if strings.HasPrefix(r, "user "+idle+": [loop ") {
@@ -529,7 +572,9 @@ func TestUpgradeNoticeWakesOnlyIdleJobSessionsOnce(t *testing.T) {
 	idle, _ := svc.Create(alice, t.TempDir(), nil, "")
 	_ = svc.RequestUpgrade("/x/dun", "v2")
 	waitRecord(t, sp, "waking notice "+id+": ")
-	time.Sleep(10 * upgradePoll)
+	upgradePasses(t, svc, 2)
+	engineSynced(t, svc, sp, id)
+	engineSynced(t, svc, sp, idle)
 	n := 0
 	for _, r := range sp.received() {
 		switch {
@@ -613,7 +658,7 @@ func TestUpgradeQuestionDoesNotHold(t *testing.T) {
 		t.Fatalf("question only: waiting %+v", w)
 	}
 	_ = svc.RequestUpgrade("/x/dun", "v2")
-	time.Sleep(5 * upgradePoll)
+	upgradePasses(t, svc, 2)
 	select {
 	case <-svc.UpgradeReady():
 		t.Fatal("restarted while a job ran")
@@ -673,7 +718,8 @@ func TestUpgradeRestoredAskAnswerIsAMessage(t *testing.T) {
 	if !found {
 		t.Fatal("a reconnecting client's snapshot lacks the question")
 	}
-	time.Sleep(50 * time.Millisecond)
+	startResumed(t, svc2)
+	engineSynced(t, svc2, sp2, id)
 	for _, r := range sp2.received() {
 		if strings.HasPrefix(r, "user "+id) {
 			t.Fatalf("woken before the answer: %q", r)
@@ -787,7 +833,14 @@ func TestMoveRequestRestartsAtIdle(t *testing.T) {
 	before := len(sp.spawnArgs())
 	bses, _ := svc.Get(alice, busy)
 	bses.requestMove(proto.MoveRequest{Why: "effort names tier low"})
-	time.Sleep(100 * time.Millisecond)
+	// requestMove decides on the caller's goroutine: a move would be
+	// under way (moving) when it returns.
+	bses.actMu.Lock()
+	moving := bses.moving
+	bses.actMu.Unlock()
+	if moving {
+		t.Fatal("moving during a turn")
+	}
 	if n := len(sp.spawnArgs()); n != before {
 		t.Fatalf("moved during a turn: %d spawns, was %d", n, before)
 	}

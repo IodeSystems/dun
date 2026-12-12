@@ -46,9 +46,8 @@ func TestMain(m *testing.M) {
 	os.Setenv("DUN_HOME", home)
 	// HOME too: a parallel test cannot t.Setenv one of its own, and the
 	// shells and servers it starts must not reach the user's
-	// (i_1m7rcydjs33e96z8aghtwq, 2026-12-07). The go caches stay put. Not
-	// TMPDIR itself: every t.TempDir would be under ~ and shown as ~/….
-	keepGoCaches()
+	// (i_1m7rcydjs33e96z8aghtwq, 2026-12-07). Not TMPDIR itself: every
+	// t.TempDir would be under ~ and shown as ~/….
 	userHome := filepath.Join(home, "home")
 	_ = os.Mkdir(userHome, 0o700)
 	os.Setenv("HOME", userHome)

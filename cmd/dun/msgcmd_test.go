@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/dund"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -44,12 +45,8 @@ func (m *msgBuf) String() string {
 
 func waitFor(t *testing.T, b *msgBuf, s string) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for !strings.Contains(b.String(), s) {
-		if time.Now().After(deadline) {
-			t.Fatalf("no %q in %q", s, b.String())
-		}
-		time.Sleep(10 * time.Millisecond)
+	if !testwait.Within(10*time.Second, func() bool { return strings.Contains(b.String(), s) }) {
+		t.Fatalf("no %q in %q", s, b.String())
 	}
 }
 

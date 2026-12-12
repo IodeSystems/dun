@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 func wsURL(srv *httptest.Server) string { return "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws" }
@@ -57,11 +59,8 @@ func TestTermRunsAndKillAll(t *testing.T) {
 			break
 		}
 	}
-	deadline := time.Now().Add(3 * time.Second)
-	for h.Active() != 0 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if n := h.Active(); n != 0 {
+	if !testwait.Within(0, func() bool { return h.Active() == 0 }) {
+		n := h.Active()
 		t.Fatalf("active after KillAll: %d", n)
 	}
 	h.Close()

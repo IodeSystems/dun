@@ -10,11 +10,13 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
 
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -59,6 +61,8 @@ type fakeDund struct {
 	// fails (dund between its stop and its restart).
 	upgrade *proto.UpgradeStatus
 	down    bool
+	// refused gets each dial refused while down.
+	refused chan struct{}
 }
 
 // reply answers a command the bridge sent (from next) with payload, on
@@ -121,10 +125,41 @@ func init() {
 	configWait, settleWait, presencePing = 50*time.Millisecond, 150*time.Millisecond, 300*time.Millisecond
 	// Not the dun config of the machine the tests run on.
 	provisionalConfig = func() (*proto.Settings, []proto.ModelProvider) { return nil, nil }
+	// What the bridge observed is told to the rig of the session's
+	// workspace; a timer from an earlier test finds no rig.
+	observed = func(s *session, what string) {
+		o, ok := observers.Load(s.cwd)
+		if !ok {
+			return
+		}
+		ch := o.(*rigObserved).settled
+		if what == "permission" {
+			ch = o.(*rigObserved).permission
+		}
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+	presenceNow = func() time.Time { return time.Now().Add(time.Duration(presenceSkew.Load())) }
 }
 
+// observers is each rig's rigObserved, by its workspace.
+var observers sync.Map
+
+// rigObserved gets the bridge's observed steps (session.go), one channel
+// each.
+type rigObserved struct{ settled, permission chan struct{} }
+
+// presenceSkew moves presence's clock on (passPresencePing).
+var presenceSkew atomic.Int64
+
+// passPresencePing moves presence's clock on by presencePing: the next
+// presence is due.
+func passPresencePing() { presenceSkew.Add(int64(presencePing)) }
+
 func newFakeDund(t *testing.T) *fakeDund {
-	return &fakeDund{t: t, cmds: make(chan proto.Command, 64), creates: make(chan proto.Create, 8), editor: make(chan proto.ControlCmd, 64), presence: make(chan struct{}, 64), clients: make(chan proto.ClientState, 64)}
+	return &fakeDund{t: t, cmds: make(chan proto.Command, 64), creates: make(chan proto.Create, 8), editor: make(chan proto.ControlCmd, 64), presence: make(chan struct{}, 64), clients: make(chan proto.ClientState, 64), refused: make(chan struct{}, 64)}
 }
 
 func (f *fakeDund) dial() (net.Conn, error) {
@@ -132,6 +167,10 @@ func (f *fakeDund) dial() (net.Conn, error) {
 	down := f.down
 	f.mu.Unlock()
 	if down {
+		select {
+		case f.refused <- struct{}{}:
+		default:
+		}
 		return nil, errors.New("connection refused")
 	}
 	c, s := net.Pipe()
@@ -239,6 +278,18 @@ func (f *fakeDund) emit(payloads ...any) {
 	}
 }
 
+// emitUnnumbered sends an event to the subscribers with no seq: the
+// bridge's place in the log (the next subscribe's after) stays.
+func (f *fakeDund) emitUnnumbered(p any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ev := proto.NewEvent(p)
+	ev.Session, ev.Epoch = "s1", f.epoch
+	for _, c := range f.subs {
+		f.write(c, ev)
+	}
+}
+
 // restart is dund restarting: every link drops, and the next subscribe
 // gets a snapshot of a new log (epoch, seqs from 1) with this history and
 // state.
@@ -333,18 +384,31 @@ func (e *fakeEditor) RequestPermission(ctx context.Context, r sdk.RequestPermiss
 func (e *fakeEditor) waitSaid(t *testing.T, sub string) string {
 	t.Helper()
 	var said string
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	if !testwait.Within(0, func() bool {
 		for _, u := range e.take() {
 			if u.AgentMessageChunk != nil && u.AgentMessageChunk.Content.Text != nil {
 				said += u.AgentMessageChunk.Content.Text.Text
 			}
 		}
-		if strings.Contains(said, sub) {
-			return said
+		return strings.Contains(said, sub)
+	}) {
+		t.Fatalf("the agent did not say %q: %q", sub, said)
+	}
+	return said
+}
+
+// dropFirst removes the first update for which match holds, if any, and
+// says whether there was one; the others stay.
+func (e *fakeEditor) dropFirst(match func(sdk.SessionUpdate) bool) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for i, u := range e.updates {
+		if match(u) {
+			e.updates = append(e.updates[:i:i], e.updates[i+1:]...)
+			return true
 		}
 	}
-	t.Fatalf("the agent did not say %q: %q", sub, said)
-	return said
+	return false
 }
 
 // take returns the updates so far and forgets them.
@@ -413,6 +477,10 @@ type rig struct {
 	// opts are Serve's (newRigOpts); served is closed when Serve returns.
 	opts   Options
 	served chan struct{}
+	// obs gets the steps the bridge observed in the rig's sessions.
+	obs *rigObserved
+	// dialFailed gets each failed dial of realRig's bridge.
+	dialFailed chan struct{}
 }
 
 func newRig(t *testing.T) *rig {
@@ -435,7 +503,10 @@ func newRigCaps(t *testing.T, caps sdk.ClientCapabilities) *rig {
 // newRigOpts is a rig whose bridge is served with opts.
 func newRigOpts(t *testing.T, caps sdk.ClientCapabilities, opts Options) *rig {
 	t.Helper()
-	r := &rig{t: t, d: newFakeDund(t), ed: &fakeEditor{}, cwd: t.TempDir(), opts: opts}
+	r := &rig{t: t, d: newFakeDund(t), ed: &fakeEditor{}, cwd: t.TempDir(), opts: opts,
+		obs: &rigObserved{settled: make(chan struct{}, 64), permission: make(chan struct{}, 64)}}
+	observers.Store(r.cwd, r.obs)
+	t.Cleanup(func() { observers.Delete(r.cwd) })
 	agentIn, editorOut := io.Pipe()
 	editorIn, agentOut := io.Pipe()
 	done := make(chan struct{})
@@ -474,6 +545,31 @@ func (r *rig) prompt(sid sdk.SessionId, text string) chan promptResult {
 		ch <- promptResult{res.StopReason, err}
 	}()
 	return ch
+}
+
+// waitSettled waits for the next settle check of the rig's sessions.
+func (r *rig) waitSettled() {
+	r.t.Helper()
+	testwait.Recv(r.t, "a settle check", 0, r.obs.settled)
+}
+
+// waitPermissionRead waits until the bridge has read the editor's reply
+// to a permission request.
+func (r *rig) waitPermissionRead() {
+	r.t.Helper()
+	testwait.Recv(r.t, "the permission reply read", 0, r.obs.permission)
+}
+
+// barrier emits a plan and waits for the editor to get it, dropping its
+// update and keeping the others: the bridge handles dund's events in order
+// and the editor gets its updates in order, so every event emitted before
+// it has been handled and its updates are with the editor.
+func (r *rig) barrier() {
+	r.t.Helper()
+	r.d.emitUnnumbered(&proto.Plan{Rows: []proto.PlanNode{{ID: "barrier", Title: "barrier", Status: "todo"}}})
+	testwait.Until(r.t, "the barrier plan", 0, func() bool {
+		return r.ed.dropFirst(func(u sdk.SessionUpdate) bool { return u.Plan != nil || u.PlanUpdate != nil })
+	})
 }
 
 type promptResult struct {

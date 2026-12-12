@@ -13,6 +13,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/iodesystems/dun/internal/acpsys"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 func wsURL(s *httptest.Server, path string) string {
@@ -100,7 +101,8 @@ func TestOfflineMailboxAndOrigin(t *testing.T) {
 }
 
 func TestNameplatesAreLowestFree(t *testing.T) {
-	s := httptest.NewServer(New(nil))
+	rs := New(nil)
+	s := httptest.NewServer(rs)
 	defer s.Close()
 	alloc := func() (*websocket.Conn, int) {
 		ws, _, err := websocket.DefaultDialer.Dial(wsURL(s, "/relay/pair"), nil)
@@ -120,7 +122,11 @@ func TestNameplatesAreLowestFree(t *testing.T) {
 		t.Fatalf("%d %d", n1, n2)
 	}
 	_ = a.Close()
-	time.Sleep(100 * time.Millisecond)
+	testwait.Until(t, "the relay to drop nameplate 1", 0, func() bool {
+		rs.pairs.mu.Lock()
+		defer rs.pairs.mu.Unlock()
+		return rs.pairs.open[1] == nil
+	})
 	if _, n := alloc(); n != 1 {
 		t.Fatalf("a freed nameplate is not reused: %d", n)
 	}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/project"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // startIndexed starts a session whose code server is the fake poly-lsp in
@@ -54,15 +55,14 @@ func codeState(h *Harness) ServerState {
 // waitIndex waits for the code server's index to reach state.
 func waitIndex(t *testing.T, h *Harness, state string) ServerState {
 	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
-	for time.Now().Before(deadline) {
-		if st := codeState(h); st.Index == state {
-			return st
-		}
-		time.Sleep(20 * time.Millisecond)
+	var st ServerState
+	if !testwait.Within(15*time.Second, func() bool {
+		st = codeState(h)
+		return st.Index == state
+	}) {
+		t.Fatalf("index never %s: %+v", state, codeState(h))
 	}
-	t.Fatalf("index never %s: %+v", state, codeState(h))
-	return ServerState{}
+	return st
 }
 
 // argLines are the fake's "args" lines: one per spawn.
@@ -164,7 +164,8 @@ func TestIndex_BudgetNeverRaised(t *testing.T) {
 	if st.IndexBudget != "" || len(st.Exclude) != 0 {
 		t.Fatalf("dun changed the index settings: %+v", st)
 	}
-	time.Sleep(300 * time.Millisecond)
+	// The report is made after dun decided (afterIndex): a restart, had it
+	// chosen one, would be on its way, and it chose none.
 	if args := argLines(log); len(args) != 1 || strings.Contains(args[0], "--index-budget") {
 		t.Fatalf("spawns: %q", args)
 	}
@@ -208,7 +209,7 @@ func TestIndex_RetryFailsReports(t *testing.T) {
 		}
 	}
 	waitIndex(t, h, IndexFailed)
-	time.Sleep(200 * time.Millisecond)
+	// The second report is made after dun decided not to retry again.
 	if n := len(argLines(log)); n != 2 {
 		t.Fatalf("%d spawns, want 2", n)
 	}
@@ -249,7 +250,7 @@ func TestIndex_InterimLimit(t *testing.T) {
 	if len(st.Exclude) != 0 || st.IndexBudget != "" || !strings.Contains(st.IndexErr, "index limit") {
 		t.Fatalf("%+v", st)
 	}
-	time.Sleep(200 * time.Millisecond)
+	// The report is made after dun decided to change nothing.
 	if n := len(argLines(log)); n != 1 {
 		t.Fatalf("%d spawns, want 1", n)
 	}

@@ -97,6 +97,17 @@ func (h *Harness) KillJob(id int, by string) (string, error) {
 	return j.killAndWait(by), nil
 }
 
+// JobDone is closed once background job id has finished all the way: its
+// completion notice, if it says one, is queued by then. ok is false for no
+// such job.
+func (h *Harness) JobDone(id int) (done <-chan struct{}, ok bool) {
+	j := h.bgJobByID(id)
+	if j == nil {
+		return nil, false
+	}
+	return j.doneCh, true
+}
+
 // KillAllJobs ends every job still running, including commands still inside
 // their grace (no number yet: the tool call that started them gets the
 // "killed" result inline). Returns one line per job, or a note when none run.

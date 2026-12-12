@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/ragd"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -55,22 +56,15 @@ func TestRagCommandsOverTheSocket(t *testing.T) {
 	if p, ok := a.until(func(ev proto.Event) bool { return ev.Re == "r2" }).Payload.(*proto.Ack); !ok || p.Error == "" {
 		t.Fatal("an unknown index was not refused")
 	}
-	deadline := time.Now().Add(20 * time.Second)
-	for {
+	testwait.Until(t, "hits for narwhal", 20*time.Second, func() bool {
 		a.send("r3", "", &proto.RagSearch{Project: "dun", Index: "docs", Query: "narwhal"})
 		ev := a.until(func(ev proto.Event) bool { return ev.Re == "r3" })
 		hits, ok := ev.Payload.(*proto.RagHits)
 		if !ok {
 			t.Fatalf("search answered %s %+v", ev.Type, ev.Payload)
 		}
-		if len(hits.Hits) > 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("no hits after 20s")
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+		return len(hits.Hits) > 0
+	})
 	a.send("r4", "", &proto.RagSync{Project: "dun", Index: "memories", Files: []proto.RagSyncFile{{Path: doc}}})
 	if p, ok := a.until(func(ev proto.Event) bool { return ev.Re == "r4" }).Payload.(*proto.RagSynced); !ok || p.Queued != 1 {
 		t.Fatalf("rag_sync answered %+v", p)
@@ -99,7 +93,7 @@ func TestRagCommandWaitsForTheOpen(t *testing.T) {
 
 		a := dial(t, sock)
 		a.send("r0", "", &proto.RagJobs{Index: "memories"})
-		time.Sleep(100 * time.Millisecond) // the command is waiting now
+		testwait.Until(t, "the command to wait for the open", 0, func() bool { return srv.ragWaiting.Load() == 1 })
 		if fail {
 			srv.RagFailed(errors.New("the embed endpoint is down"))
 			p, ok := a.until(ackOf("r0")).Payload.(*proto.Ack)

@@ -10,7 +10,13 @@
 #
 # The flags are make test's: none. Extra arguments go to go test
 # (tools/test-changed.sh -run TestFoo -v); LIST=1 prints the packages and
-# runs nothing. The full make test still runs once, before a merge.
+# runs nothing.
+#
+# Then the tests the change adds or edits (a top-level Test func in a changed
+# _test.go file whose lines the diff touches, or any in a new file) run again
+# with -count=$REPEAT (default 5; REPEAT=0 skips it): a flake is met here,
+# before main, and not on CI's run of the tagged commit, the last check now
+# that the local gate does not run the whole suite (docs/notes/test-times.md).
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -100,6 +106,38 @@ for m in $(printf '%s\n' "${other[@]}" | sort -u); do
 	echo "test-changed: $m (its own module)"
 	[ -n "${LIST:-}" ] || (cd "$m" && go vet ./... && go test "$@" ./...) || status=$?
 done
+# changedTests FILE: the top-level Test funcs of FILE whose lines differ
+# from $base (all of them in a file git does not have at $base).
+changedTests() {
+	local f=$1 ranges
+	if git cat-file -e "$base:$f" 2>/dev/null; then
+		ranges=$(git diff -U0 "$base" -- "$f" | sed -n 's/^@@ -[0-9,]* +\([0-9]*\)\(,\([0-9]*\)\)\{0,1\} @@.*/\1 \3/p')
+	else
+		ranges="1 1000000"
+	fi
+	[ -n "$ranges" ] || return 0
+	awk -v ranges="$ranges" '
+		BEGIN { n = split(ranges, r, "\n"); for (i = 1; i <= n; i++) { split(r[i], a, " "); lo[i] = a[1]; hi[i] = a[1] + (a[2] == "" ? 1 : a[2]) - 1; if (a[2] == "0") hi[i] = lo[i] } }
+		/^func Test[A-Za-z0-9_]*\(/ { name = $2; sub(/\(.*/, "", name); start = NR }
+		/^}/ && name != "" { for (i = 1; i <= n; i++) if (lo[i] <= NR && hi[i] >= start) { print name; break } name = "" }
+	' "$f"
+}
+if [ -z "${LIST:-}" ] && [ "${REPEAT:-5}" != 0 ]; then
+	declare -A rerun=()
+	while IFS= read -r f; do
+		case "$f" in *_test.go) ;; *) continue ;; esac
+		[ -f "$f" ] || continue
+		case "$f" in tools/ttyrec/* | tools/ttydrive/*) continue ;; esac
+		names=$(changedTests "$f" | sort -u | paste -sd'|' -)
+		[ -n "$names" ] || continue
+		d=./$(dirname "$f")
+		rerun[$d]=${rerun[$d]:+${rerun[$d]}|}$names
+	done <<<"$changed"
+	for d in $(printf '%s\n' "${!rerun[@]}" | sort); do
+		echo "test-changed: $d, the new or changed tests -count=${REPEAT:-5}: ${rerun[$d]}"
+		go test "$@" -count="${REPEAT:-5}" -run "^(${rerun[$d]})\$" "$d" || status=$?
+	done
+fi
 if [ "${#pkgs[@]}" -eq 0 ] && [ "${#other[@]}" -eq 0 ]; then
 	# A gate that runs nothing reads as green. With a .go file in the diff,
 	# picking no package is the script's bug, not a pass

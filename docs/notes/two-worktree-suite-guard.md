@@ -85,3 +85,18 @@ the skip that replaced the failure left D4 never run
 repository under `t.TempDir()`, commits them, adds both worktrees from
 that, and runs the subset in both at once. `.git` is never copied: in a
 linked worktree it is a file naming the real gitdir (fleet-ops 3a32161).
+
+## Update 2026-12-11: a script, not a Go test
+
+Carl (2026-12-11): "We should NOT build binaries in test." The guard runs
+`go test` in two worktrees, which builds, by its nature: it cannot be a
+test and keep its point. It is `tools/two-worktrees.sh` now, one of
+`make test`'s parallel steps (tools/parallel.sh), with the same fixture
+repository (this checkout's listed files copied to a temp dir, git init'd
+and committed there; the real repository only read), the same subset
+(`go test -trimpath -p 4 -count=1 ./internal/dund/...` in both at once,
+4m bound) and the same checks: two separate trees with gitdirs inside the
+fixture, both exit 0, both ran internal/dund, the runs overlap. Skipped
+with CI set, as before, or SHORT=1. The go caches the two runs share are
+the user's own (the script does not move HOME): the keepGoCaches note
+above described the test's TestMain, which no longer exists.

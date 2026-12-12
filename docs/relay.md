@@ -932,6 +932,35 @@ with minisign and with openssl alone.
    `journalctl --user -u dun-acp-update`, and the app's System dialog say
    which.
 
+### app.dun on hz (as built, 2026-12-11)
+
+app.dun.iodesystems.com is the hostless app and relay on the hz box
+(192.168.1.160:7490), running the signed release and updating itself:
+
+- `dun-app.service` runs `/opt/dun-app/dun-acp serve --hostless …` as the
+  system user `dun-app` (no groups; hardened: ProtectSystem=strict,
+  ProtectHome, its state in /var/lib/dun-app/state, 700).
+- `/opt/dun-app` and the binary belong to `dun-app-upd`, a system user that
+  only the updater runs as: the relay can run its binary but not replace it.
+- `dun-app-update.timer` (hourly, randomized 5 min) runs `dun-acp update
+  --restart none` as `dun-app-upd`: the manifest's minisign signature
+  checked with the key compiled into the running release, replays and older
+  versions refused, the archive's sha256 and size checked, renamed over the
+  binary with the old one kept as `dun-acp.prev`.
+- `dun-app-restart.path` restarts `dun-app` when the binary changes.
+
+So a published release reaches app.dun within the hour, with no deploy; a
+hand-deployed development build would be replaced by the next release, so a
+fix that cannot wait goes through `hotfix`, which pauses the timer.
+
+`tools/hz/run.sh` runs the box-side steps (`tools/hz/app-dun.sh`) from a dev
+machine: `status` (no sudo), and `pause`, `resume`, `rollback` (swap
+`dun-acp.prev` back in and pause updates), `hotfix FILE` (pause updates, put
+FILE in). Each of those asks for Carl's sysadmin TOTP code for sudo on the
+box and clears sudo after. hz's own configuration (its service entry, DNS,
+public exposure) is the hz CLI's, with an hz-admin TOTP code; the hz admin
+token is never handed to a session.
+
 ## As built (phase 1)
 
 Built 2026-12-11 on the branch `worktree-agent-a087ef496845460e0`. Its

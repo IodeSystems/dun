@@ -4,11 +4,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
 
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -17,7 +17,7 @@ import (
 func lastCommands(t *testing.T, r *rig, want string) []string {
 	t.Helper()
 	var names []string
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	if !testwait.Within(0, func() bool {
 		for _, u := range r.ed.take() {
 			if u.AvailableCommandsUpdate == nil {
 				continue
@@ -27,12 +27,11 @@ func lastCommands(t *testing.T, r *rig, want string) []string {
 				names = append(names, c.Name)
 			}
 		}
-		if slices.Contains(names, want) {
-			return names
-		}
+		return slices.Contains(names, want)
+	}) {
+		t.Fatalf("no command list with %q: %q", want, names)
 	}
-	t.Fatalf("no command list with %q: %q", want, names)
-	return nil
+	return names
 }
 
 func skillCatalog(skills ...proto.Skill) *proto.Catalog {

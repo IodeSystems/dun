@@ -47,7 +47,10 @@ func TestUpgradeKeptQuestionStartsEngine(t *testing.T) {
 	waitFor(t, func() bool {
 		return slices.ContainsFunc(sp2.spawnArgs(), func(a []string) bool { return slices.Contains(a, id) })
 	})
-	time.Sleep(50 * time.Millisecond)
+	// The start's wakes have been written (startResumed); past a sync
+	// with the engine, one would be among what it received.
+	startResumed(t, svc2)
+	engineSynced(t, svc2, sp2, id)
 	for _, r := range sp2.received() {
 		if strings.HasPrefix(r, "user "+id) {
 			t.Fatalf("woken with a message: %q", r)

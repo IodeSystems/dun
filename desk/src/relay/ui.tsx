@@ -463,7 +463,7 @@ function AddByCode({ kind, close }: { kind: "host" | "device"; close: () => void
                 <details className="small">
                   <summary>Download and check it first</summary>
                   <p>
-                    The script is <a href={`${origin}/install.sh`}>{origin}/install.sh</a>: read it, then run it with <span className="mono">--pair {iss.code} --relay {origin}</span>. It downloads dun-acp from the release, checks its sha256 against the release manifest, installs it to ~/.local/bin, pairs it, and starts it as a user service. The code is{" "}
+                    The script is <a href={`${origin}/install.sh`} target="_blank" rel="noreferrer">{origin}/install.sh</a>: read it, then run it with <span className="mono">--pair {iss.code} --relay {origin}</span>. It downloads dun-acp from the release, checks its sha256 against the release manifest, installs it to ~/.local/bin, pairs it, and starts it as a user service. The code is{" "}
                     <span className="mono">{iss.code}</span>.
                   </p>
                 </details>

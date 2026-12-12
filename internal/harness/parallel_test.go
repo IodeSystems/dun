@@ -3,7 +3,6 @@ package harness
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -103,21 +102,4 @@ func testSessionFile(t testing.TB, dir string) string {
 		return filepath.Join(dir, "s.jsonl")
 	}
 	return filepath.Join(dir, fmt.Sprintf("s%d-%d.jsonl", os.Getpid(), sessionSeq.Add(1)))
-}
-
-// keepGoCaches pins the go command's build and module caches (and its env
-// file) to the ones it uses now, before TestMain moves HOME: under an empty
-// HOME, builtDun's `go build` recompiled every dependency (cmd/dun's
-// TestMain does the same, docs/notes/test-times.md).
-func keepGoCaches() {
-	out, err := exec.Command("go", "env", "GOCACHE", "GOMODCACHE", "GOENV").Output()
-	if err != nil {
-		return // no go command: builtDun fails on its own, as before
-	}
-	v := strings.Split(strings.TrimSpace(string(out)), "\n")
-	for i, k := range []string{"GOCACHE", "GOMODCACHE", "GOENV"} {
-		if i < len(v) && v[i] != "" && os.Getenv(k) == "" {
-			os.Setenv(k, v[i])
-		}
-	}
 }

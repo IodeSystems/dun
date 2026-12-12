@@ -118,7 +118,7 @@ func TestSuspendedReaskAfterDrop(t *testing.T) {
 	ask := &proto.Ask{AskID: "a1", Question: "which?", Options: []string{"x", "y"}}
 	r.d.emit(&proto.UserEcho{ID: "m1", Content: "go"}, &proto.Turn{Kind: "user"}, ask)
 	<-r.ed.asked
-	time.Sleep(100 * time.Millisecond) // the cancelled reply is read
+	r.waitPermissionRead() // the cancelled reply
 	r.d.emit(&proto.Done{Reason: "suspended"})
 	pending(t, ch, "suspended")
 	r.d.emit(&proto.Turn{Kind: "continue"}, ask)
@@ -159,7 +159,7 @@ func TestSetModelWithOpenQuestion(t *testing.T) {
 	ch := r.prompt(res.SessionId, "work")
 	r.d.next()
 	r.d.emit(&proto.UserEcho{ID: "m1", Content: "work"}, &proto.Turn{Kind: "user"})
-	time.Sleep(100 * time.Millisecond)
+	r.barrier() // the turn is handled
 	if _, err := set(r, res.SessionId, optModel, "b/x"); err == nil {
 		t.Fatal("a model switch while the model generates")
 	}

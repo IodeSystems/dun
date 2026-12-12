@@ -81,6 +81,7 @@ func (s *session) permission(ctx context.Context, stop context.CancelFunc, a *pr
 			s.perm, s.permStop = "", nil
 		}
 		s.mu.Unlock()
+		observed(s, "permission")
 	}()
 	switch {
 	case ctx.Err() != nil:

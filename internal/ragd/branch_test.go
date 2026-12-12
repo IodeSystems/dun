@@ -11,6 +11,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -89,8 +90,7 @@ func indexAt(t *testing.T, h *Host, root string) *proto.RagIndexed {
 
 func waitStore(t *testing.T, st *raglit.Store) {
 	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for {
+	testwait.Until(t, "the store's queued jobs to end", 30*time.Second, func() bool {
 		busy := 0
 		for _, s := range []raglit.JobState{raglit.JobPending, raglit.JobRunning} {
 			js, err := st.Jobs(string(s), 100)
@@ -99,14 +99,8 @@ func waitStore(t *testing.T, st *raglit.Store) {
 			}
 			busy += len(js)
 		}
-		if busy == 0 {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%d jobs still queued after 30s", busy)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+		return busy == 0
+	})
 }
 
 // hitPaths is the paths of a code search for q from the workspace root.

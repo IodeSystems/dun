@@ -65,6 +65,9 @@ type Server struct {
 	ragWait chan struct{} // non-nil: retrieval is opening (RagOpening); closed when it is done
 	ragErr  error         // why it did not open; read after ragWait closes
 	ragOnce sync.Once
+	// ragWaiting counts the rag commands waiting for the open now: a
+	// test's sync point (nothing else says a command is waiting).
+	ragWaiting atomic.Int32
 
 	// web answers WebSet (dundcli's listener controller), set by SetWeb.
 	web func(proto.WebSet) (proto.WebState, error)
@@ -135,6 +138,8 @@ func (s *Server) ragHost(ctx context.Context) (*ragd.Host, error) {
 	}
 	t := time.NewTimer(ragOpenWait)
 	defer t.Stop()
+	s.ragWaiting.Add(1)
+	defer s.ragWaiting.Add(-1)
 	select {
 	case <-s.ragWait:
 	case <-ctx.Done():

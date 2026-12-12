@@ -12,6 +12,7 @@ import (
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // Excerpts of real chat templates (2026-12-07), the parts that decide.
@@ -275,13 +276,9 @@ func TestReplay_RefusalLearnedStoredAndTurnedOff(t *testing.T) {
 		t.Error("the session kept replaying after the refusal")
 	}
 	snap := c.Capabilities()
-	deadline := time.Now().Add(2 * time.Second)
-	for LoadCaps(snap.Endpoint, snap.Model).Facts[llm.CapReasoningReplay].Value != replayRefused {
-		if time.Now().After(deadline) {
-			t.Fatal("the refusal was not stored")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testwait.Until(t, "the refusal stored", 2*time.Second, func() bool {
+		return LoadCaps(snap.Endpoint, snap.Model).Facts[llm.CapReasoningReplay].Value == replayRefused
+	})
 	// A new client is seeded with it, and the decision says learned.
 	c2 := llm.NewClient(srv.URL+"/v1", "", "strict")
 	TrackCaps(c2, "")

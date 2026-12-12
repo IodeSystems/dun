@@ -9,6 +9,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 func TestAttnStateOf(t *testing.T) {
@@ -176,11 +178,13 @@ func TestTmuxCoalesces(t *testing.T) {
 		s.show(st)
 	}
 	close(f.gate)
-	deadline := time.Now().Add(2 * time.Second)
-	for len(f.snapshot()) < 2 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	time.Sleep(50 * time.Millisecond) // no third call follows
+	// The worker has applied the latest state and holds none pending: with
+	// no show after it, no third call can follow.
+	testwait.Until(t, "the latest state applied", 2*time.Second, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.applied == attnDone && !s.has
+	})
 	calls := f.snapshot()
 	if len(calls) != 2 {
 		t.Fatalf("%d calls, want 2: %v", len(calls), calls)
@@ -210,10 +214,7 @@ func TestTmuxIdleUnsetsIcon(t *testing.T) {
 	s := newTmuxSync(tmuxEnv(map[string]string{"TMUX": "x", "TMUX_PANE": "%2"}), f.run)
 	defer s.close()
 	s.show(attnIdle)
-	deadline := time.Now().Add(2 * time.Second)
-	for len(f.snapshot()) < 1 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
+	testwait.Until(t, "a tmux call", 2*time.Second, func() bool { return len(f.snapshot()) >= 1 })
 	got := f.snapshot()[0]
 	want := []string{"set-option", "-wu", "-t", "%2", "@dun_icon", ";", "set-option", "-w", "-t", "%2", "@dun_state", "idle"}
 	if !slices.Equal(got, want) {

@@ -98,7 +98,7 @@ func TestTraceWriter_RoundTrip(t *testing.T) {
 		t.Fatal("DUN_TRACE set but no writer")
 	}
 	w.write([]byte(`{"type":"ready"}`))
-	time.Sleep(15 * time.Millisecond)
+	w.start = w.start.Add(-15 * time.Millisecond) // 15 ms pass
 	w.write([]byte(`{"type":"token","text":"x"}`))
 	w.close()
 
@@ -163,7 +163,7 @@ func TestTrace_RecordsOffsets(t *testing.T) {
 	t.Setenv("DUN_TRACE", path)
 	w := newTraceWriter()
 	w.write([]byte(`{"type":"a"}`))
-	time.Sleep(30 * time.Millisecond)
+	w.start = w.start.Add(-30 * time.Millisecond) // 30 ms pass: the writer's clock is its start
 	w.write([]byte(`{"type":"b"}`))
 	w.close()
 

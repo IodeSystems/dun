@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -9,6 +10,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // A process the agent backgrounded outlives Close (session end): a server a
@@ -34,17 +37,12 @@ func TestHostShell_CloseLeavesBackgroundedProcess(t *testing.T) {
 
 	// A killed process can linger as a zombie until its new parent reaps it,
 	// and kill(pid, 0) succeeds on a zombie: read its state instead.
-	time.Sleep(300 * time.Millisecond)
-	if !running(bg) {
-		t.Fatalf("backgrounded pid %d was killed by Close", bg)
-	}
-	deadline := time.Now().Add(2 * time.Second)
-	for running(shPid) && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
-	if running(shPid) {
+	// The shell's end is the sync point: a kill that reached the background
+	// process too came with it.
+	if !testwait.Within(2*time.Second, func() bool { return !running(shPid) }) {
 		t.Fatalf("shell pid %d still alive after Close", shPid)
 	}
+	testwait.Never(t, fmt.Sprintf("backgrounded pid %d killed by Close", bg), 100*time.Millisecond, func() bool { return !running(bg) })
 }
 
 // running: the pid exists and is not a zombie.

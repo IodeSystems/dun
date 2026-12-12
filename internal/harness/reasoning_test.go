@@ -12,6 +12,7 @@ import (
 
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/mcpserver"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // thinkRunner streams a fixed round: some reasoning, then the reply, then
@@ -147,7 +148,7 @@ func TestHarness_StreamsAndReplaysReasoning(t *testing.T) {
 // that closes the turn at Done must find the round already priced.
 func TestReasoningTee_DoneWaitsForUsageHook(t *testing.T) {
 	src := make(chan llm.StreamChunk)
-	var priced atomic.Bool
+	var priced, sawDone atomic.Bool
 	r := &reasoningTee{LLMRunner: chanRunner(src), on: func(string) {}}
 	out, err := r.ChatStream(context.Background(), nil, nil, nil)
 	if err != nil {
@@ -156,11 +157,17 @@ func TestReasoningTee_DoneWaitsForUsageHook(t *testing.T) {
 	go func() {
 		src <- llm.StreamChunk{Content: "hi"}
 		src <- llm.StreamChunk{Done: true, Usage: &llm.Usage{PromptTokens: 1}}
-		time.Sleep(50 * time.Millisecond) // the hook runs after the Done chunk
+		// The hook runs after the Done chunk, the stream still open: a tee
+		// that passed Done on now has the reader see it in this window
+		// (nothing can say the tee is holding it, so it is a short one).
+		testwait.Within(50*time.Millisecond, sawDone.Load)
 		priced.Store(true)
 		close(src)
 	}()
 	for c := range out {
+		if c.Done {
+			sawDone.Store(true)
+		}
 		if c.Done && !priced.Load() {
 			t.Fatal("Done reached the reader before the round was priced")
 		}

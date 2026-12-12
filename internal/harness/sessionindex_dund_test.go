@@ -66,8 +66,9 @@ func TestSessionIndex_DundDownIsSaidAndCaughtUp(t *testing.T) {
 	h, _, notices := sessHarness(t, rag)
 	putFold(t, h, "fold-1", "first")
 	putFold(t, h, "fold-2", "second")
-	waitFor(t, 5*time.Second, func() bool { return len(notices()) >= 1 })
-	time.Sleep(100 * time.Millisecond)
+	// Both folds' syncs have run (each Put adds its sync before it
+	// returns), and each said what it found.
+	h.sessionIndex().syncs.Wait()
 	n := 0
 	for _, s := range notices() {
 		if strings.Contains(s, "session history: dund is not reachable") {

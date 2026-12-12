@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // ---- the fake agent's terminal persona (gw_test.go's fakeAgent calls it)
@@ -60,7 +62,7 @@ func fakeCall(send func(map[string]any), method string, params map[string]any) f
 // message:
 //
 //	term CMD|{create params}   create, wait, read, release: "term:EXIT|TRUNCATED|OUTPUT"
-//	termkill CMD               create, kill after 300ms: "killed:EXIT|after release: ERROR"
+//	termkill CMD               create, kill once it printed: "killed:EXIT|after release: ERROR"
 //	termhold CMD               create and leave it running: "held:ID"
 //
 // A created terminal is shown in a tool call (toolCallId "term-ID").
@@ -101,7 +103,14 @@ func fakeTerm(send func(map[string]any), turnID json.RawMessage, sid, text strin
 			return
 		}
 		if op == "termkill" {
-			time.Sleep(300 * time.Millisecond)
+			// Its output says it runs (a trap is set before it prints).
+			testwait.Within(0, func() bool {
+				var o struct {
+					Output string `json:"output"`
+				}
+				_ = json.Unmarshal(fakeCall(send, "terminal/output", tid).Result, &o)
+				return o.Output != ""
+			})
 			if r := fakeCall(send, "terminal/kill", tid); r.Error != nil {
 				say("error:" + r.Error.Message)
 				return
@@ -223,7 +232,7 @@ func TestTerminal(t *testing.T) {
 
 func TestTerminalKillRelease(t *testing.T) {
 	s, hs, d, sid, _ := termServer(t)
-	got := turn(d, sid, "termkill sleep 30")
+	got := turn(d, sid, "termkill echo up; sleep 30")
 	if !strings.HasPrefix(got, `killed:{"signal":"SIGTERM"}|after release: `) || !strings.Contains(got, "no terminal") {
 		t.Fatalf("kill: %q", got)
 	}
@@ -231,7 +240,7 @@ func TestTerminalKillRelease(t *testing.T) {
 	old := grace()
 	killGrace.Store(int64(200 * time.Millisecond))
 	defer killGrace.Store(int64(old))
-	if got := turn(d, sid, "termkill trap '' TERM; sleep 30"); !strings.HasPrefix(got, `killed:{"signal":"SIGKILL"}`) {
+	if got := turn(d, sid, "termkill trap '' TERM; echo up; sleep 30"); !strings.HasPrefix(got, `killed:{"signal":"SIGKILL"}`) {
 		t.Fatalf("SIGKILL: %q", got)
 	}
 	// Left running, then the agent exits: its terminals are killed.

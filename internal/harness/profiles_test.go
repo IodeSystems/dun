@@ -13,6 +13,7 @@ import (
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // harness is a root with a persistent shell and a session file.
@@ -261,20 +262,11 @@ func Test_SocketSecurity(t *testing.T) {
 		t.Errorf("child ask: %q %q", out, msg)
 	}
 	// The child's report arrives as a notice; the step is not closed by it.
-	deadline := time.Now().Add(10 * time.Second)
 	var queued string
-	for time.Now().Before(deadline) {
-		h.noteMu.Lock()
-		var b strings.Builder
-		for _, q := range h.queue {
-			b.WriteString(q.text + "\n")
-		}
-		h.noteMu.Unlock()
-		if queued = b.String(); strings.Contains(queued, "step 1: child 1 done") {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	testwait.Within(10*time.Second, func() bool {
+		queued = queuedText(h)
+		return strings.Contains(queued, "step 1: child 1 done")
+	})
 	if !strings.Contains(queued, "step 1: child 1 asks: which db?") || !strings.Contains(queued, "step 1: child 1 done after") ||
 		!strings.Contains(queued, "done when: it says ok") || !strings.Contains(queued, "dunctl plan close 1") {
 		t.Errorf("notices:\n%s", queued)
@@ -370,16 +362,11 @@ func Test_Jobs(t *testing.T) {
 	if err := exec.Command("sh", "-c", "echo hello > "+filepath.Join(dir, "1.in")).Run(); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		if b, _ := os.ReadFile(filepath.Join(dir, "1.out")); strings.Contains(string(b), "got hello") {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	for time.Now().Before(deadline) && h.BackgroundRunning() > 0 {
-		time.Sleep(20 * time.Millisecond)
-	}
+	testwait.Until(t, "the job's answer", 10*time.Second, func() bool {
+		b, _ := os.ReadFile(filepath.Join(dir, "1.out"))
+		return strings.Contains(string(b), "got hello")
+	})
+	testwait.Until(t, "the job's end", 10*time.Second, func() bool { return h.BackgroundRunning() == 0 })
 	out = fileCall(t, h, "bash", map[string]any{"command": "true"})
 	if !strings.Contains(out, "background job 1 succeeded") && !strings.Contains(out, "background job 1 ") {
 		t.Errorf("end notice not lifted into the next result: %s", out)

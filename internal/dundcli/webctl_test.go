@@ -18,6 +18,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/dund"
 	"github.com/iodesystems/dun/internal/dundapi"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -136,12 +137,9 @@ func TestDisableTUIKillsAnOpenSocket(t *testing.T) {
 			break
 		}
 	}
-	if n := c.term.Active(); n != 0 {
-		// The handler's own cleanup runs as the read ends; give it a moment.
-		time.Sleep(200 * time.Millisecond)
-		if n = c.term.Active(); n != 0 {
-			t.Errorf("%d ptys live after disable tui", n)
-		}
+	// The handler's own cleanup runs as the read ends: wait for it.
+	if !testwait.Within(0, func() bool { return c.term.Active() == 0 }) {
+		t.Errorf("%d ptys live after disable tui", c.term.Active())
 	}
 	c.stop()
 	if _, err := c.set(proto.WebSet{Enable: ptr(true)}); err == nil || !strings.Contains(err.Error(), "stopping") {
