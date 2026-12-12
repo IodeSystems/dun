@@ -74,7 +74,10 @@ func uriPath(u string) string {
 
 // planEntries flattens dun's plan tree into ACP's flat list, in tree order.
 // A node under several parents is listed once (its repeats are skipped), a
-// dropped one not at all.
+// dropped one not at all, nor the ask node (proto.AskTag): the fold's
+// bookkeeping, rewritten only when the fold runs, so as an entry it sat
+// stale and large in the editor while the work moved on (Carl 2026-12-11).
+// A plan of only that node sends no entries, which clears the editor's.
 //
 // Blocked is pending, as ACP has no blocked status, so its text says it.
 // Until 2026-12-07 a node blocked on the person read as an untouched todo,
@@ -98,8 +101,8 @@ func uriPath(u string) string {
 func planEntries(p *proto.Plan, agents map[int]proto.AgentInfo, now time.Time) []sdk.PlanEntry {
 	out := []sdk.PlanEntry{}
 	for _, r := range p.Rows {
-		if r.Repeat || r.Status == "dropped" {
-			continue
+		if r.Repeat || r.Status == "dropped" || proto.IsAskNode(r.Details) {
+			continue // the ask node is bookkeeping, not a step (proto.AskTag)
 		}
 		e := sdk.PlanEntry{Content: r.Title, Priority: sdk.PlanEntryPriorityMedium, Status: sdk.PlanEntryStatusPending}
 		switch r.Status {
@@ -278,13 +281,22 @@ func childEntryState(agents map[int]proto.AgentInfo, n int, now time.Time) strin
 // The same rows as planEntries, indented by depth, each with its status.
 func planText(p *proto.Plan) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "plan: %d of %d done", p.Done, p.Total)
+	done, total := p.Done, p.Total
+	for _, r := range p.Rows {
+		if !r.Repeat && proto.IsAskNode(r.Details) {
+			total-- // bookkeeping, not a step (proto.AskTag)
+			if r.Status == "done" {
+				done--
+			}
+		}
+	}
+	fmt.Fprintf(&b, "plan: %d of %d done", max(done, 0), max(total, 0))
 	if p.Mode {
 		b.WriteString(" · plan mode on")
 	}
 	n := 0
 	for _, r := range p.Rows {
-		if r.Repeat || r.Status == "dropped" {
+		if r.Repeat || r.Status == "dropped" || proto.IsAskNode(r.Details) {
 			continue
 		}
 		n++
