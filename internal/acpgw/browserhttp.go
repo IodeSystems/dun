@@ -84,7 +84,10 @@ func (s *Server) serveBrowser(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "no such agent, or no sessionId", http.StatusBadRequest)
 				return
 			}
-			ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+			// Starting the browser may take browserStartTimeout on its
+			// own (a snap's first start on a loaded machine); the window
+			// gets its 30 s after that, not what is left of it.
+			ctx, cancel := context.WithTimeout(r.Context(), browserStartTimeout+30*time.Second)
 			defer cancel()
 			bw, _, err := h.open(ctx, req.Agent, req.SessionID, req.winSpec)
 			if err != nil {

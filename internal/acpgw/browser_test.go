@@ -590,6 +590,12 @@ func TestBrowserMCP(t *testing.T) {
 func TestBrowserFakeAgent(t *testing.T) {
 	_, hs := browserGateway(t)
 	page, _ := testPages(t)
+	// The browser starts first: the desk's reads below allow 10 s each,
+	// and a cold start (a snap Chromium on a loaded CI runner) may take
+	// longer; how long a start may take is TestBrowserWindow's matter.
+	if code, b := postJSON(t, hs.URL+"/browser/windows", "{}"); code != http.StatusOK {
+		t.Fatalf("starting the browser: %d %s", code, b)
+	}
 	d := dial(t, hs)
 	d.init()
 	sid := d.newSession()
