@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +22,7 @@ import (
 	sdk "github.com/coder/acp-go-sdk"
 
 	"github.com/iodesystems/dun/internal/dundcli"
+	"github.com/iodesystems/dun/internal/testfixture"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -37,9 +37,10 @@ import (
 // reply (proto.CheckVersion) — so a bump with no frame changed is the wire
 // change as the handshake sees it; a real one can only add frames the
 // other side misreads, which is what the refusal is there to stop. Both
-// are built from source here, not from two commits: the old commit's
-// source is not something a test can rely on having (shallow clones,
-// aw4's sandbox), and the result is the same pair of binaries.
+// are built from source by tools/testfixtures, not from two commits: the
+// old commit's source is not something a build can rely on having
+// (shallow clones, aw4's sandbox), and the result is the same pair of
+// binaries.
 //
 // The test:
 //   - old bridge, old dund: a session opens (the control: the rig is wired,
@@ -56,47 +57,23 @@ import (
 // protocol's.
 func TestCrossBuildHandshake(t *testing.T) {
 	if testing.Short() {
-		t.Skip("builds dun twice and runs two dunds")
+		t.Skip("runs two dunds")
 	}
 	t.Parallel() // its own processes and env
 
+	// tools/testfixtures builds both (crossJobs): old with -X main.version=
+	// v9.8.1, new from a copy of this tree with proto.Version bumped by one,
+	// -X main.version=v9.8.2. Its .ok says the protocol it was built with.
 	const oldBuild, newBuild = "v9.8.1", "v9.8.2"
-	src := filepath.Join(t.TempDir(), "src")
-	copyCheckout(t, src)
-	newV := bumpProtoVersion(t, filepath.Join(src, "proto", "proto.go"))
-	if newV != proto.Version+1 {
-		t.Fatalf("the copy's proto.Version is %d, want %d", newV, proto.Version+1)
-	}
-
-	bins := t.TempDir()
-	oldExe, newExe := filepath.Join(bins, "old", "dun"), filepath.Join(bins, "new", "dun")
-	var builds sync.WaitGroup
-	buildErr := make(chan string, 2)
-	for _, b := range []struct{ exe, dir, ver string }{
-		{oldExe, ".", oldBuild},
-		{newExe, filepath.Join(src, "cmd", "dun"), newBuild},
-	} {
-		// -trimpath: the copy's packages that did not change hit the build
-		// cache this tree's own builds filled.
-		args := []string{"build", "-trimpath", "-o", b.exe, "-ldflags", "-X main.version=" + b.ver}
-		if raceBuild {
-			args = append(args, "-race")
+	oldExe, newExe := testfixture.Path(t, raceFixture("dun-cross-old")), testfixture.Path(t, raceFixture("dun-cross-new"))
+	for name, want := range map[string]string{"dun-cross-old": oldBuild, "dun-cross-new": newBuild} {
+		if v := testfixture.Fact(t, raceFixture(name), "version"); v != want {
+			t.Fatalf("fixture %s is build %q, want %q", name, v, want)
 		}
-		build := exec.Command("go", append(args, ".")...)
-		build.Dir = b.dir
-		build.Env = append(noGitEnv(), "GOWORK=off")
-		builds.Add(1)
-		go func() {
-			defer builds.Done()
-			if out, err := build.CombinedOutput(); err != nil {
-				buildErr <- fmt.Sprintf("go build %s: %v\n%s", b.ver, err, out)
-			}
-		}()
 	}
-	builds.Wait()
-	close(buildErr)
-	for e := range buildErr {
-		t.Fatal(e)
+	newV, err := strconv.Atoi(testfixture.Fact(t, raceFixture("dun-cross-new"), "proto"))
+	if err != nil || newV != proto.Version+1 {
+		t.Fatalf("the new build's proto.Version is %d (%v), want %d", newV, err, proto.Version+1)
 	}
 
 	// The model an engine would reach: nothing here prompts, so anything is
@@ -175,29 +152,6 @@ func wantNoHelloRefusal(t *testing.T, pair, out string, err error, dundBuild str
 			t.Errorf("%s: the refusal lacks %q:\n%s", pair, w, out)
 		}
 	}
-}
-
-// bumpProtoVersion raises `const Version = N` in proto.go at path by one
-// and returns the new N. The line must be there exactly once: a test that
-// bumped nothing would refuse nothing.
-func bumpProtoVersion(t *testing.T, path string) int {
-	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	re := regexp.MustCompile(`(?m)^const Version = (\d+)$`)
-	m := re.FindAllSubmatch(b, -1)
-	if len(m) != 1 {
-		t.Fatalf("%s: %d lines `const Version = N`, want 1", path, len(m))
-	}
-	n, _ := strconv.Atoi(string(m[0][1]))
-	n++
-	b = re.ReplaceAll(b, []byte("const Version = "+strconv.Itoa(n)))
-	if err := os.WriteFile(path, b, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return n
 }
 
 // wantCrossRefusal: err is the bridge's refusal of a dund, with words.
@@ -390,4 +344,17 @@ func (crossEditor) ReleaseTerminal(context.Context, sdk.ReleaseTerminalRequest) 
 }
 func (crossEditor) WaitForTerminalExit(context.Context, sdk.WaitForTerminalExitRequest) (sdk.WaitForTerminalExitResponse, error) {
 	return sdk.WaitForTerminalExitResponse{}, sdk.NewMethodNotFound("terminal/wait_for_exit")
+}
+
+// noGitEnv is the environment without a GIT_* variable: a GIT_DIR or
+// GIT_INDEX_FILE from a hook that runs the tests would aim git at the real
+// repository.
+func noGitEnv() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "GIT_") {
+			env = append(env, kv)
+		}
+	}
+	return env
 }

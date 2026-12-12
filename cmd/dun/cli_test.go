@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/iodesystems/dun/internal/testfixture"
 )
 
 // The command line's three shapes (USER 2026-11-17): bare words are
@@ -57,11 +59,11 @@ func TestHeadlessTask(t *testing.T) {
 	}
 }
 
-// testDun builds this dun once per test run, under the test home TestMain
-// removes (cliBuild, prebuild_test.go).
+// testDun is this tree's dun, static (CGO_ENABLED=0), as
+// tools/testfixtures built it.
 func testDun(t *testing.T) string {
 	t.Helper()
-	return cliBuild.get(t)
+	return testfixture.Path(t, "dun")
 }
 
 // runDun runs the built dun in a temp workspace with no provider, stdin from
