@@ -216,6 +216,19 @@ func fakeAgent() {
 				fakeThinkrun(send, m.ID, p.SessionID, args)
 				break
 			}
+			if arg, ok := strings.CutPrefix(text, "fakeplan"); ok { // a plan of five steps, or "fakeplan clear" (the desk's plan line)
+				entries := []any{}
+				if strings.TrimSpace(arg) != "clear" {
+					for i, st := range []string{"completed", "completed", "in_progress", "pending", "pending"} {
+						entries = append(entries, map[string]any{"content": []string{"Read the plan code", "Drop the ask node", "Run the tests", "Write the docs", "Commit"}[i], "status": st, "priority": "medium"})
+					}
+				}
+				send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": p.SessionID,
+					"update": map[string]any{"sessionUpdate": "plan", "entries": entries}}})
+				update(p.SessionID, "planned")
+				send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
+				break
+			}
 			if f := strings.Fields(text); len(f) == 2 && f[0] == "flood" {
 				fakeFlood(send, p.SessionID, f[1])
 				send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
