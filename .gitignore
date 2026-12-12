@@ -15,6 +15,10 @@ dun.local.json
 # Untracked but not ignored, poly-lsp indexed them as dun's own (20k files).
 /.claude/worktrees/
 
+# make setup output: ~300 MB of vendored dependency sources, generated
+# offline from the local module cache (docs/dependencies.md). Never committed.
+/vendor/
+
 # make release output.
 /dist/
 /.poly-lsp-mcp/

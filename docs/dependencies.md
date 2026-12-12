@@ -60,3 +60,31 @@ Order: agentkit, then the tools (independent of each other), then dun.
    release (its run failed in tests).
 
 Nothing in the cascade pushes or tags without Carl saying so for that repo.
+
+## Session offline readiness
+
+A session must not need the network to read or add a dependency it was handed.
+`make setup` is that command: it vendors every dependency of this module from
+the local Go module cache with `GOPROXY=off` — no network, no sumdb lookups —
+and makes the checkout ready. Run it once in a fresh checkout.
+
+- **What it does.** `GOPROXY=off go mod vendor` writes `vendor/` (~300 MB,
+  ~6000 files) from the cache. `go mod download` first would be redundant.
+- **What is and is not committed.** `vendor/` is generated, never committed
+  (it is in `.gitignore`); a checkout regenerates it with `make setup`.
+- **What a session may read.** Vendored sources at relative paths under
+  `vendor/` are readable by the session file tools. The module cache itself
+  (GOMODCACHE, e.g. `~/.cache/aw4-sandbox/gomod`) is outside what session file
+  tools may read by absolute path; `dep.read` covers modules declared in
+  `go.mod`, and `vendor/` is the fallback for undeclared code.
+- **Warmth is a property of the machine, not the repo.** The cache is warm on
+  the aw4 host's shared GOMODCACHE (measured: vendoring takes ~3 s). A session
+  on a cold cache or another machine needs the network for the first
+  `make setup` / `go get`.
+- **Adding a new SDK offline.** `GOPROXY=off go get <module>@<version>` writes
+  `go.mod` and `go.sum` from cached `.mod`/`.zip` files — proven with
+  pion/webrtc v4.2.29 — but it resolves ONLY versions already in the cache.
+  A version bump is a networked act. Pre-warm the cache with the versions a
+  task needs before dispatching it (`tools/pinned-tools.sh` warms the tools'
+  binaries; the Go module cache is warmed by hand, `go mod download <mod>@<ver>`
+  on the host).
