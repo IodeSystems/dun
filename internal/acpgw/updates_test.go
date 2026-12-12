@@ -1,190 +1,48 @@
 package acpgw
 
 import (
-	"archive/zip"
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/iodesystems/dun/internal/testfixture"
 	"github.com/iodesystems/dun/internal/update"
 )
 
-// fakeDunSrc is a dun for the update tests, as a Go program, so its build
-// info is real (release, go install, source): --version prints its
-// version, update is a fake of dun's own updater (it moves to the version
-// in <exe>.to, writes <exe>.version and logs to <exe>.runs), and anything
-// else runs the test binary as the fake ACP agent at its version.
-const fakeDunSrc = `package main
+// The fake duns these tests run are tools/testfixtures' (fakeDunJob and
+// beside it): a Go program, so its build info is real (release, go
+// install, source). --version prints its version; update is a fake of
+// dun's own updater (it moves to the version in <exe>.to, writes
+// <exe>.version and logs to <exe>.runs); anything else runs this test
+// binary ($ACPGW_FAKE_DUN_AGENT, TestMain) as the fake ACP agent at its
+// version. A test that lets one write beside itself runs a copy.
 
-import (
-	"encoding/json"
-	"fmt"
-	"os"
-	"strings"
-	"syscall"
-	"time"
-)
-
-var version = "v0.0.0"
-var testBin = ""
-
-func exe() string { e, _ := os.Executable(); return e }
-
-func ver() string {
-	if b, err := os.ReadFile(exe() + ".version"); err == nil {
-		return strings.TrimSpace(string(b))
-	}
-	return version
-}
-
-func main() {
-	a := os.Args[1:]
-	if len(a) > 0 && a[0] == "--version" {
-		fmt.Println("dun " + ver())
-		return
-	}
-	if len(a) > 0 && a[0] == "update" {
-		cur := ver()
-		f, _ := os.OpenFile(exe()+".runs", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-		fmt.Fprintln(f, strings.Join(a, " "))
-		f.Close()
-		res := map[string]any{"origin": "release", "current": cur}
-		if b, err := os.ReadFile(exe() + ".to"); err == nil && strings.TrimSpace(string(b)) != cur {
-			to := strings.TrimSpace(string(b))
-			os.WriteFile(exe()+".version", []byte(to), 0o644)
-			now := time.Now().Add(time.Second)
-			os.Chtimes(exe(), now, now)
-			res["updated"], res["to"], res["note"] = true, to, "running sessions keep the build they started on"
-		}
-		json.NewEncoder(os.Stdout).Encode(res)
-		return
-	}
-	env := append(os.Environ(), "ACPGW_FAKE_AGENT=1", "ACPGW_FAKE_NAME=dun", "ACPGW_FAKE_VERSION="+ver())
-	syscall.Exec(testBin, append([]string{testBin}, a...), env)
-}
-`
-
-func goTool(t *testing.T) {
+// fakeDun is the fixture name, copied to dst when dst is not "".
+func fakeDun(t *testing.T, name, dst string) string {
 	t.Helper()
 	if testing.Short() {
-		t.Skip("builds binaries")
+		t.Skip("runs the fake dun builds")
 	}
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("no go")
+	if dst == "" {
+		return testfixture.Path(t, name)
 	}
-}
-
-func goEnv(extra ...string) []string {
-	return append(append(os.Environ(), "CGO_ENABLED=0", "GOFLAGS=", "GOWORK=off"), extra...)
-}
-
-// buildDun builds the fake dun at out from a fresh copy of its module
-// (dir: "" a temp one), with args before the package ("-tags", "release").
-func buildDun(t *testing.T, out, dir, version string, args ...string) string {
-	t.Helper()
-	if dir == "" {
-		dir = t.TempDir()
-	}
-	writeFakeModule(t, dir, "example.com/fakedun")
-	self, _ := os.Executable()
-	ld := "-X main.version=" + version + " -X main.testBin=" + self
-	cmd := exec.Command("go", append(append([]string{"build", "-o", out}, args...), "-ldflags", ld, ".")...)
-	if i := indexOf(args, "-ldflags"); i >= 0 { // the caller's -ldflags, added to ours
-		a := append([]string{}, args...)
-		a[i+1] += " " + ld
-		cmd = exec.Command("go", append(append([]string{"build", "-o", out}, a...), ".")...)
-	}
-	cmd.Dir = dir
-	cmd.Env = goEnv()
-	if b, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, b)
-	}
-	return out
-}
-
-func indexOf(a []string, s string) int {
-	for i, v := range a {
-		if v == s {
-			return i
-		}
-	}
-	return -1
-}
-
-func writeFakeModule(t *testing.T, dir, module string) {
-	t.Helper()
-	_ = os.MkdirAll(dir, 0o755)
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module "+module+"\n\ngo 1.22\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(fakeDunSrc), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// goInstallDun is the fake dun as `go install example.com/fakedun@v1.2.3`
-// builds it: from a module proxy on disk.
-func goInstallDun(t *testing.T) string {
-	t.Helper()
-	proxy := t.TempDir()
-	mod := "example.com/fakedun"
-	v := "v1.2.3"
-	d := filepath.Join(proxy, mod, "@v")
-	_ = os.MkdirAll(d, 0o755)
-	gomod := "module " + mod + "\n\ngo 1.22\n"
-	_ = os.WriteFile(filepath.Join(d, "list"), []byte(v+"\n"), 0o644)
-	_ = os.WriteFile(filepath.Join(d, v+".info"), []byte(`{"Version":"`+v+`","Time":"2026-12-01T00:00:00Z"}`), 0o644)
-	_ = os.WriteFile(filepath.Join(d, v+".mod"), []byte(gomod), 0o644)
-	zf, err := os.Create(filepath.Join(d, v+".zip"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	zw := zip.NewWriter(zf)
-	for name, body := range map[string]string{"go.mod": gomod, "main.go": fakeDunSrc} {
-		w, _ := zw.Create(mod + "@" + v + "/" + name)
-		_, _ = w.Write([]byte(body))
-	}
-	zw.Close()
-	zf.Close()
-	bin := t.TempDir()
-	cmd := exec.Command("go", "install", mod+"@"+v)
-	cmd.Dir = t.TempDir()
-	cmd.Env = goEnv("GOPROXY=file://"+proxy, "GOSUMDB=off", "GONOSUMDB=*", "GOBIN="+bin, "GOFLAGS=-mod=mod")
-	if b, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go install: %v\n%s", err, b)
-	}
-	return filepath.Join(bin, "fakedun")
-}
-
-func git(t *testing.T, dir string, args ...string) {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"}, args...)...)
-	cmd.Dir = dir
-	if b, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, b)
-	}
+	return testfixture.Copy(t, name, dst)
 }
 
 // What each kind of install is, and what the desk is offered for it.
 func TestInstallUpdateOrigins(t *testing.T) {
-	goTool(t)
 	tmp := t.TempDir()
-	rel := buildDun(t, filepath.Join(tmp, "rel", "dun"), "", "v0.20.0", "-trimpath", "-buildvcs=false", "-tags", "release")
-	gi := goInstallDun(t)
-	plain := buildDun(t, filepath.Join(tmp, "plain", "dun"), "", "dev", "-buildvcs=false")
-	co := filepath.Join(tmp, "checkout")
-	writeFakeModule(t, co, "example.com/fakedun")
-	git(t, co, "init", "-q")
-	git(t, co, "add", ".")
-	git(t, co, "commit", "-qm", "x")
-	_ = os.WriteFile(filepath.Join(co, "extra.go"), []byte("package main\n"), 0o644) // dirty
-	src := buildDun(t, filepath.Join(tmp, "src", "dun"), co, "v0.19.0-27-gabcdef1-dirty", "-ldflags", "-X main.srcDir="+co)
+	rel := fakeDun(t, "acpgw-fakedun-rel", "")
+	gi := fakeDun(t, "acpgw-fakedun-gi", "")
+	plain := fakeDun(t, "acpgw-fakedun-plain", "")
+	// Built from a modified git checkout, stamped with it (-X main.srcDir).
+	src := fakeDun(t, "acpgw-fakedun-src", "")
+	co := testfixture.Fact(t, "acpgw-fakedun-src", "srcdir")
 	script := filepath.Join(tmp, "script", "dun")
 	_ = os.MkdirAll(filepath.Dir(script), 0o755)
 	_ = os.WriteFile(script, []byte("#!/bin/sh\necho hi\n"), 0o755)
@@ -237,15 +95,14 @@ func TestInstallUpdateOrigins(t *testing.T) {
 // a source build: the check, the badge's count, the actions each origin
 // allows, Update automatically, and a release that does not verify.
 func TestUpdatesRoutes(t *testing.T) {
-	goTool(t)
 	uh, home := t.TempDir(), t.TempDir()
 	starts := filepath.Join(t.TempDir(), "starts")
 	rel := newRelease(t)
 	m := rel.managed(t, filepath.Join(home, "agents"), home)
 	relDir, srcDir := filepath.Join(uh, "rel"), filepath.Join(uh, "src")
-	relDun := buildDun(t, filepath.Join(relDir, "dun"), "", "v0.20.0", "-trimpath", "-buildvcs=false", "-tags", "release")
+	relDun := fakeDun(t, "acpgw-fakedun-rel", filepath.Join(relDir, "dun")) // v0.20.0
 	_ = os.WriteFile(relDun+".to", []byte("v0.21.0"), 0o644)
-	srcDun := buildDun(t, filepath.Join(srcDir, "dun"), "", "v0.19.0-27-gabcdef1", "-buildvcs=false", "-ldflags", "-X main.srcDir=/the/checkout")
+	srcDun := fakeDun(t, "acpgw-fakedun-src-routes", filepath.Join(srcDir, "dun")) // v0.19.0-27-gabcdef1, srcDir /the/checkout
 
 	g := newDetGW(t, Config{}, home, uh, relDir+string(os.PathListSeparator)+srcDir, m)
 	rel.publish(t, "v0.20.0", starts, nil)
@@ -376,11 +233,10 @@ func TestUpdatesRoutes(t *testing.T) {
 // The update timer's step: dun update for a release dun whose Update
 // automatically is on, and only when the release is newer.
 func TestAutoUpdates(t *testing.T) {
-	goTool(t)
 	home, dir := t.TempDir(), t.TempDir()
-	on := buildDun(t, filepath.Join(dir, "on", "dun"), "", "v0.20.0", "-trimpath", "-buildvcs=false", "-tags", "release")
-	off := buildDun(t, filepath.Join(dir, "off", "dun"), "", "v0.20.0", "-trimpath", "-buildvcs=false", "-tags", "release")
-	src := buildDun(t, filepath.Join(dir, "src", "dun"), "", "v0.20.0", "-buildvcs=false", "-ldflags", "-X main.srcDir=/c")
+	on := fakeDun(t, "acpgw-fakedun-rel", filepath.Join(dir, "on", "dun")) // v0.20.0
+	off := fakeDun(t, "acpgw-fakedun-rel", filepath.Join(dir, "off", "dun"))
+	src := fakeDun(t, "acpgw-fakedun-src-auto", filepath.Join(dir, "src", "dun")) // v0.20.0, srcDir /c
 	for _, p := range []string{on, off, src} {
 		_ = os.WriteFile(p+".to", []byte("v0.21.0"), 0o644)
 	}

@@ -55,6 +55,10 @@ func TestMain(m *testing.M) {
 		fakeAgent()
 		return
 	}
+	// The fake dun fixtures run this binary as their agent (updates_test.go).
+	if self, err := os.Executable(); err == nil {
+		os.Setenv("ACPGW_FAKE_DUN_AGENT", self)
+	}
 	os.Exit(m.Run())
 }
 

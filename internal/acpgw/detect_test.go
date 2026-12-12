@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/iodesystems/dun/internal/testfixture"
 )
 
 const (
@@ -263,25 +265,14 @@ func TestDefaultAgent(t *testing.T) {
 }
 
 // A source build names its checkout in its build information; dun-acp
-// reads it from the file without running it.
+// reads it from the file without running it. The build is
+// tools/testfixtures' (detectJob): -X main.version=v0.19.0-27-g9ae9b170
+// -X main.srcDir=/home/me/src/dun.
 func TestDetectSourceBuild(t *testing.T) {
 	if testing.Short() {
-		t.Skip("builds a binary")
+		t.Skip("reads a built binary")
 	}
-	goBin, err := exec.LookPath("go")
-	if err != nil {
-		t.Skip("no go on PATH")
-	}
-	dir := t.TempDir()
-	_ = os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module x\n\ngo 1.21\n"), 0o644)
-	_ = os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nvar srcDir, version string\n\nfunc main() { println(srcDir, version) }\n"), 0o644)
-	out := filepath.Join(dir, "dun")
-	cmd := exec.Command(goBin, "build", "-o", out, "-ldflags", "-X main.version=v0.19.0-27-g9ae9b170 -X main.srcDir=/home/me/src/dun", ".")
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOFLAGS=", "GOWORK=off")
-	if b, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v %s", err, b)
-	}
+	out := testfixture.Path(t, "acpgw-detect-src")
 	if src, rel := goBuild(out); src != "/home/me/src/dun" || rel {
 		t.Fatalf("goBuild: %q %v", src, rel)
 	}
