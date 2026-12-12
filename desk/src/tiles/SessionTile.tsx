@@ -11,6 +11,7 @@ import { RefStrip } from "../refs/RefStrip";
 import { FormHostContext, ItemAt, saidAfter, type FormHost } from "../markdown/formhost";
 import { openFiles } from "../editor/open";
 import { openTerminal } from "../term/open";
+import { caretOnClick } from "./clickfocus";
 import { phasesStatus, status, toolPart, type Ask, type Item, type ToolCall, type ToolPart } from "../session";
 import { commandOf, ToolCard, ToolParts } from "../tools/ToolCard";
 import { ToolRun, type Entry } from "../tools/ToolRun";
@@ -333,6 +334,11 @@ export function SessionTile({ skey }: { skey: string }) {
     <div
       className={"pane session" + (dropping ? " dropping" : "")}
       onKeyDown={(e) => foldKey(e, skey)}
+      onClick={(e) => {
+        // Desktop: a click on nothing focusable puts the caret in the prompt (clickfocus.ts).
+        if (phone || s.ended || e.button !== 0 || !input.current) return;
+        if (caretOnClick(e.target, e.currentTarget, window.getSelection())) input.current.focus({ preventScroll: true });
+      }}
       onDragEnter={(e) => {
         if (!hasFiles(e) || s.ended) return;
         e.preventDefault();

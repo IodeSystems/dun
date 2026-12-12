@@ -767,6 +767,17 @@ button. Long press on the send is file upload, also DND should work."
   nothing, a picked file, a dropped file, a binary refused, the send) and
   at 1440x900.
 
+### A click in a session puts the caret in the prompt
+
+On desktop, a click in a session tile that lands on nothing focusable (a
+message's text, the gaps between messages, the tile's empty space) focuses
+the prompt, as a chat window does (Carl, 2026-12-11). Not when the click
+landed on something that takes focus itself (a button, link, field,
+summary, anything with a tabindex, a terminal, the browser view), and not
+when the click ended a text selection: that is kept for copying. The phone
+layout is left alone (focusing the prompt there opens the keyboard). The
+rule is `caretOnClick` in desk/src/tiles/clickfocus.ts.
+
 ### The composer's bar
 
 Carl 2026-12-11: "on thin session views, the bottom bar gets absolutely
