@@ -468,6 +468,77 @@ func TestReattach(t *testing.T) {
 	}
 }
 
+// TestApprovalOnAnotherDeviceCompletesOverTheOpaqueFlow is the composition
+// test the spec "Approve on another device" names: given a pending approval
+// on one desk, a second device answers it and the approval completes — the
+// turn resumes where it stopped, on the desk that asked. The absence case:
+// while nobody has answered, the approval stays pending (nothing completes),
+// and a device outside the session is not offered it and cannot complete it.
+// The flow driven is the gateway's cross-desk answering; the spec's "OPAQUE
+// flow" wording was re-pointed by the PM (no OPAQUE design exists on main):
+// the gateway re-offers a pending question to another desk when the one it
+// was sent to is gone, which is the shape TestReattach and TestRelayACP drive.
+func TestApprovalOnAnotherDeviceCompletesOverTheOpaqueFlow(t *testing.T) {
+	_, hs := newTestServer(t)
+	d1 := dial(t, hs)
+	d1.init()
+	sid := d1.newSession()
+	d1.request("session/prompt", prompt(sid, "ask"))
+	d1.until("the pending approval", isMethod("session/request_permission"))
+	d1.ws.Close() // the desk it was sent to is gone; another device must finish it
+
+	// A second device attaches to the session and is shown the pending approval.
+	d2 := dial(t, hs)
+	d2.init()
+	id := d2.request("session/load", map[string]any{"sessionId": sid, "cwd": "/tmp", "mcpServers": []any{}})
+	if g, _ := d2.until("session/load answer", isResponse(id)); g.Error != nil {
+		t.Fatalf("session/load: %s %s", g.Result, g.Error)
+	}
+	q, _ := d2.until("the pending approval again", isMethod("session/request_permission"))
+
+	// A device outside the session: not offered the question, cannot answer it.
+	d3 := dial(t, hs)
+	d3.init()
+	noMore(t, d3, "the question")
+
+	// Unanswered, the approval stays pending: nothing further arrives. A
+	// fresh dial loads the session and watches; no completion reaches it. The
+	// window runs on this dial because it is never read again: a gorilla read
+	// deadline poisons a connection for every later read.
+	d4 := dial(t, hs)
+	d4.init()
+	loadID := d4.request("session/load", map[string]any{"sessionId": sid, "cwd": "/tmp", "mcpServers": []any{}})
+	if g, _ := d4.until("session/load answer", isResponse(loadID)); g.Error != nil {
+		t.Fatalf("session/load: %s %s", g.Result, g.Error)
+	}
+	noMore(t, d4, "completion")
+
+	// Another device approves; the turn completes where it stopped.
+	d2.respond(q.ID, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": "allow"}})
+	c, _ := d2.until("the answer", isMethod("session/update"))
+	if chunkText(c) != "agent_message_chunk:answer:allow" {
+		t.Fatalf("after the answer: %s", c.Params)
+	}
+	done, _ := d2.until("the turn's end", isMethod(notePromptDone))
+	if !strings.Contains(string(done.Params), "end_turn") {
+		t.Fatalf("prompt_done: %s", done.Params)
+	}
+}
+
+// noMore asserts nothing more arrives from the desk within a short window.
+// The window corrupts the desk's connection — gorilla keeps a failed read's
+// error and every later read returns it — so it must only run on a desk that
+// is never read again after this.
+func noMore(t *testing.T, d *desk, what string) {
+	t.Helper()
+	_ = d.ws.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	defer d.ws.SetReadDeadline(time.Time{})
+	var g got
+	if err := d.ws.ReadJSON(&g); err == nil {
+		t.Fatalf("%s: %s arrived while the approval was pending: %+v", what, g.Method, g)
+	}
+}
+
 // Two desks on one session: the other sees the prompt, the updates and the
 // turn's end; the one that prompted gets the response.
 func TestTwoDesks(t *testing.T) {
