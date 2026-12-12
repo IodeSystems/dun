@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/iodesystems/dun/internal/mcpserver"
-	"github.com/iodesystems/dun/internal/testfixture"
 	"github.com/iodesystems/dun/internal/update"
+	"github.com/iodesystems/dun/internal/update/updatetest"
 	"github.com/iodesystems/dun/release"
 )
 
@@ -104,20 +104,18 @@ func TestPolyUpdate(t *testing.T) {
 	}
 }
 
-// Real binaries: go install builds at a module version (tools/testfixtures
-// installs example.com/faketool at three versions from a proxy on disk, no
-// network), read by toolOrigin from their build info. Your build below Min
-// is a warn and never touched; a kept older copy is updated by --fix with
-// go install module@pin into the pin's directory under DUN_HOME (here the
-// go install puts the fixture's v0.3.0 there, as the go command would).
-func TestToolOrigin_RealBinaries(t *testing.T) {
-	if testing.Short() {
-		t.Skip("runs go-installed binaries")
-	}
+// go install builds at a module version, read by toolOrigin from their
+// build information: stand-ins with the build information `go install
+// example.com/faketool@vX` writes (fakeTool, recorded from those builds),
+// so that no test builds them. Your build below Min is a warn and never
+// touched; a kept older copy is updated by --fix with go install
+// module@pin into the pin's directory under DUN_HOME (here the go install
+// puts the v0.3.0 stand-in there, as the go command would).
+func TestToolOrigin_GoInstalled(t *testing.T) {
 	const mod = "example.com/faketool"
 	install := func(v, dir string) string {
 		t.Helper()
-		return testfixture.Copy(t, "faketool-"+v, filepath.Join(dir, "faketool"))
+		return fakeTool(t, v, filepath.Join(dir, "faketool"))
 	}
 	t.Setenv("DUN_HOME", t.TempDir())
 	t.Setenv("DUN_FAKETOOL", "")
@@ -173,6 +171,25 @@ func TestToolOrigin_RealBinaries(t *testing.T) {
 	if _, err := os.Stat(mcpserver.PinnedPath("faketool", "v0.2.5")); err != nil {
 		t.Error("the old version directory is kept")
 	}
+}
+
+// fakeTool puts at path a stand-in for example.com/faketool go-installed
+// at version v: its build information is what go version -m printed for
+// that build (from a module proxy on disk, as tools/testfixtures made it
+// before 2026-12-12; the DefaultGODEBUG line left out, and the h1: sum,
+// which no reader looks at).
+func fakeTool(t *testing.T, v, path string) string {
+	t.Helper()
+	return updatetest.FakeBuild(t, path, []byte("#!/bin/sh\n# faketool "+v+"\n"), `go	go1.26.11
+path	example.com/faketool
+mod	example.com/faketool	`+v+`
+build	-buildmode=exe
+build	-compiler=gc
+build	CGO_ENABLED=0
+build	GOARCH=amd64
+build	GOOS=linux
+build	GOAMD64=v1
+`)
 }
 
 // A missing tool's install step names the version this dun was tested with,

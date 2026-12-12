@@ -82,28 +82,33 @@ run: ## build + launch the TUI
 
 # The binaries the tests run. A test does not build one (Carl, 2026-12-11:
 # "We should NOT build binaries in test. Running a binary for artifact
-# conformance seems normal."): tools/testfixtures builds them into
+# conformance seems normal."): tools/testfixtures makes them in
 # DUN_TEST_FIXTURES, and a test waits there for the one it runs
-# (internal/testfixture). Every target below that runs go test builds them
-# AT THE SAME TIME as go test, not before it: the builds (dun five times,
-# mostly links, and the small fake modules) take 25 s under load, and a
-# package that runs none never waits for them; one that does waits only for
-# its own. The dir is marked "being built" (.building) first, so a test
-# that starts before the build does and finds its fixture stale waits
-# instead of failing; if the build cannot even start, the mark goes and the
-# tests fail at once. The dir is NOT cleared: a rebuild that comes out the
-# same leaves the fixture and its .ok as they were, mtimes too, and a test
-# that finds its fixture fresh (its .ok newer than the Go source, the same
+# (internal/testfixture). They are this tree's dun, built (one link), and
+# the real releases tools/testfixtures/releases.json pins, the old side of
+# the upgrade tests: downloaded once for this os/arch into
+# $(XDG_CACHE_HOME or ~/.cache)/dun/releases, the signed manifest checked
+# against release/minisign.pub and every file's sha256 against the pins, and
+# no network once cached (DUN_TEST_OFFLINE=1: none at all; a test whose
+# release is not cached then skips). Every other program a test runs is the
+# test binary playing it (docs/decisions.md). Every target below that runs
+# go test makes them AT THE SAME TIME as go test, not before it: a package
+# that runs none never waits for them; one that does waits only for its
+# own. The dir is marked "being built" (.building) first, so a test that
+# starts before the build does and finds its fixture stale waits instead
+# of failing; if the build cannot even start, the mark goes and the tests
+# fail at once. The dir is NOT cleared: a rebuild that comes out the same
+# leaves the fixture and its .ok as they were, mtimes too, and a test that
+# finds its fixture fresh (its .ok newer than the Go source, the same
 # toolchain) reads only those, so go test's cache, which keys a result on
 # the files a test read, keeps it: a second make test with no change shows
 # those packages (cached).
-# make test-fixtures alone is for a plain go test (RACE=1 adds the -race
-# builds a go test -race asks for).
+# make test-fixtures alone is for a plain go test.
 export DUN_TEST_FIXTURES ?= $(SRCDIR)/tmp/testfixtures
 FIXTURES_MARK := mkdir -p "$(DUN_TEST_FIXTURES)" && echo starting > "$(DUN_TEST_FIXTURES)/.building"
-FIXTURES_BUILD := go run ./tools/testfixtures -dir "$(DUN_TEST_FIXTURES)" $(if $(RACE),-race) || { rm -f "$(DUN_TEST_FIXTURES)/.building"; false; }
+FIXTURES_BUILD := go run ./tools/testfixtures -dir "$(DUN_TEST_FIXTURES)" || { rm -f "$(DUN_TEST_FIXTURES)/.building"; false; }
 
-test-fixtures: ## build the binaries the tests run into DUN_TEST_FIXTURES (default tmp/testfixtures; RACE=1 adds the -race ones)
+test-fixtures: ## make the binaries the tests run in DUN_TEST_FIXTURES (default tmp/testfixtures): this tree's dun, and the pinned releases (cached)
 	@$(FIXTURES_MARK)
 	$(FIXTURES_BUILD)
 
@@ -124,7 +129,7 @@ test: ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own
 # vets and tests then read (side by side on CI's 4 cores, five cold compiles
 # of the same packages took 16.5 min on 2026-12-12). make test-build;
 # make test-vet; make test-go is make test.
-test-build: ## make test's builds: the test fixtures and go build ./...
+test-build: ## make test's builds: the test fixtures (this tree's dun, the pinned releases) and go build ./...
 	@$(FIXTURES_MARK)
 	tools/parallel.sh '$(FIXTURES_BUILD)' 'go build ./...'
 

@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/iodesystems/dun/internal/update/updatetest"
 )
 
 const (
@@ -34,6 +36,10 @@ func TestMain(m *testing.M) {
 	if dir := os.Getenv(fakeReleaseEnv); dir != "" {
 		fakeReleaseMain(dir) // agents_test.go: the e2e's signed release
 		return
+	}
+	if v := os.Getenv(fakeDunEnvVar); v != "" {
+		fakeDunMain(v) // fakedun_test.go: a dun of a kind no test builds
+		// Anything else: the fake ACP agent at its version, below.
 	}
 	if v := os.Getenv(fakeAgentEnv); v != "" {
 		if f := os.Getenv(fakeStartsEnv); f != "" { // detect_test.go: count the starts
@@ -59,10 +65,7 @@ func TestMain(m *testing.M) {
 		fakeAgent()
 		return
 	}
-	// The fake dun fixtures run this binary as their agent (updates_test.go).
-	if self, err := os.Executable(); err == nil {
-		os.Setenv("ACPGW_FAKE_DUN_AGENT", self)
-	}
+	updatetest.UseFakeBuilds() // fakedun_test.go's stand-ins have the build information of real builds
 	os.Exit(m.Run())
 }
 

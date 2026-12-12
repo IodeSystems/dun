@@ -1,0 +1,49 @@
+{
+  "_": "Real dun releases the tests run as the old side (tools/testfixtures/releases.go). Every sha256 and size was computed from the downloaded file; the manifest is the release's signed dun-manifest.json, checked against release/minisign.pub.",
+  "releases": [
+    {
+      "version": "v0.19.0",
+      "manifest": {"url": "https://github.com/IodeSystems/dun/releases/download/v0.19.0/dun-manifest.json", "sha256": "06075aa4968e49919c881ae63ece29654762edf5206b9ce4d3825d8d73803543", "size": 3493},
+      "signature": {"url": "https://github.com/IodeSystems/dun/releases/download/v0.19.0/dun-manifest.json.minisig", "sha256": "2b663b17c9d65bb236c6a2205d2fc89ad53b05da7de659a990bd094aa4b84d23", "size": 292},
+      "files": {
+        "darwin_amd64": {"url": "https://github.com/IodeSystems/dun/releases/download/v0.19.0/dun_darwin_amd64.tar.gz", "sha256": "b1e3548320beaa874d3e87ce316729be595a7a3e7dbf5ef72fa39781a9fd3938", "size": 29096081},
+        "darwin_arm64": {"url": "https://github.com/IodeSystems/dun/releases/download/v0.19.0/dun_darwin_arm64.tar.gz", "sha256": "4a9a6b4267282e0b72fed7dbb5b30193a091eb2548a6913909c5f4c1828ec48c", "size": 27139763},
+        "linux_amd64": {"url": "https://github.com/IodeSystems/dun/releases/download/v0.19.0/dun_linux_amd64.tar.gz", "sha256": "d14fbbffc298ff8306d6b1935b47891271ed573a87e245c185bb076a596863ad", "size": 28763858},
+        "linux_arm64": {"url": "https://github.com/IodeSystems/dun/releases/download/v0.19.0/dun_linux_arm64.tar.gz", "sha256": "984148dec5691ab836e34d1e1f37ce291f9ed5b4ccf740498772b6d0ab86abab", "size": 26250393}
+      }
+    },
+    {
+      "version": "v0.20.3",
+      "manifest": {"url": "https://github.com/IodeSystems/dun/releases/download/v0.20.3/dun-manifest.json", "sha256": "dacf72c998c2830fe592c893c94834256a6f87b13c84e90a03e8b1fd4567aa80", "size": 4609},
+      "signature": {"url": "https://github.com/IodeSystems/dun/releases/download/v0.20.3/dun-manifest.json.minisig", "sha256": "5f675ef72c709a909968ea8c10e2b24a6ef41a3e54b8ce85d5cd22119d9e2227", "size": 292},
+      "files": {
+        "darwin_amd64": {"url": "https://github.com/IodeSystems/dun/releases/download/v0.20.3/dun_darwin_amd64.tar.gz", "sha256": "a5ee6c39cd16ad22540bae71d508764129ab07958d815f660705819b185f45ad", "size": 29171933},
+        "darwin_arm64": {"url": "https://github.com/IodeSystems/dun/releases/download/v0.20.3/dun_darwin_arm64.tar.gz", "sha256": "237312254015ae939ec8304b74069d8b4b6cbe30d5f6333a369a35eec33d58db", "size": 27217874},
+        "linux_amd64": {"url": "https://github.com/IodeSystems/dun/releases/download/v0.20.3/dun_linux_amd64.tar.gz", "sha256": "f368412adf3bf1e223181fe16a027a0a215994f3909973408f6f0760c0825b29", "size": 28844500},
+        "linux_arm64": {"url": "https://github.com/IodeSystems/dun/releases/download/v0.20.3/dun_linux_arm64.tar.gz", "sha256": "747658f46d376522e59c440c9f19f532e7da30f134fae356455d187a174f4d69", "size": 26323330}
+      }
+    },
+    {
+      "version": "v0.21.0",
+      "manifest": {"url": "https://github.com/IodeSystems/dun/releases/download/v0.21.0/dun-manifest.json", "sha256": "5ff6c43209dc3f74f5f774a7b98a6a7c945eae4be2d5c126b9afb020b4574875", "size": 4609},
+      "signature": {"url": "https://github.com/IodeSystems/dun/releases/download/v0.21.0/dun-manifest.json.minisig", "sha256": "2cf3208b2d742d8f9a9ad9781041e92f309762dbe43f288a8264249db8a713ce", "size": 292},
+      "files": {
+        "darwin_amd64": {"url": "https://github.com/IodeSystems/dun/releases/download/v0.21.0/dun_darwin_amd64.tar.gz", "sha256": "6ba1cd3cdef408bfd6fc4392d237e98f3f6e917144268828554e051ff6c57707", "size": 29208631},
+        "darwin_arm64": {"url": "https://github.com/IodeSystems/dun/releases/download/v0.21.0/dun_darwin_arm64.tar.gz", "sha256": "836462dfa3399e04ad0a1e60db8e4beb060d989ec2d452717a1483842f0f0f03", "size": 27252919},
+        "linux_amd64": {"url": "https://github.com/IodeSystems/dun/releases/download/v0.21.0/dun_linux_amd64.tar.gz", "sha256": "571c3f5e1e87415cc24baf437c6d63283d0c4dcd028f1c2ae646bed0f307eb38", "size": 28882482},
+        "linux_arm64": {"url": "https://github.com/IodeSystems/dun/releases/download/v0.21.0/dun_linux_arm64.tar.gz", "sha256": "d0c99bafbde23ef17c6b07893caaa09dc7310b96f11174e43f470ab7307f8429", "size": 26360508}
+      }
+    },
+    {
+      "version": "v0.22.0",
+      "manifest": {"url": "https://github.com/IodeSystems/dun/releases/download/v0.22.0/dun-manifest.json", "sha256": "186108ad570eaf1dc04c16fc96ccd133de3606e55e825e632c7288d2b8326966", "size": 4609},
+      "signature": {"url": "https://github.com/IodeSystems/dun/releases/download/v0.22.0/dun-manifest.json.minisig", "sha256": "7dbadfe88a328c88621819afadea07ce97b273d97ac2044602147565e67db575", "size": 292},
+      "files": {
+        "darwin_amd64": {"url": "https://github.com/IodeSystems/dun/releases/download/v0.22.0/dun_darwin_amd64.tar.gz", "sha256": "71a0ac0c632f1718e28926b1cf2ddafa1b078106ee7ab2df429e84ec1b223cb5", "size": 29263521},
+        "darwin_arm64": {"url": "https://github.com/IodeSystems/dun/releases/download/v0.22.0/dun_darwin_arm64.tar.gz", "sha256": "858d8b152ed80ef24ed29015bdc340efd9caf405cbb1d86e51499dc6bac00f4c", "size": 27293753},
+        "linux_amd64": {"url": "https://github.com/IodeSystems/dun/releases/download/v0.22.0/dun_linux_amd64.tar.gz", "sha256": "496df14d4d1b5ba81c4e19b43798136d3290f6ef935fc6a7a86d30c18380da2c", "size": 28930249},
+        "linux_arm64": {"url": "https://github.com/IodeSystems/dun/releases/download/v0.22.0/dun_linux_arm64.tar.gz", "sha256": "0f55e8cd950b17e981310e9bcb61224a1cbe6e222d69d4c783c545ea032cf762", "size": 26400056}
+      }
+    }
+  ]
+}

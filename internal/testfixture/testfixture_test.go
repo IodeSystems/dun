@@ -10,10 +10,16 @@ import (
 	"time"
 )
 
-// fakeT records a Fatal instead of ending the test.
+// fakeT records a Fatal or a Skip instead of ending the test.
 type fakeT struct {
 	testing.TB
-	msg string
+	msg     string
+	skipped bool
+}
+
+func (f *fakeT) Skip(args ...any) {
+	f.msg, f.skipped = fmt.Sprint(args...), true
+	panic(f)
 }
 
 func (f *fakeT) Helper() {}
@@ -52,7 +58,7 @@ func write(t *testing.T, p, body string) {
 func TestPath(t *testing.T) {
 	dir := t.TempDir()
 
-	if _, f := path(t, dir, "x"); !strings.Contains(f, "no test fixture x") || !strings.Contains(f, "make test-fixtures") {
+	if _, f := path(t, dir, "x"); !strings.Contains(f, "no test fixture x") || !strings.Contains(f, "make test-build") {
 		t.Errorf("nothing built: %q", f)
 	}
 
@@ -72,7 +78,7 @@ func TestPath(t *testing.T) {
 	}
 
 	write(t, filepath.Join(dir, "y.err"), "go build: boom")
-	if _, f := path(t, dir, "y"); !strings.Contains(f, "did not build") || !strings.Contains(f, "boom") {
+	if _, f := path(t, dir, "y"); !strings.Contains(f, "is not ready") || !strings.Contains(f, "boom") {
 		t.Errorf("failed build: %q", f)
 	}
 
@@ -87,6 +93,41 @@ func TestPath(t *testing.T) {
 	write(t, filepath.Join(dir, ".building"), fmt.Sprintf("%d\n", os.Getpid()))
 	if p, f := path(t, dir, "x"); f != "" || p != filepath.Join(dir, "x") {
 		t.Errorf("fresh while building: %q %q", p, f)
+	}
+}
+
+// A release that is not there fails the test, saying how to fetch it;
+// offline (DUN_TEST_OFFLINE=1) it skips it. One that is there is its
+// path, and its archive is a fact.
+func TestRelease(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(Env, dir)
+	try := func() (p string, ft *fakeT) {
+		ft = &fakeT{TB: t}
+		defer func() {
+			if r := recover(); r != nil && r != ft {
+				panic(r)
+			}
+		}()
+		return Release(ft, "v0.1.0"), ft
+	}
+	t.Setenv(OfflineEnv, "")
+	if _, ft := try(); ft.skipped || !strings.Contains(ft.msg, "no test fixture dun-v0.1.0") || !strings.Contains(ft.msg, "make test-build") {
+		t.Errorf("online, missing: %+v", ft)
+	}
+	t.Setenv(OfflineEnv, "1")
+	write(t, filepath.Join(dir, "dun-v0.1.0.err"), "not in the cache and DUN_TEST_OFFLINE=1")
+	if _, ft := try(); !ft.skipped || !strings.Contains(ft.msg, "not in the cache") {
+		t.Errorf("offline, missing: %+v", ft)
+	}
+	_ = os.Remove(filepath.Join(dir, "dun-v0.1.0.err"))
+	write(t, filepath.Join(dir, "dun-v0.1.0"), "bin")
+	write(t, filepath.Join(dir, "dun-v0.1.0.ok"), "tarball=/c/dun.tar.gz\ngo="+runtime.Version()+"\n")
+	if p, ft := try(); ft.msg != "" || p != filepath.Join(dir, "dun-v0.1.0") {
+		t.Errorf("there: %q %+v", p, ft)
+	}
+	if tb := ReleaseTarball(t, "v0.1.0"); tb != "/c/dun.tar.gz" {
+		t.Errorf("tarball %q", tb)
 	}
 }
 

@@ -475,46 +475,156 @@ func TestLdflagX(t *testing.T) {
 	}
 }
 
-// A real binary's build info: a tiny module built by tools/testfixtures
-// (updateJob) as a plain build, a release build, and from a git checkout:
-// clean, stamped as make install stamps (a srcDir with a space too), and
-// modified.
+// The build information of each kind of build, as the go command writes
+// it (recorded with go version -m from the builds tools/testfixtures made
+// before 2026-12-12; the DefaultGODEBUG line left out): a tiny module built
+// plain, as a release (-trimpath -tags release), from a git checkout,
+// stamped as make install stamps (-ldflags -X main.srcDir, a path with a
+// space too: the go command records -ldflags as given, quotes and all),
+// and from a modified checkout. Nothing is built to read them.
+var recordedBuilds = map[string]string{
+	"plain": `go	go1.26.11
+path	example.com/tiny
+mod	example.com/tiny	(devel)
+build	-buildmode=exe
+build	-compiler=gc
+build	CGO_ENABLED=0
+build	GOARCH=amd64
+build	GOOS=linux
+build	GOAMD64=v1
+`,
+	"release": `go	go1.26.11
+path	example.com/tiny
+mod	example.com/tiny	(devel)
+build	-buildmode=exe
+build	-compiler=gc
+build	-tags=release
+build	-trimpath=true
+build	CGO_ENABLED=0
+build	GOARCH=amd64
+build	GOOS=linux
+build	GOAMD64=v1
+`,
+	"checkout": `go	go1.26.11
+path	example.com/tiny
+mod	example.com/tiny	v0.0.0-20260101000000-27c8ca637e49
+build	-buildmode=exe
+build	-compiler=gc
+build	CGO_ENABLED=0
+build	GOARCH=amd64
+build	GOOS=linux
+build	GOAMD64=v1
+build	vcs=git
+build	vcs.revision=27c8ca637e49cf26bf115cdf0cbb0b4f0b30968a
+build	vcs.time=2026-01-01T00:00:00Z
+build	vcs.modified=false
+`,
+	"stamped": `go	go1.26.11
+path	example.com/tiny
+mod	example.com/tiny	v0.0.0-20260101000000-27c8ca637e49
+build	-buildmode=exe
+build	-compiler=gc
+build	-ldflags="-X main.version=v9 -X 'main.srcDir=/the/checkout'"
+build	CGO_ENABLED=0
+build	GOARCH=amd64
+build	GOOS=linux
+build	GOAMD64=v1
+build	vcs=git
+build	vcs.revision=27c8ca637e49cf26bf115cdf0cbb0b4f0b30968a
+build	vcs.time=2026-01-01T00:00:00Z
+build	vcs.modified=false
+`,
+	"stamped-space": `go	go1.26.11
+path	example.com/tiny
+mod	example.com/tiny	v0.0.0-20260101000000-27c8ca637e49
+build	-buildmode=exe
+build	-compiler=gc
+build	-ldflags="-X main.version=v9 -X 'main.srcDir=/the check out'"
+build	CGO_ENABLED=0
+build	GOARCH=amd64
+build	GOOS=linux
+build	GOAMD64=v1
+build	vcs=git
+build	vcs.revision=27c8ca637e49cf26bf115cdf0cbb0b4f0b30968a
+build	vcs.time=2026-01-01T00:00:00Z
+build	vcs.modified=false
+`,
+	"modified": `go	go1.26.11
+path	example.com/tiny
+mod	example.com/tiny	v0.0.0-20260101000000-27c8ca637e49+dirty
+build	-buildmode=exe
+build	-compiler=gc
+build	CGO_ENABLED=0
+build	GOARCH=amd64
+build	GOOS=linux
+build	GOAMD64=v1
+build	vcs=git
+build	vcs.revision=27c8ca637e49cf26bf115cdf0cbb0b4f0b30968a
+build	vcs.time=2026-01-01T00:00:00Z
+build	vcs.modified=true
+`,
+}
+
+func TestFromBuildInfo_Recorded(t *testing.T) {
+	of := func(kind string) Origin {
+		t.Helper()
+		bi, err := debug.ParseBuildInfo(recordedBuilds[kind])
+		if err != nil {
+			t.Fatalf("%s: %v", kind, err)
+		}
+		return FromBuildInfo(bi)
+	}
+	if o := of("plain"); o.Kind != GoBuild || o.Module != "example.com/tiny" || o.CGO {
+		t.Errorf("plain: %+v", o)
+	}
+	if o := of("release"); o.Kind != Release {
+		t.Errorf("release: %+v", o)
+	}
+	if o := of("checkout"); o.Kind != Checkout || o.Revision != "27c8ca6" || o.Modified || o.SrcDir != "" {
+		t.Errorf("checkout: %+v", o)
+	}
+	// make install's stamp: the checkout it came from; and the version go
+	// stamps from the repository (a pseudo-version, no tag).
+	for kind, src := range map[string]string{"stamped": "/the/checkout", "stamped-space": "/the check out"} {
+		if o := of(kind); o.SrcDir != src || o.Kind != Checkout || !strings.HasPrefix(o.Version, "v0.0.0-") {
+			t.Errorf("%s: %+v", kind, o)
+		}
+	}
+	if o := of("modified"); !o.Modified || !strings.HasSuffix(o.String(), ", modified") {
+		t.Errorf("modified checkout: %+v", o)
+	}
+}
+
+// The real thing, read from the file: a published release reads as a
+// release of its version (the pinned v0.22.0, as tools/testfixtures
+// fetched and verified it), and this tree's build as a build from its
+// checkout (outside version control, a plain go build).
 func TestOfFile_RealBinaries(t *testing.T) {
 	if testing.Short() {
 		t.Skip("reads built binaries")
 	}
-	of := func(name string) Origin {
-		t.Helper()
-		o, err := OfFile(testfixture.Path(t, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return o
+	o, err := OfFile(testfixture.Release(t, "v0.22.0"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if o := of("update-plain"); o.Kind != GoBuild || o.Module != "example.com/tiny" || o.CGO {
-		t.Errorf("plain: %+v", o)
+	if o.Kind != Release || o.Version != "v0.22.0" || o.Module != "github.com/iodesystems/dun" || o.CGO || o.SrcDir != "" {
+		t.Errorf("release v0.22.0: %+v", o)
 	}
-	if o := of("update-rel"); o.Kind != Release {
-		t.Errorf("release: %+v", o)
+	if s := o.String(); s != "release v0.22.0" {
+		t.Errorf("release v0.22.0 says %q", s)
 	}
-	o := of("update-co")
-	if o.Kind != Checkout || len(o.Revision) != 7 || o.Modified {
-		t.Errorf("checkout: %+v", o)
+	if o, err = OfFile(testfixture.Path(t, "dun")); err != nil {
+		t.Fatal(err)
 	}
-	// make install's stamp: the checkout it came from, a path with a space
-	// too (the go command records -ldflags as given, quotes and all); and
-	// the version go stamps from the repository (a pseudo-version, no tag).
-	for _, name := range []string{"update-stamped", "update-stamped-space"} {
-		src := testfixture.Fact(t, name, "srcdir")
-		if src == "" {
-			t.Fatalf("%s: no srcdir in its facts", name)
-		}
-		o := of(name)
-		if o.SrcDir != src || o.Kind != Checkout || !strings.HasPrefix(o.Version, "v0.0.0-") {
-			t.Errorf("stamped %q: %+v", src, o)
-		}
+	root, err := testfixture.ModuleRoot()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if o := of("update-mod"); !o.Modified || !strings.HasSuffix(o.String(), ", modified") {
-		t.Errorf("modified checkout: %+v", o)
+	want := GoBuild
+	if _, err := os.Stat(filepath.Join(root, ".git")); err == nil {
+		want = Checkout
+	}
+	if o.Kind != want || o.Module != "github.com/iodesystems/dun" || (want == Checkout && len(o.Revision) != 7) {
+		t.Errorf("this tree's build: %+v, want %s", o, want)
 	}
 }

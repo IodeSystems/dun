@@ -10,40 +10,22 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iodesystems/dun/internal/testfixture"
 	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/internal/update"
 )
 
-// The fake duns these tests run are tools/testfixtures' (fakeDunJob and
-// beside it): a Go program, so its build info is real (release, go
-// install, source). --version prints its version; update is a fake of
-// dun's own updater (it moves to the version in <exe>.to, writes
-// <exe>.version and logs to <exe>.runs); anything else runs this test
-// binary ($ACPGW_FAKE_DUN_AGENT, TestMain) as the fake ACP agent at its
-// version. A test that lets one write beside itself runs a copy.
-
-// fakeDun is the fixture name, copied to dst when dst is not "".
-func fakeDun(t *testing.T, name, dst string) string {
-	t.Helper()
-	if testing.Short() {
-		t.Skip("runs the fake dun builds")
-	}
-	if dst == "" {
-		return testfixture.Path(t, name)
-	}
-	return testfixture.Copy(t, name, dst)
-}
+// The fake duns these tests run are fakedun_test.go's: this test binary
+// as a dun of each kind, with that kind's build information.
 
 // What each kind of install is, and what the desk is offered for it.
 func TestInstallUpdateOrigins(t *testing.T) {
 	tmp := t.TempDir()
-	rel := fakeDun(t, "acpgw-fakedun-rel", "")
-	gi := fakeDun(t, "acpgw-fakedun-gi", "")
-	plain := fakeDun(t, "acpgw-fakedun-plain", "")
+	rel := fakeDun(t, "rel", filepath.Join(tmp, "rel", "dun"))
+	gi := fakeDun(t, "gi", filepath.Join(tmp, "gi", "dun"))
+	plain := fakeDun(t, "plain", filepath.Join(tmp, "plain", "dun"))
 	// Built from a modified git checkout, stamped with it (-X main.srcDir).
-	src := fakeDun(t, "acpgw-fakedun-src", "")
-	co := testfixture.Fact(t, "acpgw-fakedun-src", "srcdir")
+	src := fakeDun(t, "src", filepath.Join(tmp, "src", "dun"))
+	co := fakeDunCheckout
 	script := filepath.Join(tmp, "script", "dun")
 	_ = os.MkdirAll(filepath.Dir(script), 0o755)
 	_ = os.WriteFile(script, []byte("#!/bin/sh\necho hi\n"), 0o755)
@@ -101,9 +83,9 @@ func TestUpdatesRoutes(t *testing.T) {
 	rel := newRelease(t)
 	m := rel.managed(t, filepath.Join(home, "agents"), home)
 	relDir, srcDir := filepath.Join(uh, "rel"), filepath.Join(uh, "src")
-	relDun := fakeDun(t, "acpgw-fakedun-rel", filepath.Join(relDir, "dun")) // v0.20.0
+	relDun := fakeDun(t, "rel", filepath.Join(relDir, "dun")) // v0.20.0
 	_ = os.WriteFile(relDun+".to", []byte("v0.21.0"), 0o644)
-	srcDun := fakeDun(t, "acpgw-fakedun-src-routes", filepath.Join(srcDir, "dun")) // v0.19.0-27-gabcdef1, srcDir /the/checkout
+	srcDun := fakeDun(t, "src-routes", filepath.Join(srcDir, "dun")) // v0.19.0-27-gabcdef1, srcDir /the/checkout
 
 	g := newDetGW(t, Config{}, home, uh, relDir+string(os.PathListSeparator)+srcDir, m)
 	rel.publish(t, "v0.20.0", starts, nil)
@@ -236,9 +218,9 @@ func TestUpdatesRoutes(t *testing.T) {
 // automatically is on, and only when the release is newer.
 func TestAutoUpdates(t *testing.T) {
 	home, dir := t.TempDir(), t.TempDir()
-	on := fakeDun(t, "acpgw-fakedun-rel", filepath.Join(dir, "on", "dun")) // v0.20.0
-	off := fakeDun(t, "acpgw-fakedun-rel", filepath.Join(dir, "off", "dun"))
-	src := fakeDun(t, "acpgw-fakedun-src-auto", filepath.Join(dir, "src", "dun")) // v0.20.0, srcDir /c
+	on := fakeDun(t, "rel", filepath.Join(dir, "on", "dun")) // v0.20.0
+	off := fakeDun(t, "rel", filepath.Join(dir, "off", "dun"))
+	src := fakeDun(t, "src-auto", filepath.Join(dir, "src", "dun")) // v0.20.0, srcDir /c
 	for _, p := range []string{on, off, src} {
 		_ = os.WriteFile(p+".to", []byte("v0.21.0"), 0o644)
 	}

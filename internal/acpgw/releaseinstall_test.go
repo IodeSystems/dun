@@ -17,14 +17,16 @@ import (
 	"github.com/iodesystems/dun/internal/update/updatetest"
 )
 
-// fixture is tools/testfixtures' old release dun (oldDunJob): "dun-v0.19.0",
-// "dun-v0.20.3" (release builds) or "dun-source". The tests build none.
+// fixture is an old dun: "dun-v0.19.0" and "dun-v0.20.3" are the real
+// releases (tools/testfixtures fetched and verified them: v0.19.0 is from
+// before dun update), "dun-source" a source build of an old dun
+// (fakedun_test.go's stand-in). The tests build none.
 func fixture(t *testing.T, name string) string {
 	t.Helper()
 	if name == "dun-source" {
-		name = "dun-src"
+		return fakeDun(t, "old-src", filepath.Join(t.TempDir(), "dun"))
 	}
-	return testfixture.Path(t, "acpgw-old"+name)
+	return testfixture.Release(t, strings.TrimPrefix(name, "dun-"))
 }
 
 // place copies fixture src to dir/name with mode and returns its path.
@@ -48,12 +50,14 @@ func place(t *testing.T, src, dir, name string, mode os.FileMode) string {
 }
 
 // relFixture is a host with an old release dun (v0.19.0, no dun update)
-// and a signed release of v0.20.3 to install over it.
+// and a release of v0.20.3 to install over it: its archive as published,
+// in a manifest signed with a test key.
 type relFixture struct {
 	srv           *updatetest.Server
 	key           updatetest.Key
 	m             *Managed
 	old, new, src []byte
+	tgz           []byte // v0.20.3's archive
 	plat          string
 }
 
@@ -71,6 +75,9 @@ func newRelFixture(t *testing.T, home string) *relFixture {
 	if f.src, err = os.ReadFile(fixture(t, "dun-source")); err != nil {
 		t.Fatal(err)
 	}
+	if f.tgz, err = os.ReadFile(testfixture.ReleaseTarball(t, "v0.20.3")); err != nil {
+		t.Fatal(err)
+	}
 	f.publish()
 	f.m = &Managed{Dir: filepath.Join(home, "agents"), Home: home, ManifestURL: f.srv.ManifestURL(), Keys: []update.PublicKey{f.key.Pub},
 		Fetch: &update.Fetcher{AllowHTTP: true}, Platform: f.plat}
@@ -78,12 +85,12 @@ func newRelFixture(t *testing.T, home string) *relFixture {
 }
 
 func (f *relFixture) publish() {
-	updatetest.Release{Version: "v0.20.3", Platform: f.plat, Binaries: map[string][]byte{"dun": f.new}}.Publish(f.srv, f.key)
+	updatetest.Release{Version: "v0.20.3", Platform: f.plat, Archives: map[string][]byte{"dun": f.tgz}}.Publish(f.srv, f.key)
 }
 
 // signWithAnother re-signs the manifest with a key nobody trusts.
 func (f *relFixture) signWithAnother() {
-	updatetest.Release{Version: "v0.20.3", Platform: f.plat, Binaries: map[string][]byte{"dun": f.new}}.Publish(f.srv, updatetest.NewKey())
+	updatetest.Release{Version: "v0.20.3", Platform: f.plat, Archives: map[string][]byte{"dun": f.tgz}}.Publish(f.srv, updatetest.NewKey())
 }
 
 func sameBytes(t *testing.T, p string, want []byte) bool {

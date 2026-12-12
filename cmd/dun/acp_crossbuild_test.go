@@ -29,19 +29,23 @@ import (
 
 // The cross-build compat test for the bridge<->dund handshake (F15, spec
 // sp_1m8r3qmtra2ywsj3s5fe7q; aw4 i_1m9bvbk8f81s44rjg89eeg): two real dun
-// binaries, one a protocol version ahead of the other, and the ACP bridge
+// builds, one a protocol version ahead of the other, and the ACP bridge
 // of each against the dund of the other.
 //
-// "old" is this tree as it is. "new" is this tree with proto.Version one
-// higher: the bump a wire change comes with (proto/proto.go says when).
-// That is the whole of what the handshake reads — the v on dund's hello
-// reply (proto.CheckVersion) — so a bump with no frame changed is the wire
-// change as the handshake sees it; a real one can only add frames the
-// other side misreads, which is what the refusal is there to stop. Both
-// are built from source by tools/testfixtures, not from two commits: the
-// old commit's source is not something a build can rely on having
-// (shallow clones, aw4's sandbox), and the result is the same pair of
-// binaries.
+// "old" is a real release, the newest pinned one (v0.22.0, which speaks
+// protocol v1 and has the hello check: v0.18.0 on), as tools/testfixtures
+// fetched and verified it. "new" is this tree's dun one protocol version
+// past this tree's own (asNextProto: this test binary, playing dun with
+// proto.Version+1): the bump a wire change comes with (proto/proto.go says
+// when). That is the whole of what the handshake reads — the v on dund's
+// hello reply (proto.CheckVersion) — so a bump with no frame changed is
+// the wire change as the handshake sees it; a real one can only add frames
+// the other side misreads, which is what the refusal is there to stop.
+// Every release so far speaks v1, as does this tree, so no two real builds
+// differ in protocol yet: the next version is this tree's code with the
+// one number moved, not a stamped build of it, and the old side is what
+// users run. It stays a version past the release when this tree bumps for
+// real (this tree's own +1 is past every release's).
 //
 // The test:
 //   - old bridge, old dund: a session opens (the control: the rig is wired,
@@ -62,20 +66,12 @@ func TestCrossBuildHandshake(t *testing.T) {
 	}
 	t.Parallel() // its own processes and env
 
-	// tools/testfixtures builds both (crossJobs): old with -X main.version=
-	// v9.8.1, new from a copy of this tree with proto.Version bumped by one,
-	// -X main.version=v9.8.2. Its .ok says the protocol it was built with.
-	const oldBuild, newBuild = "v9.8.1", "v9.8.2"
-	oldExe, newExe := testfixture.Path(t, raceFixture("dun-cross-old")), testfixture.Path(t, raceFixture("dun-cross-new"))
-	for name, want := range map[string]string{"dun-cross-old": oldBuild, "dun-cross-new": newBuild} {
-		if v := testfixture.Fact(t, raceFixture(name), "version"); v != want {
-			t.Fatalf("fixture %s is build %q, want %q", name, v, want)
-		}
+	const oldBuild, oldV = crossRelease, 1 // the release's proto.Version (v0.22.0's proto/proto.go)
+	newBuild, newV := version, proto.Version+1
+	if newV <= oldV {
+		t.Fatalf("the new build would speak v%d, not past the release's v%d", newV, oldV)
 	}
-	newV, err := strconv.Atoi(testfixture.Fact(t, raceFixture("dun-cross-new"), "proto"))
-	if err != nil || newV != proto.Version+1 {
-		t.Fatalf("the new build's proto.Version is %d (%v), want %d", newV, err, proto.Version+1)
-	}
+	oldExe, newExe := testfixture.Release(t, crossRelease), nextProtoDun(t)
 
 	// The model an engine would reach: nothing here prompts, so anything is
 	// answered with a short stop.
@@ -102,7 +98,7 @@ func TestCrossBuildHandshake(t *testing.T) {
 		if engines == 0 {
 			t.Fatalf("the control's session made no engine in %s", d.engines())
 		}
-		wantCrossRefusal(t, "new bridge, old dund", d.bridge(t, newExe), refusal(oldBuild, proto.Version, newBuild, newV)...)
+		wantCrossRefusal(t, "new bridge, old dund", d.bridge(t, newExe), refusal(oldBuild, oldV, newBuild, newV)...)
 		if n := len(engineInfos(d.engines())); n != engines {
 			t.Errorf("a refused bridge made a session: %d engines, was %d", n, engines)
 		}
@@ -113,17 +109,47 @@ func TestCrossBuildHandshake(t *testing.T) {
 			t.Fatalf("old client without hello, old dund (the control): %v\n%s", err, out)
 		}
 		out, err := d.noHello(t, newExe)
-		wantNoHelloRefusal(t, "new client without hello, old dund", out, err, oldBuild, proto.Version, newV)
+		wantNoHelloRefusal(t, "new client without hello, old dund", out, err, oldBuild, oldV, newV)
 	})
 	t.Run("new dund", func(t *testing.T) {
 		d := startCrossDund(t, newExe, llm.URL)
-		wantCrossRefusal(t, "old bridge, new dund", d.bridge(t, oldExe), refusal(newBuild, newV, oldBuild, proto.Version)...)
+		wantCrossRefusal(t, "old bridge, new dund", d.bridge(t, oldExe), refusal(newBuild, newV, oldBuild, oldV)...)
 		if n := len(engineInfos(d.engines())); n != 0 {
 			t.Errorf("a refused bridge made a session: %d engines", n)
 		}
 		out, err := d.noHello(t, oldExe)
-		wantNoHelloRefusal(t, "old client without hello, new dund", out, err, newBuild, newV, proto.Version)
+		wantNoHelloRefusal(t, "old client without hello, new dund", out, err, newBuild, newV, oldV)
 	})
+}
+
+// crossRelease is the old side: the newest pinned release.
+const crossRelease = "v0.22.0"
+
+// asNextProtoEnv makes this test binary dun, a protocol version past this
+// tree's (TestMain): the new side of the handshake test.
+const asNextProtoEnv = "DUN_TEST_NEXT_PROTO"
+
+// asNextProto is dun with proto.Version one higher, for everything it
+// runs: dund, the bridge, the client, and the engines dund starts (they
+// are this binary too, with this environment).
+func asNextProto() {
+	proto.Version++
+	main()
+}
+
+// nextProtoDun is a dun that runs asNextProto: a script that runs this
+// test binary so, as a path a test can run as it runs any dun.
+func nextProtoDun(t *testing.T) string {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), "dun")
+	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+asNextProtoEnv+"=1 exec '"+self+"' \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
 
 // noHello runs a client of exe's build that never sends hello against d:
