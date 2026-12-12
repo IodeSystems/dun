@@ -532,9 +532,11 @@ func (s *Server) serveHost(w http.ResponseWriter, r *http.Request) {
 	}
 	mb := acpsys.MailboxID(key)
 	if !s.admittedMailbox(mb) {
-		closeWS(ws, CloseNotAdmitted, NotAdmitted)
+		// Counted before the host is told, as a device's refusal: the
+		// count is in /metrics once the host has its answer.
 		s.m.count("dun_relay_not_admitted_total", "at", "host")
 		s.Logf("relay: host %s refused: its system is not admitted", short(mb))
+		closeWS(ws, CloseNotAdmitted, NotAdmitted)
 		return
 	}
 	h := &hostLink{s: s, mailbox: mb, ws: ws, out: make(chan []byte, hostQueue), done: make(chan struct{}), chans: map[uint32]*devLink{}}

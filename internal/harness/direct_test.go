@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/mcpmgr"
@@ -255,7 +254,9 @@ func TestDirect_ModeNotice(t *testing.T) {
 	if got := notices()[1]; got != left {
 		t.Errorf("notice:\n%s\nwant:\n%s", got, left)
 	}
-	time.Sleep(200 * time.Millisecond)
+	// Every announce is in (each SetServerVia announced before it
+	// returned): one the project change made would be here now.
+	h.control.announcing.Wait()
 	if n := len(notices()); n != 2 {
 		t.Errorf("%d notices, want 2:\n%s", n, strings.Join(notices(), "\n"))
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/oauth"
 	"github.com/iodesystems/dun/internal/oauth/oauthtest"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // gwLink is an engine's way to the gateway, as dund's peer op is.
@@ -325,16 +326,11 @@ func TestGateway_NotificationFanOut(t *testing.T) {
 	share("e1") // a second client of the same engine: still one notification
 	share("e2")
 	g.notify(mcpmgr.Notification{ServerID: gr.Key, Method: "notifications/message", Params: map[string]any{"data": "hi"}})
-	deadline := time.Now().Add(2 * time.Second)
-	for {
+	testwait.Within(2*time.Second, func() bool {
 		mu.Lock()
-		n := len(got)
-		mu.Unlock()
-		if n == 2 || time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		defer mu.Unlock()
+		return len(got) == 2
+	})
 	mu.Lock()
 	defer mu.Unlock()
 	if got["e1 notifications/message"] != 1 || got["e2 notifications/message"] != 1 || len(got) != 2 {

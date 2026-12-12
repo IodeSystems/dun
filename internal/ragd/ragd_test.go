@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -39,27 +40,28 @@ func writeDoc(t *testing.T, name, text string) string {
 // waitDone waits for job id on an index to end, and fails unless it is done.
 func waitDone(t *testing.T, h *Host, project, index string, id int64) {
 	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for {
+	var last []proto.RagJob
+	done := func() bool {
 		js, err := h.Jobs(proto.RagJobs{Project: project, Index: index})
 		if err != nil {
 			t.Fatal(err)
 		}
+		last = js.Jobs
 		for _, j := range js.Jobs {
 			if j.ID != id {
 				continue
 			}
 			switch j.State {
 			case "done":
-				return
+				return true
 			case "error":
 				t.Fatalf("job %d: %s", id, j.Error)
 			}
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("job %d not done after 30s: %+v", id, js.Jobs)
-		}
-		time.Sleep(50 * time.Millisecond)
+		return false
+	}
+	if !testwait.Within(30*time.Second, done) {
+		t.Fatalf("job %d not done after 30s: %+v", id, last)
 	}
 }
 
@@ -319,8 +321,7 @@ func TestResolveFacets(t *testing.T) {
 // waitIdle waits until an index has no pending or running job.
 func waitIdle(t *testing.T, h *Host, project, index string) {
 	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for {
+	testwait.Until(t, project+"/"+index+"'s queued jobs to end", 30*time.Second, func() bool {
 		busy := 0
 		for _, s := range []string{"pending", "running"} {
 			js, err := h.Jobs(proto.RagJobs{Project: project, Index: index, State: s})
@@ -329,14 +330,8 @@ func waitIdle(t *testing.T, h *Host, project, index string) {
 			}
 			busy += len(js.Jobs)
 		}
-		if busy == 0 {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%s/%s: %d jobs still queued after 30s", project, index, busy)
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+		return busy == 0
+	})
 }
 
 // Sync queues what the index lacks or holds stale, skips what is current,
@@ -501,8 +496,12 @@ func TestTwoRunners(t *testing.T) {
 	if len(h.runners) != 2 {
 		t.Fatalf("%d runners, want 2", len(h.runners))
 	}
-	release := make(chan struct{})
+	release, fetching := make(chan struct{}), make(chan struct{}, 1)
 	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case fetching <- struct{}{}:
+		default:
+		}
 		select {
 		case <-release:
 		case <-r.Context().Done():
@@ -529,7 +528,17 @@ func TestTwoRunners(t *testing.T) {
 		t.Fatal("the memory runner sees dun/docs")
 	}
 
-	go func() { time.Sleep(200 * time.Millisecond); close(release) }()
+	// The docs job is running (its fetch is held); it is released once
+	// Close has begun, so Close drains a running job.
+	testwait.Recv(t, "the slow docs fetch", 0, fetching)
+	go func() {
+		testwait.Within(0, func() bool {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return h.closed
+		})
+		close(release)
+	}()
 	if !h.Close(5 * time.Second) {
 		t.Fatal("Close: a job did not stop in time")
 	}

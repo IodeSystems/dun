@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -457,9 +458,10 @@ func TestHostsProbeCache(t *testing.T) {
 	defer far.Close()
 	desk, deskHS := gateway(t, "desk", "tok", nil)
 	_ = desk.SetHosts(map[string]HostConfig{"far": {URL: far.URL, Token: "t"}})
-	old := probeFresh
-	probeFresh = 300 * time.Millisecond
-	t.Cleanup(func() { probeFresh = old })
+	var clock atomic.Int64 // how far the probe cache's clock is moved on
+	old := probeNow
+	probeNow = func() time.Time { return time.Now().Add(time.Duration(clock.Load())) }
+	t.Cleanup(func() { probeNow = old })
 	get(t, deskHS, "/hosts", nil)
 	get(t, deskHS, "/hosts", nil)
 	mu.Lock()
@@ -467,7 +469,7 @@ func TestHostsProbeCache(t *testing.T) {
 		t.Errorf("probed %d times within probeFresh", n)
 	}
 	mu.Unlock()
-	time.Sleep(probeFresh + 50*time.Millisecond)
+	clock.Add(int64(probeFresh))
 	get(t, deskHS, "/hosts", nil)
 	mu.Lock()
 	defer mu.Unlock()

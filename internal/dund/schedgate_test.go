@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -187,15 +188,15 @@ func TestGatePersists(t *testing.T) {
 // waitGate waits for entry id's gate to have run.
 func waitGate(t *testing.T, svc *Service, id int) schedEntry {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if e, err := svc.sched.get(alice, id); err == nil && e.GateLast != nil {
-			return e
-		}
-		time.Sleep(10 * time.Millisecond)
+	var e schedEntry
+	if !testwait.Within(5*time.Second, func() bool {
+		got, err := svc.sched.get(alice, id)
+		e = got
+		return err == nil && got.GateLast != nil
+	}) {
+		t.Fatalf("loop %d: the gate never ran", id)
 	}
-	t.Fatalf("loop %d: the gate never ran", id)
-	return schedEntry{}
+	return e
 }
 
 func addGated(t *testing.T, svc *Service, sp *fakeSpawner, a, gate string) int {
@@ -292,7 +293,10 @@ func TestGateFailStartsNoEngine(t *testing.T) {
 	spawns2 := len(sp.spawns)
 	sp.mu.Unlock()
 	e := waitGate(t, svc, id)
-	time.Sleep(50 * time.Millisecond)
+	// The closed gate's result moved the loop on with it (gateDone): a
+	// look at the schedule now fires nothing, and anything it fired would
+	// have started the engine before it returned.
+	svc.sched.fireDue()
 	if e.GateLast.Exit != 3 || e.GateLast.First != "not yet" || e.Gated != 1 || e.Iteration != 0 {
 		t.Errorf("after a closed gate: %+v %+v", e, e.GateLast)
 	}
@@ -471,9 +475,11 @@ func TestModelGateBoundedAsPersonGate(t *testing.T) {
 		t.Errorf("gate run: %+v", e.GateLast)
 	}
 	// The loop moved on by its pace: nothing delivered, next run in the
-	// future by the interval.
-	time.Sleep(50 * time.Millisecond)
-	for _, r := range sp.got {
+	// future by the interval. A look at the schedule now delivers what it
+	// fires before it returns; the engine has read it after a sync.
+	svc.sched.fireDue()
+	engineSynced(t, svc, sp, a)
+	for _, r := range sp.received() {
 		if strings.Contains(r, "[loop ") {
 			t.Errorf("delivered %q", r)
 		}

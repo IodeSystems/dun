@@ -54,7 +54,7 @@ func TestPeerMsgOnceAcrossResendAndRestart(t *testing.T) {
 	if rep.ID != first.ID || rep.Error != "" {
 		t.Fatalf("after the restart: %+v", rep)
 	}
-	time.Sleep(50 * time.Millisecond)
+	engineSynced(t, svc2, sp2, a2) // a second delivery would be there now
 	if n := peersGot(sp, "peer "+a2+":") + peersGot(sp2, "peer "+a2+":"); n != 1 {
 		t.Fatalf("delivered %d times", n)
 	}

@@ -202,6 +202,9 @@ var (
 	relayHeaders = 2 * time.Minute
 	probeTimeout = 3 * time.Second
 	probeFresh   = 5 * time.Second
+	// probeNow is the probe cache's clock: time.Now but in tests, which
+	// move it on past probeFresh instead of waiting it out.
+	probeNow = time.Now
 )
 
 type relayCtx struct{}
@@ -318,7 +321,7 @@ type HostStatus struct {
 func (rm *remote) status(ctx context.Context) HostStatus {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
-	if !rm.probed.IsZero() && time.Since(rm.probed) < probeFresh {
+	if !rm.probed.IsZero() && probeNow().Sub(rm.probed) < probeFresh {
 		return rm.last
 	}
 	st := HostStatus{Name: rm.name, URL: rm.url.String(), Agents: []AgentInfo{}}
@@ -334,7 +337,7 @@ func (rm *remote) status(ctx context.Context) HostStatus {
 			st.Agents = ans.Agents
 		}
 	}
-	rm.probed, rm.last = time.Now(), st
+	rm.probed, rm.last = probeNow(), st
 	return st
 }
 

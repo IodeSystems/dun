@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/internal/update"
 )
 
@@ -210,15 +211,12 @@ func agentNamed(ans agentsAnswer, id string) (AgentInfo, bool) {
 
 func waitInstall(t *testing.T, g *detGW) agentsAnswer {
 	t.Helper()
-	for i := 0; i < 200; i++ {
-		ans := g.agents(t)
-		if ans.Install != nil && ans.Install.State != "running" {
-			return ans
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatal("the install did not finish")
-	return agentsAnswer{}
+	var ans agentsAnswer
+	testwait.Until(t, "the install to finish", 0, func() bool {
+		ans = g.agents(t)
+		return ans.Install != nil && ans.Install.State != "running"
+	})
+	return ans
 }
 
 func headerOf(t *testing.T, home, agent, sid string) logHeader {
@@ -532,16 +530,11 @@ func TestPinWake(t *testing.T) {
 	d.promptAll(sid, "hello")
 	a := g.s.agent("dun.local-bin")
 	waitIdle := func() {
-		for i := 0; i < 100; i++ {
+		testwait.Until(t, "the process to stop while idle", 0, func() bool {
 			a.mu.Lock()
-			asleep := a.sessions[sid].proc == nil
-			a.mu.Unlock()
-			if asleep {
-				return
-			}
-			time.Sleep(30 * time.Millisecond)
-		}
-		t.Fatal("the process did not stop while idle")
+			defer a.mu.Unlock()
+			return a.sessions[sid].proc == nil
+		})
 	}
 	waitIdle()
 	d.promptAll(sid, "hello") // woken on the same file

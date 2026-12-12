@@ -12,6 +12,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/mcpserver"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -90,10 +91,7 @@ func TestMcpShare_TwoEnginesOneUpstream(t *testing.T) {
 	}
 	// a1's engine exits: its client is released, a2's stays.
 	_ = svc.Send(alice, a1, proto.NewCommand("", &proto.User{Content: "crash"}))
-	deadline := time.Now().Add(3 * time.Second)
-	for gw.Clients(g1.Key) != 1 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
+	testwait.Within(3*time.Second, func() bool { return gw.Clients(g1.Key) == 1 })
 	if gw.Clients(g1.Key) != 1 || post(g1.Bearer) != http.StatusNotFound || post(g2.Bearer) != http.StatusOK {
 		t.Errorf("after a1's exit: %d clients", gw.Clients(g1.Key))
 	}

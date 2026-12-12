@@ -2,10 +2,10 @@ package acp
 
 import (
 	"testing"
-	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
 
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -21,18 +21,18 @@ var idleState = &proto.TurnState{Phase: proto.PhaseIdle, Queued: []proto.QueuedM
 // left unanswered.
 func noPrompts(t *testing.T, r *rig) {
 	t.Helper()
-	time.Sleep(50 * time.Millisecond) // the reporter sends the last change
 	last := proto.ClientState{Pending: -1}
-	for {
-		select {
-		case c := <-r.d.clients:
-			last = c
-			continue
-		default:
+	if !testwait.Within(0, func() bool {
+		for {
+			select {
+			case c := <-r.d.clients:
+				last = c
+				continue
+			default:
+			}
+			return last.Pending == 0
 		}
-		break
-	}
-	if last.Pending != 0 {
+	}) {
 		t.Fatalf("prompts still held: %+v", last)
 	}
 }
@@ -71,20 +71,20 @@ func TestEveryPromptAnswered(t *testing.T) {
 	answeredWith(t, two, sdk.StopReasonEndTurn)
 	// The engine is idle with "three" queued only until its loop starts
 	// the continue turn: the idle state does not answer it.
-	time.Sleep(2 * settleWait)
+	r.waitSettled()
 	pending(t, three, "queued, its turn about to start")
 	r.d.emit(&proto.Turn{Kind: "continue"}, &proto.TurnState{Phase: proto.PhaseWorking, Queued: []proto.QueuedMsg{{ID: "m3", Text: "three"}}},
 		&proto.Delivered{IDs: []string{"m3"}}, &proto.TurnState{Phase: proto.PhaseWorking, Queued: []proto.QueuedMsg{}},
 		&proto.Done{}, idleState)
 	answeredWith(t, three, sdk.StopReasonEndTurn)
 
-	time.Sleep(2 * settleWait) // the idle state after the agent settled
+	r.waitSettled() // the idle state after the agent settled
 	four := r.prompt(sid, "four")
 	r.d.next()
 	r.d.emit(&proto.UserEcho{ID: "m4", Content: "four"}, &proto.Turn{Kind: "user"},
 		&proto.TurnState{Phase: proto.PhaseWorking, Queued: []proto.QueuedMsg{}}, &proto.Done{}, idleState)
 	answeredWith(t, four, sdk.StopReasonEndTurn)
-	time.Sleep(2 * settleWait)
+	r.waitSettled()
 	noPrompts(t, r)
 }
 
@@ -159,7 +159,7 @@ func TestIdleEngineNoAnswer(t *testing.T) {
 	r.d.emit(&proto.UserEcho{ID: "m1", Content: "pick"}, &proto.Turn{Kind: "user"}, ask)
 	r.ed.waitSaid(t, "Your next message is the answer.")
 	r.d.emit(idleState)
-	time.Sleep(20 * time.Millisecond)
+	r.barrier() // the idle state is handled
 	second := r.prompt(sid, "x and y")
 	if c := r.d.next(); c.Type != "user" {
 		t.Fatalf("want a user message, got %s %+v", c.Type, c.Payload)

@@ -17,6 +17,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/mcpx/protocol"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 const (
@@ -319,16 +320,11 @@ func TestMCPXSocket(t *testing.T) {
 	}
 	// A token is gone with its process.
 	d.request("session/close", map[string]any{"sessionId": s1})
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	if !testwait.Within(0, func() bool {
 		rep := call(tok1, "", protocol.MethodServers, nil)
-		if rep.Error != nil && rep.Error.Code == ctl.CodeNotAllowed {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("a closed session's token still works")
-		}
-		time.Sleep(50 * time.Millisecond)
+		return rep.Error != nil && rep.Error.Code == ctl.CodeNotAllowed
+	}) {
+		t.Fatal("a closed session's token still works")
 	}
 }
 
@@ -479,12 +475,8 @@ func TestIdleStopAndWake(t *testing.T) {
 	sid := d.newSessionIn(t.TempDir())
 	d.promptAll(sid, "hello")
 	a := s.agents["fake"]
-	deadline := time.Now().Add(10 * time.Second)
-	for a.running() > 0 {
-		if time.Now().After(deadline) {
-			t.Fatalf("%d processes still run", a.running())
-		}
-		time.Sleep(20 * time.Millisecond)
+	if !testwait.Within(0, func() bool { return a.running() == 0 }) {
+		t.Fatalf("%d processes still run", a.running())
 	}
 	seen := d.promptAll(sid, "hello")
 	if reply(seen) != "hi" {

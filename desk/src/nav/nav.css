@@ -25,6 +25,8 @@
 .navFoot .sessPop { position: fixed; left: 256px; right: auto; top: auto; bottom: 10px; }
 .navFootBtn { padding: 1px 6px; font-size: var(--fs-sm); border-color: transparent; color: var(--muted); }
 .navFootBtn:hover { color: var(--text); border-color: var(--line2); }
+.navInstall { display: inline-flex; align-items: center; gap: 6px; margin-left: -6px; }
+.navInstallHint { font-size: var(--fs-xs); }
 
 .navBody { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: var(--sp-3) var(--sp-2) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-4); font-size: var(--fs-ui); scrollbar-width: thin; scrollbar-color: #2d313a transparent; }
 .navSec { display: flex; flex-direction: column; gap: 2px; }

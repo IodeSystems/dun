@@ -11,7 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 func TestSubprojectSection(t *testing.T) {
@@ -167,8 +168,8 @@ func TestProjectsMark(t *testing.T) {
 // waitLog waits until session sid's log has a message for which f is true.
 func waitLog(t *testing.T, s *Server, sid string, what string, f func(m msg) bool) msg {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
+	var found msg
+	if !testwait.Within(0, func() bool {
 		a := s.agents["fake"]
 		a.mu.Lock()
 		var log []msg
@@ -178,13 +179,15 @@ func waitLog(t *testing.T, s *Server, sid string, what string, f func(m msg) boo
 		a.mu.Unlock()
 		for _, m := range log {
 			if f(m) {
-				return m
+				found = m
+				return true
 			}
 		}
-		time.Sleep(30 * time.Millisecond)
+		return false
+	}) {
+		t.Fatalf("no %s in %s's log", what, sid)
 	}
-	t.Fatalf("no %s in %s's log", what, sid)
-	return nil
+	return found
 }
 
 type logChunk struct {
@@ -382,12 +385,8 @@ func TestStartupAndTeardown(t *testing.T) {
 		t.Fatalf("finishing: %+v", n)
 	}
 	waitLog(t, s, r.SessionID, "the teardown block", func(m msg) bool { c, _ := chunkOf(m); return c.Instr["kind"] == "teardown" })
-	deadline := time.Now().Add(10 * time.Second)
-	for nodeAt(projectTree(t, hs), r.Path).Sessions[0].State != "asking" {
-		if time.Now().After(deadline) {
-			t.Fatalf("not asking: %+v", nodeAt(projectTree(t, hs), r.Path).Sessions)
-		}
-		time.Sleep(30 * time.Millisecond)
+	if !testwait.Within(0, func() bool { return nodeAt(projectTree(t, hs), r.Path).Sessions[0].State == "asking" }) {
+		t.Fatalf("not asking: %+v", nodeAt(projectTree(t, hs), r.Path).Sessions)
 	}
 	// A desk opens the session, gets the question, answers it.
 	d := dial(t, hs)
@@ -416,19 +415,16 @@ func TestStartupAndTeardown(t *testing.T) {
 		return c.Instr["kind"] == "startup" && strings.Contains(c.Text, "goal/three")
 	})
 	waitLog(t, s, r3.SessionID, "the first turn's end", func(m msg) bool { c, _ := chunkOf(m); return c.Text == "three" })
-	time.Sleep(100 * time.Millisecond)
+	testwait.Until(t, "the first turn over", 0, func() bool { return nodeAt(projectTree(t, hs), r3.Path).Sessions[0].State == "idle" })
 	projectCall(t, hs, "POST", "/projects/status", map[string]string{"path": r3.Path, "action": "done"})
 	waitLog(t, s, r3.SessionID, "the overriding teardown", func(m msg) bool { c, _ := chunkOf(m); return c.Text == "tidied" })
-	deadline = time.Now().Add(10 * time.Second)
-	for {
-		n := nodeAt(projectTree(t, hs), r3.Path)
-		if n.Status == statusFinishing && n.Teardown != nil && n.Teardown.Stalled && strings.HasSuffix(n.Teardown.From, "two/AGENTS.md") {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("not stalled: %+v %+v", n, n.Teardown)
-		}
-		time.Sleep(30 * time.Millisecond)
+	var stalled *ProjectNode
+	if !testwait.Within(0, func() bool {
+		stalled = nodeAt(projectTree(t, hs), r3.Path)
+		n := stalled
+		return n.Status == statusFinishing && n.Teardown != nil && n.Teardown.Stalled && strings.HasSuffix(n.Teardown.From, "two/AGENTS.md")
+	}) {
+		t.Fatalf("not stalled: %+v %+v", stalled, stalled.Teardown)
 	}
 	// It reports open, with the reason: active again.
 	out, _ = s.projectTool(context.Background(), mcpBinding{agent: "fake", sid: r3.SessionID}, "dun_project_status", json.RawMessage(`{"status":"open","reason":"tests fail on main"}`))

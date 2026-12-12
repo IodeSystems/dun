@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/dundapi"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -38,18 +39,14 @@ func runDund(t *testing.T, l *loader, flagAddr string) (stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- serve(ctx, l, "/bin/true", flagAddr, dundapi.Options{}) }()
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		// An answer, not a connect: the socket is bound before the web
-		// listener starts, and answered only after.
-		if _, err := webSetLive(l.socket(), proto.WebSet{}); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			cancel()
-			t.Fatalf("dund did not start: %v", <-done)
-		}
-		time.Sleep(20 * time.Millisecond)
+	// An answer, not a connect: the socket is bound before the web
+	// listener starts, and answered only after.
+	if !testwait.Within(10*time.Second, func() bool {
+		_, err := webSetLive(l.socket(), proto.WebSet{})
+		return err == nil
+	}) {
+		cancel()
+		t.Fatalf("dund did not start: %v", <-done)
 	}
 	stopped := false
 	stop = func() {

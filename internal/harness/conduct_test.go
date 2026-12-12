@@ -2,7 +2,6 @@ package harness
 
 import (
 	"encoding/json"
-	"github.com/iodesystems/agentkit/agent"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,8 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/agentkit/agent"
+
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 const seedPlan = `# Plan: ship the flag
@@ -66,12 +68,7 @@ func (s *stepRec) last(kind string) (PlanStepNote, bool) {
 // waitUntil polls f for up to 10s.
 func waitUntil(t *testing.T, what string, f func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if f() {
-			return
-		}
-	}
-	t.Fatalf("timed out waiting for %s", what)
+	testwait.Until(t, what, 10*time.Second, f)
 }
 
 // Import: every problem at once with its line; a plan with steps is kept

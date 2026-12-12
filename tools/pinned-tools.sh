@@ -4,7 +4,7 @@
 # The one place the jq / sha256 logic lives: `make test-pinned`, ci.yml and
 # release.yml all call it.
 #
-#   tools/pinned-tools.sh [--github] [CACHE_DIR]
+#   tools/pinned-tools.sh [--github | --no-path] [CACHE_DIR]
 #
 # CACHE_DIR defaults to ${XDG_CACHE_HOME:-~/.cache}/dun/pinned. Each tool goes
 # to CACHE_DIR/<tool>-<version>/ (tarball + binary). A tarball already there
@@ -14,11 +14,15 @@
 # Output (stdout): shell lines to eval, which export DUN_POLY_LSP_MCP,
 # DUN_RAGLIT (dun does not look on PATH for its own tools)
 # and PATH. With --github: append them to $GITHUB_ENV and $GITHUB_PATH instead.
+# With --no-path: not PATH (make test-pinned). dun finds its tools by the two
+# variables alone, and a changed PATH is a new cache key for every test that
+# runs any command: the pinned run then retested what make test had passed.
 # Needs jq, curl, sha256sum (or shasum -a 256), tar.
 set -euo pipefail
 
-github=0
+github=0 nopath=0
 if [ "${1:-}" = "--github" ]; then github=1; shift; fi
+if [ "${1:-}" = "--no-path" ]; then nopath=1; shift; fi
 cache=${1:-${XDG_CACHE_HOME:-$HOME/.cache}/dun/pinned}
 root=$(cd "$(dirname "$0")/.." && pwd)
 deps=$root/release/deps.json
@@ -74,4 +78,7 @@ for t in $tools; do
 	else envlines="$envlines$(printf 'export %s=%q' "$name" "$cache/bin/$t")"$'\n'; fi
 done
 if [ "$github" = 1 ]; then echo "$cache/bin" >> "$GITHUB_PATH"
-else printf '%s' "$envlines"; printf 'export PATH=%q:$PATH\n' "$cache/bin"; fi
+else
+	printf '%s' "$envlines"
+	[ "$nopath" = 1 ] || printf 'export PATH=%q:$PATH\n' "$cache/bin"
+fi

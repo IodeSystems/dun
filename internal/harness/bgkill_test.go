@@ -17,6 +17,7 @@ import (
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/proc"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // treeCommand starts a child that starts a grandchild, and writes both pids
@@ -29,24 +30,31 @@ func treeCommand(pidFile string) string {
 // readPids waits for treeCommand's pid file.
 func readPids(t *testing.T, pidFile string) []int {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
+	var f []string
+	testwait.Until(t, "the command's pids", 5*time.Second, func() bool {
 		b, _ := os.ReadFile(pidFile)
-		if f := strings.Fields(string(b)); len(f) == 2 {
-			var pids []int
-			for _, s := range f {
-				n, err := strconv.Atoi(s)
-				if err != nil {
-					t.Fatal(err)
-				}
-				pids = append(pids, n)
-			}
-			return pids
+		f = strings.Fields(string(b))
+		return len(f) == 2
+	})
+	var pids []int
+	for _, s := range f {
+		n, err := strconv.Atoi(s)
+		if err != nil {
+			t.Fatal(err)
 		}
-		time.Sleep(20 * time.Millisecond)
+		pids = append(pids, n)
 	}
-	t.Fatal("the command never wrote its pids")
-	return nil
+	return pids
+}
+
+// isClosed is whether ch is closed (a done signal), without waiting.
+func isClosed(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
 }
 
 func alive(pid int) bool { return syscall.Kill(pid, 0) == nil }
@@ -55,18 +63,15 @@ func alive(pid int) bool { return syscall.Kill(pid, 0) == nil }
 // and reaped by init, which can take a moment.
 func waitGone(t *testing.T, pids []int) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		left := 0
+	if testwait.Within(3*time.Second, func() bool {
 		for _, p := range pids {
 			if alive(p) {
-				left++
+				return false
 			}
 		}
-		if left == 0 {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
+		return true
+	}) {
+		return
 	}
 	for _, p := range pids {
 		if alive(p) {
@@ -169,22 +174,12 @@ func TestKillJob_Docker(t *testing.T) {
 	}
 	h := testHarness(t)
 	j := h.newJobStarted(DockerExec{Dir: t.TempDir(), Image: "alpine:latest"}, "sh -c 'sleep 300 & sleep 301'")
-	deadline := time.Now().Add(30 * time.Second)
-	for containers() == "" {
-		if time.Now().After(deadline) {
-			t.Fatal("the container never started")
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+	testwait.Until(t, "the container to start", 30*time.Second, func() bool { return containers() != "" })
 	if msg, _ := h.KillJob(j.id, "user"); !strings.Contains(msg, "killed by the user") {
 		t.Errorf("answer: %q", msg)
 	}
-	deadline = time.Now().Add(5 * time.Second)
-	for containers() != "" {
-		if time.Now().After(deadline) {
-			t.Fatalf("container still there after the kill: %s", containers())
-		}
-		time.Sleep(100 * time.Millisecond)
+	if !testwait.Within(5*time.Second, func() bool { return containers() == "" }) {
+		t.Fatalf("container still there after the kill: %s", containers())
 	}
 }
 
@@ -288,14 +283,11 @@ func TestInterrupt_ListsRunningJobs(t *testing.T) {
 	t.Cleanup(func() { h.KillAllJobs("user") })
 
 	done := askAsync(h, "run the tests")
-	deadline := time.Now().Add(5 * time.Second)
-	for len(h.liveJobs()) == 0 {
-		if time.Now().After(deadline) {
-			t.Fatal("the exec never started")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	time.Sleep(100 * time.Millisecond) // the command is running in its grace
+	testwait.Until(t, "the exec to start", 5*time.Second, func() bool { return len(h.liveJobs()) == 1 })
+	// The command is running in its grace: the shell has reported its
+	// process group.
+	j := h.liveJobs()[0]
+	testwait.Until(t, "the command's process group", 5*time.Second, func() bool { return isClosed(j.pgidCh) })
 	h.Interrupt("")
 	if err := waitErr(t, done); !errors.Is(err, ErrInterrupted) {
 		t.Fatalf("err = %v", err)

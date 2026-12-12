@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/relswitch"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -31,13 +32,7 @@ func waitBuild(t *testing.T, svc *Service, id string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(3 * time.Second)
-	for engineBuild(ses) == "" {
-		if time.Now().After(deadline) {
-			t.Fatal("no ready with a build")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	testwait.Until(t, "a ready with a build", 3*time.Second, func() bool { return engineBuild(ses) != "" })
 }
 
 // stubUpgrade replaces /upgrade's outside world for a test.

@@ -12,6 +12,7 @@ import (
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/mcpserver"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 const testSettle = 60 * time.Millisecond
@@ -49,6 +50,13 @@ func startSettle(t *testing.T, r *scriptRunner, sessionFile string, mut func(*Co
 	}
 	t.Cleanup(h.Close)
 	return h
+}
+
+// settleGen is the armed timer's generation: what its run carries.
+func settleGen(h *Harness) uint64 {
+	h.settle.mu.Lock()
+	defer h.settle.mu.Unlock()
+	return h.settle.gen
 }
 
 func settleArmed(h *Harness) bool {
@@ -121,16 +129,17 @@ func TestSettle_ArmsOnlyAfterToolTurn(t *testing.T) {
 // A user message cancels the timer and takes back a queued prompt.
 func TestSettle_UserMessageCancels(t *testing.T) {
 	r := &scriptRunner{rounds: []roundFn{toolRound("c1", "x"), textRound("done")}}
-	h := startSettle(t, r, "", nil)
+	h := startSettle(t, r, "", noSettleFire)
 	openWork(t, h)
 	if _, err := h.Ask(context.Background(), "work"); err != nil {
 		t.Fatal(err)
 	}
+	armed := settleGen(h)
 	h.Say("one more thing")
 	if settleArmed(h) {
 		t.Fatal("Say left the timer armed")
 	}
-	time.Sleep(3 * testSettle)
+	h.settleFire(armed) // the cancelled timer's run, had it been due
 	if n := settleQueued(h); n != 0 {
 		t.Errorf("a cancelled timer queued %d prompts", n)
 	}
@@ -142,16 +151,17 @@ func TestSettle_UserMessageCancels(t *testing.T) {
 // /clear (Reset) cancels an armed settle: it must not prompt the empty session.
 func TestSettle_ResetCancels(t *testing.T) {
 	r := &scriptRunner{rounds: []roundFn{toolRound("c1", "x"), textRound("done")}}
-	h := startSettle(t, r, "", nil)
+	h := startSettle(t, r, "", noSettleFire)
 	openWork(t, h)
 	if _, err := h.Ask(context.Background(), "work"); err != nil {
 		t.Fatal(err)
 	}
+	armed := settleGen(h)
 	h.Reset()
 	if settleArmed(h) {
 		t.Fatal("Reset left the timer armed")
 	}
-	time.Sleep(3 * testSettle)
+	h.settleFire(armed) // the cancelled timer's run, had it been due
 	if n := settleQueued(h); n != 0 {
 		t.Errorf("a timer armed before Reset queued %d prompts", n)
 	}
@@ -160,29 +170,31 @@ func TestSettle_ResetCancels(t *testing.T) {
 	}
 }
 
-// Presence restarts the delay: with pings the prompt comes later than without.
+// Presence restarts the delay: each ping starts the timer again, so the
+// run the earlier start had due does nothing; the prompt comes when the
+// last start's delay ends.
 func TestSettle_PresenceRestartsTimer(t *testing.T) {
 	r := &scriptRunner{rounds: []roundFn{toolRound("c1", "x"), textRound("done")}}
-	h := startSettle(t, r, "", func(c *Config) { c.SettleDelay = 150 * time.Millisecond })
+	h := startSettle(t, r, "", noSettleFire)
 	openWork(t, h)
-	start := time.Now()
 	if _, err := h.Ask(context.Background(), "work"); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 3; i++ {
-		time.Sleep(70 * time.Millisecond)
+		before := settleGen(h)
 		h.SettlePresence()
+		if settleGen(h) == before || !settleArmed(h) {
+			t.Fatalf("ping %d did not start the timer again", i+1)
+		}
+		h.settleFire(before) // the earlier start's delay ends
+		if n := settleQueued(h); n != 0 {
+			t.Fatalf("ping %d: the timer it restarted fired anyway (%d prompts)", i+1, n)
+		}
 	}
-	if settleQueued(h) != 0 {
-		t.Fatalf("fired %v after the turn, despite pings every 70ms of a 150ms delay", time.Since(start))
-	}
-	select {
-	case <-h.Wake():
-	case <-time.After(2 * time.Second):
-		t.Fatal("never fired after the pings stopped")
-	}
-	if got := time.Since(start); got < 300*time.Millisecond {
-		t.Errorf("fired at %v: the pings did not move it", got)
+	fireSettle(h) // the last start's delay ends
+	testwait.Recv(t, "the wake after the pings stopped", 2*time.Second, h.Wake())
+	if n := settleQueued(h); n != 1 {
+		t.Errorf("queued %d settle prompts, want 1", n)
 	}
 }
 
@@ -219,8 +231,8 @@ func TestSettle_FiresOnceAndDoesNotRearm(t *testing.T) {
 	if !strings.Contains(sent, "[settle] The user has been away") || !strings.Contains(sent, "Open now: blocked node(s) 1.") {
 		t.Errorf("the settle turn's request lacks the prompt:\n%s", sent)
 	}
-	// That turn used a tool too; it must not arm.
-	time.Sleep(3 * testSettle)
+	// That turn used a tool too; it must not arm (a timer that is not armed
+	// cannot fire: settleFire looks).
 	if settleArmed(h) || settleQueued(h) != 0 || len(h.Wake()) != 0 {
 		t.Error("the settle turn armed another settle")
 	}

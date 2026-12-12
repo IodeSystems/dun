@@ -1,16 +1,14 @@
 package main
 
 import (
+	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"golang.org/x/mod/module"
-	modzip "golang.org/x/mod/zip"
-
 	"github.com/iodesystems/dun/internal/mcpserver"
+	"github.com/iodesystems/dun/internal/testfixture"
 	"github.com/iodesystems/dun/internal/update"
 	"github.com/iodesystems/dun/release"
 )
@@ -106,36 +104,20 @@ func TestPolyUpdate(t *testing.T) {
 	}
 }
 
-// Real binaries: go install builds at a module version (from a proxy in a
-// temp dir, no network), read by toolOrigin from their build info. Your
-// build below Min is a warn and never touched; a kept older copy is
-// updated by --fix with go install module@pin into the pin's directory
-// under DUN_HOME.
+// Real binaries: go install builds at a module version (tools/testfixtures
+// installs example.com/faketool at three versions from a proxy on disk, no
+// network), read by toolOrigin from their build info. Your build below Min
+// is a warn and never touched; a kept older copy is updated by --fix with
+// go install module@pin into the pin's directory under DUN_HOME (here the
+// go install puts the fixture's v0.3.0 there, as the go command would).
 func TestToolOrigin_RealBinaries(t *testing.T) {
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("no go")
-	}
 	if testing.Short() {
-		t.Skip("builds binaries")
+		t.Skip("runs go-installed binaries")
 	}
 	const mod = "example.com/faketool"
-	proxy := t.TempDir()
-	for _, v := range []string{"v0.1.0", "v0.2.5", "v0.3.0"} {
-		fakeModule(t, proxy, mod, v)
-	}
-	gobin := func(dir string) []string {
-		return append(os.Environ(), "GOPROXY=file://"+filepath.ToSlash(proxy), "GOSUMDB=off", "GOFLAGS=-modcacherw",
-			"GOMODCACHE="+filepath.Join(t.TempDir(), "mod"), "GOBIN="+dir, "GOWORK=off", "GOTOOLCHAIN=local", "CGO_ENABLED=0")
-	}
 	install := func(v, dir string) string {
 		t.Helper()
-		cmd := exec.Command("go", "install", mod+"@"+v)
-		cmd.Dir = t.TempDir()
-		cmd.Env = gobin(dir)
-		if b, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("go install %s@%s: %v\n%s", mod, v, err, b)
-		}
-		return filepath.Join(dir, "faketool")
+		return testfixture.Copy(t, "faketool-"+v, filepath.Join(dir, "faketool"))
 	}
 	t.Setenv("DUN_HOME", t.TempDir())
 	t.Setenv("DUN_FAKETOOL", "")
@@ -172,14 +154,12 @@ func TestToolOrigin_RealBinaries(t *testing.T) {
 	var ran []string
 	goInstall = func(module, dir string) (string, error) {
 		ran = append(ran, module)
-		cmd := exec.Command("go", "install", module)
-		cmd.Dir = t.TempDir()
-		cmd.Env = gobin(dir)
-		b, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Logf("%s", b)
+		m, v, _ := strings.Cut(module, "@")
+		if m != mod {
+			return dir, fmt.Errorf("go install of %s: not the fake tool", module)
 		}
-		return dir, err
+		install(v, dir)
+		return dir, nil
 	}
 	d = &doctor{fix: true}
 	d.toolOrigin("faketool", r)
@@ -193,33 +173,6 @@ func TestToolOrigin_RealBinaries(t *testing.T) {
 	if _, err := os.Stat(mcpserver.PinnedPath("faketool", "v0.2.5")); err != nil {
 		t.Error("the old version directory is kept")
 	}
-}
-
-// fakeModule puts module mod at version v in a file GOPROXY at proxy: a
-// main package that does nothing.
-func fakeModule(t *testing.T, proxy, mod, v string) {
-	t.Helper()
-	src := t.TempDir()
-	gomod := "module " + mod + "\n\ngo 1.22\n"
-	os.WriteFile(filepath.Join(src, "go.mod"), []byte(gomod), 0o644)
-	os.WriteFile(filepath.Join(src, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644)
-	dir := filepath.Join(proxy, mod, "@v")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	f, err := os.Create(filepath.Join(dir, v+".zip"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := modzip.CreateFromDir(f, module.Version{Path: mod, Version: v}, src); err != nil {
-		t.Fatal(err)
-	}
-	f.Close()
-	os.WriteFile(filepath.Join(dir, v+".mod"), []byte(gomod), 0o644)
-	os.WriteFile(filepath.Join(dir, v+".info"), []byte(`{"Version":"`+v+`","Time":"2026-01-01T00:00:00Z"}`), 0o644)
-	l, _ := os.OpenFile(filepath.Join(dir, "list"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	l.WriteString(v + "\n")
-	l.Close()
 }
 
 // A missing tool's install step names the version this dun was tested with,

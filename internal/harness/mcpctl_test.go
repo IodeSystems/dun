@@ -602,7 +602,16 @@ func TestMCP_ListChangedStorm(t *testing.T) {
 		t.Fatal(e)
 	}
 	wait(t, "the notice", func() bool { return strings.Contains(queuedText(h), "- fake (6 tools)") })
-	time.Sleep(3 * h.cfg.Waits.ListChanged)
+	// The fake sends the storm before it reads the listing's request, so
+	// every list_changed was read before the first listing's answer; once
+	// the coalescer is idle (a delay passed with nothing new), no listing
+	// is left to come.
+	cl := &h.control.listChanged
+	wait(t, "the list_changed coalescer idle", func() bool {
+		cl.mu.Lock()
+		defer cl.mu.Unlock()
+		return len(cl.busy) == 0
+	})
 	if n := lists() - before; n < 1 || n > 2 {
 		t.Errorf("51 list_changed: %d listings, want 1 (2 at most)", n)
 	}

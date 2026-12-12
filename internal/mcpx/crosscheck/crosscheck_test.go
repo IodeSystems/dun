@@ -7,6 +7,7 @@ package crosscheck
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -178,21 +179,22 @@ func sampleArgs(in json.RawMessage) map[string]any {
 	return args
 }
 
-func run(t *testing.T, env []string, name string, args ...string) []outcome {
-	t.Helper()
+// run runs one language's harness and answers its outcomes. It does not
+// fail t: the two languages run side by side, one in a goroutine.
+func run(env []string, name string, args ...string) ([]outcome, error) {
 	cmd := exec.Command(name, args...)
 	cmd.Env = append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME")}, env...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	b, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("%s: %v\n%s", name, err, stderr.String())
+		return nil, fmt.Errorf("%s: %v\n%s", name, err, stderr.String())
 	}
 	var out []outcome
 	if err := json.Unmarshal(b, &out); err != nil {
-		t.Fatalf("%s output: %v\n%s", name, err, b)
+		return nil, fmt.Errorf("%s output: %v\n%s", name, err, b)
 	}
-	return out
+	return out, nil
 }
 
 func TestGeneratedModulesAgree(t *testing.T) {
@@ -269,6 +271,11 @@ func TestGeneratedModulesAgree(t *testing.T) {
 		for _, sc := range scenarios {
 			fx := fixtures[sc]
 			t.Run(server+"/"+fx.Name, func(t *testing.T) {
+				// Every module is written before any subtest runs (a
+				// parallel subtest starts once this loop is done), and each
+				// has its own sockets and work: they run side by side. One
+				// at a time they were the package's 36-50 s.
+				t.Parallel()
 				dir, err := os.MkdirTemp("", "xc")
 				if err != nil {
 					t.Fatal(err)
@@ -287,8 +294,18 @@ func TestGeneratedModulesAgree(t *testing.T) {
 					}
 					return append(e, "DUN_CTL="+srvs[i].path, "DUN_SESSION_TOKEN=t", "DUN_SESSION=s1")
 				}
-				pyOut := run(t, envFor(0), py, "-I", "-B", harnessPy, pylib, modName, jobsFile)
-				jsOut := run(t, append(envFor(1), jsEnv), node, harnessJS, filepath.Join(pkg, "servers", server+".js"), jobsFile)
+				var pyOut []outcome
+				var pyErr error
+				pyDone := make(chan struct{})
+				go func() {
+					defer close(pyDone)
+					pyOut, pyErr = run(envFor(0), py, "-I", "-B", harnessPy, pylib, modName, jobsFile)
+				}()
+				jsOut, jsErr := run(append(envFor(1), jsEnv), node, harnessJS, filepath.Join(pkg, "servers", server+".js"), jobsFile)
+				<-pyDone
+				if pyErr != nil || jsErr != nil {
+					t.Fatalf("py: %v\njs: %v", pyErr, jsErr)
+				}
 
 				jsBy := map[string]outcome{}
 				for _, o := range jsOut {

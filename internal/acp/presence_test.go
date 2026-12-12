@@ -53,7 +53,7 @@ func TestPresenceFromEditor(t *testing.T) {
 	}
 	cancel()
 	noPresence(t, r, "a cancel right after")
-	time.Sleep(presencePing)
+	passPresencePing()
 	cancel()
 	waitPresence(t, r, "session/cancel")
 }
@@ -69,7 +69,7 @@ func TestPresenceOnPermissionAnswer(t *testing.T) {
 	ch := r.prompt(sid, "read /etc/hosts")
 	waitPresence(t, r, "session/prompt")
 	r.d.next()
-	time.Sleep(presencePing)
+	passPresencePing()
 	ask := &proto.Ask{AskID: "a1", CallID: "c1", Question: "file_read wants to read /etc/hosts?", Options: []string{"yes", "no"}}
 	r.d.emit(&proto.UserEcho{ID: "m1", Content: "read /etc/hosts"}, &proto.Turn{Kind: "user"},
 		&proto.ToolCall{CallID: "c1", Tool: "file_read", Args: map[string]any{"path": "/etc/hosts"}},

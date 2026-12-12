@@ -81,6 +81,9 @@ type Service struct {
 	// resuming are the saved sessions a Create is resuming now, by id, each
 	// closed when that Create ends (create). Guarded by mu.
 	resuming map[string]chan struct{}
+	// resumed is closed when the start's resumeFlagged has run: a test
+	// waits on it before it says a session was not woken.
+	resumed chan struct{}
 }
 
 // New opens the registry in dir, loading the sessions it lists. Their engines
@@ -89,7 +92,7 @@ func New(dir string, spawner Spawner) (*Service, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("dund: %w", err)
 	}
-	s := &Service{dir: dir, spawner: spawner, sessions: map[string]*session{}, done: make(chan struct{}),
+	s := &Service{dir: dir, spawner: spawner, sessions: map[string]*session{}, done: make(chan struct{}), resumed: make(chan struct{}),
 		peerDone: loadPeerDone(dir), boxes: loadBoxes(dir, time.Now())}
 	s.up.init()
 	sched, err := loadScheduler(filepath.Join(dir, "schedule.json"), time.Now)
@@ -161,7 +164,10 @@ func New(dir string, spawner Spawner) (*Service, error) {
 		}
 	}
 	go s.reapIdle()
-	go s.resumeFlagged()
+	go func() {
+		defer close(s.resumed)
+		s.resumeFlagged()
+	}()
 	sched.start(s.done)
 	return s, nil
 }

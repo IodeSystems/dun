@@ -9,6 +9,7 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 func guardPlan(t *testing.T) *Harness {
@@ -33,10 +34,15 @@ func two(h *Harness) string {
 // (after each call) then sees the edit one call later.
 func bash(t *testing.T, h *Harness, cmd, want string) string {
 	out := fileCall(t, h, "bash", map[string]any{"command": cmd})
-	for i := 0; i < 40 && !strings.Contains(out, want); i++ {
-		time.Sleep(50 * time.Millisecond)
+	i := 0
+	testwait.Within(10*time.Second, func() bool {
+		if strings.Contains(out, want) {
+			return true
+		}
 		out += fileCall(t, h, "bash", map[string]any{"command": fmt.Sprintf("true # poll %d", i)})
-	}
+		i++
+		return false
+	})
 	return out
 }
 
@@ -96,12 +102,7 @@ func childOn(t *testing.T, h *Harness) *Harness {
 	if out, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
 		t.Fatalf("agent run: %q %q", out, msg)
 	}
-	for i := 0; h.currentPlan().Get("1").Result == ""; i++ {
-		if i == 200 {
-			t.Fatal("the child's report was not saved")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testwait.Until(t, "the child's report saved", 10*time.Second, func() bool { return h.currentPlan().Get("1").Result != "" })
 	sa := h.agentByID(1)
 	sa.mu.Lock()
 	defer sa.mu.Unlock()

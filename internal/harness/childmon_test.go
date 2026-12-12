@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/heartbeat"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // shortChildJobPoll makes a child waiting on its jobs look at them often.
@@ -39,14 +40,21 @@ func TestChildMon_QuietJobKeepsChildWaiting(t *testing.T) {
 			t.Errorf("waiting-job with no wait_since: %+v", a)
 		}
 	}
-	time.Sleep(500 * time.Millisecond) // ten polls
-	if st, _, _, _ := sa.snapshot(); st != agentRunning {
-		t.Fatalf("a quiet job settled the child: %s", st)
-	}
-	waitIdle(t, sa)
 	sa.mu.Lock()
 	ch := sa.h
 	sa.mu.Unlock()
+	// Polled every 50ms for as long as the job runs, the child stays
+	// running. The state is read before the job: a child settled while the
+	// job was still running after that is a quiet job that settled it.
+	testwait.Until(t, "the job's end", 15*time.Second, func() bool {
+		st, _, _, _ := sa.snapshot()
+		live := ch.BackgroundRunning() > 0
+		if live && st != agentRunning {
+			t.Fatalf("a quiet job settled the child: %s", st)
+		}
+		return !live
+	})
+	waitIdle(t, sa)
 	if n := ch.BackgroundRunning(); n != 0 {
 		t.Errorf("settled with %d jobs running", n)
 	}
@@ -121,7 +129,14 @@ func TestChildMon_IdleOpenNudgeThenParent(t *testing.T) {
 	sa := h.agentByID(1)
 	const wake = "[agents] step 1: child 1 is idle, and the step is still open"
 	wait(t, "the parent woken", func() bool { return strings.Contains(queuedText(h), wake) })
-	time.Sleep(600 * time.Millisecond) // four more intervals: nothing more
+	// Woken, the monitor is done for this episode: its clock is stopped
+	// and will not be armed again (idleOpenArm) until a tell ends it.
+	sa.mu.Lock()
+	timer, phase := sa.idleTimer, sa.idlePhase
+	sa.mu.Unlock()
+	if timer != nil || phase < 2 {
+		t.Fatalf("after the wake: timer %v, phase %d", timer != nil, phase)
+	}
 	if n := strings.Count(queuedText(h), wake); n != 1 {
 		t.Errorf("parent woken %d times, want 1", n)
 	}
@@ -142,7 +157,8 @@ func TestChildMon_IdleOpenNudgeThenParent(t *testing.T) {
 // A closed step is not the monitor's: no nudge, no wake.
 func TestChildMon_ClosedStepNotNudged(t *testing.T) {
 	parallel(t)
-	h, _ := harness(t, func(c *Config) { c.Waits.IdleOpen = 100 * time.Millisecond })
+	// The clock never ends by itself here: the test ends it, after the close.
+	h, _ := harness(t, func(c *Config) { c.Waits.IdleOpen = time.Hour })
 	run := h.cfg.Client.(*scriptRunner)
 	ctlCall(t, h, h.control.token, "plan.add", map[string]any{"title": "c", "effort": "low", "agent": "sub", "done_when": "x"})
 	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
@@ -150,10 +166,23 @@ func TestChildMon_ClosedStepNotNudged(t *testing.T) {
 	}
 	sa := h.agentByID(1)
 	waitIdle(t, sa)
+	wait(t, "the idle child's clock", func() bool {
+		sa.mu.Lock()
+		defer sa.mu.Unlock()
+		return sa.idleTimer != nil
+	})
 	if _, msg := ctlCall(t, h, h.control.token, "plan.close", map[string]any{"id": "1", "account": "x held"}); msg != "" {
 		t.Fatal(msg)
 	}
-	time.Sleep(400 * time.Millisecond)
+	// The clock's end, as a timer that ran out (or escaped the close's
+	// stop) would call it.
+	sa.idleOpenFire()
+	sa.mu.Lock()
+	phase := sa.idlePhase
+	sa.mu.Unlock()
+	if phase != 0 {
+		t.Errorf("the monitor acted on a closed step: phase %d", phase)
+	}
 	if n := run.calls(); n != 1 {
 		t.Errorf("child rounds %d, want 1", n)
 	}

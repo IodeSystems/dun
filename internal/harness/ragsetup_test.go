@@ -10,6 +10,7 @@ import (
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/dun/internal/mcpserver"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // fakeRagCaps is raglit's capability list (cmd/raglit/doctorreport.go) with
@@ -92,15 +93,17 @@ func startRagSetup(t *testing.T, mode string, client agent.LLMRunner) (*Harness,
 
 func docsSetup(t *testing.T, h *Harness) *SetupReport {
 	t.Helper()
-	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	var r *SetupReport
+	testwait.Until(t, "the setup report", 15*time.Second, func() bool {
 		for _, st := range h.Servers() {
 			if st.ID == mcpserver.ServerDocs && st.Setup != nil {
-				return st.Setup
+				r = st.Setup
+				return true
 			}
 		}
-	}
-	t.Fatal("no setup report")
-	return nil
+		return false
+	})
+	return r
 }
 
 // Semantic search off, with a provider to pick from: one quiet line, once

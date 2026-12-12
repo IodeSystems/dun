@@ -82,7 +82,10 @@ func TestUpgradeQueuesAutomaticMessagesAndNotTheHumans(t *testing.T) {
 	waitRecord(t, sp, "user "+idle+": slow")
 	is, _ := svc.Get(alice, idle)
 	waitFor(t, func() bool { return len(is.waiting()) == 1 })
-	time.Sleep(5 * upgradePoll)
+	// The loop looks twice more; whatever went to the engines is there.
+	upgradePasses(t, svc, 2)
+	engineSynced(t, svc, sp, idle)
+	engineSynced(t, svc, sp, worker)
 	if n := count(sp, "user "+idle+": from a program") + count(sp, "user "+worker+": build it"); n != 0 {
 		t.Fatalf("an automatic message was delivered while pending: %q", sp.received())
 	}
@@ -96,10 +99,11 @@ func TestUpgradeQueuesAutomaticMessagesAndNotTheHumans(t *testing.T) {
 	_ = svc.Send(alice, busy, proto.NewCommand("", &proto.User{Content: "finish"}))
 	_ = svc.Send(alice, idle, proto.NewCommand("", &proto.User{Content: "finish"}))
 	sp2 := &fakeSpawner{}
-	restartInto(t, svc, dir, sp2)
+	svc2 := restartInto(t, svc, dir, sp2)
 	waitRecord(t, sp2, "user "+idle+": from a program")
 	waitRecord(t, sp2, "user "+worker+": build it") // kept although nothing was asked in it yet
-	time.Sleep(50 * time.Millisecond)
+	startResumed(t, svc2)
+	engineSynced(t, svc2, sp2, worker)
 	if n := count(sp2, "user "+worker+": build it"); n != 1 {
 		t.Fatalf("sent %d times", n)
 	}
@@ -240,12 +244,13 @@ func TestUpgradeContinuesACutTurnOnce(t *testing.T) {
 	_ = svc2.UpgradeNow()
 
 	sp3 := &fakeSpawner{}
-	restartInto(t, svc2, dir, sp3)
+	svc3 := restartInto(t, svc2, dir, sp3)
 	note := waitRecord(t, sp3, "notice "+id+": ")
 	if !strings.Contains(note, "dund restarted into build v3") || !strings.Contains(note, "not continued automatically") {
 		t.Fatalf("note: %q", note)
 	}
-	time.Sleep(50 * time.Millisecond)
+	startResumed(t, svc3)
+	engineSynced(t, svc3, sp3, id)
 	if n := count(sp3, "user "+id); n != 0 {
 		t.Fatalf("woken again: %q", sp3.received())
 	}

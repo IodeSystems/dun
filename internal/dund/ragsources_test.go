@@ -3,6 +3,7 @@ package dund
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,12 +25,20 @@ func TestSourceGate(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(proj, "dun.json"), []byte(`{"rag":{"sources":{"docs":false,"memory":false}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	gate := SourceGate(nil, h)
+	// The gate's clock, moved by the test: past the TTL without sleeping it.
+	var mu sync.Mutex
+	clock := time.Now()
+	now := func() time.Time { mu.Lock(); defer mu.Unlock(); return clock }
+	advance := func(d time.Duration) { mu.Lock(); clock = clock.Add(d); mu.Unlock() }
+	gate := sourceGate(nil, h, now)
 	if gate("alpha", "docs") {
 		t.Fatal("no directory known and the user file silent: on")
 	}
 	h.NoteRoot("alpha", proj)
-	time.Sleep(sourceGateTTL + 50*time.Millisecond) // the first answer was kept
+	if gate("alpha", "docs") {
+		t.Fatal("the first answer was not kept for its TTL")
+	}
+	advance(sourceGateTTL + 50*time.Millisecond) // the first answer was kept
 	for ix, want := range map[string]bool{"docs": true, "memories": true, "strategies": true, "code": false, "sessions": false, "nope": false} {
 		if got := gate("alpha", ix); got != want {
 			t.Errorf("%s off = %v, want %v", ix, got, want)
@@ -42,7 +51,7 @@ func TestSourceGate(t *testing.T) {
 	if _, err := mcpserver.EditUserRag(func(c *mcpserver.RagConfig) { c.Sources = map[string]bool{"sessions": false} }); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(sourceGateTTL + 50*time.Millisecond)
+	advance(sourceGateTTL + 50*time.Millisecond)
 	if !gate("beta", "sessions") || !gate("alpha", "sessions") {
 		t.Error("global sessions off")
 	}

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/iodesystems/dun/internal/dunconfig"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,6 +15,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/iodesystems/dun/internal/dunconfig"
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/dun/internal/fsutil"
@@ -141,6 +142,10 @@ type subAgent struct {
 	idlePhase   int
 	idleTimer   *time.Timer
 	idleNudging bool
+
+	// tellWaits, when set (tests only), is called as a tell begins to wait
+	// for the run's settle (tellInput): the moment a test settles it.
+	tellWaits func()
 
 	// A person reading this child's conversation (AgentWatch): its entries
 	// are forwarded while watchers > 0, from after watchFrom (the store seq
@@ -1081,6 +1086,12 @@ func (s *subAgent) tellInput(in UserInput) string {
 		}
 		// Between the run's settle at the gate and its settle here: the next
 		// run takes it.
+		s.mu.Lock()
+		waits := s.tellWaits
+		s.mu.Unlock()
+		if waits != nil {
+			waits()
+		}
 		select {
 		case <-done:
 		case <-time.After(10 * time.Second):

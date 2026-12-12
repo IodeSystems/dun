@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // The cobrowsing tests run a real headless browser (FindBrowser's: on
@@ -152,19 +154,17 @@ func (v *viewer) until(what string, f func(viewerOut) bool) viewerOut {
 func poll(t *testing.T, w *bwin, expr, want string) {
 	t.Helper()
 	var last string
-	for i := 0; i < 100; i++ {
+	if !testwait.Within(0, func() bool {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
 		v, err := w.eval(ctx, expr)
-		cancel()
 		if err == nil {
 			last = jsonString(v)
-			if last == want {
-				return
-			}
 		}
-		time.Sleep(100 * time.Millisecond)
+		return err == nil && last == want
+	}) {
+		t.Fatalf("%s: %q, want %q", expr, last, want)
 	}
-	t.Fatalf("%s: %q, want %q", expr, last, want)
 }
 
 func TestBrowserWindow(t *testing.T) {
@@ -412,24 +412,20 @@ type askView struct{ ID, Kind, Origin, Detail string }
 
 func waitAsk(t *testing.T, w *bwin, kind, choice string) askView {
 	t.Helper()
-	for i := 0; i < 200; i++ {
+	var a *bask
+	testwait.Until(t, "a "+kind+" question", 0, func() bool {
 		w.mu.Lock()
-		var a *bask
+		defer w.mu.Unlock()
 		if len(w.asks) > 0 {
 			a = w.asks[0]
 		}
-		w.mu.Unlock()
-		if a != nil {
-			if a.Kind != kind {
-				t.Fatalf("asked %s, want %s", a.Kind, kind)
-			}
-			w.answer(a.ID, choice)
-			return askView{ID: a.ID, Kind: a.Kind, Origin: a.Origin, Detail: a.Detail}
-		}
-		time.Sleep(50 * time.Millisecond)
+		return a != nil
+	})
+	if a.Kind != kind {
+		t.Fatalf("asked %s, want %s", a.Kind, kind)
 	}
-	t.Fatalf("no %s question", kind)
-	return askView{}
+	w.answer(a.ID, choice)
+	return askView{ID: a.ID, Kind: a.Kind, Origin: a.Origin, Detail: a.Detail}
 }
 
 func TestBrowserMCP(t *testing.T) {

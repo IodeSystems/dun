@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -70,21 +71,16 @@ func TestSearchDoesNotWaitForIngestAdmission(t *testing.T) {
 	// is held by the model: the channel's own count, not a quiet interval.
 	// The wait used to be "held stopped growing for 300ms", which a late
 	// request could break (i_1m8a2s3394vz0513xc8knq, 2026-12-07).
-	deadline := time.Now().Add(20 * time.Second)
-	for {
-		full := false
+	full := func() bool {
 		for _, c := range h.models.Channels.Stats() {
 			if c.Model == "nomic-embed-text" {
-				full = c.InFlight > 0 && c.InFlight >= c.Width && int(held.Load()) == c.InFlight
+				return c.InFlight > 0 && c.InFlight >= c.Width && int(held.Load()) == c.InFlight
 			}
 		}
-		if full {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("ingest admission never filled with held calls: held %d, channels %+v", held.Load(), h.models.Channels.Stats())
-		}
-		time.Sleep(5 * time.Millisecond)
+		return false
+	}
+	if !testwait.Within(20*time.Second, full) {
+		t.Fatalf("ingest admission never filled with held calls: held %d, channels %+v", held.Load(), h.models.Channels.Stats())
 	}
 	// The admission is full: an ingest-path embed call waits for a slot and
 	// never reaches the model.

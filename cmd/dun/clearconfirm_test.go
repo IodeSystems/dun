@@ -10,6 +10,7 @@ import (
 
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -81,9 +82,7 @@ func clearRigPlan(t *testing.T, exec, plan bool) (*engineRig, *clearRunner) {
 	// this runs before the engine closes and the TempDir goes.
 	t.Cleanup(func() {
 		g.h.StopJobsForClear("user")
-		for end := time.Now().Add(5 * time.Second); len(g.h.RunningJobs()) > 0 && time.Now().Before(end); {
-			time.Sleep(10 * time.Millisecond)
-		}
+		testwait.Within(5*time.Second, func() bool { return len(g.h.RunningJobs()) == 0 })
 	})
 	g.waitFor("ready", isType("ready"))
 	g.send(&proto.User{Content: "the old task"})
@@ -182,17 +181,20 @@ func TestEngineClearStopAndDrop(t *testing.T) {
 	g, r := clearRig(t, true)
 	g.slash("clear drop")
 	g.waitFor("reset", isType("reset"))
-	deadline := time.Now().Add(5 * time.Second)
-	for len(g.h.RunningJobs()) > 0 {
-		if time.Now().After(deadline) {
-			t.Fatal("a stopped job still runs")
-		}
-		time.Sleep(20 * time.Millisecond)
+	// The job's end: once it is done, its completion notice, had it said
+	// one, is queued, and the new turn below would carry it.
+	done, ok := g.h.JobDone(1)
+	if !ok {
+		t.Fatal("no job #1")
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a stopped job still runs")
 	}
 	if items := g.h.ClearItems(); len(items) != 0 {
 		t.Errorf("dropped items remain: %+v", items)
 	}
-	time.Sleep(100 * time.Millisecond) // the kill's notice, if one were sent
 	g.send(&proto.User{Content: "the new task"})
 	g.waitFor("the new turn's done", isType("done"))
 	got := r.last()

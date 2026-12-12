@@ -33,7 +33,9 @@ VERSION := $(shell git -C $(SRCDIR) describe --tags --always --dirty 2>/dev/null
 LDFLAGS := -X main.version=$(VERSION) -X main.srcDir=$(SRCDIR)
 # The toolchains `make doctor FIX=1` installs come first, ahead of a distro
 # node built without TypeScript support (tools/doctor.sh).
-export PATH := $(foreach d,/usr/local/node/bin /usr/local/go/bin,$(if $(wildcard $(d)),$(d):))$(PATH)
+# (foreach leaves a space between and before its words: " b:" is not the
+# directory b, so go was found only when it was on PATH already.)
+export PATH := $(subst : ,:,$(strip $(foreach d,/usr/local/node/bin /usr/local/go/bin,$(if $(wildcard $(d)),$(d):))))$(PATH)
 
 GOBIN   := $(shell go env GOBIN 2>/dev/null)
 ifeq ($(GOBIN),)
@@ -47,7 +49,7 @@ DUN_BIN := $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/dun/dun
 # Where `make web` installs the built client that dund serves (--web-root).
 WEB_ROOT := $(if $(XDG_DATA_HOME),$(XDG_DATA_HOME),$(HOME)/.local/share)/dun/web
 
-.PHONY: doctor fresh-build build install install-launcher run test test-fixtures test-clients test-desk test-pinned test-changed test-pkg test-list clean schema web ux webapp desk dun-acp notices dist tag stage release sign-release site site-push
+.PHONY: doctor fresh-build build install install-launcher run test test-fixtures test-clients test-desk test-pinned test-pinned-all test-changed test-pkg test-list clean schema web ux webapp desk dun-acp notices dist tag stage release sign-release site site-push
 
 doctor: ## check the toolchain to build and test, each tool run, not just found; FIX=1 installs it (apt or brew); RELEASE=1 adds the release and site tools (tools/doctor.sh)
 	@tools/doctor.sh $(if $(FIX),--fix) $(if $(RELEASE),--release)
@@ -78,33 +80,63 @@ install-launcher: ## put the self-rebuilding launcher on PATH (dun is always the
 run: ## build + launch the TUI
 	go run -ldflags "$(LDFLAGS)" ./cmd/dun -tui
 
-# Test fixtures: binaries tests run but do not build (a test builds no
-# binary). internal/acpgw's fake dun (testdata/fakedun) as release builds of
-# two versions and as a source build, so its build information is a real
-# one's. test, test-changed and test-pkg make them first; a test whose
-# fixture is missing skips, saying to run this (fails in CI).
-FIXTURES := internal/acpgw/testdata/bin
-FAKEDUN  := internal/acpgw/testdata/fakedun
-test-fixtures: $(FIXTURES)/dun-v0.19.0 $(FIXTURES)/dun-v0.20.3 $(FIXTURES)/dun-source ## build the binaries tests run (internal/acpgw/testdata/bin)
+# The binaries the tests run. A test does not build one (Carl, 2026-12-11:
+# "We should NOT build binaries in test. Running a binary for artifact
+# conformance seems normal."): tools/testfixtures builds them into
+# DUN_TEST_FIXTURES, and a test waits there for the one it runs
+# (internal/testfixture). Every target below that runs go test builds them
+# AT THE SAME TIME as go test, not before it: the builds (dun five times,
+# mostly links, and the small fake modules) take 25 s under load, and a
+# package that runs none never waits for them; one that does waits only for
+# its own. The dir is marked "being built" (.building) first, so a test
+# that starts before the build does and finds its fixture stale waits
+# instead of failing; if the build cannot even start, the mark goes and the
+# tests fail at once. The dir is NOT cleared: a rebuild that comes out the
+# same leaves the fixture and its .ok as they were, mtimes too, and a test
+# that finds its fixture fresh (its .ok newer than the Go source, the same
+# toolchain) reads only those, so go test's cache, which keys a result on
+# the files a test read, keeps it: a second make test with no change shows
+# those packages (cached).
+# make test-fixtures alone is for a plain go test (RACE=1 adds the -race
+# builds a go test -race asks for).
+export DUN_TEST_FIXTURES ?= $(SRCDIR)/tmp/testfixtures
+FIXTURES_MARK := mkdir -p "$(DUN_TEST_FIXTURES)" && echo starting > "$(DUN_TEST_FIXTURES)/.building"
+FIXTURES_BUILD := go run ./tools/testfixtures -dir "$(DUN_TEST_FIXTURES)" $(if $(RACE),-race) || { rm -f "$(DUN_TEST_FIXTURES)/.building"; false; }
 
-$(FIXTURES)/dun-v%: $(FAKEDUN)/main.go
-	@mkdir -p $(FIXTURES)
-	CGO_ENABLED=0 go build -trimpath -buildvcs=false -tags release -ldflags "-X main.version=v$*" -o $@ ./$(FAKEDUN)
+test-fixtures: ## build the binaries the tests run into DUN_TEST_FIXTURES (default tmp/testfixtures; RACE=1 adds the -race ones)
+	@$(FIXTURES_MARK)
+	$(FIXTURES_BUILD)
 
-$(FIXTURES)/dun-source: $(FAKEDUN)/main.go
-	@mkdir -p $(FIXTURES)
-	CGO_ENABLED=0 go build -buildvcs=false -ldflags "-X main.version=v0.19.0-27-gabcdef1 -X main.srcDir=/the/checkout" -o $@ ./$(FAKEDUN)
+# make test: the steps run side by side (tools/parallel.sh), and go test
+# runs the packages whose serial tests are the long pole in shards
+# (tools/gotest.sh: SHARDS=… to change, SHARDS= for plain go test ./...).
+# docs/notes/test-times.md has the timings and the reasons.
+# tools/two-worktrees.sh is the D4 guard (two worktrees run a package's
+# tests at once and both pass): it runs go test, so it is a step here, not a
+# test (docs/notes/two-worktree-suite-guard.md).
+test: ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own module), and the two-worktree guard
+	@$(FIXTURES_MARK)
+	tools/parallel.sh '$(FIXTURES_BUILD)' 'go build ./...' 'go vet ./...' 'GOOS=darwin go vet ./...' \
+	  tools/gotest.sh 'cd tools/ttyrec && go vet ./... && go test ./...' tools/two-worktrees.sh
 
-test: test-fixtures ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own module)
-	go build ./... && go vet ./... && GOOS=darwin go vet ./... && go test ./...
-	cd tools/ttyrec && go vet ./... && go test ./...
+# make test-pinned: the tests that can reach the tools release/deps.json pins,
+# against those pins, not the ones on this box. tools/pinned-tools.sh downloads
+# them for this os/arch into $(XDG_CACHE_HOME or ~/.cache)/dun/pinned
+# (sha256-checked, cached) and exports DUN_POLY_LSP_MCP and DUN_RAGLIT; not
+# PATH (--no-path): dun finds its tools by those two, and a changed PATH would
+# be a new test-cache key for every test that runs a command.
+# Only the packages whose tests import the code that resolves or runs the tools
+# are tested (tools/pinned-pkgs.sh); the build, the vets and the other packages
+# do not change with the pins, and make test ran them. make test-pinned-all is
+# the whole of make test under the pins, as CI runs it.
+# The local gate before a merge is make test-changed and make test-pinned;
+# CI's full run on the tagged commit is the last check (docs/notes/test-times.md).
+# Needs jq, curl, sha256sum, tar.
+test-pinned: ## the packages that reach the pinned tools, against the release/deps.json pins (before a merge or release)
+	@$(FIXTURES_MARK)
+	eval "$$(tools/pinned-tools.sh --no-path)" && tools/parallel.sh '$(FIXTURES_BUILD)' 'PKGS="$$(tools/pinned-pkgs.sh)" tools/gotest.sh'
 
-# make test-pinned: make test against the tools release/deps.json pins, not the
-# ones on this box. tools/pinned-tools.sh downloads them for this os/arch into
-# $(XDG_CACHE_HOME or ~/.cache)/dun/pinned (sha256-checked, cached) and exports
-# DUN_POLY_LSP_MCP, DUN_RAGLIT and PATH. CI runs the same script.
-# Run it before a merge or release. Needs jq, curl, sha256sum, tar.
-test-pinned: ## make test against the tools release/deps.json pins (before a merge or release)
+test-pinned-all: ## make test, all of it, against the release/deps.json pins (what CI runs)
 	eval "$$(tools/pinned-tools.sh)" && $(MAKE) test
 
 # make test-clients: mcpx conformance. Go replays the call fixtures and the
@@ -118,15 +150,19 @@ test-clients: ## mcpx conformance: fixtures, Python + JS runtimes, generated-mod
 test-desk: ## dun-acp's desk (desk/): type check and unit tests (pnpm, node)
 	cd desk && pnpm install --frozen-lockfile && pnpm run typecheck && pnpm run test
 
-# While working: test only what a change touches (tools/test-changed.sh).
-# Run the full `make test` once, before a merge.
+# While working, and as the local gate before a merge (with make test-pinned):
+# test only what a change touches (tools/test-changed.sh), then the tests the
+# change adds or edits again with -count=5, to meet a flake before main does.
+# The full make test is CI's, on the tagged commit (docs/notes/test-times.md).
 BASE ?= main
-test-changed: test-fixtures ## test the packages changed vs BASE (default main) and the packages that import them
-	BASE=$(BASE) tools/test-changed.sh
+test-changed: ## test the packages changed vs BASE (default main) and the packages that import them; new or changed tests -count=5
+	@$(FIXTURES_MARK)
+	tools/parallel.sh '$(FIXTURES_BUILD)' 'BASE=$(BASE) tools/test-changed.sh'
 
 P ?= ./...
-test-pkg: test-fixtures ## test the packages P names (P=./internal/tui/...), make test's flags
-	go test $(P)
+test-pkg: ## test the packages P names (P=./internal/tui/...), make test's flags
+	@$(FIXTURES_MARK)
+	tools/parallel.sh '$(FIXTURES_BUILD)' 'go test $(P)'
 
 test-list: ## list every test in the corpus: Go, Python under examples/, jest under mobile/ (tools/testlist)
 	@go run ./tools/testlist

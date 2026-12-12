@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // testDund is one dund's peer side: its own state dir, and /peer on a real
@@ -72,13 +74,8 @@ func (d *testDund) listen(addr string) {
 	d.t.Helper()
 	var ln net.Listener
 	var err error
-	for range 50 { // a port just let go may take a moment to bind again
-		if ln, err = net.Listen("tcp", addr); err == nil {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if err != nil {
+	// A port just let go may take a moment to bind again.
+	if !testwait.Within(5*time.Second, func() bool { ln, err = net.Listen("tcp", addr); return err == nil }) {
 		d.t.Fatal(err)
 	}
 	mux := http.NewServeMux()
@@ -100,14 +97,7 @@ func (d *testDund) restart() {
 
 func eventually(t *testing.T, what string, f func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		if f() {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("timed out waiting for %s", what)
+	testwait.Until(t, what, 10*time.Second, f)
 }
 
 func state(m *Manager, name string) string {

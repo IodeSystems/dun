@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/proto"
 )
@@ -113,16 +112,18 @@ func TestCreateOrReuseIsAtomic(t *testing.T) {
 // The claim lapses: a client that never subscribed does not keep the session
 // from the next one for good.
 func TestCreateOrReuseClaimLapses(t *testing.T) {
-	old := reuseHold
-	reuseHold = 50 * time.Millisecond
-	t.Cleanup(func() { reuseHold = old })
 	svc, _, _ := newSvc(t)
 	ws := t.TempDir()
 	first, _, _ := svc.CreateOrReuse(alice, ws, nil)
 	if id, reused, _ := svc.CreateOrReuse(alice, ws, nil); reused || id == first {
 		t.Fatalf("within the hold: got %q reused=%v", id, reused)
 	}
-	time.Sleep(60 * time.Millisecond)
+	// The hold passes: each claim is reuseHold older.
+	for _, ses := range svc.all() {
+		ses.mu.Lock()
+		ses.claimed = ses.claimed.Add(-reuseHold)
+		ses.mu.Unlock()
+	}
 	if id, reused, _ := svc.CreateOrReuse(alice, ws, nil); !reused {
 		t.Fatalf("after the hold: got %q reused=%v", id, reused)
 	}

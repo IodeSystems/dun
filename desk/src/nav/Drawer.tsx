@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as store from "../store";
 import { drawerSettle } from "./model";
 import { NavModes } from "./modes";
+import { InstallRow, useInstallOffer } from "./NavEnds";
 
 const START = 10; // px sideways before a touch is a swipe, not a tap or a scroll
 
@@ -74,6 +75,7 @@ export function Drawer({ open, onOpen, onClose }: { open: boolean; onOpen: () =>
   const swiped = useRef(false); // closed by a swipe: already out of sight, no slide out
   const auth = store.useStore((s) => s.auth);
   const host = store.useStore((s) => s.host);
+  const offer = useInstallOffer();
   const width = () => panel.current?.offsetWidth || Math.min(340, innerWidth * 0.86);
 
   // Opening moves the focus into the drawer (a modal dialog); closing
@@ -151,6 +153,7 @@ export function Drawer({ open, onOpen, onClose }: { open: boolean; onOpen: () =>
               </button>
             </div>
             <NavModes variant="drawer" onDone={onClose} />
+            <InstallRow offer={offer} className="pDrawerFoot" />
             {auth.session && (
               <div className="pDrawerFoot">
                 <span className="muted small">{auth.email}</span>

@@ -14,6 +14,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/dund"
 	"github.com/iodesystems/dun/internal/dundapi"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 func setup(t *testing.T) (*httptest.Server, string, *dund.Service) {
@@ -120,9 +121,19 @@ func TestEventsWait(t *testing.T) {
 	srv, tok, _ := setup(t)
 	_, m := call(t, srv, tok, "POST", "/api/v1/sessions", map[string]any{"workspace": t.TempDir()})
 	id := m["id"].(string)
-	time.Sleep(100 * time.Millisecond)
-	_, m = call(t, srv, tok, "GET", "/api/v1/sessions/"+id+"/events?after=0", nil)
-	last := jsonNum(m["last"].(float64))
+	// The fake's startup events end with ready: past it, nothing new comes.
+	var last string
+	testwait.Until(t, "the session's ready event", 0, func() bool {
+		_, m = call(t, srv, tok, "GET", "/api/v1/sessions/"+id+"/events?after=0", nil)
+		evs, _ := m["events"].([]any)
+		for _, e := range evs {
+			if e.(map[string]any)["type"] == "ready" {
+				last = jsonNum(m["last"].(float64))
+				return true
+			}
+		}
+		return false
+	})
 	start := time.Now()
 	_, m = call(t, srv, tok, "GET", "/api/v1/sessions/"+id+"/events?after="+last+"&wait=1", nil)
 	if d := time.Since(start); d < 900*time.Millisecond || d > 3*time.Second {

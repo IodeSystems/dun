@@ -18,6 +18,7 @@ import (
 	"github.com/iodesystems/dun/internal/dund"
 	"github.com/iodesystems/dun/internal/dundapi"
 	"github.com/iodesystems/dun/internal/dundpeer"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -110,12 +111,12 @@ func TestConnectAndPairCommands(t *testing.T) {
 	go func() { done <- peerAsk(la, out, proto.DundPeer{Op: "connect", Arg: bAddr}, nil) }()
 	codeRE := regexp.MustCompile(`code: ([A-Z0-9]{3}-[A-Z0-9]{3}-[A-Z0-9]{4})`)
 	var code string
-	for deadline := time.Now().Add(10 * time.Second); code == "" && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	if !testwait.Within(10*time.Second, func() bool {
 		if m := codeRE.FindStringSubmatch(out.String()); m != nil {
 			code = m[1]
 		}
-	}
-	if code == "" {
+		return code != ""
+	}) {
 		t.Fatalf("no code shown: %q", out.String())
 	}
 	select {
@@ -152,16 +153,15 @@ func TestConnectAndPairCommands(t *testing.T) {
 		peer string
 	}{{la, "basalt"}, {lb, "anvil"}} {
 		var s string
-		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		connected := regexp.MustCompile(c.peer + `\s+\S+\s+connected`)
+		if !testwait.Within(5*time.Second, func() bool {
 			o := &syncBuf{}
 			if err := peerAsk(c.l, o, proto.DundPeer{Op: "peers"}, nil); err != nil {
 				t.Fatal(err)
 			}
-			if s = o.String(); regexp.MustCompile(c.peer + `\s+\S+\s+connected`).MatchString(s) {
-				break
-			}
-		}
-		if !strings.Contains(s, "connected") {
+			s = o.String()
+			return connected.MatchString(s)
+		}) && !strings.Contains(s, "connected") {
 			t.Fatalf("peers: %s", s)
 		}
 	}
@@ -240,11 +240,12 @@ func TestDundSlashCommandConnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	var peers string
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if peers = run(fmt.Sprintf("p%d", time.Now().UnixNano()), "dund peers"); regexp.MustCompile(`basalt\s+\S+\s+connected`).MatchString(peers) {
-			t.Logf("/dund peers:\n%s", peers)
-			return
-		}
+	if testwait.Within(10*time.Second, func() bool {
+		peers = run(fmt.Sprintf("p%d", time.Now().UnixNano()), "dund peers")
+		return regexp.MustCompile(`basalt\s+\S+\s+connected`).MatchString(peers)
+	}) {
+		t.Logf("/dund peers:\n%s", peers)
+		return
 	}
 	t.Fatalf("/dund peers after the pairing:\n%s", peers)
 }

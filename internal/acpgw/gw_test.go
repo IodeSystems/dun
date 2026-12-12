@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -49,11 +51,17 @@ func TestMain(m *testing.M) {
 		}
 		if v == "hang" {
 			_, _ = io.Copy(io.Discard, os.Stdin) // reads, never answers (detect_test.go)
-			time.Sleep(time.Hour)
+			hang := make(chan os.Signal, 1)      // and stays until killed: no signal comes
+			signal.Notify(hang, syscall.SIGUSR2)
+			<-hang
 			return
 		}
 		fakeAgent()
 		return
+	}
+	// The fake dun fixtures run this binary as their agent (updates_test.go).
+	if self, err := os.Executable(); err == nil {
+		os.Setenv("ACPGW_FAKE_DUN_AGENT", self)
 	}
 	os.Exit(m.Run())
 }
@@ -666,7 +674,7 @@ func TestTwoDesks(t *testing.T) {
 }
 
 func TestAgentExit(t *testing.T) {
-	s, hs := newTestServer(t)
+	_, hs := newTestServer(t)
 	d := dial(t, hs)
 	d.init()
 	sid := d.newSession()
@@ -675,18 +683,9 @@ func TestAgentExit(t *testing.T) {
 	if g.Error == nil {
 		t.Fatalf("a prompt the agent died on: %s", g.Result)
 	}
+	// Sent once the gateway has let the process go (agent.go's exited).
 	d.until("agent_exited", isMethod(noteAgentExited))
 	// The next initialize starts it again.
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		s.agents["fake"].mu.Lock()
-		gone := s.agents["fake"].proc == nil
-		s.agents["fake"].mu.Unlock()
-		if gone || time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
 	d2 := dial(t, hs)
 	d2.init()
 	d2.newSession()
@@ -778,6 +777,34 @@ func TestRealAgent(t *testing.T) {
 		t.Fatalf("session/new: %s", g.Error)
 	}
 	t.Logf("session/new: %.400s (%d notifications before it)", g.Result, len(seen))
+}
+
+// The installed app's files (docs/dun-acp.md "The desk as an app") are the
+// desk's: served without the session cookie (a browser fetches the
+// manifest without credentials), the manifest as application/manifest+json
+// and revalidated.
+func TestDeskAppFiles(t *testing.T) {
+	s, hs := newTestServer(t)
+	s.Desk = fstest.MapFS{
+		"index.html":           {Data: []byte("<desk>")},
+		"manifest.webmanifest": {Data: []byte(`{"name":"dun"}`)},
+		"icon-192.png":         {Data: []byte("\x89PNG\r\n\x1a\n")},
+	}
+	for _, c := range []struct{ path, typ, cache, body string }{
+		{"/manifest.webmanifest", "application/manifest+json", "no-cache", `{"name":"dun"}`},
+		{"/icon-192.png", "image/png", "", "\x89PNG\r\n\x1a\n"},
+		{"/", "text/html; charset=utf-8", "no-cache", "<desk>"},
+	} {
+		r, err := http.Get(hs.URL + c.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(r.Body)
+		r.Body.Close()
+		if r.StatusCode != 200 || string(b) != c.body || r.Header.Get("Content-Type") != c.typ || r.Header.Get("Cache-Control") != c.cache {
+			t.Fatalf("%s: %d %q type %q cache %q", c.path, r.StatusCode, b, r.Header.Get("Content-Type"), r.Header.Get("Cache-Control"))
+		}
+	}
 }
 
 func TestLoginDesksAndFiles(t *testing.T) {

@@ -18,6 +18,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/iodesystems/dun/internal/acpsys"
 	"github.com/iodesystems/dun/internal/relay"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/internal/tunnel"
 )
 
@@ -145,13 +146,7 @@ func setup(t *testing.T) *world {
 	l := &Link{Host: h, Relay: w.relay.URL, Gateway: gw.URL, Token: "tok", Origins: []string{extraOrigin}, Logf: w.hlog.logf}
 	w.link = l
 	go func() { _ = l.Run(ctx) }()
-	deadline := time.Now().Add(5 * time.Second)
-	for !l.Up() {
-		if time.Now().After(deadline) {
-			t.Fatal("the host did not come up on the relay")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testwait.Until(t, "the host to come up on the relay", 5*time.Second, l.Up)
 	return w
 }
 
@@ -267,7 +262,7 @@ func TestThroughTheRelay(t *testing.T) {
 	// The device's connection drops; it reconnects and the session (and
 	// the WebSocket inside it) carries on, frames sent meanwhile included.
 	_ = ws.Close()
-	time.Sleep(100 * time.Millisecond)
+	testwait.Until(t, "the device's session to lose its transport", 0, func() bool { return !cl.S.Attached() })
 	_ = st.Data(false, []byte(secretMarker+" 2"))
 	id := cl.S.ID
 	w.dial(t, cl)
@@ -349,14 +344,8 @@ func TestSystemChangeThroughTunnel(t *testing.T) {
 	if status, body := req(acpsys.HOTP(secret, acpsys.TOTPCounter(w.now))); status != 200 {
 		t.Fatalf("remove: %d %s", status, body)
 	}
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		if closed, _ := cl2.S.Closed(); closed {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the removed device's session stayed open")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	testwait.Until(t, "the removed device's session to close", 3*time.Second, func() bool {
+		closed, _ := cl2.S.Closed()
+		return closed
+	})
 }

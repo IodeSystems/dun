@@ -15,6 +15,7 @@ import (
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/memory"
 	"github.com/iodesystems/dun/internal/ragd"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -74,23 +75,24 @@ func (d *dundRag) find(project, query, want string, tags ...string) {
 
 func (d *dundRag) findIn(index, project, query, want string, tags ...string) {
 	d.t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for {
+	var hits []proto.RagHit
+	if testwait.Within(30*time.Second, func() bool {
 		r, err := d.host.Search(context.Background(), proto.RagSearch{Project: project, Index: index, Query: query, Mode: "fts",
 			Filter: proto.RagFilter{Tags: tags}})
 		if err != nil {
 			d.t.Fatal(err)
 		}
+		hits = r.Hits
 		for _, h := range r.Hits {
 			if strings.Contains(h.Path, want) {
-				return
+				return true
 			}
 		}
-		if time.Now().After(deadline) {
-			d.t.Fatalf("%q in %q (tags %v): no %s after 30s: %+v", query, project, tags, want, r.Hits)
-		}
-		time.Sleep(50 * time.Millisecond)
+		return false
+	}) {
+		return
 	}
+	d.t.Fatalf("%q in %q (tags %v): no %s after 30s: %+v", query, project, tags, want, hits)
 }
 
 func (d *dundRag) none(project, query string, tags ...string) {
@@ -161,16 +163,13 @@ func TestMemoryNotesGoToDund(t *testing.T) {
 	memoryCall(t, h, map[string]any{"action": "add", "content": "The otter build is slow on Mondays."})
 	d.find(proj, "narwhal", "narwhal")
 	d.find(proj, "otter", "otter")
-	deadline := time.Now().Add(30 * time.Second)
-	for {
+	var hits []proto.RagHit
+	if !testwait.Within(30*time.Second, func() bool {
 		r, _ := d.host.Search(context.Background(), proto.RagSearch{Project: proj, Index: "memories", Query: "zebra", Mode: "fts"})
-		if len(r.Hits) == 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the note voided while dund was down is still indexed: %+v", r.Hits)
-		}
-		time.Sleep(50 * time.Millisecond)
+		hits = r.Hits
+		return len(r.Hits) == 0
+	}) {
+		t.Fatalf("the note voided while dund was down is still indexed: %+v", hits)
 	}
 }
 

@@ -33,10 +33,13 @@ func sentSlash(t *testing.T, r *rig, line string) {
 	}
 }
 
-// saidNothing fails when the agent said anything within a short wait.
+// saidNothing fails when the agent said anything for the events emitted so
+// far: the bridge handles dund's events in order and the editor gets its
+// updates in order, so once a plan emitted after them reaches the editor,
+// anything they would have said is already there.
 func saidNothing(t *testing.T, r *rig, what string) {
 	t.Helper()
-	time.Sleep(150 * time.Millisecond)
+	r.barrier()
 	for _, u := range r.ed.take() {
 		if u.AgentMessageChunk != nil {
 			t.Fatalf("%s: said %q", what, u.AgentMessageChunk.Content.Text.Text)

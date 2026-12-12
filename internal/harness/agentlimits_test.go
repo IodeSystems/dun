@@ -270,8 +270,14 @@ func TestConduct_SharedParallelByFiles(t *testing.T) {
 			if _, err := h.PlanImport(c.plan, filepath.Join(t.TempDir(), "p.md"), false); err != nil {
 				t.Fatal(err)
 			}
-			waitUntil(t, "a dispatch", func() bool { return g.calls.Load() >= 1 })
-			time.Sleep(200 * time.Millisecond) // a second dispatch, if any
+			// PlanImport settles the plan, and the conduct tick (with any
+			// tick a dispatch asks for) runs inside it: every child it
+			// dispatches exists when it returns. Each child is held in its
+			// first round, so no more come until one is opened.
+			if n := len(h.Agents()); n != int(c.want) {
+				t.Errorf("%d children dispatched, want %d", n, c.want)
+			}
+			waitUntil(t, "the dispatches", func() bool { return g.calls.Load() >= c.want })
 			if n := g.calls.Load(); n != c.want {
 				t.Errorf("%d children at once, want %d", n, c.want)
 			}

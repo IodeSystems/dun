@@ -18,6 +18,7 @@ import (
 	"github.com/iodesystems/dun/internal/enginecmd"
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/mcpserver"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -370,17 +371,11 @@ func TestEngineLoginForm_KeyStaysOut(t *testing.T) {
 	// The session's appends land after the replies: wait for them, not a
 	// fixed time (a loaded box took longer than 200ms).
 	var sess []byte
-	for end := time.Now().Add(10 * time.Second); ; {
+	testwait.Within(10*time.Second, func() bool { // at the limit, the checks below say what is missing
 		var err error
 		sess, err = os.ReadFile(filepath.Join(g.home, "s.jsonl"))
-		if err == nil && strings.Contains(string(sess), "logged in to gw") && strings.Contains(string(sess), "cancelled") {
-			break
-		}
-		if time.Now().After(end) {
-			break // the checks below say what is missing
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+		return err == nil && strings.Contains(string(sess), "logged in to gw") && strings.Contains(string(sess), "cancelled")
+	})
 	g.mu.Lock()
 	stream := strings.Join(g.lines, "\n")
 	g.mu.Unlock()
