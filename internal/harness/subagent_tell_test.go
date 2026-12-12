@@ -6,7 +6,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/agentkit/llm"
 )
@@ -125,10 +124,10 @@ func TestSubAgent_TellAfterIntakeShutStartsTheNextRun(t *testing.T) {
 	sa.startRunLocked()
 	sa.mu.Unlock()
 	sa.harness().Gate().End() // the run settled at its gate (work)
-	go func() {
-		time.Sleep(20 * time.Millisecond)
-		sa.settle(agentIdle)
-	}()
+	// The run settles here once the tell waits for it.
+	sa.mu.Lock()
+	sa.tellWaits = func() { go sa.settle(agentIdle) }
+	sa.mu.Unlock()
 	if out := sa.tell("again"); !strings.HasPrefix(out, "Told agent #1") {
 		t.Fatalf("after the settle, a new run: %s", out)
 	}

@@ -93,6 +93,9 @@ func TestServerLog_StderrAsItComes(t *testing.T) {
 		Workspace: t.TempDir(),
 		Servers: []mcpserver.Server{{ID: mcpserver.ServerDocs, Command: "sh", Timeout: 3, Autostart: true,
 			Args: []string{"-c", "echo 'warming up' >&2; sleep 2"}}},
+		// Start returns at once, the start still in flight: the log is
+		// read while it is.
+		Waits: Waits{ServerGrace: time.Millisecond},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -123,7 +126,8 @@ func TestServerLog_ASlowStartSaysItIsStillAtIt(t *testing.T) {
 	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
-	lsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeSlowEnv+"=1200")
+	gate, openGate := fakeGate(t) // slow until the log says it is still at it
+	lsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp", gate)
 	h, err := Start(context.Background(), Config{
 		Workspace: ws, Client: &scriptRunner{}, Waits: Waits{StillEvery: 200 * time.Millisecond},
 		Servers: []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Args: []string{"mcp", "--root", ws}, Timeout: 20, Autostart: true}},
@@ -134,11 +138,16 @@ func TestServerLog_ASlowStartSaysItIsStillAtIt(t *testing.T) {
 	defer h.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	h.WaitServers(ctx)
-	st, _ := serverState(h, mcpserver.ServerCode)
-	if log := logText(st); !strings.Contains(log, "still waiting for") || !strings.Contains(log, "of the 20s timeout") {
+	var log string
+	if !testwait.Within(15*time.Second, func() bool {
+		st, _ := serverState(h, mcpserver.ServerCode)
+		log = logText(st)
+		return strings.Contains(log, "still waiting for") && strings.Contains(log, "of the 20s timeout")
+	}) {
 		t.Errorf("log:\n%s", log)
 	}
+	openGate()
+	h.WaitServers(ctx)
 }
 
 // Switched off while it starts, a server stops starting: the off does not
@@ -152,7 +161,8 @@ func TestServerLog_OffWhileStartingStopsTheStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	slow, _ := fakeBin(t, "slow-mcp", "poly-lsp", fakeSlowEnv+"=20000")
+	gate, _ := fakeGate(t) // never opened: it never answers
+	slow, _ := fakeBin(t, "slow-mcp", "poly-lsp", gate)
 	added := make(chan error, 1)
 	go func() {
 		_, err := h.AddServer(context.Background(), mcpserver.Spec{ID: "slow", Command: slow, Args: []string{"mcp", "--root", ws}, Timeout: 30})

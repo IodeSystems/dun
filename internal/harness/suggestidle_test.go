@@ -4,7 +4,6 @@ import (
 	"context"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
@@ -49,7 +48,9 @@ func idleHarness(t *testing.T, reply string, tools bool) (*Harness, *replyRunner
 
 const sugsOnly = `"suggestions":[{"text":"run the tests","prob":0.5}]`
 
-// countRunner answers every request with reply after a pause, counting.
+// countRunner answers every request with reply, counting. IdleSuggestions
+// holds its lock across the call, so two clients in one idle are one call
+// whether or not they overlap: no pause is needed to make them.
 type countRunner struct {
 	mu    sync.Mutex
 	n     int
@@ -61,12 +62,9 @@ func (r *countRunner) ChatStream(_ context.Context, _ []llm.Message, _ []llm.Too
 	r.n++
 	r.mu.Unlock()
 	ch := make(chan llm.StreamChunk, 2)
-	go func() {
-		time.Sleep(30 * time.Millisecond)
-		ch <- llm.StreamChunk{Content: r.reply}
-		ch <- llm.StreamChunk{Done: true}
-		close(ch)
-	}()
+	ch <- llm.StreamChunk{Content: r.reply}
+	ch <- llm.StreamChunk{Done: true}
+	close(ch)
 	return ch, nil
 }
 

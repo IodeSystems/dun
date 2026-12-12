@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // The user's case: the model asked to wait ten minutes for an analysis, and the
@@ -17,10 +19,12 @@ func TestExec_SayDuringWaitHandsOverAtOnce(t *testing.T) {
 	h := testHarness(t)
 	d := withLiftedQueue(execDispatcher(t, h), h)
 
+	// The exec takes its wake channel before it starts the job, so once
+	// the job is live a message ends its wait.
 	go func() {
-		waitFor(t, 5*time.Second, func() bool { return len(h.liveJobs()) == 1 })
-		time.Sleep(200 * time.Millisecond)
-		h.Say("how far along is it?")
+		if testwait.Within(5*time.Second, func() bool { return len(h.liveJobs()) == 1 }) {
+			h.Say("how far along is it?")
+		}
 	}()
 	start := time.Now()
 	out, err := d(context.Background(), execCall(`{"command":"echo row 1; sleep 30","timeout":600}`))
@@ -128,8 +132,8 @@ func TestExec_SayReleasesEveryWait(t *testing.T) {
 			outs <- out.Text
 		}()
 	}
+	// Each exec takes its wake channel before it starts its job.
 	waitFor(t, 5*time.Second, func() bool { return len(h.liveJobs()) == 2 })
-	time.Sleep(200 * time.Millisecond)
 	h.Say("both of you")
 
 	for range 2 {

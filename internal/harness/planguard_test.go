@@ -34,10 +34,15 @@ func two(h *Harness) string {
 // (after each call) then sees the edit one call later.
 func bash(t *testing.T, h *Harness, cmd, want string) string {
 	out := fileCall(t, h, "bash", map[string]any{"command": cmd})
-	for i := 0; i < 40 && !strings.Contains(out, want); i++ {
-		time.Sleep(50 * time.Millisecond)
+	i := 0
+	testwait.Within(10*time.Second, func() bool {
+		if strings.Contains(out, want) {
+			return true
+		}
 		out += fileCall(t, h, "bash", map[string]any{"command": fmt.Sprintf("true # poll %d", i)})
-	}
+		i++
+		return false
+	})
 	return out
 }
 

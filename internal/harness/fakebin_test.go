@@ -20,6 +20,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 const (
@@ -33,10 +35,6 @@ const (
 	// initialize: a server that is slow for as long as the test says
 	// (fakeGate), not for a time the test has to outrun.
 	fakeGateEnv = "DUN_FAKE_GATE"
-	// fakeToolsEnv is milliseconds the fake sleeps before it answers
-	// tools/list: the discovery phase after the handshake, where
-	// waitServerTools sits.
-	fakeToolsEnv = "DUN_FAKE_TOOLS_MS"
 	// fakeToolsGateEnv is a file the fake waits for before it answers
 	// tools/list: a discovery phase that lasts for as long as the test
 	// says (fakeToolsGate), not for a time the test has to outrun.
@@ -78,10 +76,10 @@ const (
 	// applies); a file outside it answers parse-only, like editOutside does
 	// for a file no child LSP serves (no diagnostics, no validated).
 	fakeDiagRootEnv = "DUN_FAKE_DIAG_ROOT"
-	// fakeDiagSlowMs is milliseconds the fake poly-lsp sleeps before it
+	// fakeDiagGateEnv is a file the fake poly-lsp waits for before it
 	// answers a node_edit: a child LSP that hangs past the diagnostic
-	// timeout.
-	fakeDiagSlowMs = "DUN_FAKE_DIAG_SLOW_MS"
+	// timeout, for as long as the test leaves the gate shut.
+	fakeDiagGateEnv = "DUN_FAKE_DIAG_GATE"
 )
 
 // fakeBin writes dir/name, a wrapper that runs this test binary as persona,
@@ -119,7 +117,15 @@ func fakeGate(t *testing.T) (env string, openGate func()) {
 	}
 }
 
-// fakeToolsGate is fakeGate for fakeToolsEnv's phase: the env entry for
+// awaitGate is the fake's side of a gate: it waits, for as long as it
+// takes (the test that shut the gate opens it, or kills the fake), for the
+// gate file.
+func awaitGate(gate string) {
+	for !testwait.Within(time.Minute, func() bool { _, err := os.Stat(gate); return err == nil }) {
+	}
+}
+
+// fakeToolsGate is fakeGate for the tools/list phase: the env entry for
 // fakeBin, and the func that opens it.
 func fakeToolsGate(t *testing.T) (env string, openGate func()) {
 	t.Helper()
@@ -424,26 +430,13 @@ func serveFake(tools map[string]func(map[string]any) string) {
 				time.Sleep(time.Duration(ms) * time.Millisecond)
 			}
 			if gate := os.Getenv(fakeGateEnv); gate != "" {
-				for {
-					if _, err := os.Stat(gate); err == nil {
-						break
-					}
-					time.Sleep(10 * time.Millisecond)
-				}
+				awaitGate(gate)
 			}
 			result = map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{"tools": map[string]any{}},
 				"serverInfo": map[string]any{"name": "fake", "version": "1"}}
 		case "tools/list":
-			if ms, err := strconv.Atoi(os.Getenv(fakeToolsEnv)); err == nil {
-				time.Sleep(time.Duration(ms) * time.Millisecond)
-			}
 			if gate := os.Getenv(fakeToolsGateEnv); gate != "" {
-				for {
-					if _, err := os.Stat(gate); err == nil {
-						break
-					}
-					time.Sleep(10 * time.Millisecond)
-				}
+				awaitGate(gate)
 			}
 			var list []map[string]any
 			for name := range tools {
@@ -493,8 +486,8 @@ func serveFake(tools map[string]func(map[string]any) string) {
 func fakeNodeEdit(a map[string]any) string {
 	node, _ := a["node"].(string)
 	newText, _ := a["newText"].(string)
-	if ms, err := strconv.Atoi(os.Getenv(fakeDiagSlowMs)); err == nil && ms > 0 {
-		time.Sleep(time.Duration(ms) * time.Millisecond)
+	if gate := os.Getenv(fakeDiagGateEnv); gate != "" {
+		awaitGate(gate)
 	}
 	root := os.Getenv(fakeDiagRootEnv)
 	resp := map[string]any{"node": node, "note": "fake node_edit"}
