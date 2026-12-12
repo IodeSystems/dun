@@ -7,6 +7,7 @@ import (
 
 	sdk "github.com/coder/acp-go-sdk"
 
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -80,16 +81,14 @@ func TestUntilOptions(t *testing.T) {
 	}
 	// A cap set elsewhere (the TUI's /until turns 15) is listed and current.
 	r.d.emit(&proto.Until{Conds: []proto.UntilCond{{Kind: "turns", N: 15}}, Cap: 15})
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
+	testwait.Until(t, "a config_option_update for a cap set elsewhere", 0, func() bool {
 		for _, u := range configUpdates(r) {
 			if current(u, optTurnCap) == "15" {
-				return
+				return true
 			}
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("no config_option_update for a cap set elsewhere")
+		return false
+	})
 }
 
 // goal takes its text from the next prompt: nothing is sent at the set,

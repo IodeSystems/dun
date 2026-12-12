@@ -173,7 +173,7 @@ func TestSlashLoginForm(t *testing.T) {
 		&proto.ControlEvent{ID: "login", Message: "logged in to gw · http://gw:4000 · key set · 2 models"})
 	waitPrompt(t, ch)
 	said := r.ed.waitSaid(t, "logged in to gw")
-	time.Sleep(100 * time.Millisecond)
+	r.barrier() // any text after it is with the editor
 	said += saidText(r.ed.take())
 	if strings.Contains(said, key) {
 		t.Errorf("the agent said the key: %q", said)

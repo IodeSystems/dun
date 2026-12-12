@@ -147,7 +147,7 @@ func TestUpgradeExitsWhenIdle(t *testing.T) {
 	r.d.subscribes = make(chan proto.Subscribe, 8)
 	r.newSession()
 	<-r.d.subscribes
-	time.Sleep(50 * time.Millisecond) // the snapshot is handled
+	r.barrier() // the snapshot is handled
 	r.d.broadcast(&proto.UpgradeStatus{State: "restarting", Version: "v2"})
 	if !served(r, 2*time.Second) {
 		t.Fatal("the idle bridge did not exit on dund's upgrade")
@@ -161,7 +161,7 @@ func TestUpgradeToOwnBuildStays(t *testing.T) {
 	r.d.subscribes = make(chan proto.Subscribe, 8)
 	r.newSession()
 	<-r.d.subscribes
-	time.Sleep(50 * time.Millisecond)
+	r.barrier() // the snapshot is handled
 	r.d.broadcast(&proto.UpgradeStatus{State: "pending", Version: "v2"})
 	r.d.broadcast(&proto.UpgradeStatus{State: "restarting", Version: "test"})
 	if served(r, 300*time.Millisecond) {

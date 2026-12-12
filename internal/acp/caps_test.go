@@ -3,27 +3,28 @@ package acp
 import (
 	"encoding/json"
 	"testing"
-	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
 
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
 // planSent waits for the plan the editor was sent: plan or plan_update.
 func planSent(t *testing.T, r *rig) (*sdk.SessionUpdatePlan, *sdk.SessionPlanUpdate) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
+	var plan *sdk.SessionUpdatePlan
+	var upd *sdk.SessionPlanUpdate
+	testwait.Until(t, "the plan sent", 0, func() bool {
 		for _, u := range r.ed.take() {
 			if u.Plan != nil || u.PlanUpdate != nil {
-				return u.Plan, u.PlanUpdate
+				plan, upd = u.Plan, u.PlanUpdate
+				return true
 			}
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("no plan sent")
-	return nil, nil
+		return false
+	})
+	return plan, upd
 }
 
 // An editor that advertises plan (or Air's planFile) gets plan_update

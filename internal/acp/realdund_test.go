@@ -19,6 +19,7 @@ import (
 	sdk "github.com/coder/acp-go-sdk"
 
 	"github.com/iodesystems/dun/internal/dund"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -175,12 +176,21 @@ func (d *realDund) stop() {
 // on sock.
 func realRig(t *testing.T, sock string) *rig {
 	t.Helper()
-	r := &rig{t: t, ed: &fakeEditor{}, cwd: t.TempDir()}
+	r := &rig{t: t, ed: &fakeEditor{}, cwd: t.TempDir(), dialFailed: make(chan struct{}, 64)}
 	agentIn, editorOut := io.Pipe()
 	editorIn, agentOut := io.Pipe()
 	done := make(chan struct{})
 	r.served = done
-	dial := func() (net.Conn, error) { return net.Dial("unix", sock) }
+	dial := func() (net.Conn, error) {
+		c, err := net.Dial("unix", sock)
+		if err != nil {
+			select {
+			case r.dialFailed <- struct{}{}:
+			default:
+			}
+		}
+		return c, err
+	}
 	go func() {
 		defer close(done)
 		_ = Serve(agentIn, agentOut, dial, slog.New(slog.NewTextHandler(io.Discard, nil)), "test", Options{})
@@ -247,16 +257,14 @@ func TestRealDundPendingUpgrade(t *testing.T) {
 	if err := d1.svc.RequestUpgrade("/x/dun", "v2"); err != nil {
 		t.Fatal(err)
 	}
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if st := d1.svc.UpgradeStatus(); st != nil && len(st.Waiting) == 1 {
-			if w := st.Waiting[0]; w.Session != other || w.What != "turn" {
-				t.Fatalf("waits for %+v", st.Waiting)
-			}
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("upgrade: %+v", d1.svc.UpgradeStatus())
-		}
+	if !testwait.Within(0, func() bool {
+		st := d1.svc.UpgradeStatus()
+		return st != nil && len(st.Waiting) == 1
+	}) {
+		t.Fatalf("upgrade: %+v", d1.svc.UpgradeStatus())
+	}
+	if w := d1.svc.UpgradeStatus().Waiting[0]; w.Session != other || w.What != "turn" {
+		t.Fatalf("waits for %+v", d1.svc.UpgradeStatus().Waiting)
 	}
 
 	r := realRig(t, sock)
@@ -295,9 +303,10 @@ func TestRealDundPendingUpgrade(t *testing.T) {
 	}
 	d1.stop()
 	_ = os.Remove(sock)
-	time.Sleep(100 * time.Millisecond) // the bridge sees the link drop
+	// A redial refused: the bridge saw the link drop.
+	testwait.Recv(t, "a refused redial", 0, r.dialFailed)
 	ch = r.prompt(sid, "after")
-	time.Sleep(300 * time.Millisecond)
+	testwait.Recv(t, "a redial refused while the prompt waits", 0, r.dialFailed)
 	pending(t, ch, "dund down")
 	if s := said(r.ed); !strings.Contains(s, "restarting into build v2 now") {
 		t.Errorf("while down, said %q", s)

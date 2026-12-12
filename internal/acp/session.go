@@ -238,17 +238,28 @@ func (s *session) onReset() {
 // TUI's (internal/tui/presence.go).
 var presencePing = 10 * time.Second
 
+// presenceNow is presence's clock: time.Now but in tests, which move it on
+// past presencePing instead of waiting it out.
+var presenceNow = time.Now
+
+// observed is told of a step nothing outside the bridge sees: "settled", a
+// settle check ran (turns.go); "permission", a permission request's reply
+// was read (ask.go). A no-op but in tests, which wait on it instead of
+// sleeping.
+var observed = func(s *session, what string) {}
+
 // presence tells the engine the person is here (control "presence"): a
 // pending settle starts its delay again (harness/settle.go). ACP sends no
 // keystrokes, so anything the editor sends for the session counts: a
 // prompt, a cancel, a permission or form answer, a config change, a load.
 func (s *session) presence() {
 	s.mu.Lock()
-	if time.Since(s.presenceAt) < presencePing {
+	now := presenceNow()
+	if now.Sub(s.presenceAt) < presencePing {
 		s.mu.Unlock()
 		return
 	}
-	s.presenceAt = time.Now()
+	s.presenceAt = now
 	s.mu.Unlock()
 	_ = s.send("", &proto.ControlCmd{ID: "presence"})
 }

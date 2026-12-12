@@ -10,6 +10,7 @@ import (
 	sdk "github.com/coder/acp-go-sdk"
 
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -163,12 +164,11 @@ func TestConfigUpdateFromElsewhere(t *testing.T) {
 	r.d.emit(effortCommands("3.5")) // as it was
 	r.d.emit(effortCommands("default"))
 	r.d.emit(&proto.Settings{Model: "org/m2", URL: "http://a", Provider: "a", Effort: "default"})
-	deadline := time.Now().Add(5 * time.Second)
 	var got [][]sdk.SessionConfigOption
-	for len(got) < 2 && time.Now().Before(deadline) {
+	testwait.Within(0, func() bool {
 		got = append(got, configUpdates(r)...)
-		time.Sleep(10 * time.Millisecond)
-	}
+		return len(got) >= 2
+	})
 	if len(got) != 2 || current(got[0], optEffort) != "default" || current(got[1], optModel) != "a/org/m2" || len(got[1]) != 4 {
 		t.Fatalf("updates %+v", got)
 	}
@@ -250,14 +250,12 @@ func TestConfigUpdateOnTierSwitch(t *testing.T) {
 	r.ed.take()
 	r.d.emit(effortCommands("1.5"))
 	r.d.emit(&proto.Settings{Model: "org/m2", URL: "http://a", Provider: "a", Effort: "1.5"})
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
+	testwait.Until(t, "an update with the new model and effort", 0, func() bool {
 		for _, o := range configUpdates(r) {
 			if current(o, optModel) == "a/org/m2" && current(o, optEffort) == "1.5" {
-				return
+				return true
 			}
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("no update with the new model and effort")
+		return false
+	})
 }
