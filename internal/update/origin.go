@@ -118,9 +118,16 @@ func ldflagX(flags, name string) string {
 	return ""
 }
 
+// ReadBuildInfo reads the build information of the binary at path:
+// OfFile's, and that of every other reader of a file's in dun. A variable
+// only so that a test can give a stand-in file the build information of a
+// build it does not make (updatetest.UseFakeBuilds, set once in a
+// TestMain); nothing else sets it.
+var ReadBuildInfo = buildinfo.ReadFile
+
 // OfFile reads the Origin of the binary at path, without running it.
 func OfFile(path string) (Origin, error) {
-	bi, err := buildinfo.ReadFile(path)
+	bi, err := ReadBuildInfo(path)
 	if err != nil {
 		return Origin{}, err
 	}

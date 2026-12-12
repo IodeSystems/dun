@@ -49,7 +49,11 @@ import (
 // a command of another v, hello or not, but answers hello at any v
 // (internal/dund/server.go, versionErr). docs/event-protocol.md, "Protocol
 // version".
-const Version = 1
+//
+// It is a variable only so that a test binary can play this build one
+// protocol version on (cmd/dun's TestCrossBuildHandshake: the bump a wire
+// change comes with, against a real release); nothing else sets it.
+var Version = 1
 
 // VersionError is a frame of another protocol version than this build's.
 type VersionError struct{ Got int }
