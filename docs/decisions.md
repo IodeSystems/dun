@@ -6669,3 +6669,70 @@ docs/relay.md "Users".
   server's reporter `reporter.user` (`{id, email, name, emailVerified}`);
   aw4 should key reporters on `(dun, user.id)` when present, since the
   user outlives a person's second system.
+
+## dun-acp: the desk's keys: the palette key twice, not Shift Shift; Emacs keys in text boxes (Carl 2026-12-11)
+
+Carl: "I find shift shift to be somewhat problematic", "ctrl+k and debug
+makes more sense", then "yeah, I'd like to have emacs keys, alt w, ctrl u,
+ctrl k in text boxes", and "probably needs intro tutorial". docs/dun-acp.md
+"The keyboard first" has the table; the code is `desk/src/keys.ts` and
+`desk/src/keymap/`.
+
+- *One key opens everything; the same key again is keyboard mode.* Shift
+  Shift was a timing chord (two Shifts in 350 ms) that nothing else uses,
+  which is why it collided with nothing and also why nobody found it, and
+  fast typists hit it. The palette's key pressed twice, the second time
+  while the palette is open and empty, is deliberate and visible (the
+  palette's strip says what the second press does). With a query typed,
+  the key closes the palette instead, so it never throws away a search.
+- *Alt+X everywhere, Ctrl+K only outside text, ⌘K on a Mac.* With Emacs
+  keys in text boxes, Ctrl+K there is the kill, so the palette needs a key
+  that works inside one: Emacs's own M-x. It matches the physical key
+  (`e.code` KeyX when `e.key` is not a letter) so a Mac's Option+X opens
+  the palette instead of typing ≈, while a Dvorak or AZERTY layout's own
+  x still counts. With Emacs keys off, Ctrl+K, Ctrl+P and Ctrl+B work in a
+  text box as before. Inside the palette's own field and in keyboard mode,
+  Ctrl+K stays the palette's key, or the double press could not work.
+- *Keyboard mode is sticky and only Esc, the palette key or a click end
+  it.* `d` toggling the debug panel and `1`-`9` the side bar's mode no
+  longer end it (they did under Shift Shift), so a key can be repeated.
+  `o` (pop out) and `n v s` (they open the palette) still end it. The
+  bottom bar's button is the mouse's way in and is exempt from the click
+  that ends it.
+- *Emacs lines are the text's lines.* Ctrl+A / E and Ctrl+P / N use the
+  logical line between newlines, not a textarea's wrapped line: the
+  caret's place in the text decides, so it is the same at every width and
+  is tested without a layout.
+- *Edits go through execCommand.* `insertText` and `delete` keep the
+  browser's undo stack and fire the input event React's controlled fields
+  listen for; `setRangeText` plus our own input event is the fallback.
+  Checked in headless Chrome: Ctrl+K then Ctrl+Z restores the text.
+- *The kill ring is the desk's; the clipboard gets a copy.* Kills and
+  Alt+W write `navigator.clipboard.writeText` (silently nothing where the
+  page may not), but Ctrl+Y yanks the ring: reading the clipboard asks for
+  a permission each time. A run of kills joins only while nothing else
+  touched the field, so a paste or an IME between two kills starts a new
+  entry.
+- *Ctrl+P / N at a field's edge are its Up / Down.* A one-line field has no
+  line to go to, and the palette, the finder and the slash menu all move
+  their choice on the arrows; a synthetic ArrowUp/Down gives every list
+  Emacs motion without each one binding it.
+- *What the browser keeps.* Chrome reserves Ctrl+N, Ctrl+T, Ctrl+W (and
+  their Shift forms) in a tab: the page never sees the keydown. So no
+  Ctrl+W (Alt+Backspace kills a word back), and Ctrl+N works on a Mac and
+  is the arrow Down elsewhere.
+- *Fields with their own keys keep them.* The terminal (the shell's
+  readline), CodeMirror (its keymap; Vim; on a Mac its default keymap
+  already has the Ctrl Emacs motions) and the browser tile's key field
+  (the remote page's) get no Emacs keys from the desk; password fields
+  neither, so a kill never puts a password on the clipboard.
+- *Option as Meta, and Esc as Meta when it is off.* A page cannot change
+  what Option types, only prevent the keydown; on by default with Emacs
+  keys. Off gives Option its characters back, and Esc then the letter is
+  Meta for the next key only, as Emacs's Esc prefix. It arms only on an
+  Esc nothing else used (keyboard mode, the palette, a dialog, the slash
+  menu), so closing a menu does not turn the next b into a word motion.
+- *The intro is a card, not a dialog.* `[role=dialog]` stops the desk's
+  keys, and the intro teaches those keys, so it must not be one. Each step
+  moves on when its own key is pressed. The old keymap stored no flag of
+  Shift Shift's use, so every device sees "Shift Shift is gone" once.

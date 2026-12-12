@@ -1,4 +1,4 @@
-/* The keyboard's UI (KeysUI.tsx, Switcher.tsx's strip, App.tsx's bar). */
+/* The keyboard's UI (KeysUI.tsx, Switcher.tsx's strip, App.tsx's bar). The intro sits above a tile's message box, so the box stays free for its step 3. */
 
 .modeStrip { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); padding: var(--sp-2) var(--sp-4); border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--fs-sm); }
 .modeStrip strong { color: var(--text-2); font-weight: 600; }
@@ -17,8 +17,9 @@
 .kbSettings label.off { color: var(--faint); }
 .kbSettings p { margin: 0; }
 
-.kbIntro { position: absolute; left: var(--sp-4); bottom: 40px; width: 360px; max-width: calc(100% - 32px); display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); background: var(--panel); border: 1px solid var(--line-focus); border-radius: var(--r-3); box-shadow: 0 10px 30px rgba(0, 0, 0, .5); z-index: 46; font-size: var(--fs-ui); }
+.kbIntro { position: absolute; left: var(--sp-4); bottom: 140px; width: 360px; max-width: calc(100% - 32px); display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); background: var(--panel); border: 1px solid var(--line-focus); border-radius: var(--r-3); box-shadow: 0 10px 30px rgba(0, 0, 0, .5); z-index: 46; font-size: var(--fs-ui); }
 .kbIntro h3 { margin: 0; font-size: var(--fs-md); }
+.kbIntro kbd, .modeStrip kbd { white-space: nowrap; }
 .kbIntro p { margin: 0; line-height: var(--lh-ui); }
 .kbIntro .kbGone { color: var(--accent); }
 .kbChecks { display: flex; gap: var(--sp-3); color: var(--faint); }

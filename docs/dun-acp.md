@@ -106,21 +106,36 @@ GraphQL API and is weak at dragging and resizing windows.
   - Zoom fills the desk with one tile until it is unzoomed.
 - **The keyboard first** (Carl 2026-12-10: "With a strong focus on
   keyboard navigation from best in class tileing window managers"). The
-  bindings follow i3 and sway, in a mode of their own:
-  - **Window mode**, entered by pressing Shift twice (Carl 2026-12-10:
-    "ctrl space is pretty bad, perhaps shift+shift to go into
-    window-manager mode?").
-    - A browser cannot take the Super key, Alt types characters on a Mac,
-      `Ctrl+Space` switches input sources on a Mac, and the prompt box
-      needs plain keys. Two Shifts with no other key between them collide
-      with none of these: typing capitals always puts a letter between
-      them.
-    - Two Shift presses within 350 ms count; a held Shift's key repeat
-      does not.
-    - The mode stays on, so `h h l` moves focus three times, until `Esc`,
-      `Enter` or Shift twice again. Keys that open something (`n`, the
-      switcher) leave it.
-  - **In window mode:**
+  bindings follow i3 and sway, in a mode of their own. The keymap is
+  `desk/src/keys.ts` and `desk/src/keymap/` (decisions.md "The desk's
+  keys: the palette key twice, not Shift Shift"; Carl 2026-12-11: "I
+  find shift shift to be somewhat problematic", "ctrl+k and debug makes
+  more sense", "I'd like to have emacs keys, alt w, ctrl u, ctrl k in
+  text boxes").
+  - **The palette** (the switcher, below):
+    - `Alt+X` (Emacs's M-x) opens it everywhere, in a text box too. It
+      matches the physical X key (`e.code`), so a Mac's Option+X opens it
+      rather than typing ≈.
+    - `Ctrl+K` opens it outside a text box. In one, `Ctrl+K` is the Emacs
+      kill; with Emacs keys off it opens the palette there too.
+    - `⌘K` on a Mac opens it everywhere.
+    - A text box here is an input, a textarea, a contenteditable, the
+      terminal or the file editor.
+  - **Keyboard mode**: the palette key again, while the palette is open
+    with an empty query (`Alt+X Alt+X`, `Ctrl+K Ctrl+K`, `⌘K ⌘K`), turns
+    it on. With text in the query, the key closes the palette instead.
+    - The mode is sticky: `h h l` moves focus three times. Every key is
+      the mode's until `Esc`, the palette key, or a click (anywhere but the
+      bottom bar's button) ends it. `o` and the keys that open the palette
+      (`n v s`) end it too.
+    - The bottom bar's **Keyboard mode** button turns it on and off with
+      the mouse.
+    - The palette lists the mode's keys in a strip at its top, under the
+      query.
+    - The palette's field always searches: no single letter acts while
+      the palette is open.
+    - Off on the phone, one window at a time (phone/).
+  - **In keyboard mode:**
     - `h j k l`, or the arrow keys: move focus between tiles by geometry;
     - `H J K L`, or Shift with an arrow: move the focused tile that way
       (Carl 2026-12-10: "In mangement mode, using shift+direction should
@@ -135,14 +150,86 @@ GraphQL API and is weak at dragging and resizing windows.
     - `q`: close the tile's window; a session's keeps running and is
       reopened from the switcher or the session list ("Sessions:
       closing, reopening, starting", below);
-    - `1`-`9`: go to a desk; `Shift` plus a digit sends the tile there.
+    - `1`-`9`: the side bar's mode at that place (Main, Projects);
+    - `o`: pop the focused window out into its own browser window;
+    - `b`: the side bar, expanded or its icon rail;
+    - `d`: the debug panel (`debug.toggle`, "The debug panel", below).
   - **Resize mode** (`r`, as in i3): `h j k l` or the arrows grow or shrink the focused
-    tile; `Esc` or `Enter` goes back to window mode.
+    tile; `Esc` or `Enter` goes back to keyboard mode.
   - **A key bar** (like which-key) names the mode and lists its keys while
     it is on, so nothing has to be memorized.
+  - **Find a file and the side bar:** `Ctrl+P` and `Ctrl+B` outside a text
+    box; `⌘P` and `⌘B` on a Mac everywhere. In a text box `Ctrl+P` and
+    `Ctrl+B` are Emacs's (the terminal's: the shell's); the palette's
+    commands (`> Find a file`, `> Side bar`) reach both from there.
+  - **Emacs keys in text boxes** (`desk/src/keymap/emacs.ts`, the
+    commands; `emacsdom.ts`, applying them). They work in inputs,
+    textareas and the prompt box. The terminal, the file editor (CodeMirror
+    with its own keymap and optional Vim; on a Mac its default keymap
+    already has the Ctrl Emacs motions), the browser tile's key field and
+    password fields keep their own keys.
+    - `Ctrl+A` / `Ctrl+E`: the line's start / end. A line is the text's
+      own line, between newlines, not a textarea's wrapped line: the caret's
+      place in the text decides, the same at every width.
+    - `Ctrl+B` / `Ctrl+F`: a character back / forward. `Alt+B` / `Alt+F`:
+      a word.
+    - `Ctrl+P` / `Ctrl+N`: the line above / below, keeping the column
+      across short lines. On the first or last line, and in a one-line
+      field, they are the field's Up / Down: the palette's, the finder's
+      and the slash menu's choice moves. The desk keeps no prompt history,
+      so the prompt box has line motion only.
+    - `Ctrl+D`: delete forward. `Alt+D`: kill a word forward.
+      `Alt+Backspace`: kill a word back.
+    - `Ctrl+K`: kill to the line's end; at the end, the newline. `Ctrl+U`:
+      kill to the line's start; at the start, the newline before.
+    - `Alt+W`: copy the selection (copy-region-as-kill). Not `Ctrl+W`:
+      the browser closes the tab on it and a page never sees it;
+      `Alt+Backspace` does its work.
+    - `Ctrl+Y`: yank the newest kill. `Alt+Y` right after a yank: the next
+      older one in its place, round the ring.
+    - **The kill ring**: kills in a row join into one entry (forward kills
+      append, backward ones prepend), as in Emacs. A key, a click, or the
+      text changing without a key (a paste, an IME) ends the run. Kills
+      and `Alt+W` also write the system clipboard
+      (`navigator.clipboard.writeText`, silently nothing where the page
+      may not). `Ctrl+Y` yanks the desk's ring; `Ctrl+V` / `⌘V` pastes the
+      clipboard.
+    - **Undo**: edits go through `document.execCommand("insertText")` and
+      `("delete")`, so `Ctrl+Z` undoes a kill or a yank and React's
+      controlled fields see the input event. Where execCommand is not
+      there or refuses, `setRangeText` and an input event of our own.
+    - **IME composition** is never touched (`isComposing`, key code 229).
+    - Chrome keeps `Ctrl+N`, `Ctrl+T` and `Ctrl+W` (and their Shift forms)
+      in a tab: the page never sees them, so there `Ctrl+N` is the arrow
+      Down (on a Mac, where the browser's are ⌘N, ⌘T and ⌘W, `Ctrl+N`
+      reaches the page). Every other Ctrl key here (`Ctrl+A E F B D K U Y P`) a
+      page can take, and does while the focus is in a text box.
+  - **Settings** (the System dialog's Keyboard part, and the Keyboard
+    shortcuts table's), kept per device in this browser like the side
+    bar's mode: **Emacs keys in text boxes**, on by default
+    (`dun-acp.emacs`); on a Mac, **Option as Meta**, on while Emacs keys
+    are (`dun-acp.optionMeta`). Off gives Option its characters back (⌥B
+    is ∫, ⌥X is ≈), and the Alt bindings are then `Esc`, then the letter
+    (`b f d w x y`, and Backspace), as Emacs's Esc prefix: the Esc
+    stands for Meta for the next key only.
+  - **Discoverability**: the palette's strip lists keyboard mode's keys;
+    `> Keyboard shortcuts` shows the whole table (this platform's keys,
+    the Emacs keys and the settings); the bottom bar lists the main keys
+    (`> Key hints bar` hides them).
+  - **The keyboard intro** (Carl 2026-12-11: "probably needs intro
+    tutorial"): four small steps in a card above the bottom bar, not a
+    modal (it is not a dialog, so the desk keeps its keys): the palette
+    (its first card says Shift Shift is gone), keyboard mode (`h` / `l`,
+    `Esc`), a text box's Emacs keys, and where the table and settings
+    are. Each step moves on when its key is pressed; Next skips one,
+    Skip (left) or `Esc` ends it. It shows once per device
+    (`dun-acp.keysIntro`), and again from `> Keyboard intro` or the
+    table. The old keymap kept no flag of Shift Shift's use, so every
+    device sees the Shift Shift note once.
   - **The focused tile** is always marked, and focus never moves without
     a key or a click. Every binding is in the switcher's commands too.
-- **The switcher, `Ctrl+K` (`Cmd+K` on a Mac).** One fuzzy list:
+- **The switcher (the palette), `Alt+X`; `Ctrl+K` outside a text box;
+  `⌘K` on a Mac.** One fuzzy list:
   - the sessions on every connected gateway, those on other desks or none
     included;
   - new sessions with any agent on any host;
@@ -183,8 +270,8 @@ terminal calls do what they are for.
   light enough for many tiles, and has a merge view. Languages come from
   Lezer grammars; LSP features may come later from a language server on
   the gateway. **Vim keys** are a setting, off by default; in Vim's normal
-  mode `Esc` stays with the editor, and Shift twice still enters window
-  mode.
+  mode `Esc` stays with the editor, and `⌘K` / `Alt+X` still open the
+  palette (twice: keyboard mode).
 - **Editor tiles** open files on any host's gateway, within the roots of
   that host's sessions (their working directories). An open file is a tab
   in a tile, so it tiles, stacks and zooms like any window. `Ctrl+P`
@@ -367,13 +454,13 @@ a gateway on 127.0.0.1:7477 started with `--origin http://localhost:5173`.
   gateway's `_dunacp/` notifications.
 - Tiles: hosts and agents (a working directory and New session per agent),
   sessions (log, permission questions in the tile with the narrowest allow
-  as the primary action on the right, prompt, Stop, mode). Window mode and
+  as the primary action on the right, prompt, Stop, mode). Keyboard mode and
   the switcher as designed.
 - The gateway serves the desk's files without the token, asks for it once
   (`POST /login` sets an HttpOnly, SameSite=Strict cookie) and stores desks
   (`/desks/<name>`, JSON the gateway does not read).
 - Checked end to end in headless Chrome against a fake agent: log in, a new
-  session, a prompt, a permission question answered, window mode focus and
+  session, a prompt, a permission question answered, keyboard mode focus and
   move, the switcher, and a reload that brings the desk back and reattaches
   the session from the gateway's log.
 
@@ -517,13 +604,15 @@ in Terminals as built, below.
   page.
 - **Keys**: `Ctrl+P` (`Cmd+P`) finds a file on the focused tile's host
   (`path:12` opens at line 12; Enter, Ctrl+Enter, Shift+Enter as in the
-  switcher); open files are in the `Ctrl+K` switcher; `Ctrl+S` (`Cmd+S`)
+  switcher); open files are in the palette; `Ctrl+S` (`Cmd+S`)
   saves. Vim keys (`@replit/codemirror-vim`) are a checkbox in the status
   line and a switcher command, off by default, kept in localStorage
-  (`dun-acp.vim`). Window mode wins: Shift twice in the editor enters it;
-  `Esc` outside window mode is the editor's, so Vim's normal mode keeps
-  it. The focused tile's editor takes the keys when window mode or a
-  dialog ends.
+  (`dun-acp.vim`). The palette's `Alt+X` (`⌘K` on a Mac) works in the
+  editor, twice for keyboard mode; `Ctrl+K` there is the editor's.
+  `Esc` outside keyboard mode is the editor's, so Vim's normal mode
+  keeps it. The editor keeps its own keymap (no Emacs keys from the
+  desk). The focused tile's editor takes the keys when keyboard mode or
+  a dialog ends.
 - **Following the agent**: a tool call's `locations` are links under its
   card; one opens the file at its line, in the tile already showing a
   file if there is one, else in a new tile to the right.
@@ -540,7 +629,7 @@ in Terminals as built, below.
   a.txt at line 3, the agent reading an unsaved buffer (whole and by
   line), Ctrl+S, an agent's write shown and undone, a clash as a merge
   view kept and saved, an outside change, Ctrl+P (node_modules skipped,
-  Go highlighted), the switcher's files, Vim's Esc and Shift twice, and a
+  Go highlighted), the switcher's files, Vim's Esc and the palette's key, and a
   reload bringing the editor back.
 
 ### The files window
@@ -600,7 +689,7 @@ to." Code: `desk/src/phone/`.
 - **When**: the viewport matches `(max-width: 700px), (pointer: coarse)
   and (max-height: 500px)`, so a phone either way up; a tablet, and a
   desktop window wider than 700px, keep the tiles. It follows resizing and
-  turning (a `matchMedia` listener). Window mode is off on the phone and
+  turning (a `matchMedia` listener). Keyboard mode is off on the phone and
   the switcher lists no tiling commands.
 - **One window at a time**, full screen: a session, the hosts list or an
   editor. The top bar is the window's status dot, its title and working
@@ -1591,10 +1680,11 @@ Code: `internal/acpgw/term.go` (ACP `terminal/*`, `/term/ws`),
     connection. Closing the window ends the shell.
   - It fits its tile (a ResizeObserver, and the visual viewport on a
     phone) and tells the pty.
-  - **Keys** go to the shell while it has the focus, except Ctrl/Cmd+K
-    (the switcher) and Shift twice (window mode); Ctrl+P is the shell's
-    (Cmd+P still finds a file). The focused tile's terminal takes the
-    focus when window mode or the switcher ends.
+  - **Keys** go to the shell while it has the focus, except the palette's
+    `Alt+X` (`⌘K` on a Mac; twice, keyboard mode); `Ctrl+K`, `Ctrl+P`
+    and `Ctrl+B` are the shell's (`⌘P` still finds a file). No Emacs keys
+    from the desk: the shell has its own. The focused tile's terminal
+    takes the focus when keyboard mode or the palette ends.
   - **On the phone** it fills the screen under the top bar, with a row of
     keys the on-screen keyboard lacks: Ctrl (held for the next key: Ctrl,
     then c, is ^C), Esc, Tab and the arrows. A press keeps the focus, so
@@ -1624,9 +1714,8 @@ Code: `internal/acpgw/term.go` (ACP `terminal/*`, `/term/ws`),
   switcher rows. Checked in headless Chrome against a gateway with the
   fake agent at 1440x900 and 390x844: a terminal from the message bar
   (`echo`, `pwd` in the session's directory), a resize followed by the
-  pty, Ctrl+K and Shift twice from the terminal and Ctrl+P going to the
-  shell, an agent's command shown live and then `exit 0`, a failing one
-  folded, a second terminal as a tab and the first's screen and shell
+  pty, the palette's key from the terminal and Ctrl+P going to the shell,
+  an agent's command shown live and then `exit 0`, a failing one folded, a second terminal as a tab and the first's screen and shell
   kept, a reload reattaching the same shell with its scrollback, a closed
   window's shell gone, and the phone with its key row (Ctrl then c, ↑)
   and a shorter viewport.
@@ -1644,7 +1733,7 @@ not say whether a program other than the shell is running),
 Ctrl+PageUp/PageDown, or Cmd+Shift+[ / ] on a Mac, the previous or next
 tab. Chrome keeps Ctrl+Shift+T, Ctrl+Shift+W and Ctrl+PageUp/PageDown for
 itself in a browser tab (a page never sees them); they reach the desk when
-it runs as an installed app, and the + and window mode's `[` `]` work
+it runs as an installed app, and the + and keyboard mode's `[` `]` work
 everywhere. A tab is titled by what its shell calls itself (OSC 0 or 2:
 "user@host: ~/src/dun" is "dun"; a program's own title is kept), else its
 folder. On the phone, + in a terminal's top bar opens another terminal.
@@ -1785,8 +1874,8 @@ design's first way, CDP; the proxied iframe is not built.
   questions over it. The mouse, the wheel and keys map to the page's CSS pixels
   (`browser/input.ts`, the page's zoom on a phone included). Keys go to
   the page from a hidden field while the tile is focused and the person
-  drives, so IME composition and pasting work; Shift twice and Ctrl/Cmd+K
-  are still the desk's. On the phone a tap clicks (and raises the
+  drives, so IME composition and pasting work; the palette's `Alt+X`
+  (`⌘K`) is still the desk's, and no Emacs keys reach the field. On the phone a tap clicks (and raises the
   keyboard) and a drag scrolls. A window whose browser closed (or whose
   gateway restarted) offers a new one in its place. Opened from the hosts
   window's **Browser** per host, the switcher ("Browser @ host", "Browser:
@@ -1805,7 +1894,7 @@ design's first way, CDP; the proxied iframe is not built.
   through the relay. `desk/src/browser/input.test.ts`: the coordinates and
   keys. Checked end to end in headless Chrome (a gateway with the fake
   agent): a browser from the hosts window, the URL bar, a click and typed
-  and IME text reaching the page, Shift twice and Ctrl+K from the page,
+  and IME text reaching the page, the palette's key from the page,
   Back, the switcher's rows, an agent's first `browse` opening its window
   beside the session with the focus kept, a click refused while the agent
   drives, Take over and a click, the agent refused while taken over,
@@ -2213,8 +2302,8 @@ nice file browser (with search) and have recent locations". Code:
 - **The empty desk**: with no window open the desk shows one centered
   column: sessions still running, a few previous sessions, a new session
   per agent (the first one's Start is primary), Files / Terminal /
-  Browser / Hosts as four tiles, and the keys (Ctrl/Cmd+K, Ctrl/Cmd+P,
-  Shift twice). The phone shows the same in one column, the tools two by
+  Browser / Hosts as four tiles, and the keys (the palette, Ctrl/Cmd+P,
+  keyboard mode). The phone shows the same in one column, the tools two by
   two, without the keys. A desk saved with nothing open opens empty, and
   so does a new desk since the side navigation (below) lists the hosts.
 - **Starting a session picks its folder** (`FolderPicker.tsx`): the hosts
@@ -2241,7 +2330,7 @@ nice file browser (with search) and have recent locations". Code:
   term.test.ts` (terminal tabs), `internal/acpgw/sessions_test.go`
   (`/sessions`: order, first prompt, title, live, bound, gate;
   `/fs/dirs`: folders only, confined to the home). Checked in headless
-  Chrome at 1440x900 and 390x844: q in window mode, the switcher and the
+  Chrome at 1440x900 and 390x844: q in keyboard mode, the switcher and the
   session list reopening it, the empty desk centered, a reload keeping
   the closed session, a desk without it finding it under Previous and
   resuming it with its conversation, the folder picker (recent, browse,
@@ -2281,9 +2370,11 @@ component in both places; `Drawer.tsx`, the phone's; `nav.css`).
   identicon with its state as a badge, Previous sessions, each window's
   kind, and the hosts at the bottom with their dots (a click expands the
   nav). The toggle at the top of the side bar toggles it, as do **Ctrl+B** (Cmd+B)
-  and window mode's **b**. In a terminal Ctrl+B stays the shell's (back a
-  character, tmux's prefix), and in the editor with Vim on it stays Vim's
-  (a page up); Cmd+B and window mode's b work there. Expanded or
+  and keyboard mode's **b**, outside a text box. In a terminal Ctrl+B
+  stays the shell's (back a character, tmux's prefix), in a text box
+  Emacs's (back a character), and in the editor with Vim on Vim's (a page
+  up); Cmd+B, keyboard mode's b and the palette's `> Side bar` work
+  there. Expanded or
   collapsed is saved with the desk (`sidenav`, beside `hints`).
   Clicking in the nav does not take the keys from the focused tile (its
   mousedown does not focus); Tab reaches every row.
@@ -2306,9 +2397,9 @@ component in both places; `Drawer.tsx`, the phone's; `nav.css`).
   1440x900 the first run (empty desk, no hosts window), a new session from
   the nav, a prompt's round trip, a terminal from the host row, the
   waiting and working badges, a closed session reopened from the nav, the
-  focus staying in the tile, Ctrl+B, window mode's b, the toggle
-  button, the tooltip, a reload keeping it collapsed, Shift Shift window
-  mode and Ctrl+K; at 390x844 with touch the menu, a session tapped, the
+  focus staying in the tile, Ctrl+B, keyboard mode's b, the toggle
+  button, the tooltip, a reload keeping it collapsed, keyboard mode
+  and Ctrl+K; at 390x844 with touch the menu, a session tapped, the
   edge swipe (and a short one that springs back), Esc, the scrim, the
   swipe back, Back, Previous sessions, the overview and a round trip.
 
@@ -2323,7 +2414,7 @@ desktop desk has no top bar; the side bar and the tiles take the full
 height. What the bar held moved to the side bar's ends
 (`desk/src/nav/NavEnds.tsx`, outside `SideNav.tsx`):
 
-- **The side bar's toggle** and **Switch to…** (with its Ctrl/Cmd+K) are
+- **The side bar's toggle** and **Switch to…** (with the palette's key) are
   its first row; collapsed, both are icons at the top of the rail.
 - **The foot**, expanded only and small: `dun-acp <host>`, the sessions'
   count (its list opens above it, beside the side bar), and, signed in
@@ -2332,8 +2423,8 @@ height. What the bar held moved to the side bar's ends
 - **The hostless app's marks** (the system, "development build", not
   admitted) were already in the side bar's Hosts section (`SystemNav`).
 - The "Main" desk tab, a placeholder for several desks, went with the bar.
-- The bottom hint bar stays (Shift Shift H hides it); the phone is
-  unchanged.
+- The bottom hint bar stays (the palette's `> Key hints bar` hides its
+  hints; its Keyboard mode button stays); the phone is unchanged.
 
 ## Pop-out windows (as built)
 
@@ -2342,7 +2433,7 @@ window". Code: `desk/src/popout.ts` (tested in `popout.test.ts`), the
 tile in `App.tsx`, `store.ts`'s `popout`/`popped` and `loadPopout`.
 
 - **Any window** (session, terminal, files, editor, browser, hosts) pops
-  out from its tile's ↗ button or window mode's **o**: `window.open` of
+  out from its tile's ↗ button or keyboard mode's **o**: `window.open` of
   `/?win=<window id>`, named `dun-win-<id>` (popping it again reaches the
   same window), sized and placed as the tile. A blocked pop-up is a toast
   saying to allow pop-ups for the desk's address. An editor with unsaved
@@ -2384,7 +2475,7 @@ tile in `App.tsx`, `store.ts`'s `popout`/`popped` and `loadPopout`.
 - **Checked** in headless Chrome against a gateway with the fake agent:
   the side bar's ends (no header, the tile at the top, Switch to… and
   Ctrl+K, the toggle and its collapsed icons, the foot's sessions list,
-  window mode, 820px wide); a session popped out (one tile, its log, a
+  keyboard mode, 820px wide); a session popped out (one tile, its log, a
   round trip in it, Back), the desk reloaded while it is out, the pop-out
   reloaded, closed (the tile back with the pop-out's messages), window
   mode's o, Bring back from each side, a terminal popped out and back on
@@ -2398,7 +2489,7 @@ Carl 2026-12-11: "Dragging a tab should be able to move the tab to
 another window or out of a window." Code: `desk/src/wm.ts` `moveTab`
 (tested in `wm.test.ts`), `desk/src/tiles/tabdrag.ts` (where a drop
 lands; `tabdrag.test.ts`), `desk/src/tiles/TabDrag.tsx` (the drag and
-what it shows), the tab strip in `App.tsx`. Window mode's H J K L still
+what it shows), the tab strip in `App.tsx`. Keyboard mode's H J K L still
 move a whole tile.
 
 - **Where a tab can go**, shown while it is dragged (a ghost of the tab
@@ -2438,7 +2529,7 @@ move a whole tile.
 - **Pointer events**, so mouse, pen and touch: a mouse or pen starts a
   drag after 5px (a click still selects; the tile's × is its own button);
   a finger by holding still 450ms (a long press), so a swipe is still a
-  swipe. Esc cancels (window mode does not see it). The phone has no
+  swipe. Esc cancels (keyboard mode does not see it). The phone has no
   tiles and no drag; a pop-out's own tab does not drag.
 - **A moved session keeps its state**: its tile remounts in the new
   place, so SessionTile keeps, per session in memory, its draft, its
@@ -3675,7 +3766,7 @@ In the `dun-acp-msg` MCP server every session is offered (beside
 
 - A compact switch at the top of the side bar: **Main** (sessions,
   running elsewhere, windows, hosts: the side navigation as before) and
-  **Projects**. In window mode (Shift Shift) 1 and 2 pick one (Ctrl/Cmd+digit is the browser's, for its tabs, and a page cannot take it), expanding a collapsed side bar; the choice is kept in this browser.
+  **Projects**. In keyboard mode (the palette's key twice) 1 and 2 pick one (Ctrl/Cmd+digit is the browser's, for its tabs, and a page cannot take it), expanding a collapsed side bar; the choice is kept in this browser.
   Collapsed, the switch is two icons above Main's rail. The phone's
   drawer has the same switch.
 - **Extensible**: a mode is an entry in `navModes`
@@ -3746,16 +3837,15 @@ subproject; the organizer's Inbox mode.
 
 ## The debug panel (as built)
 
-Carl (2026-12-11): "Perhaps we need shift shift d for debug so we can get
-app.dun debug logs - network, rendering, timings, etc". Ctrl K's "Debug
+Carl (2026-12-11) asked for a debug chord so he could get app.dun debug
+logs: network, rendering, timings. Ctrl K's "Debug
 panel" (or the side bar's foot) opens it as a window like any other: it
 docks, splits, and pops out (a popped-out panel shows the desk's figures
-over a BroadcastChannel, `dun-acp.debug`). Shift Shift is likely to give
-way to Ctrl K (once: the palette; twice: a sticky keyboard mode), so the
-panel has no Shift Shift chord of its own: its actions have ids
+over a BroadcastChannel, `dun-acp.debug`). The panel has no chord of
+its own: its actions have ids
 (desk/src/debug/actions.ts: `debug.toggle`, `debug.open`,
-`debug.report`), and today's keyboard mode binds `d` to `debug.toggle`, so
-a keymap change moves one line.
+`debug.report`), and keyboard mode (the palette's key twice) binds `d` to
+`debug.toggle`, so a keymap change moves one line.
 
 **Recording** (desk/src/debug/recorder.ts) is always on and costs a counter
 per event: ring buffers (500 requests, 300 socket events, 200 errors and

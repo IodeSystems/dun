@@ -91,7 +91,7 @@ export function writeClipboard(text: string) {
 /** The state across keys: the ring, and what the last command was, on which field. */
 export class Emacs {
   ring = new KillRing();
-  last: { el: TextEl; cmd: Cmd; yank?: { from: number; to: number; i: number }; goal?: number } | null = null;
+  last: { el: TextEl; cmd: Cmd; yank?: { from: number; to: number; i: number }; goal?: number; after: string } | null = null;
   constructor(
     private clip: (text: string) => void = writeClipboard,
     private doc?: Doc,
@@ -115,7 +115,8 @@ export class Emacs {
       return false;
     }
     const f = fieldOf(el);
-    const same = this.last?.el === el ? this.last : null;
+    // The last command, if it was on this field and nothing has changed its text since (a paste, an IME, typing without a keydown).
+    const same = this.last?.el === el && this.last.after === el.value ? this.last : null;
     let op: Op;
     let yank: { from: number; to: number; i: number } | undefined;
     if (cmd === "yank") {
@@ -160,7 +161,7 @@ export class Emacs {
         if (op.killed) this.clip(this.ring.kill(op.killed.text, op.killed.back, !!same && isKill(same.cmd)));
         break;
     }
-    this.last = { el, cmd, yank, goal };
+    this.last = { el, cmd, yank, goal, after: el.value };
     return true;
   }
 }

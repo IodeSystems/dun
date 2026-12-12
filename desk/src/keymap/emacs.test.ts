@@ -145,6 +145,14 @@ for (const tag of ["INPUT", "TEXTAREA"] as const) {
       press(M("d"));
       expect(em.ring.entries.length).toBe(2);
     });
+    it("text changed between kills without a key (a paste, an IME) breaks the run", () => {
+      const { em, el, press } = setup(tag, "aa bb cc", 0);
+      press(M("d"));
+      el.value = "xx" + el.value;
+      el.setSelectionRange(0, 0);
+      press(M("d"));
+      expect(em.ring.entries).toEqual(["xx", "aa"]);
+    });
     it("Alt+Y right after a yank swaps in the older kill; not otherwise", () => {
       const { el, em, press } = setup(tag, "", 0);
       em.ring.push("first");
