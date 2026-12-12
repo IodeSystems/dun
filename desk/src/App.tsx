@@ -331,13 +331,9 @@ function Popped({ id, title }: { id: string; title: string }) {
 function PopOut({ id }: { id: string }) {
   const layout = store.useStore((s) => s.layout);
   const win = store.useStore((s) => s.wins[id]);
-  const host = store.useStore((s) => s.host);
   const done = store.useStore((s) => s.popoutDone);
   const toast = store.useStore((s) => s.toast);
   const leaf = wm.findLeaf(layout, layout.focus);
-  useEffect(() => {
-    document.title = win ? winTitle(win, host) : "dun-acp";
-  }, [win, host]);
   if (!done && (!leaf || !win)) return <div className="center muted">Loading…</div>;
   if (done || !leaf || !win)
     return (

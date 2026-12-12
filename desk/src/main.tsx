@@ -8,6 +8,7 @@ import * as store from "./store";
 import * as hostless from "./relay/app";
 import { startBack } from "./back";
 import { startPopouts } from "./popout";
+import { startApp } from "./pwa";
 
 startChime();
 // The dun-acp serving this desk: the app's own (hostless), else this
@@ -27,6 +28,7 @@ store.subscribe(() => {
 });
 startBack();
 startPopouts();
+startApp();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -2452,6 +2452,102 @@ move a whole tile.
   not a drag, a long press then a move is; a moved session's draft,
   scroll and rendered rows (no session/load); the layout kept on reload.
 
+## The desk as an app (as built)
+
+Carl 2026-12-11: "no install pwa on the client? I'd like to be able to
+install it as an app on osx". The desk installs as an app (a PWA): its
+own window and Dock icon on macOS, a home screen icon on a phone. Code:
+`desk/public/` (the manifest and icons, copied to the desk's root by
+Vite), `desk/index.html` (the links and metas), `desk/src/pwa.ts`
+(tested in `pwa.test.ts`), the install row in `desk/src/nav/NavEnds.tsx`
+and `Drawer.tsx`, the manifest's type in `internal/acpgw/server.go`
+`serveDesk` (`TestDeskAppFiles`). Why each choice:
+docs/decisions.md "the desk installs as an app".
+
+- **The manifest** (`/manifest.webmanifest`): name and short_name
+  "dun", `id`, `start_url` and `scope` all `"./"` (relative to the
+  manifest, so the desk's root on whatever origin serves it: a gateway's
+  own address or app.dun; the app is per origin, so each is its own
+  app), display `standalone`, theme and background `#111318` (the
+  desk's `--bg`), icons 192 and 512 (`any`: the dun man on a rounded
+  dark tile with the macOS icon margin) and 512 `maskable` (full bleed,
+  the man inside the safe circle). Served as `application/manifest+json`
+  and `no-cache`, without the session cookie (a browser fetches it
+  without credentials), like every desk file.
+- **index.html**: `<link rel="manifest">`, `theme-color`, a 32px
+  favicon, `apple-touch-icon` (180, opaque: iOS and Safari round it),
+  `apple-mobile-web-app-capable`, `-status-bar-style` black (the
+  tablet-sized desk has no safe-area padding at the top),
+  `apple-mobile-web-app-title` and `application-name` "dun" (Safari's
+  Add to Dock names the app from these, not from the page's title, which
+  changes).
+- **No service worker.** Nothing about the API, websockets, `/h/`,
+  `/preview/`, the relay or the loopback path changes: no request of the
+  desk goes through one. A new desk is still found by `version.ts`.
+- **The install offer**, in the side bar's foot (the phone: the
+  drawer's foot), never a banner: where the browser fires
+  `beforeinstallprompt` (Chrome, Edge, Android) the desk keeps the event
+  (no mini-infobar) and shows **Install dun as an app**, whose click
+  shows the browser's dialog; Safari 17+ on macOS, which has no prompt,
+  gets the line **Safari: File → Add to Dock**; iOS (and an iPad that
+  says it is a Mac) **Install: Share → Add to Home Screen**. Nothing
+  once it runs installed (`display-mode` standalone, or iOS's
+  `navigator.standalone`), after `appinstalled`, on Firefox, or on a
+  Chrome that has not offered (already installed; or a plain-http
+  address other than localhost, where nothing installs: put the gateway
+  behind https, or use app.dun).
+- **The badge**: the desk sets the app's badge (`navigator.setAppBadge`)
+  to the number of sessions waiting on you (an ask or a permission,
+  `status` "waiting"), and clears it at none; a pop-out leaves it alone
+  (the badge is the app's, one for all its windows). Where there is no
+  Badging API, or the page is not installed, nothing happens. Safari
+  shows a web app's badge only once it may notify.
+- **Titles**: the desk's window is titled by its focused window, a
+  session by its title (else its folder) and agent, "Fix the build ·
+  claude — dun"; a pop-out by its one window, "Fix the build · claude";
+  nothing focused, "dun". So the Dock's window list and the window
+  switcher tell the windows apart.
+- **Pop-outs** are unchanged: `window.open` of `/?win=<id>` with the
+  `popup` feature. From an installed app's window that is in scope, so
+  Chrome and Edge open it as an app pop-up window (the app's title bar,
+  no tabs or address bar), not a browser tab; in Safari's Dock app it
+  opens a window of the web app. Drag-out from a tab is the same call.
+- **Links to other sites** open in the browser: the desk's links already
+  say `target="_blank"`; a capturing click handler gives `_blank` to any
+  link to another origin that has no target, so none replaces the desk
+  in the app's window. The relay's install.sh link opens in a new tab
+  too.
+- **Not done**: `window-controls-overlay` (the tabs in the title bar).
+  macOS puts its window buttons over the top left, which is the side
+  bar's toggle and Switch to…; it would need a drag region and a layout
+  for the title bar's height. Standalone keeps the system title bar.
+- **Installing on macOS**: in Chrome or Edge, open the desk (a gateway
+  over https, or app.dun), then **Install dun as an app** in the side
+  bar's foot, or the install icon at the end of the address bar, or ⋮ →
+  Cast, save, and share → Install dun…; it opens in its own window, is
+  in ~/Applications/Chrome Apps and Launchpad, and shows in the Dock
+  while it runs (right-click → Options → Keep in Dock). In Safari 17+
+  (macOS Sonoma or later), File → Add to Dock; it is then an app in
+  ~/Applications with its own window and Dock icon. Chrome's app shares
+  the browser's cookies, so it is signed in; Safari's keeps its own
+  (Safari copies them when it is added), so sign in again inside it if
+  it asks.
+- **Checked** in headless Chrome 159 against a gateway with the fake
+  agent: the manifest linked, parsed with no errors and its fields
+  (`Page.getAppManifest`), its type, every icon loading at its size,
+  **no installability errors** (`Page.getInstallabilityErrors`), no
+  service worker registered and no response from one (CDP Network: the
+  `/h/…/acp` websocket, `/hosts` and the rest from the network),
+  `beforeinstallprompt` fired and the side bar's Install row, the
+  titles, `setAppBadge(1)` when a session asked and `clearAppBadge` when
+  answered, a pop-out (its title, Bring back); with `display-mode:
+  standalone` (matchMedia, as an app window answers) no offer and a
+  pop-out still working; as Safari 17 on macOS the Add to Dock line; as
+  an iPhone the drawer's Add to Home Screen line. Headless Chrome has no
+  `PWA` CDP domain, so installing and an installed window's pop-out were
+  not driven; the pop-out's app window is Chrome's documented handling
+  of a `popup` window.open from an app window.
+
 ## Forms and session settings (as built)
 
 ### Forms
