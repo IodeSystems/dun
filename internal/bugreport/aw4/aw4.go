@@ -152,7 +152,7 @@ func (s *Sink) Body(r bugreport.Report) any {
 		b.Context["reporter.user.id"] = who.User.ID
 		b.Context["reporter.user.name"] = who.User.Name
 		b.Context["reporter.user.email"] = who.User.Email
-		b.Context["reporter.user.emailVerified"] = fmt.Sprint(who.User.Email != "")
+		b.Context["reporter.user.emailVerified"] = fmt.Sprint(who.User.EmailVerified)
 	}
 	if s.cfg.ReporterField {
 		w := who

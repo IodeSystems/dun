@@ -6628,3 +6628,44 @@ bug reports!", "and error logs". docs/dun-acp.md "The debug panel" and
 - *aw4 as it is.* Only the report-only ingest key and `POST /api/v1/report`;
   the reporter rides in `context` because aw4 refuses unknown fields today,
   and the `reporter` field is a config switch for when it takes it.
+
+## app.dun systems belong to users; the invite is the approval (Carl 2026-12-11)
+
+Carl: "Let's get app.dun user IDs, an invite should carry a user id.
+(Patch mine to have my email)"; "when we have new users, they get their
+own id, supply email (we should validate email), and a name"; "we assume
+a sendgrid token"; "but an invite is already approved". As built:
+docs/relay.md "Users".
+
+- *A user is the relay's record of whose system it is, not a login.*
+  Identities stay keys. A user (id, email, display name, emailVerified)
+  is bound to a system's admission; one user may have several systems.
+- *The operator's word is signed into what carries it.* An invite with a
+  user is version 2, its user under the operator's signature (a version
+  1 invite, no user, is still minted when there is none, so older relays
+  read it); an existing system is bound by a signed statement (`relay
+  user set`), verified against the operator keys as a revocation is,
+  replay-protected by time, nonce and a per-system monotonic time on
+  disk. The operator's email counts as verified.
+- *An invite that names no user asks the person*: email and name, the
+  email's syntax and mail domain (MX, else an address) checked at entry,
+  the id made by the relay. A code mailed to it confirms it.
+- *Verification gates nothing.* The first cut held a system back after an
+  hour unconfirmed; Carl: "but an invite is already approved". The
+  operator approved the person by inviting them; the email is contact
+  data for reports and later mail, so `emailVerified` is a flag on the
+  user and nothing on the relay reads it. With no mailer, redemption
+  works and the email stays unconfirmed.
+- *SendGrid behind a `Mailer`*: the production mailer is SendGrid's v3
+  Mail Send API with a Mail Send-only key from a private file in the
+  relay's state; a log mailer exists for development and is refused
+  without `--dev-mail-log`. SMTP was dropped (Carl: "we assume a
+  sendgrid token").
+- *Who may see an email*: a member of the system that signs
+  (`POST /relay/admitted`), and the operator (signed listing). The
+  unsigned GET, `/relay/info`, logs and metrics never carry it (logs
+  carry the user id, which may not contain `@`).
+- *Reports key on the user*: `relay.Server.UserOf` gives the app
+  server's reporter `reporter.user` (`{id, email, name, emailVerified}`);
+  aw4 should key reporters on `(dun, user.id)` when present, since the
+  user outlives a person's second system.

@@ -68,6 +68,9 @@ type User struct {
 	ID    string `json:"id"`
 	Email string `json:"email,omitempty"`
 	Name  string `json:"name,omitempty"`
+	// EmailVerified: the operator stated the email, or its owner
+	// confirmed a code mailed to it.
+	EmailVerified bool `json:"emailVerified"`
 }
 
 // Users looks up the person a system belongs to; nil where none is known.

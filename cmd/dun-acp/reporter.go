@@ -34,7 +34,7 @@ import (
 // system it names and the relay admitted that system (an open relay
 // admits none, so there the system id is as the device states it).
 func hostlessReports(rs *relay.Server, sink bugreport.Sink, version string) *bugreport.Handler {
-	v := &bugreport.Signed{Members: rs.Member, DeviceID: acpsys.MailboxID}
+	v := &bugreport.Signed{Members: rs.Member, DeviceID: acpsys.MailboxID, Users: relayUsers{rs}}
 	return &bugreport.Handler{Sink: sink, Identify: v.Verify, Signed: true, Version: version, Logf: log.Printf}
 }
 
@@ -80,4 +80,16 @@ func loadReporter(dir, path string) (bugreport.Sink, error) {
 	default:
 		return nil, fmt.Errorf("%s: kind %q: none or aw4", path, kind.Kind)
 	}
+}
+
+// relayUsers names a verified system's user from the relay's admissions
+// (an invite's or the operator's statement, or what its owner gave).
+type relayUsers struct{ rs *relay.Server }
+
+func (u relayUsers) UserOf(system string) *bugreport.User {
+	ru, ok := u.rs.UserOf(system)
+	if !ok {
+		return nil
+	}
+	return &bugreport.User{ID: ru.ID, Email: ru.Email, Name: ru.Name, EmailVerified: ru.EmailVerified}
 }

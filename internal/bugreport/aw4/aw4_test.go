@@ -151,7 +151,7 @@ func TestReporterFieldWhenAW4TakesIt(t *testing.T) {
 	srv := httptest.NewServer(f)
 	defer srv.Close()
 	sink := newSink(t, srv.URL, Config{ReporterField: true})
-	who := bugreport.Reporter{System: "sys", Device: "dev", DeviceName: "laptop", DisplayName: "Carl", User: &bugreport.User{ID: "u1", Email: "c@example.org"}}
+	who := bugreport.Reporter{System: "sys", Device: "dev", DeviceName: "laptop", DisplayName: "Carl", User: &bugreport.User{ID: "u1", Email: "c@example.org", EmailVerified: true}}
 	ref, err := sink.File(context.Background(), bugreport.Report{Kind: bugreport.Feature, Summary: "s", Detail: "d", Reporter: who, At: time.Now()})
 	if err != nil || ref.Status != "awaiting_approval" {
 		t.Fatalf("file: %+v %v", ref, err)

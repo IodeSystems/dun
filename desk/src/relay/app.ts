@@ -11,7 +11,7 @@ import { useSyncExternalStore } from "react";
 
 import { fromStored, generate, idbDelete, idbGet, idbPut, type DeviceKeys, type StoredKeys } from "./devkey";
 import { hostsOf, type HostRef, type LocalSystem } from "./flows";
-import { admission, redeem, vouch } from "./admit";
+import { admission, confirmCode, redeem, sendCode, vouch, type Admission, type Who } from "./admit";
 import type { Bytes } from "./bytes";
 import { relaySystemID, verifyList, type Entry } from "./system";
 import { HostTunnel, TunnelSocket, tunnelFetch, type TunnelPath, type TunnelState } from "./tunnel";
@@ -72,8 +72,8 @@ export interface HostlessState {
   invite: boolean;
   /** The system's relay id (acpsys.RelaySystemID), what an invite-only relay knows it by. */
   relaySys: string;
-  /** What the system's relay says of it (null: not asked yet, or it did not answer). */
-  admission: { invite: boolean; admitted: boolean; revoked?: boolean } | null;
+  /** What the system's relay says of it, its user included (null: not asked yet, or it did not answer). */
+  admission: Admission | null;
   /**
    * The browser's loopback permission (Chrome's Local Network Access,
    * "loopback-network"): unsupported where the browser has no such
@@ -103,6 +103,7 @@ export function useHostless<T>(sel: (s: HostlessState) => T): T {
       return () => subs.delete(f);
     },
     () => sel(st),
+    () => sel(st), // server rendering (tests)
   );
 }
 export const openDialog = (d: Dialog) => set({ dialog: d });
@@ -175,7 +176,7 @@ export async function refreshAdmission() {
   const sys = st.sys;
   if (!sys) return;
   try {
-    set({ admission: await admission(sys.relay, await relaySystemID(sys.entries[0].system)) });
+    set({ admission: await admission(sys.relay, await relaySystemID(sys.entries[0].system), (await deviceKeys()).sign) });
   } catch {
     set({ admission: null });
   }
@@ -194,13 +195,34 @@ async function otherMembers(sys: LocalSystem): Promise<Bytes[]> {
  * was on the relay before it was invite-only). The hosts get back on by
  * themselves (they redial within half a minute).
  */
-export async function redeemInvite(invite: string) {
+export async function redeemInvite(invite: string, who?: Who) {
   const sys = st.sys;
   if (!sys) throw new Error("no system");
   const k = await deviceKeys();
-  await redeem(sys.relay, invite, await relaySystemID(sys.entries[0].system), k.sign, await otherMembers(sys));
+  await redeem(sys.relay, invite, await relaySystemID(sys.entries[0].system), k.sign, await otherMembers(sys), who);
   await refreshAdmission();
   dropAll();
+}
+
+/** Has the relay mail a code to confirm the user's email (email: a new one; "" the waiting or unconfirmed one again). */
+export async function sendEmailCode(email = "", name = "") {
+  const sys = st.sys;
+  if (!sys) throw new Error("no system");
+  await sendCode(sys.relay, await relaySystemID(sys.entries[0].system), (await deviceKeys()).sign, email, name);
+  await refreshAdmission();
+}
+
+/** Confirms the mailed code. */
+export async function confirmEmailCode(code: string) {
+  const sys = st.sys;
+  if (!sys) throw new Error("no system");
+  await confirmCode(sys.relay, await relaySystemID(sys.entries[0].system), (await deviceKeys()).sign, code);
+  await refreshAdmission();
+}
+
+/** Sets what the relay said of the system (tests; refreshAdmission otherwise). */
+export function setAdmission(a: Admission | null, relaySys = st.relaySys) {
+  set({ admission: a, relaySys });
 }
 
 /** flows.issuerPending's vouch: admits a newcomer on an invite-only relay. */
