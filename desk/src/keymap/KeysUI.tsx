@@ -2,7 +2,6 @@
 // System dialog's Keyboard part), the table itself, and the intro card.
 
 import { useEffect } from "react";
-import { debugHook } from "../keys";
 import * as store from "../store";
 import { STEPS } from "./intro";
 import * as prefs from "./prefs";
@@ -51,7 +50,7 @@ export function KeysHelp() {
         }}
       >
         <h2>Keyboard shortcuts</h2>
-        {keyTable(prefs.mac, prefs.altIsMeta(), !!debugHook.toggle).map((s) => (
+        {keyTable(prefs.mac, prefs.altIsMeta()).map((s) => (
           <section key={s.title}>
             <h3>{s.title}</h3>
             <table>

@@ -6592,3 +6592,80 @@ can't be shortened in tests: virtual clock?" and "raglit: virtual clock?"
   (raglit's own: i_1m9kv17mv57717698kx3w7); once released, dund's
   TestRagCommandsOverTheSocket (0.56 s, a real runner) and the three
   runner tests stop paying it too.
+
+## dun-acp: a debug panel, and bug reports through the server that served the desk (Carl 2026-12-11)
+
+Carl: "Perhaps we need shift shift d for debug so we can get app.dun debug
+logs - network, rendering, timings, etc", then "integrate with aw4 to get
+bug reports!", "and error logs". docs/dun-acp.md "The debug panel" and
+"Bug reports and error logs" have the whole of it.
+
+- *No chord of its own.* Carl finds Shift Shift awkward and it is likely to
+  give way to Ctrl K (once for the palette, twice for a sticky keyboard
+  mode). The panel is a Ctrl K row and an action id (`debug.toggle`);
+  today's keyboard mode binds `d` to that id and nothing more.
+- *Always recording, nearly free.* A ring buffer that only counts; the
+  panel is a separate React root that reads it twice a second, so opening
+  it changes no count and closing it costs nothing. The release build
+  profiles (`react-dom/profiling`): the bug to catch is in app.dun's
+  release, not in a dev build.
+- *Idle commits are the loop signal.* A render loop renders when nothing
+  arrives; a busy stream renders because frames arrive. Counting commits
+  in seconds with no input separates the two, so the flag is red only for
+  the first.
+- *Redact as recorded, and again when it leaves.* Nothing in the recorder
+  is a secret, so a pasted report is safe; the server scrubs again with
+  its own secrets.
+- *The desk knows no tracker.* It posts to `/debug/*` on its own origin; a
+  `Sink` chosen by the operator's private config forwards it (`none` by
+  default, `aw4` for ours). The browser never holds the tracker's key, and
+  a user's host never forwards: the reporter lives on app.dun or an
+  operator's gateway.
+- *Identity is the system and the device, signed.* The relay knows systems
+  and their member keys, not people; a device signs each report and the
+  app checks the key's membership. Names are labels. A user id comes later
+  through `bugreport.Users`.
+- *aw4 as it is.* Only the report-only ingest key and `POST /api/v1/report`;
+  the reporter rides in `context` because aw4 refuses unknown fields today,
+  and the `reporter` field is a config switch for when it takes it.
+
+## app.dun systems belong to users; the invite is the approval (Carl 2026-12-11)
+
+Carl: "Let's get app.dun user IDs, an invite should carry a user id.
+(Patch mine to have my email)"; "when we have new users, they get their
+own id, supply email (we should validate email), and a name"; "we assume
+a sendgrid token"; "but an invite is already approved". As built:
+docs/relay.md "Users".
+
+- *A user is the relay's record of whose system it is, not a login.*
+  Identities stay keys. A user (id, email, display name, emailVerified)
+  is bound to a system's admission; one user may have several systems.
+- *The operator's word is signed into what carries it.* An invite with a
+  user is version 2, its user under the operator's signature (a version
+  1 invite, no user, is still minted when there is none, so older relays
+  read it); an existing system is bound by a signed statement (`relay
+  user set`), verified against the operator keys as a revocation is,
+  replay-protected by time, nonce and a per-system monotonic time on
+  disk. The operator's email counts as verified.
+- *An invite that names no user asks the person*: email and name, the
+  email's syntax and mail domain (MX, else an address) checked at entry,
+  the id made by the relay. A code mailed to it confirms it.
+- *Verification gates nothing.* The first cut held a system back after an
+  hour unconfirmed; Carl: "but an invite is already approved". The
+  operator approved the person by inviting them; the email is contact
+  data for reports and later mail, so `emailVerified` is a flag on the
+  user and nothing on the relay reads it. With no mailer, redemption
+  works and the email stays unconfirmed.
+- *SendGrid behind a `Mailer`*: the production mailer is SendGrid's v3
+  Mail Send API with a Mail Send-only key from a private file in the
+  relay's state; a log mailer exists for development and is refused
+  without `--dev-mail-log`. SMTP was dropped (Carl: "we assume a
+  sendgrid token").
+- *Who may see an email*: a member of the system that signs
+  (`POST /relay/admitted`), and the operator (signed listing). The
+  unsigned GET, `/relay/info`, logs and metrics never carry it (logs
+  carry the user id, which may not contain `@`).
+- *Reports key on the user*: `relay.Server.UserOf` gives the app
+  server's reporter `reporter.user` (`{id, email, name, emailVerified}`);
+  aw4 should key reporters on `(dun, user.id)` when present, since the
+  user outlives a person's second system.

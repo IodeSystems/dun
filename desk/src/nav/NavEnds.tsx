@@ -11,6 +11,7 @@ import { Sessions } from "../SessionList";
 import { install, installEnv, installOffer, onInstallChange, type Offer } from "../pwa";
 import * as store from "../store";
 import { IconSidebar, navKey } from "./SideNav";
+import { runAction } from "../debug/actions";
 
 const mac = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
 /** The palette's key (keymap/palette.ts): ⌘K on a Mac, Alt X elsewhere (and Ctrl K outside a text box). */
@@ -92,6 +93,15 @@ export function NavFoot({ open }: { open: boolean }) {
         </span>
         <span className="grow" />
         <Sessions />
+      </div>
+      <div className="navFootRow">
+        <button className="navFootBtn" onClick={() => runAction("debug.toggle")} title="The debug panel: network, rendering, timings, errors (also in Ctrl K)">
+          Debug
+        </button>
+        <span className="grow" />
+        <button className="navFootBtn" onClick={() => runAction("debug.report")} title="Report a bug: what happened, with the debug report">
+          Report a bug
+        </button>
       </div>
       {auth.session && (
         <div className="navFootRow">

@@ -174,14 +174,13 @@ describe("keyboard mode", () => {
     press("Escape");
     expect(store.get().mode).toBe("window");
   });
-  it("d runs the debug panel's hook when there is one", () => {
-    let n = 0;
-    keys.debugHook.toggle = () => n++;
+  it("d toggles the debug panel, and keyboard mode stays on", () => {
     on();
     press("d");
+    expect(store.get().wins[store.DEBUG_WIN]?.kind).toBe("debug");
+    expect(store.get().mode).toBe("window");
     press("d");
-    expect(n).toBe(2);
-    delete keys.debugHook.toggle;
+    expect(store.get().wins[store.DEBUG_WIN]).toBeUndefined();
   });
   it("Shift Shift does nothing any more", () => {
     press("Shift", { shiftKey: true });

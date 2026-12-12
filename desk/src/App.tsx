@@ -32,6 +32,10 @@ import { tabPress, TabDragLayer } from "./tiles/TabDrag";
 import * as wm from "./wm";
 import * as hostless from "./relay/app";
 import { Dialogs, Onboard } from "./relay/ui";
+import { DebugTile } from "./debug/DebugTile";
+import { Prof } from "./debug/prof";
+import { Boundary } from "./debug/Boundary";
+import { BugDialog } from "./debug/BugDialog";
 
 const EditorTile = lazy(() => import("./editor/EditorTile")); // CodeMirror loads with the first editor
 const TerminalTile = lazy(() => import("./term/TerminalTile")); // xterm, with the first terminal
@@ -66,6 +70,7 @@ export function App() {
     <>
       {popout ? <PopOut id={popout} /> : phone ? <Phone /> : <Desk />}
       {hl === "ready" && <Dialogs />}
+      <BugDialog />
     </>
   );
 }
@@ -126,7 +131,9 @@ function Desk() {
         {/* Clicks here leave the keys with the focused tile; Tab still reaches it. */}
         <nav id="sidenav" className={"sidenav" + (sidenav ? "" : " collapsed")} aria-label="Side bar: sessions, windows, hosts" onMouseDown={(e) => e.preventDefault()}>
           <NavHead open={sidenav} />
-          <NavModes variant="rail" collapsed={!sidenav} />
+          <Prof id="side bar">
+            <NavModes variant="rail" collapsed={!sidenav} />
+          </Prof>
           <NavFoot open={sidenav} />
         </nav>
         <main>
@@ -159,7 +166,7 @@ function Desk() {
       {mode && (
         <div className="keybar" role="status">
           <strong>{mode === "resize" ? "RESIZE" : "KEYBOARD MODE"}</strong>
-          {(mode === "resize" ? resizeKeys : modeKeys(!!keys.debugHook.toggle)).map(([k, d]) => (
+          {(mode === "resize" ? resizeKeys : modeKeys()).map(([k, d]) => (
             <span key={k}>
               <kbd>{k}</kbd> {d}
             </span>
@@ -292,10 +299,15 @@ function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
         </button>
       </div>
       <div className="body">
+        <Boundary key={active} where={win?.kind ?? "tile"}>
         {!win ? null : popped[active] && !alone ? (
           <Popped id={active} title={titleOf(active)} />
         ) : win.kind === "hosts" ? (
-          <HostsTile />
+          <Prof id="hosts">
+            <HostsTile />
+          </Prof>
+        ) : win.kind === "debug" ? (
+          <DebugTile />
         ) : win.kind === "editor" ? (
           <Suspense fallback={<div className="pane muted">Loading the editor…</div>}>
             <EditorTile key={win.id} win={win} focused={focused} />
@@ -311,8 +323,11 @@ function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
         ) : win.kind === "preview" ? (
           <PreviewTile key={win.id} win={win} />
         ) : (
-          <SessionTile key={win.id} skey={winSessionKey(win)} />
+          <Prof id="session">
+            <SessionTile key={win.id} skey={winSessionKey(win)} />
+          </Prof>
         )}
+        </Boundary>
       </div>
     </section>
   );

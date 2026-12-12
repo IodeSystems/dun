@@ -17,7 +17,7 @@ export function paletteKeys(mac: boolean, altMeta: boolean): string[] {
 }
 
 /** Keyboard mode's keys, for its bar and the palette's strip. */
-export function modeKeys(debug: boolean): [string, string][] {
+export function modeKeys(): [string, string][] {
   return [
     ["h j k l / arrows", "focus"],
     ["H J K L", "move"],
@@ -25,7 +25,7 @@ export function modeKeys(debug: boolean): [string, string][] {
     ["r", "resize"],
     ["o", "own window"],
     ["1–9", "side bar mode"],
-    ...(debug ? ([["d", "debug panel"]] as [string, string][]) : []),
+    ["d", "debug panel"],
     ["Esc", "leave"],
   ];
 }
@@ -36,7 +36,7 @@ export const resizeKeys: [string, string][] = [
   ["Esc / Enter", "back to keyboard mode"],
 ];
 
-export function keyTable(mac: boolean, altMeta: boolean, debug: boolean): KeySection[] {
+export function keyTable(mac: boolean, altMeta: boolean): KeySection[] {
   const [p1, p2] = paletteKeys(mac, altMeta);
   const meta = mac ? (altMeta ? "⌥" : "Esc ") : "Alt ";
   const M = (l: string) => (mac && altMeta ? "⌥" + l : meta + l);
@@ -61,7 +61,7 @@ export function keyTable(mac: boolean, altMeta: boolean, debug: boolean): KeySec
         { keys: "r", what: "resize: h j k l, then Esc" },
         { keys: "o", what: "pop out into its own window" },
         { keys: "1 … 9", what: "the side bar's mode" },
-        ...(debug ? [{ keys: "d", what: "the debug panel" }] : []),
+        { keys: "d", what: "the debug panel" },
         { keys: "b", what: "the side bar" },
         { keys: "Tab, [ ]", what: "the last tile; the previous, next tab" },
         { keys: "n, v, s", what: "new: here, split right, split down (in the palette)" },

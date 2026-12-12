@@ -6,10 +6,12 @@
 // Emacs keys in the text boxes (keymap/emacsdom.ts). Shift Shift is gone
 // (docs/decisions.md).
 
+import { runAction } from "./debug/actions";
 import * as editor from "./editor/state";
 import { emacs, emacsTarget, isTextTarget } from "./keymap/emacsdom";
 import { deskCtrl, modeAction, onPaletteKey, paletteKeyOf, type Where } from "./keymap/palette";
 import * as prefs from "./keymap/prefs";
+import { modeKeys } from "./keymap/table";
 import * as kui from "./keymap/ui";
 import { navModes, onModeKey } from "./nav/modes";
 import { popOut } from "./popout";
@@ -30,8 +32,8 @@ export function setPaletteQuery(q: string) {
   paletteQuery = q;
 }
 
-// HOOK(debug panel): keyboard mode's d runs this; the debug panel's builder sets it to its `debug.toggle` action.
-export const debugHook: { toggle?: () => void } = {};
+/** Keyboard mode's keys, for its bar (App.tsx) and the debug panel's test of its d. */
+export const windowHints = modeKeys();
 
 /** An Esc that stands for Meta (a Mac with Option typing its characters): the next key is Meta+key. */
 let escArmed = false;
@@ -162,7 +164,7 @@ function modeKey(e: KeyboardEvent, st: store.State) {
     case "sidebar":
       return store.set({ sidenav: !st.sidenav });
     case "debug":
-      debugHook.toggle?.();
+      runAction("debug.toggle"); // the debug panel (debug/actions.ts); keyboard mode stays on
       return;
     case "last":
       return store.layout(wm.focusLast);
