@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addNote, applyInfo, applyNotes, applyUpdate, endTurn, newSession, phasesStatus, status } from "./session";
+import { addNote, applyInfo, applyNotes, applyUpdate, endTurn, newSession, phasesStatus, STARTUP_STALE_MS, status } from "./session";
 
 const text = (t: string) => ({ type: "text", text: t });
 
@@ -19,6 +19,36 @@ describe("session", () => {
     s = applyUpdate(s, { sessionUpdate: "session_info_update", title: "t" });
     expect(s.title).toBe("t");
     expect(s.turnPhases?.running).toBe("prompt build");
+  });
+
+  it("never says a start is running once the session has had a turn, after a prompt's end, or when it has said nothing for long", () => {
+    const ph = (m: object) => ({ method: "session/update", params: { update: { sessionUpdate: "session_info_update", _meta: { "dun/phases": m } } } });
+    const setup = ph({ scope: "startup", running: "setup", elapsedMs: 300 });
+    const t0 = 1_000_000;
+    // The agent answered: the start is over, and the stale one a bridge
+    // held for the first prompt (sent after the done) is not shown.
+    let s = applyNotes(newSession("s1", "dun", "/w"), [setup], t0);
+    expect(phasesStatus(s, t0)).toBe("Starting dun: setup… 0.3s");
+    s = applyNotes(s, [{ method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk", content: text("hi") } } }], t0);
+    expect(phasesStatus(s, t0)).toBeUndefined();
+    s = applyNotes(s, [setup], t0);
+    expect(phasesStatus(s, t0)).toBeUndefined();
+    // A prompt's end, from the gateway or the prompt's response.
+    s = applyNotes(newSession("s1", "dun", "/w"), [setup, { method: "_dunacp/prompt_done", params: {} }], t0);
+    expect(phasesStatus(s, t0)).toBeUndefined();
+    s = endTurn(applyNotes(newSession("s1", "dun", "/w"), [setup], t0));
+    expect(phasesStatus(s, t0)).toBeUndefined();
+    // A done one, with no running phase, ends it and keeps its summary.
+    s = applyNotes(newSession("s1", "dun", "/w"), [setup, ph({ scope: "startup", elapsedMs: 900, done: true, summary: "0.90s" })], t0);
+    expect(phasesStatus(s, t0)).toBeUndefined();
+    expect(s.startup?.summary).toBe("0.90s");
+    // No update for longer than STARTUP_STALE_MS: the line goes.
+    s = applyNotes(newSession("s1", "dun", "/w"), [setup], t0);
+    expect(phasesStatus(s, t0 + STARTUP_STALE_MS)).toBe("Starting dun: setup… 0.3s");
+    expect(phasesStatus(s, t0 + STARTUP_STALE_MS + 1)).toBeUndefined();
+    // Another phase starts the wait again.
+    s = applyNotes(s, [ph({ scope: "startup", running: "tools", elapsedMs: 61_000 })], t0 + STARTUP_STALE_MS);
+    expect(phasesStatus(s, t0 + STARTUP_STALE_MS + 1)).toBe("Starting dun: tools… 61.0s");
   });
 
   it("joins chunks of one kind and keeps tool calls in order", () => {

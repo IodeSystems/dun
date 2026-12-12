@@ -12,7 +12,7 @@ import { FormHostContext, ItemAt, saidAfter, type FormHost } from "../markdown/f
 import { openFiles } from "../editor/open";
 import { openTerminal } from "../term/open";
 import { caretOnClick } from "./clickfocus";
-import { phasesStatus, status, toolPart, type Ask, type Item, type ToolCall, type ToolPart } from "../session";
+import { phasesStatus, STARTUP_STALE_MS, startupLive, status, toolPart, type Ask, type Phases, type Item, type ToolCall, type ToolPart } from "../session";
 import { commandOf, ToolCard, ToolParts } from "../tools/ToolCard";
 import { ToolRun, type Entry } from "../tools/ToolRun";
 import { Think } from "../tools/Think";
@@ -133,6 +133,7 @@ export function SessionTile({ skey }: { skey: string }) {
   const [dropping, setDropping] = useState(false);
   const log = useRef<HTMLDivElement>(null);
   useMutations(log, !!s); // the debug panel's DOM mutations a second (debug/)
+  useStartupStale(s?.startup, s?.hadTurn);
   const stick = useRef(was?.stick ?? true);
   const input = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -831,4 +832,17 @@ function PinBanner({ s }: { s: Session }) {
       </div>
     </div>
   );
+}
+
+/** Renders again when a start shown goes stale (session.ts STARTUP_STALE_MS):
+ *  nothing else may change then, and its line has to go. */
+function useStartupStale(startup: Phases | undefined, hadTurn: boolean | undefined) {
+  const [, tick] = useState(0);
+  const at = startup?.at;
+  const live = startupLive({ startup, hadTurn });
+  useEffect(() => {
+    if (!live || at === undefined) return;
+    const t = setTimeout(() => tick((n) => n + 1), Math.max(0, at + STARTUP_STALE_MS - Date.now()) + 50);
+    return () => clearTimeout(t);
+  }, [live, at]);
 }

@@ -124,6 +124,7 @@ export interface Phases {
   elapsedMs: number;
   done?: boolean;
   summary?: string;
+  at?: number; // when the desk got it (ms): a start that says nothing for long is not shown (phasesStatus)
 }
 
 /** The phases in a session_info_update's _meta, if it carries them. */
@@ -139,12 +140,28 @@ export function toPhases(u: any): Phases | undefined {
   };
 }
 
+/** How long a start that is not done is shown with no update: dun's start
+ *  takes seconds, and each phase is an update. Past it the bridge lost the
+ *  done (or the engine is stuck, which its log says): the line goes rather
+ *  than say a stale phase for good. */
+export const STARTUP_STALE_MS = 60_000;
+
+/** The start is still to be shown: not done, the session has had no turn
+ *  (hadTurn), and an update came within STARTUP_STALE_MS of now. */
+export function startupLive(s: Pick<Session, "startup" | "hadTurn">, now = Date.now()): boolean {
+  const st = s.startup;
+  return !!st && !st.done && !s.hadTurn && (st.at === undefined || now - st.at <= STARTUP_STALE_MS);
+}
+
 /** What dun is doing before it can answer, for the session's status line:
  *  "Starting dun: tools… 0.4s", or the turn's "Preparing: prompt build…";
- *  undefined once there is nothing to wait on. */
-export function phasesStatus(s: Pick<Session, "startup" | "turnPhases" | "working">): string | undefined {
+ *  undefined once there is nothing to wait on. A start is shown only while
+ *  it is live (startupLive): never once the session has had a turn or a
+ *  done, nor once it has said nothing for STARTUP_STALE_MS (Carl,
+ *  2026-12-11: "Starting dun: setup… 0.3s" stayed for good). */
+export function phasesStatus(s: Pick<Session, "startup" | "turnPhases" | "working" | "hadTurn">, now = Date.now()): string | undefined {
   const secs = (ms: number) => (ms / 1000).toFixed(1) + "s";
-  if (s.startup && !s.startup.done) return `Starting dun: ${s.startup.running ?? "…"}… ${secs(s.startup.elapsedMs)}`;
+  if (s.startup && startupLive(s, now)) return `Starting dun: ${s.startup.running ?? "…"}… ${secs(s.startup.elapsedMs)}`;
   if (s.working && s.turnPhases && !s.turnPhases.done && s.turnPhases.running)
     return `Preparing: ${s.turnPhases.running}… ${secs(s.turnPhases.elapsedMs)}`;
   return undefined;
@@ -214,6 +231,7 @@ export interface Session {
   // model request (session_info_update's _meta "dun/phases"; docs/acp.md).
   startup?: Phases;
   turnPhases?: Phases;
+  hadTurn?: boolean; // the agent has answered or a prompt ended: dun's start is over (phasesStatus)
   commands: Command[];
   working: boolean;
   turnEnded?: boolean; // the last prompt finished: the next chunk is a new message
@@ -412,7 +430,13 @@ function chunk(d: Draft, kind: "user" | "agent" | "thought", text: string, steer
 /** A prompt's turn ended: the next chunk starts a message of its own, so
  *  two prompts with no answer between them are two bubbles. */
 export function endTurn(s: Session): Session {
-  return { ...s, working: false, turnEnded: true, stopping: false };
+  return { ...s, working: false, turnEnded: true, stopping: false, hadTurn: true };
+}
+
+/** The session has had a turn (the agent said something, or a prompt
+ *  ended): dun's start is over, whatever its last phases said. */
+function hadTurn(d: Draft) {
+  d.s.hadTurn = true;
 }
 
 /** A note in the conversation (the gateway's, such as a session restored
@@ -445,13 +469,16 @@ function step(d: Draft, u: any) {
       return chunk(d, "user", img ? "" : from ? from.text : blockText(u.content), part, from?.name, img);
     }
     case "agent_message_chunk": {
+      hadTurn(d);
       // An image is shown, not named (its blockText).
       const img = blockImage(u.content);
       return chunk(d, "agent", img ? "" : blockText(u.content), undefined, undefined, img);
     }
     case "agent_thought_chunk":
+      hadTurn(d);
       return chunk(d, "thought", blockText(u.content));
     case "tool_call": {
+      hadTurn(d);
       const t: ToolCall = {
         id: u.toolCallId,
         title: u.title ?? "tool",
@@ -504,8 +531,13 @@ function step(d: Draft, u: any) {
     case "session_info_update": {
       d.s.title = u.title ?? d.s.title;
       const ph = toPhases(u);
-      if (ph?.scope === "startup") d.s.startup = ph;
-      else if (ph?.scope === "turn") d.s.turnPhases = ph;
+      // A start that is not done, after a turn, is stale (a bridge before
+      // 2026-12-11 sent the one held at session/new at the first prompt,
+      // after the done): the done one, with its summary, stays.
+      if (ph?.scope === "startup") {
+        if (!ph.done && d.s.hadTurn) return;
+        d.s.startup = { ...ph, at: d.now ?? Date.now() };
+      } else if (ph?.scope === "turn") d.s.turnPhases = ph;
       return;
     }
   }
@@ -540,12 +572,14 @@ export function applyNotes(s: Session, notes: Note[], now?: number): Session {
         d.s.working = true;
         break;
       case "_dunacp/prompt_done":
+        hadTurn(d);
         d.s.working = false;
         d.s.turnEnded = true;
         d.s.stopping = false;
         break;
       case "_dunacp/session_restored": // brought back from the gateway's log after a restart
         d.items().push({ kind: "note", text: String(n.params?.message ?? "Restored from the gateway's log.") });
+        hadTurn(d);
         d.s.turnEnded = true;
         break;
       case "_dunacp/form": {

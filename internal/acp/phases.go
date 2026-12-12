@@ -90,12 +90,22 @@ func (s *session) onPhases(p *proto.Phases) {
 	}
 	// Before session/new's response the editor does not know the session
 	// id and drops its updates: the latest is held (each carries every
-	// phase so far) and sent with the response's config (heldPhases).
+	// phase so far) and sent with the first prompt (heldPhases). One sent
+	// live after the response supersedes the held one of its scope, which
+	// is dropped: sent at the first prompt after the live done, the stale
+	// "setup" was the editor's last word on the start, and the desk said
+	// "Starting dun: setup… 0.3s" for good (2026-12-11). phasesMu keeps a
+	// held one taken by heldPhases from going out after a newer one.
+	s.phasesMu.Lock()
+	defer s.phasesMu.Unlock()
 	s.mu.Lock()
 	if !s.cfgLive {
 		s.phasesHeld = &m
 		s.mu.Unlock()
 		return
+	}
+	if s.phasesHeld != nil && s.phasesHeld.Scope == m.Scope {
+		s.phasesHeld = nil
 	}
 	s.mu.Unlock()
 	s.sendPhases(m)
@@ -103,6 +113,8 @@ func (s *session) onPhases(p *proto.Phases) {
 
 // heldPhases sends the phases held back before the response, once.
 func (s *session) heldPhases() {
+	s.phasesMu.Lock()
+	defer s.phasesMu.Unlock()
 	s.mu.Lock()
 	m := s.phasesHeld
 	s.phasesHeld = nil

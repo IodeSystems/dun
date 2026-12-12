@@ -71,9 +71,12 @@ type session struct {
 	// the engine's phases that came before the response (phases.go).
 	openTiming *proto.Timing
 	phasesHeld *phasesMeta
-	replay     bool // session/load: stream the first snapshot's history
-	ready      chan struct{}
-	closed     bool
+	// phasesMu orders the phases' sends: a held one taken for the first
+	// prompt is never sent after a newer one went live (phases.go).
+	phasesMu sync.Mutex
+	replay   bool // session/load: stream the first snapshot's history
+	ready    chan struct{}
+	closed   bool
 
 	// The config options (config.go): what they are made from, the list
 	// the editor has (cfgSent, once cfgLive), the set_config_options under

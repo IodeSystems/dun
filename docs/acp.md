@@ -906,9 +906,14 @@ starting) dund, its hello, the create (the engine's process start to its
 session's id), the subscribe and the first snapshot. Updates that come
 before session/new's response are held and the latest is sent with the
 first prompt (an editor drops updates for a session it does not know
-yet). An editor that does not know the key ignores it. The desk shows
-"Starting dun: <running>… <elapsed>" and keeps the summaries in the
-session's settings ("Startup", "Last turn, before the model").
+yet), unless one of its scope was sent live since: that one is newer,
+and the held one is dropped (sent after the done, it froze the desk on
+"Starting dun: setup… 0.3s", 2026-12-11). An editor that does not know
+the key ignores it. The desk shows "Starting dun: <running>… <elapsed>"
+and keeps the summaries in the session's settings ("Startup", "Last
+turn, before the model"); it does not show a start once the session has
+had a turn (the agent said something, or a prompt ended), nor one that
+has had no update for 60 s (desk/src/session.ts startupLive).
 
 `dun acp --timings` (or `DUN_TIMINGS=1` in its environment) prints the
 bridge's phases and each scope's summary to stderr, the editor's agent
