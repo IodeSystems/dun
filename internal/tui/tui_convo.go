@@ -198,7 +198,7 @@ func (m *tuiModel) replayItems(items []any) int {
 				break
 			}
 			// The same path as a live call, paired by call_id.
-			m.addCall(str(im["tool"]), str(im["call_id"]), args)
+			m.addCall(str(im["tool"]), str(im["call_id"]), args, str(im["title_for_user"]))
 		case "tool_result":
 			if str(im["tool"]) == "ask_user" {
 				n += m.replayAnswer(str(im["call_id"]), str(im["content"]))

@@ -29,6 +29,9 @@ type ToolStart struct {
 	// Alias is the name the model sent when dun ran the call as another
 	// tool (shell as bash): Tool is dun's name. "" otherwise.
 	Alias string
+	// TitleForUser is the call's line for the person watching, the
+	// title_for_user the model sent with it (titleforuser.go); "" for none.
+	TitleForUser string
 }
 
 // ToolEnd is a tool call's result, as the person is shown it (the capped
@@ -175,7 +178,8 @@ func withToolEvents(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher
 			name, args = "ask_user", a // the ask panel is its row (askctl.go)
 		}
 		if start != nil {
-			start(ToolStart{CallID: tc.ID, Tool: name, Args: args, Agent: agentArgID(name, args), Alias: alias})
+			start(ToolStart{CallID: tc.ID, Tool: name, Args: args, Agent: agentArgID(name, args), Alias: alias,
+				TitleForUser: callShow(ctx)})
 		}
 		fr := h.toolCur.begin(tc.ID, tc.Function.Name)
 		t0 := time.Now()

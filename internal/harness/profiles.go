@@ -185,6 +185,32 @@ const (
 		"(the conclusions and what is true now, under 8000 characters): this turn's calls are replaced by it, each left as a one-line stub."
 )
 
+// The lines for the person watching (Carl 2026-12-11: "we don't want to
+// prefix it, it can just be '# I should check the logs'"): a thinking step
+// opens with a plain Markdown heading, which the TUI folds the thought to
+// (tui thinkTitle), and each tool call carries title_for_user, the call's line
+// (titleforuser.go). Only where a person watches: not a sub-agent (its words go
+// to its parent), not --non-interactive, not --worker (its replies go to
+// another model). The title_for_user sentence only while the field is offered.
+const (
+	systemThinkHeads = "\n\nWhile you think, open each step with a heading line for the person watching, " +
+		"`# <what you are doing, in a few words>`; it belongs in your thinking, not your reply."
+	systemTitleForUser = " Fill each tool call's " + showField + " the same way: one plain line, no # or prefix."
+)
+
+// watchLines are systemThinkHeads and, while title_for_user is offered,
+// systemTitleForUser; "" for a session no person watches.
+func (h *Harness) watchLines() string {
+	if h.isChild() || h.cfg.NonInteractive || h.cfg.Worker {
+		return ""
+	}
+	s := systemThinkHeads
+	if h.showOn() {
+		s += systemTitleForUser
+	}
+	return s
+}
+
 // system is a session's system prompt.
 func (h *Harness) system() string {
 	var sys string
@@ -196,6 +222,7 @@ func (h *Harness) system() string {
 	default:
 		sys = h.core(systemHead+flowAsk+systemTail, false)
 	}
+	sys += h.watchLines()
 	if h.conductOn() {
 		sys += systemConduct
 	}

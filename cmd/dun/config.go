@@ -69,6 +69,27 @@ func foldUserIntoToolResult(fc dunconfig.DunConfig, url string) bool {
 	return false
 }
 
+// noTitleForUser says the session leaves title_for_user out of the tools'
+// schemas (harness/titleforuser.go): DUN_TITLE_FOR_USER=0 (1: on, over the
+// config), else the endpoint's provider's title_for_user, else the config's;
+// on when nothing says.
+func noTitleForUser(fc dunconfig.DunConfig, url, env string) bool {
+	switch strings.ToLower(strings.TrimSpace(env)) {
+	case "0", "false", "off", "no":
+		return true
+	case "1", "true", "on", "yes":
+		return false
+	}
+	p, ok := fc.Active()
+	if !ok || strings.TrimRight(p.URL, "/") != strings.TrimRight(url, "/") {
+		p, ok = fc.ProviderAt(url)
+	}
+	if ok && p.TitleForUser != nil {
+		return !*p.TitleForUser
+	}
+	return fc.TitleForUser != nil && !*fc.TitleForUser
+}
+
 // noProvider stands in for the LLM when providerMissing says why: every call
 // fails with that, and nothing is contacted.
 type noProvider struct{ why error }

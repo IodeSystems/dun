@@ -48,6 +48,14 @@ makes the right thing obvious"). Wire format and the full type list:
   live and in history alike (`harness.clientToolName`). The session file
   keeps the model's names; the arguments are the model's. An older engine
   sent `bash`/`read`/`write`; the ACP bridge still maps those.
+- `tool_call.title_for_user`: the call's line for the person watching, the
+  `title_for_user` the model sent with it (every tool's schema has the
+  optional property, internal/harness/titleforuser.go). The engine takes it
+  out of `args` before the call runs, so `args` never has it; absent when
+  the model left it out, the switch is off, or the engine is older. History's
+  `tool_call` items carry it the same way (taken out of the stored
+  arguments). A client shows it as the call's line, the call itself behind
+  the expand (the TUI's run line and group line, the ACP title).
 - A client pairs by `call_id`. Fallback, marked in both clients, for an
   event log from before ids only: a result with no `call_id` goes to the
   newest pending call of the same tool.

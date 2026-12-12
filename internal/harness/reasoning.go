@@ -28,6 +28,9 @@ type reasoningTee struct {
 	// save (interrupt.go). Every ChatStream call through the tee is a round of
 	// the turn: side calls untee first.
 	round *roundCapture
+	// send makes the request: h.showSend, the title_for_user fallback
+	// (titleforuser.go); nil is the runner's ChatStream.
+	send func(ctx context.Context, r agent.LLMRunner, msgs []llm.Message, tools []llm.ToolDef, opts *llm.ChatOpts) (<-chan llm.StreamChunk, error)
 	// firstRequest ends the turn's ledger as a round is sent (timings.go).
 	firstRequest func()
 	// req, when set, measures each round's speed (reqstats.go).
@@ -55,7 +58,7 @@ func (h *Harness) teeTurn(r agent.LLMRunner, on func(string)) agent.LLMRunner {
 		return r
 	}
 	h.req = h.newReqMeter()
-	return &reasoningTee{LLMRunner: r, on: on, round: &h.round, req: h.req, firstRequest: h.firstRequest, offRefused: h.noteOffRefused, trace: h.trace,
+	return &reasoningTee{LLMRunner: r, on: on, round: &h.round, send: h.showSend, req: h.req, firstRequest: h.firstRequest, offRefused: h.noteOffRefused, trace: h.trace,
 		deliberation: h.deliberationLimit, onDeliberation: h.noteDeliberationCut,
 		usage: func(u llm.Usage) {
 			if h.self != nil {
@@ -109,7 +112,11 @@ func (t *reasoningTee) ChatStream(ctx context.Context, msgs []llm.Message, tools
 	if guard != nil {
 		reqCtx, stop = context.WithCancel(ctx)
 	}
-	in, err = r.ChatStream(reqCtx, msgs, tools, opts)
+	if t.send != nil {
+		in, err = t.send(reqCtx, r, msgs, tools, opts)
+	} else {
+		in, err = r.ChatStream(reqCtx, msgs, tools, opts)
+	}
 	if err != nil || in == nil {
 		stop()
 		t.req.end(ctx.Err() != nil)

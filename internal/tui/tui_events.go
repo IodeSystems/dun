@@ -341,11 +341,17 @@ func (m tuiModel) applyEvent(ev evMsg) tuiModel {
 		// The call started (dun/toolevents.go): shown running until the
 		// tool_result that names its call_id. Appended; nothing above moves.
 		args, _ := ev["args"].(map[string]any)
+		// title_for_user: the model's line for the person watching, the
+		// call's line when there is one (dun/titleforuser.go).
+		show := str(ev["title_for_user"])
 		// ask_user live: the ask event is its row, answered its answer.
 		if str(ev["tool"]) != "ask_user" {
-			m.addCall(str(ev["tool"]), str(ev["call_id"]), args)
+			m.addCall(str(ev["tool"]), str(ev["call_id"]), args, show)
 		}
 		m.activeTool = callText(str(ev["tool"]), args, 40)
+		if show != "" {
+			m.activeTool, _ = fitPlain(show, 40)
+		}
 		m.refresh()
 	case "tool_result":
 		result := str(ev["result"])

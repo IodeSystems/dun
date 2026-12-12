@@ -6868,3 +6868,82 @@ device".
   wrong time; nothing new on disk.
 - *Gateway mode edits hosts.json* (`DELETE /hosts/<name>`), keeping the
   file's other fields and mode; it does not touch the host itself.
+
+## title_for_user: every tool call carries a line for the person watching (Carl 2026-12-11)
+
+Carl: "manipulating toolcall schema to include a show_to_user field that
+does the same with the toolcalls" — the same as a thinking step's title:
+a short line the person sees, the full thing behind an expand.
+`internal/harness/titleforuser.go` has it; the events are in
+`session-events.md`, the ACP title in `acp.md`.
+
+- *The name is `title_for_user`*, not Carl's first `show_to_user`, which
+  reads as a boolean ("should this be shown?"); not `title` (real tools'
+  parameters use it), not `summary` (it invites sentences). One constant,
+  `showField`; the events' JSON key is `title_for_user` too. Measured on
+  the local model (Qwen4-35B-A3B, `dun -p`, 4 tasks x 2 runs each name):
+  title_for_user was filled on 23 of 31 calls (bash 23/23), show_to_user
+  on 18 of 28 (bash 18/24); neither name was ever filled on read (0/8) or
+  write (0/4), whose arguments say what they do already. Samples:
+  "Searching for TODO comments in all files", "Renaming add to sum_two and
+  running tests", "Trying venv for pip".
+- *Injected where dun builds the tool list* (`rebuild`, tools.go), so dun's
+  bash/read/write and a direct server's MCP tools get it alike: one
+  optional string property, Carl's description ("One short line for the
+  person watching: …"). Not added to `required`; a schema with
+  `additionalProperties: false` takes it (it is named, so it is not
+  additional). A **strict** tool is skipped: OpenAI strict mode wants
+  every property required, and a field the model must fill on every call
+  is not an optional line. A tool that already declares the name keeps its
+  own and gets it as an argument (never stripped). The input schemas are
+  copied, not changed.
+- *Stripped before anything runs the call* (`withTitleForUser`, outermost
+  in the dispatch chain): the loop guards, the ledger, exec, the file tools
+  and an MCP server never see it (`TestTitleForUser_StrippedBeforeExecAndMCP`:
+  the fake server logs its arguments). The other arguments go on as the
+  model wrote them (raw JSON values: no number through a float64). The
+  session file keeps the model's call as sent; history's items take it out
+  the same way, so `args` never has it live or replayed.
+- *Kept on the record*: `ToolStart.TitleForUser`, the `tool_call` event's
+  and history item's `title_for_user`, the ACP `tool_call` title (the
+  title IS it when present; the arguments stay `rawInput`), the TUI's call
+  line (the call itself in the pager and the plain text), the TUI's group
+  line (the latest title, then the tool and count: `✓ Reading its tests ·
+  read ×3`), the status line's running tool. The desk shows the ACP title,
+  so it needs no change.
+- *Cost*: on the default tool set (bash, read, write) +141 tokens of tool
+  schema and +21 of prompt per request (Qwen4 tokenizer on the request's
+  JSON: 1152 → 1293, 625 → 646), cached with the prefix; each direct MCP
+  tool adds about 47. And the model's output: a few tokens per call.
+- *Where*: a session a person watches. Off for a sub-agent (its calls go
+  to its parent), `--non-interactive` and `--worker`, as the thinking
+  heading sentence. The switch: `DUN_TITLE_FOR_USER=0` (1 forces on),
+  else the endpoint's provider's `title_for_user` in config.json, else the
+  config's top-level `title_for_user`; on when nothing says.
+- *A provider that refuses it*: a 4xx whose body names the field or a tool
+  schema's parts (additional properties, unknown property, invalid schema,
+  `tools[N]`, parameters; not an overflow, rate or budget refusal), as the
+  request's error (agentkit's client returns a 4xx before any stream; the
+  stream itself is never read in between: a goroutine there held chunks an
+  interrupt's partial capture must see, TestInterrupt_SavesPartialAndMarker),
+  while the request carried the field:
+  the request goes again without it, the session turns it off (one log
+  line, one notice), and the next rebuild (on the turn's way out) drops it
+  from the tools and the prompt. Off is remembered for the session only.
+  Gap: a fold in the same turn, before the rebuild, sends the session's
+  tools (the cache prefix) as they were.
+- *The prompt* (interactive root only): "While you think, open each step
+  with a heading line for the person watching, `# <what you are doing, in
+  a few words>`; it belongs in your thinking, not your reply." and, while
+  the field is offered, " Fill each tool call's title_for_user the same
+  way: one plain line, no # or prefix." The heading is Carl's (2026-12-11:
+  "we don't want to prefix it, it can just be '# I should check the
+  logs'"); the TUI's `thinkTitle` and the desk's port read a plain `#` to
+  `###` heading as the title, outside code fences, and the older forms
+  still. A heading that leaks into a reply renders as a heading (Carl:
+  "that's fine, because headers are like that"); `demoteStepHeads` still
+  demotes only the prefixed forms. On the same 16 runs the model opened 5
+  of 36 thinking blocks with a heading, as sentences rather than a few
+  words. The cases are one table both clients run:
+  `internal/tui/testdata/thinktitle.json` and
+  `desk/src/tools/thinktitle.json`, `[{name, text, live, want}]`.

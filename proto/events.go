@@ -118,6 +118,10 @@ type ToolCall struct {
 	// any other call, and for a spawn, whose number is known only at its
 	// result.
 	Agent int `json:"agent,omitempty"`
+	// TitleForUser is the call's line for the person watching: the
+	// title_for_user the model sent with it, taken out of Args. "" for none
+	// (an older engine, a model that left it out, the switch off).
+	TitleForUser string `json:"title_for_user,omitempty"`
 }
 
 // ToolResult: the call CallID returned. Result is what the person is shown
@@ -700,6 +704,8 @@ type HistoryItem struct {
 	// Edits: a tool_result's, as its live event carried them (kept in the
 	// session's edits sidecar; the newest within a cap).
 	Edits []FileEdit `json:"edits,omitempty"`
+	// TitleForUser: a tool_call's, as the live tool_call carries it.
+	TitleForUser string `json:"title_for_user,omitempty"`
 }
 
 // Workspace is the worktree the session runs in.

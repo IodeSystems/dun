@@ -233,6 +233,16 @@ func (h *Harness) rebuild() {
 	dispatch = withTrack(dispatch, h)                // a child's reads and writes (conduct.go)
 	dispatch, memF, stratF := h.openMemory(dispatch) // the notes' stores; read memory:<name> (memoryctl.go)
 	dispatch = withNames(dispatch, h, mcpNames)
+	// title_for_user in every tool's schema, taken out of the arguments before
+	// anything above reads them (titleforuser.go). Taken out when off too: a
+	// model that fills it unasked (from its history) does not reach a tool
+	// that did not declare it.
+	withShow, native := injectShow(defs)
+	if h.showOn() {
+		defs = withShow
+	}
+	h.show.setNative(native)
+	dispatch = withTitleForUser(dispatch, native)
 	h.Tools = mcpTools
 
 	sys := cfg.System

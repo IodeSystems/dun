@@ -39,6 +39,9 @@ type HistoryItem struct {
 	// Edits: a tool_result's, from the session's edits sidecar
 	// (fileedits.go).
 	Edits []FileEdit `json:"edits,omitempty"`
+	// TitleForUser: a tool_call's line for the person watching, taken out of
+	// its arguments as the live event's is (titleforuser.go).
+	TitleForUser string `json:"title_for_user,omitempty"`
 }
 
 // History returns the loaded conversation as replayable items in chronological
@@ -114,12 +117,16 @@ type clientNames struct {
 	// ask is a root's askClient: a bash call that is only
 	// `dunctl ask` is told to clients as ask_user. nil: none.
 	ask func(tool, rawArgs string) (map[string]any, bool)
+	// native are the tools that declare a title_for_user of their own
+	// (titleforuser.go): theirs stays in the arguments. nil: none.
+	native map[string]bool
 }
 
 // clientNames is newClientNames for this session's history.
 func (h *Harness) clientNames(plan string) *clientNames {
 	c := newClientNames(plan)
 	c.ask = h.askClient
+	c.native = h.show.nativeSet()
 	return c
 }
 
@@ -174,17 +181,21 @@ func historyItems(entries []agent.Entry, names *clientNames) []HistoryItem {
 			}
 			out = append(out, HistoryItem{Kind: "assistant", ID: e.ID, Content: e.Content})
 		case agent.KindToolCall:
+			raw, show := e.Content, ""
+			if !names.native[e.ToolName] {
+				raw, show = splitShow(raw) // as withTitleForUser took it off the live call
+			}
 			var args map[string]any
-			_ = json.Unmarshal([]byte(e.Content), &args)
+			_ = json.Unmarshal([]byte(raw), &args)
 			if names.ask != nil {
-				if a, ok := names.ask(e.ToolName, e.Content); ok {
+				if a, ok := names.ask(e.ToolName, raw); ok {
 					names.byCall[e.ToolCallID] = "ask_user"
 					out = append(out, HistoryItem{Kind: "tool_call", Tool: "ask_user", CallID: e.ToolCallID, Args: a})
 					continue
 				}
 			}
 			out = append(out, HistoryItem{Kind: "tool_call", Tool: names.call(e.ToolName, e.ToolCallID, args), CallID: e.ToolCallID, Args: args,
-				Agent: agentArgID(e.ToolName, args)})
+				Agent: agentArgID(e.ToolName, args), TitleForUser: show})
 			if n := out[len(out)-1].Agent; n > 0 {
 				byCall[e.ToolCallID] = n
 			}

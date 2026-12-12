@@ -53,6 +53,11 @@ type runItem struct {
 	think   *thinkBlock
 	wrap    boxState // a thought's wrapped rows (box.go's line-at-a-time cache)
 	callID  string   // the call's id: its tool_result names it (dun/toolevents.go)
+	// show is the call's title_for_user, the model's line for the person
+	// watching (dun/titleforuser.go): the call's line in the box when set, as
+	// a thought shows its title; the call itself is in the pager. "" for
+	// none.
+	show string
 	// diff is the diff of the files the call changed, from the result's
 	// edits (editsDiff); "" for none, or for a result that is a diff itself.
 	diff string
@@ -156,7 +161,19 @@ func (it *runItem) line(width int) string {
 	case it.failed:
 		mark = "✗ "
 	}
+	if it.show != "" {
+		return mark + it.show + " — " + callText(it.tool, it.args, width)
+	}
 	return mark + callText(it.tool, it.args, width)
+}
+
+// callHead is a call's line before its outcome: its title_for_user when it
+// has one, else its short form (callText).
+func (it *runItem) callHead() string {
+	if it.show != "" {
+		return it.show
+	}
+	return callText(it.tool, it.args, previewClip)
 }
 
 // boxRows is the run's box body at width w, a step per line:
@@ -230,7 +247,7 @@ func callLine(it *runItem) string {
 	if it.head != "" {
 		return mark + it.head
 	}
-	return mark + callText(it.tool, it.args, previewClip)
+	return mark + it.callHead()
 }
 
 // narrowCall is the widest pane on which a one-call run puts its result's
@@ -313,21 +330,44 @@ func groupLen(items []*runItem) int {
 }
 
 // groupLine is a group of calls as one line: `✓ read ×4: a.go, b.go, …`.
+// A group whose calls carry title_for_user shows the latest one, as a
+// thought shows its latest title, the tool and count after it:
+// `✓ Checking the tests' fixtures · read ×4`.
 func groupLine(items []*runItem, w int) string {
-	label := toolLabel(items[0].tool)
-	switch {
-	case items[0].tool == "exec":
-		label = "$"
-	case isFileTool(items[0].tool):
-		label = strings.TrimPrefix(items[0].tool, filePrefix) // read ×4: a.go, …
+	if show := latestShow(items); show != "" {
+		tail := " · " + groupLabel(items[0].tool) + fmt.Sprintf(" ×%d", len(items))
+		s, _ := fitPlain(show, max(1, w-2-len([]rune(tail))))
+		return StTool.Render("✓ ") + s + stSecondary.Render(tail)
 	}
-	label += fmt.Sprintf(" ×%d: ", len(items))
+	label := groupLabel(items[0].tool) + fmt.Sprintf(" ×%d: ", len(items))
 	ts := make([]string, len(items))
 	for i, it := range items {
 		ts[i] = callTarget(it)
 	}
 	list, _ := fitPlain(strings.Join(ts, ", "), max(1, w-2-len([]rune(label))))
 	return StTool.Render("✓ ") + label + stSecondary.Render(list)
+}
+
+// groupLabel is a group's tool as its line names it: $ for exec, a file
+// tool's bare name (read ×4: a.go, …), else its label.
+func groupLabel(tool string) string {
+	switch {
+	case tool == "exec":
+		return "$"
+	case isFileTool(tool):
+		return strings.TrimPrefix(tool, filePrefix)
+	}
+	return toolLabel(tool)
+}
+
+// latestShow is the last title_for_user among items, "" when none has one.
+func latestShow(items []*runItem) string {
+	for i := len(items) - 1; i >= 0; i-- {
+		if items[i].show != "" {
+			return items[i].show
+		}
+	}
+	return ""
 }
 
 // fitRow fits a styled row to w columns by the one rule (fitText): it ends
@@ -445,8 +485,8 @@ func runEntry(items ...*runItem) convoEntry {
 // runAddCall appends a call to the open run, or starts one — taking over the
 // finished thinking box just above, if there is one, in place. It returns the
 // run's index.
-func (m *tuiModel) runAddCall(tool string, args map[string]any, callID string) int {
-	it := &runItem{tool: tool, args: args, callID: callID}
+func (m *tuiModel) runAddCall(tool string, args map[string]any, callID, show string) int {
+	it := &runItem{tool: tool, args: args, callID: callID, show: show}
 	if i := m.openRun(); i >= 0 {
 		m.convo[i].run.items = append(m.convo[i].run.items, it)
 		m.touchRun(i)
@@ -508,7 +548,7 @@ func (m *tuiModel) callResult(id, tool, result string, failed *bool, edits []any
 		return
 	}
 	if it == nil {
-		i = m.runAddCall(tool, nil, id)
+		i = m.runAddCall(tool, nil, id, "")
 		items := m.convo[i].run.items
 		it = items[len(items)-1]
 	}
@@ -528,19 +568,19 @@ func (m *tuiModel) callResult(id, tool, result string, failed *bool, edits []any
 	}
 	it.warned = !it.failed && toolWarned(it.tool, result)
 	it.preview = strings.ReplaceAll(preview, "\n", " ")
-	it.head = callText(it.tool, it.args, previewClip) + it.preview
+	it.head = it.callHead() + it.preview
 	m.touchRun(i)
 }
 
 // addCall shows a call as it starts: a message to another agent in its own
 // box (agentmsg.go), anything else in the run's (toolrun.go).
-func (m *tuiModel) addCall(tool, id string, args map[string]any) {
+func (m *tuiModel) addCall(tool, id string, args map[string]any, show string) {
 	if a := carriedMsg(tool, args); a != nil {
 		i := m.addMsg(a)
 		m.convo[i].callID = id
 		return
 	}
-	m.runAddCall(tool, args, id)
+	m.runAddCall(tool, args, id, show)
 }
 
 // endRun ends the open run, if any: the round's reply began, or the turn did.

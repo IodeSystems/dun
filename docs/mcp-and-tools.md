@@ -82,6 +82,12 @@ existing files load (`TestResolve_ViaShellLoadsAsScripted`). mcpshell, the
 
 - Servers other than the built-ins get tool names `<id>__<tool>` (two
   servers may share a tool name). Built-in names stay unprefixed.
+- A direct server's tools get `title_for_user` in their schema like dun's
+  own (`decisions.md`, "title_for_user"), and dun takes it out of the
+  arguments before the call goes to the server: a server never sees it. A
+  tool whose schema already has a `title_for_user` keeps its own, and its
+  argument. A scripted server's tools are reached through bash, whose own
+  call carries the line.
 
 ## Switches own connections, mode only exposes (2026-11-30)
 

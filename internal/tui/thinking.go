@@ -25,9 +25,10 @@ import (
 //
 // FOLDED (the default) the block is ONE line (thoughtLine): the headline
 // (thinkHeadline) and how long and how much. dun's prompt asks the model to
-// open each step with a bold title line, `**<what>**`; the line is the
+// open each step with a plain heading line, `# <what>`; the line is the
 // latest title, swapped in place as the thought streams (thinkTitle has the
-// rules, and the older `# Thinking:` / `# Summary:` headings). ctrl+t
+// rules: the bold `**<what>**` titles and the older `# Thinking:` /
+// `# Summary:` headings count too). ctrl+t
 // unfolds every thought, those on screen and in tool runs too, to its full
 // text, rendered as Markdown (thinkBody), in a box (box.go) that
 // follows its tail while it streams; ctrl+t again folds them. A folded
@@ -253,36 +254,65 @@ func thinkHeadline(text string, live bool) string {
 }
 
 // thinkTitle is what the thought says it is doing, "" when it says nothing.
-// dun's prompt asks the model to open each step with a bold title line,
-// `**<what>**` (USER 2026-11-18; Claude does it unasked). A title is a line
-// that is only a bold span, `**…**` or `__…__`, a colon after it or inside
-// it allowed; bold inside a sentence is not one. Logs from before that have
-// `# Thinking: <what>` step headings and a `# Summary: <what>`, matched
-// without regard to case, leading spaces or extra #s. Live, it is the latest
-// title; finished, the last Summary, else the latest title. A line still
-// arriving counts as it stands: "# Thin" is not a heading yet, and a bold
-// span counts once it is closed. A title inside a code fence counts like
-// any other.
+// dun's prompt asks the model to open each step with a plain Markdown
+// heading, `# <what>` (Carl 2026-12-11: "we don't want to prefix it, it can
+// just be '# I should check the logs'"). The cases are
+// testdata/thinktitle.json and the desk's desk/src/tools/thinktitle.json,
+// one shape, run by both (the desk's port is desk/src/tools/think.ts). A
+// title is:
+//
+//   - a heading line, `# what` to `### what` (a space after the marks,
+//     closing marks dropped), not inside a code fence: there a # line is a
+//     comment;
+//   - a line that is only a bold span, `**…**` or `__…__`, a colon after
+//     it or inside it allowed (USER 2026-11-18, the prompt before; Claude
+//     does it unasked); bold inside a sentence is not one; fenced or not;
+//   - the older `# Thinking: <what>` (shown without the prefix) and
+//     `# Summary: <what>`, matched without regard to case, leading spaces
+//     or extra #s, fenced or not. A keyword with no text after it is no
+//     title.
+//
+// Live, it is the latest title; finished, the last Summary, else the latest
+// title. A line still arriving counts as it stands ("# I sho" is the title
+// "I sho" until the rest arrives), and a bold span counts once it is closed.
 func thinkTitle(text string, live bool) string {
-	var title, summary string
+	var title, summary, fence string
 	for _, ln := range strings.Split(text, "\n") {
 		ln = strings.TrimSpace(ln)
 		if v := boldTitle(ln); v != "" {
 			title = v
 			continue
 		}
+		if fence != "" && strings.HasPrefix(ln, fence) || fence == "" && (strings.HasPrefix(ln, "```") || strings.HasPrefix(ln, "~~~")) {
+			if fence == "" {
+				fence = ln[:3]
+			} else {
+				fence = ""
+			}
+			continue
+		}
 		h, ok := strings.CutPrefix(ln, "#")
 		if !ok {
 			continue
 		}
-		h = strings.TrimSpace(strings.TrimLeft(h, "#"))
-		if len(h) >= 8 && strings.EqualFold(h[:8], "thinking") {
+		marks := 1 + len(h) - len(strings.TrimLeft(h, "#"))
+		rest := strings.TrimLeft(h, "#")
+		spaced := strings.HasPrefix(rest, " ") || strings.HasPrefix(rest, "\t")
+		h = strings.TrimSpace(rest)
+		switch kw, isKw := headingKeyword(h); {
+		case isKw && kw == "thinking":
 			if v := headingValue(h[8:]); v != "" {
 				title = v
 			}
-		} else if len(h) >= 7 && strings.EqualFold(h[:7], "summary") {
+		case isKw && kw == "summary":
 			if v := headingValue(h[7:]); v != "" {
 				summary = v
+			}
+		case isKw:
+			// "# Thinking" or "# Summary:" with nothing after it: no title.
+		case marks <= 3 && spaced && fence == "":
+			if v := plainHeading(h); v != "" {
+				title = v
 			}
 		}
 	}
@@ -308,6 +338,30 @@ func boldTitle(ln string) string {
 		return textfmt.OneLine(in)
 	}
 	return ""
+}
+
+// headingKeyword reads a heading's text as an older keyword heading:
+// "thinking" or "summary" (any case), then nothing or a colon. "# Thinking
+// about the logs" is a plain heading, not the keyword.
+func headingKeyword(h string) (string, bool) {
+	for _, kw := range []string{"thinking", "summary"} {
+		if len(h) < len(kw) || !strings.EqualFold(h[:len(kw)], kw) {
+			continue
+		}
+		if rest := strings.TrimSpace(h[len(kw):]); rest == "" || strings.HasPrefix(rest, ":") {
+			return kw, true
+		}
+	}
+	return "", false
+}
+
+// plainHeading is a heading's text as a title: one line, an ATX closing
+// sequence (`# Title #`) dropped.
+func plainHeading(h string) string {
+	if t := strings.TrimRight(h, "#"); t != h && (t == "" || strings.HasSuffix(t, " ")) {
+		h = t
+	}
+	return strings.TrimSpace(textfmt.OneLine(h))
 }
 
 // headingValue is what follows a heading's keyword: ": text", else "".

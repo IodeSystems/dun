@@ -406,6 +406,11 @@ type Config struct {
 	// system prompt (replyformat.go): DUN_FORMAT_PROMPT=0. A child and a
 	// --non-interactive run never have it.
 	NoFormatPrompt bool
+	// NoTitleForUser leaves title_for_user out of the tools' schemas and its
+	// sentence out of the system prompt (titleforuser.go): DUN_TITLE_FOR_USER=0,
+	// config.json title_for_user:false (or the provider's). Off already for a
+	// child, --non-interactive and --worker.
+	NoTitleForUser bool
 	// Vision is what images on a user message need: which model Client runs
 	// (for the vision probe record) and the vision→text model that describes
 	// images for one that cannot read them. See images.go.
@@ -726,6 +731,10 @@ type Harness struct {
 	// alias is call id -> the alias name the model sent (aliases),
 	// held from withNames to withToolEvents.
 	alias sync.Map
+	// showOff: a provider refused title_for_user's schema; off for the rest of
+	// the session (titleforuser.go). show is the rest of what it knows.
+	showOff atomic.Bool
+	show    showState
 
 	// memory is the note store when the session has a RagLink, else nil.
 	// Set by rebuildTools; read by /remember from another goroutine.

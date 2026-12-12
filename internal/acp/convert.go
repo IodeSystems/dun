@@ -390,7 +390,7 @@ func replayItems(items []proto.HistoryItem, cwd string) []sdk.SessionUpdate {
 		case "reasoning":
 			out = append(out, sdk.UpdateAgentThoughtText(it.Content))
 		case "tool_call":
-			out = append(out, startCall(&proto.ToolCall{CallID: it.CallID, Tool: it.Tool, Args: it.Args}, cwd))
+			out = append(out, startCall(&proto.ToolCall{CallID: it.CallID, Tool: it.Tool, Args: it.Args, TitleForUser: it.TitleForUser}, cwd))
 		case "tool_result":
 			out = append(out, endCall(&proto.ToolResult{CallID: it.CallID, Tool: it.Tool, Result: it.Content, IsError: it.IsError, Edits: it.Edits}))
 		}

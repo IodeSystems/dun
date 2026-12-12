@@ -891,8 +891,10 @@ func main() {
 		SettleDelay:       settleDelayFlag(*settleDelay),
 		// A template that refuses a user message after tool results.
 		FoldUserIntoToolResult: foldUserIntoToolResult(fc, *url),
-		SessionFile:            sessionFile,
-		Persist:                *persistFlag,
+		// title_for_user in the tools' schemas (harness/titleforuser.go).
+		NoTitleForUser: noTitleForUser(fc, *url, os.Getenv("DUN_TITLE_FOR_USER")),
+		SessionFile:    sessionFile,
+		Persist:        *persistFlag,
 		// The memory-trigger nudge (harness/nudges.go): DUN_MEMORY_TRIGGERS=1,
 		// else config.json's nudges, runs the memory fork on its own when a
 		// turn's words call for it. Off by default: model calls start only
@@ -1102,7 +1104,7 @@ func main() {
 			}
 		}
 		cfg.OnToolStart = func(c harness.ToolStart) {
-			em.emit(&proto.ToolCall{CallID: c.CallID, Tool: c.Tool, Args: c.Args, Agent: c.Agent})
+			em.emit(&proto.ToolCall{CallID: c.CallID, Tool: c.Tool, Args: c.Args, Agent: c.Agent, TitleForUser: c.TitleForUser})
 		}
 		cfg.OnToolEnd = func(r harness.ToolEnd) {
 			em.emit(&proto.ToolResult{CallID: r.CallID, Tool: r.Tool, Result: r.Result,

@@ -91,6 +91,10 @@ type DunConfig struct {
 	// Nudges is each nudge's on and knob values, by the registry's name
 	// (harness/nudges.go, docs/nudges.md). A flag or env var wins over it.
 	Nudges map[string]NudgeSetting `json:"nudges,omitempty"`
+	// TitleForUser false leaves the title_for_user field out of every tool's
+	// schema (harness/titleforuser.go); unset is on. A provider's own
+	// title_for_user wins over it; DUN_TITLE_FOR_USER=0 or 1 over both.
+	TitleForUser *bool `json:"title_for_user,omitempty"`
 }
 
 // Facet is one model role: the saved provider (ProviderConfig.Name) that
@@ -156,6 +160,9 @@ type ProviderConfig struct {
 	// rejects a user message right after tool results (some llama.cpp
 	// templates).
 	FoldUserIntoToolResult bool `json:"fold_user_into_tool_result,omitempty"`
+	// TitleForUser false: no title_for_user field in the tools' schemas for this
+	// endpoint (a model that misbehaves with it); unset is the config's.
+	TitleForUser *bool `json:"title_for_user,omitempty"`
 }
 
 // ProviderList returns the logged-in providers. A config from before

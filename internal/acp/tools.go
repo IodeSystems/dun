@@ -161,7 +161,17 @@ func startCall(c *proto.ToolCall, cwd string) sdk.SessionUpdate {
 	if c.Args != nil {
 		opts = append(opts, sdk.WithStartRawInput(c.Args))
 	}
-	return sdk.StartToolCall(sdk.ToolCallId(c.CallID), toolTitle(c.Tool, c.Args, cwd), opts...)
+	return sdk.StartToolCall(sdk.ToolCallId(c.CallID), callTitle(c, cwd), opts...)
+}
+
+// callTitle is a call's title: its title_for_user, the line the model wrote
+// for the person watching, when it sent one; else the tool and its main
+// argument (toolTitle). The arguments stay in rawInput either way.
+func callTitle(c *proto.ToolCall, cwd string) string {
+	if s := strings.TrimSpace(c.TitleForUser); s != "" {
+		return s
+	}
+	return toolTitle(c.Tool, c.Args, cwd)
 }
 
 // endCall is the tool_call_update for a call's result: completed or

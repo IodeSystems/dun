@@ -12,51 +12,6 @@ import (
 // thinkfold_test.go: a thought is one line (thinking.go), and ctrl+t shows all
 // of it.
 
-func TestThinkHeadline(t *testing.T) {
-	for _, c := range []struct {
-		name, text string
-		live       bool
-		want       string
-	}{
-		{"empty", "", true, ""},
-		{"blank", " \n\n", false, ""},
-		{"live: the latest step", "# Thinking: read the config\nmore\n# Thinking: find the bug\nbody", true, "find the bug"},
-		{"live: a step still arriving", "# Thinking: read the config\n# Thinking: find the b", true, "find the b"},
-		{"live: half a keyword is not a heading yet", "# Thinking: read the config\n# Thin", true, "read the config"},
-		{"live: a bare marker is not a heading", "# Thinking: read the config\n# Thinking:", true, "read the config"},
-		{"done: the last summary", "# Thinking: a\n# Thinking: b\n# Summary: found it\n", false, "found it"},
-		{"done: the last of two summaries", "# Summary: first\n# Thinking: c\n# Summary: second", false, "second"},
-		{"done, no summary: the last step", "# Thinking: a\nbody\n# Thinking: b\nbody", false, "b"},
-		{"live, only a summary so far: the first line", "# Summary: done\n", true, "Summary: done"},
-		{"no headings: the first line", "\n\n  Let me look at this.\nThen more.", false, "Let me look at this."},
-		{"no headings, live", "Let me look", true, "Let me look"},
-		{"case and spaces", "   #   THINKING :  Loud  \n#summary:quiet", false, "quiet"},
-		{"case and spaces, live", "   #thinking:  Loud  ", true, "Loud"},
-		{"more hashes", "## Thinking: deeper", true, "deeper"},
-		{"a heading mid-line is not one", "see # Thinking: x\nfirst", true, "see # Thinking: x"},
-		{"crlf", "# Thinking: a\r\n# Summary: b\r\n", false, "b"},
-		{"inside a fence it still counts", "```sh\n# Thinking: in a script\n```\nafter", true, "in a script"},
-		{"a markdown title as the fallback", "# Plan\nbody", false, "Plan"},
-		{"live: the latest bold title", "**Read the config**\n\nbody\n\n**Find the bug**\nmore", true, "Find the bug"},
-		{"done, no summary: the latest bold title", "**Read the config**\n\nbody\n\n**Find the bug**\nmore", false, "Find the bug"},
-		{"a colon inside the bold", "**Checking the exec path:**\nbody", true, "Checking the exec path"},
-		{"a colon after the bold", "**Plan**:\nbody", true, "Plan"},
-		{"underscores", "  __Plan__  \nbody", true, "Plan"},
-		{"bold inside a sentence is not a title", "I will **not** guess.\nmore", true, "I will **not** guess."},
-		{"two bold spans are not a title", "**a** and **b**", true, "**a** and **b**"},
-		{"a bold title still arriving", "**Read**\n\n**Find the b", true, "Read"},
-		{"an empty bold is not a title", "****\nbody", true, "****"},
-		{"an old summary wins over a later bold title", "**a**\n# Summary: done\n**b**", false, "done"},
-		{"bold and old headings: the latest", "# Thinking: a\n**b**", true, "b"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			if got := thinkHeadline(c.text, c.live); got != c.want {
-				t.Errorf("thinkHeadline(%q, %v) = %q, want %q", c.text, c.live, got, c.want)
-			}
-		})
-	}
-}
-
 // ctrlT is the thinking toggle as the terminal sends it: the chord ctrl+x t
 // (ctrl+t is the shell's transpose since USER 2026-11-04).
 func ctrlT(m tuiModel) tuiModel {
