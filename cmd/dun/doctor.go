@@ -659,6 +659,10 @@ func lookIn(path, name string) string {
 	return ""
 }
 
+// doctorDundWait bounds doctor's wait for dund's answer (a variable: a
+// test shortens it).
+var doctorDundWait = 5 * time.Second
+
 func (d *doctor) dund() {
 	file, installed := dundcli.ServiceFile(dundcli.ServiceUnit)
 	if installed {
@@ -681,7 +685,7 @@ func (d *doctor) dund() {
 		return
 	}
 	defer c.Close()
-	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	_ = c.SetDeadline(time.Now().Add(doctorDundWait))
 	if err := json.NewEncoder(c).Encode(proto.NewCommand("doctor", &proto.ListSessions{})); err != nil {
 		d.add("fail", "dund", "cannot write to "+sock+": "+err.Error(), "")
 		return
@@ -703,8 +707,19 @@ func (d *doctor) dund() {
 			return
 		}
 	}
-	d.add("fail", "dund", "no answer at "+sock+" (it identifies you by the kernel's peer credentials)",
-		"dun dund service logs (or "+dunconfig.DundLog()+")")
+	// Whether it is there at all, how long it has run, and when its log
+	// last moved (2026-12-11: "no answer" said none of it).
+	p := dundcli.Process(dunconfig.DunHome())
+	what := "no answer at " + sock + " within " + doctorDundWait.String() + "; " + p.String()
+	if p.LogLast != "" {
+		what += "; its last line: " + p.LogLast
+	}
+	fix := "dun dund service logs (or " + dunconfig.DundLog() + ")"
+	if p.Alive {
+		fix = fmt.Sprintf("it is wedged: its watchdog ends it within a minute of the hang, with every goroutine's stack in its log; "+
+			"else kill -QUIT %d (stacks to its log), then start dun again", p.PID)
+	}
+	d.add("fail", "dund", what, fix)
 }
 
 // dundBuild compares the running dund's build with this binary's: a dund left

@@ -159,9 +159,8 @@ func TestCheckBesideTheLiveDund(t *testing.T) {
 	home := t.TempDir()
 	l := &loader{home: home}
 	live := os.Getppid() // a process that is alive and is not this one
-	if err := os.WriteFile(l.pidfile(), []byte(strconv.Itoa(live)+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	held := holdLock(t, l.pidfile(), live)
+	defer held.Close()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -185,6 +184,7 @@ func TestCheckBesideTheLiveDund(t *testing.T) {
 	if err := check(l, bin, "", "", live); err != nil {
 		t.Fatalf("handover check with web.json's live listener: %v", err)
 	}
+	held.Close()
 	_ = os.Remove(l.pidfile())
 	if err := check(l, bin, "", "", 0); err == nil || !strings.Contains(err.Error(), "cannot bind") {
 		t.Fatalf("plain check with web.json's busy address: %v", err)
@@ -223,9 +223,8 @@ func TestCheckTouchesNoLiveState(t *testing.T) {
 		t.Fatal(err)
 	}
 	live := os.Getppid()
-	if err := os.WriteFile(l.pidfile(), []byte(strconv.Itoa(live)+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	held := holdLock(t, l.pidfile(), live)
+	defer held.Close()
 	bin := filepath.Join(t.TempDir(), "dun")
 	fakeDun(t, bin, "v2", 0, "")
 	// A corrupt registry would fail the load: "already runs" proves the
@@ -235,6 +234,7 @@ func TestCheckTouchesNoLiveState(t *testing.T) {
 	}
 
 	// No live dund: the check loads a copy; the live file is unchanged.
+	held.Close()
 	_ = os.Remove(l.pidfile())
 	good := []byte(`{"sessions":[]}`)
 	if err := os.WriteFile(filepath.Join(regDir, "sessions.json"), good, 0o600); err != nil {
@@ -257,5 +257,67 @@ func TestCheckTouchesNoLiveState(t *testing.T) {
 	defer os.RemoveAll(tmp)
 	if _, err := os.Stat(filepath.Join(tmp, "rag")); err == nil {
 		t.Error("the check's copy includes the rag indexes")
+	}
+}
+
+// The check's copy of the registry stays readable by its owner whatever the
+// source files' modes are: it was written with a DirEntry's Type().Perm()
+// (always 0), so `service install`'s check could not open its own copy of
+// mailboxes/*.json and schedule.json and refused to write the unit
+// (incident 2026-12-11).
+func TestCopyDirForCheckKeepsTheCopyReadable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a mode-0000 file; the test needs an ordinary user")
+	}
+	regDir := filepath.Join(t.TempDir(), "dund")
+	if err := os.MkdirAll(filepath.Join(regDir, "mailboxes"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]os.FileMode{
+		"schedule.json":    0o600,
+		"sessions.json":    0o400,
+		"mailboxes/a.json": 0o600,
+		"mailboxes/b.json": 0o400,
+	}
+	for rel, mode := range files {
+		p := filepath.Join(regDir, rel)
+		if err := os.WriteFile(p, []byte(`{"x":"`+rel+`"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(p, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tmp, err := copyDirForCheck(regDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(tmp)
+	for rel := range files {
+		b, err := os.ReadFile(filepath.Join(tmp, rel))
+		if err != nil {
+			t.Errorf("the copy of %s: %v", rel, err)
+			continue
+		}
+		if string(b) != `{"x":"`+rel+`"}` {
+			t.Errorf("the copy of %s: %q", rel, b)
+		}
+		// The check's New may save over its copy.
+		if err := os.WriteFile(filepath.Join(tmp, rel), []byte("{}"), 0o600); err != nil {
+			t.Errorf("the copy of %s is not writable: %v", rel, err)
+		}
+	}
+
+	// A source its owner cannot read (0200) is one serve could not read
+	// either: the check fails and names the file.
+	wo := filepath.Join(regDir, "mailboxes", "c.json")
+	if err := os.WriteFile(wo, []byte("{}"), 0o200); err != nil {
+		t.Fatal(err)
+	}
+	if tmp2, err := copyDirForCheck(regDir); err == nil {
+		os.RemoveAll(tmp2)
+		t.Fatal("copied a file its owner cannot read")
+	} else if !strings.Contains(err.Error(), "c.json") {
+		t.Errorf("the error does not name the file: %v", err)
 	}
 }

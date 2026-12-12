@@ -235,6 +235,11 @@ func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.M
 			a.log.Warn("acp: dund refused", "err", bad)
 			return nil, bad.reqErr()
 		}
+		var mute *errNoAnswer
+		if errors.As(err, &mute) {
+			a.log.Warn("acp: dund does not answer", "err", mute)
+			return nil, mute.reqErr()
+		}
 		return nil, fmt.Errorf("dund: %w", err)
 	}
 	a.sawBuild(b)

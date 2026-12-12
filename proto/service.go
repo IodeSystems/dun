@@ -285,6 +285,11 @@ type HelloReply struct {
 	// Commands are dund's own slash commands (dundcmd.go), run with
 	// DundCommand. An older dund lists none: a client offers none.
 	Commands []CommandSpec `json:"commands,omitempty"`
+	// PID is dund's process, and Started when it started: dund's
+	// watchdog tells its own answer from another dund's by it, and a
+	// client names the process it reached. An older dund leaves them unset.
+	PID     int    `json:"pid,omitempty"`
+	Started string `json:"started,omitempty"`
 }
 
 // Upgrade asks dund to restart into Exe (engines too), as soon as nothing is

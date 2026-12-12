@@ -111,8 +111,8 @@ func (s *Service) Workspaces(principal string, disk bool) []Workspace {
 		}
 	}
 	s.mu.Unlock()
-	for _, ses := range mine {
-		sum := ses.summary()
+	for i, sum := range listSummaries(mine) {
+		ses := mine[i]
 		a := get(filepath.Clean(ses.workspace))
 		a.running = a.running || sum.Running
 		if t, err := time.Parse(time.RFC3339, sum.LastActive); err == nil && t.After(a.last) {

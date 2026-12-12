@@ -365,3 +365,51 @@ agent, so it is told the id and stays on its session.
 `ask_user` needs at least two options and a `recommended` one (not for
 multi-select), else the call fails back to the model (USER). The TUI marks and
 preselects it; the web stars it.
+
+## When dund stops answering (2026-12-11)
+
+On Carl's Mac a dund up two days stopped answering its socket while
+alive: every client hung, `dun acp` showed the desk only "the connection
+closed", and nothing in the log said why. What now holds:
+
+- **dund watches itself** (`internal/dund/watchdog.go`, armed by `serve`).
+  Every 10 s it dials its own socket's path and says hello, as a client
+  does; the reply must name this pid (`HelloReply.PID`). Unanswered (or
+  failing) for 60 s, counted from the first unanswered probe so a
+  suspended machine is not a hang, it writes every goroutine's stack to
+  its log, removes its socket and pidfile when they are still its own, and
+  exits 70. systemd's `Restart=on-failure` and launchd's
+  `KeepAlive.SuccessfulExit=false` restart it; without a service the next
+  `dun` starts one. Engines on the link run on and are adopted
+  (`engine-adoption.md`). `DUND_WATCHDOG=off` disarms it.
+- **One session cannot hold everyone.** A list (ListSessions, the
+  workspace list) takes its sessions' summaries together within 250 ms; a
+  session whose locks are held shows its last summary, and its summary
+  goes on in the background, one at a time. Hello's busy flag is bounded
+  the same way (past the wait it says busy). A lock held 60 s writes every
+  goroutine's stack to the log, naming the session, at most once in ten
+  minutes. A transcript is read once to know whether anything was asked
+  in it (`harness.fileAsked`'s cache), not on every list.
+- **At most 4 engine starts at once** (`maxEngineStarts`): ~60 resumes in
+  one second had started 60 engines together. The rest wait their turn,
+  said in the log, outside the session's lock.
+- **The pidfile is locked** (flock) by its dund for its life
+  (`internal/dundcli/pidlock.go`). A zombie or a process that reused the
+  pid no longer counts as running; an unlocked pidfile counts only when it
+  names a live, non-zombie `dund serve` (an older build takes no lock). The
+  lock is handed across an in-place re-exec. A second start that is
+  refused says whether the running one answers. The TUI starts dund
+  through `sh … &`, so dund is never its child (a re-exec'd TUI never
+  reaped it).
+- **Clients say it in 15 s** (`dundcli.HelloWait`): an unanswered hello is
+  "dund isn't answering at <sock> (since <t>); …; run `dun doctor`" — in
+  `dun acp` the JSON-RPC error of session/new or session/load. `dun
+  doctor` adds whether the pidfile's process exists, its age, and when
+  dund.log last moved, with its last line.
+- **Overdue schedule entries are staggered**: 4 a look, the rest 15 s
+  apart; a loop's missed runs are not caught up. A firing whose session is
+  not in the registry is held 10 minutes, not dropped (a forget drops it).
+- **A reopened rag set is worked on its open Store**: raglit's Runner
+  keeps a Worker per index name, so ragd names a reopened index
+  `<name>#<n>` to the runners (`storeSubset`); before, every job queued
+  in it failed at once with "sql: database is closed".

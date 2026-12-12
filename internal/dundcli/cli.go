@@ -30,7 +30,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -236,10 +235,10 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string, o dundapi.Optio
 	if err := os.MkdirAll(l.home, 0o700); err != nil {
 		return err
 	}
-	if err := claimPidfile(l.pidfile()); err != nil {
+	if err := claimPidfile(l.pidfile(), l.socket()); err != nil {
 		return err
 	}
-	defer os.Remove(l.pidfile())
+	defer releasePidfile(l.pidfile())
 
 	svc, err := dund.New(filepath.Join(l.home, "dund"), engineSpawner(l.home, bin))
 	if err != nil {
@@ -349,6 +348,9 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string, o dundapi.Optio
 		fmt.Fprintf(os.Stderr, "dund: mcp socket: %v\n", merr)
 	}
 	go func() { errc <- srv.Serve(ln) }()
+	// Disarmed once a stop begins: a stop closes the socket first.
+	stopWatch := startWatchdog(l.pidfile(), sock)
+	defer stopWatch()
 	go watchSelf(ctx, svc, self)
 	peers.Start()
 	fmt.Fprintf(os.Stderr, "dund: serving %s (engines: %s)\n", sock, bin)
@@ -406,6 +408,7 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string, o dundapi.Optio
 		self, reexec = exe, true
 		srv.Drain(time.Second) // clients read "restarting" before the socket goes
 	}
+	stopWatch()
 	// Every path out: the TUIs in browser tabs are killed (their sockets are
 	// hijacked, which Shutdown leaves open) and the listener stops, before a
 	// re-exec or a handover's exit.
@@ -433,6 +436,7 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string, o dundapi.Optio
 		svc.Close() // a stop: every engine ends (PrepareStop recorded the work)
 	}
 	if reexec {
+		keepPidLockForExec()
 		return syscall.Exec(self, os.Args, os.Environ())
 	}
 	return err
@@ -582,31 +586,10 @@ func orNew(v string) string {
 	return v
 }
 
-// claimPidfile refuses to start while another dund owns this home, and
-// replaces a pidfile whose process is gone.
-func claimPidfile(path string) error {
-	if pid, alive := pidAlive(path); alive && pid != os.Getpid() {
-		return fmt.Errorf("already running (pid %d, %s)", pid, path)
-	}
-	return os.WriteFile(path, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600)
-}
-
 // Running is the pid of the dund that owns home, and whether it is alive —
-// which, with nothing answering its socket, means it is still stopping.
+// which, with nothing answering its socket, means it is still stopping (or
+// wedged: its watchdog ends it).
 func Running(home string) (int, bool) { return pidAlive(filepath.Join(home, "dund.pid")) }
-
-// pidAlive is the pid a pidfile names and whether that process exists.
-func pidAlive(path string) (int, bool) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return 0, false
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
-	if err != nil || pid <= 0 {
-		return 0, false
-	}
-	return pid, syscall.Kill(pid, 0) == nil
-}
 
 func schemaCmd() *cobra.Command {
 	return &cobra.Command{

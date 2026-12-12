@@ -66,6 +66,18 @@ var (
 	schedRetry = time.Minute
 	// schedMaxWait bounds one sleep of the scheduler (see above).
 	schedMaxWait = time.Minute
+	// schedBurst is how many entries one look fires (or gates); the rest of
+	// those due are staggered schedStagger apart, schedBurst at a time.
+	// After a dund that was down or wedged every loop is due at once, and
+	// each firing may start an engine: they came in one burst (2026-12-11).
+	// Missed runs are not caught up: a loop fires once and its next run is
+	// an interval after that.
+	schedBurst   = 4
+	schedStagger = 15 * time.Second
+	// schedHold is how long a firing waits whose session is not in dund's
+	// registry (one moved aside, or lost): it waits for it, rather than be
+	// dropped. A forgotten session's entries go with it (dropSession).
+	schedHold = 10 * time.Minute
 )
 
 // The bounds on a loop's pace. A loop faster than a minute is a busy-wait
@@ -88,6 +100,8 @@ type schedEntry struct {
 	Pace time.Duration `json:"pace,omitempty"`
 	// gateBlock is a gated firing's gate output, as the message carries it.
 	gateBlock string
+	// hold: a firing put back because its session is not in the registry.
+	hold bool
 }
 
 type schedFile struct {
@@ -102,8 +116,8 @@ type scheduler struct {
 	path string
 	now  func() time.Time
 	// busy reports whether a session is in a turn; deliver sends one firing.
-	// An error from deliver puts the firing back schedRetry later, unless
-	// it is ErrNoSession (the session is gone, and so is the entry).
+	// An error from deliver puts the firing back schedRetry later, or
+	// schedHold later for ErrNoSession (the session is not in the registry).
 	busy    func(session string) bool
 	deliver func(e schedEntry) error
 	// held reports that nothing may fire now (an upgrade is pending).
@@ -292,6 +306,7 @@ func (sc *scheduler) fireDue() []schedEntry {
 		}
 	}
 	var fired, gates []schedEntry
+	taken := 0
 	sc.mu.Lock()
 	for _, d := range due {
 		e, ok := sc.entries[d.ID]
@@ -305,6 +320,12 @@ func (sc *scheduler) fireDue() []schedEntry {
 			delete(sc.passed, e.ID)
 			continue
 		}
+		if taken >= schedBurst {
+			e.At = now.Add(schedStagger * time.Duration((taken-schedBurst)/schedBurst+1))
+			taken++
+			continue
+		}
+		taken++
 		f := *e
 		if e.Loop() && e.Gate != "" {
 			r, ok := sc.passed[e.ID]
@@ -342,10 +363,13 @@ func (sc *scheduler) fireDue() []schedEntry {
 		switch {
 		case err == nil:
 		case errors.Is(err, ErrNoSession):
-			log.Printf("dund: schedule: entry %d: session %s is gone; dropped", f.ID, f.Session)
-			sc.mu.Lock()
-			delete(sc.entries, f.ID)
-			sc.mu.Unlock()
+			// Not dropped: a session dund's registry lacks may come back
+			// (a registry moved aside and restored, 2026-12-11). A person
+			// cancels the entry; a forget drops it.
+			log.Printf("dund: schedule: entry %d: session %s is not in dund's registry; held, again in %s (dun schedule cancel %d drops it)",
+				f.ID, f.Session, schedHold, f.ID)
+			f.hold = true
+			retry = append(retry, f)
 		default:
 			log.Printf("dund: schedule: entry %d to %s: %v; again in %s", f.ID, f.Session, err, schedRetry)
 			retry = append(retry, f)
@@ -354,7 +378,12 @@ func (sc *scheduler) fireDue() []schedEntry {
 	if len(retry) > 0 {
 		sc.mu.Lock()
 		for _, f := range retry {
-			f.At, f.Awaiting, f.gateBlock = now.Add(schedRetry), false, ""
+			wait := schedRetry
+			if f.hold {
+				wait = schedHold
+			}
+			f.hold = false
+			f.At, f.Awaiting, f.gateBlock = now.Add(wait), false, ""
 			if f.Loop() {
 				f.Iteration-- // it did not run
 			}

@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -201,10 +200,11 @@ func TestCheckUsesTheSavedAddress(t *testing.T) {
 		t.Fatalf("check bound the flag's address, not the saved one: %v", err)
 	}
 	live := os.Getppid()
-	_ = os.WriteFile(l.pidfile(), []byte(strconv.Itoa(live)+"\n"), 0o600)
+	held := holdLock(t, l.pidfile(), live)
 	if err := check(l, bin, "", "", live); err != nil {
 		t.Fatalf("handover check with a live listener: %v", err)
 	}
+	held.Close()
 	_ = os.Remove(l.pidfile())
 	if err := saveWebState(home, webState{Enabled: false, Addr: busy.Addr().String()}); err != nil {
 		t.Fatal(err)

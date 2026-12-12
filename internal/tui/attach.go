@@ -110,14 +110,20 @@ func startDund(key string) error {
 		return err
 	}
 	defer logf.Close()
-	cmd := exec.Command(exe, "dund", "serve", "--dun", exe)
+	// Through sh, in the background: dund is sh's child, and sh exits at
+	// once, so dund is not this process's. As this process's child a dund
+	// that died stayed a zombie until this process reaped it, and a TUI
+	// that re-exec'd itself (/reload, a new build) never did: its pid
+	// stayed "alive" and every later start refused (Carl's Mac,
+	// 2026-12-11; the pidfile's lock, dundcli/pidlock.go, is the other
+	// half).
+	cmd := exec.Command("/bin/sh", "-c", `"$@" </dev/null & exit 0`, "sh", exe, "dund", "serve", "--dun", exe)
 	cmd.Stdout, cmd.Stderr = logf, logf
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Env = dundServeEnv(key)
-	if err := cmd.Start(); err != nil {
+	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("start dund: %w", err)
 	}
-	go func() { _ = cmd.Wait() }() // reap it if it exits while we run
 	return nil
 }
 
@@ -198,8 +204,17 @@ func attachSession(o TuiOpts, after resumeAt) (*dunProc, error) {
 	}
 	sc := bufio.NewScanner(c)
 	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	ac := &attachConn{c: c}
+	// The hello is answered at once by a dund that serves: one that took
+	// the connection and says nothing is said in HelloWait, not waited on
+	// for a create's minutes (2026-12-11).
+	since := time.Now()
+	ac := &attachConn{c: c, wait: dundcli.HelloWait}
 	notes, reexec := checkDundBuild(ac, sc)
+	ac.wait = 0
+	if ac.noHello {
+		c.Close()
+		return nil, dundcli.NotAnswering(dunconfig.DunHome(), since)
+	}
 	id := o.Resume
 	if id == "" && o.Cont {
 		id = harness.LatestSession(o.Workspace)
@@ -337,6 +352,7 @@ type attachConn struct {
 	n       int
 	early   [][]byte      // events read while waiting for an answer
 	wait    time.Duration // how long call waits; 0 = ackWait
+	noHello bool          // the hello's wait passed with no reply (checkDundBuild)
 }
 
 // Write takes one JSON command per call (json.Encoder writes one per

@@ -64,11 +64,16 @@ func (l *link) nextCID(prefix string) string {
 // call sends a command and reads until the event that answers it, keeping
 // the events read on the way. Only before the reader runs.
 func (l *link) call(session string, payload any) (proto.Event, error) {
+	return l.callWithin(callWait, session, payload)
+}
+
+// callWithin is call with its own bound.
+func (l *link) callWithin(wait time.Duration, session string, payload any) (proto.Event, error) {
 	cid := l.nextCID("acp")
 	if err := l.send(session, cid, payload); err != nil {
 		return proto.Event{}, err
 	}
-	_ = l.c.SetReadDeadline(time.Now().Add(callWait))
+	_ = l.c.SetReadDeadline(time.Now().Add(wait))
 	defer l.c.SetReadDeadline(time.Time{})
 	for l.sc.Scan() {
 		var ev proto.Event
