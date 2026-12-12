@@ -291,4 +291,3 @@ func tail(b buildRow) []string {
 	}
 	return t
 }
-

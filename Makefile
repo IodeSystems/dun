@@ -83,6 +83,7 @@ run: ## build + launch the TUI
 	go run -ldflags "$(LDFLAGS)" ./cmd/dun -tui
 
 test: ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own module)
+	@out=$$(gofmt -l .); if [ -n "$$out" ]; then echo "gofmt -l: these files are not gofmt-clean:"; echo "$$out"; exit 1; fi
 	go build ./... && go vet ./... && GOOS=darwin go vet ./... && go test ./...
 	cd tools/ttyrec && go vet ./... && go test ./...
 

@@ -80,8 +80,6 @@ func TestSessionSplit(t *testing.T) {
 	}
 }
 
-
-
 // TestParseExcludedSessionIDs reads the explicit keep-out list (the two long
 // sessions the plan names are not derivable from the repo).
 func TestParseExcludedSessionIDs(t *testing.T) {
@@ -139,8 +137,8 @@ func TestLedgerFixtureReplay(t *testing.T) {
 
 	// Drive it the way the env-gated test does.
 	reports := Run(context.Background(), entries, rounds, Config{
-		Policy:   CurrentPolicy(),
-		System:   "you are a test fixture",
+		Policy:    CurrentPolicy(),
+		System:    "you are a test fixture",
 		Estimator: agent.CharsByThree{},
 	})
 	if len(reports) != len(rounds) {

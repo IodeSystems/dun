@@ -52,11 +52,11 @@ func TestDiagnosticsCountDerivableFromRecordAlone(t *testing.T) {
 
 	ws := t.TempDir()
 	h, err := harness.Start(ctx, harness.Config{
-		Workspace: ws,
-		SessionFile: filepath.Join(home, "s.jsonl"),
-		Servers:     []mcpserver.Server{},
-		Client:      diagStubClient{},
-		Exec:        &harness.HostShell{Dir: ws},
+		Workspace:      ws,
+		SessionFile:    filepath.Join(home, "s.jsonl"),
+		Servers:        []mcpserver.Server{},
+		Client:         diagStubClient{},
+		Exec:           &harness.HostShell{Dir: ws},
 		NonInteractive: true,
 		// The engine's wiring (main.go): every tool end becomes one
 		// tool_result event through the emitter.

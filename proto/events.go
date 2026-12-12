@@ -1179,13 +1179,13 @@ type TierInfo struct {
 // unknown) and where it came from, the reply's buffer, the tool-result stub
 // length, the recap reminder's size and the quality ceiling (0 = not set).
 type ContextSettings struct {
-	Max           int    `json:"max"`
-	MaxFrom       string `json:"maxFrom,omitempty"`
-	CompactBuffer int    `json:"compactBuffer"`
-	ToolLOD       int    `json:"toolLod"`
-	RecapNudge    int    `json:"recapNudge"`
-	Ceiling       int    `json:"ceiling"`
-	CacheTTL      int    `json:"cacheTtl,omitempty"`
+	Max           int     `json:"max"`
+	MaxFrom       string  `json:"maxFrom,omitempty"`
+	CompactBuffer int     `json:"compactBuffer"`
+	ToolLOD       int     `json:"toolLod"`
+	RecapNudge    int     `json:"recapNudge"`
+	Ceiling       int     `json:"ceiling"`
+	CacheTTL      int     `json:"cacheTtl,omitempty"`
 	Budget        float64 `json:"budget,omitempty"` // per-model spend budget (money), 0 = not set
 }
 

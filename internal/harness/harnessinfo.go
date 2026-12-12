@@ -55,13 +55,13 @@ type GitInfo struct {
 
 // ContextInfo is /context config's settings and how full the window is.
 type ContextInfo struct {
-	Max           int    `json:"max"`
-	MaxFrom       string `json:"max_from,omitempty"`
-	CompactBuffer int    `json:"compact_buffer"`
-	ToolLOD       int    `json:"tool_lod"`
-	RecapNudge    int    `json:"recap_nudge"`
-	Ceiling       int    `json:"ceiling"`
-	CacheTTL      int    `json:"cache_ttl,omitempty"`
+	Max           int     `json:"max"`
+	MaxFrom       string  `json:"max_from,omitempty"`
+	CompactBuffer int     `json:"compact_buffer"`
+	ToolLOD       int     `json:"tool_lod"`
+	RecapNudge    int     `json:"recap_nudge"`
+	Ceiling       int     `json:"ceiling"`
+	CacheTTL      int     `json:"cache_ttl,omitempty"`
 	Budget        float64 `json:"budget,omitempty"` // per-model spend budget (money), 0 = not set
 }
 

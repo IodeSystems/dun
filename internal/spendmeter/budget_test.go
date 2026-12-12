@@ -94,4 +94,3 @@ func TestModelBudgetInSnapshot(t *testing.T) {
 		t.Errorf("snapshot budgets = %+v", s.ModelBudgets)
 	}
 }
-

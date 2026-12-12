@@ -40,13 +40,13 @@ const (
 // bandwidth limits; zero takes the defaults. Sweep is how often current
 // links are re-checked against the invite list.
 type Config struct {
-	Dir         string
-	Addr        string
-	Invites     []string
-	StreamKbps  int
-	DailyBytes  int64
-	Sweep time.Duration
-	Now   func() time.Time
+	Dir        string
+	Addr       string
+	Invites    []string
+	StreamKbps int
+	DailyBytes int64
+	Sweep      time.Duration
+	Now        func() time.Time
 }
 
 // Relay is a running phase-1 relay.
@@ -73,14 +73,14 @@ func New(c Config) (*Relay, error) {
 	}
 	p := &policy{now: c.Now, kbps: c.StreamKbps, daily: c.DailyBytes,
 		invites: map[string]bool{}, hs: map[string][]time.Time{},
-		hsKey:   map[string][]time.Time{},
-		rate:    map[string][]rateSample{}, streams: map[string]time.Time{}}
+		hsKey: map[string][]time.Time{},
+		rate:  map[string][]rateSample{}, streams: map[string]time.Time{}}
 	for _, k := range c.Invites {
 		p.Invite(k)
 	}
 	m, err := dundpeer.Open(dundpeer.Config{
-		Dir:      c.Dir,
-		Gate:     p,
+		Dir:         c.Dir,
+		Gate:        p,
 		StreamBytes: func(from, to string, out bool, s uint64, n int) bool { return p.Bytes(from, to, out, s, n) },
 	})
 	if err != nil {
@@ -157,10 +157,10 @@ func (r *Relay) Counters() Counters {
 
 // Counters are the relay's metrics, as they are served on /metrics.
 type Counters struct {
-	LinksAdmit, LinksRefuse               int64
+	LinksAdmit, LinksRefuse                 int64
 	RateHandshake, RateBandwidth, RateQuota int64
-	BytesOut, BytesIn                     int64
-	Streams                               int64
+	BytesOut, BytesIn                       int64
+	Streams                                 int64
 }
 
 // sweepOnce closes every up link whose key is no longer invited: removal

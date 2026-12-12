@@ -727,8 +727,8 @@ func (s rulesSet) render(mode, summary string) string {
 			names = append(names, d.Name)
 		}
 		b.WriteString("\n\n## Session rules (" + strings.Join(names, ", ") + ")")
-		b.WriteString("\n\nThese are the session's own instructions, held at session scope and rendered "+
-			"into every request, so they survive compaction. Where they disagree with the rules above, "+
+		b.WriteString("\n\nThese are the session's own instructions, held at session scope and rendered " +
+			"into every request, so they survive compaction. Where they disagree with the rules above, " +
 			"follow them.")
 		for _, d := range sess {
 			if d.Text == "" {

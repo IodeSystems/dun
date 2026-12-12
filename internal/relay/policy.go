@@ -43,9 +43,9 @@ type policy struct {
 
 	streams map[string]time.Time // stream -> last frame, for the gauge
 
-	linksAdmit, linksRefuse                                atomic.Int64
-	rateLimited                                            [3]atomic.Int64 // handshake, bandwidth, quota
-	bytesOut, bytesIn                                      atomic.Int64
+	linksAdmit, linksRefuse atomic.Int64
+	rateLimited             [3]atomic.Int64 // handshake, bandwidth, quota
+	bytesOut, bytesIn       atomic.Int64
 }
 
 const streamTTL = time.Minute
