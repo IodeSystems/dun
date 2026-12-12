@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // spawnAgent starts a child with a free prompt and no plan node: the engine
@@ -34,15 +36,17 @@ func TestSubAgent_EachRunHasItsOwnClock(t *testing.T) {
 
 	sa.mu.Lock()
 	sa.startRunLocked()
+	sa.started = sa.started.Add(-20 * time.Millisecond) // a run 20ms long
 	sa.mu.Unlock()
-	time.Sleep(20 * time.Millisecond)
 	sa.settle(agentIdle)
+	settled := time.Now()
 
 	_, _, _, first := sa.snapshot()
 	if first <= 0 {
 		t.Fatalf("a finished run must have a duration, got %s", first)
 	}
-	time.Sleep(30 * time.Millisecond)
+	// Once the clock has moved on, a duration still measured to now differs.
+	testwait.Until(t, "the clock to move on", time.Second, func() bool { return time.Now().After(settled) })
 	if _, _, _, again := sa.snapshot(); again != first {
 		t.Errorf("a settled run's duration must not keep growing: %s then %s", first, again)
 	}
@@ -119,14 +123,14 @@ func TestSubAgent_HeartbeatRemindsAboutAnIdleChild(t *testing.T) {
 func TestSubAgent_HeartbeatStopsWhenDismissed(t *testing.T) {
 	parallel(t)
 	h, sa := testAgent(t, 7, "done with this")
-	go sa.heartbeat()
+	stopped := make(chan struct{})
+	go func() { sa.heartbeat(); close(stopped) }()
 
 	waitFor(t, 3*time.Second, func() bool { return len(h.notes()) > 0 })
 	sa.settle(agentDismissed)
 
-	time.Sleep(80 * time.Millisecond)
-	h.notes()
-	time.Sleep(80 * time.Millisecond)
+	testwait.Until(t, "the heartbeat to stop", 3*time.Second, func() bool { return isClosed(stopped) })
+	h.notes() // drain whatever was in flight as it stopped
 	if n := h.notes(); len(n) != 0 {
 		t.Errorf("a dismissed child must stop reminding: %q", n)
 	}

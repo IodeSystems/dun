@@ -5,6 +5,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // A burst of kicks is one run; a kick during a run is one more; runs of a
@@ -34,7 +36,13 @@ func TestCoalescer(t *testing.T) {
 	go func() { defer wg.Done(); release <- struct{}{}; release <- struct{}{} }()
 	waitFor(t, 5*time.Second, func() bool { return runs.Load() == 2 })
 	wg.Wait()
-	time.Sleep(5 * c.delay)
+	// The key goes idle (its loop found nothing dirty and ended): no run
+	// is left to come.
+	testwait.Until(t, "the key idle", 5*time.Second, func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return !c.busy["s"]
+	})
 	if n := runs.Load(); n != 2 || overlap.Load() != 0 {
 		t.Errorf("runs %d overlap %d", n, overlap.Load())
 	}

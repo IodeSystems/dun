@@ -164,7 +164,8 @@ func TestIndex_BudgetNeverRaised(t *testing.T) {
 	if st.IndexBudget != "" || len(st.Exclude) != 0 {
 		t.Fatalf("dun changed the index settings: %+v", st)
 	}
-	time.Sleep(300 * time.Millisecond)
+	// The report is made after dun decided (afterIndex): a restart, had it
+	// chosen one, would be on its way, and it chose none.
 	if args := argLines(log); len(args) != 1 || strings.Contains(args[0], "--index-budget") {
 		t.Fatalf("spawns: %q", args)
 	}
@@ -208,7 +209,7 @@ func TestIndex_RetryFailsReports(t *testing.T) {
 		}
 	}
 	waitIndex(t, h, IndexFailed)
-	time.Sleep(200 * time.Millisecond)
+	// The second report is made after dun decided not to retry again.
 	if n := len(argLines(log)); n != 2 {
 		t.Fatalf("%d spawns, want 2", n)
 	}
@@ -249,7 +250,7 @@ func TestIndex_InterimLimit(t *testing.T) {
 	if len(st.Exclude) != 0 || st.IndexBudget != "" || !strings.Contains(st.IndexErr, "index limit") {
 		t.Fatalf("%+v", st)
 	}
-	time.Sleep(200 * time.Millisecond)
+	// The report is made after dun decided to change nothing.
 	if n := len(argLines(log)); n != 1 {
 		t.Fatalf("%d spawns, want 1", n)
 	}

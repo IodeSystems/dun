@@ -10,6 +10,7 @@ import (
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // slowFolds answers every fold call after a pause and records how many were
@@ -22,7 +23,7 @@ type slowFolds struct {
 }
 
 func (r *slowFolds) ChatStream(ctx context.Context, _ []llm.Message, _ []llm.ToolDef, _ *llm.ChatOpts) (<-chan llm.StreamChunk, error) {
-	r.calls.Add(1)
+	c := r.calls.Add(1)
 	n := r.inFlight.Add(1)
 	for {
 		m := r.most.Load()
@@ -31,7 +32,10 @@ func (r *slowFolds) ChatStream(ctx context.Context, _ []llm.Message, _ []llm.Too
 		}
 	}
 	r.once.Do(func() { close(r.entered) })
-	time.Sleep(200 * time.Millisecond)
+	// Held open for 200ms, the window a second summary call would come in
+	// (nothing tells the test a build is waiting on foldMu); one that does
+	// is already counted in most, so the hold ends with it.
+	testwait.Within(200*time.Millisecond, func() bool { return r.calls.Load() > c })
 	r.inFlight.Add(-1)
 	return replay(foldGoodSummary(repoAsk), ""), nil
 }

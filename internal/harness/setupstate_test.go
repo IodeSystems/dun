@@ -127,7 +127,12 @@ func TestSetup_OlderServerChangesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	time.Sleep(300 * time.Millisecond)
+	// The fake sends its setup report right after the handshake, before
+	// it answers tools/list: once the start has ended (its tools listed),
+	// one would have been read.
+	testwait.Until(t, "the start to end", 15*time.Second, func() bool {
+		return codeState(h).Running && !h.isStarting(mcpserver.ServerCode)
+	})
 	if st := codeState(h); st.Setup != nil || !st.Running {
 		t.Errorf("state: %+v", st)
 	}

@@ -52,7 +52,11 @@ func TestCodeSearch_OffWithNoCodeSearch(t *testing.T) {
 	if slices.Contains(modelToolNames(h), "search") {
 		t.Error("a search tool with NoCodeSearch")
 	}
-	time.Sleep(100 * time.Millisecond)
+	// Every rag_index goes through the code link (codeReindex): none, none
+	// can be sent.
+	if h.codeLink() != nil {
+		t.Error("a code link with NoCodeSearch")
+	}
 	if n := len(rag.indexCalls()); n != 0 {
 		t.Errorf("%d rag_index calls with NoCodeSearch", n)
 	}
@@ -73,12 +77,14 @@ func TestCodeSearch_RootGuard(t *testing.T) {
 	if _, err := h.Ask(context.Background(), "hi"); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(300 * time.Millisecond)
-	if n := len(rag.indexCalls()); n != 0 {
-		t.Fatalf("%d rag_index calls for a root of 20 repos: %+v", n, rag.indexCalls())
-	}
+	// The root guard decides once (codeIndexRoot waits for it); the start's
+	// and the turn end's reindex take the same answer, and send nothing
+	// for "".
 	if h.codeIndexRoot() != "" {
 		t.Fatalf("root %q", h.codeIndexRoot())
+	}
+	if n := len(rag.indexCalls()); n != 0 {
+		t.Fatalf("%d rag_index calls for a root of 20 repos: %+v", n, rag.indexCalls())
 	}
 
 	small := manyRepos(t, 2)

@@ -334,12 +334,11 @@ func TestStartBackground_LogsAndReportsTheExitCode(t *testing.T) {
 	if !strings.Contains(string(b), "hello-bg") {
 		t.Errorf("the log should hold the output: %q", b)
 	}
-	// The status turns FAILED a moment before the notice is posted: wait for
-	// it. notes() drains, so collect what each call returns.
-	var notes []string
-	waitFor(t, 10*time.Second, func() bool { notes = append(notes, h.notes()...); return len(notes) > 0 })
-	time.Sleep(50 * time.Millisecond) // a second notice, if one were sent, lands here
-	notes = append(notes, h.notes()...)
+	// The status turns FAILED a moment before the notice is posted; doneCh
+	// closes last, after it (finish): every notice the end makes is queued
+	// by then.
+	testwait.Until(t, "the job's end", 10*time.Second, func() bool { return isClosed(j.doneCh) })
+	notes := h.notes()
 	if len(notes) != 1 {
 		t.Fatalf("want one completion notice, got %q", notes)
 	}
@@ -364,7 +363,8 @@ func TestBgJob_HeartbeatSaysStillRunning(t *testing.T) {
 	h := testHarness(t)
 	j := testJob(h, 7, "sleep 300")
 	j.hb = fastHeartbeat()
-	go j.heartbeat()
+	stopped := make(chan struct{})
+	go func() { j.heartbeat(); close(stopped) }()
 
 	waitFor(t, 3*time.Second, func() bool { return len(h.notes()) > 0 })
 
@@ -381,9 +381,8 @@ func TestBgJob_HeartbeatSaysStillRunning(t *testing.T) {
 	// And it stops with the job, rather than reminding forever about something
 	// that finished.
 	j.finish(ExecResult{})
-	time.Sleep(60 * time.Millisecond)
+	testwait.Until(t, "the heartbeat to stop", 3*time.Second, func() bool { return isClosed(stopped) })
 	h.notes() // drain whatever was in flight as it exited
-	time.Sleep(80 * time.Millisecond)
 	if n := h.notes(); len(n) != 0 {
 		t.Errorf("a finished job must stop reminding: %q", n)
 	}
@@ -396,11 +395,19 @@ func TestBgJob_HeartbeatRespectsMute(t *testing.T) {
 	h := testHarness(t)
 	j := testJob(h, 8, "sleep 300")
 	j.mon = bgMonitor{Mute: true}
-	j.hb = fastHeartbeat()
+	hb, step := steppedHeartbeat()
+	j.hb = hb
 	go j.heartbeat()
-	defer j.finish(ExecResult{})
+	t.Cleanup(func() {
+		j.finish(ExecResult{})
+		step() // its last wait ends; it sees the job done and returns
+	})
 
-	time.Sleep(120 * time.Millisecond)
+	// Thirteen steps of the clock: when the loop has taken the thirteenth,
+	// twelve reminders were due and their turns have run.
+	for range 13 {
+		step()
+	}
 	if n := h.notes(); len(n) != 0 {
 		t.Errorf("a muted job must not send heartbeats: %q", n)
 	}
@@ -414,6 +421,29 @@ func fastHeartbeat() *heartbeat.Beat {
 		Every: 10 * time.Millisecond,
 		Last:  time.Now(),
 	}
+}
+
+// steppedHeartbeat is a heartbeat on a clock the test steps: each step
+// ends one wait, a whole interval later, so the loop's turn (a reminder
+// due) runs. step returns once the loop has taken it; the loop is then
+// in that turn or the next wait, and the turn before it is done.
+func steppedHeartbeat() (*heartbeat.Beat, func()) {
+	var mu sync.Mutex
+	now := time.Now()
+	steps := make(chan struct{})
+	b := &heartbeat.Beat{Every: 10 * time.Millisecond, Last: now}
+	b.Now = func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	}
+	b.Sleep = func(d time.Duration) {
+		<-steps
+		mu.Lock()
+		now = now.Add(d)
+		mu.Unlock()
+	}
+	return b, func() { steps <- struct{}{} }
 }
 
 func waitFor(t *testing.T, limit time.Duration, ok func() bool) {
