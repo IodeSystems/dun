@@ -44,6 +44,13 @@ type Paths struct {
 	// OS is the host's (runtime.GOOS): the app keeps it, to show the
 	// restart line for that OS when the host is down.
 	OS string `json:"os,omitempty"`
+	// WebRTC says the host answers offers at /_sys/rtc (rtc.go).
+	WebRTC *WebRTC `json:"webrtc,omitempty"`
+}
+
+// WebRTC is the direct path over WebRTC, as /_sys/paths announces it.
+type WebRTC struct {
+	V int `json:"v"`
 }
 
 // Loopback is the direct listener's address on this machine.
@@ -153,10 +160,11 @@ func loopbackHost(h string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// learnPublic asks the relay for its public URL: the app's origin when the
-// host dials the relay by another address (a LAN address, a proxy).
-func (d *direct) learnPublic(ctx context.Context) {
-	u, err := url.JoinPath(d.l.Relay, "/relay/info")
+// learnInfo asks the relay for its public URL (the app's origin when the
+// host dials the relay by another address: a LAN address, a proxy) and its
+// STUN servers (the WebRTC path's, when serve --stun names none).
+func (l *Link) learnInfo(ctx context.Context) {
+	u, err := url.JoinPath(l.Relay, "/relay/info")
 	if err != nil {
 		return
 	}
@@ -172,16 +180,28 @@ func (d *direct) learnPublic(ctx context.Context) {
 	}
 	defer resp.Body.Close()
 	var info struct {
-		Public string `json:"public"`
+		Public string   `json:"public"`
+		STUN   []string `json:"stun"`
 	}
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&info) != nil {
 		return
 	}
-	if o := origin(info.Public); o != "" {
-		d.mu.Lock()
-		d.public = o
-		d.mu.Unlock()
+	if d := l.directPath(); d != nil {
+		if o := origin(info.Public); o != "" {
+			d.mu.Lock()
+			d.public = o
+			d.mu.Unlock()
+		}
 	}
+	var stun []string
+	for _, s := range info.STUN {
+		if strings.HasPrefix(s, "stun:") && len(s) < 256 && len(stun) < 4 {
+			stun = append(stun, s)
+		}
+	}
+	l.mu.Lock()
+	l.relaySTUN = stun
+	l.mu.Unlock()
 }
 
 var errNotLoopback = errors.New("not a loopback host")

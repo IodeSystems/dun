@@ -73,3 +73,30 @@ func TestHealthAndMetrics(t *testing.T) {
 		t.Fatalf("metrics: %d %s", c, b)
 	}
 }
+
+// /relay/info names the STUN servers for the WebRTC path: none by default
+// (never a public one), the relay's own responder on its public host with
+// --stun-addr, or those configured.
+func TestInfoReportsSTUN(t *testing.T) {
+	info := func(s *Server) string {
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, httptest.NewRequest("GET", "http://10.0.0.1:7477/relay/info", nil))
+		return rec.Body.String()
+	}
+	s := New(nil)
+	if b := info(s); strings.Contains(b, "stun") {
+		t.Fatalf("STUN with none configured: %s", b)
+	}
+	s.STUNPort = 3478
+	if b := info(s); !strings.Contains(b, `"stun":["stun:10.0.0.1:3478"]`) {
+		t.Fatalf("the responder from the request's host: %s", b)
+	}
+	s.PublicURL = "https://app.example.org"
+	if b := info(s); !strings.Contains(b, `"stun":["stun:app.example.org:3478"]`) {
+		t.Fatalf("the responder on the public host: %s", b)
+	}
+	s.STUN = []string{"stun:stun.example.org:3478"}
+	if b := info(s); !strings.Contains(b, `"stun":["stun:stun.example.org:3478"]`) {
+		t.Fatalf("configured: %s", b)
+	}
+}

@@ -386,3 +386,34 @@ func TestRemovedDuringHandshakeGetsNoSession(t *testing.T) {
 		t.Fatalf("%d sessions kept", n)
 	}
 }
+
+// A transport set up for one device (a WebRTC channel it asked for) takes
+// no other device's handshake, though the system's list has both.
+func TestServeAsBindsTheDevice(t *testing.T) {
+	dev, host := keys(t)
+	dev2, _ := keys(t)
+	sv := echoServer(host, dev.Public)
+	sv.Allow = func(p []byte) bool { return bytes.Equal(p, dev.Public) || bytes.Equal(p, dev2.Public) }
+	a, b := pipe()
+	errc := make(chan error, 1)
+	go func() { errc <- sv.ServeAs(b, dev.Public) }()
+	cl2 := &Client{Static: dev2, HostStatic: host.Public}
+	if err := cl2.Connect(a); err == nil {
+		t.Fatal("another member completed a handshake on a transport set up for the first")
+	}
+	if err := <-errc; err == nil {
+		t.Fatal("ServeAs took another device")
+	}
+	a, b = pipe()
+	go func() { errc <- sv.ServeAs(b, dev.Public) }()
+	cl := &Client{Static: dev, HostStatic: host.Public}
+	if err := cl.Connect(a); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-errc; err != nil {
+		t.Fatal(err)
+	}
+	if err := sv.ServeAs(b, nil); err == nil {
+		t.Fatal("ServeAs with no device")
+	}
+}

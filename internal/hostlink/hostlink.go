@@ -24,6 +24,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/iodesystems/dun/internal/acpsys"
 	"github.com/iodesystems/dun/internal/relay"
+	"github.com/iodesystems/dun/internal/rtcpath"
 	"github.com/iodesystems/dun/internal/tunnel"
 )
 
@@ -40,6 +41,12 @@ type Link struct {
 	// Origins are page origins, besides the relay's own and the public URL
 	// it reports, that may open the direct path.
 	Origins []string
+	// NoWebRTC turns the direct path over WebRTC off (rtc.go); STUN are
+	// its STUN servers (serve --stun), else the relay's (/relay/info).
+	// RTCLoopback offers loopback candidates too (tests).
+	NoWebRTC    bool
+	STUN        []string
+	RTCLoopback bool
 	// Version and Release are this dun-acp's, for /_sys/paths.
 	Version string
 	Release bool
@@ -56,14 +63,16 @@ type Link struct {
 	// time.After by default.
 	After func(time.Duration) <-chan time.Time
 
-	srv      *tunnel.Server
-	direct   *direct
-	client   *http.Client
-	mu       sync.Mutex
-	up       bool
-	cur      *relay.HostLink // the link now, nil between dials
-	changing atomic.Int32    // /_sys/change calls in progress
-	waits    []time.Duration // the waits asked for, in order (tests)
+	srv       *tunnel.Server
+	direct    *direct
+	rtc       *rtcpath.Answerer
+	relaySTUN []string // the relay's STUN servers, from /relay/info
+	client    *http.Client
+	mu        sync.Mutex
+	up        bool
+	cur       *relay.HostLink // the link now, nil between dials
+	changing  atomic.Int32    // /_sys/change calls in progress
+	waits     []time.Duration // the waits asked for, in order (tests)
 }
 
 // Up reports whether the link to the relay is connected.
@@ -108,6 +117,11 @@ func (l *Link) Run(ctx context.Context) error {
 		l.srv.CloseWhere(func(peer []byte) bool { return !l.Host.IsDevice(peer) }, errors.New("this device was removed from the system"))
 	})
 	defer l.srv.CloseAll()
+	if !l.NoWebRTC {
+		l.mu.Lock()
+		l.rtc = l.newAnswerer()
+		l.mu.Unlock()
+	}
 	if l.DirectPort >= 0 {
 		d, err := l.startDirect(l.DirectPort)
 		if err != nil {
@@ -168,9 +182,7 @@ func (l *Link) Run(ctx context.Context) error {
 		l.cur = hl
 		l.mu.Unlock()
 		l.Logf("dun-acp: on the relay %s as mailbox %s", l.Relay, hl.Mailbox)
-		if d := l.directPath(); d != nil {
-			go d.learnPublic(ctx)
-		}
+		go l.learnInfo(ctx)
 		go func() {
 			select {
 			case <-ctx.Done():
@@ -337,7 +349,12 @@ func (l *Link) serveSys(st *tunnel.Stream, peer []byte) {
 		if d := l.directPath(); d != nil {
 			p.Loopback = d.loopback()
 		}
+		if l.rtcPath() != nil {
+			p.WebRTC = &WebRTC{V: rtcpath.Version}
+		}
 		answer(st, http.StatusOK, p)
+	case st.Open.Path == "/_sys/rtc" && st.Open.Method == http.MethodPost:
+		l.serveRTC(st, peer, body)
 	case st.Open.Path == "/_sys/change" && st.Open.Method == http.MethodPost:
 		var req struct {
 			Entry acpsys.Entry `json:"entry"`

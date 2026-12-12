@@ -19,9 +19,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -94,6 +96,13 @@ type Server struct {
 	// carries them, and checks the manifest's signature with them before it
 	// installs anything (docs/relay.md "Updating").
 	ReleaseKeys []string
+	// STUN are the STUN servers devices and hosts should use for the
+	// direct path over WebRTC (docs/relay.md "As built (direct: WebRTC)"),
+	// as /relay/info reports them; STUNPort, when STUN is empty, reports
+	// stun:<the public URL's host>:<port> (the relay's own responder,
+	// serve --stun-addr). Neither: none, host candidates only.
+	STUN     []string
+	STUNPort int
 	// InviteKeys are the operator's invite keys (EnableInvites): with any,
 	// the relay is invite-only.
 	InviteKeys []ed25519.PublicKey
@@ -210,6 +219,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				info["latest"] = v
 			}
 		}
+		if st := s.stunURLs(r); len(st) > 0 {
+			info["stun"] = st
+		}
 		_ = json.NewEncoder(w).Encode(info)
 	case r.URL.Path == "/healthz":
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -253,6 +265,21 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // Handles reports whether path is the relay's.
 func Handles(path string) bool {
 	return strings.HasPrefix(path, "/relay/") || path == "/install.sh" || path == "/healthz" || path == "/metrics"
+}
+
+// stunURLs are the STUN servers /relay/info reports.
+func (s *Server) stunURLs(r *http.Request) []string {
+	if len(s.STUN) > 0 {
+		return s.STUN
+	}
+	if s.STUNPort <= 0 {
+		return nil
+	}
+	u, err := url.Parse(s.Public(r))
+	if err != nil || u.Hostname() == "" {
+		return nil
+	}
+	return []string{"stun:" + net.JoinHostPort(u.Hostname(), strconv.Itoa(s.STUNPort))}
 }
 
 // Public is the app's public URL: PublicURL, else what r says it reached
