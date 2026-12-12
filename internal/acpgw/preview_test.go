@@ -1,6 +1,7 @@
 package acpgw
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -439,6 +440,13 @@ func TestLoopbackOnly(t *testing.T) {
 	go func() {
 		c, err := ln.Accept()
 		if err == nil {
+			// Answer the request once it is read: an answer written before
+			// it is an "unsolicited response" to the transport, which drops
+			// the connection (failed under load, 2026-12-11).
+			if _, err := http.ReadRequest(bufio.NewReader(c)); err != nil {
+				c.Close()
+				return
+			}
 			fmt.Fprint(c, "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nhere")
 			c.Close()
 		}
