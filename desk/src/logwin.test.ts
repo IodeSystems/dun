@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { earlier, nextFrom } from "./logwin";
+import { earlier, grown, nextFrom, type Win } from "./logwin";
 
 describe("logwin", () => {
   it("starts at the tail of a log that was empty or rebuilt shorter", () => {
@@ -15,6 +15,63 @@ describe("logwin", () => {
     expect(nextFrom({ len: 100, from: 90 }, 105, true, 10)).toBe(90); // under two pages
     expect(nextFrom({ len: 100, from: 90 }, 115, true, 10)).toBe(105); // past two pages: the tail
     expect(nextFrom({ len: 100, from: 40 }, 100, false, 10)).toBe(40); // loaded earlier: kept
+    expect(nextFrom({ len: 100, from: 40 }, 100, true, 10)).toBe(40); // at the bottom, no new items: kept
+  });
+
+  it("lets go of the top only when items came, down to the tail the log needed", () => {
+    const w: Win = { len: 100, from: 70, tail: 30 };
+    expect(nextFrom(w, 150, true, 10)).toBe(120); // past two tails: the tail it needed
+    expect(nextFrom(w, 120, true, 10)).toBe(70); // under two tails
+  });
+
+  // Carl 2026-12-11, "MASSIVE flashing": a log whose tail does not fill it
+  // (a long run of tool calls is one folded line). The top in view renders
+  // earlier ones; the next render let go of them; the top was in view
+  // again: every frame. Here the tile's loop: a render, then the observer
+  // steps up while the top is within its margin.
+  it("settles when the tail does not fill the log", () => {
+    const n = 10;
+    const len = 300;
+    const fills = (from: number) => len - from >= 1000; // nothing short of all of it fills
+    let w: Win = { len: 0, from: null };
+    const seen: number[] = [];
+    for (let frame = 0; frame < 200; frame++) {
+      w = { ...w, len, from: nextFrom(w, len, true, n) }; // render
+      seen.push(w.from!);
+      if (w.from === 0 || fills(w.from!)) break;
+      w = grown(w, true, n); // the observer: the top is in view
+    }
+    expect(seen[seen.length - 1]).toBe(0);
+    expect(seen).toEqual([...seen].sort((a, b) => b - a)); // only ever up
+    expect(seen.length).toBe(len / n);
+    // Then a new item: the top is not let go (it is all the tail needed).
+    expect(nextFrom(w, len + 1, true, n)).toBe(0);
+  });
+
+  it("learns the tail a short log needs, and keeps it as items come", () => {
+    const n = 10;
+    // 40 items fill the log; the tail starts with 10.
+    let w: Win = { len: 0, from: null };
+    let len = 200;
+    const step = () => {
+      for (let i = 0; i < 50; i++) {
+        w = { ...w, len, from: nextFrom(w, len, true, n) };
+        if (len - w.from! >= 40) return i;
+        w = grown(w, true, n);
+      }
+      return -1;
+    };
+    expect(step()).toBe(3); // three steps up, once
+    expect(w.tail).toBe(40);
+    for (let k = 0; k < 100; k++) {
+      len++;
+      expect(step()).toBe(0); // each new item: no step up, no flash
+    }
+  });
+
+  it("does not learn a tail from scrolling up", () => {
+    const w = grown({ len: 100, from: 40 }, false, 10);
+    expect(w).toEqual({ len: 100, from: 30 });
   });
 
   it("steps up a page at a time, down to the first", () => {
