@@ -42,7 +42,7 @@ type turnClock struct {
 	gen     int           // bumped when the timer is let go; a stale fire is ignored
 	left    time.Duration // time remaining; meaningful while paused
 	due     time.Time     // when the running phase ends; meaningful while running
-	timer   *time.Timer   // nil when paused, stopped, or unbudgeted
+	timer   func() bool   // stops the running timer; nil when paused, stopped, or unbudgeted
 }
 
 // budgetMarks is what the clock does at its two marks: spent (the budget ran
@@ -97,6 +97,14 @@ func newTurnClock(parent context.Context, budget, grace time.Duration) *turnCloc
 	return c
 }
 
+// clockNow and clockAfter are the turn clock's time: the wall clock, which
+// a test replaces with one it moves itself. clockAfter calls f after d and
+// returns what stops it (time.AfterFunc's Stop).
+var (
+	clockNow   = time.Now
+	clockAfter = func(d time.Duration, f func()) (stop func() bool) { return time.AfterFunc(d, f).Stop }
+)
+
 func (c *turnClock) startLocked() {
 	if c.budget <= 0 || c.over {
 		return
@@ -104,9 +112,9 @@ func (c *turnClock) startLocked() {
 	// left may be 0: a pause that raced the timer firing. Fire at once rather
 	// than never.
 	c.left = max(c.left, 0)
-	c.due = time.Now().Add(c.left)
+	c.due = clockNow().Add(c.left)
 	gen := c.gen
-	c.timer = time.AfterFunc(c.left, func() { c.fire(gen) })
+	c.timer = clockAfter(c.left, func() { c.fire(gen) })
 }
 
 // fire is the timer reaching the end of its phase: the budget (warn, start the
@@ -136,7 +144,7 @@ func (c *turnClock) fire(gen int) {
 // letGoLocked stops the timer and makes any fire already scheduled stale.
 func (c *turnClock) letGoLocked() {
 	if c.timer != nil {
-		c.timer.Stop()
+		c.timer()
 		c.timer = nil
 	}
 	c.gen++
@@ -155,7 +163,7 @@ func (c *turnClock) Pause() {
 		return
 	}
 	c.letGoLocked()
-	c.left = max(time.Until(c.due), 0)
+	c.left = max(c.due.Sub(clockNow()), 0)
 }
 
 // Resume restarts the clock with whatever was left when it was paused.

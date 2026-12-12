@@ -131,6 +131,7 @@ func TestBeginTurn_NoTimeoutFollowsTheSession(t *testing.T) {
 // deadline it was, so a question left open long enough killed the turn that
 // asked it.
 func TestTurnClock_PausedTimeIsNotCharged(t *testing.T) {
+	k := useFakeTime(t)
 	shortBudget(t, 120*time.Millisecond)
 
 	tctx, end := beginTurn(context.Background())
@@ -138,7 +139,7 @@ func TestTurnClock_PausedTimeIsNotCharged(t *testing.T) {
 
 	// A "human" takes far longer than the whole budget to answer.
 	if _, err := withoutClock(func() (string, error) {
-		time.Sleep(300 * time.Millisecond)
+		k.advance(300 * time.Millisecond)
 		return "an answer", nil
 	}); err != nil {
 		t.Fatal(err)
@@ -147,9 +148,8 @@ func TestTurnClock_PausedTimeIsNotCharged(t *testing.T) {
 		t.Fatalf("thinking time was charged to the turn: %v", tctx.Err())
 	}
 	// The budget resumes where it left off, so the turn is still bounded.
-	select {
-	case <-tctx.Done():
-	case <-time.After(2 * time.Second):
+	k.advance(120 * time.Millisecond)
+	if tctx.Err() == nil {
 		t.Fatal("budget never resumed — the turn is now unbounded")
 	}
 }

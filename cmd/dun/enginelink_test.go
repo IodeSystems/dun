@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -124,13 +125,7 @@ func wantTokens(t *testing.T, got []string, from, to int) {
 // waitDetached waits until the engine saw the dialer go.
 func waitDetached(t *testing.T, l *engineLink) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for l.connected() {
-		if time.Now().After(deadline) {
-			t.Fatal("link still attached")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	testwait.Until(t, "the link to detach", 5*time.Second, func() bool { return !l.connected() })
 }
 
 // A resume after seq N sends N+1 on, each once: what the first dund acked
@@ -399,18 +394,14 @@ func TestLinkBackpressureWhileAttached(t *testing.T) {
 
 func waitAcked(t *testing.T, l *engineLink, seq uint64) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	var a uint64
+	if !testwait.Within(5*time.Second, func() bool {
 		l.mu.Lock()
-		a := l.acked
+		a = l.acked
 		l.mu.Unlock()
-		if a >= seq {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("acked %d, want %d", a, seq)
-		}
-		time.Sleep(2 * time.Millisecond)
+		return a >= seq
+	}) {
+		t.Fatalf("acked %d, want %d", a, seq)
 	}
 }
 

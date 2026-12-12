@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/proto"
@@ -19,10 +18,7 @@ func TestAwaitAnswerOrStop(t *testing.T) {
 	if a, err := awaitAnswerOrStop(context.Background(), answers, quit, "q1"); err != nil || a.Value != "b" {
 		t.Fatalf("answer %+v %v", a, err)
 	}
-	go func() {
-		time.Sleep(10 * time.Millisecond)
-		close(quit)
-	}()
+	close(quit) // a stop with no answer there
 	if _, err := awaitAnswerOrStop(context.Background(), answers, quit, "q1"); !errors.Is(err, harness.ErrSuspended) {
 		t.Fatalf("stop: %v, want ErrSuspended", err)
 	}
