@@ -101,3 +101,37 @@ What a parallel test may not do (parallel_test.go says it too):
   TestSessionIndex_StartSyncsExistingFolds).
 - Share a session id: it names TMPDIR/dun-<id> (and ctl.sock),
   dun-jobs/<id> and dun-plans/<id>; testSessionFile makes it unique.
+
+## No builds in tests (2026-12-11)
+
+Carl: "We should NOT build binaries in test. Running a binary for artifact
+conformance seems normal." No `_test.go` runs the go command now. What the
+tests built, tools/testfixtures builds into `$DUN_TEST_FIXTURES` (default
+tmp/testfixtures), with the same flags: the static dun (cmd/dun's testDun,
+harness's dunctl), the adoption test's v9.9.1/v9.9.2, the cross-build pair
+(old, and a copy of the tree with proto.Version+1), internal/update's six
+tiny-module builds, internal/acpgw's fake duns and source build, cmd/dun's
+go-installed fake tool. A test waits for the one it runs
+(internal/testfixture: `Path`, `Copy`, `Fact`), and fails on a build error,
+a missing fixture, a dead build, or a fixture older than the module's Go
+source.
+
+Concurrent, not first: make test (and test-pkg, test-changed, test-pinned)
+clears the dir, marks it `.building`, and runs the fixture build as one
+more parallel step beside go test. The build is about 25 s under load
+40-50 (five dun links, the rest small); the packages that run none of the
+fixtures never wait for it, and go test spends that time compiling. The
+two-worktree guard went the same way: it runs go test, so it is
+tools/two-worktrees.sh, another parallel step
+(two-worktree-suite-guard.md); 45 s alone at load 40.
+
+`go test -count=1` of the packages, before (ed72448f, builds in the tests)
+and after (fixtures built beforehand), one run each, same box:
+
+| package | load (1 min) | before wall (s) | after wall (s) |
+|---|---|---:|---:|
+| cmd/dun | 55 / 39 | 68.1 (test 41.7) | 23.0 (test 16.8) |
+| internal/update | 74 / 37 | 2.6 | 1.2 |
+| internal/acpgw | 72 / 36 | 48.1 (test 44.0) | 41.8 (test 37.5) |
+
+cmd/dun's "before" also held the two-worktree guard's two inner suites.

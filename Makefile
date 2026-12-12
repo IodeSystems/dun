@@ -49,7 +49,7 @@ DUN_BIN := $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/dun/dun
 # Where `make web` installs the built client that dund serves (--web-root).
 WEB_ROOT := $(if $(XDG_DATA_HOME),$(XDG_DATA_HOME),$(HOME)/.local/share)/dun/web
 
-.PHONY: doctor fresh-build build install install-launcher run test test-clients test-desk test-pinned test-pinned-all test-changed test-pkg test-list clean schema web ux webapp desk dun-acp notices dist stage release sign-release site site-push
+.PHONY: doctor fresh-build build install install-launcher run test test-fixtures test-clients test-desk test-pinned test-pinned-all test-changed test-pkg test-list clean schema web ux webapp desk dun-acp notices dist stage release sign-release site site-push
 
 doctor: ## check the toolchain to build and test, each tool run, not just found; FIX=1 installs it (apt or brew); RELEASE=1 adds the release and site tools (tools/doctor.sh)
 	@tools/doctor.sh $(if $(FIX),--fix) $(if $(RELEASE),--release)
@@ -80,6 +80,27 @@ install-launcher: ## put the self-rebuilding launcher on PATH (dun is always the
 run: ## build + launch the TUI
 	go run -ldflags "$(LDFLAGS)" ./cmd/dun -tui
 
+# The binaries the tests run. A test does not build one (Carl, 2026-12-11:
+# "We should NOT build binaries in test. Running a binary for artifact
+# conformance seems normal."): tools/testfixtures builds them into
+# DUN_TEST_FIXTURES, and a test waits there for the one it runs
+# (internal/testfixture). Every target below that runs go test builds them
+# AT THE SAME TIME as go test, not before it: the builds (dun five times,
+# mostly links, and the small fake modules) take 25 s under load, and a
+# package that runs none never waits for them; one that does waits only for
+# its own. The dir is cleared and marked "being built" (.building) first,
+# so a test that starts before the build does waits instead of failing; if
+# the build cannot even start, the mark goes and the tests fail at once.
+# make test-fixtures alone is for a plain go test (RACE=1 adds the -race
+# builds a go test -race asks for).
+export DUN_TEST_FIXTURES ?= $(SRCDIR)/tmp/testfixtures
+FIXTURES_CLEAR := rm -rf "$(DUN_TEST_FIXTURES)" && mkdir -p "$(DUN_TEST_FIXTURES)" && echo starting > "$(DUN_TEST_FIXTURES)/.building"
+FIXTURES_BUILD := go run ./tools/testfixtures -dir "$(DUN_TEST_FIXTURES)" $(if $(RACE),-race) || { rm -f "$(DUN_TEST_FIXTURES)/.building"; false; }
+
+test-fixtures: ## build the binaries the tests run into DUN_TEST_FIXTURES (default tmp/testfixtures; RACE=1 adds the -race ones)
+	@$(FIXTURES_CLEAR)
+	$(FIXTURES_BUILD)
+
 # make test: the steps run side by side (tools/parallel.sh), and go test
 # runs the packages whose serial tests are the long pole in shards
 # (tools/gotest.sh: SHARDS=… to change, SHARDS= for plain go test ./...).
@@ -88,7 +109,8 @@ run: ## build + launch the TUI
 # tests at once and both pass): it runs go test, so it is a step here, not a
 # test (docs/notes/two-worktree-suite-guard.md).
 test: ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own module), and the two-worktree guard
-	tools/parallel.sh 'go build ./...' 'go vet ./...' 'GOOS=darwin go vet ./...' \
+	@$(FIXTURES_CLEAR)
+	tools/parallel.sh '$(FIXTURES_BUILD)' 'go build ./...' 'go vet ./...' 'GOOS=darwin go vet ./...' \
 	  tools/gotest.sh 'cd tools/ttyrec && go vet ./... && go test ./...' tools/two-worktrees.sh
 
 # make test-pinned: the tests that can reach the tools release/deps.json pins,
@@ -105,7 +127,8 @@ test: ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own
 # CI's full run on the tagged commit is the last check (docs/notes/test-times.md).
 # Needs jq, curl, sha256sum, tar.
 test-pinned: ## the packages that reach the pinned tools, against the release/deps.json pins (before a merge or release)
-	eval "$$(tools/pinned-tools.sh --no-path)" && PKGS="$$(tools/pinned-pkgs.sh)" tools/gotest.sh
+	@$(FIXTURES_CLEAR)
+	eval "$$(tools/pinned-tools.sh --no-path)" && tools/parallel.sh '$(FIXTURES_BUILD)' 'PKGS="$$(tools/pinned-pkgs.sh)" tools/gotest.sh'
 
 test-pinned-all: ## make test, all of it, against the release/deps.json pins (what CI runs)
 	eval "$$(tools/pinned-tools.sh)" && $(MAKE) test
@@ -127,11 +150,13 @@ test-desk: ## dun-acp's desk (desk/): type check and unit tests (pnpm, node)
 # The full make test is CI's, on the tagged commit (docs/notes/test-times.md).
 BASE ?= main
 test-changed: ## test the packages changed vs BASE (default main) and the packages that import them; new or changed tests -count=5
-	BASE=$(BASE) tools/test-changed.sh
+	@$(FIXTURES_CLEAR)
+	tools/parallel.sh '$(FIXTURES_BUILD)' 'BASE=$(BASE) tools/test-changed.sh'
 
 P ?= ./...
 test-pkg: ## test the packages P names (P=./internal/tui/...), make test's flags
-	go test $(P)
+	@$(FIXTURES_CLEAR)
+	tools/parallel.sh '$(FIXTURES_BUILD)' 'go test $(P)'
 
 test-list: ## list every test in the corpus: Go, Python under examples/, jest under mobile/ (tools/testlist)
 	@go run ./tools/testlist
