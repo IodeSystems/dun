@@ -16,6 +16,7 @@ import { phasesStatus, status, toolPart, type Ask, type Item, type ToolCall, typ
 import { commandOf, ToolCard, ToolParts } from "../tools/ToolCard";
 import { ToolRun, type Entry } from "../tools/ToolRun";
 import { Think } from "../tools/Think";
+import { PlanLine } from "../tools/PlanLine";
 import { demoteStepHeads } from "../tools/think";
 import { turnStart } from "../tools/hold";
 import { Prof, useMutations } from "../debug/prof";
@@ -423,16 +424,7 @@ export function SessionTile({ skey }: { skey: string }) {
             }
             return out;
           })()}
-          {s.plan.length > 0 && (
-            <div className="plan">
-              <div className="planHead">Plan</div>
-              {s.plan.map((p, i) => (
-                <div key={i} className={"planItem " + p.status}>
-                  {p.status === "completed" ? "✓" : p.status === "in_progress" ? "→" : "○"} {p.content}
-                </div>
-              ))}
-            </div>
-          )}
+          <PlanLine skey={skey} plan={s.plan} live={s.working && !s.ended} />
           {s.ask &&
             (s.ask.method === "elicitation/create" ? (
               <FormCard key={s.ask.rid} ask={s.ask} agent={s.agent} where={`${s.title || s.cwd.split("/").filter(Boolean).pop() || s.cwd} (${s.agent} @ ${s.host})`} />

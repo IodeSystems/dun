@@ -1306,6 +1306,46 @@ streams, what is on screen only grows. `desk/src/tools/hold.ts`.
   Enter folds a thought; scrolled away and back, the turn's thoughts
   are their lines.
 
+### The plan
+
+Carl 2026-12-11: "this pesky, large plan box that is not really relevant:
+Plan → Current ask: talk to me ... I keep chatting and it remains the
+same, and it's large, floats high, and is not possible to get rid of".
+
+- **Why it said "Current ask"**: its one entry was the fold's ask node
+  (`internal/harness/fold.go`, `proto.AskTag`), bookkeeping that holds the
+  person's current ask and is rewritten only when the fold runs, so it
+  went stale while the chat moved on. The open-work counts already skip
+  it (`proto.IsAskNode`); the ACP plan did not. Now `planEntries`
+  (`internal/acp/convert.go`) leaves it out, and `/plan`'s text and
+  counts with it: a plan of only that node is sent as `entries: []`,
+  which clears the editor's plan (the desk's `case "plan"` takes the
+  list as it is). The TUI shows no plan box; its `/plan` screen is the
+  graph itself, ask ledger and all, opened on purpose, and its open-step
+  count already skipped the node (`exitask.go`).
+- **One quiet line** (`desk/src/tools/PlanLine.tsx`, `plan.ts`): where
+  the box was, after the transcript, a line like a run of tool calls,
+  no border: `▸ Plan 2/5 · → <the step in progress>` (else the first
+  open step; `✓ all done` when none). Shut by default; a click or Enter
+  opens every step in a box of at most 40vh that scrolls (`.sbox`).
+- **Gone when done or hidden**: not drawn with no entries, nor once
+  every entry is completed and the turn is over (while it runs, "5/5 ✓
+  all done" stays). The × ("Hide the plan") hides it until its steps
+  change: keyed by the steps' text, so a step done does not bring it
+  back, a step added, removed or reworded does. In memory per session,
+  like the tool folds.
+- **No bounce**: the line is held like a run (`useHold`): cleared or cut
+  while the turn runs, its block keeps its height (empty); after the
+  turn an open list lets go only out of view, but a block with nothing
+  left to show (cleared, every step done) goes at the turn's end: held
+  in view, it would be a blank gap that stays. The person's open, shut
+  and × are theirs, at once.
+- Tests: `TestPlanEntries_SkipsAskNode`, `TestPlanSent_AskNodeClears`
+  (`internal/acp/convert_test.go`: the wire form is `"entries":[]`);
+  `desk/src/tools/plan.test.tsx` (the count and the step named, the key,
+  open and shut, × until the steps change, gone when all done after the
+  turn and when cleared, held while the turn runs).
+
 ### Diagrams and highlighting
 
 Carl 2026-12-11: "Mermaid diagrams, code snippet hilighting?"
