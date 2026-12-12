@@ -30,8 +30,11 @@ type policy struct {
 
 	invites map[string]bool
 
-	// hs counts admitted handshakes per remote address inside the window.
-	hs     map[string][]time.Time
+	// hs counts admitted handshakes per remote address inside the window,
+	// and hsKey the same per key: the design's bucket is per address and
+	// per key (docs/relay.md, Limits).
+	hs    map[string][]time.Time
+	hsKey map[string][]time.Time
 	// rate counts bytes per stream direction inside a second.
 	rate map[string][]rateSample
 	// day is the per-key byte total for the current UTC day.
@@ -74,32 +77,40 @@ func (p *policy) invited(key string) bool {
 }
 
 // Admit is the Gate seam: the invite gate first (before any framing), then
-// the handshake rate bucket per remote address. Both refusals count; the
-// key never enters a metric label (docs/relay.md, Invite gate).
+// the handshake rate buckets — per remote address and per key, as the
+// design's one bucket is. Both refusals count; the key never enters a
+// metric label or a refusal message (docs/relay.md, Invite gate).
 func (p *policy) Admit(addr string, key ed25519.PublicKey) error {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		host = addr
 	}
 	p.mu.Lock()
-	if !p.invites[keyString(key)] {
+	ks := keyString(key)
+	if !p.invites[ks] {
 		p.mu.Unlock()
 		p.linksRefuse.Add(1)
 		return errors.New("relay: the key is not invited")
 	}
 	now := p.t()
-	hs := append(p.hs[host], now)
-	for len(hs) > 0 && now.Sub(hs[0]) > HSWindow {
-		hs = hs[1:]
+	trim := func(times []time.Time) []time.Time {
+		for len(times) > 0 && now.Sub(times[0]) > HSWindow {
+			times = times[1:]
+		}
+		return times
 	}
-	if len(hs) >= HSCap {
+	hs := trim(append(p.hs[host], now))
+	khs := trim(append(p.hsKey[ks], now))
+	if len(hs) >= HSCap || len(khs) >= HSCap {
 		p.hs[host] = hs
+		p.hsKey[ks] = khs
 		p.mu.Unlock()
 		p.linksRefuse.Add(1)
 		p.rateLimited[0].Add(1)
 		return fmt.Errorf("relay: too many handshakes from %s", host)
 	}
 	p.hs[host] = hs
+	p.hsKey[ks] = khs
 	p.linksAdmit.Add(1)
 	p.mu.Unlock()
 	return nil

@@ -73,7 +73,8 @@ func New(c Config) (*Relay, error) {
 	}
 	p := &policy{now: c.Now, kbps: c.StreamKbps, daily: c.DailyBytes,
 		invites: map[string]bool{}, hs: map[string][]time.Time{},
-		rate: map[string][]rateSample{}, streams: map[string]time.Time{}}
+		hsKey:   map[string][]time.Time{},
+		rate:    map[string][]rateSample{}, streams: map[string]time.Time{}}
 	for _, k := range c.Invites {
 		p.Invite(k)
 	}
