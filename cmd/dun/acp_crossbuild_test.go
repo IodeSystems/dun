@@ -23,6 +23,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/dundcli"
 	"github.com/iodesystems/dun/internal/testfixture"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -232,10 +233,10 @@ func startCrossDund(t *testing.T, exe, llmURL string) *crossDund {
 		os.RemoveAll(home)
 	})
 	sock := dundcli.Socket(home)
-	for deadline := time.Now().Add(30 * time.Second); ; {
+	testwait.Until(t, "dund to listen at "+sock, 30*time.Second, func() bool {
 		if c, err := net.Dial("unix", sock); err == nil {
 			c.Close()
-			break
+			return true
 		}
 		select {
 		case <-exited:
@@ -243,11 +244,8 @@ func startCrossDund(t *testing.T, exe, llmURL string) *crossDund {
 			t.Fatalf("dund exited before it listened:\n%s", b)
 		default:
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("dund did not listen at %s in 30s", sock)
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+		return false
+	})
 	return d
 }
 
