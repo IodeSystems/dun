@@ -58,12 +58,37 @@ export function agentURL(host: string, agent: string, base = location.href): str
   return wsURL(hostPath(host, `a/${encodeURIComponent(agent)}/acp`), base);
 }
 
+// Reconnecting (Carl 2026-12-11: "reconnecting takes FOREVER"): the
+// first retry is quick and the wait grows to at most RETRY_MAX_MS, not
+// the 15 s it was; a dial that hangs is dropped after DIAL_TIMEOUT_MS; and
+// every waiting connection dials at once when the tab is shown again, the
+// window is focused, or the network comes back (a laptop waking, Wi-Fi
+// rejoined), since a hidden tab's timers are throttled.
+export const RETRY_FIRST_MS = 250;
+export const RETRY_MAX_MS = 4000;
+export const DIAL_TIMEOUT_MS = 8000;
+export function nextRetry(ms: number): number {
+  return Math.min(ms * 2, RETRY_MAX_MS);
+}
+const live = new Set<AcpConn>();
+/** Dials every waiting connection now (wake on each). */
+export function wakeAll() {
+  for (const c of live) c.wake();
+}
+if (typeof window !== "undefined") {
+  window.addEventListener("online", wakeAll);
+  window.addEventListener("focus", wakeAll);
+  window.addEventListener("pageshow", wakeAll);
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && wakeAll());
+}
+
 export class AcpConn {
   private ws: WebSocket | null = null;
   private next = 1;
   private pending = new Map<number, Pending>();
   private wantOpen = true;
-  private retry = 500;
+  private retry = RETRY_FIRST_MS;
+  private timer: ReturnType<typeof setTimeout> | undefined;
   init: any = null;
   state: ConnState = "closed";
 
@@ -77,11 +102,25 @@ export class AcpConn {
   /** Connects, initializes, and reconnects with backoff when dropped. */
   start() {
     this.wantOpen = true;
+    live.add(this);
+    this.connect();
+  }
+
+  /**
+   * Dials now, past the backoff, when it is waiting to (the tab came back,
+   * the network did, the person asked). A dial already under way is left.
+   */
+  wake() {
+    if (!this.wantOpen || this.state !== "closed") return;
+    clearTimeout(this.timer);
+    this.retry = RETRY_FIRST_MS;
     this.connect();
   }
 
   stop() {
     this.wantOpen = false;
+    live.delete(this);
+    clearTimeout(this.timer);
     this.ws?.close();
   }
 
@@ -94,6 +133,11 @@ export class AcpConn {
     this.setState("connecting");
     const ws = gwSocket(this.url);
     this.ws = ws;
+    // A dial that neither opens nor fails (a dead route, a sleeping relay)
+    // is given up after a while, so the next one starts.
+    const dial = setTimeout(() => ws.readyState === WebSocket.CONNECTING && ws.close(), DIAL_TIMEOUT_MS);
+    ws.addEventListener("open", () => clearTimeout(dial));
+    ws.addEventListener("close", () => clearTimeout(dial));
     ws.onopen = async () => {
       try {
         this.init = await this.request("initialize", {
@@ -101,7 +145,7 @@ export class AcpConn {
           clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, elicitation: { form: {} } },
           clientInfo: { name: "dun-acp-desk", title: "dun-acp desk" },
         });
-        this.retry = 500;
+        this.retry = RETRY_FIRST_MS;
         this.setState("open");
       } catch {
         ws.close();
@@ -116,8 +160,9 @@ export class AcpConn {
       this.setState("closed");
       if (this.wantOpen) {
         rec.retry(`acp ${this.agent}`, this.retry, "the connection closed"); // the debug panel (debug/)
-        setTimeout(() => this.wantOpen && this.connect(), this.retry);
-        this.retry = Math.min(this.retry * 2, 15000);
+        clearTimeout(this.timer);
+        this.timer = setTimeout(() => this.wantOpen && this.state === "closed" && this.connect(), this.retry);
+        this.retry = nextRetry(this.retry);
       }
     };
   }

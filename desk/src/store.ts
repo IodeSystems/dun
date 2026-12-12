@@ -495,7 +495,7 @@ function onNotify(host: string, agent: string, method: string, p: any) {
 // retried with backoff until it works or the person ends the session.
 // Messages typed meanwhile wait in the queue and are sent once it is back.
 const retries = new Map<string, { n: number; t: ReturnType<typeof setTimeout> }>();
-const RETRY_MS = [500, 1000, 2000, 5000, 10000, 30000];
+const RETRY_MS = [250, 500, 1000, 2000, 4000]; // as the connection's (acp.ts RETRY_MAX_MS)
 function retryLoad(key: string) {
   const r = retries.get(key);
   if (r) clearTimeout(r.t);
