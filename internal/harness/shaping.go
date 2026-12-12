@@ -196,16 +196,28 @@ func (h *Harness) askWindow(ctx context.Context, runner any) (int, string) {
 	if n := savedWindow(h.cfg.Endpoint); n > 0 {
 		return n, "the window set for " + h.cfg.Endpoint.Model + " (/context config --max)"
 	}
-	if w, ok := runner.(contextWindower); ok {
-		cctx, cancel := context.WithTimeout(ctx, contextWindowTimeout)
-		defer cancel()
+	// The model list is asked beside /props rather than after it (probes.go):
+	// at a remote gateway, which has no /props, it is the answer, and it
+	// waited behind four failed reads. It is used only when /props states no
+	// window, so /props still wins; each keeps its own timeout.
+	lctx, lcancel := context.WithTimeout(ctx, contextWindowTimeout)
+	defer lcancel()
+	listed := make(chan int, 1)
+	go func() { listed <- listedWindow(lctx, h.cfg.Endpoint) }()
+	cctx, cancel := context.WithTimeout(ctx, contextWindowTimeout)
+	defer cancel()
+	if readsProps(runner, h.cfg.Endpoint) {
+		// agentkit's ContextWindow by its own rule, off the one walk the
+		// replay decision reads too (probes.go).
+		if r := endpointProps(cctx, h.cfg.Endpoint); r.window > 0 {
+			return r.window, "the server's /props"
+		}
+	} else if w, ok := runner.(contextWindower); ok {
 		if n, ok := w.ContextWindow(cctx); ok && n > 0 {
 			return n, "the server's /props"
 		}
 	}
-	cctx, cancel := context.WithTimeout(ctx, contextWindowTimeout)
-	defer cancel()
-	if n := listedWindow(cctx, h.cfg.Endpoint); n > 0 {
+	if n := <-listed; n > 0 {
 		return n, "the server's model list"
 	}
 	return 0, ""
@@ -215,7 +227,13 @@ func (h *Harness) askWindow(ctx context.Context, runner any) (int, string) {
 // together. 0 = nobody could say YET, which leaves shaping and generation caps
 // unavailable until ensureWindow gets an answer.
 func (h *Harness) contextWindow(ctx context.Context, runner any) int {
-	if n, src := h.askWindow(ctx, runner); n > 0 {
+	n, src := h.askWindow(ctx, runner)
+	return h.adoptWindow(n, src)
+}
+
+// adoptWindow says the startup ask's answer and keeps where it came from.
+func (h *Harness) adoptWindow(n int, src string) int {
+	if n > 0 {
 		h.windowSrc = src
 		return logWindow(n, src)
 	}

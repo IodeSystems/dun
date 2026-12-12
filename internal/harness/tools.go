@@ -254,8 +254,22 @@ func (h *Harness) rebuild() {
 	h.Session.System = sys
 	h.Session.OnToolCalls = h.mergeForcedToolCalls
 	est := measureSystem(context.Background(), nil, sys, "", "", defs, nil)
+	gen := h.systemGen.Add(1)
 	h.setSystemBreakdown(est)
-	go h.setSystemBreakdown(measureSystem(context.Background(), h.client, sys, "", "", defs, nil))
+	// The exact count, off the setup path: `go h.set(measureSystem(...))`
+	// measured on this goroutine, under turnMu, and only the set was
+	// concurrent (the tokenizer's probes, 4 requests, before ready). A
+	// later build's count replaces it; this one, landing after, does not.
+	client, probed := h.client, h.tokenizerProbed
+	go func() {
+		if probed != nil {
+			<-probed // the tokenizer's discovery, started with the session (probes.go)
+		}
+		bd := measureSystem(context.Background(), client, sys, "", "", defs, nil)
+		if h.systemGen.Load() == gen {
+			h.setSystemBreakdown(bd)
+		}
+	}()
 	docs := h.recall(memF, stratF) // nil with no notes
 	h.docsPrep = docs
 	h.Session.Preparer = h.withBudgetNotice(docs)

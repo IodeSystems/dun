@@ -877,6 +877,8 @@ type Harness struct {
 	lastDeliberation    deliberationCut // the last round deliberation.go stopped
 	systemTokens        int             // system prompt + tool schemas; exact when the endpoint can tokenize
 	systemParts         SystemBreakdown // the same total, broken down and labelled exact/estimated
+	systemGen           atomic.Int64    // the latest build of the system prompt: an exact count for an older one is dropped
+	tokenizerProbed     chan struct{}   // closed when the tokenizer discovery started with the session is done; nil when none was (probes.go)
 	forcedCallsTotal    int             // total forced tool calls injected this session
 	notificationsLifted int             // notifications delivered via liftQueued (smuggled)
 }
@@ -987,6 +989,10 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	if cfg.Parent == nil {
 		applyContextConfig(savedContext(cfg.Endpoint)) // /context config, saved for this model (window.go)
 	}
+	// The window, the replay decision and the tokenizer, asked of the
+	// provider now, beside the servers' start; collected below where each
+	// was asked in turn (probes.go).
+	probes := h.startProbes(ctx)
 	// A resumed session's history is not this session's to act on: the
 	// memory triggers look only at what arrives from here on.
 	h.markTriggerScan()
@@ -1073,7 +1079,8 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// every build, the response's cap on every round. It is ASKED for here and,
 	// when the endpoint cannot say yet, asked again as the session runs — see
 	// ensureWindow for why one missed request must not disarm a whole session.
-	h.window.Store(int64(h.contextWindow(ctx, cfg.Client)))
+	w := <-probes.win
+	h.window.Store(int64(h.adoptWindow(w.n, w.src)))
 	cfg.StartClock.Mark("model's context window")
 	if h.windowTokens() == 0 {
 		h.windowRunner = cfg.Client
@@ -1142,7 +1149,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// The turn's reasoning goes back within its tool loop when the model's
 	// capability says so, never across user turns (replayreasoning.go;
 	// Carl 2026-12-07).
-	shaper.Policy.ReplayReasoning = resolveReplay(ctx, cfg.Endpoint, cfg.Client).mode
+	shaper.Policy.ReplayReasoning = (<-probes.rep).mode
 	cfg.StartClock.Mark("reasoning replay")
 	// Old media: a label, read back by its media:<hex> (mediapolicy.go).
 	setMediaStub(&shaper.Policy)

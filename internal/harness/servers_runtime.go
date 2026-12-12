@@ -1141,5 +1141,6 @@ func (h *Harness) useNoTools() {
 	h.toolNames.Store(&names)
 	h.docsPrep = nil
 	h.Session.Preparer = h.withBudgetNotice(nil)
+	h.systemGen.Add(1) // a build's exact count still in flight is stale (tools.go)
 	h.setSystemBreakdown(measureSystem(context.Background(), nil, sys, "", "", nil, nil))
 }

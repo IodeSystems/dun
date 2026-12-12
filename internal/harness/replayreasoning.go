@@ -4,10 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log"
-	"net/http"
-	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -153,60 +150,38 @@ func templateRendersReasoning(tmpl string) bool { return reTemplateReasoning.Mat
 // does not answer costs the template answer, not the start.
 const propsTimeout = 5 * time.Second
 
-// propsURLs are where e's model's llama-server /props may be: corrallm's
+// propsTemplate reads the chat template of e's model from the first of the
+// replay's /props candidates that answers with a props object: corrallm's
 // passthrough (GET /props?model=<id>, which a plain llama-server ignores the
 // query of), corrallm's /upstream form (as agentkit's ContextWindow asks),
-// then the bare /props of a direct llama-server.
-func propsURLs(e Endpoint) []string {
-	root := strings.TrimSuffix(strings.TrimRight(e.URL, "/"), "/v1")
-	return []string{
-		root + "/props?model=" + url.QueryEscape(e.Model),
-		root + "/upstream/" + e.Model + "/props",
-		root + "/props",
-	}
-}
-
-// propsTemplate reads the chat template of e's model from the first of
-// propsURLs that answers with a props object. found false: none did (404,
-// HTML, no server). A props object with no template is found with tmpl "".
-// preserve is the server's own chat_template_caps.supports_preserve_reasoning
-// when it says one, nil otherwise.
+// then the bare /props of a direct llama-server (propsCandidates, template).
+// found false: none did (404, HTML, no server). A props object with no
+// template is found with tmpl "". preserve is the server's own
+// chat_template_caps.supports_preserve_reasoning when it says one, nil
+// otherwise. Not kept: the startup decision reads endpointProps.
 func propsTemplate(ctx context.Context, e Endpoint) (tmpl, from string, preserve *bool, found bool) {
 	if e.URL == "" || e.Model == "" {
 		return "", "", nil, false
 	}
-	for _, u := range propsURLs(e) {
-		if t, pr, ok := readProps(ctx, e, u); ok {
-			return t, u, pr, true
-		}
-	}
-	return "", "", nil, false
+	r := walkProps(ctx, e)
+	return r.tmpl, r.from, r.preserve, r.found
 }
 
-// readProps reads one /props. Not ok for anything but a JSON object holding
-// chat_template: corrallm answers an unknown path with its index.html.
-func readProps(ctx context.Context, e Endpoint, u string) (string, *bool, bool) {
-	cctx, cancel := context.WithTimeout(ctx, propsTimeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(cctx, http.MethodGet, u, nil)
-	if err != nil {
-		return "", nil, false
+// templateFor is propsTemplate off the process's one /props walk, the walk
+// the window is read from (probes.go): the same URLs with the same key, read
+// once, not twice.
+func templateFor(ctx context.Context, e Endpoint) (tmpl, from string, preserve *bool, found bool) {
+	if e.URL == "" || e.Model == "" {
+		return "", "", nil, false
 	}
-	if e.Key != "" {
-		req.Header.Set("Authorization", "Bearer "+e.Key)
-	}
-	resp, err := windowHTTP.Do(req)
-	if err != nil {
-		return "", nil, false
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", nil, false
-	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return "", nil, false
-	}
+	r := endpointProps(ctx, e)
+	return r.tmpl, r.from, r.preserve, r.found
+}
+
+// parseProps reads a /props body's template and caps. Not ok for anything but
+// a JSON object holding chat_template: corrallm answers an unknown path with
+// its index.html.
+func parseProps(b []byte) (string, *bool, bool) {
 	var p struct {
 		Template        *string `json:"chat_template"`
 		TemplateToolUse string  `json:"chat_template_tool_use"`
@@ -338,7 +313,7 @@ func resolveReplay(ctx context.Context, e Endpoint, runner any) replayChoice {
 		return v.(replayChoice)
 	}
 	fact, has := replayFact(runner)
-	if tmpl, from, preserve, found := propsTemplate(ctx, e); found && (tmpl != "" || preserve != nil) {
+	if tmpl, from, preserve, found := templateFor(ctx, e); found && (tmpl != "" || preserve != nil) {
 		// The server's caps flag outranks reading its template: it is the
 		// server saying what it does with the field, and a server that renders
 		// in code has no template to read (basalt).

@@ -6291,3 +6291,20 @@ docs/dun-acp.md "Links resolve to previews".
   sandboxed `srcdoc` with `default-src 'none'` (data: and inline only).
   It is a snapshot; a live view of a port through the relay is the host's
   browser window, which already streams through the tunnel.
+
+## Start asks the provider at once, and each URL once a process (Carl 2026-12-11)
+
+- **Probes at start run together and are decided in order.** The window,
+  the reasoning-replay decision and the tokenizer's discovery start before
+  the servers' grace; `/props` candidates are asked in parallel and a
+  candidate counts only once every one before it has said no, so the
+  answer is the sequential walk's. At a 50 ms gateway that took the start
+  from 0.87 s to 0.33 s (`internal/harness/probes.go`).
+- **One `/props` read a process serves every reader.** Same URL and key,
+  same answer: the window (agentkit's rule, `windowRule`) and the template
+  (`templateRule`) are read off one walk, kept as agentkit kept its read
+  (an answer or a definitive absence; never a fault).
+  `TestWindowRule_AgreesWithAgentkit` holds dun's rule to agentkit's.
+- **Nothing about the provider is kept on disk.** After the above a cache
+  saves one round trip, and would serve a window or template from before a
+  model swap for its TTL. Why: `docs/notes/startup-probes.md`.
