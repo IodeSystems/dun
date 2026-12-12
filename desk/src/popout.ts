@@ -28,7 +28,6 @@
 // desk waits on it, so a crash counts), else its answers to who; and the
 // desk's own handle to the window while it has one (window.closed).
 
-import { winTitle } from "./hosts";
 import * as editor from "./editor/state";
 import * as store from "./store";
 import { hooks as termHooks } from "./term/open";
@@ -352,7 +351,6 @@ function startPopout(id: string) {
     if (w) {
       localStorage.setItem(store.POPOUT_KEY + id, JSON.stringify(w));
       post({ t: "win", win: w });
-      document.title = winTitle(w, st.host);
     } else if (had && !leaving) {
       leaving = true;
       localStorage.removeItem(store.POPOUT_KEY + id);

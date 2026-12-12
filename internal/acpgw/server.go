@@ -612,6 +612,12 @@ func (s *Server) serveDesk(w http.ResponseWriter, r *http.Request) {
 	}
 	if p == "index.html" {
 		w.Header().Set("Cache-Control", "no-cache")
+	} else if p == "manifest.webmanifest" {
+		// The installed app's manifest (docs/dun-acp.md "The desk as an
+		// app"): its own type, which Go's table lacks, and revalidated, so
+		// a release's new icons or name reach an installed app.
+		w.Header().Set("Content-Type", "application/manifest+json")
+		w.Header().Set("Cache-Control", "no-cache")
 	} else if strings.HasPrefix(p, "assets/") {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable") // hashed names
 	}

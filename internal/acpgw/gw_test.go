@@ -780,6 +780,34 @@ func TestRealAgent(t *testing.T) {
 	t.Logf("session/new: %.400s (%d notifications before it)", g.Result, len(seen))
 }
 
+// The installed app's files (docs/dun-acp.md "The desk as an app") are the
+// desk's: served without the session cookie (a browser fetches the
+// manifest without credentials), the manifest as application/manifest+json
+// and revalidated.
+func TestDeskAppFiles(t *testing.T) {
+	s, hs := newTestServer(t)
+	s.Desk = fstest.MapFS{
+		"index.html":           {Data: []byte("<desk>")},
+		"manifest.webmanifest": {Data: []byte(`{"name":"dun"}`)},
+		"icon-192.png":         {Data: []byte("\x89PNG\r\n\x1a\n")},
+	}
+	for _, c := range []struct{ path, typ, cache, body string }{
+		{"/manifest.webmanifest", "application/manifest+json", "no-cache", `{"name":"dun"}`},
+		{"/icon-192.png", "image/png", "", "\x89PNG\r\n\x1a\n"},
+		{"/", "text/html; charset=utf-8", "no-cache", "<desk>"},
+	} {
+		r, err := http.Get(hs.URL + c.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(r.Body)
+		r.Body.Close()
+		if r.StatusCode != 200 || string(b) != c.body || r.Header.Get("Content-Type") != c.typ || r.Header.Get("Cache-Control") != c.cache {
+			t.Fatalf("%s: %d %q type %q cache %q", c.path, r.StatusCode, b, r.Header.Get("Content-Type"), r.Header.Get("Cache-Control"))
+		}
+	}
+}
+
 func TestLoginDesksAndFiles(t *testing.T) {
 	s, hs := newTestServer(t)
 	s.Home = t.TempDir()

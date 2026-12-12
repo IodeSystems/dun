@@ -6,7 +6,9 @@
 // account. Collapsed to icons, the top keeps both as icons and the foot
 // goes (the rail's hosts stand for it).
 
+import { useEffect, useState } from "react";
 import { Sessions } from "../SessionList";
+import { install, installEnv, installOffer, onInstallChange, type Offer } from "../pwa";
 import * as store from "../store";
 import { IconSidebar, navKey } from "./SideNav";
 
@@ -47,12 +49,42 @@ export function NavHead({ open }: { open: boolean }) {
   );
 }
 
+/** The install offer (pwa.ts): the browser's prompt, a hint, or nothing once installed. */
+export function useInstallOffer(): Offer {
+  const [offer, setOffer] = useState(() => installOffer(installEnv()));
+  useEffect(() => onInstallChange(() => setOffer(installOffer(installEnv()))), []);
+  return offer;
+}
+
+const installTip = "Install dun as an app: its own window, in the Dock or on the home screen";
+
+/** The side bar's install row: a button for the browser's prompt, else the hint. */
+export function InstallRow({ offer, className = "navFootRow" }: { offer: Offer; className?: string }) {
+  if (!offer) return null;
+  return (
+    <div className={className}>
+      {offer.kind === "prompt" ? (
+        <button className="navFootBtn navInstall" onClick={() => void install()} title={installTip}>
+          <IconInstall />
+          {offer.text}
+        </button>
+      ) : (
+        <span className="navFootHost navInstallHint" title={installTip}>
+          {offer.text}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function NavFoot({ open }: { open: boolean }) {
   const host = store.useStore((s) => s.host);
   const auth = store.useStore((s) => s.auth);
+  const offer = useInstallOffer();
   if (!open) return null;
   return (
     <div className="navFoot">
+      <InstallRow offer={offer} />
       <div className="navFootRow">
         <span className="navFootHost" title={`dun-acp on ${host}`}>
           dun-acp <span className="mono">{host}</span>
@@ -72,6 +104,15 @@ export function NavFoot({ open }: { open: boolean }) {
         </div>
       )}
     </div>
+  );
+}
+
+function IconInstall() {
+  return (
+    <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <rect x="3" y="4" width="18" height="13" rx="2" />
+      <path d="M12 7.5v6m-2.5-2.5 2.5 2.5 2.5-2.5M8 20.5h8" />
+    </svg>
   );
 }
 

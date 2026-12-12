@@ -6291,3 +6291,67 @@ docs/dun-acp.md "Links resolve to previews".
   sandboxed `srcdoc` with `default-src 'none'` (data: and inline only).
   It is a snapshot; a live view of a port through the relay is the host's
   browser window, which already streams through the tunnel.
+
+## dun-acp: the desk installs as an app, with no service worker (Carl 2026-12-11)
+
+Carl: "no install pwa on the client? I'd like to be able to install it as
+an app on osx". What was built is in docs/dun-acp.md "The desk as an
+app".
+
+- **No service worker.** Chrome and Edge dropped the fetch-handler
+  requirement for installing (Chrome 108 on Android, 112 on the
+  desktop); checked in Chrome 159: `Page.getInstallabilityErrors` is
+  empty and `beforeinstallprompt` fires with none. Safari's Add to Dock
+  and iOS's Add to Home Screen never needed one. What one would add is
+  an offline shell, and the desk does nothing offline: every view is a
+  gateway's or a tunnel's. Against that, a worker scoped to the desk's
+  root (`/`, where it is served) would sit in front of every request the
+  origin makes, the gateway's API, `/h/` routes, `/preview/` capability
+  URLs and the relay's `/relay/`, and a bug in it (a cached index, a
+  cached answer, an intercepted fetch) could break the relay's E2E
+  tunnel or the loopback path for every installed app until it updated
+  itself; and the hostless app's code is what its signed release covers
+  (docs/relay.md "Where the desk's code comes from"), which a cache of an
+  older shell would sidestep. A new desk is already found by
+  `version.ts` (the uncached index.html's entry script). If an offline
+  shell is wanted later: scope it to `/` but answer only
+  `/assets/*` (hashed, cache first) and the navigation (network first,
+  the cached shell only when offline), pass everything else through
+  without `respondWith`, and keep `version.ts`'s check.
+- **Relative ids in the manifest, absolute links in index.html.** `id`,
+  `start_url` and `scope` are `"./"`, resolved against the manifest's
+  URL, so the same file serves a gateway and app.dun, and each origin is
+  its own app (its own cookies, desks and badge). index.html links
+  `/manifest.webmanifest` and the icons absolutely, as Vite already
+  names `/assets/…`: the desk is served at an origin's root, and the
+  gateway answers any unknown path with index.html, where a relative
+  link would resolve under that path and get the page back.
+- **The offer is a row in the side bar's foot, not a banner.** The desk
+  keeps `beforeinstallprompt` (preventDefault: no mini-infobar) and
+  offers it where the account and host already are. Safari has no event,
+  so it gets a line saying where its menu item is; the iOS line covers
+  iPhone, iPad (which says it is a Mac, with touch) and other iOS
+  browsers (all WebKit, all Share → Add to Home Screen). Firefox on the
+  desktop does not install sites: nothing.
+- **The badge counts sessions waiting on you, and only the desk sets
+  it.** The badge is the app's, shared by its windows; a pop-out knows
+  only its one session and would overwrite the desk's count. "Waiting"
+  is `session.status` (an ask, connected, not ended), the same as the
+  side bar's amber mark, so the two cannot disagree.
+- **Titles name the focused window.** The Dock's and Mission Control's
+  window lists show titles; "dun-acp" on every window said nothing.
+  The title is set from the store by one subscriber (pwa.ts), which
+  replaced the pop-out's two setters, so a session's title arriving
+  later renames its window.
+- **Standalone, not window-controls-overlay.** WCO would put the tabs in
+  the title bar, but macOS's window buttons sit at the top left, over
+  the side bar's toggle and Switch to…, and the strip would need drag
+  regions (`app-region: drag`) that do not swallow tab drags. Not worth
+  it for a title bar's height.
+- **Icons are files, drawn once.** The dun man (site/apple-touch-icon.png,
+  16x16 cells) scaled by whole cells, nearest neighbour, on a dark tile:
+  the `any` icons with the macOS icon grid's margin and corners (Chrome
+  on macOS shows them as given), the maskable one full bleed with the
+  man inside the 80% safe circle, the apple-touch-icon opaque and full
+  bleed (iOS and Safari round it). Committed as PNGs; nothing generates
+  them in a build or a test.
