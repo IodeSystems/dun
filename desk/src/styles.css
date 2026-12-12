@@ -49,6 +49,7 @@
   --wait: #dca95e;
   --ok: #86c79b;
   --bad: #e88a8a;
+  --bad-quiet: color-mix(in srgb, var(--bad) 55%, var(--muted)); /* a failure that is routine: marked, not alarming */
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -150,7 +151,7 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 .msg.note { color: var(--muted); border-left: 2px solid var(--line2); padding-left: var(--sp-2); font-size: var(--fs-md); }
 /* A tool call: a quiet card; its kind a small label, its status a word. */
 .tool { flex: none; border: 1px solid var(--line); border-radius: var(--r-3); overflow: hidden; font-size: var(--fs-ui); line-height: var(--lh-ui); } /* the log is a flex column: never squashed */
-.tool.failed { border-color: #5a2f33; }
+.tool.failed { border-color: var(--line); } /* a failed call is routine (a grep with no match): it does not shout */
 .toolHead { display: flex; align-items: baseline; gap: var(--sp-2); padding: 6px var(--sp-3); }
 .ttitle { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .tkind { flex: 0 0 auto; padding: 0; font-size: var(--fs-xs); font-weight: 500; letter-spacing: .04em; text-transform: uppercase; color: var(--faint); }
@@ -180,7 +181,7 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 .ask .tdiff, .ask .toolBody { border: 1px solid var(--line); border-radius: var(--r-2); margin: 6px 0; overflow: hidden; }
 .tstat.completed { color: var(--faint); }
 .tstat.in_progress, .tstat.pending { color: var(--accent); }
-.tstat.failed { color: var(--bad); }
+.tstat.failed { color: var(--bad-quiet); }
 /* Runs of tool calls (tools/ToolRun.tsx): one line that grows; a call a line. */
 .toolHead.foldable { width: 100%; border: 0; border-radius: 0; background: transparent; text-align: left; font: inherit; cursor: pointer; }
 .toolHead.foldable:hover { background: var(--hover); }
@@ -199,20 +200,22 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 .trunWhat.thinking { color: var(--muted); font-style: italic; }
 .trunWhat .tkind { margin-right: 2px; }
 .tlast { color: var(--faint); font-size: calc(var(--fs-mono) - 1px); }
-.tbad { flex: none; font-size: var(--fs-xs); color: var(--bad); white-space: nowrap; }
+/* A failure is marked, not alarmed: a muted ✕ and count; full red only
+   while you point at it or step through the failures. */
+.tbad { flex: none; font-size: var(--fs-xs); color: var(--bad-quiet); white-space: nowrap; }
 /* The failure marker: "✕ 2 failed", a button; while it shows a failed call,
    "failed 2 of 3 ‹ ›" (tools/ToolRun.tsx). The call it shows is outlined,
    with a brief flash (none with reduced motion). */
 .tfailNav { flex: none; display: inline-flex; align-items: center; gap: 2px; }
 button.tfailMark { border: 0; border-radius: var(--r-2); padding: 0 4px; background: transparent; line-height: 18px; cursor: pointer; }
-button.tfailMark:hover, button.tfailMark:focus-visible { background: color-mix(in srgb, var(--bad) 14%, transparent); }
-.tfailStep { flex: none; width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--r-2); background: transparent; color: var(--bad); font-size: var(--fs-ui); line-height: 16px; cursor: pointer; }
-.tfailStep:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 14%, transparent); }
+button.tfailMark:hover, button.tfailMark:focus-visible { color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
+.tfailStep { flex: none; width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--r-2); background: transparent; color: var(--muted); font-size: var(--fs-ui); line-height: 16px; cursor: pointer; }
+.tfailStep:hover:not(:disabled) { color: var(--text); background: var(--hover); }
 .tfailStep:disabled { color: var(--faint); opacity: .5; cursor: default; }
-.tline.tfocus, .tool.tfocus { outline: 1px solid color-mix(in srgb, var(--bad) 55%, transparent); outline-offset: -1px; }
+.tline.tfocus, .tool.tfocus { outline: 1px solid color-mix(in srgb, var(--bad) 35%, transparent); outline-offset: -1px; }
 .tline.tfocus { border-radius: var(--r-2); }
 .tflash { animation: tflash 1.2s ease-out 1; }
-@keyframes tflash { from { box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 45%, transparent); } to { box-shadow: 0 0 0 3px transparent; } }
+@keyframes tflash { from { box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 25%, transparent); } to { box-shadow: 0 0 0 3px transparent; } }
 @media (prefers-reduced-motion: reduce) { .tflash { animation: none; } }
 .trunShown, .trunRows { display: flex; flex-direction: column; gap: 2px; padding-left: calc(1em + 6px); }
 .trunRows .tool { margin: 2px 0; }
@@ -221,16 +224,16 @@ button.tfailMark:hover, button.tfailMark:focus-visible { background: color-mix(i
 .tchip { flex: none; padding: 0 6px; border: 1px solid var(--line2); border-radius: 9px; font-size: var(--fs-xs); line-height: 16px; color: var(--muted); background: transparent; white-space: nowrap; }
 button.tchip { cursor: zoom-in; }
 button.tchip:hover { color: var(--text); border-color: var(--accent); }
-.tchip.bad { color: var(--bad); border-color: #5a2f33; }
+.tchip.bad { color: var(--bad-quiet); border-color: var(--line2); }
 .tdur { flex: none; font-size: var(--fs-xs); color: var(--faint); font-variant-numeric: tabular-nums; }
 .tspin { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--accent) 30%, transparent); border-top-color: var(--accent); animation: tspin .9s linear infinite; }
 @keyframes tspin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .tspin { animation: none; } }
 .tcmdInline { color: var(--muted); font-size: calc(var(--fs-mono) - 1px); }
-.tline.failed .ttitle { color: var(--bad); }
+.tline.failed .ttitle { color: var(--text-2); }
 .tline .tcount { flex: none; font-size: var(--fs-xs); }
 .tline .tstat.completed { color: var(--ok); opacity: .8; }
-.tfail { margin: 0 var(--sp-3) 4px calc(1em + 6px); color: #e9b7b7; font-size: calc(var(--fs-mono) - 1px); }
+.tfail { margin: 0 var(--sp-3) 4px calc(1em + 6px); color: var(--muted); font-size: calc(var(--fs-mono) - 1px); }
 /* Long content scrolls in place: a box of at most 2/5 of the screen that
    follows its bottom (tools/hold.ts); a fade at an edge says there is more. */
 .sbox { max-height: 40vh; overflow: auto; }
