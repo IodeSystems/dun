@@ -108,6 +108,10 @@ type rulesDoc struct {
 	// Includes is the files it imports that were already in the block (a
 	// root, or an earlier import), so not copied again: its row says so.
 	Includes []string
+	// Session is text held at session scope with no file behind it
+	// (SwitchFile.Text, SetRuleText): the session's own instructions, in
+	// their own section after the files'.
+	Session bool
 }
 
 // rulesAdd is a file /rules add made a root file at a scope. A global one
@@ -304,10 +308,26 @@ func (l *rulesLoader) homeName(p string) string {
 
 // loadRules is the session's rules: the user's files unless NoUserRules,
 // then the workspace's unless NoWorkspaceRules, then the files /rules add
-// made root files. A child has its parent's Config, so the same, except a
-// sub-agent (profiles.go: rules off unless its step says rules: workspace).
+// made root files, then the session's own instruction text (SetRuleText)
+// after them — the session's wins where it disagrees with the files' rules,
+// and text identical to a root's is not copied. A child has its parent's
+// Config, so the same, except a sub-agent (profiles.go: rules off unless
+// its step says rules: workspace).
 func (h *Harness) loadRules() rulesSet {
-	return loadRulesAdded(h.Workspace(), !h.cfg.NoUserRules, !h.cfg.NoWorkspaceRules, h.rulesAdds())
+	set := loadRulesAdded(h.Workspace(), !h.cfg.NoUserRules, !h.cfg.NoWorkspaceRules, h.rulesAdds())
+	if text := h.ruleText(); text != "" {
+		same := false
+		for _, d := range set.Roots {
+			if d.Text == text {
+				same = true
+				break
+			}
+		}
+		if !same {
+			set.Roots = append(set.Roots, rulesDoc{Name: "session instructions", Text: text, Session: true})
+		}
+	}
+	return set
 }
 
 // rulesRoots are the root files' names, each a list tried in order (the
@@ -653,7 +673,7 @@ func (s rulesSet) render(mode, summary string) string {
 	section := func(user, userDefault bool, title, intro string) {
 		var roots []rulesDoc
 		for _, d := range s.Roots {
-			if d.User == user && d.UserDefault == userDefault {
+			if d.User == user && d.UserDefault == userDefault && !d.Session {
 				roots = append(roots, d)
 			}
 		}
@@ -695,6 +715,28 @@ func (s rulesSet) render(mode, summary string) string {
 	section(false, true, "User defaults", "These are the user's defaults from ~/.dun/AGENTS.md, read after the "+
 		"workspace's rules. The user's and the project's rules, above, override them: where they disagree, "+
 		"follow the user's or the project's rules, not these.")
+	var sess []rulesDoc
+	for _, d := range s.Roots {
+		if d.Session {
+			sess = append(sess, d)
+		}
+	}
+	if len(sess) > 0 {
+		var names []string
+		for _, d := range sess {
+			names = append(names, d.Name)
+		}
+		b.WriteString("\n\n## Session rules (" + strings.Join(names, ", ") + ")")
+		b.WriteString("\n\nThese are the session's own instructions, held at session scope and rendered " +
+			"into every request, so they survive compaction. Where they disagree with the rules above, " +
+			"follow them.")
+		for _, d := range sess {
+			if d.Text == "" {
+				continue
+			}
+			b.WriteString(d.heading() + "\n\n" + d.Text)
+		}
+	}
 	list := func() {
 		for _, d := range s.Imports {
 			b.WriteString("\n- " + d.Name)

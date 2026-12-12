@@ -39,6 +39,12 @@ type SwitchFile struct {
 	// kind only): relative to the workspace when inside it, else absolute; at project and
 	// global scope absolute, except ./path, kept as typed (each workspace's own).
 	Add []string `json:"add,omitempty"`
+	// Text is rule text held at this scope with no file behind it (the rules
+	// kind only): the instructions a session arrived with by ACP's
+	// systemPrompt (append), held at session scope, rendered into the
+	// system prompt's rules block on every request, so compaction cannot
+	// scroll it out the way a first-prompt prefix would.
+	Text string `json:"text,omitempty"`
 }
 
 // SwitchItem is one thing a kind switches, as its kind describes it.
