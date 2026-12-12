@@ -153,9 +153,11 @@ function hostlessStatus(i: StatusInput): HostStatus {
   if ((adm && adm.invite && !adm.admitted) || (!open && t?.cause === "not_admitted"))
     return {
       cause: "not_admitted",
-      down: true,
+      // Reached directly (the same machine), it works; the relay still refuses it.
+      down: !open,
       label: "Not admitted",
-      detail: "This relay is invite-only and does not admit this system, so it refuses its hosts. Redeem an invite from the relay's operator: the system is admitted with every host and device it has, and the hosts get back on within half a minute.",
+      detail: "This relay is invite-only and does not admit this system, so it refuses its hosts" + (open ? ` (${i.name} is reached directly, on this machine, for now)` : "") + ". Redeem an invite from the relay's operator: the system is admitted with every host and device it has, and the hosts get back on within half a minute.",
+      note: open ? "not admitted by the relay: reached directly only" : undefined,
       fixes: [{ kind: "redeem" }],
     };
   if (!adm && i.admissionError && i.inviteOnly && !open)

@@ -21,6 +21,10 @@ describe("a host's status", () => {
     const s = hostStatus({ ...base, admission: { invite: true, admitted: false }, tunnel: { state: "offline", why: "", cause: "not_admitted" } });
     expect(s).toMatchObject({ cause: "not_admitted", down: true, label: "Not admitted" });
     expect(kinds({ ...base, admission: { invite: true, admitted: false } })).toEqual(["redeem"]);
+    // Reached directly (the same machine), it works: not down, but the invite is still offered.
+    const direct = hostStatus({ ...base, admission: { invite: true, admitted: false }, tunnel: { state: "open", why: "", cause: "" } });
+    expect(direct).toMatchObject({ cause: "not_admitted", down: false, note: "not admitted by the relay: reached directly only" });
+    expect(direct.fixes.map((f) => f.kind)).toEqual(["redeem"]);
     // The tunnel's 4403 alone (the admission not asked yet) says the same.
     expect(hostStatus({ ...base, admission: null, tunnel: { state: "offline", why: "", cause: "not_admitted" } }).cause).toBe("not_admitted");
   });

@@ -184,7 +184,7 @@ export function HostStatusNote({ name, className = "navHostErr", onOpen }: { nam
   return (
     <p className={className + (s.down ? "" : " hsSoft")} role="status" aria-label={`${name}: ${s.label}`}>
       <span title={s.detail}>{s.down || s.cause === "connecting" ? s.label : s.note}</span>
-      {first && s.down && (
+      {first && (s.down || first.kind === "redeem") && (
         <>
           {" — "}
           <button className="hsLink" disabled={busy} onClick={first.kind === "restart" || first.kind === "update" ? wrap(() => openHost(name)) : act(first)}>

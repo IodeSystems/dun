@@ -25,7 +25,7 @@ import "./nav.css";
 import * as hostless from "../relay/app";
 import { SystemNav } from "../relay/ui";
 import { PathBadge } from "../relay/path";
-import { HostStatusNote } from "../relay/hoststatus";
+import { HostStatusNote, useHostStatus } from "../relay/hoststatus";
 import { UpdateBadge } from "../tiles/Updates";
 
 type How = "tab" | "right" | "down";
@@ -184,10 +184,13 @@ export function SideNav({ variant, collapsed = false, onDone }: SideNavProps) {
 }
 
 function HostBlock({ h, how, done }: { h: NavHost; how: How; done: (f: () => void) => () => void }) {
+  // The tunnel's state is newer than the last /hosts probe.
+  const st = useHostStatus(h.name);
+  const up = h.reachable && !st?.down;
   return (
-    <div className={"navHost" + (h.reachable ? "" : " down")} aria-label={"Host " + h.name} role="group">
+    <div className={"navHost" + (up ? "" : " down")} aria-label={"Host " + h.name} role="group">
       <div className="navHostHead">
-        <span className={"dot " + (h.reachable ? "up" : "disconnected")} aria-label={h.reachable ? "reachable" : "unreachable"} />
+        <span className={"dot " + (up ? "up" : "disconnected")} aria-label={up ? "reachable" : "unreachable"} />
         <span className="navHostName" title={h.self ? `${h.name}: this gateway` : h.name}>
           {h.name}
         </span>

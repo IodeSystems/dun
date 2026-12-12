@@ -1173,6 +1173,85 @@ box and clears sudo after. hz's own configuration (its service entry, DNS,
 public exposure) is the hz CLI's, with an hz-admin TOTP code; the hz admin
 token is never handed to a session.
 
+## When a host is down (Carl 2026-12-11)
+
+Carl: "my host exists but is disabled, and I cannot get to the invite",
+"not being able to remove a host, or a dead host", "Or fix a dead host".
+The desk says why a host is down and how to fix it, wherever the host is
+shown: its row in the side bar, the Hosts window, its Details (from the
+row, the Hosts window, the System dialog's member list, or the palette:
+"Host <name>: details"). One derivation (desk/src/relay/status.ts) is
+used everywhere, from what the app, the relay and the host know:
+
+| Cause | What it says | Fixes |
+|---|---|---|
+| not admitted (the relay's admission, or the tunnel's 4403) | Not admitted (a host reached directly, on this machine, still works: a note) | Redeem an invite (on the row) |
+| the admission check failed, invite-only relay | the error | Redeem an invite, Try again |
+| revoked by the operator | System withdrawn by the relay's operator | none: ask the operator |
+| removed (4410, or /relay/seen) | Removed from the system | Try again (sync), Remove |
+| offline (4404) | Offline: last seen N ago | the restart line, Try again, Pair it again, Remove |
+| refused (the handshake closed before it finished) | Refuses this device: its list differs | Pair it again, Try again, Remove |
+| too old (its version is below this app's floor) | Its dun-acp is too old for this app | the update line |
+| the relay unreachable | The relay does not answer | Try again |
+| on, but the direct path failed or the host is old | connected, with a note | the update line |
+
+Gateway mode (hosts.json): unreachable (the restart line, Try again
+past the probe cache with `/hosts?fresh=1`, Remove from hosts.json), and
+its token refused (how to fix the token).
+
+- **The way in is never hidden.** A failed admission check is kept
+  (`admissionError`) and shown: the System dialog says the relay did not
+  answer, with Ask again and Redeem an invite; the side bar shows "Relay
+  check failed: redeem an invite?"; the palette has "Redeem an invite"
+  and "System…"; a not-admitted host's row says "Not admitted — Redeem
+  an invite". Redeeming says itself whether an invite was needed.
+- **Last seen** comes from the relay (`POST /relay/seen`: per mailbox,
+  online, since, last seen, removed; signed and scoped to the system's
+  members on an invite-only relay, open otherwise; in memory, so a relay
+  restart says "not seen since the relay started") and from this browser
+  (the last time it reached the host, in localStorage).
+- **The lines to run** carry Copy: `systemctl --user restart dun-acp` or
+  `launchctl kickstart -k gui/$(id -u)/com.iodesystems.dun-acp`, by the
+  host's OS (from `/_paths` or `/hosts`; both when unknown); `dun-acp
+  update`; and to pair again, `dun-acp pair <code> --relay <url>` or the
+  install line with `--pair`. A re-paired host joins as a new member; the
+  dialog then offers removing the old entry.
+- **Try again** bypasses the tunnel's backoff (`retryNow`) and, in gateway
+  mode, the probe cache.
+
+## Removing a host or a device (Carl 2026-12-11)
+
+A removal is an entry in the system's list: `op: remove` with the
+member's kind, key, dh and name, signed by this device (`nextEntry`),
+sent with the authenticator's code to one host that is on, which checks
+the code (TOTP, each code once), applies the entry and attests it, as for
+an add. The app then syncs the new list to the system's other hosts that
+are on (`/_sys/sync`); each closes the removed member's sessions
+(`tunnel.Server.Allow` is the list).
+
+- **A dead host can be removed**: the host asked is another than the one
+  removed (the removed one only when it is the only one on). If no host
+  is on, nothing can check the code: the app says so (bring one back, or
+  restart the host and then remove it).
+- **The relay is told**: `POST /relay/drop` (a signed statement by a
+  device of the system: `dun-relay-drop-v1\n`, system, by, at, the
+  members' mailbox ids). An invite-only relay removes them from the
+  system's members, remembers them as removed, closes the host's link
+  with 4410, and refuses its claims and the devices' dials with 4410 from
+  then on; a later vouch (pairing it again) clears it. An open relay
+  keeps no systems: it answers `{open: true}`, and the app gives the
+  removed host the new list when the relay next says it is on.
+- **The host leaves**: its list says it was removed (or the relay said
+  4410), so it stops dialing, logs why once, and asks again hourly, not
+  every 30 s. `dun-acp system` shows the removal (by whom, when) and the
+  line to pair again. A host that removes itself answers first, then
+  closes its sessions and link.
+- **Leave this system** (this device removes itself): the hosts refuse
+  it from then on and the app forgets the system. A system keeps at
+  least one device.
+- The confirmation is Cancel on the left, Remove on the right, with the
+  code; in the System dialog's member list, a host's Details and row.
+
 ## As built (phase 1)
 
 Built 2026-12-11 on the branch `worktree-agent-a087ef496845460e0`. Its
@@ -1382,8 +1461,8 @@ calls, and resumes after a drop.
 
 ### Phase 2
 
-- Device and host removal in the app, and a device list with last use.
-  The Go side already supports removal.
+- (Done 2026-12-11, "Removing a host or a device", "When a host is
+  down": removal in the app, the member list, last seen per host.)
 - TOTP reset (`dun-acp system totp reset`, and the two-device reset).
 - (Done 2026-12-11, "Updating": release archives for dun-acp in the
   manifest, `dun-acp update` and its timer, and a minisign check in

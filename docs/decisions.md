@@ -6736,3 +6736,43 @@ ctrl k in text boxes", and "probably needs intro tutorial". docs/dun-acp.md
   keys, and the intro teaches those keys, so it must not be one. Each step
   moves on when its own key is pressed. The old keymap stored no flag of
   Shift Shift's use, so every device sees "Shift Shift is gone" once.
+
+## dun-acp: a dead or disabled host says why and how to fix it; a host is removed by a signed entry (Carl 2026-12-11)
+
+Carl: "my host exists but is disabled, and I cannot get to the invite",
+"not being able to remove a host, or a dead host", "Or fix a dead host".
+As built: docs/relay.md "When a host is down" and "Removing a host or a
+device".
+
+- *One status per host, derived in one place* (desk/src/relay/status.ts,
+  pure and tested), from the tunnel's close code and what happened in
+  it, the relay's admission and last seen, and what this browser saw.
+  The row shows a few words and the likeliest fix; Details shows the
+  rest. The admission comes first: a not-admitted system makes every
+  host look offline, and the fix is the invite, not a restart.
+- *The way in is never hidden.* A failed admission check is an error to
+  show, not "nothing to show": the invite stays offered in the System
+  dialog, the side bar, the palette and the host's row. Redeeming is
+  safe to offer when unsure: it says whether one was needed.
+- *Fixes are lines to run, not buttons that pretend.* The app cannot
+  restart a dead host; it gives the exact line for its OS (from
+  `/_paths` or `/hosts`; both when unknown), with Copy.
+- *A removal is an entry the device signs and a host attests with the
+  code*, as an add is: no new authority. Another host than the removed
+  one checks the code, so a dead host can be removed; with no host on,
+  nothing can check the code, and the app says so rather than removing
+  locally (a local-only removal would split the list).
+- *The relay is told, signed by a device of the system* (`/relay/drop`):
+  an invite-only relay drops the mailbox and refuses it (4410) until a
+  vouch re-adds it; that keeps a removed host from occupying its
+  mailbox. An open relay has no systems to drop from; the hosts' lists
+  are what refuses the host, and the app delivers the removal to it
+  when it is next on.
+- *A removed host stops tight-looping*: hourly, with one log line, and
+  `dun-acp system` says how to pair it again. Hourly, not never: a vouch
+  (pairing it again) can let it back.
+- *Last seen is kept in memory on the relay*, with the relay's start
+  time, so a restart says "not seen since the relay started", not a
+  wrong time; nothing new on disk.
+- *Gateway mode edits hosts.json* (`DELETE /hosts/<name>`), keeping the
+  file's other fields and mode; it does not touch the host itself.
