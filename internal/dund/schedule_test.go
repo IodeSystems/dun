@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -222,7 +224,7 @@ func TestSchedPersists(t *testing.T) {
 }
 
 // A firing whose engine would not start comes back schedRetry later; one
-// whose session is gone is dropped.
+// whose session is not in the registry is held schedHold, not dropped.
 func TestSchedDeliveryFailure(t *testing.T) {
 	sc, clk, _ := newSched(t)
 	sc.deliver = func(e schedEntry) error {
@@ -233,10 +235,63 @@ func TestSchedDeliveryFailure(t *testing.T) {
 	}
 	sc.add(msg(alice, "gone", clk.now(), "a"))
 	b := sc.add(msg(alice, "s1", clk.now(), "b"))
+	a := sc.list(alice)[0]
 	sc.fireDue()
 	es := sc.list(alice)
-	if len(es) != 1 || es[0].ID != b.ID || !es[0].At.Equal(clk.now().Add(schedRetry)) {
+	if len(es) != 2 {
 		t.Fatalf("after failures: %+v", es)
+	}
+	for _, e := range es {
+		want := clk.now().Add(schedRetry)
+		if e.ID == a.ID {
+			want = clk.now().Add(schedHold)
+		}
+		if e.ID != a.ID && e.ID != b.ID || !e.At.Equal(want) {
+			t.Errorf("entry %d (%s) at %v, want %v", e.ID, e.Session, e.At, want)
+		}
+	}
+}
+
+// After a dund that was down, every loop is due at once: one look fires
+// schedBurst of them and staggers the rest schedStagger apart, and a loop
+// many runs late fires once, its next run an interval after.
+func TestSchedOverdueLoopsAreStaggered(t *testing.T) {
+	sc, clk, got := newSched(t)
+	sc.busy = func(string) bool { return false }
+	t0 := clk.now()
+	for i := 0; i < 10; i++ {
+		e := msg(alice, "s"+strconv.Itoa(i), t0.Add(time.Minute), "loop"+strconv.Itoa(i))
+		e.Every = 5 * time.Minute
+		sc.add(e)
+	}
+	clk.add(3 * time.Hour) // dund was down: 36 runs of each missed
+	now := clk.now()
+	if f := sc.fireDue(); len(f) != schedBurst {
+		t.Fatalf("one look fired %d", len(f))
+	}
+	var next []time.Time
+	for _, e := range sc.list(alice) {
+		next = append(next, e.At)
+	}
+	slices.SortFunc(next, func(a, b time.Time) int { return a.Compare(b) })
+	want := []time.Duration{schedStagger, schedStagger, schedStagger, schedStagger, 2 * schedStagger, 2 * schedStagger,
+		5 * time.Minute, 5 * time.Minute, 5 * time.Minute, 5 * time.Minute}
+	for i, at := range next {
+		if d := at.Sub(now); d != want[i] {
+			t.Errorf("entry %d next in %v, want %v", i, d, want[i])
+		}
+	}
+	clk.add(schedStagger)
+	sc.fireDue()
+	clk.add(schedStagger)
+	sc.fireDue()
+	if len(*got) != 10 {
+		t.Fatalf("after the stagger %d fired, want each once", len(*got))
+	}
+	for _, e := range *got {
+		if e.Iteration != 1 {
+			t.Errorf("%s: iteration %d (missed runs caught up?)", e.Text, e.Iteration)
+		}
 	}
 }
 
