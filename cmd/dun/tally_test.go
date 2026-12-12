@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -100,6 +101,67 @@ func TestTally_ContinuesAcrossRestartAndModelSwitch(t *testing.T) {
 	}
 	if s := three.meter.Snapshot(); s.Session < 0.349 || s.Session > 0.351 || s.LastTurn < 0.0499 || s.LastTurn > 0.0501 {
 		t.Errorf("spend after the switch: session %v last %v", s.Session, s.LastTurn)
+	}
+}
+
+// Spec sp_1m7j2d00y7b2pn2ajv0vhh — spend survives restart: engine A spends,
+// a fresh engine on the same directory seeds at start, and its first usage
+// event carries the whole token count; the spend totals match the spend
+// ledger before the restart, read fresh from disk, not just the previous
+// engine's in-memory snapshot.
+func TestTally_SpendSurvivesRestart(t *testing.T) {
+	dir := t.TempDir()
+	one := startEngine(dir, "m1")
+	one.round(agent.TokenUsage{Total: 110, Processed: 100, Generated: 10, Turns: 1}, 100, 0, 10, 500, 40, 0.1)
+	one.endTurn(agent.TokenUsage{Total: 110, Processed: 100, Generated: 10, Turns: 1, Active: 110})
+	one.round(agent.TokenUsage{Total: 250, Cached: 100, Processed: 120, Generated: 30, Turns: 2}, 220, 100, 30, 300, 20, 0.2)
+	want := one.endTurn(agent.TokenUsage{Total: 250, Cached: 100, Processed: 120, Generated: 30, Turns: 2, Active: 250})
+	before := one.meter.Snapshot()
+
+	// The ledger as a restarted process sees it: fresh read from disk.
+	entries := spendmeter.NewLedger(filepath.Join(dir, "spend")).SessionEntries("s1")
+	if len(entries) != 2 {
+		t.Fatalf("ledger lines for the session = %d, want 2", len(entries))
+	}
+	sum := 0.0
+	for _, e := range entries {
+		sum += e.Cost
+	}
+
+	two := startEngine(dir, "m1") // the restart
+	if two.seed != seedStats {
+		t.Fatalf("restarted engine seeded from %q, want %q", two.seed, seedStats)
+	}
+	// The first usage event already carries the whole count.
+	if got := two.u.at(agent.TokenUsage{Active: 250}); got != want {
+		t.Errorf("first usage after restart = %+v, want %+v", got, want)
+	}
+	// The spend totals match the ledger.
+	s := two.meter.Snapshot()
+	if math.Abs(s.Session-sum) > 1e-9 {
+		t.Errorf("session spend after restart = %v, ledger sums %v", s.Session, sum)
+	}
+	if math.Abs(s.Session-before.Session) > 1e-9 || s.Calls != before.Calls {
+		t.Errorf("after restart %v/%d calls, before restart %v/%d calls", s.Session, s.Calls, before.Session, before.Calls)
+	}
+
+	// The restarted engine's own spend keeps the totals consistent with the
+	// ledger it appends to.
+	two.round(agent.TokenUsage{Total: 60, Processed: 50, Generated: 10, Turns: 1}, 50, 0, 10, 100, 10, 0.05)
+	got := two.endTurn(agent.TokenUsage{Total: 60, Processed: 50, Generated: 10, Turns: 1, Active: 60})
+	if gotWant := (agent.TokenUsage{Total: 310, Cached: 100, Processed: 170, Generated: 40, Turns: 3, Active: 60}); got != gotWant {
+		t.Errorf("after restart plus a new turn = %+v, want %+v", got, gotWant)
+	}
+	entries = spendmeter.NewLedger(filepath.Join(dir, "spend")).SessionEntries("s1")
+	if len(entries) != 3 {
+		t.Fatalf("ledger lines after the restart = %d, want 3", len(entries))
+	}
+	sum = 0
+	for _, e := range entries {
+		sum += e.Cost
+	}
+	if s := two.meter.Snapshot(); math.Abs(s.Session-sum) > 1e-9 {
+		t.Errorf("session spend = %v, ledger sums %v", s.Session, sum)
 	}
 }
 
