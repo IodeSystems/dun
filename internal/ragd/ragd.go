@@ -103,6 +103,9 @@ type Host struct {
 	filling   map[string]bool          // index → a backfill runs
 	trees     map[string]string        // canonical root → its main checkout; "" not a worktree (Worktree)
 	closed    bool
+	// opens counts each index's opens: a reopened one is named anew to the
+	// runners (runName).
+	opens map[string]int
 
 	// The caps (caps.go): the limits, each open project set's use, and the
 	// counters.
@@ -232,21 +235,51 @@ type storeSubset struct {
 	indexes []string
 }
 
+// The runners' names for the indexes (runName): an index reopened after
+// the caps closed it (closeSetLocked) is "<name>#<n>" to them, a name they
+// have not seen. raglit's Runner (v0.11.1, runQueue) keeps one Worker per
+// index NAME for good, bound to the Store it was made with: after a close
+// and reopen it went on using the closed Store for the jobs it claimed from
+// the new one, and every queued job of that index failed in one burst with
+// "sql: database is closed", left 'running' in the new store
+// (2026-12-11). A new name makes it a new Worker, on the open Store. Drop
+// this once raglit keys its workers by Store.
 func (s storeSubset) Names() []string {
+	h := s.h
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	var out []string
-	for _, n := range s.h.Names() {
+	for n := range h.stores {
 		if s.has(n) {
-			out = append(out, n)
+			out = append(out, h.runNameLocked(n))
 		}
 	}
+	sort.Strings(out)
 	return out
 }
 
-func (s storeSubset) Existing(name string) (*raglit.Store, error) {
+func (s storeSubset) Existing(runName string) (*raglit.Store, error) {
+	name, _, _ := strings.Cut(runName, "#")
 	if !s.has(name) {
 		return nil, os.ErrNotExist
 	}
-	return s.h.Existing(name)
+	h := s.h
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	st, ok := h.stores[name]
+	if !ok || h.runNameLocked(name) != runName {
+		return nil, os.ErrNotExist // an earlier open's name: that Store is closed
+	}
+	return st, nil
+}
+
+// runNameLocked is name as the runners know its current open: the name
+// itself for the first, "<name>#<n>" for the nth reopen.
+func (h *Host) runNameLocked(name string) string {
+	if n := h.opens[name]; n > 1 {
+		return name + "#" + strconv.Itoa(n-1)
+	}
+	return name
 }
 
 func (s storeSubset) has(name string) bool {
@@ -374,6 +407,10 @@ func (h *Host) openLocked(name string) (*raglit.Store, error) {
 	h.meterLocked(name, st)
 	h.attachEmbed(name, st)
 	st.SetIdentifier(h.ident)
+	if h.opens == nil {
+		h.opens = map[string]int{}
+	}
+	h.opens[name]++
 	h.stores[name] = st
 	if p, ok := capped(name); ok {
 		h.useLocked(p)
