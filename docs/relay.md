@@ -2003,9 +2003,9 @@ relays. This was checked in the code, not measured in the e2e.
   - The Network tab shows `webrtc` and `connected (LAN, 169 ms)`.
   - On https, made public to Chrome: direct · LAN with no prompt.
 - **Measured** (terminal echo: Enter to the shell's output on screen,
-  15 each, median):
-  - via WebRTC: 28 ms (20 to 38);
-  - via the relay: 26.6 ms (21 to 35).
+  15 each, the median over two runs):
+  - via WebRTC: 25.8 and 28 ms (18 to 38);
+  - via the relay: 26.6 and 28.9 ms (21 to 35).
 
   On one box the relay is itself on loopback, so this shows only that
   WebRTC adds nothing. The time is xterm and the shell. The gain is the
