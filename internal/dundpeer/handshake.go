@@ -2,6 +2,7 @@ package dundpeer
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/rand"
@@ -550,4 +551,90 @@ func fpMatch(fp, given string) bool {
 		}, strings.ToLower(s))
 	}
 	return norm(fp) == norm(given)
+}
+
+// ── TOTP secret migration, host to host ─────────────────────────────
+//
+// When a host system moves to a new host, its enrolled TOTP secret moves
+// with it — directly between the two hosts, over the link one holds to
+// the other: the request rides Link.Call, so the frame is sealed by the
+// link's path keys (seal.go), derived from both sides' handshake keys —
+// the new host's included — and only those two ends open it. A middle
+// (a hub or the relay forwarding the stream) sees sealed bytes only.
+// The secret never crosses a device: the request goes on the one link to
+// the named peer, and a peer that registered no sink serves no
+// totp.migrate, so a migration aimed at one is refused before the secret
+// leaves. The sending host drops its own copy once the reply says it is
+// stored; that is the host system's doing, not this seam's.
+
+// ReqTotpMigrate is the request type a host says to hand its TOTP
+// secret to another host. A dund advertises it in hello only while a
+// sink is registered (SetTotpSink).
+const ReqTotpMigrate = "totp.migrate"
+
+// totpMaxSecret bounds a migrated secret: a TOTP secret is tens of
+// bytes, and anything larger is not one — refused at both ends, and
+// never sealed into a frame.
+const totpMaxSecret = 4096
+
+// TotpMigrateBody is ReqTotpMigrate's body: the secret as enrolled.
+type TotpMigrateBody struct {
+	Secret []byte `json:"secret"`
+}
+
+// TotpSink is where a receiving host puts a migrated secret, called with
+// the sending host's recorded name.
+type TotpSink func(from string, secret []byte) error
+
+// SetTotpSink registers this dund as a receiver of migrated TOTP
+// secrets: from the next hello on it serves totp.migrate, and a nil
+// stops serving it. The link's other end is the sender; the sink runs
+// on the link's reader.
+func (m *Manager) SetTotpSink(s TotpSink) {
+	m.mu.Lock()
+	if s == nil {
+		delete(m.handlers, ReqTotpMigrate)
+	} else {
+		m.handlers[ReqTotpMigrate] = totpHandler(s)
+	}
+	m.mu.Unlock()
+	m.helloAll()
+}
+
+func totpHandler(s TotpSink) Handler {
+	return func(_ context.Context, l *Link, body json.RawMessage) (any, error) {
+		var b TotpMigrateBody
+		if err := json.Unmarshal(body, &b); err != nil {
+			return nil, err
+		}
+		if len(b.Secret) == 0 || len(b.Secret) > totpMaxSecret {
+			return nil, errors.New("no secret, or not one of a size a secret comes in")
+		}
+		if err := s(l.Peer().Name, b.Secret); err != nil {
+			return nil, err
+		}
+		return map[string]any{"stored": true}, nil
+	}
+}
+
+// SendTotpSecret hands the TOTP secret to the peer called peerName, as
+// a host migration does: the frame rides the link to that peer, sealed
+// by the link's path keys, so only that peer opens it. A peer that
+// serves no totp.migrate (one with no sink, a device among them) is
+// refused by the link's own cap check, and the secret never leaves.
+func (m *Manager) SendTotpSecret(ctx context.Context, peerName string, secret []byte) error {
+	if len(secret) == 0 {
+		return errors.New("no secret to migrate")
+	}
+	if len(secret) > totpMaxSecret {
+		return fmt.Errorf("a secret of %d bytes, over %d", len(secret), totpMaxSecret)
+	}
+	l := m.Link(peerName)
+	if l == nil {
+		return fmt.Errorf("no link to %q to migrate the secret over", peerName)
+	}
+	if _, err := l.Call(ctx, ReqTotpMigrate, TotpMigrateBody{Secret: secret}); err != nil {
+		return fmt.Errorf("migrating the secret to %q: %w", peerName, err)
+	}
+	return nil
 }
