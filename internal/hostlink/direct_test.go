@@ -241,6 +241,7 @@ func TestDirectAnnouncedInsideTheTunnel(t *testing.T) {
 // WebSocket stream carrying on: the resume a reconnect uses.
 func TestDirectMovesTheSession(t *testing.T) {
 	w := setup(t)
+	w.waitPublic(t) // the app's origin is allowed once the host has asked the relay
 	cl := &tunnel.Client{Static: w.phone.kp, HostStatic: w.host.Keys.DHPub()}
 	w.dial(t, cl)
 	st, err := cl.M.OpenStream(tunnel.OpenMsg{Kind: "ws", Path: "/echo"})

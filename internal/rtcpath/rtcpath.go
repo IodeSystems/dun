@@ -127,6 +127,8 @@ type Conn struct {
 	err  error
 }
 
+var _ tunnel.Conn = (*Conn)(nil)
+
 // highWater is how much a Conn lets the channel buffer before a write waits.
 const highWater = 4 << 20
 
