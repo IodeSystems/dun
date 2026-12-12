@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as fold from "./fold";
+import type { Row } from "../tiles/cbar";
 
 const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 export const foldKeys = mac ? "⌘⇧E" : "Ctrl+Shift+E";
@@ -64,4 +65,23 @@ export function ToolsMenu({ skey }: { skey: string }) {
       )}
     </div>
   );
+}
+
+/** The menu as a row of the message bar's "⋮" menu (tiles/cbar.ts): the
+ *  same four choices, as a sub-list. */
+export function toolRows(skey: string): Row {
+  const view = fold.getView();
+  return {
+    kind: "sub",
+    label: "Tool calls",
+    value: view === "grouped" ? "grouped" : "always expanded",
+    rows: [
+      { kind: "action", label: `Expand all (${foldKeys})`, disabled: view === "expanded", onSelect: () => fold.setAll(skey, true) },
+      { kind: "action", label: "Collapse all", disabled: view === "expanded", onSelect: () => fold.setAll(skey, false) },
+      { kind: "sep" },
+      { kind: "head", label: "Tool calls" },
+      { kind: "check", radio: true, label: "Grouped", checked: view === "grouped", onSelect: () => fold.setView("grouped") },
+      { kind: "check", radio: true, label: "Always expanded", checked: view === "expanded", onSelect: () => fold.setView("expanded") },
+    ],
+  };
 }

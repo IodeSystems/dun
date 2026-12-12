@@ -1,6 +1,8 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { attach, type Attachment } from "../attach";
-import { BrowserChip } from "../browser/BrowserChip";
+import { BrowserChip, useBrowserRow } from "../browser/BrowserChip";
+import { CBar } from "./CBar";
+import { stepsFor, type BarItem } from "./cbar";
 import { Markdown } from "../markdown/Markdown";
 import { ImageStrip } from "../images/ImageStrip";
 import { ImageScope, ImageSet, SessionImages } from "../images/ctx";
@@ -18,14 +20,14 @@ import { turnStart } from "../tools/hold";
 import { Prof, useMutations } from "../debug/prof";
 import { blockAt, groupLog, type Grouping } from "../tools/groups";
 import * as fold from "../tools/fold";
-import { foldKey, ToolsMenu } from "../tools/ToolsMenu";
+import { foldKey, toolRows, ToolsMenu } from "../tools/ToolsMenu";
 import * as store from "../store";
 import * as drafts from "../drafts";
 import { commandIn, matchCommands, slashQuery } from "../slash";
 import { grown, nextFrom, type Win } from "../logwin";
 import { preview, type Queued } from "../queue";
 import { FormCard } from "../forms/FormCard";
-import { ConfigBar, UsageMeter } from "../forms/Settings";
+import { configItems, UsageMeter, usageRow } from "../forms/Settings";
 import { IconPlug } from "../EmptyDesk";
 import { openMCP } from "../mcp/MCPPanel";
 import type { Session } from "../session";
@@ -602,71 +604,41 @@ export function SessionTile({ skey }: { skey: string }) {
               }
             }}
           />
-          <div className="cBar">
-            <button type="button" className="cIcon" aria-label={"Files in " + s.cwd} title={"Files in " + s.cwd} onClick={() => openFiles(s.workspace, s.cwd)}>
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
-              </svg>
-            </button>
-            <button type="button" className="cIcon" aria-label={"Terminal in " + s.cwd} title={"Terminal in " + s.cwd} onClick={() => openTerminal(s.workspace, s.cwd, "down", true)}>
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <rect x="3" y="5" width="18" height="14" rx="2" />
-                <path d="M7 10l3 2-3 2M12.5 15h4.5" />
-              </svg>
-            </button>
-            <ToolsMenu skey={skey} />
-            <BrowserChip s={s} />
-            {!phone && (
-              <button
-                type="button"
-                className="cIcon"
-                aria-label="Servers and rules for this session"
-                title="MCP servers & rules: this session's, its project's and the host's"
-                onClick={() => openMCP({ host: s.host, agent: s.agent, sessionId: s.id, cwd: s.cwd })}
-              >
-                <IconPlug />
-              </button>
-            )}
-            {!phone && <ConfigBar s={s} />}
-            {s.modes.length > 0 && !s.config.some((o) => o.category === "mode") && (
-              <select className="cMode" aria-label="Mode" value={s.mode} onChange={(e) => void store.setMode(skey, e.target.value)}>
-                {s.modes.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            <span className="grow" />
-            {!phone && <UsageMeter s={s} />}
-            {working && (
-              <button type="button" className="cSend stop" aria-label="Stop" title={s.stopping ? "Stopping…" : "Stop the turn"} disabled={s.stopping} onClick={() => store.cancel(skey)}>
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <rect x="7" y="7" width="10" height="10" rx="2" />
-                </svg>
-              </button>
-            )}
-            <button
-              type="submit"
-              className={"cSend" + (canSend ? " ready" : "") + (holding ? " holding" : "")}
-              aria-disabled={!canSend}
-              aria-label={working ? "Queue (hold to attach files)" : "Send (hold to attach files)"}
-              title={
-                working
-                  ? phone
-                    ? "Queue for the agent · hold to attach files"
-                    : `Queue for the agent (Enter) · ${nowKeys} stops the turn and sends now`
-                  : phone
-                    ? "Send · hold to attach files"
-                    : "Send (Enter) · hold to attach files, or drop them here"
-              }
-              {...sendPress}
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 19V6M6 11.5 12 5.5l6 6" />
-              </svg>
-            </button>
-          </div>
+          <ComposerBar
+            s={s}
+            phone={phone}
+            end={
+              <>
+                {working && (
+                  <button type="button" className="cSend stop" aria-label="Stop" title={s.stopping ? "Stopping…" : "Stop the turn"} disabled={s.stopping} onClick={() => store.cancel(skey)}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <rect x="7" y="7" width="10" height="10" rx="2" />
+                    </svg>
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className={"cSend" + (canSend ? " ready" : "") + (holding ? " holding" : "")}
+                  aria-disabled={!canSend}
+                  aria-label={working ? "Queue (hold to attach files)" : "Send (hold to attach files)"}
+                  title={
+                    working
+                      ? phone
+                        ? "Queue for the agent · hold to attach files"
+                        : `Queue for the agent (Enter) · ${nowKeys} stops the turn and sends now`
+                      : phone
+                        ? "Send · hold to attach files"
+                        : "Send (Enter) · hold to attach files, or drop them here"
+                  }
+                  {...sendPress}
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 19V6M6 11.5 12 5.5l6 6" />
+                  </svg>
+                </button>
+              </>
+            }
+          />
         </div>
         <input
           ref={picker}
@@ -682,6 +654,81 @@ export function SessionTile({ skey }: { skey: string }) {
       </form>
     </div>
   );
+}
+
+/** The composer's bar (CBar.tsx): files, terminal, tool calls, the
+ *  browser, the MCP plug, the settings, the mode, the usage; what does not
+ *  fit moves into ⋮, in the order cbar.ts gives. */
+function ComposerBar({ s, phone, end }: { s: Session; phone: boolean; end: React.ReactNode }) {
+  fold.useFolds(); // the tool calls' rows read the view
+  const browser = useBrowserRow(s);
+  const skey = s.key;
+  const items: (BarItem & { right?: boolean })[] = [
+    {
+      key: "files",
+      rows: [{ kind: "action", label: "Files in " + s.cwd, onSelect: () => openFiles(s.workspace, s.cwd) }],
+      bar: (
+        <button type="button" className="cIcon" aria-label={"Files in " + s.cwd} title={"Files in " + s.cwd} onClick={() => openFiles(s.workspace, s.cwd)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
+          </svg>
+        </button>
+      ),
+    },
+    {
+      key: "term",
+      rows: [{ kind: "action", label: "Terminal in " + s.cwd, onSelect: () => openTerminal(s.workspace, s.cwd, "down", true) }],
+      bar: (
+        <button type="button" className="cIcon" aria-label={"Terminal in " + s.cwd} title={"Terminal in " + s.cwd} onClick={() => openTerminal(s.workspace, s.cwd, "down", true)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="14" rx="2" />
+            <path d="M7 10l3 2-3 2M12.5 15h4.5" />
+          </svg>
+        </button>
+      ),
+    },
+    { key: "tools", bar: <ToolsMenu skey={skey} />, rows: [toolRows(skey)] },
+  ];
+  if (browser) items.push({ key: "browser", bar: <BrowserChip s={s} />, rows: [browser] });
+  const mcp = () => openMCP({ host: s.host, agent: s.agent, sessionId: s.id, cwd: s.cwd });
+  if (!phone)
+    items.push({
+      key: "mcp",
+      rows: [{ kind: "action", label: "MCP servers & rules", onSelect: mcp }],
+      bar: (
+        <button type="button" className="cIcon" aria-label="Servers and rules for this session" title="MCP servers & rules: this session's, its project's and the host's" onClick={mcp}>
+          <IconPlug />
+        </button>
+      ),
+    });
+  const cfg = phone ? { items: [], pickers: [] } : configItems(s);
+  items.push(...cfg.items);
+  if (s.modes.length > 0 && !s.config.some((o) => o.category === "mode"))
+    items.push({
+      key: "mode",
+      rows: [
+        {
+          kind: "sub",
+          label: "Mode",
+          value: s.modes.find((m) => m.id === s.mode)?.name ?? s.mode,
+          rows: s.modes.map((m) => ({ kind: "check", radio: true, label: m.name, checked: m.id === s.mode, onSelect: () => void store.setMode(skey, m.id) })),
+        },
+      ],
+      bar: (
+        <select className="cMode" aria-label="Mode" value={s.mode} onChange={(e) => void store.setMode(skey, e.target.value)}>
+          {s.modes.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}
+            </option>
+          ))}
+        </select>
+      ),
+    });
+  const usage = phone ? null : usageRow(s);
+  if (usage) items.push({ key: "usage", right: true, bar: <UsageMeter s={s} />, compact: <UsageMeter s={s} compact />, rows: [usage] });
+  const keys = items.map((i) => i.key);
+  const steps = useMemo(() => stepsFor(keys, cfg.pickers), [keys.join(), cfg.pickers.join()]);
+  return <CBar items={items} steps={steps} end={end} />;
 }
 
 // Permission options: refusals on the left, then the broader allows, the

@@ -767,6 +767,70 @@ button. Long press on the send is file upload, also DND should work."
   nothing, a picked file, a dropped file, a binary refused, the send) and
   at 1440x900.
 
+### The composer's bar
+
+Carl 2026-12-11: "on thin session views, the bottom bar gets absolutely
+overlapped with things in it, trippledot more collapse?" and "the three
+dots are vertical too".
+
+The bar under the field (`desk/src/tiles/CBar.tsx`, the decision in
+`desk/src/tiles/cbar.ts`) never overlaps, shrinks or wraps: each item keeps
+its own width, and what does not fit moves into a **⋮ menu** (three
+stacked dots, `aria-label="More"`, `aria-haspopup="menu"`) just left of
+Stop and Send, which always stay.
+
+- **Measuring**: one ResizeObserver watches the bar's width, each item,
+  the ⋮ button and the end (Stop, Send); a width is kept per item, so an
+  item in the menu is counted at the width it last had on the bar. Before
+  the first paint and when the items change, the bar decides from what is
+  measured then, so it is never drawn overflowing. A container query was
+  not enough: what fits depends on the items (a model's name, whether a
+  browser is held), not on fixed breakpoints. Below a 200px tile (the desk
+  lets a tile go to 6% of its width) a container query on the session
+  takes the composer's padding and makes Send and Stop 28px, so ⋮, Stop
+  and Send still fit down to a 120px tile.
+- **The order the bar gives things up in** (`stepsFor`): the usage meter
+  goes compact (a ring and the percentage, the rest in its tooltip); then
+  into the menu go the agent's other settings (last first), Run until,
+  the mode select, the second and later pickers (effort), the MCP plug,
+  the tool calls' menu, the usage meter, the first picker (the model), the
+  browser chip, the terminal, the files. The bar takes the fewest steps
+  that fit; the order is strict (a small item does not jump ahead of a
+  larger one), so the bar reads the same at every width. With the fake
+  agent's settings (model, thinking, Run until, a boolean): at a 900px
+  tile all of it with the usage compact; at 600 Run until and the boolean
+  in ⋮; at 420 thinking too; at 320 files, terminal and the model; at 260
+  and 200 files and terminal; at 120 files (⋮ alone while it works).
+- **Hysteresis**: a step is taken back (an item comes out of the menu or
+  out of its compact form) only with 24px to spare (`slack`), so a tile
+  dragged across a boundary does not flicker an item in and out.
+- **The menu**: a labelled row per item given up, in the bar's order:
+  "Files in …", "Terminal in …", "Tool calls: grouped ›", "Browser: page",
+  "MCP servers & rules", "Model: … ›", "Thinking: … ›", "Run until: … ›",
+  "At most turns: … ›", a boolean as a check, "Mode: … ›", and "Usage: 82k /
+  200k (41%) · ≈ $0.25" as text. A row with › opens its choices in the
+  menu's place (a "‹ Model" row heads them), the current one focused;
+  choosing one does what the bar's control does and closes the menu.
+  Keys: ↑ ↓ Home End move (round, past text and disabled rows), Enter,
+  Space or → open or choose, ← or Esc go back out of a sub-list, Esc closes
+  and puts the focus back on ⋮, Tab or a click away closes. ↓ or ↑ on ⋮
+  opens it at the first or last row. It opens over the bar, anchored at
+  its right, never wider than the bar. It reuses the tool calls' menu's
+  look (`.tmenu`).
+- **The phone** keeps its own bar (no plug, settings or usage there: the
+  session's sheet has them) and fits the same way.
+- Tests: `desk/src/tiles/cbar.test.ts` (the order, the widths a shape
+  needs, what fits, the hysteresis band, a sweep down and up that changes
+  only at boundaries), `desk/src/tiles/more.test.tsx` (the menu's button,
+  its keys, a model picked from its choices, Esc, Tab and a click away).
+  Checked in headless Chrome against a gateway with the fake agent's
+  settings and usage: a session tile at 900, 600, 420, 320, 260, 200 and
+  120px, and the phone at 390 and 320, every bar item's rect pairwise
+  without overlap and inside the bar and the tile, on one line; a sweep
+  900 → 120 → 900 two pixels at a time with no overlap and no shape seen
+  again in the same direction; the model switched and the MCP window
+  opened from ⋮ at 260; Stop and Send at 120 while the agent works.
+
 ### A new desk build
 
 An open tab keeps the desk it loaded; after a deploy it ran the old one
@@ -2980,7 +3044,9 @@ Notes on the rows:
   desk attaching later sees them.
 - **Usage** (`usage_update {size, used, cost}`): a context meter (green,
   then amber from 70%, red from 90%) and the cost, "≈" when
-  `_meta.estimate`. On the desktop it is in the tile's footer; on the
+  `_meta.estimate`. On the desktop it is in the message bar (a ring and
+  the percentage on a narrow bar, then in its ⋮ menu: The composer's
+  bar); on the
   phone, tapping the session's title opens a sheet with the usage and the
   settings. The side bar's tooltip for a session adds the cost. Usage is
   in the log, so a reload shows it.

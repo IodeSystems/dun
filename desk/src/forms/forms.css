@@ -47,6 +47,11 @@
 .usage.warn .usageBar > span { background: var(--wait); }
 .usage.full .usageBar > span { background: var(--bad); }
 .usage.full .usagePct { color: var(--bad); }
+.usageRing { width: 14px; height: 14px; fill: none; stroke-width: 2.4; }
+.usageRing circle:first-child { stroke: #343a46; }
+.usageRing circle + circle { stroke: var(--ok); }
+.usage.warn .usageRing circle + circle { stroke: var(--wait); }
+.usage.full .usageRing circle + circle { stroke: var(--bad); }
 
 /* The form's line in the log: what was asked, and how it was answered. */
 .msg.formLog { color: var(--muted); font-size: var(--fs-ui); border-left: 2px solid #6b5426; padding: 2px 10px; }

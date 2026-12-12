@@ -8,12 +8,23 @@ import * as store from "../store";
 import { openSessionBrowser } from "./open";
 import { useSessionBrowser } from "./owners";
 import type { Session } from "../session";
+import type { Row } from "../tiles/cbar";
 import "../ident.css";
+
+const pageOf = (b: { title?: string; url: string }) => b.title || b.url.replace(/^https?:\/\//, "") || "blank";
+const show = (s: Session) => void openSessionBrowser(s.workspace, s.agent, s.id, store.get().phone ? "tab" : "right");
+
+/** The chip as a row of the message bar's "⋮" menu, or null while the
+ *  session holds no browser. */
+export function useBrowserRow(s: Session): Row | null {
+  const b = useSessionBrowser(s.workspace, s.agent, s.id);
+  return b ? { kind: "action", label: "Browser: " + pageOf(b), onSelect: () => show(s) } : null;
+}
 
 export function BrowserChip({ s }: { s: Session }) {
   const b = useSessionBrowser(s.workspace, s.agent, s.id);
   if (!b) return null;
-  const page = b.title || b.url.replace(/^https?:\/\//, "") || "blank";
+  const page = pageOf(b);
   return (
     <button
       type="button"
@@ -21,7 +32,7 @@ export function BrowserChip({ s }: { s: Session }) {
       style={{ "--ident": identOf(s.key).color } as React.CSSProperties}
       title={`This session's browser: ${b.title ? b.title + " — " : ""}${b.url}`}
       aria-label={`Show this session's browser: ${page}`}
-      onClick={() => void openSessionBrowser(s.workspace, s.agent, s.id, store.get().phone ? "tab" : "right")}
+      onClick={() => show(s)}
     >
       <svg className="globe" viewBox="0 0 24 24" aria-hidden="true">
         <circle cx="12" cy="12" r="8.5" />

@@ -6,8 +6,9 @@
 import { useEffect } from "react";
 import type { ConfigOption, Session } from "../session";
 import * as store from "../store";
-import { costText, currentName, goalPending, grouped, layoutConfig, meter } from "./settings";
+import { costText, currentName, goalPending, grouped, layoutConfig, meter, tokens } from "./settings";
 import { openMCP } from "../mcp/MCPPanel";
+import type { BarItem, Row } from "../tiles/cbar";
 import "./forms.css";
 
 function Picker({ o, skey, label }: { o: ConfigOption; skey: string; label?: boolean }) {
@@ -73,14 +74,26 @@ function RunUntil({ mode, cap, skey }: { mode?: ConfigOption; cap?: ConfigOption
   );
 }
 
-/** The context meter and the cost. */
-export function UsageMeter({ s }: { s: Session }) {
+/** The context meter and the cost; compact (a narrow bar): a ring and the
+ *  percentage, the rest in its tooltip. */
+export function UsageMeter({ s, compact }: { s: Session; compact?: boolean }) {
   const u = s.usage;
   if (!u) return null;
   const m = meter(u);
   const cost = u.cost ? costText(u.cost) : "";
+  const title = `Context: ${m.text} (${m.pct})${u.cost ? ` · cost so far ${cost}${u.cost.estimate ? " (estimated by the agent)" : ""}` : ""}${s.startup?.summary ? ` · startup: ${s.startup.summary}` : ""}`;
+  if (compact)
+    return (
+      <span className={"usage compact " + m.level} title={title}>
+        <svg className="usageRing" viewBox="0 0 16 16" role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={u.size} aria-valuenow={u.used} aria-valuetext={`${m.pct} of the context`}>
+          <circle cx="8" cy="8" r="6" pathLength={100} />
+          <circle cx="8" cy="8" r="6" pathLength={100} strokeDasharray={`${m.frac * 100} 100`} transform="rotate(-90 8 8)" />
+        </svg>
+        <span className="usagePct">{m.pct}</span>
+      </span>
+    );
   return (
-    <span className={"usage " + m.level} title={`Context: ${m.text} (${m.pct})${u.cost ? ` · cost so far ${cost}${u.cost.estimate ? " (estimated by the agent)" : ""}` : ""}${s.startup?.summary ? ` · startup: ${s.startup.summary}` : ""}`}>
+    <span className={"usage " + m.level} title={title}>
       <span className="usageBar" role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={u.size} aria-valuenow={u.used} aria-valuetext={`${m.pct} of the context`}>
         <span style={{ width: m.pct }} />
       </span>
@@ -90,22 +103,45 @@ export function UsageMeter({ s }: { s: Session }) {
   );
 }
 
-/** The settings in the message bar (desktop): the pickers, Run until, the
- *  rest. Nothing when the agent publishes none. */
-export function ConfigBar({ s }: { s: Session }) {
-  if (s.config.length === 0) return null;
+/** A setting as a row of the bar's "⋮" menu: a select's choices as a
+ *  sub-list, a boolean as a check. */
+export function configRow(o: ConfigOption, skey: string, busy: boolean, name = o.name): Row {
+  if (o.type === "boolean") return { kind: "check", label: name, checked: o.current, disabled: busy, onSelect: () => void store.setConfig(skey, o.id, !o.current) };
+  const known = o.choices.some((c) => c.value === o.current);
+  const rows: Row[] = [];
+  if (!known) rows.push({ kind: "check", radio: true, label: o.current, checked: true, onSelect: () => {} });
+  for (const [g, cs] of grouped(o.choices)) {
+    if (g) rows.push({ kind: "head", label: g });
+    for (const c of cs) rows.push({ kind: "check", radio: true, label: c.name, checked: c.value === o.current, onSelect: () => void store.setConfig(skey, o.id, c.value) });
+  }
+  return { kind: "sub", label: name, value: busy ? "switching…" : currentName(o), disabled: busy, rows };
+}
+
+/** The settings as items of the message bar (desktop), in its order: the
+ *  pickers ("cfg:<id>"), Run until ("run"), the rest ("cfg:<id>"); and
+ *  the pickers' ids (the bar keeps the first, the model, longest). */
+export function configItems(s: Session): { items: BarItem[]; pickers: string[] } {
+  if (s.config.length === 0) return { items: [], pickers: [] };
   const l = layoutConfig(s.config);
-  return (
-    <>
-      {l.pickers.map((o) => (
-        <Picker key={o.id} o={o} skey={s.key} />
-      ))}
-      <RunUntil mode={l.mode} cap={l.cap} skey={s.key} />
-      {l.rest.map((o) => (
-        <Picker key={o.id} o={o} skey={s.key} />
-      ))}
-    </>
-  );
+  const busy = (o: ConfigOption) => s.configBusy?.includes(o.id) ?? false;
+  const one = (o: ConfigOption): BarItem => ({ key: "cfg:" + o.id, bar: <Picker o={o} skey={s.key} />, rows: [configRow(o, s.key, busy(o))] });
+  const items = l.pickers.map(one);
+  if (l.mode || l.cap)
+    items.push({
+      key: "run",
+      bar: <RunUntil mode={l.mode} cap={l.cap} skey={s.key} />,
+      rows: [...(l.mode ? [configRow(l.mode, s.key, busy(l.mode))] : []), ...(l.cap ? [configRow(l.cap, s.key, busy(l.cap), "At most turns")] : [])],
+    });
+  items.push(...l.rest.map(one));
+  return { items, pickers: l.pickers.map((o) => o.id) };
+}
+
+/** The usage as a row of the "⋮" menu: "Usage: 12k / 262k · $0.42". */
+export function usageRow(s: Session): Row | null {
+  const u = s.usage;
+  if (!u) return null;
+  const m = meter(u);
+  return { kind: "info", label: `Usage: ${tokens(u.used)} / ${tokens(u.size)} (${m.pct})${u.cost ? " · " + costText(u.cost) : ""}` };
 }
 
 /** The phone's session sheet: every setting labelled, one per row, and
