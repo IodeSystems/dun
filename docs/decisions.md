@@ -5975,9 +5975,11 @@ case. (docs/relay.md "What the desk is told".)
   sent to the user's dund whichever dun it runs: it moves to the new file
   at its next quiet moment.
 - **Fixtures are built by make, not by the tests.** The tests need a real
-  release build's build info; tools/testfixtures' `oldDunJob` builds a
+  release build's build info; tools/testfixtures' `oldDunJob` built a
   small dun from before `dun update` as release v0.19.0 and v0.20.3 and
   as a source build (`acpgw-olddun-*`), found with `internal/testfixture`.
+  Since 2026-12-12 they are the real releases v0.19.0 and v0.20.3 and a
+  stand-in source build ("Test fixtures are real old releases", below).
 - **A refresh's staleness check and its change are one step.** Checked
   apart (as before), an older refresh that passed the check could mark
   gone what a newer one had just served; the extra re-detections made it
@@ -7050,3 +7052,68 @@ then "why not any network accessible machine?". As built: docs/relay.md
   Worker held a closed Store. ragd now gives a reopened index a new name
   for the runners. Drop that once raglit keys its workers by Store (or
   drops one whose Store is closed).
+
+## Test fixtures are real old releases and self-exec fakes, not builds (Carl 2026-12-12)
+
+tools/testfixtures built 24 binaries before the tests ran: this tree's dun
+five times (stamped v9.9.1/v9.9.2 for the adoption test, a v9.8.1 and a
+proto.Version+1 copy of the tree for the cross-build handshake), and
+nineteen small fake modules (fake duns of each install kind, a fake old
+dun, six stamp builds, a go-installed fake tool at three versions). Carl:
+"why? old source just download an old release? fake version? ... fake
+tools? use mocks?" and "fake versions should again be the old versions".
+Now it makes this tree's dun once and fetches the releases
+`tools/testfixtures/releases.json` pins; nothing else is built.
+
+- **The old side of an upgrade test is a published release.** The
+  adoption test (TestAdoptAcrossDundReexec, and its systemd and launchd
+  handovers) upgrades a real v0.21.0 dund (no pidfile lock) and a real
+  v0.22.0 one (the first with it) into this tree's build: the upgrade
+  users do. The release-install tests install the real v0.20.3 archive,
+  as published, over the real v0.19.0 (from before `dun update`). The
+  cross-build handshake's old side is the real v0.22.0. A stamped copy of
+  this tree only claimed to be old; a release is the old code, and its
+  build information is a real release's.
+- **Releases are downloaded once, pinned and verified, by make.**
+  `make test-build` (every target that runs go test) fetches this
+  platform's archive of each pinned release into
+  `${XDG_CACHE_HOME:-~/.cache}/dun/releases`, as tools/pinned-tools.sh
+  keeps the tools: the manifest and its signature must be the pinned
+  bytes and verify with `release/minisign.pub` (update.VerifyManifest),
+  the signed manifest must name the pinned archive (url, sha256, size),
+  and the archive must be the pinned bytes. Each hash in the pins was
+  computed from the downloaded file. A cached release touches no network.
+  A test never downloads.
+- **A missing release fails the test, unless offline.** A test that needs
+  one and finds it missing fails with "run make test-build"; with
+  `DUN_TEST_OFFLINE=1`, make downloads nothing, and a test whose release is
+  not cached skips (testfixture.Release). One rule, both places.
+- **The next protocol version is this tree's code, not a release.** Every
+  release so far, and this tree, speaks protocol v1, so no two real builds
+  disagree yet. The cross-build test's new side is the cmd/dun test binary
+  playing dun with `proto.Version` one higher (`proto.Version` is a var for
+  that alone; nothing else sets it): exactly the bump a wire change comes
+  with, and still past the release when this tree bumps for real.
+- **A fake is the test binary.** The fake duns acpgw's update tests run
+  (--version, a fake `dun update`, the fake ACP agent) are a two-line
+  script that runs the acpgw test binary with an env var its TestMain
+  reads: the helper-process pattern, as the fake ACP agents already were.
+- **A build's build information is given, not built.** What a test reads
+  from a fake's file (release, go install at a version, a stamped or
+  modified checkout) is the `go version -m` text recorded from the real
+  build of that kind, given to a small stand-in file
+  (updatetest.FakeBuild; every reader goes through update.ReadBuildInfo,
+  which updatetest.UseFakeBuilds wraps once in TestMain). A stand-in is
+  known by its bytes, so a copy of it reads the same. The stamp reading
+  itself is unit-tested on that recorded text (TestFromBuildInfo_Recorded),
+  and one conformance check reads real files: the release reads as release
+  v0.22.0, this tree's build as a build from its checkout
+  (TestOfFile_RealBinaries).
+- **No -race builds of dun.** The adoption and cross tests' `.race`
+  fixtures (make test-fixtures RACE=1) went with the stamped builds: the
+  old side is a release, and nothing ran them (make test has no -race).
+- **Times** (docs/notes/test-times.md, back to back at load 41-45): make
+  test-build from an empty fixtures dir 20.8 s before, 5.7 s after (7.4 s
+  with the release cache empty too: the downloads); make test-go 52.9 s
+  and 51.9 s, the two-worktree guard's either way.
+

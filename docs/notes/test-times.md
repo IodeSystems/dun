@@ -106,12 +106,14 @@ What a parallel test may not do (parallel_test.go says it too):
 
 Carl: "We should NOT build binaries in test. Running a binary for artifact
 conformance seems normal." No `_test.go` runs the go command now. What the
-tests built, tools/testfixtures builds into `$DUN_TEST_FIXTURES` (default
+tests built, tools/testfixtures built into `$DUN_TEST_FIXTURES` (default
 tmp/testfixtures), with the same flags: the static dun (cmd/dun's testDun,
 harness's dunctl), the adoption test's v9.9.1/v9.9.2, the cross-build pair
 (old, and a copy of the tree with proto.Version+1), internal/update's six
 tiny-module builds, internal/acpgw's fake duns and source build, cmd/dun's
-go-installed fake tool. A test waits for the one it runs
+go-installed fake tool: 24 binaries. Since 2026-12-12 it is two kinds
+(below, "Fixtures: one build and the pinned releases"): the static dun, and
+the real releases tools/testfixtures/releases.json pins. A test waits for the one it runs
 (internal/testfixture: `Path`, `Copy`, `Fact`), and fails on a build error,
 a missing fixture, a dead build, or a fixture older than the module's Go
 source or built by another toolchain (its .ok's go= fact against the
@@ -260,3 +262,38 @@ load average 30-45:
 Left: the three ragd tests whose subject is the runner, and dund's
 TestRagCommandsOverTheSocket (0.56 s), pay raglit's 500 ms idle poll
 until raglit wakes on enqueue (i_1m9kwx3e6e9fahb32n1ytt).
+
+## Fixtures: one build and the pinned releases (2026-12-12)
+
+Carl: "why? old source just download an old release? fake version? ...
+fake tools? use mocks?" (docs/decisions.md, "Test fixtures are real old
+releases"). tools/testfixtures went from 24 builds to one (this tree's
+static dun) and four pinned releases (v0.19.0, v0.20.3, v0.21.0, v0.22.0)
+fetched into `${XDG_CACHE_HOME:-~/.cache}/dun/releases`, about 115 MB for
+linux_amd64, once. Same 24-core box, shared, back to back at load 41-45
+(the 1-minute average): main at 3c702eee in a worktree of its own, then
+this change; `GOFLAGS=-count=1` so nothing was cached.
+
+| run | before (s) | after (s) |
+|---|---:|---:|
+| make test-build, fixtures dir empty, go cache warm | 20.8 | 5.7 |
+| make test-build again (nothing changed) | 4.6 | 4.5 |
+| make test-build, release cache empty too (the downloads, about 115 MB) | (n/a) | 7.4 (load 67) |
+| make test-go | 52.9 (go test step 44) | 51.9 (go test step 35) |
+
+make test-go's wall is the two-worktree guard's (52-53 s either way); the
+fixture build was beside go test, so what it saved shows in make
+test-build and in a make test that starts from nothing.
+
+The packages that run the fixtures, from those make test-go runs:
+
+| package | before (s) | after (s) |
+|---|---:|---:|
+| cmd/dun | 25.2 | 22.3 (the adoption test now runs from two releases) |
+| internal/acpgw (3 shards) | 9.9 / 12.2 / 16.5 | 14.2 / 17.4 / 18.5 |
+
+acpgw is slower: the release-install tests copy, probe and serve the real
+74 MB binaries and 29 MB archive where the fake old dun was a few MB
+(TestReleaseInstallOverAnOldDun 2.3 s, TestAutoUpdatesInstallOverAnOldDun
+1.2 s, idle). TestCrossBuildHandshake 2.7 s; TestAdoptAcrossDundReexec 4.1 s
+a release, both at once; TestAdoptAcrossLaunchdHandover 13.5 s a release.

@@ -1,9 +1,14 @@
-// Package testfixture finds the binaries tools/testfixtures built for the
-// tests. A test does not build a binary (Carl, 2026-12-11: "We should NOT
-// build binaries in test. Running a binary for artifact conformance seems
-// normal."): make test, test-pkg, test-changed and test-pinned build them
-// beside go test, into $DUN_TEST_FIXTURES, and a test waits here for the
-// one it runs.
+// Package testfixture finds the binaries tools/testfixtures made for the
+// tests: this tree's dun, built, and the pinned real releases, fetched and
+// verified (tools/testfixtures/releases.json). A test does not build a
+// binary (Carl, 2026-12-11: "We should NOT build binaries in test. Running
+// a binary for artifact conformance seems normal."): make test-build (and
+// test, test-pkg, test-changed, test-pinned) make them beside go test, into
+// $DUN_TEST_FIXTURES, and a test waits here for the one it runs.
+//
+// A fixture that is not there fails the test, saying to run make
+// test-build; a release that could not be fetched because the environment
+// is offline (DUN_TEST_OFFLINE=1) skips it instead (Release).
 //
 // go test caches a test's result on the files the test opened or stat'ed
 // (their size and mtime). tools/testfixtures leaves a fixture and its .ok
@@ -32,6 +37,31 @@ import (
 // (make test-fixtures' default).
 const Env = "DUN_TEST_FIXTURES"
 
+// OfflineEnv=1 says the environment has no network: tools/testfixtures
+// downloads nothing, and a test whose release is not cached skips.
+const OfflineEnv = "DUN_TEST_OFFLINE"
+
+// ReleaseName is the fixture of the pinned release version.
+func ReleaseName(version string) string { return "dun-" + version }
+
+// Release is the pinned real release version of dun for this platform
+// (tools/testfixtures/releases.json), as tools/testfixtures fetched and
+// verified it: the path of its binary, which is read-only (Copy it to run
+// it where it writes beside itself). Offline (DUN_TEST_OFFLINE=1), a
+// release that is not there skips the test; otherwise it fails it.
+func Release(t testing.TB, version string) string {
+	t.Helper()
+	return find(t, ReleaseName(version), os.Getenv(OfflineEnv) == "1")
+}
+
+// ReleaseTarball is the release's archive as published (its
+// dun_GOOS_GOARCH.tar.gz), for a test that serves it.
+func ReleaseTarball(t testing.TB, version string) string {
+	t.Helper()
+	Release(t, version)
+	return Fact(t, ReleaseName(version), "tarball")
+}
+
 // Wait is how long a test waits for a fixture still being built: the
 // whole fixture build under heavy load, with room. A deadline fails.
 const Wait = 10 * time.Minute
@@ -49,7 +79,7 @@ func Dir(t testing.TB) string {
 	}
 	root, err := ModuleRoot()
 	if err != nil {
-		t.Fatalf("no test fixtures: %v (set %s, or run make test-fixtures)", err, Env)
+		t.Fatalf("no test fixtures: %v (set %s, or run make test-build)", err, Env)
 	}
 	return filepath.Join(root, "tmp", "testfixtures")
 }
@@ -62,6 +92,12 @@ func Dir(t testing.TB) string {
 // fixture is stale and no build is running.
 func Path(t testing.TB, name string) string {
 	t.Helper()
+	return find(t, name, false)
+}
+
+// find is Path; skip skips t where Path fails it.
+func find(t testing.TB, name string, skip bool) string {
+	t.Helper()
 	dir := Dir(t)
 	p := filepath.Join(dir, name)
 	var failure string
@@ -73,7 +109,7 @@ func Path(t testing.TB, name string) string {
 			}
 		}
 		if b, err := os.ReadFile(p + ".err"); err == nil {
-			failure = "test fixture " + name + " did not build:\n" + string(b)
+			failure = "test fixture " + name + " is not ready:\n" + string(b)
 			return true
 		}
 		notBuilding := func() bool {
@@ -82,10 +118,9 @@ func Path(t testing.TB, name string) string {
 				return true
 			}
 			if stale != "" {
-				failure = "test fixture " + name + " is stale (" + stale + "): run make test-fixtures"
+				failure = "test fixture " + name + " is stale (" + stale + "): run make test-build"
 			} else {
-				failure = "no test fixture " + name + " in " + dir + ": run make test-fixtures" +
-					" (make test-fixtures RACE=1 for the .race ones)"
+				failure = "no test fixture " + name + " in " + dir + ": run make test-build (or make test-fixtures)"
 			}
 			return true
 		}
@@ -104,6 +139,9 @@ func Path(t testing.TB, name string) string {
 	}
 	testwait.Until(t, "test fixture "+name+" (tools/testfixtures, "+dir+")", Wait, ok)
 	if failure != "" {
+		if skip {
+			t.Skip(failure + " (" + OfflineEnv + "=1: skipped)")
+		}
 		t.Fatal(failure)
 	}
 	return p

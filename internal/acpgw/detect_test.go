@@ -11,6 +11,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/testfixture"
 	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/dun/internal/update/updatetest"
 )
 
 const (
@@ -278,14 +279,22 @@ func TestDefaultAgent(t *testing.T) {
 }
 
 // A source build names its checkout in its build information; dun-acp
-// reads it from the file without running it. The build is
-// tools/testfixtures' (detectJob): -X main.version=v0.19.0-27-g9ae9b170
-// -X main.srcDir=/home/me/src/dun.
+// reads it from the file without running it. The file is a stand-in with
+// the build information of `go build -ldflags "-X main.version=
+// v0.19.0-27-g9ae9b170 -X main.srcDir=/home/me/src/dun"` (as go version -m
+// printed it for that build, the DefaultGODEBUG line left out).
 func TestDetectSourceBuild(t *testing.T) {
-	if testing.Short() {
-		t.Skip("reads a built binary")
-	}
-	out := testfixture.Path(t, "acpgw-detect-src")
+	out := updatetest.FakeBuild(t, filepath.Join(t.TempDir(), "dun"), []byte("a source build of dun\n"), `go	go1.26.11
+path	x
+mod	x	(devel)
+build	-buildmode=exe
+build	-compiler=gc
+build	-ldflags="-X main.version=v0.19.0-27-g9ae9b170 -X main.srcDir=/home/me/src/dun"
+build	CGO_ENABLED=1
+build	GOARCH=amd64
+build	GOOS=linux
+build	GOAMD64=v1
+`)
 	if src, rel := goBuild(out); src != "/home/me/src/dun" || rel {
 		t.Fatalf("goBuild: %q %v", src, rel)
 	}
@@ -293,5 +302,12 @@ func TestDetectSourceBuild(t *testing.T) {
 	d := &Detector{UserHome: "/home/me"}
 	if got := d.label(r, candidate{}); got != "dun v0.19.0-27 · ~/.local/bin (source build)" {
 		t.Fatalf("label %q", got)
+	}
+	// A real release, read the same way: not a source build. (A release is
+	// built -trimpath, which drops -ldflags from the record, so it does not
+	// read as -X main.channel=release either: update.OfFile knows it by its
+	// -tags.)
+	if src, _ := goBuild(testfixture.Release(t, "v0.22.0")); src != "" {
+		t.Fatalf("release v0.22.0 reads as a source build of %q", src)
 	}
 }

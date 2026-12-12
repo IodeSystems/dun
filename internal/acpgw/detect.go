@@ -18,7 +18,6 @@ import (
 	"bufio"
 	"context"
 	"crypto/sha256"
-	"debug/buildinfo"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -34,6 +33,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/fsutil"
+	"github.com/iodesystems/dun/internal/update"
 )
 
 // KnownAgent is an ACP agent detection looks for.
@@ -679,7 +679,7 @@ func (d *Detector) probe(ctx context.Context, c candidate) probeResult {
 // build of dun names (-X main.srcDir=…), and whether it is a release
 // (-X main.channel=release).
 func goBuild(path string) (srcDir string, release bool) {
-	bi, err := buildinfo.ReadFile(path)
+	bi, err := update.ReadBuildInfo(path)
 	if err != nil {
 		return "", false
 	}

@@ -101,11 +101,14 @@ func Tarball(entries map[string][]byte) []byte {
 }
 
 // Release is one release: version, and per artifact ("dun", "dun-acp")
-// its version (Version when empty) and its binary for Platform.
+// its version (Version when empty) and its binary for Platform, or its
+// archive as published (Archives: a real release's tar.gz, served as it
+// is).
 type Release struct {
 	Version   string
 	Platform  string // linux_amd64 when empty
 	Binaries  map[string][]byte
+	Archives  map[string][]byte
 	Versions  map[string]string
 	Published time.Time
 }
@@ -123,8 +126,14 @@ func (r Release) Manifest(s *Server) []byte {
 	}
 	m := update.Manifest{Schema: update.Schema, Version: r.Version, Published: pub.Format(time.RFC3339),
 		Summary: "a test release", Artifacts: map[string]update.Artifact{}}
+	archives := map[string][]byte{}
 	for name, bin := range r.Binaries {
-		tb := Tarball(map[string][]byte{name: bin, "LICENSE": []byte("MIT")})
+		archives[name] = Tarball(map[string][]byte{name: bin, "LICENSE": []byte("MIT")})
+	}
+	for name, tb := range r.Archives {
+		archives[name] = tb
+	}
+	for name, tb := range archives {
 		url := s.Put("/"+r.Version+"/"+name+"_"+plat+".tar.gz", tb)
 		h := sha256.Sum256(tb)
 		v := r.Versions[name]

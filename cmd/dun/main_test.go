@@ -3,6 +3,8 @@ package main
 import (
 	"os"
 	"testing"
+
+	"github.com/iodesystems/dun/internal/update/updatetest"
 )
 
 // TestMain keeps every test off the real $DUN_HOME: a test that makes a
@@ -13,6 +15,11 @@ func TestMain(m *testing.M) {
 		fakeStdioMCP() // a fake MCP server (mcpcli_test.go), not a test run
 		return
 	}
+	if os.Getenv(asNextProtoEnv) != "" {
+		asNextProto() // this tree's dun a protocol version on (acp_crossbuild_test.go), not a test run
+		return
+	}
+	updatetest.UseFakeBuilds() // toolver_test.go's go-installed tool stand-ins
 	home, err := os.MkdirTemp("", "dun-cmd-test-home-")
 	if err != nil {
 		panic(err)

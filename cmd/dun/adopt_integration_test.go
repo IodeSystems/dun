@@ -24,18 +24,32 @@ import (
 	"github.com/iodesystems/dun/proto"
 )
 
-// The real thing (docs/engine-adoption.md): a dund of build v1 runs a turn
-// that streams slowly from a fake LLM; mid-turn it is upgraded to build v2
-// and re-execs. The engine is not stopped: the turn's tokens reach the
-// client across the restart in order, none lost and none twice, the turn
-// completes, and at its idle the engine moves to build v2.
+// The real thing (docs/engine-adoption.md), the upgrade users do: a dund
+// of a real release runs a turn that streams slowly from a fake LLM;
+// mid-turn it is upgraded to this tree's build and re-execs. The engine is
+// not stopped: the turn's tokens reach the client across the restart in
+// order, none lost and none twice, the turn completes, and at its idle the
+// engine moves to this tree's build.
+//
+// From each of adoptFrom: v0.21.0 takes no pidfile lock, v0.22.0 (the
+// newest) is the first that does, so both an old dund without the lock and
+// one that holds it across its re-exec hand over to this build.
 func TestAdoptAcrossDundReexec(t *testing.T) {
 	if testing.Short() {
-		t.Skip("builds dun twice and runs a dund")
+		t.Skip("runs dunds")
 	}
-	t.Parallel() // its own processes and env: it overlaps the other builds (testDun)
-	adoptAcrossRestart(t, "")
+	t.Parallel() // its own processes and env
+	for _, from := range adoptFrom {
+		t.Run(from, func(t *testing.T) {
+			t.Parallel()
+			adoptAcrossRestart(t, "", from)
+		})
+	}
 }
+
+// adoptFrom is the releases the adoption tests upgrade from (pinned in
+// tools/testfixtures/releases.json).
+var adoptFrom = []string{"v0.21.0", "v0.22.0"}
 
 // The same through a real systemd user manager: dund runs as a transient
 // service, the upgrade is the handover (the new build copied over the
@@ -49,7 +63,9 @@ func TestAdoptAcrossSystemdHandover(t *testing.T) {
 	if _, err := exec.LookPath("systemd-run"); err != nil {
 		t.Skip("no systemd-run")
 	}
-	adoptAcrossRestart(t, "systemd")
+	for _, from := range adoptFrom {
+		t.Run(from, func(t *testing.T) { adoptAcrossRestart(t, "systemd", from) })
+	}
 }
 
 // The handover under launchd (handover.go): dund runs as a LaunchAgent —
@@ -67,24 +83,34 @@ func TestAdoptAcrossLaunchdHandover(t *testing.T) {
 	if os.Getenv("DUN_TEST_LAUNCHD") != "1" {
 		t.Skip("DUN_TEST_LAUNCHD=1 runs it under a launchd-semantics manager")
 	}
-	adoptAcrossRestart(t, "launchd")
+	for _, from := range adoptFrom {
+		t.Run(from, func(t *testing.T) { adoptAcrossRestart(t, "launchd", from) })
+	}
 }
 
-func adoptAcrossRestart(t *testing.T, viaManager string) {
+func adoptAcrossRestart(t *testing.T, viaManager, from string) {
 	const words = 30
 	// A handover checks the new build (serve --check) before it exits: the
-	// turn must outlast that, race builds being slower.
+	// turn must outlast that.
 	wordGap := 100 * time.Millisecond
 	if viaManager != "" {
 		wordGap = 400 * time.Millisecond
 	}
 	bins := t.TempDir()
 	v1, v2 := filepath.Join(bins, "v1", "dun"), filepath.Join(bins, "v2", "dun")
-	// The two builds differ only in the version they are stamped with
-	// (tools/testfixtures). Each test copies them: a handover writes the
-	// new build over the unit's binary.
-	testfixture.Copy(t, raceFixture("dun-adopt-v9.9.1"), v1)
-	testfixture.Copy(t, raceFixture("dun-adopt-v9.9.2"), v2)
+	// The old build is the release as published, the new one this tree's
+	// (tools/testfixtures fetched and built them). Each test copies them: a
+	// handover writes the new build over the unit's binary.
+	testfixture.Release(t, from)
+	testfixture.Copy(t, testfixture.ReleaseName(from), v1)
+	testfixture.Copy(t, "dun", v2)
+	// The build the new one says it is, asked of the fixture, not of the
+	// copy just written: an exec of a file this process has just written
+	// can meet ETXTBSY while a parallel test forks (golang/go#22315).
+	oldBuild, newBuild := from, buildOf(t, testfixture.Path(t, "dun"))
+	if newBuild == oldBuild {
+		t.Fatalf("this tree's dun says it is %s, the release it upgrades from", newBuild)
+	}
 
 	// The fake LLM: the turn's request streams w01..w30 slowly; anything
 	// else (a suggestion, a title) is answered at once.
@@ -140,7 +166,7 @@ func adoptAcrossRestart(t *testing.T, viaManager string) {
 	if viaManager == "systemd" {
 		// The unit as `dund service install` writes it, in what matters
 		// here: restart on 75, output to a file.
-		unit := fmt.Sprintf("dun-adopt-test-%d", os.Getpid())
+		unit := fmt.Sprintf("dun-adopt-test-%d-%s", os.Getpid(), strings.ReplaceAll(from, ".", "-"))
 		run := []string{"--user", "--unit=" + unit, "--collect", "-p", "Restart=on-failure", "-p", "RestartSec=1",
 			"-p", "SuccessExitStatus=75", "-p", "RestartForceExitStatus=75",
 			"-p", "StandardOutput=append:" + logPath, "-p", "StandardError=append:" + logPath}
@@ -250,13 +276,6 @@ func adoptAcrossRestart(t *testing.T, viaManager string) {
 		}
 		logs, _ := filepath.Glob(filepath.Join(engines, "*.log"))
 		logs = append([]string{logPath}, logs...)
-		for _, l := range logs {
-			// The binaries are race builds under -race: a race in dund or
-			// an engine is in its log.
-			if b, _ := os.ReadFile(l); strings.Contains(string(b), "WARNING: DATA RACE") {
-				t.Errorf("a data race in %s", l)
-			}
-		}
 		if t.Failed() {
 			for _, l := range logs {
 				b, _ := os.ReadFile(l)
@@ -274,7 +293,7 @@ func adoptAcrossRestart(t *testing.T, viaManager string) {
 	id := ack.Session
 	c.send("c2", id, &proto.Subscribe{})
 	c.until("subscribe", func(ev proto.Event) bool { return ev.Type == "ack" && ev.Re == "c2" })
-	if infos := engineInfos(engines); len(infos) != 1 || infos[0].Version != "v9.9.1" || infos[0].Session != id {
+	if infos := engineInfos(engines); len(infos) != 1 || infos[0].Version != oldBuild || infos[0].Session != id {
 		t.Fatalf("engines: %+v", infos)
 	}
 	enginePid := engineInfos(engines)[0].Pid
@@ -296,7 +315,7 @@ func adoptAcrossRestart(t *testing.T, viaManager string) {
 		if tk, ok := ev.Payload.(*proto.Token); ok {
 			got = append(got, tk.Text)
 			if len(got) == 8 {
-				c.send("c4", "", &proto.Upgrade{Exe: v2, Version: "v9.9.2"})
+				c.send("c4", "", &proto.Upgrade{Exe: v2, Version: newBuild})
 				upgraded = true
 			}
 		}
@@ -324,7 +343,7 @@ func adoptAcrossRestart(t *testing.T, viaManager string) {
 	c2 := dialAdoptDund(t, sock)
 	c2.send("h", "", &proto.Hello{Version: "test"})
 	hello := c2.until("hello", func(ev proto.Event) bool { return ev.Re == "h" })
-	if hr, ok := hello.Payload.(*proto.HelloReply); !ok || hr.Version != "v9.9.2" {
+	if hr, ok := hello.Payload.(*proto.HelloReply); !ok || hr.Version != newBuild {
 		t.Fatalf("hello after the restart: %+v", hello.Payload)
 	}
 	if syscall.Kill(enginePid, 0) != nil {
@@ -372,9 +391,9 @@ func adoptAcrossRestart(t *testing.T, viaManager string) {
 	var infos []proto.EngineInfo
 	if !testwait.Within(60*time.Second, func() bool {
 		infos = engineInfos(engines)
-		return len(infos) == 1 && infos[0].Version == "v9.9.2" && infos[0].Session == id && infos[0].Pid != enginePid
+		return len(infos) == 1 && infos[0].Version == newBuild && infos[0].Session == id && infos[0].Pid != enginePid
 	}) {
-		t.Fatalf("the adopted engine did not move to v9.9.2: %+v", infos)
+		t.Fatalf("the adopted engine did not move to %s: %+v", newBuild, infos)
 	}
 	if syscall.Kill(enginePid, 0) == nil {
 		t.Fatal("the old engine still runs")
@@ -389,6 +408,24 @@ func adoptAcrossRestart(t *testing.T, viaManager string) {
 			t.Errorf("dund's log does not say %q", w)
 		}
 	}
+}
+
+// buildOf is the build the dun at exe says it is (dun --version's first
+// line, "dun <build>").
+func buildOf(t *testing.T, exe string) string {
+	t.Helper()
+	cmd := exec.Command(exe, "--version")
+	cmd.Env = append(os.Environ(), "DUN_NO_SELFUPDATE=1", "DUN_NO_AUTOBUILD=1")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("%s --version: %v", exe, err)
+	}
+	first, _, _ := strings.Cut(string(out), "\n")
+	b, ok := strings.CutPrefix(strings.TrimSpace(first), "dun ")
+	if !ok || b == "" {
+		t.Fatalf("%s --version: %q", exe, out)
+	}
+	return b
 }
 
 func engineInfos(dir string) []proto.EngineInfo {
