@@ -159,9 +159,8 @@ func TestCheckBesideTheLiveDund(t *testing.T) {
 	home := t.TempDir()
 	l := &loader{home: home}
 	live := os.Getppid() // a process that is alive and is not this one
-	if err := os.WriteFile(l.pidfile(), []byte(strconv.Itoa(live)+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	held := holdLock(t, l.pidfile(), live)
+	defer held.Close()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -185,6 +184,7 @@ func TestCheckBesideTheLiveDund(t *testing.T) {
 	if err := check(l, bin, "", "", live); err != nil {
 		t.Fatalf("handover check with web.json's live listener: %v", err)
 	}
+	held.Close()
 	_ = os.Remove(l.pidfile())
 	if err := check(l, bin, "", "", 0); err == nil || !strings.Contains(err.Error(), "cannot bind") {
 		t.Fatalf("plain check with web.json's busy address: %v", err)
@@ -223,9 +223,8 @@ func TestCheckTouchesNoLiveState(t *testing.T) {
 		t.Fatal(err)
 	}
 	live := os.Getppid()
-	if err := os.WriteFile(l.pidfile(), []byte(strconv.Itoa(live)+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	held := holdLock(t, l.pidfile(), live)
+	defer held.Close()
 	bin := filepath.Join(t.TempDir(), "dun")
 	fakeDun(t, bin, "v2", 0, "")
 	// A corrupt registry would fail the load: "already runs" proves the
@@ -235,6 +234,7 @@ func TestCheckTouchesNoLiveState(t *testing.T) {
 	}
 
 	// No live dund: the check loads a copy; the live file is unchanged.
+	held.Close()
 	_ = os.Remove(l.pidfile())
 	good := []byte(`{"sessions":[]}`)
 	if err := os.WriteFile(filepath.Join(regDir, "sessions.json"), good, 0o600); err != nil {

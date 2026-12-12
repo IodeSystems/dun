@@ -110,14 +110,20 @@ func startDund(key string) error {
 		return err
 	}
 	defer logf.Close()
-	cmd := exec.Command(exe, "dund", "serve", "--dun", exe)
+	// Through sh, in the background: dund is sh's child, and sh exits at
+	// once, so dund is not this process's. As this process's child a dund
+	// that died stayed a zombie until this process reaped it, and a TUI
+	// that re-exec'd itself (/reload, a new build) never did: its pid
+	// stayed "alive" and every later start refused (Carl's Mac,
+	// 2026-12-11; the pidfile's lock, dundcli/pidlock.go, is the other
+	// half).
+	cmd := exec.Command("/bin/sh", "-c", `"$@" </dev/null & exit 0`, "sh", exe, "dund", "serve", "--dun", exe)
 	cmd.Stdout, cmd.Stderr = logf, logf
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Env = dundServeEnv(key)
-	if err := cmd.Start(); err != nil {
+	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("start dund: %w", err)
 	}
-	go func() { _ = cmd.Wait() }() // reap it if it exits while we run
 	return nil
 }
 
