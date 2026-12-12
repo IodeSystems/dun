@@ -53,6 +53,10 @@ func main() {
 		if hello["invite"], _, err = relay.MintInvite(op, time.Now().Add(time.Hour), 1); err != nil {
 			log.Fatal(err)
 		}
+		// The invite names no user: the desk gives an email, whose domain
+		// this stand-in says takes mail (no DNS in a test). No mailer: the
+		// email stays unconfirmed.
+		rs.Resolver = anyDomain{}
 	}
 	go func() { _ = http.Serve(ln, rs) }()
 	relayURL := "http://" + ln.Addr().String()
@@ -120,4 +124,15 @@ func main() {
 	_ = out.Encode(map[string]any{"mailbox": h.Keys.Mailbox(), "dh": h.Keys.DHPub()})
 	for in.Scan() {
 	}
+}
+
+// anyDomain says every domain takes mail.
+type anyDomain struct{}
+
+func (anyDomain) LookupMX(_ context.Context, name string) ([]*net.MX, error) {
+	return []*net.MX{{Host: "mx." + name + ".", Pref: 10}}, nil
+}
+
+func (anyDomain) LookupHost(context.Context, string) ([]string, error) {
+	return []string{"192.0.2.1"}, nil
 }

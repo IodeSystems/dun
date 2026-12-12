@@ -112,6 +112,7 @@ func newInviteRelay(t *testing.T, op ed25519.PrivateKey, dir string) *inviteRela
 	if err := s.EnableInvites([]ed25519.PublicKey{pubOf(op)}, dir); err != nil {
 		t.Fatal(err)
 	}
+	s.Resolver = fakeDNS{}
 	r := &inviteRelay{t: t, op: op, dir: dir, s: s, srv: httptest.NewServer(s)}
 	t.Cleanup(r.srv.Close)
 	return r
@@ -154,10 +155,20 @@ func toBytes(keys ...ed25519.PublicKey) [][]byte {
 	return out
 }
 
+// redeem redeems as a self-registering person@example.com ("Person"); the
+// relay ignores them when the invite names its user.
 func (r *inviteRelay) redeem(code, sys string, dev ed25519.PrivateKey, members ...ed25519.PublicKey) (int, map[string]any) {
-	at := time.Now().UnixMilli()
-	sig := ed25519.Sign(dev, RedeemBytes(code, sys, pubOf(dev), at, toBytes(members...)))
-	return r.post("/relay/redeem", redeemReq{Invite: code, Sys: sys, Key: b64s(pubOf(dev))[0], Members: b64s(members...), At: at, Sig: base64.StdEncoding.EncodeToString(sig)})
+	return r.redeemAs(code, sys, dev, "person@example.com", "Person", members...)
+}
+
+func (r *inviteRelay) redeemAs(code, sys string, dev ed25519.PrivateKey, email, name string, members ...ed25519.PublicKey) (int, map[string]any) {
+	at := r.s.now().UnixMilli()
+	msg := RedeemBytes(code, sys, pubOf(dev), at, toBytes(members...))
+	if email != "" || name != "" {
+		msg = RedeemUserBytes(code, sys, pubOf(dev), at, email, name, toBytes(members...))
+	}
+	sig := ed25519.Sign(dev, msg)
+	return r.post("/relay/redeem", redeemReq{Invite: code, Sys: sys, Key: b64s(pubOf(dev))[0], Members: b64s(members...), At: at, Sig: base64.StdEncoding.EncodeToString(sig), Email: email, Name: name})
 }
 
 func (r *inviteRelay) vouch(sys string, by ed25519.PrivateKey, members ...ed25519.PublicKey) (int, map[string]any) {

@@ -544,20 +544,28 @@ dun-acp relay invite --note "office" # an invite: 1 system, 7 days
 dun-acp relay invite --uses 3 --expires 30d --note "team"
 dun-acp relay revoke --system <relay id> --relay https://dun.example.org
 dun-acp relay revoke --invite <invite id> --relay https://dun.example.org
+dun-acp relay invite --user carl --email carl@example.com --name Carl   # an invite for a user
+dun-acp relay systems --relay https://dun.example.org                   # who is admitted
+dun-acp relay user set --system <relay id> --user carl --email carl@example.com --relay https://dun.example.org
+dun-acp relay revoke --user carl --relay https://dun.example.org        # all of carl's systems
 ```
 
 - `relay keygen [--key FILE]` writes an Ed25519 key, mode 0600, to
   `relay-operator.key` in dun-acp's home (`$DUN_ACP_HOME`, else
   `~/.config/dun-acp`) and prints its public key (base64). Run again, it
   keeps the key and prints the public key again.
-- `relay invite [--uses N] [--expires D] [--note TEXT]` prints an invite.
-  `--uses` (default 1) is how many systems it may admit; `--expires`
-  takes `12h`, `7d` (the default), `30d` or `never`. The note goes only
-  to `invites.log` beside the key (time, the invite's id, uses, expiry,
-  note); it is not in the invite.
-- `relay revoke` prints a signed revocation and, with `--relay URL`,
-  delivers it (`POST /relay/revoke`). A system's relay id is shown in its
-  System dialog; an invite's id is in `invites.log`.
+- `relay invite [--uses N] [--expires D] [--note TEXT] [--user ID]
+  [--email ADDR] [--name NAME]` prints an invite. `--uses` (default 1) is
+  how many systems it may admit; `--expires` takes `12h`, `7d` (the
+  default), `30d` or `never`. The note goes only to `invites.log` beside
+  the key (time, the invite's id, uses, expiry, note, and the user); it
+  is not in the invite. `--user`/`--email`/`--name` sign a user into the
+  invite ("Users" below).
+- `relay revoke (--system ID | --invite ID | --user ID)` prints a signed
+  revocation and, with `--relay URL`, delivers it (`POST /relay/revoke`).
+  A system's relay id is shown in its System dialog (and by `relay
+  systems`); an invite's id is in `invites.log`; `--user` revokes every
+  system bound to the user, and any later invite naming it.
 
 The relay is started with the public key:
 
@@ -583,9 +591,10 @@ nothing on the server can mint (a server compromise reveals no way to
 make invites). Revocations are the same: signed offline, delivered by
 anyone over HTTP, applied only if they verify.
 
-**The invite.** 79 bytes, written as lowercase base32 (127 characters;
-case, spaces and dashes are ignored, so a phone that capitalises it or a
-chat that wraps it does no harm):
+**The invite.** Version 1, an invite with no user, is 79 bytes, written
+as lowercase base32 (127 characters; case, spaces and dashes are
+ignored, so a phone that capitalises it or a chat that wraps it does no
+harm). Version 2 carries a user ("Users" below):
 
 | bytes | field |
 | --- | --- |
@@ -593,12 +602,21 @@ chat that wraps it does no harm):
 | 8 | id, random: what the relay counts uses by, and what `invites.log` and the relay's log name |
 | 4 | expiry, unix seconds (0: never) |
 | 2 | uses |
-| 64 | Ed25519 signature over `dun-relay-invite-v1\n` and the 15 bytes before it |
+| 1+n | version 2 only: the user's id (1-64 of `[A-Za-z0-9._-]`, no `@`) |
+| 1+n | version 2 only: the user's email (0-254 bytes) |
+| 1+n | version 2 only: the user's display name (0-64 bytes, UTF-8) |
+| 64 | Ed25519 signature over `dun-relay-invite-v1\n` and every byte before it, the version included |
+
+An invite minted with no user is still version 1, so a relay from before
+users reads it; a version 2 invite is longer (about 135 to 745
+characters) and only a relay with users reads it. Every user field is
+under the signature: changing a byte of the email breaks it.
 
 Base32 rather than words: 79 bytes is about 60 words, and an Ed25519
 signature cannot be shortened. It is pasted, not typed. A revocation is
-`version, kind ('s' or 'i'), id (16 or 8 bytes), time, signature` under
-its own label (`dun-relay-revoke-v1\n`), so neither passes for the other.
+`version, kind ('s', 'i' or 'u'), id (16 or 8 bytes; for a user its
+length and its bytes), time, signature` under its own label
+(`dun-relay-revoke-v1\n`), so neither passes for the other.
 
 **What an invite admits: a system.** The relay never holds a system's
 list (it would learn names), so it cannot check membership against it.
@@ -655,7 +673,8 @@ handshake, which refuses any key not on the system's list.
 system" shows an "Invite code" field when the relay is invite-only. It
 is checked (not spent) on Next, and redeemed when the system is made,
 after the authenticator code, so going back to change a name spends
-nothing. Joining a system that is already admitted needs only the
+nothing. When the invite names no user, Next then asks for the person's
+email and name, which the check validates too ("Users"). Joining a system that is already admitted needs only the
 pairing code. `dun-acp pair` and install.sh need nothing new: a host
 only ever claims a code a member opened, and the member vouches for it.
 
@@ -704,10 +723,158 @@ The log names an invite by its id and a system by the first 8 hex of its
 relay id, never an invite's code.
 
 **Next** (not built): rate limits per address and per account (on
-`/relay/` connections, pairing attempts and redemptions), the standing
-and gates of "Running it in public", and listing admissions
-(`dun-acp relay list` needs the server's state; a signed "status"
-request like a revocation would not).
+`/relay/` connections, pairing attempts and redemptions), and the
+standing and gates of "Running it in public". Listing admissions is
+built: `dun-acp relay systems`, a signed request ("Users").
+
+## Users
+
+Carl 2026-12-11: "Let's get app.dun user IDs, an invite should carry a
+user id. (Patch mine to have my email)"; then "when we have new users,
+they get their own id, supply email (we should validate email), and a
+name"; "we assume a sendgrid token"; and "but an invite is already
+approved". Built the same day.
+
+**A user** is who a system belongs to: an **id** (opaque and stable:
+the operator's choice, or `u_` and 16 random base32 characters), an
+**email** and a **display name**, and **emailVerified**. One user may
+have several systems (a phone's and a laptop's, or two invites for the
+same `--user`). The relay keeps it in the system's admission record.
+Accounts stay keys: the user is the relay's record of whose system it
+is, not a login.
+
+**Where the user comes from**, and whether its email counts as verified:
+
+- **The invite** (`relay invite --user ID [--email ADDR] [--name NAME]`;
+  `--email` alone makes a new id): signed into it, so it cannot be
+  forged or changed. Redeeming binds the system to it.
+  `emailVerified` is true when it has an email: the operator's signature
+  stands for it.
+- **An operator's statement** (`relay user set`, below) binds or rebinds
+  an admitted system to a user, likewise verified. This is how a system
+  admitted before users gets one (Carl's own).
+- **The person redeeming an invite that names no user** gives their
+  email and name. The relay checks the email's syntax (a bare address,
+  a domain with a dot) and that its domain takes mail (an MX record, not
+  the null MX, else an address record), at the invite's check (before
+  the authenticator step) and again at the redemption, so a typo is
+  refused at entry; trims the name (1-64 bytes, no control characters);
+  makes the id; and, when it can mail, mails a confirmation code.
+
+**The invite is the approval.** An unconfirmed email gates nothing: the
+system is admitted, with full use of the relay, the moment the invite is
+redeemed. Confirming the code only sets `emailVerified`, which is what a
+bug report (and any later mail to the person) relies on. (A first cut
+held unconfirmed systems back after an hour's grace; Carl: "but an
+invite is already approved".)
+
+**Confirming an email** (`POST /relay/verify`, signed by a member of the
+system: `VerifyBytes`, label `dun-relay-verify-v1\n`):
+
+- `op: "send"` mails a 6-digit code: to a new `email` (changing it), or
+  with none to the email waiting or unconfirmed. A confirmed user keeps
+  their email until the new one is confirmed; changing it re-verifies.
+  A system with no user (admitted before users) makes one this way,
+  with a `name`.
+- `op: "confirm"` with the `code`. A code lasts 10 minutes and allows 5
+  wrong tries, then a new one is needed. At most one code a minute and
+  5 an hour per system, and 5 an hour per address (across systems; in
+  memory).
+- The System dialog does both: "Signed in as Pat (pat@example.com) ·
+  email not confirmed", **Send a code**, the code's field, **Send
+  another**, and **Change email** once confirmed. With no mailer it says
+  the relay can't send email yet; the email stays unconfirmed until it
+  can.
+
+**Mail** goes through a `Mailer` (internal/relay/mail.go). Production is
+SendGrid's v3 Mail Send API (`POST https://api.sendgrid.com/v3/mail/send`,
+`Authorization: Bearer <key>`, one text/plain message; 202 is sent; a 429
+or 5xx is tried again up to 4 times, backing off 1 s, 2 s, 4 s or the
+429's `Retry-After` up to 30 s; any other status fails at once). The
+settings are a private file, `mail.json` in the relay's state directory
+(beside `admissions.json`; `serve --mail-config FILE` names another):
+
+```json
+{"provider": "sendgrid", "token_file": "sendgrid.token",
+ "from": "noreply@example.com", "from_name": "dun"}
+```
+
+`token_file` (relative: beside `mail.json`) holds a SendGrid API key with
+the **Mail Send** permission only; `from` must be a SendGrid verified
+sender (a single sender, or an address on an authenticated domain). The
+key is read at start, sent only to SendGrid in a header, never logged
+and never reaches a browser. `{"provider": "log"}` writes the code (not
+the address) to the server log, for development: the server refuses it
+unless started with `--dev-mail-log`. No `mail.json`: no mailer;
+redemption still works and emails stay unconfirmed.
+
+**The operator's commands** (each a statement signed with the operator
+key, delivered to `--relay`):
+
+```
+dun-acp relay systems --relay URL [--user ID] [--json]
+dun-acp relay user show --system ID --relay URL [--json]
+dun-acp relay user set --system ID (--user ID | --email ADDR) [--email ADDR] [--name NAME] --relay URL
+dun-acp relay revoke --user ID [--relay URL]
+```
+
+`relay systems` lists every admitted system (relay id, when, members,
+admitted or revoked, user id, email, name; an unconfirmed email is
+marked, and an email waiting for its code shown). `user show` is one
+system. `user set` binds a system to a user (`--email` alone makes a new
+id). Their statements (`POST /relay/systems`, `POST /relay/user`) are
+`OperatorBytes`: label `dun-relay-operator-v1\n`, then the op
+(`systems` or `user-set`), the system (or "" for all), the user's id,
+email and name, the time (ms) and a random 16-byte nonce, each
+length-prefixed as the members' requests are, signed with an operator
+key and checked against the relay's invite keys exactly as a revocation
+is. **Replays** are refused three ways: the time must be within 10
+minutes of the relay's; a nonce is refused a second time while it could
+be fresh; and a `user-set` older than (or as old as) the one that set the
+system's user last is refused (that check is on disk, so it outlasts a
+restart).
+
+**A system learns its user** from its relay over the request admission
+already uses, signed: the app POSTs `/relay/admitted` with a member's
+key and signature (`AdmittedBytes`, label `dun-relay-admitted-v1\n`,
+the time); a member of that system is told `user`, `pending` (an email
+waiting for its code) and `mail` (the relay can mail one). The unsigned
+GET is as before (admitted, revoked) and never names a user; a relay
+from before users answers only it, and the app falls back to it.
+`/relay/info` is unchanged. Redeeming signs the email and name too
+(`RedeemUserBytes`, label `dun-relay-redeem-user-v1\n`) when the
+person gives them; the vectors are pinned in Go and the app.
+
+**Reports.** The app server (the same process as the relay) has
+`relay.Server.UserOf(relay system id) (User, bool)`: the bound user,
+`{"id", "email", "name", "emailVerified"}` in JSON, for the error
+reporter to send as `reporter.user` beside `reporter.system`. For aw4:
+**key a reporter on `(source "dun", user.id)` when there is a user**,
+and on the system only when there is none: the user survives a person's
+second system and a reinstalled browser (a new system), the system does
+not. Show `email` as unconfirmed when `emailVerified` is false. A
+revoked system's user is still returned.
+
+**Privacy.** The email is stored only in the relay's `admissions.json`
+(0600, in its 0700 state directory) and the operator's `invites.log`
+(0600, beside the key). The relay logs and counts the user id, never
+the email (ids may not contain `@`); the dev log mailer logs the code,
+not the address. Metrics have no user labels:
+`dun_relay_users_bound_total{how}` (invite, self, operator, verified),
+`dun_relay_operator_refused_total{reason}`,
+`dun_relay_email_codes_total{result}` (sent, failed),
+`dun_relay_email_refused_total{reason}`. Only a signing member of the
+system, or the operator, is told a system's user; another system never
+is.
+
+**Carl's own system** (on app.dun, once a release with users is live
+there): find its relay id in the System dialog ("Its id on the relay"),
+or list them with `dun-acp relay systems --relay
+https://app.dun.iodesystems.com` from the machine with the operator key;
+then `dun-acp relay user set --system <relay id> --user carl --email
+<his email> --name Carl --relay https://app.dun.iodesystems.com`, once
+per system. An invite not yet redeemed has no user; mint a fresh one
+with `--user carl --email <his email>` instead.
 
 ## Updating
 

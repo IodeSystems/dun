@@ -10,7 +10,7 @@ import * as store from "../store";
 import * as app from "./app";
 import { createSystem, issuerPending, joinAsDevice, type Pending } from "./flows";
 import { claim, issue, WrongCodeError, type Issued } from "./pair";
-import { checkInvite, redeem } from "./admit";
+import { checkInvite, redeem, type Admission as AdmissionInfo, type RelayUser } from "./admit";
 import { base32, checkTOTP, otpauthURI, parseCode, relaySystemID } from "./system";
 import { releaseLabel } from "../version";
 import { PathBadge, PathDialog } from "./path";
@@ -78,6 +78,10 @@ export function Onboard() {
   const extractable = app.useHostless((s) => s.extractable);
   const inviteOnly = app.useHostless((s) => s.invite);
   const [invite, setInvite] = useState("");
+  // The invite names no user: the person gives their email and name.
+  const [needWho, setNeedWho] = useState(false);
+  const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
 
   const make = async () => {
     setErr(null);
@@ -85,7 +89,8 @@ export function Onboard() {
       // Checked now, spent when the system is made (after the authenticator).
       setBusy("Checking the invite…");
       try {
-        await checkInvite(relayURL(), invite);
+        const c = await checkInvite(relayURL(), invite, needWho ? { email, name } : undefined);
+        if (!c.user && !needWho) return setNeedWho(true);
       } catch (e) {
         return setErr(e instanceof Error ? e.message : String(e));
       } finally {
@@ -104,7 +109,7 @@ export function Onboard() {
       try {
         setBusy("Redeeming the invite…");
         const keys = await app.deviceKeys();
-        await redeem(relayURL(), invite, await relaySystemID(made.sys.entries[0].system), keys.sign);
+        await redeem(relayURL(), invite, await relaySystemID(made.sys.entries[0].system), keys.sign, [], needWho ? { email, name } : undefined);
       } catch (e) {
         return setErr(e instanceof Error ? e.message : String(e));
       } finally {
@@ -171,6 +176,7 @@ export function Onboard() {
                 <label htmlFor="invite">Invite code</label>
                 <textarea id="invite" className="mono sysInvite" rows={3} value={invite} onChange={(e) => setInvite(e.target.value)} placeholder="The invite the relay's operator gave you" autoCapitalize="none" autoComplete="off" spellCheck={false} />
                 <p className="muted small">This relay is invite-only: an invite admits one system, and every host and device you add to it after.</p>
+                {needWho && <WhoFields email={email} setEmail={setEmail} name={name} setName={setName} />}
               </>
             )}
             {busy && (
@@ -183,7 +189,7 @@ export function Onboard() {
               <button type="button" onClick={() => setStep("choose")}>
                 Back
               </button>
-              <button className="primary" type="submit" disabled={!sysName.trim() || !devName.trim() || (inviteOnly && !invite.trim()) || !!busy}>
+              <button className="primary" type="submit" disabled={!sysName.trim() || !devName.trim() || (inviteOnly && !invite.trim()) || (needWho && (!email.trim() || !name.trim())) || !!busy}>
                 Next
               </button>
             </Buttons>
@@ -275,12 +281,125 @@ export function Dialogs() {
   );
 }
 
+/** The person's email and name, for an invite that names no user. */
+function WhoFields({ email, setEmail, name, setName }: { email: string; setEmail: (s: string) => void; name: string; setName: (s: string) => void }) {
+  return (
+    <>
+      <p className="small">This invite doesn't name you: give your email and name. The relay keeps them for its operator (and for bug reports you send); it mails a code to confirm the email.</p>
+      <label htmlFor="whoEmail">Your email</label>
+      <input id="whoEmail" type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} autoComplete="email" autoCapitalize="none" spellCheck={false} />
+      <label htmlFor="whoName">Your name</label>
+      <input id="whoName" value={name} onChange={(e) => setName(e.target.value)} maxLength={64} autoComplete="name" />
+    </>
+  );
+}
+
+/** Who the relay says the system belongs to: the operator's word (an invite or a statement they signed), or what its owner gave. */
+export function SignedInAs({ user }: { user: RelayUser }) {
+  const who = user.name || user.email || user.id;
+  return (
+    <p className="small sysUser" title={"The relay's record of who this system belongs to: what its operator stated (an invite or a statement they signed), or what you gave when you redeemed the invite. User " + user.id}>
+      Signed in as <strong>{who}</strong>
+      {user.name && user.email ? <> ({user.email})</> : null}
+      {user.email && !user.emailVerified ? <span className="muted"> · email not confirmed</span> : null}
+      <span className="muted"> · as this relay records it</span>
+    </p>
+  );
+}
+
+/** Confirming the user's email: a code mailed to it. It gates nothing: the invite was the approval. */
+function ConfirmEmail({ adm }: { adm: AdmissionInfo }) {
+  const u = adm.user;
+  const pending = adm.pending;
+  const [code, setCode] = useState("");
+  const [change, setChange] = useState(false);
+  const [email, setEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  if (!adm.member || (!pending && (!u?.email || u.emailVerified) && !change)) {
+    return u?.emailVerified ? (
+      <Buttons>
+        <button onClick={() => setChange(true)}>Change email</button>
+      </Buttons>
+    ) : null;
+  }
+  const run = async (f: () => Promise<void>) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await f();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!adm.mail) return <p className="muted small">This relay can't send email yet: your email stays unconfirmed until it can.</p>;
+  if (change || !pending) {
+    return (
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run(async () => {
+            await app.sendEmailCode(change ? email.trim() : "");
+            setChange(false);
+          });
+        }}
+      >
+        {change ? (
+          <>
+            <label htmlFor="newEmail">New email</label>
+            <input id="newEmail" type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} autoComplete="email" autoCapitalize="none" spellCheck={false} autoFocus />
+            <p className="muted small">The relay mails a code to it; your email changes when you confirm it.</p>
+          </>
+        ) : (
+          <p className="small">Confirm your email: the relay mails a code to {u?.email}.</p>
+        )}
+        {err && <p className="err">{err}</p>}
+        <Buttons>
+          {change && (
+            <button type="button" onClick={() => setChange(false)} disabled={busy}>
+              Cancel
+            </button>
+          )}
+          <button className="primary" type="submit" disabled={busy || (change && !email.trim())}>
+            {busy ? "Sending…" : "Send a code"}
+          </button>
+        </Buttons>
+      </form>
+    );
+  }
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void run(() => app.confirmEmailCode(code));
+      }}
+    >
+      <label htmlFor="emailCode">The code mailed to {pending.email}</label>
+      <input id="emailCode" className="mono" value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" maxLength={6} />
+      {err && <p className="err">{err}</p>}
+      <Buttons>
+        <button type="button" onClick={() => void run(() => app.sendEmailCode())} disabled={busy}>
+          Send another
+        </button>
+        <button className="primary" type="submit" disabled={busy || code.trim().length !== 6}>
+          Confirm
+        </button>
+      </Buttons>
+    </form>
+  );
+}
+
 /** An invite-only relay's view of the system, and redeeming an invite for it (an existing system the relay does not admit yet). */
-function Admission() {
+export function Admission() {
   const adm = app.useHostless((s) => s.admission);
   const relaySys = app.useHostless((s) => s.relaySys);
   const [open, setOpen] = useState(false);
   const [invite, setInvite] = useState("");
+  const [needWho, setNeedWho] = useState(false);
+  const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState(false);
@@ -292,7 +411,10 @@ function Admission() {
     setBusy(true);
     setErr(null);
     try {
-      await app.redeemInvite(invite);
+      const who = needWho ? { email, name } : undefined;
+      const c = await checkInvite(relayURL(), invite, who);
+      if (!c.user && !needWho) return setNeedWho(true);
+      await app.redeemInvite(invite, who);
       setDone(true);
       setOpen(false);
     } catch (e) {
@@ -303,6 +425,8 @@ function Admission() {
   };
   return (
     <div className="sysAdmission">
+      {adm.admitted && adm.user && <SignedInAs user={adm.user} />}
+      {adm.admitted && <ConfirmEmail adm={adm} />}
       <p className="small muted">
         {adm.admitted ? (
           <>The relay is invite-only; this system is admitted{done ? ": its hosts reconnect within half a minute" : ""}.</>
@@ -330,12 +454,13 @@ function Admission() {
           <label htmlFor="redeemInvite">Invite code</label>
           <textarea id="redeemInvite" className="mono sysInvite" rows={3} value={invite} onChange={(e) => setInvite(e.target.value)} autoFocus autoCapitalize="none" autoComplete="off" spellCheck={false} />
           <p className="muted small">It admits this system with every host and device it has now.</p>
+          {needWho && <WhoFields email={email} setEmail={setEmail} name={name} setName={setName} />}
           {err && <p className="err">{err}</p>}
           <Buttons>
             <button type="button" onClick={() => setOpen(false)} disabled={busy}>
               Cancel
             </button>
-            <button className="primary" type="submit" disabled={busy || !invite.trim()}>
+            <button className="primary" type="submit" disabled={busy || !invite.trim() || (needWho && (!email.trim() || !name.trim()))}>
               {busy ? "Redeeming…" : "Redeem"}
             </button>
           </Buttons>

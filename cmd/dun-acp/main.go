@@ -52,6 +52,7 @@ const usage = `dun-acp: a desk of ACP agents on many hosts.
   dun-acp serve --hostless [--addr 127.0.0.1:7477] [--public-url URL] [--desk DIR]
                 [--metrics-token-file FILE] [--origin URL]...
                 [--invite-key PUB]... [--invite-keys-file FILE] [--state DIR]
+                [--mail-config FILE] [--dev-mail-log]
       Run the app with no host of its own: the desk and the relay
       (mailboxes, pairing) at /relay/..., /install.sh for new hosts,
       /healthz, and /metrics (with a bearer token). It holds no keys and
@@ -59,9 +60,11 @@ const usage = `dun-acp: a desk of ACP agents on many hosts.
       "Self-hosting"). With an invite key (dun-acp relay keygen) it is
       invite-only: only systems that redeemed an invite signed with it use
       it; its admissions are kept in --state (default relay/ in the home).
-  dun-acp relay keygen | invite [--uses N] [--expires 7d] [--note TEXT] | revoke
-      The operator's invites for an invite-only relay, made on the
-      operator's own machine (dun-acp relay help).
+      Its mail settings (mail.json in --state, or --mail-config: SendGrid)
+      let it confirm users' emails (docs/relay.md "Users").
+  dun-acp relay keygen | invite | revoke | user set|show | systems
+      The operator's invites, revocations and users for an invite-only
+      relay, from the operator's own machine (dun-acp relay help).
   dun-acp pair CODE --relay URL [--name NAME]
       Join this host to a system: CODE is what the app shows under "Add a
       host"; the app confirms with the system's authenticator code.
@@ -204,11 +207,16 @@ func serve(dir string, args []string) error {
 	fs.Var(&inviteKeys, "invite-key", "--hostless: an operator's invite public key (dun-acp relay keygen); with any, the relay is invite-only; repeatable")
 	inviteKeysFile := fs.String("invite-keys-file", "", "--hostless: a file of invite public keys, one a line (# comments); with any, the relay is invite-only")
 	stateDir := fs.String("state", "", "--hostless: where an invite-only relay keeps its admissions (default: relay/ in dun-acp's home)")
+	mailConfig := fs.String("mail-config", "", "--hostless: the relay's mail settings, to confirm users' emails (default: mail.json in --state; none: emails stay unconfirmed; docs/relay.md \"Users\")")
+	devMailLog := fs.Bool("dev-mail-log", false, "--hostless: allow the \"log\" mail provider, which writes confirmation codes to the log (development only)")
 	_ = fs.Parse(args)
 	if *hostless {
-		inv := inviteOpts{keys: inviteKeys, keysFile: *inviteKeysFile, state: *stateDir}
+		inv := inviteOpts{keys: inviteKeys, keysFile: *inviteKeysFile, state: *stateDir, mailConfig: *mailConfig, devMailLog: *devMailLog}
 		if inv.state == "" {
 			inv.state = filepath.Join(dir, "relay")
+		}
+		if inv.mailConfig == "" {
+			inv.mailConfig = filepath.Join(inv.state, relay.MailConfigFile)
 		}
 		return serveHostless(dir, *addr, *desk, origins, *publicURL, *metricsTokenFile, inv)
 	}
@@ -396,6 +404,10 @@ type inviteOpts struct {
 	keys     []string
 	keysFile string
 	state    string
+	// mailConfig is the mail settings' file (relay.MailConfig); devMailLog
+	// allows its log provider.
+	mailConfig string
+	devMailLog bool
 }
 
 func (o inviteOpts) load() ([]ed25519.PublicKey, error) {
@@ -433,6 +445,18 @@ func serveHostless(dir, addr, desk string, origins []string, publicURL, metricsT
 	if len(keys) > 0 {
 		if err := rs.EnableInvites(keys, inv.state); err != nil {
 			return fmt.Errorf("--state %s: %w", inv.state, err)
+		}
+		m, err := relay.LoadMailer(inv.mailConfig, log.Printf)
+		if err != nil {
+			return fmt.Errorf("--mail-config: %w", err)
+		}
+		if m != nil {
+			if err := rs.SetMailer(m, inv.devMailLog); err != nil {
+				return fmt.Errorf("--mail-config %s: %w", inv.mailConfig, err)
+			}
+			log.Printf("dun-acp: the relay mails email confirmation codes (%s)", inv.mailConfig)
+		} else {
+			log.Printf("dun-acp: no mail settings (%s): self-registered users' emails stay unconfirmed", inv.mailConfig)
 		}
 	}
 	rs.Origins = origins

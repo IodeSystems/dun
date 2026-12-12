@@ -12,7 +12,7 @@ import { existsSync, mkdtempSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { admission, checkInvite, normalizeInvite, pairAuthBytes, redeem, redeemBytes, RelayRefused, vouch, vouchBytes } from "./admit";
+import { admission, admittedBytes, checkInvite, normalizeInvite, pairAuthBytes, redeem, redeemBytes, redeemUserBytes, RelayRefused, verifyBytes, vouch, vouchBytes } from "./admit";
 import { hex, sha256 } from "./bytes";
 import { generate } from "./devkey";
 import { createSystem, hostsOf, issuerPending, type SysCall } from "./flows";
@@ -33,6 +33,11 @@ describe("the bytes a device signs to the relay", () => {
     expect(hex(await sha256(vouchBytes(sys, key, 1765400000123, [m, key])))).toBe("1d7843a0d501d46d594b19c1d727163024e394c343b13e22e9640285f06dc492");
     expect(hex(await sha256(pairAuthBytes(m, key)))).toBe("85bf2f177779df805069932b9d701668fe8418efe62c4f89909729d59a7c1090");
     expect(normalizeInvite("ab-cd ef\n27")).toBe("ABCDEF27");
+    // A user's: redeeming with an email and name, asking for the user, the email's code.
+    expect(hex(await sha256(redeemUserBytes("abcd-EFGH 2345", sys, key, 1765400000123, "pat@example.com", "Pat Ö", [m])))).toBe("44363ad3d42ff6e6684cdd023af177643a5cc77538b41cb85f4e0a1aed9006d9");
+    expect(hex(await sha256(admittedBytes(sys, key, 1765400000123)))).toBe("10d282d1559385008e1e71ab9ff12c177289943074d5569980f1d25de04bc63f");
+    expect(hex(await sha256(verifyBytes(sys, key, 1765400000123, "send", "pat@example.com", "Pat Ö", "")))).toBe("a77c74f8a6e394d971833d9886c15e7a1d72cf59e242c9eec9a8340c277babf9");
+    expect(hex(await sha256(verifyBytes(sys, key, 1765400000123, "confirm", "", "", "012345")))).toBe("3b3600cf0629e45865a773d73b150cc15dc43acc2c373dc629f0e83187bcd535");
   });
 });
 
@@ -67,9 +72,19 @@ describe.skipIf(!goBin)("live against an invite-only Go relay", () => {
     expect(await admission(relay, rsid)).toMatchObject({ invite: true, admitted: false });
     // A mangled invite is refused; the real one checks, then redeems.
     await expect(checkInvite(relay, invite.slice(0, 60) + "a" + invite.slice(61))).rejects.toThrow(/not an invite for this relay/);
-    await checkInvite(relay, invite.toUpperCase());
-    await redeem(relay, invite, rsid, keys.sign);
-    expect(await admission(relay, rsid)).toMatchObject({ invite: true, admitted: true });
+    // The invite names no user: the person gives an email and a name (a
+    // typo'd one is refused at the check, before anything is spent).
+    expect(await checkInvite(relay, invite.toUpperCase())).toEqual({ user: false, mail: false });
+    await expect(checkInvite(relay, invite, { email: "pat@", name: "Pat" })).rejects.toThrow(/not an email/);
+    await expect(redeem(relay, invite, rsid, keys.sign)).rejects.toThrow(/give your email and name/);
+    const { user } = await redeem(relay, invite, rsid, keys.sign, [], { email: "pat@example.com", name: " Pat " });
+    expect(user).toMatchObject({ email: "pat@example.com", name: "Pat", emailVerified: false });
+    expect(user!.id).toMatch(/^u_[a-z2-7]{16}$/);
+    // Unsigned, the relay tells no user; signed by a member, it does.
+    const bare = await admission(relay, rsid);
+    expect(bare).toMatchObject({ invite: true, admitted: true });
+    expect(bare.user).toBeUndefined();
+    expect(await admission(relay, rsid, keys.sign)).toMatchObject({ admitted: true, member: true, mail: false, user: { id: user!.id, email: "pat@example.com", emailVerified: false } });
 
     // A code, as a member; the host joins, vouched by this device.
     const iss = await issue(relay, undefined, keys.sign);

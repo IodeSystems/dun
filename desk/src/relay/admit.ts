@@ -4,7 +4,9 @@
 // and device it adds, so they need no invite of their own; and it proves
 // it is a member (by signing the relay's nonce) to open a pairing code.
 // The relay learns the system's relay id and its members' keys; never a
-// name or the list.
+// name or the list. It also keeps the system's user (docs/relay.md
+// "Users"): the one the invite names, or the email and name the person
+// gives when it names none, and tells it only to a member who signs.
 
 import { b64, concat, u32, u64, utf8, type Bytes } from "./bytes";
 import type { SignKey } from "./devkey";
@@ -28,6 +30,43 @@ export const vouchBytes = (sys: string, by: Uint8Array, at: number, members: Uin
 
 export const pairAuthBytes = (nonce: Uint8Array, key: Uint8Array) => authBytes("dun-relay-pair-v1\n", nonce, key);
 
+/** redeemBytes when the redeemer gives its email and name (an invite that names no user). */
+export const redeemUserBytes = (invite: string, sys: string, key: Uint8Array, at: number, email: string, name: string, members: Uint8Array[]) =>
+  authBytes("dun-relay-redeem-user-v1\n", utf8(normalizeInvite(invite)), utf8(sys), key, u64(at), utf8(email), utf8(name), ...members);
+
+export const admittedBytes = (sys: string, key: Uint8Array, at: number) => authBytes("dun-relay-admitted-v1\n", utf8(sys), key, u64(at));
+
+export const verifyBytes = (sys: string, key: Uint8Array, at: number, op: string, email: string, name: string, code: string) =>
+  authBytes("dun-relay-verify-v1\n", utf8(sys), key, u64(at), utf8(op), utf8(email), utf8(name), utf8(code));
+
+/** A system's user, as the relay's operator stated it or its owner gave it. */
+export interface RelayUser {
+  id: string;
+  email?: string;
+  name?: string;
+  /** The operator signed the email, or its owner confirmed a code mailed to it. */
+  emailVerified: boolean;
+}
+
+/** What the relay says of a system; user, pending and mail only to a member that signed. */
+export interface Admission {
+  invite: boolean;
+  admitted: boolean;
+  revoked?: boolean;
+  member?: boolean;
+  user?: RelayUser;
+  /** An email waiting for its code (expires: ms since the epoch). */
+  pending?: { email: string; expires: number };
+  /** The relay can mail a confirmation code. */
+  mail?: boolean;
+}
+
+/** The redeemer's own details, for an invite that names no user. */
+export interface Who {
+  email: string;
+  name: string;
+}
+
 /** The relay's refusal, with its reason (expired, used_up, not_member, …). */
 export class RelayRefused extends Error {
   constructor(
@@ -50,16 +89,36 @@ async function post(relay: string, path: string, body: unknown): Promise<any> {
   return j;
 }
 
-/** Checks an invite without spending it. */
-export async function checkInvite(relay: string, invite: string): Promise<void> {
-  await post(relay, "/relay/redeem", { invite, check: true });
+/** Checks an invite without spending it (and who's email and name, when given). user: the invite names its user; mail: the relay can mail a code. */
+export async function checkInvite(relay: string, invite: string, who?: Who): Promise<{ user: boolean; mail: boolean }> {
+  const j = await post(relay, "/relay/redeem", { invite, check: true, ...(who ?? {}) });
+  return { user: j.user === true, mail: j.mail === true };
 }
 
-/** Redeems invite for the system sys (its relay id), as this device; members are the system's other keys (an existing system's hosts and devices). */
-export async function redeem(relay: string, invite: string, sys: string, key: SignKey, members: Uint8Array[] = []): Promise<void> {
+/** Redeems invite for the system sys (its relay id), as this device; members are the system's other keys (an existing system's hosts and devices); who, the person's details when the invite names no user. */
+export async function redeem(relay: string, invite: string, sys: string, key: SignKey, members: Uint8Array[] = [], who?: Who): Promise<{ user?: RelayUser; codeSent?: boolean }> {
   const at = Date.now();
-  const sig = await key.sign(redeemBytes(invite, sys, key.pub, at, members));
-  await post(relay, "/relay/redeem", { invite: normalizeInvite(invite).toLowerCase(), sys, key: b64(key.pub), members: members.map(b64), at, sig: b64(sig) });
+  const email = who?.email.trim() ?? "";
+  const name = who?.name.trim() ?? "";
+  const msg = email || name ? redeemUserBytes(invite, sys, key.pub, at, email, name, members) : redeemBytes(invite, sys, key.pub, at, members);
+  const sig = await key.sign(msg);
+  const j = await post(relay, "/relay/redeem", { invite: normalizeInvite(invite).toLowerCase(), sys, key: b64(key.pub), members: members.map(b64), at, sig: b64(sig), ...(email || name ? { email, name } : {}) });
+  return { user: j.user, codeSent: j.code_sent };
+}
+
+/** Has the relay mail a code to email (a new one for this system's user; "" sends the waiting one again); name makes the user when the system has none. */
+export async function sendCode(relay: string, sys: string, key: SignKey, email = "", name = ""): Promise<void> {
+  const at = Date.now();
+  const sig = await key.sign(verifyBytes(sys, key.pub, at, "send", email, name, ""));
+  await post(relay, "/relay/verify", { sys, key: b64(key.pub), at, sig: b64(sig), op: "send", email, name });
+}
+
+/** Confirms the mailed code: the user's email is verified. */
+export async function confirmCode(relay: string, sys: string, key: SignKey, code: string): Promise<RelayUser> {
+  const at = Date.now();
+  const c = code.trim();
+  const sig = await key.sign(verifyBytes(sys, key.pub, at, "confirm", "", "", c));
+  return (await post(relay, "/relay/verify", { sys, key: b64(key.pub), at, sig: b64(sig), op: "confirm", code: c })).user;
 }
 
 /** Admits new members of this device's system (a host or device it is adding). */
@@ -69,8 +128,15 @@ export async function vouch(relay: string, sys: string, key: SignKey, members: U
   await post(relay, "/relay/vouch", { sys, by: b64(key.pub), members: members.map(b64), at, sig: b64(sig) });
 }
 
-/** Whether the relay admits sys: {invite: false} on an open relay. */
-export async function admission(relay: string, sys: string): Promise<{ invite: boolean; admitted: boolean; revoked?: boolean }> {
+/** Whether the relay admits sys: {invite: false} on an open relay. With a member's key, signed, the system's user too. */
+export async function admission(relay: string, sys: string, key?: SignKey): Promise<Admission> {
+  if (key) {
+    const at = Date.now();
+    const sig = await key.sign(admittedBytes(sys, key.pub, at));
+    const r = await fetch(new URL("/relay/admitted", relay), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sys, key: b64(key.pub), at, sig: b64(sig) }), cache: "no-store" });
+    if (r.ok) return r.json();
+    // A relay from before users answers only the GET.
+  }
   const r = await fetch(new URL("/relay/admitted?sys=" + sys, relay), { cache: "no-store" });
   if (r.status === 404) return { invite: false, admitted: true }; // a relay from before invites
   if (!r.ok) throw new Error(`the relay answered ${r.status}`);

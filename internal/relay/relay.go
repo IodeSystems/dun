@@ -97,9 +97,13 @@ type Server struct {
 	// InviteKeys are the operator's invite keys (EnableInvites): with any,
 	// the relay is invite-only.
 	InviteKeys []ed25519.PublicKey
+	// Resolver checks an email's domain takes mail (MX, else A/AAAA);
+	// nil is net.DefaultResolver (tests inject one).
+	Resolver Resolver
 
-	adm *admissions
-	now func() time.Time
+	adm    *admissions
+	mailer Mailer
+	now    func() time.Time
 
 	mu    sync.Mutex
 	hosts map[string]*hostLink
@@ -136,7 +140,11 @@ var labeledHelp = []struct{ name, label, help string }{
 	{"dun_relay_vouches_total", "", "Members admitted by a member of their system."},
 	{"dun_relay_vouches_refused_total", "reason", "Vouches refused, by reason."},
 	{"dun_relay_not_admitted_total", "at", "Requests refused because the system is not admitted (host, device, pair, vouch)."},
-	{"dun_relay_revocations_total", "kind", "Revocations applied (system, invite)."},
+	{"dun_relay_revocations_total", "kind", "Revocations applied (system, invite, user)."},
+	{"dun_relay_users_bound_total", "how", "Systems bound to a user (invite, operator, verified)."},
+	{"dun_relay_operator_refused_total", "reason", "Operator statements (user set, listing) refused, by reason."},
+	{"dun_relay_email_codes_total", "result", "Confirmation codes mailed (sent, failed)."},
+	{"dun_relay_email_refused_total", "reason", "Email registrations and confirmations refused, by reason."},
 }
 
 // New makes a relay.
@@ -159,6 +167,17 @@ func (s *Server) EnableInvites(keys []ed25519.PublicKey, stateDir string) error 
 		return err
 	}
 	s.InviteKeys, s.adm = keys, a
+	return nil
+}
+
+// SetMailer sets what sends confirmation codes to self-registered users
+// (docs/relay.md "Users"); without one, an invite that names no user
+// cannot be redeemed. The log mailer is refused unless dev.
+func (s *Server) SetMailer(m Mailer, dev bool) error {
+	if _, ok := m.(LogMailer); ok && !dev {
+		return errDevMailer
+	}
+	s.mailer = m
 	return nil
 }
 
@@ -202,6 +221,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveRevoke(w, r)
 	case r.URL.Path == "/relay/admitted":
 		s.serveAdmitted(w, r)
+	case r.URL.Path == "/relay/verify":
+		s.serveVerify(w, r)
+	case r.URL.Path == "/relay/user":
+		s.serveUserSet(w, r)
+	case r.URL.Path == "/relay/systems":
+		s.serveSystems(w, r)
 	case r.URL.Path == "/install.sh":
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
