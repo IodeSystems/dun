@@ -67,6 +67,13 @@ func TestOperatorUserCommands(t *testing.T) {
 	if got, ok := rs.UserOf(sys); !ok || got.Email != "carl@example.com" || !got.EmailVerified {
 		t.Fatalf("%+v", got)
 	}
+	// What a bug report's reporter.user is filled from (reporter.go).
+	if u := (relayUsers{rs}).UserOf(sys); u == nil || u.Email != "carl@example.com" || !u.EmailVerified || u.ID == "" {
+		t.Errorf("relayUsers: %+v", u)
+	}
+	if u := (relayUsers{rs}).UserOf("0123456789abcdef0123456789abcdef"); u != nil {
+		t.Errorf("relayUsers for a system with no user: %+v", u)
+	}
 	if err := relaySystems(file, srv.URL, sys, "", true); err != nil {
 		t.Fatal(err)
 	}

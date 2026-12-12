@@ -67,6 +67,8 @@ func New(c Config) (*Sink, error) {
 	return &Sink{cfg: c, key: b, Client: &http.Client{Timeout: 30 * time.Second}}, nil
 }
 
+var _ bugreport.Sink = (*Sink)(nil)
+
 func (s *Sink) Name() string               { return "aw4" }
 func (s *Sink) Label() string              { return s.cfg.Label }
 func (s *Sink) Screenshots() bool          { return true }

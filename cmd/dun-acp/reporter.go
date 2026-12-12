@@ -86,6 +86,8 @@ func loadReporter(dir, path string) (bugreport.Sink, error) {
 // (an invite's or the operator's statement, or what its owner gave).
 type relayUsers struct{ rs *relay.Server }
 
+var _ bugreport.Users = (*relayUsers)(nil)
+
 func (u relayUsers) UserOf(system string) *bugreport.User {
 	ru, ok := u.rs.UserOf(system)
 	if !ok {

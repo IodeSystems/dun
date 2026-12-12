@@ -129,6 +129,8 @@ func main() {
 // anyDomain says every domain takes mail.
 type anyDomain struct{}
 
+var _ relay.Resolver = (*anyDomain)(nil)
+
 func (anyDomain) LookupMX(_ context.Context, name string) ([]*net.MX, error) {
 	return []*net.MX{{Host: "mx." + name + ".", Pref: 10}}, nil
 }
