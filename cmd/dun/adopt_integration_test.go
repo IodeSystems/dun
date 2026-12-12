@@ -104,7 +104,10 @@ func adoptAcrossRestart(t *testing.T, viaManager, from string) {
 	testfixture.Release(t, from)
 	testfixture.Copy(t, testfixture.ReleaseName(from), v1)
 	testfixture.Copy(t, "dun", v2)
-	oldBuild, newBuild := from, buildOf(t, v2)
+	// The build the new one says it is, asked of the fixture, not of the
+	// copy just written: an exec of a file this process has just written
+	// can meet ETXTBSY while a parallel test forks (golang/go#22315).
+	oldBuild, newBuild := from, buildOf(t, testfixture.Path(t, "dun"))
 	if newBuild == oldBuild {
 		t.Fatalf("this tree's dun says it is %s, the release it upgrades from", newBuild)
 	}
