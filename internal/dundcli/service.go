@@ -542,7 +542,12 @@ func copyDirForCheck(dir string) (string, error) {
 			if err != nil {
 				return err
 			}
-			return os.WriteFile(dest, b, d.Type().Perm())
+			// Owner read+write, whatever the source's mode: the copy is
+			// the check's own scratch. (It was d.Type().Perm(), which is
+			// always 0 — a DirEntry's Type has only the type bits — so
+			// every copy was mode 0000 and the check's New could not open
+			// mailboxes/*.json or schedule.json: incident 2026-12-11.)
+			return os.WriteFile(dest, b, 0o600)
 		})
 	}
 	if err != nil {

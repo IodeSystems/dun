@@ -259,3 +259,65 @@ func TestCheckTouchesNoLiveState(t *testing.T) {
 		t.Error("the check's copy includes the rag indexes")
 	}
 }
+
+// The check's copy of the registry stays readable by its owner whatever the
+// source files' modes are: it was written with a DirEntry's Type().Perm()
+// (always 0), so `service install`'s check could not open its own copy of
+// mailboxes/*.json and schedule.json and refused to write the unit
+// (incident 2026-12-11).
+func TestCopyDirForCheckKeepsTheCopyReadable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a mode-0000 file; the test needs an ordinary user")
+	}
+	regDir := filepath.Join(t.TempDir(), "dund")
+	if err := os.MkdirAll(filepath.Join(regDir, "mailboxes"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]os.FileMode{
+		"schedule.json":    0o600,
+		"sessions.json":    0o400,
+		"mailboxes/a.json": 0o600,
+		"mailboxes/b.json": 0o400,
+	}
+	for rel, mode := range files {
+		p := filepath.Join(regDir, rel)
+		if err := os.WriteFile(p, []byte(`{"x":"`+rel+`"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(p, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tmp, err := copyDirForCheck(regDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(tmp)
+	for rel := range files {
+		b, err := os.ReadFile(filepath.Join(tmp, rel))
+		if err != nil {
+			t.Errorf("the copy of %s: %v", rel, err)
+			continue
+		}
+		if string(b) != `{"x":"`+rel+`"}` {
+			t.Errorf("the copy of %s: %q", rel, b)
+		}
+		// The check's New may save over its copy.
+		if err := os.WriteFile(filepath.Join(tmp, rel), []byte("{}"), 0o600); err != nil {
+			t.Errorf("the copy of %s is not writable: %v", rel, err)
+		}
+	}
+
+	// A source its owner cannot read (0200) is one serve could not read
+	// either: the check fails and names the file.
+	wo := filepath.Join(regDir, "mailboxes", "c.json")
+	if err := os.WriteFile(wo, []byte("{}"), 0o200); err != nil {
+		t.Fatal(err)
+	}
+	if tmp2, err := copyDirForCheck(regDir); err == nil {
+		os.RemoveAll(tmp2)
+		t.Fatal("copied a file its owner cannot read")
+	} else if !strings.Contains(err.Error(), "c.json") {
+		t.Errorf("the error does not name the file: %v", err)
+	}
+}
