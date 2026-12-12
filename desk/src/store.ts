@@ -946,6 +946,7 @@ export function layout(f: (l: wm.Layout) => wm.Layout) {
 /**
  * Closes window id. A session's window is hidden, not ended: the session
  * keeps running and stays in the switcher and the session list (sessions.ts).
+ * A session with nothing in it goes with its last window (emptyclose.ts).
  */
 export function closeWin(id: string) {
   const empty = emptyOnClose(id);

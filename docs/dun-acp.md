@@ -2194,7 +2194,9 @@ nice file browser (with search) and have recent locations". Code:
   still running"), the session list, the empty desk and the phone's
   overview, and the saved desk lists it (`kept`), so a reload reattaches
   it. The desktop says so in a toast as the window closes. Opening it
-  again makes a new window for it (a tab on the phone).
+  again makes a new window for it (a tab on the phone). The exception
+  is a session with nothing in it: its last window's close deletes it
+  (Closing an empty session, below).
 - **Ending a session** is End in the session list, which asks first
   (Cancel left, End session right): `session/close`, so its host forgets
   it and deletes its log, then the desk drops it and its windows. A
@@ -2252,6 +2254,90 @@ nice file browser (with search) and have recent locations". Code:
 Not yet: removing a previous session's log from the list (it is pruned
 after 30 days), the picker searching a whole home, and previous sessions
 of agents the gateway no longer configures.
+
+### Closing an empty session (as built)
+
+Carl 2026-12-11: "When we close AN EMPTY session, it should go away - if
+we enter text in it, it should stay, but if has NO text, and NO history,
+it should be auto deleted". Code: `desk/src/emptyclose.ts`, `drafts.ts`,
+`store.ts` (`closeWin`, `emptyOnClose`, `closeEmpty`), `popout.ts`;
+`internal/acpgw/closeempty.go`; dun's `internal/acp/deleteempty.go`;
+dund's `DeleteEmpty` (`internal/dund/service.go`, `proto.DeleteEmpty`);
+`harness.RemoveUnaskedSession` (`internal/harness/emptysession.go`).
+
+- **The empty rule**, checked at every layer that knows a part of it, the
+  agent last:
+  - *the desk* (`emptyclose.notEmpty`): no user message, tool call or
+    form in its log (sent from this desk, by another client, or replayed
+    by `session/load`: a resumed session with history is never empty);
+    no draft text or attachment in its message box in any window of this
+    browser (`drafts.ts` keeps the text per session in localStorage, so a
+    pop-out's page and a reload see it); no turn running, no question, no
+    queued message; connected; and no other window of this desk shows it;
+  - *the gateway* (`notEmpty`): no prompt or `user_message_chunk` in its
+    log, no turn, no open question, no queued, held or steering message,
+    no earlier conversation waiting to be given to a rebuilt agent, no
+    agent terminal running; and no other desk attached;
+  - *dun's dund* (`notEmptyLocked`): no user message sent to its engine in
+    this dund's life (`session.asked`, set by every engine write of a user
+    message), none in its transcript or an archive of it
+    (`harness.SessionAsked`, the rule `PruneSessions` keeps by), no turn,
+    question, job or sub-agent, no resume, queued or restored message, no
+    schedule, and persist off.
+- **When**: the last window showing it closes (its tab's ×, keyboard
+  mode's q, a pop-out's ×, the phone's close: `store.closeWin`,
+  `closeOnPhone`). A reload, a crash or a closed browser tab closes no
+  window, so nothing is deleted: a session opened and left stays until a
+  window of it is closed. A pop-out lets go of its session on the gateway
+  (`_dunacp/session/leave`) before it closes, so the desk's close that
+  follows does not count it as another desk.
+- **The protocol**: the desk asks `_dunacp/session/close_empty
+  {sessionId}`. The gateway answers `{closed: true, deleted, removed}`,
+  `{closed: false, elsewhere: true}` (another desk has it: this desk lets
+  go of it, and that desk's close decides), or `{closed: false, kept}`
+  (it stays exactly as any closed window's session does). No
+  confirmation: there is nothing to lose. The desk logs "closed empty
+  session X; removed ..." to the console and says so in a toast.
+- **dun's sessions are deleted**: dun's `initialize` offers
+  `_meta["dun/deleteEmpty"] = {method: "_dun/session/delete"}`; the
+  gateway asks it `{sessionId, ifEmpty: true}` (a stopped session is woken
+  first). `dun acp` refuses while a prompt of its own runs, and asks dund
+  `delete_empty` on a link of its own. dund decides under `session.mu`,
+  the lock every engine write takes, so a prompt from another client
+  racing the delete either reached the engine first (the session is
+  asked, the delete refused) or is refused itself ("the session was
+  deleted"); a used session is never deleted. Then dund stops the engine,
+  removes exactly what the engine wrote at `session/new`: `<id>.jsonl`
+  (claimed empty), `<id>.meta.json` (profile), `<id>.harness.json`,
+  `<id>.timings.jsonl`, the `<id>.plan/` directory (and `forgetSession`'s
+  sidecars, which an unasked session has none of); the engine removes
+  `$DUN_HOME/run/<id>.person` as it exits; dund forgets the registry entry
+  and its UI state. A session with a worktree of its own is refused (a
+  worktree is a person's to discard). The gateway removes its own log.
+- **Other agents** (claude, codex): closed as `session/close` closes it,
+  the gateway's log removed; the agent's own transcript files are its
+  own and stay.
+- **Empty sessions from before**: `/sessions` leaves out logs with no
+  message in them (and no live session) and counts them (`empty`); the
+  session list offers **Clean up N empty sessions**, `POST
+  /sessions/cleanup`, which removes those logs. dun's own empty
+  transcripts were already hidden from dund's list and are pruned by dun
+  (`PruneSessions`).
+- **Tests**: `desk/src/emptyclose.test.ts` (draft text, sent text, loaded
+  history, a running turn, a question, queued messages, a second window,
+  a pop-out's page, drafts in localStorage),
+  `internal/acpgw/closeempty_test.go` (deleted through the agent, a
+  prompted session kept, the agent's refusal kept, another agent closed,
+  the last of two desks deletes, a pop-out's leave, a stopped session
+  woken), `sessions_test.go` (empty logs hidden and cleaned up),
+  `internal/acp/deleteempty_test.go` (against a real dund),
+  `internal/dund/deleteempty_test.go` (exactly its files; a transcript, a
+  sent message, a turn, a job refused; a racing prompt never loses a used
+  session), `internal/harness/emptysession_test.go`. Checked in headless
+  Chrome against a gateway with a real dun: a new session closed is gone
+  from the side bar, the list, the gateway's logs, dund's registry and the
+  session directory; one with a draft is kept and reopens with it; one a
+  prompt was sent in is kept; Clean up removes old empty logs.
 
 ## The side navigation (as built)
 

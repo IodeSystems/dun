@@ -256,7 +256,7 @@ export function Sessions() {
         <div className="sessPop" role="dialog" aria-label="Sessions">
           <div className="sessPopHead">
             <strong>Sessions</strong>
-            <span className="muted small">Closing a window keeps its session running; End stops it.</span>
+            <span className="muted small">Closing a window keeps its session running (one with nothing in it goes); End stops it.</span>
           </div>
           <SessionsPanel onOpen={() => setListOpen(false)} />
         </div>
