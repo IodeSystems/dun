@@ -1,13 +1,15 @@
 // A run of tool calls in a session's log, as one quiet line (docs/
 // dun-acp.md, "Tool call groups"); groups.ts says what a run is.
 //
-//   ▸ 32 tool calls · RUN Run the tests $ go test ./... — ok pkg/a   ⟳ 1m 12s
-//     ✗ RUN Run lint  failed                   (failed calls stay shown)
+//   ▸ 32 tool calls · RUN Run the tests $ go test ./... — ok pkg/a  ✕ 1 failed  ⟳ 1m 12s
 //
+// Shut, a run shows nothing under its line, failures and thoughts included
+// (Carl 2026-12-12: "We shouldn't expand anything ... even the failures
+// unless we click the failure button"); only a call waiting on a permission
+// question shows, since it needs an answer.
 // Its "✕ 2 failed" is a button: it opens the run, scrolls its box to the
 // last failed call and opens that call; while one is shown so, "failed 2
 // of 3 ‹ ›" (and [ ], Alt+↑ ↓ in the run) step through the others.
-//     ▾ Reading the config · 4s · 80 words     (the run's thought, while its turn runs)
 //
 // No box, no bar: a line in the transcript. While the run is live, the
 // line says what runs now (or the thought streaming); after, the kinds it
@@ -25,7 +27,7 @@ import { Viewer } from "../images/Viewer";
 import type { Item, ToolCall } from "../session";
 import { editRows } from "./diff";
 import { isTextTarget } from "../keymap/emacsdom";
-import { breakdown, countText, durText, editCount, failedIds, failLines, failStep, failText, isFailed, isRunning, kindOf, peek, summarize, summaryText, type RunSummary } from "./groups";
+import { breakdown, countText, durText, editCount, failedIds, failStep, failText, isFailed, isRunning, kindOf, peek, summarize, summaryText, type RunSummary } from "./groups";
 import * as fold from "./fold";
 import { nearestTop, showIn, useHold } from "./hold";
 import { thinkHeadline } from "./think";
@@ -77,7 +79,7 @@ export const ToolRun = memo(function ToolRun(p: RunProps) {
   // its hold lasts as the run grows.
   const lone = calls.length === 1 && p.entries.length === 1;
   const said = calls.length ? fold.said(p.skey, (lone ? "call:" : "run:") + calls[0].t.id) : undefined;
-  const held = useHold(ref, !!p.active, said);
+  useHold(ref, !!p.active, said); // the block never shrinks while its turn runs
   if (!calls.length) return null;
   const s = summarize(
     calls.map((c) => c.t),
@@ -85,7 +87,7 @@ export const ToolRun = memo(function ToolRun(p: RunProps) {
   );
   return (
     <div ref={ref} className="trunBlock">
-      {lone ? <CallLine {...p} e={calls[0]} /> : <Group {...p} calls={calls} s={s} imgs={imgs} held={held} />}
+      {lone ? <CallLine {...p} e={calls[0]} /> : <Group {...p} calls={calls} s={s} imgs={imgs} />}
     </div>
   );
 }, same);
@@ -162,7 +164,7 @@ function useFailJump(ref: RefObject<HTMLDivElement | null>, nav: FailNav | null,
   }, [nav?.seq, nav === null, ref, before]);
 }
 
-function Group({ skey, entries, cwd, host, live, askId, calls, s, imgs, held }: RunProps & { calls: { at: number; t: ToolCall }[]; s: RunSummary; imgs: SetEntry[]; held: boolean }) {
+function Group({ skey, entries, cwd, host, live, askId, calls, s, imgs }: RunProps & { calls: { at: number; t: ToolCall }[]; s: RunSummary; imgs: SetEntry[] }) {
   const id = "run:" + calls[0].t.id;
   const open = fold.isOpen(skey, id);
   const [viewing, setViewing] = useState(false);
@@ -206,11 +208,10 @@ function Group({ skey, entries, cwd, host, live, askId, calls, s, imgs, held }: 
     }
   };
   const cur = live ? s.running : undefined;
-  // Shut, the run still shows what needs the person: failed calls and the
-  // one waiting on a permission question; and while its turn runs (held),
-  // its latest thought, open, so thinking is read as it streams.
-  const needs = entries.filter((e) => "t" in e && (isFailed(e.t) || e.t.id === askId));
-  const lastThought = held ? [...entries].reverse().find((e): e is Thought => "thought" in e) : undefined;
+  // Shut, the run shows only the call waiting on a permission question:
+  // it needs an answer. Failures wait for the failure marker; thoughts
+  // for a click.
+  const needs = entries.filter((e) => "t" in e && e.t.id === askId);
   const row = (e: Entry, i: number) =>
     "t" in e ? (
       <CallLine key={e.at} skey={skey} e={e} cwd={cwd} host={host} live={live} askId={askId} entries={entries} inRun focused={nav?.id === e.t.id} />
@@ -258,12 +259,7 @@ function Group({ skey, entries, cwd, host, live, askId, calls, s, imgs, held }: 
       {open ? (
         <ScrollBox className="trunRows">{entries.map(row)}</ScrollBox>
       ) : (
-        (needs.length > 0 || lastThought) && (
-          <div className="trunShown">
-            {needs.map((e) => row(e, -1))}
-            {lastThought && <Think key={lastThought.at} skey={skey} at={lastThought.at} text={lastThought.thought} started={lastThought.started} ended={lastThought.ended} live={live && lastThought === entries[entries.length - 1]} active={held} hold={false} openByDefault cwd={cwd} host={host} />}
-          </div>
-        )
+        needs.length > 0 && <div className="trunShown">{needs.map((e) => row(e, -1))}</div>
       )}
       {viewing && <Viewer set={imgs} start={0} onClose={() => setViewing(false)} />}
     </div>
@@ -289,9 +285,6 @@ function CallLine({ skey, e, cwd, host, live, askId, inRun, focused }: RunProps 
   const ms = t.started !== undefined && t.ended !== undefined ? t.ended - t.started : undefined;
   const run = isRunning(t);
   const bad = isFailed(t);
-  // What went wrong: a failed call's first lines; a command that exited
-  // non-zero, its last (where a test run or a build says it).
-  const fails = !bad ? [] : t.status === "failed" ? failLines(t) : peek(t, 2);
   // Its output's last line, on the line, while it runs alone (no lines
   // under it that would go when it ends).
   const out = run && live && !inRun ? peek(t, 1)[0] : undefined;
@@ -329,13 +322,6 @@ function CallLine({ skey, e, cwd, host, live, askId, inRun, focused }: RunProps 
           <span className={"tstat " + t.status}>{t.status === "completed" ? "✓" : statusLabel(t.status)}</span>
         )}
       </div>
-      {fails.length > 0 && (
-        <div className="tfail mono">
-          {fails.map((l, i) => (
-            <div key={i}>{l}</div>
-          ))}
-        </div>
-      )}
       {viewing && <Viewer set={imgs} start={0} onClose={() => setViewing(false)} />}
     </div>
   );

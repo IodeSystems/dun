@@ -180,18 +180,18 @@ describe("drawing a run", () => {
     );
     const line = h.slice(h.indexOf('class="trunMain"'), h.indexOf("</button>"));
     expect(line).toContain("Checking the logs");
-    // While its turn runs, the thought shows under the line, open, in its box.
-    expect(h).toContain('class="think live open"');
-    expect(h).toContain("some words");
+    // Folded even while its turn runs (Carl 2026-12-12): its text waits for a click.
+    expect(h).not.toContain('class="think live open"');
+    expect(h).not.toContain("some words");
     // Its turn over (and let go): the run is its line.
     const after = renderToStaticMarkup(<ToolRun skey="k" entries={[{ at: 1, t: call("1", "read") }, { at: 2, t: call("2", "read") }, { at: 3, thought: "**Checking the logs**\nsome words" }]} cwd="/w" host="h" live={false} />);
     expect(after).not.toContain("some words");
   });
-  it("keeps failed calls shown, shut, with their first lines", () => {
+  it("shows failed calls only through the failure marker: shut, the run is its line", () => {
     const h = draw([call("1", "read"), call("2", "execute", "failed", { title: "Run lint", content: [{ type: "text", text: "lint: 2 problems\nmore" }] }), call("3", "edit")]);
     expect(h).toContain("1 failed");
-    expect(h).toContain("Run lint");
-    expect(h).toContain("lint: 2 problems");
+    expect(h).not.toContain("lint: 2 problems");
+    expect(h).not.toContain("trunShown");
     expect(h).not.toContain("T 3");
   });
   it("opens the call a permission question is about, even shut", () => {
