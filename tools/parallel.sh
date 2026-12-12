@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # tools/parallel.sh 'cmd' 'cmd' ...: run each command (bash -c) at once,
-# wait for all, and fail if any failed, naming each that did.
+# wait for all, and fail if any failed, naming each that did. Each step's
+# wall time goes to stderr as it ends ("step 12s: cmd"), so the long pole
+# is plain from the output.
 #
 # make test's steps (build, vet for Linux and macOS, go test, the
 # recorder) read only and share the go command's build cache, which is
@@ -10,7 +12,7 @@
 set -uo pipefail
 pids=()
 for c in "$@"; do
-	bash -c "$c" &
+	bash -c 's=$SECONDS; bash -c "$1"; rc=$?; echo "step $((SECONDS - s))s: ${1:0:60}" >&2; exit $rc' _ "$c" &
 	pids+=($!)
 done
 status=0
