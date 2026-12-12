@@ -265,6 +265,7 @@ func serve(dir string, args []string) error {
 	if err := s.SetHosts(hs); err != nil {
 		return fmt.Errorf("%s: %w", hostsPath, err)
 	}
+	s.HostsPath = hostsPath // the desk's "Remove from hosts.json"
 	if *desk != "" {
 		if _, err := os.Stat(filepath.Join(*desk, "index.html")); err != nil {
 			return fmt.Errorf("--desk %s: no index.html", *desk)
@@ -396,6 +397,10 @@ func startLink(ctx context.Context, dir, relayURL, self, token string, directPor
 		return nil
 	}
 	if !h.Joined() {
+		if r := h.Removal(); r != nil {
+			log.Printf("dun-acp: this host was removed from its system %q%s, so it does not dial %s. To rejoin: dun-acp pair <code> --relay %s (the code from the app's Add a host)", r.System, removalWords(r), relayURL, relayURL)
+			return nil
+		}
 		log.Printf("dun-acp: --relay %s, but this host is in no system yet: dun-acp pair <code> --relay %s", relayURL, relayURL)
 		return nil
 	}
@@ -625,8 +630,29 @@ func system(dir string) error {
 	for _, m := range st.Members {
 		fmt.Printf("  %-6s %-24s %s\n", m.Kind, m.Name, acpsys.MailboxID(m.Key)[:12])
 	}
-	if !h.Joined() {
-		fmt.Println("this host is no longer a member")
+	if r := h.Removal(); r != nil {
+		relayURL := h.Relay()
+		if relayURL == "" {
+			relayURL = "<url>"
+		}
+		if r.Relay != "" {
+			fmt.Printf("removed: the relay %s says a device of this system removed this host (first refused %s); it asks the relay again hourly\n", r.Relay, r.At.Local().Format("2006-01-02 15:04"))
+		} else {
+			fmt.Printf("removed: this host is no longer in the system%s; it does not dial the relay\n", removalWords(r))
+		}
+		fmt.Printf("to rejoin it: in the app, Add a host, then here: dun-acp pair <code> --relay %s\n", relayURL)
 	}
 	return nil
+}
+
+// removalWords says who removed the host, and when.
+func removalWords(r *acpsys.Removal) string {
+	s := ""
+	if r.By != "" {
+		s = " by " + r.By
+	}
+	if !r.At.IsZero() {
+		s += " on " + r.At.Local().Format("2006-01-02 15:04")
+	}
+	return s
 }

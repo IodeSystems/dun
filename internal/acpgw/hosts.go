@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -161,7 +162,9 @@ func (s *Server) serveHost(w http.ResponseWriter, r *http.Request, rest string) 
 		h(w, r2)
 		return
 	}
+	s.hostsMu.RLock()
 	rm := s.remotes[name]
+	s.hostsMu.RUnlock()
 	if rm == nil {
 		http.Error(w, fmt.Sprintf("no host %q (hosts.json on this gateway names the others)", name), http.StatusNotFound)
 		return
@@ -314,6 +317,9 @@ type HostStatus struct {
 	Agents      []AgentInfo `json:"agents"`
 	Version     string      `json:"version,omitempty"`
 	Release     bool        `json:"release,omitempty"`
+	// OS is the host's runtime.GOOS, when its gateway says (the desk
+	// keeps it, for the restart line while the host is down).
+	OS string `json:"os,omitempty"`
 	detectAnswer
 }
 
@@ -331,7 +337,7 @@ func (rm *remote) status(ctx context.Context) HostStatus {
 	} else {
 		st.Reachable = true
 		st.RFDRevision, st.Home = ans.RFDRevision, ans.Home
-		st.Version, st.Release = ans.Version, ans.Release
+		st.Version, st.Release, st.OS = ans.Version, ans.Release, ans.OS
 		st.detectAnswer = ans.detectAnswer
 		if ans.Agents != nil {
 			st.Agents = ans.Agents
@@ -386,8 +392,101 @@ func (s *Server) SetHosts(hosts map[string]HostConfig) error {
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	s.hostsMu.Lock()
 	s.remotes, s.remoteNames = rs, names
+	s.hostsMu.Unlock()
 	return nil
+}
+
+// forget drops the probe cache: the next status asks the far gateway now
+// (the desk's Try again).
+func (rm *remote) forget() {
+	rm.mu.Lock()
+	rm.probed = time.Time{}
+	rm.mu.Unlock()
+}
+
+// serveHostEdit is DELETE /hosts/<name>: the desk's "Remove from
+// hosts.json" for a host it cannot use (docs/relay.md "When a host is
+// down"). It rewrites hosts.json without the host, keeping everything
+// else in the file as it was, and relays to the hosts left.
+func (s *Server) serveHostEdit(w http.ResponseWriter, r *http.Request, name string) {
+	if _, ok := s.gate(w, r); !ok {
+		return
+	}
+	if r.Method != http.MethodDelete {
+		http.Error(w, "DELETE", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.HostsPath == "" {
+		http.Error(w, "this gateway has no hosts.json to edit", http.StatusConflict)
+		return
+	}
+	if name == s.Name {
+		http.Error(w, "this gateway is not in its own hosts.json", http.StatusBadRequest)
+		return
+	}
+	if err := RemoveHost(s.HostsPath, name); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, errNoSuchHost) {
+			status = http.StatusNotFound
+		}
+		http.Error(w, err.Error(), status)
+		return
+	}
+	hs, err := LoadHosts(s.HostsPath)
+	if err == nil {
+		err = s.SetHosts(hs)
+	}
+	if err != nil {
+		http.Error(w, fmt.Sprintf("%s: %v", s.HostsPath, err), http.StatusInternalServerError)
+		return
+	}
+	s.Logf("dun-acp: host %s removed from %s (from the desk)", name, s.HostsPath)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+var errNoSuchHost = errors.New("no such host in hosts.json")
+
+// RemoveHost rewrites the hosts file at path without the host name; the
+// file's other hosts and fields are kept byte for byte (re-indented).
+func RemoveHost(path, name string) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(b, &top); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	var hosts map[string]json.RawMessage
+	if raw, ok := top["hosts"]; ok {
+		if err := json.Unmarshal(raw, &hosts); err != nil {
+			return fmt.Errorf("%s: hosts: %w", path, err)
+		}
+	}
+	if _, ok := hosts[name]; !ok {
+		return fmt.Errorf("%q: %w", name, errNoSuchHost)
+	}
+	delete(hosts, name)
+	hb, err := json.Marshal(hosts)
+	if err != nil {
+		return err
+	}
+	top["hosts"] = hb
+	out, err := json.MarshalIndent(top, "", "  ")
+	if err != nil {
+		return err
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, append(out, '\n'), fi.Mode().Perm()); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 // serveHosts is GET /hosts: this host first, then each other host, with
@@ -397,16 +496,23 @@ func (s *Server) serveHosts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ans := s.agentsAnswer(r.Context())
-	out := make([]HostStatus, 1+len(s.remoteNames))
-	out[0] = HostStatus{Name: s.Name, Self: true, Reachable: true, RFDRevision: ans.RFDRevision, Home: ans.Home, Agents: ans.Agents, Version: ans.Version, Release: ans.Release, detectAnswer: ans.detectAnswer}
+	s.hostsMu.RLock()
+	names, remotes := s.remoteNames, s.remotes
+	s.hostsMu.RUnlock()
+	fresh := r.URL.Query().Get("fresh") == "1" // Try again: past the probe cache
+	out := make([]HostStatus, 1+len(names))
+	out[0] = HostStatus{Name: s.Name, Self: true, Reachable: true, RFDRevision: ans.RFDRevision, Home: ans.Home, Agents: ans.Agents, Version: ans.Version, Release: ans.Release, detectAnswer: ans.detectAnswer, OS: runtime.GOOS}
 	var wg sync.WaitGroup
-	for i, n := range s.remoteNames {
+	for i, n := range names {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			ctx, cancel := context.WithTimeout(r.Context(), probeTimeout)
 			defer cancel()
-			out[i+1] = s.remotes[n].status(ctx)
+			if fresh {
+				remotes[n].forget()
+			}
+			out[i+1] = remotes[n].status(ctx)
 		}()
 	}
 	wg.Wait()

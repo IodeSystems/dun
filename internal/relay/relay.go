@@ -108,6 +108,11 @@ type Server struct {
 	mu    sync.Mutex
 	hosts map[string]*hostLink
 	pairs *plates
+	// seen: per mailbox, since when its host is connected, or when it
+	// last was (remove.go's /relay/seen). In memory only: started says
+	// since when the relay knows.
+	seen    map[string]seenRec
+	started time.Time
 
 	m metrics
 }
@@ -140,6 +145,8 @@ var labeledHelp = []struct{ name, label, help string }{
 	{"dun_relay_vouches_total", "", "Members admitted by a member of their system."},
 	{"dun_relay_vouches_refused_total", "reason", "Vouches refused, by reason."},
 	{"dun_relay_not_admitted_total", "at", "Requests refused because the system is not admitted (host, device, pair, vouch)."},
+	{"dun_relay_members_dropped_total", "", "Members their system removed (a host or device dropped)."},
+	{"dun_relay_removed_refused_total", "at", "Claims and connections refused because the system removed the host (host, device)."},
 	{"dun_relay_revocations_total", "kind", "Revocations applied (system, invite, user)."},
 	{"dun_relay_users_bound_total", "how", "Systems bound to a user (invite, operator, verified)."},
 	{"dun_relay_operator_refused_total", "reason", "Operator statements (user set, listing) refused, by reason."},
@@ -152,7 +159,7 @@ func New(logf func(string, ...any)) *Server {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
-	return &Server{Logf: logf, hosts: map[string]*hostLink{}, pairs: newPlates(), now: time.Now}
+	return &Server{Logf: logf, hosts: map[string]*hostLink{}, pairs: newPlates(), now: time.Now, seen: map[string]seenRec{}, started: time.Now()}
 }
 
 // EnableInvites makes the relay invite-only: only systems admitted by an
@@ -185,7 +192,10 @@ func (s *Server) SetMailer(m Mailer, dev bool) error {
 func (s *Server) InviteOnly() bool { return s.adm != nil }
 
 // SetClock replaces the relay's clock (tests).
-func (s *Server) SetClock(now func() time.Time) { s.now = now }
+func (s *Server) SetClock(now func() time.Time) {
+	s.now = now
+	s.started = now()
+}
 
 // ServeHTTP serves /relay/info, /relay/host, /relay/dev/<mailbox>,
 // /relay/pair and /install.sh.
@@ -217,6 +227,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveRedeem(w, r)
 	case r.URL.Path == "/relay/vouch":
 		s.serveVouch(w, r)
+	case r.URL.Path == "/relay/drop":
+		s.serveDrop(w, r)
+	case r.URL.Path == "/relay/seen":
+		s.serveSeen(w, r)
 	case r.URL.Path == "/relay/revoke":
 		s.serveRevoke(w, r)
 	case r.URL.Path == "/relay/admitted":
@@ -559,6 +573,12 @@ func (s *Server) serveHost(w http.ResponseWriter, r *http.Request) {
 	if !s.admittedMailbox(mb) {
 		// Counted before the host is told, as a device's refusal: the
 		// count is in /metrics once the host has its answer.
+		if s.removedMailbox(mb) {
+			s.m.count("dun_relay_removed_refused_total", "at", "host")
+			s.Logf("relay: host %s refused: its system removed it", short(mb))
+			closeWS(ws, CloseRemoved, Removed)
+			return
+		}
 		s.m.count("dun_relay_not_admitted_total", "at", "host")
 		s.Logf("relay: host %s refused: its system is not admitted", short(mb))
 		closeWS(ws, CloseNotAdmitted, NotAdmitted)
@@ -574,9 +594,19 @@ func (s *Server) serveHost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.hosts[mb] = h
+	s.rememberSeenLocked(mb, true)
 	s.mu.Unlock()
 	if old != nil {
 		old.shut() // the host reconnected; its old link is gone
+	}
+	if !s.admittedMailbox(mb) {
+		// Dropped (remove.go) or revoked between the check above and
+		// now: those close only the links they find.
+		code, why := CloseNotAdmitted, NotAdmitted
+		if s.removedMailbox(mb) {
+			code, why = CloseRemoved, Removed
+		}
+		h.closeWith(code, why)
 	}
 	_ = ws.SetWriteDeadline(time.Now().Add(10 * time.Second))
 	if err := ws.WriteJSON(map[string]string{"t": "ok", "mailbox": mb}); err != nil {
@@ -591,6 +621,7 @@ func (s *Server) serveHost(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		if s.hosts[mb] == h {
 			delete(s.hosts, mb)
+			s.rememberSeenLocked(mb, false)
 		}
 		s.mu.Unlock()
 		h.mu.Lock()
@@ -717,6 +748,12 @@ func (s *Server) serveDevice(w http.ResponseWriter, r *http.Request, mb string) 
 	s.mu.Unlock()
 	if !s.admittedMailbox(mb) {
 		s.m.deviceRefused.Add(1)
+		if s.removedMailbox(mb) {
+			// A device that has not seen the removal yet: it syncs.
+			s.m.count("dun_relay_removed_refused_total", "at", "device")
+			closeWS(ws, CloseRemoved, Removed)
+			return
+		}
 		s.m.count("dun_relay_not_admitted_total", "at", "device")
 		closeWS(ws, CloseNotAdmitted, NotAdmitted)
 		return

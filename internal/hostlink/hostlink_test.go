@@ -115,10 +115,19 @@ type world struct {
 	sniffM sync.Mutex
 }
 
-func setup(t *testing.T) *world {
+// setup starts a relay (an open one, or as rs makes it), a host in a
+// system of one device (phone), and the host's link (as opts set it).
+func setup(t *testing.T, opts ...func(*world, *Link)) *world {
+	return setupRelay(t, nil, opts...)
+}
+
+func setupRelay(t *testing.T, mk func(logf func(string, ...any)) *relay.Server, opts ...func(*world, *Link)) *world {
 	t.Helper()
 	w := &world{rlog: &logBuf{}, hlog: &logBuf{}, sniff: &bytes.Buffer{}}
-	rs := relay.New(w.rlog.logf)
+	if mk == nil {
+		mk = relay.New
+	}
+	rs := mk(w.rlog.logf)
 	rs.PublicURL = appOrigin // the app's address: not the one the host dials
 	w.relay = httptest.NewServer(rs)
 	t.Cleanup(w.relay.Close)
@@ -145,6 +154,9 @@ func setup(t *testing.T) *world {
 	t.Cleanup(cancel)
 	l := &Link{Host: h, Relay: w.relay.URL, Gateway: gw.URL, Token: "tok", Origins: []string{extraOrigin}, Logf: w.hlog.logf}
 	w.link = l
+	for _, o := range opts {
+		o(w, l)
+	}
 	go func() { _ = l.Run(ctx) }()
 	testwait.Until(t, "the host to come up on the relay", 5*time.Second, l.Up)
 	return w

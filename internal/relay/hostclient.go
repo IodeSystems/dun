@@ -58,6 +58,17 @@ func WSURL(relay, path string) (string, error) {
 // not admitted (docs/relay.md "Invite-only relays").
 var ErrNotAdmitted = errors.New("relay: " + NotAdmitted + "; redeem an invite for it in the app's System dialog (the host retries)")
 
+// ErrRemoved: the relay refused the host because a device of its system
+// removed it (docs/relay.md "Removing a host or a device").
+var ErrRemoved = errors.New("relay: " + Removed + "; to rejoin it, pair it again (dun-acp pair <code> --relay <url>, the code from the app's Add a host)")
+
+// IsRemoved reports whether err is the relay refusing or dropping the host
+// as removed from its system.
+func IsRemoved(err error) bool {
+	var ce *websocket.CloseError
+	return errors.Is(err, ErrRemoved) || (errors.As(err, &ce) && ce.Code == CloseRemoved)
+}
+
 // DialHost connects to relay and claims the mailbox of key.
 func DialHost(ctx context.Context, relay string, key ed25519.PrivateKey) (*HostLink, error) {
 	u, err := WSURL(relay, "/relay/host")
@@ -99,6 +110,9 @@ func DialHost(ctx context.Context, relay string, key ed25519.PrivateKey) (*HostL
 		var ce *websocket.CloseError
 		if errors.As(err, &ce) && ce.Code == CloseNotAdmitted {
 			return nil, ErrNotAdmitted
+		}
+		if errors.As(err, &ce) && ce.Code == CloseRemoved {
+			return nil, ErrRemoved
 		}
 		if errors.As(err, &ce) && ce.Text != "" {
 			return nil, errors.New("relay: the claim was refused: " + ce.Text)

@@ -41,6 +41,9 @@ type Paths struct {
 	Loopback *Loopback `json:"loopback,omitempty"`
 	Version  string    `json:"version,omitempty"`
 	Release  bool      `json:"release"`
+	// OS is the host's (runtime.GOOS): the app keeps it, to show the
+	// restart line for that OS when the host is down.
+	OS string `json:"os,omitempty"`
 }
 
 // Loopback is the direct listener's address on this machine.
