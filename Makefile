@@ -91,14 +91,18 @@ test: ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own
 # make test-pinned: the tests that can reach the tools release/deps.json pins,
 # against those pins, not the ones on this box. tools/pinned-tools.sh downloads
 # them for this os/arch into $(XDG_CACHE_HOME or ~/.cache)/dun/pinned
-# (sha256-checked, cached) and exports DUN_POLY_LSP_MCP, DUN_RAGLIT and PATH.
+# (sha256-checked, cached) and exports DUN_POLY_LSP_MCP and DUN_RAGLIT; not
+# PATH (--no-path): dun finds its tools by those two, and a changed PATH would
+# be a new test-cache key for every test that runs a command.
 # Only the packages whose tests import the code that resolves or runs the tools
 # are tested (tools/pinned-pkgs.sh); the build, the vets and the other packages
 # do not change with the pins, and make test ran them. make test-pinned-all is
 # the whole of make test under the pins, as CI runs it.
-# Run it before a merge or release. Needs jq, curl, sha256sum, tar.
+# The local gate before a merge is make test-changed and make test-pinned;
+# CI's full run on the tagged commit is the last check (docs/notes/test-times.md).
+# Needs jq, curl, sha256sum, tar.
 test-pinned: ## the packages that reach the pinned tools, against the release/deps.json pins (before a merge or release)
-	eval "$$(tools/pinned-tools.sh)" && PKGS="$$(tools/pinned-pkgs.sh)" tools/gotest.sh
+	eval "$$(tools/pinned-tools.sh --no-path)" && PKGS="$$(tools/pinned-pkgs.sh)" tools/gotest.sh
 
 test-pinned-all: ## make test, all of it, against the release/deps.json pins (what CI runs)
 	eval "$$(tools/pinned-tools.sh)" && $(MAKE) test
@@ -114,10 +118,12 @@ test-clients: ## mcpx conformance: fixtures, Python + JS runtimes, generated-mod
 test-desk: ## dun-acp's desk (desk/): type check and unit tests (pnpm, node)
 	cd desk && pnpm install --frozen-lockfile && pnpm run typecheck && pnpm run test
 
-# While working: test only what a change touches (tools/test-changed.sh).
-# Run the full `make test` once, before a merge.
+# While working, and as the local gate before a merge (with make test-pinned):
+# test only what a change touches (tools/test-changed.sh), then the tests the
+# change adds or edits again with -count=5, to meet a flake before main does.
+# The full make test is CI's, on the tagged commit (docs/notes/test-times.md).
 BASE ?= main
-test-changed: ## test the packages changed vs BASE (default main) and the packages that import them
+test-changed: ## test the packages changed vs BASE (default main) and the packages that import them; new or changed tests -count=5
 	BASE=$(BASE) tools/test-changed.sh
 
 P ?= ./...
