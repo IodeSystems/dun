@@ -218,10 +218,14 @@ func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.M
 		return nil, sdk.NewInvalidParams(map[string]any{"error": "cwd is not a directory", "cwd": cwd})
 	}
 	<-a.started
+	// The bridge's part of the start, timed (phases.go).
+	clk := newOpenClock(time.Now())
+	clk.Begin("dund (connect, or start it)")
 	c, err := a.dial()
 	if err != nil {
 		return nil, fmt.Errorf("dund: %w", err)
 	}
+	clk.Begin("dund hello")
 	l := newLink(c)
 	b, err := l.hello(a.version)
 	if err != nil {
@@ -236,6 +240,7 @@ func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.M
 	a.sawBuild(b)
 	id := resume
 	if id == "" {
+		clk.Begin("create (the engine names its session)")
 		ev, err := l.call("", &proto.Create{Workspace: cwd, Args: a.args})
 		if err != nil {
 			l.close()
@@ -244,6 +249,7 @@ func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.M
 		id = ev.Session
 	}
 	// Past the end: dund answers with a snapshot, the session as it is.
+	clk.Begin("subscribe")
 	sub := &proto.Subscribe{After: math.MaxUint64}
 	if _, err := l.call(id, sub); err != nil {
 		if resume == "" || !strings.Contains(err.Error(), "no such session") {
@@ -289,6 +295,7 @@ func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.M
 	if newBuild != "" {
 		s.tell(a.upgradeNote(newBuild))
 	}
+	clk.Begin("first snapshot")
 	go s.run(l)
 	select {
 	case <-s.ready:
@@ -308,7 +315,13 @@ func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.M
 		// The model list, for the model option: the engine asks each saved
 		// provider (control "models", as the web app's picker).
 		_ = s.send("", &proto.ControlCmd{ID: "models"})
+		clk.Begin("config")
 		s.awaitConfig(ctx)
+		clk.End()
+		s.mu.Lock()
+		s.openTiming = clk.Timing()
+		s.mu.Unlock()
+		a.log.Info("acp: session open", "session", id, "timing", s.openTiming.Summary())
 		return s, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
@@ -342,7 +355,8 @@ func (a *Agent) Prompt(_ context.Context, p sdk.PromptRequest) (sdk.PromptRespon
 	if text == "" {
 		return sdk.PromptResponse{}, sdk.NewInvalidParams(map[string]any{"error": "the prompt has no text"})
 	}
-	s.presence() // a slash command goes as a control, which cancels nothing
+	s.presence()   // a slash command goes as a control, which cancels nothing
+	s.heldPhases() // the start's phases that came before session/new's response (phases.go)
 	s.resendPlan()
 	s.sayHeld()
 	s.sayUpgrade() // dund's pending upgrade, and that this prompt runs (pending.go)

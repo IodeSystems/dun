@@ -104,6 +104,40 @@ export interface Usage {
 }
 
 /** A usage_update as the desk keeps it, or undefined when it says nothing. */
+/** A timing as dun sends it: the phase running, the time so far, and when
+ *  done the whole in a line. */
+export interface Phases {
+  scope: "startup" | "turn" | string;
+  running?: string;
+  elapsedMs: number;
+  done?: boolean;
+  summary?: string;
+}
+
+/** The phases in a session_info_update's _meta, if it carries them. */
+export function toPhases(u: any): Phases | undefined {
+  const m = u?._meta?.["dun/phases"];
+  if (!m || typeof m !== "object" || typeof m.scope !== "string") return undefined;
+  return {
+    scope: m.scope,
+    running: typeof m.running === "string" && m.running ? m.running : undefined,
+    elapsedMs: Number(m.elapsedMs) || 0,
+    done: !!m.done,
+    summary: typeof m.summary === "string" && m.summary ? m.summary : undefined,
+  };
+}
+
+/** What dun is doing before it can answer, for the session's status line:
+ *  "Starting dun: tools… 0.4s", or the turn's "Preparing: prompt build…";
+ *  undefined once there is nothing to wait on. */
+export function phasesStatus(s: Pick<Session, "startup" | "turnPhases" | "working">): string | undefined {
+  const secs = (ms: number) => (ms / 1000).toFixed(1) + "s";
+  if (s.startup && !s.startup.done) return `Starting dun: ${s.startup.running ?? "…"}… ${secs(s.startup.elapsedMs)}`;
+  if (s.working && s.turnPhases && !s.turnPhases.done && s.turnPhases.running)
+    return `Preparing: ${s.turnPhases.running}… ${secs(s.turnPhases.elapsedMs)}`;
+  return undefined;
+}
+
 export function toUsage(u: any): Usage | undefined {
   const used = Number(u?.used);
   const size = Number(u?.size);
@@ -164,6 +198,10 @@ export interface Session {
   config: ConfigOption[]; // the session's config options (model, effort, …)
   configBusy?: string[]; // options whose set_config_option is on its way (a model switch takes a while)
   usage?: Usage; // the last usage_update: context and cost
+  // dun's start, phase by phase, and the last turn's work before its first
+  // model request (session_info_update's _meta "dun/phases"; docs/acp.md).
+  startup?: Phases;
+  turnPhases?: Phases;
   commands: Command[];
   working: boolean;
   turnEnded?: boolean; // the last prompt finished: the next chunk is a new message
@@ -447,9 +485,13 @@ function step(d: Draft, u: any) {
     case "usage_update":
       d.s.usage = toUsage(u) ?? d.s.usage;
       return;
-    case "session_info_update":
+    case "session_info_update": {
       d.s.title = u.title ?? d.s.title;
+      const ph = toPhases(u);
+      if (ph?.scope === "startup") d.s.startup = ph;
+      else if (ph?.scope === "turn") d.s.turnPhases = ph;
       return;
+    }
   }
 }
 

@@ -1,9 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { addNote, applyInfo, applyNotes, applyUpdate, endTurn, newSession, status } from "./session";
+import { addNote, applyInfo, applyNotes, applyUpdate, endTurn, newSession, phasesStatus, status } from "./session";
 
 const text = (t: string) => ({ type: "text", text: t });
 
 describe("session", () => {
+  it("says what dun's start is doing, then keeps its summary, from session_info_update's phases", () => {
+    const ph = (m: object) => ({ sessionUpdate: "session_info_update", _meta: { "dun/phases": m } });
+    let s = newSession("s1", "dun", "/w");
+    expect(phasesStatus(s)).toBeUndefined();
+    s = applyUpdate(s, ph({ scope: "startup", running: "tools", elapsedMs: 420 }));
+    expect(phasesStatus(s)).toBe("Starting dun: tools… 0.4s");
+    s = applyUpdate(s, ph({ scope: "startup", elapsedMs: 900, done: true, summary: "0.90s (tools 0.40)" }));
+    expect(phasesStatus(s)).toBeUndefined();
+    expect(s.startup?.summary).toBe("0.90s (tools 0.40)");
+    s = applyUpdate({ ...s, working: true }, ph({ scope: "turn", running: "prompt build", elapsedMs: 120 }));
+    expect(phasesStatus(s)).toBe("Preparing: prompt build… 0.1s");
+    // A title update alone leaves the phases as they were.
+    s = applyUpdate(s, { sessionUpdate: "session_info_update", title: "t" });
+    expect(s.title).toBe("t");
+    expect(s.turnPhases?.running).toBe("prompt build");
+  });
+
   it("joins chunks of one kind and keeps tool calls in order", () => {
     let s = newSession("s1", "dun", "/w");
     s = applyUpdate(s, { sessionUpdate: "user_message_chunk", content: text("fix it") });

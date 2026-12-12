@@ -9,7 +9,7 @@ import { RefStrip } from "../refs/RefStrip";
 import { FormHostContext, ItemAt, saidAfter, type FormHost } from "../markdown/formhost";
 import { openFiles } from "../editor/open";
 import { openTerminal } from "../term/open";
-import { status, toolPart, type Ask, type Item, type ToolCall, type ToolPart } from "../session";
+import { phasesStatus, status, toolPart, type Ask, type Item, type ToolCall, type ToolPart } from "../session";
 import { commandOf, ToolCard, ToolParts } from "../tools/ToolCard";
 import { ToolRun, type Entry } from "../tools/ToolRun";
 import { blockAt, groupLog, type Grouping } from "../tools/groups";
@@ -423,6 +423,11 @@ export function SessionTile({ skey }: { skey: string }) {
             </div>
           )}
           {s.pin && <PinBanner s={s} />}
+          {!s.ended && phasesStatus(s) && (
+            <div className="msg note phases" role="status" title={s.startup?.summary ? `startup: ${s.startup.summary}` : undefined}>
+              {phasesStatus(s)}
+            </div>
+          )}
           {!s.ended && !s.connected && !s.pin && (s.stopped || s.retry) && (
             <div className="msg note reconnecting" role="status">
               {s.retry ? `Reconnecting to ${s.agent} (${s.retry})…` : `${s.agent} stopped; starting it again…`} Messages you send meanwhile wait and go when it is back.{" "}

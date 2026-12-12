@@ -67,9 +67,13 @@ type session struct {
 	seq      uint64 // the last event seen, to resubscribe after
 	epoch    string
 	snapped  bool // the first snapshot is in
-	replay   bool // session/load: stream the first snapshot's history
-	ready    chan struct{}
-	closed   bool
+	// openTiming is the bridge's part of session/new, by phase; phasesHeld
+	// the engine's phases that came before the response (phases.go).
+	openTiming *proto.Timing
+	phasesHeld *phasesMeta
+	replay     bool // session/load: stream the first snapshot's history
+	ready      chan struct{}
+	closed     bool
 
 	// The config options (config.go): what they are made from, the list
 	// the editor has (cfgSent, once cfgLive), the set_config_options under
@@ -481,6 +485,8 @@ func (s *session) handle(ev proto.Event) {
 		s.onAck(ev.Re, p)
 	case *proto.Snapshot:
 		s.onSnapshot(ev, p)
+	case *proto.Phases:
+		s.onPhases(p)
 	case *proto.Token:
 		s.mu.Lock()
 		s.streamed = true
@@ -678,6 +684,8 @@ func (s *session) onSnapshot(ev proto.Event, sn *proto.Snapshot) {
 			s.onConfig(func(c *config) { c.until = p })
 		case *proto.EngineState:
 			engine = p
+		case *proto.Phases:
+			s.onPhases(p) // the start as far as it got (phases.go)
 		case *proto.TurnState:
 			turn = p
 			s.noteTurnState(p)

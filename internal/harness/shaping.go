@@ -361,6 +361,7 @@ func shaperPolicy(window int, foldUser bool) agent.ShaperPolicy {
 func measuredBuild(shaper *agent.Shaper, h *Harness) agent.ContextBuilder {
 	meter := &h.meter
 	return func(ctx context.Context, sessionID, system string) ([]llm.Message, error) {
+		h.turnPhase("prompt build") // the turn's ledger (timings.go)
 		// A session that started without a window keeps asking for one. Here
 		// rather than at startup only, because this runs before every request
 		// and an endpoint that could not answer at 16:49 answers at 16:52.

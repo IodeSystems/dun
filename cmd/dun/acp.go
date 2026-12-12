@@ -40,6 +40,9 @@ the editor's file system and terminals, modes, images.
 Flags:
 
   --debug            log the protocol's diagnostics (stderr)
+  --timings          print each phase of a session's start (the bridge's and
+                     the engine's) and of a turn before its first model
+                     request (stderr; also DUN_TIMINGS=1)
   --exit-on-upgrade  when dund moves to a new build, exit once no prompt
                      runs, for an editor that starts the agent again
                      (off: the session says to restart the agent)
@@ -58,6 +61,8 @@ func acpCmd(args []string, in io.Reader, out, errw io.Writer) int {
 			return 0
 		case "--debug":
 			level = slog.LevelDebug
+		case "--timings":
+			acp.EnableTimings(errw)
 		case "--exit-on-upgrade":
 			exitOnUpgrade = true
 		default:
