@@ -34,6 +34,7 @@ func init() {
 	event[History]("history")
 	event[Workspace]("workspace")
 	event[Ready]("ready")
+	event[Phases]("phases")
 	event[ServerEvent]("server")
 	event[ControlEvent]("control")
 	event[Catalog]("catalog")
@@ -725,13 +726,42 @@ type Ready struct {
 type Timing struct {
 	TotalMS int64   `json:"total_ms"`
 	Phases  []Phase `json:"phases,omitempty"`
+	// Running is the phase in progress when the timing was read ("" when
+	// none is).
+	Running string `json:"running,omitempty"`
 }
 
 // Phase is one named step of a Timing.
 type Phase struct {
 	Name string `json:"name"`
 	MS   int64  `json:"ms"`
+	// StartMS is when the phase started, from the timing's start.
+	StartMS int64 `json:"start_ms,omitempty"`
+	// Bg: the phase ran beside the others (in the background), off the
+	// path to ready; its time is not part of the total's.
+	Bg bool `json:"bg,omitempty"`
 }
+
+// Phases is a timing as it runs: the engine's start, phase by phase, from
+// its process start to ready (Scope "startup"), and a turn's work before
+// its first model request (Scope "turn"). Sent when a phase starts or ends,
+// so a client says what dun is doing ("Starting dun: tool servers… 0.4s")
+// instead of a silent wait. Done: the last of its scope; Timing holds every
+// phase.
+type Phases struct {
+	Scope string `json:"scope"`
+	// Running is the phase in progress, "" when none is.
+	Running   string  `json:"running,omitempty"`
+	ElapsedMS int64   `json:"elapsed_ms"`
+	Done      bool    `json:"done,omitempty"`
+	Timing    *Timing `json:"timing,omitempty"`
+}
+
+// The scopes of a Phases event.
+const (
+	PhasesStartup = "startup"
+	PhasesTurn    = "turn"
+)
 
 type ServerState struct {
 	ID      string `json:"id"`
