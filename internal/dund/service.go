@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"github.com/iodesystems/dun/internal/procstat"
 	"os"
 	"path/filepath"
@@ -677,6 +678,91 @@ func (s *Service) Forget(principal, id string) error {
 		return err
 	}
 	return s.saveRegistry()
+}
+
+// DeleteEmpty deletes a session nothing was ever asked in
+// (proto.DeleteEmpty): its engine stopped, the files the engine wrote for
+// it removed, and the session forgotten. It returns what it removed, or
+// why the session is kept.
+//
+// The decision is made under ses.mu, the lock every write to the engine
+// takes (session.write): a user message written before it marks the
+// session asked and the delete is refused; one after finds it deleting
+// and is refused itself. So a prompt from another client racing the
+// delete is either kept with its session or never taken, never lost with
+// a used session.
+func (s *Service) DeleteEmpty(principal, id string) ([]string, error) {
+	ses, err := s.Get(principal, id)
+	if err != nil {
+		return nil, err
+	}
+	if s.sched.has(id) {
+		return nil, errors.New("kept: a message is scheduled into it")
+	}
+	ses.mu.Lock()
+	why := ses.notEmptyLocked()
+	if why == "" {
+		ses.deleting = true
+	}
+	ses.mu.Unlock()
+	if why != "" {
+		return nil, errors.New("kept: " + why)
+	}
+	ses.stop()
+	// The engine is gone, so nothing writes to the transcript now; the
+	// harness checks it once more before it removes anything.
+	removed, rmErr := harness.RemoveUnaskedSession(ses.workspace, id)
+	if errors.Is(rmErr, harness.ErrSessionAsked) {
+		// Asked before this dund's life (no send here marked it) and
+		// missed by the check above only if written in between: keep it,
+		// and let it start again.
+		ses.mu.Lock()
+		ses.deleting = false
+		ses.mu.Unlock()
+		return nil, errors.New("kept: it has a message in it")
+	}
+	ses.log.Close()
+	s.mu.Lock()
+	if s.sessions[id] == ses {
+		delete(s.sessions, id)
+	}
+	s.mu.Unlock()
+	s.sched.dropSession(id)
+	_ = os.RemoveAll(filepath.Join(s.dir, "ui", id))
+	if err := s.saveRegistry(); err != nil && rmErr == nil {
+		rmErr = err
+	}
+	log.Printf("dund: deleted empty session %s in %s (removed %s)", id, ses.workspace, strings.Join(removed, ", "))
+	return removed, rmErr
+}
+
+// notEmptyLocked says why the session is not empty, "" when it is: a user
+// message sent to it, one in its transcript or an archive of it, work in
+// flight, a question, a persist setting, or messages waiting to be asked
+// in it. Called with mu held; takes actMu, a leaf.
+func (ses *session) notEmptyLocked() string {
+	switch {
+	case ses.deleting:
+		return "it is being deleted"
+	case ses.asked:
+		return "a message was sent to it"
+	case ses.persist:
+		return "it persists"
+	}
+	ses.actMu.Lock()
+	busy := ses.holders()
+	waiting := ses.resume != "" || len(ses.queued) > 0 || ses.restored != nil || ses.heldWake
+	ses.actMu.Unlock()
+	if len(busy) > 0 {
+		return strings.Join(busy, ", ")
+	}
+	if waiting {
+		return "a message waits to be asked in it"
+	}
+	if askedIn(ses.workspace, ses.id) {
+		return "it has a message in it"
+	}
+	return ""
 }
 
 // SwitchModel restarts a session's engine on another model and provider

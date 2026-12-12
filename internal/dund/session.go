@@ -76,6 +76,12 @@ type session struct {
 	// another model (Restart). They make history's reason (attach).
 	shown, switching bool
 	claimed          time.Time // handed out by CreateOrReuse; see reuseHold
+	// asked: a user message went to an engine of this session in this
+	// dund's life (send), whether or not the transcript has it yet;
+	// deleting: DeleteEmpty took the session, and no command reaches an
+	// engine again. Both under mu: DeleteEmpty decides under it, and send
+	// writes under it, so one of the two wins.
+	asked, deleting bool
 
 	// What the engine is doing, from its events: the idle stop must not end
 	// a turn, a question waiting for a person, a job or a sub-agent. Its own
@@ -696,6 +702,9 @@ func (s *session) ensureRunning() error {
 	if s.running {
 		return nil
 	}
+	if s.deleting {
+		return errDeleted
+	}
 	if s.svc.isClosing() {
 		return errors.New("service is shutting down")
 	}
@@ -791,11 +800,14 @@ func (s *session) send(c proto.Command) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.eng == nil {
+	if s.eng == nil && !s.deleting {
 		return errors.New("engine not running")
 	}
 	return s.write(c)
 }
+
+// errDeleted refuses a command for a session DeleteEmpty deleted.
+var errDeleted = errors.New("the session was deleted: nothing was asked in it")
 
 // sendIfRunning writes a command to a running engine and starts none.
 func (s *session) sendIfRunning(c proto.Command) error {
@@ -808,8 +820,12 @@ func (s *session) sendIfRunning(c proto.Command) error {
 }
 
 // write puts one command on the engine's stdin. Called with mu held and an
-// engine attached.
+// engine attached. A user message marks the session asked; a session
+// DeleteEmpty took writes nothing.
 func (s *session) write(c proto.Command) error {
+	if s.deleting {
+		return errDeleted
+	}
 	c.CID, c.Session = "", "" // the engine's own frames carry neither
 	b, err := json.Marshal(c)
 	if err != nil {
@@ -817,6 +833,9 @@ func (s *session) write(c proto.Command) error {
 	}
 	if _, err := s.eng.Stdin().Write(append(b, '\n')); err != nil {
 		return fmt.Errorf("send to engine: %w", err)
+	}
+	if _, ok := c.Payload.(*proto.User); ok {
+		s.asked = true
 	}
 	return nil
 }

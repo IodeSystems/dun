@@ -536,6 +536,15 @@ func (c *conn) handle(cmd proto.Command) {
 		go func() { c.ack(cmd, cmd.Session, svc.MoveEngine(c.who, cmd.Session, p.Force)) }()
 	case *proto.Forget:
 		go func() { c.ack(cmd, cmd.Session, svc.Forget(c.who, cmd.Session)) }()
+	case *proto.DeleteEmpty:
+		go func() { // the engine's stop waits for it
+			removed, err := svc.DeleteEmpty(c.who, cmd.Session)
+			if err != nil {
+				c.ack(cmd, cmd.Session, err)
+				return
+			}
+			c.reply(cmd, cmd.Session, &proto.DeletedEmpty{Removed: removed})
+		}()
 	case *proto.Stop:
 		c.ack(cmd, cmd.Session, svc.Stop(c.who, cmd.Session))
 	case *proto.Hello:
