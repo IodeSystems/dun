@@ -47,7 +47,7 @@ DUN_BIN := $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/dun/dun
 # Where `make web` installs the built client that dund serves (--web-root).
 WEB_ROOT := $(if $(XDG_DATA_HOME),$(XDG_DATA_HOME),$(HOME)/.local/share)/dun/web
 
-.PHONY: doctor fresh-build build install install-launcher run test test-clients test-desk test-pinned test-changed test-pkg test-list clean schema web ux webapp desk dun-acp notices dist tag stage release sign-release site site-push
+.PHONY: doctor fresh-build build install install-launcher run test test-fixtures test-clients test-desk test-pinned test-changed test-pkg test-list clean schema web ux webapp desk dun-acp notices dist tag stage release sign-release site site-push
 
 doctor: ## check the toolchain to build and test, each tool run, not just found; FIX=1 installs it (apt or brew); RELEASE=1 adds the release and site tools (tools/doctor.sh)
 	@tools/doctor.sh $(if $(FIX),--fix) $(if $(RELEASE),--release)
@@ -78,7 +78,24 @@ install-launcher: ## put the self-rebuilding launcher on PATH (dun is always the
 run: ## build + launch the TUI
 	go run -ldflags "$(LDFLAGS)" ./cmd/dun -tui
 
-test: ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own module)
+# Test fixtures: binaries tests run but do not build (a test builds no
+# binary). internal/acpgw's fake dun (testdata/fakedun) as release builds of
+# two versions and as a source build, so its build information is a real
+# one's. test, test-changed and test-pkg make them first; a test whose
+# fixture is missing skips, saying to run this (fails in CI).
+FIXTURES := internal/acpgw/testdata/bin
+FAKEDUN  := internal/acpgw/testdata/fakedun
+test-fixtures: $(FIXTURES)/dun-v0.19.0 $(FIXTURES)/dun-v0.20.3 $(FIXTURES)/dun-source ## build the binaries tests run (internal/acpgw/testdata/bin)
+
+$(FIXTURES)/dun-v%: $(FAKEDUN)/main.go
+	@mkdir -p $(FIXTURES)
+	CGO_ENABLED=0 go build -trimpath -buildvcs=false -tags release -ldflags "-X main.version=v$*" -o $@ ./$(FAKEDUN)
+
+$(FIXTURES)/dun-source: $(FAKEDUN)/main.go
+	@mkdir -p $(FIXTURES)
+	CGO_ENABLED=0 go build -buildvcs=false -ldflags "-X main.version=v0.19.0-27-gabcdef1 -X main.srcDir=/the/checkout" -o $@ ./$(FAKEDUN)
+
+test: test-fixtures ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own module)
 	go build ./... && go vet ./... && GOOS=darwin go vet ./... && go test ./...
 	cd tools/ttyrec && go vet ./... && go test ./...
 
@@ -104,11 +121,11 @@ test-desk: ## dun-acp's desk (desk/): type check and unit tests (pnpm, node)
 # While working: test only what a change touches (tools/test-changed.sh).
 # Run the full `make test` once, before a merge.
 BASE ?= main
-test-changed: ## test the packages changed vs BASE (default main) and the packages that import them
+test-changed: test-fixtures ## test the packages changed vs BASE (default main) and the packages that import them
 	BASE=$(BASE) tools/test-changed.sh
 
 P ?= ./...
-test-pkg: ## test the packages P names (P=./internal/tui/...), make test's flags
+test-pkg: test-fixtures ## test the packages P names (P=./internal/tui/...), make test's flags
 	go test $(P)
 
 test-list: ## list every test in the corpus: Go, Python under examples/, jest under mobile/ (tools/testlist)

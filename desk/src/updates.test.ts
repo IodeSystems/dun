@@ -16,6 +16,8 @@ describe("updates", () => {
     const u = (o: Partial<InstallUpdate>): InstallUpdate => ({ id: "x", label: "x", origin: "release", state: "available", ...o });
     expect(actionLabel(u({ action: "self-update" }))).toBe("Update");
     expect(actionLabel(u({ action: "self-update", state: "current" }))).toBe("");
+    expect(actionLabel(u({ action: "release-install" }))).toBe("Update");
+    expect(actionLabel(u({ action: "release-install", state: "current" }))).toBe("");
     expect(actionLabel(u({ origin: "managed", action: "install" }))).toBe("Update now");
     expect(actionLabel(u({ origin: "go install", command: "go install …" }))).toBe("");
     expect(actionLabel(u({ origin: "source", state: "source" }))).toBe("");
@@ -25,6 +27,8 @@ describe("updates", () => {
     expect(runWords({ state: "done", from: "v0.20.0", to: "v0.21.0" })).toBe("Updated from v0.20.0 to v0.21.0.");
     expect(runWords({ state: "done", to: "v0.21.0", auto: true })).toBe("Updated to v0.21.0 (automatically).");
     expect(runWords({ state: "failed", error: "bad key" })).toBe("Update failed: bad key");
+    expect(runWords({ state: "done", from: "v0.19.0", to: "v0.20.3", prev: "/home/c/.local/bin/dun.prev" })).toBe("Updated to v0.20.3 (the old one kept as dun.prev).");
+    expect(runWords({ state: "running" })).toBe("Updating…");
     expect(runWords({ state: "running", done: 50, total: 100 })).toBe("Updating… 50%");
     expect(runWords(undefined)).toBe("");
   });

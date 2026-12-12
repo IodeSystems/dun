@@ -16,6 +16,8 @@ export interface UpdateRun {
   auto?: boolean;
   done?: number;
   total?: number;
+  /** where a release install kept the build it replaced (<path>.prev) */
+  prev?: string;
 }
 
 export interface SelfStatus {
@@ -45,7 +47,8 @@ export interface InstallUpdate {
   current?: string;
   latest?: string;
   state: "current" | "available" | "newer" | "unknown" | "source" | string;
-  action?: "install" | "self-update" | string;
+  /** install: the managed dun; self-update: its dun update; release-install: dun-acp installs the release over it (a release from before dun update) */
+  action?: "install" | "self-update" | "release-install" | string;
   command?: string;
   note?: string;
   autoEligible?: boolean;
@@ -112,6 +115,7 @@ export function runWords(r: UpdateRun | undefined): string {
     case "running":
       return r.total ? `Updating… ${Math.round(((r.done ?? 0) * 100) / r.total)}%` : "Updating…";
     case "done":
+      if (r.prev) return `Updated to ${r.to ?? "the newest release"} (the old one kept as ${r.prev.slice(r.prev.lastIndexOf("/") + 1)})${how}.`;
       return `Updated${r.from ? ` from ${r.from}` : ""} to ${r.to ?? "the newest release"}${how}.`;
     case "current":
       return `Already the newest release${how}.`;
@@ -124,7 +128,7 @@ export function runWords(r: UpdateRun | undefined): string {
 /** The button an install's row offers, if any: its label. */
 export function actionLabel(u: InstallUpdate): string {
   if (u.action === "install") return u.state === "available" ? "Update now" : "";
-  if (u.action === "self-update") return u.state === "available" ? "Update" : "";
+  if (u.action === "self-update" || u.action === "release-install") return u.state === "available" ? "Update" : "";
   return "";
 }
 

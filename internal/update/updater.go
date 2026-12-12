@@ -159,7 +159,7 @@ func (u *Updater) RunNow(ctx context.Context) (res Result, err error) {
 		return res, &VerifyError{fmt.Sprintf("the manifest offers %s %s, older than this %s: a downgrade is refused", name, a.Version, u.Current)}
 	}
 	if u.KeepPrevious {
-		if res.Previous, err = keepPrevious(u.Exe); err != nil {
+		if res.Previous, err = KeepPrevious(u.Exe); err != nil {
 			return res, err
 		}
 	}
@@ -194,10 +194,10 @@ func (u *Updater) Available(ctx context.Context) (string, bool, error) {
 	return a.Version, av.Compare(cur) > 0, nil
 }
 
-// keepPrevious puts a second name on exe's file, exe+PrevSuffix (replacing
+// KeepPrevious puts a second name on exe's file, exe+PrevSuffix (replacing
 // one kept before), so the rename that installs the new build leaves the
 // old one there. A hard link costs nothing; a copy where links fail.
-func keepPrevious(exe string) (string, error) {
+func KeepPrevious(exe string) (string, error) {
 	prev := exe + PrevSuffix
 	tmp := exe + ".prev-tmp"
 	if err := linkOrCopy(exe, tmp); err != nil {

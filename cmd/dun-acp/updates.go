@@ -45,7 +45,8 @@ func gatewayUpdates(dir, unit string, env []string) *acpgw.Updates {
 		return nil
 	}
 	r := newRestarter()
-	u := &acpgw.Updates{Checker: c, Platform: update.Platform(runtime.GOOS, runtime.GOARCH), Env: env}
+	u := &acpgw.Updates{Checker: c, Platform: update.Platform(runtime.GOOS, runtime.GOARCH), Env: env,
+		AskDund: acpgw.AskDundUpgrade}
 	u.Timer = func() (bool, string) { return r.timer(unit) }
 	if on, _ := r.timer(unit); on {
 		u.RunSelf = func() error { return r.startUpdate(unit) }
@@ -101,7 +102,9 @@ func (r *restarter) startUpdate(unit string) error {
 
 // autoUpdates runs dun update for each release dun whose Update
 // automatically is on (acpgw.AutoUpdates), after the managed dun: the
-// update timer's step. With none on, it fetches nothing.
+// update timer's step; one from before dun update gets the release
+// installed over it (acpgw.InstallRelease). With none on, it fetches
+// nothing; with dun's /upgrade off, it runs nothing.
 func autoUpdates(ctx context.Context, dir string) {
 	c := releaseChecker(dir)
 	if c == nil || !acpgw.AnyAutoUpdate(dir) {
@@ -119,7 +122,8 @@ func autoUpdates(ctx context.Context, dir string) {
 		return
 	}
 	au := &acpgw.AutoUpdates{Home: dir, Latest: a.Version,
-		Logf: func(f string, args ...any) { note(dir, f, args...) }}
+		Logf:    func(f string, args ...any) { note(dir, f, args...) },
+		Install: acpgw.InstallRelease(managedDun(dir), acpgw.AskDundUpgrade)}
 	au.Do(ctx)
 }
 

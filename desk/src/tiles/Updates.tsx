@@ -2,7 +2,8 @@
 // itself, and each dun on the host with where it came from, where it stands
 // against the newest signed release, and what may be done: the managed dun
 // and a release dun are updated from here (the latter by its own dun
-// update), a go install or source build is told how. And the side bar's
+// update, or, from before dun update, by dun-acp installing the release
+// over it), a go install or source build is told how. And the side bar's
 // badge for a host with an update.
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -133,13 +134,19 @@ function InstallRow({ u, busy, act }: { u: InstallUpdate; busy: boolean; act: (a
           {run && <span className={"small" + (u.run?.state === "failed" ? " hostErr" : "")}>{run}</span>}
         </span>
         {label && (
-          <button className="primary" disabled={busy || running} onClick={() => act("run", { id: u.id })} title={u.action === "install" ? "Install the newest release now (as the update timer does)" : `Run ${u.command ?? "dun update"}`}>
+          <button className="primary" disabled={busy || running} onClick={() => act("run", { id: u.id })} title={buttonTitle(u)}>
             {running ? "Updating…" : label}
           </button>
         )}
       </div>
     </div>
   );
+}
+
+function buttonTitle(u: InstallUpdate): string {
+  if (u.action === "install") return "Install the newest release now (as the update timer does)";
+  if (u.action === "release-install") return "Install the newest signed release over this dun (the old one is kept beside it as .prev)";
+  return `Run ${u.command ?? "dun update"}`;
 }
 
 function CopyCommand({ cmd }: { cmd: string }) {

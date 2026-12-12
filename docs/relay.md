@@ -847,7 +847,7 @@ host"), its origin read from the file's Go build info without running it
 | Origin | How it is told | State | What the desk offers |
 |---|---|---|---|
 | managed | `source: managed` | current, available | Update now: dun-acp's own install of the managed dun (the timer does it too) |
-| release | `-tags release` in its build info | current, available, newer | Update: runs its own `dun update` as the user (since v0.20.0; older: "it updates itself at its TUI's daily check"); Update automatically |
+| release | `-tags release` in its build info | current, available, newer | Update: runs its own `dun update` as the user (since v0.20.0); before v0.20.0, dun-acp installs the release over it (below); Update automatically |
 | go install | a module version, no VCS stamp | current, available, newer | `go install github.com/iodesystems/dun/cmd/dun@vX.Y.Z` with Copy; nothing runs |
 | source | `main.srcDir` or a VCS stamp | can't tell | "Built from source (<commit>[, modified]): pull and rebuild"; never touched |
 | launcher | tools/dun.sh's marker | can't tell | rebuilds itself from its checkout |
@@ -858,7 +858,8 @@ host"), its origin read from the file's Go build info without running it
 `updates: {available, release}`: how many have an update the desk can do
 or name a command for. The side bar's host row shows a dot when it is above
 0; the hosts window has the Updates section. `POST /updates/check`,
-`/updates/run {"id"}` (managed: the install; release: `dun update`; others:
+`/updates/run {"id"}` (managed: the install; release: `dun update`, or
+before v0.20.0 the release installed over it; others:
 refused with the command), `/updates/auto {"id", "on"}` and `/updates/self`
 (dun-acp's update timer's unit, now: `systemctl --user start --no-block
 dun-acp-update.service` or `launchctl kickstart`; there only when the timer
@@ -891,16 +892,43 @@ asked to move to it at its next quiet moment, as the TUI asks; `--json`
 answers `{origin, current, latest, available, updated, to, path, dund, how,
 note, error}`; any other build installs nothing and exits 3 with how it
 updates. An explicit run: `/upgrade off` stops the daily check, not this.
-dun-acp runs `<path> update --json` and never puts its own installer over
-a dun it did not install. A dun before v0.20.0 refuses the word
-("unknown command"); the desk does not offer it there.
+dun-acp runs `<path> update --json`. A dun before v0.20.0 refuses the
+word ("unknown command"), so for it dun-acp does what its daily check
+would:
+
+**A release dun from before `dun update`** (Carl, 2026-12-11), when the
+gateway has a release to install from: its row says "Update"
+(`action: "release-install"`), and the press, which is the consent (no
+dialog), has dun-acp put the newest release's `dun` for this OS and arch
+over it with the managed install's verified path (`update.Updater.
+InstallNew`: the signed manifest checked with minisign, a replay or a
+downgrade refused, the archive's sha256 and size): written beside the
+file, synced, given the file's mode, the old one kept as `<name>.prev`
+beside it (a hard link), renamed over it, the folder synced. Then a running
+dund is asked to move to it at its next quiet moment, as `dun update` asks
+(`internal/dundask`, which the TUI's check uses too), so running sessions
+keep their build and new ones start on the new one. Refused, with the
+reason as the press's answer: a path that is not a release build any more
+(the file's build info is read again at the press), the managed dun's own
+path, a folder the gateway's user cannot write ("dun-acp can't write
+<path>"), a file another user owns. A symlink is followed and its target
+replaced only when that is a regular file the user owns; the link stays.
+Source builds, go installs and Homebrew's keep their instructions, never
+touched. One install at a time (the managed dun's lock, which the timer
+takes too). While it runs the row says "Updating…" (with the download's
+percent); after, "Updated to v0.20.3 (the old one kept as dun.prev)." The
+run goes to `update.log` and the install's last run, and detection runs
+again.
+
 
 **Update automatically** (Carl, 2026-12-11): a release dun only, off by
 default, kept in `updates-settings.json` in the gateway's home by the
 install's id (with its path, and its last run). The update timer (`dun-acp
 update`, and `--watch`), after the managed dun, runs `dun update` for each
 one that is on, still a release build at that path, whose `--version` is
-older than the release's dun. Each run goes to `update.log`, and its result
+older than the release's dun; for one from before `dun update`, the
+release install above (only with the toggle on and `/upgrade off` not
+set, as for the rest). Each run goes to `update.log`, and its result
 to the setting, which the desk shows. With none on, the step fetches
 nothing. dun's own `/upgrade off` (its config's `no_updates`) stops it too:
 the toggle is an automatic update, which that setting refuses; the

@@ -5901,7 +5901,8 @@ automatically" for release duns. (docs/relay.md "What the desk is told".)
   (`dun update`), never its own installer over it: one way a binary
   changes, the one its owner chose. A go install, Homebrew or source build
   is told how, not touched; a source build cannot be compared with a
-  release at all.
+  release at all. Amended below: a release dun from before `dun update`
+  gets the release installed over it by dun-acp.
 - **`dun update` rather than a copy of it in dun-acp.** dun's update is
   more than a download: its own state file, dund's coordinated move to the
   new build. The command keeps that in dun.
@@ -5941,6 +5942,43 @@ the desk is told", docs/dun-acp.md "Finding agents".)
   update timer's Update automatically runs in another process, so the
   gateway watches `updates-settings.json` (where each run's result goes)
   as it watches `managed.json`.
+
+## dun-acp installs the release over a release dun from before `dun update` (Carl 2026-12-11)
+
+A v0.19.0 release dun has no `dun update`, so the desk could only explain
+("it installs a new release at its own daily check when its TUI starts").
+Carl: for a release-origin dun at a path that is not the managed one,
+Update has dun-acp install the release itself. This amends "dun-acp never
+puts its own installer over a dun it did not install" above, for this one
+case. (docs/relay.md "What the desk is told".)
+
+- **It is what that dun's own check would do.** A release dun's daily
+  check installs the newest signed release over its own file; dun-acp does
+  the same with the same checks (the managed install's `InstallNew`: the
+  manifest's minisign signature, replay and downgrade refusals, the
+  archive's sha256 and size), and keeps the old one as `<name>.prev`, as
+  dun-acp's own update keeps its previous build, for a rollback by hand. Only for
+  a release build: a source build, a go install or Homebrew's would be
+  replaced by something its owner did not choose.
+- **The press is the consent.** No dialog: the person pressed Update on
+  that row. Update automatically does it only with the toggle on and dun's
+  `/upgrade off` not set, exactly as for `dun update`.
+- **Refuse what is not plainly the person's own file.** The gateway's
+  user must own the file and be able to write its folder (the rename is
+  in the folder); a symlink is followed only to such a regular file, the
+  link left as it is. The file's build info is read again at the press, and
+  its state compared after the download, so a file that changed meanwhile
+  is not replaced.
+- **dund is asked, as `dun update` asks.** The Hello/Upgrade exchange is
+  now `internal/dundask`, used by the TUI's check, `dun update` and
+  dun-acp; dun-acp does not link the TUI. As with `dun update`, the ask is
+  sent to the user's dund whichever dun it runs: it moves to the new file
+  at its next quiet moment.
+- **Fixtures are built by make, not by the tests.** The tests need a real
+  release build's build info; `make test-fixtures` (a dependency of test,
+  test-changed and test-pkg) builds `internal/acpgw/testdata/fakedun` as
+  release v0.19.0 and v0.20.3 and as a source build. A missing fixture
+  skips the test, except in CI.
 
 ## dun-acp: the desk's look is a type, spacing and colour scale, and calm (Carl 2026-12-11)
 

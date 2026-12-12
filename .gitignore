@@ -27,6 +27,8 @@ dun.local.json
 # local settings and secrets (websign proposer token: websign enroll)
 .env.local
 /internal/acpgw/deskdist/
+# make test-fixtures' binaries
+/internal/acpgw/testdata/bin/
 /desk/node_modules/
 /desk/dist/
 /dun-acp

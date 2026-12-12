@@ -11,15 +11,19 @@ package acpgw
 //	POST /updates/check         check now (at most once a minute)
 //	POST /updates/run  {"id"}   update that install now: the managed dun
 //	                            with dun-acp's install, a release dun with
-//	                            its own dun update; nothing else
+//	                            its own dun update, one from before dun
+//	                            update with the release installed over it
+//	                            (releaseinstall.go); nothing else
 //	POST /updates/auto {"id", "on"}  a release dun's "Update automatically"
 //	POST /updates/self          dun-acp's update timer, now
 //
 // /agents carries a summary (updates.available) for the side bar's badge.
 //
-// One rule above the rest: dun-acp never puts its own installer over a dun
-// it did not install. A release dun runs its own updater (dun update); a go
-// install or a source build is told, never touched.
+// One rule above the rest: dun-acp puts nothing over a dun that is not a
+// release build. A release dun runs its own updater (dun update); one from
+// before dun update gets the signed release installed over it, as its own
+// daily check would, on a press of Update (or by Update automatically); a
+// go install, a source build or Homebrew's is told, never touched.
 
 import (
 	"bufio"
@@ -39,6 +43,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/iodesystems/dun/internal/dundask"
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/update"
 )
@@ -56,6 +61,13 @@ type Updates struct {
 	RunSelf func() error
 	// Env is what dun update runs with (the detector's: cleanEnv).
 	Env []string
+	// AskDund asks a running dund to move to exe (build ver) at its next
+	// quiet moment, after dun-acp installed a release over a dun
+	// (AskDundUpgrade); nil asks none (tests: never the host's dund).
+	AskDund func(exe, ver string) bool
+	// ran is told of each run of an install's update when it is over and
+	// the agents are detected again (tests wait on it).
+	ran func(id string, run SelfUpdateRun)
 }
 
 // gwUpdates is the gateway's state: the release dun updates running now.
@@ -162,6 +174,9 @@ type SelfUpdateRun struct {
 	Auto  bool      `json:"auto,omitempty"` // run by the timer
 	Done  int64     `json:"done,omitempty"` // the managed install's bytes
 	Total int64     `json:"total,omitempty"`
+	// Prev is where the build a release install replaced was kept
+	// (<path>.prev), for one dun-acp installed over a dun.
+	Prev string `json:"prev,omitempty"`
 }
 
 // DunUpdateSince is the first dun release with dun update (cmd/dun
@@ -232,8 +247,10 @@ func classify(r Detected) (origin string, o update.Origin) {
 }
 
 // installUpdate is row r's update, against latest (the release's dun; ""
-// when there is no verified release info).
-func installUpdate(r Detected, latest string, auto map[string]AutoInstall) InstallUpdate {
+// when there is no verified release info). canInstall: the gateway can
+// install a release over a release dun without dun update
+// (releaseinstall.go).
+func installUpdate(r Detected, latest string, auto map[string]AutoInstall, canInstall bool) InstallUpdate {
 	origin, o := classify(r)
 	cur := r.Version
 	if cur == "" && o.Version != "(devel)" {
@@ -250,11 +267,15 @@ func installUpdate(r Detected, latest string, auto map[string]AutoInstall) Insta
 	case OriginRelease:
 		u.AutoEligible = true
 		u.Auto = auto[r.ID].On
-		if hasDunUpdate(cur) {
+		switch {
+		case hasDunUpdate(cur):
 			u.Action = "self-update"
 			u.Command = r.Path + " update"
 			u.Note = "A release install: Update runs its own updater (dun update)."
-		} else {
+		case canInstall:
+			u.Action = ActionReleaseInstall
+			u.Note = "A release install from before dun update: Update has dun-acp install the newest signed release over it, checked as dun-acp's own install is (the old one kept as " + filepath.Base(r.Path) + update.PrevSuffix + ")."
+		default:
 			u.Note = "This dun has no dun update (added in " + DunUpdateSince + "): it installs a new release at its own daily check when its TUI starts, or install it again."
 			u.Command = "dun"
 		}
@@ -307,7 +328,7 @@ func InstallUpdates(rows []Detected, latest, home string) []InstallUpdate {
 	var out []InstallUpdate
 	for _, r := range rows {
 		if r.Kind == "dun" && r.Path != "" && r.OK() {
-			out = append(out, installUpdate(r, latest, st.Auto))
+			out = append(out, installUpdate(r, latest, st.Auto, false))
 		}
 	}
 	return out
@@ -353,7 +374,7 @@ func (s *Server) updatesAnswer(ctx context.Context) (UpdatesAnswer, bool) {
 		if r.Kind != "dun" || r.Path == "" || (!r.OK() && r.Source != SourceManaged) {
 			continue
 		}
-		u := installUpdate(r, latestDun, settings.Auto)
+		u := installUpdate(r, latestDun, settings.Auto, s.managed.canInstallRelease())
 		g.mu.Lock()
 		if run := g.runs[r.ID]; run != nil {
 			c := *run
@@ -549,11 +570,63 @@ func (s *Server) runUpdate(ctx context.Context, id string) error {
 		return s.startInstall()
 	case "self-update":
 		return s.startSelfUpdate(u, false)
+	case ActionReleaseInstall:
+		return s.startReleaseInstall(u)
 	}
 	if u.Command != "" {
 		return fmt.Errorf("dun-acp does not update %s (%s): run %s", u.Label, u.Origin, u.Command)
 	}
 	return fmt.Errorf("dun-acp does not update %s (%s): %s", u.Label, u.Origin, u.Note)
+}
+
+// startReleaseInstall installs the release over a release dun without dun
+// update (releaseinstall.go), in the background, after the checks that
+// need no download: a refusal is the press's answer.
+func (s *Server) startReleaseInstall(u InstallUpdate) error {
+	g := s.updates()
+	r, ok := s.describe(u.ID)
+	if !ok || r.Found == "" {
+		return fmt.Errorf("%w: %q", ErrNoSuchAgent, u.ID)
+	}
+	if _, _, err := s.managed.replaceTarget(r.Found); err != nil {
+		return err
+	}
+	g.mu.Lock()
+	if run := g.runs[u.ID]; run != nil && run.State == "running" {
+		g.mu.Unlock()
+		return errors.New("an update of it is already running")
+	}
+	g.runs[u.ID] = &SelfUpdateRun{At: time.Now().UTC(), State: "running", From: u.Current}
+	g.mu.Unlock()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		defer cancel()
+		progress := func(done, total int64) {
+			g.mu.Lock()
+			if run := g.runs[u.ID]; run != nil {
+				run.Done, run.Total = done, total
+			}
+			g.mu.Unlock()
+		}
+		res, err := s.managed.ReplaceRelease(ctx, r.Found, u.Current, progress)
+		run := releaseRun(res, err, u.Current)
+		run.At = time.Now().UTC()
+		if run.State == "done" && g.cfg.AskDund != nil && g.cfg.AskDund(u.Path, run.To) {
+			run.Note += "; dund moves to it at its next quiet moment"
+		}
+		line := fmt.Sprintf("release install %s (%s): %s", u.ID, u.Path, describeRun(run))
+		s.Logf("dun-acp: %s", line)
+		recordUpdateLog(s.Home, line)
+		_ = saveLastRun(s.Home, u.ID, u.Path, run)
+		g.mu.Lock()
+		g.runs[u.ID] = &run
+		g.mu.Unlock()
+		s.RefreshAgents(ctx, false) // the new version, for new sessions
+		if g.cfg.ran != nil {
+			g.cfg.ran(u.ID, run)
+		}
+	}()
+	return nil
 }
 
 // startSelfUpdate runs dun update for a release dun, in the background.
@@ -581,6 +654,9 @@ func (s *Server) startSelfUpdate(u InstallUpdate, auto bool) error {
 		g.runs[u.ID] = &run
 		g.mu.Unlock()
 		s.RefreshAgents(ctx, false) // the new version, for new sessions
+		if g.cfg.ran != nil {
+			g.cfg.ran(u.ID, run)
+		}
 	}()
 	return nil
 }
@@ -750,6 +826,35 @@ type AutoUpdates struct {
 	// Off is dun's /upgrade off (the user's dun config's no_updates): Update
 	// automatically then runs nothing. A button press still does: it asks.
 	Off func() bool
+	// Install puts the release over a release dun from before dun update
+	// (InstallRelease); nil: such a dun is left to its own daily check.
+	Install func(ctx context.Context, path, current string) SelfUpdateRun
+}
+
+// InstallRelease is AutoUpdates.Install with m's releases: the release
+// installed over the dun at path (Managed.ReplaceRelease), then a running
+// dund asked to move to it (ask; nil asks none).
+func InstallRelease(m *Managed, ask func(exe, ver string) bool) func(ctx context.Context, path, current string) SelfUpdateRun {
+	return func(ctx context.Context, path, current string) SelfUpdateRun {
+		res, err := m.ReplaceRelease(ctx, path, current, nil)
+		run := releaseRun(res, err, current)
+		run.At = time.Now().UTC()
+		if run.State == "done" && ask != nil && ask(path, run.To) {
+			run.Note += "; dund moves to it at its next quiet moment"
+		}
+		return run
+	}
+}
+
+// AskDundUpgrade asks this user's running dund, if any, to move to exe
+// (build ver) at its next quiet moment: what dun update asks after it
+// installs (internal/dundask).
+func AskDundUpgrade(exe, ver string) bool {
+	sock := dundMainSocket()
+	if sock == "" {
+		return false
+	}
+	return dundask.Upgrade(sock, exe, ver, "dun-acp")
 }
 
 // AnyAutoUpdate: some install in home has Update automatically on.
@@ -797,11 +902,15 @@ func (a *AutoUpdates) Do(ctx context.Context) map[string]SelfUpdateRun {
 		if update.Compare(cur, a.Latest) != "available" {
 			continue
 		}
-		if !hasDunUpdate(cur) {
+		var run SelfUpdateRun
+		if hasDunUpdate(cur) {
+			run = a.Run(ctx, in.Path, a.Env)
+		} else if a.Install != nil {
+			run = a.Install(ctx, in.Path, cur) // dun-acp installs the release over it
+		} else {
 			a.Logf("dun update %s: %s %s has no dun update; it updates itself at its daily check", id, in.Path, cur)
 			continue
 		}
-		run := a.Run(ctx, in.Path, a.Env)
 		run.Auto = true
 		if run.From == "" {
 			run.From = cur

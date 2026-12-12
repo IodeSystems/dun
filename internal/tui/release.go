@@ -1,20 +1,18 @@
 package tui
 
 import (
-	"bufio"
 	"context"
-	"net"
 	"os"
 	"runtime"
 	"time"
 
 	"github.com/iodesystems/dun/internal/buildinfo"
 	"github.com/iodesystems/dun/internal/dunconfig"
+	"github.com/iodesystems/dun/internal/dundask"
 	"github.com/iodesystems/dun/internal/dundcli"
 	"github.com/iodesystems/dun/internal/relswitch"
 	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/internal/update"
-	"github.com/iodesystems/dun/proto"
 	"github.com/iodesystems/dun/release"
 )
 
@@ -75,26 +73,10 @@ func AskDundUpgrade(exe, ver string) bool { return askDundUpgrade(exe, ver) }
 
 // askDundUpgrade asks a running dund that coordinates upgrades to move to
 // exe (build ver) once nothing is busy. It never starts dund: one that is
-// not running starts on the new file anyway. A variable for the tests.
+// not running starts on the new file anyway (internal/dundask, which
+// dun-acp asks with too). A variable for the tests.
 var askDundUpgrade = func(exe, ver string) bool {
-	c, err := net.DialTimeout("unix", dundcli.Socket(dunconfig.DunHome()), 2*time.Second)
-	if err != nil {
-		return false
-	}
-	defer c.Close()
-	sc := bufio.NewScanner(c)
-	sc.Buffer(make([]byte, 0, 64<<10), 16<<20)
-	ac := &attachConn{c: c, wait: 10 * time.Second}
-	ev, err := ac.call(sc, "", &proto.Hello{Version: buildinfo.Version})
-	if err != nil {
-		return false
-	}
-	r, ok := ev.Payload.(*proto.HelloReply)
-	if !ok || !r.Coordinated || !r.Upgradable {
-		return false
-	}
-	_, err = ac.call(sc, "", &proto.Upgrade{Exe: exe, Version: ver})
-	return err == nil
+	return dundask.Upgrade(dundcli.Socket(dunconfig.DunHome()), exe, ver, buildinfo.Version)
 }
 
 // upgradeSwitch is /upgrade off|on: release updates for every dun of this

@@ -216,7 +216,7 @@ func TestInstallUpdateOrigins(t *testing.T) {
 		if src == "" {
 			src = SourcePATH
 		}
-		u := installUpdate(Detected{ID: c.id, Kind: "dun", Source: src, Path: c.path, Version: c.version, Label: c.id}, c.latest, auto)
+		u := installUpdate(Detected{ID: c.id, Kind: "dun", Source: src, Path: c.path, Version: c.version, Label: c.id}, c.latest, auto, false)
 		if u.Origin != c.origin || u.State != c.state || u.Action != c.action || !strings.HasPrefix(u.Command, c.cmd) || u.AutoEligible != c.eligible || u.Auto != c.auto {
 			t.Errorf("%s: %+v", c.id, u)
 		}
@@ -228,7 +228,7 @@ func TestInstallUpdateOrigins(t *testing.T) {
 		}
 	}
 	// A file at a Homebrew path is told brew's command, whatever it is.
-	if u := installUpdate(Detected{ID: "b", Kind: "dun", Path: "/opt/homebrew/bin/dun", Version: "v0.1.0"}, "v0.21.0", nil); u.Origin != OriginHomebrew || u.Command != "brew upgrade dun" || u.Action != "" {
+	if u := installUpdate(Detected{ID: "b", Kind: "dun", Path: "/opt/homebrew/bin/dun", Version: "v0.1.0"}, "v0.21.0", nil, true); u.Origin != OriginHomebrew || u.Command != "brew upgrade dun" || u.Action != "" {
 		t.Errorf("homebrew: %+v", u)
 	}
 }
