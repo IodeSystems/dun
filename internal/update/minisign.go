@@ -12,10 +12,14 @@ package update
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
+	"path"
+	"path/filepath"
 	"strings"
 
 	"golang.org/x/crypto/blake2b"
@@ -171,4 +175,37 @@ func Sign(priv ed25519.PrivateKey, id [8]byte, msg []byte, trusted string) strin
 	line := base64.StdEncoding.EncodeToString(append(append([]byte("ED"), id[:]...), sig...))
 	return "untrusted comment: signature from minisign secret key\n" + line +
 		"\ntrusted comment: " + trusted + "\n" + base64.StdEncoding.EncodeToString(global) + "\n"
+}
+
+// SelfCheck is the desk self-check: given the body of a signed release
+// manifest, its .minisig text, the trusted keys, and the directory an
+// installation lives in, it verifies the manifest's signature and then checks
+// that every archive the manifest names for plat is present in that directory
+// with the sha256 and size the manifest records. The desk runs it against the
+// release it is about to trust: a manifest that verifies but whose named files
+// do not match the installation is refused. plat is an os_arch key such as
+// "linux_amd64"; an artifact with no file for that platform is skipped.
+func SelfCheck(installDir string, body []byte, sigText string, keys []PublicKey, plat string) error {
+	m, _, err := VerifyManifest(body, sigText, keys)
+	if err != nil {
+		return err
+	}
+	for _, a := range m.Artifacts {
+		f, ok := a.Files[plat]
+		if !ok {
+			continue
+		}
+		base := path.Base(f.URL)
+		b, err := os.ReadFile(filepath.Join(installDir, base))
+		if err != nil {
+			return fmt.Errorf("self-check %s: %w", base, err)
+		}
+		if h := sha256.Sum256(b); hex.EncodeToString(h[:]) != f.SHA256 {
+			return fmt.Errorf("self-check %s: sha256 does not match the manifest", base)
+		}
+		if int64(len(b)) != f.Size {
+			return fmt.Errorf("self-check %s: size %d, manifest says %d", base, len(b), f.Size)
+		}
+	}
+	return nil
 }

@@ -36,11 +36,15 @@ func main() {
 	keys := flag.String("keys", "", "the public key file clients trust (release/minisign.pub)")
 	base := flag.String("url", "", "the release's download URL")
 	sig := flag.String("sig", "", "check this signature of the manifest instead")
+	selfcheck := flag.String("selfcheck", "", "verify the installation in -dir against its signed manifest for this os_arch (e.g. linux_amd64)")
 	flag.Parse()
 	var err error
-	if *sig != "" {
+	switch {
+	case *selfcheck != "":
+		err = selfCheck(*dir, *keys, *selfcheck)
+	case *sig != "":
 		err = checkSig(*version, *dir, *keys, *sig)
-	} else {
+	default:
 		err = checkDraft(*version, *dir, *deps, *keys, *base)
 	}
 	if err != nil {
@@ -175,6 +179,27 @@ func checkSig(version, dir, keysFile, sigFile string) error {
 		return fmt.Errorf("the signed manifest is for %s, not %s", m.Version, version)
 	}
 	return nil
+}
+
+// selfCheck is the desk self-check entry point: the installation in dir, with
+// its dun-manifest.json and dun-manifest.json.minisig beside it, is verified
+// against the manifest it ships with — the signature first, then every archive
+// the manifest names for plat present in dir with the manifest's sha256 and
+// size. This is what the desk runs against the release it is about to trust.
+func selfCheck(dir, keysFile, plat string) error {
+	keys, err := readKeys(keysFile)
+	if err != nil {
+		return err
+	}
+	body, err := os.ReadFile(filepath.Join(dir, "dun-manifest.json"))
+	if err != nil {
+		return err
+	}
+	sig, err := os.ReadFile(filepath.Join(dir, "dun-manifest.json.minisig"))
+	if err != nil {
+		return err
+	}
+	return update.SelfCheck(dir, body, string(sig), keys, plat)
 }
 
 // checkArchives verifies one artifact's entries against the draft's archives:
