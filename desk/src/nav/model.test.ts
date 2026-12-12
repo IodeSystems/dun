@@ -3,7 +3,8 @@ import type { HostInfo } from "../hosts";
 import { newSession, type Session } from "../session";
 import type { State, Win } from "../store";
 import * as wm from "../wm";
-import { drawerSettle, navModel, newSessionTarget, sessionTip } from "./model";
+import { drawerSettle, navModel, newSessionTarget, OLDER_ENDED_MS, OLDER_IDLE_MS, sessionTip } from "./model";
+import type { Logged } from "../recent";
 
 const hosts: HostInfo[] = [
   { name: "far", reachable: false, error: "dial: refused", agents: [] },
@@ -67,7 +68,7 @@ describe("navModel", () => {
 
   it("is empty for a new desk", () => {
     const m = navModel({ host: "box", hosts: [], conns: {}, sessions: {}, wins: {}, layout: wm.empty });
-    expect(m).toEqual({ sessions: [], windows: [], hosts: [], waiting: 0, working: 0 });
+    expect(m).toEqual({ sessions: [], listed: [], older: [], clearable: [], windows: [], hosts: [], waiting: 0, working: 0 });
   });
 });
 
@@ -110,5 +111,38 @@ describe("sessionTip", () => {
     const m = navModel(desk());
     expect(sessionTip(m.sessions[0], "idle")).toBe("Fix the build · fake @ box · idle");
     expect(sessionTip(m.sessions[2], "working")).toBe("gamma · fake @ box · closed, working");
+  });
+});
+
+describe("tidying the list", () => {
+  const now = Date.parse("2026-12-11T12:00:00Z");
+  const log = (id: string, ago: number): Logged => ({ host: "box", agent: "fake", sessionId: id, cwd: "/w", updated: new Date(now - ago).toISOString(), size: 1, live: true });
+
+  it("folds closed idle sessions after 3 days and ended ones after a day; never one with a window, working or waiting", () => {
+    const st = desk();
+    const s5 = newSession("s5", "fake", "/w/eps", "box"); // closed, idle
+    const s6 = newSession("s6", "fake", "/w/zeta", "box"); // closed, idle, recent
+    const s7 = newSession("s7", "fake", "/w/eta", "box"); // closed, idle, no log: age unknown
+    st.sessions = { ...st.sessions, [s5.key]: s5, [s6.key]: s6, [s7.key]: s7 };
+    const day = 86400_000;
+    const logged = { box: [log("s1", 9 * day), log("s2", 9 * day), log("s3", 9 * day), log("s4", OLDER_ENDED_MS + 1000), log("s5", OLDER_IDLE_MS + 1000), log("s6", 2 * day)] };
+    const m = navModel(st, logged, now);
+    expect(m.older.map((n) => n.s.id)).toEqual(["s5", "s4"]); // ended last, as in the list
+    expect(m.listed.map((n) => n.s.id)).toEqual(["s1", "s2", "s3", "s6", "s7"]); // s1, s2 have windows; s3 works
+    expect(m.sessions).toHaveLength(7);
+    expect(m.sessions.find((n) => n.s.id === "s5")?.at).toBe(now - OLDER_IDLE_MS - 1000);
+  });
+
+  it("an ended one less than a day old is still listed", () => {
+    const m = navModel(desk(), { box: [log("s4", OLDER_ENDED_MS - 1000)] }, now);
+    expect(m.older).toEqual([]);
+  });
+
+  it("Remove N takes the ended and the closed idle ones, not windows, working or waiting ones", () => {
+    const st = desk();
+    const s5 = newSession("s5", "fake", "/w/eps", "box");
+    const s6 = { ...newSession("s6", "fake", "/w/zeta", "box"), connected: false }; // reconnecting
+    st.sessions = { ...st.sessions, [s5.key]: s5, [s6.key]: s6 };
+    expect(navModel(st, {}, now).clearable).toEqual([s5.key, "box/fake/s4"]);
   });
 });

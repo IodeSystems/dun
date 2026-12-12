@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Toast } from "./Toast";
 import { useDeskLayers } from "./back";
 import { BrowserTile } from "./browser/BrowserTile";
 import { PreviewTile } from "./preview/PreviewTile";
@@ -121,7 +122,6 @@ function Desk() {
   const layout = store.useStore((s) => s.layout);
   const mode = store.useStore((s) => s.mode);
   const switcher = store.useStore((s) => s.switcher);
-  const toast = store.useStore((s) => s.toast);
   const hints = store.useStore((s) => s.hints);
   const sidenav = store.useStore((s) => s.sidenav);
   prefs.usePrefs();
@@ -184,11 +184,7 @@ function Desk() {
       <TabDragLayer />
       <KeysHelp />
       <KeysIntro />
-      {toast && (
-        <div className="toast" role="status">
-          {toast}
-        </div>
-      )}
+      <Toast />
     </div>
   );
 }
@@ -367,7 +363,6 @@ function PopOut({ id }: { id: string }) {
   const layout = store.useStore((s) => s.layout);
   const win = store.useStore((s) => s.wins[id]);
   const done = store.useStore((s) => s.popoutDone);
-  const toast = store.useStore((s) => s.toast);
   const leaf = wm.findLeaf(layout, layout.focus);
   if (!done && (!leaf || !win)) return <div className="center muted">Loading…</div>;
   if (done || !leaf || !win)
@@ -389,11 +384,7 @@ function PopOut({ id }: { id: string }) {
       <main className="popMain">
         <Tile leaf={leaf} alone />
       </main>
-      {toast && (
-        <div className="toast" role="status">
-          {toast}
-        </div>
-      )}
+      <Toast />
     </div>
   );
 }

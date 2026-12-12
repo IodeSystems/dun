@@ -147,3 +147,34 @@
 .navSubHead { margin: 8px 10px 2px; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .navSrc { flex: 0 0 18px; height: 18px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; background: #1d2b22; color: #8fd4a4; font-size: 10px; font-weight: 700; }
 .pDrawer .navSrc { flex-basis: 24px; height: 24px; font-size: 12px; }
+
+/* ---- removing sessions from the list (SessRows.tsx) */
+.navSessItem { position: relative; overflow: hidden; border-radius: var(--r-3); touch-action: pan-y; }
+.navSwipe { position: relative; z-index: 1; background: #14161b; border-radius: var(--r-3); transition: transform .18s ease-out; }
+.navSessItem.dragging .navSwipe { transition: none; }
+.navSwipeAct { position: absolute; right: 0; top: 0; bottom: 0; width: 88px; z-index: 0; border: 0; border-radius: 0 var(--r-3) var(--r-3) 0; background: #2e3647; color: var(--text); font-weight: 600; }
+.navSwipeAct:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
+/* the ×: on hover or focus, over the row's end (its badge) */
+.navX { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--r-2); display: none; align-items: center; justify-content: center; color: var(--muted); background: #232833; }
+.navX:hover { color: var(--text); background: #2b303c; }
+.navX:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
+.navSessItem:hover .navX, .navSessItem:focus-within .navX { display: inline-flex; }
+.navSessItem.swiped .navX, .navSessItem.dragging .navX, .navSessItem.asking .navX { display: none; }
+.navAsk { display: flex; flex-direction: column; gap: var(--sp-1); margin: 2px 0 var(--sp-1); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line2); border-radius: var(--r-3); background: #181b22; color: var(--text-2); }
+.navAskActs { display: flex; justify-content: space-between; gap: var(--sp-2); }
+.navClear { flex: 0 0 auto; padding: 1px 7px; border: 1px solid transparent; border-radius: var(--r-2); background: transparent; color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0; text-transform: none; font-weight: 500; }
+.navClear:hover { color: var(--text); border-color: var(--line2); }
+.navOlder { width: 100%; display: flex; align-items: center; gap: 6px; min-height: 30px; padding: var(--sp-1) var(--sp-3); border: 0; border-radius: var(--r-3); text-align: left; font-size: var(--fs-sm); color: var(--muted); }
+.navOlder:hover { color: var(--text); background: #1c1f26; }
+.navOlderCaret { width: 12px; font-size: 10px; }
+.navMenu { position: fixed; z-index: 75; min-width: 180px; padding: 4px; display: flex; flex-direction: column; background: #1d212a; border: 1px solid var(--line2); border-radius: var(--r-3); box-shadow: 0 12px 32px rgba(0, 0, 0, .5); }
+.navMenuItem { padding: 6px 10px; border: 0; border-radius: var(--r-2); text-align: left; background: transparent; color: var(--text); font-size: var(--fs-ui); }
+.navMenuItem:hover, .navMenuItem:focus { outline: none; background: #2a303c; }
+.navMenuItem.danger { color: #f0a0a6; background: transparent; font-weight: 400; border: 0; }
+.navMenuItem.danger:hover, .navMenuItem.danger:focus { background: rgba(166, 59, 67, .35); }
+.pDrawer .navSwipe { background: #14161b; }
+.pDrawer .navX { display: none; }
+.pDrawer .navMenuItem { min-height: 44px; font-size: var(--fs-body); }
+.pDrawer .navClear { font-size: var(--fs-sm); padding: 6px 10px; }
+.pDrawer .navOlder { min-height: 48px; font-size: var(--fs-md); }
+@media (prefers-reduced-motion: reduce) { .navSwipe { transition: none; } }

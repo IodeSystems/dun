@@ -3,7 +3,7 @@
 // their agents, as the desktop's rail and the phone's drawer list them.
 // Pure, built from the store's state, so it is tested.
 
-import { agentsOf, connKey, defaultAgentOf, splitLabel, winSessionKey, winTitle, type HostInfo } from "../hosts";
+import { agentsOf, connKey, defaultAgentOf, sessionKey, splitLabel, winSessionKey, winTitle, type HostInfo } from "../hosts";
 import { focusedOf } from "../phone/model";
 import { status, type Session, type Status } from "../session";
 import type { State, Win } from "../store";
@@ -18,6 +18,7 @@ export interface NavSession {
   title: string; // the session's title, else its folder's name
   win?: string; // its window, if it has one on the desk; none: closed, still running
   current: boolean; // its window is the focused one
+  at?: number; // its last activity (ms), from its host's log; unknown: never folded
 }
 
 export type NavWinKind = Exclude<Win["kind"], "session">;
@@ -51,7 +52,10 @@ export interface NavHost {
 }
 
 export interface NavModel {
-  sessions: NavSession[];
+  sessions: NavSession[]; // all of them, in the nav's order
+  listed: NavSession[]; // those listed one by one
+  older: NavSession[]; // those folded under "N older" (olderOf)
+  clearable: string[]; // the keys "Remove N" removes from the list: ended, or closed and idle
   windows: NavWin[];
   hosts: NavHost[];
   waiting: number; // sessions waiting on the person
@@ -62,13 +66,49 @@ const base = (p: string) => p.replace(/\/+$/, "").slice(p.replace(/\/+$/, "").la
 
 type NavState = Pick<State, "wins" | "layout" | "sessions" | "hosts" | "conns" | "host">;
 
+/** A closed idle session folds under "N older" after this long without activity. */
+export const OLDER_IDLE_MS = 3 * 86400_000;
+/** An ended one (with no window) after this long. */
+export const OLDER_ENDED_MS = 86400_000;
+
+/**
+ * Whether a session row folds under "N older" (docs/dun-acp.md "Removing
+ * sessions from the side bar"): only one with no window, idle for three
+ * days or ended for one, by its host's log. One working, waiting,
+ * reconnecting, shown or of unknown age is always listed.
+ */
+export function isOlder(n: NavSession, now: number): boolean {
+  if (n.win || n.at === undefined) return false;
+  if (n.status === "idle") return now - n.at > OLDER_IDLE_MS;
+  if (n.status === "ended") return now - n.at > OLDER_ENDED_MS;
+  return false;
+}
+
+/** Whether "Remove N" takes a session: ended, or closed and idle; never a window's, a working or a waiting one. */
+export function isClearable(n: NavSession): boolean {
+  return !n.win && (n.status === "ended" || n.status === "idle");
+}
+
+/** Each held session's last activity (ms) by key, from its host's logged sessions (recent.ts). */
+export function activityOf(logged: Record<string, Logged[]>): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const ls of Object.values(logged)) {
+    for (const l of ls) {
+      const t = Date.parse(l.updated);
+      if (!Number.isNaN(t)) m.set(sessionKey(l.host, l.agent, l.sessionId), t);
+    }
+  }
+  return m;
+}
+
 /**
  * The nav's sections. Sessions keep the order the desk took them in (a
  * list that reorders itself as agents start and stop working is hard to
  * click), with the ended ones last; the other windows are those on the
  * tiles, in the order they opened.
  */
-export function navModel(st: NavState): NavModel {
+export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, now = Date.now()): NavModel {
+  const at = activityOf(logged);
   const focused = focusedOf(st.layout);
   const shownIds = new Set(wm.leaves(st.layout.root).map((l) => l.tabs[l.active]));
   const winOf = new Map<string, string>();
@@ -76,7 +116,7 @@ export function navModel(st: NavState): NavModel {
 
   const sessions: NavSession[] = Object.entries(st.sessions).map(([key, s]) => {
     const win = winOf.get(key);
-    return { key, s, status: status(s), title: s.title?.trim() || base(s.cwd), win, current: !!win && win === focused };
+    return { key, s, status: status(s), title: s.title?.trim() || base(s.cwd), win, current: !!win && win === focused, at: at.get(key) };
   });
   sessions.sort((a, b) => Number(a.status === "ended") - Number(b.status === "ended"));
 
@@ -102,6 +142,9 @@ export function navModel(st: NavState): NavModel {
 
   return {
     sessions,
+    listed: sessions.filter((n) => !isOlder(n, now)),
+    older: sessions.filter((n) => isOlder(n, now)),
+    clearable: sessions.filter(isClearable).map((n) => n.key),
     windows,
     hosts,
     waiting: sessions.filter((x) => x.status === "waiting").length,

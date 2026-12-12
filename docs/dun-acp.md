@@ -2718,7 +2718,113 @@ component in both places; `Drawer.tsx`, the phone's; `nav.css`).
   swipe back, Back, Previous sessions, the overview and a round trip.
 
 Not yet: reordering or pinning sessions, renaming them, and a keyboard
-way into the nav other than Tab.
+way into the nav other than Tab. Removing a session from the list, the
+menu, the swipe and the older fold: Removing sessions from the side bar,
+below.
+
+### Removing sessions from the side bar (as built)
+
+Carl 2026-12-11: "How do I get rid of old sessions? They crowd my menu
+bar?"; "perhaps context menu on right click?"; "and a swipe left to
+archive (exposes a confirm button)". Code: `desk/src/nav/SessRows.tsx`
+(the rows, their question and menu, the swipe's pointer handling),
+`nav/swipe.ts` (the gesture, pure), `nav/model.ts` (`isOlder`,
+`isClearable`, `activityOf`), `store.ts` (`releaseSessions`,
+`restoreSessions`, the toast's button), `Toast.tsx`.
+
+- **One word: Remove.** The ×, the menu's **Remove from list**, the
+  swipe's **Remove** and the header's **Remove N** all do the same
+  non-destructive thing. "Archive" was not used: nothing is moved
+  anywhere, the session is simply no longer the desk's, and **End
+  session…** stays the only destructive action.
+- **What Remove does** (`store.releaseSessions`): the desk drops the
+  session and closes its windows, and tells its gateway it lets go
+  (`_dunacp/session/leave`, the pop-out's call). The saved desk no longer
+  keeps it, so a reload does not bring it back. A toast says "Removed
+  “title” from the list. Previous sessions… has it." with **Undo** for 6 s,
+  which makes it the desk's again in its old place in the list,
+  reattached (`session/load`), its window reopened if it had one.
+- **What the host does with it.** The gateway keeps a session it holds
+  until it is closed, the gateway restarts or its agent exits: a leave
+  only detaches this desk (`session.detach`). Nothing new was needed
+  there: the gateway already puts an idle session's agent to sleep after
+  `idleMinutes` (30 by default; `stopIdleProcs`) and wakes it on its next
+  use, so a released session costs a sleeping entry and its log. Its log
+  stays, so `/sessions` lists it and the desk shows it under **Previous
+  sessions** ("running · 3 min ago" while the gateway holds it); opening
+  it there is `session/load`, which reattaches it with its history. It
+  never shows under **Running elsewhere**: that lists dund's and an
+  agent's own sessions the gateway does not hold or log, and the dedupe
+  (`dundsessions.go`, `listed.go`) drops a dund or agent row whose id the
+  gateway holds or has a log of; a released one is the gateway's on both
+  counts. A turn that was running goes on, on the gateway.
+- **Exceptions.** One with nothing in it (the empty rule, Closing an
+  empty session) goes as closing its last window would: `close_empty`
+  deletes it, and Undo leaves it gone. An ended one is only forgotten by
+  the desk; there is nothing to tell its gateway.
+- **Asks first** only while it works or waits on the person: "It is
+  working. Remove it from the list? It keeps running on box; Previous
+  sessions… brings it back.", Cancel left, Remove right (primary). The
+  rest is undone with Undo instead of asked.
+- **End session…** is the session list's End: the same text, Cancel left,
+  **End session** right (danger), in the row; `store.endSession`.
+- **Where.**
+  - **×**: on a row's hover or focus, over the end of the row (its
+    badge), `aria-label` "Remove <title> from the list". Tab reaches it
+    after the row. Not in the phone's drawer (the swipe and the long press
+    are there).
+  - **The menu**: right-click, a long press (550 ms, touch), Shift+F10 or
+    the Menu key on a row, the collapsed rail's icons too: Open (Show),
+    Remove from list, End session…. ↑ ↓ Home End move, Enter picks, Esc
+    or Tab closes it and gives the row the focus back; a click outside
+    closes it. From the collapsed rail, End session… (and a Remove that
+    asks) expands the side bar to ask in the row.
+  - **The swipe** (touch, the drawer and the desktop's side bar): a
+    swipe left slides the row to show **Remove** on its right; a tap on it
+    removes. A tap anywhere else, a tap on the row or a swipe back closes
+    it; one row is open at a time; however long the swipe, it only shows
+    the button. The gesture is the row's only once it is clearly
+    sideways (more than 10 px, more sideways than up or down), so a
+    vertical drag scrolls the list. A leftward swipe on a session row is
+    the row's, not the drawer's (the row stops the drawer's handler); a
+    rightward one on a closed row, and any swipe elsewhere in the drawer,
+    stay the drawer's, which still closes on a swipe left there. With
+    reduced motion the row moves without the slide.
+  - **Remove N** in the Sessions header, when there are any: the ended
+    sessions and the closed (no window) idle ones; never one with a
+    window, working, waiting or reconnecting. With Undo.
+- **The older fold** (automatic, conservative): a session with no window
+  that has been idle for more than **3 days**, or ended more than **1
+  day** ago, by its log's last change on its host (`/sessions`'s
+  `updated`), folds under a collapsed **N older** row at the end of the
+  list (a click shows them; the collapsed rail leaves them out). Nothing
+  is removed by itself: a session still running is one the person may
+  come back to, and the fold only tidies; Remove N, which includes them,
+  is the one click that clears. A session whose age the desk does not
+  know (no log listed), one with a window, or one working, waiting or
+  reconnecting is never folded. Ended ones fold sooner because they can
+  do nothing more until opened again from Previous.
+- **Tests**: `desk/src/nav/swipe.test.ts` (the axis lock, which swipes
+  are the row's, the offset, where it settles, a long swipe only
+  showing), `nav/model.test.ts` (the fold's ages, Remove N's sessions),
+  `nav/remove.test.tsx` (the store: windows closed, leave told and no
+  session/close, the toast, Undo's order, reattach and window, an empty
+  one deleted, an ended one; the rows: the ×'s label, asking while
+  working, the row's click still opening, the menu by right-click,
+  Shift+F10 and the Menu key, its keys and focus, End asking Cancel left
+  and End session right, the swipe showing Remove and removing only on
+  its tap, one row open, a tap elsewhere and a swipe back closing, a
+  vertical move and a rightward swipe left to the list and the drawer).
+  Checked in headless Chrome against a gateway with the fake agent: four
+  sessions; the × on hover removing one (its window closed, the toast
+  with Undo); it under Previous sessions and not Running elsewhere,
+  reopened with its history; the menu by right-click, Esc returning the
+  focus, Shift+F10, End, Enter on End session… asking; Remove 2 after
+  closing two windows, Undo putting them back in place and reattached; a
+  removed one staying out after a reload; at 390x844 with touch, a
+  vertical drag not swiping, a long swipe left showing Remove without
+  removing and the drawer staying open, a tap on Remove removing, and a
+  swipe on the drawer's head still closing the drawer.
 
 ### No header bar (as built)
 
