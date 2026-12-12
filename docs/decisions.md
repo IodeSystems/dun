@@ -6947,3 +6947,73 @@ a short line the person sees, the full thing behind an expand.
   words. The cases are one table both clients run:
   `internal/tui/testdata/thinktitle.json` and
   `desk/src/tools/thinktitle.json`, `[{name, text, live, want}]`.
+
+## dun-acp: a direct path over WebRTC; the whole session moves; no TURN, no public STUN (Carl 2026-12-11)
+
+Carl: "I'm on the same wifi as my host, why must I go through relay?",
+then "why not any network accessible machine?". As built: docs/relay.md
+"As built (direct: WebRTC)"; the path order is in "The shortest path".
+
+- *WebRTC, because a page has no other way to reach a LAN address.* An
+  https page cannot open `ws://` to one (mixed content), and the host
+  has no certificate for its LAN address. A data channel is the
+  browser's only direct transport, and ICE tries every address both
+  sides have: LAN, VPN interfaces, public addresses, and the
+  server-reflexive one when STUN is configured.
+- *The data channel carries the same Noise tunnel; DTLS is only the
+  carrier.* There is no second authentication scheme to get right: the
+  host's `tunnel.Server` checks the device's static key against the
+  system's list, as on the relay. The channel is also bound to the
+  device whose tunnel carried the offer (`ServeAs`), so another member
+  cannot ride it.
+- *Signalling inside the tunnel* (`POST /_sys/rtc`), so the relay never
+  sees an address, and the DTLS fingerprints in the SDP are
+  authenticated by Noise. There is no trickle: the offer carries all
+  candidates, which is one round trip, and gathering is bounded at 2 to
+  3 s.
+- *Order: loopback, then WebRTC, then the relay. Start on whatever
+  connects first and move up in the background.* The relay is usually
+  up within one round trip; WebRTC takes 0.1 to 0.2 s more on a LAN and
+  is never waited for. Loopback still wins over WebRTC on the same
+  machine: it needs no ICE.
+- *The whole session moves, not stream by stream.* The session's
+  numbered, resent frames sit below every stream, so terminals, ACP
+  connections, browser video and requests carry on through a move. No
+  stream knows its transport, and none is left behind on the longer
+  path. That was already true for loopback, and a data channel is one
+  more `MsgSocket` for the same `HostTunnel.move`. Per-stream migration
+  would only add a second way for a stream to break.
+- *Fall back at once, retry with backoff.* A closed channel, ICE
+  "failed", or 3 s of ICE "disconnected" makes the tunnel reconnect
+  (loopback, else the relay), resuming the session there. WebRTC is
+  tried again after 5 s, doubling to 5 min. The relay channel is not
+  kept open beside the direct one: redialling it is one round trip, and
+  keeping it costs the relay a channel per device. (Measured on one box:
+  fallback in about 0.5 s, the terminal intact; back on WebRTC 4.5 s
+  later.)
+- *A network change renegotiates* with a new peer connection, rather
+  than `restartIce()` on the old one. The new channel replaces the old
+  through the same move, so there is one code path. If the old one dies
+  first, the fallback covers the gap.
+- *No TURN.* The relay already is the fallback, as TURN would be, and
+  TURN would mean a second relay that sees as much (sizes, timing,
+  addresses).
+- *No public STUN by default.* Google's (or anyone's) would see every
+  attempt and both sides' public addresses. The relay's own responder
+  (`serve --hostless --stun-addr`) tells its operator nothing new, so it
+  is the one `/relay/info` names. With none, host candidates only:
+  enough for a LAN, a VPN, and a host with a public address. For
+  app.dun it needs UDP 3478 opened on hz (hz configuration, Carl's
+  hz-admin code).
+- *Labels:* **local** (loopback), **direct · LAN/VPN/internet**
+  (WebRTC), **relayed**. Loopback's label was "direct" until WebRTC
+  came: "direct" now means across a network without the relay, and
+  "local" means this machine.
+- *Chrome 159 does not gate WebRTC by Local Network Access.* A public
+  https page reached a LAN address with both LNA permissions at
+  "prompt", with no prompt shown. So WebRTC covers the same-machine case
+  too, over the LAN address, when the loopback permission is not given.
+  Re-check when Chrome changes LNA.
+- *pion/webrtc* is MIT and used for data channels only. It costs about
+  6 MB in dun-acp (17.9 → 24.2 MB, a development build) and nothing in
+  `dun`.

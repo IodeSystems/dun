@@ -28,6 +28,7 @@ import (
 	"github.com/iodesystems/dun/internal/hostlink"
 	"github.com/iodesystems/dun/internal/pairing"
 	"github.com/iodesystems/dun/internal/relay"
+	"github.com/iodesystems/dun/internal/rtcpath"
 	"github.com/iodesystems/dun/internal/update"
 )
 
@@ -49,11 +50,14 @@ const usage = `dun-acp: a desk of ACP agents on many hosts.
       anywhere through an end-to-end encrypted tunnel (docs/relay.md).
       It also listens on loopback (--direct-port, default any free
       port; -1: off), so a browser on this machine reaches it past the
-      relay: the same tunnel, members only.
+      relay, and answers WebRTC offers inside the tunnel (--webrtc,
+      default on; --stun URL, default the relay's), so a browser on any
+      network it shares with the host (LAN, VPN) reaches it directly:
+      the same tunnel, members only.
   dun-acp serve --hostless [--addr 127.0.0.1:7477] [--public-url URL] [--desk DIR]
                 [--metrics-token-file FILE] [--origin URL]...
                 [--invite-key PUB]... [--invite-keys-file FILE] [--state DIR]
-                [--mail-config FILE] [--dev-mail-log]
+                [--mail-config FILE] [--dev-mail-log] [--stun-addr :3478]
       Run the app with no host of its own: the desk and the relay
       (mailboxes, pairing) at /relay/..., /install.sh for new hosts,
       /healthz, and /metrics (with a bearer token). It holds no keys and
@@ -62,7 +66,9 @@ const usage = `dun-acp: a desk of ACP agents on many hosts.
       invite-only: only systems that redeemed an invite signed with it use
       it; its admissions are kept in --state (default relay/ in the home).
       Its mail settings (mail.json in --state, or --mail-config: SendGrid)
-      let it confirm users' emails (docs/relay.md "Users").
+      let it confirm users' emails (docs/relay.md "Users"). With
+      --stun-addr it answers STUN binding requests there, for the WebRTC
+      path past NAT, and /relay/info names it.
   dun-acp relay keygen | invite | revoke | user set|show | systems
       The operator's invites, revocations and users for an invite-only
       relay, from the operator's own machine (dun-acp relay help).
@@ -204,6 +210,11 @@ func serve(dir string, args []string) error {
 	metricsTokenFile := fs.String("metrics-token-file", "", "--hostless: a file holding the bearer token /metrics requires (no file: /metrics is off)")
 	relayURL := fs.String("relay", "", "dial this relay as a host of its system (default: the relay it was paired through; \"off\": none)")
 	directPort := fs.Int("direct-port", 0, "with a relay: the loopback port this machine's browsers reach the host on directly, past the relay (0: any free port; -1: off)")
+	webrtc := fs.Bool("webrtc", true, "with a relay: let the system's devices reach this host directly over WebRTC on any network they share (LAN, VPN, the internet with STUN), past the relay; signalled inside the tunnel")
+	var stunURLs, stunAdvertise []string
+	fs.Var((*multi)(&stunURLs), "stun", "with a relay: a STUN server (stun:host:port) for the WebRTC path; repeatable (default: the relay's, from /relay/info; none: host candidates only)")
+	stunAddr := fs.String("stun-addr", "", "--hostless: answer STUN binding requests on this UDP address (e.g. :3478), and tell devices and hosts to use it (/relay/info)")
+	fs.Var((*multi)(&stunAdvertise), "stun-url", "--hostless: a STUN server /relay/info names instead of stun:<public host>:<--stun-addr's port>; repeatable")
 	var inviteKeys multi
 	fs.Var(&inviteKeys, "invite-key", "--hostless: an operator's invite public key (dun-acp relay keygen); with any, the relay is invite-only; repeatable")
 	inviteKeysFile := fs.String("invite-keys-file", "", "--hostless: a file of invite public keys, one a line (# comments); with any, the relay is invite-only")
@@ -224,7 +235,7 @@ func serve(dir string, args []string) error {
 		if inv.mailConfig == "" {
 			inv.mailConfig = filepath.Join(inv.state, relay.MailConfigFile)
 		}
-		return serveHostless(dir, *addr, *desk, origins, *publicURL, *metricsTokenFile, inv, sink)
+		return serveHostless(dir, *addr, *desk, origins, *publicURL, *metricsTokenFile, inv, sink, stunOpts{addr: *stunAddr, urls: stunAdvertise})
 	}
 	if err := oc.Check(); err != nil {
 		return err
@@ -311,7 +322,7 @@ func serve(dir string, args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := startLink(ctx, dir, *relayURL, selfURL(ln.Addr()), tok, *directPort, origins); err != nil {
+	if err := startLink(ctx, dir, *relayURL, selfURL(ln.Addr()), tok, linkOpts{directPort: *directPort, origins: origins, webrtc: *webrtc, stun: stunURLs}); err != nil {
 		return err
 	}
 	errc := make(chan error, 1)
@@ -382,7 +393,15 @@ func hosts(dir string) error {
 }
 
 // startLink dials the host's relay when it is in a system (hostlink).
-func startLink(ctx context.Context, dir, relayURL, self, token string, directPort int, origins []string) error {
+// linkOpts are serve's flags for the host's relay link.
+type linkOpts struct {
+	directPort int
+	origins    []string
+	webrtc     bool
+	stun       []string
+}
+
+func startLink(ctx context.Context, dir, relayURL, self, token string, o linkOpts) error {
 	if relayURL == "off" {
 		return nil
 	}
@@ -405,7 +424,7 @@ func startLink(ctx context.Context, dir, relayURL, self, token string, directPor
 		return nil
 	}
 	l := &hostlink.Link{Host: h, Relay: relayURL, Gateway: self, Token: token, Logf: log.Printf,
-		DirectPort: directPort, Origins: origins, Version: version, Release: released()}
+		DirectPort: o.directPort, Origins: o.origins, NoWebRTC: !o.webrtc, STUN: o.stun, Version: version, Release: released()}
 	go func() { _ = l.Run(ctx) }()
 	return nil
 }
@@ -448,8 +467,29 @@ func (o inviteOpts) load() ([]ed25519.PublicKey, error) {
 	return out, nil
 }
 
-func serveHostless(dir, addr, desk string, origins []string, publicURL, metricsTokenFile string, inv inviteOpts, sink bugreport.Sink) error {
+// stunOpts are serve --hostless's STUN flags.
+type stunOpts struct {
+	addr string
+	urls []string
+}
+
+func serveHostless(dir, addr, desk string, origins []string, publicURL, metricsTokenFile string, inv inviteOpts, sink bugreport.Sink, so stunOpts) error {
 	rs := relay.New(log.Printf)
+	rs.STUN = so.urls
+	if so.addr != "" {
+		pc, err := net.ListenPacket("udp", so.addr)
+		if err != nil {
+			return fmt.Errorf("--stun-addr: %w", err)
+		}
+		defer pc.Close()
+		rs.STUNPort = pc.LocalAddr().(*net.UDPAddr).Port
+		go func() {
+			if err := rtcpath.ServeSTUN(pc); err != nil {
+				log.Printf("dun-acp: the STUN responder stopped: %v", err)
+			}
+		}()
+		log.Printf("dun-acp: answering STUN binding requests on udp %s (the WebRTC path's server-reflexive candidates)", pc.LocalAddr())
+	}
 	keys, err := inv.load()
 	if err != nil {
 		return err

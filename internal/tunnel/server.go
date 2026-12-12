@@ -60,13 +60,28 @@ func newSessionID() string {
 // Serve runs the handshake on c and attaches it to its session. It
 // returns once the session has the transport (or the handshake failed, c
 // closed).
-func (sv *Server) Serve(c Conn) error {
+func (sv *Server) Serve(c Conn) error { return sv.serve(c, nil) }
+
+// ServeAs is Serve for a transport set up on a device's behalf (a WebRTC
+// data channel it asked for inside its tunnel): only that device (its
+// static key, want) may complete the handshake on it, on top of Allow.
+func (sv *Server) ServeAs(c Conn, want []byte) error {
+	if len(want) == 0 {
+		return errors.New("tunnel: ServeAs with no device")
+	}
+	return sv.serve(c, want)
+}
+
+func (sv *Server) serve(c Conn, want []byte) error {
 	var resume *Mux
 	var welcome Welcome
 	var peerRecv uint64
 	t, err := Respond(c, RespConfig{Static: sv.Static, Accept: func(peer, payload []byte) ([]byte, error) {
 		if sv.Allow == nil || !sv.Allow(peer) {
 			return nil, errors.New("tunnel: not a device of this system")
+		}
+		if want != nil && subtle.ConstantTimeCompare(want, peer) != 1 {
+			return nil, errors.New("tunnel: another device than the one this transport was set up for")
 		}
 		var h Hello
 		if err := json.Unmarshal(payload, &h); err != nil || h.V != Version {

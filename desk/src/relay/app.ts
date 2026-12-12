@@ -15,6 +15,8 @@ import { admission, confirmCode, drop, redeem, seen as relaySeen, sendCode, vouc
 import { b64, equal, fromB64, type Bytes } from "./bytes";
 import { relaySystemID, verifyList, type Entry } from "./system";
 import { HostTunnel, TunnelSocket, tunnelFetch, type TunnelCause, type TunnelPath, type TunnelState } from "./tunnel";
+import { openRTC, supported as rtcSupported, type RTCAnswer, type RTCOffer } from "./rtc";
+import { afterAttempt, afterDrop, afterNetworkChange, freshRTC, idleRTC, rtcBackoff, rtcWhyNot, type NetKind, type RTCView } from "./pathplan";
 import { watchSocket } from "../debug/instrument";
 
 /** What the app knows of a host's direct path on this machine (docs/relay.md "As built (direct: loopback)"). */
@@ -40,7 +42,12 @@ export interface HostView {
   why: string;
   /** The path the host's frames take now. */
   path: TunnelPath;
+  /** The loopback path (this machine). */
   direct: DirectView;
+  /** The WebRTC path (any network both are on: LAN, VPN, internet). */
+  rtc: RTCView;
+  /** The host announced WebRTC (/_sys/paths). */
+  rtcOffered: boolean;
   /** The last handshake's time per path (ms). */
   handshakeMs: Partial<Record<TunnelPath, number>>;
   /** The person prefers the relay for this host (kept in this browser). */
@@ -100,6 +107,8 @@ export interface HostlessState {
    * loopback goes through.
    */
   loopback: "unknown" | "granted" | "prompt" | "denied" | "unsupported";
+  /** The STUN servers for the WebRTC path: the relay's (/relay/info), or this browser's own (STUN_KEY); none: host candidates only. */
+  stun: string[];
 }
 
 let st: HostlessState = {
@@ -120,6 +129,7 @@ let st: HostlessState = {
   seen: {},
   relayStarted: 0,
   loopback: "unknown",
+  stun: [],
 };
 const subs = new Set<() => void>();
 const set = (p: Partial<HostlessState>) => {
@@ -161,6 +171,7 @@ export async function detect(): Promise<boolean> {
       release: j?.release === true,
       latest: typeof j?.latest === "string" ? j.latest : "",
       invite: j?.invite === true,
+      stun: Array.isArray(j?.stun) ? j.stun.filter((u: unknown) => typeof u === "string" && /^stuns?:/.test(u)).slice(0, 4) : [],
     });
   } catch {
     set({ on: false });
@@ -422,7 +433,7 @@ export async function forget() {
 
 const tunnels = new Map<string, HostTunnel>(); // by mailbox
 
-// ---- the direct path (docs/relay.md "As built (direct: loopback)")
+// ---- the direct paths (docs/relay.md "As built (direct: loopback)", "As built (direct: WebRTC)")
 
 const DIRECT_KEY = "dun-acp.hostless.direct."; // + mailbox: the host's announced loopback address
 const PREFER_KEY = "dun-acp.hostless.prefer."; // + mailbox: "relay" when the person prefers it
@@ -489,6 +500,85 @@ function idleDirect(h: HostView): Pick<DirectView, "state" | "why"> {
 
 function refreshIdle(mailbox: string) {
   patchHost(mailbox, (h) => (h.path === "direct" && h.state === "open" ? {} : { direct: { ...h.direct, ...idleDirect(h) } }));
+  patchHost(mailbox, (h) => (h.path === "webrtc" && h.state === "open" ? {} : { rtc: { ...h.rtc, ...idleRTC({ path: h.path, preferRelay: h.preferRelay, offered: h.rtcOffered, supported: rtcSupported(), rtc: h.rtc }) } }));
+}
+
+const STUN_KEY = "dun-acp.hostless.stun"; // this browser's own STUN servers (a JSON list), past the relay's
+
+/** The STUN servers the WebRTC path uses: this browser's own if set, else the relay's. */
+export function stunServers(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(STUN_KEY) ?? "null");
+    if (Array.isArray(v)) return v.filter((u) => typeof u === "string" && /^stuns?:/.test(u)).slice(0, 4);
+  } catch {
+    /* not set */
+  }
+  return st.stun;
+}
+
+const rtcKinds = new Map<string, NetKind>(); // the last WebRTC pair's network, by mailbox
+const rtcRetry = new Map<string, ReturnType<typeof setTimeout>>(); // the next attempt after a failure, by mailbox
+const patchRTC = (mailbox: string, f: (v: RTCView) => RTCView) => patchHost(mailbox, (h) => ({ rtc: f(h.rtc) }));
+
+/** Tries again after the backoff (a failed attempt, a dropped path). */
+function scheduleRTC(mailbox: string) {
+  clearTimeout(rtcRetry.get(mailbox));
+  const h = st.hosts.find((x) => x.ref.mailbox === mailbox);
+  if (!h || h.preferRelay || !h.rtcOffered) return;
+  rtcRetry.set(
+    mailbox,
+    setTimeout(() => void probeRTC(mailbox), rtcBackoff(h.rtc.fails) + 50),
+  );
+}
+
+/**
+ * Tries a host's WebRTC path if it may be tried now: the offer goes through
+ * the host's tunnel (its current path), and the session moves onto the
+ * channel once it is up. asked: the person clicked (past the backoff).
+ * again: renegotiate though it is on WebRTC (the network changed).
+ */
+async function probeRTC(mailbox: string, asked = false, again = false): Promise<string | null> {
+  const t = tunnels.get(mailbox);
+  const h = st.hosts.find((x) => x.ref.mailbox === mailbox);
+  if (!t || !h) return "no such host";
+  const not = rtcWhyNot({ open: t.state === "open", path: again && t.path === "webrtc" ? "relay" : t.path, preferRelay: h.preferRelay, offered: h.rtcOffered, supported: rtcSupported(), rtc: h.rtc, now: Date.now() }, asked);
+  if (not) return not;
+  clearTimeout(rtcRetry.get(mailbox));
+  patchRTC(mailbox, (v) => ({ ...v, state: "trying", why: "", at: Date.now() }));
+  const why = await t.tryRTC(
+    async () => {
+      const sock = await openRTC({
+        stun: stunServers(),
+        signal: async (o: RTCOffer): Promise<RTCAnswer> => {
+          const r = await tunnelFetch(t, "/_sys/rtc", { method: "POST", body: JSON.stringify(o), headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(10000) });
+          const j = await r.json();
+          if (!r.ok) throw new Error(j?.error || `the host answered ${r.status}`);
+          return j;
+        },
+      });
+      rtcKinds.set(mailbox, sock.kind);
+      return sock;
+    },
+    undefined,
+    again,
+  );
+  if (why === "busy") patchRTC(mailbox, (v) => ({ ...v, state: v.state === "trying" ? "untried" : v.state }));
+  return why;
+}
+
+/** The network changed (Wi-Fi to another, a VPN up or down): find the shortest path again. */
+function networkChanged() {
+  fails.clear();
+  for (const [mb, t] of tunnels) {
+    patchRTC(mb, afterNetworkChange);
+    if (t.state !== "open") continue;
+    // On WebRTC, a new negotiation (the ICE restart): its channel replaces
+    // the old once up, and if the old goes first the tunnel falls back.
+    if (t.path === "webrtc") void probeRTC(mb, true, true);
+    else void probe(mb).then((why) => {
+      if (why !== null && t.path === "relay") void probeRTC(mb);
+    });
+  }
 }
 
 function pageOnLoopback(): boolean {
@@ -529,16 +619,18 @@ async function learnPaths(mailbox: string) {
     const r = await tunnelFetch(t, "/_sys/paths", { signal: AbortSignal.timeout(8000) });
     if (r.status === 404) return patchHost(mailbox, () => ({ old: true })); // an older host: no direct path
     if (!r.ok) return;
-    const j: { loopback?: Loopback; version?: string; release?: boolean; os?: string } = await r.json();
+    const j: { loopback?: Loopback; version?: string; release?: boolean; os?: string; webrtc?: { v: number } } = await r.json();
     if (j.os) localStorage.setItem(OS_KEY + mailbox, j.os);
     const lb = j.loopback && Number.isInteger(j.loopback.port) && typeof j.loopback.nonce === "string" ? { port: j.loopback.port, nonce: j.loopback.nonce, hosts: j.loopback.hosts } : null;
     if (lb) localStorage.setItem(DIRECT_KEY + mailbox, JSON.stringify(lb));
     else localStorage.removeItem(DIRECT_KEY + mailbox);
     const addr = loopbackURL(lb);
     if (addr !== st.hosts.find((h) => h.ref.mailbox === mailbox)?.direct.addr) fails.delete(mailbox); // a new address: try it now
-    patchHost(mailbox, (h) => ({ version: j.version ?? "", release: j.release === true, os: j.os || h.os, old: false, direct: { ...h.direct, addr, ...(addr !== h.direct.addr ? { state: "untried" as const, why: "" } : {}) } }));
+    patchHost(mailbox, (h) => ({ version: j.version ?? "", release: j.release === true, os: j.os || h.os, old: false, rtcOffered: j.webrtc?.v === 1, direct: { ...h.direct, addr, ...(addr !== h.direct.addr ? { state: "untried" as const, why: "" } : {}) } }));
     refreshIdle(mailbox);
-    void probe(mailbox);
+    // Loopback first (the shortest); WebRTC when it is not to be had.
+    const why = await probe(mailbox);
+    if (why !== null && t.path !== "direct") void probeRTC(mailbox);
   } catch {
     /* next time the tunnel opens */
   }
@@ -557,10 +649,15 @@ async function probe(mailbox: string, asked = false): Promise<string | null> {
   return t.tryDirect(addr, asked ? 60000 : undefined);
 }
 
-/** Tries every host's direct path that may be tried now (a timer, the page shown again, the network changed). */
+/** Tries every host's shorter paths that may be tried now (a timer, the page shown again, the network changed). */
 function probeAll(reset = false) {
   if (reset) fails.clear();
-  for (const [mb, t] of tunnels) if (t.state === "open" && t.path === "relay") void probe(mb);
+  for (const [mb, t] of tunnels) {
+    if (t.state !== "open" || t.path === "direct") continue;
+    void probe(mb).then((why) => {
+      if (why !== null && t.path === "relay") void probeRTC(mb);
+    });
+  }
 }
 
 let probing: ReturnType<typeof setInterval> | undefined;
@@ -572,7 +669,8 @@ function startProbing() {
     if (st.hosts.some((h) => h.state !== "open") || st.sys?.notices?.length) void refreshSeen();
   }, 30000);
   document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && probeAll(true));
-  window.addEventListener("online", () => probeAll(true));
+  window.addEventListener("online", networkChanged);
+  (navigator as any).connection?.addEventListener?.("change", networkChanged);
 }
 
 /** The dialog's "Try direct again": a person's click, so the browser may ask them. */
@@ -580,8 +678,13 @@ export async function tryDirectAgain(mailbox: string): Promise<string | null> {
   fails.delete(mailbox);
   const t = tunnels.get(mailbox);
   if (t && t.state === "open" && t.path === "relay") void learnPaths(mailbox); // the host may have a new address
-  const why = await probe(mailbox, true);
-  if (st.loopback !== "unsupported") await recheckPermission();
+  const h = st.hosts.find((x) => x.ref.mailbox === mailbox);
+  let why = h?.direct.addr ? await probe(mailbox, true) : "no loopback address";
+  if (st.loopback !== "unsupported" && h?.direct.addr) await recheckPermission();
+  if (why !== null && t && t.path !== "direct") {
+    const rtcWhy = await probeRTC(mailbox, true);
+    why = rtcWhy === null || t.path === "webrtc" ? null : rtcWhy;
+  }
   return why;
 }
 
@@ -602,10 +705,14 @@ export async function setPreferRelay(mailbox: string, on: boolean) {
   refreshIdle(mailbox);
   const t = tunnels.get(mailbox);
   if (!t) return;
-  if (on && t.path === "direct") await t.toRelay();
+  if (on) {
+    clearTimeout(rtcRetry.get(mailbox));
+    if (t.path !== "relay") await t.toRelay();
+  }
   if (!on) {
     fails.delete(mailbox);
-    await probe(mailbox);
+    patchRTC(mailbox, (v) => ({ ...v, fails: 0 }));
+    if ((await probe(mailbox)) !== null && t.path === "relay") await probeRTC(mailbox);
   }
 }
 
@@ -642,6 +749,8 @@ async function connectHosts() {
           why: t?.why ?? "",
           path: t?.path ?? "relay",
           direct: { addr, state: "untried", why: "", at: 0 },
+          rtc: freshRTC(),
+          rtcOffered: false,
           handshakeMs: {},
           preferRelay,
           version: "",
@@ -673,14 +782,28 @@ async function connectHosts() {
           } else if (tt?.path === "direct") {
             // The direct path dropped: the tunnel goes back to the relay.
             patchDirect(mb, { state: "failed", why: why || "the direct connection dropped", at: Date.now() });
+          } else if (tt?.path === "webrtc") {
+            // The WebRTC path dropped: the tunnel falls back (loopback, else
+            // the relay) and the session resumes there; WebRTC is tried
+            // again after the backoff.
+            patchRTC(mb, (v) => afterDrop(v, why ?? "", Date.now()));
+            scheduleRTC(mb);
           }
         },
         onPath: (p, attempt) => {
           const tt = tunnels.get(mb);
           patchHost(mb, () => ({ path: p, handshakeMs: { ...(tt?.handshakeMs ?? {}) } }));
+          if (attempt?.path === "webrtc") {
+            patchRTC(mb, (v) => afterAttempt(v, attempt, Date.now(), rtcKinds.get(mb) ?? ""));
+            if (!attempt.ok) scheduleRTC(mb);
+            refreshIdle(mb);
+            return;
+          }
           if (attempt?.ok) {
             fails.delete(mb);
             patchDirect(mb, { state: "connected", why: "", at: Date.now() });
+            clearTimeout(rtcRetry.get(mb));
+            refreshIdle(mb); // WebRTC stands by
           } else if (attempt) {
             fails.set(mb, (fails.get(mb) ?? 0) + 1);
             const why = st.loopback === "denied" ? BLOCKED_WHY : attempt.why;

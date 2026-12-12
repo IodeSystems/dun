@@ -53,7 +53,7 @@ export interface Request {
   error?: string;
 }
 
-export type SockKind = "ws" | "tunnel-ws" | "relay" | "direct";
+export type SockKind = "ws" | "tunnel-ws" | "relay" | "direct" | "webrtc";
 
 export interface SockEvent {
   t: number;
@@ -84,6 +84,8 @@ export interface TunnelStat {
   path: string;
   why: string;
   direct: string;
+  /** The WebRTC path: its state, the network it runs over, why not ("failed: ICE failed …"). */
+  webrtc: string;
   handshakeMs: Record<string, number>;
   changes: number;
 }
@@ -259,12 +261,13 @@ export class Recorder {
     this.gen++;
   }
 
-  tunnel(label: string, v: { state: string; path: string; why: string; direct: string; handshakeMs: Record<string, number> }) {
+  tunnel(label: string, v: { state: string; path: string; why: string; direct: string; webrtc?: string; handshakeMs: Record<string, number> }) {
     const old = this.tunnels.get(label);
     const why = redactText(v.why, 200);
-    if (old && old.state === v.state && old.path === v.path && old.why === why && old.direct === v.direct) return;
-    this.tunnels.set(label, { label, ...v, why, changes: (old?.changes ?? -1) + 1 });
-    this.sockEvents.push({ t: this.now(), kind: v.path === "direct" ? "direct" : "relay", url: `tunnel ${label}`, event: v.state === "open" ? "open" : "close", reason: `${v.state} via ${v.path}${why ? ": " + why : ""}${v.direct ? ` (direct: ${v.direct})` : ""}` });
+    const webrtc = redactText(v.webrtc ?? "", 200);
+    if (old && old.state === v.state && old.path === v.path && old.why === why && old.direct === v.direct && old.webrtc === webrtc) return;
+    this.tunnels.set(label, { label, ...v, why, webrtc, changes: (old?.changes ?? -1) + 1 });
+    this.sockEvents.push({ t: this.now(), kind: v.path === "direct" ? "direct" : v.path === "webrtc" ? "webrtc" : "relay", url: `tunnel ${label}`, event: v.state === "open" ? "open" : "close", reason: `${v.state} via ${v.path}${why ? ": " + why : ""}${v.direct ? ` (loopback: ${v.direct})` : ""}${webrtc ? ` (webrtc: ${webrtc})` : ""}` });
     this.gen++;
   }
 

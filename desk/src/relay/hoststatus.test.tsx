@@ -29,6 +29,8 @@ function view(p: Partial<HostView> = {}): HostView {
     why: "",
     path: "relay",
     direct: { addr: "", state: "none", why: "", at: 0 },
+    rtc: { state: "none", why: "", kind: "", at: 0, fails: 0, ms: 0 },
+    rtcOffered: false,
     handshakeMs: {},
     preferRelay: false,
     version: "",

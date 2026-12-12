@@ -16,6 +16,7 @@ import { Boundary } from "./debug/Boundary";
 import { buildReport, context } from "./debug/report";
 import { startShare } from "./debug/share";
 import { startErrorReports } from "./debug/reports";
+import { rtcWords } from "./relay/pathplan";
 
 startChime();
 // The dun-acp serving this desk: the app's own (hostless), else this
@@ -49,7 +50,7 @@ context.get = () => {
   };
 };
 hostless.subscribe(() => {
-  for (const h of hostless.get().hosts) rec.tunnel(h.label, { state: h.state, path: h.path, why: h.why, direct: h.direct.state, handshakeMs: h.handshakeMs as Record<string, number> });
+  for (const h of hostless.get().hosts) rec.tunnel(h.label, { state: h.state, path: h.path, why: h.why, direct: h.direct.state, webrtc: rtcWords(h.rtc), handshakeMs: h.handshakeMs as Record<string, number> });
 });
 if (!store.popoutId) startShare();
 // The recorder from the browser's console: dunDebug.report() is what the

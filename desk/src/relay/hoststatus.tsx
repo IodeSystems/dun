@@ -11,6 +11,7 @@ import * as store from "../store";
 import * as app from "./app";
 import { fromB64, equal } from "./bytes";
 import { verifyList, type Member } from "./system";
+import { kindWords } from "./pathplan";
 import { hostStatus, lastSeenWords, type CommandLine, type Fix, type HostStatus } from "./status";
 
 // ---- what is known of a host, as a status
@@ -271,8 +272,9 @@ function HostInfoView({ host }: { host: string }) {
             <dd className="mono sysRelayID">{view.ref.mailbox}</dd>
             <dt>Path</dt>
             <dd>
-              {view.state === "open" ? (view.path === "direct" ? "direct, on this machine" : "through the relay") : "none"}
-              {view.direct.state === "failed" || view.direct.state === "blocked" ? `; direct ${view.direct.state}${view.direct.why ? ": " + view.direct.why : ""}` : ""}
+              {view.state === "open" ? (view.path === "direct" ? "local, on this machine (loopback)" : view.path === "webrtc" ? `direct over WebRTC${view.rtc.kind ? " (" + kindWords(view.rtc.kind) + ")" : ""}` : "through the relay") : "none"}
+              {view.direct.state === "failed" || view.direct.state === "blocked" ? `; loopback ${view.direct.state}${view.direct.why ? ": " + view.direct.why : ""}` : ""}
+              {view.path !== "webrtc" && view.rtc.state === "failed" ? `; WebRTC failed${view.rtc.why ? ": " + view.rtc.why : ""}` : ""}
             </dd>
           </>
         )}
