@@ -31,7 +31,7 @@ func jobs(race bool) []job {
 		}
 		js = append(js, crossJobs(sfx, extra)...)
 	}
-	return append(js, updateJob(), fakeDunJob(), fakeDunCheckoutJob(), fakeDunGoInstallJob(), detectJob(), fakeToolJob())
+	return append(js, updateJob(), fakeDunJob(), fakeDunCheckoutJob(), fakeDunGoInstallJob(), detectJob(), fakeToolJob(), oldDunJob())
 }
 
 func raceSuffixes(race bool) []string {

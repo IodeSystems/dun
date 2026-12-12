@@ -5975,10 +5975,13 @@ case. (docs/relay.md "What the desk is told".)
   sent to the user's dund whichever dun it runs: it moves to the new file
   at its next quiet moment.
 - **Fixtures are built by make, not by the tests.** The tests need a real
-  release build's build info; `make test-fixtures` (a dependency of test,
-  test-changed and test-pkg) builds `internal/acpgw/testdata/fakedun` as
-  release v0.19.0 and v0.20.3 and as a source build. A missing fixture
-  skips the test, except in CI.
+  release build's build info; tools/testfixtures' `oldDunJob` builds a
+  small dun from before `dun update` as release v0.19.0 and v0.20.3 and
+  as a source build (`acpgw-olddun-*`), found with `internal/testfixture`.
+- **A refresh's staleness check and its change are one step.** Checked
+  apart (as before), an older refresh that passed the check could mark
+  gone what a newer one had just served; the extra re-detections made it
+  likelier, so `RefreshAgents` holds `detection.apply` across both.
 
 ## dun-acp: the desk's look is a type, spacing and colour scale, and calm (Carl 2026-12-11)
 

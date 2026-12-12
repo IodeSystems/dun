@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/iodesystems/dun/internal/fsutil"
@@ -86,9 +87,12 @@ type detection struct {
 	// settling is closed when the look at changed files that is running
 	// (recheckFiles) is done: one at a time, the others wait for it.
 	settling chan struct{}
-	seq      uint64 // refreshes started; each takes the next number
-	stored   uint64 // the number of the refresh rows came from
-	install  InstallStatus
+	// apply makes a refresh's staleness check and its change to the
+	// served set one step (RefreshAgents).
+	apply   sync.Mutex
+	seq     uint64 // refreshes started; each takes the next number
+	stored  uint64 // the number of the refresh rows came from
+	install InstallStatus
 }
 
 // InstallStatus is an install of the managed dun from the desk.
@@ -172,7 +176,12 @@ func (s *Server) RefreshAgents(ctx context.Context, retry bool) []Detected {
 
 	// Refreshes overlap (a periodic one, the desk's, the one after an
 	// install): one that started earlier and finishes later must not put
-	// back what it saw before the newer one's change.
+	// back what it saw before the newer one's change. The check and the
+	// change are one step (det.apply): checked apart, an older refresh
+	// that passed the check could mark gone what a newer one had just
+	// added (the managed dun, right after its install).
+	det.apply.Lock()
+	defer det.apply.Unlock()
 	s.dmu.Lock()
 	stale := seq < det.stored
 	s.dmu.Unlock()

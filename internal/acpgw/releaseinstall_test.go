@@ -11,26 +11,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/dun/internal/testfixture"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/internal/update"
 	"github.com/iodesystems/dun/internal/update/updatetest"
 )
 
-// fixture is make test-fixtures' binary name (testdata/bin): the tests
-// build none. Missing, the test skips (fails in CI, where make test made
-// them).
+// fixture is tools/testfixtures' old release dun (oldDunJob): "dun-v0.19.0",
+// "dun-v0.20.3" (release builds) or "dun-source". The tests build none.
 func fixture(t *testing.T, name string) string {
 	t.Helper()
-	p, err := filepath.Abs(filepath.Join("testdata", "bin", name))
-	if err != nil {
-		t.Fatal(err)
+	if name == "dun-source" {
+		name = "dun-src"
 	}
-	if _, err := os.Stat(p); err != nil {
-		if os.Getenv("CI") != "" {
-			t.Fatalf("%s: make test-fixtures did not run", p)
-		}
-		t.Skipf("%s missing: run make test-fixtures (tests build no binaries)", p)
-	}
-	return p
+	return testfixture.Path(t, "acpgw-old"+name)
 }
 
 // place copies fixture src to dir/name with mode and returns its path.
@@ -129,13 +123,7 @@ func TestReleaseInstallOverAnOldDun(t *testing.T) {
 		ran:     func(_ string, r SelfUpdateRun) { ran <- r }})
 	wait := func() SelfUpdateRun {
 		t.Helper()
-		select {
-		case r := <-ran:
-			return r
-		case <-time.After(60 * time.Second):
-			t.Fatal("the update did not finish")
-		}
-		return SelfUpdateRun{}
+		return testwait.Recv(t, "the update's end", 60*time.Second, ran)
 	}
 
 	ans, code, raw := updatesOf(t, g, "POST", "/updates/check", "")
