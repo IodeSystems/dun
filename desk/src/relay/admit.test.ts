@@ -12,12 +12,12 @@ import { existsSync, mkdtempSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { admission, admittedBytes, checkInvite, normalizeInvite, pairAuthBytes, redeem, redeemBytes, redeemUserBytes, RelayRefused, verifyBytes, vouch, vouchBytes } from "./admit";
+import { admission, admittedBytes, checkInvite, dropBytes, normalizeInvite, pairAuthBytes, redeem, redeemBytes, redeemUserBytes, RelayRefused, seenBytes, verifyBytes, vouch, vouchBytes } from "./admit";
 import { hex, sha256 } from "./bytes";
 import { generate } from "./devkey";
 import { createSystem, hostsOf, issuerPending, type SysCall } from "./flows";
 import { issue } from "./pair";
-import { hotp, relaySystemID, totpCounter, verifyList } from "./system";
+import { hotp, mailboxID, relaySystemID, totpCounter, verifyList } from "./system";
 import { HostTunnel, tunnelFetch } from "./tunnel";
 import { b64 } from "./bytes";
 
@@ -38,6 +38,9 @@ describe("the bytes a device signs to the relay", () => {
     expect(hex(await sha256(admittedBytes(sys, key, 1765400000123)))).toBe("10d282d1559385008e1e71ab9ff12c177289943074d5569980f1d25de04bc63f");
     expect(hex(await sha256(verifyBytes(sys, key, 1765400000123, "send", "pat@example.com", "Pat Ö", "")))).toBe("a77c74f8a6e394d971833d9886c15e7a1d72cf59e242c9eec9a8340c277babf9");
     expect(hex(await sha256(verifyBytes(sys, key, 1765400000123, "confirm", "", "", "012345")))).toBe("3b3600cf0629e45865a773d73b150cc15dc43acc2c373dc629f0e83187bcd535");
+    // Removing a member, and asking when hosts were last seen (remove.go).
+    expect(hex(await sha256(dropBytes(sys, key, 1765400000123, [m])))).toBe("a9f2f2fc60510a575d1187011351279d19249ded5f10b0d61baafa5072b0708a");
+    expect(hex(await sha256(seenBytes(sys, key, 1765400000123, [await mailboxID(m), await mailboxID(key)])))).toBe("ca28fc915688c9510cf1b6dbc1a2555e38f3fa7c859743bcc0f083ef01443bd2");
   });
 });
 

@@ -10,11 +10,11 @@
 import { useSyncExternalStore } from "react";
 
 import { fromStored, generate, idbDelete, idbGet, idbPut, type DeviceKeys, type StoredKeys } from "./devkey";
-import { hostsOf, type HostRef, type LocalSystem } from "./flows";
-import { admission, confirmCode, redeem, sendCode, vouch, type Admission, type Who } from "./admit";
-import type { Bytes } from "./bytes";
+import { hostsOf, removeFromSystem, type HostRef, type LocalSystem, type MemberRef } from "./flows";
+import { admission, confirmCode, drop, redeem, seen as relaySeen, sendCode, vouch, type Admission, type SeenHost, type Who } from "./admit";
+import { b64, equal, fromB64, type Bytes } from "./bytes";
 import { relaySystemID, verifyList, type Entry } from "./system";
-import { HostTunnel, TunnelSocket, tunnelFetch, type TunnelPath, type TunnelState } from "./tunnel";
+import { HostTunnel, TunnelSocket, tunnelFetch, type TunnelCause, type TunnelPath, type TunnelState } from "./tunnel";
 import { watchSocket } from "../debug/instrument";
 
 /** What the app knows of a host's direct path on this machine (docs/relay.md "As built (direct: loopback)"). */
@@ -48,9 +48,22 @@ export interface HostView {
   /** The host's dun-acp version and whether it is a signed release (from /_sys/paths). */
   version: string;
   release: boolean;
+  /** Why the relay path last failed (status.ts says it in words). */
+  cause: TunnelCause;
+  /** The host's OS as it last said (/_sys/paths, kept in this browser), "" not known. */
+  os: string;
+  /** It answered without /_sys/paths: older than this app. */
+  old: boolean;
+  /** When this browser last had its tunnel open (ms; kept), 0 never. */
+  lastReached: number;
 }
 
-export type Dialog = null | { kind: "addHost" } | { kind: "addDevice" } | { kind: "system" } | { kind: "path"; mailbox: string };
+export type Dialog =
+  | null
+  | { kind: "addHost"; replaces?: string } // replaces: the host being paired again (its label)
+  | { kind: "addDevice" }
+  | { kind: "system"; redeem?: boolean } // redeem: with the invite form open
+  | { kind: "path"; mailbox: string };
 
 export interface HostlessState {
   /** The desk is the hostless app (null: not known yet). */
@@ -74,6 +87,12 @@ export interface HostlessState {
   relaySys: string;
   /** What the system's relay says of it, its user included (null: not asked yet, or it did not answer). */
   admission: Admission | null;
+  /** Why the last admission check failed ("" it did not): the way in is offered regardless. */
+  admissionError: string;
+  /** What the relay says of each host's mailbox (by mailbox): online, last seen, removed. */
+  seen: Record<string, SeenHost>;
+  /** Since when the relay keeps last seen (its start), 0 not known. */
+  relayStarted: number;
   /**
    * The browser's loopback permission (Chrome's Local Network Access,
    * "loopback-network"): unsupported where the browser has no such
@@ -83,7 +102,25 @@ export interface HostlessState {
   loopback: "unknown" | "granted" | "prompt" | "denied" | "unsupported";
 }
 
-let st: HostlessState = { on: null, phase: "setup", sys: null, hosts: [], dialog: null, extractable: false, publicURL: "", version: "", release: false, latest: "", invite: false, relaySys: "", admission: null, loopback: "unknown" };
+let st: HostlessState = {
+  on: null,
+  phase: "setup",
+  sys: null,
+  hosts: [],
+  dialog: null,
+  extractable: false,
+  publicURL: "",
+  version: "",
+  release: false,
+  latest: "",
+  invite: false,
+  relaySys: "",
+  admission: null,
+  admissionError: "",
+  seen: {},
+  relayStarted: 0,
+  loopback: "unknown",
+};
 const subs = new Set<() => void>();
 const set = (p: Partial<HostlessState>) => {
   st = { ...st, ...p };
@@ -169,16 +206,146 @@ export async function adopt(sys: LocalSystem, persist = true) {
   set({ sys, phase: "ready", relaySys: await relaySystemID(sys.entries[0].system) });
   void refreshAdmission();
   await connectHosts();
+  void refreshSeen();
 }
 
-/** Asks the system's relay whether it admits the system. */
+/**
+ * Asks the system's relay whether it admits the system. A failed check
+ * keeps its reason (admissionError): the screens still offer to redeem an
+ * invite, and the redemption says whether one is needed.
+ */
 export async function refreshAdmission() {
   const sys = st.sys;
   if (!sys) return;
+  await takeAdmission((async () => admission(sys.relay, await relaySystemID(sys.entries[0].system), (await deviceKeys()).sign))());
+}
+
+/** Keeps what an admission check said, or why it failed. */
+export async function takeAdmission(check: Promise<Admission>) {
   try {
-    set({ admission: await admission(sys.relay, await relaySystemID(sys.entries[0].system), (await deviceKeys()).sign) });
+    set({ admission: await check, admissionError: "" });
+  } catch (e) {
+    set({ admission: null, admissionError: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+/** Sets the app's state (tests). */
+export const testSet = (p: Partial<HostlessState>) => set(p);
+
+/** Asks the relay when it last saw each host (and which the system removed there); then gives waiting removals to hosts that are back. */
+export async function refreshSeen() {
+  const sys = st.sys;
+  if (!sys) return;
+  const mbs = [...new Set([...st.hosts.map((h) => h.ref.mailbox), ...(sys.notices ?? []).map((n) => n.mailbox)])];
+  if (!mbs.length) return;
+  try {
+    const inviteOnly = st.admission?.invite ?? st.invite;
+    const r = await relaySeen(sys.relay, st.relaySys || (await relaySystemID(sys.entries[0].system)), mbs, inviteOnly ? (await deviceKeys()).sign : undefined);
+    set({ seen: r.hosts, relayStarted: r.started });
   } catch {
-    set({ admission: null });
+    return; // an older relay, or none: the app's own last reach is shown
+  }
+  void deliverNotices();
+}
+
+/** The host's Try again: dial now past the backoff, ask the relay again, take a newer list from a host that is on. */
+export async function retryHost(mailbox?: string) {
+  for (const [mb, t] of tunnels) if (!mailbox || mb === mailbox) t.retryNow();
+  await Promise.allSettled([refreshAdmission(), refreshSeen()]);
+  for (const [mb, t] of tunnels) if (t.state === "open") void syncFrom(mb);
+}
+
+const REACHED_KEY = "dun-acp.hostless.reached."; // + mailbox: when this browser last had its tunnel open
+const OS_KEY = "dun-acp.hostless.os."; // + mailbox: the host's OS, as it last said
+const storedNum = (k: string) => Number(localStorage.getItem(k)) || 0;
+
+function reached(mailbox: string) {
+  const now = Date.now();
+  localStorage.setItem(REACHED_KEY + mailbox, String(now));
+  patchHost(mailbox, () => ({ lastReached: now }));
+}
+
+/**
+ * Removes a host or a device from the system (docs/relay.md "Removing a
+ * host or a device"): code is the authenticator's. The signed entry is
+ * applied by a host that is on (flows.removeFromSystem); the relay is told
+ * (an invite-only one drops it, closing a removed host's link); a removed
+ * host that could not be told, on an open relay, is told when it is next
+ * on. Removing this device itself is leaveSystem.
+ */
+export async function removeMember(m: MemberRef, code: string): Promise<{ by: string; relay: string }> {
+  const sys = st.sys;
+  if (!sys) throw new Error("no system");
+  const k = await deviceKeys();
+  const open = (h: HostRef) => tunnels.get(h.mailbox)?.state === "open";
+  const r = await removeFromSystem(sys, m, code, k, sysCall, open);
+  let relay = "";
+  let next = r.sys;
+  try {
+    const d = await drop(sys.relay, st.relaySys || (await relaySystemID(sys.entries[0].system)), k.sign, [m.key]);
+    relay = d.open ? "open" : "dropped";
+  } catch (e) {
+    relay = "failed: " + (e instanceof Error ? e.message : String(e));
+  }
+  if (m.kind === "host" && relay === "open" && !r.told.some((h) => equal(h.key, m.key))) {
+    const mailbox = (await hostsOf(await verifyList(sys.entries))).find((h) => equal(h.key, m.key))?.mailbox;
+    if (mailbox) next = { ...next, notices: [...(next.notices ?? []).filter((n) => n.mailbox !== mailbox), { name: m.name, key: b64(m.key), dh: b64(m.dh), mailbox }] };
+  }
+  if (m.kind === "device" && equal(m.key, k.sign.pub)) return { by: r.by.name, relay }; // leaveSystem forgets
+  await adopt(next);
+  if (m.kind === "host") {
+    const mb = (await hostsOf(await verifyList(sys.entries))).find((h) => equal(h.key, m.key))?.mailbox;
+    if (mb) {
+      localStorage.removeItem(DIRECT_KEY + mb);
+      localStorage.removeItem(PREFER_KEY + mb);
+      localStorage.removeItem(REACHED_KEY + mb);
+      localStorage.removeItem(OS_KEY + mb);
+    }
+  }
+  return { by: r.by.name, relay };
+}
+
+/** This device leaves its system (a removal of itself, with the code), then forgets it here. */
+export async function leaveSystem(code: string) {
+  const sys = st.sys;
+  if (!sys) throw new Error("no system");
+  const k = await deviceKeys();
+  const me = (await verifyList(sys.entries)).members.find((m) => m.kind === "device" && equal(m.key, k.sign.pub));
+  if (!me) throw new Error("this device is not in the system's list");
+  await removeMember(me, code);
+  await forget();
+}
+
+let delivering = false;
+/** Gives each waiting removal to its host if the relay sees it on: it takes the list, closes its tunnels and stops. */
+async function deliverNotices() {
+  const sys = st.sys;
+  if (!sys?.notices?.length || delivering) return;
+  delivering = true;
+  try {
+    const k = await deviceKeys();
+    let left = sys.notices;
+    for (const n of sys.notices) {
+      if (!st.seen[n.mailbox]?.online) continue;
+      const t = new HostTunnel({ url: relayWS(sys.relay, n.mailbox), hostDH: fromB64(n.dh), device: k.dh });
+      try {
+        if (!(await waitOpen(t, 8000))) continue;
+        const r = await (await tunnelFetch(t, "/_sys/sync", { method: "POST", body: JSON.stringify({ entries: sys.entries }), headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(10000) })).json();
+        // Taken (or it had left already): done.
+        if (!r.error || /no system|no longer|not joined|in no system/.test(r.error)) left = left.filter((x) => x.mailbox !== n.mailbox);
+      } catch {
+        /* next time */
+      } finally {
+        t.stop();
+      }
+    }
+    if (left.length !== sys.notices.length && st.sys === sys) {
+      const next = { ...sys, notices: left };
+      await idbPut("system", next);
+      set({ sys: next });
+    }
+  } finally {
+    delivering = false;
   }
 }
 
@@ -250,7 +417,7 @@ export async function forget() {
   await idbDelete("system");
   await idbDelete("device");
   keys = null;
-  set({ sys: null, hosts: [], phase: "setup", relaySys: "", admission: null });
+  set({ sys: null, hosts: [], phase: "setup", relaySys: "", admission: null, admissionError: "", seen: {}, relayStarted: 0, dialog: null });
 }
 
 const tunnels = new Map<string, HostTunnel>(); // by mailbox
@@ -360,14 +527,16 @@ async function learnPaths(mailbox: string) {
   if (!t) return;
   try {
     const r = await tunnelFetch(t, "/_sys/paths", { signal: AbortSignal.timeout(8000) });
-    if (!r.ok) return; // an older host: no direct path
-    const j: { loopback?: Loopback; version?: string; release?: boolean } = await r.json();
+    if (r.status === 404) return patchHost(mailbox, () => ({ old: true })); // an older host: no direct path
+    if (!r.ok) return;
+    const j: { loopback?: Loopback; version?: string; release?: boolean; os?: string } = await r.json();
+    if (j.os) localStorage.setItem(OS_KEY + mailbox, j.os);
     const lb = j.loopback && Number.isInteger(j.loopback.port) && typeof j.loopback.nonce === "string" ? { port: j.loopback.port, nonce: j.loopback.nonce, hosts: j.loopback.hosts } : null;
     if (lb) localStorage.setItem(DIRECT_KEY + mailbox, JSON.stringify(lb));
     else localStorage.removeItem(DIRECT_KEY + mailbox);
     const addr = loopbackURL(lb);
     if (addr !== st.hosts.find((h) => h.ref.mailbox === mailbox)?.direct.addr) fails.delete(mailbox); // a new address: try it now
-    patchHost(mailbox, (h) => ({ version: j.version ?? "", release: j.release === true, direct: { ...h.direct, addr, ...(addr !== h.direct.addr ? { state: "untried" as const, why: "" } : {}) } }));
+    patchHost(mailbox, (h) => ({ version: j.version ?? "", release: j.release === true, os: j.os || h.os, old: false, direct: { ...h.direct, addr, ...(addr !== h.direct.addr ? { state: "untried" as const, why: "" } : {}) } }));
     refreshIdle(mailbox);
     void probe(mailbox);
   } catch {
@@ -397,7 +566,11 @@ function probeAll(reset = false) {
 let probing: ReturnType<typeof setInterval> | undefined;
 function startProbing() {
   if (probing) return;
-  probing = setInterval(() => probeAll(), 30000);
+  probing = setInterval(() => {
+    probeAll();
+    // A host that is down, or a removal waiting for its host: ask the relay.
+    if (st.hosts.some((h) => h.state !== "open") || st.sys?.notices?.length) void refreshSeen();
+  }, 30000);
   document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && probeAll(true));
   window.addEventListener("online", () => probeAll(true));
 }
@@ -473,6 +646,10 @@ async function connectHosts() {
           preferRelay,
           version: "",
           release: false,
+          cause: t?.cause ?? "",
+          os: localStorage.getItem(OS_KEY + ref.mailbox) ?? "",
+          old: false,
+          lastReached: storedNum(REACHED_KEY + ref.mailbox),
         };
     if (!old) Object.assign(view.direct, idleDirect(view));
     if (!t) {
@@ -484,10 +661,15 @@ async function connectHosts() {
         direct: () => directNow(mb),
         onState: (s, why) => {
           const tt = tunnels.get(mb);
-          patchHost(mb, (h) => ({ state: s, why: why ?? "", path: tt?.path ?? h.path, handshakeMs: { ...(tt?.handshakeMs ?? {}) } }));
+          const was = st.hosts.find((h) => h.ref.mailbox === mb)?.state;
+          patchHost(mb, (h) => ({ state: s, why: why ?? "", cause: tt?.cause ?? h.cause, path: tt?.path ?? h.path, handshakeMs: { ...(tt?.handshakeMs ?? {}) } }));
+          if (s === "open" || was === "open") reached(mb); // opened, or the last moment it was
           if (s === "open") {
             void syncFrom(mb);
             void learnPaths(mb);
+          } else if (s === "offline" && was !== "offline") {
+            void refreshSeen(); // when the relay last saw it
+            if (tt?.cause === "not_admitted" || tt?.cause === "removed") void refreshAdmission();
           } else if (tt?.path === "direct") {
             // The direct path dropped: the tunnel goes back to the relay.
             patchDirect(mb, { state: "failed", why: why || "the direct connection dropped", at: Date.now() });

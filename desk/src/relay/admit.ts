@@ -147,3 +147,44 @@ export async function admission(relay: string, sys: string, key?: SignKey): Prom
 export async function pairAuth(key: SignKey, nonce: Bytes): Promise<{ key: string; sig: string }> {
   return { key: b64(key.pub), sig: b64(await key.sign(pairAuthBytes(nonce, key.pub))) };
 }
+
+// ---- removing a member, and when hosts were last seen (docs/relay.md
+// "Removing a host or a device"; internal/relay/remove.go)
+
+export const dropBytes = (sys: string, by: Uint8Array, at: number, members: Uint8Array[]) => authBytes("dun-relay-drop-v1\n", utf8(sys), by, u64(at), ...members);
+
+export const seenBytes = (sys: string, key: Uint8Array, at: number, mailboxes: string[]) => authBytes("dun-relay-seen-v1\n", utf8(sys), key, u64(at), ...mailboxes.map((m) => utf8(m)));
+
+/**
+ * Tells the relay the system removed members (their Ed25519 keys): on an
+ * invite-only relay they leave the system's admission and a removed host's
+ * link closes now; an open relay keeps no systems ({open: true}).
+ */
+export async function drop(relay: string, sys: string, key: SignKey, members: Uint8Array[]): Promise<{ open: boolean; dropped: number }> {
+  const at = Date.now();
+  const sig = await key.sign(dropBytes(sys, key.pub, at, members));
+  const j = await post(relay, "/relay/drop", { sys, by: b64(key.pub), members: members.map(b64), at, sig: b64(sig) });
+  return { open: j.open === true, dropped: Number(j.dropped) || 0 };
+}
+
+/** A host's mailbox as the relay saw it (times in ms since the epoch). */
+export interface SeenHost {
+  online: boolean;
+  /** Online: connected since. */
+  since?: number;
+  /** Offline: last seen; absent when not since the relay started. */
+  seen?: number;
+  /** Its system dropped it at the relay then. */
+  removed?: number;
+}
+
+/** When the relay last saw each mailbox's host; signed on an invite-only relay (key: a member's). */
+export async function seen(relay: string, sys: string, mailboxes: string[], key?: SignKey): Promise<{ started: number; hosts: Record<string, SeenHost> }> {
+  const body: Record<string, unknown> = { mailboxes };
+  if (key) {
+    const at = Date.now();
+    Object.assign(body, { sys, key: b64(key.pub), at, sig: b64(await key.sign(seenBytes(sys, key.pub, at, mailboxes))) });
+  }
+  const j = await post(relay, "/relay/seen", body);
+  return { started: Number(j.started) || 0, hosts: j.hosts ?? {} };
+}

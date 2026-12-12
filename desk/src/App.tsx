@@ -36,6 +36,7 @@ import { DebugTile } from "./debug/DebugTile";
 import { Prof } from "./debug/prof";
 import { Boundary } from "./debug/Boundary";
 import { BugDialog } from "./debug/BugDialog";
+import { HostDetailDialog } from "./relay/hoststatus";
 
 const EditorTile = lazy(() => import("./editor/EditorTile")); // CodeMirror loads with the first editor
 const TerminalTile = lazy(() => import("./term/TerminalTile")); // xterm, with the first terminal
@@ -70,6 +71,7 @@ export function App() {
     <>
       {popout ? <PopOut id={popout} /> : phone ? <Phone /> : <Desk />}
       {hl === "ready" && <Dialogs />}
+      <HostDetailDialog />
       <BugDialog />
     </>
   );

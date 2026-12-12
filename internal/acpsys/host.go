@@ -115,6 +115,17 @@ type hostFile struct {
 	Entries    []Entry `json:"entries"`
 	TOTPSecret []byte  `json:"totp_secret"`
 	TOTPLast   uint64  `json:"totp_last"` // the last step used (CheckTOTP)
+	// RemovedByRelay: the relay refused the host's claim because a device
+	// of its system removed it there (docs/relay.md "Removing a host or a
+	// device"), before the host saw the removal entry itself. A new
+	// pairing clears it.
+	RemovedByRelay *RelayRemoval `json:"removed_by_relay,omitempty"`
+}
+
+// RelayRemoval is what a relay told the host: its system removed it.
+type RelayRemoval struct {
+	Relay string `json:"relay"`
+	At    int64  `json:"at"` // unix ms, when the relay first said so
 }
 
 // Host is a host's system: its list, the TOTP secret and the last code
@@ -128,6 +139,21 @@ type Host struct {
 	f     hostFile
 	state *State
 	subs  []func(*State)
+	stamp fileStamp // system.json as last read or written (Reload)
+}
+
+// fileStamp is a file's size and modification time.
+type fileStamp struct {
+	size int64
+	mod  time.Time
+}
+
+func stampOf(p string) fileStamp {
+	fi, err := os.Stat(p)
+	if err != nil {
+		return fileStamp{}
+	}
+	return fileStamp{fi.Size(), fi.ModTime()}
 }
 
 // ErrNotJoined: the host has no system yet (dun-acp pair).
@@ -148,17 +174,111 @@ func OpenHost(home string) (*Host, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(b, &h.f); err != nil {
-		return nil, fmt.Errorf("%s: %w", h.path, err)
+	h.stamp = stampOf(h.path)
+	f, st, err := parseHostFile(h.path, b)
+	clear(b)
+	if err != nil {
+		return nil, err
 	}
-	if len(h.f.Entries) > 0 {
-		st, err := Verify(h.f.Entries, 0)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", h.path, err)
-		}
-		h.state = st
-	}
+	h.f, h.state = f, st
 	return h, nil
+}
+
+func parseHostFile(p string, b []byte) (hostFile, *State, error) {
+	var f hostFile
+	if err := json.Unmarshal(b, &f); err != nil {
+		return f, nil, fmt.Errorf("%s: %w", p, err)
+	}
+	if len(f.Entries) == 0 {
+		return f, nil, nil
+	}
+	st, err := Verify(f.Entries, 0)
+	if err != nil {
+		return f, nil, fmt.Errorf("%s: %w", p, err)
+	}
+	return f, st, nil
+}
+
+// Reload reads system.json again when another process changed it (dun-acp
+// pair while serve runs): true when it did; the change's subscribers are
+// told. A file that does not parse is left alone (the error says why).
+func (h *Host) Reload() (bool, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	now := stampOf(h.path)
+	if now == h.stamp {
+		return false, nil
+	}
+	b, err := os.ReadFile(h.path)
+	if err != nil {
+		return false, err
+	}
+	f, st, err := parseHostFile(h.path, b)
+	clear(b)
+	if err != nil {
+		return false, err
+	}
+	h.stamp = now
+	clear(h.f.TOTPSecret)
+	h.f, h.state = f, st
+	h.notifyLocked(st)
+	return true, nil
+}
+
+// Removal is how this host learned it is no longer in its system.
+type Removal struct {
+	System string    // the system's name
+	By     string    // the device that signed the removal; "" when only the relay said so
+	At     time.Time // the entry's time, or when the relay first said so
+	Relay  string    // set when only the relay said so (the host has not seen the entry)
+}
+
+// Removal reports how this host was removed from its system; nil while it
+// is a member (or was never in one).
+func (h *Host) Removal() *Removal {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.state == nil {
+		return nil
+	}
+	if !h.memberLocked() {
+		r := &Removal{System: h.state.Name}
+		for i := len(h.f.Entries) - 1; i >= 0; i-- {
+			e := &h.f.Entries[i]
+			if e.Op == OpRemove && bytes.Equal(e.Key, h.Keys.SignPub()) {
+				r.At = time.UnixMilli(e.At)
+				r.By = nameOf(h.f.Entries, e.By)
+				break
+			}
+		}
+		return r
+	}
+	if rr := h.f.RemovedByRelay; rr != nil {
+		return &Removal{System: h.state.Name, At: time.UnixMilli(rr.At), Relay: rr.Relay}
+	}
+	return nil
+}
+
+// nameOf is the name the list gave key when it was added.
+func nameOf(entries []Entry, key []byte) string {
+	for _, e := range entries {
+		if (e.Op == OpAdd || e.Op == OpCreate) && bytes.Equal(e.Key, key) {
+			return e.Name
+		}
+	}
+	return ""
+}
+
+// MarkRemovedByRelay records that relay refused this host as removed from
+// its system; kept, with the first time, until a new pairing.
+func (h *Host) MarkRemovedByRelay(relay string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.f.RemovedByRelay != nil && h.f.RemovedByRelay.Relay == relay {
+		return nil
+	}
+	h.f.RemovedByRelay = &RelayRemoval{Relay: relay, At: h.now().UnixMilli()}
+	return h.saveLocked()
 }
 
 // SetClock replaces the clock (tests).
@@ -232,7 +352,11 @@ func (h *Host) saveLocked() error {
 		return err
 	}
 	defer clear(b)
-	return writeFile(h.path, b)
+	if err := writeFile(h.path, b); err != nil {
+		return err
+	}
+	h.stamp = stampOf(h.path)
+	return nil
 }
 
 func (h *Host) setLocked(entries []Entry, st *State) error {
@@ -241,13 +365,17 @@ func (h *Host) setLocked(entries []Entry, st *State) error {
 	if err := h.saveLocked(); err != nil {
 		return err
 	}
+	h.notifyLocked(st)
+	return nil
+}
+
+func (h *Host) notifyLocked(st *State) {
 	subs := append([]func(*State){}, h.subs...)
 	go func() {
 		for _, f := range subs {
 			f(st)
 		}
 	}()
-	return nil
 }
 
 func hasEntry(entries []Entry, e *Entry) (int, bool) {
@@ -293,6 +421,7 @@ func (h *Host) Join(entries []Entry, secret []byte, code, relay string) ([]Entry
 	out[len(out)-1].Attest(h.Keys.Sign)
 	h.f.TOTPSecret = append([]byte(nil), secret...)
 	h.f.TOTPLast = step
+	h.f.RemovedByRelay = nil
 	if relay != "" {
 		h.f.Relay = relay
 	}

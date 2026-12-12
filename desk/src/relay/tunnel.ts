@@ -21,6 +21,16 @@ export const TUNNEL_VERSION = 1;
 
 export type TunnelState = "connecting" | "open" | "offline" | "closed";
 
+/**
+ * Why the relay path last failed, as the tunnel can tell (status.ts says
+ * it in words): not_admitted (4403), removed (4410: the system removed the
+ * host at the relay), offline (4404: the host is not on the relay),
+ * refused (the host closed the handshake: its list does not have this
+ * device), version (the host speaks another tunnel version), relay_down
+ * (the relay's WebSocket never opened); "" while open or not known.
+ */
+export type TunnelCause = "" | "not_admitted" | "removed" | "offline" | "refused" | "version" | "relay_down";
+
 /** The way a tunnel's frames go: through the relay, or straight to the host on this machine. */
 export type TunnelPath = "relay" | "direct";
 
@@ -56,6 +66,8 @@ export class HostTunnel {
   path: TunnelPath = "relay";
   /** The last handshake's time on each path, in ms (a round trip and some crypto). */
   handshakeMs: Partial<Record<TunnelPath, number>> = {};
+  /** Why the relay path last failed ("" once open). */
+  cause: TunnelCause = "";
   private session = new Session();
   private mux = new Mux(this.session);
   private ws: WebSocket | null = null; // the attached transport's
@@ -86,6 +98,14 @@ export class HostTunnel {
   /** Drops the WebSocket now (tests, and "reconnect"): the session resumes on the next. */
   drop() {
     this.ws?.close();
+  }
+
+  /** Dials now, past the backoff (the desk's Try again); nothing when open or dialing. */
+  retryNow() {
+    if (this.stopped || this.state === "open" || this.connecting || this.probing) return;
+    clearTimeout(this.timer);
+    this.retry = 500;
+    void this.connect();
   }
 
   stop() {
@@ -146,7 +166,7 @@ export class HostTunnel {
       const why = await this.dial(this.o.url, "relay", RELAY_TIMEOUT);
       if (why === null) return this.connected();
       if (this.stopped) return;
-      const offline = this.relayCode === 4404 || this.relayCode === 4403;
+      const offline = this.relayCode === 4404 || this.relayCode === 4403 || this.relayCode === 4410 || this.cause === "refused" || this.cause === "version";
       this.setState(offline ? "offline" : "connecting", why);
       rec.retry("tunnel " + this.o.url, this.retry, why); // the debug panel (debug/)
       this.timer = setTimeout(() => void this.connect(), this.retry);
@@ -160,6 +180,7 @@ export class HostTunnel {
     clearTimeout(this.timer);
     this.retry = 500;
     this.everOpen = true;
+    this.cause = "";
     this.setState("open");
   }
 
@@ -170,7 +191,7 @@ export class HostTunnel {
       this.lostWhileProbing = true; // tryDirect decides once it is done
       return;
     }
-    const offline = this.path === "relay" && (this.relayCode === 4404 || this.relayCode === 4403);
+    const offline = this.path === "relay" && (this.relayCode === 4404 || this.relayCode === 4403 || this.relayCode === 4410);
     this.setState(offline ? "offline" : "connecting", why);
     clearTimeout(this.timer);
     rec.retry("tunnel " + this.o.url, this.retry, why);
@@ -198,6 +219,7 @@ export class HostTunnel {
       let init: Initiator | null = null;
       let settled = false;
       let failWhy = "";
+      let opened = false;
       const settle = (why: string | null) => {
         if (settled) return;
         settled = true;
@@ -223,6 +245,7 @@ export class HostTunnel {
       };
       const timer = setTimeout(() => settle(path === "direct" ? "no answer on this machine" : "the relay did not answer"), timeout);
       ws.onopen = async () => {
+        opened = true;
         try {
           init = new Initiator(this.o.device, this.o.hostDH);
           const hello = { v: TUNNEL_VERSION, session: this.session.id || undefined, recv: this.session.recv };
@@ -242,7 +265,10 @@ export class HostTunnel {
               const r = await init.readMessage(m);
               if (settled) return; // timed out meanwhile
               const w = JSON.parse(dec.decode(r.payload));
-              if (w.v !== TUNNEL_VERSION || typeof w.session !== "string" || !w.session) return fail("a welcome of another version");
+              if (w.v !== TUNNEL_VERSION || typeof w.session !== "string" || !w.session) {
+                if (path === "relay") this.cause = "version";
+                return fail("the host speaks another tunnel version: update dun-acp on it");
+              }
               transport = new Transport(r.send, r.recv);
               const t = transport;
               if (!(w.resumed && w.session === this.session.id)) {
@@ -287,14 +313,27 @@ export class HostTunnel {
       };
       ws.onclose = (ev) => {
         if (path === "relay" && ev.code >= 4000) this.relayCode = ev.code;
+        // The host closed the channel before its answer to the handshake:
+        // its list of the system has no such device (the relay closes the
+        // device's side cleanly after the host's close).
+        const refused = path === "relay" && opened && !transport && !failWhy && (ev.code === 1000 || ev.code === 1005);
+        if (path === "relay" && !transport) {
+          this.cause = ev.code === 4403 ? "not_admitted" : ev.code === 4410 ? "removed" : ev.code === 4404 ? "offline" : refused ? "refused" : !opened && ev.code === 1006 ? "relay_down" : this.cause === "version" ? "version" : "";
+        }
         const why =
           path === "direct"
             ? failWhy || (ev.code === 1006 && !transport ? "nothing answered on this machine (or the browser blocked it)" : "the direct connection closed")
             : ev.code === 4403
               ? "this relay is invite-only and this system is not admitted: redeem an invite in the System dialog"
-              : ev.code === 4404
-                ? "the host is not connected to the relay"
-                : failWhy || "reconnecting";
+              : ev.code === 4410
+                ? "the system removed this host at the relay"
+                : ev.code === 4404
+                  ? "the host is not connected to the relay"
+                  : refused
+                    ? "the host refused this device: its list of the system does not have it"
+                    : !opened && ev.code === 1006 && !transport
+                      ? "the relay did not answer"
+                      : failWhy || "reconnecting";
         if (!settled) return settle(why);
         if (this.ws !== ws) return; // replaced by the other path
         this.ws = null;

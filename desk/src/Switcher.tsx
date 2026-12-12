@@ -18,6 +18,8 @@ import * as store from "./store";
 import { terminalRows } from "./term/open";
 import * as wm from "./wm";
 import { runAction } from "./debug/actions";
+import * as relayApp from "./relay/app";
+import { openHost } from "./relay/hoststatus";
 
 interface Row {
   kind: "session" | "new" | "window" | "command" | "file";
@@ -83,6 +85,20 @@ export function Switcher() {
       rows.push({ kind: "file", id: w.id, host: w.host, label: `${basename(w.path)} @ ${w.host}`, detail: w.path, rank: 4.5, run: (how) => openFile(w.host, w.path, { how: how === "tab" ? undefined : how }) });
     }
     rows.push({ kind: "window", label: "Hosts & agents", detail: st.hosts.map((h) => h.name).join(", "), rank: 5, run: (how) => store.openHosts(how) });
+    // The hostless app's system, and the way in on an invite-only relay
+    // (Carl 2026-12-11: "I cannot get to the invite"): found by name.
+    const hl = relayApp.get();
+    if (hl.on && hl.sys) {
+      rows.push({ kind: "window", label: "System…", detail: `${hl.sys.name}: its devices and hosts, the relay, this device`, rank: 5.1, run: () => relayApp.openDialog({ kind: "system" }) });
+      if (hl.invite || hl.admission?.invite) {
+        const why = hl.admission ? (hl.admission.admitted ? "this system is admitted" : hl.admission.revoked ? "withdrawn by the relay's operator" : "this relay does not admit this system yet") : hl.admissionError ? "the relay's admission check failed" : "an invite-only relay";
+        rows.push({ kind: "window", label: "Redeem an invite", detail: why, rank: hl.admission?.admitted ? 7.5 : 4.5, run: () => relayApp.openDialog({ kind: "system", redeem: true }) });
+      }
+      rows.push({ kind: "window", label: "Add a host", detail: "a pairing code and the line to run on it", rank: 7.2, run: () => relayApp.openDialog({ kind: "addHost" }) });
+      rows.push({ kind: "window", label: "Add a device", detail: "a pairing code for another browser", rank: 7.3, run: () => relayApp.openDialog({ kind: "addDevice" }) });
+    }
+    // Every other host's details: why it is down, its fixes, Remove.
+    for (const h of st.hosts) if (!h.self) rows.push({ kind: "window", host: h.name, label: `Host ${h.name}: details`, detail: h.reachable ? "connected" : h.error || "not reachable", rank: h.reachable ? 7.6 : 4.7, run: () => openHost(h.name) });
     // A files row per session directory, on its workspace host.
     const dirs = new Map<string, { host: string; dir: string }>();
     for (const w of Object.values(st.wins)) if (w.kind === "session") dirs.set(w.workspace + "\n" + w.cwd, { host: w.workspace, dir: w.cwd });

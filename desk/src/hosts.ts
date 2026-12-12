@@ -102,6 +102,8 @@ export interface HostInfo extends Detection {
   /** The host's dun-acp version, and whether it is a signed release's build. */
   version?: string;
   release?: boolean;
+  /** The host's OS (runtime.GOOS), when its gateway says. */
+  os?: string;
 }
 
 /** The desk gateway's path to route on host: /h/<host>/<route>. */

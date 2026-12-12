@@ -44,3 +44,21 @@
   .pathName { grid-row: auto; }
 }
 .sysSend { display: flex; align-items: center; gap: 4px; margin: 6px 0; }
+/* A host's status and fixes (hoststatus.tsx). */
+.hsLink { font: inherit; padding: 0; border: 0; background: none; color: var(--primary); text-decoration: underline; cursor: pointer; }
+.hsLink:hover { color: var(--text); }
+.hsLink:disabled { opacity: .6; cursor: default; }
+.hsMore { color: var(--muted); }
+.hsSoft { color: var(--muted) !important; }
+.hsCmd { display: flex; flex-direction: column; gap: 2px; }
+.hsCmdRow { display: flex; gap: 6px; align-items: stretch; }
+.hsCmdRow .sysLine { flex: 1; padding: 7px 9px; }
+.hsLines { display: flex; flex-direction: column; gap: 8px; }
+.hsFacts { display: grid; grid-template-columns: 6em 1fr; gap: 2px 10px; margin: 0; }
+.hsFacts dt { color: var(--muted); }
+.hsFacts dd { margin: 0; overflow-wrap: anywhere; }
+.sysMembers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; }
+.sysMembers li { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: var(--fs-ui); }
+.sysMembers li + li { border-top: 1px solid var(--line); }
+.sysMembers .grow { flex: 1; min-width: 0; }
+.sysMemberKind { color: var(--muted); font-size: var(--fs-xs); min-width: 4em; }

@@ -1,6 +1,7 @@
 package acpsys
 
 import (
+	"bytes"
 	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -324,5 +325,64 @@ func TestMailboxID(t *testing.T) {
 	k := make([]byte, 32)
 	if id := MailboxID(k); len(id) != 32 {
 		t.Fatalf("mailbox id %q", id)
+	}
+}
+
+// How a host learns it was removed: the relay's word (kept across a
+// restart, cleared by a new pairing, which a running host picks up by
+// Reload), or its own list.
+func TestHostRemovalAndReload(t *testing.T) {
+	h, _, _, now := joinedHost(t)
+	if h.Removal() != nil {
+		t.Fatal("a member is not removed")
+	}
+	if err := h.MarkRemovedByRelay("http://relay"); err != nil {
+		t.Fatal(err)
+	}
+	r := h.Removal()
+	if r == nil || r.Relay != "http://relay" || r.By != "" || r.System != "Personal" || !r.At.Equal(now.Truncate(time.Millisecond)) {
+		t.Fatalf("by the relay: %+v", r)
+	}
+	home := filepath.Dir(h.path)
+	again, err := OpenHost(home)
+	if err != nil || again.Removal() == nil {
+		t.Fatalf("after a restart: %+v %v", again.Removal(), err)
+	}
+	if changed, err := h.Reload(); changed || err != nil {
+		t.Fatalf("Reload with no change: %v %v", changed, err)
+	}
+	// dun-acp pair, in another process, joins a new system (after it
+	// left the old).
+	if err := again.Leave(); err != nil {
+		t.Fatal(err)
+	}
+	other := newDevice(t)
+	g := genesis(t, other)
+	add := next([]Entry{g}, other, OpAdd, KindHost, h.Keys.SignPub(), h.Keys.DHPub(), "box")
+	again.SetClock(func() time.Time { return now.Add(time.Minute) })
+	if _, err := again.Join([]Entry{g, add}, secret, HOTP(secret, TOTPCounter(now.Add(time.Minute))), "http://relay"); err != nil {
+		t.Fatal(err)
+	}
+	told := make(chan *State, 1)
+	h.OnChange(func(s *State) { told <- s })
+	if changed, err := h.Reload(); !changed || err != nil {
+		t.Fatalf("Reload after a pairing: %v %v", changed, err)
+	}
+	if s := <-told; !bytes.Equal(s.ID, g.System) || h.Removal() != nil || !h.Joined() {
+		t.Fatalf("after the reload: %+v %+v", s, h.Removal())
+	}
+
+	// Removed by its list: the entry names who and when.
+	now = now.Add(2 * time.Minute)
+	h.SetClock(func() time.Time { return now })
+	rm := next(h.Entries(), other, OpRemove, KindHost, h.Keys.SignPub(), h.Keys.DHPub(), "box")
+	rm.At = now.UnixMilli()
+	rm.Sign(other.sign)
+	if _, err := h.Apply(rm, HOTP(secret, TOTPCounter(now)), other.dh.PublicKey().Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	r = h.Removal()
+	if h.Joined() || r == nil || r.By != "phone" || r.Relay != "" || r.At.UnixMilli() != now.UnixMilli() {
+		t.Fatalf("by the list: %+v", r)
 	}
 }

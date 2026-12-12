@@ -64,6 +64,10 @@ type admitted struct {
 	UserAt int64 `json:"user_at,omitempty"`
 	// Pending is an email being confirmed: a code was sent to it.
 	Pending *pendingEmail `json:"pending,omitempty"`
+	// Removed are member ids a member of the system dropped (remove.go),
+	// and when (unix ms): a removed host's claim is refused as removed,
+	// not merely not admitted, until a member vouches for it again.
+	Removed map[string]int64 `json:"removed,omitempty"`
 }
 
 // admitFile is the relay's state on disk (admissions.json).
@@ -172,6 +176,7 @@ func (a *admissions) memberOfLocked(sys, member string) bool {
 func (a *admissions) addLocked(sys string, members []string) {
 	ad := a.f.Systems[sys]
 	for _, m := range members {
+		delete(ad.Removed, m) // vouched for again: re-paired
 		if slices.Contains(ad.Members, m) || len(ad.Members) >= maxMembers {
 			continue
 		}

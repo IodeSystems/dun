@@ -30,6 +30,8 @@ func TestAuthBytesVectors(t *testing.T) {
 		"admitted":   h(AdmittedBytes(rs, key, 1765400000123)),
 		"verify":     h(VerifyBytes(rs, key, 1765400000123, "send", "pat@example.com", "Pat Ö", "")),
 		"confirm":    h(VerifyBytes(rs, key, 1765400000123, "confirm", "", "", "012345")),
+		"drop":       h(DropBytes(rs, key, 1765400000123, [][]byte{m})),
+		"seen":       h(SeenBytes(rs, key, 1765400000123, []string{acpsys.MailboxID(m), acpsys.MailboxID(key)})),
 	} {
 		if want := authVectors[name]; got != want {
 			t.Errorf("%s: %s, want %s", name, got, want)
@@ -46,4 +48,6 @@ var authVectors = map[string]string{
 	"admitted":   "10d282d1559385008e1e71ab9ff12c177289943074d5569980f1d25de04bc63f",
 	"verify":     "a77c74f8a6e394d971833d9886c15e7a1d72cf59e242c9eec9a8340c277babf9",
 	"confirm":    "3b3600cf0629e45865a773d73b150cc15dc43acc2c373dc629f0e83187bcd535",
+	"drop":       "a9f2f2fc60510a575d1187011351279d19249ded5f10b0d61baafa5072b0708a",
+	"seen":       "ca28fc915688c9510cf1b6dbc1a2555e38f3fa7c859743bcc0f083ef01443bd2",
 }

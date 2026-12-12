@@ -15,8 +15,10 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -41,12 +43,27 @@ type Link struct {
 	// Version and Release are this dun-acp's, for /_sys/paths.
 	Version string
 	Release bool
+	// RemovedWait is how long a host its system removed waits between
+	// looks (default an hour): it does not dial, and with the relay's
+	// word only it asks the relay again that seldom (docs/relay.md
+	// "Removing a host or a device").
+	RemovedWait time.Duration
+	// LeaveGrace is how long the relay link stays after the host applied
+	// its own removal, so the answer reaches the device that sent it
+	// (default 2 s).
+	LeaveGrace time.Duration
+	// After is the clock's timer (tests: to see the waits asked for);
+	// time.After by default.
+	After func(time.Duration) <-chan time.Time
 
-	srv    *tunnel.Server
-	direct *direct
-	client *http.Client
-	mu     sync.Mutex
-	up     bool
+	srv      *tunnel.Server
+	direct   *direct
+	client   *http.Client
+	mu       sync.Mutex
+	up       bool
+	cur      *relay.HostLink // the link now, nil between dials
+	changing atomic.Int32    // /_sys/change calls in progress
+	waits    []time.Duration // the waits asked for, in order (tests)
 }
 
 // Up reports whether the link to the relay is connected.
@@ -78,8 +95,16 @@ func (l *Link) Run(ctx context.Context) error {
 		Handle: l.handle,
 		Logf:   l.Logf,
 	}
-	// A device removed from the system loses its sessions at once.
+	// A device removed from the system loses its sessions at once; when
+	// this host is the one removed, every session goes and the link with
+	// them (after a change's answer, when this host applied it).
 	l.Host.OnChange(func(*acpsys.State) {
+		if !l.Host.Joined() {
+			if l.changing.Load() == 0 {
+				l.leave()
+			}
+			return
+		}
 		l.srv.CloseWhere(func(peer []byte) bool { return !l.Host.IsDevice(peer) }, errors.New("this device was removed from the system"))
 	})
 	defer l.srv.CloseAll()
@@ -95,28 +120,67 @@ func (l *Link) Run(ctx context.Context) error {
 			l.Logf("dun-acp: the direct path for this machine's browsers on %s, port %d", strings.Join(d.hosts, " and "), d.port)
 		}
 	}
+	removedWait := l.RemovedWait
+	if removedWait <= 0 {
+		removedWait = time.Hour
+	}
 	wait := time.Second
+	said := ""
 	for ctx.Err() == nil {
+		// dun-acp pair may have run meanwhile (a new pairing).
+		if _, err := l.Host.Reload(); err != nil {
+			l.Logf("dun-acp: %v", err)
+		}
+		if r := l.Host.Removal(); r != nil && r.Relay == "" {
+			// The list says so: nothing would reach this host. It looks
+			// again for a new pairing (dun-acp pair, then a restart, or
+			// this look) every RemovedWait.
+			if said != "list" {
+				said = "list"
+				l.Logf("dun-acp: this host was removed from its system %q%s; it does not dial the relay. To rejoin: dun-acp pair <code> --relay %s (the code from the app's Add a host), then restart dun-acp", r.System, removedBy(r), l.Relay)
+			}
+			l.sleep(ctx, removedWait)
+			continue
+		}
 		hl, err := relay.DialHost(ctx, l.Relay, l.Host.Keys.Sign)
 		if err != nil {
-			l.Logf("dun-acp: relay %s: %v; again in %s", l.Relay, err, wait)
-			select {
-			case <-ctx.Done():
-			case <-time.After(wait):
+			if errors.Is(err, relay.ErrRemoved) {
+				if err := l.Host.MarkRemovedByRelay(l.Relay); err != nil {
+					l.Logf("dun-acp: %v", err)
+				}
+				if said != "relay" {
+					said = "relay"
+					l.Logf("dun-acp: relay %s: %v; asking it again every %s, not every 30 s", l.Relay, err, removedWait)
+				}
+				wait = time.Second
+				l.sleep(ctx, removedWait)
+				continue
 			}
+			l.Logf("dun-acp: relay %s: %v; again in %s", l.Relay, err, wait)
+			l.sleep(ctx, wait)
 			wait = min(wait*2, 30*time.Second)
 			continue
 		}
+		said = ""
 		wait = time.Second
 		l.setUp(true)
+		l.mu.Lock()
+		l.cur = hl
+		l.mu.Unlock()
 		l.Logf("dun-acp: on the relay %s as mailbox %s", l.Relay, hl.Mailbox)
 		if d := l.directPath(); d != nil {
 			go d.learnPublic(ctx)
 		}
 		go func() {
-			<-ctx.Done()
+			select {
+			case <-ctx.Done():
+			case <-hl.Done():
+			}
 			_ = hl.Close()
 		}()
+		if !l.Host.Joined() {
+			l.leave() // removed between the look above and now
+		}
 		for {
 			ch, err := hl.Accept()
 			if err != nil {
@@ -129,11 +193,65 @@ func (l *Link) Run(ctx context.Context) error {
 			}()
 		}
 		l.setUp(false)
-		if ctx.Err() == nil {
+		l.mu.Lock()
+		l.cur = nil
+		l.mu.Unlock()
+		if ctx.Err() == nil && !relay.IsRemoved(hl.Err()) && l.Host.Joined() {
 			l.Logf("dun-acp: the relay link dropped (%v); redialing", hl.Err())
 		}
 	}
 	return nil
+}
+
+// removedBy says who removed the host, and when, for the log.
+func removedBy(r *acpsys.Removal) string {
+	s := ""
+	if r.By != "" {
+		s = " by " + r.By
+	}
+	if !r.At.IsZero() {
+		s += " on " + r.At.Local().Format("2006-01-02 15:04")
+	}
+	return s
+}
+
+// sleep waits d or until ctx ends.
+func (l *Link) sleep(ctx context.Context, d time.Duration) {
+	after := l.After
+	if after == nil {
+		after = time.After
+	}
+	l.mu.Lock()
+	l.waits = append(l.waits, d)
+	l.mu.Unlock()
+	select {
+	case <-ctx.Done():
+	case <-after(d):
+	}
+}
+
+// leave ends every session and, after LeaveGrace, the relay link: this
+// host is no longer in its system.
+func (l *Link) leave() {
+	l.srv.CloseWhere(func([]byte) bool { return true }, errors.New(relay.Removed))
+	l.mu.Lock()
+	hl := l.cur
+	l.mu.Unlock()
+	if hl == nil {
+		return
+	}
+	g := l.LeaveGrace
+	if g <= 0 {
+		g = 2 * time.Second
+	}
+	time.AfterFunc(g, func() { _ = hl.Close() })
+}
+
+// Waits are the waits Run asked for, in order (tests).
+func (l *Link) Waits() []time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]time.Duration(nil), l.waits...)
 }
 
 func (l *Link) directPath() *direct {
@@ -215,7 +333,7 @@ func (l *Link) serveSys(st *tunnel.Stream, peer []byte) {
 	case st.Open.Path == "/_sys/paths" && st.Open.Method == http.MethodGet:
 		// The direct addresses, only ever inside the tunnel: the relay
 		// learns no port and no nonce.
-		p := Paths{V: 1, Version: l.Version, Release: l.Release}
+		p := Paths{V: 1, Version: l.Version, Release: l.Release, OS: runtime.GOOS}
 		if d := l.directPath(); d != nil {
 			p.Loopback = d.loopback()
 		}
@@ -229,8 +347,10 @@ func (l *Link) serveSys(st *tunnel.Stream, peer []byte) {
 			fail(http.StatusBadRequest, err)
 			return
 		}
+		l.changing.Add(1)
 		res, err := l.Host.Apply(req.Entry, req.TOTP, peer)
 		if err != nil {
+			l.changing.Add(-1)
 			fail(http.StatusForbidden, err)
 			return
 		}
@@ -240,6 +360,10 @@ func (l *Link) serveSys(st *tunnel.Stream, peer []byte) {
 		}
 		answer(st, http.StatusOK, out)
 		clear(res.TOTPSecret)
+		l.changing.Add(-1)
+		if !l.Host.Joined() {
+			l.leave() // this host applied its own removal: answered first
+		}
 	case st.Open.Path == "/_sys/sync" && st.Open.Method == http.MethodPost:
 		var req struct {
 			Entries []acpsys.Entry `json:"entries"`
@@ -248,12 +372,18 @@ func (l *Link) serveSys(st *tunnel.Stream, peer []byte) {
 			fail(http.StatusBadRequest, err)
 			return
 		}
+		l.changing.Add(1)
 		entries, err := l.Host.Sync(req.Entries)
 		if err != nil {
+			l.changing.Add(-1)
 			fail(http.StatusConflict, err)
 			return
 		}
 		answer(st, http.StatusOK, map[string]any{"entries": entries})
+		l.changing.Add(-1)
+		if !l.Host.Joined() {
+			l.leave() // the list it took removes this host
+		}
 	default:
 		fail(http.StatusNotFound, errors.New("no such system call"))
 	}

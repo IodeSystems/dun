@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -87,8 +88,12 @@ type Server struct {
 	reports  *bugreport.Handler // the desk's bug reports and error logs (debugreport.go)
 
 	routes      []hostRoute        // host-scoped routes (hosts.go)
+	hostsMu     sync.RWMutex       // remotes and remoteNames (DELETE /hosts/<name> changes them)
 	remotes     map[string]*remote // the other hosts, by name (hosts.go)
 	remoteNames []string
+	// HostsPath is hosts.json's path: DELETE /hosts/<name> edits it. ""
+	// turns that off.
+	HostsPath string
 }
 
 // NewServer serves cfg's agents with token.
@@ -174,6 +179,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/hosts":
 		s.serveHosts(w, r)
+	case strings.HasPrefix(r.URL.Path, "/hosts/"):
+		s.serveHostEdit(w, r, strings.TrimPrefix(r.URL.Path, "/hosts/"))
 	case r.URL.Path == "/login":
 		s.serveLogin(w, r)
 	case bugreport.Handles(r.URL.Path):
@@ -278,6 +285,7 @@ type agentsAnswer struct {
 	Agents      []AgentInfo `json:"agents"`
 	Version     string      `json:"version,omitempty"` // this dun-acp's
 	Release     bool        `json:"release,omitempty"` // a signed release's build
+	OS          string      `json:"os,omitempty"`      // runtime.GOOS: the desk's restart line when it is down
 	detectAnswer
 }
 
@@ -290,7 +298,7 @@ func (s *Server) serveAgents(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) agentsAnswer(ctx context.Context) agentsAnswer {
 	home, _ := os.UserHomeDir()
-	out := agentsAnswer{RFDRevision: RFDRevision, Host: s.Name, Home: home, Agents: []AgentInfo{}, Version: s.Version, Release: s.Release}
+	out := agentsAnswer{RFDRevision: RFDRevision, Host: s.Name, Home: home, Agents: []AgentInfo{}, Version: s.Version, Release: s.Release, OS: runtime.GOOS}
 	// The install's state is read before the agents: an install serves its
 	// agent (a detection) before it says it is done, so "done" then lists
 	// the agent. Read after, a "done" could come with a list taken before
