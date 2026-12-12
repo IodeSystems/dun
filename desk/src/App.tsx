@@ -145,7 +145,7 @@ function Desk() {
         {hints && (
           <>
             <span>
-              <kbd>{pk[0]}</kbd> palette, twice: keyboard mode (<kbd>h j k l</kbd> focus, <kbd>H J K L</kbd> move, <kbd>f</kbd> zoom, <kbd>r</kbd> resize, <kbd>o</kbd> own window)
+              <kbd>{pk[0]}</kbd> palette, twice: keyboard mode (<kbd>h j k l</kbd> focus, <kbd>H J K L</kbd> move, <kbd>f</kbd> maximize, <kbd>r</kbd> resize, <kbd>o</kbd> own window)
             </span>
             <span>
               <kbd>{navKey}</kbd> side bar
@@ -289,8 +289,14 @@ function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
                 <IconPopOut />
               </button>
             )}
-            <button className="tbtn" onClick={() => store.layout((l) => (l.focus === leaf.id ? wm.toggleZoom(l) : wm.toggleZoom(wm.focus(l, leaf.id))))}>
-              {zoom === leaf.id ? "Unzoom" : "Zoom"}
+            <button
+              className="tbtn tbtnIcon"
+              aria-label={zoom === leaf.id ? "Restore" : "Maximize"}
+              aria-pressed={zoom === leaf.id}
+              title={zoom === leaf.id ? "Restore: back into the layout (keyboard mode: f)" : "Maximize: fill the desk (keyboard mode: f)"}
+              onClick={() => store.layout((l) => (l.focus === leaf.id ? wm.toggleZoom(l) : wm.toggleZoom(wm.focus(l, leaf.id))))}
+            >
+              {zoom === leaf.id ? <IconRestore /> : <IconMaximize />}
             </button>
           </>
         )}
@@ -387,6 +393,24 @@ function PopOut({ id }: { id: string }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** Corners pointing out: fill the desk. */
+function IconMaximize() {
+  return (
+    <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M4.5 9.5v-5h5M19.5 9.5v-5h-5M4.5 14.5v5h5M19.5 14.5v5h-5" />
+    </svg>
+  );
+}
+
+/** Corners pointing in: back into the layout. */
+function IconRestore() {
+  return (
+    <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M9.5 4.5v5h-5M14.5 4.5v5h5M9.5 19.5v-5h-5M14.5 19.5v-5h5" />
+    </svg>
   );
 }
 

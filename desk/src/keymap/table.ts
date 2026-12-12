@@ -21,7 +21,7 @@ export function modeKeys(): [string, string][] {
   return [
     ["h j k l / arrows", "focus"],
     ["H J K L", "move"],
-    ["f", "zoom"],
+    ["f", "maximize"],
     ["r", "resize"],
     ["o", "own window"],
     ["1–9", "side bar mode"],
@@ -57,7 +57,7 @@ export function keyTable(mac: boolean, altMeta: boolean): KeySection[] {
       rows: [
         { keys: "h j k l, arrows", what: "focus left, down, up, right" },
         { keys: "H J K L, Shift arrows", what: "move the tile" },
-        { keys: "f", what: "zoom the focused tile" },
+        { keys: "f", what: "maximize the focused tile, or restore it" },
         { keys: "r", what: "resize: h j k l, then Esc" },
         { keys: "o", what: "pop out into its own window" },
         { keys: "1 … 9", what: "the side bar's mode" },
