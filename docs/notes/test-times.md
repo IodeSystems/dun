@@ -114,11 +114,27 @@ tiny-module builds, internal/acpgw's fake duns and source build, cmd/dun's
 go-installed fake tool. A test waits for the one it runs
 (internal/testfixture: `Path`, `Copy`, `Fact`), and fails on a build error,
 a missing fixture, a dead build, or a fixture older than the module's Go
-source.
+source or built by another toolchain (its .ok's go= fact against the
+test's runtime.Version).
+
+The cache: go test keys a result on the size and mtime of every file the
+test opened or stat'ed inside the module. The first cut cleared the dir
+and rewrote every fixture each run, so cmd/dun, the harness shards and
+acpgw never showed "(cached)". Now the dir is kept; each fixture is still
+built every run (the build cache makes that mostly links) but put in place
+only if its bytes differ, and its .ok rewritten only if the facts differ or
+it is older than the newest Go source. The builds are reproducible for
+that: sources at the same path each run, git commits at a fixed date. A
+test whose fixture is fresh reads just NAME.ok (and runs or copies NAME),
+never .building or .err, and testfixture.NewestSource lists the module
+through syscall, not os, so the walk is not recorded (its directories'
+entries, .git and tmp/ among them, change all the time); a source change
+that matters reaches the test as its rewritten .ok. A source edit rewrites
+every .ok, so the fixture packages run once more after one.
 
 Concurrent, not first: make test (and test-pkg, test-changed, test-pinned)
-clears the dir, marks it `.building`, and runs the fixture build as one
-more parallel step beside go test. The build is about 25 s under load
+marks the dir `.building` and runs the fixture build as one more parallel
+step beside go test. The build is about 25 s under load
 40-50 (five dun links, the rest small); the packages that run none of the
 fixtures never wait for it, and go test spends that time compiling. The
 two-worktree guard went the same way: it runs go test, so it is

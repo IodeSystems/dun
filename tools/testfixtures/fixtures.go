@@ -81,7 +81,7 @@ func crossJobs(sfx string, extra []string) []job {
 			return c.buildFacts(filepath.Join(b.root, "cmd", "dun"), env, []string{"version=v9.8.1"}, args("v9.8.1")...)
 		}},
 		{names: []string{"dun-cross-new" + sfx}, do: func(b *builder, c *jobCtx) error {
-			src, err := b.src("cross")
+			src, err := b.src("cross" + sfx)
 			if err != nil {
 				return err
 			}
@@ -283,8 +283,8 @@ func fakeDunCheckoutJob() job {
 
 // proxyModule puts module mod at version v, with files, in a file GOPROXY
 // at proxy.
-func proxyModule(work, proxy, mod, v string, files map[string]string) error {
-	src, err := os.MkdirTemp(work, "mod-")
+func (b *builder) proxyModule(proxy, mod, v string, files map[string]string) error {
+	src, err := b.src(filepath.Base(proxy) + "-" + filepath.Base(mod) + "-" + v)
 	if err != nil {
 		return err
 	}
@@ -324,18 +324,20 @@ func proxyModule(work, proxy, mod, v string, files map[string]string) error {
 }
 
 // goInstall is `go install mod@v` from the file proxy, into a new GOBIN;
-// it answers the binary. The module cache is a temp one of its own.
+// it answers the binary. The module cache is one of its own, at the same
+// path every run.
 func (b *builder) goInstall(proxy, mod, v string, env ...string) (string, error) {
 	bin, err := b.out()
 	if err != nil {
 		return "", err
 	}
 	gobin := filepath.Dir(bin)
-	modcache, err := b.src("modcache")
+	key := filepath.Base(proxy) + "-" + filepath.Base(mod) + "-" + v
+	modcache, err := b.src(key + "-modcache")
 	if err != nil {
 		return "", err
 	}
-	run, err := b.src("run")
+	run, err := b.src(key + "-run")
 	if err != nil {
 		return "", err
 	}
@@ -351,12 +353,12 @@ func (b *builder) goInstall(proxy, mod, v string, env ...string) (string, error)
 // example.com/fakedun@v1.2.3` builds it, from a module proxy on disk.
 func fakeDunGoInstallJob() job {
 	return job{names: []string{"acpgw-fakedun-gi"}, do: func(b *builder, c *jobCtx) error {
-		proxy, err := b.src("proxy")
+		proxy, err := b.src("fakedun-proxy")
 		if err != nil {
 			return err
 		}
 		const mod, v = "example.com/fakedun", "v1.2.3"
-		if err := proxyModule(b.work, proxy, mod, v, map[string]string{"go.mod": fakeDunMod, "main.go": fakeDunSrc}); err != nil {
+		if err := b.proxyModule(proxy, mod, v, map[string]string{"go.mod": fakeDunMod, "main.go": fakeDunSrc}); err != nil {
 			return err
 		}
 		exe, err := b.goInstall(proxy, mod, v, "GOFLAGS=-mod=mod -modcacherw")
@@ -396,14 +398,14 @@ func fakeToolJob() job {
 		names = append(names, "faketool-"+v)
 	}
 	return job{names: names, do: func(b *builder, c *jobCtx) error {
-		proxy, err := b.src("proxy")
+		proxy, err := b.src("faketool-proxy")
 		if err != nil {
 			return err
 		}
 		const mod = "example.com/faketool"
 		files := map[string]string{"go.mod": "module " + mod + "\n\ngo 1.22\n", "main.go": "package main\n\nfunc main() {}\n"}
 		for _, v := range vs {
-			if err := proxyModule(b.work, proxy, mod, v, files); err != nil {
+			if err := b.proxyModule(proxy, mod, v, files); err != nil {
 				return err
 			}
 		}

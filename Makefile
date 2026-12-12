@@ -88,17 +88,23 @@ run: ## build + launch the TUI
 # AT THE SAME TIME as go test, not before it: the builds (dun five times,
 # mostly links, and the small fake modules) take 25 s under load, and a
 # package that runs none never waits for them; one that does waits only for
-# its own. The dir is cleared and marked "being built" (.building) first,
-# so a test that starts before the build does waits instead of failing; if
-# the build cannot even start, the mark goes and the tests fail at once.
+# its own. The dir is marked "being built" (.building) first, so a test
+# that starts before the build does and finds its fixture stale waits
+# instead of failing; if the build cannot even start, the mark goes and the
+# tests fail at once. The dir is NOT cleared: a rebuild that comes out the
+# same leaves the fixture and its .ok as they were, mtimes too, and a test
+# that finds its fixture fresh (its .ok newer than the Go source, the same
+# toolchain) reads only those, so go test's cache, which keys a result on
+# the files a test read, keeps it: a second make test with no change shows
+# those packages (cached).
 # make test-fixtures alone is for a plain go test (RACE=1 adds the -race
 # builds a go test -race asks for).
 export DUN_TEST_FIXTURES ?= $(SRCDIR)/tmp/testfixtures
-FIXTURES_CLEAR := rm -rf "$(DUN_TEST_FIXTURES)" && mkdir -p "$(DUN_TEST_FIXTURES)" && echo starting > "$(DUN_TEST_FIXTURES)/.building"
+FIXTURES_MARK := mkdir -p "$(DUN_TEST_FIXTURES)" && echo starting > "$(DUN_TEST_FIXTURES)/.building"
 FIXTURES_BUILD := go run ./tools/testfixtures -dir "$(DUN_TEST_FIXTURES)" $(if $(RACE),-race) || { rm -f "$(DUN_TEST_FIXTURES)/.building"; false; }
 
 test-fixtures: ## build the binaries the tests run into DUN_TEST_FIXTURES (default tmp/testfixtures; RACE=1 adds the -race ones)
-	@$(FIXTURES_CLEAR)
+	@$(FIXTURES_MARK)
 	$(FIXTURES_BUILD)
 
 # make test: the steps run side by side (tools/parallel.sh), and go test
@@ -109,7 +115,7 @@ test-fixtures: ## build the binaries the tests run into DUN_TEST_FIXTURES (defau
 # tests at once and both pass): it runs go test, so it is a step here, not a
 # test (docs/notes/two-worktree-suite-guard.md).
 test: ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own module), and the two-worktree guard
-	@$(FIXTURES_CLEAR)
+	@$(FIXTURES_MARK)
 	tools/parallel.sh '$(FIXTURES_BUILD)' 'go build ./...' 'go vet ./...' 'GOOS=darwin go vet ./...' \
 	  tools/gotest.sh 'cd tools/ttyrec && go vet ./... && go test ./...' tools/two-worktrees.sh
 
@@ -127,7 +133,7 @@ test: ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own
 # CI's full run on the tagged commit is the last check (docs/notes/test-times.md).
 # Needs jq, curl, sha256sum, tar.
 test-pinned: ## the packages that reach the pinned tools, against the release/deps.json pins (before a merge or release)
-	@$(FIXTURES_CLEAR)
+	@$(FIXTURES_MARK)
 	eval "$$(tools/pinned-tools.sh --no-path)" && tools/parallel.sh '$(FIXTURES_BUILD)' 'PKGS="$$(tools/pinned-pkgs.sh)" tools/gotest.sh'
 
 test-pinned-all: ## make test, all of it, against the release/deps.json pins (what CI runs)
@@ -150,12 +156,12 @@ test-desk: ## dun-acp's desk (desk/): type check and unit tests (pnpm, node)
 # The full make test is CI's, on the tagged commit (docs/notes/test-times.md).
 BASE ?= main
 test-changed: ## test the packages changed vs BASE (default main) and the packages that import them; new or changed tests -count=5
-	@$(FIXTURES_CLEAR)
+	@$(FIXTURES_MARK)
 	tools/parallel.sh '$(FIXTURES_BUILD)' 'BASE=$(BASE) tools/test-changed.sh'
 
 P ?= ./...
 test-pkg: ## test the packages P names (P=./internal/tui/...), make test's flags
-	@$(FIXTURES_CLEAR)
+	@$(FIXTURES_MARK)
 	tools/parallel.sh '$(FIXTURES_BUILD)' 'go test $(P)'
 
 test-list: ## list every test in the corpus: Go, Python under examples/, jest under mobile/ (tools/testlist)

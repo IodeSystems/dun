@@ -8,10 +8,19 @@
 //
 // Every fixture is a file DIR/NAME, written atomically (built to a temp
 // name, then renamed), followed by a marker: NAME.ok when it built (its
-// lines are the fixture's facts, key=value, for the test to check), or
-// NAME.err holding the build's output when it did not. DIR/.building holds
-// this process's pid while it runs and is removed when every fixture is
-// done; a test waiting on a fixture fails if that pid is gone.
+// lines are the fixture's facts, key=value, for the test to check, and
+// go=<the toolchain>), or NAME.err holding the build's output when it did
+// not. DIR/.building holds this process's pid while it runs and is removed
+// when every fixture is done; a test waiting on a fixture fails if that
+// pid is gone.
+//
+// A rebuild that comes out the same leaves NAME and NAME.ok untouched,
+// mtime and all, when the .ok is still fresh (newer than the module's Go
+// source, testfixture.NewestSource): go test caches a test's result on the
+// size and mtime of the files it read, so a test that runs a fixture stays
+// cached until the fixture changes. For the builds to come out the same,
+// every source tree is made at the same path each run (DIR names it) and
+// every git commit has a fixed date.
 //
 // Each fixture is built with exactly the flags its test used when the test
 // built it (the test's comment says what it proves with them). -race adds
@@ -21,6 +30,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"flag"
 	"fmt"
 	"io"
@@ -30,6 +41,9 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/iodesystems/dun/internal/testfixture"
 )
 
 func main() {
@@ -56,17 +70,29 @@ func main() {
 	}
 	// Sources are made outside the repository (a module copy inside it
 	// would be found by git and the go command's VCS stamping, as the
-	// real checkout); outputs are made in dir, so the last step is a
-	// rename on one file system.
-	work, err := os.MkdirTemp("", "dun-testfixtures-")
-	if err != nil {
+	// real checkout), at a path that is the same every run for this dir
+	// (a build records its source paths); outputs are made in dir, so the
+	// last step is a rename on one file system.
+	sum := sha256.Sum256([]byte(dir))
+	work := filepath.Join(os.TempDir(), "dun-testfixtures-"+hex.EncodeToString(sum[:6]))
+	_ = chmodAll(work)
+	if err := os.RemoveAll(work); err != nil {
+		fatal(err)
+	}
+	if err := os.MkdirAll(work, 0o755); err != nil {
 		fatal(err)
 	}
 	outs, err := os.MkdirTemp(dir, ".tmp-")
 	if err != nil {
 		fatal(err)
 	}
-	b := &builder{root: root, dir: dir, work: work, outs: outs}
+	gover, err := exec.Command("go", "env", "GOVERSION").Output()
+	if err != nil {
+		fatal(fmt.Errorf("go env GOVERSION: %v", err))
+	}
+	_, srcMod := testfixture.NewestSource(root)
+	b := &builder{root: root, dir: dir, work: work, outs: outs,
+		goVersion: strings.TrimSpace(string(gover)), srcMod: srcMod}
 
 	var wg sync.WaitGroup
 	for _, j := range jobs(*race) {
@@ -130,8 +156,10 @@ type jobCtx struct {
 
 type builder struct {
 	root, dir string
-	work      string // sources: a temp dir outside the repository
+	work      string // sources: a dir outside the repository, the same each run
 	outs      string // build outputs before their rename: in dir
+	goVersion string // go env GOVERSION, the .ok's go fact
+	srcMod    time.Time
 
 	mu     sync.Mutex
 	failed []string
@@ -142,6 +170,7 @@ func (b *builder) run(j job) {
 	if err := j.do(b, c); err != nil {
 		fmt.Fprintf(os.Stderr, "testfixtures: %s: %v\n", strings.Join(j.names[c.next:], ", "), err)
 		for _, n := range j.names[c.next:] {
+			_ = os.Remove(filepath.Join(b.dir, n+".ok"))
 			b.mark(n, ".err", err.Error()+"\n")
 			b.mu.Lock()
 			b.failed = append(b.failed, n)
@@ -163,25 +192,79 @@ func (b *builder) mark(name, ext, body string) {
 	}
 }
 
-// done puts the next fixture in place: src (a file or a directory) is
-// renamed to it and its .ok written with facts ("key=value" lines).
+// done puts the next fixture in place: the file src is renamed to it and
+// its .ok written with facts ("key=value" lines), unless the fixture there
+// is the same file with the same facts and a fresh .ok: then both are left
+// as they are (go test's cache reads their mtimes) and src is dropped.
 func (c *jobCtx) done(src string, facts ...string) error {
 	name := c.j.names[c.next]
 	dst := filepath.Join(c.b.dir, name)
-	_ = os.RemoveAll(dst)
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
-	if err := os.Rename(src, dst); err != nil {
-		return err
-	}
+	ok := dst + ".ok"
 	body := ""
-	for _, f := range facts {
+	for _, f := range append(facts, testfixture.GoFact+"="+c.b.goVersion) {
 		body += f + "\n"
+	}
+	_ = os.Remove(dst + ".err")
+	same, err := sameFile(src, dst)
+	if err != nil {
+		return err
+	}
+	if same {
+		_ = os.Remove(src)
+		if old, err := os.ReadFile(ok); err == nil && string(old) == body {
+			if fi, err := os.Stat(ok); err == nil && fi.ModTime().After(c.b.srcMod) {
+				c.next++
+				return nil
+			}
+		}
+	} else {
+		_ = os.Remove(ok) // no fresh .ok for the old binary while it is replaced
+		if err := os.Rename(src, dst); err != nil {
+			return err
+		}
 	}
 	c.b.mark(name, ".ok", body)
 	c.next++
 	return nil
+}
+
+// sameFile says the files a and b have the same bytes (false if b is not
+// there).
+func sameFile(a, b string) (bool, error) {
+	fb, err := os.Open(b)
+	if err != nil {
+		return false, nil
+	}
+	defer fb.Close()
+	fa, err := os.Open(a)
+	if err != nil {
+		return false, err
+	}
+	defer fa.Close()
+	ia, err := fa.Stat()
+	if err != nil {
+		return false, err
+	}
+	if ib, err := fb.Stat(); err != nil || ib.Size() != ia.Size() || !ib.Mode().IsRegular() {
+		return false, nil
+	}
+	ba, bb := make([]byte, 1<<20), make([]byte, 1<<20)
+	for {
+		na, ea := io.ReadFull(fa, ba)
+		nb, eb := io.ReadFull(fb, bb)
+		if na != nb || !bytes.Equal(ba[:na], bb[:nb]) {
+			return false, nil
+		}
+		if ea == io.EOF || ea == io.ErrUnexpectedEOF {
+			return eb == ea, nil
+		}
+		if ea != nil {
+			return false, ea
+		}
+		if eb != nil {
+			return false, eb
+		}
+	}
 }
 
 // out is a new temp path for a build's output, on dir's file system.
@@ -193,9 +276,14 @@ func (b *builder) out() (string, error) {
 	return filepath.Join(d, "bin"), nil
 }
 
-// src is a new temp dir for a source tree.
+// src is a new, empty dir for a source tree, at the same path every run
+// (name must be unique among the jobs).
 func (b *builder) src(name string) (string, error) {
-	return os.MkdirTemp(b.work, name+"-")
+	d := filepath.Join(b.work, name)
+	if err := os.Mkdir(d, 0o755); err != nil {
+		return "", fmt.Errorf("source dir %s: %w (a name two jobs use?)", name, err)
+	}
+	return d, nil
 }
 
 // chmodAll makes every directory under dir writable (a module cache's are
@@ -232,7 +320,10 @@ func goBuild(dir string, env []string, out string, args ...string) error {
 func gitCmd(dir string, args ...string) error {
 	cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"}, args...)...)
 	cmd.Dir = dir
-	cmd.Env = append(noGitEnv(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+	// A fixed date: the commit, its revision and the vcs.time a build
+	// stamps are the same every run, and so is the build.
+	cmd.Env = append(noGitEnv(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull,
+		"GIT_AUTHOR_DATE=2026-01-01T00:00:00Z", "GIT_COMMITTER_DATE=2026-01-01T00:00:00Z")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("git %s (in %s): %v\n%s", strings.Join(args, " "), dir, err, out)
