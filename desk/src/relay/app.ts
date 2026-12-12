@@ -15,6 +15,7 @@ import { admission, redeem, vouch } from "./admit";
 import type { Bytes } from "./bytes";
 import { relaySystemID, verifyList, type Entry } from "./system";
 import { HostTunnel, TunnelSocket, tunnelFetch, type TunnelPath, type TunnelState } from "./tunnel";
+import { watchSocket } from "../debug/instrument";
 
 /** What the app knows of a host's direct path on this machine (docs/relay.md "As built (direct: loopback)"). */
 export interface DirectView {
@@ -90,6 +91,11 @@ const set = (p: Partial<HostlessState>) => {
 };
 
 export const get = () => st;
+/** Calls f after every change; returns the unsubscribe. */
+export function subscribe(f: () => void): () => void {
+  subs.add(f);
+  return () => subs.delete(f);
+}
 export function useHostless<T>(sel: (s: HostlessState) => T): T {
   return useSyncExternalStore(
     (f) => {
@@ -612,7 +618,7 @@ export function hsocket(url: string, protocols?: string | string[]): WebSocket {
   const r = route(u.pathname);
   if (!r) return new WebSocket(url, protocols);
   const ps = protocols === undefined ? [] : Array.isArray(protocols) ? protocols : [protocols];
-  return new TunnelSocket(url, r.t, r.rest + u.search, ps) as unknown as WebSocket;
+  return watchSocket(new TunnelSocket(url, r.t, r.rest + u.search, ps), "tunnel-ws") as unknown as WebSocket; // the debug panel (debug/)
 }
 
 /** Drops every relay connection (they reconnect and resume): the "reconnect" check. */

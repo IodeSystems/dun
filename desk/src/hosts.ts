@@ -139,7 +139,7 @@ export function winSessionKey(w: Extract<Win, { kind: "session" }>): string {
  * files window's host; the hosts window has none (null).
  */
 export function filesHostOf(w: Win | undefined): string | null {
-  if (!w || w.kind === "hosts") return null;
+  if (!w || w.kind === "hosts" || w.kind === "debug") return null;
   return w.kind === "session" ? w.workspace : w.host;
 }
 
@@ -152,6 +152,7 @@ const base = (p: string) => p.slice(p.lastIndexOf("/") + 1) || p;
 export function winTitle(w: Win | undefined, self: string): string {
   if (!w) return "…";
   if (w.kind === "hosts") return "Hosts & agents";
+  if (w.kind === "debug") return "Debug";
   if (w.kind === "session") return `${w.agent} @ ${w.host}`;
   const at = w.host && w.host !== self ? ` @ ${w.host}` : "";
   if (w.kind === "editor") return base(w.path) + at;
@@ -172,7 +173,7 @@ export function migrateWins(wins: Record<string, any>, self: string): Record<str
   for (const [id, w] of Object.entries(wins ?? {})) {
     if (!w || typeof w !== "object") continue;
     let v = w;
-    if (v.kind !== "hosts" && (typeof v.host !== "string" || !v.host)) v = { ...v, host: self };
+    if (v.kind !== "hosts" && v.kind !== "debug" && (typeof v.host !== "string" || !v.host)) v = { ...v, host: self };
     if (v.kind === "session" && (typeof v.workspace !== "string" || !v.workspace)) v = { ...v, workspace: v.host };
     out[id] = v as Win;
   }

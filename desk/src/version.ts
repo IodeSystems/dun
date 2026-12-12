@@ -33,6 +33,15 @@ function mine(): string {
   return ""; // the dev server: no hashed entry, nothing to compare
 }
 
+/** This page's desk build: its entry script's hashed name ("index-AbC123"), "dev" on the dev server. */
+export function deskBuild(): string {
+  try {
+    return mine().replace(/^.*\/assets\/|\.js$/g, "") || "dev";
+  } catch {
+    return "";
+  }
+}
+
 let shown = false;
 let last = 0;
 // The serving dun-acp's version, asked when its desk changed: "dun-acp

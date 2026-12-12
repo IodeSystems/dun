@@ -24,6 +24,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/acpgw"
 	"github.com/iodesystems/dun/internal/acpsys"
+	"github.com/iodesystems/dun/internal/bugreport"
 	"github.com/iodesystems/dun/internal/hostlink"
 	"github.com/iodesystems/dun/internal/pairing"
 	"github.com/iodesystems/dun/internal/relay"
@@ -204,13 +205,18 @@ func serve(dir string, args []string) error {
 	fs.Var(&inviteKeys, "invite-key", "--hostless: an operator's invite public key (dun-acp relay keygen); with any, the relay is invite-only; repeatable")
 	inviteKeysFile := fs.String("invite-keys-file", "", "--hostless: a file of invite public keys, one a line (# comments); with any, the relay is invite-only")
 	stateDir := fs.String("state", "", "--hostless: where an invite-only relay keeps its admissions (default: relay/ in dun-acp's home)")
+	reporterConfig := fs.String("reporter-config", "", "where the desk's bug reports and error logs go: a JSON file (kind aw4: url, ingest_key_file, label); default reporter.json in dun-acp's home if there, else none (Copy and Download only)")
 	_ = fs.Parse(args)
+	sink, err := loadReporter(dir, *reporterConfig)
+	if err != nil {
+		return err
+	}
 	if *hostless {
 		inv := inviteOpts{keys: inviteKeys, keysFile: *inviteKeysFile, state: *stateDir}
 		if inv.state == "" {
 			inv.state = filepath.Join(dir, "relay")
 		}
-		return serveHostless(dir, *addr, *desk, origins, *publicURL, *metricsTokenFile, inv)
+		return serveHostless(dir, *addr, *desk, origins, *publicURL, *metricsTokenFile, inv, sink)
 	}
 	if err := oc.Check(); err != nil {
 		return err
@@ -231,6 +237,7 @@ func serve(dir string, args []string) error {
 	s.LogDays = *logDays
 	s.UseDund() // dund's sessions in the messaging namespace (msg.go)
 	s.Version, s.Release = version, released()
+	s.SetReporter(sink) // reporter.go
 	acpgw.ClientVersion = version
 	s.PruneLogs()
 	if *name == "" {
@@ -424,7 +431,7 @@ func (o inviteOpts) load() ([]ed25519.PublicKey, error) {
 	return out, nil
 }
 
-func serveHostless(dir, addr, desk string, origins []string, publicURL, metricsTokenFile string, inv inviteOpts) error {
+func serveHostless(dir, addr, desk string, origins []string, publicURL, metricsTokenFile string, inv inviteOpts, sink bugreport.Sink) error {
 	rs := relay.New(log.Printf)
 	keys, err := inv.load()
 	if err != nil {
@@ -490,9 +497,14 @@ func serveHostless(dir, addr, desk string, origins []string, publicURL, metricsT
 	} else if fsys, ok := acpgw.EmbeddedDesk(); ok {
 		d = acpgw.DeskHandler(fsys)
 	}
+	reports := hostlessReports(rs, sink, version)
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if relay.Handles(r.URL.Path) {
 			rs.ServeHTTP(w, r)
+			return
+		}
+		if bugreport.Handles(r.URL.Path) {
+			reports.ServeHTTP(w, r) // reporter.go
 			return
 		}
 		d.ServeHTTP(w, r)

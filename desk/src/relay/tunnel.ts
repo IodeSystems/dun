@@ -11,6 +11,8 @@
 // fetch the desk already uses.
 
 import { dec, utf8, type Bytes } from "./bytes";
+import { tunnelRequest } from "../debug/instrument";
+import { rec } from "../debug/recorder";
 import type { DHKey } from "./devkey";
 import { Initiator, Transport } from "./noise";
 import { Mux, ProtocolError, Session, type HeadMsg, type OpenMsg, type StreamHandler } from "./session";
@@ -146,6 +148,7 @@ export class HostTunnel {
       if (this.stopped) return;
       const offline = this.relayCode === 4404 || this.relayCode === 4403;
       this.setState(offline ? "offline" : "connecting", why);
+      rec.retry("tunnel " + this.o.url, this.retry, why); // the debug panel (debug/)
       this.timer = setTimeout(() => void this.connect(), this.retry);
       this.retry = Math.min(Math.max(this.retry, 250) * 2, 10000);
     } finally {
@@ -170,6 +173,7 @@ export class HostTunnel {
     const offline = this.path === "relay" && (this.relayCode === 4404 || this.relayCode === 4403);
     this.setState(offline ? "offline" : "connecting", why);
     clearTimeout(this.timer);
+    rec.retry("tunnel " + this.o.url, this.retry, why);
     this.timer = setTimeout(() => void this.connect(), this.retry);
     this.retry = Math.min(Math.max(this.retry, 250) * 2, 10000);
   }
@@ -403,7 +407,11 @@ async function bodyBytes(b: BodyInit | null | undefined): Promise<Uint8Array | n
 }
 
 /** fetch over a tunnel stream: path is the gateway's (/agents, /fs/…). */
-export async function tunnelFetch(tunnel: HostTunnel, path: string, init: RequestInit = {}): Promise<Response> {
+export function tunnelFetch(tunnel: HostTunnel, path: string, init: RequestInit = {}): Promise<Response> {
+  return tunnelRequest(path, init, () => streamFetch(tunnel, path, init)); // the debug panel's Network (debug/)
+}
+
+async function streamFetch(tunnel: HostTunnel, path: string, init: RequestInit): Promise<Response> {
   const headers: Record<string, string> = {};
   new Headers(init.headers).forEach((v, k) => (headers[k] = v));
   const body = await bodyBytes(init.body);

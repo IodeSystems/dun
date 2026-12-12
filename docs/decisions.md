@@ -6592,3 +6592,39 @@ can't be shortened in tests: virtual clock?" and "raglit: virtual clock?"
   (raglit's own: i_1m9kv17mv57717698kx3w7); once released, dund's
   TestRagCommandsOverTheSocket (0.56 s, a real runner) and the three
   runner tests stop paying it too.
+
+## dun-acp: a debug panel, and bug reports through the server that served the desk (Carl 2026-12-11)
+
+Carl: "Perhaps we need shift shift d for debug so we can get app.dun debug
+logs - network, rendering, timings, etc", then "integrate with aw4 to get
+bug reports!", "and error logs". docs/dun-acp.md "The debug panel" and
+"Bug reports and error logs" have the whole of it.
+
+- *No chord of its own.* Carl finds Shift Shift awkward and it is likely to
+  give way to Ctrl K (once for the palette, twice for a sticky keyboard
+  mode). The panel is a Ctrl K row and an action id (`debug.toggle`);
+  today's keyboard mode binds `d` to that id and nothing more.
+- *Always recording, nearly free.* A ring buffer that only counts; the
+  panel is a separate React root that reads it twice a second, so opening
+  it changes no count and closing it costs nothing. The release build
+  profiles (`react-dom/profiling`): the bug to catch is in app.dun's
+  release, not in a dev build.
+- *Idle commits are the loop signal.* A render loop renders when nothing
+  arrives; a busy stream renders because frames arrive. Counting commits
+  in seconds with no input separates the two, so the flag is red only for
+  the first.
+- *Redact as recorded, and again when it leaves.* Nothing in the recorder
+  is a secret, so a pasted report is safe; the server scrubs again with
+  its own secrets.
+- *The desk knows no tracker.* It posts to `/debug/*` on its own origin; a
+  `Sink` chosen by the operator's private config forwards it (`none` by
+  default, `aw4` for ours). The browser never holds the tracker's key, and
+  a user's host never forwards: the reporter lives on app.dun or an
+  operator's gateway.
+- *Identity is the system and the device, signed.* The relay knows systems
+  and their member keys, not people; a device signs each report and the
+  app checks the key's membership. Names are labels. A user id comes later
+  through `bugreport.Users`.
+- *aw4 as it is.* Only the report-only ingest key and `POST /api/v1/report`;
+  the reporter rides in `context` because aw4 refuses unknown fields today,
+  and the `reporter` field is a config switch for when it takes it.

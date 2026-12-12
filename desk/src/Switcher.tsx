@@ -14,6 +14,7 @@ import { sessionRows } from "./sessions";
 import * as store from "./store";
 import { terminalRows } from "./term/open";
 import * as wm from "./wm";
+import { runAction } from "./debug/actions";
 
 interface Row {
   kind: "session" | "new" | "window" | "command" | "file";
@@ -111,6 +112,9 @@ export function Switcher() {
       cmd("Window mode (Shift Shift)", () => store.set({ mode: "window" }));
       cmd("Resize the focused tile", () => store.set({ mode: "resize" }));
     }
+    // The debug panel and a bug report (debug/): found by name, no > needed.
+    rows.push({ kind: "window", id: "debug", label: "Debug panel", detail: "network, rendering, timings, errors", rank: 8, run: () => runAction("debug.open") });
+    rows.push({ kind: "window", label: "Report a bug", detail: "what happened, with the debug report", rank: 8.1, run: () => runAction("debug.report") });
     cmd("Close the focused window", () => {
       const w = keys.focusedWin();
       if (w) (st.phone ? closeOnPhone : store.closeWin)(w);

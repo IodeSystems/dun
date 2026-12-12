@@ -3,6 +3,7 @@
 // for the side navigation, and window mode,
 // entered by pressing Shift twice, with i3's bindings (docs/dun-acp.md).
 
+import { runAction } from "./debug/actions";
 import { onModeKey } from "./nav/modes";
 import * as editor from "./editor/state";
 import { popOut } from "./popout";
@@ -137,6 +138,11 @@ export function onKeyDown(e: KeyboardEvent) {
     case "b":
       store.set({ mode: null, sidenav: !st.sidenav });
       return;
+    case "d":
+      // The debug panel (debug/actions.ts): network, rendering, timings, errors.
+      store.set({ mode: null });
+      runAction("debug.toggle");
+      return;
     case "[":
       store.layout((l) => wm.cycleTab(l, -1));
       return;
@@ -195,6 +201,7 @@ export const windowHints: [string, string][] = [
   ["n", "new here"],
   ["[ ]", "prev / next tab"],
   ["o", "pop out: its own window"],
+  ["d", "debug panel"],
   ["q", "close"],
   ["Esc / Enter / Shift Shift", "back to typing"],
 ];

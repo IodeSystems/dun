@@ -15,6 +15,7 @@ import { base32, checkTOTP, otpauthURI, parseCode, relaySystemID } from "./syste
 import { releaseLabel } from "../version";
 import { PathBadge, PathDialog } from "./path";
 import "./relay.css";
+import { sendErrors, setSendErrors } from "../debug/reports";
 
 /** The app's own release, or "development build" (docs/relay.md "Updating"). */
 function AppRelease() {
@@ -345,6 +346,24 @@ function Admission() {
   );
 }
 
+/** Uncaught errors to the app's tracker, where its operator set one up (debug/reports.ts); on unless turned off here. */
+function SendErrors() {
+  const [on, setOn] = useState(sendErrors);
+  return (
+    <label className="small sysSend" title="Only where the app's operator set up a tracker; otherwise errors stay in the debug panel (Ctrl K: Debug panel)">
+      <input
+        type="checkbox"
+        checked={on}
+        onChange={(e) => {
+          setSendErrors(e.target.checked);
+          setOn(e.target.checked);
+        }}
+      />{" "}
+      Send this app's errors to its issue tracker
+    </label>
+  );
+}
+
 function SystemInfo({ close }: { close: () => void }) {
   const sys = app.useHostless((s) => s.sys);
   const hosts = app.useHostless((s) => s.hosts);
@@ -358,6 +377,7 @@ function SystemInfo({ close }: { close: () => void }) {
         App: <AppRelease />
       </p>
       <Admission />
+      <SendErrors />
       <ul className="sysHosts">
         {hosts.map((h) => (
           <li key={h.ref.mailbox}>

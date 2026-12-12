@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/iodesystems/dun/internal/bugreport"
 )
 
 // TokenProtocolPrefix carries the token in the WebSocket subprotocol, as a
@@ -72,17 +73,18 @@ type Server struct {
 	upd     *gwUpdates // updates.go; nil: off
 
 	mu       sync.Mutex
-	hub      *fileHub       // the file API's (files.go)
-	terms    *termHub       // agents' terminals and the person's shells (term.go, shell.go)
-	browsers *browserHub    // cobrowsing (browser.go)
-	mcpStore *mcpStore      // MCP servers and rules (mcpconfig.go)
-	mcpx     *mcpxHub       // the agents' mcpx socket (mcpx.go)
-	tools    *toolsDir      // dunctl for the agents' PATH (procenv.go)
-	msg      *msgHub        // sessions messaging each other (msg.go)
-	dund     dundSessions   // dund's sessions for the desk (dundsessions.go)
-	listed   listedSessions // agents' own session lists (listed.go)
-	projects *projectHub    // project folders and their subprojects (projects.go)
-	previews *previewHub    // links resolved to previews (preview.go)
+	hub      *fileHub           // the file API's (files.go)
+	terms    *termHub           // agents' terminals and the person's shells (term.go, shell.go)
+	browsers *browserHub        // cobrowsing (browser.go)
+	mcpStore *mcpStore          // MCP servers and rules (mcpconfig.go)
+	mcpx     *mcpxHub           // the agents' mcpx socket (mcpx.go)
+	tools    *toolsDir          // dunctl for the agents' PATH (procenv.go)
+	msg      *msgHub            // sessions messaging each other (msg.go)
+	dund     dundSessions       // dund's sessions for the desk (dundsessions.go)
+	listed   listedSessions     // agents' own session lists (listed.go)
+	projects *projectHub        // project folders and their subprojects (projects.go)
+	previews *previewHub        // links resolved to previews (preview.go)
+	reports  *bugreport.Handler // the desk's bug reports and error logs (debugreport.go)
 
 	routes      []hostRoute        // host-scoped routes (hosts.go)
 	remotes     map[string]*remote // the other hosts, by name (hosts.go)
@@ -105,6 +107,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.msg = newMsgHub(s)
 	s.projects = newProjectHub(home)
 	s.previews = newPreviewHub()
+	s.reports = s.newReports()
 	s.mcpx.msg = s.msg
 	for _, n := range cfg.Names() {
 		s.addAgentLocked(n, cfg.Agents[n])
@@ -172,6 +175,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveHosts(w, r)
 	case r.URL.Path == "/login":
 		s.serveLogin(w, r)
+	case bugreport.Handles(r.URL.Path):
+		s.reports.ServeHTTP(w, r) // debugreport.go
 	case strings.HasPrefix(r.URL.Path, "/auth/"):
 		s.serveAuth(w, r)
 	case r.URL.Path == "/desks" || strings.HasPrefix(r.URL.Path, "/desks/"):

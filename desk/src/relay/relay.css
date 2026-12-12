@@ -43,3 +43,4 @@
   .pathList li { grid-template-columns: 1fr; }
   .pathName { grid-row: auto; }
 }
+.sysSend { display: flex; align-items: center; gap: 4px; margin: 6px 0; }
