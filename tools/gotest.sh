@@ -25,6 +25,15 @@ cd "$(dirname "$0")/.."
 shards=${SHARDS-./internal/harness:4 ./internal/acpgw:3}
 read -ra pkgs <<<"${PKGS:-./...}"
 
+# A hung test panics with every goroutine's stack after 5 minutes, not go
+# test's default 10: the slowest package is about 200 s under load
+# (test-times.md), and CI's job timeout (ci.yml) kills the job without a
+# word, so this one has to fire first. A -timeout the caller gives wins.
+case " $* " in
+*" -timeout"*) ;;
+*) set -- -timeout "${GOTEST_TIMEOUT:-5m}" "$@" ;;
+esac
+
 if [ -z "$shards" ]; then
 	exec go test "$@" "${pkgs[@]}"
 fi
