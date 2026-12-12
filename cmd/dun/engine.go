@@ -760,6 +760,23 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			}()
 			return
 		}
+		// The session's instructions from an ACP systemPrompt (mode append,
+		// internal/acp's open): the text is held at session scope
+		// (harness.SetRuleText, the session's sidecar) and rendered into
+		// every request's system prompt; a load carrying a systemPrompt
+		// replaces the held text. Detached: the tool-set rebuild waits for
+		// a running turn, as /rules is.
+		if id == "rules-text" {
+			go func() {
+				defer harness.RecoverSide("rules-text")
+				if err := h.SetRuleText(action); err != nil {
+					em.emit(&proto.ControlEvent{ID: id, Message: "rules: " + err.Error()})
+					return
+				}
+				em.emit(&proto.ControlEvent{ID: id, Message: "rules: session instructions held"})
+			}()
+			return
+		}
 		// /repaint report: the action is a capture directory; the model call
 		// reads its prompt.txt and writes model-output.txt (repaint.go).
 		// Detached: a model round trip. The event carries the directory or

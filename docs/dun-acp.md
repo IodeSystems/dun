@@ -4437,7 +4437,7 @@ it differs:
   | Claude (`agentclientprotocol/claude-agent-acp`, formerly `zed-industries/claude-code-acp`) | `param`, found from its capability; also `_meta.systemPrompt` | `append` adds to the `claude_code` preset; `override` replaces it; a string `_meta.systemPrompt` replaces it, an object one (`{append}`) adds | `src/client-system-prompt.ts` (`clientSystemPrompt`, `sessionSystemPrompt`; it covers `session/new`, `load`, `resume` and `fork`; advertises `SYSTEM_PROMPT_CAPABILITY = {mode: {override: {}}}`) |
   | Codex (`agentclientprotocol/codex-acp`, which replaced the archived `zed-industries/codex-acp`) | `param`, append only | adds (as developer instructions) | `src/ClientSystemPrompt.ts` (`clientSystemPromptText` refuses anything but `mode: "append"` with text) |
   | Gemini CLI (`google-gemini/gemini-cli`) | none per session: `prompt` | `GEMINI_SYSTEM_MD` would *replace* the whole base prompt, for the process; not used | `packages/cli/src/acp/acpSessionManager.ts` (`newSession({cwd, mcpServers})` reads neither `_meta` nor `systemPrompt`); `packages/core/src/prompts/promptProvider.ts` (`GEMINI_SYSTEM_MD`) |
-  | dun | none yet: `prompt` | — | dun's ACP server reads no system-prompt field (`grep systemPrompt cmd/dun internal/acp` finds nothing) |
+  | dun | `param`, found from its capability; append only | adds, as session-scope rules rendered into every request | `internal/acp/server.go` (`systemPromptText`; the engine's `rules-text` control, `harness.SetRuleText`) |
 
   - The ACP schema has `SessionCapabilities.systemPrompt`
     (`schema/v1/schema.json` in `agentclientprotocol/agent-client-protocol`).
@@ -4452,7 +4452,8 @@ it differs:
   - keeps its own global and project layers;
   - is handed only the gateway's session layer, every server inline (dun
     decides what to do with each), plus the browser server and the
-    session's rules (by the prompt route until dun takes `systemPrompt`).
+    session's rules (by the param route: dun advertises
+    `sessionCapabilities.systemPrompt` and holds the text as session rules).
 
 ### The desk
 
