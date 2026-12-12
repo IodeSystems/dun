@@ -49,7 +49,7 @@ DUN_BIN := $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/dun/dun
 # Where `make web` installs the built client that dund serves (--web-root).
 WEB_ROOT := $(if $(XDG_DATA_HOME),$(XDG_DATA_HOME),$(HOME)/.local/share)/dun/web
 
-.PHONY: doctor fresh-build build install install-launcher run test test-fixtures test-clients test-desk test-pinned test-pinned-all test-changed test-pkg test-list clean schema web ux webapp desk dun-acp notices dist tag stage release sign-release site site-push
+.PHONY: doctor fresh-build build install install-launcher run test test-build test-vet test-go test-fixtures test-clients test-desk test-pinned test-pinned-all test-changed test-pkg test-list clean schema web ux webapp desk dun-acp notices dist tag stage release sign-release site site-push
 
 doctor: ## check the toolchain to build and test, each tool run, not just found; FIX=1 installs it (apt or brew); RELEASE=1 adds the release and site tools (tools/doctor.sh)
 	@tools/doctor.sh $(if $(FIX),--fix) $(if $(RELEASE),--release)
@@ -118,6 +118,21 @@ test: ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own
 	@$(FIXTURES_MARK)
 	tools/parallel.sh '$(FIXTURES_BUILD)' 'go build ./...' 'go vet ./...' 'GOOS=darwin go vet ./...' \
 	  tools/gotest.sh 'cd tools/ttyrec && go vet ./... && go test ./...' tools/two-worktrees.sh
+
+# make test in three parts, one after another, for CI: each is a step of its
+# own there, with its own time and log, and the build fills the cache the
+# vets and tests then read (side by side on CI's 4 cores, five cold compiles
+# of the same packages took 16.5 min on 2026-12-12). make test-build;
+# make test-vet; make test-go is make test.
+test-build: ## make test's builds: the test fixtures and go build ./...
+	@$(FIXTURES_MARK)
+	tools/parallel.sh '$(FIXTURES_BUILD)' 'go build ./...'
+
+test-vet: ## make test's vets: Linux, macOS (CLI-14) and the recorder
+	tools/parallel.sh 'go vet ./...' 'GOOS=darwin go vet ./...' 'cd tools/ttyrec && go vet ./...'
+
+test-go: ## make test's tests: go test (sharded), the recorder's, the two-worktree guard (after make test-build)
+	tools/parallel.sh tools/gotest.sh 'cd tools/ttyrec && go test ./...' tools/two-worktrees.sh
 
 # make test-pinned: the tests that can reach the tools release/deps.json pins,
 # against those pins, not the ones on this box. tools/pinned-tools.sh downloads

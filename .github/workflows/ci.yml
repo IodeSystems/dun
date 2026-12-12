@@ -32,7 +32,10 @@ jobs:
           cache-dependency-path: go.sum
       - name: the tools
         run: tools/pinned-tools.sh --github "$RUNNER_TEMP/pinned"
-      # make test is go build, go vet, GOOS=darwin go vet and go test, plus the
-      # recorder module.
+      # make test, as its three parts: each step has its own time and log.
+      - name: build
+        run: make test-build
+      - name: vet
+        run: make test-vet
       - name: test
-        run: make test
+        run: make test-go
